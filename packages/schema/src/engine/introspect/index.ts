@@ -27,6 +27,8 @@ export interface LiveIndex {
 export interface LiveConstraint {
 	name: string;
 	kind: "primary-key" | "unique" | "foreign-key" | "check";
+	/** A CHECK's expression as the catalog spells it; null for other kinds. */
+	definition: string | null;
 }
 
 export interface LiveTable {

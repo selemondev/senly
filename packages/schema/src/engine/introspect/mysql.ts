@@ -21,11 +21,14 @@ from information_schema.statistics
 where table_schema = database()
 order by table_name, index_name, seq_in_index`;
 
-const CONSTRAINTS_SQL = `select table_name as table_name, constraint_name as constraint_name,
-  constraint_type as constraint_type
-from information_schema.table_constraints
-where table_schema = database()
-order by table_name, constraint_name`;
+// Check constraint names are unique per database, so the clause joins on schema and name.
+const CONSTRAINTS_SQL = `select tc.table_name as table_name, tc.constraint_name as constraint_name,
+  tc.constraint_type as constraint_type, cc.check_clause as check_clause
+from information_schema.table_constraints tc
+left join information_schema.check_constraints cc
+  on cc.constraint_schema = tc.constraint_schema and cc.constraint_name = tc.constraint_name
+where tc.table_schema = database()
+order by tc.table_name, tc.constraint_name`;
 
 const TRIGGERS_SQL = `select event_object_table as table_name, trigger_name as trigger_name
 from information_schema.triggers
@@ -101,7 +104,11 @@ export const introspectMysql = async (query: QueryFn): Promise<LiveSchema> => {
 		constraints: constraints.rows.flatMap((row) => {
 			const kind = CONSTRAINT_KINDS[text(row, "constraint_type").toUpperCase()];
 			if (!kind) return [];
-			const constraint = { name: text(row, "constraint_name"), kind };
+			const constraint = {
+				name: text(row, "constraint_name"),
+				kind,
+				definition: optionalText(row, "check_clause"),
+			};
 			return [{ table: text(row, "table_name"), constraint }];
 		}),
 		triggers: triggers.rows.map((row) => ({
