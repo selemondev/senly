@@ -94,7 +94,7 @@ const CD_PAUSE_MS = 900;
 
 /** The folder the init run starts in and the app it creates; the other runs happen inside that app. */
 const PROJECTS = "~/projects";
-const APP = "chai-club";
+const APP = "ai-token-aggregator";
 
 export const isPrompt = (entry: TerminalEntry): entry is Prompt =>
 	"kind" in entry;
