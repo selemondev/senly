@@ -20,11 +20,21 @@ export interface LoadedConfig {
 	baseURL: string | undefined;
 }
 
-const CANDIDATES = [
-	"src/billing.ts",
-	"lib/billing.ts",
-	"billing.ts",
-	"src/lib/billing.ts",
+// Includes every place init writes the billing file: Nuxt and Nitro, SvelteKit, then React Router and Remix.
+const BILLING_FILES = [
+	"src/billing",
+	"lib/billing",
+	"billing",
+	"src/lib/billing",
+	"server/utils/billing",
+	"src/lib/server/billing",
+	"app/lib/billing.server",
+];
+
+/** Where discovery looks for the billing file, in order. */
+export const CANDIDATES = [
+	...BILLING_FILES.map((file) => `${file}.ts`),
+	...BILLING_FILES.map((file) => `${file}.js`),
 ];
 const DEFAULT_BASE_PATH = "/api/billing";
 
@@ -49,7 +59,7 @@ const findConfig = async (
 	throw new CliError({
 		code: "CONFIG_NOT_FOUND",
 		message: "Billing config not found",
-		why: `Looked for ${CANDIDATES.join(", ")} in ${cwd}.`,
+		why: `Looked for ${BILLING_FILES.map((file) => `${file}.ts`).join(", ")} (or .js) in ${cwd}.`,
 		fix: "npx @senly/cli init",
 	});
 };
