@@ -15,7 +15,11 @@ import { PGlite } from "@electric-sql/pglite";
 import { type CommandDef, defineCommand, renderUsage } from "citty";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import init, { createInit, type InitPrompts } from "../../src/commands/init";
+import init, {
+	createInit,
+	type InitDeps,
+	type InitPrompts,
+} from "../../src/commands/init";
 import { main, runCli } from "../../src/main";
 
 class ExitCalled extends Error {
@@ -718,7 +722,7 @@ describe("init", () => {
 		try {
 			expect(
 				await runWith(
-					defineCommand({ subCommands: { init: createInit(prompts) } }),
+					defineCommand({ subCommands: { init: createInit({ prompts }) } }),
 					[
 						"init",
 						"--cwd",
@@ -748,6 +752,97 @@ describe("init", () => {
 		const text = stripVTControlCharacters(printed());
 		expect(text).toContain("Skipped the migration until @senly/core");
 		expect(text).toContain("npx @senly/cli migrate");
+	});
+
+	describe("in a folder with no package.json", () => {
+		it("creates the app with a fake scaffolder, then sets up billing inside it", async () => {
+			const created: Parameters<InitDeps["scaffoldApp"]>[0][] = [];
+			const scaffoldApp: InitDeps["scaffoldApp"] = async (input) => {
+				created.push(input);
+				const app = join(input.cwd, input.name);
+				await mkdir(join(app, "src"), { recursive: true });
+				await writeFile(
+					join(app, "package.json"),
+					`${JSON.stringify({ name: input.name, dependencies: { hono: "4.0.0" } })}\n`,
+				);
+				await writeFile(join(app, "tsconfig.json"), "{}\n");
+				return app;
+			};
+
+			expect(
+				await runWith(
+					defineCommand({
+						subCommands: { init: createInit({ scaffoldApp }) },
+					}),
+					[
+						"init",
+						"--cwd",
+						dir,
+						"--framework",
+						"hono",
+						"--name",
+						"shop",
+						"--yes",
+						"--no-install",
+						"--json",
+					],
+				),
+			).toBe(0);
+
+			expect(created).toMatchObject([
+				{ cwd: dir, name: "shop", framework: "hono", packageManager: "npm" },
+			]);
+			const { data } = JSON.parse(stdout.join(""));
+			expect(data.scaffolded).toEqual({
+				framework: "hono",
+				name: "shop",
+				dir: join(dir, "shop"),
+			});
+			expect(data.framework).toBe("hono");
+			expect(data.next[0]).toMatch(/^cd \S*shop$/);
+			expect(await read("shop/src/index.ts")).toContain("billing.handler");
+			expect(await read("shop/.env")).toMatch(/^SENLY_WEBHOOK_SECRET=/m);
+			expect(await snapshot()).not.toHaveProperty(".env");
+		});
+
+		it("needs --framework when it can't ask", async () => {
+			expect(await run("--json")).toBe(2);
+
+			const { error } = JSON.parse(stdout.join(""));
+			expect(error.code).toBe("FRAMEWORK_REQUIRED");
+			expect(error.fix).toBe(
+				"npx @senly/cli init --framework hono --name my-app --yes",
+			);
+			expect(await snapshot()).toEqual({});
+		});
+
+		it("refuses an invalid --name with a usage error", async () => {
+			expect(
+				await run(
+					"--framework",
+					"hono",
+					"--name",
+					"Shop Name",
+					"--yes",
+					"--json",
+				),
+			).toBe(2);
+
+			const { error } = JSON.parse(stdout.join(""));
+			expect(error.code).toBe("INVALID_APP_NAME");
+			expect(error.fix).toContain("--name my-app");
+			expect(await snapshot()).toEqual({});
+		});
+
+		it("points --framework remix at React Router", async () => {
+			expect(await run("--framework", "remix", "--yes", "--json")).toBe(2);
+
+			const { error } = JSON.parse(stdout.join(""));
+			expect(error.fix).toBe(
+				"npx @senly/cli init --framework react-router --name my-app",
+			);
+			expect(await snapshot()).toEqual({});
+		});
 	});
 
 	describe("migration", () => {
