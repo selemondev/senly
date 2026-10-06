@@ -25,7 +25,7 @@ pnpm dlx @senly/cli <command>
 yarn dlx @senly/cli <command>
 ```
 
-The CLI runs on Node 20.12 or later and on Bun. Add `--help` to any command to list its flags, or run `npx @senly/cli --version` to print the version. Fix lines use the runner you started the CLI with, so under `bunx` they read `bunx @senly/cli ...` and under `pnpm dlx` they read `pnpm dlx @senly/cli ...`.
+The CLI runs on Node 20.12 or later and on Bun. Add `--help` to any command to list its flags, or run `npx @senly/cli --version` to print the version. `init` and `agents` print and write commands with your project's package manager, such as `bunx @senly/cli migrate` in a Bun project. Other fix lines use the runner you started the CLI with, so under `pnpm dlx` they read `pnpm dlx @senly/cli ...`.
 
 | Command                 | What it does                                                    |
 | ----------------------- | --------------------------------------------------------------- |
