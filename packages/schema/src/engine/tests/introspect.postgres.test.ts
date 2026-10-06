@@ -14,45 +14,44 @@ import { introspect } from "@/engine/introspect/index";
 
 const SubscriptionStatus = { active: "active", canceled: "canceled" } as const;
 
-const customers = defineTable(
-	"customers",
-	{
-		id: column.uuid("id").primaryKey(),
-		email: column.string("email", { length: 255 }).notNull(),
-		name: column.text("name"),
-		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-	},
-	(table) => ({
-		emailUnique: unique("customers_email_unique").on(table.email),
-	}),
-);
+const customerColumns = () => ({
+	id: column.uuid("id").primaryKey(),
+	email: column.string("email", { length: 255 }).notNull(),
+	name: column.string("name", { length: 120 }),
+	createdAt: column.timestamptz("created_at").defaultNow().notNull(),
+});
 
-const subscriptions = defineTable(
-	"subscriptions",
-	{
-		id: column.id(),
-		customerId: column.uuid("customer_id").notNull(),
-		status: column
-			.enumOf("status", SubscriptionStatus, {
-				enumName: "subscription_status",
-			})
-			.notNull(),
-		amount: column.decimal("amount", { precision: 12, scale: 2 }).notNull(),
-		quantity: column.integer("quantity").default(1).notNull(),
-		seats: column.bigint("seats"),
-		active: column.boolean("active").default(true).notNull(),
-		metadata: column.json("metadata"),
-		startsOn: column.date("starts_on"),
-		endedAt: column.timestamp("ended_at"),
-	},
-	(table) => ({
-		customerIdx: index("subscriptions_customer_idx").on(table.customerId),
-		customerFk: foreignKey("subscriptions_customer_id_fk")
-			.columns(table.customerId)
-			.references((schema) => schema.customers!.id!)
-			.onDelete("cascade"),
-	}),
-);
+const customers = defineTable("customers", customerColumns(), (table) => ({
+	emailUnique: unique("customers_email_unique").on(table.email),
+}));
+
+const subscriptionsWith = (status: Record<string, string>) =>
+	defineTable(
+		"subscriptions",
+		{
+			id: column.id(),
+			customerId: column.uuid("customer_id").notNull(),
+			status: column
+				.enumOf("status", status, { enumName: "subscription_status" })
+				.notNull(),
+			amount: column.decimal("amount", { precision: 12, scale: 2 }).notNull(),
+			quantity: column.integer("quantity").default(1).notNull(),
+			seats: column.bigint("seats"),
+			active: column.boolean("active").default(true).notNull(),
+			metadata: column.json("metadata"),
+			startsOn: column.date("starts_on"),
+			endedAt: column.timestamp("ended_at"),
+		},
+		(table) => ({
+			customerIdx: index("subscriptions_customer_idx").on(table.customerId),
+			customerFk: foreignKey("subscriptions_customer_id_fk")
+				.columns(table.customerId)
+				.references((schema) => schema.customers!.id!)
+				.onDelete("cascade"),
+		}),
+	);
+
+const subscriptions = subscriptionsWith(SubscriptionStatus);
 
 const ledgerEntries = defineTable(
 	"ledger_entries",
@@ -66,6 +65,15 @@ const ledgerEntries = defineTable(
 const schema = buildSchema({
 	tables: { customers, subscriptions, ledgerEntries },
 });
+
+const withSubscriptionStatus = (status: Record<string, string>) =>
+	buildSchema({
+		tables: {
+			customers,
+			subscriptions: subscriptionsWith(status),
+			ledgerEntries,
+		},
+	});
 
 let db: PGlite;
 let query: QueryFn;
@@ -85,9 +93,12 @@ afterAll(async () => {
 	await db.close();
 });
 
-const plan = async (acceptDataLoss?: boolean): Promise<MigrationPlan> =>
+const plan = async (
+	acceptDataLoss?: boolean,
+	target: unknown = schema,
+): Promise<MigrationPlan> =>
 	diffSchema({
-		schema,
+		schema: target,
 		live: await introspect({ dialect: "postgres", query }),
 		dialect: "postgres",
 		acceptDataLoss,
@@ -239,6 +250,258 @@ describe(
 			await apply(await plan());
 			await db.exec(`create table "app_notes" ("id" integer primary key);`);
 
+			expect((await plan()).upToDate).toBe(true);
+		});
+
+		it("records the connection's current schema", async () => {
+			const live = await introspect({ dialect: "postgres", query });
+			expect(live.schema).toBe("public");
+		});
+
+		it("plans a skipped foreign key once its table exists", async () => {
+			const first = await plan();
+			await apply({
+				...first,
+				statements: first.statements.filter(
+					(entry) => !entry.sql.includes("subscriptions_customer_id_fk"),
+				),
+			});
+
+			const second = await plan();
+			expect(second.refusals).toEqual([]);
+			expect(second.statements).toEqual([
+				{
+					sql: expect.stringMatching(
+						/^alter table "subscriptions" add constraint "subscriptions_customer_id_fk" foreign key/,
+					),
+					table: "subscriptions",
+					kind: "alter",
+				},
+			]);
+
+			await apply(second);
+			expect((await plan()).upToDate).toBe(true);
+		});
+
+		it("reinstalls a missing domain check and mutation guard on an existing table", async () => {
+			await apply(await plan());
+			const live = await introspect({ dialect: "postgres", query });
+			const ledger = live.tables.find(
+				(entry) => entry.name === "ledger_entries",
+			);
+			const check = live.tables
+				.find((entry) => entry.name === "subscriptions")
+				?.constraints.find((entry) => entry.kind === "check");
+			const trigger = ledger?.triggers[0];
+			expect(check).toBeDefined();
+			expect(trigger).toBeDefined();
+			await db.exec(
+				`alter table "subscriptions" drop constraint "${check?.name}"; drop trigger "${trigger}" on "ledger_entries";`,
+			);
+
+			const migration = await plan();
+			expect(migration.refusals).toEqual([]);
+			expect(migration.statements).toContainEqual({
+				sql: expect.stringContaining(
+					`alter table "subscriptions" add constraint "${check?.name}" check`,
+				),
+				table: "subscriptions",
+				kind: "alter",
+			});
+			expect(
+				migration.statements.some(
+					(entry) =>
+						entry.table === "ledger_entries" && entry.sql.includes(trigger!),
+				),
+			).toBe(true);
+
+			await apply(migration);
+			expect((await plan()).upToDate).toBe(true);
+		});
+
+		it("appends a new enum label and refuses removed or reordered ones", async () => {
+			await apply(await plan());
+			const appended = await plan(
+				false,
+				withSubscriptionStatus({ ...SubscriptionStatus, paused: "paused" }),
+			);
+			expect(appended.refusals).toEqual([]);
+			expect(appended.statements).toEqual([
+				{
+					sql: `alter type "subscription_status" add value 'paused' after 'canceled';`,
+					table: "subscriptions",
+					kind: "alter",
+				},
+			]);
+			await apply(appended);
+			const labels = await db.query<{ label: string }>(
+				"select enumlabel as label from pg_enum order by enumsortorder",
+			);
+			expect(labels.rows.map((row) => row.label)).toEqual([
+				"active",
+				"canceled",
+				"paused",
+			]);
+
+			const rejectedStatuses: Record<string, string>[] = [
+				{ active: "active", canceled: "canceled" },
+				{ canceled: "canceled", active: "active", paused: "paused" },
+			];
+			for (const status of rejectedStatuses) {
+				const refused = await plan(true, withSubscriptionStatus(status));
+				expect(refused.statements).toEqual([]);
+				expect(refused.refusals).toEqual([
+					{
+						table: "subscriptions",
+						reason: expect.stringContaining(`"subscription_status"`),
+					},
+				]);
+			}
+		});
+
+		it("does not re-create an enum type no column uses", async () => {
+			await db.exec(
+				`create type "subscription_status" as enum ('active', 'canceled');`,
+			);
+
+			const migration = await plan();
+			expect(
+				migration.statements.filter((entry) =>
+					entry.sql.startsWith("create type"),
+				),
+			).toEqual([]);
+			await apply(migration);
+			expect((await plan()).upToDate).toBe(true);
+		});
+
+		it("drops a live column whose name is a reserved word", async () => {
+			await apply(await plan());
+			await db.exec(`alter table "customers" add column "order" text;`);
+
+			const accepted = await plan(true);
+			expect(accepted.refusals).toEqual([]);
+			expect(accepted.statements).toEqual([
+				{
+					sql: `alter table "customers" drop column "order";`,
+					table: "customers",
+					kind: "drop",
+				},
+			]);
+			await apply(accepted);
+			expect((await plan()).upToDate).toBe(true);
+		});
+
+		it("refuses a required column without a default, and everything keyed on it", async () => {
+			await apply(await plan());
+			const nicknamed = buildSchema({
+				tables: {
+					customers: defineTable(
+						"customers",
+						{
+							...customerColumns(),
+							nickname: column.string("nickname", { length: 64 }).notNull(),
+						},
+						(table) => ({
+							emailUnique: unique("customers_email_unique").on(table.email),
+							nicknameIdx: index("customers_nickname_idx").on(table.nickname),
+						}),
+					),
+					subscriptions,
+					ledgerEntries,
+				},
+			});
+
+			for (const acceptDataLoss of [false, true]) {
+				const refused = await plan(acceptDataLoss, nicknamed);
+				expect(refused.statements).toEqual([]);
+				expect(refused.refusals).toEqual([
+					{
+						table: "customers",
+						column: "nickname",
+						reason:
+							"adds a required column without a default; give it a default or make it nullable first",
+					},
+				]);
+			}
+		});
+
+		it("plans changed and removed column defaults", async () => {
+			await apply(await plan());
+			await db.exec(
+				`alter table "subscriptions" alter column "quantity" set default 5; alter table "subscriptions" alter column "seats" set default 9;`,
+			);
+
+			const migration = await plan();
+			expect(migration.refusals).toEqual([]);
+			expect(migration.statements).toEqual([
+				{
+					sql: `alter table "subscriptions" alter column "quantity" set default 1;`,
+					table: "subscriptions",
+					kind: "alter",
+				},
+				{
+					sql: `alter table "subscriptions" alter column "seats" drop default;`,
+					table: "subscriptions",
+					kind: "alter",
+				},
+			]);
+			await apply(migration);
+			expect((await plan()).upToDate).toBe(true);
+		});
+
+		it("plans a unique added to an existing column", async () => {
+			await apply(await plan());
+			const uniqueName = buildSchema({
+				tables: {
+					customers: defineTable(
+						"customers",
+						{
+							...customerColumns(),
+							name: column.string("name", { length: 120 }).unique(),
+						},
+						(table) => ({
+							emailUnique: unique("customers_email_unique").on(table.email),
+						}),
+					),
+					subscriptions,
+					ledgerEntries,
+				},
+			});
+
+			const migration = await plan(false, uniqueName);
+			expect(migration.refusals).toEqual([]);
+			expect(migration.statements).toEqual([
+				{
+					sql: `alter table "customers" add constraint "customers_name_key" unique ("name");`,
+					table: "customers",
+					kind: "add-index",
+				},
+			]);
+			await apply(migration);
+			expect((await plan(false, uniqueName)).upToDate).toBe(true);
+		});
+
+		it("rebuilds an index whose key columns changed", async () => {
+			await apply(await plan());
+			await db.exec(
+				`drop index "subscriptions_customer_idx"; create index "subscriptions_customer_idx" on "subscriptions" ("status");`,
+			);
+
+			const migration = await plan();
+			expect(migration.refusals).toEqual([]);
+			expect(migration.statements).toEqual([
+				{
+					sql: `drop index "subscriptions_customer_idx";`,
+					table: "subscriptions",
+					kind: "drop",
+				},
+				{
+					sql: `create index "subscriptions_customer_idx" on "subscriptions" ("customer_id");`,
+					table: "subscriptions",
+					kind: "add-index",
+				},
+			]);
+			await apply(migration);
 			expect((await plan()).upToDate).toBe(true);
 		});
 	},
