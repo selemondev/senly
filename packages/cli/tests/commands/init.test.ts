@@ -1,0 +1,288 @@
+import {
+	mkdir,
+	mkdtemp,
+	readFile,
+	readdir,
+	rm,
+	writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, relative } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { main, runCli } from "../../src/main";
+
+class ExitCalled extends Error {
+	constructor(readonly code: number) {
+		super(`process.exit(${code})`);
+	}
+}
+
+let dir: string;
+let stdout: string[];
+let stderr: string[];
+
+beforeEach(async () => {
+	dir = await mkdtemp(join(tmpdir(), "senly-init-"));
+	stdout = [];
+	stderr = [];
+	vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+		stdout.push(String(chunk));
+		return true;
+	});
+	vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+		stderr.push(String(chunk));
+		return true;
+	});
+	vi.spyOn(process, "exit").mockImplementation((code) => {
+		throw new ExitCalled(Number(code));
+	});
+});
+
+afterEach(async () => {
+	vi.restoreAllMocks();
+	await rm(dir, { recursive: true, force: true });
+});
+
+const run = async (...args: string[]): Promise<number> => {
+	stdout = [];
+	stderr = [];
+	try {
+		await runCli(main, ["init", "--cwd", dir, ...args]);
+	} catch (error) {
+		if (error instanceof ExitCalled) return error.code;
+		throw error;
+	}
+	return -1;
+};
+
+const printed = (): string => stdout.join("") + stderr.join("");
+
+const read = (path: string): Promise<string> =>
+	readFile(join(dir, path), "utf8");
+
+const put = async (path: string, content: string): Promise<void> => {
+	await mkdir(dirname(join(dir, path)), { recursive: true });
+	await writeFile(join(dir, path), content);
+};
+
+const app = (deps: Record<string, string>) =>
+	put(
+		"package.json",
+		`${JSON.stringify({ name: "acme-shop", dependencies: deps }, null, 2)}\n`,
+	);
+
+const snapshot = async (): Promise<Record<string, string>> => {
+	const files: Record<string, string> = {};
+	const walk = async (at: string): Promise<void> => {
+		for (const entry of await readdir(at, { withFileTypes: true })) {
+			const path = join(at, entry.name);
+			if (entry.isDirectory()) await walk(path);
+			else files[relative(dir, path)] = await readFile(path, "utf8");
+		}
+	};
+	await walk(dir);
+	return files;
+};
+
+const nextApp = async (): Promise<void> => {
+	await app({ next: "16.0.0", react: "19.0.0" });
+	await put("tsconfig.json", "{}\n");
+	await put("app/page.tsx", "export default () => null;\n");
+};
+
+describe("init", () => {
+	it("writes the Next.js route and the billing file", async () => {
+		await nextApp();
+
+		expect(await run("--yes", "--no-install")).toBe(0);
+
+		const route = await read("app/api/billing/[...all]/route.ts");
+		expect(route).toContain(
+			'import { billing } from "../../../../lib/billing";',
+		);
+		expect(route).toContain("export const POST = billing.handler;");
+		const billing = await read("lib/billing.ts");
+		expect(billing).toContain("export const billing = createSenly({");
+		expect(billing).toContain('appName: "Acme Shop",');
+		expect(billing).toContain('basePath: "/api/billing",');
+		expect(billing).not.toContain("cloudflare");
+	});
+
+	it("appends the missing env keys with a generated webhook secret", async () => {
+		await nextApp();
+
+		expect(await run("--yes", "--no-install")).toBe(0);
+
+		const env = await read(".env");
+		expect(env).toMatch(/^SENLY_WEBHOOK_SECRET=[0-9a-f]{64}$/m);
+		expect(env).toMatch(/^DATABASE_URL=$/m);
+		expect(env).toMatch(/^REDIS_URL=redis:\/\/localhost:6379$/m);
+		expect(env).toMatch(/^DARAJA_CONSUMER_KEY=$/m);
+		expect(env).toMatch(/^DARAJA_BUSINESS_SHORT_CODE=174379$/m);
+		expect(printed()).toContain("Fill in DATABASE_URL");
+	});
+
+	it("changes nothing on a re-run", async () => {
+		await nextApp();
+		await run("--yes", "--no-install");
+		const first = await snapshot();
+
+		expect(await run("--yes", "--no-install")).toBe(0);
+
+		expect(await snapshot()).toEqual(first);
+		expect(printed()).toContain("Already set up");
+	});
+
+	it("keeps the values already in .env", async () => {
+		await nextApp();
+		await put(
+			".env",
+			"DATABASE_URL=postgres://me@db:5432/shop\nSENLY_WEBHOOK_SECRET=keep-me\n",
+		);
+
+		expect(await run("--yes", "--no-install")).toBe(0);
+
+		const env = await read(".env");
+		expect(
+			env.startsWith(
+				"DATABASE_URL=postgres://me@db:5432/shop\nSENLY_WEBHOOK_SECRET=keep-me\n",
+			),
+		).toBe(true);
+		expect(env.match(/^DATABASE_URL=/gm)).toHaveLength(1);
+		expect(env.match(/^SENLY_WEBHOOK_SECRET=/gm)).toHaveLength(1);
+		expect(env).toContain("REDIS_URL=");
+	});
+
+	it("writes src/index.ts for a Hono app", async () => {
+		await app({ hono: "4.0.0" });
+		await put("tsconfig.json", "{}\n");
+		await mkdir(join(dir, "src"));
+
+		expect(await run("--yes", "--no-install")).toBe(0);
+
+		const index = await read("src/index.ts");
+		expect(index).toContain('import { billing } from "./billing";');
+		expect(index).toContain(
+			'app.all("/api/billing/*", (c) => billing.handler(c.req.raw));',
+		);
+		expect(await read("src/billing.ts")).toContain("createSenly");
+	});
+
+	it("mounts billing in an existing Hono entry file", async () => {
+		await app({ hono: "4.0.0" });
+		await put("tsconfig.json", "{}\n");
+		await put(
+			"src/index.ts",
+			`import { Hono } from "hono";\n\nconst app = new Hono();\n\napp.get("/", (c) => c.text("Hello Hono!"));\n\nexport default app;\n`,
+		);
+
+		expect(await run("--yes", "--no-install")).toBe(0);
+
+		expect(await read("src/index.ts")).toBe(
+			`import { Hono } from "hono";\nimport { billing } from "./billing";\n\nconst app = new Hono();\napp.all("/api/billing/*", (c) => billing.handler(c.req.raw));\n\napp.get("/", (c) => c.text("Hello Hono!"));\n\nexport default app;\n`,
+		);
+	});
+
+	it("leaves an Express entry file it can't place the route in alone", async () => {
+		await app({ express: "5.0.0" });
+		await put("tsconfig.json", "{}\n");
+		const entry = `import { createApp } from "./app";\n\ncreateApp().listen(3000);\n`;
+		await put("src/index.ts", entry);
+
+		expect(await run("--yes", "--no-install")).toBe(0);
+
+		expect(await read("src/index.ts")).toBe(entry);
+		expect(printed()).toContain("src/index.ts exists");
+		expect(printed()).toContain("getRequestListener(billing.handler)");
+	});
+
+	it("adds the dev tunnel plugin and its env keys with --tunnel", async () => {
+		await nextApp();
+		await run("--yes", "--no-install");
+
+		expect(await run("--yes", "--no-install", "--tunnel")).toBe(0);
+
+		const billing = await read("lib/billing.ts");
+		expect(billing).toContain(
+			'import { cloudflare } from "@senly/core/plugins";',
+		);
+		expect(billing).toContain("plugins: [cloudflare()],");
+		const env = await read(".env");
+		for (const key of [
+			"SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID",
+			"SENLY_TUNNEL_CLOUDFLARE_TOKEN",
+			"SENLY_TUNNEL_CLOUDFLARE_HOSTNAME",
+		]) {
+			expect(env).toMatch(new RegExp(`^${key}=$`, "m"));
+		}
+	});
+
+	it("uses an existing billing file instead of writing a second one", async () => {
+		await nextApp();
+		await put(
+			"src/billing.ts",
+			`import { createSenly } from "@senly/core";\nexport const billing = createSenly({} as never);\n`,
+		);
+
+		expect(await run("--yes", "--no-install")).toBe(0);
+
+		await expect(read("lib/billing.ts")).rejects.toThrow();
+		expect(await read("app/api/billing/[...all]/route.ts")).toContain(
+			'from "../../../../src/billing";',
+		);
+	});
+
+	it("still lists the billing file's packages on a re-run after --no-install", async () => {
+		await nextApp();
+		await run("--yes", "--no-install");
+
+		expect(await run("--yes", "--no-install", "--json")).toBe(0);
+
+		expect(JSON.parse(stdout.join("")).data.install).toEqual({
+			command: "npm install @senly/core @senly/schema @senly/redis ioredis pg",
+			ran: false,
+		});
+	});
+
+	it("needs --framework when it can't detect one and can't ask", async () => {
+		await app({});
+
+		expect(await run("--yes", "--json", "--no-install")).toBe(2);
+
+		const error = JSON.parse(stdout.join("")).error;
+		expect(error.code).toBe("FRAMEWORK_UNKNOWN");
+		expect(error.fix).toContain("--framework");
+	});
+
+	it("refuses to write without --yes when it can't ask", async () => {
+		await nextApp();
+
+		expect(await run("--json", "--no-install")).toBe(3);
+
+		expect(JSON.parse(stdout.join("")).error.fix).toContain("--yes");
+		await expect(read("lib/billing.ts")).rejects.toThrow();
+	});
+
+	it("reports what it did in --json", async () => {
+		await app({ elysia: "1.0.0" });
+		await put("tsconfig.json", "{}\n");
+		await mkdir(join(dir, "src"));
+
+		expect(await run("--yes", "--json", "--no-install")).toBe(0);
+
+		const { ok, data } = JSON.parse(stdout.join(""));
+		expect(ok).toBe(true);
+		expect(data.framework).toBe("elysia");
+		expect(data.written).toEqual(["src/billing.ts", "src/index.ts", ".env"]);
+		expect(data.install).toEqual({
+			command: "npm install @senly/core @senly/schema @senly/redis ioredis pg",
+			ran: false,
+		});
+		expect(data.next).toEqual([
+			"npx @senly/cli migrate",
+			"npx @senly/cli agents",
+		]);
+	});
+});

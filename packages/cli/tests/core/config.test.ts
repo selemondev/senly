@@ -78,6 +78,18 @@ describe("discoverConfig", () => {
 		expect((await discoverConfig({ cwd })).basePath).toBe("/default");
 	});
 
+	it.each([
+		"server/utils/billing.ts",
+		"src/lib/server/billing.ts",
+		"app/lib/billing.server.ts",
+		"src/billing.js",
+	])("finds the billing file init writes at %s", async (path) => {
+		const cwd = await fixture({ [path]: instance(`{ basePath: "/found" }`) });
+		const loaded = await discoverConfig({ cwd });
+		expect(loaded.path).toBe(join(cwd, path));
+		expect(loaded.basePath).toBe("/found");
+	});
+
 	it("resolves tsconfig path aliases and reads .env before loading", async () => {
 		const cwd = await fixture({
 			"tsconfig.json": `{
