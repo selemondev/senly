@@ -5,14 +5,16 @@ import { foreignKey, index, unique } from "@/builder/constraints";
 import { defineTable } from "@/builder/table";
 import { buildSchema } from "@/engine/compiler";
 import { diffSchema } from "@/engine/diff/plan";
-import { generateSQL } from "@/engine/generators/sql";
+import { generateSQL, renderTableSQL } from "@/engine/generators/sql";
 import type {
 	LiveColumn,
+	LiveConstraint,
 	LiveSchema,
 	LiveTable,
 	QueryFn,
 } from "@/engine/introspect/index";
 import { introspect } from "@/engine/introspect/index";
+import type { TableIR } from "@/engine/ir";
 
 const Plan = { free: "free", pro: "pro" } as const;
 
@@ -46,6 +48,29 @@ const col = (
 	defaultValue: string | null = null,
 ): LiveColumn => ({ name, type, nullable, default: defaultValue });
 
+// The named objects the generated DDL leaves in the catalog: keys, checks, foreign keys, MySQL FK triggers.
+const catalogObjects = (
+	dialect: "postgres" | "mysql",
+	table: TableIR,
+): Pick<LiveTable, "constraints" | "triggers"> => {
+	const rendered = renderTableSQL(dialect, table);
+	const named = (kind: LiveConstraint["kind"]) => (entry: { name: string }) =>
+		({ name: entry.name, kind }) satisfies LiveConstraint;
+	return {
+		constraints: [
+			{
+				name: dialect === "postgres" ? `${table.name}_pkey` : "PRIMARY",
+				kind: "primary-key",
+			},
+			...rendered.checks.map(named("check")),
+			...rendered.foreignKeys.map(named("foreign-key")),
+		],
+		triggers: rendered.triggers.map((entry) => entry.name),
+	};
+};
+
+const accountsIR = schema.tables[0]!;
+
 // What MySQL 8 reports for `accounts` once the generated DDL has run.
 const mysqlAccounts = (): LiveTable => ({
 	name: "accounts",
@@ -67,6 +92,7 @@ const mysqlAccounts = (): LiveTable => ({
 		{ name: "accounts_email_unique", columns: ["email"], unique: true },
 		{ name: "accounts_created_idx", columns: ["created_at"], unique: false },
 	],
+	...catalogObjects("mysql", accountsIR),
 });
 
 // What PostgreSQL reports for `accounts` once the generated DDL has run.
@@ -83,13 +109,19 @@ const postgresAccounts = (): LiveTable => ({
 		col("verified", "boolean", false, "false"),
 		col("settings", "jsonb", true),
 		col("birthday", "date", true),
-		col("created_at", "timestamp(6) with time zone"),
+		col(
+			"created_at",
+			"timestamp(6) with time zone",
+			false,
+			"statement_timestamp()",
+		),
 	],
 	indexes: [
 		{ name: "accounts_pkey", columns: ["id"], unique: true },
 		{ name: "accounts_email_unique", columns: ["email"], unique: true },
 		{ name: "accounts_created_idx", columns: ["created_at"], unique: false },
 	],
+	...catalogObjects("postgres", accountsIR),
 });
 
 const withColumn = (
@@ -103,9 +135,26 @@ const withColumn = (
 	),
 });
 
-const postgres = (table: LiveTable): LiveSchema => ({
+const bare = (name: string, columns: LiveColumn[]): LiveTable => ({
+	name,
+	columns,
+	indexes: [],
+	constraints: [],
+	triggers: [],
+});
+
+const postgres = (...tables: LiveTable[]): LiveSchema => ({
 	dialect: "postgres",
-	tables: [table],
+	schema: "public",
+	tables,
+	enums: [{ name: "plan_enum", labels: ["free", "pro"] }],
+});
+
+const mysql = (...tables: LiveTable[]): LiveSchema => ({
+	dialect: "mysql",
+	schema: "billing",
+	tables,
+	enums: [],
 });
 
 describe("introspect (MySQL)", () => {
@@ -136,27 +185,50 @@ describe("introspect (MySQL)", () => {
 		column_name: columnName,
 		expression,
 	}));
+	const constraintRows = [
+		["accounts", "PRIMARY", "PRIMARY KEY"],
+		["accounts", "accounts_email_unique", "UNIQUE"],
+		["accounts", "accounts_bio_chk", "CHECK"],
+		["orders", "orders_account_id_fk", "FOREIGN KEY"],
+	].map(([table, name, type]) => ({
+		TABLE_NAME: table,
+		CONSTRAINT_NAME: name,
+		CONSTRAINT_TYPE: type,
+	}));
+	const triggerRows = [
+		{ TABLE_NAME: "accounts", TRIGGER_NAME: "accounts_fk_del" },
+	];
 
 	const fakeQuery =
 		(calls: { sql: string; params?: unknown[] }[]): QueryFn =>
 		async (sql, params) => {
 			calls.push({ sql, params });
+			if (/^select database\(\)/i.test(sql)) {
+				return { rows: [{ name: "billing" }] };
+			}
 			if (/information_schema\.columns/i.test(sql)) return { rows: columnRows };
 			if (/information_schema\.statistics/i.test(sql)) {
 				return { rows: statisticsRows };
 			}
+			if (/information_schema\.table_constraints/i.test(sql)) {
+				return { rows: constraintRows };
+			}
+			if (/information_schema\.triggers/i.test(sql)) {
+				return { rows: triggerRows };
+			}
 			throw new Error(`unexpected query: ${sql}`);
 		};
 
-	it("maps information_schema rows to live tables, columns and indexes", async () => {
+	it("maps information_schema rows to live tables, columns, indexes, constraints and triggers", async () => {
 		const calls: { sql: string; params?: unknown[] }[] = [];
 		const live = await introspect({
 			dialect: "mysql",
 			query: fakeQuery(calls),
-			schema: "billing",
 		});
 
 		expect(live.dialect).toBe("mysql");
+		expect(live.schema).toBe("billing");
+		expect(live.enums).toEqual([]);
 		expect(live.tables.map((table) => table.name)).toEqual([
 			"accounts",
 			"orders",
@@ -183,15 +255,23 @@ describe("introspect (MySQL)", () => {
 				unique: false,
 			},
 		]);
+		expect(accountsTable?.constraints).toEqual([
+			{ name: "PRIMARY", kind: "primary-key" },
+			{ name: "accounts_email_unique", kind: "unique" },
+			{ name: "accounts_bio_chk", kind: "check" },
+		]);
+		expect(accountsTable?.triggers).toEqual(["accounts_fk_del"]);
 		expect(live.tables[1]?.indexes).toEqual([]);
-		expect(calls).toHaveLength(2);
-		for (const call of calls) expect(call.params).toEqual(["billing"]);
+		expect(live.tables[1]?.constraints).toEqual([
+			{ name: "orders_account_id_fk", kind: "foreign-key" },
+		]);
 	});
 
-	it("reads the connection's current database when no schema is given", async () => {
+	it("reads only the connection's current database", async () => {
 		const calls: { sql: string; params?: unknown[] }[] = [];
 		await introspect({ dialect: "mysql", query: fakeQuery(calls) });
 
+		expect(calls).toHaveLength(5);
 		for (const call of calls) {
 			expect(call.sql).toContain("database()");
 			expect(call.params ?? []).toEqual([]);
@@ -203,7 +283,7 @@ describe("diffSchema", () => {
 	it("treats the MySQL catalog types the generator produces as up to date", () => {
 		const plan = diffSchema({
 			schema,
-			live: { dialect: "mysql", tables: [mysqlAccounts()] },
+			live: mysql(mysqlAccounts()),
 			dialect: "mysql",
 		});
 		expect(plan).toEqual({
@@ -277,11 +357,9 @@ describe("diffSchema", () => {
 					}),
 				},
 			}),
-			live: postgres({
-				name: "accounts",
-				columns: [col("id", "bigint"), col("bio", "text", false)],
-				indexes: [],
-			}),
+			live: postgres(
+				bare("accounts", [col("id", "bigint"), col("bio", "text", false)]),
+			),
 			dialect: "postgres",
 		});
 		expect(relaxed.statements).toEqual([
@@ -331,15 +409,12 @@ describe("diffSchema", () => {
 	it("changes a MySQL column with one modify statement", () => {
 		const plan = diffSchema({
 			schema,
-			live: {
-				dialect: "mysql",
-				tables: [
-					withColumn(mysqlAccounts(), "email", {
-						type: "varchar(32)",
-						nullable: true,
-					}),
-				],
-			},
+			live: mysql(
+				withColumn(mysqlAccounts(), "email", {
+					type: "varchar(32)",
+					nullable: true,
+				}),
+			),
 			dialect: "mysql",
 			acceptDataLoss: true,
 		});
@@ -372,7 +447,7 @@ describe("diffSchema", () => {
 		});
 		const empty = diffSchema({
 			schema: keyed,
-			live: { dialect: "mysql", tables: [] },
+			live: mysql(),
 			dialect: "mysql",
 		});
 		const emulated = empty.statements.find((entry) =>
@@ -382,20 +457,14 @@ describe("diffSchema", () => {
 
 		const missingKey = diffSchema({
 			schema: keyed,
-			live: {
-				dialect: "mysql",
-				tables: [
-					{
-						name: "notes",
-						columns: [
-							col("id", "bigint"),
-							col("slug", "varchar(64)"),
-							col("archived", "tinyint(1)", false, "0"),
-						],
-						indexes: [],
-					},
-				],
-			},
+			live: mysql({
+				...bare("notes", [
+					col("id", "bigint"),
+					col("slug", "varchar(64)"),
+					col("archived", "tinyint(1)", false, "0"),
+				]),
+				...catalogObjects("mysql", keyed.tables[0]!),
+			}),
 			dialect: "mysql",
 		});
 		expect(missingKey.refusals).toEqual([]);
@@ -422,7 +491,7 @@ describe("diffSchema", () => {
 		const generated = generateSQL({ dialect: "mysql", schema: related }).sql;
 		const plan = diffSchema({
 			schema: related,
-			live: { dialect: "mysql", tables: [] },
+			live: mysql(),
 			dialect: "mysql",
 		});
 
@@ -448,17 +517,353 @@ describe("diffSchema", () => {
 				}),
 			},
 		});
+		const live = postgres(
+			bare("accounts", [
+				col("id", "bigint"),
+				col("plan", "account_plan", true),
+			]),
+		);
 		const plan = diffSchema({
 			schema: enumSchema,
-			live: postgres({
-				name: "accounts",
-				columns: [col("id", "bigint"), col("plan", "account_plan", true)],
-				indexes: [],
-			}),
+			live: {
+				...live,
+				enums: [{ name: "account_plan", labels: ["free", "pro"] }],
+			},
 			dialect: "postgres",
 		});
 		expect(plan.statements.map((entry) => entry.sql)).toEqual([
 			expect.stringMatching(/^create table "invoices"/),
 		]);
+
+		const orphan = diffSchema({
+			schema: enumSchema,
+			live: {
+				...postgres(),
+				enums: [{ name: "account_plan", labels: ["free", "pro"] }],
+			},
+			dialect: "postgres",
+		});
+		expect(
+			orphan.statements.filter((entry) => entry.sql.startsWith("create type")),
+		).toEqual([]);
+	});
+
+	describe("existing MySQL tables", () => {
+		const owners = defineTable("owners", { id: column.id() });
+		const pets = defineTable(
+			"pets",
+			{ id: column.id(), ownerId: column.bigint("owner_id").notNull() },
+			(table) => ({
+				ownerFk: foreignKey("pets_owner_id_fk")
+					.columns(table.ownerId)
+					.references((schema) => schema.owners!.id!)
+					.onDelete("cascade"),
+			}),
+		);
+		const related = buildSchema({ tables: { owners, pets } });
+		const [ownersIR, petsIR] = related.tables as [TableIR, TableIR];
+		const ownersLive = (): LiveTable => ({
+			...bare("owners", [col("id", "bigint")]),
+			...catalogObjects("mysql", ownersIR),
+		});
+		const petsLive = (): LiveTable => ({
+			...bare("pets", [col("id", "bigint"), col("owner_id", "bigint")]),
+			...catalogObjects("mysql", petsIR),
+		});
+
+		it("plans a foreign key and its referential triggers skipped by a partial apply", () => {
+			const rendered = renderTableSQL("mysql", petsIR);
+			expect(rendered.triggers).not.toEqual([]);
+			const partial = diffSchema({
+				schema: related,
+				live: mysql(ownersLive(), {
+					...petsLive(),
+					constraints: [{ name: "PRIMARY", kind: "primary-key" }],
+					triggers: [],
+				}),
+				dialect: "mysql",
+			});
+			expect(partial.refusals).toEqual([]);
+			expect(partial.statements).toEqual(
+				[...rendered.foreignKeys, ...rendered.triggers].map((entry) => ({
+					sql: entry.sql,
+					table: "pets",
+					kind: "alter",
+				})),
+			);
+
+			const done = diffSchema({
+				schema: related,
+				live: mysql(ownersLive(), petsLive()),
+				dialect: "mysql",
+			});
+			expect(done.upToDate).toBe(true);
+		});
+
+		it("refuses a required column without a default, and the checks on it", () => {
+			const named = buildSchema({
+				tables: {
+					owners: defineTable("owners", {
+						id: column.id(),
+						name: column.string("name", { length: 32 }).notNull(),
+					}),
+				},
+			});
+			for (const acceptDataLoss of [false, true]) {
+				const plan = diffSchema({
+					schema: named,
+					live: mysql(ownersLive()),
+					dialect: "mysql",
+					acceptDataLoss,
+				});
+				expect(plan.statements).toEqual([]);
+				expect(plan.refusals).toEqual([
+					{
+						table: "owners",
+						column: "name",
+						reason:
+							"adds a required column without a default; give it a default or make it nullable first",
+					},
+				]);
+			}
+		});
+
+		it("adds a nullable column with its domain check", () => {
+			const named = buildSchema({
+				tables: {
+					owners: defineTable("owners", {
+						id: column.id(),
+						name: column.string("name", { length: 32 }),
+					}),
+				},
+			});
+			const check = renderTableSQL("mysql", named.tables[0]!).checks[0];
+			const plan = diffSchema({
+				schema: named,
+				live: mysql(ownersLive()),
+				dialect: "mysql",
+			});
+			expect(plan.refusals).toEqual([]);
+			expect(plan.statements).toEqual([
+				{
+					sql: "alter table `owners` add column `name` varchar(32) character set utf8mb4 collate utf8mb4_0900_bin;",
+					table: "owners",
+					kind: "add-column",
+				},
+				{
+					sql: `alter table \`owners\` add ${check?.sql};`,
+					table: "owners",
+					kind: "alter",
+				},
+			]);
+		});
+
+		it("drops live columns whose names Senly would reject", () => {
+			const plan = diffSchema({
+				schema: related,
+				live: mysql(
+					{
+						...ownersLive(),
+						columns: [
+							col("id", "bigint"),
+							col("order", "text", true),
+							col("_legacy`id", "int", true),
+						],
+					},
+					petsLive(),
+				),
+				dialect: "mysql",
+				acceptDataLoss: true,
+			});
+			expect(plan.refusals).toEqual([]);
+			expect(plan.statements).toEqual([
+				{
+					sql: "alter table `owners` drop column `order`;",
+					table: "owners",
+					kind: "drop",
+				},
+				{
+					sql: "alter table `owners` drop column `_legacy``id`;",
+					table: "owners",
+					kind: "drop",
+				},
+			]);
+		});
+
+		it("plans a changed default with one modify statement", () => {
+			const plan = diffSchema({
+				schema,
+				live: mysql(withColumn(mysqlAccounts(), "logins", { default: "5" })),
+				dialect: "mysql",
+			});
+			expect(plan.refusals).toEqual([]);
+			expect(plan.statements).toEqual([
+				{
+					sql: "alter table `accounts` modify column `logins` integer not null default 0;",
+					table: "accounts",
+					kind: "alter",
+				},
+			]);
+		});
+
+		it("plans a unique added to an existing column", () => {
+			const unique = buildSchema({
+				tables: {
+					owners,
+					pets: defineTable(
+						"pets",
+						{
+							id: column.id(),
+							ownerId: column.bigint("owner_id").notNull().unique(),
+						},
+						(table) => ({
+							ownerFk: foreignKey("pets_owner_id_fk")
+								.columns(table.ownerId)
+								.references((schema) => schema.owners!.id!)
+								.onDelete("cascade"),
+						}),
+					),
+				},
+			});
+			const plan = diffSchema({
+				schema: unique,
+				live: mysql(ownersLive(), petsLive()),
+				dialect: "mysql",
+			});
+			expect(plan.refusals).toEqual([]);
+			expect(plan.statements).toEqual([
+				{
+					sql: "create unique index `owner_id` on `pets` (`owner_id`);",
+					table: "pets",
+					kind: "add-index",
+				},
+			]);
+
+			const present = diffSchema({
+				schema: unique,
+				live: mysql(ownersLive(), {
+					...petsLive(),
+					indexes: [{ name: "owner_id", columns: ["owner_id"], unique: true }],
+				}),
+				dialect: "mysql",
+			});
+			expect(present.upToDate).toBe(true);
+		});
+	});
+
+	describe("existing PostgreSQL tables", () => {
+		it("plans set default and drop default for changed defaults", () => {
+			const live = postgres(
+				withColumn(
+					withColumn(postgresAccounts(), "logins", { default: "7" }),
+					"bio",
+					{ default: "'hello'::text" },
+				),
+			);
+			const plan = diffSchema({ schema, live, dialect: "postgres" });
+			expect(plan.refusals).toEqual([]);
+			expect(plan.statements).toEqual([
+				{
+					sql: `alter table "accounts" alter column "bio" drop default;`,
+					table: "accounts",
+					kind: "alter",
+				},
+				{
+					sql: `alter table "accounts" alter column "logins" set default 0;`,
+					table: "accounts",
+					kind: "alter",
+				},
+			]);
+		});
+
+		it("reports a default it cannot compare instead of calling it up to date", () => {
+			const live = postgres(
+				withColumn(postgresAccounts(), "birthday", {
+					default: "(CURRENT_DATE + '1 day'::interval)",
+				}),
+			);
+			const plan = diffSchema({ schema, live, dialect: "postgres" });
+			expect(plan.upToDate).toBe(false);
+			expect(plan.statements).toEqual([]);
+			expect(plan.refusals).toEqual([
+				expect.objectContaining({ table: "accounts", column: "birthday" }),
+			]);
+		});
+
+		it("refuses a unique key that narrows unless data loss is accepted", () => {
+			const live = postgres({
+				...postgresAccounts(),
+				indexes: [
+					{ name: "accounts_pkey", columns: ["id"], unique: true },
+					{
+						name: "accounts_email_unique",
+						columns: ["email", "bio"],
+						unique: true,
+					},
+					{
+						name: "accounts_created_idx",
+						columns: ["created_at"],
+						unique: false,
+					},
+				],
+			});
+			const refused = diffSchema({ schema, live, dialect: "postgres" });
+			expect(refused.statements).toEqual([]);
+			expect(refused.refusals).toEqual([
+				expect.objectContaining({ table: "accounts" }),
+			]);
+
+			const accepted = diffSchema({
+				schema,
+				live,
+				dialect: "postgres",
+				acceptDataLoss: true,
+			});
+			expect(accepted.refusals).toEqual([]);
+			expect(accepted.statements).toEqual([
+				{
+					sql: `drop index "accounts_email_unique";`,
+					table: "accounts",
+					kind: "drop",
+				},
+				{
+					sql: `create unique index "accounts_email_unique" on "accounts" ("email");`,
+					table: "accounts",
+					kind: "add-index",
+				},
+			]);
+		});
+
+		it("plans an appended enum label and refuses a removed one", () => {
+			const appended = diffSchema({
+				schema,
+				live: {
+					...postgres(postgresAccounts()),
+					enums: [{ name: "plan_enum", labels: ["free"] }],
+				},
+				dialect: "postgres",
+			});
+			expect(appended.statements).toEqual([
+				{
+					sql: `alter type "plan_enum" add value 'pro' after 'free';`,
+					table: "accounts",
+					kind: "alter",
+				},
+			]);
+
+			const removed = diffSchema({
+				schema,
+				live: {
+					...postgres(postgresAccounts()),
+					enums: [{ name: "plan_enum", labels: ["free", "trial", "pro"] }],
+				},
+				dialect: "postgres",
+				acceptDataLoss: true,
+			});
+			expect(removed.statements).toEqual([]);
+			expect(removed.refusals).toEqual([
+				{ table: "accounts", reason: expect.stringContaining("trial") },
+			]);
+		});
 	});
 });

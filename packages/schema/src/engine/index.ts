@@ -40,6 +40,8 @@ export {
 export type {
 	IntrospectInput,
 	LiveColumn,
+	LiveConstraint,
+	LiveEnum,
 	LiveIndex,
 	LiveSchema,
 	LiveTable,
