@@ -16,34 +16,53 @@ import { usePlayback } from "./use-playback";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
-export interface ShowcaseView {
+/** A row in the list. */
+export interface ShowcaseItem {
 	id: string;
 	label: string;
 	description: string;
 	items: readonly string[];
 	/** Announces the stage as a single picture; omit when the view holds live, interactive UI. */
 	alt?: string;
-	/** Extra classes for this view's card on the stage, e.g. a wider width. */
-	cardClassName?: string;
 	/** How long autoplay stays on this view, so a scripted demo can finish its loop; defaults to `rowMs`. */
 	ms?: number;
+}
+
+/** A row with its own card on the stage. */
+export interface ShowcaseView extends ShowcaseItem {
+	/** Extra classes for this view's card on the stage, e.g. a wider width. */
+	cardClassName?: string;
 	/** `playing` is true while the stage's autoplay clock runs, so a scripted demo can pause and resume with it. */
 	render: (open: boolean, playing: boolean) => ReactNode;
 }
 
-export interface ShowcaseProps {
+interface ShowcaseBaseProps {
 	header: ReactNode;
-	views: readonly ShowcaseView[];
 	rowMs?: number;
 	/** Size and edge fade of the stage beside the list. */
 	stageClassName?: string;
-	/** Classes for every card on the stage. */
-	cardClassName?: string;
-	/** Classes for the cards around the open one. */
-	neighbourClassName?: string;
 	/** Column split between the list and the stage at lg. */
 	columnsClassName?: string;
 }
+
+export type ShowcaseProps = ShowcaseBaseProps &
+	(
+		| {
+				views: readonly ShowcaseView[];
+				stage?: undefined;
+				/** Classes for every card on the stage. */
+				cardClassName?: string;
+				/** Classes for the cards around the open one. */
+				neighbourClassName?: string;
+		  }
+		| {
+				views: readonly ShowcaseItem[];
+				/** One screen for every row that swaps its own contents, in place of the stacked cards. */
+				stage: (index: number, playing: boolean) => ReactNode;
+				cardClassName?: undefined;
+				neighbourClassName?: undefined;
+		  }
+	);
 
 /** Stage position by distance from the open view: open, next, previous, then below and above. */
 function slot(offset: number, count: number) {
@@ -55,15 +74,14 @@ function slot(offset: number, count: number) {
 	return { x: "0%", y: "106%", opacity: 0 };
 }
 
-export function Showcase({
-	header,
-	views,
-	rowMs = 6000,
-	stageClassName,
-	cardClassName,
-	neighbourClassName,
-	columnsClassName = "lg:grid-cols-[minmax(0,35fr)_minmax(0,65fr)]",
-}: ShowcaseProps) {
+export function Showcase(props: ShowcaseProps) {
+	const {
+		header,
+		views,
+		rowMs = 6000,
+		stageClassName,
+		columnsClassName = "lg:grid-cols-[minmax(0,35fr)_minmax(0,65fr)]",
+	} = props;
 	const baseId = useId();
 	const rootRef = useRef<HTMLDivElement>(null);
 	const barRef = useRef<HTMLSpanElement>(null);
@@ -267,40 +285,44 @@ export function Showcase({
 				role={pictured ? "img" : undefined}
 				aria-label={view.alt}
 				className={cn(
-					"relative grid min-w-0 place-items-center overflow-hidden",
+					"relative min-w-0",
+					props.stage === undefined &&
+						"grid place-items-center overflow-hidden",
 					stageClassName,
 				)}
 			>
-				{views.map((item, itemIndex) => {
-					const offset = (itemIndex - index + views.length) % views.length;
-					const open = offset === 0;
-					return (
-						<motion.div
-							key={item.id}
-							inert={!pictured && !open}
-							aria-hidden={!pictured && !open ? true : undefined}
-							className={cn(
-								"col-start-1 row-start-1",
-								cardClassName,
-								item.cardClassName,
-								open ? "z-20" : cn("z-10", neighbourClassName),
-							)}
-							initial={false}
-							animate={slot(offset, views.length)}
-							transition={
-								reduced
-									? { duration: 0 }
-									: {
-											duration: 0.7,
-											ease: EASE,
-											opacity: { duration: 0.45, ease: EASE },
-										}
-							}
-						>
-							{item.render(open, demoPlaying)}
-						</motion.div>
-					);
-				})}
+				{props.stage === undefined
+					? props.views.map((item, itemIndex) => {
+							const offset = (itemIndex - index + views.length) % views.length;
+							const open = offset === 0;
+							return (
+								<motion.div
+									key={item.id}
+									inert={!pictured && !open}
+									aria-hidden={!pictured && !open ? true : undefined}
+									className={cn(
+										"col-start-1 row-start-1",
+										props.cardClassName,
+										item.cardClassName,
+										open ? "z-20" : cn("z-10", props.neighbourClassName),
+									)}
+									initial={false}
+									animate={slot(offset, views.length)}
+									transition={
+										reduced
+											? { duration: 0 }
+											: {
+													duration: 0.7,
+													ease: EASE,
+													opacity: { duration: 0.45, ease: EASE },
+												}
+									}
+								>
+									{item.render(open, demoPlaying)}
+								</motion.div>
+							);
+						})
+					: props.stage(index, demoPlaying)}
 			</div>
 		</div>
 	);
