@@ -15,6 +15,9 @@ import {
 } from "../../src/commands/ai";
 import type { LoadedConfig } from "../../src/core/config";
 import { CliError } from "../../src/core/errors";
+import { useNpxRunner } from "../npx-runner";
+
+useNpxRunner();
 
 const dirs: string[] = [];
 
@@ -132,7 +135,8 @@ describe("agentLaunch", () => {
 			expect.objectContaining({
 				code: "AGENT_SHIM_UNSUPPORTED",
 				why: expect.stringContaining("WSL"),
-				fix: `npx @senly/cli ai 'add a plan' --agent claude`,
+				// The fix line only shows on Windows, so it quotes for cmd.exe and PowerShell.
+				fix: `npx @senly/cli ai "add a plan" --agent claude`,
 			}),
 		);
 	});
