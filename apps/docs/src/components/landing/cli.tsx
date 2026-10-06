@@ -1,10 +1,9 @@
-"use client";
-
-import { CliTerminal } from "./cli-terminal";
+import { CliShowcase, type Commands } from "./cli-terminal";
 import { TRANSCRIPTS, type TranscriptId } from "./cli-transcripts";
 import { CommandChip } from "./kit/client";
+import { highlightCommand, terminalColors } from "./kit/highlight";
 import { Section } from "./kit/section";
-import { Showcase, type ShowcaseItem } from "./kit/showcase";
+import type { ShowcaseItem } from "./kit/showcase";
 
 const COMMAND = "npx @senly/cli init";
 
@@ -71,7 +70,18 @@ const VIEWS: readonly (ShowcaseItem & { id: TranscriptId })[] = (
 	] satisfies (Omit<ShowcaseItem, "ms"> & { id: TranscriptId })[]
 ).map((view) => ({ ...view, ms: TRANSCRIPTS[view.id].total }));
 
-export function Cli() {
+export async function Cli() {
+	const highlight = (id: TranscriptId) =>
+		highlightCommand(TRANSCRIPTS[id].command);
+	const [colors, init, migrate, doctor, listen, ai] = await Promise.all([
+		terminalColors(),
+		highlight("init"),
+		highlight("migrate"),
+		highlight("doctor"),
+		highlight("listen"),
+		highlight("ai"),
+	]);
+	const commands: Commands = { init, migrate, doctor, listen, ai };
 	return (
 		<Section
 			id="cli"
@@ -81,14 +91,11 @@ export function Cli() {
 			lede="One command adds Senly to your app. The rest migrate your database, check your setup and stream payments while you build."
 			actionSlot={<CommandChip command={COMMAND} />}
 			compose={(header) => (
-				<Showcase
+				<CliShowcase
 					header={header}
 					views={VIEWS}
-					// Pinned to the top, not centred, so the window stays still while the rows open and close.
-					stageClassName="lg:mt-52 lg:self-start"
-					stage={(index, playing) => (
-						<CliTerminal id={VIEWS[index]?.id ?? "init"} playing={playing} />
-					)}
+					commands={commands}
+					colors={colors}
 				/>
 			)}
 		/>

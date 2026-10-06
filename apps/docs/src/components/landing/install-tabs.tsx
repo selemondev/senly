@@ -16,9 +16,33 @@ import {
 	PackageManagerLogo,
 	usePackageManager,
 } from "@/components/landing/kit/client";
+import {
+	useCommandTokens,
+	type ThemedToken,
+} from "@/components/landing/kit/use-command-tokens";
 import { useSwap } from "@/components/landing/kit/use-swap";
 
 type CopyState = "idle" | "copied" | "failed";
+
+/** The command in the code theme's colours, or plain until the highlighter loads. */
+function Command({
+	command,
+	highlight,
+}: {
+	command: string;
+	highlight: ((command: string) => ThemedToken[]) | undefined;
+}) {
+	if (!highlight) return command;
+	// light-dark() follows the surface's color-scheme, so inverse bands get the matching theme.
+	return highlight(command).map((token, at) => (
+		<span
+			key={at}
+			style={{ color: `light-dark(${token.light}, ${token.dark})` }}
+		>
+			{token.content}
+		</span>
+	));
+}
 
 export function InstallTabs({ className }: { className?: string }) {
 	const baseId = useId();
@@ -28,6 +52,7 @@ export function InstallTabs({ className }: { className?: string }) {
 	const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 	const indicatorRef = useRef<HTMLSpanElement>(null);
 	const { shown, leaving, phase } = useSwap(command, (a, b) => a === b);
+	const highlight = useCommandTokens();
 	const [copy, setCopy] = useState<CopyState>("idle");
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -152,14 +177,14 @@ export function InstallTabs({ className }: { className?: string }) {
 							aria-hidden="true"
 							className="code-leaving [grid-area:1/1] truncate"
 						>
-							{leaving}
+							<Command command={leaving} highlight={highlight} />
 						</span>
 					) : null}
 					<span
 						data-phase={phase}
 						className="code-swap [grid-area:1/1] truncate"
 					>
-						{shown}
+						<Command command={shown} highlight={highlight} />
 					</span>
 				</code>
 				<button
