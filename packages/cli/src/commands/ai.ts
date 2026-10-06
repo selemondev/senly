@@ -441,11 +441,12 @@ export default defineCommand({
 			}
 			loaded = error;
 		}
+		const { packageManager } = await detectProject(cwd);
 		const prompt = buildPrompt({
 			task,
 			config: summarizeConfig(loaded, cwd),
-			rules: senlyBlock(),
-			skill: await senlySkill(),
+			rules: senlyBlock(packageManager),
+			skill: await senlySkill(packageManager),
 		});
 		const launch = agentLaunch(installed, prompt, process.platform, task);
 
@@ -466,10 +467,7 @@ export default defineCommand({
 		if (!output.json) renderChecks(checks, output);
 		const doctorOk = !checks.some((check) => check.status === "fail");
 
-		const typeCheck = await typeCheckCommand(
-			cwd,
-			(await detectProject(cwd)).packageManager,
-		);
+		const typeCheck = await typeCheckCommand(cwd, packageManager);
 		let typesOk: boolean | null = null;
 		if (typeCheck !== null) {
 			output.step("Type check");
