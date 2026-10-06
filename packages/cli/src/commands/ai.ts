@@ -11,6 +11,7 @@ import { run } from "../core/exec";
 import { sharedArgs } from "../core/flags";
 import { createOutput, type Output } from "../core/output";
 import { detectProject, exists, type PackageManager } from "../core/project";
+import { cli, quote } from "../core/runner";
 import { senlyBlock, senlySkill } from "./agents/block";
 import {
 	AGENT_LABELS,
@@ -102,13 +103,11 @@ export function agentCommand(
 	}
 }
 
-const rerunWith = (task: string | undefined, agent: HeadlessAgent): string => {
-	if (task === undefined) return `npx @senly/cli ai '<task>' --agent ${agent}`;
-	const quoted = /^[\w@%+=:,./-]+$/.test(task)
-		? task
-		: `'${task.replaceAll("'", "'\\''")}'`;
-	return `npx @senly/cli ai ${quoted} --agent ${agent}`;
-};
+const rerunWith = (
+	task: string | undefined,
+	agent: HeadlessAgent,
+	platform: NodeJS.Platform = process.platform,
+): string => cli("ai", quote(task ?? "<task>", platform), "--agent", agent);
 
 const isExecutable = async (path: string): Promise<boolean> => {
 	try {
@@ -213,7 +212,7 @@ export const agentLaunch = (
 			message: `${AGENT_LABELS[agent]} can't be started safely from here on Windows`,
 			// Cursor's Windows installer only ships the .cmd shim, so reinstalling can't help.
 			why: `${path} is a script Windows only runs through cmd.exe, which would mangle the prompt, and ${BINARIES[agent]} can't read it from stdin. Run this from WSL, or hand the task to another agent.`,
-			fix: rerunWith(task, "claude"),
+			fix: rerunWith(task, "claude", platform),
 		});
 	}
 	// cmd.exe gets the command line as one string, so the path is quoted for spaces; Windows paths can't contain `"`.
@@ -403,7 +402,7 @@ export default defineCommand({
 				code: "NO_TASK",
 				message: "No task given",
 				why: "ai needs a task to hand to the agent.",
-				fix: `npx @senly/cli ai 'add a Pro plan at $20 a month'`,
+				fix: cli("ai", quote("add a Pro plan at $20 a month")),
 				exit: EXIT.usage,
 			});
 		}
@@ -520,7 +519,7 @@ export default defineCommand({
 				fix:
 					doctorOk && typeCheck !== null
 						? [typeCheck.cmd, ...typeCheck.args].join(" ")
-						: "npx @senly/cli doctor",
+						: cli("doctor"),
 			});
 		}
 
