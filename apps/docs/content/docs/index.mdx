@@ -1,126 +1,96 @@
 ---
 title: Quickstart
-description: Install Senly, mount one handler, and open your first checkout.
+description: Add billing to your app with two commands, then open your first checkout.
 ---
 
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
-By the end of this page your app takes subscriptions, signs users in with Better Auth, and shows every row in Studio. You need a Postgres database and a Redis URL.
+By the end of this page your app takes subscriptions, checks its own setup, and shows every row in Studio. You need a Postgres database and a Redis URL. To wire each file yourself, or to add Better Auth sign-in, follow [Manual setup](/docs/manual-setup).
 
 <Steps>
 <Step>
 
-### Install
+### Set up billing
 
-```bash tab="bun"
-bun add @senly/core @senly/redis pg ioredis better-auth
-bun add -d @senly/schema @senly/studio
-```
+Run this in your app's root folder.
 
 ```bash tab="npm"
-npm install @senly/core @senly/redis pg ioredis better-auth
-npm install -D @senly/schema @senly/studio
+npx @senly/cli init
+```
+
+```bash tab="bun"
+bunx @senly/cli init
 ```
 
 ```bash tab="pnpm"
-pnpm add @senly/core @senly/redis pg ioredis better-auth
-pnpm add -D @senly/schema @senly/studio
+pnpm dlx @senly/cli init
 ```
 
 ```bash tab="yarn"
-yarn add @senly/core @senly/redis pg ioredis better-auth
-yarn add -D @senly/schema @senly/studio
+yarn dlx @senly/cli init
 ```
 
-Add these to your `.env`. Generate the webhook secret with `openssl rand -hex 32`, and add your payment provider credentials alongside them.
+`init` reads your `package.json` to find your framework, asks for your database URL and payment provider sandbox keys, then shows every change before it writes anything:
 
-```bash title=".env"
-DATABASE_URL=postgres://localhost:5432/acme
-REDIS_URL=redis://localhost:6379
-SENLY_WEBHOOK_SECRET=
-```
+- a billing file that creates your Senly instance
+- a route that mounts every billing endpoint at `/api/billing`
+- the keys your app needs in `.env`, with a freshly generated webhook secret
+- the Senly packages, installed with your package manager
+
+Leave a prompt empty to fill it in later. `init` lists any key still empty when it finishes. The rest of this page uses `npx`; `bunx`, `pnpm dlx` and `yarn dlx` work the same way.
 
 </Step>
 <Step>
 
-### Configure the database
-
-Read the database and Redis URLs from your environment.
-
-<include meta='twoslash title="src/db.ts"'>../../snippets/db.ts</include>
-
-</Step>
-<Step>
-
-### Add sign-in
-
-<include meta='twoslash title="src/auth.ts"'>../../snippets/auth.ts</include>
-
-</Step>
-<Step>
-
-### Create billing
-
-The `betterAuth` plugin links each signed-in user to a billing customer.
-
-<include meta='twoslash title="src/billing.ts"'>
-	../../snippets/billing.ts
-</include>
-
-Create the Senly and Better Auth tables once.
-
-```ts twoslash title="src/migrate.ts"
-import { generateSQL } from "@senly/schema/engine";
-import { getMigrations } from "better-auth/db/migration";
-
-import { auth } from "./auth";
-import { billing } from "./billing";
-import { pool } from "./db";
-
-const { runMigrations } = await getMigrations(auth.options);
-await runMigrations();
-
-const { sql } = generateSQL({ dialect: "postgres", schema: billing.$schema });
-for (const statement of sql) await pool.query(statement);
-
-process.exit(0);
-```
+### Create the tables
 
 ```bash
-bun src/migrate.ts
+npx @senly/cli migrate
 ```
+
+`migrate` reads your database, compares it with your billing file, and lists each table it will create. Confirm to apply. Run it again whenever you change the billing file: it only applies what changed.
 
 </Step>
 <Step>
 
-### Mount the handler
+### Check your setup
 
-Every billing route lives under `/api/billing`.
+Doctor finds your running app through `baseURL` in the billing file or `SENLY_URL`, so add the URL your dev server prints to `.env`:
 
-```ts twoslash tab="Next.js" title="app/api/billing/[...all]/route.ts"
-import { billing } from "@/billing";
-
-const handler = (request: Request) => billing.handler(request);
-
-export {
-	handler as DELETE,
-	handler as GET,
-	handler as PATCH,
-	handler as POST,
-	handler as PUT,
-};
+```bash title=".env"
+SENLY_URL=http://localhost:3000
 ```
 
-```ts twoslash tab="Hono" title="src/server.ts"
-import { Hono } from "hono";
+Start your dev server, then run:
 
-import { billing } from "./billing";
+```bash
+npx @senly/cli doctor
+```
 
-const app = new Hono();
+Each check prints a pass, a warning or a failure. Anything that fails comes with the exact command or edit that fixes it.
 
-app.all("/api/billing/*", (c) => billing.handler(c.req.raw));
-
-export default app;
+```txt
+┌  Senly doctor
+│
+◆  Ran 8 checks
+│
+◆  Runtime: Node 22.11.0
+│
+◆  Config: Loaded src/billing.ts
+│
+◆  Webhook secret: SENLY_WEBHOOK_SECRET is set
+│
+◆  Database: Connected (postgres)
+│
+◆  Schema: Schema is up to date
+│
+◆  Provider keys: Provider keys are set
+│
+◆  Tunnel: Tunnel plugin isn't enabled
+│
+◆  Routes: Mounted at http://localhost:3000/api/billing
+│
+└  All checks passed
 ```
 
 </Step>
@@ -128,7 +98,7 @@ export default app;
 
 ### Start a checkout
 
-Call billing straight from your server code. Redirect the user to the URL it returns.
+Import `billing` from the file `init` wrote and call it from your server code. Redirect the user to the URL it returns.
 
 <include meta='twoslash title="src/checkout.ts"'>
 	../../snippets/checkout.ts
@@ -139,6 +109,8 @@ Call billing straight from your server code. Redirect the user to the URL it ret
 
 ### Open Studio
 
+Pass the path of your billing file.
+
 ```bash
 bunx @senly/studio ./src/billing.ts
 ```
@@ -147,3 +119,5 @@ Studio opens in your browser with your customers, subscriptions, and checkouts, 
 
 </Step>
 </Steps>
+
+Next, test a payment end to end with [`listen` and `trigger`](/docs/cli#listen), or teach your coding agents about Senly with [`agents`](/docs/cli#agents).
