@@ -103,6 +103,15 @@ describe("agents", () => {
 		});
 	});
 
+	it("reports what it wrote and what to do next", async () => {
+		expect(await run("--agent", "claude", "--yes")).toBe(0);
+		const text = stdout.join("");
+		expect(text).toContain("Senly for coding agents");
+		expect(text).toContain("CLAUDE.md");
+		expect(text).toContain('npx @senly/cli ai "add a yearly plan"');
+		expect(text).toContain("Claude Code now follows the Senly rules.");
+	});
+
 	it("is byte-identical on a re-run", async () => {
 		await run("--agent", ALL, "--yes");
 		const first = await snapshot();
