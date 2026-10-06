@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CliError } from "../src/core/errors";
 import { sharedArgs } from "../src/core/flags";
 import { runCli } from "../src/main";
+import { useNpxRunner } from "./npx-runner";
 
 let stdout: string[];
 let logged: string[];
@@ -40,6 +41,8 @@ beforeEach(() => {
 afterEach(() => {
 	vi.restoreAllMocks();
 });
+
+useNpxRunner();
 
 const root = defineCommand({
 	meta: { name: "npx @senly/cli", description: "root" },
@@ -109,6 +112,38 @@ describe("runCli", () => {
 			ok: false,
 			error: { code: "UNEXPECTED", why: "kaboom" },
 		});
+	});
+
+	it("exits 2 naming an unknown flag, without running the command", async () => {
+		// refuse exits 3 when it runs.
+		expect(await exitOf(["refuse", "--bogus-flag", "--json"])).toBe(2);
+		expect(JSON.parse(stdout.join(""))).toMatchObject({
+			ok: false,
+			error: {
+				code: "UNKNOWN_FLAG",
+				message: expect.stringContaining("--bogus-flag"),
+				fix: "npx @senly/cli refuse --help",
+			},
+		});
+	});
+
+	it("names an unknown short flag", async () => {
+		expect(await exitOf(["refuse", "-yq", "--json"])).toBe(2);
+		expect(JSON.parse(stdout.join("")).error.message).toContain("-q");
+	});
+
+	it("accepts defined flags, aliases, negations and values that start with a dash", async () => {
+		expect(
+			await exitOf([
+				"refuse",
+				"-y",
+				"--no-yes",
+				"--cwd",
+				"-odd-dir",
+				"--config=billing.ts",
+				"--json",
+			]),
+		).toBe(3);
 	});
 
 	it("shows a subcommand's usage for --help", async () => {
