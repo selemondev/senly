@@ -13,6 +13,8 @@ export interface Spinner {
 	message(message: string): void;
 	stop(message: string): void;
 	error(message: string): void;
+	/** Ends the spinner without a closing line, for when the error that follows says what failed. */
+	clear(): void;
 }
 
 export interface Output {
@@ -20,7 +22,10 @@ export interface Output {
 	intro(title: string): void;
 	outro(text: string): void;
 	note(body: string, title?: string): void;
-	/** Animated only when stdout and stdin are colour terminals; otherwise start, stop and error print one line each. */
+	/**
+	 * Animated only when stdout and stdin are colour terminals that report a width; otherwise start, stop and error print
+	 * one line each.
+	 */
 	spinner(): Spinner;
 	step(title: string): void;
 	info(text: string): void;
@@ -142,7 +147,13 @@ export const createOutput = (opts: {
 			intro: drop,
 			outro: drop,
 			note: drop,
-			spinner: () => ({ start: drop, message: drop, stop: drop, error: drop }),
+			spinner: () => ({
+				start: drop,
+				message: drop,
+				stop: drop,
+				error: drop,
+				clear: drop,
+			}),
 			step: drop,
 			info: drop,
 			warn,
@@ -165,14 +176,21 @@ export const createOutput = (opts: {
 		outro: (text) => clack.outro(text, { output: out }),
 		note: (body, title) => clack.note(body, title, { output: out }),
 		spinner: () => {
-			// clack's spinner redraws with cursor moves and puts stdin in raw mode, so it only runs on a terminal.
-			if (color && process.stdout.isTTY && process.stdin.isTTY)
+			// clack's spinner redraws with cursor moves and puts stdin in raw mode, so it only runs on a terminal. It wraps
+			// each frame at the stream's raw width, so a pty that reports 0 columns gets plain lines too.
+			if (
+				color &&
+				process.stdout.isTTY &&
+				process.stdin.isTTY &&
+				process.stdout.columns
+			)
 				return clack.spinner({ output: process.stdout });
 			return {
 				start: stepLine,
 				message: () => {},
 				stop: successLine,
 				error: errorLine,
+				clear: () => {},
 			};
 		},
 		step: stepLine,

@@ -193,6 +193,41 @@ describe("createOutput human framing", () => {
 		expect(text).not.toContain("\u001b");
 		expect(stderr.join("")).toContain("claude exited");
 	});
+
+	it("clears a spinner without printing a closing line", () => {
+		const spin = createOutput({ json: false, color: false }).spinner();
+		spin.start("Checking the tunnel");
+		spin.clear();
+		const printed = stdout.join("") + stderr.join("");
+		expect(printed.split("Checking the tunnel").length - 1).toBe(1);
+	});
+
+	it("doesn't animate on a terminal that reports 0 columns", () => {
+		const props = [
+			[process.stdout, "isTTY", true],
+			[process.stdin, "isTTY", true],
+			[process.stdout, "columns", 0],
+		] as const;
+		const saved = props.map(([stream, key]) =>
+			Object.getOwnPropertyDescriptor(stream, key),
+		);
+		for (const [stream, key, value] of props)
+			Object.defineProperty(stream, key, { configurable: true, value });
+		try {
+			const spin = createOutput({ json: false, color: true }).spinner();
+			spin.start("Checking your setup");
+			// An animated spinner hides the cursor and draws its label on a timer; a plain one prints it at once.
+			expect(stdout.join("")).toContain("Checking your setup");
+			spin.stop("Ran 8 checks");
+			expect(stdout.join("")).not.toContain("\u001b[?25l");
+		} finally {
+			props.forEach(([stream, key], index) => {
+				const descriptor = saved[index];
+				if (descriptor) Object.defineProperty(stream, key, descriptor);
+				else Reflect.deleteProperty(stream, key);
+			});
+		}
+	});
 });
 
 describe("createOutput colour detection", () => {
