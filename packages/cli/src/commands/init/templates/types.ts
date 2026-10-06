@@ -6,7 +6,9 @@ export interface TemplateContext {
 	appName: string;
 	/** Adds the dev tunnel plugin to a new billing file. */
 	tunnel: boolean;
-	/** An existing billing file the integration imports instead of the template's default path. */
+	/** package.json dependencies and devDependencies, for frameworks whose code differs by version or variant. */
+	dependencies: Record<string, string>;
+	/** Where the billing file is (or goes) instead of the template's default path. */
 	billing?: string;
 }
 

@@ -15,9 +15,12 @@ export const express: FrameworkTemplate = (ctx) => {
 		'import { getRequestListener } from "@hono/node-server";',
 		`import { billing } from "${importPath(entry, billing.path, { extension: !ctx.ts })}";`,
 	];
-	// Express 5 path syntax; the route sits above express.json() so the body reaches billing unread.
+	// Express 4's router reads `/*splat` as a literal suffix, so it needs the bare wildcard; an unreadable range means a
+	// current install. The route sits above express.json() so the body reaches billing unread.
+	const major = Number(/\d+/.exec(ctx.dependencies.express ?? "")?.[0] ?? 5);
+	const wildcard = major < 5 ? "*" : "*splat";
 	const mount = (app: string) =>
-		`// Keep the billing route above express.json().\n${app}.all("${ctx.basePath}/*splat", getRequestListener(billing.handler));`;
+		`// Keep the billing route above express.json().\n${app}.all("${ctx.basePath}/${wildcard}", getRequestListener(billing.handler));`;
 	return {
 		files: [
 			billing,

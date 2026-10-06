@@ -246,6 +246,45 @@ describe("init", () => {
 		});
 	});
 
+	it("uses the billing file --config points at", async () => {
+		await nextApp();
+		await put(
+			"src/server/billing.ts",
+			`import { createSenly } from "@senly/core";\nexport const billing = createSenly({} as never);\n`,
+		);
+
+		expect(
+			await run(
+				"--yes",
+				"--no-install",
+				"--json",
+				"--config",
+				"src/server/billing.ts",
+			),
+		).toBe(0);
+
+		await expect(read("lib/billing.ts")).rejects.toThrow();
+		expect(await read("app/api/billing/[...all]/route.ts")).toContain(
+			'from "../../../../src/server/billing";',
+		);
+		const { data } = JSON.parse(stdout.join(""));
+		expect(data.billing).toBe("src/server/billing.ts");
+		expect(data.next).toContain(
+			"npx @senly/cli migrate --config src/server/billing.ts",
+		);
+	});
+
+	it("writes a new billing file where --config points", async () => {
+		await nextApp();
+
+		expect(
+			await run("--yes", "--no-install", "--config", "server/billing.ts"),
+		).toBe(0);
+
+		expect(await read("server/billing.ts")).toContain("createSenly");
+		await expect(read("lib/billing.ts")).rejects.toThrow();
+	});
+
 	it("needs --framework when it can't detect one and can't ask", async () => {
 		await app({});
 
