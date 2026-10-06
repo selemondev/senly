@@ -44,7 +44,7 @@ function Typed({
 		const text = token.content.slice(0, left);
 		left -= text.length;
 		return (
-			<span key={at} style={{ color: token.color }}>
+			<span key={at} style={{ color: token.dark }}>
 				{text}
 			</span>
 		);
