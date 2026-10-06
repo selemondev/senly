@@ -22,7 +22,8 @@ where schemaname = current_schema()
 order by tablename, indexname`;
 
 const CONSTRAINTS_SQL = `select cl.relname as table_name, con.conname as constraint_name,
-  con.contype::text as constraint_type
+  con.contype::text as constraint_type,
+  case when con.contype = 'c' then pg_get_constraintdef(con.oid) end as definition
 from pg_constraint con
 join pg_class cl on cl.oid = con.conrelid
 join pg_namespace n on n.oid = cl.relnamespace
@@ -156,7 +157,11 @@ export const introspectPostgres = async (
 		constraints: constraints.rows.flatMap((row) => {
 			const kind = CONSTRAINT_KINDS[text(row, "constraint_type")];
 			if (!kind) return [];
-			const constraint = { name: text(row, "constraint_name"), kind };
+			const constraint = {
+				name: text(row, "constraint_name"),
+				kind,
+				definition: optionalText(row, "definition"),
+			};
 			return [{ table: text(row, "table_name"), constraint }];
 		}),
 		triggers: triggers.rows.map((row) => ({
