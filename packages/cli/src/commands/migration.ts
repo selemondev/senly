@@ -57,6 +57,17 @@ export const renderPlan = (output: Output, plan: MigrationPlan): void => {
 	}
 };
 
+/** One line for the whole plan, plus one per refused change; for flows that don't show the SQL. */
+export const summarizePlan = (output: Output, plan: MigrationPlan): void => {
+	const changes = plan.statements.length;
+	const tables = new Set(plan.statements.map((statement) => statement.table))
+		.size;
+	output.step(
+		`${changes} ${changes === 1 ? "change" : "changes"} across ${tables} ${tables === 1 ? "table" : "tables"}`,
+	);
+	for (const refusal of plan.refusals) output.info(describeRefusal(refusal));
+};
+
 /** Asks before a change unless `--yes`; without a terminal to ask in, refuses with the `--yes` fix. */
 export const confirmChange = async (
 	output: Output,

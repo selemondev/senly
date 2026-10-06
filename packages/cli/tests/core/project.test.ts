@@ -4,7 +4,11 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { detectProject, runCommand } from "../../src/core/project";
+import {
+	detectPackageManager,
+	detectProject,
+	runCommand,
+} from "../../src/core/project";
 
 const dirs: string[] = [];
 
@@ -107,6 +111,29 @@ describe("detectProject", () => {
 			srcDir: false,
 			env: {},
 		});
+	});
+});
+
+describe("detectPackageManager", () => {
+	it("reads the lockfile, then the packageManager field", async () => {
+		const pnpm = await fixture({
+			"package.json": pkg({}, { packageManager: "yarn@4.1.0" }),
+			"pnpm-lock.yaml": "",
+		});
+		expect(await detectPackageManager(pnpm)).toBe("pnpm");
+		const yarn = await fixture({
+			"package.json": pkg({}, { packageManager: "yarn@4.1.0" }),
+		});
+		expect(await detectPackageManager(yarn)).toBe("yarn");
+	});
+
+	it("returns null with no lockfile and no packageManager field", async () => {
+		const plain = await fixture({ "package.json": pkg() });
+		expect(await detectPackageManager(plain)).toBeNull();
+		const unknown = await fixture({
+			"package.json": pkg({}, { packageManager: "deno@2.0.0" }),
+		});
+		expect(await detectPackageManager(unknown)).toBeNull();
 	});
 });
 

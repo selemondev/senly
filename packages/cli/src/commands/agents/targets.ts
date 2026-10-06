@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { CliError } from "../../core/errors";
+import { CliError, EXIT } from "../../core/errors";
 import type { PackageManager } from "../../core/project";
 import { senlyBlock, senlySkill, upsertBlock } from "./block";
 
@@ -125,6 +125,46 @@ export const detectAgents = (cwd: string): AgentId[] =>
 	AGENT_IDS.filter((agent) =>
 		SIGNS[agent].some((path) => existsSync(join(cwd, path))),
 	);
+
+/**
+ * Reads a comma-separated agent list, deduped in first-seen order.
+ * Unknown ids, or an empty list unless `allowEmpty`, throw UNKNOWN_AGENT with `fix` as the fix line.
+ */
+export const parseAgentList = (
+	value: string,
+	opts: { allowEmpty: boolean; fix: string },
+): AgentId[] => {
+	const ids = [
+		...new Set(
+			value
+				.split(",")
+				.map((id) => id.trim())
+				.filter((id) => id !== ""),
+		),
+	];
+	const unknown = ids.filter((id) => !isAgentId(id));
+	if (unknown.length > 0 || (ids.length === 0 && !opts.allowEmpty)) {
+		throw new CliError({
+			code: "UNKNOWN_AGENT",
+			message:
+				unknown.length > 0
+					? `Unknown agent: ${unknown.join(", ")}`
+					: "No agent given",
+			why: `Agents are a comma-separated list of: ${AGENT_IDS.join(", ")}.`,
+			fix: opts.fix,
+			exit: EXIT.usage,
+		});
+	}
+	return ids.filter(isAgentId);
+};
+
+/** The saved `senly.json` agents when there are any, otherwise the detected ones. */
+export const defaultAgentSelection = async (
+	cwd: string,
+): Promise<AgentId[]> => {
+	const saved = await readSavedAgents(cwd);
+	return saved.length > 0 ? saved : detectAgents(cwd);
+};
 
 /** Every file `agents` writes for this selection, `senly.json` last. */
 export const planAgentFiles = async (
