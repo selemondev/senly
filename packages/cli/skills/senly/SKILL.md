@@ -56,7 +56,8 @@ await billing.meterEvents.create({
 - `npx @senly/cli migrate` applies schema changes to the database. `--dry-run` prints the plan only.
 - `npx @senly/cli doctor` checks the config, env keys, database and the mounted route.
 - `npx @senly/cli listen` streams payment events from the running dev app.
-- `npx @senly/cli trigger payment.succeeded` drives a sandbox checkout to an outcome.
+- `npx @senly/cli trigger payment.cancelled` runs a test payment and cancels it. `payment.succeeded` and
+  `payment.failed` also need `--phone 07XXXXXXXX`, the phone that gets the payment prompt.
 - `bunx @senly/studio ./src/billing.ts` opens Studio to inspect the data.
 
 Docs: https://senly.app/docs
