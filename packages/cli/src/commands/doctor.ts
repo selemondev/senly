@@ -5,11 +5,12 @@ import { diffSchema, introspect, type LiveSchema } from "@senly/schema/engine";
 import { defineCommand } from "citty";
 
 import { type LoadedConfig, discoverConfig } from "../core/config";
-import { resolveDevApp } from "../core/dev-app";
+import { resolveDevApp, TUNNEL_KEYS } from "../core/dev-app";
 import { CliError, EXIT, toCliError } from "../core/errors";
 import { sharedArgs } from "../core/flags";
 import { createOutput, flushOutput, type Output } from "../core/output";
 import { readEnvFiles } from "../core/project";
+import { cli } from "../core/runner";
 import { type Database, openDatabase } from "./database";
 
 export type CheckStatus = "pass" | "warn" | "fail";
@@ -39,19 +40,15 @@ export interface DoctorDeps {
 const ROUTE_PROBE = "/reference";
 const ROUTE_TIMEOUT_MS = 2000;
 const DATABASE_TIMEOUT_MS = 5000;
-const MIN_NODE_MAJOR = 20;
-const RERUN = "npx @senly/cli doctor";
+// node:util's styleText, which the CLI and clack import, arrived in Node 20.12.
+const MIN_NODE = { major: 20, minor: 12 };
+const rerun = (): string => cli("doctor");
 
 const PROVIDER_KEYS = [
 	"DARAJA_CONSUMER_KEY",
 	"DARAJA_CONSUMER_SECRET",
 	"DARAJA_BUSINESS_SHORT_CODE",
 	"DARAJA_PASS_KEY",
-];
-const TUNNEL_KEYS = [
-	"SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID",
-	"SENLY_TUNNEL_CLOUDFLARE_TOKEN",
-	"SENLY_TUNNEL_CLOUDFLARE_HOSTNAME",
 ];
 
 const TITLES = {
@@ -80,6 +77,12 @@ const skipped = (id: CheckId, reason: string, fix: string): Check => ({
 	fix,
 });
 
+/** What failed and why: a CliError's message and reason, or another error's message. */
+const describeError = (error: unknown): string => {
+	if (error instanceof CliError) return `${error.message}: ${error.why}`;
+	return error instanceof Error ? error.message : String(error);
+};
+
 /** Rejects with `message` once `ms` pass; the work itself isn't cancelled. */
 const within = async <T>(
 	work: Promise<T>,
@@ -99,17 +102,22 @@ const within = async <T>(
 	}
 };
 
-const checkRuntime = (): Check => {
-	const bun = process.versions.bun;
-	if (bun !== undefined) return pass("runtime", `Bun ${bun}`);
-	const node = process.versions.node;
-	if (Number(node.split(".")[0]) >= MIN_NODE_MAJOR)
-		return pass("runtime", `Node ${node}`);
+/** Passes on Bun, or on Node 20.12 or later. */
+export const checkRuntime = (
+	versions: { node: string; bun?: string } = process.versions,
+): Check => {
+	if (versions.bun !== undefined) return pass("runtime", `Bun ${versions.bun}`);
+	const [major = 0, minor = 0] = versions.node.split(".").map(Number);
+	if (
+		major > MIN_NODE.major ||
+		(major === MIN_NODE.major && minor >= MIN_NODE.minor)
+	)
+		return pass("runtime", `Node ${versions.node}`);
 	return {
 		id: "runtime",
 		status: "fail",
-		message: `Node ${node} is too old`,
-		fix: `install Node ${MIN_NODE_MAJOR} or later, then rerun ${RERUN}`,
+		message: `Node ${versions.node} is too old`,
+		fix: `install Node ${MIN_NODE.major}.${MIN_NODE.minor} or later, then rerun ${rerun()}`,
 	};
 };
 
@@ -176,7 +184,7 @@ const checkTunnel = (env: Env, config: LoadedConfig): Check => {
 		id: "tunnel",
 		status: "fail",
 		message: `Missing ${absent.join(", ")}`,
-		fix: `add ${absent.join(", ")} to .env, or run npx @senly/cli init --tunnel`,
+		fix: `set ${absent.join(", ")} in .env`,
 	};
 };
 
@@ -196,19 +204,16 @@ const checkDatabase = async (
 			{
 				id: "database",
 				status: "fail",
-				message:
-					error instanceof CliError
-						? `${error.message}: ${error.why}`
-						: toCliError(error).why,
+				message: describeError(error),
 				fix:
 					error instanceof CliError
 						? error.fix
-						: `edit the database option in ${shown}, then rerun ${RERUN}`,
+						: `edit the database option in ${shown}, then rerun ${rerun()}`,
 			},
 			skipped(
 				"schema",
 				"the database isn't connected",
-				`fix the database check, then rerun ${RERUN}`,
+				`fix the database check, then rerun ${rerun()}`,
 			),
 		];
 	}
@@ -229,13 +234,13 @@ const checkDatabase = async (
 			{
 				id: "database",
 				status: "fail",
-				message: `Couldn't reach the database: ${toCliError(error).why}`,
-				fix: `start your database or fix its connection settings, then rerun ${RERUN}`,
+				message: `Couldn't reach the database: ${describeError(error)}`,
+				fix: `start your database or fix its connection settings, then rerun ${rerun()}`,
 			},
 			skipped(
 				"schema",
 				"the database isn't connected",
-				`fix the database check, then rerun ${RERUN}`,
+				`fix the database check, then rerun ${rerun()}`,
 			),
 		];
 	}
@@ -263,7 +268,7 @@ const checkDatabase = async (
 				id: "schema",
 				status: "fail",
 				message: `Schema is behind: ${parts.join(", ")}`,
-				fix: "npx @senly/cli migrate",
+				fix: cli("migrate"),
 			},
 		];
 	} catch (error) {
@@ -272,8 +277,8 @@ const checkDatabase = async (
 			{
 				id: "schema",
 				status: "fail",
-				message: `Couldn't compare the schema: ${toCliError(error).why}`,
-				fix: "npx @senly/cli migrate --dry-run",
+				message: `Couldn't compare the schema: ${describeError(error)}`,
+				fix: cli("migrate", "--dry-run"),
 			},
 		];
 	}
@@ -282,7 +287,7 @@ const checkDatabase = async (
 const checkRoute = async (config: LoadedConfig): Promise<Check> => {
 	let apiURL: string;
 	try {
-		({ apiURL } = resolveDevApp(config, { url: undefined, rerun: RERUN }));
+		({ apiURL } = resolveDevApp(config, { url: undefined, rerun: rerun() }));
 	} catch (error) {
 		// Its fixes suggest --url, which doctor doesn't take.
 		const failure = toCliError(error);
@@ -307,7 +312,7 @@ const checkRoute = async (config: LoadedConfig): Promise<Check> => {
 			id: "route",
 			status: "warn",
 			message: `Your app isn't answering at ${new URL(apiURL).origin}`,
-			fix: `start your dev server, then rerun ${RERUN}`,
+			fix: `start your dev server, then rerun ${rerun()}`,
 		};
 	}
 	await response.body?.cancel();
@@ -318,14 +323,14 @@ const checkRoute = async (config: LoadedConfig): Promise<Check> => {
 			id: "route",
 			status: "fail",
 			message: `Routes not mounted at ${apiURL}`,
-			fix: `mount billing.handler at ${mountPath} in your app (npx @senly/cli init writes it for you)`,
+			fix: `mount billing.handler at ${mountPath} in your app (${cli("init")} writes it for you)`,
 		};
 	}
 	return {
 		id: "route",
 		status: "warn",
 		message: `${url} answered ${response.status}`,
-		fix: `check your dev server logs, then rerun ${RERUN}`,
+		fix: `check your dev server logs, then rerun ${rerun()}`,
 	};
 };
 
@@ -350,11 +355,8 @@ export const runChecks = async (opts: {
 		checks.push({
 			id: "config",
 			status: "fail",
-			message:
-				error instanceof CliError
-					? `${error.message}: ${error.why}`
-					: toCliError(error).why,
-			fix: error instanceof CliError ? error.fix : "npx @senly/cli init",
+			message: describeError(error),
+			fix: error instanceof CliError ? error.fix : cli("init"),
 		});
 	}
 
@@ -363,7 +365,7 @@ export const runChecks = async (opts: {
 	checks.push(checkSecret(env, config));
 
 	if (config === null) {
-		const fix = `fix the config check, then rerun ${RERUN}`;
+		const fix = `fix the config check, then rerun ${rerun()}`;
 		checks.push(
 			skipped("database", "the config didn't load", fix),
 			skipped("schema", "the config didn't load", fix),

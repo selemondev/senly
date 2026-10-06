@@ -11,9 +11,17 @@ import type { QueryFn } from "@senly/schema/engine";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Database } from "../../src/commands/database";
-import { type Check, type CheckId, runChecks } from "../../src/commands/doctor";
+import {
+	type Check,
+	type CheckId,
+	checkRuntime,
+	runChecks,
+} from "../../src/commands/doctor";
 import { CliError } from "../../src/core/errors";
 import { main, runCli } from "../../src/main";
+import { useNpxRunner } from "../npx-runner";
+
+useNpxRunner();
 
 class ExitCalled extends Error {
 	constructor(readonly code: number) {
@@ -172,6 +180,23 @@ const IDS: CheckId[] = [
 	"route",
 ];
 
+describe("checkRuntime", () => {
+	it.each(["20.0.0", "20.11.1", "18.20.4"])(
+		"fails Node %s, which lacks node:util styleText",
+		(node) => {
+			expect(checkRuntime({ node })).toMatchObject({ status: "fail" });
+		},
+	);
+
+	it.each(["20.12.0", "21.0.0", "22.3.1"])("passes Node %s", (node) => {
+		expect(checkRuntime({ node }).status).toBe("pass");
+	});
+
+	it("passes Bun", () => {
+		expect(checkRuntime({ node: "20.0.0", bun: "1.4.0" }).status).toBe("pass");
+	});
+});
+
 describe("doctor", () => {
 	it("fails with a fix line when the webhook secret is missing", async () => {
 		await billing(`{ baseURL: "${await closedPort()}" }`);
@@ -323,6 +348,31 @@ describe("doctor", () => {
 		expect(byId(checks, "database")).toMatchObject({ status: "fail" });
 		expect(byId(checks, "database").message).toContain("ECONNREFUSED");
 		expect(byId(checks, "schema").status).toBe("warn");
+	});
+
+	it("says what failed and why when the connection throws a CliError", async () => {
+		await billing(`{ database: {} }`);
+
+		const checks = await runChecks({
+			cwd: dir,
+			deps: {
+				openDatabase: async () => ({
+					...emptyPostgres(),
+					withConnection: async () => {
+						throw new CliError({
+							code: "POOL_CLOSED",
+							message: "The pool is closed",
+							why: "Something ended it early.",
+							fix: "restart",
+						});
+					},
+				}),
+			},
+		});
+
+		const { message } = byId(checks, "database");
+		expect(message).toContain("The pool is closed");
+		expect(message).toContain("Something ended it early.");
 	});
 
 	it("reports an unsupported database adapter with its own fix", async () => {
