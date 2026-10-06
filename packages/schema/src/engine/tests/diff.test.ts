@@ -15,6 +15,7 @@ import type {
 } from "@/engine/introspect/index";
 import { introspect } from "@/engine/introspect/index";
 import type { TableIR } from "@/engine/ir";
+import { mysqlForeignKeyTriggerName } from "@/engine/validators/derived-names";
 
 const Plan = { free: "free", pro: "pro" } as const;
 
@@ -54,21 +55,36 @@ const catalogObjects = (
 	table: TableIR,
 ): Pick<LiveTable, "constraints" | "triggers"> => {
 	const rendered = renderTableSQL(dialect, table);
-	const named = (kind: LiveConstraint["kind"]) => (entry: { name: string }) =>
-		({ name: entry.name, kind, definition: null }) satisfies LiveConstraint;
 	return {
 		constraints: [
 			{
 				name: dialect === "postgres" ? `${table.name}_pkey` : "PRIMARY",
 				kind: "primary-key",
 				definition: null,
+				foreignKey: null,
 			},
 			...rendered.checks.map((entry) => ({
 				name: entry.name,
 				kind: "check" as const,
 				definition: / check \((.*)\)$/s.exec(entry.sql)?.[1] ?? null,
+				foreignKey: null,
 			})),
-			...rendered.foreignKeys.map(named("foreign-key")),
+			// MySQL reports emulated actions too: introspection reads them off their triggers.
+			...table.foreignKeys.map(
+				(foreignKey, position) =>
+					({
+						name: rendered.foreignKeys[position]?.name ?? foreignKey.name,
+						kind: "foreign-key",
+						definition: null,
+						foreignKey: {
+							columns: foreignKey.columns.map((column) => column.name),
+							referencedTable: foreignKey.references.table,
+							referencedColumns: [...foreignKey.references.columns],
+							onDelete: foreignKey.onDelete ?? "no_action",
+							onUpdate: foreignKey.onUpdate ?? "no_action",
+						},
+					}) satisfies LiveConstraint,
+			),
 		],
 		triggers: rendered.triggers.map((entry) => entry.name),
 	};
@@ -162,74 +178,136 @@ const mysql = (...tables: LiveTable[]): LiveSchema => ({
 	enums: [],
 });
 
-describe("introspect (MySQL)", () => {
-	const columnRows = [
-		["accounts", "id", "bigint(20)", "NO", null],
-		["accounts", "logins", "int(11)", "NO", "0"],
-		["accounts", "verified", "tinyint(1)", "NO", "0"],
-		["accounts", "Email", "VARCHAR(64)", "NO", null],
-		["accounts", "bio", "text", "YES", null],
-		["orders", "id", "bigint", "NO", null],
-	].map(([table, name, type, nullable, defaultValue]) => ({
-		TABLE_NAME: table,
-		COLUMN_NAME: name,
-		COLUMN_TYPE: type,
-		IS_NULLABLE: nullable,
-		COLUMN_DEFAULT: defaultValue,
-	}));
-	const statisticsRows = [
-		["accounts", "PRIMARY", 0, "id", null],
-		["accounts", "accounts_email_unique", "0", "Email", null],
-		["accounts", "accounts_login_idx", 1, "logins", null],
-		["accounts", "accounts_login_idx", 1, "verified", null],
-		["accounts", "accounts_lower_idx", 1, null, "lower(`bio`)"],
-	].map(([table, name, nonUnique, columnName, expression]) => ({
-		table_name: table,
-		index_name: name,
-		non_unique: nonUnique,
-		column_name: columnName,
-		expression,
-	}));
-	const constraintRows = [
-		["accounts", "PRIMARY", "PRIMARY KEY", null],
-		["accounts", "accounts_email_unique", "UNIQUE", null],
-		["accounts", "accounts_bio_chk", "CHECK", "(`bio` <> _utf8mb4\\'\\')"],
-		["orders", "orders_account_id_fk", "FOREIGN KEY", null],
-	].map(([table, name, type, clause]) => ({
-		TABLE_NAME: table,
-		CONSTRAINT_NAME: name,
-		CONSTRAINT_TYPE: type,
-		CHECK_CLAUSE: clause,
-	}));
-	const triggerRows = [
-		{ TABLE_NAME: "accounts", TRIGGER_NAME: "accounts_fk_del" },
-	];
+interface MysqlCatalogRows {
+	columns: Record<string, unknown>[];
+	statistics: Record<string, unknown>[];
+	constraints: Record<string, unknown>[];
+	foreignKeys: Record<string, unknown>[];
+	triggers: Record<string, unknown>[];
+}
 
-	const fakeQuery =
-		(calls: { sql: string; params?: unknown[] }[]): QueryFn =>
-		async (sql, params) => {
-			calls.push({ sql, params });
-			if (/^select database\(\)/i.test(sql)) {
-				return { rows: [{ name: "billing" }] };
-			}
-			if (/information_schema\.columns/i.test(sql)) return { rows: columnRows };
-			if (/information_schema\.statistics/i.test(sql)) {
-				return { rows: statisticsRows };
-			}
-			if (/information_schema\.table_constraints/i.test(sql)) {
-				return { rows: constraintRows };
-			}
-			if (/information_schema\.triggers/i.test(sql)) {
-				return { rows: triggerRows };
-			}
-			throw new Error(`unexpected query: ${sql}`);
-		};
+// Answers introspection's catalog queries from rows shaped like information_schema's.
+const mysqlCatalog =
+	(
+		rows: MysqlCatalogRows,
+		calls: { sql: string; params?: unknown[] }[] = [],
+	): QueryFn =>
+	async (sql, params) => {
+		calls.push({ sql, params });
+		if (/^select database\(\)/i.test(sql)) {
+			return { rows: [{ name: "billing" }] };
+		}
+		if (/information_schema\.columns/i.test(sql)) return { rows: rows.columns };
+		if (/information_schema\.statistics/i.test(sql)) {
+			return { rows: rows.statistics };
+		}
+		if (/information_schema\.table_constraints/i.test(sql)) {
+			return { rows: rows.constraints };
+		}
+		if (/information_schema\.referential_constraints/i.test(sql)) {
+			return { rows: rows.foreignKeys };
+		}
+		if (/information_schema\.triggers/i.test(sql)) {
+			return { rows: rows.triggers };
+		}
+		throw new Error(`unexpected query: ${sql}`);
+	};
+
+const columnRow = (
+	table: string,
+	name: string,
+	type: string,
+	nullable: "YES" | "NO",
+	defaultValue: string | null,
+) => ({
+	TABLE_NAME: table,
+	COLUMN_NAME: name,
+	COLUMN_TYPE: type,
+	IS_NULLABLE: nullable,
+	COLUMN_DEFAULT: defaultValue,
+});
+
+const constraintRow = (
+	table: string,
+	name: string,
+	type: string,
+	clause: string | null,
+) => ({
+	TABLE_NAME: table,
+	CONSTRAINT_NAME: name,
+	CONSTRAINT_TYPE: type,
+	CHECK_CLAUSE: clause,
+});
+
+describe("introspect (MySQL)", () => {
+	const ordersCascade = mysqlForeignKeyTriggerName(
+		"orders",
+		"orders_account_id_fk",
+		"delete",
+	);
+	const rows: MysqlCatalogRows = {
+		columns: [
+			columnRow("accounts", "id", "bigint(20)", "NO", null),
+			columnRow("accounts", "logins", "int(11)", "NO", "0"),
+			columnRow("accounts", "verified", "tinyint(1)", "NO", "0"),
+			columnRow("accounts", "Email", "VARCHAR(64)", "NO", null),
+			columnRow("accounts", "bio", "text", "YES", null),
+			columnRow("orders", "id", "bigint", "NO", null),
+			columnRow("orders", "account_id", "bigint", "NO", null),
+		],
+		statistics: [
+			["accounts", "PRIMARY", 0, "id", null],
+			["accounts", "accounts_email_unique", "0", "Email", null],
+			["accounts", "accounts_login_idx", 1, "logins", null],
+			["accounts", "accounts_login_idx", 1, "verified", null],
+			["accounts", "accounts_lower_idx", 1, null, "lower(`bio`)"],
+		].map(([table, name, nonUnique, columnName, expression]) => ({
+			table_name: table,
+			index_name: name,
+			non_unique: nonUnique,
+			column_name: columnName,
+			expression,
+		})),
+		constraints: [
+			constraintRow("accounts", "PRIMARY", "PRIMARY KEY", null),
+			constraintRow("accounts", "accounts_email_unique", "UNIQUE", null),
+			constraintRow(
+				"accounts",
+				"accounts_bio_chk",
+				"CHECK",
+				"(`bio` <> _utf8mb4\\'\\')",
+			),
+			constraintRow("orders", "orders_account_id_fk", "FOREIGN KEY", null),
+		],
+		foreignKeys: [
+			{
+				TABLE_NAME: "orders",
+				CONSTRAINT_NAME: "orders_account_id_fk",
+				COLUMN_NAME: "account_id",
+				REFERENCED_TABLE_NAME: "accounts",
+				REFERENCED_COLUMN_NAME: "id",
+				DELETE_RULE: "NO ACTION",
+				UPDATE_RULE: "RESTRICT",
+			},
+		],
+		triggers: [
+			{
+				TABLE_NAME: "accounts",
+				TRIGGER_NAME: "accounts_fk_del",
+				ACTION_STATEMENT: "set new.`bio` = 'x'",
+			},
+			{
+				TABLE_NAME: "accounts",
+				TRIGGER_NAME: ordersCascade,
+				ACTION_STATEMENT: "delete from `orders` where `account_id` = old.`id`",
+			},
+		],
+	};
 
 	it("maps information_schema rows to live tables, columns, indexes, constraints and triggers", async () => {
-		const calls: { sql: string; params?: unknown[] }[] = [];
 		const live = await introspect({
 			dialect: "mysql",
-			query: fakeQuery(calls),
+			query: mysqlCatalog(rows),
 		});
 
 		expect(live.dialect).toBe("mysql");
@@ -262,30 +340,117 @@ describe("introspect (MySQL)", () => {
 			},
 		]);
 		expect(accountsTable?.constraints).toEqual([
-			{ name: "PRIMARY", kind: "primary-key", definition: null },
-			{ name: "accounts_email_unique", kind: "unique", definition: null },
+			{
+				name: "PRIMARY",
+				kind: "primary-key",
+				definition: null,
+				foreignKey: null,
+			},
+			{
+				name: "accounts_email_unique",
+				kind: "unique",
+				definition: null,
+				foreignKey: null,
+			},
 			{
 				name: "accounts_bio_chk",
 				kind: "check",
 				definition: "(`bio` <> _utf8mb4\\'\\')",
+				foreignKey: null,
 			},
 		]);
-		expect(accountsTable?.triggers).toEqual(["accounts_fk_del"]);
+		expect(accountsTable?.triggers).toEqual(["accounts_fk_del", ordersCascade]);
 		expect(live.tables[1]?.indexes).toEqual([]);
 		expect(live.tables[1]?.constraints).toEqual([
-			{ name: "orders_account_id_fk", kind: "foreign-key", definition: null },
+			{
+				name: "orders_account_id_fk",
+				kind: "foreign-key",
+				definition: null,
+				// The constraint says NO ACTION; the emulation trigger on the parent holds the cascade.
+				foreignKey: {
+					columns: ["account_id"],
+					referencedTable: "accounts",
+					referencedColumns: ["id"],
+					onDelete: "cascade",
+					onUpdate: "restrict",
+				},
+			},
 		]);
 	});
 
 	it("reads only the connection's current database", async () => {
 		const calls: { sql: string; params?: unknown[] }[] = [];
-		await introspect({ dialect: "mysql", query: fakeQuery(calls) });
+		await introspect({ dialect: "mysql", query: mysqlCatalog(rows, calls) });
 
-		expect(calls).toHaveLength(5);
+		expect(calls).toHaveLength(6);
 		for (const call of calls) {
 			expect(call.sql).toContain("database()");
 			expect(call.params ?? []).toEqual([]);
 		}
+	});
+
+	it("reads enum labels holding a quote or a backslash back as the schema spells them", async () => {
+		const Odd = { quote: "it's", slash: "a\\b" } as const;
+		const odd = buildSchema({
+			tables: {
+				notes: defineTable("notes", {
+					id: column.id(),
+					kind: column.enumOf("kind", Odd).notNull(),
+				}),
+			},
+		});
+		const check = renderTableSQL("mysql", odd.tables[0]!).checks[0]!;
+		const liveWith = (clause: string) =>
+			introspect({
+				dialect: "mysql",
+				query: mysqlCatalog({
+					columns: [
+						columnRow("notes", "id", "bigint", "NO", null),
+						// COLUMN_TYPE doubles a quote and escapes a backslash.
+						columnRow("notes", "kind", "enum('it''s','a\\\\b')", "NO", null),
+					],
+					statistics: [
+						{
+							table_name: "notes",
+							index_name: "PRIMARY",
+							non_unique: 0,
+							column_name: "id",
+							expression: null,
+						},
+					],
+					constraints: [
+						constraintRow("notes", "PRIMARY", "PRIMARY KEY", null),
+						constraintRow("notes", check.name, "CHECK", clause),
+					],
+					foreignKeys: [],
+					triggers: [],
+				}),
+			});
+
+		// How MySQL reports the CHECK the generator writes for these labels.
+		const current = await liveWith("(`kind` in (0x69742773,0x615c62))");
+		expect(
+			diffSchema({ schema: odd, live: current, dialect: "mysql" }),
+		).toEqual({ statements: [], refusals: [], session: [], upToDate: true });
+
+		// A quoted `'a\b'` is stored escaped and re-read under NO_BACKSLASH_ESCAPES, so it enforces `a\\b`.
+		const corrupted = await liveWith(
+			"(`kind` in (0x69742773,_utf8mb4\\'a\\\\\\\\b\\'))",
+		);
+		expect(
+			diffSchema({ schema: odd, live: corrupted, dialect: "mysql" }).statements,
+		).toEqual([
+			{
+				sql: `alter table \`notes\` drop check \`${check.name}\`;`,
+				table: "notes",
+				kind: "alter",
+			},
+			{
+				sql: `alter table \`notes\` add ${check.sql};`,
+				table: "notes",
+				kind: "alter",
+			},
+		]);
 	});
 });
 
@@ -560,16 +725,18 @@ describe("diffSchema", () => {
 
 	describe("existing MySQL tables", () => {
 		const owners = defineTable("owners", { id: column.id() });
-		const pets = defineTable(
-			"pets",
-			{ id: column.id(), ownerId: column.bigint("owner_id").notNull() },
-			(table) => ({
-				ownerFk: foreignKey("pets_owner_id_fk")
-					.columns(table.ownerId)
-					.references((schema) => schema.owners!.id!)
-					.onDelete("cascade"),
-			}),
-		);
+		const petsWith = (onDelete: "cascade" | "restrict") =>
+			defineTable(
+				"pets",
+				{ id: column.id(), ownerId: column.bigint("owner_id").notNull() },
+				(table) => ({
+					ownerFk: foreignKey("pets_owner_id_fk")
+						.columns(table.ownerId)
+						.references((schema) => schema.owners!.id!)
+						.onDelete(onDelete),
+				}),
+			);
+		const pets = petsWith("cascade");
 		const related = buildSchema({ tables: { owners, pets } });
 		const [ownersIR, petsIR] = related.tables as [TableIR, TableIR];
 		const ownersLive = (): LiveTable => ({
@@ -589,7 +756,12 @@ describe("diffSchema", () => {
 				live: mysql(ownersLive(), {
 					...petsLive(),
 					constraints: [
-						{ name: "PRIMARY", kind: "primary-key", definition: null },
+						{
+							name: "PRIMARY",
+							kind: "primary-key",
+							definition: null,
+							foreignKey: null,
+						},
 					],
 					triggers: [],
 				}),
@@ -610,6 +782,100 @@ describe("diffSchema", () => {
 				dialect: "mysql",
 			});
 			expect(done.upToDate).toBe(true);
+		});
+
+		it("replaces a foreign key whose action changed under the same name, dropping its emulation trigger", () => {
+			const restricted = buildSchema({
+				tables: { owners, pets: petsWith("restrict") },
+			});
+			const restrictedPets = restricted.tables[1]!;
+			const cascadeTrigger = mysqlForeignKeyTriggerName(
+				"pets",
+				"pets_owner_id_fk",
+				"delete",
+			);
+			// MySQL keeps the emulation trigger on the parent table.
+			const live = mysql(
+				{ ...ownersLive(), triggers: [cascadeTrigger] },
+				{ ...petsLive(), triggers: [] },
+			);
+
+			const plan = diffSchema({ schema: restricted, live, dialect: "mysql" });
+			expect(plan.refusals).toEqual([]);
+			expect(plan.statements).toEqual([
+				{
+					sql: `drop trigger \`${cascadeTrigger}\`;`,
+					table: "pets",
+					kind: "drop",
+				},
+				{
+					sql: "alter table `pets` drop foreign key `pets_owner_id_fk`;",
+					table: "pets",
+					kind: "drop",
+				},
+				{
+					sql: renderTableSQL("mysql", restrictedPets).foreignKeys[0]?.sql,
+					table: "pets",
+					kind: "alter",
+				},
+			]);
+
+			const replaced = diffSchema({
+				schema: restricted,
+				live: mysql(ownersLive(), {
+					...petsLive(),
+					...catalogObjects("mysql", restrictedPets),
+				}),
+				dialect: "mysql",
+			});
+			expect(replaced.upToDate).toBe(true);
+		});
+
+		it("replaces a foreign key whose referenced columns changed and reinstalls its triggers", () => {
+			const keyed = buildSchema({
+				tables: {
+					owners: defineTable("owners", {
+						id: column.id(),
+						code: column.bigint("code").notNull().unique(),
+					}),
+					pets: defineTable(
+						"pets",
+						{ id: column.id(), ownerId: column.bigint("owner_id").notNull() },
+						(table) => ({
+							ownerFk: foreignKey("pets_owner_id_fk")
+								.columns(table.ownerId)
+								.references((schema) => schema.owners!.code!)
+								.onDelete("cascade"),
+						}),
+					),
+				},
+			});
+			const keyedOwners = keyed.tables[0]!;
+			const keyedPets = keyed.tables[1]!;
+			const rendered = renderTableSQL("mysql", keyedPets);
+			const plan = diffSchema({
+				schema: keyed,
+				live: mysql(
+					{
+						...bare("owners", [col("id", "bigint"), col("code", "bigint")]),
+						indexes: [{ name: "code", columns: ["code"], unique: true }],
+						...catalogObjects("mysql", keyedOwners),
+						triggers: catalogObjects("mysql", petsIR).triggers,
+					},
+					{ ...petsLive(), triggers: [] },
+				),
+				dialect: "mysql",
+			});
+			expect(plan.refusals).toEqual([]);
+			expect(plan.statements.map((entry) => [entry.kind, entry.sql])).toEqual([
+				[
+					"drop",
+					`drop trigger \`${mysqlForeignKeyTriggerName("pets", "pets_owner_id_fk", "delete")}\`;`,
+				],
+				["drop", "alter table `pets` drop foreign key `pets_owner_id_fk`;"],
+				["alter", rendered.foreignKeys[0]?.sql],
+				["alter", rendered.triggers[0]?.sql],
+			]);
 		});
 
 		it("refuses a required column without a default, and the checks on it", () => {
@@ -633,8 +899,7 @@ describe("diffSchema", () => {
 					{
 						table: "owners",
 						column: "name",
-						reason:
-							"adds a required column without a default; give it a default or make it nullable first",
+						reason: expect.any(String),
 					},
 				]);
 			}
@@ -741,8 +1006,18 @@ describe("diffSchema", () => {
 				...bare("subscriptions", [col("id", "bigint"), col("status", type)]),
 				indexes: [{ name: "PRIMARY", columns: ["id"], unique: true }],
 				constraints: [
-					{ name: "PRIMARY", kind: "primary-key", definition: null },
-					{ name: enumCheck.name, kind: "check", definition: clause },
+					{
+						name: "PRIMARY",
+						kind: "primary-key",
+						definition: null,
+						foreignKey: null,
+					},
+					{
+						name: enumCheck.name,
+						kind: "check",
+						definition: clause,
+						foreignKey: null,
+					},
 				],
 			});
 			const dropCheck = {
@@ -857,6 +1132,49 @@ describe("diffSchema", () => {
 				dialect: "mysql",
 			});
 			expect(present.upToDate).toBe(true);
+		});
+
+		it("builds a stricter unique key before dropping the old one", () => {
+			const plan = diffSchema({
+				schema,
+				live: mysql({
+					...mysqlAccounts(),
+					indexes: [
+						{ name: "PRIMARY", columns: ["id"], unique: true },
+						{
+							name: "accounts_email_unique",
+							columns: ["email", "bio"],
+							unique: true,
+						},
+						{
+							name: "accounts_created_idx",
+							columns: ["created_at"],
+							unique: false,
+						},
+					],
+				}),
+				dialect: "mysql",
+				acceptDataLoss: true,
+			});
+			expect(plan.refusals).toEqual([]);
+			// MySQL commits each DDL statement, so a failed build must leave the old key in place.
+			expect(plan.statements).toEqual([
+				{
+					sql: "create unique index `senly_new_accounts_email_unique` on `accounts` (`email`);",
+					table: "accounts",
+					kind: "add-index",
+				},
+				{
+					sql: "drop index `accounts_email_unique` on `accounts`;",
+					table: "accounts",
+					kind: "drop",
+				},
+				{
+					sql: "alter table `accounts` rename index `senly_new_accounts_email_unique` to `accounts_email_unique`;",
+					table: "accounts",
+					kind: "alter",
+				},
+			]);
 		});
 	});
 
@@ -974,5 +1292,57 @@ describe("diffSchema", () => {
 				{ table: "accounts", reason: expect.stringContaining("trial") },
 			]);
 		});
+	});
+
+	it("words each refusal as a sentence that leaves the table and column to the caller", () => {
+		const drifted = diffSchema({
+			schema,
+			live: {
+				...postgres({
+					...withColumn(
+						withColumn(postgresAccounts(), "email", {
+							type: "character varying(128)",
+							nullable: true,
+						}),
+						"birthday",
+						{ default: "(CURRENT_DATE + '1 day'::interval)" },
+					),
+					indexes: [
+						{
+							name: "accounts_email_unique",
+							columns: ["email", "bio"],
+							unique: true,
+						},
+					],
+				}),
+				enums: [{ name: "plan_enum", labels: ["free", "trial", "pro"] }],
+			},
+			dialect: "postgres",
+		});
+		const columnDrift = diffSchema({
+			schema: buildSchema({
+				tables: {
+					accounts: defineTable("accounts", {
+						id: column.id(),
+						nickname: column.string("nickname", { length: 8 }).notNull(),
+					}),
+				},
+			}),
+			live: postgres(
+				bare("accounts", [col("id", "bigint"), col("legacy", "text", true)]),
+			),
+			dialect: "postgres",
+		});
+		const refusals = [...drifted.refusals, ...columnDrift.refusals];
+
+		// Retype, tighten, unmatched default, stricter key, enum labels, required column, live-only column.
+		expect(refusals).toHaveLength(7);
+		for (const refusal of refusals) {
+			expect(refusal.reason).toMatch(/^[A-Z].*\.$/s);
+			expect(refusal.reason).not.toContain(`"${refusal.table}"`);
+			expect(refusal.reason).not.toContain(
+				`${refusal.table}.${refusal.column}`,
+			);
+		}
 	});
 });
