@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { appendEnv, type EnvKey, envKeys } from "../../src/commands/init/env";
+import {
+	appendEnv,
+	type EnvKey,
+	envKeys,
+	maskEnv,
+} from "../../src/commands/init/env";
 import { installCommand, renderTree } from "../../src/commands/init/plan";
 import { TEMPLATES } from "../../src/commands/init/templates";
 import {
@@ -175,6 +180,17 @@ describe("framework variants", () => {
 	});
 });
 
+describe("billing file", () => {
+	it("doesn't open a Redis connection when it's imported", () => {
+		const billing = TEMPLATES.hono(ctx).files.find(
+			(file) => file.role === "billing",
+		);
+		expect(billing?.content).toMatch(
+			/new Redis\(process\.env\.REDIS_URL!, \{ lazyConnect: true \}\)/,
+		);
+	});
+});
+
 describe("addTunnelPlugin", () => {
 	it("adds a plugins list to a createSenly call without one", () => {
 		const source = `import { createSenly } from "@senly/core";\n\nexport const billing = createSenly({\n  appName: "Acme",\n});\n`;
@@ -215,12 +231,39 @@ describe("appendEnv", () => {
 		expect(result.empty).toEqual([]);
 	});
 
+	it("reports keys that are already there but empty", () => {
+		const result = appendEnv(
+			"# Senly\nDATABASE_URL=\nREDIS_URL=redis://localhost:6379",
+			[
+				{ key: "DATABASE_URL", value: "" },
+				{ key: "REDIS_URL", value: "" },
+				{ key: "TOKEN", value: "" },
+			],
+			{},
+		);
+		expect(result.content).toBe(
+			"# Senly\nDATABASE_URL=\nREDIS_URL=redis://localhost:6379\nTOKEN=\n",
+		);
+		expect(result.empty).toEqual(["DATABASE_URL", "TOKEN"]);
+	});
+
 	it("generates a fresh 32-byte webhook secret", () => {
 		const secret = (keys: EnvKey[]) =>
 			keys.find((key) => key.key === "SENLY_WEBHOOK_SECRET")?.value;
-		const first = secret(envKeys({ answers: {}, tunnel: false }));
+		const input = {
+			answers: {},
+			tunnel: false,
+			appUrl: "http://localhost:3000",
+		};
+		const first = secret(envKeys(input));
 		expect(first).toMatch(/^[0-9a-f]{64}$/);
-		expect(secret(envKeys({ answers: {}, tunnel: false }))).not.toBe(first);
+		expect(secret(envKeys(input))).not.toBe(first);
+	});
+
+	it("masks every value it previews", () => {
+		expect(maskEnv("# c\nA=secret\nexport B = 'x y'\nEMPTY=\n\nC=1\r\n")).toBe(
+			"# c\nA=•••\nexport B =•••\nEMPTY=\n\nC=•••\r\n",
+		);
 	});
 });
 

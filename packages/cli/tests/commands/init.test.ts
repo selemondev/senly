@@ -8,9 +8,12 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 
+import { renderUsage } from "citty";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import init from "../../src/commands/init";
 import { main, runCli } from "../../src/main";
 
 class ExitCalled extends Error {
@@ -323,5 +326,156 @@ describe("init", () => {
 			"npx @senly/cli migrate",
 			"npx @senly/cli agents",
 		]);
+	});
+
+	it("never prints .env values, new or existing", async () => {
+		await nextApp();
+		await put(".env", "A=1\nLIVE_API_KEY=sk_live_abc123\n");
+
+		expect(await run("--yes", "--no-install")).toBe(0);
+		const human = printed();
+		expect(await run("--yes", "--no-install", "--json", "--tunnel")).toBe(0);
+		const json = printed();
+
+		const secret = /^SENLY_WEBHOOK_SECRET=(.+)$/m.exec(await read(".env"))?.[1];
+		expect(secret).toMatch(/^[0-9a-f]{64}$/);
+		for (const text of [human, json]) {
+			expect(text).not.toContain(secret);
+			expect(text).not.toContain("sk_live_abc123");
+		}
+		expect(human).toContain("SENLY_WEBHOOK_SECRET");
+	});
+
+	it("prints the install command when --no-install skips it", async () => {
+		await nextApp();
+		await put("bun.lock", "");
+
+		expect(await run("--yes", "--no-install")).toBe(0);
+		expect(printed()).toContain(
+			"bun add @senly/core @senly/schema @senly/redis ioredis pg",
+		);
+
+		expect(await run("--yes", "--no-install")).toBe(0);
+		expect(printed()).toContain(
+			"bun add @senly/core @senly/schema @senly/redis ioredis pg",
+		);
+	});
+
+	it("adds tunnel keys to an existing Senly .env without a second header", async () => {
+		await nextApp();
+		await run("--yes", "--no-install");
+
+		expect(await run("--yes", "--no-install", "--tunnel")).toBe(0);
+
+		const env = await read(".env");
+		expect(env.match(/^# Senly$/gm)).toHaveLength(1);
+		expect(env).toMatch(/^SENLY_TUNNEL_CLOUDFLARE_TOKEN=$/m);
+	});
+
+	it("reports keys that are still empty when everything is set up", async () => {
+		await nextApp();
+		await run("--yes", "--no-install");
+
+		expect(await run("--yes", "--no-install")).toBe(0);
+		expect(printed()).toContain("DATABASE_URL");
+		expect(await run("--yes", "--no-install", "--json")).toBe(0);
+		const { data } = JSON.parse(stdout.join(""));
+		expect(data.written).toEqual([]);
+		expect(data.env.empty).toEqual([
+			"DATABASE_URL",
+			"DARAJA_CONSUMER_KEY",
+			"DARAJA_CONSUMER_SECRET",
+		]);
+	});
+
+	it("writes and prints commands with the project's package runner", async () => {
+		await nextApp();
+		await put("pnpm-lock.yaml", "");
+
+		expect(await run("--yes", "--no-install")).toBe(0);
+		expect(printed()).toContain("pnpm dlx @senly/cli migrate");
+		expect(printed()).not.toContain("npx @senly/cli");
+
+		expect(await run("--yes", "--no-install", "--json")).toBe(0);
+		expect(JSON.parse(stdout.join("")).data.next).toEqual([
+			"pnpm dlx @senly/cli migrate",
+			"pnpm dlx @senly/cli agents",
+		]);
+
+		await rm(join(dir, "package.json"));
+		await app({});
+		expect(await run("--yes", "--json", "--no-install")).toBe(2);
+		expect(JSON.parse(stdout.join("")).error.fix).toMatch(
+			/^pnpm dlx @senly\/cli init /,
+		);
+	});
+
+	it("keeps --config in the migrate step unless discovery would find that file first", async () => {
+		await nextApp();
+		const billing = `import { createSenly } from "@senly/core";\nexport const billing = createSenly({} as never);\n`;
+		await put("src/billing.ts", billing);
+		await put("lib/billing.ts", billing);
+
+		expect(
+			await run(
+				"--yes",
+				"--no-install",
+				"--json",
+				"--config",
+				"lib/billing.ts",
+			),
+		).toBe(0);
+		expect(JSON.parse(stdout.join("")).data.next[0]).toBe(
+			"npx @senly/cli migrate --config lib/billing.ts",
+		);
+
+		expect(
+			await run(
+				"--yes",
+				"--no-install",
+				"--json",
+				"--config",
+				"src/billing.ts",
+			),
+		).toBe(0);
+		expect(JSON.parse(stdout.join("")).data.next[0]).toBe(
+			"npx @senly/cli migrate",
+		);
+	});
+
+	it.each([
+		["next", { next: "16.0.0" }, 3000],
+		["sveltekit", { "@sveltejs/kit": "2.0.0" }, 5173],
+		["astro", { astro: "5.0.0" }, 4321],
+		["hono", { hono: "4.0.0" }, 3000],
+	] as const)(
+		"points SENLY_URL at the %s dev server",
+		async (_, deps, port) => {
+			await app(deps);
+
+			expect(await run("--yes", "--no-install")).toBe(0);
+
+			expect(await read(".env")).toMatch(
+				new RegExp(`^SENLY_URL=http://localhost:${port}$`, "m"),
+			);
+		},
+	);
+
+	it("keeps a SENLY_URL that is already set", async () => {
+		await nextApp();
+		await put(".env", "SENLY_URL=https://shop.example\n");
+
+		expect(await run("--yes", "--no-install")).toBe(0);
+
+		expect((await read(".env")).match(/^SENLY_URL=/gm)).toHaveLength(1);
+	});
+
+	it("describes --no-install in its help", async () => {
+		const usage = stripVTControlCharacters(await renderUsage(init));
+		const row = usage
+			.split("\n")
+			.map((line) => line.trim())
+			.find((line) => line.startsWith("--no-install"));
+		expect(row?.slice("--no-install".length).trim()).toBeTruthy();
 	});
 });

@@ -11,10 +11,11 @@ import { sharedArgs } from "../../core/flags";
 import { createOutput } from "../../core/output";
 import {
 	detectProject,
+	exists,
 	type FrameworkId,
 	runCommand,
 } from "../../core/project";
-import type { EnvAnswers } from "./env";
+import { type EnvAnswers, maskEnv } from "./env";
 import { type FileStatus, inspectBilling, planInit, renderTree } from "./plan";
 import { FRAMEWORK_LABELS, TEMPLATES } from "./templates";
 
@@ -30,14 +31,14 @@ const STATUS_LABELS: Record<FileStatus, string> = {
 const isFramework = (value: string): value is FrameworkId =>
 	Object.hasOwn(TEMPLATES, value);
 
-/** Throws when the user cancels a prompt (Ctrl+C or Esc), so nothing is written. */
-const answer = <T>(value: T): Exclude<T, symbol> => {
+/** Throws when the user cancels a prompt (Ctrl+C or Esc), so nothing is written; `rerun` is the fix line. */
+const answer = <T>(value: T, rerun: string): Exclude<T, symbol> => {
 	if (isCancel(value)) {
 		throw new CliError({
 			code: "CANCELLED",
 			message: "Setup cancelled",
 			why: "Nothing was written.",
-			fix: "npx @senly/cli init",
+			fix: rerun,
 			exit: EXIT.refused,
 		});
 	}
@@ -65,7 +66,8 @@ export default defineCommand({
 		},
 		install: {
 			type: "boolean",
-			description: "Install the packages (--no-install to skip)",
+			description: "Install the Senly packages with your package manager",
+			negativeDescription: "Write the files only and print the install command",
 			default: true,
 		},
 	},
@@ -79,6 +81,8 @@ export default defineCommand({
 			process.stdout.isTTY === true;
 		output.intro("Set up Senly billing");
 		const project = await detectProject(cwd);
+		const cli = (argv: string[]) =>
+			runCommand(project.packageManager, "@senly/cli", argv).join(" ");
 
 		let framework: FrameworkId;
 		if (args.framework !== undefined) {
@@ -87,7 +91,7 @@ export default defineCommand({
 					code: "UNKNOWN_FRAMEWORK",
 					message: `Unknown framework: ${args.framework}`,
 					why: `--framework takes one of: ${Object.keys(TEMPLATES).join(", ")}.`,
-					fix: "npx @senly/cli init --framework next",
+					fix: cli(["init", "--framework", "next"]),
 					exit: EXIT.usage,
 				});
 			}
@@ -103,13 +107,14 @@ export default defineCommand({
 					),
 					initialValue: project.packageManager === "bun" ? "bun" : "node",
 				}),
+				cli(["init"]),
 			);
 		} else {
 			throw new CliError({
 				code: "FRAMEWORK_UNKNOWN",
 				message: "Couldn't tell which framework this app uses",
 				why: "None of the supported frameworks is in package.json.",
-				fix: "npx @senly/cli init --framework hono --yes",
+				fix: cli(["init", "--framework", "hono", "--yes"]),
 				exit: EXIT.usage,
 			});
 		}
@@ -128,6 +133,7 @@ export default defineCommand({
 		let tunnel =
 			args.tunnel || (existing?.source.includes("cloudflare(") ?? false);
 		const answers: EnvAnswers = {};
+		const rerun = cli(["init", "--framework", framework]);
 		if (interactive) {
 			output.info(
 				`${FRAMEWORK_LABELS[framework]} app, ${project.typescript ? "TypeScript" : "JavaScript"}, ${project.packageManager}`,
@@ -139,6 +145,7 @@ export default defineCommand({
 						placeholder: "postgres://localhost:5432/app",
 						defaultValue: "",
 					}),
+					rerun,
 				);
 			}
 			if (!("DARAJA_CONSUMER_KEY" in project.env)) {
@@ -148,11 +155,13 @@ export default defineCommand({
 							"Payment provider sandbox consumer key (leave empty to skip)",
 						defaultValue: "",
 					}),
+					rerun,
 				);
 			}
 			if (answers.consumerKey && !("DARAJA_CONSUMER_SECRET" in project.env)) {
 				answers.consumerSecret = answer(
 					await text({ message: "Sandbox consumer secret", defaultValue: "" }),
+					rerun,
 				);
 			}
 			if (!tunnel) {
@@ -162,6 +171,7 @@ export default defineCommand({
 							"Add the dev tunnel? It gives payment callbacks a public URL to your machine.",
 						initialValue: false,
 					}),
+					rerun,
 				);
 			}
 		}
@@ -185,26 +195,46 @@ export default defineCommand({
 			command.length === 0
 				? null
 				: { command: command.join(" "), ran: install.length > 0 };
-		const runner = (argv: string[]) =>
-			runCommand(project.packageManager, "@senly/cli", argv).join(" ");
-		// Discovery finds the usual paths on its own; anywhere else, migrate needs to be told.
+		const skippedInstall =
+			!args.install && command.length > 0 ? command.join(" ") : null;
+		// Discovery takes the first candidate that exists, so migrate needs --config for any other billing file.
+		let discovered: string | undefined;
+		for (const candidate of CANDIDATES) {
+			if (
+				writes.some((file) => file.path === candidate) ||
+				(await exists(join(cwd, candidate), "file"))
+			) {
+				discovered = candidate;
+				break;
+			}
+		}
 		const configArgs =
-			config === undefined || CANDIDATES.includes(config)
+			config === undefined || config === discovered
 				? []
 				: [
 						"--config",
 						/^[\w@%+=:,./-]+$/.test(config) ? config : `'${config}'`,
 					];
-		const next = [runner(["migrate", ...configArgs]), runner(["agents"])];
+		const next = [cli(["migrate", ...configArgs]), cli(["agents"])] as const;
 		const showManual = (): void => {
 			for (const file of manual) {
 				output.warn(`${file.path} exists, so add billing to it by hand.`);
 				output.note(file.manual, file.path);
 			}
 		};
+		const remind = (): void => {
+			if (plan.env.empty.length > 0) {
+				output.warn(
+					`Fill in ${plan.env.empty.join(", ")} in ${plan.env.path} before you start the app.`,
+				);
+			}
+			if (skippedInstall !== null)
+				output.info(`Install the Senly packages: ${skippedInstall}`);
+		};
 
 		if (writes.length === 0 && !envChanged && install.length === 0) {
 			showManual();
+			remind();
 			output.outro(
 				manual.length === 0 ? "Already set up" : "Nothing else to change",
 			);
@@ -213,7 +243,7 @@ export default defineCommand({
 				billing: plan.billing,
 				written: [],
 				manual: manual.map((file) => file.path),
-				env: { added: [], empty: [] },
+				env: { added: [], empty: plan.env.empty },
 				install: installReport,
 				next,
 			});
@@ -238,7 +268,13 @@ export default defineCommand({
 			"Plan",
 		);
 		for (const file of writes) output.diff(file.path, file.before, file.after);
-		if (envChanged) output.diff(plan.env.path, plan.env.before, plan.env.after);
+		if (envChanged) {
+			output.diff(
+				plan.env.path,
+				plan.env.before === null ? null : maskEnv(plan.env.before),
+				maskEnv(plan.env.after),
+			);
+		}
 		if (install.length > 0)
 			output.info(`Then run: ${plan.install.command.join(" ")}`);
 
@@ -248,11 +284,11 @@ export default defineCommand({
 					code: "CONFIRM_REQUIRED",
 					message: "Not writing files without confirmation",
 					why: "There's no terminal to ask in and --yes wasn't passed.",
-					fix: `npx @senly/cli init --framework ${framework} --yes`,
+					fix: `${rerun} --yes`,
 					exit: EXIT.refused,
 				});
 			}
-			if (!answer(await confirm({ message: "Apply these changes?" }))) {
+			if (!answer(await confirm({ message: "Apply these changes?" }), rerun)) {
 				output.outro("Nothing written.");
 				return;
 			}
@@ -295,15 +331,12 @@ export default defineCommand({
 			spin.stop(`Installed ${install.join(", ")}`);
 		}
 
-		if (plan.env.empty.length > 0) {
-			output.warn(
-				`Fill in ${plan.env.empty.join(", ")} in ${plan.env.path} before you start the app.`,
-			);
-		}
+		remind();
+		const width = Math.max(next[0].length, next[1].length);
 		output.note(
 			[
-				`${next[0]}   Create the billing tables`,
-				`${next[1]}    Teach your coding agents to use Senly`,
+				`${next[0].padEnd(width)}   Create the billing tables`,
+				`${next[1].padEnd(width)}   Teach your coding agents to use Senly`,
 			].join("\n"),
 			"Next",
 		);
