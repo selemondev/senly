@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
 	agentCommand,
+	agentLaunch,
 	buildPrompt,
 	ensureInstalled,
 	pickAgent,
@@ -55,6 +56,86 @@ describe("agentCommand", () => {
 	});
 });
 
+describe("agentLaunch", () => {
+	const prompt = 'Add a plan\n\nUse `billing` | not & "quoted"';
+
+	it("passes the prompt as an argument without a shell on macOS and Linux", () => {
+		expect(
+			agentLaunch(
+				{ agent: "claude", path: "/usr/bin/claude" },
+				prompt,
+				"linux",
+			),
+		).toEqual({
+			cmd: "/usr/bin/claude",
+			args: ["-p", prompt, "--permission-mode", "acceptEdits"],
+			shell: false,
+		});
+	});
+
+	it("starts a Windows .exe directly with the prompt as an argument", () => {
+		const path = "C:\\Users\\me\\.local\\bin\\claude.exe";
+		expect(agentLaunch({ agent: "claude", path }, prompt, "win32")).toEqual({
+			cmd: path,
+			args: ["-p", prompt, "--permission-mode", "acceptEdits"],
+			shell: false,
+		});
+	});
+
+	it.each([
+		[
+			"claude",
+			"claude.cmd",
+			[
+				"-p",
+				`"Do the task described in the input."`,
+				"--permission-mode",
+				"acceptEdits",
+			],
+		],
+		["codex", "codex.cmd", ["exec", "--sandbox", "workspace-write", "-"]],
+		[
+			"gemini",
+			"gemini.CMD",
+			[
+				"-p",
+				`"Do the task described in the input."`,
+				"--approval-mode",
+				"auto_edit",
+			],
+		],
+		["copilot", "copilot.bat", ["--allow-tool=write"]],
+	] as const)(
+		"sends the prompt to the %s shim on stdin, keeping it off the cmd.exe line",
+		(agent, file, args) => {
+			const path = `C:\\Program Files\\nodejs\\${file}`;
+			const launch = agentLaunch({ agent, path }, prompt, "win32");
+			expect(launch).toEqual({
+				cmd: `"${path}"`,
+				args,
+				shell: true,
+				input: prompt,
+			});
+			expect(launch.args.join(" ")).not.toContain("Add a plan");
+		},
+	);
+
+	it("refuses a Cursor shim on Windows instead of passing the prompt through cmd.exe", () => {
+		expect(() =>
+			agentLaunch(
+				{ agent: "cursor", path: "C:\\tools\\cursor-agent.cmd" },
+				prompt,
+				"win32",
+			),
+		).toThrow(
+			expect.objectContaining({
+				code: "AGENT_SHIM_UNSUPPORTED",
+				fix: expect.stringContaining("cursor.com/install"),
+			}),
+		);
+	});
+});
+
 describe("ensureInstalled", () => {
 	it("fails with the official install command when the binary isn't on PATH", async () => {
 		const empty = await tempDir();
@@ -79,14 +160,15 @@ describe("ensureInstalled", () => {
 		expect(error.fix).toBe(fix);
 	});
 
-	it("resolves when the binary is on PATH", async () => {
+	it("resolves to the binary's path when it is on PATH", async () => {
 		const dir = await tempDir();
 		const bin = join(dir, "codex");
 		await writeFile(bin, "#!/bin/sh\n");
 		await chmod(bin, 0o755);
-		await expect(ensureInstalled("codex", { PATH: dir })).resolves.toBe(
-			"codex",
-		);
+		await expect(ensureInstalled("codex", { PATH: dir })).resolves.toEqual({
+			agent: "codex",
+			path: bin,
+		});
 	});
 
 	it("explains that windsurf has no command-line agent", async () => {
@@ -215,6 +297,28 @@ describe("buildPrompt", () => {
 				"Plugins: tunnel, better-auth",
 				"Tables: 3",
 			].join("\n"),
+		);
+	});
+
+	it("says when the billing file is missing", () => {
+		const missing = new CliError({
+			code: "CONFIG_NOT_FOUND",
+			message: "Billing config not found",
+			why: "Looked for src/billing.ts in /app.",
+			fix: "npx @senly/cli init",
+		});
+		expect(summarizeConfig(missing, "/app")).toBe("Billing file: not found");
+	});
+
+	it("says why the billing file fails to load", () => {
+		const broken = new CliError({
+			code: "CONFIG_LOAD_FAILED",
+			message: "Couldn't load src/billing.ts",
+			why: "Unexpected token '}'",
+			fix: "edit src/billing.ts",
+		});
+		expect(summarizeConfig(broken, "/app")).toBe(
+			"Billing file: fails to load (Couldn't load src/billing.ts: Unexpected token '}')",
 		);
 	});
 
