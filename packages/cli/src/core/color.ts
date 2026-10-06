@@ -9,7 +9,6 @@ export interface Palette {
 	red: Paint;
 	green: Paint;
 	yellow: Paint;
-	blue: Paint;
 	cyan: Paint;
 }
 
@@ -30,7 +29,6 @@ const colored: Palette = {
 	red: style("red"),
 	green: style("green"),
 	yellow: style("yellow"),
-	blue: style("blue"),
 	cyan: style("cyan"),
 };
 
@@ -41,7 +39,6 @@ const uncolored: Palette = {
 	red: plain,
 	green: plain,
 	yellow: plain,
-	blue: plain,
 	cyan: plain,
 };
 
