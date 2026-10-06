@@ -15,6 +15,7 @@ const ctx = {
 	ts: true,
 	appName: "Acme",
 	tunnel: false,
+	dependencies: {},
 };
 
 const paths = (framework: FrameworkId, overrides = {}): string[] =>
@@ -120,6 +121,57 @@ describe("templates", () => {
 			`import { type RouteConfig, index, route } from "@react-router/dev/routes";\n\nexport default [route("api/billing/*", "routes/api.billing.$.ts"), index("routes/home.tsx")] satisfies RouteConfig;\n`,
 		);
 		expect(routes?.done?.("export default flatRoutes();")).toBe(true);
+	});
+});
+
+describe("framework variants", () => {
+	const mount = (
+		framework: FrameworkId,
+		dependencies: Record<string, string>,
+	): string =>
+		TEMPLATES[framework]({ ...ctx, dependencies }).files.find(
+			(file) => file.role === "mount",
+		)?.content ?? "";
+
+	it("uses Express 4 wildcard syntax below version 5", () => {
+		const v4 = mount("express", { express: "^4.21.2" });
+		expect(v4).toContain(
+			'app.all("/api/billing/*", getRequestListener(billing.handler));',
+		);
+		expect(v4).not.toContain("splat");
+		expect(mount("express", { express: "^5.1.0" })).toContain(
+			'app.all("/api/billing/*splat", getRequestListener(billing.handler));',
+		);
+		const patched = TEMPLATES.express({
+			...ctx,
+			dependencies: { express: "~4.18.0" },
+		}).files[1]?.patch?.(
+			`import express from "express";\nconst app = express();\n`,
+		);
+		expect(patched).toContain('app.all("/api/billing/*", ');
+	});
+
+	it("writes an h3 handler for nitropack and the Nitro v3 API for nitro", () => {
+		const v2 = mount("nitro", { nitropack: "^2.11.0" });
+		expect(v2).toContain(
+			"export default defineEventHandler((event) =>\n  billing.handler(toWebRequest(event)),\n);",
+		);
+		expect(v2).not.toContain('from "nitro"');
+		const v3 = mount("nitro", { nitro: "^3.0.0" });
+		expect(v3).toContain('import { defineHandler } from "nitro";');
+		expect(v3).toContain("billing.handler(event.req)");
+	});
+
+	it("imports createFileRoute from the router of the Start variant", () => {
+		expect(
+			mount("tanstack-start", { "@tanstack/solid-start": "^1.0.0" }),
+		).toContain('import { createFileRoute } from "@tanstack/solid-router";');
+		expect(
+			mount("tanstack-start", { "@tanstack/react-start": "^1.0.0" }),
+		).toContain('import { createFileRoute } from "@tanstack/react-router";');
+		expect(mount("tanstack-start", { "@tanstack/start": "^1.0.0" })).toContain(
+			'import { createFileRoute } from "@tanstack/react-router";',
+		);
 	});
 });
 
