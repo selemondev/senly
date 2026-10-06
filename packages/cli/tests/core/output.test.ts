@@ -69,6 +69,21 @@ describe("createOutput json", () => {
 		expect(stdout).toEqual([]);
 	});
 
+	it("drops intro, outro, note, error and spinner lines", () => {
+		const output = createOutput({ json: true });
+		output.intro("Senly");
+		output.note("npx @senly/cli migrate", "Next steps");
+		output.error("Database unreachable");
+		const spin = output.spinner();
+		spin.start("Waiting");
+		spin.message("Still waiting");
+		spin.stop("Done");
+		spin.error("Failed");
+		output.outro("All set");
+		expect(stdout).toEqual([]);
+		expect(stderr).toEqual([]);
+	});
+
 	it("renders the error as json and exits with its code", () => {
 		const code = exitCodeOf(() => createOutput({ json: true }).fail(error));
 		expect(code).toBe(2);
@@ -125,6 +140,42 @@ describe("createOutput human", () => {
 			"one\ntwo\n",
 		);
 		expect(stdout.join("")).toBe("a.ts\n  one\n+ two\n");
+	});
+});
+
+describe("createOutput human framing", () => {
+	it("prints intro, note and outro to stdout without escapes when colour is off", () => {
+		const output = createOutput({ json: false, color: false });
+		output.intro("Senly agents");
+		output.note("npx @senly/cli migrate", "Next steps");
+		output.outro("All set");
+		const text = stdout.join("");
+		expect(text).toContain("Senly agents");
+		expect(text).toContain("Next steps");
+		expect(text).toContain("npx @senly/cli migrate");
+		expect(text).toContain("All set");
+		expect(text).not.toContain("\u001b");
+		expect(stderr).toEqual([]);
+	});
+
+	it("prints a non-exiting error line on stderr", () => {
+		createOutput({ json: false, color: false }).error("Database unreachable");
+		expect(stderr.join("")).toContain("Database unreachable");
+		expect(stdout).toEqual([]);
+	});
+
+	it("prints a spinner as plain lines when it can't animate", () => {
+		const spin = createOutput({ json: false, color: false }).spinner();
+		spin.start("Waiting for claude");
+		spin.message("Still waiting");
+		spin.stop("claude is ready");
+		spin.error("claude exited");
+		const text = stdout.join("");
+		expect(text).toContain("Waiting for claude");
+		expect(text).not.toContain("Still waiting");
+		expect(text).toContain("claude is ready");
+		expect(text).not.toContain("\u001b");
+		expect(stderr.join("")).toContain("claude exited");
 	});
 });
 
