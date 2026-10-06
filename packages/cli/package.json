@@ -1,0 +1,58 @@
+{
+  "name": "@senly/cli",
+  "version": "0.0.0",
+  "description": "Set up, migrate, check and debug Senly billing from the terminal.",
+  "keywords": [
+    "billing",
+    "cli",
+    "payments",
+    "senly"
+  ],
+  "bugs": {
+    "url": "https://github.com/selemondev/senly/issues"
+  },
+  "license": "MIT",
+  "author": {
+    "name": "Selemon Brahanu ( selemondev )"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/selemondev/senly.git",
+    "directory": "packages/cli"
+  },
+  "bin": {
+    "senly": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "LICENSE"
+  ],
+  "type": "module",
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "clean": "rm -rf dist",
+    "build": "bun run clean && bun build ./src/cli.ts --outdir ./dist --target node --format esm --splitting --packages external",
+    "lint": "oxlint .",
+    "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json && tsc --noEmit --project tsconfig.tests.json",
+    "test": "vitest run --config ../../vitest.config.ts tests",
+    "pack:dry-run": "bun pm pack --dry-run",
+    "prepack": "bun run build"
+  },
+  "dependencies": {
+    "@clack/prompts": "^1.8.1",
+    "@senly/core": "workspace:*",
+    "@senly/schema": "workspace:*",
+    "citty": "^0.2.2",
+    "jiti": "^2.7.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.0",
+    "typescript": "7.0.2",
+    "vitest": "^4.1.11"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

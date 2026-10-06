@@ -1,0 +1,96 @@
+import { stripVTControlCharacters } from "node:util";
+
+import {
+	type CommandDef,
+	defineCommand,
+	runCommand,
+	showUsage,
+	type SubCommandsDef,
+} from "citty";
+
+import pkg from "../package.json" with { type: "json" };
+import { CliError, EXIT, toCliError } from "./core/errors";
+import { createOutput } from "./core/output";
+
+// Lazy so `--help` and each command load only what they need.
+const subCommands: SubCommandsDef = {};
+
+export const main = defineCommand({
+	meta: {
+		name: "npx @senly/cli",
+		version: pkg.version,
+		description: "Set up, migrate and debug Senly billing",
+	},
+	subCommands,
+});
+
+// Mirrors citty's Resolvable<T>: a value, a promise, or a (lazy) function returning either.
+const resolveValue = async <T>(
+	value: T | Promise<T> | (() => T | Promise<T>),
+): Promise<T> =>
+	// SAFETY: citty never resolves to a function (commands and subcommand maps are objects), so a function here is the lazy form.
+	typeof value === "function" ? (value as () => T | Promise<T>)() : value;
+
+/** Follows the command words in `rawArgs` down the tree, for help and usage errors. */
+const resolveTarget = async (
+	root: CommandDef,
+	rawArgs: string[],
+): Promise<{ cmd: CommandDef; parent?: CommandDef; path: string[] }> => {
+	let cmd = root;
+	let parent: CommandDef | undefined;
+	const path: string[] = [];
+	for (const arg of rawArgs) {
+		if (arg.startsWith("-")) continue;
+		const children = await resolveValue(cmd.subCommands);
+		const child = children?.[arg];
+		if (child === undefined) break;
+		parent = cmd;
+		cmd = await resolveValue(child);
+		path.push(arg);
+	}
+	return { cmd, parent, path };
+};
+
+/** Runs the CLI with our exit codes: 2 for usage errors, `CliError.exit` for command failures. */
+export const runCli = async (
+	root: CommandDef,
+	rawArgs: string[],
+): Promise<void> => {
+	const json = rawArgs.includes("--json");
+	const output = createOutput({ json });
+	try {
+		if (
+			rawArgs.length === 0 ||
+			rawArgs.includes("--help") ||
+			rawArgs.includes("-h")
+		) {
+			const { cmd, parent } = await resolveTarget(root, rawArgs);
+			await showUsage(cmd, parent);
+			return;
+		}
+		if (
+			rawArgs.length === 1 &&
+			(rawArgs[0] === "--version" || rawArgs[0] === "-v")
+		) {
+			process.stdout.write(`${pkg.version}\n`);
+			return;
+		}
+		await runCommand(root, { rawArgs });
+	} catch (error) {
+		// citty throws a CLIError (not exported) for unknown commands and missing or invalid arguments.
+		if (error instanceof Error && error.name === "CLIError") {
+			const { cmd, parent, path } = await resolveTarget(root, rawArgs);
+			if (!json) await showUsage(cmd, parent);
+			output.fail(
+				new CliError({
+					code: "USAGE",
+					message: stripVTControlCharacters(error.message),
+					why: "The command or its arguments weren't recognised.",
+					fix: ["npx @senly/cli", ...path, "--help"].join(" "),
+					exit: EXIT.usage,
+				}),
+			);
+		}
+		output.fail(toCliError(error));
+	}
+};

@@ -1,0 +1,130 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, describe, expect, it } from "vitest";
+
+import { discoverConfig } from "../../src/core/config";
+import { CliError } from "../../src/core/errors";
+
+const dirs: string[] = [];
+
+const fixture = async (files: Record<string, string>): Promise<string> => {
+	const dir = await mkdtemp(join(tmpdir(), "senly-cli-config-"));
+	dirs.push(dir);
+	for (const [path, content] of Object.entries(files)) {
+		const full = join(dir, path);
+		await mkdir(join(full, ".."), { recursive: true });
+		await writeFile(full, content);
+	}
+	return dir;
+};
+
+const instance = (options: string) =>
+	`export const billing = { $schema: { tables: [] }, options: ${options} };\n`;
+
+const captureError = async (promise: Promise<unknown>): Promise<CliError> => {
+	try {
+		await promise;
+	} catch (error) {
+		if (error instanceof CliError) return error;
+		throw error;
+	}
+	throw new Error("expected a CliError");
+};
+
+afterEach(async () => {
+	await Promise.all(
+		dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })),
+	);
+});
+
+describe("discoverConfig", () => {
+	it("finds src/billing.ts exporting billing", async () => {
+		const cwd = await fixture({
+			"src/billing.ts": instance(
+				`{ basePath: "/billing", baseURL: "http://localhost:3000" }`,
+			),
+		});
+		const loaded = await discoverConfig({ cwd });
+		expect(loaded.path).toBe(join(cwd, "src/billing.ts"));
+		expect(loaded.instance.$schema).toEqual({ tables: [] });
+		expect(loaded.basePath).toBe("/billing");
+		expect(loaded.baseURL).toBe("http://localhost:3000");
+	});
+
+	it("defaults basePath to /api/billing and leaves baseURL unset", async () => {
+		const cwd = await fixture({ "lib/billing.ts": instance("{}") });
+		const loaded = await discoverConfig({ cwd });
+		expect(loaded.path).toBe(join(cwd, "lib/billing.ts"));
+		expect(loaded.basePath).toBe("/api/billing");
+		expect(loaded.baseURL).toBeUndefined();
+	});
+
+	it("lets --config override discovery", async () => {
+		const cwd = await fixture({
+			"src/billing.ts": instance(`{ basePath: "/discovered" }`),
+			"server/payments.ts": instance(`{ basePath: "/explicit" }`),
+		});
+		const loaded = await discoverConfig({ cwd, config: "server/payments.ts" });
+		expect(loaded.path).toBe(join(cwd, "server/payments.ts"));
+		expect(loaded.basePath).toBe("/explicit");
+	});
+
+	it("falls back to the default export", async () => {
+		const cwd = await fixture({
+			"billing.ts": `export default { $schema: {}, options: { basePath: "/default" } };\n`,
+		});
+		expect((await discoverConfig({ cwd })).basePath).toBe("/default");
+	});
+
+	it("resolves tsconfig path aliases and reads .env before loading", async () => {
+		const cwd = await fixture({
+			"tsconfig.json": `{
+				// comments are allowed
+				"compilerOptions": { "baseUrl": ".", "paths": { "@/*": ["./src/*"] } },
+			}`,
+			".env": "SENLY_CLI_TEST_BASE_PATH=/from-env\n",
+			"src/settings.ts": `export const basePath = process.env.SENLY_CLI_TEST_BASE_PATH;\n`,
+			"src/billing.ts": `import { basePath } from "@/settings";\n${instance("{ basePath }")}`,
+		});
+		try {
+			expect((await discoverConfig({ cwd })).basePath).toBe("/from-env");
+		} finally {
+			delete process.env.SENLY_CLI_TEST_BASE_PATH;
+		}
+	});
+
+	it("throws CONFIG_NOT_FOUND with the init command as the fix", async () => {
+		const cwd = await fixture({ "package.json": "{}" });
+		const error = await captureError(discoverConfig({ cwd }));
+		expect(error.code).toBe("CONFIG_NOT_FOUND");
+		expect(error.fix).toContain("npx @senly/cli init");
+		expect(error.exit).toBe(1);
+	});
+
+	it("throws CONFIG_NOT_FOUND for a missing --config path", async () => {
+		const cwd = await fixture({ "package.json": "{}" });
+		const error = await captureError(
+			discoverConfig({ cwd, config: "nope.ts" }),
+		);
+		expect(error.code).toBe("CONFIG_NOT_FOUND");
+		expect(error.fix).toContain("npx @senly/cli init");
+	});
+
+	it("throws CONFIG_LOAD_FAILED when the file throws or exports no instance", async () => {
+		const broken = await fixture({
+			"src/billing.ts": `throw new Error("boom");\n`,
+		});
+		const thrown = await captureError(discoverConfig({ cwd: broken }));
+		expect(thrown.code).toBe("CONFIG_LOAD_FAILED");
+		expect(thrown.why).toContain("boom");
+
+		const empty = await fixture({
+			"src/billing.ts": `export const other = 1;\n`,
+		});
+		expect((await captureError(discoverConfig({ cwd: empty }))).code).toBe(
+			"CONFIG_LOAD_FAILED",
+		);
+	});
+});
