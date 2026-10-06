@@ -1,0 +1,381 @@
+---
+title: CLI
+description: Set up, migrate and debug Senly billing from your terminal.
+---
+
+The Senly CLI adds billing to your app, keeps your database in step with your billing file, checks your setup, and runs test payments against your dev server.
+
+## Run it
+
+There's nothing to install. Run any command through your package manager:
+
+```bash tab="npm"
+npx @senly/cli <command>
+```
+
+```bash tab="bun"
+bunx @senly/cli <command>
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/cli <command>
+```
+
+```bash tab="yarn"
+yarn dlx @senly/cli <command>
+```
+
+The CLI runs on Node 20 or later and on Bun. Add `--help` to any command to list its flags, or run `npx @senly/cli --version` to print the version.
+
+| Command                 | What it does                                                    |
+| ----------------------- | --------------------------------------------------------------- |
+| [`init`](#init)         | Adds billing to your app: billing file, route, env and packages |
+| [`migrate`](#migrate)   | Updates your database to match your billing file                |
+| [`generate`](#generate) | Writes the same changes to a SQL migration file instead         |
+| [`doctor`](#doctor)     | Checks your setup and says how to fix what's wrong              |
+| [`listen`](#listen)     | Streams your dev server's payment events as they happen         |
+| [`trigger`](#trigger)   | Runs a test payment through your dev server                     |
+| [`agents`](#agents)     | Teaches your coding agents how to use Senly in this project     |
+| [`ai`](#ai)             | Hands a billing task to your coding agent, with Senly context   |
+
+## Global flags
+
+Every command accepts these flags.
+
+| Flag              | Description                                                                 |
+| ----------------- | --------------------------------------------------------------------------- |
+| `--json`          | Print machine-readable JSON instead of text. Never prompts.                 |
+| `--yes`, `-y`     | Accept the defaults and apply changes without asking.                       |
+| `--cwd <dir>`     | Run in this directory instead of the current one.                           |
+| `--config <path>` | Path to your billing file, when it isn't in one of the places listed below. |
+
+Without `--config`, the CLI looks for the billing file in this order, as `.ts` then `.js`: `src/billing`, `lib/billing`, `billing`, `src/lib/billing`, `server/utils/billing`, `src/lib/server/billing`, `app/lib/billing.server`. These are the paths `init` writes to, so most apps never need the flag.
+
+Commands that write files or change your database show you the change and ask first. With no terminal to ask in, such as CI or a script, pass `--yes`, or the command stops and changes nothing.
+
+### JSON output
+
+With `--json`, a command prints one JSON document on stdout. A successful run looks like this:
+
+```json
+{
+	"ok": true,
+	"data": {
+		"upToDate": true,
+		"dryRun": false,
+		"applied": 0,
+		"statements": [],
+		"next": []
+	}
+}
+```
+
+A failure carries a stable `code` you can match on, plus the same message, reason and fix a person would see:
+
+```json
+{
+	"ok": false,
+	"error": {
+		"code": "CONFIRM_REQUIRED",
+		"message": "Not changing anything without confirmation",
+		"why": "There's no terminal to ask in and --yes wasn't passed.",
+		"fix": "npx @senly/cli migrate --yes"
+	}
+}
+```
+
+`listen` is the one exception: it streams, so it prints one document per line. See [`listen`](#listen).
+
+## Exit codes
+
+| Code | Meaning                                                                                                              |
+| ---- | -------------------------------------------------------------------------------------------------------------------- |
+| `0`  | Success.                                                                                                             |
+| `1`  | The command failed: the database is unreachable, a check failed, a request to your app errored.                      |
+| `2`  | Usage error: an unknown command, flag value, framework, event or agent, or a missing argument.                       |
+| `3`  | Refused: the change needs confirmation (`--yes`), could lose data (`--accept-data-loss`), or isn't safe to run here. |
+
+Every error prints what failed, why, and the exact command or edit that fixes it:
+
+```txt
+■  The migration would delete or rewrite existing data
+│  This change can lose data: invoices.memo. Nothing was changed.
+│  fix: npx @senly/cli migrate --accept-data-loss
+```
+
+## init
+
+Adds Senly billing to your app. `init` reads your `package.json` to find your framework and package manager, then plans every change and shows it as a diff before it writes anything.
+
+```bash
+npx @senly/cli init
+```
+
+| Flag               | Description                                                                              |
+| ------------------ | ---------------------------------------------------------------------------------------- |
+| `--framework <id>` | Framework to set up, when `init` can't tell or picks the wrong one. See the ids below.   |
+| `--tunnel`         | Add the dev tunnel, which gives payment callbacks a public URL to your machine.          |
+| `--no-install`     | Write the files but skip installing packages. `init` prints the install command instead. |
+
+`init` writes:
+
+- **A billing file** that creates your Senly instance from `DATABASE_URL` and `REDIS_URL`.
+- **A route** that mounts every billing endpoint at `/api/billing`. For server frameworks, `init` adds the mount to your existing app entry when it can.
+- **`.env` keys** for your database, Redis, a freshly generated webhook secret and your payment provider, with sandbox defaults filled in where they exist. Keys you already set are never touched.
+- **Packages**: `@senly/core`, `@senly/schema` and whatever the billing file imports, installed with your package manager.
+
+In a terminal, `init` asks for your database URL, your payment provider sandbox keys, and whether to add the tunnel. Leave a prompt empty to fill it in later; `init` lists any key still empty when it finishes. If a file it would write already exists with other content, `init` leaves it alone and prints the code to add by hand. Running `init` again only changes what's missing.
+
+| Framework      | `--framework`    | Billing file                |
+| -------------- | ---------------- | --------------------------- |
+| Next.js        | `next`           | `lib/billing.ts`            |
+| Nuxt           | `nuxt`           | `server/utils/billing.ts`   |
+| SvelteKit      | `sveltekit`      | `src/lib/server/billing.ts` |
+| Astro          | `astro`          | `src/lib/billing.ts`        |
+| React Router   | `react-router`   | `app/lib/billing.server.ts` |
+| Remix          | `remix`          | `app/lib/billing.server.ts` |
+| SolidStart     | `solid-start`    | `src/lib/billing.ts`        |
+| TanStack Start | `tanstack-start` | `src/lib/billing.ts`        |
+| Waku           | `waku`           | `src/lib/billing.ts`        |
+| Express        | `express`        | `billing.ts`                |
+| Hono           | `hono`           | `billing.ts`                |
+| Elysia         | `elysia`         | `billing.ts`                |
+| Nitro          | `nitro`          | `server/utils/billing.ts`   |
+| Node.js        | `node`           | `billing.ts`                |
+| Bun            | `bun`            | `billing.ts`                |
+| Deno           | `deno`           | `billing.ts`                |
+
+For Next.js and the server frameworks, a project with a `src/` folder gets the billing file inside it, for example `src/billing.ts`. JavaScript projects get `.js` files.
+
+To set up a project from a script, name the framework and skip the prompts:
+
+```bash
+npx @senly/cli init --framework hono --tunnel --yes
+```
+
+Without `--yes` and with no terminal to ask in, `init` refuses with exit code `3` and writes nothing. If it can't tell your framework and can't ask, it exits with `2` and suggests `--framework`.
+
+## migrate
+
+Updates your database to match the schema in your billing file. `migrate` reads the tables you have, works out the statements needed, prints them grouped by table, and asks before it applies them.
+
+```bash
+npx @senly/cli migrate
+```
+
+| Flag                 | Description                                         |
+| -------------------- | --------------------------------------------------- |
+| `--dry-run`          | Show the changes without making them.               |
+| `--accept-data-loss` | Allow changes that delete or rewrite existing data. |
+
+To preview the changes without applying them:
+
+```bash
+npx @senly/cli migrate --dry-run
+```
+
+```txt
+┌  Migrate your database
+│
+◆  Read your database
+│
+◇  2 changes across 1 table
+│  customers
+│    create table "customers" (
+│      "id" uuid not null primary key,
+│      "email" varchar(255) not null,
+│      ...
+│    );
+│    create unique index "customers_email_unique" on "customers" ("email");
+│
+└  Dry run: nothing was changed.
+```
+
+On PostgreSQL, new enum values are committed first and everything else runs in one transaction, so a failed run leaves your tables as they were. On MySQL each statement commits on its own. Either way, `migrate` plans from your live database every time, so running it again picks up where a failed run stopped. A database that already matches prints `Already up to date`.
+
+`migrate` refuses, with exit code `3`, when a change would lose data or can't be made safely:
+
+- **Data loss.** Dropping a column your billing file no longer has, converting a column to a type that can lose values, or making an optional column required. `migrate` names the columns; rerun with `--accept-data-loss` once you're sure.
+- **A change made by hand.** Adding a required column with no default, or removing or reordering enum values, can't be planned safely. `migrate` explains the change to make in the database or in your billing file, then you run it again.
+
+If your billing file uses the Better Auth plugin, Better Auth keeps its own tables. `migrate` prints the command that creates them, such as `npx auth@latest migrate`, and returns it in `next` with `--json`.
+
+The CLI reads the database from your billing file: a `pg` pool, a `mysql2` pool, or Kysely passed as `{ db, type }` or `{ dialect, type }`.
+
+To migrate in CI:
+
+```bash
+npx @senly/cli migrate --yes --json
+```
+
+## generate
+
+Writes the statements `migrate` would run to a SQL file instead of running them, for teams that apply migrations with their own tool.
+
+```bash
+npx @senly/cli generate --name add_invoices
+```
+
+| Flag                 | Description                                                                      |
+| -------------------- | -------------------------------------------------------------------------------- |
+| `--out <path>`       | Folder for the migration, or a `.sql` file path. Defaults to `senly/migrations`. |
+| `--name <name>`      | Name for the file, such as `add_invoices`.                                       |
+| `--accept-data-loss` | Include changes that delete or rewrite existing data.                            |
+
+The file lands in `senly/migrations/<timestamp>_<name>.sql`, with a UTC timestamp so files sort in the order you generated them:
+
+```txt
+senly/migrations/20261006091500_add_invoices.sql
+```
+
+Without `--name`, the name comes from what changes: `create_<table>` or `update_<table>` for one table, `create_tables` or `update_schema` for several. Run the file top to bottom on one connection.
+
+Until you apply it, running `generate` again would produce the same SQL. Instead of writing a duplicate, it reports the file you already have: `Already generated: senly/migrations/20261006091500_add_invoices.sql`, with `"existing": true` in `--json`. `generate` shows the file before writing it, refuses data loss and hand-made changes the same way `migrate` does, and prints Better Auth's own command, such as `npx auth@latest generate`, when you use that plugin.
+
+## doctor
+
+Checks your setup and prints the fix for anything that's wrong. `doctor` takes only the global flags.
+
+```bash
+npx @senly/cli doctor
+```
+
+| Check          | What it looks at                                                                                |
+| -------------- | ----------------------------------------------------------------------------------------------- |
+| Runtime        | Node 20 or later, or Bun.                                                                       |
+| Config         | Your billing file is found and loads.                                                           |
+| Webhook secret | `SENLY_WEBHOOK_SECRET` is set, or the `secret` option, but not both.                            |
+| Database       | The database in your billing file answers.                                                      |
+| Schema         | Your tables match the billing file. If not, run `migrate`.                                      |
+| Provider keys  | Your payment provider keys are in `.env`.                                                       |
+| Tunnel         | The tunnel keys are set, when the tunnel is enabled.                                            |
+| Routes         | Your running app answers at `/api/billing`. Needs `baseURL` in the billing file or `SENLY_URL`. |
+
+```txt
+■  Schema: Schema is behind: 3 changes pending
+│  fix: npx @senly/cli migrate
+│
+▲  Routes: Your app isn't answering at http://localhost:3000
+│  fix: start your dev server, then rerun npx @senly/cli doctor
+│
+└  1 failed, 1 warning
+```
+
+`doctor` exits with `1` when any check fails. Warnings, such as a dev server that isn't running, still exit with `0`. With `--json`, `data` holds a `checks` array of `{ id, status, message, fix }`, where `status` is `pass`, `warn` or `fail`.
+
+## listen
+
+Streams payment events from your dev server as they happen, so you can watch a payment move from prompt to callback to result.
+
+```bash
+npx @senly/cli listen
+```
+
+| Flag          | Description                                                                          |
+| ------------- | ------------------------------------------------------------------------------------ |
+| `--url <url>` | Your running app's URL. Defaults to `baseURL` in the billing file, then `SENLY_URL`. |
+
+`listen` needs:
+
+- your dev server running in development (`NODE_ENV=development`)
+- the dev tunnel enabled and connected. Add it with `npx @senly/cli init --tunnel`.
+- `SENLY_WEBHOOK_SECRET` set to the same secret your app runs with
+
+It prints the callback URL your payment provider calls, then one line per event with the time, event, amount, reference and how long it took. Press `Ctrl+C` to stop.
+
+```txt
+◇  Callback URL ──────────────────────────────────────────────╮
+│                                                             │
+│  https://dev.acme.com/api/billing/payment_intents/callback  │
+│                                                             │
+├─────────────────────────────────────────────────────────────╯
+│  Listening for payments. Press Ctrl+C to stop.
+│  09:15:02  payment.callback_received                                1.2s
+```
+
+The events are `tunnel.connected`, `payment.callback_received`, `payment.succeeded`, `payment.failed` and `payment.cancelled`.
+
+With `--json`, `listen` prints newline-delimited JSON: a `listening` document with the callback URL first, then one document per event.
+
+```json
+{"ok":true,"data":{"event":"listening","callbackUrl":"https://dev.acme.com/api/billing/payment_intents/callback"}}
+{"ok":true,"data":{"event":"payment.callback_received","id":"0192a7c4-5e1b-7c3a-9f20-3b8d1e6a4c21","at":"2026-10-06T09:15:02.418Z","latencyMs":1184}}
+```
+
+Payment events also carry `amount` (in the currency's minor unit), `currency`, `reference` and, when the payment came from a checkout, `checkoutSessionId`. If the dev server stops or restarts, `listen` exits with `1`; run it again once the server is back.
+
+## trigger
+
+Runs a test payment through your dev server and produces the outcome you ask for. Start [`listen`](#listen) in another terminal first to watch the events arrive.
+
+```bash
+npx @senly/cli trigger payment.succeeded --phone 0712345678
+```
+
+| Argument or flag  | Description                                                                                                                    |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `<event>`         | The outcome to produce: `payment.succeeded`, `payment.failed` or `payment.cancelled`.                                          |
+| `--phone <phone>` | The phone that gets the payment prompt, in local or international form. Required for `payment.succeeded` and `payment.failed`. |
+| `--url <url>`     | Your running app's URL. Defaults to `baseURL` in the billing file, then `SENLY_URL`.                                           |
+
+Each run creates a payment of one unit of your currency for a test customer, which `trigger` reuses across runs.
+
+- **`payment.succeeded`** sends the payment prompt to your phone. Enter your PIN to approve it.
+- **`payment.failed`** sends the prompt too. Tap Cancel on it.
+- **`payment.cancelled`** creates the payment and cancels it straight away. It needs no phone and sends no prompt.
+
+```bash
+npx @senly/cli trigger payment.cancelled
+```
+
+`trigger` needs the same dev tunnel as `listen`. It refuses with exit code `3` when `NODE_ENV` is `production` or the tunnel isn't connected yet, and exits with `2` when `--phone` is missing or can't be read.
+
+## agents
+
+Teaches your coding agents how to use Senly in this project: call the SDK from server code, never write to Senly tables directly, run `migrate` after changing the billing file, and check the work with `doctor`.
+
+```bash
+npx @senly/cli agents --agent claude,codex
+```
+
+| Flag            | Description                                                                                      |
+| --------------- | ------------------------------------------------------------------------------------------------ |
+| `--agent <ids>` | Agents to set up, comma-separated: `claude`, `codex`, `cursor`, `gemini`, `copilot`, `windsurf`. |
+
+| Agent          | Id         | Files                                        |
+| -------------- | ---------- | -------------------------------------------- |
+| Claude Code    | `claude`   | `CLAUDE.md`, `.claude/skills/senly/SKILL.md` |
+| Codex          | `codex`    | `AGENTS.md`                                  |
+| Cursor         | `cursor`   | `.cursor/rules/senly.mdc`                    |
+| Gemini CLI     | `gemini`   | `GEMINI.md`                                  |
+| GitHub Copilot | `copilot`  | `.github/copilot-instructions.md`            |
+| Windsurf       | `windsurf` | `.windsurf/rules/senly.md`                   |
+
+Without `--agent`, `agents` offers the agents it finds in your project, or the ones you picked last time. Your choice is saved to `senly.json`. In files you share with other instructions, such as `CLAUDE.md`, the Senly rules sit between `<!-- senly:start -->` and `<!-- senly:end -->`. Running `agents` again updates that section and leaves the rest of the file alone.
+
+## ai
+
+Hands a billing task to your coding agent, together with your billing setup and the Senly rules, then checks the result.
+
+```bash
+npx @senly/cli ai "add a Pro plan at 2,500 a month with a 14-day trial"
+```
+
+| Argument or flag | Description                                                                                            |
+| ---------------- | ------------------------------------------------------------------------------------------------------ |
+| `<task>`         | What the agent should do, in plain words.                                                              |
+| `--agent <id>`   | Agent to run: `claude`, `codex`, `cursor`, `gemini` or `copilot`. Defaults to the one in `senly.json`. |
+
+The agent runs on its own and may edit files in your project:
+
+| Agent          | Runs                                               |
+| -------------- | -------------------------------------------------- |
+| Claude Code    | `claude -p <prompt> --permission-mode acceptEdits` |
+| Codex          | `codex exec --sandbox workspace-write <prompt>`    |
+| Cursor         | `cursor-agent -p --force <prompt>`                 |
+| Gemini CLI     | `gemini -p <prompt> --approval-mode auto_edit`     |
+| GitHub Copilot | `copilot -p <prompt> --allow-tool=write`           |
+
+When the agent finishes, `ai` shows what changed with `git diff`, runs the [`doctor`](#doctor) checks, and runs your type check: the `check-types`, `typecheck` or `type-check` script in `package.json`, or `tsc --noEmit`. It exits with `1` if the agent fails or a check fails, and names the command to look at.
+
+If the agent isn't installed, `ai` prints its install command. Windsurf runs only inside its editor, so `ai` can't hand it a task; pick another agent with `--agent`. With `--json`, the agent's output is captured and returned in `data.output` instead of streaming to your terminal.
