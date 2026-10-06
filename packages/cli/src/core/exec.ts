@@ -8,9 +8,30 @@ export interface RunResult {
 	stderr: string;
 }
 
+type RunStdio = [
+	"inherit" | "pipe" | "ignore",
+	"inherit" | "pipe",
+	"inherit" | "pipe",
+];
+
 /**
- * Runs a command to completion. `inherit` streams it to the terminal (stdout/stderr come back empty); otherwise both are
- * captured. `input` is written to the child's stdin. A non-zero exit resolves; only a missing binary rejects.
+ * The child's stdio for `run`. `inherit` hands over the terminal, stdin included, so interactive create commands can
+ * prompt; `input` always pipes stdin.
+ */
+export const runStdio = (opts: {
+	inherit?: boolean;
+	input?: string;
+}): RunStdio => {
+	const output = opts.inherit ? "inherit" : "pipe";
+	const input =
+		opts.input !== undefined ? "pipe" : opts.inherit ? "inherit" : "ignore";
+	return [input, output, output];
+};
+
+/**
+ * Runs a command to completion. `inherit` streams it to and from the terminal (stdout/stderr come back empty);
+ * otherwise both are captured. `input` is written to the child's stdin. A non-zero exit resolves; only a missing binary
+ * rejects.
  */
 export const run = (
 	cmd: string,
@@ -26,11 +47,10 @@ export const run = (
 ): Promise<RunResult> =>
 	// Executor form: Promise.withResolvers needs Node 22, and the CLI supports Node 20.
 	new Promise((resolvePromise, reject) => {
-		const output = opts.inherit ? "inherit" : "pipe";
 		const child = spawn(cmd, args, {
 			cwd: opts.cwd,
 			env: opts.env ?? process.env,
-			stdio: [opts.input === undefined ? "ignore" : "pipe", output, output],
+			stdio: runStdio(opts),
 			// npx, pnpm and friends are .cmd shims on Windows, which only start through a shell.
 			shell: opts.shell ?? process.platform === "win32",
 		});
