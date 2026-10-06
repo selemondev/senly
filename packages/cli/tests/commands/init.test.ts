@@ -8,8 +8,10 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 
+import { PGlite } from "@electric-sql/pglite";
 import { renderUsage } from "citty";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -486,5 +488,200 @@ describe("init", () => {
 			.map((line) => line.trim())
 			.find((line) => line.startsWith("--no-install"));
 		expect(row?.slice("--no-install".length).trim()).toBeTruthy();
+	});
+
+	it("describes --no-migrate in its help", async () => {
+		const usage = stripVTControlCharacters(await renderUsage(init));
+		const row = usage
+			.split("\n")
+			.map((line) => line.trim())
+			.find((line) => line.startsWith("--no-migrate"));
+		expect(row?.slice("--no-migrate".length).trim()).toBeTruthy();
+	});
+
+	it("writes a MySQL and Upstash billing file with --database and --redis", async () => {
+		await app({ hono: "4.0.0" });
+		await put("tsconfig.json", "{}\n");
+		await mkdir(join(dir, "src"));
+
+		expect(
+			await run(
+				"--database",
+				"mysql",
+				"--redis",
+				"upstash",
+				"--yes",
+				"--no-install",
+				"--json",
+			),
+		).toBe(0);
+
+		const { data } = JSON.parse(stdout.join(""));
+		expect(data).toMatchObject({ database: "mysql", redis: "upstash" });
+		const billing = await read("src/billing.ts");
+		expect(billing).toContain('from "mysql2/promise";');
+		expect(billing).toContain('from "@upstash/redis";');
+		expect(billing).not.toContain('from "pg";');
+		const env = await read(".env");
+		expect(env).toMatch(/^UPSTASH_REDIS_REST_URL=$/m);
+		expect(env).toMatch(/^UPSTASH_REDIS_REST_TOKEN=$/m);
+		expect(env).toMatch(/^REDIS_URL=$/m);
+		const first = await snapshot();
+
+		expect(
+			await run(
+				"--database",
+				"mysql",
+				"--redis",
+				"upstash",
+				"--yes",
+				"--no-install",
+			),
+		).toBe(0);
+
+		expect(printed()).toContain("Already set up");
+		expect(await snapshot()).toEqual(first);
+	});
+
+	it.each([
+		["--database", "x", "UNKNOWN_DATABASE"],
+		["--redis", "x", "UNKNOWN_REDIS"],
+		["--agents", "claude,x", "UNKNOWN_AGENT"],
+	])("refuses %s %s with a usage error", async (flag, value, code) => {
+		await nextApp();
+
+		expect(await run(flag, value, "--yes", "--no-install", "--json")).toBe(2);
+
+		const { error } = JSON.parse(stdout.join(""));
+		expect(error.code).toBe(code);
+		expect(error.fix).toContain(flag);
+		expect(await snapshot()).not.toHaveProperty(".env");
+	});
+
+	it("writes the coding agent files with --agents", async () => {
+		await nextApp();
+
+		expect(
+			await run("--agents", "claude", "--yes", "--no-install", "--json"),
+		).toBe(0);
+
+		expect(await read("CLAUDE.md")).toContain("Senly");
+		expect(await read(".claude/skills/senly/SKILL.md")).toContain("Senly");
+		expect(JSON.parse(await read("senly.json"))).toEqual({
+			agents: ["claude"],
+		});
+		const { data } = JSON.parse(stdout.join(""));
+		expect(data.agents).toEqual([
+			"CLAUDE.md",
+			".claude/skills/senly/SKILL.md",
+			"senly.json",
+		]);
+		expect(data.next).not.toContain("npx @senly/cli agents");
+	});
+
+	it("lists what it detected and sets up the agents it finds with --yes", async () => {
+		await app({ hono: "4.0.0", mysql2: "3.0.0" });
+		await put("AGENTS.md", "# Rules\n");
+
+		expect(await run("--yes", "--no-install")).toBe(0);
+
+		const text = printed();
+		expect(text).toContain("Detected");
+		expect(text).toContain("MySQL");
+		expect(text).toContain("Codex");
+		expect(text).toContain("not detected");
+		expect(await read("AGENTS.md")).toContain("Senly");
+		expect(await read("billing.js")).toContain('from "mysql2/promise";');
+	});
+
+	describe("migration", () => {
+		const BILLING = fileURLToPath(
+			new URL("../fixtures/migrate-app/billing.ts", import.meta.url),
+		);
+		let data: string;
+		let envKeys: Set<string>;
+
+		beforeEach(async () => {
+			data = await mkdtemp(join(tmpdir(), "senly-init-db-"));
+			vi.stubEnv("SENLY_FIXTURE_DATA_DIR", data);
+			vi.stubEnv("SENLY_FIXTURE_BETTER_AUTH", "");
+			envKeys = new Set(Object.keys(process.env));
+			await app({ hono: "4.0.0" });
+			await mkdir(join(dir, "src"));
+			await put(".env", "DATABASE_URL=postgres://localhost:5432/app\n");
+		});
+
+		afterEach(async () => {
+			// Loading the billing file copies the project's .env into process.env.
+			for (const key of Object.keys(process.env)) {
+				if (!envKeys.has(key)) delete process.env[key];
+			}
+			vi.unstubAllEnvs();
+			await rm(data, { recursive: true, force: true });
+		});
+
+		const tables = async (): Promise<string[]> => {
+			const db = new PGlite(data);
+			try {
+				return (
+					await db.query<{ table_name: string }>(
+						"select table_name from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE' order by table_name",
+					)
+				).rows.map((row) => row.table_name);
+			} finally {
+				await db.close();
+			}
+		};
+
+		it("runs the migration with --yes, then reports up to date", async () => {
+			expect(
+				await run("--yes", "--no-install", "--json", "--config", BILLING),
+			).toBe(0);
+
+			const first = JSON.parse(stdout.join("")).data;
+			expect(first.migrate).toMatchObject({ ran: true, upToDate: false });
+			expect(first.migrate.statements).toBeGreaterThan(0);
+			expect(first.next).not.toContainEqual(expect.stringContaining("migrate"));
+			expect(await tables()).toEqual(
+				expect.arrayContaining(["customers", "ledger_entries"]),
+			);
+
+			expect(await run("--yes", "--no-install", "--config", BILLING)).toBe(0);
+			expect(printed()).toContain("up to date");
+			expect(
+				await run("--yes", "--no-install", "--json", "--config", BILLING),
+			).toBe(0);
+			expect(JSON.parse(stdout.join("")).data.migrate).toEqual({
+				ran: false,
+				statements: 0,
+				upToDate: true,
+			});
+		}, 60_000);
+
+		it("leaves the database alone with --no-migrate", async () => {
+			expect(
+				await run(
+					"--yes",
+					"--no-install",
+					"--no-migrate",
+					"--json",
+					"--config",
+					BILLING,
+				),
+			).toBe(0);
+
+			const { data: result } = JSON.parse(stdout.join(""));
+			expect(result.migrate).toBeNull();
+			expect(result.next[0]).toMatch(/migrate --config /);
+			expect(await tables()).toEqual([]);
+		}, 60_000);
+
+		it("skips the migration when the billing file can't load yet", async () => {
+			expect(await run("--yes", "--no-install", "--json")).toBe(0);
+
+			const { data: result } = JSON.parse(stdout.join(""));
+			expect(result.migrate).toBeNull();
+			expect(result.next).toContain("npx @senly/cli migrate");
+		}, 60_000);
 	});
 });

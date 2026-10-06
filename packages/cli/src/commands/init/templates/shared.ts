@@ -1,31 +1,90 @@
 import { posix } from "node:path";
 
+import type { DatabaseId, RedisId } from "../stack";
 import type { TemplateContext, TemplateFile } from "./types";
 
+/** The import, `database` value and packages for each database. Pools connect on first query. */
+const DATABASE_SETUP: Record<
+	DatabaseId,
+	{ imports: string[]; value: string; dependencies: string[] }
+> = {
+	postgres: {
+		imports: ['import { Pool } from "pg";'],
+		value: "new Pool({ connectionString: process.env.DATABASE_URL })",
+		dependencies: ["pg"],
+	},
+	mysql: {
+		imports: ['import { createPool } from "mysql2/promise";'],
+		value: "createPool({ uri: process.env.DATABASE_URL })",
+		dependencies: ["mysql2"],
+	},
+};
+
+/** The imports, createSenly option lines and packages for each Redis client. */
+const redisSetup = (
+	redis: RedisId,
+	bang: string,
+): { imports: string[]; lines: string[]; dependencies: string[] } => {
+	if (redis === "upstash") {
+		// The REST client can't run BullMQ, so queues get their own ioredis connection over Upstash's TCP URL.
+		return {
+			imports: [
+				'import { upstashAdapter } from "@senly/redis/upstash-adapter";',
+				'import { Redis } from "@upstash/redis";',
+				'import { Redis as IORedis } from "ioredis";',
+			],
+			lines: [
+				"  redis: upstashAdapter({",
+				"    client: new Redis({",
+				`      url: process.env.UPSTASH_REDIS_REST_URL${bang},`,
+				`      token: process.env.UPSTASH_REDIS_REST_TOKEN${bang},`,
+				"    }),",
+				"  }),",
+				`  queueConnection: new IORedis(process.env.REDIS_URL${bang}, {`,
+				"    maxRetriesPerRequest: null,",
+				"    lazyConnect: true,",
+				"  }),",
+			],
+			dependencies: ["@senly/redis", "@upstash/redis", "ioredis"],
+		};
+	}
+	return {
+		imports: [
+			'import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";',
+			'import { Redis } from "ioredis";',
+		],
+		lines: [
+			"  redis: ioRedisAdapter({",
+			`    client: new Redis(process.env.REDIS_URL${bang}, { lazyConnect: true }),`,
+			"  }),",
+		],
+		dependencies: ["@senly/redis", "ioredis"],
+	};
+};
+
 /**
- * The billing file every framework gets: the docs' frameworks snippet, except Redis connects on first use, so CLI
- * commands that import the file don't open a connection.
+ * The billing file every framework gets: the docs' frameworks snippet for the chosen database and Redis, except
+ * Redis connects on first use, so CLI commands that import the file don't open a connection.
  */
 export const billingFile = (
 	ctx: TemplateContext,
 	defaultPath: string,
 ): TemplateFile => {
+	const database = DATABASE_SETUP[ctx.database];
+	const redis = redisSetup(ctx.redis, ctx.ts ? "!" : "");
 	const content = [
 		'import { createSenly } from "@senly/core";',
 		...(ctx.tunnel
 			? ['import { cloudflare } from "@senly/core/plugins";']
 			: []),
-		'import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";',
-		'import { Redis } from "ioredis";',
-		'import { Pool } from "pg";',
+		...redis.imports,
+		...database.imports,
 		"",
 		"export const billing = createSenly({",
 		`  appName: ${JSON.stringify(ctx.appName)},`,
 		`  basePath: ${JSON.stringify(ctx.basePath)},`,
-		"  database: new Pool({ connectionString: process.env.DATABASE_URL }),",
-		"  redis: ioRedisAdapter({",
-		`    client: new Redis(process.env.REDIS_URL${ctx.ts ? "!" : ""}, { lazyConnect: true }),`,
-		"  }),",
+		`  database: ${database.value},`,
+		...redis.lines,
 		...(ctx.tunnel ? ["  plugins: [cloudflare()],"] : []),
 		"});",
 		"",
@@ -34,7 +93,7 @@ export const billingFile = (
 		path: ctx.billing ?? defaultPath,
 		content,
 		role: "billing",
-		dependencies: ["@senly/redis", "ioredis", "pg"],
+		dependencies: [...redis.dependencies, ...database.dependencies],
 		done: (before) => before.includes("createSenly"),
 		manual: content,
 	};

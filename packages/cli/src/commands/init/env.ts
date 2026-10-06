@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 
 import { parseEnv } from "../../core/project";
+import type { DatabaseId, RedisId } from "./stack";
 
 export interface EnvKey {
 	key: string;
@@ -24,15 +25,33 @@ export const TUNNEL_KEYS = [
 	"SENLY_TUNNEL_CLOUDFLARE_HOSTNAME",
 ];
 
+/** A local connection string to show as the example for each database. */
+export const databaseUrlPlaceholder = (database: DatabaseId): string =>
+	database === "mysql"
+		? "mysql://root@localhost:3306/app"
+		: "postgres://localhost:5432/app";
+
+// Upstash hands out its own URLs, so there is no local default to write.
+const redisKeys = (redis: RedisId): EnvKey[] =>
+	redis === "upstash"
+		? [
+				{ key: "UPSTASH_REDIS_REST_URL", value: "" },
+				{ key: "UPSTASH_REDIS_REST_TOKEN", value: "" },
+				{ key: "REDIS_URL", value: "" },
+			]
+		: [{ key: "REDIS_URL", value: "redis://localhost:6379" }];
+
 /** Every key the billing file reads, with the value init writes when it's missing. */
 export const envKeys = (input: {
 	answers: EnvAnswers;
 	tunnel: boolean;
+	database: DatabaseId;
+	redis: RedisId;
 	/** Where the dev server runs, so doctor and listen can find the app; null when the app already names its URL. */
 	appUrl: string | null;
 }): EnvKey[] => [
 	{ key: "DATABASE_URL", value: input.answers.databaseUrl ?? "" },
-	{ key: "REDIS_URL", value: "redis://localhost:6379" },
+	...redisKeys(input.redis),
 	{ key: "SENLY_WEBHOOK_SECRET", value: randomBytes(32).toString("hex") },
 	...(input.appUrl === null ? [] : [{ key: "SENLY_URL", value: input.appUrl }]),
 	{ key: "DARAJA_CONSUMER_KEY", value: input.answers.consumerKey ?? "" },
