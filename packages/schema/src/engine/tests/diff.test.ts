@@ -55,14 +55,19 @@ const catalogObjects = (
 ): Pick<LiveTable, "constraints" | "triggers"> => {
 	const rendered = renderTableSQL(dialect, table);
 	const named = (kind: LiveConstraint["kind"]) => (entry: { name: string }) =>
-		({ name: entry.name, kind }) satisfies LiveConstraint;
+		({ name: entry.name, kind, definition: null }) satisfies LiveConstraint;
 	return {
 		constraints: [
 			{
 				name: dialect === "postgres" ? `${table.name}_pkey` : "PRIMARY",
 				kind: "primary-key",
+				definition: null,
 			},
-			...rendered.checks.map(named("check")),
+			...rendered.checks.map((entry) => ({
+				name: entry.name,
+				kind: "check" as const,
+				definition: / check \((.*)\)$/s.exec(entry.sql)?.[1] ?? null,
+			})),
 			...rendered.foreignKeys.map(named("foreign-key")),
 		],
 		triggers: rendered.triggers.map((entry) => entry.name),
@@ -186,14 +191,15 @@ describe("introspect (MySQL)", () => {
 		expression,
 	}));
 	const constraintRows = [
-		["accounts", "PRIMARY", "PRIMARY KEY"],
-		["accounts", "accounts_email_unique", "UNIQUE"],
-		["accounts", "accounts_bio_chk", "CHECK"],
-		["orders", "orders_account_id_fk", "FOREIGN KEY"],
-	].map(([table, name, type]) => ({
+		["accounts", "PRIMARY", "PRIMARY KEY", null],
+		["accounts", "accounts_email_unique", "UNIQUE", null],
+		["accounts", "accounts_bio_chk", "CHECK", "(`bio` <> _utf8mb4\\'\\')"],
+		["orders", "orders_account_id_fk", "FOREIGN KEY", null],
+	].map(([table, name, type, clause]) => ({
 		TABLE_NAME: table,
 		CONSTRAINT_NAME: name,
 		CONSTRAINT_TYPE: type,
+		CHECK_CLAUSE: clause,
 	}));
 	const triggerRows = [
 		{ TABLE_NAME: "accounts", TRIGGER_NAME: "accounts_fk_del" },
@@ -256,14 +262,18 @@ describe("introspect (MySQL)", () => {
 			},
 		]);
 		expect(accountsTable?.constraints).toEqual([
-			{ name: "PRIMARY", kind: "primary-key" },
-			{ name: "accounts_email_unique", kind: "unique" },
-			{ name: "accounts_bio_chk", kind: "check" },
+			{ name: "PRIMARY", kind: "primary-key", definition: null },
+			{ name: "accounts_email_unique", kind: "unique", definition: null },
+			{
+				name: "accounts_bio_chk",
+				kind: "check",
+				definition: "(`bio` <> _utf8mb4\\'\\')",
+			},
 		]);
 		expect(accountsTable?.triggers).toEqual(["accounts_fk_del"]);
 		expect(live.tables[1]?.indexes).toEqual([]);
 		expect(live.tables[1]?.constraints).toEqual([
-			{ name: "orders_account_id_fk", kind: "foreign-key" },
+			{ name: "orders_account_id_fk", kind: "foreign-key", definition: null },
 		]);
 	});
 
@@ -578,7 +588,9 @@ describe("diffSchema", () => {
 				schema: related,
 				live: mysql(ownersLive(), {
 					...petsLive(),
-					constraints: [{ name: "PRIMARY", kind: "primary-key" }],
+					constraints: [
+						{ name: "PRIMARY", kind: "primary-key", definition: null },
+					],
 					triggers: [],
 				}),
 				dialect: "mysql",
@@ -704,6 +716,103 @@ describe("diffSchema", () => {
 					kind: "alter",
 				},
 			]);
+		});
+
+		describe("enum labels", () => {
+			const Status = {
+				active: "active",
+				canceled: "canceled",
+				paused: "paused",
+			} as const;
+			const subscriptions = buildSchema({
+				tables: {
+					subscriptions: defineTable("subscriptions", {
+						id: column.id(),
+						status: column.enumOf("status", Status).notNull(),
+					}),
+				},
+			});
+			const subscriptionsIR = subscriptions.tables[0]!;
+			const enumCheck = renderTableSQL("mysql", subscriptionsIR).checks[0]!;
+			// How MySQL 8 spells the CHECK it was given for the two original labels.
+			const staleClause =
+				"(`status` in (_utf8mb4\\'active\\',_utf8mb4\\'canceled\\'))";
+			const live = (type: string, clause: string): LiveTable => ({
+				...bare("subscriptions", [col("id", "bigint"), col("status", type)]),
+				indexes: [{ name: "PRIMARY", columns: ["id"], unique: true }],
+				constraints: [
+					{ name: "PRIMARY", kind: "primary-key", definition: null },
+					{ name: enumCheck.name, kind: "check", definition: clause },
+				],
+			});
+			const dropCheck = {
+				sql: `alter table \`subscriptions\` drop check \`${enumCheck.name}\`;`,
+				table: "subscriptions",
+				kind: "alter",
+			};
+			const addCheck = {
+				sql: `alter table \`subscriptions\` add ${enumCheck.sql};`,
+				table: "subscriptions",
+				kind: "alter",
+			};
+
+			it("replaces the enum check around the modify when labels are appended", () => {
+				const plan = diffSchema({
+					schema: subscriptions,
+					live: mysql(live("enum('active','canceled')", staleClause)),
+					dialect: "mysql",
+				});
+				expect(plan.refusals).toEqual([]);
+				expect(plan.statements).toEqual([
+					dropCheck,
+					{
+						sql: "alter table `subscriptions` modify column `status` enum('active', 'canceled', 'paused') not null;",
+						table: "subscriptions",
+						kind: "alter",
+					},
+					addCheck,
+				]);
+			});
+
+			it("replaces a stale enum check left by a partial apply", () => {
+				const type = "enum('active','canceled','paused')";
+				const plan = diffSchema({
+					schema: subscriptions,
+					live: mysql(live(type, staleClause)),
+					dialect: "mysql",
+				});
+				expect(plan.refusals).toEqual([]);
+				expect(plan.statements).toEqual([dropCheck, addCheck]);
+
+				const current = diffSchema({
+					schema: subscriptions,
+					live: mysql(
+						live(
+							type,
+							"(`status` in (_utf8mb4\\'active\\',_utf8mb4\\'canceled\\',_utf8mb4\\'paused\\'))",
+						),
+					),
+					dialect: "mysql",
+				});
+				expect(current.upToDate).toBe(true);
+			});
+
+			it("keeps the enum check while a label removal is refused", () => {
+				const plan = diffSchema({
+					schema: subscriptions,
+					live: mysql(
+						live(
+							"enum('active','canceled','paused','trial')",
+							"(`status` in (_utf8mb4\\'active\\',_utf8mb4\\'canceled\\',_utf8mb4\\'paused\\',_utf8mb4\\'trial\\'))",
+						),
+					),
+					dialect: "mysql",
+				});
+				expect(plan.statements).toEqual([]);
+				expect(plan.refusals).toEqual([
+					expect.objectContaining({ table: "subscriptions", column: "status" }),
+				]);
+			});
 		});
 
 		it("plans a unique added to an existing column", () => {
