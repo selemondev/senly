@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
 import { access, readFile, stat } from "node:fs/promises";
-import { delimiter, dirname, join, relative, resolve } from "node:path";
+import { delimiter, dirname, join, relative, resolve, sep } from "node:path";
 
 import { isCancel, select } from "@clack/prompts";
 import { defineCommand } from "citty";
@@ -16,6 +16,7 @@ import { senlyBlock, senlySkill } from "./agents/block";
 import {
 	AGENT_LABELS,
 	type AgentId,
+	findBillingPath,
 	isAgentId,
 	readSavedAgents,
 } from "./agents/targets";
@@ -288,6 +289,16 @@ export const summarizeConfig = (
 	].join("\n");
 };
 
+/** The billing file the rules should name, project-relative POSIX: the loaded one, else the one discovery would pick. */
+export const billingPathFor = async (
+	loaded: LoadedConfig | CliError,
+	cwd: string,
+	config?: string,
+): Promise<string | undefined> =>
+	loaded instanceof CliError
+		? findBillingPath(cwd, config)
+		: relative(cwd, loaded.path).split(sep).join("/");
+
 /** The task first, so the agent reads what to do before the reference material. */
 export const buildPrompt = (opts: {
 	task: string;
@@ -441,11 +452,12 @@ export default defineCommand({
 			loaded = error;
 		}
 		const { packageManager } = await detectProject(cwd);
+		const billingPath = await billingPathFor(loaded, cwd, args.config);
 		const prompt = buildPrompt({
 			task,
 			config: summarizeConfig(loaded, cwd),
-			rules: senlyBlock(packageManager),
-			skill: await senlySkill(packageManager),
+			rules: senlyBlock(packageManager, billingPath),
+			skill: await senlySkill(packageManager, billingPath),
 		});
 		const launch = agentLaunch(installed, prompt, process.platform, task);
 

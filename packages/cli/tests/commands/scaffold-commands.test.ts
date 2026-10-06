@@ -1,17 +1,24 @@
 import { describe, expect, it } from "vitest";
 
-import { scaffoldPlan } from "../../src/commands/init/scaffold-commands";
-import type { FrameworkId, PackageManager } from "../../src/core/project";
+import {
+	type ScaffoldFramework,
+	scaffoldPlan,
+} from "../../src/commands/init/scaffold-commands";
+import type { PackageManager } from "../../src/core/project";
 
-const argv = (framework: FrameworkId, pm: PackageManager): string[] => {
-	const plan = scaffoldPlan(framework, pm, "my-app");
+const argv = (
+	framework: ScaffoldFramework,
+	pm: PackageManager,
+	skipInstall = false,
+): string[] => {
+	const plan = scaffoldPlan(framework, pm, "my-app", skipInstall);
 	if (plan.kind !== "create")
 		throw new Error(`${framework} has no create command`);
 	return plan.argv;
 };
 
 describe("scaffoldPlan", () => {
-	it.each<[FrameworkId, string[], string[]]>([
+	it.each<[ScaffoldFramework, string[], string[]]>([
 		[
 			"next",
 			["npx", "create-next-app@latest", "my-app"],
@@ -34,11 +41,6 @@ describe("scaffoldPlan", () => {
 		],
 		[
 			"react-router",
-			["npx", "create-react-router@latest", "my-app"],
-			["bun", "create", "react-router@latest", "my-app"],
-		],
-		[
-			"remix",
 			["npx", "create-react-router@latest", "my-app"],
 			["bun", "create", "react-router@latest", "my-app"],
 		],
@@ -78,17 +80,19 @@ describe("scaffoldPlan", () => {
 			"create",
 			"elysia@latest",
 			"my-app",
+			"--template",
+			"bun",
 		]);
-		expect(scaffoldPlan("elysia", "npm", "my-app")).toEqual({
+		expect(scaffoldPlan("elysia", "npm", "my-app", false)).toEqual({
 			kind: "minimal",
 		});
 	});
 
-	it.each<FrameworkId>(["express", "node", "bun", "deno"])(
+	it.each<ScaffoldFramework>(["express", "node", "bun", "deno"])(
 		"%s gets a minimal app for every package manager",
 		(framework) => {
 			for (const pm of ["npm", "pnpm", "yarn", "bun"] as const)
-				expect(scaffoldPlan(framework, pm, "my-app")).toEqual({
+				expect(scaffoldPlan(framework, pm, "my-app", false)).toEqual({
 					kind: "minimal",
 				});
 		},
@@ -102,13 +106,6 @@ describe("scaffoldPlan", () => {
 			"my-app",
 		]);
 		expect(argv("nuxt", "yarn")).toEqual(["yarn", "create", "nuxt", "my-app"]);
-		expect(argv("waku", "pnpm")).toEqual([
-			"pnpm",
-			"create",
-			"waku@latest",
-			"--project-name",
-			"my-app",
-		]);
 		expect(argv("sveltekit", "pnpm")).toEqual([
 			"pnpm",
 			"dlx",
@@ -116,5 +113,45 @@ describe("scaffoldPlan", () => {
 			"create",
 			"my-app",
 		]);
+	});
+
+	it.each<[ScaffoldFramework, string[]]>([
+		["next", ["npx", "create-next-app@latest", "my-app", "--skip-install"]],
+		["nuxt", ["npm", "create", "nuxt@latest", "--", "my-app", "--no-install"]],
+		["sveltekit", ["npx", "sv", "create", "my-app", "--no-install"]],
+		[
+			"astro",
+			["npm", "create", "astro@latest", "--", "my-app", "--no-install"],
+		],
+		[
+			"react-router",
+			["npx", "create-react-router@latest", "my-app", "--no-install"],
+		],
+		[
+			"tanstack-start",
+			["npx", "@tanstack/cli@latest", "create", "my-app", "--no-install"],
+		],
+		[
+			"waku",
+			[
+				"npm",
+				"create",
+				"waku@latest",
+				"--",
+				"--project-name",
+				"my-app",
+				"--skip-install",
+			],
+		],
+		["nitro", ["npx", "create-nitro-app", "my-app", "--no-install"]],
+	])("%s passes its skip-install flag", (framework, expected) => {
+		expect(argv(framework, "npm", true)).toEqual(expected);
+	});
+
+	it("leaves scaffolders without a skip-install flag unchanged", () => {
+		expect(argv("hono", "npm", true)).toEqual(argv("hono", "npm"));
+		expect(argv("solid-start", "npm", true)).toEqual(
+			argv("solid-start", "npm"),
+		);
 	});
 });

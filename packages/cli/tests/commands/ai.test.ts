@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
 	agentCommand,
 	agentLaunch,
+	billingPathFor,
 	buildPrompt,
 	ensureInstalled,
 	pickAgent,
@@ -368,6 +369,37 @@ describe("buildPrompt", () => {
 		});
 		expect(prompt).not.toContain("name: senly");
 		expect(prompt.endsWith("# Senly billing")).toBe(true);
+	});
+});
+
+describe("billingPathFor", () => {
+	const notFound = new CliError({
+		code: "CONFIG_NOT_FOUND",
+		message: "m",
+		why: "w",
+		fix: "f",
+	});
+
+	it("names the loaded billing file relative to the project", async () => {
+		const cwd = await tempDir();
+		const loaded: LoadedConfig = {
+			path: join(cwd, "lib", "billing.ts"),
+			instance: { $schema: {}, options: {} },
+			basePath: "/api/billing",
+			baseURL: undefined,
+		};
+		expect(await billingPathFor(loaded, cwd)).toBe("lib/billing.ts");
+	});
+
+	it("falls back to the file discovery would pick when loading failed", async () => {
+		const cwd = await tempDir();
+		await mkdir(join(cwd, "server", "utils"), { recursive: true });
+		await writeFile(join(cwd, "server", "utils", "billing.ts"), "");
+		expect(await billingPathFor(notFound, cwd)).toBe("server/utils/billing.ts");
+	});
+
+	it("has no path when there is no billing file", async () => {
+		expect(await billingPathFor(notFound, await tempDir())).toBeUndefined();
 	});
 });
 

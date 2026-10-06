@@ -16,12 +16,12 @@ import {
 	needsScaffold,
 	scaffoldApp,
 } from "../../src/commands/init/scaffold";
+import type { ScaffoldFramework } from "../../src/commands/init/scaffold-commands";
 import { TEMPLATES } from "../../src/commands/init/templates";
 import type { TemplateContext } from "../../src/commands/init/templates/types";
 import { CliError, EXIT } from "../../src/core/errors";
 import type { run } from "../../src/core/exec";
 import { createOutput } from "../../src/core/output";
-import type { FrameworkId } from "../../src/core/project";
 
 const templateContext: TemplateContext = {
 	srcDir: true,
@@ -55,7 +55,7 @@ const output = () => ({
 });
 
 const scaffold = (
-	framework: FrameworkId,
+	framework: ScaffoldFramework,
 	name = "my-app",
 	runner?: typeof run,
 ) =>
@@ -190,7 +190,7 @@ describe("scaffoldApp minimal", () => {
 		expect(entry).toContain(".listen(3000)");
 	});
 
-	it.each<FrameworkId>(["express", "elysia"])(
+	it.each<ScaffoldFramework>(["express", "elysia"])(
 		"writes a %s server that init's template can patch",
 		async (framework) => {
 			const app = await scaffold(framework);
@@ -230,6 +230,41 @@ describe("scaffoldApp refusals", () => {
 		expect(error.exit).toBe(EXIT.usage);
 		expect(error.fix).toContain("--name");
 		expect(await readdir(join(dir, "my-app"))).toEqual(["keep.txt"]);
+	});
+
+	it("uses the caller's fix lines", async () => {
+		await mkdir(join(dir, "my-app"));
+		await writeFile(join(dir, "my-app", "keep.txt"), "mine");
+		const fixes = {
+			retry: (name: string) => `senly init --yes --name ${name}`,
+			inside: "senly init --yes",
+		};
+		const error = await failure(
+			scaffoldApp({
+				cwd: dir,
+				name: "my-app",
+				framework: "node",
+				packageManager: "npm",
+				output: output(),
+				fixes,
+			}),
+		);
+		expect(error.fix).toBe("senly init --yes --name my-app-app");
+
+		const failed = await failure(
+			scaffoldApp(
+				{
+					cwd: dir,
+					name: "fresh",
+					framework: "next",
+					packageManager: "npm",
+					output: output(),
+					fixes,
+				},
+				{ run: async () => ({ code: 1, stdout: "", stderr: "" }) },
+			),
+		);
+		expect(failed.fix).toMatch(/then run senly init --yes inside fresh$/);
 	});
 
 	it("refuses a file in the way", async () => {
