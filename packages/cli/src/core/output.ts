@@ -41,7 +41,9 @@ export const createOutput = (opts: {
 }): Output => {
 	const { json } = opts;
 	const color = !json && (opts.color ?? supportsColor(process.stdout));
+	const errorColor = !json && (opts.color ?? supportsColor(process.stderr));
 	const c = palette(color);
+	const e = palette(errorColor);
 	const human = (text: string): void => {
 		if (!json) process.stdout.write(text);
 	};
@@ -50,7 +52,7 @@ export const createOutput = (opts: {
 		json,
 		step: (title) => human(`\n${c.bold(`◆ ${title}`)}\n`),
 		info: (text) => human(`  ${text}\n`),
-		warn: (text) => process.stderr.write(`${c.yellow(`▲ ${text}`)}\n`),
+		warn: (text) => process.stderr.write(`${e.yellow(`▲ ${text}`)}\n`),
 		success: (text) => human(`${c.green(`✓ ${text}`)}\n`),
 		table: (rows) => human(renderTable(rows)),
 		diff: (path, before, after) =>
@@ -61,7 +63,7 @@ export const createOutput = (opts: {
 		},
 		fail: (error) => {
 			(json ? process.stdout : process.stderr).write(
-				renderError(error, { json, color }),
+				renderError(error, { json, color: errorColor }),
 			);
 			return process.exit(error.exit);
 		},
