@@ -393,6 +393,7 @@ export const createInit = ({
 									? []
 									: [{ value: option.value, label: option.label }],
 							),
+							maxItems: 7,
 						}),
 						rerun(),
 					);
@@ -548,6 +549,7 @@ export const createInit = ({
 						message: "Which framework does this app use?",
 						options: FRAMEWORK_OPTIONS,
 						initialValue: packageManager === "bun" ? "bun" : "node",
+						maxItems: 7,
 					}),
 					rerun(),
 				);
