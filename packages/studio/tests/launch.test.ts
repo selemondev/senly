@@ -75,7 +75,7 @@ describe("parseStudioFlags", () => {
 	it("rejects unknown flags, non-numeric ports, and two positionals", () => {
 		expect(() => parseStudioFlags(["--wat"])).toThrowError(StudioFlagError);
 		expect(() => parseStudioFlags(["--wat"])).toThrowError(
-			/usage: senly-studio \[instance-path\]/,
+			/usage: bunx @senly\/studio \[instance-path\]/,
 		);
 		expect(() => parseStudioFlags(["--port", "abc"])).toThrowError(
 			StudioFlagError,

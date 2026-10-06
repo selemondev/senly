@@ -29,7 +29,7 @@ export type StudioFlags = {
 export const DEV_UI_DEFAULT_PORT = 4400;
 
 const USAGE =
-	"usage: senly-studio [instance-path] [--instance <path>] [--port 4983-4993] [--host <host>] [--no-open] [--read-only] [--dev-ui [port]]";
+	"usage: bunx @senly/studio [instance-path] [--instance <path>] [--port 4983-4993] [--host <host>] [--no-open] [--read-only] [--dev-ui [port]]";
 
 export const parseStudioFlags = (args: string[]): StudioFlags => {
 	const flags: StudioFlags = { open: true, readOnly: false };
