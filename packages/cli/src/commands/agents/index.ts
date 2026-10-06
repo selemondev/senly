@@ -7,6 +7,8 @@ import { defineCommand } from "citty";
 import { CliError, EXIT } from "../../core/errors";
 import { sharedArgs } from "../../core/flags";
 import { createOutput } from "../../core/output";
+import { detectProject, runCommand } from "../../core/project";
+import { HEADLESS_AGENTS } from "../ai";
 import {
 	AGENT_IDS,
 	AGENT_LABELS,
@@ -59,6 +61,9 @@ export default defineCommand({
 		const output = createOutput({ json: args.json });
 		output.intro("Senly for coding agents");
 		const cwd = resolve(args.cwd ?? process.cwd());
+		const { packageManager } = await detectProject(cwd);
+		const cli = (argv: string[]) =>
+			runCommand(packageManager, "@senly/cli", argv).join(" ");
 		const interactive =
 			!args.json &&
 			!args.yes &&
@@ -93,13 +98,13 @@ export default defineCommand({
 					code: "NO_AGENT",
 					message: "No coding agent selected",
 					why: "senly.json has no agents and none were found in this project.",
-					fix: "npx @senly/cli agents --agent claude,codex --yes",
+					fix: cli(["agents", "--agent", "claude,codex", "--yes"]),
 					exit: EXIT.usage,
 				});
 			}
 		}
 
-		const changes = (await planAgentFiles(cwd, agents)).filter(
+		const changes = (await planAgentFiles(cwd, agents, packageManager)).filter(
 			(change) => change.before !== change.after,
 		);
 		if (changes.length === 0) {
@@ -118,7 +123,7 @@ export default defineCommand({
 					code: "CONFIRM_REQUIRED",
 					message: "Not writing agent files without confirmation",
 					why: "There's no terminal to ask in and --yes wasn't passed.",
-					fix: `npx @senly/cli agents --agent ${agents.join(",")} --yes`,
+					fix: cli(["agents", "--agent", agents.join(","), "--yes"]),
 					exit: EXIT.refused,
 				});
 			}
@@ -137,10 +142,12 @@ export default defineCommand({
 			await writeFile(path, change.after);
 			output.success(change.path);
 		}
-		output.note(
-			'npx @senly/cli ai "add a yearly plan"',
-			"Hand your agent a billing task",
-		);
+		if (HEADLESS_AGENTS.some((agent) => agents.includes(agent))) {
+			output.note(
+				cli(["ai", '"add a yearly plan"']),
+				"Hand your agent a billing task",
+			);
+		}
 		output.outro(
 			`${agents.map((id) => AGENT_LABELS[id]).join(", ")} now ${agents.length === 1 ? "follows" : "follow"} the Senly rules.`,
 		);
