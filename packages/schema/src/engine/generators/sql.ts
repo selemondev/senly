@@ -20,7 +20,10 @@ import {
 	mysqlTruncateGuardTableName,
 	portableDomainCheckName,
 } from "../validators/derived-names.js";
-import { quoteIdentifier } from "../validators/identifiers.js";
+import {
+	quoteIdentifier,
+	truncateIdentifier,
+} from "../validators/identifiers.js";
 import {
 	assertDialect,
 	requiredSessionSQL,
@@ -116,7 +119,7 @@ const MYSQL_EXPRESSION_DEFAULT_TYPES = new Set([
 	"geometry",
 ]);
 
-const renderColumn = (
+export const renderColumn = (
 	dialect: Dialect,
 	column: ColumnIR,
 	isCompositePrimaryKey = false,
@@ -545,33 +548,38 @@ export const planMysqlTable = (table: TableIR): MysqlTablePlan => {
 	};
 };
 
+/** One DDL statement for a named object, so a migration can emit only what a live database lacks. */
+export interface NamedStatement {
+	/** The object's name as the DDL spells it, after truncation. */
+	name: string;
+	sql: string;
+}
+
 const renderMysqlTablePlan = (
 	table: TableIR,
 	plan: MysqlTablePlan,
-): string[] => {
+): { columns: NamedStatement[]; indexes: NamedStatement[] } => {
 	const quotedTable = quoteIdentifier("mysql", table.name);
 	const keyPart = (part: { column: string; prefix?: number }): string =>
 		part.prefix
 			? `${quoteIdentifier("mysql", part.column)}(${part.prefix})`
 			: quoteIdentifier("mysql", part.column);
 
-	return [
+	return {
 		// Generated columns must exist before any index that keys on them.
-		...plan.columns.map(
-			(column) =>
-				`alter table ${quotedTable} add column ${quoteIdentifier("mysql", column.name)} ${column.type} generated always as (${column.expression}) stored;`,
-		),
-		...plan.indexes.map(
-			(index) =>
-				`create ${index.unique ? "unique " : ""}index ${quoteIdentifier("mysql", index.name)} on ${quotedTable} (${[...index.keyParts.map(keyPart), ...index.expressions].join(", ")});`,
-		),
-	];
+		columns: plan.columns.map((column) => ({
+			name: truncateIdentifier(column.name),
+			sql: `alter table ${quotedTable} add column ${quoteIdentifier("mysql", column.name)} ${column.type} generated always as (${column.expression}) stored;`,
+		})),
+		indexes: plan.indexes.map((index) => ({
+			name: truncateIdentifier(index.name),
+			sql: `create ${index.unique ? "unique " : ""}index ${quoteIdentifier("mysql", index.name)} on ${quotedTable} (${[...index.keyParts.map(keyPart), ...index.expressions].join(", ")});`,
+		})),
+	};
 };
 
-const renderIndexes = (dialect: Dialect, table: TableIR): string[] => {
-	if (dialect === "mysql") {
-		return renderMysqlTablePlan(table, planMysqlTable(table));
-	}
+const renderPostgresIndexes = (table: TableIR): NamedStatement[] => {
+	const dialect = "postgres";
 	const renderIndexParts = (
 		columns: { name: string }[],
 		expressions: ExpressionIR[] | undefined,
@@ -587,14 +595,14 @@ const renderIndexes = (dialect: Dialect, table: TableIR): string[] => {
 	const renderWhere = (where: ExpressionIR | undefined) =>
 		where ? ` where ${renderExpression(dialect, where)}` : "";
 	return [
-		...table.indexes.map(
-			(index) =>
-				`create index ${quoteIdentifier(dialect, index.name)} on ${quoteIdentifier(dialect, table.name)} (${renderIndexParts(index.columns, index.expressions)})${renderWhere(index.where)};`,
-		),
-		...table.uniques.map(
-			(unique) =>
-				`create unique index ${quoteIdentifier(dialect, unique.name)} on ${quoteIdentifier(dialect, table.name)} (${renderIndexParts(unique.columns, unique.expressions)})${renderWhere(unique.where)};`,
-		),
+		...table.indexes.map((index) => ({
+			name: truncateIdentifier(index.name),
+			sql: `create index ${quoteIdentifier(dialect, index.name)} on ${quoteIdentifier(dialect, table.name)} (${renderIndexParts(index.columns, index.expressions)})${renderWhere(index.where)};`,
+		})),
+		...table.uniques.map((unique) => ({
+			name: truncateIdentifier(unique.name),
+			sql: `create unique index ${quoteIdentifier(dialect, unique.name)} on ${quoteIdentifier(dialect, table.name)} (${renderIndexParts(unique.columns, unique.expressions)})${renderWhere(unique.where)};`,
+		})),
 	];
 };
 
@@ -648,7 +656,11 @@ export const renderMysqlTruncateGuard = (table: TableIR): string[] => {
 	];
 };
 
-const renderEnumTypes = (dialect: Dialect, tables: TableIR[]): string[] => {
+/** PostgreSQL enum types the tables use, first declaration wins; MySQL has none. */
+export const renderEnumTypes = (
+	dialect: Dialect,
+	tables: readonly TableIR[],
+): NamedStatement[] => {
 	if (dialect !== "postgres") return [];
 
 	const byName = new Map<string, readonly string[]>();
@@ -665,53 +677,70 @@ const renderEnumTypes = (dialect: Dialect, tables: TableIR[]): string[] => {
 		const labels = values
 			.map((value) => stringLiteral(dialect, value))
 			.join(", ");
-		return `create type ${quoteIdentifier(dialect, name)} as enum (${labels});`;
+		return {
+			name: truncateIdentifier(name),
+			sql: `create type ${quoteIdentifier(dialect, name)} as enum (${labels});`,
+		};
 	});
+};
+
+/** One table's DDL in the pieces `generateSQL` orders; a migration emits only the pieces a live table lacks. */
+export interface TableSQL {
+	create: string;
+	/** MySQL generated columns that emulate keys; they run before the indexes that key on them. */
+	columns: NamedStatement[];
+	indexes: NamedStatement[];
+	/** Run after every table exists. */
+	foreignKeys: string[];
+	/** MySQL triggers emulating referential actions; they run after every foreign key. */
+	triggers: string[];
+}
+
+/** Renders a compiled table; `generateSQL` is these pieces for every table plus the session and enum types. */
+export const renderTableSQL = (dialect: Dialect, table: TableIR): TableSQL => {
+	if (dialect === "mysql") {
+		const plan = renderMysqlTablePlan(table, planMysqlTable(table));
+		const foreignKeys = renderMysqlForeignKeys(table);
+		return {
+			create: renderCreateTable(dialect, table),
+			columns: plan.columns,
+			indexes: plan.indexes,
+			foreignKeys: foreignKeys.constraints,
+			triggers: foreignKeys.triggers,
+		};
+	}
+	return {
+		create: renderCreateTable(dialect, table),
+		columns: [],
+		indexes: renderPostgresIndexes(table),
+		foreignKeys: renderForeignKeys(dialect, table),
+		triggers: [],
+	};
 };
 
 /** Compiles the schema and emits ordered DDL for one dialect; throws on an unsupported dialect or invalid schema. */
 export const generateSQL = (input: GenerateSQLInput): PrintResult => {
 	assertDialect(input.dialect);
 	const schema = toSchemaIR(input.schema);
-
-	if (input.dialect === "mysql") {
-		const plans = new Map(
-			schema.tables.map((table) => [table.name, planMysqlTable(table)]),
-		);
-		const empty: MysqlTablePlan = {
-			columns: [],
-			indexes: [],
-		};
-		const foreignKeys = schema.tables.map((table) =>
-			renderMysqlForeignKeys(table),
-		);
-		return {
-			dialect: input.dialect,
-			sql: [
-				...requiredSessionSQL("mysql"),
-				...schema.tables.flatMap((table) => [
-					renderCreateTable("mysql", table),
-					...renderMysqlTablePlan(table, plans.get(table.name) ?? empty),
-				]),
-				...foreignKeys.flatMap((entry) => entry.constraints),
-				// Triggers last: both the child and the referenced table must exist.
-				...foreignKeys.flatMap((entry) => entry.triggers),
-			],
-		};
-	}
+	const tables = schema.tables.map((table) =>
+		renderTableSQL(input.dialect, table),
+	);
 
 	return {
 		dialect: input.dialect,
 		sql: [
-			...requiredSessionSQL("postgres"),
-			...renderEnumTypes(input.dialect, schema.tables),
-			...schema.tables.flatMap((table) => [
-				renderCreateTable(input.dialect, table),
-				...renderIndexes(input.dialect, table),
-			]),
-			...schema.tables.flatMap((table) =>
-				renderForeignKeys(input.dialect, table),
+			...requiredSessionSQL(input.dialect),
+			...renderEnumTypes(input.dialect, schema.tables).map(
+				(entry) => entry.sql,
 			),
+			...tables.flatMap((table) => [
+				table.create,
+				...table.columns.map((entry) => entry.sql),
+				...table.indexes.map((entry) => entry.sql),
+			]),
+			...tables.flatMap((table) => table.foreignKeys),
+			// Triggers last: both the child and the referenced table must exist.
+			...tables.flatMap((table) => table.triggers),
 		],
 	};
 };
