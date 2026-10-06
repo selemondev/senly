@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import {
 	CHAR_MS,
@@ -149,6 +149,27 @@ function CliTerminal({
 	});
 	const now = reduced ? Infinity : ms;
 	const end = TRANSCRIPTS[shown].done;
+	// Every run, finished and invisible, shares the cell so the window keeps the largest size. Built once,
+	// not on every tick of the replay clock.
+	const sizers = useMemo(
+		() =>
+			TRANSCRIPT_IDS.map((other) => (
+				<div
+					key={other}
+					aria-hidden="true"
+					inert
+					className="invisible [grid-area:1/1] px-5"
+				>
+					<Run
+						id={other}
+						tokens={commands[other]}
+						colors={colors}
+						now={Infinity}
+					/>
+				</div>
+			)),
+		[commands, colors],
+	);
 
 	useEffect(() => {
 		if (!playing || reduced) return;
@@ -211,22 +232,7 @@ function CliTerminal({
 							live
 						/>
 					</div>
-					{/* Every run, finished and invisible, shares the cell so the window keeps the largest size. */}
-					{TRANSCRIPT_IDS.map((other) => (
-						<div
-							key={other}
-							aria-hidden="true"
-							inert
-							className="invisible [grid-area:1/1] px-5"
-						>
-							<Run
-								id={other}
-								tokens={commands[other]}
-								colors={colors}
-								now={Infinity}
-							/>
-						</div>
-					))}
+					{sizers}
 				</div>
 			</div>
 		</div>
