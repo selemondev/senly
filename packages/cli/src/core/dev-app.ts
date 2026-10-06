@@ -1,6 +1,14 @@
 import type { LoadedConfig } from "./config";
 import { CliError, EXIT } from "./errors";
 import type { Output } from "./output";
+import { cli, quote } from "./runner";
+
+/** The .env keys the tunnel plugin needs before it connects. */
+export const TUNNEL_KEYS = [
+	"SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID",
+	"SENLY_TUNNEL_CLOUDFLARE_TOKEN",
+	"SENLY_TUNNEL_CLOUDFLARE_HOSTNAME",
+];
 
 /** The tunnel plugin's `GET <basePath>/tunnel/status` body. */
 export type TunnelStatus =
@@ -17,7 +25,7 @@ export interface DevApp {
 	apiURL: string;
 	origin: string;
 	secret: string | undefined;
-	/** The command as the user should rerun it, for `fix:` lines. */
+	/** The command as the user should rerun it, including `--url` when they passed one, for `fix:` lines. */
 	rerun: string;
 }
 
@@ -29,7 +37,10 @@ const URL_ENV = [
 	"NUXT_PUBLIC_SENLY_URL",
 ];
 
-/** Resolves the app's URL (`--url`, then the config's baseURL, then SENLY_URL) and its instance secret. */
+/**
+ * Resolves the app's URL (`--url`, then the config's baseURL, then SENLY_URL) and its instance secret. `rerun` is the
+ * command without `--url`.
+ */
 export const resolveDevApp = (
 	loaded: LoadedConfig,
 	opts: { url: string | undefined; rerun: string },
@@ -76,7 +87,24 @@ export const resolveDevApp = (
 		process.env.WEBHOOK_SECRET ||
 		undefined;
 
-	return { apiURL, origin: url.origin, secret, rerun: opts.rerun };
+	const rerun =
+		opts.url === undefined
+			? opts.rerun
+			: `${opts.rerun} --url ${quote(opts.url)}`;
+	return { apiURL, origin: url.origin, secret, rerun };
+};
+
+/** What went wrong in a failed connection. Node reports localhost as an AggregateError with an empty message. */
+const connectionFailure = (error: unknown): string => {
+	if (error instanceof AggregateError) {
+		const reasons = [...new Set(error.errors.map(connectionFailure))].filter(
+			Boolean,
+		);
+		if (reasons.length > 0) return reasons.join("; ");
+	}
+	if (!(error instanceof Error)) return String(error);
+	if (error.message !== "") return error.message;
+	return "code" in error && typeof error.code === "string" ? error.code : "";
 };
 
 /** Calls a Senly route on the app with the instance secret; a connection failure becomes a CliError. */
@@ -104,13 +132,13 @@ export const callApp = async (
 	} catch (error) {
 		if (init.signal?.aborted) throw error;
 		const cause =
-			error instanceof Error && error.cause instanceof Error
-				? error.cause
-				: error;
+			error instanceof Error && error.cause !== undefined ? error.cause : error;
 		throw new CliError({
 			code: "APP_UNREACHABLE",
 			message: `Couldn't reach your app at ${app.origin}`,
-			why: cause instanceof Error ? cause.message : String(cause),
+			why:
+				connectionFailure(cause) ||
+				"The connection failed without an error message.",
 			fix: `start your dev server, then run ${app.rerun}`,
 		});
 	}
@@ -168,7 +196,7 @@ export const requireConnectedTunnel = async (
 			code: "TUNNEL_DISABLED",
 			message: "The tunnel isn't enabled",
 			why: `Your app has no tunnel route at ${app.apiURL}/tunnel/status, so payment callbacks can't reach it.`,
-			fix: "npx @senly/cli init --tunnel",
+			fix: cli("init", "--tunnel"),
 			exit,
 		});
 	}
@@ -179,7 +207,8 @@ export const requireConnectedTunnel = async (
 			why: response.ok
 				? `${app.apiURL}/tunnel/status didn't return a tunnel status.`
 				: apiErrorMessage(response, body),
-			fix: "npx @senly/cli doctor",
+			fix: cli("doctor"),
+			exit,
 		});
 	}
 	switch (body.state) {
@@ -190,7 +219,7 @@ export const requireConnectedTunnel = async (
 				code: "TUNNEL_DISABLED",
 				message: "The tunnel isn't enabled",
 				why: "Your app reports the tunnel as off. It runs in development once the tunnel settings are in .env.",
-				fix: "npx @senly/cli init --tunnel",
+				fix: `set ${TUNNEL_KEYS.join(", ")} in .env, restart your dev server, then run ${app.rerun}`,
 				exit,
 			});
 		case "connecting":
@@ -206,7 +235,7 @@ export const requireConnectedTunnel = async (
 				code: "TUNNEL_ERROR",
 				message: "The tunnel failed to connect",
 				why: body.message,
-				fix: "npx @senly/cli doctor",
+				fix: cli("doctor"),
 				exit,
 			});
 	}
@@ -236,7 +265,10 @@ export const formatAmount = (amount: number, currency?: string): string => {
 	return `${currency} ${major}`;
 };
 
-/** Runs `task` behind a spinner: `done` names the result on success; on failure the spinner stops with `label` and the error propagates. */
+/**
+ * Runs `task` behind a spinner: `done` names the result on success. On failure the spinner clears and the error
+ * propagates, so the error itself is the one failure line.
+ */
 export const withSpinner = async <T>(
 	output: Output,
 	label: string,
@@ -249,7 +281,7 @@ export const withSpinner = async <T>(
 	try {
 		value = await task();
 	} catch (error) {
-		spin.error(label);
+		spin.clear();
 		throw error;
 	}
 	spin.stop(done(value));
