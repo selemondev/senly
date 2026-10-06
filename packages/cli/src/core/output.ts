@@ -1,3 +1,5 @@
+import { once } from "node:events";
+
 import { palette, supportsColor } from "./color";
 import { renderFileDiff } from "./diff";
 import { type CliError, renderError } from "./errors";
@@ -12,9 +14,29 @@ export interface Output {
 	diff(path: string, before: string | null, after: string): void;
 	/** json: prints `{"ok":true,"data":...}`; human: prints `data` only when it is a string. */
 	result(data: unknown): void;
-	/** Renders the error, then exits with `error.exit`. */
+	/**
+	 * Renders the error, then exits with `error.exit`. It can't wait for a backed-up pipe, so it relies on runCli making
+	 * Node's stdio blocking; error documents are far below a pipe buffer anyway.
+	 */
 	fail(error: CliError): never;
 }
+
+// Streams whose last write was buffered (write returned false) and that haven't emitted "drain" since.
+const backedUp = new Set<NodeJS.WriteStream>();
+
+const write = (stream: NodeJS.WriteStream, text: string): void => {
+	if (stream.write(text) || backedUp.has(stream)) return;
+	backedUp.add(stream);
+	stream.once("drain", () => backedUp.delete(stream));
+};
+
+/**
+ * Resolves once everything Output wrote has reached the OS. Bun's stdio never blocks and its write callbacks fire before
+ * the data is flushed, so "drain" is the only signal that process.exit won't cut the output short.
+ */
+export const flushOutput = async (): Promise<void> => {
+	await Promise.all([...backedUp].map((stream) => once(stream, "drain")));
+};
 
 const renderTable = (rows: string[][]): string => {
 	const widths: number[] = [];
@@ -45,24 +67,26 @@ export const createOutput = (opts: {
 	const c = palette(color);
 	const e = palette(errorColor);
 	const human = (text: string): void => {
-		if (!json) process.stdout.write(text);
+		if (!json) write(process.stdout, text);
 	};
 
 	return {
 		json,
 		step: (title) => human(`\n${c.bold(`◆ ${title}`)}\n`),
 		info: (text) => human(`  ${text}\n`),
-		warn: (text) => process.stderr.write(`${e.yellow(`▲ ${text}`)}\n`),
+		warn: (text) => write(process.stderr, `${e.yellow(`▲ ${text}`)}\n`),
 		success: (text) => human(`${c.green(`✓ ${text}`)}\n`),
 		table: (rows) => human(renderTable(rows)),
 		diff: (path, before, after) =>
 			human(`${renderFileDiff(before, after, path, { color })}\n`),
 		result: (data) => {
-			if (json) process.stdout.write(`${JSON.stringify({ ok: true, data })}\n`);
-			else if (typeof data === "string") process.stdout.write(`${data}\n`);
+			if (json)
+				write(process.stdout, `${JSON.stringify({ ok: true, data })}\n`);
+			else if (typeof data === "string") write(process.stdout, `${data}\n`);
 		},
 		fail: (error) => {
-			(json ? process.stdout : process.stderr).write(
+			write(
+				json ? process.stdout : process.stderr,
 				renderError(error, { json, color: errorColor }),
 			);
 			return process.exit(error.exit);
