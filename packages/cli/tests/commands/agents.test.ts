@@ -83,13 +83,13 @@ describe("agents", () => {
 	it("writes every agent's file and remembers the selection", async () => {
 		expect(await run("--agent", ALL, "--yes")).toBe(0);
 
-		const block = `${SENLY_START}\n${senlyBlock()}\n${SENLY_END}\n`;
+		const block = `${SENLY_START}\n${senlyBlock("npm")}\n${SENLY_END}\n`;
 		for (const path of ["CLAUDE.md", "AGENTS.md", "GEMINI.md"]) {
 			expect(await read(path)).toBe(block);
 		}
 		expect(await read(".github/copilot-instructions.md")).toBe(block);
 		expect(await read(".claude/skills/senly/SKILL.md")).toBe(
-			await senlySkill(),
+			await senlySkill("npm"),
 		);
 		const cursor = await read(".cursor/rules/senly.mdc");
 		expect(cursor).toMatch(/^---\ndescription: .+\nalwaysApply: false\n---\n/);
@@ -112,6 +112,38 @@ describe("agents", () => {
 		expect(text).toContain("Claude Code now follows the Senly rules.");
 	});
 
+	it("skips the ai suggestion when no chosen agent can run headless", async () => {
+		expect(await run("--agent", "windsurf", "--yes")).toBe(0);
+		expect(stdout.join("")).not.toContain("@senly/cli ai");
+	});
+
+	it("writes and prints commands with the project's package runner", async () => {
+		await put("bun.lock", "");
+
+		expect(await run("--agent", "claude", "--yes")).toBe(0);
+
+		const written = [
+			await read("CLAUDE.md"),
+			await read(".claude/skills/senly/SKILL.md"),
+			stdout.join(""),
+		];
+		for (const text of written) {
+			expect(text).toContain("bunx @senly/cli");
+			expect(text).not.toContain("npx @senly/cli");
+		}
+		expect(written[1]).toContain("bunx @senly/studio");
+	});
+
+	it("uses pnpm dlx in a pnpm project", async () => {
+		await put("pnpm-lock.yaml", "");
+
+		expect(await run("--agent", "codex", "--yes", "--json")).toBe(0);
+
+		const rules = await read("AGENTS.md");
+		expect(rules).toContain("pnpm dlx @senly/cli migrate");
+		expect(rules).not.toContain("npx @senly/cli");
+	});
+
 	it("is byte-identical on a re-run", async () => {
 		await run("--agent", ALL, "--yes");
 		const first = await snapshot();
@@ -129,7 +161,7 @@ describe("agents", () => {
 
 		expect(await run("--agent", "claude,codex", "--yes")).toBe(0);
 
-		const block = `${SENLY_START}\n${senlyBlock()}\n${SENLY_END}`;
+		const block = `${SENLY_START}\n${senlyBlock("npm")}\n${SENLY_END}`;
 		expect(await read("CLAUDE.md")).toBe(
 			`# My project\n\nUse pnpm.\n\n${block}\n`,
 		);
@@ -192,6 +224,23 @@ describe("agents", () => {
 	it("publishes the skill it installs", () => {
 		expect(pkg.files).toContain("skills");
 	});
+
+	it("gives agents trigger commands that pass trigger's own checks", async () => {
+		const skill = await senlySkill("npm");
+		const triggers = [...skill.matchAll(/@senly\/cli trigger ([^`\n]*)/g)].map(
+			(match) => match[1] ?? "",
+		);
+		expect(triggers.length).toBeGreaterThan(0);
+		for (const args of triggers) {
+			const [event] = args.split(" ");
+			expect([
+				"payment.succeeded",
+				"payment.failed",
+				"payment.cancelled",
+			]).toContain(event);
+			if (event !== "payment.cancelled") expect(args).toMatch(/--phone \S+/);
+		}
+	});
 });
 
 describe("upsertBlock", () => {
@@ -201,6 +250,16 @@ describe("upsertBlock", () => {
 		expect(upsertBlock(once, "two", "X")).toBe(
 			`a\n\n${SENLY_START}\ntwo\n${SENLY_END}\n`,
 		);
+	});
+
+	it("keeps the existing text byte for byte when appending", () => {
+		const region = `${SENLY_START}\none\n${SENLY_END}\n`;
+		expect(upsertBlock("", "one", "X")).toBe(region);
+		expect(upsertBlock("a", "one", "X")).toBe(`a\n\n${region}`);
+		expect(upsertBlock("a\n\n", "one", "X")).toBe(`a\n\n${region}`);
+		expect(upsertBlock("a\n\n\n", "one", "X")).toBe(`a\n\n\n${region}`);
+		expect(upsertBlock("a  \t", "one", "X")).toBe(`a  \t\n\n${region}`);
+		expect(upsertBlock("a\r\n", "one", "X")).toBe(`a\r\n\r\n${region}`);
 	});
 
 	it("refuses a start marker without an end marker", () => {
