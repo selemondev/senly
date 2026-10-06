@@ -119,7 +119,7 @@ const renderPostgres = (guard: MutationGuardIR, table: TableIR): string[] => {
 	return statements;
 };
 
-// MySQL has no `CREATE OR REPLACE TRIGGER`, so this is DROP IF EXISTS + CREATE, bodies inside a `DELIMITER $$` region.
+// MySQL has no `CREATE OR REPLACE TRIGGER`, so this is DROP IF EXISTS + CREATE; `generateTriggers` wraps bodies in `DELIMITER $$`.
 const renderMysql = (guard: MutationGuardIR, table: TableIR): string[] => {
 	const kind = guardKind(guard);
 	const tableName = table.name;
@@ -159,7 +159,7 @@ const renderMysql = (guard: MutationGuardIR, table: TableIR): string[] => {
 				`for each row`,
 				`begin`,
 				body,
-				`end$$`,
+				`end`,
 			].join("\n"),
 		);
 	}
@@ -186,6 +186,18 @@ const header = (dialect: Dialect): string =>
 			: `-- PostgreSQL: one guard function serves UPDATE, DELETE, and TRUNCATE triggers.`,
 	].join("\n");
 
+/** One table's mutation-guard DDL, one driver-executable statement each (no MySQL `DELIMITER`). */
+export const renderMutationGuard = (
+	dialect: Dialect,
+	table: TableIR,
+): string[] => {
+	const guard = table.mutationGuard;
+	if (!guard) return [];
+	return dialect === "postgres"
+		? renderPostgres(guard, table)
+		: [...renderMysqlTruncateGuard(table), ...renderMysql(guard, table)];
+};
+
 /** Emits mutation-guard DDL: one string per PostgreSQL statement or per delimiter-wrapped MySQL block. */
 export const generateTriggers = (input: GenerateTriggersInput): PrintResult => {
 	assertDialect(input.dialect);
@@ -207,7 +219,7 @@ export const generateTriggers = (input: GenerateTriggersInput): PrintResult => {
 		for (const table of guarded) {
 			for (const statement of renderMysql(table.mutationGuard, table)) {
 				if (statement.startsWith("drop trigger")) drops.push(statement);
-				else creates.push(statement);
+				else creates.push(`${statement}$$`);
 			}
 		}
 		if (creates.length > 0) {
