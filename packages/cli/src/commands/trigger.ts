@@ -17,6 +17,7 @@ import {
 import { CliError, EXIT } from "../core/errors";
 import { sharedArgs } from "../core/flags";
 import { createOutput } from "../core/output";
+import { cli } from "../core/runner";
 
 const EVENTS = [
 	"payment.succeeded",
@@ -91,7 +92,7 @@ const request = async <T>(
 			code: "API_FAILED",
 			message: failure,
 			why: apiErrorMessage(response, body),
-			fix: "npx @senly/cli doctor",
+			fix: cli("doctor"),
 		});
 	}
 	// SAFETY: requireConnectedTunnel already proved this is a Senly app, and a 2xx from its route carries the documented resource.
@@ -149,11 +150,11 @@ export default defineCommand({
 				code: "UNKNOWN_EVENT",
 				message: `Unknown event: ${event}`,
 				why: `trigger produces one of: ${EVENTS.join(", ")}.`,
-				fix: "npx @senly/cli trigger payment.cancelled",
+				fix: cli("trigger", "payment.cancelled"),
 				exit: EXIT.usage,
 			});
 		}
-		const rerun = `npx @senly/cli trigger ${event}`;
+		const rerun = cli("trigger", event);
 
 		let phone: string | undefined;
 		if (event !== "payment.cancelled") {
@@ -194,12 +195,19 @@ export default defineCommand({
 				exit: EXIT.refused,
 			});
 		}
-		const app = resolveDevApp(loaded, { url: args.url, rerun });
+		const app = resolveDevApp(loaded, {
+			url: args.url,
+			rerun: phone === undefined ? rerun : `${rerun} --phone ${phone}`,
+		});
 		await withSpinner(
 			output,
 			"Checking the tunnel",
 			() => requireConnectedTunnel(app, EXIT.refused),
 			() => "Tunnel connected",
+		);
+		// listen can't replay past events, so it has to be running before the payment exists.
+		output.info(
+			`${cli("listen")} only shows events while it runs. Start it in another terminal before you trigger.`,
 		);
 
 		const { customerId, created } = await withSpinner(
@@ -267,7 +275,11 @@ export default defineCommand({
 				"On your phone",
 			);
 		}
-		output.outro("Watch the events: npx @senly/cli listen");
+		output.outro(
+			event === "payment.cancelled"
+				? "Test payment cancelled"
+				: "Test payment sent to your phone",
+		);
 		output.result({
 			event,
 			paymentIntentId: outcome.id,

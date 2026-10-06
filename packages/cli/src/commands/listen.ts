@@ -15,9 +15,8 @@ import {
 import { CliError, EXIT } from "../core/errors";
 import { sharedArgs } from "../core/flags";
 import { createOutput } from "../core/output";
+import { cli } from "../core/runner";
 import { createSseParser, type SseMessage } from "../core/sse";
-
-const RERUN = "npx @senly/cli listen";
 
 /** The `data` of a `<basePath>/tunnel/events` frame. `at` is ISO 8601; `amount` is in minor units of `currency`. */
 interface TunnelEventData {
@@ -80,7 +79,7 @@ export default defineCommand({
 			cwd: resolve(args.cwd ?? process.cwd()),
 			config: args.config,
 		});
-		const app = resolveDevApp(loaded, { url: args.url, rerun: RERUN });
+		const app = resolveDevApp(loaded, { url: args.url, rerun: cli("listen") });
 		const tunnel = await withSpinner(
 			output,
 			"Checking the tunnel",
@@ -92,11 +91,15 @@ export default defineCommand({
 				code: "SECRET_MISSING",
 				message: "No instance secret found",
 				why: "The event stream needs SENLY_WEBHOOK_SECRET, the same secret your app runs with.",
-				fix: `add SENLY_WEBHOOK_SECRET to .env, then run ${RERUN}`,
+				fix: `add SENLY_WEBHOOK_SECRET to .env, then run ${app.rerun}`,
 			});
 		}
 
-		const callbackUrl = `${tunnel.url.replace(/\/+$/, "")}${new URL(app.apiURL).pathname}/payment_intents/callback`;
+		// Built the way Senly builds it, so a base path of "/" doesn't double the slash.
+		const callbackUrl = new URL(
+			"payment_intents/callback",
+			`${tunnel.url.replace(/\/+$/, "")}${new URL(app.apiURL).pathname.replace(/\/+$/, "")}/`,
+		).toString();
 		output.note(callbackUrl, "Callback URL");
 		output.info("Listening for payments. Press Ctrl+C to stop.");
 		if (output.json) output.result({ event: "listening", callbackUrl });
@@ -113,7 +116,7 @@ export default defineCommand({
 					code: "SECRET_REJECTED",
 					message: "Your app rejected the instance secret",
 					why: "SENLY_WEBHOOK_SECRET here doesn't match the secret your app runs with.",
-					fix: `set SENLY_WEBHOOK_SECRET in .env to your app's secret, then run ${RERUN}`,
+					fix: `set SENLY_WEBHOOK_SECRET in .env to your app's secret, then run ${app.rerun}`,
 				});
 			}
 			if (response.status === 404) {
@@ -121,7 +124,7 @@ export default defineCommand({
 					code: "EVENTS_UNAVAILABLE",
 					message: "Your app isn't streaming payment events",
 					why: "The event stream only runs when your app's NODE_ENV is development.",
-					fix: `restart your dev server with NODE_ENV=development, then run ${RERUN}`,
+					fix: `restart your dev server with NODE_ENV=development, then run ${app.rerun}`,
 				});
 			}
 			if (!response.ok || response.body === null) {
@@ -129,7 +132,7 @@ export default defineCommand({
 					code: "EVENTS_FAILED",
 					message: "Couldn't open the event stream",
 					why: apiErrorMessage(response, await readJson(response)),
-					fix: "npx @senly/cli doctor",
+					fix: cli("doctor"),
 				});
 			}
 
@@ -162,7 +165,7 @@ export default defineCommand({
 			code: "STREAM_CLOSED",
 			message: "Lost the connection to your app",
 			why: "The event stream closed, usually because the dev server restarted or stopped.",
-			fix: RERUN,
+			fix: app.rerun,
 		});
 	},
 });
