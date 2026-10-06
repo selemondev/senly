@@ -8,6 +8,13 @@ export {
 	ownerLabel,
 	toSchemaIR,
 } from "./compiler.js";
+export type {
+	DiffSchemaInput,
+	MigrationPlan,
+	MigrationRefusal,
+	PlannedStatement,
+} from "./diff/plan.js";
+export { diffSchema } from "./diff/plan.js";
 export { SchemaError, throwOnErrors } from "./errors/schema-error.js";
 export { requiredSessionSQL } from "./generators/literals.js";
 export type {
@@ -30,6 +37,15 @@ export {
 	MUTATION_GUARD_MESSAGE_PREFIX,
 	MUTATION_GUARD_SQLSTATE,
 } from "./generators/triggers.js";
+export type {
+	IntrospectInput,
+	LiveColumn,
+	LiveIndex,
+	LiveSchema,
+	LiveTable,
+	QueryFn,
+} from "./introspect/index.js";
+export { introspect } from "./introspect/index.js";
 export * from "./ir.js";
 export { sameColumn, sameTable } from "./validators/equivalence.js";
 export {
