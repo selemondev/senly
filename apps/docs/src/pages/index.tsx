@@ -36,11 +36,11 @@ export default function HomePage() {
 				<Platform />
 			</Band>
 			<Studio />
-			<Cli />
-			<Band tone="inverse" notch="top">
+			<Band tone="inverse" notch="both">
 				<Frameworks />
 				<Ecosystem />
 			</Band>
+			<Cli />
 			<Closing />
 		</HomeLayout>
 	);
