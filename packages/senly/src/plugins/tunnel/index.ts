@@ -2,6 +2,7 @@ import { createPaymentEndpoint } from "@/core/api";
 import { defineSenlyPlugin } from "@/core/plugins/types";
 
 import { resolveCloudflaredBinary, startConnector } from "./cloudflared";
+import { createTunnelEventsEndpoint } from "./events";
 import type { TunnelProvisionResult } from "./reconcile";
 import {
 	provisionTunnel,
@@ -51,6 +52,7 @@ export const cloudflare = (_options: CloudflarePluginOptions = {}) => {
 		id: "tunnel",
 		endpoints: () => ({
 			status: statusEndpoint(),
+			events: createTunnelEventsEndpoint(),
 		}),
 		init: async (ctx) => {
 			if (!tunnelPluginEnabled()) {
