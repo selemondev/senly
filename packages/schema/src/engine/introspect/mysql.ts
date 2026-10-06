@@ -1,23 +1,43 @@
-import type { LiveIndex, LiveTable, QueryFn } from "./index.js";
+import type {
+	LiveConstraint,
+	LiveIndex,
+	LiveSchema,
+	QueryFn,
+} from "./index.js";
 import { field, groupTables, optionalText, text } from "./rows.js";
 
-const columnsSQL = (
-	schema: string,
-) => `select c.table_name as table_name, c.column_name as column_name,
+// Every query reads `database()`, the database unqualified DDL lands in.
+const COLUMNS_SQL = `select c.table_name as table_name, c.column_name as column_name,
   c.column_type as column_type, c.is_nullable as is_nullable, c.column_default as column_default
 from information_schema.columns c
 join information_schema.tables t
   on t.table_schema = c.table_schema and t.table_name = c.table_name
-where c.table_schema = ${schema} and t.table_type = 'BASE TABLE'
+where c.table_schema = database() and t.table_type = 'BASE TABLE'
 order by c.table_name, c.ordinal_position`;
 
-const statisticsSQL = (
-	schema: string,
-) => `select table_name as table_name, index_name as index_name,
+const STATISTICS_SQL = `select table_name as table_name, index_name as index_name,
   non_unique as non_unique, column_name as column_name, expression as expression
 from information_schema.statistics
-where table_schema = ${schema}
+where table_schema = database()
 order by table_name, index_name, seq_in_index`;
+
+const CONSTRAINTS_SQL = `select table_name as table_name, constraint_name as constraint_name,
+  constraint_type as constraint_type
+from information_schema.table_constraints
+where table_schema = database()
+order by table_name, constraint_name`;
+
+const TRIGGERS_SQL = `select event_object_table as table_name, trigger_name as trigger_name
+from information_schema.triggers
+where trigger_schema = database()
+order by event_object_table, trigger_name`;
+
+const CONSTRAINT_KINDS: Record<string, LiveConstraint["kind"]> = {
+	"PRIMARY KEY": "primary-key",
+	UNIQUE: "unique",
+	"FOREIGN KEY": "foreign-key",
+	CHECK: "check",
+};
 
 /** Drops the integer display widths MySQL before 8.0.19 reports; `tinyint(1)` stays, it is how booleans read back. */
 const columnType = (raw: string): string => {
@@ -34,16 +54,15 @@ const columnType = (raw: string): string => {
 	);
 };
 
-export const introspectMysql = async (
-	query: QueryFn,
-	schema: string | undefined,
-): Promise<LiveTable[]> => {
-	const target = schema === undefined ? "database()" : "?";
-	const params = schema === undefined ? undefined : [schema];
-	const [columns, statistics] = await Promise.all([
-		query(columnsSQL(target), params),
-		query(statisticsSQL(target), params),
-	]);
+export const introspectMysql = async (query: QueryFn): Promise<LiveSchema> => {
+	const [current, columns, statistics, constraints, triggers] =
+		await Promise.all([
+			query("select database() as name"),
+			query(COLUMNS_SQL),
+			query(STATISTICS_SQL),
+			query(CONSTRAINTS_SQL),
+			query(TRIGGERS_SQL),
+		]);
 
 	// Statistics hold one row per key part, so parts gather under their index in key order.
 	const indexes = new Map<string, { table: string; index: LiveIndex }>();
@@ -68,8 +87,8 @@ export const introspectMysql = async (
 		);
 	}
 
-	return groupTables(
-		columns.rows.map((row) => ({
+	const tables = groupTables({
+		columns: columns.rows.map((row) => ({
 			table: text(row, "table_name"),
 			column: {
 				name: text(row, "column_name"),
@@ -78,6 +97,22 @@ export const introspectMysql = async (
 				default: optionalText(row, "column_default"),
 			},
 		})),
-		[...indexes.values()],
-	);
+		indexes: [...indexes.values()],
+		constraints: constraints.rows.flatMap((row) => {
+			const kind = CONSTRAINT_KINDS[text(row, "constraint_type").toUpperCase()];
+			if (!kind) return [];
+			const constraint = { name: text(row, "constraint_name"), kind };
+			return [{ table: text(row, "table_name"), constraint }];
+		}),
+		triggers: triggers.rows.map((row) => ({
+			table: text(row, "table_name"),
+			trigger: text(row, "trigger_name"),
+		})),
+	});
+	return {
+		dialect: "mysql",
+		schema: text(current.rows[0] ?? {}, "name"),
+		tables,
+		enums: [],
+	};
 };
