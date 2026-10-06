@@ -1,12 +1,23 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+	Fragment,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+	type ReactNode,
+} from "react";
 
 import {
 	CHAR_MS,
+	isPrompt,
+	promptFrame,
 	SPIN_FRAME_MS,
 	TRANSCRIPT_IDS,
 	TRANSCRIPTS,
+	type Prompt,
+	type PromptFrame,
 	type Tone,
 	type TranscriptId,
 } from "./cli-transcripts";
@@ -51,6 +62,99 @@ function Typed({
 	});
 }
 
+/** A clack prompt: open, its options with the cursor and checks; answered, the message and the pick. */
+function PromptRows({
+	prompt,
+	frame,
+	colors,
+	row,
+}: {
+	prompt: Prompt;
+	/** Undefined once the prompt is answered. */
+	frame: PromptFrame | undefined;
+	colors: TerminalColors;
+	row: string;
+}) {
+	const tone = (name: Tone) => ({ color: colors[name] });
+	// Keyed so the message row stays put as the list collapses and only the answer rises in.
+	const rows = [
+		<div key="message" data-phase="in" className={row}>
+			<span style={tone("green")}>{frame ? "◆" : "◇"}</span>
+			{`  ${prompt.message}`}
+		</div>,
+	];
+	if (!frame) {
+		rows.push(
+			<div key="answer" data-phase="in" className={row} style={tone("dim")}>
+				{`│  ${prompt.picks.map((pick) => prompt.options[pick]).join(", ")}`}
+			</div>,
+		);
+		return rows;
+	}
+	const { cursor, checked: checks } = frame;
+	const option = (label: string, at: number) => {
+		const active = cursor === at;
+		const checked = checks.includes(at);
+		const color = colors[active || checked ? "green" : "dim"];
+		// Clack's ◻/◼ only exist in colour emoji fonts, which ignore the colour, so the box is drawn in CSS
+		// inside one monospace cell to keep the columns.
+		const marker =
+			prompt.kind === "multiselect" ? (
+				<>
+					<span aria-hidden="true" className="inline-block w-[1ch] text-center">
+						<span
+							className="inline-block size-[0.62em] border align-middle"
+							style={{
+								borderColor: color,
+								backgroundColor: checked ? color : undefined,
+							}}
+						/>
+					</span>
+					<span className="sr-only">{checked ? "checked" : "not checked"}</span>
+				</>
+			) : (
+				<span style={{ color }}>{active ? "●" : "○"}</span>
+			);
+		return (
+			<>
+				{marker}
+				<span style={active ? undefined : tone("dim")}>{` ${label}`}</span>
+			</>
+		);
+	};
+	const bar = <span style={tone("green")}>│</span>;
+	if (prompt.kind === "confirm") {
+		rows.push(
+			<div key="options" data-phase="in" className={row}>
+				{bar}
+				{"  "}
+				{prompt.options.map((label, at) => (
+					<Fragment key={label}>
+						{at > 0 ? <span style={tone("dim")}> / </span> : null}
+						{option(label, at)}
+					</Fragment>
+				))}
+			</div>,
+		);
+	} else {
+		prompt.options.forEach((label, at) => {
+			rows.push(
+				<div key={`option-${at}`} data-phase="in" className={row}>
+					{bar}
+					{"  "}
+					{option(label, at)}
+				</div>,
+			);
+		});
+	}
+	rows.push(
+		<div key="end" data-phase="in" className={row} style={tone("green")}>
+			└
+		</div>,
+	);
+	return rows;
+}
+
 /** A run as it stands `now` ms in. `live` rows rise in as they print. */
 function Run({
 	id,
@@ -65,7 +169,7 @@ function Run({
 	now: number;
 	live?: boolean;
 }) {
-	const { lines, running, start, shows, settles, done } = TRANSCRIPTS[id];
+	const { entries, running, start, shows, settles, done } = TRANSCRIPTS[id];
 	const typing = now < shows[0]!;
 	const row = live ? "code-swap whitespace-pre" : "whitespace-pre";
 	const tone = (name: Tone) => ({ color: colors[name] });
@@ -79,8 +183,19 @@ function Run({
 				/>
 				{typing ? <Cursor /> : null}
 			</div>
-			{lines.map((line, at) => {
+			{entries.map((line, at) => {
 				if (now < shows[at]!) return null;
+				if (isPrompt(line)) {
+					return (
+						<PromptRows
+							key={at}
+							prompt={line}
+							frame={promptFrame(line, now - shows[at]!)}
+							colors={colors}
+							row={row}
+						/>
+					);
+				}
 				const spinning = line.spin !== undefined && now < settles[at]!;
 				return (
 					<div key={at} data-phase="in" className={row}>
@@ -149,25 +264,31 @@ function CliTerminal({
 	});
 	const now = reduced ? Infinity : ms;
 	const end = TRANSCRIPTS[shown].done;
-	// Every run, finished and invisible, shares the cell so the window keeps the largest size. Built once,
-	// not on every tick of the replay clock.
+	// Every run, finished and invisible, shares the cell so the window keeps the largest size; a run whose
+	// open prompt list stands taller than its finished output also holds that moment. Built once, not on
+	// every tick of the replay clock.
 	const sizers = useMemo(
 		() =>
-			TRANSCRIPT_IDS.map((other) => (
-				<div
-					key={other}
-					aria-hidden="true"
-					inert
-					className="invisible [grid-area:1/1] px-5"
-				>
-					<Run
-						id={other}
-						tokens={commands[other]}
-						colors={colors}
-						now={Infinity}
-					/>
-				</div>
-			)),
+			TRANSCRIPT_IDS.flatMap((other) => {
+				const { peak } = TRANSCRIPTS[other];
+				return (peak === undefined ? [Infinity] : [Infinity, peak]).map(
+					(moment) => (
+						<div
+							key={`${other}-${moment}`}
+							aria-hidden="true"
+							inert
+							className="invisible [grid-area:1/1] px-5"
+						>
+							<Run
+								id={other}
+								tokens={commands[other]}
+								colors={colors}
+								now={moment}
+							/>
+						</div>
+					),
+				);
+			}),
 		[commands, colors],
 	);
 
