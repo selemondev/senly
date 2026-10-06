@@ -1,0 +1,218 @@
+import { describe, expect, it } from "vitest";
+
+import { appendEnv, type EnvKey, envKeys } from "../../src/commands/init/env";
+import { installCommand, renderTree } from "../../src/commands/init/plan";
+import { TEMPLATES } from "../../src/commands/init/templates";
+import {
+	addTunnelPlugin,
+	importPath,
+} from "../../src/commands/init/templates/shared";
+import type { FrameworkId } from "../../src/core/project";
+
+const ctx = {
+	srcDir: true,
+	basePath: "/api/billing",
+	ts: true,
+	appName: "Acme",
+	tunnel: false,
+};
+
+const paths = (framework: FrameworkId, overrides = {}): string[] =>
+	TEMPLATES[framework]({ ...ctx, ...overrides }).files.map((file) => file.path);
+
+describe("templates", () => {
+	it.each<[FrameworkId, string[]]>([
+		["next", ["src/lib/billing.ts", "src/app/api/billing/[...all]/route.ts"]],
+		["nuxt", ["server/utils/billing.ts", "server/api/billing/[...].ts"]],
+		[
+			"sveltekit",
+			[
+				"src/lib/server/billing.ts",
+				"src/routes/api/billing/[...path]/+server.ts",
+			],
+		],
+		["astro", ["src/lib/billing.ts", "src/pages/api/billing/[...all].ts"]],
+		[
+			"react-router",
+			[
+				"app/lib/billing.server.ts",
+				"app/routes/api.billing.$.ts",
+				"app/routes.ts",
+			],
+		],
+		["remix", ["app/lib/billing.server.ts", "app/routes/api.billing.$.ts"]],
+		[
+			"solid-start",
+			["src/lib/billing.ts", "src/routes/api/billing/[...all].ts"],
+		],
+		["tanstack-start", ["src/lib/billing.ts", "src/routes/api/billing/$.ts"]],
+		["waku", ["src/lib/billing.ts", "src/pages/_api/api/billing/[...all].ts"]],
+		["express", ["src/billing.ts", "src/index.ts"]],
+		["hono", ["src/billing.ts", "src/index.ts"]],
+		["elysia", ["src/billing.ts", "src/index.ts"]],
+		["nitro", ["server/utils/billing.ts", "server/api/billing/[...].ts"]],
+		["node", ["src/billing.ts", "src/index.ts"]],
+		["bun", ["src/billing.ts", "src/index.ts"]],
+		["deno", ["src/billing.ts", "src/index.ts"]],
+	])("%s writes the billing file and its route", (framework, expected) => {
+		expect(paths(framework)).toEqual(expected);
+		const mount = TEMPLATES[framework](ctx).files.find(
+			(file) => file.role === "mount",
+		);
+		expect(mount?.content).toContain("billing.handler");
+	});
+
+	it("follows the base path, the layout and the language", () => {
+		expect(
+			paths("next", { srcDir: false, basePath: "/billing", ts: false }),
+		).toEqual(["lib/billing.js", "app/billing/[...all]/route.js"]);
+		expect(paths("nuxt", { basePath: "/billing" })).toEqual([
+			"server/utils/billing.ts",
+			"server/routes/billing/[...].ts",
+		]);
+		expect(paths("deno", { srcDir: false })).toEqual(["billing.ts", "main.ts"]);
+	});
+
+	it("imports an existing billing file instead of its own", () => {
+		const files = TEMPLATES.sveltekit({
+			...ctx,
+			billing: "src/billing.ts",
+		}).files;
+		expect(files[0]?.path).toBe("src/billing.ts");
+		expect(files[1]?.content).toContain(
+			'import { billing } from "../../../../billing";',
+		);
+		expect(TEMPLATES.sveltekit(ctx).files[1]?.content).toContain(
+			'import { billing } from "$lib/server/billing";',
+		);
+	});
+
+	it("leaves type annotations out of JavaScript files", () => {
+		for (const [framework, template] of Object.entries(TEMPLATES)) {
+			if (framework === "deno") continue;
+			for (const file of template({ ...ctx, ts: false }).files) {
+				expect(file.path).toMatch(/\.js$/);
+				expect(file.content).not.toMatch(
+					/import type|: Request\b|!\)|satisfies/,
+				);
+			}
+		}
+	});
+
+	it("imports with the .js extension in plain Node JavaScript", () => {
+		const index = TEMPLATES.express({ ...ctx, ts: false }).files[1];
+		expect(index?.content).toContain('import { billing } from "./billing.js";');
+	});
+
+	it("patches an Express app right after it is created", () => {
+		const index = TEMPLATES.express(ctx).files[1];
+		const before = `import express from "express";\n\nconst server = express();\nserver.use(express.json());\n`;
+		expect(index?.patch?.(before)).toBe(
+			`import express from "express";\nimport { getRequestListener } from "@hono/node-server";\nimport { billing } from "./billing";\n\nconst server = express();\n// Keep the billing route above express.json().\nserver.all("/api/billing/*splat", getRequestListener(billing.handler));\nserver.use(express.json());\n`,
+		);
+		expect(index?.patch?.("module.exports = 1;\n")).toBeNull();
+	});
+
+	it("adds the route to React Router's route list", () => {
+		const routes = TEMPLATES["react-router"](ctx).files[2];
+		const before = `import { type RouteConfig, index } from "@react-router/dev/routes";\n\nexport default [index("routes/home.tsx")] satisfies RouteConfig;\n`;
+		expect(routes?.patch?.(before)).toBe(
+			`import { type RouteConfig, index, route } from "@react-router/dev/routes";\n\nexport default [route("api/billing/*", "routes/api.billing.$.ts"), index("routes/home.tsx")] satisfies RouteConfig;\n`,
+		);
+		expect(routes?.done?.("export default flatRoutes();")).toBe(true);
+	});
+});
+
+describe("addTunnelPlugin", () => {
+	it("adds a plugins list to a createSenly call without one", () => {
+		const source = `import { createSenly } from "@senly/core";\n\nexport const billing = createSenly({\n  appName: "Acme",\n});\n`;
+		expect(addTunnelPlugin(source)).toBe(
+			`import { createSenly } from "@senly/core";\nimport { cloudflare } from "@senly/core/plugins";\n\nexport const billing = createSenly({\n  appName: "Acme",\n  plugins: [cloudflare()],\n});\n`,
+		);
+	});
+
+	it("joins an existing plugins list and import", () => {
+		const source = `import { createSenly } from "@senly/core";\nimport { betterAuth } from "@senly/core/plugins";\n\nexport const billing = createSenly({\n\tplugins: [\n\t\tbetterAuth({ auth }),\n\t],\n});\n`;
+		expect(addTunnelPlugin(source)).toBe(
+			`import { createSenly } from "@senly/core";\nimport { betterAuth, cloudflare } from "@senly/core/plugins";\n\nexport const billing = createSenly({\n\tplugins: [\n\t\tcloudflare(),\n\t\tbetterAuth({ auth }),\n\t],\n});\n`,
+		);
+	});
+
+	it("leaves a file that already has it alone", () => {
+		const source = "createSenly({ plugins: [cloudflare()] })";
+		expect(addTunnelPlugin(source)).toBe(source);
+	});
+});
+
+describe("appendEnv", () => {
+	it("appends only the keys no env file sets yet", () => {
+		const result = appendEnv(
+			"A=1\nexport DATABASE_URL=postgres://x",
+			[
+				{ key: "DATABASE_URL", value: "" },
+				{ key: "REDIS_URL", value: "redis://localhost:6379" },
+				{ key: "SENLY_WEBHOOK_SECRET", value: "" },
+				{ key: "NAME", value: "has space" },
+			],
+			{ SENLY_WEBHOOK_SECRET: "from .env.local" },
+		);
+		expect(result.content).toBe(
+			`A=1\nexport DATABASE_URL=postgres://x\n\n# Senly\nREDIS_URL=redis://localhost:6379\nNAME="has space"\n`,
+		);
+		expect(result.added).toEqual(["REDIS_URL", "NAME"]);
+		expect(result.empty).toEqual([]);
+	});
+
+	it("generates a fresh 32-byte webhook secret", () => {
+		const secret = (keys: EnvKey[]) =>
+			keys.find((key) => key.key === "SENLY_WEBHOOK_SECRET")?.value;
+		const first = secret(envKeys({ answers: {}, tunnel: false }));
+		expect(first).toMatch(/^[0-9a-f]{64}$/);
+		expect(secret(envKeys({ answers: {}, tunnel: false }))).not.toBe(first);
+	});
+});
+
+describe("plan helpers", () => {
+	it("uses each package manager's add command", () => {
+		expect(installCommand("npm", "next", ["a"])).toEqual([
+			"npm",
+			"install",
+			"a",
+		]);
+		expect(installCommand("pnpm", "next", ["a"])).toEqual(["pnpm", "add", "a"]);
+		expect(installCommand("bun", "hono", ["a"])).toEqual(["bun", "add", "a"]);
+		expect(installCommand("npm", "deno", ["a"])).toEqual([
+			"deno",
+			"add",
+			"npm:a",
+		]);
+	});
+
+	it("draws the files as a tree", () => {
+		expect(
+			renderTree([
+				{ path: "lib/billing.ts", label: "new" },
+				{ path: "app/api/route.ts", label: "new" },
+				{ path: ".env", label: "edit" },
+			]),
+		).toBe(
+			[
+				"├─ lib/",
+				"│  └─ billing.ts  new",
+				"├─ app/",
+				"│  └─ api/",
+				"│     └─ route.ts  new",
+				"└─ .env  edit",
+			].join("\n"),
+		);
+	});
+
+	it("resolves imports between project paths", () => {
+		expect(
+			importPath("app/api/billing/[...all]/route.ts", "lib/billing.ts"),
+		).toBe("../../../../lib/billing");
+		expect(
+			importPath("src/index.ts", "src/billing.ts", { extension: true }),
+		).toBe("./billing.ts");
+	});
+});
