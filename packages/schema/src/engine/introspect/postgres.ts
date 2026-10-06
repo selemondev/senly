@@ -1,23 +1,54 @@
-import type { LiveIndex, LiveTable, QueryFn } from "./index.js";
+import type {
+	LiveConstraint,
+	LiveIndex,
+	LiveSchema,
+	QueryFn,
+} from "./index.js";
 import { groupTables, optionalText, text } from "./rows.js";
 
-const columnsSQL = (
-	schema: string,
-) => `select c.table_name, c.column_name, c.data_type, c.udt_name,
+// Every query reads `current_schema()`, the schema unqualified DDL lands in.
+const COLUMNS_SQL = `select c.table_name, c.column_name, c.data_type, c.udt_name,
   c.character_maximum_length, c.numeric_precision, c.numeric_scale, c.datetime_precision,
   c.is_nullable, c.column_default
 from information_schema.columns c
 join information_schema.tables t
   on t.table_schema = c.table_schema and t.table_name = c.table_name
-where c.table_schema = ${schema} and t.table_type = 'BASE TABLE'
+where c.table_schema = current_schema() and t.table_type = 'BASE TABLE'
 order by c.table_name, c.ordinal_position`;
 
-const indexesSQL = (
-	schema: string,
-) => `select tablename as table_name, indexname as index_name, indexdef as index_def
+const INDEXES_SQL = `select tablename as table_name, indexname as index_name, indexdef as index_def
 from pg_indexes
-where schemaname = ${schema}
+where schemaname = current_schema()
 order by tablename, indexname`;
+
+const CONSTRAINTS_SQL = `select cl.relname as table_name, con.conname as constraint_name,
+  con.contype::text as constraint_type
+from pg_constraint con
+join pg_class cl on cl.oid = con.conrelid
+join pg_namespace n on n.oid = cl.relnamespace
+where n.nspname = current_schema() and con.contype in ('p', 'u', 'f', 'c')
+order by cl.relname, con.conname`;
+
+const TRIGGERS_SQL = `select cl.relname as table_name, t.tgname as trigger_name
+from pg_trigger t
+join pg_class cl on cl.oid = t.tgrelid
+join pg_namespace n on n.oid = cl.relnamespace
+where n.nspname = current_schema() and not t.tgisinternal
+order by cl.relname, t.tgname`;
+
+const ENUMS_SQL = `select t.typname as type_name, e.enumlabel as label
+from pg_type t
+join pg_namespace n on n.oid = t.typnamespace
+left join pg_enum e on e.enumtypid = t.oid
+where n.nspname = current_schema() and t.typtype = 'e'
+order by t.typname, e.enumsortorder`;
+
+const CONSTRAINT_KINDS: Record<string, LiveConstraint["kind"]> = {
+	p: "primary-key",
+	u: "unique",
+	f: "foreign-key",
+	c: "check",
+};
 
 /** Spells the type the way `format_type` does, which is what the generator's types compare against. */
 const columnType = (row: Record<string, unknown>): string => {
@@ -85,16 +116,26 @@ const indexColumns = (definition: string): string[] => {
 
 export const introspectPostgres = async (
 	query: QueryFn,
-	schema: string | undefined,
-): Promise<LiveTable[]> => {
-	const target = schema === undefined ? "current_schema()" : "$1";
-	const params = schema === undefined ? undefined : [schema];
-	const [columns, indexes] = await Promise.all([
-		query(columnsSQL(target), params),
-		query(indexesSQL(target), params),
-	]);
-	return groupTables(
-		columns.rows.map((row) => ({
+): Promise<LiveSchema> => {
+	const [current, columns, indexes, constraints, triggers, enumRows] =
+		await Promise.all([
+			query("select current_schema() as name"),
+			query(COLUMNS_SQL),
+			query(INDEXES_SQL),
+			query(CONSTRAINTS_SQL),
+			query(TRIGGERS_SQL),
+			query(ENUMS_SQL),
+		]);
+	const enums = new Map<string, string[]>();
+	for (const row of enumRows.rows) {
+		const name = text(row, "type_name");
+		const labels = enums.get(name) ?? [];
+		const label = optionalText(row, "label");
+		if (label !== null) labels.push(label);
+		enums.set(name, labels);
+	}
+	const tables = groupTables({
+		columns: columns.rows.map((row) => ({
 			table: text(row, "table_name"),
 			column: {
 				name: text(row, "column_name"),
@@ -103,7 +144,7 @@ export const introspectPostgres = async (
 				default: optionalText(row, "column_default"),
 			},
 		})),
-		indexes.rows.map((row) => {
+		indexes: indexes.rows.map((row) => {
 			const definition = text(row, "index_def");
 			const index: LiveIndex = {
 				name: text(row, "index_name"),
@@ -112,5 +153,21 @@ export const introspectPostgres = async (
 			};
 			return { table: text(row, "table_name"), index };
 		}),
-	);
+		constraints: constraints.rows.flatMap((row) => {
+			const kind = CONSTRAINT_KINDS[text(row, "constraint_type")];
+			if (!kind) return [];
+			const constraint = { name: text(row, "constraint_name"), kind };
+			return [{ table: text(row, "table_name"), constraint }];
+		}),
+		triggers: triggers.rows.map((row) => ({
+			table: text(row, "table_name"),
+			trigger: text(row, "trigger_name"),
+		})),
+	});
+	return {
+		dialect: "postgres",
+		schema: text(current.rows[0] ?? {}, "name"),
+		tables,
+		enums: [...enums].map(([name, labels]) => ({ name, labels })),
+	};
 };

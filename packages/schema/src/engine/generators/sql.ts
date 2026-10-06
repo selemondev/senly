@@ -74,7 +74,7 @@ const renderPostgresArrayDefault = (
 	return `ARRAY[${value.map(renderPostgresArrayElement).join(", ")}]::${type}`;
 };
 
-const renderDefault = (
+export const renderDefault = (
 	dialect: Dialect,
 	value: DefaultValue,
 	column?: ColumnIR,
@@ -101,11 +101,11 @@ const renderDefault = (
 	return stringLiteral(dialect, value.value);
 };
 
-const renderMysqlEnumDomainChecks = (table: TableIR): string[] =>
-	mysqlEnumDomainChecks(table).map(
-		(check) =>
-			`constraint ${quoteIdentifier("mysql", check.name)} check (${check.expression})`,
-	);
+const renderMysqlEnumDomainChecks = (table: TableIR): NamedStatement[] =>
+	mysqlEnumDomainChecks(table).map((check) => ({
+		name: truncateIdentifier(check.name),
+		sql: `constraint ${quoteIdentifier("mysql", check.name)} check (${check.expression})`,
+	}));
 
 // MySQL allows only a parenthesised expression default on these types (`ER_BLOB_CANT_HAVE_DEFAULT`).
 const MYSQL_EXPRESSION_DEFAULT_TYPES = new Set([
@@ -241,16 +241,22 @@ const actionSQL = (action: string | undefined): string | undefined => {
 const renderPortableDomainChecks = (
 	dialect: Dialect,
 	table: TableIR,
-): string[] => {
+): NamedStatement[] => {
 	const uuidPattern =
 		"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
-	const checks: string[] = [];
+	const checks: NamedStatement[] = [];
 	for (const column of Object.values(table.columns)) {
 		const name = quoteIdentifier(dialect, column.name);
 		const domainCheck = (expression: string): void => {
-			checks.push(
-				`constraint ${quoteIdentifier(dialect, portableDomainCheckName(table.name, column.name, column.type))} check (${expression})`,
+			const checkName = portableDomainCheckName(
+				table.name,
+				column.name,
+				column.type,
 			);
+			checks.push({
+				name: truncateIdentifier(checkName),
+				sql: `constraint ${quoteIdentifier(dialect, checkName)} check (${expression})`,
+			});
 		};
 		if (column.type === "uuid" && dialect === "mysql") {
 			const matches = `regexp_like(${name}, ${stringLiteral(dialect, uuidPattern)}, 'c')`;
@@ -297,7 +303,21 @@ const renderPortableDomainChecks = (
 	return checks;
 };
 
-const renderCreateTable = (dialect: Dialect, table: TableIR): string => {
+/** Every CHECK a table carries, as `constraint <name> check (...)` clauses in `create table` order. */
+const renderChecks = (dialect: Dialect, table: TableIR): NamedStatement[] => [
+	...table.checks.map((check) => ({
+		name: truncateIdentifier(check.name),
+		sql: `constraint ${quoteIdentifier(dialect, check.name)} check (${renderExpression(dialect, check.expression)})`,
+	})),
+	...(dialect === "mysql" ? renderMysqlEnumDomainChecks(table) : []),
+	...renderPortableDomainChecks(dialect, table),
+];
+
+const renderCreateTable = (
+	dialect: Dialect,
+	table: TableIR,
+	checks: readonly NamedStatement[],
+): string => {
 	const pkColumns = primaryKeyColumns(table);
 	const composite = pkColumns.length > 1;
 	const definitions = Object.values(table.columns).map((column) =>
@@ -308,15 +328,7 @@ const renderCreateTable = (dialect: Dialect, table: TableIR): string => {
 			`primary key (${pkColumns.map((name) => quoteIdentifier(dialect, name)).join(", ")})`,
 		);
 	}
-	for (const check of table.checks) {
-		definitions.push(
-			`constraint ${quoteIdentifier(dialect, check.name)} check (${renderExpression(dialect, check.expression)})`,
-		);
-	}
-	if (dialect === "mysql") {
-		definitions.push(...renderMysqlEnumDomainChecks(table));
-	}
-	definitions.push(...renderPortableDomainChecks(dialect, table));
+	definitions.push(...checks.map((check) => check.sql));
 	const suffix =
 		dialect === "mysql"
 			? ") engine=InnoDB row_format=DYNAMIC default character set=utf8mb4 collate=utf8mb4_0900_bin;"
@@ -327,7 +339,10 @@ const renderCreateTable = (dialect: Dialect, table: TableIR): string => {
 		suffix,
 	].join("\n");
 };
-const renderForeignKeys = (dialect: Dialect, table: TableIR): string[] =>
+const renderForeignKeys = (
+	dialect: Dialect,
+	table: TableIR,
+): NamedStatement[] =>
 	table.foreignKeys.map((foreignKey) => {
 		const localColumns = foreignKey.columns
 			.map((column) => quoteIdentifier(dialect, column.name))
@@ -345,7 +360,10 @@ const renderForeignKeys = (dialect: Dialect, table: TableIR): string[] =>
 		const onUpdate = actionSQL(foreignKey.onUpdate);
 		if (onDelete) parts.push(`on delete ${onDelete}`);
 		if (onUpdate) parts.push(`on update ${onUpdate}`);
-		return `${parts.join(" ")};`;
+		return {
+			name: truncateIdentifier(foreignKey.name),
+			sql: `${parts.join(" ")};`,
+		};
 	});
 
 // MySQL refuses SET NULL/CASCADE on columns read by generated columns or CHECKs, and native actions skip
@@ -353,13 +371,14 @@ const renderForeignKeys = (dialect: Dialect, table: TableIR): string[] =>
 const MYSQL_EMULATED_ACTIONS = new Set(["set_null", "cascade"]);
 
 interface MysqlForeignKeys {
-	constraints: string[];
-	triggers: string[];
+	constraints: NamedStatement[];
+	/** Named for the trigger, which sits on the parent table. */
+	triggers: NamedStatement[];
 }
 
 const renderMysqlForeignKeys = (table: TableIR): MysqlForeignKeys => {
-	const constraints: string[] = [];
-	const triggers: string[] = [];
+	const constraints: NamedStatement[] = [];
+	const triggers: NamedStatement[] = [];
 	const quotedTable = quoteIdentifier("mysql", table.name);
 
 	for (const foreignKey of table.foreignKeys) {
@@ -379,7 +398,10 @@ const renderMysqlForeignKeys = (table: TableIR): MysqlForeignKeys => {
 		const onUpdate = actionSQL(foreignKey.onUpdate);
 		if (onDelete && !deleteEmulated) parts.push(`on delete ${onDelete}`);
 		if (onUpdate && !updateEmulated) parts.push(`on update ${onUpdate}`);
-		constraints.push(`${parts.join(" ")};`);
+		constraints.push({
+			name: truncateIdentifier(foreignKey.name),
+			sql: `${parts.join(" ")};`,
+		});
 
 		if (!deleteEmulated && !updateEmulated) continue;
 		const pairs = localColumns.map((local, index) => ({
@@ -398,9 +420,15 @@ const renderMysqlForeignKeys = (table: TableIR): MysqlForeignKeys => {
 				foreignKey.onDelete === "set_null"
 					? `update ${quotedTable} set ${pairs.map(({ local }) => `${local} = null`).join(", ")} ${match}`
 					: `delete from ${quotedTable} ${match}`;
-			triggers.push(
-				`create trigger ${quoteIdentifier("mysql", mysqlForeignKeyTriggerName(table.name, foreignKey.name, "delete"))} before delete on ${quoteIdentifier("mysql", foreignKey.references.table)} for each row ${body};`,
+			const triggerName = mysqlForeignKeyTriggerName(
+				table.name,
+				foreignKey.name,
+				"delete",
 			);
+			triggers.push({
+				name: truncateIdentifier(triggerName),
+				sql: `create trigger ${quoteIdentifier("mysql", triggerName)} before delete on ${quoteIdentifier("mysql", foreignKey.references.table)} for each row ${body};`,
+			});
 		}
 		if (updateEmulated) {
 			const changed = pairs
@@ -412,9 +440,15 @@ const renderMysqlForeignKeys = (table: TableIR): MysqlForeignKeys => {
 					: pairs
 							.map(({ local, parent }) => `${local} = new.${parent}`)
 							.join(", ");
-			triggers.push(
-				`create trigger ${quoteIdentifier("mysql", mysqlForeignKeyTriggerName(table.name, foreignKey.name, "update"))} before update on ${quoteIdentifier("mysql", foreignKey.references.table)} for each row update ${quotedTable} set ${set} ${match} and (${changed});`,
+			const triggerName = mysqlForeignKeyTriggerName(
+				table.name,
+				foreignKey.name,
+				"update",
 			);
+			triggers.push({
+				name: truncateIdentifier(triggerName),
+				sql: `create trigger ${quoteIdentifier("mysql", triggerName)} before update on ${quoteIdentifier("mysql", foreignKey.references.table)} for each row update ${quotedTable} set ${set} ${match} and (${changed});`,
+			});
 		}
 	}
 
@@ -555,10 +589,22 @@ export interface NamedStatement {
 	sql: string;
 }
 
+export interface IndexStatement extends NamedStatement {
+	unique: boolean;
+	/** Key column names in order; absent when the key has expressions, which catalogs re-spell. */
+	columns?: string[];
+}
+
+const keyColumns = (
+	columns: readonly string[],
+	expressions: readonly unknown[] | undefined,
+): string[] | undefined =>
+	expressions?.length ? undefined : columns.map(truncateIdentifier);
+
 const renderMysqlTablePlan = (
 	table: TableIR,
 	plan: MysqlTablePlan,
-): { columns: NamedStatement[]; indexes: NamedStatement[] } => {
+): { columns: NamedStatement[]; indexes: IndexStatement[] } => {
 	const quotedTable = quoteIdentifier("mysql", table.name);
 	const keyPart = (part: { column: string; prefix?: number }): string =>
 		part.prefix
@@ -574,11 +620,16 @@ const renderMysqlTablePlan = (
 		indexes: plan.indexes.map((index) => ({
 			name: truncateIdentifier(index.name),
 			sql: `create ${index.unique ? "unique " : ""}index ${quoteIdentifier("mysql", index.name)} on ${quotedTable} (${[...index.keyParts.map(keyPart), ...index.expressions].join(", ")});`,
+			unique: index.unique,
+			columns: keyColumns(
+				index.keyParts.map((part) => part.column),
+				index.expressions,
+			),
 		})),
 	};
 };
 
-const renderPostgresIndexes = (table: TableIR): NamedStatement[] => {
+const renderPostgresIndexes = (table: TableIR): IndexStatement[] => {
 	const dialect = "postgres";
 	const renderIndexParts = (
 		columns: { name: string }[],
@@ -598,10 +649,20 @@ const renderPostgresIndexes = (table: TableIR): NamedStatement[] => {
 		...table.indexes.map((index) => ({
 			name: truncateIdentifier(index.name),
 			sql: `create index ${quoteIdentifier(dialect, index.name)} on ${quoteIdentifier(dialect, table.name)} (${renderIndexParts(index.columns, index.expressions)})${renderWhere(index.where)};`,
+			unique: false,
+			columns: keyColumns(
+				index.columns.map((column) => column.name),
+				index.expressions,
+			),
 		})),
 		...table.uniques.map((unique) => ({
 			name: truncateIdentifier(unique.name),
 			sql: `create unique index ${quoteIdentifier(dialect, unique.name)} on ${quoteIdentifier(dialect, table.name)} (${renderIndexParts(unique.columns, unique.expressions)})${renderWhere(unique.where)};`,
+			unique: true,
+			columns: keyColumns(
+				unique.columns.map((column) => column.name),
+				unique.expressions,
+			),
 		})),
 	];
 };
@@ -660,7 +721,7 @@ export const renderMysqlTruncateGuard = (table: TableIR): string[] => {
 export const renderEnumTypes = (
 	dialect: Dialect,
 	tables: readonly TableIR[],
-): NamedStatement[] => {
+): (NamedStatement & { labels: readonly string[] })[] => {
 	if (dialect !== "postgres") return [];
 
 	const byName = new Map<string, readonly string[]>();
@@ -680,6 +741,7 @@ export const renderEnumTypes = (
 		return {
 			name: truncateIdentifier(name),
 			sql: `create type ${quoteIdentifier(dialect, name)} as enum (${labels});`,
+			labels: values,
 		};
 	});
 };
@@ -687,22 +749,26 @@ export const renderEnumTypes = (
 /** One table's DDL in the pieces `generateSQL` orders; a migration emits only the pieces a live table lacks. */
 export interface TableSQL {
 	create: string;
+	/** `constraint <name> check (...)` clauses, already inlined in `create`. */
+	checks: NamedStatement[];
 	/** MySQL generated columns that emulate keys; they run before the indexes that key on them. */
 	columns: NamedStatement[];
-	indexes: NamedStatement[];
+	indexes: IndexStatement[];
 	/** Run after every table exists. */
-	foreignKeys: string[];
-	/** MySQL triggers emulating referential actions; they run after every foreign key. */
-	triggers: string[];
+	foreignKeys: NamedStatement[];
+	/** MySQL triggers emulating referential actions, created on the parent table; they run after every foreign key. */
+	triggers: NamedStatement[];
 }
 
 /** Renders a compiled table; `generateSQL` is these pieces for every table plus the session and enum types. */
 export const renderTableSQL = (dialect: Dialect, table: TableIR): TableSQL => {
+	const checks = renderChecks(dialect, table);
 	if (dialect === "mysql") {
 		const plan = renderMysqlTablePlan(table, planMysqlTable(table));
 		const foreignKeys = renderMysqlForeignKeys(table);
 		return {
-			create: renderCreateTable(dialect, table),
+			create: renderCreateTable(dialect, table, checks),
+			checks,
 			columns: plan.columns,
 			indexes: plan.indexes,
 			foreignKeys: foreignKeys.constraints,
@@ -710,7 +776,8 @@ export const renderTableSQL = (dialect: Dialect, table: TableIR): TableSQL => {
 		};
 	}
 	return {
-		create: renderCreateTable(dialect, table),
+		create: renderCreateTable(dialect, table, checks),
+		checks,
 		columns: [],
 		indexes: renderPostgresIndexes(table),
 		foreignKeys: renderForeignKeys(dialect, table),
@@ -738,9 +805,9 @@ export const generateSQL = (input: GenerateSQLInput): PrintResult => {
 				...table.columns.map((entry) => entry.sql),
 				...table.indexes.map((entry) => entry.sql),
 			]),
-			...tables.flatMap((table) => table.foreignKeys),
+			...tables.flatMap((table) => table.foreignKeys.map((entry) => entry.sql)),
 			// Triggers last: both the child and the referenced table must exist.
-			...tables.flatMap((table) => table.triggers),
+			...tables.flatMap((table) => table.triggers.map((entry) => entry.sql)),
 		],
 	};
 };

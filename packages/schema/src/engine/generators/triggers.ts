@@ -10,8 +10,12 @@ import type {
 import {
 	guardFunctionName,
 	guardTriggerName,
+	mysqlTruncateGuardTableName,
 } from "../validators/derived-names.js";
-import { quoteIdentifier } from "../validators/identifiers.js";
+import {
+	quoteIdentifier,
+	truncateIdentifier,
+} from "../validators/identifiers.js";
 import {
 	assertDialect,
 	requiredSessionSQL,
@@ -186,16 +190,40 @@ const header = (dialect: Dialect): string =>
 			: `-- PostgreSQL: one guard function serves UPDATE, DELETE, and TRUNCATE triggers.`,
 	].join("\n");
 
-/** One table's mutation-guard DDL, one driver-executable statement each (no MySQL `DELIMITER`). */
+export interface MutationGuardSQL {
+	/** Triggers the guard installs on its own table. */
+	triggers: string[];
+	/** MySQL sentinel tables that make TRUNCATE fail. */
+	tables: string[];
+	/** One driver-executable statement each (no MySQL `DELIMITER`); safe to re-run. */
+	statements: string[];
+}
+
+/** One table's mutation-guard DDL and the objects it creates, so a migration can tell an installed guard apart. */
 export const renderMutationGuard = (
 	dialect: Dialect,
 	table: TableIR,
-): string[] => {
+): MutationGuardSQL => {
 	const guard = table.mutationGuard;
-	if (!guard) return [];
-	return dialect === "postgres"
-		? renderPostgres(guard, table)
-		: [...renderMysqlTruncateGuard(table), ...renderMysql(guard, table)];
+	if (!guard) return { triggers: [], tables: [], statements: [] };
+	const deletes = guard.operations.includes("delete");
+	const operations: ("update" | "delete" | "truncate")[] = [
+		...guard.operations,
+		...(deletes && dialect === "postgres" ? (["truncate"] as const) : []),
+	];
+	return {
+		triggers: operations.map((operation) =>
+			truncateIdentifier(guardTriggerName(table.name, operation)),
+		),
+		tables:
+			deletes && dialect === "mysql"
+				? [truncateIdentifier(mysqlTruncateGuardTableName(table.name))]
+				: [],
+		statements:
+			dialect === "postgres"
+				? renderPostgres(guard, table)
+				: [...renderMysqlTruncateGuard(table), ...renderMysql(guard, table)],
+	};
 };
 
 /** Emits mutation-guard DDL: one string per PostgreSQL statement or per delimiter-wrapped MySQL block. */
