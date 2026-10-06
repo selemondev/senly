@@ -12,8 +12,17 @@ import pkg from "../package.json" with { type: "json" };
 import { CliError, EXIT, toCliError } from "./core/errors";
 import { createOutput, flushOutput } from "./core/output";
 
-// Lazy so `--help` and each command load only what they need.
-const subCommands: SubCommandsDef = {};
+// Lazy so `--help` and each command load only what they need. Listed in the order a new user runs them.
+const subCommands: SubCommandsDef = {
+	init: () => import("./commands/init").then((m) => m.default),
+	migrate: () => import("./commands/migrate").then((m) => m.default),
+	generate: () => import("./commands/generate").then((m) => m.default),
+	doctor: () => import("./commands/doctor").then((m) => m.default),
+	listen: () => import("./commands/listen").then((m) => m.default),
+	trigger: () => import("./commands/trigger").then((m) => m.default),
+	agents: () => import("./commands/agents").then((m) => m.default),
+	ai: () => import("./commands/ai").then((m) => m.default),
+};
 
 export const main = defineCommand({
 	meta: {
