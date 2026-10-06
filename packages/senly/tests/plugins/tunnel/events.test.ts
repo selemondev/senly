@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { router } from "@/core/api";
 import { buildEventData } from "@/core/api/utils/event-schema";
 import { cloudflare } from "@/core/plugins/tunnel";
+import { createTunnelEventsEndpoint } from "@/core/plugins/tunnel/events";
 import type { SenlyPluginContext } from "@/core/plugins/types";
 import type { SenlyRuntimeEvents } from "@/core/runtime/events";
 import { createRuntimeEvents } from "@/core/runtime/events";
@@ -30,11 +31,23 @@ const countingRuntimeEvents = () => {
 	return { runtimeEvents, subscribers: () => subscribers };
 };
 
-const makeApp = () => {
+type CheckoutLookup = (id: string) => Promise<{ id: string } | null>;
+
+const findCheckoutSession: CheckoutLookup = async (id) =>
+	id === PAYMENT_INTENT_ID ? { id: CHECKOUT_SESSION_ID } : null;
+
+const makeApp = (
+	options: { tunnelUrl?: string; lookup?: CheckoutLookup } = {},
+) => {
 	const { runtimeEvents, subscribers } = countingRuntimeEvents();
 	const plugin = cloudflare();
 	// SAFETY: the plugin's endpoint factory ignores its context; the route reads the request context instead.
 	const pluginCtx = { runtimeEvents } as unknown as SenlyPluginContext;
+	// The plugin reports a URL only after `init` provisions a real tunnel, so a connected tunnel uses the endpoint directly.
+	const tunnelEndpoints =
+		options.tunnelUrl === undefined
+			? (plugin.endpoints?.(pluginCtx) ?? {})
+			: { events: createTunnelEventsEndpoint(() => options.tunnelUrl) };
 	// SAFETY: the events route reads only secret, runtimeEvents and the checkout lookup; the router needs options and baseURL.
 	const context = {
 		appName: "Acme",
@@ -44,10 +57,10 @@ const makeApp = () => {
 		secret: SECRET,
 		runtimeEvents,
 		internalAdapter: {
-			findCheckoutSessionByPaymentIntentId: async (id: string) =>
-				id === PAYMENT_INTENT_ID ? { id: CHECKOUT_SESSION_ID } : null,
+			findCheckoutSessionByPaymentIntentId:
+				options.lookup ?? findCheckoutSession,
 		},
-		pluginNamespaces: { tunnel: plugin.endpoints?.(pluginCtx) ?? {} },
+		pluginNamespaces: { tunnel: tunnelEndpoints },
 		options: {
 			appName: "Acme",
 			baseURL: "http://localhost:3000",
@@ -223,6 +236,75 @@ describe("tunnel events stream", () => {
 		expect(order).toEqual([...order].sort((a, b) => a - b));
 	});
 
+	it("opens with tunnel.connected when the tunnel is connected", async () => {
+		const { app } = makeApp({ tunnelUrl: "https://dev.acme.com" });
+		const reader = bodyReader(await openStream(app));
+
+		const text = await readUntil(reader, "event: tunnel.connected");
+		await reader.cancel();
+
+		const handshake = parseFrame(text, "tunnel.connected");
+		expect(handshake).toMatchObject({
+			id: expect.any(String),
+			url: "https://dev.acme.com",
+		});
+		expect(Number.isNaN(Date.parse(handshake.at))).toBe(false);
+	});
+
+	it("sends no tunnel.connected while the tunnel is not connected", async () => {
+		const { app, runtimeEvents } = makeApp();
+		const reader = bodyReader(await openStream(app));
+
+		runtimeEvents.emit({
+			type: "payment_intent.canceled",
+			data: buildEventData({
+				domain: "payment_intent",
+				action: "canceled",
+				resource: { id: "pi_x", amount: 900, currency: "KES" },
+			}),
+		});
+		const text = await readUntil(reader, "event: payment.cancelled");
+		await reader.cancel();
+
+		expect(text).not.toContain("event: tunnel.connected");
+	});
+
+	it("streams a payment without its checkout session when the lookup hangs", async () => {
+		const { app, runtimeEvents } = makeApp({
+			lookup: () => Promise.withResolvers<{ id: string } | null>().promise,
+		});
+		const reader = bodyReader(await openStream(app));
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		try {
+			runtimeEvents.emit({
+				type: "payment_intent.succeeded",
+				data: buildEventData({
+					domain: "payment_intent",
+					action: "succeeded",
+					resource: { id: PAYMENT_INTENT_ID, amount: 150_000, currency: "KES" },
+				}),
+			});
+			runtimeEvents.emit({
+				type: "payment_intent.canceled",
+				data: buildEventData({
+					domain: "payment_intent",
+					action: "canceled",
+					resource: { id: "pi_x", amount: 900, currency: "KES" },
+				}),
+			});
+			await vi.advanceTimersByTimeAsync(10_000);
+		} finally {
+			vi.useRealTimers();
+		}
+
+		const text = await readUntil(reader, "event: payment.cancelled");
+		await reader.cancel();
+
+		const succeeded = parseFrame(text, "payment.succeeded");
+		expect(succeeded).toMatchObject({ amount: 150_000, currency: "KES" });
+		expect(succeeded).not.toHaveProperty("checkoutSessionId");
+	});
+
 	it("rejects a request without the instance secret", async () => {
 		const { app, subscribers } = makeApp();
 
@@ -231,6 +313,18 @@ describe("tunnel events stream", () => {
 			(await openStream(app, { authorization: "Bearer wrong" })).status,
 		).toBe(401);
 		expect(subscribers()).toBe(0);
+	});
+
+	it("matches the bearer scheme in any case", async () => {
+		const { app } = makeApp();
+
+		for (const scheme of ["bearer", "BEARER", "BeArEr"]) {
+			const response = await openStream(app, {
+				authorization: `${scheme} ${SECRET}`,
+			});
+			expect(response.status).toBe(200);
+			await response.body?.cancel();
+		}
 	});
 
 	it("is not found outside development", async () => {
