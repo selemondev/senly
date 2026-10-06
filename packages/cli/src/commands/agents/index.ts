@@ -54,7 +54,7 @@ export default defineCommand({
 			const defaults = await defaultAgentSelection(cwd);
 			if (interactive) {
 				const picked = await multiselect<AgentId>({
-					message: "Which coding agents should know about Senly?",
+					message: "Which coding agents do you use?",
 					options: AGENT_IDS.map((id) => ({
 						value: id,
 						label: AGENT_LABELS[id],
