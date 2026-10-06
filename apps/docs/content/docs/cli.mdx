@@ -121,7 +121,7 @@ npx @senly/cli init
 
 - **A billing file** that creates your Senly instance from `DATABASE_URL` and `REDIS_URL`.
 - **A route** that mounts every billing endpoint at `/api/billing`. For server frameworks, `init` adds the mount to your existing app entry when it can.
-- **`.env` keys** for your database, Redis, a freshly generated webhook secret and your payment provider, with sandbox defaults filled in where they exist. Keys you already set are never touched.
+- **`.env` keys** for your database, Redis, a freshly generated webhook secret, your payment provider and `SENLY_URL`, the address of your framework's dev server (for example `http://localhost:5173` for SvelteKit), with sandbox defaults filled in where they exist. Keys you already set are never touched. The preview shows each value as `•••`, so secrets stay out of your terminal and CI logs.
 - **Packages**: `@senly/core`, `@senly/schema` and whatever the billing file imports, installed with your package manager.
 
 In a terminal, `init` asks for your database URL, your payment provider sandbox keys, and whether to add the tunnel. Leave a prompt empty to fill it in later; `init` lists any key still empty when it finishes. If a file it would write already exists with other content, `init` leaves it alone and prints the code to add by hand. Running `init` again only changes what's missing.
@@ -351,7 +351,7 @@ npx @senly/cli agents --agent claude,codex
 | GitHub Copilot | `copilot`  | `.github/copilot-instructions.md`            |
 | Windsurf       | `windsurf` | `.windsurf/rules/senly.md`                   |
 
-Without `--agent`, `agents` offers the agents it finds in your project, or the ones you picked last time. Your choice is saved to `senly.json`. In files you share with other instructions, such as `CLAUDE.md`, the Senly rules sit between `<!-- senly:start -->` and `<!-- senly:end -->`. Running `agents` again updates that section and leaves the rest of the file alone.
+Without `--agent`, `agents` offers the agents it finds in your project, or the ones you picked last time. Your choice is saved to `senly.json`. In files you share with other instructions, such as `CLAUDE.md`, the Senly rules sit between `<!-- senly:start -->` and `<!-- senly:end -->`. Running `agents` again updates that section and leaves the rest of the file alone. Commands in the rules use your package manager's runner, such as `bunx @senly/cli migrate` in a Bun project.
 
 ## ai
 
