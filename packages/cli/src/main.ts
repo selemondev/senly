@@ -1,6 +1,7 @@
 import { stripVTControlCharacters } from "node:util";
 
 import {
+	type ArgsDef,
 	type CommandDef,
 	defineCommand,
 	runCommand,
@@ -11,6 +12,7 @@ import {
 import pkg from "../package.json" with { type: "json" };
 import { CliError, EXIT, toCliError } from "./core/errors";
 import { createOutput, flushOutput } from "./core/output";
+import { cli } from "./core/runner";
 
 // Lazy so `--help` and each command load only what they need. Listed in the order a new user runs them.
 const subCommands: SubCommandsDef = {
@@ -26,7 +28,7 @@ const subCommands: SubCommandsDef = {
 
 export const main = defineCommand({
 	meta: {
-		name: "npx @senly/cli",
+		name: cli(),
 		version: pkg.version,
 		description: "Set up, migrate and debug Senly billing",
 	},
@@ -58,6 +60,47 @@ const resolveTarget = async (
 		path.push(arg);
 	}
 	return { cmd, parent, path };
+};
+
+const camelCase = (name: string): string =>
+	name.replace(/-(\w)/g, (_, letter: string) => letter.toUpperCase());
+
+const kebabCase = (name: string): string =>
+	name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+
+/** The first flag in `rawArgs` that `args` doesn't define, as typed. citty would otherwise ignore it. */
+const findUnknownFlag = (
+	args: ArgsDef,
+	rawArgs: string[],
+): string | undefined => {
+	const known = new Set(["help", "h"]);
+	const takesValue = new Set<string>();
+	for (const [name, def] of Object.entries(args)) {
+		if (def.type === "positional") continue;
+		const aliases =
+			"alias" in def && def.alias !== undefined ? [def.alias].flat() : [];
+		for (const alias of [name, ...aliases]) {
+			for (const form of [alias, camelCase(alias), kebabCase(alias)]) {
+				known.add(form);
+				if (def.type === "boolean") known.add(`no-${form}`);
+				else takesValue.add(form);
+			}
+		}
+	}
+	for (let index = 0; index < rawArgs.length; index++) {
+		const arg = rawArgs[index] ?? "";
+		if (arg === "--") return undefined;
+		if (!arg.startsWith("-") || arg === "-") continue;
+		const [flag = "", value] = arg.replace(/^--?/, "").split("=", 2);
+		// `-abc` is three short flags.
+		const names = arg.startsWith("--") ? [flag] : [...flag];
+		const unknown = names.find((name) => !known.has(name));
+		if (unknown !== undefined)
+			return arg.startsWith("--") ? `--${unknown}` : `-${unknown}`;
+		// A string flag's value is the next word, even one that starts with a dash.
+		if (value === undefined && takesValue.has(names.at(-1) ?? "")) index++;
+	}
+	return undefined;
 };
 
 /** Runs the CLI with our exit codes: 2 for usage errors, `CliError.exit` for command failures. */
@@ -98,6 +141,22 @@ export const runCli = async (
 			process.stdout.write(`${pkg.version}\n`);
 			return;
 		}
+		const { cmd, parent, path } = await resolveTarget(root, rawArgs);
+		// Commands without `run` only route to subcommands; citty reports anything unknown there.
+		const flag =
+			cmd.run === undefined
+				? undefined
+				: findUnknownFlag((await resolveValue(cmd.args)) ?? {}, rawArgs);
+		if (flag !== undefined) {
+			if (!json) await showUsage(cmd, parent);
+			throw new CliError({
+				code: "UNKNOWN_FLAG",
+				message: `Unknown flag ${flag}`,
+				why: `${[cli(), ...path].join(" ")} doesn't take ${flag}.`,
+				fix: cli(...path, "--help"),
+				exit: EXIT.usage,
+			});
+		}
 		await runCommand(root, { rawArgs });
 	} catch (error) {
 		// citty throws a CLIError (not exported) for unknown commands and missing or invalid arguments.
@@ -109,7 +168,7 @@ export const runCli = async (
 					code: "USAGE",
 					message: stripVTControlCharacters(error.message),
 					why: "The command or its arguments weren't recognised.",
-					fix: ["npx @senly/cli", ...path, "--help"].join(" "),
+					fix: cli(...path, "--help"),
 					exit: EXIT.usage,
 				}),
 			);
