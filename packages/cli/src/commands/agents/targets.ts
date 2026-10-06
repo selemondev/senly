@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { CliError } from "../../core/errors";
+import type { PackageManager } from "../../core/project";
 import { senlyBlock, senlySkill, upsertBlock } from "./block";
 
 export const AGENT_IDS = [
@@ -129,13 +130,14 @@ export const detectAgents = (cwd: string): AgentId[] =>
 export const planAgentFiles = async (
 	cwd: string,
 	agents: readonly AgentId[],
+	pm: PackageManager,
 ): Promise<FileChange[]> => {
 	const changes: FileChange[] = [];
-	const body = senlyBlock();
+	const body = senlyBlock(pm);
 	for (const target of agents.flatMap((agent) => TARGETS[agent])) {
 		const before = await readIfExists(join(cwd, target.path));
 		if (target.kind === "skill") {
-			changes.push({ path: target.path, before, after: await senlySkill() });
+			changes.push({ path: target.path, before, after: await senlySkill(pm) });
 			continue;
 		}
 		const frontmatter =

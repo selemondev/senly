@@ -4,27 +4,36 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { CliError } from "../../core/errors";
+import { type PackageManager, runCommand } from "../../core/project";
 
 export const SENLY_START = "<!-- senly:start -->";
 export const SENLY_END = "<!-- senly:end -->";
 
+// The shipped texts spell the CLI as npx; each project gets its own package manager's runner.
+const CLI = "npx @senly/cli";
+const withRunner = (text: string, pm: PackageManager): string =>
+	text.replaceAll(CLI, runCommand(pm, "@senly/cli", []).join(" "));
+
 /** The rules every agent gets, without the markers. */
-export const senlyBlock = (): string =>
-	`## Senly billing
+export const senlyBlock = (pm: PackageManager): string =>
+	withRunner(
+		`## Senly billing
 
 This project bills through Senly. The instance is exported as \`billing\` from the billing file (default \`src/billing.ts\`).
 
 - Call the flat SDK from server code: \`billing.<resource>.<action>(params)\`, for example \`billing.checkout.sessions.create(...)\` or \`billing.subscriptions.list({ customer_id })\`.
 - Never read from or write to Senly tables directly with SQL or an ORM. Go through the SDK.
 - Amounts are integers in the currency's minor unit (cents).
-- After changing the billing file, run \`npx @senly/cli migrate\`.
-- Verify the setup with \`npx @senly/cli doctor\`.
-- Docs: https://senly.app/docs`;
+- After changing the billing file, run \`${CLI} migrate\`.
+- Verify the setup with \`${CLI} doctor\`.
+- Docs: https://senly.app/docs`,
+		pm,
+	);
 
 const SKILL_PATH = join("skills", "senly", "SKILL.md");
 
 // Runs from src/commands/agents in development and from dist/ once built, so walk up to the package root.
-const findSkill = (): string => {
+const findSkill = (pm: PackageManager): string => {
 	let dir = dirname(fileURLToPath(import.meta.url));
 	for (;;) {
 		const candidate = join(dir, SKILL_PATH);
@@ -35,15 +44,16 @@ const findSkill = (): string => {
 				code: "SKILL_MISSING",
 				message: "The Senly skill file is missing from @senly/cli",
 				why: `${SKILL_PATH} wasn't found next to the installed package.`,
-				fix: "npx @senly/cli@latest agents",
+				fix: runCommand(pm, "@senly/cli@latest", ["agents"]).join(" "),
 			});
 		}
 		dir = parent;
 	}
 };
 
-/** The Senly skill shipped in this package, installed for agents that support skills. */
-export const senlySkill = (): Promise<string> => readFile(findSkill(), "utf8");
+/** The Senly skill shipped in this package, with CLI commands in the project's runner. */
+export const senlySkill = async (pm: PackageManager): Promise<string> =>
+	withRunner(await readFile(findSkill(pm), "utf8"), pm);
 
 /**
  * Puts `body` between the Senly markers in `existing`: replaces the marked region when there is one, otherwise appends
@@ -57,8 +67,14 @@ export const upsertBlock = (
 	const region = `${SENLY_START}\n${body}\n${SENLY_END}`;
 	const start = existing.indexOf(SENLY_START);
 	if (start === -1) {
-		const kept = existing.trimEnd();
-		return kept === "" ? `${region}\n` : `${kept}\n\n${region}\n`;
+		if (existing === "") return `${region}\n`;
+		const eol = existing.includes("\r\n") ? "\r\n" : "\n";
+		const gap = existing.endsWith(eol + eol)
+			? ""
+			: existing.endsWith(eol)
+				? eol
+				: eol + eol;
+		return `${existing}${gap}${region}\n`;
 	}
 	const end = existing.indexOf(SENLY_END, start);
 	if (end === -1) {
