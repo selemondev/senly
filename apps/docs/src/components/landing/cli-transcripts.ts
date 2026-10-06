@@ -1,5 +1,5 @@
-/** Clack's colour roles, painted with the site's status tokens. */
-export type Tone = "dim" | "green" | "yellow" | "brand";
+/** Clack's ANSI colour roles; the terminal paints them with the code theme's terminal colours. */
+export type Tone = "dim" | "green" | "yellow";
 
 export type Mark = readonly [Tone, string];
 
