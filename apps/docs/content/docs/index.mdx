@@ -5,7 +5,7 @@ description: Add billing to your app with two commands, then open your first che
 
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
-By the end of this page your app takes subscriptions, checks its own setup, and shows every row in Studio. You need a Postgres database and a Redis URL. To wire each file yourself, or to add Better Auth sign-in, follow [Manual setup](/docs/manual-setup).
+By the end of this page your app takes subscriptions, checks its own setup, and shows every row in Studio. You need a PostgreSQL or MySQL database and a Redis server, local or Upstash. To wire each file yourself, or to add Better Auth sign-in, follow [Manual setup](/docs/manual-setup).
 
 <Steps>
 <Step>
@@ -30,19 +30,21 @@ pnpm dlx @senly/cli init
 yarn dlx @senly/cli init
 ```
 
-`init` reads your `package.json` to find your framework, asks for your database URL and payment provider sandbox keys, then shows every change before it writes anything:
+`init` lists what it found in your project, such as your framework, package manager, database and Redis client, and asks only for what's missing, such as your database URL, your payment provider sandbox keys and which coding agents to set up. Then it shows every change before it writes anything:
 
 - a billing file that creates your Senly instance
 - a route that mounts every billing endpoint at `/api/billing`
 - the keys your app needs in `.env`, with a freshly generated webhook secret and `SENLY_URL` set to your framework's dev server address
 - the Senly packages, installed with your package manager
 
-Leave a prompt empty to fill it in later. `init` lists any key still empty when it finishes. The rest of this page uses `npx`; `bunx`, `pnpm dlx` and `yarn dlx` work the same way.
+Leave a prompt empty to fill it in later. `init` lists any key still empty when it finishes. Every question has a flag, listed in [`init`](/docs/cli#init). The rest of this page uses `npx`; `bunx`, `pnpm dlx` and `yarn dlx` work the same way.
 
 </Step>
 <Step>
 
 ### Create the tables
+
+When your database URL is set, `init` asks **Run the database migration now?** Say yes and your tables are ready. To skip it, or if you filled in the URL later, run:
 
 ```bash
 npx @senly/cli migrate
