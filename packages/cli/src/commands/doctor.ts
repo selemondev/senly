@@ -12,6 +12,9 @@ import { createOutput, flushOutput, type Output } from "../core/output";
 import { readEnvFiles } from "../core/project";
 import { cli } from "../core/runner";
 import { type Database, openDatabase } from "./database";
+import { detectRedis } from "./init/detect-stack";
+import { readDependencies } from "./init/plan";
+import { REDIS_LABELS, type RedisId } from "./init/stack";
 
 export type CheckStatus = "pass" | "warn" | "fail";
 
@@ -20,6 +23,7 @@ export type CheckId =
 	| "config"
 	| "secret"
 	| "database"
+	| "redis"
 	| "schema"
 	| "providers"
 	| "tunnel"
@@ -51,11 +55,18 @@ const PROVIDER_KEYS = [
 	"DARAJA_PASS_KEY",
 ];
 
+// The job queue connects over TCP, so Upstash needs REDIS_URL beside its REST keys.
+const REDIS_KEYS = {
+	upstash: ["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN", "REDIS_URL"],
+	ioredis: ["REDIS_URL"],
+} as const satisfies Record<RedisId, readonly string[]>;
+
 const TITLES = {
 	runtime: "Runtime",
 	config: "Config",
 	secret: "Webhook secret",
 	database: "Database",
+	redis: "Redis",
 	schema: "Schema",
 	providers: "Provider keys",
 	tunnel: "Tunnel",
@@ -184,6 +195,19 @@ const checkTunnel = (env: Env, config: LoadedConfig): Check => {
 		id: "tunnel",
 		status: "fail",
 		message: `Missing ${absent.join(", ")}`,
+		fix: `set ${absent.join(", ")} in .env`,
+	};
+};
+
+/** Checks the env keys the Redis client needs; it never connects. */
+const checkRedis = (env: Env, client: RedisId): Check => {
+	const name = REDIS_LABELS[client];
+	const absent = REDIS_KEYS[client].filter((key) => !env[key]?.trim());
+	if (absent.length === 0) return pass("redis", `${name} keys are set`);
+	return {
+		id: "redis",
+		status: "fail",
+		message: `Missing ${absent.join(", ")} for ${name}`,
 		fix: `set ${absent.join(", ")} in .env`,
 	};
 };
@@ -363,11 +387,16 @@ export const runChecks = async (opts: {
 	// .env files count even when the config didn't load; the shell wins, as in discoverConfig.
 	const env = { ...(await readEnvFiles(opts.cwd)), ...process.env };
 	checks.push(checkSecret(env, config));
+	const redis = checkRedis(
+		env,
+		detectRedis(await readDependencies(opts.cwd)) ?? "ioredis",
+	);
 
 	if (config === null) {
 		const fix = `fix the config check, then rerun ${rerun()}`;
 		checks.push(
 			skipped("database", "the config didn't load", fix),
+			redis,
 			skipped("schema", "the config didn't load", fix),
 			checkProviders(env),
 			skipped("tunnel", "the config didn't load", fix),
@@ -377,8 +406,15 @@ export const runChecks = async (opts: {
 	}
 
 	const shown = relative(opts.cwd, config.path) || config.path;
+	const [database, schema] = await checkDatabase(
+		config,
+		shown,
+		opts.deps ?? {},
+	);
 	checks.push(
-		...(await checkDatabase(config, shown, opts.deps ?? {})),
+		database,
+		redis,
+		schema,
 		checkProviders(env),
 		checkTunnel(env, config),
 		await checkRoute(config),
