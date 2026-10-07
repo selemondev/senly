@@ -1,105 +1,81 @@
-export type CompareColumnId = "senly" | "managed" | "library" | "diy";
+export type CompareColumnId = "senly" | "psp" | "diy";
 
 export interface CompareColumn {
 	id: CompareColumnId;
 	label: string;
 }
 
-export type CompareMark = "yes" | "no" | "partial";
-
+/* Each label and value renders on one line, so keep both short and concrete. */
 export interface CompareRow {
 	label: string;
-	values: Record<CompareColumnId, { mark: CompareMark; note?: string }>;
+	values: Record<CompareColumnId, string>;
 }
 
-export const COMPARE: {
+export interface CompareContent {
 	eyebrow: string;
 	title: string;
 	lede: string;
 	columns: CompareColumn[];
 	rows: CompareRow[];
 	action: { label: string; href: string };
-} = {
+}
+
+/*
+ * Paystack and Flutterwave share one column because every value matched.
+ * The strongest differences open and close the list, where readers remember them best.
+ */
+export const COMPARE: CompareContent = {
 	eyebrow: "Compare",
-	title: "How Senly compares",
-	lede: "Where Senly differs from a managed billing service, a billing library and billing you build yourself.",
+	title: "Keep your revenue, your data and your code",
+	lede: "Senly next to the alternatives.",
 	columns: [
 		{ id: "senly", label: "Senly" },
-		{ id: "managed", label: "Managed billing service" },
-		{ id: "library", label: "Billing library" },
-		{ id: "diy", label: "Build it yourself" },
+		{ id: "psp", label: "Paystack or Flutterwave" },
+		{ id: "diy", label: "Rolling your own" },
 	],
 	rows: [
 		{
-			label: "Your data stays in your database",
+			label: "Cut of your revenue",
+			values: { senly: "None", psp: "Fee per payment", diy: "None" },
+		},
+		{
+			label: "Usage-based billing",
+			values: { senly: "Built in", psp: "Not offered", diy: "You build it" },
+		},
+		{
+			label: "Per-seat pricing",
+			values: { senly: "Built in", psp: "Not offered", diy: "You build it" },
+		},
+		{
+			label: "Feature access",
+			values: { senly: "Built in", psp: "Not offered", diy: "You build it" },
+		},
+		{
+			label: "Billing screens",
 			values: {
-				senly: { mark: "yes" },
-				managed: { mark: "no", note: "Kept on their servers" },
-				library: { mark: "yes" },
-				diy: { mark: "yes" },
+				senly: "Built in",
+				psp: "Checkout page",
+				diy: "You build them",
 			},
 		},
 		{
-			label: "No share of your revenue",
+			label: "Devtool",
 			values: {
-				senly: { mark: "yes" },
-				managed: { mark: "no", note: "Usually a cut of each payment" },
-				library: { mark: "yes" },
-				diy: { mark: "yes" },
+				senly: "Senly Studio",
+				psp: "Their dashboard",
+				diy: "You build it",
 			},
 		},
 		{
-			label: "Works with mobile money",
-			values: {
-				senly: { mark: "yes" },
-				managed: { mark: "partial", note: "Only a few support it" },
-				library: { mark: "partial", note: "Some do" },
-				diy: { mark: "yes", note: "You write each one" },
-			},
+			label: "Source code",
+			values: { senly: "MIT licensed", psp: "Closed", diy: "Your own code" },
 		},
 		{
-			label: "Subscriptions, invoices and usage included",
+			label: "Where your data lives",
 			values: {
-				senly: { mark: "yes" },
-				managed: { mark: "yes" },
-				library: { mark: "partial", note: "Often the payment only" },
-				diy: { mark: "no", note: "You build each one" },
-			},
-		},
-		{
-			label: "No lost or double-counted payments",
-			values: {
-				senly: { mark: "yes" },
-				managed: { mark: "yes" },
-				library: { mark: "partial", note: "Depends on the library" },
-				diy: { mark: "partial", note: "Up to you" },
-			},
-		},
-		{
-			label: "Ready-made billing screens",
-			values: {
-				senly: { mark: "yes" },
-				managed: { mark: "yes", note: "Hosted on their site" },
-				library: { mark: "partial", note: "Some include them" },
-				diy: { mark: "no", note: "You design them" },
-			},
-		},
-		{
-			label: "Source code you can read and change",
-			values: {
-				senly: { mark: "yes", note: "MIT licensed" },
-				managed: { mark: "no" },
-				library: { mark: "partial", note: "Most are open source" },
-				diy: { mark: "yes", note: "It's your code" },
-			},
-		},
-		{
-			label: "Set up in minutes",
-			values: {
-				senly: { mark: "yes", note: "One command" },
-				managed: { mark: "yes" },
-				library: { mark: "partial", note: "Then you add the rest" },
-				diy: { mark: "no", note: "Weeks of work" },
+				senly: "Your database",
+				psp: "Their servers",
+				diy: "Your database",
 			},
 		},
 	],

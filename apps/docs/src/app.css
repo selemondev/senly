@@ -15,6 +15,8 @@
 	--font-mono:
 		"Geist Mono Variable", ui-monospace, "SFMono-Regular", Menlo, monospace;
 	--color-brand: #ff5800;
+	/* Brand fill behind white text: 5.1:1, where white on #ff5800 is only 3.2:1. */
+	--color-brand-deep: #c24300;
 }
 
 /* Components from @senly/ui and @senly/react use the site's fonts, not the system monospace. */
