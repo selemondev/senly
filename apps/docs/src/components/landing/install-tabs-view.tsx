@@ -26,8 +26,8 @@ export interface InstallCommand {
 	tokens: readonly CommandToken[];
 }
 
-/** `card` sits on the page; `light` is a centred, always-light prompt over the closing photo. */
-export type InstallSurface = "card" | "light";
+/** `card` sits on the page; `band` is a centred glass prompt on the closing band. */
+export type InstallSurface = "card" | "band";
 
 const SURFACES: Record<
 	InstallSurface,
@@ -64,26 +64,27 @@ const SURFACES: Record<
 		focus: "focus-visible:outline-brand",
 		indicator: "bg-brand",
 	},
-	light: {
-		// Light whichever theme the page is in; bun's mark follows the ink. Left-aligned so a short
-		// command sits right after the prompt inside a centred section.
-		root: "max-w-xl overflow-hidden rounded-xl border border-[#1d1a17]/20 bg-[#fbf8f1] text-left [color-scheme:light] [--color-fd-foreground:#1d1a17]",
-		tablist: "justify-center gap-1 border-b border-[#1d1a17]/15 px-1.5",
+	band: {
+		// Glass over the band, so it follows the band's theme (dark band on the light page).
+		// Left-aligned so a short command sits right after the prompt inside a centred section.
+		root: "max-w-xl overflow-hidden rounded-xl border border-black/10 bg-black/[0.03] text-left backdrop-blur-sm [color-scheme:light] dark:border-white/10 dark:bg-white/[0.04] dark:[color-scheme:dark]",
+		tablist:
+			"justify-center gap-1 border-b border-black/10 px-1.5 dark:border-white/10",
 		tab: "text-xs sm:text-sm",
-		selected: "text-[#1d1a17]",
-		idle: "text-[#5e5850] hover:text-[#1d1a17]",
+		selected: "text-fd-foreground",
+		idle: "text-black/60 hover:text-black dark:text-white/60 dark:hover:text-white",
 		// One centred block as wide as the longest command, so the prompt and copy button hold still.
 		panel:
 			"mx-auto w-fit max-w-full gap-2 py-1 pr-1 pl-4 text-sm sm:gap-3 sm:text-base",
-		prompt: "text-[#6b645c]",
+		prompt: "text-black/50 dark:text-white/50",
 		// A long command scrolls inside its own line instead of widening the page.
-		code: "overflow-x-auto py-1 text-[#1d1a17]",
+		code: "overflow-x-auto py-1 text-fd-foreground",
 		line: "whitespace-pre",
-		copy: "text-[#5e5850] hover:bg-[#1d1a17]/[0.06] hover:text-[#1d1a17]",
-		copied: "text-[#b23a1a]",
-		failed: "text-[#b31d28]",
-		focus: "focus-visible:outline-[#1d1a17]",
-		indicator: "bg-[#c0301f]",
+		copy: "text-black/60 hover:bg-black/[0.06] hover:text-black dark:text-white/60 dark:hover:bg-white/10 dark:hover:text-white",
+		copied: "text-brand-text",
+		failed: "text-[var(--senly-color-destructive-subtle-foreground)]",
+		focus: "focus-visible:outline-brand",
+		indicator: "bg-brand",
 	},
 };
 
@@ -230,7 +231,7 @@ export function InstallTabsView({
 					$
 				</span>
 				<code className={cn("grid min-w-0", styles.code)}>
-					{surface === "light"
+					{surface === "band"
 						? PACKAGE_MANAGERS.map((item) => (
 								<span
 									key={item}

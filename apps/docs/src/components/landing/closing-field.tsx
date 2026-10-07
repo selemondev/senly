@@ -47,9 +47,9 @@ void main() {
 		+ 0.8 * band(centre, vec2(0.2, -1.0), 1300.0, 120.0, 150.0, u_time + 7.0);
 	energy = clamp(energy, 0.0, 1.0) * (0.55 + 0.45 * hash(id));
 
-	// Keep the light away from the headline: an elliptical quiet zone in the middle.
-	vec2 q = (centre - size * 0.5) / (size * vec2(0.42, 0.5));
-	energy *= mix(0.1, 1.0, smoothstep(0.35, 1.1, length(q)));
+	// Keep the light away from the copy: an elliptical quiet zone over the text block.
+	vec2 q = (centre - size * 0.5) / (size * vec2(0.44, 0.6));
+	energy *= mix(0.08, 1.0, smoothstep(0.4, 1.15, length(q)));
 
 	float radius = RADIUS + 0.4 * energy;
 	float edge = 0.75 / u_scale;
