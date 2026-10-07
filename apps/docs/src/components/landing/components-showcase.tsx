@@ -584,7 +584,7 @@ const VIEWS: readonly ShowcaseView[] = [
 		id: "checkout",
 		label: "Checkout",
 		description:
-			"Takes an email and phone number beside the order summary, waits while the customer approves the prompt, then confirms the payment.",
+			"Lets customers pay with a phone number and see the payment confirmed the moment they approve it.",
 		items: ["<Checkout />"],
 		cardClassName: "w-[min(50rem,100%)]",
 		ms: CHECKOUT_LOOP_MS,
@@ -674,7 +674,7 @@ export function ComponentsShowcase() {
 			wide
 			label="Components"
 			title="Add billing screens to React apps"
-			lede="Import seven screens from @senly/react and wire them to your own handlers. Theme them with CSS variables, in light and dark mode."
+			lede="Seven ready-made billing screens for your React app. Each one matches your brand, in light and dark mode."
 			action={{ label: "Read the quickstart", href: "/docs" }}
 			compose={(header) => (
 				<Showcase

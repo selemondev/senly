@@ -6,7 +6,7 @@ import { InstallTabs } from "./install-tabs";
 const PROOF = [
 	"16 frameworks",
 	"PostgreSQL or MySQL",
-	"Webhooks and retries built in",
+	"No lost or duplicate payments",
 	"MIT licensed",
 ];
 
@@ -33,9 +33,9 @@ export function Closing() {
 						Billing in 5 minutes.
 					</h2>
 					<p className="max-w-[36rem] text-base leading-relaxed text-balance text-fd-muted-foreground md:text-lg">
-						One command reads your app, asks only what it can't detect, installs
-						Senly and creates your tables. Your data stays in your database.
-						Senly takes no cut of your revenue.
+						One command adds checkout, subscriptions and invoices to your app.
+						Your data stays in your database, and Senly takes no cut of your
+						revenue.
 					</p>
 				</div>
 				<div className="flex flex-wrap items-center justify-center gap-3">

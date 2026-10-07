@@ -13,21 +13,20 @@ const VIEWS: readonly (ShowcaseItem & { id: TranscriptId })[] = (
 			id: "init",
 			label: "init",
 			description:
-				"Starts a new app or adds billing to yours: the billing file, the route and the keys in .env.",
+				"Adds billing to your app, or starts a new one, in a single run.",
 			items: [
-				"Scaffolds a new app in an empty folder",
-				"Asks only what it can't detect",
-				"Shows every change before writing",
-				"Installs packages and runs the migration",
+				"Starts a new app in an empty folder",
+				"Asks only what it needs",
+				"Shows every change first",
+				"Installs everything and sets up your database",
 			],
 		},
 		{
 			id: "migrate",
 			label: "migrate",
-			description:
-				"Compares your billing schema with the database and applies the difference.",
+			description: "Keeps your database in step with your billing setup.",
 			items: [
-				"Plans every change by table",
+				"Lists every change it will make",
 				"Previews with --dry-run",
 				"Asks before it changes anything",
 				"Holds back changes that lose data",
@@ -40,16 +39,17 @@ const VIEWS: readonly (ShowcaseItem & { id: TranscriptId })[] = (
 			items: [
 				"Runs nine checks in one pass",
 				"Prints the fix for each problem",
-				"Exits 1 when a check fails",
+				"Fails your CI run when a check fails",
 				"--json for CI",
 			],
 		},
 		{
 			id: "listen",
 			label: "listen",
-			description: "Streams your local app's payment events as they happen.",
+			description:
+				"Shows each test payment as it reaches the app on your machine.",
 			items: [
-				"Prints your callback URL",
+				"Lets test payments reach your machine",
 				"Logs one line per payment event",
 				"Shows reference and latency",
 				"Stops on Ctrl+C",
@@ -62,9 +62,9 @@ const VIEWS: readonly (ShowcaseItem & { id: TranscriptId })[] = (
 				"Hands a billing task to your coding agent, with your setup as context.",
 			items: [
 				"Runs Claude Code, Codex, Cursor, Gemini or Copilot",
-				"Sends the Senly rules with the task",
-				"Shows the git diff",
-				"Then runs doctor and your type check",
+				"Briefs it on how Senly works",
+				"Shows what changed",
+				"Then checks its work",
 			],
 		},
 	] satisfies (Omit<ShowcaseItem, "ms"> & { id: TranscriptId })[]
@@ -88,7 +88,7 @@ export async function Cli() {
 			wide
 			label="CLI"
 			title="Set up billing in one command"
-			lede="Seven more commands migrate your database, check your setup and stream payments while you build."
+			lede="Seven more commands keep your database up to date, check your setup and show payments as they arrive."
 			actionSlot={<CommandChip command={COMMAND} />}
 			compose={(header) => (
 				<CliShowcase

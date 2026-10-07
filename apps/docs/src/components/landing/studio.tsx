@@ -21,11 +21,11 @@ const VIEWS: readonly (Omit<ShowcaseView, "render"> & {
 		id: "events",
 		label: "Events",
 		description:
-			"Lists every change, newest first, with the full payload one click away.",
+			"Lists every change in your account, newest first, with full details a click away.",
 		items: [
 			"Filter by event type",
 			"Watch live events",
-			"Inspect each payload",
+			"Open the full details",
 			"Copy event IDs",
 		],
 		alt: "Senly Studio Events view: recent events such as customer.created, invoice.paid and payment_intent.succeeded with their object, ID and time, a filter by event type and a Watch live events button.",
@@ -35,11 +35,11 @@ const VIEWS: readonly (Omit<ShowcaseView, "render"> & {
 		id: "webhooks",
 		label: "Webhooks",
 		description:
-			"Shows each delivery to your endpoints with its response code and attempt count.",
+			"Shows which notifications reached your app and which ones failed.",
 		items: [
 			"Filter by status and endpoint",
 			"Watch deliveries live",
-			"Read response bodies",
+			"See what your app replied",
 			"Retry failed deliveries",
 		],
 		alt: "Senly Studio Webhooks view: deliveries to your endpoints with their status (Succeeded, Retrying, Failed, Pending, Sending), response code and attempts, a status filter and a Pause live deliveries button.",
@@ -48,7 +48,8 @@ const VIEWS: readonly (Omit<ShowcaseView, "render"> & {
 	{
 		id: "usage",
 		label: "Usage",
-		description: "Lists the meters you bill by and the events that feed them.",
+		description:
+			"Lists what you bill by use and every count recorded against it.",
 		items: [
 			"Create meters",
 			"Count, sum or take the max",
@@ -84,7 +85,7 @@ export function Studio() {
 			wide
 			label="Studio"
 			title="Watch billing as it happens"
-			lede="One command opens your customers, invoices and events from your own database. Nothing to deploy."
+			lede="See every customer, payment and invoice in your browser. Nothing to set up or deploy."
 			actionSlot={<CommandChip command={COMMAND} />}
 			compose={(header) => (
 				<Showcase

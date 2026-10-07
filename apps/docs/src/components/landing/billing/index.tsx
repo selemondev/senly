@@ -9,7 +9,7 @@ const MODELS = [
 		label: "One-time",
 		file: "one-time.ts",
 		code: snippets.oneTime,
-		summary: "Charge once. Senly grants access the moment the payment clears.",
+		summary: "Charge once. Your customer gets access the moment they pay.",
 	},
 	{
 		id: "subscriptions",
@@ -56,8 +56,8 @@ export async function Billing() {
 			id="billing"
 			label="Billing"
 			title="Charge five ways with one SDK"
-			lede="Pick a model to see the server code beside your customer's screen. Every snippet type-checks against the SDK."
-			action={{ label: "Read the quickstart", href: "/docs" }}
+			lede="Pick a model to see the code you write and the screen your customer sees."
+			action={{ label: "Start a checkout", href: "/docs#start-a-checkout" }}
 			wide
 		>
 			<BillingStage models={models} />
