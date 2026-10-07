@@ -1,0 +1,93 @@
+import type { CSSProperties } from "react";
+
+import { cn } from "../kit/cn";
+import { raised } from "./shared";
+
+import "./database.css";
+
+/** Real `customers` columns, typed as the schema generator emits them for each dialect. */
+const columns = [
+	{ name: "id", postgres: "uuid", mysql: "varchar(36)", key: true },
+	{ name: "email", postgres: "varchar(255)", mysql: "varchar(255)" },
+	{ name: "metadata", postgres: "jsonb", mysql: "json" },
+	{ name: "created_at", postgres: "timestamptz", mysql: "datetime(6)" },
+];
+
+export function SchemaArt() {
+	return (
+		<div className="flex w-full flex-1 items-start justify-center px-7 pt-2 lg:px-8">
+			<div
+				className={cn(
+					raised,
+					"h-fit w-full max-w-xs rounded-xl [mask-image:linear-gradient(to_bottom,black_45%,transparent)]",
+				)}
+			>
+				<div className="flex items-center justify-between gap-3 border-b border-fd-border py-2 pr-2 pl-4">
+					<span className="font-mono text-xs font-medium text-fd-foreground">
+						customers
+					</span>
+					<span className="flex rounded-lg border border-fd-border p-0.5 text-[10px]">
+						<span className="grid grid-flow-col overflow-hidden rounded-md">
+							<span
+								data-pf-anim=""
+								className="pf-database__indicator col-start-1 row-start-1 rounded-md bg-fd-foreground/[0.06]"
+							/>
+							<span
+								data-pf-anim=""
+								className="pf-database__segment-postgres relative col-start-1 row-start-1 px-2 py-0.5 text-fd-foreground"
+							>
+								Postgres
+							</span>
+							<span
+								data-pf-anim=""
+								className="pf-database__segment-mysql relative col-start-2 row-start-1 px-2 py-0.5 text-fd-muted-foreground"
+							>
+								MySQL
+							</span>
+						</span>
+					</span>
+				</div>
+				<ul className="flex flex-col gap-2.5 px-4 py-3.5">
+					{columns.map((column, row) => (
+						<li
+							key={column.name}
+							className="flex items-center justify-between gap-3 font-mono text-[11px]"
+							// SAFETY: custom property names are valid style keys; React passes them through setProperty.
+							style={{ "--pf-database-row": row } as CSSProperties}
+						>
+							<span className="flex items-center gap-2 text-fd-foreground">
+								<span
+									className={cn(
+										"size-1.5 rounded-full",
+										column.key ? "bg-brand" : "bg-fd-foreground/15",
+									)}
+								/>
+								{column.name}
+							</span>
+							{column.postgres === column.mysql ? (
+								<span className="text-fd-muted-foreground">
+									{column.postgres}
+								</span>
+							) : (
+								<span className="grid justify-items-end text-fd-muted-foreground">
+									<span
+										data-pf-anim=""
+										className="pf-database__type-postgres col-start-1 row-start-1"
+									>
+										{column.postgres}
+									</span>
+									<span
+										data-pf-anim=""
+										className="pf-database__type-mysql col-start-1 row-start-1"
+									>
+										{column.mysql}
+									</span>
+								</span>
+							)}
+						</li>
+					))}
+				</ul>
+			</div>
+		</div>
+	);
+}
