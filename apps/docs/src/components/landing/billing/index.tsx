@@ -56,7 +56,7 @@ export async function Billing() {
 			id="billing"
 			label="Billing"
 			title="Charge five ways with one SDK"
-			lede="Pick a model to see its server code next to your customer's screen."
+			lede="Pick a model to see the server code beside your customer's screen. Every snippet type-checks against the SDK."
 			action={{ label: "Read the quickstart", href: "/docs" }}
 			wide
 		>
