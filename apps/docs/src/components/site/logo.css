@@ -1,0 +1,51 @@
+/* Bars travel past the viewBox edge while they cycle. */
+.site-logo {
+	overflow: visible;
+}
+
+/*
+ * On hover or focus the bars leave to the right and come back in from the left, top first, each
+ * following the one above. Distances are viewBox units: 14 units is about 3px at the default
+ * 22px height.
+ */
+@keyframes site-logo-follow {
+	0% {
+		opacity: 1;
+		transform: none;
+		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	40% {
+		opacity: 0;
+		transform: translateX(14px);
+	}
+	41% {
+		opacity: 0;
+		transform: translateX(-14px);
+		animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+	}
+	100% {
+		opacity: 1;
+		transform: none;
+	}
+}
+
+.site-logo__bar--middle {
+	--site-logo-delay: 80ms;
+}
+
+.site-logo__bar--bottom {
+	--site-logo-delay: 160ms;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	a:focus-visible .site-logo__bar {
+		animation: site-logo-follow 520ms var(--site-logo-delay, 0ms) both;
+	}
+
+	/* Hover only where it can end; a tap on touch screens would replay it on every scroll. */
+	@media (hover: hover) {
+		a:hover .site-logo__bar {
+			animation: site-logo-follow 520ms var(--site-logo-delay, 0ms) both;
+		}
+	}
+}
