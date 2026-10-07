@@ -87,6 +87,9 @@ describe("resolveInstance", () => {
 		await expect(defaultAttempt).rejects.toThrowError(
 			"no instance path given; tried the default ./src/senly.ts",
 		);
+		await expect(defaultAttempt).rejects.toThrowError(
+			"e.g. `bunx @senly/studio ./src/app.ts`",
+		);
 	});
 
 	it("rejects naming an explicit path that does not exist", async () => {

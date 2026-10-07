@@ -175,6 +175,26 @@ describe("tunnel plugin", () => {
 			state: "connected",
 			url: "https://senly.myapp.dev",
 		});
+
+		const tree = plugin.endpoints?.(ctx);
+		if (!tree) throw new Error("missing tunnel endpoints");
+		const stream: unknown = await tree.events({
+			headers: new Headers({ authorization: "Bearer instance-secret" }),
+			context: {
+				secret: "instance-secret",
+				runtimeEvents: ctx.runtimeEvents,
+				options: { version: "2026-08-27" },
+			},
+		});
+		if (!(stream instanceof Response) || !stream.body) {
+			throw new Error("events endpoint did not return a stream");
+		}
+		const reader = stream.body.getReader();
+		const { value } = await reader.read();
+		await reader.cancel();
+		const frame = new TextDecoder().decode(value);
+		expect(frame).toContain("event: tunnel.connected");
+		expect(frame).toContain('"url":"https://senly.myapp.dev"');
 	});
 
 	it("no-ops outside development", async () => {

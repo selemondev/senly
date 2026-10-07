@@ -12,7 +12,7 @@ import {
 	WebhooksScreen,
 } from "./studio-screens";
 
-const COMMAND = "bunx senly-studio";
+const COMMAND = "bunx @senly/studio";
 
 const VIEWS: readonly (Omit<ShowcaseView, "render"> & {
 	Screen: ComponentType;
@@ -21,11 +21,11 @@ const VIEWS: readonly (Omit<ShowcaseView, "render"> & {
 		id: "events",
 		label: "Events",
 		description:
-			"Every change in your account, newest first, with the full payload one click away.",
+			"Lists every change in your account, newest first, with full details a click away.",
 		items: [
 			"Filter by event type",
 			"Watch live events",
-			"Inspect each payload",
+			"Open the full details",
 			"Copy event IDs",
 		],
 		alt: "Senly Studio Events view: recent events such as customer.created, invoice.paid and payment_intent.succeeded with their object, ID and time, a filter by event type and a Watch live events button.",
@@ -35,11 +35,11 @@ const VIEWS: readonly (Omit<ShowcaseView, "render"> & {
 		id: "webhooks",
 		label: "Webhooks",
 		description:
-			"Each delivery to your endpoints, what came back, and how many attempts it took.",
+			"Shows which notifications reached your app and which ones failed.",
 		items: [
 			"Filter by status and endpoint",
 			"Watch deliveries live",
-			"Read response bodies",
+			"See what your app replied",
 			"Retry failed deliveries",
 		],
 		alt: "Senly Studio Webhooks view: deliveries to your endpoints with their status (Succeeded, Retrying, Failed, Pending, Sending), response code and attempts, a status filter and a Pause live deliveries button.",
@@ -49,7 +49,7 @@ const VIEWS: readonly (Omit<ShowcaseView, "render"> & {
 		id: "usage",
 		label: "Usage",
 		description:
-			"Meters for everything you bill by use, and the events that feed them.",
+			"Lists what you bill by use and every count recorded against it.",
 		items: [
 			"Create meters",
 			"Count, sum or take the max",
@@ -62,7 +62,7 @@ const VIEWS: readonly (Omit<ShowcaseView, "render"> & {
 	{
 		id: "palette",
 		label: "Command palette",
-		description: "Get anywhere in Studio without leaving the keyboard.",
+		description: "Reaches any page or action without leaving the keyboard.",
 		items: [
 			"Search every action",
 			"Jump to any page",
@@ -84,8 +84,8 @@ export function Studio() {
 			id="studio"
 			wide
 			label="Studio"
-			title="Your billing, at a glance."
-			lede="One command opens every customer, invoice and event in your browser. Nothing to deploy."
+			title="Watch billing as it happens"
+			lede="A local devtool for every customer, subscription and invoice. Watch events live, retry webhooks, record test usage and query the database."
 			actionSlot={<CommandChip command={COMMAND} />}
 			compose={(header) => (
 				<Showcase
