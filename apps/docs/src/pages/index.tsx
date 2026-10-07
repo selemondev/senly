@@ -41,7 +41,9 @@ export default function HomePage() {
 				<Ecosystem />
 			</Band>
 			<Cli />
-			<Closing />
+			<Band tone="inverse" notch="top">
+				<Closing />
+			</Band>
 		</HomeLayout>
 	);
 }

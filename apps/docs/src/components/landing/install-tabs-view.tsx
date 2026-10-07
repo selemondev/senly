@@ -65,8 +65,9 @@ const SURFACES: Record<
 		indicator: "bg-brand",
 	},
 	light: {
-		// Light whichever theme the page is in; bun's mark follows the ink.
-		root: "max-w-xl overflow-hidden rounded-xl border border-[#1d1a17]/20 bg-[#fbf8f1] [color-scheme:light] [--color-fd-foreground:#1d1a17]",
+		// Light whichever theme the page is in; bun's mark follows the ink. Left-aligned so a short
+		// command sits right after the prompt inside a centred section.
+		root: "max-w-xl overflow-hidden rounded-xl border border-[#1d1a17]/20 bg-[#fbf8f1] text-left [color-scheme:light] [--color-fd-foreground:#1d1a17]",
 		tablist: "justify-center gap-1 border-b border-[#1d1a17]/15 px-1.5",
 		tab: "text-xs sm:text-sm",
 		selected: "text-[#1d1a17]",
