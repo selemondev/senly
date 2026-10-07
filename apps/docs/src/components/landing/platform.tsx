@@ -86,8 +86,8 @@ export function Platform() {
 				<ChapterHeader
 					id="platform"
 					label="Platform"
-					title="Skip building the rest of billing"
-					lede="Invoices, refunds, emails and access come included, and no payment is lost or counted twice."
+					title="No payment lost. None counted twice."
+					lede="Invoices, refunds, emails and access come included, so you never build the rest of billing."
 					action={{
 						label: "Set up billing",
 						href: "/docs/manual-setup#create-billing",

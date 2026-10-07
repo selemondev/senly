@@ -142,8 +142,8 @@ export async function Frameworks() {
 		<Section
 			id="frameworks"
 			label="Frameworks"
-			title="Add billing to 16 frameworks"
-			lede="Use the stack you already have. Pick yours to see the code."
+			title="Works with the stack you already chose"
+			lede="Add billing to any of 16 frameworks. Pick yours to see the code."
 			action={{ label: "Add Senly to your app", href: "/docs/cli#init" }}
 			align="center"
 			wide
