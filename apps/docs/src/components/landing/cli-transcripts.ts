@@ -3,11 +3,10 @@ export type Tone = "dim" | "green" | "yellow";
 
 export type Mark = readonly [Tone, string];
 
-/** One clack row: a coloured gutter mark, the text, and a coloured tail such as a note box's right edge. */
+/** One clack row: a coloured gutter mark and the text. */
 export interface TerminalLine {
 	mark: Mark;
 	text: string;
-	tail?: Mark;
 	/** Clack's spinner label; the spinner turns while this shows, then the row resolves. */
 	spin?: string;
 }
@@ -41,7 +40,19 @@ export interface TextPrompt {
 
 export type Prompt = ListPrompt | TextPrompt;
 
-export type TerminalEntry = TerminalLine | Prompt;
+/** Clack's note box: the title on the top border, the body inside. */
+export interface Note {
+	title: string;
+	body: readonly string[];
+}
+
+/** One row of a note box: the top border, a blank padding row, a body line (by index), or the bottom border. */
+export interface NoteRow {
+	note: Note;
+	part: "top" | "pad" | "bottom" | number;
+}
+
+export type TerminalEntry = TerminalLine | Prompt | NoteRow;
 
 /** A `cd` typed at the fresh prompt once the run is over. */
 export interface ChangeDir {
@@ -98,6 +109,44 @@ const APP = "ai-token-aggregator";
 
 export const isPrompt = (entry: TerminalEntry): entry is Prompt =>
 	"kind" in entry;
+
+export const isNote = (entry: TerminalEntry): entry is NoteRow =>
+	"note" in entry;
+
+/**
+ * Splits `text` into lines of at most `width` characters like clack's `wrapAnsi(text, width, { hard: true })`:
+ * at spaces where it can, mid-word where a word alone is too long.
+ */
+function wrap(text: string, width: number): string[] {
+	const lines: string[] = [];
+	let line = "";
+	for (const word of text.split(" ")) {
+		if (line !== "" && line.length + 1 + word.length > width) {
+			lines.push(line);
+			line = "";
+		}
+		let rest = line === "" ? word : `${line} ${word}`;
+		while (rest.length > width) {
+			lines.push(rest.slice(0, width));
+			rest = rest.slice(width);
+		}
+		line = rest;
+	}
+	lines.push(line);
+	return lines;
+}
+
+/** A note box laid out to `columns` like clack's `note`: the body wraps so the box is never wider than the terminal. */
+export function noteLayout(
+	{ title, body }: Note,
+	columns: number,
+): { inner: number; body: string[][] } {
+	const lines = body.map((line) => wrap(line, Math.max(1, columns - 6)));
+	// Clack's inner width: the widest line or the title, plus two spaces before the right edge.
+	const inner =
+		Math.max(title.length, ...lines.flat().map((line) => line.length)) + 2;
+	return { inner, body: lines };
+}
 
 const promptMs = (prompt: Prompt): number =>
 	PROMPT_OPEN_MS +
@@ -174,7 +223,7 @@ function transcript(
 		shows.push(at);
 		if (isPrompt(entry)) {
 			at += promptMs(entry);
-		} else if (entry.spin !== undefined) {
+		} else if (!isNote(entry) && entry.spin !== undefined) {
 			at += SPIN_MS;
 		}
 		settles.push(at);
@@ -267,9 +316,9 @@ const select = (
 	maxItems?: number,
 ) => prompt("select", message, options, [pick], maxItems);
 
-/** A line create-hono prints itself while init runs it, outside clack's gutter. */
+/** A line create-hono prints itself while init runs it, outside clack's gutter. U+2713, not the emoji-prone U+2714. */
 const created = (text: string): TerminalLine => ({
-	mark: ["green", "✔"],
+	mark: ["green", "✓"],
 	text: ` ${text}`,
 });
 
@@ -292,22 +341,15 @@ const NEW_APP_FRAMEWORKS = [
 	"Deno",
 ];
 
-/** Clack's note box: the title on the top border, the body padded inside. */
-function note(title: string, body: readonly string[]): TerminalLine[] {
-	const width = Math.max(title.length + 1, ...body.map((row) => row.length));
-	const row = (text: string): TerminalLine => ({
-		...info(`${text.padEnd(width)}  `),
-		tail: ["dim", "│"],
-	});
+/** Clack's note box, one entry per row so the rows print one after another like the other lines. */
+function note(title: string, body: readonly string[]): NoteRow[] {
+	const box: Note = { title, body };
 	return [
-		{
-			...step(`${title} `),
-			tail: ["dim", `${"─".repeat(width + 1 - title.length)}╮`],
-		},
-		row(""),
-		...body.map(row),
-		row(""),
-		{ mark: ["dim", `├${"─".repeat(width + 4)}╯`], text: "" },
+		{ note: box, part: "top" },
+		{ note: box, part: "pad" },
+		...body.map((_, at): NoteRow => ({ note: box, part: at })),
+		{ note: box, part: "pad" },
+		{ note: box, part: "bottom" },
 	];
 }
 
