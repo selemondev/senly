@@ -312,11 +312,14 @@ const SIZER_IDS = TRANSCRIPT_IDS.filter((id) => id !== "init");
  */
 function CliTerminal({
 	id,
+	replay,
 	playing,
 	commands,
 	colors,
 }: {
 	id: TranscriptId;
+	/** Changes when the open row is picked again; the run restarts from the top. */
+	replay: number;
 	playing: boolean;
 	commands: Commands;
 	colors: TerminalColors;
@@ -326,23 +329,34 @@ function CliTerminal({
 	const clock = useRef(0);
 	const [ms, setMs] = useState(0);
 	const [leavingMs, setLeavingMs] = useState(0);
-	const { shown, leaving, phase, reduced } = useSwap(id, (a, b) => a === b, {
-		mustHide: () => {
-			const panel = panelRef.current;
-			return panel !== null && (panel.scrollLeft > 0 || panel.scrollTop > 0);
+	// A replay swaps the run for itself, so it restarts like a swap to another run.
+	const {
+		shown: showing,
+		leaving,
+		phase,
+		reduced,
+	} = useSwap(
+		{ id, replay },
+		(a, b) => a.id === b.id && a.replay === b.replay,
+		{
+			mustHide: () => {
+				const panel = panelRef.current;
+				return panel !== null && (panel.scrollLeft > 0 || panel.scrollTop > 0);
+			},
+			// The clock restarts in the same render as the swap, so the new run never shows the old run's time.
+			onSwap: () => {
+				setLeavingMs(ms);
+				setMs(0);
+				clock.current = 0;
+				if (contentRef.current) contentRef.current.style.minHeight = "";
+				if (panelRef.current) {
+					panelRef.current.scrollLeft = 0;
+					panelRef.current.scrollTop = 0;
+				}
+			},
 		},
-		// The clock restarts in the same render as the swap, so the new run never shows the old run's time.
-		onSwap: () => {
-			setLeavingMs(ms);
-			setMs(0);
-			clock.current = 0;
-			if (contentRef.current) contentRef.current.style.minHeight = "";
-			if (panelRef.current) {
-				panelRef.current.scrollLeft = 0;
-				panelRef.current.scrollTop = 0;
-			}
-		},
-	});
+	);
+	const shown = showing.id;
 	const now = reduced ? Infinity : ms;
 	const { cwd, cd, end } = TRANSCRIPTS[shown];
 	// Built once, not on every tick of the replay clock.
@@ -374,7 +388,7 @@ function CliTerminal({
 		};
 		frame = requestAnimationFrame(tick);
 		return () => cancelAnimationFrame(frame);
-	}, [playing, reduced, shown, end]);
+	}, [playing, reduced, showing, end]);
 
 	// Follows the newest line while the run plays; once it stops changing the visitor can scroll back.
 	useLayoutEffect(() => {
@@ -385,7 +399,7 @@ function CliTerminal({
 		// fills them, so the content keeps the tallest height it has reached.
 		content.style.minHeight = `${content.offsetHeight}px`;
 		panel.scrollTop = panel.scrollHeight;
-	}, [shown, now]);
+	}, [showing, now]);
 
 	return (
 		<div
@@ -426,8 +440,8 @@ function CliTerminal({
 								className="code-leaving [grid-area:1/1] px-5"
 							>
 								<Run
-									id={leaving}
-									tokens={commands[leaving]}
+									id={leaving.id}
+									tokens={commands[leaving.id]}
 									colors={colors}
 									now={leavingMs}
 								/>
@@ -438,7 +452,7 @@ function CliTerminal({
 							className="code-swap [grid-area:1/1] px-5"
 						>
 							<Run
-								key={shown}
+								key={`${shown}-${showing.replay}`}
 								id={shown}
 								tokens={commands[shown]}
 								colors={colors}
@@ -471,9 +485,10 @@ export function CliShowcase({
 			views={views}
 			// Pinned to the top, not centred, so the window stays still while the rows open and close.
 			stageClassName="lg:mt-52 lg:self-start"
-			stage={(index, playing) => (
+			stage={(index, playing, replay) => (
 				<CliTerminal
 					id={views[index]?.id ?? "init"}
+					replay={replay}
 					playing={playing}
 					commands={commands}
 					colors={colors}
