@@ -23,12 +23,12 @@ export function Hero() {
 							id="hero-title"
 							className="font-display text-[2.375rem] leading-[1.05] font-semibold tracking-[-0.035em] text-balance text-fd-foreground sm:text-[3.5rem] lg:text-[4rem] xl:text-[4.5rem]"
 						>
-							<span className="sm:block">Billing infrastructure</span>{" "}
-							<span className="sm:block">for mobile money.</span>
+							<span className="sm:block">The billing framework</span>{" "}
+							<span className="sm:block">for mobile money</span>
 						</h1>
 						<p className="max-w-[36rem] text-base leading-relaxed text-pretty text-fd-muted-foreground sm:text-lg">
-							Accept payments, run subscriptions and bill for usage, from your
-							first transaction to your millionth.
+							Senly runs inside your TypeScript app and stores every payment,
+							subscription and invoice in your own database.
 						</p>
 					</div>
 					<div className="flex flex-wrap items-center justify-center gap-3">

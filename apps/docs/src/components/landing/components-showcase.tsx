@@ -584,7 +584,7 @@ const VIEWS: readonly ShowcaseView[] = [
 		id: "checkout",
 		label: "Checkout",
 		description:
-			"A two-pane checkout: an order summary beside a form that takes an email and phone number, waits for approval and confirms the payment.",
+			"Takes an email and phone number beside the order summary, waits while the customer approves the prompt, then confirms the payment.",
 		items: ["<Checkout />"],
 		cardClassName: "w-[min(50rem,100%)]",
 		ms: CHECKOUT_LOOP_MS,
@@ -594,7 +594,7 @@ const VIEWS: readonly ShowcaseView[] = [
 		id: "pricing",
 		label: "Pricing table",
 		description:
-			"Your plans side by side, with a monthly or yearly switch and one button to start.",
+			"Shows your plans side by side, with a monthly or yearly switch and one button to subscribe.",
 		items: ["<PricingTable />"],
 		cardClassName: "w-full lg:w-[min(50rem,96%)]",
 		render: () => (
@@ -613,7 +613,7 @@ const VIEWS: readonly ShowcaseView[] = [
 		id: "portal",
 		label: "Customer portal",
 		description:
-			"Customers change their plan, update how they pay and find past invoices on their own.",
+			"Lets customers change their plan, update how they pay and find past invoices.",
 		items: ["<CustomerPortal />"],
 		cardClassName: "w-[min(56.25rem,100%)] lg:w-[88%]",
 		render: (open) => <PortalDemo open={open} />,
@@ -622,7 +622,7 @@ const VIEWS: readonly ShowcaseView[] = [
 		id: "invoices",
 		label: "Invoices",
 		description:
-			"Clear invoices your customers can read, pay and download, plus a list of every one.",
+			"Shows one invoice to read, pay or download as a PDF, and a list of every invoice.",
 		items: ["<InvoiceDetail />", "<InvoiceList />"],
 		cardClassName: "w-[min(36rem,100%)]",
 		render: () => (
@@ -650,7 +650,7 @@ const VIEWS: readonly ShowcaseView[] = [
 		id: "usage",
 		label: "Usage",
 		description:
-			"Meters and charts that show customers what they used and what is left this period.",
+			"Shows customers what they used this period and what is left, in meters and a chart.",
 		items: ["<UsageMeters />", "<UsageChart />"],
 		cardClassName: "w-[min(36rem,100%)] lg:w-[min(48rem,96%)]",
 		render: () => (
@@ -673,8 +673,8 @@ export function ComponentsShowcase() {
 			id="components"
 			wide
 			label="Components"
-			title="Billing screens, ready to drop in"
-			lede="Drop-in React components for checkout, pricing, the customer portal, invoices and usage. They pick up your brand and work in light and dark."
+			title="Add billing screens to React apps"
+			lede="Import each screen below from @senly/react. Theme it with CSS variables, in light and dark mode."
 			action={{ label: "Read the quickstart", href: "/docs" }}
 			compose={(header) => (
 				<Showcase

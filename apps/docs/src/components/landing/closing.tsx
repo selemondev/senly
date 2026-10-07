@@ -24,7 +24,7 @@ export function Closing() {
 			<div className="relative mx-auto flex max-w-3xl flex-col items-center gap-10 py-20 text-center sm:py-28 lg:py-32">
 				<div className="flex flex-col items-center gap-4">
 					<p className="font-mono text-xs tracking-[0.14em] text-brand-text uppercase">
-						Open source billing for mobile money
+						Open-source billing for mobile money
 					</p>
 					<h2
 						id="get-started-title"
@@ -33,9 +33,9 @@ export function Closing() {
 						Billing in 5 minutes.
 					</h2>
 					<p className="max-w-[36rem] text-base leading-relaxed text-balance text-fd-muted-foreground md:text-lg">
-						One command adds checkout, subscriptions, invoices and usage billing
-						to your app. Every record lives in your database, and there&apos;s
-						no cut of your revenue.
+						The command below sets up checkout, subscriptions and invoices.
+						Every record stays in your database. Senly takes no cut of your
+						revenue.
 					</p>
 				</div>
 				<div className="flex flex-wrap items-center justify-center gap-3">

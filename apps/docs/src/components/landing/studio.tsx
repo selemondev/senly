@@ -21,7 +21,7 @@ const VIEWS: readonly (Omit<ShowcaseView, "render"> & {
 		id: "events",
 		label: "Events",
 		description:
-			"Every change in your account, newest first, with the full payload one click away.",
+			"Lists every change, newest first, with the full payload one click away.",
 		items: [
 			"Filter by event type",
 			"Watch live events",
@@ -35,7 +35,7 @@ const VIEWS: readonly (Omit<ShowcaseView, "render"> & {
 		id: "webhooks",
 		label: "Webhooks",
 		description:
-			"Each delivery to your endpoints, what came back, and how many attempts it took.",
+			"Shows each delivery to your endpoints with its response code and attempt count.",
 		items: [
 			"Filter by status and endpoint",
 			"Watch deliveries live",
@@ -48,8 +48,7 @@ const VIEWS: readonly (Omit<ShowcaseView, "render"> & {
 	{
 		id: "usage",
 		label: "Usage",
-		description:
-			"Meters for everything you bill by use, and the events that feed them.",
+		description: "Lists the meters you bill by and the events that feed them.",
 		items: [
 			"Create meters",
 			"Count, sum or take the max",
@@ -62,7 +61,7 @@ const VIEWS: readonly (Omit<ShowcaseView, "render"> & {
 	{
 		id: "palette",
 		label: "Command palette",
-		description: "Get anywhere in Studio without leaving the keyboard.",
+		description: "Reaches any page or action without leaving the keyboard.",
 		items: [
 			"Search every action",
 			"Jump to any page",
@@ -84,7 +83,7 @@ export function Studio() {
 			id="studio"
 			wide
 			label="Studio"
-			title="Your billing, at a glance."
+			title="Watch billing as it happens"
 			lede="One command opens every customer, invoice and event in your browser. Nothing to deploy."
 			actionSlot={<CommandChip command={COMMAND} />}
 			compose={(header) => (
