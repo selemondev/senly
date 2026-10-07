@@ -68,8 +68,9 @@ const SURFACES: Record<
 		tab: "text-sm",
 		selected: "text-white",
 		idle: "text-white/60 hover:text-white",
+		// One centred block as wide as the longest command, so the prompt and copy button hold still.
 		panel:
-			"justify-center gap-2 pt-5 text-base sm:gap-3 sm:pt-6 sm:text-xl lg:text-2xl",
+			"mx-auto w-fit max-w-full gap-2 pt-5 text-base sm:gap-3 sm:pt-6 sm:text-xl lg:text-2xl",
 		prompt: "text-white/60",
 		// A long command scrolls inside its own line instead of widening the page.
 		code: "overflow-x-auto py-1 text-white",
@@ -221,6 +222,18 @@ export function InstallTabsView({
 					$
 				</span>
 				<code className={cn("grid min-w-0", styles.code)}>
+					{surface === "terminal"
+						? PACKAGE_MANAGERS.map((item) => (
+								<span
+									key={item}
+									aria-hidden="true"
+									className={cn("invisible [grid-area:1/1]", styles.line)}
+								>
+									<Command command={commands[item]} />
+									{cursor}
+								</span>
+							))
+						: null}
 					{leaving ? (
 						<span
 							aria-hidden="true"
