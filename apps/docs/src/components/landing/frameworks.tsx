@@ -143,7 +143,7 @@ export async function Frameworks() {
 			id="frameworks"
 			label="Frameworks"
 			title="Mount billing in 16 frameworks"
-			lede="The CLI detects your framework and writes its route. Pick one to see the code."
+			lede="The CLI detects your framework and mounts one handler at /api/billing. Pick one to see the code."
 			action={{ label: "Read the quickstart", href: "/docs" }}
 			align="center"
 			wide

@@ -88,7 +88,7 @@ export async function Cli() {
 			wide
 			label="CLI"
 			title="Set up billing in one command"
-			lede="Then migrate your database, check your setup and watch payments arrive while you build."
+			lede="Seven more commands migrate your database, check your setup and stream payments while you build."
 			actionSlot={<CommandChip command={COMMAND} />}
 			compose={(header) => (
 				<CliShowcase
