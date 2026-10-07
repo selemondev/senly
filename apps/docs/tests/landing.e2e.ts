@@ -4,12 +4,13 @@ import { expect } from "e2e";
 test("every landing chapter renders", async ({ app, screen }) => {
 	await app.open("/");
 	for (const title of [
-		"Charge any way you like",
-		"Everything around billing, already built",
-		"Your billing, at a glance.",
-		"Works with your favourite frameworks",
+		"Charge five ways with one SDK",
+		"No payment lost. None counted twice.",
+		"Keep your revenue, your data and your code",
+		"Watch billing as it happens",
+		"Works with the stack you already chose",
 		"Extend Senly in one line",
-		"Send with the provider you already use",
+		"Keep your email provider",
 	]) {
 		await expect(screen.getByRole("heading", title)).toBeAttached();
 	}

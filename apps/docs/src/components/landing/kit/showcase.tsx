@@ -16,34 +16,56 @@ import { usePlayback } from "./use-playback";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
-export interface ShowcaseView {
+/** A row in the list. */
+export interface ShowcaseItem {
 	id: string;
 	label: string;
 	description: string;
 	items: readonly string[];
 	/** Announces the stage as a single picture; omit when the view holds live, interactive UI. */
 	alt?: string;
-	/** Extra classes for this view's card on the stage, e.g. a wider width. */
-	cardClassName?: string;
 	/** How long autoplay stays on this view, so a scripted demo can finish its loop; defaults to `rowMs`. */
 	ms?: number;
-	/** `playing` is true while the stage's autoplay clock runs, so a scripted demo can pause and resume with it. */
+}
+
+/** A row with its own card on the stage. */
+export interface ShowcaseView extends ShowcaseItem {
+	/** Extra classes for this view's card on the stage, e.g. a wider width. */
+	cardClassName?: string;
+	/** `playing` is true while the stage is on screen and motion is allowed; hover and focus do not pause it. */
 	render: (open: boolean, playing: boolean) => ReactNode;
 }
 
-export interface ShowcaseProps {
+interface ShowcaseBaseProps {
 	header: ReactNode;
-	views: readonly ShowcaseView[];
 	rowMs?: number;
 	/** Size and edge fade of the stage beside the list. */
 	stageClassName?: string;
-	/** Classes for every card on the stage. */
-	cardClassName?: string;
-	/** Classes for the cards around the open one. */
-	neighbourClassName?: string;
 	/** Column split between the list and the stage at lg. */
 	columnsClassName?: string;
 }
+
+export type ShowcaseProps = ShowcaseBaseProps &
+	(
+		| {
+				views: readonly ShowcaseView[];
+				stage?: undefined;
+				/** Classes for every card on the stage. */
+				cardClassName?: string;
+				/** Classes for the cards around the open one. */
+				neighbourClassName?: string;
+		  }
+		| {
+				views: readonly ShowcaseItem[];
+				/**
+				 * One screen for every row that swaps its own contents, in place of the stacked cards. `replay`
+				 * counts picks of the already open row; the screen restarts its demo when it changes.
+				 */
+				stage: (index: number, playing: boolean, replay: number) => ReactNode;
+				cardClassName?: undefined;
+				neighbourClassName?: undefined;
+		  }
+	);
 
 /** Stage position by distance from the open view: open, next, previous, then below and above. */
 function slot(offset: number, count: number) {
@@ -55,15 +77,41 @@ function slot(offset: number, count: number) {
 	return { x: "0%", y: "106%", opacity: 0 };
 }
 
-export function Showcase({
-	header,
-	views,
-	rowMs = 6000,
-	stageClassName,
-	cardClassName,
-	neighbourClassName,
-	columnsClassName = "lg:grid-cols-[minmax(0,35fr)_minmax(0,65fr)]",
-}: ShowcaseProps) {
+function PanelBody({ item, hidden }: { item: ShowcaseItem; hidden: boolean }) {
+	return (
+		<div
+			aria-hidden={hidden || undefined}
+			inert={hidden}
+			className={cn("[grid-area:1/1]", hidden && "invisible")}
+		>
+			<p className="text-[13px] text-pretty text-fd-muted-foreground">
+				{item.description}
+			</p>
+			<ul className="mt-3 font-mono text-xs">
+				{item.items.map((entry, entryIndex) => (
+					<li
+						key={entry}
+						className={cn(
+							"py-1.5",
+							entryIndex === 0 ? "text-brand-text" : "text-fd-foreground",
+						)}
+					>
+						{entry}
+					</li>
+				))}
+			</ul>
+		</div>
+	);
+}
+
+export function Showcase(props: ShowcaseProps) {
+	const {
+		header,
+		views,
+		rowMs = 6000,
+		stageClassName,
+		columnsClassName = "lg:grid-cols-[minmax(0,35fr)_minmax(0,65fr)]",
+	} = props;
 	const baseId = useId();
 	const rootRef = useRef<HTMLDivElement>(null);
 	const barRef = useRef<HTMLSpanElement>(null);
@@ -71,13 +119,16 @@ export function Showcase({
 	const elapsed = useRef(0);
 	const [index, setIndex] = useState(0);
 	const [stopped, setStopped] = useState(false);
+	// Picking the open row again replays a stage's demo from the start; the stacked cards have nothing to replay.
+	const [replay, setReplay] = useState(0);
+	const replayable = props.stage !== undefined;
 	const [hovered, setHovered] = useState(false);
 	const [focused, setFocused] = useState(false);
 	const { active, reduced } = usePlayback(rootRef);
 	const autoplay = !stopped && !reduced;
 	const playing = autoplay && active && !hovered && !focused;
-	// Demos keep time with the autoplay clock; once a visitor picks a row there is no clock, so they run while on screen.
-	const demoPlaying = playing || (stopped && active && !reduced);
+	// Hover, focus and a manual pick pause only the row clock; the demo runs whenever it is on screen.
+	const demoPlaying = active && !reduced;
 	const view = views[index] ?? views[0]!;
 	const viewMs = view.ms ?? rowMs;
 
@@ -108,7 +159,8 @@ export function Showcase({
 
 	function select(next: number) {
 		setStopped(true);
-		setIndex(next);
+		if (next === index && replayable) setReplay((count) => count + 1);
+		else setIndex(next);
 	}
 
 	function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -149,7 +201,12 @@ export function Showcase({
 			onPointerLeave={() => setHovered(false)}
 			onFocus={() => setFocused(true)}
 			onBlur={onBlur}
-			className={cn("grid gap-10 lg:gap-12", columnsClassName)}
+			// Autoplay swaps rows and stage lines on its own; with anchoring on, the browser follows those
+			// changes by scrolling the page out from under the reader.
+			className={cn(
+				"grid gap-10 [overflow-anchor:none] lg:gap-12",
+				columnsClassName,
+			)}
 		>
 			<div className="flex min-w-0 flex-col">
 				{header}
@@ -159,6 +216,7 @@ export function Showcase({
 				>
 					{views.map((item, itemIndex) => {
 						const open = itemIndex === index;
+						const replays = open && replayable;
 						const buttonId = `${baseId}-${item.id}-button`;
 						const panelId = `${baseId}-${item.id}-panel`;
 						return (
@@ -172,7 +230,7 @@ export function Showcase({
 										type="button"
 										aria-expanded={open}
 										aria-controls={panelId}
-										aria-disabled={open || undefined}
+										aria-disabled={(open && !replayable) || undefined}
 										onClick={() => select(itemIndex)}
 										className="group flex min-h-14 w-full items-center gap-4 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-brand"
 									>
@@ -194,6 +252,9 @@ export function Showcase({
 											)}
 										>
 											{item.label}
+											{replays ? (
+												<span className="sr-only"> (replay)</span>
+											) : null}
 										</span>
 										<svg
 											aria-hidden="true"
@@ -223,25 +284,16 @@ export function Showcase({
 									)}
 								>
 									<div className="min-h-0 overflow-hidden">
-										<div className="pb-5 pl-7">
-											<p className="text-[13px] text-pretty text-fd-muted-foreground">
-												{item.description}
-											</p>
-											<ul className="mt-3 font-mono text-xs">
-												{item.items.map((entry, entryIndex) => (
-													<li
-														key={entry}
-														className={cn(
-															"py-1.5",
-															entryIndex === 0
-																? "text-brand-text"
-																: "text-fd-foreground",
-														)}
-													>
-														{entry}
-													</li>
-												))}
-											</ul>
+										{/* Every row's text shares the cell, invisible but for this row's, so the open panel is
+										    as tall as the tallest one and the section keeps its height when the row changes. */}
+										<div className="grid pb-5 pl-7">
+											{views.map((other) => (
+												<PanelBody
+													key={other.id}
+													item={other}
+													hidden={other.id !== item.id}
+												/>
+											))}
 										</div>
 									</div>
 								</div>
@@ -267,40 +319,44 @@ export function Showcase({
 				role={pictured ? "img" : undefined}
 				aria-label={view.alt}
 				className={cn(
-					"relative grid min-w-0 place-items-center overflow-hidden",
+					"relative min-w-0",
+					props.stage === undefined &&
+						"grid place-items-center overflow-hidden",
 					stageClassName,
 				)}
 			>
-				{views.map((item, itemIndex) => {
-					const offset = (itemIndex - index + views.length) % views.length;
-					const open = offset === 0;
-					return (
-						<motion.div
-							key={item.id}
-							inert={!pictured && !open}
-							aria-hidden={!pictured && !open ? true : undefined}
-							className={cn(
-								"col-start-1 row-start-1",
-								cardClassName,
-								item.cardClassName,
-								open ? "z-20" : cn("z-10", neighbourClassName),
-							)}
-							initial={false}
-							animate={slot(offset, views.length)}
-							transition={
-								reduced
-									? { duration: 0 }
-									: {
-											duration: 0.7,
-											ease: EASE,
-											opacity: { duration: 0.45, ease: EASE },
-										}
-							}
-						>
-							{item.render(open, demoPlaying)}
-						</motion.div>
-					);
-				})}
+				{props.stage === undefined
+					? props.views.map((item, itemIndex) => {
+							const offset = (itemIndex - index + views.length) % views.length;
+							const open = offset === 0;
+							return (
+								<motion.div
+									key={item.id}
+									inert={!pictured && !open}
+									aria-hidden={!pictured && !open ? true : undefined}
+									className={cn(
+										"col-start-1 row-start-1",
+										props.cardClassName,
+										item.cardClassName,
+										open ? "z-20" : cn("z-10", props.neighbourClassName),
+									)}
+									initial={false}
+									animate={slot(offset, views.length)}
+									transition={
+										reduced
+											? { duration: 0 }
+											: {
+													duration: 0.7,
+													ease: EASE,
+													opacity: { duration: 0.45, ease: EASE },
+												}
+									}
+								>
+									{item.render(open, demoPlaying)}
+								</motion.div>
+							);
+						})
+					: props.stage(index, demoPlaying, replay)}
 			</div>
 		</div>
 	);

@@ -1,7 +1,9 @@
 import { createHomeLayout } from "fumapress/layouts/home";
 
 import { Billing } from "@/components/landing/billing";
+import { Cli } from "@/components/landing/cli";
 import { Closing } from "@/components/landing/closing";
+import { Compare } from "@/components/landing/compare";
 import { ComponentsShowcase } from "@/components/landing/components-showcase";
 import { Ecosystem } from "@/components/landing/ecosystem";
 import { Frameworks } from "@/components/landing/frameworks";
@@ -33,13 +35,17 @@ export default function HomePage() {
 			<ComponentsShowcase />
 			<Band tone="inverse" notch="both">
 				<Platform />
+				<Compare />
 			</Band>
 			<Studio />
-			<Band tone="inverse" notch="top">
+			<Band tone="inverse" notch="both">
 				<Frameworks />
 				<Ecosystem />
 			</Band>
-			<Closing />
+			<Cli />
+			<Band tone="inverse" notch="top">
+				<Closing />
+			</Band>
 		</HomeLayout>
 	);
 }
