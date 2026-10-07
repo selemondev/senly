@@ -142,8 +142,8 @@ export async function Frameworks() {
 		<Section
 			id="frameworks"
 			label="Frameworks"
-			title="Works with your favourite frameworks"
-			lede="Add billing to the stack you already use. Pick yours to see the full setup."
+			title="Mount billing in 16 frameworks"
+			lede="The CLI detects your framework and writes its route. Pick one to see the code."
 			action={{ label: "Read the quickstart", href: "/docs" }}
 			align="center"
 			wide

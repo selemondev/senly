@@ -9,28 +9,30 @@ const MODELS = [
 		label: "One-time",
 		file: "one-time.ts",
 		code: snippets.oneTime,
-		summary: "Sell anything once. The order unlocks the moment payment clears.",
+		summary: "Charge once. Senly grants access the moment the payment clears.",
 	},
 	{
 		id: "subscriptions",
 		label: "Subscriptions",
 		file: "subscriptions.ts",
 		code: snippets.subscriptions,
-		summary: "Monthly or yearly plans that renew on their own.",
+		summary:
+			"Bill monthly or yearly. A cancelled plan stays on until the paid period ends.",
 	},
 	{
 		id: "usage",
 		label: "Usage",
 		file: "usage.ts",
 		code: snippets.usage,
-		summary: "Count every call and bill for exactly what was used.",
+		summary: "Meter every call. The next invoice bills exactly what was used.",
 	},
 	{
 		id: "seats",
 		label: "Seats",
 		file: "seats.ts",
 		code: snippets.seats,
-		summary: "Charge per seat. The bill follows the team as it grows.",
+		summary:
+			"Charge per seat. Add a member and the next invoice bills one more.",
 	},
 	{
 		id: "agents",
@@ -38,7 +40,7 @@ const MODELS = [
 		file: "agents.ts",
 		code: snippets.agents,
 		summary:
-			"Let agents do the busywork, bill every step they take, and approve what they spend.",
+			"Bill every token and search. Agents spend within your limit, once a person approves.",
 	},
 ] as const;
 
@@ -53,8 +55,8 @@ export async function Billing() {
 		<Section
 			id="billing"
 			label="Billing"
-			title="Charge any way you like"
-			lede="One-time sales, subscriptions, usage, seats and AI agents. Each takes a few lines of code, and your customer sees the result straight away."
+			title="Charge five ways with one SDK"
+			lede="Pick a model to see its server code next to your customer's screen."
 			action={{ label: "Read the quickstart", href: "/docs" }}
 			wide
 		>

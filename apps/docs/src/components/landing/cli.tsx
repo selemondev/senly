@@ -13,9 +13,9 @@ const VIEWS: readonly (ShowcaseItem & { id: TranscriptId })[] = (
 			id: "init",
 			label: "init",
 			description:
-				"Starts a new app or adds billing to yours: the billing file, the route, and the keys in .env.",
+				"Starts a new app or adds billing to yours: the billing file, the route and the keys in .env.",
 			items: [
-				"Starts new apps with the framework's own scaffolder",
+				"Scaffolds a new app in an empty folder",
 				"Asks only what it can't detect",
 				"Shows every change before writing",
 				"Installs packages and runs the migration",
@@ -28,7 +28,7 @@ const VIEWS: readonly (ShowcaseItem & { id: TranscriptId })[] = (
 				"Compares your billing schema with the database and applies the difference.",
 			items: [
 				"Plans every change by table",
-				"Preview with --dry-run",
+				"Previews with --dry-run",
 				"Asks before it changes anything",
 				"Holds back changes that lose data",
 			],
@@ -38,9 +38,9 @@ const VIEWS: readonly (ShowcaseItem & { id: TranscriptId })[] = (
 			label: "doctor",
 			description: "Checks your setup and says how to fix what's wrong.",
 			items: [
-				"Eight checks in one run",
-				"A fix for every problem",
-				"Fails the run when a check fails",
+				"Runs nine checks in one pass",
+				"Prints the fix for each problem",
+				"Exits 1 when a check fails",
 				"--json for CI",
 			],
 		},
@@ -50,9 +50,9 @@ const VIEWS: readonly (ShowcaseItem & { id: TranscriptId })[] = (
 			description: "Streams your local app's payment events as they happen.",
 			items: [
 				"Prints your callback URL",
-				"One line per payment event",
-				"Reference and latency for each",
-				"Stop with Ctrl+C",
+				"Logs one line per payment event",
+				"Shows reference and latency",
+				"Stops on Ctrl+C",
 			],
 		},
 		{
@@ -61,10 +61,10 @@ const VIEWS: readonly (ShowcaseItem & { id: TranscriptId })[] = (
 			description:
 				"Hands a billing task to your coding agent, with your setup as context.",
 			items: [
-				"Claude Code, Codex, Cursor and more",
+				"Runs Claude Code, Codex, Cursor, Gemini or Copilot",
 				"Sends the Senly rules with the task",
-				"Lists what changed",
-				"Runs doctor and your type check after",
+				"Shows the git diff",
+				"Then runs doctor and your type check",
 			],
 		},
 	] satisfies (Omit<ShowcaseItem, "ms"> & { id: TranscriptId })[]
@@ -87,8 +87,8 @@ export async function Cli() {
 			id="cli"
 			wide
 			label="CLI"
-			title="Billing, from your terminal."
-			lede="One command adds Senly to your app. The rest migrate your database, check your setup and stream payments while you build."
+			title="Set up billing in one command"
+			lede="Then migrate your database, check your setup and watch payments arrive while you build."
 			actionSlot={<CommandChip command={COMMAND} />}
 			compose={(header) => (
 				<CliShowcase
