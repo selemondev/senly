@@ -7,7 +7,6 @@ import {
 	useRef,
 	useState,
 	type KeyboardEvent,
-	type ReactNode,
 } from "react";
 
 import {
@@ -27,8 +26,8 @@ export interface InstallCommand {
 	tokens: readonly CommandToken[];
 }
 
-/** `card` sits on the page; `terminal` is a large bare prompt on an always-dark surface. */
-export type InstallSurface = "card" | "terminal";
+/** `card` sits on the page; `light` is a centred, always-light prompt over the closing photo. */
+export type InstallSurface = "card" | "light";
 
 const SURFACES: Record<
 	InstallSurface,
@@ -45,6 +44,8 @@ const SURFACES: Record<
 		copy: string;
 		copied: string;
 		failed: string;
+		focus: string;
+		indicator: string;
 	}
 > = {
 	card: {
@@ -60,29 +61,33 @@ const SURFACES: Record<
 		copy: "text-fd-muted-foreground hover:bg-fd-accent hover:text-fd-foreground",
 		copied: "text-brand-text",
 		failed: "text-[var(--senly-color-destructive-subtle-foreground)]",
+		focus: "focus-visible:outline-brand",
+		indicator: "bg-brand",
 	},
-	terminal: {
-		// The page foreground (bun's mark) turns white here, whichever theme the page is in.
-		root: "max-w-2xl [color-scheme:dark] [--color-fd-foreground:#fff]",
-		tablist: "justify-center gap-1 border-b border-white/10",
-		tab: "text-sm",
-		selected: "text-white",
-		idle: "text-white/60 hover:text-white",
+	light: {
+		// Light whichever theme the page is in; bun's mark follows the ink.
+		root: "max-w-xl overflow-hidden rounded-xl border border-[#1d1a17]/20 bg-[#fbf8f1] [color-scheme:light] [--color-fd-foreground:#1d1a17]",
+		tablist: "justify-center gap-1 border-b border-[#1d1a17]/15 px-1.5",
+		tab: "text-xs sm:text-sm",
+		selected: "text-[#1d1a17]",
+		idle: "text-[#5e5850] hover:text-[#1d1a17]",
 		// One centred block as wide as the longest command, so the prompt and copy button hold still.
 		panel:
-			"mx-auto w-fit max-w-full gap-2 pt-5 text-base sm:gap-3 sm:pt-6 sm:text-xl lg:text-2xl",
-		prompt: "text-white/60",
+			"mx-auto w-fit max-w-full gap-2 py-1 pr-1 pl-4 text-sm sm:gap-3 sm:text-base",
+		prompt: "text-[#6b645c]",
 		// A long command scrolls inside its own line instead of widening the page.
-		code: "overflow-x-auto py-1 text-white",
+		code: "overflow-x-auto py-1 text-[#1d1a17]",
 		line: "whitespace-pre",
-		copy: "text-white/60 hover:bg-white/10 hover:text-white",
-		copied: "text-brand",
-		failed: "text-[#f97583]",
+		copy: "text-[#5e5850] hover:bg-[#1d1a17]/[0.06] hover:text-[#1d1a17]",
+		copied: "text-[#b23a1a]",
+		failed: "text-[#b31d28]",
+		focus: "focus-visible:outline-[#1d1a17]",
+		indicator: "bg-[#c0301f]",
 	},
 };
 
 function Command({ command }: { command: InstallCommand }) {
-	// light-dark() follows the surface's color-scheme, so a dark surface gets the dark theme's colours.
+	// light-dark() follows the surface's color-scheme, so each surface gets its theme's colours.
 	return command.tokens.map((token, at) => (
 		<span
 			key={at}
@@ -97,12 +102,10 @@ export function InstallTabsView({
 	className,
 	commands,
 	surface = "card",
-	cursor,
 }: {
 	className?: string;
 	commands: Record<PackageManager, InstallCommand>;
 	surface?: InstallSurface;
-	cursor?: ReactNode;
 }) {
 	const styles = SURFACES[surface];
 	const baseId = useId();
@@ -196,7 +199,8 @@ export function InstallTabsView({
 							tabIndex={selected ? 0 : -1}
 							onClick={() => setManager(item)}
 							className={cn(
-								"relative inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 px-2.5 font-mono transition-colors focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-brand",
+								"relative inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 px-2.5 font-mono transition-colors focus-visible:outline-2 focus-visible:-outline-offset-4",
+								styles.focus,
 								styles.tab,
 								selected ? styles.selected : styles.idle,
 							)}
@@ -209,7 +213,10 @@ export function InstallTabsView({
 				<span
 					ref={indicatorRef}
 					aria-hidden="true"
-					className="code-window__indicator absolute -bottom-px left-0 h-px bg-brand"
+					className={cn(
+						"code-window__indicator absolute -bottom-px left-0 h-px",
+						styles.indicator,
+					)}
 				/>
 			</div>
 			<div
@@ -222,7 +229,7 @@ export function InstallTabsView({
 					$
 				</span>
 				<code className={cn("grid min-w-0", styles.code)}>
-					{surface === "terminal"
+					{surface === "light"
 						? PACKAGE_MANAGERS.map((item) => (
 								<span
 									key={item}
@@ -230,7 +237,6 @@ export function InstallTabsView({
 									className={cn("invisible [grid-area:1/1]", styles.line)}
 								>
 									<Command command={commands[item]} />
-									{cursor}
 								</span>
 							))
 						: null}
@@ -247,7 +253,6 @@ export function InstallTabsView({
 						className={cn("code-swap [grid-area:1/1]", styles.line)}
 					>
 						<Command command={commands[shown]} />
-						{cursor}
 					</span>
 				</code>
 				<button
@@ -255,7 +260,8 @@ export function InstallTabsView({
 					onClick={copyCommand}
 					aria-label={`Copy command: ${command}`}
 					className={cn(
-						"inline-flex size-11 shrink-0 items-center justify-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-brand",
+						"inline-flex size-11 shrink-0 items-center justify-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:-outline-offset-4",
+						styles.focus,
 						styles.copy,
 					)}
 				>
