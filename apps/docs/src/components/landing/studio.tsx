@@ -85,7 +85,7 @@ export function Studio() {
 			wide
 			label="Studio"
 			title="Watch billing as it happens"
-			lede="See every customer, payment and invoice in your browser. Nothing to set up or deploy."
+			lede="A local devtool for every customer, subscription and invoice. Watch events live, retry webhooks, record test usage and query the database."
 			actionSlot={<CommandChip command={COMMAND} />}
 			compose={(header) => (
 				<Showcase
