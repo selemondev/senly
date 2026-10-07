@@ -142,9 +142,9 @@ export async function Frameworks() {
 		<Section
 			id="frameworks"
 			label="Frameworks"
-			title="Mount billing in 16 frameworks"
-			lede="The CLI detects your framework and mounts one handler at /api/billing. Pick one to see the code."
-			action={{ label: "Read the quickstart", href: "/docs" }}
+			title="Add billing to 16 frameworks"
+			lede="Use the stack you already have. Pick yours to see the code."
+			action={{ label: "Add Senly to your app", href: "/docs/cli#init" }}
 			align="center"
 			wide
 		>
