@@ -49,7 +49,7 @@ const SURFACES: Record<
 	}
 > = {
 	card: {
-		root: "max-w-md overflow-hidden rounded-xl border border-fd-border bg-fd-card shadow-[inset_0_1px_0_rgb(255_255_255/0.04)]",
+		root: "w-full max-w-md overflow-hidden rounded-xl border border-fd-border bg-fd-card shadow-[inset_0_1px_0_rgb(255_255_255/0.04)]",
 		tablist: "gap-2 border-b border-fd-border px-1.5",
 		tab: "text-xs",
 		selected: "text-fd-foreground",
@@ -66,16 +66,15 @@ const SURFACES: Record<
 	},
 	band: {
 		// Glass over the band, so it follows the band's theme (dark band on the light page).
-		// Left-aligned so a short command sits right after the prompt inside a centred section.
-		root: "max-w-xl overflow-hidden rounded-xl border border-black/10 bg-black/[0.03] text-left backdrop-blur-sm [color-scheme:light] dark:border-white/10 dark:bg-white/[0.04] dark:[color-scheme:dark]",
+		// As wide as its content, and left-aligned so the prompt sits right before the command.
+		root: "w-fit max-w-full overflow-hidden rounded-xl border border-black/10 bg-black/[0.03] text-left backdrop-blur-sm [color-scheme:light] dark:border-white/10 dark:bg-white/[0.04] dark:[color-scheme:dark]",
 		tablist:
 			"justify-center gap-1 border-b border-black/10 px-1.5 dark:border-white/10",
-		tab: "text-xs sm:text-sm",
+		tab: "text-xs",
 		selected: "text-fd-foreground",
 		idle: "text-black/60 hover:text-black dark:text-white/60 dark:hover:text-white",
 		// One centred block as wide as the longest command, so the prompt and copy button hold still.
-		panel:
-			"mx-auto w-fit max-w-full gap-2 py-1 pr-1 pl-4 text-sm sm:gap-3 sm:text-base",
+		panel: "mx-auto w-fit max-w-full gap-2 py-0.5 pr-0.5 pl-4 text-sm",
 		prompt: "text-black/50 dark:text-white/50",
 		// A long command scrolls inside its own line instead of widening the page.
 		code: "overflow-x-auto py-1 text-fd-foreground",
@@ -178,7 +177,7 @@ export function InstallTabsView({
 	}
 
 	return (
-		<div className={cn("w-full", styles.root, className)}>
+		<div className={cn(styles.root, className)}>
 			<div
 				role="tablist"
 				aria-label="Package manager"
