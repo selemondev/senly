@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { ConnectorError } from "../lib/connector.ts";
 import { StateScreen } from "./state-screen.tsx";
 
-const PAIR_COMMAND = "bun run senly-studio ./src/senly.ts";
+const PAIR_COMMAND = "bunx @senly/studio ./src/senly.ts";
 
 /** Maps each connector failure to the step the reader must take to recover. */
 export const FailureScreen = (props: {

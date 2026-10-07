@@ -10,8 +10,12 @@ import type {
 import {
 	guardFunctionName,
 	guardTriggerName,
+	mysqlTruncateGuardTableName,
 } from "../validators/derived-names.js";
-import { quoteIdentifier } from "../validators/identifiers.js";
+import {
+	quoteIdentifier,
+	truncateIdentifier,
+} from "../validators/identifiers.js";
 import {
 	assertDialect,
 	requiredSessionSQL,
@@ -119,7 +123,7 @@ const renderPostgres = (guard: MutationGuardIR, table: TableIR): string[] => {
 	return statements;
 };
 
-// MySQL has no `CREATE OR REPLACE TRIGGER`, so this is DROP IF EXISTS + CREATE, bodies inside a `DELIMITER $$` region.
+// MySQL has no `CREATE OR REPLACE TRIGGER`, so this is DROP IF EXISTS + CREATE; `generateTriggers` wraps bodies in `DELIMITER $$`.
 const renderMysql = (guard: MutationGuardIR, table: TableIR): string[] => {
 	const kind = guardKind(guard);
 	const tableName = table.name;
@@ -159,7 +163,7 @@ const renderMysql = (guard: MutationGuardIR, table: TableIR): string[] => {
 				`for each row`,
 				`begin`,
 				body,
-				`end$$`,
+				`end`,
 			].join("\n"),
 		);
 	}
@@ -186,6 +190,42 @@ const header = (dialect: Dialect): string =>
 			: `-- PostgreSQL: one guard function serves UPDATE, DELETE, and TRUNCATE triggers.`,
 	].join("\n");
 
+export interface MutationGuardSQL {
+	/** Triggers the guard installs on its own table. */
+	triggers: string[];
+	/** MySQL sentinel tables that make TRUNCATE fail. */
+	tables: string[];
+	/** One driver-executable statement each (no MySQL `DELIMITER`); safe to re-run. */
+	statements: string[];
+}
+
+/** One table's mutation-guard DDL and the objects it creates, so a migration can tell an installed guard apart. */
+export const renderMutationGuard = (
+	dialect: Dialect,
+	table: TableIR,
+): MutationGuardSQL => {
+	const guard = table.mutationGuard;
+	if (!guard) return { triggers: [], tables: [], statements: [] };
+	const deletes = guard.operations.includes("delete");
+	const operations: ("update" | "delete" | "truncate")[] = [
+		...guard.operations,
+		...(deletes && dialect === "postgres" ? (["truncate"] as const) : []),
+	];
+	return {
+		triggers: operations.map((operation) =>
+			truncateIdentifier(guardTriggerName(table.name, operation)),
+		),
+		tables:
+			deletes && dialect === "mysql"
+				? [truncateIdentifier(mysqlTruncateGuardTableName(table.name))]
+				: [],
+		statements:
+			dialect === "postgres"
+				? renderPostgres(guard, table)
+				: [...renderMysqlTruncateGuard(table), ...renderMysql(guard, table)],
+	};
+};
+
 /** Emits mutation-guard DDL: one string per PostgreSQL statement or per delimiter-wrapped MySQL block. */
 export const generateTriggers = (input: GenerateTriggersInput): PrintResult => {
 	assertDialect(input.dialect);
@@ -207,7 +247,7 @@ export const generateTriggers = (input: GenerateTriggersInput): PrintResult => {
 		for (const table of guarded) {
 			for (const statement of renderMysql(table.mutationGuard, table)) {
 				if (statement.startsWith("drop trigger")) drops.push(statement);
-				else creates.push(statement);
+				else creates.push(`${statement}$$`);
 			}
 		}
 		if (creates.length > 0) {
