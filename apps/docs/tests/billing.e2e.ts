@@ -1,7 +1,7 @@
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
-const TITLE = "Charge any way you like";
+const TITLE = "Charge five ways with one SDK";
 
 const MODELS = [
 	{ tab: "One-time", scene: "one-time", file: "one-time.ts" },

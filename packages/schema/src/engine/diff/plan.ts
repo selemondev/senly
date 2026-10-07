@@ -1,0 +1,709 @@
+import { toSchemaIR } from "../compiler.js";
+import { requiredSessionSQL, stringLiteral } from "../generators/literals.js";
+import {
+	mysqlEnumDomainChecks,
+	renderColumnType,
+} from "../generators/mysql-emulation.js";
+import type { IndexStatement } from "../generators/sql.js";
+import {
+	renderColumn,
+	renderDefault,
+	renderEnumTypes,
+	renderTableSQL,
+} from "../generators/sql.js";
+import { renderMutationGuard } from "../generators/triggers.js";
+import type {
+	LiveColumn,
+	LiveForeignKey,
+	LiveIndex,
+	LiveSchema,
+	LiveTable,
+} from "../introspect/index.js";
+import type {
+	ColumnIR,
+	Dialect,
+	ForeignKeyIR,
+	SchemaInput,
+	TableIR,
+} from "../ir.js";
+import { mysqlForeignKeyTriggerName } from "../validators/derived-names.js";
+import {
+	quoteIdentifier,
+	truncateIdentifier,
+} from "../validators/identifiers.js";
+import { expectedDefault, liveDefault } from "./defaults.js";
+
+export interface PlannedStatement {
+	sql: string;
+	table: string;
+	kind: "create" | "add-column" | "add-index" | "alter" | "drop";
+}
+
+/** A change held back: destructive ones until the caller accepts data loss, unsafe ones until the schema changes. */
+export interface MigrationRefusal {
+	table: string;
+	column?: string;
+	/** Full sentences that leave out the table and column, which callers print beside them. */
+	reason: string;
+}
+
+export interface MigrationPlan {
+	/** Run in order, one driver call each. */
+	statements: PlannedStatement[];
+	refusals: MigrationRefusal[];
+	/** Session settings the statements assume; run them first on the same connection. Empty when nothing is planned. */
+	session: string[];
+	upToDate: boolean;
+}
+
+export interface DiffSchemaInput {
+	/** A compiled schema such as `billing.$schema`, or any input `generateSQL` accepts. */
+	schema: unknown;
+	/** The connection's current schema, which the planned unqualified DDL targets. */
+	live: LiveSchema;
+	dialect: Dialect;
+	acceptDataLoss?: boolean;
+}
+
+/** Quotes a catalog name, which need not follow the schema's identifier rules. */
+const quoteLive = (dialect: Dialect, name: string): string =>
+	dialect === "postgres"
+		? `"${name.replaceAll('"', '""')}"`
+		: `\`${name.replaceAll("`", "``")}\``;
+
+/** The type as the live catalog spells it once the generated DDL has run; see `introspect`. */
+const catalogType = (dialect: Dialect, column: ColumnIR): string => {
+	const length = column.length ?? 191;
+	const precision = column.precision ?? 65;
+	const scale = column.scale ?? 30;
+	const postgres = dialect === "postgres";
+	switch (column.type) {
+		case "id":
+		case "bigint":
+			return "bigint";
+		case "uuid":
+			return postgres ? "uuid" : "varchar(36)";
+		case "string":
+			return postgres ? `character varying(${length})` : `varchar(${length})`;
+		case "enum":
+			if (postgres && column.enumName) {
+				return truncateIdentifier(column.enumName);
+			}
+			if (!postgres && column.enumValues?.length) {
+				return `enum(${column.enumValues.map((value) => stringLiteral(dialect, value)).join(",")})`;
+			}
+			return postgres ? `character varying(${length})` : `varchar(${length})`;
+		case "text":
+			return "text";
+		case "integer":
+			return postgres ? "integer" : "int";
+		case "boolean":
+			return postgres ? "boolean" : "tinyint(1)";
+		case "timestamp":
+			return postgres ? "timestamp(6) without time zone" : "datetime(6)";
+		case "timestamptz":
+			return postgres ? "timestamp(6) with time zone" : "datetime(6)";
+		case "date":
+			return "date";
+		case "json":
+			return postgres ? "jsonb" : "json";
+		case "decimal":
+			return postgres
+				? `numeric(${precision},${scale})`
+				: `decimal(${precision},${scale})`;
+	}
+	const unhandled: never = column.type;
+	throw new Error(`No catalog type for column type "${String(unhandled)}".`);
+};
+
+const VARCHAR = /^(?:character varying|varchar)\((\d+)\)$/;
+const DECIMAL = /^(?:numeric|decimal)\((\d+),(\d+)\)$/;
+
+const stringLiterals = (text: string): string[] =>
+	[...text.matchAll(/'((?:[^']|'')*)'/g)].map((match) =>
+		(match[1] ?? "").replaceAll("''", "'"),
+	);
+
+const enumLabels = (type: string): string[] | undefined => {
+	const body = /^enum\((.*)\)$/s.exec(type)?.[1];
+	return body === undefined ? undefined : stringLiterals(body);
+};
+
+/** Conversions every existing value survives unchanged. */
+const widens = (from: string, to: string): boolean => {
+	const fromLength = VARCHAR.exec(from)?.[1];
+	if (fromLength !== undefined) {
+		const toLength = VARCHAR.exec(to)?.[1];
+		if (toLength !== undefined) return Number(toLength) >= Number(fromLength);
+		return to === "text";
+	}
+	if (to === "bigint") {
+		return from === "smallint" || from === "integer" || from === "int";
+	}
+	const fromDecimal = DECIMAL.exec(from);
+	const toDecimal = DECIMAL.exec(to);
+	if (fromDecimal && toDecimal) {
+		const [, fromPrecision, fromScale] = fromDecimal.map(Number);
+		const [, toPrecision, toScale] = toDecimal.map(Number);
+		return (
+			toScale! >= fromScale! &&
+			toPrecision! - toScale! >= fromPrecision! - fromScale!
+		);
+	}
+	// MySQL converts ENUM values by label, so keeping every label keeps every row.
+	const fromLabels = enumLabels(from);
+	const toLabels = enumLabels(to);
+	if (fromLabels && toLabels) {
+		return fromLabels.every((label) => toLabels.includes(label));
+	}
+	return false;
+};
+
+/** Serial pseudo-types only exist in CREATE; ALTER needs the integer type behind them. */
+const postgresAlterType = (column: ColumnIR): string =>
+	renderColumnType("postgres", column)
+		.replace(/^bigserial$/, "bigint")
+		.replace(/^serial$/, "integer");
+
+const sameKey = (live: LiveIndex, expected: IndexStatement): boolean =>
+	live.unique === expected.unique &&
+	live.columns.length === expected.columns?.length &&
+	live.columns.every((column, index) => column === expected.columns?.[index]);
+
+/** InnoDB checks every key immediately, so RESTRICT and NO ACTION behave the same there. */
+const sameForeignKey = (
+	dialect: Dialect,
+	expected: ForeignKeyIR,
+	live: LiveForeignKey,
+): boolean => {
+	const action = (value: string | undefined) => {
+		const spelled = value ?? "no_action";
+		return dialect === "mysql" && spelled === "restrict"
+			? "no_action"
+			: spelled;
+	};
+	const columns = expected.columns.map((column) =>
+		truncateIdentifier(column.name),
+	);
+	const referenced = expected.references.columns.map((column) =>
+		truncateIdentifier(column),
+	);
+	return (
+		live.referencedTable === truncateIdentifier(expected.references.table) &&
+		live.columns.join("\u0000") === columns.join("\u0000") &&
+		live.referencedColumns.join("\u0000") === referenced.join("\u0000") &&
+		action(live.onDelete) === action(expected.onDelete) &&
+		action(live.onUpdate) === action(expected.onUpdate)
+	);
+};
+
+/** Plans `alter type ... add value` for appended or inserted labels; anything else needs a hand-written migration. */
+const diffEnumLabels = (
+	name: string,
+	live: readonly string[],
+	expected: readonly string[],
+): string[] | undefined => {
+	let cursor = 0;
+	for (const label of expected) {
+		if (label === live[cursor]) cursor += 1;
+	}
+	if (cursor !== live.length) return undefined;
+	const quoted = quoteIdentifier("postgres", name);
+	const literal = (label: string) => stringLiteral("postgres", label);
+	return expected.flatMap((label, index) => {
+		if (live.includes(label)) return [];
+		const previous = expected[index - 1];
+		if (previous !== undefined) {
+			return [
+				`alter type ${quoted} add value ${literal(label)} after ${literal(previous)};`,
+			];
+		}
+		const next = expected.find((candidate) => live.includes(candidate));
+		return [
+			next === undefined
+				? `alter type ${quoted} add value ${literal(label)};`
+				: `alter type ${quoted} add value ${literal(label)} before ${literal(next)};`,
+		];
+	});
+};
+
+/** Plans the DDL that brings `live` to the compiled schema; destructive changes become refusals unless accepted. */
+export const diffSchema = (input: DiffSchemaInput): MigrationPlan => {
+	const { dialect, acceptDataLoss = false } = input;
+	// SAFETY: toSchemaIR validates whatever it is handed and throws a SchemaError on anything that is not a schema.
+	const schema = toSchemaIR(input.schema as SchemaInput);
+	const liveTables = new Map(
+		input.live.tables.map((table) => [table.name, table]),
+	);
+	const liveEnums = new Map(
+		input.live.enums.map((entry) => [entry.name, entry.labels]),
+	);
+	// MySQL trigger names are unique per database, and referential triggers sit on the parent table.
+	const liveTriggers = new Set(
+		input.live.tables.flatMap((table) => table.triggers),
+	);
+
+	const enums: PlannedStatement[] = [];
+	const statements: PlannedStatement[] = [];
+	// Cross-table DDL waits until every table exists, in generateSQL's order: keys, then triggers.
+	const foreignKeys: PlannedStatement[] = [];
+	const triggers: PlannedStatement[] = [];
+	const guards: PlannedStatement[] = [];
+	const refusals: MigrationRefusal[] = [];
+
+	const enumOwners = new Map<string, string>();
+	for (const table of schema.tables) {
+		for (const column of Object.values(table.columns)) {
+			if (!column.enumName) continue;
+			const name = truncateIdentifier(column.enumName);
+			if (!enumOwners.has(name)) {
+				enumOwners.set(name, truncateIdentifier(table.name));
+			}
+		}
+	}
+	for (const entry of renderEnumTypes(dialect, schema.tables)) {
+		const table = enumOwners.get(entry.name) ?? "";
+		const labels = liveEnums.get(entry.name);
+		if (labels === undefined) {
+			enums.push({ sql: entry.sql, table, kind: "create" });
+			continue;
+		}
+		const added = diffEnumLabels(entry.name, labels, entry.labels);
+		if (added === undefined) {
+			refusals.push({
+				table,
+				reason: `Enum type "${entry.name}" has labels (${labels.join(", ")}) in the database and (${entry.labels.join(", ")}) in the schema. Removing or reordering labels needs a hand-written migration.`,
+			});
+			continue;
+		}
+		for (const sql of added) enums.push({ sql, table, kind: "alter" });
+	}
+
+	for (const table of schema.tables) {
+		const name = truncateIdentifier(table.name);
+		const quotedTable = quoteIdentifier(dialect, name);
+		const rendered = renderTableSQL(dialect, table);
+		const guard = renderMutationGuard(dialect, table);
+		const live = liveTables.get(name);
+		const planned =
+			(kind: PlannedStatement["kind"]) =>
+			(sql: string): PlannedStatement => ({ sql, table: name, kind });
+
+		if (!live) {
+			statements.push(
+				...[
+					rendered.create,
+					...rendered.columns.map((entry) => entry.sql),
+					...rendered.indexes.map((entry) => entry.sql),
+				].map(planned("create")),
+			);
+			foreignKeys.push(
+				...rendered.foreignKeys
+					.map((entry) => entry.sql)
+					.map(planned("create")),
+			);
+			triggers.push(
+				...rendered.triggers.map((entry) => entry.sql).map(planned("create")),
+			);
+			guards.push(...guard.statements.map(planned("create")));
+			continue;
+		}
+
+		const changes = diffColumns(dialect, table, live, acceptDataLoss);
+		// DDL naming a refused column would fail without it, so it waits with the column.
+		const held = [...changes.refused].map((column) =>
+			quoteIdentifier(dialect, column),
+		);
+		const ready = (sql: string): boolean =>
+			!held.some((column) => sql.includes(column));
+
+		// Foreign key names are author-chosen and survive a change of columns, target or actions, so the shape decides.
+		const replacedKeys = new Set<string>();
+		const replacedTriggers = new Set<string>();
+		for (const [position, foreignKey] of table.foreignKeys.entries()) {
+			const entry = rendered.foreignKeys[position];
+			const current = live.constraints.find(
+				(constraint) => constraint.name === entry?.name,
+			)?.foreignKey;
+			if (
+				!entry ||
+				!current ||
+				!ready(entry.sql) ||
+				sameForeignKey(dialect, foreignKey, current)
+			) {
+				continue;
+			}
+			replacedKeys.add(entry.name);
+			if (dialect === "mysql") {
+				for (const operation of ["delete", "update"] as const) {
+					const trigger = truncateIdentifier(
+						mysqlForeignKeyTriggerName(table.name, foreignKey.name, operation),
+					);
+					replacedTriggers.add(trigger);
+					if (!liveTriggers.has(trigger)) continue;
+					statements.push(
+						planned("drop")(`drop trigger ${quoteLive(dialect, trigger)};`),
+					);
+				}
+			}
+			statements.push(
+				planned("drop")(
+					dialect === "postgres"
+						? `alter table ${quotedTable} drop constraint ${quoteLive(dialect, entry.name)};`
+						: `alter table ${quotedTable} drop foreign key ${quoteLive(dialect, entry.name)};`,
+				),
+			);
+		}
+
+		// A MySQL enum CHECK keeps its name when labels change; only the labels it lists show it is stale.
+		const staleChecks = new Set<string>();
+		if (dialect === "mysql") {
+			const refusedColumns = new Set(
+				changes.refusals.map((entry) => entry.column),
+			);
+			for (const check of mysqlEnumDomainChecks(table)) {
+				const checkName = truncateIdentifier(check.name);
+				const definition = live.constraints.find(
+					(entry) => entry.name === checkName,
+				)?.definition;
+				if (
+					definition == null ||
+					refusedColumns.has(truncateIdentifier(check.column))
+				) {
+					continue;
+				}
+				const expected =
+					Object.values(table.columns).find(
+						(column) => column.name === check.column,
+					)?.enumValues ?? [];
+				// CHECK_CLAUSE backslash-escapes the clause once more; under NO_BACKSLASH_ESCAPES what remains is
+				// enforced as written. Labels holding a quote or backslash are generated as hex.
+				const listed = [
+					...definition
+						.replaceAll(/\\(.)/gs, "$1")
+						.matchAll(/'((?:[^']|'')*)'|\b0x([0-9a-f]*)/gis),
+				].map(([, quoted, hex]) =>
+					hex === undefined
+						? (quoted ?? "").replaceAll("''", "'")
+						: new TextDecoder().decode(
+								Uint8Array.from(hex.match(/../g) ?? [], (byte) =>
+									Number.parseInt(byte, 16),
+								),
+							),
+				);
+				if (
+					listed.length === expected.length &&
+					expected.every((label) => listed.includes(label))
+				) {
+					continue;
+				}
+				staleChecks.add(checkName);
+				statements.push(
+					planned("alter")(
+						`alter table ${quotedTable} drop check ${quoteLive(dialect, checkName)};`,
+					),
+				);
+			}
+		}
+		statements.push(...changes.statements);
+		refusals.push(...changes.refusals);
+
+		const liveColumns = new Set(live.columns.map((column) => column.name));
+		const liveConstraints = new Set(
+			live.constraints.map((entry) => entry.name),
+		);
+		for (const column of rendered.columns) {
+			if (liveColumns.has(column.name)) continue;
+			if (!ready(column.sql)) {
+				held.push(quoteIdentifier(dialect, column.name));
+				continue;
+			}
+			statements.push(planned("add-column")(column.sql));
+		}
+		for (const check of rendered.checks) {
+			const present =
+				liveConstraints.has(check.name) && !staleChecks.has(check.name);
+			if (present || !ready(check.sql)) continue;
+			statements.push(
+				planned("alter")(`alter table ${quotedTable} add ${check.sql};`),
+			);
+		}
+
+		for (const column of Object.values(table.columns)) {
+			const columnName = truncateIdentifier(column.name);
+			if (
+				!column.unique ||
+				changes.added.has(columnName) ||
+				changes.refused.has(columnName)
+			) {
+				continue;
+			}
+			// PostgreSQL names an inline unique `<table>_<column>_key`, MySQL after the column.
+			const constraint = truncateIdentifier(
+				dialect === "postgres" ? `${name}_${columnName}_key` : columnName,
+			);
+			const present =
+				liveConstraints.has(constraint) ||
+				live.indexes.some(
+					(index) =>
+						index.unique &&
+						index.columns.length === 1 &&
+						index.columns[0] === columnName,
+				);
+			if (present) continue;
+			const quotedName = quoteIdentifier(dialect, constraint);
+			const quotedColumn = quoteIdentifier(dialect, columnName);
+			statements.push(
+				planned("add-index")(
+					dialect === "postgres"
+						? `alter table ${quotedTable} add constraint ${quotedName} unique (${quotedColumn});`
+						: `create unique index ${quotedName} on ${quotedTable} (${quotedColumn});`,
+				),
+			);
+		}
+
+		for (const index of rendered.indexes) {
+			if (!ready(index.sql)) continue;
+			const current = live.indexes.find((entry) => entry.name === index.name);
+			if (!current) {
+				statements.push(planned("add-index")(index.sql));
+				continue;
+			}
+			if (!index.columns || sameKey(current, index)) continue;
+			// A unique key only holds for existing rows if it keeps every column of an old unique key.
+			const stricter =
+				index.unique &&
+				!(
+					current.unique &&
+					current.columns.every((column) => index.columns?.includes(column))
+				);
+			if (stricter && !acceptDataLoss) {
+				refusals.push({
+					table: name,
+					reason: `Index "${index.name}" becomes a stricter unique key (${index.columns.join(", ")}). Rows that repeat those values would block it.`,
+				});
+				continue;
+			}
+			const quotedIndex = quoteLive(dialect, current.name);
+			if (dialect === "postgres") {
+				statements.push(
+					planned("drop")(`drop index ${quotedIndex};`),
+					planned("add-index")(index.sql),
+				);
+				continue;
+			}
+			// MySQL commits each DDL statement, so the new key is built first and a failed build keeps the old one.
+			const quotedName = quoteIdentifier(dialect, index.name);
+			const temporary = quoteIdentifier(
+				dialect,
+				truncateIdentifier(`senly_new_${index.name}`),
+			);
+			statements.push(
+				planned("add-index")(
+					index.sql.replace(`index ${quotedName} on`, `index ${temporary} on`),
+				),
+				planned("drop")(`drop index ${quotedIndex} on ${quotedTable};`),
+				planned("alter")(
+					`alter table ${quotedTable} rename index ${temporary} to ${quotedName};`,
+				),
+			);
+		}
+
+		const expected = new Set([
+			...Object.values(table.columns).map((column) =>
+				truncateIdentifier(column.name),
+			),
+			...rendered.columns.map((column) => column.name),
+		]);
+		for (const column of live.columns) {
+			if (expected.has(column.name)) continue;
+			if (!acceptDataLoss) {
+				refusals.push({
+					table: name,
+					column: column.name,
+					reason:
+						"The column exists in the database but not in the schema. Dropping it deletes the data it holds.",
+				});
+				continue;
+			}
+			statements.push(
+				planned("drop")(
+					`alter table ${quotedTable} drop column ${quoteLive(dialect, column.name)};`,
+				),
+			);
+		}
+
+		foreignKeys.push(
+			...rendered.foreignKeys
+				.filter(
+					(entry) =>
+						(!liveConstraints.has(entry.name) ||
+							replacedKeys.has(entry.name)) &&
+						ready(entry.sql),
+				)
+				.map((entry) => planned("alter")(entry.sql)),
+		);
+		triggers.push(
+			...rendered.triggers
+				.filter(
+					(entry) =>
+						(!liveTriggers.has(entry.name) ||
+							replacedTriggers.has(entry.name)) &&
+						ready(entry.sql),
+				)
+				.map((entry) => planned("alter")(entry.sql)),
+		);
+		// Guard DDL drops and recreates its objects, so a partly installed guard is reinstalled whole.
+		const guardMissing =
+			guard.triggers.some((trigger) => !live.triggers.includes(trigger)) ||
+			guard.tables.some((sentinel) => !liveTables.has(sentinel));
+		if (guardMissing && guard.statements.every(ready)) {
+			guards.push(...guard.statements.map(planned("alter")));
+		}
+	}
+
+	const ordered = [
+		...enums,
+		...statements,
+		...foreignKeys,
+		...triggers,
+		...guards,
+	];
+	return {
+		statements: ordered,
+		refusals,
+		session: ordered.length > 0 ? requiredSessionSQL(dialect) : [],
+		upToDate: ordered.length === 0 && refusals.length === 0,
+	};
+};
+
+interface ColumnChanges {
+	statements: PlannedStatement[];
+	refusals: MigrationRefusal[];
+	/** Columns this plan adds, whose inline constraints come with them. */
+	added: Set<string>;
+	/** Missing columns held back; whatever names them waits too. */
+	refused: Set<string>;
+}
+
+const hasDefault = (column: ColumnIR): boolean =>
+	column.default !== undefined &&
+	!(column.default.kind === "literal" && column.default.value === null);
+
+const diffColumns = (
+	dialect: Dialect,
+	table: TableIR,
+	live: LiveTable,
+	acceptDataLoss: boolean,
+): ColumnChanges => {
+	const name = truncateIdentifier(table.name);
+	const quotedTable = quoteIdentifier(dialect, name);
+	const liveColumns = new Map(
+		live.columns.map((column) => [column.name, column]),
+	);
+	const declared = Object.values(table.columns);
+	const composite = declared.filter((column) => column.primaryKey).length > 1;
+	const statements: PlannedStatement[] = [];
+	const refusals: MigrationRefusal[] = [];
+	const added = new Set<string>();
+	const refused = new Set<string>();
+	const alter = (sql: string) =>
+		statements.push({ sql, table: name, kind: "alter" });
+
+	for (const column of declared) {
+		const columnName = truncateIdentifier(column.name);
+		const generatedKey = column.autoIncrement || column.type === "id";
+		const current: LiveColumn | undefined = liveColumns.get(columnName);
+		if (!current) {
+			// Existing rows have no value for it: PostgreSQL rejects the add, MySQL backfills a made-up one.
+			if (!column.nullable && !hasDefault(column) && !generatedKey) {
+				refused.add(columnName);
+				refusals.push({
+					table: name,
+					column: columnName,
+					reason:
+						"Adds a required column without a default. Give it a default or make it nullable first.",
+				});
+				continue;
+			}
+			added.add(columnName);
+			statements.push({
+				sql: `alter table ${quotedTable} add column ${renderColumn(dialect, column, composite)};`,
+				table: name,
+				kind: "add-column",
+			});
+			continue;
+		}
+
+		const expectedType = catalogType(dialect, column);
+		const retype = expectedType !== current.type;
+		const retypeIsLossy = retype && !widens(current.type, expectedType);
+		const tighten = current.nullable && !column.nullable;
+		const relax = !current.nullable && column.nullable;
+		// Sequences and AUTO_INCREMENT own the default of a generated key.
+		const wanted = expectedDefault(column);
+		const found = liveDefault(dialect, column, current.default);
+		const redefault = !generatedKey && wanted.value !== found.value;
+		const redefaultIsUnsure = redefault && !(wanted.reliable && found.reliable);
+
+		if (retypeIsLossy && !acceptDataLoss) {
+			refusals.push({
+				table: name,
+				column: columnName,
+				reason: `The database has ${current.type} and the schema has ${expectedType}. Converting it can lose or reject existing values.`,
+			});
+		}
+		if (tighten && !acceptDataLoss) {
+			refusals.push({
+				table: name,
+				column: columnName,
+				reason:
+					"The database allows empty values but the schema requires one. Rows without a value would block the change.",
+			});
+		}
+		if (redefaultIsUnsure && !acceptDataLoss) {
+			refusals.push({
+				table: name,
+				column: columnName,
+				reason: `The database default ${current.default ?? "none"} could not be matched to the schema's default. Check it by hand.`,
+			});
+		}
+
+		const quotedColumn = quoteIdentifier(dialect, columnName);
+		if (dialect === "mysql") {
+			// MODIFY restates the whole definition, so it waits until every part of the change is allowed.
+			const blocked =
+				(retypeIsLossy || tighten || redefaultIsUnsure) && !acceptDataLoss;
+			if ((retype || tighten || relax || redefault) && !blocked) {
+				alter(
+					`alter table ${quotedTable} modify column ${renderColumn(dialect, { ...column, primaryKey: false, unique: false })};`,
+				);
+			}
+			continue;
+		}
+		if (retype && (!retypeIsLossy || acceptDataLoss)) {
+			const type = postgresAlterType(column);
+			alter(
+				`alter table ${quotedTable} alter column ${quotedColumn} type ${type} using ${quotedColumn}::${type.replace(/ collate .*$/, "")};`,
+			);
+		}
+		if (redefault && (!redefaultIsUnsure || acceptDataLoss)) {
+			alter(
+				column.default && hasDefault(column)
+					? `alter table ${quotedTable} alter column ${quotedColumn} set default ${renderDefault(dialect, column.default, column)};`
+					: `alter table ${quotedTable} alter column ${quotedColumn} drop default;`,
+			);
+		}
+		if (tighten && acceptDataLoss) {
+			alter(
+				`alter table ${quotedTable} alter column ${quotedColumn} set not null;`,
+			);
+		}
+		if (relax) {
+			alter(
+				`alter table ${quotedTable} alter column ${quotedColumn} drop not null;`,
+			);
+		}
+	}
+	return { statements, refusals, added, refused };
+};
