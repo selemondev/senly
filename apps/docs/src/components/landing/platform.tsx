@@ -26,49 +26,49 @@ interface Card {
 const cards: Card[] = [
 	{
 		title: "Webhooks",
-		body: "Signed events for every change. Verify in one call and replay any delivery.",
+		body: "Receive a signed event for every change. Verify in one call and replay any delivery.",
 		art: <WebhookArt />,
 		tall: true,
 		place: "lg:col-start-1 lg:row-span-2 lg:row-start-1",
 	},
 	{
 		title: "Entitlements",
-		body: "Features, credits, license keys and downloads unlock the moment a payment clears.",
+		body: "Grant features, credits, license keys and files the moment a payment clears.",
 		art: <EntitlementArt />,
 		textAt: "bottom",
 		place: "lg:col-start-2 lg:row-start-1",
 	},
 	{
 		title: "Discounts and refunds",
-		body: "Percentage or fixed discounts, and refunds in one call.",
+		body: "Take a percentage or a fixed amount off. Refund a payment in one call.",
 		art: <DiscountArt />,
 		textAt: "bottom",
 		place: "lg:col-start-2 lg:row-start-2",
 	},
 	{
 		title: "Emails",
-		body: "Invoices, reminders and failed-payment notices, sent through your email provider.",
+		body: "Send invoices, reminders and failed-payment notices through your email provider.",
 		art: <EmailArt />,
 		tall: true,
 		place: "lg:col-start-3 lg:row-span-2 lg:row-start-1",
 	},
 	{
 		title: "Schema",
-		body: "Define tables once in TypeScript and get SQL for Postgres or MySQL.",
+		body: "Define tables once in TypeScript and get SQL for PostgreSQL or MySQL.",
 		art: <SchemaArt />,
 		tall: true,
 		place: "lg:col-start-1 lg:row-span-2 lg:row-start-3",
 	},
 	{
 		title: "Invoices and reminders",
-		body: "Invoices finalise on schedule and reminders go out before and after the due date.",
+		body: "Finalise invoices on schedule and remind customers before, on and after the due date.",
 		art: <InvoiceArt />,
 		tall: true,
 		place: "lg:col-start-2 lg:row-span-2 lg:row-start-3",
 	},
 	{
 		title: "Agent payments",
-		body: "Let AI agents buy within the spending limits and approvals you set.",
+		body: "Cap what AI agents spend and require a person to approve each order.",
 		art: <AgentArt />,
 		tall: true,
 		place: "lg:col-start-3 lg:row-span-2 lg:row-start-3",
@@ -86,8 +86,8 @@ export function Platform() {
 				<ChapterHeader
 					id="platform"
 					label="Platform"
-					title="Everything around billing, already built"
-					lede="The pieces every billing system needs, included and working together from day one."
+					title="Skip building the rest of billing"
+					lede="Webhooks, invoices and entitlements share one database with your payments."
 					action={{ label: "Read the quickstart", href: "/docs" }}
 				/>
 				<ul className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3 lg:grid-rows-[repeat(4,minmax(18rem,auto))] lg:gap-4">
