@@ -1,16 +1,18 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 import { ChapterHeader } from "./kit";
 import { cn } from "./kit/cn";
-import {
-	AgentArt,
-	DiscountArt,
-	EmailArt,
-	EntitlementArt,
-	InvoiceArt,
-	SchemaArt,
-	WebhookArt,
-} from "./platform-art";
+import { AgentArt } from "./platform-art/agents";
+import { SchemaArt } from "./platform-art/database";
+import { DiscountArt } from "./platform-art/discounts";
+import { EmailArt } from "./platform-art/emails";
+import { EntitlementArt } from "./platform-art/entitlements";
+import { InvoiceArt } from "./platform-art/invoices";
+import { PlatformGrid } from "./platform-art/platform-grid";
+import { WebhookArt } from "./platform-art/webhooks";
+
+/** Seconds between one card's main beat and the next, so the cards take turns in reading order. */
+const BEAT_GAP = 2;
 
 interface Card {
 	title: string;
@@ -79,6 +81,7 @@ export function Platform() {
 	return (
 		<section
 			id="platform"
+			data-playback-scope=""
 			aria-labelledby="platform-title"
 			className="scroll-mt-16 py-12 md:py-24"
 		>
@@ -93,20 +96,31 @@ export function Platform() {
 						href: "/docs/manual-setup#create-billing",
 					}}
 				/>
-				<ul className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3 lg:grid-rows-[repeat(4,minmax(18rem,auto))] lg:gap-4">
-					{cards.map((card) => (
-						<BentoCard key={card.title} {...card} />
+				<PlatformGrid className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3 lg:grid-rows-[repeat(4,minmax(18rem,auto))] lg:gap-4">
+					{cards.map((card, index) => (
+						<BentoCard key={card.title} {...card} delay={index * BEAT_GAP} />
 					))}
-				</ul>
+				</PlatformGrid>
 			</div>
 		</section>
 	);
 }
 
-function BentoCard({ title, body, art, tall, textAt = "top", place }: Card) {
+function BentoCard({
+	title,
+	body,
+	art,
+	tall,
+	textAt = "top",
+	place,
+	delay,
+}: Card & { delay: number }) {
 	const bottom = textAt === "bottom";
+	// SAFETY: custom property names are valid style keys; React passes them through setProperty.
+	const style = { "--pf-delay": delay } as CSSProperties;
 	return (
 		<li
+			style={style}
 			className={cn(
 				"group flex min-w-0 flex-col overflow-hidden rounded-2xl border border-fd-border bg-fd-card shadow-[0_1px_2px_rgb(0_0_0/0.03),0_4px_20px_-6px_rgb(0_0_0/0.06)] dark:shadow-[0_1px_2px_rgb(0_0_0/0.3)]",
 				place,
