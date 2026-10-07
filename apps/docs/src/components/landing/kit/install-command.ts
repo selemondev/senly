@@ -13,3 +13,19 @@ const ADD_COMMAND: Record<PackageManager, string> = {
 export function installCommand(manager: PackageManager, pkg: string): string {
 	return `${ADD_COMMAND[manager]} ${pkg}`;
 }
+
+const RUN_COMMAND: Record<PackageManager, string> = {
+	npm: "npx",
+	pnpm: "pnpm dlx",
+	yarn: "yarn dlx",
+	bun: "bunx",
+};
+
+/** Runs a package's binary without installing it, e.g. `npx @senly/cli init`. */
+export function runCommand(
+	manager: PackageManager,
+	pkg: string,
+	...args: string[]
+): string {
+	return [RUN_COMMAND[manager], pkg, ...args].join(" ");
+}

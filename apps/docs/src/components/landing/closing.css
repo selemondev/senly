@@ -1,0 +1,12 @@
+/* The finale's prompt cursor blinks like a terminal's; under reduced motion it stays solid. */
+@media (prefers-reduced-motion: no-preference) {
+	.closing-cursor {
+		animation: closing-cursor-blink 1.1s steps(1, end) infinite;
+	}
+}
+
+@keyframes closing-cursor-blink {
+	50% {
+		opacity: 0;
+	}
+}
