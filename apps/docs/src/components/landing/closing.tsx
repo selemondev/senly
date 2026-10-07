@@ -3,6 +3,13 @@ import { GITHUB_URL } from "@/lib/site";
 import { ClosingField } from "./closing-field";
 import { InstallTabs } from "./install-tabs";
 
+const PROOF = [
+	"16 frameworks",
+	"PostgreSQL or MySQL",
+	"Webhooks and retries built in",
+	"MIT licensed",
+];
+
 /** The closing call to action; the page renders it inside an inverse band. */
 export function Closing() {
 	return (
@@ -16,14 +23,19 @@ export function Closing() {
 			<ClosingField />
 			<div className="relative mx-auto flex max-w-3xl flex-col items-center gap-10 py-20 text-center sm:py-28 lg:py-32">
 				<div className="flex flex-col items-center gap-4">
+					<p className="font-mono text-xs tracking-[0.14em] text-brand-text uppercase">
+						Open source billing for mobile money
+					</p>
 					<h2
 						id="get-started-title"
 						className="font-display text-4xl leading-[1.05] font-semibold tracking-[-0.03em] text-balance text-fd-foreground sm:text-5xl lg:text-6xl"
 					>
 						Billing in 5 minutes.
 					</h2>
-					<p className="max-w-lg text-base text-balance text-fd-muted-foreground md:text-lg">
-						Free and open source. Your database, your keys.
+					<p className="max-w-[36rem] text-base leading-relaxed text-balance text-fd-muted-foreground md:text-lg">
+						One command adds checkout, subscriptions, invoices and usage billing
+						to your app. Every record lives in your database, and there&apos;s
+						no cut of your revenue.
 					</p>
 				</div>
 				<div className="flex flex-wrap items-center justify-center gap-3">
@@ -43,7 +55,21 @@ export function Closing() {
 						<span className="sr-only"> (opens in a new tab)</span>
 					</a>
 				</div>
-				<InstallTabs kind="run" surface="light" />
+				<div className="flex w-full flex-col items-center gap-5">
+					<InstallTabs kind="run" surface="band" />
+					<ul className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 font-mono text-xs text-fd-muted-foreground">
+						{PROOF.map((item) => (
+							// Each item carries its own marker so a wrapped line never starts with a stray separator.
+							<li key={item} className="flex items-center gap-2">
+								<span
+									aria-hidden="true"
+									className="size-1 rounded-full bg-brand"
+								/>
+								{item}
+							</li>
+						))}
+					</ul>
+				</div>
 			</div>
 		</section>
 	);
