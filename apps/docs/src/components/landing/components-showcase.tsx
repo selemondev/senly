@@ -673,8 +673,8 @@ export function ComponentsShowcase() {
 			id="components"
 			wide
 			label="Components"
-			title="Add billing screens to React apps"
-			lede="Seven ready-made billing screens for your React app. Each one matches your brand, in light and dark mode."
+			title="Add ready-made billing screens"
+			lede="Seven billing screens for checkout, pricing, invoices and usage. Each one matches your brand, in light and dark mode."
 			action={{ label: "Read the quickstart", href: "/docs" }}
 			compose={(header) => (
 				<Showcase
