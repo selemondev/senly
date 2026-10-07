@@ -7,6 +7,7 @@ import {
 	useRef,
 	useState,
 	type KeyboardEvent,
+	type ReactNode,
 } from "react";
 
 import {
@@ -26,6 +27,59 @@ export interface InstallCommand {
 	tokens: readonly CommandToken[];
 }
 
+/** `card` sits on the page; `terminal` is a large bare prompt on an always-dark surface. */
+export type InstallSurface = "card" | "terminal";
+
+const SURFACES: Record<
+	InstallSurface,
+	{
+		root: string;
+		tablist: string;
+		tab: string;
+		selected: string;
+		idle: string;
+		panel: string;
+		prompt: string;
+		code: string;
+		line: string;
+		copy: string;
+		copied: string;
+		failed: string;
+	}
+> = {
+	card: {
+		root: "max-w-md overflow-hidden rounded-xl border border-fd-border bg-fd-card shadow-[inset_0_1px_0_rgb(255_255_255/0.04)]",
+		tablist: "gap-2 border-b border-fd-border px-1.5",
+		tab: "text-xs",
+		selected: "text-fd-foreground",
+		idle: "text-fd-muted-foreground hover:text-fd-foreground",
+		panel: "gap-2 py-0.5 pr-0.5 pl-4 text-sm",
+		prompt: "text-fd-muted-foreground",
+		code: "flex-1 text-fd-foreground",
+		line: "truncate",
+		copy: "text-fd-muted-foreground hover:bg-fd-accent hover:text-fd-foreground",
+		copied: "text-brand-text",
+		failed: "text-[var(--senly-color-destructive-subtle-foreground)]",
+	},
+	terminal: {
+		// The page foreground (bun's mark) turns white here, whichever theme the page is in.
+		root: "max-w-2xl [color-scheme:dark] [--color-fd-foreground:#fff]",
+		tablist: "justify-center gap-1 border-b border-white/10",
+		tab: "text-sm",
+		selected: "text-white",
+		idle: "text-white/60 hover:text-white",
+		panel:
+			"justify-center gap-2 pt-5 text-base sm:gap-3 sm:pt-6 sm:text-xl lg:text-2xl",
+		prompt: "text-white/60",
+		// A long command scrolls inside its own line instead of widening the page.
+		code: "overflow-x-auto py-1 text-white",
+		line: "whitespace-pre",
+		copy: "text-white/60 hover:bg-white/10 hover:text-white",
+		copied: "text-brand",
+		failed: "text-[#f97583]",
+	},
+};
+
 function Command({ command }: { command: InstallCommand }) {
 	// light-dark() follows the surface's color-scheme, so a dark surface gets the dark theme's colours.
 	return command.tokens.map((token, at) => (
@@ -41,10 +95,15 @@ function Command({ command }: { command: InstallCommand }) {
 export function InstallTabsView({
 	className,
 	commands,
+	surface = "card",
+	cursor,
 }: {
 	className?: string;
 	commands: Record<PackageManager, InstallCommand>;
+	surface?: InstallSurface;
+	cursor?: ReactNode;
 }) {
+	const styles = SURFACES[surface];
 	const baseId = useId();
 	const [manager, setManager] = usePackageManager();
 	const current = PACKAGE_MANAGERS.indexOf(manager);
@@ -113,17 +172,12 @@ export function InstallTabsView({
 	}
 
 	return (
-		<div
-			className={cn(
-				"w-full max-w-md overflow-hidden rounded-xl border border-fd-border bg-fd-card shadow-[inset_0_1px_0_rgb(255_255_255/0.04)]",
-				className,
-			)}
-		>
+		<div className={cn("w-full", styles.root, className)}>
 			<div
 				role="tablist"
 				aria-label="Package manager"
 				onKeyDown={onKeyDown}
-				className="relative flex items-stretch gap-2 border-b border-fd-border px-1.5"
+				className={cn("relative flex items-stretch", styles.tablist)}
 			>
 				{PACKAGE_MANAGERS.map((item, index) => {
 					const selected = index === current;
@@ -141,10 +195,9 @@ export function InstallTabsView({
 							tabIndex={selected ? 0 : -1}
 							onClick={() => setManager(item)}
 							className={cn(
-								"relative inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 px-2.5 font-mono text-xs transition-colors focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-brand",
-								selected
-									? "text-fd-foreground"
-									: "text-fd-muted-foreground hover:text-fd-foreground",
+								"relative inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 px-2.5 font-mono transition-colors focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-brand",
+								styles.tab,
+								selected ? styles.selected : styles.idle,
 							)}
 						>
 							<PackageManagerLogo manager={item} />
@@ -162,41 +215,42 @@ export function InstallTabsView({
 				id={`${baseId}-panel`}
 				role="tabpanel"
 				aria-labelledby={`${baseId}-tab-${manager}`}
-				className="flex items-center gap-2 py-0.5 pr-0.5 pl-4 font-mono text-sm"
+				className={cn("flex items-center font-mono", styles.panel)}
 			>
-				<span
-					aria-hidden="true"
-					className="select-none text-fd-muted-foreground"
-				>
+				<span aria-hidden="true" className={cn("select-none", styles.prompt)}>
 					$
 				</span>
-				<code className="grid min-w-0 flex-1 text-fd-foreground">
+				<code className={cn("grid min-w-0", styles.code)}>
 					{leaving ? (
 						<span
 							aria-hidden="true"
-							className="code-leaving [grid-area:1/1] truncate"
+							className={cn("code-leaving [grid-area:1/1]", styles.line)}
 						>
 							<Command command={commands[leaving]} />
 						</span>
 					) : null}
 					<span
 						data-phase={phase}
-						className="code-swap [grid-area:1/1] truncate"
+						className={cn("code-swap [grid-area:1/1]", styles.line)}
 					>
 						<Command command={commands[shown]} />
+						{cursor}
 					</span>
 				</code>
 				<button
 					type="button"
 					onClick={copyCommand}
 					aria-label={`Copy command: ${command}`}
-					className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-fd-muted-foreground transition-colors hover:bg-fd-accent hover:text-fd-foreground focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-brand"
+					className={cn(
+						"inline-flex size-11 shrink-0 items-center justify-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-brand",
+						styles.copy,
+					)}
 				>
 					{copy === "copied" ? (
 						<svg
 							aria-hidden="true"
 							viewBox="0 0 16 16"
-							className="size-4 text-brand-text"
+							className={cn("size-4", styles.copied)}
 							fill="none"
 							stroke="currentColor"
 							strokeWidth="1.5"
@@ -209,7 +263,7 @@ export function InstallTabsView({
 						<svg
 							aria-hidden="true"
 							viewBox="0 0 16 16"
-							className="size-4 text-[var(--senly-color-destructive-subtle-foreground)]"
+							className={cn("size-4", styles.failed)}
 							fill="none"
 							stroke="currentColor"
 							strokeWidth="1.5"
