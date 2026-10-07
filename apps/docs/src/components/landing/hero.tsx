@@ -27,8 +27,8 @@ export function Hero() {
 							<span className="sm:block">for mobile money</span>
 						</h1>
 						<p className="max-w-[36rem] text-base leading-relaxed text-pretty text-fd-muted-foreground sm:text-lg">
-							Senly runs inside your TypeScript app and stores every payment,
-							subscription and invoice in your own database.
+							Charge once, bill monthly and meter usage from your TypeScript
+							app. Every record stays in your own database.
 						</p>
 					</div>
 					<div className="flex flex-wrap items-center justify-center gap-3">

@@ -33,9 +33,9 @@ export function Closing() {
 						Billing in 5 minutes.
 					</h2>
 					<p className="max-w-[36rem] text-base leading-relaxed text-balance text-fd-muted-foreground md:text-lg">
-						The command below sets up checkout, subscriptions and invoices.
-						Every record stays in your database. Senly takes no cut of your
-						revenue.
+						One command reads your app, asks only what it can't detect, installs
+						Senly and creates your tables. Your data stays in your database.
+						Senly takes no cut of your revenue.
 					</p>
 				</div>
 				<div className="flex flex-wrap items-center justify-center gap-3">

@@ -87,7 +87,7 @@ export function Platform() {
 					id="platform"
 					label="Platform"
 					title="Skip building the rest of billing"
-					lede="Webhooks, invoices and entitlements share one database with your payments."
+					lede="Every piece writes to your database. A repeated callback records one payment, and a failed webhook retries for about three days."
 					action={{ label: "Read the quickstart", href: "/docs" }}
 				/>
 				<ul className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3 lg:grid-rows-[repeat(4,minmax(18rem,auto))] lg:gap-4">

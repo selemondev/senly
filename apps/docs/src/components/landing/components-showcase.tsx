@@ -674,7 +674,7 @@ export function ComponentsShowcase() {
 			wide
 			label="Components"
 			title="Add billing screens to React apps"
-			lede="Import each screen below from @senly/react. Theme it with CSS variables, in light and dark mode."
+			lede="Import seven screens from @senly/react and wire them to your own handlers. Theme them with CSS variables, in light and dark mode."
 			action={{ label: "Read the quickstart", href: "/docs" }}
 			compose={(header) => (
 				<Showcase
