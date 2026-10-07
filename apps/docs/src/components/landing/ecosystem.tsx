@@ -70,7 +70,10 @@ export function Ecosystem() {
 						label="Plugins"
 						title="Extend Senly in one line"
 						lede="Add sign-in, grant GitHub, Discord or Slack access on payment, or write your own plugin."
-						action={{ label: "Read the quickstart", href: "/docs" }}
+						action={{
+							label: "Add sign-in",
+							href: "/docs/manual-setup#add-sign-in",
+						}}
 						align="center"
 					/>
 					<TileGrid label="Plugins" tiles={PLUGINS} />

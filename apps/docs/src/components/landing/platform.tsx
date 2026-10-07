@@ -26,7 +26,7 @@ interface Card {
 const cards: Card[] = [
 	{
 		title: "Webhooks",
-		body: "Receive a signed event for every change. Verify in one call and replay any delivery.",
+		body: "Hear about every payment and renewal as it happens. Resend any you missed.",
 		art: <WebhookArt />,
 		tall: true,
 		place: "lg:col-start-1 lg:row-span-2 lg:row-start-1",
@@ -40,7 +40,7 @@ const cards: Card[] = [
 	},
 	{
 		title: "Discounts and refunds",
-		body: "Take a percentage or a fixed amount off. Refund a payment in one call.",
+		body: "Take a percentage or a fixed amount off. Refund a payment whenever you need to.",
 		art: <DiscountArt />,
 		textAt: "bottom",
 		place: "lg:col-start-2 lg:row-start-2",
@@ -53,15 +53,15 @@ const cards: Card[] = [
 		place: "lg:col-start-3 lg:row-span-2 lg:row-start-1",
 	},
 	{
-		title: "Schema",
-		body: "Define tables once in TypeScript and get SQL for PostgreSQL or MySQL.",
+		title: "Your database",
+		body: "Keep every billing record in your own PostgreSQL or MySQL database.",
 		art: <SchemaArt />,
 		tall: true,
 		place: "lg:col-start-1 lg:row-span-2 lg:row-start-3",
 	},
 	{
 		title: "Invoices and reminders",
-		body: "Finalise invoices on schedule and remind customers before, on and after the due date.",
+		body: "Send invoices on time and remind customers before, on and after the due date.",
 		art: <InvoiceArt />,
 		tall: true,
 		place: "lg:col-start-2 lg:row-span-2 lg:row-start-3",
@@ -87,8 +87,11 @@ export function Platform() {
 					id="platform"
 					label="Platform"
 					title="Skip building the rest of billing"
-					lede="Every piece writes to your database. A repeated callback records one payment, and a failed webhook retries for about three days."
-					action={{ label: "Read the quickstart", href: "/docs" }}
+					lede="Invoices, refunds, emails and access come included, and no payment is lost or counted twice."
+					action={{
+						label: "Set up billing",
+						href: "/docs/manual-setup#create-billing",
+					}}
 				/>
 				<ul className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3 lg:grid-rows-[repeat(4,minmax(18rem,auto))] lg:gap-4">
 					{cards.map((card) => (
