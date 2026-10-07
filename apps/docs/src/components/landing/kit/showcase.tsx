@@ -201,7 +201,12 @@ export function Showcase(props: ShowcaseProps) {
 			onPointerLeave={() => setHovered(false)}
 			onFocus={() => setFocused(true)}
 			onBlur={onBlur}
-			className={cn("grid gap-10 lg:gap-12", columnsClassName)}
+			// Autoplay swaps rows and stage lines on its own; with anchoring on, the browser follows those
+			// changes by scrolling the page out from under the reader.
+			className={cn(
+				"grid gap-10 [overflow-anchor:none] lg:gap-12",
+				columnsClassName,
+			)}
 		>
 			<div className="flex min-w-0 flex-col">
 				{header}
