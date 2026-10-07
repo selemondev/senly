@@ -12,7 +12,9 @@ import {
 
 import {
 	CHAR_MS,
+	isNote,
 	isPrompt,
+	noteLayout,
 	optionWindow,
 	promptFrame,
 	promptTyped,
@@ -20,6 +22,7 @@ import {
 	TRANSCRIPT_IDS,
 	TRANSCRIPTS,
 	type ListPrompt,
+	type NoteRow,
 	type Prompt,
 	type PromptFrame,
 	type Tone,
@@ -40,7 +43,7 @@ function Cursor() {
 	return (
 		<span
 			aria-hidden="true"
-			className="inline-block h-[1.1em] w-[0.6em] translate-y-[0.2em] bg-white/70"
+			className="inline-block h-[1.1em] w-[0.6em] translate-y-[0.2em] bg-white/70 indent-0"
 		/>
 	);
 }
@@ -83,7 +86,10 @@ function listRows(
 		const marker =
 			prompt.kind === "multiselect" ? (
 				<>
-					<span aria-hidden="true" className="inline-block w-[1ch] text-center">
+					<span
+						aria-hidden="true"
+						className="inline-block w-[1ch] indent-0 text-center"
+					>
 						<span
 							className="inline-block size-[0.62em] border align-middle"
 							style={{
@@ -214,28 +220,75 @@ function PromptRows({
 	];
 }
 
-/** A run as it stands `now` ms in. `live` rows rise in as they print. */
+/** One row of a clack note box, laid out to the terminal's width; box rows never wrap. */
+function NoteRows({
+	row: { note, part },
+	columns,
+	colors,
+	className,
+}: {
+	row: NoteRow;
+	columns: number;
+	colors: TerminalColors;
+	className: string;
+}) {
+	const tone = (name: Tone) => ({ color: colors[name] });
+	const { inner, body } = noteLayout(note, columns);
+	if (part === "top") {
+		return (
+			<div data-phase="in" className={className}>
+				<span style={tone("green")}>◇</span>
+				{`  ${note.title} `}
+				<span style={tone("dim")}>
+					{`${"─".repeat(Math.max(inner - note.title.length - 1, 1))}╮`}
+				</span>
+			</div>
+		);
+	}
+	if (part === "bottom") {
+		return (
+			<div data-phase="in" className={className} style={tone("dim")}>
+				{`├${"─".repeat(inner + 2)}╯`}
+			</div>
+		);
+	}
+	const edge = <span style={tone("dim")}>│</span>;
+	return (part === "pad" ? [""] : body[part]!).map((text, at) => (
+		<div key={at} data-phase="in" className={className}>
+			{edge}
+			{`  ${text.padEnd(inner)}`}
+			{edge}
+		</div>
+	));
+}
+
+/** A run as it stands `now` ms in, its note boxes fitted to `columns`. `live` rows rise in as they print. */
 function Run({
 	id,
 	tokens,
 	colors,
 	now,
+	columns,
 	live = false,
 }: {
 	id: TranscriptId;
 	tokens: readonly CommandToken[];
 	colors: TerminalColors;
 	now: number;
+	columns: number;
 	live?: boolean;
 }) {
 	const { entries, running, start, shows, settles, done, cd } = TRANSCRIPTS[id];
 	const typing = now < shows[0]!;
-	const row = live ? "code-swap whitespace-pre" : "whitespace-pre";
+	// Long lines wrap like a terminal's, continuing after the gutter (`│  `, `$ `) instead of under it.
+	const wrap = `${live ? "code-swap " : ""}whitespace-pre-wrap [overflow-wrap:anywhere]`;
+	const row = `${wrap} pl-[3ch] [text-indent:-3ch]`;
+	const shell = `${wrap} pl-[2ch] [text-indent:-2ch]`;
 	const tone = (name: Tone) => ({ color: colors[name] });
 	const entered = cd !== undefined && now >= cd.enter;
 	return (
 		<>
-			<div className="whitespace-pre">
+			<div className="whitespace-pre-wrap pl-[2ch] [overflow-wrap:anywhere] [text-indent:-2ch]">
 				<span style={tone("dim")}>$ </span>
 				<Typed
 					tokens={tokens}
@@ -245,6 +298,17 @@ function Run({
 			</div>
 			{entries.map((line, at) => {
 				if (now < shows[at]!) return null;
+				if (isNote(line)) {
+					return (
+						<NoteRows
+							key={at}
+							row={line}
+							columns={columns}
+							colors={colors}
+							className={`${live ? "code-swap " : ""}whitespace-pre`}
+						/>
+					);
+				}
 				if (isPrompt(line)) {
 					return (
 						<PromptRows
@@ -275,16 +339,13 @@ function Run({
 							<>
 								<span style={tone(line.mark[0])}>{line.mark[1]}</span>
 								{line.text}
-								{line.tail ? (
-									<span style={tone(line.tail[0])}>{line.tail[1]}</span>
-								) : null}
 							</>
 						)}
 					</div>
 				);
 			})}
 			{running || now < done ? null : (
-				<div data-phase="in" className={row}>
+				<div data-phase="in" className={shell}>
 					<span style={tone("dim")}>$ </span>
 					{cd && now >= cd.start
 						? `cd ${cd.dir}`.slice(0, Math.floor((now - cd.start) / CHAR_MS))
@@ -293,7 +354,7 @@ function Run({
 				</div>
 			)}
 			{entered ? (
-				<div data-phase="in" className={row}>
+				<div data-phase="in" className={shell}>
 					<span style={tone("dim")}>$ </span>
 					<Cursor />
 				</div>
@@ -329,6 +390,9 @@ function CliTerminal({
 	const clock = useRef(0);
 	const [ms, setMs] = useState(0);
 	const [leavingMs, setLeavingMs] = useState(0);
+	const probeRef = useRef<HTMLDivElement>(null);
+	// How many characters fit on a line; unbounded until measured, so the server renders notes at full width.
+	const [columns, setColumns] = useState(Number.POSITIVE_INFINITY);
 	// A replay swaps the run for itself, so it restarts like a swap to another run.
 	const {
 		shown: showing,
@@ -339,20 +403,14 @@ function CliTerminal({
 		{ id, replay },
 		(a, b) => a.id === b.id && a.replay === b.replay,
 		{
-			mustHide: () => {
-				const panel = panelRef.current;
-				return panel !== null && (panel.scrollLeft > 0 || panel.scrollTop > 0);
-			},
+			mustHide: () => (panelRef.current?.scrollTop ?? 0) > 0,
 			// The clock restarts in the same render as the swap, so the new run never shows the old run's time.
 			onSwap: () => {
 				setLeavingMs(ms);
 				setMs(0);
 				clock.current = 0;
 				if (contentRef.current) contentRef.current.style.minHeight = "";
-				if (panelRef.current) {
-					panelRef.current.scrollLeft = 0;
-					panelRef.current.scrollTop = 0;
-				}
+				if (panelRef.current) panelRef.current.scrollTop = 0;
 			},
 		},
 	);
@@ -369,10 +427,11 @@ function CliTerminal({
 						tokens={commands[other]}
 						colors={colors}
 						now={Infinity}
+						columns={columns}
 					/>
 				</div>
 			)),
-		[commands, colors],
+		[commands, colors, columns],
 	);
 
 	useEffect(() => {
@@ -399,7 +458,35 @@ function CliTerminal({
 		// fills them, so the content keeps the tallest height it has reached.
 		content.style.minHeight = `${content.offsetHeight}px`;
 		panel.scrollTop = panel.scrollHeight;
-	}, [showing, now]);
+	}, [showing, now, columns]);
+
+	// Lines rewrap when the window's width or font changes, so the held height no longer fits; start it over.
+	useLayoutEffect(() => {
+		const panel = panelRef.current;
+		const content = contentRef.current;
+		const probe = probeRef.current;
+		const cell = probe?.firstElementChild;
+		if (!panel || !content || !probe || !(cell instanceof HTMLElement)) return;
+		const measure = () => {
+			const style = getComputedStyle(probe);
+			const inner =
+				probe.clientWidth -
+				Number.parseFloat(style.paddingLeft) -
+				Number.parseFloat(style.paddingRight);
+			const ch = cell.getBoundingClientRect().width;
+			if (ch > 0) setColumns(Math.max(1, Math.floor(inner / ch + 0.001)));
+		};
+		measure();
+		const observer = new ResizeObserver(() => {
+			content.style.minHeight = "";
+			measure();
+			panel.scrollTop = panel.scrollHeight;
+		});
+		observer.observe(panel);
+		// The probe's 1ch cell resizes when the web font loads.
+		observer.observe(cell);
+		return () => observer.disconnect();
+	}, []);
 
 	return (
 		<div
@@ -427,12 +514,20 @@ function CliTerminal({
 					ref={panelRef}
 					tabIndex={0}
 					aria-label={TRANSCRIPTS[shown].command}
-					className="absolute inset-0 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset"
+					className="absolute inset-0 overflow-x-hidden overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset"
 				>
 					<div
 						ref={contentRef}
-						className="grid min-w-max py-4 font-mono text-[0.8125rem] leading-normal"
+						className="grid grid-cols-[minmax(0,1fr)] py-4 font-mono text-[0.8125rem] leading-normal"
 					>
+						{/* Measures how many characters fit on a line, so note boxes fit like clack's do. */}
+						<div
+							ref={probeRef}
+							aria-hidden="true"
+							className="invisible h-0 overflow-hidden px-5 [grid-area:1/1]"
+						>
+							<div className="w-[1ch]" />
+						</div>
 						{leaving ? (
 							<div
 								aria-hidden="true"
@@ -440,6 +535,7 @@ function CliTerminal({
 								className="code-leaving [grid-area:1/1] px-5"
 							>
 								<Run
+									columns={columns}
 									id={leaving.id}
 									tokens={commands[leaving.id]}
 									colors={colors}
@@ -452,6 +548,7 @@ function CliTerminal({
 							className="code-swap [grid-area:1/1] px-5"
 						>
 							<Run
+								columns={columns}
 								key={`${shown}-${showing.replay}`}
 								id={shown}
 								tokens={commands[shown]}
