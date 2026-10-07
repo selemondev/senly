@@ -1,0 +1,30 @@
+/*
+ * Every card loops on one shared cycle. Each card's main beat starts --pf-delay seconds in
+ * (a unitless number set on its <li>; use `calc(var(--pf-delay) * 1s)`), so the cards take
+ * turns instead of moving together.
+ */
+.platform-grid {
+	--pf-cycle: 14s;
+	--pf-ease: cubic-bezier(0.23, 1, 0.32, 1);
+	--pf-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+/*
+ * Paused until the section is the most visible one; a hovered card holds still so it can be read.
+ * !important because each card's `animation` shorthand resets the play state, and the card
+ * stylesheets can load after this one.
+ */
+.platform-grid [data-pf-anim] {
+	animation-play-state: paused !important;
+}
+
+.platform-grid[data-playing] > li:not(:hover) [data-pf-anim] {
+	animation-play-state: running !important;
+}
+
+/* Without motion every card shows its still artwork, which is each element's base style. */
+@media (prefers-reduced-motion: reduce) {
+	.platform-grid [data-pf-anim] {
+		animation: none !important;
+	}
+}
