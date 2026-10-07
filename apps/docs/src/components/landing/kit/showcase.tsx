@@ -57,8 +57,11 @@ export type ShowcaseProps = ShowcaseBaseProps &
 		  }
 		| {
 				views: readonly ShowcaseItem[];
-				/** One screen for every row that swaps its own contents, in place of the stacked cards. */
-				stage: (index: number, playing: boolean) => ReactNode;
+				/**
+				 * One screen for every row that swaps its own contents, in place of the stacked cards. `replay`
+				 * counts picks of the already open row; the screen restarts its demo when it changes.
+				 */
+				stage: (index: number, playing: boolean, replay: number) => ReactNode;
 				cardClassName?: undefined;
 				neighbourClassName?: undefined;
 		  }
@@ -116,6 +119,9 @@ export function Showcase(props: ShowcaseProps) {
 	const elapsed = useRef(0);
 	const [index, setIndex] = useState(0);
 	const [stopped, setStopped] = useState(false);
+	// Picking the open row again replays a stage's demo from the start; the stacked cards have nothing to replay.
+	const [replay, setReplay] = useState(0);
+	const replayable = props.stage !== undefined;
 	const [hovered, setHovered] = useState(false);
 	const [focused, setFocused] = useState(false);
 	const { active, reduced } = usePlayback(rootRef);
@@ -153,7 +159,8 @@ export function Showcase(props: ShowcaseProps) {
 
 	function select(next: number) {
 		setStopped(true);
-		setIndex(next);
+		if (next === index && replayable) setReplay((count) => count + 1);
+		else setIndex(next);
 	}
 
 	function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -204,6 +211,7 @@ export function Showcase(props: ShowcaseProps) {
 				>
 					{views.map((item, itemIndex) => {
 						const open = itemIndex === index;
+						const replays = open && replayable;
 						const buttonId = `${baseId}-${item.id}-button`;
 						const panelId = `${baseId}-${item.id}-panel`;
 						return (
@@ -217,7 +225,7 @@ export function Showcase(props: ShowcaseProps) {
 										type="button"
 										aria-expanded={open}
 										aria-controls={panelId}
-										aria-disabled={open || undefined}
+										aria-disabled={(open && !replayable) || undefined}
 										onClick={() => select(itemIndex)}
 										className="group flex min-h-14 w-full items-center gap-4 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-brand"
 									>
@@ -239,6 +247,9 @@ export function Showcase(props: ShowcaseProps) {
 											)}
 										>
 											{item.label}
+											{replays ? (
+												<span className="sr-only"> (replay)</span>
+											) : null}
 										</span>
 										<svg
 											aria-hidden="true"
@@ -340,7 +351,7 @@ export function Showcase(props: ShowcaseProps) {
 								</motion.div>
 							);
 						})
-					: props.stage(index, demoPlaying)}
+					: props.stage(index, demoPlaying, replay)}
 			</div>
 		</div>
 	);
