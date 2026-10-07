@@ -1,5 +1,3 @@
-import type { ReactNode } from "react";
-
 import {
 	InstallTabsView,
 	type InstallCommand,
@@ -25,13 +23,10 @@ export async function InstallTabs({
 	className,
 	kind = "install",
 	surface = "card",
-	cursor,
 }: {
 	className?: string;
 	kind?: InstallKind;
 	surface?: InstallSurface;
-	/** Drawn right after the command, like a terminal's cursor. */
-	cursor?: ReactNode;
 }) {
 	const highlight = async (
 		manager: PackageManager,
@@ -55,7 +50,6 @@ export async function InstallTabs({
 			className={className}
 			commands={commands}
 			surface={surface}
-			cursor={cursor}
 		/>
 	);
 }
