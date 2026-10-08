@@ -1,10 +1,23 @@
 "use client";
 
 import { cn } from "@senly/ui";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@senly/ui/select";
 import type { FormEvent, ReactNode } from "react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { AnimatedNumber, type AnimatedNumberFormat } from "./animated-number";
+import { useControllable } from "./internal/controllable";
+import {
+	DEFAULT_NETWORKS,
+	maskPhone,
+	validatePhone,
+} from "./internal/mobile-money";
 
 export type CheckoutStatus = "idle" | "processing" | "succeeded" | "failed";
 
@@ -52,12 +65,32 @@ export type CheckoutNotice = {
 	action?: { label: ReactNode; href: string };
 };
 
+export type CheckoutNetwork = {
+	id: string;
+	label: string;
+	/** Brand mark shown before the label and in the method row. */
+	logo?: ReactNode;
+};
+
+export type CheckoutPaymentMethod = {
+	id: string;
+	kind: "mobile-money";
+	label: ReactNode;
+	/** Small icon before the label; mobile money defaults to a phone. */
+	icon?: ReactNode;
+	/** Mobile money networks the customer picks from, e.g. M-Pesa. */
+	networks?: CheckoutNetwork[];
+};
+
 export type CheckoutPayment = {
 	email: string;
 	firstName: string;
 	lastName: string;
 	phoneNumber: string;
 	business: boolean;
+	paymentMethod: string;
+	/** The chosen network's id, or null when the method has no networks. */
+	network: string | null;
 };
 
 export type CheckoutProps = {
@@ -119,6 +152,16 @@ export type CheckoutProps = {
 	onPhoneNumberChange?: (phoneNumber: string) => void;
 	phoneLabel?: ReactNode;
 	phonePlaceholder?: string;
+	/** Methods the customer picks from; defaults to mobile money with Airtel Money and M-Pesa. */
+	paymentMethods?: CheckoutPaymentMethod[];
+	paymentMethod?: string;
+	defaultPaymentMethod?: string;
+	onPaymentMethodChange?: (id: string) => void;
+	/** Defaults to the first network of the selected method. */
+	network?: string;
+	defaultNetwork?: string;
+	onNetworkChange?: (id: string) => void;
+	networkLabel?: ReactNode;
 	allowBusiness?: boolean;
 	businessLabel?: ReactNode;
 	/** Defaults to "Pay", or "Subscribe" in subscription mode. */
@@ -136,6 +179,7 @@ export type CheckoutProps = {
 	successTitle?: ReactNode;
 	successDescription?: ReactNode;
 	amountPaidLabel?: ReactNode;
+	/** "Paid with" on the receipt; defaults to the chosen network, else the method's label. */
 	paymentMethodLabel?: ReactNode;
 	reference?: ReactNode;
 	continueLabel?: ReactNode;
@@ -149,7 +193,7 @@ export type CheckoutProps = {
 	/** Line under the Pay button; subscription mode has a default. */
 	terms?: ReactNode;
 	footer?: ReactNode;
-	/** Legends of the form's two groups: email and name, then the phone that gets the payment prompt. */
+	/** Legends of the form's two groups: email and name, then the payment method. */
 	contactHeading?: ReactNode;
 	paymentHeading?: ReactNode;
 	/** Number format for numeric amounts. */
@@ -172,25 +216,12 @@ const NO_ERRORS: FieldErrors = {
 	phone: null,
 };
 
-const PHONE_PATTERN = /^[+\d\s]+$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** The button keeps its success check on screen this long before the receipt replaces the form. */
 const RECEIPT_DELAY_MS = 1400;
 /** Matches the success view's fade-out in checkout.css. */
 const RECEIPT_EXIT_MS = 220;
-
-function validatePhone(
-	value: string,
-	requiredMessage: string,
-	invalidMessage: string,
-): string | null {
-	const trimmed = value.trim();
-	if (!trimmed) return requiredMessage;
-	if (!PHONE_PATTERN.test(trimmed) || !/\d/.test(trimmed))
-		return invalidMessage;
-	return null;
-}
 
 function validateEmail(
 	value: string,
@@ -201,13 +232,6 @@ function validateEmail(
 	if (!trimmed) return requiredMessage;
 	if (!EMAIL_PATTERN.test(trimmed)) return invalidMessage;
 	return null;
-}
-
-/** "0712 345 678" → "0712 ···678", enough for the customer to recognise the phone being prompted. */
-function maskPhone(value: string): string {
-	const compact = value.replace(/\s+/g, "");
-	if (compact.length < 8) return compact;
-	return `${compact.slice(0, 4)} ···${compact.slice(-3)}`;
 }
 
 function CheckIcon() {
@@ -283,6 +307,26 @@ function CloseIcon() {
 	);
 }
 
+function PhoneIcon() {
+	return (
+		<svg
+			viewBox="0 0 16 16"
+			width="16"
+			height="16"
+			fill="none"
+			stroke="currentColor"
+			strokeWidth="1.5"
+			strokeLinecap="round"
+			strokeLinejoin="round"
+			aria-hidden="true"
+			focusable="false"
+		>
+			<rect x="4.25" y="1.75" width="7.5" height="12.5" rx="1.75" />
+			<path d="M7.25 11.5h1.5" />
+		</svg>
+	);
+}
+
 function TagIcon() {
 	return (
 		<svg
@@ -339,20 +383,26 @@ function PayIcon() {
 	);
 }
 
-function useControllable(
-	value: string | undefined,
-	defaultValue: string,
-	onChange?: (next: string) => void,
-) {
-	const [inner, setInner] = useState(defaultValue);
-	const controlled = value !== undefined;
-	return [
-		controlled ? value : inner,
-		(next: string) => {
-			if (!controlled) setInner(next);
-			onChange?.(next);
-		},
-	] as const;
+const DEFAULT_PAYMENT_METHODS: CheckoutPaymentMethod[] = [
+	{
+		id: "mobile-money",
+		kind: "mobile-money",
+		label: "Mobile money",
+		networks: DEFAULT_NETWORKS,
+	},
+];
+
+function NetworkOption({ network }: { network: CheckoutNetwork }) {
+	return (
+		<span className="senly-checkout__network">
+			{network.logo ? (
+				<span className="senly-checkout__network-logo" aria-hidden="true">
+					{network.logo}
+				</span>
+			) : null}
+			<span className="senly-checkout__network-label">{network.label}</span>
+		</span>
+	);
 }
 
 export function Checkout({
@@ -403,6 +453,14 @@ export function Checkout({
 	onPhoneNumberChange,
 	phoneLabel = "Phone number",
 	phonePlaceholder = "07XX XXX XXX",
+	paymentMethods,
+	paymentMethod,
+	defaultPaymentMethod = "",
+	onPaymentMethodChange,
+	network,
+	defaultNetwork = "",
+	onNetworkChange,
+	networkLabel = "Network",
 	allowBusiness = false,
 	businessLabel = "I'm purchasing as a business",
 	payLabel,
@@ -416,7 +474,7 @@ export function Checkout({
 	successTitle,
 	successDescription,
 	amountPaidLabel = "Amount paid",
-	paymentMethodLabel = "Mobile money",
+	paymentMethodLabel,
 	reference,
 	continueLabel = "Continue",
 	onContinue,
@@ -473,7 +531,28 @@ export function Checkout({
 		defaultPhoneNumber,
 		onPhoneNumberChange,
 	);
+	const methods = paymentMethods?.length
+		? paymentMethods
+		: DEFAULT_PAYMENT_METHODS;
+	const [methodId, setMethodId] = useControllable(
+		paymentMethod,
+		defaultPaymentMethod,
+		onPaymentMethodChange,
+	);
+	const selectedMethod =
+		methods.find((method) => method.id === methodId) ?? methods[0]!;
+	const networks = selectedMethod.networks ?? [];
+	const [networkId, setNetworkId] = useControllable(
+		network,
+		defaultNetwork,
+		onNetworkChange,
+	);
+	// An id from another method (or none yet) falls back to this method's first network.
+	const selectedNetwork =
+		networks.find((option) => option.id === networkId) ?? networks[0];
 	const [business, setBusiness] = useState(false);
+	// What "Paid with" shows, taken at submit so a later network change or a mount at "succeeded" can't misreport it.
+	const [paidWith, setPaidWith] = useState<ReactNode>(null);
 	const [errors, setErrors] = useState<FieldErrors>(NO_ERRORS);
 	const [innerDiscountOpen, setInnerDiscountOpen] = useState(false);
 	const discountOpenValue = discountOpen ?? innerDiscountOpen;
@@ -623,6 +702,7 @@ export function Checkout({
 	const showAddDiscount = !revealOpen && !discount;
 	// Once the payment starts, the summary is a record: the discount controls fade out and stop taking input.
 	const discountLocked = processing || succeeded || receipt;
+	const methodLocked = processing || succeeded;
 	const subscription = mode === "subscription";
 	const payText = payLabel ?? (subscription ? "Subscribe" : "Pay");
 	const maskedPhone = phone.trim() ? maskPhone(phone) : null;
@@ -651,7 +731,10 @@ export function Checkout({
 			),
 			firstName: firstNameValue.trim() ? null : firstNameRequiredMessage,
 			lastName: lastNameValue.trim() ? null : lastNameRequiredMessage,
-			phone: validatePhone(phone, requiredMessage, invalidMessage),
+			phone:
+				selectedMethod.kind === "mobile-money"
+					? validatePhone(phone, requiredMessage, invalidMessage)
+					: null,
 		};
 		setErrors(next);
 		if (next.email || next.firstName || next.lastName || next.phone) return;
@@ -661,7 +744,10 @@ export function Checkout({
 			lastName: lastNameValue.trim(),
 			phoneNumber: phone.trim(),
 			business,
+			paymentMethod: selectedMethod.id,
+			network: selectedNetwork?.id ?? null,
 		});
+		setPaidWith(selectedNetwork?.label ?? selectedMethod.label);
 	}
 
 	function applyDiscount() {
@@ -931,6 +1017,51 @@ export function Checkout({
 	const rowsBefore = rows.slice(0, discountAt);
 	const rowsAfter = rows.slice(discountAt);
 
+	const networkLabelId = `${id}-network-label`;
+	const networkTriggerId = `${id}-network`;
+	const networkField = selectedNetwork ? (
+		<div className="senly-checkout__field">
+			<label
+				id={networkLabelId}
+				htmlFor={networkTriggerId}
+				className="senly-checkout__label"
+			>
+				{networkLabel}
+			</label>
+			<Select
+				value={selectedNetwork.id}
+				onValueChange={(next) => {
+					if (next) setNetworkId(next);
+				}}
+				disabled={methodLocked}
+			>
+				<SelectTrigger
+					id={networkTriggerId}
+					aria-labelledby={networkLabelId}
+					className="senly-checkout__select"
+				>
+					<SelectValue className="senly-checkout__select-value">
+						{(value: string) => {
+							const option = networks.find((item) => item.id === value);
+							return option ? <NetworkOption network={option} /> : null;
+						}}
+					</SelectValue>
+				</SelectTrigger>
+				<SelectContent>
+					{networks.map((option) => (
+						<SelectItem
+							key={option.id}
+							value={option.id}
+							className="senly-checkout__select-item"
+						>
+							<NetworkOption network={option} />
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
+		</div>
+	) : null;
+
 	return (
 		<section
 			ref={rootRef}
@@ -938,338 +1069,409 @@ export function Checkout({
 			data-status={status}
 			aria-labelledby={titleId}
 		>
-			<header className="senly-checkout__merchant">
-				{onBack ? (
-					<button
-						type="button"
-						className="senly-checkout__back"
-						aria-label={backLabel}
-						onClick={onBack}
-					>
-						<BackIcon />
-					</button>
-				) : null}
-				{merchant.logo ? (
-					<span className="senly-checkout__logo">{merchant.logo}</span>
-				) : null}
-				<span className="senly-checkout__merchant-name">{merchant.name}</span>
-			</header>
-
 			<div className="senly-checkout__layout">
-				<div
-					className="senly-checkout__summary"
-					data-thumbs={items.some((item) => item.image) ? "" : undefined}
-				>
-					<div className="senly-checkout__headline">
-						<h2 id={titleId} className="senly-checkout__title">
-							{subscription ? <>Subscribe to {product.name}</> : product.name}
-						</h2>
-						<p className="senly-checkout__price">
-							<span className="senly-checkout__price-value">
-								{money(price)}
-							</span>
-							{priceNote ? (
-								<span className="senly-checkout__price-note">{priceNote}</span>
-							) : null}
-						</p>
-						{product.description ? (
-							<p className="senly-checkout__description">
-								{product.description}
+				<div className="senly-checkout__order">
+					<header className="senly-checkout__merchant">
+						{onBack ? (
+							<button
+								type="button"
+								className="senly-checkout__back"
+								aria-label={backLabel}
+								onClick={onBack}
+							>
+								<BackIcon />
+							</button>
+						) : null}
+						{merchant.logo ? (
+							<span className="senly-checkout__logo">{merchant.logo}</span>
+						) : null}
+						<span className="senly-checkout__merchant-name">
+							{merchant.name}
+						</span>
+					</header>
+
+					<div
+						className="senly-checkout__summary"
+						data-thumbs={items.some((item) => item.image) ? "" : undefined}
+					>
+						<div className="senly-checkout__headline">
+							<h2 id={titleId} className="senly-checkout__title">
+								{subscription ? <>Subscribe to {product.name}</> : product.name}
+							</h2>
+							<p className="senly-checkout__price">
+								<span className="senly-checkout__price-value">
+									{money(price)}
+								</span>
+								{priceNote ? (
+									<span className="senly-checkout__price-note">
+										{priceNote}
+									</span>
+								) : null}
 							</p>
+							{product.description ? (
+								<p className="senly-checkout__description">
+									{product.description}
+								</p>
+							) : null}
+						</div>
+
+						{items.length > 0 ? (
+							<ul className="senly-checkout__items">
+								{items.map((item, index) => (
+									<li key={index} className="senly-checkout__item">
+										{item.image ? (
+											<span className="senly-checkout__thumb">
+												{item.image}
+											</span>
+										) : null}
+										<div className="senly-checkout__item-body">
+											<span className="senly-checkout__item-name">
+												{item.name}
+											</span>
+											{item.description || item.quantity ? (
+												<span className="senly-checkout__item-meta">
+													{item.description}
+													{item.description && item.quantity ? " · " : null}
+													{item.quantity ? `Qty ${item.quantity}` : null}
+												</span>
+											) : null}
+										</div>
+										<span className="senly-checkout__item-amount">
+											{money(item.amount)}
+										</span>
+									</li>
+								))}
+							</ul>
+						) : null}
+
+						{summary.length > 0 || discountBlock ? (
+							<div className="senly-checkout__totals">
+								{rowsBefore.length > 0 ? (
+									<dl className="senly-checkout__rows">{rowsBefore}</dl>
+								) : null}
+								{discountBlock}
+								{rowsAfter.length > 0 ? (
+									<dl className="senly-checkout__rows">{rowsAfter}</dl>
+								) : null}
+							</div>
+						) : null}
+
+						{features.length > 0 ? (
+							<ul className="senly-checkout__features">
+								{features.map((feature, index) => (
+									<li key={index}>
+										<CheckIcon />
+										<span>{feature}</span>
+									</li>
+								))}
+							</ul>
+						) : null}
+					</div>
+				</div>
+
+				<div className="senly-checkout__main">
+					<div className="senly-checkout__pane">
+						<form
+							className="senly-checkout__form"
+							noValidate
+							onSubmit={handleSubmit}
+							data-hidden={receipt ? "" : undefined}
+							inert={receipt}
+							aria-hidden={receipt ? true : undefined}
+						>
+							{notice ? (
+								<div className="senly-checkout__notice">
+									<InfoIcon />
+									<div className="senly-checkout__notice-body">
+										<p className="senly-checkout__notice-title">
+											{notice.title}
+										</p>
+										{notice.description ? (
+											<p className="senly-checkout__notice-text">
+												{notice.description}
+											</p>
+										) : null}
+										{notice.action ? (
+											<a
+												className="senly-checkout__link"
+												href={notice.action.href}
+											>
+												{notice.action.label}
+											</a>
+										) : null}
+									</div>
+								</div>
+							) : null}
+
+							<fieldset className="senly-checkout__section">
+								<legend className="senly-checkout__heading">
+									{contactHeading}
+								</legend>
+								{field("email", emailLabel, {
+									value: emailValue,
+									onChange: setEmailValue,
+									type: "email",
+									inputMode: "email",
+									autoComplete: "email",
+									placeholder: emailPlaceholder,
+								})}
+								{field("firstName", firstNameLabel, {
+									value: firstNameValue,
+									onChange: setFirstNameValue,
+									autoComplete: "given-name",
+								})}
+								{field("lastName", lastNameLabel, {
+									value: lastNameValue,
+									onChange: setLastNameValue,
+									autoComplete: "family-name",
+								})}
+							</fieldset>
+
+							<fieldset className="senly-checkout__section">
+								<legend className="senly-checkout__heading">
+									{paymentHeading}
+								</legend>
+								<div className="senly-checkout__methods">
+									{methods.map((method) => {
+										const selected = method.id === selectedMethod.id;
+										const icon =
+											method.icon ??
+											(method.kind === "mobile-money" ? <PhoneIcon /> : null);
+										const logos =
+											method.networks?.filter((option) => option.logo) ?? [];
+										return (
+											<div
+												key={method.id}
+												className="senly-checkout__method"
+												data-selected={selected ? "" : undefined}
+											>
+												<label className="senly-checkout__method-header">
+													<input
+														type="radio"
+														className="senly-checkout__method-radio"
+														name={`${id}-method`}
+														value={method.id}
+														checked={selected}
+														disabled={methodLocked}
+														onChange={() => setMethodId(method.id)}
+													/>
+													{icon ? (
+														<span className="senly-checkout__method-icon">
+															{icon}
+														</span>
+													) : null}
+													<span className="senly-checkout__method-label">
+														{method.label}
+													</span>
+													{logos.length > 0 ? (
+														<span
+															className="senly-checkout__method-logos"
+															aria-hidden="true"
+														>
+															{logos.map((option) => (
+																<span
+																	key={option.id}
+																	className="senly-checkout__method-logo"
+																>
+																	{option.logo}
+																</span>
+															))}
+														</span>
+													) : null}
+												</label>
+												{selected ? (
+													<div className="senly-checkout__method-body">
+														{networkField}
+														{field("phone", phoneLabel, {
+															value: phone,
+															onChange: setPhone,
+															type: "tel",
+															inputMode: "tel",
+															autoComplete: "tel",
+															placeholder: phonePlaceholder,
+														})}
+													</div>
+												) : null}
+											</div>
+										);
+									})}
+								</div>
+								{allowBusiness ? (
+									<label className="senly-checkout__check">
+										<input
+											type="checkbox"
+											checked={business}
+											disabled={processing}
+											onChange={(event) => setBusiness(event.target.checked)}
+										/>
+										<span>{businessLabel}</span>
+									</label>
+								) : null}
+							</fieldset>
+
+							<div className="senly-checkout__submit">
+								<button
+									type="submit"
+									className="senly-checkout__pay"
+									data-phase={phase}
+									aria-disabled={processing || succeeded ? true : undefined}
+									onFocus={() => {
+										payFocused.current = true;
+									}}
+									onBlur={(event) => {
+										if (event.relatedTarget) payFocused.current = false;
+									}}
+									aria-describedby={statusId}
+								>
+									<span
+										className="senly-checkout__pay-label"
+										data-pay-label="idle"
+										aria-hidden={phase !== "idle"}
+									>
+										{payText}
+									</span>
+									<span
+										className="senly-checkout__pay-label"
+										data-pay-label="pending"
+										aria-hidden={phase !== "pending"}
+									>
+										{pendingLabel}
+									</span>
+									<span
+										className="senly-checkout__sr-only"
+										aria-hidden={phase !== "paid"}
+									>
+										{paidLabel}
+									</span>
+									<span className="senly-checkout__pay-icon" aria-hidden="true">
+										<span className="senly-checkout__pay-icon-scale">
+											<PayIcon />
+										</span>
+									</span>
+								</button>
+								<p
+									id={statusId}
+									className="senly-checkout__sr-only"
+									role="status"
+									aria-live="polite"
+								>
+									{processing ? approveText : succeeded ? successText : null}
+								</p>
+								{/* The failure sits above the terms so the mandate stays on screen during a retry; its row animates its height. */}
+								<p className="senly-checkout__sr-only" role="alert">
+									{failed ? failureText : null}
+								</p>
+								<div
+									className="senly-checkout__collapse"
+									data-open={failed ? "" : undefined}
+									inert={!failed}
+								>
+									<div className="senly-checkout__collapse-inner">
+										<p className="senly-checkout__failed">
+											<span aria-hidden="true">
+												{failed ? failureText : shownFailure}
+											</span>
+											{onRetry ? (
+												<button
+													type="button"
+													className="senly-checkout__retry"
+													onClick={onRetry}
+												>
+													{retryLabel}
+												</button>
+											) : null}
+										</p>
+									</div>
+								</div>
+								{/* The approval line and the terms share one cell, so the form never changes height while processing. */}
+								<div
+									className="senly-checkout__message"
+									data-state={processing ? "approve" : "terms"}
+								>
+									<p
+										className="senly-checkout__approve"
+										aria-hidden="true"
+										inert={!processing}
+									>
+										{approveText}
+									</p>
+									{termsText ? (
+										<p
+											className="senly-checkout__terms"
+											aria-hidden={processing ? true : undefined}
+											inert={processing}
+										>
+											{termsText}
+										</p>
+									) : null}
+								</div>
+							</div>
+						</form>
+
+						{receipt || receiptMounted ? (
+							<div
+								className="senly-checkout__success"
+								aria-hidden={receipt ? undefined : true}
+								data-hidden={receipt ? undefined : ""}
+								inert={!receipt}
+							>
+								<span className="senly-checkout__badge" aria-hidden="true">
+									<CheckIcon />
+								</span>
+								<div className="senly-checkout__success-head">
+									<h3
+										ref={successTitleRef}
+										className="senly-checkout__success-title"
+										tabIndex={-1}
+									>
+										{successText}
+									</h3>
+									{successDescription ? (
+										<p className="senly-checkout__success-description">
+											{successDescription}
+										</p>
+									) : null}
+								</div>
+								<dl className="senly-checkout__details">
+									<div className="senly-checkout__detail">
+										<dt>{amountPaidLabel}</dt>
+										<dd>{money(total)}</dd>
+									</div>
+									<div className="senly-checkout__detail">
+										<dt>Paid with</dt>
+										<dd>
+											{paymentMethodLabel ?? paidWith ?? selectedMethod.label}
+										</dd>
+									</div>
+									{reference ? (
+										<div className="senly-checkout__detail">
+											<dt>Reference</dt>
+											<dd className="senly-checkout__mono" translate="no">
+												{reference}
+											</dd>
+										</div>
+									) : null}
+								</dl>
+								<button
+									type="button"
+									className="senly-checkout__continue"
+									onClick={onContinue}
+								>
+									{continueLabel}
+								</button>
+							</div>
 						) : null}
 					</div>
 
-					{items.length > 0 ? (
-						<ul className="senly-checkout__items">
-							{items.map((item, index) => (
-								<li key={index} className="senly-checkout__item">
-									{item.image ? (
-										<span className="senly-checkout__thumb">{item.image}</span>
-									) : null}
-									<div className="senly-checkout__item-body">
-										<span className="senly-checkout__item-name">
-											{item.name}
-										</span>
-										{item.description || item.quantity ? (
-											<span className="senly-checkout__item-meta">
-												{item.description}
-												{item.description && item.quantity ? " · " : null}
-												{item.quantity ? `Qty ${item.quantity}` : null}
-											</span>
-										) : null}
-									</div>
-									<span className="senly-checkout__item-amount">
-										{money(item.amount)}
-									</span>
-								</li>
-							))}
-						</ul>
-					) : null}
-
-					{summary.length > 0 || discountBlock ? (
-						<div className="senly-checkout__totals">
-							{rowsBefore.length > 0 ? (
-								<dl className="senly-checkout__rows">{rowsBefore}</dl>
-							) : null}
-							{discountBlock}
-							{rowsAfter.length > 0 ? (
-								<dl className="senly-checkout__rows">{rowsAfter}</dl>
-							) : null}
-						</div>
-					) : null}
-
-					{features.length > 0 ? (
-						<ul className="senly-checkout__features">
-							{features.map((feature, index) => (
-								<li key={index}>
-									<CheckIcon />
-									<span>{feature}</span>
-								</li>
-							))}
-						</ul>
-					) : null}
-				</div>
-
-				<div className="senly-checkout__pane">
-					<form
-						className="senly-checkout__form"
-						noValidate
-						onSubmit={handleSubmit}
-						data-hidden={receipt ? "" : undefined}
-						inert={receipt}
-						aria-hidden={receipt ? true : undefined}
-					>
-						{notice ? (
-							<div className="senly-checkout__notice">
-								<InfoIcon />
-								<div className="senly-checkout__notice-body">
-									<p className="senly-checkout__notice-title">{notice.title}</p>
-									{notice.description ? (
-										<p className="senly-checkout__notice-text">
-											{notice.description}
-										</p>
-									) : null}
-									{notice.action ? (
-										<a
-											className="senly-checkout__link"
-											href={notice.action.href}
-										>
-											{notice.action.label}
-										</a>
-									) : null}
-								</div>
-							</div>
-						) : null}
-
-						<fieldset className="senly-checkout__section">
-							<legend className="senly-checkout__heading">
-								{contactHeading}
-							</legend>
-							{field("email", emailLabel, {
-								value: emailValue,
-								onChange: setEmailValue,
-								type: "email",
-								inputMode: "email",
-								autoComplete: "email",
-								placeholder: emailPlaceholder,
-							})}
-							{field("firstName", firstNameLabel, {
-								value: firstNameValue,
-								onChange: setFirstNameValue,
-								autoComplete: "given-name",
-							})}
-							{field("lastName", lastNameLabel, {
-								value: lastNameValue,
-								onChange: setLastNameValue,
-								autoComplete: "family-name",
-							})}
-						</fieldset>
-
-						<fieldset className="senly-checkout__section">
-							<legend className="senly-checkout__heading">
-								{paymentHeading}
-							</legend>
-							{field("phone", phoneLabel, {
-								value: phone,
-								onChange: setPhone,
-								type: "tel",
-								inputMode: "tel",
-								autoComplete: "tel",
-								placeholder: phonePlaceholder,
-							})}
-							{allowBusiness ? (
-								<label className="senly-checkout__check">
-									<input
-										type="checkbox"
-										checked={business}
-										disabled={processing}
-										onChange={(event) => setBusiness(event.target.checked)}
-									/>
-									<span>{businessLabel}</span>
-								</label>
-							) : null}
-						</fieldset>
-
-						<div className="senly-checkout__submit">
-							<button
-								type="submit"
-								className="senly-checkout__pay"
-								data-phase={phase}
-								aria-disabled={processing || succeeded ? true : undefined}
-								onFocus={() => {
-									payFocused.current = true;
-								}}
-								onBlur={(event) => {
-									if (event.relatedTarget) payFocused.current = false;
-								}}
-								aria-describedby={statusId}
-							>
-								<span
-									className="senly-checkout__pay-label"
-									data-pay-label="idle"
-									aria-hidden={phase !== "idle"}
-								>
-									{payText}
-								</span>
-								<span
-									className="senly-checkout__pay-label"
-									data-pay-label="pending"
-									aria-hidden={phase !== "pending"}
-								>
-									{pendingLabel}
-								</span>
-								<span
-									className="senly-checkout__sr-only"
-									aria-hidden={phase !== "paid"}
-								>
-									{paidLabel}
-								</span>
-								<span className="senly-checkout__pay-icon" aria-hidden="true">
-									<span className="senly-checkout__pay-icon-scale">
-										<PayIcon />
-									</span>
-								</span>
-							</button>
-							<p
-								id={statusId}
-								className="senly-checkout__sr-only"
-								role="status"
-								aria-live="polite"
-							>
-								{processing ? approveText : succeeded ? successText : null}
-							</p>
-							{/* The failure sits above the terms so the mandate stays on screen during a retry; its row animates its height. */}
-							<p className="senly-checkout__sr-only" role="alert">
-								{failed ? failureText : null}
-							</p>
-							<div
-								className="senly-checkout__collapse"
-								data-open={failed ? "" : undefined}
-								inert={!failed}
-							>
-								<div className="senly-checkout__collapse-inner">
-									<p className="senly-checkout__failed">
-										<span aria-hidden="true">
-											{failed ? failureText : shownFailure}
-										</span>
-										{onRetry ? (
-											<button
-												type="button"
-												className="senly-checkout__retry"
-												onClick={onRetry}
-											>
-												{retryLabel}
-											</button>
-										) : null}
-									</p>
-								</div>
-							</div>
-							{/* The approval line and the terms share one cell, so the form never changes height while processing. */}
-							<div
-								className="senly-checkout__message"
-								data-state={processing ? "approve" : "terms"}
-							>
-								<p
-									className="senly-checkout__approve"
-									aria-hidden="true"
-									inert={!processing}
-								>
-									{approveText}
-								</p>
-								{termsText ? (
-									<p
-										className="senly-checkout__terms"
-										aria-hidden={processing ? true : undefined}
-										inert={processing}
-									>
-										{termsText}
-									</p>
-								) : null}
-							</div>
-						</div>
-					</form>
-
-					{receipt || receiptMounted ? (
-						<div
-							className="senly-checkout__success"
-							aria-hidden={receipt ? undefined : true}
-							data-hidden={receipt ? undefined : ""}
-							inert={!receipt}
-						>
-							<span className="senly-checkout__badge" aria-hidden="true">
-								<CheckIcon />
+					<footer className="senly-checkout__footer">
+						{footer ?? (
+							<span>
+								Powered by <strong>Senly</strong>
 							</span>
-							<div className="senly-checkout__success-head">
-								<h3
-									ref={successTitleRef}
-									className="senly-checkout__success-title"
-									tabIndex={-1}
-								>
-									{successText}
-								</h3>
-								{successDescription ? (
-									<p className="senly-checkout__success-description">
-										{successDescription}
-									</p>
-								) : null}
-							</div>
-							<dl className="senly-checkout__details">
-								<div className="senly-checkout__detail">
-									<dt>{amountPaidLabel}</dt>
-									<dd>{money(total)}</dd>
-								</div>
-								<div className="senly-checkout__detail">
-									<dt>Paid with</dt>
-									<dd>{paymentMethodLabel}</dd>
-								</div>
-								{reference ? (
-									<div className="senly-checkout__detail">
-										<dt>Reference</dt>
-										<dd className="senly-checkout__mono" translate="no">
-											{reference}
-										</dd>
-									</div>
-								) : null}
-							</dl>
-							<button
-								type="button"
-								className="senly-checkout__continue"
-								onClick={onContinue}
-							>
-								{continueLabel}
-							</button>
-						</div>
-					) : null}
+						)}
+					</footer>
 				</div>
 			</div>
-
-			<footer className="senly-checkout__footer">
-				{footer ?? (
-					<span>
-						Powered by <strong>Senly</strong>
-					</span>
-				)}
-			</footer>
 		</section>
 	);
 }
