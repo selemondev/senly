@@ -4,7 +4,12 @@ import { cn } from "@senly/ui";
 import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import { Switch } from "@senly/ui/switch";
-import type { ComponentPropsWithoutRef, KeyboardEvent, ReactNode } from "react";
+import type {
+	ComponentPropsWithoutRef,
+	KeyboardEvent,
+	MouseEvent,
+	ReactNode,
+} from "react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { AnimatedNumber, type AnimatedNumberFormat } from "./animated-number";
@@ -12,6 +17,7 @@ import {
 	BackIcon,
 	CheckIcon,
 	ChevronIcon,
+	ChevronRightIcon,
 	CloseIcon,
 	InvoiceIcon,
 	MinusIcon,
@@ -22,6 +28,8 @@ import {
 	UsageIcon,
 } from "./customer-portal-icons";
 import { HoldToConfirm } from "./hold-to-confirm";
+import { useControllable } from "./internal/controllable";
+import { fill, plural } from "./internal/template";
 import type { PricingInterval, PricingPlan } from "./pricing-table";
 import { ScrollFadeList } from "./scroll-fade-list";
 import {
@@ -61,9 +69,18 @@ type CustomerPortalSubscription = {
 	cancelAtPeriodEnd?: boolean;
 };
 
+type CustomerPortalNetwork = {
+	label: string;
+	/** Brand mark shown in the method tile, e.g. `<MpesaLogo />`. */
+	logo?: ReactNode;
+};
+
 type CustomerPortalPaymentMethod = {
 	id?: string;
-	label: string;
+	/** Shown when no network is set; defaults to "Mobile money". */
+	label?: string;
+	/** The mobile money network; its logo and name stand in for the generic phone and label. */
+	network?: CustomerPortalNetwork;
 	detail?: string;
 	isDefault?: boolean;
 };
@@ -93,7 +110,11 @@ type CustomerPortalBillingDetails = {
 
 type CustomerPortalInvoiceSummary = {
 	paidThisYear: ReactNode;
+	/** Invoices behind `paidThisYear`; shown under the total when given. */
+	paidCount?: number;
 	outstanding?: ReactNode;
+	/** Unpaid invoices behind `outstanding`; counted from `invoices` when omitted. */
+	openCount?: number;
 };
 
 type CustomerPortalUsageHistory = {
@@ -165,13 +186,20 @@ type CustomerPortalLabels = {
 	filterPaid: string;
 	filterOpen: string;
 	invoiceNumber: string;
-	invoiceDate: string;
 	invoiceDue: string;
 	invoiceAmount: string;
 	invoiceStatusLabel: string;
 	payNow: string;
 	paidThisYear: string;
 	outstanding: string;
+	nextInvoice: string;
+	paidInvoicesOne: string;
+	/** `{count}` is replaced with the number of invoices. */
+	paidInvoices: string;
+	openInvoicesOne: string;
+	/** `{count}` is replaced with the number of invoices. */
+	openInvoices: string;
+	noOpenInvoices: string;
 	billingPeriod: string;
 	usageHistory: string;
 	usageCharges: string;
@@ -240,13 +268,18 @@ const defaultLabels: CustomerPortalLabels = {
 	filterPaid: "Paid",
 	filterOpen: "Open",
 	invoiceNumber: "Number",
-	invoiceDate: "Date",
 	invoiceDue: "Due",
 	invoiceAmount: "Amount",
 	invoiceStatusLabel: "Status",
 	payNow: "Pay now",
 	paidThisYear: "Total paid this year",
 	outstanding: "Outstanding",
+	nextInvoice: "Next invoice",
+	paidInvoicesOne: "1 paid invoice",
+	paidInvoices: "{count} paid invoices",
+	openInvoicesOne: "1 open invoice",
+	openInvoices: "{count} open invoices",
+	noOpenInvoices: "No open invoices",
 	billingPeriod: "Billing period",
 	usageHistory: "Daily usage",
 	usageCharges: "Estimated usage charges",
@@ -363,21 +396,6 @@ function planPrice(plan: PricingPlan, interval: PricingInterval) {
 	};
 }
 
-function useControllable<T>(
-	value: T | undefined,
-	initial: T,
-	onChange: ((next: T) => void) | undefined,
-) {
-	const [uncontrolled, setUncontrolled] = useState(initial);
-	const current = value === undefined ? uncontrolled : value;
-	const set = (next: T) => {
-		if (Object.is(next, current)) return;
-		if (value === undefined) setUncontrolled(next);
-		onChange?.(next);
-	};
-	return [current, set] as const;
-}
-
 const numberFormat = new Intl.NumberFormat();
 
 function InvoiceTable({
@@ -389,7 +407,7 @@ function InvoiceTable({
 }: {
 	invoices: CustomerPortalInvoice[];
 	labels: CustomerPortalLabels;
-	/** Adds the due date column and visible column headings. */
+	/** Shows the column headings and caps the height so long histories scroll. */
 	full?: boolean;
 	onViewInvoice?: (id: string) => void;
 	onPayInvoice?: (id: string) => void;
@@ -398,95 +416,148 @@ function InvoiceTable({
 		return <p className="senly-customer-portal__empty">{labels.noInvoices}</p>;
 	}
 	return (
-		<ScrollFadeList
-			className="senly-customer-portal__invoice-scroll"
-			maxHeight={full ? "24rem" : undefined}
-		>
-			<table
-				className="senly-customer-portal__invoices"
-				data-full={full ? "" : undefined}
+		<div className="senly-customer-portal__card">
+			<ScrollFadeList
+				className="senly-customer-portal__invoice-scroll"
+				maxHeight={full ? "24rem" : undefined}
 			>
-				<colgroup>
-					<col />
-					<col className="senly-customer-portal__col-date" />
-					{full ? <col className="senly-customer-portal__col-due" /> : null}
-					<col className="senly-customer-portal__col-amount" />
-					<col className="senly-customer-portal__col-status" />
-					<col className="senly-customer-portal__col-action" />
-				</colgroup>
-				<thead
-					className={
-						full
-							? "senly-customer-portal__invoice-head"
-							: "senly-customer-portal__sr-only"
-					}
+				<table
+					className="senly-customer-portal__invoices"
+					data-full={full ? "" : undefined}
+					data-interactive={onViewInvoice ? "" : undefined}
 				>
-					<tr>
-						<th scope="col">{labels.invoiceNumber}</th>
-						<th scope="col" className="senly-customer-portal__invoice-date">
-							{labels.invoiceDate}
-						</th>
-						{full ? (
-							<th scope="col" className="senly-customer-portal__invoice-date">
-								{labels.invoiceDue}
+					<colgroup>
+						<col />
+						<col className="senly-customer-portal__col-status" />
+						<col className="senly-customer-portal__col-amount" />
+						<col className="senly-customer-portal__col-action" />
+					</colgroup>
+					<thead
+						className={
+							full
+								? "senly-customer-portal__invoice-head"
+								: "senly-customer-portal__sr-only"
+						}
+					>
+						<tr>
+							<th scope="col">{labels.invoiceNumber}</th>
+							<th scope="col">{labels.invoiceStatusLabel}</th>
+							<th scope="col" className="senly-customer-portal__invoice-amount">
+								{labels.invoiceAmount}
 							</th>
-						) : null}
-						<th scope="col" className="senly-customer-portal__invoice-amount">
-							{labels.invoiceAmount}
-						</th>
-						<th scope="col">{labels.invoiceStatusLabel}</th>
-						<th scope="col">
-							<span className="senly-customer-portal__sr-only">Actions</span>
-						</th>
-					</tr>
-				</thead>
-				<tbody>
-					{invoices.map((invoice) => (
-						<tr key={invoice.id} className="senly-customer-portal__invoice">
-							<td className="senly-customer-portal__invoice-number">
-								{invoice.number}
-							</td>
-							<td className="senly-customer-portal__invoice-date">
-								{invoice.date}
-							</td>
-							{full ? (
-								<td className="senly-customer-portal__invoice-date">
-									{invoice.dueDate}
-								</td>
-							) : null}
-							<td className="senly-customer-portal__invoice-amount">
-								{invoice.amount}
-							</td>
-							<td className="senly-customer-portal__invoice-status">
-								<StatusPill tone={invoiceStatus[invoice.status].tone}>
-									{invoiceStatus[invoice.status].label}
-								</StatusPill>
-							</td>
-							<td className="senly-customer-portal__invoice-action">
-								{invoice.status === "overdue" && onPayInvoice ? (
-									<Button
-										size="xs"
-										aria-label={`${labels.payNow}, invoice ${invoice.number}`}
-										onClick={() => onPayInvoice(invoice.id)}
-									>
-										{labels.payNow}
-									</Button>
-								) : (
-									<Button
-										size="xs"
-										variant="ghost"
-										aria-label={`${labels.viewInvoice} invoice ${invoice.number}`}
-										onClick={() => onViewInvoice?.(invoice.id)}
-									>
-										{labels.viewInvoice}
-									</Button>
-								)}
-							</td>
+							<th scope="col">
+								<span className="senly-customer-portal__sr-only">Actions</span>
+							</th>
 						</tr>
-					))}
-				</tbody>
-			</table>
-		</ScrollFadeList>
+					</thead>
+					<tbody>
+						{invoices.map((invoice) => {
+							const view = onViewInvoice
+								? () => onViewInvoice(invoice.id)
+								: undefined;
+							return (
+								<tr
+									key={invoice.id}
+									className="senly-customer-portal__invoice"
+									onClick={
+										view
+											? (event: MouseEvent<HTMLTableRowElement>) => {
+													// Buttons in the row handle their own clicks.
+													if (
+														!(event.target instanceof Element) ||
+														event.target.closest("button") === null
+													) {
+														view();
+													}
+												}
+											: undefined
+									}
+								>
+									<td className="senly-customer-portal__invoice-main">
+										{view ? (
+											<button
+												type="button"
+												className="senly-customer-portal__invoice-number senly-customer-portal__invoice-open"
+												aria-label={`${labels.viewInvoice} invoice ${invoice.number}`}
+												onClick={view}
+											>
+												{invoice.number}
+											</button>
+										) : (
+											<span className="senly-customer-portal__invoice-number">
+												{invoice.number}
+											</span>
+										)}
+										<span className="senly-customer-portal__invoice-dates">
+											<span>{invoice.date}</span>
+											{invoice.dueDate ? (
+												<>
+													<span aria-hidden="true">{" · "}</span>
+													<span>
+														{labels.invoiceDue} {invoice.dueDate}
+													</span>
+												</>
+											) : null}
+										</span>
+									</td>
+									<td>
+										<StatusPill tone={invoiceStatus[invoice.status].tone}>
+											{invoiceStatus[invoice.status].label}
+										</StatusPill>
+									</td>
+									<td className="senly-customer-portal__invoice-amount">
+										{invoice.amount}
+									</td>
+									<td className="senly-customer-portal__invoice-action">
+										{invoice.status === "overdue" && onPayInvoice ? (
+											<Button
+												size="sm"
+												aria-label={`${labels.payNow}, invoice ${invoice.number}`}
+												onClick={() => onPayInvoice(invoice.id)}
+											>
+												{labels.payNow}
+											</Button>
+										) : view ? (
+											<ChevronRightIcon />
+										) : null}
+									</td>
+								</tr>
+							);
+						})}
+					</tbody>
+				</table>
+			</ScrollFadeList>
+		</div>
+	);
+}
+
+/** The network's logo on a tile, or a phone when the method has no network, beside its name. */
+function MethodSummary({
+	method,
+	badge,
+}: {
+	method: CustomerPortalPaymentMethod;
+	badge?: ReactNode;
+}) {
+	const logo = method.network?.logo;
+	return (
+		<>
+			<span
+				className="senly-customer-portal__method-icon"
+				data-logo={logo ? "" : undefined}
+			>
+				{logo ?? <PhoneIcon />}
+			</span>
+			<span className="senly-customer-portal__method-text">
+				<span className="senly-customer-portal__method-label">
+					{method.network?.label ?? method.label ?? "Mobile money"}
+					{badge}
+				</span>
+				{method.detail ? (
+					<span className="senly-customer-portal__muted">{method.detail}</span>
+				) : null}
+			</span>
+		</>
 	);
 }
 
@@ -506,27 +577,21 @@ function MethodRow({
 	const manage = !method.isDefault && (onMakeDefault || onRemove);
 	return (
 		<li className="senly-customer-portal__method">
-			<span className="senly-customer-portal__method-icon">
-				<PhoneIcon />
-			</span>
-			<span className="senly-customer-portal__method-text">
-				<span className="senly-customer-portal__method-label">
-					{method.label || "Mobile money"}
-					{method.isDefault ? (
+			<MethodSummary
+				method={method}
+				badge={
+					method.isDefault ? (
 						<StatusPill tone="neutral">{labels.defaultMethod}</StatusPill>
-					) : null}
-				</span>
-				{method.detail ? (
-					<span className="senly-customer-portal__muted">{method.detail}</span>
-				) : null}
-			</span>
+					) : null
+				}
+			/>
 			<div className="senly-customer-portal__method-actions">
 				{manage ? (
 					<>
 						{onMakeDefault ? (
 							<Button
 								size="sm"
-								variant="ghost"
+								variant="secondary"
 								onClick={() => onMakeDefault(method.id)}
 							>
 								{labels.makeDefault}
@@ -534,6 +599,7 @@ function MethodRow({
 						) : null}
 						{onRemove ? (
 							<HoldToConfirm
+								className="senly-customer-portal__danger"
 								tone="destructive"
 								label={labels.removeMethod}
 								holdLabel={labels.holdToRemove}
@@ -547,7 +613,7 @@ function MethodRow({
 				) : (
 					<Button
 						size="sm"
-						variant="outline"
+						variant="secondary"
 						onClick={() => onUpdate?.(method.id)}
 					>
 						{labels.updatePaymentMethod}
@@ -603,7 +669,7 @@ function PlanMatrix({
 	currentId?: string;
 	labels: CustomerPortalLabels;
 }) {
-	const [open, setOpen] = useState(false);
+	const [open, setOpen] = useState(true);
 	const bodyId = useId();
 	const features = [...new Set(plans.flatMap((plan) => plan.features))];
 	if (features.length === 0) return null;
@@ -858,12 +924,11 @@ function CustomerPortal({
 						</div>
 						<div className="senly-customer-portal__actions">
 							{canResume ? (
-								<Button size="sm" onClick={onResumeSubscription}>
+								<Button onClick={onResumeSubscription}>
 									{labels.resumePlan}
 								</Button>
 							) : null}
 							<Button
-								size="sm"
 								variant={canResume ? "outline" : "default"}
 								onClick={changePlan}
 							>
@@ -871,6 +936,7 @@ function CustomerPortal({
 							</Button>
 							{canCancel ? (
 								<HoldToConfirm
+									className="senly-customer-portal__danger"
 									tone="destructive"
 									label={labels.cancelPlan}
 									holdLabel={labels.holdToCancel}
@@ -892,9 +958,7 @@ function CustomerPortal({
 								{labels.noPlanDescription}
 							</p>
 						</div>
-						<Button size="sm" onClick={changePlan}>
-							{labels.choosePlan}
-						</Button>
+						<Button onClick={changePlan}>{labels.choosePlan}</Button>
 					</div>
 				)}
 			</section>
@@ -934,8 +998,8 @@ function CustomerPortal({
 							{labels.usageThisPeriod}
 						</h4>
 						<Button
-							size="xs"
-							variant="ghost"
+							size="sm"
+							variant="secondary"
 							onClick={() => setSection("usage")}
 						>
 							{labels.viewUsage}
@@ -990,8 +1054,8 @@ function CustomerPortal({
 					</h4>
 					{invoices.length > 3 ? (
 						<Button
-							size="xs"
-							variant="ghost"
+							size="sm"
+							variant="secondary"
 							onClick={() => setSection("invoices")}
 						>
 							{labels.viewAll}
@@ -1087,9 +1151,15 @@ function CustomerPortal({
 			]
 		: [];
 
-	const hasOutstanding = invoices.some(
-		(invoice) => invoice.status === "open" || invoice.status === "overdue",
-	);
+	const openCount =
+		invoiceSummary?.openCount ??
+		invoices.filter(
+			(invoice) => invoice.status === "open" || invoice.status === "overdue",
+		).length;
+	const hasOutstanding = openCount > 0;
+	const pluralRules = new Intl.PluralRules(locales);
+	const countNote = (count: number, one: string, other: string) =>
+		fill(plural(pluralRules, count, one, other), { count });
 	const filteredInvoices = invoices.filter((invoice) =>
 		invoiceFilter === "all"
 			? true
@@ -1124,14 +1194,6 @@ function CustomerPortal({
 						{labels.noPaymentMethod}
 					</p>
 				)}
-				<button
-					type="button"
-					className="senly-customer-portal__add"
-					onClick={onAddPaymentMethod ?? (() => onUpdatePaymentMethod?.())}
-				>
-					<PlusIcon />
-					{labels.addPaymentMethod}
-				</button>
 			</div>
 			{billingDetails ? (
 				<section
@@ -1143,7 +1205,11 @@ function CustomerPortal({
 							{labels.billingDetails}
 						</h4>
 						{onEditBillingDetails ? (
-							<Button size="xs" variant="ghost" onClick={onEditBillingDetails}>
+							<Button
+								size="sm"
+								variant="secondary"
+								onClick={onEditBillingDetails}
+							>
 								{labels.editBillingDetails}
 							</Button>
 						) : null}
@@ -1151,10 +1217,7 @@ function CustomerPortal({
 					<dl className="senly-customer-portal__details">
 						{billingRows.map(([label, value]) =>
 							value ? (
-								<div
-									key={label}
-									className="senly-customer-portal__line senly-customer-portal__line--detail"
-								>
+								<div key={label} className="senly-customer-portal__detail">
 									<dt>{label}</dt>
 									<dd>{value}</dd>
 								</div>
@@ -1179,6 +1242,15 @@ function CustomerPortal({
 								{labels.paidThisYear}
 							</dt>
 							<dd>{money(invoiceSummary.paidThisYear)}</dd>
+							{invoiceSummary.paidCount !== undefined ? (
+								<dd className="senly-customer-portal__total-note">
+									{countNote(
+										invoiceSummary.paidCount,
+										labels.paidInvoicesOne,
+										labels.paidInvoices,
+									)}
+								</dd>
+							) : null}
 						</div>
 						{invoiceSummary.outstanding !== undefined ? (
 							<div className="senly-customer-portal__total">
@@ -1187,6 +1259,26 @@ function CustomerPortal({
 								</dt>
 								<dd data-tone={hasOutstanding ? "destructive" : undefined}>
 									{money(invoiceSummary.outstanding)}
+								</dd>
+								<dd className="senly-customer-portal__total-note">
+									{hasOutstanding
+										? countNote(
+												openCount,
+												labels.openInvoicesOne,
+												labels.openInvoices,
+											)
+										: labels.noOpenInvoices}
+								</dd>
+							</div>
+						) : null}
+						{upcomingInvoice ? (
+							<div className="senly-customer-portal__total">
+								<dt className="senly-customer-portal__label">
+									{labels.nextInvoice}
+								</dt>
+								<dd>{money(upcomingInvoice.amount)}</dd>
+								<dd className="senly-customer-portal__total-note">
+									{upcomingInvoice.date}
 								</dd>
 							</div>
 						) : null}
@@ -1327,6 +1419,22 @@ function CustomerPortal({
 								{labels.billedAnnually}
 							</label>
 						) : null}
+						{active.id === "payment-methods" ? (
+							<Button
+								size="sm"
+								variant="secondary"
+								className="senly-customer-portal__add"
+								aria-label={labels.addPaymentMethod}
+								onClick={
+									onAddPaymentMethod ?? (() => onUpdatePaymentMethod?.())
+								}
+							>
+								<PlusIcon />
+								<span className="senly-customer-portal__add-label">
+									{labels.addPaymentMethod}
+								</span>
+							</Button>
+						) : null}
 						{active.id === "invoices" && invoices.length > 0 ? (
 							<div
 								role="group"
@@ -1352,13 +1460,17 @@ function CustomerPortal({
 							</div>
 						) : null}
 					</header>
-					<div
+					<ScrollFadeList
 						key={active.id}
-						className="senly-customer-portal__panel"
-						data-section={active.id}
+						className="senly-customer-portal__body"
 					>
-						{views[active.id]}
-					</div>
+						<div
+							className="senly-customer-portal__panel"
+							data-section={active.id}
+						>
+							{views[active.id]}
+						</div>
+					</ScrollFadeList>
 				</main>
 			</div>
 
@@ -1424,19 +1536,7 @@ function CustomerPortal({
 									{labels.payWith}
 								</span>
 								<div className="senly-customer-portal__pay-with">
-									<span className="senly-customer-portal__method-icon">
-										<PhoneIcon />
-									</span>
-									<span className="senly-customer-portal__method-text">
-										<span className="senly-customer-portal__method-label">
-											{primaryMethod.label || "Mobile money"}
-										</span>
-										{primaryMethod.detail ? (
-											<span className="senly-customer-portal__muted">
-												{primaryMethod.detail}
-											</span>
-										) : null}
-									</span>
+									<MethodSummary method={primaryMethod} />
 								</div>
 							</div>
 						) : null}
@@ -1460,6 +1560,7 @@ export type {
 	CustomerPortalInvoiceStatus,
 	CustomerPortalInvoiceSummary,
 	CustomerPortalLabels,
+	CustomerPortalNetwork,
 	CustomerPortalPaymentMethod,
 	CustomerPortalProps,
 	CustomerPortalSection,

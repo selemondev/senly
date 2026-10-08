@@ -96,6 +96,14 @@ export function ChevronIcon() {
 	);
 }
 
+export function ChevronRightIcon() {
+	return (
+		<Icon>
+			<path d="m6.25 4.5 3.5 3.5-3.5 3.5" />
+		</Icon>
+	);
+}
+
 export function CheckIcon() {
 	return (
 		<Icon>
