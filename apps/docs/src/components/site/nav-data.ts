@@ -3,7 +3,7 @@ export const NAV_ITEM_CLASS =
 	"inline-flex items-center gap-1 rounded-md p-2 text-sm font-semibold text-fd-foreground/75 transition-colors hover:text-fd-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand aria-expanded:text-fd-foreground";
 
 export type NavLinkId =
-	| "components"
+	| "ui"
 	| "studio"
 	| "schema"
 	| "cli"
@@ -35,10 +35,10 @@ export const NAV_MENUS: NavMenuData[] = [
 		text: "Product",
 		links: [
 			{
-				id: "components",
-				text: "Components",
+				id: "ui",
+				text: "UI",
 				description: "Checkout, pricing, invoice and usage screens",
-				url: "/#components",
+				url: "/ui",
 			},
 			{
 				id: "studio",
