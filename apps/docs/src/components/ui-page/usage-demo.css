@@ -1,0 +1,17 @@
+/* Side by side, the chart's plot takes whatever height the row gives it beside the meters. */
+.ui-usage-demo__chart .senly-usage-chart__plot {
+	flex: 1;
+	height: auto;
+	min-height: 14rem;
+}
+
+/* A stretched meters card shares the extra height between its rows, so the footer stays at the
+   bottom edge and the dividers stay evenly spaced. */
+.ui-usage-demo__meters .senly-usage-meters__list {
+	flex: 1;
+}
+
+.ui-usage-demo__meters .senly-usage-meters__item {
+	flex: 1;
+	justify-content: center;
+}
