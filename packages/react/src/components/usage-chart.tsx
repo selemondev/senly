@@ -228,10 +228,11 @@ export function UsageChart({
 				<ul className="senly-usage-chart__legend">
 					{series.map((item) => (
 						<li key={item.key} className="senly-usage-chart__legend-item">
+							{/* The --color-* variables live on the chart container, which this legend sits outside of. */}
 							<span
 								aria-hidden="true"
 								className="senly-usage-chart__swatch"
-								style={{ background: `var(--color-${safeKey(item.key)})` }}
+								style={{ background: config[safeKey(item.key)]?.color }}
 							/>
 							{item.label}
 						</li>
