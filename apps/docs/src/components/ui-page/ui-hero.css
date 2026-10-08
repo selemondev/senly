@@ -1,0 +1,23 @@
+/* Concentric arcs rising from below the title, fading out toward the stage. Neutral lines only. */
+.ui-hero {
+	position: relative;
+	isolation: isolate;
+}
+
+.ui-hero::before {
+	content: "";
+	position: absolute;
+	z-index: -1;
+	top: -1.5rem;
+	left: 50%;
+	width: 100vw;
+	height: 40rem;
+	translate: -50% 0;
+	background-image: repeating-radial-gradient(
+		circle at 50% 110%,
+		transparent 0 58px,
+		color-mix(in srgb, var(--color-fd-foreground) 10%, transparent) 58px 59px
+	);
+	mask-image: linear-gradient(to bottom, #000 10%, transparent 90%);
+	pointer-events: none;
+}

@@ -7,6 +7,8 @@ import {
 import { UI_HERO } from "./copy";
 import { HeroStage } from "./hero-stage";
 
+import "./ui-hero.css";
+
 const STEM = "@senly/";
 
 // Each framework's own colour, darkened where needed so the name keeps 4.5:1 on the white chip.
@@ -32,7 +34,7 @@ export async function UiHero() {
 			id="hero"
 			data-playback-scope=""
 			aria-labelledby="hero-title"
-			className="flex flex-col gap-10 pt-10 pb-10 sm:pt-14 md:pb-14"
+			className="ui-hero flex flex-col gap-10 pt-10 pb-10 sm:pt-14 md:pb-14"
 		>
 			<div className="mx-auto flex max-w-3xl flex-col items-center gap-5 text-center">
 				<p className="text-sm font-medium text-brand-text">{UI_HERO.label}</p>
