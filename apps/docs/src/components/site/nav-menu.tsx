@@ -34,7 +34,7 @@ import {
 } from "./nav-data";
 
 const ICONS = {
-	components: PanelsTopLeft,
+	ui: PanelsTopLeft,
 	studio: ScanSearch,
 	schema: Database,
 	cli: SquareTerminal,
