@@ -18,12 +18,13 @@ function isPackageManager(value: unknown): value is PackageManager {
 	return PACKAGE_MANAGERS.includes(value as PackageManager);
 }
 
-function read(): PackageManager {
+/** The visitor's saved choice, or null when they haven't picked one (or storage is blocked). */
+function readStored(): PackageManager | null {
 	try {
 		const stored = localStorage.getItem(STORAGE_KEY);
-		return isPackageManager(stored) ? stored : DEFAULT_MANAGER;
+		return isPackageManager(stored) ? stored : null;
 	} catch {
-		return DEFAULT_MANAGER;
+		return null;
 	}
 }
 
@@ -44,10 +45,14 @@ function write(manager: PackageManager) {
 	window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
-export function usePackageManager(): [
-	PackageManager,
-	(manager: PackageManager) => void,
-] {
-	const manager = useSyncExternalStore(subscribe, read, () => DEFAULT_MANAGER);
+/** The visitor's package manager; `fallback` stands in until they pick one. */
+export function usePackageManager(
+	fallback: PackageManager = DEFAULT_MANAGER,
+): [PackageManager, (manager: PackageManager) => void] {
+	const manager = useSyncExternalStore(
+		subscribe,
+		() => readStored() ?? fallback,
+		() => fallback,
+	);
 	return [manager, write];
 }

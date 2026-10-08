@@ -1,32 +1,94 @@
 "use client";
 
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@senly/ui/select";
 import { useEffect, useRef, useState } from "react";
 
-import { installCommand, usePackageManager } from "./package-manager";
+import { cn } from "./cn";
+import type { CommandToken } from "./highlight";
+import {
+	installCommand,
+	PACKAGE_MANAGERS,
+	type PackageManager,
+	usePackageManager,
+} from "./package-manager";
 import { PackageManagerLogo } from "./package-manager-logo";
+import { usePrefersReducedMotion } from "./use-playback";
 import { useSwap } from "./use-swap";
+
+import "./command-chip.css";
 
 type CopyState = "idle" | "copied" | "failed";
 
+/** How long each package stays up when `install` lists several. */
+const CYCLE_MS = 2600;
+
+/** A package for the add command; `color` tints the part that differs when several take turns. */
+export interface InstallPackage {
+	name: string;
+	color?: string;
+}
+
 export type CommandChipProps =
-	| { command: string; install?: never; label?: string }
-	/** Package name; renders the add command for the visitor's chosen package manager. */
-	| { install: string; command?: never; label?: string };
+	| { command: string; install?: never; defaultManager?: never; label?: string }
+	| {
+			/**
+			 * Packages for the add command. Several take turns (e.g. one per framework); hover and focus
+			 * hold the current one so Copy copies it.
+			 */
+			install: readonly InstallPackage[];
+			/** Shown until the visitor picks a package manager from the logo menu. */
+			defaultManager?: PackageManager;
+			/**
+			 * The fixed start of the command (e.g. `bun add @senly/`) as highlighted tokens per package
+			 * manager; plain text when omitted.
+			 */
+			stemTokens?: Readonly<Record<PackageManager, readonly CommandToken[]>>;
+			command?: never;
+			label?: string;
+	  };
+
+function commonPrefix(values: readonly string[]) {
+	const [first = ""] = values;
+	let end = first.length;
+	for (const value of values) {
+		while (end > 0 && !value.startsWith(first.slice(0, end))) end -= 1;
+	}
+	return first.slice(0, end);
+}
 
 export function CommandChip(props: CommandChipProps) {
-	const [manager] = usePackageManager();
+	const [manager, setManager] = usePackageManager(props.defaultManager);
+	const reduced = usePrefersReducedMotion();
+	const packages = props.install;
+	const cycles = packages !== undefined && packages.length > 1;
+	const [index, setIndex] = useState(0);
+	const [held, setHeld] = useState(false);
+	const current = packages === undefined ? 0 : index % packages.length;
+	const pkg = packages?.[current]?.name;
 	const command =
-		props.install === undefined
-			? props.command
-			: installCommand(manager, props.install);
+		pkg === undefined ? (props.command ?? "") : installCommand(manager, pkg);
 	const label =
 		props.label ??
 		(props.install === undefined ? "Copy command" : "Copy install command");
 	const [state, setState] = useState<CopyState>("idle");
 	const { shown, leaving, phase } = useSwap(command, (a, b) => a === b);
+	// Only the part that differs between packages rolls; the rest of the command stays put.
+	const stem = cycles ? commonPrefix(packages.map((entry) => entry.name)) : "";
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
 	useEffect(() => () => clearTimeout(timer.current), []);
+
+	useEffect(() => {
+		if (!cycles || held || reduced) return;
+		const id = setInterval(() => setIndex((value) => value + 1), CYCLE_MS);
+		return () => clearInterval(id);
+	}, [cycles, held, reduced]);
 
 	async function copy() {
 		clearTimeout(timer.current);
@@ -40,7 +102,13 @@ export function CommandChip(props: CommandChipProps) {
 	}
 
 	return (
-		<div className="inline-flex max-w-full items-center gap-1 rounded-lg border border-fd-border bg-fd-card py-0 pl-4 font-mono text-sm text-fd-foreground">
+		<div
+			onPointerEnter={() => setHeld(true)}
+			onPointerLeave={() => setHeld(false)}
+			onFocus={() => setHeld(true)}
+			onBlur={() => setHeld(false)}
+			className="inline-flex max-w-full items-center gap-1 rounded-lg border border-fd-border bg-fd-card py-0 pl-4 font-mono text-sm text-fd-foreground"
+		>
 			{props.install === undefined ? (
 				<span
 					aria-hidden="true"
@@ -49,21 +117,91 @@ export function CommandChip(props: CommandChipProps) {
 					$
 				</span>
 			) : (
-				<PackageManagerLogo manager={manager} />
-			)}
-			<code className="grid min-w-0 px-1">
-				{leaving ? (
-					<span
-						aria-hidden="true"
-						className="code-leaving [grid-area:1/1] truncate"
+				<Select
+					value={manager}
+					onValueChange={(next) => {
+						if (next) setManager(next);
+					}}
+				>
+					<SelectTrigger
+						aria-label="Package manager"
+						className="command-chip__picker"
 					>
-						{leaving}
+						<SelectValue>
+							{(value: PackageManager) => (
+								<PackageManagerLogo manager={value} />
+							)}
+						</SelectValue>
+					</SelectTrigger>
+					<SelectContent className="command-chip__menu">
+						{PACKAGE_MANAGERS.map((item) => (
+							<SelectItem
+								key={item}
+								value={item}
+								className="command-chip__option"
+							>
+								<PackageManagerLogo manager={item} />
+								{item}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+			)}
+			{cycles ? (
+				<code className="min-w-0 truncate px-1">
+					{props.stemTokens
+						? props.stemTokens[manager].map((token, at) => (
+								<span
+									key={at}
+									style={{ color: `light-dark(${token.light}, ${token.dark})` }}
+								>
+									{token.content}
+								</span>
+							))
+						: installCommand(manager, stem)}
+					{/* Every name shares one cell, so the widest holds the width and the next rolls up from below. */}
+					<span className="inline-grid justify-items-start overflow-hidden text-left align-bottom">
+						{packages.map((entry, entryIndex) => {
+							const offset =
+								(entryIndex - current + packages.length) % packages.length;
+							return (
+								<span
+									key={entry.name}
+									aria-hidden={offset === 0 ? undefined : true}
+									style={{ color: entry.color }}
+									className={cn(
+										"[grid-area:1/1] transition-[translate,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+										offset === 0
+											? "translate-y-0 opacity-100"
+											: offset === packages.length - 1
+												? "-translate-y-full opacity-0"
+												: "translate-y-full opacity-0",
+									)}
+								>
+									{entry.name.slice(stem.length)}
+								</span>
+							);
+						})}
 					</span>
-				) : null}
-				<span data-phase={phase} className="code-swap [grid-area:1/1] truncate">
-					{shown}
-				</span>
-			</code>
+				</code>
+			) : (
+				<code className="grid min-w-0 px-1">
+					{leaving ? (
+						<span
+							aria-hidden="true"
+							className="code-leaving [grid-area:1/1] truncate"
+						>
+							{leaving}
+						</span>
+					) : null}
+					<span
+						data-phase={phase}
+						className="code-swap [grid-area:1/1] truncate"
+					>
+						{shown}
+					</span>
+				</code>
+			)}
 			<button
 				type="button"
 				onClick={copy}
