@@ -10,11 +10,12 @@ import {
 	type PackageManager,
 } from "./kit/install-command";
 
-/** `install` adds the core package; `run` starts the CLI without installing it. */
-type InstallKind = "install" | "run";
+/** `install` adds the core package, `ui` the billing screens; `run` starts the CLI without installing it. */
+type InstallKind = "install" | "ui" | "run";
 
 const COMMAND: Record<InstallKind, (manager: PackageManager) => string> = {
 	install: (manager) => installCommand(manager, "@senly/core"),
+	ui: (manager) => installCommand(manager, "@senly/react"),
 	run: (manager) => runCommand(manager, "@senly/cli", "init"),
 };
 
