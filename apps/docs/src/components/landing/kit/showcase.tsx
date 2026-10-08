@@ -14,7 +14,7 @@ import {
 import { cn } from "./cn";
 import { usePlayback } from "./use-playback";
 
-const EASE = [0.22, 1, 0.36, 1] as const;
+export const STAGE_EASE = [0.22, 1, 0.36, 1] as const;
 
 /** A row in the list. */
 export interface ShowcaseItem {
@@ -68,7 +68,7 @@ export type ShowcaseProps = ShowcaseBaseProps &
 	);
 
 /** Stage position by distance from the open view: open, next, previous, then below and above. */
-function slot(offset: number, count: number) {
+export function stageSlot(offset: number, count: number) {
 	if (offset === 0) return { x: "0%", y: "0%", opacity: 1 };
 	if (offset === 1) return { x: "104%", y: "14%", opacity: 0.5 };
 	if (offset === count - 1) return { x: "-104%", y: "-14%", opacity: 0.5 };
@@ -341,14 +341,14 @@ export function Showcase(props: ShowcaseProps) {
 										open ? "z-20" : cn("z-10", props.neighbourClassName),
 									)}
 									initial={false}
-									animate={slot(offset, views.length)}
+									animate={stageSlot(offset, views.length)}
 									transition={
 										reduced
 											? { duration: 0 }
 											: {
 													duration: 0.7,
-													ease: EASE,
-													opacity: { duration: 0.45, ease: EASE },
+													ease: STAGE_EASE,
+													opacity: { duration: 0.45, ease: STAGE_EASE },
 												}
 									}
 								>
