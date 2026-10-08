@@ -11,15 +11,40 @@
 	--senly-portal-shadow-hover:
 		0 0 0 1px rgb(19 19 22 / 10%), 0 1px 2px -1px rgb(19 19 22 / 8%),
 		0 2px 4px rgb(19 19 22 / 6%);
+	--senly-portal-panel: var(--senly-color-card, #ffffff);
+	/* The sidebar takes the same brand tint as the checkout summary and the invoice band. */
+	--senly-portal-tint: color-mix(
+		in srgb,
+		var(--senly-color-brand, #ff5800) 6%,
+		var(--senly-portal-panel)
+	);
+	/* Muted text pulled toward the foreground so it keeps 4.5:1 on the tint in either theme. */
+	--senly-portal-tint-muted: color-mix(
+		in srgb,
+		var(--senly-color-muted-foreground, #5f5f6f) 72%,
+		var(--senly-color-foreground, #131316)
+	);
+	--senly-portal-quiet: color-mix(
+		in srgb,
+		var(--senly-color-foreground, #131316) 3%,
+		var(--senly-portal-panel)
+	);
+	--senly-portal-danger: var(--senly-color-destructive-subtle, #feedec);
+	--senly-portal-danger-hover: color-mix(
+		in srgb,
+		var(--senly-color-destructive, #d02334) 16%,
+		var(--senly-portal-panel)
+	);
 
 	box-sizing: border-box;
 	position: relative;
 	container: senly-portal / inline-size;
 	width: 100%;
-	height: 35rem;
+	/* Fixed so switching sections never moves the page; taller sections scroll inside. Set --senly-portal-height to resize. */
+	height: var(--senly-portal-height, 35rem);
 	overflow: hidden;
 	border-radius: var(--senly-radius-surface, 0.75rem);
-	background-color: var(--senly-color-card, #ffffff);
+	background-color: var(--senly-portal-panel);
 	box-shadow:
 		0 0 0 1px rgb(19 19 22 / 6%),
 		0 1px 2px -1px rgb(19 19 22 / 6%),
@@ -38,6 +63,11 @@
 :where(.dark, [data-senly-theme="dark"]) :where(.senly-customer-portal) {
 	--senly-portal-shadow: 0 0 0 1px rgb(255 255 255 / 8%);
 	--senly-portal-shadow-hover: 0 0 0 1px rgb(255 255 255 / 14%);
+	--senly-portal-tint: color-mix(
+		in srgb,
+		var(--senly-color-brand, #ff6a1a) 8%,
+		var(--senly-portal-panel)
+	);
 
 	box-shadow:
 		0 0 0 1px rgb(255 255 255 / 8%),
@@ -57,18 +87,15 @@
 /* Sidebar */
 
 :where(.senly-customer-portal__sidebar) {
+	--senly-color-muted-foreground: var(--senly-portal-tint-muted);
+
 	display: flex;
 	flex-direction: column;
 	gap: 1rem;
 	min-width: 0;
 	padding: 0.75rem;
-	background-color: var(--senly-color-background, #f7f7f8);
+	background-color: var(--senly-portal-tint);
 	box-shadow: inset -1px 0 0 var(--senly-color-border, rgb(19 19 22 / 8%));
-}
-
-:where(.dark, [data-senly-theme="dark"])
-	:where(.senly-customer-portal__sidebar) {
-	background-color: rgb(0 0 0 / 18%);
 }
 
 :where(.senly-customer-portal__brand) {
@@ -168,13 +195,21 @@
 	color: var(--senly-color-foreground, #131316);
 }
 
+:where(.senly-customer-portal__nav-item[aria-current="page"] > svg) {
+	color: var(--senly-color-brand-emphasis, #c94600);
+}
+
+:where(.dark, [data-senly-theme="dark"])
+	:where(.senly-customer-portal__nav-item[aria-current="page"] > svg) {
+	color: var(--senly-color-brand, #ff6a1a);
+}
+
 :where(.senly-customer-portal__nav-item:active) {
 	transform: scale(0.97);
 }
 
 :where(.senly-customer-portal__nav-item:focus-visible),
-:where(.senly-customer-portal__back:focus-visible),
-:where(.senly-customer-portal__add:focus-visible) {
+:where(.senly-customer-portal__back:focus-visible) {
 	outline: 2px solid var(--senly-color-ring, #c94600);
 	outline-offset: 2px;
 }
@@ -239,8 +274,14 @@
 	flex-direction: column;
 	min-width: 0;
 	min-height: 0;
-	overflow-y: auto;
-	overscroll-behavior: contain;
+	overflow: hidden;
+}
+
+/* Only the content scrolls; the header stays put and the edges fade while more lies that way. One class of specificity so the size beats scroll-fade-list.css, which loads later. */
+:where(.senly-customer-portal) .senly-customer-portal__body {
+	--senly-scroll-fade-size: 2.5rem;
+	flex: 1;
+	min-height: 0;
 }
 
 :where(.senly-customer-portal__pane-header),
@@ -371,7 +412,7 @@
 	align-items: center;
 	justify-content: space-between;
 	gap: 1rem;
-	height: 1rem;
+	min-height: 1.75rem;
 }
 
 :where(.senly-customer-portal__stack) {
@@ -466,17 +507,69 @@
 }
 
 :where(.senly-customer-portal__actions > *),
-:where(.senly-customer-portal__method-actions > *),
-:where(.senly-customer-portal__plan > button) {
-	height: 2rem;
+:where(.senly-customer-portal__method-actions > *) {
 	flex-shrink: 0;
-	transition: transform 200ms var(--senly-portal-ease-out);
 }
 
-:where(.senly-customer-portal__actions > *:active),
-:where(.senly-customer-portal__method-actions > *:active),
-:where(.senly-customer-portal__plan > button:active) {
-	transform: scale(0.97);
+/* Remove and Cancel plan: quiet buttons in the danger tone. One class of specificity so they beat hold-to-confirm.css, which loads later. */
+:where(.senly-customer-portal) .senly-customer-portal__danger {
+	--senly-hold-ink: var(--senly-color-destructive-subtle-foreground, #c12633);
+}
+
+:where(.senly-customer-portal)
+	.senly-customer-portal__danger
+	:where(.senly-hold__button, .senly-hold__undo) {
+	height: 1.75rem;
+	padding: 0 0.625rem;
+	font-size: var(--senly-text-base, 0.8125rem);
+}
+
+:where(.senly-customer-portal)
+	.senly-customer-portal__danger
+	:where(.senly-hold__button) {
+	background-color: var(--senly-portal-danger);
+}
+
+:where(.senly-customer-portal)
+	.senly-customer-portal__danger
+	:where(.senly-hold__undo) {
+	background-color: var(--senly-color-secondary, #f0f0f2);
+}
+
+:where(.senly-customer-portal__actions)
+	.senly-customer-portal__danger
+	:where(.senly-hold__button, .senly-hold__undo) {
+	height: 2rem;
+	padding: 0 0.75rem;
+}
+
+@media (hover: hover) and (pointer: fine) {
+	:where(.senly-customer-portal)
+		.senly-customer-portal__danger
+		:where(.senly-hold__button:hover:not(:disabled)) {
+		background-color: var(--senly-portal-danger-hover);
+	}
+
+	:where(.senly-customer-portal)
+		.senly-customer-portal__danger
+		:where(.senly-hold__undo:hover) {
+		background-color: var(--senly-color-secondary-hover, #e6e6ea);
+	}
+}
+
+/* Shared surface for the method list, billing details and invoice tables: rows span the card, so dividers do too. */
+:where(
+	.senly-customer-portal__methods,
+	.senly-customer-portal__details,
+	.senly-customer-portal__card,
+	.senly-customer-portal__totals
+) {
+	margin: 0;
+	padding: 0;
+	overflow: hidden;
+	border-radius: var(--senly-radius-large, 0.5rem);
+	background-color: var(--senly-portal-panel);
+	box-shadow: var(--senly-portal-shadow);
 }
 
 /* Payment methods */
@@ -484,36 +577,28 @@
 :where(.senly-customer-portal__methods) {
 	display: flex;
 	flex-direction: column;
-	margin: 0;
-	padding: 0;
 	list-style: none;
 }
 
 :where(.senly-customer-portal__method) {
 	display: flex;
 	align-items: center;
-	gap: 0.75rem;
-	padding: 0.625rem 0;
+	gap: 0.875rem;
+	min-height: 4rem;
+	padding: 0.75rem 1rem;
 }
 
 :where(.senly-customer-portal__method + .senly-customer-portal__method) {
 	box-shadow: inset 0 1px 0 var(--senly-color-border, rgb(19 19 22 / 8%));
 }
 
-:where(.senly-customer-portal__method:first-child) {
-	padding-top: 0;
-}
-
-:where(.senly-customer-portal__method:last-child) {
-	padding-bottom: 0;
-}
-
+/* Wide enough for a lockup like M-Pesa's; a square mark like Airtel's sits centred. */
 :where(.senly-customer-portal__method-icon) {
 	display: inline-grid;
 	flex-shrink: 0;
 	place-items: center;
-	width: 2rem;
-	height: 2rem;
+	width: 3.5rem;
+	height: 2.25rem;
 	border-radius: var(--senly-radius-control, 0.375rem);
 	box-shadow: var(--senly-portal-shadow);
 	background-color: var(--senly-color-muted, #f0f0f2);
@@ -523,6 +608,20 @@
 :where(.senly-customer-portal__method-icon > svg) {
 	width: 0.875rem;
 	height: 0.875rem;
+}
+
+/* Brand marks are drawn for a light ground, so the tile stays white in the dark theme too. */
+:where(.senly-customer-portal__method-icon[data-logo]) {
+	background-color: #ffffff;
+}
+
+:where(
+	.senly-customer-portal__method-icon[data-logo] > svg,
+	.senly-customer-portal__method-icon[data-logo] > img
+) {
+	width: auto;
+	max-width: calc(100% - 0.5rem);
+	height: 1.375rem;
 }
 
 :where(.senly-customer-portal__method-text) {
@@ -544,72 +643,21 @@
 	gap: 0.25rem;
 }
 
-:where(.senly-customer-portal__add) {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	gap: 0.375rem;
-	height: 2rem;
-	padding: 0 0.75rem 0 0.625rem;
-	border: 1px dashed var(--senly-color-input, rgb(19 19 22 / 12%));
-	border-radius: var(--senly-radius-control, 0.375rem);
-	background: transparent;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	font: inherit;
-	font-weight: 500;
-	cursor: pointer;
-	transition:
-		border-color 200ms var(--senly-portal-ease-out),
-		color 200ms var(--senly-portal-ease-out),
-		transform 200ms var(--senly-portal-ease-out);
-}
-
-:where(.senly-customer-portal__add > svg) {
-	width: 1rem;
-	height: 1rem;
-}
-
-:where(.senly-customer-portal__add:active) {
-	transform: scale(0.97);
-}
-
-@media (hover: hover) and (pointer: fine) {
-	:where(.senly-customer-portal__add:hover) {
-		border-color: var(--senly-color-border-strong, #82828a);
-		color: var(--senly-color-foreground, #131316);
-	}
-}
-
-/* Invoices */
+/* Invoices: the InvoiceList look, a mono number over its dates, then status and amount. */
 
 :where(.senly-customer-portal__invoices) {
 	width: 100%;
-	border-collapse: collapse;
+	border-collapse: separate;
+	border-spacing: 0;
 	table-layout: auto;
 	font-variant-numeric: tabular-nums;
 }
 
-:where(.senly-customer-portal__invoice > td) {
-	height: 2.5rem;
-	padding: 0 0.75rem;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	box-shadow: inset 0 1px 0 var(--senly-color-border, rgb(19 19 22 / 8%));
-	white-space: nowrap;
-}
-
-:where(
-	.senly-customer-portal__invoices[data-full]
-		.senly-customer-portal__invoice
-		> td
-) {
-	padding: 0 0.5rem;
-}
-
 :where(.senly-customer-portal__invoice-head th) {
-	height: 2rem;
-	padding: 0 0.5rem;
+	height: 2.25rem;
+	padding: 0 0.75rem;
 	box-shadow: inset 0 -1px 0 var(--senly-color-border, rgb(19 19 22 / 8%));
+	background-color: var(--senly-portal-quiet);
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 	font-size: var(--senly-text-sm, 0.75rem);
 	font-weight: 500;
@@ -618,59 +666,75 @@
 	white-space: nowrap;
 }
 
-:where(.senly-customer-portal__invoice-head th:first-child) {
-	padding-left: 0;
+:where(.senly-customer-portal__invoice > td) {
+	height: 3.25rem;
+	padding: 0.5rem 0.75rem;
+	overflow: hidden;
+	box-shadow: inset 0 1px 0 var(--senly-color-border, rgb(19 19 22 / 8%));
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	vertical-align: middle;
+	transition: background-color 150ms var(--senly-portal-ease-out);
 }
 
-:where(.senly-customer-portal__invoice-head th:last-child) {
-	padding-right: 0;
+:where(
+	.senly-customer-portal__invoices[data-full]
+		.senly-customer-portal__invoice
+		> td
+) {
+	height: 3.625rem;
 }
 
 :where(.senly-customer-portal__invoice:first-child > td) {
 	box-shadow: none;
 }
 
-:where(.senly-customer-portal__invoice > td:first-child) {
-	padding-left: 0;
+:where(
+	.senly-customer-portal__invoice > td:first-child,
+	.senly-customer-portal__invoice-head th:first-child
+) {
+	padding-left: 1rem;
 }
 
-:where(.senly-customer-portal__invoice > td:last-child) {
-	padding-right: 0;
+:where(
+	.senly-customer-portal__invoice > td:last-child,
+	.senly-customer-portal__invoice-head th:last-child
+) {
+	padding-right: 1rem;
 	text-align: right;
 }
 
-:where(.senly-customer-portal__col-date) {
-	width: 28%;
+:where(.senly-customer-portal__invoices[data-interactive])
+	:where(.senly-customer-portal__invoice) {
+	cursor: pointer;
 }
 
-:where(.senly-customer-portal__col-amount) {
-	width: 22%;
+@media (hover: hover) {
+	:where(.senly-customer-portal__invoices[data-interactive])
+		:where(.senly-customer-portal__invoice:hover > td) {
+		background-color: var(--senly-portal-quiet);
+	}
+}
+
+:where(.senly-customer-portal__invoice:has(:focus-visible) > td) {
+	background-color: var(--senly-portal-quiet);
 }
 
 :where(.senly-customer-portal__col-status) {
 	width: 7rem;
 }
 
+:where(.senly-customer-portal__col-amount) {
+	width: 8rem;
+}
+
 :where(.senly-customer-portal__col-action) {
-	width: 5rem;
-}
-
-:where(.senly-customer-portal__invoices[data-full])
-	:where(.senly-customer-portal__col-date, .senly-customer-portal__col-due) {
-	width: 4.5rem;
-}
-
-:where(.senly-customer-portal__invoices[data-full])
-	:where(.senly-customer-portal__col-amount) {
-	width: 5.25rem;
-}
-
-:where(.senly-customer-portal__invoices[data-full])
-	:where(.senly-customer-portal__col-status) {
-	width: 6.25rem;
+	width: 1%;
 }
 
 :where(.senly-customer-portal__invoice-number) {
+	display: block;
+	color: var(--senly-color-foreground, #131316);
 	font-family: var(
 		--senly-font-mono,
 		ui-monospace,
@@ -680,17 +744,45 @@
 	);
 	font-size: var(--senly-text-sm, 0.75rem);
 	font-weight: 500;
-	overflow: visible;
-	text-overflow: clip;
+	line-height: 1.125rem;
+	letter-spacing: 0;
 }
 
-:where(.senly-customer-portal__invoice-date) {
+:where(.senly-customer-portal__invoice-open) {
+	margin: 0;
+	padding: 0;
+	border: 0;
+	border-radius: var(--senly-radius-small, 0.25rem);
+	background: none;
+	cursor: pointer;
+}
+
+:where(.senly-customer-portal__invoice-open:focus-visible) {
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: 2px;
+}
+
+:where(.senly-customer-portal__invoice-dates) {
+	display: block;
+	margin-top: 0.125rem;
+	overflow: hidden;
 	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: 1rem;
+	text-overflow: ellipsis;
 }
 
 :where(.senly-customer-portal__invoice-amount) {
 	text-align: right;
 	font-weight: 500;
+}
+
+:where(.senly-customer-portal__invoice-action > svg) {
+	display: inline-block;
+	width: 1rem;
+	height: 1rem;
+	vertical-align: middle;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
 /* Plans */
@@ -866,8 +958,7 @@
 
 /* Summary lines */
 
-:where(.senly-customer-portal__lines),
-:where(.senly-customer-portal__details) {
+:where(.senly-customer-portal__lines) {
 	display: flex;
 	flex-direction: column;
 	margin: 0;
@@ -920,19 +1011,38 @@
 	letter-spacing: -0.01em;
 }
 
-:where(.senly-customer-portal__line--detail) {
-	align-items: center;
-	height: 2.25rem;
-	font-size: var(--senly-text-base, 0.8125rem);
+/* Billing details: label and value side by side in rows that span the card. */
+:where(.senly-customer-portal__details) {
+	display: flex;
+	flex-direction: column;
 }
 
-:where(
-	.senly-customer-portal__line--detail + .senly-customer-portal__line--detail
-) {
+:where(.senly-customer-portal__detail) {
+	display: grid;
+	grid-template-columns: 7.5rem minmax(0, 1fr);
+	align-items: center;
+	gap: 1rem;
+	min-height: 2.75rem;
+	padding: 0 1rem;
+	font-variant-numeric: tabular-nums;
+}
+
+:where(.senly-customer-portal__detail + .senly-customer-portal__detail) {
 	box-shadow: inset 0 1px 0 var(--senly-color-border, rgb(19 19 22 / 8%));
 }
 
-:where(.senly-customer-portal__line--detail > dd) {
+:where(.senly-customer-portal__detail > *) {
+	margin: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+:where(.senly-customer-portal__detail > dt) {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+:where(.senly-customer-portal__detail > dd) {
 	color: var(--senly-color-foreground, #131316);
 }
 
@@ -1184,29 +1294,31 @@
 
 /* Invoice summary and filter */
 
+/* A strip of equal tiles on the shared card surface, divided like the table rows below it. */
 :where(.senly-customer-portal__totals) {
-	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: 1.5rem;
-	margin: 0;
-	padding-bottom: 1rem;
-	box-shadow: inset 0 -1px 0 var(--senly-color-border, rgb(19 19 22 / 8%));
+	display: flex;
 }
 
 :where(.senly-customer-portal__total) {
 	display: flex;
+	flex: 1 1 0;
 	flex-direction: column;
 	gap: 0.25rem;
 	min-width: 0;
+	padding: 0.875rem 1rem;
+}
+
+:where(.senly-customer-portal__total + .senly-customer-portal__total) {
+	box-shadow: inset 1px 0 0 var(--senly-color-border, rgb(19 19 22 / 8%));
 }
 
 :where(.senly-customer-portal__total > dd) {
 	margin: 0;
 	overflow: hidden;
-	font-size: 0.875rem;
+	font-size: 1.125rem;
 	font-weight: 600;
-	line-height: 1.25rem;
-	letter-spacing: -0.01em;
+	line-height: 1.5rem;
+	letter-spacing: -0.015em;
 	font-variant-numeric: tabular-nums;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -1214,6 +1326,24 @@
 
 :where(.senly-customer-portal__total > dd[data-tone="destructive"]) {
 	color: var(--senly-color-destructive, #d02334);
+}
+
+:where(.senly-customer-portal__total > .senly-customer-portal__total-note) {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+	font-weight: 400;
+	line-height: 1rem;
+	letter-spacing: 0;
+}
+
+@container senly-portal-main (max-width: 32rem) {
+	:where(.senly-customer-portal__totals) {
+		flex-direction: column;
+	}
+
+	:where(.senly-customer-portal__total + .senly-customer-portal__total) {
+		box-shadow: inset 0 1px 0 var(--senly-color-border, rgb(19 19 22 / 8%));
+	}
 }
 
 :where(.senly-customer-portal__filter) {
@@ -1435,14 +1565,6 @@
 	background-color: rgb(255 255 255 / 4%);
 }
 
-:where(.senly-customer-portal__pay-with .senly-customer-portal__method-icon) {
-	width: 1.75rem;
-	height: 1.75rem;
-	border-radius: var(--senly-radius-control, 0.375rem);
-	background-color: var(--senly-color-card, #ffffff);
-	box-shadow: var(--senly-portal-shadow);
-}
-
 :where(.senly-customer-portal__subscribe) {
 	width: 100%;
 	height: 2.25rem;
@@ -1575,18 +1697,6 @@
 	}
 }
 
-@container senly-portal-section (max-width: 30rem) {
-	:where(.senly-customer-portal__invoice-date),
-	:where(.senly-customer-portal__col-date),
-	:where(.senly-customer-portal__col-due) {
-		display: none;
-	}
-
-	:where(.senly-customer-portal__invoice > td) {
-		padding: 0 0.5rem;
-	}
-}
-
 @property --senly-portal-nav-fade {
 	syntax: "<length>";
 	inherits: false;
@@ -1634,25 +1744,43 @@
 		grid-template-columns: minmax(0, 1fr);
 	}
 
-	:where(.senly-customer-portal__invoice-date),
-	:where(.senly-customer-portal__col-date),
-	:where(.senly-customer-portal__col-due) {
-		display: none;
+	:where(.senly-customer-portal__col-status) {
+		width: 5.5rem;
 	}
 
-	:where(.senly-customer-portal__invoice > td) {
-		padding: 0 0.5rem;
+	:where(.senly-customer-portal__col-amount) {
+		width: 6rem;
 	}
 
-	:where(.senly-customer-portal__invoice-number) {
-		width: auto;
+	:where(.senly-customer-portal__invoice > td),
+	:where(.senly-customer-portal__invoice-head th) {
+		padding-inline: 0.5rem;
 	}
 
-	:where(.senly-customer-portal__invoice-action) {
-		width: 1%;
-		min-width: auto;
-		overflow: visible;
+	:where(
+		.senly-customer-portal__invoice > td:first-child,
+		.senly-customer-portal__invoice-head th:first-child
+	) {
+		padding-left: 0.75rem;
+	}
+
+	:where(
+		.senly-customer-portal__invoice > td:last-child,
+		.senly-customer-portal__invoice-head th:last-child
+	) {
+		padding-right: 0.75rem;
+	}
+
+	:where(.senly-customer-portal__invoice-dates) {
+		white-space: normal;
+	}
+
+	:where(.senly-customer-portal__invoice-dates > span:not([aria-hidden])) {
 		white-space: nowrap;
+	}
+
+	:where(.senly-customer-portal__detail) {
+		grid-template-columns: 5rem minmax(0, 1fr);
 	}
 
 	:where(.senly-customer-portal__plan) {
@@ -1681,7 +1809,17 @@
 	}
 
 	:where(.senly-customer-portal__method-actions) {
-		margin-inline-start: 2.75rem;
+		margin-inline-start: 4.375rem;
+	}
+
+	/* Icon only, so the header keeps one row; the button keeps its name through aria-label. */
+	:where(.senly-customer-portal__add-label) {
+		display: none;
+	}
+
+	:where(.senly-customer-portal) .senly-customer-portal__add {
+		--senly-button-padding-inline: 0;
+		width: 1.75rem;
 	}
 }
 
@@ -1728,13 +1866,9 @@
 	:where(
 		.senly-customer-portal__nav-item,
 		.senly-customer-portal__back,
-		.senly-customer-portal__add,
 		.senly-customer-portal__subscribe,
-		.senly-customer-portal__actions > *,
-		.senly-customer-portal__method-actions > *,
 		.senly-customer-portal__filter-item,
-		.senly-customer-portal__compare-toggle,
-		.senly-customer-portal__plan > button
+		.senly-customer-portal__compare-toggle
 	):active {
 		transform: none;
 	}
