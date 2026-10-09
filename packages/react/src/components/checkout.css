@@ -867,12 +867,14 @@
 	opacity: 1;
 }
 
-/* Focus recolours the edge and adds a 1px ring just inside it: one brand outline, no gap. */
+/* Focus recolours the edge and adds a 1px ring just inside it: one brand outline, no gap.
+ * box-shadow leaves the transition so the edge turns in the same frame as the outline. */
 :where(.senly-checkout__input:focus) {
 	background-color: var(--senly-checkout-panel);
 	box-shadow: inset 0 0 0 1px var(--senly-color-ring, #c94600);
 	outline: 1px solid var(--senly-color-ring, #c94600);
 	outline-offset: -2px;
+	transition-property: background-color;
 }
 
 :where(.senly-checkout__input:disabled) {
@@ -977,13 +979,15 @@
 	box-shadow: inset 0 0 0 1.5px var(--senly-color-primary, #d14800);
 }
 
-/* The radio's own ring would sit inside the brand card edge, so the card edge carries keyboard focus instead. */
+/* The radio's own ring would sit inside the brand card edge, so the card edge carries keyboard focus instead.
+ * box-shadow leaves the transition so the edge turns in the same frame as the outline. */
 :where(
 	.senly-checkout__method:has(.senly-checkout__method-radio:focus-visible)
 ) {
 	box-shadow: inset 0 0 0 1px var(--senly-color-ring, #c94600);
 	outline: 1px solid var(--senly-color-ring, #c94600);
 	outline-offset: -2px;
+	transition-property: none;
 }
 
 :where(.senly-checkout__method-radio:focus-visible) {
@@ -1135,6 +1139,7 @@
 	box-shadow: inset 0 0 0 1px var(--senly-color-ring, #c94600);
 	outline: 1px solid var(--senly-color-ring, #c94600);
 	outline-offset: -2px;
+	transition-property: background-color;
 }
 
 .senly-checkout :where(.senly-checkout__select[data-disabled]) {
