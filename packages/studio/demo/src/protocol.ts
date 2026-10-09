@@ -9,10 +9,10 @@ export const DEMO_APP_NAME = "Senly demo";
 export const DEMO_DATA_URL = "/studio/data/fixture.tar.gz";
 
 /**
- * The demo instance's `baseURL`, which the reference shows as the server URL. The shim answers it from the
- * worker, so the playground's Send reaches the demo instance and never the visitor's own machine.
+ * The demo instance's `baseURL`, which the reference shows as the server URL. The host is a reserved example
+ * domain; the shim answers it from the worker, so the playground's Send never leaves the tab.
  */
-export const DEMO_API_ORIGIN = "http://127.0.0.1:3000";
+export const DEMO_API_ORIGIN = "https://billing.example.com";
 
 export const PARENT_MESSAGE_SOURCE = "senly-studio-demo";
 
