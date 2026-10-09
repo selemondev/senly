@@ -106,7 +106,7 @@ const PLANS: Record<string, ShotPlan> = {
 		path: "/studio/reference/#op=createcustomer",
 		ready: ["Create a customer", "Request Body", "TypeScript Definitions"],
 		act: async (page) => {
-			// The sidebar opens at its top; scroll it, as a reader would, so the open operation shows.
+			// The sidebar opens at its top; scroll it, as a reader would, so the open operation's group starts the list.
 			await page
 				.locator('a[aria-current="page"][href="#op=createcustomer"]')
 				.evaluate((link) => {
@@ -122,9 +122,12 @@ const PLANS: Record<string, ShotPlan> = {
 					}
 					if (!list)
 						throw new Error("No scrollable sidebar around the open operation");
+					// Each tag group is a section with an h2 heading; start the list at the open operation's group.
+					const heading = link.closest("section")?.querySelector("h2") ?? link;
 					const offset =
-						link.getBoundingClientRect().top - list.getBoundingClientRect().top;
-					list.scrollTop += offset - list.clientHeight / 3;
+						heading.getBoundingClientRect().top -
+						list.getBoundingClientRect().top;
+					list.scrollTop += offset - 12;
 				});
 		},
 	},
