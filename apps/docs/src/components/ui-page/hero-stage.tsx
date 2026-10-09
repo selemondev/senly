@@ -7,6 +7,7 @@ import {
 	useRef,
 	useState,
 	type ComponentType,
+	type FocusEvent,
 	type KeyboardEvent,
 	type PointerEvent,
 } from "react";
@@ -36,9 +37,12 @@ const SCREENS: readonly { id: ScreenId; label: string; Demo: ComponentType }[] =
 /** Pause on the finished screen before the next tab takes over. */
 const HOLD_MS = 1200;
 
+/** Focus that lands this soon after a real key or pointer press was put there by the visitor. */
+const VISITOR_FOCUS_MS = 100;
+
 /**
  * Tabs over a stage. While the stage is on screen, a cursor works each live screen and then
- * moves to the next tab; hovering hands the screen to the visitor.
+ * moves to the next tab; hovering or moving focus into the stage hands the screen to the visitor.
  */
 export function HeroStage() {
 	const baseId = useId();
@@ -50,9 +54,13 @@ export function HeroStage() {
 	const [current, setCurrent] = useState(0);
 	const [run, setRun] = useState(0);
 	const [hovering, setHovering] = useState(false);
+	const [focused, setFocused] = useState(false);
+	const held = useRef({ pointer: false, focus: false });
+	const focusInside = useRef(false);
+	const lastInput = useRef(Number.NEGATIVE_INFINITY);
 	const [progress, setProgress] = useState(0);
 	const { active: onScreen, reduced } = usePlayback(rootRef);
-	const playing = onScreen && !reduced && !hovering;
+	const playing = onScreen && !reduced && !hovering && !focused;
 	const count = SCREENS.length;
 	const active = SCREENS[current] ?? SCREENS[0]!;
 
@@ -85,6 +93,28 @@ export function HeroStage() {
 		return () => controller.abort();
 	}, [playing, active.id, run, count]);
 
+	// The cursor focuses fields itself, so only focus that follows a real press counts as the visitor's.
+	useEffect(() => {
+		const note = (event: Event) => {
+			if (event.isTrusted) lastInput.current = event.timeStamp;
+		};
+		const types = ["keydown", "pointerdown", "mousedown"] as const;
+		for (const type of types) document.addEventListener(type, note, true);
+		return () => {
+			for (const type of types) document.removeEventListener(type, note, true);
+		};
+	}, []);
+
+	// Letting go replays the screen from the start, so the cursor never resumes mid-step, and only
+	// once both pointer and focus have left, so a demo holding the visitor's focus never remounts.
+	function hold(source: "pointer" | "focus", on: boolean) {
+		const current = held.current;
+		if (current[source] === on) return;
+		current[source] = on;
+		(source === "pointer" ? setHovering : setFocused)(on);
+		if (!on && !current.pointer && !current.focus) setRun((value) => value + 1);
+	}
+
 	function select(index: number) {
 		setCurrent(index);
 		setRun((value) => value + 1);
@@ -114,14 +144,31 @@ export function HeroStage() {
 		const { target } = event;
 		if (!(target instanceof Node) || !stageRef.current?.contains(target))
 			return;
-		setHovering(true);
+		hold("pointer", true);
 	}
 
-	// Leaving replays the screen from the start, so the cursor never resumes mid-step.
 	function onPointerLeave(event: PointerEvent) {
-		if (event.pointerType !== "mouse" || !hovering) return;
-		setHovering(false);
-		setRun((value) => value + 1);
+		if (event.pointerType !== "mouse") return;
+		hold("pointer", false);
+	}
+
+	function onFocus(event: FocusEvent) {
+		focusInside.current = true;
+		if (event.timeStamp - lastInput.current < VISITOR_FOCUS_MS)
+			hold("focus", true);
+	}
+
+	// Focus moving into a portaled menu blurs the stage and refocuses it through React in the same
+	// task, so the stage only lets go if no focus has come back by the next one.
+	function onBlur() {
+		focusInside.current = false;
+		window.setTimeout(() => {
+			if (!focusInside.current) hold("focus", false);
+		}, 0);
+	}
+
+	function onStageKeyDown(event: KeyboardEvent) {
+		if (event.nativeEvent.isTrusted) hold("focus", true);
 	}
 
 	return (
@@ -168,6 +215,9 @@ export function HeroStage() {
 				ref={stageRef}
 				onPointerEnter={onPointerEnter}
 				onPointerLeave={onPointerLeave}
+				onFocus={onFocus}
+				onBlur={onBlur}
+				onKeyDown={onStageKeyDown}
 				className="relative isolate grid h-[36rem] grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl border border-fd-border bg-fd-muted/40 p-4 sm:h-[41rem] sm:p-6"
 			>
 				{/* Every screen is a card on the stage; switching slides them like the Studio section. */}
