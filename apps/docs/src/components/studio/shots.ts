@@ -21,11 +21,11 @@ function shot(name: string, alt: string): Shot {
 export const SHOTS = {
 	hero: shot(
 		"hero",
-		"Senly Studio Customers page: 37 sample customers with name, email, subscription, total paid, phone, external ID and created date, beside a sidebar of API pages from Customers to Webhooks.",
+		"Senly Studio Customers page: 37 sample customers with name, email, subscription status and plan, total paid, phone, external ID and created date, beside a sidebar of API pages from Customers to Webhooks.",
 	),
 	customers: shot(
 		"customers",
-		"Senly Studio customer page for Cynthia Omondi: her email and phone, one trialing subscription, invoices INV-1015 (void) and INV-1003 (past due), and two succeeded payment intents.",
+		"Senly Studio customer page for Esther Ilako: her email, phone and external ID, an active subscription, invoices INV-1064 (past due), INV-1029 and INV-1008 (paid), and a succeeded payment intent.",
 	),
 	database: shot(
 		"database",
@@ -37,11 +37,11 @@ export const SHOTS = {
 	),
 	webhooks: shot(
 		"webhooks",
-		"Senly Studio webhook deliveries, live: each delivery's event, endpoint, status (succeeded, sending, pending, retrying or failed), response code, attempts, duration and next retry or delivery time, under status, endpoint and time filters.",
+		"Senly Studio webhook deliveries, live: each delivery's event, endpoint, status (succeeded, pending, retrying or failed), response code, attempts, duration and next retry or delivery time, under status, endpoint and time filters.",
 	),
 	usage: shot(
 		"usage",
-		"Senly Studio meter page for API calls: slug api-calls, event name api.call and a sum-of-quantity aggregation, one KES 0.50 per-unit price billed on it, and recent usage events by customer with their route and quantity.",
+		"Senly Studio meter page for API calls: event name api.call with a sum-of-quantity aggregation, a bar chart of daily usage from Dec 6, 2025 to Jan 4, 2026 with total quantity, events, customers and busiest day above it, and recent usage events by customer with their route and quantity.",
 	),
 	reference: shot(
 		"reference",
