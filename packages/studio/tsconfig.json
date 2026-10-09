@@ -1,6 +1,7 @@
 {
   "extends": "../../tsconfig.base.json",
-  "include": ["./src", "./tests"],
+  // package.json is listed because src/version.ts imports it as JSON.
+  "include": ["./src", "./tests", "./package.json"],
   // The database and domain lane integration tests drive the shared Postgres
   // harness in packages/senly/tests/support, whose files sit outside this
   // package's rootDir — a combination a composite project rejects (TS6059).
