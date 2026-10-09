@@ -13,6 +13,7 @@ import { linkValidationPlugin } from "fumapress/plugins/link-validation";
 import { takumiPlugin } from "fumapress/plugins/takumi";
 import takumiWasm from "fumapress/plugins/takumi.wasm";
 import { Children, Fragment, isValidElement, type ReactNode } from "react";
+import { siGithub } from "simple-icons";
 
 import { SiteLogo } from "./src/components/site/logo";
 import { OgImage } from "./src/components/site/og-image";
@@ -98,8 +99,20 @@ export default defineConfig({
 		links: [
 			{ text: "Docs", url: "/docs", active: "nested-url" },
 			{ text: "Studio", url: "/studio" },
+			// Not `githubUrl`: its built-in icon is an unnamed role="img" svg inside the labelled link.
+			{
+				type: "icon",
+				url: GITHUB_URL,
+				text: "GitHub",
+				label: "GitHub",
+				external: true,
+				icon: (
+					<svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">
+						<path d={siGithub.path} />
+					</svg>
+				),
+			},
 		],
-		githubUrl: GITHUB_URL,
 		themeSwitch: { enabled: false },
 	},
 	// The site is light only: the landing art and product screens are designed for one theme.
