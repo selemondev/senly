@@ -146,13 +146,9 @@ export function LiveDemo() {
 						started && "max-lg:aspect-auto max-lg:h-[min(70svh,40rem)]",
 					)}
 				>
-					<div
-						inert={ready || undefined}
-						className={cn(
-							"absolute inset-0 transition-opacity duration-500 ease-out motion-reduce:transition-none",
-							ready && "opacity-0",
-						)}
-					>
+					{/* Stays opaque under the frame as it fades in: fading both at once lets the background show
+					    through mid-fade. */}
+					<div inert={ready || undefined} className="absolute inset-0">
 						<img
 							src={SHOTS.hero.src}
 							alt={SHOTS.hero.alt}
@@ -248,7 +244,7 @@ export function LiveDemo() {
 							src={START_URL}
 							allow="clipboard-write"
 							className={cn(
-								"absolute inset-0 size-full border-0 bg-fd-card transition-opacity duration-500 ease-out motion-reduce:transition-none",
+								"absolute inset-0 size-full border-0 bg-fd-card transition-opacity duration-300 ease-out motion-reduce:transition-none",
 								ready ? "opacity-100" : "pointer-events-none opacity-0",
 							)}
 						/>
