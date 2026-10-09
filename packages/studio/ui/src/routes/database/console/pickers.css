@@ -35,6 +35,17 @@
 	font-size: var(--senly-text-sm);
 }
 
+/* Under the name field the hint describes the input, so it shares the input's edge, not the list's inset. */
+.studio-picker__hint--field {
+	padding: 0;
+	border-top: 0;
+}
+
+/* The palette's 8px gap is the field's own spacing; the title sits a group apart. */
+.studio-picker__title {
+	margin-bottom: 8px;
+}
+
 .studio-picker__actions {
 	display: flex;
 	flex-wrap: wrap;

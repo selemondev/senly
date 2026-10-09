@@ -20,6 +20,8 @@ import "./explain-tree.css";
 
 /** Indent per level: deep enough to read, tight enough for 12 levels. */
 const INDENT = 14;
+/** The 24px chevron (or leaf spacer) plus the label's 4px gap, so detail lines start under the node name. */
+const NAME_OFFSET = 28;
 
 export const ExplainTree = ({
 	nodes,
@@ -136,32 +138,36 @@ export const ExplainTree = ({
 								className="db-explain__label"
 								style={{ paddingLeft: `${row.depth * INDENT}px` }}
 							>
-								{row.childCount === 0 ? (
-									<span className="db-explain__leaf" aria-hidden="true" />
-								) : (
-									<Button
-										variant="ghost"
-										size="icon-xs"
-										className="db-explain__chevron"
-										aria-label={
-											row.collapsed
-												? `Expand ${row.label}`
-												: `Collapse ${row.label}`
-										}
-										onClick={(event) => {
-											event.stopPropagation();
-											if (row.collapsed) expand(row.path);
-											else collapse(row.path);
-										}}
-									>
-										{row.collapsed ? (
-											<ChevronRight size={13} aria-hidden="true" />
-										) : (
-											<ChevronDown size={13} aria-hidden="true" />
-										)}
-									</Button>
-								)}
-								<span className="db-explain__name">{row.label}</span>
+								<span className="db-explain__node">
+									{row.childCount === 0 ? (
+										<span className="db-explain__leaf" aria-hidden="true" />
+									) : (
+										<Button
+											variant="ghost"
+											size="icon-xs"
+											className="db-explain__chevron"
+											aria-label={
+												row.collapsed
+													? `Expand ${row.label}`
+													: `Collapse ${row.label}`
+											}
+											onClick={(event) => {
+												event.stopPropagation();
+												if (row.collapsed) expand(row.path);
+												else collapse(row.path);
+											}}
+										>
+											{row.collapsed ? (
+												<ChevronRight size={13} aria-hidden="true" />
+											) : (
+												<ChevronDown size={13} aria-hidden="true" />
+											)}
+										</Button>
+									)}
+									<span className="db-explain__name" title={row.label}>
+										{row.label}
+									</span>
+								</span>
 								{row.slowest ? (
 									<Badge variant="outline" className="db-explain__slowest">
 										slowest
@@ -207,7 +213,9 @@ export const ExplainTree = ({
 							{row.collapsed || row.detail.length === 0 ? null : (
 								<span
 									className="db-explain__detail"
-									style={{ paddingLeft: `${row.depth * INDENT + 26}px` }}
+									style={{
+										paddingLeft: `${row.depth * INDENT + NAME_OFFSET}px`,
+									}}
 								>
 									{row.detail.map((line) => (
 										<span key={line} className="db-explain__detail-line">
