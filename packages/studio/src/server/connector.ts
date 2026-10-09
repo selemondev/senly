@@ -72,9 +72,10 @@ export const startStudioConnector = async (options: {
 
 	const closeServer = (): Promise<void> =>
 		new Promise<void>((resolve, reject) => {
-			server.closeAllConnections?.();
-			// Bun's closeAllConnections also tears down the listener, so
-			// a follow-up close() would reject with ERR_SERVER_NOT_RUNNING.
+			// Drops keep-alive sockets so close() does not wait on an idle browser tab (Node 18.2+ and Bun).
+			server.closeAllConnections();
+			// Node keeps listening until close(); Bun also tears down the listener here, and a follow-up
+			// close() would reject with ERR_SERVER_NOT_RUNNING.
 			if (!server.listening) {
 				resolve();
 				return;
