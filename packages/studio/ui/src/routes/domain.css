@@ -90,8 +90,8 @@
 	}
 }
 
-/* Usage events has five tools, too many for the middle column under 64rem. */
-@container domain-list (width < 64rem) {
+/* Usage events has five tools, too many for the middle column beside the title and Record under 76rem. */
+@container domain-list (width < 76rem) {
 	.domain-list__head:has(.usage-date-filter) {
 		grid-template-columns: minmax(0, 1fr) auto;
 		grid-template-areas:
@@ -1315,22 +1315,6 @@
 	gap: 4px;
 }
 
-.usage-period {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: flex-start;
-	gap: 8px 12px;
-}
-
-.usage-period > .senly-field {
-	flex: 0 1 auto;
-	min-width: 0;
-}
-
-.usage-period > .senly-field:first-child {
-	flex: 1 1 240px;
-}
-
 .usage-date-filter {
 	flex: 0 0 auto;
 	width: auto;
@@ -1344,13 +1328,153 @@
 	line-height: var(--senly-leading-sm);
 }
 
+.meter-usage__head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 12px 24px;
+}
+
+.meter-usage__heading {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+
+.meter-usage__caption {
+	margin: 0;
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	color: var(--senly-color-muted-foreground);
+	font-variant-numeric: tabular-nums;
+	text-wrap: pretty;
+}
+
+.meter-usage__filters {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+
+/* Sized on its basis, not its content, so the clear button appearing never re-wraps the row. */
+.meter-usage__customer-box {
+	flex: 0 1 220px;
+	min-width: 0;
+	contain: inline-size;
+	contain-intrinsic-inline-size: 220px;
+}
+
+.meter-usage__stats {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+	gap: 16px;
+	margin: 0;
+}
+
+.meter-usage__stat {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.meter-usage__stat-label {
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	color: var(--senly-color-muted-foreground);
+}
+
+.meter-usage__stat-value {
+	display: flex;
+	align-items: center;
+	min-height: var(--senly-leading-lg);
+	margin: 0;
+	overflow: hidden;
+	font-size: var(--senly-text-lg);
+	line-height: var(--senly-leading-lg);
+	font-weight: 500;
+	font-variant-numeric: tabular-nums;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.meter-usage__stat-skeleton {
+	width: 72px;
+	height: 16px;
+}
+
+.meter-usage__plot,
+.meter-usage__placeholder,
+.meter-usage__empty {
+	height: 216px;
+}
+
+.meter-usage__placeholder {
+	width: 100%;
+}
+
+.meter-usage__chart .recharts-surface:focus,
+.meter-usage__chart .recharts-wrapper:focus {
+	outline: none;
+}
+
+.meter-usage__chart .recharts-surface:focus-visible,
+.meter-usage__chart .recharts-wrapper:focus-visible {
+	outline: 2px solid var(--senly-color-ring);
+	outline-offset: 2px;
+}
+
+.meter-usage__empty {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	margin: 0;
+	padding: 16px;
+	border-radius: var(--senly-radius-large);
+	background-color: var(--senly-color-muted);
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
+	text-align: center;
+	text-wrap: pretty;
+}
+
+.meter-usage__empty-title {
+	margin: 0;
+	font-size: var(--senly-text-base);
+	font-weight: 500;
+	color: var(--senly-color-foreground);
+	text-wrap: balance;
+	overflow-wrap: anywhere;
+}
+
+.meter-usage__empty-body {
+	max-width: 44ch;
+	margin: 0;
+	line-height: 1.5;
+}
+
+.meter-usage__empty code {
+	font-family: var(--senly-font-mono);
+}
+
 @media (max-width: 40rem) {
-	.usage-period > .senly-field {
+	.usage-date-filter {
+		flex: 1 1 10rem;
+	}
+
+	.meter-usage__filters,
+	.meter-usage__customer {
 		flex: 1 1 100%;
 	}
 
-	.usage-date-filter {
-		flex: 1 1 10rem;
+	.meter-usage__customer-box {
+		flex: 1 1 auto;
 	}
 }
 
