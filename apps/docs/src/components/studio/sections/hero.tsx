@@ -33,9 +33,9 @@ export function StudioHero() {
 							Customers, invoices and their database rows.
 						</h1>
 						<p className="max-w-[38rem] text-base leading-relaxed text-pretty text-fd-muted-foreground sm:text-lg">
-							Senly Studio runs on 127.0.0.1 and opens a Senly app's customers,
-							invoices, webhook deliveries and tables. Nothing is deployed, and
-							no record leaves the machine.
+							Senly Studio opens a Senly app's customers, invoices, webhook
+							deliveries and database tables. Nothing is deployed, and no record
+							leaves the machine.
 						</p>
 					</div>
 					<div className="flex flex-wrap items-center justify-center gap-3">

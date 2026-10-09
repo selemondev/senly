@@ -213,7 +213,8 @@ export function LiveDemo() {
 										/>
 									</div>
 									<p className="text-xs text-pretty text-fd-muted-foreground">
-										Loading the sample billing database in the browser.
+										Loading the sample customers, invoices and webhook
+										deliveries.
 									</p>
 								</div>
 							</div>
