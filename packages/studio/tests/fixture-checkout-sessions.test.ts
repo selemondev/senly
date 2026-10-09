@@ -37,7 +37,7 @@ describe.skipIf(skip !== null)("studio fixture checkout sessions", () => {
 		await kit?.teardown();
 	});
 
-	it("seeds 12 sessions across every status, expiry and link case", async () => {
+	it("seeds 25 sessions across every status, expiry and link case", async () => {
 		const { rows } = await kit.pool.query(
 			`select mode::text as mode, status::text as status, expires_at < now() as past,
 			        public_token is not null as linked, count(*)::int as total
@@ -51,8 +51,8 @@ describe.skipIf(skip !== null)("studio fixture checkout sessions", () => {
 			total: number,
 		) => ({ mode, status, past, linked, total });
 		expect(rows).toEqual([
-			row("PAYMENT", "COMPLETE", true, false, 1),
-			row("PAYMENT", "COMPLETE", true, true, 1),
+			row("PAYMENT", "COMPLETE", true, false, 7),
+			row("PAYMENT", "COMPLETE", true, true, 8),
 			row("PAYMENT", "EXPIRED", true, false, 1),
 			row("PAYMENT", "EXPIRED", true, true, 1),
 			row("PAYMENT", "OPEN", false, false, 2),
@@ -63,27 +63,29 @@ describe.skipIf(skip !== null)("studio fixture checkout sessions", () => {
 		]);
 	});
 
-	it("pays every COMPLETE session, and only those, with its own customer's succeeded intent", async () => {
+	it("links every session to its own customer's intent, and only COMPLETE sessions to a succeeded one", async () => {
 		const { rows } = await kit.pool.query(
 			`select cs.status::text as status, count(*)::int as sessions,
 			        count(cs.payment_intent_id)::int as with_intent,
 			        count(cs.completed_at)::int as completed,
-			        count(*) filter (where pi.status = 'SUCCEEDED'
-			                           and pi.customer_id = cs.customer_id)::int as paid
+			        count(*) filter (where pi.customer_id = cs.customer_id)::int as own,
+			        count(*) filter (where pi.status = 'SUCCEEDED')::int as paid
 			   from checkout_sessions cs
 			   left join payment_intents pi on pi.id = cs.payment_intent_id
 			  group by 1 order by 1`,
 		);
+		const sessions = (status: string, total: number, paid: number) => ({
+			status,
+			sessions: total,
+			with_intent: total,
+			completed: paid,
+			own: total,
+			paid,
+		});
 		expect(rows).toEqual([
-			{
-				status: "COMPLETE",
-				sessions: 2,
-				with_intent: 2,
-				completed: 2,
-				paid: 2,
-			},
-			{ status: "EXPIRED", sessions: 2, with_intent: 0, completed: 0, paid: 0 },
-			{ status: "OPEN", sessions: 8, with_intent: 0, completed: 0, paid: 0 },
+			sessions("COMPLETE", 15, 15),
+			sessions("EXPIRED", 2, 0),
+			sessions("OPEN", 8, 0),
 		]);
 	});
 
@@ -102,8 +104,8 @@ describe.skipIf(skip !== null)("studio fixture checkout sessions", () => {
 				mode: "PAYMENT",
 				type: "ONE_TIME",
 				active: true,
-				lines: 13,
-				sessions: 11,
+				lines: 29,
+				sessions: 24,
 			},
 			{
 				mode: "SUBSCRIPTION",
