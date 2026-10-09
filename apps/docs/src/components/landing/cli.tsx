@@ -73,8 +73,9 @@ const VIEWS: readonly (ShowcaseItem & { id: TranscriptId })[] = (
 export async function Cli() {
 	const highlight = (id: TranscriptId) =>
 		highlightCommand(TRANSCRIPTS[id].command);
-	const [colors, init, migrate, doctor, listen, ai] = await Promise.all([
+	const [colors, chip, init, migrate, doctor, listen, ai] = await Promise.all([
 		terminalColors(),
+		highlightCommand(COMMAND),
 		highlight("init"),
 		highlight("migrate"),
 		highlight("doctor"),
@@ -89,7 +90,7 @@ export async function Cli() {
 			label="CLI"
 			title="Set up billing in one command"
 			lede="Seven more commands keep your database up to date, check your setup and show payments as they arrive."
-			actionSlot={<CommandChip command={COMMAND} />}
+			actionSlot={<CommandChip command={COMMAND} tokens={chip} />}
 			compose={(header) => (
 				<CliShowcase
 					header={header}
