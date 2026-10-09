@@ -14,7 +14,7 @@ test("every Studio section renders", async ({ app, screen }) => {
 		"SQL against the billing tables, with writes confirmed.",
 		"Each meter, with its prices and recorded usage.",
 		"API docs that match the running app.",
-		"Open Studio on any Senly app.",
+		"Every billing record, one command away.",
 	]) {
 		await expect(screen.getByRole("heading", title)).toBeAttached();
 	}
@@ -36,7 +36,7 @@ test("the live Studio loads in place and shows the real Customers page", async (
 	});
 	await expect(
 		browser
-			.frameLocator('iframe[title="Senly Studio live demo"]')
+			.frameLocator('iframe[title="Studio live demo"]')
 			.getByRole("heading", "Customers", { level: 1 }),
 	).toBeVisible();
 });
