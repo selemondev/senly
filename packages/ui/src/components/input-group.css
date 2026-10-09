@@ -41,11 +41,13 @@
 	height: auto;
 }
 
-/* Focus recolours the group border and doubles it inward, so the field shows one colour with no gap. */
+/* Focus recolours the group border and doubles it inward, so the field shows one colour with no gap.
+ * border-color leaves the transition so the border turns in the same frame as the outline. */
 :where(.senly-input-group:has(> .senly-input-group__control:focus-visible)) {
 	border-color: var(--senly-color-ring, #c94600);
 	outline: 1px solid var(--senly-color-ring, #c94600);
 	outline-offset: -2px;
+	transition-property: color;
 }
 
 :where(
