@@ -28,6 +28,7 @@ import { DomainPager } from "../../components/domain-pager";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
+import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import {
 	ALL_STATUSES_LABEL,
 	STATUS_FILTER_LABEL,
@@ -283,7 +284,7 @@ export const ProductsListPage = (): ReactElement => {
 						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
 						aria-label={
 							handshake.readOnly
-								? "Create product — unavailable, this connector is read-only"
+								? disabledActionLabel("Create product", READ_ONLY_REASON)
 								: "Create product"
 						}
 						onClick={() => setCreating(true)}
