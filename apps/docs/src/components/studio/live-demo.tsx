@@ -137,7 +137,7 @@ export function LiveDemo() {
 	const percent = Math.round(progress * 100);
 
 	return (
-		<figure className="flex flex-col gap-4">
+		<figure id="live-demo" className="flex scroll-mt-24 flex-col gap-4">
 			<StudioWindow title="Senly Studio">
 				{/* A 16:10 box leaves Studio about 220px tall on phones, too short to use once it runs. */}
 				<div
