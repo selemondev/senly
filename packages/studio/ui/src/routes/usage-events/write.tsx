@@ -17,7 +17,7 @@ import {
 } from "@senly/ui/sheet";
 import { toast } from "@senly/ui/toast";
 import { Plus, X } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement } from "react";
 
 import { CustomerSelect } from "../../components/catalog-pickers";
@@ -171,16 +171,36 @@ const invalidBoxes = (
 export const UsageEventRecordSheet = ({
 	open,
 	onOpenChange,
+	eventName,
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
+	/** Opens with this event name chosen, and its meter's counted property, from a meter's page. */
+	eventName?: string;
 }): ReactElement => {
 	const client = useDomainClient();
 	const create = useCreateUsageEvent(client);
 	// The same cache entry the event name picker reads.
-	const meters = useMeterList(client, ACTIVE_METERS).data?.data ?? [];
+	const meterList = useMeterList(client, ACTIVE_METERS).data?.data;
+	const meters = meterList ?? [];
+	// The prefill waits for the meters list, since the counted property row comes from it.
+	const start = useMemo(
+		() =>
+			eventName === undefined || meterList === undefined
+				? emptyUsageEventForm()
+				: withEventName(emptyUsageEventForm(), eventName, meterList),
+		[eventName, meterList],
+	);
 	const [values, setValues] =
 		useState<UsageEventFormValues>(emptyUsageEventForm);
+	useEffect(() => {
+		if (!open) return;
+		setValues((current) =>
+			usageEventDirty(current) && usageEventDirty(current, start)
+				? current
+				: start,
+		);
+	}, [open, start]);
 	const [errors, setErrors] = useState<UsageEventFormErrors>({});
 	const [discarding, setDiscarding] = useState(false);
 	const body = useRef<HTMLDivElement>(null);
@@ -236,7 +256,7 @@ export const UsageEventRecordSheet = ({
 			onOpenChange(true);
 			return;
 		}
-		if (usageEventDirty(values)) {
+		if (usageEventDirty(values, start)) {
 			setDiscarding(true);
 			return;
 		}
