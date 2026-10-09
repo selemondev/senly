@@ -1,16 +1,18 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 import { ChapterHeader } from "./kit";
 import { cn } from "./kit/cn";
-import {
-	AgentArt,
-	DiscountArt,
-	EmailArt,
-	EntitlementArt,
-	InvoiceArt,
-	SchemaArt,
-	WebhookArt,
-} from "./platform-art";
+import { AgentArt } from "./platform-art/agents";
+import { SchemaArt } from "./platform-art/database";
+import { DiscountArt } from "./platform-art/discounts";
+import { EmailArt } from "./platform-art/emails";
+import { EntitlementArt } from "./platform-art/entitlements";
+import { InvoiceArt } from "./platform-art/invoices";
+import { PlatformGrid } from "./platform-art/platform-grid";
+import { WebhookArt } from "./platform-art/webhooks";
+
+/** Seconds between one card's main beat and the next, so the cards take turns in reading order. */
+const BEAT_GAP = 2;
 
 interface Card {
 	title: string;
@@ -26,49 +28,49 @@ interface Card {
 const cards: Card[] = [
 	{
 		title: "Webhooks",
-		body: "Signed events for every change. Verify in one call and replay any delivery.",
+		body: "Hear about every payment and renewal as it happens. Resend any you missed.",
 		art: <WebhookArt />,
 		tall: true,
 		place: "lg:col-start-1 lg:row-span-2 lg:row-start-1",
 	},
 	{
 		title: "Entitlements",
-		body: "Features, credits, license keys and downloads unlock the moment a payment clears.",
+		body: "Grant features, credits, license keys and files the moment a payment clears.",
 		art: <EntitlementArt />,
 		textAt: "bottom",
 		place: "lg:col-start-2 lg:row-start-1",
 	},
 	{
 		title: "Discounts and refunds",
-		body: "Percentage or fixed discounts, and refunds in one call.",
+		body: "Take a percentage or a fixed amount off. Refund a payment whenever you need to.",
 		art: <DiscountArt />,
 		textAt: "bottom",
 		place: "lg:col-start-2 lg:row-start-2",
 	},
 	{
 		title: "Emails",
-		body: "Invoices, reminders and failed-payment notices, sent through your email provider.",
+		body: "Send invoices, reminders and failed-payment notices through your email provider.",
 		art: <EmailArt />,
 		tall: true,
 		place: "lg:col-start-3 lg:row-span-2 lg:row-start-1",
 	},
 	{
-		title: "Schema",
-		body: "Define tables once in TypeScript and get SQL for Postgres or MySQL.",
+		title: "Your database",
+		body: "Keep every billing record in your own PostgreSQL or MySQL database.",
 		art: <SchemaArt />,
 		tall: true,
 		place: "lg:col-start-1 lg:row-span-2 lg:row-start-3",
 	},
 	{
 		title: "Invoices and reminders",
-		body: "Invoices finalise on schedule and reminders go out before and after the due date.",
+		body: "Send invoices on time and remind customers before, on and after the due date.",
 		art: <InvoiceArt />,
 		tall: true,
 		place: "lg:col-start-2 lg:row-span-2 lg:row-start-3",
 	},
 	{
 		title: "Agent payments",
-		body: "Let AI agents buy within the spending limits and approvals you set.",
+		body: "Cap what AI agents spend and require a person to approve each order.",
 		art: <AgentArt />,
 		tall: true,
 		place: "lg:col-start-3 lg:row-span-2 lg:row-start-3",
@@ -79,6 +81,7 @@ export function Platform() {
 	return (
 		<section
 			id="platform"
+			data-playback-scope=""
 			aria-labelledby="platform-title"
 			className="py-12 md:py-24"
 		>
@@ -86,24 +89,38 @@ export function Platform() {
 				<ChapterHeader
 					id="platform"
 					label="Platform"
-					title="Everything around billing, already built"
-					lede="The pieces every billing system needs, included and working together from day one."
-					action={{ label: "Read the quickstart", href: "/docs" }}
+					title="No payment lost. None counted twice."
+					lede="Invoices, refunds, emails and access come included, so you never build the rest of billing."
+					action={{
+						label: "Set up billing",
+						href: "/docs/manual-setup#create-billing",
+					}}
 				/>
-				<ul className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3 lg:grid-rows-[repeat(4,minmax(18rem,auto))] lg:gap-4">
-					{cards.map((card) => (
-						<BentoCard key={card.title} {...card} />
+				<PlatformGrid className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3 lg:grid-rows-[repeat(4,minmax(18rem,auto))] lg:gap-4">
+					{cards.map((card, index) => (
+						<BentoCard key={card.title} {...card} delay={index * BEAT_GAP} />
 					))}
-				</ul>
+				</PlatformGrid>
 			</div>
 		</section>
 	);
 }
 
-function BentoCard({ title, body, art, tall, textAt = "top", place }: Card) {
+function BentoCard({
+	title,
+	body,
+	art,
+	tall,
+	textAt = "top",
+	place,
+	delay,
+}: Card & { delay: number }) {
 	const bottom = textAt === "bottom";
+	// SAFETY: custom property names are valid style keys; React passes them through setProperty.
+	const style = { "--pf-delay": delay } as CSSProperties;
 	return (
 		<li
+			style={style}
 			className={cn(
 				"group flex min-w-0 flex-col overflow-hidden rounded-2xl border border-fd-border bg-fd-card shadow-[0_1px_2px_rgb(0_0_0/0.03),0_4px_20px_-6px_rgb(0_0_0/0.06)] dark:shadow-[0_1px_2px_rgb(0_0_0/0.3)]",
 				place,
