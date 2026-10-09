@@ -435,12 +435,12 @@ describe("QueryResults, when the confirm handshake named a code", () => {
 		expect(markup).not.toContain(IDLE);
 	});
 
-	it("names a read-only connector as the reason a write cannot run", () => {
+	it("names read-only Studio as the reason a write cannot run", () => {
 		const markup = surface(
 			new DatabaseLaneError("read_only_connector", "writes are off", 403),
 		);
 
-		expect(markup).toContain("This connector is read-only");
+		expect(markup).toContain("Studio is read-only");
 		expect(markup).not.toContain(IDLE);
 	});
 
