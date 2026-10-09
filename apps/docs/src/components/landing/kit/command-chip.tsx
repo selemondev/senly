@@ -196,16 +196,6 @@ export function CommandChip(props: CommandChipProps) {
 				</code>
 			) : (
 				<code className="grid min-w-0 px-1">
-					{/* Every manager's command sizes the cell, so switching never moves the copy button. */}
-					{PACKAGE_MANAGERS.map((item) => (
-						<span
-							key={item}
-							aria-hidden="true"
-							className="invisible [grid-area:1/1] truncate"
-						>
-							{lineFor(item)}
-						</span>
-					))}
 					{leaving ? (
 						<span
 							aria-hidden="true"
