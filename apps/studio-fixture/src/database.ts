@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { Pool } from "pg";
+import { Pool, type QueryResultRow } from "pg";
 
 import { POSTGRES_URL } from "./containers";
 
@@ -19,9 +19,19 @@ export const pool = new Pool({
 	max: 10,
 });
 
+/** The slice of `pg.Pool` the schema and seed use, so an in-process Postgres such as PGlite can stand in. */
+export interface Queryable {
+	query<Row extends QueryResultRow = QueryResultRow>(
+		text: string,
+		values?: unknown[],
+	): Promise<{ rows: Row[] }>;
+}
+
 /** The DDL is not idempotent, so an existing `customers` table marks it applied; returns whether this call created it. */
-export const applySchema = async (): Promise<boolean> => {
-	const probe = await pool.query<{ applied: boolean }>(
+export const applySchema = async (
+	client: Queryable = pool,
+): Promise<boolean> => {
+	const probe = await client.query<{ applied: boolean }>(
 		`select exists (
 			select 1 from information_schema.tables
 			where table_schema = 'public' and table_name = 'customers'
@@ -30,6 +40,6 @@ export const applySchema = async (): Promise<boolean> => {
 	if (probe.rows[0]?.applied === true) {
 		return false;
 	}
-	await pool.query(readFileSync(SCHEMA_SQL_PATH, "utf8"));
+	await client.query(readFileSync(SCHEMA_SQL_PATH, "utf8"));
 	return true;
 };
