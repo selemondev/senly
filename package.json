@@ -10,7 +10,8 @@
   "workspaces": [
     "apps/*",
     "packages/*",
-    "packages/studio/reference"
+    "packages/studio/reference",
+    "packages/studio/demo"
   ],
   "type": "module",
   "scripts": {
