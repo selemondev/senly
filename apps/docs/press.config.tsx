@@ -95,7 +95,10 @@ export default defineConfig({
 			title: <SiteLogo />,
 			url: "/",
 		},
-		links: [{ text: "Docs", url: "/docs", active: "nested-url" }],
+		links: [
+			{ text: "Docs", url: "/docs", active: "nested-url" },
+			{ text: "Studio", url: "/studio" },
+		],
 		githubUrl: GITHUB_URL,
 		themeSwitch: { enabled: false },
 	},
