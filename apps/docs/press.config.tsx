@@ -16,6 +16,8 @@ import { Children, Fragment, isValidElement, type ReactNode } from "react";
 import { siGithub } from "simple-icons";
 
 import { SiteLogo } from "./src/components/site/logo";
+import { NAV_ITEM_CLASS, NAV_MENUS } from "./src/components/site/nav-data";
+import { NavMenu } from "./src/components/site/nav-menu";
 import { OgImage } from "./src/components/site/og-image";
 import { GITHUB_URL } from "./src/lib/site";
 
@@ -97,8 +99,45 @@ export default defineConfig({
 			url: "/",
 		},
 		links: [
-			{ text: "Docs", url: "/docs", active: "nested-url" },
-			{ text: "Studio", url: "/studio" },
+			// The desktop header uses Senly's own dropdowns; the mobile menu and docs sidebar list the same links.
+			...NAV_MENUS.map((menu) => ({
+				type: "custom" as const,
+				on: "nav" as const,
+				children: <NavMenu id={menu.id} />,
+			})),
+			...NAV_MENUS.map((menu) => ({
+				type: "menu" as const,
+				on: "menu" as const,
+				text: menu.text,
+				items: menu.links.map(({ text, description, url }) => ({
+					text,
+					description,
+					url,
+				})),
+			})),
+			{
+				type: "custom",
+				on: "nav",
+				children: (
+					<li className="list-none">
+						<a
+							href={`${GITHUB_URL}/releases`}
+							target="_blank"
+							rel="noreferrer"
+							className={NAV_ITEM_CLASS}
+						>
+							Changelog
+							<span className="sr-only"> (opens in a new tab)</span>
+						</a>
+					</li>
+				),
+			},
+			{
+				text: "Changelog",
+				url: `${GITHUB_URL}/releases`,
+				external: true,
+				on: "menu",
+			},
 			// Not `githubUrl`: its built-in icon is an unnamed role="img" svg inside the labelled link.
 			{
 				type: "icon",

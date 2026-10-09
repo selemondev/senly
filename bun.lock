@@ -30,8 +30,10 @@
       "name": "@senly/docs",
       "version": "0.0.0",
       "dependencies": {
+        "@fontsource-variable/dm-sans": "^5.3.0",
         "@fontsource-variable/geist": "^5.3.0",
         "@fontsource-variable/geist-mono": "^5.3.0",
+        "@fontsource-variable/ibm-plex-sans": "^5.3.0",
         "@senly/core": "workspace:*",
         "@senly/react": "workspace:*",
         "@senly/redis": "workspace:*",
@@ -99,6 +101,26 @@
         "@vitejs/plugin-react": "^4.4.1",
         "typescript": "7.0.2",
         "vite": "^6.3.5",
+      },
+    },
+    "packages/cli": {
+      "name": "@senly/cli",
+      "version": "0.0.0",
+      "bin": {
+        "senly": "./dist/cli.js",
+      },
+      "dependencies": {
+        "@clack/prompts": "^1.8.1",
+        "@senly/core": "workspace:*",
+        "@senly/schema": "workspace:*",
+        "citty": "^0.2.2",
+        "jiti": "^2.7.0",
+      },
+      "devDependencies": {
+        "@electric-sql/pglite": "^0.5.8",
+        "@types/bun": "^1.4.0",
+        "typescript": "7.0.2",
+        "vitest": "^4.1.11",
       },
     },
     "packages/email": {
@@ -209,6 +231,7 @@
       "name": "@senly/schema",
       "version": "0.0.0",
       "devDependencies": {
+        "@electric-sql/pglite": "^0.5.8",
         "@types/bun": "^1.4.0",
         "@types/pg": "^8.11.10",
         "mysql2": "^3.23.2",
@@ -281,7 +304,7 @@
       "name": "@senly/studio",
       "version": "0.0.0",
       "bin": {
-        "senly-studio": "./src/cli.ts",
+        "studio": "./src/cli.ts",
       },
       "dependencies": {
         "@codemirror/autocomplete": "^6.20.3",
@@ -708,9 +731,13 @@
 
     "@floating-ui/utils": ["@floating-ui/utils@0.2.12", "", {}, "sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww=="],
 
+    "@fontsource-variable/dm-sans": ["@fontsource-variable/dm-sans@5.3.0", "", {}, "sha512-BpUG5bqePiDFMBM4ZtLSlPdAIOM990uB1dlXzIf4aw21yQR7BmykedLXXXMqGWsR18aMLOsbWccwJNh3ztTQaA=="],
+
     "@fontsource-variable/geist": ["@fontsource-variable/geist@5.3.0", "", {}, "sha512-j0m+vLQuG5XAYoHtGCVu0spvlGreR3EzpECUVzkFmI1mTVnAO38l/NEPDCFgZ177JxzYJCLSmTQibIiYPilGrA=="],
 
     "@fontsource-variable/geist-mono": ["@fontsource-variable/geist-mono@5.3.0", "", {}, "sha512-vBbuwDEo9AkrqADMXOrlAR3DFcJi4/JxeuU43FoiQERnNwsfXNnvxvReZG02cQKmyk4DZkZdBZX3oTDvy2zBAw=="],
+
+    "@fontsource-variable/ibm-plex-sans": ["@fontsource-variable/ibm-plex-sans@5.3.0", "", {}, "sha512-agG8tXFEo0hD9+J7npa4vbbWult52eMLVaQ6WQRlhs/iCAojrMAoejru85W9HTVXHfyUj96KM7gp/KGAS87XaQ=="],
 
     "@fontsource-variable/inter": ["@fontsource-variable/inter@5.3.0", "", {}, "sha512-OupL48va4JNofb97w6NYeF9S7W/kHNKM0Er8Dem5nqi4jeOLrVJDoE8tZEpnMJmtkvNbB1EIPPwHcdkF6b1oUA=="],
 
@@ -1189,6 +1216,8 @@
     "@sendgrid/helpers": ["@sendgrid/helpers@8.0.0", "", { "dependencies": { "deepmerge": "^4.2.2" } }, "sha512-Ze7WuW2Xzy5GT5WRx+yEv89fsg/pgy3T1E3FS0QEx0/VvRmigMZ5qyVGhJz4SxomegDkzXv/i0aFPpHKN8qdAA=="],
 
     "@sendgrid/mail": ["@sendgrid/mail@8.1.6", "", { "dependencies": { "@sendgrid/client": "^8.1.5", "@sendgrid/helpers": "^8.0.0" } }, "sha512-/ZqxUvKeEztU9drOoPC/8opEPOk+jLlB2q4+xpx6HVLq6aFu3pMpalkTpAQz8XfRfpLp8O25bh6pGPcHDCYpqg=="],
+
+    "@senly/cli": ["@senly/cli@workspace:packages/cli"],
 
     "@senly/core": ["@senly/core@workspace:packages/senly"],
 
@@ -1685,6 +1714,8 @@
     "chokidar": ["chokidar@5.0.0", "", { "dependencies": { "readdirp": "^5.0.0" } }, "sha512-TQMmc3w+5AxjpL8iIiwebF73dRDF4fBIieAqGn9RGCWaEVwQ6Fb2cGe31Yns0RRIzii5goJ1Y7xbMwo1TxMplw=="],
 
     "chrome-trace-event": ["chrome-trace-event@1.0.4", "", {}, "sha512-rNjApaLzuwaOTjCiT8lSDdGN1APCiqkChLMJxJPWLunPAt5fy8xgU9/jNOchV84wfIxrA0lRQB7oCT8jrn/wrQ=="],
+
+    "citty": ["citty@0.2.2", "", {}, "sha512-+6vJA3L98yv+IdfKGZHBNiGW5KHn22e/JwID0Strsz8h4S/csAu/OuICwxrg44k5MRiZHWIo8XXuJgQTriRP4w=="],
 
     "class-variance-authority": ["class-variance-authority@0.7.1", "", { "dependencies": { "clsx": "^2.1.1" } }, "sha512-Ka+9Trutv7G8M6WT6SeiRWz792K5qEqIGEGzXKhAE6xOWAY6pPH8U+9IY3oCMv6kqTmLsv7Xh/2w2RigkePMsg=="],
 

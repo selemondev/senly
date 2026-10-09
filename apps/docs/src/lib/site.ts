@@ -1,5 +1,5 @@
 export const GITHUB_URL = "https://github.com/selemondev/senly";
-export const SITE_TITLE = "Senly | Billing infrastructure for mobile money";
-export const SITE_TAGLINE = "Billing infrastructure for mobile money.";
+export const SITE_TITLE = "Senly | The billing framework for mobile money";
+export const SITE_TAGLINE = "The billing framework for mobile money";
 export const SITE_DESCRIPTION =
-	"Accept payments, run subscriptions and bill for usage, from your first transaction to your millionth.";
+	"Open-source billing for apps that get paid over mobile money. Charge once, bill monthly or by usage, and keep every record in your own database.";

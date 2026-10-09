@@ -26,7 +26,7 @@ export const resolveInstance = async (input: {
 				? ` (no instance path given; tried the default ${DEFAULT_INSTANCE_PATH})`
 				: "";
 		throw new StudioInstanceError(
-			`Instance module not found: ${path}${defaultNote}. Pass your senly module, e.g. \`senly-studio ./src/app.ts\`.`,
+			`Instance module not found: ${path}${defaultNote}. Pass your senly module, e.g. \`bunx @senly/studio ./src/app.ts\`.`,
 		);
 	}
 

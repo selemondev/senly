@@ -7,7 +7,7 @@ import { CommandChip } from "./kit/client";
 import { Section } from "./kit/section";
 import { Showcase, type ShowcaseView } from "./kit/showcase";
 
-const COMMAND = "bunx senly-studio";
+const COMMAND = "bunx @senly/studio";
 
 const VIEWS: readonly (Omit<ShowcaseView, "render"> & {
 	shot: Shot;
@@ -31,12 +31,12 @@ const VIEWS: readonly (Omit<ShowcaseView, "render"> & {
 		id: "webhooks",
 		label: "Webhooks",
 		description:
-			"Each endpoint, the events it listens to, and what came back from every delivery.",
+			"Shows which notifications reached your app and which ones failed.",
 		items: [
-			"List endpoints and events",
-			"Count failed deliveries",
-			"Read response bodies",
-			"Check attempt counts",
+			"Filter by status and endpoint",
+			"Watch deliveries live",
+			"See what your app replied",
+			"Retry failed deliveries",
 		],
 		shot: SHOTS.webhooks,
 		title: "Webhooks",
@@ -59,7 +59,7 @@ const VIEWS: readonly (Omit<ShowcaseView, "render"> & {
 		id: "usage",
 		label: "Usage",
 		description:
-			"Meters for everything billed by use, and the events that feed them.",
+			"Lists what you bill by use and every count recorded against it.",
 		items: [
 			"Create meters",
 			"Count, sum or take the max",
@@ -101,8 +101,8 @@ export function Studio() {
 			id="studio"
 			wide
 			label="Studio"
-			title="Your billing, at a glance."
-			lede="One command opens every customer, invoice and event in your browser. Nothing to deploy."
+			title="Watch billing as it happens"
+			lede="A local devtool for every customer, subscription and invoice. Watch events live, retry webhooks, record test usage and query the database."
 			actionSlot={
 				<div className="flex flex-wrap items-center gap-x-6 gap-y-2">
 					<CommandChip command={COMMAND} />
