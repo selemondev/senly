@@ -1,6 +1,6 @@
 import { applySchema, pool as fixturePool, type Queryable } from "./database";
 
-// Deterministic: a fixed clock, a fixed PRNG seed and index-derived UUIDs; re-running truncates first, so rows are identical every run.
+// Deterministic: a fixed clock, a fixed PRNG seed and UUIDs derived from each row's creation time and position; re-running truncates first, so rows are identical every run.
 
 const EPOCH = Date.UTC(2026, 0, 5, 9, 0, 0);
 const DAY_MS = 86_400_000;
@@ -24,16 +24,53 @@ const RANDOM_SEED = 0x5e_41_79;
 // Bound per `seed()` call so the row builders below need not thread the client and PRNG through.
 let random: () => number;
 let pool: Queryable;
+let mintedIds: Map<string, string>;
 
-/** `family` tags the table and `index` the row, so a foreign key is recomputed from the row's position instead of threaded through. */
-const uuidFor = (family: number, index: number) =>
-	`${(0x40_00_00_00 + family * 0x1_00_00).toString(16)}-${index
-		.toString(16)
-		.padStart(4, "0")}-4000-8000-${(family * 1_000_000 + index)
-		.toString(16)
-		.padStart(12, "0")}`;
+/** mulberry32's output mix, so a row's id suffix looks random but is fixed by its family and index. */
+const hash32 = (key: number) => {
+	let t = (key + 0x6d2b79f5) >>> 0;
+	t = Math.imul(t ^ (t >>> 15), t | 1);
+	t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+	return (t ^ (t >>> 14)) >>> 0;
+};
 
-/** Uses the same `family`/`index` number `uuidFor` embeds, so the two schemes never disagree. */
+const hex = (value: number, width: number) =>
+	value.toString(16).padStart(width, "0");
+
+/**
+ * A UUIDv7 in the layout the core's `uuidv7()` issues: the row's `created_at` as the 48-bit millisecond
+ * prefix, so seeded rows sort by creation and every id minted at runtime sorts above them. `rand_a`
+ * holds the index, keeping rows created in the same millisecond in position order.
+ */
+const mintId = (family: number, index: number, createdAt: number) => {
+	if (index > 0xfff || !Number.isInteger(createdAt) || createdAt < 0) {
+		throw new Error(`fixture id ${family}:${index} cannot encode ${createdAt}`);
+	}
+	const key = `${family}:${index}`;
+	if (mintedIds.has(key)) {
+		throw new Error(`fixture id ${key} minted twice`);
+	}
+	const time = hex(createdAt, 12);
+	const seed = family * 0x1000 + index;
+	const high = hash32(seed);
+	const low = hash32(seed ^ 0x5bd1e995);
+	const id = `${time.slice(0, 8)}-${time.slice(8)}-7${hex(index, 3)}-${hex(0x8000 | (high >>> 18), 4)}-${hex(high & 0xffff, 4)}${hex(low, 8)}`;
+	mintedIds.set(key, id);
+	return id;
+};
+
+/** `family` tags the table and `index` the row, so a foreign key is recomputed from the row's position instead of threaded through; the row must already be minted. */
+const uuidFor = (family: number, index: number) => {
+	const id = mintedIds.get(`${family}:${index}`);
+	if (id === undefined) {
+		throw new Error(
+			`fixture id ${family}:${index} referenced before it was minted`,
+		);
+	}
+	return id;
+};
+
+/** Serial ids for the tables keyed by integers; `family` keeps each table's range apart. */
 const serialFor = (family: number, index: number) => family * 1_000_000 + index;
 
 const CUSTOMER = 1;
@@ -59,12 +96,15 @@ const SUBSCRIPTION_SEAT = 20;
 const CHECKOUT_SESSION = 21;
 const CHECKOUT_LINE = 22;
 const USAGE_EVENT = 23;
+const PAYMENT_METHOD = 24;
+const LEDGER_GROUP = 25;
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
 /** Tables this script owns, in dependency order. */
 export const SEEDED_TABLES = [
 	"customers",
+	"payment_methods",
 	"products",
 	"meters",
 	"prices",
@@ -171,8 +211,17 @@ const EMAIL_DOMAINS = [
 	"jamiipay.test",
 ];
 
+/** The offset past index 19 keeps every first and last name pair unique across the 40 customers. */
+const customerLastName = (index: number) =>
+	LAST_NAMES[
+		(index * 7 + Math.floor(index / LAST_NAMES.length)) % LAST_NAMES.length
+	];
+
 const customerEmail = (index: number) =>
-	`${FIRST_NAMES[index % FIRST_NAMES.length].toLowerCase()}.${LAST_NAMES[(index * 7) % LAST_NAMES.length].toLowerCase()}${index}@${EMAIL_DOMAINS[index % EMAIL_DOMAINS.length]}`;
+	`${FIRST_NAMES[index % FIRST_NAMES.length].toLowerCase()}.${customerLastName(index).toLowerCase()}${index}@${EMAIL_DOMAINS[index % EMAIL_DOMAINS.length]}`;
+
+const customerPhone = (index: number) =>
+	`+2547${(10_000_000 + index * 137_021).toString()}`;
 
 /** Every third customer carries the CRM id the usage API resolves them by. */
 const customerExternalId = (index: number) =>
@@ -188,7 +237,6 @@ const isDeletedCustomer = (i: number) => i % 13 === 12;
 const seedCustomers = async () => {
 	const columns = [
 		"id",
-		"payment_method_id",
 		"phone_number",
 		"first_name",
 		"last_name",
@@ -202,16 +250,13 @@ const seedCustomers = async () => {
 	];
 	const rows: unknown[][] = [];
 	for (let i = 0; i < 40; i += 1) {
-		const first = FIRST_NAMES[i % FIRST_NAMES.length];
-		const last = LAST_NAMES[(i * 7) % LAST_NAMES.length];
 		const createdAt = customerCreatedAt(i);
 		const deleted = isDeletedCustomer(i);
 		rows.push([
-			uuidFor(CUSTOMER, i),
-			i % 2 === 0 ? `pm_daraja_${(9_100 + i).toString(36)}` : null,
-			`+2547${(10_000_000 + i * 137_021).toString()}`,
-			first,
-			i % 9 === 8 ? null : last,
+			mintId(CUSTOMER, i, createdAt),
+			customerPhone(i),
+			FIRST_NAMES[i % FIRST_NAMES.length],
+			customerLastName(i),
 			customerEmail(i),
 			JSON.stringify({
 				source: i % 3 === 0 ? "checkout" : "dashboard",
@@ -280,7 +325,7 @@ const seedProducts = async () => {
 		const physical = name === "Hardware Reader";
 		const createdAt = EPOCH - (300 - i * 11) * DAY_MS;
 		rows.push([
-			uuidFor(PRODUCT, i),
+			mintId(PRODUCT, i, createdAt),
 			name,
 			name.toLowerCase(),
 			`${name} for Kenyan mobile-money merchants.`,
@@ -346,7 +391,7 @@ const seedMeters = async () => {
 	for (let i = 0; i < METER_SPECS.length; i += 1) {
 		const spec = METER_SPECS[i];
 		rows.push([
-			uuidFor(METER, i),
+			mintId(METER, i, spec.createdAt),
 			spec.name,
 			spec.slug,
 			spec.eventName,
@@ -596,7 +641,7 @@ const seedPrices = async () => {
 		const createdAt = priceCreatedAt(i);
 		const archived = i === ARCHIVED_PRICE;
 		rows.push([
-			uuidFor(PRICE, i),
+			mintId(PRICE, i, createdAt),
 			uuidFor(PRODUCT, spec.product),
 			spec.meter === undefined ? null : uuidFor(METER, spec.meter),
 			spec.amount,
@@ -774,7 +819,7 @@ const seedDiscounts = async () => {
 		const spec = DISCOUNT_SPECS[i];
 		const createdAt = discountCreatedAt(i);
 		rows.push([
-			uuidFor(DISCOUNT, i),
+			mintId(DISCOUNT, i, createdAt),
 			spec.code,
 			spec.code.trim().toUpperCase(),
 			spec.name,
@@ -867,16 +912,17 @@ const seedDiscountRedemptions = async () => {
 	const rows: unknown[][] = [];
 	for (let i = 0; i < (maxUses ?? 0); i += 1) {
 		const customer = customers[i % customers.length];
-		const since = Math.max(discountAt, customerCreatedAt(customer));
+		const redeemedAt =
+			Math.max(discountAt, customerCreatedAt(customer)) + (i + 1) * HOUR_MS;
 		rows.push([
-			uuidFor(DISCOUNT_REDEMPTION, i),
+			mintId(DISCOUNT_REDEMPTION, i, redeemedAt),
 			uuidFor(DISCOUNT, launch),
 			uuidFor(CUSTOMER, customer),
 			null,
 			null,
 			value,
 			"KES",
-			iso(since + (i + 1) * HOUR_MS),
+			iso(redeemedAt),
 		]);
 	}
 	await insertRows(
@@ -985,7 +1031,7 @@ const seedSubscriptions = async () => {
 		const createdAt = periodStart - 60 * DAY_MS;
 		const updatedAt = periodStart + 2 * DAY_MS;
 		rows.push([
-			uuidFor(SUBSCRIPTION, i),
+			mintId(SUBSCRIPTION, i, createdAt),
 			uuidFor(CUSTOMER, i),
 			status,
 			iso(periodStart),
@@ -1012,7 +1058,7 @@ const seedSubscriptions = async () => {
 			paused ? iso(periodEnd + 10 * DAY_MS) : null,
 		]);
 		itemRows.push([
-			uuidFor(SUBSCRIPTION_ITEM, i),
+			mintId(SUBSCRIPTION_ITEM, i, createdAt),
 			uuidFor(SUBSCRIPTION, i),
 			uuidFor(PRICE, SUBSCRIPTION_ITEM_PRICES[i]),
 			seats,
@@ -1023,24 +1069,29 @@ const seedSubscriptions = async () => {
 		]);
 		const addOn = METERED_SUBSCRIPTIONS.indexOf(i);
 		if (addOn >= 0) {
-			const addedAt = iso(createdAt + METERED_ADDED_AFTER_MS);
+			const addedAt = createdAt + METERED_ADDED_AFTER_MS;
 			// The SDK copies a metered price's meter onto the item.
 			itemRows.push([
-				uuidFor(SUBSCRIPTION_ITEM, SUBSCRIPTION_STATUSES.length + addOn),
+				mintId(
+					SUBSCRIPTION_ITEM,
+					SUBSCRIPTION_STATUSES.length + addOn,
+					addedAt,
+				),
 				uuidFor(SUBSCRIPTION, i),
 				uuidFor(PRICE, API_CALLS_PRICE),
 				1,
 				JSON.stringify({}),
 				uuidFor(METER, API_CALLS_METER),
-				addedAt,
-				addedAt,
+				iso(addedAt),
+				iso(addedAt),
 			]);
 		}
 		if (i < SEATED_SUBSCRIPTIONS) {
 			for (let n = 0; n < seats; n += 1) {
-				const assignedAt = iso(createdAt + (n + 1) * DAY_MS);
+				const assignedMs = createdAt + (n + 1) * DAY_MS;
+				const assignedAt = iso(assignedMs);
 				seatRows.push([
-					uuidFor(SUBSCRIPTION_SEAT, seatRows.length),
+					mintId(SUBSCRIPTION_SEAT, seatRows.length, assignedMs),
 					uuidFor(SUBSCRIPTION_ITEM, i),
 					`user_${i}_${n}`,
 					"ASSIGNED",
@@ -1108,11 +1159,11 @@ const seedUsageEvents = async () => {
 			});
 		}
 	}
-	// The SDK's usage read pages events by id, so ids rise with the timestamp as live events would.
+	// Ranked by time so the `api_call_` idempotency keys count up with the events.
 	const rows = events
 		.toSorted((a, b) => a.at - b.at)
 		.map((event, rank) => [
-			uuidFor(USAGE_EVENT, rank),
+			mintId(USAGE_EVENT, rank, event.at + 2_000),
 			customerExternalId(event.customer),
 			uuidFor(CUSTOMER, event.customer),
 			meter.eventName,
@@ -1265,7 +1316,7 @@ const seedPaymentIntents = async () => {
 		const amount = 25_000 + ((i * 37_500) % 1_175_000);
 		const createdAt = EPOCH - (INTENT_COUNT - i) * 8 * HOUR_MS;
 		const subscription = i % 6 === 0 && i / 6 < 10 ? i / 6 : null;
-		const phone = `+2547${(10_000_000 + customer * 137_021).toString()}`;
+		const phone = customerPhone(customer);
 		const providerMetadata = intentProviderMetadata(i, status, {
 			amount,
 			phone,
@@ -1276,7 +1327,7 @@ const seedPaymentIntents = async () => {
 		intentCustomer.push(customer);
 		intentCreatedAt.push(createdAt);
 		rows.push([
-			uuidFor(PAYMENT_INTENT, i),
+			mintId(PAYMENT_INTENT, i, createdAt),
 			uuidFor(CUSTOMER, customer),
 			amount,
 			"KES",
@@ -1306,6 +1357,61 @@ const seedPaymentIntents = async () => {
 		]);
 	}
 	await insertRows("payment_intents", columns, rows);
+};
+
+/** Every second live customer saved their M-Pesa line; as `createPaymentMethod` does, the first method is the default and the customer row points at it. */
+const seedPaymentMethods = async () => {
+	const rows: unknown[][] = [];
+	for (let customer = 0; customer < 40; customer += 2) {
+		if (isDeletedCustomer(customer)) {
+			continue;
+		}
+		const createdAt = customerCreatedAt(customer) + 2 * HOUR_MS;
+		let lastUsedAt: number | null = null;
+		for (let i = 0; i < INTENT_COUNT; i += 1) {
+			const completedAt = intentCreatedAt[i] + 90_000;
+			if (
+				intentCustomer[i] === customer &&
+				intentStatus[i] === "SUCCEEDED" &&
+				completedAt > createdAt
+			) {
+				lastUsedAt = completedAt;
+			}
+		}
+		rows.push([
+			mintId(PAYMENT_METHOD, customer, createdAt),
+			uuidFor(CUSTOMER, customer),
+			"DARAJA",
+			customerPhone(customer),
+			true,
+			lastUsedAt === null ? null : iso(lastUsedAt),
+			JSON.stringify({}),
+			false,
+			iso(createdAt),
+			iso(lastUsedAt ?? createdAt),
+		]);
+	}
+	await insertRows(
+		"payment_methods",
+		[
+			"id",
+			"customer_id",
+			"payment_provider",
+			"phone_number",
+			"is_default",
+			"last_used_at",
+			"metadata",
+			"deleted",
+			"created_at",
+			"updated_at",
+		],
+		rows,
+	);
+	await pool.query(
+		`update "customers" set "payment_method_id" = "payment_methods"."id"::text
+		from "payment_methods"
+		where "payment_methods"."customer_id" = "customers"."id" and "payment_methods"."is_default"`,
+	);
 };
 
 type CheckoutSessionSpec = {
@@ -1414,7 +1520,7 @@ const CHECKOUT_SESSION_SPECS: CheckoutSessionSpec[] = [
 const seedCheckoutSessions = async () => {
 	const rows: unknown[][] = [];
 	const lineRows: unknown[][] = [];
-	// The SDK lists sessions by id descending, so ids must rise with created_at to read newest-first.
+	// Walked in creation order so line item serials rise with their sessions.
 	const byCreation = CHECKOUT_SESSION_SPECS.map((spec, i) => ({
 		i,
 		createdAt:
@@ -1425,7 +1531,7 @@ const seedCheckoutSessions = async () => {
 	for (let rank = 0; rank < byCreation.length; rank += 1) {
 		const { i, createdAt } = byCreation[rank];
 		const spec = CHECKOUT_SESSION_SPECS[i];
-		const id = uuidFor(CHECKOUT_SESSION, rank);
+		const id = mintId(CHECKOUT_SESSION, rank, createdAt);
 		const complete = spec.status === "COMPLETE";
 		const customer = complete ? intentCustomer[spec.intent] : spec.customer;
 		const completedAt = complete ? intentCreatedAt[spec.intent] + 90_000 : null;
@@ -1679,10 +1785,9 @@ const seedInvoices = async () => {
 	for (let i = 0; i < INVOICE_STATUSES.length; i += 1) {
 		const status = INVOICE_STATUSES[i];
 		const customer = i < 10 ? i : (i * 3) % 40;
-		const first = FIRST_NAMES[customer % FIRST_NAMES.length];
-		const last = LAST_NAMES[(customer * 7) % LAST_NAMES.length];
 		const periodStart = EPOCH - (30 - i) * DAY_MS;
 		const periodEnd = periodStart + 30 * DAY_MS;
+		const id = mintId(INVOICE, i, periodStart);
 		let subtotal = 0;
 		let tax = 0;
 		let discount = 0;
@@ -1698,7 +1803,7 @@ const seedInvoices = async () => {
 				line.quantity === subscriptionSeats(i);
 			lineRows.push([
 				serialFor(INVOICE_LINE, lineRows.length),
-				uuidFor(INVOICE, i),
+				id,
 				itemLine ? uuidFor(SUBSCRIPTION_ITEM, i) : null,
 				line.price === null ? null : uuidFor(PRICE, line.price),
 				line.description,
@@ -1719,7 +1824,7 @@ const seedInvoices = async () => {
 		const amountPaid = paid ? total : 0;
 		const intent = paid ? succeeded[i % succeeded.length] : null;
 		rows.push([
-			uuidFor(INVOICE, i),
+			id,
 			`INV-${1_001 + i}`,
 			intent === null ? null : uuidFor(PAYMENT_INTENT, intent),
 			uuidFor(CUSTOMER, customer),
@@ -1739,9 +1844,9 @@ const seedInvoices = async () => {
 			status !== "DRAFT",
 			status === "UNCOLLECTIBLE" ? 4 : paid ? 1 : 0,
 			status === "OPEN" ? iso(periodStart + 33 * DAY_MS) : null,
-			`${first} ${last}`,
-			`${first.toLowerCase()}.${last.toLowerCase()}${customer}@${EMAIL_DOMAINS[customer % EMAIL_DOMAINS.length]}`,
-			`+2547${(10_000_000 + customer * 137_021).toString()}`,
+			`${FIRST_NAMES[customer % FIRST_NAMES.length]} ${customerLastName(customer)}`,
+			customerEmail(customer),
+			customerPhone(customer),
 			status === "OPEN" ? `tok_${(500_000 + i * 97).toString(36)}` : null,
 			`Invoice for billing period starting ${iso(periodStart).slice(0, 10)}`,
 			JSON.stringify({
@@ -1815,7 +1920,7 @@ const seedTransactions = async () => {
 			: intentAmount[i];
 		const createdAt = intentCreatedAt[i] + 150_000;
 		rows.push([
-			uuidFor(TRANSACTION, i),
+			mintId(TRANSACTION, i, createdAt),
 			uuidFor(CUSTOMER, intentCustomer[i]),
 			uuidFor(PAYMENT_INTENT, i),
 			amount,
@@ -1862,7 +1967,7 @@ const seedRefunds = async () => {
 		// Mirrors the REFUND transaction: half the intent (floor 100), same DARAJA reference, five minutes after the intent.
 		const createdAt = intentCreatedAt[i] + 300_000;
 		rows.push([
-			uuidFor(REFUND, i),
+			mintId(REFUND, i, createdAt),
 			uuidFor(PAYMENT_INTENT, i),
 			uuidFor(TRANSACTION, i),
 			uuidFor(CUSTOMER, intentCustomer[i]),
@@ -1915,11 +2020,12 @@ const seedLedgerEntries = async () => {
 					["MPESA_CLEARING", "DEBIT"],
 					["REVENUE", "CREDIT"],
 				];
-		const createdAt = iso(intentCreatedAt[i] + 200_000);
+		const createdAt = intentCreatedAt[i] + 200_000;
+		const groupId = mintId(LEDGER_GROUP, i, createdAt);
 		for (const [leg, [account, direction]] of legs.entries()) {
 			rows.push([
-				uuidFor(LEDGER, i * 2 + leg),
-				uuidFor(LEDGER, i),
+				mintId(LEDGER, i * 2 + leg, createdAt),
+				groupId,
 				account,
 				direction,
 				amount,
@@ -1927,7 +2033,7 @@ const seedLedgerEntries = async () => {
 				sourceType,
 				sourceId,
 				uuidFor(TRANSACTION, i),
-				createdAt,
+				iso(createdAt),
 			]);
 		}
 	}
@@ -2153,7 +2259,7 @@ const seedEvents = async () => {
 		const attempts = delivery?.attempts ?? 0;
 		const successes = delivery?.succeeded === true ? 1 : 0;
 		rows.push([
-			uuidFor(EVENT, i),
+			mintId(EVENT, i, createdAt),
 			type,
 			JSON.stringify({
 				object: catalog
@@ -2243,7 +2349,7 @@ const seedWebhookEndpoints = async () => {
 		const endpoint = WEBHOOK_ENDPOINTS[i];
 		const createdAt = EPOCH - (200 - i * 15) * DAY_MS;
 		rows.push([
-			uuidFor(WEBHOOK_ENDPOINT, i),
+			mintId(WEBHOOK_ENDPOINT, i, createdAt),
 			`https://hooks.acme.test/senly/${endpoint.path}`,
 			endpoint.description,
 			JSON.stringify(endpoint.events),
@@ -2289,7 +2395,7 @@ const seedWebhookDeliveries = async () => {
 			deliveryPlan(i);
 		const subject = eventSubject(i);
 		rows.push([
-			uuidFor(WEBHOOK_DELIVERY, i),
+			mintId(WEBHOOK_DELIVERY, i, createdAt),
 			uuidFor(WEBHOOK_ENDPOINT, endpoint),
 			uuidFor(EVENT, i),
 			`https://hooks.acme.test/senly/${WEBHOOK_ENDPOINTS[endpoint].path}`,
@@ -2332,6 +2438,7 @@ const seedWebhookDeliveries = async () => {
 export const seed = async (client: Queryable): Promise<void> => {
 	pool = client;
 	random = createRandom(RANDOM_SEED);
+	mintedIds = new Map();
 
 	const targets: string[] = [];
 	for (const table of SEEDED_TABLES) {
@@ -2348,13 +2455,15 @@ export const seed = async (client: Queryable): Promise<void> => {
 	await seedSubscriptions();
 	await seedUsageEvents();
 	await seedPaymentIntents();
+	await seedPaymentMethods();
 	await seedCheckoutSessions();
 	await seedInvoices();
 	await seedDiscountRedemptions();
 	await seedTransactions();
 	await seedRefunds();
-	await seedEvents();
+	// Endpoints first: `webhook_endpoint.updated` events name one.
 	await seedWebhookEndpoints();
+	await seedEvents();
 	await seedWebhookDeliveries();
 	await seedLedgerEntries();
 

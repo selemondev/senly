@@ -46,22 +46,26 @@ const app = (route: string): string => `/studio/app/#${route}`;
 const PLANS: Record<string, ShotPlan> = {
 	hero: {
 		path: app("/customers"),
-		ready: ["Create customer", "terry.njoroge39@jamiipay.test"],
+		ready: ["Create customer", "terry.omondi39@jamiipay.test"],
 	},
 	customers: {
 		// Cynthia Omondi has a subscription, two invoices and payment intents in the demo seed.
-		path: app("/customers/cus_40010000-0002-4000-8000-0000000f4242"),
+		path: app("/customers/cus_01994ebf-8b80-7002-9acd-17d0905b95ee"),
 		ready: [
 			"Cynthia Omondi",
 			"Trialing",
 			"INV-1015",
 			"INV-1003",
-			"pi_4005…4b6e",
+			"pi_019b…aec9",
 		],
 	},
 	database: {
 		path: app("/database/customers"),
-		ready: ["phone_number", "+254710274042", "pm_daraja_70u"],
+		ready: [
+			"phone_number",
+			"+254710274042",
+			"01994f2d-6880-7002-b475-f597ccb29bc4",
+		],
 	},
 	sql: {
 		path: app(`/database/console?sql=${encodeURIComponent(SQL)}`),
@@ -90,7 +94,7 @@ const PLANS: Record<string, ShotPlan> = {
 	},
 	usage: {
 		// The "API calls" meter: details, prices on the meter and recent events.
-		path: app("/meters/mtr_400d0000-0000-4000-8000-000000c65d40"),
+		path: app("/meters/mtr_0195b7ee-4280-7000-b404-2513ddc17869"),
 		ready: [
 			"API calls",
 			"Prices on this meter",
