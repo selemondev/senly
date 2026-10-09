@@ -19,17 +19,17 @@ export async function StudioClosing() {
 			<div className="relative mx-auto flex max-w-3xl flex-col items-center gap-10 py-20 text-center sm:py-28 lg:py-32">
 				<div className="flex flex-col items-center gap-4">
 					<p className="font-mono text-xs tracking-[0.14em] text-brand-text uppercase">
-						Billing devtool
+						Get started
 					</p>
 					<h2
 						id="open-studio-title"
 						className="font-display text-4xl leading-[1.05] font-semibold tracking-[-0.03em] text-balance text-fd-foreground sm:text-5xl lg:text-6xl"
 					>
-						Every billing record, one command away.
+						Studio in one command
 					</h2>
 					<p className="max-w-[36rem] text-base leading-relaxed text-balance text-fd-muted-foreground md:text-lg">
-						One command opens the app's customers, invoices, webhook deliveries,
-						usage meters and database tables.
+						One command opens Studio and the API Reference for the app in
+						development.
 					</p>
 				</div>
 				<div className="flex flex-wrap items-center justify-center gap-3">
