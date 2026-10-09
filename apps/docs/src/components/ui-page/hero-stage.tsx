@@ -12,7 +12,7 @@ import {
 	type PointerEvent,
 } from "react";
 
-import { usePlayback } from "../landing/kit/client";
+import { AutopilotCursor, usePlayback } from "../landing/kit/client";
 import { cn } from "../landing/kit/cn";
 import { STAGE_EASE, stageSlot } from "../landing/kit/showcase";
 import { runAutopilot, SCRIPTS } from "./autopilot";
@@ -269,15 +269,7 @@ export function HeroStage() {
 					data-visible={playing ? "" : undefined}
 					className="hero-stage__cursor"
 				>
-					<svg viewBox="0 0 20 20" className="size-5">
-						<path
-							d="M4 2.5v13.2l3.4-3.1 2.3 5.1 2.2-1-2.3-5h4.6z"
-							fill="var(--color-fd-foreground)"
-							stroke="var(--color-fd-background)"
-							strokeWidth="1.2"
-							strokeLinejoin="round"
-						/>
-					</svg>
+					<AutopilotCursor />
 				</div>
 			</div>
 		</div>
