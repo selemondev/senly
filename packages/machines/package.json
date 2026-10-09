@@ -10,24 +10,46 @@
   ],
   "license": "MIT",
   "files": [
-    "src"
+    "dist",
+    "src",
+    "LICENSE"
   ],
   "type": "module",
   "sideEffects": false,
   "exports": {
     ".": {
-      "types": "./src/index.ts",
-      "default": "./src/index.ts"
+      "dev-source": {
+        "types": "./src/index.ts",
+        "default": "./dist/index.js"
+      },
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./*": {
-      "types": "./src/*.ts",
-      "default": "./src/*.ts"
-    }
+      "dev-source": {
+        "types": "./src/*.ts",
+        "default": "./dist/*.js"
+      },
+      "types": "./dist/*.d.ts",
+      "import": "./dist/*.js",
+      "default": "./dist/*.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
+    "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
+    "build": "bun run clean && bun run build:js && bun run build:types",
+    "build:js": "bun build ./src/index.ts ./src/*/*.ts --root ./src --outdir ./dist --target node --format esm --splitting --sourcemap=linked --packages external",
+    "build:types": "tsc --project tsconfig.build.json",
     "lint": "oxlint .",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
-    "test": "vitest run --config ../../vitest.config.ts tests"
+    "test": "vitest run --config ../../vitest.config.ts tests",
+    "pack:dry-run": "bun pm pack --dry-run",
+    "prepack": "bun run build"
   },
   "dependencies": {
     "@senly/errors": "workspace:*",
