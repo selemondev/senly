@@ -1946,7 +1946,7 @@ type SessionPlan = {
 	status: "OPEN" | "EXPIRED" | "COMPLETE";
 	mode: "PAYMENT" | "SUBSCRIPTION";
 	createdAt: number;
-	/** Still open on any real clock; other OPEN sessions sit past their 24 hours. */
+	/** Expires a month after the seed runs; other OPEN sessions sit past their 24 hours. */
 	live: boolean;
 	link: boolean;
 	lines: CheckoutLine[];
@@ -2400,8 +2400,11 @@ const seedPaymentMethods = async () => {
 };
 
 const CHECKOUT_BASE_URL = "https://pay.acme.test";
-/** The demo runs on the real clock, so an OPEN session that must still read as open expires months after it. */
-const LIVE_EXPIRES_AT = Date.UTC(2027, 5, 30, 9, 0, 0);
+/**
+ * The demo runs on the real clock, so an OPEN session that must still read as open expires a month
+ * after the seed runs; a fixed date would put these rows past expiry once the calendar reached it.
+ */
+const LIVE_EXPIRES_AT = Date.now() + 30 * DAY_MS;
 
 const seedCheckoutSessions = async () => {
 	const rows: unknown[][] = [];
