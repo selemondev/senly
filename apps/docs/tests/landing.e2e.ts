@@ -7,7 +7,7 @@ test("every landing chapter renders", async ({ app, screen }) => {
 		"Charge five ways with one SDK",
 		"No payment lost. None counted twice.",
 		"Keep your revenue, your data and your code",
-		"Watch billing events arrive",
+		"Open your app's customers, webhooks and SQL",
 		"Works with the stack you already chose",
 		"Extend Senly in one line",
 		"Keep your email provider",

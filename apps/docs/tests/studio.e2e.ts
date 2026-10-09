@@ -9,12 +9,11 @@ test("every Studio section renders", async ({ app, screen }) => {
 	await app.open("/studio");
 	await expect(screen.getByRole("heading", HERO, { level: 1 })).toBeVisible();
 	for (const title of [
-		"One command. No deploy.",
 		"Each customer, down to its database row.",
 		"Each delivery, and the endpoint's response.",
-		"Run SQL against the billing tables.",
-		"Record test usage against a meter.",
-		"API docs built from the running app.",
+		"SQL against the billing tables, with writes confirmed.",
+		"Each meter, with its prices and recorded usage.",
+		"API docs that match the running app.",
 		"Run Studio from a Senly app.",
 	]) {
 		await expect(screen.getByRole("heading", title)).toBeAttached();

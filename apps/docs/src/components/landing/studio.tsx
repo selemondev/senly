@@ -45,12 +45,12 @@ const VIEWS: readonly (Omit<ShowcaseView, "render"> & {
 		id: "sql",
 		label: "SQL console",
 		description:
-			"Plain SQL on the billing tables. Reads run read-only; writes wait for a confirmation.",
+			"SQL on the billing tables. Reads run in a read-only transaction; INSERT, UPDATE and DELETE wait for a confirmation.",
 		items: [
 			"Save and rerun queries",
 			"Read the EXPLAIN plan as a tree",
 			"Export CSV, TSV or JSON",
-			"Filter and sort any table",
+			"Share a query as a link",
 		],
 		shot: SHOTS.sql,
 		title: "SQL",
@@ -62,7 +62,7 @@ const VIEWS: readonly (Omit<ShowcaseView, "render"> & {
 			"Meters, the prices billed on them and the usage events recorded against them.",
 		items: [
 			"Create, rename and retire meters",
-			"Count events or sum a property",
+			"Aggregate by count, sum, max, last during period or last ever",
 			"Record test usage events",
 			"Filter by status and event name",
 		],
@@ -101,8 +101,8 @@ export function Studio() {
 			id="studio"
 			wide
 			label="Studio"
-			title="Watch billing events arrive"
-			lede="Senly Studio runs on 127.0.0.1. It opens customers and invoices, streams new events, retries failed webhook deliveries and runs SQL."
+			title="Open your app's customers, webhooks and SQL"
+			lede="Senly Studio opens a Senly app's customers and invoices, streams new events, retries failed webhook deliveries and runs SQL."
 			actionSlot={
 				<div className="flex flex-wrap items-center gap-x-6 gap-y-2">
 					<CommandChip command={COMMAND} />
