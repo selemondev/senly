@@ -164,8 +164,7 @@ export function LiveDemo() {
 						/>
 
 						{state.phase === "idle" ? (
-							// Upper third, so the button sits above the fold on a 1440x900 screen.
-							<div className="absolute inset-0 grid items-start justify-items-center bg-fd-foreground/5 pt-[min(10rem,22%)]">
+							<div className="absolute inset-0 grid place-items-center bg-fd-foreground/5">
 								<button
 									type="button"
 									onClick={() => setState({ phase: "loading", progress: 0 })}
