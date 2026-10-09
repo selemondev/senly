@@ -7,7 +7,7 @@ export function StudioClosing() {
 		<section
 			id="open-studio"
 			aria-labelledby="open-studio-title"
-			className="scroll-mt-16 py-12 md:py-24"
+			className="py-12 md:py-24"
 		>
 			<div className="mx-auto flex max-w-5xl flex-col items-center gap-8 rounded-2xl border border-fd-border bg-fd-card px-5 py-16 text-center sm:px-10 sm:py-20">
 				<h2
