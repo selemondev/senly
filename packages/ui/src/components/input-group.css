@@ -41,15 +41,11 @@
 	height: auto;
 }
 
+/* Focus recolours the group border and doubles it inward, so the field shows one colour with no gap. */
 :where(.senly-input-group:has(> .senly-input-group__control:focus-visible)) {
-	outline: 2px solid var(--senly-color-ring, #c94600);
-	outline-offset: 2px;
-}
-
-@media (forced-colors: active) {
-	:where(.senly-input-group:has(> .senly-input-group__control:focus-visible)) {
-		outline-color: Highlight;
-	}
+	border-color: var(--senly-color-ring, #c94600);
+	outline: 1px solid var(--senly-color-ring, #c94600);
+	outline-offset: -2px;
 }
 
 :where(
@@ -58,6 +54,21 @@
 	border-color: var(--senly-color-destructive, #d02334);
 	/* A second ring doubles the edge so invalid differs from rest by weight, not hue alone. */
 	box-shadow: 0 0 0 1px var(--senly-color-destructive, #d02334);
+}
+
+:where(
+	.senly-input-group:has(
+		> .senly-input-group__control[aria-invalid="true"]:focus-visible
+	)
+) {
+	outline-color: var(--senly-color-destructive, #d02334);
+}
+
+@media (forced-colors: active) {
+	:where(.senly-input-group:has(> .senly-input-group__control:focus-visible)) {
+		border-color: Highlight;
+		outline-color: Highlight;
+	}
 }
 
 /* Dims the whole group once, rather than each part. */
