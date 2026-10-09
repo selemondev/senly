@@ -13,7 +13,7 @@ export async function Studio() {
 			wide
 			label="Studio"
 			title="Every customer, webhook delivery and SQL query"
-			lede="Senly Studio opens a Senly app's customers and invoices, streams new events, retries failed webhook deliveries and runs SQL."
+			lede="Studio opens an app's customers and invoices, streams new events, retries failed webhook deliveries and runs SQL."
 			actionSlot={
 				<div className="flex flex-wrap items-center gap-x-4 gap-y-2">
 					<CommandChip run={commands} />
