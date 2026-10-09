@@ -151,7 +151,7 @@ const LINE_COLUMNS: ReadonlyArray<DomainColumn<LineRow>> = [
 		priority: 3,
 		cell: (line) =>
 			line.priceId === null ? (
-				<span className="domain-cell--muted">—</span>
+				<span className="domain-cell__empty">—</span>
 			) : (
 				<Link
 					to="/prices/$id"

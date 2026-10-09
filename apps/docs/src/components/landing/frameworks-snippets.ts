@@ -350,22 +350,4 @@ ${createSession("        ", "customerId", "priceId")}
 		},
 		{ name: "src/billing.ts", code: BILLING },
 	],
-	deno: [
-		{
-			name: "src/index.ts",
-			code: `import { billing } from "./billing.ts";
-
-Deno.serve(async (request) => {
-  const { pathname } = new URL(request.url);
-  if (pathname.startsWith("/api/billing/")) return billing.handler(request);
-  if (pathname === "/checkout" && request.method === "POST") {
-    const { customerId, priceId } = await request.json();
-${createSession("    ", "customerId", "priceId")}
-    return Response.json({ url: session.url });
-  }
-  return new Response("Not found", { status: 404 });
-});`,
-		},
-		{ name: "src/billing.ts", code: BILLING },
-	],
 } satisfies Record<string, SnippetFile[]>;

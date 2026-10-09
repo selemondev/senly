@@ -139,7 +139,7 @@ const sessionColumns = (
 		priority: 3,
 		cell: (session) =>
 			session.paymentIntentId === null ? (
-				<span className="domain-cell--muted">—</span>
+				<span className="domain-cell__empty">—</span>
 			) : (
 				<Link
 					to="/payment-intents/$id"

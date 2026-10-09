@@ -39,7 +39,7 @@ const isPlanText = (statement: StatementResult): boolean =>
 	statement.columns[0] === PLAN_TEXT_COLUMN &&
 	LEADING_EXPLAIN.test(statement.sql);
 
-/** Only timestamp columns carry a type; the rest stay null so every column doesn't wear an "unknown" badge. */
+/** Only date and time columns carry a type; the rest stay null so every column doesn't wear an "unknown" badge. */
 export const consoleGridColumns = (
 	columns: string[],
 	columnTypes: readonly (string | null)[],

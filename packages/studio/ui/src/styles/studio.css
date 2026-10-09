@@ -514,7 +514,7 @@ body {
 .studio-theme-card__label {
 	color: var(--senly-color-muted-foreground);
 	font-size: var(--senly-text-sm);
-	font-family: var(--senly-font-mono);
+	font-family: var(--senly-font-sans);
 }
 
 .studio-theme-card__rail {
@@ -585,6 +585,13 @@ body {
 /* The trigger is the way to the nav on a phone; it never gives up width. */
 .studio-header [data-slot="sidebar-trigger"] {
 	flex: none;
+}
+
+/* Shortcut hints name keys a touch screen has no keyboard for. */
+@media (hover: none) {
+	.studio-shortcut {
+		display: none;
+	}
 }
 
 .studio-env-banner {

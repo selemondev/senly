@@ -7,8 +7,6 @@ export type EnvObject = Record<string, string | undefined>;
 
 const _getEnv = (useShim?: boolean) =>
 	globalThis.process?.env ||
-	// @ts-expect-error -- Deno is an optional runtime global.
-	globalThis.Deno?.env.toObject() ||
 	// @ts-expect-error -- __env__ is an optional runtime-injected global.
 	globalThis.__env__ ||
 	(useShim ? _envShim : globalThis);
