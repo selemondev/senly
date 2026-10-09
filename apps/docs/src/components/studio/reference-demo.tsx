@@ -214,7 +214,7 @@ export function ReferenceDemo() {
 					<iframe
 						ref={frameRef}
 						src={DEMO_REFERENCE_URL}
-						title="Senly API Reference"
+						title="API Reference demo"
 						inert={!ready || undefined}
 						style={{
 							width: FRAME_WIDTH,

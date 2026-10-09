@@ -32,9 +32,9 @@ export async function StudioHero() {
 							className="group inline-flex min-h-8 items-center gap-2 rounded-full border border-fd-border bg-fd-card py-1 pr-3 pl-1 text-sm text-fd-muted-foreground transition-colors hover:text-fd-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
 						>
 							<span className="rounded-full bg-fd-muted px-2 py-0.5 text-xs font-medium text-brand-text">
-								Senly Studio
+								Live demo
 							</span>
-							Try the real Studio on sample data
+							Try Studio on sample data
 							<svg
 								aria-hidden="true"
 								viewBox="0 0 8 8"
@@ -51,9 +51,8 @@ export async function StudioHero() {
 							Customers, invoices and their database rows.
 						</h1>
 						<p className="max-w-[38rem] text-base leading-relaxed text-pretty text-fd-muted-foreground sm:text-lg">
-							Senly Studio opens a Senly app's customers, invoices, webhook
-							deliveries and database tables. Nothing is deployed, and no record
-							leaves the machine.
+							Studio opens an app's customers, invoices, webhook deliveries and
+							database tables, and runs SQL against them.
 						</p>
 					</div>
 					<div className="flex flex-wrap items-center justify-center gap-3">
