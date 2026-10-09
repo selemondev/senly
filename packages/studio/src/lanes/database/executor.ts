@@ -15,7 +15,8 @@ export type SqlExecutor = {
 /** Rows are positional arrays aligned with `fields`, so two output columns that share a name keep both values. */
 export type SqlStatementResult = {
 	rows: unknown[][];
-	fields: readonly { name: string }[];
+	/** `dataTypeID` is the column's type oid, which `pg` reports and kysely's connection does not. */
+	fields: readonly { name: string; dataTypeID?: number }[];
 	/** The command tag's count, or null; not `rows.length`, since RETURNING rows can differ from the tag. */
 	affectedCount?: number | null;
 };
@@ -31,7 +32,7 @@ export const STATEMENT_TIMEOUT_MS = 5000;
 type QueryRows = {
 	rows?: unknown[];
 	/** `pg` reports output columns here; kysely's connection does not. */
-	fields?: readonly { name: string }[];
+	fields?: readonly { name: string; dataTypeID?: number }[];
 	/** `pg` calls the command tag's count `rowCount`; drivers pass it through. */
 	rowCount?: number | null;
 };
@@ -66,18 +67,51 @@ type WithConnection = <T>(
 	run: (statement: RunStatement) => Promise<T>,
 ) => Promise<T>;
 
-/** The config form of `pg`'s `query`: the only one that carries `rowMode`. */
+type TypeParser = (value: string) => unknown;
+
+type TypeParsers = {
+	getTypeParser(oid: number, format?: string): TypeParser;
+};
+
+/** The config form of `pg`'s `query`: the only one that carries `rowMode` and per-query `types`. */
 type PgQuery = {
 	text: string;
 	values: readonly unknown[];
 	rowMode?: "array";
+	types?: TypeParsers;
 };
 
 type PgClientLike = {
 	query(query: PgQuery): Promise<QueryRows>;
 	release(): void;
+	getTypeParser?: TypeParsers["getTypeParser"];
 };
 type PgPoolLike = { connect(): Promise<PgClientLike> };
+
+const DATE_OID = 1082;
+const DATE_ARRAY_OID = 1182;
+const TEXT_OID = 25;
+const TEXT_ARRAY_OID = 1009;
+
+/**
+ * `pg` parses a `date` into local midnight, which then encodes as an instant shifted by the host's time zone,
+ * so dates and date arrays are read with the client's own text parsers and arrive as `YYYY-MM-DD`.
+ */
+const datesAsText = (client: PgClientLike): TypeParsers | undefined => {
+	const parserOf = client.getTypeParser?.bind(client);
+	if (parserOf === undefined) return undefined;
+	return {
+		getTypeParser: (oid, format) =>
+			parserOf(
+				oid === DATE_OID
+					? TEXT_OID
+					: oid === DATE_ARRAY_OID
+						? TEXT_ARRAY_OID
+						: oid,
+				format,
+			),
+	};
+};
 
 /** Matches kysely's `CompiledQuery`, raw node included, so an executor that inspects it behaves as with `CompiledQuery.raw`. */
 type CompiledQueryLike = {
@@ -231,14 +265,14 @@ const executorOver = (
 const poolExecutor = (pool: PgPoolLike, timeoutMs: number): SqlExecutor =>
 	executorOver(async (run) => {
 		const client = await pool.connect();
+		const types = datesAsText(client);
 		try {
-			return await run((text, params, rowMode) =>
-				client.query(
-					rowMode === undefined
-						? { text, values: params }
-						: { text, values: params, rowMode },
-				),
-			);
+			return await run((text, params, rowMode) => {
+				const query: PgQuery = { text, values: params };
+				if (rowMode !== undefined) query.rowMode = rowMode;
+				if (types !== undefined) query.types = types;
+				return client.query(query);
+			});
 		} finally {
 			client.release();
 		}

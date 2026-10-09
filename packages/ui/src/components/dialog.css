@@ -87,10 +87,11 @@
 	line-height: var(--senly-leading-base, 1.125rem);
 }
 
+/* Centred on the title's line and inset so the 16px glyph, not the 28px box, meets the 24px content edge. */
 :where(.senly-dialog__close) {
 	position: absolute;
-	top: 1rem;
-	right: 1rem;
+	top: calc(1.5rem + (var(--senly-leading-lg, 1.5rem) - 1.75rem) / 2);
+	right: calc(1.5rem - (1.75rem - 1rem) / 2);
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;

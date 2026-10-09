@@ -63,7 +63,7 @@ const ObjectLink = ({
 			</Link>
 		);
 	}
-	if (objectId === null) return <span className="domain-cell--muted">—</span>;
+	if (objectId === null) return <span className="domain-cell__empty">—</span>;
 	return (
 		<span
 			className="domain-cell--muted"

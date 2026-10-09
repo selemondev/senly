@@ -5,10 +5,11 @@
   "type": "module",
   "sideEffects": false,
   "scripts": {
-    "dev": "fumapress dev --host 127.0.0.1 --port 3335",
-    "build": "fumapress build",
+    "dev": "bun scripts/copy-studio-demo.ts && fumapress dev --host 127.0.0.1 --port 3335",
+    "build": "bun scripts/copy-studio-demo.ts && fumapress build",
     "start": "fumapress start",
     "check-types": "tsc --noEmit && tsc --noEmit -p tsconfig.snippets.json",
+    "capture:studio": "bun scripts/capture-studio.ts",
     "test:e2e": "e2e run"
   },
   "dependencies": {
@@ -39,6 +40,7 @@
   },
   "devDependencies": {
     "@iconify-json/logos": "^1.2.15",
+    "@senly/studio-demo": "workspace:*",
     "@tailwindcss/vite": "^4.3.3",
     "@types/mdx": "^2.0.14",
     "@types/node": "^26.6.2",
@@ -46,6 +48,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "hono": "^4.13.12",
+    "playwright-core": "^1.63.0",
     "tailwindcss": "^4.3.3",
     "typescript": "7.0.2",
     "vite": "^8.3.0"

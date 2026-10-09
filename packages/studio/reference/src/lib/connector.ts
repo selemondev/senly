@@ -82,7 +82,7 @@ const request = async (
 	// The dev proxy answers 599 when the connector refuses the connection.
 	if (response.status === 599) {
 		throw new ConnectorError(
-			{ kind: "unreachable", detail: "connector refused the connection" },
+			{ kind: "unreachable", detail: "Connection refused." },
 			`Could not reach the Senly Studio connector at ${url}`,
 		);
 	}

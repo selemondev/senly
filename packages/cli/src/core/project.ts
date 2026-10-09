@@ -18,8 +18,7 @@ export type FrameworkId =
 	| "elysia"
 	| "nitro"
 	| "node"
-	| "bun"
-	| "deno";
+	| "bun";
 
 export interface Project {
 	cwd: string;
@@ -143,19 +142,11 @@ export const detectPackageManager = async (
 	return managerOf(root, await readPackageJson(root));
 };
 
-const detectFramework = async (
-	cwd: string,
-	pkg: PackageJson,
-): Promise<FrameworkId | null> => {
+const detectFramework = (pkg: PackageJson): FrameworkId | null => {
 	const deps = { ...pkg.devDependencies, ...pkg.dependencies };
 	for (const [framework, names] of FRAMEWORK_DEPS) {
 		if (names.some((name) => name in deps)) return framework;
 	}
-	if (
-		(await exists(join(cwd, "deno.json"))) ||
-		(await exists(join(cwd, "deno.jsonc")))
-	)
-		return "deno";
 	return null;
 };
 
@@ -196,14 +187,13 @@ export const readEnvFiles = async (
 export const detectProject = async (cwd: string): Promise<Project> => {
 	const root = resolve(cwd);
 	const pkg = await readPackageJson(root);
-	const [packageManager, framework, hasTsconfig, srcDir, env] =
-		await Promise.all([
-			managerOf(root, pkg).then((manager) => manager ?? "npm"),
-			detectFramework(root, pkg),
-			exists(join(root, "tsconfig.json"), "file"),
-			exists(join(root, "src"), "dir"),
-			readEnvFiles(root),
-		]);
+	const [packageManager, hasTsconfig, srcDir, env] = await Promise.all([
+		managerOf(root, pkg).then((manager) => manager ?? "npm"),
+		exists(join(root, "tsconfig.json"), "file"),
+		exists(join(root, "src"), "dir"),
+		readEnvFiles(root),
+	]);
+	const framework = detectFramework(pkg);
 	const typescript =
 		hasTsconfig ||
 		"typescript" in { ...pkg.devDependencies, ...pkg.dependencies };

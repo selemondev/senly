@@ -94,6 +94,14 @@
 	overflow: hidden;
 }
 
+/* The chevron and name stay on one line, so a long name ellipsises beside its chevron and only chips wrap. */
+.db-explain__node {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	min-width: 0;
+}
+
 /* Matches the 24px `icon-xs` chevron so sibling names line up. */
 .db-explain__leaf {
 	flex: none;
