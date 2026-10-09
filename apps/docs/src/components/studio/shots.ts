@@ -21,31 +21,31 @@ function shot(name: string, alt: string): Shot {
 export const SHOTS = {
 	hero: shot(
 		"hero",
-		"Senly Studio Customers page: 37 sample customers with name, email, subscription, total paid, phone, external ID and created date, beside a sidebar of API pages from Customers to Webhooks.",
+		"Studio Customers page listing 37 customers with name, email, subscription, plan, total paid, phone, external ID and created date.",
 	),
 	customers: shot(
 		"customers",
-		"Senly Studio customer page for Cynthia Omondi: her email and phone, one trialing subscription, invoices INV-1015 (void) and INV-1003 (past due), and two succeeded payment intents.",
+		"Studio customer page for Esther Ilako with an active subscription, three invoices, one past due, and a succeeded payment intent.",
 	),
 	database: shot(
 		"database",
-		"Senly Studio table explorer on the customers table: the public schema's tables with estimated row counts in a side panel, and the customer rows with id, payment method, phone, first and last name, email and metadata columns under Filters, Sort and Columns controls.",
+		"Studio table explorer showing the customers table, with the schema's tables and row counts in a side panel and Filters, Sort and Columns controls above the rows.",
 	),
 	sql: shot(
 		"sql",
-		"Senly Studio SQL console: a query joining customers to invoices in the editor, and its result rows below with each customer's invoice count, amount paid, open balance and last invoice date.",
+		"Studio SQL console with a query joining customers to invoices and its results: invoice count, amount paid, open balance and last invoice date per customer.",
 	),
 	webhooks: shot(
 		"webhooks",
-		"Senly Studio webhook deliveries, live: each delivery's event, endpoint, status (succeeded, sending, pending, retrying or failed), response code, attempts, duration and next retry or delivery time, under status, endpoint and time filters.",
+		"Studio webhook deliveries list with event, endpoint, status, response code, attempts, duration and next retry for each delivery, under status, endpoint and time filters.",
 	),
 	usage: shot(
 		"usage",
-		"Senly Studio meter page for API calls: slug api-calls, event name api.call and a sum-of-quantity aggregation, one KES 0.50 per-unit price billed on it, and recent usage events by customer with their route and quantity.",
+		"Studio meter page for API calls with a daily usage chart from Dec 6, 2025 to Jan 4, 2026, totals for quantity, events, customers and busiest day, and recent usage events.",
 	),
 	reference: shot(
 		"reference",
-		"Senly API Reference on Create a customer: the API's operations grouped by tag in a sidebar, the request body fields in the middle, and a cURL example above a sample 201 response on the right.",
+		"API Reference page for Create a customer with operations grouped by tag, the request body fields, a cURL example and a sample 201 response.",
 	),
 } as const satisfies Record<string, Shot>;
 

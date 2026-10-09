@@ -67,7 +67,7 @@ export const NAV_MENUS: NavMenuData[] = [
 			{
 				id: "ai",
 				text: "AI",
-				description: "Senly rules and billing tasks for coding agents",
+				description: "Billing rules and tasks for coding agents",
 				url: "/docs/cli#agents",
 			},
 		],
@@ -103,7 +103,7 @@ export const NAV_MENUS: NavMenuData[] = [
 			{
 				id: "cli-reference",
 				text: "CLI reference",
-				description: "Eight commands, their flags and exit codes",
+				description: "Eight commands and their flags",
 				url: "/docs/cli",
 			},
 			{

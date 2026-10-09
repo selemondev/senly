@@ -14,12 +14,8 @@ By the end of this page your app takes subscriptions, checks its own setup, and 
 
 Run this in your app's root folder, or in an empty folder to start a new app.
 
-```bash tab="npm"
+```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli init
-```
-
-```bash tab="bun"
-bunx @senly/cli init
 ```
 
 ```bash tab="pnpm"
@@ -30,6 +26,10 @@ pnpm dlx @senly/cli init
 yarn dlx @senly/cli init
 ```
 
+```bash tab="bun"
+bunx @senly/cli init
+```
+
 `init` lists what it found in your project, such as your framework, package manager, database and Redis client, and asks only for what's missing, such as your database URL, your payment provider sandbox keys and which coding agents to set up. Then it shows every change before it writes anything:
 
 - a billing file that creates your Senly instance
@@ -37,7 +37,7 @@ yarn dlx @senly/cli init
 - the keys your app needs in `.env`, with a freshly generated webhook secret and `SENLY_URL` set to your framework's dev server address
 - the Senly packages, installed with your package manager
 
-Leave a prompt empty to fill it in later. `init` lists any key still empty when it finishes. Every question has a flag, listed in [`init`](/docs/cli#init). The rest of this page uses `npx`; `bunx`, `pnpm dlx` and `yarn dlx` work the same way.
+Leave a prompt empty to fill it in later. `init` lists any key still empty when it finishes. Every question has a flag, listed in [`init`](/docs/cli#init).
 
 </Step>
 <Step>
@@ -46,8 +46,20 @@ Leave a prompt empty to fill it in later. `init` lists any key still empty when 
 
 When your database URL is set, `init` asks **Run the database migration now?** Say yes and your tables are ready. To skip it, or if you filled in the URL later, run:
 
-```bash
+```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli migrate
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/cli migrate
+```
+
+```bash tab="yarn"
+yarn dlx @senly/cli migrate
+```
+
+```bash tab="bun"
+bunx @senly/cli migrate
 ```
 
 `migrate` reads your database, compares it with your billing file, and lists each table it will create. Confirm to apply. Run it again whenever you change the billing file: it only applies what changed.
@@ -65,8 +77,20 @@ SENLY_URL=http://localhost:3000
 
 Start your dev server, then run:
 
-```bash
+```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli doctor
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/cli doctor
+```
+
+```bash tab="yarn"
+yarn dlx @senly/cli doctor
+```
+
+```bash tab="bun"
+bunx @senly/cli doctor
 ```
 
 Each check prints a pass, a warning or a failure. Anything that fails comes with the exact command or edit that fixes it.
@@ -115,7 +139,19 @@ Import `billing` from the file `init` wrote and call it from your server code. R
 
 Pass the path of your billing file.
 
-```bash
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/studio ./src/billing.ts
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/studio ./src/billing.ts
+```
+
+```bash tab="yarn"
+yarn dlx @senly/studio ./src/billing.ts
+```
+
+```bash tab="bun"
 bunx @senly/studio ./src/billing.ts
 ```
 

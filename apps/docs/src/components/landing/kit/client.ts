@@ -1,3 +1,4 @@
+export { AutopilotCursor } from "./autopilot-cursor";
 export { Band } from "./band";
 export { ChapterHeader } from "./chapter-header";
 export { CommandChip, type InstallPackage } from "./command-chip";

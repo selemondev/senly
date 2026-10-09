@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { cn } from "@/components/landing/kit/cn";
 import { Section } from "@/components/landing/kit/section";
 import type { Shot } from "@/components/studio/shots";
@@ -8,18 +10,31 @@ export interface FeatureShot {
 	title: string;
 }
 
-export interface FeatureSectionProps {
+type FeatureShots =
+	| readonly [FeatureShot]
+	| readonly [FeatureShot, FeatureShot];
+
+export type FeatureSectionProps = {
 	id: string;
 	label: string;
 	title: string;
 	lede: string;
 	points: readonly string[];
-	/** One screenshot, or two shown as a stack with the second in front. */
-	shots: readonly [FeatureShot] | readonly [FeatureShot, FeatureShot];
 	link: { label: string; href: string };
 	/** Puts the screenshots on the left from `lg` up. */
 	reverse?: boolean;
-}
+} & (
+	| {
+			/** One screenshot, or two shown as a stack with the second in front. */
+			shots: FeatureShots;
+			media?: never;
+	  }
+	| {
+			/** Shown in place of the screenshots, such as a live demo. */
+			media: ReactNode;
+			shots?: never;
+	  }
+);
 
 export function FeatureSection({
 	id,
@@ -28,10 +43,10 @@ export function FeatureSection({
 	lede,
 	points,
 	shots,
+	media,
 	link,
 	reverse,
 }: FeatureSectionProps) {
-	const [back, front] = shots;
 	return (
 		<Section
 			id={id}
@@ -72,29 +87,34 @@ export function FeatureSection({
 						</ArrowLink>
 					</div>
 					<div className={cn("min-w-0", reverse && "lg:order-1")}>
-						{front ? (
-							<div className="grid">
-								<StudioWindow
-									title={back.title}
-									className="col-start-1 row-start-1 mr-[12%] mb-[22%] self-start"
-								>
-									<ShotImage shot={back.shot} />
-								</StudioWindow>
-								<StudioWindow
-									title={front.title}
-									className="col-start-1 row-start-1 mt-[22%] ml-[12%] self-start"
-								>
-									<ShotImage shot={front.shot} />
-								</StudioWindow>
-							</div>
-						) : (
-							<StudioWindow title={back.title}>
-								<ShotImage shot={back.shot} />
-							</StudioWindow>
-						)}
+						{shots === undefined ? media : <ShotStack shots={shots} />}
 					</div>
 				</div>
 			)}
 		/>
+	);
+}
+
+function ShotStack({ shots }: { shots: FeatureShots }) {
+	const [back, front] = shots;
+	return front ? (
+		<div className="grid">
+			<StudioWindow
+				title={back.title}
+				className="col-start-1 row-start-1 mr-[12%] mb-[22%] self-start"
+			>
+				<ShotImage shot={back.shot} />
+			</StudioWindow>
+			<StudioWindow
+				title={front.title}
+				className="col-start-1 row-start-1 mt-[22%] ml-[12%] self-start"
+			>
+				<ShotImage shot={front.shot} />
+			</StudioWindow>
+		</div>
+	) : (
+		<StudioWindow title={back.title}>
+			<ShotImage shot={back.shot} />
+		</StudioWindow>
 	);
 }

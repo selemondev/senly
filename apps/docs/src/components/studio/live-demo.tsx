@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { cn } from "@/components/landing/kit/cn";
 
@@ -11,8 +11,11 @@ const DEMO_SOURCE = "senly-studio-demo";
 const START_URL = demoRoute("/customers");
 // The demo posts progress while it boots; this long without a message means it stalled.
 const STALL_MS = 45_000;
-const STALL_MESSAGE = "The demo stopped responding while it loaded.";
-const FALLBACK_ERROR = "The demo reported an error while it loaded.";
+const STALL_MESSAGE = "The demo stopped responding.";
+const FALLBACK_ERROR = "The demo returned an error.";
+// The hero shot's CSS viewport. From lg up the frame renders Studio at this size and scales it to fit,
+// so its container queries match the shot and every column stays. Keep in step with the iframe classes.
+const DESKTOP_WIDTH = 1440;
 
 type DemoState =
 	| { phase: "idle" }
@@ -65,6 +68,7 @@ function announcement(state: DemoState): string {
 
 export function LiveDemo() {
 	const [state, setState] = useState<DemoState>({ phase: "idle" });
+	const stageRef = useRef<HTMLDivElement>(null);
 	const frameRef = useRef<HTMLIFrameElement>(null);
 	const progressRef = useRef<HTMLDivElement>(null);
 	const fallbackRef = useRef<HTMLAnchorElement>(null);
@@ -73,6 +77,7 @@ export function LiveDemo() {
 	const loading = state.phase === "loading";
 	const failed = state.phase === "error";
 	const ready = state.phase === "ready";
+	const framed = started && !failed;
 
 	useEffect(() => {
 		if (!started) return;
@@ -133,26 +138,43 @@ export function LiveDemo() {
 		target?.focus({ preventScroll: true });
 	}, [ready, failed]);
 
+	// Layout effect so the first painted frame is already scaled.
+	useLayoutEffect(() => {
+		const stage = stageRef.current;
+		const frame = frameRef.current;
+		if (!framed || !stage || !frame) return;
+		const observer = new ResizeObserver(([entry]) => {
+			if (!entry) return;
+			frame.style.setProperty(
+				"--demo-scale",
+				String(entry.contentRect.width / DESKTOP_WIDTH),
+			);
+		});
+		observer.observe(stage);
+		frame.style.setProperty(
+			"--demo-scale",
+			String(stage.clientWidth / DESKTOP_WIDTH),
+		);
+		return () => observer.disconnect();
+	}, [framed]);
+
 	const progress = state.phase === "loading" ? state.progress : 1;
 	const percent = Math.round(progress * 100);
 
 	return (
-		<figure className="flex flex-col gap-4">
-			<StudioWindow title="Senly Studio">
+		<figure id="live-demo" className="flex scroll-mt-24 flex-col gap-4">
+			<StudioWindow title="Studio">
 				{/* A 16:10 box leaves Studio about 220px tall on phones, too short to use once it runs. */}
 				<div
+					ref={stageRef}
 					className={cn(
 						"relative aspect-[16/10] overflow-hidden bg-fd-muted",
 						started && "max-lg:aspect-auto max-lg:h-[min(70svh,40rem)]",
 					)}
 				>
-					<div
-						inert={ready || undefined}
-						className={cn(
-							"absolute inset-0 transition-opacity duration-500 ease-out motion-reduce:transition-none",
-							ready && "opacity-0",
-						)}
-					>
+					{/* Stays opaque under the frame as it fades in: fading both at once lets the background show
+					    through mid-fade. */}
+					<div inert={ready || undefined} className="absolute inset-0">
 						<img
 							src={SHOTS.hero.src}
 							alt={SHOTS.hero.alt}
@@ -164,8 +186,7 @@ export function LiveDemo() {
 						/>
 
 						{state.phase === "idle" ? (
-							// Upper third, so the button sits above the fold on a 1440x900 screen.
-							<div className="absolute inset-0 grid items-start justify-items-center bg-fd-foreground/5 pt-[min(10rem,22%)]">
+							<div className="absolute inset-0 grid place-items-center bg-fd-foreground/5">
 								<button
 									type="button"
 									onClick={() => setState({ phase: "loading", progress: 0 })}
@@ -213,8 +234,7 @@ export function LiveDemo() {
 										/>
 									</div>
 									<p className="text-xs text-pretty text-fd-muted-foreground">
-										Loading the sample customers, invoices and webhook
-										deliveries.
+										Loading sample customers, invoices and webhook deliveries.
 									</p>
 								</div>
 							</div>
@@ -241,15 +261,15 @@ export function LiveDemo() {
 						) : null}
 					</div>
 
-					{started && !failed ? (
+					{framed ? (
 						<iframe
 							ref={frameRef}
 							inert={!ready}
-							title="Senly Studio live demo"
+							title="Studio live demo"
 							src={START_URL}
 							allow="clipboard-write"
 							className={cn(
-								"absolute inset-0 size-full border-0 bg-fd-card transition-opacity duration-500 ease-out motion-reduce:transition-none",
+								"absolute inset-0 size-full border-0 bg-fd-card transition-opacity duration-300 ease-out motion-reduce:transition-none lg:right-auto lg:bottom-auto lg:h-[900px] lg:w-[1440px] lg:origin-top-left lg:scale-(--demo-scale)",
 								ready ? "opacity-100" : "pointer-events-none opacity-0",
 							)}
 						/>
@@ -262,10 +282,7 @@ export function LiveDemo() {
 			</p>
 
 			<figcaption className="flex flex-col items-center gap-x-6 gap-y-1 text-center text-sm text-fd-muted-foreground sm:flex-row sm:justify-between sm:text-left">
-				<span className="text-pretty">
-					Live demo on sample data. Edits last until every demo tab is closed,
-					and no webhook is sent.
-				</span>
+				<span className="text-pretty">Live demo on sample data.</span>
 				<ArrowLink href={DEMO_APP_URL} className="shrink-0">
 					Open full screen
 				</ArrowLink>

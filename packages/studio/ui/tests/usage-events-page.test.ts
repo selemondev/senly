@@ -1,25 +1,29 @@
 import { describe, expect, it } from "vitest";
 
-import { splitQuantity } from "../src/routes/usage-events/list";
+import { splitMetered } from "../src/routes/usage-events/list";
 
-describe("splitQuantity", () => {
-	it("lifts quantity out of the properties and lists the rest", () => {
+describe("splitMetered", () => {
+	it("lifts the meter's property out of the properties and lists the rest", () => {
 		expect(
-			splitQuantity({ route: "/v1/payment_intents", quantity: 3 }),
+			splitMetered({ route: "/v1/payment_intents", quantity: 3 }, "quantity"),
 		).toEqual({
-			quantity: 3,
+			value: 3,
 			rest: "route=/v1/payment_intents",
 		});
-		expect(splitQuantity({ quantity: "12" })).toEqual({
-			quantity: 12,
-			rest: "",
+		expect(splitMetered({ tokens: "12", model: "m-1" }, "tokens")).toEqual({
+			value: 12,
+			rest: "model=m-1",
 		});
 	});
-	it("has no quantity when it is absent or not a number", () => {
-		expect(splitQuantity({ route: "/v1" })).toEqual({
-			quantity: null,
+	it("has no value when the property is absent, not a number, or not metered", () => {
+		expect(splitMetered({ route: "/v1" }, "quantity")).toEqual({
+			value: null,
 			rest: "route=/v1",
 		});
-		expect(splitQuantity({ quantity: "many" }).quantity).toBeNull();
+		expect(splitMetered({ quantity: "many" }, "quantity").value).toBeNull();
+		expect(splitMetered({ quantity: 3, format: "csv" }, null)).toEqual({
+			value: null,
+			rest: "quantity=3, format=csv",
+		});
 	});
 });

@@ -2,7 +2,7 @@ export const UI_HERO = {
 	label: "Senly UI",
 	title: "Every billing screen your application needs",
 	titleLines: ["Every billing screen", "your application needs"] as const,
-	lede: "Checkout, pricing table, customer portal, invoices and usage meters.",
+	lede: "The components cover checkout, pricing, the customer portal, invoices and usage.",
 };
 
 export type ScreenId = "checkout" | "pricing" | "portal" | "invoices" | "usage";
@@ -23,56 +23,72 @@ export const UI_SCREENS: readonly ScreenCopy[] = [
 	{
 		id: "checkout",
 		title: "Checkout",
-		lede: "Collects mobile money payments for purchases and subscriptions.",
+		lede: "Checkout collects mobile money for purchases and subscriptions.",
 		features: [
-			{ title: "Order summary", text: "Line items and quantities" },
-			{ title: "Discount codes", text: "Applied before payment" },
-			{ title: "Field errors", text: "Shown next to each field" },
-			{ title: "Receipt", text: "Amount paid and reference" },
+			{
+				title: "Order summary",
+				text: "Lists line items, quantities and totals.",
+			},
+			{ title: "Discount codes", text: "Applies a code before payment." },
+			{
+				title: "Receipt",
+				text: "Shows the amount paid, payment method and reference.",
+			},
 		],
 	},
 	{
 		id: "pricing",
 		title: "Pricing table",
-		lede: "Lists up to three plans with monthly and yearly prices.",
+		lede: "The pricing table lists plans with monthly and yearly prices.",
 		features: [
-			{ title: "Billing switch", text: "Monthly or yearly, with the saving" },
-			{ title: "Recommended plan", text: "One plan highlighted" },
-			{ title: "Current plan", text: "Labelled, with its button disabled" },
-			{ title: "Plan features", text: "Listed under each price" },
+			{
+				title: "Billing switch",
+				text: "Switches between monthly and yearly prices.",
+			},
+			{
+				title: "Recommended plan",
+				text: "Highlights one plan with a badge.",
+			},
+			{
+				title: "Current plan",
+				text: "Labels the current plan and disables its button.",
+			},
 		],
 	},
 	{
 		id: "portal",
 		title: "Customer portal",
-		lede: "Lets customers manage plans, payment methods and invoices.",
+		lede: "The portal shows a customer's plan, payment methods, invoices and usage.",
 		features: [
-			{ title: "Plan changes", text: "Upgrade, downgrade or cancel" },
-			{ title: "Undo", text: "After a cancellation or removal" },
-			{ title: "Payment methods", text: "Airtel Money and M-Pesa numbers" },
-			{ title: "Invoice history", text: "Filtered by paid and open" },
+			{ title: "Plan changes", text: "Changes, cancels and resumes plans." },
+			{
+				title: "Undo",
+				text: "Undoes a cancellation or a payment method removal.",
+			},
+			{ title: "Invoice history", text: "Filters invoices by paid and open." },
 		],
 	},
 	{
 		id: "invoices",
 		title: "Invoices",
-		lede: "Lists invoices and opens one to pay or download.",
+		lede: "The invoice list opens each invoice with its line items and amount due.",
 		features: [
-			{ title: "Statuses", text: "Draft, open, paid, overdue and void" },
-			{ title: "Pay button", text: "On open and overdue invoices" },
-			{ title: "PDF download", text: "For every invoice" },
-			{ title: "Line items", text: "With discounts and amount due" },
+			{
+				title: "Statuses",
+				text: "Marks invoices draft, open, paid, overdue or void.",
+			},
+			{ title: "Pay button", text: "Shows Pay on open and overdue invoices." },
+			{ title: "PDF download", text: "Downloads any invoice as a PDF." },
 		],
 	},
 	{
 		id: "usage",
-		title: "Usage",
-		lede: "Shows how much of each limit a customer has used.",
+		title: "Usage meters",
+		lede: "Usage meters show how much of each plan limit a customer has used.",
 		features: [
-			{ title: "Limit colours", text: "Amber at 80%, red at 100%" },
-			{ title: "Upgrade prompt", text: "When a limit is close" },
-			{ title: "Daily totals", text: "Over 7 or 30 days" },
-			{ title: "Reset date", text: "One for every meter" },
+			{ title: "Limit colours", text: "Turns amber at 80% and red at 100%." },
+			{ title: "Upgrade prompt", text: "Offers an upgrade near a limit." },
+			{ title: "Usage chart", text: "Charts daily usage over a chosen range." },
 		],
 	},
 ];
@@ -80,8 +96,8 @@ export const UI_SCREENS: readonly ScreenCopy[] = [
 export const UI_THEMING = {
 	id: "theming",
 	label: "Theming",
-	title: "Every screen themeable to match your brand",
-	lede: "Colour, corners and font follow the merchant, in light and dark mode.",
+	title: "Brand themes",
+	lede: "Every screen takes the brand's colour, corner radius and font, in light and dark mode.",
 };
 
 export const UI_CLOSING = {

@@ -57,7 +57,7 @@ const LANE_COPY: Record<DatabaseErrorCode, LaneCopy> = {
 		body: "The schema changed since the preview — reload the schema, then run it again.",
 	},
 	read_only_connector: {
-		title: "This connector is read-only",
+		title: "Studio is read-only",
 		body: "The app booted Senly with writes turned off, so the console can read this database and never change it. The statement was refused before anything was sent.",
 	},
 	write_statement: {
