@@ -9,12 +9,8 @@ The Senly CLI adds billing to your app, keeps your database in step with your bi
 
 There's nothing to install. Run any command through your package manager:
 
-```bash tab="npm"
+```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli <command>
-```
-
-```bash tab="bun"
-bunx @senly/cli <command>
 ```
 
 ```bash tab="pnpm"
@@ -23,6 +19,10 @@ pnpm dlx @senly/cli <command>
 
 ```bash tab="yarn"
 yarn dlx @senly/cli <command>
+```
+
+```bash tab="bun"
+bunx @senly/cli <command>
 ```
 
 The CLI runs on Node 20.12 or later and on Bun. Add `--help` to any command to list its flags, or run `npx @senly/cli --version` to print the version. `init` and `agents` print and write commands with your project's package manager, such as `bunx @senly/cli migrate` in a Bun project. Other fix lines use the runner you started the CLI with, so under `pnpm dlx` they read `pnpm dlx @senly/cli ...`.
@@ -107,8 +107,20 @@ Every error prints what failed, why, and the exact command or edit that fixes it
 
 Adds Senly billing to your app. `init` reads your project to find your framework, package manager, language, database, Redis client and coding agent files, then plans every change and shows it as a diff before it writes anything.
 
-```bash
+```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli init
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/cli init
+```
+
+```bash tab="yarn"
+yarn dlx @senly/cli init
+```
+
+```bash tab="bun"
+bunx @senly/cli init
 ```
 
 | Flag               | Description                                                                                        |
@@ -194,8 +206,20 @@ With `--yes`, `init` asks nothing. It takes what it detected and uses the defaul
 
 To set up a project from a script, pass a flag for each answer and skip the prompts:
 
-```bash
+```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli init --framework hono --database mysql --redis upstash --agents claude --tunnel --yes
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/cli init --framework hono --database mysql --redis upstash --agents claude --tunnel --yes
+```
+
+```bash tab="yarn"
+yarn dlx @senly/cli init --framework hono --database mysql --redis upstash --agents claude --tunnel --yes
+```
+
+```bash tab="bun"
+bunx @senly/cli init --framework hono --database mysql --redis upstash --agents claude --tunnel --yes
 ```
 
 With `--json`, `data` also reports the `database` and `redis` it set up, `agents` with the agent files it wrote, and `migrate`: `{ ran, statements, upToDate }` when it ran the migration, or `null` when it didn't.
@@ -206,8 +230,20 @@ Without `--yes` and with no terminal to ask in, `init` refuses with exit code `3
 
 Updates your database to match the schema in your billing file. `migrate` reads the tables you have, works out the statements needed, prints them grouped by table, and asks before it applies them.
 
-```bash
+```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli migrate
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/cli migrate
+```
+
+```bash tab="yarn"
+yarn dlx @senly/cli migrate
+```
+
+```bash tab="bun"
+bunx @senly/cli migrate
 ```
 
 | Flag                 | Description                                         |
@@ -217,8 +253,20 @@ npx @senly/cli migrate
 
 To preview the changes without applying them:
 
-```bash
+```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli migrate --dry-run
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/cli migrate --dry-run
+```
+
+```bash tab="yarn"
+yarn dlx @senly/cli migrate --dry-run
+```
+
+```bash tab="bun"
+bunx @senly/cli migrate --dry-run
 ```
 
 ```txt
@@ -251,16 +299,40 @@ The CLI reads the database from your billing file: a `pg` pool, a `mysql2` pool,
 
 To migrate in CI:
 
-```bash
+```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli migrate --yes --json
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/cli migrate --yes --json
+```
+
+```bash tab="yarn"
+yarn dlx @senly/cli migrate --yes --json
+```
+
+```bash tab="bun"
+bunx @senly/cli migrate --yes --json
 ```
 
 ## generate
 
 Writes the statements `migrate` would run to a SQL file instead of running them, for teams that apply migrations with their own tool.
 
-```bash
+```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli generate --name add_invoices
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/cli generate --name add_invoices
+```
+
+```bash tab="yarn"
+yarn dlx @senly/cli generate --name add_invoices
+```
+
+```bash tab="bun"
+bunx @senly/cli generate --name add_invoices
 ```
 
 | Flag                 | Description                                                                      |
@@ -283,8 +355,20 @@ Until you apply it, running `generate` again would produce the same SQL. Instead
 
 Checks your setup and prints the fix for anything that's wrong. `doctor` takes only the global flags.
 
-```bash
+```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli doctor
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/cli doctor
+```
+
+```bash tab="yarn"
+yarn dlx @senly/cli doctor
+```
+
+```bash tab="bun"
+bunx @senly/cli doctor
 ```
 
 | Check          | What it looks at                                                                                                                                              |
@@ -315,8 +399,20 @@ npx @senly/cli doctor
 
 Streams payment events from your dev server as they happen, so you can watch a payment move from prompt to callback to result.
 
-```bash
+```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli listen
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/cli listen
+```
+
+```bash tab="yarn"
+yarn dlx @senly/cli listen
+```
+
+```bash tab="bun"
+bunx @senly/cli listen
 ```
 
 | Flag          | Description                                                                          |
@@ -356,8 +452,20 @@ Payment events also carry `amount` (in the currency's minor unit), `currency`, `
 
 Runs a test payment through your dev server and produces the outcome you ask for. Start [`listen`](#listen) in another terminal first to watch the events arrive.
 
-```bash
+```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli trigger payment.succeeded --phone 0712345678
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/cli trigger payment.succeeded --phone 0712345678
+```
+
+```bash tab="yarn"
+yarn dlx @senly/cli trigger payment.succeeded --phone 0712345678
+```
+
+```bash tab="bun"
+bunx @senly/cli trigger payment.succeeded --phone 0712345678
 ```
 
 | Argument or flag  | Description                                                                                                                    |
@@ -372,8 +480,20 @@ Each run creates a payment of one unit of your currency for a test customer, whi
 - **`payment.failed`** sends the prompt too. Tap Cancel on it.
 - **`payment.cancelled`** creates the payment and cancels it straight away. It needs no phone and sends no prompt.
 
-```bash
+```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli trigger payment.cancelled
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/cli trigger payment.cancelled
+```
+
+```bash tab="yarn"
+yarn dlx @senly/cli trigger payment.cancelled
+```
+
+```bash tab="bun"
+bunx @senly/cli trigger payment.cancelled
 ```
 
 `trigger` needs the same dev tunnel as `listen`. It refuses with exit code `3` when `NODE_ENV` is `production` or the tunnel isn't connected yet, and exits with `2` when `--phone` is missing or can't be read.
@@ -382,8 +502,20 @@ npx @senly/cli trigger payment.cancelled
 
 Teaches your coding agents how to use Senly in this project: call the SDK from server code, never write to Senly tables directly, run `migrate` after changing the billing file, and check the work with `doctor`.
 
-```bash
+```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli agents --agent claude,codex
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/cli agents --agent claude,codex
+```
+
+```bash tab="yarn"
+yarn dlx @senly/cli agents --agent claude,codex
+```
+
+```bash tab="bun"
+bunx @senly/cli agents --agent claude,codex
 ```
 
 | Flag            | Description                                                                                      |
@@ -405,8 +537,20 @@ Without `--agent`, `agents` offers the agents it finds in your project, or the o
 
 Hands a billing task to your coding agent, together with your billing setup and the Senly rules, then checks the result.
 
-```bash
+```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli ai "add a Pro plan at 2,500 a month with a 14-day trial"
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/cli ai "add a Pro plan at 2,500 a month with a 14-day trial"
+```
+
+```bash tab="yarn"
+yarn dlx @senly/cli ai "add a Pro plan at 2,500 a month with a 14-day trial"
+```
+
+```bash tab="bun"
+bunx @senly/cli ai "add a Pro plan at 2,500 a month with a 14-day trial"
 ```
 
 | Argument or flag | Description                                                                                            |

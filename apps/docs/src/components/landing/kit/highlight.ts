@@ -4,6 +4,8 @@ import {
 	type Highlighter,
 } from "shiki";
 
+import { runCommand, type PackageManager } from "./install-command";
+
 export type CodeLang = "ts" | "tsx" | "sql" | "bash";
 
 const THEME = "github-dark";
@@ -74,6 +76,32 @@ export async function highlightCommand(
 			light: variants.light?.color ?? "",
 			dark: variants.dark?.color ?? "",
 		}));
+}
+
+/** A command as the text to copy and the tokens to paint. */
+export interface HighlightedCommand {
+	text: string;
+	tokens: CommandToken[];
+}
+
+/** `npx <pkg> <args>` and its pnpm, yarn and bun forms, each highlighted. */
+export async function highlightRunCommands(
+	pkg: string,
+	...args: string[]
+): Promise<Record<PackageManager, HighlightedCommand>> {
+	const highlight = async (
+		manager: PackageManager,
+	): Promise<HighlightedCommand> => {
+		const text = runCommand(manager, pkg, ...args);
+		return { text, tokens: await highlightCommand(text) };
+	};
+	const [npm, pnpm, yarn, bun] = await Promise.all([
+		highlight("npm"),
+		highlight("pnpm"),
+		highlight("yarn"),
+		highlight("bun"),
+	]);
+	return { npm, pnpm, yarn, bun };
 }
 
 /** The colours clack paints with, as the code theme draws them in a terminal. */

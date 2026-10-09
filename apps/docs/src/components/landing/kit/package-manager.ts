@@ -10,6 +10,7 @@ export {
 	type PackageManager,
 } from "./install-command";
 
+/** Also the `tab-group` of the docs' package-manager code tabs, so both share one choice. */
 const STORAGE_KEY = "senly-pm";
 const CHANGE_EVENT = "senly-pm-change";
 const DEFAULT_MANAGER: PackageManager = "npm";
@@ -40,6 +41,8 @@ function subscribe(listener: () => void) {
 function write(manager: PackageManager) {
 	try {
 		localStorage.setItem(STORAGE_KEY, manager);
+		// Docs code tabs read sessionStorage before localStorage, so a stale tab choice would win.
+		sessionStorage.setItem(STORAGE_KEY, manager);
 	} catch {}
 	// `storage` only fires in other tabs, so same-tab readers listen for this event.
 	window.dispatchEvent(new Event(CHANGE_EVENT));

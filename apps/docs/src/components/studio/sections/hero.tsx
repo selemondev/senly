@@ -1,10 +1,10 @@
 import { HeroBackdrop, HeroCorners } from "@/components/landing/hero-backdrop";
 import { CommandChip } from "@/components/landing/kit";
-import { highlightCommand } from "@/components/landing/kit/highlight";
+import { highlightRunCommands } from "@/components/landing/kit/highlight";
 import { LiveDemo } from "@/components/studio/live-demo";
 import { ArrowLink } from "@/components/studio/window";
 
-export const SETUP_COMMAND = "bunx @senly/studio";
+export const STUDIO_PACKAGE = "@senly/studio";
 
 export function SetupGuideLink() {
 	return (
@@ -15,7 +15,7 @@ export function SetupGuideLink() {
 }
 
 export async function StudioHero() {
-	const tokens = await highlightCommand(SETUP_COMMAND);
+	const commands = await highlightRunCommands(STUDIO_PACKAGE);
 	return (
 		<section
 			id="hero"
@@ -41,7 +41,7 @@ export async function StudioHero() {
 						</p>
 					</div>
 					<div className="flex flex-wrap items-center justify-center gap-3">
-						<CommandChip command={SETUP_COMMAND} tokens={tokens} />
+						<CommandChip run={commands} />
 						<SetupGuideLink />
 					</div>
 				</div>
