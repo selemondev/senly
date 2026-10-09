@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { StudioInstanceError } from "../src/server/instance";
+import { StudioInstanceError } from "../src/server/instance-error";
 import {
 	launchStudio,
 	parseStudioFlags,
