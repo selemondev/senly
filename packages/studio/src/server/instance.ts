@@ -2,9 +2,9 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const DEFAULT_INSTANCE_PATH = "./src/senly.ts";
+import { StudioInstanceError } from "./instance-error";
 
-export class StudioInstanceError extends Error {}
+export const DEFAULT_INSTANCE_PATH = "./src/senly.ts";
 
 export type ResolvedInstance = {
 	instance: {

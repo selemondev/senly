@@ -120,6 +120,13 @@ const isSectionOpen = (
 	return group.items.some((item) => isNavActive(pathname, item.to));
 };
 
+// Set when the reference is hosted on the UI's own origin, where both apps share the pairing through
+// sessionStorage; it then opens in the same tab and carries no fragment.
+const SAME_ORIGIN_REFERENCE_URL =
+	import.meta.env.VITE_STUDIO_REFERENCE_URL === ""
+		? undefined
+		: import.meta.env.VITE_STUDIO_REFERENCE_URL;
+
 /** Drives the icon from the whole row's hover and focus, since the icon's own hover fires only on the 15px glyph. */
 const NavRow = ({
 	item,
@@ -151,7 +158,12 @@ const NavRow = ({
 	// Real links keep Cmd/Ctrl and middle-click new tabs; a row with nowhere to go stays a disabled button.
 	let link: ReactElement | undefined;
 	if (externalHref !== undefined) {
-		link = <a href={externalHref} target="_blank" rel="noopener noreferrer" />;
+		link =
+			SAME_ORIGIN_REFERENCE_URL === undefined ? (
+				<a href={externalHref} target="_blank" rel="noopener noreferrer" />
+			) : (
+				<a href={externalHref} />
+			);
 	} else if (to !== undefined) {
 		link = <Link to={to} />;
 	}
@@ -488,7 +500,9 @@ const ConnectedShell = ({
 	}, [location.pathname]);
 
 	// The reference app pairs via the fragment like the shell, using the connector address, never the dev proxy.
-	const referenceHref = `${session.client.target}/reference/#token=${session.pairing.token}&port=${session.pairing.port}`;
+	const referenceHref =
+		SAME_ORIGIN_REFERENCE_URL ??
+		`${session.client.target}/reference/#token=${session.pairing.token}&port=${session.pairing.port}`;
 
 	const actions = useMemo<StudioAction[]>(() => {
 		const list: StudioAction[] = [

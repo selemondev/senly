@@ -1,4 +1,9 @@
-import { createRoute, createRouter, redirect } from "@tanstack/react-router";
+import {
+	createHashHistory,
+	createRoute,
+	createRouter,
+	redirect,
+} from "@tanstack/react-router";
 
 import { rootRoute } from "./router-root";
 import { CheckoutSessionDetailPage } from "./routes/checkout-sessions/detail";
@@ -423,6 +428,13 @@ const stringifyStudioSearch = (search: Record<string, unknown>): string => {
 export const createStudioRouter = () =>
 	createRouter({
 		routeTree,
+		basepath: import.meta.env.VITE_STUDIO_BASEPATH ?? "/",
+		// Hash routing lets a static host that cannot rewrite every path to index.html serve the UI.
+		// Otherwise the router picks its own default, which stays history-less outside a browser.
+		history:
+			import.meta.env.VITE_STUDIO_HISTORY === "hash"
+				? createHashHistory()
+				: undefined,
 		parseSearch: parseStudioSearch,
 		stringifySearch: stringifyStudioSearch,
 		defaultNotFoundComponent: NotFoundPage,

@@ -1,17 +1,12 @@
-import { createDatabaseLane } from "../lanes/database";
-import { createDomainLane, domainRoutes } from "../lanes/domain";
-import type { DomainWriteCallables } from "../lanes/domain";
-import { createReferenceLane } from "../lanes/reference";
-import type { ReferenceContext } from "../lanes/reference";
-import { createSystemLane } from "../lanes/system";
 import { CONNECTOR_VERSION } from "../version";
 import { buildHandshake, startStudioConnector } from "./connector";
 import type { HandshakeInfo } from "./connector";
 import { resolveEnvironment } from "./handshake";
 import type { StudioEnvironment } from "./handshake";
-import { resolveInstance, StudioInstanceError } from "./instance";
-import type { ResolvedInstance } from "./instance";
+import { resolveInstance } from "./instance";
 import { createRpcJournal } from "./journal";
+import { createStudioLanes, resolveApiVersion } from "./lanes";
+import type { StudioInstance } from "./lanes";
 import { generatePairingToken } from "./security";
 
 export class StudioFlagError extends Error {}
@@ -97,27 +92,6 @@ export type StudioSession = {
 	stop(): Promise<void>;
 };
 
-// The app's @senly/core can differ from studio's, so these fields are typed structurally and read off the imported instance.
-type VersionedInstance = ResolvedInstance["instance"] & {
-	$schema?: {
-		schemaVersion?: string;
-		tables?: ReadonlyArray<{ name: string }>;
-	};
-	$context?: Promise<ReferenceContext>;
-	/** Optional because the app's @senly/core may predate it; reads must still work without it. */
-	$api?: DomainWriteCallables;
-};
-
-const resolveApiVersion = (instance: VersionedInstance): string => {
-	const version = instance.options.version ?? instance.$schema?.schemaVersion;
-	if (version === undefined) {
-		throw new StudioInstanceError(
-			"Could not resolve the booted instance's api version: neither options.version nor $schema.schemaVersion is present.",
-		);
-	}
-	return version;
-};
-
 export const launchStudio = async (input: {
 	flags: StudioFlags;
 	cwd: string;
@@ -133,7 +107,7 @@ export const launchStudio = async (input: {
 		env: input.env,
 	});
 
-	const instance: VersionedInstance = resolved.instance;
+	const instance: StudioInstance = resolved.instance;
 	const port = await input.pickPort(input.flags.port);
 	const token = generatePairingToken();
 	const apiVersion = resolveApiVersion(instance);
@@ -151,58 +125,21 @@ export const launchStudio = async (input: {
 		readOnly,
 	});
 
-	// `options.database` is the caller's original driver, the only raw-read handle a booted instance keeps.
-	const database = createDatabaseLane({
-		database: instance.options.database,
-		schemaIR: instance.$schema,
+	const lanes = createStudioLanes({
+		instance,
+		apiVersion,
 		readOnly,
-	});
-
-	// Handed over unawaited so a context that never boots fails only the reference routes, with `no_reference`.
-	const reference = createReferenceLane({
-		ctxPromise:
-			instance.$context ??
-			Promise.reject(
-				new StudioInstanceError(
-					`"${resolved.path}" exports a senly instance without a \`$context\`, so its endpoint tree cannot be read.`,
-				),
-			),
-		options: { pinnedVersion: apiVersion },
-	});
-
-	// Same for the domain lane: a missing context degrades its routes to `domain_unavailable`.
-	const domainLane = createDomainLane({
-		ctxPromise:
-			instance.$context ??
-			Promise.reject(
-				new StudioInstanceError(
-					`"${resolved.path}" exports a senly instance without a \`$context\`, so its senly objects cannot be read.`,
-				),
-			),
-		api: instance.$api ?? null,
+		source: `"${resolved.path}"`,
 	});
 
 	// Rooted at the launch cwd because the record belongs to the inspected checkout, not the studio package.
 	const journal = createRpcJournal({ root: input.cwd });
 
-	// Same for the system lane: only its events tail needs the context, and it degrades to `no_context`.
-	const system = createSystemLane({
-		ctxPromise:
-			instance.$context ??
-			Promise.reject(
-				new StudioInstanceError(
-					`"${resolved.path}" exports a senly instance without a \`$context\`, so its runtime events cannot be streamed.`,
-				),
-			),
-	});
 	const server = await startStudioConnector({
 		port,
 		token,
 		handshake,
-		database,
-		reference,
-		system,
-		domain: domainRoutes(domainLane),
+		...lanes,
 		journal,
 	});
 	const url = server.url;
