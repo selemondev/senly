@@ -34,7 +34,7 @@ export async function StudioHero() {
 							<span className="rounded-full bg-fd-muted px-2 py-0.5 text-xs font-medium text-brand-text">
 								Live demo
 							</span>
-							Try Studio on sample data
+							Studio on sample data
 							<svg
 								aria-hidden="true"
 								viewBox="0 0 8 8"
@@ -48,11 +48,11 @@ export async function StudioHero() {
 							id="hero-title"
 							className="font-display text-[2.375rem] leading-[1.05] font-semibold tracking-[-0.035em] text-balance text-fd-foreground sm:text-[3.5rem] lg:text-[4rem]"
 						>
-							Customers, invoices and their database rows.
+							The devtool for billing data
 						</h1>
 						<p className="max-w-[38rem] text-base leading-relaxed text-pretty text-fd-muted-foreground sm:text-lg">
-							Studio opens an app's customers, invoices, webhook deliveries and
-							database tables, and runs SQL against them.
+							Studio lists customers, invoices, webhook deliveries, usage meters
+							and database tables, and runs SQL.
 						</p>
 					</div>
 					<div className="flex flex-wrap items-center justify-center gap-3">

@@ -1,7 +1,7 @@
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
-const HERO = "Customers, invoices and their database rows.";
+const HERO = "The devtool for billing data";
 // The demo boots PGlite from a snapshot in a worker before the first route renders.
 const BOOT_TIMEOUT = 60_000;
 
@@ -9,12 +9,12 @@ test("every Studio section renders", async ({ app, screen }) => {
 	await app.open("/studio");
 	await expect(screen.getByRole("heading", HERO, { level: 1 })).toBeVisible();
 	for (const title of [
-		"Each customer, down to its database row.",
-		"Each delivery, and the endpoint's response.",
-		"SQL against the billing tables, with writes confirmed.",
-		"Each meter, with its prices and recorded usage.",
-		"API docs that match the running app.",
-		"Every billing record, one command away.",
+		"Customer records",
+		"Webhook deliveries",
+		"SQL console",
+		"Usage meters",
+		"API Reference",
+		"Studio in one command",
 	]) {
 		await expect(screen.getByRole("heading", title)).toBeAttached();
 	}
