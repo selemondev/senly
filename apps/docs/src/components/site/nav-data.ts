@@ -43,7 +43,7 @@ export const NAV_MENUS: NavMenuData[] = [
 			{
 				id: "studio",
 				text: "Studio",
-				description: "Customers, webhooks and SQL on localhost",
+				description: "Customers, webhooks and SQL for a Senly app",
 				url: "/studio",
 			},
 			{
