@@ -32,11 +32,13 @@
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
-/* Focus recolours the border and doubles it inward, so the slot shows one colour with no gap. */
+/* Focus recolours the border and doubles it inward, so the slot shows one colour with no gap.
+ * The border skips its transition so it turns in the same frame as the outline. */
 :where(.senly-otp__slot:focus-visible) {
 	border-color: var(--senly-color-ring, #c94600);
 	outline: 1px solid var(--senly-color-ring, #c94600);
 	outline-offset: -2px;
+	transition-property: none;
 }
 
 :where(.senly-otp__slot[aria-invalid="true"]) {

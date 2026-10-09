@@ -24,11 +24,13 @@
 
 /* :has(:focus-visible), not :focus-within, so a pointer click on a stepper doesn't ring the group.
  * Focus recolours the border and doubles it inward, so the field shows one colour with no gap;
+ * the border skips its transition so it turns in the same frame as the outline.
  * overflow: hidden clips descendants, never the group's own outline. */
 :where(.senly-number-field__group:has(:focus-visible)) {
 	border-color: var(--senly-color-ring, #c94600);
 	outline: 1px solid var(--senly-color-ring, #c94600);
 	outline-offset: -2px;
+	transition-property: none;
 }
 
 :where(.senly-number-field__group[data-invalid]),
