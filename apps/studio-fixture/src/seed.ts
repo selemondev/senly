@@ -1,4 +1,5 @@
 import { applySchema, pool as fixturePool, type Queryable } from "./database";
+import { SEEDED_EXTRA_TABLES, seedExtra } from "./seed-extra";
 
 // Deterministic: a fixed clock, a fixed PRNG seed and UUIDs derived from each row's creation time and position; re-running truncates first, so rows are identical every run.
 
@@ -127,6 +128,7 @@ export const SEEDED_TABLES = [
 	"webhook_endpoints",
 	"webhook_deliveries",
 	"ledger_entries",
+	...SEEDED_EXTRA_TABLES,
 ];
 
 const insertRows = async (
@@ -223,9 +225,9 @@ const customerEmail = (index: number) =>
 const customerPhone = (index: number) =>
 	`+2547${(10_000_000 + index * 137_021).toString()}`;
 
-/** Every third customer carries the CRM id the usage API resolves them by. */
+/** The CRM id the usage API resolves a customer by. */
 const customerExternalId = (index: number) =>
-	index % 3 === 0 ? `crm_${(4_000 + index).toString().padStart(6, "0")}` : null;
+	`crm_${(4_000 + index).toString().padStart(6, "0")}`;
 
 /** Shared so a customer's later activity never predates the customer. */
 const customerCreatedAt = (index: number) =>
@@ -233,6 +235,18 @@ const customerCreatedAt = (index: number) =>
 
 /** Every thirteenth customer is soft-deleted; nothing live may point at one. */
 const isDeletedCustomer = (i: number) => i % 13 === 12;
+
+const CUSTOMER_COUNT = 40;
+
+const LIVE_CUSTOMERS: number[] = [];
+for (let i = 0; i < CUSTOMER_COUNT; i += 1) {
+	if (!isDeletedCustomer(i)) {
+		LIVE_CUSTOMERS.push(i);
+	}
+}
+
+const customerName = (index: number) =>
+	`${FIRST_NAMES[index % FIRST_NAMES.length]} ${customerLastName(index)}`;
 
 const seedCustomers = async () => {
 	const columns = [
@@ -249,7 +263,7 @@ const seedCustomers = async () => {
 		"updated_at",
 	];
 	const rows: unknown[][] = [];
-	for (let i = 0; i < 40; i += 1) {
+	for (let i = 0; i < CUSTOMER_COUNT; i += 1) {
 		const createdAt = customerCreatedAt(i);
 		const deleted = isDeletedCustomer(i);
 		rows.push([
@@ -358,8 +372,22 @@ const seedProducts = async () => {
 	await insertRows("products", columns, rows);
 };
 
+type Aggregation = "SUM" | "COUNT" | "MAX" | "LAST_DURING_PERIOD";
+
+type MeterSpec = {
+	name: string;
+	slug: string;
+	eventName: string;
+	aggregation: Aggregation;
+	property: string | null;
+	active: boolean;
+	team: string;
+	createdAt: number;
+	updatedAt: number;
+};
+
 /** `meters_aggregation_property_check`: COUNT takes no `aggregation_property` and every other aggregation needs one. */
-const METER_SPECS = [
+const METER_SPECS: MeterSpec[] = [
 	{
 		name: "API calls",
 		slug: "api-calls",
@@ -382,9 +410,82 @@ const METER_SPECS = [
 		createdAt: EPOCH - 200 * DAY_MS,
 		updatedAt: EPOCH - 45 * DAY_MS,
 	},
+	{
+		name: "AI tokens",
+		slug: "ai-tokens",
+		eventName: "ai.tokens",
+		aggregation: "SUM",
+		property: "tokens",
+		active: true,
+		team: "assistant",
+		createdAt: EPOCH - 160 * DAY_MS,
+		updatedAt: EPOCH - 158 * DAY_MS,
+	},
+	{
+		name: "Storage",
+		slug: "storage",
+		eventName: "storage.usage",
+		aggregation: "MAX",
+		property: "gb",
+		active: true,
+		team: "platform",
+		createdAt: EPOCH - 155 * DAY_MS,
+		updatedAt: EPOCH - 153 * DAY_MS,
+	},
+	{
+		name: "Voice minutes",
+		slug: "voice-minutes",
+		eventName: "voice.call",
+		aggregation: "SUM",
+		property: "seconds",
+		active: true,
+		team: "messaging",
+		createdAt: EPOCH - 150 * DAY_MS,
+		updatedAt: EPOCH - 148 * DAY_MS,
+	},
+	{
+		name: "Report exports",
+		slug: "report-exports",
+		eventName: "report.exported",
+		aggregation: "COUNT",
+		property: null,
+		active: true,
+		team: "analytics",
+		createdAt: EPOCH - 145 * DAY_MS,
+		updatedAt: EPOCH - 143 * DAY_MS,
+	},
+	{
+		name: "POS terminals",
+		slug: "pos-terminals",
+		eventName: "terminal.snapshot",
+		aggregation: "LAST_DURING_PERIOD",
+		property: "terminals",
+		active: true,
+		team: "hardware",
+		createdAt: EPOCH - 140 * DAY_MS,
+		updatedAt: EPOCH - 138 * DAY_MS,
+	},
+	// Created days before the seed clock, so it has a price and a subscriber but no usage yet.
+	{
+		name: "Payout requests",
+		slug: "payout-requests",
+		eventName: "payout.requested",
+		aggregation: "COUNT",
+		property: null,
+		active: true,
+		team: "treasury",
+		createdAt: EPOCH - 3 * DAY_MS,
+		updatedAt: EPOCH - 3 * DAY_MS + HOUR_MS,
+	},
 ];
 
 const API_CALLS_METER = 0;
+const AI_TOKENS_METER = 2;
+const STORAGE_METER = 3;
+const VOICE_METER = 4;
+const REPORTS_METER = 5;
+const TERMINALS_METER = 6;
+const PAYOUTS_METER = 7;
 
 const seedMeters = async () => {
 	const rows: unknown[][] = [];
@@ -590,6 +691,73 @@ const PRICE_SPECS = [
 		aggregation: "SUM",
 		meter: API_CALLS_METER,
 	},
+	{
+		product: 5,
+		amount: 1,
+		type: "METERED",
+		model: "PER_UNIT",
+		interval: "MONTH",
+		count: 1,
+		trial: null,
+		aggregation: "SUM",
+		meter: AI_TOKENS_METER,
+	},
+	{
+		product: 5,
+		amount: 2_000,
+		type: "METERED",
+		model: "PER_UNIT",
+		interval: "MONTH",
+		count: 1,
+		trial: null,
+		aggregation: "MAX",
+		meter: STORAGE_METER,
+	},
+	{
+		product: 5,
+		amount: 5,
+		type: "METERED",
+		model: "PER_UNIT",
+		interval: "MONTH",
+		count: 1,
+		trial: null,
+		aggregation: "SUM",
+		meter: VOICE_METER,
+	},
+	{
+		product: 5,
+		amount: 1_000,
+		type: "METERED",
+		model: "PER_UNIT",
+		interval: "MONTH",
+		count: 1,
+		trial: null,
+		aggregation: "COUNT",
+		meter: REPORTS_METER,
+	},
+	{
+		product: 5,
+		amount: 30_000,
+		type: "METERED",
+		model: "PER_UNIT",
+		interval: "MONTH",
+		count: 1,
+		trial: null,
+		aggregation: "LAST_DURING_PERIOD",
+		meter: TERMINALS_METER,
+	},
+	{
+		product: 5,
+		amount: 2_500,
+		type: "METERED",
+		model: "PER_UNIT",
+		interval: "MONTH",
+		count: 1,
+		trial: null,
+		aggregation: "COUNT",
+		meter: PAYOUTS_METER,
+		createdAt: EPOCH - 2 * DAY_MS,
+	},
 ];
 
 /** The only archived price; a price is deleted by archiving it. */
@@ -608,8 +776,9 @@ const PRICE_TIER_SPECS = [
 	{ price: VOLUME_PRICE, upTo: null, unit: 700 },
 ];
 
-/** Shared so a price's tiers are stamped with the price's own creation. */
-const priceCreatedAt = (index: number) => EPOCH - (280 - index * 9) * DAY_MS;
+/** Shared so a price's tiers, subscription items and events never predate the price. */
+const priceCreatedAt = (index: number) =>
+	PRICE_SPECS[index].createdAt ?? EPOCH - (280 - index * 9) * DAY_MS;
 
 /** When the archived price was archived; its `price.deleted` event says so. */
 const PRICE_ARCHIVED_AT = priceCreatedAt(ARCHIVED_PRICE) + 60 * DAY_MS;
@@ -661,7 +830,7 @@ const seedPrices = async () => {
 				taxInclusive: i % 2 === 0,
 			}),
 			iso(createdAt),
-			iso(createdAt + 5 * DAY_MS),
+			iso(Math.min(createdAt + 5 * DAY_MS, EPOCH - HOUR_MS)),
 		]);
 	}
 	await insertRows("prices", columns, rows);
@@ -710,11 +879,29 @@ const seedPriceTiers = async () => {
 	);
 };
 
+type DiscountSpec = {
+	code: string;
+	name: string;
+	type: "PERCENTAGE" | "FIXED_AMOUNT";
+	value: number;
+	minimum: number;
+	duration: "ONCE" | "FOREVER" | "REPEATING";
+	months: number | null;
+	allProducts: boolean;
+	allPrices: boolean;
+	allCustomers: boolean;
+	maxUses: number | null;
+	perCustomer: number;
+	startsAt: number | null;
+	expiresAt: number | null;
+	deleted: boolean;
+};
+
 /**
  * A `0` `maximum_discount_amount` is the SDK's "no cap".
  * `starts_at`/`expires_at` sit on the fixed clock so SUMMER stays expired every run.
  */
-const DISCOUNT_SPECS = [
+const DISCOUNT_SPECS: DiscountSpec[] = [
 	{
 		code: "WELCOME20",
 		name: "Welcome offer",
@@ -724,7 +911,9 @@ const DISCOUNT_SPECS = [
 		duration: "ONCE",
 		months: null,
 		allProducts: true,
-		maxUses: null,
+		allPrices: true,
+		allCustomers: true,
+		maxUses: 1_000,
 		perCustomer: 1,
 		startsAt: null,
 		expiresAt: null,
@@ -739,12 +928,15 @@ const DISCOUNT_SPECS = [
 		duration: "FOREVER",
 		months: null,
 		allProducts: true,
-		maxUses: null,
+		allPrices: true,
+		allCustomers: true,
+		maxUses: 250,
 		perCustomer: 1,
 		startsAt: null,
 		expiresAt: null,
 		deleted: false,
 	},
+	// A product-scoped discount reaches only its products' prices.
 	{
 		code: "WORKSHOP10",
 		name: "Workshop bundle",
@@ -754,7 +946,9 @@ const DISCOUNT_SPECS = [
 		duration: "REPEATING",
 		months: 3,
 		allProducts: false,
-		maxUses: null,
+		allPrices: false,
+		allCustomers: true,
+		maxUses: 50,
 		perCustomer: 1,
 		startsAt: null,
 		expiresAt: null,
@@ -769,7 +963,9 @@ const DISCOUNT_SPECS = [
 		duration: "ONCE",
 		months: null,
 		allProducts: true,
-		maxUses: null,
+		allPrices: true,
+		allCustomers: true,
+		maxUses: 200,
 		perCustomer: 1,
 		startsAt: EPOCH - 60 * DAY_MS,
 		expiresAt: EPOCH - 30 * DAY_MS,
@@ -784,6 +980,8 @@ const DISCOUNT_SPECS = [
 		duration: "ONCE",
 		months: null,
 		allProducts: true,
+		allPrices: true,
+		allCustomers: true,
 		maxUses: 100,
 		perCustomer: 3,
 		startsAt: null,
@@ -799,13 +997,40 @@ const DISCOUNT_SPECS = [
 		duration: "ONCE",
 		months: null,
 		allProducts: true,
+		allPrices: true,
+		allCustomers: true,
 		maxUses: null,
 		perCustomer: 1,
 		startsAt: null,
 		expiresAt: null,
 		deleted: true,
 	},
+	// Limited to its partner customers and plan prices; seed-extra writes those scope rows.
+	{
+		code: "PARTNER15",
+		name: "Partner rate",
+		type: "PERCENTAGE",
+		value: 15,
+		minimum: 0,
+		duration: "FOREVER",
+		months: null,
+		allProducts: true,
+		allPrices: false,
+		allCustomers: false,
+		maxUses: null,
+		perCustomer: 1,
+		startsAt: null,
+		expiresAt: null,
+		deleted: false,
+	},
 ];
+
+const WELCOME_DISCOUNT = 0;
+const KES500_DISCOUNT = 1;
+const WORKSHOP_DISCOUNT = 2;
+const SUMMER_DISCOUNT = 3;
+const LAUNCH_DISCOUNT = 4;
+const PARTNER_DISCOUNT = 6;
 
 /** WORKSHOP10 is scoped to these products instead of the whole catalog. */
 const WORKSHOP_PRODUCTS = [0, 3];
@@ -835,9 +1060,8 @@ const seedDiscounts = async () => {
 			spec.startsAt === null ? null : iso(spec.startsAt),
 			spec.expiresAt === null ? null : iso(spec.expiresAt),
 			spec.allProducts,
-			// A product-scoped discount reaches only its products' prices.
-			spec.allProducts,
-			true,
+			spec.allPrices,
+			spec.allCustomers,
 			false,
 			true,
 			JSON.stringify({ campaign: spec.code.toLowerCase() }),
@@ -879,65 +1103,19 @@ const seedDiscounts = async () => {
 		rows,
 	);
 
-	const workshop = DISCOUNT_SPECS.findIndex(
-		(spec) => spec.code === "WORKSHOP10",
-	);
 	const scoped: unknown[][] = [];
 	for (let i = 0; i < WORKSHOP_PRODUCTS.length; i += 1) {
 		scoped.push([
 			serialFor(DISCOUNT_PRODUCT, i),
-			uuidFor(DISCOUNT, workshop),
+			uuidFor(DISCOUNT, WORKSHOP_DISCOUNT),
 			uuidFor(PRODUCT, WORKSHOP_PRODUCTS[i]),
-			iso(discountCreatedAt(workshop)),
+			iso(discountCreatedAt(WORKSHOP_DISCOUNT)),
 		]);
 	}
 	await insertRows(
 		"discount_products",
 		["id", "discount_id", "product_id", "created_at"],
 		scoped,
-	);
-};
-
-/** The SDK counts `discount_redemptions` for `times_redeemed`, so LAUNCH100 reads as used up only with one row per use. */
-const seedDiscountRedemptions = async () => {
-	const launch = DISCOUNT_SPECS.findIndex((spec) => spec.code === "LAUNCH100");
-	const { value, maxUses } = DISCOUNT_SPECS[launch];
-	const customers: number[] = [];
-	for (let i = 0; i < 40; i += 1) {
-		if (!isDeletedCustomer(i)) {
-			customers.push(i);
-		}
-	}
-	const discountAt = discountCreatedAt(launch);
-	const rows: unknown[][] = [];
-	for (let i = 0; i < (maxUses ?? 0); i += 1) {
-		const customer = customers[i % customers.length];
-		const redeemedAt =
-			Math.max(discountAt, customerCreatedAt(customer)) + (i + 1) * HOUR_MS;
-		rows.push([
-			mintId(DISCOUNT_REDEMPTION, i, redeemedAt),
-			uuidFor(DISCOUNT, launch),
-			uuidFor(CUSTOMER, customer),
-			null,
-			null,
-			value,
-			"KES",
-			iso(redeemedAt),
-		]);
-	}
-	await insertRows(
-		"discount_redemptions",
-		[
-			"id",
-			"discount_id",
-			"customer_id",
-			"invoice_id",
-			"subscription_id",
-			"discount_amount",
-			"currency",
-			"created_at",
-		],
-		rows,
 	);
 };
 
@@ -950,56 +1128,218 @@ const SUPPORT_MONTHLY = 6;
 const USAGE_CREDITS = 7;
 const WORKSHOP_PRICE = 9;
 const ENTERPRISE_MONTHLY = 11;
-const API_CALLS_PRICE = 15;
 
-/** Indexed like `SUBSCRIPTION_STATUSES`; subs 3 and 6 carry recurring prices because an item can't use their one-time products. */
-const SUBSCRIPTION_ITEM_PRICES = [
-	STARTER_MONTHLY,
-	GROWTH_MONTHLY,
-	SCALE_MONTHLY,
-	SUPPORT_MONTHLY,
-	SUPPORT_MONTHLY,
-	USAGE_CREDITS,
-	SCALE_MONTHLY,
-	ENTERPRISE_MONTHLY,
-	STARTER_MONTHLY,
-	GROWTH_MONTHLY,
+type SubscriptionStatus =
+	| "ACTIVE"
+	| "TRIALING"
+	| "PAST_DUE"
+	| "CANCELED"
+	| "PAUSED"
+	| "INCOMPLETE"
+	| "UNPAID";
+
+/** The first ten cover every status once; the rest follow a typical book of mostly active plans. */
+const EARLY_SUBSCRIPTIONS: Array<{
+	status: SubscriptionStatus;
+	price: number;
+}> = [
+	{ status: "ACTIVE", price: STARTER_MONTHLY },
+	{ status: "ACTIVE", price: GROWTH_MONTHLY },
+	{ status: "TRIALING", price: SCALE_MONTHLY },
+	{ status: "PAST_DUE", price: SUPPORT_MONTHLY },
+	{ status: "ACTIVE", price: SUPPORT_MONTHLY },
+	{ status: "CANCELED", price: GROWTH_MONTHLY },
+	{ status: "ACTIVE", price: SCALE_MONTHLY },
+	{ status: "PAUSED", price: ENTERPRISE_MONTHLY },
+	{ status: "INCOMPLETE", price: STARTER_MONTHLY },
+	{ status: "UNPAID", price: GROWTH_MONTHLY },
 ];
 
-/** A subscription's `metadata.seats`, which is also its item's quantity. */
-const subscriptionSeats = (subscription: number) => 1 + (subscription % 4);
+const LATER_STATUSES: SubscriptionStatus[] = [
+	"ACTIVE",
+	"ACTIVE",
+	"TRIALING",
+	"ACTIVE",
+	"PAST_DUE",
+	"ACTIVE",
+	"ACTIVE",
+	"CANCELED",
+	"ACTIVE",
+];
+
+const LATER_PRICES = [
+	STARTER_MONTHLY,
+	GROWTH_MONTHLY,
+	STARTER_MONTHLY,
+	SCALE_MONTHLY,
+	GROWTH_MONTHLY,
+	ENTERPRISE_MONTHLY,
+	STARTER_MONTHLY,
+	SUPPORT_MONTHLY,
+];
+
+const SUBSCRIPTION_PERIOD_MS = 30 * DAY_MS;
+const TRIAL_MS = 14 * DAY_MS;
+
+/** Customers on PARTNER15; their subscriptions carry it on every invoice once it exists. */
+const PARTNER_CUSTOMERS = [3, 7, 15, 22];
+
+/** An active subscription set to cancel when its period ends. */
+const CANCELING_SUBSCRIPTION = 20;
 
 /** Subscriptions whose every seat is assigned; the rest have none. */
 const SEATED_SUBSCRIPTIONS = 3;
 
-const SUBSCRIPTION_STATUSES = [
-	"ACTIVE",
-	"ACTIVE",
-	"TRIALING",
-	"PAST_DUE",
-	"ACTIVE",
-	"CANCELED",
-	"ACTIVE",
-	"PAUSED",
-	"INCOMPLETE",
-	"UNPAID",
+type SubscriptionPlan = {
+	customer: number;
+	status: SubscriptionStatus;
+	/** The plan item's price. */
+	price: number;
+	/** `metadata.seats`, which is also the plan item's quantity. */
+	seats: number;
+	sendInvoice: boolean;
+	createdAt: number;
+	/** The current period's number, counted from `createdAt`; a trial is period 0. */
+	period: number;
+	periodStart: number;
+	periodEnd: number;
+	partner: boolean;
+};
+
+/** One subscription per live customer, so every customer row shows a plan; subscriptions renew every 30 days from creation. */
+const SUBSCRIPTIONS: SubscriptionPlan[] = LIVE_CUSTOMERS.map((customer, s) => {
+	const early = s < EARLY_SUBSCRIPTIONS.length ? EARLY_SUBSCRIPTIONS[s] : null;
+	const status =
+		early?.status ?? LATER_STATUSES[(s - 10) % LATER_STATUSES.length];
+	let createdAt = customerCreatedAt(customer) + DAY_MS + (s % 5) * HOUR_MS;
+	if (status === "TRIALING") {
+		createdAt = EPOCH - (3 + (s % 8)) * DAY_MS - (s % 5) * HOUR_MS;
+	} else if (status === "INCOMPLETE") {
+		createdAt = EPOCH - 2 * DAY_MS;
+	}
+	const period =
+		status === "TRIALING"
+			? 0
+			: Math.floor((EPOCH - createdAt) / SUBSCRIPTION_PERIOD_MS);
+	const periodStart = createdAt + period * SUBSCRIPTION_PERIOD_MS;
+	return {
+		customer,
+		status,
+		price: early?.price ?? LATER_PRICES[(s - 10) % LATER_PRICES.length],
+		seats: 1 + (s % 4),
+		sendInvoice: s % 5 === 4,
+		createdAt,
+		period,
+		periodStart,
+		periodEnd:
+			periodStart + (status === "TRIALING" ? TRIAL_MS : SUBSCRIPTION_PERIOD_MS),
+		partner: PARTNER_CUSTOMERS.includes(customer),
+	};
+});
+
+const subscriptionOf = new Map<number, number>();
+for (let s = 0; s < SUBSCRIPTIONS.length; s += 1) {
+	subscriptionOf.set(SUBSCRIPTIONS[s].customer, s);
+}
+
+const canceledAt = (sub: SubscriptionPlan) =>
+	Math.min(sub.periodStart + 4 * DAY_MS, EPOCH - 6 * HOUR_MS);
+const pausedAt = (sub: SubscriptionPlan) =>
+	Math.min(sub.periodStart + 6 * DAY_MS, EPOCH - 12 * HOUR_MS);
+const subscriptionUpdatedAt = (sub: SubscriptionPlan) => {
+	if (sub.status === "CANCELED") return canceledAt(sub);
+	if (sub.status === "PAUSED") return pausedAt(sub);
+	return Math.min(sub.periodStart + 2 * DAY_MS, EPOCH - HOUR_MS);
+};
+
+type UsageSample = {
+	day: number;
+	/** The customer's position in its meter's subscriber list. */
+	slot: number;
+	noise: number;
+	pick: number;
+};
+
+type UsageSpec = {
+	meter: number;
+	subscriptions: number[];
+	/** Events per customer on a weekday; `null` sends one snapshot a day. */
+	perDay: number | null;
+	properties: (sample: UsageSample) => Record<string, number | string>;
+};
+
+const USAGE_ROUTES = ["/v1/payment_intents", "/v1/customers", "/v1/invoices"];
+const REPORT_FORMATS = ["csv", "pdf", "xlsx"];
+const BRANCHES = ["Westlands", "Mombasa Road", "Kisumu CBD"];
+
+/** Each meter's subscribers and the shape of what they send; the SDK meters a property only as a non-negative safe integer. */
+const USAGE_SPECS: UsageSpec[] = [
+	{
+		meter: API_CALLS_METER,
+		subscriptions: [0, 3, 6],
+		perDay: 6,
+		properties: ({ noise, pick }) => ({
+			quantity: 20 + Math.floor(noise * 180),
+			route: USAGE_ROUTES[Math.floor(pick * USAGE_ROUTES.length)],
+		}),
+	},
+	{
+		meter: AI_TOKENS_METER,
+		subscriptions: [1, 10, 13, 18],
+		perDay: 4,
+		properties: ({ noise, pick }) => ({
+			tokens: 400 + Math.floor(noise * 3_600),
+			model: pick < 0.7 ? "senly-mini" : "senly-large",
+		}),
+	},
+	{
+		meter: STORAGE_METER,
+		subscriptions: [4, 11, 15],
+		perDay: null,
+		properties: ({ day, slot, noise }) => ({
+			gb: 40 + slot * 35 + Math.floor(day * 0.6 + noise * 2),
+			region: "nairobi-1",
+		}),
+	},
+	{
+		meter: VOICE_METER,
+		subscriptions: [16, 19, 22],
+		perDay: 5,
+		properties: ({ noise, pick }) => ({
+			seconds: 30 + Math.floor(noise * 570),
+			direction: pick < 0.6 ? "outbound" : "inbound",
+		}),
+	},
+	{
+		meter: REPORTS_METER,
+		subscriptions: [0, 13, 20, 24],
+		perDay: 2,
+		properties: ({ pick }) => ({
+			format: REPORT_FORMATS[Math.floor(pick * REPORT_FORMATS.length)],
+		}),
+	},
+	{
+		meter: TERMINALS_METER,
+		subscriptions: [1, 4, 15],
+		perDay: null,
+		properties: ({ day, slot, noise }) => ({
+			terminals: 3 + slot * 4 + Math.floor(day / 10) + (noise < 0.15 ? 1 : 0),
+			branch: BRANCHES[slot],
+		}),
+	},
+	{
+		meter: PAYOUTS_METER,
+		subscriptions: [6],
+		perDay: 0,
+		properties: () => ({}),
+	},
 ];
-
-const METERED_SUBSCRIPTIONS = [0, 3, 6];
-
-/** The add-on joins 35 days before the current period opens, so the whole previous period is metered. */
-const METERED_ADDED_AFTER_MS = 25 * DAY_MS;
-
-const SUBSCRIPTION_PERIOD_MS = 30 * DAY_MS;
-
-/** Shared so usage events land in the subscription's own periods. */
-const subscriptionPeriodStart = (subscription: number) =>
-	EPOCH - (20 - subscription) * DAY_MS;
 
 const seedSubscriptions = async () => {
 	const columns = [
 		"id",
 		"customer_id",
+		"discount_id",
 		"status",
 		"current_period_start",
 		"current_period_end",
@@ -1007,6 +1347,7 @@ const seedSubscriptions = async () => {
 		"trial_end",
 		"cancel_at_period_end",
 		"canceled_at",
+		"cancel_at",
 		"collection_method",
 		"days_until_due",
 		"ended_at",
@@ -1020,80 +1361,60 @@ const seedSubscriptions = async () => {
 	const rows: unknown[][] = [];
 	const itemRows: unknown[][] = [];
 	const seatRows: unknown[][] = [];
-	for (let i = 0; i < SUBSCRIPTION_STATUSES.length; i += 1) {
-		const status = SUBSCRIPTION_STATUSES[i];
-		const periodStart = subscriptionPeriodStart(i);
-		const periodEnd = periodStart + SUBSCRIPTION_PERIOD_MS;
-		const sendInvoice = i % 5 === 4;
-		const canceled = status === "CANCELED";
-		const paused = status === "PAUSED";
-		const seats = subscriptionSeats(i);
-		const createdAt = periodStart - 60 * DAY_MS;
-		const updatedAt = periodStart + 2 * DAY_MS;
+	for (let s = 0; s < SUBSCRIPTIONS.length; s += 1) {
+		const sub = SUBSCRIPTIONS[s];
+		const canceled = sub.status === "CANCELED";
+		const paused = sub.status === "PAUSED";
+		const trialing = sub.status === "TRIALING";
+		const canceling = s === CANCELING_SUBSCRIPTION;
+		const updatedAt = subscriptionUpdatedAt(sub);
 		rows.push([
-			mintId(SUBSCRIPTION, i, createdAt),
-			uuidFor(CUSTOMER, i),
-			status,
-			iso(periodStart),
-			iso(periodEnd),
-			status === "TRIALING" ? iso(periodStart) : null,
-			status === "TRIALING" ? iso(periodStart + 14 * DAY_MS) : null,
-			canceled,
-			canceled ? iso(periodStart + 4 * DAY_MS) : null,
-			sendInvoice ? "SEND_INVOICE" : "CHARGE_AUTOMATICALLY",
-			sendInvoice ? 7 : null,
-			canceled ? iso(periodStart + 4 * DAY_MS) : null,
-			i === 3 ? 45_000 : 0,
+			mintId(SUBSCRIPTION, s, sub.createdAt),
+			uuidFor(CUSTOMER, sub.customer),
+			sub.partner ? uuidFor(DISCOUNT, PARTNER_DISCOUNT) : null,
+			sub.status,
+			iso(sub.periodStart),
+			iso(sub.periodEnd),
+			trialing ? iso(sub.periodStart) : null,
+			trialing ? iso(sub.periodEnd) : null,
+			canceling,
+			canceled ? iso(canceledAt(sub)) : canceling ? iso(updatedAt) : null,
+			canceling ? iso(sub.periodEnd) : null,
+			sub.sendInvoice ? "SEND_INVOICE" : "CHARGE_AUTOMATICALLY",
+			sub.sendInvoice ? 7 : null,
+			canceled ? iso(canceledAt(sub)) : null,
+			s === 3 ? 45_000 : 0,
 			JSON.stringify({
-				plan: PRODUCT_NAMES[i % PRODUCT_NAMES.length],
-				seats,
+				plan: PRODUCT_NAMES[PRICE_SPECS[sub.price].product],
+				seats: sub.seats,
 				dunning: {
-					attempts: i === 3 ? 2 : 0,
-					nextStep: i === 3 ? "retry" : null,
+					attempts: sub.status === "PAST_DUE" ? 2 : 0,
+					nextStep: sub.status === "PAST_DUE" ? "retry" : null,
 				},
 			}),
-			iso(createdAt),
+			iso(sub.createdAt),
 			iso(updatedAt),
-			paused ? iso(periodStart + 6 * DAY_MS) : null,
-			paused ? iso(periodEnd + 10 * DAY_MS) : null,
+			paused ? iso(pausedAt(sub)) : null,
+			paused ? iso(sub.periodEnd + 10 * DAY_MS) : null,
 		]);
 		itemRows.push([
-			mintId(SUBSCRIPTION_ITEM, i, createdAt),
-			uuidFor(SUBSCRIPTION, i),
-			uuidFor(PRICE, SUBSCRIPTION_ITEM_PRICES[i]),
-			seats,
+			mintId(SUBSCRIPTION_ITEM, s, sub.createdAt),
+			uuidFor(SUBSCRIPTION, s),
+			uuidFor(PRICE, sub.price),
+			sub.seats,
 			JSON.stringify({}),
 			null,
-			iso(createdAt),
+			iso(sub.createdAt),
 			iso(updatedAt),
 		]);
-		const addOn = METERED_SUBSCRIPTIONS.indexOf(i);
-		if (addOn >= 0) {
-			const addedAt = createdAt + METERED_ADDED_AFTER_MS;
-			// The SDK copies a metered price's meter onto the item.
-			itemRows.push([
-				mintId(
-					SUBSCRIPTION_ITEM,
-					SUBSCRIPTION_STATUSES.length + addOn,
-					addedAt,
-				),
-				uuidFor(SUBSCRIPTION, i),
-				uuidFor(PRICE, API_CALLS_PRICE),
-				1,
-				JSON.stringify({}),
-				uuidFor(METER, API_CALLS_METER),
-				iso(addedAt),
-				iso(addedAt),
-			]);
-		}
-		if (i < SEATED_SUBSCRIPTIONS) {
-			for (let n = 0; n < seats; n += 1) {
-				const assignedMs = createdAt + (n + 1) * DAY_MS;
+		if (s < SEATED_SUBSCRIPTIONS) {
+			for (let n = 0; n < sub.seats; n += 1) {
+				const assignedMs = sub.createdAt + (n + 1) * HOUR_MS;
 				const assignedAt = iso(assignedMs);
 				seatRows.push([
 					mintId(SUBSCRIPTION_SEAT, seatRows.length, assignedMs),
-					uuidFor(SUBSCRIPTION_ITEM, i),
-					`user_${i}_${n}`,
+					uuidFor(SUBSCRIPTION_ITEM, s),
+					`user_${s}_${n}`,
 					"ASSIGNED",
 					assignedAt,
 					JSON.stringify({}),
@@ -1104,6 +1425,29 @@ const seedSubscriptions = async () => {
 		}
 	}
 	await insertRows("subscriptions", columns, rows);
+
+	// A metered add-on joins a day after both its subscription and its price exist; the SDK copies the price's meter onto the item.
+	let addOn = SUBSCRIPTIONS.length;
+	for (const spec of USAGE_SPECS) {
+		const price = PRICE_SPECS.findIndex(
+			(candidate) => candidate.meter === spec.meter,
+		);
+		for (const s of spec.subscriptions) {
+			const addedAt =
+				Math.max(SUBSCRIPTIONS[s].createdAt, priceCreatedAt(price)) + DAY_MS;
+			itemRows.push([
+				mintId(SUBSCRIPTION_ITEM, addOn, addedAt),
+				uuidFor(SUBSCRIPTION, s),
+				uuidFor(PRICE, price),
+				1,
+				JSON.stringify({}),
+				uuidFor(METER, spec.meter),
+				iso(addedAt),
+				iso(addedAt),
+			]);
+			addOn += 1;
+		}
+	}
 	await insertRows(
 		"subscription_items",
 		[
@@ -1134,41 +1478,81 @@ const seedSubscriptions = async () => {
 	);
 };
 
-const USAGE_EVENTS_PER_SUBSCRIPTION = 30;
-const USAGE_ROUTES = ["/v1/payment_intents", "/v1/customers", "/v1/invoices"];
+/** A deterministic sample in [0, 1) keyed by a row's coordinates, independent of the PRNG's call order. */
+const unit = (key: number) => hash32(key) / 4_294_967_296;
 
-/** The SDK meters `quantity` only as a non-negative safe integer and throws on anything else. */
+const USAGE_DAYS = 30;
+/** Midnight UTC, `USAGE_DAYS` before the seed clock's own day. */
+const USAGE_FROM = Date.UTC(2026, 0, 5) - USAGE_DAYS * DAY_MS;
+const USAGE_BUSINESS_START_MS = 4 * HOUR_MS;
+const USAGE_BUSINESS_SPAN_MS = 13 * HOUR_MS;
+
+/** Weekday traffic with quiet weekends and a slow upward trend; snapshot meters report once each evening. */
 const seedUsageEvents = async () => {
-	const meter = METER_SPECS[API_CALLS_METER];
 	const events: Array<{
 		customer: number;
+		name: string;
 		at: number;
-		quantity: number;
-		route: string;
+		properties: Record<string, number | string>;
 	}> = [];
-	for (let n = 0; n < METERED_SUBSCRIPTIONS.length; n += 1) {
-		const subscription = METERED_SUBSCRIPTIONS[n];
-		const from = subscriptionPeriodStart(subscription) - SUBSCRIPTION_PERIOD_MS;
-		const step = (EPOCH - from) / USAGE_EVENTS_PER_SUBSCRIPTION;
-		for (let k = 0; k < USAGE_EVENTS_PER_SUBSCRIPTION; k += 1) {
-			events.push({
-				customer: subscription,
-				at: from + Math.round(((k + 0.5) * step) / 60_000) * 60_000,
-				quantity: 20 + ((k * 37 + n * 53) % 180),
-				route: USAGE_ROUTES[(k + n) % USAGE_ROUTES.length],
-			});
+	for (const spec of USAGE_SPECS) {
+		const meter = METER_SPECS[spec.meter];
+		for (let slot = 0; slot < spec.subscriptions.length; slot += 1) {
+			const customer = SUBSCRIPTIONS[spec.subscriptions[slot]].customer;
+			// Keeps events from different customers or meters off the same instant, so ids sort strictly by time.
+			const offset = (spec.meter * 7 + slot) * 1_000;
+			for (let day = 0; day < USAGE_DAYS; day += 1) {
+				const dayStart = USAGE_FROM + day * DAY_MS;
+				const weekday = new Date(dayStart).getUTCDay();
+				const weekend = weekday === 0 || weekday === 6;
+				const key = spec.meter * 1_000_000 + slot * 10_000 + day * 100;
+				const count =
+					spec.perDay === null
+						? 1
+						: Math.round(
+								spec.perDay *
+									(weekend ? 0.35 : 1) *
+									(0.85 + (0.3 * day) / (USAGE_DAYS - 1)) *
+									(0.6 + 0.8 * unit(key)),
+							);
+				for (let k = 0; k < count; k += 1) {
+					const at =
+						spec.perDay === null
+							? dayStart + 20 * HOUR_MS + offset
+							: Math.round(
+									(dayStart +
+										USAGE_BUSINESS_START_MS +
+										((k + 0.5) / count) * USAGE_BUSINESS_SPAN_MS +
+										(unit(key + k + 50) - 0.5) * 40 * 60_000) /
+										60_000,
+								) *
+									60_000 +
+								offset;
+					events.push({
+						customer,
+						name: meter.eventName,
+						at,
+						properties: spec.properties({
+							day,
+							slot,
+							noise: unit(key + k * 3 + 1),
+							pick: unit(key + k * 3 + 2),
+						}),
+					});
+				}
+			}
 		}
 	}
-	// Ranked by time so the `api_call_` idempotency keys count up with the events.
+	// Ranked by time so the idempotency keys count up with the events.
 	const rows = events
 		.toSorted((a, b) => a.at - b.at)
 		.map((event, rank) => [
 			mintId(USAGE_EVENT, rank, event.at + 2_000),
 			customerExternalId(event.customer),
 			uuidFor(CUSTOMER, event.customer),
-			meter.eventName,
-			JSON.stringify({ quantity: event.quantity, route: event.route }),
-			`api_call_${rank.toString().padStart(4, "0")}`,
+			event.name,
+			JSON.stringify(event.properties),
+			`usage_${rank.toString().padStart(5, "0")}`,
 			iso(event.at),
 			iso(event.at + 2_000),
 		]);
@@ -1188,6 +1572,335 @@ const seedUsageEvents = async () => {
 	);
 };
 
+/** A line billed at a seeded price (optionally under a `DISCOUNT_SPECS` percentage), or a free-text line with its own amount. */
+type InvoiceLineSpec =
+	| { price: number; quantity: number; discount?: number | null }
+	| { description: string; quantity: number; unitAmount: number };
+
+type SeededInvoiceLine = {
+	price: number | null;
+	description: string;
+	quantity: number;
+	unitAmount: number;
+	amount: number;
+	discountAmount: number;
+	taxAmount: number;
+	recurring: boolean;
+	/** The `DISCOUNT_SPECS` index behind `discountAmount`. */
+	discount: number | null;
+	/** The subscription whose plan item this line bills. */
+	item: number | null;
+};
+
+/** VAT follows the SDK's rule, `floor((amount - discount_amount) * tax / 100)`, as the internal adapter's `lineTaxAmount` computes it. */
+const invoiceLine = (spec: InvoiceLineSpec): SeededInvoiceLine => {
+	if ("description" in spec) {
+		return {
+			price: null,
+			description: spec.description,
+			quantity: spec.quantity,
+			unitAmount: spec.unitAmount,
+			amount: spec.quantity * spec.unitAmount,
+			discountAmount: 0,
+			taxAmount: 0,
+			recurring: false,
+			discount: null,
+			item: null,
+		};
+	}
+	const price = PRICE_SPECS[spec.price];
+	const name = PRODUCT_NAMES[price.product];
+	const amount = spec.quantity * price.amount;
+	const discount = spec.discount ?? null;
+	const discountAmount =
+		discount === null
+			? 0
+			: Math.floor((amount * DISCOUNT_SPECS[discount].value) / 100);
+	return {
+		price: spec.price,
+		// The SDK names subscription lines "Starter Plan (monthly)".
+		description:
+			price.interval === null
+				? name
+				: `${name} (${price.interval.toLowerCase()}ly)`,
+		quantity: spec.quantity,
+		unitAmount: price.amount,
+		amount,
+		discountAmount,
+		taxAmount: Math.floor(
+			((amount - discountAmount) * productTax(price.product)) / 100,
+		),
+		recurring: price.type === "RECURRING",
+		discount,
+		item: null,
+	};
+};
+
+type InvoiceStatus = "DRAFT" | "OPEN" | "PAID" | "VOID" | "UNCOLLECTIBLE";
+
+type InvoicePlan = {
+	customer: number;
+	subscription: number | null;
+	status: InvoiceStatus;
+	createdAt: number;
+	periodStart: number;
+	periodEnd: number;
+	sendInvoice: boolean;
+	lines: SeededInvoiceLine[];
+	total: number;
+	/** When each declined charge ran; each is a FAILED payment intent. */
+	failedAttempts: number[];
+	/** The first payment waits on the customer's M-Pesa PIN. */
+	awaitingAction: boolean;
+	finalizedAt: number | null;
+	paidAt: number | null;
+	dueAt: number;
+	voidedAt: number | null;
+	uncollectibleAt: number | null;
+};
+
+/** One-off invoices for hardware and services, each to a live customer. */
+const MANUAL_INVOICES: Array<{
+	customer: number;
+	status: InvoiceStatus;
+	lines: InvoiceLineSpec[];
+}> = [
+	{
+		customer: 30,
+		status: "PAID",
+		lines: [
+			{ price: READER_PRICE, quantity: 2 },
+			{
+				description: "Courier delivery, Mombasa",
+				quantity: 1,
+				unitAmount: 60_000,
+			},
+		],
+	},
+	{
+		customer: 33,
+		status: "DRAFT",
+		lines: [
+			{ price: READER_PRICE, quantity: 1 },
+			{ description: "On-site installation", quantity: 1, unitAmount: 75_000 },
+		],
+	},
+	{
+		customer: 36,
+		status: "PAID",
+		lines: [{ price: READER_PRICE, quantity: 1 }],
+	},
+	{
+		customer: 39,
+		status: "OPEN",
+		lines: [
+			{
+				description: "Integration support (hours)",
+				quantity: 6,
+				unitAmount: 45_000,
+			},
+		],
+	},
+	{
+		customer: 2,
+		status: "VOID",
+		lines: [{ price: READER_PRICE, quantity: 3 }],
+	},
+	{
+		customer: 5,
+		status: "PAID",
+		lines: [{ price: WORKSHOP_PRICE, quantity: 1 }],
+	},
+	{
+		customer: 8,
+		status: "PAID",
+		lines: [
+			{ price: READER_PRICE, quantity: 1 },
+			{
+				description: "Courier delivery, Kisumu",
+				quantity: 1,
+				unitAmount: 45_000,
+			},
+		],
+	},
+	{
+		customer: 11,
+		status: "OPEN",
+		lines: [
+			{ price: USAGE_CREDITS, quantity: 2_500 },
+			{ price: READER_PRICE, quantity: 1 },
+		],
+	},
+	{
+		customer: 14,
+		status: "UNCOLLECTIBLE",
+		lines: [{ price: READER_PRICE, quantity: 2 }],
+	},
+	{
+		customer: 17,
+		status: "PAID",
+		lines: [
+			{ description: "Card reader repair", quantity: 1, unitAmount: 120_000 },
+		],
+	},
+];
+
+/** Dunning retries after a declined charge, as offsets from the invoice's creation. */
+const RETRY_OFFSETS_MS = [
+	HOUR_MS,
+	3 * DAY_MS + HOUR_MS,
+	5 * DAY_MS + HOUR_MS,
+	7 * DAY_MS + HOUR_MS,
+];
+
+const retriesBefore = (createdAt: number, count: number) => {
+	const attempts: number[] = [];
+	for (const offset of RETRY_OFFSETS_MS.slice(0, count)) {
+		if (createdAt + offset <= EPOCH - 10 * 60_000) {
+			attempts.push(createdAt + offset);
+		}
+	}
+	return attempts;
+};
+
+/** A subscription's invoice for its `period`-th cycle, given what its status says happened to it. */
+const cycleStatus = (sub: SubscriptionPlan, period: number): InvoiceStatus => {
+	const current = period === sub.period;
+	if (sub.status === "INCOMPLETE") return "OPEN";
+	if (sub.status === "UNPAID") {
+		if (current) return "OPEN";
+		return period === sub.period - 1 ? "UNCOLLECTIBLE" : "PAID";
+	}
+	if (!current) return "PAID";
+	if (sub.status === "PAST_DUE") return "OPEN";
+	if (sub.status === "ACTIVE" && sub.sendInvoice) return "OPEN";
+	return "PAID";
+};
+
+const sumTotal = (lines: SeededInvoiceLine[]) => {
+	let total = 0;
+	for (const line of lines) {
+		total += line.amount + line.taxAmount - line.discountAmount;
+	}
+	return total;
+};
+
+/** Invoices in creation order: the last three cycles of every subscription (a trial's first bill as a draft) plus the one-off invoices. */
+const INVOICES: InvoicePlan[] = (() => {
+	const plans: InvoicePlan[] = [];
+	for (let s = 0; s < SUBSCRIPTIONS.length; s += 1) {
+		const sub = SUBSCRIPTIONS[s];
+		const cycles: Array<{
+			start: number;
+			createdAt: number;
+			status: InvoiceStatus;
+		}> = [];
+		if (sub.status === "TRIALING") {
+			cycles.push({
+				start: sub.periodEnd,
+				createdAt: EPOCH - HOUR_MS - s * 60_000,
+				status: "DRAFT",
+			});
+		} else {
+			for (let p = Math.max(0, sub.period - 2); p <= sub.period; p += 1) {
+				const start = sub.createdAt + p * SUBSCRIPTION_PERIOD_MS;
+				cycles.push({ start, createdAt: start, status: cycleStatus(sub, p) });
+			}
+		}
+		for (const [n, cycle] of cycles.entries()) {
+			const { createdAt } = cycle;
+			let discount: number | null = null;
+			if (sub.partner && createdAt >= discountCreatedAt(PARTNER_DISCOUNT)) {
+				discount = PARTNER_DISCOUNT;
+			} else if (
+				n === 0 &&
+				s % 4 === 1 &&
+				createdAt >= discountCreatedAt(WELCOME_DISCOUNT)
+			) {
+				discount = WELCOME_DISCOUNT;
+			}
+			const lines = [
+				{
+					...invoiceLine({ price: sub.price, quantity: sub.seats, discount }),
+					item: s,
+				},
+			];
+			let status = cycle.status;
+			let paidAt: number | null = null;
+			if (status === "PAID") {
+				paidAt = sub.sendInvoice
+					? createdAt + (1 + ((s + n) % 4)) * DAY_MS + 3 * HOUR_MS
+					: createdAt + HOUR_MS + 150_000;
+				// A cycle that opened minutes before the seed clock has not been collected yet.
+				if (paidAt > EPOCH - 5 * 60_000) {
+					status = "OPEN";
+					paidAt = null;
+				}
+			}
+			const charged = !sub.sendInvoice && sub.status !== "INCOMPLETE";
+			plans.push({
+				customer: sub.customer,
+				subscription: s,
+				status,
+				createdAt,
+				periodStart: cycle.start,
+				periodEnd: cycle.start + SUBSCRIPTION_PERIOD_MS,
+				sendInvoice: sub.sendInvoice,
+				lines,
+				total: sumTotal(lines),
+				failedAttempts:
+					status === "UNCOLLECTIBLE"
+						? retriesBefore(createdAt, 4)
+						: status === "OPEN" && charged
+							? retriesBefore(createdAt, 2)
+							: [],
+				awaitingAction: sub.status === "INCOMPLETE",
+				finalizedAt: status === "DRAFT" ? null : createdAt + HOUR_MS,
+				paidAt,
+				dueAt: createdAt + (sub.sendInvoice ? 7 * DAY_MS : HOUR_MS),
+				voidedAt: null,
+				uncollectibleAt:
+					status === "UNCOLLECTIBLE" ? createdAt + 8 * DAY_MS : null,
+			});
+		}
+	}
+	for (let j = 0; j < MANUAL_INVOICES.length; j += 1) {
+		const spec = MANUAL_INVOICES[j];
+		const createdAt = Math.max(
+			EPOCH - (20 - j) * DAY_MS,
+			customerCreatedAt(spec.customer) + 2 * DAY_MS,
+		);
+		const lines = spec.lines.map(invoiceLine);
+		plans.push({
+			customer: spec.customer,
+			subscription: null,
+			status: spec.status,
+			createdAt,
+			periodStart: createdAt,
+			// `invoices_period_range_check` needs a non-empty period, so a one-off bills the month it was raised in.
+			periodEnd: createdAt + SUBSCRIPTION_PERIOD_MS,
+			sendInvoice: true,
+			lines,
+			total: sumTotal(lines),
+			failedAttempts:
+				spec.status === "UNCOLLECTIBLE" ? retriesBefore(createdAt, 4) : [],
+			awaitingAction: false,
+			finalizedAt: spec.status === "DRAFT" ? null : createdAt + 2 * HOUR_MS,
+			paidAt:
+				spec.status === "PAID"
+					? createdAt + (2 + (j % 3)) * DAY_MS + 4 * HOUR_MS
+					: null,
+			dueAt: createdAt + 14 * DAY_MS,
+			voidedAt: spec.status === "VOID" ? createdAt + 3 * DAY_MS : null,
+			uncollectibleAt:
+				spec.status === "UNCOLLECTIBLE" ? createdAt + 8 * DAY_MS : null,
+		});
+	}
+	return plans.toSorted((a, b) => a.createdAt - b.createdAt);
+})();
+
+const invoiceNumber = (rank: number) => `INV-${1_001 + rank}`;
+
 type IntentStatus =
 	| "SUCCEEDED"
 	| "PROCESSING"
@@ -1196,28 +1909,268 @@ type IntentStatus =
 	| "FAILED"
 	| "CANCELED";
 
-const INTENT_STATUSES: IntentStatus[] = [
-	"SUCCEEDED",
-	"SUCCEEDED",
-	"PROCESSING",
-	"REQUIRES_CONFIRMATION",
-	"FAILED",
-	"REQUIRES_ACTION",
-	"SUCCEEDED",
-	"CANCELED",
+type CheckoutLine = { price: number; quantity: number };
+
+type SessionPlan = {
+	customer: number;
+	status: "OPEN" | "EXPIRED" | "COMPLETE";
+	mode: "PAYMENT" | "SUBSCRIPTION";
+	createdAt: number;
+	/** Still open on any real clock; other OPEN sessions sit past their 24 hours. */
+	live: boolean;
+	link: boolean;
+	lines: CheckoutLine[];
+	/** Where the customer's M-Pesa prompt for this session ended up. */
+	intent: IntentStatus;
+	/** Position among the completed hardware purchases, for refunds. */
+	purchase: number | null;
+};
+
+const reader = (quantity: number) => ({ price: READER_PRICE, quantity });
+const workshop = (quantity: number) => ({ price: WORKSHOP_PRICE, quantity });
+
+/** Sessions still open or expired; nothing sweeps OPEN sessions, so real data keeps some past their expiry. */
+const UNPAID_SESSIONS: Array<
+	Omit<SessionPlan, "createdAt" | "purchase"> & { hoursAgo: number }
+> = [
+	{
+		customer: 11,
+		status: "OPEN",
+		mode: "PAYMENT",
+		hoursAgo: 2,
+		live: true,
+		link: true,
+		lines: [reader(1)],
+		intent: "PROCESSING",
+	},
+	{
+		customer: 14,
+		status: "OPEN",
+		mode: "PAYMENT",
+		hoursAgo: 5,
+		live: true,
+		link: true,
+		lines: [reader(2)],
+		intent: "FAILED",
+	},
+	{
+		customer: 20,
+		status: "OPEN",
+		mode: "PAYMENT",
+		hoursAgo: 9,
+		live: true,
+		link: true,
+		lines: [reader(4)],
+		intent: "CANCELED",
+	},
+	{
+		customer: 21,
+		status: "OPEN",
+		mode: "PAYMENT",
+		hoursAgo: 20,
+		live: true,
+		link: false,
+		lines: [reader(2)],
+		intent: "REQUIRES_CONFIRMATION",
+	},
+	{
+		customer: 27,
+		status: "OPEN",
+		mode: "PAYMENT",
+		hoursAgo: 30,
+		live: true,
+		link: false,
+		lines: [reader(3)],
+		intent: "FAILED",
+	},
+	{
+		customer: 29,
+		status: "OPEN",
+		mode: "PAYMENT",
+		hoursAgo: 300,
+		live: false,
+		link: true,
+		lines: [reader(1), workshop(1)],
+		intent: "FAILED",
+	},
+	{
+		customer: 30,
+		status: "OPEN",
+		mode: "PAYMENT",
+		hoursAgo: 360,
+		live: false,
+		link: false,
+		lines: [workshop(1)],
+		intent: "CANCELED",
+	},
+	{
+		customer: 33,
+		status: "EXPIRED",
+		mode: "PAYMENT",
+		hoursAgo: 420,
+		live: false,
+		link: true,
+		lines: [reader(1)],
+		intent: "CANCELED",
+	},
+	{
+		customer: 35,
+		status: "EXPIRED",
+		mode: "PAYMENT",
+		hoursAgo: 480,
+		live: false,
+		link: false,
+		lines: [reader(1), workshop(2)],
+		intent: "FAILED",
+	},
+	{
+		customer: 36,
+		status: "OPEN",
+		mode: "SUBSCRIPTION",
+		hoursAgo: 3,
+		live: true,
+		link: true,
+		lines: [{ price: GROWTH_MONTHLY, quantity: 1 }],
+		intent: "REQUIRES_ACTION",
+	},
 ];
 
-const INTENT_COUNT = 60;
+const PURCHASE_LINES: CheckoutLine[][] = [
+	[reader(1)],
+	[reader(2)],
+	[reader(1), workshop(1)],
+	[workshop(1)],
+	[reader(3)],
+];
 
-/** Per-intent facts the invoice and transaction seeds need to stay consistent. */
-const intentStatus: IntentStatus[] = [];
-const intentAmount: number[] = [];
-const intentCustomer: number[] = [];
-const intentCreatedAt: number[] = [];
+/** Paid checkout sessions over the last twelve days: every customer with no paid invoice bought hardware, so every customer has paid something, plus repeat buyers. */
+const SESSIONS: SessionPlan[] = (() => {
+	const paid = new Set<number>();
+	for (const invoice of INVOICES) {
+		if (invoice.status === "PAID") {
+			paid.add(invoice.customer);
+		}
+	}
+	const buyers = LIVE_CUSTOMERS.filter(
+		(customer, s) => !paid.has(customer) || s % 3 === 2,
+	);
+	const plans: SessionPlan[] = UNPAID_SESSIONS.map(({ hoursAgo, ...spec }) => ({
+		...spec,
+		createdAt: EPOCH - hoursAgo * HOUR_MS,
+		purchase: null,
+	}));
+	for (let k = 0; k < buyers.length; k += 1) {
+		const customer = buyers[k];
+		plans.push({
+			customer,
+			status: "COMPLETE",
+			mode: "PAYMENT",
+			createdAt: Math.max(
+				customerCreatedAt(customer) + 2 * DAY_MS,
+				EPOCH -
+					(1 + ((k * 5) % 12)) * DAY_MS -
+					(customer % 7) * HOUR_MS -
+					customer * 60_000,
+			),
+			live: false,
+			link: k % 2 === 0,
+			lines: PURCHASE_LINES[k % PURCHASE_LINES.length],
+			intent: "SUCCEEDED",
+			purchase: k,
+		});
+	}
+	return plans.toSorted((a, b) => a.createdAt - b.createdAt);
+})();
 
-/** One intent's M-Pesa receipt, shared with its transaction's metadata. */
+const sessionAmount = (session: SessionPlan) => {
+	let total = 0;
+	for (const line of session.lines) {
+		total += PRICE_SPECS[line.price].amount * line.quantity;
+	}
+	return total;
+};
+
+const orderRef = (rank: number) => `CO-${2_001 + rank}`;
+
+/** The customer opens the M-Pesa prompt a few minutes into the session. */
+const SESSION_PAYMENT_DELAY_MS = 4 * 60_000;
+const INTENT_COMPLETION_MS = 90_000;
+const INTENT_CANCEL_MS = 600_000;
+
+type IntentPlan = {
+	customer: number;
+	amount: number;
+	status: IntentStatus;
+	createdAt: number;
+	subscription: number | null;
+	invoice: number | null;
+	session: number | null;
+};
+
+/** Every payment attempt in creation order: invoice charges, declined retries and checkout payments. */
+const INTENTS: IntentPlan[] = (() => {
+	const plans: IntentPlan[] = [];
+	for (let rank = 0; rank < INVOICES.length; rank += 1) {
+		const invoice = INVOICES[rank];
+		const base = {
+			customer: invoice.customer,
+			amount: invoice.total,
+			subscription: invoice.subscription,
+			invoice: rank,
+			session: null,
+		};
+		for (const at of invoice.failedAttempts) {
+			plans.push({ ...base, status: "FAILED", createdAt: at });
+		}
+		if (invoice.awaitingAction) {
+			plans.push({
+				...base,
+				status: "REQUIRES_ACTION",
+				createdAt: invoice.createdAt + 2 * 60_000,
+			});
+		}
+		if (invoice.paidAt !== null) {
+			plans.push({
+				...base,
+				status: "SUCCEEDED",
+				createdAt: invoice.paidAt - INTENT_COMPLETION_MS,
+			});
+		}
+	}
+	for (let rank = 0; rank < SESSIONS.length; rank += 1) {
+		const session = SESSIONS[rank];
+		plans.push({
+			customer: session.customer,
+			amount: sessionAmount(session),
+			status: session.intent,
+			createdAt: session.createdAt + SESSION_PAYMENT_DELAY_MS,
+			subscription: null,
+			invoice: null,
+			session: rank,
+		});
+	}
+	return plans.toSorted((a, b) => a.createdAt - b.createdAt);
+})();
+
+/** The intent that paid each PAID invoice, and each session's intent. */
+const invoicePayment = new Map<number, number>();
+const sessionPayment = new Map<number, number>();
+for (let i = 0; i < INTENTS.length; i += 1) {
+	const intent = INTENTS[i];
+	if (intent.invoice !== null && intent.status === "SUCCEEDED") {
+		invoicePayment.set(intent.invoice, i);
+	}
+	if (intent.session !== null) {
+		sessionPayment.set(intent.session, i);
+	}
+}
+
+/** One intent's M-Pesa receipt, shared with its transaction's reference. */
 const receiptFor = (i: number) =>
 	`Q${(5_000_000 + i * 37).toString(36).toUpperCase()}`;
+
+const checkoutRequestFor = (i: number) =>
+	`ws_CO_${(2_600_000 + i * 811).toString()}`;
 
 type CallbackFacts = { amount: number; phone: string; completedAt: number };
 
@@ -1230,22 +2183,29 @@ const intentProviderMetadata = (
 	if (status === "REQUIRES_CONFIRMATION") return null;
 	const ids = {
 		merchant_request_id: `29115-34620561-${i}`,
-		checkout_request_id: `ws_CO_${(2_600_000 + i * 811).toString()}`,
+		checkout_request_id: checkoutRequestFor(i),
 	};
 	const header = {
 		MerchantRequestID: ids.merchant_request_id,
 		CheckoutRequestID: ids.checkout_request_id,
 	};
-	if (status === "FAILED") {
-		const result_desc = "The balance is insufficient for the transaction.";
+	if (status === "FAILED" || status === "CANCELED") {
+		const [result_code, result_desc] =
+			status === "FAILED"
+				? [1, "The balance is insufficient for the transaction."]
+				: [1032, "Request cancelled by user."];
 		return {
 			...ids,
-			result_code: 1,
+			result_code,
 			result_desc,
 			success: false,
 			callback: {
 				Body: {
-					stkCallback: { ...header, ResultCode: 1, ResultDesc: result_desc },
+					stkCallback: {
+						...header,
+						ResultCode: result_code,
+						ResultDesc: result_desc,
+					},
 				},
 			},
 		};
@@ -1288,6 +2248,12 @@ const intentProviderMetadata = (
 	};
 };
 
+const intentDescription = (intent: IntentPlan) =>
+	intent.invoice !== null
+		? `Payment for invoice ${invoiceNumber(intent.invoice)}`
+		: `Checkout order ${orderRef(intent.session ?? 0)}`;
+
+/** `invoice_id` is linked once the invoices exist, because invoices also point back at their paying intent. */
 const seedPaymentIntents = async () => {
 	const columns = [
 		"id",
@@ -1310,38 +2276,31 @@ const seedPaymentIntents = async () => {
 		"updated_at",
 	];
 	const rows: unknown[][] = [];
-	for (let i = 0; i < INTENT_COUNT; i += 1) {
-		const status = INTENT_STATUSES[i % INTENT_STATUSES.length];
-		const customer = (i * 7) % 40;
-		const amount = 25_000 + ((i * 37_500) % 1_175_000);
-		const createdAt = EPOCH - (INTENT_COUNT - i) * 8 * HOUR_MS;
-		const subscription = i % 6 === 0 && i / 6 < 10 ? i / 6 : null;
-		const phone = customerPhone(customer);
+	for (let i = 0; i < INTENTS.length; i += 1) {
+		const intent = INTENTS[i];
+		const { status, createdAt } = intent;
+		const phone = customerPhone(intent.customer);
 		const providerMetadata = intentProviderMetadata(i, status, {
-			amount,
+			amount: intent.amount,
 			phone,
-			completedAt: createdAt + 90_000,
+			completedAt: createdAt + INTENT_COMPLETION_MS,
 		});
-		intentStatus.push(status);
-		intentAmount.push(amount);
-		intentCustomer.push(customer);
-		intentCreatedAt.push(createdAt);
 		rows.push([
 			mintId(PAYMENT_INTENT, i, createdAt),
-			uuidFor(CUSTOMER, customer),
-			amount,
+			uuidFor(CUSTOMER, intent.customer),
+			intent.amount,
 			"KES",
 			phone,
 			"DARAJA",
 			status,
-			subscription === null ? null : uuidFor(SUBSCRIPTION, subscription),
-			status === "REQUIRES_CONFIRMATION"
+			intent.subscription === null
 				? null
-				: `ws_CO_${(2_600_000 + i * 811).toString()}`,
+				: uuidFor(SUBSCRIPTION, intent.subscription),
+			status === "REQUIRES_CONFIRMATION" ? null : checkoutRequestFor(i),
 			// SQL NULL, not JSON null: the worker leaves the column unset until the push is accepted.
 			providerMetadata === null ? null : JSON.stringify(providerMetadata),
 			`pi_idem_${i.toString().padStart(4, "0")}`,
-			`Payment for order ACME-${1_000 + i}`,
+			intentDescription(intent),
 			status === "FAILED"
 				? JSON.stringify({
 						code: "provider_declined",
@@ -1349,9 +2308,12 @@ const seedPaymentIntents = async () => {
 						provider: { resultCode: 1, resultDesc: "Insufficient balance" },
 					})
 				: null,
-			JSON.stringify({ channel: i % 3 === 0 ? "ussd" : "app", retryOf: null }),
-			status === "SUCCEEDED" ? iso(createdAt + 90_000) : null,
-			status === "CANCELED" ? iso(createdAt + 600_000) : null,
+			JSON.stringify({
+				channel: intent.session === null ? "billing" : "checkout",
+				retryOf: null,
+			}),
+			status === "SUCCEEDED" ? iso(createdAt + INTENT_COMPLETION_MS) : null,
+			status === "CANCELED" ? iso(createdAt + INTENT_CANCEL_MS) : null,
 			iso(createdAt),
 			iso(createdAt + 120_000),
 		]);
@@ -1359,36 +2321,29 @@ const seedPaymentIntents = async () => {
 	await insertRows("payment_intents", columns, rows);
 };
 
-/** Every second live customer saved their M-Pesa line; as `createPaymentMethod` does, the first method is the default and the customer row points at it. */
+/** Every live customer saved the M-Pesa line they pay from; as `createPaymentMethod` does, the first method is the default and the customer row points at it. */
 const seedPaymentMethods = async () => {
+	const lastPaid = new Map<number, number>();
+	for (const intent of INTENTS) {
+		if (intent.status === "SUCCEEDED") {
+			lastPaid.set(intent.customer, intent.createdAt + INTENT_COMPLETION_MS);
+		}
+	}
 	const rows: unknown[][] = [];
-	for (let customer = 0; customer < 40; customer += 2) {
-		if (isDeletedCustomer(customer)) {
-			continue;
-		}
+	for (const customer of LIVE_CUSTOMERS) {
 		const createdAt = customerCreatedAt(customer) + 2 * HOUR_MS;
-		let lastUsedAt: number | null = null;
-		for (let i = 0; i < INTENT_COUNT; i += 1) {
-			const completedAt = intentCreatedAt[i] + 90_000;
-			if (
-				intentCustomer[i] === customer &&
-				intentStatus[i] === "SUCCEEDED" &&
-				completedAt > createdAt
-			) {
-				lastUsedAt = completedAt;
-			}
-		}
+		const lastUsedAt = lastPaid.get(customer) ?? createdAt;
 		rows.push([
 			mintId(PAYMENT_METHOD, customer, createdAt),
 			uuidFor(CUSTOMER, customer),
 			"DARAJA",
 			customerPhone(customer),
 			true,
-			lastUsedAt === null ? null : iso(lastUsedAt),
-			JSON.stringify({}),
+			iso(lastUsedAt),
+			JSON.stringify({ carrier: "Safaricom", label: "M-Pesa" }),
 			false,
 			iso(createdAt),
-			iso(lastUsedAt ?? createdAt),
+			iso(lastUsedAt),
 		]);
 	}
 	await insertRows(
@@ -1414,151 +2369,50 @@ const seedPaymentMethods = async () => {
 	);
 };
 
-type CheckoutSessionSpec = {
-	lines: Array<{ price: number; quantity: number }>;
-	link: boolean;
-} & (
-	| {
-			status: "OPEN" | "EXPIRED";
-			customer: number;
-			hoursAgo: number;
-			live?: true;
-			mode?: "SUBSCRIPTION";
-	  }
-	| { status: "COMPLETE"; intent: number }
-);
-
 const CHECKOUT_BASE_URL = "https://pay.acme.test";
 /** The seed clock is in the past, so an OPEN session that must still read as open expires decades after it. */
 const LIVE_EXPIRES_AT = Date.UTC(2099, 0, 5, 9, 0, 0);
-const reader = (quantity: number) => ({ price: READER_PRICE, quantity });
-const workshop = (quantity: number) => ({ price: WORKSHOP_PRICE, quantity });
-
-const CHECKOUT_SESSION_SPECS: CheckoutSessionSpec[] = [
-	{
-		status: "OPEN",
-		customer: 11,
-		hoursAgo: 2,
-		live: true,
-		link: true,
-		lines: [reader(1)],
-	},
-	{
-		status: "OPEN",
-		customer: 14,
-		hoursAgo: 5,
-		live: true,
-		link: true,
-		lines: [reader(2)],
-	},
-	{
-		status: "OPEN",
-		customer: 20,
-		hoursAgo: 9,
-		live: true,
-		link: true,
-		lines: [reader(4)],
-	},
-	{
-		status: "OPEN",
-		customer: 21,
-		hoursAgo: 20,
-		live: true,
-		link: false,
-		lines: [reader(2)],
-	},
-	{
-		status: "OPEN",
-		customer: 27,
-		hoursAgo: 30,
-		live: true,
-		link: false,
-		lines: [reader(3)],
-	},
-	// Nothing sweeps OPEN sessions, so real data keeps some past their expiry.
-	{
-		status: "OPEN",
-		customer: 29,
-		hoursAgo: 96,
-		link: true,
-		lines: [reader(1), workshop(1)],
-	},
-	{
-		status: "OPEN",
-		customer: 30,
-		hoursAgo: 144,
-		link: false,
-		lines: [workshop(1)],
-	},
-	{
-		status: "EXPIRED",
-		customer: 33,
-		hoursAgo: 192,
-		link: true,
-		lines: [reader(1)],
-	},
-	{
-		status: "EXPIRED",
-		customer: 35,
-		hoursAgo: 216,
-		link: false,
-		lines: [reader(1), workshop(2)],
-	},
-	{ status: "COMPLETE", intent: 57, link: true, lines: [reader(1)] },
-	{ status: "COMPLETE", intent: 56, link: false, lines: [reader(1)] },
-	{
-		status: "OPEN",
-		mode: "SUBSCRIPTION",
-		customer: 36,
-		hoursAgo: 3,
-		live: true,
-		link: true,
-		lines: [{ price: GROWTH_MONTHLY, quantity: 1 }],
-	},
-];
 
 const seedCheckoutSessions = async () => {
 	const rows: unknown[][] = [];
 	const lineRows: unknown[][] = [];
-	// Walked in creation order so line item serials rise with their sessions.
-	const byCreation = CHECKOUT_SESSION_SPECS.map((spec, i) => ({
-		i,
-		createdAt:
-			spec.status === "COMPLETE"
-				? intentCreatedAt[spec.intent] - 10 * 60_000
-				: EPOCH - spec.hoursAgo * HOUR_MS,
-	})).toSorted((a, b) => a.createdAt - b.createdAt);
-	for (let rank = 0; rank < byCreation.length; rank += 1) {
-		const { i, createdAt } = byCreation[rank];
-		const spec = CHECKOUT_SESSION_SPECS[i];
+	for (let rank = 0; rank < SESSIONS.length; rank += 1) {
+		const session = SESSIONS[rank];
+		const { createdAt, customer } = session;
 		const id = mintId(CHECKOUT_SESSION, rank, createdAt);
-		const complete = spec.status === "COMPLETE";
-		const customer = complete ? intentCustomer[spec.intent] : spec.customer;
-		const completedAt = complete ? intentCreatedAt[spec.intent] + 90_000 : null;
+		const intent = sessionPayment.get(rank) ?? null;
+		const completedAt =
+			session.status === "COMPLETE" && intent !== null
+				? INTENTS[intent].createdAt + INTENT_COMPLETION_MS
+				: null;
 		// The SDK opens a session for 24 hours.
-		const expiresAt =
-			!complete && spec.live ? LIVE_EXPIRES_AT : createdAt + DAY_MS;
-		const token = spec.link ? `cs_pub_${id.replaceAll("-", "")}` : null;
+		const expiresAt = session.live ? LIVE_EXPIRES_AT : createdAt + DAY_MS;
+		const token = session.link ? `cs_pub_${id.replaceAll("-", "")}` : null;
 		const path = token === null ? null : `/checkout/${token}`;
 		rows.push([
 			id,
 			uuidFor(CUSTOMER, customer),
 			customerEmail(customer),
-			!complete && spec.mode === "SUBSCRIPTION" ? "SUBSCRIPTION" : "PAYMENT",
-			spec.status,
+			session.mode,
+			session.status,
 			"/checkout/success",
 			"/checkout/cancel",
 			token,
 			path,
 			path === null ? null : `${CHECKOUT_BASE_URL}${path}`,
-			complete ? uuidFor(PAYMENT_INTENT, spec.intent) : null,
+			intent === null ? null : uuidFor(PAYMENT_INTENT, intent),
 			iso(expiresAt),
 			completedAt === null ? null : iso(completedAt),
-			JSON.stringify({ orderRef: `CO-${2_001 + i}` }),
+			JSON.stringify({ orderRef: orderRef(rank) }),
 			iso(createdAt),
-			iso(completedAt ?? (spec.status === "EXPIRED" ? expiresAt : createdAt)),
+			iso(
+				completedAt ??
+					(session.status === "EXPIRED"
+						? expiresAt
+						: createdAt + SESSION_PAYMENT_DELAY_MS),
+			),
 		]);
-		for (const line of spec.lines) {
+		for (const line of session.lines) {
 			lineRows.push([
 				serialFor(CHECKOUT_LINE, lineRows.length),
 				id,
@@ -1597,155 +2451,7 @@ const seedCheckoutSessions = async () => {
 	);
 };
 
-const INVOICE_STATUSES = [
-	"PAID",
-	"PAID",
-	"OPEN",
-	"DRAFT",
-	"VOID",
-	"PAID",
-	"UNCOLLECTIBLE",
-	"OPEN",
-	"PAID",
-	"OPEN",
-	"PAID",
-	"DRAFT",
-	"PAID",
-	"OPEN",
-	"VOID",
-	"PAID",
-	"PAID",
-	"OPEN",
-	"UNCOLLECTIBLE",
-	"PAID",
-];
-
-/** A line billed at a seeded price, or a free-text line with its own amount. */
-type InvoiceLineSpec =
-	| { price: number; quantity: number; discount?: number }
-	| { description: string; quantity: number; unitAmount: number };
-
-/**
- * Indexed like `INVOICE_STATUSES`; invoices 0-9 bill their subscription and the rest are manual.
- * Discounts only reach subscription invoices, on untaxed plan lines; Hardware Reader lines carry the VAT.
- */
-const INVOICE_LINE_SPECS: InvoiceLineSpec[][] = [
-	[{ price: STARTER_MONTHLY, quantity: 1, discount: 20_000 }],
-	[{ price: GROWTH_MONTHLY, quantity: 2 }],
-	[{ price: SCALE_MONTHLY, quantity: 3 }],
-	[
-		{ price: READER_PRICE, quantity: 1 },
-		{
-			description: "Courier delivery, Nairobi",
-			quantity: 1,
-			unitAmount: 35_000,
-		},
-	],
-	[{ price: SUPPORT_MONTHLY, quantity: 1, discount: 20_000 }],
-	[{ price: USAGE_CREDITS, quantity: 1_500 }],
-	[{ price: WORKSHOP_PRICE, quantity: 1 }],
-	[
-		{ price: ENTERPRISE_MONTHLY, quantity: 1 },
-		{ price: SUPPORT_MONTHLY, quantity: 1 },
-	],
-	[
-		{ price: STARTER_MONTHLY, quantity: 1, discount: 20_000 },
-		{ price: USAGE_CREDITS, quantity: 800 },
-	],
-	[{ price: GROWTH_MONTHLY, quantity: 2 }],
-	[
-		{ price: READER_PRICE, quantity: 2 },
-		{
-			description: "Courier delivery, Mombasa",
-			quantity: 1,
-			unitAmount: 60_000,
-		},
-	],
-	[
-		{ price: READER_PRICE, quantity: 1 },
-		{ description: "On-site installation", quantity: 1, unitAmount: 75_000 },
-	],
-	[{ price: READER_PRICE, quantity: 1 }],
-	[
-		{
-			description: "Integration support (hours)",
-			quantity: 6,
-			unitAmount: 45_000,
-		},
-	],
-	[{ price: READER_PRICE, quantity: 3 }],
-	[{ price: WORKSHOP_PRICE, quantity: 1 }],
-	[
-		{ price: READER_PRICE, quantity: 1 },
-		{
-			description: "Courier delivery, Kisumu",
-			quantity: 1,
-			unitAmount: 45_000,
-		},
-	],
-	[
-		{ price: USAGE_CREDITS, quantity: 2_500 },
-		{ price: READER_PRICE, quantity: 1 },
-	],
-	[{ price: READER_PRICE, quantity: 2 }],
-	[{ description: "Card reader repair", quantity: 1, unitAmount: 120_000 }],
-];
-
-type SeededInvoiceLine = {
-	price: number | null;
-	description: string;
-	quantity: number;
-	unitAmount: number;
-	amount: number;
-	discountAmount: number;
-	taxAmount: number;
-	recurring: boolean;
-};
-
-/** VAT follows the SDK's rule, `floor((amount - discount_amount) * tax / 100)`, as the internal adapter's `lineTaxAmount` computes it. */
-const invoiceLine = (spec: InvoiceLineSpec): SeededInvoiceLine => {
-	if ("description" in spec) {
-		return {
-			price: null,
-			description: spec.description,
-			quantity: spec.quantity,
-			unitAmount: spec.unitAmount,
-			amount: spec.quantity * spec.unitAmount,
-			discountAmount: 0,
-			taxAmount: 0,
-			recurring: false,
-		};
-	}
-	const price = PRICE_SPECS[spec.price];
-	const name = PRODUCT_NAMES[price.product];
-	const amount = spec.quantity * price.amount;
-	const discountAmount = spec.discount ?? 0;
-	return {
-		price: spec.price,
-		// The SDK names subscription lines "Starter Plan (monthly)".
-		description:
-			price.interval === null
-				? name
-				: `${name} (${price.interval.toLowerCase()}ly)`,
-		quantity: spec.quantity,
-		unitAmount: price.amount,
-		amount,
-		discountAmount,
-		taxAmount: Math.floor(
-			((amount - discountAmount) * productTax(price.product)) / 100,
-		),
-		recurring: price.type === "RECURRING",
-	};
-};
-
 const seedInvoices = async () => {
-	const succeeded: number[] = [];
-	for (let i = 0; i < intentStatus.length; i += 1) {
-		if (intentStatus[i] === "SUCCEEDED") {
-			succeeded.push(i);
-		}
-	}
-
 	const columns = [
 		"id",
 		"number",
@@ -1782,30 +2488,24 @@ const seedInvoices = async () => {
 	];
 	const rows: unknown[][] = [];
 	const lineRows: unknown[][] = [];
-	for (let i = 0; i < INVOICE_STATUSES.length; i += 1) {
-		const status = INVOICE_STATUSES[i];
-		const customer = i < 10 ? i : (i * 3) % 40;
-		const periodStart = EPOCH - (30 - i) * DAY_MS;
-		const periodEnd = periodStart + 30 * DAY_MS;
-		const id = mintId(INVOICE, i, periodStart);
+	for (let rank = 0; rank < INVOICES.length; rank += 1) {
+		const invoice = INVOICES[rank];
+		const { status, customer, createdAt, total } = invoice;
+		const id = mintId(INVOICE, rank, createdAt);
 		let subtotal = 0;
 		let tax = 0;
 		let discount = 0;
-		for (const spec of INVOICE_LINE_SPECS[i]) {
-			const line = invoiceLine(spec);
+		for (const line of invoice.lines) {
 			subtotal += line.amount;
 			tax += line.taxAmount;
 			discount += line.discountAmount;
-			// The SDK bills an item's line at the item's own price and quantity.
-			const itemLine =
-				i < SUBSCRIPTION_ITEM_PRICES.length &&
-				line.price === SUBSCRIPTION_ITEM_PRICES[i] &&
-				line.quantity === subscriptionSeats(i);
 			lineRows.push([
 				serialFor(INVOICE_LINE, lineRows.length),
 				id,
-				itemLine ? uuidFor(SUBSCRIPTION_ITEM, i) : null,
+				// The SDK bills an item's line at the item's own price and quantity.
+				line.item === null ? null : uuidFor(SUBSCRIPTION_ITEM, line.item),
 				line.price === null ? null : uuidFor(PRICE, line.price),
+				line.discount === null ? null : uuidFor(DISCOUNT, line.discount),
 				line.description,
 				line.quantity,
 				line.unitAmount,
@@ -1813,22 +2513,28 @@ const seedInvoices = async () => {
 				line.discountAmount,
 				line.taxAmount,
 				"KES",
-				line.recurring ? iso(periodStart) : null,
-				line.recurring ? iso(periodEnd) : null,
+				line.recurring ? iso(invoice.periodStart) : null,
+				line.recurring ? iso(invoice.periodEnd) : null,
 				JSON.stringify({}),
-				iso(periodStart),
+				iso(createdAt),
 			]);
 		}
-		const total = subtotal + tax - discount;
 		const paid = status === "PAID";
 		const amountPaid = paid ? total : 0;
-		const intent = paid ? succeeded[i % succeeded.length] : null;
+		const intent = invoicePayment.get(rank) ?? null;
+		const lastAttempt = invoice.failedAttempts.at(-1) ?? null;
+		const retrying =
+			status === "OPEN" && !invoice.sendInvoice && !invoice.awaitingAction;
+		const closedAt =
+			invoice.paidAt ?? invoice.voidedAt ?? invoice.uncollectibleAt;
 		rows.push([
 			id,
-			`INV-${1_001 + i}`,
+			invoiceNumber(rank),
 			intent === null ? null : uuidFor(PAYMENT_INTENT, intent),
 			uuidFor(CUSTOMER, customer),
-			i < 10 ? uuidFor(SUBSCRIPTION, i) : null,
+			invoice.subscription === null
+				? null
+				: uuidFor(SUBSCRIPTION, invoice.subscription),
 			status,
 			subtotal,
 			tax,
@@ -1837,28 +2543,31 @@ const seedInvoices = async () => {
 			amountPaid,
 			total - amountPaid,
 			"KES",
-			iso(periodStart),
-			iso(periodEnd),
-			iso(periodStart + 37 * DAY_MS),
-			i % 5 === 4 ? "SEND_INVOICE" : "CHARGE_AUTOMATICALLY",
+			iso(invoice.periodStart),
+			iso(invoice.periodEnd),
+			iso(invoice.dueAt),
+			invoice.sendInvoice ? "SEND_INVOICE" : "CHARGE_AUTOMATICALLY",
 			status !== "DRAFT",
-			status === "UNCOLLECTIBLE" ? 4 : paid ? 1 : 0,
-			status === "OPEN" ? iso(periodStart + 33 * DAY_MS) : null,
-			`${FIRST_NAMES[customer % FIRST_NAMES.length]} ${customerLastName(customer)}`,
+			invoice.failedAttempts.length + (paid ? 1 : 0),
+			retrying ? iso((lastAttempt ?? createdAt + HOUR_MS) + 2 * DAY_MS) : null,
+			customerName(customer),
 			customerEmail(customer),
 			customerPhone(customer),
-			status === "OPEN" ? `tok_${(500_000 + i * 97).toString(36)}` : null,
-			`Invoice for billing period starting ${iso(periodStart).slice(0, 10)}`,
+			status === "OPEN" ? `tok_${(500_000 + rank * 97).toString(36)}` : null,
+			invoice.subscription === null
+				? invoice.lines[0].description
+				: `Invoice for billing period starting ${iso(invoice.periodStart).slice(0, 10)}`,
 			JSON.stringify({
-				billingReason: i < 10 ? "subscription_cycle" : "manual",
-				ledger: { code: `AR-${300 + i}`, currency: "KES" },
+				billingReason:
+					invoice.subscription === null ? "manual" : "subscription_cycle",
+				ledger: { code: `AR-${300 + rank}`, currency: "KES" },
 			}),
-			status === "DRAFT" ? null : iso(periodStart + 30 * DAY_MS),
-			paid ? iso(periodStart + 31 * DAY_MS) : null,
-			status === "VOID" ? iso(periodStart + 32 * DAY_MS) : null,
-			status === "UNCOLLECTIBLE" ? iso(periodStart + 45 * DAY_MS) : null,
-			iso(periodStart),
-			iso(periodStart + 31 * DAY_MS),
+			invoice.finalizedAt === null ? null : iso(invoice.finalizedAt),
+			invoice.paidAt === null ? null : iso(invoice.paidAt),
+			invoice.voidedAt === null ? null : iso(invoice.voidedAt),
+			invoice.uncollectibleAt === null ? null : iso(invoice.uncollectibleAt),
+			iso(createdAt),
+			iso(closedAt ?? lastAttempt ?? invoice.finalizedAt ?? createdAt),
 		]);
 	}
 	await insertRows("invoices", columns, rows);
@@ -1869,6 +2578,7 @@ const seedInvoices = async () => {
 			"invoice_id",
 			"subscription_item_id",
 			"price_id",
+			"discount_id",
 			"description",
 			"quantity",
 			"unit_amount",
@@ -1883,6 +2593,120 @@ const seedInvoices = async () => {
 		],
 		lineRows,
 	);
+
+	const links: string[] = [];
+	const params: string[] = [];
+	for (let i = 0; i < INTENTS.length; i += 1) {
+		const invoice = INTENTS[i].invoice;
+		if (invoice !== null) {
+			links.push(`($${params.length + 1}::uuid, $${params.length + 2}::uuid)`);
+			params.push(uuidFor(PAYMENT_INTENT, i), uuidFor(INVOICE, invoice));
+		}
+	}
+	await pool.query(
+		`update "payment_intents" set "invoice_id" = "links"."invoice_id"
+		from (values ${links.join(", ")}) as "links"("id", "invoice_id")
+		where "payment_intents"."id" = "links"."id"`,
+		params,
+	);
+};
+
+/** Codes redeemed at checkout rather than on an invoice; `base` is the amount a percentage code was taken off. */
+const CHECKOUT_REDEMPTIONS = [
+	{ discount: KES500_DISCOUNT, count: 6, base: 0 },
+	{
+		discount: WORKSHOP_DISCOUNT,
+		count: 4,
+		base: PRICE_SPECS[WORKSHOP_PRICE].amount,
+	},
+	{
+		discount: SUMMER_DISCOUNT,
+		count: 9,
+		base: PRICE_SPECS[GROWTH_MONTHLY].amount,
+	},
+	{ discount: LAUNCH_DISCOUNT, count: 100, base: 0 },
+];
+
+/**
+ * The SDK counts `discount_redemptions` for `times_redeemed`: one row per discounted invoice for WELCOME20, one per partner for
+ * PARTNER15, and checkout redemptions spread over each code's live window, a customer reusing a code only as often as it allows.
+ */
+const seedDiscountRedemptions = async () => {
+	const redemptions: Array<{
+		discount: number;
+		customer: number;
+		amount: number;
+		at: number;
+		invoice: number | null;
+	}> = [];
+	const partnersSeen = new Set<number>();
+	for (let rank = 0; rank < INVOICES.length; rank += 1) {
+		const invoice = INVOICES[rank];
+		for (const line of invoice.lines) {
+			if (line.discount === null) continue;
+			if (line.discount === PARTNER_DISCOUNT) {
+				if (partnersSeen.has(invoice.customer)) continue;
+				partnersSeen.add(invoice.customer);
+			}
+			redemptions.push({
+				discount: line.discount,
+				customer: invoice.customer,
+				amount: line.discountAmount,
+				at: invoice.createdAt,
+				invoice: rank,
+			});
+		}
+	}
+	for (const { discount, count, base } of CHECKOUT_REDEMPTIONS) {
+		const spec = DISCOUNT_SPECS[discount];
+		const windowEnd = (spec.expiresAt ?? EPOCH) - HOUR_MS;
+		const opensAt = Math.max(discountCreatedAt(discount), spec.startsAt ?? 0);
+		const eligible = LIVE_CUSTOMERS.filter(
+			(customer) => customerCreatedAt(customer) + 2 * DAY_MS < windowEnd,
+		);
+		for (let n = 0; n < count; n += 1) {
+			const customer = eligible[(discount * 5 + n) % eligible.length];
+			const from = Math.max(opensAt, customerCreatedAt(customer) + DAY_MS);
+			redemptions.push({
+				discount,
+				customer,
+				amount:
+					spec.type === "FIXED_AMOUNT"
+						? spec.value
+						: Math.floor((base * spec.value) / 100),
+				at: Math.round(from + ((n + 1) / (count + 1)) * (windowEnd - from)),
+				invoice: null,
+			});
+		}
+	}
+
+	const rows = redemptions.map((redemption, n) => {
+		const subscription = subscriptionOf.get(redemption.customer);
+		return [
+			mintId(DISCOUNT_REDEMPTION, n, redemption.at),
+			uuidFor(DISCOUNT, redemption.discount),
+			uuidFor(CUSTOMER, redemption.customer),
+			redemption.invoice === null ? null : uuidFor(INVOICE, redemption.invoice),
+			subscription === undefined ? null : uuidFor(SUBSCRIPTION, subscription),
+			redemption.amount,
+			"KES",
+			iso(redemption.at),
+		];
+	});
+	await insertRows(
+		"discount_redemptions",
+		[
+			"id",
+			"discount_id",
+			"customer_id",
+			"invoice_id",
+			"subscription_id",
+			"discount_amount",
+			"currency",
+			"created_at",
+		],
+		rows,
+	);
 };
 
 const TRANSACTION_STATUS_BY_INTENT = {
@@ -1894,6 +2718,45 @@ const TRANSACTION_STATUS_BY_INTENT = {
 	CANCELED: "REVERSED",
 } satisfies Record<IntentStatus, string>;
 
+/** The transaction lands shortly after its intent completes. */
+const TRANSACTION_DELAY_MS = 150_000;
+
+/** Refund transactions take indices above every intent's. */
+const REFUND_TRANSACTION_BASE = 3_000;
+
+const REFUND_REASONS = ["REQUESTED_BY_CUSTOMER", "DUPLICATE", "OTHER"];
+
+type RefundPlan = {
+	intent: number;
+	amount: number;
+	reason: string;
+	createdAt: number;
+};
+
+/** Every third hardware purchase is refunded two days later, alternately in full and in half. */
+const REFUNDS: RefundPlan[] = (() => {
+	const plans: RefundPlan[] = [];
+	for (let rank = 0; rank < SESSIONS.length; rank += 1) {
+		const { purchase } = SESSIONS[rank];
+		const intent = sessionPayment.get(rank);
+		if (purchase === null || purchase % 3 !== 1 || intent === undefined) {
+			continue;
+		}
+		const createdAt =
+			INTENTS[intent].createdAt + INTENT_COMPLETION_MS + 2 * DAY_MS;
+		if (createdAt > EPOCH - HOUR_MS) continue;
+		const amount = INTENTS[intent].amount;
+		plans.push({
+			intent,
+			amount: plans.length % 2 === 0 ? amount : Math.floor(amount / 2),
+			reason: REFUND_REASONS[plans.length % REFUND_REASONS.length],
+			createdAt,
+		});
+	}
+	return plans;
+})();
+
+/** Requests that never reached M-Pesa have no transaction; every other intent has one, plus one REFUND per refund. */
 const seedTransactions = async () => {
 	const columns = [
 		"id",
@@ -1912,40 +2775,62 @@ const seedTransactions = async () => {
 		"updated_at",
 	];
 	const rows: unknown[][] = [];
-	for (let i = 0; i < INTENT_COUNT; i += 1) {
-		const refund = i % 10 === 9;
-		const status = TRANSACTION_STATUS_BY_INTENT[intentStatus[i]];
-		const amount = refund
-			? Math.max(100, Math.floor(intentAmount[i] / 2))
-			: intentAmount[i];
-		const createdAt = intentCreatedAt[i] + 150_000;
+	for (let i = 0; i < INTENTS.length; i += 1) {
+		const intent = INTENTS[i];
+		if (intent.status === "REQUIRES_CONFIRMATION") continue;
+		const succeeded = intent.status === "SUCCEEDED";
+		const createdAt = intent.createdAt + TRANSACTION_DELAY_MS;
 		rows.push([
 			mintId(TRANSACTION, i, createdAt),
-			uuidFor(CUSTOMER, intentCustomer[i]),
+			uuidFor(CUSTOMER, intent.customer),
 			uuidFor(PAYMENT_INTENT, i),
-			amount,
+			intent.amount,
 			"KES",
-			refund ? "REFUND" : "PAYMENT",
-			refund ? "COMPLETED" : status,
+			"PAYMENT",
+			TRANSACTION_STATUS_BY_INTENT[intent.status],
 			"DARAJA",
-			`DAR${(700_000 + i * 13).toString()}`,
+			succeeded ? receiptFor(i) : checkoutRequestFor(i),
 			JSON.stringify({
-				receiptNumber: receiptFor(i),
+				receiptNumber: succeeded ? receiptFor(i) : null,
 				transactionDate: iso(createdAt).slice(0, 19).replace(/[-:T]/g, ""),
 				balance: { available: 0, reserved: 0 },
 			}),
-			refund
-				? `Refund for order ACME-${1_000 + i}`
-				: `Charge for order ACME-${1_000 + i}`,
+			intentDescription(intent),
 			JSON.stringify({ settlementBatch: `BATCH-${Math.floor(i / 12) + 1}` }),
 			iso(createdAt),
 			iso(createdAt + 60_000),
 		]);
 	}
+	for (let r = 0; r < REFUNDS.length; r += 1) {
+		const refund = REFUNDS[r];
+		const intent = INTENTS[refund.intent];
+		const reference = receiptFor(REFUND_TRANSACTION_BASE + r);
+		rows.push([
+			mintId(TRANSACTION, REFUND_TRANSACTION_BASE + r, refund.createdAt),
+			uuidFor(CUSTOMER, intent.customer),
+			uuidFor(PAYMENT_INTENT, refund.intent),
+			refund.amount,
+			"KES",
+			"REFUND",
+			"COMPLETED",
+			"DARAJA",
+			reference,
+			JSON.stringify({
+				receiptNumber: reference,
+				originalReceipt: receiptFor(refund.intent),
+				transactionDate: iso(refund.createdAt)
+					.slice(0, 19)
+					.replace(/[-:T]/g, ""),
+			}),
+			`Refund for checkout order ${orderRef(intent.session ?? 0)}`,
+			JSON.stringify({ reason: refund.reason }),
+			iso(refund.createdAt),
+			iso(refund.createdAt + 60_000),
+		]);
+	}
 	await insertRows("transactions", columns, rows);
 };
 
-/** One SUCCEEDED refund per `i % 10 === 9` intent, matching the half-amount REFUND transactions, so the Refunds list always has data. */
 const seedRefunds = async () => {
 	const columns = [
 		"id",
@@ -1958,28 +2843,42 @@ const seedRefunds = async () => {
 		"status",
 		"payment_provider",
 		"provider_reference",
+		"provider_metadata",
+		"idempotency_key",
+		"description",
+		"metadata",
 		"succeeded_at",
 		"created_at",
 		"updated_at",
 	];
 	const rows: unknown[][] = [];
-	for (let i = 9; i < INTENT_COUNT; i += 10) {
-		// Mirrors the REFUND transaction: half the intent (floor 100), same DARAJA reference, five minutes after the intent.
-		const createdAt = intentCreatedAt[i] + 300_000;
+	for (let r = 0; r < REFUNDS.length; r += 1) {
+		const refund = REFUNDS[r];
+		const intent = INTENTS[refund.intent];
+		const reference = receiptFor(REFUND_TRANSACTION_BASE + r);
 		rows.push([
-			mintId(REFUND, i, createdAt),
-			uuidFor(PAYMENT_INTENT, i),
-			uuidFor(TRANSACTION, i),
-			uuidFor(CUSTOMER, intentCustomer[i]),
-			Math.max(100, Math.floor(intentAmount[i] / 2)),
+			mintId(REFUND, r, refund.createdAt),
+			uuidFor(PAYMENT_INTENT, refund.intent),
+			uuidFor(TRANSACTION, REFUND_TRANSACTION_BASE + r),
+			uuidFor(CUSTOMER, intent.customer),
+			refund.amount,
 			"KES",
-			"REQUESTED_BY_CUSTOMER",
+			refund.reason,
 			"SUCCEEDED",
 			"DARAJA",
-			`DAR${(700_000 + i * 13).toString()}`,
-			iso(createdAt),
-			iso(createdAt),
-			iso(createdAt + 60_000),
+			reference,
+			JSON.stringify({
+				reversal_receipt: reference,
+				original_receipt: receiptFor(refund.intent),
+			}),
+			`re_idem_${r.toString().padStart(4, "0")}`,
+			refund.amount === intent.amount
+				? "Full refund: order returned"
+				: "Partial refund: half the order returned",
+			JSON.stringify({ requestedBy: "support" }),
+			iso(refund.createdAt + 60_000),
+			iso(refund.createdAt),
+			iso(refund.createdAt + 60_000),
 		]);
 	}
 	await insertRows("refunds", columns, rows);
@@ -1999,327 +2898,139 @@ const seedLedgerEntries = async () => {
 		"transaction_id",
 		"created_at",
 	];
+	const groups: Array<{
+		transaction: number;
+		amount: number;
+		sourceType: string;
+		sourceId: string;
+		legs: Array<[string, string]>;
+		createdAt: number;
+	}> = [];
+	for (let i = 0; i < INTENTS.length; i += 1) {
+		if (INTENTS[i].status !== "SUCCEEDED") continue;
+		groups.push({
+			transaction: i,
+			amount: INTENTS[i].amount,
+			sourceType: "payment_intent",
+			sourceId: uuidFor(PAYMENT_INTENT, i),
+			legs: [
+				["MPESA_CLEARING", "DEBIT"],
+				["REVENUE", "CREDIT"],
+			],
+			createdAt: INTENTS[i].createdAt + 200_000,
+		});
+	}
+	for (let r = 0; r < REFUNDS.length; r += 1) {
+		groups.push({
+			transaction: REFUND_TRANSACTION_BASE + r,
+			amount: REFUNDS[r].amount,
+			sourceType: "refund",
+			sourceId: uuidFor(REFUND, r),
+			legs: [
+				["REFUNDS_PAYABLE", "DEBIT"],
+				["MPESA_CLEARING", "CREDIT"],
+			],
+			createdAt: REFUNDS[r].createdAt + 50_000,
+		});
+	}
 	const rows: unknown[][] = [];
-	for (let i = 0; i < INTENT_COUNT; i += 1) {
-		const refund = i % 10 === 9;
-		// A REFUND transaction settles COMPLETED whatever its intent's status; a charge only does when the intent SUCCEEDED.
-		if (!refund && intentStatus[i] !== "SUCCEEDED") {
-			continue;
-		}
-		const amount = refund
-			? Math.max(100, Math.floor(intentAmount[i] / 2))
-			: intentAmount[i];
-		const sourceType = refund ? "refund" : "payment_intent";
-		const sourceId = refund ? uuidFor(REFUND, i) : uuidFor(PAYMENT_INTENT, i);
-		const legs: Array<[string, string]> = refund
-			? [
-					["REFUNDS_PAYABLE", "DEBIT"],
-					["MPESA_CLEARING", "CREDIT"],
-				]
-			: [
-					["MPESA_CLEARING", "DEBIT"],
-					["REVENUE", "CREDIT"],
-				];
-		const createdAt = intentCreatedAt[i] + 200_000;
-		const groupId = mintId(LEDGER_GROUP, i, createdAt);
-		for (const [leg, [account, direction]] of legs.entries()) {
+	for (let g = 0; g < groups.length; g += 1) {
+		const group = groups[g];
+		const groupId = mintId(LEDGER_GROUP, g, group.createdAt);
+		for (const [account, direction] of group.legs) {
 			rows.push([
-				mintId(LEDGER, i * 2 + leg, createdAt),
+				mintId(LEDGER, rows.length, group.createdAt),
 				groupId,
 				account,
 				direction,
-				amount,
+				group.amount,
 				"KES",
-				sourceType,
-				sourceId,
-				uuidFor(TRANSACTION, i),
-				iso(createdAt),
+				group.sourceType,
+				group.sourceId,
+				uuidFor(TRANSACTION, group.transaction),
+				iso(group.createdAt),
 			]);
 		}
 	}
 	await insertRows("ledger_entries", columns, rows);
 };
 
-type EventType =
-	| "payment_intent.succeeded"
-	| "payment_intent.failed"
-	| "invoice.paid"
-	| "invoice.created"
-	| "customer.created"
-	| "subscription.updated"
-	| "transaction.completed"
-	| "webhook_endpoint.updated"
-	| "product.created"
-	| "product.updated"
-	| "price.created"
-	| "price.deleted"
-	| "discount.created";
-
-const EVENT_TYPES: EventType[] = [
-	"payment_intent.succeeded",
-	"payment_intent.failed",
-	"invoice.paid",
-	"invoice.created",
+/** Every event type the seed emits; the primary endpoint listens to all of them. */
+const EMITTED_EVENT_TYPES = [
 	"customer.created",
-	"subscription.updated",
-	"transaction.completed",
-	"webhook_endpoint.updated",
 	"product.created",
 	"product.updated",
 	"price.created",
 	"price.deleted",
 	"discount.created",
-];
+	"subscription.created",
+	"subscription.updated",
+	"subscription.canceled",
+	"subscription.paused",
+	"invoice.created",
+	"invoice.paid",
+	"invoice.payment_failed",
+	"invoice.voided",
+	"invoice.marked_uncollectible",
+	"payment_intent.succeeded",
+	"payment_intent.failed",
+	"payment_intent.canceled",
+	"transaction.succeeded",
+	"checkout_session.created",
+	"checkout_session.completed",
+	"checkout_session.expired",
+	"refund.succeeded",
+	"webhook_endpoint.updated",
+] as const;
 
-const EVENT_OBJECTS = {
-	"payment_intent.succeeded": "payment_intent",
-	"payment_intent.failed": "payment_intent",
-	"invoice.paid": "invoice",
-	"invoice.created": "invoice",
-	"customer.created": "customer",
-	"subscription.updated": "subscription",
-	"transaction.completed": "transaction",
-	"webhook_endpoint.updated": "webhook_endpoint",
-	"product.created": "product",
-	"product.updated": "product",
-	"price.created": "price",
-	"price.deleted": "price",
-	"discount.created": "discount",
-} satisfies Record<EventType, string>;
+type EventType = (typeof EMITTED_EVENT_TYPES)[number];
 
-/** Each event's subject is a seeded row of its own type's resource, so every event links to a page that exists; customer events skip soft-deleted customers. */
-const EVENT_SUBJECTS: Record<
-	Exclude<EventType, "price.created" | "price.deleted">,
-	{ catalog: boolean; id: (i: number, round: number) => string }
-> = {
-	"payment_intent.succeeded": {
-		catalog: false,
-		id: (i) => uuidFor(PAYMENT_INTENT, i % INTENT_COUNT),
-	},
-	"payment_intent.failed": {
-		catalog: false,
-		id: (i) => uuidFor(PAYMENT_INTENT, i % INTENT_COUNT),
-	},
-	"invoice.paid": {
-		catalog: false,
-		id: (i) => uuidFor(INVOICE, i % INVOICE_STATUSES.length),
-	},
-	"invoice.created": {
-		catalog: false,
-		id: (i) => uuidFor(INVOICE, i % INVOICE_STATUSES.length),
-	},
-	"customer.created": {
-		catalog: false,
-		id: (i) => {
-			const customer = i % 40;
-			return uuidFor(
-				CUSTOMER,
-				isDeletedCustomer(customer) ? customer - 1 : customer,
-			);
-		},
-	},
-	"subscription.updated": {
-		catalog: false,
-		id: (i) => uuidFor(SUBSCRIPTION, i % SUBSCRIPTION_STATUSES.length),
-	},
-	"transaction.completed": {
-		catalog: false,
-		id: (i) => uuidFor(TRANSACTION, i % INTENT_COUNT),
-	},
-	"webhook_endpoint.updated": {
-		catalog: false,
-		id: (i) => uuidFor(WEBHOOK_ENDPOINT, i % WEBHOOK_ENDPOINTS.length),
-	},
-	"product.created": {
-		catalog: true,
-		id: (_i, round) => uuidFor(PRODUCT, round % PRODUCT_NAMES.length),
-	},
-	"product.updated": {
-		catalog: true,
-		id: (_i, round) => uuidFor(PRODUCT, (round + 3) % PRODUCT_NAMES.length),
-	},
-	"discount.created": {
-		catalog: true,
-		id: (_i, round) => uuidFor(DISCOUNT, round % DISCOUNT_SPECS.length),
-	},
-};
-
-/** Newest first; the archived price is left out because its one event is its deletion. */
-const ANNOUNCED_PRICES: number[] = [];
-for (let index = PRICE_SPECS.length - 1; index >= 0; index -= 1) {
-	if (index !== ARCHIVED_PRICE) {
-		ANNOUNCED_PRICES.push(index);
-	}
-}
-
-type EventSubject = {
-	type: EventType;
-	objectType: string;
-	catalog: boolean;
-	objectId: string;
-	/** Set when the fixed event cadence would misdate the event. */
-	at: number | null;
-};
-
-/** Price events share one sequence: only the first `price.deleted` slot records the archive, and every other slot announces a live price. */
-const eventSubject = (i: number): EventSubject => {
-	const slot = EVENT_TYPES[i % EVENT_TYPES.length];
-	const round = Math.floor(i / EVENT_TYPES.length);
-	if (slot === "price.created" || slot === "price.deleted") {
-		const ordinal = 2 * round + (slot === "price.deleted" ? 1 : 0);
-		if (ordinal === 1) {
-			return {
-				type: "price.deleted",
-				objectType: "price",
-				catalog: true,
-				objectId: uuidFor(PRICE, ARCHIVED_PRICE),
-				at: PRICE_ARCHIVED_AT,
-			};
-		}
-		const announced = ordinal === 0 ? 0 : ordinal - 1;
-		return {
-			type: "price.created",
-			objectType: "price",
-			catalog: true,
-			objectId: uuidFor(
-				PRICE,
-				ANNOUNCED_PRICES[announced % ANNOUNCED_PRICES.length],
-			),
-			at: null,
-		};
-	}
-	const subject = EVENT_SUBJECTS[slot];
-	return {
-		type: slot,
-		objectType: EVENT_OBJECTS[slot],
-		catalog: subject.catalog,
-		objectId: subject.id(i, round),
-		at: null,
-	};
-};
-
-const EVENT_COUNT = 80;
-
-const DELIVERY_STATUSES = [
-	"SUCCEEDED",
-	"SUCCEEDED",
-	"FAILED",
-	"PENDING",
-	"RETRYING",
-	"PROCESSING",
-];
-
-/** Events `0..DELIVERY_COUNT-1` each have one delivery; the rest have none. */
-const DELIVERY_COUNT = 50;
-
-/** Event counters derive from the delivery the way the SDK's webhook worker writes them; PENDING and PROCESSING deliveries have no attempt yet. */
-const deliveryPlan = (i: number) => {
-	const status = DELIVERY_STATUSES[i % DELIVERY_STATUSES.length];
-	const succeeded = status === "SUCCEEDED";
-	const createdAt = EPOCH - (DELIVERY_COUNT - i) * 5 * HOUR_MS;
-	return {
-		status,
-		succeeded,
-		failed: status === "FAILED",
-		attempts: succeeded
-			? 1
-			: status === "RETRYING"
-				? 3
-				: status === "FAILED"
-					? 5
-					: 0,
-		createdAt,
-		/** The latest attempt; also `delivered_at` when it succeeded. */
-		attemptedAt: createdAt + 1_200,
-	};
-};
-
-const seedEvents = async () => {
-	const columns = [
-		"id",
-		"type",
-		"data",
-		"object_type",
-		"object_id",
-		"api_version",
-		"idempotency_key",
-		"delivery_count",
-		"last_delivered_at",
-		"last_delivery_status",
-		"successful_deliveries",
-		"failed_deliveries",
-		"request_id",
-		"created_at",
-	];
-	const rows: unknown[][] = [];
-	for (let i = 0; i < EVENT_COUNT; i += 1) {
-		const { type, objectType, objectId, catalog, at } = eventSubject(i);
-		const createdAt = at ?? EPOCH - (EVENT_COUNT - i) * 6 * HOUR_MS;
-		const delivery = i < DELIVERY_COUNT ? deliveryPlan(i) : null;
-		const attempts = delivery?.attempts ?? 0;
-		const successes = delivery?.succeeded === true ? 1 : 0;
-		rows.push([
-			mintId(EVENT, i, createdAt),
-			type,
-			JSON.stringify({
-				object: catalog
-					? { id: objectId, type: objectType }
-					: {
-							id: objectId,
-							type: objectType,
-							amountMinor: 25_000 + ((i * 37_500) % 1_175_000),
-							currency: "KES",
-							customer: { id: uuidFor(CUSTOMER, i % 40), country: "KE" },
-						},
-				previousAttributes:
-					type === "product.updated"
-						? { description: null }
-						: !catalog && i % 4 === 0
-							? { status: "PROCESSING" }
-							: null,
-				livemode: false,
-			}),
-			objectType,
-			objectId,
-			API_VERSION,
-			`evt_idem_${i.toString().padStart(4, "0")}`,
-			attempts,
-			attempts > 0 && delivery !== null ? iso(delivery.attemptedAt) : null,
-			attempts > 0 ? (successes === 1 ? "SUCCEEDED" : "FAILED") : null,
-			successes,
-			attempts - successes,
-			`req_${(900_000 + i * 17).toString(36)}`,
-			iso(createdAt),
-		]);
-	}
-	await insertRows("events", columns, rows);
-};
-
-const WEBHOOK_ENDPOINTS = [
+const WEBHOOK_ENDPOINTS: Array<{
+	path: string;
+	description: string;
+	events: readonly EventType[];
+	eventShape: "snapshot" | "thin";
+	active: boolean;
+	createdAt: number;
+	/** The last change; an inactive endpoint was deactivated then and got deliveries only before it. */
+	updatedAt: number;
+}> = [
 	{
 		path: "primary",
 		description: "Primary ledger sync",
-		events: [
-			"payment_intent.succeeded",
-			"payment_intent.failed",
-			"invoice.paid",
-		],
+		events: EMITTED_EVENT_TYPES,
 		eventShape: "snapshot",
 		active: true,
+		createdAt: EPOCH - 320 * DAY_MS,
+		updatedAt: EPOCH - 300 * DAY_MS,
 	},
 	{
 		path: "analytics",
 		description: "Analytics warehouse ingest",
-		events: ["invoice.created", "invoice.paid", "subscription.updated"],
+		events: [
+			"customer.created",
+			"subscription.created",
+			"subscription.updated",
+			"invoice.created",
+			"invoice.paid",
+		],
 		eventShape: "thin",
 		active: true,
+		createdAt: EPOCH - 185 * DAY_MS,
+		updatedAt: EPOCH - 165 * DAY_MS,
 	},
 	{
 		path: "ops-alerts",
 		description: "Ops paging for failed charges",
-		events: ["payment_intent.failed"],
+		events: [
+			"payment_intent.failed",
+			"invoice.payment_failed",
+			"invoice.marked_uncollectible",
+		],
 		eventShape: "snapshot",
 		active: true,
+		createdAt: EPOCH - 170 * DAY_MS,
+		updatedAt: EPOCH - 150 * DAY_MS,
 	},
 	{
 		path: "legacy-crm",
@@ -2327,6 +3038,8 @@ const WEBHOOK_ENDPOINTS = [
 		events: ["customer.created"],
 		eventShape: "snapshot",
 		active: false,
+		createdAt: EPOCH - 155 * DAY_MS,
+		updatedAt: EPOCH - 60 * DAY_MS,
 	},
 ];
 
@@ -2347,9 +3060,8 @@ const seedWebhookEndpoints = async () => {
 	const rows: unknown[][] = [];
 	for (let i = 0; i < WEBHOOK_ENDPOINTS.length; i += 1) {
 		const endpoint = WEBHOOK_ENDPOINTS[i];
-		const createdAt = EPOCH - (200 - i * 15) * DAY_MS;
 		rows.push([
-			mintId(WEBHOOK_ENDPOINT, i, createdAt),
+			mintId(WEBHOOK_ENDPOINT, i, endpoint.createdAt),
 			`https://hooks.acme.test/senly/${endpoint.path}`,
 			endpoint.description,
 			JSON.stringify(endpoint.events),
@@ -2357,81 +3069,512 @@ const seedWebhookEndpoints = async () => {
 			endpoint.eventShape,
 			API_VERSION,
 			JSON.stringify({
-				owner: i === 3 ? "archived" : "platform-team",
+				owner: endpoint.active ? "platform-team" : "archived",
 				region: "af-east",
 			}),
 			false,
-			iso(createdAt),
-			iso(createdAt + 20 * DAY_MS),
+			iso(endpoint.createdAt),
+			iso(endpoint.updatedAt),
 		]);
 	}
 	await insertRows("webhook_endpoints", columns, rows);
 };
 
-const seedWebhookDeliveries = async () => {
-	const columns = [
-		"id",
-		"endpoint_id",
-		"event_id",
-		"url",
-		"payload",
-		"headers",
-		"status_code",
-		"response_body",
-		"response_time_ms",
-		"error",
-		"status",
-		"attempts",
-		"next_retry_at",
-		"delivered_at",
-		"trigger",
-		"created_at",
-		"updated_at",
-	];
-	const rows: unknown[][] = [];
-	for (let i = 0; i < DELIVERY_COUNT; i += 1) {
-		const endpoint = i % WEBHOOK_ENDPOINTS.length;
-		const { status, succeeded, failed, attempts, createdAt, attemptedAt } =
-			deliveryPlan(i);
-		const subject = eventSubject(i);
-		rows.push([
-			mintId(WEBHOOK_DELIVERY, i, createdAt),
-			uuidFor(WEBHOOK_ENDPOINT, endpoint),
-			uuidFor(EVENT, i),
-			`https://hooks.acme.test/senly/${WEBHOOK_ENDPOINTS[endpoint].path}`,
+type EventFields = Record<string, string | number | boolean | null>;
+
+type EventPlan = {
+	type: EventType;
+	objectType: string;
+	objectId: string;
+	at: number;
+	object: EventFields;
+	previous: EventFields | null;
+};
+
+/** Each event is what the SDK would have emitted when its object changed, timed to that change. */
+const planEvents = (): EventPlan[] => {
+	const plans: EventPlan[] = [];
+	const emit = (
+		type: EventType,
+		objectType: string,
+		objectId: string,
+		at: number,
+		object: EventFields,
+		previous: EventFields | null = null,
+	) => {
+		plans.push({ type, objectType, objectId, at, object, previous });
+	};
+
+	for (const customer of LIVE_CUSTOMERS) {
+		emit(
+			"customer.created",
+			"customer",
+			uuidFor(CUSTOMER, customer),
+			customerCreatedAt(customer) + 1,
+			{ email: customerEmail(customer), name: customerName(customer) },
+		);
+	}
+	for (let i = 0; i < PRODUCT_NAMES.length; i += 1) {
+		const createdAt = EPOCH - (300 - i * 11) * DAY_MS;
+		const object = { name: PRODUCT_NAMES[i] };
+		emit(
+			"product.created",
+			"product",
+			uuidFor(PRODUCT, i),
+			createdAt + 1,
+			object,
+		);
+		if (i % 2 === 1) {
+			emit(
+				"product.updated",
+				"product",
+				uuidFor(PRODUCT, i),
+				createdAt + 30 * DAY_MS,
+				object,
+				{ description: null },
+			);
+		}
+	}
+	for (let i = 0; i < PRICE_SPECS.length; i += 1) {
+		const object = {
+			product: uuidFor(PRODUCT, PRICE_SPECS[i].product),
+			unitAmount: PRICE_SPECS[i].amount,
+			currency: "KES",
+		};
+		const id = uuidFor(PRICE, i);
+		emit("price.created", "price", id, priceCreatedAt(i) + 1, object);
+		if (i === ARCHIVED_PRICE) {
+			emit("price.deleted", "price", id, PRICE_ARCHIVED_AT, object, {
+				active: true,
+			});
+		}
+	}
+	for (let i = 0; i < DISCOUNT_SPECS.length; i += 1) {
+		if (DISCOUNT_SPECS[i].deleted) continue;
+		emit(
+			"discount.created",
+			"discount",
+			uuidFor(DISCOUNT, i),
+			discountCreatedAt(i) + 1,
+			{ code: DISCOUNT_SPECS[i].code },
+		);
+	}
+	for (let s = 0; s < SUBSCRIPTIONS.length; s += 1) {
+		const sub = SUBSCRIPTIONS[s];
+		const id = uuidFor(SUBSCRIPTION, s);
+		const customer = uuidFor(CUSTOMER, sub.customer);
+		const initial =
+			sub.status === "TRIALING" || sub.status === "INCOMPLETE"
+				? sub.status
+				: "ACTIVE";
+		emit("subscription.created", "subscription", id, sub.createdAt + 1, {
+			status: initial,
+			customer,
+		});
+		const object = { status: sub.status, customer };
+		if (sub.status === "CANCELED") {
+			emit(
+				"subscription.canceled",
+				"subscription",
+				id,
+				canceledAt(sub),
+				object,
+				{
+					status: "ACTIVE",
+				},
+			);
+		} else if (sub.status === "PAUSED") {
+			emit("subscription.paused", "subscription", id, pausedAt(sub), object, {
+				status: "ACTIVE",
+			});
+		} else if (sub.status === "PAST_DUE" || sub.status === "UNPAID") {
+			emit(
+				"subscription.updated",
+				"subscription",
+				id,
+				subscriptionUpdatedAt(sub),
+				object,
+				{ status: sub.status === "UNPAID" ? "PAST_DUE" : "ACTIVE" },
+			);
+		} else if (s === CANCELING_SUBSCRIPTION) {
+			emit(
+				"subscription.updated",
+				"subscription",
+				id,
+				subscriptionUpdatedAt(sub),
+				{ ...object, cancelAtPeriodEnd: true },
+				{ cancelAtPeriodEnd: false },
+			);
+		}
+	}
+	for (let rank = 0; rank < INVOICES.length; rank += 1) {
+		const invoice = INVOICES[rank];
+		const id = uuidFor(INVOICE, rank);
+		const object = {
+			number: invoiceNumber(rank),
+			amountMinor: invoice.total,
+			currency: "KES",
+			customer: uuidFor(CUSTOMER, invoice.customer),
+		};
+		emit("invoice.created", "invoice", id, invoice.createdAt + 1, {
+			...object,
+			status: "DRAFT",
+		});
+		for (const at of invoice.failedAttempts) {
+			emit("invoice.payment_failed", "invoice", id, at + INTENT_COMPLETION_MS, {
+				...object,
+				status: "OPEN",
+			});
+		}
+		const closings: Array<[EventType, number | null, InvoiceStatus]> = [
+			["invoice.paid", invoice.paidAt, "PAID"],
+			["invoice.voided", invoice.voidedAt, "VOID"],
+			[
+				"invoice.marked_uncollectible",
+				invoice.uncollectibleAt,
+				"UNCOLLECTIBLE",
+			],
+		];
+		for (const [type, at, status] of closings) {
+			if (at !== null) {
+				emit(
+					type,
+					"invoice",
+					id,
+					at + 1,
+					{ ...object, status },
+					{ status: "OPEN" },
+				);
+			}
+		}
+	}
+	for (let i = 0; i < INTENTS.length; i += 1) {
+		const intent = INTENTS[i];
+		const id = uuidFor(PAYMENT_INTENT, i);
+		const object = {
+			amountMinor: intent.amount,
+			currency: "KES",
+			customer: uuidFor(CUSTOMER, intent.customer),
+			status: intent.status,
+		};
+		if (intent.status === "SUCCEEDED") {
+			emit(
+				"payment_intent.succeeded",
+				"payment_intent",
+				id,
+				intent.createdAt + INTENT_COMPLETION_MS,
+				object,
+				{ status: "PROCESSING" },
+			);
+			emit(
+				"transaction.succeeded",
+				"transaction",
+				uuidFor(TRANSACTION, i),
+				intent.createdAt + TRANSACTION_DELAY_MS + 1,
+				{ ...object, status: "COMPLETED", paymentIntent: id },
+			);
+		} else if (intent.status === "FAILED") {
+			emit(
+				"payment_intent.failed",
+				"payment_intent",
+				id,
+				intent.createdAt + 60_000,
+				object,
+				{ status: "PROCESSING" },
+			);
+		} else if (intent.status === "CANCELED") {
+			emit(
+				"payment_intent.canceled",
+				"payment_intent",
+				id,
+				intent.createdAt + INTENT_CANCEL_MS,
+				object,
+				{ status: "REQUIRES_ACTION" },
+			);
+		}
+	}
+	for (let rank = 0; rank < SESSIONS.length; rank += 1) {
+		const session = SESSIONS[rank];
+		const id = uuidFor(CHECKOUT_SESSION, rank);
+		const object = {
+			customer: uuidFor(CUSTOMER, session.customer),
+			amountMinor: sessionAmount(session),
+			currency: "KES",
+		};
+		emit(
+			"checkout_session.created",
+			"checkout_session",
+			id,
+			session.createdAt + 1,
+			{
+				...object,
+				status: "OPEN",
+			},
+		);
+		const intent = sessionPayment.get(rank);
+		if (session.status === "COMPLETE" && intent !== undefined) {
+			emit(
+				"checkout_session.completed",
+				"checkout_session",
+				id,
+				INTENTS[intent].createdAt + INTENT_COMPLETION_MS + 1,
+				{
+					...object,
+					status: "COMPLETE",
+					paymentIntent: uuidFor(PAYMENT_INTENT, intent),
+				},
+				{ status: "OPEN" },
+			);
+		} else if (session.status === "EXPIRED") {
+			emit(
+				"checkout_session.expired",
+				"checkout_session",
+				id,
+				session.createdAt + DAY_MS,
+				{ ...object, status: "EXPIRED" },
+				{ status: "OPEN" },
+			);
+		}
+	}
+	for (let r = 0; r < REFUNDS.length; r += 1) {
+		emit(
+			"refund.succeeded",
+			"refund",
+			uuidFor(REFUND, r),
+			REFUNDS[r].createdAt + 60_000,
+			{
+				amountMinor: REFUNDS[r].amount,
+				currency: "KES",
+				paymentIntent: uuidFor(PAYMENT_INTENT, REFUNDS[r].intent),
+			},
+		);
+	}
+	for (let i = 0; i < WEBHOOK_ENDPOINTS.length; i += 1) {
+		emit(
+			"webhook_endpoint.updated",
+			"webhook_endpoint",
+			uuidFor(WEBHOOK_ENDPOINT, i),
+			WEBHOOK_ENDPOINTS[i].updatedAt,
+			{ url: `https://hooks.acme.test/senly/${WEBHOOK_ENDPOINTS[i].path}` },
+			WEBHOOK_ENDPOINTS[i].active ? { description: null } : { isActive: true },
+		);
+	}
+	return plans.toSorted((a, b) => a.at - b.at);
+};
+
+type DeliveryStatus = "SUCCEEDED" | "FAILED" | "RETRYING" | "PENDING";
+
+/** Mostly first-try successes; a few exhaust their retries or are mid-retry, and the newest is still queued. */
+const deliveryStatus = (rank: number, total: number): DeliveryStatus => {
+	if (rank === total - 1) return "PENDING";
+	if (rank % 29 === 13) return "FAILED";
+	// Only recent deliveries can still be waiting on a retry.
+	if (rank === total - 3 || rank === total - 8) return "RETRYING";
+	return "SUCCEEDED";
+};
+
+const DELIVERY_ATTEMPTS: Record<DeliveryStatus, number> = {
+	SUCCEEDED: 1,
+	FAILED: 5,
+	RETRYING: 3,
+	PENDING: 0,
+};
+
+/** When the latest attempt ran, after the worker's backoff. */
+const LAST_ATTEMPT_AFTER_MS: Record<DeliveryStatus, number> = {
+	SUCCEEDED: 1_200,
+	FAILED: 8 * HOUR_MS,
+	RETRYING: 35 * 60_000,
+	PENDING: 0,
+};
+
+const DELIVERY_RESPONSES: Record<
+	DeliveryStatus,
+	{ code: number | null; body: string | null; error: string | null }
+> = {
+	SUCCEEDED: { code: 200, body: '{"received":true}', error: null },
+	FAILED: {
+		code: 502,
+		body: "Bad Gateway",
+		error: "upstream returned 502 after 30s",
+	},
+	RETRYING: {
+		code: 503,
+		body: "Service Unavailable",
+		error: "upstream returned 503",
+	},
+	PENDING: { code: null, body: null, error: null },
+};
+
+/** Events and their deliveries together, because each event's counters are derived from its delivery rows the way the SDK's webhook worker writes them. */
+const seedEventsAndDeliveries = async () => {
+	const events = planEvents();
+	const queued: Array<{ event: number; endpoint: number; createdAt: number }> =
+		[];
+	for (let e = 0; e < events.length; e += 1) {
+		const event = events[e];
+		for (let i = 0; i < WEBHOOK_ENDPOINTS.length; i += 1) {
+			const endpoint = WEBHOOK_ENDPOINTS[i];
+			if (
+				(endpoint.active || event.at < endpoint.updatedAt) &&
+				endpoint.events.includes(event.type) &&
+				event.at >= endpoint.createdAt
+			) {
+				queued.push({
+					event: e,
+					endpoint: i,
+					createdAt: event.at + 400 + i * 50,
+				});
+			}
+		}
+	}
+	queued.sort((a, b) => a.createdAt - b.createdAt);
+
+	const counters: Array<{
+		attempts: number;
+		successes: number;
+		lastAt: number | null;
+		lastStatus: "SUCCEEDED" | "FAILED" | null;
+	}> = events.map(() => ({
+		attempts: 0,
+		successes: 0,
+		lastAt: null,
+		lastStatus: null,
+	}));
+	const deliveries = queued.map((delivery, rank) => {
+		const status = deliveryStatus(rank, queued.length);
+		const attempts = DELIVERY_ATTEMPTS[status];
+		const attemptedAt = delivery.createdAt + LAST_ATTEMPT_AFTER_MS[status];
+		const counter = counters[delivery.event];
+		counter.attempts += attempts;
+		if (status === "SUCCEEDED") counter.successes += 1;
+		if (
+			attempts > 0 &&
+			(counter.lastAt === null || attemptedAt >= counter.lastAt)
+		) {
+			counter.lastAt = attemptedAt;
+			counter.lastStatus = status === "SUCCEEDED" ? "SUCCEEDED" : "FAILED";
+		}
+		return { ...delivery, status, attempts, attemptedAt };
+	});
+
+	const eventRows: unknown[][] = [];
+	for (let e = 0; e < events.length; e += 1) {
+		const event = events[e];
+		const counter = counters[e];
+		eventRows.push([
+			mintId(EVENT, e, event.at),
+			event.type,
 			JSON.stringify({
-				id: uuidFor(EVENT, i),
-				type: subject.type,
+				object: { id: event.objectId, type: event.objectType, ...event.object },
+				previousAttributes: event.previous,
+				livemode: false,
+			}),
+			event.objectType,
+			event.objectId,
+			API_VERSION,
+			`evt_idem_${e.toString().padStart(4, "0")}`,
+			counter.attempts,
+			counter.lastAt === null ? null : iso(counter.lastAt),
+			counter.lastStatus,
+			counter.successes,
+			counter.attempts - counter.successes,
+			`req_${(900_000 + e * 17).toString(36)}`,
+			iso(event.at),
+		]);
+	}
+	await insertRows(
+		"events",
+		[
+			"id",
+			"type",
+			"data",
+			"object_type",
+			"object_id",
+			"api_version",
+			"idempotency_key",
+			"delivery_count",
+			"last_delivered_at",
+			"last_delivery_status",
+			"successful_deliveries",
+			"failed_deliveries",
+			"request_id",
+			"created_at",
+		],
+		eventRows,
+	);
+
+	const deliveryRows: unknown[][] = [];
+	for (let rank = 0; rank < deliveries.length; rank += 1) {
+		const delivery = deliveries[rank];
+		const { status, createdAt, attemptedAt } = delivery;
+		const event = events[delivery.event];
+		const endpoint = WEBHOOK_ENDPOINTS[delivery.endpoint];
+		const eventId = uuidFor(EVENT, delivery.event);
+		const response = DELIVERY_RESPONSES[status];
+		deliveryRows.push([
+			mintId(WEBHOOK_DELIVERY, rank, createdAt),
+			uuidFor(WEBHOOK_ENDPOINT, delivery.endpoint),
+			eventId,
+			`https://hooks.acme.test/senly/${endpoint.path}`,
+			JSON.stringify({
+				id: eventId,
+				type: event.type,
 				apiVersion: API_VERSION,
 				data: {
-					object: subject.catalog
-						? { id: subject.objectId, type: subject.objectType }
-						: {
-								id: subject.objectId,
-								amountMinor: 25_000 + ((i * 37_500) % 1_175_000),
-								currency: "KES",
-							},
+					object:
+						endpoint.eventShape === "thin"
+							? { id: event.objectId, type: event.objectType }
+							: { id: event.objectId, type: event.objectType, ...event.object },
 				},
 			}),
 			JSON.stringify({
 				"content-type": "application/json",
-				"senly-signature": `t=${Math.floor(createdAt / 1_000)},v1=${(i * 7_919).toString(16)}`,
-				"idempotency-key": `evt_idem_${i.toString().padStart(4, "0")}`,
+				"senly-signature": `t=${Math.floor(createdAt / 1_000)},v1=${(rank * 7_919).toString(16)}`,
+				"idempotency-key": `evt_idem_${delivery.event.toString().padStart(4, "0")}`,
 			}),
-			succeeded ? 200 : failed ? 502 : null,
-			succeeded ? '{"received":true}' : failed ? "Bad Gateway" : null,
-			succeeded ? 90 + (i % 60) : failed ? 30_000 : null,
-			failed ? "upstream returned 502 after 30s" : null,
+			response.code,
+			response.body,
+			status === "SUCCEEDED"
+				? 90 + (rank % 60)
+				: status === "FAILED"
+					? 30_000
+					: status === "RETRYING"
+						? 10_000
+						: null,
+			response.error,
 			status,
-			attempts,
-			status === "RETRYING" ? iso(createdAt + 15 * 60_000) : null,
-			succeeded ? iso(attemptedAt) : null,
-			status === "RETRYING" ? "RETRY" : i % 17 === 0 ? "MANUAL" : "SYSTEM",
+			delivery.attempts,
+			status === "RETRYING" ? iso(attemptedAt + 2 * HOUR_MS) : null,
+			status === "SUCCEEDED" ? iso(attemptedAt) : null,
+			status === "RETRYING" ? "RETRY" : rank % 17 === 0 ? "MANUAL" : "SYSTEM",
 			iso(createdAt),
-			iso(createdAt + 2_000),
+			iso(attemptedAt),
 		]);
 	}
-	await insertRows("webhook_deliveries", columns, rows);
+	await insertRows(
+		"webhook_deliveries",
+		[
+			"id",
+			"endpoint_id",
+			"event_id",
+			"url",
+			"payload",
+			"headers",
+			"status_code",
+			"response_body",
+			"response_time_ms",
+			"error",
+			"status",
+			"attempts",
+			"next_retry_at",
+			"delivered_at",
+			"trigger",
+			"created_at",
+			"updated_at",
+		],
+		deliveryRows,
+	);
 };
 
 /** Truncates the fixture tables and writes the deterministic rows; the schema must already be applied. */
@@ -2461,11 +3604,21 @@ export const seed = async (client: Queryable): Promise<void> => {
 	await seedDiscountRedemptions();
 	await seedTransactions();
 	await seedRefunds();
+	await seedLedgerEntries();
 	// Endpoints first: `webhook_endpoint.updated` events name one.
 	await seedWebhookEndpoints();
-	await seedEvents();
-	await seedWebhookDeliveries();
-	await seedLedgerEntries();
+	await seedEventsAndDeliveries();
+
+	// Subscriptions and invoices charge the customer's default M-Pesa line.
+	for (const table of ["subscriptions", "invoices"]) {
+		await pool.query(
+			`update "${table}" set "payment_method_id" = "customers"."payment_method_id"::uuid
+			from "customers"
+			where "customers"."id" = "${table}"."customer_id" and "customers"."payment_method_id" is not null`,
+		);
+	}
+
+	await seedExtra({ pool, mintId, insertRows });
 
 	// The seed writes fixed ids, so move each sequence past them or Studio's next insert would collide.
 	for (const table of [
