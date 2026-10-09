@@ -29,15 +29,15 @@ export const SHOTS = {
 	),
 	database: shot(
 		"database",
-		"Senly Studio table explorer on the customers table: the public schema's tables with estimated row counts in a side panel, and the first 23 of 40 customer rows with id, payment method, phone, first and last name, email and metadata columns under Filters, Sort and Columns controls.",
+		"Senly Studio table explorer on the customers table: the public schema's tables with estimated row counts in a side panel, and the customer rows with id, payment method, phone, first and last name, email and metadata columns under Filters, Sort and Columns controls.",
 	),
 	sql: shot(
 		"sql",
-		"Senly Studio SQL console: a query joining customers to invoices in the editor, and its 17 result rows below with each customer's invoice count, amount paid, open balance and last invoice date.",
+		"Senly Studio SQL console: a query joining customers to invoices in the editor, and its result rows below with each customer's invoice count, amount paid, open balance and last invoice date.",
 	),
 	webhooks: shot(
 		"webhooks",
-		"Senly Studio webhook deliveries with live updates on: each delivery's event, endpoint, status (succeeded, sending, pending, retrying or failed), response code, attempts, duration and next retry, under status, endpoint and time filters.",
+		"Senly Studio webhook deliveries, live: each delivery's event, endpoint, status (succeeded, sending, pending, retrying or failed), response code, attempts, duration and next retry or delivery time, under status, endpoint and time filters.",
 	),
 	usage: shot(
 		"usage",
@@ -45,7 +45,7 @@ export const SHOTS = {
 	),
 	reference: shot(
 		"reference",
-		"Senly API Reference on Create a customer: 139 operations grouped by tag in a sidebar, the request body fields in the middle, and a cURL example above a sample 201 response on the right.",
+		"Senly API Reference on Create a customer: the API's operations grouped by tag in a sidebar, the request body fields in the middle, and a cURL example above a sample 201 response on the right.",
 	),
 } as const satisfies Record<string, Shot>;
 
