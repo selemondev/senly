@@ -205,7 +205,7 @@ const eventColumns = (
 		: [
 				{
 					id: "value",
-					header: property,
+					header: property.charAt(0).toUpperCase() + property.slice(1),
 					kind: "count",
 					priority: 1,
 					cell: (event) => {
