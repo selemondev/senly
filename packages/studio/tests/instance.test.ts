@@ -65,6 +65,36 @@ describe("resolveInstance", () => {
 		expect(resolved.instance.options.appName).toBe("named");
 	}, 30_000);
 
+	// Node has no TypeScript loader of its own, so each extension a billing file may use must go through jiti.
+	it.each([
+		[
+			"app.mts",
+			"export const senly: { handler: () => void } & Record<string, unknown> =",
+		],
+		[
+			"app.tsx",
+			"export const senly: { handler: () => void } & Record<string, unknown> =",
+		],
+		["app.js", "export const senly ="],
+		["app.mjs", "export const senly ="],
+	])(
+		"loads an instance from %s",
+		async (file, declaration) => {
+			const dir = await makeDir();
+			await writeFile(
+				join(dir, file),
+				`${declaration} { options: { appName: '${file}', database: {} }, handler: () => {} };\n`,
+			);
+			const resolved = await resolveInstance({
+				cwd: dir,
+				instancePath: `./${file}`,
+				env: {},
+			});
+			expect(resolved.instance.options.appName).toBe(file);
+		},
+		30_000,
+	);
+
 	it("rejects when the module exports no senly instance", async () => {
 		const dir = await makeDir();
 		const path = join(dir, "empty.ts");

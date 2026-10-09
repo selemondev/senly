@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["src/server/launch.ts", "src/runtime.ts", "package.json"],
+  "exclude": ["tests"],
+  // Published declarations must name @senly/core's published types, not its source and `@/core/*` aliases.
+  "compilerOptions": {
+    "customConditions": [],
+    "composite": false,
+    "incremental": true,
+    "declaration": true,
+    "declarationMap": false,
+    "emitDeclarationOnly": true,
+    "noEmitOnError": true,
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "tsBuildInfoFile": "./node_modules/.cache/ts/publish.tsbuildinfo"
+  }
+}

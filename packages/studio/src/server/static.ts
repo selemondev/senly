@@ -3,9 +3,9 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { extname, join, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { REFERENCE_APP_BASE } from "../lanes/reference/contract";
+import { studioPackageDir } from "./package-dir";
 
 export const REFERENCE_BUILD_COMMAND =
 	"bun run --cwd packages/studio/reference build:reference";
@@ -27,9 +27,9 @@ export type StaticAssets = {
 
 export type ReferenceAssets = StaticAssets;
 
-/** Resolved from this module, not the cwd, because the connector runs from the user's project. */
+/** Resolved from this package, not the cwd, because the connector runs from the user's project. */
 export const defaultReferenceRoot = (): string =>
-	resolve(fileURLToPath(new URL("../../reference/dist", import.meta.url)));
+	join(studioPackageDir(), "reference", "dist");
 
 const CONTENT_TYPES: Record<string, string> = {
 	".css": "text/css; charset=utf-8",

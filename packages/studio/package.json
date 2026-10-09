@@ -4,8 +4,14 @@
   "description": "Senly Studio local connector: boots the Senly SDK in studio mode and serves the developer dashboard API.",
   "license": "MIT",
   "bin": {
-    "studio": "./src/cli.ts"
+    "studio": "./dist/cli.js"
   },
+  "files": [
+    "dist",
+    "ui/dist",
+    "reference/dist",
+    "LICENSE"
+  ],
   "type": "module",
   "exports": {
     ".": {
@@ -28,14 +34,22 @@
     },
     "./package.json": "./package.json"
   },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
+    "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
     "lint": "oxlint .",
-    "build": "bun run build:ui",
+    "build": "bun run clean && bun run build:js && bun run build:types && bun run build:ui",
+    "build:js": "bun build ./src/cli.ts ./src/server/launch.ts ./src/runtime.ts --root ./src --outdir ./dist --target node --format esm --splitting --packages external",
+    "build:types": "tsc --project tsconfig.build.json",
     "dev:ui": "vite ui",
     "build:ui": "vite build ui",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json && tsc --noEmit --project tsconfig.tests.json && tsc --noEmit --project ui/tsconfig.json",
     "test": "vitest run --config ../../vitest.config.ts tests",
-    "test:e2e": "e2e run"
+    "test:e2e": "e2e run",
+    "pack:dry-run": "bun pm pack --dry-run",
+    "prepack": "bun run --cwd reference build && bun run build"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.3",
@@ -55,6 +69,7 @@
     "@tanstack/react-router": "^1.170.34",
     "@tanstack/react-table": "^9.2.4",
     "@tanstack/react-virtual": "^3.14.11",
+    "jiti": "^2.7.0",
     "lucide-react": "^1.44.0",
     "motion": "^13.2.0",
     "react": "^19.2.8",
@@ -74,5 +89,8 @@
     "vite": "^6.3.5",
     "vitest": "^4.1.11",
     "wrangler": "^4"
+  },
+  "engines": {
+    "node": ">=20.12"
   }
 }
