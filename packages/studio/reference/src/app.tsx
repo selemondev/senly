@@ -1,6 +1,13 @@
 import type { Document, HttpMethods } from "fumadocs-openapi";
 import { RootProvider } from "fumadocs-ui/provider/base";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+	type RefObject,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 
 import { FailureScreen, STUDIO_COMMAND } from "./components/failure-screen.tsx";
 import { RenderErrorBoundary } from "./components/render-error.tsx";
@@ -132,6 +139,15 @@ const VersionedReference = (props: {
 		navigate({ operationId: route.operationId, version: null });
 	}, [navigate, route.operationId]);
 
+	// The chosen link hides with the panel, so focus lands on the operation's heading once its route is live.
+	const titleRef = useRef<HTMLHeadingElement>(null);
+	const [titleFocusFor, setTitleFocusFor] = useState<string | null>(null);
+	useEffect(() => {
+		if (titleFocusFor === null || titleFocusFor !== route.operationId) return;
+		titleRef.current?.focus();
+		setTitleFocusFor(null);
+	}, [titleFocusFor, route.operationId]);
+
 	if (document.error !== null) {
 		return (
 			<FailureScreen
@@ -163,6 +179,7 @@ const VersionedReference = (props: {
 				groups={model.groups}
 				selectedOperationId={selected?.id ?? null}
 				version={route.version}
+				onChooseFromPanel={setTitleFocusFor}
 				controls={
 					<VersionSelect
 						versions={props.versions.versions}
@@ -198,6 +215,7 @@ const VersionedReference = (props: {
 						path={selected.path}
 						method={selected.method}
 						title={selected.title}
+						titleRef={titleRef}
 						// Remount per operation: Fumadocs keeps per-operation state internally.
 						key={`${version}:${selected.id}`}
 					/>
@@ -212,13 +230,20 @@ const OperationView = (props: {
 	path: string;
 	method: HttpMethods;
 	title: string;
+	titleRef: RefObject<HTMLHeadingElement | null>;
 }) => {
 	const contentRef = useStatusCodeTags();
 
 	return (
 		<article className="px-4 py-6 md:px-8" ref={contentRef}>
 			<header className="mb-6">
-				<h1 className="text-2xl font-semibold text-balance">{props.title}</h1>
+				<h1
+					ref={props.titleRef}
+					tabIndex={-1}
+					className="text-2xl font-semibold text-balance"
+				>
+					{props.title}
+				</h1>
 				<p className="mt-1 font-mono text-xs [overflow-wrap:anywhere] text-fd-muted-foreground">
 					<span className="uppercase">{props.method}</span> {props.path}
 				</p>
