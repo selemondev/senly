@@ -1,0 +1,24 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "strict": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "noEmit": true,
+    "types": ["node", "bun", "vite/client"],
+    // Resolves workspace packages to their TypeScript source, as the Studio UI's own tsconfig does;
+    // that source addresses @senly/core as `@/core/*`.
+    "customConditions": ["dev-source"],
+    "paths": {
+      "@senly/studio/runtime": ["../src/runtime.ts"],
+      "@/core/*": ["../../senly/src/*"]
+    }
+  },
+  "include": ["app", "reference", "src", "scripts", "vite.*.ts"]
+}
