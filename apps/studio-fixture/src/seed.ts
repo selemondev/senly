@@ -1,4 +1,4 @@
-import { applySchema, pool } from "./database";
+import { applySchema, pool as fixturePool, type Queryable } from "./database";
 
 // Deterministic: a fixed clock, a fixed PRNG seed and index-derived UUIDs; re-running truncates first, so rows are identical every run.
 
@@ -7,7 +7,7 @@ const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 const API_VERSION = "2026-08-27";
 
-/** mulberry32, seeded once for the whole run. */
+/** mulberry32, reseeded at the start of every `seed()` call. */
 const createRandom = (seed: number) => {
 	let state = seed >>> 0;
 	return () => {
@@ -19,7 +19,11 @@ const createRandom = (seed: number) => {
 	};
 };
 
-const random = createRandom(0x5e_41_79);
+const RANDOM_SEED = 0x5e_41_79;
+
+// Bound per `seed()` call so the row builders below need not thread the client and PRNG through.
+let random: () => number;
+let pool: Queryable;
 
 /** `family` tags the table and `index` the row, so a foreign key is recomputed from the row's position instead of threaded through. */
 const uuidFor = (family: number, index: number) =>
@@ -59,7 +63,7 @@ const USAGE_EVENT = 23;
 const iso = (ms: number) => new Date(ms).toISOString();
 
 /** Tables this script owns, in dependency order. */
-const SEEDED_TABLES = [
+export const SEEDED_TABLES = [
 	"customers",
 	"products",
 	"meters",
@@ -2324,13 +2328,10 @@ const seedWebhookDeliveries = async () => {
 	await insertRows("webhook_deliveries", columns, rows);
 };
 
-const main = async () => {
-	const created = await applySchema();
-	console.log(
-		created
-			? "schema: applied packages/senly/tests/support/schema.pg.sql"
-			: "schema: already present, reusing the existing database",
-	);
+/** Truncates the fixture tables and writes the deterministic rows; the schema must already be applied. */
+export const seed = async (client: Queryable): Promise<void> => {
+	pool = client;
+	random = createRandom(RANDOM_SEED);
 
 	const targets: string[] = [];
 	for (const table of SEEDED_TABLES) {
@@ -2371,17 +2372,26 @@ const main = async () => {
 
 	// Studio's table list reads `pg_class.reltuples`, which stays -1 until the planner has seen the table.
 	await pool.query("analyze");
+};
+
+if (import.meta.main) {
+	const created = await applySchema(fixturePool);
+	console.log(
+		created
+			? "schema: applied packages/senly/tests/support/schema.pg.sql"
+			: "schema: already present, reusing the existing database",
+	);
+
+	await seed(fixturePool);
 
 	console.log("\nseeded rows");
 	for (const table of SEEDED_TABLES) {
-		const counted = await pool.query<{ total: number }>(
+		const counted = await fixturePool.query<{ total: number }>(
 			`select count(*)::int as total from "${table}"`,
 		);
 		const total = counted.rows[0]?.total ?? 0;
 		console.log(`  ${table.padEnd(28)}${total.toString().padStart(5)}`);
 	}
 
-	await pool.end();
-};
-
-await main();
+	await fixturePool.end();
+}
