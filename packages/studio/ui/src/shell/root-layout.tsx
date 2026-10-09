@@ -746,7 +746,9 @@ const ConnectedShell = ({
 						<Button variant="outline" onClick={() => setPaletteOpen(true)}>
 							<Search size={14} aria-hidden="true" data-icon="inline-start" />
 							<span>Search actions</span>
-							<Kbd>{formatForDisplay(PALETTE_HOTKEY)}</Kbd>
+							<Kbd className="studio-shortcut">
+								{formatForDisplay(PALETTE_HOTKEY)}
+							</Kbd>
 						</Button>
 					</header>
 					<main
