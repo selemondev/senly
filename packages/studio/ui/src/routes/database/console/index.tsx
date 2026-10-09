@@ -321,7 +321,7 @@ export const SqlConsolePage = (): ReactElement => {
 							variant="outline"
 							onClick={cancel}
 							aria-busy="true"
-							title="Stop this run on the connector · Esc"
+							title="Stop this run · Esc"
 						>
 							<span
 								className="sql-console__spinner"

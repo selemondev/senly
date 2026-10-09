@@ -514,7 +514,7 @@ body {
 .studio-theme-card__label {
 	color: var(--senly-color-muted-foreground);
 	font-size: var(--senly-text-sm);
-	font-family: var(--senly-font-mono);
+	font-family: var(--senly-font-sans);
 }
 
 .studio-theme-card__rail {

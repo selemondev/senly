@@ -121,9 +121,12 @@ const CUSTOMER_COLUMNS: ReadonlyArray<DomainColumn<CustomerListRow>> = [
 		kind: "id",
 		priority: 3,
 		className: "domain-cell--muted",
-		cell: (customer) => (
-			<span translate="no">{orDash(customer.externalId)}</span>
-		),
+		cell: (customer) =>
+			customer.externalId === null || customer.externalId === "" ? (
+				<span className="domain-cell__empty">—</span>
+			) : (
+				<span translate="no">{customer.externalId}</span>
+			),
 	},
 	{
 		id: "created",
