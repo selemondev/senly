@@ -1,5 +1,8 @@
 import type { ReactNode } from "react";
 
+import { SAVED_QUERIES } from "@/components/studio/fixture";
+import type { SavedQuery } from "@/components/studio/types";
+
 import { cn } from "./kit/cn";
 
 const ICONS = {
@@ -11,6 +14,7 @@ const ICONS = {
 	plus: "M8 3.5v9M3.5 8h9",
 	prev: "M9.5 4.5 6 8l3.5 3.5",
 	next: "M6.5 4.5 10 8l-3.5 3.5",
+	download: "M8 2.5v7.5M4.75 7 8 10.25 11.25 7M3 13.5h10",
 } as const;
 
 function Icon({
@@ -441,6 +445,118 @@ export function UsageScreen() {
 					</Control>
 				</span>
 			</div>
+		</StudioWindow>
+	);
+}
+
+const SQL_KEYWORDS = {
+	select: true,
+	as: true,
+	count: true,
+	sum: true,
+	from: true,
+	join: true,
+	on: true,
+	where: true,
+	group: true,
+	order: true,
+	by: true,
+	desc: true,
+} as const satisfies Record<string, true>;
+
+function savedQuery(id: string): SavedQuery {
+	const query = SAVED_QUERIES.find((candidate) => candidate.id === id);
+	if (!query) throw new Error(`Unknown saved query: ${id}`);
+	return query;
+}
+
+const QUERY = savedQuery("open-invoices-by-customer");
+const SQL_LINES = QUERY.sql.split("\n");
+
+function SqlLine({ line }: { line: string }) {
+	return line.split(/('[^']*'|\w+)/).map((part, index) => {
+		if (Object.hasOwn(SQL_KEYWORDS, part)) {
+			return (
+				<span key={index} className="font-medium text-fd-foreground">
+					{part}
+				</span>
+			);
+		}
+		if (part.startsWith("'")) {
+			return (
+				<span
+					key={index}
+					className="text-[var(--senly-color-success-subtle-foreground)]"
+				>
+					{part}
+				</span>
+			);
+		}
+		return /\w/.test(part) ? (
+			<span key={index} className="text-fd-foreground/75">
+				{part}
+			</span>
+		) : (
+			<span key={index} className="text-fd-muted-foreground">
+				{part}
+			</span>
+		);
+	});
+}
+
+const RESULT_COLUMNS = QUERY.columns.map((column, index) =>
+	index === 0
+		? { label: column.name, className: "flex-[1.4]" }
+		: { label: column.name, className: "flex-1 text-right", mono: true },
+);
+
+export function SqlScreen() {
+	return (
+		<StudioWindow>
+			<PageHeader title="SQL console">
+				<Control show="hidden @min-[26rem]:inline-flex">History</Control>
+				<Control>Saved</Control>
+				<Control primary>
+					<Icon name="play" />
+					Run
+				</Control>
+			</PageHeader>
+			<div className="flex items-center gap-2 px-3 pb-2 text-[10.5px]">
+				<Muted>Saved query</Muted>
+				<Select label={QUERY.label} />
+			</div>
+			<div className="mx-3 flex rounded-lg border border-fd-border bg-fd-muted/40 py-2 font-mono text-[10.5px] leading-4">
+				<span
+					aria-hidden="true"
+					className="w-7 shrink-0 pr-2 text-right text-fd-muted-foreground/60 select-none"
+				>
+					{SQL_LINES.map((_, index) => (
+						<span key={index} className="block">
+							{index + 1}
+						</span>
+					))}
+				</span>
+				<code className="min-w-0 overflow-hidden whitespace-pre">
+					{SQL_LINES.map((line) => (
+						<span key={line} className="block truncate">
+							<SqlLine line={line} />
+						</span>
+					))}
+				</code>
+			</div>
+			<div className="flex h-10 items-center gap-2 px-3 text-[10.5px]">
+				<Muted>{QUERY.rows.length} rows</Muted>
+				<span className="ml-auto flex items-center gap-1.5">
+					<Control>
+						<Icon name="download" />
+						Export
+					</Control>
+					<span className="hidden font-mono text-[10px] text-fd-muted-foreground @min-[22rem]:inline">
+						{QUERY.durationMs}ms
+					</span>
+				</span>
+			</div>
+			<Table columns={RESULT_COLUMNS} rows={QUERY.rows} />
 		</StudioWindow>
 	);
 }

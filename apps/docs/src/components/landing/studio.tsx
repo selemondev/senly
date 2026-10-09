@@ -8,6 +8,7 @@ import { Showcase, type ShowcaseView } from "./kit/showcase";
 import {
 	EventsScreen,
 	PaletteScreen,
+	SqlScreen,
 	UsageScreen,
 	WebhooksScreen,
 } from "./studio-screens";
@@ -60,6 +61,20 @@ const VIEWS: readonly (Omit<ShowcaseView, "render"> & {
 		Screen: UsageScreen,
 	},
 	{
+		id: "sql",
+		label: "SQL console",
+		description:
+			"The billing tables, open to plain SQL, with the plan behind every result.",
+		items: [
+			"Run saved queries",
+			"Read the query plan",
+			"Export CSV or JSON",
+			"Browse every table",
+		],
+		alt: "Senly Studio SQL console: the saved query Open invoices by customer joining invoices to customers, and its results with each customer's open invoice count and amount due in KES, with Run, Saved and Export buttons.",
+		Screen: SqlScreen,
+	},
+	{
 		id: "palette",
 		label: "Command palette",
 		description: "Get anywhere in Studio without leaving the keyboard.",
@@ -86,7 +101,25 @@ export function Studio() {
 			label="Studio"
 			title="Your billing, at a glance."
 			lede="One command opens every customer, invoice and event in your browser. Nothing to deploy."
-			actionSlot={<CommandChip command={COMMAND} />}
+			actionSlot={
+				<div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+					<CommandChip command={COMMAND} />
+					<a
+						href="/studio"
+						className="group -my-1 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-fd-foreground underline-offset-4 hover:underline focus-visible:underline"
+					>
+						Explore Studio
+						<svg
+							aria-hidden="true"
+							viewBox="0 0 8 8"
+							className="size-2 text-fd-muted-foreground transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none"
+							fill="currentColor"
+						>
+							<path d="M1.5 0.75v6.5L7 4z" />
+						</svg>
+					</a>
+				</div>
+			}
 			compose={(header) => (
 				<Showcase
 					header={header}
