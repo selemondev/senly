@@ -1521,11 +1521,11 @@
 	transition-property: background-color;
 }
 
-/* A brand edge vanishes on the brand fill, so a hairline in the check colour marks focus inside it. */
+/* A brand edge vanishes on the brand fill, so focus grows the box by a 2px ring in the same colour. */
 :where(.senly-checkout__check > input:checked:focus-visible) {
-	box-shadow:
-		inset 0 0 0 1px var(--senly-color-ring, #c94600),
-		inset 0 0 0 3px var(--senly-color-primary-foreground, #ffffff);
+	box-shadow: none;
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: 0;
 }
 
 /* Success */
