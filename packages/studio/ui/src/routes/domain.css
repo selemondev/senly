@@ -1394,9 +1394,22 @@
 }
 
 .meter-usage__stat-label {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
 	font-size: var(--senly-text-sm);
 	line-height: var(--senly-leading-sm);
 	color: var(--senly-color-muted-foreground);
+}
+
+/* Keys the headline figure to the bars; shape matches the chart tooltip swatch. */
+.meter-usage__swatch {
+	flex-shrink: 0;
+	width: 8px;
+	height: 8px;
+	border-radius: 2px;
+	background-color: var(--senly-color-brand);
 }
 
 .meter-usage__stat-value {
@@ -1426,6 +1439,15 @@
 
 .meter-usage__placeholder {
 	width: 100%;
+}
+
+/* The hovered bar mixes toward the text colour: darker on light, lighter on dark, so it stands out in both. */
+.meter-usage__chart {
+	--meter-usage-active: color-mix(
+		in srgb,
+		var(--senly-color-brand) 70%,
+		var(--senly-color-foreground)
+	);
 }
 
 .meter-usage__chart .recharts-surface:focus,
