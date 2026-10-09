@@ -1,7 +1,7 @@
 "use client";
 
 import { type Shot, SHOTS } from "@/components/studio/shots";
-import { ShotImage, StudioWindow } from "@/components/studio/window";
+import { ArrowLink, ShotImage, StudioWindow } from "@/components/studio/window";
 
 import { CommandChip } from "./kit/client";
 import { Section } from "./kit/section";
@@ -101,25 +101,14 @@ export function Studio() {
 			id="studio"
 			wide
 			label="Studio"
-			title="Open your app's customers, webhooks and SQL"
+			title="Every customer, webhook delivery and SQL query"
 			lede="Senly Studio opens a Senly app's customers and invoices, streams new events, retries failed webhook deliveries and runs SQL."
 			actionSlot={
 				<div className="flex flex-wrap items-center gap-x-6 gap-y-2">
 					<CommandChip command={COMMAND} />
-					<a
-						href="/studio"
-						className="group -my-1 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-fd-foreground underline-offset-4 hover:underline focus-visible:underline"
-					>
+					<ArrowLink href="/studio" className="-my-1">
 						Explore Studio
-						<svg
-							aria-hidden="true"
-							viewBox="0 0 8 8"
-							className="size-2 text-fd-muted-foreground transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none"
-							fill="currentColor"
-						>
-							<path d="M1.5 0.75v6.5L7 4z" />
-						</svg>
-					</a>
+					</ArrowLink>
 				</div>
 			}
 			compose={(header) => (

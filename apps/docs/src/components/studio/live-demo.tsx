@@ -262,7 +262,7 @@ export function LiveDemo() {
 			</p>
 
 			<figcaption className="flex flex-col items-center gap-x-6 gap-y-1 text-center text-sm text-fd-muted-foreground sm:flex-row sm:justify-between sm:text-left">
-				<span>
+				<span className="text-pretty">
 					Live demo on sample data. Edits last until every demo tab is closed,
 					and no webhook is sent.
 				</span>

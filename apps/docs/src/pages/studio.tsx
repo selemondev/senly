@@ -30,25 +30,27 @@ export default function StudioPage() {
 			<meta property="og:description" content={DESCRIPTION} />
 			<ScrollbarWidth />
 			<StudioHero />
-			<FeatureSection
-				id="records"
-				label="Customers and tables"
-				title="Each customer, down to its database row."
-				lede="A customer's page lists subscriptions, invoices and payment intents, and links to the customer's database row."
-				points={[
-					"Searches customers by name, email or phone, and shows each one's subscription and total paid.",
-					"Opens a customer's row in the table explorer, filtered by its id.",
-					"Filters, sorts and counts the rows of any table, and lists its indexes and foreign keys.",
-				]}
-				shots={[
-					{ shot: SHOTS.database, title: "Tables" },
-					{ shot: SHOTS.customers, title: "Customers" },
-				]}
-				link={{
-					label: "Open Customers in the live Studio",
-					href: demoRoute("/customers"),
-				}}
-			/>
+			<Band tone="inverse" notch="both">
+				<FeatureSection
+					id="records"
+					label="Customers and tables"
+					title="Each customer, down to its database row."
+					lede="A customer's page lists subscriptions, invoices and payment intents, and links to the customer's database row."
+					points={[
+						"Searches customers by name, email or phone, and shows each one's subscription and total paid.",
+						"Opens a customer's row in the table explorer, filtered by its id.",
+						"Filters, sorts and counts the rows of any table, and lists its indexes and foreign keys.",
+					]}
+					shots={[
+						{ shot: SHOTS.database, title: "Tables" },
+						{ shot: SHOTS.customers, title: "Customers" },
+					]}
+					link={{
+						label: "Open Customers in the live Studio",
+						href: demoRoute("/customers"),
+					}}
+				/>
+			</Band>
 			<FeatureSection
 				id="webhooks"
 				label="Webhooks"
