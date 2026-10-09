@@ -1,4 +1,4 @@
-import { siDeno, siExpress, siNextdotjs, siTanstack } from "simple-icons";
+import { siExpress, siNextdotjs, siTanstack } from "simple-icons";
 
 import elysiaSvg from "../../../public/logos/elysia.svg?raw";
 import nitroSvg from "../../../public/logos/nitro.svg?raw";
@@ -111,11 +111,6 @@ const GROUPS: FrameworkGroup[] = [
 				id: "bun",
 				name: "Bun",
 				mark: iconifyMark("bun"),
-			},
-			{
-				id: "deno",
-				name: "Deno",
-				mark: simpleIcon(siDeno),
 			},
 		],
 	},
