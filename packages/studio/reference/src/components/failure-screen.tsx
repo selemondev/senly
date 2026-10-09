@@ -1,9 +1,10 @@
+import { buttonVariants } from "fumadocs-ui/components/ui/button";
 import type { ReactNode } from "react";
 
 import { ConnectorError } from "../lib/connector.ts";
 import { StateScreen } from "./state-screen.tsx";
 
-const PAIR_COMMAND = "bunx @senly/studio ./src/senly.ts";
+export const STUDIO_COMMAND = "bunx @senly/studio ./src/senly.ts";
 
 /** Maps each connector failure to the step the reader must take to recover. */
 export const FailureScreen = (props: {
@@ -14,7 +15,7 @@ export const FailureScreen = (props: {
 	if (!(props.error instanceof ConnectorError)) {
 		return (
 			<StateScreen
-				title="Something went wrong"
+				title="The API reference failed to load"
 				tone="error"
 				detail={
 					props.error instanceof Error
@@ -22,7 +23,7 @@ export const FailureScreen = (props: {
 						: String(props.error)
 				}
 			>
-				<p>The reference could not finish loading.</p>
+				<p>Reload the page to try again.</p>
 			</StateScreen>
 		);
 	}
@@ -32,16 +33,16 @@ export const FailureScreen = (props: {
 	if (failure.kind === "unreachable") {
 		return (
 			<StateScreen
-				title="Senly Studio connector unreachable"
+				title="Senly Studio is not running"
 				tone="warning"
 				detail={failure.detail}
 			>
 				<p>
-					Nothing answered on the paired loopback port. Start the connector next
-					to your Senly instance and re-open the URL it prints:
+					Run Senly Studio in your Senly project, then open the API reference
+					link it prints:
 				</p>
-				<pre className="rounded-lg bg-fd-muted p-3 font-mono text-xs">
-					{PAIR_COMMAND}
+				<pre className="overflow-x-auto rounded-lg bg-fd-muted p-3 font-mono text-xs">
+					{STUDIO_COMMAND}
 				</pre>
 			</StateScreen>
 		);
@@ -50,16 +51,13 @@ export const FailureScreen = (props: {
 	if (failure.kind === "unauthorized") {
 		return (
 			<StateScreen
-				title="Studio token rejected"
+				title="This link is from an earlier Studio run"
 				tone="warning"
-				action={
-					<Action onClick={props.onForgetToken}>Forget this token</Action>
-				}
+				action={<Action onClick={props.onForgetToken}>Forget this link</Action>}
 			>
 				<p>
-					The connector mints a new token every run, so a token from an earlier
-					run is refused. Re-open the <code>Dev UI pairing</code> URL the
-					current connector printed, then reload.
+					Senly Studio prints a new API reference link each time it starts, and
+					older links stop working. Open the link from the run that is open now.
 				</p>
 			</StateScreen>
 		);
@@ -68,7 +66,7 @@ export const FailureScreen = (props: {
 	if (failure.kind === "invalid-version") {
 		return (
 			<StateScreen
-				title="Unknown api version"
+				title="Unknown API version"
 				tone="warning"
 				action={
 					props.onOpenCurrent === undefined ? undefined : (
@@ -79,11 +77,13 @@ export const FailureScreen = (props: {
 				}
 			>
 				<p>
-					The schema registry does not know{" "}
-					<code>
-						{failure.version === "" ? "that version" : failure.version}
-					</code>
-					, so no document can be generated for it.
+					{failure.version === "" ? (
+						"This instance has no API version with that name."
+					) : (
+						<>
+							This instance has no API version <code>{failure.version}</code>.
+						</>
+					)}
 				</p>
 			</StateScreen>
 		);
@@ -97,9 +97,9 @@ export const FailureScreen = (props: {
 				detail={failure.detail}
 			>
 				<p>
-					The connector answered, but the document does not match the shape this
-					reference reads. The instance and the reference are probably built
-					from different revisions.
+					The OpenAPI document does not match the shape this reference reads.
+					Senly and Senly Studio are probably on different releases; update both
+					to the same one.
 				</p>
 			</StateScreen>
 		);
@@ -107,11 +107,11 @@ export const FailureScreen = (props: {
 
 	return (
 		<StateScreen
-			title={`Connector answered ${failure.status}`}
+			title={`The API reference failed to load (HTTP ${failure.status})`}
 			tone="error"
 			detail={failure.detail}
 		>
-			<p>The reference lane rejected the request.</p>
+			<p>Reload the page to try again.</p>
 		</StateScreen>
 	);
 };
@@ -120,7 +120,7 @@ const Action = (props: { onClick: () => void; children: ReactNode }) => (
 	<button
 		type="button"
 		onClick={props.onClick}
-		className="rounded-md bg-fd-primary px-3 py-1.5 text-sm font-medium text-fd-primary-foreground"
+		className={`${buttonVariants({ variant: "primary" })} px-3 py-1.5`}
 	>
 		{props.children}
 	</button>
