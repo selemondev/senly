@@ -8,6 +8,7 @@ import {
 	type PointerEvent,
 } from "react";
 
+import { AutopilotCursor } from "@/components/landing/kit/autopilot-cursor";
 import { cn } from "@/components/landing/kit/cn";
 import { usePlayback } from "@/components/landing/kit/use-playback";
 
@@ -221,7 +222,7 @@ export function ReferenceDemo() {
 							transform: "scale(var(--frame-scale))",
 						}}
 						className={cn(
-							"absolute top-0 left-0 origin-top-left border-0 bg-fd-background transition-opacity duration-500 ease-out",
+							"absolute top-0 left-0 origin-top-left border-0 bg-fd-background transition-opacity duration-300 ease-out motion-reduce:transition-none",
 							ready ? "opacity-100" : "opacity-0",
 						)}
 					/>
@@ -229,21 +230,9 @@ export function ReferenceDemo() {
 				<div
 					ref={cursorRef}
 					aria-hidden="true"
-					data-visible={playing ? "" : undefined}
-					className="pointer-events-none absolute top-0 left-0 z-10 opacity-0 transition-[transform,opacity] duration-[650ms,200ms] ease-[cubic-bezier(0.4,0,0.2,1),ease-out] data-visible:opacity-100 [&[data-press]_svg]:scale-85"
+					className="pointer-events-none absolute top-0 left-0 z-10 opacity-0 transition-opacity duration-150 ease-out data-visible:opacity-100 data-visible:duration-300"
 				>
-					<svg
-						viewBox="0 0 20 20"
-						className="size-5 drop-shadow-[0_1px_1px_rgb(0_0_0/0.25)] transition-[scale] duration-140 ease-out"
-					>
-						<path
-							d="M4 2.5v13.2l3.4-3.1 2.3 5.1 2.2-1-2.3-5h4.6z"
-							fill="var(--color-fd-foreground)"
-							stroke="var(--color-fd-background)"
-							strokeWidth="1.2"
-							strokeLinejoin="round"
-						/>
-					</svg>
+					<AutopilotCursor />
 				</div>
 			</div>
 		</StudioWindow>
