@@ -1,7 +1,7 @@
 export const UI_HERO = {
 	label: "Senly UI",
-	title: "Every billing screen an app needs",
-	titleLines: ["Every billing screen", "an app needs"] as const,
+	title: "Every billing screen your application needs",
+	titleLines: ["Every billing screen", "your application needs"] as const,
 	lede: "The components cover checkout, pricing, the customer portal, invoices and usage.",
 };
 
