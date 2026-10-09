@@ -127,6 +127,9 @@ const SAME_ORIGIN_REFERENCE_URL =
 		? undefined
 		: import.meta.env.VITE_STUDIO_REFERENCE_URL;
 
+// The in-browser demo has no connector to re-read or re-pair, and forgetting its pairing strands the visitor.
+const CONNECTOR_CONTROLS = import.meta.env.VITE_STUDIO_DEMO !== "1";
+
 /** Drives the icon from the whole row's hover and focus, since the icon's own hover fires only on the 15px glyph. */
 const NavRow = ({
 	item,
@@ -165,7 +168,8 @@ const NavRow = ({
 				<a href={externalHref} />
 			);
 	} else if (to !== undefined) {
-		link = <Link to={to} />;
+		// The Link sets aria-current itself on a prefix match, which would mark Tables current on the SQL console too.
+		link = <Link to={to} activeOptions={{ exact: true }} />;
 	}
 
 	return (
@@ -395,33 +399,37 @@ const SettingsMenu = ({
 					</div>
 				</dl>
 
-				<Separator />
+				{CONNECTOR_CONTROLS ? (
+					<>
+						<Separator />
 
-				<SettingRow
-					label="Connection status"
-					description="Re-read the connector handshake"
-					control={
-						<Button variant="outline" size="xs" onClick={onRefresh}>
-							Refresh
-						</Button>
-					}
-				/>
-				<SettingRow
-					label="Pairing"
-					description="Drop this token and disconnect"
-					control={
-						<Button
-							variant="outline"
-							size="xs"
-							onClick={() => {
-								setOpen(false);
-								onUnpair();
-							}}
-						>
-							Forget
-						</Button>
-					}
-				/>
+						<SettingRow
+							label="Connection status"
+							description="Re-read the connector handshake"
+							control={
+								<Button variant="outline" size="xs" onClick={onRefresh}>
+									Refresh
+								</Button>
+							}
+						/>
+						<SettingRow
+							label="Pairing"
+							description="Drop this token and disconnect"
+							control={
+								<Button
+									variant="outline"
+									size="xs"
+									onClick={() => {
+										setOpen(false);
+										onUnpair();
+									}}
+								>
+									Forget
+								</Button>
+							}
+						/>
+					</>
+				) : null}
 			</PopoverContent>
 		</Popover>
 	);
@@ -526,30 +534,35 @@ const ConnectedShell = ({
 				keywords: ["dark", "light", "appearance"],
 				run: onToggleTheme,
 			},
-			{
-				id: "connector.refresh",
-				label: "Refresh connector status",
-				group: "Studio",
-				keywords: ["reload", "handshake"],
-				run: () => {
-					void refetch();
-				},
-			},
-			{
-				id: "connector.unpair",
-				label: "Forget pairing…",
-				group: "Studio",
-				keywords: ["token", "re-pair", "sign out"],
-				run: () => {
-					const focused = document.activeElement;
-					unpairReturn.current =
-						focused instanceof HTMLElement && focused !== document.body
-							? focused
-							: null;
-					setConfirmingUnpair(true);
-				},
-			},
 		];
+
+		if (CONNECTOR_CONTROLS) {
+			list.push(
+				{
+					id: "connector.refresh",
+					label: "Refresh connector status",
+					group: "Studio",
+					keywords: ["reload", "handshake"],
+					run: () => {
+						void refetch();
+					},
+				},
+				{
+					id: "connector.unpair",
+					label: "Forget pairing…",
+					group: "Studio",
+					keywords: ["token", "re-pair", "sign out"],
+					run: () => {
+						const focused = document.activeElement;
+						unpairReturn.current =
+							focused instanceof HTMLElement && focused !== document.body
+								? focused
+								: null;
+						setConfirmingUnpair(true);
+					},
+				},
+			);
+		}
 
 		for (const item of routableNavItems()) {
 			const { to, goKey } = item;
