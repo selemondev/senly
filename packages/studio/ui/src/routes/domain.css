@@ -41,6 +41,12 @@
 	gap: 10px 16px;
 }
 
+/* Without a primary action the empty third track still takes a gap, which would inset the tools from the table's edge. */
+.domain-list__head:not(:has(> .domain-list__primary)) {
+	grid-template-columns: auto minmax(0, 1fr);
+	grid-template-areas: "heading tools";
+}
+
 .domain-list__heading {
 	grid-area: heading;
 	display: flex;
@@ -68,6 +74,13 @@
 		grid-template-areas:
 			"heading primary"
 			"tools tools";
+	}
+
+	.domain-list__head:not(:has(> .domain-list__primary)) {
+		grid-template-columns: minmax(0, 1fr);
+		grid-template-areas:
+			"heading"
+			"tools";
 	}
 
 	.domain-list__head .domain-list__tools {
@@ -1348,6 +1361,13 @@
 .domain-cell--mono {
 	font-family: var(--senly-font-mono);
 	font-size: var(--senly-text-sm);
+}
+
+/* An empty value in a mono column: the sans dash matches every other column's "—". */
+.domain-cell__empty {
+	color: var(--senly-color-muted-foreground);
+	font-family: var(--senly-font-sans);
+	font-size: var(--senly-text-base);
 }
 
 .domain-cell--time {
