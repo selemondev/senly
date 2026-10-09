@@ -24,7 +24,7 @@ export function Section({
 			id={id}
 			data-playback-scope=""
 			aria-labelledby={`${id}-title`}
-			className="scroll-mt-16 py-12 md:py-24"
+			className="py-12 md:py-24"
 		>
 			<div
 				className={cn(
