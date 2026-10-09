@@ -212,7 +212,7 @@ export function LiveDemo() {
 										/>
 									</div>
 									<p className="text-xs text-pretty text-fd-muted-foreground">
-										Loading the sample database in the browser.
+										Loading the sample billing database in the browser.
 									</p>
 								</div>
 							</div>
@@ -261,7 +261,8 @@ export function LiveDemo() {
 
 			<figcaption className="flex flex-col items-center gap-x-6 gap-y-1 text-center text-sm text-fd-muted-foreground sm:flex-row sm:justify-between sm:text-left">
 				<span>
-					Live demo with sample data. Changes reset when the page reloads.
+					Live demo on sample data. Edits reset on reload, and no webhook is
+					sent.
 				</span>
 				<ArrowLink href={DEMO_APP_URL} className="shrink-0">
 					Open full screen
