@@ -204,7 +204,13 @@ const demoFetch = async (
 						},
 						cancel: drop,
 					});
-			resolve(new Response(responseBody, { status: message.status, headers }));
+			const response = new Response(responseBody, {
+				status: message.status,
+				headers,
+			});
+			// A constructed Response has an empty url, and the Reference prints the url under each result.
+			Object.defineProperty(response, "url", { value: request.url });
+			resolve(response);
 			// An open event stream is the page idling, not loading.
 			if (headers.get("content-type")?.startsWith("text/event-stream"))
 				uncount();
