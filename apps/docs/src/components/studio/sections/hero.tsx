@@ -45,7 +45,8 @@ export function StudioHero() {
 				</div>
 			</div>
 
-			<div className="mx-auto max-w-6xl px-4 sm:px-6">
+			{/* px-4 undoes the section's -mx-4, so the demo shares the max-w-7xl edges of the sections below. */}
+			<div className="mx-auto max-w-[82rem] px-4">
 				<LiveDemo />
 			</div>
 		</section>
