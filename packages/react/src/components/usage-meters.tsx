@@ -6,6 +6,13 @@ import type { ReactNode } from "react";
 import { useId } from "react";
 
 import { AnimatedNumber } from "./animated-number";
+import {
+	type UsageTone,
+	usagePercent,
+	usageRatio,
+	usageTone,
+	WARNING_RATIO,
+} from "./internal/usage";
 
 export type UsageMeter = {
 	id: string;
@@ -28,25 +35,10 @@ export type UsageMetersProps = {
 	className?: string;
 };
 
-type MeterTone = "default" | "warning" | "critical" | "unlimited";
-
-const WARNING_RATIO = 0.8;
+type MeterTone = UsageTone | "unlimited";
 
 const defaultNumberFormat = new Intl.NumberFormat();
 const defaultFormatNumber = (n: number) => defaultNumberFormat.format(n);
-
-function usageRatio(meter: UsageMeter): number | null {
-	if (meter.limit === undefined) return null;
-	if (meter.limit <= 0) return meter.used > 0 ? 1 : 0;
-	return meter.used / meter.limit;
-}
-
-function meterTone(ratio: number | null): MeterTone {
-	if (ratio === null) return "unlimited";
-	if (ratio >= 1) return "critical";
-	if (ratio >= WARNING_RATIO) return "warning";
-	return "default";
-}
 
 function sharedResetDate(meters: UsageMeter[]): string | undefined {
 	const first = meters[0]?.resetsOn;
@@ -67,10 +59,11 @@ export function UsageMeters({
 }: UsageMetersProps) {
 	const headingId = useId();
 	const sharedReset = sharedResetDate(meters);
-	const nearLimit = meters.some((meter) => {
-		const ratio = usageRatio(meter);
-		return ratio !== null && ratio >= WARNING_RATIO;
-	});
+	const nearLimit = meters.some(
+		(meter) =>
+			meter.limit !== undefined &&
+			usageRatio(meter.used, meter.limit) >= WARNING_RATIO,
+	);
 	const showUpgrade = nearLimit && onUpgrade !== undefined;
 	const showFooter = showUpgrade || sharedReset !== undefined;
 
@@ -134,8 +127,9 @@ function UsageMeterRow({
 	showReset: boolean;
 }) {
 	const labelId = useId();
-	const ratio = usageRatio(meter);
-	const tone = meterTone(ratio);
+	const ratio =
+		meter.limit === undefined ? null : usageRatio(meter.used, meter.limit);
+	const tone: MeterTone = ratio === null ? "unlimited" : usageTone(ratio);
 	const used = formatNumber(meter.used);
 	// A custom formatter can return any string, so only the default format rolls.
 	const usedNode =
@@ -153,11 +147,9 @@ function UsageMeterRow({
 	const status =
 		tone === "critical"
 			? "Limit reached"
-			: tone === "unlimited"
+			: meter.limit === undefined
 				? "No limit"
-				: ratio !== null
-					? `${Math.round(ratio * 100)}% used`
-					: null;
+				: `${usagePercent(meter.used, meter.limit)}% used`;
 
 	return (
 		<li className="senly-usage-meters__item" data-tone={tone}>

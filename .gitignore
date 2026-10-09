@@ -41,7 +41,7 @@ yarn-error.log*
 *.pem
 
 # Studio connector scratch: the RPC audit journal and report spool a local
-# `senly-studio` run writes beside the app it booted.
+# `bunx @senly/studio` run writes beside the app it booted.
 .senly/
 .omp/
 

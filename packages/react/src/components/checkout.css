@@ -28,23 +28,49 @@
 	white-space: nowrap;
 }
 
-/* A grey shell holds white panels: the same materials as the landing page's billing scenes. */
+/* One card: a brand-tinted order column beside a plain form column. */
 :where(.senly-checkout) {
 	--senly-checkout-ease-out: var(
 		--senly-ease-out,
 		cubic-bezier(0.23, 1, 0.32, 1)
 	);
-	--senly-checkout-shell: var(--senly-color-muted, #f0f0f2);
 	--senly-checkout-panel: var(--senly-color-card, #ffffff);
+	--senly-checkout-summary: color-mix(
+		in srgb,
+		var(--senly-color-brand, #ff5800) 6%,
+		var(--senly-checkout-panel)
+	);
+	/* Grey text on the tint, one step darker than the muted token so it keeps 4.5:1. */
+	--senly-checkout-summary-muted: #4a4a57;
 	--senly-checkout-field: var(--senly-color-background, #f7f7f8);
 	--senly-checkout-pill: var(--senly-color-muted, #f0f0f2);
 	--senly-checkout-pill-hover: var(--senly-color-raised, #e6e6ea);
+	/* The discount pill and the applied code chip: a brand tint with a brand edge so both stand out on the summary. */
+	--senly-checkout-accent: color-mix(
+		in srgb,
+		var(--senly-color-brand, #ff5800) 18%,
+		var(--senly-checkout-panel)
+	);
+	--senly-checkout-accent-hover: color-mix(
+		in srgb,
+		var(--senly-color-brand, #ff5800) 28%,
+		var(--senly-checkout-panel)
+	);
+	--senly-checkout-accent-border: color-mix(
+		in srgb,
+		var(--senly-color-brand, #ff5800) 45%,
+		transparent
+	);
+	/* Brand emphasis pulled toward the foreground, so 12px text clears 4.5:1 on the accent. */
+	--senly-checkout-accent-text: color-mix(
+		in srgb,
+		var(--senly-color-brand-emphasis, #c94600) 72%,
+		var(--senly-color-foreground, #131316)
+	);
 	--senly-checkout-dash: var(--senly-color-input, rgb(19 19 22 / 12%));
-	--senly-checkout-shell-shadow:
+	--senly-checkout-shadow:
 		0 0 0 1px rgb(19 19 22 / 6%), 0 1px 2px rgb(19 19 22 / 4%),
 		0 12px 32px -12px rgb(19 19 22 / 14%);
-	--senly-checkout-panel-shadow:
-		0 1px 2px rgb(19 19 22 / 4%), 0 2px 8px -2px rgb(19 19 22 / 4%);
 	--senly-checkout-control-shadow:
 		0 0 0 1px rgb(19 19 22 / 8%), 0 1px 2px -1px rgb(19 19 22 / 8%),
 		0 2px 4px rgb(19 19 22 / 4%);
@@ -57,14 +83,12 @@
 
 	box-sizing: border-box;
 	container: senly-checkout / inline-size;
-	display: flex;
-	flex-direction: column;
 	width: 100%;
 	max-width: 50rem;
-	padding: 0.375rem;
+	overflow: hidden;
 	border-radius: 1.125rem;
-	background-color: var(--senly-checkout-shell);
-	box-shadow: var(--senly-checkout-shell-shadow);
+	background-color: var(--senly-checkout-panel);
+	box-shadow: var(--senly-checkout-shadow);
 	color: var(--senly-color-foreground, #131316);
 	font-family: var(--senly-font-sans, "Inter Variable", Inter, sans-serif);
 	font-feature-settings: var(--senly-font-features, "cv01", "ss03", "cv11");
@@ -75,17 +99,21 @@
 	-moz-osx-font-smoothing: grayscale;
 }
 
-/* Dark: the shell is the card, panels lift to the popover tone and take a faint white edge. */
+/* Dark: the card takes the popover tone and a faint white edge. */
 :where(.dark, [data-senly-theme="dark"]) :where(.senly-checkout) {
-	--senly-checkout-shell: var(--senly-color-background, #131316);
 	--senly-checkout-panel: var(--senly-color-popover, #212126);
+	--senly-checkout-summary: color-mix(
+		in srgb,
+		var(--senly-color-brand, #ff6a1a) 8%,
+		var(--senly-checkout-panel)
+	);
+	--senly-checkout-summary-muted: var(--senly-color-muted-foreground, #a3a3ad);
 	--senly-checkout-field: var(--senly-color-card, #1b1b1f);
 	--senly-checkout-pill: var(--senly-color-raised, #2b2b34);
 	--senly-checkout-pill-hover: var(--senly-color-secondary-hover, #34343e);
-	--senly-checkout-shell-shadow:
+	--senly-checkout-accent-text: var(--senly-color-brand, #ff6a1a);
+	--senly-checkout-shadow:
 		0 0 0 1px rgb(255 255 255 / 8%), 0 12px 32px -12px rgb(0 0 0 / 60%);
-	--senly-checkout-panel-shadow:
-		0 0 0 1px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 40%);
 	--senly-checkout-control-shadow:
 		0 0 0 1px rgb(255 255 255 / 10%), 0 1px 2px rgb(0 0 0 / 40%);
 	--senly-checkout-pay-shadow:
@@ -108,15 +136,14 @@
 	margin: 0;
 }
 
-/* Shell header and footer */
+/* Merchant header and footer */
 
 :where(.senly-checkout__merchant) {
 	display: flex;
 	align-items: center;
 	gap: 0.5rem;
 	min-width: 0;
-	min-height: 2.75rem;
-	padding: 0.375rem 0.625rem 0.5rem;
+	min-height: 1.75rem;
 }
 
 :where(.senly-checkout__back) {
@@ -165,7 +192,7 @@
 }
 
 :where(.senly-checkout__footer) {
-	padding: 0.875rem 0.625rem 0.5rem;
+	padding: 0 var(--senly-checkout-x) 1.25rem;
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 	font-size: var(--senly-text-sm, 0.75rem);
 	line-height: var(--senly-leading-sm, 1rem);
@@ -177,40 +204,58 @@
 	font-weight: 500;
 }
 
-/* Panels */
+/* Columns. The root is the size container, so the padding scale is set one level down on the layout. */
 
 :where(.senly-checkout__layout) {
+	--senly-checkout-x: 1rem;
+	--senly-checkout-y: 1.5rem;
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
-	gap: 0.375rem;
 }
 
-:where(.senly-checkout__summary, .senly-checkout__pane) {
+:where(.senly-checkout__order) {
+	--senly-color-muted-foreground: var(--senly-checkout-summary-muted);
+	display: flex;
+	flex-direction: column;
+	gap: 1.5rem;
 	min-width: 0;
-	padding: 1.5rem 1rem;
-	border-radius: var(--senly-radius-surface, 0.75rem);
-	background-color: var(--senly-checkout-panel);
-	box-shadow: var(--senly-checkout-panel-shadow);
+	padding: var(--senly-checkout-y) var(--senly-checkout-x);
+	background-color: var(--senly-checkout-summary);
 }
 
 :where(.senly-checkout__summary) {
 	display: flex;
 	flex-direction: column;
 	gap: 2rem;
+	min-width: 0;
+}
+
+:where(.senly-checkout__main) {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
 }
 
 :where(.senly-checkout__pane) {
 	display: grid;
+	flex: 1;
 	grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+	min-width: 0;
+	padding: var(--senly-checkout-y) var(--senly-checkout-x);
 }
 
 @container senly-checkout (min-width: 600px) {
 	:where(.senly-checkout__layout) {
+		--senly-checkout-x: 2.25rem;
+		--senly-checkout-y: 3rem;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
+}
 
-	:where(.senly-checkout__summary, .senly-checkout__pane) {
-		padding: 3rem 2.25rem;
+@container senly-checkout (min-width: 60rem) {
+	:where(.senly-checkout__layout) {
+		--senly-checkout-x: 4rem;
+		--senly-checkout-y: 3.5rem;
 	}
 }
 
@@ -480,8 +525,14 @@
 	line-height: 1rem;
 }
 
+:where(.senly-checkout__discount-toggle, .senly-checkout__chip) {
+	background-color: var(--senly-checkout-accent);
+	box-shadow: inset 0 0 0 1px var(--senly-checkout-accent-border);
+	color: var(--senly-checkout-accent-text);
+	font-weight: 500;
+}
+
 :where(.senly-checkout__discount-toggle) {
-	color: var(--senly-color-muted-foreground, #5f5f6f);
 	cursor: pointer;
 	transition:
 		color 150ms var(--senly-checkout-ease-out),
@@ -501,7 +552,7 @@
 
 :where(.senly-checkout__chip > svg) {
 	flex-shrink: 0;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	color: currentColor;
 }
 
 :where(.senly-checkout__chip-code) {
@@ -524,7 +575,7 @@
 	border: 0;
 	border-radius: 9999px;
 	background: none;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
+	color: currentColor;
 	cursor: pointer;
 	transition:
 		color 150ms var(--senly-checkout-ease-out),
@@ -816,11 +867,10 @@
 	opacity: 1;
 }
 
-/* Pointer focus: the field lifts to the panel tone and its ring darkens. */
+/* Pointer focus: the field lifts to the panel tone and its border turns brand, so a clicked field is easy to spot. */
 :where(.senly-checkout__input:focus) {
 	background-color: var(--senly-checkout-panel);
-	box-shadow: inset 0 0 0 1px
-		color-mix(in srgb, var(--senly-color-foreground, #131316) 32%, transparent);
+	box-shadow: inset 0 0 0 1.5px var(--senly-color-ring, #c94600);
 }
 
 /* The brand ring shows on focus unless the last input was a pointer (data-pointer is set by the component). */
@@ -907,6 +957,214 @@
 :where(.senly-checkout__check > input:checked)::after {
 	opacity: 1;
 	transform: scale(1);
+}
+
+/* Payment methods: a card per method; the selected one takes the brand edge and shows its fields. */
+
+:where(.senly-checkout__methods) {
+	display: flex;
+	flex-direction: column;
+	gap: 0.625rem;
+	min-width: 0;
+}
+
+:where(.senly-checkout__method) {
+	min-width: 0;
+	border-radius: var(--senly-radius-large, 0.5rem);
+	background-color: var(--senly-checkout-panel);
+	box-shadow: inset 0 0 0 1px var(--senly-color-input, rgb(19 19 22 / 12%));
+	transition: box-shadow 150ms var(--senly-checkout-ease-out);
+}
+
+:where(.senly-checkout__method[data-selected]) {
+	box-shadow: inset 0 0 0 1.5px var(--senly-color-primary, #d14800);
+}
+
+/* While a field or the network select inside is in use, the card border steps back so only one outline is orange. */
+:where(
+	.senly-checkout__method[data-selected]:has(
+			.senly-checkout__input:focus,
+			.senly-checkout__select:focus,
+			.senly-checkout__select[data-popup-open]
+		)
+) {
+	box-shadow: inset 0 0 0 1px var(--senly-color-input, rgb(19 19 22 / 12%));
+}
+
+:where(.senly-checkout__method-header) {
+	display: flex;
+	align-items: center;
+	gap: 0.625rem;
+	min-width: 0;
+	min-height: 3rem;
+	padding: 0 0.875rem;
+	color: var(--senly-color-foreground, #131316);
+	font-weight: 500;
+	cursor: pointer;
+}
+
+:where(.senly-checkout__method-header:has(:disabled)) {
+	cursor: default;
+}
+
+:where(.senly-checkout__method-radio) {
+	display: grid;
+	flex-shrink: 0;
+	place-content: center;
+	width: 1rem;
+	height: 1rem;
+	margin: 0;
+	border-radius: 9999px;
+	background-color: var(--senly-checkout-panel);
+	box-shadow: inset 0 0 0 1px var(--senly-color-border-strong, #82828a);
+	cursor: inherit;
+	appearance: none;
+	transition:
+		background-color 150ms var(--senly-checkout-ease-out),
+		box-shadow 150ms var(--senly-checkout-ease-out);
+}
+
+:where(.senly-checkout__method-radio:checked) {
+	background-color: var(--senly-color-primary, #d14800);
+	box-shadow: inset 0 0 0 1px var(--senly-color-primary, #d14800);
+}
+
+:where(.senly-checkout__method-radio)::after {
+	content: "";
+	width: 0.375rem;
+	height: 0.375rem;
+	border-radius: 9999px;
+	background-color: var(--senly-color-primary-foreground, #ffffff);
+	opacity: 0;
+	transform: scale(0.6);
+	transition:
+		opacity 150ms var(--senly-checkout-ease-out),
+		transform 150ms var(--senly-checkout-ease-out);
+}
+
+:where(.senly-checkout__method-radio:checked)::after {
+	opacity: 1;
+	transform: scale(1);
+}
+
+:where(.senly-checkout__method-icon) {
+	display: inline-flex;
+	flex-shrink: 0;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+:where(.senly-checkout__method-icon > svg) {
+	display: block;
+	width: 1rem;
+	height: 1rem;
+}
+
+:where(.senly-checkout__method-label) {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+:where(.senly-checkout__method-logos) {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	gap: 0.375rem;
+}
+
+:where(.senly-checkout__method-logo) {
+	display: inline-flex;
+	height: 1.125rem;
+}
+
+:where(
+	.senly-checkout__method-logo > svg,
+	.senly-checkout__method-logo > img,
+	.senly-checkout__network-logo > svg,
+	.senly-checkout__network-logo > img
+) {
+	display: block;
+	width: auto;
+	height: 100%;
+}
+
+:where(.senly-checkout__method-body) {
+	display: flex;
+	flex-direction: column;
+	gap: 0.875rem;
+	min-width: 0;
+	padding: 0 0.875rem 0.875rem;
+}
+
+/*
+ * Network select, drawn like the text inputs. The extra class in front outranks @senly/ui/select's
+ * zero-specificity trigger rules whatever order the two stylesheets load in.
+ */
+.senly-checkout :where(.senly-checkout__select) {
+	height: 2.25rem;
+	padding: 0 0.625rem 0 0.75rem;
+	border: 0;
+	border-radius: var(--senly-radius-control, 0.375rem);
+	background-color: var(--senly-checkout-field);
+	box-shadow: inset 0 0 0 1px var(--senly-color-input, rgb(19 19 22 / 12%));
+	color: var(--senly-color-foreground, #131316);
+	transition:
+		box-shadow 150ms var(--senly-checkout-ease-out),
+		background-color 150ms var(--senly-checkout-ease-out);
+}
+
+/* Focused or open, the select takes the brand border the text inputs get on focus. */
+.senly-checkout
+	:where(
+		.senly-checkout__select:focus,
+		.senly-checkout__select[data-popup-open]
+	) {
+	background-color: var(--senly-checkout-panel);
+	box-shadow: inset 0 0 0 1.5px var(--senly-color-ring, #c94600);
+}
+
+/* After a pointer pick the brand border is enough; the offset ring stays for keyboard focus, as on the inputs. */
+.senly-checkout[data-pointer] :where(.senly-checkout__select:focus-visible) {
+	outline: none;
+}
+
+.senly-checkout :where(.senly-checkout__select[data-disabled]) {
+	opacity: 1;
+	cursor: default;
+}
+
+:where(.senly-checkout__select-value) {
+	display: flex;
+	flex: 1;
+	min-width: 0;
+}
+
+/* Shared by the trigger and the options; the popup renders in a portal, so these rules are not scoped to the card. */
+:where(.senly-checkout__network) {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	min-width: 0;
+}
+
+:where(.senly-checkout__network-logo) {
+	display: inline-flex;
+	flex-shrink: 0;
+	height: 1.25rem;
+}
+
+:where(.senly-checkout__network-label) {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* A plain class, so it outranks the zero-specificity item rule in @senly/ui/select. */
+.senly-checkout__select-item {
+	min-height: 2.25rem;
 }
 
 /* Submit: full-width pay button, as on Stripe Checkout */
@@ -1173,11 +1431,14 @@
 	}
 
 	:where(.senly-checkout__discount-toggle:hover) {
-		background-color: var(--senly-checkout-pill-hover);
-		color: var(--senly-color-foreground, #131316);
+		background-color: var(--senly-checkout-accent-hover);
 	}
 
-	:where(.senly-checkout__chip-remove:hover, .senly-checkout__back:hover) {
+	:where(.senly-checkout__chip-remove:hover) {
+		background-color: var(--senly-checkout-accent-hover);
+	}
+
+	:where(.senly-checkout__back:hover) {
 		background-color: var(--senly-checkout-pill-hover);
 		color: var(--senly-color-foreground, #131316);
 	}
@@ -1197,6 +1458,29 @@
 		box-shadow: inset 0 0 0 1px var(--senly-color-foreground, #131316);
 	}
 
+	.senly-checkout
+		:where(
+			.senly-checkout__select:hover:not(
+					[data-disabled],
+					[data-popup-open],
+					:focus
+				)
+		) {
+		box-shadow: inset 0 0 0 1px
+			color-mix(
+				in srgb,
+				var(--senly-color-foreground, #131316) 20%,
+				transparent
+			);
+	}
+
+	:where(
+		.senly-checkout__method-header:hover
+			> .senly-checkout__method-radio:not(:checked, :disabled)
+	) {
+		box-shadow: inset 0 0 0 1px var(--senly-color-foreground, #131316);
+	}
+
 	:where(.senly-checkout__link:hover) {
 		color: var(--senly-color-foreground, #131316);
 	}
@@ -1211,7 +1495,8 @@
 	.senly-checkout__back:focus-visible,
 	.senly-checkout__retry:focus-visible,
 	.senly-checkout__link:focus-visible,
-	.senly-checkout__check > input:focus-visible
+	.senly-checkout__check > input:focus-visible,
+	.senly-checkout__method-radio:focus-visible
 ) {
 	outline: 2px solid var(--senly-color-ring, #c94600);
 	outline-offset: 2px;
@@ -1428,6 +1713,10 @@
 
 	/* Stripe-like proportions: taller fields and a 44px pay button. */
 	:where(.senly-checkout__input:not(.senly-checkout__input--discount)) {
+		height: 2.5rem;
+	}
+
+	.senly-checkout :where(.senly-checkout__select) {
 		height: 2.5rem;
 	}
 

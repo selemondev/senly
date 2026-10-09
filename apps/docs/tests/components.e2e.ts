@@ -1,7 +1,7 @@
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
-const TITLE = "Billing screens, ready to drop in";
+const TITLE = "Add ready-made billing screens";
 
 const ROWS = [
 	{ row: "Pricing table", role: "heading", name: "Scale" },
