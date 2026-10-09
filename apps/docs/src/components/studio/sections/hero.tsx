@@ -6,7 +6,7 @@ import { ArrowLink } from "@/components/studio/window";
 
 export const STUDIO_PACKAGE = "@senly/studio";
 
-export function SetupGuideLink() {
+function SetupGuideLink() {
 	return (
 		<ArrowLink href="/docs#open-studio" className="px-2">
 			Read the setup guide
