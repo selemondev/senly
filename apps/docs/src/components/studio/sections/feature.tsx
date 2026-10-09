@@ -1,19 +1,23 @@
-import type { ReactNode } from "react";
-
 import { cn } from "@/components/landing/kit/cn";
 import { Section } from "@/components/landing/kit/section";
-import { StudioFrame } from "@/components/studio/frame";
+import type { Shot } from "@/components/studio/shots";
+import { ArrowLink, ShotImage, StudioWindow } from "@/components/studio/window";
+
+export interface FeatureShot {
+	shot: Shot;
+	title: string;
+}
 
 export interface FeatureSectionProps {
 	id: string;
 	label: string;
 	title: string;
 	lede: string;
-	/** Things to try in the demo, written as short imperatives. */
-	tryItems: readonly string[];
-	frameLabel: string;
-	children: ReactNode;
-	/** Puts the demo on the left from `lg` up. */
+	points: readonly string[];
+	/** One screenshot, or two shown as a stack with the second in front. */
+	shots: readonly [FeatureShot] | readonly [FeatureShot, FeatureShot];
+	link: { label: string; href: string };
+	/** Puts the screenshots on the left from `lg` up. */
 	reverse?: boolean;
 }
 
@@ -22,11 +26,12 @@ export function FeatureSection({
 	label,
 	title,
 	lede,
-	tryItems,
-	frameLabel,
-	children,
+	points,
+	shots,
+	link,
 	reverse,
 }: FeatureSectionProps) {
+	const [back, front] = shots;
 	return (
 		<Section
 			id={id}
@@ -37,10 +42,10 @@ export function FeatureSection({
 			compose={(header) => (
 				<div
 					className={cn(
-						"grid gap-8 lg:items-center lg:gap-12",
+						"grid gap-10 lg:items-center lg:gap-14",
 						reverse
-							? "lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]"
-							: "lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]",
+							? "lg:grid-cols-[minmax(0,7fr)_minmax(0,4fr)]"
+							: "lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)]",
 					)}
 				>
 					<div
@@ -50,43 +55,42 @@ export function FeatureSection({
 						)}
 					>
 						{header}
-						<div className="flex flex-col gap-3">
-							<p
-								id={`${id}-try`}
-								className="text-sm font-medium text-fd-foreground"
-							>
-								Try it in the demo
-							</p>
-							<ul
-								aria-labelledby={`${id}-try`}
-								className="flex flex-col gap-2 text-sm text-fd-muted-foreground md:text-base"
-							>
-								{tryItems.map((item) => (
-									<li key={item} className="flex items-start gap-2.5">
-										<span
-											aria-hidden="true"
-											className="mt-[0.5em] size-1.5 shrink-0 rounded-full bg-brand"
-										/>
-										{item}
-									</li>
-								))}
-							</ul>
-						</div>
+						<ul className="flex flex-col gap-2.5 text-sm text-fd-muted-foreground md:text-base">
+							{points.map((point) => (
+								<li key={point} className="flex items-start gap-2.5">
+									<span
+										aria-hidden="true"
+										className="mt-[0.55em] size-1.5 shrink-0 rounded-full bg-brand"
+									/>
+									<span className="text-pretty">{point}</span>
+								</li>
+							))}
+						</ul>
+						<ArrowLink href={link.href} className="-my-1 self-start">
+							{link.label}
+						</ArrowLink>
 					</div>
-					{/* A light island: product UI stays in the light theme inside an inverse band. */}
-					<div
-						data-theme="light"
-						className={cn(
-							"min-w-0 text-fd-foreground",
-							reverse && "lg:order-1",
+					<div className={cn("min-w-0", reverse && "lg:order-1")}>
+						{front ? (
+							<div className="grid">
+								<StudioWindow
+									title={back.title}
+									className="col-start-1 row-start-1 mr-[12%] mb-[22%] self-start"
+								>
+									<ShotImage shot={back.shot} />
+								</StudioWindow>
+								<StudioWindow
+									title={front.title}
+									className="col-start-1 row-start-1 mt-[22%] ml-[12%] self-start"
+								>
+									<ShotImage shot={front.shot} />
+								</StudioWindow>
+							</div>
+						) : (
+							<StudioWindow title={back.title}>
+								<ShotImage shot={back.shot} />
+							</StudioWindow>
 						)}
-					>
-						<StudioFrame
-							label={frameLabel}
-							className="h-[26rem] shadow-[0_0_0_1px_rgb(0_0_0/0.03),0_2px_6px_-2px_rgb(0_0_0/0.08),0_24px_56px_-24px_rgb(0_0_0/0.28)] sm:h-[30rem]"
-						>
-							{children}
-						</StudioFrame>
 					</div>
 				</div>
 			)}
