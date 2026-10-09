@@ -1,7 +1,7 @@
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
-const HERO = "Every billing record, and the row behind it.";
+const HERO = "Customers, invoices and their database rows.";
 // The demo boots PGlite from a snapshot in a worker before the first route renders.
 const BOOT_TIMEOUT = 60_000;
 
@@ -10,12 +10,12 @@ test("every Studio section renders", async ({ app, screen }) => {
 	await expect(screen.getByRole("heading", HERO, { level: 1 })).toBeVisible();
 	for (const title of [
 		"One command. No deploy.",
-		"Billing objects, down to the SQL row.",
-		"Every endpoint, and every delivery to it.",
-		"Query the billing tables directly.",
-		"Test metered billing before launch.",
-		"The API docs for the running app.",
-		"Open Studio on a Senly app.",
+		"Each customer, down to its database row.",
+		"Each delivery, and the endpoint's response.",
+		"Run SQL against the billing tables.",
+		"Record test usage against a meter.",
+		"API docs built from the running app.",
+		"Run Studio from a Senly app.",
 	]) {
 		await expect(screen.getByRole("heading", title)).toBeAttached();
 	}
