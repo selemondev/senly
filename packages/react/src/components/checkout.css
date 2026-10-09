@@ -867,16 +867,14 @@
 	opacity: 1;
 }
 
-/* Pointer focus: the field lifts to the panel tone and its border turns brand, so a clicked field is easy to spot. */
+/* Focus recolours the edge and adds a 1px ring just inside it: one brand outline, no gap.
+ * box-shadow leaves the transition so the edge turns in the same frame as the outline. */
 :where(.senly-checkout__input:focus) {
 	background-color: var(--senly-checkout-panel);
-	box-shadow: inset 0 0 0 1.5px var(--senly-color-ring, #c94600);
-}
-
-/* The brand ring shows on focus unless the last input was a pointer (data-pointer is set by the component). */
-:where(.senly-checkout:not([data-pointer]) .senly-checkout__input:focus) {
-	outline: 2px solid var(--senly-color-ring, #c94600);
-	outline-offset: 2px;
+	box-shadow: inset 0 0 0 1px var(--senly-color-ring, #c94600);
+	outline: 1px solid var(--senly-color-ring, #c94600);
+	outline-offset: -2px;
+	transition-property: background-color;
 }
 
 :where(.senly-checkout__input:disabled) {
@@ -885,6 +883,7 @@
 
 :where(.senly-checkout__input[aria-invalid="true"]) {
 	box-shadow: inset 0 0 0 1px var(--senly-color-destructive, #d02334);
+	outline-color: var(--senly-color-destructive, #d02334);
 }
 
 :where(.senly-checkout__input--discount) {
@@ -978,6 +977,21 @@
 
 :where(.senly-checkout__method[data-selected]) {
 	box-shadow: inset 0 0 0 1.5px var(--senly-color-primary, #d14800);
+}
+
+/* The radio's own ring would sit inside the brand card edge, so the card edge carries keyboard focus instead.
+ * box-shadow leaves the transition so the edge turns in the same frame as the outline. */
+:where(
+	.senly-checkout__method:has(.senly-checkout__method-radio:focus-visible)
+) {
+	box-shadow: inset 0 0 0 1px var(--senly-color-ring, #c94600);
+	outline: 1px solid var(--senly-color-ring, #c94600);
+	outline-offset: -2px;
+	transition-property: none;
+}
+
+:where(.senly-checkout__method-radio:focus-visible) {
+	outline: none;
 }
 
 /* While a field or the network select inside is in use, the card border steps back so only one outline is orange. */
@@ -1115,19 +1129,17 @@
 		background-color 150ms var(--senly-checkout-ease-out);
 }
 
-/* Focused or open, the select takes the brand border the text inputs get on focus. */
+/* Focused or open, the select takes the same single brand edge as the text inputs, replacing @senly/ui's offset ring. */
 .senly-checkout
 	:where(
 		.senly-checkout__select:focus,
 		.senly-checkout__select[data-popup-open]
 	) {
 	background-color: var(--senly-checkout-panel);
-	box-shadow: inset 0 0 0 1.5px var(--senly-color-ring, #c94600);
-}
-
-/* After a pointer pick the brand border is enough; the offset ring stays for keyboard focus, as on the inputs. */
-.senly-checkout[data-pointer] :where(.senly-checkout__select:focus-visible) {
-	outline: none;
+	box-shadow: inset 0 0 0 1px var(--senly-color-ring, #c94600);
+	outline: 1px solid var(--senly-color-ring, #c94600);
+	outline-offset: -2px;
+	transition-property: background-color;
 }
 
 .senly-checkout :where(.senly-checkout__select[data-disabled]) {
@@ -1494,12 +1506,26 @@
 	.senly-checkout__chip-remove:focus-visible,
 	.senly-checkout__back:focus-visible,
 	.senly-checkout__retry:focus-visible,
-	.senly-checkout__link:focus-visible,
-	.senly-checkout__check > input:focus-visible,
-	.senly-checkout__method-radio:focus-visible
+	.senly-checkout__link:focus-visible
 ) {
 	outline: 2px solid var(--senly-color-ring, #c94600);
 	outline-offset: 2px;
+}
+
+/* The checkbox is a field: focus recolours its edge and adds a 1px ring just inside it, no gap.
+ * box-shadow leaves the transition so the edge turns in the same frame as the outline. */
+:where(.senly-checkout__check > input:focus-visible) {
+	box-shadow: inset 0 0 0 1px var(--senly-color-ring, #c94600);
+	outline: 1px solid var(--senly-color-ring, #c94600);
+	outline-offset: -2px;
+	transition-property: background-color;
+}
+
+/* A brand edge vanishes on the brand fill, so focus grows the box by a 2px ring in the same colour. */
+:where(.senly-checkout__check > input:checked:focus-visible) {
+	box-shadow: none;
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: 0;
 }
 
 /* Success */
@@ -1701,6 +1727,24 @@
 @keyframes senly-checkout-fade {
 	from {
 		opacity: 0;
+	}
+}
+
+@media (forced-colors: active) {
+	:where(
+		.senly-checkout__input:focus,
+		.senly-checkout__check > input:focus-visible,
+		.senly-checkout__method:has(.senly-checkout__method-radio:focus-visible)
+	) {
+		outline-color: Highlight;
+	}
+
+	.senly-checkout
+		:where(
+			.senly-checkout__select:focus,
+			.senly-checkout__select[data-popup-open]
+		) {
+		outline-color: Highlight;
 	}
 }
 

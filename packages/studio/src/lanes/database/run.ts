@@ -608,14 +608,22 @@ const byteLedger = (budget: number): ByteLedger => {
 const columnsOf = (result: SqlStatementResult): string[] =>
 	result.fields.map((field) => field.name);
 
-/** node-postgres also returns `date` and naive `timestamp` values as Dates, so the kind is "timestamp" with no time zone. */
-const columnTypesOf = (
-	rows: readonly (readonly unknown[])[],
-	width: number,
-): (string | null)[] =>
-	Array.from({ length: width }, (_, index) => {
+/** Date and time oids the result header names; other types stay untyped so no column wears an "unknown" badge. */
+const TYPE_NAMES: Record<number, string> = {
+	1082: "date",
+	1114: "timestamp",
+	1184: "timestamptz",
+};
+
+/** Drivers that report no type oid (kysely) fall back to the values: an all-Date column is a "timestamp". */
+const columnTypesOf = (result: SqlStatementResult): (string | null)[] =>
+	result.fields.map((field, index) => {
+		if (field.dataTypeID !== undefined) {
+			const named = TYPE_NAMES[field.dataTypeID];
+			if (named !== undefined) return named;
+		}
 		let seen = false;
-		for (const row of rows) {
+		for (const row of result.rows) {
 			const value = row[index];
 			if (value === null || value === undefined) continue;
 			if (!(value instanceof Date)) return null;
@@ -687,7 +695,7 @@ const rowsResult = async (input: {
 			sql: input.split.sql,
 			kind: "rows",
 			columns,
-			columnTypes: columnTypesOf(page.rows, columns.length),
+			columnTypes: columnTypesOf(page),
 			rows: encoded.rows,
 			rowCount: encoded.rows.length,
 			truncated: encoded.truncatedBy !== undefined,
@@ -737,7 +745,7 @@ const explainResult = async (input: {
 			sql: input.split.sql,
 			kind: "rows",
 			columns,
-			columnTypes: columnTypesOf(result.rows, columns.length),
+			columnTypes: columnTypesOf(result),
 			rows: encoded.rows,
 			rowCount: encoded.rows.length,
 			truncated: encoded.truncatedBy !== undefined,
@@ -1270,7 +1278,7 @@ export const runQuery = async (input: {
 						kind: "write",
 						write: { kind: info.kind, tables: info.tables, applied },
 						columns,
-						columnTypes: columnTypesOf(result.rows, columns.length),
+						columnTypes: columnTypesOf(result),
 						rows: encoded.rows,
 						rowCount: encoded.rows.length,
 						truncated: encoded.truncatedBy !== undefined,

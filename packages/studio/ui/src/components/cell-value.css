@@ -52,6 +52,8 @@
 	appearance: none;
 	margin: 0;
 	padding: 0;
+	/* Fills the grid cell's height, so the target is the 31px row and not the 16px line. */
+	align-self: stretch;
 	border: 0;
 	background: none;
 	color: var(--senly-color-foreground);

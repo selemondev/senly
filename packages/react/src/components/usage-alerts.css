@@ -330,10 +330,18 @@
 	}
 }
 
-:where(.senly-usage-alerts__chip:focus-visible),
-:where(.senly-usage-alerts__custom:focus-within) {
+:where(.senly-usage-alerts__chip:focus-visible) {
 	outline: 2px solid var(--senly-color-ring, #c94600);
 	outline-offset: 2px;
+}
+
+/* The custom amount is a field, so focus recolours its edge instead of adding an offset ring.
+ * box-shadow leaves the transition so the edge turns in the same frame as the outline. */
+:where(.senly-usage-alerts__custom:focus-within) {
+	box-shadow: inset 0 0 0 1px var(--senly-color-ring, #c94600);
+	outline: 1px solid var(--senly-color-ring, #c94600);
+	outline-offset: -2px;
+	transition-property: background-color, color;
 }
 
 :where(.senly-usage-alerts__check) {
@@ -409,6 +417,7 @@
 
 :where(.senly-usage-alerts__custom:has([aria-invalid="true"])) {
 	box-shadow: inset 0 0 0 2px var(--senly-color-destructive, #d02334);
+	outline-color: var(--senly-color-destructive, #d02334);
 }
 
 :where(.senly-usage-alerts__error) {
@@ -510,5 +519,11 @@
 		.senly-usage-alerts__check
 	) {
 		transition-duration: 0.01ms;
+	}
+}
+
+@media (forced-colors: active) {
+	:where(.senly-usage-alerts__custom:focus-within) {
+		outline-color: Highlight;
 	}
 }

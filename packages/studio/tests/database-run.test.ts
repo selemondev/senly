@@ -535,6 +535,47 @@ describe("console runs", () => {
 		]);
 	});
 
+	it("types columns from the driver's type oids before looking at values", async () => {
+		const executor: SqlExecutor = {
+			dialect: "postgres",
+			query: async () => ({ rows: [] }),
+			session: (run) =>
+				run(async (text) => {
+					const house = houseKeeping(text);
+					if (house !== null) {
+						return {
+							rows: house.rows.map((row) =>
+								house.fields.map((name) => row[name]),
+							),
+							fields: house.fields.map((name) => ({ name })),
+						};
+					}
+					return {
+						rows: [["2025-12-25", new Date(0), new Date(0), 1]],
+						fields: [
+							{ name: "day", dataTypeID: 1082 },
+							{ name: "naive", dataTypeID: 1114 },
+							{ name: "instant", dataTypeID: 1184 },
+							{ name: "n", dataTypeID: 23 },
+						],
+					};
+				}),
+		};
+
+		const result = await runQuery({
+			executor,
+			request: request({ sql: "select day, naive, instant, n from t" }),
+			signal: new AbortController().signal,
+		});
+
+		expect(result.statements[0]?.columnTypes).toEqual([
+			"date",
+			"timestamp",
+			"timestamptz",
+			null,
+		]);
+	});
+
 	it("refuses a write by keyword and index, before anything is sent", async () => {
 		const { executor, sent } = fakeExecutor(() => ({ rows: [], fields: [] }));
 

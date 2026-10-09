@@ -163,9 +163,10 @@ export async function runAutopilot(
 			await sleep(PRESS_MS, signal);
 			delete cursor.dataset.press;
 			if (signal.aborted) return;
-			// A mouse press on the panel first, as a visitor's click would bring, so controls show pointer
-			// focus, not the keyboard ring. Pressed on the panel, not the control, so menus that open on
-			// press don't toggle shut on the click that follows.
+			// A mouse press on the panel first: checkout listens for pointerdown to forget that focus sat in
+			// the discount row, so applying or removing a code doesn't pull focus into the new row. Pressed
+			// on the panel, not the control, so menus that open on press don't toggle shut on the click
+			// that follows.
 			panel.dispatchEvent(
 				new PointerEvent("pointerdown", {
 					bubbles: true,
@@ -174,7 +175,8 @@ export async function runAutopilot(
 			);
 			target.click();
 		} else if (step.action === "type" && target instanceof HTMLInputElement) {
-			// A mouse press first, as a visitor's click would, so the field shows pointer focus, not the keyboard ring.
+			// A mouse press first, as a visitor's click would bring, so checkout's pointerdown listener
+			// sees whether the press landed inside the discount row.
 			target.dispatchEvent(
 				new PointerEvent("pointerdown", {
 					bubbles: true,

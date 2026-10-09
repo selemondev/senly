@@ -4,7 +4,7 @@ import { ClosingField } from "./closing-field";
 import { InstallTabs } from "./install-tabs";
 
 const PROOF = [
-	"16 frameworks",
+	"15 frameworks",
 	"PostgreSQL or MySQL",
 	"No lost or duplicate payments",
 	"MIT licensed",

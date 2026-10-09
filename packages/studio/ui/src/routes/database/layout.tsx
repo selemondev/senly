@@ -298,7 +298,7 @@ export const DatabaseLayout = (): ReactElement => {
 					className="db-tables__search"
 					spellCheck={false}
 				/>
-				<Kbd className="db-tables__kbd">/</Kbd>
+				<Kbd className="db-tables__kbd studio-shortcut">/</Kbd>
 				<Popover>
 					<PopoverTrigger
 						render={

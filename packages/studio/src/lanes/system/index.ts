@@ -1,5 +1,4 @@
-// Server-only: this module touches node:http and the logger, so it must never reach the studio shell.
-import type { IncomingMessage, ServerResponse } from "node:http";
+// Server-only: this module reads the logger, so it must never reach the studio shell.
 
 import {
 	getRecentLogs,
@@ -8,6 +7,7 @@ import {
 } from "@senly/logger/stream";
 import type * as z from "zod";
 
+import type { StudioRequest, StudioResponse } from "../../server/transport";
 import {
 	decodeEventStreamQuery,
 	decodeLogStreamQuery,
@@ -71,8 +71,8 @@ export type SystemRoute = {
 	op: "logs.stream" | "events.stream";
 	path: string;
 	handle(
-		request: IncomingMessage,
-		response: ServerResponse,
+		request: StudioRequest,
+		response: StudioResponse,
 		url: URL,
 		corsOrigin: string | null,
 		settle: StreamSettler,
@@ -105,7 +105,7 @@ export const resolveSystemRoute = (
 
 // Uses statusCode and setHeader, not writeHead, because writeHead marks that a stream opened.
 const answerJson = (
-	response: ServerResponse,
+	response: StudioResponse,
 	corsOrigin: string | null,
 	code: SystemErrorCode,
 	message: string,
@@ -131,7 +131,7 @@ const NO_CONTEXT =
 
 // Settles exactly once, on client disconnect or a failed write; the sentinel frame counts, keepalives never do.
 const serveStream = (
-	response: ServerResponse,
+	response: StudioResponse,
 	corsOrigin: string | null,
 	settle: StreamSettler,
 	open: (send: (frame: StreamFrame) => void) => () => void,
@@ -144,7 +144,7 @@ const serveStream = (
 			? { "access-control-allow-origin": corsOrigin }
 			: {}),
 	});
-	response.flushHeaders();
+	response.flushHeaders?.();
 
 	let frames = 0;
 	let settled = false;
@@ -217,7 +217,7 @@ const recordId = (record: Record<string, unknown>): string | null =>
 
 // The `Last-Event-ID` header wins over `last_event_id`, as in the SDK route.
 const lastEventIdFrom = (
-	request: IncomingMessage,
+	request: StudioRequest,
 	query: LogStreamQuery,
 ): string | undefined => {
 	const header = request.headers["last-event-id"];

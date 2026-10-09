@@ -41,6 +41,12 @@
 	gap: 10px 16px;
 }
 
+/* Without a primary action the empty third track still takes a gap, which would inset the tools from the table's edge. */
+.domain-list__head:not(:has(> .domain-list__primary)) {
+	grid-template-columns: auto minmax(0, 1fr);
+	grid-template-areas: "heading tools";
+}
+
 .domain-list__heading {
 	grid-area: heading;
 	display: flex;
@@ -50,8 +56,10 @@
 	min-height: 32px;
 }
 
+/* Shrink-wrapped at the column's end: one row sits flush right, wrapped rows share its leading edge. */
 .domain-list__head .domain-list__tools {
 	grid-area: tools;
+	justify-self: end;
 }
 
 .domain-list__primary {
@@ -70,8 +78,15 @@
 			"tools tools";
 	}
 
+	.domain-list__head:not(:has(> .domain-list__primary)) {
+		grid-template-columns: minmax(0, 1fr);
+		grid-template-areas:
+			"heading"
+			"tools";
+	}
+
 	.domain-list__head .domain-list__tools {
-		justify-content: flex-start;
+		justify-self: stretch;
 	}
 }
 
@@ -85,7 +100,7 @@
 	}
 
 	.domain-list__head:has(.usage-date-filter) .domain-list__tools {
-		justify-content: flex-start;
+		justify-self: stretch;
 	}
 }
 
@@ -104,7 +119,6 @@
 	flex: 1 1 auto;
 	flex-wrap: wrap;
 	align-items: center;
-	justify-content: flex-end;
 	gap: 6px;
 	min-width: 0;
 }
@@ -139,13 +153,7 @@
 	min-width: 0;
 }
 
-/* Right-aligned wrapped rows would each hang off the trailing edge at a different offset. */
 @media (max-width: 40rem) {
-	.domain-list__tools {
-		flex-basis: 100%;
-		justify-content: flex-start;
-	}
-
 	.domain-search {
 		flex: 1 1 12rem;
 		contain-intrinsic-inline-size: 12rem;
@@ -226,7 +234,8 @@
 	z-index: 2;
 }
 
-@container (width < 56rem) {
+/* Seven no-wrap columns need about 62rem (Customers: 992px), so they drop before the table scrolls. */
+@container (width < 64rem) {
 	.domain-rows__table [data-priority="3"] {
 		display: none;
 	}
@@ -1348,6 +1357,13 @@
 .domain-cell--mono {
 	font-family: var(--senly-font-mono);
 	font-size: var(--senly-text-sm);
+}
+
+/* An empty value in a mono column: the sans dash matches every other column's "—". */
+.domain-cell__empty {
+	color: var(--senly-color-muted-foreground);
+	font-family: var(--senly-font-sans);
+	font-size: var(--senly-text-base);
 }
 
 .domain-cell--time {

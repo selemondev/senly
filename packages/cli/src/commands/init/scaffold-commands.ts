@@ -123,10 +123,9 @@ const SCAFFOLDERS: Record<ScaffoldFramework, Scaffolder | null> = {
 	// Express's install guide is `npm init` plus `npm install express`; express-generator is not recommended for v5.
 	express: null,
 	node: null,
-	// `bun init` and `deno init` write a placeholder index.ts/main.ts, which init can only patch by hand,
+	// `bun init` writes a placeholder index.ts, which init can only patch by hand,
 	// so a bare manifest lets init write a working server entry instead.
 	bun: null,
-	deno: null,
 };
 
 /**
