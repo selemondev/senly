@@ -21,6 +21,7 @@ import { DomainPager } from "../../components/domain-pager";
 import { StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
+import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { formatMoney, orDash } from "../../lib/domain-format";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
@@ -246,7 +247,7 @@ export const CustomersListPage = (): ReactElement => {
 						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
 						aria-label={
 							handshake.readOnly
-								? "Create customer — unavailable, this connector is read-only"
+								? disabledActionLabel("Create customer", READ_ONLY_REASON)
 								: "Create customer"
 						}
 						onClick={() => setCreating(true)}

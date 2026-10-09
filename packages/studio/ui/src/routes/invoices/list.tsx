@@ -32,6 +32,7 @@ import {
 import { DomainPager } from "../../components/domain-pager";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
+import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { formatMoney } from "../../lib/domain-format";
 import {
 	ALL_STATUSES_LABEL,
@@ -312,7 +313,7 @@ export const InvoicesListPage = (): ReactElement => {
 						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
 						aria-label={
 							handshake.readOnly
-								? "Create invoice — unavailable, this connector is read-only"
+								? disabledActionLabel("Create invoice", READ_ONLY_REASON)
 								: "Create invoice"
 						}
 						onClick={() => setCreating(true)}
