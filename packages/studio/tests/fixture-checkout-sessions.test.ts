@@ -19,10 +19,12 @@ const FIXTURE_DIR = fileURLToPath(
 
 describe.skipIf(skip !== null)("studio fixture checkout sessions", () => {
 	let kit: TestDatabase;
+	let seededAt: Date;
 
 	beforeAll(async () => {
 		kit = await createTestDatabase();
 
+		seededAt = new Date();
 		const seeded = spawnSync("bun", ["src/seed.ts"], {
 			cwd: FIXTURE_DIR,
 			env: { ...process.env, DATABASE_URL: kit.connectionString },
@@ -37,11 +39,13 @@ describe.skipIf(skip !== null)("studio fixture checkout sessions", () => {
 		await kit?.teardown();
 	});
 
+	// Measured against the seed's run, not the wall clock, so the split holds however late this runs.
 	it("seeds 25 sessions across every status, expiry and link case", async () => {
 		const { rows } = await kit.pool.query(
-			`select mode::text as mode, status::text as status, expires_at < now() as past,
+			`select mode::text as mode, status::text as status, expires_at < $1 as past,
 			        public_token is not null as linked, count(*)::int as total
 			   from checkout_sessions group by 1, 2, 3, 4 order by 1, 2, 3, 4`,
+			[seededAt],
 		);
 		const row = (
 			mode: string,
@@ -61,6 +65,18 @@ describe.skipIf(skip !== null)("studio fixture checkout sessions", () => {
 			row("PAYMENT", "OPEN", true, true, 1),
 			row("SUBSCRIPTION", "OPEN", false, true, 1),
 		]);
+	});
+
+	it("expires still-open sessions within a month of the seed run", async () => {
+		const { rows } = await kit.pool.query(
+			`select min(expires_at) as earliest, max(expires_at) as latest
+			   from checkout_sessions where status = 'OPEN' and expires_at >= $1`,
+			[seededAt],
+		);
+		const day = 86_400_000;
+		const start = seededAt.getTime();
+		expect(rows[0].earliest.getTime()).toBeGreaterThan(start + 28 * day);
+		expect(rows[0].latest.getTime()).toBeLessThanOrEqual(Date.now() + 30 * day);
 	});
 
 	it("links every session to its own customer's intent, and only COMPLETE sessions to a succeeded one", async () => {
