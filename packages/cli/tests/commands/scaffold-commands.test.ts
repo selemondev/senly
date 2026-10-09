@@ -88,7 +88,7 @@ describe("scaffoldPlan", () => {
 		});
 	});
 
-	it.each<ScaffoldFramework>(["express", "node", "bun", "deno"])(
+	it.each<ScaffoldFramework>(["express", "node", "bun"])(
 		"%s gets a minimal app for every package manager",
 		(framework) => {
 			for (const pm of ["npm", "pnpm", "yarn", "bun"] as const)

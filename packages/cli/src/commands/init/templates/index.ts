@@ -1,7 +1,6 @@
 import type { FrameworkId } from "../../../core/project";
 import { astro } from "./astro";
 import { bun } from "./bun";
-import { deno } from "./deno";
 import { elysia } from "./elysia";
 import { express } from "./express";
 import { hono } from "./hono";
@@ -33,7 +32,6 @@ export const TEMPLATES: Record<FrameworkId, FrameworkTemplate> = {
 	nitro,
 	node,
 	bun,
-	deno,
 };
 
 export const FRAMEWORK_LABELS: Record<FrameworkId, string> = {
@@ -52,7 +50,6 @@ export const FRAMEWORK_LABELS: Record<FrameworkId, string> = {
 	nitro: "Nitro",
 	node: "Node.js",
 	bun: "Bun",
-	deno: "Deno",
 };
 
 /** The port each framework's dev server (or the server file init writes) listens on by default. */
@@ -72,5 +69,4 @@ export const DEV_PORTS: Record<FrameworkId, number> = {
 	nitro: 3000,
 	node: 3000,
 	bun: 3000,
-	deno: 8000,
 };
