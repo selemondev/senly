@@ -49,15 +49,9 @@ const PLANS: Record<string, ShotPlan> = {
 		ready: ["Create customer", "terry.omondi39@jamiipay.test"],
 	},
 	customers: {
-		// Cynthia Omondi has a subscription, two invoices and payment intents in the demo seed.
-		path: app("/customers/cus_01994ebf-8b80-7002-9acd-17d0905b95ee"),
-		ready: [
-			"Cynthia Omondi",
-			"Trialing",
-			"INV-1015",
-			"INV-1003",
-			"pi_019b…aec9",
-		],
+		// Esther Ilako has an active subscription, three invoices and two payment intents in the demo seed.
+		path: app("/customers/cus_01996aa4-a880-7004-880d-f763eb2a913e"),
+		ready: ["Esther Ilako", "Active", "INV-1064", "INV-1008", "pi_019a…8b25"],
 	},
 	database: {
 		path: app("/database/customers"),
@@ -93,13 +87,14 @@ const PLANS: Record<string, ShotPlan> = {
 		],
 	},
 	usage: {
-		// The "API calls" meter: details, prices on the meter and recent events.
+		// The "API calls" meter, the busiest one: its daily usage chart, recent events and price.
 		path: app("/meters/mtr_0195b7ee-4280-7000-b404-2513ddc17869"),
 		ready: [
 			"API calls",
-			"Prices on this meter",
+			"Total quantity per day",
+			"Busiest day",
 			"Recent events",
-			"route=/v1/customers",
+			"route=/v1/payment_intents",
 		],
 	},
 	reference: {
