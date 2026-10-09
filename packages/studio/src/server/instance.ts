@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { join, resolve } from "node:path";
+
+import { createJiti } from "jiti";
 
 import { StudioInstanceError } from "./instance-error";
 
@@ -33,7 +34,15 @@ export const resolveInstance = async (input: {
 	// The studio flag makes createSenly boot without workers or schedulers, so set it before importing.
 	input.env.SENLY_STUDIO = "1";
 
-	const module = await import(pathToFileURL(path).href);
+	// jiti transpiles TypeScript under Node as well as Bun, so every package manager's runner can start Studio.
+	// interopDefault stays off so the namespace keeps `default` beside the named exports scanned below.
+	const tsconfig = join(input.cwd, "tsconfig.json");
+	const jiti = createJiti(import.meta.url, {
+		interopDefault: false,
+		moduleCache: false,
+		tsconfigPaths: existsSync(tsconfig) ? tsconfig : false,
+	});
+	const module = await jiti.import<object>(path);
 	for (const value of Object.values(module)) {
 		if (isSenlyInstance(value)) {
 			return { instance: value, path };

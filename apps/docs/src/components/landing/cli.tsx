@@ -1,11 +1,13 @@
 import { CliShowcase, type Commands } from "./cli-terminal";
 import { TRANSCRIPTS, type TranscriptId } from "./cli-transcripts";
 import { CommandChip } from "./kit/client";
-import { highlightCommand, terminalColors } from "./kit/highlight";
+import {
+	highlightCommand,
+	highlightRunCommands,
+	terminalColors,
+} from "./kit/highlight";
 import { Section } from "./kit/section";
 import type { ShowcaseItem } from "./kit/showcase";
-
-const COMMAND = "npx @senly/cli init";
 
 const VIEWS: readonly (ShowcaseItem & { id: TranscriptId })[] = (
 	[
@@ -75,7 +77,7 @@ export async function Cli() {
 		highlightCommand(TRANSCRIPTS[id].command);
 	const [colors, chip, init, migrate, doctor, listen, ai] = await Promise.all([
 		terminalColors(),
-		highlightCommand(COMMAND),
+		highlightRunCommands("@senly/cli", "init"),
 		highlight("init"),
 		highlight("migrate"),
 		highlight("doctor"),
@@ -90,7 +92,7 @@ export async function Cli() {
 			label="CLI"
 			title="Set up billing in one command"
 			lede="Seven more commands keep your database up to date, check your setup and show payments as they arrive."
-			actionSlot={<CommandChip command={COMMAND} tokens={chip} />}
+			actionSlot={<CommandChip run={chip} />}
 			compose={(header) => (
 				<CliShowcase
 					header={header}

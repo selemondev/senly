@@ -30,11 +30,11 @@ export function ScreenSection({
 					</p>
 				</div>
 				<div className="min-w-0">{demo}</div>
-				<ul className="grid grid-cols-1 border-t border-fd-border sm:grid-cols-2 lg:grid-cols-4">
+				<ul className="grid grid-cols-1 border-t border-fd-border md:grid-cols-3">
 					{copy.features.map((feature) => (
 						<li
 							key={feature.title}
-							className="flex flex-col gap-1 border-b border-fd-border py-5 sm:odd:pr-6 sm:even:border-l sm:even:pl-6 lg:border-l lg:px-6 lg:first:border-l-0 lg:first:pl-0 lg:last:pr-0"
+							className="flex flex-col gap-1 border-b border-fd-border py-5 md:border-l md:px-6 md:first:border-l-0 md:first:pl-0 md:last:pr-0"
 						>
 							<p className="text-sm font-medium text-fd-foreground">
 								{feature.title}

@@ -42,6 +42,7 @@ describe.skipIf(skip !== null)("studio fixture event deliveries", () => {
 		await kit?.teardown();
 	});
 
+	// One detail read per seeded event; several hundred of them outrun the default 5s under a full parallel run.
 	it("backs every seeded event's counters with its delivery rows", async () => {
 		const events = await kit.pool.query<{ id: string }>(
 			"select id from events order by created_at",
@@ -68,5 +69,5 @@ describe.skipIf(skip !== null)("studio fixture event deliveries", () => {
 				expect(["SUCCEEDED", "FAILED"]).toContain(event.lastDeliveryStatus);
 			}
 		}
-	});
+	}, 60_000);
 });

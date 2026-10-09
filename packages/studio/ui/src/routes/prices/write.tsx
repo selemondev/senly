@@ -51,6 +51,7 @@ import type {
 	PricingModel,
 } from "../../../../src/lanes/domain/contract";
 import { MeterPicker } from "../../components/meter-picker";
+import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { explainDomainError } from "../../lib/domain-errors";
 import { keepNumberText } from "../../lib/number-text";
 import {
@@ -1170,7 +1171,7 @@ export const PartialPriceAlert = ({
 						aria-busy={pending}
 						aria-label={
 							handshake.readOnly
-								? `${action} — unavailable, this connector is read-only`
+								? disabledActionLabel(action, READ_ONLY_REASON)
 								: action
 						}
 						onClick={finish}

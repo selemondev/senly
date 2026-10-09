@@ -12,12 +12,7 @@ Set Senly up without the CLI, one file at a time. The [quickstart](/docs) sets u
 
 ### Install
 
-```bash tab="bun"
-bun add @senly/core @senly/redis pg ioredis better-auth
-bun add -d @senly/schema @senly/studio
-```
-
-```bash tab="npm"
+```bash tab="npm" tab-group="senly-pm"
 npm install @senly/core @senly/redis pg ioredis better-auth
 npm install -D @senly/schema @senly/studio
 ```
@@ -30,6 +25,11 @@ pnpm add -D @senly/schema @senly/studio
 ```bash tab="yarn"
 yarn add @senly/core @senly/redis pg ioredis better-auth
 yarn add -D @senly/schema @senly/studio
+```
+
+```bash tab="bun"
+bun add @senly/core @senly/redis pg ioredis better-auth
+bun add -d @senly/schema @senly/studio
 ```
 
 Add these to your `.env`. Generate the webhook secret with `openssl rand -hex 32`, and add your payment provider credentials alongside them.
@@ -86,7 +86,19 @@ for (const statement of sql) await pool.query(statement);
 process.exit(0);
 ```
 
-```bash
+```bash tab="npm" tab-group="senly-pm"
+npx tsx src/migrate.ts
+```
+
+```bash tab="pnpm"
+pnpm dlx tsx src/migrate.ts
+```
+
+```bash tab="yarn"
+yarn dlx tsx src/migrate.ts
+```
+
+```bash tab="bun"
 bun src/migrate.ts
 ```
 
@@ -139,7 +151,19 @@ Call billing straight from your server code. Redirect the user to the URL it ret
 
 ### Open Studio
 
-```bash
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/studio ./src/billing.ts
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/studio ./src/billing.ts
+```
+
+```bash tab="yarn"
+yarn dlx @senly/studio ./src/billing.ts
+```
+
+```bash tab="bun"
 bunx @senly/studio ./src/billing.ts
 ```
 

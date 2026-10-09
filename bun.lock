@@ -304,7 +304,7 @@
       "name": "@senly/studio",
       "version": "0.0.0",
       "bin": {
-        "studio": "./src/cli.ts",
+        "studio": "./dist/cli.js",
       },
       "dependencies": {
         "@codemirror/autocomplete": "^6.20.3",
@@ -324,6 +324,7 @@
         "@tanstack/react-router": "^1.170.34",
         "@tanstack/react-table": "^9.2.4",
         "@tanstack/react-virtual": "^3.14.11",
+        "jiti": "^2.7.0",
         "lucide-react": "^1.44.0",
         "motion": "^13.2.0",
         "react": "^19.2.8",
@@ -338,6 +339,7 @@
         "@types/react-dom": "^19",
         "@vitejs/plugin-react": "^4.4.1",
         "ioredis": "^5.10.1",
+        "recharts": "^3.10.1",
         "typescript": "7.0.2",
         "vite": "^6.3.5",
         "vitest": "^4.1.11",
@@ -369,6 +371,7 @@
         "fumadocs-core": "^16.15.0",
         "fumadocs-openapi": "^11.4.2",
         "fumadocs-ui": "^16.15.0",
+        "lucide-react": "^1.44.0",
         "react": "^19.2.8",
         "react-dom": "^19.2.8",
         "shiki": "^4.4.3",

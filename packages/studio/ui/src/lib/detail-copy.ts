@@ -3,12 +3,12 @@
 const COUNT = new Intl.NumberFormat("en-US");
 
 /** Read after "— unavailable, " in a disabled write's accessible name. */
-export const READ_ONLY_REASON = "this connector is read-only";
+export const READ_ONLY_REASON = "Studio is read-only";
 
 /** A JSON block longer than this many lines starts collapsed. */
 export const JSON_COLLAPSED_LINES = 12;
 
-/** "Edit customer — unavailable, this connector is read-only". */
+/** "Edit customer — unavailable, Studio is read-only". */
 export const disabledActionLabel = (name: string, reason: string): string =>
 	`${name} — unavailable, ${reason}`;
 

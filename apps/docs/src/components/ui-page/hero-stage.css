@@ -15,15 +15,6 @@
 	opacity: 1;
 }
 
-.hero-stage__cursor svg {
-	transition: scale 140ms ease-out;
-	filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.25));
-}
-
-.hero-stage__cursor[data-press] svg {
-	scale: 0.85;
-}
-
 @media (prefers-reduced-motion: reduce) {
 	.hero-stage__cursor {
 		display: none;

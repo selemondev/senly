@@ -4,6 +4,7 @@ import { Band } from "@/components/landing/kit";
 import { ScrollbarWidth } from "@/components/landing/kit/scrollbar-width";
 import { HomeContainer } from "@/components/site/home-container";
 import { OgImage } from "@/components/site/og-image";
+import { ReferenceDemo } from "@/components/studio/reference-demo";
 import { StudioClosing } from "@/components/studio/sections/closing";
 import { FeatureSection } from "@/components/studio/sections/feature";
 import { StudioHero } from "@/components/studio/sections/hero";
@@ -15,7 +16,7 @@ import {
 
 const TITLE = "Senly Studio";
 const DESCRIPTION =
-	"Senly Studio opens a Senly app's customers, invoices, webhook deliveries, usage meters and database tables, and runs SQL against them.";
+	"Studio lists customers, invoices, webhook deliveries, usage meters and database tables, and runs SQL.";
 
 const StudioLayout = createHomeLayout({
 	layoutProps: { slots: { container: HomeContainer } },
@@ -33,13 +34,13 @@ export default function StudioPage() {
 			<Band tone="inverse" notch="both">
 				<FeatureSection
 					id="records"
-					label="Customers and tables"
-					title="Each customer, down to its database row."
-					lede="A customer's page lists subscriptions, invoices and payment intents, and links to the customer's database row."
+					label="Customers"
+					title="Customer records"
+					lede="Studio shows each customer with its subscriptions, invoices, payment intents and database row."
 					points={[
-						"Searches customers by name, email or phone, and shows each one's subscription and total paid.",
-						"Opens a customer's row in the table explorer, filtered by its id.",
-						"Filters, sorts and counts the rows of any table, and lists its indexes and foreign keys.",
+						"Searches customers by name, email or phone.",
+						"Opens a customer's row in the customers table.",
+						"Filters, sorts and counts rows in any table.",
 					]}
 					shots={[
 						{ shot: SHOTS.database, title: "Tables" },
@@ -54,12 +55,12 @@ export default function StudioPage() {
 			<FeatureSection
 				id="webhooks"
 				label="Webhooks"
-				title="Each delivery, and the endpoint's response."
-				lede="A delivery page shows the payload, request headers, response code and body, and attempt count."
+				title="Webhook deliveries"
+				lede="Studio shows each delivery with its payload, request headers, response code and attempts."
 				points={[
-					"Lists endpoints with the event types each one listens to and its failed deliveries in the last 24 hours.",
-					"Filters deliveries by status, endpoint and the last 24 hours, and refreshes the list live.",
-					"Re-queues a failed delivery so it is sent to the endpoint again.",
+					"Filters deliveries by status, endpoint and time.",
+					"Updates the delivery list live.",
+					"Retries failed deliveries.",
 				]}
 				shots={[{ shot: SHOTS.webhooks, title: "Webhooks" }]}
 				link={{
@@ -71,13 +72,13 @@ export default function StudioPage() {
 			<Band tone="inverse" notch="both">
 				<FeatureSection
 					id="sql"
-					label="SQL console"
-					title="SQL against the billing tables, with writes confirmed."
-					lede="Reads run in a read-only transaction. INSERT, UPDATE and DELETE run after a confirmation; DDL is refused."
+					label="Database"
+					title="SQL console"
+					lede="The SQL console runs queries against the billing tables and confirms each write."
 					points={[
 						"Saves named queries and keeps the last 100 runs.",
-						"Draws a JSON EXPLAIN plan as a tree and, with ANALYZE, marks the slowest node.",
-						"Downloads or copies results as CSV, TSV or JSON.",
+						"Draws EXPLAIN ANALYZE plans as a tree with the slowest node marked.",
+						"Exports results as CSV, TSV or JSON.",
 					]}
 					shots={[{ shot: SHOTS.sql, title: "SQL" }]}
 					link={{
@@ -89,12 +90,12 @@ export default function StudioPage() {
 			<FeatureSection
 				id="usage"
 				label="Usage"
-				title="Each meter, with its prices and recorded usage."
-				lede="A meter page shows a customer's measured, credited and billable usage for any date range."
+				title="Usage meters"
+				lede="Studio charts each meter's daily usage with a customer's measured, credited and billable totals."
 				points={[
-					"Creates meters that aggregate events by count, sum, max, last during period or last ever.",
-					"Retires a meter so it stops accepting events, and reactivates it later.",
-					"Records a test usage event for a customer, with properties and a timestamp.",
+					"Creates meters that aggregate by count, sum, max or last value.",
+					"Retires and reactivates meters.",
+					"Records usage events for a customer.",
 				]}
 				shots={[{ shot: SHOTS.usage, title: "Usage" }]}
 				link={{
@@ -106,15 +107,15 @@ export default function StudioPage() {
 			<Band tone="inverse" notch="both">
 				<FeatureSection
 					id="reference"
-					label="API Reference"
-					title="API docs that match the running app."
-					lede="The Reference lists every endpoint the app serves, including the ones its plugins add."
+					label="API"
+					title="API Reference"
+					lede="The API Reference lists every endpoint the app serves, plugin endpoints included."
 					points={[
 						"Groups operations by tag, such as Customers and Discounts.",
-						"Shows each operation's request body, response codes and a cURL example.",
-						"Switches between the API versions Senly supports, and opens on the one the app pins.",
+						"Shows each operation's request body, responses and cURL example.",
+						"Switches between API versions.",
 					]}
-					shots={[{ shot: SHOTS.reference, title: "API Reference" }]}
+					media={<ReferenceDemo />}
 					link={{ label: "Open the API Reference", href: DEMO_REFERENCE_URL }}
 				/>
 			</Band>

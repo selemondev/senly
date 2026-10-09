@@ -25,7 +25,7 @@ export type DetailAction = {
 	name?: string;
 	icon?: ReactNode;
 	onSelect: () => void;
-	/** A lower-case clause: "this connector is read-only". */
+	/** A clause read after "unavailable, ": "Studio is read-only". */
 	disabledReason?: string | null;
 	pending?: boolean;
 };

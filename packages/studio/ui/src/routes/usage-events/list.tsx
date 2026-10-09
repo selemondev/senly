@@ -19,18 +19,20 @@ import {
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
-import { EventNameFilter } from "../../components/meter-picker";
+import { ALL_METERS, EventNameFilter } from "../../components/meter-picker";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
+import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { formatListDate, orDash, shortId } from "../../lib/domain-format";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
-import { useUsageEventList } from "../../lib/queries";
+import { useMeterList, useUsageEventList } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
+import { meteredValue } from "../meters/usage-series";
 import { UsageHead } from "../meters/usage-tabs";
 import { useListHotkeys } from "../use-list-hotkeys";
 import { dateDraftVerdict, usageEventQueryFromSearch } from "./search";
@@ -46,28 +48,27 @@ const route = getRouteApi("/usage-events");
 
 const COUNT = new Intl.NumberFormat();
 
-export const splitQuantity = (
+/** The property a meter counts, lifted out of the rest; `property` is null when no meter counts one. */
+export const splitMetered = (
 	properties: Record<string, string | number>,
-): { quantity: number | null; rest: string } => {
-	const { quantity: raw, ...others } = properties;
-	const parsed =
-		typeof raw === "number"
-			? raw
-			: typeof raw === "string"
-				? Number(raw)
-				: Number.NaN;
-	return {
-		quantity:
-			raw !== undefined && raw !== "" && Number.isFinite(parsed)
-				? parsed
-				: null,
-		rest: Object.entries(others)
-			.map(([key, value]) => `${key}=${String(value)}`)
-			.join(", "),
-	};
-};
+	property: string | null,
+): { value: number | null; rest: string } => ({
+	value: meteredValue(properties, property),
+	rest: Object.entries(properties)
+		.filter(([key]) => key !== property)
+		.map(([key, value]) => `${key}=${String(value)}`)
+		.join(", "),
+});
 
-const USAGE_COLUMNS: ReadonlyArray<DomainColumn<UsageEventSummary>> = [
+/**
+ * Each event name's counted property, read from its meter: null for a COUNT meter, which counts the
+ * event itself, and absent for a name no meter tracks.
+ */
+type MeteredBy = ReadonlyMap<string, string | null>;
+
+const usageColumns = (
+	meteredBy: MeteredBy,
+): ReadonlyArray<DomainColumn<UsageEventSummary>> => [
 	{
 		id: "customer",
 		header: "Customer",
@@ -106,16 +107,28 @@ const USAGE_COLUMNS: ReadonlyArray<DomainColumn<UsageEventSummary>> = [
 		cell: (event) => <span translate="no">{event.eventName}</span>,
 	},
 	{
-		id: "quantity",
-		header: "Quantity",
+		id: "metered",
+		header: "Metered value",
 		kind: "count",
 		priority: 1,
+		title: (event) => {
+			const property = meteredBy.get(event.eventName);
+			return property === undefined
+				? undefined
+				: property === null
+					? "Counted once"
+					: property;
+		},
 		cell: (event) => {
-			const { quantity } = splitQuantity(event.properties);
-			return quantity === null ? (
+			const property = meteredBy.get(event.eventName);
+			const value =
+				property === null
+					? 1
+					: meteredValue(event.properties, property ?? null);
+			return value === null ? (
 				<span className="domain-cell--muted">—</span>
 			) : (
-				COUNT.format(quantity)
+				COUNT.format(value)
 			);
 		},
 	},
@@ -124,10 +137,15 @@ const USAGE_COLUMNS: ReadonlyArray<DomainColumn<UsageEventSummary>> = [
 		header: "Properties",
 		kind: "text",
 		priority: 3,
-		title: (event) => splitQuantity(event.properties).rest || undefined,
+		title: (event) =>
+			splitMetered(event.properties, meteredBy.get(event.eventName) ?? null)
+				.rest || undefined,
 		cell: (event) => (
 			<span className="domain-cell__clip" translate="no">
-				{orDash(splitQuantity(event.properties).rest)}
+				{orDash(
+					splitMetered(event.properties, meteredBy.get(event.eventName) ?? null)
+						.rest,
+				)}
 			</span>
 		),
 	},
@@ -148,15 +166,6 @@ const USAGE_COLUMNS: ReadonlyArray<DomainColumn<UsageEventSummary>> = [
 		cell: (event) => <span translate="no">{shortId(event.id)}</span>,
 	},
 ];
-
-export const formatProperties = (
-	properties: Record<string, string | number>,
-): string => {
-	const pairs = Object.entries(properties).map(
-		([key, value]) => `${key}=${value}`,
-	);
-	return pairs.length === 0 ? "—" : pairs.join(", ");
-};
 
 /** A usage event has no page of its own, so this link is the row's one `domain-rows__link`. */
 export const UsageEventCustomer = ({
@@ -220,7 +229,7 @@ const useDateDraft = (
 };
 
 /** A date box has no placeholder, so the label sits in the addon; errors sit under the toolbar so the row never shifts. */
-const DateFilter = ({
+export const DateFilter = ({
 	label,
 	text,
 	errorId,
@@ -267,6 +276,20 @@ export const UsageEventsListPage = (): ReactElement => {
 
 	const query = useMemo(() => usageEventQueryFromSearch(search), [search]);
 	const list = useUsageEventList(client, query);
+	// The same cache entry the event name filter reads.
+	const meters = useMeterList(client, ALL_METERS).data?.data;
+	const columns = useMemo(
+		() =>
+			usageColumns(
+				new Map(
+					(meters ?? []).map((meter) => [
+						meter.eventName,
+						meter.aggregation === "COUNT" ? null : meter.aggregationProperty,
+					]),
+				),
+			),
+		[meters],
+	);
 
 	const setSearch = (patch: Partial<UsageEventsSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
@@ -295,7 +318,7 @@ export const UsageEventsListPage = (): ReactElement => {
 		hasRows: list.error === null && rows.length > 0,
 		create: handshake.readOnly
 			? undefined
-			: { label: "Record usage event", run: () => setRecording(true) },
+			: { label: "Record usage", run: () => setRecording(true) },
 	});
 	const filters: ListFilter[] = [];
 	if (customerLabel !== null) {
@@ -363,24 +386,26 @@ export const UsageEventsListPage = (): ReactElement => {
 						text={dates.draft.from}
 						onText={(text) => dates.edit("from", text)}
 					/>
-					<DateFilter
-						label="To"
-						text={dates.draft.to}
-						errorId={dates.toError === undefined ? undefined : toErrorId}
-						onText={(text) => dates.edit("to", text)}
-					/>
-					<Button
-						variant="ghost"
-						size="icon"
-						className="domain-list__refresh"
-						aria-label="Refresh"
-						data-busy={list.isFetching}
-						onClick={() => {
-							void list.refetch();
-						}}
-					>
-						<RefreshCw size={14} aria-hidden="true" />
-					</Button>
+					<div className="domain-list__group">
+						<DateFilter
+							label="To"
+							text={dates.draft.to}
+							errorId={dates.toError === undefined ? undefined : toErrorId}
+							onText={(text) => dates.edit("to", text)}
+						/>
+						<Button
+							variant="ghost"
+							size="icon"
+							className="domain-list__refresh"
+							aria-label="Refresh"
+							data-busy={list.isFetching}
+							onClick={() => {
+								void list.refetch();
+							}}
+						>
+							<RefreshCw size={14} aria-hidden="true" />
+						</Button>
+					</div>
 				</div>
 
 				<div className="domain-list__primary">
@@ -391,13 +416,13 @@ export const UsageEventsListPage = (): ReactElement => {
 						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
 						aria-label={
 							handshake.readOnly
-								? "Record usage event — unavailable, this connector is read-only"
-								: "Record usage event"
+								? disabledActionLabel("Record usage", READ_ONLY_REASON)
+								: "Record usage"
 						}
 						onClick={() => setRecording(true)}
 					>
 						<Plus size={14} aria-hidden="true" data-icon="inline-start" />
-						Record usage event
+						Record usage
 					</Button>
 				</div>
 			</div>
@@ -424,7 +449,7 @@ export const UsageEventsListPage = (): ReactElement => {
 				<>
 					<DomainListTable
 						label="Usage events"
-						columns={USAGE_COLUMNS}
+						columns={columns}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}
@@ -434,7 +459,7 @@ export const UsageEventsListPage = (): ReactElement => {
 							filteredEmpty === null ? (
 								<DomainEmpty
 									title="No usage events yet"
-									body="Usage events appear here as your app reports usage, or when you record one from Studio."
+									body="Recorded events list here, newest first, with their customer and properties."
 								/>
 							) : (
 								<DomainEmpty

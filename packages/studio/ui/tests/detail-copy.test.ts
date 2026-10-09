@@ -96,8 +96,8 @@ describe("small helpers", () => {
 	it("counts lines, turns a reason into one sentence, and strips the public prefix", () => {
 		expect(jsonLineCount("{}")).toBe(1);
 		expect(jsonLineCount('{\n  "a": 1\n}')).toBe(3);
-		expect(reasonSentence("this connector is read-only")).toBe(
-			"This connector is read-only.",
+		expect(reasonSentence("this meter is inactive")).toBe(
+			"This meter is inactive.",
 		);
 		expect(reasonSentence("Add a line first.")).toBe("Add a line first.");
 		expect(physicalId("cus_0199a0a0-0000-7000-8000-000000000002")).toBe(
