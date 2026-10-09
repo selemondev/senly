@@ -3,6 +3,7 @@ import {
 	type ResultDisplayProps,
 } from "fumadocs-openapi/playground/client";
 import { buttonVariants } from "fumadocs-ui/components/ui/button";
+import { CircleCheck, CircleX, SignpostIcon } from "lucide-react";
 import { useSyncExternalStore } from "react";
 
 import {
@@ -74,6 +75,18 @@ const EventStreamResult = (props: {
 	return (
 		<div className="mt-2 flex flex-col gap-3 border-y bg-fd-secondary px-3 py-2 text-fd-secondary-foreground">
 			<div className="flex flex-wrap items-center gap-1.5">
+				{/* The same status icon Fumadocs' own result panel leads with. */}
+				{snapshot.status === "failed" ? (
+					<CircleX
+						aria-hidden="true"
+						className="size-4 shrink-0 text-red-500"
+					/>
+				) : (
+					<CircleCheck
+						aria-hidden="true"
+						className="size-4 shrink-0 text-green-500"
+					/>
+				)}
 				<p className="me-auto text-sm font-medium text-nowrap">
 					<span className="tabular-nums">{props.status}</span>{" "}
 					{STATE_LABEL[snapshot.status]}
@@ -97,9 +110,10 @@ const EventStreamResult = (props: {
 			</div>
 			{props.url !== "" && (
 				<p
-					className="font-mono text-xs break-all text-fd-muted-foreground"
+					className="flex items-start gap-2 font-mono text-xs break-all text-fd-muted-foreground"
 					translate="no"
 				>
+					<SignpostIcon aria-hidden="true" className="size-4 shrink-0" />
 					{props.url}
 				</p>
 			)}
