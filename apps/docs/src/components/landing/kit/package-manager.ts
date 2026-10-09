@@ -2,7 +2,11 @@
 
 import { useSyncExternalStore } from "react";
 
-import { PACKAGE_MANAGERS, type PackageManager } from "./install-command";
+import {
+	PACKAGE_MANAGER_STORAGE_KEY as STORAGE_KEY,
+	PACKAGE_MANAGERS,
+	type PackageManager,
+} from "./install-command";
 
 export {
 	installCommand,
@@ -10,10 +14,8 @@ export {
 	type PackageManager,
 } from "./install-command";
 
-/** Also the `tab-group` of the docs' package-manager code tabs, so both share one choice. */
-const STORAGE_KEY = "senly-pm";
 const CHANGE_EVENT = "senly-pm-change";
-const DEFAULT_MANAGER: PackageManager = "npm";
+export const DEFAULT_MANAGER: PackageManager = "npm";
 
 function isPackageManager(value: unknown): value is PackageManager {
 	return PACKAGE_MANAGERS.includes(value as PackageManager);
@@ -48,14 +50,22 @@ function write(manager: PackageManager) {
 	window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
-/** The visitor's package manager; `fallback` stands in until they pick one. */
+/**
+ * The visitor's package manager; `fallback` stands in until they pick one. `settled` is false while
+ * hydrating, when `manager` is still the fallback the server rendered; it flips together with
+ * `manager` so callers can render every manager's markup until then and let CSS pick one.
+ */
 export function usePackageManager(
 	fallback: PackageManager = DEFAULT_MANAGER,
-): [PackageManager, (manager: PackageManager) => void] {
-	const manager = useSyncExternalStore(
+): [
+	manager: PackageManager,
+	setManager: (manager: PackageManager) => void,
+	settled: boolean,
+] {
+	const stored = useSyncExternalStore(
 		subscribe,
 		() => readStored() ?? fallback,
-		() => fallback,
+		() => null,
 	);
-	return [manager, write];
+	return [stored ?? fallback, write, stored !== null];
 }
