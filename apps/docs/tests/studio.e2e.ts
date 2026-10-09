@@ -14,7 +14,7 @@ test("every Studio section renders", async ({ app, screen }) => {
 		"SQL against the billing tables, with writes confirmed.",
 		"Each meter, with its prices and recorded usage.",
 		"API docs that match the running app.",
-		"Run Studio from a Senly app.",
+		"Open Studio on any Senly app.",
 	]) {
 		await expect(screen.getByRole("heading", title)).toBeAttached();
 	}
