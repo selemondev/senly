@@ -17,6 +17,7 @@ import takumiWasm from "fumapress/plugins/takumi.wasm";
 import { Children, Fragment, isValidElement, type ReactNode } from "react";
 import { siGithub } from "simple-icons";
 
+import { PACKAGE_MANAGER_SCRIPT } from "./src/components/landing/kit/install-command";
 import { SiteLogo } from "./src/components/site/logo";
 import { NAV_ITEM_CLASS, NAV_MENUS } from "./src/components/site/nav-data";
 import { NavMenu } from "./src/components/site/nav-menu";
@@ -243,6 +244,14 @@ export default defineConfig({
 			name: "senly-head",
 			configure() {
 				this.interceptPageMeta(({ next }) => withSiteName(next()));
+				this.interceptRootMeta(({ next }) => (
+					<>
+						{next()}
+						<script
+							dangerouslySetInnerHTML={{ __html: PACKAGE_MANAGER_SCRIPT }}
+						/>
+					</>
+				));
 			},
 			configureRoutes({ getRoutes }) {
 				for (const route of getRoutes()) {
