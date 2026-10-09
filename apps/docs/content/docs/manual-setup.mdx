@@ -86,7 +86,19 @@ for (const statement of sql) await pool.query(statement);
 process.exit(0);
 ```
 
-```bash
+```bash tab="npm" tab-group="senly-pm"
+npx tsx src/migrate.ts
+```
+
+```bash tab="pnpm"
+pnpm dlx tsx src/migrate.ts
+```
+
+```bash tab="yarn"
+yarn dlx tsx src/migrate.ts
+```
+
+```bash tab="bun"
 bun src/migrate.ts
 ```
 
