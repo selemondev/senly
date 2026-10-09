@@ -54,6 +54,12 @@ figure.shiki:has(> .absolute:not(:empty)) > .fd-scroll-container {
 	margin-inline-end: 2.5rem;
 }
 
+/* Fumadocs scrolls a code block's language tabs sideways, which on a phone clips the last one under a
+   scrollbar. Wrapping keeps every language in view. */
+[role="tablist"].overflow-x-auto {
+	flex-wrap: wrap;
+}
+
 /* Unlayered so these beat Fumadocs' utility colours without a specificity fight. */
 [data-status-class="2xx"] {
 	color: var(--senly-status-2xx);

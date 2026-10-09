@@ -35,7 +35,7 @@ const OperationLink = (props: {
 			})}
 			aria-current={props.selected ? "page" : undefined}
 			onClick={props.onFollow}
-			className={`flex items-baseline gap-2 rounded-md px-2 py-1 text-sm transition-colors ${
+			className={`flex items-baseline gap-2 rounded-md px-2 py-1 text-sm transition-colors pointer-coarse:py-3 ${
 				props.selected
 					? "bg-fd-primary/10 text-fd-primary"
 					: "text-fd-muted-foreground hover:bg-fd-accent hover:text-fd-accent-foreground"
@@ -59,7 +59,10 @@ const OperationLink = (props: {
 	</li>
 );
 
-/** Below `md` the endpoint list folds behind a toggle and, while open, replaces the page (see `peer` in app.tsx). */
+/**
+ * Below `md` the endpoint list folds behind a toggle and, while open, replaces the page (see `peer` in app.tsx).
+ * `onChooseFromPanel` fires when an endpoint is picked from that open panel, whose link disappears with it.
+ */
 export const Sidebar = (props: {
 	title: string;
 	caption: string;
@@ -67,6 +70,7 @@ export const Sidebar = (props: {
 	groups: readonly ReferenceTagGroup[];
 	selectedOperationId: string | null;
 	version: string | null;
+	onChooseFromPanel: (operationId: string) => void;
 }) => {
 	const [open, setOpen] = useState(false);
 	const toggleRef = useRef<HTMLButtonElement>(null);
@@ -107,7 +111,7 @@ export const Sidebar = (props: {
 					type="button"
 					aria-expanded={open}
 					aria-controls={PANEL_ID}
-					className={`${buttonVariants({ size: "sm", variant: "outline" })} shrink-0 aria-expanded:bg-fd-accent md:hidden`}
+					className={`${buttonVariants({ size: "sm", variant: "outline" })} shrink-0 aria-expanded:bg-fd-accent pointer-coarse:min-h-11 md:hidden`}
 					onClick={() => {
 						setOpen((wasOpen) => !wasOpen);
 					}}
@@ -149,6 +153,7 @@ export const Sidebar = (props: {
 											version={props.version}
 											selected={operation.id === props.selectedOperationId}
 											onFollow={() => {
+												if (open) props.onChooseFromPanel(operation.id);
 												setOpen(false);
 											}}
 										/>
