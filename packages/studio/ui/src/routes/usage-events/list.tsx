@@ -22,6 +22,7 @@ import { DomainPager } from "../../components/domain-pager";
 import { ALL_METERS, EventNameFilter } from "../../components/meter-picker";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
+import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { formatListDate, orDash, shortId } from "../../lib/domain-format";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
@@ -317,7 +318,7 @@ export const UsageEventsListPage = (): ReactElement => {
 		hasRows: list.error === null && rows.length > 0,
 		create: handshake.readOnly
 			? undefined
-			: { label: "Record usage event", run: () => setRecording(true) },
+			: { label: "Record usage", run: () => setRecording(true) },
 	});
 	const filters: ListFilter[] = [];
 	if (customerLabel !== null) {
@@ -415,13 +416,13 @@ export const UsageEventsListPage = (): ReactElement => {
 						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
 						aria-label={
 							handshake.readOnly
-								? "Record usage event — unavailable, this connector is read-only"
-								: "Record usage event"
+								? disabledActionLabel("Record usage", READ_ONLY_REASON)
+								: "Record usage"
 						}
 						onClick={() => setRecording(true)}
 					>
 						<Plus size={14} aria-hidden="true" data-icon="inline-start" />
-						Record usage event
+						Record usage
 					</Button>
 				</div>
 			</div>
@@ -458,7 +459,7 @@ export const UsageEventsListPage = (): ReactElement => {
 							filteredEmpty === null ? (
 								<DomainEmpty
 									title="No usage events yet"
-									body="Usage events appear here as your app reports usage, or when you record one from Studio."
+									body="Recorded events list here, newest first, with their customer and properties."
 								/>
 							) : (
 								<DomainEmpty

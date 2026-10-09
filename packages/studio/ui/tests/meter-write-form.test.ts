@@ -101,7 +101,7 @@ describe("validateMeterCreate", () => {
 			errors: {
 				name: "Shorten the name to 255 characters or fewer",
 				slug: "Use lowercase letters and digits joined by single - or _, like api-calls",
-				eventName: "Enter the event name your app reports, like api.call",
+				eventName: "Enter the event name to count, like api.call",
 				aggregationProperty:
 					"Enter the event property to aggregate, like quantity",
 			},
