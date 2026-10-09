@@ -325,9 +325,11 @@
 	cursor: default;
 }
 
+/* The tile edge itself turns ring-coloured, so a focused chosen tile shows one outline, not brand plus ring. */
 :where(.senly-prepaid-credits__preset:has(:focus-visible)) {
-	outline: 2px solid var(--senly-color-ring, #c94600);
-	outline-offset: 2px;
+	box-shadow: inset 0 0 0 1px var(--senly-color-ring, #c94600);
+	outline: 1px solid var(--senly-color-ring, #c94600);
+	outline-offset: -2px;
 }
 
 /* The radio stays in the accessibility tree and takes focus; the tile is its visible face. */
@@ -363,11 +365,14 @@
 
 :where(.senly-prepaid-credits__input-wrap:has(:focus)) {
 	background-color: var(--senly-prepaid-panel);
-	box-shadow: inset 0 0 0 1.5px var(--senly-color-ring, #c94600);
+	box-shadow: inset 0 0 0 1px var(--senly-color-ring, #c94600);
+	outline: 1px solid var(--senly-color-ring, #c94600);
+	outline-offset: -2px;
 }
 
 :where(.senly-prepaid-credits__input-wrap:has([aria-invalid="true"])) {
 	box-shadow: inset 0 0 0 1px var(--senly-color-destructive, #d02334);
+	outline-color: var(--senly-color-destructive, #d02334);
 }
 
 :where(.senly-prepaid-credits__affix) {
@@ -416,11 +421,14 @@
 
 :where(.senly-prepaid-credits__input--boxed:focus) {
 	background-color: var(--senly-prepaid-panel);
-	box-shadow: inset 0 0 0 1.5px var(--senly-color-ring, #c94600);
+	box-shadow: inset 0 0 0 1px var(--senly-color-ring, #c94600);
+	outline: 1px solid var(--senly-color-ring, #c94600);
+	outline-offset: -2px;
 }
 
 :where(.senly-prepaid-credits__input--boxed[aria-invalid="true"]) {
 	box-shadow: inset 0 0 0 1px var(--senly-color-destructive, #d02334);
+	outline-color: var(--senly-color-destructive, #d02334);
 }
 
 :where(.senly-prepaid-credits__input:disabled) {
@@ -451,10 +459,16 @@
 		background-color 150ms var(--senly-prepaid-ease-out);
 }
 
-.senly-prepaid-credits :where(.senly-prepaid-credits__select[data-popup-open]) {
+/* Focused or open, the select takes the same single ring edge as the inputs, replacing @senly/ui's offset ring. */
+.senly-prepaid-credits
+	:where(
+		.senly-prepaid-credits__select:focus,
+		.senly-prepaid-credits__select[data-popup-open]
+	) {
 	background-color: var(--senly-prepaid-panel);
-	box-shadow: inset 0 0 0 1px
-		color-mix(in srgb, var(--senly-color-foreground, #131316) 32%, transparent);
+	box-shadow: inset 0 0 0 1px var(--senly-color-ring, #c94600);
+	outline: 1px solid var(--senly-color-ring, #c94600);
+	outline-offset: -2px;
 }
 
 .senly-prepaid-credits :where(.senly-prepaid-credits__select[data-disabled]) {
@@ -972,7 +986,11 @@
 		box-shadow: var(--senly-prepaid-submit-shadow-hover);
 	}
 
-	:where(.senly-prepaid-credits__preset:hover:not(:has(:checked, :disabled))) {
+	:where(
+		.senly-prepaid-credits__preset:hover:not(
+				:has(:checked, :disabled, :focus-visible)
+			)
+	) {
 		box-shadow: inset 0 0 0 1px
 			color-mix(
 				in srgb,
@@ -1003,7 +1021,8 @@
 		:where(
 			.senly-prepaid-credits__select:hover:not(
 					[data-disabled],
-					[data-popup-open]
+					[data-popup-open],
+					:focus
 				)
 		) {
 		box-shadow: inset 0 0 0 1px
@@ -1022,6 +1041,24 @@
 ) {
 	outline: 2px solid var(--senly-color-ring, #c94600);
 	outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+	:where(
+		.senly-prepaid-credits__preset:has(:focus-visible),
+		.senly-prepaid-credits__input-wrap:has(:focus),
+		.senly-prepaid-credits__input--boxed:focus
+	) {
+		outline-color: Highlight;
+	}
+
+	.senly-prepaid-credits
+		:where(
+			.senly-prepaid-credits__select:focus,
+			.senly-prepaid-credits__select[data-popup-open]
+		) {
+		outline-color: Highlight;
+	}
 }
 
 @keyframes senly-prepaid-enter {
