@@ -219,6 +219,17 @@ html:has(#nd-nav) {
 	backdrop-filter: none;
 }
 
+/* Fumadocs gives the search input no focus style. Outline the header row it fills, inside the
+   dialog's 1px border; the top corners follow the dialog's rounded-xl inner edge. */
+[role="dialog"] :has(> input[aria-controls="fd-search-list"]) {
+	border-top-left-radius: calc(0.75rem - 1px);
+	border-top-right-radius: calc(0.75rem - 1px);
+}
+[role="dialog"] :has(> input[aria-controls="fd-search-list"]:focus-visible) {
+	outline: 2px solid var(--color-brand);
+	outline-offset: -2px;
+}
+
 /* Clerk-style chamfered tab where the band meets its neighbour: the surface is cut, content is not. */
 .band {
 	--band-notch: 1.5rem;

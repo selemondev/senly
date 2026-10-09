@@ -1,4 +1,5 @@
 import { rehypeCodeDefaultOptions } from "fumadocs-core/mdx-plugins";
+import { findPath, type Root } from "fumadocs-core/page-tree";
 import { applyMdxPreset } from "fumadocs-mdx/config";
 import { defineDocs } from "fumadocs-mdx/macro";
 import { transformerTwoslash } from "fumadocs-twoslash";
@@ -9,6 +10,7 @@ import { fumadocsMdx } from "fumapress/adapters/mdx";
 import { metaSchema, pageSchema } from "fumapress/adapters/mdx/schema";
 import { createDocsLayoutPage } from "fumapress/layouts/docs";
 import { createRootLayout } from "fumapress/layouts/root";
+import { flexsearchPlugin } from "fumapress/plugins/flexsearch";
 import { linkValidationPlugin } from "fumapress/plugins/link-validation";
 import { takumiPlugin } from "fumapress/plugins/takumi";
 import takumiWasm from "fumapress/plugins/takumi.wasm";
@@ -22,6 +24,7 @@ import { OgImage } from "./src/components/site/og-image";
 import { GITHUB_URL } from "./src/lib/site";
 
 const SITE_NAME = "Senly";
+const DOCS_FOLDER = "docs";
 
 // Twoslash places each code block in `.twoslash/<n>/`, so `./db` and `@/billing` point back at the
 // real snippet files and every block is checked against the published types.
@@ -39,6 +42,43 @@ function withSiteName(node: ReactNode): ReactNode {
 	return node;
 }
 
+interface MdastNode {
+	type: string;
+	children?: MdastNode[];
+}
+
+// remark-include swaps an `<include>` for its code block with Object.assign, so the code node keeps
+// the element's children (the file path text) and remark-structure indexes that path for search.
+function remarkDropIncludePath() {
+	return (tree: MdastNode) => {
+		const strip = (node: MdastNode) => {
+			if (node.type === "code") delete node.children;
+			else node.children?.forEach(strip);
+		};
+		strip(tree);
+	};
+}
+
+// The default trail lists the loader root ("Docs") and then the `docs` folder ("Docs"), which the
+// docs layout flattens into that root. Skip the folder so a result's trail matches the sidebar.
+function searchBreadcrumbs(tree: Root, url: string): string[] {
+	const path = findPath(
+		tree.children,
+		(node) => node.type === "page" && node.url === url,
+	);
+	if (!path) return [];
+	path.pop();
+	const names = [tree.name];
+	for (const node of path) {
+		if (node.type === "folder" && node.$ref?.folder !== DOCS_FOLDER) {
+			names.push(node.name);
+		}
+	}
+	return names.filter(
+		(name): name is string => typeof name === "string" && name.length > 0,
+	);
+}
+
 const docs = defineDocs({
 	dir: "content",
 	docs: {
@@ -49,6 +89,7 @@ const docs = defineDocs({
 			includeProcessedMarkdown: true,
 		},
 		mdxOptions: applyMdxPreset({
+			remarkPlugins: [remarkDropIncludePath],
 			rehypeCodeOptions: {
 				...rehypeCodeDefaultOptions,
 				transformers: [
@@ -160,7 +201,7 @@ export default defineConfig({
 			theme: { defaultTheme: "light", forcedTheme: "light", hotKey: false },
 		},
 	}),
-	renderPage: createDocsLayoutPage({ treeRoot: "docs" }),
+	renderPage: createDocsLayoutPage({ treeRoot: DOCS_FOLDER }),
 })
 	.adapters(
 		fumadocsMdx({
@@ -175,6 +216,29 @@ export default defineConfig({
 	)
 	.plugins(
 		linkValidationPlugin(),
+		flexsearchPlugin({
+			async buildIndex(page) {
+				const loader = await this.getLoader();
+				for (const adapter of this.adapters) {
+					const structuredData = await adapter[
+						"core:get-structured-data"
+					]?.call(this, page);
+					if (structuredData === undefined) continue;
+					return {
+						id: page.url,
+						title: page.data.title ?? page.path,
+						description: page.data.description,
+						url: page.url,
+						structuredData,
+						breadcrumbs: searchBreadcrumbs(
+							loader.getPageTree(page.locale),
+							page.url,
+						),
+					};
+				}
+				throw new Error(`No search content for ${page.path}`);
+			},
+		}),
 		{
 			name: "senly-head",
 			configure() {
