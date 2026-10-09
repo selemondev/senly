@@ -5,7 +5,7 @@ import { skipToken, useQuery } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Plus, X } from "lucide-react";
-import { lazy, Suspense, useId, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useMemo, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import { DOMAIN_LIST_LIMIT_MAX } from "../../../../src/lanes/domain/contract";
@@ -64,7 +64,7 @@ const dayLabel = (day: string, year = false): string =>
 /** 20 pages of 100: a busy meter's month charts in one read, and a runaway one stops. */
 export const SERIES_EVENTS_MAX = 20 * DOMAIN_LIST_LIMIT_MAX;
 
-type SeriesQuery = {
+export type SeriesQuery = {
 	eventName: string;
 	customer: string | null;
 	from: string;
@@ -74,7 +74,7 @@ type SeriesQuery = {
 type Series = { events: UsageEventSummary[]; complete: boolean };
 
 /** Every event in the window, newest first, read page by page from the usage events list. */
-const useUsageSeries = (
+export const useUsageSeries = (
 	client: DomainClient,
 	query: SeriesQuery | null,
 ): UseQueryResult<Series, Error> =>
@@ -141,6 +141,18 @@ const eventsLink = (total: number, complete: boolean): string =>
 			? "View 1 event"
 			: `View ${COUNT.format(total)} events`;
 
+/** What the panel's filters pick out, for the page's Recent events and record sheet. */
+export type UsageScope = {
+	meterId: string;
+	customer: { id: string; label: string | null } | null;
+	/** Whether the reader moved the dates off the window around the newest event. */
+	datesEdited: boolean;
+	/** The chart's read; null while the dates are invalid. */
+	query: SeriesQuery | null;
+	/** The period as words, like "between Oct 1 and Oct 9, 2026". */
+	between: string;
+};
+
 export type MeterUsagePanelProps = {
 	meter: MeterSummary;
 	/** The meter's newest event time; the window ends on its day. */
@@ -149,6 +161,8 @@ export type MeterUsagePanelProps = {
 	filtered: boolean;
 	/** Opens the record sheet for this meter; null when recording is unavailable. */
 	onRecord: (() => void) | null;
+	/** Hears every change to the customer or dates. */
+	onScope: (scope: UsageScope) => void;
 };
 
 /**
@@ -160,6 +174,7 @@ export const MeterUsagePanel = ({
 	newestEvent,
 	filtered,
 	onRecord,
+	onScope,
 }: MeterUsagePanelProps): ReactElement => {
 	const client = useDomainClient();
 	const errorId = useId();
@@ -190,17 +205,19 @@ export const MeterUsagePanel = ({
 			: periodDays(period.from, period.to) > PERIOD_DAYS_MAX
 				? PERIOD_TOO_LONG
 				: undefined;
-	const series = useUsageSeries(
-		client,
-		periodError === undefined
-			? {
-					eventName: meter.eventName,
-					customer,
-					from: period.from,
-					to: period.to,
-				}
-			: null,
+	const query = useMemo<SeriesQuery | null>(
+		() =>
+			periodError === undefined
+				? {
+						eventName: meter.eventName,
+						customer,
+						from: period.from,
+						to: period.to,
+					}
+				: null,
+		[periodError, meter.eventName, customer, period.from, period.to],
 	);
+	const series = useUsageSeries(client, query);
 	const billed = useMeterUsage(
 		client,
 		meter.id,
@@ -222,7 +239,19 @@ export const MeterUsagePanel = ({
 	const busiest = days === undefined ? undefined : busiestDay(days);
 	const sameYear = period.from.slice(0, 4) === period.to.slice(0, 4);
 	const range = `${dayLabel(period.from, !sameYear)} – ${dayLabel(period.to, true)}`;
-	const between = `${dayLabel(period.from, !sameYear)} and ${dayLabel(period.to, true)}`;
+	const between = `between ${dayLabel(period.from, !sameYear)} and ${dayLabel(period.to, true)}`;
+	const customerLabel = customer === null ? null : (picked?.label ?? null);
+	const datesEdited = edited !== null;
+	useEffect(() => {
+		onScope({
+			meterId: meter.id,
+			customer:
+				customer === null ? null : { id: customer, label: customerLabel },
+			datesEdited,
+			query,
+			between,
+		});
+	}, [onScope, meter.id, customer, customerLabel, datesEdited, query, between]);
 	const boxes = draft ?? period;
 	const setDay = (side: keyof Period, text: string | null): void => {
 		const box = text ?? "";
@@ -232,6 +261,11 @@ export const MeterUsagePanel = ({
 	const clearCustomer = (): void => {
 		setPicked(null);
 		setBoxText(null);
+	};
+	const clearFilters = (): void => {
+		clearCustomer();
+		setEdited(null);
+		setDraft(null);
 	};
 
 	const stats =
@@ -290,10 +324,8 @@ export const MeterUsagePanel = ({
 			<div className="meter-usage__empty">
 				{neverUsed ? (
 					<>
-						<p className="meter-usage__empty-title">No usage recorded yet</p>
-						<p className="meter-usage__empty-body">
-							This meter adds up <code translate="no">{meter.eventName}</code>{" "}
-							events as your app reports them.
+						<p className="meter-usage__empty-title">
+							No <code translate="no">{meter.eventName}</code> events yet
 						</p>
 						{onRecord === null ? null : (
 							<Button variant="outline" size="sm" onClick={onRecord}>
@@ -305,15 +337,14 @@ export const MeterUsagePanel = ({
 				) : (
 					<>
 						<p className="meter-usage__empty-title">
+							No <code translate="no">{meter.eventName}</code> events{" "}
 							{customer === null
-								? `No ${meter.eventName} events between ${between}`
-								: `No ${meter.eventName} events for ${picked?.label ?? "this customer"} between ${between}`}
+								? between
+								: `for ${picked?.label ?? "this customer"} ${between}`}
 						</p>
-						{customer === null ? null : (
-							<Button variant="outline" size="sm" onClick={clearCustomer}>
-								Show all customers
-							</Button>
-						)}
+						<Button variant="outline" size="sm" onClick={clearFilters}>
+							Clear filters
+						</Button>
 					</>
 				)}
 			</div>
@@ -343,7 +374,7 @@ export const MeterUsagePanel = ({
 						<CustomerSelect
 							name="usage-customer"
 							label="Filter by customer"
-							placeholder="All customers"
+							placeholder="Filter by customer"
 							className="meter-usage__customer-box"
 							value={picked?.id ?? null}
 							invalid={false}
@@ -365,17 +396,19 @@ export const MeterUsagePanel = ({
 							</Button>
 						)}
 					</div>
-					<DateFilter
-						label="From"
-						text={boxes.from}
-						onText={(text) => setDay("from", text)}
-					/>
-					<DateFilter
-						label="To"
-						text={boxes.to}
-						errorId={periodError === undefined ? undefined : errorId}
-						onText={(text) => setDay("to", text)}
-					/>
+					<div className="meter-usage__period">
+						<DateFilter
+							label="From"
+							text={boxes.from}
+							onText={(text) => setDay("from", text)}
+						/>
+						<DateFilter
+							label="To"
+							text={boxes.to}
+							errorId={periodError === undefined ? undefined : errorId}
+							onText={(text) => setDay("to", text)}
+						/>
+					</div>
 				</div>
 			</div>
 			{periodError === undefined ? null : (
