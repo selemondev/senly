@@ -907,6 +907,21 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 		});
 	});
 
+	it("returns dates as calendar text typed date, not as shifted instants", async () => {
+		const result = await run({
+			sql: "select date '2025-12-25' as day, array[date '2025-12-25', null] as days, timestamp '2025-12-25 07:00' as naive, now() as instant",
+		});
+
+		expect(result.statements[0]).toMatchObject({
+			columns: ["day", "days", "naive", "instant"],
+			columnTypes: ["date", null, "timestamp", "timestamptz"],
+		});
+		expect(result.statements[0]?.rows[0]?.slice(0, 2)).toEqual([
+			"2025-12-25",
+			["2025-12-25", null],
+		]);
+	});
+
 	it("caps rows at the requested limit and marks the page truncated", async () => {
 		const result = await run({
 			sql: "select id from console_notes order by id",
