@@ -1,25 +1,15 @@
 import { HeroBackdrop, HeroCorners } from "@/components/landing/hero-backdrop";
 import { CommandChip } from "@/components/landing/kit";
-import { Replica } from "@/components/studio/replica/replica";
+import { LiveDemo } from "@/components/studio/live-demo";
+import { ArrowLink } from "@/components/studio/window";
 
 export const SETUP_COMMAND = "bunx senly-studio";
 
 export function SetupGuideLink() {
 	return (
-		<a
-			href="/docs#open-studio"
-			className="group inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-medium text-fd-foreground underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-		>
+		<ArrowLink href="/docs#open-studio" className="px-2">
 			Read the setup guide
-			<svg
-				aria-hidden="true"
-				viewBox="0 0 8 8"
-				className="size-2 text-fd-muted-foreground transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none"
-				fill="currentColor"
-			>
-				<path d="M1.5 0.75v6.5L7 4z" />
-			</svg>
-		</a>
+		</ArrowLink>
 	);
 }
 
@@ -55,14 +45,9 @@ export function StudioHero() {
 				</div>
 			</div>
 
-			<figure className="mx-auto flex max-w-6xl flex-col gap-4 px-4 sm:px-6">
-				<div className="min-w-0 rounded-xl shadow-[0_0_0_1px_rgb(0_0_0/0.03),0_2px_6px_-2px_rgb(0_0_0/0.08),0_40px_80px_-32px_rgb(0_0_0/0.32)]">
-					<Replica className="h-[36rem] sm:h-[40rem] lg:h-[44rem]" />
-				</div>
-				<figcaption className="text-center text-sm text-fd-muted-foreground">
-					Interactive demo with sample data
-				</figcaption>
-			</figure>
+			<div className="mx-auto max-w-6xl px-4 sm:px-6">
+				<LiveDemo />
+			</div>
 		</section>
 	);
 }
