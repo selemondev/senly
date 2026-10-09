@@ -56,8 +56,10 @@
 	min-height: 32px;
 }
 
+/* Shrink-wrapped at the column's end: one row sits flush right, wrapped rows share its leading edge. */
 .domain-list__head .domain-list__tools {
 	grid-area: tools;
+	justify-self: end;
 }
 
 .domain-list__primary {
@@ -84,7 +86,7 @@
 	}
 
 	.domain-list__head .domain-list__tools {
-		justify-content: flex-start;
+		justify-self: stretch;
 	}
 }
 
@@ -98,7 +100,7 @@
 	}
 
 	.domain-list__head:has(.usage-date-filter) .domain-list__tools {
-		justify-content: flex-start;
+		justify-self: stretch;
 	}
 }
 
@@ -117,7 +119,6 @@
 	flex: 1 1 auto;
 	flex-wrap: wrap;
 	align-items: center;
-	justify-content: flex-end;
 	gap: 6px;
 	min-width: 0;
 }
@@ -152,13 +153,7 @@
 	min-width: 0;
 }
 
-/* Right-aligned wrapped rows would each hang off the trailing edge at a different offset. */
 @media (max-width: 40rem) {
-	.domain-list__tools {
-		flex-basis: 100%;
-		justify-content: flex-start;
-	}
-
 	.domain-search {
 		flex: 1 1 12rem;
 		contain-intrinsic-inline-size: 12rem;
@@ -239,7 +234,8 @@
 	z-index: 2;
 }
 
-@container (width < 56rem) {
+/* Seven no-wrap columns need about 62rem (Customers: 992px), so they drop before the table scrolls. */
+@container (width < 64rem) {
 	.domain-rows__table [data-priority="3"] {
 		display: none;
 	}
