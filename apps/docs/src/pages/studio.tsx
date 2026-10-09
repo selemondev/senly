@@ -16,7 +16,7 @@ import {
 
 const TITLE = "Senly Studio";
 const DESCRIPTION =
-	"Senly Studio opens a Senly app's customers, invoices, webhook deliveries, usage meters and database tables, and runs SQL against them.";
+	"Studio opens an app's customers, invoices, webhook deliveries, usage meters and database tables, and runs SQL against them.";
 
 const StudioLayout = createHomeLayout({
 	layoutProps: { slots: { container: HomeContainer } },
@@ -60,7 +60,7 @@ export default function StudioPage() {
 				points={[
 					"Lists endpoints with the event types each one listens to and its failed deliveries in the last 24 hours.",
 					"Filters deliveries by status, endpoint and the last 24 hours, and refreshes the list live.",
-					"Re-queues a failed delivery so it is sent to the endpoint again.",
+					"Retries a failed delivery to its endpoint.",
 				]}
 				shots={[{ shot: SHOTS.webhooks, title: "Webhooks" }]}
 				link={{
@@ -74,7 +74,7 @@ export default function StudioPage() {
 					id="sql"
 					label="SQL console"
 					title="SQL against the billing tables, with writes confirmed."
-					lede="Reads run in a read-only transaction. INSERT, UPDATE and DELETE run after a confirmation; DDL is refused."
+					lede="Each query shows its rows, plan and timing. Edits to rows ask for confirmation first."
 					points={[
 						"Saves named queries and keeps the last 100 runs.",
 						"Draws a JSON EXPLAIN plan as a tree and, with ANALYZE, marks the slowest node.",
@@ -113,7 +113,7 @@ export default function StudioPage() {
 					points={[
 						"Groups operations by tag, such as Customers and Discounts.",
 						"Shows each operation's request body, response codes and a cURL example.",
-						"Switches between the API versions Senly supports, and opens on the one the app pins.",
+						"Switches between API versions, starting on the one the app uses.",
 					]}
 					media={<ReferenceDemo />}
 					link={{ label: "Open the API Reference", href: DEMO_REFERENCE_URL }}

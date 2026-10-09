@@ -163,7 +163,7 @@ export function LiveDemo() {
 
 	return (
 		<figure id="live-demo" className="flex scroll-mt-24 flex-col gap-4">
-			<StudioWindow title="Senly Studio">
+			<StudioWindow title="Studio">
 				{/* A 16:10 box leaves Studio about 220px tall on phones, too short to use once it runs. */}
 				<div
 					ref={stageRef}
@@ -266,7 +266,7 @@ export function LiveDemo() {
 						<iframe
 							ref={frameRef}
 							inert={!ready}
-							title="Senly Studio live demo"
+							title="Studio live demo"
 							src={START_URL}
 							allow="clipboard-write"
 							className={cn(
@@ -283,10 +283,7 @@ export function LiveDemo() {
 			</p>
 
 			<figcaption className="flex flex-col items-center gap-x-6 gap-y-1 text-center text-sm text-fd-muted-foreground sm:flex-row sm:justify-between sm:text-left">
-				<span className="text-pretty">
-					Live demo on sample data. Edits last until every demo tab is closed,
-					and no webhook is sent.
-				</span>
+				<span className="text-pretty">Live demo on sample data.</span>
 				<ArrowLink href={DEMO_APP_URL} className="shrink-0">
 					Open full screen
 				</ArrowLink>
