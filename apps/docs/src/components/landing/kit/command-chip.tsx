@@ -7,11 +7,12 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@senly/ui/select";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { cn } from "./cn";
 import type { CommandToken, HighlightedCommand } from "./highlight";
 import {
+	DEFAULT_MANAGER,
 	installCommand,
 	PACKAGE_MANAGERS,
 	type PackageManager,
@@ -80,8 +81,43 @@ function Tokens({ tokens }: { tokens: readonly CommandToken[] }) {
 	));
 }
 
+/** Marks one of the pre-hydration copies that app.css shows only for the stored (or default) manager. */
+function variant(item: PackageManager, fallback: PackageManager) {
+	return {
+		"data-pm-variant": item,
+		"data-default": item === fallback ? "" : undefined,
+	};
+}
+
+function SwapLine({
+	manager,
+	render,
+}: {
+	manager: PackageManager;
+	render: (item: PackageManager) => ReactNode;
+}) {
+	const { shown, leaving, phase } = useSwap(manager, (a, b) => a === b);
+	return (
+		<>
+			{/* Out of flow, so the chip takes the new command's width at once instead of after the fade. */}
+			{leaving ? (
+				<span
+					aria-hidden="true"
+					className="code-leaving absolute inset-0 truncate [grid-area:1/1]"
+				>
+					{render(leaving)}
+				</span>
+			) : null}
+			<span data-phase={phase} className="code-swap truncate [grid-area:1/1]">
+				{render(shown)}
+			</span>
+		</>
+	);
+}
+
 export function CommandChip(props: CommandChipProps) {
-	const [manager, setManager] = usePackageManager(props.defaultManager);
+	const fallback = props.defaultManager ?? DEFAULT_MANAGER;
+	const [manager, setManager, settled] = usePackageManager(fallback);
 	const reduced = usePrefersReducedMotion();
 	const packages = props.install;
 	const cycles = packages !== undefined && packages.length > 1;
@@ -103,9 +139,14 @@ export function CommandChip(props: CommandChipProps) {
 		props.label ??
 		(props.run === undefined ? "Copy install command" : "Copy command");
 	const [state, setState] = useState<CopyState>("idle");
-	const { shown, leaving, phase } = useSwap(manager, (a, b) => a === b);
 	// Only the part that differs between packages rolls; the rest of the command stays put.
 	const stem = cycles ? commonPrefix(packages.map((entry) => entry.name)) : "";
+	const stemFor = (item: PackageManager) =>
+		props.stemTokens ? (
+			<Tokens tokens={props.stemTokens[item]} />
+		) : (
+			installCommand(item, stem)
+		);
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
 	useEffect(() => () => clearTimeout(timer.current), []);
@@ -146,7 +187,19 @@ export function CommandChip(props: CommandChipProps) {
 					className="command-chip__picker"
 				>
 					<SelectValue>
-						{(value: PackageManager) => <PackageManagerLogo manager={value} />}
+						{(value: PackageManager) =>
+							settled ? (
+								<PackageManagerLogo manager={value} />
+							) : (
+								PACKAGE_MANAGERS.map((item) => (
+									<PackageManagerLogo
+										key={item}
+										manager={item}
+										{...variant(item, fallback)}
+									/>
+								))
+							)
+						}
 					</SelectValue>
 				</SelectTrigger>
 				<SelectContent className="command-chip__menu">
@@ -164,11 +217,13 @@ export function CommandChip(props: CommandChipProps) {
 			</Select>
 			{cycles ? (
 				<code className="min-w-0 truncate px-1">
-					{props.stemTokens ? (
-						<Tokens tokens={props.stemTokens[manager]} />
-					) : (
-						installCommand(manager, stem)
-					)}
+					{settled
+						? stemFor(manager)
+						: PACKAGE_MANAGERS.map((item) => (
+								<span key={item} {...variant(item, fallback)}>
+									{stemFor(item)}
+								</span>
+							))}
 					{/* Every name shares one cell, so the widest holds the width and the next rolls up from below. */}
 					<span className="inline-grid justify-items-start overflow-hidden text-left align-bottom">
 						{packages.map((entry, entryIndex) => {
@@ -195,21 +250,20 @@ export function CommandChip(props: CommandChipProps) {
 					</span>
 				</code>
 			) : (
-				<code className="grid min-w-0 px-1">
-					{leaving ? (
-						<span
-							aria-hidden="true"
-							className="code-leaving [grid-area:1/1] truncate"
-						>
-							{lineFor(leaving)}
-						</span>
-					) : null}
-					<span
-						data-phase={phase}
-						className="code-swap [grid-area:1/1] truncate"
-					>
-						{lineFor(shown)}
-					</span>
+				<code className="relative grid min-w-0 px-1">
+					{settled ? (
+						<SwapLine manager={manager} render={lineFor} />
+					) : (
+						PACKAGE_MANAGERS.map((item) => (
+							<span
+								key={item}
+								{...variant(item, fallback)}
+								className="truncate [grid-area:1/1]"
+							>
+								{lineFor(item)}
+							</span>
+						))
+					)}
 				</code>
 			)}
 			<button
