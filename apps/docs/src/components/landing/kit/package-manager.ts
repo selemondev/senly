@@ -2,34 +2,29 @@
 
 import { useSyncExternalStore } from "react";
 
-export const PACKAGE_MANAGERS = ["npm", "pnpm", "yarn", "bun"] as const;
-export type PackageManager = (typeof PACKAGE_MANAGERS)[number];
+import { PACKAGE_MANAGERS, type PackageManager } from "./install-command";
+
+export {
+	installCommand,
+	PACKAGE_MANAGERS,
+	type PackageManager,
+} from "./install-command";
 
 const STORAGE_KEY = "senly-pm";
 const CHANGE_EVENT = "senly-pm-change";
 const DEFAULT_MANAGER: PackageManager = "npm";
 
-const ADD_COMMAND: Record<PackageManager, string> = {
-	npm: "npm install",
-	pnpm: "pnpm add",
-	yarn: "yarn add",
-	bun: "bun add",
-};
-
-export function installCommand(manager: PackageManager, pkg: string): string {
-	return `${ADD_COMMAND[manager]} ${pkg}`;
-}
-
 function isPackageManager(value: unknown): value is PackageManager {
 	return PACKAGE_MANAGERS.includes(value as PackageManager);
 }
 
-function read(): PackageManager {
+/** The visitor's saved choice, or null when they haven't picked one (or storage is blocked). */
+function readStored(): PackageManager | null {
 	try {
 		const stored = localStorage.getItem(STORAGE_KEY);
-		return isPackageManager(stored) ? stored : DEFAULT_MANAGER;
+		return isPackageManager(stored) ? stored : null;
 	} catch {
-		return DEFAULT_MANAGER;
+		return null;
 	}
 }
 
@@ -50,10 +45,14 @@ function write(manager: PackageManager) {
 	window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
-export function usePackageManager(): [
-	PackageManager,
-	(manager: PackageManager) => void,
-] {
-	const manager = useSyncExternalStore(subscribe, read, () => DEFAULT_MANAGER);
+/** The visitor's package manager; `fallback` stands in until they pick one. */
+export function usePackageManager(
+	fallback: PackageManager = DEFAULT_MANAGER,
+): [PackageManager, (manager: PackageManager) => void] {
+	const manager = useSyncExternalStore(
+		subscribe,
+		() => readStored() ?? fallback,
+		() => fallback,
+	);
 	return [manager, write];
 }
