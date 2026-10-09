@@ -11,8 +11,8 @@ const DEMO_SOURCE = "senly-studio-demo";
 const START_URL = demoRoute("/customers");
 // The demo posts progress while it boots; this long without a message means it stalled.
 const STALL_MS = 45_000;
-const STALL_MESSAGE = "The demo stopped responding while it loaded.";
-const FALLBACK_ERROR = "The demo reported an error while it loaded.";
+const STALL_MESSAGE = "The demo stopped responding.";
+const FALLBACK_ERROR = "The demo returned an error.";
 // The hero shot's CSS viewport. From lg up the frame renders Studio at this size and scales it to fit,
 // so its container queries match the shot and every column stays. Keep in step with the iframe classes.
 const DESKTOP_WIDTH = 1440;
@@ -234,8 +234,7 @@ export function LiveDemo() {
 										/>
 									</div>
 									<p className="text-xs text-pretty text-fd-muted-foreground">
-										Loading the sample customers, invoices and webhook
-										deliveries.
+										Loading sample customers, invoices and webhook deliveries.
 									</p>
 								</div>
 							</div>

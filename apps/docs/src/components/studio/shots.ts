@@ -21,31 +21,31 @@ function shot(name: string, alt: string): Shot {
 export const SHOTS = {
 	hero: shot(
 		"hero",
-		"Studio Customers page: 37 sample customers with name, email, subscription status and plan, total paid, phone, external ID and created date, beside a sidebar of API pages from Customers to Webhooks.",
+		"Studio Customers page listing 37 customers with name, email, subscription, plan, total paid, phone, external ID and created date.",
 	),
 	customers: shot(
 		"customers",
-		"Studio customer page for Esther Ilako: her email, phone and external ID, an active subscription, invoices INV-1064 (past due), INV-1029 and INV-1008 (paid), and a succeeded payment intent.",
+		"Studio customer page for Esther Ilako with an active subscription, three invoices, one past due, and a succeeded payment intent.",
 	),
 	database: shot(
 		"database",
-		"Studio table explorer on the customers table: the public schema's tables with estimated row counts in a side panel, and the customer rows with id, payment method, phone, first and last name, email and metadata columns under Filters, Sort and Columns controls.",
+		"Studio table explorer showing the customers table, with the schema's tables and row counts in a side panel and Filters, Sort and Columns controls above the rows.",
 	),
 	sql: shot(
 		"sql",
-		"Studio SQL console: a query joining customers to invoices in the editor, and its result rows below with each customer's invoice count, amount paid, open balance and last invoice date.",
+		"Studio SQL console with a query joining customers to invoices and its results: invoice count, amount paid, open balance and last invoice date per customer.",
 	),
 	webhooks: shot(
 		"webhooks",
-		"Studio webhook deliveries, live: each delivery's event, endpoint, status (succeeded, pending, retrying or failed), response code, attempts, duration and next retry or delivery time, under status, endpoint and time filters.",
+		"Studio webhook deliveries list with event, endpoint, status, response code, attempts, duration and next retry for each delivery, under status, endpoint and time filters.",
 	),
 	usage: shot(
 		"usage",
-		"Studio meter page for API calls: event name api.call with a sum-of-quantity aggregation, a bar chart of daily usage from Dec 6, 2025 to Jan 4, 2026 with total quantity, events, customers and busiest day above it, and recent usage events by customer with their route and quantity.",
+		"Studio meter page for API calls with a daily usage chart from Dec 6, 2025 to Jan 4, 2026, totals for quantity, events, customers and busiest day, and recent usage events.",
 	),
 	reference: shot(
 		"reference",
-		"API Reference on Create a customer: the API's operations grouped by tag in a sidebar, the request body fields in the middle, and a cURL example above a sample 201 response on the right.",
+		"API Reference page for Create a customer with operations grouped by tag, the request body fields, a cURL example and a sample 201 response.",
 	),
 } as const satisfies Record<string, Shot>;
 
