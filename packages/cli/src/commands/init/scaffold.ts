@@ -12,15 +12,9 @@ import {
 import { cli, quote } from "../../core/runner";
 import { type ScaffoldFramework, scaffoldPlan } from "./scaffold-commands";
 
-const MANIFESTS = ["package.json", "deno.json", "deno.jsonc"];
-
-/** True when `cwd` holds no package.json (or deno.json), so init has no app to add billing to. */
-export const needsScaffold = async (cwd: string): Promise<boolean> => {
-	for (const file of MANIFESTS) {
-		if (await exists(join(cwd, file), "file")) return false;
-	}
-	return true;
-};
+/** True when `cwd` holds no package.json, so init has no app to add billing to. */
+export const needsScaffold = async (cwd: string): Promise<boolean> =>
+	!(await exists(join(cwd, "package.json"), "file"));
 
 /** An unscoped npm package name that also works as a folder name: lowercase, URL-safe, no leading dot or underscore. */
 export const isValidAppName = (name: string): boolean =>
@@ -147,7 +141,7 @@ const minimalApp = (
 /**
  * Writes the smallest app init can build on. Node and Bun get an empty src/ rather than a server file: init's own
  * src/index.ts for them is already a complete server, and it can't merge billing into one that exists. Express and
- * Elysia get a server init can patch. Deno gets only deno.json, so init writes main.ts, the entry `deno init` uses.
+ * Elysia get a server init can patch.
  */
 const writeMinimal = async (
 	dir: string,
@@ -155,15 +149,6 @@ const writeMinimal = async (
 	framework: FrameworkId,
 ): Promise<void> => {
 	await mkdir(dir, { recursive: true });
-	if (framework === "deno") {
-		await writeFile(
-			join(dir, "deno.json"),
-			json({
-				tasks: { dev: "deno run --watch --env-file=.env -A main.ts" },
-			}),
-		);
-		return;
-	}
 	const { manifest, entry } = minimalApp(framework);
 	await mkdir(join(dir, "src"), { recursive: true });
 	await writeFile(
@@ -250,14 +235,11 @@ export const scaffoldApp = async (
 		});
 	}
 
-	const manifests = framework === "deno" ? MANIFESTS : ["package.json"];
-	for (const file of manifests) {
-		if (await exists(join(dir, file), "file")) return dir;
-	}
+	if (await exists(join(dir, "package.json"), "file")) return dir;
 	throw new CliError({
 		code: "SCAFFOLD_MISSING",
 		message: `Couldn't find ${name}`,
-		why: `${command} finished, but ${dir} has no ${manifests.join(" or ")}. The create command may have put the app in another folder.`,
+		why: `${command} finished, but ${dir} has no package.json. The create command may have put the app in another folder.`,
 		fix: `Go into the folder it created, then run ${fixes.inside}`,
 	});
 };

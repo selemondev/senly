@@ -62,7 +62,6 @@ describe("templates", () => {
 		["nitro", ["server/utils/billing.ts", "server/api/billing/[...].ts"]],
 		["node", ["src/billing.ts", "src/index.ts"]],
 		["bun", ["src/billing.ts", "src/index.ts"]],
-		["deno", ["src/billing.ts", "src/index.ts"]],
 	])("%s writes the billing file and its route", (framework, expected) => {
 		expect(paths(framework)).toEqual(expected);
 		const mount = TEMPLATES[framework](ctx).files.find(
@@ -79,7 +78,10 @@ describe("templates", () => {
 			"server/utils/billing.ts",
 			"server/routes/billing/[...].ts",
 		]);
-		expect(paths("deno", { srcDir: false })).toEqual(["billing.ts", "main.ts"]);
+		expect(paths("node", { srcDir: false })).toEqual([
+			"billing.ts",
+			"index.ts",
+		]);
 	});
 
 	it("imports an existing billing file instead of its own", () => {
@@ -97,8 +99,7 @@ describe("templates", () => {
 	});
 
 	it("leaves type annotations out of JavaScript files", () => {
-		for (const [framework, template] of Object.entries(TEMPLATES)) {
-			if (framework === "deno") continue;
+		for (const template of Object.values(TEMPLATES)) {
 			for (const file of template({ ...ctx, ts: false }).files) {
 				expect(file.path).toMatch(/\.js$/);
 				expect(file.content).not.toMatch(
@@ -354,18 +355,9 @@ describe("appendEnv", () => {
 
 describe("plan helpers", () => {
 	it("uses each package manager's add command", () => {
-		expect(installCommand("npm", "next", ["a"])).toEqual([
-			"npm",
-			"install",
-			"a",
-		]);
-		expect(installCommand("pnpm", "next", ["a"])).toEqual(["pnpm", "add", "a"]);
-		expect(installCommand("bun", "hono", ["a"])).toEqual(["bun", "add", "a"]);
-		expect(installCommand("npm", "deno", ["a"])).toEqual([
-			"deno",
-			"add",
-			"npm:a",
-		]);
+		expect(installCommand("npm", ["a"])).toEqual(["npm", "install", "a"]);
+		expect(installCommand("pnpm", ["a"])).toEqual(["pnpm", "add", "a"]);
+		expect(installCommand("bun", ["a"])).toEqual(["bun", "add", "a"]);
 	});
 
 	it("draws the files as a tree", () => {

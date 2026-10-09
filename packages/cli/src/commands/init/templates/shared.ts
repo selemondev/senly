@@ -112,10 +112,7 @@ export const mountFile = (
 	manual: content,
 });
 
-/**
- * The specifier `from` uses to import `to` (both project-relative). Bundled code drops the extension; plain Node ESM
- * and Deno need it.
- */
+/** The specifier `from` uses to import `to` (both project-relative). Bundled code drops the extension; plain Node ESM needs it. */
 export const importPath = (
 	from: string,
 	to: string,
