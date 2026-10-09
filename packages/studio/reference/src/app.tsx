@@ -1,8 +1,15 @@
 import type { Document, HttpMethods } from "fumadocs-openapi";
 import { RootProvider } from "fumadocs-ui/provider/base";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+	type RefObject,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 
-import { FailureScreen } from "./components/failure-screen.tsx";
+import { FailureScreen, STUDIO_COMMAND } from "./components/failure-screen.tsx";
 import { RenderErrorBoundary } from "./components/render-error.tsx";
 import { Sidebar } from "./components/sidebar.tsx";
 import { StateScreen } from "./components/state-screen.tsx";
@@ -51,14 +58,16 @@ export const App = () => {
 			search={{ enabled: false }}
 		>
 			{pairing === null ? (
-				<StateScreen title="Not paired with a connector" tone="neutral">
+				<StateScreen
+					title="Open the API reference from Senly Studio"
+					tone="neutral"
+				>
 					<p>
-						The API reference reads the OpenAPI document from a local Senly
-						Studio connector. Open the URL the connector printed — it carries
-						the pairing token in its fragment:
+						Run Senly Studio in your Senly project, then open the API reference
+						link it prints:
 					</p>
-					<pre className="rounded-lg bg-fd-muted p-3 font-mono text-xs">
-						http://127.0.0.1:4983/reference/#token=…&amp;port=4983
+					<pre className="overflow-x-auto rounded-lg bg-fd-muted p-3 font-mono text-xs">
+						{STUDIO_COMMAND}
 					</pre>
 				</StateScreen>
 			) : (
@@ -89,7 +98,7 @@ const Reference = (props: { pairing: Pairing; onForgetToken: () => void }) => {
 	if (versions.value === null) {
 		return (
 			<StateScreen title="Loading the API reference" tone="neutral">
-				<p>Asking the connector which api versions it documents…</p>
+				<p>Loading API versions…</p>
 			</StateScreen>
 		);
 	}
@@ -130,6 +139,15 @@ const VersionedReference = (props: {
 		navigate({ operationId: route.operationId, version: null });
 	}, [navigate, route.operationId]);
 
+	// The chosen link hides with the panel, so focus lands on the operation's heading once its route is live.
+	const titleRef = useRef<HTMLHeadingElement>(null);
+	const [titleFocusFor, setTitleFocusFor] = useState<string | null>(null);
+	useEffect(() => {
+		if (titleFocusFor === null || titleFocusFor !== route.operationId) return;
+		titleRef.current?.focus();
+		setTitleFocusFor(null);
+	}, [titleFocusFor, route.operationId]);
+
 	if (document.error !== null) {
 		return (
 			<FailureScreen
@@ -143,7 +161,7 @@ const VersionedReference = (props: {
 	if (document.value === null || model === null) {
 		return (
 			<StateScreen title="Loading the API reference" tone="neutral">
-				<p>Generating the {version} OpenAPI document…</p>
+				<p>Loading the {version} endpoints…</p>
 			</StateScreen>
 		);
 	}
@@ -154,49 +172,41 @@ const VersionedReference = (props: {
 			: model.byId[route.operationId];
 
 	return (
-		<div className="flex h-full w-full bg-fd-background text-fd-foreground">
+		<div className="flex h-full w-full flex-col bg-fd-background text-fd-foreground md:flex-row">
 			<Sidebar
+				title={document.value.info.title}
+				caption={`${model.operations.length} operations`}
 				groups={model.groups}
 				selectedOperationId={selected?.id ?? null}
 				version={route.version}
-				header={
-					<div className="space-y-3">
-						<div>
-							<p className="text-sm font-semibold">
-								{document.value.info.title}
-							</p>
-							<p className="text-xs text-fd-muted-foreground">
-								{model.operations.length} operations
-							</p>
-						</div>
-						<VersionSelect
-							versions={props.versions.versions}
-							value={version}
-							current={props.versions.current}
-							onChange={(next) => {
-								// Keep the operation across versions; picking `current` clears the param so the link tracks the pinned version.
-								navigate({
-									operationId: route.operationId,
-									version: next === props.versions.current ? null : next,
-								});
-							}}
-						/>
-					</div>
+				onChooseFromPanel={setTitleFocusFor}
+				controls={
+					<VersionSelect
+						versions={props.versions.versions}
+						value={version}
+						current={props.versions.current}
+						onChange={(next) => {
+							// Keep the operation across versions; picking `current` clears the param so the link tracks the pinned version.
+							navigate({
+								operationId: route.operationId,
+								version: next === props.versions.current ? null : next,
+							});
+						}}
+					/>
 				}
 			/>
-			<main className="min-w-0 flex-1 overflow-y-auto">
+			<main className="min-h-0 min-w-0 flex-1 overflow-y-auto max-md:peer-data-open:hidden">
 				{document.pending && (
-					<p className="border-b border-fd-border px-8 py-2 text-xs text-fd-muted-foreground">
+					<p className="border-b border-fd-border px-4 py-2 text-xs text-fd-muted-foreground md:px-8">
 						Loading {version}…
 					</p>
 				)}
 				{selected === undefined ? (
-					<div className="p-8">
+					<div className="px-4 py-6 md:p-8">
 						<h1 className="text-lg font-semibold">Operation not found</h1>
 						<p className="mt-2 text-sm text-fd-muted-foreground">
 							<code>{route.operationId}</code> is not in the{" "}
-							<code>{version}</code> document. Pick an endpoint from the
-							sidebar.
+							<code>{version}</code> document. Pick an endpoint from the list.
 						</p>
 					</div>
 				) : (
@@ -205,6 +215,7 @@ const VersionedReference = (props: {
 						path={selected.path}
 						method={selected.method}
 						title={selected.title}
+						titleRef={titleRef}
 						// Remount per operation: Fumadocs keeps per-operation state internally.
 						key={`${version}:${selected.id}`}
 					/>
@@ -219,14 +230,21 @@ const OperationView = (props: {
 	path: string;
 	method: HttpMethods;
 	title: string;
+	titleRef: RefObject<HTMLHeadingElement | null>;
 }) => {
 	const contentRef = useStatusCodeTags();
 
 	return (
-		<article className="px-8 py-6" ref={contentRef}>
+		<article className="px-4 py-6 md:px-8" ref={contentRef}>
 			<header className="mb-6">
-				<h1 className="text-2xl font-semibold">{props.title}</h1>
-				<p className="mt-1 font-mono text-xs text-fd-muted-foreground">
+				<h1
+					ref={props.titleRef}
+					tabIndex={-1}
+					className="text-2xl font-semibold text-balance"
+				>
+					{props.title}
+				</h1>
+				<p className="mt-1 font-mono text-xs [overflow-wrap:anywhere] text-fd-muted-foreground">
 					<span className="uppercase">{props.method}</span> {props.path}
 				</p>
 			</header>
@@ -237,13 +255,16 @@ const OperationView = (props: {
 				path={props.path}
 				key={`${props.method}:${props.path}`}
 			>
-				<OpenAPIPage
-					// SAFETY: fumadocs types `openapi` as the literal "3.2.0", but the renderer accepts any 3.x document.
-					payload={{ bundled: props.document as unknown as Document }}
-					operations={[{ path: props.path, method: props.method }]}
-					showTitle={false}
-					showDescription={false}
-				/>
+				{/* Fumadocs spaces its section headings through `prose`, which its docs layout wraps pages in. */}
+				<div className="prose">
+					<OpenAPIPage
+						// SAFETY: fumadocs types `openapi` as the literal "3.2.0", but the renderer accepts any 3.x document.
+						payload={{ bundled: props.document as unknown as Document }}
+						operations={[{ path: props.path, method: props.method }]}
+						showTitle={false}
+						showDescription={false}
+					/>
+				</div>
 			</RenderErrorBoundary>
 		</article>
 	);

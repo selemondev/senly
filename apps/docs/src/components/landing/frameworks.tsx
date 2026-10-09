@@ -1,4 +1,4 @@
-import { siDeno, siExpress, siNextdotjs, siTanstack } from "simple-icons";
+import { siExpress, siNextdotjs, siTanstack } from "simple-icons";
 
 import elysiaSvg from "../../../public/logos/elysia.svg?raw";
 import nitroSvg from "../../../public/logos/nitro.svg?raw";
@@ -112,11 +112,6 @@ const GROUPS: FrameworkGroup[] = [
 				name: "Bun",
 				mark: iconifyMark("bun"),
 			},
-			{
-				id: "deno",
-				name: "Deno",
-				mark: simpleIcon(siDeno),
-			},
 		],
 	},
 ];
@@ -143,7 +138,7 @@ export async function Frameworks() {
 			id="frameworks"
 			label="Frameworks"
 			title="Works with the stack you already chose"
-			lede="Add billing to any of 16 frameworks. Pick yours to see the code."
+			lede="Add billing to any of 15 frameworks. Pick yours to see the code."
 			action={{ label: "Add Senly to your app", href: "/docs/cli#init" }}
 			align="center"
 			wide

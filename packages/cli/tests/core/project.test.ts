@@ -131,7 +131,7 @@ describe("detectPackageManager", () => {
 		const plain = await fixture({ "package.json": pkg() });
 		expect(await detectPackageManager(plain)).toBeNull();
 		const unknown = await fixture({
-			"package.json": pkg({}, { packageManager: "deno@2.0.0" }),
+			"package.json": pkg({}, { packageManager: "cnpm@9.0.0" }),
 		});
 		expect(await detectPackageManager(unknown)).toBeNull();
 	});

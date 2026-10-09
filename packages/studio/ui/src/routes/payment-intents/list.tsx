@@ -124,9 +124,12 @@ const INTENT_COLUMNS: ReadonlyArray<DomainColumn<PaymentIntentSummary>> = [
 		header: "M-Pesa receipt",
 		kind: "id",
 		priority: 3,
-		cell: (intent) => (
-			<span translate="no">{orDash(intent.receiptNumber)}</span>
-		),
+		cell: (intent) =>
+			intent.receiptNumber === null || intent.receiptNumber === "" ? (
+				<span className="domain-cell__empty">—</span>
+			) : (
+				<span translate="no">{intent.receiptNumber}</span>
+			),
 	},
 	{
 		id: "amount",

@@ -10,7 +10,7 @@ export type ColumnKind =
 	| "date"
 	| "datetime";
 
-/** 1 always shows; 3 hides below a 56rem table, 2 below 40rem. */
+/** 1 always shows; 3 hides below a 64rem table, 2 below 40rem. */
 export type ColumnPriority = 1 | 2 | 3;
 
 export type DomainColumn<T> = {

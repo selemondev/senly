@@ -504,7 +504,6 @@ export function Checkout({
 	const discountId = `${id}-discount`;
 	const discountPanelId = `${id}-discount-panel`;
 	const discountErrorId = `${id}-discount-error`;
-	const rootRef = useRef<HTMLElement>(null);
 	const discountInputRef = useRef<HTMLInputElement>(null);
 	const discountToggleRef = useRef<HTMLButtonElement>(null);
 	const discountRemoveRef = useRef<HTMLButtonElement>(null);
@@ -639,27 +638,14 @@ export function Checkout({
 		return () => clearTimeout(timer);
 	}, [discountCodeValue]);
 
-	// Inputs show the brand ring on focus unless the last input was a pointer, since `:focus-visible` also matches a
-	// click into a text field. Typing in a field keeps pointer mode; Tab or keys elsewhere leave it.
 	useEffect(() => {
-		const root = rootRef.current;
-		if (!root) return;
 		const onPointer = (event: PointerEvent) => {
-			root.setAttribute("data-pointer", "");
 			const block = discountBlockRef.current;
 			if (!(event.target instanceof Node && block?.contains(event.target)))
 				focusInDiscount.current = false;
 		};
-		const onKey = (event: KeyboardEvent) => {
-			if (event.key === "Tab" || !(event.target instanceof HTMLInputElement))
-				root.removeAttribute("data-pointer");
-		};
 		document.addEventListener("pointerdown", onPointer, true);
-		document.addEventListener("keydown", onKey, true);
-		return () => {
-			document.removeEventListener("pointerdown", onPointer, true);
-			document.removeEventListener("keydown", onKey, true);
-		};
+		return () => document.removeEventListener("pointerdown", onPointer, true);
 	}, []);
 
 	const processing = status === "processing";
@@ -1064,7 +1050,6 @@ export function Checkout({
 
 	return (
 		<section
-			ref={rootRef}
 			className={cn("senly-checkout", className)}
 			data-status={status}
 			aria-labelledby={titleId}

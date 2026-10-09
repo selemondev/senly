@@ -120,6 +120,16 @@ const isSectionOpen = (
 	return group.items.some((item) => isNavActive(pathname, item.to));
 };
 
+// Set when the reference is hosted on the UI's own origin, where both apps share the pairing through
+// sessionStorage; it then opens in the same tab and carries no fragment.
+const SAME_ORIGIN_REFERENCE_URL =
+	import.meta.env.VITE_STUDIO_REFERENCE_URL === ""
+		? undefined
+		: import.meta.env.VITE_STUDIO_REFERENCE_URL;
+
+// The in-browser demo has no connector to re-read or re-pair, and forgetting its pairing strands the visitor.
+const CONNECTOR_CONTROLS = import.meta.env.VITE_STUDIO_DEMO !== "1";
+
 /** Drives the icon from the whole row's hover and focus, since the icon's own hover fires only on the 15px glyph. */
 const NavRow = ({
 	item,
@@ -151,9 +161,15 @@ const NavRow = ({
 	// Real links keep Cmd/Ctrl and middle-click new tabs; a row with nowhere to go stays a disabled button.
 	let link: ReactElement | undefined;
 	if (externalHref !== undefined) {
-		link = <a href={externalHref} target="_blank" rel="noopener noreferrer" />;
+		link =
+			SAME_ORIGIN_REFERENCE_URL === undefined ? (
+				<a href={externalHref} target="_blank" rel="noopener noreferrer" />
+			) : (
+				<a href={externalHref} />
+			);
 	} else if (to !== undefined) {
-		link = <Link to={to} />;
+		// The Link sets aria-current itself on a prefix match, which would mark Tables current on the SQL console too.
+		link = <Link to={to} activeOptions={{ exact: true }} />;
 	}
 
 	return (
@@ -383,33 +399,37 @@ const SettingsMenu = ({
 					</div>
 				</dl>
 
-				<Separator />
+				{CONNECTOR_CONTROLS ? (
+					<>
+						<Separator />
 
-				<SettingRow
-					label="Connection status"
-					description="Re-read the connector handshake"
-					control={
-						<Button variant="outline" size="xs" onClick={onRefresh}>
-							Refresh
-						</Button>
-					}
-				/>
-				<SettingRow
-					label="Pairing"
-					description="Drop this token and disconnect"
-					control={
-						<Button
-							variant="outline"
-							size="xs"
-							onClick={() => {
-								setOpen(false);
-								onUnpair();
-							}}
-						>
-							Forget
-						</Button>
-					}
-				/>
+						<SettingRow
+							label="Connection status"
+							description="Re-read the connector handshake"
+							control={
+								<Button variant="outline" size="xs" onClick={onRefresh}>
+									Refresh
+								</Button>
+							}
+						/>
+						<SettingRow
+							label="Pairing"
+							description="Drop this token and disconnect"
+							control={
+								<Button
+									variant="outline"
+									size="xs"
+									onClick={() => {
+										setOpen(false);
+										onUnpair();
+									}}
+								>
+									Forget
+								</Button>
+							}
+						/>
+					</>
+				) : null}
 			</PopoverContent>
 		</Popover>
 	);
@@ -488,7 +508,9 @@ const ConnectedShell = ({
 	}, [location.pathname]);
 
 	// The reference app pairs via the fragment like the shell, using the connector address, never the dev proxy.
-	const referenceHref = `${session.client.target}/reference/#token=${session.pairing.token}&port=${session.pairing.port}`;
+	const referenceHref =
+		SAME_ORIGIN_REFERENCE_URL ??
+		`${session.client.target}/reference/#token=${session.pairing.token}&port=${session.pairing.port}`;
 
 	const actions = useMemo<StudioAction[]>(() => {
 		const list: StudioAction[] = [
@@ -512,30 +534,35 @@ const ConnectedShell = ({
 				keywords: ["dark", "light", "appearance"],
 				run: onToggleTheme,
 			},
-			{
-				id: "connector.refresh",
-				label: "Refresh connector status",
-				group: "Studio",
-				keywords: ["reload", "handshake"],
-				run: () => {
-					void refetch();
-				},
-			},
-			{
-				id: "connector.unpair",
-				label: "Forget pairing…",
-				group: "Studio",
-				keywords: ["token", "re-pair", "sign out"],
-				run: () => {
-					const focused = document.activeElement;
-					unpairReturn.current =
-						focused instanceof HTMLElement && focused !== document.body
-							? focused
-							: null;
-					setConfirmingUnpair(true);
-				},
-			},
 		];
+
+		if (CONNECTOR_CONTROLS) {
+			list.push(
+				{
+					id: "connector.refresh",
+					label: "Refresh connector status",
+					group: "Studio",
+					keywords: ["reload", "handshake"],
+					run: () => {
+						void refetch();
+					},
+				},
+				{
+					id: "connector.unpair",
+					label: "Forget pairing…",
+					group: "Studio",
+					keywords: ["token", "re-pair", "sign out"],
+					run: () => {
+						const focused = document.activeElement;
+						unpairReturn.current =
+							focused instanceof HTMLElement && focused !== document.body
+								? focused
+								: null;
+						setConfirmingUnpair(true);
+					},
+				},
+			);
+		}
 
 		for (const item of routableNavItems()) {
 			const { to, goKey } = item;
@@ -719,7 +746,9 @@ const ConnectedShell = ({
 						<Button variant="outline" onClick={() => setPaletteOpen(true)}>
 							<Search size={14} aria-hidden="true" data-icon="inline-start" />
 							<span>Search actions</span>
-							<Kbd>{formatForDisplay(PALETTE_HOTKEY)}</Kbd>
+							<Kbd className="studio-shortcut">
+								{formatForDisplay(PALETTE_HOTKEY)}
+							</Kbd>
 						</Button>
 					</header>
 					<main

@@ -62,8 +62,6 @@ interface Manifest {
 	name?: string;
 	dependencies?: Record<string, string>;
 	devDependencies?: Record<string, string>;
-	/** deno.json's import map, where `deno add` records packages. */
-	imports?: Record<string, string>;
 }
 
 const readManifest = async (path: string): Promise<Manifest> => {
@@ -156,13 +154,8 @@ export const inspectBilling = async (input: {
 
 export const installCommand = (
 	pm: PackageManager,
-	framework: FrameworkId,
 	packages: string[],
-): string[] => {
-	if (framework === "deno")
-		return ["deno", "add", ...packages.map((name) => `npm:${name}`)];
-	return [pm, pm === "npm" ? "install" : "add", ...packages];
-};
+): string[] => [pm, pm === "npm" ? "install" : "add", ...packages];
 
 const planFile = (
 	file: TemplateFile,
@@ -333,11 +326,9 @@ export const planInit = async (input: {
 	);
 
 	const pkg = await readManifest(join(cwd, "package.json"));
-	const deno = await readManifest(join(cwd, "deno.json"));
 	const installed = new Set([
 		...Object.keys(pkg.dependencies ?? {}),
 		...Object.keys(pkg.devDependencies ?? {}),
-		...Object.keys(deno.imports ?? {}),
 	]);
 	const packages = [...new Set(dependencies)].filter(
 		(name) => !installed.has(name),
@@ -359,7 +350,7 @@ export const planInit = async (input: {
 			command:
 				packages.length === 0
 					? []
-					: installCommand(project.packageManager, framework, packages),
+					: installCommand(project.packageManager, packages),
 		},
 		agents: agentFiles.map((file) => file.path),
 	};

@@ -38,17 +38,18 @@ export class RenderErrorBoundary extends Component<Props, State> {
 
 		return (
 			<div className="rounded-xl border border-fd-border bg-fd-card p-6 shadow-sm">
-				<h2 className="text-lg font-semibold text-fd-error">
+				<h2 className="text-lg font-semibold text-(--senly-status-5xx)">
 					This operation could not be rendered
 				</h2>
 				<div className="mt-2 space-y-3 text-sm text-fd-muted-foreground">
 					<p>
-						The reference renderer threw while building the page for{" "}
+						The page for{" "}
 						<code className="font-mono">
 							<span className="uppercase">{this.props.method}</span>{" "}
 							{this.props.path}
-						</code>
-						. Every other endpoint still works — pick one from the sidebar.
+						</code>{" "}
+						failed to build. Every other endpoint still works; pick one from the
+						list.
 					</p>
 				</div>
 				<pre className="mt-4 max-h-48 overflow-auto rounded-lg bg-fd-muted p-3 text-xs whitespace-pre-wrap text-fd-muted-foreground">

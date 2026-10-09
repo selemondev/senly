@@ -152,6 +152,7 @@ const PickerDialog = ({
 								aria-selected={row.id === active?.id}
 								data-active={row.id === active?.id ? "true" : undefined}
 								className="studio-palette__item studio-picker__row"
+								title={row.sql}
 								onMouseMove={() => setActiveIndex(visible.indexOf(row))}
 								onClick={() => {
 									onOpenChange(false);
@@ -226,7 +227,9 @@ const SaveDialog = ({
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent className="studio-palette" showClose={false}>
-				<DialogTitle>Save this query</DialogTitle>
+				<DialogTitle className="studio-picker__title">
+					Save this query
+				</DialogTitle>
 				<Label htmlFor={fieldId}>Name</Label>
 				<Input
 					ref={setInput}
@@ -242,7 +245,10 @@ const SaveDialog = ({
 						onSave(name);
 					}}
 				/>
-				<p className="studio-picker__hint" id={hintId}>
+				<p
+					className="studio-picker__hint studio-picker__hint--field"
+					id={hintId}
+				>
 					{note ?? "A name already in use updates that query."}
 				</p>
 				<div className="studio-picker__actions">
@@ -404,7 +410,7 @@ export const ConsolePickers = ({
 			<PickerDialog
 				open={open === "history"}
 				title="Query history"
-				placeholder="Search this connector's runs…"
+				placeholder="Search query history…"
 				empty="Nothing has run here yet."
 				rows={history}
 				note={
