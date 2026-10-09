@@ -43,7 +43,7 @@ export const NAV_MENUS: NavMenuData[] = [
 			{
 				id: "studio",
 				text: "Studio",
-				description: "Browse, edit and debug billing data locally",
+				description: "Customers, webhooks and SQL on localhost",
 				url: "/studio",
 			},
 			{

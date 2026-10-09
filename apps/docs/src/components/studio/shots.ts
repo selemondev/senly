@@ -21,15 +21,15 @@ function shot(name: string, alt: string): Shot {
 export const SHOTS = {
 	hero: shot(
 		"hero",
-		"Senly Studio open on the Customers page: 37 sample customers listed with their name, email, subscription, total paid, phone, external ID and creation date, beside a sidebar of API, System and Database pages.",
+		"Senly Studio Customers page: 37 sample customers with name, email, subscription, total paid, phone, external ID and created date, beside a sidebar of API pages from Customers to Webhooks.",
 	),
 	customers: shot(
 		"customers",
-		"Senly Studio customer page for Cynthia Omondi: her email and phone, a trialing subscription, two invoices (one void, one past due) and two succeeded payment intents.",
+		"Senly Studio customer page for Cynthia Omondi: her email and phone, one trialing subscription, invoices INV-1015 (void) and INV-1003 (past due), and two succeeded payment intents.",
 	),
 	database: shot(
 		"database",
-		"Senly Studio table explorer on the customers table: the schema's tables with their row counts in a side panel, and the customers rows with id, payment method, phone, name, email and metadata columns under Filters, Sort and Columns controls.",
+		"Senly Studio table explorer on the customers table: the public schema's tables with estimated row counts in a side panel, and the first 23 of 40 customer rows with id, payment method, phone, first and last name, email and metadata columns under Filters, Sort and Columns controls.",
 	),
 	sql: shot(
 		"sql",
@@ -37,15 +37,15 @@ export const SHOTS = {
 	),
 	webhooks: shot(
 		"webhooks",
-		"Senly Studio Webhooks deliveries view: recent deliveries with their event, endpoint, status (succeeded, sending, pending, retrying or failed), response code, attempts, duration and next retry, under status, endpoint and time filters.",
+		"Senly Studio webhook deliveries with live updates on: each delivery's event, endpoint, status (succeeded, sending, pending, retrying or failed), response code, attempts, duration and next retry, under status, endpoint and time filters.",
 	),
 	usage: shot(
 		"usage",
-		"Senly Studio meter page for API calls: its slug, event name and sum-of-quantity aggregation, the per-unit price billed on it, and its recent usage events by customer with their route and quantity.",
+		"Senly Studio meter page for API calls: slug api-calls, event name api.call and a sum-of-quantity aggregation, one KES 0.50 per-unit price billed on it, and recent usage events by customer with their route and quantity.",
 	),
 	reference: shot(
 		"reference",
-		"Senly API Reference open on Create a customer: the operations grouped by tag in a sidebar, the request body fields in the middle, and a cURL example with sample 201 response on the right.",
+		"Senly API Reference on Create a customer: 139 operations grouped by tag in a sidebar, the request body fields in the middle, and a cURL example above a sample 201 response on the right.",
 	),
 } as const satisfies Record<string, Shot>;
 
