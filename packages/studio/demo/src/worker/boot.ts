@@ -119,6 +119,8 @@ export const bootDemo = async (
 		redis: createMemoryRedis(),
 		// Queues are built but never connect: the stubbed bullmq keeps jobs in memory and no worker runs them.
 		queueConnection: { host: "127.0.0.1", port: 6379, lazyConnect: true },
+		// Every request comes from the visitor's own tabs, so there are no callers to tell apart.
+		rateLimit: { enabled: false },
 	});
 	await instance.$context;
 	const handler = createStudioHandler({
