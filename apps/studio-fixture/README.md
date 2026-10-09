@@ -66,33 +66,35 @@ away as above, then `up` and `seed` again to get the new DDL.
 
 `bun run seed` is safe to re-run: it truncates the tables it owns and inserts
 the same rows every time (fixed clock, fixed PRNG seed, index-derived UUIDs),
-so explorer screenshots and tests stay stable. It prints a per-table summary:
+so explorer screenshots and tests stay stable. Every live customer has a
+subscription, an external ID, a saved M-Pesa line and at least one completed
+payment; every one of the 49 tables has rows (`src/seed-extra.ts` fills the
+agent, benefit, credit, receipt and audit tables). It prints a per-table
+summary; the core tables read:
 
 ```
 seeded rows
   customers                      40
+  payment_methods                37
   products                        8
-  meters                          2
-  prices                         16
+  meters                          8
+  prices                         22
   price_tiers                     5
-  discounts                       6
+  discounts                       7
   discount_products               2
-  subscriptions                  10
-  subscription_items             13
+  subscriptions                  37
+  subscription_items             58
   subscription_seats              6
-  usage_events                   90
-  payment_intents                60
-  checkout_sessions              12
-  checkout_session_line_items    14
-  invoices                       20
-  invoice_line_items             27
-  discount_redemptions          100
-  transactions                   60
-  refunds                         6
-  events                         80
-  webhook_endpoints               4
-  webhook_deliveries             50
-  ledger_entries                 54
+  usage_events                 1555
+  payment_intents               109
+  checkout_sessions              25
+  checkout_session_line_items    30
+  invoices                       90
+  invoice_line_items             94
+  discount_redemptions          131
+  transactions                  113
+  refunds                         5
+  …
 ```
 
 Amounts are integer minor units. Several tables carry populated `jsonb`
