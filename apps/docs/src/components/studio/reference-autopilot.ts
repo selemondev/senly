@@ -40,15 +40,15 @@ class Stopped extends Error {}
 function sleep(ms: number, signal: AbortSignal) {
 	return new Promise<void>((resolve, reject) => {
 		if (signal.aborted) return reject(new Stopped());
-		const timer = window.setTimeout(resolve, ms);
-		signal.addEventListener(
-			"abort",
-			() => {
-				window.clearTimeout(timer);
-				reject(new Stopped());
-			},
-			{ once: true },
-		);
+		const onAbort = () => {
+			window.clearTimeout(timer);
+			reject(new Stopped());
+		};
+		const timer = window.setTimeout(() => {
+			signal.removeEventListener("abort", onAbort);
+			resolve();
+		}, ms);
+		signal.addEventListener("abort", onAbort, { once: true });
 	});
 }
 
@@ -259,9 +259,9 @@ async function createCustomer(scene: Scene) {
 	await sleep(READ_MS, scene.signal);
 }
 
-// The stream shows the customer from the previous scene being updated and then deleted, which also leaves
-// the shared demo database as it was before the pass. Its id is looked up before the stream opens, since
-// listing customers is an event of its own.
+// The stream shows the customer from the previous scene being updated and then deleted. Delete is a soft
+// delete, so the demo database keeps the row and its events. Its id is looked up before the stream opens,
+// since listing customers is an event of its own.
 async function streamEvents(scene: Scene) {
 	const form = await openOperation(scene, "Stream events");
 	let [id] = await findCustomerIds(scene);
