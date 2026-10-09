@@ -10,7 +10,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 
 import { cn } from "./cn";
-import type { CommandToken } from "./highlight";
+import type { CommandToken, HighlightedCommand } from "./highlight";
 import {
 	installCommand,
 	PACKAGE_MANAGERS,
@@ -34,14 +34,16 @@ export interface InstallPackage {
 	color?: string;
 }
 
-export type CommandChipProps =
+export type CommandChipProps = {
+	/** Shown until the visitor picks a package manager from the logo menu. */
+	defaultManager?: PackageManager;
+	label?: string;
+} & (
 	| {
-			command: string;
-			/** `command` as highlighted tokens; plain text when omitted. */
-			tokens?: readonly CommandToken[];
+			/** The command for each package manager, e.g. from `highlightRunCommands`. */
+			run: Readonly<Record<PackageManager, HighlightedCommand>>;
 			install?: never;
-			defaultManager?: never;
-			label?: string;
+			stemTokens?: never;
 	  }
 	| {
 			/**
@@ -49,17 +51,14 @@ export type CommandChipProps =
 			 * hold the current one so Copy copies it.
 			 */
 			install: readonly InstallPackage[];
-			/** Shown until the visitor picks a package manager from the logo menu. */
-			defaultManager?: PackageManager;
 			/**
 			 * The fixed start of the command (e.g. `bun add @senly/`) as highlighted tokens per package
 			 * manager; plain text when omitted.
 			 */
 			stemTokens?: Readonly<Record<PackageManager, readonly CommandToken[]>>;
-			command?: never;
-			tokens?: never;
-			label?: string;
-	  };
+			run?: never;
+	  }
+);
 
 function commonPrefix(values: readonly string[]) {
 	const [first = ""] = values;
@@ -89,14 +88,22 @@ export function CommandChip(props: CommandChipProps) {
 	const [index, setIndex] = useState(0);
 	const [held, setHeld] = useState(false);
 	const current = packages === undefined ? 0 : index % packages.length;
-	const pkg = packages?.[current]?.name;
+	const pkg = packages?.[current]?.name ?? "";
+	const lineFor = (item: PackageManager) =>
+		props.run === undefined ? (
+			installCommand(item, pkg)
+		) : (
+			<Tokens tokens={props.run[item].tokens} />
+		);
 	const command =
-		pkg === undefined ? (props.command ?? "") : installCommand(manager, pkg);
+		props.run === undefined
+			? installCommand(manager, pkg)
+			: props.run[manager].text;
 	const label =
 		props.label ??
-		(props.install === undefined ? "Copy command" : "Copy install command");
+		(props.run === undefined ? "Copy install command" : "Copy command");
 	const [state, setState] = useState<CopyState>("idle");
-	const { shown, leaving, phase } = useSwap(command, (a, b) => a === b);
+	const { shown, leaving, phase } = useSwap(manager, (a, b) => a === b);
 	// Only the part that differs between packages rolls; the rest of the command stays put.
 	const stem = cycles ? commonPrefix(packages.map((entry) => entry.name)) : "";
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -128,44 +135,33 @@ export function CommandChip(props: CommandChipProps) {
 			onBlur={() => setHeld(false)}
 			className="inline-flex max-w-full items-center gap-1 rounded-lg border border-fd-border bg-fd-card py-0 pl-4 font-mono text-sm text-fd-foreground"
 		>
-			{props.install === undefined ? (
-				<span
-					aria-hidden="true"
-					className="select-none text-fd-muted-foreground"
+			<Select
+				value={manager}
+				onValueChange={(next) => {
+					if (next) setManager(next);
+				}}
+			>
+				<SelectTrigger
+					aria-label="Package manager"
+					className="command-chip__picker"
 				>
-					$
-				</span>
-			) : (
-				<Select
-					value={manager}
-					onValueChange={(next) => {
-						if (next) setManager(next);
-					}}
-				>
-					<SelectTrigger
-						aria-label="Package manager"
-						className="command-chip__picker"
-					>
-						<SelectValue>
-							{(value: PackageManager) => (
-								<PackageManagerLogo manager={value} />
-							)}
-						</SelectValue>
-					</SelectTrigger>
-					<SelectContent className="command-chip__menu">
-						{PACKAGE_MANAGERS.map((item) => (
-							<SelectItem
-								key={item}
-								value={item}
-								className="command-chip__option"
-							>
-								<PackageManagerLogo manager={item} />
-								{item}
-							</SelectItem>
-						))}
-					</SelectContent>
-				</Select>
-			)}
+					<SelectValue>
+						{(value: PackageManager) => <PackageManagerLogo manager={value} />}
+					</SelectValue>
+				</SelectTrigger>
+				<SelectContent className="command-chip__menu">
+					{PACKAGE_MANAGERS.map((item) => (
+						<SelectItem
+							key={item}
+							value={item}
+							className="command-chip__option"
+						>
+							<PackageManagerLogo manager={item} />
+							{item}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
 			{cycles ? (
 				<code className="min-w-0 truncate px-1">
 					{props.stemTokens ? (
@@ -200,27 +196,29 @@ export function CommandChip(props: CommandChipProps) {
 				</code>
 			) : (
 				<code className="grid min-w-0 px-1">
+					{/* Every manager's command sizes the cell, so switching never moves the copy button. */}
+					{PACKAGE_MANAGERS.map((item) => (
+						<span
+							key={item}
+							aria-hidden="true"
+							className="invisible [grid-area:1/1] truncate"
+						>
+							{lineFor(item)}
+						</span>
+					))}
 					{leaving ? (
 						<span
 							aria-hidden="true"
 							className="code-leaving [grid-area:1/1] truncate"
 						>
-							{props.tokens !== undefined && leaving === props.command ? (
-								<Tokens tokens={props.tokens} />
-							) : (
-								leaving
-							)}
+							{lineFor(leaving)}
 						</span>
 					) : null}
 					<span
 						data-phase={phase}
 						className="code-swap [grid-area:1/1] truncate"
 					>
-						{props.tokens !== undefined && shown === props.command ? (
-							<Tokens tokens={props.tokens} />
-						) : (
-							shown
-						)}
+						{lineFor(shown)}
 					</span>
 				</code>
 			)}
