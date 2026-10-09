@@ -37,7 +37,7 @@ describe.skipIf(skip !== null)("studio fixture usage", () => {
 		await kit?.teardown();
 	});
 
-	it("seeds a meter per aggregation, one retired and one not yet used", async () => {
+	it("seeds a meter per aggregation, each with usage, one retired", async () => {
 		const { rows } = await kit.pool.query(
 			`select m.slug, m.aggregation::text as aggregation,
 			        m.aggregation_property as property, m.active,
@@ -55,20 +55,20 @@ describe.skipIf(skip !== null)("studio fixture usage", () => {
 		) => ({ slug, aggregation, property, active, events, prices });
 		expect(rows).toEqual([
 			meter("api-calls", "SUM", "quantity", true, 428, 1),
-			meter("sms-sent", "COUNT", null, false, 0, 0),
+			meter("sms-sent", "COUNT", null, false, 304, 1),
 			meter("ai-tokens", "SUM", "tokens", true, 385, 1),
 			meter("storage", "MAX", "gb", true, 90, 1),
 			meter("voice-minutes", "SUM", "seconds", true, 366, 1),
 			meter("report-exports", "COUNT", null, true, 196, 1),
 			meter("pos-terminals", "LAST_DURING_PERIOD", "terminals", true, 90, 1),
-			meter("payout-requests", "COUNT", null, true, 0, 1),
+			meter("payout-requests", "COUNT", null, true, 136, 1),
 		]);
 	});
 
-	it("bills every metered price per unit, monthly, on an active product with its meter's aggregation", async () => {
+	it("bills every metered price per unit, monthly, on an active product with its meter's aggregation, archived with its meter", async () => {
 		const { rows } = await kit.pool.query(
 			`select count(*)::int as prices,
-			        count(*) filter (where not (pr.active and p.active and m.active
+			        count(*) filter (where not (pr.active and p.active = m.active
 			                                    and p.model = 'PER_UNIT'
 			                                    and p.usage_aggregation = m.aggregation
 			                                    and p.billing_interval = 'MONTH'
@@ -78,7 +78,7 @@ describe.skipIf(skip !== null)("studio fixture usage", () => {
 			   join meters m on m.id = p.meter_id
 			  where p.type = 'METERED'`,
 		);
-		expect(rows).toEqual([{ prices: 7, wrong: 0 }]);
+		expect(rows).toEqual([{ prices: 8, wrong: 0 }]);
 	});
 
 	it("meters usage only for customers whose subscription carries the meter, from before their first event", async () => {
@@ -93,16 +93,16 @@ describe.skipIf(skip !== null)("studio fixture usage", () => {
 			        ))::int as unbilled
 			   from usage_events e join meters m on m.event_name = e.name`,
 		);
-		expect(rows).toEqual([{ events: 1_555, unbilled: 0 }]);
+		expect(rows).toEqual([{ events: 1_995, unbilled: 0 }]);
 	});
 
-	it("sends every event for a live customer by its external id, to an active meter, with an integer property", async () => {
+	it("sends every event for a live customer by its external id, to a meter not yet retired, with an integer property", async () => {
 		// The metered property is checked as text so a string or fraction doesn't abort the query at a cast.
 		const { rows } = await kit.pool.query(
 			`select count(*)::int as events,
 			        count(*) filter (where c.external_id is distinct from e.external_customer_id
 			                            or c.deleted)::int as wrong_customer,
-			        count(*) filter (where not m.active)::int as inactive_meter,
+			        count(*) filter (where not m.active and e."timestamp" >= m.updated_at)::int as inactive_meter,
 			        count(*) filter (where m.aggregation_property is not null
 			                           and (jsonb_typeof(e.properties->m.aggregation_property) is distinct from 'number'
 			                                or e.properties->>m.aggregation_property !~ '^[0-9]+$'))::int as bad_property
@@ -111,7 +111,7 @@ describe.skipIf(skip !== null)("studio fixture usage", () => {
 			   left join customers c on c.id = e.customer_id`,
 		);
 		expect(rows).toEqual([
-			{ events: 1_555, wrong_customer: 0, inactive_meter: 0, bad_property: 0 },
+			{ events: 1_995, wrong_customer: 0, inactive_meter: 0, bad_property: 0 },
 		]);
 	});
 
