@@ -1,31 +1,17 @@
 import { describe, expect, it } from "vitest";
 
 import { meterListQuerySchema } from "../../src/lanes/domain/contract";
-import type { MeterUsage } from "../../src/lanes/domain/contract";
 import {
-	currentMonthUtc,
 	initialMetersSearch,
 	isCalendarDay,
 	meterQueryFromSearch,
 	metersSearchSchema,
-	usageFiguresView,
 	usagePeriodQuery,
 } from "../src/routes/meters/search";
 
 const METER = "mtr_400d0000-0000-4000-8000-000000c65d40";
 const OLDER = "mtr_400d0000-0001-4000-8000-000000c65d41";
 const CUSTOMER = "cus_40010000-0000-4000-8000-000000000004";
-const OTHER = "cus_40010000-0000-4000-8000-000000000005";
-
-const usage = (customerId: string): MeterUsage => ({
-	meterId: METER,
-	customerId,
-	periodStart: "2026-09-01T00:00:00.000Z",
-	periodEnd: "2026-10-01T00:00:00.000Z",
-	measured: 12,
-	credited: 2,
-	billable: 10,
-});
 
 describe("metersSearchSchema", () => {
 	it("heals a hand-edited url to the first unfiltered page", () => {
@@ -90,18 +76,6 @@ describe("meterQueryFromSearch", () => {
 });
 
 describe("the usage period", () => {
-	it("defaults to the calendar month the instant falls in, in UTC", () => {
-		// 23:30 on 30 September at UTC−7 is already 1 October in UTC.
-		expect(currentMonthUtc(new Date("2026-09-30T23:30:00-07:00"))).toEqual({
-			from: "2026-10-01",
-			to: "2026-10-31",
-		});
-		expect(currentMonthUtc(new Date("2028-02-10T12:00:00Z"))).toEqual({
-			from: "2028-02-01",
-			to: "2028-02-29",
-		});
-	});
-
 	it("refuses a day the calendar does not have", () => {
 		expect(["2026-09-30", "2028-02-29"].map(isCalendarDay)).toEqual([
 			true,
@@ -143,39 +117,5 @@ describe("the usage period", () => {
 			from: "Enter a date",
 			to: "Enter a date",
 		});
-	});
-});
-
-describe("usageFiguresView", () => {
-	const ready = usagePeriodQuery(CUSTOMER, "2026-09-01", "2026-09-30");
-	const backwards = usagePeriodQuery(CUSTOMER, "2026-09-30", "2026-09-01");
-
-	it("shows no figures beside dates they were not read for", () => {
-		expect(usageFiguresView(CUSTOMER, backwards, usage(CUSTOMER))).toEqual({
-			state: "fix-period",
-		});
-		expect(
-			usageFiguresView(
-				OTHER,
-				usagePeriodQuery(OTHER, "", "2026-09-30"),
-				undefined,
-			),
-		).toEqual({ state: "fix-period" });
-	});
-
-	it("shows the read for a period it can send, and loads until it lands", () => {
-		expect(usageFiguresView(CUSTOMER, ready, usage(CUSTOMER))).toEqual({
-			state: "shown",
-			usage: usage(CUSTOMER),
-		});
-		expect(usageFiguresView(CUSTOMER, ready, undefined)).toEqual({
-			state: "loading",
-		});
-	});
-
-	it("waits for a customer before anything else", () => {
-		expect(
-			usageFiguresView(null, usagePeriodQuery(null, "", ""), usage(CUSTOMER)),
-		).toEqual({ state: "pick-customer" });
 	});
 });

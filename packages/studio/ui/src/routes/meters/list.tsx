@@ -21,6 +21,7 @@ import { DomainPager } from "../../components/domain-pager";
 import { EventNameFilter } from "../../components/meter-picker";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
+import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import {
 	ALL_STATUSES_LABEL,
 	STATUS_FILTER_LABEL,
@@ -253,7 +254,7 @@ export const MetersListPage = (): ReactElement => {
 						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
 						aria-label={
 							handshake.readOnly
-								? "Create meter — unavailable, this connector is read-only"
+								? disabledActionLabel("Create meter", READ_ONLY_REASON)
 								: "Create meter"
 						}
 						onClick={() => setCreating(true)}
@@ -291,7 +292,7 @@ export const MetersListPage = (): ReactElement => {
 							filteredEmpty === null ? (
 								<DomainEmpty
 									title="No meters yet"
-									body="Meters appear here once your app, the API or Studio creates one."
+									body="Create a meter to count usage events by name, like api.call."
 								/>
 							) : (
 								<DomainEmpty

@@ -27,6 +27,7 @@ import { DomainPager } from "../../components/domain-pager";
 import { StatusBadge, StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
+import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import {
 	formatRelativeTime,
 	listTimeTitle,
@@ -305,7 +306,7 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
 						aria-label={
 							handshake.readOnly
-								? "Create session — unavailable, this connector is read-only"
+								? disabledActionLabel("Create session", READ_ONLY_REASON)
 								: "Create session"
 						}
 						onClick={() => setCreating(true)}

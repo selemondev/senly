@@ -111,8 +111,8 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		body: "The lane rejected these parameters. Clearing the filter and starting from the first page usually fixes a hand-edited URL.",
 	},
 	read_only: {
-		title: "This connector is read-only",
-		body: "It was started with --read-only, so the lane answers reads and refuses every write. Restart it without the flag to make changes from Studio.",
+		title: "Studio is read-only",
+		body: "Studio runs read-only outside development or when started with --read-only, so it reads data and refuses every change. Run it in development without the flag to make changes.",
 	},
 	// `invalid_input` always carries the lane's or the API's own field sentence, so this body is only a fallback.
 	invalid_input: {

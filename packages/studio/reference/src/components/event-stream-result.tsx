@@ -3,6 +3,7 @@ import {
 	type ResultDisplayProps,
 } from "fumadocs-openapi/playground/client";
 import { buttonVariants } from "fumadocs-ui/components/ui/button";
+import { CircleCheck, CircleX, SignpostIcon } from "lucide-react";
 import { useSyncExternalStore } from "react";
 
 import {
@@ -12,15 +13,30 @@ import {
 	eventStreamFeedFor,
 	MAX_RETAINED_FRAMES,
 } from "../lib/event-stream.ts";
+import { InlineHighlight, ResponseBodyLanguage } from "./code-block.tsx";
+
+const isJsonMediaType = (headers: Headers): boolean => {
+	const mediaType = (headers.get("Content-Type") ?? "")
+		.split(";", 1)[0]
+		.trim()
+		.toLowerCase();
+	return mediaType === "application/json" || mediaType.endsWith("+json");
+};
 
 /** Fumadocs' result panel, except event-stream responses, which render live instead of after the body ends. */
 export const PlaygroundResult = (props: ResultDisplayProps) => {
-	const feed =
-		props.data.type === "response"
-			? eventStreamFeedFor(props.data.headers)
-			: undefined;
-	if (feed === undefined || props.data.type !== "response") {
+	if (props.data.type !== "response") {
 		return <DefaultResultDisplay {...props} />;
+	}
+	const feed = eventStreamFeedFor(props.data.headers);
+	if (feed === undefined) {
+		return (
+			<ResponseBodyLanguage
+				value={isJsonMediaType(props.data.headers) ? "json" : undefined}
+			>
+				<DefaultResultDisplay {...props} />
+			</ResponseBodyLanguage>
+		);
 	}
 	return (
 		<EventStreamResult
@@ -74,6 +90,18 @@ const EventStreamResult = (props: {
 	return (
 		<div className="mt-2 flex flex-col gap-3 border-y bg-fd-secondary px-3 py-2 text-fd-secondary-foreground">
 			<div className="flex flex-wrap items-center gap-1.5">
+				{/* The same status icon Fumadocs' own result panel leads with. */}
+				{snapshot.status === "failed" ? (
+					<CircleX
+						aria-hidden="true"
+						className="size-4 shrink-0 text-red-500"
+					/>
+				) : (
+					<CircleCheck
+						aria-hidden="true"
+						className="size-4 shrink-0 text-green-500"
+					/>
+				)}
 				<p className="me-auto text-sm font-medium text-nowrap">
 					<span className="tabular-nums">{props.status}</span>{" "}
 					{STATE_LABEL[snapshot.status]}
@@ -97,9 +125,10 @@ const EventStreamResult = (props: {
 			</div>
 			{props.url !== "" && (
 				<p
-					className="font-mono text-xs break-all text-fd-muted-foreground"
+					className="flex items-start gap-2 font-mono text-xs break-all text-fd-muted-foreground"
 					translate="no"
 				>
+					<SignpostIcon aria-hidden="true" className="size-4 shrink-0" />
 					{props.url}
 				</p>
 			)}
@@ -122,11 +151,11 @@ const EventStreamResult = (props: {
 	);
 };
 
-const prettyData = (data: string): string => {
+const frameData = (data: string) => {
 	try {
-		return JSON.stringify(JSON.parse(data), null, 2);
+		return { lang: "json", code: JSON.stringify(JSON.parse(data), null, 2) };
 	} catch {
-		return data;
+		return { lang: "text", code: data };
 	}
 };
 
@@ -146,11 +175,6 @@ const FrameRow = (props: { frame: EventStreamFrame }) => (
 				</span>
 			)}
 		</p>
-		<pre
-			className="overflow-x-auto font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]"
-			translate="no"
-		>
-			{prettyData(props.frame.data)}
-		</pre>
+		<InlineHighlight {...frameData(props.frame.data)} />
 	</li>
 );

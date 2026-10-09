@@ -10,7 +10,7 @@
     "@senly/studio#build": {
       "dependsOn": ["^build", "@senly/studio-reference#build"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
-      "outputs": ["ui/dist/**"]
+      "outputs": ["dist/**", "ui/dist/**"]
     },
     "lint": {
       "dependsOn": ["^lint"]
