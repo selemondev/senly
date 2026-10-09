@@ -4,7 +4,8 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { StudioInstanceError, resolveInstance } from "../src/server/instance";
+import { resolveInstance } from "../src/server/instance";
+import { StudioInstanceError } from "../src/server/instance-error";
 
 const sandboxes: string[] = [];
 
