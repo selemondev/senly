@@ -47,9 +47,11 @@
 	grid-template-areas: "heading tools";
 }
 
+/* Wraps rather than running under the primary action when the title and Usage tabs outgrow a phone-width track. */
 .domain-list__heading {
 	grid-area: heading;
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: 10px;
 	min-width: 0;
@@ -1360,6 +1362,15 @@
 	min-width: 0;
 }
 
+/* From and To wrap as one unit, so a narrow card never splits the period across rows. */
+.meter-usage__period {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+
 /* Sized on its basis, not its content, so the clear button appearing never re-wraps the row. */
 .meter-usage__customer-box {
 	flex: 0 1 220px;
@@ -1469,7 +1480,8 @@
 	}
 
 	.meter-usage__filters,
-	.meter-usage__customer {
+	.meter-usage__customer,
+	.meter-usage__period {
 		flex: 1 1 100%;
 	}
 

@@ -37,8 +37,7 @@ const SLUG_REQUIRED = "Enter a slug";
 const SLUG_LENGTH = "Shorten the slug to 255 characters or fewer";
 const SLUG_FORMAT =
 	"Use lowercase letters and digits joined by single - or _, like api-calls";
-const EVENT_NAME_REQUIRED =
-	"Enter the event name your app reports, like api.call";
+const EVENT_NAME_REQUIRED = "Enter the event name to count, like api.call";
 const EVENT_NAME_LENGTH = "Shorten the event name to 255 characters or fewer";
 const PROPERTY_REQUIRED =
 	"Enter the event property to aggregate, like quantity";

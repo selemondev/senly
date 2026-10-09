@@ -50,7 +50,8 @@ import { initialUsageEventsSearch } from "../usage-events/search";
 import { UsageEventRecordSheet } from "../usage-events/write";
 import { meterAggregation } from "./list";
 import { initialMetersSearch } from "./search";
-import { MeterUsagePanel } from "./usage-panel";
+import { MeterUsagePanel, useUsageSeries } from "./usage-panel";
+import type { UsageScope } from "./usage-panel";
 import { MeterActiveDialog, MeterRenameSheet } from "./write";
 
 const route = getRouteApi("/meters/$id");
@@ -254,6 +255,15 @@ export const MeterDetailPage = (): ReactElement => {
 	const [renaming, setRenaming] = useState(false);
 	const [toggling, setToggling] = useState(false);
 	const [recording, setRecording] = useState(false);
+	const [scope, setScope] = useState<UsageScope | null>(null);
+	// A scope from the previous meter's panel is dropped until this one's reports.
+	const live = scope?.meterId === id ? scope : null;
+	const scoped = live !== null && (live.customer !== null || live.datesEdited);
+	// The same read as the chart's, so both share one cache entry.
+	const scopedEvents = useUsageSeries(
+		client,
+		scoped ? (live?.query ?? null) : null,
+	);
 	// Retire and Reactivate swap the button that opened them, so focus lands here instead.
 	const heading = useRef<HTMLHeadingElement>(null);
 	const loaded =
@@ -420,6 +430,7 @@ export const MeterDetailPage = (): ReactElement => {
 				newestEvent={recentEvents[0]?.timestamp ?? null}
 				filtered={filter !== null && filter !== undefined}
 				onRecord={recordReason === null ? () => setRecording(true) : null}
+				onScope={setScope}
 			/>
 
 			<RelatedCard
@@ -427,15 +438,42 @@ export const MeterDetailPage = (): ReactElement => {
 				columns={eventColumns(
 					meter.aggregation === "COUNT" ? null : meter.aggregationProperty,
 				)}
-				rows={recentEvents}
+				rows={
+					scoped
+						? (scopedEvents.data?.events.slice(0, DETAIL_RELATED_LIMIT) ?? [])
+						: recentEvents
+				}
 				limit={DETAIL_RELATED_LIMIT}
-				empty={`No ${meter.eventName} events yet.`}
+				total={
+					scoped && scopedEvents.data?.complete === true
+						? scopedEvents.data.events.length
+						: undefined
+				}
+				busy={scoped && scopedEvents.isFetching}
+				empty={
+					!scoped || live === null
+						? `No ${meter.eventName} events yet.`
+						: live.query === null
+							? "Fix the dates above to list these events."
+							: scopedEvents.data === undefined
+								? "Loading events…"
+								: live.customer === null
+									? `No ${meter.eventName} events ${live.between}.`
+									: `No ${meter.eventName} events for ${live.customer.label ?? "this customer"} ${live.between}.`
+				}
 				viewAll={
 					<Link
 						to="/usage-events"
 						search={{
 							...initialUsageEventsSearch,
 							event_name: meter.eventName,
+							...(scoped && live?.query
+								? {
+										customer: live.query.customer ?? undefined,
+										from: live.query.from,
+										to: live.query.to,
+									}
+								: {}),
 						}}
 						className="domain-field__link"
 						aria-label={`View all ${meter.eventName} events`}
@@ -463,6 +501,7 @@ export const MeterDetailPage = (): ReactElement => {
 				open={recording}
 				onOpenChange={setRecording}
 				eventName={meter.eventName}
+				customerId={live?.customer?.id ?? null}
 			/>
 			<MeterRenameSheet
 				meter={meter}

@@ -172,11 +172,14 @@ export const UsageEventRecordSheet = ({
 	open,
 	onOpenChange,
 	eventName,
+	customerId = null,
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	/** Opens with this event name chosen, and its meter's counted property, from a meter's page. */
 	eventName?: string;
+	/** Opens with this customer chosen, from a meter page filtered to them. */
+	customerId?: string | null;
 }): ReactElement => {
 	const client = useDomainClient();
 	const create = useCreateUsageEvent(client);
@@ -184,19 +187,22 @@ export const UsageEventRecordSheet = ({
 	const meterList = useMeterList(client, ACTIVE_METERS).data?.data;
 	const meters = meterList ?? [];
 	// The prefill waits for the meters list, since the counted property row comes from it.
-	const start = useMemo(
-		() =>
-			eventName === undefined || meterList === undefined
-				? emptyUsageEventForm()
-				: withEventName(emptyUsageEventForm(), eventName, meterList),
-		[eventName, meterList],
-	);
+	const start = useMemo(() => {
+		const blank = { ...emptyUsageEventForm(), customerId };
+		return eventName === undefined || meterList === undefined
+			? blank
+			: withEventName(blank, eventName, meterList);
+	}, [eventName, customerId, meterList]);
 	const [values, setValues] =
 		useState<UsageEventFormValues>(emptyUsageEventForm);
+	// The prefill the open values came from, so a draft left untouched follows a new one.
+	const opened = useRef(start);
 	useEffect(() => {
 		if (!open) return;
+		const previous = opened.current;
+		opened.current = start;
 		setValues((current) =>
-			usageEventDirty(current) && usageEventDirty(current, start)
+			usageEventDirty(current) && usageEventDirty(current, previous)
 				? current
 				: start,
 		);
@@ -271,8 +277,14 @@ export const UsageEventRecordSheet = ({
 				<SheetHeader>
 					<SheetTitle>Record usage event</SheetTitle>
 					<SheetDescription>
-						Records a test event the way your app would, against an active
-						meter.
+						{eventName === undefined ? (
+							"Records one usage event for a customer."
+						) : (
+							<>
+								Records one <code translate="no">{eventName}</code> event for a
+								customer.
+							</>
+						)}
 					</SheetDescription>
 				</SheetHeader>
 				<div className="customer-sheet__body" ref={body}>
