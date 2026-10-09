@@ -83,11 +83,6 @@ describe("needsScaffold", () => {
 		await writeFile(join(dir, "package.json"), "{}");
 		expect(await needsScaffold(dir)).toBe(false);
 	});
-
-	it("is false for a Deno project with deno.json", async () => {
-		await writeFile(join(dir, "deno.json"), "{}");
-		expect(await needsScaffold(dir)).toBe(false);
-	});
 });
 
 describe("isValidAppName", () => {
@@ -202,15 +197,6 @@ describe("scaffoldApp minimal", () => {
 			expect(mount?.patch?.(entry)).toContain("billing.handler");
 		},
 	);
-
-	it("writes only deno.json for deno, leaving main.ts to init", async () => {
-		const app = await scaffold("deno");
-		expect(await readdir(app)).toEqual(["deno.json"]);
-		expect(await readJson(join(app, "deno.json"))).toEqual({
-			tasks: { dev: "deno run --watch --env-file=.env -A main.ts" },
-		});
-		expect(await needsScaffold(app)).toBe(false);
-	});
 
 	it("scaffolds into an existing empty folder", async () => {
 		await mkdir(join(dir, "my-app"));

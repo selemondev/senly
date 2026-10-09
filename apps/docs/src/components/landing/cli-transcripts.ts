@@ -338,7 +338,6 @@ const NEW_APP_FRAMEWORKS = [
 	"Nitro",
 	"Node.js",
 	"Bun",
-	"Deno",
 ];
 
 /** Clack's note box, one entry per row so the rows print one after another like the other lines. */
