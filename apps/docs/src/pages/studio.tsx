@@ -4,6 +4,7 @@ import { Band } from "@/components/landing/kit";
 import { ScrollbarWidth } from "@/components/landing/kit/scrollbar-width";
 import { HomeContainer } from "@/components/site/home-container";
 import { OgImage } from "@/components/site/og-image";
+import { ReferenceDemo } from "@/components/studio/reference-demo";
 import { StudioClosing } from "@/components/studio/sections/closing";
 import { FeatureSection } from "@/components/studio/sections/feature";
 import { StudioHero } from "@/components/studio/sections/hero";
@@ -114,7 +115,7 @@ export default function StudioPage() {
 						"Shows each operation's request body, response codes and a cURL example.",
 						"Switches between the API versions Senly supports, and opens on the one the app pins.",
 					]}
-					shots={[{ shot: SHOTS.reference, title: "API Reference" }]}
+					media={<ReferenceDemo />}
 					link={{ label: "Open the API Reference", href: DEMO_REFERENCE_URL }}
 				/>
 			</Band>
