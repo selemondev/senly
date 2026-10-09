@@ -40,7 +40,7 @@ export const UsageChart = ({
 	<ChartContainer
 		className="meter-usage__chart"
 		config={{
-			value: { label, color: "var(--senly-color-muted-foreground)" },
+			value: { label, color: "var(--senly-color-brand)" },
 		}}
 	>
 		<BarChart
@@ -84,7 +84,7 @@ export const UsageChart = ({
 				dataKey="value"
 				name={label}
 				fill="var(--color-value)"
-				activeBar={{ fill: "var(--senly-color-foreground)" }}
+				activeBar={{ fill: "var(--meter-usage-active)" }}
 				radius={[2, 2, 0, 0]}
 				isAnimationActive={false}
 			/>

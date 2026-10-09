@@ -115,12 +115,20 @@ export const useUsageSeries = (
 const Stat = ({
 	label,
 	value,
+	series = false,
 }: {
 	label: string;
 	value: ReactNode;
+	/** The figure the bars chart, keyed to them with the series swatch. */
+	series?: boolean;
 }): ReactElement => (
 	<div className="meter-usage__stat">
-		<dt className="meter-usage__stat-label">{label}</dt>
+		<dt className="meter-usage__stat-label">
+			{series ? (
+				<span className="meter-usage__swatch" aria-hidden="true" />
+			) : null}
+			{label}
+		</dt>
 		<dd className="meter-usage__stat-value">
 			{value === undefined ? (
 				<Skeleton className="domain-line meter-usage__stat-skeleton" />
@@ -237,6 +245,12 @@ export const MeterUsagePanel = ({
 		[events, meter, period.from, period.to],
 	);
 	const busiest = days === undefined ? undefined : busiestDay(days);
+	const charted =
+		periodError === undefined &&
+		series.error === null &&
+		days !== undefined &&
+		events !== undefined &&
+		events.length > 0;
 	const sameYear = period.from.slice(0, 4) === period.to.slice(0, 4);
 	const range = `${dayLabel(period.from, !sameYear)} – ${dayLabel(period.to, true)}`;
 	const between = `between ${dayLabel(period.from, !sameYear)} and ${dayLabel(period.to, true)}`;
@@ -272,6 +286,7 @@ export const MeterUsagePanel = ({
 		customer === null ? (
 			<>
 				<Stat
+					series={charted}
 					label={label}
 					value={count(
 						events === undefined ? undefined : usageFigure(events, meter),
@@ -299,7 +314,11 @@ export const MeterUsagePanel = ({
 			</>
 		) : (
 			<>
-				<Stat label="Measured" value={count(billed.data?.measured)} />
+				<Stat
+					series={charted}
+					label="Measured"
+					value={count(billed.data?.measured)}
+				/>
 				<Stat label="Credited" value={count(billed.data?.credited)} />
 				<Stat label="Billable" value={count(billed.data?.billable)} />
 				<Stat label="Events" value={count(events?.length)} />
