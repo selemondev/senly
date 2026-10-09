@@ -66,10 +66,14 @@ function Diagram() {
 			aria-hidden="true"
 			className="flex flex-col lg:flex-row lg:items-stretch"
 		>
-			<Step n={1} title="Terminal" note="Started from the app's folder.">
+			<Step
+				n={1}
+				title="Terminal"
+				note="Run in the app's folder. Loads src/senly.ts by default."
+			>
 				<pre className="overflow-hidden rounded-md bg-fd-muted px-3 py-2.5 font-mono text-[12px] leading-relaxed">
 					<span className="text-fd-muted-foreground">$ </span>
-					<span className="text-fd-foreground">bunx senly-studio</span>
+					<span className="text-fd-foreground">bunx @senly/studio</span>
 					{"\n"}
 					<span className="text-fd-muted-foreground">
 						Senly Studio running at
@@ -82,7 +86,7 @@ function Diagram() {
 			<Step
 				n={2}
 				title="Connector"
-				note="Reads the app's Senly config and database. Listens on this machine only."
+				note="Uses the app's Senly instance and its database. Listens on 127.0.0.1 only."
 			>
 				<div className="flex flex-col gap-2 rounded-md bg-fd-muted p-2.5 text-[12px]">
 					<span className="inline-flex items-center gap-2 self-start rounded-md border border-fd-border bg-fd-card px-2 py-1 font-mono text-fd-foreground">
@@ -102,7 +106,7 @@ function Diagram() {
 								<path d="M4 1.5h5.5L12.5 4.5v10h-8.5z" />
 								<path d="M9.5 1.5v3h3" />
 							</svg>
-							Senly config
+							Senly instance
 						</span>
 						<span className="flex items-center gap-1.5 rounded-md border border-fd-border bg-fd-card px-2 py-1 text-fd-muted-foreground">
 							<svg
@@ -125,7 +129,7 @@ function Diagram() {
 			<Step
 				n={3}
 				title="Browser"
-				note="studio.senly.app loads, then reads data straight from the connector."
+				note="The pairing link opens studio.senly.app, which reads records from the connector."
 			>
 				<div className="overflow-hidden rounded-md border border-fd-border bg-fd-card text-[12px]">
 					<div className="flex items-center gap-2 border-b border-fd-border bg-fd-muted px-2.5 py-1.5">
@@ -156,21 +160,21 @@ export function StudioRuntime() {
 			wide
 			label="How it runs"
 			title="One command. No deploy."
-			lede="The connector runs beside the app on 127.0.0.1. studio.senly.app talks to it straight from the browser, so billing data never passes through a Senly server."
+			lede="The connector loads the app's Senly instance and listens on 127.0.0.1. The browser reads from it directly, so no record passes through a Senly server."
 		>
 			<div className="flex flex-col gap-6">
 				<ol className="sr-only">
 					<li>
-						In the app's folder, the command bunx senly-studio starts the Studio
-						connector.
+						In the app's folder, the command bunx @senly/studio loads the app's
+						Senly instance and starts the Studio connector.
 					</li>
 					<li>
-						The connector listens on 127.0.0.1, port 4983 or the next free port,
-						and reads the app's Senly config and database.
+						The connector listens on 127.0.0.1, on port 4983 or the next free
+						port up to 4993, and reads the database through the Senly instance.
 					</li>
 					<li>
-						studio.senly.app opens in the browser, pairs with the connector and
-						reads data from it directly.
+						The printed pairing link opens studio.senly.app, which sends the
+						link's token with each request and reads records from the connector.
 					</li>
 				</ol>
 				<Diagram />
@@ -192,8 +196,8 @@ export function StudioRuntime() {
 						<span className="font-medium text-fd-foreground">
 							Data stays on the machine.
 						</span>{" "}
-						Records and rows travel from the connector to the browser over
-						127.0.0.1 and are never sent to a Senly server.
+						Customer and invoice records travel from the connector to the
+						browser over 127.0.0.1 and are never sent to a Senly server.
 					</span>
 				</p>
 			</div>

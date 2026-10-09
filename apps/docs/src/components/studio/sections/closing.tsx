@@ -14,7 +14,7 @@ export function StudioClosing() {
 					id="open-studio-title"
 					className="font-display text-3xl leading-[1.05] font-semibold tracking-[-0.03em] text-balance text-fd-foreground sm:text-4xl lg:text-5xl"
 				>
-					Open Studio on a Senly app.
+					Run Studio from a Senly app.
 				</h2>
 				<div className="flex flex-wrap items-center justify-center gap-3">
 					<CommandChip command={SETUP_COMMAND} />

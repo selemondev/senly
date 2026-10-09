@@ -3,7 +3,7 @@ import { CommandChip } from "@/components/landing/kit";
 import { LiveDemo } from "@/components/studio/live-demo";
 import { ArrowLink } from "@/components/studio/window";
 
-export const SETUP_COMMAND = "bunx senly-studio";
+export const SETUP_COMMAND = "bunx @senly/studio";
 
 export function SetupGuideLink() {
 	return (
@@ -30,12 +30,12 @@ export function StudioHero() {
 							id="hero-title"
 							className="font-display text-[2.375rem] leading-[1.05] font-semibold tracking-[-0.035em] text-balance text-fd-foreground sm:text-[3.5rem] lg:text-[4rem]"
 						>
-							Every billing record, and the row behind it.
+							Customers, invoices and their database rows.
 						</h1>
 						<p className="max-w-[38rem] text-base leading-relaxed text-pretty text-fd-muted-foreground sm:text-lg">
-							Senly Studio opens the customers, invoices, tables and live events
-							of a Senly app in the browser. Nothing to deploy, and the data
-							stays on the machine.
+							Senly Studio runs on 127.0.0.1 and opens a Senly app's customers,
+							invoices, webhook deliveries and tables. Nothing is deployed, and
+							no record leaves the machine.
 						</p>
 					</div>
 					<div className="flex flex-wrap items-center justify-center gap-3">

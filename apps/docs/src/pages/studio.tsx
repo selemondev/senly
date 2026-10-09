@@ -16,8 +16,7 @@ import {
 
 const TITLE = "Senly Studio";
 const DESCRIPTION =
-	"Browse the billing records, database tables, SQL and webhooks of a local Senly app.";
-const OPEN_IN_STUDIO = "Open in the live Studio";
+	"Senly Studio runs on 127.0.0.1 and opens a Senly app's customers, invoices, webhook deliveries, usage meters and database tables.";
 
 const StudioLayout = createHomeLayout({
 	layoutProps: { slots: { container: HomeContainer } },
@@ -38,47 +37,53 @@ export default function StudioPage() {
 			<FeatureSection
 				id="records"
 				label="Records and rows"
-				title="Billing objects, down to the SQL row."
-				lede="Every customer opens as a billing record and, one action away, as the database row that stores it."
+				title="Each customer, down to its database row."
+				lede="A customer's page lists subscriptions, invoices and payment intents, and opens its database row."
 				points={[
-					"Lists customers with their subscription and total paid.",
-					"Opens any customer in the table explorer, filtered to its row.",
-					"Browses the rows and structure of every table.",
+					"Searches customers by name, email or phone, with each one's subscription and total paid.",
+					"Opens a customer's row in the table explorer, filtered by its id.",
+					"Filters, sorts and counts the rows of any table, and lists its indexes and foreign keys.",
 				]}
 				shots={[
 					{ shot: SHOTS.database, title: "Tables" },
 					{ shot: SHOTS.customers, title: "Customers" },
 				]}
-				link={{ label: OPEN_IN_STUDIO, href: demoRoute("/customers") }}
+				link={{
+					label: "Open Customers in the live Studio",
+					href: demoRoute("/customers"),
+				}}
 			/>
 			<FeatureSection
 				id="webhooks"
 				label="Webhooks"
-				title="Every endpoint, and every delivery to it."
-				lede="Each delivery keeps the event it carried, the endpoint's last response and the number of attempts."
+				title="Each delivery, and the endpoint's response."
+				lede="A delivery page shows the payload, request headers, response code and body, and attempt count."
 				points={[
-					"Lists endpoints with the events they listen to.",
-					"Counts the failed deliveries of the last 24 hours.",
-					"Shows the status code and body each endpoint returned.",
+					"Lists endpoints with their event count and failed deliveries in the last 24 hours.",
+					"Filters deliveries by status, endpoint and time, and refreshes the list live.",
+					"Re-queues a failed delivery so the app's worker sends it again.",
 				]}
 				shots={[{ shot: SHOTS.webhooks, title: "Webhooks" }]}
-				link={{ label: OPEN_IN_STUDIO, href: demoRoute("/webhooks") }}
+				link={{
+					label: "Open Webhooks in the live Studio",
+					href: demoRoute("/webhooks"),
+				}}
 				reverse
 			/>
 			<Band tone="inverse" notch="both">
 				<FeatureSection
 					id="sql"
 					label="SQL console"
-					title="Query the billing tables directly."
-					lede="Saved queries, results that export to CSV or JSON, and a query plan that shows where the time went."
+					title="Run SQL against the billing tables."
+					lede="Reads run in a read-only transaction. An INSERT, UPDATE or DELETE runs only after a confirmation."
 					points={[
-						"Runs SQL with saved queries and a query history.",
-						"Reads an EXPLAIN plan as a tree.",
-						"Exports results as CSV, TSV or JSON.",
+						"Keeps named saved queries and the last 100 runs in the browser.",
+						"Draws a JSON EXPLAIN plan as a tree and marks the slowest node.",
+						"Downloads or copies results as CSV, TSV or JSON.",
 					]}
 					shots={[{ shot: SHOTS.sql, title: "SQL" }]}
 					link={{
-						label: OPEN_IN_STUDIO,
+						label: "Open the SQL console in the live Studio",
 						href: demoRoute("/database/console"),
 					}}
 				/>
@@ -86,27 +91,30 @@ export default function StudioPage() {
 			<FeatureSection
 				id="usage"
 				label="Usage"
-				title="Test metered billing before launch."
-				lede="Studio records test usage events against a meter, so metered prices can be checked without a script."
+				title="Record test usage against a meter."
+				lede="A meter page shows a customer's measured, credited and billable usage for any date range."
 				points={[
-					"Lists meters with their event name and aggregation.",
-					"Creates, renames, retires and reactivates meters.",
-					"Records a test usage event for a customer.",
+					"Creates meters that count events or sum a numeric property.",
+					"Retires a meter so it stops accepting events, and reactivates it later.",
+					"Records a test usage event for a customer, with properties and a timestamp.",
 				]}
 				shots={[{ shot: SHOTS.usage, title: "Usage" }]}
-				link={{ label: OPEN_IN_STUDIO, href: demoRoute("/meters") }}
+				link={{
+					label: "Open Usage in the live Studio",
+					href: demoRoute("/meters"),
+				}}
 				reverse
 			/>
 			<Band tone="inverse" notch="both">
 				<FeatureSection
 					id="reference"
 					label="API Reference"
-					title="The API docs for the running app."
-					lede="The Reference is generated from the connected app's OpenAPI document, so it lists the operations that app serves."
+					title="API docs built from the running app."
+					lede="The OpenAPI document is generated from the app's endpoints, so the Reference lists what it serves."
 					points={[
-						"Groups operations by tag in a sidebar.",
-						"Shows the parameters, request body and responses of each operation.",
-						"Switches between the app's API versions.",
+						"Groups operations by tag, such as Customers and Discounts.",
+						"Shows each operation's request body, response codes and a cURL example.",
+						"Switches between the API versions the app registers.",
 					]}
 					shots={[{ shot: SHOTS.reference, title: "API Reference" }]}
 					link={{ label: "Open the API Reference", href: DEMO_REFERENCE_URL }}
