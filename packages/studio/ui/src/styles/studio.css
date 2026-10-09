@@ -587,6 +587,13 @@ body {
 	flex: none;
 }
 
+/* Shortcut hints name keys a touch screen has no keyboard for. */
+@media (hover: none) {
+	.studio-shortcut {
+		display: none;
+	}
+}
+
 .studio-env-banner {
 	padding: 6px 12px;
 	font-weight: 600;

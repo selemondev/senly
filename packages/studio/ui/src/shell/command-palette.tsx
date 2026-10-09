@@ -169,10 +169,12 @@ export const CommandPalette = ({
 										>
 											<span>{action.label}</span>
 											{action.hotkey === undefined ? null : (
-												<Kbd>{formatForDisplay(action.hotkey)}</Kbd>
+												<Kbd className="studio-shortcut">
+													{formatForDisplay(action.hotkey)}
+												</Kbd>
 											)}
 											{action.sequence === undefined ? null : (
-												<span>
+												<span className="studio-shortcut">
 													{action.sequence.map((step, index) => (
 														<Fragment key={step}>
 															{index > 0 ? " then " : null}

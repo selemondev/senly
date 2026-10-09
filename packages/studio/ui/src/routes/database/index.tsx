@@ -31,15 +31,21 @@ export const DatabaseIndexPage = (): ReactElement => {
 				Pick a table
 			</h1>
 			<p className="db-blank__body">
-				{snapshot.isPending
-					? "Reading the schema from the connector…"
-					: `${tables.length === 1 ? "1 table" : `${tables.length} tables`} in this database${
+				{snapshot.isPending ? (
+					"Reading the schema from the connector…"
+				) : (
+					<>
+						{`${tables.length === 1 ? "1 table" : `${tables.length} tables`} in this database${
 							snapshot.data === undefined
 								? ""
 								: ` (${snapshot.data.dialect}${snapshot.data.readOnly ? ", read-only" : ""})`
-						}. Choose one from the table list, or press `}
-				{snapshot.isPending ? null : <Kbd>/</Kbd>}
-				{snapshot.isPending ? null : " to filter them."}
+						}. Choose one from the table list`}
+						<span className="studio-shortcut">
+							, or press <Kbd>/</Kbd> to filter them
+						</span>
+						.
+					</>
+				)}
 			</p>
 
 			{/* The toolbar's toggle exists only once a table is open, so a folded list needs a way back here. */}
