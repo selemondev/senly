@@ -44,13 +44,14 @@ export function FeatureSection({
 					className={cn(
 						"grid gap-10 lg:items-center lg:gap-14",
 						reverse
-							? "lg:grid-cols-[minmax(0,7fr)_minmax(0,4fr)]"
-							: "lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)]",
+							? "lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]"
+							: "lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]",
 					)}
 				>
+					{/* The shared header is 48px from lg, which breaks titles into 4-5 lines in this column below xl. */}
 					<div
 						className={cn(
-							"flex min-w-0 flex-col gap-6",
+							"flex min-w-0 flex-col gap-6 lg:[&_h2]:text-4xl xl:[&_h2]:text-5xl",
 							reverse && "lg:order-2",
 						)}
 					>
@@ -60,7 +61,7 @@ export function FeatureSection({
 								<li key={point} className="flex items-start gap-2.5">
 									<span
 										aria-hidden="true"
-										className="mt-[0.55em] size-1.5 shrink-0 rounded-full bg-brand"
+										className="mt-[calc(0.5lh-0.1875rem)] size-1.5 shrink-0 rounded-full bg-brand"
 									/>
 									<span className="text-pretty">{point}</span>
 								</li>
