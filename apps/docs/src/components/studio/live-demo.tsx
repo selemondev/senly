@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { cn } from "@/components/landing/kit/cn";
 
@@ -13,6 +13,9 @@ const START_URL = demoRoute("/customers");
 const STALL_MS = 45_000;
 const STALL_MESSAGE = "The demo stopped responding while it loaded.";
 const FALLBACK_ERROR = "The demo reported an error while it loaded.";
+// The hero shot's CSS viewport. From lg up the frame renders Studio at this size and scales it to fit,
+// so its container queries match the shot and every column stays. Keep in step with the iframe classes.
+const DESKTOP_WIDTH = 1440;
 
 type DemoState =
 	| { phase: "idle" }
@@ -65,6 +68,7 @@ function announcement(state: DemoState): string {
 
 export function LiveDemo() {
 	const [state, setState] = useState<DemoState>({ phase: "idle" });
+	const stageRef = useRef<HTMLDivElement>(null);
 	const frameRef = useRef<HTMLIFrameElement>(null);
 	const progressRef = useRef<HTMLDivElement>(null);
 	const fallbackRef = useRef<HTMLAnchorElement>(null);
@@ -73,6 +77,7 @@ export function LiveDemo() {
 	const loading = state.phase === "loading";
 	const failed = state.phase === "error";
 	const ready = state.phase === "ready";
+	const framed = started && !failed;
 
 	useEffect(() => {
 		if (!started) return;
@@ -133,6 +138,26 @@ export function LiveDemo() {
 		target?.focus({ preventScroll: true });
 	}, [ready, failed]);
 
+	// Layout effect so the first painted frame is already scaled.
+	useLayoutEffect(() => {
+		const stage = stageRef.current;
+		const frame = frameRef.current;
+		if (!framed || !stage || !frame) return;
+		const observer = new ResizeObserver(([entry]) => {
+			if (!entry) return;
+			frame.style.setProperty(
+				"--demo-scale",
+				String(entry.contentRect.width / DESKTOP_WIDTH),
+			);
+		});
+		observer.observe(stage);
+		frame.style.setProperty(
+			"--demo-scale",
+			String(stage.clientWidth / DESKTOP_WIDTH),
+		);
+		return () => observer.disconnect();
+	}, [framed]);
+
 	const progress = state.phase === "loading" ? state.progress : 1;
 	const percent = Math.round(progress * 100);
 
@@ -141,6 +166,7 @@ export function LiveDemo() {
 			<StudioWindow title="Senly Studio">
 				{/* A 16:10 box leaves Studio about 220px tall on phones, too short to use once it runs. */}
 				<div
+					ref={stageRef}
 					className={cn(
 						"relative aspect-[16/10] overflow-hidden bg-fd-muted",
 						started && "max-lg:aspect-auto max-lg:h-[min(70svh,40rem)]",
@@ -236,7 +262,7 @@ export function LiveDemo() {
 						) : null}
 					</div>
 
-					{started && !failed ? (
+					{framed ? (
 						<iframe
 							ref={frameRef}
 							inert={!ready}
@@ -244,7 +270,7 @@ export function LiveDemo() {
 							src={START_URL}
 							allow="clipboard-write"
 							className={cn(
-								"absolute inset-0 size-full border-0 bg-fd-card transition-opacity duration-300 ease-out motion-reduce:transition-none",
+								"absolute inset-0 size-full border-0 bg-fd-card transition-opacity duration-300 ease-out motion-reduce:transition-none lg:right-auto lg:bottom-auto lg:h-[900px] lg:w-[1440px] lg:origin-top-left lg:scale-(--demo-scale)",
 								ready ? "opacity-100" : "pointer-events-none opacity-0",
 							)}
 						/>
