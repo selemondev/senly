@@ -90,11 +90,15 @@ export const withEventName = (
 			: values.properties,
 });
 
-export const usageEventDirty = (values: UsageEventFormValues): boolean =>
-	values.customerId !== null ||
-	values.eventName !== null ||
-	values.timestamp.trim() !== "" ||
-	rowsTrace(values.properties) !== "[]";
+/** Whether the reader changed anything since `start`, the blank form unless the sheet opened prefilled. */
+export const usageEventDirty = (
+	values: UsageEventFormValues,
+	start: UsageEventFormValues = emptyUsageEventForm(),
+): boolean =>
+	values.customerId !== start.customerId ||
+	values.eventName !== start.eventName ||
+	values.timestamp.trim() !== start.timestamp.trim() ||
+	rowsTrace(values.properties) !== rowsTrace(start.properties);
 
 /**
  * The SDK rejects anything but a whole number 0 or more on a property a meter counts.

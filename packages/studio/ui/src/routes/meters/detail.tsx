@@ -1,17 +1,10 @@
 import { Badge } from "@senly/ui/badge";
 import { Card } from "@senly/ui/card";
-import {
-	FieldControl,
-	FieldError,
-	FieldLabel,
-	Field as FormField,
-} from "@senly/ui/field";
-import { Skeleton } from "@senly/ui/skeleton";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { Pencil } from "lucide-react";
+import { Pencil, Plus } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
-import type { ChangeEvent, ReactElement, ReactNode } from "react";
+import type { ReactElement } from "react";
 
 import { DETAIL_RELATED_LIMIT } from "../../../../src/lanes/domain/contract";
 import type {
@@ -19,7 +12,6 @@ import type {
 	PriceListRow,
 	UsageEventSummary,
 } from "../../../../src/lanes/domain/contract";
-import { CustomerSelect } from "../../components/catalog-pickers";
 import { CustomerCell } from "../../components/customer-cell";
 import { DetailActions } from "../../components/detail-actions";
 import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
@@ -39,13 +31,12 @@ import { RelatedCard } from "../../components/related-cards";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
-import { statusTone } from "../../lib/domain-format";
-import { useMeter, useMeterUsage } from "../../lib/queries";
+import { orDash, statusTone } from "../../lib/domain-format";
+import { useMeter } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
-import { DomainErrorPanel } from "../customers/errors";
 
 import "../domain.css";
 import { priceStatus } from "../prices/detail";
@@ -54,15 +45,12 @@ import {
 	formatPriceAmount,
 	PRICING_MODEL_LABELS,
 } from "../products/detail";
-import { formatProperties } from "../usage-events/list";
+import { splitMetered } from "../usage-events/list";
 import { initialUsageEventsSearch } from "../usage-events/search";
+import { UsageEventRecordSheet } from "../usage-events/write";
 import { meterAggregation } from "./list";
-import {
-	currentMonthUtc,
-	initialMetersSearch,
-	usageFiguresView,
-	usagePeriodQuery,
-} from "./search";
+import { initialMetersSearch } from "./search";
+import { MeterUsagePanel } from "./usage-panel";
 import { MeterActiveDialog, MeterRenameSheet } from "./write";
 
 const route = getRouteApi("/meters/$id");
@@ -121,112 +109,6 @@ const MeterFields = ({ detail }: { detail: MeterDetail }): ReactElement => {
 			/>
 			<Field label="Updated" value={timeValue(updatedAt)} />
 		</FieldGrid>
-	);
-};
-
-/** The SDK computes usage per call, so nothing is read until a customer is picked. */
-const MeterUsageCard = ({ meterId }: { meterId: string }): ReactElement => {
-	const client = useDomainClient();
-	const [picked, setPicked] = useState<{
-		id: string;
-		label: string | null;
-	} | null>(null);
-	// The box's text as the combobox last reported it; null until it changes after a pick.
-	const [boxText, setBoxText] = useState<string | null>(null);
-	// Figures under a box that names someone else would be read as theirs.
-	const named =
-		picked !== null && (boxText === null || boxText === picked.label)
-			? picked.id
-			: null;
-	const [period, setPeriod] = useState(() => currentMonthUtc(new Date()));
-	const verdict = usagePeriodQuery(named, period.from, period.to);
-	const usage = useMeterUsage(
-		client,
-		meterId,
-		verdict.state === "ready" ? verdict.query : null,
-	);
-	const errors: { from?: string; to?: string } =
-		verdict.state === "invalid" ? verdict : {};
-	const view = usageFiguresView(named, verdict, usage.data);
-	const shown = view.state === "shown" ? view.usage : undefined;
-	const figure = (value: number | undefined): ReactNode =>
-		value === undefined ? (
-			<Skeleton className="domain-line domain-line--id" />
-		) : (
-			COUNT.format(value)
-		);
-
-	return (
-		<Card className="domain-card">
-			<h2 className="domain-card__title">Usage for a customer</h2>
-			<div className="usage-period">
-				<FormField name="usage-customer">
-					<FieldLabel>Customer</FieldLabel>
-					<CustomerSelect
-						name="usage-customer"
-						label="Customer"
-						placeholder="Search by name, email or phone"
-						className="usage-period__customer"
-						value={picked?.id ?? null}
-						invalid={false}
-						disabled={false}
-						onValueChange={(id, label) => {
-							setPicked(id === null ? null : { id, label });
-							setBoxText(null);
-						}}
-						onInputValueChange={setBoxText}
-					/>
-				</FormField>
-				<FormField name="usage-from" invalid={errors.from !== undefined}>
-					<FieldLabel>From (UTC)</FieldLabel>
-					<FieldControl
-						type="date"
-						value={period.from}
-						onChange={(event: ChangeEvent<HTMLInputElement>) => {
-							const from = event.target.value;
-							setPeriod((current) => ({ ...current, from }));
-						}}
-					/>
-					<FieldError match={errors.from !== undefined}>
-						{errors.from}
-					</FieldError>
-				</FormField>
-				<FormField name="usage-to" invalid={errors.to !== undefined}>
-					<FieldLabel>To (UTC)</FieldLabel>
-					<FieldControl
-						type="date"
-						value={period.to}
-						onChange={(event: ChangeEvent<HTMLInputElement>) => {
-							const to = event.target.value;
-							setPeriod((current) => ({ ...current, to }));
-						}}
-					/>
-					<FieldError match={errors.to !== undefined}>{errors.to}</FieldError>
-				</FormField>
-			</div>
-			{view.state === "pick-customer" ? (
-				<p className="domain-panel__empty">
-					Pick a customer to see their usage for this period.
-				</p>
-			) : usage.error !== null ? (
-				<DomainErrorPanel
-					error={usage.error}
-					onRetry={() => {
-						void usage.refetch();
-					}}
-				/>
-			) : view.state === "fix-period" ? (
-				<p className="domain-panel__empty">
-					Fix the dates above to see this customer's usage.
-				</p>
-			) : (
-				<div className="domain-fields" aria-busy={usage.isFetching}>
-					<Field label="Measured" value={figure(shown?.measured)} />
-					<Field label="Credited" value={figure(shown?.credited)} />
-					<Field label="Billable" value={figure(shown?.billable)} />
-				</div>
-			)}
-		</Card>
 	);
 };
 
@@ -293,8 +175,10 @@ const PRICE_COLUMNS: ReadonlyArray<DomainColumn<PriceListRow>> = [
 	},
 ];
 
-// Event name is left out: every row carries this meter's.
-const EVENT_COLUMNS: ReadonlyArray<DomainColumn<UsageEventSummary>> = [
+/** Event name is left out: every row carries this meter's. The counted property gets its own number column. */
+const eventColumns = (
+	property: string | null,
+): ReadonlyArray<DomainColumn<UsageEventSummary>> => [
 	{
 		id: "customer",
 		header: "Customer",
@@ -315,19 +199,36 @@ const EVENT_COLUMNS: ReadonlyArray<DomainColumn<UsageEventSummary>> = [
 				/>
 			),
 	},
+	...(property === null
+		? []
+		: [
+				{
+					id: "value",
+					header: property,
+					kind: "count",
+					priority: 1,
+					cell: (event) => {
+						const { value } = splitMetered(event.properties, property);
+						return value === null ? (
+							<span className="domain-cell--muted">—</span>
+						) : (
+							COUNT.format(value)
+						);
+					},
+				} satisfies DomainColumn<UsageEventSummary>,
+			]),
 	{
 		id: "properties",
-		header: "Properties",
+		header: property === null ? "Properties" : "Other properties",
 		kind: "text",
 		priority: 3,
-		cell: (event) => {
-			const properties = formatProperties(event.properties);
-			return (
-				<span className="domain-cell__clip" translate="no" title={properties}>
-					{properties}
-				</span>
-			);
-		},
+		title: (event) =>
+			splitMetered(event.properties, property).rest || undefined,
+		cell: (event) => (
+			<span className="domain-cell__clip" translate="no">
+				{orDash(splitMetered(event.properties, property).rest)}
+			</span>
+		),
 	},
 	{
 		id: "timestamp",
@@ -339,10 +240,10 @@ const EVENT_COLUMNS: ReadonlyArray<DomainColumn<UsageEventSummary>> = [
 ];
 
 const SKELETON: ReadonlyArray<SkeletonCard> = [
-	{ kind: "fields", title: "Details", count: 5 },
+	{ kind: "json", title: "Usage" },
 	{ kind: "table", title: "Prices on this meter", rows: 2 },
 	{ kind: "table", title: "Recent events", rows: 3 },
-	{ kind: "fields", title: "Usage for a customer", count: 3 },
+	{ kind: "fields", title: "Details", count: 5 },
 ];
 
 export const MeterDetailPage = (): ReactElement => {
@@ -352,6 +253,7 @@ export const MeterDetailPage = (): ReactElement => {
 	const detail = useMeter(client, id);
 	const [renaming, setRenaming] = useState(false);
 	const [toggling, setToggling] = useState(false);
+	const [recording, setRecording] = useState(false);
 	// Retire and Reactivate swap the button that opened them, so focus lands here instead.
 	const heading = useRef<HTMLHeadingElement>(null);
 	const loaded =
@@ -384,6 +286,17 @@ export const MeterDetailPage = (): ReactElement => {
 						keywords: ["activate", "enable", "restore"],
 						run: () => setToggling(true),
 					},
+			...(active
+				? [
+						{
+							id: "meter.record-usage",
+							label: "Record usage for this meter",
+							group: "This page",
+							keywords: ["usage", "event", "test"],
+							run: () => setRecording(true),
+						},
+					]
+				: []),
 		];
 	}, [active]);
 	useRegisterActions(actions);
@@ -409,11 +322,15 @@ export const MeterDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { meter, prices, recentEvents } = detail.data;
+	const { meter, prices, recentEvents, filter } = detail.data;
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
+	// The record sheet offers only active meters' event names.
+	const recordReason =
+		readOnly ?? (meter.active ? null : "this meter is inactive");
 	const activePrices = prices.filter(
 		(price) => price.active && price.archivedAt === null,
 	).length;
+	const aggregation = meterAggregation(meter);
 
 	return (
 		<DetailPage title={meter.name} section="Meters">
@@ -423,8 +340,17 @@ export const MeterDetailPage = (): ReactElement => {
 				title={meter.name}
 				status={<MeterStatusBadge active={meter.active} />}
 				meta={[
-					<DetailStamp key="event">
+					<DetailStamp key="event" title="Event name">
 						<code translate="no">{meter.eventName}</code>
+					</DetailStamp>,
+					<DetailStamp key="aggregation" title="Aggregation">
+						{aggregation.label}
+						{aggregation.property === null ? null : (
+							<>
+								{" "}
+								<code translate="no">{aggregation.property}</code>
+							</>
+						)}
 					</DetailStamp>,
 					<CreatedStamp key="created" iso={meter.createdAt} />,
 				]}
@@ -434,6 +360,16 @@ export const MeterDetailPage = (): ReactElement => {
 					<DetailActions
 						menuLabel="More meter actions"
 						secondary={[
+							{
+								id: "record",
+								label: "Record usage",
+								name: "Record usage for this meter",
+								icon: (
+									<Plus size={13} aria-hidden="true" data-icon="inline-start" />
+								),
+								disabledReason: recordReason,
+								onSelect: () => setRecording(true),
+							},
 							{
 								id: "rename",
 								label: "Rename",
@@ -477,24 +413,23 @@ export const MeterDetailPage = (): ReactElement => {
 				}
 			/>
 
-			<Card className="domain-card">
-				<h2 className="domain-card__title">Details</h2>
-				<MeterFields detail={detail.data} />
-			</Card>
-
-			<RelatedCard
-				title="Prices on this meter"
-				columns={PRICE_COLUMNS}
-				rows={prices}
-				empty="No prices for this meter yet."
+			{/* Keyed, like the record sheet, so another meter's page starts unfiltered. */}
+			<MeterUsagePanel
+				key={`usage-${meter.id}`}
+				meter={meter}
+				newestEvent={recentEvents[0]?.timestamp ?? null}
+				filtered={filter !== null && filter !== undefined}
+				onRecord={recordReason === null ? () => setRecording(true) : null}
 			/>
 
 			<RelatedCard
 				title="Recent events"
-				columns={EVENT_COLUMNS}
+				columns={eventColumns(
+					meter.aggregation === "COUNT" ? null : meter.aggregationProperty,
+				)}
 				rows={recentEvents}
 				limit={DETAIL_RELATED_LIMIT}
-				empty="No usage events for this meter yet."
+				empty={`No ${meter.eventName} events yet.`}
 				viewAll={
 					<Link
 						to="/usage-events"
@@ -510,8 +445,25 @@ export const MeterDetailPage = (): ReactElement => {
 				}
 			/>
 
-			<MeterUsageCard meterId={meter.id} />
+			<RelatedCard
+				title="Prices on this meter"
+				columns={PRICE_COLUMNS}
+				rows={prices}
+				empty="No prices bill on this meter yet."
+			/>
 
+			<Card className="domain-card">
+				<h2 className="domain-card__title">Details</h2>
+				<MeterFields detail={detail.data} />
+			</Card>
+
+			{/* Keyed so another meter's page never opens with this one's draft. */}
+			<UsageEventRecordSheet
+				key={`record-${meter.id}`}
+				open={recording}
+				onOpenChange={setRecording}
+				eventName={meter.eventName}
+			/>
 			<MeterRenameSheet
 				meter={meter}
 				landing={heading}

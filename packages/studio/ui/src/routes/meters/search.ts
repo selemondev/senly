@@ -6,7 +6,6 @@ import {
 } from "../../../../src/lanes/domain/contract";
 import type {
 	MeterListQueryInput,
-	MeterUsage,
 	MeterUsageQuery,
 } from "../../../../src/lanes/domain/contract";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
@@ -78,17 +77,6 @@ const utcNextDay = (day: string): string => {
 	return at.toISOString();
 };
 
-const dayOf = (at: Date): string => at.toISOString().slice(0, 10);
-
-export const currentMonthUtc = (now: Date): { from: string; to: string } => {
-	const year = now.getUTCFullYear();
-	const month = now.getUTCMonth();
-	return {
-		from: dayOf(new Date(Date.UTC(year, month, 1))),
-		to: dayOf(new Date(Date.UTC(year, month + 1, 0))),
-	};
-};
-
 const DAY_REQUIRED = "Enter a date";
 export const PERIOD_ORDER = "Choose a To date on or after the From date";
 
@@ -115,21 +103,4 @@ export const usagePeriodQuery = (
 		state: "ready",
 		query: { customer, start: utcDayStart(from), end: utcNextDay(to) },
 	};
-};
-
-export type UsageFiguresView =
-	| { state: "pick-customer" }
-	| { state: "fix-period" }
-	| { state: "loading" }
-	| { state: "shown"; usage: MeterUsage };
-
-/** Figures only show beside the dates they were read for, so an invalid period shows none. */
-export const usageFiguresView = (
-	customer: string | null,
-	period: UsagePeriod,
-	usage: MeterUsage | undefined,
-): UsageFiguresView => {
-	if (customer === null) return { state: "pick-customer" };
-	if (period.state === "invalid") return { state: "fix-period" };
-	return usage === undefined ? { state: "loading" } : { state: "shown", usage };
 };
