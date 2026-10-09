@@ -62,6 +62,17 @@ export const createPglitePool = (db: PGlite) => {
 		...new Set([...Object.keys(db.parsers).map(Number), ...PG_TYPES_OIDS]),
 	].filter(Number.isInteger);
 	const defaultParsers = parsersFrom(nodeParsers, oids);
+	// Callers pass one `types` object per checkout, so its parsers are built once, not per statement.
+	const parsersByTypes = new WeakMap<TypeParserSource, Parsers>();
+	const parsersOf = (types: TypeParserSource | undefined): Parsers => {
+		if (types === undefined) return defaultParsers;
+		let parsers = parsersByTypes.get(types);
+		if (parsers === undefined) {
+			parsers = parsersFrom(types, oids);
+			parsersByTypes.set(types, parsers);
+		}
+		return parsers;
+	};
 
 	let tail: Promise<void> = Promise.resolve();
 	const lock = async (): Promise<() => void> => {
@@ -81,10 +92,7 @@ export const createPglitePool = (db: PGlite) => {
 				? { text: textOrConfig, values: maybeValues }
 				: textOrConfig;
 		const values = config.values ?? maybeValues ?? [];
-		const parsers =
-			config.types === undefined
-				? defaultParsers
-				: parsersFrom(config.types, oids);
+		const parsers = parsersOf(config.types);
 		const rowMode = config.rowMode === "array" ? "array" : "object";
 		if (values.length === 0) {
 			// The simple protocol, as node-postgres uses without values. It also keeps one timestamp per
@@ -132,6 +140,9 @@ export const createPglitePool = (db: PGlite) => {
 			return {
 				query: (text: string | QueryConfig, values?: unknown[]) =>
 					run(text, values),
+				// node-postgres clients answer with their parsers, which a per-query `types` override builds on.
+				getTypeParser: (oid: number, format?: string) =>
+					nodeParsers.getTypeParser(oid, format),
 				release: () => {
 					if (released) return;
 					released = true;
