@@ -408,7 +408,7 @@ const METER_SPECS: MeterSpec[] = [
 		active: false,
 		team: "messaging",
 		createdAt: EPOCH - 200 * DAY_MS,
-		updatedAt: EPOCH - 45 * DAY_MS,
+		updatedAt: EPOCH - 12 * DAY_MS,
 	},
 	{
 		name: "AI tokens",
@@ -465,7 +465,7 @@ const METER_SPECS: MeterSpec[] = [
 		createdAt: EPOCH - 140 * DAY_MS,
 		updatedAt: EPOCH - 138 * DAY_MS,
 	},
-	// Created days before the seed clock, so it has a price and a subscriber but no usage yet.
+	// The newest meter, so it lists first.
 	{
 		name: "Payout requests",
 		slug: "payout-requests",
@@ -474,12 +474,13 @@ const METER_SPECS: MeterSpec[] = [
 		property: null,
 		active: true,
 		team: "treasury",
-		createdAt: EPOCH - 3 * DAY_MS,
-		updatedAt: EPOCH - 3 * DAY_MS + HOUR_MS,
+		createdAt: EPOCH - 40 * DAY_MS,
+		updatedAt: EPOCH - 40 * DAY_MS + HOUR_MS,
 	},
 ];
 
 const API_CALLS_METER = 0;
+const SMS_METER = 1;
 const AI_TOKENS_METER = 2;
 const STORAGE_METER = 3;
 const VOICE_METER = 4;
@@ -756,12 +757,25 @@ const PRICE_SPECS = [
 		trial: null,
 		aggregation: "COUNT",
 		meter: PAYOUTS_METER,
-		createdAt: EPOCH - 2 * DAY_MS,
+		createdAt: EPOCH - 39 * DAY_MS,
+	},
+	{
+		product: 5,
+		amount: 150,
+		type: "METERED",
+		model: "PER_UNIT",
+		interval: "MONTH",
+		count: 1,
+		trial: null,
+		aggregation: "COUNT",
+		meter: SMS_METER,
+		createdAt: EPOCH - 198 * DAY_MS,
 	},
 ];
 
-/** The only archived price; a price is deleted by archiving it. */
+/** A price is deleted by archiving it: one dropped from the catalogue, and the SMS price when its meter was retired. */
 const ARCHIVED_PRICE = 8;
+const SMS_PRICE = PRICE_SPECS.findIndex((spec) => spec.meter === SMS_METER);
 const GRADUATED_PRICE = PRICE_SPECS.findIndex(
 	(spec) => spec.model === "TIERED",
 );
@@ -780,8 +794,11 @@ const PRICE_TIER_SPECS = [
 const priceCreatedAt = (index: number) =>
 	PRICE_SPECS[index].createdAt ?? EPOCH - (280 - index * 9) * DAY_MS;
 
-/** When the archived price was archived; its `price.deleted` event says so. */
-const PRICE_ARCHIVED_AT = priceCreatedAt(ARCHIVED_PRICE) + 60 * DAY_MS;
+/** When each archived price was archived; its `price.deleted` event says so. */
+const PRICE_ARCHIVED_AT = new Map([
+	[ARCHIVED_PRICE, priceCreatedAt(ARCHIVED_PRICE) + 60 * DAY_MS],
+	[SMS_PRICE, METER_SPECS[SMS_METER].updatedAt],
+]);
 
 const seedPrices = async () => {
 	const columns = [
@@ -808,7 +825,7 @@ const seedPrices = async () => {
 	for (let i = 0; i < PRICE_SPECS.length; i += 1) {
 		const spec = PRICE_SPECS[i];
 		const createdAt = priceCreatedAt(i);
-		const archived = i === ARCHIVED_PRICE;
+		const archivedAt = PRICE_ARCHIVED_AT.get(i);
 		rows.push([
 			mintId(PRICE, i, createdAt),
 			uuidFor(PRODUCT, spec.product),
@@ -823,8 +840,8 @@ const seedPrices = async () => {
 			spec.aggregation,
 			spec.divideBy ?? null,
 			spec.round ?? null,
-			!archived,
-			archived ? iso(PRICE_ARCHIVED_AT) : null,
+			archivedAt === undefined,
+			archivedAt === undefined ? null : iso(archivedAt),
 			JSON.stringify({
 				ledgerCode: `REV-${200 + i}`,
 				taxInclusive: i % 2 === 0,
@@ -1271,6 +1288,7 @@ type UsageSpec = {
 const USAGE_ROUTES = ["/v1/payment_intents", "/v1/customers", "/v1/invoices"];
 const REPORT_FORMATS = ["csv", "pdf", "xlsx"];
 const BRANCHES = ["Westlands", "Mombasa Road", "Kisumu CBD"];
+const SMS_TEMPLATES = ["otp", "receipt", "payment-reminder"];
 
 /** Each meter's subscribers and the shape of what they send; the SDK meters a property only as a non-negative safe integer. */
 const USAGE_SPECS: UsageSpec[] = [
@@ -1328,10 +1346,20 @@ const USAGE_SPECS: UsageSpec[] = [
 		}),
 	},
 	{
+		meter: SMS_METER,
+		subscriptions: [0, 11, 18],
+		perDay: 8,
+		properties: ({ pick }) => ({
+			template: SMS_TEMPLATES[Math.floor(pick * SMS_TEMPLATES.length)],
+		}),
+	},
+	{
 		meter: PAYOUTS_METER,
-		subscriptions: [6],
-		perDay: 0,
-		properties: () => ({}),
+		subscriptions: [6, 13],
+		perDay: 3,
+		properties: ({ pick }) => ({
+			channel: pick < 0.75 ? "mpesa" : "bank",
+		}),
 	},
 ];
 
@@ -1503,6 +1531,8 @@ const seedUsageEvents = async () => {
 			const offset = (spec.meter * 7 + slot) * 1_000;
 			for (let day = 0; day < USAGE_DAYS; day += 1) {
 				const dayStart = USAGE_FROM + day * DAY_MS;
+				// A retired meter's usage stops before the day it was deactivated.
+				if (!meter.active && dayStart + DAY_MS > meter.updatedAt) break;
 				const weekday = new Date(dayStart).getUTCDay();
 				const weekend = weekday === 0 || weekday === 6;
 				const key = spec.meter * 1_000_000 + slot * 10_000 + day * 100;
@@ -2370,8 +2400,8 @@ const seedPaymentMethods = async () => {
 };
 
 const CHECKOUT_BASE_URL = "https://pay.acme.test";
-/** The seed clock is in the past, so an OPEN session that must still read as open expires decades after it. */
-const LIVE_EXPIRES_AT = Date.UTC(2099, 0, 5, 9, 0, 0);
+/** The demo runs on the real clock, so an OPEN session that must still read as open expires months after it. */
+const LIVE_EXPIRES_AT = Date.UTC(2027, 5, 30, 9, 0, 0);
 
 const seedCheckoutSessions = async () => {
 	const rows: unknown[][] = [];
@@ -2386,7 +2416,9 @@ const seedCheckoutSessions = async () => {
 				? INTENTS[intent].createdAt + INTENT_COMPLETION_MS
 				: null;
 		// The SDK opens a session for 24 hours.
-		const expiresAt = session.live ? LIVE_EXPIRES_AT : createdAt + DAY_MS;
+		const expiresAt = session.live
+			? LIVE_EXPIRES_AT - (EPOCH - createdAt)
+			: createdAt + DAY_MS;
 		const token = session.link ? `cs_pub_${id.replaceAll("-", "")}` : null;
 		const path = token === null ? null : `/checkout/${token}`;
 		rows.push([
@@ -3143,8 +3175,9 @@ const planEvents = (): EventPlan[] => {
 		};
 		const id = uuidFor(PRICE, i);
 		emit("price.created", "price", id, priceCreatedAt(i) + 1, object);
-		if (i === ARCHIVED_PRICE) {
-			emit("price.deleted", "price", id, PRICE_ARCHIVED_AT, object, {
+		const archivedAt = PRICE_ARCHIVED_AT.get(i);
+		if (archivedAt !== undefined) {
+			emit("price.deleted", "price", id, archivedAt, object, {
 				active: true,
 			});
 		}
