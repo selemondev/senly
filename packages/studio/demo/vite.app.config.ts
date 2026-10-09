@@ -15,6 +15,7 @@ export default defineConfig({
 		"import.meta.env.VITE_STUDIO_HISTORY": JSON.stringify("hash"),
 		"import.meta.env.VITE_STUDIO_REFERENCE_URL":
 			JSON.stringify("/studio/reference/"),
+		"import.meta.env.VITE_STUDIO_DEMO": JSON.stringify("1"),
 	},
 	resolve: {
 		// The UI's own build conditions, so it bundles exactly as the shipped Studio does.
