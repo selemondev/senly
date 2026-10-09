@@ -206,6 +206,17 @@
 	}
 }
 
+/* The home layout's sticky header (#nd-nav: 3.5rem plus a 1px border) covers focused elements and anchor targets. Docs pages have their own header and heading scroll margins. */
+html:has(#nd-nav) {
+	scroll-padding-top: 4.5rem;
+}
+
+/* Fumadocs' 80% background lets the inverse bands show through, dropping the nav links below 4.5:1. */
+#nd-nav > nav {
+	background-color: var(--color-fd-background);
+	backdrop-filter: none;
+}
+
 /* Clerk-style chamfered tab where the band meets its neighbour: the surface is cut, content is not. */
 .band {
 	--band-notch: 1.5rem;

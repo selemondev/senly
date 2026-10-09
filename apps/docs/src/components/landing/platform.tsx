@@ -80,7 +80,7 @@ export function Platform() {
 		<section
 			id="platform"
 			aria-labelledby="platform-title"
-			className="scroll-mt-16 py-12 md:py-24"
+			className="py-12 md:py-24"
 		>
 			<div className="mx-auto flex w-full max-w-7xl flex-col gap-8 md:gap-12">
 				<ChapterHeader
