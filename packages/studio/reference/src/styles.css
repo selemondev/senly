@@ -4,7 +4,9 @@
 @import "fumadocs-ui/css/preset.css";
 @import "fumadocs-openapi/css/preset.css";
 
-/* Tailwind's scan honours .gitignore, so it would skip the class names Fumadocs ships in dist. */
+/* Tailwind's scan honours .gitignore, so it would skip the class names Fumadocs ships in dist.
+   This folder is listed too: the docs demo builds from another root, whose scan never reaches it. */
+@source ".";
 @source "../node_modules/fumadocs-ui/dist";
 @source "../node_modules/fumadocs-openapi/dist";
 @source "../node_modules/@fumadocs/api-docs/dist";
@@ -22,6 +24,34 @@
 	--senly-status-3xx: oklch(72% 0.14 259.815);
 	--senly-status-4xx: oklch(80% 0.15 70.08);
 	--senly-status-5xx: oklch(70% 0.18 25.331);
+}
+
+/* Fumadocs' light muted text reads 4.0:1 on its secondary surface and its ring 2.2:1. These keep muted text
+   at 4.5:1 or more and focus edges at 3:1 or more on every light surface; dark keeps Fumadocs' values. */
+:root:not(.dark) {
+	--color-fd-muted-foreground: hsl(0, 0%, 40%);
+	--color-fd-ring: hsl(0, 0%, 45.1%);
+}
+
+/* Fumadocs rings a focused field outside its grey border, which shows two colours. The border takes the ring
+   colour instead and an inset outline doubles it; both leave the transition so they change in the same frame. */
+:is(
+	input:not([type="checkbox"], [type="radio"]),
+	textarea,
+	select
+):focus-visible,
+[role="combobox"]:focus {
+	border-color: var(--color-fd-ring);
+	outline: 1px solid var(--color-fd-ring);
+	outline-offset: -2px;
+	box-shadow: none;
+	transition-property: color, background-color;
+}
+
+/* Fumadocs pins the copy button over the top-right corner of an untitled code block, where long lines scroll
+   under it. Ending the scroll area 2.5rem early (1.5rem button, 0.5rem inset, 0.5rem gap) keeps them apart. */
+figure.shiki:has(> .absolute:not(:empty)) > .fd-scroll-container {
+	margin-inline-end: 2.5rem;
 }
 
 /* Unlayered so these beat Fumadocs' utility colours without a specificity fight. */
