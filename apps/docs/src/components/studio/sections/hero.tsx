@@ -1,5 +1,6 @@
 import { HeroBackdrop, HeroCorners } from "@/components/landing/hero-backdrop";
 import { CommandChip } from "@/components/landing/kit";
+import { highlightCommand } from "@/components/landing/kit/highlight";
 import { LiveDemo } from "@/components/studio/live-demo";
 import { ArrowLink } from "@/components/studio/window";
 
@@ -13,7 +14,8 @@ export function SetupGuideLink() {
 	);
 }
 
-export function StudioHero() {
+export async function StudioHero() {
+	const tokens = await highlightCommand(SETUP_COMMAND);
 	return (
 		<section
 			id="hero"
@@ -39,7 +41,7 @@ export function StudioHero() {
 						</p>
 					</div>
 					<div className="flex flex-wrap items-center justify-center gap-3">
-						<CommandChip command={SETUP_COMMAND} />
+						<CommandChip command={SETUP_COMMAND} tokens={tokens} />
 						<SetupGuideLink />
 					</div>
 				</div>

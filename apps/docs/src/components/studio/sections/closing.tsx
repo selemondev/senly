@@ -1,8 +1,10 @@
 import { CommandChip } from "@/components/landing/kit";
+import { highlightCommand } from "@/components/landing/kit/highlight";
 
 import { SETUP_COMMAND, SetupGuideLink } from "./hero";
 
-export function StudioClosing() {
+export async function StudioClosing() {
+	const tokens = await highlightCommand(SETUP_COMMAND);
 	return (
 		<section
 			id="open-studio"
@@ -17,7 +19,7 @@ export function StudioClosing() {
 					Run Studio from a Senly app.
 				</h2>
 				<div className="flex flex-wrap items-center justify-center gap-3">
-					<CommandChip command={SETUP_COMMAND} />
+					<CommandChip command={SETUP_COMMAND} tokens={tokens} />
 					<SetupGuideLink />
 				</div>
 			</div>

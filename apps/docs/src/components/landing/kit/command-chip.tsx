@@ -35,7 +35,14 @@ export interface InstallPackage {
 }
 
 export type CommandChipProps =
-	| { command: string; install?: never; defaultManager?: never; label?: string }
+	| {
+			command: string;
+			/** `command` as highlighted tokens; plain text when omitted. */
+			tokens?: readonly CommandToken[];
+			install?: never;
+			defaultManager?: never;
+			label?: string;
+	  }
 	| {
 			/**
 			 * Packages for the add command. Several take turns (e.g. one per framework); hover and focus
@@ -50,6 +57,7 @@ export type CommandChipProps =
 			 */
 			stemTokens?: Readonly<Record<PackageManager, readonly CommandToken[]>>;
 			command?: never;
+			tokens?: never;
 			label?: string;
 	  };
 
@@ -60,6 +68,17 @@ function commonPrefix(values: readonly string[]) {
 		while (end > 0 && !value.startsWith(first.slice(0, end))) end -= 1;
 	}
 	return first.slice(0, end);
+}
+
+function Tokens({ tokens }: { tokens: readonly CommandToken[] }) {
+	return tokens.map((token, at) => (
+		<span
+			key={at}
+			style={{ color: `light-dark(${token.light}, ${token.dark})` }}
+		>
+			{token.content}
+		</span>
+	));
 }
 
 export function CommandChip(props: CommandChipProps) {
@@ -149,16 +168,11 @@ export function CommandChip(props: CommandChipProps) {
 			)}
 			{cycles ? (
 				<code className="min-w-0 truncate px-1">
-					{props.stemTokens
-						? props.stemTokens[manager].map((token, at) => (
-								<span
-									key={at}
-									style={{ color: `light-dark(${token.light}, ${token.dark})` }}
-								>
-									{token.content}
-								</span>
-							))
-						: installCommand(manager, stem)}
+					{props.stemTokens ? (
+						<Tokens tokens={props.stemTokens[manager]} />
+					) : (
+						installCommand(manager, stem)
+					)}
 					{/* Every name shares one cell, so the widest holds the width and the next rolls up from below. */}
 					<span className="inline-grid justify-items-start overflow-hidden text-left align-bottom">
 						{packages.map((entry, entryIndex) => {
@@ -191,14 +205,22 @@ export function CommandChip(props: CommandChipProps) {
 							aria-hidden="true"
 							className="code-leaving [grid-area:1/1] truncate"
 						>
-							{leaving}
+							{props.tokens !== undefined && leaving === props.command ? (
+								<Tokens tokens={props.tokens} />
+							) : (
+								leaving
+							)}
 						</span>
 					) : null}
 					<span
 						data-phase={phase}
 						className="code-swap [grid-area:1/1] truncate"
 					>
-						{shown}
+						{props.tokens !== undefined && shown === props.command ? (
+							<Tokens tokens={props.tokens} />
+						) : (
+							shown
+						)}
 					</span>
 				</code>
 			)}
