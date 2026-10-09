@@ -1,8 +1,8 @@
 // These routes sit outside the pairing guard: a browser loading the document and its
 // assets cannot attach `x-studio-token`, and the bundle is public anyway.
-import { extname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { extname, join, resolve } from "node:path";
 
+import { studioPackageDir } from "./package-dir";
 import { createStaticAssets, textAsset } from "./static";
 import type { StaticAsset, StaticAssets } from "./static";
 
@@ -10,9 +10,9 @@ export const SHELL_BUILD_COMMAND = "bun run --cwd packages/studio build:ui";
 
 export type ShellAssets = StaticAssets;
 
-/** Resolved from this module, not the cwd, because the connector runs from the user's project. */
+/** Resolved from this package, not the cwd, because the connector runs from the user's project. */
 export const defaultShellRoot = (): string =>
-	resolve(fileURLToPath(new URL("../../ui/dist", import.meta.url)));
+	join(studioPackageDir(), "ui", "dist");
 
 // The bundle is built with `base: "./"`, so pin a root `<base>` or deep routes load assets from the wrong path on reload.
 const withRootBase = (html: string): string =>

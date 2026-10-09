@@ -433,7 +433,7 @@ export const MeterCreateSheet = ({
 							label="Event name"
 							mono
 							placeholder="api.call"
-							description="The event name your app sends with each usage event."
+							description="Usage events with this name count toward the meter."
 							value={values.eventName}
 							error={errors.eventName}
 							disabled={pending}

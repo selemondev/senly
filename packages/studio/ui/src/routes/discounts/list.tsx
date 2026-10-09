@@ -26,6 +26,7 @@ import {
 import { DomainPager } from "../../components/domain-pager";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
+import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { orDash } from "../../lib/domain-format";
 import {
 	ALL_STATUSES_LABEL,
@@ -272,7 +273,7 @@ export const DiscountsListPage = (): ReactElement => {
 						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
 						aria-label={
 							handshake.readOnly
-								? "Create discount — unavailable, this connector is read-only"
+								? disabledActionLabel("Create discount", READ_ONLY_REASON)
 								: "Create discount"
 						}
 						onClick={() => setCreating(true)}
