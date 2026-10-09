@@ -138,7 +138,7 @@ export async function Frameworks() {
 			id="frameworks"
 			label="Frameworks"
 			title="Works with the stack you already chose"
-			lede="Add billing to any of 16 frameworks. Pick yours to see the code."
+			lede="Add billing to any of 15 frameworks. Pick yours to see the code."
 			action={{ label: "Add Senly to your app", href: "/docs/cli#init" }}
 			align="center"
 			wide

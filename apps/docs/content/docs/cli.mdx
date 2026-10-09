@@ -158,7 +158,6 @@ Each framework's id and where its billing file goes:
 | Nitro          | `nitro`          | `server/utils/billing.ts`   |
 | Node.js        | `node`           | `billing.ts`                |
 | Bun            | `bun`            | `billing.ts`                |
-| Deno           | `deno`           | `billing.ts`                |
 
 For Next.js and the server frameworks, a project with a `src/` folder gets the billing file inside it, for example `src/billing.ts`. JavaScript projects get `.js` files.
 
@@ -171,7 +170,7 @@ Run `init` in an empty folder, one with no `package.json`, and it creates the ap
 3. `init` runs the framework's official create command with your package manager, such as `create-next-app` for Next.js. The create tool asks its own questions as usual.
 4. `init` carries on in the new folder and sets up billing as described below.
 
-Express, Node.js, Bun and Deno have no official create command, so `init` writes a minimal starter for them instead.
+Express, Node.js and Bun have no official create command, so `init` writes a minimal starter for them instead.
 
 ### What init asks
 
