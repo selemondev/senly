@@ -1,3 +1,5 @@
+import { ArrowLink } from "@/components/studio/window";
+
 import { CliShowcase, type Commands } from "./cli-terminal";
 import { TRANSCRIPTS, type TranscriptId } from "./cli-transcripts";
 import { CommandChip } from "./kit/client";
@@ -92,7 +94,14 @@ export async function Cli() {
 			label="CLI"
 			title="Set up billing in one command"
 			lede="Seven more commands keep your database up to date, check your setup and show payments as they arrive."
-			actionSlot={<CommandChip run={chip} />}
+			actionSlot={
+				<div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+					<CommandChip run={chip} />
+					<ArrowLink href="/cli" className="-my-1">
+						Explore the CLI
+					</ArrowLink>
+				</div>
+			}
 			compose={(header) => (
 				<CliShowcase
 					header={header}
