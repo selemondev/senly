@@ -115,6 +115,13 @@ const apply = async (migration: MigrationPlan): Promise<void> => {
 	}
 };
 
+const tableNames = async (): Promise<string[]> =>
+	(
+		await db.query<{ name: string }>(
+			"select table_name as name from information_schema.tables where table_schema = current_schema() and table_type = 'BASE TABLE' order by table_name",
+		)
+	).rows.map((row) => row.name);
+
 describe(
 	"introspect + diffSchema against PostgreSQL",
 	{ timeout: 30_000 },
@@ -590,6 +597,12 @@ describe(
 					{
 						table: "accounts",
 						reason: expect.stringContaining(
+							`"customers" in the database has the same columns as "accounts"`,
+						),
+					},
+					{
+						table: "accounts",
+						reason: expect.stringContaining(
 							`"customers_email_unique" already names an index on "customers"`,
 						),
 					},
@@ -614,33 +627,145 @@ describe(
 				expect(await subscriptionRows()).toEqual([{ customer_id: customerId }]);
 			});
 
-			it("creates the new table but keeps an existing foreign key pointing at the old one", async () => {
+			it("refuses a new table that looks like a rename of one the schema no longer has, and creates nothing for it", async () => {
 				await seed();
 				const renamed = renamedTo("accounts_email_unique");
-
-				const accepted = await plan(true, renamed);
-				await apply(accepted);
-				expect(accepted.refusals).toEqual([
+				const refusals = [
+					{
+						table: "accounts",
+						reason: `"customers" in the database has the same columns as "accounts", which this migration would create empty, so this looks like a rename. Rename the table by hand with ALTER TABLE "customers" RENAME TO "accounts"; or, if nothing uses "customers", drop it by hand.`,
+					},
 					{
 						table: "subscriptions",
 						reason: expect.stringContaining(
 							`"accounts" would be created empty, so the stored "customer_id" values would point at rows that do not exist.`,
 						),
 					},
+					{
+						table: "invoices",
+						reason: expect.stringContaining(
+							`Foreign key "invoices_account_id_fk" references "accounts", which cannot be created yet`,
+						),
+					},
+				];
+
+				expect((await plan(false, renamed)).refusals).toEqual(refusals);
+				const accepted = await plan(true, renamed);
+				expect(accepted.refusals).toEqual(refusals);
+				expect(accepted.statements).toEqual([]);
+				await apply(accepted);
+				expect(await tableNames()).toEqual([
+					"customers",
+					"ledger_entries",
+					"subscriptions",
 				]);
-				expect(
-					accepted.statements.filter(
-						(entry) => entry.table === "subscriptions",
-					),
-				).toEqual([]);
 				expect(await keyTarget()).toEqual([{ target: "customers" }]);
 				expect(await subscriptionRows()).toEqual([{ customer_id: customerId }]);
-				// The new table's own key is planned once the table exists.
-				expect(
-					accepted.statements.some((entry) =>
-						entry.sql.includes(`add constraint "invoices_account_id_fk"`),
-					),
-				).toBe(true);
+			});
+
+			it("refuses each renamed table, naming the table it replaces", async () => {
+				await seed();
+				const renamed = buildSchema({
+					tables: {
+						accounts: defineTable("accounts", customerColumns(), (table) => ({
+							emailUnique: unique("accounts_email_unique").on(table.email),
+						})),
+						ledgerLines: defineTable(
+							"ledger_lines",
+							{
+								id: column.uuid("id").primaryKey(),
+								amount: column.integer("amount").notNull(),
+							},
+							() => ({ guard: immutable() }),
+						),
+					},
+				});
+
+				const accepted = await plan(true, renamed);
+				expect(accepted.refusals).toEqual([
+					{
+						table: "accounts",
+						reason: expect.stringContaining(
+							`"customers" in the database has the same columns as "accounts"`,
+						),
+					},
+					{
+						table: "ledger_lines",
+						reason: expect.stringContaining(
+							`"ledger_entries" in the database has the same columns as "ledger_lines"`,
+						),
+					},
+				]);
+				expect(accepted.statements).toEqual([]);
+			});
+		});
+
+		describe("live tables the schema does not declare", () => {
+			it("leaves a removed plugin's tables alone without refusing", async () => {
+				await apply(await plan());
+				const withoutPlugin = buildSchema({ tables: { customers } });
+
+				expect(await plan(false, withoutPlugin)).toEqual({
+					statements: [],
+					refusals: [],
+					session: [],
+					upToDate: true,
+				});
+			});
+
+			it("creates a new table whose columns match no table the schema dropped", async () => {
+				await apply(await plan());
+				const swapped = buildSchema({
+					tables: {
+						customers,
+						plans: defineTable("plans", {
+							id: column.id(),
+							name: column.text("name").notNull(),
+						}),
+					},
+				});
+
+				const migration = await plan(false, swapped);
+				expect(migration.refusals).toEqual([]);
+				await apply(migration);
+				expect(await tableNames()).toEqual([
+					"customers",
+					"ledger_entries",
+					"plans",
+					"subscriptions",
+				]);
+			});
+
+			it("creates every table beside the application's own on a first migration", async () => {
+				// "users" holds every column "customers" has, and more, so only an exact match would be read as a rename.
+				await db.exec(
+					`create table "users" ("id" uuid primary key, "email" varchar(255) not null, "name" varchar(120), "created_at" timestamptz not null default now(), "password_hash" text); create table "app_notes" ("id" integer primary key, "status" text);`,
+				);
+
+				const first = await plan();
+				expect(first.refusals).toEqual([]);
+				await apply(first);
+				expect((await plan()).upToDate).toBe(true);
+
+				const grown = buildSchema({
+					tables: {
+						customers,
+						subscriptions,
+						ledgerEntries,
+						plans: defineTable("plans", { id: column.id() }),
+					},
+				});
+				const next = await plan(false, grown);
+				expect(next.refusals).toEqual([]);
+				await apply(next);
+				expect(await tableNames()).toEqual([
+					"app_notes",
+					"customers",
+					"ledger_entries",
+					"plans",
+					"subscriptions",
+					"users",
+				]);
 			});
 		});
 
