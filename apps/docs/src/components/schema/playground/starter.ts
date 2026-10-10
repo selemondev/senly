@@ -226,7 +226,6 @@ const addIndex = (source: string): string => {
 	return `${withImport.slice(0, close + 1)},\n\t(table) => [${entry}]${withImport.slice(close + 1)}`;
 };
 
-// Renames a table no other table references, with the constraint names it prefixes, so the plan stays valid.
 const renameTable = (source: string): string => {
 	const blocks = tableBlocks(source);
 	const referenced = new Set(
