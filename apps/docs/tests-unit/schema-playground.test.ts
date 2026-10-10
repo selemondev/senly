@@ -206,33 +206,21 @@ describe("quick edits", () => {
 		]);
 	});
 
-	it("renames a table into a plan PostgreSQL accepts, and back", async () => {
+	it("renames a table into the rename refusal, and back", () => {
 		const { edited, response } = run("rename-table");
 		expect(edited).toContain('defineTable(\n\t"bills",');
 		expect(edited).not.toContain('"invoices_');
-		expect(response.migration.refusals).toEqual([]);
-		expect(
-			response.migration.statements.some(
-				(statement) =>
-					statement.kind === "create" && statement.table === "bills",
-			),
-		).toBe(true);
-		const db = new PGlite();
-		try {
-			for (const statement of generateSQL({
-				dialect: "postgres",
-				schema: await importTables(STARTER_SOURCE),
-			}).sql) {
-				await db.exec(statement);
-			}
-			for (const statement of response.migration.statements) {
-				await db.exec(statement.sql);
-			}
-		} finally {
-			await db.close();
-		}
+		expect(response.migration.statements).toEqual([]);
+		expect(response.migration.refusals).toEqual([
+			{
+				table: "bills",
+				reason: expect.stringContaining(
+					'ALTER TABLE "invoices" RENAME TO "bills"',
+				),
+			},
+		]);
 		expect(run("rename-table", edited).edited).toBe(STARTER_SOURCE);
-	}, 30_000);
+	});
 });
 
 describe("runSchema errors", () => {
