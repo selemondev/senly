@@ -6,7 +6,14 @@ import {
 
 import { runCommand, type PackageManager } from "./install-command";
 
-export type CodeLang = "ts" | "tsx" | "sql" | "bash";
+export type CodeLang =
+	| "ts"
+	| "tsx"
+	| "sql"
+	| "bash"
+	| "json"
+	| "dotenv"
+	| "markdown";
 
 const THEME = "github-dark";
 /** The same palette for light surfaces, such as the install card on the light page. */
@@ -17,7 +24,7 @@ let highlighter: Promise<Highlighter> | undefined;
 function getHighlighter(): Promise<Highlighter> {
 	highlighter ??= createHighlighter({
 		themes: [THEME, LIGHT_THEME],
-		langs: ["ts", "tsx", "sql", "bash"],
+		langs: ["ts", "tsx", "sql", "bash", "json", "dotenv", "markdown"],
 	});
 	return highlighter;
 }
@@ -26,6 +33,9 @@ export function langFromName(name: string): CodeLang {
 	if (name.endsWith(".tsx")) return "tsx";
 	if (name.endsWith(".sql")) return "sql";
 	if (name.endsWith(".sh")) return "bash";
+	if (name.endsWith(".json")) return "json";
+	if (name.endsWith(".md") || name.endsWith(".mdc")) return "markdown";
+	if (/(^|\/)\.env(\.|$)/.test(name)) return "dotenv";
 	return "ts";
 }
 
