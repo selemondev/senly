@@ -5,7 +5,12 @@ import { CliError } from "../core/errors";
 import { sharedArgs } from "../core/flags";
 import { createOutput } from "../core/output";
 import type { SqlDialect } from "./database";
-import { confirmChange, renderPlan, withMigrationPlan } from "./migration";
+import {
+	confirmChange,
+	countChanges,
+	renderPlan,
+	withMigrationPlan,
+} from "./migration";
 
 // PostgreSQL can't use an enum label in the transaction that added it ("unsafe use of new value").
 const ADD_ENUM_LABEL = /^alter\s+type\b.*\badd\s+value\b/is;
@@ -119,7 +124,7 @@ export default defineCommand({
 					output.outro("Dry run: nothing was changed.");
 					return;
 				}
-				const count = plan.statements.length;
+				const count = countChanges(plan);
 				const ok = await confirmChange(
 					output,
 					args,
