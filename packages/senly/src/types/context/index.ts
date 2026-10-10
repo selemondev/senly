@@ -963,6 +963,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		benefit_id: string,
 		customer_id: string,
 		subscription_id: string | null,
+		payment_intent_id?: string | null,
 	): Promise<BenefitGrantResponse | null>;
 	findBenefitGrantsByPaymentIntent(
 		payment_intent_id: string,
