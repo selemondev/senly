@@ -2632,7 +2632,11 @@ const endScheduledCancellation = async (options: {
 			execute: async () => {
 				const canceled = await internalAdapter.cancelSubscription(
 					subscriptionId,
-					{ cancel_at_period_end: false, prorate: false },
+					{
+						cancel_at_period_end: false,
+						prorate: false,
+						keep_unplaced_credit: true,
+					},
 				);
 				if (!canceled) return null;
 				const { proration_credit: _prorationCredit, ...sub } = canceled;
@@ -3098,6 +3102,7 @@ export const handleSubscriptionCancel = async (
 					{
 						cancel_at_period_end: data.cancel_at_period_end,
 						prorate: false,
+						keep_unplaced_credit: true,
 					},
 				);
 				if (!canceled) return null;
