@@ -44,10 +44,10 @@ export const benefitGrantSchema = defineTable(
 		)
 			.on(table.benefitId, table.customerId, table.subscriptionId)
 			.when(table.subscriptionId.isNotNull()),
-		benefitGrantsCustomerScopedIdxUnique: unique(
-			"benefit_grants_customer_scoped_idx",
+		benefitGrantsPaymentScopedIdxUnique: unique(
+			"benefit_grants_payment_scoped_idx",
 		)
-			.on(table.benefitId, table.customerId)
+			.on(table.benefitId, table.customerId, table.paymentIntentId)
 			.when(table.subscriptionId.isNull()),
 		benefitGrantsGrantedAtCheck: requiredWhen(
 			"benefit_grants_granted_at_check",
