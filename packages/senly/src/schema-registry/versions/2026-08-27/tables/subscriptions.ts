@@ -70,6 +70,7 @@ export const subscriptionSchema = defineTable(
 		// Internal, never in API responses: the end of the period whose remainder a
 		// resume already added to the next invoice, so a later resume adds none.
 		resumeProratedPeriodEnd: column.timestamptz("resume_prorated_period_end"),
+		billingCycleAnchor: column.timestamptz("billing_cycle_anchor"),
 	},
 	(table) => ({
 		subscriptionsCustomerStatusIdxIndex: index(
