@@ -96,6 +96,11 @@ import type {
 	BenefitResponse,
 	SubscriptionResponse,
 } from "@/core/schemas";
+import type { InvoicePaymentFailure } from "@/core/subscriptions/dunning";
+import {
+	recordInvoicePaymentFailure,
+	runInvoicePaymentFailureEffects,
+} from "@/core/subscriptions/dunning";
 import {
 	computeRefundableAmount,
 	REFUND_CONSUMING_STATUSES,
@@ -123,10 +128,13 @@ import type { ApiVersion } from "@/core/utils/version";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 
 import {
+	DUNNING_MAX_ATTEMPTS,
+	dunningDelayAfterAttempt,
 	enqueueEmail,
 	enqueueInvoiceAutoCharge,
 	enqueueInvoiceFinalize,
 	enqueuePaymentCallback,
+	enqueueSubscriptionDunning,
 	enqueueSubscriptionResume,
 	scheduleNextDunningAttempt,
 	schedulePaymentStatusCheck,
@@ -1177,6 +1185,7 @@ export const handlePaymentCallbackDurable = async (
 								},
 							);
 
+						let invoiceFailure: InvoicePaymentFailure | null = null;
 						if (!transitioned) {
 							await internalAdapter.updateProviderEventRecord(
 								providerEvent.id,
@@ -1185,11 +1194,25 @@ export const handlePaymentCallbackDurable = async (
 									processed_at: new Date(),
 								},
 							);
+						} else {
+							invoiceFailure = await recordInvoicePaymentFailure(
+								internalAdapter,
+								transitioned,
+								{
+									apiVersion,
+									requestId: `cb:${data.provider_transaction_id}`,
+									error: {
+										code: String(errorInfo.error.code),
+										message: errorInfo.error.message,
+									},
+								},
+							);
 						}
 
 						return {
 							paymentIntent: transitioned,
 							providerEvent,
+							invoiceFailure,
 						};
 					},
 					event: (result) =>
@@ -1243,6 +1266,7 @@ export const handlePaymentCallbackDurable = async (
 						result: {
 							paymentIntent: null,
 							providerEvent: null,
+							invoiceFailure: null,
 						},
 						event: null,
 					};
@@ -1279,6 +1303,10 @@ export const handlePaymentCallbackDurable = async (
 					}),
 				});
 			},
+		);
+		await runInvoicePaymentFailureEffects(
+			context,
+			paymentIntentFailed.result.invoiceFailure,
 		);
 	}
 };
@@ -3039,9 +3067,9 @@ export const handleSubscriptionDunning = async (
 	if (subscription.status !== "PAST_DUE") return;
 
 	const invoice = await internalAdapter.findInvoiceById(data.invoice_id);
-	if (!invoice || invoice.status === "PAID") return;
+	if (invoice?.status !== InvoiceStatus.OPEN) return;
 
-	if (data.attempt >= data.max_attempts) {
+	if (data.attempt > data.max_attempts) {
 		const subscriptionUpdated = await atomicStateChange(
 			adapter,
 			internalAdapter,
@@ -3099,10 +3127,20 @@ export const handleSubscriptionDunning = async (
 		return;
 	}
 
-	await enqueueInvoiceAutoCharge(queues, {
-		invoice_id: data.invoice_id,
-		payment_intent_id: invoice.payment_intent_id ?? undefined,
+	await internalAdapter.updateInvoicePaymentAttempt(data.invoice_id, {
+		attempt_count: data.attempt,
+		next_payment_attempt:
+			getCurrentUnixTimestamp() + dunningDelayAfterAttempt(data.attempt) / 1000,
 	});
+
+	await enqueueInvoiceAutoCharge(
+		queues,
+		{
+			invoice_id: data.invoice_id,
+			payment_intent_id: invoice.payment_intent_id ?? undefined,
+		},
+		{ jobId: `inv-ac-${data.invoice_id}-dun-${data.attempt}` },
+	);
 
 	await scheduleNextDunningAttempt(queues, {
 		subscription_id: data.subscription_id,
@@ -3110,23 +3148,37 @@ export const handleSubscriptionDunning = async (
 		attempt: data.attempt + 1,
 		max_attempts: data.max_attempts,
 	});
+};
 
-	const customer = await requireCustomer(
-		internalAdapter,
-		subscription.customer_id,
-	);
-
-	await enqueueEmail(queues, {
-		type: "invoice.payment_failed",
-		to: customer.email,
-		customer_id: subscription.customer_id,
-		data: {
-			subscription_id: data.subscription_id,
-			invoice_id: data.invoice_id,
-			attempt: data.attempt,
-			max_attempts: data.max_attempts,
-		},
-	});
+export const enqueueDueSubscriptionDunning = async (
+	internalAdapter: InternalAdapter,
+	queues: InternalQueues,
+	limit: number,
+) => {
+	const candidates =
+		await internalAdapter.findSubscriptionsDueForDunning(limit);
+	const now = Date.now();
+	for (const candidate of candidates) {
+		await enqueueSubscriptionDunning(
+			queues,
+			{
+				subscription_id: candidate.subscription_id,
+				invoice_id: candidate.invoice_id,
+				attempt: Math.min(
+					candidate.attempt_count + 1,
+					DUNNING_MAX_ATTEMPTS + 1,
+				),
+				max_attempts: DUNNING_MAX_ATTEMPTS,
+			},
+			{
+				delay: Math.max(
+					0,
+					(candidate.next_payment_attempt?.getTime() ?? now) - now,
+				),
+			},
+		);
+	}
+	return { due: candidates.length, enqueued: candidates.length };
 };
 
 export const handleSubscriptionCancel = async (
