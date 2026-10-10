@@ -84,6 +84,12 @@ export type RefundListRequest = z.infer<typeof refundListRequestSchema>;
 export type RefundResponse = z.infer<typeof refundResponseSchema>;
 export type RefundListResponse = z.infer<typeof refundListResponseSchema>;
 
+export const REFUND_CONSUMING_STATUSES: RefundStatus[] = [
+	RefundStatus.SUCCEEDED,
+	RefundStatus.PENDING,
+	RefundStatus.PROCESSING,
+];
+
 /** `consumedByPriorRefunds` covers SUCCEEDED, PENDING and PROCESSING refunds. */
 export const computeRefundableAmount = (
 	paymentIntentAmount: number,
