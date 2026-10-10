@@ -5960,34 +5960,36 @@ export const createInternalAdapter = (
 		},
 
 		findSubscriptionsDueForDunning: async (limit) => {
-			// Recovers dunning chains lost to a crash; with no per-attempt marker, the only durable signal is a PAST_DUE subscription with an unpaid OPEN invoice.
 			const subscriptions = await findMany(
 				"subscriptions",
 				[{ field: "status", value: SubscriptionStatus.PAST_DUE }],
 				{ limit },
 			);
-			if (!subscriptions.length) return [];
 
-			const subscriptionIds = subscriptions.map((s) => s.id);
-			const invoices = await findMany("invoices", [
-				{ field: "subscription_id", value: subscriptionIds, operator: "in" },
-				{ field: "status", value: InvoiceStatus.OPEN },
-				{ field: "amount_due", value: 0, operator: "gt" },
-			]);
-
-			const bySubscription = new Map<string, (typeof invoices)[number]>();
-			for (const invoice of invoices) {
-				if (!invoice.subscription_id) continue;
-				if (!bySubscription.has(invoice.subscription_id)) {
-					bySubscription.set(invoice.subscription_id, invoice);
-				}
+			const candidates = [];
+			for (const subscription of subscriptions) {
+				const [invoice] = await findMany(
+					"invoices",
+					[
+						{ field: "subscription_id", value: subscription.id },
+						{ field: "status", value: InvoiceStatus.OPEN },
+						{
+							field: "collection_method",
+							value: CollectionMethod.CHARGE_AUTOMATICALLY,
+						},
+						{ field: "amount_due", value: 0, operator: "gt" },
+					],
+					{ sortBy: { field: "created_at", direction: "asc" }, limit: 1 },
+				);
+				if (!invoice) continue;
+				candidates.push({
+					subscription_id: addPrefix("subscriptions", subscription.id),
+					invoice_id: addPrefix("invoices", invoice.id),
+					attempt_count: invoice.attempt_count,
+					next_payment_attempt: invoice.next_payment_attempt,
+				});
 			}
-
-			return [...bySubscription.entries()].map(([subscriptionId, invoice]) => ({
-				subscription_id: addPrefix("subscriptions", subscriptionId),
-				invoice_id: addPrefix("invoices", invoice.id),
-				attempt_count: invoice.attempt_count,
-			}));
+			return candidates;
 		},
 
 		findPausedSubscriptionsToResume: async (before) => {
