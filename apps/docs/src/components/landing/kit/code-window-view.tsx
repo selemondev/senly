@@ -49,6 +49,7 @@ export function CodeWindowView({
 	const baseId = useId();
 	const panelRef = useRef<HTMLDivElement>(null);
 	const tabListRef = useRef<HTMLDivElement>(null);
+	const sizersRef = useRef<HTMLDivElement>(null);
 	const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 	const indicatorRef = useRef<HTMLSpanElement>(null);
 	const [tab, setTab] = useState(() =>
@@ -130,6 +131,26 @@ export function CodeWindowView({
 			list.removeEventListener("scroll", fade);
 		};
 	}, [tab, shown, reduced]);
+
+	// The sizers clip their width, so when any file is wider than the panel the sideways scrollbar stays
+	// on for every file and switching files never changes the window's height.
+	useLayoutEffect(() => {
+		const panel = panelRef.current;
+		const sizers = sizersRef.current;
+		if (!panel || !sizers) return;
+		const update = () => {
+			const wide = [...sizers.children].some(
+				(sizer) => sizer.scrollWidth > sizer.clientWidth,
+			);
+			panel.style.overflowX = wide ? "scroll" : "";
+		};
+		update();
+		const observer = new ResizeObserver(update);
+		observer.observe(panel);
+		// Lines widen when the mono font loads.
+		for (const sizer of sizers.children) observer.observe(sizer);
+		return () => observer.disconnect();
+	}, [files]);
 
 	function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
 		const last = files.length - 1;
@@ -234,18 +255,24 @@ export function CodeWindowView({
 						className="code-window__code [grid-area:1/1] min-w-0"
 						dangerouslySetInnerHTML={{ __html: shownFile?.html ?? "" }}
 					/>
-					{/* Invisible copies of every file share the cell, so it keeps the tallest file's size. */}
-					{steady
-						? files.map((file) => (
+					{/* Invisible copies of every file share the cell, so it keeps the tallest file's height. The cell
+					    clips their width so only the visible file decides how far the panel scrolls sideways. */}
+					{steady ? (
+						<div
+							ref={sizersRef}
+							aria-hidden="true"
+							inert
+							className="invisible [grid-area:1/1] grid min-w-0 overflow-clip"
+						>
+							{files.map((file) => (
 								<div
 									key={file.name}
-									aria-hidden="true"
-									inert
-									className="invisible [grid-area:1/1] min-w-0"
+									className="[grid-area:1/1] min-w-0"
 									dangerouslySetInnerHTML={{ __html: file.html }}
 								/>
-							))
-						: null}
+							))}
+						</div>
+					) : null}
 				</div>
 			</div>
 		</div>
