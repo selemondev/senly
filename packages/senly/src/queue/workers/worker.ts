@@ -42,6 +42,7 @@ import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import type { VoidedInvoice } from "@/core/invoices/void-invoice";
 import {
+	IN_FLIGHT_PAYMENT_INTENT_STATUSES,
 	runVoidedInvoiceEffects,
 	voidSubscriptionInvoicesInTransaction,
 } from "@/core/invoices/void-invoice";
@@ -2339,6 +2340,7 @@ export const handleInvoiceDunningSweep = async (
 
 	let reminded = 0;
 	let uncollectible = 0;
+	let deferred = 0;
 
 	for (const invoice of batch) {
 		// A concurrent settle or void may have moved the row, and due_date anchors the cadence.
@@ -2358,8 +2360,18 @@ export const handleInvoiceDunningSweep = async (
 			});
 
 			if (action.kind === "uncollectible") {
+				let paymentInFlight = false;
 				const marked = await atomicStateChange(adapter, internalAdapter, {
-					execute: () => internalAdapter.markUncollectible(invoice.id),
+					execute: async () => {
+						const linked = await internalAdapter.findPaymentIntentsByInvoice(
+							invoice.id,
+						);
+						paymentInFlight = linked.some((intent) =>
+							IN_FLIGHT_PAYMENT_INTENT_STATUSES.includes(intent.status),
+						);
+						if (paymentInFlight) return null;
+						return internalAdapter.markUncollectible(invoice.id);
+					},
 					event: (inv) =>
 						inv
 							? {
@@ -2376,6 +2388,11 @@ export const handleInvoiceDunningSweep = async (
 								}
 							: null,
 				});
+
+				if (paymentInFlight) {
+					deferred += 1;
+					continue;
+				}
 
 				const result = marked.result;
 				// Lost the OPEN CAS to a concurrent settle or void, so there is nothing to emit.
@@ -2464,6 +2481,7 @@ export const handleInvoiceDunningSweep = async (
 		processed: batch.length,
 		reminded,
 		uncollectible,
+		deferred,
 	};
 };
 
