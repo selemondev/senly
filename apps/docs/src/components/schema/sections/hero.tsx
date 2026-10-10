@@ -55,7 +55,7 @@ export async function SchemaHero() {
 							<span className="rounded-full bg-fd-muted px-2 py-0.5 text-xs font-medium text-brand-text">
 								Playground
 							</span>
-							Schema to SQL in the browser
+							Edit a schema, see the SQL
 							<svg
 								aria-hidden="true"
 								viewBox="0 0 8 8"
