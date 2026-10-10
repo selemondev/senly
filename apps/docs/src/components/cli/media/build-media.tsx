@@ -2,7 +2,9 @@ import type { ReactNode } from "react";
 
 import type { Transcript } from "@/components/landing/cli-transcripts";
 import { CodeWindow } from "@/components/landing/kit/code-window";
+import { CodeWindowView } from "@/components/landing/kit/code-window-view";
 import {
+	highlightCode,
 	highlightCommand,
 	terminalColors,
 	type TerminalColors,
@@ -29,10 +31,13 @@ export type CliMediaNodes = {
 const EXIT_CODES = [
 	{ code: EXIT.ok, meaning: "The command finished" },
 	{ code: EXIT.failure, meaning: "A check or step failed" },
-	{ code: EXIT.usage, meaning: "An unknown command, flag or argument" },
+	{
+		code: EXIT.usage,
+		meaning: "A missing, unknown or invalid command, flag or argument",
+	},
 	{
 		code: EXIT.refused,
-		meaning: "Held back: data loss, a blocked change or no confirmation",
+		meaning: "The command refused or was cancelled before changing anything",
 	},
 ] as const;
 
@@ -56,16 +61,65 @@ async function terminal(
 const indented = (run: JsonRun): string =>
 	JSON.stringify(JSON.parse(run.stdout), null, 2);
 
-function ScriptsMedia({ runs }: { runs: readonly JsonRun[] }) {
+/** The command without `npx @senly/cli` and `--json`, as typed after the CLI's name. */
+const args = (run: JsonRun): string[] =>
+	run.command
+		.replace(PREFIX, "")
+		.split(" ")
+		.filter((word) => word !== "--json");
+
+/** `--yes` as its short form `-y` (packages/cli/src/core/flags.ts), so four tabs fit a 390px-wide window. */
+const shortFlag = (flag: string): string => (flag === "--yes" ? "-y" : flag);
+
+/** The subcommand, plus its flags in short form when another run uses the same subcommand. */
+function tabName(run: JsonRun, runs: readonly JsonRun[]): string {
+	const [subcommand = "", ...flags] = args(run);
+	const shared =
+		runs.filter((other) => args(other)[0] === subcommand).length > 1;
+	if (!shared) return subcommand;
+	return [subcommand, ...flags.map(shortFlag)].join(" ");
+}
+
+const escapeHtml = (text: string): string =>
+	text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** The run's JSON, highlighted, under the full command painted like a terminal's prompt line. */
+async function jsonHtml(run: JsonRun, colors: TerminalColors): Promise<string> {
+	const [json, tokens] = await Promise.all([
+		highlightCode(indented(run), "json"),
+		highlightCommand(run.command),
+	]);
+	const command = tokens
+		.map(
+			(token) =>
+				`<span style="color:${token.dark}">${escapeHtml(token.content)}</span>`,
+		)
+		.join("");
+	const line = `<span class="line"><span style="color:${colors.dim}">$ </span>${command}</span>\n`;
+	if (!json.includes("<code>"))
+		throw new Error("Highlighted JSON should open with <code>.");
+	return json.replace("<code>", `<code>${line}`);
+}
+
+async function ScriptsMedia({
+	runs,
+	colors,
+}: {
+	runs: readonly JsonRun[];
+	colors: TerminalColors;
+}) {
+	const files = await Promise.all(
+		runs.map(async (run) => ({
+			name: tabName(run, runs),
+			html: await jsonHtml(run, colors),
+		})),
+	);
 	return (
 		<div className="flex flex-col gap-6">
-			<CodeWindow
+			<CodeWindowView
 				label="JSON documents printed with --json"
-				files={runs.map((run) => ({
-					name: run.command.replace(PREFIX, ""),
-					code: indented(run),
-					lang: "json",
-				}))}
+				files={files}
+				defaultFile={files[0]?.name}
 			/>
 			<table className="w-full border-collapse text-left text-sm">
 				<caption className="sr-only">Exit codes</caption>
@@ -139,7 +193,7 @@ async function build(): Promise<CliMediaNodes> {
 		checks,
 		payments,
 		agents,
-		scripts: <ScriptsMedia runs={captures.json} />,
+		scripts: <ScriptsMedia runs={captures.json} colors={colors} />,
 	};
 }
 
