@@ -639,7 +639,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	payInvoiceIfCurrent(
 		invoice_id: string,
 		current_statuses: InvoiceStatus[],
-		data?: InvoicePayRequest & {
+		data: InvoicePayRequest & {
+			amount_paid: number;
+			payment_intent_id?: string;
 			paid_at?: number;
 		},
 	): Promise<InvoiceResponse | null>;
