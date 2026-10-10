@@ -169,5 +169,11 @@ export const priceSchema: any = pgTable(
 				'("transform_quantity_divide_by" IS NULL) OR ("transform_quantity_divide_by" > 0)',
 			),
 		),
+		check(
+			"price_package_size_check",
+			sql.raw(
+				'("model" NOT IN (\'PACKAGE\')) OR ("transform_quantity_divide_by" IS NOT NULL)',
+			),
+		),
 	],
 );

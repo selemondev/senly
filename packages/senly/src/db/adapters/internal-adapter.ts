@@ -1537,6 +1537,9 @@ const meteredLineAmount = (
 	rawQuantity: number,
 	tiers: DbPriceTier[],
 ): { quantity: number; unitAmount: number; amount: number } => {
+	if (price.model === "PACKAGE" && !price.transform_quantity_divide_by) {
+		throw new Error(`PACKAGE price ${price.id} has no package size`);
+	}
 	const quantity = transformedUsageQuantity(price, rawQuantity);
 	const unitAmount = price.unit_amount ?? 0;
 	if (quantity === 0) return { quantity: 0, unitAmount, amount: 0 };
@@ -1579,6 +1582,26 @@ const meteredLineAmount = (
 	}
 	if (remaining > 0) throw new Error(`Price ${price.id} has incomplete tiers`);
 	return { quantity, unitAmount: 0, amount };
+};
+
+const aggregateUsageRecords = (
+	aggregation: string | null,
+	records: DbUsageRecord[],
+): number => {
+	switch (aggregation) {
+		case "COUNT":
+			return records.length;
+		case "MAX":
+			return records.reduce(
+				(maximum, record) => Math.max(maximum, record.quantity),
+				0,
+			);
+		case "LAST_DURING_PERIOD":
+		case "LAST_EVER":
+			return records[records.length - 1]?.quantity ?? 0;
+		default:
+			return records.reduce((sum, record) => sum + record.quantity, 0);
+	}
 };
 
 const meterResponse = (result: DbMeter): MeterResponse => ({
@@ -2079,17 +2102,18 @@ export const createInternalAdapter = (
 						false,
 					)
 				: null;
-			const lines = side.items.map((item, index) => {
+			const lines: InvoicePricingLine[] = [];
+			for (const [index, item] of side.items.entries()) {
 				const price = prices[index];
-				return {
+				lines.push({
 					amount:
 						!price || price.type === "METERED"
 							? 0
-							: (price.unit_amount ?? 0) * item.quantity,
+							: (await licensedLineAmount(price, item.quantity)).amount,
 					taxRate: price ? (taxRates.get(price.product_id) ?? 0) : 0,
 					discountable: eligible?.[index] ?? false,
-				};
-			});
+				});
+			}
 			return netAmountByTaxRate(
 				lines,
 				billedDiscount && eligible
@@ -2214,6 +2238,61 @@ export const createInternalAdapter = (
 		return aggregateUsageEvents(
 			meter,
 			await usageEventsForMeter(meter, customerId, periodStart, periodEnd),
+		);
+	};
+
+	const reportedItemUsage = async (
+		price: DbPrice,
+		subscriptionItemId: string,
+		periodStart: Date,
+		periodEnd: Date,
+	): Promise<number> => {
+		const filters: Where[] = [
+			{ field: "subscription_item_id", value: subscriptionItemId },
+			{ field: "recorded_at", value: periodEnd, operator: "lt" },
+		];
+		if (price.usage_aggregation !== "LAST_EVER") {
+			filters.push({
+				field: "recorded_at",
+				value: periodStart,
+				operator: "gte",
+			});
+		}
+		const records: DbUsageRecord[] = [];
+		const pageSize = 1000;
+		let lastId: string | undefined;
+		for (;;) {
+			const page = await findMany(
+				"usage_records",
+				lastId
+					? [...filters, { field: "id", value: lastId, operator: "gt" }]
+					: filters,
+				{ limit: pageSize, sortBy: { field: "id", direction: "asc" } },
+			);
+			records.push(...page);
+			lastId = page[page.length - 1]?.id;
+			if (page.length < pageSize || !lastId) break;
+		}
+		records.sort(
+			(left, right) =>
+				left.recorded_at.getTime() - right.recorded_at.getTime() ||
+				left.id.localeCompare(right.id),
+		);
+		return aggregateUsageRecords(price.usage_aggregation, records);
+	};
+
+	const licensedLineAmount = async (
+		price: DbPrice,
+		quantity: number,
+	): Promise<{ quantity: number; unitAmount: number; amount: number }> => {
+		if (price.model !== "TIERED" && price.model !== "VOLUME") {
+			const unitAmount = price.unit_amount ?? 0;
+			return { quantity, unitAmount, amount: unitAmount * quantity };
+		}
+		return meteredLineAmount(
+			price,
+			quantity,
+			await findMany("price_tiers", [{ field: "price_id", value: price.id }]),
 		);
 	};
 
@@ -2517,16 +2596,36 @@ export const createInternalAdapter = (
 				if (!price) continue;
 
 				if (price.type !== "METERED") {
-					if (closing) continue;
 					const quantity = item.quantity ?? 1;
+					if (!closing) {
+						const licensed = await licensedLineAmount(price, quantity);
+						lineItemsData.push({
+							price_id: price.id,
+							description: `${price.id} × ${quantity}`,
+							quantity: licensed.quantity,
+							unit_amount: licensed.unitAmount,
+							amount: licensed.amount,
+							period_start: subscription.current_period_start,
+							period_end: subscription.current_period_end,
+						});
+					}
+					if (price.model !== "TIERED" && price.model !== "VOLUME") continue;
+					const reportedUsage = await reportedItemUsage(
+						price,
+						item.id,
+						meterPeriod.start,
+						meterPeriod.end,
+					);
+					if (reportedUsage === 0) continue;
+					const usageLine = await licensedLineAmount(price, reportedUsage);
 					lineItemsData.push({
 						price_id: price.id,
-						description: `${price.id} × ${quantity}`,
-						quantity,
-						unit_amount: price.unit_amount ?? 0,
-						amount: (price.unit_amount ?? 0) * quantity,
-						period_start: subscription.current_period_start,
-						period_end: subscription.current_period_end,
+						description: `${price.id}: ${reportedUsage} reported units`,
+						quantity: usageLine.quantity,
+						unit_amount: usageLine.unitAmount,
+						amount: usageLine.amount,
+						period_start: meterPeriod.start,
+						period_end: meterPeriod.end,
 					});
 					continue;
 				}
@@ -2640,23 +2739,46 @@ export const createInternalAdapter = (
 				...invoiceTimestamps,
 			});
 
-			for (const line of lineItemsData) {
-				if (
-					!line.meter_id ||
-					line.measured_usage === undefined ||
-					!line.price
-				) {
-					continue;
-				}
-				const credits = await consumeMeterCreditsForInvoice(
-					subscription.customer_id,
-					line.meter_id,
-					invoice.id,
-					line.measured_usage,
+			const meteredLines = lineItemsData.flatMap((line) =>
+				line.meter_id && line.measured_usage !== undefined && line.price
+					? [
+							{
+								line,
+								meterId: line.meter_id,
+								usage: line.measured_usage,
+								price: line.price,
+							},
+						]
+					: [],
+			);
+			const requestedByMeter = new Map<string, number>();
+			for (const { meterId, usage } of meteredLines) {
+				requestedByMeter.set(
+					meterId,
+					(requestedByMeter.get(meterId) ?? 0) + usage,
 				);
-				const billableUsage = line.measured_usage - credits;
+			}
+			const unallocatedCredits = new Map<string, number>();
+			for (const [meterId, requested] of requestedByMeter) {
+				unallocatedCredits.set(
+					meterId,
+					await consumeMeterCreditsForInvoice(
+						subscription.customer_id,
+						meterId,
+						invoice.id,
+						requested,
+					),
+				);
+			}
+			for (const { line, meterId, usage, price } of meteredLines) {
+				const credits = Math.min(usage, unallocatedCredits.get(meterId) ?? 0);
+				unallocatedCredits.set(
+					meterId,
+					(unallocatedCredits.get(meterId) ?? 0) - credits,
+				);
+				const billableUsage = usage - credits;
 				const billableLine = meteredLineAmount(
-					line.price,
+					price,
 					billableUsage,
 					line.tiers ?? [],
 				);
@@ -2780,7 +2902,7 @@ export const createInternalAdapter = (
 						? appliedDiscountId
 						: null,
 					description: line.description,
-					quantity: Math.max(1, line.quantity),
+					quantity: line.quantity,
 					unit_amount: line.unit_amount,
 					amount: line.amount,
 					discount_amount: pricing.lines[index]?.discount_amount ?? 0,
@@ -4896,17 +5018,18 @@ export const createInternalAdapter = (
 				}
 
 				if (!trialEnd) {
-					const pricingLines = subscription.items.map((item) => {
+					const pricingLines: InvoicePricingLine[] = [];
+					for (const item of subscription.items) {
 						const price = priceMap.get(item.price_id)!;
-						return {
+						pricingLines.push({
 							amount:
 								price.type === "METERED"
 									? 0
-									: (price.unit_amount ?? 0) * item.quantity,
+									: (await licensedLineAmount(price, item.quantity)).amount,
 							taxRate: productMap.get(price.product_id)?.tax ?? 0,
 							discountable: true,
-						};
-					});
+						});
+					}
 					const resolvedDiscount = await resolveInvoiceDiscount(
 						sub,
 						now,
@@ -8274,6 +8397,33 @@ export const createInternalAdapter = (
 				{ field: "id", value: meterId },
 			]);
 			if (!existing) throw new Error(`Meter ${meterId} not found`);
+			const existingFilter = existing.filter ?? null;
+			const billingFieldChanged =
+				(input.event_name !== undefined &&
+					input.event_name !== existing.event_name) ||
+				(input.filter !== undefined &&
+					!(
+						isJsonSubset(input.filter, existingFilter) &&
+						isJsonSubset(existingFilter, input.filter)
+					)) ||
+				(input.aggregation !== undefined &&
+					input.aggregation !== existing.aggregation) ||
+				(input.aggregation_property !== undefined &&
+					input.aggregation_property !== existing.aggregation_property);
+			if (billingFieldChanged) {
+				const inUse =
+					(await findOne("prices", [{ field: "meter_id", value: meterId }])) ??
+					(await findOne("subscription_items", [
+						{ field: "meter_id", value: meterId },
+					]));
+				if (inUse) {
+					throw new ApiError(
+						`Meter ${meterId} is used by a price, so its event_name, filter, aggregation and aggregation_property cannot change`,
+						"METER_IN_USE",
+						409,
+					);
+				}
+			}
 			const aggregation = input.aggregation ?? existing.aggregation;
 			const aggregationProperty =
 				input.aggregation_property !== undefined
@@ -8330,9 +8480,11 @@ export const createInternalAdapter = (
 		createUsageEvent: async (
 			input: UsageEventCreate,
 		): Promise<UsageEventResponse> => {
-			const existing = await findOne("usage_events", [
+			const replayKey: Where[] = [
+				{ field: "external_customer_id", value: input.external_customer_id },
 				{ field: "idempotency_key", value: input.idempotency_key },
-			]);
+			];
+			const existing = await findOne("usage_events", replayKey);
 			if (existing) return usageEventResponse(existing);
 
 			const customer = await findOne("customers", [
@@ -8358,17 +8510,67 @@ export const createInternalAdapter = (
 				);
 			}
 			// Events can't be deleted, so one a meter can't aggregate would break that meter's billing for the customer for good.
+			const acceptingMeterIds = new Set<string>();
 			for (const meter of activeMeters) {
+				if (meter.filter && !isJsonSubset(meter.filter, input.properties)) {
+					continue;
+				}
+				acceptingMeterIds.add(meter.id);
 				const property = meter.aggregation_property;
 				if (
 					meter.aggregation !== "COUNT" &&
 					property &&
-					(!meter.filter || isJsonSubset(meter.filter, input.properties)) &&
 					readMeterProperty(input.properties, property) === undefined
 				) {
 					throw new ApiError(
 						`Event property '${property}' must be a non-negative integer`,
 						"INVALID_METER_PROPERTY",
+						400,
+					);
+				}
+			}
+			const closedSubscriptions = (
+				await findMany(
+					"subscriptions",
+					[{ field: "customer_id", value: customer.id }],
+					{ limit: 1000 },
+				)
+			).filter(
+				(subscription) =>
+					input.timestamp <
+					(subscription.ended_at ?? subscription.current_period_start),
+			);
+			if (closedSubscriptions.length > 0) {
+				const items = await findMany(
+					"subscription_items",
+					[
+						{
+							field: "subscription_id",
+							value: closedSubscriptions.map((subscription) => subscription.id),
+							operator: "in",
+						},
+					],
+					{ limit: 1000 },
+				);
+				const priceIds = [...new Set(items.map((item) => item.price_id))];
+				const priceMeterIds = new Map(
+					(priceIds.length > 0
+						? await findMany(
+								"prices",
+								[{ field: "id", value: priceIds, operator: "in" }],
+								{ limit: priceIds.length },
+							)
+						: []
+					).map((price) => [price.id, price.meter_id]),
+				);
+				const closedItem = items.find((item) => {
+					const meterId = item.meter_id ?? priceMeterIds.get(item.price_id);
+					return !!meterId && acceptingMeterIds.has(meterId);
+				});
+				if (closedItem) {
+					throw new ApiError(
+						`Event timestamp ${input.timestamp.toISOString()} falls before the open billing period of subscription ${addPrefix("subscriptions", closedItem.subscription_id)}, which is already invoiced`,
+						"TIMESTAMP_IN_INVOICED_PERIOD",
 						400,
 					);
 				}
@@ -8385,9 +8587,7 @@ export const createInternalAdapter = (
 				return usageEventResponse(result);
 			} catch (error) {
 				if (!isUniqueConstraintViolation(error)) throw error;
-				const raced = await findOne("usage_events", [
-					{ field: "idempotency_key", value: input.idempotency_key },
-				]);
+				const raced = await findOne("usage_events", replayKey);
 				if (!raced) throw error;
 				return usageEventResponse(raced);
 			}
