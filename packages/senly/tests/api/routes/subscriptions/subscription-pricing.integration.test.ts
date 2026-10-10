@@ -1,0 +1,563 @@
+import {
+	CollectionMethod,
+	Currency,
+	Discount,
+	DiscountDuration,
+	Model,
+	Price,
+	Product,
+	ProrationBehavior,
+	SubscriptionStatus,
+	UsageAggregation,
+} from "@senly/shared";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+
+import { stripPrefix } from "@/core/db/utils";
+import {
+	discountCreateRequestSchema,
+	meterCreateSchema,
+	priceCreateSchema,
+	productCreateRequestSchema,
+} from "@/core/schemas";
+import type { TestDatabase } from "@/test-support/pg-harness";
+import {
+	createTestDatabase,
+	integrationUnavailableReason,
+} from "@/test-support/pg-harness";
+
+const skip = integrationUnavailableReason();
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+type InvoiceRow = {
+	id: string;
+	subtotal: number;
+	discount: number;
+	tax: number;
+	total: number;
+	amount_due: number;
+	description: string | null;
+	period_start: Date;
+};
+
+type LineRow = {
+	amount: number;
+	discount_amount: number;
+	tax_amount: number;
+};
+
+describe.skipIf(skip !== null)(
+	"subscription invoice pricing (real PostgreSQL)",
+	() => {
+		let kit: TestDatabase;
+
+		beforeAll(async () => {
+			kit = await createTestDatabase();
+		}, 120_000);
+
+		afterAll(async () => {
+			await kit?.teardown();
+		});
+
+		let seq = 0;
+		const next = () => {
+			seq += 1;
+			return `${Date.now()}-${seq}`;
+		};
+
+		const seedCustomer = () => {
+			const key = next();
+			return kit.internalAdapter.createCustomer({
+				email: `pricing-${key}@example.com`,
+				first_name: "Wanjiru",
+				phone_number: `+2547${String(seq).padStart(8, "0")}`,
+			});
+		};
+
+		const seedProduct = (tax?: number) =>
+			kit.internalAdapter.createProduct(
+				productCreateRequestSchema.parse({
+					name: `Plan ${next()}`,
+					type: Product.SERVICE,
+					tax,
+				}),
+			);
+
+		const seedPrice = (productId: string, unitAmount: number) =>
+			kit.internalAdapter.createPrice(
+				priceCreateSchema.parse({
+					product_id: productId,
+					unit_amount: unitAmount,
+					currency: Currency.KES,
+					type: Price.RECURRING,
+					billing_interval: "MONTH",
+					billing_interval_count: 1,
+				}),
+			);
+
+		const seedMeteredPrice = async (productId: string, unitAmount: number) => {
+			const key = next();
+			const meter = await kit.internalAdapter.createMeter(
+				meterCreateSchema.parse({
+					name: `Calls ${key}`,
+					slug: `calls_${key.replace("-", "_")}`,
+					event_name: `calls.${key}`,
+					aggregation: UsageAggregation.SUM,
+					aggregation_property: "quantity",
+					active: true,
+				}),
+			);
+			return kit.internalAdapter.createPrice(
+				priceCreateSchema.parse({
+					product_id: productId,
+					meter_id: meter.id,
+					unit_amount: unitAmount,
+					currency: Currency.KES,
+					type: Price.METERED,
+					pricing_model: Model.PER_UNIT,
+					usage_aggregation: UsageAggregation.SUM,
+					billing_interval: "MONTH",
+					billing_interval_count: 1,
+				}),
+			);
+		};
+
+		const seedDiscount = (options: {
+			type: Discount;
+			value: number;
+			duration: DiscountDuration;
+			durationInMonths?: number;
+		}) =>
+			kit.internalAdapter.createDiscount(
+				discountCreateRequestSchema.parse({
+					code: `CODE${next().replace("-", "")}`,
+					type: options.type,
+					value: options.value,
+					minimum_amount: 0,
+					maximum_discount_amount: 0,
+					duration: options.duration,
+					duration_in_months: options.durationInMonths,
+					applies_to_all_products: true,
+					applies_to_all_prices: true,
+				}),
+			);
+
+		const subscribe = async (options: {
+			items: Array<{ price_id: string; quantity: number }>;
+			discountId?: string;
+			trialDays?: number;
+		}) => {
+			const customer = await seedCustomer();
+			return kit.internalAdapter.createSubscription({
+				customer_id: customer.id,
+				items: options.items,
+				collection_method: CollectionMethod.SEND_INVOICE,
+				days_until_due: 7,
+				cancel_at_period_end: false,
+				discount_id: options.discountId,
+				trial_period_days: options.trialDays,
+			});
+		};
+
+		const invoicesOf = async (subscriptionId: string) => {
+			const { rows } = await kit.pool.query<InvoiceRow>(
+				`select id, subtotal, discount, tax, total, amount_due, description, period_start
+				 from invoices where subscription_id = $1 order by created_at`,
+				[stripPrefix(subscriptionId)],
+			);
+			return rows;
+		};
+
+		const linesOf = async (invoiceId: string) => {
+			const { rows } = await kit.pool.query<LineRow>(
+				"select amount, discount_amount, tax_amount from invoice_line_items where invoice_id = $1 order by amount desc",
+				[invoiceId],
+			);
+			return rows;
+		};
+
+		const redemptionsOf = async (subscriptionId: string) => {
+			const { rows } = await kit.pool.query<{ count: string }>(
+				"select count(*) from discount_redemptions where subscription_id = $1",
+				[stripPrefix(subscriptionId)],
+			);
+			return Number(rows[0]?.count ?? 0);
+		};
+
+		const setPeriod = (
+			subscriptionId: string,
+			start: Date,
+			end: Date,
+			status?: SubscriptionStatus,
+		) =>
+			kit.pool.query(
+				`update subscriptions set current_period_start = $2, current_period_end = $3,
+				 status = coalesce($4, status) where id = $1`,
+				[stripPrefix(subscriptionId), start, end, status ?? null],
+			);
+
+		const renew = async (subscriptionId: string) => {
+			const { rows } = await kit.pool.query<{
+				current_period_end: Date;
+			}>("select current_period_end from subscriptions where id = $1", [
+				stripPrefix(subscriptionId),
+			]);
+			const start = rows[0]!.current_period_end;
+			await setPeriod(
+				subscriptionId,
+				start,
+				new Date(start.getTime() + 30 * DAY_MS),
+			);
+			const invoice =
+				await kit.internalAdapter.createRenewalInvoice(subscriptionId);
+			if (!invoice) throw new Error("renewal created no invoice");
+			const stored = (await invoicesOf(subscriptionId)).at(-1)!;
+			return stored;
+		};
+
+		const midPeriod = (subscriptionId: string, elapsedDays: number) =>
+			setPeriod(
+				subscriptionId,
+				new Date(Date.now() - elapsedDays * DAY_MS),
+				new Date(Date.now() + (30 - elapsedDays) * DAY_MS),
+			);
+
+		const endTrial = async (subscriptionId: string) => {
+			await kit.pool.query(
+				`update subscriptions set trial_start = $2, trial_end = $3,
+				 current_period_start = $2, current_period_end = $3 where id = $1`,
+				[
+					stripPrefix(subscriptionId),
+					new Date(Date.now() - 14 * DAY_MS),
+					new Date(Date.now() - 60_000),
+				],
+			);
+			const period = await kit.internalAdapter.advanceSubscriptionPeriod(
+				subscriptionId,
+				{
+					expectedStatus: SubscriptionStatus.TRIALING,
+					newStatus: SubscriptionStatus.ACTIVE,
+				},
+			);
+			expect(period).not.toBeNull();
+			await kit.internalAdapter.createRenewalInvoice(subscriptionId);
+			return (await invoicesOf(subscriptionId)).at(-1)!;
+		};
+
+		describe("tax", () => {
+			test("renewal invoice charges the product tax like the first invoice", async () => {
+				const product = await seedProduct(16);
+				const price = await seedPrice(product.id, 10_000);
+				const subscription = await subscribe({
+					items: [{ price_id: price.id, quantity: 1 }],
+				});
+
+				const [first] = await invoicesOf(subscription.id);
+				const renewal = await renew(subscription.id);
+
+				expect(first).toMatchObject({ tax: 1600, total: 11_600 });
+				expect(renewal).toMatchObject({
+					subtotal: 10_000,
+					tax: 1600,
+					total: 11_600,
+					amount_due: 11_600,
+				});
+				expect(await linesOf(renewal.id)).toEqual([
+					{ amount: 10_000, discount_amount: 0, tax_amount: 1600 },
+				]);
+			});
+
+			test("trial-to-paid invoice charges the product tax", async () => {
+				const product = await seedProduct(16);
+				const price = await seedPrice(product.id, 10_000);
+				const subscription = await subscribe({
+					items: [{ price_id: price.id, quantity: 1 }],
+					trialDays: 14,
+				});
+
+				const invoice = await endTrial(subscription.id);
+
+				expect(invoice).toMatchObject({
+					subtotal: 10_000,
+					tax: 1600,
+					total: 11_600,
+				});
+			});
+
+			test("upgrade proration invoice charges product tax", async () => {
+				const product = await seedProduct(16);
+				const basic = await seedPrice(product.id, 10_000);
+				const pro = await seedPrice(product.id, 20_000);
+				const subscription = await subscribe({
+					items: [{ price_id: basic.id, quantity: 1 }],
+				});
+				await midPeriod(subscription.id, 15);
+
+				await kit.internalAdapter.updateSubscription(subscription.id, {
+					items: [{ price_id: pro.id, quantity: 1 }],
+					proration_behavior: ProrationBehavior.ALWAYS_INVOICE,
+				});
+
+				const proration = (await invoicesOf(subscription.id)).at(-1)!;
+				expect(proration).toMatchObject({
+					description: "Proration adjustment",
+					subtotal: 5000,
+					tax: 800,
+					total: 5800,
+					amount_due: 5800,
+				});
+				expect(await linesOf(proration.id)).toEqual([
+					{ amount: 5000, discount_amount: 0, tax_amount: 800 },
+				]);
+			});
+
+			test("resume proration invoice charges product tax", async () => {
+				const product = await seedProduct(16);
+				const price = await seedPrice(product.id, 10_000);
+				const subscription = await subscribe({
+					items: [{ price_id: price.id, quantity: 1 }],
+				});
+				await kit.internalAdapter.pauseSubscription(subscription.id);
+				await midPeriod(subscription.id, 15);
+
+				await kit.internalAdapter.resumeSubscription(subscription.id, {
+					proration_behavior: ProrationBehavior.ALWAYS_INVOICE,
+				});
+
+				const proration = (await invoicesOf(subscription.id)).at(-1)!;
+				expect(proration).toMatchObject({
+					description: "Proration adjustment on resume",
+					subtotal: 5000,
+					tax: 800,
+					total: 5800,
+				});
+			});
+		});
+
+		describe("proration", () => {
+			test("upgrade proration respects the subscription's percentage discount", async () => {
+				const product = await seedProduct();
+				const basic = await seedPrice(product.id, 10_000);
+				const pro = await seedPrice(product.id, 20_000);
+				const discount = await seedDiscount({
+					type: Discount.PERCENTAGE,
+					value: 50,
+					duration: DiscountDuration.FOREVER,
+				});
+				const subscription = await subscribe({
+					items: [{ price_id: basic.id, quantity: 1 }],
+					discountId: discount.id,
+				});
+				const [first] = await invoicesOf(subscription.id);
+				await midPeriod(subscription.id, 15);
+				await kit.pool.query(
+					"update invoices set period_start = $2 where id = $1",
+					[first!.id, new Date(Date.now() - 15 * DAY_MS)],
+				);
+
+				await kit.internalAdapter.updateSubscription(subscription.id, {
+					items: [{ price_id: pro.id, quantity: 1 }],
+					proration_behavior: ProrationBehavior.ALWAYS_INVOICE,
+				});
+
+				const proration = (await invoicesOf(subscription.id)).at(-1)!;
+				expect(first).toMatchObject({ total: 5000 });
+				expect(proration).toMatchObject({ subtotal: 2500, total: 2500 });
+			});
+
+			test("immediate prorated cancel credits only what the discounted invoice charged", async () => {
+				const product = await seedProduct();
+				const price = await seedPrice(product.id, 10_000);
+				const discount = await seedDiscount({
+					type: Discount.PERCENTAGE,
+					value: 50,
+					duration: DiscountDuration.FOREVER,
+				});
+				const subscription = await subscribe({
+					items: [{ price_id: price.id, quantity: 1 }],
+					discountId: discount.id,
+				});
+				const [first] = await invoicesOf(subscription.id);
+				await midPeriod(subscription.id, 18);
+				await kit.pool.query(
+					"update invoices set period_start = $2 where id = $1",
+					[first!.id, new Date(Date.now() - 18 * DAY_MS)],
+				);
+
+				const canceled = await kit.internalAdapter.cancelSubscription(
+					subscription.id,
+					{ cancel_at_period_end: false, prorate: true },
+				);
+
+				expect(canceled?.proration_credit?.amount).toBe(2000);
+			});
+
+			test("adding a metered item does not prorate unit_amount x quantity as a flat fee", async () => {
+				const product = await seedProduct();
+				const seat = await seedPrice(product.id, 10_000);
+				const metered = await seedMeteredPrice(product.id, 5000);
+				const subscription = await subscribe({
+					items: [{ price_id: seat.id, quantity: 1 }],
+				});
+				await midPeriod(subscription.id, 15);
+
+				await kit.internalAdapter.updateSubscription(subscription.id, {
+					items: [
+						{ price_id: seat.id, quantity: 1 },
+						{ price_id: metered.id, quantity: 1 },
+					],
+					proration_behavior: ProrationBehavior.ALWAYS_INVOICE,
+				});
+
+				const prorations = (await invoicesOf(subscription.id)).filter(
+					(invoice) => invoice.description === "Proration adjustment",
+				);
+				expect(prorations).toHaveLength(0);
+			});
+
+			test("immediate cancel with prorate credits only prepaid licensed fees", async () => {
+				const product = await seedProduct();
+				const seat = await seedPrice(product.id, 40_000);
+				const metered = await seedMeteredPrice(product.id, 5000);
+				const subscription = await subscribe({
+					items: [
+						{ price_id: seat.id, quantity: 1 },
+						{ price_id: metered.id, quantity: 1 },
+					],
+				});
+				await midPeriod(subscription.id, 15);
+
+				const canceled = await kit.internalAdapter.cancelSubscription(
+					subscription.id,
+					{ cancel_at_period_end: false, prorate: true },
+				);
+
+				expect(canceled?.proration_credit?.amount).toBe(20_000);
+			});
+		});
+
+		describe("discounts", () => {
+			test("FOREVER discount is applied on the renewal invoice", async () => {
+				const product = await seedProduct();
+				const price = await seedPrice(product.id, 10_000);
+				const discount = await seedDiscount({
+					type: Discount.PERCENTAGE,
+					value: 50,
+					duration: DiscountDuration.FOREVER,
+				});
+				const subscription = await subscribe({
+					items: [{ price_id: price.id, quantity: 1 }],
+					discountId: discount.id,
+				});
+
+				const first = await renew(subscription.id);
+				const second = await renew(subscription.id);
+
+				expect(first).toMatchObject({ discount: 5000, total: 5000 });
+				expect(second).toMatchObject({ discount: 5000, total: 5000 });
+				expect(await linesOf(second.id)).toEqual([
+					{ amount: 10_000, discount_amount: 5000, tax_amount: 0 },
+				]);
+			});
+
+			test("REPEATING discount covers only its months and ONCE only the first invoice", async () => {
+				const product = await seedProduct();
+				const price = await seedPrice(product.id, 10_000);
+				const repeating = await seedDiscount({
+					type: Discount.FIXED_AMOUNT,
+					value: 1000,
+					duration: DiscountDuration.REPEATING,
+					durationInMonths: 2,
+				});
+				const once = await seedDiscount({
+					type: Discount.FIXED_AMOUNT,
+					value: 1000,
+					duration: DiscountDuration.ONCE,
+				});
+				const repeated = await subscribe({
+					items: [{ price_id: price.id, quantity: 1 }],
+					discountId: repeating.id,
+				});
+				const single = await subscribe({
+					items: [{ price_id: price.id, quantity: 1 }],
+					discountId: once.id,
+				});
+
+				const repeatedDiscounts = [
+					(await invoicesOf(repeated.id))[0]!.discount,
+					(await renew(repeated.id)).discount,
+					(await renew(repeated.id)).discount,
+				];
+				const singleDiscounts = [
+					(await invoicesOf(single.id))[0]!.discount,
+					(await renew(single.id)).discount,
+				];
+
+				expect(repeatedDiscounts).toEqual([1000, 1000, 0]);
+				expect(singleDiscounts).toEqual([1000, 0]);
+				expect(await redemptionsOf(repeated.id)).toBe(1);
+			});
+
+			test("trial subscription receives its discount on the first paid invoice", async () => {
+				const product = await seedProduct();
+				const price = await seedPrice(product.id, 10_000);
+				const discount = await seedDiscount({
+					type: Discount.PERCENTAGE,
+					value: 50,
+					duration: DiscountDuration.ONCE,
+				});
+				const subscription = await subscribe({
+					items: [{ price_id: price.id, quantity: 1 }],
+					discountId: discount.id,
+					trialDays: 7,
+				});
+				const redemptionsAtCreation = await redemptionsOf(subscription.id);
+
+				const invoice = await endTrial(subscription.id);
+
+				expect({
+					redemptionsAtCreation,
+					redemptions: await redemptionsOf(subscription.id),
+					discount: invoice.discount,
+					total: invoice.total,
+				}).toEqual({
+					redemptionsAtCreation: 0,
+					redemptions: 1,
+					discount: 5000,
+					total: 5000,
+				});
+			});
+
+			test("line items sum to the invoice header", async () => {
+				const product = await seedProduct(30);
+				const prices = await Promise.all(
+					[0, 1, 2].map(() => seedPrice(product.id, 1000)),
+				);
+				const discount = await seedDiscount({
+					type: Discount.FIXED_AMOUNT,
+					value: 101,
+					duration: DiscountDuration.ONCE,
+				});
+				const subscription = await subscribe({
+					items: prices.map((price) => ({ price_id: price.id, quantity: 1 })),
+					discountId: discount.id,
+				});
+
+				const [invoice] = await invoicesOf(subscription.id);
+				const lines = await linesOf(invoice!.id);
+				const sum = (key: keyof LineRow) =>
+					lines.reduce((total, line) => total + line[key], 0);
+
+				expect({
+					discount: sum("discount_amount"),
+					tax: sum("tax_amount"),
+				}).toEqual({ discount: invoice!.discount, tax: invoice!.tax });
+				expect(invoice).toMatchObject({
+					subtotal: 3000,
+					discount: 101,
+					tax: 868,
+					total: 3767,
+				});
+			});
+		});
+	},
+);
