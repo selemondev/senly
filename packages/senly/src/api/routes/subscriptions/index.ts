@@ -39,6 +39,7 @@ import {
 	grantBenefitsForPurchase,
 	revokeBenefitsForScope,
 } from "@/core/benefits/grant-service";
+import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import type { VoidedInvoice } from "@/core/invoices/void-invoice";
 import {
 	runVoidedInvoiceEffects,
@@ -675,6 +676,9 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 										"PAYMENT_METHOD_MISMATCH",
 										"PAYMENT_METHOD_REQUIRED",
 										"DISCOUNT_NOT_ACTIVE",
+										"DISCOUNT_NOT_APPLICABLE_TO_ITEMS",
+										"DISCOUNT_NOT_APPLICABLE_TO_CUSTOMER",
+										"DISCOUNT_FIRST_TIME_CUSTOMER_ONLY",
 									]),
 								},
 							},
@@ -855,6 +859,26 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 							`Discount '${discount_id}' is not active`,
 							"DISCOUNT_NOT_ACTIVE",
 							400,
+						);
+					}
+
+					const applicability = await resolveDiscountApplicability(
+						ctx.context.adapter,
+						{
+							discount_id,
+							customer_id,
+							items: prices.map((price) => ({
+								price_id: price.id,
+								product_id: price.product_id,
+							})),
+						},
+					);
+
+					if (!applicability.applicable) {
+						throw new ApiError(
+							applicability.message,
+							applicability.code,
+							applicability.code === "DISCOUNT_NOT_FOUND" ? 404 : 400,
 						);
 					}
 				}
@@ -1181,6 +1205,9 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 										"PAYMENT_METHOD_MISMATCH",
 										"PAYMENT_METHOD_REQUIRED",
 										"DISCOUNT_NOT_ACTIVE",
+										"DISCOUNT_NOT_APPLICABLE_TO_ITEMS",
+										"DISCOUNT_NOT_APPLICABLE_TO_CUSTOMER",
+										"DISCOUNT_FIRST_TIME_CUSTOMER_ONLY",
 										"DAYS_UNTIL_DUE_REQUIRED",
 										"SUBSCRIPTION_NOT_ACTIVE",
 										"SUBSCRIPTION_ALREADY_CANCELED",
@@ -1381,6 +1408,32 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 							`Discount '${discount_id}' is not active`,
 							"DISCOUNT_NOT_ACTIVE",
 							400,
+						);
+					}
+
+					const applicability = await resolveDiscountApplicability(
+						ctx.context.adapter,
+						{
+							discount_id,
+							customer_id: existing.customer_id,
+							items:
+								items !== undefined
+									? nextPrices.map((price) => ({
+											price_id: price.id,
+											product_id: price.product_id,
+										}))
+									: existing.items.map((item) => ({
+											price_id: item.price.id,
+											product_id: item.price.product_id,
+										})),
+						},
+					);
+
+					if (!applicability.applicable) {
+						throw new ApiError(
+							applicability.message,
+							applicability.code,
+							applicability.code === "DISCOUNT_NOT_FOUND" ? 404 : 400,
 						);
 					}
 				}
