@@ -852,6 +852,16 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	findRefundsByPaymentIntent(
 		payment_intent_id: string,
 	): Promise<RefundResponse[]>;
+	sumRefundAmountByPaymentIntent(
+		payment_intent_id: string,
+		statuses: RefundStatus[],
+		exclude_refund_id?: string,
+	): Promise<number>;
+	sumReversedShillingsByPaymentIntent(
+		payment_intent_id: string,
+		exclude_refund_id: string,
+	): Promise<number>;
+	lockPaymentIntent(payment_intent_id: string): Promise<void>;
 	/** PROCESSING refunds whose reversal result never arrived, untouched since `before`, oldest first, for timeout recovery. */
 	findStaleProcessingRefunds(
 		before: Date,

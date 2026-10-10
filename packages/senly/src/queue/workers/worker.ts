@@ -59,7 +59,11 @@ import {
 	planDunningAction,
 } from "@/core/payments/dunning-cadence";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
-import { quantizeToShillingMinorUnits } from "@/core/payments/money-scale";
+import {
+	minorUnitsToShillings,
+	quantizeToShillingMinorUnits,
+	shillingsToMinorUnits,
+} from "@/core/payments/money-scale";
 import { ProviderCapability, paymentRegistry } from "@/core/payments/registry";
 import { dispatchPluginLifecycleHook } from "@/core/plugins/runtime";
 import {
@@ -82,6 +86,10 @@ import type {
 	BenefitGrantResponse,
 	BenefitResponse,
 	SubscriptionResponse,
+} from "@/core/schemas";
+import {
+	computeRefundableAmount,
+	REFUND_CONSUMING_STATUSES,
 } from "@/core/schemas";
 import {
 	requeueHeldCollection,
@@ -491,18 +499,10 @@ const resolveCaptureTaxPortion = async (
 	});
 };
 
-const sumLedgerLegs = (
-	legs: ReadonlyArray<Record<string, unknown>>,
+const sumForAccount = (
+	sums: ReadonlyArray<{ key: string | number; sum: number }>,
 	account: LedgerAccount,
-	direction: LedgerDirection,
-): number =>
-	legs.reduce(
-		(sum, leg) =>
-			leg.account === account && leg.direction === direction
-				? sum + (leg.amount as number)
-				: sum,
-		0,
-	);
+): number => sums.find((group) => group.key === account)?.sum ?? 0;
 
 // Race-free only because `refunds_in_flight_idx` allows one in-flight refund per intent;
 // without it this read-then-post can over-drain VAT_PAYABLE.
@@ -511,24 +511,18 @@ export const resolveRefundTaxPortion = async (
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 ): Promise<number> => {
-	const { findMany } = getAdapterOperations(adapter);
-	const captureLegs = await findMany("ledger_entries", [
+	const { sumBy } = getAdapterOperations(adapter);
+	const capturedCredits = await sumBy("ledger_entries", "account", "amount", [
 		{ field: "source_type", value: "payment_intent" },
 		{ field: "source_id", value: refund.payment_intent_id },
+		{ field: "direction", value: LedgerDirection.CREDIT },
 	]);
-	const capturedTax = sumLedgerLegs(
-		captureLegs,
-		LedgerAccount.VAT_PAYABLE,
-		LedgerDirection.CREDIT,
-	);
+	const capturedTax = sumForAccount(capturedCredits, LedgerAccount.VAT_PAYABLE);
 	if (capturedTax <= 0) {
 		return 0;
 	}
-	const capturedGross = sumLedgerLegs(
-		captureLegs,
-		LedgerAccount.MPESA_CLEARING,
-		LedgerDirection.DEBIT,
-	);
+	const capturedGross =
+		capturedTax + sumForAccount(capturedCredits, LedgerAccount.REVENUE);
 
 	const siblingRefunds = await internalAdapter.findRefundsByPaymentIntent(
 		refund.payment_intent_id,
@@ -543,20 +537,17 @@ export const resolveRefundTaxPortion = async (
 	let previouslyRefundedTax = 0;
 	let previouslyRefundedGross = 0;
 	if (priorRefundIds.length > 0) {
-		const priorLegs = await findMany("ledger_entries", [
+		const priorDebits = await sumBy("ledger_entries", "account", "amount", [
 			{ field: "source_type", value: "refund" },
 			{ field: "source_id", value: priorRefundIds, operator: "in" },
+			{ field: "direction", value: LedgerDirection.DEBIT },
 		]);
-		previouslyRefundedTax = sumLedgerLegs(
-			priorLegs,
+		previouslyRefundedTax = sumForAccount(
+			priorDebits,
 			LedgerAccount.VAT_PAYABLE,
-			LedgerDirection.DEBIT,
 		);
-		previouslyRefundedGross = sumLedgerLegs(
-			priorLegs,
-			LedgerAccount.MPESA_CLEARING,
-			LedgerDirection.CREDIT,
-		);
+		previouslyRefundedGross =
+			previouslyRefundedTax + sumForAccount(priorDebits, LedgerAccount.REVENUE);
 	}
 
 	return refundTaxPortion({
@@ -1657,7 +1648,7 @@ export const handleRefundInitiation = async (
 	);
 	const providerTransactionId = paymentIntent?.provider_transaction_id ?? null;
 
-	if (!providerTransactionId) {
+	if (!paymentIntent || !providerTransactionId) {
 		await markRefundInitiationFailed(
 			context,
 			internalAdapter,
@@ -1665,6 +1656,36 @@ export const handleRefundInitiation = async (
 			apiVersion,
 			refund,
 			"Original payment has no provider transaction id to reverse.",
+		);
+		return;
+	}
+
+	const consumedByOthers = await internalAdapter.sumRefundAmountByPaymentIntent(
+		refund.payment_intent_id,
+		REFUND_CONSUMING_STATUSES,
+		refund.id,
+	);
+	const reversedShillings =
+		await internalAdapter.sumReversedShillingsByPaymentIntent(
+			refund.payment_intent_id,
+			refund.id,
+		);
+	const reversalShillings = Math.min(
+		minorUnitsToShillings(refund.amount),
+		minorUnitsToShillings(paymentIntent.amount) - reversedShillings,
+	);
+	if (
+		refund.amount >
+			computeRefundableAmount(paymentIntent.amount, consumedByOthers) ||
+		reversalShillings <= 0
+	) {
+		await markRefundInitiationFailed(
+			context,
+			internalAdapter,
+			adapter,
+			apiVersion,
+			refund,
+			"Refund exceeds the refundable balance of the original payment.",
 		);
 		return;
 	}
@@ -1678,7 +1699,7 @@ export const handleRefundInitiation = async (
 		const ack = (await breakers.darajaFn.fire(() =>
 			provider.reverse!({
 				providerTransactionId,
-				amount: refund.amount,
+				amount: shillingsToMinorUnits(reversalShillings),
 				remarks: refund.description ?? undefined,
 			}),
 		)) as Awaited<ReturnType<NonNullable<typeof provider.reverse>>>;
