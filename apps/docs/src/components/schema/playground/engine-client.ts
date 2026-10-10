@@ -48,11 +48,15 @@ interface Waiting {
 interface Running {
 	worker: EngineWorker;
 	ready: boolean;
+	/** The worker has answered a request, so a later hang may come from a callback that request left behind. */
+	answered: boolean;
 }
 
 /**
  * Runs schema files in a worker, one at a time. A newer call waits for the running one, and a request that misses
- * its deadline costs the worker: it is replaced and the newest call runs on the replacement.
+ * its deadline costs the worker: it is replaced and the newest call runs on the replacement. A request that hangs a
+ * worker which had already answered earlier runs once more on the replacement, since an earlier run's leftover
+ * callback may be what is looping.
  */
 export function createSchemaEngine(
 	spawn: SpawnEngineWorker = spawnBrowserWorker,
@@ -80,7 +84,7 @@ export function createSchemaEngine(
 				if (live()) crashed(message);
 			},
 		});
-		return { worker, ready: false };
+		return { worker, ready: false, answered: false };
 	}
 
 	function stop() {
@@ -105,7 +109,7 @@ export function createSchemaEngine(
 	function arm(running: Running, id: number) {
 		if (inFlight) clearTimeout(inFlight.timer);
 		const timer = setTimeout(
-			() => timedOut(running.ready),
+			() => timedOut(running),
 			running.ready ? HANG_MS : LOAD_MS,
 		);
 		inFlight = { id, timer };
@@ -127,20 +131,21 @@ export function createSchemaEngine(
 		if (!inFlight || data.id !== inFlight.id) return;
 		clearTimeout(inFlight.timer);
 		inFlight = undefined;
+		running.answered = true;
 		if (latest?.id === data.id) settle(data);
 		else dispatch();
 	}
 
-	function timedOut(ready: boolean) {
+	function timedOut(running: Running) {
 		const hung = inFlight;
 		stop();
 		current = start();
-		if (latest && latest.id !== hung?.id) {
+		if (latest && (latest.id !== hung?.id || running.answered)) {
 			dispatch();
 			return;
 		}
 		fail(
-			ready
+			running.ready
 				? "The schema took longer than 5 seconds to run."
 				: "The schema engine took too long to load.",
 		);
