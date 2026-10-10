@@ -514,7 +514,7 @@ function CliTerminal({
 				<div
 					aria-hidden="true"
 					inert
-					className="invisible grid grid-cols-[minmax(0,1fr)] overflow-hidden py-4 font-mono text-[0.8125rem] leading-normal"
+					className="scrollbar-subtle invisible grid grid-cols-[minmax(0,1fr)] overflow-hidden [scrollbar-gutter:stable] py-4 font-mono text-[0.8125rem] leading-normal"
 				>
 					{sizers}
 				</div>
@@ -522,7 +522,7 @@ function CliTerminal({
 					ref={panelRef}
 					tabIndex={0}
 					aria-label={TRANSCRIPTS[shown].command}
-					className="absolute inset-0 overflow-x-hidden overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset"
+					className="scrollbar-subtle absolute inset-0 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset"
 				>
 					<div
 						ref={contentRef}
