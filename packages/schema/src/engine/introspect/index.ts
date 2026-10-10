@@ -65,6 +65,7 @@ export interface LiveSchema {
 	tables: LiveTable[];
 	/** Always empty on MySQL, where enum labels live in the column type. */
 	enums: LiveEnum[];
+	owners?: Record<string, string>;
 }
 
 export interface IntrospectInput {

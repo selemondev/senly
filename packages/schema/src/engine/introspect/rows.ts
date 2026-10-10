@@ -1,8 +1,10 @@
+import { REGISTRY_TABLE } from "../registry.js";
 import type {
 	LiveColumn,
 	LiveConstraint,
 	LiveIndex,
 	LiveTable,
+	QueryFn,
 } from "./index.js";
 
 /** Groups catalog rows into tables, keeping first-seen table order; rows for tables without columns are dropped. */
@@ -59,3 +61,25 @@ export const optionalText = (
 	row: Record<string, unknown>,
 	name: string,
 ): string | null => (field(row, name) == null ? null : text(row, name));
+
+export const readRegistry = async (
+	query: QueryFn,
+	columns: Record<string, unknown>[],
+): Promise<{
+	columns: Record<string, unknown>[];
+	owners: Record<string, string> | null;
+}> => {
+	const declared = columns.filter(
+		(row) => text(row, "table_name") !== REGISTRY_TABLE,
+	);
+	if (declared.length === columns.length) return { columns, owners: null };
+	const registry = await query(
+		`select table_name as table_name, owner as owner from ${REGISTRY_TABLE}`,
+	);
+	return {
+		columns: declared,
+		owners: Object.fromEntries(
+			registry.rows.map((row) => [text(row, "table_name"), text(row, "owner")]),
+		),
+	};
+};
