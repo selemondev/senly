@@ -722,3 +722,12 @@ html:has(#nd-nav) {
 		display: none;
 	}
 }
+
+/* @senly/react's scroll-fade lists set a thin bar unlayered; on landing pages their edge fades are the only affordance. */
+#nd-home-layout .senly-scroll-fade {
+	scrollbar-width: none;
+}
+
+#nd-home-layout .senly-scroll-fade::-webkit-scrollbar {
+	display: none;
+}
