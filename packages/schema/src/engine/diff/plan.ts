@@ -26,6 +26,7 @@ import type {
 	SchemaInput,
 	TableIR,
 } from "../ir.js";
+import { ownerKey, REGISTRY_TABLE, registrySQL } from "../registry.js";
 import { mysqlForeignKeyTriggerName } from "../validators/derived-names.js";
 import {
 	quoteIdentifier,
@@ -36,7 +37,7 @@ import { expectedDefault, liveDefault } from "./defaults.js";
 export interface PlannedStatement {
 	sql: string;
 	table: string;
-	kind: "create" | "add-column" | "add-index" | "alter" | "drop";
+	kind: "create" | "add-column" | "add-index" | "alter" | "drop" | "registry";
 }
 
 /** A change held back: destructive ones until the caller accepts data loss, unsafe ones until the schema changes. */
@@ -396,9 +397,7 @@ export const diffSchema = (input: DiffSchemaInput): MigrationPlan => {
 			live: liveTables.get(name),
 		};
 	});
-	// The plan never renames or drops a table, so a table renamed in the schema would start empty beside the old one and
-	// its rows. An undeclared table may as well be the application's own or a removed plugin's, so only an exact match
-	// of columns reads as a rename.
+	const owners = input.live.owners;
 	const undeclared = input.live.tables.filter(
 		(table) => !declared.has(table.name),
 	);
@@ -406,16 +405,39 @@ export const diffSchema = (input: DiffSchemaInput): MigrationPlan => {
 		dialect === "postgres"
 			? `ALTER TABLE ${quoteLive(dialect, from)} RENAME TO ${quoteIdentifier(dialect, to)}`
 			: `RENAME TABLE ${quoteLive(dialect, from)} TO ${quoteIdentifier(dialect, to)}`;
+	const ownerName = (key: string): string =>
+		key === "app"
+			? "the application"
+			: `plugin "${key.slice("plugin:".length)}"`;
+	const renamesOf = (table: TableIR, name: string): MigrationRefusal[] => {
+		const key = ownerKey(table.owner);
+		return undeclared.flatMap((old): MigrationRefusal[] => {
+			const recorded = owners?.[old.name];
+			if (recorded !== undefined) {
+				return recorded === key
+					? [
+							{
+								table: name,
+								reason: `"${old.name}" in the database belongs to ${ownerName(recorded)}, which no longer declares it and would get "${name}" created empty, so this looks like a rename. Rename the table by hand with ${renameSQL(old.name, name)}; or, if nothing uses "${old.name}", drop it by hand.`,
+							},
+						]
+					: [];
+			}
+			return sameColumns(dialect, table, old)
+				? [
+						{
+							table: name,
+							reason: `"${old.name}" in the database has the same columns as "${name}", which this migration would create empty, so this looks like a rename. Rename the table by hand with ${renameSQL(old.name, name)}; or, if nothing uses "${old.name}", drop it by hand.`,
+						},
+					]
+				: [];
+		});
+	};
 	// A new table is created whole or not at all, so one clash holds all of it and every key pointing at it.
 	const heldTables = new Map<string, MigrationRefusal[]>();
 	for (const { table, name, rendered, live } of tables) {
 		if (live) continue;
-		const renames = undeclared
-			.filter((old) => sameColumns(dialect, table, old))
-			.map((old): MigrationRefusal => ({
-				table: name,
-				reason: `"${old.name}" in the database has the same columns as "${name}", which this migration would create empty, so this looks like a rename. Rename the table by hand with ${renameSQL(old.name, name)}; or, if nothing uses "${old.name}", drop it by hand.`,
-			}));
+		const renames = renamesOf(table, name);
 		const named: [ObjectKind, readonly NamedStatement[]][] = [
 			["index", rendered.indexes],
 			["check constraint", rendered.checks],
@@ -795,13 +817,31 @@ export const diffSchema = (input: DiffSchemaInput): MigrationPlan => {
 		}
 	}
 
-	const ordered = [
+	const changes = [
 		...enums,
 		...statements,
 		...foreignKeys,
 		...triggers,
 		...guards,
 	];
+	const recorded = schema.tables.filter(
+		(table) => !heldTables.has(truncateIdentifier(table.name)),
+	);
+	const registryStale = recorded.some((table) => {
+		const key = ownerKey(table.owner);
+		return key !== null && owners?.[truncateIdentifier(table.name)] !== key;
+	});
+	const ordered =
+		changes.length > 0 || registryStale
+			? [
+					...changes,
+					...registrySQL(dialect, recorded).map((sql): PlannedStatement => ({
+						sql,
+						table: REGISTRY_TABLE,
+						kind: "registry",
+					})),
+				]
+			: changes;
 	return {
 		statements: ordered,
 		refusals,
