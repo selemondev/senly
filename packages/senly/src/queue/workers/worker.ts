@@ -36,10 +36,16 @@ import {
 	revokeBenefitsForScope,
 } from "@/core/benefits/grant-service";
 import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
-import { queueAfterTransactionHook } from "@/core/context";
+import { queueAfterTransactionHook, runWithTransaction } from "@/core/context";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
+import type { InvoicePaymentOutcome } from "@/core/invoices/settle-invoice";
+import {
+	applySucceededPaymentToInvoice,
+	resumeAutomaticRefund,
+	runInvoicePaymentEffects,
+} from "@/core/invoices/settle-invoice";
 import type { VoidedInvoice } from "@/core/invoices/void-invoice";
 import {
 	runVoidedInvoiceEffects,
@@ -66,6 +72,7 @@ import {
 	getCallbackTokenSecret,
 	signCallbackToken,
 } from "@/core/providers/daraja/callback-token";
+import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import {
 	classifyProviderInitiationFailure,
 	outcomeUnknownMessage,
@@ -632,6 +639,8 @@ export const handlePaymentCallbackDurable = async (
 									PaymentIntentStatus.REQUIRES_CONFIRMATION,
 									PaymentIntentStatus.REQUIRES_ACTION,
 									PaymentIntentStatus.PROCESSING,
+									PaymentIntentStatus.CANCELED,
+									PaymentIntentStatus.FAILED,
 								],
 								{
 									status: PaymentIntentStatus.SUCCEEDED,
@@ -646,6 +655,7 @@ export const handlePaymentCallbackDurable = async (
 								},
 							);
 
+						let invoicePayment: InvoicePaymentOutcome = null;
 						if (!transitioned) {
 							await internalAdapter.updateProviderEventRecord(
 								providerEvent.id,
@@ -669,11 +679,21 @@ export const handlePaymentCallbackDurable = async (
 									sourceId: data.payment_intent_id,
 								}),
 							);
+							invoicePayment = await applySucceededPaymentToInvoice(
+								internalAdapter,
+								transitioned,
+								{
+									apiVersion,
+									requestId: `cb:${data.provider_transaction_id}`,
+									refundUnapplied: true,
+								},
+							);
 						}
 
 						return {
 							paymentIntent: transitioned,
 							providerEvent,
+							invoicePayment,
 						};
 					},
 					event: (result) =>
@@ -724,6 +744,7 @@ export const handlePaymentCallbackDurable = async (
 						result: {
 							paymentIntent: null,
 							providerEvent: null,
+							invoicePayment: null,
 						},
 						event: null,
 					};
@@ -741,6 +762,24 @@ export const handlePaymentCallbackDurable = async (
 			if (currentPaymentIntent?.status !== PaymentIntentStatus.SUCCEEDED) {
 				return;
 			}
+			await resumeAutomaticRefund(
+				context,
+				internalAdapter,
+				data.payment_intent_id,
+				data.provider_account_id,
+			);
+			const invoicePayment = await runWithTransaction(adapter, () =>
+				applySucceededPaymentToInvoice(internalAdapter, currentPaymentIntent, {
+					apiVersion,
+					requestId: `cb:${data.provider_transaction_id}`,
+					refundUnapplied: false,
+				}),
+			);
+			await runInvoicePaymentEffects(
+				context,
+				invoicePayment,
+				data.provider_account_id,
+			);
 		} else {
 			await runWorkerPostCommitEffects(
 				context,
@@ -757,6 +796,11 @@ export const handlePaymentCallbackDurable = async (
 						}),
 					});
 				},
+			);
+			await runInvoicePaymentEffects(
+				context,
+				paymentIntentSucceeded.result.invoicePayment,
+				data.provider_account_id,
 			);
 		}
 
@@ -1091,78 +1135,6 @@ export const handlePaymentCallbackDurable = async (
 						customerId: completedCheckoutSession.customer_id,
 						paymentIntentId: data.payment_intent_id,
 					});
-				}
-			}
-		}
-
-		if (paymentIntent.invoice_id) {
-			const invoiceId = paymentIntent.invoice_id;
-			const invoice = await internalAdapter.findInvoiceById(invoiceId);
-
-			if (invoice && invoice.status !== "PAID") {
-				const invoicePaid = await atomicStateChange(adapter, internalAdapter, {
-					execute: () =>
-						internalAdapter.payInvoiceIfCurrent(
-							invoiceId,
-							[InvoiceStatus.OPEN],
-							{
-								paid_at: getCurrentUnixTimestamp(),
-								...(invoice.payment_method_id !== null && {
-									payment_method_id: invoice.payment_method_id,
-								}),
-							},
-						),
-					event: (invoiceResult) =>
-						invoiceResult
-							? {
-									type: EventsEnum.INVOICE_PAID,
-									data: { invoice: invoiceResult },
-									object_type: "invoice",
-									object_id: invoiceId,
-									api_version: apiVersion,
-									request_id: `cb:${data.provider_transaction_id}`,
-									idempotency_key: generateEventIdempotencyKey(
-										EventsEnum.INVOICE_PAID,
-										invoiceId,
-									),
-								}
-							: null,
-				});
-
-				const paidInvoice = invoicePaid.result;
-
-				if (paidInvoice) {
-					await runWorkerPostCommitEffects(
-						context,
-						invoicePaid.event,
-						"invoice.paid",
-						async () => {
-							emitEvent(context, {
-								type: "invoice.paid",
-								data: buildEventData({
-									domain: "invoice",
-									action: "paid",
-									resource: paidInvoice,
-									apiEvent: getWorkerApiEventMeta(invoicePaid.event),
-								}),
-							});
-
-							await internalAdapter.createAuditLog({
-								action: AuditAction.UPDATE,
-								actor_type: AuditActor.SYSTEM,
-								object_type: "invoice",
-								object_id: invoice.id,
-								changes: {
-									before: invoice,
-									after: paidInvoice,
-								},
-								api_version: apiVersion,
-								metadata: {
-									request_id: `cb:${data.provider_transaction_id}`,
-								},
-							});
-						},
-					);
 				}
 			}
 		}
@@ -2074,6 +2046,25 @@ export const handleInvoiceAutoCharge = async (
 
 	if (paymentIntentId && !paymentIntent) {
 		throw new Error(`Payment intent ${paymentIntentId} not found`);
+	}
+
+	if (paymentIntent?.status === PaymentIntentStatus.SUCCEEDED) {
+		const succeededPaymentIntent = paymentIntent;
+		const invoicePayment = await runWithTransaction(adapter, () =>
+			applySucceededPaymentToInvoice(internalAdapter, succeededPaymentIntent, {
+				apiVersion: context.version,
+				requestId: `job:${job.id}`,
+				refundUnapplied: false,
+			}),
+		);
+		if (invoicePayment) {
+			await runInvoicePaymentEffects(
+				context,
+				invoicePayment,
+				DARAJA_PROVIDER_ACCOUNT_ID,
+			);
+			return;
+		}
 	}
 
 	const shouldCreatePaymentIntent =
