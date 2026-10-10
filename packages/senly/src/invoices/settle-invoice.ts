@@ -1,0 +1,258 @@
+import type { Providers } from "@senly/shared";
+import {
+	AuditAction,
+	AuditActor,
+	EventsEnum,
+	InvoiceStatus,
+	RefundReason,
+	RefundStatus,
+} from "@senly/shared";
+
+import { emitEvent } from "@/core/api/utils/emit-events";
+import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
+import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
+import { stripPrefix } from "@/core/db/utils";
+import { enqueueRefundInitiation } from "@/core/queue/queues/jobs";
+import type {
+	EventResponse,
+	InvoiceResponse,
+	PaymentIntentResponse,
+	RefundResponse,
+} from "@/core/schemas";
+import type { InternalAdapter, PaymentContext } from "@/core/types/context";
+import { getCurrentUnixTimestamp } from "@/core/utils/time";
+
+const SETTLEABLE_INVOICE_STATUSES = [
+	InvoiceStatus.OPEN,
+	InvoiceStatus.UNCOLLECTIBLE,
+];
+
+export interface InvoicePaymentApplied {
+	kind: "applied";
+	before: InvoiceResponse;
+	invoice: InvoiceResponse;
+	event: EventResponse | null;
+}
+
+export interface InvoicePaymentRefunded {
+	kind: "refunded";
+	invoice: InvoiceResponse;
+	refund: RefundResponse;
+	event: EventResponse;
+}
+
+export type InvoicePaymentOutcome =
+	| InvoicePaymentApplied
+	| InvoicePaymentRefunded
+	| null;
+
+const automaticRefundIdempotencyKey = (paymentIntentId: string) =>
+	`auto_refund_${stripPrefix(paymentIntentId)}`;
+
+export const applySucceededPaymentToInvoice = async (
+	internalAdapter: InternalAdapter,
+	paymentIntent: PaymentIntentResponse,
+	options: { apiVersion: string; requestId: string; refundUnapplied: boolean },
+): Promise<InvoicePaymentOutcome> => {
+	if (!paymentIntent.invoice_id) return null;
+	const before = await internalAdapter.findInvoiceById(
+		paymentIntent.invoice_id,
+	);
+	if (!before) return null;
+	if (!options.refundUnapplied && before.amount_paid > 0) return null;
+
+	if (
+		before.status === InvoiceStatus.OPEN ||
+		before.status === InvoiceStatus.UNCOLLECTIBLE
+	) {
+		const invoice = await internalAdapter.payInvoiceIfCurrent(
+			before.id,
+			SETTLEABLE_INVOICE_STATUSES,
+			{
+				amount_paid: paymentIntent.amount,
+				payment_intent_id: paymentIntent.id,
+				paid_at: getCurrentUnixTimestamp(),
+				...(before.payment_method_id !== null && {
+					payment_method_id: before.payment_method_id,
+				}),
+			},
+		);
+		if (invoice) {
+			const event =
+				invoice.status === InvoiceStatus.PAID
+					? await internalAdapter.createEvent({
+							type: EventsEnum.INVOICE_PAID,
+							data: { invoice },
+							object_type: "invoice",
+							object_id: paymentIntent.invoice_id,
+							api_version: options.apiVersion,
+							request_id: options.requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.INVOICE_PAID,
+								paymentIntent.invoice_id,
+							),
+						})
+					: null;
+			await internalAdapter.createAuditLog({
+				action: AuditAction.UPDATE,
+				actor_type: AuditActor.SYSTEM,
+				object_type: "invoice",
+				object_id: before.id,
+				changes: { before, after: invoice },
+				api_version: options.apiVersion,
+				metadata: { request_id: options.requestId },
+			});
+			return { kind: "applied", before, invoice, event };
+		}
+	}
+
+	if (!options.refundUnapplied) return null;
+	const invoice = await internalAdapter.findInvoiceById(before.id);
+	if (!invoice) return null;
+	const paidByAnotherPayment =
+		invoice.status === InvoiceStatus.PAID &&
+		stripPrefix(invoice.payment_intent_id ?? "") !==
+			stripPrefix(paymentIntent.id);
+	if (invoice.status !== InvoiceStatus.VOID && !paidByAnotherPayment) {
+		return null;
+	}
+
+	const created = await internalAdapter.createRefund({
+		payment_intent_id: paymentIntent.id,
+		customer_id: paymentIntent.customer_id,
+		amount: paymentIntent.amount,
+		currency: paymentIntent.currency,
+		reason: paidByAnotherPayment ? RefundReason.DUPLICATE : RefundReason.OTHER,
+		// SAFETY: the intent's provider is a registered provider; the refunds route narrows it the same way.
+		provider: paymentIntent.provider as Providers,
+		description: paidByAnotherPayment
+			? `Automatic refund: invoice ${invoice.number} was already paid by another payment`
+			: `Automatic refund: invoice ${invoice.number} was void when this payment succeeded`,
+		idempotency_key: automaticRefundIdempotencyKey(paymentIntent.id),
+		metadata: {
+			automatic_refund: true,
+			invoice_id: invoice.id,
+			invoice_status: invoice.status,
+		},
+	});
+	const refund = await internalAdapter.updateRefundStatusIfCurrent(
+		created.id,
+		[RefundStatus.PENDING],
+		{ status: RefundStatus.PROCESSING },
+	);
+	if (!refund) {
+		throw new Error(`Automatic refund ${created.id} could not start`);
+	}
+	const event = await internalAdapter.createEvent({
+		type: EventsEnum.REFUND_CREATED,
+		data: { refund },
+		object_type: "refund",
+		object_id: refund.id,
+		api_version: options.apiVersion,
+		request_id: options.requestId,
+		idempotency_key: generateEventIdempotencyKey(
+			EventsEnum.REFUND_CREATED,
+			refund.id,
+		),
+	});
+	await internalAdapter.createAuditLog({
+		action: AuditAction.CREATE,
+		actor_type: AuditActor.SYSTEM,
+		object_type: "refund",
+		object_id: refund.id,
+		changes: { after: refund },
+		api_version: options.apiVersion,
+		metadata: { request_id: options.requestId },
+	});
+	return { kind: "refunded", invoice, refund, event };
+};
+
+const queueAutomaticRefund = async (
+	context: PaymentContext,
+	refund: RefundResponse,
+	providerAccountId: string,
+) => {
+	if (!context.internalQueues) {
+		throw new Error(
+			`Payment queues are not configured; automatic refund ${refund.id} is not queued`,
+		);
+	}
+	await enqueueRefundInitiation(context.internalQueues, {
+		refund_id: refund.id,
+		provider: refund.provider,
+		provider_account_id: providerAccountId,
+	});
+};
+
+export const runInvoicePaymentEffects = async (
+	context: PaymentContext,
+	outcome: InvoicePaymentOutcome,
+	providerAccountId: string,
+) => {
+	if (!outcome) return;
+	if (outcome.kind === "applied") {
+		if (!outcome.event) return;
+		const paidEvent = outcome.event;
+		await runPostCommitEffects(
+			{ context },
+			{
+				event: paidEvent,
+				scope: "invoice.paid",
+				task: async () => {
+					emitEvent(context, {
+						type: "invoice.paid",
+						data: buildEventData({
+							domain: "invoice",
+							action: "paid",
+							resource: outcome.invoice,
+							apiEvent: getApiEventMeta(paidEvent),
+						}),
+					});
+				},
+			},
+		);
+		return;
+	}
+
+	await queueAutomaticRefund(context, outcome.refund, providerAccountId);
+	await runPostCommitEffects(
+		{ context },
+		{
+			event: outcome.event,
+			scope: "refund.created.automatic",
+			task: async () => {
+				emitEvent(context, {
+					type: "refund.created",
+					data: buildEventData({
+						domain: "refund",
+						action: "created",
+						resource: outcome.refund,
+						apiEvent: getApiEventMeta(outcome.event),
+						related: { paymentIntentId: outcome.refund.payment_intent_id },
+						details: {
+							automatic: true,
+							invoice_id: outcome.invoice.id,
+							invoice_status: outcome.invoice.status,
+						},
+					}),
+				});
+			},
+		},
+	);
+};
+
+export const resumeAutomaticRefund = async (
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	paymentIntentId: string,
+	providerAccountId: string,
+) => {
+	const refund = await internalAdapter.findRefundByIdempotencyKey(
+		automaticRefundIdempotencyKey(paymentIntentId),
+	);
+	if (refund?.status !== RefundStatus.PROCESSING || refund.provider_reference) {
+		return;
+	}
+	await queueAutomaticRefund(context, refund, providerAccountId);
+};
