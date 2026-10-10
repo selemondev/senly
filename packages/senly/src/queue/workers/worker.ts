@@ -1974,6 +1974,21 @@ export const handleInvoiceFinalize = async (
 						),
 					}
 				: null,
+		afterEvent: async ({ result: inv }) =>
+			inv?.status === InvoiceStatus.PAID
+				? internalAdapter.createEvent({
+						type: EventsEnum.INVOICE_PAID,
+						data: { invoice: inv },
+						object_type: "invoice",
+						object_id: data.invoice_id,
+						api_version: apiVersion,
+						request_id: `job:${job.id}`,
+						idempotency_key: generateEventIdempotencyKey(
+							EventsEnum.INVOICE_PAID,
+							data.invoice_id,
+						),
+					})
+				: null,
 	});
 
 	const result = invoiceFinalized.result;
@@ -1991,6 +2006,14 @@ export const handleInvoiceFinalize = async (
 		objectId: data.invoice_id,
 		before: invoice,
 	});
+
+	if (invoiceFinalized.afterEvent) {
+		await runWorkerPostCommitEffects(
+			context,
+			invoiceFinalized.afterEvent,
+			"invoice.paid",
+		);
+	}
 
 	if (
 		result.auto_advance &&
