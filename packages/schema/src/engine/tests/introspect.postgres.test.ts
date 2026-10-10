@@ -25,34 +25,33 @@ const customers = defineTable("customers", customerColumns(), (table) => ({
 	emailUnique: unique("customers_email_unique").on(table.email),
 }));
 
+const subscriptionColumns = (status: Record<string, string>) => ({
+	id: column.id(),
+	customerId: column.uuid("customer_id").notNull(),
+	status: column
+		.enumOf("status", status, { enumName: "subscription_status" })
+		.notNull(),
+	amount: column.decimal("amount", { precision: 12, scale: 2 }).notNull(),
+	quantity: column.integer("quantity").default(1).notNull(),
+	seats: column.bigint("seats"),
+	active: column.boolean("active").default(true).notNull(),
+	metadata: column.json("metadata"),
+	startsOn: column.date("starts_on"),
+	endedAt: column.timestamp("ended_at"),
+});
+
 const subscriptionsWith = (
 	status: Record<string, string>,
 	onDelete: "cascade" | "restrict" = "cascade",
+	parent: "customers" | "accounts" = "customers",
 ) =>
-	defineTable(
-		"subscriptions",
-		{
-			id: column.id(),
-			customerId: column.uuid("customer_id").notNull(),
-			status: column
-				.enumOf("status", status, { enumName: "subscription_status" })
-				.notNull(),
-			amount: column.decimal("amount", { precision: 12, scale: 2 }).notNull(),
-			quantity: column.integer("quantity").default(1).notNull(),
-			seats: column.bigint("seats"),
-			active: column.boolean("active").default(true).notNull(),
-			metadata: column.json("metadata"),
-			startsOn: column.date("starts_on"),
-			endedAt: column.timestamp("ended_at"),
-		},
-		(table) => ({
-			customerIdx: index("subscriptions_customer_idx").on(table.customerId),
-			customerFk: foreignKey("subscriptions_customer_id_fk")
-				.columns(table.customerId)
-				.references((schema) => schema.customers!.id!)
-				.onDelete(onDelete),
-		}),
-	);
+	defineTable("subscriptions", subscriptionColumns(status), (table) => ({
+		customerIdx: index("subscriptions_customer_idx").on(table.customerId),
+		customerFk: foreignKey("subscriptions_customer_id_fk")
+			.columns(table.customerId)
+			.references((schema) => schema[parent]!.id!)
+			.onDelete(onDelete),
+	}));
 
 const subscriptions = subscriptionsWith(SubscriptionStatus);
 
@@ -536,6 +535,187 @@ describe(
 			);
 			expect(action.rows).toEqual([{ action: "r" }]);
 			expect((await plan(false, restricted)).upToDate).toBe(true);
+		});
+
+		describe("a table renamed in the schema but not in the database", () => {
+			const customerId = "00000000-0000-4000-8000-000000000001";
+			const seed = async (): Promise<void> => {
+				await apply(await plan());
+				await db.exec(
+					`insert into "customers" ("id", "email") values ('${customerId}', 'a@example.com'); insert into "subscriptions" ("customer_id", "status", "amount") values ('${customerId}', 'active', 10);`,
+				);
+			};
+			const renamedTo = (emailKey: string) =>
+				buildSchema({
+					tables: {
+						accounts: defineTable("accounts", customerColumns(), (table) => ({
+							emailUnique: unique(emailKey).on(table.email),
+						})),
+						subscriptions: subscriptionsWith(
+							SubscriptionStatus,
+							"cascade",
+							"accounts",
+						),
+						invoices: defineTable(
+							"invoices",
+							{
+								id: column.id(),
+								accountId: column.uuid("account_id").notNull(),
+							},
+							(table) => ({
+								accountFk: foreignKey("invoices_account_id_fk")
+									.columns(table.accountId)
+									.references((schema) => schema.accounts!.id!),
+							}),
+						),
+						ledgerEntries,
+					},
+				});
+			const keyTarget = async (): Promise<unknown[]> =>
+				(
+					await db.query(
+						"select confrelid::regclass::text as target from pg_constraint where conname = 'subscriptions_customer_id_fk'",
+					)
+				).rows;
+			const subscriptionRows = async (): Promise<unknown[]> =>
+				(await db.query(`select "customer_id" from "subscriptions"`)).rows;
+
+			it("refuses the new table when an index name it needs is held by a table it leaves in place", async () => {
+				await seed();
+				const renamed = renamedTo("customers_email_unique");
+
+				const accepted = await plan(true, renamed);
+				await apply(accepted);
+				const refusals = [
+					{
+						table: "accounts",
+						reason: expect.stringContaining(
+							`"customers_email_unique" already names an index on "customers"`,
+						),
+					},
+					{
+						table: "subscriptions",
+						reason: expect.stringContaining(
+							`Foreign key "subscriptions_customer_id_fk" references "customers" in the database and "accounts" in the schema`,
+						),
+					},
+					{
+						table: "invoices",
+						reason: expect.stringContaining(
+							`Foreign key "invoices_account_id_fk" references "accounts", which cannot be created yet`,
+						),
+					},
+				];
+				expect(accepted.refusals).toEqual(refusals);
+				expect((await plan(false, renamed)).refusals).toEqual(refusals);
+				// Neither the held table nor anything keyed to it is planned.
+				expect(accepted.statements).toEqual([]);
+				expect(await keyTarget()).toEqual([{ target: "customers" }]);
+				expect(await subscriptionRows()).toEqual([{ customer_id: customerId }]);
+			});
+
+			it("creates the new table but keeps an existing foreign key pointing at the old one", async () => {
+				await seed();
+				const renamed = renamedTo("accounts_email_unique");
+
+				const accepted = await plan(true, renamed);
+				await apply(accepted);
+				expect(accepted.refusals).toEqual([
+					{
+						table: "subscriptions",
+						reason: expect.stringContaining(
+							`"accounts" would be created empty, so the stored "customer_id" values would point at rows that do not exist.`,
+						),
+					},
+				]);
+				expect(
+					accepted.statements.filter(
+						(entry) => entry.table === "subscriptions",
+					),
+				).toEqual([]);
+				expect(await keyTarget()).toEqual([{ target: "customers" }]);
+				expect(await subscriptionRows()).toEqual([{ customer_id: customerId }]);
+				// The new table's own key is planned once the table exists.
+				expect(
+					accepted.statements.some((entry) =>
+						entry.sql.includes(`add constraint "invoices_account_id_fk"`),
+					),
+				).toBe(true);
+			});
+		});
+
+		it("refuses an index on an existing table whose name another table holds", async () => {
+			await apply(await plan());
+			await db.exec(
+				`create table "app_notes" ("id" integer primary key, "status" text); create index "subscriptions_status_idx" on "app_notes" ("status");`,
+			);
+			const indexed = buildSchema({
+				tables: {
+					customers,
+					subscriptions: defineTable(
+						"subscriptions",
+						subscriptionColumns(SubscriptionStatus),
+						(table) => ({
+							customerIdx: index("subscriptions_customer_idx").on(
+								table.customerId,
+							),
+							statusIdx: index("subscriptions_status_idx").on(table.status),
+							customerFk: foreignKey("subscriptions_customer_id_fk")
+								.columns(table.customerId)
+								.references((schema) => schema.customers!.id!)
+								.onDelete("cascade"),
+						}),
+					),
+					ledgerEntries,
+				},
+			});
+
+			const migration = await plan(true, indexed);
+			await apply(migration);
+			expect(migration.statements).toEqual([]);
+			expect(migration.refusals).toEqual([
+				{
+					table: "subscriptions",
+					reason: expect.stringContaining(
+						`"subscriptions_status_idx" already names an index on "app_notes"`,
+					),
+				},
+			]);
+		});
+
+		it("adds a foreign key from a new column to a new table", async () => {
+			await apply(await plan());
+			const planned = buildSchema({
+				tables: {
+					customers,
+					plans: defineTable("plans", { id: column.id() }),
+					subscriptions: defineTable(
+						"subscriptions",
+						{
+							...subscriptionColumns(SubscriptionStatus),
+							planId: column.bigint("plan_id"),
+						},
+						(table) => ({
+							customerIdx: index("subscriptions_customer_idx").on(
+								table.customerId,
+							),
+							customerFk: foreignKey("subscriptions_customer_id_fk")
+								.columns(table.customerId)
+								.references((schema) => schema.customers!.id!)
+								.onDelete("cascade"),
+							planFk: foreignKey("subscriptions_plan_id_fk")
+								.columns(table.planId)
+								.references((schema) => schema.plans!.id!),
+						}),
+					),
+					ledgerEntries,
+				},
+			});
+
+			const migration = await plan(false, planned);
+			expect(migration.refusals).toEqual([]);
+			await apply(migration);
+			expect((await plan(false, planned)).upToDate).toBe(true);
 		});
 
 		it("reads the catalog one query at a time", async () => {

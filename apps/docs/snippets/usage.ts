@@ -15,7 +15,7 @@ export async function setupApiBilling(productId: string) {
 		type: "METERED",
 		pricing_model: "PER_UNIT",
 		usage_aggregation: "COUNT",
-		unit_amount: 5, // KES 0.05 per call, in cents
+		unit_amount: 5,
 		billing_interval: "MONTH",
 		billing_interval_count: 1,
 	});
@@ -34,7 +34,6 @@ export async function onApiRequest(
 	});
 }
 
-// Usage page: 48,210 calls x KES 0.05 = KES 2,410.50 on the next invoice
 export async function usageSoFar(meterId: string, customerId: string) {
 	const now = new Date();
 	const usage = await billing.meters.usage({

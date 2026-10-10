@@ -4,7 +4,7 @@ import {
 	mysqlEnumDomainChecks,
 	renderColumnType,
 } from "../generators/mysql-emulation.js";
-import type { IndexStatement } from "../generators/sql.js";
+import type { IndexStatement, NamedStatement } from "../generators/sql.js";
 import {
 	renderColumn,
 	renderDefault,
@@ -227,6 +227,27 @@ const diffEnumLabels = (
 	});
 };
 
+type ObjectKind =
+	| "table"
+	| "index"
+	| "foreign key"
+	| "check constraint"
+	| "trigger";
+
+/** Object names a database keeps unique across tables, as the refusal states the rule; kinds under one rule share a namespace. */
+const SHARED_NAMES: Record<Dialect, Partial<Record<ObjectKind, string>>> = {
+	postgres: {
+		table: "PostgreSQL table and index names are unique per schema",
+		index: "PostgreSQL table and index names are unique per schema",
+	},
+	// MySQL index names are per table.
+	mysql: {
+		"foreign key": "MySQL foreign key names are unique per database",
+		"check constraint": "MySQL check constraint names are unique per database",
+		trigger: "MySQL trigger names are unique per database",
+	},
+};
+
 /** Plans the DDL that brings `live` to the compiled schema; destructive changes become refusals unless accepted. */
 export const diffSchema = (input: DiffSchemaInput): MigrationPlan => {
 	const { dialect, acceptDataLoss = false } = input;
@@ -242,6 +263,71 @@ export const diffSchema = (input: DiffSchemaInput): MigrationPlan => {
 	const liveTriggers = new Set(
 		input.live.tables.flatMap((table) => table.triggers),
 	);
+	const declared = new Set(
+		schema.tables.map((table) => truncateIdentifier(table.name)),
+	);
+	const sharedNames = new Map<
+		string,
+		Map<string, { table: string; kind: ObjectKind }>
+	>();
+	const remember = (kind: ObjectKind, name: string, table: string): void => {
+		const rule = SHARED_NAMES[dialect][kind];
+		if (!rule) return;
+		const names = sharedNames.get(rule) ?? new Map();
+		names.set(name, { table, kind });
+		sharedNames.set(rule, names);
+	};
+	for (const table of input.live.tables) {
+		remember("table", table.name, table.name);
+		for (const index of table.indexes) {
+			remember("index", index.name, table.name);
+		}
+		for (const constraint of table.constraints) {
+			if (constraint.kind === "foreign-key") {
+				remember("foreign key", constraint.name, table.name);
+			}
+			if (constraint.kind === "check") {
+				remember("check constraint", constraint.name, table.name);
+			}
+		}
+		for (const trigger of table.triggers) {
+			remember("trigger", trigger, table.name);
+		}
+	}
+	// DDL reusing a name another table holds fails in the database. Refusing names both objects; renaming or dropping
+	// the other one here could break whatever still relies on it, and a clash on a new table usually means a rename
+	// the database has not seen.
+	const clash = (
+		kind: ObjectKind,
+		name: string,
+		table: string,
+	): MigrationRefusal | undefined => {
+		const rule = SHARED_NAMES[dialect][kind];
+		const holder = rule ? sharedNames.get(rule)?.get(name) : undefined;
+		if (
+			!rule ||
+			!holder ||
+			(holder.kind !== "table" && holder.table === table)
+		) {
+			return undefined;
+		}
+		const owner =
+			holder.kind === "table"
+				? "a table"
+				: `${holder.kind === "index" ? "an" : "a"} ${holder.kind} on "${holder.table}"`;
+		const fix =
+			holder.kind === "table"
+				? `Rename the ${kind} in the schema.`
+				: !liveTables.has(table) &&
+					  kind !== "table" &&
+					  !declared.has(holder.table)
+					? `If this table replaces "${holder.table}", rename "${holder.table}" in the database instead; otherwise rename the ${kind} in the schema.`
+					: `Rename the ${kind} in the schema, or rename or drop the one in the database.`;
+		return {
+			table,
+			reason: `The ${kind} "${name}" cannot be created: "${name}" already names ${owner}, and ${rule}. ${fix}`,
+		};
+	};
 
 	const enums: PlannedStatement[] = [];
 	const statements: PlannedStatement[] = [];
@@ -279,17 +365,65 @@ export const diffSchema = (input: DiffSchemaInput): MigrationPlan => {
 		for (const sql of added) enums.push({ sql, table, kind: "alter" });
 	}
 
-	for (const table of schema.tables) {
+	const tables = schema.tables.map((table) => {
 		const name = truncateIdentifier(table.name);
+		return {
+			table,
+			name,
+			rendered: renderTableSQL(dialect, table),
+			live: liveTables.get(name),
+		};
+	});
+	// A new table is created whole or not at all, so one clash holds all of it and every key pointing at it.
+	const heldTables = new Map<string, MigrationRefusal[]>();
+	for (const { name, rendered, live } of tables) {
+		if (live) continue;
+		const named: [ObjectKind, readonly NamedStatement[]][] = [
+			["index", rendered.indexes],
+			["check constraint", rendered.checks],
+			["foreign key", rendered.foreignKeys],
+			["trigger", rendered.triggers],
+		];
+		const clashes = [
+			clash("table", name, name),
+			...named.flatMap(([kind, entries]) =>
+				entries.map((entry) => clash(kind, entry.name, name)),
+			),
+		].filter((entry) => entry !== undefined);
+		if (clashes.length > 0) heldTables.set(name, clashes);
+	}
+	// A new table keyed to a held one would start without that key, open to rows that reference nothing.
+	for (let grew = true; grew;) {
+		grew = false;
+		for (const { table, name, live } of tables) {
+			if (live || heldTables.has(name)) continue;
+			const key = table.foreignKeys.find((foreignKey) =>
+				heldTables.has(truncateIdentifier(foreignKey.references.table)),
+			);
+			if (!key) continue;
+			heldTables.set(name, [
+				{
+					table: name,
+					reason: `Foreign key "${truncateIdentifier(key.name)}" references "${truncateIdentifier(key.references.table)}", which cannot be created yet, so this table waits for it.`,
+				},
+			]);
+			grew = true;
+		}
+	}
+
+	for (const { table, name, rendered, live } of tables) {
 		const quotedTable = quoteIdentifier(dialect, name);
-		const rendered = renderTableSQL(dialect, table);
 		const guard = renderMutationGuard(dialect, table);
-		const live = liveTables.get(name);
 		const planned =
 			(kind: PlannedStatement["kind"]) =>
 			(sql: string): PlannedStatement => ({ sql, table: name, kind });
 
 		if (!live) {
+			const reasons = heldTables.get(name);
+			if (reasons) {
+				refusals.push(...reasons);
+				continue;
+			}
 			statements.push(
 				...[
 					rendered.create,
@@ -309,6 +443,26 @@ export const diffSchema = (input: DiffSchemaInput): MigrationPlan => {
 			continue;
 		}
 
+		// Keys this table cannot get yet, with the MySQL triggers that carry their actions.
+		const heldKeys = new Set<string>();
+		const heldTriggers = new Set<string>();
+		const hold = (foreignKey: ForeignKeyIR, entry: NamedStatement): void => {
+			heldKeys.add(entry.name);
+			if (dialect !== "mysql") return;
+			for (const operation of ["delete", "update"] as const) {
+				heldTriggers.add(
+					truncateIdentifier(
+						mysqlForeignKeyTriggerName(table.name, foreignKey.name, operation),
+					),
+				);
+			}
+		};
+		for (const [position, foreignKey] of table.foreignKeys.entries()) {
+			const entry = rendered.foreignKeys[position];
+			const target = truncateIdentifier(foreignKey.references.table);
+			if (entry && heldTables.has(target)) hold(foreignKey, entry);
+		}
+
 		const changes = diffColumns(dialect, table, live, acceptDataLoss);
 		// DDL naming a refused column would fail without it, so it waits with the column.
 		const held = [...changes.refused].map((column) =>
@@ -317,22 +471,49 @@ export const diffSchema = (input: DiffSchemaInput): MigrationPlan => {
 		const ready = (sql: string): boolean =>
 			!held.some((column) => sql.includes(column));
 
+		const liveColumns = new Set(live.columns.map((column) => column.name));
 		// Foreign key names are author-chosen and survive a change of columns, target or actions, so the shape decides.
 		const replacedKeys = new Set<string>();
 		const replacedTriggers = new Set<string>();
 		for (const [position, foreignKey] of table.foreignKeys.entries()) {
 			const entry = rendered.foreignKeys[position];
+			if (!entry || !ready(entry.sql)) continue;
 			const current = live.constraints.find(
-				(constraint) => constraint.name === entry?.name,
+				(constraint) => constraint.name === entry.name,
 			)?.foreignKey;
-			if (
-				!entry ||
-				!current ||
-				!ready(entry.sql) ||
-				sameForeignKey(dialect, foreignKey, current)
-			) {
+			const target = truncateIdentifier(foreignKey.references.table);
+			// A table this plan creates starts empty, so stored values would reference nothing and both databases reject
+			// the key, after any old one is dropped. The plan can't see rows, so columns that may hold values refuse it.
+			const stored = foreignKey.columns.every((reference) => {
+				if (liveColumns.has(truncateIdentifier(reference.name))) return true;
+				const column = Object.values(table.columns).find(
+					(entry) => entry.name === reference.name,
+				);
+				return column !== undefined && hasDefault(column);
+			});
+			if (!liveTables.has(target) && stored) {
+				const columns = foreignKey.columns
+					.map((reference) => `"${truncateIdentifier(reference.name)}"`)
+					.join(", ");
+				refusals.push({
+					table: name,
+					reason: current
+						? `Foreign key "${entry.name}" references "${current.referencedTable}" in the database and "${target}" in the schema, and "${target}" would be created empty, so the stored ${columns} values would point at rows that do not exist. If "${target}" replaces "${current.referencedTable}", rename "${current.referencedTable}" to "${target}" in the database first.`
+						: `Foreign key "${entry.name}" would reference "${target}", which this migration creates empty, so the stored ${columns} values would point at rows that do not exist. Migrate "${target}" without this key and fill it first.`,
+				});
+				hold(foreignKey, entry);
 				continue;
 			}
+			if (heldKeys.has(entry.name)) continue;
+			if (!current) {
+				const refusal = clash("foreign key", entry.name, name);
+				if (refusal) {
+					refusals.push(refusal);
+					hold(foreignKey, entry);
+				}
+				continue;
+			}
+			if (sameForeignKey(dialect, foreignKey, current)) continue;
 			replacedKeys.add(entry.name);
 			if (dialect === "mysql") {
 				for (const operation of ["delete", "update"] as const) {
@@ -408,7 +589,6 @@ export const diffSchema = (input: DiffSchemaInput): MigrationPlan => {
 		statements.push(...changes.statements);
 		refusals.push(...changes.refusals);
 
-		const liveColumns = new Set(live.columns.map((column) => column.name));
 		const liveConstraints = new Set(
 			live.constraints.map((entry) => entry.name),
 		);
@@ -424,6 +604,11 @@ export const diffSchema = (input: DiffSchemaInput): MigrationPlan => {
 			const present =
 				liveConstraints.has(check.name) && !staleChecks.has(check.name);
 			if (present || !ready(check.sql)) continue;
+			const refusal = clash("check constraint", check.name, name);
+			if (refusal) {
+				refusals.push(refusal);
+				continue;
+			}
 			statements.push(
 				planned("alter")(`alter table ${quotedTable} add ${check.sql};`),
 			);
@@ -451,6 +636,11 @@ export const diffSchema = (input: DiffSchemaInput): MigrationPlan => {
 						index.columns[0] === columnName,
 				);
 			if (present) continue;
+			const refusal = clash("index", constraint, name);
+			if (refusal) {
+				refusals.push(refusal);
+				continue;
+			}
 			const quotedName = quoteIdentifier(dialect, constraint);
 			const quotedColumn = quoteIdentifier(dialect, columnName);
 			statements.push(
@@ -466,7 +656,9 @@ export const diffSchema = (input: DiffSchemaInput): MigrationPlan => {
 			if (!ready(index.sql)) continue;
 			const current = live.indexes.find((entry) => entry.name === index.name);
 			if (!current) {
-				statements.push(planned("add-index")(index.sql));
+				const refusal = clash("index", index.name, name);
+				if (refusal) refusals.push(refusal);
+				else statements.push(planned("add-index")(index.sql));
 				continue;
 			}
 			if (!index.columns || sameKey(current, index)) continue;
@@ -539,6 +731,7 @@ export const diffSchema = (input: DiffSchemaInput): MigrationPlan => {
 					(entry) =>
 						(!liveConstraints.has(entry.name) ||
 							replacedKeys.has(entry.name)) &&
+						!heldKeys.has(entry.name) &&
 						ready(entry.sql),
 				)
 				.map((entry) => planned("alter")(entry.sql)),
@@ -549,6 +742,7 @@ export const diffSchema = (input: DiffSchemaInput): MigrationPlan => {
 					(entry) =>
 						(!liveTriggers.has(entry.name) ||
 							replacedTriggers.has(entry.name)) &&
+						!heldTriggers.has(entry.name) &&
 						ready(entry.sql),
 				)
 				.map((entry) => planned("alter")(entry.sql)),
