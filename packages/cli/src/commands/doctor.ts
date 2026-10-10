@@ -15,6 +15,7 @@ import { type Database, openDatabase } from "./database";
 import { detectRedis } from "./init/detect-stack";
 import { readDependencies } from "./init/plan";
 import { REDIS_LABELS, type RedisId } from "./init/stack";
+import { countChanges } from "./migration";
 
 export type CheckStatus = "pass" | "warn" | "fail";
 
@@ -278,7 +279,7 @@ const checkDatabase = async (
 			dialect: database.dialect,
 		});
 		if (plan.upToDate) return [reached, pass("schema", "Schema is up to date")];
-		const pending = plan.statements.length;
+		const pending = countChanges(plan);
 		const held = plan.refusals.length;
 		const parts = [
 			pending > 0 ? `${pending} change${pending === 1 ? "" : "s"} pending` : "",

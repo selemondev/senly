@@ -112,9 +112,38 @@ describe("migrate", () => {
 		const text = stdout.join("");
 		expect(text).toMatch(/changes across 2 tables/);
 		expect(text).toContain('create table "customers"');
+		expect(text).toContain("Record Senly's tables in senly_tables");
 		expect(text).toContain("Dry run: nothing was changed.");
 		expect(await tables()).toEqual([]);
 		expect(await readdir(cwd)).toEqual([]);
+	}, 60_000);
+
+	it("records Senly's tables as one change in a database migrated before the record existed", async () => {
+		expect(await run("migrate", "--yes")).toBe(0);
+		await withDb((db) => db.exec(`drop table "senly_tables";`));
+
+		expect(await run("migrate", "--dry-run")).toBe(0);
+		const text = stdout.join("");
+		expect(text).toMatch(/\b1 change\b(?! across)/);
+		expect(text).toContain("Record Senly's tables in senly_tables");
+		expect(text).not.toContain('create table "customers"');
+
+		expect(await run("migrate", "--yes", "--json")).toBe(0);
+		expect(data$()).toMatchObject({ upToDate: false, applied: 1 });
+		const owners = await withDb(
+			async (db) =>
+				(
+					await db.query<{ table_name: string; owner: string }>(
+						`select table_name, owner from "senly_tables" order by table_name`,
+					)
+				).rows,
+		);
+		expect(owners).toEqual([
+			{ table_name: "customers", owner: "app" },
+			{ table_name: "ledger_entries", owner: "app" },
+		]);
+		expect(await run("migrate", "--json")).toBe(0);
+		expect(data$().upToDate).toBe(true);
 	}, 60_000);
 
 	it("refuses without --yes when there's no terminal to ask in", async () => {
@@ -235,7 +264,29 @@ describe("migrate", () => {
 		}
 		expect(await run("migrate", "--yes")).toBe(3);
 		expect(stdout.join("")).toContain(why);
-		expect(await tables()).toEqual(["clients", "ledger_entries"]);
+		expect(await tables()).toEqual([
+			"clients",
+			"ledger_entries",
+			"senly_tables",
+		]);
+	}, 60_000);
+
+	it("blocks a table the schema renamed from one Senly recorded, even with a column change", async () => {
+		expect(await run("migrate", "--yes")).toBe(0);
+		vi.stubEnv("SENLY_FIXTURE_RENAMED", "1");
+		const why = `clients: "customers" in the database belongs to the application, which no longer declares it and would get "clients" created empty, so this looks like a rename. Rename the table by hand with ALTER TABLE "customers" RENAME TO "clients"; or, if nothing uses "customers", drop it by hand.`;
+
+		for (const flags of [[], ["--accept-data-loss"]]) {
+			expect(await run("migrate", "--yes", "--json", ...flags)).toBe(3);
+			const { error } = json();
+			expect(error?.code).toBe("MIGRATION_BLOCKED");
+			expect(error?.why).toBe(why);
+		}
+		expect(await tables()).toEqual([
+			"customers",
+			"ledger_entries",
+			"senly_tables",
+		]);
 	}, 60_000);
 
 	it("prints Better Auth's own migrate command when the plugin is configured", async () => {
