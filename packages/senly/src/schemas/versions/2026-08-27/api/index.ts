@@ -376,6 +376,7 @@ export {
 } from "./product.schema";
 export {
 	computeRefundableAmount,
+	REFUND_CONSUMING_STATUSES,
 	type RefundCancelRequest,
 	type RefundCreateRequest,
 	type RefundListRequest,

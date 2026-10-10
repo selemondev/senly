@@ -1,0 +1,413 @@
+import { randomUUID } from "node:crypto";
+
+import { ApiError, EndpointError } from "@senly/errors";
+import {
+	Currency,
+	PaymentIntentStatus,
+	PaymentProviders,
+	RefundStatus,
+} from "@senly/shared";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	test,
+	vi,
+} from "vitest";
+
+import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import { createRefund, processRefund } from "@/core/api/routes/refunds/index";
+import { stripPrefix } from "@/core/db/utils";
+import { paymentRegistry } from "@/core/payments/registry";
+import { handleRefundInitiation } from "@/core/queue/workers/worker";
+import type { PaymentContext } from "@/core/types/context";
+import type { RateLimiters } from "@/core/types/redis";
+import type { TestDatabase } from "@/test-support/pg-harness";
+import {
+	createTestDatabase,
+	integrationUnavailableReason,
+} from "@/test-support/pg-harness";
+
+const skip = integrationUnavailableReason();
+const passthrough = createPaymentMiddleware(async () => ({}));
+const rateLimiters = {
+	read: passthrough,
+	create: passthrough,
+	update: passthrough,
+	delete: passthrough,
+} as unknown as RateLimiters;
+
+type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+type RefundBody = { id: string; amount: number; status: string };
+
+const expectApiError = async (operation: () => Promise<unknown>) => {
+	try {
+		await operation();
+	} catch (error) {
+		const cause = error instanceof EndpointError ? error.cause : error;
+		expect(cause).toBeInstanceOf(ApiError);
+		return cause as ApiError;
+	}
+	throw new Error("Expected ApiError");
+};
+
+describe.skipIf(skip !== null)(
+	"refunds (real PostgreSQL)",
+	{ timeout: 60_000 },
+	() => {
+		let kit: TestDatabase;
+		let context: PaymentContext;
+		const enqueuedJobs: Array<{ name: string; data: unknown }> = [];
+
+		beforeAll(async () => {
+			kit = await createTestDatabase();
+			context = {
+				options: { version: "2026-08-27" },
+				version: "2026-08-27",
+				appName: "test",
+				baseURL: "https://merchant.example.com",
+				tunnelURL: "",
+				adapter: kit.adapter,
+				internalAdapter: kit.internalAdapter,
+				internalQueues: {
+					payment: {
+						add: async (name: string, data: unknown) => {
+							enqueuedJobs.push({ name, data });
+							return { id: name };
+						},
+					},
+				},
+				runtimeEvents: { emit: <T>(value: T) => value },
+				requestId: "refunds-test",
+				plugins: [],
+				pluginEvents: {},
+				logger: {
+					debug: () => {},
+					info: () => {},
+					warn: () => {},
+					error: () => {},
+				},
+			} as unknown as PaymentContext;
+		}, 120_000);
+
+		afterAll(async () => {
+			await kit?.teardown();
+		});
+
+		beforeEach(async () => {
+			await kit.reset();
+			enqueuedJobs.length = 0;
+		});
+
+		afterEach(() => {
+			vi.restoreAllMocks();
+		});
+
+		const create = async (
+			body: Record<string, unknown>,
+			key = randomUUID(),
+		): Promise<{ status: number; body: RefundBody }> => {
+			const response = (await (createRefund(rateLimiters) as DirectEndpoint)({
+				body,
+				context,
+				request: new Request("https://merchant.example.com", {
+					method: "POST",
+					headers: { "idempotency-key": key },
+				}),
+				asResponse: true,
+			})) as Response;
+			return {
+				status: response.status,
+				body: (await response.json()) as RefundBody,
+			};
+		};
+
+		const process = async (refundId: string): Promise<RefundBody> => {
+			const response = (await (processRefund(rateLimiters) as DirectEndpoint)({
+				body: {},
+				params: { id: refundId },
+				context,
+				request: new Request("https://merchant.example.com", {
+					method: "POST",
+				}),
+				asResponse: true,
+			})) as Response;
+			return (await response.json()) as RefundBody;
+		};
+
+		const seedSucceededIntent = async (amount: number) => {
+			const customer = await kit.internalAdapter.createCustomer({
+				email: `refund-${randomUUID()}@example.com`,
+				first_name: "Akinyi",
+				phone_number: "+254700000001",
+			});
+			const intent = await kit.internalAdapter.createPaymentIntent({
+				amount,
+				currency: Currency.KES,
+				phone_number: "+254700000001",
+				customer_id: customer.id,
+				provider: PaymentProviders.DARAJA,
+			});
+			const succeeded =
+				await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
+					intent.id,
+					[PaymentIntentStatus.REQUIRES_CONFIRMATION],
+					{
+						status: PaymentIntentStatus.SUCCEEDED,
+						provider_transaction_id: `MPESA_${randomUUID().slice(0, 8)}`,
+						completed_at: new Date(),
+					},
+				);
+			expect(succeeded).toBeTruthy();
+			return { customer, intent };
+		};
+
+		const insertRefund = async (args: {
+			intentId: string;
+			customerId: string;
+			amount: number;
+			status: RefundStatus;
+		}): Promise<string> => {
+			const id = randomUUID();
+			await kit.pool.query(
+				`insert into refunds
+			   (id, payment_intent_id, customer_id, amount, status, succeeded_at, failed_at, updated_at)
+			 values ($1, $2, $3, $4, $5, $6, $7, now())`,
+				[
+					id,
+					stripPrefix(args.intentId),
+					stripPrefix(args.customerId),
+					args.amount,
+					args.status,
+					args.status === RefundStatus.SUCCEEDED ? new Date() : null,
+					args.status === RefundStatus.FAILED ? new Date() : null,
+				],
+			);
+			return id;
+		};
+
+		const consumingSum = async (intentId: string): Promise<number> => {
+			const { rows } = await kit.pool.query<{ total: string | null }>(
+				`select sum(amount)::text as total from refunds
+			 where payment_intent_id = $1 and status in ('SUCCEEDED', 'PENDING', 'PROCESSING')`,
+				[stripPrefix(intentId)],
+			);
+			return Number(rows[0]?.total ?? 0);
+		};
+
+		const settleRefund = async (refundId: string, status: RefundStatus) => {
+			const moved = await kit.internalAdapter.updateRefundStatusIfCurrent(
+				refundId,
+				[RefundStatus.PROCESSING],
+				status === RefundStatus.SUCCEEDED
+					? { status, succeeded_at: new Date() }
+					: {
+							status,
+							failed_at: new Date(),
+							failure_reason: "reversal failed",
+						},
+			);
+			expect(moved?.status).toBe(status);
+		};
+
+		const stubReverse = () => {
+			const reverse = vi.fn(async (_input: { amount: number }) => ({
+				accepted: true,
+				originatorConversationId: `oc_${randomUUID()}`,
+				conversationId: `c_${randomUUID()}`,
+				raw: {},
+			}));
+			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
+				reverse,
+			} as never);
+			return reverse;
+		};
+
+		const initiate = (refundId: string) =>
+			handleRefundInitiation(
+				{
+					refund_id: refundId,
+					provider: PaymentProviders.DARAJA,
+					provider_account_id: "600000",
+				},
+				context,
+				kit.internalAdapter,
+				kit.adapter,
+				"2026-08-27" as never,
+				{
+					darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
+				} as never,
+			);
+
+		test("retrying a FAILED refund after a replacement refund succeeded is refused", async () => {
+			const { intent } = await seedSucceededIntent(1_000);
+
+			const first = await create({
+				payment_intent_id: intent.id,
+				amount: 1_000,
+			});
+			expect(first.status).toBe(201);
+			await process(first.body.id);
+			await settleRefund(first.body.id, RefundStatus.FAILED);
+
+			const replacement = await create({
+				payment_intent_id: intent.id,
+				amount: 1_000,
+			});
+			expect(replacement.status).toBe(201);
+			await process(replacement.body.id);
+			await settleRefund(replacement.body.id, RefundStatus.SUCCEEDED);
+			const jobsBeforeRetry = enqueuedJobs.length;
+
+			const error = await expectApiError(() => process(first.body.id));
+			expect(error.errorCode).toBe("REFUND_AMOUNT_EXCEEDS_PAYMENT");
+			expect(Number(error.statusCode)).toBe(409);
+
+			expect(await consumingSum(intent.id)).toBe(1_000);
+			expect(enqueuedJobs.length).toBe(jobsBeforeRetry);
+			const retried = await kit.internalAdapter.findRefundById(first.body.id);
+			expect(retried?.status).toBe(RefundStatus.FAILED);
+		});
+
+		test("retrying a FAILED refund that still fits the balance processes it", async () => {
+			const { intent } = await seedSucceededIntent(1_000);
+			const first = await create({ payment_intent_id: intent.id, amount: 600 });
+			await process(first.body.id);
+			await settleRefund(first.body.id, RefundStatus.FAILED);
+
+			const retried = await process(first.body.id);
+			expect(retried.status).toBe(RefundStatus.PROCESSING);
+		});
+
+		test("the reversal worker refuses a refund that no longer fits the balance", async () => {
+			const { intent, customer } = await seedSucceededIntent(1_000);
+			await insertRefund({
+				intentId: intent.id,
+				customerId: customer.id,
+				amount: 1_000,
+				status: RefundStatus.SUCCEEDED,
+			});
+			const stale = await insertRefund({
+				intentId: intent.id,
+				customerId: customer.id,
+				amount: 1_000,
+				status: RefundStatus.PROCESSING,
+			});
+			const reverse = stubReverse();
+
+			await initiate(stale);
+
+			expect(reverse).not.toHaveBeenCalled();
+			const refund = await kit.internalAdapter.findRefundById(stale);
+			expect(refund?.status).toBe(RefundStatus.FAILED);
+		});
+
+		test("partial refunds that are not whole shillings are rejected", async () => {
+			const { intent } = await seedSucceededIntent(1_000);
+
+			const error = await expectApiError(() =>
+				create({ payment_intent_id: intent.id, amount: 334 }),
+			);
+			expect(error.errorCode).toBe("REFUND_AMOUNT_NOT_WHOLE_SHILLINGS");
+			expect(Number(error.statusCode)).toBe(400);
+			expect(await consumingSum(intent.id)).toBe(0);
+		});
+
+		test("a final refund may take a sub-shilling remaining balance", async () => {
+			const { intent } = await seedSucceededIntent(1_050);
+
+			const partial = await create({
+				payment_intent_id: intent.id,
+				amount: 500,
+			});
+			expect(partial.status).toBe(201);
+			await process(partial.body.id);
+			await settleRefund(partial.body.id, RefundStatus.SUCCEEDED);
+
+			const remainder = await create({ payment_intent_id: intent.id });
+			expect(remainder.status).toBe(201);
+			expect(remainder.body.amount).toBe(550);
+		});
+
+		test("reversals never send more shillings than were collected", async () => {
+			const { intent, customer } = await seedSucceededIntent(1_000);
+			for (const amount of [334, 333]) {
+				await insertRefund({
+					intentId: intent.id,
+					customerId: customer.id,
+					amount,
+					status: RefundStatus.SUCCEEDED,
+				});
+			}
+			const last = await insertRefund({
+				intentId: intent.id,
+				customerId: customer.id,
+				amount: 333,
+				status: RefundStatus.PROCESSING,
+			});
+			const reverse = stubReverse();
+
+			await initiate(last);
+
+			expect(reverse).toHaveBeenCalledTimes(1);
+			const sent = reverse.mock.calls[0]![0].amount;
+			expect(sent % 100).toBe(0);
+			expect(sent).toBe(200);
+		});
+
+		test("a sub-shilling final refund reverses the whole shillings the customer paid", async () => {
+			const { intent, customer } = await seedSucceededIntent(1_050);
+			await insertRefund({
+				intentId: intent.id,
+				customerId: customer.id,
+				amount: 500,
+				status: RefundStatus.SUCCEEDED,
+			});
+			const last = await insertRefund({
+				intentId: intent.id,
+				customerId: customer.id,
+				amount: 550,
+				status: RefundStatus.PROCESSING,
+			});
+			const reverse = stubReverse();
+
+			await initiate(last);
+
+			expect(reverse.mock.calls[0]![0].amount).toBe(600);
+		});
+
+		test("replaying a completed full refund with the same idempotency key returns the original refund", async () => {
+			const { intent } = await seedSucceededIntent(2_000);
+			const key = randomUUID();
+
+			const original = await create({ payment_intent_id: intent.id }, key);
+			expect(original.status).toBe(201);
+
+			const replay = await create({ payment_intent_id: intent.id }, key);
+			expect(replay.status).toBe(201);
+			expect(replay.body.id).toBe(original.body.id);
+			expect(await consumingSum(intent.id)).toBe(2_000);
+		});
+
+		test("the refundable balance counts every prior refund, past 100", async () => {
+			const { intent, customer } = await seedSucceededIntent(10_100);
+			for (let index = 0; index < 101; index += 1) {
+				await insertRefund({
+					intentId: intent.id,
+					customerId: customer.id,
+					amount: 100,
+					status: RefundStatus.SUCCEEDED,
+				});
+			}
+
+			const error = await expectApiError(() =>
+				create({ payment_intent_id: intent.id, amount: 100 }),
+			);
+			expect(error.errorCode).toBe("REFUND_AMOUNT_EXCEEDS_PAYMENT");
+			expect(await consumingSum(intent.id)).toBe(10_100);
+		});
+	},
+);

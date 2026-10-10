@@ -1,6 +1,9 @@
 import * as z from "zod";
 
-import { shillingsToMinorUnits } from "@/core/payments/money-scale";
+import {
+	isWholeShillingAmount,
+	shillingsToMinorUnits,
+} from "@/core/payments/money-scale";
 
 import type {
 	C2BCallbackBody,
@@ -131,7 +134,10 @@ export const transactionStatusQueryRequestSchema = z.object({
 
 export const reversalRequestSchema = z.object({
 	transaction_id: trimmedString(),
-	amount: z.number().min(0),
+	amount: z
+		.number()
+		.positive()
+		.refine(isWholeShillingAmount, "Reversal amount must be whole shillings"),
 	receiver_party: optionalTrimmedString(),
 	remarks: optionalTrimmedString(),
 	occasion: optionalTrimmedString(),
