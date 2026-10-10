@@ -1256,7 +1256,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	/** Null when the status no longer allows the cancel; `proration_credit` names the invoice a prorated cancel reduced, or is null. */
 	cancelSubscription(
 		subscription_id: string,
-		data?: SubscriptionCancelRequest,
+		data?: SubscriptionCancelRequest & { keep_unplaced_credit?: boolean },
 	): Promise<SubscriptionCancelResponse | null>;
 	/** Null when the row is no longer ACTIVE; the caller applies the pause behaviour to invoices. */
 	pauseSubscription(
