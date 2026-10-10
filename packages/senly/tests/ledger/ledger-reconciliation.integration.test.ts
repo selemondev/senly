@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
 
-import {
-	checkLedgerConservation,
-	readLedgerLegs,
-} from "@/core/ledger/ledger-reconciliation";
+import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -51,7 +48,9 @@ describe(
 				paymentCapturedPosting({ amount: 999, sourceId: "pi_c" }),
 			);
 
-			const legs = await readLedgerLegs(kit.adapter);
+			const { rows: legs } = await kit.pool.query<{ amount: number }>(
+				"select amount from ledger_entries",
+			);
 			assert.equal(legs.length, 6, "three balanced groups => six legs");
 			assert.ok(
 				legs.every((leg) => Number.isInteger(leg.amount) && leg.amount > 0),

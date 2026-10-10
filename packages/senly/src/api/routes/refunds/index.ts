@@ -10,6 +10,7 @@ import {
 	AuditActor,
 	EventsEnum,
 	PaymentIntentStatus,
+	PaymentProviders,
 	RefundStatus,
 } from "@senly/shared";
 
@@ -36,6 +37,7 @@ import {
 	hashIdempotencyRequest,
 	violatesConstraint,
 } from "@/core/idempotency";
+import { isWholeShillingAmount } from "@/core/payments/money-scale";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { enqueueRefundInitiation } from "@/core/queue/queues/jobs";
 import type {
@@ -45,6 +47,7 @@ import type {
 } from "@/core/schemas";
 import {
 	computeRefundableAmount,
+	REFUND_CONSUMING_STATUSES,
 	refundCancelRequestSchema,
 	refundCreateRequestSchema,
 	refundListRequestSchema,
@@ -107,13 +110,6 @@ const requireRefundQueues = (ctx: RefundRouteContext): InternalQueues => {
 	return queues;
 };
 
-// Refund amounts still consuming the original payment's balance.
-const REFUND_CONSUMING_STATUSES = new Set<string>([
-	RefundStatus.SUCCEEDED,
-	RefundStatus.PENDING,
-	RefundStatus.PROCESSING,
-]);
-
 const refundResponseOpenApiSchema = {
 	type: "object" as const,
 	properties: {
@@ -145,7 +141,9 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 						"Create a refund for a succeeded payment intent. Requires an " +
 						"Idempotency-Key header. The refund starts in PENDING status and " +
 						"must be processed via POST /refunds/:id/process to trigger the " +
-						"mobile money reversal.",
+						"mobile money reversal. M-PESA reverses whole shillings only, so " +
+						"a partial amount must be a multiple of 100 unless it is the full " +
+						"remaining refundable balance.",
 					responses: {
 						"201": {
 							description: "Refund created",
@@ -170,6 +168,38 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 			let idempotencyKey = "";
 
 			try {
+				idempotencyKey =
+					(
+						ctx.getHeader("idempotency-key") ??
+						ctx.request?.headers.get("idempotency-key")
+					)?.trim() ?? "";
+				const idempotencyScope = `refund.create:${payment_intent_id}`;
+				if (!idempotencyKey) {
+					throw new IdempotencyKeyRequiredError(idempotencyScope);
+				}
+
+				const requestHash = hashIdempotencyRequest({
+					payment_intent_id,
+					amount: amount ?? null,
+					reason: reason ?? null,
+					description: description ?? null,
+					metadata: metadata ?? null,
+				});
+
+				const idempotency = await acquireIdempotencyRecord(ctx.context, {
+					scope: idempotencyScope,
+					key: idempotencyKey,
+					requestHash,
+				});
+
+				if (idempotency.kind === "completed") {
+					return ctx.json(idempotency.response as Record<string, unknown>, {
+						status: idempotency.record.response_status ?? 201,
+					});
+				}
+				acquiredIdempotencyRecordId = idempotency.record.id;
+				acquiredIdempotencyLockToken = idempotency.record.locked_until;
+
 				const intent =
 					await ctx.context.internalAdapter.findPaymentIntentById(
 						payment_intent_id,
@@ -190,13 +220,11 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 					);
 				}
 
-				const priorRefunds =
-					await ctx.context.internalAdapter.findRefundsByPaymentIntent(
+				const consumed =
+					await ctx.context.internalAdapter.sumRefundAmountByPaymentIntent(
 						payment_intent_id,
+						REFUND_CONSUMING_STATUSES,
 					);
-				const consumed = priorRefunds
-					.filter((refund) => REFUND_CONSUMING_STATUSES.has(refund.status))
-					.reduce((sum, refund) => sum + refund.amount, 0);
 
 				const refundable = computeRefundableAmount(intent.amount, consumed);
 				const requestedAmount = amount ?? refundable;
@@ -209,37 +237,17 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 					);
 				}
 
-				idempotencyKey =
-					(
-						ctx.getHeader("idempotency-key") ??
-						ctx.request?.headers.get("idempotency-key")
-					)?.trim() ?? "";
-				const idempotencyScope = `refund.create:${payment_intent_id}`;
-				if (!idempotencyKey) {
-					throw new IdempotencyKeyRequiredError(idempotencyScope);
+				if (
+					intent.provider === PaymentProviders.DARAJA &&
+					requestedAmount !== refundable &&
+					!isWholeShillingAmount(requestedAmount)
+				) {
+					throw new ApiError(
+						`M-PESA reverses whole shillings only: refund amount ${requestedAmount} must be a multiple of 100, or the full refundable balance ${refundable}`,
+						"REFUND_AMOUNT_NOT_WHOLE_SHILLINGS",
+						400,
+					);
 				}
-
-				const requestHash = hashIdempotencyRequest({
-					payment_intent_id,
-					amount: requestedAmount,
-					reason: reason ?? null,
-					description: description ?? null,
-					metadata: metadata ?? null,
-				});
-
-				const idempotency = await acquireIdempotencyRecord(ctx.context, {
-					scope: idempotencyScope,
-					key: idempotencyKey,
-					requestHash,
-				});
-
-				if (idempotency.kind === "completed") {
-					return ctx.json(idempotency.response as Record<string, unknown>, {
-						status: idempotency.record.response_status ?? 201,
-					});
-				}
-				acquiredIdempotencyRecordId = idempotency.record.id;
-				acquiredIdempotencyLockToken = idempotency.record.locked_until;
 
 				const { result, event } = await atomicStateChange(
 					ctx.context.adapter,
@@ -432,6 +440,9 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 				ctx.context.internalAdapter,
 				{
 					execute: async () => {
+						await ctx.context.internalAdapter.lockPaymentIntent(
+							existing.payment_intent_id,
+						);
 						const transitioned =
 							await ctx.context.internalAdapter.updateRefundStatusIfCurrent(
 								id,
@@ -447,6 +458,27 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 							throw new ApiError(
 								`Refund ${id} can no longer be processed`,
 								"REFUND_ALREADY_PROCESSING",
+								409,
+							);
+						}
+						const intent =
+							await ctx.context.internalAdapter.findPaymentIntentById(
+								transitioned.payment_intent_id,
+							);
+						const consumedByOthers =
+							await ctx.context.internalAdapter.sumRefundAmountByPaymentIntent(
+								transitioned.payment_intent_id,
+								REFUND_CONSUMING_STATUSES,
+								transitioned.id,
+							);
+						const refundable = computeRefundableAmount(
+							intent?.amount ?? 0,
+							consumedByOthers,
+						);
+						if (transitioned.amount > refundable) {
+							throw new ApiError(
+								`Refund ${id} amount ${transitioned.amount} exceeds the refundable balance ${refundable} for payment intent ${transitioned.payment_intent_id}`,
+								"REFUND_AMOUNT_EXCEEDS_PAYMENT",
 								409,
 							);
 						}
