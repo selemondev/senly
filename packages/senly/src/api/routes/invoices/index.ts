@@ -47,6 +47,7 @@ import {
 } from "@/core/invoices/void-invoice";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
+import { enqueueInvoiceAutoCharge } from "@/core/queue/queues/jobs";
 import type {
 	InvoiceCreateRequest,
 	InvoiceFinalizeRequest,
@@ -1113,7 +1114,17 @@ export const finalizeInvoice = (rateLimiter: RateLimiters) =>
 					);
 				}
 
-				const { result, event } = await atomicStateChange(
+				const autoChargeQueues =
+					(auto_advance ?? existing.auto_advance) &&
+					existing.collection_method === "CHARGE_AUTOMATICALLY"
+						? requireInvoiceQueues(ctx)
+						: null;
+
+				const {
+					result,
+					event,
+					afterEvent: paidEvent,
+				} = await atomicStateChange(
 					ctx.context.adapter,
 					ctx.context.internalAdapter,
 					{
@@ -1164,9 +1175,36 @@ export const finalizeInvoice = (rateLimiter: RateLimiters) =>
 								api_version: event.api_version,
 								...getInvoiceAuditContext(ctx),
 							});
+							return invoice.status === "PAID"
+								? ctx.context.internalAdapter.createEvent({
+										type: EventsEnum.INVOICE_PAID,
+										data: { invoice },
+										object_type: "invoice",
+										object_id: id,
+										api_version: ctx.context.version,
+										request_id: ctx.context.requestId,
+										idempotency_key: generateEventIdempotencyKey(
+											EventsEnum.INVOICE_PAID,
+											id,
+										),
+									})
+								: null;
 						},
 					},
 				);
+
+				if (autoChargeQueues && result.status === "OPEN") {
+					await enqueueInvoiceAutoCharge(autoChargeQueues, {
+						invoice_id: result.id,
+					});
+				}
+
+				if (paidEvent) {
+					await runPostCommitEffects(ctx, {
+						event: paidEvent,
+						scope: "invoice.finalize.paid",
+					});
+				}
 
 				const apiEvent = requireInvoiceApiEvent(getInvoiceApiEventMeta(event));
 
@@ -1454,6 +1492,60 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 						);
 						return ctx.json(invoicePayment.invoice, { status: 200 });
 					}
+				}
+
+				if (
+					paymentIntent &&
+					[
+						PaymentIntentStatus.REQUIRES_CONFIRMATION,
+						PaymentIntentStatus.REQUIRES_ACTION,
+					].includes(paymentIntent.status as PaymentIntentStatus) &&
+					paymentIntent.amount !== existing.amount_due
+				) {
+					const stale = paymentIntent;
+					const { result: canceled, event: canceledEvent } =
+						await atomicStateChange(
+							ctx.context.adapter,
+							ctx.context.internalAdapter,
+							{
+								execute: async () => {
+									const canceledIntent =
+										await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(
+											stale.id,
+											[stale.status as PaymentIntentStatus],
+											{
+												status: PaymentIntentStatus.CANCELED,
+												canceled_at: new Date(),
+											},
+										);
+									if (!canceledIntent) {
+										throw new ApiError(
+											`Invoice '${id}' already has a payment attempt in progress`,
+											"PAYMENT_INTENT_ALREADY_PROCESSING",
+											409,
+										);
+									}
+									return canceledIntent;
+								},
+								event: (canceledIntent) => ({
+									type: EventsEnum.PAYMENT_INTENT_CANCELED,
+									data: { payment_intent: canceledIntent },
+									object_type: "payment_intent",
+									object_id: canceledIntent.id,
+									api_version: ctx.context.version,
+									request_id: ctx.context.requestId,
+									idempotency_key: generateEventIdempotencyKey(
+										EventsEnum.PAYMENT_INTENT_CANCELED,
+										canceledIntent.id,
+									),
+								}),
+							},
+						);
+					await runPostCommitEffects(ctx, {
+						event: canceledEvent,
+						scope: "invoice.pay.cancel_stale_intent",
+					});
+					paymentIntent = canceled;
 				}
 
 				const shouldCreatePaymentIntent =
