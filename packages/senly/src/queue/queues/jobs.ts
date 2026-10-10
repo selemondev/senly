@@ -180,7 +180,7 @@ export const enqueueSubscriptionDunning = async (
 ) => {
 	const jobData: SubscriptionJobData = { type: "dunning", data };
 	return queues.subscription.add("subscription:dunning", jobData, {
-		jobId: `sub-dun-${data.subscription_id}:${data.attempt}`,
+		jobId: `sub-dun-${data.subscription_id}-${data.attempt}`,
 		...opts,
 	});
 };
@@ -255,23 +255,24 @@ export const scheduleSubscriptionTrialEnd = async (
 	return enqueueSubscriptionTrialEnd(queues, data, { delay });
 };
 
-/** Waits 1, 3, 5, then 7 days after attempts 1 to 4. */
+export const DUNNING_MAX_ATTEMPTS = 4;
+
+const DUNNING_RETRY_DELAYS_MS = [1, 3, 5, 7].map(
+	(days) => days * 24 * 60 * 60 * 1000,
+);
+
+export const dunningDelayAfterAttempt = (attempt: number) =>
+	DUNNING_RETRY_DELAYS_MS[
+		Math.min(Math.max(attempt, 1), DUNNING_RETRY_DELAYS_MS.length) - 1
+	]!;
+
 export const scheduleNextDunningAttempt = async (
 	queues: InternalQueues,
 	data: SubscriptionDunningJobData,
-) => {
-	const dunningDelays = [
-		1 * 24 * 60 * 60 * 1000,
-		3 * 24 * 60 * 60 * 1000,
-		5 * 24 * 60 * 60 * 1000,
-		7 * 24 * 60 * 60 * 1000,
-	];
-
-	const delay =
-		dunningDelays[Math.min(data.attempt - 1, dunningDelays.length - 1)];
-
-	return enqueueSubscriptionDunning(queues, data, { delay });
-};
+) =>
+	enqueueSubscriptionDunning(queues, data, {
+		delay: dunningDelayAfterAttempt(data.attempt - 1),
+	});
 
 /** In case the callback never arrives. */
 export const schedulePaymentStatusCheck = async (
