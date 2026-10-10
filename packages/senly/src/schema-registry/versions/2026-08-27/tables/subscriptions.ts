@@ -58,6 +58,10 @@ export const subscriptionSchema = defineTable(
 			.integer("pending_proration_adjustment")
 			.default(0)
 			.notNull(),
+		pendingProrationTax: column
+			.integer("pending_proration_tax")
+			.default(0)
+			.notNull(),
 		metadata: column.json("metadata"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 		updatedAt: column
