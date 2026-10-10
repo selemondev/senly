@@ -822,14 +822,37 @@ const invoiceEmbeddedLineItemResponse = (result: DbInvoiceLineItem) => ({
 type InvoiceLineItemFinder = (
 	model: "invoice_line_items",
 	where?: Where[],
+	options?: {
+		limit?: number;
+		offset?: number;
+		sortBy?: { field: string; direction: "asc" | "desc" };
+	},
 ) => Promise<DbInvoiceLineItem[]>;
+
+const INVOICE_LINE_PAGE = 100;
+
+const findAllInvoiceLines = async (
+	findManyFn: InvoiceLineItemFinder,
+	where: Where[],
+) => {
+	const lines: DbInvoiceLineItem[] = [];
+	for (let offset = 0; ; offset += INVOICE_LINE_PAGE) {
+		const page = await findManyFn("invoice_line_items", where, {
+			limit: INVOICE_LINE_PAGE,
+			offset,
+			sortBy: { field: "id", direction: "asc" },
+		});
+		lines.push(...page);
+		if (page.length < INVOICE_LINE_PAGE) return lines;
+	}
+};
 
 const buildInvoiceResponseWithLines = async (
 	result: DbInvoice,
 	findManyFn: InvoiceLineItemFinder,
 ) => {
 	const invoice = invoiceResponse(result);
-	const lineItems = await findManyFn("invoice_line_items", [
+	const lineItems = await findAllInvoiceLines(findManyFn, [
 		{ field: "invoice_id", value: result.id },
 	]);
 
@@ -846,7 +869,7 @@ const buildInvoiceResponsesWithLines = async (
 	if (results.length === 0) return [];
 
 	const invoiceIds = results.map((invoice) => invoice.id);
-	const lineItems = await findManyFn("invoice_line_items", [
+	const lineItems = await findAllInvoiceLines(findManyFn, [
 		{ field: "invoice_id", value: invoiceIds, operator: "in" },
 	]);
 
@@ -1662,6 +1685,7 @@ const addDaysToDate = (from: Date, days: number): Date =>
 
 export const createInternalAdapter = (
 	adapter: DBAdapter<SenlyOptions>,
+	options: { generateInvoiceNumber?: () => string } = {},
 ): InternalAdapter => {
 	const {
 		create,
@@ -1897,6 +1921,17 @@ export const createInternalAdapter = (
 	};
 	// findMany caps unbounded reads at 100 rows, so line sums walk in batches.
 	const INVOICE_LINE_BATCH = 100;
+
+	const allocateInvoiceNumber = async (): Promise<string> => {
+		for (let attempt = 0; attempt < 5; attempt += 1) {
+			const number = (options.generateInvoiceNumber ?? generateInvoiceNumber)();
+			const taken = await findOne("invoices", [
+				{ field: "number", value: number },
+			]);
+			if (!taken) return number;
+		}
+		throw new Error("Could not allocate a free invoice number");
+	};
 
 	// Bumping the invoice row takes its lock, so line writes and finalize serialize and totals are summed from stable lines.
 	const lockDraftInvoice = async (invoiceId: string): Promise<DbInvoice> => {
@@ -4066,7 +4101,7 @@ export const createInternalAdapter = (
 
 					const invoiceTimestamps = createTimestampPair();
 					const invoice = await create("invoices", {
-						number: generateInvoiceNumber(),
+						number: await allocateInvoiceNumber(),
 						customer_id: subscription.customer_id,
 						subscription_id: sub.id,
 						payment_method_id: effectivePaymentMethodId,
@@ -4449,7 +4484,7 @@ export const createInternalAdapter = (
 							const changedAt = new Date();
 							const invoiceTimestamps = createTimestampPair();
 							const invoice = await create("invoices", {
-								number: generateInvoiceNumber(),
+								number: await allocateInvoiceNumber(),
 								customer_id: updated.customer_id,
 								subscription_id: subscriptionId,
 								payment_method_id: effectivePaymentMethodId ?? null,
@@ -4925,7 +4960,7 @@ export const createInternalAdapter = (
 
 						const invoiceTimestamps = createTimestampPair();
 						const invoice = await create("invoices", {
-							number: generateInvoiceNumber(),
+							number: await allocateInvoiceNumber(),
 							customer_id: result.customer_id,
 							subscription_id: subscriptionId,
 							payment_method_id: result.payment_method_id,
@@ -5398,7 +5433,7 @@ export const createInternalAdapter = (
 				let invoice: DbInvoice;
 				try {
 					invoice = await create("invoices", {
-						number: generateInvoiceNumber(),
+						number: await allocateInvoiceNumber(),
 						customer_id: subscription.customer_id,
 						subscription_id: subscriptionId,
 						payment_method_id: subscription.payment_method_id,
@@ -6040,7 +6075,7 @@ export const createInternalAdapter = (
 					: undefined;
 			const result = await create("invoices", {
 				...rest,
-				number: generateInvoiceNumber(),
+				number: await allocateInvoiceNumber(),
 				collection_method: invoice.collection_method as CollectionMethod,
 				metadata: invoice.metadata ?? {},
 				...(dueDate ? { due_date: dueDate } : {}),
@@ -6093,7 +6128,10 @@ export const createInternalAdapter = (
 			},
 		) => {
 			const { days_until_due, ...rest } = data;
-			let dueDate: Date | undefined;
+			let dueDate: Date | null | undefined =
+				data.collection_method === CollectionMethod.CHARGE_AUTOMATICALLY
+					? null
+					: undefined;
 			if (days_until_due !== undefined) {
 				const existing = await findOne("invoices", [
 					{ field: "id", value: invoiceId },
@@ -6223,7 +6261,10 @@ export const createInternalAdapter = (
 			);
 		},
 
-		finalizeInvoice: async (invoiceId: string) => {
+		finalizeInvoice: async (
+			invoiceId: string,
+			data?: { auto_advance?: boolean },
+		) => {
 			const invoice = await findOne("invoices", [
 				{ field: "id", value: invoiceId },
 			]);
@@ -6268,11 +6309,30 @@ export const createInternalAdapter = (
 					status: InvoiceStatus.OPEN,
 					finalized_at: finalizedAt,
 					...(dueDate ? { due_date: dueDate } : {}),
+					...(data?.auto_advance !== undefined
+						? { auto_advance: data.auto_advance }
+						: {}),
 					...(paymentToken ? { payment_token: paymentToken } : {}),
 				},
 			);
 			if (!result) return null;
-			return buildInvoiceResponseWithLines(result, findMany);
+			if (result.amount_due > 0) {
+				return buildInvoiceResponseWithLines(result, findMany);
+			}
+			const settled = await update(
+				"invoices",
+				[
+					{ field: "id", value: invoiceId },
+					{ field: "status", value: InvoiceStatus.OPEN },
+				],
+				{
+					status: InvoiceStatus.PAID,
+					amount_paid: result.total,
+					amount_due: 0,
+					paid_at: finalizedAt,
+				},
+			);
+			return buildInvoiceResponseWithLines(settled ?? result, findMany);
 		},
 
 		payInvoice: async (
@@ -6505,7 +6565,7 @@ export const createInternalAdapter = (
 		},
 
 		findInvoiceItemsByInvoice: async (invoiceId: string) => {
-			const results = await findMany("invoice_line_items", [
+			const results = await findAllInvoiceLines(findMany, [
 				{ field: "invoice_id", value: invoiceId },
 			]);
 
