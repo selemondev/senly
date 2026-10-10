@@ -53,7 +53,7 @@ export const evaluateDiscountApplicability = (
 	) {
 		return {
 			applicable: false,
-			eligible: items.map(() => false),
+			eligible,
 			code: "DISCOUNT_NOT_APPLICABLE_TO_CUSTOMER",
 			message: "This discount is not available to this customer",
 		};
@@ -65,7 +65,7 @@ export const evaluateDiscountApplicability = (
 	) {
 		return {
 			applicable: false,
-			eligible: items.map(() => false),
+			eligible,
 			code: "DISCOUNT_FIRST_TIME_CUSTOMER_ONLY",
 			message:
 				"This discount is only available to customers with no prior purchases",

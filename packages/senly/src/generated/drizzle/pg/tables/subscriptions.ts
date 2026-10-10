@@ -75,6 +75,7 @@ export const subscriptionSchema: any = pgTable(
 		pendingProrationAdjustment: integer("pending_proration_adjustment")
 			.notNull()
 			.default(0),
+		pendingProrationTax: integer("pending_proration_tax").notNull().default(0),
 		metadata: jsonb("metadata"),
 		createdAt: timestamp("created_at", {
 			precision: 6,

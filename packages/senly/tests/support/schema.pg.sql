@@ -361,6 +361,7 @@ create table "subscriptions" (
   "days_until_due" integer,
   "ended_at" timestamp(6) with time zone,
   "pending_proration_adjustment" integer not null default 0,
+  "pending_proration_tax" integer not null default 0,
   "metadata" jsonb,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
