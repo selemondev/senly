@@ -12,6 +12,7 @@ import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import {
 	createSubscriptionItem,
 	deleteSubscriptionItem,
+	retrieveSubscriptionItem,
 	updateSubscriptionItem,
 } from "@/core/api/routes/subscription-items/index";
 import { stripPrefix } from "@/core/db/utils";
@@ -82,7 +83,7 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 	const invoke = async (
 		endpoint: unknown,
 		input: {
-			method: "POST" | "PUT" | "DELETE";
+			method: "GET" | "POST" | "PUT" | "DELETE";
 			body?: Record<string, unknown>;
 			params?: Record<string, string>;
 		},
@@ -222,6 +223,67 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 
 			expect(error.errorCode).toBe(code);
 			expect(Number(error.statusCode)).toBe(400);
+		});
+	});
+
+	describe("on an active parent", () => {
+		const active = { status: SubscriptionStatus.ACTIVE };
+
+		test("create returns the committed item", async () => {
+			const { subscription } = await seedSubscription(active);
+			const price = await seedPrice();
+
+			const created = await invoke(createSubscriptionItem(rateLimiters), {
+				method: "POST",
+				body: {
+					subscription_id: subscription.id,
+					price_id: price.id,
+					quantity: 2,
+				},
+			});
+
+			expect(created).toMatchObject({
+				object: "subscription_item",
+				subscription_id: subscription.id,
+				price_id: price.id,
+				quantity: 2,
+			});
+			const items =
+				await kit.internalAdapter.findSubscriptionItemsBySubscription(
+					subscription.id,
+				);
+			expect(items).toHaveLength(3);
+		});
+
+		test("update returns the committed item", async () => {
+			const { item } = await seedSubscription(active);
+
+			const updated = await invoke(updateSubscriptionItem(rateLimiters), {
+				method: "PUT",
+				params: { id: item.id },
+				body: { quantity: 4 },
+			});
+
+			expect(updated).toMatchObject({ id: item.id, quantity: 4 });
+			const stored = await kit.internalAdapter.findSubscriptionItemById(
+				item.id,
+			);
+			expect(stored?.quantity).toBe(4);
+		});
+
+		test("retrieve returns the item", async () => {
+			const { item } = await seedSubscription(active);
+
+			const retrieved = await invoke(retrieveSubscriptionItem(rateLimiters), {
+				method: "GET",
+				params: { id: item.id },
+			});
+
+			expect(retrieved).toMatchObject({
+				id: item.id,
+				price_id: item.price_id,
+				quantity: 1,
+			});
 		});
 	});
 });

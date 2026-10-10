@@ -273,7 +273,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: {
-										$ref: "#/components/schemas/SubscriptionItem",
+										$ref: "#/components/schemas/SubscriptionItems",
 									},
 								},
 							},
@@ -469,7 +469,7 @@ export const retrieveSubscriptionItem = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: {
-										$ref: "#/components/schemas/SubscriptionItem",
+										$ref: "#/components/schemas/SubscriptionItems",
 									},
 								},
 							},
@@ -590,7 +590,7 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: {
-										$ref: "#/components/schemas/SubscriptionItem",
+										$ref: "#/components/schemas/SubscriptionItems",
 									},
 								},
 							},
@@ -619,6 +619,17 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 										"SUBSCRIPTION_ITEM_NOT_FOUND",
 										"SUBSCRIPTION_NOT_FOUND",
 										"PRICE_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description: "Quantity is below the seats already assigned",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"SEAT_QUANTITY_BELOW_ASSIGNED",
 									]),
 								},
 							},
