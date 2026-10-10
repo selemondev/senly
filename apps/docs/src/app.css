@@ -240,6 +240,10 @@ html:has(#nd-nav) {
 		background: transparent;
 	}
 
+	&::-webkit-scrollbar-button {
+		display: none;
+	}
+
 	&::-webkit-scrollbar-thumb {
 		border-radius: 9999px;
 		background: transparent;
