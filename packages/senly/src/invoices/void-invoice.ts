@@ -27,7 +27,7 @@ const CANCELABLE_PAYMENT_INTENT_STATUSES = [
 ];
 
 // The STK push is on the phone, and the callback ignores a success after cancel, so the charge would go unrecorded.
-const IN_FLIGHT_PAYMENT_INTENT_STATUSES = [
+export const IN_FLIGHT_PAYMENT_INTENT_STATUSES = [
 	PaymentIntentStatus.PROCESSING,
 	PaymentIntentStatus.REQUIRES_ACTION,
 ];
@@ -63,11 +63,29 @@ export interface VoidedInvoice {
 	paymentIntents: CanceledInvoicePaymentIntent[];
 }
 
-/** Call inside the caller's transaction; returns null when no longer voidable, and throws 409 for in-flight intents. */
-export const voidInvoiceInTransaction = async (
+export interface UncollectibleInvoice {
+	invoice: InvoiceResponse;
+	previousStatus: InvoiceResponse["status"];
+	event: EventResponse;
+	paymentIntents: CanceledInvoicePaymentIntent[];
+}
+
+export type InvoicePaymentCancellationReason =
+	| "invoice_voided"
+	| "invoice_marked_uncollectible";
+
+const closeInvoiceInTransaction = async (
 	internalAdapter: InternalAdapter,
 	invoiceId: string,
 	writer: VoidInvoiceWriter,
+	close: {
+		apply: (invoiceId: string) => Promise<InvoiceResponse | null>;
+		eventType:
+			| typeof EventsEnum.INVOICE_VOIDED
+			| typeof EventsEnum.INVOICE_MARKED_UNCOLLECTIBLE;
+		after: (invoice: InvoiceResponse) => Partial<InvoiceResponse>;
+		cancellationReason: InvoicePaymentCancellationReason;
+	},
 ): Promise<VoidedInvoice | null> => {
 	const before = await internalAdapter.findInvoiceById(invoiceId);
 	if (!before) return null;
@@ -81,21 +99,18 @@ export const voidInvoiceInTransaction = async (
 		throw paymentInProgress(before.id);
 	}
 
-	const invoice = await internalAdapter.voidInvoice(invoiceId);
+	const invoice = await close.apply(invoiceId);
 	if (!invoice) return null;
 
 	const requestId = writer.requestId ?? undefined;
 	const event = await internalAdapter.createEvent({
-		type: EventsEnum.INVOICE_VOIDED,
+		type: close.eventType,
 		data: { invoice },
 		object_type: "invoice",
 		object_id: stripPrefix(invoice.id),
 		api_version: writer.apiVersion,
 		request_id: requestId,
-		idempotency_key: generateEventIdempotencyKey(
-			EventsEnum.INVOICE_VOIDED,
-			invoice.id,
-		),
+		idempotency_key: generateEventIdempotencyKey(close.eventType, invoice.id),
 	});
 	await internalAdapter.createAuditLog({
 		action: AuditAction.UPDATE,
@@ -103,7 +118,7 @@ export const voidInvoiceInTransaction = async (
 		object_id: stripPrefix(invoice.id),
 		changes: {
 			before: { status: before.status },
-			after: { status: invoice.status, voided_at: invoice.voided_at },
+			after: close.after(invoice),
 		},
 		api_version: writer.apiVersion,
 		...writer.audit,
@@ -124,7 +139,7 @@ export const voidInvoiceInTransaction = async (
 					metadata: {
 						...live.metadata,
 						canceled_from_status: previousStatus,
-						cancellation_reason: "invoice_voided",
+						cancellation_reason: close.cancellationReason,
 					},
 				},
 			);
@@ -151,7 +166,7 @@ export const voidInvoiceInTransaction = async (
 				before: { status: previousStatus },
 				after: {
 					status: PaymentIntentStatus.CANCELED,
-					cancellation_reason: "invoice_voided",
+					cancellation_reason: close.cancellationReason,
 				},
 			},
 			api_version: writer.apiVersion,
@@ -171,6 +186,36 @@ export const voidInvoiceInTransaction = async (
 		paymentIntents,
 	};
 };
+
+export const voidInvoiceInTransaction = (
+	internalAdapter: InternalAdapter,
+	invoiceId: string,
+	writer: VoidInvoiceWriter,
+): Promise<VoidedInvoice | null> =>
+	closeInvoiceInTransaction(internalAdapter, invoiceId, writer, {
+		apply: (id) => internalAdapter.voidInvoice(id),
+		eventType: EventsEnum.INVOICE_VOIDED,
+		after: (invoice) => ({
+			status: invoice.status,
+			voided_at: invoice.voided_at,
+		}),
+		cancellationReason: "invoice_voided",
+	});
+
+export const markInvoiceUncollectibleInTransaction = (
+	internalAdapter: InternalAdapter,
+	invoiceId: string,
+	writer: VoidInvoiceWriter,
+): Promise<UncollectibleInvoice | null> =>
+	closeInvoiceInTransaction(internalAdapter, invoiceId, writer, {
+		apply: (id) => internalAdapter.markUncollectible(id),
+		eventType: EventsEnum.INVOICE_MARKED_UNCOLLECTIBLE,
+		after: (invoice) => ({
+			status: invoice.status,
+			marked_uncollectible_at: invoice.marked_uncollectible_at,
+		}),
+		cancellationReason: "invoice_marked_uncollectible",
+	});
 
 const VOIDABLE_INVOICE_STATUSES = [InvoiceStatus.DRAFT, InvoiceStatus.OPEN];
 const INVOICE_PAGE = 100;
@@ -233,7 +278,19 @@ export const runVoidedInvoiceEffects = async (
 		},
 	);
 
-	for (const canceled of voided.paymentIntents) {
+	await runCanceledInvoicePaymentIntentEffects(
+		context,
+		voided.paymentIntents,
+		"invoice_voided",
+	);
+};
+
+export const runCanceledInvoicePaymentIntentEffects = async (
+	context: PaymentContext & { requestId?: string },
+	paymentIntents: CanceledInvoicePaymentIntent[],
+	cancellationReason: InvoicePaymentCancellationReason,
+) => {
+	for (const canceled of paymentIntents) {
 		await runPostCommitEffects(
 			{ context },
 			{
@@ -249,7 +306,7 @@ export const runVoidedInvoiceEffects = async (
 							apiEvent: getApiEventMeta(canceled.event),
 							details: {
 								previousStatus: canceled.previousStatus,
-								cancellation_reason: "invoice_voided",
+								cancellation_reason: cancellationReason,
 							},
 						}),
 					});
