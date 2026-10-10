@@ -60,7 +60,7 @@ export type CliCaptures = {
 	listen: Transcript;
 	agents: Transcript;
 	ai: Transcript;
-	/** Dry run (exit 0), CONFIRM_REQUIRED (exit 3), DATA_LOSS_REFUSED (exit 3), APP_UNREACHABLE (exit 1). */
+	/** agents (exit 0), CONFIRM_REQUIRED (exit 3), DATA_LOSS_REFUSED (exit 3), APP_UNREACHABLE (exit 1). */
 	json: JsonRun[];
 	/** The files `init` wrote in the scratch app (billing file, .env, agent rules), read before it is deleted. */
 	initFiles: { name: string; code: string }[];
@@ -587,7 +587,8 @@ async function capture(): Promise<CliCaptures> {
 			],
 			{
 				cwd: repo,
-				env: process.env,
+				// The docs build runs with NODE_ENV=production, which bun would inline and which makes trigger refuse to run.
+				env: { ...process.env, NODE_ENV: undefined },
 				log: join(scratch.logs, "build.log"),
 				merge: true,
 			},
@@ -668,7 +669,7 @@ async function capture(): Promise<CliCaptures> {
 			),
 		]);
 		await Promise.all(
-			["preview", "apply", "json", "confirm"].map((name) =>
+			["preview", "apply", "confirm"].map((name) =>
 				cp(db("behind"), db(`behind-${name}`), { recursive: true }),
 			),
 		);
@@ -680,7 +681,7 @@ async function capture(): Promise<CliCaptures> {
 			generate,
 			loss,
 			clash,
-			dryRunJson,
+			agentsJson,
 			confirmJson,
 			lossJson,
 		] = await Promise.all([
@@ -690,10 +691,14 @@ async function capture(): Promise<CliCaptures> {
 			cli(scratch, ["generate", "--yes"], { pgdata: db("behind") }),
 			cli(scratch, ["migrate", "--yes"], { pgdata: db("loss") }),
 			cli(scratch, ["migrate", "--yes"], { pgdata: db("clash") }),
-			cli(scratch, ["migrate", "--dry-run", "--json"], {
-				pgdata: db("behind-json"),
-				json: true,
-			}),
+			// After the shown agents run, so the two never write senly.json at once.
+			cli(
+				scratch,
+				["agents", "--agent", "claude,codex,cursor", "--yes", "--json"],
+				{
+					json: true,
+				},
+			),
 			cli(scratch, ["migrate", "--json"], {
 				pgdata: db("behind-confirm"),
 				json: true,
@@ -729,7 +734,11 @@ async function capture(): Promise<CliCaptures> {
 			agents: captured("agents --agent claude,codex --yes", agents, EXIT.ok),
 			ai: composeAi(doctorTranscript),
 			json: [
-				jsonRun("migrate --dry-run --json", dryRunJson, EXIT.ok),
+				jsonRun(
+					"agents --agent claude,codex,cursor --yes --json",
+					agentsJson,
+					EXIT.ok,
+				),
 				jsonRun("migrate --json", confirmJson, EXIT.refused),
 				jsonRun("migrate --yes --json", lossJson, EXIT.refused),
 				jsonRun("listen --json", unreachable, EXIT.failure),
