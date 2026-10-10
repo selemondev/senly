@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 
 import type { SchemaIR } from "@senly/schema/engine";
-import { generateSQL, generateTriggers } from "@senly/schema/engine";
+import {
+	generateSQL,
+	generateTriggers,
+	REGISTRY_TABLE,
+} from "@senly/schema/engine";
 import type { RowDataPacket } from "mysql2/promise";
 import { afterAll, beforeAll, describe, it } from "vitest";
 
@@ -94,7 +98,10 @@ describe(`real product schema — ${PRODUCT_VERSION} (49 tables)`, () => {
 			const actual = (rows as { table_name: string }[]).map(
 				(row) => row.table_name,
 			);
-			const expected = schema.tables.map((t) => t.name).sort();
+			const expected = [
+				...schema.tables.map((t) => t.name),
+				REGISTRY_TABLE,
+			].sort();
 			assert.deepEqual(actual, expected);
 		}, 120_000);
 	});
@@ -130,7 +137,10 @@ describe(`real product schema — ${PRODUCT_VERSION} (49 tables)`, () => {
           order by table_name`,
 			);
 			const actual = rows.map((row) => row.table_name);
-			const expected = schema.tables.map((t) => t.name).sort();
+			const expected = [
+				...schema.tables.map((t) => t.name),
+				REGISTRY_TABLE,
+			].sort();
 			assert.deepEqual(actual, expected);
 			// Above the harness's 180s READY_TIMEOUT_MS so its `did not become ready` error,
 			// which carries the driver error, fires before vitest's timer.
