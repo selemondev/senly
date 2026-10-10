@@ -260,5 +260,10 @@
       "name": "subscription_status",
       "labels": ["trialing", "active", "past_due", "canceled"]
     }
-  ]
+  ],
+  "owners": {
+    "customers": "app",
+    "invoices": "app",
+    "subscriptions": "app"
+  }
 }

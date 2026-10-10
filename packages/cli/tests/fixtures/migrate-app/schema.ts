@@ -1,8 +1,11 @@
 import { column, defineTable, immutable, index, unique } from "@senly/schema";
 import { buildSchema } from "@senly/schema/engine";
 
+const renamed = Boolean(process.env.SENLY_FIXTURE_RENAMED);
+const customersName = renamed ? "clients" : "customers";
+
 const customers = defineTable(
-	"customers",
+	customersName,
 	{
 		id: column.uuid("id").primaryKey(),
 		email: column.string("email", { length: 255 }).notNull(),
@@ -16,9 +19,10 @@ const customers = defineTable(
 			)
 			.default("archived")
 			.notNull(),
+		...(renamed ? { phone: column.text("phone") } : {}),
 	},
 	(table) => ({
-		emailUnique: unique("customers_email_unique").on(table.email),
+		emailUnique: unique(`${customersName}_email_unique`).on(table.email),
 	}),
 );
 

@@ -7,7 +7,13 @@ import type {
 	LiveSchema,
 	QueryFn,
 } from "./index.js";
-import { field, groupTables, optionalText, text } from "./rows.js";
+import {
+	field,
+	groupTables,
+	optionalText,
+	readRegistry,
+	text,
+} from "./rows.js";
 
 // Every query reads `database()`, the database unqualified DDL lands in.
 const COLUMNS_SQL = `select c.table_name as table_name, c.column_name as column_name,
@@ -113,6 +119,7 @@ export const introspectMysql = async (query: QueryFn): Promise<LiveSchema> => {
 			query(FOREIGN_KEYS_SQL),
 			query(TRIGGERS_SQL),
 		]);
+	const registry = await readRegistry(query, columns.rows);
 
 	const triggerBodies = new Map<string, string>();
 	for (const row of triggers.rows) {
@@ -178,7 +185,7 @@ export const introspectMysql = async (query: QueryFn): Promise<LiveSchema> => {
 	}
 
 	const tables = groupTables({
-		columns: columns.rows.map((row) => ({
+		columns: registry.columns.map((row) => ({
 			table: text(row, "table_name"),
 			column: {
 				name: text(row, "column_name"),
@@ -209,10 +216,12 @@ export const introspectMysql = async (query: QueryFn): Promise<LiveSchema> => {
 			trigger: text(row, "trigger_name"),
 		})),
 	});
-	return {
+	const live: LiveSchema = {
 		dialect: "mysql",
 		schema: text(current.rows[0] ?? {}, "name"),
 		tables,
 		enums: [],
 	};
+	if (registry.owners) live.owners = registry.owners;
+	return live;
 };

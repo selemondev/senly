@@ -1,5 +1,6 @@
 // Equivalence is explicit policy, not deep equality; any difference outside these rules is reported.
 import type { ColumnIR, SchemaIR, TableIR } from "@/engine/ir";
+import { REGISTRY_TABLE } from "@/engine/registry";
 
 export interface ObservedColumn {
 	name: string;
@@ -165,8 +166,10 @@ export const compareObserved = (
 	const key = (name: string): string =>
 		options.foldCase === false ? name : name.toLowerCase();
 
-	const leftTables = new Set(Object.keys(left.observed));
-	const rightTables = new Set(Object.keys(right.observed));
+	const tableNames = (observed: Observed): Set<string> =>
+		new Set(Object.keys(observed).filter((name) => name !== REGISTRY_TABLE));
+	const leftTables = tableNames(left.observed);
+	const rightTables = tableNames(right.observed);
 	for (const table of leftTables) {
 		if (!rightTables.has(table)) {
 			differences.push({
