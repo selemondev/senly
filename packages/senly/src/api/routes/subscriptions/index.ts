@@ -64,6 +64,7 @@ import {
 	subscriptionUpdateRequestSchema,
 } from "@/core/schemas";
 import {
+	PRORATION_CREDIT_NOT_SUPPORTED_MESSAGE,
 	SUBSCRIPTION_PRORATION_PURPOSE_KEY,
 	SUBSCRIPTION_PRORATION_RESUME_PURPOSE,
 	SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
@@ -527,15 +528,22 @@ const ensureCancellationProrationCreditSupported = async (
 		return;
 	}
 
-	const pendingInvoice = await getLatestPendingSubscriptionInvoice(
-		ctx,
-		subscription.id,
+	const drafts = await ctx.context.internalAdapter.listInvoices(
+		20,
+		undefined,
+		undefined,
+		{ subscription_id: subscription.id, status: InvoiceStatus.DRAFT },
 	);
-	const availableCreditSink = pendingInvoice?.amount_due ?? 0;
+	const latestDraft = drafts.data.reduce<(typeof drafts.data)[number] | null>(
+		(latest, invoice) =>
+			!latest || invoice.created_at > latest.created_at ? invoice : latest,
+		null,
+	);
+	const availableCreditSink = latestDraft?.amount_due ?? 0;
 
 	if (requestedCredit > availableCreditSink) {
 		throw new ApiError(
-			"Immediate cancellation proration is only supported when the latest unpaid invoice can absorb the full credit.",
+			PRORATION_CREDIT_NOT_SUPPORTED_MESSAGE,
 			"PRORATION_CREDIT_NOT_SUPPORTED",
 			400,
 		);
