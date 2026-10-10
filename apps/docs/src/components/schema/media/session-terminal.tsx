@@ -152,7 +152,7 @@ export function SessionTerminal({
 				<div
 					aria-hidden="true"
 					inert
-					className="invisible grid max-h-[min(70vh,30rem)] grid-cols-[minmax(0,1fr)] overflow-hidden px-5 py-4 font-mono text-[0.8125rem] leading-normal"
+					className="scrollbar-subtle invisible grid max-h-[min(70vh,30rem)] grid-cols-[minmax(0,1fr)] overflow-hidden [scrollbar-gutter:stable] px-5 py-4 font-mono text-[0.8125rem] leading-normal"
 				>
 					{session(Number.POSITIVE_INFINITY, false)}
 				</div>
@@ -160,7 +160,7 @@ export function SessionTerminal({
 					ref={panelRef}
 					tabIndex={0}
 					aria-label={runs.map((run) => run.transcript.command).join(", then ")}
-					className="absolute inset-0 overflow-x-hidden overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset"
+					className="scrollbar-subtle absolute inset-0 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset"
 				>
 					<div
 						ref={contentRef}
