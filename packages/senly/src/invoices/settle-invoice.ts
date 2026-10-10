@@ -20,6 +20,11 @@ import type {
 	PaymentIntentResponse,
 	RefundResponse,
 } from "@/core/schemas";
+import {
+	restoreSubscriptionAfterPayment,
+	runSubscriptionRestoredEffects,
+	type SubscriptionStatusChange,
+} from "@/core/subscriptions/dunning";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import { getCurrentUnixTimestamp } from "@/core/utils/time";
 
@@ -33,6 +38,7 @@ export interface InvoicePaymentApplied {
 	before: InvoiceResponse;
 	invoice: InvoiceResponse;
 	event: EventResponse | null;
+	restored: SubscriptionStatusChange | null;
 }
 
 export interface InvoicePaymentRefunded {
@@ -103,7 +109,17 @@ export const applySucceededPaymentToInvoice = async (
 				api_version: options.apiVersion,
 				metadata: { request_id: options.requestId },
 			});
-			return { kind: "applied", before, invoice, event };
+			return {
+				kind: "applied",
+				before,
+				invoice,
+				event,
+				restored: await restoreSubscriptionAfterPayment(
+					internalAdapter,
+					invoice,
+					options,
+				),
+			};
 		}
 	}
 
@@ -192,26 +208,28 @@ export const runInvoicePaymentEffects = async (
 ) => {
 	if (!outcome) return;
 	if (outcome.kind === "applied") {
-		if (!outcome.event) return;
-		const paidEvent = outcome.event;
-		await runPostCommitEffects(
-			{ context },
-			{
-				event: paidEvent,
-				scope: "invoice.paid",
-				task: async () => {
-					emitEvent(context, {
-						type: "invoice.paid",
-						data: buildEventData({
-							domain: "invoice",
-							action: "paid",
-							resource: outcome.invoice,
-							apiEvent: getApiEventMeta(paidEvent),
-						}),
-					});
+		if (outcome.event) {
+			const paidEvent = outcome.event;
+			await runPostCommitEffects(
+				{ context },
+				{
+					event: paidEvent,
+					scope: "invoice.paid",
+					task: async () => {
+						emitEvent(context, {
+							type: "invoice.paid",
+							data: buildEventData({
+								domain: "invoice",
+								action: "paid",
+								resource: outcome.invoice,
+								apiEvent: getApiEventMeta(paidEvent),
+							}),
+						});
+					},
 				},
-			},
-		);
+			);
+		}
+		await runSubscriptionRestoredEffects(context, outcome.restored);
 		return;
 	}
 
