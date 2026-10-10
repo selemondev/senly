@@ -38,3 +38,6 @@ export type EngineResponse =
 				column?: number;
 			};
 	  };
+
+/** What the worker posts: one `ready` once its engine has loaded, then one response per request. */
+export type WorkerMessage = { ready: true } | EngineResponse;
