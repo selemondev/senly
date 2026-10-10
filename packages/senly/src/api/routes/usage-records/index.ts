@@ -202,8 +202,9 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 					summary: "Create a usage record",
 					tags: ["Usage Records"],
 					description:
-						"Report usage for a metered subscription item. Usage records are append-only " +
-						"and feed into tiered/volume billing calculations at invoice time. " +
+						"Report usage for a metered subscription item. Usage records are append-only. " +
+						"At renewal, the period's records are aggregated with the price's usage_aggregation " +
+						"and billed through its tiers as a usage line, separate from the item's licensed quantity. " +
 						"Once created, a usage record cannot be updated or deleted through the API. " +
 						"The subscription item must belong to a price with a usage-based pricing model " +
 						"(TIERED or VOLUME with usage_aggregation set). " +

@@ -196,6 +196,7 @@ create table "prices" (
   constraint "price_unit_amount_check" check ((("model" in ('FLAT', 'PER_UNIT', 'PACKAGE')) AND ("unit_amount" is not null) AND ("unit_amount" >= 0)) OR ("model" in ('TIERED', 'VOLUME'))),
   constraint "price_trial_period_check" check (("trial_period_days" is null) OR ("trial_period_days" >= 0)),
   constraint "price_transform_quantity_check" check (("transform_quantity_divide_by" is null) OR ("transform_quantity_divide_by" > 0)),
+  constraint "price_package_size_check" check (("model" not in ('PACKAGE')) OR ("transform_quantity_divide_by" is not null)),
   constraint "senly_domain_66ecfa1f" check ("archived_at" is null or (isfinite("archived_at") and "archived_at" >= '1000-01-01 00:00:00.000000+00' and "archived_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_a7538cd7" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_0a08df7a" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
@@ -477,7 +478,7 @@ create index "usage_events_name_timestamp_idx" on "usage_events" ("name", "times
 
 create index "usage_events_customer_id_idx" on "usage_events" ("customer_id");
 
-create unique index "usage_events_idempotency_key_idx" on "usage_events" ("idempotency_key") where "idempotency_key" is not null;
+create unique index "usage_events_customer_idempotency_key_idx" on "usage_events" ("external_customer_id", "idempotency_key") where "idempotency_key" is not null;
 
 create table "invoices" (
   "id" uuid not null primary key,
@@ -567,7 +568,7 @@ create table "invoice_line_items" (
   "period_end" timestamp(6) with time zone,
   "metadata" jsonb,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
-  constraint "invoice_line_items_quantity_check" check ("quantity" > 0),
+  constraint "invoice_line_items_quantity_check" check ("quantity" >= 0),
   constraint "senly_domain_6ff0e0a4" check ("period_start" is null or (isfinite("period_start") and "period_start" >= '1000-01-01 00:00:00.000000+00' and "period_start" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_192500e9" check ("period_end" is null or (isfinite("period_end") and "period_end" >= '1000-01-01 00:00:00.000000+00' and "period_end" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_de204076" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00'))
