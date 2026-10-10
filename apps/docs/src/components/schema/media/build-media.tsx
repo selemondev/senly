@@ -263,7 +263,7 @@ async function typedQueriesWindow(): Promise<ReactNode> {
 			<div
 				tabIndex={0}
 				aria-label="types.ts"
-				className="code-window__panel max-h-[min(70vh,34rem)] overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset"
+				className="code-window__panel scrollbar-subtle max-h-[min(70vh,34rem)] overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset"
 			>
 				{code}
 			</div>
