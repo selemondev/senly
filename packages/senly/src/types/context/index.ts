@@ -1361,7 +1361,6 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	countAssignedSubscriptionSeats(subscription_item_id: string): Promise<number>;
 	assignSubscriptionSeat(input: {
 		subscription_item_id: string;
-		quantity: number;
 		external_seat_id: string;
 		metadata?: Metadata;
 	}): Promise<SubscriptionSeatResponse>;
