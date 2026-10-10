@@ -646,7 +646,7 @@ const subscriptionItemBasicResponse = (result: DbSubscriptionItem) => ({
 	price_id: addPrefix("prices", result.price_id),
 	meter_id: result.meter_id ? addPrefix("meters", result.meter_id) : null,
 	quantity: result.quantity,
-	metadata: result.metadata as Metadata,
+	metadata: (result.metadata ?? {}) as Metadata,
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 	updated_at: toUnix(result.updated_at),
 });
@@ -5850,6 +5850,20 @@ export const createInternalAdapter = (
 				throw new Error(`Subscription item ${itemId} not found`);
 			}
 
+			if (data.quantity !== undefined) {
+				const assigned = await count("subscription_seats", [
+					{ field: "subscription_item_id", value: itemId },
+					{ field: "status", value: "ASSIGNED" },
+				]);
+				if (assigned > data.quantity) {
+					throw new ApiError(
+						`Quantity ${data.quantity} is below the ${assigned} seats assigned to this subscription item`,
+						"SEAT_QUANTITY_BELOW_ASSIGNED",
+						409,
+					);
+				}
+			}
+
 			return subscriptionItemBasicResponse(result);
 		},
 
@@ -5923,21 +5937,27 @@ export const createInternalAdapter = (
 		// The partial unique `subscription_seats_assigned_idx` rejects a duplicate live seat (SEAT_ALREADY_ASSIGNED); capacity is count, insert, recount in the caller's transaction.
 		assignSubscriptionSeat: async ({
 			subscription_item_id,
-			quantity,
 			external_seat_id,
 			metadata,
 		}: {
 			subscription_item_id: string;
-			quantity: number;
 			external_seat_id: string;
 			metadata?: Metadata;
 		}): Promise<SubscriptionSeatResponse> => {
 			// This no-op updated_at bump row-locks the item so concurrent assigners serialize; under READ COMMITTED both would otherwise see room.
-			await update(
+			const item = await update(
 				"subscription_items",
 				[{ field: "id", value: subscription_item_id }],
 				{ updated_at: new Date() },
 			);
+			if (!item) {
+				throw new ApiError(
+					`No subscription item found with id: '${subscription_item_id}'`,
+					"SUBSCRIPTION_ITEM_NOT_FOUND",
+					404,
+				);
+			}
+			const { quantity } = item;
 
 			const assignedBefore = await count("subscription_seats", [
 				{ field: "subscription_item_id", value: subscription_item_id },
@@ -5957,6 +5977,7 @@ export const createInternalAdapter = (
 				external_seat_id,
 				status: "ASSIGNED",
 				metadata: metadata ?? {},
+				...createTimestampPair(),
 			});
 
 			const assignedAfter = await count("subscription_seats", [
