@@ -26,6 +26,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { isUniqueConstraintViolation } from "@/core/idempotency";
 import type {
 	ProductCreateRequest,
 	ProductDeleteResponse,
@@ -125,13 +126,7 @@ const mapProductRouteError = (
 		return cause;
 	}
 
-	const message = cause.message.toLowerCase();
-
-	if (
-		message.includes("product_name_unique_idx") ||
-		message.includes("duplicate key") ||
-		message.includes("unique constraint")
-	) {
+	if (isUniqueConstraintViolation(cause)) {
 		return new ApiError(
 			`A product with name '${attemptedName}' already exists`,
 			"PRODUCT_NAME_TAKEN",

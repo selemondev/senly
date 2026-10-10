@@ -34,6 +34,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { violatesConstraint } from "@/core/idempotency";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import type {
 	InvoiceCreateRequest,
@@ -1472,10 +1473,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 						paymentIntent = result;
 					} catch (error) {
 						// `payment_intent_open_invoice_idx` allows one open intent per invoice; a concurrent /pay won.
-						if (
-							error instanceof Error &&
-							error.message.includes("payment_intent_open_invoice_idx")
-						) {
+						if (violatesConstraint(error, "payment_intent_open_invoice_idx")) {
 							throw new ApiError(
 								`Invoice '${id}' already has a payment attempt in progress`,
 								"PAYMENT_INTENT_ALREADY_PROCESSING",
