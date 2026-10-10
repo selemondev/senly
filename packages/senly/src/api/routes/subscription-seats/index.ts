@@ -357,7 +357,6 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 							execute: () =>
 								ctx.context.internalAdapter.assignSubscriptionSeat({
 									subscription_item_id: id,
-									quantity: item.quantity,
 									external_seat_id,
 									metadata,
 								}),
