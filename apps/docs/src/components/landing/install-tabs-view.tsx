@@ -75,7 +75,7 @@ const SURFACES: Record<
 		idle: "text-black/60 hover:text-black dark:text-white/60 dark:hover:text-white",
 		// One centred block as wide as the longest command, so the prompt and copy button hold still.
 		panel: "mx-auto w-fit max-w-full gap-2 py-0.5 pr-0.5 pl-4 text-sm",
-		prompt: "text-black/50 dark:text-white/50",
+		prompt: "text-fd-muted-foreground",
 		// A long command scrolls inside its own line instead of widening the page.
 		code: "overflow-x-auto py-1 text-fd-foreground",
 		line: "whitespace-pre",
