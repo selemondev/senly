@@ -26,6 +26,7 @@ import {
 } from "@/core/api/utils/openapi-responses";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { violatesConstraint } from "@/core/idempotency";
 import type {
 	BenefitCreateRequest,
 	BenefitListRequest,
@@ -76,7 +77,7 @@ const auditContext = (ctx: BenefitRouteContext, apiVersion: string) => ({
 });
 
 const isSlugConflict = (cause: unknown): boolean =>
-	cause instanceof Error && cause.message.includes("benefits_slug_idx");
+	violatesConstraint(cause, "benefits_slug_idx");
 
 const benefitResponseOpenApiSchema = {
 	type: "object" as const,
@@ -564,10 +565,7 @@ export const attachProductBenefit = (rateLimiter: RateLimiters) =>
 				);
 				return ctx.json(result, { status: 201 });
 			} catch (error) {
-				if (
-					error instanceof Error &&
-					error.message.includes("product_benefits_product_benefit_idx")
-				) {
+				if (violatesConstraint(error, "product_benefits_product_benefit_idx")) {
 					throw new ApiError(
 						`Benefit ${benefit_id} is already attached to product ${id}`,
 						"BENEFIT_ALREADY_ATTACHED",

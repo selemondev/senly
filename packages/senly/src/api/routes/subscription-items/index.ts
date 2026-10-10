@@ -27,6 +27,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { violatesConstraint } from "@/core/idempotency";
 import type {
 	SubscriptionItemCreateRequest,
 	SubscriptionItemDeleteResponse,
@@ -1004,12 +1005,13 @@ export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
 					itemId: ctx.params.id,
 				});
 				// Usage records restrict deletes, so an item with usage hits an FK violation; map it to a 409.
-				const message = error instanceof Error ? error.message : String(error);
 				if (
-					message.includes(
+					violatesConstraint(
+						error,
 						"usage_records_subscription_item_id_subscription_items_id_fk_1",
 					) ||
-					message.includes(
+					violatesConstraint(
+						error,
 						"usage_records_subscription_id_subscriptions_id_fk_0",
 					)
 				) {

@@ -34,7 +34,7 @@ import {
 	completeIdempotencyRecord,
 	failIdempotencyRecord,
 	hashIdempotencyRequest,
-	isUniqueConstraintViolation,
+	violatesConstraint,
 } from "@/core/idempotency";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { enqueueRefundInitiation } from "@/core/queue/queues/jobs";
@@ -310,11 +310,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 				return ctx.json(result, { status: 201 });
 			} catch (error) {
 				// `refunds_in_flight_idx` allows one PENDING/PROCESSING refund per payment intent.
-				if (
-					isUniqueConstraintViolation(error) &&
-					error instanceof Error &&
-					error.message.includes("refunds_in_flight_idx")
-				) {
+				if (violatesConstraint(error, "refunds_in_flight_idx")) {
 					if (acquiredIdempotencyRecordId) {
 						await failIdempotencyRecord(ctx.context, {
 							recordId: acquiredIdempotencyRecordId,
@@ -329,11 +325,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 					);
 				}
 
-				if (
-					isUniqueConstraintViolation(error) &&
-					error instanceof Error &&
-					error.message.includes("refunds_idempotency_key_idx")
-				) {
+				if (violatesConstraint(error, "refunds_idempotency_key_idx")) {
 					// The idempotency scope is per payment intent but the column unique is global,
 					// so only a refund on this payment intent is returned.
 					const existing =
