@@ -109,7 +109,9 @@ export const updateMeter = (r: RateLimiters) =>
 				openapi: openapi({
 					summary: "Update a meter",
 					tags: ["Meters"],
-					description: "Update a usage meter.",
+					description:
+						"Update a usage meter. Once a price uses the meter, event_name, filter, " +
+						"aggregation and aggregation_property cannot change (409 METER_IN_USE).",
 					responses: responses("Meter updated"),
 				}),
 			},
@@ -206,7 +208,10 @@ export const createMeterEvent = (r: RateLimiters) =>
 				openapi: openapi({
 					summary: "Create a meter event",
 					tags: ["Meters"],
-					description: "Record an idempotent meter event.",
+					description:
+						"Record an idempotent meter event. The idempotency key is scoped to the " +
+						"external customer. An event dated before the open billing period of a " +
+						"subscription that bills it is refused (400 TIMESTAMP_IN_INVOICED_PERIOD).",
 					responses: responses("Meter event recorded", "201"),
 				}),
 			},
