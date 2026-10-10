@@ -7087,7 +7087,12 @@ export const createInternalAdapter = (
 			return result ? benefitGrantResponse(result) : null;
 		},
 
-		findBenefitGrantByScope: async (benefitId, customerId, subscriptionId) => {
+		findBenefitGrantByScope: async (
+			benefitId,
+			customerId,
+			subscriptionId,
+			paymentIntentId,
+		) => {
 			const filters: Where[] = [
 				{ field: "benefit_id", value: benefitId },
 				{ field: "customer_id", value: customerId },
@@ -7096,6 +7101,9 @@ export const createInternalAdapter = (
 				filters.push({ field: "subscription_id", value: subscriptionId });
 			} else {
 				filters.push({ field: "subscription_id", value: null });
+				if (paymentIntentId !== undefined) {
+					filters.push({ field: "payment_intent_id", value: paymentIntentId });
+				}
 			}
 			const result = await findOne("benefit_grants", filters);
 			return result ? benefitGrantResponse(result) : null;
