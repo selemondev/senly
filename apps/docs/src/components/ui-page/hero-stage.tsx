@@ -253,7 +253,7 @@ export function HeroStage() {
 									open ? `${baseId}-tab-${screen.id}` : undefined
 								}
 								tabIndex={open ? 0 : -1}
-								className="h-full overflow-y-auto overscroll-contain rounded-xl focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand"
+								className="scrollbar-subtle h-full overflow-y-auto overscroll-contain rounded-xl focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand sm:[scrollbar-gutter:stable_both-edges]"
 							>
 								<div className="flex min-h-full items-center justify-center">
 									{/* A fresh key each time the screen opens restarts its demo for the cursor. */}

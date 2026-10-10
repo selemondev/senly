@@ -20,7 +20,7 @@ export type FeatureSectionProps = {
 	title: string;
 	lede: string;
 	points: readonly string[];
-	link: { label: string; href: string };
+	link?: { label: string; href: string };
 	/** Puts the screenshots on the left from `lg` up. */
 	reverse?: boolean;
 } & (
@@ -82,9 +82,11 @@ export function FeatureSection({
 								</li>
 							))}
 						</ul>
-						<ArrowLink href={link.href} className="-my-1 self-start">
-							{link.label}
-						</ArrowLink>
+						{link ? (
+							<ArrowLink href={link.href} className="-my-1 self-start">
+								{link.label}
+							</ArrowLink>
+						) : null}
 					</div>
 					<div className={cn("min-w-0", reverse && "lg:order-1")}>
 						{shots === undefined ? media : <ShotStack shots={shots} />}
