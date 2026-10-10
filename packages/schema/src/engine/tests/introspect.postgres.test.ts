@@ -3,14 +3,16 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { column } from "@/builder/column";
 import { foreignKey, immutable, index, unique } from "@/builder/constraints";
+import { definePlugin } from "@/builder/plugin";
 import { defineTable } from "@/builder/table";
 import { buildSchema } from "@/engine/compiler";
 import { diffSchema } from "@/engine/diff/plan";
-import type { MigrationPlan } from "@/engine/diff/plan";
+import type { MigrationPlan, PlannedStatement } from "@/engine/diff/plan";
 import { generateSQL } from "@/engine/generators/sql";
 import { generateTriggers } from "@/engine/generators/triggers";
 import type { QueryFn } from "@/engine/introspect/index";
 import { introspect } from "@/engine/introspect/index";
+import { registrySQL } from "@/engine/registry";
 
 const SubscriptionStatus = { active: "active", canceled: "canceled" } as const;
 
@@ -115,12 +117,52 @@ const apply = async (migration: MigrationPlan): Promise<void> => {
 	}
 };
 
+const ddl = (migration: MigrationPlan): PlannedStatement[] =>
+	migration.statements.filter((entry) => entry.kind !== "registry");
+
+const registryRows = async (): Promise<unknown[]> =>
+	(
+		await db.query(
+			`select "table_name", "owner" from "senly_tables" order by "table_name"`,
+		)
+	).rows;
+
 const tableNames = async (): Promise<string[]> =>
 	(
 		await db.query<{ name: string }>(
-			"select table_name as name from information_schema.tables where table_schema = current_schema() and table_type = 'BASE TABLE' order by table_name",
+			"select table_name as name from information_schema.tables where table_schema = current_schema() and table_type = 'BASE TABLE' and table_name <> 'senly_tables' order by table_name",
 		)
 	).rows.map((row) => row.name);
+
+const ownedRename = (from: string, to: string, owner = "the application") =>
+	`"${from}" in the database belongs to ${owner}, which no longer declares it and would get "${to}" created empty, so this looks like a rename. Rename the table by hand with ALTER TABLE "${from}" RENAME TO "${to}"; or, if nothing uses "${from}", drop it by hand.`;
+
+const invoiceColumns = () => ({
+	id: column.id(),
+	total: column.integer("total").notNull(),
+});
+
+const plugin = (name: string, tables: Record<string, string>) =>
+	definePlugin({
+		name,
+		tables: () =>
+			Object.fromEntries(
+				Object.entries(tables).map(([key, table]) => [
+					key,
+					defineTable(table, invoiceColumns()),
+				]),
+			),
+	});
+
+const ledgerLines = defineTable(
+	"ledger_lines",
+	{
+		id: column.uuid("id").primaryKey(),
+		amount: column.integer("amount").notNull(),
+		memo: column.text("memo"),
+	},
+	() => ({ guard: immutable() }),
+);
 
 describe(
 	"introspect + diffSchema against PostgreSQL",
@@ -131,20 +173,28 @@ describe(
 			const generated = generateSQL({ dialect: "postgres", schema }).sql;
 			const triggers = generateTriggers({ dialect: "postgres", schema }).sql;
 			const session = first.session.length;
+			const registry = registrySQL("postgres", schema.tables);
 
 			expect(first.upToDate).toBe(false);
 			expect(first.refusals).toEqual([]);
 			expect(first.session).toEqual(generated.slice(0, session));
+			expect(generated.slice(-registry.length)).toEqual(registry);
 			expect(first.statements.map((entry) => entry.sql)).toEqual([
-				...generated.slice(session),
+				...generated.slice(session, -registry.length),
 				// Mutation-guard DDL follows the header comment and the session statements.
 				...triggers.slice(1 + session),
+				...registry,
 			]);
 			expect(new Set(first.statements.map((entry) => entry.kind))).toEqual(
-				new Set(["create"]),
+				new Set(["create", "registry"]),
 			);
 
 			await apply(first);
+			expect(await registryRows()).toEqual([
+				{ table_name: "customers", owner: "app" },
+				{ table_name: "ledger_entries", owner: "app" },
+				{ table_name: "subscriptions", owner: "app" },
+			]);
 			const second = await plan();
 			expect(second).toEqual({
 				statements: [],
@@ -201,7 +251,7 @@ describe(
 
 			const migration = await plan();
 			expect(migration.refusals).toEqual([]);
-			expect(migration.statements).toEqual([
+			expect(ddl(migration)).toEqual([
 				{
 					sql: `alter table "subscriptions" add column "seats" bigint;`,
 					table: "subscriptions",
@@ -218,7 +268,7 @@ describe(
 			await db.exec(`drop index "subscriptions_customer_idx";`);
 
 			const migration = await plan();
-			expect(migration.statements).toEqual([
+			expect(ddl(migration)).toEqual([
 				{
 					sql: `create index "subscriptions_customer_idx" on "subscriptions" ("customer_id");`,
 					table: "subscriptions",
@@ -242,7 +292,7 @@ describe(
 
 			const accepted = await plan(true);
 			expect(accepted.refusals).toEqual([]);
-			expect(accepted.statements).toEqual([
+			expect(ddl(accepted)).toEqual([
 				{
 					sql: `alter table "customers" drop column "nickname";`,
 					table: "customers",
@@ -277,7 +327,7 @@ describe(
 
 			const second = await plan();
 			expect(second.refusals).toEqual([]);
-			expect(second.statements).toEqual([
+			expect(ddl(second)).toEqual([
 				{
 					sql: expect.stringMatching(
 						/^alter table "subscriptions" add constraint "subscriptions_customer_id_fk" foreign key/,
@@ -334,7 +384,7 @@ describe(
 				withSubscriptionStatus({ ...SubscriptionStatus, paused: "paused" }),
 			);
 			expect(appended.refusals).toEqual([]);
-			expect(appended.statements).toEqual([
+			expect(ddl(appended)).toEqual([
 				{
 					sql: `alter type "subscription_status" add value 'paused' after 'canceled';`,
 					table: "subscriptions",
@@ -388,7 +438,7 @@ describe(
 
 			const accepted = await plan(true);
 			expect(accepted.refusals).toEqual([]);
-			expect(accepted.statements).toEqual([
+			expect(ddl(accepted)).toEqual([
 				{
 					sql: `alter table "customers" drop column "order";`,
 					table: "customers",
@@ -440,7 +490,7 @@ describe(
 
 			const migration = await plan();
 			expect(migration.refusals).toEqual([]);
-			expect(migration.statements).toEqual([
+			expect(ddl(migration)).toEqual([
 				{
 					sql: `alter table "subscriptions" alter column "quantity" set default 1;`,
 					table: "subscriptions",
@@ -477,7 +527,7 @@ describe(
 
 			const migration = await plan(false, uniqueName);
 			expect(migration.refusals).toEqual([]);
-			expect(migration.statements).toEqual([
+			expect(ddl(migration)).toEqual([
 				{
 					sql: `alter table "customers" add constraint "customers_name_key" unique ("name");`,
 					table: "customers",
@@ -496,7 +546,7 @@ describe(
 
 			const migration = await plan();
 			expect(migration.refusals).toEqual([]);
-			expect(migration.statements).toEqual([
+			expect(ddl(migration)).toEqual([
 				{
 					sql: `drop index "subscriptions_customer_idx";`,
 					table: "subscriptions",
@@ -524,7 +574,7 @@ describe(
 
 			const migration = await plan(false, restricted);
 			expect(migration.refusals).toEqual([]);
-			expect(migration.statements).toEqual([
+			expect(ddl(migration)).toEqual([
 				{
 					sql: `alter table "subscriptions" drop constraint "subscriptions_customer_id_fk";`,
 					table: "subscriptions",
@@ -594,12 +644,7 @@ describe(
 				const accepted = await plan(true, renamed);
 				await apply(accepted);
 				const refusals = [
-					{
-						table: "accounts",
-						reason: expect.stringContaining(
-							`"customers" in the database has the same columns as "accounts"`,
-						),
-					},
+					{ table: "accounts", reason: ownedRename("customers", "accounts") },
 					{
 						table: "accounts",
 						reason: expect.stringContaining(
@@ -612,12 +657,7 @@ describe(
 							`Foreign key "subscriptions_customer_id_fk" references "customers" in the database and "accounts" in the schema`,
 						),
 					},
-					{
-						table: "invoices",
-						reason: expect.stringContaining(
-							`Foreign key "invoices_account_id_fk" references "accounts", which cannot be created yet`,
-						),
-					},
+					{ table: "invoices", reason: ownedRename("customers", "invoices") },
 				];
 				expect(accepted.refusals).toEqual(refusals);
 				expect((await plan(false, renamed)).refusals).toEqual(refusals);
@@ -627,13 +667,13 @@ describe(
 				expect(await subscriptionRows()).toEqual([{ customer_id: customerId }]);
 			});
 
-			it("refuses a new table that looks like a rename of one the schema no longer has, and creates nothing for it", async () => {
+			it("refuses a new table its owner may have renamed from one the schema no longer has, and creates nothing for it", async () => {
 				await seed();
 				const renamed = renamedTo("accounts_email_unique");
 				const refusals = [
 					{
 						table: "accounts",
-						reason: `"customers" in the database has the same columns as "accounts", which this migration would create empty, so this looks like a rename. Rename the table by hand with ALTER TABLE "customers" RENAME TO "accounts"; or, if nothing uses "customers", drop it by hand.`,
+						reason: `"customers" in the database belongs to the application, which no longer declares it and would get "accounts" created empty, so this looks like a rename. Rename the table by hand with ALTER TABLE "customers" RENAME TO "accounts"; or, if nothing uses "customers", drop it by hand.`,
 					},
 					{
 						table: "subscriptions",
@@ -641,12 +681,7 @@ describe(
 							`"accounts" would be created empty, so the stored "customer_id" values would point at rows that do not exist.`,
 						),
 					},
-					{
-						table: "invoices",
-						reason: expect.stringContaining(
-							`Foreign key "invoices_account_id_fk" references "accounts", which cannot be created yet`,
-						),
-					},
+					{ table: "invoices", reason: ownedRename("customers", "invoices") },
 				];
 
 				expect((await plan(false, renamed)).refusals).toEqual(refusals);
@@ -663,7 +698,7 @@ describe(
 				expect(await subscriptionRows()).toEqual([{ customer_id: customerId }]);
 			});
 
-			it("refuses each renamed table, naming the table it replaces", async () => {
+			it("refuses each new table, naming every table its owner no longer declares", async () => {
 				await seed();
 				const renamed = buildSchema({
 					tables: {
@@ -682,19 +717,16 @@ describe(
 				});
 
 				const accepted = await plan(true, renamed);
+				const vanished = ["customers", "ledger_entries", "subscriptions"];
 				expect(accepted.refusals).toEqual([
-					{
+					...vanished.map((from) => ({
 						table: "accounts",
-						reason: expect.stringContaining(
-							`"customers" in the database has the same columns as "accounts"`,
-						),
-					},
-					{
+						reason: ownedRename(from, "accounts"),
+					})),
+					...vanished.map((from) => ({
 						table: "ledger_lines",
-						reason: expect.stringContaining(
-							`"ledger_entries" in the database has the same columns as "ledger_lines"`,
-						),
-					},
+						reason: ownedRename(from, "ledger_lines"),
+					})),
 				]);
 				expect(accepted.statements).toEqual([]);
 			});
@@ -713,8 +745,9 @@ describe(
 				});
 			});
 
-			it("creates a new table whose columns match no table the schema dropped", async () => {
+			it("without a registry, creates a new table whose columns match no table the schema dropped", async () => {
 				await apply(await plan());
+				await db.exec(`drop table "senly_tables";`);
 				const swapped = buildSchema({
 					tables: {
 						customers,
@@ -765,6 +798,200 @@ describe(
 					"plans",
 					"subscriptions",
 					"users",
+				]);
+			});
+		});
+
+		describe("tables Senly records in senly_tables", () => {
+			const ledgerId = "00000000-0000-4000-8000-000000000002";
+			const seedLedger = async (): Promise<void> => {
+				await apply(await plan());
+				await db.exec(
+					`insert into "ledger_entries" ("id", "amount") values ('${ledgerId}', 5);`,
+				);
+			};
+			const renamedLedger = buildSchema({
+				tables: { customers, subscriptions, ledgerLines },
+			});
+			const ledgerRows = async (): Promise<unknown[]> =>
+				(await db.query(`select "id", "amount" from "ledger_entries"`)).rows;
+
+			it("refuses a renamed table that also gains a column, and creates nothing for it", async () => {
+				await seedLedger();
+				const refusals = [
+					{
+						table: "ledger_lines",
+						reason: ownedRename("ledger_entries", "ledger_lines"),
+					},
+				];
+
+				expect((await plan(false, renamedLedger)).refusals).toEqual(refusals);
+				const accepted = await plan(true, renamedLedger);
+				expect(accepted.refusals).toEqual(refusals);
+				expect(accepted.statements).toEqual([]);
+				await apply(accepted);
+				expect(await tableNames()).toEqual([
+					"customers",
+					"ledger_entries",
+					"subscriptions",
+				]);
+				expect(await ledgerRows()).toEqual([{ id: ledgerId, amount: 5 }]);
+			});
+
+			it("without a registry, refuses only a rename whose columns match exactly", async () => {
+				await seedLedger();
+				await db.exec(`drop table "senly_tables";`);
+				const exact = buildSchema({
+					tables: {
+						customers,
+						subscriptions,
+						ledgerLines: defineTable(
+							"ledger_lines",
+							{
+								id: column.uuid("id").primaryKey(),
+								amount: column.integer("amount").notNull(),
+							},
+							() => ({ guard: immutable() }),
+						),
+					},
+				});
+				expect((await plan(false, exact)).refusals).toEqual([
+					{
+						table: "ledger_lines",
+						reason: expect.stringContaining(
+							`"ledger_entries" in the database has the same columns as "ledger_lines"`,
+						),
+					},
+				]);
+
+				const migration = await plan(false, renamedLedger);
+				expect(migration.refusals).toEqual([]);
+				expect(migration.statements.at(-1)?.kind).toBe("registry");
+				await apply(migration);
+				expect(await tableNames()).toEqual([
+					"customers",
+					"ledger_entries",
+					"ledger_lines",
+					"subscriptions",
+				]);
+				expect(await registryRows()).toEqual([
+					{ table_name: "customers", owner: "app" },
+					{ table_name: "ledger_lines", owner: "app" },
+					{ table_name: "subscriptions", owner: "app" },
+				]);
+			});
+
+			it("backfills the registry on the next migration, then reports up to date", async () => {
+				await apply(await plan());
+				await db.exec(`drop table "senly_tables";`);
+
+				const backfill = await plan();
+				expect(backfill.refusals).toEqual([]);
+				expect(backfill.upToDate).toBe(false);
+				expect(ddl(backfill)).toEqual([]);
+				expect(backfill.statements.map((entry) => entry.sql)).toEqual(
+					registrySQL("postgres", schema.tables),
+				);
+				await apply(backfill);
+				expect(await registryRows()).toEqual([
+					{ table_name: "customers", owner: "app" },
+					{ table_name: "ledger_entries", owner: "app" },
+					{ table_name: "subscriptions", owner: "app" },
+				]);
+				expect(await plan()).toEqual({
+					statements: [],
+					refusals: [],
+					session: [],
+					upToDate: true,
+				});
+			});
+
+			it("leaves a removed plugin's tables alone without refusing", async () => {
+				const withBilling = buildSchema({
+					tables: { customers, subscriptions, ledgerEntries },
+					plugins: [plugin("billing", { invoices: "invoices" })],
+				});
+				await apply(await plan(false, withBilling));
+				expect(await registryRows()).toContainEqual({
+					table_name: "invoices",
+					owner: "plugin:billing",
+				});
+
+				expect(await plan(false, schema)).toEqual({
+					statements: [],
+					refusals: [],
+					session: [],
+					upToDate: true,
+				});
+			});
+
+			it("creates a new plugin's tables beside a removed plugin's, even with the same columns", async () => {
+				await apply(
+					await plan(
+						false,
+						buildSchema({
+							tables: { customers, subscriptions, ledgerEntries },
+							plugins: [plugin("billing", { invoices: "invoices" })],
+						}),
+					),
+				);
+				const withPayments = buildSchema({
+					tables: { customers, subscriptions, ledgerEntries },
+					plugins: [plugin("payments", { payments: "payments" })],
+				});
+
+				const migration = await plan(false, withPayments);
+				expect(migration.refusals).toEqual([]);
+				await apply(migration);
+				expect(await tableNames()).toEqual([
+					"customers",
+					"invoices",
+					"ledger_entries",
+					"payments",
+					"subscriptions",
+				]);
+				expect((await plan(false, withPayments)).upToDate).toBe(true);
+			});
+
+			it("refuses only the application's rename when a plugin adds a table in the same migration", async () => {
+				const billing = { invoices: "invoices" };
+				await apply(
+					await plan(
+						false,
+						buildSchema({
+							tables: { customers, subscriptions, ledgerEntries },
+							plugins: [plugin("billing", billing)],
+						}),
+					),
+				);
+				const next = buildSchema({
+					tables: { customers, subscriptions, ledgerLines },
+					plugins: [
+						plugin("billing", { ...billing, creditNotes: "credit_notes" }),
+					],
+				});
+
+				const migration = await plan(false, next);
+				expect(migration.refusals).toEqual([
+					{
+						table: "ledger_lines",
+						reason: ownedRename("ledger_entries", "ledger_lines"),
+					},
+				]);
+				await apply(migration);
+				expect(await tableNames()).toEqual([
+					"credit_notes",
+					"customers",
+					"invoices",
+					"ledger_entries",
+					"subscriptions",
+				]);
+				expect(await registryRows()).toEqual([
+					{ table_name: "credit_notes", owner: "plugin:billing" },
+					{ table_name: "customers", owner: "app" },
+					{ table_name: "invoices", owner: "plugin:billing" },
+					{ table_name: "ledger_entries", owner: "app" },
+					{ table_name: "subscriptions", owner: "app" },
 				]);
 			});
 		});

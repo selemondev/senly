@@ -10,12 +10,14 @@ import {
 	nonNegative,
 	unique,
 } from "@/builder/constraints";
+import { definePlugin } from "@/builder/plugin";
 import { defineTable } from "@/builder/table";
 import { buildSchema } from "@/engine/compiler";
-import type { MigrationPlan } from "@/engine/diff/plan";
+import type { MigrationPlan, PlannedStatement } from "@/engine/diff/plan";
 import { diffSchema } from "@/engine/diff/plan";
 import type { QueryFn } from "@/engine/introspect/index";
 import { introspect } from "@/engine/introspect/index";
+import { registrySQL } from "@/engine/registry";
 import { oracleUnavailableReason } from "@/harness/oracle/docker";
 import type { MysqlOracle } from "@/harness/oracle/mysql";
 import { startMysql } from "@/harness/oracle/mysql";
@@ -134,10 +136,23 @@ const tableNames = async (): Promise<string[]> =>
 	(
 		(
 			await mysql.connection.query(
-				"select table_name as name from information_schema.tables where table_schema = database() and table_type = 'BASE TABLE' order by table_name",
+				"select table_name as name from information_schema.tables where table_schema = database() and table_type = 'BASE TABLE' and table_name <> 'senly_tables' order by table_name",
 			)
 		)[0] as { name: string }[]
 	).map((row) => row.name);
+
+const ddl = (migration: MigrationPlan): PlannedStatement[] =>
+	migration.statements.filter((entry) => entry.kind !== "registry");
+
+const registryRows = async (): Promise<unknown> =>
+	(
+		await mysql.connection.query(
+			"select `table_name`, `owner` from `senly_tables` order by `table_name`",
+		)
+	)[0];
+
+const ownedRename = (from: string, to: string) =>
+	`"${from}" in the database belongs to the application, which no longer declares it and would get "${to}" created empty, so this looks like a rename. Rename the table by hand with RENAME TABLE \`${from}\` TO \`${to}\`; or, if nothing uses "${from}", drop it by hand.`;
 
 const upToDate = {
 	statements: [],
@@ -194,9 +209,7 @@ describe.skipIf(skip !== undefined)(
 
 			const migration = await plan(restricted);
 			expect(migration.refusals).toEqual([]);
-			expect(
-				migration.statements.map((entry) => [entry.kind, entry.table]),
-			).toEqual([
+			expect(ddl(migration).map((entry) => [entry.kind, entry.table])).toEqual([
 				["drop", "pets"],
 				["drop", "pets"],
 				["alter", "pets"],
@@ -276,12 +289,7 @@ describe.skipIf(skip !== undefined)(
 				const accepted = await plan(renamed, true);
 				await apply(accepted);
 				expect(accepted.refusals).toEqual([
-					{
-						table: "animals",
-						reason: expect.stringContaining(
-							`"pets" in the database has the same columns as "animals"`,
-						),
-					},
+					{ table: "animals", reason: ownedRename("pets", "animals") },
 					{
 						table: "animals",
 						reason: expect.stringContaining(
@@ -307,11 +315,7 @@ describe.skipIf(skip !== undefined)(
 					owners: "accounts",
 				});
 				const refusals = [
-					{
-						table: "accounts",
-						reason:
-							'"owners" in the database has the same columns as "accounts", which this migration would create empty, so this looks like a rename. Rename the table by hand with RENAME TABLE `owners` TO `accounts`; or, if nothing uses "owners", drop it by hand.',
-					},
+					{ table: "accounts", reason: ownedRename("owners", "accounts") },
 					{
 						table: "pets",
 						reason: expect.stringContaining(
@@ -377,6 +381,109 @@ describe.skipIf(skip !== undefined)(
 					"plans",
 					"senly_truncate_bee8947f",
 					"users",
+				]);
+			});
+		});
+
+		describe("tables Senly records in senly_tables", () => {
+			const ledgerLines = defineTable(
+				"ledger_lines",
+				{
+					id: column.id(),
+					amount: column.integer("amount").notNull(),
+					memo: column.text("memo"),
+				},
+				() => ({ guard: immutable() }),
+			);
+			const renamedLedger = buildSchema({
+				tables: { owners: tables.owners, pets: tables.pets, ledgerLines },
+			});
+
+			it("refuses a renamed table that also gains a column, and creates nothing for it", async () => {
+				await apply(await plan());
+				await mysql.connection.query(
+					"insert into `ledger_entries` (`amount`) values (5)",
+				);
+				const refusals = [
+					{
+						table: "ledger_lines",
+						reason: ownedRename("ledger_entries", "ledger_lines"),
+					},
+				];
+
+				expect((await plan(renamedLedger)).refusals).toEqual(refusals);
+				const accepted = await plan(renamedLedger, true);
+				expect(accepted.refusals).toEqual(refusals);
+				expect(accepted.statements).toEqual([]);
+				await apply(accepted);
+				expect(await tableNames()).toEqual([
+					"ledger_entries",
+					"owners",
+					"pets",
+					"senly_truncate_bee8947f",
+				]);
+			});
+
+			it("without a registry, creates the renamed table and backfills the registry", async () => {
+				await apply(await plan());
+				await mysql.connection.query("drop table `senly_tables`");
+
+				const backfill = await plan();
+				expect(backfill.refusals).toEqual([]);
+				expect(ddl(backfill)).toEqual([]);
+				expect(backfill.statements.map((entry) => entry.sql)).toEqual(
+					registrySQL("mysql", schema.tables),
+				);
+
+				const migration = await plan(renamedLedger);
+				expect(migration.refusals).toEqual([]);
+				await apply(migration);
+				expect(await registryRows()).toEqual([
+					{ table_name: "ledger_lines", owner: "app" },
+					{ table_name: "owners", owner: "app" },
+					{ table_name: "pets", owner: "app" },
+				]);
+				expect(await plan(renamedLedger)).toEqual(upToDate);
+			});
+
+			it("refuses only the application's rename when one plugin replaces another", async () => {
+				const pluginTable = (name: string, table: string) =>
+					definePlugin({
+						name,
+						tables: () => ({
+							[table]: defineTable(table, {
+								id: column.id(),
+								total: column.integer("total").notNull(),
+							}),
+						}),
+					});
+				await apply(
+					await plan(
+						buildSchema({
+							tables,
+							plugins: [pluginTable("billing", "invoices")],
+						}),
+					),
+				);
+				const next = buildSchema({
+					tables: { owners: tables.owners, pets: tables.pets, ledgerLines },
+					plugins: [pluginTable("payments", "payments")],
+				});
+
+				const migration = await plan(next);
+				expect(migration.refusals).toEqual([
+					{
+						table: "ledger_lines",
+						reason: ownedRename("ledger_entries", "ledger_lines"),
+					},
+				]);
+				await apply(migration);
+				expect(await registryRows()).toEqual([
+					{ table_name: "invoices", owner: "plugin:billing" },
+					{ table_name: "ledger_entries", owner: "app" },
+					{ table_name: "owners", owner: "app" },
+					{ table_name: "payments", owner: "plugin:payments" },
+					{ table_name: "pets", owner: "app" },
 				]);
 			});
 		});

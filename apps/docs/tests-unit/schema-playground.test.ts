@@ -13,6 +13,7 @@ import {
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { EngineResponse } from "../src/components/schema/playground/protocol";
+import { renderOutput } from "../src/components/schema/playground/render-output";
 import { runSchema } from "../src/components/schema/playground/run-schema";
 import {
 	QUICK_EDITS,
@@ -160,10 +161,13 @@ describe("quick edits", () => {
 		expect(edited).not.toBe(source);
 		return { edited, response: succeeded(runSchema(edited)) };
 	};
+	const onTables = <T extends { kind: string }>(statements: readonly T[]) =>
+		statements.filter((statement) => statement.kind !== "registry");
 
 	it("adds a nullable column the migration adds", () => {
 		const { response } = run("add-column");
-		expect(response.migration.statements).toEqual([
+		expect(response.migration.statements.at(-1)?.kind).toBe("registry");
+		expect(onTables(response.migration.statements)).toEqual([
 			{
 				sql: 'alter table "customers" add column "country" varchar(2) collate pg_catalog.ucs_basic;',
 				table: "customers",
@@ -172,11 +176,22 @@ describe("quick edits", () => {
 		]);
 	});
 
+	it("shows Senly's table record as one line and one change, not its SQL", async () => {
+		const { response } = run("add-column");
+		const { migration } = await renderOutput(response);
+		const text = migration.html.replace(/<[^>]+>/g, "");
+		expect(migration.statements).toBe(2);
+		expect(text).toContain("add column");
+		expect(text).toContain("-- Record Senly's tables in senly_tables");
+		expect(text).not.toContain("insert into");
+		expect(text).not.toContain("create table");
+	});
+
 	it("adds a different column each time", () => {
 		const once = run("add-column").edited;
 		const { response } = run("add-column", once);
 		expect(
-			response.migration.statements.map((statement) => statement.sql),
+			onTables(response.migration.statements).map((statement) => statement.sql),
 		).toEqual([
 			'alter table "customers" add column "country" varchar(2) collate pg_catalog.ucs_basic;',
 			'alter table "customers" add column "phone" varchar(32) collate pg_catalog.ucs_basic;',
@@ -197,7 +212,7 @@ describe("quick edits", () => {
 
 	it("adds an index on an unindexed column", () => {
 		const { response } = run("add-index");
-		expect(response.migration.statements).toEqual([
+		expect(onTables(response.migration.statements)).toEqual([
 			{
 				sql: 'create index "invoices_subscription_id_idx" on "invoices" ("subscription_id");',
 				table: "invoices",
