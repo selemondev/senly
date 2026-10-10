@@ -105,6 +105,11 @@ export const subscriptionSchema: any = pgTable(
 			withTimezone: true,
 			mode: "date",
 		}),
+		billingCycleAnchor: timestamp("billing_cycle_anchor", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
 	},
 	(table) => [
 		foreignKey({
