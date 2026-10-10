@@ -1,10 +1,8 @@
 import { billing } from "./billing";
 
-// Acme Field Guide, KES 2,500 paid once
 const COURSE_PRODUCT = "prod_field_guide";
 const COURSE_PRICE = "price_field_guide";
 
-// Run once: every paid order of the guide grants an ACME-… course key
 export async function setupCourseAccess() {
 	const access = await billing.benefits.create({
 		type: "LICENSE_KEYS",
@@ -18,7 +16,6 @@ export async function setupCourseAccess() {
 	});
 }
 
-// Buyer clicks "Buy course"
 export async function buyCourse(customerId: string) {
 	const checkout = await billing.checkout.sessions.create({
 		mode: "PAYMENT",
@@ -30,7 +27,6 @@ export async function buyCourse(customerId: string) {
 	return checkout.url;
 }
 
-// On /library: Senly granted the key when payment cleared, so read it back
 export async function courseKey(customerId: string) {
 	const { data } = await billing.licenseKeys.list({
 		customer_id: customerId,

@@ -14,7 +14,13 @@ import { flexsearchPlugin } from "fumapress/plugins/flexsearch";
 import { linkValidationPlugin } from "fumapress/plugins/link-validation";
 import { takumiPlugin } from "fumapress/plugins/takumi";
 import takumiWasm from "fumapress/plugins/takumi.wasm";
-import { Children, Fragment, isValidElement, type ReactNode } from "react";
+import {
+	Children,
+	type ComponentProps,
+	Fragment,
+	isValidElement,
+	type ReactNode,
+} from "react";
 import { siGithub } from "simple-icons";
 
 import { PACKAGE_MANAGER_SCRIPT } from "./src/components/landing/kit/install-command";
@@ -213,6 +219,12 @@ export default defineConfig({
 					...Twoslash,
 					CodeBlockTabsTrigger: CodeTabTrigger,
 					a: createRelativeLink(await this.getLoader(), page),
+					// Same thin bar as the code blocks; the stock wrapper shows the browser's full-size one.
+					table: (props: ComponentProps<"table">) => (
+						<div className="fd-scroll-container relative my-6 overflow-auto prose-no-margin">
+							<table {...props} />
+						</div>
+					),
 				};
 			},
 		}),

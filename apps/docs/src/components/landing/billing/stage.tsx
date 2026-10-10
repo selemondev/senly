@@ -233,7 +233,7 @@ export function BillingStage({ models }: { models: readonly BillingModel[] }) {
 							aria-label={`${current.file} source`}
 							tabIndex={0}
 							onScroll={updateFade}
-							className="max-h-[28rem] min-h-0 flex-1 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset lg:max-h-none"
+							className="scrollbar-subtle max-h-[28rem] min-h-0 flex-1 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset lg:max-h-none"
 						>
 							<div className="grid">
 								{leaving ? (

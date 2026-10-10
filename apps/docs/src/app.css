@@ -213,6 +213,53 @@ html:has(#nd-nav) {
 	scroll-padding-top: 4.5rem;
 }
 
+/* A thin thumb in the surface's own text colour, shown while the pointer is over the box or focus is inside it. Touch screens always show it, since they have no hover. */
+@utility scrollbar-subtle {
+	--scrollbar-thumb: color-mix(in oklab, currentColor 28%, transparent);
+	scrollbar-width: thin;
+	scrollbar-color: transparent transparent;
+
+	&:hover,
+	&:focus-within {
+		scrollbar-color: var(--scrollbar-thumb) transparent;
+	}
+
+	@media (hover: none) {
+		scrollbar-color: var(--scrollbar-thumb) transparent;
+	}
+
+	/* Safari ignores scrollbar-color; Chromium ignores these once scrollbar-color is set. */
+	&::-webkit-scrollbar {
+		display: block;
+		width: 6px;
+		height: 6px;
+	}
+
+	&::-webkit-scrollbar-track,
+	&::-webkit-scrollbar-corner {
+		background: transparent;
+	}
+
+	&::-webkit-scrollbar-thumb {
+		border-radius: 9999px;
+		background: transparent;
+	}
+
+	&:hover::-webkit-scrollbar-thumb,
+	&:focus-within::-webkit-scrollbar-thumb {
+		background: var(--scrollbar-thumb);
+	}
+}
+
+/* Scrolls without a visible bar; pair it with an edge fade so clipped content still reads as scrollable. */
+@utility scrollbar-none {
+	scrollbar-width: none;
+
+	&::-webkit-scrollbar {
+		display: none;
+	}
+}
+
 /* Fumadocs' 80% background lets the inverse bands show through, dropping the nav links below 4.5:1. */
 #nd-nav > nav {
 	background-color: var(--color-fd-background);
@@ -551,6 +598,25 @@ html:has(#nd-nav) {
 			width 240ms cubic-bezier(0.23, 1, 0.32, 1);
 	}
 
+	/* Fades the strip's clipped edge, so a tab past it reads as scrollable. */
+	.code-window__tabs[data-fade="end"] {
+		mask-image: linear-gradient(to right, #000 calc(100% - 2rem), transparent);
+	}
+
+	.code-window__tabs[data-fade="start"] {
+		mask-image: linear-gradient(to right, transparent, #000 2rem);
+	}
+
+	.code-window__tabs[data-fade="both"] {
+		mask-image: linear-gradient(
+			to right,
+			transparent,
+			#000 2rem,
+			#000 calc(100% - 2rem),
+			transparent
+		);
+	}
+
 	@media (prefers-reduced-motion: reduce) {
 		.billing-stage__scene,
 		.billing-stage__scene[data-active] {
@@ -645,11 +711,23 @@ html:has(#nd-nav) {
 	}
 }
 
-/* Landing scroll areas (code panes, agent chat, tab bars, portal lists) still scroll by wheel,
-   touch and keyboard, and fade at their edges, but show no scrollbar. The page's own stays. */
-#nd-home-layout * {
+/* Landing scroll areas still scroll by wheel, touch and keyboard but show no scrollbar by default; the page's own stays.
+   The base layer lets `scrollbar-subtle` and component styles bring a thin bar back where content needs one. */
+@layer base {
+	:where(#nd-home-layout) * {
+		scrollbar-width: none;
+	}
+
+	:where(#nd-home-layout) *::-webkit-scrollbar {
+		display: none;
+	}
+}
+
+/* @senly/react's scroll-fade lists set a thin bar unlayered; on landing pages their edge fades are the only affordance. */
+#nd-home-layout .senly-scroll-fade {
 	scrollbar-width: none;
 }
-#nd-home-layout *::-webkit-scrollbar {
+
+#nd-home-layout .senly-scroll-fade::-webkit-scrollbar {
 	display: none;
 }
