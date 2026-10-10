@@ -3,7 +3,13 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { column } from "@/builder/column";
-import { foreignKey, immutable, index, unique } from "@/builder/constraints";
+import {
+	foreignKey,
+	immutable,
+	index,
+	nonNegative,
+	unique,
+} from "@/builder/constraints";
 import { defineTable } from "@/builder/table";
 import { buildSchema } from "@/engine/compiler";
 import type { MigrationPlan } from "@/engine/diff/plan";
@@ -22,11 +28,15 @@ const Kind = { plain: "plain", slash: "a\\b" } as const;
 const schemaWith = (options: {
 	onDelete: "cascade" | "restrict";
 	emailKey: "email" | "email-kind";
+	/** SQL names for the two tables, which keep their key and constraint names when renamed. */
+	owners?: string;
+	pets?: string;
+	petsCheck?: boolean;
 }) =>
 	buildSchema({
 		tables: {
 			owners: defineTable(
-				"owners",
+				options.owners ?? "owners",
 				{
 					id: column.id(),
 					email: column.string("email", { length: 64 }).notNull(),
@@ -46,7 +56,7 @@ const schemaWith = (options: {
 				}),
 			),
 			pets: defineTable(
-				"pets",
+				options.pets ?? "pets",
 				{
 					id: column.id(),
 					ownerId: column.bigint("owner_id").notNull(),
@@ -57,6 +67,9 @@ const schemaWith = (options: {
 						.columns(table.ownerId)
 						.references((schema) => schema.owners!.id!)
 						.onDelete(options.onDelete),
+					...(options.petsCheck
+						? { ownerCheck: nonNegative("pets_owner_check", table.ownerId) }
+						: {}),
 				}),
 			),
 			ledgerEntries: defineTable(
@@ -213,6 +226,94 @@ describe.skipIf(skip !== undefined)(
 			);
 			await apply(await plan(schema, true));
 			expect(await plan()).toEqual(upToDate);
+		});
+
+		describe("a table renamed in the schema but not in the database", () => {
+			const seed = async (): Promise<void> => {
+				await apply(await plan());
+				await mysql.connection.query(
+					"insert into `owners` (`email`, `kind`) values ('a@example.com', 'plain')",
+				);
+				await mysql.connection.query(
+					"insert into `pets` (`owner_id`) values (1)",
+				);
+			};
+			const keyTarget = async (): Promise<unknown> =>
+				(
+					await mysql.connection.query(
+						"select referenced_table_name as target from information_schema.referential_constraints where constraint_schema = database() and constraint_name = 'pets_owner_id_fk'",
+					)
+				)[0];
+			const emulationTriggers = async (): Promise<unknown> =>
+				(
+					await mysql.connection.query(
+						"select event_object_table as on_table from information_schema.triggers where trigger_schema = database() and event_object_table <> 'ledger_entries'",
+					)
+				)[0];
+
+			it("refuses the new table when a foreign key or check name it needs is held by a table it leaves in place", async () => {
+				await seed();
+				await mysql.connection.query(
+					"alter table `pets` add constraint `pets_owner_check` check (`owner_id` >= 0)",
+				);
+				const renamed = schemaWith({
+					onDelete: "cascade",
+					emailKey: "email",
+					pets: "animals",
+					petsCheck: true,
+				});
+
+				const accepted = await plan(renamed, true);
+				await apply(accepted);
+				expect(accepted.refusals).toEqual([
+					{
+						table: "animals",
+						reason: expect.stringContaining(
+							`"pets_owner_check" already names a check constraint on "pets"`,
+						),
+					},
+					{
+						table: "animals",
+						reason: expect.stringContaining(
+							`"pets_owner_id_fk" already names a foreign key on "pets"`,
+						),
+					},
+				]);
+				expect(accepted.statements).toEqual([]);
+				expect(await keyTarget()).toEqual([{ target: "owners" }]);
+			});
+
+			it("creates the new table, whose index names are per table, but keeps an existing foreign key pointing at the old one", async () => {
+				await seed();
+				const renamed = schemaWith({
+					onDelete: "cascade",
+					emailKey: "email",
+					owners: "accounts",
+				});
+
+				const accepted = await plan(renamed, true);
+				await apply(accepted);
+				expect(accepted.refusals).toEqual([
+					{
+						table: "pets",
+						reason: expect.stringContaining(
+							`Foreign key "pets_owner_id_fk" references "owners" in the database and "accounts" in the schema`,
+						),
+					},
+				]);
+				expect(
+					accepted.statements.filter((entry) => entry.table !== "accounts"),
+				).toEqual([]);
+				expect(
+					accepted.statements.some((entry) =>
+						entry.sql.startsWith(
+							"create unique index `owners_email_unique` on `accounts`",
+						),
+					),
+				).toBe(true);
+				expect(await keyTarget()).toEqual([{ target: "owners" }]);
+				expect(await emulationTriggers()).toEqual([{ on_table: "owners" }]);
+			});
 		});
 	},
 );
