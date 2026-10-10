@@ -206,17 +206,33 @@ describe("quick edits", () => {
 		]);
 	});
 
-	it("renames a table and back", () => {
+	it("renames a table into a plan PostgreSQL accepts, and back", async () => {
 		const { edited, response } = run("rename-table");
-		expect(edited).toContain('defineTable(\n\t"accounts",');
+		expect(edited).toContain('defineTable(\n\t"bills",');
+		expect(edited).not.toContain('"invoices_');
+		expect(response.migration.refusals).toEqual([]);
 		expect(
 			response.migration.statements.some(
 				(statement) =>
-					statement.kind === "create" && statement.table === "accounts",
+					statement.kind === "create" && statement.table === "bills",
 			),
 		).toBe(true);
+		const db = new PGlite();
+		try {
+			for (const statement of generateSQL({
+				dialect: "postgres",
+				schema: await importTables(STARTER_SOURCE),
+			}).sql) {
+				await db.exec(statement);
+			}
+			for (const statement of response.migration.statements) {
+				await db.exec(statement.sql);
+			}
+		} finally {
+			await db.close();
+		}
 		expect(run("rename-table", edited).edited).toBe(STARTER_SOURCE);
-	});
+	}, 30_000);
 });
 
 describe("runSchema errors", () => {
@@ -273,6 +289,69 @@ describe("runSchema errors", () => {
 			line: source.split("\n").length - 1,
 			column: 7,
 		});
+	});
+
+	it("reports a runtime error with the identifiers and position the file uses", () => {
+		const source = STARTER_SOURCE.replace(
+			'name: column.string("name", { length: 120 }),',
+			'name: column.nope("name"),',
+		);
+		const error = failed(runSchema(source));
+		const line = source.split("\n").findIndex((text) => text.includes("nope"));
+		expect(error.kind).toBe("runtime");
+		expect(error.message).toMatch(/^column\.nope is not a function/);
+		expect(error.line).toBe(line + 1);
+		expect(error.column).toBe(source.split("\n")[line]!.indexOf("nope") + 1);
+	});
+
+	it("maps a SyntaxError from the function constructor to a syntax error at its line", () => {
+		const source = `${STARTER_SOURCE}\nlet total = 1;\n\tlet total = 2;\n`;
+		const error = failed(runSchema(source));
+		expect(error).toMatchObject({
+			kind: "syntax",
+			line: source.split("\n").length - 1,
+			column: 2,
+		});
+	});
+
+	it("maps top-level await to a syntax error at its line", () => {
+		const source = `${STARTER_SOURCE}\nawait Promise.resolve();\n`;
+		const error = failed(runSchema(source));
+		expect(error).toMatchObject({
+			kind: "syntax",
+			line: source.split("\n").length - 1,
+			column: 1,
+		});
+	});
+
+	it("labels a snake_case ReferenceError as a runtime error", () => {
+		const source = `${STARTER_SOURCE}\ncustomer_id;\n`;
+		const error = failed(runSchema(source));
+		expect(error).toEqual({
+			kind: "runtime",
+			message: "customer_id is not defined",
+			line: source.split("\n").length - 1,
+			column: 1,
+		});
+	});
+
+	it("reads tables from export lists and a default-exported schema", () => {
+		const local = STARTER_SOURCE.replaceAll("export const ", "const ");
+		const names = [...STARTER_SOURCE.matchAll(/export const (\w+)/g)].map(
+			(match) => match[1]!,
+		);
+		const expected = succeeded(runSchema(STARTER_SOURCE)).postgres;
+		const listed = succeeded(
+			runSchema(`${local}\nexport { ${names.join(", ")} };\n`),
+		);
+		expect(listed.postgres).toBe(expected);
+		expect(listed.migration.upToDate).toBe(true);
+		const compiled = succeeded(
+			runSchema(
+				`import { buildSchema } from "@senly/schema/engine";\n${local}\nexport default buildSchema({ tables: { ${names.join(", ")} } });\n`,
+			),
+		);
+		expect(compiled.postgres).toBe(expected);
 	});
 
 	it("rejects imports other than the schema package", () => {

@@ -15,7 +15,7 @@ const TABS = [
 type TabId = (typeof TABS)[number]["id"];
 
 const PANEL_CLASS =
-	"schema-playground__panel min-h-0 flex-1 overflow-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-fd-ring";
+	"schema-playground__panel scrollbar-subtle @container min-h-0 flex-1 overflow-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-fd-ring";
 
 function Code({ html }: { html: string }) {
 	return (
@@ -37,13 +37,13 @@ function Migration({ migration }: { migration: RenderedOutput["migration"] }) {
 			</div>
 		);
 	return (
-		<div className="flex flex-col">
+		<div className="flex min-w-max flex-col">
 			{migration.html ? <Code html={migration.html} /> : null}
 			{migration.refusals.length > 0 ? (
 				<ul
 					aria-label="Refused changes"
 					className={cn(
-						"flex flex-col gap-2 px-4 pb-4",
+						"sticky left-0 flex w-[100cqw] flex-col gap-2 px-4 pb-4",
 						migration.html ? "" : "pt-4",
 					)}
 				>
@@ -122,7 +122,7 @@ export function SchemaOutput({
 					role="tablist"
 					aria-label="Generated SQL"
 					onKeyDown={onKeyDown}
-					className="flex min-w-0 overflow-x-auto pl-1"
+					className="schema-playground__tabs scrollbar-none flex min-w-0 overflow-x-auto pl-1"
 				>
 					{TABS.map((entry) => {
 						const selected = entry.id === tab;
@@ -159,8 +159,8 @@ export function SchemaOutput({
 					})}
 				</div>
 				{stale ? (
-					<span className="hidden shrink-0 text-xs text-fd-muted-foreground sm:inline">
-						Last valid output
+					<span className="shrink-0 text-xs text-fd-muted-foreground">
+						Last valid<span className="hidden sm:inline"> output</span>
 					</span>
 				) : null}
 			</div>
