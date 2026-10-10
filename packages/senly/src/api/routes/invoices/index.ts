@@ -37,11 +37,16 @@ import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { runWithTransaction } from "@/core/context";
 import { violatesConstraint } from "@/core/idempotency";
 import {
+	applySucceededPaymentToInvoice,
+	runInvoicePaymentEffects,
+} from "@/core/invoices/settle-invoice";
+import {
 	markInvoiceUncollectibleInTransaction,
 	runCanceledInvoicePaymentIntentEffects,
 	voidInvoiceInTransaction,
 } from "@/core/invoices/void-invoice";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
+import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import type {
 	InvoiceCreateRequest,
 	InvoiceFinalizeRequest,
@@ -1425,6 +1430,31 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 							existing.payment_intent_id,
 						)
 					: null;
+
+				if (paymentIntent?.status === PaymentIntentStatus.SUCCEEDED) {
+					const succeededPaymentIntent = paymentIntent;
+					const invoicePayment = await runWithTransaction(
+						ctx.context.adapter,
+						() =>
+							applySucceededPaymentToInvoice(
+								ctx.context.internalAdapter,
+								succeededPaymentIntent,
+								{
+									apiVersion: ctx.context.version,
+									requestId: ctx.context.requestId ?? "",
+									refundUnapplied: false,
+								},
+							),
+					);
+					if (invoicePayment) {
+						await runInvoicePaymentEffects(
+							ctx.context,
+							invoicePayment,
+							DARAJA_PROVIDER_ACCOUNT_ID,
+						);
+						return ctx.json(invoicePayment.invoice, { status: 200 });
+					}
+				}
 
 				const shouldCreatePaymentIntent =
 					!paymentIntent ||
