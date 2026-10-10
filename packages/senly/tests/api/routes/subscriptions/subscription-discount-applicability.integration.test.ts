@@ -1,0 +1,451 @@
+import { randomUUID } from "node:crypto";
+
+import { ApiError, EndpointError } from "@senly/errors";
+import {
+	CollectionMethod,
+	Currency,
+	Discount,
+	Price,
+	Product,
+} from "@senly/shared";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+
+import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import {
+	createSubscription,
+	updateSubscription,
+} from "@/core/api/routes/subscriptions/index";
+import { stripPrefix } from "@/core/db/utils";
+import { resolveDiscountApplicability } from "@/core/discounts/applicability";
+import type {
+	DiscountCreateRequest,
+	SubscriptionResponse,
+} from "@/core/schemas";
+import {
+	discountCreateRequestSchema,
+	priceCreateSchema,
+	productCreateRequestSchema,
+} from "@/core/schemas";
+import type { PaymentContext } from "@/core/types/context";
+import type { RateLimiters } from "@/core/types/redis";
+import type { TestDatabase } from "@/test-support/pg-harness";
+import {
+	createTestDatabase,
+	integrationUnavailableReason,
+} from "@/test-support/pg-harness";
+
+const skip = integrationUnavailableReason();
+const passthrough = createPaymentMiddleware(async () => ({}));
+const rateLimiters = {
+	read: passthrough,
+	create: passthrough,
+	update: passthrough,
+	delete: passthrough,
+} as unknown as RateLimiters;
+
+type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+
+describe.skipIf(skip !== null)(
+	"subscription discount applicability (real PostgreSQL)",
+	() => {
+		let kit: TestDatabase;
+		let context: PaymentContext;
+
+		beforeAll(async () => {
+			kit = await createTestDatabase();
+			context = {
+				options: { version: "2026-08-27" },
+				version: "2026-08-27",
+				appName: "test",
+				baseURL: "https://merchant.example.com",
+				tunnelURL: "",
+				adapter: kit.adapter,
+				internalAdapter: kit.internalAdapter,
+				runtimeEvents: { emit: <T>(value: T) => value },
+				requestId: "subscription-discount-applicability-test",
+				plugins: [],
+				pluginEvents: {},
+				logger: {
+					debug: () => {},
+					info: () => {},
+					warn: () => {},
+					error: () => {},
+				},
+			} as unknown as PaymentContext;
+		}, 120_000);
+
+		afterAll(async () => {
+			await kit?.teardown();
+		});
+
+		const invoke = async <T>(
+			endpoint: unknown,
+			input: {
+				method: "POST" | "PUT";
+				body?: Record<string, unknown>;
+				params?: Record<string, string>;
+			},
+		): Promise<T> => {
+			const response = (await (endpoint as DirectEndpoint)({
+				...input,
+				context,
+				request: new Request("https://merchant.example.com", {
+					method: input.method,
+				}),
+				asResponse: true,
+			})) as Response;
+			return (await response.json()) as T;
+		};
+
+		const create = (body: Record<string, unknown>) =>
+			invoke<SubscriptionResponse>(createSubscription(rateLimiters), {
+				method: "POST",
+				body: {
+					collection_method: CollectionMethod.SEND_INVOICE,
+					days_until_due: 7,
+					...body,
+				},
+			});
+
+		const update = (id: string, body: Record<string, unknown>) =>
+			invoke<SubscriptionResponse>(updateSubscription(rateLimiters), {
+				method: "PUT",
+				params: { id },
+				body,
+			});
+
+		const expectRejected = async (promise: Promise<unknown>, code: string) => {
+			const failure = await promise.then(
+				() => null,
+				(error: unknown) =>
+					error instanceof EndpointError ? error.cause : error,
+			);
+			if (!(failure instanceof ApiError)) {
+				throw new Error(`expected an ApiError, got ${String(failure)}`);
+			}
+			expect({
+				code: failure.errorCode,
+				status: Number(failure.statusCode),
+			}).toEqual({ code, status: 400 });
+		};
+
+		let seq = 0;
+		const seedPlan = async (unitAmount: number) => {
+			seq += 1;
+			const product = await kit.internalAdapter.createProduct(
+				productCreateRequestSchema.parse({
+					name: `Discount plan ${Date.now()}-${seq}`,
+					type: Product.SERVICE,
+				}),
+			);
+			const price = await kit.internalAdapter.createPrice(
+				priceCreateSchema.parse({
+					product_id: product.id,
+					unit_amount: unitAmount,
+					currency: Currency.KES,
+					type: Price.RECURRING,
+					billing_interval: "MONTH",
+					billing_interval_count: 1,
+				}),
+			);
+			return { product, price };
+		};
+
+		const seedCustomer = () => {
+			seq += 1;
+			return kit.internalAdapter.createCustomer({
+				email: `discount-rules-${Date.now()}-${seq}@example.com`,
+				first_name: "Akinyi",
+				phone_number: `+2547${String(seq).padStart(8, "0")}`,
+			});
+		};
+
+		const seedDiscount = (overrides: Partial<DiscountCreateRequest>) => {
+			seq += 1;
+			return kit.internalAdapter.createDiscount(
+				discountCreateRequestSchema.parse({
+					code: `RULES${Date.now()}${seq}`,
+					type: Discount.PERCENTAGE,
+					value: 100,
+					minimum_amount: 0,
+					maximum_discount_amount: 0,
+					max_uses_per_customer: 10,
+					...overrides,
+				}),
+			);
+		};
+
+		const redemptionsOf = async (discountId: string) => {
+			const { rows } = await kit.pool.query<{ n: string }>(
+				"select count(*)::text as n from discount_redemptions where discount_id = $1",
+				[stripPrefix(discountId)],
+			);
+			return Number(rows[0]?.n ?? 0);
+		};
+
+		const subscriptionsOf = async (customerId: string) => {
+			const { rows } = await kit.pool.query<{ n: string }>(
+				"select count(*)::text as n from subscriptions where customer_id = $1",
+				[stripPrefix(customerId)],
+			);
+			return Number(rows[0]?.n ?? 0);
+		};
+
+		const firstInvoiceOf = async (subscriptionId: string) => {
+			const { rows } = await kit.pool.query<{
+				discount: number;
+				total: number;
+			}>(
+				"select discount, total from invoices where subscription_id = $1 order by created_at limit 1",
+				[stripPrefix(subscriptionId)],
+			);
+			return rows[0];
+		};
+
+		describe("create", () => {
+			test("product-restricted discount is refused for another product", async () => {
+				const planA = await seedPlan(10_000);
+				const planB = await seedPlan(10_000);
+				const customer = await seedCustomer();
+				const discount = await seedDiscount({
+					product_ids: [planB.product.id],
+				});
+
+				await expectRejected(
+					create({
+						customer_id: customer.id,
+						items: [{ price_id: planA.price.id, quantity: 1 }],
+						discount_id: discount.id,
+					}),
+					"DISCOUNT_NOT_APPLICABLE_TO_ITEMS",
+				);
+				expect(await subscriptionsOf(customer.id)).toBe(0);
+				expect(await redemptionsOf(discount.id)).toBe(0);
+			});
+
+			test("price-restricted discount is refused for another price", async () => {
+				const planA = await seedPlan(10_000);
+				const planB = await seedPlan(10_000);
+				const customer = await seedCustomer();
+				const discount = await seedDiscount({
+					price_ids: [planB.price.id],
+				});
+
+				await expectRejected(
+					create({
+						customer_id: customer.id,
+						items: [{ price_id: planA.price.id, quantity: 1 }],
+						discount_id: discount.id,
+					}),
+					"DISCOUNT_NOT_APPLICABLE_TO_ITEMS",
+				);
+				expect(await subscriptionsOf(customer.id)).toBe(0);
+			});
+
+			test("customer-restricted discount is refused for other customers", async () => {
+				const plan = await seedPlan(10_000);
+				const allowed = await seedCustomer();
+				const other = await seedCustomer();
+				const discount = await seedDiscount({
+					applies_to_all_customers: false,
+					customer_ids: [allowed.id],
+				});
+
+				await expectRejected(
+					create({
+						customer_id: other.id,
+						items: [{ price_id: plan.price.id, quantity: 1 }],
+						discount_id: discount.id,
+					}),
+					"DISCOUNT_NOT_APPLICABLE_TO_CUSTOMER",
+				);
+				expect(await subscriptionsOf(other.id)).toBe(0);
+
+				const subscription = await create({
+					customer_id: allowed.id,
+					items: [{ price_id: plan.price.id, quantity: 1 }],
+					discount_id: discount.id,
+				});
+				expect(await firstInvoiceOf(subscription.id)).toEqual({
+					discount: 10_000,
+					total: 0,
+				});
+			});
+
+			test("first-time-only discount is refused for a customer with a prior purchase", async () => {
+				const plan = await seedPlan(10_000);
+				const returning = await seedCustomer();
+				const newcomer = await seedCustomer();
+				await kit.pool.query(
+					"insert into payment_intents (id, customer_id, amount, phone_number, status, completed_at, updated_at) values ($1, $2, 500, '+254700000001', 'SUCCEEDED', now(), now())",
+					[randomUUID(), stripPrefix(returning.id)],
+				);
+				const discount = await seedDiscount({
+					first_time_customer_only: true,
+				});
+
+				await expectRejected(
+					create({
+						customer_id: returning.id,
+						items: [{ price_id: plan.price.id, quantity: 1 }],
+						discount_id: discount.id,
+					}),
+					"DISCOUNT_FIRST_TIME_CUSTOMER_ONLY",
+				);
+
+				const subscription = await create({
+					customer_id: newcomer.id,
+					items: [{ price_id: plan.price.id, quantity: 1 }],
+					discount_id: discount.id,
+				});
+				expect(await firstInvoiceOf(subscription.id)).toEqual({
+					discount: 10_000,
+					total: 0,
+				});
+			});
+
+			test("product-restricted discount still applies to its own product", async () => {
+				const plan = await seedPlan(10_000);
+				const customer = await seedCustomer();
+				const discount = await seedDiscount({
+					type: Discount.PERCENTAGE,
+					value: 50,
+					product_ids: [plan.product.id],
+				});
+
+				const subscription = await create({
+					customer_id: customer.id,
+					items: [{ price_id: plan.price.id, quantity: 1 }],
+					discount_id: discount.id,
+				});
+				expect(await firstInvoiceOf(subscription.id)).toEqual({
+					discount: 5_000,
+					total: 5_000,
+				});
+			});
+
+			test("a discount created with default scope applies to any product", async () => {
+				const plan = await seedPlan(10_000);
+				const customer = await seedCustomer();
+				const discount = await seedDiscount({ value: 50 });
+
+				const subscription = await create({
+					customer_id: customer.id,
+					items: [{ price_id: plan.price.id, quantity: 1 }],
+					discount_id: discount.id,
+				});
+				expect(await firstInvoiceOf(subscription.id)).toEqual({
+					discount: 5_000,
+					total: 5_000,
+				});
+			});
+		});
+
+		describe("update", () => {
+			test("attaching a product-restricted discount to another product is refused", async () => {
+				const planA = await seedPlan(10_000);
+				const planB = await seedPlan(10_000);
+				const customer = await seedCustomer();
+				const subscription = await create({
+					customer_id: customer.id,
+					items: [{ price_id: planA.price.id, quantity: 1 }],
+				});
+				const discount = await seedDiscount({
+					product_ids: [planB.product.id],
+				});
+
+				await expectRejected(
+					update(subscription.id, { discount_id: discount.id }),
+					"DISCOUNT_NOT_APPLICABLE_TO_ITEMS",
+				);
+				const { rows } = await kit.pool.query<{ discount_id: string | null }>(
+					"select discount_id from subscriptions where id = $1",
+					[stripPrefix(subscription.id)],
+				);
+				expect(rows[0]?.discount_id).toBeNull();
+			});
+
+			test("the discount is checked against the items in the same update", async () => {
+				const planA = await seedPlan(10_000);
+				const planB = await seedPlan(10_000);
+				const customer = await seedCustomer();
+				const subscription = await create({
+					customer_id: customer.id,
+					items: [{ price_id: planA.price.id, quantity: 1 }],
+				});
+				const discount = await seedDiscount({
+					product_ids: [planA.product.id],
+				});
+
+				await expectRejected(
+					update(subscription.id, {
+						discount_id: discount.id,
+						items: [{ price_id: planB.price.id, quantity: 1 }],
+					}),
+					"DISCOUNT_NOT_APPLICABLE_TO_ITEMS",
+				);
+			});
+
+			test("customer-restricted discount is refused for other customers", async () => {
+				const plan = await seedPlan(10_000);
+				const allowed = await seedCustomer();
+				const other = await seedCustomer();
+				const subscription = await create({
+					customer_id: other.id,
+					items: [{ price_id: plan.price.id, quantity: 1 }],
+				});
+				const discount = await seedDiscount({
+					applies_to_all_customers: false,
+					customer_ids: [allowed.id],
+				});
+
+				await expectRejected(
+					update(subscription.id, { discount_id: discount.id }),
+					"DISCOUNT_NOT_APPLICABLE_TO_CUSTOMER",
+				);
+			});
+		});
+
+		describe("eligibility per item", () => {
+			test("marks only the items whose product the discount covers", async () => {
+				const planA = await seedPlan(10_000);
+				const planB = await seedPlan(4_000);
+				const customer = await seedCustomer();
+				const discount = await seedDiscount({
+					value: 50,
+					product_ids: [planA.product.id],
+				});
+
+				const result = await resolveDiscountApplicability(kit.adapter, {
+					discount_id: discount.id,
+					customer_id: customer.id,
+					items: [
+						{ price_id: planA.price.id, product_id: planA.product.id },
+						{ price_id: planB.price.id, product_id: planB.product.id },
+					],
+				});
+				expect(result).toEqual({ applicable: true, eligible: [true, false] });
+			});
+
+			test("requires both product and price scopes when both are set", async () => {
+				const planA = await seedPlan(10_000);
+				const planB = await seedPlan(4_000);
+				const customer = await seedCustomer();
+				const discount = await seedDiscount({
+					product_ids: [planA.product.id, planB.product.id],
+					price_ids: [planB.price.id],
+				});
+
+				const result = await resolveDiscountApplicability(kit.adapter, {
+					discount_id: discount.id,
+					customer_id: customer.id,
+					items: [
+						{ price_id: planA.price.id, product_id: planA.product.id },
+						{ price_id: planB.price.id, product_id: planB.product.id },
+					],
+				});
+				expect(result).toEqual({ applicable: true, eligible: [false, true] });
+			});
+		});
+	},
+);
