@@ -104,10 +104,20 @@ async function openDatabase(target: SchemaIR) {
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
+const countChanges = (plan: MigrationPlan): number => {
+	const changes = plan.statements.filter(
+		(statement) => statement.kind !== "registry",
+	).length;
+	return changes === plan.statements.length ? changes : changes + 1;
+};
+
 /** `@senly/cli migrate`'s plan: a summary step, then each table's statements under its name. */
 function planEntries(plan: MigrationPlan): TerminalLine[] {
+	const onTables = plan.statements.filter(
+		(statement) => statement.kind !== "registry",
+	);
 	const groups = new Map<string, string[]>();
-	for (const statement of plan.statements) {
+	for (const statement of onTables) {
 		groups.set(statement.table, [
 			...(groups.get(statement.table) ?? []),
 			...statement.sql.split("\n").map((line) => `  ${line}`),
@@ -115,12 +125,15 @@ function planEntries(plan: MigrationPlan): TerminalLine[] {
 	}
 	return [
 		step(
-			`${count(plan.statements.length, "change")} across ${count(groups.size, "table")}`,
+			`${count(countChanges(plan), "change")}${groups.size > 0 ? ` across ${count(groups.size, "table")}` : ""}`,
 		),
 		...[...groups].flatMap(([table, lines]) => [
 			info(table || "shared types"),
 			...lines.map(info),
 		]),
+		...(onTables.length < plan.statements.length
+			? [info("Record Senly's tables in senly_tables")]
+			: []),
 	];
 }
 
@@ -208,7 +221,7 @@ async function liveDiffRun(): Promise<SessionRun> {
 			!diffSchema({ schema, live: await read(), dialect: "postgres" }).upToDate
 		)
 			throw new Error("The applied plan should leave the database up to date.");
-		const changes = count(plan.statements.length, "change");
+		const changes = count(countChanges(plan), "change");
 		return await sessionRun("npx @senly/cli migrate", [
 			...MIGRATE_INTRO,
 			...planEntries(plan),
