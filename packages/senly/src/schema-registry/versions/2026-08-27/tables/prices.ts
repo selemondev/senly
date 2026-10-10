@@ -127,6 +127,13 @@ export const priceSchema = defineTable(
 			"price_transform_quantity_check",
 			table.transformQuantityDivideBy,
 		),
+		pricePackageSizeCheck: check(
+			"price_package_size_check",
+			or(
+				table.model.notIn(["PACKAGE"]),
+				table.transformQuantityDivideBy.isNotNull(),
+			),
+		),
 		pricesProductIdProductsIdFk0ForeignKey: foreignKey(
 			"prices_product_id_products_id_fk_0",
 		)
