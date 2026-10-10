@@ -253,7 +253,7 @@ describe(
 			const paid = await kit.internalAdapter.payInvoiceIfCurrent(
 				invoice.id,
 				[InvoiceStatus.OPEN],
-				{ paid_at: Math.floor(Date.now() / 1000) },
+				{ amount_paid: intent.amount, paid_at: Math.floor(Date.now() / 1000) },
 			);
 			assert.ok(paid, "OPEN invoice must settle");
 			assert.equal(paid.status, InvoiceStatus.PAID);
