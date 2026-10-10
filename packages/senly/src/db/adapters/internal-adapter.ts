@@ -119,6 +119,7 @@ import {
 	nextBillingPeriodEnd,
 } from "@/core/subscriptions/billing-period";
 import {
+	PRORATION_CREDIT_NOT_SUPPORTED_MESSAGE,
 	SUBSCRIPTION_PRORATION_PURPOSE_KEY,
 	SUBSCRIPTION_PRORATION_RESUME_PURPOSE,
 	SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
@@ -1968,7 +1969,6 @@ export const createInternalAdapter = (
 		});
 	};
 
-	// Takes the same row lock as line writes and re-sums, so a concurrent line stays in the totals; credits at most the amount due.
 	const creditPendingInvoice = async (
 		subscriptionId: string,
 		requestedCredit: number,
@@ -1983,11 +1983,7 @@ export const createInternalAdapter = (
 			"invoices",
 			[
 				{ field: "subscription_id", value: subscriptionId },
-				{
-					field: "status",
-					value: [InvoiceStatus.DRAFT, InvoiceStatus.OPEN],
-					operator: "in",
-				},
+				{ field: "status", value: InvoiceStatus.DRAFT },
 			],
 			{ sortBy: { field: "created_at", direction: "desc" }, limit: 1 },
 		);
@@ -2001,8 +1997,7 @@ export const createInternalAdapter = (
 		]);
 		if (
 			!invoice ||
-			(invoice.status !== InvoiceStatus.DRAFT &&
-				invoice.status !== InvoiceStatus.OPEN) ||
+			invoice.status !== InvoiceStatus.DRAFT ||
 			invoice.amount_due <= 0
 		) {
 			return null;
@@ -4600,11 +4595,7 @@ export const createInternalAdapter = (
 					"invoices",
 					[
 						{ field: "subscription_id", value: subscriptionId },
-						{
-							field: "status",
-							value: [InvoiceStatus.DRAFT, InvoiceStatus.OPEN],
-							operator: "in",
-						},
+						{ field: "status", value: InvoiceStatus.DRAFT },
 					],
 					{ sortBy: { field: "created_at", direction: "desc" }, limit: 1 },
 				);
@@ -4613,7 +4604,7 @@ export const createInternalAdapter = (
 
 				if (requestedCredit > availableCreditSink) {
 					throw new CodedError(
-						"Immediate cancellation proration is only supported when the latest unpaid invoice can absorb the full credit",
+						PRORATION_CREDIT_NOT_SUPPORTED_MESSAGE,
 						"PRORATION_CREDIT_NOT_SUPPORTED",
 					);
 				}

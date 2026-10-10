@@ -353,7 +353,7 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 				current_period_end: new Date(Date.now() + 20 * DAY_MS),
 			});
 			const { rows } = await kit.pool.query<{ id: string; number: string }>(
-				"update invoices set status = 'OPEN', finalized_at = now() where subscription_id = $1 returning id, number",
+				"select id, number from invoices where subscription_id = $1 and status = 'DRAFT'",
 				[stripPrefix(subscription.id)],
 			);
 			const invoice = rows[0];
