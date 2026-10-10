@@ -1,12 +1,13 @@
 /** Clack's ANSI colour roles; the terminal paints them with the code theme's terminal colours. */
-export type Tone = "dim" | "green" | "yellow";
+export type Tone = "dim" | "green" | "yellow" | "red";
 
 export type Mark = readonly [Tone, string];
 
-/** One clack row: a coloured gutter mark and the text. */
+/** One clack row: a coloured gutter mark and the text, in the terminal's foreground unless `tone` is set. */
 export interface TerminalLine {
 	mark: Mark;
 	text: string;
+	tone?: Tone;
 	/** Clack's spinner label; the spinner turns while this shows, then the row resolves. */
 	spin?: string;
 }
@@ -207,7 +208,7 @@ export function optionWindow(
 	};
 }
 
-function transcript(
+export function transcript(
 	command: string,
 	entries: readonly TerminalEntry[],
 	{
@@ -254,15 +255,15 @@ function transcript(
 	};
 }
 
-const intro = (text: string): TerminalLine => ({
+export const intro = (text: string): TerminalLine => ({
 	mark: ["dim", "┌"],
 	text: `  ${text}`,
 });
-const outro = (text: string): TerminalLine => ({
+export const outro = (text: string): TerminalLine => ({
 	mark: ["dim", "└"],
 	text: `  ${text}`,
 });
-const step = (text: string): TerminalLine => ({
+export const step = (text: string): TerminalLine => ({
 	mark: ["green", "◇"],
 	text: `  ${text}`,
 });
@@ -270,18 +271,24 @@ const success = (text: string): TerminalLine => ({
 	mark: ["green", "◆"],
 	text: `  ${text}`,
 });
-const info = (text: string): TerminalLine => ({
+export const info = (text: string): TerminalLine => ({
 	mark: ["dim", "│"],
 	text: `  ${text}`,
 });
+/** The first line of a CLI error: a red ■ and the message in red; the rest of the error follows as `info` rows. */
+export const failure = (text: string): TerminalLine => ({
+	mark: ["red", "■"],
+	text: `  ${text}`,
+	tone: "red",
+});
 // On a terminal clack's spinner resolves to a step line.
-const spinner = (label: string, done: string): TerminalLine => ({
+export const spinner = (label: string, done: string): TerminalLine => ({
 	...step(done),
 	spin: label,
 });
 
 /** The open prompt's states as the cursor walks one row at a time to each pick, toggling it on a multiselect. */
-function prompt(
+export function prompt(
 	kind: ListPrompt["kind"],
 	message: string,
 	options: readonly string[],
