@@ -29,13 +29,14 @@ const ERROR_KIND: Record<EngineError["kind"], string> = {
 	runtime: "Runtime error",
 };
 
+// `aria-disabled` keeps a pressed button focused when the press makes it unavailable; `disabled` drops focus to the page.
 const BUTTON_CLASS =
-	"inline-flex min-h-8 items-center rounded-md border border-fd-border bg-fd-card px-2.5 text-xs font-medium text-fd-foreground transition-[color,background-color] hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-ring disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none";
+	"inline-flex min-h-8 items-center rounded-md border border-fd-border bg-fd-card px-2.5 text-xs font-medium text-fd-foreground transition-[color,background-color] hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-ring aria-disabled:pointer-events-none aria-disabled:opacity-50 motion-reduce:transition-none";
 
 function Snapshot({ html }: { html: string }) {
 	return (
 		<div
-			className="schema-playground__code h-full overflow-auto"
+			className="schema-playground__code scrollbar-subtle h-full overflow-auto"
 			dangerouslySetInnerHTML={{ __html: html }}
 		/>
 	);
@@ -49,7 +50,7 @@ function ErrorRow({ error }: { error: EngineError }) {
 				? `Line ${error.line}`
 				: `Line ${error.line}, column ${error.column}`;
 	return (
-		<div className="flex max-h-28 shrink-0 flex-col gap-0.5 overflow-auto border-t border-[var(--senly-color-destructive)] bg-[var(--senly-color-destructive-subtle)] px-4 py-2.5 text-xs text-[var(--senly-color-destructive-subtle-foreground)]">
+		<div className="scrollbar-subtle flex max-h-28 shrink-0 flex-col gap-0.5 overflow-auto border-t border-[var(--senly-color-destructive)] bg-[var(--senly-color-destructive-subtle)] px-4 py-2.5 text-xs text-[var(--senly-color-destructive-subtle-foreground)]">
 			<p className="font-medium">
 				{ERROR_KIND[error.kind]}
 				{place ? <span className="font-normal"> · {place}</span> : null}
@@ -168,12 +169,15 @@ export function PlaygroundClient({
 						>
 							{QUICK_EDITS.map((edit) => {
 								const next = edit.apply(source);
+								const unchanged = next === source;
 								return (
 									<button
 										key={edit.id}
 										type="button"
-										disabled={next === source}
-										onClick={() => setSource(next)}
+										aria-disabled={unchanged || undefined}
+										onClick={() => {
+											if (!unchanged) setSource(next);
+										}}
 										className={BUTTON_CLASS}
 									>
 										{edit.label}
@@ -182,7 +186,7 @@ export function PlaygroundClient({
 							})}
 							<button
 								type="button"
-								disabled={source === STARTER_SOURCE}
+								aria-disabled={source === STARTER_SOURCE || undefined}
 								onClick={() => setSource(STARTER_SOURCE)}
 								className={cn(
 									BUTTON_CLASS,
@@ -198,7 +202,7 @@ export function PlaygroundClient({
 									<SchemaEditor
 										value={source}
 										onChange={setSource}
-										errorLine={error?.line ?? null}
+										error={error}
 										label={EDITOR_LABEL}
 									/>
 								</Suspense>

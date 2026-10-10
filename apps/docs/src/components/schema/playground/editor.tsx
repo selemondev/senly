@@ -100,13 +100,13 @@ function minimalChange(from: string, to: string) {
 export default function SchemaEditor({
 	value,
 	onChange,
-	errorLine,
+	error,
 	label,
 }: {
 	value: string;
 	onChange: (value: string) => void;
-	/** 1-based line to mark, or null. */
-	errorLine: number | null;
+	/** The latest error, or null. Each new error object marks its line again, even when the number repeats. */
+	error: { line?: number } | null;
 	label: string;
 }) {
 	const hostRef = useRef<HTMLDivElement>(null);
@@ -167,8 +167,10 @@ export default function SchemaEditor({
 	}, [value]);
 
 	useEffect(() => {
-		viewRef.current?.dispatch({ effects: setErrorLine.of(errorLine) });
-	}, [errorLine]);
+		viewRef.current?.dispatch({
+			effects: setErrorLine.of(error?.line ?? null),
+		});
+	}, [error]);
 
 	return <div ref={hostRef} className="h-full" />;
 }
