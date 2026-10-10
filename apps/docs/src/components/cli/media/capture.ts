@@ -622,7 +622,6 @@ async function capture(): Promise<CliCaptures> {
 			],
 			{
 				cwd: repo,
-				// The docs build runs with NODE_ENV=production, which bun would inline and which makes trigger refuse to run.
 				env: { ...process.env, NODE_ENV: undefined },
 				log: join(scratch.logs, "build.log"),
 				merge: true,
