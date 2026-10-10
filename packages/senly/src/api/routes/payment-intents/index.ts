@@ -41,8 +41,8 @@ import {
 	completeIdempotencyRecord,
 	failIdempotencyRecord,
 	hashIdempotencyRequest,
-	isUniqueConstraintViolation,
 	throwForReplay,
+	violatesConstraint,
 } from "@/core/idempotency";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import {
@@ -712,11 +712,7 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 				return ctx.json(result, { status: 201 });
 			} catch (error) {
 				// A concurrent replay can win the `payment_intent_idempotency_key_idx` race; return its intent.
-				if (
-					isUniqueConstraintViolation(error) &&
-					error instanceof Error &&
-					error.message.includes("payment_intent_idempotency_key_idx")
-				) {
+				if (violatesConstraint(error, "payment_intent_idempotency_key_idx")) {
 					// The idempotency scope is per customer but the column unique is global, so only the owner gets it.
 					const existing =
 						await ctx.context.internalAdapter.findPaymentIntentByIdempotencyKey(

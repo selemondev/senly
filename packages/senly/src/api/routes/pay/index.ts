@@ -24,6 +24,7 @@ import {
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { violatesConstraint } from "@/core/idempotency";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import { normalizePhoneNumber } from "@/core/providers/daraja/utils";
 import type { PaymentContext } from "@/core/types/context";
@@ -477,10 +478,7 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 				createdPaymentIntent = result;
 			} catch (error) {
 				// A concurrent /pay already opened the one allowed intent, so report pending.
-				if (
-					error instanceof Error &&
-					error.message.includes("payment_intent_open_invoice_idx")
-				) {
+				if (violatesConstraint(error, "payment_intent_open_invoice_idx")) {
 					return pendingResponse();
 				}
 				throw error;
