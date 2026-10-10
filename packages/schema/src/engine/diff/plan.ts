@@ -170,6 +170,28 @@ const sameKey = (live: LiveIndex, expected: IndexStatement): boolean =>
 	live.columns.length === expected.columns?.length &&
 	live.columns.every((column, index) => column === expected.columns?.[index]);
 
+/** Same column names and catalog types; the `senly_` columns MySQL emulation adds are reserved, so they never count. */
+const sameColumns = (
+	dialect: Dialect,
+	table: TableIR,
+	live: LiveTable,
+): boolean => {
+	const declared = Object.values(table.columns);
+	const columns = live.columns.filter(
+		(column) => !column.name.startsWith("senly_"),
+	);
+	return (
+		columns.length === declared.length &&
+		declared.every((column) =>
+			columns.some(
+				(entry) =>
+					entry.name === truncateIdentifier(column.name) &&
+					entry.type === catalogType(dialect, column),
+			),
+		)
+	);
+};
+
 /** InnoDB checks every key immediately, so RESTRICT and NO ACTION behave the same there. */
 const sameForeignKey = (
 	dialect: Dialect,
@@ -374,10 +396,26 @@ export const diffSchema = (input: DiffSchemaInput): MigrationPlan => {
 			live: liveTables.get(name),
 		};
 	});
+	// The plan never renames or drops a table, so a table renamed in the schema would start empty beside the old one and
+	// its rows. An undeclared table may as well be the application's own or a removed plugin's, so only an exact match
+	// of columns reads as a rename.
+	const undeclared = input.live.tables.filter(
+		(table) => !declared.has(table.name),
+	);
+	const renameSQL = (from: string, to: string): string =>
+		dialect === "postgres"
+			? `ALTER TABLE ${quoteLive(dialect, from)} RENAME TO ${quoteIdentifier(dialect, to)}`
+			: `RENAME TABLE ${quoteLive(dialect, from)} TO ${quoteIdentifier(dialect, to)}`;
 	// A new table is created whole or not at all, so one clash holds all of it and every key pointing at it.
 	const heldTables = new Map<string, MigrationRefusal[]>();
-	for (const { name, rendered, live } of tables) {
+	for (const { table, name, rendered, live } of tables) {
 		if (live) continue;
+		const renames = undeclared
+			.filter((old) => sameColumns(dialect, table, old))
+			.map((old): MigrationRefusal => ({
+				table: name,
+				reason: `"${old.name}" in the database has the same columns as "${name}", which this migration would create empty, so this looks like a rename. Rename the table by hand with ${renameSQL(old.name, name)}; or, if nothing uses "${old.name}", drop it by hand.`,
+			}));
 		const named: [ObjectKind, readonly NamedStatement[]][] = [
 			["index", rendered.indexes],
 			["check constraint", rendered.checks],
@@ -390,7 +428,8 @@ export const diffSchema = (input: DiffSchemaInput): MigrationPlan => {
 				entries.map((entry) => clash(kind, entry.name, name)),
 			),
 		].filter((entry) => entry !== undefined);
-		if (clashes.length > 0) heldTables.set(name, clashes);
+		const reasons = [...renames, ...clashes];
+		if (reasons.length > 0) heldTables.set(name, reasons);
 	}
 	// A new table keyed to a held one would start without that key, open to rows that reference nothing.
 	for (let grew = true; grew;) {
