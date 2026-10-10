@@ -126,6 +126,7 @@ describe.skipIf(skip !== null)(
 			value: number;
 			duration: DiscountDuration;
 			durationInMonths?: number;
+			productIds?: string[];
 		}) =>
 			kit.internalAdapter.createDiscount(
 				discountCreateRequestSchema.parse({
@@ -136,7 +137,8 @@ describe.skipIf(skip !== null)(
 					maximum_discount_amount: 0,
 					duration: options.duration,
 					duration_in_months: options.durationInMonths,
-					applies_to_all_products: true,
+					applies_to_all_products: !options.productIds,
+					product_ids: options.productIds,
 					applies_to_all_prices: true,
 				}),
 			);
@@ -329,6 +331,43 @@ describe.skipIf(skip !== null)(
 					subtotal: 5000,
 					tax: 800,
 					total: 5800,
+				});
+			});
+
+			test("a deferred upgrade's VAT is charged on the renewal invoice", async () => {
+				const product = await seedProduct(16);
+				const basic = await seedPrice(product.id, 10_000);
+				const pro = await seedPrice(product.id, 20_000);
+				const subscription = await subscribe({
+					items: [{ price_id: basic.id, quantity: 1 }],
+				});
+				await midPeriod(subscription.id, 15);
+
+				await kit.internalAdapter.updateSubscription(subscription.id, {
+					items: [{ price_id: pro.id, quantity: 1 }],
+					proration_behavior: ProrationBehavior.CREATE_PRORATIONS,
+				});
+				const renewal = await renew(subscription.id);
+
+				expect(renewal).toMatchObject({
+					subtotal: 25_000,
+					tax: 4000,
+					total: 29_000,
+				});
+				expect(await linesOf(renewal.id)).toEqual([
+					{ amount: 20_000, discount_amount: 0, tax_amount: 3200 },
+					{ amount: 5000, discount_amount: 0, tax_amount: 800 },
+				]);
+				const { rows } = await kit.pool.query<{
+					pending_proration_adjustment: number;
+					pending_proration_tax: number;
+				}>(
+					"select pending_proration_adjustment, pending_proration_tax from subscriptions where id = $1",
+					[stripPrefix(subscription.id)],
+				);
+				expect(rows[0]).toEqual({
+					pending_proration_adjustment: 0,
+					pending_proration_tax: 0,
 				});
 			});
 		});
@@ -557,6 +596,41 @@ describe.skipIf(skip !== null)(
 					tax: 868,
 					total: 3767,
 				});
+			});
+
+			test("a percentage discount reaches only the eligible line, on the first invoice and on renewal", async () => {
+				const eligibleProduct = await seedProduct();
+				const otherProduct = await seedProduct();
+				const eligiblePrice = await seedPrice(eligibleProduct.id, 10_000);
+				const otherPrice = await seedPrice(otherProduct.id, 6000);
+				const discount = await seedDiscount({
+					type: Discount.PERCENTAGE,
+					value: 50,
+					duration: DiscountDuration.FOREVER,
+					productIds: [eligibleProduct.id],
+				});
+				const subscription = await subscribe({
+					items: [
+						{ price_id: eligiblePrice.id, quantity: 1 },
+						{ price_id: otherPrice.id, quantity: 1 },
+					],
+					discountId: discount.id,
+				});
+
+				const [first] = await invoicesOf(subscription.id);
+				const renewal = await renew(subscription.id);
+
+				for (const invoice of [first!, renewal]) {
+					expect(invoice).toMatchObject({
+						subtotal: 16_000,
+						discount: 5000,
+						total: 11_000,
+					});
+					expect(await linesOf(invoice.id)).toEqual([
+						{ amount: 10_000, discount_amount: 5000, tax_amount: 0 },
+						{ amount: 6000, discount_amount: 0, tax_amount: 0 },
+					]);
+				}
 			});
 		});
 	},
