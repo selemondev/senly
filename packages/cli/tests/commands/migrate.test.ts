@@ -196,6 +196,28 @@ describe("migrate", () => {
 		}
 	}, 60_000);
 
+	it("blocks an index whose name another table holds, naming both", async () => {
+		expect(await run("migrate", "--yes")).toBe(0);
+		await withDb((db) =>
+			db.exec(
+				`drop index "ledger_entries_customer_idx"; create table "legacy_entries" ("customer_id" uuid); create index "ledger_entries_customer_idx" on "legacy_entries" ("customer_id");`,
+			),
+		);
+
+		for (const flags of [[], ["--accept-data-loss"]]) {
+			expect(await run("migrate", "--yes", "--json", ...flags)).toBe(3);
+			const { error } = json();
+			expect(error?.code).toBe("MIGRATION_BLOCKED");
+			expect(error?.why).toBe(
+				`ledger_entries: The index "ledger_entries_customer_idx" cannot be created: "ledger_entries_customer_idx" already names an index on "legacy_entries", and PostgreSQL table and index names are unique per schema. Rename the index in the schema, or rename or drop the one in the database.`,
+			);
+		}
+		expect(await run("migrate", "--yes")).toBe(3);
+		expect(stdout.join("")).toContain(
+			`ledger_entries: The index "ledger_entries_customer_idx" cannot be created`,
+		);
+	}, 60_000);
+
 	it("prints Better Auth's own migrate command when the plugin is configured", async () => {
 		vi.stubEnv("SENLY_FIXTURE_BETTER_AUTH", "1");
 		expect(await run("migrate", "--dry-run")).toBe(0);

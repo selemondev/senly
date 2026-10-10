@@ -50,7 +50,7 @@ export const NAV_MENUS: NavMenuData[] = [
 				id: "schema",
 				text: "Schema",
 				description: "Billing tables in PostgreSQL or MySQL",
-				url: "/docs#create-the-tables",
+				url: "/schema",
 			},
 			{
 				id: "cli",
