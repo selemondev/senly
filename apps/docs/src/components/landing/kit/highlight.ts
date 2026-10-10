@@ -115,6 +115,8 @@ export interface TerminalColors {
 	yellow: string;
 	/** ANSI magenta: the spinner. */
 	magenta: string;
+	/** ANSI red: errors. */
+	red: string;
 }
 
 export async function terminalColors(): Promise<TerminalColors> {
@@ -130,5 +132,6 @@ export async function terminalColors(): Promise<TerminalColors> {
 		green: pick("terminal.ansiGreen"),
 		yellow: pick("terminal.ansiYellow"),
 		magenta: pick("terminal.ansiMagenta"),
+		red: pick("terminal.ansiRed"),
 	};
 }
