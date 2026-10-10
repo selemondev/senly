@@ -274,7 +274,7 @@ bunx @senly/cli migrate --dry-run
 │
 ◆  Read your database
 │
-◇  2 changes across 1 table
+◇  3 changes across 1 table
 │  customers
 │    create table "customers" (
 │      "id" uuid not null primary key,
@@ -282,18 +282,21 @@ bunx @senly/cli migrate --dry-run
 │      ...
 │    );
 │    create unique index "customers_email_unique" on "customers" ("email");
+│  Record Senly's tables in senly_tables
 │
 └  Dry run: nothing was changed.
 ```
 
 On PostgreSQL, new enum values are committed first and everything else runs in one transaction, so a failed run leaves your tables as they were. On MySQL each statement commits on its own. Either way, `migrate` plans from your live database every time, so running it again picks up where a failed run stopped. A database that already matches prints `Already up to date`.
 
+Every migration ends by recording the tables your billing file declares, and who declares them, in a `senly_tables` table, shown as one change: `Record Senly's tables in senly_tables`. A database migrated before Senly kept that record gets it on its next `migrate`.
+
 `migrate` refuses, with exit code `3`, when a change would lose data or can't be made safely:
 
 - **Data loss.** Dropping a column your billing file no longer has, converting a column to a type that can lose values, or making an optional column required. `migrate` names the columns; rerun with `--accept-data-loss` once you're sure.
 - **A change made by hand.** Adding a required column with no default, or removing or reordering enum values, can't be planned safely. `migrate` explains the change to make in the database or in your billing file, then you run it again.
 - **A name another table holds.** PostgreSQL keeps table and index names unique across a schema, and MySQL keeps foreign key, check constraint and trigger names unique across a database, so `migrate` refuses to create a table, index, constraint or trigger under a name another table already uses. It names the table that holds it and says what to rename: the name in your billing file, or the existing one in the database.
-- **A renamed table.** When a table in the database is gone from your billing file and has the same columns and types as a table the migration would create, `migrate` treats it as a rename and refuses instead of creating the new table empty beside the old rows. It prints the statement to run by hand, `ALTER TABLE … RENAME TO …` on PostgreSQL or `RENAME TABLE … TO …` on MySQL; if nothing uses the old table, drop it by hand instead, then run `migrate` again.
+- **A renamed table.** When a table Senly recorded in `senly_tables` is gone from your billing file and the migration would create a new table for the same app or plugin, `migrate` treats it as a rename and refuses instead of creating the new table empty beside the old rows, even when the columns changed too. A table Senly hasn't recorded counts as renamed only when it has the same columns and types as the new table. `migrate` prints the statement to run by hand, `ALTER TABLE … RENAME TO …` on PostgreSQL or `RENAME TABLE … TO …` on MySQL; if nothing uses the old table, drop it by hand instead, then run `migrate` again. A plugin you removed doesn't count: its tables stay as they are.
 
 `--accept-data-loss` doesn't override a change made by hand, a name another table holds or a renamed table.
 

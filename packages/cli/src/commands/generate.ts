@@ -50,12 +50,15 @@ const slugFor = (plan: MigrationPlan, name: string | undefined): string => {
 			.replace(/^_+|_+$/g, "");
 		if (slug !== "") return slug;
 	}
-	const tables = [
-		...new Set(plan.statements.map((statement) => statement.table)),
-	];
-	const verb = plan.statements.every((statement) => statement.kind === "create")
-		? "create"
-		: "update";
+	const changes = plan.statements.filter(
+		(statement) => statement.kind !== "registry",
+	);
+	const tables = [...new Set(changes.map((statement) => statement.table))];
+	const verb =
+		changes.length > 0 &&
+		changes.every((statement) => statement.kind === "create")
+			? "create"
+			: "update";
 	return tables.length === 1 && tables[0]
 		? `${verb}_${tables[0]}`
 		: verb === "create"
