@@ -21,6 +21,11 @@ import { usePlayback } from "@/components/landing/kit/use-playback";
 /** Redraws at most this often, like the landing terminal. */
 const TICK_MS = 16;
 
+// Output wraps at the window's width while note boxes, which never wrap, keep their full width (with
+// the window's end padding) and scroll sideways. The sizer shares the class so both wrap alike.
+const contentClass =
+	"grid grid-cols-[minmax(0,1fr)] content-start px-5 py-4 font-mono text-[0.8125rem] leading-normal [&>.whitespace-pre]:w-max [&>.whitespace-pre]:pr-5";
+
 export interface SessionRun {
 	transcript: Transcript;
 	tokens: readonly CommandToken[];
@@ -34,7 +39,8 @@ const subscribeVisibility = (listener: () => void) => {
 /**
  * Replays CLI runs one after another in one terminal, each command typing in at the previous run's
  * prompt. Plays once while the section is on screen; hover, focus and a hidden tab pause it. The
- * window keeps the finished session's height, capped, and follows the newest line as it prints.
+ * window keeps the finished session's height, capped, and follows the newest line as it prints
+ * until the visitor scrolls back; reaching the bottom again picks it up.
  */
 export function SessionTerminal({
 	runs,
@@ -49,6 +55,7 @@ export function SessionTerminal({
 	const panelRef = useRef<HTMLDivElement>(null);
 	const contentRef = useRef<HTMLDivElement>(null);
 	const clock = useRef(0);
+	const following = useRef(true);
 	const [ms, setMs] = useState(0);
 	const [hovering, setHovering] = useState(false);
 	const [focused, setFocused] = useState(false);
@@ -87,15 +94,24 @@ export function SessionTerminal({
 		return () => cancelAnimationFrame(frame);
 	}, [playing, end]);
 
-	// Follows the newest line while the session plays; once it stops the visitor can scroll back. A
-	// collapsing prompt leaves blank rows that later output fills, so the content keeps its tallest height.
+	// A collapsing prompt leaves blank rows that later output fills, so the content keeps its tallest height.
 	useLayoutEffect(() => {
 		const panel = panelRef.current;
 		const content = contentRef.current;
 		if (!panel || !content || reduced) return;
 		content.style.minHeight = `${content.offsetHeight}px`;
-		panel.scrollTop = panel.scrollHeight;
+		if (following.current) panel.scrollTop = panel.scrollHeight;
 	}, [now, reduced]);
+
+	// A visitor who scrolls back more than a line keeps their place; returning to the bottom follows again.
+	function onScroll() {
+		const panel = panelRef.current;
+		const content = contentRef.current;
+		if (!panel || !content) return;
+		const line = Number.parseFloat(getComputedStyle(content).lineHeight) || 20;
+		following.current =
+			panel.scrollHeight - panel.clientHeight - panel.scrollTop <= line;
+	}
 
 	// Lines rewrap when the width changes, so the held height no longer fits.
 	useLayoutEffect(() => {
@@ -152,20 +168,20 @@ export function SessionTerminal({
 				<div
 					aria-hidden="true"
 					inert
-					className="scrollbar-subtle invisible grid max-h-[min(70vh,30rem)] grid-cols-[minmax(0,1fr)] overflow-hidden [scrollbar-gutter:stable] px-5 py-4 font-mono text-[0.8125rem] leading-normal"
+					className="scrollbar-subtle invisible max-h-[min(70vh,30rem)] overflow-x-auto overflow-y-hidden [scrollbar-gutter:stable]"
 				>
-					{session(Number.POSITIVE_INFINITY, false)}
+					<div className={contentClass}>
+						{session(Number.POSITIVE_INFINITY, false)}
+					</div>
 				</div>
 				<div
 					ref={panelRef}
 					tabIndex={0}
 					aria-label={runs.map((run) => run.transcript.command).join(", then ")}
-					className="scrollbar-subtle absolute inset-0 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset"
+					onScroll={onScroll}
+					className="scrollbar-subtle absolute inset-0 overflow-auto [scrollbar-gutter:stable] outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset"
 				>
-					<div
-						ref={contentRef}
-						className="grid grid-cols-[minmax(0,1fr)] content-start px-5 py-4 font-mono text-[0.8125rem] leading-normal"
-					>
+					<div ref={contentRef} className={contentClass}>
 						{session(now, true)}
 					</div>
 				</div>
