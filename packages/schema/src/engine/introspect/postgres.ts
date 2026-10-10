@@ -5,7 +5,7 @@ import type {
 	LiveSchema,
 	QueryFn,
 } from "./index.js";
-import { groupTables, optionalText, text } from "./rows.js";
+import { groupTables, optionalText, readRegistry, text } from "./rows.js";
 
 // Every query reads `current_schema()`, the schema unqualified DDL lands in.
 const COLUMNS_SQL = `select c.table_name, c.column_name, c.data_type, c.udt_name,
@@ -162,7 +162,7 @@ export const introspectPostgres = async (
 ): Promise<LiveSchema> => {
 	// One client runs one query at a time; node-postgres deprecates overlapping them.
 	const current = await query("select current_schema() as name");
-	const columns = await query(COLUMNS_SQL);
+	const registry = await readRegistry(query, (await query(COLUMNS_SQL)).rows);
 	const indexes = await query(INDEXES_SQL);
 	const constraints = await query(CONSTRAINTS_SQL);
 	const triggers = await query(TRIGGERS_SQL);
@@ -176,7 +176,7 @@ export const introspectPostgres = async (
 		enums.set(name, labels);
 	}
 	const tables = groupTables({
-		columns: columns.rows.map((row) => ({
+		columns: registry.columns.map((row) => ({
 			table: text(row, "table_name"),
 			column: {
 				name: text(row, "column_name"),
@@ -210,10 +210,12 @@ export const introspectPostgres = async (
 			trigger: text(row, "trigger_name"),
 		})),
 	});
-	return {
+	const live: LiveSchema = {
 		dialect: "postgres",
 		schema: text(current.rows[0] ?? {}, "name"),
 		tables,
 		enums: [...enums].map(([name, labels]) => ({ name, labels })),
 	};
+	if (registry.owners) live.owners = registry.owners;
+	return live;
 };
