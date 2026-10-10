@@ -1184,7 +1184,7 @@ create index "benefit_grants_subscription_idx" on "benefit_grants" ("subscriptio
 
 create unique index "benefit_grants_subscription_scoped_idx" on "benefit_grants" ("benefit_id", "customer_id", "subscription_id") where "subscription_id" is not null;
 
-create unique index "benefit_grants_customer_scoped_idx" on "benefit_grants" ("benefit_id", "customer_id") where "subscription_id" is null;
+create unique index "benefit_grants_payment_scoped_idx" on "benefit_grants" ("benefit_id", "customer_id", "payment_intent_id") where "subscription_id" is null;
 
 create table "license_keys" (
   "id" uuid not null primary key,

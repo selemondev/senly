@@ -33,6 +33,7 @@ import { emitBenefitFulfillmentEvent } from "@/core/benefits/fulfillment-events"
 import {
 	grantBenefitsForPurchase,
 	retryBenefitsForPayment,
+	revokeBenefitsForRefundedPayment,
 	revokeBenefitsForScope,
 } from "@/core/benefits/grant-service";
 import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
@@ -1892,6 +1893,12 @@ const handleRefundResultDurable = async (
 					},
 		},
 	);
+
+	if (success) {
+		await revokeBenefitsForRefundedPayment(context, {
+			paymentIntentId: refund.payment_intent_id,
+		});
+	}
 };
 
 export const handleRefundResult = async (
