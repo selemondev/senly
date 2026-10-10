@@ -34,6 +34,7 @@ import { uuidv7 } from "uuidv7";
 
 import { runWithTransaction } from "@/core/context";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
+import { minorUnitsToShillings } from "@/core/payments/money-scale";
 import type {
 	AgentAuthorizationPolicyResponse,
 	AgentIdentityCreateRequest,
@@ -1636,6 +1637,7 @@ const createTimestampPair = () => {
 // Days until a SEND_INVOICE invoice is due when the caller sets no `days_until_due`.
 const DEFAULT_DUE_DAYS = 7;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const REFUND_PAGE_SIZE = 500;
 
 const addDaysToDate = (from: Date, days: number): Date =>
 	new Date(from.getTime() + days * MS_PER_DAY);
@@ -6819,10 +6821,64 @@ export const createInternalAdapter = (
 		},
 
 		findRefundsByPaymentIntent: async (paymentIntentId: string) => {
-			const results = await findMany("refunds", [
+			const refunds: RefundResponse[] = [];
+			for (let offset = 0; ; offset += REFUND_PAGE_SIZE) {
+				const page = await findMany(
+					"refunds",
+					[{ field: "payment_intent_id", value: paymentIntentId }],
+					{
+						limit: REFUND_PAGE_SIZE,
+						offset,
+						sortBy: { field: "id", direction: "asc" },
+					},
+				);
+				refunds.push(...page.map(refundResponse));
+				if (page.length < REFUND_PAGE_SIZE) return refunds;
+			}
+		},
+
+		sumRefundAmountByPaymentIntent: async (
+			paymentIntentId,
+			statuses,
+			excludeRefundId,
+		) => {
+			const [group] = await getAdapterOperations(adapter).sumBy(
+				"refunds",
+				"payment_intent_id",
+				"amount",
+				[
+					{ field: "payment_intent_id", value: paymentIntentId },
+					{ field: "status", value: statuses, operator: "in" },
+					...(excludeRefundId
+						? [{ field: "id", value: excludeRefundId, operator: "ne" as const }]
+						: []),
+				],
+			);
+			return group?.sum ?? 0;
+		},
+
+		sumReversedShillingsByPaymentIntent: async (
+			paymentIntentId,
+			excludeRefundId,
+		) => {
+			const groups = await countBy("refunds", "amount", [
 				{ field: "payment_intent_id", value: paymentIntentId },
+				{ field: "status", value: RefundStatus.SUCCEEDED },
+				{ field: "id", value: excludeRefundId, operator: "ne" },
 			]);
-			return results.map(refundResponse);
+			return groups.reduce(
+				(sum, group) =>
+					sum + group.count * minorUnitsToShillings(Number(group.key)),
+				0,
+			);
+		},
+
+		lockPaymentIntent: async (paymentIntentId) => {
+			await update(
+				"payment_intents",
+				[{ field: "id", value: paymentIntentId }],
+				{ updated_at: new Date() },
+			);
 		},
 
 		findStaleProcessingRefunds: async (before, limit) => {
