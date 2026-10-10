@@ -1,4 +1,4 @@
-import type { EngineRequest, EngineResponse } from "./protocol";
+import type { EngineRequest, EngineResponse, WorkerMessage } from "./protocol";
 
 export interface SchemaEngine {
 	/** Settles only for the latest call; a superseded call's promise never settles. */
@@ -6,73 +6,164 @@ export interface SchemaEngine {
 	dispose(): void;
 }
 
-// A schema file can loop forever; the worker is replaced once a loaded worker stops answering.
-const HANG_MS = 5000;
-
-interface Pending {
-	id: number;
-	resolve: (response: EngineResponse) => void;
-	timer?: number;
+export interface EngineWorker {
+	postMessage(request: EngineRequest): void;
+	terminate(): void;
 }
 
-/** Spawns the engine worker; call from the browser only. */
-export function createSchemaEngine(): SchemaEngine {
-	let latest = 0;
-	let loaded = false;
-	let pending: Pending | undefined;
-	let worker = spawn();
+export interface EngineWorkerHandlers {
+	message(data: WorkerMessage): void;
+	/** The worker failed to load or crashed. */
+	error(message: string): void;
+}
+
+export type SpawnEngineWorker = (
+	handlers: EngineWorkerHandlers,
+) => EngineWorker;
+
+// A schema file can loop forever, so every request the worker runs has a deadline; a worker still loading its
+// engine bundle gets the longer one.
+export const HANG_MS = 5000;
+export const LOAD_MS = 15_000;
+
+const spawnBrowserWorker: SpawnEngineWorker = (handlers) => {
+	const worker = new Worker(new URL("./engine-worker.ts", import.meta.url), {
+		type: "module",
+	});
+	worker.addEventListener("message", (event: MessageEvent<WorkerMessage>) =>
+		handlers.message(event.data),
+	);
+	worker.addEventListener("error", (event) =>
+		handlers.error(event.message || "The schema engine failed to load."),
+	);
+	return worker;
+};
+
+interface Waiting {
+	id: number;
+	source: string;
+	resolve: (response: EngineResponse) => void;
+}
+
+interface Running {
+	worker: EngineWorker;
+	ready: boolean;
+}
+
+/**
+ * Runs schema files in a worker, one at a time. A newer call waits for the running one, and a request that misses
+ * its deadline costs the worker: it is replaced and the newest call runs on the replacement.
+ */
+export function createSchemaEngine(
+	spawn: SpawnEngineWorker = spawnBrowserWorker,
+): SchemaEngine {
+	let nextId = 0;
+	let latest: Waiting | undefined;
+	let inFlight:
+		| { id: number; timer: ReturnType<typeof setTimeout> }
+		| undefined;
+	let disposed = false;
+	// Counts spawned workers; a replaced worker's late messages carry an old count and are ignored.
+	let generation = 0;
+	let current: Running | undefined = start();
+
+	function start(): Running {
+		generation += 1;
+		const spawned = generation;
+		const live = () => (spawned === generation ? current : undefined);
+		const worker = spawn({
+			message(data) {
+				const running = live();
+				if (running) received(running, data);
+			},
+			error(message) {
+				if (live()) crashed(message);
+			},
+		});
+		return { worker, ready: false };
+	}
+
+	function stop() {
+		if (inFlight) clearTimeout(inFlight.timer);
+		inFlight = undefined;
+		current?.worker.terminate();
+		current = undefined;
+	}
 
 	function settle(response: EngineResponse) {
-		if (!pending || pending.id !== response.id) return;
-		window.clearTimeout(pending.timer);
-		const { resolve } = pending;
-		pending = undefined;
-		resolve(response);
+		const waiting = latest;
+		latest = undefined;
+		waiting?.resolve(response);
 	}
 
-	function fail(id: number, message: string) {
-		settle({ id, ok: false, error: { kind: "runtime", message } });
+	function fail(message: string) {
+		if (latest) {
+			settle({ id: latest.id, ok: false, error: { kind: "runtime", message } });
+		}
 	}
 
-	function spawn(): Worker {
-		const next = new Worker(new URL("./engine-worker.ts", import.meta.url), {
-			type: "module",
-		});
-		next.addEventListener("message", (event: MessageEvent<EngineResponse>) => {
-			loaded = true;
-			settle(event.data);
-		});
-		next.addEventListener("error", (event) => {
-			if (pending) {
-				fail(pending.id, event.message || "The schema engine failed to load.");
-			}
-		});
-		return next;
+	function arm(running: Running, id: number) {
+		if (inFlight) clearTimeout(inFlight.timer);
+		const timer = setTimeout(
+			() => timedOut(running.ready),
+			running.ready ? HANG_MS : LOAD_MS,
+		);
+		inFlight = { id, timer };
+	}
+
+	function dispatch() {
+		if (disposed || !latest || inFlight) return;
+		current ??= start();
+		arm(current, latest.id);
+		current.worker.postMessage({ id: latest.id, source: latest.source });
+	}
+
+	function received(running: Running, data: WorkerMessage) {
+		if ("ready" in data) {
+			running.ready = true;
+			if (inFlight) arm(running, inFlight.id);
+			return;
+		}
+		if (!inFlight || data.id !== inFlight.id) return;
+		clearTimeout(inFlight.timer);
+		inFlight = undefined;
+		if (latest?.id === data.id) settle(data);
+		else dispatch();
+	}
+
+	function timedOut(ready: boolean) {
+		const hung = inFlight;
+		stop();
+		current = start();
+		if (latest && latest.id !== hung?.id) {
+			dispatch();
+			return;
+		}
+		fail(
+			ready
+				? "The schema took longer than 5 seconds to run."
+				: "The schema engine took too long to load.",
+		);
+	}
+
+	function crashed(message: string) {
+		stop();
+		fail(message);
 	}
 
 	return {
 		run(source) {
-			latest += 1;
-			const id = latest;
-			if (pending) window.clearTimeout(pending.timer);
+			nextId += 1;
+			const id = nextId;
 			return new Promise<EngineResponse>((resolve) => {
-				pending = { id, resolve };
-				if (loaded) {
-					pending.timer = window.setTimeout(() => {
-						worker.terminate();
-						loaded = false;
-						worker = spawn();
-						fail(id, "The schema took longer than 5 seconds to run.");
-					}, HANG_MS);
-				}
-				const request: EngineRequest = { id, source };
-				worker.postMessage(request);
+				latest = { id, source, resolve };
+				dispatch();
 			});
 		},
 		dispose() {
-			if (pending) window.clearTimeout(pending.timer);
-			pending = undefined;
-			worker.terminate();
+			disposed = true;
+			stop();
+			latest = undefined;
 		},
 	};
 }
