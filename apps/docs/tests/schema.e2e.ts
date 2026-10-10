@@ -14,7 +14,7 @@ test("every Schema section renders", async ({ app, screen }) => {
 		"Live database diff",
 		"Plugin tables",
 		"Row types",
-		"Schema in one package",
+		"Schema setup",
 	]) {
 		await expect(screen.getByRole("heading", title)).toBeAttached();
 	}
