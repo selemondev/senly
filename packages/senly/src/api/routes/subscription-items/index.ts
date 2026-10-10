@@ -261,6 +261,12 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 												oneOf: [{ type: "string" }, { type: "number" }],
 											},
 										},
+										proration_behavior: {
+											type: "string",
+											enum: ["CREATE_PRORATIONS", "NONE", "ALWAYS_INVOICE"],
+											description:
+												"How to prorate the added item for the rest of the current period. CREATE_PRORATIONS defers the adjustment to the next renewal invoice. ALWAYS_INVOICE creates an immediate proration invoice when an additional charge is due. Omitted means no proration.",
+										},
 									},
 									required: ["subscription_id", "price_id"],
 								},
@@ -331,7 +337,13 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			const startedAt = Date.now();
 			const route = "/subscription_items";
-			const { subscription_id, price_id, quantity, metadata } = ctx.body;
+			const {
+				subscription_id,
+				price_id,
+				quantity,
+				metadata,
+				proration_behavior,
+			} = ctx.body;
 
 			try {
 				const subscription =
@@ -363,6 +375,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 									price_id,
 									quantity: quantity ?? 1,
 									metadata,
+									proration_behavior,
 								}),
 							event: (item) => ({
 								type: EventsEnum.SUBSCRIPTION_ITEM_CREATED,
@@ -579,6 +592,12 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 												oneOf: [{ type: "string" }, { type: "number" }],
 											},
 										},
+										proration_behavior: {
+											type: "string",
+											enum: ["CREATE_PRORATIONS", "NONE", "ALWAYS_INVOICE"],
+											description:
+												"How to prorate a price or quantity change for the rest of the current period. CREATE_PRORATIONS defers the adjustment to the next renewal invoice. ALWAYS_INVOICE creates an immediate proration invoice when an additional charge is due. Omitted means no proration.",
+										},
 									},
 								},
 							},
@@ -661,7 +680,7 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 			const startedAt = Date.now();
 			const route = "/subscription_items/:id";
 			const { id } = ctx.params;
-			const { price_id, quantity, metadata } = ctx.body;
+			const { price_id, quantity, metadata, proration_behavior } = ctx.body;
 
 			try {
 				const existing =
@@ -717,6 +736,7 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 									price_id,
 									quantity,
 									metadata,
+									proration_behavior,
 								}),
 							event: (item) => ({
 								type: EventsEnum.SUBSCRIPTION_ITEM_UPDATED,
