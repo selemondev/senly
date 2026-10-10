@@ -164,6 +164,47 @@ describe("createSchemaEngine", () => {
 		expect(hung.response).toBeUndefined();
 	});
 
+	it("runs a request again on a fresh worker when an earlier run left the old one looping", async () => {
+		const engine = createSchemaEngine(spawn);
+		const old = workers[0]!;
+		old.ready();
+		void engine.run("schedules a callback that loops");
+		old.answer(old.requests[0]!);
+		const next = track(engine.run("valid"));
+		await vi.advanceTimersByTimeAsync(HANG_MS);
+		expect(old.terminated).toBe(true);
+		expect(next.response).toBeUndefined();
+		expect(workers[1]!.requests).toEqual([{ id: 2, source: "valid" }]);
+
+		workers[1]!.ready();
+		workers[1]!.answer(workers[1]!.requests[0]!);
+		await flush();
+		expect(next.response).toMatchObject({ ok: true, postgres: "-- valid" });
+	});
+
+	it("fails a retried request that also hangs the fresh worker", async () => {
+		const engine = createSchemaEngine(spawn);
+		workers[0]!.ready();
+		void engine.run("a");
+		workers[0]!.answer(workers[0]!.requests[0]!);
+		const looping = track(engine.run("while (true) {}"));
+		await vi.advanceTimersByTimeAsync(HANG_MS);
+		workers[1]!.ready();
+		await vi.advanceTimersByTimeAsync(HANG_MS);
+		expect(looping.response).toEqual({
+			id: 2,
+			ok: false,
+			error: {
+				kind: "runtime",
+				message: "The schema took longer than 5 seconds to run.",
+			},
+		});
+		expect(workers[1]!.requests).toEqual([
+			{ id: 2, source: "while (true) {}" },
+		]);
+		expect(workers[1]!.terminated).toBe(true);
+	});
+
 	it("starts a new worker after one fails to load", async () => {
 		const engine = createSchemaEngine(spawn);
 		workers[0]!.handlers.error("Failed to fetch the engine.");
