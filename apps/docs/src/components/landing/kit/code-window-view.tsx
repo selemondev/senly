@@ -108,10 +108,27 @@ export function CodeWindowView({
 			if (start < list.scrollLeft || end > list.scrollLeft + list.clientWidth)
 				list.scrollTo({ left: start, behavior: reduced ? "auto" : "smooth" });
 		};
-		place();
-		const observer = new ResizeObserver(place);
+		const fade = () => {
+			const before = list.scrollLeft > 1;
+			const after = list.scrollLeft + list.clientWidth < list.scrollWidth - 1;
+			if (before || after)
+				list.dataset.fade = before && after ? "both" : before ? "start" : "end";
+			else delete list.dataset.fade;
+		};
+		const update = () => {
+			place();
+			fade();
+		};
+		update();
+		const observer = new ResizeObserver(update);
 		observer.observe(list);
-		return () => observer.disconnect();
+		// Tabs widen when the mono font loads without resizing a strip that is already clipped.
+		for (const button of tabRefs.current) if (button) observer.observe(button);
+		list.addEventListener("scroll", fade, { passive: true });
+		return () => {
+			observer.disconnect();
+			list.removeEventListener("scroll", fade);
+		};
 	}, [tab, shown, reduced]);
 
 	function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -147,7 +164,10 @@ export function CodeWindowView({
 			)}
 		>
 			<div className="flex min-h-11 items-center gap-3 border-b border-white/10 pl-4 text-white/60">
-				<FrameDots />
+				{/* Phones give the dots' width to the tabs, so every file name shows. */}
+				<span className={cn("flex", tabbed && "max-sm:hidden")}>
+					<FrameDots />
+				</span>
 				{tabbed ? (
 					<div
 						ref={tabListRef}
@@ -155,7 +175,7 @@ export function CodeWindowView({
 						aria-label={label}
 						onKeyDown={onKeyDown}
 						data-phase={labelPhase}
-						className="code-window__tabs relative flex min-w-0 gap-2 overflow-x-auto"
+						className="code-window__tabs scrollbar-none relative flex min-w-0 gap-2 overflow-x-auto"
 					>
 						{files.map((file, at) => {
 							const selected = at === tab;
@@ -198,7 +218,7 @@ export function CodeWindowView({
 				aria-labelledby={tabbed ? `${baseId}-tab-${tab}` : undefined}
 				aria-label={tabbed ? undefined : files[0]?.name}
 				tabIndex={0}
-				className="code-window__panel max-h-[min(70vh,34rem)] overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset"
+				className="code-window__panel scrollbar-subtle max-h-[min(70vh,34rem)] overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset"
 			>
 				<div className="grid">
 					{leavingFile ? (
