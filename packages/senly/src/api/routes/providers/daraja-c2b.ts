@@ -534,6 +534,7 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 						invoice.id,
 						[InvoiceStatus.OPEN],
 						{
+							amount_paid: paymentIntent.amount,
 							paid_at: result.callback.transaction_at,
 							...(invoice.payment_method_id !== null && {
 								payment_method_id: invoice.payment_method_id,
