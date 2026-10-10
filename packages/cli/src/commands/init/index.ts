@@ -36,7 +36,7 @@ import {
 	parseAgentList,
 } from "../agents/targets";
 import { applyPlan } from "../migrate";
-import { summarizePlan, withMigrationPlan } from "../migration";
+import { countChanges, summarizePlan, withMigrationPlan } from "../migration";
 import { detectDatabase, detectRedis } from "./detect-stack";
 import { databaseUrlPlaceholder, type EnvAnswers, maskEnv } from "./env";
 import {
@@ -813,7 +813,7 @@ export const createInit = ({
 								};
 							}
 							summarizePlan(output, migration);
-							const count = migration.statements.length;
+							const count = countChanges(migration);
 							const changes = `${count} ${count === 1 ? "change" : "changes"}`;
 							const applying = output.spinner();
 							applying.start(`Applying ${changes}`);
