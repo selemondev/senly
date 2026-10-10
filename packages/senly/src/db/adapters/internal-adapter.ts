@@ -115,6 +115,10 @@ import type {
 	WebhookEndpointResponse,
 } from "@/core/schemas";
 import {
+	addBillingPeriods,
+	nextBillingPeriodEnd,
+} from "@/core/subscriptions/billing-period";
+import {
 	SUBSCRIPTION_PRORATION_PURPOSE_KEY,
 	SUBSCRIPTION_PRORATION_RESUME_PURPOSE,
 	SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
@@ -1619,31 +1623,6 @@ const auditLogResponse = (result: DbAuditLog) => ({
 	metadata: result.metadata as Metadata,
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 });
-
-const calculatePeriodEnd = (
-	start: Date,
-	interval: string,
-	count: number,
-): Date => {
-	const end = new Date(start);
-
-	switch (interval) {
-		case "DAY":
-			end.setDate(end.getDate() + count);
-			break;
-		case "WEEK":
-			end.setDate(end.getDate() + count * 7);
-			break;
-		case "MONTH":
-			end.setMonth(end.getMonth() + count);
-			break;
-		case "YEAR":
-			end.setFullYear(end.getFullYear() + count);
-			break;
-	}
-
-	return end;
-};
 
 const createTimestampPair = () => {
 	const now = new Date();
@@ -3896,13 +3875,13 @@ export const createInternalAdapter = (
 					: null;
 
 				const periodStart = now;
-				const periodEnd = trialEnd
-					? trialEnd
-					: calculatePeriodEnd(
-							periodStart,
-							billingInterval!,
-							billingIntervalCount!,
-						);
+				const periodEnd =
+					trialEnd ??
+					addBillingPeriods(
+						periodStart,
+						billingInterval,
+						billingIntervalCount!,
+					);
 
 				let initialStatus: SubscriptionStatus;
 				if (trialEnd) {
@@ -3922,6 +3901,7 @@ export const createInternalAdapter = (
 					status: initialStatus,
 					current_period_start: now,
 					current_period_end: periodEnd,
+					billing_cycle_anchor: trialEnd ?? periodStart,
 					trial_start: trialEnd ? now : null,
 					trial_end: trialEnd,
 					cancel_at_period_end: subscription.cancel_at_period_end ?? false,
@@ -4812,11 +4792,12 @@ export const createInternalAdapter = (
 					...(restartPeriod && firstPrice
 						? {
 								current_period_start: now,
-								current_period_end: calculatePeriodEnd(
+								current_period_end: addBillingPeriods(
 									now,
-									firstPrice.billing_interval ?? "MONTH",
+									firstPrice.billing_interval,
 									firstPrice.billing_interval_count ?? 1,
 								),
+								billing_cycle_anchor: now,
 							}
 						: {}),
 				},
@@ -5070,25 +5051,13 @@ export const createInternalAdapter = (
 			}
 
 			const newStart = new Date(periodEnd);
-			const newEnd = new Date(periodEnd);
-			const count = price.billing_interval_count ?? 1;
-
-			switch (price.billing_interval) {
-				case "DAY":
-					newEnd.setDate(newEnd.getDate() + count);
-					break;
-				case "WEEK":
-					newEnd.setDate(newEnd.getDate() + 7 * count);
-					break;
-				case "MONTH":
-					newEnd.setMonth(newEnd.getMonth() + count);
-					break;
-				case "YEAR":
-					newEnd.setFullYear(newEnd.getFullYear() + count);
-					break;
-				default:
-					newEnd.setMonth(newEnd.getMonth() + 1);
-			}
+			const anchor = subscription.billing_cycle_anchor ?? periodEnd;
+			const newEnd = nextBillingPeriodEnd(
+				anchor,
+				periodEnd,
+				price.billing_interval,
+				price.billing_interval_count ?? 1,
+			);
 
 			// CAS: advance only if the period read is still current; a concurrent or replayed job matches 0 rows and returns null, so the caller skips invoicing.
 			const result = await update(
@@ -5103,6 +5072,7 @@ export const createInternalAdapter = (
 				{
 					current_period_start: newStart,
 					current_period_end: newEnd,
+					billing_cycle_anchor: anchor,
 					...(options?.newStatus ? { status: options.newStatus } : {}),
 				},
 			);
