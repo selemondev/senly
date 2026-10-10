@@ -34,7 +34,13 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { runWithTransaction } from "@/core/context";
 import { violatesConstraint } from "@/core/idempotency";
+import {
+	markInvoiceUncollectibleInTransaction,
+	runCanceledInvoicePaymentIntentEffects,
+	voidInvoiceInTransaction,
+} from "@/core/invoices/void-invoice";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import type {
 	InvoiceCreateRequest,
@@ -1738,6 +1744,39 @@ export const voidInvoice = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"409": {
+							description:
+								"Invoice changed status while it was being voided, or it has a payment in progress",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: {
+										type: "object",
+										properties: {
+											error: {
+												type: "object",
+												properties: {
+													type: {
+														type: "string",
+														enum: ["invalid_request_error"],
+													},
+													code: {
+														type: "string",
+														enum: [
+															"INVALID_STATUS_TRANSITION",
+															"PAYMENT_IN_PROGRESS",
+														],
+													},
+													message: { type: "string" },
+													request_id: { type: "string" },
+												},
+												required: ["type", "code", "message"],
+											},
+										},
+									},
+								},
+							},
+						},
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -1762,56 +1801,26 @@ export const voidInvoice = (rateLimiter: RateLimiters) =>
 
 				transitionInvoice(existing.status as InvoiceStatus, { type: "VOID" });
 
-				const { result, event } = await atomicStateChange(
-					ctx.context.adapter,
-					ctx.context.internalAdapter,
-					{
-						execute: async () => {
-							const invoice = await ctx.context.internalAdapter.voidInvoice(id);
-
-							if (!invoice) {
-								throw new ApiError(
-									`Invoice '${id}' left a voidable status concurrently and can no longer be voided`,
-									"INVALID_STATUS_TRANSITION",
-									409,
-								);
-							}
-
-							return invoice;
+				const voided = await runWithTransaction(ctx.context.adapter, () =>
+					voidInvoiceInTransaction(ctx.context.internalAdapter, id, {
+						apiVersion: ctx.context.version,
+						requestId: ctx.context.requestId,
+						audit: {
+							actor_type: AuditActor.API,
+							...getInvoiceAuditContext(ctx),
 						},
-
-						event: (invoice) => ({
-							type: EventsEnum.INVOICE_VOIDED,
-							data: { invoice },
-							object_type: "invoice",
-							object_id: id,
-							api_version: ctx.context.version,
-							request_id: ctx.context.requestId,
-							idempotency_key: generateEventIdempotencyKey(
-								EventsEnum.INVOICE_VOIDED,
-								id,
-							),
-						}),
-						afterEvent: async ({ result: invoice, event }) => {
-							await ctx.context.internalAdapter.createAuditLog({
-								action: AuditAction.UPDATE,
-								actor_type: AuditActor.API,
-								object_type: "invoice",
-								object_id: id,
-								changes: {
-									before: { status: existing.status },
-									after: {
-										status: invoice.status,
-										voided_at: invoice.voided_at,
-									},
-								},
-								api_version: event.api_version,
-								...getInvoiceAuditContext(ctx),
-							});
-						},
-					},
+					}),
 				);
 
+				if (!voided) {
+					throw new ApiError(
+						`Invoice '${id}' left a voidable status concurrently and can no longer be voided`,
+						"INVALID_STATUS_TRANSITION",
+						409,
+					);
+				}
+
+				const { invoice: result, event } = voided;
 				const apiEvent = requireInvoiceApiEvent(getInvoiceApiEventMeta(event));
 
 				await runPostCommitEffects(ctx, {
@@ -1838,6 +1847,11 @@ export const voidInvoice = (rateLimiter: RateLimiters) =>
 						});
 					},
 				});
+				await runCanceledInvoicePaymentIntentEffects(
+					ctx.context,
+					voided.paymentIntents,
+					"invoice_voided",
+				);
 
 				return ctx.json(result, { status: 200 });
 			} catch (error) {
@@ -1953,6 +1967,39 @@ export const markUncollectible = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"409": {
+							description:
+								"Invoice changed status while it was being marked uncollectible, or it has a payment in progress",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: {
+										type: "object",
+										properties: {
+											error: {
+												type: "object",
+												properties: {
+													type: {
+														type: "string",
+														enum: ["invalid_request_error"],
+													},
+													code: {
+														type: "string",
+														enum: [
+															"INVALID_STATUS_TRANSITION",
+															"PAYMENT_IN_PROGRESS",
+														],
+													},
+													message: { type: "string" },
+													request_id: { type: "string" },
+												},
+												required: ["type", "code", "message"],
+											},
+										},
+									},
+								},
+							},
+						},
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -1979,56 +2026,30 @@ export const markUncollectible = (rateLimiter: RateLimiters) =>
 					type: "MARK_UNCOLLECTIBLE",
 				});
 
-				const { result: invoice, event } = await atomicStateChange(
-					ctx.context.adapter,
-					ctx.context.internalAdapter,
-					{
-						execute: async () => {
-							const invoice =
-								await ctx.context.internalAdapter.markUncollectible(id);
-
-							if (!invoice) {
-								throw new ApiError(
-									`Invoice '${id}' left OPEN status concurrently and can no longer be marked uncollectible`,
-									"INVALID_STATUS_TRANSITION",
-									409,
-								);
-							}
-
-							return invoice;
-						},
-						event: (invoice) => ({
-							type: EventsEnum.INVOICE_MARKED_UNCOLLECTIBLE,
-							data: { invoice },
-							object_type: "invoice",
-							object_id: id,
-							api_version: ctx.context.version,
-							request_id: ctx.context.requestId,
-							idempotency_key: generateEventIdempotencyKey(
-								EventsEnum.INVOICE_MARKED_UNCOLLECTIBLE,
-								id,
-							),
-						}),
-						afterEvent: async ({ result: invoice, event }) => {
-							await ctx.context.internalAdapter.createAuditLog({
-								action: AuditAction.UPDATE,
+				const marked = await runWithTransaction(ctx.context.adapter, () =>
+					markInvoiceUncollectibleInTransaction(
+						ctx.context.internalAdapter,
+						id,
+						{
+							apiVersion: ctx.context.version,
+							requestId: ctx.context.requestId,
+							audit: {
 								actor_type: AuditActor.API,
-								object_type: "invoice",
-								object_id: id,
-								changes: {
-									before: { status: existing.status },
-									after: {
-										status: invoice.status,
-										marked_uncollectible_at: invoice.marked_uncollectible_at,
-									},
-								},
-								api_version: event.api_version,
 								...getInvoiceAuditContext(ctx),
-							});
+							},
 						},
-					},
+					),
 				);
 
+				if (!marked) {
+					throw new ApiError(
+						`Invoice '${id}' left OPEN status concurrently and can no longer be marked uncollectible`,
+						"INVALID_STATUS_TRANSITION",
+						409,
+					);
+				}
+
+				const { invoice, event } = marked;
 				const apiEvent = requireInvoiceApiEvent(getInvoiceApiEventMeta(event));
 
 				await runPostCommitEffects(ctx, {
@@ -2055,6 +2076,11 @@ export const markUncollectible = (rateLimiter: RateLimiters) =>
 						});
 					},
 				});
+				await runCanceledInvoicePaymentIntentEffects(
+					ctx.context,
+					marked.paymentIntents,
+					"invoice_marked_uncollectible",
+				);
 
 				return ctx.json(invoice, { status: 200 });
 			} catch (error) {
