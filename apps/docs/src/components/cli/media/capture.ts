@@ -52,7 +52,7 @@ export type JsonRun = { command: string; stdout: string; exitCode: number };
 
 export type CliCaptures = {
 	init: Transcript;
-	/** Preview (`--dry-run`), data-loss refusal, name-clash refusal, then the apply on an empty database. */
+	/** Preview (`--dry-run`), data-loss refusal, name-clash refusal, then the apply; preview and apply add one missing table. */
 	migrate: Transcript[];
 	generate: Transcript;
 	doctor: Transcript;
@@ -638,17 +638,18 @@ async function capture(): Promise<CliCaptures> {
 
 		const db = (name: string) => join(root, "db", name);
 		await mkdir(join(root, "db"));
-		const [preview, apply, agents, trigger, listened, unreachable] =
-			await Promise.all([
-				cli(scratch, ["migrate", "--dry-run"], { pgdata: db("preview") }),
-				cli(scratch, ["migrate", "--yes"], { pgdata: db("main") }),
-				cli(scratch, ["agents", "--agent", "claude,codex", "--yes"]),
-				cli(scratch, ["trigger", "payment.succeeded", "--phone", PHONE], {
-					env: { SENLY_URL: server.url },
-				}),
-				listen(scratch, server.url),
-				cli(scratch, ["listen", "--json"], { json: true }),
-			]);
+		// The first migration creates every table (429 changes, far too long to replay), so it only builds the database the
+		// shown runs start from.
+		const [setup, agents, trigger, listened, unreachable] = await Promise.all([
+			cli(scratch, ["migrate", "--yes"], { pgdata: db("main") }),
+			cli(scratch, ["agents", "--agent", "claude,codex", "--yes"]),
+			cli(scratch, ["trigger", "payment.succeeded", "--phone", PHONE], {
+				env: { SENLY_URL: server.url },
+			}),
+			listen(scratch, server.url),
+			cli(scratch, ["listen", "--json"], { json: true }),
+		]);
+		expectExit(setup, EXIT.ok, "migrate --yes (setup)");
 
 		// One database per run that changes or opens it, copied from the migrated one.
 		await Promise.all([
@@ -666,30 +667,42 @@ async function capture(): Promise<CliCaptures> {
 				`drop table "benefit_files"; create table "benefit_files_archive" ("id" uuid primary key); create index "benefit_files" on "benefit_files_archive" ("id");`,
 			),
 		]);
-		await Promise.all([
-			cp(db("behind"), db("behind-json"), { recursive: true }),
-			cp(db("behind"), db("behind-confirm"), { recursive: true }),
-			cp(db("loss"), db("loss-json"), { recursive: true }),
+		await Promise.all(
+			["preview", "apply", "json", "confirm"].map((name) =>
+				cp(db("behind"), db(`behind-${name}`), { recursive: true }),
+			),
+		);
+		await cp(db("loss"), db("loss-json"), { recursive: true });
+		const [
+			doctor,
+			preview,
+			apply,
+			generate,
+			loss,
+			clash,
+			dryRunJson,
+			confirmJson,
+			lossJson,
+		] = await Promise.all([
+			cli(scratch, ["doctor"], { pgdata: db("main") }),
+			cli(scratch, ["migrate", "--dry-run"], { pgdata: db("behind-preview") }),
+			cli(scratch, ["migrate", "--yes"], { pgdata: db("behind-apply") }),
+			cli(scratch, ["generate", "--yes"], { pgdata: db("behind") }),
+			cli(scratch, ["migrate", "--yes"], { pgdata: db("loss") }),
+			cli(scratch, ["migrate", "--yes"], { pgdata: db("clash") }),
+			cli(scratch, ["migrate", "--dry-run", "--json"], {
+				pgdata: db("behind-json"),
+				json: true,
+			}),
+			cli(scratch, ["migrate", "--json"], {
+				pgdata: db("behind-confirm"),
+				json: true,
+			}),
+			cli(scratch, ["migrate", "--yes", "--json"], {
+				pgdata: db("loss-json"),
+				json: true,
+			}),
 		]);
-		const [doctor, generate, loss, clash, dryRunJson, confirmJson, lossJson] =
-			await Promise.all([
-				cli(scratch, ["doctor"], { pgdata: db("main") }),
-				cli(scratch, ["generate", "--yes"], { pgdata: db("behind") }),
-				cli(scratch, ["migrate", "--yes"], { pgdata: db("loss") }),
-				cli(scratch, ["migrate", "--yes"], { pgdata: db("clash") }),
-				cli(scratch, ["migrate", "--dry-run", "--json"], {
-					pgdata: db("behind-json"),
-					json: true,
-				}),
-				cli(scratch, ["migrate", "--json"], {
-					pgdata: db("behind-confirm"),
-					json: true,
-				}),
-				cli(scratch, ["migrate", "--yes", "--json"], {
-					pgdata: db("loss-json"),
-					json: true,
-				}),
-			]);
 
 		const doctorTranscript = captured("doctor", doctor, EXIT.failure);
 		const jsonRun = (command: string, run: Run, exitCode: number): JsonRun => ({
