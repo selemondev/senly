@@ -226,16 +226,31 @@ const addIndex = (source: string): string => {
 	return `${withImport.slice(0, close + 1)},\n\t(table) => [${entry}]${withImport.slice(close + 1)}`;
 };
 
+// Renames a table no other table references, with the constraint names it prefixes, so the plan stays valid.
 const renameTable = (source: string): string => {
-	const block = tableBlocks(source)[0];
+	const blocks = tableBlocks(source);
+	const referenced = new Set(
+		[...source.matchAll(/schema\s*\.\s*(\w+)/g)].map((match) => match[1]),
+	);
+	const block =
+		blocks.findLast((entry) => {
+			const key = /(\w+)\s*=\s*defineTable\(\s*$/.exec(
+				source.slice(0, entry.nameStart - 1),
+			)?.[1];
+			return key === undefined || !referenced.has(key);
+		}) ?? blocks.at(-1);
 	if (!block) return source;
 	const renamed =
-		block.name === "customers"
-			? "accounts"
-			: block.name === "accounts"
-				? "customers"
+		block.name === "invoices"
+			? "bills"
+			: block.name === "bills"
+				? "invoices"
 				: `${block.name}_v2`;
-	return `${source.slice(0, block.nameStart)}${renamed}${source.slice(block.nameEnd)}`;
+	const rest = source
+		.slice(block.nameEnd, block.end)
+		.replaceAll(`"${block.name}_`, `"${renamed}_`)
+		.replaceAll(`'${block.name}_`, `'${renamed}_`);
+	return `${source.slice(0, block.nameStart)}${renamed}${rest}${source.slice(block.end)}`;
 };
 
 export const QUICK_EDITS: readonly QuickEdit[] = [
