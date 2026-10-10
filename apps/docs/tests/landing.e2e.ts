@@ -11,6 +11,7 @@ test("every landing chapter renders", async ({ app, screen }) => {
 		"Works with the stack you already chose",
 		"Extend Senly in one line",
 		"Keep your email provider",
+		"Set up billing in one command",
 	]) {
 		await expect(screen.getByRole("heading", title)).toBeAttached();
 	}
