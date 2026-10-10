@@ -1301,6 +1301,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			subscription_id: string;
 			invoice_id: string;
 			attempt_count: number;
+			next_payment_attempt: Date | null;
 		}[]
 	>;
 	updateSubscriptionStatus(
