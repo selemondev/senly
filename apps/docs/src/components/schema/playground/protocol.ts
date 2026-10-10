@@ -6,7 +6,7 @@ export interface EngineRequest {
 export interface MigrationStep {
 	sql: string;
 	table: string;
-	kind: "create" | "add-column" | "add-index" | "alter" | "drop";
+	kind: "create" | "add-column" | "add-index" | "alter" | "drop" | "registry";
 }
 
 export interface MigrationNotice {
