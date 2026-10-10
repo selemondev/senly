@@ -26,6 +26,7 @@ import {
 	type Prompt,
 	type PromptFrame,
 	type Tone,
+	type Transcript,
 	type TranscriptId,
 } from "./cli-transcripts";
 import { FrameDots } from "./kit/frame";
@@ -262,23 +263,28 @@ function NoteRows({
 	));
 }
 
-/** A run as it stands `now` ms in, its note boxes fitted to `columns`. `live` rows rise in as they print. */
-function Run({
-	id,
+/**
+ * A run as it stands `now` ms in, its note boxes fitted to `columns`. `live` rows rise in as they print.
+ * `last` is false for a run another follows: its fresh prompt is where the next command types in.
+ */
+export function Run({
+	transcript,
 	tokens,
 	colors,
 	now,
 	columns,
 	live = false,
+	last = true,
 }: {
-	id: TranscriptId;
+	transcript: Transcript;
 	tokens: readonly CommandToken[];
 	colors: TerminalColors;
 	now: number;
 	columns: number;
 	live?: boolean;
+	last?: boolean;
 }) {
-	const { entries, running, start, shows, settles, done, cd } = TRANSCRIPTS[id];
+	const { entries, running, start, shows, settles, done, cd } = transcript;
 	const typing = now < shows[0]!;
 	// Long lines wrap like a terminal's, continuing after the gutter (`│  `, `$ `) instead of under it.
 	const wrap = `${live ? "code-swap " : ""}whitespace-pre-wrap [overflow-wrap:anywhere]`;
@@ -338,13 +344,15 @@ function Run({
 						) : (
 							<>
 								<span style={tone(line.mark[0])}>{line.mark[1]}</span>
-								{line.text}
+								<span style={line.tone ? tone(line.tone) : undefined}>
+									{line.text}
+								</span>
 							</>
 						)}
 					</div>
 				);
 			})}
-			{running || now < done ? null : (
+			{running || !last || now < done ? null : (
 				<div data-phase="in" className={shell}>
 					<span style={tone("dim")}>$ </span>
 					{cd && now >= cd.start
@@ -423,7 +431,7 @@ function CliTerminal({
 			SIZER_IDS.map((other) => (
 				<div key={other} className="[grid-area:1/1] px-5">
 					<Run
-						id={other}
+						transcript={TRANSCRIPTS[other]}
 						tokens={commands[other]}
 						colors={colors}
 						now={Infinity}
@@ -536,7 +544,7 @@ function CliTerminal({
 							>
 								<Run
 									columns={columns}
-									id={leaving.id}
+									transcript={TRANSCRIPTS[leaving.id]}
 									tokens={commands[leaving.id]}
 									colors={colors}
 									now={leavingMs}
@@ -550,7 +558,7 @@ function CliTerminal({
 							<Run
 								columns={columns}
 								key={`${shown}-${showing.replay}`}
-								id={shown}
+								transcript={TRANSCRIPTS[shown]}
 								tokens={commands[shown]}
 								colors={colors}
 								now={now}
