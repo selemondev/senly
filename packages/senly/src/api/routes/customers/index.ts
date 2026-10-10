@@ -32,6 +32,10 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import {
+	isUniqueConstraintViolation,
+	violatesConstraint,
+} from "@/core/idempotency";
 import type {
 	CustomerCreate,
 	CustomerDeleteResponse,
@@ -146,27 +150,14 @@ const isCustomerUniqueConflict = (
 	cause: unknown,
 	key?: "id" | "email" | "phone_number" | "external_id",
 ) => {
-	if (!(cause instanceof Error)) {
-		return false;
-	}
-
-	const message = cause.message.toLowerCase();
-
-	if (key === "id") {
-		return (
-			message.includes("customers_pkey") ||
-			(message.includes("duplicate key") && message.includes("(id)"))
-		);
-	}
-	if (key === "email") return message.includes("customer_email_idx");
+	if (key === "id") return violatesConstraint(cause, "customers_pkey");
+	if (key === "email") return violatesConstraint(cause, "customer_email_idx");
 	if (key === "phone_number")
-		return message.includes("customer_phone_number_idx");
+		return violatesConstraint(cause, "customer_phone_number_idx");
 	if (key === "external_id")
-		return message.includes("customer_external_id_idx");
+		return violatesConstraint(cause, "customer_external_id_idx");
 
-	return (
-		message.includes("duplicate key") || message.includes("unique constraint")
-	);
+	return isUniqueConstraintViolation(cause);
 };
 
 const emitCustomerFailure = (

@@ -49,36 +49,58 @@ export const stableStringify = (value: unknown): string =>
 // STRUCTURAL: the fingerprinted params are arbitrary request JSON.
 export const hashIdempotencyRequest = (params: unknown): string =>
 	createHash("sha256").update(stableStringify(params)).digest("hex");
-export const isUniqueConstraintViolation = (cause: unknown): boolean => {
-	const seen = new Set<unknown>();
-	const check = (cause: unknown): boolean => {
-		if (!cause || typeof cause !== "object" || seen.has(cause)) {
-			return false;
-		}
-		seen.add(cause);
-		const record = cause as {
-			code?: string | number;
-			errno?: number;
-			message?: string;
-			cause?: unknown;
-		};
-		const code = String(record.code ?? record.errno ?? "");
-		const message = record.message?.toLowerCase() ?? "";
-
-		if (
-			code === "23505" ||
-			code === "1062" ||
-			code === "ER_DUP_ENTRY" ||
-			code === "SQLITE_CONSTRAINT_UNIQUE" ||
-			message.includes("duplicate") ||
-			message.includes("unique constraint")
-		) {
-			return true;
-		}
-		return record.cause ? check(record.cause) : false;
-	};
-	return check(cause);
+type DatabaseErrorRecord = {
+	code?: string | number;
+	errno?: number;
+	message?: string;
+	constraint?: string;
+	cause?: unknown;
 };
+
+const databaseErrorChain = (cause: unknown): DatabaseErrorRecord[] => {
+	const chain: DatabaseErrorRecord[] = [];
+	const seen = new Set<unknown>();
+	let current = cause;
+	while (current && typeof current === "object" && !seen.has(current)) {
+		seen.add(current);
+		// SAFETY: pg, mysql2 and PGlite errors are objects whose code, message, constraint and cause fields are all optional.
+		const record = current as DatabaseErrorRecord;
+		chain.push(record);
+		current = record.cause;
+	}
+	return chain;
+};
+
+const isUniqueViolationRecord = (record: DatabaseErrorRecord): boolean => {
+	const code = String(record.code ?? record.errno ?? "");
+	const message = record.message?.toLowerCase() ?? "";
+	return (
+		code === "23505" ||
+		code === "1062" ||
+		code === "ER_DUP_ENTRY" ||
+		code === "SQLITE_CONSTRAINT_UNIQUE" ||
+		message.includes("duplicate") ||
+		message.includes("unique constraint")
+	);
+};
+
+export const isUniqueConstraintViolation = (cause: unknown): boolean =>
+	databaseErrorChain(cause).some(isUniqueViolationRecord);
+
+export const violatesConstraint = (
+	cause: unknown,
+	constraint: string,
+): boolean =>
+	databaseErrorChain(cause).some((record) => {
+		if (record.constraint === constraint) return true;
+		const message = record.message ?? "";
+		return (
+			message.includes(`"${constraint}"`) ||
+			message.includes(`'${constraint}'`) ||
+			message.includes(`.${constraint}'`) ||
+			message.includes(`\`${constraint}\``)
+		);
+	});
 
 // STRUCTURAL: a stored body is replayed verbatim and never inspected.
 const parseStoredBody = (body: string | null): unknown => {
