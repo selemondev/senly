@@ -784,6 +784,53 @@ describe("diffSchema", () => {
 			expect(done.upToDate).toBe(true);
 		});
 
+		it("refuses a foreign key, with its emulation triggers, whose name another table holds", () => {
+			const legacy: LiveTable = {
+				...bare("legacy", [col("owner_id", "bigint")]),
+				constraints: [
+					{
+						name: "pets_owner_id_fk",
+						kind: "foreign-key",
+						definition: null,
+						foreignKey: {
+							columns: ["owner_id"],
+							referencedTable: "owners",
+							referencedColumns: ["id"],
+							onDelete: "no_action",
+							onUpdate: "no_action",
+						},
+					},
+				],
+			};
+			const plan = diffSchema({
+				schema: related,
+				live: mysql(
+					ownersLive(),
+					{
+						...petsLive(),
+						constraints: [
+							{
+								name: "PRIMARY",
+								kind: "primary-key",
+								definition: null,
+								foreignKey: null,
+							},
+						],
+						triggers: [],
+					},
+					legacy,
+				),
+				dialect: "mysql",
+			});
+			expect(plan.statements).toEqual([]);
+			expect(plan.refusals).toEqual([
+				{
+					table: "pets",
+					reason: `The foreign key "pets_owner_id_fk" cannot be created: "pets_owner_id_fk" already names a foreign key on "legacy", and MySQL foreign key names are unique per database. Rename the foreign key in the schema, or rename or drop the one in the database.`,
+				},
+			]);
+		});
+
 		it("replaces a foreign key whose action changed under the same name, dropping its emulation trigger", () => {
 			const restricted = buildSchema({
 				tables: { owners, pets: petsWith("restrict") },
