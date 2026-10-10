@@ -27,6 +27,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { violatesConstraint } from "@/core/idempotency";
 import type {
 	UsageRecordCreateRequest,
 	UsageRecordListRequest,
@@ -141,15 +142,8 @@ const emitUsageRecordFailure = (
 	});
 };
 
-const isUsageRecordIdempotencyConflict = (cause: unknown): boolean => {
-	if (!(cause instanceof Error)) {
-		return false;
-	}
-
-	const message = cause.message.toLowerCase();
-
-	return message.includes("usage_records_idempotency_key_idx");
-};
+const isUsageRecordIdempotencyConflict = (cause: unknown): boolean =>
+	violatesConstraint(cause, "usage_records_idempotency_key_idx");
 
 const usageRecordResponseOpenApiSchema: BetterCallOpenAPISchema = {
 	type: "object",
