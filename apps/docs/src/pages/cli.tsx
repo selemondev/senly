@@ -101,7 +101,7 @@ export default async function CliPage() {
 					lede="The agents command writes billing rules for coding agents, and ai hands them a billing task."
 					points={[
 						"Writes rule files for six coding agents.",
-						"Shows the agent's changes as a diff.",
+						"Lists the files the agent changed.",
 						"Runs the doctor checks and a type check afterwards.",
 					]}
 					media={media.agents}
@@ -110,7 +110,7 @@ export default async function CliPage() {
 			</Band>
 			<FeatureSection
 				id="scripts"
-				label="JSON output"
+				label="--json and --yes"
 				title="Scripts and CI"
 				lede="Every command prints JSON with --json and exits with a code for success, failure, usage error or refusal."
 				points={[
