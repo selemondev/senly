@@ -6305,28 +6305,41 @@ export const createInternalAdapter = (
 		payInvoiceIfCurrent: async (
 			invoiceId: string,
 			currentStatuses: InvoiceStatus[],
-			data?: {
+			data: {
+				amount_paid: number;
 				payment_method_id?: string;
+				payment_intent_id?: string;
 				paid_at?: number;
 			},
 		) => {
-			const invoice = await findOne("invoices", [
-				{ field: "id", value: invoiceId },
-			]);
-			if (!invoice) throw new Error(`Invoice ${invoiceId} not found`);
-
-			const result = await update(
+			const invoice = await update(
 				"invoices",
 				[
 					{ field: "id", value: invoiceId },
 					{ field: "status", value: currentStatuses, operator: "in" },
 				],
+				{ updated_at: new Date() },
+			);
+			if (!invoice) return null;
+
+			const amountPaid = Math.min(
+				invoice.total,
+				invoice.amount_paid + data.amount_paid,
+			);
+			const amountDue = invoice.total - amountPaid;
+			const result = await update(
+				"invoices",
+				[{ field: "id", value: invoiceId }],
 				{
-					status: InvoiceStatus.PAID,
-					amount_paid: invoice.total,
-					amount_due: 0,
-					paid_at: data?.paid_at ? new Date(data.paid_at * 1000) : new Date(),
-					payment_method_id: data?.payment_method_id,
+					...(amountDue === 0 && {
+						status: InvoiceStatus.PAID,
+						paid_at: data.paid_at ? new Date(data.paid_at * 1000) : new Date(),
+					}),
+					amount_paid: amountPaid,
+					amount_due: amountDue,
+					payment_method_id: data.payment_method_id,
+					payment_intent_id:
+						data.payment_intent_id ?? invoice.payment_intent_id,
 				},
 			);
 			return result ? buildInvoiceResponseWithLines(result, findMany) : null;

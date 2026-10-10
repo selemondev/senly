@@ -182,9 +182,11 @@ describe(
 						kit.adapter,
 						paymentCapturedPosting({ amount: AMOUNT, sourceId: args.intentId }),
 					);
-					await kit.internalAdapter.payInvoiceIfCurrent(args.invoiceId, [
-						InvoiceStatus.OPEN,
-					]);
+					await kit.internalAdapter.payInvoiceIfCurrent(
+						args.invoiceId,
+						[InvoiceStatus.OPEN],
+						{ amount_paid: AMOUNT },
+					);
 					await kit.internalAdapter.updateProviderEventRecord(
 						providerEvent.id,
 						{
