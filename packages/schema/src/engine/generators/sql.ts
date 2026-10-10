@@ -11,6 +11,7 @@ import type {
 	TableIR,
 } from "../ir.js";
 import { escapeLikeLiteral, parsePortableRegexPattern } from "../patterns.js";
+import { registrySQL } from "../registry.js";
 import {
 	MYSQL_IDENTIFIER_LIMIT,
 	mysqlForeignKeyTriggerName,
@@ -808,6 +809,7 @@ export const generateSQL = (input: GenerateSQLInput): PrintResult => {
 			...tables.flatMap((table) => table.foreignKeys.map((entry) => entry.sql)),
 			// Triggers last: both the child and the referenced table must exist.
 			...tables.flatMap((table) => table.triggers.map((entry) => entry.sql)),
+			...registrySQL(input.dialect, schema.tables),
 		],
 	};
 };
