@@ -5,6 +5,7 @@ import { foreignKey, index, unique } from "@/builder/constraints";
 import { defineTable } from "@/builder/table";
 import { buildSchema } from "@/engine/compiler";
 import { diffSchema } from "@/engine/diff/plan";
+import type { MigrationPlan, PlannedStatement } from "@/engine/diff/plan";
 import { generateSQL, renderTableSQL } from "@/engine/generators/sql";
 import type {
 	LiveColumn,
@@ -15,6 +16,7 @@ import type {
 } from "@/engine/introspect/index";
 import { introspect } from "@/engine/introspect/index";
 import type { TableIR } from "@/engine/ir";
+import { registrySQL } from "@/engine/registry";
 import { mysqlForeignKeyTriggerName } from "@/engine/validators/derived-names";
 
 const Plan = { free: "free", pro: "pro" } as const;
@@ -164,11 +166,15 @@ const bare = (name: string, columns: LiveColumn[]): LiveTable => ({
 	triggers: [],
 });
 
+const appOwned = (tables: LiveTable[]): Record<string, string> =>
+	Object.fromEntries(tables.map((table) => [table.name, "app"]));
+
 const postgres = (...tables: LiveTable[]): LiveSchema => ({
 	dialect: "postgres",
 	schema: "public",
 	tables,
 	enums: [{ name: "plan_enum", labels: ["free", "pro"] }],
+	owners: appOwned(tables),
 });
 
 const mysql = (...tables: LiveTable[]): LiveSchema => ({
@@ -176,7 +182,11 @@ const mysql = (...tables: LiveTable[]): LiveSchema => ({
 	schema: "billing",
 	tables,
 	enums: [],
+	owners: appOwned(tables),
 });
+
+const ddl = (plan: MigrationPlan): PlannedStatement[] =>
+	plan.statements.filter((entry) => entry.kind !== "registry");
 
 interface MysqlCatalogRows {
 	columns: Record<string, unknown>[];
@@ -429,16 +439,20 @@ describe("introspect (MySQL)", () => {
 
 		// How MySQL reports the CHECK the generator writes for these labels.
 		const current = await liveWith("(`kind` in (0x69742773,0x615c62))");
-		expect(
-			diffSchema({ schema: odd, live: current, dialect: "mysql" }),
-		).toEqual({ statements: [], refusals: [], session: [], upToDate: true });
+		const planned = diffSchema({
+			schema: odd,
+			live: current,
+			dialect: "mysql",
+		});
+		expect(planned.refusals).toEqual([]);
+		expect(ddl(planned)).toEqual([]);
 
 		// A quoted `'a\b'` is stored escaped and re-read under NO_BACKSLASH_ESCAPES, so it enforces `a\\b`.
 		const corrupted = await liveWith(
 			"(`kind` in (0x69742773,_utf8mb4\\'a\\\\\\\\b\\'))",
 		);
 		expect(
-			diffSchema({ schema: odd, live: corrupted, dialect: "mysql" }).statements,
+			ddl(diffSchema({ schema: odd, live: corrupted, dialect: "mysql" })),
 		).toEqual([
 			{
 				sql: `alter table \`notes\` drop check \`${check.name}\`;`,
@@ -478,6 +492,64 @@ describe("diffSchema", () => {
 		expect(plan.upToDate).toBe(true);
 	});
 
+	describe("the senly_tables registry", () => {
+		const recorded = (dialect: "postgres" | "mysql"): PlannedStatement[] =>
+			registrySQL(dialect, schema.tables).map((sql) => ({
+				sql,
+				table: "senly_tables",
+				kind: "registry",
+			}));
+
+		it("ends a plan that changes anything by recording every declared table", () => {
+			const plan = diffSchema({
+				schema,
+				live: postgres(
+					withColumn(postgresAccounts(), "email", {
+						type: "character varying(32)",
+					}),
+				),
+				dialect: "postgres",
+			});
+			expect(ddl(plan)).toHaveLength(1);
+			expect(plan.statements.slice(1)).toEqual(recorded("postgres"));
+		});
+
+		it("backfills a database that has no registry yet", () => {
+			const plan = diffSchema({
+				schema,
+				live: { ...mysql(mysqlAccounts()), owners: undefined },
+				dialect: "mysql",
+			});
+			expect(plan.refusals).toEqual([]);
+			expect(plan.statements).toEqual(recorded("mysql"));
+			expect(plan.upToDate).toBe(false);
+		});
+
+		it("rewrites a registry that records a declared table under another owner", () => {
+			const plan = diffSchema({
+				schema,
+				live: {
+					...postgres(postgresAccounts()),
+					owners: { accounts: "plugin:billing" },
+				},
+				dialect: "postgres",
+			});
+			expect(plan.statements).toEqual(recorded("postgres"));
+		});
+
+		it("ignores registry rows for tables the schema no longer declares", () => {
+			const plan = diffSchema({
+				schema,
+				live: {
+					...postgres(postgresAccounts()),
+					owners: { accounts: "app", invoices: "plugin:billing" },
+				},
+				dialect: "postgres",
+			});
+			expect(plan.upToDate).toBe(true);
+		});
+	});
+
 	it("widens a varchar without refusing", () => {
 		const plan = diffSchema({
 			schema,
@@ -489,7 +561,7 @@ describe("diffSchema", () => {
 			dialect: "postgres",
 		});
 		expect(plan.refusals).toEqual([]);
-		expect(plan.statements).toEqual([
+		expect(ddl(plan)).toEqual([
 			{
 				sql: `alter table "accounts" alter column "email" type varchar(64) collate pg_catalog.ucs_basic using "email"::varchar(64);`,
 				table: "accounts",
@@ -506,7 +578,7 @@ describe("diffSchema", () => {
 			}),
 		);
 		const refused = diffSchema({ schema, live, dialect: "postgres" });
-		expect(refused.statements).toEqual([]);
+		expect(ddl(refused)).toEqual([]);
 		expect(refused.upToDate).toBe(false);
 		expect(refused.refusals).toEqual([
 			expect.objectContaining({ table: "accounts", column: "email" }),
@@ -519,7 +591,7 @@ describe("diffSchema", () => {
 			acceptDataLoss: true,
 		});
 		expect(accepted.refusals).toEqual([]);
-		expect(accepted.statements.map((entry) => entry.kind)).toEqual(["alter"]);
+		expect(ddl(accepted).map((entry) => entry.kind)).toEqual(["alter"]);
 	});
 
 	it("drops NOT NULL freely but refuses to add it", () => {
@@ -537,7 +609,7 @@ describe("diffSchema", () => {
 			),
 			dialect: "postgres",
 		});
-		expect(relaxed.statements).toEqual([
+		expect(ddl(relaxed)).toEqual([
 			{
 				sql: `alter table "accounts" alter column "bio" drop not null;`,
 				table: "accounts",
@@ -560,7 +632,7 @@ describe("diffSchema", () => {
 			),
 			dialect: "postgres",
 		});
-		expect(strict.statements).toEqual([]);
+		expect(ddl(strict)).toEqual([]);
 		expect(strict.refusals).toEqual([
 			expect.objectContaining({ table: "accounts", column: "email" }),
 		]);
@@ -572,7 +644,7 @@ describe("diffSchema", () => {
 			dialect: "postgres",
 			acceptDataLoss: true,
 		});
-		expect(forced.statements).toEqual([
+		expect(ddl(forced)).toEqual([
 			{
 				sql: `alter table "accounts" alter column "email" set not null;`,
 				table: "accounts",
@@ -593,7 +665,7 @@ describe("diffSchema", () => {
 			dialect: "mysql",
 			acceptDataLoss: true,
 		});
-		expect(plan.statements).toEqual([
+		expect(ddl(plan)).toEqual([
 			{
 				sql: "alter table `accounts` modify column `email` varchar(64) character set utf8mb4 collate utf8mb4_0900_bin not null;",
 				table: "accounts",
@@ -625,7 +697,7 @@ describe("diffSchema", () => {
 			live: mysql(),
 			dialect: "mysql",
 		});
-		const emulated = empty.statements.find((entry) =>
+		const emulated = ddl(empty).find((entry) =>
 			entry.sql.includes("generated always as"),
 		);
 		expect(emulated).toBeDefined();
@@ -643,11 +715,11 @@ describe("diffSchema", () => {
 			dialect: "mysql",
 		});
 		expect(missingKey.refusals).toEqual([]);
-		expect(missingKey.statements.map((entry) => entry.kind)).toEqual([
+		expect(ddl(missingKey).map((entry) => entry.kind)).toEqual([
 			"add-column",
 			"add-index",
 		]);
-		expect(missingKey.statements[0]?.sql).toBe(emulated?.sql);
+		expect(ddl(missingKey)[0]?.sql).toBe(emulated?.sql);
 	});
 
 	it("creates every MySQL table in generateSQL order, foreign keys and triggers last", () => {
@@ -675,7 +747,7 @@ describe("diffSchema", () => {
 			generated.slice(plan.session.length),
 		);
 		expect(
-			plan.statements.some((entry) => entry.sql.startsWith("create trigger")),
+			ddl(plan).some((entry) => entry.sql.startsWith("create trigger")),
 		).toBe(true);
 	});
 
@@ -706,7 +778,7 @@ describe("diffSchema", () => {
 			},
 			dialect: "postgres",
 		});
-		expect(plan.statements.map((entry) => entry.sql)).toEqual([
+		expect(ddl(plan).map((entry) => entry.sql)).toEqual([
 			expect.stringMatching(/^create table "invoices"/),
 		]);
 
@@ -719,7 +791,7 @@ describe("diffSchema", () => {
 			dialect: "postgres",
 		});
 		expect(
-			orphan.statements.filter((entry) => entry.sql.startsWith("create type")),
+			ddl(orphan).filter((entry) => entry.sql.startsWith("create type")),
 		).toEqual([]);
 	});
 
@@ -768,7 +840,7 @@ describe("diffSchema", () => {
 				dialect: "mysql",
 			});
 			expect(partial.refusals).toEqual([]);
-			expect(partial.statements).toEqual(
+			expect(ddl(partial)).toEqual(
 				[...rendered.foreignKeys, ...rendered.triggers].map((entry) => ({
 					sql: entry.sql,
 					table: "pets",
@@ -822,7 +894,7 @@ describe("diffSchema", () => {
 				),
 				dialect: "mysql",
 			});
-			expect(plan.statements).toEqual([]);
+			expect(ddl(plan)).toEqual([]);
 			expect(plan.refusals).toEqual([
 				{
 					table: "pets",
@@ -849,7 +921,7 @@ describe("diffSchema", () => {
 
 			const plan = diffSchema({ schema: restricted, live, dialect: "mysql" });
 			expect(plan.refusals).toEqual([]);
-			expect(plan.statements).toEqual([
+			expect(ddl(plan)).toEqual([
 				{
 					sql: `drop trigger \`${cascadeTrigger}\`;`,
 					table: "pets",
@@ -914,7 +986,7 @@ describe("diffSchema", () => {
 				dialect: "mysql",
 			});
 			expect(plan.refusals).toEqual([]);
-			expect(plan.statements.map((entry) => [entry.kind, entry.sql])).toEqual([
+			expect(ddl(plan).map((entry) => [entry.kind, entry.sql])).toEqual([
 				[
 					"drop",
 					`drop trigger \`${mysqlForeignKeyTriggerName("pets", "pets_owner_id_fk", "delete")}\`;`,
@@ -941,7 +1013,7 @@ describe("diffSchema", () => {
 					dialect: "mysql",
 					acceptDataLoss,
 				});
-				expect(plan.statements).toEqual([]);
+				expect(ddl(plan)).toEqual([]);
 				expect(plan.refusals).toEqual([
 					{
 						table: "owners",
@@ -968,7 +1040,7 @@ describe("diffSchema", () => {
 				dialect: "mysql",
 			});
 			expect(plan.refusals).toEqual([]);
-			expect(plan.statements).toEqual([
+			expect(ddl(plan)).toEqual([
 				{
 					sql: "alter table `owners` add column `name` varchar(32) character set utf8mb4 collate utf8mb4_0900_bin;",
 					table: "owners",
@@ -1000,7 +1072,7 @@ describe("diffSchema", () => {
 				acceptDataLoss: true,
 			});
 			expect(plan.refusals).toEqual([]);
-			expect(plan.statements).toEqual([
+			expect(ddl(plan)).toEqual([
 				{
 					sql: "alter table `owners` drop column `order`;",
 					table: "owners",
@@ -1021,7 +1093,7 @@ describe("diffSchema", () => {
 				dialect: "mysql",
 			});
 			expect(plan.refusals).toEqual([]);
-			expect(plan.statements).toEqual([
+			expect(ddl(plan)).toEqual([
 				{
 					sql: "alter table `accounts` modify column `logins` integer not null default 0;",
 					table: "accounts",
@@ -1085,7 +1157,7 @@ describe("diffSchema", () => {
 					dialect: "mysql",
 				});
 				expect(plan.refusals).toEqual([]);
-				expect(plan.statements).toEqual([
+				expect(ddl(plan)).toEqual([
 					dropCheck,
 					{
 						sql: "alter table `subscriptions` modify column `status` enum('active', 'canceled', 'paused') not null;",
@@ -1104,7 +1176,7 @@ describe("diffSchema", () => {
 					dialect: "mysql",
 				});
 				expect(plan.refusals).toEqual([]);
-				expect(plan.statements).toEqual([dropCheck, addCheck]);
+				expect(ddl(plan)).toEqual([dropCheck, addCheck]);
 
 				const current = diffSchema({
 					schema: subscriptions,
@@ -1130,7 +1202,7 @@ describe("diffSchema", () => {
 					),
 					dialect: "mysql",
 				});
-				expect(plan.statements).toEqual([]);
+				expect(ddl(plan)).toEqual([]);
 				expect(plan.refusals).toEqual([
 					expect.objectContaining({ table: "subscriptions", column: "status" }),
 				]);
@@ -1162,7 +1234,7 @@ describe("diffSchema", () => {
 				dialect: "mysql",
 			});
 			expect(plan.refusals).toEqual([]);
-			expect(plan.statements).toEqual([
+			expect(ddl(plan)).toEqual([
 				{
 					sql: "create unique index `owner_id` on `pets` (`owner_id`);",
 					table: "pets",
@@ -1205,7 +1277,7 @@ describe("diffSchema", () => {
 			});
 			expect(plan.refusals).toEqual([]);
 			// MySQL commits each DDL statement, so a failed build must leave the old key in place.
-			expect(plan.statements).toEqual([
+			expect(ddl(plan)).toEqual([
 				{
 					sql: "create unique index `senly_new_accounts_email_unique` on `accounts` (`email`);",
 					table: "accounts",
@@ -1236,7 +1308,7 @@ describe("diffSchema", () => {
 			);
 			const plan = diffSchema({ schema, live, dialect: "postgres" });
 			expect(plan.refusals).toEqual([]);
-			expect(plan.statements).toEqual([
+			expect(ddl(plan)).toEqual([
 				{
 					sql: `alter table "accounts" alter column "bio" drop default;`,
 					table: "accounts",
@@ -1258,7 +1330,7 @@ describe("diffSchema", () => {
 			);
 			const plan = diffSchema({ schema, live, dialect: "postgres" });
 			expect(plan.upToDate).toBe(false);
-			expect(plan.statements).toEqual([]);
+			expect(ddl(plan)).toEqual([]);
 			expect(plan.refusals).toEqual([
 				expect.objectContaining({ table: "accounts", column: "birthday" }),
 			]);
@@ -1282,7 +1354,7 @@ describe("diffSchema", () => {
 				],
 			});
 			const refused = diffSchema({ schema, live, dialect: "postgres" });
-			expect(refused.statements).toEqual([]);
+			expect(ddl(refused)).toEqual([]);
 			expect(refused.refusals).toEqual([
 				expect.objectContaining({ table: "accounts" }),
 			]);
@@ -1294,7 +1366,7 @@ describe("diffSchema", () => {
 				acceptDataLoss: true,
 			});
 			expect(accepted.refusals).toEqual([]);
-			expect(accepted.statements).toEqual([
+			expect(ddl(accepted)).toEqual([
 				{
 					sql: `drop index "accounts_email_unique";`,
 					table: "accounts",
@@ -1317,7 +1389,7 @@ describe("diffSchema", () => {
 				},
 				dialect: "postgres",
 			});
-			expect(appended.statements).toEqual([
+			expect(ddl(appended)).toEqual([
 				{
 					sql: `alter type "plan_enum" add value 'pro' after 'free';`,
 					table: "accounts",
@@ -1334,7 +1406,7 @@ describe("diffSchema", () => {
 				dialect: "postgres",
 				acceptDataLoss: true,
 			});
-			expect(removed.statements).toEqual([]);
+			expect(ddl(removed)).toEqual([]);
 			expect(removed.refusals).toEqual([
 				{ table: "accounts", reason: expect.stringContaining("trial") },
 			]);

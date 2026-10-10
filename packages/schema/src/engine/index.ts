@@ -50,6 +50,7 @@ export type {
 } from "./introspect/index.js";
 export { introspect } from "./introspect/index.js";
 export * from "./ir.js";
+export { ownerKey, REGISTRY_TABLE, registrySQL } from "./registry.js";
 export { sameColumn, sameTable } from "./validators/equivalence.js";
 export {
 	IDENTIFIER_MAX_LENGTH,
