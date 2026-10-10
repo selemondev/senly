@@ -6,6 +6,8 @@ import {
 	introspect,
 	type MigrationPlan,
 	type MigrationRefusal,
+	type PlannedStatement,
+	REGISTRY_TABLE,
 } from "@senly/schema/engine";
 
 import { discoverConfig, type LoadedConfig } from "../core/config";
@@ -37,34 +39,43 @@ export interface MigrationContext {
 const describeRefusal = (refusal: MigrationRefusal): string =>
 	`${refusal.column ? `${refusal.table}.${refusal.column}` : refusal.table}: ${refusal.reason}`;
 
+const onTables = (plan: MigrationPlan): PlannedStatement[] =>
+	plan.statements.filter((statement) => statement.kind !== "registry");
+
+export const countChanges = (plan: MigrationPlan): number => {
+	const changes = onTables(plan).length;
+	return changes === plan.statements.length ? changes : changes + 1;
+};
+
+const headline = (plan: MigrationPlan): string => {
+	const changes = countChanges(plan);
+	const tables = new Set(onTables(plan).map((statement) => statement.table))
+		.size;
+	return `${changes} ${changes === 1 ? "change" : "changes"}${tables > 0 ? ` across ${tables} ${tables === 1 ? "table" : "tables"}` : ""}`;
+};
+
 /** Prints the statements grouped by table, in the order each table first appears in the plan. */
 export const renderPlan = (output: Output, plan: MigrationPlan): void => {
 	const groups = new Map<string, string[]>();
-	for (const statement of plan.statements) {
+	for (const statement of onTables(plan)) {
 		const sql = statement.sql.split("\n").map((line) => `  ${line}`);
 		groups.set(statement.table, [
 			...(groups.get(statement.table) ?? []),
 			...sql,
 		]);
 	}
-	const changes = plan.statements.length;
-	output.step(
-		`${changes} ${changes === 1 ? "change" : "changes"} across ${groups.size} ${groups.size === 1 ? "table" : "tables"}`,
-	);
+	output.step(headline(plan));
 	for (const [table, lines] of groups) {
 		output.info(table || "shared types");
 		for (const line of lines) output.info(line);
 	}
+	if (onTables(plan).length < plan.statements.length)
+		output.info(`Record Senly's tables in ${REGISTRY_TABLE}`);
 };
 
 /** One line for the whole plan, plus one per refused change; for flows that don't show the SQL. */
 export const summarizePlan = (output: Output, plan: MigrationPlan): void => {
-	const changes = plan.statements.length;
-	const tables = new Set(plan.statements.map((statement) => statement.table))
-		.size;
-	output.step(
-		`${changes} ${changes === 1 ? "change" : "changes"} across ${tables} ${tables === 1 ? "table" : "tables"}`,
-	);
+	output.step(headline(plan));
 	for (const refusal of plan.refusals) output.info(describeRefusal(refusal));
 };
 
