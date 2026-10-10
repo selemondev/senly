@@ -33,8 +33,8 @@ export default async function SchemaPage() {
 					title="Two databases"
 					lede="One schema file generates the tables, enums and triggers for PostgreSQL and MySQL."
 					points={[
-						"Creates enum types on PostgreSQL and enum columns on MySQL.",
-						"Locks immutable tables and frozen rows with triggers on both databases.",
+						"Creates native enums on PostgreSQL and MySQL.",
+						"Locks immutable tables and frozen rows on both databases.",
 						"Rejects tables that would behave differently on each database.",
 					]}
 					media={media.databases}
@@ -48,11 +48,11 @@ export default async function SchemaPage() {
 				id="migrations"
 				label="Migrate"
 				title="Safe migrations"
-				lede="The migrate command lists every planned statement and holds back changes that lose data."
+				lede="The migrate command lists every planned statement and refuses changes that lose data."
 				points={[
-					"Groups the planned statements by table.",
-					"Holds back dropped columns, lossy type changes and newly required columns.",
-					"Applies held-back changes only with --accept-data-loss.",
+					"Refuses dropped columns and lossy type changes.",
+					"Applies those changes only with --accept-data-loss.",
+					"Refuses new required columns until changed by hand.",
 				]}
 				media={media.migrations}
 				link={{
@@ -68,7 +68,7 @@ export default async function SchemaPage() {
 					title="Live database diff"
 					lede="Migrate reads the tables, columns, indexes and enums of an existing database and plans only the difference."
 					points={[
-						"Reads databases through a pg pool, a mysql2 pool or Kysely.",
+						"Works with pg, mysql2 and Kysely.",
 						"Reports a database that already matches the schema.",
 						"Writes the same plan to a SQL file with generate.",
 					]}
@@ -100,8 +100,8 @@ export default async function SchemaPage() {
 					lede="Every table infers a select row type and an insert row type from its columns."
 					points={[
 						"Maps each column to its TypeScript type, null included.",
-						"Makes nullable, defaulted and generated columns optional on insert.",
-						"Types enum columns as their values and JSON columns as their declared shape.",
+						"Lets inserts omit nullable, defaulted and generated columns.",
+						"Types enums as their values and JSON as its declared shape.",
 					]}
 					media={media.typedQueries}
 				/>
