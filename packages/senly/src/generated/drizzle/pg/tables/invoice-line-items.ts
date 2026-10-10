@@ -82,6 +82,6 @@ export const invoiceLineItemSchema: any = pgTable(
 			table.subscriptionItemId,
 		),
 		index("invoice_line_items_price_idx").on(table.priceId),
-		check("invoice_line_items_quantity_check", sql.raw('"quantity" > 0')),
+		check("invoice_line_items_quantity_check", sql.raw('"quantity" >= 0')),
 	],
 );

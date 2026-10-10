@@ -86,6 +86,15 @@ export const priceCreateSchema = z
 			message:
 				"unit_amount not allowed for TIERED/VOLUME models (use price tiers)",
 		},
+	)
+	.refine(
+		(data) =>
+			data.pricing_model !== Model.PACKAGE ||
+			data.transform_quantity !== undefined,
+		{
+			message:
+				"transform_quantity.divide_by (the package size) required for PACKAGE prices",
+		},
 	);
 
 export const priceRetrieveSchema = z.object({
