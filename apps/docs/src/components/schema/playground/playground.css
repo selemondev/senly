@@ -1,0 +1,59 @@
+/* The playground's code surfaces: the editor, its static snapshot and the SQL output share one
+   metric (font, line height, gutter) with the site's code windows, in github-light colours. */
+.schema-playground__code pre {
+	margin: 0;
+	padding: 1rem 0;
+	font-family: var(--font-mono);
+	font-size: 0.8125rem;
+	line-height: 1.7;
+	tab-size: 4;
+	color: #24292e;
+}
+
+.schema-playground__code code {
+	display: grid;
+	min-width: max-content;
+	counter-reset: line;
+}
+
+.schema-playground__code .line {
+	padding-right: 1.25rem;
+}
+
+.schema-playground__code .line::before {
+	counter-increment: line;
+	content: counter(line);
+	display: inline-block;
+	width: 3rem;
+	padding-right: 1.25rem;
+	text-align: right;
+	color: var(--color-fd-muted-foreground);
+	user-select: none;
+}
+
+/* github-light token colours for TypeScript (code-theme.ts). */
+.schema-playground .tok-keyword {
+	color: #d73a49;
+}
+.schema-playground .tok-string {
+	color: #032f62;
+}
+.schema-playground .tok-comment {
+	color: #6a737d;
+}
+.schema-playground .tok-entity {
+	color: #6f42c1;
+}
+.schema-playground .tok-constant {
+	color: #005cc5;
+}
+
+.schema-playground .schema-playground__error-line {
+	background-color: var(--senly-color-destructive-subtle);
+}
+
+/* One colour from the first frame, inside the pane's edges. */
+.schema-playground__editor:has(.cm-focused) {
+	outline: 2px solid var(--color-fd-ring);
+	outline-offset: -2px;
+}
