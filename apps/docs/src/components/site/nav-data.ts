@@ -56,7 +56,7 @@ export const NAV_MENUS: NavMenuData[] = [
 				id: "cli",
 				text: "CLI",
 				description: "Setup, migrations, checks and payment logs",
-				url: "/#cli",
+				url: "/cli",
 			},
 			{
 				id: "plugins",
