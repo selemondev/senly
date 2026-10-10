@@ -13,7 +13,7 @@ import {
 	writeFile,
 } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, createServer as createTcpServer } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
@@ -72,6 +72,8 @@ const APP = "ai-token-aggregator";
 const PHONE = "0712345678";
 const TUNNEL_HOST = "billing-dev.example.com";
 const RUN_TIMEOUT_MS = 60_000;
+/** Where doctor and `listen --json` look for the app; nothing may listen there, so both fail to connect. */
+const CLOSED_PORT = 3939;
 
 /** The worktree root: the nearest folder above the working directory that holds the CLI's source. */
 function repoRoot(): string {
@@ -196,16 +198,21 @@ async function exec(
 	}
 }
 
-/** Runs `npx @senly/cli <args>` as the built CLI under Node, in the scratch app. */
+/** Runs `npx @senly/cli <args>` as the built CLI under Node, in the scratch app unless `cwd` names another. */
 function cli(
 	scratch: Scratch,
 	args: string[],
-	opts: { pgdata?: string; env?: NodeJS.ProcessEnv; json?: boolean } = {},
+	opts: {
+		pgdata?: string;
+		env?: NodeJS.ProcessEnv;
+		json?: boolean;
+		cwd?: string;
+	} = {},
 ): Promise<Run> {
 	const env: NodeJS.ProcessEnv = { ...scratch.env, ...opts.env };
 	if (opts.pgdata !== undefined) env.CAPTURE_PGDATA = opts.pgdata;
 	return exec("node", [scratch.cli, ...args], {
-		cwd: scratch.app,
+		cwd: opts.cwd ?? scratch.app,
 		env,
 		log: join(scratch.logs, `${scratch.next++}.log`),
 		merge: opts.json !== true,
@@ -453,6 +460,34 @@ async function startStandInApp(): Promise<{ url: string; server: Server }> {
 	return { url: `http://127.0.0.1:${port}`, server };
 }
 
+/** Binds `port` on every local address and closes it again; resolves the port it got, or undefined when it's taken. */
+function claimAndRelease(port: number): Promise<number | undefined> {
+	return new Promise((done) => {
+		const probe = createTcpServer();
+		probe.once("error", () => done(undefined));
+		probe.listen(port, () => {
+			// SAFETY: a server listening on a TCP port reports an AddressInfo, never a pipe path or null.
+			const { port: bound } = probe.address() as AddressInfo;
+			probe.close(() => done(bound));
+		});
+	});
+}
+
+/**
+ * The app URL doctor and `listen --json` get instead of the .env's localhost:3000, so a server on this machine's port
+ * 3000 can't answer them. CLOSED_PORT keeps the page the same from build to build; when something holds it, any
+ * port the system hands out and takes back does the same job.
+ */
+async function closedAppUrl(): Promise<string> {
+	const port =
+		(await claimAndRelease(CLOSED_PORT)) ?? (await claimAndRelease(0));
+	if (port === undefined)
+		throw new Error(
+			`captureCli: couldn't find a free local port for the unreachable app URL (tried ${CLOSED_PORT}, then any)`,
+		);
+	return `http://localhost:${port}`;
+}
+
 /** Runs `listen` until it has printed every event the stand-in app streams, then stops it with Ctrl+C. */
 async function listen(scratch: Scratch, appUrl: string): Promise<Run> {
 	const child = spawn("node", [scratch.cli, "listen"], {
@@ -488,7 +523,7 @@ async function listen(scratch: Scratch, appUrl: string): Promise<Run> {
  * The checks are the captured doctor run's lines in its order; the two it failed or warned on show their pass messages
  * from packages/cli/src/commands/doctor.ts:184 and :343 instead, and their fix lines go.
  */
-function composeAi(doctor: Transcript): Transcript {
+function composeAi(doctor: Transcript, appUrl: string): Transcript {
 	const agent = "Claude Code"; // AGENT_LABELS.claude, packages/cli/src/commands/agents/targets.ts:22
 	const changes = [
 		" src/billing.ts | 14 ++++++++++++++",
@@ -511,7 +546,7 @@ function composeAi(doctor: Transcript): Transcript {
 				title === "Provider keys"
 					? "Provider keys are set"
 					: title === "Routes"
-						? "Mounted at http://localhost:3000/api/billing"
+						? `Mounted at ${appUrl}/api/billing`
 						: undefined;
 			if (message === undefined)
 				throw new Error(`captureCli: no passing ${title} check to show`);
@@ -604,6 +639,9 @@ async function capture(): Promise<CliCaptures> {
 			await mkdir(dirname(join(scratch.app, path)), { recursive: true });
 			await writeFile(join(scratch.app, path), content);
 		}
+		// A copy without init's agent files, so `agents --json` writes, and lists, a rule file for every agent it names.
+		const fresh = join(root, "fresh", APP);
+		await cp(scratch.app, fresh, { recursive: true });
 		const init = expectExit(
 			await cli(scratch, [
 				"init",
@@ -639,17 +677,27 @@ async function capture(): Promise<CliCaptures> {
 
 		const db = (name: string) => join(root, "db", name);
 		await mkdir(join(root, "db"));
+		const unreachableUrl = await closedAppUrl();
 		// The first migration creates every table (429 changes, far too long to replay), so it only builds the database the
 		// shown runs start from.
-		const [setup, agents, trigger, listened, unreachable] = await Promise.all([
-			cli(scratch, ["migrate", "--yes"], { pgdata: db("main") }),
-			cli(scratch, ["agents", "--agent", "claude,codex", "--yes"]),
-			cli(scratch, ["trigger", "payment.succeeded", "--phone", PHONE], {
-				env: { SENLY_URL: server.url },
-			}),
-			listen(scratch, server.url),
-			cli(scratch, ["listen", "--json"], { json: true }),
-		]);
+		const [setup, agents, trigger, listened, unreachable, agentsJson] =
+			await Promise.all([
+				cli(scratch, ["migrate", "--yes"], { pgdata: db("main") }),
+				cli(scratch, ["agents", "--agent", "claude,codex", "--yes"]),
+				cli(scratch, ["trigger", "payment.succeeded", "--phone", PHONE], {
+					env: { SENLY_URL: server.url },
+				}),
+				listen(scratch, server.url),
+				cli(scratch, ["listen", "--json"], {
+					json: true,
+					env: { SENLY_URL: unreachableUrl },
+				}),
+				cli(
+					scratch,
+					["agents", "--agent", "claude,codex,cursor", "--yes", "--json"],
+					{ json: true, cwd: fresh },
+				),
+			]);
 		expectExit(setup, EXIT.ok, "migrate --yes (setup)");
 
 		// One database per run that changes or opens it, copied from the migrated one.
@@ -681,24 +729,18 @@ async function capture(): Promise<CliCaptures> {
 			generate,
 			loss,
 			clash,
-			agentsJson,
 			confirmJson,
 			lossJson,
 		] = await Promise.all([
-			cli(scratch, ["doctor"], { pgdata: db("main") }),
+			cli(scratch, ["doctor"], {
+				pgdata: db("main"),
+				env: { SENLY_URL: unreachableUrl },
+			}),
 			cli(scratch, ["migrate", "--dry-run"], { pgdata: db("behind-preview") }),
 			cli(scratch, ["migrate", "--yes"], { pgdata: db("behind-apply") }),
 			cli(scratch, ["generate", "--yes"], { pgdata: db("behind") }),
 			cli(scratch, ["migrate", "--yes"], { pgdata: db("loss") }),
 			cli(scratch, ["migrate", "--yes"], { pgdata: db("clash") }),
-			// After the shown agents run, so the two never write senly.json at once.
-			cli(
-				scratch,
-				["agents", "--agent", "claude,codex,cursor", "--yes", "--json"],
-				{
-					json: true,
-				},
-			),
 			cli(scratch, ["migrate", "--json"], {
 				pgdata: db("behind-confirm"),
 				json: true,
@@ -732,7 +774,7 @@ async function capture(): Promise<CliCaptures> {
 			),
 			listen: captured("listen", listened, EXIT.ok),
 			agents: captured("agents --agent claude,codex --yes", agents, EXIT.ok),
-			ai: composeAi(doctorTranscript),
+			ai: composeAi(doctorTranscript, unreachableUrl),
 			json: [
 				jsonRun(
 					"agents --agent claude,codex,cursor --yes --json",
