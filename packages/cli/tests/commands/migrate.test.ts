@@ -218,6 +218,26 @@ describe("migrate", () => {
 		);
 	}, 60_000);
 
+	it("blocks a table that looks like a rename of one the schema no longer has, even with --accept-data-loss", async () => {
+		expect(await run("migrate", "--yes")).toBe(0);
+		await withDb((db) =>
+			db.exec(
+				`alter table "customers" rename to "clients"; alter index "customers_pkey" rename to "clients_pkey"; alter index "customers_email_unique" rename to "clients_email_unique";`,
+			),
+		);
+		const why = `customers: "clients" in the database has the same columns as "customers", which this migration would create empty, so this looks like a rename. Rename the table by hand with ALTER TABLE "clients" RENAME TO "customers"; or, if nothing uses "clients", drop it by hand.`;
+
+		for (const flags of [[], ["--accept-data-loss"]]) {
+			expect(await run("migrate", "--yes", "--json", ...flags)).toBe(3);
+			const { error } = json();
+			expect(error?.code).toBe("MIGRATION_BLOCKED");
+			expect(error?.why).toBe(why);
+		}
+		expect(await run("migrate", "--yes")).toBe(3);
+		expect(stdout.join("")).toContain(why);
+		expect(await tables()).toEqual(["clients", "ledger_entries"]);
+	}, 60_000);
+
 	it("prints Better Auth's own migrate command when the plugin is configured", async () => {
 		vi.stubEnv("SENLY_FIXTURE_BETTER_AUTH", "1");
 		expect(await run("migrate", "--dry-run")).toBe(0);
