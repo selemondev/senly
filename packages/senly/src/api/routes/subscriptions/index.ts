@@ -471,76 +471,6 @@ const startSubscriptionProrationAutoCharge = async (
 	});
 };
 
-const calculateSubscriptionProrationCredit = (
-	subscription: SubscriptionResponse,
-	nowMs: number,
-): number => {
-	// A trial or incomplete first period was never paid, so there is nothing to credit.
-	if (
-		subscription.status === SubscriptionStatus.TRIALING ||
-		subscription.status === SubscriptionStatus.INCOMPLETE
-	) {
-		return 0;
-	}
-
-	const subtotal = subscription.items.reduce((sum, item) => {
-		return sum + (item.price.unit_amount ?? 0) * item.quantity;
-	}, 0);
-
-	const currentPeriodStart = (subscription.current_period_start ?? 0) * 1000;
-	const currentPeriodEnd = (subscription.current_period_end ?? 0) * 1000;
-
-	if (currentPeriodEnd <= currentPeriodStart) {
-		return 0;
-	}
-
-	const remainingRatio = Math.max(
-		0,
-		Math.min(
-			1,
-			(currentPeriodEnd - nowMs) / (currentPeriodEnd - currentPeriodStart),
-		),
-	);
-
-	return Math.round(subtotal * remainingRatio);
-};
-
-const ensureCancellationProrationCreditSupported = async (
-	ctx: SubscriptionRouteContext,
-	subscription: SubscriptionResponse,
-	options: {
-		cancelAtPeriodEnd?: boolean;
-		prorate?: boolean;
-	},
-) => {
-	if (options.cancelAtPeriodEnd !== false || options.prorate !== true) {
-		return;
-	}
-
-	const requestedCredit = calculateSubscriptionProrationCredit(
-		subscription,
-		Date.now(),
-	);
-
-	if (requestedCredit <= 0) {
-		return;
-	}
-
-	const pendingInvoice = await getLatestPendingSubscriptionInvoice(
-		ctx,
-		subscription.id,
-	);
-	const availableCreditSink = pendingInvoice?.amount_due ?? 0;
-
-	if (requestedCredit > availableCreditSink) {
-		throw new ApiError(
-			"Immediate cancellation proration is only supported when the latest unpaid invoice can absorb the full credit.",
-			"PRORATION_CREDIT_NOT_SUPPORTED",
-			400,
-		);
-	}
-};
-
 const subscriptionExample = {
 	id: "sub_01923f3a-7c2e-7000-8000-000000000030",
 	object: "subscription",
@@ -1792,11 +1722,6 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 						400,
 					);
 				}
-
-				await ensureCancellationProrationCreditSupported(ctx, existing, {
-					cancelAtPeriodEnd: cancel_at_period_end,
-					prorate,
-				});
 
 				// The credit belongs to this response, not to the subscription the event and audit describe.
 				let prorationCredit: SubscriptionProrationCredit | null = null;
