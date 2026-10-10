@@ -197,7 +197,9 @@ describe.skipIf(skip !== null)(
 			expect(after.periodStart).toBe(periodEnd.getTime());
 			expect(after.invoices).toBe(before.invoices);
 			expect(after.scheduledPeriodEnds).toEqual([
-				after.periodEnd!.toISOString(),
+				new Date(
+					Math.floor(after.periodEnd!.getTime() / 1000) * 1000,
+				).toISOString(),
 			]);
 		});
 
