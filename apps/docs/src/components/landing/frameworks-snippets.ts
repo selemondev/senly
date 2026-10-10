@@ -250,7 +250,6 @@ import { billing } from "./billing";
 
 const app = express();
 
-// Keep the billing route above express.json().
 app.all("/api/billing/*splat", getRequestListener(billing.handler));
 app.use(express.json());
 
