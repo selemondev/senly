@@ -24,11 +24,11 @@ export async function SchemaClosing() {
 						id="get-started-title"
 						className="font-display text-4xl leading-[1.05] font-semibold tracking-[-0.03em] text-balance text-fd-foreground sm:text-5xl lg:text-6xl"
 					>
-						Schema in one package
+						Schema setup
 					</h2>
 					<p className="max-w-[36rem] text-base leading-relaxed text-balance text-fd-muted-foreground md:text-lg">
-						The package defines the tables, and the CLI migrates PostgreSQL or
-						MySQL to match.
+						@senly/schema defines the tables, and @senly/cli migrates PostgreSQL
+						or MySQL to match.
 					</p>
 				</div>
 				<div className="flex flex-wrap items-center justify-center gap-3">
