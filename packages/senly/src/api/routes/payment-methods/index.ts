@@ -34,6 +34,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { violatesConstraint } from "@/core/idempotency";
 import type {
 	PaymentMethodAttachRequest,
 	PaymentMethodCreateRequest,
@@ -199,16 +200,14 @@ const getPaymentMethodErrorMeta = (cause: unknown): SenlyErrorEventMeta => {
 
 // A concurrent request can slip past the SELECT pre-check, so its unique violation maps to the same 4xx.
 const mapPaymentMethodUniqueViolation = (cause: unknown): ApiError | null => {
-	if (!(cause instanceof Error)) return null;
-	const message = cause.message;
-	if (message.includes("payment_method_customer_phone_idx")) {
+	if (violatesConstraint(cause, "payment_method_customer_phone_idx")) {
 		return new ApiError(
 			"A payment method with this phone number already exists for this customer",
 			"PAYMENT_METHOD_ALREADY_EXISTS",
 			400,
 		);
 	}
-	if (message.includes("payment_method_single_default_idx")) {
+	if (violatesConstraint(cause, "payment_method_single_default_idx")) {
 		return new ApiError(
 			"This customer already has a default payment method",
 			"PAYMENT_METHOD_DEFAULT_CONFLICT",

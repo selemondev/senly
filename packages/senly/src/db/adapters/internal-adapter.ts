@@ -5394,41 +5394,39 @@ export const createInternalAdapter = (
 					});
 				}
 
-				const invoiceTimestamps = createTimestampPair();
-				let invoice: DbInvoice;
-				try {
-					invoice = await create("invoices", {
-						number: generateInvoiceNumber(),
-						customer_id: subscription.customer_id,
-						subscription_id: subscriptionId,
-						payment_method_id: subscription.payment_method_id,
-						status: InvoiceStatus.DRAFT,
-						subtotal: 0,
-						tax: 0,
-						discount: 0,
-						total: 0,
-						amount_paid: 0,
-						amount_due: 0,
-						period_start: subscription.current_period_start,
-						period_end: subscription.current_period_end,
-						collection_method:
-							subscription.collection_method ?? "CHARGE_AUTOMATICALLY",
-						auto_advance: true,
-						customer_name:
-							`${customer.first_name} ${customer.last_name ?? ""}`.trim(),
-						customer_email: customer.email,
-						customer_phone: customer.phone_number,
-						...invoiceTimestamps,
-					});
-				} catch (error) {
-					if (
-						error instanceof Error &&
-						error.message.includes("invoices_subscription_period_idx")
-					) {
-						return null;
-					}
-					throw error;
+				const periodInvoice = await findOne("invoices", [
+					{ field: "subscription_id", value: subscriptionId },
+					{ field: "period_start", value: subscription.current_period_start },
+					{ field: "status", value: InvoiceStatus.VOID, operator: "ne" },
+				]);
+				if (periodInvoice) {
+					return null;
 				}
+
+				const invoiceTimestamps = createTimestampPair();
+				let invoice: DbInvoice = await create("invoices", {
+					number: generateInvoiceNumber(),
+					customer_id: subscription.customer_id,
+					subscription_id: subscriptionId,
+					payment_method_id: subscription.payment_method_id,
+					status: InvoiceStatus.DRAFT,
+					subtotal: 0,
+					tax: 0,
+					discount: 0,
+					total: 0,
+					amount_paid: 0,
+					amount_due: 0,
+					period_start: subscription.current_period_start,
+					period_end: subscription.current_period_end,
+					collection_method:
+						subscription.collection_method ?? "CHARGE_AUTOMATICALLY",
+					auto_advance: true,
+					customer_name:
+						`${customer.first_name} ${customer.last_name ?? ""}`.trim(),
+					customer_email: customer.email,
+					customer_phone: customer.phone_number,
+					...invoiceTimestamps,
+				});
 
 				for (const line of lineItemsData) {
 					if (
