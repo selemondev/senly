@@ -36,7 +36,6 @@ export type EmailAdapterFactory<
 	TAdapter extends EmailAdapter = EmailAdapter,
 > = (options: TOptions) => TAdapter;
 
-/** Preserves the concrete type of an email adapter declaration. */
 export const defineEmailAdapter = <TAdapter extends EmailAdapter<unknown>>(
 	adapter: TAdapter,
 ): TAdapter => adapter;

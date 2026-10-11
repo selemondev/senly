@@ -19,7 +19,6 @@ const SendGridMailService = sendgrid.constructor as new () => SendGridClient;
 
 export interface SendGridAdapterOptions extends EmailAdapterOptions {
 	apiKey: string;
-	/** Defaults to a new MailService instance. */
 	client?: SendGridClient;
 }
 

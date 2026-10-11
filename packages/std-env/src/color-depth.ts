@@ -55,7 +55,6 @@ const TERM_ENVS_REG_EXP = [
 	/^vt220/,
 ];
 
-/** Returns the detected terminal color depth in bits: 1, 4, 8, or 24. */
 export const getColorDepth = (): number => {
 	const forceColor = getEnvVar("FORCE_COLOR");
 	if (forceColor !== undefined) {
