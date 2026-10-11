@@ -5,15 +5,14 @@ import {
 } from "@senly/shared";
 
 import type { PaymentIntentResponse } from "@/core/schemas";
-import type { InternalAdapter } from "@/core/types/context";
 
 import type {
 	NormalizedTransactionState,
 	PaymentProvider,
 } from "./provider-registry";
 
-// A confirmed payment goes through the same idempotent path as a real callback so both dedupe on the
-// same keys; only a definitive failure is applied inline, as a no-money CAS to FAILED.
+// Both outcomes go through the same idempotent path as a real callback, so they dedupe on the same keys
+// and a failure records the invoice payment failure like a callback would.
 
 const NON_TERMINAL_STATUSES: readonly PaymentIntentStatus[] = [
 	PaymentIntentStatus.REQUIRES_CONFIRMATION,
@@ -68,18 +67,19 @@ export const classifyRecovery = (
 
 export interface SweepIntentDeps {
 	provider: PaymentProvider;
-	internalAdapter: Pick<InternalAdapter, "updatePaymentIntentStatusIfCurrent">;
-	/** Routes a confirmed payment through the idempotent callback path; omitted in unit tests. */
-	onConfirmed?: (args: {
+	onConfirmed: (args: {
 		intent: Pick<PaymentIntentResponse, "id">;
 		state: NormalizedTransactionState;
 	}) => Promise<void>;
-	now?: () => Date;
+	onFailed: (args: {
+		intent: Pick<PaymentIntentResponse, "id">;
+		state: NormalizedTransactionState;
+	}) => Promise<void>;
 }
 
 export type SweepOutcome =
 	| { polled: false; reason: "unsupported" | "no_reference" }
-	| { polled: true; action: RecoveryDecision["action"]; transitioned: boolean };
+	| { polled: true; action: RecoveryDecision["action"] };
 
 /** Safe to re-run and to race a late callback, because every transition is a compare-and-set. */
 export const sweepIntent = async (
@@ -99,33 +99,12 @@ export const sweepIntent = async (
 	const decision = classifyRecovery(state);
 
 	if (decision.action === "recover_success") {
-		// The sweep never writes money state directly.
-		await deps.onConfirmed?.({ intent: { id: intent.id }, state });
-		return { polled: true, action: "recover_success", transitioned: false };
+		await deps.onConfirmed({ intent: { id: intent.id }, state });
+	} else if (decision.action === "mark_failed") {
+		await deps.onFailed({ intent: { id: intent.id }, state });
 	}
 
-	if (decision.action === "mark_failed") {
-		const updated =
-			await deps.internalAdapter.updatePaymentIntentStatusIfCurrent(
-				intent.id,
-				[...NON_TERMINAL_STATUSES],
-				{
-					status: PaymentIntentStatus.FAILED,
-					last_error: {
-						code: "PROVIDER_STATUS_FAILED",
-						message: "Provider status query returned a failed/reversed state.",
-						timestamp: (deps.now?.() ?? new Date()).toISOString(),
-					},
-				},
-			);
-		return {
-			polled: true,
-			action: "mark_failed",
-			transitioned: Boolean(updated),
-		};
-	}
-
-	return { polled: true, action: "none", transitioned: false };
+	return { polled: true, action: decision.action };
 };
 
 export interface StaleRefundCandidate {
