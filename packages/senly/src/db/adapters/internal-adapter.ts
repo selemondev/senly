@@ -2381,6 +2381,23 @@ export const createInternalAdapter = (
 	// findMany caps unbounded reads at 100 rows, so line sums walk in batches.
 	const INVOICE_LINE_BATCH = 100;
 
+	const findCheckoutLineItems = async (sessionIds: string[]) => {
+		const items: DbCheckoutSessionLineItem[] = [];
+		for (let offset = 0; ; offset += INVOICE_LINE_BATCH) {
+			const batch = await findMany(
+				"checkout_session_line_items",
+				[{ field: "session_id", operator: "in", value: sessionIds }],
+				{
+					limit: INVOICE_LINE_BATCH,
+					offset,
+					sortBy: { field: "id", direction: "asc" },
+				},
+			);
+			items.push(...batch);
+			if (batch.length < INVOICE_LINE_BATCH) return items;
+		}
+	};
+
 	const allocateInvoiceNumber = async (): Promise<string> => {
 		for (let attempt = 0; attempt < 5; attempt += 1) {
 			const number = (options.generateInvoiceNumber ?? generateInvoiceNumber)();
@@ -9895,7 +9912,10 @@ export const createInternalAdapter = (
 				{ field: "id", value: sessionId },
 			]);
 			if (!result) return null;
-			return checkoutSessionResponse(result);
+			return checkoutSessionResponse(
+				result,
+				await findCheckoutLineItems([result.id]),
+			);
 		},
 		findCheckoutSessionByPaymentIntentId: async (paymentIntentId) => {
 			const result = await findOne("checkout_sessions", [
@@ -9903,9 +9923,7 @@ export const createInternalAdapter = (
 			]);
 			if (!result) return null;
 
-			const lineItems = await findMany("checkout_session_line_items", [
-				{ field: "session_id", value: result.id },
-			]);
+			const lineItems = await findCheckoutLineItems([result.id]);
 
 			return checkoutSessionResponse(result, lineItems);
 		},
@@ -9915,9 +9933,7 @@ export const createInternalAdapter = (
 			]);
 			if (!result) return null;
 
-			const lineItems = await findMany("checkout_session_line_items", [
-				{ field: "session_id", value: result.id },
-			]);
+			const lineItems = await findCheckoutLineItems([result.id]);
 
 			return checkoutSessionResponse(result, lineItems);
 		},
@@ -9927,9 +9943,7 @@ export const createInternalAdapter = (
 			]);
 			if (!result) return null;
 
-			const lineItems = await findMany("checkout_session_line_items", [
-				{ field: "session_id", value: result.id },
-			]);
+			const lineItems = await findCheckoutLineItems([result.id]);
 
 			return checkoutSessionResponse(result, lineItems);
 		},
@@ -9960,9 +9974,7 @@ export const createInternalAdapter = (
 
 			if (!result) throw new Error(`Checkout session ${sessionId} not found`);
 
-			const lineItems = await findMany("checkout_session_line_items", [
-				{ field: "session_id", value: sessionId },
-			]);
+			const lineItems = await findCheckoutLineItems([sessionId]);
 
 			return checkoutSessionResponse(result, lineItems);
 		},
@@ -9981,9 +9993,7 @@ export const createInternalAdapter = (
 
 			if (!result) return null;
 
-			const lineItems = await findMany("checkout_session_line_items", [
-				{ field: "session_id", value: sessionId },
-			]);
+			const lineItems = await findCheckoutLineItems([sessionId]);
 
 			return checkoutSessionResponse(result, lineItems);
 		},
@@ -10008,9 +10018,7 @@ export const createInternalAdapter = (
 
 			if (!result) return null;
 
-			const lineItems = await findMany("checkout_session_line_items", [
-				{ field: "session_id", value: sessionId },
-			]);
+			const lineItems = await findCheckoutLineItems([sessionId]);
 
 			return checkoutSessionResponse(result, lineItems);
 		},
@@ -10043,11 +10051,7 @@ export const createInternalAdapter = (
 
 			const sessionIds = results.map((s) => s.id);
 			const allLineItems =
-				sessionIds.length > 0
-					? await findMany("checkout_session_line_items", [
-							{ field: "session_id", operator: "in", value: sessionIds },
-						])
-					: [];
+				sessionIds.length > 0 ? await findCheckoutLineItems(sessionIds) : [];
 
 			const lineItemsBySession = allLineItems.reduce(
 				(acc, item) => {
@@ -10072,17 +10076,19 @@ export const createInternalAdapter = (
 			};
 		},
 
-		findExpiredCheckoutSessions: async (before) => {
-			const sessions = await findMany("checkout_sessions", [
-				{ field: "status", value: "OPEN" },
-				{ field: "expires_at", value: before, operator: "lte" },
-			]);
+		findExpiredCheckoutSessions: async (before, limit) => {
+			const sessions = await findMany(
+				"checkout_sessions",
+				[
+					{ field: "status", value: "OPEN" },
+					{ field: "expires_at", value: before, operator: "lte" },
+				],
+				{ limit, sortBy: { field: "expires_at", direction: "asc" } },
+			);
 			if (!sessions.length) return [];
 
 			const sessionIds = sessions.map((s) => s.id);
-			const lineItems = await findMany("checkout_session_line_items", [
-				{ field: "session_id", value: sessionIds, operator: "in" },
-			]);
+			const lineItems = await findCheckoutLineItems(sessionIds);
 
 			const lineItemsBySession = new Map<string, typeof lineItems>();
 			for (const item of lineItems) {

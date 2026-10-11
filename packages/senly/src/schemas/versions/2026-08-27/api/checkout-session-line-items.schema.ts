@@ -8,7 +8,7 @@ const QuantitySchema = z.number().int();
 
 export const checkoutSessionLineItemCreateRequestSchema = z.object({
 	price_id: PriceIdSchema,
-	quantity: QuantitySchema.positive().default(1),
+	quantity: QuantitySchema.positive().max(2_147_483_647).default(1),
 });
 
 export const checkoutSessionLineItemListRequestSchema = z
