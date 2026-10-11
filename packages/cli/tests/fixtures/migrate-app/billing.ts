@@ -1,5 +1,3 @@
-// A billing file whose database is PGlite behind the pg Pool shape, stored in SENLY_FIXTURE_DATA_DIR.
-// SENLY_FIXTURE_CLOSE_FAILS makes ending the pool reject after closing PGlite.
 import { PGlite } from "@electric-sql/pglite";
 
 import { schema } from "./schema";

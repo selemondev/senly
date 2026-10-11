@@ -99,7 +99,6 @@ describe("createOutput json", () => {
 	});
 });
 
-// The text of each clack line without its leading glyph; bare guide lines drop out.
 const lines = (chunks: string[]): string[] =>
 	chunks
 		.join("")

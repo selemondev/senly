@@ -3,7 +3,6 @@ import { posix } from "node:path";
 import type { DatabaseId, RedisId } from "../stack";
 import type { TemplateContext, TemplateFile } from "./types";
 
-/** The import, `database` value and packages for each database. Pools connect on first query. */
 const DATABASE_SETUP: Record<
 	DatabaseId,
 	{ imports: string[]; value: string; dependencies: string[] }
@@ -20,7 +19,6 @@ const DATABASE_SETUP: Record<
 	},
 };
 
-/** The imports, createSenly option lines and packages for each Redis client. */
 const redisSetup = (
 	redis: RedisId,
 	bang: string,
@@ -123,7 +121,6 @@ export const importPath = (
 	return path.startsWith(".") ? path : `./${path}`;
 };
 
-/** The directory a base path maps to under a file-based router: `/api/billing` -> `api/billing`. */
 export const routeDir = (basePath: string): string =>
 	basePath.split("/").filter(Boolean).join("/");
 
@@ -136,11 +133,9 @@ export const serverRouteDir = (basePath: string): string => {
 	return posix.join("server/routes", dir);
 };
 
-// An import statement, single- or multi-line, up to its module specifier.
 const IMPORT =
 	/^import\s[\s\S]*?from\s*["'][^"']+["'];?[ \t]*$|^import\s*["'][^"']+["'];?[ \t]*$/gm;
 
-/** Adds import lines after the last import; null when the file has no ES imports (CommonJS or no imports at all). */
 export const addImports = (source: string, lines: string[]): string | null => {
 	const last = [...source.matchAll(IMPORT)].at(-1);
 	if (last === undefined) return null;
@@ -150,7 +145,6 @@ export const addImports = (source: string, lines: string[]): string | null => {
 	return `${source.slice(0, end)}\n${missing.join("\n")}${source.slice(end)}`;
 };
 
-/** Puts `item` first in the array literal that `opener` (ending in `[`) starts, matching its layout. */
 export const prependToArray = (
 	source: string,
 	opener: RegExp,
@@ -172,7 +166,6 @@ const PLUGINS_IMPORT =
 	/import\s*\{([^}]*)\}\s*from\s*(["'])@senly\/core\/plugins\2;?/;
 const CORE_IMPORT = /^import[^;]*?from\s*["']@senly\/core["'];?[ \t]*$/m;
 
-/** Index of the `}` closing the object literal that opens at `open`, skipping strings. */
 const closingBrace = (source: string, open: number): number => {
 	let depth = 0;
 	let quote: string | null = null;
@@ -188,7 +181,6 @@ const closingBrace = (source: string, open: number): number => {
 	return -1;
 };
 
-/** Adds `cloudflare()` to an existing createSenly call and imports it; null when the file's shape is unclear. */
 export const addTunnelPlugin = (source: string): string | null => {
 	if (source.includes("cloudflare(")) return source;
 

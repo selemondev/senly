@@ -11,7 +11,6 @@ import type { FrameworkTemplate } from "./types";
 const ROUTES_IMPORT =
 	/import\s*\{([^}]*)\}\s*from\s*(["'])@react-router\/dev\/routes\2;?/;
 
-/** Adds `route` to the @react-router/dev/routes import. */
 const importRoute = (source: string): string | null => {
 	const named = ROUTES_IMPORT.exec(source);
 	if (named === null) {

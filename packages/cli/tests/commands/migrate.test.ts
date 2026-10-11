@@ -72,7 +72,6 @@ interface Document {
 const json = (): Document => JSON.parse(stdout.join(""));
 const data$ = (): Record<string, unknown> => json().data ?? {};
 
-/** Opens the fixture's database while no command holds it. */
 const withDb = async <T>(fn: (db: PGlite) => Promise<T>): Promise<T> => {
 	const db = new PGlite(data);
 	try {

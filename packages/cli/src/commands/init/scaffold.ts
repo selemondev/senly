@@ -12,7 +12,6 @@ import {
 import { cli, quote } from "../../core/runner";
 import { type ScaffoldFramework, scaffoldPlan } from "./scaffold-commands";
 
-/** True when `cwd` holds no package.json, so init has no app to add billing to. */
 export const needsScaffold = async (cwd: string): Promise<boolean> =>
 	!(await exists(join(cwd, "package.json"), "file"));
 
@@ -93,7 +92,6 @@ const NODE_DEV_DEPENDENCIES = {
 
 const TSX_DEV = "tsx watch --env-file=.env src/index.ts";
 
-/** package.json fields beyond the basics, and a server file when init can patch one rather than write its own. */
 const minimalApp = (
 	framework: FrameworkId,
 ): { manifest: Record<string, unknown>; entry: string | null } => {
@@ -168,10 +166,6 @@ const writeMinimal = async (
 	if (entry !== null) await writeFile(join(dir, "src/index.ts"), entry);
 };
 
-/**
- * Creates `<cwd>/<name>` with the framework's official create command, or a minimal app for plain runtimes, and returns
- * its absolute path. Refuses a target folder that already has files in it.
- */
 export const scaffoldApp = async (
 	input: {
 		cwd: string;
@@ -179,12 +173,7 @@ export const scaffoldApp = async (
 		framework: ScaffoldFramework;
 		packageManager: PackageManager;
 		output: Output;
-		/** Asks the create command not to install dependencies, for when init installs them afterwards. */
 		skipInstall?: boolean;
-		/**
-		 * Fix lines that repeat the user's own init command: `retry` with a different `--name`, and `inside` to run in the
-		 * created folder. Defaults to a bare `senly init`.
-		 */
 		fixes?: { retry: (name: string) => string; inside: string };
 	},
 	deps: { run?: typeof run } = {},

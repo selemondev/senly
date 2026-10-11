@@ -17,7 +17,6 @@ const databaseFromUrl = (url: string | undefined): DatabaseId | null => {
 	return null;
 };
 
-/** Guesses the app's database from its drivers, falling back to the URL scheme when they are ambiguous. */
 export const detectDatabase = (input: {
 	dependencies: Record<string, string>;
 	databaseUrl?: string;

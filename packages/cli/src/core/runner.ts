@@ -4,10 +4,6 @@ import { type PackageManager, runCommand } from "./project";
 
 const RUNNERS: PackageManager[] = ["bun", "pnpm", "yarn", "npm"];
 
-/**
- * The package manager whose one-off runner started this process (npx, bunx, pnpm dlx, yarn dlx), read from the
- * variables each of them sets. Undefined when the CLI was started directly, e.g. from a global install.
- */
 export const invokingRunner = (
 	env: NodeJS.ProcessEnv = process.env,
 ): PackageManager | undefined => {
@@ -29,7 +25,6 @@ export const invokingRunner = (
 	);
 };
 
-/** A `@senly/cli` command line for fix and help text, run the way the user ran this one (npx by default). */
 export const cli = (...words: string[]): string =>
 	runCommand(invokingRunner() ?? "npm", "@senly/cli", words).join(" ");
 
