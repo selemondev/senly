@@ -451,7 +451,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		ending_before?: string,
 		where?: { customer_id?: string; status?: CheckoutSessionStatus },
 	): Promise<CheckoutSessionListResponse>;
-	findExpiredCheckoutSessions(before: Date): Promise<CheckoutSessionResponse[]>;
+	findExpiredCheckoutSessions(
+		before: Date,
+		limit: number,
+	): Promise<CheckoutSessionResponse[]>;
 
 	createCheckoutSessionLineItems(
 		session_id: string,

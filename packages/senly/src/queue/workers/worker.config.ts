@@ -15,6 +15,7 @@ import { Worker } from "bullmq";
 import { recoverPulledC2BTransaction } from "@/core/api/routes/providers/daraja-c2b";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { sweepExpiredCheckoutSessions } from "@/core/checkout/expire-session";
 import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { getWebhookCircuitBreaker } from "@/core/circuit-breaker/webhook-circuit-breaker";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
@@ -722,6 +723,12 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					}
 					return { violations: violations.length };
 				}
+				case "checkout_session_expiry_sweep":
+					return sweepExpiredCheckoutSessions(
+						deps.context,
+						new Date(),
+						SCHEDULED_CHECK_BATCH_LIMIT,
+					);
 				case "refund_status_sweep": {
 					const staleBefore = new Date(
 						Date.now() - REFUND_STATUS_SWEEP_STALE_MS,
