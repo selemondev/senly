@@ -3,7 +3,6 @@
 	z-index: 52;
 }
 
-/* Shared by dropdown, context and menubar menus. */
 :where(.senly-menu) {
 	box-sizing: border-box;
 	min-width: 8rem;
