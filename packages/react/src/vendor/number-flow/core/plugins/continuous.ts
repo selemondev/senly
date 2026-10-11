@@ -5,9 +5,6 @@ import type NumberFlowLite from '../lite'
 
 const startingPos = new WeakMap<NumberFlowLite, number | undefined>()
 
-/**
- * Makes number transitions appear to pass through in between numbers.
- */
 export const continuous: Plugin = {
 	onUpdate(data, prev, flow) {
 		startingPos.set(flow, undefined)
@@ -32,7 +29,6 @@ export const continuous: Plugin = {
 	getDelta(value, prev, digit) {
 		const diff = value - prev
 		const starting = startingPos.get(digit.flow)
-		// Loop once if it's continuous:
 		if (!diff && starting != null && starting >= digit.pos) {
 			return digit.length * digit.flow.computedTrend! // trend must exist if there's starting
 		}

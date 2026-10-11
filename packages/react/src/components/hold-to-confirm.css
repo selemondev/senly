@@ -47,7 +47,6 @@
 	grid-area: 1 / 1;
 }
 
-/* Wipes left to right while held; snaps back faster than it filled. */
 :where(.senly-hold__fill) {
 	display: grid;
 	position: absolute;

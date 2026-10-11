@@ -22,7 +22,6 @@ export type UsageAlertRule = {
 	thresholds: number[];
 	/** One extra threshold percentage from 1 to 100, or `null` when unset. */
 	custom: number | null;
-	/** Refuse usage once the limit is reached instead of letting it run over. */
 	stopAtLimit: boolean;
 };
 
@@ -37,13 +36,11 @@ export type UsageAlertsLabels = {
 	description: string;
 	/** Accessible name for each meter's threshold group; `{meter}` is replaced. */
 	thresholds: string;
-	/** Visible lead-in before the threshold chips. */
 	alertAt: string;
 	custom: string;
 	/** Accessible name for the custom input; `{meter}` is replaced. */
 	customName: string;
 	customInvalid: string;
-	/** Appended to a threshold the current usage has already passed. */
 	reached: string;
 	/** `{percent}` is replaced. */
 	used: string;
@@ -99,11 +96,8 @@ export type UsageAlertsProps = {
 	onChange?: (value: UsageAlertsValue) => void;
 	/** Adds a Save and Cancel footer; changes count as unsaved until this resolves. */
 	onSave?: (value: UsageAlertsValue) => void | Promise<void>;
-	/** Threshold percentages offered as chips. */
 	presets?: number[];
-	/** Shows the custom threshold input on each meter. */
 	allowCustom?: boolean;
-	/** Shows the "Stop at limit" switch on each meter. */
 	allowStopAtLimit?: boolean;
 	/** Channels offered; pass an empty array to hide the choice. */
 	channels?: UsageAlertChannel[];
@@ -127,7 +121,6 @@ const EMPTY_VALUE: UsageAlertsValue = { rules: {}, channels: [] };
 const defaultNumberFormat = new Intl.NumberFormat();
 const defaultFormatNumber = (n: number) => defaultNumberFormat.format(n);
 
-/** `null` for an empty field, `undefined` for anything that is not 1 to 100. */
 function parseCustom(draft: string): number | null | undefined {
 	const trimmed = draft.trim();
 	if (trimmed === "") return null;

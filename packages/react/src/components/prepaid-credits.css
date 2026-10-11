@@ -1,4 +1,3 @@
-/* One card: a brand-tinted balance column beside the top-up form, like the checkout card. */
 :where(.senly-prepaid-credits) {
 	--senly-prepaid-ease-out: var(
 		--senly-ease-out,
@@ -53,7 +52,6 @@
 	-moz-osx-font-smoothing: grayscale;
 }
 
-/* Dark: the card takes the popover tone and a faint white edge. */
 :where(.dark, [data-senly-theme="dark"]) :where(.senly-prepaid-credits) {
 	--senly-prepaid-panel: var(--senly-color-popover, #212126);
 	--senly-prepaid-tint: color-mix(
@@ -93,8 +91,6 @@
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
 }
-
-/* Balance */
 
 :where(.senly-prepaid-credits__balance) {
 	display: flex;
@@ -523,8 +519,6 @@
 	min-height: 2.25rem;
 }
 
-/* Submit: a full-width primary button whose label follows the chosen amount. */
-
 :where(.senly-prepaid-credits__actions) {
 	display: flex;
 	flex-direction: column;
@@ -603,7 +597,6 @@
 	transform: none;
 }
 
-/* The spinner sits at the trailing edge while processing, then slides to the centre and closes into a check. */
 :where(.senly-prepaid-credits__submit-icon) {
 	position: absolute;
 	inset: 0;
@@ -761,8 +754,6 @@
 	cursor: pointer;
 }
 
-/* Success */
-
 :where(.senly-prepaid-credits__success) {
 	display: flex;
 	grid-area: 1 / 1;
@@ -863,8 +854,6 @@
 	font-family: var(--senly-font-mono, ui-monospace, monospace);
 	font-size: 0.75rem;
 }
-
-/* Recent top-ups */
 
 :where(.senly-prepaid-credits__history) {
 	display: flex;
@@ -969,8 +958,6 @@
 	clip-path: inset(50%);
 	white-space: nowrap;
 }
-
-/* Pressing, hovering and keyboard focus */
 
 :where(
 	.senly-prepaid-credits__submit:active:not([aria-disabled="true"]),
@@ -1129,14 +1116,12 @@
 	}
 }
 
-/* Wide containers: four presets in a row once the form column has room. */
 @container senly-prepaid-topup (min-width: 380px) {
 	:where(.senly-prepaid-credits__presets) {
 		grid-template-columns: repeat(4, minmax(0, 1fr));
 	}
 }
 
-/* Narrow history: a network with a logo keeps the logo and drops the name. */
 @container senly-prepaid-credits (max-width: 459px) {
 	:where(
 		.senly-prepaid-credits__table

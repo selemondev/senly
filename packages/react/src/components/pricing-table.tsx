@@ -30,14 +30,12 @@ export type PricingTableProps = {
 	onSelect: (planId: string, interval: PricingInterval) => void;
 	monthlyLabel?: ReactNode;
 	yearlyLabel?: ReactNode;
-	/** Short note beside the yearly option, such as "2 months free". */
 	yearlyBadge?: ReactNode;
 	intervalLabel?: string;
 	ctaLabel?: string;
 	currentPlanLabel?: string;
 	perMonthLabel?: string;
 	perYearLabel?: string;
-	/** Number format for numeric prices. */
 	format?: AnimatedNumberFormat;
 	locales?: string;
 	className?: string;
