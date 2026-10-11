@@ -20,13 +20,10 @@ import { getWebhookCircuitBreaker } from "@/core/circuit-breaker/webhook-circuit
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { sweepPulledTransactions } from "@/core/payments/pull-sweeper";
-import { paymentRegistry } from "@/core/payments/registry";
 import {
 	reconcileStaleRefund,
 	selectStaleRefunds,
-	sweepIntent,
 } from "@/core/payments/status-sweeper";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import type { DarajaClient } from "@/core/providers/daraja/types";
 import type {
 	GenericEndpointContext,
@@ -63,7 +60,6 @@ import {
 import {
 	enqueueDueSubscriptionDunning,
 	enqueueDueSubscriptionResumes,
-	enqueueProviderPaymentResult,
 	handleBenefitFulfillmentSweep,
 	handleInvoiceAutoCharge,
 	handleInvoiceDunningSweep,
@@ -72,6 +68,7 @@ import {
 	handlePaymentCallback,
 	handlePaymentInitiation,
 	handlePaymentStatusCheck,
+	handlePaymentStatusPoll,
 	handleRefundInitiation,
 	handleRefundResult,
 	handleSubscriptionCancel,
@@ -646,44 +643,11 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						breakers,
 						darajaClient,
 					);
-				case "status_poll": {
-					// Lost-callback safety net; confirmed payments go through the idempotent callback path.
-					const staleBefore = new Date(
-						Date.now() - PAYMENT_STATUS_POLL_STALE_MS,
-					);
-					const candidates = await internalAdapter.findStalePaymentIntents(
-						staleBefore,
-						SCHEDULED_CHECK_BATCH_LIMIT,
-					);
-
-					let polled = 0;
-					let errored = 0;
-					for (const intent of candidates) {
-						if (!paymentRegistry.has(intent.provider)) continue;
-						try {
-							const outcome = await sweepIntent(intent, {
-								provider: paymentRegistry.resolve(intent.provider),
-								internalAdapter,
-								onConfirmed: async ({ state }) => {
-									await enqueueProviderPaymentResult(queues, {
-										provider: intent.provider,
-										// Intents carry no provider account id and the registry is Daraja-only.
-										provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
-										payment_intent_id: intent.id,
-										provider_transaction_id:
-											state.providerReference ??
-											intent.provider_transaction_id ??
-											"",
-										result_code: 0,
-										result_description:
-											"Recovered via provider status query (status_poll sweep).",
-										raw_callback: state.raw as Record<string, unknown>,
-									});
-								},
-							});
-							if (outcome.polled) polled++;
-						} catch (error) {
-							errored++;
+				case "status_poll":
+					return handlePaymentStatusPoll(internalAdapter, queues, {
+						staleBefore: new Date(Date.now() - PAYMENT_STATUS_POLL_STALE_MS),
+						limit: SCHEDULED_CHECK_BATCH_LIMIT,
+						onError: (paymentIntentId, error) => {
 							createWorkerLog({
 								queue: {
 									queueName: "payment",
@@ -691,17 +655,9 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 									workerName: "payment-worker",
 								},
 								outcome: "degraded",
-							}).error(
-								error instanceof Error ? error : new Error(String(error)),
-								{
-									payment: { paymentIntentId: intent.id },
-								},
-							);
-						}
-					}
-
-					return { candidates: candidates.length, polled, errored };
-				}
+							}).error(error, { payment: { paymentIntentId } });
+						},
+					});
 				case "ledger_conservation_check": {
 					// Backs up the write-time guards; violations are alerted, never auto-corrected.
 					const violations = await checkLedgerConservation(adapter);
