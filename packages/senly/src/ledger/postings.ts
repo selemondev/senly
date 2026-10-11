@@ -37,6 +37,18 @@ const assertTaxWithinGross = (
 	}
 };
 
+const assertSettlementExcess = (
+	settlementExcess: number,
+	context: { sourceType: string; sourceId: string },
+): void => {
+	if (!Number.isInteger(settlementExcess) || settlementExcess < 0) {
+		throw new LedgerGroupInvalidError(
+			"Settlement excess must be a non-negative integer (minor units).",
+			context,
+		);
+	}
+};
+
 /** Splits the capture so tax is never booked as revenue; the MPESA_CLEARING debit equals the cash M-PESA moved. */
 export const paymentCapturedPosting = ({
 	amount,
@@ -49,12 +61,10 @@ export const paymentCapturedPosting = ({
 		sourceType: "payment_intent",
 		sourceId,
 	});
-	if (!Number.isInteger(settlementExcess) || settlementExcess < 0) {
-		throw new LedgerGroupInvalidError(
-			"Settlement excess must be a non-negative integer (minor units).",
-			{ sourceType: "payment_intent", sourceId },
-		);
-	}
+	assertSettlementExcess(settlementExcess, {
+		sourceType: "payment_intent",
+		sourceId,
+	});
 	const net = amount - tax;
 	const grossReceived = amount + settlementExcess;
 	const legs: LedgerGroup["legs"] = [
@@ -98,10 +108,12 @@ export const paymentCapturedPosting = ({
 export const refundSettledPosting = ({
 	amount,
 	tax = 0,
+	settlementExcess = 0,
 	sourceId,
 	transactionId,
 }: CapturedPostingInput): LedgerGroup => {
 	assertTaxWithinGross(amount, tax, { sourceType: "refund", sourceId });
+	assertSettlementExcess(settlementExcess, { sourceType: "refund", sourceId });
 	const net = amount - tax;
 	const legs: LedgerGroup["legs"] = [];
 	if (net > 0) {
@@ -118,10 +130,17 @@ export const refundSettledPosting = ({
 			amount: tax,
 		});
 	}
+	if (settlementExcess > 0) {
+		legs.push({
+			account: LedgerAccount.CREDITS_LIABILITY,
+			direction: LedgerDirection.DEBIT,
+			amount: settlementExcess,
+		});
+	}
 	legs.push({
 		account: LedgerAccount.MPESA_CLEARING,
 		direction: LedgerDirection.CREDIT,
-		amount,
+		amount: amount + settlementExcess,
 	});
 	return {
 		sourceType: "refund",
