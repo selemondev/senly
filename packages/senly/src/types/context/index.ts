@@ -1491,6 +1491,17 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			raw_payload?: Record<string, unknown>;
 		},
 	): Promise<PaymentReceiptRecord>;
+	findUnclaimedPaymentReceipts(query: {
+		provider: Providers;
+		payment_reference: string;
+		amount: number;
+		recorded_from: number;
+		recorded_to: number;
+	}): Promise<PaymentReceiptRecord[]>;
+	claimPaymentReceipt(
+		receipt_id: string,
+		payment_intent_id: string,
+	): Promise<PaymentReceiptRecord | null>;
 
 	createAgentQuote(data: {
 		agent_identity_id: string;
