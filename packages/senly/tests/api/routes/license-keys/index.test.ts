@@ -69,6 +69,9 @@ const buildContext = (
 		secret: "instance-secret-with-plenty-of-entropy-0123456789",
 		baseURL: "https://merchant.example.com",
 		internalAdapter: internalAdapter as PaymentContext["internalAdapter"],
+		adapter: {
+			transaction: <T>(run: (trx: unknown) => Promise<T>) => run({}),
+		},
 	}) as unknown as PaymentContext;
 
 const expectApiError = async (
@@ -106,6 +109,7 @@ const statefulAdapter = (initial: LicenseRow) => {
 			});
 		},
 		findLicenseKeyByKey: async (key: string) => (key === row.key ? row : null),
+		lockLicenseKey: async (id: string) => (id === row.id ? row : null),
 		findLicenseKeyById: async (id: string) => (id === row.id ? row : null),
 		recordLicenseKeyValidation: async (id: string) => {
 			if (id !== row.id) return null;
@@ -314,8 +318,7 @@ describe("POST /license_keys/validate (usage enforcement)", () => {
 		expect(adapter._get().usage).toBe(8);
 	});
 
-	it("returns USAGE_LIMIT when the atomic CAS loses the race (increment returns null)", async () => {
-		// Usage is within the limit before the bump, but a concurrent writer took the rest, so the CAS returns null.
+	it("returns USAGE_LIMIT when the increment is refused", async () => {
 		const adapter = {
 			...statefulAdapter(makeLicense({ limit_usage: 10, usage: 5 })),
 			incrementLicenseKeyUsage: async () => null,
