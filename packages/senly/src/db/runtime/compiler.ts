@@ -273,7 +273,9 @@ const compileRuntime = (
 				builder =
 					dialect === "mysql" &&
 					(col.type === "timestamp" || col.type === "timestamptz")
-						? (builder.default?.(sql.raw("CURRENT_TIMESTAMP(6)")) ?? builder)
+						? (builder
+								.default?.(sql.raw("CURRENT_TIMESTAMP(6)"))
+								?.$defaultFn?.(() => new Date()) ?? builder)
 						: (builder.defaultNow?.() ?? builder);
 			}
 			if (col.unique) builder = builder.unique?.() ?? builder;
@@ -480,7 +482,7 @@ const columnCode = (
 		modifiers.push(
 			dialect === "mysql" &&
 				(col.type === "timestamp" || col.type === "timestamptz")
-				? 'default(sql.raw("CURRENT_TIMESTAMP(6)"))'
+				? 'default(sql.raw("CURRENT_TIMESTAMP(6)")).$defaultFn(() => new Date())'
 				: "defaultNow()",
 		);
 	}

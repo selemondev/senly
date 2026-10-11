@@ -98,6 +98,19 @@ export class IdempotencyInProgressError extends ApiError {
 	}
 }
 
+/** A key whose first request failed is not re-run, because some failures are recorded after the resource write committed. */
+export class IdempotencyRequestFailedError extends ApiError {
+	constructor(scope: string) {
+		super(
+			"The original request with this idempotency key failed. Retry with a new idempotency key.",
+			"IDEMPOTENCY_REQUEST_FAILED",
+			409 as Status,
+			{ scope },
+		);
+		initializeError(this, "IdempotencyRequestFailedError");
+	}
+}
+
 export class IdempotencyRecordExpiredError extends ApiError {
 	constructor(scope: string) {
 		super(
