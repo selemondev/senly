@@ -639,7 +639,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	payInvoiceIfCurrent(
 		invoice_id: string,
 		current_statuses: InvoiceStatus[],
-		data?: InvoicePayRequest & {
+		data: InvoicePayRequest & {
+			amount_paid: number;
+			payment_intent_id?: string;
 			paid_at?: number;
 		},
 	): Promise<InvoiceResponse | null>;
@@ -852,6 +854,16 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	findRefundsByPaymentIntent(
 		payment_intent_id: string,
 	): Promise<RefundResponse[]>;
+	sumRefundAmountByPaymentIntent(
+		payment_intent_id: string,
+		statuses: RefundStatus[],
+		exclude_refund_id?: string,
+	): Promise<number>;
+	sumReversedShillingsByPaymentIntent(
+		payment_intent_id: string,
+		exclude_refund_id: string,
+	): Promise<number>;
+	lockPaymentIntent(payment_intent_id: string): Promise<void>;
 	/** PROCESSING refunds whose reversal result never arrived, untouched since `before`, oldest first, for timeout recovery. */
 	findStaleProcessingRefunds(
 		before: Date,
@@ -963,6 +975,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		benefit_id: string,
 		customer_id: string,
 		subscription_id: string | null,
+		payment_intent_id?: string | null,
 	): Promise<BenefitGrantResponse | null>;
 	findBenefitGrantsByPaymentIntent(
 		payment_intent_id: string,
@@ -1243,7 +1256,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	/** Null when the status no longer allows the cancel; `proration_credit` names the invoice a prorated cancel reduced, or is null. */
 	cancelSubscription(
 		subscription_id: string,
-		data?: SubscriptionCancelRequest,
+		data?: SubscriptionCancelRequest & { keep_unplaced_credit?: boolean },
 	): Promise<SubscriptionCancelResponse | null>;
 	/** Null when the row is no longer ACTIVE; the caller applies the pause behaviour to invoices. */
 	pauseSubscription(
@@ -1299,6 +1312,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			subscription_id: string;
 			invoice_id: string;
 			attempt_count: number;
+			next_payment_attempt: Date | null;
 		}[]
 	>;
 	updateSubscriptionStatus(
@@ -1361,7 +1375,6 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	countAssignedSubscriptionSeats(subscription_item_id: string): Promise<number>;
 	assignSubscriptionSeat(input: {
 		subscription_item_id: string;
-		quantity: number;
 		external_seat_id: string;
 		metadata?: Metadata;
 	}): Promise<SubscriptionSeatResponse>;

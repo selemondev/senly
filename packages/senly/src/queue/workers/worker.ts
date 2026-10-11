@@ -33,15 +33,23 @@ import { emitBenefitFulfillmentEvent } from "@/core/benefits/fulfillment-events"
 import {
 	grantBenefitsForPurchase,
 	retryBenefitsForPayment,
+	revokeBenefitsForRefundedPayment,
 	revokeBenefitsForScope,
 } from "@/core/benefits/grant-service";
 import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
-import { queueAfterTransactionHook } from "@/core/context";
+import { queueAfterTransactionHook, runWithTransaction } from "@/core/context";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
+import type { InvoicePaymentOutcome } from "@/core/invoices/settle-invoice";
+import {
+	applySucceededPaymentToInvoice,
+	resumeAutomaticRefund,
+	runInvoicePaymentEffects,
+} from "@/core/invoices/settle-invoice";
 import type { VoidedInvoice } from "@/core/invoices/void-invoice";
 import {
+	IN_FLIGHT_PAYMENT_INTENT_STATUSES,
 	runVoidedInvoiceEffects,
 	voidSubscriptionInvoicesInTransaction,
 } from "@/core/invoices/void-invoice";
@@ -59,13 +67,18 @@ import {
 	planDunningAction,
 } from "@/core/payments/dunning-cadence";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
-import { quantizeToShillingMinorUnits } from "@/core/payments/money-scale";
+import {
+	minorUnitsToShillings,
+	quantizeToShillingMinorUnits,
+	shillingsToMinorUnits,
+} from "@/core/payments/money-scale";
 import { ProviderCapability, paymentRegistry } from "@/core/payments/registry";
 import { dispatchPluginLifecycleHook } from "@/core/plugins/runtime";
 import {
 	getCallbackTokenSecret,
 	signCallbackToken,
 } from "@/core/providers/daraja/callback-token";
+import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import {
 	classifyProviderInitiationFailure,
 	outcomeUnknownMessage,
@@ -82,6 +95,15 @@ import type {
 	BenefitGrantResponse,
 	BenefitResponse,
 	SubscriptionResponse,
+} from "@/core/schemas";
+import type { InvoicePaymentFailure } from "@/core/subscriptions/dunning";
+import {
+	recordInvoicePaymentFailure,
+	runInvoicePaymentFailureEffects,
+} from "@/core/subscriptions/dunning";
+import {
+	computeRefundableAmount,
+	REFUND_CONSUMING_STATUSES,
 } from "@/core/schemas";
 import {
 	requeueHeldCollection,
@@ -106,10 +128,13 @@ import type { ApiVersion } from "@/core/utils/version";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 
 import {
+	DUNNING_MAX_ATTEMPTS,
+	dunningDelayAfterAttempt,
 	enqueueEmail,
 	enqueueInvoiceAutoCharge,
 	enqueueInvoiceFinalize,
 	enqueuePaymentCallback,
+	enqueueSubscriptionDunning,
 	enqueueSubscriptionResume,
 	scheduleNextDunningAttempt,
 	schedulePaymentStatusCheck,
@@ -491,18 +516,10 @@ const resolveCaptureTaxPortion = async (
 	});
 };
 
-const sumLedgerLegs = (
-	legs: ReadonlyArray<Record<string, unknown>>,
+const sumForAccount = (
+	sums: ReadonlyArray<{ key: string | number; sum: number }>,
 	account: LedgerAccount,
-	direction: LedgerDirection,
-): number =>
-	legs.reduce(
-		(sum, leg) =>
-			leg.account === account && leg.direction === direction
-				? sum + (leg.amount as number)
-				: sum,
-		0,
-	);
+): number => sums.find((group) => group.key === account)?.sum ?? 0;
 
 // Race-free only because `refunds_in_flight_idx` allows one in-flight refund per intent;
 // without it this read-then-post can over-drain VAT_PAYABLE.
@@ -511,24 +528,18 @@ export const resolveRefundTaxPortion = async (
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 ): Promise<number> => {
-	const { findMany } = getAdapterOperations(adapter);
-	const captureLegs = await findMany("ledger_entries", [
+	const { sumBy } = getAdapterOperations(adapter);
+	const capturedCredits = await sumBy("ledger_entries", "account", "amount", [
 		{ field: "source_type", value: "payment_intent" },
 		{ field: "source_id", value: refund.payment_intent_id },
+		{ field: "direction", value: LedgerDirection.CREDIT },
 	]);
-	const capturedTax = sumLedgerLegs(
-		captureLegs,
-		LedgerAccount.VAT_PAYABLE,
-		LedgerDirection.CREDIT,
-	);
+	const capturedTax = sumForAccount(capturedCredits, LedgerAccount.VAT_PAYABLE);
 	if (capturedTax <= 0) {
 		return 0;
 	}
-	const capturedGross = sumLedgerLegs(
-		captureLegs,
-		LedgerAccount.MPESA_CLEARING,
-		LedgerDirection.DEBIT,
-	);
+	const capturedGross =
+		capturedTax + sumForAccount(capturedCredits, LedgerAccount.REVENUE);
 
 	const siblingRefunds = await internalAdapter.findRefundsByPaymentIntent(
 		refund.payment_intent_id,
@@ -543,20 +554,17 @@ export const resolveRefundTaxPortion = async (
 	let previouslyRefundedTax = 0;
 	let previouslyRefundedGross = 0;
 	if (priorRefundIds.length > 0) {
-		const priorLegs = await findMany("ledger_entries", [
+		const priorDebits = await sumBy("ledger_entries", "account", "amount", [
 			{ field: "source_type", value: "refund" },
 			{ field: "source_id", value: priorRefundIds, operator: "in" },
+			{ field: "direction", value: LedgerDirection.DEBIT },
 		]);
-		previouslyRefundedTax = sumLedgerLegs(
-			priorLegs,
+		previouslyRefundedTax = sumForAccount(
+			priorDebits,
 			LedgerAccount.VAT_PAYABLE,
-			LedgerDirection.DEBIT,
 		);
-		previouslyRefundedGross = sumLedgerLegs(
-			priorLegs,
-			LedgerAccount.MPESA_CLEARING,
-			LedgerDirection.CREDIT,
-		);
+		previouslyRefundedGross =
+			previouslyRefundedTax + sumForAccount(priorDebits, LedgerAccount.REVENUE);
 	}
 
 	return refundTaxPortion({
@@ -632,6 +640,8 @@ export const handlePaymentCallbackDurable = async (
 									PaymentIntentStatus.REQUIRES_CONFIRMATION,
 									PaymentIntentStatus.REQUIRES_ACTION,
 									PaymentIntentStatus.PROCESSING,
+									PaymentIntentStatus.CANCELED,
+									PaymentIntentStatus.FAILED,
 								],
 								{
 									status: PaymentIntentStatus.SUCCEEDED,
@@ -646,6 +656,7 @@ export const handlePaymentCallbackDurable = async (
 								},
 							);
 
+						let invoicePayment: InvoicePaymentOutcome = null;
 						if (!transitioned) {
 							await internalAdapter.updateProviderEventRecord(
 								providerEvent.id,
@@ -669,11 +680,21 @@ export const handlePaymentCallbackDurable = async (
 									sourceId: data.payment_intent_id,
 								}),
 							);
+							invoicePayment = await applySucceededPaymentToInvoice(
+								internalAdapter,
+								transitioned,
+								{
+									apiVersion,
+									requestId: `cb:${data.provider_transaction_id}`,
+									refundUnapplied: true,
+								},
+							);
 						}
 
 						return {
 							paymentIntent: transitioned,
 							providerEvent,
+							invoicePayment,
 						};
 					},
 					event: (result) =>
@@ -724,6 +745,7 @@ export const handlePaymentCallbackDurable = async (
 						result: {
 							paymentIntent: null,
 							providerEvent: null,
+							invoicePayment: null,
 						},
 						event: null,
 					};
@@ -741,6 +763,24 @@ export const handlePaymentCallbackDurable = async (
 			if (currentPaymentIntent?.status !== PaymentIntentStatus.SUCCEEDED) {
 				return;
 			}
+			await resumeAutomaticRefund(
+				context,
+				internalAdapter,
+				data.payment_intent_id,
+				data.provider_account_id,
+			);
+			const invoicePayment = await runWithTransaction(adapter, () =>
+				applySucceededPaymentToInvoice(internalAdapter, currentPaymentIntent, {
+					apiVersion,
+					requestId: `cb:${data.provider_transaction_id}`,
+					refundUnapplied: false,
+				}),
+			);
+			await runInvoicePaymentEffects(
+				context,
+				invoicePayment,
+				data.provider_account_id,
+			);
 		} else {
 			await runWorkerPostCommitEffects(
 				context,
@@ -757,6 +797,11 @@ export const handlePaymentCallbackDurable = async (
 						}),
 					});
 				},
+			);
+			await runInvoicePaymentEffects(
+				context,
+				paymentIntentSucceeded.result.invoicePayment,
+				data.provider_account_id,
 			);
 		}
 
@@ -1094,78 +1139,6 @@ export const handlePaymentCallbackDurable = async (
 				}
 			}
 		}
-
-		if (paymentIntent.invoice_id) {
-			const invoiceId = paymentIntent.invoice_id;
-			const invoice = await internalAdapter.findInvoiceById(invoiceId);
-
-			if (invoice && invoice.status !== "PAID") {
-				const invoicePaid = await atomicStateChange(adapter, internalAdapter, {
-					execute: () =>
-						internalAdapter.payInvoiceIfCurrent(
-							invoiceId,
-							[InvoiceStatus.OPEN],
-							{
-								paid_at: getCurrentUnixTimestamp(),
-								...(invoice.payment_method_id !== null && {
-									payment_method_id: invoice.payment_method_id,
-								}),
-							},
-						),
-					event: (invoiceResult) =>
-						invoiceResult
-							? {
-									type: EventsEnum.INVOICE_PAID,
-									data: { invoice: invoiceResult },
-									object_type: "invoice",
-									object_id: invoiceId,
-									api_version: apiVersion,
-									request_id: `cb:${data.provider_transaction_id}`,
-									idempotency_key: generateEventIdempotencyKey(
-										EventsEnum.INVOICE_PAID,
-										invoiceId,
-									),
-								}
-							: null,
-				});
-
-				const paidInvoice = invoicePaid.result;
-
-				if (paidInvoice) {
-					await runWorkerPostCommitEffects(
-						context,
-						invoicePaid.event,
-						"invoice.paid",
-						async () => {
-							emitEvent(context, {
-								type: "invoice.paid",
-								data: buildEventData({
-									domain: "invoice",
-									action: "paid",
-									resource: paidInvoice,
-									apiEvent: getWorkerApiEventMeta(invoicePaid.event),
-								}),
-							});
-
-							await internalAdapter.createAuditLog({
-								action: AuditAction.UPDATE,
-								actor_type: AuditActor.SYSTEM,
-								object_type: "invoice",
-								object_id: invoice.id,
-								changes: {
-									before: invoice,
-									after: paidInvoice,
-								},
-								api_version: apiVersion,
-								metadata: {
-									request_id: `cb:${data.provider_transaction_id}`,
-								},
-							});
-						},
-					);
-				}
-			}
-		}
 	} else {
 		const errorInfo = createProviderError(
 			data.provider,
@@ -1212,6 +1185,7 @@ export const handlePaymentCallbackDurable = async (
 								},
 							);
 
+						let invoiceFailure: InvoicePaymentFailure | null = null;
 						if (!transitioned) {
 							await internalAdapter.updateProviderEventRecord(
 								providerEvent.id,
@@ -1220,11 +1194,25 @@ export const handlePaymentCallbackDurable = async (
 									processed_at: new Date(),
 								},
 							);
+						} else {
+							invoiceFailure = await recordInvoicePaymentFailure(
+								internalAdapter,
+								transitioned,
+								{
+									apiVersion,
+									requestId: `cb:${data.provider_transaction_id}`,
+									error: {
+										code: String(errorInfo.error.code),
+										message: errorInfo.error.message,
+									},
+								},
+							);
 						}
 
 						return {
 							paymentIntent: transitioned,
 							providerEvent,
+							invoiceFailure,
 						};
 					},
 					event: (result) =>
@@ -1278,6 +1266,7 @@ export const handlePaymentCallbackDurable = async (
 						result: {
 							paymentIntent: null,
 							providerEvent: null,
+							invoiceFailure: null,
 						},
 						event: null,
 					};
@@ -1314,6 +1303,10 @@ export const handlePaymentCallbackDurable = async (
 					}),
 				});
 			},
+		);
+		await runInvoicePaymentFailureEffects(
+			context,
+			paymentIntentFailed.result.invoiceFailure,
 		);
 	}
 };
@@ -1657,7 +1650,7 @@ export const handleRefundInitiation = async (
 	);
 	const providerTransactionId = paymentIntent?.provider_transaction_id ?? null;
 
-	if (!providerTransactionId) {
+	if (!paymentIntent || !providerTransactionId) {
 		await markRefundInitiationFailed(
 			context,
 			internalAdapter,
@@ -1665,6 +1658,36 @@ export const handleRefundInitiation = async (
 			apiVersion,
 			refund,
 			"Original payment has no provider transaction id to reverse.",
+		);
+		return;
+	}
+
+	const consumedByOthers = await internalAdapter.sumRefundAmountByPaymentIntent(
+		refund.payment_intent_id,
+		REFUND_CONSUMING_STATUSES,
+		refund.id,
+	);
+	const reversedShillings =
+		await internalAdapter.sumReversedShillingsByPaymentIntent(
+			refund.payment_intent_id,
+			refund.id,
+		);
+	const reversalShillings = Math.min(
+		minorUnitsToShillings(refund.amount),
+		minorUnitsToShillings(paymentIntent.amount) - reversedShillings,
+	);
+	if (
+		refund.amount >
+			computeRefundableAmount(paymentIntent.amount, consumedByOthers) ||
+		reversalShillings <= 0
+	) {
+		await markRefundInitiationFailed(
+			context,
+			internalAdapter,
+			adapter,
+			apiVersion,
+			refund,
+			"Refund exceeds the refundable balance of the original payment.",
 		);
 		return;
 	}
@@ -1678,7 +1701,7 @@ export const handleRefundInitiation = async (
 		const ack = (await breakers.darajaFn.fire(() =>
 			provider.reverse!({
 				providerTransactionId,
-				amount: refund.amount,
+				amount: shillingsToMinorUnits(reversalShillings),
 				remarks: refund.description ?? undefined,
 			}),
 		)) as Awaited<ReturnType<NonNullable<typeof provider.reverse>>>;
@@ -1892,6 +1915,12 @@ const handleRefundResultDurable = async (
 					},
 		},
 	);
+
+	if (success) {
+		await revokeBenefitsForRefundedPayment(context, {
+			paymentIntentId: refund.payment_intent_id,
+		});
+	}
 };
 
 export const handleRefundResult = async (
@@ -1974,6 +2003,21 @@ export const handleInvoiceFinalize = async (
 						),
 					}
 				: null,
+		afterEvent: async ({ result: inv }) =>
+			inv?.status === InvoiceStatus.PAID
+				? internalAdapter.createEvent({
+						type: EventsEnum.INVOICE_PAID,
+						data: { invoice: inv },
+						object_type: "invoice",
+						object_id: data.invoice_id,
+						api_version: apiVersion,
+						request_id: `job:${job.id}`,
+						idempotency_key: generateEventIdempotencyKey(
+							EventsEnum.INVOICE_PAID,
+							data.invoice_id,
+						),
+					})
+				: null,
 	});
 
 	const result = invoiceFinalized.result;
@@ -1991,6 +2035,14 @@ export const handleInvoiceFinalize = async (
 		objectId: data.invoice_id,
 		before: invoice,
 	});
+
+	if (invoiceFinalized.afterEvent) {
+		await runWorkerPostCommitEffects(
+			context,
+			invoiceFinalized.afterEvent,
+			"invoice.paid",
+		);
+	}
 
 	if (
 		result.auto_advance &&
@@ -2074,6 +2126,25 @@ export const handleInvoiceAutoCharge = async (
 
 	if (paymentIntentId && !paymentIntent) {
 		throw new Error(`Payment intent ${paymentIntentId} not found`);
+	}
+
+	if (paymentIntent?.status === PaymentIntentStatus.SUCCEEDED) {
+		const succeededPaymentIntent = paymentIntent;
+		const invoicePayment = await runWithTransaction(adapter, () =>
+			applySucceededPaymentToInvoice(internalAdapter, succeededPaymentIntent, {
+				apiVersion: context.version,
+				requestId: `job:${job.id}`,
+				refundUnapplied: false,
+			}),
+		);
+		if (invoicePayment) {
+			await runInvoicePaymentEffects(
+				context,
+				invoicePayment,
+				DARAJA_PROVIDER_ACCOUNT_ID,
+			);
+			return;
+		}
 	}
 
 	const shouldCreatePaymentIntent =
@@ -2339,6 +2410,7 @@ export const handleInvoiceDunningSweep = async (
 
 	let reminded = 0;
 	let uncollectible = 0;
+	let deferred = 0;
 
 	for (const invoice of batch) {
 		// A concurrent settle or void may have moved the row, and due_date anchors the cadence.
@@ -2358,8 +2430,18 @@ export const handleInvoiceDunningSweep = async (
 			});
 
 			if (action.kind === "uncollectible") {
+				let paymentInFlight = false;
 				const marked = await atomicStateChange(adapter, internalAdapter, {
-					execute: () => internalAdapter.markUncollectible(invoice.id),
+					execute: async () => {
+						const linked = await internalAdapter.findPaymentIntentsByInvoice(
+							invoice.id,
+						);
+						paymentInFlight = linked.some((intent) =>
+							IN_FLIGHT_PAYMENT_INTENT_STATUSES.includes(intent.status),
+						);
+						if (paymentInFlight) return null;
+						return internalAdapter.markUncollectible(invoice.id);
+					},
 					event: (inv) =>
 						inv
 							? {
@@ -2376,6 +2458,11 @@ export const handleInvoiceDunningSweep = async (
 								}
 							: null,
 				});
+
+				if (paymentInFlight) {
+					deferred += 1;
+					continue;
+				}
 
 				const result = marked.result;
 				// Lost the OPEN CAS to a concurrent settle or void, so there is nothing to emit.
@@ -2464,6 +2551,7 @@ export const handleInvoiceDunningSweep = async (
 		processed: batch.length,
 		reminded,
 		uncollectible,
+		deferred,
 	};
 };
 
@@ -2632,7 +2720,11 @@ const endScheduledCancellation = async (options: {
 			execute: async () => {
 				const canceled = await internalAdapter.cancelSubscription(
 					subscriptionId,
-					{ cancel_at_period_end: false, prorate: false },
+					{
+						cancel_at_period_end: false,
+						prorate: false,
+						keep_unplaced_credit: true,
+					},
 				);
 				if (!canceled) return null;
 				const { proration_credit: _prorationCredit, ...sub } = canceled;
@@ -2979,9 +3071,9 @@ export const handleSubscriptionDunning = async (
 	if (subscription.status !== "PAST_DUE") return;
 
 	const invoice = await internalAdapter.findInvoiceById(data.invoice_id);
-	if (!invoice || invoice.status === "PAID") return;
+	if (invoice?.status !== InvoiceStatus.OPEN) return;
 
-	if (data.attempt >= data.max_attempts) {
+	if (data.attempt > data.max_attempts) {
 		const subscriptionUpdated = await atomicStateChange(
 			adapter,
 			internalAdapter,
@@ -3039,10 +3131,20 @@ export const handleSubscriptionDunning = async (
 		return;
 	}
 
-	await enqueueInvoiceAutoCharge(queues, {
-		invoice_id: data.invoice_id,
-		payment_intent_id: invoice.payment_intent_id ?? undefined,
+	await internalAdapter.updateInvoicePaymentAttempt(data.invoice_id, {
+		attempt_count: data.attempt,
+		next_payment_attempt:
+			getCurrentUnixTimestamp() + dunningDelayAfterAttempt(data.attempt) / 1000,
 	});
+
+	await enqueueInvoiceAutoCharge(
+		queues,
+		{
+			invoice_id: data.invoice_id,
+			payment_intent_id: invoice.payment_intent_id ?? undefined,
+		},
+		{ jobId: `inv-ac-${data.invoice_id}-dun-${data.attempt}` },
+	);
 
 	await scheduleNextDunningAttempt(queues, {
 		subscription_id: data.subscription_id,
@@ -3050,23 +3152,37 @@ export const handleSubscriptionDunning = async (
 		attempt: data.attempt + 1,
 		max_attempts: data.max_attempts,
 	});
+};
 
-	const customer = await requireCustomer(
-		internalAdapter,
-		subscription.customer_id,
-	);
-
-	await enqueueEmail(queues, {
-		type: "invoice.payment_failed",
-		to: customer.email,
-		customer_id: subscription.customer_id,
-		data: {
-			subscription_id: data.subscription_id,
-			invoice_id: data.invoice_id,
-			attempt: data.attempt,
-			max_attempts: data.max_attempts,
-		},
-	});
+export const enqueueDueSubscriptionDunning = async (
+	internalAdapter: InternalAdapter,
+	queues: InternalQueues,
+	limit: number,
+) => {
+	const candidates =
+		await internalAdapter.findSubscriptionsDueForDunning(limit);
+	const now = Date.now();
+	for (const candidate of candidates) {
+		await enqueueSubscriptionDunning(
+			queues,
+			{
+				subscription_id: candidate.subscription_id,
+				invoice_id: candidate.invoice_id,
+				attempt: Math.min(
+					candidate.attempt_count + 1,
+					DUNNING_MAX_ATTEMPTS + 1,
+				),
+				max_attempts: DUNNING_MAX_ATTEMPTS,
+			},
+			{
+				delay: Math.max(
+					0,
+					(candidate.next_payment_attempt?.getTime() ?? now) - now,
+				),
+			},
+		);
+	}
+	return { due: candidates.length, enqueued: candidates.length };
 };
 
 export const handleSubscriptionCancel = async (
@@ -3098,6 +3214,7 @@ export const handleSubscriptionCancel = async (
 					{
 						cancel_at_period_end: data.cancel_at_period_end,
 						prorate: false,
+						keep_unplaced_credit: true,
 					},
 				);
 				if (!canceled) return null;

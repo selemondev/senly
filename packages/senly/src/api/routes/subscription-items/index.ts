@@ -27,6 +27,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { violatesConstraint } from "@/core/idempotency";
 import type {
 	SubscriptionItemCreateRequest,
 	SubscriptionItemDeleteResponse,
@@ -260,6 +261,12 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 												oneOf: [{ type: "string" }, { type: "number" }],
 											},
 										},
+										proration_behavior: {
+											type: "string",
+											enum: ["CREATE_PRORATIONS", "NONE", "ALWAYS_INVOICE"],
+											description:
+												"How to prorate the added item for the rest of the current period. CREATE_PRORATIONS defers the adjustment to the next renewal invoice. ALWAYS_INVOICE creates an immediate proration invoice when an additional charge is due. Omitted means no proration.",
+										},
 									},
 									required: ["subscription_id", "price_id"],
 								},
@@ -273,7 +280,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: {
-										$ref: "#/components/schemas/SubscriptionItem",
+										$ref: "#/components/schemas/SubscriptionItems",
 									},
 								},
 							},
@@ -330,7 +337,13 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			const startedAt = Date.now();
 			const route = "/subscription_items";
-			const { subscription_id, price_id, quantity, metadata } = ctx.body;
+			const {
+				subscription_id,
+				price_id,
+				quantity,
+				metadata,
+				proration_behavior,
+			} = ctx.body;
 
 			try {
 				const subscription =
@@ -362,6 +375,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 									price_id,
 									quantity: quantity ?? 1,
 									metadata,
+									proration_behavior,
 								}),
 							event: (item) => ({
 								type: EventsEnum.SUBSCRIPTION_ITEM_CREATED,
@@ -469,7 +483,7 @@ export const retrieveSubscriptionItem = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: {
-										$ref: "#/components/schemas/SubscriptionItem",
+										$ref: "#/components/schemas/SubscriptionItems",
 									},
 								},
 							},
@@ -578,6 +592,12 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 												oneOf: [{ type: "string" }, { type: "number" }],
 											},
 										},
+										proration_behavior: {
+											type: "string",
+											enum: ["CREATE_PRORATIONS", "NONE", "ALWAYS_INVOICE"],
+											description:
+												"How to prorate a price or quantity change for the rest of the current period. CREATE_PRORATIONS defers the adjustment to the next renewal invoice. ALWAYS_INVOICE creates an immediate proration invoice when an additional charge is due. Omitted means no proration.",
+										},
 									},
 								},
 							},
@@ -590,7 +610,7 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: {
-										$ref: "#/components/schemas/SubscriptionItem",
+										$ref: "#/components/schemas/SubscriptionItems",
 									},
 								},
 							},
@@ -623,6 +643,17 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"409": {
+							description: "Quantity is below the seats already assigned",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"SEAT_QUANTITY_BELOW_ASSIGNED",
+									]),
+								},
+							},
+						},
 						"422": {
 							description: "Validation failed",
 							headers: { ...commonHeaders },
@@ -649,7 +680,7 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 			const startedAt = Date.now();
 			const route = "/subscription_items/:id";
 			const { id } = ctx.params;
-			const { price_id, quantity, metadata } = ctx.body;
+			const { price_id, quantity, metadata, proration_behavior } = ctx.body;
 
 			try {
 				const existing =
@@ -705,6 +736,7 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 									price_id,
 									quantity,
 									metadata,
+									proration_behavior,
 								}),
 							event: (item) => ({
 								type: EventsEnum.SUBSCRIPTION_ITEM_UPDATED,
@@ -1004,12 +1036,13 @@ export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
 					itemId: ctx.params.id,
 				});
 				// Usage records restrict deletes, so an item with usage hits an FK violation; map it to a 409.
-				const message = error instanceof Error ? error.message : String(error);
 				if (
-					message.includes(
+					violatesConstraint(
+						error,
 						"usage_records_subscription_item_id_subscription_items_id_fk_1",
 					) ||
-					message.includes(
+					violatesConstraint(
+						error,
 						"usage_records_subscription_id_subscriptions_id_fk_0",
 					)
 				) {

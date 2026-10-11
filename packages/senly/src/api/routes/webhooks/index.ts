@@ -18,6 +18,7 @@ import {
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { isUniqueConstraintViolation } from "@/core/idempotency";
 import type {
 	WebhookEndpointCreateRequest,
 	WebhookEndpointListRequest,
@@ -34,15 +35,7 @@ import type { RateLimiters } from "@/core/types/redis";
 import { createPaymentEndpoint } from "../..";
 
 const isWebhookUrlConflict = (cause: unknown): boolean =>
-	cause instanceof Error &&
-	(() => {
-		const message = cause.message.toLowerCase();
-		return (
-			message.includes("webhook_endpoint_url_idx") ||
-			message.includes("duplicate key") ||
-			message.includes("unique constraint")
-		);
-	})();
+	isUniqueConstraintViolation(cause);
 
 const getKnownEventTypes = (context: Pick<PaymentContext, "pluginEvents">) => {
 	const known = new Set<string>(Object.values(EventsEnum));

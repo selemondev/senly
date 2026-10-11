@@ -75,6 +75,7 @@ export const subscriptionSchema: any = pgTable(
 		pendingProrationAdjustment: integer("pending_proration_adjustment")
 			.notNull()
 			.default(0),
+		pendingProrationTax: integer("pending_proration_tax").notNull().default(0),
 		metadata: jsonb("metadata"),
 		createdAt: timestamp("created_at", {
 			precision: 6,
@@ -101,6 +102,11 @@ export const subscriptionSchema: any = pgTable(
 			mode: "date",
 		}),
 		resumeProratedPeriodEnd: timestamp("resume_prorated_period_end", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		billingCycleAnchor: timestamp("billing_cycle_anchor", {
 			precision: 6,
 			withTimezone: true,
 			mode: "date",
