@@ -46,7 +46,6 @@ export interface HeaderOptions {
 	apiVersion: string;
 	trigger: WebHookTrigger;
 	attempt: number;
-	/** Endpoint id (we_…), sent as the senly-endpoint-id header. */
 	endpointId: string;
 }
 
