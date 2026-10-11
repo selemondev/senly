@@ -451,7 +451,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		ending_before?: string,
 		where?: { customer_id?: string; status?: CheckoutSessionStatus },
 	): Promise<CheckoutSessionListResponse>;
-	findExpiredCheckoutSessions(before: Date): Promise<CheckoutSessionResponse[]>;
+	findExpiredCheckoutSessions(
+		before: Date,
+		limit: number,
+	): Promise<CheckoutSessionResponse[]>;
 
 	createCheckoutSessionLineItems(
 		session_id: string,
@@ -1083,6 +1086,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		license_key_id: string,
 	): Promise<LicenseKeyResponse | null>;
 	findLicenseKeyByKey(key: string): Promise<LicenseKeyResponse | null>;
+	lockLicenseKey(license_key_id: string): Promise<LicenseKeyResponse | null>;
 	findLicenseKeysByGrant(
 		benefit_grant_id: string,
 	): Promise<LicenseKeyResponse[]>;
@@ -1236,6 +1240,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	findSubscriptionById(
 		subscription_id: string,
 	): Promise<SubscriptionResponse | null>;
+	lockSubscription(subscription_id: string): Promise<SubscriptionStatus | null>;
 	updateSubscription(
 		subscription_id: string,
 		data: SubscriptionUpdateRequest,
@@ -1486,6 +1491,17 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			raw_payload?: Record<string, unknown>;
 		},
 	): Promise<PaymentReceiptRecord>;
+	findUnclaimedPaymentReceipts(query: {
+		provider: Providers;
+		payment_reference: string;
+		amount: number;
+		recorded_from: number;
+		recorded_to: number;
+	}): Promise<PaymentReceiptRecord[]>;
+	claimPaymentReceipt(
+		receipt_id: string,
+		payment_intent_id: string,
+	): Promise<PaymentReceiptRecord | null>;
 
 	createAgentQuote(data: {
 		agent_identity_id: string;

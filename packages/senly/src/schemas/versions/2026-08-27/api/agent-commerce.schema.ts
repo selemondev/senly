@@ -21,7 +21,10 @@ const CheckoutSessionModeSchema = z.enum(CheckoutSessionMode);
 const RedirectPathSchema = z
 	.string()
 	.min(1)
-	.regex(/^\/(?!\/).*/, "Expected an app-relative path starting with '/'");
+	.regex(
+		/^\/(?![/\\])[^\\\p{Cc}]*$/u,
+		"Expected an app-relative path starting with '/'",
+	);
 const IntegerSchema = z.number().int();
 const PositiveIntegerSchema = IntegerSchema.positive();
 const TimestampSchema = IntegerSchema;
@@ -54,6 +57,7 @@ export const agentLineItemSnapshotSchema = z.object({
 	currency: CurrencySchema,
 	unit_amount: PositiveIntegerSchema,
 	amount: PositiveIntegerSchema,
+	tax_amount: IntegerSchema.min(0).default(0),
 	product_name: z.string(),
 	product_type: z.string(),
 	price_type: z.string(),

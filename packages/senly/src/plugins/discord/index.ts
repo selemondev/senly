@@ -3,7 +3,11 @@
 
 import { ApiError } from "@senly/errors";
 import { transitionBenefitFulfillment } from "@senly/machines/benefit_fulfillment/benefit_fulfillment.transition.machine";
-import { BenefitFulfillmentStatus, BenefitType } from "@senly/shared";
+import {
+	BenefitFulfillmentStatus,
+	BenefitGrantStatus,
+	BenefitType,
+} from "@senly/shared";
 import * as z from "zod";
 
 import { verifyBenefitPortalToken } from "@/core/benefits/benefit-portal-token";
@@ -60,7 +64,7 @@ export const discord = (options: DiscordPluginOptions) => {
 			const grant = await ctx.internalAdapter.findBenefitGrantById(
 				fulfillment.benefit_grant_id,
 			);
-			if (!grant) continue;
+			if (grant?.status !== BenefitGrantStatus.GRANTED) continue;
 
 			await ctx.jobs.enqueue(
 				"deliver",
@@ -274,6 +278,11 @@ export const discord = (options: DiscordPluginOptions) => {
 						return;
 					}
 					if (fulfillment.status === BenefitFulfillmentStatus.DELIVERED) return;
+
+					const grant = await jobCtx.internalAdapter.findBenefitGrantById(
+						payload.benefitGrantId,
+					);
+					if (grant?.status !== BenefitGrantStatus.GRANTED) return;
 
 					const link = await jobCtx.internalAdapter.findBenefitOauthLink(
 						payload.customerId,
