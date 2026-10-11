@@ -45,7 +45,6 @@ const denyingStore = (): DraftStore => {
 	return { getItem: deny, setItem: deny, removeItem: deny };
 };
 
-/** Writes refused for want of room; reads still work. */
 const fullStore = (): DraftStore & { entries: Map<string, string> } => {
 	const store = memoryStore();
 	return {
@@ -67,7 +66,6 @@ describe("consoleSearchSchema", () => {
 	});
 
 	it("heals a hand-edited link instead of throwing into an error boundary", () => {
-		// Over the share cap and the wrong type both fall back to the stored draft.
 		expect(
 			consoleSearchSchema.parse({ sql: "x".repeat(SHARE_SQL_MAX_CHARS + 1) }),
 		).toEqual({ sql: undefined });

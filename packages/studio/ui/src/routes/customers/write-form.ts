@@ -61,7 +61,6 @@ const metadataText = (value: unknown): string => {
 	return survivesRaw ? value : JSON.stringify(value);
 };
 
-/** Anything but a plain object yields no rows; key order is the stored order. */
 export const metadataRows = (value: unknown): MetadataRow[] => {
 	if (typeof value !== "object" || value === null || Array.isArray(value)) {
 		return [];
@@ -131,9 +130,7 @@ export type CustomerFormErrors = {
 	email?: string;
 	phone_number?: string;
 	external_id?: string;
-	/** The metadata bag as a whole, when the schema rejects the assembled map. */
 	metadata?: string;
-	/** Row id to message: a key the row is missing, or one it shares. */
 	metadataRows?: Record<string, string>;
 };
 
@@ -168,7 +165,6 @@ const fieldErrors = (
 
 type MetadataMap = Record<string, unknown>;
 
-/** Rows as a map, plus the rows that could not become one. */
 type MetadataDraft = { map: MetadataMap; rows: Record<string, string> };
 
 /**

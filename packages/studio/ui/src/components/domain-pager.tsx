@@ -15,7 +15,6 @@ import { isPageSize, PAGE_SIZES, showingLabel } from "../lib/cursor-pager";
 export type DomainPagerProps = {
 	pager: CursorPager;
 	limit: number;
-	/** Plural noun for the size control's name: "Customers per page". */
 	noun: string;
 	total?: number | undefined;
 	pending: boolean;

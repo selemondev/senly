@@ -58,7 +58,6 @@ const MIN_SHELL_HEIGHT = 360;
 /** Below this shell width the table list becomes a sheet; the shell is measured because the nav rail takes a varying share. */
 const COMPACT_SHELL_WIDTH = 880;
 
-/** Which half of the table list the sidebar shows. */
 type Scope = "all" | "senly" | "host";
 
 const SCOPES: { value: Scope; label: string }[] = [
@@ -248,7 +247,6 @@ export const DatabaseLayout = (): ReactElement => {
 	const chooseSchema = (next: string): void => {
 		setPickedSchema(next);
 		if (activeTable === null) return;
-		// Keep the open table only if the new schema has one by that name; otherwise land on the index.
 		const moved = tables.some(
 			(table) => table.schema === next && table.name === activeTable,
 		);

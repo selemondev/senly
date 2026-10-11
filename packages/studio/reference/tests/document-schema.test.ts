@@ -37,7 +37,6 @@ const document = {
 	},
 };
 
-/** Walks a `#/a/b/c` pointer the way the renderer's proxy does. */
 const resolvePointer = (root: unknown, pointer: string): unknown => {
 	let node = root;
 	for (const segment of pointer.replace(/^#\//, "").split("/")) {

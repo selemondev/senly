@@ -41,7 +41,6 @@ export type DataGridSort = { column: string; direction: "asc" | "desc" };
 export type DataGridProps = {
 	columns: DataGridColumn[];
 	rows: CellValue[][];
-	/** Absolute index of the first row, used for the gutter numbering. */
 	rowOffset: number;
 	sort: DataGridSort | null;
 	onSortChange: (next: DataGridSort | null) => void;

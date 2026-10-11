@@ -44,7 +44,6 @@ import type { WebhooksSearch } from "./search";
 
 const route = getRouteApi("/webhooks/");
 
-/** A burst of runtime frames refreshes the list at most at this pace. */
 const TAIL_REFRESH_MS = 800;
 const ALL_EVENTS = {} as const;
 const ALL = "all";

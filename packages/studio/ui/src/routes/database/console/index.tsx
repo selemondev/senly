@@ -287,7 +287,6 @@ export const SqlConsolePage = (): ReactElement => {
 		}
 	}, [rejection, runVariables]);
 
-	// Re-sends the exact document the token was issued for, through the same mutation.
 	const confirmWrite = useCallback(() => {
 		if (confirming === null) return;
 		const { sql, preview } = confirming;

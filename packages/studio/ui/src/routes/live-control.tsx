@@ -22,7 +22,6 @@ export const LiveControl = ({
 }: {
 	live: boolean;
 	state: StreamState;
-	/** What the tail streams, in the button's words: "events", "logs". */
 	subject: string;
 	onToggle: () => void;
 }): ReactElement => (

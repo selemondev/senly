@@ -214,8 +214,6 @@ export const handleStudioRequest = async (
 		});
 	}
 
-	// `/` falls through to the root static mount at the bottom of this function.
-
 	if (url.pathname === "/api/studio/handshake") {
 		const verdict = ctx.guard.authorize({
 			headers: {
@@ -428,7 +426,6 @@ const serveDomain = async (
 	const match = matchDomainRoute(routes, url, method);
 	if (!match.ok) {
 		if (match.reason === "method_not_allowed") {
-			// The path exists but not the verb; the `allow` header says which do.
 			respond(
 				response,
 				405,
@@ -538,7 +535,6 @@ const serveSystem = async (
 	const match = resolveSystemRoute(routes, url, method);
 	if (!match.ok) {
 		if (match.reason === "method_not_allowed") {
-			// The path exists but not the verb; the `allow` header says which do.
 			respond(
 				response,
 				405,
@@ -633,7 +629,6 @@ const runConsole = async (
 		}
 		return result;
 	} catch (error) {
-		// A run that died mid-document records how many writes the instance already kept.
 		if (
 			error instanceof StudioDatabaseError &&
 			error.statements !== undefined

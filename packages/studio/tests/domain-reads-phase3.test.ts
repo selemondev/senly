@@ -32,7 +32,6 @@ import {
 
 const skip = integrationUnavailableReason();
 
-/** A deterministic uuid whose tail orders with the argument, seed-stable. */
 const uuid = (tail: string): string =>
 	`00000000-0000-4000-8000-${tail.padStart(12, "0")}`;
 
@@ -43,7 +42,6 @@ const MINUTE = 60_000;
 const SECOND = 1_000;
 const at = (offsetMs: number): Date => new Date(BASE + offsetMs);
 
-/** Payment intents, oldest first: statuses SUCCEEDED/FAILED/PROCESSING/… . */
 const INTENT = [uuid("1000"), uuid("1001"), uuid("1002"), uuid("1003")];
 const INTENT_STATUS = [
 	"SUCCEEDED",
@@ -59,15 +57,10 @@ const TXN_KIND = ["PAYMENT", "PAYMENT", "PAYMENT", "REFUND"] as const;
 const TXN_STATUS = ["COMPLETED", "FAILED", "PENDING", "COMPLETED"] as const;
 const TXN_AMOUNT = [2500, 1800, 3200, 1250];
 
-/** Two balanced double-entry groups: one per COMPLETED transaction. */
 const GROUP = [uuid("3000"), uuid("3001")];
 /** The refund group's source: a refund row exists in no table studio seeds. */
 const REFUND_SOURCE = uuid("3fff");
 
-/**
- * Events: one aimed at intent 0, one failed-delivery event, one object-less,
- * and one aimed at the owner customer.
- */
 const EVT = uuid("4000");
 const EVT_FAILED = uuid("4001");
 const EVT_NO_OBJECT = uuid("4002");
@@ -98,9 +91,7 @@ describe.skipIf(skip !== null)(
 	() => {
 		let kit: TestDatabase;
 		let ctx: DomainContext;
-		/** The customer every seeded intent and transaction belongs to. */
 		let ownerId: string;
-		/** That customer's bare uuid: what the columns hold. */
 		let ownerUuid: string;
 
 		beforeAll(async () => {
@@ -569,7 +560,6 @@ describe.skipIf(skip !== null)(
 					endingBefore: older.data[0]?.id,
 				}),
 			);
-			// The adjacent newer page is the first one, and nothing is newer.
 			expect(back.data).toEqual(first.data);
 			expect(back.hasMore).toBe(false);
 		});
@@ -662,8 +652,6 @@ describe.skipIf(skip !== null)(
 		});
 
 		it("walks the event list with startingAfter into older rows", async () => {
-			// Seeded newest last: EVT, EVT_FAILED (+1s), EVT_NO_OBJECT (+2s),
-			// EVT_CUSTOMER (+3s).
 			const first = await readEvents(
 				ctx,
 				eventListQuerySchema.parse({ limit: 2 }),

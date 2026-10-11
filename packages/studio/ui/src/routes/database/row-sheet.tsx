@@ -7,13 +7,11 @@ import { CellValueView } from "../../components/cell-value";
 
 export type RowField = {
 	name: string;
-	/** The column's declared type, or `null` when the source has none (a query result). */
 	dataType: string | null;
 	isPrimaryKey: boolean;
 	value: CellValue;
 };
 
-/** The full row the grid truncates, rendered with the cells' own `CellValueView`. */
 export const RowSheet = ({
 	open,
 	onOpenChange,
@@ -23,9 +21,7 @@ export const RowSheet = ({
 }: {
 	open: boolean;
 	onOpenChange: (next: boolean) => void;
-	/** What the row belongs to: a table name, or the statement that returned it. */
 	title: string;
-	/** Absolute index in the rows' current ordering, for orientation. */
 	rowIndex: number;
 	fields: RowField[];
 }): ReactElement => (

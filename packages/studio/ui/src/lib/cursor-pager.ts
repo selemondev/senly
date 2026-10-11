@@ -7,9 +7,7 @@ import { DOMAIN_LIST_LIMIT_DEFAULT } from "../../../src/lanes/domain/contract";
  * Each field heals with `.catch`, so a hand-edited URL lands on the newest page instead of an error.
  */
 export const cursorSearchFields = {
-	/** Next-page cursor: the rows older than this id. */
 	starting_after: z.string().min(1).optional().catch(undefined),
-	/** Previous-page cursor: the rows immediately newer than this id. */
 	ending_before: z.string().min(1).optional().catch(undefined),
 	page: z.coerce.number().int().min(2).optional().catch(undefined),
 };
@@ -40,12 +38,9 @@ export const firstPage: CursorSearch = {
 };
 
 export type CursorPager = {
-	/** 1-based rows on screen, or null when the URL has a cursor but no page. */
 	range: { from: number; to: number } | null;
 	shown: number;
-	/** The search patch that steps to the newer page, or null at the top. */
 	previous: CursorSearch | null;
-	/** The search patch that steps to the older page, or null at the end. */
 	next: CursorSearch | null;
 };
 

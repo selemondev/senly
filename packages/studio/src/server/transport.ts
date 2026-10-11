@@ -15,7 +15,6 @@ export type StudioRequest = {
 	): unknown;
 	/** Stops reading an oversized body; a transport that has the whole body already can omit it. */
 	pause?(): unknown;
-	/** Drops the connection after an oversized body's refusal has been sent. */
 	destroy?(): unknown;
 };
 
@@ -28,7 +27,6 @@ export type StudioResponse = {
 		headers?: Record<string, string | number | string[]>,
 	): unknown;
 	setHeader(name: string, value: string | number | readonly string[]): unknown;
-	/** Sends the event-stream headers before the first frame. */
 	flushHeaders?(): unknown;
 	write(chunk: string | Uint8Array): boolean;
 	end(chunk?: string | Uint8Array): unknown;

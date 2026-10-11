@@ -78,7 +78,6 @@
 	background: var(--senly-color-muted);
 }
 
-/* Domain and action are grid columns of their own on a wide row. */
 .log-row__facets {
 	display: contents;
 }

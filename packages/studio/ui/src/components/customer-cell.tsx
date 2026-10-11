@@ -6,7 +6,6 @@ import { useCustomer } from "../lib/queries";
 import { useDomainClient } from "../routes/customers/client";
 import { customerName } from "../routes/customers/format";
 
-/** `lead` gives the name foreground weight when it is the row's first fact. */
 export const CustomerCell = ({
 	id,
 	name,

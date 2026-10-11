@@ -56,7 +56,6 @@ import { InvoiceCreateSheet } from "./write";
 
 const route = getRouteApi("/invoices/");
 
-/** "all" sends no filter; every other key is a status the lane filters on. */
 const STATUS_ITEMS: Record<"all" | InvoiceStatus, string> = {
 	all: ALL_STATUSES_LABEL,
 	DRAFT: INVOICE_STATUSES.DRAFT.label,

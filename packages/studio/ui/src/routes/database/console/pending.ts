@@ -7,7 +7,6 @@ export const PENDING_DELAY_MS = 250;
 /** Long enough for the pending state to register once shown. */
 export const PENDING_HOLD_MS = 400;
 
-/** What the UI should draw for a run: entering is delayed, leaving is held. */
 export const useDeferredPending = (active: boolean): boolean => {
 	const [shown, setShown] = useState(false);
 	const shownAt = useRef(0);

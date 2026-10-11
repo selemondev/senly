@@ -2,10 +2,8 @@ import { ConnectorError } from "./connector";
 
 // Fetch-based SSE, not `EventSource`, because the pairing token must travel in a header.
 
-/** `data` is the frame's `data:` lines joined, JSON-parsed when possible. */
 export type SseFrame = { id: string | null; event: string; data: unknown };
 
-/** What `done` settles to: a deliberate or clean end, or why the tail died. */
 export type StreamOutcome = "closed" | { error: ConnectorError };
 
 /** Follows the SSE spec: fields accumulate until a blank line, `\r\n` ends a line, and `:` lines are keepalives. */
@@ -71,7 +69,6 @@ export const appendCapped = <T>(rows: T[], row: T, cap: number): T[] =>
 		? [...rows.slice(rows.length - cap + 1), row]
 		: [...rows, row];
 
-/** Once the stream opens its only failure is the connection; `close()` or the caller's signal ends it quietly. */
 export const openSystemStream = (input: {
 	baseUrl: string;
 	token: string;

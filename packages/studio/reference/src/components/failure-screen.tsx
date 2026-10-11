@@ -6,7 +6,6 @@ import { StateScreen } from "./state-screen.tsx";
 
 export const STUDIO_COMMAND = "bunx @senly/studio ./src/senly.ts";
 
-/** Maps each connector failure to the step the reader must take to recover. */
 export const FailureScreen = (props: {
 	error: unknown;
 	onForgetToken: () => void;

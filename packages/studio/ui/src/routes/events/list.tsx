@@ -41,7 +41,6 @@ const route = getRouteApi("/events/");
 
 const COUNT = new Intl.NumberFormat();
 
-/** Links to the object's page when `objectRoute` names one, else shows the bare id with its type in the title. */
 const ObjectLink = ({
 	objectType,
 	objectId,

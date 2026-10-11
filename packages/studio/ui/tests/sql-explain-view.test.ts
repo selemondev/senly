@@ -20,7 +20,6 @@ import {
 	treeKeyIntent,
 } from "../src/routes/database/console/explain-view";
 
-/** Postgres 16's `explain (analyze, format json)` of an orders/customers join filtered to KE, as the connector parses it. */
 const HASH_JOIN: ExplainNode[] = [
 	{
 		label: "Aggregate",
@@ -155,7 +154,6 @@ const NESTED_LOOP: ExplainNode[] = [
 	},
 ];
 
-/** A partitioned scan: 62 nodes, 59 of which cost nothing between them. */
 const PARTITIONED: ExplainNode[] = [
 	{
 		label: "Append",
@@ -279,7 +277,6 @@ const INIT_PLAN: ExplainNode[] = [
 	},
 ];
 
-/** The same 62 nodes as a plain `EXPLAIN`: no ANALYZE, nothing measured. */
 const unmeasured = (node: ExplainNode): ExplainNode => ({
 	...node,
 	rowsActual: null,
@@ -322,7 +319,6 @@ describe("planTotalMs", () => {
 
 describe("self time", () => {
 	it("charges each node only the time its children did not spend", () => {
-		// The root holds 17.804ms of inclusive time; 16.349 of it is the join's.
 		expect(rowAt(HASH_JOIN, "0").selfMs).toBeCloseTo(1.455, 3);
 		expect(rowAt(HASH_JOIN, "0.0").selfMs).toBeCloseTo(7.647, 3);
 		expect(rowAt(HASH_JOIN, "0.0.0").selfMs).toBeCloseTo(7.213, 3);

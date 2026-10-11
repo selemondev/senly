@@ -4,10 +4,8 @@ import type { RefObject } from "react";
 import { useRegisterActions } from "../shell/action-registry";
 import type { StudioAction } from "../shell/action-registry";
 
-/** Each row's primary cell carries the one real link to its record. */
 const ROW_LINK = ".domain-rows__link";
 
-/** Stops at either end; with no row focused, the list is entered at the end the step points to. */
 export const stepRow = (
 	current: number,
 	count: number,
@@ -60,7 +58,6 @@ const focusRow = (
 };
 
 type ListHotkeys = {
-	/** Action id prefix, e.g. `invoices`. */
 	resource: string;
 	search?: { ref: RefObject<HTMLInputElement | null>; label: string };
 	/** Whether rows are on screen, so row stepping is only offered when it can move. */
@@ -69,7 +66,6 @@ type ListHotkeys = {
 	create?: { label: string; run: () => void };
 };
 
-/** Registers `/` search, `J`/`K` row focus and `N` create; returns the ref for `.domain-rows`. */
 export const useListHotkeys = ({
 	resource,
 	search,

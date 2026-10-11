@@ -5,9 +5,7 @@ import { StudioDatabaseError, toDatabaseError } from "./errors";
 
 export type SqlExecutor = {
 	dialect: "postgres";
-	/** One statement, in its own read-only transaction. */
 	query<T>(text: string, params: readonly unknown[]): Promise<{ rows: T[] }>;
-	/** Pins one connection for the callback without opening a transaction; the caller owns it. */
 	session<T>(run: (statement: SqlStatement) => Promise<T>): Promise<T>;
 	close?(): Promise<void>;
 };
@@ -330,7 +328,6 @@ const describe = (database: unknown): string => {
 		: `a ${name} instance`;
 };
 
-/** Throws a `StudioDatabaseError` explaining why when `database` holds no readable Postgres driver. */
 export const resolveSqlExecutor = (
 	database: unknown,
 	timeoutMs: number = STATEMENT_TIMEOUT_MS,

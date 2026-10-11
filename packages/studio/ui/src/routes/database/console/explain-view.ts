@@ -7,9 +7,7 @@ import type {
 
 /** An order of magnitude: the divergence an EXPLAIN reader looks for. */
 export const MISESTIMATE_FACTOR = 10;
-/** A plan this size or smaller opens whole. */
 export const AUTO_COLLAPSE_ROWS = 40;
-/** Below this share of the run, a subtree is folded rather than scrolled. */
 export const AUTO_COLLAPSE_SHARE = 0.01;
 
 const COUNT = new Intl.NumberFormat();
@@ -31,16 +29,13 @@ export type ExplainRow = {
 	costTotal: number | null;
 	rowsPlanned: number | null;
 	rowsActual: number | null;
-	/** Inclusive time, loops included. */
 	actualMs: number | null;
-	/** Inclusive time minus the children's: this node's own cost. */
 	selfMs: number | null;
 	selfShare: number;
 	subtreeShare: number;
 	misestimate: ExplainMisestimate;
 	misestimateFactor: number | null;
 	childCount: number;
-	/** Descendants this row is standing in for while folded. */
 	hiddenCount: number;
 	collapsed: boolean;
 	slowest: boolean;
@@ -130,7 +125,6 @@ const visitPlan = (nodes: ExplainNode[]): Visit[] => {
 	return visits;
 };
 
-/** True when a strict ancestor of `path` is folded. */
 const isHidden = (path: string, collapsed: Record<string, true>): boolean => {
 	let cut = path.lastIndexOf(".");
 	while (cut > 0) {

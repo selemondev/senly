@@ -67,7 +67,6 @@ const useScrollRegion = (
 	}, [tableRef, label, rows, columns]);
 };
 
-/** A table set into a detail card, built from the lists' column model. */
 export const RelatedTable = <T extends { id: string }>({
 	label,
 	columns,
@@ -127,30 +126,20 @@ export const RelatedTable = <T extends { id: string }>({
 };
 
 export type RelatedCardProps<T extends { id: string }> = {
-	/** The card's heading and the table's accessible name. */
 	title: string;
 	columns: ReadonlyArray<DomainColumn<T>>;
 	rows: ReadonlyArray<T>;
-	/** A whole sentence: "No invoices for this customer yet." */
 	empty: string;
-	/** The lane's cap; absent for an uncapped list. */
 	limit?: number | undefined;
-	/** The whole count when the lane knows it. */
 	total?: number | null | undefined;
-	/** A `<Link>` to the filtered list, shown beside the cap note. */
 	viewAll?: ReactElement | undefined;
-	/** Trailing head controls: "Add line", "Create price". */
 	actions?: ReactNode;
-	/** One muted line under the head. */
 	summary?: ReactNode;
-	/** Under the table: totals, "Show archived". */
 	footer?: ReactNode;
-	/** While a new page of rows loads over the previous one. */
 	busy?: boolean;
 	stickyLastColumn?: boolean;
 };
 
-/** A detail page's related records: title, count, table, cap note. */
 export const RelatedCard = <T extends { id: string }>({
 	title,
 	columns,
@@ -202,7 +191,6 @@ export const RelatedCard = <T extends { id: string }>({
 	);
 };
 
-/** What every payment-intent row needs; the customer detail's rows (status as `string`) fit too. */
 export type RelatedPaymentIntent = Pick<
 	PaymentIntentSummary,
 	"id" | "amount" | "currency" | "createdAt"
@@ -286,7 +274,6 @@ export const PaymentIntentsCard = ({
 	/>
 );
 
-/** What every transaction row needs; the customer detail's rows fit too. */
 export type RelatedTransaction = Pick<
 	TransactionSummary,
 	"id" | "type" | "status" | "amount" | "currency" | "createdAt"
@@ -338,7 +325,6 @@ const TRANSACTION_COLUMNS: ReadonlyArray<DomainColumn<RelatedTransaction>> = [
 	},
 ];
 
-/** A detail page's transactions; `record` names the page's record in the empty state. */
 export const TransactionsCard = ({
 	transactions,
 	record,
@@ -414,7 +400,6 @@ const TIMELINE_COLUMNS: ReadonlyArray<DomainColumn<EventSummary>> = [
 	},
 ];
 
-/** The events that reference a detail page's record, newest first. */
 export const TimelineCard = ({
 	events,
 	record,

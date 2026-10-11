@@ -54,7 +54,6 @@ import type { SubscriptionsSearch } from "./search";
 
 const route = getRouteApi("/subscriptions/");
 
-/** "all" sends no filter; every other key is a status the lane filters on. */
 const STATUS_ITEMS: Record<"all" | SubscriptionStatus, string> = {
 	all: ALL_STATUSES_LABEL,
 	...SUBSCRIPTION_STATUS_LABELS,
