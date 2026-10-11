@@ -1,0 +1,376 @@
+// Duplicate requests that lose the idempotency insert race must never run the handler with another
+// request's record and lock token; otherwise a loser's failure write fences out the winner's commit.
+
+import { ApiError, EndpointError } from "@senly/errors";
+import {
+	CheckoutSessionMode,
+	Currency,
+	PaymentIntentStatus,
+	PaymentProviders,
+	Price,
+	Product,
+} from "@senly/shared";
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	test,
+} from "vitest";
+
+import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import { createCheckoutSession } from "@/core/api/routes/checkout-sessions/index";
+import {
+	confirmPaymentIntent,
+	createPaymentIntent,
+} from "@/core/api/routes/payment-intents/index";
+import { createRefund } from "@/core/api/routes/refunds/index";
+import { stripPrefix } from "@/core/db/utils";
+import { createQueues } from "@/core/queue/queues/queue.config";
+import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
+import type { PaymentContext } from "@/core/types/context";
+import type { InternalQueues } from "@/core/types/queues.interface";
+import type { RateLimiters } from "@/core/types/redis";
+import type { TestDatabase } from "@/test-support/pg-harness";
+import {
+	createTestDatabase,
+	integrationUnavailableReason,
+} from "@/test-support/pg-harness";
+import type { TestRedis } from "@/test-support/redis-harness";
+import {
+	createTestRedis,
+	redisUnavailableReason,
+} from "@/test-support/redis-harness";
+
+const skip = integrationUnavailableReason() ?? redisUnavailableReason();
+const CONCURRENCY = 20;
+
+const passthrough = createPaymentMiddleware(async () => ({}));
+const rateLimiters = {
+	read: passthrough,
+	create: passthrough,
+	update: passthrough,
+	delete: passthrough,
+} as unknown as RateLimiters;
+
+type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+type Body = "a" | "b";
+
+interface Outcome {
+	ok: boolean;
+	status: number;
+	code: string | null;
+	id: string | null;
+}
+
+interface RouteUnderTest {
+	scope: string;
+	send: (body: Body, key: string) => Promise<Outcome>;
+	/** Rows the handler writes once per execution, so duplicates show up as a count above one. */
+	executions: () => Promise<number>;
+}
+
+const invoke = async (
+	endpoint: unknown,
+	input: Record<string, unknown>,
+	key: string,
+): Promise<Outcome> => {
+	try {
+		const response = (await (endpoint as DirectEndpoint)({
+			...input,
+			request: new Request("https://merchant.example.com", {
+				method: "POST",
+				headers: { "idempotency-key": key },
+			}),
+			asResponse: true,
+		})) as Response;
+		const body = (await response.json()) as {
+			id?: string;
+			code?: string;
+			error?: { code?: string };
+		};
+		return {
+			ok: response.ok,
+			status: response.status,
+			code: response.ok ? null : (body.error?.code ?? body.code ?? null),
+			id: response.ok ? (body.id ?? null) : null,
+		};
+	} catch (error) {
+		const cause = error instanceof EndpointError ? error.cause : error;
+		if (cause instanceof ApiError) {
+			return {
+				ok: false,
+				status: Number(cause.statusCode),
+				code: cause.errorCode,
+				id: null,
+			};
+		}
+		throw error;
+	}
+};
+
+describe.skipIf(skip !== null)(
+	"concurrent same-key requests to idempotent routes (real PostgreSQL)",
+	() => {
+		let kit: TestDatabase;
+		let redis: TestRedis;
+		let queues: InternalQueues;
+		let context: PaymentContext;
+
+		beforeAll(async () => {
+			[kit, redis] = await Promise.all([
+				createTestDatabase(),
+				createTestRedis(),
+			]);
+			queues = createQueues({
+				connection: redis.connection,
+				prefix: `idempotency-routes-${process.pid}`,
+			});
+			context = {
+				options: { version: "2026-08-27" },
+				version: "2026-08-27",
+				appName: "test",
+				baseURL: "https://merchant.example.com",
+				tunnelURL: "",
+				adapter: kit.adapter,
+				internalAdapter: kit.internalAdapter,
+				internalQueues: queues,
+				runtimeEvents: { emit: <T>(value: T) => value },
+				requestId: "idempotency-routes-test",
+				plugins: [],
+				pluginEvents: {},
+				logger: {
+					debug: () => {},
+					info: () => {},
+					warn: () => {},
+					error: () => {},
+				},
+			} as unknown as PaymentContext;
+		}, 180_000);
+
+		afterAll(async () => {
+			await Promise.allSettled(
+				Object.values(queues ?? {}).map((queue) => queue.close()),
+			);
+			await Promise.allSettled([kit?.teardown(), redis?.teardown()]);
+		}, 60_000);
+
+		beforeEach(async () => {
+			await kit.reset();
+		});
+
+		let seq = 0;
+		const seedCustomer = () => {
+			seq += 1;
+			return kit.internalAdapter.createCustomer({
+				email: `idem-${seq}@example.com`,
+				first_name: "Achieng",
+				phone_number: `+2547${String(seq).padStart(8, "0")}`,
+			});
+		};
+
+		const countRows = async (model: string, field: string, value: string) =>
+			(await kit.adapter.findMany({ model, where: [{ field, value }] })).length;
+
+		const refundRoute = async (): Promise<RouteUnderTest> => {
+			const customer = await seedCustomer();
+			const intent = await kit.internalAdapter.createPaymentIntent({
+				amount: 50_000,
+				currency: Currency.KES,
+				phone_number: customer.phone_number ?? "+254700000000",
+				customer_id: customer.id,
+				provider: PaymentProviders.DARAJA,
+			});
+			await kit.internalAdapter.updatePaymentIntentStatus(intent.id, {
+				status: PaymentIntentStatus.SUCCEEDED,
+				completed_at: new Date(),
+			});
+			return {
+				scope: `refund.create:${intent.id}`,
+				send: (body, key) =>
+					invoke(
+						createRefund(rateLimiters),
+						{
+							body: {
+								payment_intent_id: intent.id,
+								amount: body === "a" ? 10_000 : 20_000,
+							},
+							context,
+						},
+						key,
+					),
+				executions: () =>
+					countRows("refunds", "payment_intent_id", stripPrefix(intent.id)),
+			};
+		};
+
+		const paymentIntentCreateRoute = async (): Promise<RouteUnderTest> => {
+			const customer = await seedCustomer();
+			return {
+				scope: `payment_intent.create:${customer.id}`,
+				send: (body, key) =>
+					invoke(
+						createPaymentIntent(rateLimiters),
+						{
+							body: {
+								amount: body === "a" ? 10_000 : 20_000,
+								currency: Currency.KES,
+								customer_id: customer.id,
+								phone_number: customer.phone_number ?? "+254700000000",
+								provider: PaymentProviders.DARAJA,
+							},
+							context,
+						},
+						key,
+					),
+				executions: () =>
+					countRows("payment_intents", "customer_id", stripPrefix(customer.id)),
+			};
+		};
+
+		const paymentIntentConfirmRoute = async (): Promise<RouteUnderTest> => {
+			const customer = await seedCustomer();
+			const intent = await kit.internalAdapter.createPaymentIntent({
+				amount: 10_000,
+				currency: Currency.KES,
+				phone_number: customer.phone_number ?? "+254700000000",
+				customer_id: customer.id,
+				provider: PaymentProviders.DARAJA,
+			});
+			return {
+				scope: `payment_intent.confirm:${intent.id}`,
+				send: (body, key) =>
+					invoke(
+						confirmPaymentIntent(rateLimiters),
+						{
+							params: { id: intent.id },
+							body: {
+								phone_number: body === "a" ? "+254711111111" : "+254722222222",
+							},
+							context,
+						},
+						key,
+					),
+				executions: () =>
+					countRows("audit_logs", "object_id", stripPrefix(intent.id)),
+			};
+		};
+
+		const checkoutSessionCreateRoute = async (): Promise<RouteUnderTest> => {
+			const customer = await seedCustomer();
+			const product = await kit.internalAdapter.createProduct(
+				productCreateRequestSchema.parse({
+					name: `Course ${seq}`,
+					type: Product.SERVICE,
+				}),
+			);
+			const price = await kit.internalAdapter.createPrice(
+				priceCreateSchema.parse({
+					product_id: product.id,
+					unit_amount: 30_000,
+					currency: Currency.KES,
+					type: Price.ONE_TIME,
+				}),
+			);
+			return {
+				scope: `checkout_session.create:${customer.id}`,
+				send: (body, key) =>
+					invoke(
+						createCheckoutSession(rateLimiters),
+						{
+							body: {
+								mode: CheckoutSessionMode.PAYMENT,
+								customer_id: customer.id,
+								success_url:
+									body === "a" ? "/billing/success" : "/billing/thanks",
+								cancel_url: "/billing/cancel",
+								line_items: [{ price_id: price.id, quantity: 1 }],
+							},
+							context,
+						},
+						key,
+					),
+				executions: () =>
+					countRows(
+						"checkout_sessions",
+						"customer_id",
+						stripPrefix(customer.id),
+					),
+			};
+		};
+
+		// Exactly one request runs the handler; same-body losers replay its response or get a
+		// retryable 409, other-body requests are key reuse, and the winner's record is committed.
+		const expectSingleExecution = async (
+			route: RouteUnderTest,
+			key: string,
+			outcomes: { body: Body; outcome: Outcome }[],
+		) => {
+			const summary = JSON.stringify(
+				outcomes.map(
+					({ body, outcome }) =>
+						`${body}:${outcome.status}:${outcome.code ?? "ok"}`,
+				),
+			);
+			const wins = outcomes.filter(({ outcome }) => outcome.ok);
+			const winnerBodies = new Set(wins.map(({ body }) => body));
+			const winnerResponses = new Set(
+				wins.map(({ outcome }) => `${outcome.status}:${outcome.id}`),
+			);
+			expect(winnerBodies.size, summary).toBe(1);
+			expect(winnerResponses.size, summary).toBe(1);
+			const [winnerBody] = [...winnerBodies];
+			const [winner] = wins.map(({ outcome }) => outcome);
+			expect(winner?.id, summary).toEqual(expect.any(String));
+
+			for (const { body, outcome } of outcomes) {
+				if (outcome.ok) continue;
+				expect({ status: outcome.status, code: outcome.code }, summary).toEqual(
+					body === winnerBody
+						? { status: 409, code: "IDEMPOTENCY_IN_PROGRESS" }
+						: { status: 400, code: "IDEMPOTENCY_KEY_REUSE" },
+				);
+			}
+
+			expect(await route.executions(), summary).toBe(1);
+			const record = await kit.internalAdapter.findIdempotencyRecord(
+				route.scope,
+				key,
+			);
+			expect(record?.status, summary).toBe("completed");
+			expect(await route.send(winnerBody as Body, key)).toEqual(winner);
+		};
+
+		describe.each([
+			["POST /refunds", refundRoute],
+			["POST /payment_intents", paymentIntentCreateRoute],
+			["POST /payment_intents/:id/confirm", paymentIntentConfirmRoute],
+			["POST /checkout/sessions", checkoutSessionCreateRoute],
+		] as const)("%s", (_name, seedRoute) => {
+			test(`${CONCURRENCY} same-key requests execute once`, async () => {
+				const route = await seedRoute();
+				const key = `same-body-${seq}`;
+				const outcomes = await Promise.all(
+					Array.from({ length: CONCURRENCY }, async () => ({
+						body: "a" as const,
+						outcome: await route.send("a", key),
+					})),
+				);
+				await expectSingleExecution(route, key, outcomes);
+			}, 60_000);
+
+			test(`${CONCURRENCY} same-key requests with two bodies execute once`, async () => {
+				const route = await seedRoute();
+				const key = `mixed-body-${seq}`;
+				const outcomes = await Promise.all(
+					Array.from({ length: CONCURRENCY }, async (_, index) => {
+						const body: Body = index % 2 === 0 ? "a" : "b";
+						return { body, outcome: await route.send(body, key) };
+					}),
+				);
+				await expectSingleExecution(route, key, outcomes);
+			}, 60_000);
+		});
+	},
+);
