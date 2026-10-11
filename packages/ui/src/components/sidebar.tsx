@@ -176,7 +176,6 @@ const SidebarMenuItem = forwardRef<
 
 type SidebarMenuButtonProps = ComponentPropsWithoutRef<"button"> & {
 	isActive?: boolean;
-	/** Replaces the `<button>`, e.g. `render={<Link to="/customers" />}` for a nav row that is a real link. */
 	render?: useRender.RenderProp;
 };
 

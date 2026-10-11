@@ -26,7 +26,6 @@ type DateRangePickerProps = Omit<
 	value?: DateRange;
 	defaultValue?: DateRange;
 	onChange?: (range: DateRange) => void;
-	/** Earliest selectable day; days before it are disabled. Defaults to today. */
 	minDate?: Date;
 	presets?: DateRangePreset[];
 	locale?: string;
@@ -71,7 +70,6 @@ const DEFAULT_PRESETS: DateRangePreset[] = [
 	{
 		label: "Weekend",
 		range: (anchor) => {
-			// Saturday on or after the anchor, through Sunday.
 			const saturday = addDays(anchor, (6 - anchor.getDay() + 7) % 7);
 			return { from: saturday, to: addDays(saturday, 1) };
 		},
