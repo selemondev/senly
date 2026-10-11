@@ -7,6 +7,7 @@ import {
 	AuditAction,
 	AuditActor,
 	BenefitFulfillmentStatus,
+	BenefitGrantStatus,
 	CheckoutSessionMode,
 	CheckoutSessionStatus,
 	Currency,
@@ -2602,6 +2603,18 @@ export const handleBenefitFulfillmentSweep = async (
 			);
 			// Nothing to re-drive against; leave the row for a human.
 			if (!grant) continue;
+			if (grant.status !== BenefitGrantStatus.GRANTED) {
+				await internalAdapter.updateBenefitFulfillmentStatusIfCurrent(
+					fulfillment.id,
+					[BenefitFulfillmentStatus.PENDING],
+					{
+						status: BenefitFulfillmentStatus.FAILED,
+						last_error: `benefit grant is ${grant.status}`,
+						attempts: MAX_FULFILLMENT_ATTEMPTS,
+					},
+				);
+				continue;
+			}
 			const benefit = await internalAdapter.findBenefitById(grant.benefit_id);
 			if (!benefit) continue;
 
@@ -2659,6 +2672,18 @@ export const handleBenefitFulfillmentSweep = async (
 				fulfillment.benefit_grant_id,
 			);
 			if (!grant) continue;
+			if (grant.status !== BenefitGrantStatus.GRANTED) {
+				await internalAdapter.updateBenefitFulfillmentStatusIfCurrent(
+					fulfillment.id,
+					[BenefitFulfillmentStatus.FAILED],
+					{
+						status: BenefitFulfillmentStatus.FAILED,
+						last_error: `benefit grant is ${grant.status}`,
+						attempts: MAX_FULFILLMENT_ATTEMPTS,
+					},
+				);
+				continue;
+			}
 			const benefit = await internalAdapter.findBenefitById(grant.benefit_id);
 			if (!benefit) continue;
 
