@@ -24,6 +24,7 @@ export interface DrizzleQueryBuilder extends PromiseLike<DrizzleRow[]> {
 	values(values: DrizzleRow): DrizzleQueryBuilder;
 	set(values: DrizzleRow): DrizzleQueryBuilder;
 	returning(): DrizzleQueryBuilder;
+	for(strength: "update"): DrizzleQueryBuilder;
 	execute(): Promise<DrizzleRow[]>;
 }
 
@@ -34,7 +35,10 @@ export interface RuntimeClient {
 	update(table: DrizzleTable): DrizzleQueryBuilder;
 	delete(table: DrizzleTable): DrizzleQueryBuilder;
 	execute(query: unknown): Promise<unknown>;
-	transaction<T>(callback: (tx: RuntimeClient) => Promise<T>): Promise<T>;
+	transaction<T>(
+		callback: (tx: RuntimeClient) => Promise<T>,
+		config?: { isolationLevel: "read committed" },
+	): Promise<T>;
 	readonly _?: { readonly fullSchema?: Record<string, unknown> };
 }
 
