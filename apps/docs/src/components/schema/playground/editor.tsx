@@ -79,7 +79,6 @@ const editorTheme = EditorView.theme({
 	},
 });
 
-/** The longest shared start and end of two strings, as the one change that turns `from` into `to`. */
 function minimalChange(from: string, to: string) {
 	let start = 0;
 	const limit = Math.min(from.length, to.length);

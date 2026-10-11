@@ -21,8 +21,6 @@
 	font-family: inherit;
 }
 
-/* Header */
-
 .billing-usage__head {
 	display: flex;
 	flex-shrink: 0;
@@ -136,8 +134,6 @@
 	}
 }
 
-/* Panel */
-
 .billing-usage__panel {
 	display: flex;
 	flex: 1;
@@ -158,7 +154,6 @@
 	padding: 1rem;
 }
 
-/* The counter and its chart are the hero: the chart takes whatever height the stream and invoice leave. */
 .billing-usage__hero {
 	display: flex;
 	flex: 1;
@@ -202,8 +197,6 @@
 	letter-spacing: -0.02em;
 	white-space: nowrap;
 }
-
-/* Bars */
 
 .billing-usage__bars,
 .billing-usage__axis {
@@ -262,8 +255,6 @@
 .billing-usage__axis > [data-today] {
 	color: var(--senly-color-foreground);
 }
-
-/* Event stream */
 
 /* Exactly three rows; the dashed edge under the third is clipped so the list never reads as a log. */
 .billing-usage__list {
@@ -359,8 +350,6 @@
 	color: var(--senly-color-muted-foreground);
 }
 
-/* Invoice line */
-
 .billing-usage__invoice {
 	display: flex;
 	flex-shrink: 0;
@@ -403,8 +392,6 @@
 	font-variant-numeric: tabular-nums;
 	font-weight: 600;
 }
-
-/* Footer */
 
 .billing-usage__foot {
 	display: flex;

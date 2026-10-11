@@ -34,16 +34,11 @@ const SCREENS: readonly { id: ScreenId; label: string; Demo: ComponentType }[] =
 		{ id: "usage", label: "Usage", Demo: UsageDemo },
 	];
 
-/** Pause on the finished screen before the next tab takes over. */
 const HOLD_MS = 1200;
 
 /** Focus that lands this soon after a real key or pointer press was put there by the visitor. */
 const VISITOR_FOCUS_MS = 100;
 
-/**
- * Tabs over a stage. While the stage is on screen, a cursor works each live screen and then
- * moves to the next tab; hovering or moving focus into the stage hands the screen to the visitor.
- */
 export function HeroStage() {
 	const baseId = useId();
 	const rootRef = useRef<HTMLDivElement>(null);
@@ -220,7 +215,6 @@ export function HeroStage() {
 				onKeyDown={onStageKeyDown}
 				className="relative isolate grid h-[36rem] grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl border border-fd-border bg-fd-muted/40 p-4 sm:h-[41rem] sm:p-6"
 			>
-				{/* Every screen is a card on the stage; switching slides them like the Studio section. */}
 				{SCREENS.map((screen, index) => {
 					const offset = (index - current + count) % count;
 					const open = offset === 0;
@@ -276,7 +270,6 @@ export function HeroStage() {
 	);
 }
 
-/** A dot that becomes a filling ring while its screen plays. */
 function TabRing({
 	selected,
 	progress,

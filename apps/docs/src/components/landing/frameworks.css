@@ -68,7 +68,6 @@
 	height: 1.25rem;
 }
 
-/* The frame never moves; the code scrolls inside it and fades at the edges it can still scroll to. */
 @property --frameworks-fade-right {
 	syntax: "<length>";
 	inherits: false;

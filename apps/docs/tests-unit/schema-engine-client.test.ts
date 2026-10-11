@@ -47,7 +47,6 @@ const spawn: SpawnEngineWorker = (handlers) => {
 	};
 };
 
-/** Records a promise's outcome so a test can tell "settled" from "still pending". */
 const track = (promise: Promise<EngineResponse>) => {
 	const state: { response?: EngineResponse } = {};
 	void promise.then((response) => {

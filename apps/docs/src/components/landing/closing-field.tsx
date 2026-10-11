@@ -11,8 +11,6 @@ void main() {
 }
 `;
 
-// A dot grid in CSS pixels; soft bands of light travel through it from three directions,
-// lifting dots from the dim ink colour to Senly orange. The centre stays mostly dark.
 const FRAGMENT = `
 precision mediump float;
 uniform vec2 u_resolution;
@@ -160,7 +158,6 @@ function createRenderer(canvas: HTMLCanvasElement): Renderer | null {
 	};
 }
 
-/** A calm dot grid with slow waves of orange light; a still frame under reduced motion. */
 export function ClosingField() {
 	const rootRef = useRef<HTMLDivElement>(null);
 	const canvasRef = useRef<HTMLCanvasElement>(null);

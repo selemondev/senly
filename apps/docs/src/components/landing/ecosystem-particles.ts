@@ -1,4 +1,3 @@
-/** Palette entries that follow the band's text colours instead of a fixed brand hex. */
 const FOREGROUND_TOKEN = "fg";
 const MUTED_TOKEN = "muted";
 
@@ -6,17 +5,14 @@ const MAX_DPR = 2;
 const MAX_STEP_MS = 50;
 const FADE_IN_MS = 380;
 const FADE_OUT_MS = 280;
-/** Clerk-style dot matrix: a regular grid of small square dots that is densest at the top of the tile. */
 const PITCH_PX = 5;
 const DOT_PX = 1.5;
-/** Share of grid points lit, the same across the whole tile. */
 const DENSITY = 0.7;
 const EDGE_FADE_PX = 6;
 
 interface Dot {
 	x: number;
 	y: number;
-	/** 0 at the top edge to 1 at the bottom; times the top-down reveal on hover. */
 	depth: number;
 	phase: number;
 	speed: number;
@@ -145,7 +141,6 @@ export function createParticleField(
 	function draw(field: TileField, seconds: number) {
 		if (!context) return;
 		const visibility = easeOutCubic(field.intensity);
-		// The reveal sweeps from the top edge down as the tile fades in.
 		const sweep = visibility * 1.4;
 		const size = Math.max(1, Math.round(DOT_PX * dpr));
 		for (const group of field.groups) {

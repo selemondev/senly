@@ -1,5 +1,3 @@
-// Earlier and later versions of the sample schema, for the migrate transcripts. Each differs from
-// `sample-schema.ts` only where noted; the transcripts diff them with the real engine.
 import {
 	column,
 	defineTable,
@@ -13,7 +11,6 @@ import { defineSchema } from "@senly/schema/engine";
 
 import { customers, invoices, subscriptions } from "./sample-schema";
 
-/** Before `paused` and `cancel_at`. */
 const subscriptionsBeforePause = defineTable(
 	"subscriptions",
 	{
@@ -38,7 +35,6 @@ const subscriptionsBeforePause = defineTable(
 	],
 );
 
-/** Before `due_at` and its index. */
 const invoicesBeforeDueDates = defineTable(
 	"invoices",
 	{
@@ -73,7 +69,6 @@ const invoicesBeforeDueDates = defineTable(
 	],
 );
 
-/** Without `phone`. */
 const customersWithoutPhone = defineTable(
 	"customers",
 	{
@@ -85,17 +80,14 @@ const customersWithoutPhone = defineTable(
 	(table) => [unique("customers_email_key").on(table.email)],
 );
 
-/** An app's first release: no invoices, no `paused` subscriptions. */
 export const firstRelease = defineSchema({
 	tables: { customers, subscriptions: subscriptionsBeforePause },
 });
 
-/** The release before invoice due dates. */
 export const beforeDueDates = defineSchema({
 	tables: { customers, subscriptions, invoices: invoicesBeforeDueDates },
 });
 
-/** The next edit: `phone` removed from customers. */
 export const withoutPhone = defineSchema({
 	tables: { customers: customersWithoutPhone, subscriptions, invoices },
 });

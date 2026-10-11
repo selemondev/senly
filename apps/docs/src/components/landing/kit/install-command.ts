@@ -30,7 +30,6 @@ const RUN_COMMAND: Record<PackageManager, string> = {
 	bun: "bunx",
 };
 
-/** Runs a package's binary without installing it, e.g. `npx @senly/cli init`. */
 export function runCommand(
 	manager: PackageManager,
 	pkg: string,

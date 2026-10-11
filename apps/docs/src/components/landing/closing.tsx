@@ -10,7 +10,6 @@ const PROOF = [
 	"MIT licensed",
 ];
 
-/** The closing call to action; the page renders it inside an inverse band. */
 export function Closing() {
 	return (
 		<section
