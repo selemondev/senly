@@ -260,12 +260,14 @@ describe.skipIf(skip !== null)(
 				periodStart,
 				new Date(Date.now() + 20 * DAY_MS),
 			);
-			await recordUsage(
-				externalId,
-				eventName,
-				3,
-				new Date(Date.now() - 12 * DAY_MS),
-			);
+			await expect(
+				recordUsage(
+					externalId,
+					eventName,
+					3,
+					new Date(Date.now() - 12 * DAY_MS),
+				),
+			).rejects.toMatchObject({ errorCode: "TIMESTAMP_IN_INVOICED_PERIOD" });
 			await recordUsage(
 				externalId,
 				eventName,
