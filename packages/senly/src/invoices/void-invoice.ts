@@ -143,6 +143,9 @@ const closeInvoiceInTransaction = async (
 	const before = await internalAdapter.findInvoiceById(invoiceId);
 	if (!before) return null;
 
+	const invoice = await close.apply(invoiceId);
+	if (!invoice) return null;
+
 	const linked = await internalAdapter.findPaymentIntentsByInvoice(invoiceId);
 	if (
 		linked.some((intent) =>
@@ -151,9 +154,6 @@ const closeInvoiceInTransaction = async (
 	) {
 		throw paymentInProgress(before.id);
 	}
-
-	const invoice = await close.apply(invoiceId);
-	if (!invoice) return null;
 
 	const requestId = writer.requestId ?? undefined;
 	const event = await internalAdapter.createEvent({

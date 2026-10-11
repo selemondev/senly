@@ -27,7 +27,6 @@ export type DunningAction =
 			stage: DunningStage;
 			/** Persisted to `invoices.attempt_count` so a re-run knows this stage is already sent. */
 			attemptCount: number;
-			/** Unix seconds; persisted for observability only, since the scan keys off `due_date`. */
 			nextAttemptAt: number;
 	  }
 	| { kind: "wait"; nextAttemptAt: number };
