@@ -70,7 +70,6 @@ const LANE_COPY: Record<DatabaseErrorCode, LaneCopy> = {
 	},
 };
 
-/** The `database` values that keep raw reads possible, as passed to `createSenly`. */
 const READABLE_DRIVERS = [
 	"database: new Pool({ connectionString })",
 	'database: { db: kyselyInstance, type: "postgres" }',
@@ -149,7 +148,6 @@ export const DatabaseErrorPanel = ({
 }: {
 	error: Error;
 	onRetry?: () => void;
-	/** Buttons that fix the cause; they share one row with "Try again". */
 	actions?: ReactNode;
 	children?: ReactNode;
 }): ReactElement => {

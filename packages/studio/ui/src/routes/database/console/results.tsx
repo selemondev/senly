@@ -107,7 +107,6 @@ const StatementStrip = ({
 	);
 };
 
-/** The statements that answered before the run died, shown like the confirm sheet's list. */
 const PartialStatements = ({
 	statements,
 }: {
@@ -203,9 +202,7 @@ const StatementPanel = ({
 }: {
 	statement: StatementResult;
 	plan: ExplainNode[] | null;
-	/** Why there is no result set, or `null` when the statement has one. */
 	emptyBody: string | null;
-	/** The cap notice for this statement, or `null` when it is whole. */
 	notice: string | null;
 	columns: DataGridColumn[];
 	rows: StatementResult["rows"];

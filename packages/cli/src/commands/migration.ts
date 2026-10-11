@@ -30,9 +30,7 @@ export interface MigrationContext {
 	loaded: LoadedConfig;
 	database: Database;
 	plan: MigrationPlan;
-	/** Commands the user still has to run themselves, e.g. Better Auth's own migration. */
 	next: string[];
-	/** The command as typed, for fixes: `rerun("--yes")`. */
 	rerun: (...extra: string[]) => string;
 }
 
@@ -54,7 +52,6 @@ const headline = (plan: MigrationPlan): string => {
 	return `${changes} ${changes === 1 ? "change" : "changes"}${tables > 0 ? ` across ${tables} ${tables === 1 ? "table" : "tables"}` : ""}`;
 };
 
-/** Prints the statements grouped by table, in the order each table first appears in the plan. */
 export const renderPlan = (output: Output, plan: MigrationPlan): void => {
 	const groups = new Map<string, string[]>();
 	for (const statement of onTables(plan)) {
@@ -73,13 +70,11 @@ export const renderPlan = (output: Output, plan: MigrationPlan): void => {
 		output.info(`Record Senly's tables in ${REGISTRY_TABLE}`);
 };
 
-/** One line for the whole plan, plus one per refused change; for flows that don't show the SQL. */
 export const summarizePlan = (output: Output, plan: MigrationPlan): void => {
 	output.step(headline(plan));
 	for (const refusal of plan.refusals) output.info(describeRefusal(refusal));
 };
 
-/** Asks before a change unless `--yes`; without a terminal to ask in, refuses with the `--yes` fix. */
 export const confirmChange = async (
 	output: Output,
 	args: MigrationArgs,
@@ -135,10 +130,6 @@ const refuse = (
 			});
 };
 
-/**
- * Loads the billing file, reads the live database and plans the migration to `billing.$schema`, then hands the plan to
- * `fn` and closes the database. Refused changes throw before `fn` runs.
- */
 export const withMigrationPlan = async <T>(
 	command: "migrate" | "generate",
 	args: MigrationArgs,

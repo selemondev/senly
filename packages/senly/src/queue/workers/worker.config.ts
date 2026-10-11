@@ -99,7 +99,6 @@ export interface WorkerDependencies {
 	queues: InternalQueues;
 	apiVersion: ApiVersion;
 	webhookSecret: string;
-	/** The email worker starts only when this is set. */
 	emailAdapter?: EmailAdapter;
 }
 
@@ -774,7 +773,6 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 													pending: true,
 													reason: "reversal_result_not_received",
 													last_reconcile_attempt_at_ms: Date.now(),
-													// False when the status query threw or was skipped.
 													status_query_initiated: statusQueried,
 												},
 											},
@@ -1043,7 +1041,6 @@ const formatDueDate = (dueDateUnixSeconds: number): string =>
 const renderPayButton = (paymentLink: string): string =>
 	`<p style="margin:24px 0;"><a href="${paymentLink}" style="display:inline-block;background:#111827;color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:8px;font-weight:600;font-family:sans-serif;">Pay invoice</a></p>`;
 
-// Shared by the finalized and reminder templates so the payment email stays consistent.
 const buildArrearsEmailBody = (args: {
 	intro: string;
 	amountDue: number;
@@ -1086,7 +1083,6 @@ const buildEmailContent = (
 				EmailJobData,
 				{ type: "invoice.finalized" }
 			>["data"];
-			// No pay link (e.g. CHARGE_AUTOMATICALLY invoices): plain copy.
 			if (!payload.payment_link) {
 				return {
 					subject: `Invoice #${payload.invoice_number} ready`,

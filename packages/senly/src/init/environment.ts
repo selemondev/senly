@@ -25,7 +25,6 @@ export interface EnvironmentValidation {
 	issues: EnvironmentIssue[];
 }
 
-/** Returns every issue rather than just the first. */
 export const validateEnvironment = (
 	source: Record<string, string | undefined>,
 	options?: { production?: boolean; baseURL?: string },

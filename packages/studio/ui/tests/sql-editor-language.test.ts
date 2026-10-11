@@ -167,7 +167,6 @@ describe("sql completion", () => {
 		const where = "select * from customers where ";
 		expect(offered(scopeSource, where, where.length)).toEqual(["id", "email"]);
 
-		// Both sides of a join, deduplicated by label.
 		const joined =
 			"select  from public.orders as o join customers c on c.id = o.id";
 		expect(offered(scopeSource, joined, 7)).toEqual(["id", "total", "email"]);
@@ -181,7 +180,6 @@ describe("sql completion", () => {
 			"total",
 		]);
 
-		// Aliases sit between a table and the comma that follows it.
 		const aliased = "select * from customers c, public.orders as o where ";
 		expect(offered(scopeSource, aliased, aliased.length)).toEqual([
 			"id",

@@ -3,14 +3,12 @@ import { CliError, EXIT } from "./errors";
 import type { Output } from "./output";
 import { cli, quote } from "./runner";
 
-/** The .env keys the tunnel plugin needs before it connects. */
 export const TUNNEL_KEYS = [
 	"SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID",
 	"SENLY_TUNNEL_CLOUDFLARE_TOKEN",
 	"SENLY_TUNNEL_CLOUDFLARE_HOSTNAME",
 ];
 
-/** The tunnel plugin's `GET <basePath>/tunnel/status` body. */
 export type TunnelStatus =
 	| { state: "disabled" }
 	| { state: "connecting" }
@@ -19,13 +17,10 @@ export type TunnelStatus =
 
 export type ConnectedTunnel = Extract<TunnelStatus, { state: "connected" }>;
 
-/** The user's running app, as `listen` and `trigger` reach it over HTTP. */
 export interface DevApp {
-	/** Where the Senly routes are mounted: origin plus base path, no trailing slash. */
 	apiURL: string;
 	origin: string;
 	secret: string | undefined;
-	/** The command as the user should rerun it, including `--url` when they passed one, for `fix:` lines. */
 	rerun: string;
 }
 
@@ -37,10 +32,6 @@ export const URL_ENV = [
 	"NUXT_PUBLIC_SENLY_URL",
 ];
 
-/**
- * Resolves the app's URL (`--url`, then the config's baseURL, then SENLY_URL) and its instance secret. `rerun` is the
- * command without `--url`.
- */
 export const resolveDevApp = (
 	loaded: LoadedConfig,
 	opts: { url: string | undefined; rerun: string },
@@ -107,7 +98,6 @@ const connectionFailure = (error: unknown): string => {
 	return "code" in error && typeof error.code === "string" ? error.code : "";
 };
 
-/** Calls a Senly route on the app with the instance secret; a connection failure becomes a CliError. */
 export const callApp = async (
 	app: DevApp,
 	path: string,
@@ -144,7 +134,6 @@ export const callApp = async (
 	}
 };
 
-/** The parsed JSON body, or undefined when the body isn't JSON. */
 export const readJson = async (response: Response): Promise<unknown> => {
 	try {
 		return await response.json();
@@ -153,7 +142,6 @@ export const readJson = async (response: Response): Promise<unknown> => {
 	}
 };
 
-/** The message from a Senly error body (`{ error: { message } }`), or the HTTP status. */
 export const apiErrorMessage = (response: Response, body: unknown): string => {
 	if (
 		typeof body === "object" &&
@@ -184,7 +172,6 @@ const isTunnelStatus = (value: unknown): value is TunnelStatus => {
 	}
 };
 
-/** Reads the tunnel status and throws, with `exit`, unless it is connected. */
 export const requireConnectedTunnel = async (
 	app: DevApp,
 	exit: 1 | 3,
@@ -254,7 +241,6 @@ const fractionDigits = (currency: string): number => {
 	}
 };
 
-/** Formats an amount in minor units, e.g. 150000 KES as `KES 1,500.00`. */
 export const formatAmount = (amount: number, currency?: string): string => {
 	if (currency === undefined) return String(amount);
 	const digits = fractionDigits(currency);

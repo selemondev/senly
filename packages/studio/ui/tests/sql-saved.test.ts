@@ -107,7 +107,6 @@ describe("saved queries", () => {
 
 		expect(result.list).toHaveLength(1);
 		expect(result.list[0]?.sql).toBe("select 2");
-		// The stored name keeps the first save's capitalisation, collapsed.
 		expect(result.list[0]?.name).toBe("Monthly Totals");
 	});
 

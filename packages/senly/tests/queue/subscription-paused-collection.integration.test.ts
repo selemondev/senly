@@ -100,7 +100,6 @@ describe.skipIf(skip !== null)(
 		});
 
 		let seq = 0;
-		// An ACTIVE subscription and its cycle invoice, still DRAFT.
 		const seedSubscription = async () => {
 			seq += 1;
 			const customer = await kit.internalAdapter.createCustomer({
@@ -265,7 +264,6 @@ describe.skipIf(skip !== null)(
 			);
 			await kit.internalAdapter.finalizeInvoice(invoiceId);
 			await setStatus(subscription.id, SubscriptionStatus.PAUSED);
-			// The charge the finalize queued ran while paused and did nothing.
 			await queues.invoice.add(
 				"invoice:auto_charge",
 				{ type: "auto_charge", data: { invoice_id: invoiceId } },
@@ -309,7 +307,6 @@ describe.skipIf(skip !== null)(
 					new Date(Date.now() - DAY_MS),
 				],
 			);
-			// A worker that finalizes each draft the moment its job is queued.
 			const racingInvoiceQueue = Object.create(queues.invoice);
 			racingInvoiceQueue.add = async (
 				...args: Parameters<InternalQueues["invoice"]["add"]>

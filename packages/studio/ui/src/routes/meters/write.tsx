@@ -97,7 +97,6 @@ const TextField = ({
 	</Field>
 );
 
-/** Reading order of the boxes an invalid create can land in. */
 const CREATE_ORDER: readonly string[] = [
 	"name",
 	"slug",
@@ -105,7 +104,6 @@ const CREATE_ORDER: readonly string[] = [
 	"aggregationProperty",
 ];
 
-/** Returns focus to the opener on close, or to `landing` when it was opened by key or palette. */
 const useReturnFocus = (
 	open: boolean,
 	landing: RefObject<HTMLElement | null>,
@@ -138,7 +136,6 @@ export const MeterRenameSheet = ({
 	onOpenChange,
 }: {
 	meter: MeterSummary;
-	/** Where focus lands when the sheet was opened with a key or the palette. */
 	landing: RefObject<HTMLElement | null>;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
@@ -247,7 +244,6 @@ export const MeterRenameSheet = ({
 
 const COUNT = new Intl.NumberFormat("en-US");
 
-/** What retiring stops: the prices billing on the meter stop accruing. */
 const retireConsequence = (activePrices: number): string => {
 	if (activePrices === 0) {
 		return "It stops accepting new usage events. You can reactivate it later.";
@@ -267,7 +263,6 @@ export const MeterActiveDialog = ({
 	onOpenChange,
 }: {
 	meter: MeterSummary;
-	/** The active prices that bill on this meter; retiring stops them accruing. */
 	activePrices: number;
 	/** Where focus lands once the status moved: the button that opened it is gone. */
 	landing: RefObject<HTMLElement | null>;

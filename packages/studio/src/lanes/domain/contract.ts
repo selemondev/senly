@@ -26,7 +26,6 @@ export const CUSTOMERS_LIMIT_MAX = 100;
 
 export const CUSTOMER_DETAIL_RELATED_LIMIT = 10;
 
-/** The window the overview's `…24h` counters look back over. */
 export const OVERVIEW_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 export const DOMAIN_LIST_LIMIT_DEFAULT = 50;
@@ -139,7 +138,6 @@ export type DomainCounters = z.infer<typeof domainCountersSchema>;
 
 export const domainOverviewSchema = z.object({
 	counters: domainCountersSchema,
-	/** When the counters were read, as an ISO 8601 string. */
 	generatedAt: z.string(),
 });
 export type DomainOverview = z.infer<typeof domainOverviewSchema>;
@@ -226,7 +224,6 @@ export const subscriptionStatusSchema = z.enum([
 ]);
 export type SubscriptionStatus = z.infer<typeof subscriptionStatusSchema>;
 
-/** The newest subscription a customer holds, as the list's Subscription cell shows it. */
 export const customerSubscriptionSnapshotSchema = z.object({
 	id: z.string(),
 	status: subscriptionStatusSchema,
@@ -284,7 +281,6 @@ export const customerPaymentIntentSchema = z.object({
 	id: z.string(),
 	status: z.string(),
 	provider: z.string(),
-	/** Minor units of {@link customerPaymentIntentSchema.shape.currency}. */
 	amount: z.number().int(),
 	currency: z.string(),
 	createdAt: z.string(),
@@ -295,9 +291,7 @@ export const customerInvoiceSchema = z.object({
 	id: z.string(),
 	number: z.string(),
 	status: invoiceStatusSchema,
-	/** Minor units of {@link customerInvoiceSchema.shape.currency}. */
 	total: z.number().int(),
-	/** Minor units, and what a "pay now" action would charge. */
 	amountDue: z.number().int(),
 	currency: z.string(),
 	dueDate: z.string().nullable(),
@@ -305,15 +299,10 @@ export const customerInvoiceSchema = z.object({
 });
 export type CustomerInvoice = z.infer<typeof customerInvoiceSchema>;
 
-/**
- * A transaction on the customer detail's Transactions list; the row links out
- * to the transaction detail for the ledger behind it.
- */
 export const customerTransactionSchema = z.object({
 	id: z.string(),
 	type: transactionTypeSchema,
 	status: transactionStatusSchema,
-	/** Minor units of {@link customerTransactionSchema.shape.currency}. */
 	amount: z.number().int(),
 	currency: z.string(),
 	description: z.string().nullable(),
@@ -457,25 +446,16 @@ export const webhookDeliveryIdSchema = z
 		"Expected a webhook delivery id of the form whd_<uuid>",
 	);
 
-/**
- * A payment intent as the list grid shows it. `customerId` is null for an
- * intent that belongs to no customer; the grid then shows the intent alone.
- */
 export const paymentIntentSummarySchema = z.object({
 	id: z.string(),
 	status: paymentIntentStatusSchema,
 	provider: z.string(),
-	/** Minor units of {@link paymentIntentSummarySchema.shape.currency}. */
 	amount: z.number().int(),
 	currency: z.string(),
 	customerId: z.string().nullable(),
-	/** The customer's display name, null when the row names nobody. */
 	customerName: z.string().nullable(),
-	/** The M-Pesa MSISDN the push went to. */
 	phoneNumber: z.string().nullable(),
-	/** `provider_metadata.provider_receipt_number`, set once M-Pesa confirms. */
 	receiptNumber: z.string().nullable(),
-	/** `last_error.message`, for a FAILED intent's status tooltip. */
 	failureMessage: z.string().nullable(),
 	description: z.string().nullable(),
 	createdAt: z.string(),
@@ -488,10 +468,6 @@ export const paymentIntentListSchema = z.object({
 });
 export type PaymentIntentList = z.infer<typeof paymentIntentListSchema>;
 
-/**
- * A transaction as the list grid shows it: a movement of money, always
- * tied to the payment intent it settled or refunded.
- */
 export const transactionSummarySchema = z.object({
 	id: z.string(),
 	type: transactionTypeSchema,
@@ -499,7 +475,6 @@ export const transactionSummarySchema = z.object({
 	customerId: z.string().nullable(),
 	customerName: z.string().nullable(),
 	paymentIntentId: z.string(),
-	/** Minor units of {@link transactionSummarySchema.shape.currency}. */
 	amount: z.number().int(),
 	currency: z.string(),
 	provider: z.string(),
@@ -538,11 +513,6 @@ export type WebhookEndpointSummary = z.infer<
 	typeof webhookEndpointSummarySchema
 >;
 
-/**
- * An endpoint as the list row shows it. `enabledEventCount` is the number of
- * event types the endpoint subscribes to; `failedDeliveries24h` counts FAILED
- * deliveries created in the 24 hours before the read.
- */
 export const webhookEndpointListRowSchema = webhookEndpointSummarySchema.extend(
 	{
 		enabledEventCount: z.number().int(),
@@ -564,8 +534,6 @@ export const deliverySummarySchema = z.object({
 	id: z.string(),
 	endpointId: z.string(),
 	eventId: z.string(),
-	// The event's type, carried in the delivery payload; null when the
-	// payload has none.
 	eventType: z.string().nullable(),
 	url: z.string(),
 	status: deliveryStatusSchema,
@@ -591,7 +559,6 @@ export const ledgerEntrySchema = z.object({
 	entryGroupId: z.string(),
 	account: z.string(),
 	direction: z.enum(["DEBIT", "CREDIT"]),
-	/** Minor units of {@link ledgerEntrySchema.shape.currency}. */
 	amount: z.number().int(),
 	currency: z.string(),
 	sourceType: z.string(),
@@ -610,7 +577,6 @@ export const refundSummarySchema = z.object({
 	id: z.string(),
 	paymentIntentId: z.string(),
 	status: z.string(),
-	/** Minor units of {@link refundSummarySchema.shape.currency}. */
 	amount: z.number().int(),
 	currency: z.string(),
 	reason: z.string().nullable(),
@@ -633,11 +599,6 @@ export const paymentIntentFullSchema = paymentIntentSummarySchema.extend({
 });
 export type PaymentIntentFull = z.infer<typeof paymentIntentFullSchema>;
 
-/**
- * What `GET …/payment-intents/<id>` answers: the intent, the events whose
- * object it is (the timeline), and its transactions and refunds — each
- * related list capped at {@link DETAIL_RELATED_LIMIT}, newest first.
- */
 export const paymentIntentDetailSchema = z.object({
 	intent: paymentIntentFullSchema,
 	events: z.array(eventSummarySchema),
@@ -646,10 +607,6 @@ export const paymentIntentDetailSchema = z.object({
 });
 export type PaymentIntentDetail = z.infer<typeof paymentIntentDetailSchema>;
 
-/**
- * A transaction as the detail route answers it: the summary plus the
- * provider's reference and both metadata blobs, as passthrough JSON.
- */
 export const transactionFullSchema = transactionSummarySchema.extend({
 	providerMetadata: z.unknown(),
 	metadata: z.unknown(),
@@ -668,10 +625,6 @@ export const transactionDetailSchema = z.object({
 });
 export type TransactionDetail = z.infer<typeof transactionDetailSchema>;
 
-/**
- * An event as the detail route answers it: the summary plus the stored
- * `data` JSON verbatim and the delivery bookkeeping around it.
- */
 export const eventFullSchema = eventSummarySchema.extend({
 	data: z.unknown(),
 	apiVersion: z.string(),
@@ -681,20 +634,12 @@ export const eventFullSchema = eventSummarySchema.extend({
 });
 export type EventFull = z.infer<typeof eventFullSchema>;
 
-/**
- * What `GET …/events/<id>` answers: the event and its deliveries, newest
- * first.
- */
 export const eventDetailSchema = z.object({
 	event: eventFullSchema,
 	deliveries: z.array(deliverySummarySchema),
 });
 export type EventDetail = z.infer<typeof eventDetailSchema>;
 
-/**
- * A webhook endpoint as the detail route answers it: the summary plus the
- * events it subscribed to and its metadata, as passthrough JSON.
- */
 export const webhookEndpointFullSchema = webhookEndpointSummarySchema.extend({
 	enabledEvents: z.array(z.string()),
 	metadata: z.unknown(),
@@ -712,11 +657,6 @@ export const webhookEndpointDetailSchema = z.object({
 });
 export type WebhookEndpointDetail = z.infer<typeof webhookEndpointDetailSchema>;
 
-/**
- * A delivery as the detail route answers it: the summary plus the last
- * attempt's response body and error, and the exact payload and headers
- * that were sent.
- */
 export const deliveryFullSchema = deliverySummarySchema.extend({
 	responseBody: z.string().nullable(),
 	error: z.string().nullable(),
@@ -795,7 +735,6 @@ export const decodePaymentIntentListQuery = (
 	});
 };
 
-/** The transactions list's query — the customer pair plus `type`. */
 export const transactionListQuerySchema = z
 	.object({
 		limit: z
@@ -977,7 +916,6 @@ export const decodeWebhookEndpointListQuery = (
 	});
 };
 
-/** The deliveries list's query, scoped to one endpoint or one status. */
 export const deliveryListQuerySchema = z
 	.object({
 		limit: z
@@ -1036,10 +974,6 @@ export const decodeDeliveryListQuery = (
 	});
 };
 
-/**
- * The catalog's public ids, each {@link customerIdSchema}'s verdict for its
- * own prefix.
- */
 export const productIdSchema = z
 	.string()
 	.regex(
@@ -1077,11 +1011,6 @@ export type PricingModel = z.infer<typeof pricingModelSchema>;
 export const billingIntervalSchema = z.enum(["DAY", "WEEK", "MONTH", "YEAR"]);
 export type BillingInterval = z.infer<typeof billingIntervalSchema>;
 
-/**
- * A price as every price row shows it. `unitAmount` is null for the tiered
- * models, whose amounts live in their tiers; `billingInterval` and its count
- * are null for a price that does not recur.
- */
 export const priceSummarySchema = z.object({
 	id: z.string(),
 	productId: z.string(),
@@ -1113,7 +1042,6 @@ export const productSummarySchema = z.object({
 });
 export type ProductSummary = z.infer<typeof productSummarySchema>;
 
-/** A product as the list row shows it: the summary and its active price count. */
 export const productListRowSchema = productSummarySchema.extend({
 	priceCount: z.number().int(),
 });
@@ -1125,7 +1053,6 @@ export const productListSchema = z.object({
 });
 export type ProductList = z.infer<typeof productListSchema>;
 
-/** A good's package: the SDK's four flat numbers. */
 export const packageDimensionsSchema = z.object({
 	height: z.number(),
 	length: z.number(),
@@ -1133,10 +1060,6 @@ export const packageDimensionsSchema = z.object({
 	width: z.number(),
 });
 
-/**
- * A product as the detail route answers it: the summary plus every field the
- * details card shows, metadata as passthrough JSON.
- */
 export const productFullSchema = productSummarySchema.extend({
 	images: z.array(z.string()),
 	url: z.string().nullable(),
@@ -1240,7 +1163,6 @@ export const productDeletedSchema = z.object({
 });
 export type ProductDeleted = z.infer<typeof productDeletedSchema>;
 
-/** A meter's public id, {@link customerIdSchema}'s verdict for `mtr_`. */
 export const meterIdSchema = z
 	.string()
 	.regex(
@@ -1271,10 +1193,6 @@ export const meterListSchema = z.object({
 });
 export type MeterList = z.infer<typeof meterListSchema>;
 
-/**
- * One row of a graduated or volume price's tier table. `upTo` is null on the
- * last tier, which runs unbounded.
- */
 export const priceTierSchema = z.object({
 	upTo: z.number().int().nullable(),
 	unitAmount: z.number().int(),
@@ -1282,11 +1200,6 @@ export const priceTierSchema = z.object({
 });
 export type PriceTier = z.infer<typeof priceTierSchema>;
 
-/**
- * A price as the detail route answers it: the summary plus the usage-based
- * settings and trial, metadata as passthrough JSON. `transformQuantity`
- * is always present, its halves null when the price does not transform.
- */
 export const priceFullSchema = priceSummarySchema.extend({
 	meterId: z.string().nullable(),
 	trialPeriodDays: z.number().int().nullable(),
@@ -1300,12 +1213,6 @@ export const priceFullSchema = priceSummarySchema.extend({
 });
 export type PriceFull = z.infer<typeof priceFullSchema>;
 
-/**
- * What `GET …/prices/<id>` answers: the price, its tier table (empty for
- * the models that have none), the product that owns it, the meter a
- * metered price reads, and the timeline capped at
- * {@link DETAIL_RELATED_LIMIT}.
- */
 export const priceDetailSchema = z.object({
 	price: priceFullSchema,
 	tiers: z.array(priceTierSchema),
@@ -1340,7 +1247,6 @@ export const priceListSchema = z.object({
 });
 export type PriceList = z.infer<typeof priceListSchema>;
 
-/** The prices list's query — the customer pair plus the four filters. */
 export const priceListQuerySchema = z
 	.object({
 		limit: z
@@ -1468,7 +1374,6 @@ export const priceCreateResultSchema = z.union([
 ]);
 export type PriceCreateResult = z.infer<typeof priceCreateResultSchema>;
 
-/** A discount's public id, {@link customerIdSchema}'s verdict for `di_`. */
 export const discountIdSchema = z
 	.string()
 	.regex(
@@ -1553,10 +1458,6 @@ export const discountListSchema = z.object({
 });
 export type DiscountList = z.infer<typeof discountListSchema>;
 
-/**
- * A discount as the detail route answers it: the summary plus the terms and
- * targeting flags, metadata as passthrough JSON.
- */
 export const discountFullSchema = discountSummarySchema.extend({
 	description: z.string().nullable(),
 	minimumAmount: z.number().int(),
@@ -1599,10 +1500,6 @@ export const discountRedemptionSchema = z.object({
 });
 export type DiscountRedemption = z.infer<typeof discountRedemptionSchema>;
 
-/**
- * What `GET …/discounts/<id>` answers: the discount, its targets, the newest
- * redemptions and the timeline, both capped at {@link DETAIL_RELATED_LIMIT}.
- */
 export const discountDetailSchema = z.object({
 	discount: discountFullSchema,
 	targets: discountTargetsSchema,
@@ -1689,7 +1586,6 @@ export const discountDeletedSchema = z.object({
 });
 export type DiscountDeleted = z.infer<typeof discountDeletedSchema>;
 
-/** An invoice's public id, {@link customerIdSchema}'s verdict for `in_`. */
 export const invoiceIdSchema = z
 	.string()
 	.regex(
@@ -1705,7 +1601,6 @@ export const invoiceLineIdSchema = z
 		"Expected an invoice line id of the form il_<number>",
 	);
 
-/** A subscription's public id, {@link customerIdSchema}'s verdict for `sub_`. */
 export const subscriptionIdSchema = z
 	.string()
 	.regex(
@@ -1749,7 +1644,6 @@ export const invoiceListSchema = z.object({
 });
 export type InvoiceList = z.infer<typeof invoiceListSchema>;
 
-/** One line of an invoice, in the invoice's currency. */
 export const invoiceLineSchema = z.object({
 	id: z.string(),
 	description: z.string(),
@@ -1786,11 +1680,6 @@ export const invoiceFullSchema = invoiceSummarySchema.extend({
 });
 export type InvoiceFull = z.infer<typeof invoiceFullSchema>;
 
-/**
- * What `GET …/invoices/<id>` answers: the invoice, every line in the order
- * it was added, and its newest payment intents and events, each capped at
- * {@link DETAIL_RELATED_LIMIT}.
- */
 export const invoiceDetailSchema = z.object({
 	invoice: invoiceFullSchema,
 	lines: z.array(invoiceLineSchema),
@@ -1955,7 +1844,6 @@ export const subscriptionSummarySchema = z.object({
 });
 export type SubscriptionSummary = z.infer<typeof subscriptionSummarySchema>;
 
-/** A subscription as the detail route answers it. */
 export const subscriptionFullSchema = subscriptionSummarySchema.extend({
 	trialStart: z.string().nullable(),
 	endedAt: z.string().nullable(),
@@ -1965,7 +1853,6 @@ export const subscriptionFullSchema = subscriptionSummarySchema.extend({
 });
 export type SubscriptionFull = z.infer<typeof subscriptionFullSchema>;
 
-/** An assigned seat on a subscription item. */
 export const seatSummarySchema = z.object({
 	id: z.string(),
 	externalSeatId: z.string(),
@@ -1973,11 +1860,6 @@ export const seatSummarySchema = z.object({
 });
 export type SeatSummary = z.infer<typeof seatSummarySchema>;
 
-/**
- * One item of a subscription with its price and product. `seats.assigned`
- * counts every assigned seat; `seats.list` holds the first
- * {@link DETAIL_RELATED_LIMIT} of them.
- */
 export const subscriptionItemSchema = z.object({
 	id: z.string(),
 	priceId: z.string(),
@@ -1995,10 +1877,6 @@ export const subscriptionItemSchema = z.object({
 });
 export type SubscriptionItem = z.infer<typeof subscriptionItemSchema>;
 
-/**
- * What `GET …/subscriptions/<id>` answers: the subscription, every item, and
- * its newest invoices, payment intents and events.
- */
 export const subscriptionDetailSchema = z.object({
 	subscription: subscriptionFullSchema,
 	items: z.array(subscriptionItemSchema),
@@ -2104,10 +1982,6 @@ export type SubscriptionResumeInput = z.infer<
 	typeof subscriptionResumeInputSchema
 >;
 
-/**
- * The credit an immediate cancel wrote: a positive amount in minor units, on
- * the invoice that absorbed it.
- */
 export const subscriptionCreditSchema = z.object({
 	invoiceId: invoiceIdSchema,
 	invoiceNumber: z.string().nullable(),
@@ -2116,7 +1990,6 @@ export const subscriptionCreditSchema = z.object({
 });
 export type SubscriptionCredit = z.infer<typeof subscriptionCreditSchema>;
 
-/** What a cancel answers: `credit` is null when nothing was credited. */
 export const subscriptionCancelResultSchema = z.object({
 	subscription: subscriptionSummarySchema,
 	credit: subscriptionCreditSchema.nullable(),
@@ -2125,7 +1998,6 @@ export type SubscriptionCancelResult = z.infer<
 	typeof subscriptionCancelResultSchema
 >;
 
-/** A checkout session's public id, {@link customerIdSchema}'s verdict for `cs_`. */
 export const checkoutSessionIdSchema = z
 	.string()
 	.regex(
@@ -2173,7 +2045,6 @@ export type CheckoutSessionSummary = z.infer<
 	typeof checkoutSessionSummarySchema
 >;
 
-/** One line of a checkout session, priced from its price row. */
 export const checkoutSessionLineItemSchema = z.object({
 	priceId: z.string(),
 	productId: z.string(),
@@ -2187,10 +2058,6 @@ export type CheckoutSessionLineItem = z.infer<
 	typeof checkoutSessionLineItemSchema
 >;
 
-/**
- * What `GET …/checkout-sessions/<id>` answers: the session, its lines, the
- * payment intent it produced and its newest events.
- */
 export const checkoutSessionDetailSchema = z.object({
 	session: checkoutSessionSummarySchema,
 	successPath: z.string().nullable(),
@@ -2364,7 +2231,6 @@ export const decodeMeterListQuery = (
 	});
 };
 
-/** A usage event's public id, {@link customerIdSchema}'s verdict for `uev_`. */
 export const usageEventIdSchema = z
 	.string()
 	.regex(
@@ -2389,14 +2255,12 @@ export const usageEventSummarySchema = z.object({
 });
 export type UsageEventSummary = z.infer<typeof usageEventSummarySchema>;
 
-/** What `GET …/usage-events` answers, newest event time first. */
 export const usageEventListSchema = z.object({
 	data: z.array(usageEventSummarySchema),
 	hasMore: z.boolean(),
 });
 export type UsageEventList = z.infer<typeof usageEventListSchema>;
 
-/** The usage events list's query. `from` and `to` bound the event time, inclusive. */
 export const usageEventListQuerySchema = z
 	.object({
 		limit: z
@@ -2463,13 +2327,6 @@ export const decodeUsageEventListQuery = (
 	});
 };
 
-/**
- * What `GET …/meters/<id>` answers. `filter` is the meter's event filter as
- * stored, null when it has none. `prices` are every price on the meter,
- * archived ones too, newest first, capped at {@link DOMAIN_LIST_LIMIT_MAX};
- * `recentEvents` are the newest {@link DETAIL_RELATED_LIMIT} events with the
- * meter's event name.
- */
 export const meterDetailSchema = z.object({
 	meter: meterSummarySchema,
 	filter: z.unknown(),
@@ -2508,10 +2365,6 @@ export const decodeMeterUsageQuery = (
 		end: params.get("end") ?? undefined,
 	});
 
-/**
- * What `GET …/meters/<id>/usage` answers: the SDK's `measured_usage`,
- * `available_credits` and `billable_usage`, in the meter's own units.
- */
 export const meterUsageSchema = z.object({
 	meterId: z.string(),
 	customerId: z.string(),

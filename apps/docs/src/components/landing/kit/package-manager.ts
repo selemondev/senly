@@ -21,7 +21,6 @@ function isPackageManager(value: unknown): value is PackageManager {
 	return PACKAGE_MANAGERS.includes(value as PackageManager);
 }
 
-/** The visitor's saved choice, or null when they haven't picked one (or storage is blocked). */
 function readStored(): PackageManager | null {
 	try {
 		const stored = localStorage.getItem(STORAGE_KEY);

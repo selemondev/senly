@@ -66,7 +66,6 @@ const JsonBlock = ({
 	);
 };
 
-/** Raw JSON, always the last card. Empty sections are left out; an empty card is not rendered. */
 export const JsonCard = ({
 	title,
 	sections,

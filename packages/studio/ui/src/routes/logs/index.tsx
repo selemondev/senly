@@ -43,7 +43,6 @@ const LEVEL_ITEMS = {
 	...Object.fromEntries(LOG_LEVELS.map((level) => [level, level])),
 } satisfies Record<string, string>;
 
-/** The slack, in pixels, that still counts as "at the bottom" of the tail. */
 const FOLLOW_SLACK = 8;
 
 const actionText = (row: LogRow): string | null =>
@@ -98,7 +97,6 @@ export const LogsPage = (): ReactElement => {
 	const { state, rows, retry } = useLogStream(query, search.live);
 	const view = useMemo(() => rows.map(logRowFrom), [rows]);
 
-	// While the reader is at the bottom, new rows keep them there; scrolling up stops the follow.
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const [pinned, setPinned] = useState(true);
 

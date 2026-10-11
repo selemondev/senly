@@ -41,7 +41,6 @@ export type PrepaidCreditsTopUp = {
 
 export type PrepaidCreditsTopUpRequest = {
 	amount: number;
-	/** The chosen network's id. */
 	network: string;
 	phoneNumber: string;
 };
@@ -51,7 +50,6 @@ export type PrepaidCreditsLabels = {
 	balance: ReactNode;
 	/** Text after the meter; `{baseline}` is the formatted baseline, e.g. "of KES 2,600 average monthly spend". */
 	baseline: string;
-	/** Shown when the balance covers less than a day of usage. */
 	daysLeftNone: string;
 	/** `{count}` is the number of whole days the balance covers. */
 	daysLeftOne: string;
@@ -66,7 +64,6 @@ export type PrepaidCreditsLabels = {
 	network: ReactNode;
 	phone: ReactNode;
 	phonePlaceholder: string;
-	/** Shown under the button before a top-up starts; the approval line replaces it while processing. */
 	hint: ReactNode;
 	submit: ReactNode;
 	processing: ReactNode;
@@ -101,15 +98,12 @@ export type PrepaidCreditsLabels = {
 };
 
 export type PrepaidCreditsProps = {
-	/** Current credit balance, in the currency of `format`. */
 	balance: number;
 	/** What the meter measures the balance against, e.g. average monthly spend. Hides the meter when unset. */
 	baseline?: number;
-	/** Average spend per day; shows the estimated days left. */
 	dailyUsage?: number;
 	/** Balance at or below which the card turns amber. Defaults to 20% of `baseline`. */
 	lowBalanceThreshold?: number;
-	/** Amount presets offered as a radio group. */
 	presets?: number[];
 	/** Starting amount; a preset value selects that preset, anything else fills the custom field. */
 	defaultAmount?: number;
@@ -131,7 +125,6 @@ export type PrepaidCreditsProps = {
 	onDone?: () => void;
 	/** Failure message; defaults to `labels.failed`. */
 	error?: ReactNode;
-	/** Payment reference shown after a successful top-up. */
 	reference?: string;
 	/** Recent top-ups, newest first. Omit to hide the list. */
 	history?: PrepaidCreditsTopUp[];
@@ -194,7 +187,6 @@ const DEFAULT_LABELS: PrepaidCreditsLabels = {
 	topUpStatus: { succeeded: "Completed", pending: "Pending", failed: "Failed" },
 };
 
-/** Digits with optional thousands separators and up to two decimals; null when empty or unreadable. */
 function parseAmount(value: string): number | null {
 	const compact = value.replace(/[\s,]/g, "");
 	if (!AMOUNT_PATTERN.test(compact)) return null;
@@ -243,7 +235,6 @@ function AlertIcon() {
 	);
 }
 
-/** Spinner that closes into a ring, then a check draws inside it; only the ring spins. */
 function SubmitIcon() {
 	return (
 		<>
@@ -302,7 +293,6 @@ function NetworkOption({ network }: { network: CheckoutNetwork }) {
 	);
 }
 
-/** Prepaid credit balance with a gauge against a baseline, and a mobile money top-up form. */
 export function PrepaidCredits({
 	balance,
 	baseline,

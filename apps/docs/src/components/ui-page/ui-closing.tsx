@@ -1,7 +1,6 @@
 import { InstallTabs } from "../landing/install-tabs";
 import { UI_CLOSING } from "./copy";
 
-/** The closing call to action; the page renders it inside an inverse band. */
 export function UiClosing() {
 	return (
 		<section

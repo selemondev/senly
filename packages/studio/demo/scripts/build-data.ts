@@ -10,7 +10,6 @@ import {
 } from "../../../../apps/studio-fixture/src/database";
 import { SEEDED_TABLES, seed } from "../../../../apps/studio-fixture/src/seed";
 
-// Builds the PGlite data directory the demo boots from: the real schema plus the studio-fixture seed.
 // The tarball is tied to the PGlite build that wrote it, so rebuild it whenever PGlite is upgraded.
 
 const OUTPUT_PATH = fileURLToPath(
@@ -40,7 +39,6 @@ const readString = (header: Uint8Array, offset: number, length: number) =>
 		.decode(header.subarray(offset, offset + length))
 		.replace(/\0.*$/s, "");
 
-/** Copies the ustar archive PGlite wrote, minus the entries `drop` rejects; entry bytes are untouched. */
 const filterTar = (
 	tar: Uint8Array,
 	drop: (path: string) => boolean,

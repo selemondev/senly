@@ -34,7 +34,6 @@ export type ColumnType =
 
 export type PortableDefault = string | number | boolean | null;
 
-/** A structured (object/array) default for a `json` column. */
 export interface JsonDefault {
 	readonly kind: "json";
 	readonly value: unknown;
@@ -55,7 +54,6 @@ export interface ForeignKeyRef {
 
 export interface CheckConstraint {
 	readonly name: string;
-	/** Dialect-rendered SQL predicate. */
 	readonly expression: string;
 }
 
@@ -70,9 +68,7 @@ export interface ColumnIR {
 	readonly array: boolean;
 	readonly default: PortableDefault | JsonDefault | null;
 	readonly defaultNow: boolean;
-	/** Application-generated value on insert (e.g. UUIDv7 primary keys). */
 	readonly generated: "uuidv7" | null;
-	/** Set the column to the current time on every update, application-side. */
 	readonly onUpdateNow: boolean;
 	readonly length: number | null;
 	readonly precision: number | null;
@@ -118,7 +114,6 @@ export interface SchemaIR {
 }
 
 export interface ToDrizzleIROptions {
-	/** Target dialect; check/predicate expressions are rendered against it. */
 	dialect: Dialect;
 }
 

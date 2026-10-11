@@ -224,7 +224,6 @@ const canonicalRelations = (
 	return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 };
 
-/** Builds the schema from the canonical table registry, keeping legacy validators and relation names where they exist. */
 export const mergeCanonicalTableMetadata = (
 	legacySchema: SenlyDBSchema,
 ): SenlyDBSchema => {

@@ -19,7 +19,6 @@ import {
 	setDefaultLogStream,
 } from "./stream.js";
 
-/** A log record after redaction, as drains receive it. */
 export interface LogDrainRecord {
 	event: WideEvent;
 }
@@ -63,9 +62,7 @@ export interface DrainPipelineOptions {
 export interface LoggerOptions {
 	/** Applies to external drains only; the internal stream receives every event. */
 	sampling?: SamplingConfig;
-	/** Batched external drain. */
 	drain?: LogDrain;
-	/** Event-at-a-time drains, wrapped with the same delivery pipeline. */
 	drains?: Array<(event: WideEvent) => void | Promise<void>>;
 	pretty?: boolean;
 	silent?: boolean;
@@ -508,7 +505,6 @@ export class RuntimeLogger<T extends object = LogFields> {
 	}
 }
 
-/** Flushes the prior configuration, then initializes process-wide logging. */
 export const initRuntimeLogger = async (
 	service: string,
 	options?: LoggerOptions,

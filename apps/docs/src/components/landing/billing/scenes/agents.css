@@ -6,7 +6,6 @@
 		0 2px 4px rgb(19 19 22 / 4%);
 }
 
-/* Theme for the vendored AI Elements' Tailwind classes (see the `@theme inline` block in app.css). */
 .billing-agent,
 .billing-agent-popover {
 	--foreground: var(--senly-color-foreground);
@@ -333,7 +332,6 @@
 	}
 }
 
-/* Height opens first and the content fades in just behind it; closing fades out faster than it shrinks. */
 .billing-agent__reveal {
 	display: grid;
 	grid-template-rows: 0fr;
@@ -361,8 +359,6 @@
 		opacity 320ms var(--bs-ease) 80ms,
 		filter 320ms var(--bs-ease) 80ms;
 }
-
-/* Plan */
 
 .billing-agent__plan {
 	display: flex;
@@ -404,7 +400,6 @@
 	cursor: default;
 }
 
-/* A hovered or focused finished row shows its share of the bill in place of its status. */
 .billing-agent__task[data-trace] .billing-agent__task-head {
 	background-color: var(--bs-inset);
 	box-shadow:
@@ -588,8 +583,6 @@
 	gap: 0.25rem;
 	min-width: 0;
 }
-
-/* Rich results */
 
 .billing-agent__fares,
 .billing-agent__lines,
@@ -777,8 +770,6 @@
 	font-weight: 600;
 }
 
-/* Approval */
-
 .billing-agent .billing-agent__approval {
 	gap: 0;
 	padding: 0;
@@ -896,8 +887,6 @@
 	transform: scale(0.96);
 }
 
-/* Summary */
-
 .billing-agent__summary {
 	padding-top: 0.75rem;
 	border-top: 1px dashed var(--senly-color-input);
@@ -920,7 +909,6 @@
 	animation-delay: calc(var(--w) * 30ms + 400ms);
 }
 
-/* The summary waits for the last row to settle before it fades in. */
 .billing-agent__summary.billing-agent__enter {
 	animation-delay: 400ms;
 }
@@ -938,8 +926,6 @@
 	font-size: var(--senly-text-sm);
 	font-weight: 400;
 }
-
-/* Footer */
 
 .billing-agent__foot {
 	display: flex;
@@ -1210,8 +1196,6 @@
 	width: 1rem;
 	height: 1rem;
 }
-
-/* Model selector popover */
 
 .billing-agent-popover.senly-popover {
 	border-radius: 0.625rem;

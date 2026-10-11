@@ -31,7 +31,7 @@ describe("parsePullTransactionsResponse", () => {
 		const [tx] = parsed.transactions;
 		expect(tx!.transaction_id).toBe("yzlyrEsRG1");
 		expect(tx!.bill_ref_number).toBe("37207636392");
-		expect(tx!.amount).toBe(16800); // 168 shillings -> minor units
+		expect(tx!.amount).toBe(16800);
 		expect(tx!.msisdn).toBe("722000000");
 		expect(tx!.transaction_at).not.toBeNull();
 	});

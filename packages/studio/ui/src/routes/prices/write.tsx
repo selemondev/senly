@@ -96,7 +96,6 @@ import type {
 	PriceTierRow,
 } from "./price-form";
 
-/** What a create answers when a step after the price itself failed. */
 export type PartialPrice = Extract<
 	PriceCreateResult,
 	{ partial: unknown }
@@ -134,7 +133,6 @@ const ROUNDING_ITEMS: Record<string, string> = Object.fromEntries(
 
 const TIER_PARTS = ["upTo", "unitAmount", "flatAmount"] as const;
 
-/** Invalid-box focus order; tier boxes are named by path, like `tierRows[1].upTo`. */
 export const priceFieldOrder = (tiers: readonly PriceTierRow[]): string[] => [
 	"amount",
 	...tiers.flatMap((_, index) =>
@@ -228,7 +226,6 @@ const TierBox = ({
 
 const COUNT = new Intl.NumberFormat("en-US");
 
-/** A row's first unit; "…" while the bound above is still being typed. */
 const tierFrom = (tiers: readonly PriceTierRow[], index: number): string => {
 	const above = index === 0 ? 0 : boundFrom(tiers[index - 1]?.upTo ?? "");
 	return above === undefined ? "…" : COUNT.format(above + 1);
@@ -706,7 +703,6 @@ export const PriceFormFields = ({
 	);
 };
 
-/** Keeps its label beside the spinner while pending. */
 export const SubmitButton = ({
 	pending,
 	onClick,
@@ -1109,9 +1105,7 @@ export const PartialPriceAlert = ({
 	onResolved,
 }: {
 	partial: PartialPrice;
-	/** Whether the create asked for this price to become the default. */
 	makeDefault: boolean;
-	/** The product whose default "Make default" moves. */
 	productId: string;
 	onResolved: () => void;
 }): ReactElement => {

@@ -49,7 +49,6 @@ const IDLE_BEAT: CheckoutBeat = {
 	status: "idle",
 };
 
-/** Opens the code field, types LAUNCH20, applies it, removes it, then pays; loops while the Checkout row is open. */
 const CHECKOUT_BEATS: readonly CheckoutBeat[] = [
 	IDLE_BEAT,
 	{ ...IDLE_BEAT, ms: 700, open: true },
@@ -470,7 +469,6 @@ const METERS = [
 
 type PortalStep = { section: CustomerPortalSection; plan: string | null };
 
-/** Overview, then Plans, then the Pro checkout drawer, then back, looping while the row is open. */
 const PORTAL_STEPS: readonly (PortalStep & { ms: number })[] = [
 	{ section: "overview", plan: null, ms: 1600 },
 	{ section: "plans", plan: null, ms: 1400 },

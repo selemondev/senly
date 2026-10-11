@@ -1,5 +1,3 @@
-/** Every table at 2026-08-27, keyed like `senlyTables` in db/schema/definition.ts. */
-
 import { agentAuthorizationPolicySchema } from "./agent-authorization-policies";
 import { agentIdentitySchema } from "./agent-identities";
 import { agentOrderApprovalSchema } from "./agent-order-approvals";

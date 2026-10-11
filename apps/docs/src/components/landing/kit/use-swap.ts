@@ -10,7 +10,6 @@ const OUT_MS = 160;
 export type SwapPhase = "idle" | "out" | "in";
 
 export interface SwapState<T> {
-	/** What the live layer shows. */
 	shown: T;
 	/** The previous content, still fading out on top of the new one; render it in the same cell. */
 	leaving: T | undefined;
@@ -19,9 +18,7 @@ export interface SwapState<T> {
 }
 
 export interface SwapOptions {
-	/** True when the old content must fade out before the new one appears, e.g. a scrolled pane. */
 	mustHide?: () => boolean;
-	/** Runs while the old content is invisible or about to be, e.g. to reset scroll. */
 	onSwap?: () => void;
 }
 

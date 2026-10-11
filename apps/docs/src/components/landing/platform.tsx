@@ -18,7 +18,6 @@ interface Card {
 	title: string;
 	body: string;
 	art: ReactNode;
-	/** Spans two rows at `lg`. */
 	tall?: boolean;
 	textAt?: "top" | "bottom";
 	/** Explicit `lg` cell, so the stacked middle column survives auto-placement around tall cards. */

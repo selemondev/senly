@@ -6,7 +6,6 @@ import { forwardRef } from "react";
 import { cn } from "../lib/utils";
 
 type TableProps = ComponentPropsWithoutRef<"table"> & {
-	/** `compact`: 36px rows and a 32px header, for dense single-line lists. */
 	density?: "default" | "compact";
 	stickyFirstColumn?: boolean;
 	stickyLastColumn?: boolean;

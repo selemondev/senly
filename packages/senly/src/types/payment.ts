@@ -38,7 +38,6 @@ type PathParamNames<P> = P extends `${string}:${infer Param}/${infer Rest}`
 		? Param
 		: never;
 
-// `:param` segments become required string fields beside the body or query fields.
 type PathParams<P> = { [K in PathParamNames<P>]: string };
 
 type FlattenEndpoint<T> =
@@ -70,7 +69,6 @@ export type Payment<Options extends SenlyOptions = SenlyOptions> = {
 	$queues: Promise<InternalQueues | undefined>;
 	/** The pinned table set, resolved synchronously so the CLI can introspect it without booting Redis or the database. */
 	$schema: SchemaInput;
-	/** The unflattened endpoint tree; takes `{ body, query, params, headers }` for full request control. */
 	$api: WrappedPaymentEndpoints<SenlyEndpointTree>;
 	logger: PublicLogger;
 } & FlattenEndpoint<SenlyEndpointTree> &

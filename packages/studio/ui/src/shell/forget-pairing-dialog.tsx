@@ -20,7 +20,6 @@ export const ForgetPairingDialog = ({
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	onConfirm: () => void;
-	/** Where focus lands on close: `false` once it has placed focus itself. */
 	finalFocus: () => boolean;
 }): ReactElement => (
 	<AlertDialog open={open} onOpenChange={onOpenChange}>

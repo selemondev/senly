@@ -45,7 +45,6 @@ export const shouldPublishLog = (
 export interface LoggerOptions {
 	disabled?: boolean;
 	disableColors?: boolean;
-	/** Prefix shown in each log line. Defaults to "Senly". */
 	appName?: string;
 	level?: Exclude<LogLevel, "success">;
 	log?: (

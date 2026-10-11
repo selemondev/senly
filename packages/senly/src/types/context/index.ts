@@ -266,10 +266,8 @@ export type HookContext = {
 };
 
 export interface RedisClientConfig<T> {
-	/** Redis client instance (ioredis or @upstash/redis). */
 	client: T;
 
-	/** Key prefix for all Senly keys. @default "senly:" */
 	keyPrefix?: string;
 }
 
@@ -277,21 +275,17 @@ export interface RequestState<T> {
 	get(): Promise<T>;
 	set(value: T): Promise<void>;
 
-	// Identifies this state in the request's WeakMap, for debugging.
 	readonly ref: Readonly<object>;
 }
 export interface SenlyGlobal {
 	version: string;
-	/** Bumped each time a different Senly version loads into this process; for debugging only. */
 	epoch: number;
 	context: Record<string, AsyncLocalStorage<unknown>>;
 }
 
 export interface SubscriptionResumeResult {
 	subscription: SubscriptionResponse;
-	/** True when the resume came at or after period end and started an unbilled new period from now. */
 	period_restarted: boolean;
-	/** Metered usage of the old period still unbilled; null after a trial period. */
 	unbilled_usage_period: { start: Date; end: Date } | null;
 }
 
@@ -663,12 +657,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	): Promise<InvoiceListResponse>;
 	findInvoicesDue(before: Date): Promise<InvoiceResponse[]>;
 	findInvoicesForRetry(before: Date): Promise<InvoiceResponse[]>;
-	/** OPEN SEND_INVOICE invoices due by `before`, for the dunning sweep. */
 	findInvoicesForDunning(
 		before: Date,
 		limit: number,
 	): Promise<InvoiceResponse[]>;
-	/** DRAFT auto-advance invoices whose next attempt or period end has passed, for the auto-finalize sweep. */
 	findInvoicesDueForAutoFinalize(before: Date): Promise<InvoiceResponse[]>;
 	updateInvoicePaymentAttempt(
 		invoice_id: string,
@@ -864,7 +856,6 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		exclude_refund_id: string,
 	): Promise<number>;
 	lockPaymentIntent(payment_intent_id: string): Promise<void>;
-	/** PROCESSING refunds whose reversal result never arrived, untouched since `before`, oldest first, for timeout recovery. */
 	findStaleProcessingRefunds(
 		before: Date,
 		limit: number,
@@ -1002,7 +993,6 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		customer_id: string,
 		subscription_id: string,
 	): Promise<BenefitGrantResponse[]>;
-	// Every GRANTED grant across subscription and one-off scopes, for the per-customer benefit portal.
 	findGrantedBenefitGrantsByCustomer(
 		customer_id: string,
 	): Promise<BenefitGrantResponse[]>;
@@ -1024,7 +1014,6 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	findBenefitFulfillmentsByCustomer(
 		customer_id: string,
 	): Promise<BenefitFulfillmentResponse[]>;
-	// PENDING fulfillments updated at or before `stale_before`, oldest first, for the pending-fulfillment sweep.
 	findStalePendingBenefitFulfillments(
 		stale_before: Date,
 		limit: number,
@@ -1102,7 +1091,6 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		current_statuses: LicenseKeyStatus[],
 		status: LicenseKeyStatus,
 	): Promise<LicenseKeyResponse | null>;
-	// Sets only the provided fields; `null` clears a limit or expiry, `expires_at` is unix seconds, and a missing key returns null.
 	updateLicenseKey(
 		license_key_id: string,
 		input: {
@@ -1131,7 +1119,6 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	listLicenseKeyActivations(
 		license_key_id: string,
 	): Promise<LicenseKeyActivationListResponse>;
-	// Soft-deletes the activation to free a slot; false when absent or already deactivated.
 	deleteLicenseKeyActivation(activation_id: string): Promise<boolean>;
 	listLicenseKeys(
 		limit?: number,
@@ -1253,7 +1240,6 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		subscription_id: string,
 		data: SubscriptionUpdateRequest,
 	): Promise<SubscriptionResponse>;
-	/** Null when the status no longer allows the cancel; `proration_credit` names the invoice a prorated cancel reduced, or is null. */
 	cancelSubscription(
 		subscription_id: string,
 		data?: SubscriptionCancelRequest & { keep_unplaced_credit?: boolean },
@@ -1295,11 +1281,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	findPausedSubscriptionsToResume(
 		before: Date,
 	): Promise<SubscriptionResponse[]>;
-	/** DRAFT and OPEN invoices of a subscription, oldest first. */
 	findPendingSubscriptionInvoices(
 		subscription_id: string,
 	): Promise<InvoiceResponse[]>;
-	/** One read yields auto-advance drafts due by `before` and OPEN CHARGE_AUTOMATICALLY invoices with money due. */
 	findHeldSubscriptionCollection(
 		subscription_id: string,
 		before: Date,
@@ -1785,7 +1769,6 @@ export type PaymentContext<Options extends SenlyOptions = SenlyOptions> =
 		pluginSchemas: Record<string, SenlyPluginSchema>;
 		pluginEvents: Record<string, SenlyPluginEvents>;
 		pluginEndpoints: SenlyEndpointRegistry;
-		/** BullMQ connection options, used for plugin-owned job queues. */
 		queueConnection?: ConnectionOptions;
 	};
 

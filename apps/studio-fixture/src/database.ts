@@ -13,7 +13,6 @@ const SCHEMA_SQL_PATH = fileURLToPath(
 	),
 );
 
-/** Shared by the seed script and the Senly instance; `DATABASE_URL` overrides the fixture container. */
 export const pool = new Pool({
 	connectionString: process.env.DATABASE_URL ?? POSTGRES_URL,
 	max: 10,

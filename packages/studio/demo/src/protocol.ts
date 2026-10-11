@@ -16,7 +16,6 @@ export const DEMO_API_ORIGIN = "https://billing.example.com";
 
 export const PARENT_MESSAGE_SOURCE = "senly-studio-demo";
 
-/** Posted to `window.parent` when the demo runs inside a same-origin iframe. */
 export type ParentMessage =
 	| { source: typeof PARENT_MESSAGE_SOURCE; state: "loading"; progress: number }
 	| { source: typeof PARENT_MESSAGE_SOURCE; state: "ready" }
@@ -36,10 +35,8 @@ export type BootMessage =
 	| { type: "boot"; state: "ready"; timings: BootTimings }
 	| { type: "boot"; state: "error"; message: string };
 
-/** Page → worker on the control port. The response streams back over `port`. */
 export type RequestMessage = {
 	type: "request";
-	/** `studio` is the connector router; `api` is the instance's billing API at DEMO_API_ORIGIN. */
 	target: "studio" | "api";
 	method: string;
 	url: string;
@@ -48,12 +45,10 @@ export type RequestMessage = {
 	port: MessagePort;
 };
 
-/** Worker → page on a request's own port. */
 export type ResponseMessage =
 	| { type: "head"; status: number; headers: Array<[string, string]> }
 	| { type: "chunk"; data: Uint8Array }
 	| { type: "end" }
 	| { type: "error"; message: string };
 
-/** Page → worker on a request's own port, when the page drops the request. */
 export type AbortMessage = { type: "abort" };

@@ -32,7 +32,6 @@ const BILLING_FILES = [
 	"app/lib/billing.server",
 ];
 
-/** Where discovery looks for the billing file, in order. */
 export const CANDIDATES = [
 	...BILLING_FILES.map((file) => `${file}.ts`),
 	...BILLING_FILES.map((file) => `${file}.js`),
@@ -71,7 +70,6 @@ const isInstance = (value: unknown): value is LoadedConfig["instance"] =>
 	"$schema" in value &&
 	"options" in value;
 
-/** Finds the billing file, loads it (TypeScript and tsconfig paths) and returns the Senly instance it exports. */
 export const discoverConfig = async (opts: {
 	cwd: string;
 	config?: string;

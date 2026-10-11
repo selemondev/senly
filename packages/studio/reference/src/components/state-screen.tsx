@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 
-/** Shows a non-document state with a title, an explanation and a next step. */
 export const StateScreen = (props: {
 	title: string;
 	tone: "neutral" | "warning" | "error";

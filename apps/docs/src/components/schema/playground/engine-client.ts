@@ -13,7 +13,6 @@ export interface EngineWorker {
 
 export interface EngineWorkerHandlers {
 	message(data: WorkerMessage): void;
-	/** The worker failed to load or crashed. */
 	error(message: string): void;
 }
 

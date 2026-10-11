@@ -74,10 +74,8 @@ export interface QuickEdit {
 
 interface TableBlock {
 	name: string;
-	/** Offsets of the quoted table name, quotes excluded. */
 	nameStart: number;
 	nameEnd: number;
-	/** The block runs to the next `defineTable(` or the end of the source. */
 	end: number;
 }
 
@@ -107,7 +105,6 @@ const columnsOf = (source: string, block: TableBlock) =>
 		}),
 	);
 
-/** Offset of the bracket closing the one at `open`, skipping string literals. */
 const closingBracket = (source: string, open: number): number => {
 	const openers = "{[(";
 	const closers = "}])";
@@ -129,7 +126,6 @@ const closingBracket = (source: string, open: number): number => {
 	return -1;
 };
 
-/** Inserts `entry` as the last item of the object or array literal closing at `close`. */
 const appendEntry = (
 	source: string,
 	close: number,

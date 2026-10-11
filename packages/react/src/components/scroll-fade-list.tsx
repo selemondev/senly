@@ -5,11 +5,9 @@ import type { ComponentPropsWithoutRef } from "react";
 import { useEffect, useRef } from "react";
 
 export type ScrollFadeListProps = ComponentPropsWithoutRef<"div"> & {
-	/** Caps the height; content past it scrolls. Any CSS length. */
 	maxHeight?: string;
 };
 
-/** A scroll area whose edges fade only when more content lies that way. */
 export function ScrollFadeList({
 	maxHeight,
 	className,

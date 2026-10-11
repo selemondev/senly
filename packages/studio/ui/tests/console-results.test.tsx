@@ -56,7 +56,6 @@ const panel = (patch: Partial<StatementResult>): string =>
 		/>,
 	).replaceAll("&#x27;", "'");
 
-/** Renders a rejection the way the page maps it (`consoleRunError`) under the editor. */
 const surface = (rejection: Error | null): string =>
 	renderToStaticMarkup(
 		<QueryResults
@@ -332,7 +331,6 @@ describe("which surface owns a confirmation_required rejection", () => {
 	});
 });
 
-/** What the lane sends when the third statement dies: one applied write and one answered read, in document order. */
 const PARTIALS: StatementResult[] = [
 	{
 		index: 0,

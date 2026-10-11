@@ -69,7 +69,6 @@ export const createDarajaClient = (config?: {
 	getBaseURL?: () => string | undefined;
 	/** Read per request: the dev tunnel connects after the client is built. */
 	getTunnelURL?: () => string | undefined;
-	/** Injectable for tests; defaults to the shared Daraja `$fetch`. */
 	fetch?: typeof defaultFetch;
 }) => {
 	const $fetch = config?.fetch ?? defaultFetch;
@@ -113,7 +112,6 @@ export const createDarajaClient = (config?: {
 		return response.data as STKPushResponse;
 	};
 
-	/** For when an STK Push callback never arrived. */
 	const stkQuery = async (
 		request: STKQueryRequest,
 	): Promise<STKQueryResponse> => {

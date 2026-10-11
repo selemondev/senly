@@ -34,7 +34,6 @@ export const UsageChart = ({
 	label,
 }: {
 	days: UsageDay[];
-	/** What a bar measures: "Events", "Total tokens". */
 	label: string;
 }): ReactElement => (
 	<ChartContainer

@@ -6,7 +6,6 @@ type Radii = { small: string; control: string; large: string };
 export type Preset = {
 	id: "orange" | "blue" | "green" | "violet";
 	name: string;
-	/** The colour the merchant picks: rings, check marks, accents. */
 	brand: string;
 	/** Button fill; darker than `brand` where white text on `brand` would fall under 4.5:1. */
 	primary: string;
@@ -57,7 +56,6 @@ export const MODES: readonly { value: ThemeMode; label: string }[] = [
 
 type Oklab = readonly [l: number, a: number, b: number];
 
-/** `#rrggbb` to linear-light sRGB channels in 0–1. */
 const linearRgb = (hex: string) =>
 	// SAFETY: mapping the three channel offsets yields exactly three numbers.
 	[1, 3, 5].map((at) => {
@@ -169,7 +167,6 @@ export function themeVars(preset: Preset, mode: ThemeMode): ThemeVars {
 	];
 }
 
-/** The rule the preview applies, as a visitor would paste it. */
 export function themeCss(mode: ThemeMode, vars: ThemeVars): string {
 	const lines = vars.map(([property, value]) => `  ${property}: ${value};`);
 	return [`[data-senly-theme="${mode}"] {`, ...lines, "}"].join("\n");

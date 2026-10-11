@@ -32,7 +32,6 @@ export const writeClipboard = async (value: string): Promise<boolean> => {
 	return copied;
 };
 
-/** `true` for one {@link COPIED_MS} window after `copy` succeeds. */
 export const useCopy = (): [boolean, (value: string) => void] => {
 	const [copied, setCopied] = useState(false);
 	useEffect(() => {
@@ -56,7 +55,6 @@ export const CopyIcon = ({
 	placement,
 }: {
 	copied: boolean;
-	/** Which edge of its button the icon sits on, for optical padding. */
 	placement?: "inline-start" | "inline-end";
 }): ReactElement => (
 	<AnimatePresence mode="popLayout" initial={false}>
@@ -84,7 +82,6 @@ export const IdChip = ({
 	label,
 }: {
 	id: string;
-	/** Prefix of the button's accessible name, e.g. "Copy customer id". */
 	label: string;
 }): ReactElement => {
 	const [copied, copy] = useCopy();

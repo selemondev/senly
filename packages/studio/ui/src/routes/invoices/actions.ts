@@ -12,7 +12,6 @@ export type InvoiceActionOffer = {
 	disabledReason: string | null;
 };
 
-/** Read after "Finalize — " in the button's accessible name and title. */
 export const FINALIZE_NEEDS_LINES = "add a line first";
 
 /**

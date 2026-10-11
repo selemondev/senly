@@ -21,16 +21,13 @@ export type FeatureSectionProps = {
 	lede: string;
 	points: readonly string[];
 	link?: { label: string; href: string };
-	/** Puts the screenshots on the left from `lg` up. */
 	reverse?: boolean;
 } & (
 	| {
-			/** One screenshot, or two shown as a stack with the second in front. */
 			shots: FeatureShots;
 			media?: never;
 	  }
 	| {
-			/** Shown in place of the screenshots, such as a live demo. */
 			media: ReactNode;
 			shots?: never;
 	  }

@@ -24,5 +24,4 @@ export const createRuntimeEnricher = (
 	};
 };
 
-/** Preserves inference when declaring a logger enricher. */
 export const createEnricher = (enricher: LogEnricher): LogEnricher => enricher;

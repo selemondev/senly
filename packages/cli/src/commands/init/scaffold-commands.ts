@@ -7,16 +7,13 @@ import {
 /** Frameworks init can create a new app for; Remix's own docs send new apps to React Router. */
 export type ScaffoldFramework = Exclude<FrameworkId, "remix">;
 
-/** How to create a new app: the framework's own scaffolder, or a minimal package.json we write ourselves. */
 export type ScaffoldPlan =
 	| { kind: "create"; argv: string[]; docs: string }
 	| { kind: "minimal" };
 
 interface Scaffolder {
 	docs: string;
-	/** The scaffolder's own flag for skipping the dependency install, when it has one. */
 	skipInstall?: string;
-	/** Set when the framework documents its scaffolder for this package manager only. */
 	only?: PackageManager;
 	argv: (pm: PackageManager, name: string, flags: string[]) => string[];
 }
@@ -128,10 +125,6 @@ const SCAFFOLDERS: Record<ScaffoldFramework, Scaffolder | null> = {
 	bun: null,
 };
 
-/**
- * The command that creates `name` in the current folder with the framework's official scaffolder,
- * or minimal when it has none. `skipInstall` adds the scaffolder's skip flag where it has one.
- */
 export const scaffoldPlan = (
 	framework: ScaffoldFramework,
 	pm: PackageManager,

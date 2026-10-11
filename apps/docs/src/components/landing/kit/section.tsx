@@ -7,7 +7,6 @@ export type SectionProps = ChapterHeaderProps & {
 	id: string;
 	children?: ReactNode;
 	wide?: boolean;
-	/** Places the header inside a custom layout (e.g. beside the visual) instead of above `children`. */
 	compose?: (header: ReactNode) => ReactNode;
 };
 
