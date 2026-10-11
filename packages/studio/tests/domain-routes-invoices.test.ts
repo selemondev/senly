@@ -239,7 +239,6 @@ describe("studio domain invoice refusals over the routes", () => {
 			cause: Object.assign(new Error(message), { statusCode, errorCode }),
 		});
 
-	/** Every callable refuses with `refusal` except the line lookup, which finds the line. */
 	const refusingLane = (refusal: Error) => {
 		const writes: string[] = [];
 		const reject =

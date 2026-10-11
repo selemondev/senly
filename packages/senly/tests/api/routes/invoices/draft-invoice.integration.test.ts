@@ -178,7 +178,6 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 			unit_amount: 999,
 		});
 
-		// 2_997 × 16 / 100 = 479.52
 		expect(line).toMatchObject({
 			price_id: price.id,
 			amount: 2_997,
@@ -420,7 +419,6 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 			quantity: 1,
 			unit_amount: 1_000,
 		});
-		// (1_000 − 300) × 16 / 100 = 112
 		await storeLineMoney(line.id, { discount_amount: 300, tax_amount: 112 });
 
 		const repriced = await updateLine(line.id, { unit_amount: 200 });
@@ -514,7 +512,6 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 			quantity: 1,
 			unit_amount: 1_000,
 		});
-		// A subscription draft line: (1_000 − 500) × 16 / 100 = 80
 		await storeLineMoney(line.id, { discount_amount: 500, tax_amount: 80 });
 		await updateLine(line.id, { description: "Plan, September" });
 		const before = await totalsOf(invoice.id);

@@ -17,7 +17,6 @@ const withRunner = (text: string, pm: PackageManager): string =>
 // The shipped skill names this path; each project gets its own billing file.
 const DEFAULT_BILLING = "src/billing.ts";
 
-/** The rules every agent gets, without the markers. `billingPath` is project-relative. */
 export const senlyBlock = (
 	pm: PackageManager,
 	billingPath = DEFAULT_BILLING,
@@ -57,7 +56,6 @@ const findSkill = (pm: PackageManager): string => {
 	}
 };
 
-/** The Senly skill shipped in this package, with CLI commands in the project's runner and its billing file path. */
 export const senlySkill = async (
 	pm: PackageManager,
 	billingPath = DEFAULT_BILLING,
@@ -70,10 +68,6 @@ export const senlySkill = async (
 		pm,
 	);
 
-/**
- * Puts `body` between the Senly markers in `existing`: replaces the marked region when there is one, otherwise appends
- * it. Everything outside the markers is kept byte for byte.
- */
 export const upsertBlock = (
 	existing: string,
 	body: string,

@@ -289,7 +289,6 @@ describe("validatePriceCreate", () => {
 	);
 
 	it("sends only the fields the chosen model and billing show", () => {
-		// Leftovers from a Graduated recurring draft the reader switched away from.
 		const values = form({
 			billing: "ONE_TIME",
 			model: "PACKAGE",
@@ -417,7 +416,6 @@ describe("validatePriceCreate", () => {
 	});
 
 	it("asks for a listed meter when the chosen one's aggregation is unknown", () => {
-		// A duplicate whose source's meter is gone names it by id alone.
 		const verdict = validatePriceCreate(
 			form({
 				billing: "METERED",

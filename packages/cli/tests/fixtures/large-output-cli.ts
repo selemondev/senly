@@ -1,4 +1,3 @@
-// Writes a --json document far larger than a pipe buffer, on the success or the failure path.
 import { defineCommand } from "citty";
 
 import { CliError } from "../../src/core/errors";

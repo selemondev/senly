@@ -1,4 +1,3 @@
-// Builds dist/data (the fixture snapshot), then the shared worker, then the Studio UI and the API Reference.
 // The worker goes first because both apps embed its hashed file name.
 import { rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";

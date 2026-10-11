@@ -72,7 +72,6 @@ export interface RefundResultJobData {
 	/** Reversal Daraja result code: 0 = success, nonzero = failure. */
 	result_code: number;
 	result_description: string;
-	/** M-Pesa TransactionID of the reversal, when the provider supplies it. */
 	provider_transaction_id?: string;
 	raw_callback: Record<string, unknown>;
 }
@@ -173,7 +172,6 @@ export type EmailJobData =
 				amount_due: number;
 				payment_link: string;
 				due_date: number;
-				// The dunning sweep picks the stage relative to the invoice due date.
 				stage: "upcoming" | "due" | "overdue";
 			};
 	  }

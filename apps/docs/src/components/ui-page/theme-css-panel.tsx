@@ -20,10 +20,6 @@ const TOKEN = {
 const LINE =
 	"relative block [counter-increment:line] before:absolute before:-left-16 before:w-9 before:indent-0 before:text-right before:text-white/40 before:content-[counter(line)]";
 
-/**
- * The rule the preview applies, highlighted like the site's code windows, with a chip beside each
- * colour. Copy takes the same text without the chips. Fills the window body it sits in.
- */
 export function ThemeCssCode({
 	mode,
 	vars,

@@ -9,7 +9,6 @@ import { cssVars, KES, LOCALE, type SceneProps } from "./scene-kit";
 
 import "./subscriptions.css";
 
-/** KES 2,500 a month; the price's unit_amount is 250_000 minor units. */
 const PRICE = 2_500;
 
 const MONTHS = ["Aug", "Sep", "Oct", "Nov", "Dec", "Jan"] as const;
@@ -30,7 +29,6 @@ type Frame = {
 	day: number;
 	invoices: readonly Invoice[];
 	ms: number;
-	/** The Retry payment button shows its press just before auto-play retries. */
 	press?: boolean;
 };
 
@@ -56,13 +54,11 @@ function dateOf(day: number) {
 	return `${MONTHS[month]} ${day - STARTS[month]! + 1}`;
 }
 
-/** Where `day` sits on the track, in periods from Aug 1. */
 function positionOf(day: number) {
 	const month = monthOf(day);
 	return month + (day - STARTS[month]!) / (STARTS[month + 1]! - STARTS[month]!);
 }
 
-/** The renewal due today if this period has no invoice yet, otherwise the next boundary. */
 function nextChargeOf(day: number, invoices: readonly Invoice[]) {
 	const month = monthOf(day);
 	const renewed = invoices.some((invoice) => invoice.month === month);
@@ -78,7 +74,6 @@ function withState(
 	return [...others, { month, state }];
 }
 
-/** Moves time forward a day at a time, then renews at the boundary it reached. */
 function renewalFrames(from: Frame, dayMs: number, fail: boolean): Frame[] {
 	const frames: Frame[] = [];
 	let day = from.day;
@@ -116,7 +111,6 @@ const START: Frame = {
 	ms: 1400,
 };
 
-/** One loop: October renews cleanly, November's charge fails and is paid on a retry. */
 function cycleFrames(): Frame[] {
 	const october = renewalFrames(START, DAY_MS, false);
 	const november = renewalFrames(october.at(-1)!, DAY_MS, true);
@@ -151,7 +145,6 @@ function InvoiceCard({
 	pressing: boolean;
 	onRetry: () => void;
 }) {
-	// A renewal raised while the scene watches is born at its boundary on the track; older ones just fade in.
 	const [born] = useState(invoice.state === "charging");
 	const failed = invoice.state === "failed";
 	return (
@@ -253,7 +246,6 @@ function Swap({ text }: { text: string }) {
 	);
 }
 
-/** A plan that charges itself each month: time runs along the billing periods and every boundary renews. */
 export function SubscriptionsScene({ active, onDone }: SceneProps) {
 	const reduced = usePrefersReducedMotion();
 	const [frames, setFrames] = useState<readonly Frame[]>(CYCLE);

@@ -82,11 +82,6 @@ const VIEWS: readonly {
 	{ id: "css", label: "theme.css", icon: FILE_ICON, mono: true },
 ];
 
-/**
- * Four brand presets restyle one live checkout inside a window whose second tab shows the CSS.
- * While the section is on screen the presets take turns; hovering the checkout or using a preset
- * or mode control stops that for good.
- */
 export function ThemeShowcase() {
 	const name = useId();
 	const baseId = useId();

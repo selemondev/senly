@@ -129,7 +129,6 @@ describe("explain plans", () => {
 	});
 
 	it("refuses a payload that is not a plan", () => {
-		// What text-format EXPLAIN puts in the column, and three other shapes.
 		for (const payload of [
 			"Seq Scan on console_notes  (cost=0.00..22.70 rows=20 width=8)",
 			null,

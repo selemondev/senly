@@ -84,8 +84,6 @@
 	height: 100%;
 }
 
-/* Sidebar */
-
 :where(.senly-customer-portal__sidebar) {
 	--senly-color-muted-foreground: var(--senly-portal-tint-muted);
 
@@ -266,8 +264,6 @@
 	font-weight: 600;
 }
 
-/* Main pane */
-
 :where(.senly-customer-portal__main) {
 	container: senly-portal-main / inline-size;
 	display: flex;
@@ -388,8 +384,6 @@
 :where(.senly-customer-portal__panel > :nth-child(5)) {
 	animation-delay: 200ms;
 }
-
-/* Sections */
 
 :where(.senly-customer-portal__section) {
 	container: senly-portal-section / inline-size;
@@ -572,8 +566,6 @@
 	box-shadow: var(--senly-portal-shadow);
 }
 
-/* Payment methods */
-
 :where(.senly-customer-portal__methods) {
 	display: flex;
 	flex-direction: column;
@@ -642,8 +634,6 @@
 	align-items: center;
 	gap: 0.25rem;
 }
-
-/* Invoices: the InvoiceList look, a mono number over its dates, then status and amount. */
 
 :where(.senly-customer-portal__invoices) {
 	width: 100%;
@@ -785,8 +775,6 @@
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
-/* Plans */
-
 :where(.senly-customer-portal__plans) {
 	display: flex;
 	flex-direction: column;
@@ -899,8 +887,6 @@
 	width: 100%;
 }
 
-/* Usage */
-
 /* One class of specificity so the portal's flat layout wins over the standalone card regardless of import order. */
 :where(.senly-customer-portal) .senly-customer-portal__usage {
 	overflow: visible;
@@ -956,8 +942,6 @@
 	height: 9rem;
 }
 
-/* Summary lines */
-
 :where(.senly-customer-portal__lines) {
 	display: flex;
 	flex-direction: column;
@@ -1011,7 +995,6 @@
 	letter-spacing: -0.01em;
 }
 
-/* Billing details: label and value side by side in rows that span the card. */
 :where(.senly-customer-portal__details) {
 	display: flex;
 	flex-direction: column;
@@ -1070,8 +1053,6 @@
 	margin-top: 1.25rem;
 	box-shadow: inset 0 1px 0 var(--senly-color-border, rgb(19 19 22 / 8%));
 }
-
-/* Usage summary */
 
 :where(.senly-customer-portal__minis) {
 	display: grid;
@@ -1139,8 +1120,6 @@
 ) {
 	background-color: var(--senly-color-destructive, #d02334);
 }
-
-/* Plans note and comparison */
 
 :where(.senly-customer-portal__note) {
 	margin: 0.75rem 0 0;
@@ -1292,9 +1271,6 @@
 	color: var(--senly-color-foreground, #131316);
 }
 
-/* Invoice summary and filter */
-
-/* A strip of equal tiles on the shared card surface, divided like the table rows below it. */
 :where(.senly-customer-portal__totals) {
 	display: flex;
 }
@@ -1418,8 +1394,6 @@
 		color: var(--senly-color-foreground, #131316);
 	}
 }
-
-/* Checkout drawer */
 
 :where(.senly-customer-portal__scrim) {
 	position: absolute;
@@ -1575,8 +1549,6 @@
 	transform: scale(0.97);
 }
 
-/* Status pills */
-
 :where(.senly-customer-portal__status) {
 	gap: 0.375rem;
 	border-color: transparent;
@@ -1629,8 +1601,6 @@
 	clip-path: inset(50%);
 	white-space: nowrap;
 }
-
-/* Narrow containers: the sidebar becomes a tab bar above the pane. */
 
 @container senly-portal (max-width: 639px) {
 	:where(.senly-customer-portal__frame) {

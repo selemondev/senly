@@ -24,7 +24,6 @@ import { renderChecks, runChecks } from "./doctor";
 
 type HeadlessAgent = Exclude<AgentId, "windsurf">;
 
-/** Agents with a command-line mode, in the order they are offered. */
 export const HEADLESS_AGENTS: readonly HeadlessAgent[] = [
 	"claude",
 	"codex",
@@ -45,7 +44,6 @@ const BINARIES: Record<HeadlessAgent, string> = {
 	copilot: "copilot",
 };
 
-// Official install commands for macOS, Linux and WSL.
 const INSTALL: Record<HeadlessAgent, string> = {
 	claude: "curl -fsSL https://claude.ai/install.sh | bash",
 	codex: "npm install -g @openai/codex",
@@ -120,7 +118,6 @@ const isExecutable = async (path: string): Promise<boolean> => {
 	}
 };
 
-/** The first `bin` on `env.PATH`, trying PATHEXT on Windows, or null. */
 const findOnPath = async (
 	bin: string,
 	env: NodeJS.ProcessEnv,
@@ -142,11 +139,9 @@ const findOnPath = async (
 
 export interface InstalledAgent {
 	agent: HeadlessAgent;
-	/** Absolute path of the binary found on PATH. */
 	path: string;
 }
 
-/** Finds the agent's binary on `env.PATH`; rejects with the official install command when it isn't there. */
 export const ensureInstalled = async (
 	agent: AgentId,
 	env: NodeJS.ProcessEnv = process.env,
@@ -175,7 +170,6 @@ export interface AgentLaunch {
 	cmd: string;
 	args: string[];
 	shell: boolean;
-	/** The prompt, sent on stdin when it can't travel as an argument. */
 	input?: string;
 }
 
@@ -220,10 +214,6 @@ export const agentLaunch = (
 	return { cmd: `"${path}"`, args, shell: true, input: prompt };
 };
 
-/**
- * `--agent` wins, then the agents saved in senly.json. Several saved agents prompt when interactive, otherwise the first
- * saved one runs. Resolves null when the prompt is cancelled.
- */
 export const pickAgent = async (opts: {
 	flag?: string;
 	saved: readonly AgentId[];
@@ -289,7 +279,6 @@ export const summarizeConfig = (
 	].join("\n");
 };
 
-/** The billing file the rules should name, project-relative POSIX: the loaded one, else the one discovery would pick. */
 export const billingPathFor = async (
 	loaded: LoadedConfig | CliError,
 	cwd: string,
@@ -317,7 +306,6 @@ export const buildPrompt = (opts: {
 		).trim(),
 	].join("\n\n");
 
-/** How to type-check the project: its own script when it has one, otherwise the local tsc. Null when neither exists. */
 export const typeCheckCommand = async (
 	cwd: string,
 	pm: PackageManager,

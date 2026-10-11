@@ -84,7 +84,6 @@ export const columnsBySource = (snapshot: SchemaSnapshot): ColumnsBySource => {
 
 export type StatementSpan = { sql: string; from: number; to: number };
 
-/** A complete parse, or the best incremental one for a very large draft. */
 const parseTree = (state: EditorState): Tree =>
 	ensureSyntaxTree(state, state.doc.length, 2_000) ?? syntaxTree(state);
 
@@ -110,7 +109,6 @@ export const statementAt = (
 	return sql === "" ? null : { sql, from: node.from, to: node.to };
 };
 
-/** What `Mod+Enter` runs: the selection when there is one, else everything. */
 export const runTarget = (state: EditorState): string => {
 	const range = state.selection.main;
 	return range.empty
@@ -151,7 +149,6 @@ const tableKey = (
 	return parts.length === 2 ? `${parts[0]}.${parts[1]}` : null;
 };
 
-/** A comma continues the source list (`from a, b`); any keyword other than `as` ends it. */
 const tableRefsIn = (
 	state: EditorState,
 	statement: SyntaxNode,

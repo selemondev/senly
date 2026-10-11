@@ -80,7 +80,6 @@ const MODEL_ITEMS: Record<PriceModelFilter, string> = {
 	...PRICING_MODEL_LABELS,
 };
 
-/** How many products the picker offers per search; typing narrows it. */
 const PICKER_LIMIT = 10;
 /** The product search's cap; a longer term is an invalid query. */
 const SEARCH_MAX_LENGTH = 100;
@@ -289,7 +288,6 @@ export const PricesListPage = (): ReactElement => {
 
 	const filters: ListFilter[] = [];
 	if (search.product !== undefined) {
-		// The picker's name first, then a row's name on this page, then the id.
 		filters.push({
 			kind: "value",
 			label: "product",

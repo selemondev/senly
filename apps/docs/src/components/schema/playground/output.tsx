@@ -71,13 +71,11 @@ function Migration({ migration }: { migration: RenderedOutput["migration"] }) {
 	);
 }
 
-/** PostgreSQL, MySQL and Migration tabs over the latest valid output. */
 export function SchemaOutput({
 	output,
 	stale,
 }: {
 	output: RenderedOutput;
-	/** The source has an error, so the panels show the last valid output. */
 	stale: boolean;
 }) {
 	const baseId = useId();

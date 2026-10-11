@@ -14,7 +14,6 @@
 		calc(var(--pf-delay) * 1s) infinite both;
 }
 
-/* Rows follow the control a beat later, top to bottom. */
 .pf-database__type-postgres {
 	animation: pf-database-type-postgres var(--pf-cycle) var(--pf-ease)
 		calc((var(--pf-delay) + var(--pf-database-row) * 0.07) * 1s) infinite both;
@@ -28,7 +27,6 @@
 		calc((var(--pf-delay) + var(--pf-database-row) * 0.07) * 1s) infinite both;
 }
 
-/* 0.5s = 3.571%, 7s = 50%, 7.5s = 53.571% of the 14s cycle. */
 @keyframes pf-database-indicator {
 	0%,
 	53.571%,
@@ -65,7 +63,6 @@
 	}
 }
 
-/* Out 0.1s to 0.4s; back in 7.1s to 7.5s. */
 @keyframes pf-database-type-postgres {
 	0%,
 	0.714%,
@@ -83,7 +80,6 @@
 	}
 }
 
-/* In 0.2s to 0.6s; out 7s to 7.3s. */
 @keyframes pf-database-type-mysql {
 	0%,
 	1.429%,

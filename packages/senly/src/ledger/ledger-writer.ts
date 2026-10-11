@@ -21,7 +21,6 @@ export interface LedgerLeg {
 
 /** The legs must balance: sum(DEBIT) === sum(CREDIT). */
 export interface LedgerGroup {
-	/** Generated (uuid v7) when omitted. */
 	entryGroupId?: string;
 	sourceType: string;
 	sourceId: string;

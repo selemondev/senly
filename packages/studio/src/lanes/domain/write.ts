@@ -190,7 +190,6 @@ const customerFrom = (value: unknown): SdkCustomer => {
 	return customer;
 };
 
-/** A delete's answer, trimmed to the wire's `{ id, deleted }`. */
 const deletedFrom = (
 	value: unknown,
 	resource: string,
@@ -271,7 +270,6 @@ export const deleteCustomer = async (
 	}
 };
 
-/** Unix seconds (what the callable answers) to the wire's ISO 8601 string. */
 const isoFromUnix = (seconds: number): string =>
 	new Date(seconds * 1000).toISOString();
 
@@ -367,7 +365,6 @@ export const retryWebhookDelivery = async (
 	}
 };
 
-/** Guards against a route answering something that is not a product. */
 const productFrom = (value: unknown): SdkProduct => {
 	if (!hasId(value) || !("name" in value) || typeof value.name !== "string") {
 		throw new StudioDomainError(
@@ -452,7 +449,6 @@ export const deleteProduct = async (
 	}
 };
 
-/** Guards against a route answering something that is not a price. */
 const priceFrom = (value: unknown): SdkPrice => {
 	if (
 		!hasId(value) ||
@@ -619,7 +615,6 @@ export const archivePrice = async (
 	}
 };
 
-/** Guards against a route answering something that is not a discount. */
 const discountFrom = (value: unknown): SdkDiscount => {
 	if (!hasId(value) || !("code" in value) || typeof value.code !== "string") {
 		throw new StudioDomainError(
@@ -713,7 +708,6 @@ const logReadAfterWrite = (error: unknown): void => {
 	);
 };
 
-/** The name an invoice answer carries after its write; null if the read fails. */
 const nameAfterWrite = async (
 	nameOf: CustomerNameOf,
 	customerId: string,
@@ -726,7 +720,6 @@ const nameAfterWrite = async (
 	}
 };
 
-/** Guards against a route answering something that is not an invoice. */
 const invoiceFrom = (value: unknown): SdkInvoice => {
 	if (
 		!hasId(value) ||
@@ -743,7 +736,6 @@ const invoiceFrom = (value: unknown): SdkInvoice => {
 	return value as unknown as SdkInvoice;
 };
 
-/** Guards against a route answering something that is not an invoice line. */
 const invoiceLineFrom = (value: unknown): SdkInvoiceLine => {
 	if (
 		!hasId(value) ||
@@ -998,7 +990,6 @@ const sdkSubscriptionItemSchema = z.object({
 	}),
 });
 
-/** Fallback row when the read after the write fails; null if the answer is not a row. */
 const summaryFromAnswer = (answer: unknown): SubscriptionSummary | null => {
 	const row = sdkSubscriptionRowSchema.safeParse(answer);
 	if (!row.success) return null;
@@ -1270,7 +1261,6 @@ const requireMeterId = (meterId: string): void => {
 	}
 };
 
-/** Guards against a route answering something that is not a meter. */
 const meterFrom = (value: unknown): SdkMeter => {
 	if (
 		!hasId(value) ||
@@ -1287,7 +1277,6 @@ const meterFrom = (value: unknown): SdkMeter => {
 	return value as unknown as SdkMeter;
 };
 
-/** Guards against a route answering something that is not a usage event. */
 const usageEventFrom = (value: unknown): SdkUsageEvent => {
 	if (
 		!hasId(value) ||
@@ -1399,7 +1388,6 @@ export const meterUsage = async (
 	};
 };
 
-/** The customer a usage event names, read by the lane. */
 export type UsageCustomerOf = (
 	customerId: string,
 ) => Promise<UsageCustomer | null>;

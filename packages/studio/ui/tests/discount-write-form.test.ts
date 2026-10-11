@@ -28,7 +28,6 @@ const PRODUCT_ID = "prod_40010000-000d-4000-8000-00000000b001";
 const PRICE_ID = "price_40010000-000d-4000-8000-00000000a001";
 const CUSTOMER_ID = "cus_40010000-000d-4000-8000-00000000c001";
 
-/** A percentage discount on everything: the smallest form that is ready. */
 const coded = (
 	patch: Partial<DiscountFormValues> = {},
 ): DiscountFormValues => ({
@@ -38,7 +37,6 @@ const coded = (
 	...patch,
 });
 
-/** What the SDK schema fills in for a body that names only code and value. */
 const DEFAULTS = {
 	type: "PERCENTAGE",
 	minimum_amount: 0,
@@ -181,7 +179,6 @@ describe("validateDiscountCreate", () => {
 			state: "ready",
 			input: { duration: "REPEATING", duration_in_months: 3 },
 		});
-		// Months typed before switching to Forever are not sent with it.
 		const forever = validateDiscountCreate(
 			coded({ duration: "FOREVER", durationInMonths: "3" }),
 		);
@@ -274,7 +271,6 @@ describe("validateDiscountCreate", () => {
 				customer_ids: [CUSTOMER_ID],
 			},
 		});
-		// Picks left behind by switching "all" back on are not sent with it.
 		const all = validateDiscountCreate(coded({ productIds: [PRODUCT_ID] }));
 		expect(all).toMatchObject({
 			state: "ready",

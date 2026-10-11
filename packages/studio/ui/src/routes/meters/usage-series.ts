@@ -9,7 +9,6 @@ const DAY_MS = 86_400_000;
 
 const dayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 
-/** A run of whole UTC days, `YYYY-MM-DD`, both ends included. */
 export type Period = { from: string; to: string };
 
 /**
@@ -30,14 +29,12 @@ export const usageWindow = (
 export const PERIOD_DAYS_MAX = 366;
 export const PERIOD_TOO_LONG = "Choose a period of 366 days or fewer";
 
-/** Days from `from` to `to`, both included; 0 or less when `to` comes first. */
 export const periodDays = (from: string, to: string): number =>
 	Math.round(
 		(Date.parse(`${to}T00:00:00.000Z`) - Date.parse(`${from}T00:00:00.000Z`)) /
 			DAY_MS,
 	) + 1;
 
-/** Every UTC day from `from` to `to`, both included. */
 export const daysBetween = (from: string, to: string): string[] => {
 	const days: string[] = [];
 	const end = Date.parse(`${to}T00:00:00.000Z`);
@@ -47,7 +44,6 @@ export const daysBetween = (from: string, to: string): string[] => {
 	return days;
 };
 
-/** The metered property's value when it reads as a finite number, else null. */
 export const meteredValue = (
 	properties: UsageEventSummary["properties"],
 	property: string | null,
@@ -61,10 +57,6 @@ export const meteredValue = (
 
 type Meter = Pick<MeterSummary, "aggregation" | "aggregationProperty">;
 
-/**
- * One customer's figure over some events, the way the meter bills it: COUNT counts events, SUM
- * adds the property, MAX keeps the largest value, the LAST aggregations keep the newest.
- */
 const customerFigure = (
 	events: readonly UsageEventSummary[],
 	meter: Meter,
@@ -107,7 +99,6 @@ export const usageFigure = (
 
 export type UsageDay = { day: string; value: number; events: number };
 
-/** One bar per UTC day in the window, empty days included, each day's figure as `usageFigure` reads it. */
 export const dailyUsage = (
 	events: readonly UsageEventSummary[],
 	meter: Meter,
@@ -127,7 +118,6 @@ export const dailyUsage = (
 	});
 };
 
-/** What the window's figure is called: "Events", "Total tokens", "Peak gb", "Latest terminals". */
 export const figureLabel = (meter: Meter): string => {
 	const property = meter.aggregationProperty;
 	if (meter.aggregation === "COUNT" || property === null) return "Events";
@@ -136,7 +126,6 @@ export const figureLabel = (meter: Meter): string => {
 	return `Latest ${property}`;
 };
 
-/** The day with the largest figure; the later day wins a tie. Null when every day is zero. */
 export const busiestDay = (days: readonly UsageDay[]): UsageDay | null =>
 	days.reduce<UsageDay | null>(
 		(best, day) =>

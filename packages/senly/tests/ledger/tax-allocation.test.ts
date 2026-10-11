@@ -36,7 +36,6 @@ describe("largestRemainderSplit", () => {
 						(p) => Number.isInteger(p) && p >= 0,
 					);
 					const summed = parts.reduce((s, p) => s + p, 0);
-					// when every weight is 0 the function yields zeros by definition
 					const expectedSum = sumWeights === 0 ? 0 : total;
 					return allNonNegInt && summed === expectedSum;
 				},
@@ -75,7 +74,6 @@ describe("captureTaxPortion", () => {
 	});
 
 	it("allocates a proportional slice on a genuine partial payment", () => {
-		// Half of a 20000-total (17241 net + 2759 tax) invoice.
 		const tax = captureTaxPortion({
 			gross: 10000,
 			invoiceTotal: 20000,
@@ -152,7 +150,7 @@ describe("refundTaxPortion", () => {
 describe("refundTaxPortion — sequential drain invariant (regression)", () => {
 	it("never returns more tax than the refund's own gross, and drains VAT exactly", () => {
 		const capturedGross = 100;
-		const capturedTax = 16; // realistic 16% VAT-inclusive
+		const capturedTax = 16;
 		const refunds = [11, 11, 11, 11, 11, 11, 11, 11, 11, 1];
 		let prevGross = 0;
 		let prevTax = 0;

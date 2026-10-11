@@ -16,7 +16,6 @@ export type DrizzleTable = Record<string, Column>;
 /** Typed by the operations the query layer uses, not Drizzle's deeply generic builder unions. */
 export interface DrizzleQueryBuilder extends PromiseLike<DrizzleRow[]> {
 	from(table: DrizzleTable): DrizzleQueryBuilder;
-	/** One condition, as Drizzle takes it; `undefined` means no filter. */
 	where(clause: unknown): DrizzleQueryBuilder;
 	limit(value: number): DrizzleQueryBuilder;
 	offset(value: number): DrizzleQueryBuilder;
@@ -39,7 +38,6 @@ export interface RuntimeClient {
 	readonly _?: { readonly fullSchema?: Record<string, unknown> };
 }
 
-/** What every runtime provides: provider, dialect, compiled schema and transactions, but no CRUD. */
 export interface DatabaseRuntime {
 	readonly provider: DrizzleProvider;
 
@@ -53,12 +51,9 @@ export interface DatabaseRuntime {
 
 	readonly client: RuntimeClient;
 
-	/** `null` when the runtime was handed a precompiled schema instead of a Schema IR. */
 	readonly compiledSchema: CompiledDrizzleSchema | null;
 
-	/** The schema supplied at construction, or the driver's own embedded schema when it carries one. */
 	schemaSource(): Record<string, unknown> | undefined;
 
-	/** Runs work in a transaction with a runtime bound to the transaction's connection. */
 	transaction<R>(run: (tx: DatabaseRuntime) => Promise<R>): Promise<R>;
 }

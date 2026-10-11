@@ -67,8 +67,6 @@
 	list-style: none;
 }
 
-/* One-time */
-
 .billing-scene--one-time {
 	--bs-feed: 1.75s;
 
@@ -97,7 +95,6 @@
 		inset 0 -2px 0 rgb(19 19 22 / 6%);
 }
 
-/* Moulded-plastic grain: fine monochrome noise multiplied into the shell. */
 .billing-scene__printer::before {
 	content: "";
 	position: absolute;
@@ -233,7 +230,6 @@
 		drop-shadow(0 4px 8px rgb(19 19 22 / 6%));
 }
 
-/* Shade where the paper leaves the slot. */
 .billing-scene__output::before {
 	content: "";
 	position: absolute;
@@ -276,7 +272,6 @@
 	animation: billing-scene-feed var(--bs-feed) linear both;
 }
 
-/* Eight line feeds: a quick advance, then a pause while the head prints. */
 @keyframes billing-scene-feed {
 	0% {
 		transform: translateY(-100%);

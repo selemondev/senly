@@ -10,7 +10,6 @@ const tidy = (code: string) => code.replaceAll("\t", "  ").trimEnd();
 
 const BILLING = tidy(billingSource);
 
-/** The checkout call every framework makes, indented to sit inside its handler. */
 function createSession(indent: string, customerId: string, priceId: string) {
 	return [
 		"const session = await billing.checkout.sessions.create({",

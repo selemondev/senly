@@ -107,7 +107,6 @@ const runGrantAction = async (
 	}
 };
 
-// Returns null when the grant cannot be reset: already GRANTED, a lost race or an unexpected status.
 const resetGrantToPending = async (
 	ctx: GrantContext,
 	grant: BenefitGrantResponse,
@@ -135,7 +134,6 @@ const resetGrantToPending = async (
 	return null;
 };
 
-// A GRANTED grant comes back as is and the caller skips it.
 const findOrCreatePendingGrant = async (
 	ctx: GrantContext,
 	benefit: BenefitResponse,

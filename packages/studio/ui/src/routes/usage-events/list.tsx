@@ -48,7 +48,6 @@ const route = getRouteApi("/usage-events");
 
 const COUNT = new Intl.NumberFormat();
 
-/** The property a meter counts, lifted out of the rest; `property` is null when no meter counts one. */
 export const splitMetered = (
 	properties: Record<string, string | number>,
 	property: string | null,
@@ -60,10 +59,6 @@ export const splitMetered = (
 		.join(", "),
 });
 
-/**
- * Each event name's counted property, read from its meter: null for a COUNT meter, which counts the
- * event itself, and absent for a name no meter tracks.
- */
 type MeteredBy = ReadonlyMap<string, string | null>;
 
 const usageColumns = (

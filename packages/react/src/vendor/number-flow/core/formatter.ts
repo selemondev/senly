@@ -1,5 +1,4 @@
 // Vendored from barvian/number-flow@c5906cf packages/number-flow/src/formatter.ts (MIT, see LICENSE.md).
-// Merge the plus and minus sign types
 export type NumberPartType =
 	| Exclude<Intl.NumberFormatPartTypes, 'minusSign' | 'plusSign'>
 	| 'sign'
@@ -43,7 +42,7 @@ export function formatToData(
 	if (suffix) parts.push({ type: 'suffix', value: suffix })
 
 	const pre: KeyedNumberPart[] = []
-	const _integer: Array<IntegerPart | SymbolPart> = [] // we do a second pass to key these from RTL
+	const _integer: Array<IntegerPart | SymbolPart> = []
 	const fraction: KeyedNumberPart[] = []
 	const post: KeyedNumberPart[] = []
 

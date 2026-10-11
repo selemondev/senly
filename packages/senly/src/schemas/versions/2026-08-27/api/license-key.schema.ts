@@ -15,7 +15,6 @@ const LicenseKeyStatusSchema = z.enum(["GRANTED", "REVOKED", "DISABLED"]);
 export const licenseKeyValidateSchema = z.object({
 	key: z.string().min(1).max(255),
 	activation_label: z.string().min(1).max(255).optional(),
-	// 0 validates without consuming usage.
 	increment_usage: z.number().int().min(0).default(0),
 });
 
@@ -112,7 +111,6 @@ export const licenseKeyValidateResponseSchema = z.object({
 	activation: licenseKeyActivationResponseSchema.nullable(),
 });
 
-// Excludes soft-deleted activations.
 export const licenseKeyActivationListResponseSchema = z.object({
 	object: z.literal("list"),
 	data: z.array(licenseKeyActivationResponseSchema),

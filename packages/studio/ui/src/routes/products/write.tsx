@@ -94,7 +94,6 @@ declare module "@tanstack/react-router" {
 	}
 }
 
-/** Invalid-box focus order; dimension boxes are named by path, like `packageDimensions.height`. */
 const FIELD_ORDER: readonly string[] = [
 	"name",
 	"description",
@@ -625,7 +624,6 @@ export const ProductEditDialog = ({
 	onOpenChange,
 }: {
 	product: ProductFull;
-	/** The prices the default can be moved to: the product's active ones. */
 	defaultPriceOptions: readonly DefaultPriceOption[];
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
@@ -785,7 +783,6 @@ export const ProductArchiveDialog = ({
 	onOpenChange,
 }: {
 	product: ProductSummary;
-	/** The product's prices that are not archived — the ones archive touches. */
 	priceCount: number;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
@@ -841,7 +838,6 @@ export const ProductArchiveDialog = ({
 	);
 };
 
-/** A product is confirmed by its name. */
 export const ProductDeleteDialog = ({
 	product,
 	open,

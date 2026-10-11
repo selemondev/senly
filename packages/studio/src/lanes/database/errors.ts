@@ -8,11 +8,8 @@ import type {
 
 export class StudioDatabaseError extends Error {
 	readonly code: DatabaseErrorCode;
-	/** The console statement this failure belongs to, so the editor can underline it; lane reads leave it null. */
 	readonly statement: StatementLocation | null;
-	/** Set only on `confirmation_required`: the statements the issued token would run. */
 	readonly preview: WritePreview | null;
-	/** Results of a confirmed run that stopped partway, in document order. */
 	readonly statements?: StatementResult[];
 
 	constructor(

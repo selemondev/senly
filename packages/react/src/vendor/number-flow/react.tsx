@@ -232,7 +232,6 @@ const NumberFlow = React.forwardRef<NumberFlowElement, NumberFlowProps>(function
 
 export default NumberFlow
 
-// NumberFlowGroup
 
 type GroupContext = {
 	useRegister: (ref: React.MutableRefObject<NumberFlowElement | undefined>) => void

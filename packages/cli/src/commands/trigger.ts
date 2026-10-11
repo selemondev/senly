@@ -51,14 +51,12 @@ const OUTCOME_STEPS: Record<
 	"payment.failed": "Tap Cancel on the prompt.",
 };
 
-/** Accepts 07XXXXXXXX, 01XXXXXXXX, 2547XXXXXXXX or +2547XXXXXXXX, with spaces or dashes; returns +254XXXXXXXXX. */
 const normalizePhone = (raw: string): string | null => {
 	const digits = raw.replace(/[\s()-]/g, "");
 	const match = /^(?:0|\+?254)(\d{9})$/.exec(digits);
 	return match ? `+254${match[1]}` : null;
 };
 
-/** The fields trigger reads from Senly's payment intent and customer resources. */
 interface PaymentIntent {
 	id: string;
 	amount: number;
@@ -74,7 +72,6 @@ interface CustomerList {
 	data: Customer[];
 }
 
-/** Calls a Senly route and returns its resource, or throws `failure` with the app's error message. */
 const request = async <T>(
 	app: DevApp,
 	path: string,

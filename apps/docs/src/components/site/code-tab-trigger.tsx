@@ -4,7 +4,6 @@ import type { ComponentProps } from "react";
 import { PACKAGE_MANAGERS } from "../landing/kit/install-command";
 import { PackageManagerLogo } from "../landing/kit/package-manager-logo";
 
-/** Code-block tab trigger that puts the package manager's logo before npm/pnpm/yarn/bun labels. */
 export function CodeTabTrigger({
 	children,
 	...props

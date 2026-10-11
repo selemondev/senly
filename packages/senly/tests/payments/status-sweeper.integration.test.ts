@@ -104,7 +104,6 @@ describe(
 			);
 			assert.equal(afterFirst?.status, PaymentIntentStatus.FAILED);
 
-			// Re-running must not re-transition a now-terminal intent (CAS no-op).
 			const second = await sweepIntent(intent, {
 				provider: fakeProvider(TransactionStatus.FAILED),
 				internalAdapter: kit.internalAdapter,

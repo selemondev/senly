@@ -13,9 +13,7 @@ import { uniqueColumnNames } from "./columns";
 export type ExportFormat = "csv" | "tsv" | "json";
 
 export type ExportSource = {
-	/** Column names as the statement returned them; duplicates get numbered. */
 	columns: string[];
-	/** Rows in the order the reader is looking at, a client sort included. */
 	rows: CellValue[][];
 };
 

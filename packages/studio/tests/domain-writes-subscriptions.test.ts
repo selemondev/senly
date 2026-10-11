@@ -33,7 +33,6 @@ import type {
 const SUBSCRIPTION_ID = "sub_0199a0a0-0000-7000-8000-000000000020";
 const INVOICE_ID = "in_0199a0a0-0000-7000-8000-000000000021";
 
-/** The row the lane reads back after a write. */
 const summary: SubscriptionSummary = {
 	id: SUBSCRIPTION_ID,
 	customerId: "cus_0199a0a0-0000-7000-8000-000000000022",
@@ -49,7 +48,6 @@ const summary: SubscriptionSummary = {
 	createdAt: "2023-11-14T22:13:20.000Z",
 };
 
-/** What the status callables answer, trimmed to what the lane reads. */
 const answered = { id: SUBSCRIPTION_ID, object: "subscription" };
 
 const apiError = (
@@ -85,11 +83,6 @@ type Step =
 	| "subscriptions.resume"
 	| "summary";
 
-/**
- * A callable tree whose subscription callables record each call in order
- * and answer from `answers`, and a summary reader that records its reads in
- * the same log. A step with no answer fails the case.
- */
 const subscriptionApi = (
 	answers: Partial<Record<Exclude<Step, "summary">, DomainWriteCallable>>,
 ) => {
@@ -156,7 +149,6 @@ const answer = async () => answered;
 
 const PRODUCT_ID = "prod_0199a0a0-0000-7000-8000-000000000023";
 
-/** A whole row as every action callable answers it since the cancel answer carried one. */
 const answeredRow = {
 	...answered,
 	customer_id: summary.customerId,
@@ -194,7 +186,6 @@ const answeredRow = {
 	created_at: 1_700_000_000,
 };
 
-/** The summary {@link answeredRow} gives when no read names its customer or product. */
 const summaryFromAnswer: SubscriptionSummary = {
 	id: SUBSCRIPTION_ID,
 	customerId: summary.customerId,
@@ -737,8 +728,11 @@ describe.skipIf(writeSkip !== null)(
 				)
 			).rows.map((event) => event.type);
 
-		/** An OPEN invoice on the subscription with one line of `amount`. */
-		const openInvoice = async (subscriptionId: string, amount: number) => {
+		const openInvoice = async (
+			subscriptionId: string,
+			amount: number,
+			finalize = true,
+		) => {
 			// SAFETY: the invoice callables answer the invoice row, which
 			// carries its public id and number.
 			const invoice = (await senly.$api.invoices.create({
@@ -752,10 +746,12 @@ describe.skipIf(writeSkip !== null)(
 					unit_amount: amount,
 				},
 			});
-			await senly.$api.invoices.finalize({
-				params: { id: invoice.id },
-				body: {},
-			});
+			if (finalize) {
+				await senly.$api.invoices.finalize({
+					params: { id: invoice.id },
+					body: {},
+				});
+			}
 			return invoice;
 		};
 
@@ -910,9 +906,9 @@ describe.skipIf(writeSkip !== null)(
 			});
 		});
 
-		it("cancels now with a credit on the open invoice, and names that invoice", async () => {
+		it("cancels now with a credit on the draft invoice, and names that invoice", async () => {
 			const id = await seed("ACTIVE");
-			const invoice = await openInvoice(id, 2_500);
+			const invoice = await openInvoice(id, 2_500, false);
 
 			const result = await cancelSubscription(
 				senly.$api,

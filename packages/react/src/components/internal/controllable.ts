@@ -1,6 +1,5 @@
 import { useState } from "react";
 
-/** A prop pair that is controlled when `value` is defined; the setter skips calls that change nothing. */
 export function useControllable<T>(
 	value: T | undefined,
 	initial: T,

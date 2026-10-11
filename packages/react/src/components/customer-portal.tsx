@@ -71,15 +71,12 @@ type CustomerPortalSubscription = {
 
 type CustomerPortalNetwork = {
 	label: string;
-	/** Brand mark shown in the method tile, e.g. `<MpesaLogo />`. */
 	logo?: ReactNode;
 };
 
 type CustomerPortalPaymentMethod = {
 	id?: string;
-	/** Shown when no network is set; defaults to "Mobile money". */
 	label?: string;
-	/** The mobile money network; its logo and name stand in for the generic phone and label. */
 	network?: CustomerPortalNetwork;
 	detail?: string;
 	isDefault?: boolean;
@@ -97,7 +94,6 @@ type CustomerPortalInvoice = {
 type CustomerPortalUpcomingInvoice = {
 	date: string;
 	amount: ReactNode;
-	/** At most three are shown. */
 	lines?: { label: string; amount: ReactNode }[];
 };
 
@@ -110,10 +106,8 @@ type CustomerPortalBillingDetails = {
 
 type CustomerPortalInvoiceSummary = {
 	paidThisYear: ReactNode;
-	/** Invoices behind `paidThisYear`; shown under the total when given. */
 	paidCount?: number;
 	outstanding?: ReactNode;
-	/** Unpaid invoices behind `outstanding`; counted from `invoices` when omitted. */
 	openCount?: number;
 };
 
@@ -194,10 +188,8 @@ type CustomerPortalLabels = {
 	outstanding: string;
 	nextInvoice: string;
 	paidInvoicesOne: string;
-	/** `{count}` is replaced with the number of invoices. */
 	paidInvoices: string;
 	openInvoicesOne: string;
-	/** `{count}` is replaced with the number of invoices. */
 	openInvoices: string;
 	noOpenInvoices: string;
 	billingPeriod: string;
@@ -311,22 +303,16 @@ const invoiceStatus: Record<
 type CustomerPortalProps = Omit<ComponentPropsWithoutRef<"div">, "title"> & {
 	customer: CustomerPortalCustomer;
 	subscription?: CustomerPortalSubscription;
-	/** The method shown on the overview; also the only method when `paymentMethods` is omitted. */
 	paymentMethod?: CustomerPortalPaymentMethod;
 	paymentMethods?: CustomerPortalPaymentMethod[];
 	invoices?: CustomerPortalInvoice[];
-	/** Enables the Plans section and its checkout drawer. */
 	plans?: PricingPlan[];
-	/** Defaults to the plan whose name matches `subscription.planName`. */
 	currentPlanId?: string;
-	/** Enables the Usage section. */
 	usage?: UsageMeter[];
 	usagePeriod?: string;
-	/** Drawn as a chart under the meters. */
 	usageHistory?: CustomerPortalUsageHistory;
 	usageCharges?: ReactNode;
 	upcomingInvoice?: CustomerPortalUpcomingInvoice;
-	/** Shown under the plan rows. */
 	plansNote?: ReactNode;
 	billingDetails?: CustomerPortalBillingDetails;
 	invoiceSummary?: CustomerPortalInvoiceSummary;
@@ -336,7 +322,6 @@ type CustomerPortalProps = Omit<ComponentPropsWithoutRef<"div">, "title"> & {
 	section?: CustomerPortalSection;
 	defaultSection?: CustomerPortalSection;
 	onSectionChange?: (section: CustomerPortalSection) => void;
-	/** The plan open in the checkout drawer, or `null` when it is closed. */
 	checkoutPlanId?: string | null;
 	onCheckoutPlanIdChange?: (planId: string | null) => void;
 	onSubscribe?: (planId: string, interval: PricingInterval) => void;
@@ -346,13 +331,10 @@ type CustomerPortalProps = Omit<ComponentPropsWithoutRef<"div">, "title"> & {
 	onUpdatePaymentMethod?: (id?: string) => void;
 	onAddPaymentMethod?: () => void;
 	onMakeDefaultPaymentMethod?: (id?: string) => void;
-	/** Called after the customer confirms. */
 	onRemovePaymentMethod?: (id?: string) => void;
 	onEditBillingDetails?: () => void;
 	onViewInvoice?: (id: string) => void;
-	/** Overdue invoices show a Pay now button when this is set. */
 	onPayInvoice?: (id: string) => void;
-	/** Number format for numeric amounts, which roll when they change. */
 	format?: AnimatedNumberFormat;
 	locales?: string;
 };
@@ -407,7 +389,6 @@ function InvoiceTable({
 }: {
 	invoices: CustomerPortalInvoice[];
 	labels: CustomerPortalLabels;
-	/** Shows the column headings and caps the height so long histories scroll. */
 	full?: boolean;
 	onViewInvoice?: (id: string) => void;
 	onPayInvoice?: (id: string) => void;
@@ -531,7 +512,6 @@ function InvoiceTable({
 	);
 }
 
-/** The network's logo on a tile, or a phone when the method has no network, beside its name. */
 function MethodSummary({
 	method,
 	badge,

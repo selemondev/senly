@@ -24,7 +24,6 @@ import type {
 } from "kysely";
 
 interface KyselyAdapterConfig {
-	/** Whether to run multiple operations in a transaction. @default true */
 	transaction?: boolean | undefined;
 }
 

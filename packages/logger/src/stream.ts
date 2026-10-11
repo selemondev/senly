@@ -79,7 +79,6 @@ const objectOf = (value: unknown): Record<string, unknown> | undefined =>
 const textOf = (value: unknown): string | undefined =>
 	typeof value === "string" ? value : undefined;
 
-/** Lifts event.data domain/action/outcome and a message (last requestLogs entry, else event.type) to the top level; existing fields win. */
 export const normalizeLogRecord = (
 	record: Record<string, unknown>,
 ): Record<string, unknown> => {

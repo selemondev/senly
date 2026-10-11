@@ -1,14 +1,11 @@
 import type { ReactNode } from "react";
 
 interface BandProps {
-	/** `inverse` renders the children in the opposite theme to the page. */
 	tone: "inverse";
-	/** Edges that meet the neighbouring section with a chamfered tab instead of a straight line. */
 	notch?: "top" | "bottom" | "both";
 	children: ReactNode;
 }
 
-/** Full-bleed band whose fd and senly tokens (and the `dark:` variant) belong to the other theme. */
 export function Band({ tone, notch, children }: BandProps) {
 	return (
 		<div

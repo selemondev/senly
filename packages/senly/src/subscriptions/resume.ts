@@ -22,9 +22,7 @@ import type { InternalQueues } from "@/core/types/queues.interface";
 
 export interface ResumedSubscription {
 	subscription: SubscriptionResponse;
-	/** True when the resume came at or after period end and started a new period from now. */
 	periodRestarted: boolean;
-	/** Created the way renewal creates one. */
 	renewalInvoice: InvoiceResponse | null;
 	renewalInvoiceEvent: EventResponse | null;
 }

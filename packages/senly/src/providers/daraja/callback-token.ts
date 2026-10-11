@@ -12,7 +12,6 @@ const sign = (intentId: string, secret: string): string =>
 export const signCallbackToken = (intentId: string, secret: string): string =>
 	`${intentId}${SEPARATOR}${sign(intentId, secret)}`;
 
-/** Returns the intent id the token attests to, or null when malformed or forged. */
 export const verifyCallbackToken = (
 	token: string | undefined | null,
 	secret: string,
@@ -57,7 +56,6 @@ export type StkCallbackBody = {
 export const isStkCallbackBody = (body: unknown): body is StkCallbackBody =>
 	stkCallbackNode(body) !== null;
 
-/** The CheckoutRequestID the route resolves to the intent the token must match. */
 // STRUCTURAL: the id is read from the still-undecoded body to resolve the intent.
 export const extractStkCheckoutRequestId = (body: unknown): string | null => {
 	const stk = stkCallbackNode(body);

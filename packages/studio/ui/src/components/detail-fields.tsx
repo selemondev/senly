@@ -9,7 +9,6 @@ export const FieldGrid = ({
 	children: ReactNode;
 }): ReactElement => <div className="domain-fields">{children}</div>;
 
-/** A titled group of fields inside a card (the payment intent's M-Pesa). */
 export const FieldGroup = ({
 	title,
 	children,
@@ -25,7 +24,6 @@ export const FieldGroup = ({
 
 export type FieldProps = {
 	label: string;
-	/** `null`, `undefined` or `""` read as a muted "—". */
 	value: ReactNode;
 	/** Ids, keys and URLs: mono, never translated. */
 	mono?: boolean;
@@ -70,6 +68,5 @@ export const Field = ({
 	);
 };
 
-/** A field's timestamp in the list format, the full instant in its title. */
 export const timeValue = (iso: string | null): ReactElement | null =>
 	iso === null ? null : <TimeCell iso={iso} />;

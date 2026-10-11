@@ -34,7 +34,6 @@ const titleWhenClipped = (event: MouseEvent<HTMLElement>): void => {
 	}
 };
 
-// One grid row never shows more json characters than this.
 const PREVIEW_LIMIT = 200;
 
 const StructuredCell = ({
@@ -42,7 +41,6 @@ const StructuredCell = ({
 	blockClass,
 }: {
 	value: CellValue[] | { [key: string]: CellValue };
-	/** `" senly-cell--block"` in a detail view, empty in the grid. */
 	blockClass: string;
 }): ReactElement => {
 	const [copied, setCopied] = useState(false);
@@ -154,10 +152,8 @@ const StructuredCell = ({
 	);
 };
 
-/** `reference` shows a foreign-key value as a pill; NULL, binary and structured cells never get one. */
 export type CellValueVariant = "plain" | "reference";
 
-/** `cell` clips to one line for the grid; `block` wraps for a detail view such as the row sheet. */
 export type CellValueLayout = "cell" | "block";
 
 const cellClass = (
@@ -176,7 +172,6 @@ export const CellValueView = ({
 	layout = "cell",
 }: {
 	value: CellValue;
-	/** `null` where the surface has no type for the column; see `DataGridColumn`. */
 	dataType: string | null;
 	variant?: CellValueVariant;
 	layout?: CellValueLayout;

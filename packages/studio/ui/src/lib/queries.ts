@@ -132,7 +132,6 @@ export const studioQueryKeys = {
 	// Keyed by pairing so a new connector run never reads the previous run's cached error or identity.
 	handshake: (clientId: string): string[] => ["handshake", clientId],
 	database: {
-		/** Root for the lane: invalidating this drops schema, rows and counts. */
 		all: (clientId: string): unknown[] => ["database", clientId],
 		schema: (clientId: string): unknown[] => ["database", clientId, "schema"],
 		rows: (clientId: string, query: RowsQuery): unknown[] => [
@@ -151,7 +150,6 @@ export const studioQueryKeys = {
 		query: (clientId: string): unknown[] => ["database", clientId, "query"],
 	},
 	domain: {
-		/** Invalidating this root drops every domain read. */
 		all: (clientId: string): unknown[] => ["domain", clientId],
 		overview: (clientId: string): unknown[] => ["domain", clientId, "overview"],
 		// Lists key on their whole query, cursor included, so stepping back hits the entry it left.

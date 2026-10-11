@@ -1,8 +1,6 @@
-/** The CSS size the Reference lays out at inside the frame, which is then scaled to fit the window. */
 export const FRAME_WIDTH = 1024;
 export const FRAME_HEIGHT = 640;
 
-/** The demo instance's server URL, as the Reference's playground shows it. */
 const API_URL = "https://billing.example.com/api/billing";
 const CUSTOMER = {
 	email: "wanjiku.kamau@example.co.ke",
@@ -18,14 +16,12 @@ const KEY_MS = 55;
 const READ_MS = 2600;
 const EVENT_GAP_MS = 1400;
 const WAIT_MS = 8000;
-/** Frames a target must hold its position before the cursor sets off for it. */
 const SETTLED_FRAMES = 4;
 /**
  * Stage pixels a target may move in one frame and still be followed. Further means it jumped (an instant
  * scroll or reflow), and following it would make the cursor jump too, so the move starts over.
  */
 const JUMP_PX = 24;
-/** Keeps a target this far inside its scroll container's top and bottom edges. */
 const EDGE = 24;
 
 export interface ReferenceParts {
@@ -159,7 +155,6 @@ async function settle(scene: Scene, target: HTMLElement) {
 	}
 }
 
-/** Whether the point the cursor aims at, the target's centre, shows inside its scroll container. */
 function showing(target: HTMLElement) {
 	const container = scrollParent(target);
 	if (!container) return true;
@@ -365,10 +360,6 @@ async function streamEvents(scene: Scene) {
 	await sleep(READ_MS / 2, scene.signal);
 }
 
-/**
- * Drives the Reference in the frame: lists customers, creates one, then streams its update and deletion.
- * Repeats until the signal aborts; a pass that finds an unexpected screen starts over.
- */
 export async function playReference(
 	parts: ReferenceParts,
 	signal: AbortSignal,

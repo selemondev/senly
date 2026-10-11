@@ -95,14 +95,11 @@ type Detail =
 	| { kind: "itinerary"; days: readonly { date: string; plan: string }[] }
 	| { kind: "quote"; ref: string };
 
-/** A pause where the agent asks a person first. A booking with an amount becomes an agent order. */
 type Approval = {
 	id: string;
 	question: string;
 	facts: readonly (readonly [string, string])[];
-	/** Paid to suppliers on approval; omitted for holds and messages. */
 	amount?: number;
-	/** How the booking reads in the summary, e.g. "the beach villa". */
 	label?: string;
 	action: string;
 	approvedTitle: string;
@@ -118,7 +115,6 @@ type Step = {
 	summary: string;
 	input: number;
 	output: number;
-	/** Supplier searches this step ran; each is a `supplier.search` meter event. */
 	searches?: number;
 	detail?: Detail;
 	approval?: Approval;
@@ -138,12 +134,9 @@ type Script = {
 	trip: string;
 	chip: string;
 	prompt: string;
-	/** Client budget for the trip, shown on booking approvals. */
 	budget?: number;
-	/** Priced parts of the plan; an item drops out of the quote when its approval is declined. */
 	planned: readonly { id: string; amount: number }[];
 	steps: readonly Step[];
-	/** Tokens for a plain reply when the request matches no sample trip and no tools run. */
 	reply?: { input: number; output: number };
 	answer: (outcome: Outcome) => string;
 };
@@ -550,7 +543,6 @@ const SCRIPTS: readonly Script[] = [
 	},
 ];
 
-/** Free text that matches none of the sample trips gets the plain reply. */
 const OTHER_SCRIPT = SCRIPTS.length - 1;
 
 type ModelSpec = {
@@ -656,13 +648,10 @@ const REASONING = [
 type Reasoning = (typeof REASONING)[number];
 
 const SEARCH_FEE = 15;
-/** The policy's max_amount: no single agent booking can exceed it. */
 const PER_BOOKING_LIMIT = 200_000;
 const MARKUP = 0.1075;
 const CONTEXT_WINDOW = 200_000;
-/** Rows stagger in before the first step starts. */
 const PLAN_ENTER_MS = 1300;
-/** The beat between one step settling and the next one starting. */
 const REST_MS = 750;
 const AUTO_APPROVE_MS = 2200;
 const PRESS_MS = 200;
@@ -675,7 +664,6 @@ type Decision = "approved" | "declined";
 type Run = {
 	script: number;
 	phase: "idle" | "running" | "approval" | "answer" | "done" | "stopped";
-	/** Steps that have finished; while running, the next one is in progress. */
 	shown: number;
 	/** A pause before the next step starts, so each change can settle. */
 	resting: boolean;
@@ -760,7 +748,6 @@ function reduce(run: Run, action: Action): Run {
 	}
 }
 
-/** How long a step stays running: supplier searches take longest, quick bookkeeping steps the least. */
 function stepMs(step: Step) {
 	if (step.searches) return 2600 + Math.min(step.searches, 6) * 120;
 	if (step.approval) return 2000;
@@ -775,7 +762,6 @@ function scriptFor(text: string) {
 	return OTHER_SCRIPT;
 }
 
-/** Agent cost in KES: tokens at the model's per-1K prices plus KES 15 per supplier search. */
 function costOf(
 	step: { input: number; output: number; searches?: number },
 	model: Model,
@@ -973,7 +959,6 @@ function ModelMark({ model }: { model: Model }) {
 	);
 }
 
-/** Model selector built on AI Elements' ModelSelector: searchable list plus a detail card with the reasoning control. */
 function ModelPicker({
 	model,
 	reasoning,
@@ -1242,7 +1227,6 @@ function Swap({ text }: { text: string }) {
 	);
 }
 
-/** Natural typing rhythm: 45-57ms a character, a little longer after spaces. */
 function typingDelay(index: number, char: string) {
 	return 45 + ((index * 7) % 5) * 3 + (char === " " ? 25 : 0);
 }
@@ -1280,7 +1264,6 @@ function ideaNote(script: Script) {
 	return approvals + (approvals === 1 ? " approval" : " approvals");
 }
 
-/** A travel desk agent: it plans the trip, bills each step by tokens and supplier searches, and asks before every booking. */
 export function AgentsScene({ active, onDone }: SceneProps) {
 	const reduced = usePrefersReducedMotion();
 	const listRef = useRef<HTMLDivElement>(null);
@@ -1301,7 +1284,6 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 	const [elapsed, setElapsed] = useState(0);
 	const [runCount, setRunCount] = useState(0);
 	const autoStarted = useRef(false);
-	/** The current auto-played cycle has already told the stage it finished. */
 	const reported = useRef(false);
 	const onDoneRef = useRef(onDone);
 	const autoplay = active && !touched && !reduced;

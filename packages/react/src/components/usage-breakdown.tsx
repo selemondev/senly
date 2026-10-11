@@ -11,12 +11,10 @@ import { usagePercent, usageRatio, usageTone } from "./internal/usage";
 export type UsageBreakdownItem = {
 	id: string;
 	name: string;
-	/** Unit the meter counts in, shown under its name, e.g. "calls". */
 	unit: string;
 	used: number;
 	/** Quantity the plan includes before overage is billed; omit for pay-as-you-go meters. */
 	included?: number;
-	/** Price of `per` units of overage. */
 	unitPrice: number;
 	/** Units the price covers, e.g. 1000 for a price per 1,000 calls; cost is prorated. Defaults to 1. */
 	per?: number;
@@ -24,7 +22,6 @@ export type UsageBreakdownItem = {
 
 export type UsageBreakdownPlan = {
 	name: string;
-	/** Base price of the plan for the period. */
 	price: number;
 };
 
@@ -40,7 +37,6 @@ export type UsageBreakdownLabels = {
 	basePrice: string;
 	total: string;
 	empty: string;
-	/** Shown as the included quantity of a pay-as-you-go meter. */
 	noneIncluded: string;
 	/** Share of the included quantity used; `{percent}` is replaced with the number. */
 	usedPercent: string;
@@ -64,11 +60,9 @@ const defaultLabels: UsageBreakdownLabels = {
 
 export type UsageBreakdownProps = {
 	items: UsageBreakdownItem[];
-	/** Billing period the charges cover, e.g. "Oct 1 to Oct 31". */
 	period?: ReactNode;
 	/** Adds the plan's base price so the total reads like the coming invoice. */
 	plan?: UsageBreakdownPlan;
-	/** Number format for money; amounts roll when they change. */
 	format?: AnimatedNumberFormat;
 	locales?: string;
 	labels?: Partial<UsageBreakdownLabels>;
@@ -270,7 +264,6 @@ export function UsageBreakdown({
 	);
 }
 
-/** The column name repeated inside the cell, shown only when rows stack in a narrow container. */
 function CellLabel({ children }: { children: ReactNode }) {
 	return (
 		<span className="senly-usage-breakdown__label" aria-hidden="true">

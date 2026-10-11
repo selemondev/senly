@@ -25,7 +25,6 @@ export const createElement = <K extends keyof HTMLElementTagNameMap>(
 
 export type Justify = 'left' | 'right'
 
-// Makeshift .offsetRight
 export const offset = (el: HTMLElement, justify: Justify) => {
 	return justify === 'left'
 		? el.offsetLeft
@@ -44,7 +43,7 @@ export const define = (name: string, constructor: CustomElementConstructor) => {
 		BROWSER &&
 		typeof HTMLElement !== 'undefined' &&
 		typeof customElements !== 'undefined' &&
-		!customElements.get(name) /* !== constructor*/
+		!customElements.get(name)
 	)
 		customElements.define(name, constructor)
 }

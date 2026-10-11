@@ -6,7 +6,6 @@ import { type ComponentProps, createContext, use } from "react";
 /** Code longer than this renders as plain text: Shiki runs on the main thread and stalls the page on huge bodies. */
 export const MAX_HIGHLIGHT_LENGTH = 50_000;
 
-/** Language of the playground response body being rendered, set by the result panel. */
 export const ResponseBodyLanguage = createContext<string | undefined>(
 	undefined,
 );
@@ -54,7 +53,6 @@ const InlineCode = (props: ComponentProps<"code">) => (
 	<code className="shiki flex flex-col">{props.children}</code>
 );
 
-/** Syntax-coloured code without the code block frame, for compact rows such as event-stream frames. */
 export const InlineHighlight = (props: { lang: string; code: string }) => {
 	const { shiki, shikiOptions } = useRenderContext();
 	return (

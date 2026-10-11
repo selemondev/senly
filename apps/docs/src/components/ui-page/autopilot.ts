@@ -1,16 +1,12 @@
 import type { ScreenId } from "./copy";
 
-/** One cursor move on a live screen: click a control, type into a field, or just point at it. */
 export interface AutopilotStep {
-	/** Accessible name, or the start of it, of a button, link or field inside the panel. */
 	target: string;
 	action: "click" | "type" | "point";
 	text?: string;
-	/** Skips the step while a control with this name is already visible. */
 	unless?: string;
 	/** The target is an option of an open dropdown, which renders outside the panel. */
 	option?: boolean;
-	/** Pause after the action, so the result can be read. */
 	after: number;
 }
 
@@ -63,7 +59,6 @@ const MOVE_MS = 650;
 const PRESS_MS = 140;
 const KEY_MS = 55;
 const SCROLL_MS = 450;
-/** Keeps a target this far from the panel's top and bottom edges. */
 const EDGE = 32;
 
 function sleep(ms: number, signal: AbortSignal) {
@@ -133,7 +128,6 @@ export interface AutopilotParts {
 	onStep: (completed: number) => void;
 }
 
-/** Plays a script against the live screen; resolves early and quietly once the signal aborts. */
 export async function runAutopilot(
 	steps: readonly AutopilotStep[],
 	{ stage, panel, cursor, onStep }: AutopilotParts,

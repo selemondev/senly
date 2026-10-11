@@ -167,8 +167,6 @@ export const subscriptionProrationCreditSchema = z.object({
 	currency: z.string(),
 });
 
-// `proration_credit` names the invoice an immediate cancel with `prorate` reduced, and is
-// null when no credit line was written.
 export const subscriptionCancelResponseSchema =
 	subscriptionResponseSchema.extend({
 		proration_credit: subscriptionProrationCreditSchema.nullable(),

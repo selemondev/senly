@@ -224,95 +224,58 @@ export type DomainLane = {
 	overview(): Promise<DomainOverview>;
 	/** Validates and defaults its own query; a bad cursor rejects with `invalid_query` before any uuid comparison. */
 	listCustomers(query: CustomerListQueryInput): Promise<CustomerList>;
-	/** Rejects with `unknown_customer` when the id resolves to nothing. */
 	getCustomer(customerId: string): Promise<CustomerDetail>;
 	/** Validates against the SDK's create schema first; answers the list row, since a new customer has nothing related. */
 	createCustomer(input: unknown): Promise<CustomerSummary>;
-	/** Rejects with `unknown_customer` when the id resolves to nothing. */
 	updateCustomer(customerId: string, input: unknown): Promise<CustomerSummary>;
-	/** Rejects with `invalid_input` when the customer still has subscriptions. */
 	deleteCustomer(customerId: string): Promise<CustomerDeleted>;
-	/** Validates and defaults its own query, like {@link listCustomers}. */
 	listPaymentIntents(
 		query: PaymentIntentListQueryInput,
 	): Promise<PaymentIntentList>;
-	/** Rejects with `unknown_payment_intent` when the id resolves to nothing. */
 	getPaymentIntent(intentId: string): Promise<PaymentIntentDetail>;
-	/** Validates and defaults its own query, like {@link listCustomers}. */
 	listTransactions(query: TransactionListQueryInput): Promise<TransactionList>;
-	/** Rejects with `unknown_transaction` when the id resolves to nothing. */
 	getTransaction(transactionId: string): Promise<TransactionDetail>;
-	/** Validates and defaults its own query, like {@link listCustomers}. */
 	listEvents(query: EventListQueryInput): Promise<EventList>;
-	/** Rejects with `unknown_event` when the id resolves to nothing. */
 	getEvent(eventId: string): Promise<EventDetail>;
-	/** Validates and defaults its own query, like {@link listCustomers}. */
 	listWebhookEndpoints(
 		query: WebhookEndpointListQueryInput,
 	): Promise<WebhookEndpointList>;
-	/** Rejects with `unknown_webhook_endpoint` when the id is unknown. */
 	getWebhookEndpoint(endpointId: string): Promise<WebhookEndpointDetail>;
-	/** Validates and defaults its own query, like {@link listCustomers}. */
 	listWebhookDeliveries(query: DeliveryListQueryInput): Promise<DeliveryList>;
-	/** Rejects with `unknown_webhook_delivery` when the id is unknown. */
 	getWebhookDelivery(deliveryId: string): Promise<WebhookDeliveryDetail>;
-	/** Re-queues through the SDK's replay callable; `domain_unavailable` when the instance exposes no `$api`. */
 	retryWebhookDelivery(deliveryId: string): Promise<DeliverySummary>;
-	/** Validates and defaults its own query, like {@link listCustomers}. */
 	listProducts(query: ProductListQueryInput): Promise<ProductList>;
-	/** Rejects with `unknown_product` when the id resolves to nothing. */
 	getProduct(productId: string): Promise<ProductDetail>;
-	/** Runs `POST /products`, with the first price when the payload carries one. */
 	createProduct(input: unknown): Promise<ProductSummary>;
-	/** Rejects with `unknown_product` when the id resolves to nothing. */
 	updateProduct(productId: string, input: unknown): Promise<ProductSummary>;
 	/** The SDK cascades the deactivation to every price; `unknown_product` for a missing id. */
 	archiveProduct(productId: string): Promise<ProductSummary>;
 	/** Reactivates the product alone: its prices stay archived. */
 	unarchiveProduct(productId: string): Promise<ProductSummary>;
-	/** Rejects with `invalid_input` while the product has an active price. */
 	deleteProduct(productId: string): Promise<ProductDeleted>;
-	/** Validates its own query; `status: "archived"` lists the prices every other status leaves out. */
 	listPrices(query: PriceListQueryInput): Promise<PriceList>;
-	/** Archived prices included; `unknown_price` for a missing id. */
 	getPrice(priceId: string): Promise<PriceDetail>;
 	/** A failed later step is not a rejection: the price exists, and the answer says which step did not happen. */
 	createPrice(input: unknown): Promise<PriceCreateResult>;
-	/** Changes `active` or `metadata`; `unknown_price` for a missing id. */
 	updatePrice(priceId: string, input: unknown): Promise<PriceSummary>;
 	/** Final: an archived price can never be reactivated. */
 	archivePrice(priceId: string): Promise<PriceArchived>;
-	/** Validates and defaults its own query, like {@link listCustomers}. */
 	listMeters(query: MeterListQueryInput): Promise<MeterList>;
-	/** Rejects with `unknown_meter` when the id resolves to nothing. */
 	getMeter(meterId: string): Promise<MeterDetail>;
-	/** Validates and defaults its own query, like {@link listCustomers}. */
 	listDiscounts(query: DiscountListQueryInput): Promise<DiscountList>;
-	/** Rejects with `unknown_discount` when the id resolves to nothing. */
 	getDiscount(discountId: string): Promise<DiscountDetail>;
-	/** Runs `POST /discounts` with the targets the payload names. */
 	createDiscount(input: unknown): Promise<DiscountSummary>;
 	/** The code and terms are fixed once redeemable, so only name, description, `active` and metadata change. */
 	updateDiscount(discountId: string, input: unknown): Promise<DiscountSummary>;
-	/** Rejects with `unknown_discount` when the id resolves to nothing. */
 	deleteDiscount(discountId: string): Promise<DiscountDeleted>;
-	/** Validates and defaults its own query, like {@link listCustomers}. */
 	listInvoices(query: InvoiceListQueryInput): Promise<InvoiceList>;
-	/** Rejects with `unknown_invoice` when the id resolves to nothing. */
 	getInvoice(invoiceId: string): Promise<InvoiceDetail>;
-	/** Creates a draft through `POST /invoices`. */
 	createInvoice(input: unknown): Promise<InvoiceSummary>;
-	/** Edits a draft; `invoice_not_draft` once it has left DRAFT. */
 	updateInvoice(invoiceId: string, input: unknown): Promise<InvoiceSummary>;
-	/** `invoice_has_no_lines` for an empty draft. */
 	finalizeInvoice(invoiceId: string): Promise<InvoiceSummary>;
-	/** Final. `invoice_status_changed` unless DRAFT or OPEN. */
 	voidInvoice(invoiceId: string): Promise<InvoiceSummary>;
-	/** Final. `invoice_status_changed` unless OPEN. */
 	markInvoiceUncollectible(invoiceId: string): Promise<InvoiceSummary>;
-	/** Adds a line to a draft; the SDK re-totals it. */
 	createInvoiceLine(invoiceId: string, input: unknown): Promise<InvoiceLine>;
-	/** `unknown_invoice_line` when the line is not on this invoice. */
 	updateInvoiceLine(
 		invoiceId: string,
 		lineId: string,
@@ -322,46 +285,34 @@ export type DomainLane = {
 		invoiceId: string,
 		lineId: string,
 	): Promise<InvoiceLineDeleted>;
-	/** Validates and defaults its own query, like {@link listCustomers}. */
 	listSubscriptions(
 		query: SubscriptionListQueryInput,
 	): Promise<SubscriptionList>;
-	/** Rejects with `unknown_subscription` when the id resolves to nothing. */
 	getSubscription(subscriptionId: string): Promise<SubscriptionDetail>;
-	/** At period end (ACTIVE and TRIALING only) or now; `credit` names the invoice an immediate cancel credited. */
 	cancelSubscription(
 		subscriptionId: string,
 		input: unknown,
 	): Promise<SubscriptionCancelResult>;
-	/** Clears a scheduled cancel. */
 	keepSubscription(subscriptionId: string): Promise<SubscriptionSummary>;
-	/** ACTIVE → PAUSED; `subscription_status_changed` from any other status. */
 	pauseSubscription(
 		subscriptionId: string,
 		input: unknown,
 	): Promise<SubscriptionSummary>;
-	/** PAUSED → ACTIVE; `subscription_status_changed` unless PAUSED. */
 	resumeSubscription(
 		subscriptionId: string,
 		input: unknown,
 	): Promise<SubscriptionSummary>;
-	/** Validates and defaults its own query, like {@link listCustomers}. */
 	listCheckoutSessions(
 		query: CheckoutSessionListQueryInput,
 	): Promise<CheckoutSessionList>;
-	/** Rejects with `unknown_checkout_session` when the id resolves to nothing. */
 	getCheckoutSession(sessionId: string): Promise<CheckoutSessionDetail>;
 	/** Always payment mode; the idempotency key rides as the header, so a replay answers the first session. */
 	createCheckoutSession(input: unknown): Promise<CheckoutSessionSummary>;
-	/** OPEN → EXPIRED; `checkout_session_not_open` from any other status. */
 	expireCheckoutSession(sessionId: string): Promise<CheckoutSessionSummary>;
-	/** Validates and defaults its own query, like {@link listCustomers}. */
 	listUsageEvents(query: UsageEventListQueryInput): Promise<UsageEventList>;
 	/** A meter with no filter; its billing terms are fixed from here on. */
 	createMeter(input: unknown): Promise<MeterSummary>;
-	/** Name and active only. Rejects with `unknown_meter` for a missing id. */
 	updateMeter(meterId: string, input: unknown): Promise<MeterSummary>;
-	/** One customer over one period, computed by the SDK per call. */
 	getMeterUsage(meterId: string, query: unknown): Promise<MeterUsage>;
 	/** Refuses `customer_has_no_external_id` before calling the SDK; the idempotency key makes a replay answer the first event. */
 	createUsageEvent(input: unknown): Promise<UsageEventSummary>;
@@ -373,9 +324,7 @@ export type DomainRoute = {
 	method: "GET" | "POST" | "PUT" | "DELETE";
 	/** A name for the journal, not a path, so it stays true if the url changes. */
 	op: DomainOp;
-	/** A `:id` segment is a placeholder that {@link matchDomainRoute} resolves. */
 	path: string;
-	/** Only mutating routes read `body`, which the connector parses; never rejects. */
 	handle(url: URL, body?: unknown): Promise<DomainRouteResult>;
 };
 
@@ -402,7 +351,6 @@ export const createDomainLane = (input: {
 	ctxPromise: Promise<DomainContext>;
 	/** Null when the app's @senly/core predates `$api`; reads still work and writes report `domain_unavailable`. */
 	api: DomainWriteCallables | null;
-	/** The clock for the overview's 24h window and a discount's state. */
 	now?: (() => Date) | undefined;
 }): DomainLane => {
 	// Fold the rejection now, or a context that never boots leaves an unhandled rejection that kills the connector.
@@ -843,7 +791,6 @@ const listing = <T>(
 	return answer(() => read(parsed.data));
 };
 
-// `noun` names the resource in the missing-id message; `action` is an action path's literal tail, e.g. `retry`.
 const byId = (
 	base: string,
 	url: URL,
