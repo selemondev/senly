@@ -43,7 +43,6 @@
 	-moz-osx-font-smoothing: grayscale;
 }
 
-/* Dark: the surface takes the popover tone and a faint white edge. */
 :where(.dark, [data-senly-theme="dark"]) :where(.senly-usage-breakdown) {
 	--senly-usage-breakdown-panel: var(--senly-color-popover, #212126);
 	--senly-usage-breakdown-tint: color-mix(
@@ -246,7 +245,6 @@
 	color: var(--senly-color-foreground, #131316);
 }
 
-/* Narrow: each meter becomes a block with its name and cost on top and label/value pairs below. */
 @container senly-usage-breakdown (max-width: 36rem) {
 	:where(
 		.senly-usage-breakdown__table,
@@ -298,7 +296,6 @@
 		display: block;
 	}
 
-	/* The cost sits beside the meter name, like an invoice line. */
 	:where(.senly-usage-breakdown__cost .senly-usage-breakdown__label) {
 		display: none;
 	}

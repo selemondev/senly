@@ -19,21 +19,15 @@ export type HoldToConfirmProps = Omit<
 	"children" | "onClick"
 > & {
 	label: ReactNode;
-	/** Shown while the button is held. Defaults to `label`. */
 	holdLabel?: ReactNode;
-	/** Runs once the undo window lapses, or straight away when `undoMs` is 0. */
 	onConfirm: () => void;
-	/** Runs when the person presses Undo during the undo window. */
 	onUndo?: () => void;
 	tone?: "destructive" | "default";
-	/** How long the button must be held. */
 	durationMs?: number;
-	/** How long Undo stays available after a full hold. 0 skips it. */
 	undoMs?: number;
 	undoLabel?: ReactNode;
 	/** Read to assistive tech so people know to hold rather than click. */
 	hint?: string;
-	/** Announced when the hold completes. */
 	pendingAnnouncement?: string;
 	disabled?: boolean;
 };
