@@ -1322,6 +1322,7 @@ const agentLineItemResponse = (
 	...lineItem,
 	price_id: addPrefix("prices", lineItem.price_id),
 	product_id: addPrefix("products", lineItem.product_id),
+	tax_amount: lineItem.tax_amount ?? 0,
 });
 
 const agentLineItemStorage = (
