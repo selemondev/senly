@@ -168,7 +168,6 @@ export const visibleFields = (
 	return fields;
 };
 
-/** Digits, optionally grouped in threes by commas, as a reader types money. */
 const MAJOR_UNITS = /^(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?$/u;
 const GROUPED_COUNT = /^\d{1,3}(?:,\d{3})+$/u;
 
@@ -182,7 +181,6 @@ export const toMinorUnits = (major: string): number | null => {
 	return Number.isSafeInteger(minor) ? minor : null;
 };
 
-/** The inverse of {@link toMinorUnits}, without a grouping to retype. */
 export const majorText = (minor: number): string => {
 	const cents = minor % 100;
 	const whole = (minor - cents) / 100;
@@ -328,11 +326,8 @@ export type PriceTierErrors = {
 };
 
 export type PriceFormErrors = { [Field in PriceField]?: string } & {
-	/** Row index to that row's messages. */
 	tierRows?: Record<number, PriceTierErrors>;
-	/** The metadata bag as a whole, when the schema rejects the assembled map. */
 	metadata?: string;
-	/** Row id to message: a key the row is missing, or one it shares. */
 	metadataRows?: Record<string, string>;
 	/** A rejection no box owns, kept so an invalid verdict always carries a message. */
 	form?: string;
@@ -342,7 +337,6 @@ export type PriceCreateVerdict =
 	| { state: "invalid"; errors: PriceFormErrors }
 	| { state: "ready"; input: PriceCreateInput };
 
-/** A price before the product it belongs to exists: the create, less its product. */
 export type PriceDraft = Omit<PriceCreateInput, "product_id">;
 
 export type PriceDraftVerdict =

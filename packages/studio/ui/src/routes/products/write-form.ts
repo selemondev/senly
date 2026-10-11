@@ -97,9 +97,7 @@ export type ProductFormErrors = {
 	packageDimensions?: Partial<Record<PackageDimension, string>>;
 	marketingFeatures?: string;
 	defaultPrice?: string;
-	/** The metadata bag as a whole, when the schema rejects the assembled map. */
 	metadata?: string;
-	/** Row id to message: a key the row is missing, or one it shares. */
 	metadataRows?: Record<string, string>;
 };
 

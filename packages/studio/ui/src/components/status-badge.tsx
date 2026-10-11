@@ -3,7 +3,6 @@ import type { ReactElement, ReactNode } from "react";
 
 import type { StatusTone } from "../lib/domain-format";
 
-/** Tone colours come from `.domain-status[data-tone]`. */
 export const StatusBadge = ({
 	tone,
 	title,

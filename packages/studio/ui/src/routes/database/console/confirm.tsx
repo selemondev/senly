@@ -15,13 +15,11 @@ import { DatabaseLaneError } from "../../../lib/database-client";
 
 import "./confirm.css";
 
-/** The document the confirm token was issued for, and its preview. */
 export type ConfirmingWrite = {
 	sql: string;
 	preview: WritePreview;
 };
 
-/** The preview to confirm, or null when there is none and the error panel shows the rejection. */
 export const sheetPreview = (error: Error | null): WritePreview | null => {
 	if (!(error instanceof DatabaseLaneError)) return null;
 	if (error.code !== "confirmation_required") return null;

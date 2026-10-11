@@ -113,7 +113,6 @@ import type {
 } from "./contract";
 import { StudioDomainError } from "./errors";
 
-/** The models this lane counts. Every member is a Senly `ModelName`. */
 export type CountableModel =
 	| "customers"
 	| "products"
@@ -131,7 +130,6 @@ export type DomainWhere = {
 	connector?: "AND" | "OR" | undefined;
 };
 
-/** A customer as the SDK returns it. Timestamps are unix seconds. */
 export type SdkCustomer = {
 	id: string;
 	email: string | null;
@@ -143,7 +141,6 @@ export type SdkCustomer = {
 	created_at: number;
 };
 
-/** A subscription item as the subscription finders embed it. Timestamps are unix seconds. */
 export type SdkSubscriptionItem = {
 	id: string;
 	price: SdkPrice;
@@ -151,7 +148,6 @@ export type SdkSubscriptionItem = {
 	created_at: number;
 };
 
-/** A subscription as the SDK returns it. Timestamps are unix seconds. */
 export type SdkSubscription = {
 	id: string;
 	customer_id: string;
@@ -171,7 +167,6 @@ export type SdkSubscription = {
 	created_at: number;
 };
 
-/** A checkout session's line as the SDK returns it. `id` is a serial. */
 export type SdkCheckoutSessionLineItem = {
 	id: number;
 	price_id: string;
@@ -179,7 +174,6 @@ export type SdkCheckoutSessionLineItem = {
 	created_at: number;
 };
 
-/** A checkout session as the SDK returns it. Timestamps are unix seconds. */
 export type SdkCheckoutSession = {
 	id: string;
 	mode: string;
@@ -198,7 +192,6 @@ export type SdkCheckoutSession = {
 	created_at: number;
 };
 
-/** What a checkout line needs from its price, keyed by the price's public id. */
 export type CheckoutPrice = {
 	productId: string;
 	productName: string;
@@ -206,7 +199,6 @@ export type CheckoutPrice = {
 	currency: string;
 };
 
-/** A usage event as the SDK returns it. Timestamps are unix seconds. */
 export type SdkUsageEvent = {
 	id: string;
 	external_customer_id: string;
@@ -218,7 +210,6 @@ export type SdkUsageEvent = {
 	created_at: number;
 };
 
-/** The filters the SDK's `listUsageEvents` accepts; ids are public ids. */
 export type UsageEventFilter = {
 	customer_id?: string;
 	event_name?: string;
@@ -226,10 +217,8 @@ export type UsageEventFilter = {
 	timestamp_lte?: Date;
 };
 
-/** What recording a usage event needs from its customer. */
 export type UsageCustomer = { name: string | null; externalId: string | null };
 
-/** A subscription seat as the SDK returns it. Timestamps are unix seconds. */
 type SdkSeat = {
 	id: string;
 	external_seat_id: string;
@@ -238,7 +227,6 @@ type SdkSeat = {
 
 // The schemas mark `updated_at` nullable, but every table below declares it NOT NULL.
 
-/** A payment intent as the SDK returns it. Timestamps are unix seconds. */
 export type SdkPaymentIntentFull = {
 	id: string;
 	status: string;
@@ -278,7 +266,6 @@ export type SdkTransactionFull = {
 	updated_at: number | null;
 };
 
-/** A refund as the SDK returns it. Timestamps are unix seconds. */
 export type SdkRefund = {
 	id: string;
 	payment_intent_id: string;
@@ -289,7 +276,6 @@ export type SdkRefund = {
 	created_at: number;
 };
 
-/** An event as the SDK returns it. Timestamps are unix seconds. */
 export type SdkEventFull = {
 	id: string;
 	type: string;
@@ -307,7 +293,6 @@ export type SdkEventFull = {
 	created_at: number;
 };
 
-/** A webhook endpoint as the SDK returns it. Timestamps are unix seconds. */
 export type SdkWebhookEndpoint = {
 	id: string;
 	url: string;
@@ -321,7 +306,6 @@ export type SdkWebhookEndpoint = {
 	updated_at: number | null;
 };
 
-/** A webhook delivery as the SDK returns it. Timestamps are unix seconds. */
 export type SdkWebhookDeliveryFull = {
 	id: string;
 	endpoint_id: string;
@@ -342,7 +326,6 @@ export type SdkWebhookDeliveryFull = {
 	updated_at: number | null;
 };
 
-/** A price as the SDK returns it. Timestamps are unix seconds. */
 export type SdkPrice = {
 	id: string;
 	product_id: string;
@@ -380,7 +363,6 @@ export type SdkProduct = {
 	updated_at: number | null;
 };
 
-/** A price as `findPriceById` returns it, with usage, trial and metadata fields. */
 export type SdkPriceFull = SdkPrice & {
 	meter_id: string | null;
 	trial_period_days: number | null;
@@ -390,14 +372,12 @@ export type SdkPriceFull = SdkPrice & {
 	updated_at: number | null;
 };
 
-/** One row of a price's tier table as the SDK returns it. */
 type SdkPriceTier = {
 	up_to: number | null;
 	unit_amount: number;
 	flat_amount: number;
 };
 
-/** A meter as the SDK returns it. Timestamps are unix seconds. */
 export type SdkMeter = {
 	id: string;
 	name: string;
@@ -438,7 +418,6 @@ export type SdkDiscount = {
 	updated_at: number | null;
 };
 
-/** A discount redemption as the SDK returns it. Timestamps are unix seconds. */
 type SdkDiscountRedemption = {
 	id: string;
 	customer_id: string;
@@ -455,7 +434,6 @@ type SdkPaymentIntent = {
 	created_at: number;
 };
 
-/** An invoice as the SDK returns it, from the adapter and `$api` alike. Timestamps are unix seconds. */
 export type SdkInvoice = {
 	id: string;
 	number: string;
@@ -480,7 +458,6 @@ export type SdkInvoice = {
 	created_at: number;
 };
 
-/** An invoice line as the item finders and routes return it. Unix seconds. */
 export type SdkInvoiceLine = {
 	id: string;
 	invoice_id: string;
@@ -496,10 +473,8 @@ export type SdkInvoiceLine = {
 	created_at: number;
 };
 
-/** A cursor page as every SDK list method returns it. */
 type SdkList<T> = { data: T[]; has_more: boolean };
 
-/** The filters the SDK's `listInvoices` accepts, all as public ids. */
 export type InvoiceFilter = {
 	customer_id?: string;
 	subscription_id?: string;
@@ -543,7 +518,6 @@ export type LedgerEntryRow = {
 	created_at: Date;
 };
 
-/** A `products` row as stored: bare uuids and real `Date`s. */
 type ProductRow = {
 	id: string;
 	name: string;
@@ -562,7 +536,6 @@ type ProductRow = {
 	updated_at: Date;
 };
 
-/** A `prices` row as stored: bare uuids and real `Date`s. */
 type PriceRow = {
 	id: string;
 	product_id: string;
@@ -577,17 +550,14 @@ type PriceRow = {
 	created_at: Date;
 };
 
-/** The owner filter every related list on the customer detail takes. */
 type CustomerOwnedFilter = { customer_id?: string };
 
-/** The `subscriptions` columns the customer snapshot reads. */
 type SubscriptionSnapshotRow = {
 	id: string;
 	customer_id: string;
 	status: string;
 	created_at: Date;
 };
-/** The `subscription_items` columns the snapshot's product read needs. */
 type SubscriptionItemRow = {
 	id: string;
 	subscription_id: string;
@@ -825,7 +795,6 @@ const STATUS = {
 	failedWebhook: "FAILED",
 } as const;
 
-/** Unix seconds (what the SDK returns) to the wire's ISO 8601 string. */
 const isoFromUnix = (seconds: number): string =>
 	new Date(seconds * 1000).toISOString();
 
@@ -884,21 +853,17 @@ const TRANSACTION_CURRENCY = "KES";
 /** Text with at least one visible character; a blank value reads as absent. */
 const visibleText = z.string().regex(/\S/);
 
-/** The one `provider_metadata` field the lane reads; the rest passes through. */
 const receiptMetadataSchema = z.object({
 	provider_receipt_number: visibleText,
 });
 
-/** The one `last_error` field the lane reads. */
 const lastErrorSchema = z.object({ message: visibleText });
 
-/** The M-Pesa receipt the worker writes when the callback confirms the push. */
 export const receiptNumberOf = (providerMetadata: unknown): string | null => {
 	const parsed = receiptMetadataSchema.safeParse(providerMetadata);
 	return parsed.success ? parsed.data.provider_receipt_number : null;
 };
 
-/** The failure's own words, from `last_error.message`. */
 export const failureMessageOf = (lastError: unknown): string | null => {
 	const parsed = lastErrorSchema.safeParse(lastError);
 	return parsed.success ? parsed.data.message : null;
@@ -1284,11 +1249,8 @@ const CUSTOMER_ID_PREFIX = "cus_";
 /** The database only narrows the search (see {@link caseFoldedPattern}), so it scans in batches until a page fills. */
 const SEARCH_SCAN_BATCH = 200;
 
-/** A cursor in an `id`-descending list; `endingBefore` scans up from the cursor and {@link cursorPage} reverses it. */
 type CursorWindow = {
-	/** The scan order: `asc` walks up from an `endingBefore` cursor. */
 	direction: "asc" | "desc";
-	/** The bare column value the scan starts past, or null from the top. */
 	bound: string | null;
 };
 
@@ -1311,7 +1273,6 @@ const cursorWindow = (
 	};
 };
 
-/** The clause that keeps a scan strictly past `bound`, in its own order. */
 const pastBound = (
 	direction: CursorWindow["direction"],
 	bound: string,
@@ -1321,10 +1282,8 @@ const pastBound = (
 	operator: direction === "asc" ? "gt" : "lt",
 });
 
-/** A page cut from a scan: its rows newest first, and the over-fetch verdict. */
 type CursorPage<T> = { rows: T[]; hasMore: boolean };
 
-/** The `limit` rows nearest the cursor, newest first; `hasMore` when a row beyond them was found. */
 const cursorPage = <T>(
 	rows: T[],
 	limit: number,
@@ -1348,11 +1307,9 @@ const caseFoldedPattern = (term: string): string => {
 	return pattern;
 };
 
-/** Case-insensitive substring test; `term` is already lower-cased. */
 const includesTerm = (value: string | null, term: string): boolean =>
 	value !== null && value.toLowerCase().includes(term);
 
-/** A searched row in the shape the wire wants, with the SDK's prefixed id. */
 const rowToCustomerSummary = (row: CustomerRow): CustomerSummary => ({
 	id: `${CUSTOMER_ID_PREFIX}${row.id}`,
 	email: row.email,
@@ -1409,7 +1366,6 @@ const searchCustomers = async (
 	}));
 
 	const { direction, bound: start } = cursorWindow(query, CUSTOMER_ID_PREFIX);
-	// Each step resumes past the last row the previous step read.
 	let bound = start;
 
 	const matched: CustomerRow[] = [];
@@ -1443,7 +1399,6 @@ const searchCustomers = async (
 	};
 };
 
-/** Unsearched reads forward to `listCustomers`; {@link searchCustomers} reproduces its contract for search. */
 export const readCustomers = async (
 	ctx: DomainContext,
 	query: CustomerListQuery,
@@ -1536,7 +1491,6 @@ export const readCustomerDetail = async (
 	};
 };
 
-/** The SDK's public-id prefixes, sliced the way {@link CUSTOMER_ID_PREFIX} is. */
 const INTENT_ID_PREFIX = "pi_";
 const TRANSACTION_ID_PREFIX = "txn_";
 const EVENT_ID_PREFIX = "evt_";
@@ -1767,7 +1721,6 @@ export const readEventDetail = async (
 	};
 };
 
-/** FAILED deliveries per endpoint since `since`: one grouped count for the page. */
 const readFailedDeliveryCounts = async (
 	ctx: DomainContext,
 	endpointIds: string[],
@@ -1933,7 +1886,6 @@ export const readWebhookDeliveryDetail = async (
 	};
 };
 
-/** The SDK's public-id prefixes, sliced the way {@link CUSTOMER_ID_PREFIX} is. */
 export const PRODUCT_ID_PREFIX = "prod_";
 export const PRICE_ID_PREFIX = "price_";
 const METER_ID_PREFIX = "mtr_";
@@ -1951,7 +1903,6 @@ const ARCHIVED_PRICE: DomainWhere = {
 /** Truncates to whole seconds like the SDK, so a timestamp does not depend on the read path. */
 const unixFromDate = (date: Date): number => Math.floor(date.getTime() / 1000);
 
-/** A `products` row in the shape `listProducts` answers. */
 const productFromRow = (
 	row: ProductRow,
 	defaultPrice: SdkPrice | null,
@@ -1972,7 +1923,6 @@ const productFromRow = (
 	updated_at: unixFromDate(row.updated_at),
 });
 
-/** A `prices` row in the shape the SDK's price finders answer. */
 const priceFromRow = (row: PriceRow): SdkPrice => ({
 	id: `${PRICE_ID_PREFIX}${row.id}`,
 	product_id: `${PRODUCT_ID_PREFIX}${row.product_id}`,
@@ -2035,7 +1985,6 @@ const searchProducts = async (
 ): Promise<ProductList> => {
 	const lowered = term.toLowerCase();
 	const { direction, bound: start } = cursorWindow(query, PRODUCT_ID_PREFIX);
-	// Each step resumes past the last row the previous step read.
 	let bound = start;
 
 	const filters: DomainWhere[] = [
@@ -2099,7 +2048,6 @@ const searchProducts = async (
 	};
 };
 
-/** Unsearched reads go through `listProducts`; {@link searchProducts} handles search. */
 export const readProducts = async (
 	ctx: DomainContext,
 	query: ProductListQuery,
@@ -2131,7 +2079,6 @@ const packageDimensionsFrom = (
 	return parsed.success ? parsed.data : null;
 };
 
-/** Archived prices come from the {@link ARCHIVED_PRICE} read, newest first. */
 export const readProductDetail = async (
 	ctx: DomainContext,
 	productId: string,
@@ -2361,7 +2308,6 @@ export const readMeters = async (
 	return { data: page.data.map(toMeterSummary), hasMore: page.has_more };
 };
 
-/** The SDK's discount prefix, sliced the way {@link CUSTOMER_ID_PREFIX} is. */
 const DISCOUNT_ID_PREFIX = "di_";
 
 /** The SDK leaves soft-deleted discounts out and matches `code` on its normalised form. */
@@ -2402,7 +2348,6 @@ const resolveTargets = async <T extends { id: string }>(
 	});
 };
 
-/** What the discount is scoped to; prices are list rows, named by product. */
 const readDiscountTargets = async (
 	ctx: DomainContext,
 	physicalId: string,
@@ -2478,7 +2423,6 @@ export const readDiscountDetail = async (
 	};
 };
 
-/** The SDK's invoice prefix, sliced the way {@link CUSTOMER_ID_PREFIX} is. */
 const INVOICE_ID_PREFIX = "in_";
 
 /** A line's row number: `il_<n>` counts up from the first line added. */
@@ -2677,7 +2621,6 @@ const withSnapshots = async (
 	}));
 };
 
-/** A page of invoices with their customers named: one customer read a page. */
 const toInvoiceSummaries = async (
 	ctx: DomainContext,
 	invoices: SdkInvoice[],
@@ -2691,7 +2634,6 @@ const toInvoiceSummaries = async (
 	);
 };
 
-/** A page of intents with their customers named: one customer read a page. */
 const toPaymentIntentSummaries = async (
 	ctx: DomainContext,
 	intents: SdkPaymentIntentFull[],
@@ -2705,7 +2647,6 @@ const toPaymentIntentSummaries = async (
 	);
 };
 
-/** A page of transactions with their customers named: one customer read a page. */
 const toTransactionSummaries = async (
 	ctx: DomainContext,
 	transactions: SdkTransactionFull[],
@@ -2817,7 +2758,6 @@ export const readInvoiceDetail = async (
 	};
 };
 
-/** The SDK's subscription prefixes, sliced the way {@link CUSTOMER_ID_PREFIX} is. */
 const SUBSCRIPTION_ID_PREFIX = "sub_";
 const SUBSCRIPTION_ITEM_ID_PREFIX = "si_";
 
@@ -2837,7 +2777,6 @@ const productNameOf = (
 	productNames: ReadonlyMap<string, string>,
 ): string => productNames.get(price.product_id) ?? price.product_id;
 
-/** What a subscription's list row is built from, shared by the finders and every action's answer. */
 export type SdkSubscriptionRow = Pick<
 	SdkSubscription,
 	| "id"
@@ -2956,7 +2895,6 @@ const readProductNames = async (
 	);
 };
 
-/** Subscriptions as list rows: one customer read and one product read a page. */
 const toSubscriptionSummaries = async (
 	ctx: DomainContext,
 	subscriptions: SdkSubscription[],
@@ -3041,7 +2979,6 @@ export const readSubscriptionSummary = async (
 	return toSubscriptionSummary(subscription, customerName, productNames);
 };
 
-/** An item's assigned seats: all of them counted, the newest listed. */
 const readSeats = async (
 	ctx: DomainContext,
 	itemId: string,
@@ -3140,7 +3077,6 @@ export const readSubscriptionDetail = async (
 	};
 };
 
-/** The SDK's checkout session prefix, sliced the way {@link CUSTOMER_ID_PREFIX} is. */
 const CHECKOUT_SESSION_ID_PREFIX = "cs_";
 
 /** Lines in the order they were added: the first names the currency. */
@@ -3306,7 +3242,6 @@ const findCheckoutSession = async (
 	return { ...session, line_items: linesInOrder({ line_items: lines }) };
 };
 
-/** One checkout session as its list row shows it, for a write's answer. */
 export const readCheckoutSessionSummary = async (
 	ctx: DomainContext,
 	sessionId: string,
@@ -3399,7 +3334,6 @@ export const toUsageEventSummary = (
 	createdAt: isoFromUnix(event.created_at),
 });
 
-/** Events as rows, their customers named with one read a page. */
 const toUsageEventSummaries = async (
 	ctx: DomainContext,
 	events: SdkUsageEvent[],
@@ -3420,7 +3354,6 @@ const toUsageEventSummaries = async (
 	);
 };
 
-/** One page of usage events, newest event time first, filtered by the SDK. */
 export const readUsageEvents = async (
 	ctx: DomainContext,
 	query: UsageEventListQuery,
@@ -3505,7 +3438,6 @@ export const readMeterDetail = async (
 	};
 };
 
-/** Null when no live customer has that id, including a malformed one. */
 export const readUsageCustomer = async (
 	ctx: DomainContext,
 	customerId: string,

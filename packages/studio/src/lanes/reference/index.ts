@@ -52,21 +52,12 @@ export type ReferenceLaneOptions = {
 	 * Ignored when it is not a registered version.
 	 */
 	pinnedVersion?: string | undefined;
-	/** Playground server url; defaults to the instance's own baseURL. */
 	serverUrl?: string | undefined;
 };
 
 export type ReferenceLane = {
-	/** Registered api versions, plus the one the reference opens on. */
 	versions(): ApiVersionList;
-	/**
-	 * The document for `version`, generated once per connector run.
-	 *
-	 * @throws StudioReferenceError `invalid_version` for a version the schema
-	 * registry does not know.
-	 */
 	schema(version?: string): Promise<OpenApiDocument>;
-	/** Drop every cached document; the next read regenerates. */
 	refresh(): void;
 };
 
@@ -88,7 +79,6 @@ export const createReferenceLane = (input: {
 	 */
 	ctxPromise: Promise<ReferenceContext>;
 	options?: ReferenceLaneOptions | undefined;
-	/** Defaults to `@senly/core/openapi`. */
 	generator?: ReferenceGenerator | undefined;
 }): ReferenceLane => {
 	// Fold the rejection into a value the moment the lane is built: an app

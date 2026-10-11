@@ -71,7 +71,6 @@ describe.skipIf(skip !== null)(
 		let bob = "";
 		let subscriptionId = "";
 		let priceId = "";
-		/** The seeded invoices by role, oldest first: send, open, voided, empty. */
 		const invoices: Record<string, Created> = {};
 		const intents: string[] = [];
 
@@ -287,7 +286,6 @@ describe.skipIf(skip !== null)(
 				data: [],
 				hasMore: false,
 			});
-			// The list's other filters still apply to the one row.
 			expect((await list({ number, status: "DRAFT" })).data).toEqual([]);
 			expect((await list({ number, customer: bob })).data).toEqual([]);
 			expect(ids(await list({ number, subscription: subscriptionId }))).toEqual(

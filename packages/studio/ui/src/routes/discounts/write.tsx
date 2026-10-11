@@ -170,7 +170,6 @@ const TextField = ({
 	</Field>
 );
 
-/** The description box, shared by both sheets; Cmd/Ctrl+Enter submits. */
 const DescriptionField = ({
 	value,
 	error,

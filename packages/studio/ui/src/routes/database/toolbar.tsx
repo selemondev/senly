@@ -51,13 +51,11 @@ export type ExplorerToolbarProps = {
 	view: TableView;
 	onViewChange: (next: TableView) => void;
 	columns: string[];
-	/** Empty while the schema loads. */
 	filterColumns: ColumnMeta[];
 	filters: RowFilter[];
 	onFiltersChange: (next: RowFilter[]) => void;
 	sort: DataGridSort | null;
 	onSortChange: (next: DataGridSort | null) => void;
-	/** Columns the user hid; absent keys are visible. */
 	hidden: Record<string, true>;
 	onHiddenChange: (next: Record<string, true>) => void;
 	tookMs: number | null;
@@ -66,7 +64,6 @@ export type ExplorerToolbarProps = {
 	/** 1-based, and equal to 0 when the page is empty. */
 	rangeStart: number;
 	rangeEnd: number;
-	/** The exact total, once someone has asked for it. */
 	total: number | null;
 	counting: boolean;
 	onCount: () => void;

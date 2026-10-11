@@ -13,7 +13,6 @@ export const TimeCell = ({
 }: {
 	iso: string | null;
 	format?: "datetime" | "date";
-	/** A word naming what the time is: "Due", "Renews", "Retry". */
 	prefix?: string;
 }): ReactElement => {
 	if (iso === null) return <span className="domain-cell--muted">—</span>;

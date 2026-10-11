@@ -21,7 +21,6 @@ import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 export const eventsSearchSchema = z.object({
 	limit: pageSizeField,
 	...cursorSearchFields,
-	/** Matched as an exact event type. */
 	type: z.string().optional().catch(undefined),
 	objectType: z.string().min(1).optional().catch(undefined),
 	objectId: z.string().min(1).optional().catch(undefined),

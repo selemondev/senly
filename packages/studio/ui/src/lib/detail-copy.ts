@@ -5,14 +5,11 @@ const COUNT = new Intl.NumberFormat("en-US");
 /** Read after "— unavailable, " in a disabled write's accessible name. */
 export const READ_ONLY_REASON = "Studio is read-only";
 
-/** A JSON block longer than this many lines starts collapsed. */
 export const JSON_COLLAPSED_LINES = 12;
 
-/** "Edit customer — unavailable, Studio is read-only". */
 export const disabledActionLabel = (name: string, reason: string): string =>
 	`${name} — unavailable, ${reason}`;
 
-/** A reason clause as a sentence a tooltip can show on its own. */
 export const reasonSentence = (reason: string): string => {
 	const trimmed = reason.trim();
 	if (trimmed === "") return trimmed;
@@ -20,7 +17,6 @@ export const reasonSentence = (reason: string): string => {
 	return /[.!?]$/.test(capital) ? capital : `${capital}.`;
 };
 
-/** Destructive items last, behind the separator; each group keeps its order. */
 export const orderMenuItems = <T extends { destructive?: boolean | undefined }>(
 	items: ReadonlyArray<T>,
 ): T[] => [
@@ -30,9 +26,7 @@ export const orderMenuItems = <T extends { destructive?: boolean | undefined }>(
 
 export type RelatedCount = {
 	shown: number;
-	/** The cap the lane applied; absent for an uncapped list. */
 	limit?: number | undefined;
-	/** The whole count, when the lane knows it. */
 	total?: number | null | undefined;
 };
 
@@ -46,14 +40,12 @@ const isCapped = (count: RelatedCount): boolean =>
 		? count.total > count.shown
 		: count.limit !== undefined && count.shown >= count.limit;
 
-/** The card's count badge: the total when known, "10+" when the cap hid it. */
 export const relatedCountLabel = (count: RelatedCount): string => {
 	if (hasTotal(count)) return COUNT.format(count.total);
 	const shown = COUNT.format(count.shown);
 	return isCapped(count) ? `${shown}+` : shown;
 };
 
-/** The note under a capped list; null when every row is on screen. */
 export const relatedCapNote = (count: RelatedCount): string | null => {
 	if (!isCapped(count)) return null;
 	const shown = COUNT.format(count.shown);
@@ -86,7 +78,6 @@ const isEmptyJson = (value: unknown): boolean => {
 	return typeof value === "object" && Object.keys(value).length === 0;
 };
 
-/** JSON text with the whitespace between tokens removed; spaces inside strings stay. */
 const minifyJson = (text: string): string => {
 	let out = "";
 	let inString = false;

@@ -195,7 +195,6 @@ const eventColumns = (
 				<CustomerCell
 					id={event.customerId}
 					name={event.customerName}
-					// CustomerCell joins this into its title, beside the name and id.
 					email={event.externalCustomerId}
 				/>
 			),

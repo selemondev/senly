@@ -91,7 +91,6 @@ const TIERS = [
 const TIERS_MESSAGE =
 	"Graduated and volume prices need a tier table; other models take none.";
 
-/** A create the SDK's own refinements accept for `model`, tiers aside. */
 const priceCreate = (model: "FLAT" | "TIERED" | "VOLUME") => ({
 	product_id: PRODUCT_ID,
 	pricing_model: model,

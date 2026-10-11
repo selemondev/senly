@@ -269,7 +269,6 @@ describe("phase 3 error codes and ops", () => {
 });
 
 describe("retryWebhookDelivery (the phase 3 write)", () => {
-	/** A delivery as the replay callable answers it: snake_case, unix seconds. */
 	const sdkDelivery = () => ({
 		id: DELIVERY_ID,
 		object: "webhook_delivery",

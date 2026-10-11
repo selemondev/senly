@@ -50,7 +50,6 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	write_failed: 500,
 };
 
-/** Fixed sentences sent in place of the real failure message. */
 const FALLBACK: Record<"domain_unavailable" | "write_failed", string> = {
 	domain_unavailable:
 		"the connector could not complete this read against the instance; the driver's message is in the connector's output.",
@@ -76,7 +75,6 @@ const apiStatus = (cause: unknown): number | null => {
 	return null;
 };
 
-/** The structured half of a `pg` rejection: SQLSTATE and what violated it. */
 type DriverConstraint = {
 	code: string;
 	table?: string | undefined;
@@ -228,7 +226,6 @@ const INVOICE_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
 	PRICE_NOT_FOUND: "invalid_input",
 };
 
-/** `overrides` lets a call site remap a code, e.g. item create reports a missing invoice as a missing item. */
 export const toInvoiceDomainError = (
 	cause: unknown,
 	overrides: Readonly<Record<string, DomainErrorCode>> = {},
@@ -258,7 +255,6 @@ export const CHECKOUT_SESSION_ERROR_CODES: Readonly<
 > = {
 	CHECKOUT_SESSION_NOT_FOUND: "unknown_checkout_session",
 	SESSION_NOT_OPEN: "checkout_session_not_open",
-	// The same idempotency key is still running.
 	IDEMPOTENCY_IN_PROGRESS: "checkout_create_in_progress",
 	CUSTOMER_NOT_FOUND: "invalid_input",
 	PRICE_NOT_FOUND: "invalid_input",

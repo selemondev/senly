@@ -20,11 +20,8 @@ export type {
 export interface StudioHandlerOptions {
 	/** A booted Senly instance, as `createSenly` returns it; typed loosely because its core may differ from studio's. */
 	instance: unknown;
-	/** The value every API request must carry in `x-studio-token`. */
 	token: string;
-	/** Defaults to the instance's `options.appName`, then "Senly". */
 	appName?: string;
-	/** Defaults to false, so the domain lane and the SQL console accept writes. */
 	readOnly?: boolean;
 }
 

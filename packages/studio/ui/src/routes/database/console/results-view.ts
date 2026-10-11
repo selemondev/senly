@@ -23,7 +23,6 @@ const COMMENT_MARKER = /^\s*(?:--+|\/\*+|\*+)\s*/;
 /** Read off the lane's constant so the sentence can't drift from the limit it explains. */
 const BYTE_BUDGET = `${QUERY_BYTES_MAX / 1024 / 1024} MiB`;
 
-/** The column postgres names a text-format plan's single column. */
 const PLAN_TEXT_COLUMN = "QUERY PLAN";
 
 /** `explain` after leading whitespace and comments, written so a long non-EXPLAIN fails without backtracking. */
@@ -192,7 +191,6 @@ export const sortRows = (
 	return [...present, ...absent];
 };
 
-/** Where the sorted column sits in the row arrays, or -1 when it is gone. */
 export const sortColumnIndex = (
 	columns: DataGridColumn[],
 	sort: DataGridSort | null,
@@ -214,7 +212,6 @@ export const rowCountLabel = (statement: StatementResult): string => {
 	return `${COUNT.format(statement.rowCount)} rows`;
 };
 
-/** The count being written, plus the cause in the badge's words when truncated. */
 export const exportScopeLabel = (
 	statement: StatementResult,
 	exported: number,
@@ -245,7 +242,6 @@ export const truncationBadge = (statement: StatementResult): string | null => {
 	return "incomplete";
 };
 
-/** Names the edit that answers each cause, and warns that a sorted partial page is not a top-N. */
 export const truncationNotice = (
 	statement: StatementResult,
 	sorted: boolean,
@@ -273,7 +269,6 @@ export const truncationNotice = (
 	return `Showing what came back — the console stops there. This is not the size of the result; the rest of it is missing, and this answer does not say which limit stopped it.${page}`;
 };
 
-/** The first line with a word in it, minus its comment marker; also the tab's accessible name. */
 export const statementSummary = (sql: string): string => {
 	const line = sql.split("\n").find((candidate) => HAS_WORD.test(candidate));
 	const collapsed = (line ?? "")

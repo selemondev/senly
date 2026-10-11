@@ -170,7 +170,6 @@ describe("sortRows", () => {
 		// `1e5` and `$4.00` would be guesses, and `NaN` is encodeCell's non-finite float8, so all stay text.
 		const loose: CellValue[][] = [["1e5"], [5], ["20"], ["$4.00"], ["NaN"]];
 		const sorted = sortRows(loose, 0, "asc").map((row) => row[0]);
-		// They sort after every number, in collator order.
 		expect(sorted.slice(0, 2)).toEqual([5, "20"]);
 		expect([...sorted.slice(2)].sort()).toEqual(["$4.00", "1e5", "NaN"]);
 	});
@@ -248,7 +247,6 @@ describe("rowCountLabel", () => {
 	});
 });
 
-/** A text-format EXPLAIN as the lane hands one back: rows of `QUERY PLAN`. */
 const planText = (patch: Partial<StatementResult>): StatementResult =>
 	statement({
 		sql: "explain analyze select * from customers",
