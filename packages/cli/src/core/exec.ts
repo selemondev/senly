@@ -28,11 +28,6 @@ export const runStdio = (opts: {
 	return [input, output, output];
 };
 
-/**
- * Runs a command to completion. `inherit` streams it to and from the terminal (stdout/stderr come back empty);
- * otherwise both are captured. `input` is written to the child's stdin. A non-zero exit resolves; only a missing binary
- * rejects.
- */
 export const run = (
 	cmd: string,
 	args: string[],

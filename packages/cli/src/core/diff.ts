@@ -59,7 +59,6 @@ const diffLines = (a: string[], b: string[]): Op[] => {
 	return ops;
 };
 
-/** Renders a preview of writing `after` over `before` (null when the file doesn't exist yet). */
 export const renderFileDiff = (
 	before: string | null,
 	after: string,

@@ -52,7 +52,6 @@ export const FRAMEWORK_LABELS: Record<FrameworkId, string> = {
 	bun: "Bun",
 };
 
-/** The port each framework's dev server (or the server file init writes) listens on by default. */
 export const DEV_PORTS: Record<FrameworkId, number> = {
 	next: 3000,
 	nuxt: 3000,
