@@ -19,7 +19,6 @@ const context = {
 	runtimeEvents: { emit: (event: unknown) => event },
 } as unknown as PaymentContext;
 
-/** Every `log` frame's data, read until the aborted stream closes. */
 const logFrames = async (
 	response: Response,
 ): Promise<Array<Record<string, unknown>>> => {

@@ -20,7 +20,6 @@ export interface SweepPulledTransactionsDeps {
 	recover: (tx: ParsedPullTransaction) => Promise<PulledRecoveryOutcome>;
 	/** Lets a short page end the sweep early; without it only an empty page (ResponseCode 1001) ends it. */
 	pageSize?: number;
-	/** Safety bound on pages per sweep; defaults to 20. */
 	maxPages?: number;
 	logger?: {
 		warn: (message: string, fields?: Record<string, unknown>) => void;

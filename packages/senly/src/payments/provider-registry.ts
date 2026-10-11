@@ -9,9 +9,7 @@ import type { InternalQueues } from "@/core/types/queues.interface";
 
 /** Routing is capability-driven, so the engine never branches on a provider name. */
 export enum ProviderCapability {
-	/** A customer-facing prompt such as an M-Pesa STK push. */
 	INITIATE_PUSH = "INITIATE_PUSH",
-	/** Customer-initiated C2B/Paybill payments. */
 	COLLECT_C2B = "COLLECT_C2B",
 	QUERY_STATUS = "QUERY_STATUS",
 	REVERSE = "REVERSE",
@@ -70,7 +68,6 @@ export interface PaymentProvider {
 export class ProviderRegistry {
 	private readonly providers = new Map<ProviderId, PaymentProvider>();
 
-	/** Replaces any provider with the same id. */
 	register(provider: PaymentProvider): this {
 		this.providers.set(provider.id, provider);
 		return this;
@@ -84,7 +81,6 @@ export class ProviderRegistry {
 		return [...this.providers.values()];
 	}
 
-	/** Throws `PAYMENT_PROVIDER_NOT_SUPPORTED` for an unknown id. */
 	resolve(id: ProviderId): PaymentProvider {
 		const provider = this.providers.get(id);
 		if (!provider) {
@@ -101,7 +97,6 @@ export class ProviderRegistry {
 		return this.resolve(id).capabilities();
 	}
 
-	/** Throws `PAYMENT_CAPABILITY_UNSUPPORTED` when the provider lacks the capability. */
 	assertSupports(
 		id: ProviderId,
 		capability: ProviderCapability,

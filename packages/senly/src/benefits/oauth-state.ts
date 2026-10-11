@@ -13,7 +13,6 @@ export type OAuthStateProvider = "DISCORD" | "GITHUB_REPOSITORY";
 export interface OAuthStatePayload {
 	portalToken: string;
 	provider: OAuthStateProvider;
-	/** Unix seconds after which the state is rejected. */
 	expiresAt: number;
 }
 
@@ -63,7 +62,6 @@ export const signOAuthState = (
 	return `${encoded}${SEPARATOR}${sign(encoded, secret)}`;
 };
 
-/** Returns the payload only when the signature is valid and it has not expired; null otherwise. */
 export const verifyOAuthState = (
 	state: string | undefined | null,
 	secret: string,

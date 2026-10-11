@@ -25,7 +25,6 @@ const sleep = (ms: number): Promise<void> =>
 const randomPort = (): number =>
 	20_000 + (randomBytes(2).readUInt16BE(0) % 20_000);
 
-/** Returns why the harness cannot run, or null when it can. */
 export const integrationUnavailableReason = (): string | null =>
 	isDockerAvailable() ? null : "Docker is not available";
 
@@ -45,7 +44,6 @@ export const expandMysqlStatements = (
 
 export interface MySQLHarness {
 	connection: Connection;
-	/** Apply generated SQL statements, expanding DELIMITER regions first. */
 	apply(statements: readonly string[]): Promise<void>;
 	teardown(): Promise<void>;
 }

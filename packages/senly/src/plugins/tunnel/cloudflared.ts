@@ -73,7 +73,6 @@ const downloadToCache = async (destination: string): Promise<void> => {
 	await chmod(destination, 0o700);
 };
 
-/** Uses `SENLY_TUNNEL_CLOUDFLARED_PATH`, then PATH, then a cached download; throws when none works. */
 export const resolveCloudflaredBinary = async (): Promise<string> => {
 	const explicit = getEnvVar("SENLY_TUNNEL_CLOUDFLARED_PATH");
 	if (explicit) {
@@ -101,9 +100,7 @@ export const resolveCloudflaredBinary = async (): Promise<string> => {
 };
 
 export type Connector = {
-	/** Resolves once the tunnel reports an established connection. */
 	ready: Promise<void>;
-	/** Terminates the child and stops the restart loop. */
 	stop: () => Promise<void>;
 };
 
@@ -111,7 +108,6 @@ export type StartConnectorOptions = {
 	binary: string;
 	token: string;
 	logger?: CloudflaredLogger;
-	/** Test seam: suppresses the automatic restart loop. */
 	restart?: boolean;
 };
 

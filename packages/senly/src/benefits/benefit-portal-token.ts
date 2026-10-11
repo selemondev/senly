@@ -25,7 +25,6 @@ export const signBenefitPortalToken = (
 	return `${customerId}${SEPARATOR}${sign(customerId, secret)}`;
 };
 
-/** Returns the customer id the token attests to, or null when malformed or forged. */
 export const verifyBenefitPortalToken = (
 	token: string | undefined | null,
 	secret: string,

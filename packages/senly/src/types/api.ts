@@ -1,5 +1,4 @@
 import type { Endpoint } from "better-call";
-/** Drops HTTP-only endpoints (`metadata.scope: "http"`, e.g. webhooks) from the programmatic API. */
 export type FilteredAPI<API> = Omit<
 	API,
 	API extends { [key in infer K]: Endpoint }
@@ -11,5 +10,4 @@ export type FilteredAPI<API> = Omit<
 		: never
 >;
 
-/** Infers the typed programmatic API surface from endpoint definitions. */
 export type InferAPI<API> = FilteredAPI<API>;

@@ -234,7 +234,6 @@ describe("GET /benefits/:token/files/:fileId (entitlement-gated download)", () =
 		const storage = memoryStorageAdapter();
 		await storage.put({ key: STORAGE_KEY, body: Buffer.from("zip-bytes") });
 
-		// A valid token for a different customer who holds no grants.
 		const token = signBenefitPortalToken(OTHER_CUSTOMER_ID, SECRET);
 		const endpoint = retrieveBenefitPortalFileDownload(stubRateLimiters);
 

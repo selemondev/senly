@@ -36,7 +36,6 @@ export interface PaymentIntentRow {
 	readonly amount: number;
 }
 
-/** Projected from provider_event_records joined to the money effect it drove. */
 export interface SettlementRow {
 	readonly providerEventId: string;
 	readonly paymentIntentId: string;
