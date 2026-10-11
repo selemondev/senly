@@ -6199,34 +6199,37 @@ export const createInternalAdapter = (
 		},
 
 		findSubscriptionsDueForDunning: async (limit) => {
-			const subscriptions = await findMany(
-				"subscriptions",
-				[{ field: "status", value: SubscriptionStatus.PAST_DUE }],
-				{ limit },
-			);
-
 			const candidates = [];
-			for (const subscription of subscriptions) {
-				const [invoice] = await findMany(
-					"invoices",
-					[
-						{ field: "subscription_id", value: subscription.id },
-						{ field: "status", value: InvoiceStatus.OPEN },
-						{
-							field: "collection_method",
-							value: CollectionMethod.CHARGE_AUTOMATICALLY,
-						},
-						{ field: "amount_due", value: 0, operator: "gt" },
-					],
-					{ sortBy: { field: "created_at", direction: "asc" }, limit: 1 },
+			for (let offset = 0; candidates.length < limit; offset += limit) {
+				const subscriptions = await findMany(
+					"subscriptions",
+					[{ field: "status", value: SubscriptionStatus.PAST_DUE }],
+					{ limit, offset, sortBy: { field: "id", direction: "asc" } },
 				);
-				if (!invoice) continue;
-				candidates.push({
-					subscription_id: addPrefix("subscriptions", subscription.id),
-					invoice_id: addPrefix("invoices", invoice.id),
-					attempt_count: invoice.attempt_count,
-					next_payment_attempt: invoice.next_payment_attempt,
-				});
+				for (const subscription of subscriptions) {
+					if (candidates.length >= limit) break;
+					const [invoice] = await findMany(
+						"invoices",
+						[
+							{ field: "subscription_id", value: subscription.id },
+							{ field: "status", value: InvoiceStatus.OPEN },
+							{
+								field: "collection_method",
+								value: CollectionMethod.CHARGE_AUTOMATICALLY,
+							},
+							{ field: "amount_due", value: 0, operator: "gt" },
+						],
+						{ sortBy: { field: "created_at", direction: "asc" }, limit: 1 },
+					);
+					if (!invoice) continue;
+					candidates.push({
+						subscription_id: addPrefix("subscriptions", subscription.id),
+						invoice_id: addPrefix("invoices", invoice.id),
+						attempt_count: invoice.attempt_count,
+						next_payment_attempt: invoice.next_payment_attempt,
+					});
+				}
+				if (subscriptions.length < limit) break;
 			}
 			return candidates;
 		},
@@ -6842,6 +6845,7 @@ export const createInternalAdapter = (
 
 		findInvoicesForDunning: async (before, limit) => {
 			// Oldest-due first, paging until `limit` collectable rows so paused-subscription invoices can't starve the rest.
+			const now = new Date();
 			const collectable: DbInvoice[] = [];
 			for (let offset = 0; collectable.length < limit; offset += limit) {
 				const page = await findMany(
@@ -6852,6 +6856,13 @@ export const createInternalAdapter = (
 						{
 							field: "collection_method",
 							value: CollectionMethod.SEND_INVOICE,
+						},
+						{ field: "attempt_count", value: 0, connector: "OR" },
+						{
+							field: "next_payment_attempt",
+							value: now,
+							operator: "lte",
+							connector: "OR",
 						},
 					],
 					{
@@ -7377,6 +7388,20 @@ export const createInternalAdapter = (
 		},
 
 		confirmPaymentIntent: async (paymentIntentId: string) => {
+			const intent = await findOne("payment_intents", [
+				{ field: "id", value: paymentIntentId },
+			]);
+			if (intent?.invoice_id) {
+				const payable = await update(
+					"invoices",
+					[
+						{ field: "id", value: intent.invoice_id },
+						{ field: "status", value: InvoiceStatus.OPEN },
+					],
+					{ updated_at: new Date() },
+				);
+				if (!payable) return null;
+			}
 			const result = await update(
 				"payment_intents",
 				[
