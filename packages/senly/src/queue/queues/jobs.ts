@@ -1,5 +1,8 @@
+import { randomUUID } from "node:crypto";
+
 import type { JobsOptions } from "bullmq";
 
+import { stripPrefix } from "@/core/db/utils";
 import type {
 	EmailJobData,
 	InternalQueues,
@@ -180,7 +183,7 @@ export const enqueueSubscriptionDunning = async (
 ) => {
 	const jobData: SubscriptionJobData = { type: "dunning", data };
 	return queues.subscription.add("subscription:dunning", jobData, {
-		jobId: `sub-dun-${data.subscription_id}-${data.attempt}`,
+		jobId: `sub-dun-${stripPrefix(data.subscription_id)}-${stripPrefix(data.invoice_id)}-${data.attempt}`,
 		...opts,
 	});
 };
@@ -231,7 +234,7 @@ export const enqueueEmail = async (
 	}
 
 	return queues.email.add(`email:${data.type}`, data, {
-		jobId: `email-${data.type}:${data.customer_id}:${Date.now()}`,
+		jobId: `email-${data.type}:${data.customer_id}:${randomUUID()}`,
 		...opts,
 	});
 };

@@ -65,6 +65,12 @@ const buildCtx = (adapterOverrides: Record<string, unknown> = {}): CtxParts => {
 			events.push(input);
 			return { id: "evt_slack_0001", ...input };
 		},
+		findBenefitGrantById: async (id: string) => ({
+			id,
+			benefit_id: BENEFIT_ID,
+			customer_id: CUSTOMER_ID,
+			status: "GRANTED",
+		}),
 		...adapterOverrides,
 	} as unknown as SenlyPluginContext["internalAdapter"];
 
@@ -201,6 +207,44 @@ describe("slack deliver job", () => {
 		expect(deliveredEvent).toBeDefined();
 		expect(deliveredEvent?.object_type).toBe("benefit_fulfillment");
 		expect(deliveredEvent?.object_id).toBe(FULFILLMENT_ID);
+	});
+
+	it("never sends the invite when the grant was revoked", async () => {
+		const { client, calls } = makeFakeClient();
+		const { ctx, updates, events } = buildCtx({
+			findBenefitById: async () => slackBenefit({ channel_id: "C0AABBCC" }),
+			findBenefitFulfillmentByGrantAndProvider: async () => ({
+				id: FULFILLMENT_ID,
+				benefit_grant_id: GRANT_ID,
+				provider: "SLACK_CONNECT",
+				status: "PENDING",
+				attempts: 0,
+			}),
+			findBenefitGrantById: async (id: string) => ({
+				id,
+				benefit_id: BENEFIT_ID,
+				customer_id: CUSTOMER_ID,
+				status: "REVOKED",
+			}),
+			findCustomerById: async () => ({
+				id: CUSTOMER_ID,
+				email: "ada@example.com",
+			}),
+		});
+
+		const plugin = slack({ botToken: "xoxb", client });
+		await plugin.jobs?.().deliver.handler(
+			{
+				benefitGrantId: GRANT_ID,
+				benefitId: BENEFIT_ID,
+				customerId: CUSTOMER_ID,
+			},
+			ctx,
+		);
+
+		expect(calls.inviteToChannel).toHaveLength(0);
+		expect(updates.find((u) => u.patch.status === "DELIVERED")).toBeUndefined();
+		expect(events).toHaveLength(0);
 	});
 
 	it("marks FAILED without rethrow and makes NO invite call when the customer has no email", async () => {

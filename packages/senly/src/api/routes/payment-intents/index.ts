@@ -37,11 +37,10 @@ import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { stripPrefix } from "@/core/db/utils";
 import {
-	acquireIdempotencyRecord,
+	claimIdempotencyRecord,
 	completeIdempotencyRecord,
 	failIdempotencyRecord,
 	hashIdempotencyRequest,
-	throwForReplay,
 	violatesConstraint,
 } from "@/core/idempotency";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
@@ -611,21 +610,20 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 					metadata: metadata ?? null,
 				});
 
-				const idempotency = await acquireIdempotencyRecord(ctx.context, {
+				const idempotency = await claimIdempotencyRecord(ctx.context, {
 					scope: idempotencyScope,
 					key: idempotencyKey,
 					requestHash,
 				});
 
-				if (idempotency.kind === "completed") {
+				if (idempotency.kind === "replay") {
 					return ctx.json(idempotency.response as Record<string, unknown>, {
-						status: idempotency.record.response_status ?? 201,
+						status: idempotency.responseStatus ?? 201,
 					});
 				}
-				throwForReplay(idempotency);
-				acquiredIdempotencyRecordId = idempotency.record.id;
+				acquiredIdempotencyRecordId = idempotency.recordId;
 				acquiredIdempotencyRequestHash = requestHash;
-				acquiredIdempotencyLockToken = idempotency.record.locked_until;
+				acquiredIdempotencyLockToken = idempotency.lockToken;
 
 				const { result, event } = await atomicStateChange(
 					ctx.context.adapter,
@@ -1463,20 +1461,19 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 					phone_number: phone_number ?? null,
 				});
 
-				const idempotency = await acquireIdempotencyRecord(ctx.context, {
+				const idempotency = await claimIdempotencyRecord(ctx.context, {
 					scope: idempotencyScope,
 					key: idempotencyKey,
 					requestHash,
 				});
 
-				if (idempotency.kind === "completed") {
+				if (idempotency.kind === "replay") {
 					return ctx.json(idempotency.response as Record<string, unknown>, {
-						status: idempotency.record.response_status ?? 200,
+						status: idempotency.responseStatus ?? 200,
 					});
 				}
-				throwForReplay(idempotency);
-				acquiredIdempotencyRecordId = idempotency.record.id;
-				acquiredIdempotencyLockToken = idempotency.record.locked_until;
+				acquiredIdempotencyRecordId = idempotency.recordId;
+				acquiredIdempotencyLockToken = idempotency.lockToken;
 				transitionPaymentIntent(existing.status as PaymentIntentStatus, {
 					type: "CONFIRM",
 				});

@@ -29,7 +29,7 @@ export const usageEventSchema = defineTable(
 		usageEventsCustomerIdempotencyKeyIdxUnique: unique(
 			"usage_events_customer_idempotency_key_idx",
 		)
-			.on(table.externalCustomerId, table.idempotencyKey)
+			.on(table.customerId, table.name, table.idempotencyKey)
 			.when(table.idempotencyKey.isNotNull()),
 		usageEventsCustomerIdCustomersIdFk0ForeignKey: foreignKey(
 			"usage_events_customer_id_customers_id_fk_0",
