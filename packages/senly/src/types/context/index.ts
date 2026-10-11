@@ -1086,6 +1086,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		license_key_id: string,
 	): Promise<LicenseKeyResponse | null>;
 	findLicenseKeyByKey(key: string): Promise<LicenseKeyResponse | null>;
+	lockLicenseKey(license_key_id: string): Promise<LicenseKeyResponse | null>;
 	findLicenseKeysByGrant(
 		benefit_grant_id: string,
 	): Promise<LicenseKeyResponse[]>;
@@ -1239,6 +1240,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	findSubscriptionById(
 		subscription_id: string,
 	): Promise<SubscriptionResponse | null>;
+	lockSubscription(subscription_id: string): Promise<SubscriptionStatus | null>;
 	updateSubscription(
 		subscription_id: string,
 		data: SubscriptionUpdateRequest,
