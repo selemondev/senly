@@ -17,7 +17,6 @@ export type StudioFlags = {
 	host?: string;
 	open: boolean;
 	readOnly: boolean;
-	/** Port of a local Vite dev server for the Studio UI; the CLI prints a pairing URL for it. */
 	devUiPort?: number;
 };
 
@@ -86,7 +85,6 @@ export const resolveReadOnly = (input: {
 export type StudioSession = {
 	url: string;
 	pairingUrl: string;
-	/** Pairing URL for a local dev-server UI; set only with `--dev-ui`. */
 	devPairingUrl?: string;
 	handshake: HandshakeInfo;
 	stop(): Promise<void>;

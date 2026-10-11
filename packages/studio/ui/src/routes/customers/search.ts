@@ -8,7 +8,6 @@ import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 export const customersSearchSchema = z.object({
 	limit: pageSizeField,
 	...cursorSearchFields,
-	/** Matched case-insensitively against email, phone number, first and last name. */
 	q: z.string().optional().catch(undefined),
 });
 

@@ -10,7 +10,6 @@ import type { DomainColumn } from "./domain-columns";
 import { StatusBadge } from "./status-badge";
 import { TimeCell } from "./time-cell";
 
-/** Which page a deliveries table sits on; the column equal to it is dropped. */
 export type DeliveryScope = "all" | "endpoint" | "event";
 
 /** A 2xx is the delivery landing, a 4xx/5xx the endpoint failing; no response yet stays neutral. */

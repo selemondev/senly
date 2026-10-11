@@ -66,7 +66,6 @@ describe("usageFigure", () => {
 		});
 		expect(usageFigure(events, meter("COUNT"))).toBe(4);
 		expect(usageFigure(events, meter("SUM"))).toBe(17);
-		// The largest of crm_1 (4) and of crm_2 (10).
 		expect(usageFigure(events, meter("MAX"))).toBe(14);
 		// crm_1's newest is 3; crm_2's newest reading is not a number, so its last good one stands.
 		expect(usageFigure(events, meter("LAST_DURING_PERIOD"))).toBe(13);

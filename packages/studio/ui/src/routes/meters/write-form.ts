@@ -8,7 +8,6 @@ import type {
 export type MeterFormValues = {
 	name: string;
 	slug: string;
-	/** Whether the reader typed the slug; until then it follows the name. */
 	slugEdited: boolean;
 	eventName: string;
 	aggregation: MeterAggregation;
@@ -61,7 +60,6 @@ const TEXT_MAX = 255;
 /** Mirrors the SDK's slug rule in `meter.schema.ts`. */
 const SLUG = /^[a-z0-9]+(?:[_-][a-z0-9]+)*$/u;
 
-/** `API calls` → `api-calls`; empty when the name has no letter or digit. */
 export const slugFromName = (name: string): string =>
 	name
 		.normalize("NFKD")
@@ -90,7 +88,6 @@ export const withMeterName = (
 	slug: values.slugEdited ? values.slug : slugFromName(name),
 });
 
-/** A cleared box goes back to following the name. */
 export const withMeterSlug = (
 	values: MeterFormValues,
 	slug: string,

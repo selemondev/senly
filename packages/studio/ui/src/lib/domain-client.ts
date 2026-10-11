@@ -328,13 +328,11 @@ export type DomainClient = {
 		id: string,
 		signal?: AbortSignal,
 	): Promise<SubscriptionDetail>;
-	/** `credit` names the invoice an immediate, prorated cancel credited. */
 	cancelSubscription(
 		id: string,
 		input: SubscriptionCancelInput,
 		signal?: AbortSignal,
 	): Promise<SubscriptionCancelResult>;
-	/** Clears a scheduled cancel. */
 	keepSubscription(
 		id: string,
 		signal?: AbortSignal,

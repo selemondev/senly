@@ -169,7 +169,6 @@ export const FilterPopover = ({
 						</Field>
 					)}
 
-					{/* Disabled only while the schema has not named a column yet. */}
 					<Button type="submit" size="sm" disabled={column === ""}>
 						Add filter
 					</Button>
@@ -230,7 +229,6 @@ export const FilterChips = ({
 	</div>
 );
 
-/** One filter as a sentence, like `external_id is null`, for copy that names what matched nothing. */
 export const describeFilter = (filter: RowFilter): string =>
 	UNARY_OPERATORS.includes(filter.operator)
 		? `${filter.column} ${OPERATOR_LABELS[filter.operator]}`

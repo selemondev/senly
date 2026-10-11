@@ -20,9 +20,7 @@ type StudioHandler = (
 ) => Promise<void>;
 
 export type DemoServices = {
-	/** Studio's connector router: what the UI and the reference call. */
 	studio: StudioHandler;
-	/** The demo instance's own billing API, which the reference playground sends requests to. */
 	api: (request: Request) => Promise<Response>;
 };
 
@@ -71,10 +69,6 @@ const download = async (
 	return bytes;
 };
 
-/**
- * Loads PGlite from the fixture snapshot, boots Senly on it in studio mode, and returns the real Studio
- * connector handler and the instance's API handler. `onProgress` receives 0..1.
- */
 export const bootDemo = async (
 	onProgress: (progress: number) => void,
 ): Promise<BootResult> => {

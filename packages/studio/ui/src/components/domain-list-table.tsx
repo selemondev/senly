@@ -54,12 +54,9 @@ export type DomainListTableProps<T extends { id: string }> = {
 	label: string;
 	columns: ReadonlyArray<DomainColumn<T>>;
 	rows: ReadonlyArray<T>;
-	/** The first page is still in flight: draw the skeleton. */
 	pending: boolean;
-	/** Any read is in flight: dim the rows on screen. */
 	fetching: boolean;
 	limit: number;
-	/** The `.domain-rows` element `useListHotkeys` steps through. */
 	rowsRef?: RefObject<HTMLDivElement | null>;
 	empty: ReactNode;
 };

@@ -29,7 +29,6 @@ import { WebhookIcon } from "../icons/webhook";
 import { ZapIcon } from "../icons/zap";
 import { shortId } from "../lib/domain-format";
 
-/** The imperative handle a lucide-animated icon exposes so its row can drive it. */
 export type NavIconHandle = {
 	startAnimation: () => void;
 	stopAnimation: () => void;
@@ -47,11 +46,8 @@ export type NavItem = {
 	icon: NavIcon;
 	to?: string;
 	phase?: number;
-	/** Leaves the control plane for a separate surface (the docs site). */
 	external?: boolean;
-	/** The letter pressed after `G` to go here; every item with a `to` has one. */
 	goKey?: LetterKey;
-	/** Sibling paths this row also owns, lit as its own: Usage's Events tab. */
 	alsoOwns?: readonly string[];
 };
 
@@ -310,10 +306,6 @@ export const pageTitle = (
 	return parts.join(" · ");
 };
 
-/**
- * Whether the router renders its not-found page for a path: no route at all,
- * or a fuzzy match that kept a parent and left the rest of the path in `**`.
- */
 export const isUnmatched = (
 	router: Pick<AnyRouter, "getMatchedRoutes">,
 	pathname: string,

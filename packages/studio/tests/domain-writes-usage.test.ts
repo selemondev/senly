@@ -107,7 +107,6 @@ type Step =
 	| "meterEvents.create"
 	| "customer";
 
-/** Calls and customer reads share one ordered log; a step with no answer fails the case. */
 const meterApi = (
 	answers: Partial<Record<Exclude<Step, "customer">, DomainWriteCallable>>,
 	customer: UsageCustomer | null = ADA,

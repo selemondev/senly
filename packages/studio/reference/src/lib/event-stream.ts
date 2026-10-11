@@ -6,7 +6,6 @@ export interface EventStreamFrame {
 
 export interface ParsedEventStream {
 	frames: EventStreamFrame[];
-	/** The unterminated tail to prepend to the next chunk. */
 	rest: string;
 }
 
@@ -46,7 +45,6 @@ export type EventStreamStatus = "streaming" | "stopped" | "ended" | "failed";
 
 export interface EventStreamSnapshot {
 	status: EventStreamStatus;
-	/** The most recent frames, oldest first, capped at `MAX_RETAINED_FRAMES`. */
 	frames: readonly EventStreamFrame[];
 	received: number;
 	error: string | null;
@@ -57,7 +55,6 @@ export const MAX_RETAINED_FRAMES = 200;
 // Covers the gap between the fetch resolving and the result panel mounting, and React's StrictMode remount.
 const UNWATCHED_GRACE_MS = 1_000;
 
-/** Reads an event-stream body as it arrives; the connection closes on `stop()` or once nothing watches it. */
 export class EventStreamFeed {
 	private snapshot: EventStreamSnapshot = {
 		status: "streaming",

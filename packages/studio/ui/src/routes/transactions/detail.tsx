@@ -57,7 +57,6 @@ const ledgerEmpty = (status: TransactionStatus): string => {
 	return "No ledger entries recorded for this transaction.";
 };
 
-/** A payment intent source links to its page, re-prefixed from the stored uuid. */
 const LedgerSource = ({ leg }: { leg: LedgerEntry }): ReactElement => {
 	const intent =
 		leg.sourceType === "payment_intent"

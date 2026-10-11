@@ -31,7 +31,6 @@ import { classifyStatement, runQuery } from "../src/lanes/database/run";
 
 const skip = integrationUnavailableReason();
 
-/** `senly.$schema` reduced to what the lane reads: the declared table names. */
 const SENLY_SCHEMA = {
 	tables: [
 		{ name: "customers" },
@@ -163,7 +162,6 @@ describe.skipIf(skip !== null)("studio database lane (real PostgreSQL)", () => {
 			columns: ["email"],
 			unique: true,
 		});
-		// A primary key is reported as the key, not duplicated as an index.
 		expect(customers.indexes.map((index) => index.name)).not.toContain(
 			"customers_pkey",
 		);
@@ -184,7 +182,6 @@ describe.skipIf(skip !== null)("studio database lane (real PostgreSQL)", () => {
 			hasDefault: true,
 		});
 
-		// Enum members come from pg_enum, in declaration order.
 		expect(columnOf(tableOf(snapshot, "products"), "type")).toMatchObject({
 			dataType: "product_type",
 			enumValues: ["good", "service"],
@@ -492,9 +489,7 @@ const answer = (text: string): DriverRows => {
 	return { rows: [], fields: [] };
 };
 
-/** A statement a connection stops at until the test lets it through. */
 type Gate = {
-	/** Resolves once the connection has reached the held statement. */
 	atHold: Promise<void>;
 	release: () => void;
 	held: Promise<void>;
@@ -576,7 +571,6 @@ const soloPool = (hold: string) => {
 	const waiting: Array<() => void> = [];
 	let releases = 0;
 	let handedBack = (): void => {};
-	/** Resolves once a SECOND checkout has come and gone. */
 	const settled = new Promise<void>((done) => {
 		handedBack = done;
 	});

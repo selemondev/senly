@@ -452,7 +452,6 @@ const fullName = (customer: CustomerRow) =>
 		? customer.first_name
 		: `${customer.first_name} ${customer.last_name}`;
 
-/** Bare lowercase handle such as `amina-achieng`. */
 const handleFor = (customer: CustomerRow) =>
 	fullName(customer)
 		.toLowerCase()
@@ -610,7 +609,6 @@ const BENEFIT_SPECS: BenefitSpec[] = [
 	},
 ];
 
-/** Which benefits each product grants, matched on the product name. */
 const PRODUCT_BENEFIT_SPECS: [RegExp, string[]][] = [
 	[/^Starter/, ["developer-community", "integration-starter-kit"]],
 	[
@@ -730,7 +728,6 @@ const seedBenefits = async (core: Core): Promise<SeededBenefit[]> => {
 	return benefits;
 };
 
-/** Product id to the benefits it grants. */
 const seedProductBenefits = async (
 	core: Core,
 	benefits: SeededBenefit[],
@@ -1291,7 +1288,6 @@ const seedMeterCredits = async (core: Core, grants: SeededGrant[]) => {
 	);
 };
 
-/** Fulfilled benefit types, with the transient error a retried delivery last saw. */
 const RETRY_ERRORS: Record<
 	"DISCORD" | "GITHUB_REPOSITORY" | "SLACK_CONNECT",
 	string
@@ -2452,7 +2448,6 @@ const seedPaymentReceipts = async (core: Core) => {
 			transactionId: transaction?.id ?? null,
 		});
 	}
-	// Payments sent to the paybill with an account number that matches no invoice.
 	const strays = [
 		{ billRef: "INV 1O17", amount: 450_000, daysAgo: 6 },
 		{ billRef: "ACME", amount: 120_000, daysAgo: 2 },
@@ -2652,7 +2647,6 @@ const seedProviderEvents = async (core: Core) => {
 		if (intent.status !== "SUCCEEDED" || succeeded++ % 4 !== 1) {
 			continue;
 		}
-		// A reconciliation status query for the same payment, answered after the callback landed.
 		const transactionId = String(
 			receiptNumber ?? intent.provider_transaction_id,
 		);
@@ -2887,7 +2881,6 @@ const seedIdempotencyRecords = async (core: Core) => {
 			},
 		});
 	}
-	// A retry against a deleted customer, and one request still holding its lock.
 	const deleted = core.customers.find((customer) => customer.deleted);
 	if (deleted !== undefined) {
 		const at = toMs(deleted.deleted_at ?? deleted.created_at) + 2 * DAY_MS;
@@ -2976,7 +2969,6 @@ const seedIdempotencyRecords = async (core: Core) => {
 	);
 };
 
-/** Each checkout session's own events, plus the events of the payment it created. */
 const seedSessionEvents = async (core: Core) => {
 	const rows: unknown[][] = [];
 	for (const session of core.sessions) {

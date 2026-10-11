@@ -32,9 +32,7 @@ import type { Pairing } from "./pairing";
 export class DatabaseLaneError extends Error {
 	readonly code: DatabaseErrorCode;
 	readonly status: number;
-	/** Set only when a `confirmation_required` reply carried a preview; the confirm sheet opens on it. */
 	readonly preview: WritePreview | undefined;
-	/** Statements that answered before a console run died mid-document; `undefined` when nothing ran. */
 	readonly statements: StatementResult[] | undefined;
 
 	constructor(
@@ -58,7 +56,6 @@ export type DatabaseClient = {
 	id: string;
 	fetchSchemaSnapshot(signal?: AbortSignal): Promise<SchemaSnapshot>;
 	fetchRows(query: RowsQuery, signal?: AbortSignal): Promise<RowsPage>;
-	/** Exact count for the query's table and filters; paging is irrelevant. */
 	fetchRowCount(query: RowsQuery, signal?: AbortSignal): Promise<RowCount>;
 	/** A write runs only with the `confirmationToken` a `confirmation_required` reply issued for the same document. */
 	runQuery(request: QueryRequest, signal?: AbortSignal): Promise<QueryResult>;

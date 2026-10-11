@@ -23,7 +23,6 @@ body {
 	-moz-osx-font-smoothing: grayscale;
 }
 
-/* The first Tab stop: a way past the rail to the page. */
 .studio-skip-link {
 	position: fixed;
 	top: 8px;

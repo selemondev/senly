@@ -23,7 +23,6 @@ import type { ProductFormValues } from "../src/routes/products/write-form";
 const PRICE_ID = "price_40010000-000d-4000-8000-00000000a001";
 const OTHER_PRICE_ID = "price_40010000-000d-4000-8000-00000000a002";
 
-/** A shippable good with every optional field set, as the detail read has it. */
 const PRODUCT: ProductFull = {
 	id: "prod_40010000-000d-4000-8000-00000000b001",
 	name: "Maasai shuka",

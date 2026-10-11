@@ -34,7 +34,6 @@ const assertDockerAvailable = (): void => {
 	);
 };
 
-/** "running", "exited", … or null when no container by that name exists. */
 const containerState = (name: string): string | null => {
 	const result = spawnSync(
 		"docker",
@@ -47,7 +46,6 @@ const containerState = (name: string): string | null => {
 	return result.stdout.trim();
 };
 
-/** Reuses a running container, restarts a stopped one, and creates it only when absent. */
 const ensureContainer = (name: string, runArgs: string[]): void => {
 	const state = containerState(name);
 	if (state === "running") {

@@ -42,7 +42,6 @@ export const DELIVERY_STATUS_LABELS: Record<DeliveryStatus, string> = {
 	RETRYING: "Retrying",
 };
 
-/** For wire shapes that carry the status as a plain string (an event row). */
 export const deliveryStatusLabel = (status: string): string => {
 	const known = deliveryStatusSchema.safeParse(status);
 	return known.success
@@ -56,11 +55,9 @@ export const DELIVERY_TRIGGER_LABELS: Record<DeliveryTrigger, string> = {
 	RETRY: "Retry",
 };
 
-/** Every list's status filter, worded once. */
 export const STATUS_FILTER_LABEL = "Filter by status";
 export const ALL_STATUSES_LABEL = "All statuses";
 
-/** The `ledger_account` enum's values. */
 export const LEDGER_ACCOUNT_LABELS: Record<string, string> = {
 	MPESA_CLEARING: "M-Pesa clearing",
 	CUSTOMER_RECEIVABLE: "Customer receivable",
@@ -72,7 +69,6 @@ export const LEDGER_ACCOUNT_LABELS: Record<string, string> = {
 export const ledgerAccountLabel = (account: string): string =>
 	LEDGER_ACCOUNT_LABELS[account.toUpperCase()] ?? sentenceCase(account);
 
-/** What wrote a ledger leg, as `ledger_entries.source_type` stores it. */
 export const LEDGER_SOURCE_LABELS: Record<string, string> = {
 	payment_intent: "Payment intent",
 	refund: "Refund",
@@ -80,7 +76,6 @@ export const LEDGER_SOURCE_LABELS: Record<string, string> = {
 export const ledgerSourceLabel = (source: string): string =>
 	LEDGER_SOURCE_LABELS[source.toLowerCase()] ?? sentenceCase(source);
 
-/** The `refund_reason` enum's values. */
 export const REFUND_REASON_LABELS: Record<string, string> = {
 	REQUESTED_BY_CUSTOMER: "Requested by customer",
 	DUPLICATE: "Duplicate",

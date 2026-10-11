@@ -21,17 +21,12 @@ export const startStudioConnector = async (options: {
 	port: number;
 	token: string;
 	handshake: HandshakeInfo;
-	/** Absent when the connector runs without a readable database. */
 	database?: DatabaseLane | undefined;
-	/** Absent when the instance's context could not be reached. */
 	reference?: ReferenceLane | undefined;
-	/** Defaults to the bundle shipped beside this package, which explains how to build it when missing. */
 	referenceAssets?: ReferenceAssets | undefined;
 	/** A path rather than a mount, because the fallback page is always this connector's banner shell. */
 	shellRoot?: string | undefined;
-	/** Absent when the instance's context could not be reached. */
 	domain?: DomainRoute[] | undefined;
-	/** Absent when no system lane was built; system paths answer 501. */
 	system?: { routes: SystemRoute[] } | undefined;
 	/** Absent only in suites that boot a bare connector; `launchStudio` always supplies one. */
 	journal?: RpcJournal | undefined;

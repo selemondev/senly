@@ -19,7 +19,6 @@ describe("phase 3 nav wiring", () => {
 		expect(itemById("logs").to).toBe("/logs");
 	});
 
-	// Receipts and payment methods have no page of their own.
 	it("points the page-less resources at their explorer table", () => {
 		expect(itemById("receipts").to).toBe("/database/payment_receipts");
 		expect(itemById("payment-methods").to).toBe("/database/payment_methods");

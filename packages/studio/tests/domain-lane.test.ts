@@ -133,11 +133,8 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 	let kit: TestDatabase;
 	let lane: DomainLane;
 	let routes: DomainRoute[];
-	/** Live customers, newest first — the order the lane lists them in. */
 	let newestFirst: string[];
-	/** The soft-deleted customer: invisible to both list and detail. */
 	let deletedId: string;
-	/** The customer every seeded subscription/invoice/intent belongs to. */
 	let ownerId: string;
 	/** The lane's clock, frozen so the 24h window is exactly assertable. */
 	const now = new Date();
@@ -194,7 +191,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 			);
 		}
 
-		// Three payment intents inside the 24h window and two outside it.
 		for (const age of [
 			"0 hours",
 			"1 hours",
@@ -265,15 +261,10 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		const overview = await lane.overview();
 
 		expect(overview.counters).toEqual({
-			// Eight created, one soft-deleted.
 			customers: 7,
-			// Four inserted, one soft-deleted.
 			products: 3,
-			// Two ACTIVE, one CANCELED.
 			activeSubscriptions: 2,
-			// Two OPEN, one PAID.
 			openInvoices: 2,
-			// Five intents, two of them older than 24h.
 			paymentIntents24h: 3,
 			// Three FAILED deliveries, one older than 24h; the SUCCEEDED one
 			// inside the window is not a failure.
@@ -291,7 +282,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 			newestFirst.slice(0, 2),
 		);
 		expect(page.hasMore).toBe(true);
-		// The soft-deleted customer is gone from the surface entirely.
 		expect(page.data.map((customer) => customer.id)).not.toContain(deletedId);
 
 		const grace = page.data[0];
@@ -308,11 +298,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		);
 	});
 
-	/**
-	 * Walk a list forward with `starting_after` until it runs out, then back
-	 * again with `ending_before`, one page at a time — the two steps a pager's
-	 * Next and Previous buttons send.
-	 */
 	const walk = async (
 		read: (
 			page: Partial<CustomerListQueryInput>,
@@ -344,7 +329,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 			lane.listCustomers(customerListQuerySchema.parse(page)),
 		);
 
-		// Seven live customers walked in pages of two: no gaps, no repeats.
 		expect(forward.flatMap(ids)).toEqual(newestFirst);
 		expect(forward.map((page) => page.hasMore)).toEqual([
 			true,
@@ -370,13 +354,11 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		);
 
 		expect(exact.data).toHaveLength(7);
-		// Seven live rows and a page of seven: nothing left over.
 		expect(exact.hasMore).toBe(false);
 		expect(short.data).toHaveLength(6);
 		expect(short.hasMore).toBe(true);
 	});
 
-	/** Every searched read, by the name the wire and the lane share. */
 	const search = (term: string, page: Partial<CustomerListQueryInput> = {}) =>
 		lane.listCustomers(
 			customerListQuerySchema.parse({ ...page, search: term }),
@@ -397,7 +379,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		const upper = await search("TERRY");
 		expect(upper.data).toEqual(lower.data);
 
-		// A surname the reader only half remembers.
 		expect(
 			(await search("tumbo")).data.map((customer) => customer.firstName),
 		).toEqual(["Ruth"]);
@@ -420,7 +401,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		]);
 		expect(bare.data).toEqual(dialled.data);
 
-		// A partial number.
 		expect(
 			(await search("70000000")).data.map((customer) => customer.firstName),
 		).toHaveLength(7);
@@ -509,7 +489,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		expect(detail.invoices[0]?.number).toMatch(/^INV-100[123]$/);
 		expect(detail.invoices[0]?.dueDate).toMatch(/Z$/);
 
-		// The whole payload is JSON-safe as-is: no Dates, no bigints.
 		expect(JSON.parse(JSON.stringify(detail))).toEqual(detail);
 	});
 
@@ -535,7 +514,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 			expect(failure.message).not.toMatch(/select/i);
 		}
 
-		// Cursors are the same shape, and are rejected before the read.
 		const badCursor = await rejection(() =>
 			lane.listCustomers({ startingAfter: "oops" }),
 		);
@@ -610,7 +588,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 			body: { code: "unknown_customer", message: expect.any(String) },
 		});
 
-		// Nothing beyond the lane's urls is claimed by the table.
 		expect(
 			matchDomainRoute(
 				routes,
@@ -630,7 +607,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 	it("defaults the page size to the contract's default", async () => {
 		const page = await lane.listCustomers(customerListQuerySchema.parse({}));
 		expect(CUSTOMERS_LIMIT_DEFAULT).toBeGreaterThan(newestFirst.length);
-		// Fewer rows than the default page: the SDK still says there is no more.
 		expect(page.data).toHaveLength(newestFirst.length);
 		expect(page.hasMore).toBe(false);
 	});
@@ -845,7 +821,6 @@ describe("domain lane write failures", () => {
 });
 
 describe("domain lane writes without an instance", () => {
-	/** A callable tree that answers plausibly and remembers every call. */
 	const recorder = () => {
 		const calls: Array<{ op: string; context: unknown }> = [];
 		const customer = {

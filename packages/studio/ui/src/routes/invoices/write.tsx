@@ -81,7 +81,6 @@ import type {
 	LineFormValues,
 } from "./write-form";
 
-/** Reading order of the boxes an invalid submit can land in. */
 const CREATE_ORDER: readonly string[] = ["customer", "daysUntilDue"];
 const EDIT_ORDER: readonly string[] = ["daysUntilDue"];
 const LINE_ORDER: readonly string[] = ["description", "quantity", "unitAmount"];
@@ -134,7 +133,6 @@ export const NumberField = ({
 	</Field>
 );
 
-/** The invoice's description; Cmd/Ctrl+Enter submits. */
 const DescriptionField = ({
 	value,
 	disabled,
@@ -167,7 +165,6 @@ const DescriptionField = ({
 	);
 };
 
-/** Collection method, and the days box only Send invoice uses. */
 const MethodFields = ({
 	values,
 	errors,
@@ -515,7 +512,6 @@ const lineFormFor = (line: InvoiceLine | null): LineForm => {
 	return { shown, values: shown };
 };
 
-/** Adds a line when `line` is null, edits it otherwise. */
 export const InvoiceLineSheet = ({
 	invoice,
 	line,

@@ -10,11 +10,8 @@ export type TermDebouncer = Pick<
 >;
 
 export type SearchTermActions = {
-	/** A keystroke: waits out a pause, except that an emptied box applies now. */
 	change: (next: string) => void;
-	/** Enter: applies whatever is still waiting now. */
 	submit: () => void;
-	/** The clear button: empties the box and applies that now. */
 	clear: () => void;
 };
 
@@ -45,7 +42,6 @@ export const searchTermActions = (
 	};
 };
 
-/** Base UI's `onInputValueChange` reasons that carry the reader's own input. */
 const READER_INPUT = {
 	"input-change": true,
 	"input-paste": true,
@@ -62,7 +58,6 @@ export const searchComboboxInput = (
 	else actions.clear();
 };
 
-/** `onApply` runs once per settled term; an `applied` changed elsewhere re-seeds the box and drops any pending term. */
 export const useSearchTerm = (
 	applied: string,
 	onApply: (term: string) => void,

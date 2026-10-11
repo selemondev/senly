@@ -37,7 +37,6 @@ import {
 import type { SqlExecutor, SqlStatement, SqlStatementResult } from "./executor";
 import { ExplainNotAPlanError, parseExplainJson } from "./explain";
 
-/** One statement of a console document, with its 1-based line range. */
 export type SplitStatement = {
 	sql: string;
 	startLine: number;
@@ -205,7 +204,6 @@ export const splitStatements = (sql: string): SplitStatement[] => {
 	return statements;
 };
 
-/** A bare word (upper-cased) or a single punctuation character. */
 type Token = { text: string; start: number; end: number };
 
 /** Skips whitespace and comments; a quoted run reports its opening character with `end` past the whole run, so no scan walks into it. */
@@ -262,10 +260,8 @@ const skipParens = (sql: string, at: number): number => {
 
 const READ_KEYWORDS = new Set(["SELECT", "TABLE", "VALUES"]);
 
-/** Words that may sit between `EXPLAIN` and the statement it explains. */
 const EXPLAIN_WORDS = new Set(["ANALYZE", "ANALYSE", "VERBOSE"]);
 
-/** Keywords that can open the statement a `WITH` list is attached to. */
 const MAIN_KEYWORDS = new Set([
 	"SELECT",
 	"TABLE",
@@ -277,16 +273,11 @@ const MAIN_KEYWORDS = new Set([
 	"WITH",
 ]);
 
-/** The four locking strengths `SELECT … FOR` can name. */
 const LOCKING_WORDS = new Set(["UPDATE", "SHARE", "NO", "KEY"]);
 
 /** Past this much nesting the classifier refuses rather than recurses. */
 const CLASSIFY_MAX_DEPTH = 8;
 
-/**
- * True when `SELECT … INTO` or a `FOR UPDATE`-style lock sits in this body, past the keyword a plain check sees.
- * Parenthesised groups are skipped, and the scan stops at the `)` that closes a CTE or set-operation branch.
- */
 const bodyWrites = (sql: string, at: number): boolean => {
 	let cursor = at;
 	for (;;) {
@@ -374,7 +365,6 @@ const classifyWith = (
 		let head = nextToken(sql, cursor);
 		if (head === null) return "write";
 		if (head.text === "(") {
-			// The CTE's column list.
 			cursor = skipParens(sql, head.start);
 			head = nextToken(sql, cursor);
 			if (head === null) return "write";
@@ -426,7 +416,6 @@ const classifyWith = (
 export const classifyStatement = (sql: string): StatementClass =>
 	classifyFrom(sql, 0, 0);
 
-/** The statement's first bare word, so a refusal can quote what it saw. */
 export const leadingKeyword = (sql: string): string =>
 	nextToken(sql, 0)?.text ?? "";
 
@@ -470,7 +459,6 @@ const targetName = (
 	}
 };
 
-/** Stops at the target name; the column list and everything after it leave the target alone. */
 const insertInfo = (sql: string, at: number): DmlInfo | null => {
 	const into = nextToken(sql, at);
 	if (into === null || into.text !== "INTO") return null;
@@ -478,7 +466,6 @@ const insertInfo = (sql: string, at: number): DmlInfo | null => {
 	return target === null ? null : { kind: "insert", tables: [target.name] };
 };
 
-/** `at` sits after the verb, on `ONLY` or the target. */
 const updateInfo = (sql: string, at: number): DmlInfo | null => {
 	const head = nextToken(sql, at);
 	if (head === null) return null;
@@ -511,7 +498,6 @@ const dmlInfoWith = (sql: string, at: number): DmlInfo | null => {
 		let head = nextToken(sql, cursor);
 		if (head === null) return null;
 		if (head.text === "(") {
-			// The CTE's column list.
 			cursor = skipParens(sql, head.start);
 			head = nextToken(sql, cursor);
 			if (head === null) return null;
@@ -565,7 +551,6 @@ const dmlInfoFrom = (sql: string, at: number): DmlInfo | null => {
 	return null;
 };
 
-/** Kind and targets of DML the console runs, or null for anything else (DDL, transaction control, locking reads, EXPLAIN of a write). */
 export const dmlInfo = (sql: string): DmlInfo | null => dmlInfoFrom(sql, 0);
 
 /** Each statement closes the cursor before the next declares it, so one name serves the whole run. */
@@ -584,7 +569,6 @@ const probeRow = (result: SqlStatementResult): Record<string, unknown> => {
 	);
 };
 
-/** The run's own backend, or null when the driver answered something else. */
 const backendPid = (row: Record<string, unknown>): number | null => {
 	const parsed = backendPidSchema.safeParse(row);
 	return parsed.success ? parsed.data.pid : null;
@@ -592,7 +576,6 @@ const backendPid = (row: Record<string, unknown>): number | null => {
 
 /** Spent across the whole document, because the connector serializes every statement's rows as one body. */
 type ByteLedger = {
-	/** Charge `cost`, or report that it does not fit and charge nothing. */
 	take(cost: number): boolean;
 };
 
@@ -836,7 +819,6 @@ const asRunError = (
 	at: StatementLocation,
 	total: number,
 	signal: AbortSignal,
-	/** The run budget that ran out, or null while it still had room. */
 	expired: number | null,
 ): StudioDatabaseError => {
 	if (signal.aborted) {
@@ -917,7 +899,6 @@ export type ConfirmationEntry = {
 	expiresAt: number;
 };
 
-/** Issued-but-unconsumed confirmations, keyed by token. */
 export type ConfirmationMap = Map<string, ConfirmationEntry>;
 
 /** Binds a single-use token to the whole document's hash, so reordering cannot reuse it, and to the served schema hash; expired entries are swept only here. */
@@ -993,7 +974,6 @@ export const runQuery = async (input: {
 	signal: AbortSignal;
 	/** Called synchronously once only `commit` is left, so `cancel` stops claiming a cancellation it cannot deliver. */
 	onUncancellable?: () => void;
-	/** The whole-run ceiling, clamped to the contract's. */
 	runTimeoutMs?: number | undefined;
 	/** Write confirmations bind to this hash, so a migration between preview and confirm is caught. */
 	schemaHashProvider?: () => string;
