@@ -5,11 +5,9 @@ export interface RedactionConfig {
 	redactEmails?: boolean;
 	redactValuePatterns?: boolean;
 	keys?: string[];
-	/** Maximum object traversal depth. Defaults to 32. */
 	maxDepth?: number;
 	/** Replaces the default E.164 and Kenyan MSISDN patterns, so other countries' formats can be masked. */
 	phonePatterns?: RegExp[];
-	/** Additional value patterns; matches are replaced with "[redacted]". */
 	patterns?: RegExp[];
 }
 

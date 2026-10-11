@@ -2,7 +2,6 @@ import type { WideEvent } from "evlog";
 
 import type { LogLevel } from "./fields.js";
 
-/** Head-sampling rates and tail-retention rules. Rates are percentages. */
 export interface SamplingConfig {
 	rates?: Partial<Record<LogLevel, number>>;
 	keep?: {
@@ -18,7 +17,6 @@ export interface SamplingConfig {
 const percentage = (value: number | undefined): number =>
 	Math.max(0, Math.min(100, value ?? 100));
 
-/** Returns true when an event bypasses sampling or passes its level rate. */
 export const shouldKeepLog = (
 	event: WideEvent,
 	sampling?: SamplingConfig,
