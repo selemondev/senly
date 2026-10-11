@@ -1,10 +1,8 @@
-// The Senly query layer is Postgres-only, so this harness only proves MySQL accepts the generated DDL.
-
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 
-import type { Connection, RowDataPacket } from "mysql2/promise";
-import { createConnection } from "mysql2/promise";
+import type { Connection, Pool, RowDataPacket } from "mysql2/promise";
+import { createConnection, createPool } from "mysql2/promise";
 
 export const MYSQL_IMAGE = "mysql:9.7";
 
@@ -44,6 +42,7 @@ export const expandMysqlStatements = (
 
 export interface MySQLHarness {
 	connection: Connection;
+	pool: Pool;
 	apply(statements: readonly string[]): Promise<void>;
 	teardown(): Promise<void>;
 }
@@ -131,10 +130,21 @@ export const createMySQLHarness = async (): Promise<MySQLHarness> => {
 			}
 		};
 
+		const pool = createPool({
+			host: "127.0.0.1",
+			port,
+			user: "root",
+			password,
+			database,
+			connectionLimit: 20,
+		});
+
 		return {
 			connection: readyConnection,
+			pool,
 			apply,
 			teardown: async () => {
+				await pool.end().catch(() => {});
 				await readyConnection.end().catch(() => {});
 				removeContainer();
 			},
