@@ -15,13 +15,10 @@ export interface TableVersionRename {
 }
 
 export interface TableVersionManifest {
-	/** Zero-padded ISO date, e.g. "2026-08-27". */
 	readonly version: string;
 	readonly changed?: readonly string[];
 	readonly added?: readonly string[];
-	/** No file: a tombstone. */
 	readonly removed?: readonly string[];
-	/** No file: resolution renames in place. */
 	readonly renamed?: readonly TableVersionRename[];
 }
 
@@ -33,7 +30,6 @@ export interface TableVersionLayer {
 
 export interface ResolvedTablesAtVersion {
 	readonly version: string;
-	/** The same shape `defineSchema({ tables })` accepts. */
 	readonly tables: Record<string, TableBuilder | TableIR>;
 	readonly sourceVersionByTableName: Record<string, string>;
 }

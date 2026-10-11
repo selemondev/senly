@@ -13,7 +13,6 @@ import {
 /** Empty on purpose: configuration comes from environment variables so instances match across machines. */
 export type CloudflarePluginOptions = Record<string, never>;
 
-/** Status is per instance, read through the `tunnel/status` endpoint. */
 export type CloudflarePlugin = ReturnType<typeof cloudflare>;
 
 /** Dev-only Cloudflare tunnel that gives callbacks a public URL; a no-op in production, where callbacks use `ENV.SENLY_URL`. */

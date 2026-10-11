@@ -9,7 +9,6 @@ import { compileSenlySchemaAtVersion } from "@/core/schema-registry";
 import type { RegisteredSchemaVersion } from "./registry";
 import { SCHEMA_VERSION_REGISTRY } from "./registry";
 
-/** version → sha256 of its resolved, canonically-serialized schema. */
 export type SchemaVersionLock = Record<string, string>;
 
 export const SCHEMA_VERSION_LOCK_PATH = join(
@@ -17,7 +16,6 @@ export const SCHEMA_VERSION_LOCK_PATH = join(
 	"schema-version-lock.json",
 );
 
-/** Deterministic serialization: object keys sorted recursively, arrays preserved. */
 const canonicalize = (value: unknown): unknown => {
 	if (Array.isArray(value)) {
 		return value.map(canonicalize);
@@ -55,7 +53,6 @@ export const computeSchemaVersionLock = (): SchemaVersionLock => {
 	return lock;
 };
 
-/** Null when the lock file does not exist yet. */
 export const readSchemaVersionLock = (): SchemaVersionLock | null => {
 	try {
 		return JSON.parse(readFileSync(SCHEMA_VERSION_LOCK_PATH, "utf8"));

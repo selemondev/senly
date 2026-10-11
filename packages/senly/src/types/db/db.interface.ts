@@ -36,9 +36,7 @@ export type DBFieldType =
 
 export type DBAdapterSchemaCreation = {
 	code: string;
-	/** File path with name and extension; relative paths resolve from the project's working directory. */
 	path: string;
-	/** Append when the file exists; ignored when `overwrite` is true. */
 	append?: boolean | undefined;
 	overwrite?: boolean | undefined;
 };
@@ -114,9 +112,7 @@ export type AdapterFactoryCustomizeAdapterCreator = (config: {
 	schema: SenlyDBSchema;
 	getModelName: (model: string) => string;
 	getFieldName: ({ model, field }: { model: string; field: string }) => string;
-	/** Maps a possibly customized `modelName` back to the schema's model key. */
 	getDefaultModelName: (model: string) => string;
-	/** Maps a possibly customized `fieldName` back to the schema's field key. */
 	getDefaultFieldName: ({
 		model,
 		field,
@@ -124,7 +120,6 @@ export type AdapterFactoryCustomizeAdapterCreator = (config: {
 		model: string;
 		field: string;
 	}) => string;
-	/** Field attributes for a model and field; default and custom names are both accepted. */
 	getFieldAttributes: ({
 		model,
 		field,
@@ -166,13 +161,10 @@ export type AdapterFactoryCustomizeAdapterCreator = (config: {
 }) => CustomAdapter;
 
 export type DBFieldAttributeConfig = {
-	/** Whether the field is required on a new record. @default true */
 	required?: boolean | undefined;
 
-	/** Whether the value is returned in response bodies. @default true */
 	returned?: boolean | undefined;
 
-	/** Whether a value can be provided when creating a record. @default true */
 	input?: boolean | undefined;
 
 	/** Default applied by the app on create; it is not a database-level default. */
@@ -181,7 +173,6 @@ export type DBFieldAttributeConfig = {
 	/** Value set on update; creates a database-level onUpdate trigger on supported adapters. */
 	onUpdate?: (() => DBPrimitive) | undefined;
 
-	/** Transforms the value on its way into (`input`) and out of (`output`) storage. */
 	transform?:
 		| {
 				input?: (value: DBPrimitive) => Awaitable<DBPrimitive>;
@@ -193,7 +184,6 @@ export type DBFieldAttributeConfig = {
 		| {
 				model: string;
 				field: string;
-				/** Action when the referenced row is deleted. @default "cascade" */
 				onDelete?:
 					| "no action"
 					| "restrict"
@@ -203,12 +193,10 @@ export type DBFieldAttributeConfig = {
 		  }
 		| undefined;
 
-	/** @default false */
 	unique?: boolean;
 
 	bigint?: boolean | undefined;
 
-	/** Standard Schema v1 validators: `input` checks raw input before coercion, `output` the value before it is returned or stored. */
 	validator?: {
 		input?: StandardSchemaV1;
 		output?: StandardSchemaV1;
@@ -219,7 +207,6 @@ export type DBFieldAttributeConfig = {
 	/** Makes a `text` field sortable by storing it as varchar. */
 	sortable?: boolean | undefined;
 
-	/** @default false */
 	index?: boolean | undefined;
 };
 
@@ -243,7 +230,6 @@ export type SenlyDBSchema = Record<
 
 		fields: Record<string, DBFieldAttribute>;
 
-		/** @default false */
 		disableMigrations?: boolean | undefined;
 		order?: number | undefined;
 

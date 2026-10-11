@@ -227,7 +227,6 @@ describe.skipIf(skip !== null)("meter events (real PostgreSQL)", () => {
 		await expect(storedEventCount(body.idempotency_key)).resolves.toBe(1);
 	});
 
-	// A meter whose filter skips the event never reads its property.
 	test("only meters whose filter matches the event check its property", async () => {
 		const eventName = `api.call.${randomUUID()}`;
 		await seedMeter(eventName, true, { kind: "storage" });

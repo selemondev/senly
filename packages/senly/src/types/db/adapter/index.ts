@@ -5,7 +5,6 @@ import type { AdapterFactoryConfig } from "../adapter-factory.interface";
 import type { CustomAdapter, DBAdapterSchemaCreation } from "../db.interface";
 
 export type Where = {
-	/** @default eq */
 	operator?:
 		| (
 				| "eq"
@@ -24,7 +23,6 @@ export type Where = {
 		| undefined;
 	value: string | number | boolean | string[] | number[] | Date | null;
 	field: string;
-	/** @default AND */
 	connector?: ("AND" | "OR") | undefined;
 };
 
@@ -95,7 +93,6 @@ export type DBAdapter<Options extends SenlyOptions = SenlyOptions> = {
 		groupBy: string;
 	}) => Promise<Array<{ key: string | number; count: number }>>;
 
-	/** `SUM(field)` per `groupBy` value; a group whose values are all null sums to 0. */
 	sumBy: <M extends ModelName>(data: {
 		model: M;
 		where?: Where[];

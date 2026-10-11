@@ -44,7 +44,7 @@ describe("Daraja callback IP allowlist (STK + C2B route guard)", () => {
 			return ip !== null && isAllowedDarajaCallbackIp(ip);
 		};
 		expect(settle("196.201.214.200")).toBe(true);
-		expect(settle("203.0.113.7")).toBe(false); // attacker-controlled host
+		expect(settle("203.0.113.7")).toBe(false);
 	});
 
 	it("treats an absent source IP as unresolved (route → SOURCE_IP_MISSING 403)", () => {

@@ -66,7 +66,6 @@ type UserInputContext = Partial<
 		EndpointContext<string, EndpointOptions>
 >;
 
-/** Wraps endpoints with context injection, ApiError handling, response formatting and per-call request state. */
 export const toPaymentEndpoints = <E extends EndpointTree>(
 	endpoints: E,
 	ctx: PaymentContext | Promise<PaymentContext>,

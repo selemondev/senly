@@ -65,7 +65,6 @@ export class CloudflareApiError extends SenlyPluginError {
 export type CloudflareClientOptions = {
 	accountId: string;
 	apiToken: string;
-	/** Injectable for tests; defaults to global `fetch`. */
 	fetch?: FetchLike;
 };
 
