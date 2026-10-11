@@ -73,6 +73,10 @@ import {
 import type { NormalizedTransactionState } from "@/core/payments/provider-registry";
 import { ProviderCapability, paymentRegistry } from "@/core/payments/registry";
 import { sweepIntent } from "@/core/payments/status-sweeper";
+import {
+	resolveReversalTransactionId,
+	stkReceiptNumber,
+} from "@/core/payments/stk-receipt";
 import { dispatchPluginLifecycleHook } from "@/core/plugins/runtime";
 import {
 	getCallbackTokenSecret,
@@ -134,6 +138,7 @@ import {
 	enqueueInvoiceAutoCharge,
 	enqueueInvoiceFinalize,
 	enqueuePaymentCallback,
+	enqueueRefundInitiation,
 	enqueueSubscriptionDunning,
 	enqueueSubscriptionResume,
 	scheduleNextDunningAttempt,
@@ -143,6 +148,10 @@ import {
 
 // STK query only bridges the wait for the callback, so keep the window tight.
 const STK_STATUS_RETRY_DELAYS_MS = [30_000, 60_000, 120_000] as const;
+
+const STK_RECEIPT_RETRY_DELAY_MS = 15 * 60_000;
+// Pull Transactions only reaches 48 hours back, so a receipt not recorded by then never will be.
+const STK_RECEIPT_LOOKUP_WINDOW_SECONDS = 48 * 60 * 60;
 
 const TERMINAL_DARAJA_QUERY_RESULT_CODES = new Set([
 	"1",
@@ -714,6 +723,22 @@ export const handlePaymentCallbackDurable = async (
 			);
 			if (currentPaymentIntent?.status !== PaymentIntentStatus.SUCCEEDED) {
 				return;
+			}
+			if (
+				data.provider_receipt_number &&
+				!stkReceiptNumber(currentPaymentIntent) &&
+				currentPaymentIntent.provider_transaction_id ===
+					data.provider_transaction_id
+			) {
+				await internalAdapter.updatePaymentIntent(data.payment_intent_id, {
+					provider_metadata: {
+						...(currentPaymentIntent.provider_metadata as Record<
+							string,
+							unknown
+						>),
+						provider_receipt_number: data.provider_receipt_number,
+					},
+				});
 			}
 			await resumeAutomaticRefund(
 				context,
@@ -1670,18 +1695,7 @@ export const handleRefundInitiation = async (
 	const paymentIntent = await internalAdapter.findPaymentIntentById(
 		refund.payment_intent_id,
 	);
-	const providerMetadata = paymentIntent?.provider_metadata;
-	const receiptNumber =
-		providerMetadata &&
-		typeof providerMetadata === "object" &&
-		"provider_receipt_number" in providerMetadata &&
-		typeof providerMetadata.provider_receipt_number === "string"
-			? providerMetadata.provider_receipt_number
-			: null;
-	const providerTransactionId =
-		receiptNumber || paymentIntent?.provider_transaction_id || null;
-
-	if (!paymentIntent || !providerTransactionId) {
+	if (!paymentIntent?.provider_transaction_id) {
 		await markRefundInitiationFailed(
 			context,
 			internalAdapter,
@@ -1723,6 +1737,53 @@ export const handleRefundInitiation = async (
 		return;
 	}
 
+	const providerTransactionId = await resolveReversalTransactionId(
+		internalAdapter,
+		adapter,
+		paymentIntent,
+	);
+	if (!providerTransactionId) {
+		const receiptDeadline =
+			(paymentIntent.completed_at ?? paymentIntent.created_at) +
+			STK_RECEIPT_LOOKUP_WINDOW_SECONDS;
+		if (getCurrentUnixTimestamp() >= receiptDeadline) {
+			await markRefundInitiationFailed(
+				context,
+				internalAdapter,
+				adapter,
+				apiVersion,
+				refund,
+				"The M-PESA receipt for this payment was not found within 48 hours, so it cannot be reversed automatically.",
+			);
+			return;
+		}
+		if (!context.internalQueues) {
+			throw new Error(
+				`Payment queues are not configured; refund ${refund.id} cannot wait for its M-PESA receipt`,
+			);
+		}
+		const refundMetadata = refund.provider_metadata as Record<
+			string,
+			unknown
+		> | null;
+		const lookupAttempt =
+			(typeof refundMetadata?.receipt_lookup_attempts === "number"
+				? refundMetadata.receipt_lookup_attempts
+				: 0) + 1;
+		await internalAdapter.updateRefund(refund.id, {
+			provider_metadata: {
+				...refundMetadata,
+				awaiting_receipt: true,
+				receipt_lookup_attempts: lookupAttempt,
+			},
+		});
+		await enqueueRefundInitiation(context.internalQueues, data, {
+			delay: STK_RECEIPT_RETRY_DELAY_MS,
+			jobId: `refund-init-${refund.id}:receipt:${lookupAttempt}`,
+		});
+		return;
+	}
+
 	try {
 		const provider = paymentRegistry.assertSupports(
 			refund.provider,
@@ -1757,6 +1818,7 @@ export const handleRefundInitiation = async (
 				: {}),
 			provider_metadata: {
 				...(refund.provider_metadata as Record<string, unknown>),
+				awaiting_receipt: undefined,
 				originator_conversation_id: ack.originatorConversationId,
 				conversation_id: ack.conversationId,
 				reversal_ack: ack.raw,
