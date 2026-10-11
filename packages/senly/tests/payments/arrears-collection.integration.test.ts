@@ -92,6 +92,7 @@ describe(
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 5,
 			});
+			await setBalance(sendInvoice.number, 10_000);
 			const finalizedSend = await kit.internalAdapter.finalizeInvoice(
 				sendInvoice.id,
 			);
@@ -115,6 +116,7 @@ describe(
 				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
 				days_until_due: 5,
 			});
+			await setBalance(autoInvoice.number, 10_000);
 			const finalizedAuto = await kit.internalAdapter.finalizeInvoice(
 				autoInvoice.id,
 			);
@@ -253,7 +255,7 @@ describe(
 			const paid = await kit.internalAdapter.payInvoiceIfCurrent(
 				invoice.id,
 				[InvoiceStatus.OPEN],
-				{ paid_at: Math.floor(Date.now() / 1000) },
+				{ amount_paid: intent.amount, paid_at: Math.floor(Date.now() / 1000) },
 			);
 			assert.ok(paid, "OPEN invoice must settle");
 			assert.equal(paid.status, InvoiceStatus.PAID);
@@ -369,6 +371,7 @@ describe(
 				customer_id: customer.id,
 				collection_method: CollectionMethod.SEND_INVOICE,
 			});
+			await setBalance(open.number, 10_000);
 			await kit.internalAdapter.finalizeInvoice(open.id);
 			const marked = await kit.internalAdapter.markUncollectible(open.id);
 			assert.ok(marked, "OPEN invoice must transition");
@@ -486,6 +489,7 @@ describe(
 				customer_id: customer.id,
 				collection_method: CollectionMethod.SEND_INVOICE,
 			});
+			await setBalance(invoice.number, 10_000);
 			await kit.internalAdapter.finalizeInvoice(invoice.id); // mints token, -> OPEN
 			// Put it exactly at its due date so planDunningAction selects "due".
 			await kit.pool.query(

@@ -1,6 +1,6 @@
 /* Generated from Senly schema version 2026-08-27. DO NOT EDIT. */
 /* eslint-disable */
-/* source-hash benefit_grants: sha256:060fb1c5d6519d35 */
+/* source-hash benefit_grants: sha256:1f411cbd26e66f19 */
 
 import { sql } from "drizzle-orm";
 import {
@@ -90,8 +90,8 @@ export const benefitGrantSchema: any = pgTable(
 		uniqueIndex("benefit_grants_subscription_scoped_idx")
 			.on(table.benefitId, table.customerId, table.subscriptionId)
 			.where(sql.raw('"subscription_id" IS NOT NULL')),
-		uniqueIndex("benefit_grants_customer_scoped_idx")
-			.on(table.benefitId, table.customerId)
+		uniqueIndex("benefit_grants_payment_scoped_idx")
+			.on(table.benefitId, table.customerId, table.paymentIntentId)
 			.where(sql.raw('"subscription_id" IS NULL')),
 		check(
 			"benefit_grants_granted_at_check",

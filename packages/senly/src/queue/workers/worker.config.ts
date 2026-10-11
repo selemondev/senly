@@ -56,12 +56,12 @@ import {
 } from "../constant";
 import {
 	enqueueInvoiceFinalize,
-	enqueueSubscriptionDunning,
 	enqueueSubscriptionRenewal,
 	enqueueSubscriptionTrialEnd,
 	enqueueWebhookDelivery,
 } from "../queues/jobs";
 import {
+	enqueueDueSubscriptionDunning,
 	enqueueDueSubscriptionResumes,
 	enqueueProviderPaymentResult,
 	handleBenefitFulfillmentSweep,
@@ -120,9 +120,6 @@ const REFUND_STATUS_SWEEP_STALE_MS = 30 * 60_000;
 
 /** Well above the 10s fetch timeout so a live delivery is never reclaimed. */
 const STALE_PROCESSING_WEBHOOK_MS = 10 * 60_000;
-
-/** Matches scheduleNextDunningAttempt's 1/3/5/7-day schedule; the last attempt moves the subscription to UNPAID. */
-const DUNNING_MAX_ATTEMPTS = 4;
 
 export const getQueueName = (id: keyof typeof QUEUE_IDS, prefix?: string) =>
 	prefix ? `${prefix}-${QUEUE_IDS[id]}` : QUEUE_IDS[id];
@@ -241,25 +238,12 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						queues,
 						SCHEDULED_CHECK_BATCH_LIMIT,
 					);
-				case "dunning_check": {
-					// Re-drives dunning chains lost to a crash; the sub-dun-<id>:<attempt> jobId dedupes against a live chain.
-					const candidates =
-						await internalAdapter.findSubscriptionsDueForDunning(
-							SCHEDULED_CHECK_BATCH_LIMIT,
-						);
-					for (const candidate of candidates) {
-						await enqueueSubscriptionDunning(queues, {
-							subscription_id: candidate.subscription_id,
-							invoice_id: candidate.invoice_id,
-							attempt: Math.min(
-								candidate.attempt_count + 1,
-								DUNNING_MAX_ATTEMPTS,
-							),
-							max_attempts: DUNNING_MAX_ATTEMPTS,
-						});
-					}
-					return { due: candidates.length, enqueued: candidates.length };
-				}
+				case "dunning_check":
+					return enqueueDueSubscriptionDunning(
+						internalAdapter,
+						queues,
+						SCHEDULED_CHECK_BATCH_LIMIT,
+					);
 				case "benefit_fulfillment_sweep":
 					return handleBenefitFulfillmentSweep(
 						deps.context,
