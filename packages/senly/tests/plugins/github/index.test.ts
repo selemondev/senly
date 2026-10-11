@@ -104,6 +104,12 @@ const buildCtx = (adapterOverrides: Record<string, unknown> = {}): CtxParts => {
 			events.push(input);
 			return { id: "evt_github_0001", ...input };
 		},
+		findBenefitGrantById: async (id: string) => ({
+			id,
+			benefit_id: BENEFIT_ID,
+			customer_id: CUSTOMER_ID,
+			status: "GRANTED",
+		}),
 		...adapterOverrides,
 	} as unknown as SenlyPluginContext["internalAdapter"];
 
@@ -157,7 +163,12 @@ describe("github oauthCallback", () => {
 			],
 			findBenefitGrantById: async (id: string) =>
 				id === GRANT_ID
-					? { id: GRANT_ID, benefit_id: BENEFIT_ID, customer_id: CUSTOMER_ID }
+					? {
+							id: GRANT_ID,
+							benefit_id: BENEFIT_ID,
+							customer_id: CUSTOMER_ID,
+							status: "GRANTED",
+						}
 					: null,
 		});
 
@@ -212,6 +223,53 @@ describe("github oauthCallback", () => {
 			benefitId: BENEFIT_ID,
 			customerId: CUSTOMER_ID,
 		});
+	});
+
+	it("does not re-enqueue delivery for a fulfillment whose grant was revoked", async () => {
+		const { client } = makeFakeClient();
+		const { ctx, enqueued, upserts } = buildCtx({
+			findBenefitFulfillmentsByCustomer: async () => [
+				{
+					id: FULFILLMENT_ID,
+					benefit_grant_id: GRANT_ID,
+					provider: "GITHUB_REPOSITORY",
+					status: "PENDING",
+				},
+			],
+			findBenefitGrantById: async (id: string) => ({
+				id,
+				benefit_id: BENEFIT_ID,
+				customer_id: CUSTOMER_ID,
+				status: "REVOKED",
+			}),
+		});
+
+		const plugin = github({
+			clientId: "client-123",
+			clientSecret: "secret-abc",
+			token: "merchant-token",
+			client,
+		});
+		const portalToken = signBenefitPortalToken(CUSTOMER_ID, SECRET);
+		const state = signOAuthState(
+			{
+				portalToken,
+				provider: "GITHUB_REPOSITORY",
+				nowSeconds: Math.floor(Date.now() / 1000),
+			},
+			SECRET,
+		);
+		const endpointTree = plugin.endpoints?.(ctx);
+		if (!endpointTree) throw new Error("missing GitHub endpoints");
+		const res = (await endpointTree.oauthCallback({
+			query: { code: "auth-code", state },
+			context: { options: { version: "2026-08-27" } },
+			asResponse: true,
+		})) as Response;
+
+		expect(res.status).toBe(302);
+		expect(upserts).toHaveLength(1);
+		expect(enqueued.filter((j) => j.name === "deliver")).toHaveLength(0);
 	});
 
 	it("rejects a tampered/forged state with 400 and never upserts", async () => {
@@ -273,6 +331,60 @@ describe("github oauthCallback", () => {
 });
 
 describe("github deliver job", () => {
+	it("removes terminal jobs so a re-grant's stable jobId is not deduped away", () => {
+		const plugin = github({ clientId: "c", clientSecret: "s", token: "t" });
+		const deliver = plugin.jobs?.().deliver;
+		expect(deliver?.options?.removeOnComplete).toBe(true);
+		expect(deliver?.options?.removeOnFail).toBe(true);
+	});
+
+	it("never invites the collaborator when the grant was revoked", async () => {
+		const { client, calls } = makeFakeClient();
+		const { ctx, updates, events } = buildCtx({
+			findBenefitById: async () =>
+				githubBenefit({ owner: "acme", repository: "widgets" }),
+			findBenefitFulfillmentByGrantAndProvider: async () => ({
+				id: FULFILLMENT_ID,
+				benefit_grant_id: GRANT_ID,
+				provider: "GITHUB_REPOSITORY",
+				status: "PENDING",
+				attempts: 0,
+			}),
+			findBenefitGrantById: async (id: string) => ({
+				id,
+				benefit_id: BENEFIT_ID,
+				customer_id: CUSTOMER_ID,
+				status: "REVOKED",
+			}),
+			findBenefitOauthLink: async () => ({
+				id: "bol_0001",
+				customer_id: CUSTOMER_ID,
+				provider: "GITHUB_REPOSITORY",
+				external_id: String(GITHUB_USER_ID),
+				external_username: GITHUB_LOGIN,
+			}),
+		});
+
+		const plugin = github({
+			clientId: "c",
+			clientSecret: "s",
+			token: "merchant-token",
+			client,
+		});
+		await plugin.jobs?.().deliver.handler(
+			{
+				benefitGrantId: GRANT_ID,
+				benefitId: BENEFIT_ID,
+				customerId: CUSTOMER_ID,
+			},
+			ctx,
+		);
+
+		expect(calls.addCollaborator).toHaveLength(0);
+		expect(updates.find((u) => u.patch.status === "DELIVERED")).toBeUndefined();
+		expect(events).toHaveLength(0);
+	});
+
 	it("invites the collaborator and marks the fulfillment DELIVERED", async () => {
 		const { client, calls } = makeFakeClient();
 		const sealedAccess = (
