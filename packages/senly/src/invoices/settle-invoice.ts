@@ -4,6 +4,7 @@ import {
 	AuditActor,
 	EventsEnum,
 	InvoiceStatus,
+	PaymentIntentStatus,
 	RefundReason,
 	RefundStatus,
 } from "@senly/shared";
@@ -12,9 +13,12 @@ import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
+import { runWithTransaction } from "@/core/context";
 import { stripPrefix } from "@/core/db/utils";
+import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { enqueueRefundInitiation } from "@/core/queue/queues/jobs";
 import type {
+	CheckoutSessionResponse,
 	EventResponse,
 	InvoiceResponse,
 	PaymentIntentResponse,
@@ -26,6 +30,7 @@ import {
 	type SubscriptionStatusChange,
 } from "@/core/subscriptions/dunning";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
+import type { DBAdapter } from "@/core/types/db/adapter";
 import { getCurrentUnixTimestamp } from "@/core/utils/time";
 
 const SETTLEABLE_INVOICE_STATUSES = [
@@ -134,23 +139,45 @@ export const applySucceededPaymentToInvoice = async (
 		return null;
 	}
 
+	const { refund, event } = await createAutomaticRefund(
+		internalAdapter,
+		paymentIntent,
+		{
+			...options,
+			reason: paidByAnotherPayment
+				? RefundReason.DUPLICATE
+				: RefundReason.OTHER,
+			description: paidByAnotherPayment
+				? `Automatic refund: invoice ${invoice.number} was already paid by another payment`
+				: `Automatic refund: invoice ${invoice.number} was void when this payment succeeded`,
+			metadata: { invoice_id: invoice.id, invoice_status: invoice.status },
+		},
+	);
+	return { kind: "refunded", invoice, refund, event };
+};
+
+export const createAutomaticRefund = async (
+	internalAdapter: InternalAdapter,
+	paymentIntent: PaymentIntentResponse,
+	options: {
+		apiVersion: string;
+		requestId: string;
+		reason: RefundReason;
+		description: string;
+		metadata: Record<string, string>;
+	},
+): Promise<{ refund: RefundResponse; event: EventResponse }> => {
 	const created = await internalAdapter.createRefund({
 		payment_intent_id: paymentIntent.id,
 		customer_id: paymentIntent.customer_id,
 		amount: paymentIntent.amount,
 		currency: paymentIntent.currency,
-		reason: paidByAnotherPayment ? RefundReason.DUPLICATE : RefundReason.OTHER,
+		reason: options.reason,
 		// SAFETY: the intent's provider is a registered provider; the refunds route narrows it the same way.
 		provider: paymentIntent.provider as Providers,
-		description: paidByAnotherPayment
-			? `Automatic refund: invoice ${invoice.number} was already paid by another payment`
-			: `Automatic refund: invoice ${invoice.number} was void when this payment succeeded`,
+		description: options.description,
 		idempotency_key: automaticRefundIdempotencyKey(paymentIntent.id),
-		metadata: {
-			automatic_refund: true,
-			invoice_id: invoice.id,
-			invoice_status: invoice.status,
-		},
+		metadata: { automatic_refund: true, ...options.metadata },
 	});
 	const refund = await internalAdapter.updateRefundStatusIfCurrent(
 		created.id,
@@ -181,7 +208,7 @@ export const applySucceededPaymentToInvoice = async (
 		api_version: options.apiVersion,
 		metadata: { request_id: options.requestId },
 	});
-	return { kind: "refunded", invoice, refund, event };
+	return { refund, event };
 };
 
 const queueAutomaticRefund = async (
@@ -233,11 +260,23 @@ export const runInvoicePaymentEffects = async (
 		return;
 	}
 
-	await queueAutomaticRefund(context, outcome.refund, providerAccountId);
+	await runAutomaticRefundEffects(context, outcome, providerAccountId, {
+		invoice_id: outcome.invoice.id,
+		invoice_status: outcome.invoice.status,
+	});
+};
+
+const runAutomaticRefundEffects = async (
+	context: PaymentContext,
+	created: { refund: RefundResponse; event: EventResponse },
+	providerAccountId: string,
+	details: Record<string, string>,
+) => {
+	await queueAutomaticRefund(context, created.refund, providerAccountId);
 	await runPostCommitEffects(
 		{ context },
 		{
-			event: outcome.event,
+			event: created.event,
 			scope: "refund.created.automatic",
 			task: async () => {
 				emitEvent(context, {
@@ -245,19 +284,55 @@ export const runInvoicePaymentEffects = async (
 					data: buildEventData({
 						domain: "refund",
 						action: "created",
-						resource: outcome.refund,
-						apiEvent: getApiEventMeta(outcome.event),
-						related: { paymentIntentId: outcome.refund.payment_intent_id },
-						details: {
-							automatic: true,
-							invoice_id: outcome.invoice.id,
-							invoice_status: outcome.invoice.status,
-						},
+						resource: created.refund,
+						apiEvent: getApiEventMeta(created.event),
+						related: { paymentIntentId: created.refund.payment_intent_id },
+						details: { automatic: true, ...details },
 					}),
 				});
 			},
 		},
 	);
+};
+
+export const refundPaymentForExpiredCheckoutSession = async (
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	session: CheckoutSessionResponse,
+	options: { apiVersion: string; requestId: string; providerAccountId: string },
+) => {
+	if (!session.payment_intent_id) return;
+	const paymentIntent = await internalAdapter.findPaymentIntentById(
+		stripPrefix(session.payment_intent_id),
+	);
+	if (paymentIntent?.status !== PaymentIntentStatus.SUCCEEDED) return;
+	const existing = await internalAdapter.findRefundByIdempotencyKey(
+		automaticRefundIdempotencyKey(paymentIntent.id),
+	);
+	if (existing) return;
+
+	let created: { refund: RefundResponse; event: EventResponse };
+	try {
+		created = await runWithTransaction(adapter, () =>
+			createAutomaticRefund(internalAdapter, paymentIntent, {
+				apiVersion: options.apiVersion,
+				requestId: options.requestId,
+				reason: RefundReason.OTHER,
+				description: `Automatic refund: checkout session ${session.id} had expired when this payment succeeded`,
+				metadata: {
+					checkout_session_id: session.id,
+					checkout_session_status: session.status,
+				},
+			}),
+		);
+	} catch (error) {
+		if (isUniqueConstraintViolation(error)) return;
+		throw error;
+	}
+	await runAutomaticRefundEffects(context, created, options.providerAccountId, {
+		checkout_session_id: session.id,
+	});
 };
 
 export const resumeAutomaticRefund = async (

@@ -84,6 +84,7 @@ export type PaymentJobData =
 	| { type: "refund_status_sweep" }
 	| { type: "pull_recovery_sweep" }
 	| { type: "ledger_conservation_check" }
+	| { type: "checkout_session_expiry_sweep" }
 	| { type: "refund_initiation"; data: RefundInitiationJobData }
 	| { type: "refund_result"; data: RefundResultJobData };
 
