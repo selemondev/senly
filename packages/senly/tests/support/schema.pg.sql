@@ -480,7 +480,7 @@ create index "usage_events_name_timestamp_idx" on "usage_events" ("name", "times
 
 create index "usage_events_customer_id_idx" on "usage_events" ("customer_id");
 
-create unique index "usage_events_customer_idempotency_key_idx" on "usage_events" ("external_customer_id", "idempotency_key") where "idempotency_key" is not null;
+create unique index "usage_events_customer_idempotency_key_idx" on "usage_events" ("customer_id", "name", "idempotency_key") where "idempotency_key" is not null;
 
 create table "invoices" (
   "id" uuid not null primary key,

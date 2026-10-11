@@ -24,6 +24,7 @@ export interface DrizzleQueryBuilder extends PromiseLike<DrizzleRow[]> {
 	values(values: DrizzleRow): DrizzleQueryBuilder;
 	set(values: DrizzleRow): DrizzleQueryBuilder;
 	returning(): DrizzleQueryBuilder;
+	for(strength: "share"): DrizzleQueryBuilder;
 	execute(): Promise<DrizzleRow[]>;
 }
 

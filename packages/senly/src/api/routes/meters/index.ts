@@ -210,7 +210,7 @@ export const createMeterEvent = (r: RateLimiters) =>
 					tags: ["Meters"],
 					description:
 						"Record an idempotent meter event. The idempotency key is scoped to the " +
-						"external customer. An event dated before the open billing period of a " +
+						"customer and event name, so one request id can record several event names. An event dated before the open billing period of a " +
 						"subscription that bills it is refused (400 TIMESTAMP_IN_INVOICED_PERIOD).",
 					responses: responses("Meter event recorded", "201"),
 				}),
