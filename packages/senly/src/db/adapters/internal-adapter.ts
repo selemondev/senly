@@ -2429,10 +2429,15 @@ export const createInternalAdapter = (
 		throw new Error("Could not allocate a free invoice number");
 	};
 
-	const lockSubscription = async (subscriptionId: string): Promise<void> => {
-		await update("subscriptions", [{ field: "id", value: subscriptionId }], {
-			updated_at: new Date(),
-		});
+	const lockSubscription = async (
+		subscriptionId: string,
+	): Promise<SubscriptionStatus | null> => {
+		const subscription = await update(
+			"subscriptions",
+			[{ field: "id", value: subscriptionId }],
+			{ updated_at: new Date() },
+		);
+		return (subscription?.status as SubscriptionStatus | undefined) ?? null;
 	};
 
 	// Bumping the invoice row takes its lock, so line writes and finalize serialize and totals are summed from stable lines.
@@ -5199,14 +5204,7 @@ export const createInternalAdapter = (
 			});
 		},
 
-		lockSubscription: async (subscriptionId) => {
-			const subscription = await update(
-				"subscriptions",
-				[{ field: "id", value: subscriptionId }],
-				{ updated_at: new Date() },
-			);
-			return (subscription?.status as SubscriptionStatus | undefined) ?? null;
-		},
+		lockSubscription,
 
 		findSubscriptionById: async (subscriptionId) => {
 			const subscription = await findOne("subscriptions", [
