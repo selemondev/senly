@@ -140,15 +140,11 @@ const findOrCreatePendingGrant = async (
 	input: GrantPurchaseInput,
 ): Promise<BenefitGrantResponse | null> => {
 	const subscriptionId = input.subscriptionId ?? null;
-	const paymentScope =
-		benefit.type === BenefitType.CREDITS && subscriptionId === null
-			? (input.paymentIntentId ?? null)
-			: undefined;
 	const existing = await ctx.internalAdapter.findBenefitGrantByScope(
 		benefit.id,
 		input.customerId,
 		subscriptionId,
-		paymentScope,
+		input.paymentIntentId ?? null,
 	);
 
 	if (existing) {
@@ -170,7 +166,7 @@ const findOrCreatePendingGrant = async (
 				benefit.id,
 				input.customerId,
 				subscriptionId,
-				paymentScope,
+				input.paymentIntentId ?? null,
 			);
 			if (raced) {
 				return raced.status === BenefitGrantStatus.GRANTED

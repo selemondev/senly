@@ -7,6 +7,7 @@ import {
 	Price,
 } from "@senly/shared";
 
+import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 
 import type { AgentLineItemSnapshot } from "../schemas";
@@ -22,6 +23,7 @@ export const buildAgentQuoteSnapshot = async (
 	lineItems: AgentLineItemSnapshot[];
 }> => {
 	const snapshots: AgentLineItemSnapshot[] = [];
+	const { findOne } = getAdapterOperations(context.adapter);
 
 	for (const lineItem of lineItems) {
 		const price = await context.internalAdapter.findPriceById(
@@ -42,9 +44,10 @@ export const buildAgentQuoteSnapshot = async (
 			);
 		}
 
-		const product = await context.internalAdapter.findProductById(
-			price.product_id,
-		);
+		const product = await findOne("products", [
+			{ field: "id", value: stripPrefix(price.product_id) },
+			{ field: "deleted", value: false },
+		]);
 		if (!product) {
 			throw new ApiError(
 				`Product ${price.product_id} not found`,
@@ -69,13 +72,15 @@ export const buildAgentQuoteSnapshot = async (
 			);
 		}
 
+		const amount = price.unit_amount * lineItem.quantity;
 		snapshots.push({
 			price_id: stripPrefix(price.id),
 			product_id: stripPrefix(product.id),
 			quantity: lineItem.quantity,
 			currency: price.currency as Currency,
 			unit_amount: price.unit_amount,
-			amount: price.unit_amount * lineItem.quantity,
+			amount,
+			tax_amount: Math.floor((amount * (product.tax ?? 0)) / 100),
 			product_name: product.name,
 			product_type: product.type,
 			price_type: price.type,
@@ -117,7 +122,10 @@ export const buildAgentQuoteSnapshot = async (
 	return {
 		mode,
 		currency: snapshots[0]?.currency ?? Currency.KES,
-		totalAmount: snapshots.reduce((sum, lineItem) => sum + lineItem.amount, 0),
+		totalAmount: snapshots.reduce(
+			(sum, lineItem) => sum + lineItem.amount + lineItem.tax_amount,
+			0,
+		),
 		lineItems: snapshots,
 	};
 };
