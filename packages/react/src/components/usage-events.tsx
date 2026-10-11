@@ -20,25 +20,19 @@ import { fill, plural } from "./internal/template";
 export type UsageEventMeter = {
 	id: string;
 	name: string;
-	/** Unit shown after each event's quantity, e.g. "calls". */
 	unit?: string;
 };
 
 export type UsageEventSourceKind = "api" | "dashboard" | "webhook" | "system";
 
 export type UsageEvent = {
-	/** Stable key, shown in monospace when `showEventIds` is on. */
 	id: string;
-	/** Id of an entry in `meters`. */
 	meter: string;
 	quantity: number;
 	/** Overrides the meter's unit for this event. */
 	unit?: string;
-	/** ISO 8601 timestamp; drives day groups and the formatted time. */
 	timestamp: string;
-	/** Preformatted time, e.g. "2 min ago"; replaces the formatted time. */
 	time?: string;
-	/** Where the event came from, e.g. an API key name, "Dashboard" or "Webhook". */
 	source: string;
 	sourceKind?: UsageEventSourceKind;
 };
@@ -52,7 +46,6 @@ export type UsageEventsLabels = {
 	quantity: string;
 	filter: string;
 	all: string;
-	/** Placeholder and accessible name of the search field. */
 	search: string;
 	today: string;
 	yesterday: string;
@@ -100,17 +93,13 @@ export type UsageEventsProps = {
 	meterFilter?: string | null;
 	defaultMeterFilter?: string | null;
 	onMeterFilterChange?: (meter: string | null) => void;
-	/** Shows a search field that matches meter names, sources and event ids. */
 	searchable?: boolean;
 	search?: string;
 	defaultSearch?: string;
 	onSearchChange?: (query: string) => void;
-	/** Shows the "Load more" button while true. */
 	hasMore?: boolean;
 	onLoadMore?: () => void;
-	/** The next page is loading; the button keeps its place and announces the request. */
 	loading?: boolean;
-	/** Groups rows under Today, Yesterday and dated headings. */
 	groupByDay?: boolean;
 	showEventIds?: boolean;
 	/** Reference time for relative labels and day groups. Pass it when rendering on the server. */
@@ -118,7 +107,6 @@ export type UsageEventsProps = {
 	/** IANA zone for day groups and formatted times, e.g. "Africa/Nairobi". Defaults to the runtime zone. */
 	timeZone?: string;
 	locales?: string;
-	/** Number format for quantities. */
 	format?: AnimatedNumberFormat;
 	description?: ReactNode;
 	labels?: Partial<UsageEventsLabels>;

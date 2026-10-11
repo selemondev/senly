@@ -11,25 +11,20 @@ export type UsageSummaryPeriod = {
 	/** Days of the billing period already elapsed, today included. */
 	elapsedDays: number;
 	totalDays: number;
-	/** Date range shown under the progress bar, e.g. "Oct 1 to Oct 31". */
 	label?: ReactNode;
-	/** Date the next period starts, e.g. "Nov 1". */
 	resetsOn?: string;
 };
 
 export type UsageSummaryComparison = {
-	/** Name of the previous period, e.g. "September". */
 	label: string;
 	/** Usage charges at the same point of the previous period. */
 	spend?: number;
-	/** The previous period's final bill. */
 	bill?: number;
 };
 
 export type UsageSummaryTile = "spend" | "projected" | "period";
 
 export type UsageSummaryLabels = {
-	/** Accessible name for the group of tiles. */
 	title: string;
 	spend: string;
 	projected: string;
@@ -64,18 +59,14 @@ const defaultLabels: UsageSummaryLabels = {
 };
 
 export type UsageSummaryProps = {
-	/** Usage charges so far this period. */
 	spend: number;
-	/** Fixed plan price for the period, added to the projected bill. */
 	planPrice?: number;
 	/** Usage charges expected by period end; defaults to `spend` extrapolated over the period. */
 	projectedUsage?: number;
 	period: UsageSummaryPeriod;
 	comparison?: UsageSummaryComparison;
-	/** Replaces a tile's default note line. */
 	notes?: Partial<Record<UsageSummaryTile, ReactNode>>;
 	labels?: Partial<UsageSummaryLabels>;
-	/** Number format for amounts, e.g. a currency format. */
 	format?: AnimatedNumberFormat;
 	locales?: string;
 	className?: string;

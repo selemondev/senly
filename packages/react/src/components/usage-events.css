@@ -68,8 +68,6 @@
 	white-space: nowrap;
 }
 
-/* Header */
-
 :where(.senly-usage-events__header) {
 	display: flex;
 	flex-wrap: wrap;
@@ -230,8 +228,6 @@
 	}
 }
 
-/* Table */
-
 :where(.senly-usage-events__table) {
 	width: 100%;
 	border-collapse: separate;
@@ -370,8 +366,6 @@
 	font-weight: 500;
 }
 
-/* Empty states */
-
 :where(.senly-usage-events__empty) {
 	display: flex;
 	flex-direction: column;
@@ -393,8 +387,6 @@
 	line-height: 1.25rem;
 	text-wrap: pretty;
 }
-
-/* Footer */
 
 :where(.senly-usage-events__footer) {
 	display: flex;
@@ -419,8 +411,6 @@
 		transform: rotate(360deg);
 	}
 }
-
-/* Narrow: each event becomes two lines, meter and quantity over time, source and id. */
 
 @container senly-usage-events (max-width: 36rem) {
 	:where(.senly-usage-events__header) {

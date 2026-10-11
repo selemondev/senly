@@ -43,7 +43,6 @@ export type InvoiceListLabels = {
 	dueDate: string;
 	amount: string;
 	status: string;
-	/** Accessible name for each row's open control; `{number}` is replaced with the invoice number. */
 	view: string;
 };
 
@@ -59,7 +58,6 @@ const defaultListLabels: InvoiceListLabels = {
 export type InvoiceListProps = {
 	invoices: InvoiceSummary[];
 	onSelect?: (id: string) => void;
-	/** Marks this invoice's row as the one open beside the list. */
 	selectedId?: string;
 	emptyLabel?: ReactNode;
 	labels?: Partial<InvoiceListLabels>;
