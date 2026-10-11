@@ -6,6 +6,7 @@ import {
 	Currency,
 	InvoiceStatus,
 	PaymentIntentStatus,
+	PaymentProviders,
 	Price,
 	Product,
 	ProrationBehavior,
@@ -709,6 +710,122 @@ describe.skipIf(skip !== null)(
 			expect(after.rows[0]?.updated_at.getTime()).toBeGreaterThan(
 				before.rows[0]?.updated_at.getTime() ?? 0,
 			);
+		});
+
+		describe("a credit never lowers a finalized invoice", () => {
+			const midPeriodOpenInvoiceWithChargeInFlight = async () => {
+				const subscription = await seedInvoicedSubscription();
+				await kit.pool.query(
+					"update subscriptions set current_period_start = $2, current_period_end = $3 where id = $1",
+					[
+						stripPrefix(subscription.id),
+						new Date(Date.now() - 12 * DAY_MS),
+						new Date(Date.now() + 18 * DAY_MS),
+					],
+				);
+				const [invoice] = await invoicesOf(subscription.id);
+				if (!invoice) throw new Error("the subscription has no invoice");
+				const finalized = await kit.internalAdapter.finalizeInvoice(invoice.id);
+				expect(finalized?.status).toBe(InvoiceStatus.OPEN);
+				const intent = await kit.internalAdapter.createPaymentIntent({
+					amount: finalized?.amount_due ?? 0,
+					currency: Currency.KES,
+					phone_number: "+254700000000",
+					customer_id: subscription.customer_id,
+					provider: PaymentProviders.DARAJA,
+					invoice_id: invoice.id,
+					subscription_id: subscription.id,
+				});
+				await kit.pool.query(
+					"update payment_intents set status = 'PROCESSING' where id = $1",
+					[stripPrefix(intent.id)],
+				);
+				return {
+					subscription,
+					invoiceId: invoice.id,
+					charging: intent.amount,
+				};
+			};
+
+			const invoiceMoney = async (invoiceId: string) => {
+				const { rows } = await kit.pool.query<{
+					status: string;
+					total: number;
+					amount_due: number;
+					lines: number;
+				}>(
+					"select status, total, amount_due, (select count(*)::int from invoice_line_items where invoice_id = invoices.id) as lines from invoices where id = $1",
+					[invoiceId],
+				);
+				return rows[0];
+			};
+
+			test("an immediate prorated cancel refuses to lower an open invoice that is being charged", async () => {
+				const { subscription, invoiceId, charging } =
+					await midPeriodOpenInvoiceWithChargeInFlight();
+				const before = await invoiceMoney(invoiceId);
+
+				const failure = await cancel(subscription.id, {
+					cancel_at_period_end: false,
+					prorate: true,
+				}).then(
+					() => null,
+					(error: unknown) =>
+						error instanceof EndpointError ? error.cause : error,
+				);
+
+				expect(failure).toBeInstanceOf(ApiError);
+				expect((failure as ApiError).errorCode).toBe(
+					"PRORATION_CREDIT_NOT_SUPPORTED",
+				);
+				expect(Number((failure as ApiError).statusCode)).toBe(400);
+				expect((failure as ApiError).message).toContain(
+					"Cancel without prorate",
+				);
+				expect(await invoiceMoney(invoiceId)).toEqual(before);
+				expect(before?.amount_due).toBe(charging);
+				const { rows } = await kit.pool.query<{ status: string }>(
+					"select status from subscriptions where id = $1",
+					[stripPrefix(subscription.id)],
+				);
+				expect(rows[0]?.status).toBe(SubscriptionStatus.ACTIVE);
+			});
+
+			test("the adapter refuses the cancel credit too, rather than lowering the open invoice", async () => {
+				const { subscription, invoiceId } =
+					await midPeriodOpenInvoiceWithChargeInFlight();
+				const before = await invoiceMoney(invoiceId);
+
+				await expect(
+					kit.internalAdapter.cancelSubscription(subscription.id, {
+						cancel_at_period_end: false,
+						prorate: true,
+					}),
+				).rejects.toMatchObject({ code: "PRORATION_CREDIT_NOT_SUPPORTED" });
+
+				expect(await invoiceMoney(invoiceId)).toEqual(before);
+			});
+
+			test("a downgrade credit goes to the next invoice instead of the open one", async () => {
+				const { subscription, invoiceId } =
+					await midPeriodOpenInvoiceWithChargeInFlight();
+				const before = await invoiceMoney(invoiceId);
+				const cheaper = await seedPlan(10_000);
+
+				await update(subscription.id, {
+					items: [{ price_id: cheaper.id, quantity: 1 }],
+					proration_behavior: ProrationBehavior.ALWAYS_INVOICE,
+				});
+
+				expect(await invoiceMoney(invoiceId)).toEqual(before);
+				const { rows } = await kit.pool.query<{
+					pending_proration_adjustment: number;
+				}>(
+					"select pending_proration_adjustment from subscriptions where id = $1",
+					[stripPrefix(subscription.id)],
+				);
+				expect(rows[0]?.pending_proration_adjustment).toBeLessThan(0);
+			});
 		});
 	},
 );

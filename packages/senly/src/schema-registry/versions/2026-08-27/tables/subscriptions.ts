@@ -58,6 +58,10 @@ export const subscriptionSchema = defineTable(
 			.integer("pending_proration_adjustment")
 			.default(0)
 			.notNull(),
+		pendingProrationTax: column
+			.integer("pending_proration_tax")
+			.default(0)
+			.notNull(),
 		metadata: column.json("metadata"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 		updatedAt: column
@@ -70,6 +74,7 @@ export const subscriptionSchema = defineTable(
 		// Internal, never in API responses: the end of the period whose remainder a
 		// resume already added to the next invoice, so a later resume adds none.
 		resumeProratedPeriodEnd: column.timestamptz("resume_prorated_period_end"),
+		billingCycleAnchor: column.timestamptz("billing_cycle_anchor"),
 	},
 	(table) => ({
 		subscriptionsCustomerStatusIdxIndex: index(

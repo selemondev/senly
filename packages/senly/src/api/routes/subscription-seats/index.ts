@@ -27,6 +27,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { violatesConstraint } from "@/core/idempotency";
 import type {
 	SubscriptionResponse,
 	SubscriptionSeatAssignRequest,
@@ -156,10 +157,8 @@ const ensureSubscriptionSeatable = (subscription: SubscriptionResponse) => {
 };
 
 // `subscription_seats_assigned_idx` allows one ASSIGNED seat per item and external_seat_id.
-const isSeatAlreadyAssignedConflict = (cause: unknown): boolean => {
-	if (!(cause instanceof Error)) return false;
-	return cause.message.includes("subscription_seats_assigned_idx");
-};
+const isSeatAlreadyAssignedConflict = (cause: unknown): boolean =>
+	violatesConstraint(cause, "subscription_seats_assigned_idx");
 
 const subscriptionSeatResponseOpenApiSchema: BetterCallOpenAPISchema = {
 	type: "object",
@@ -358,7 +357,6 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 							execute: () =>
 								ctx.context.internalAdapter.assignSubscriptionSeat({
 									subscription_item_id: id,
-									quantity: item.quantity,
 									external_seat_id,
 									metadata,
 								}),

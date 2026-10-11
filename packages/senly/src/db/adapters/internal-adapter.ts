@@ -33,7 +33,9 @@ import {
 import { uuidv7 } from "uuidv7";
 
 import { runWithTransaction } from "@/core/context";
+import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
+import { minorUnitsToShillings } from "@/core/payments/money-scale";
 import type {
 	AgentAuthorizationPolicyResponse,
 	AgentIdentityCreateRequest,
@@ -115,6 +117,11 @@ import type {
 	WebhookEndpointResponse,
 } from "@/core/schemas";
 import {
+	addBillingPeriods,
+	nextBillingPeriodEnd,
+} from "@/core/subscriptions/billing-period";
+import {
+	PRORATION_CREDIT_NOT_SUPPORTED_MESSAGE,
 	SUBSCRIPTION_PRORATION_PURPOSE_KEY,
 	SUBSCRIPTION_PRORATION_RESUME_PURPOSE,
 	SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
@@ -487,14 +494,141 @@ const calculateRemainingPeriodRatio = (
 	return Math.max(0, Math.min(1, (endMs - nowMs) / (endMs - startMs)));
 };
 
-const calculateDbSubscriptionItemsSubtotal = (
-	items: DbSubscriptionItem[],
-	priceMap: Map<string, DbPrice>,
+type InvoicePricingLine = {
+	amount: number;
+	taxRate: number;
+	discountable: boolean;
+	fixedTax?: number;
+};
+
+type InvoicePricing = {
+	lines: Array<{ discount_amount: number; tax_amount: number }>;
+	subtotal: number;
+	discount: number;
+	tax: number;
+	total: number;
+};
+
+const discountableSubtotal = (lines: readonly InvoicePricingLine[]): number =>
+	lines.reduce(
+		(sum, line) =>
+			line.discountable && line.amount > 0 ? sum + line.amount : sum,
+		0,
+	);
+
+const calculateDiscountAmount = (
+	discount: DbDiscount,
+	base: number,
 ): number => {
-	return items.reduce((total, item) => {
-		const price = priceMap.get(item.price_id);
-		return total + (price?.unit_amount ?? 0) * item.quantity;
-	}, 0);
+	if (base <= 0) return 0;
+	const raw =
+		discount.type === "PERCENTAGE"
+			? Math.floor((base * discount.value) / 100)
+			: discount.value;
+	const capped = discount.maximum_discount_amount
+		? Math.min(raw, discount.maximum_discount_amount)
+		: raw;
+	return Math.max(0, Math.min(capped, base));
+};
+
+const priceInvoiceLines = (
+	lines: readonly InvoicePricingLine[],
+	discountAmount: number,
+): InvoicePricing => {
+	const base = discountableSubtotal(lines);
+	const applied = Math.max(0, Math.min(discountAmount, base));
+	const weights = lines.map((line) =>
+		line.discountable && line.amount > 0 && base > 0
+			? applied * line.amount
+			: 0,
+	);
+	const allocated = weights.map((weight) => Math.floor(weight / base) || 0);
+	let unallocated =
+		applied - allocated.reduce((sum, amount) => sum + amount, 0);
+	const byRemainder = weights
+		.flatMap((weight, index) => {
+			const remainder = base > 0 ? weight % base : 0;
+			return remainder > 0 ? [{ index, remainder }] : [];
+		})
+		.sort((a, b) => b.remainder - a.remainder || a.index - b.index);
+	for (const entry of byRemainder) {
+		if (unallocated <= 0) break;
+		allocated[entry.index] = (allocated[entry.index] ?? 0) + 1;
+		unallocated -= 1;
+	}
+
+	const priced = lines.map((line, index) => {
+		const discount_amount = allocated[index] ?? 0;
+		const net = line.amount - discount_amount;
+		const tax_amount =
+			line.fixedTax ??
+			(line.taxRate > 0
+				? Math.sign(net) * Math.floor((Math.abs(net) * line.taxRate) / 100)
+				: 0);
+		return { discount_amount, tax_amount };
+	});
+	const subtotal = lines.reduce((sum, line) => sum + line.amount, 0);
+	const discount = priced.reduce((sum, line) => sum + line.discount_amount, 0);
+	const tax = priced.reduce((sum, line) => sum + line.tax_amount, 0);
+	return {
+		lines: priced,
+		subtotal,
+		discount,
+		tax,
+		total: subtotal - discount + tax,
+	};
+};
+
+const netAmountByTaxRate = (
+	lines: readonly InvoicePricingLine[],
+	discountAmount: number,
+): Map<number, number> => {
+	const pricing = priceInvoiceLines(lines, discountAmount);
+	const net = new Map<number, number>();
+	lines.forEach((line, index) => {
+		net.set(
+			line.taxRate,
+			(net.get(line.taxRate) ?? 0) +
+				line.amount -
+				(pricing.lines[index]?.discount_amount ?? 0),
+		);
+	});
+	return net;
+};
+
+const addUtcMonths = (from: Date, months: number): Date => {
+	const target = new Date(
+		Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + months, 1),
+	);
+	const lastDay = new Date(
+		Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0),
+	).getUTCDate();
+	target.setUTCDate(Math.min(from.getUTCDate(), lastDay));
+	target.setUTCHours(
+		from.getUTCHours(),
+		from.getUTCMinutes(),
+		from.getUTCSeconds(),
+		from.getUTCMilliseconds(),
+	);
+	return target;
+};
+
+const discountCoversPeriod = (
+	discount: DbDiscount,
+	firstAppliedPeriodStart: Date,
+	periodStart: Date,
+): boolean => {
+	if (discount.duration === "FOREVER") return true;
+	if (discount.duration === "REPEATING") {
+		return (
+			periodStart.getTime() <
+			addUtcMonths(
+				firstAppliedPeriodStart,
+				discount.duration_in_months ?? 0,
+			).getTime()
+		);
+	}
+	return periodStart.getTime() <= firstAppliedPeriodStart.getTime();
 };
 
 type CoreEventType = EventsEnum;
@@ -646,7 +780,7 @@ const subscriptionItemBasicResponse = (result: DbSubscriptionItem) => ({
 	price_id: addPrefix("prices", result.price_id),
 	meter_id: result.meter_id ? addPrefix("meters", result.meter_id) : null,
 	quantity: result.quantity,
-	metadata: result.metadata as Metadata,
+	metadata: (result.metadata ?? {}) as Metadata,
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 	updated_at: toUnix(result.updated_at),
 });
@@ -822,14 +956,37 @@ const invoiceEmbeddedLineItemResponse = (result: DbInvoiceLineItem) => ({
 type InvoiceLineItemFinder = (
 	model: "invoice_line_items",
 	where?: Where[],
+	options?: {
+		limit?: number;
+		offset?: number;
+		sortBy?: { field: string; direction: "asc" | "desc" };
+	},
 ) => Promise<DbInvoiceLineItem[]>;
+
+const INVOICE_LINE_PAGE = 100;
+
+const findAllInvoiceLines = async (
+	findManyFn: InvoiceLineItemFinder,
+	where: Where[],
+) => {
+	const lines: DbInvoiceLineItem[] = [];
+	for (let offset = 0; ; offset += INVOICE_LINE_PAGE) {
+		const page = await findManyFn("invoice_line_items", where, {
+			limit: INVOICE_LINE_PAGE,
+			offset,
+			sortBy: { field: "id", direction: "asc" },
+		});
+		lines.push(...page);
+		if (page.length < INVOICE_LINE_PAGE) return lines;
+	}
+};
 
 const buildInvoiceResponseWithLines = async (
 	result: DbInvoice,
 	findManyFn: InvoiceLineItemFinder,
 ) => {
 	const invoice = invoiceResponse(result);
-	const lineItems = await findManyFn("invoice_line_items", [
+	const lineItems = await findAllInvoiceLines(findManyFn, [
 		{ field: "invoice_id", value: result.id },
 	]);
 
@@ -846,7 +1003,7 @@ const buildInvoiceResponsesWithLines = async (
 	if (results.length === 0) return [];
 
 	const invoiceIds = results.map((invoice) => invoice.id);
-	const lineItems = await findManyFn("invoice_line_items", [
+	const lineItems = await findAllInvoiceLines(findManyFn, [
 		{ field: "invoice_id", value: invoiceIds, operator: "in" },
 	]);
 
@@ -1379,6 +1536,9 @@ const meteredLineAmount = (
 	rawQuantity: number,
 	tiers: DbPriceTier[],
 ): { quantity: number; unitAmount: number; amount: number } => {
+	if (price.model === "PACKAGE" && !price.transform_quantity_divide_by) {
+		throw new Error(`PACKAGE price ${price.id} has no package size`);
+	}
 	const quantity = transformedUsageQuantity(price, rawQuantity);
 	const unitAmount = price.unit_amount ?? 0;
 	if (quantity === 0) return { quantity: 0, unitAmount, amount: 0 };
@@ -1421,6 +1581,26 @@ const meteredLineAmount = (
 	}
 	if (remaining > 0) throw new Error(`Price ${price.id} has incomplete tiers`);
 	return { quantity, unitAmount: 0, amount };
+};
+
+const aggregateUsageRecords = (
+	aggregation: string | null,
+	records: DbUsageRecord[],
+): number => {
+	switch (aggregation) {
+		case "COUNT":
+			return records.length;
+		case "MAX":
+			return records.reduce(
+				(maximum, record) => Math.max(maximum, record.quantity),
+				0,
+			);
+		case "LAST_DURING_PERIOD":
+		case "LAST_EVER":
+			return records[records.length - 1]?.quantity ?? 0;
+		default:
+			return records.reduce((sum, record) => sum + record.quantity, 0);
+	}
 };
 
 const meterResponse = (result: DbMeter): MeterResponse => ({
@@ -1620,31 +1800,6 @@ const auditLogResponse = (result: DbAuditLog) => ({
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 });
 
-const calculatePeriodEnd = (
-	start: Date,
-	interval: string,
-	count: number,
-): Date => {
-	const end = new Date(start);
-
-	switch (interval) {
-		case "DAY":
-			end.setDate(end.getDate() + count);
-			break;
-		case "WEEK":
-			end.setDate(end.getDate() + count * 7);
-			break;
-		case "MONTH":
-			end.setMonth(end.getMonth() + count);
-			break;
-		case "YEAR":
-			end.setFullYear(end.getFullYear() + count);
-			break;
-	}
-
-	return end;
-};
-
 const createTimestampPair = () => {
 	const now = new Date();
 	return {
@@ -1656,12 +1811,14 @@ const createTimestampPair = () => {
 // Days until a SEND_INVOICE invoice is due when the caller sets no `days_until_due`.
 const DEFAULT_DUE_DAYS = 7;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const REFUND_PAGE_SIZE = 500;
 
 const addDaysToDate = (from: Date, days: number): Date =>
 	new Date(from.getTime() + days * MS_PER_DAY);
 
 export const createInternalAdapter = (
 	adapter: DBAdapter<SenlyOptions>,
+	options: { generateInvoiceNumber?: () => string } = {},
 ): InternalAdapter => {
 	const {
 		create,
@@ -1706,6 +1863,7 @@ export const createInternalAdapter = (
 	const adjustPendingProration = async (
 		subscriptionId: string,
 		deltaMinorUnits: number,
+		taxDeltaMinorUnits = 0,
 	): Promise<number> => {
 		const maxAttempts = 5;
 		for (let attempt = 0; attempt < maxAttempts; attempt++) {
@@ -1715,10 +1873,9 @@ export const createInternalAdapter = (
 			if (!current) {
 				throw new Error(`Subscription ${subscriptionId} not found`);
 			}
-			if (deltaMinorUnits === 0) {
+			if (deltaMinorUnits === 0 && taxDeltaMinorUnits === 0) {
 				return current.pending_proration_adjustment;
 			}
-			const nextValue = current.pending_proration_adjustment + deltaMinorUnits;
 			const result = await update(
 				"subscriptions",
 				[
@@ -1727,14 +1884,287 @@ export const createInternalAdapter = (
 						field: "pending_proration_adjustment",
 						value: current.pending_proration_adjustment,
 					},
+					{
+						field: "pending_proration_tax",
+						value: current.pending_proration_tax,
+					},
 				],
-				{ pending_proration_adjustment: nextValue },
+				{
+					pending_proration_adjustment:
+						current.pending_proration_adjustment + deltaMinorUnits,
+					pending_proration_tax:
+						current.pending_proration_tax + taxDeltaMinorUnits,
+				},
 			);
 			if (result) return result.pending_proration_adjustment;
 		}
 		throw new Error(
 			`Subscription ${subscriptionId} pending proration accumulator contended after ${maxAttempts} attempts`,
 		);
+	};
+
+	const productTaxRates = async (
+		prices: readonly DbPrice[],
+	): Promise<Map<string, number>> => {
+		const productIds = [...new Set(prices.map((price) => price.product_id))];
+		const products = productIds.length
+			? await findMany(
+					"products",
+					[{ field: "id", value: productIds, operator: "in" }],
+					{ limit: productIds.length },
+				)
+			: [];
+		return new Map(products.map((product) => [product.id, product.tax ?? 0]));
+	};
+
+	const firstDiscountApplication = async (
+		subscriptionId: string,
+		discountId: string,
+	): Promise<Date | null> => {
+		const [redemption] = await findMany(
+			"discount_redemptions",
+			[
+				{ field: "subscription_id", value: subscriptionId },
+				{ field: "discount_id", value: discountId },
+			],
+			{ sortBy: { field: "created_at", direction: "asc" }, limit: 1 },
+		);
+		if (!redemption) return null;
+		const invoice = redemption.invoice_id
+			? await findOne("invoices", [
+					{ field: "id", value: redemption.invoice_id },
+				])
+			: null;
+		return invoice?.period_start ?? redemption.created_at;
+	};
+
+	const canRedeemDiscount = async (
+		discount: DbDiscount,
+		customerId: string,
+		base: number,
+	): Promise<boolean> => {
+		const nowMs = Date.now();
+		if (!discount.active) return false;
+		if (discount.starts_at && discount.starts_at.getTime() > nowMs) {
+			return false;
+		}
+		if (discount.expires_at && discount.expires_at.getTime() <= nowMs) {
+			return false;
+		}
+		if (base < (discount.minimum_amount ?? 0)) return false;
+
+		await update("discounts", [{ field: "id", value: discount.id }], {
+			updated_at: new Date(),
+		});
+
+		if (
+			discount.max_uses !== null &&
+			(await count("discount_redemptions", [
+				{ field: "discount_id", value: discount.id },
+			])) >= discount.max_uses
+		) {
+			return false;
+		}
+		return !(
+			discount.max_uses_per_customer !== null &&
+			(await count("discount_redemptions", [
+				{ field: "discount_id", value: discount.id },
+				{ field: "customer_id", value: customerId },
+			])) >= discount.max_uses_per_customer
+		);
+	};
+
+	const discountEligibility = async (
+		discount: DbDiscount,
+		customerId: string,
+		prices: readonly (DbPrice | undefined)[],
+		firstApplication: boolean,
+	): Promise<boolean[] | null> => {
+		const priced = prices.flatMap((price, index) =>
+			price ? [{ index, price }] : [],
+		);
+		const applicability = await resolveDiscountApplicability(adapter, {
+			discount_id: discount.id,
+			customer_id: customerId,
+			items: priced.map(({ price }) => ({
+				price_id: price.id,
+				product_id: price.product_id,
+			})),
+		});
+		if (
+			!applicability.applicable &&
+			(firstApplication || applicability.code === "DISCOUNT_NOT_FOUND")
+		) {
+			return null;
+		}
+		const eligible = prices.map(() => false);
+		priced.forEach(({ index }, position) => {
+			eligible[index] = applicability.eligible[position] ?? false;
+		});
+		return eligible;
+	};
+
+	const resolveInvoiceDiscount = async (
+		subscription: DbSubscription,
+		periodStart: Date,
+		lines: readonly InvoicePricingLine[],
+		prices: readonly (DbPrice | undefined)[],
+	): Promise<{
+		discount: DbDiscount;
+		firstApplication: boolean;
+		lines: InvoicePricingLine[];
+		amount: number;
+	} | null> => {
+		if (!subscription.discount_id) return null;
+		const discount = await findOne("discounts", [
+			{ field: "id", value: subscription.discount_id },
+			{ field: "deleted", value: false },
+		]);
+		if (!discount) return null;
+		const firstApplied = await firstDiscountApplication(
+			subscription.id,
+			discount.id,
+		);
+		if (
+			firstApplied &&
+			!discountCoversPeriod(discount, firstApplied, periodStart)
+		) {
+			return null;
+		}
+		const eligible = await discountEligibility(
+			discount,
+			subscription.customer_id,
+			prices,
+			!firstApplied,
+		);
+		if (!eligible) return null;
+		const eligibleLines = lines.map((line, index) => ({
+			...line,
+			discountable: line.discountable && (eligible[index] ?? false),
+		}));
+		const base = discountableSubtotal(eligibleLines);
+		if (
+			!firstApplied &&
+			!(await canRedeemDiscount(discount, subscription.customer_id, base))
+		) {
+			return null;
+		}
+		return {
+			discount,
+			firstApplication: !firstApplied,
+			lines: eligibleLines,
+			amount: calculateDiscountAmount(discount, base),
+		};
+	};
+
+	const prorateSubscriptionItems = async (
+		subscription: DbSubscription,
+		previous: {
+			items: readonly DbSubscriptionItem[];
+			priceMap: Map<string, DbPrice>;
+		} | null,
+		next: {
+			items: readonly DbSubscriptionItem[];
+			priceMap: Map<string, DbPrice>;
+		} | null,
+	): Promise<{ lines: InvoicePricingLine[]; pricing: InvoicePricing }> => {
+		const discount = subscription.discount_id
+			? await findOne("discounts", [
+					{ field: "id", value: subscription.discount_id },
+					{ field: "deleted", value: false },
+				])
+			: null;
+		const firstApplied = discount
+			? await firstDiscountApplication(subscription.id, discount.id)
+			: null;
+		const billedDiscount =
+			discount &&
+			firstApplied &&
+			subscription.current_period_start &&
+			discountCoversPeriod(
+				discount,
+				firstApplied,
+				subscription.current_period_start,
+			)
+				? discount
+				: null;
+
+		const netByTaxRate = async (side: typeof previous) => {
+			if (!side) return new Map<number, number>();
+			const taxRates = await productTaxRates([...side.priceMap.values()]);
+			const prices = side.items.map((item) => side.priceMap.get(item.price_id));
+			const eligible = billedDiscount
+				? await discountEligibility(
+						billedDiscount,
+						subscription.customer_id,
+						prices,
+						false,
+					)
+				: null;
+			const lines: InvoicePricingLine[] = [];
+			for (const [index, item] of side.items.entries()) {
+				const price = prices[index];
+				lines.push({
+					amount:
+						!price || price.type === "METERED"
+							? 0
+							: (await licensedLineAmount(price, item.quantity)).amount,
+					taxRate: price ? (taxRates.get(price.product_id) ?? 0) : 0,
+					discountable: eligible?.[index] ?? false,
+				});
+			}
+			return netAmountByTaxRate(
+				lines,
+				billedDiscount && eligible
+					? calculateDiscountAmount(billedDiscount, discountableSubtotal(lines))
+					: 0,
+			);
+		};
+
+		const before = await netByTaxRate(previous);
+		const after = await netByTaxRate(next);
+		const ratio = calculateRemainingPeriodRatio(
+			subscription.current_period_start,
+			subscription.current_period_end,
+		);
+		const lines = [...new Set([...before.keys(), ...after.keys()])]
+			.sort((a, b) => a - b)
+			.flatMap((taxRate) => {
+				const amount = Math.round(
+					((after.get(taxRate) ?? 0) - (before.get(taxRate) ?? 0)) * ratio,
+				);
+				return amount === 0 ? [] : [{ amount, taxRate, discountable: false }];
+			});
+		return { lines, pricing: priceInvoiceLines(lines, 0) };
+	};
+
+	const createProrationLineItems = async (
+		invoiceId: string,
+		proration: { lines: InvoicePricingLine[]; pricing: InvoicePricing },
+		line: {
+			description: string;
+			period_start: Date;
+			period_end: Date | null;
+			metadata: Metadata;
+		},
+	) => {
+		for (const [index, item] of proration.lines.entries()) {
+			await create("invoice_line_items", {
+				invoice_id: invoiceId,
+				subscription_item_id: null,
+				price_id: null,
+				discount_id: null,
+				description: line.description,
+				quantity: 1,
+				unit_amount: item.amount,
+				amount: item.amount,
+				discount_amount: 0,
+				tax_amount: proration.pricing.lines[index]?.tax_amount ?? 0,
+				period_start: line.period_start,
+				period_end: line.period_end,
+				metadata: line.metadata,
+			});
+		}
 	};
 
 	const usageEventsForMeter = async (
@@ -1807,6 +2237,61 @@ export const createInternalAdapter = (
 		return aggregateUsageEvents(
 			meter,
 			await usageEventsForMeter(meter, customerId, periodStart, periodEnd),
+		);
+	};
+
+	const reportedItemUsage = async (
+		price: DbPrice,
+		subscriptionItemId: string,
+		periodStart: Date,
+		periodEnd: Date,
+	): Promise<number> => {
+		const filters: Where[] = [
+			{ field: "subscription_item_id", value: subscriptionItemId },
+			{ field: "recorded_at", value: periodEnd, operator: "lt" },
+		];
+		if (price.usage_aggregation !== "LAST_EVER") {
+			filters.push({
+				field: "recorded_at",
+				value: periodStart,
+				operator: "gte",
+			});
+		}
+		const records: DbUsageRecord[] = [];
+		const pageSize = 1000;
+		let lastId: string | undefined;
+		for (;;) {
+			const page = await findMany(
+				"usage_records",
+				lastId
+					? [...filters, { field: "id", value: lastId, operator: "gt" }]
+					: filters,
+				{ limit: pageSize, sortBy: { field: "id", direction: "asc" } },
+			);
+			records.push(...page);
+			lastId = page[page.length - 1]?.id;
+			if (page.length < pageSize || !lastId) break;
+		}
+		records.sort(
+			(left, right) =>
+				left.recorded_at.getTime() - right.recorded_at.getTime() ||
+				left.id.localeCompare(right.id),
+		);
+		return aggregateUsageRecords(price.usage_aggregation, records);
+	};
+
+	const licensedLineAmount = async (
+		price: DbPrice,
+		quantity: number,
+	): Promise<{ quantity: number; unitAmount: number; amount: number }> => {
+		if (price.model !== "TIERED" && price.model !== "VOLUME") {
+			const unitAmount = price.unit_amount ?? 0;
+			return { quantity, unitAmount, amount: unitAmount * quantity };
+		}
+		return meteredLineAmount(
+			price,
+			quantity,
+			await findMany("price_tiers", [{ field: "price_id", value: price.id }]),
 		);
 	};
 
@@ -1897,6 +2382,17 @@ export const createInternalAdapter = (
 	};
 	// findMany caps unbounded reads at 100 rows, so line sums walk in batches.
 	const INVOICE_LINE_BATCH = 100;
+
+	const allocateInvoiceNumber = async (): Promise<string> => {
+		for (let attempt = 0; attempt < 5; attempt += 1) {
+			const number = (options.generateInvoiceNumber ?? generateInvoiceNumber)();
+			const taken = await findOne("invoices", [
+				{ field: "number", value: number },
+			]);
+			if (!taken) return number;
+		}
+		throw new Error("Could not allocate a free invoice number");
+	};
 
 	// Bumping the invoice row takes its lock, so line writes and finalize serialize and totals are summed from stable lines.
 	const lockDraftInvoice = async (invoiceId: string): Promise<DbInvoice> => {
@@ -1989,7 +2485,6 @@ export const createInternalAdapter = (
 		});
 	};
 
-	// Takes the same row lock as line writes and re-sums, so a concurrent line stays in the totals; credits at most the amount due.
 	const creditPendingInvoice = async (
 		subscriptionId: string,
 		requestedCredit: number,
@@ -2004,11 +2499,7 @@ export const createInternalAdapter = (
 			"invoices",
 			[
 				{ field: "subscription_id", value: subscriptionId },
-				{
-					field: "status",
-					value: [InvoiceStatus.DRAFT, InvoiceStatus.OPEN],
-					operator: "in",
-				},
+				{ field: "status", value: InvoiceStatus.DRAFT },
 			],
 			{ sortBy: { field: "created_at", direction: "desc" }, limit: 1 },
 		);
@@ -2022,8 +2513,7 @@ export const createInternalAdapter = (
 		]);
 		if (
 			!invoice ||
-			(invoice.status !== InvoiceStatus.DRAFT &&
-				invoice.status !== InvoiceStatus.OPEN) ||
+			invoice.status !== InvoiceStatus.DRAFT ||
 			invoice.amount_due <= 0
 		) {
 			return null;
@@ -2048,6 +2538,576 @@ export const createInternalAdapter = (
 		await recalculateInvoiceTotals(invoice);
 		return { invoice, applied };
 	};
+
+	const createSubscriptionPeriodInvoice = async (
+		subscriptionId: string,
+		usagePeriod?: { start: Date; end: Date },
+		closing?: { endedAt: Date; keepUnplacedCredit: boolean },
+	) => {
+		return runWithTransaction(adapter, async () => {
+			const subscription = await findOne("subscriptions", [
+				{ field: "id", value: subscriptionId },
+			]);
+			if (!subscription) {
+				throw new Error(`Subscription ${subscriptionId} not found`);
+			}
+			const customer = await findOne("customers", [
+				{ field: "id", value: subscription.customer_id },
+			]);
+			if (!customer) {
+				throw new Error(`Customer ${subscription.customer_id} not found`);
+			}
+			const items = await findMany("subscription_items", [
+				{ field: "subscription_id", value: subscriptionId },
+			]);
+			const meterPeriod = closing
+				? { start: subscription.current_period_start, end: closing.endedAt }
+				: (usagePeriod ?? {
+						start: subscription.current_period_start,
+						end: subscription.current_period_end,
+					});
+			const invoicePeriod = closing
+				? { start: null, end: closing.endedAt }
+				: {
+						start: subscription.current_period_start,
+						end: subscription.current_period_end,
+					};
+			const adjustmentPeriodEnd =
+				closing?.endedAt ?? subscription.current_period_end;
+			const lineItemsData: Array<{
+				price_id: string | null;
+				description: string;
+				quantity: number;
+				unit_amount: number;
+				amount: number;
+				period_start: Date;
+				period_end: Date;
+				meter_id?: string;
+				measured_usage?: number;
+				price?: DbPrice;
+				tiers?: DbPriceTier[];
+			}> = [];
+
+			for (const item of items) {
+				const price = await findOne("prices", [
+					{ field: "id", value: item.price_id },
+				]);
+				if (!price) continue;
+
+				if (price.type !== "METERED") {
+					const quantity = item.quantity ?? 1;
+					if (!closing) {
+						const licensed = await licensedLineAmount(price, quantity);
+						lineItemsData.push({
+							price_id: price.id,
+							description: `${price.id} × ${quantity}`,
+							quantity: licensed.quantity,
+							unit_amount: licensed.unitAmount,
+							amount: licensed.amount,
+							period_start: subscription.current_period_start,
+							period_end: subscription.current_period_end,
+						});
+					}
+					if (price.model !== "TIERED" && price.model !== "VOLUME") continue;
+					const reportedUsage = await reportedItemUsage(
+						price,
+						item.id,
+						meterPeriod.start,
+						meterPeriod.end,
+					);
+					if (reportedUsage === 0) continue;
+					const usageLine = await licensedLineAmount(price, reportedUsage);
+					lineItemsData.push({
+						price_id: price.id,
+						description: `${price.id}: ${reportedUsage} reported units`,
+						quantity: usageLine.quantity,
+						unit_amount: usageLine.unitAmount,
+						amount: usageLine.amount,
+						period_start: meterPeriod.start,
+						period_end: meterPeriod.end,
+					});
+					continue;
+				}
+
+				const meterId = item.meter_id ?? price.meter_id;
+				if (!meterId) throw new Error(`Metered price ${price.id} has no meter`);
+				const meter = await findOne("meters", [
+					{ field: "id", value: meterId },
+				]);
+				if (!meter) throw new Error(`Meter ${meterId} not found`);
+				const measuredUsage = await measuredMeterUsage(
+					meter,
+					subscription.customer_id,
+					meterPeriod.start,
+					meterPeriod.end,
+				);
+				const tiers =
+					price.model === "TIERED" || price.model === "VOLUME"
+						? await findMany("price_tiers", [
+								{ field: "price_id", value: price.id },
+							])
+						: [];
+				const measuredLine = meteredLineAmount(price, measuredUsage, tiers);
+				lineItemsData.push({
+					price_id: price.id,
+					description: `${meter.name}: ${measuredUsage} measured units`,
+					quantity: measuredLine.quantity,
+					unit_amount: measuredLine.unitAmount,
+					amount: measuredLine.amount,
+					period_start: meterPeriod.start,
+					period_end: meterPeriod.end,
+					meter_id: meterId,
+					measured_usage: measuredUsage,
+					price,
+					tiers,
+				});
+			}
+
+			let pendingNet = subscription.pending_proration_adjustment;
+			let pendingTax = subscription.pending_proration_tax;
+			if (closing && pendingNet + pendingTax < 0) {
+				const requestedCredit = -(pendingNet + pendingTax);
+				const credited = await creditPendingInvoice(
+					subscriptionId,
+					requestedCredit,
+					{
+						description: "Proration credit",
+						period_start: subscription.current_period_start,
+						period_end: closing.endedAt,
+						metadata: {
+							proration_behavior: ProrationBehavior.CREATE_PRORATIONS,
+						},
+					},
+				);
+				if (credited) {
+					const creditedTax = Math.round(
+						(pendingTax * credited.applied) / requestedCredit,
+					);
+					const creditedNet = -credited.applied - creditedTax;
+					await adjustPendingProration(
+						subscriptionId,
+						-creditedNet,
+						-creditedTax,
+					);
+					pendingNet -= creditedNet;
+					pendingTax -= creditedTax;
+				}
+			}
+			if (
+				closing &&
+				pendingNet === 0 &&
+				pendingTax === 0 &&
+				lineItemsData.every((line) => line.amount === 0)
+			) {
+				return null;
+			}
+
+			if (!closing) {
+				const periodInvoice = await findOne("invoices", [
+					{ field: "subscription_id", value: subscriptionId },
+					{ field: "period_start", value: subscription.current_period_start },
+					{ field: "status", value: InvoiceStatus.VOID, operator: "ne" },
+				]);
+				if (periodInvoice) {
+					return null;
+				}
+			}
+
+			const invoiceTimestamps = createTimestampPair();
+			let invoice: DbInvoice = await create("invoices", {
+				number: await allocateInvoiceNumber(),
+				customer_id: subscription.customer_id,
+				subscription_id: subscriptionId,
+				payment_method_id: subscription.payment_method_id,
+				status: InvoiceStatus.DRAFT,
+				subtotal: 0,
+				tax: 0,
+				discount: 0,
+				total: 0,
+				amount_paid: 0,
+				amount_due: 0,
+				period_start: invoicePeriod.start,
+				period_end: invoicePeriod.end,
+				collection_method:
+					subscription.collection_method ?? "CHARGE_AUTOMATICALLY",
+				auto_advance: true,
+				customer_name:
+					`${customer.first_name} ${customer.last_name ?? ""}`.trim(),
+				customer_email: customer.email,
+				customer_phone: customer.phone_number,
+				...invoiceTimestamps,
+			});
+
+			const meteredLines = lineItemsData.flatMap((line) =>
+				line.meter_id && line.measured_usage !== undefined && line.price
+					? [
+							{
+								line,
+								meterId: line.meter_id,
+								usage: line.measured_usage,
+								price: line.price,
+							},
+						]
+					: [],
+			);
+			const requestedByMeter = new Map<string, number>();
+			for (const { meterId, usage } of meteredLines) {
+				requestedByMeter.set(
+					meterId,
+					(requestedByMeter.get(meterId) ?? 0) + usage,
+				);
+			}
+			const unallocatedCredits = new Map<string, number>();
+			for (const [meterId, requested] of requestedByMeter) {
+				unallocatedCredits.set(
+					meterId,
+					await consumeMeterCreditsForInvoice(
+						subscription.customer_id,
+						meterId,
+						invoice.id,
+						requested,
+					),
+				);
+			}
+			for (const { line, meterId, usage, price } of meteredLines) {
+				const credits = Math.min(usage, unallocatedCredits.get(meterId) ?? 0);
+				unallocatedCredits.set(
+					meterId,
+					(unallocatedCredits.get(meterId) ?? 0) - credits,
+				);
+				const billableUsage = usage - credits;
+				const billableLine = meteredLineAmount(
+					price,
+					billableUsage,
+					line.tiers ?? [],
+				);
+				line.quantity = billableLine.quantity;
+				line.unit_amount = billableLine.unitAmount;
+				line.amount = billableLine.amount;
+				line.description = `${line.description}; ${credits} credited; ${billableUsage} billable`;
+			}
+
+			const linePriceIds = [
+				...new Set(
+					lineItemsData.flatMap((line) =>
+						line.price_id ? [line.price_id] : [],
+					),
+				),
+			];
+			const linePrices = linePriceIds.length
+				? await findMany(
+						"prices",
+						[{ field: "id", value: linePriceIds, operator: "in" }],
+						{ limit: linePriceIds.length },
+					)
+				: [];
+			const lineTaxRates = await productTaxRates(linePrices);
+			const taxRateByPrice = new Map(
+				linePrices.map((price) => [
+					price.id,
+					lineTaxRates.get(price.product_id) ?? 0,
+				]),
+			);
+			const pricingLines: InvoicePricingLine[] = lineItemsData.map((line) => ({
+				amount: line.amount,
+				taxRate: line.price_id ? (taxRateByPrice.get(line.price_id) ?? 0) : 0,
+				discountable: true,
+			}));
+			const linePriceById = new Map(
+				linePrices.map((price) => [price.id, price]),
+			);
+			const resolvedDiscount = await resolveInvoiceDiscount(
+				subscription,
+				closing
+					? subscription.current_period_end
+					: subscription.current_period_start,
+				pricingLines,
+				lineItemsData.map((line) =>
+					line.price_id ? linePriceById.get(line.price_id) : undefined,
+				),
+			);
+			const chargeLines = resolvedDiscount?.lines ?? pricingLines;
+			const discountAmount = resolvedDiscount?.amount ?? 0;
+			const chargeTotal = priceInvoiceLines(chargeLines, discountAmount).total;
+
+			const pendingGross = pendingNet + pendingTax;
+			let appliedNet = 0;
+			let appliedTax = 0;
+			if (pendingNet !== 0 || pendingTax !== 0) {
+				const appliedGross =
+					pendingGross < 0
+						? Math.max(pendingGross, -chargeTotal)
+						: pendingGross;
+				appliedTax =
+					appliedGross === pendingGross
+						? pendingTax
+						: Math.round((pendingTax * appliedGross) / pendingGross);
+				appliedNet = appliedGross - appliedTax;
+				if (
+					closing &&
+					!closing.keepUnplacedCredit &&
+					appliedGross !== pendingGross
+				) {
+					throw new CodedError(
+						"Canceling is only supported when an unpaid invoice can absorb the subscription's pending proration credit",
+						"PRORATION_CREDIT_NOT_SUPPORTED",
+					);
+				}
+				if (appliedNet !== 0 || appliedTax !== 0) {
+					lineItemsData.push({
+						price_id: null,
+						description:
+							appliedGross > 0 ? "Proration adjustment" : "Proration credit",
+						quantity: 1,
+						unit_amount: appliedNet,
+						amount: appliedNet,
+						period_start: subscription.current_period_start,
+						period_end: adjustmentPeriodEnd,
+					});
+					chargeLines.push({
+						amount: appliedNet,
+						taxRate: 0,
+						discountable: false,
+						fixedTax: appliedTax,
+					});
+				}
+			}
+
+			const pricing = priceInvoiceLines(chargeLines, discountAmount);
+			const appliedDiscountId =
+				resolvedDiscount && pricing.discount > 0
+					? resolvedDiscount.discount.id
+					: null;
+
+			const updatedInvoice = await update(
+				"invoices",
+				[{ field: "id", value: invoice.id }],
+				{
+					subtotal: pricing.subtotal,
+					discount: pricing.discount,
+					tax: pricing.tax,
+					total: pricing.total,
+					amount_due: pricing.total,
+				},
+			);
+			if (!updatedInvoice) throw new Error(`Invoice ${invoice.id} not found`);
+			invoice = updatedInvoice;
+
+			for (const [index, line] of lineItemsData.entries()) {
+				await create("invoice_line_items", {
+					invoice_id: invoice.id,
+					price_id: line.price_id,
+					discount_id: chargeLines[index]?.discountable
+						? appliedDiscountId
+						: null,
+					description: line.description,
+					quantity: line.quantity,
+					unit_amount: line.unit_amount,
+					amount: line.amount,
+					discount_amount: pricing.lines[index]?.discount_amount ?? 0,
+					tax_amount: pricing.lines[index]?.tax_amount ?? 0,
+					period_start: line.period_start,
+					period_end: line.period_end,
+				});
+			}
+
+			if (resolvedDiscount?.firstApplication && appliedDiscountId) {
+				await create("discount_redemptions", {
+					discount_id: appliedDiscountId,
+					customer_id: subscription.customer_id,
+					subscription_id: subscriptionId,
+					invoice_id: invoice.id,
+					discount_amount: pricing.discount,
+				});
+			}
+
+			if (appliedNet !== 0 || appliedTax !== 0) {
+				await adjustPendingProration(subscriptionId, -appliedNet, -appliedTax);
+			}
+			return buildInvoiceResponseWithLines(invoice, findMany);
+		});
+	};
+
+	const applyItemsProration = async (
+		current: DbSubscription,
+		previous: {
+			items: readonly DbSubscriptionItem[];
+			priceMap: Map<string, DbPrice>;
+		},
+		next: {
+			items: readonly DbSubscriptionItem[];
+			priceMap: Map<string, DbPrice>;
+		},
+		billing: {
+			prorationBehavior: string;
+			paymentMethodId: string | null;
+			collectionMethod: DbSubscription["collection_method"];
+			daysUntilDue: number | null;
+		},
+	): Promise<number | null> => {
+		const subscriptionId = current.id;
+		const proration = await prorateSubscriptionItems(current, previous, next);
+		const prorationAmount = proration.pricing.total;
+		if (prorationAmount === 0) return null;
+
+		if (billing.prorationBehavior === ProrationBehavior.CREATE_PRORATIONS) {
+			return adjustPendingProration(
+				subscriptionId,
+				proration.pricing.subtotal,
+				proration.pricing.tax,
+			);
+		}
+
+		if (prorationAmount > 0) {
+			const customer = await findOne("customers", [
+				{ field: "id", value: current.customer_id },
+			]);
+			if (!customer) {
+				throw new Error(`Customer ${current.customer_id} not found`);
+			}
+
+			const changedAt = new Date();
+			const invoiceTimestamps = createTimestampPair();
+			const invoice = await create("invoices", {
+				number: await allocateInvoiceNumber(),
+				customer_id: current.customer_id,
+				subscription_id: subscriptionId,
+				payment_method_id: billing.paymentMethodId,
+				status: InvoiceStatus.DRAFT,
+				subtotal: proration.pricing.subtotal,
+				tax: proration.pricing.tax,
+				discount: 0,
+				total: prorationAmount,
+				amount_paid: 0,
+				amount_due: prorationAmount,
+				period_start: changedAt,
+				period_end: current.current_period_end,
+				due_date:
+					billing.collectionMethod === CollectionMethod.SEND_INVOICE &&
+					billing.daysUntilDue
+						? new Date(Date.now() + billing.daysUntilDue * 24 * 60 * 60 * 1000)
+						: null,
+				collection_method: billing.collectionMethod as CollectionMethod,
+				auto_advance: true,
+				attempt_count: 0,
+				customer_name: `${customer.first_name}${customer.last_name ? ` ${customer.last_name}` : ""}`,
+				customer_email: customer.email,
+				customer_phone: customer.phone_number,
+				description: "Proration adjustment",
+				metadata: {
+					proration_behavior: billing.prorationBehavior,
+					[SUBSCRIPTION_PRORATION_PURPOSE_KEY]:
+						SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
+				},
+				...invoiceTimestamps,
+			});
+
+			await createProrationLineItems(invoice.id, proration, {
+				description: "Proration adjustment",
+				period_start: changedAt,
+				period_end: current.current_period_end,
+				metadata: {
+					proration_behavior: billing.prorationBehavior,
+					[SUBSCRIPTION_PRORATION_PURPOSE_KEY]:
+						SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
+				},
+			});
+
+			if (
+				billing.collectionMethod === CollectionMethod.CHARGE_AUTOMATICALLY &&
+				billing.paymentMethodId
+			) {
+				await update("invoices", [{ field: "id", value: invoice.id }], {
+					status: InvoiceStatus.OPEN,
+					finalized_at: new Date(),
+				});
+
+				const paymentMethod = await findOne("payment_methods", [
+					{ field: "id", value: billing.paymentMethodId },
+				]);
+
+				if (paymentMethod) {
+					const paymentIntentTimestamps = createTimestampPair();
+					const paymentIntent = await create("payment_intents", {
+						customer_id: current.customer_id,
+						amount: prorationAmount,
+						phone_number: paymentMethod.phone_number,
+						payment_provider: paymentMethod.payment_provider,
+						status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+						subscription_id: subscriptionId,
+						invoice_id: invoice.id,
+						description: `Proration adjustment for subscription ${subscriptionId}`,
+						metadata: {},
+						...paymentIntentTimestamps,
+					});
+
+					await update("invoices", [{ field: "id", value: invoice.id }], {
+						payment_intent_id: paymentIntent.id,
+					});
+				}
+			}
+			return null;
+		}
+
+		const requestedCredit = Math.abs(prorationAmount);
+		const credited = await creditPendingInvoice(
+			subscriptionId,
+			requestedCredit,
+			{
+				description: "Proration credit",
+				period_start: current.current_period_start,
+				period_end: current.current_period_end,
+				metadata: { proration_behavior: billing.prorationBehavior },
+			},
+		);
+		const remainingCredit = requestedCredit - (credited?.applied ?? 0);
+		if (remainingCredit <= 0) return null;
+
+		const remainingTax = Math.round(
+			(proration.pricing.tax * remainingCredit) / requestedCredit,
+		);
+		return adjustPendingProration(
+			subscriptionId,
+			-remainingCredit - remainingTax,
+			remainingTax,
+		);
+	};
+
+	const prorateItemChange = async (
+		subscriptionId: string,
+		previousItems: readonly DbSubscriptionItem[],
+		nextItems: readonly DbSubscriptionItem[],
+		prorationBehavior: string | undefined,
+	) => {
+		if (!prorationBehavior || prorationBehavior === ProrationBehavior.NONE) {
+			return;
+		}
+		const current = await findOne("subscriptions", [
+			{ field: "id", value: subscriptionId },
+		]);
+		if (current?.status !== SubscriptionStatus.ACTIVE) return;
+		const priceIds = [
+			...new Set([...previousItems, ...nextItems].map((item) => item.price_id)),
+		];
+		const prices = await findMany(
+			"prices",
+			[{ field: "id", value: priceIds, operator: "in" }],
+			{ limit: priceIds.length },
+		);
+		const priceMap = new Map(prices.map((price) => [price.id, price]));
+		await applyItemsProration(
+			current,
+			{ items: previousItems, priceMap },
+			{ items: nextItems, priceMap },
+			{
+				prorationBehavior,
+				paymentMethodId: current.payment_method_id,
+				collectionMethod: current.collection_method,
+				daysUntilDue: current.days_until_due,
+			},
+		);
+	};
+
 	return {
 		createAgentIdentity: async (identity: AgentIdentityCreateRequest) => {
 			const timestamps = createTimestampPair();
@@ -3896,13 +4956,13 @@ export const createInternalAdapter = (
 					: null;
 
 				const periodStart = now;
-				const periodEnd = trialEnd
-					? trialEnd
-					: calculatePeriodEnd(
-							periodStart,
-							billingInterval!,
-							billingIntervalCount!,
-						);
+				const periodEnd =
+					trialEnd ??
+					addBillingPeriods(
+						periodStart,
+						billingInterval,
+						billingIntervalCount!,
+					);
 
 				let initialStatus: SubscriptionStatus;
 				if (trialEnd) {
@@ -3922,6 +4982,7 @@ export const createInternalAdapter = (
 					status: initialStatus,
 					current_period_start: now,
 					current_period_end: periodEnd,
+					billing_cycle_anchor: trialEnd ?? periodStart,
 					trial_start: trialEnd ? now : null,
 					trial_end: trialEnd,
 					cancel_at_period_end: subscription.cancel_at_period_end ?? false,
@@ -3956,124 +5017,44 @@ export const createInternalAdapter = (
 				}
 
 				if (!trialEnd) {
-					let subtotal = 0;
+					const pricingLines: InvoicePricingLine[] = [];
 					for (const item of subscription.items) {
 						const price = priceMap.get(item.price_id)!;
-						subtotal +=
-							price.type === "METERED"
-								? 0
-								: (price.unit_amount ?? 0) * item.quantity;
-					}
-
-					let discountAmount = 0;
-					if (subscription.discount_id) {
-						const discount = await findOne("discounts", [
-							{ field: "id", value: subscription.discount_id },
-							{ field: "deleted", value: false },
-						]);
-
-						if (discount && discount.active) {
-							const nowMs = Date.now();
-							const isStarted = discount.starts_at
-								? discount.starts_at.getTime() <= nowMs
-								: true;
-							const isNotExpired = discount.expires_at
-								? discount.expires_at.getTime() > nowMs
-								: true;
-							const meetsMinimum = subtotal >= (discount.minimum_amount ?? 0);
-
-							if (isStarted && isNotExpired && meetsMinimum) {
-								// Row-lock the discount so concurrent redemptions serialize before the unbackstopped count-then-insert below.
-								await update(
-									"discounts",
-									[{ field: "id", value: discount.id }],
-									{
-										updated_at: new Date(),
-									},
-								);
-
-								let canUse = true;
-
-								if (discount.max_uses !== null) {
-									const totalRedemptions = await count("discount_redemptions", [
-										{ field: "discount_id", value: discount.id },
-									]);
-									if (totalRedemptions >= discount.max_uses) {
-										canUse = false;
-									}
-								}
-
-								if (canUse && discount.max_uses_per_customer !== null) {
-									const customerRedemptions = await count(
-										"discount_redemptions",
-										[
-											{ field: "discount_id", value: discount.id },
-											{ field: "customer_id", value: subscription.customer_id },
-										],
-									);
-									if (customerRedemptions >= discount.max_uses_per_customer) {
-										canUse = false;
-									}
-								}
-
-								if (canUse) {
-									if (discount.type === "PERCENTAGE") {
-										discountAmount = Math.floor(
-											subtotal * (discount.value / 100),
-										);
-									} else {
-										discountAmount = discount.value;
-									}
-
-									if (discount.maximum_discount_amount) {
-										discountAmount = Math.min(
-											discountAmount,
-											discount.maximum_discount_amount,
-										);
-									}
-
-									discountAmount = Math.min(discountAmount, subtotal);
-
-									await create("discount_redemptions", {
-										discount_id: discount.id,
-										customer_id: subscription.customer_id,
-										subscription_id: sub.id,
-										discount_amount: discountAmount,
-									});
-								}
-							}
-						}
-					}
-
-					let taxAmount = 0;
-					for (const item of subscription.items) {
-						const price = priceMap.get(item.price_id)!;
-						const product = productMap.get(price.product_id);
-
-						if (product?.tax && product.tax > 0) {
-							const itemAmount =
+						pricingLines.push({
+							amount:
 								price.type === "METERED"
 									? 0
-									: (price.unit_amount ?? 0) * item.quantity;
-							const itemDiscountShare =
-								subtotal > 0 ? (discountAmount * itemAmount) / subtotal : 0;
-							const itemAfterDiscount = itemAmount - itemDiscountShare;
-							taxAmount += Math.floor(itemAfterDiscount * (product.tax / 100));
-						}
+									: (await licensedLineAmount(price, item.quantity)).amount,
+							taxRate: productMap.get(price.product_id)?.tax ?? 0,
+							discountable: true,
+						});
 					}
-
-					const total = subtotal - discountAmount + taxAmount;
+					const resolvedDiscount = await resolveInvoiceDiscount(
+						sub,
+						now,
+						pricingLines,
+						subscription.items.map((item) => priceMap.get(item.price_id)),
+					);
+					const pricing = priceInvoiceLines(
+						resolvedDiscount?.lines ?? pricingLines,
+						resolvedDiscount?.amount ?? 0,
+					);
+					const appliedDiscountId =
+						resolvedDiscount && pricing.discount > 0
+							? resolvedDiscount.discount.id
+							: null;
+					const total = pricing.total;
 
 					const invoiceTimestamps = createTimestampPair();
 					const invoice = await create("invoices", {
-						number: generateInvoiceNumber(),
+						number: await allocateInvoiceNumber(),
 						customer_id: subscription.customer_id,
 						subscription_id: sub.id,
 						payment_method_id: effectivePaymentMethodId,
 						status: InvoiceStatus.DRAFT,
-						subtotal,
-						tax: taxAmount,
-						discount: discountAmount,
+						subtotal: pricing.subtotal,
+						tax: pricing.tax,
+						discount: pricing.discount,
 						total,
 						amount_paid: 0,
 						amount_due: total,
@@ -4097,25 +5078,9 @@ export const createInternalAdapter = (
 						...invoiceTimestamps,
 					});
 
-					for (const item of subscription.items) {
+					for (const [index, item] of subscription.items.entries()) {
 						const price = priceMap.get(item.price_id)!;
 						const product = productMap.get(price.product_id);
-
-						const unitAmount = price.unit_amount ?? 0;
-						const amount =
-							price.type === "METERED" ? 0 : unitAmount * item.quantity;
-
-						const lineDiscountAmount =
-							subtotal > 0
-								? Math.floor((discountAmount * amount) / subtotal)
-								: 0;
-
-						const lineTaxAmount =
-							product?.tax && product.tax > 0
-								? Math.floor(
-										(amount - lineDiscountAmount) * (product.tax / 100),
-									)
-								: 0;
 
 						await create("invoice_line_items", {
 							invoice_id: invoice.id,
@@ -4123,18 +5088,30 @@ export const createInternalAdapter = (
 								(i) => i.price_id === item.price_id,
 							)?.id,
 							price_id: item.price_id,
-							discount_id: subscription.discount_id ?? null,
+							discount_id: resolvedDiscount?.lines[index]?.discountable
+								? appliedDiscountId
+								: null,
 							description: product?.name
 								? `${product.name} (${billingInterval!.toLowerCase()}ly)`
 								: `Subscription item`,
 							quantity: item.quantity,
-							unit_amount: unitAmount,
-							amount,
-							discount_amount: lineDiscountAmount,
-							tax_amount: lineTaxAmount,
+							unit_amount: price.unit_amount ?? 0,
+							amount: pricingLines[index]!.amount,
+							discount_amount: pricing.lines[index]!.discount_amount,
+							tax_amount: pricing.lines[index]!.tax_amount,
 							period_start: now,
 							period_end: periodEnd,
 							metadata: {},
+						});
+					}
+
+					if (resolvedDiscount?.firstApplication && appliedDiscountId) {
+						await create("discount_redemptions", {
+							discount_id: appliedDiscountId,
+							customer_id: subscription.customer_id,
+							subscription_id: sub.id,
+							invoice_id: invoice.id,
+							discount_amount: pricing.discount,
 						});
 					}
 
@@ -4412,161 +5389,22 @@ export const createInternalAdapter = (
 					data.proration_behavior &&
 					data.proration_behavior !== ProrationBehavior.NONE
 				) {
-					const nextPriceMap = new Map(
-						nextPrices.map((price) => [price.id, price]),
+					const pendingProrationAdjustment = await applyItemsProration(
+						current,
+						{ items: existingItems, priceMap: existingPriceMap },
+						{
+							items: nextItems,
+							priceMap: new Map(nextPrices.map((price) => [price.id, price])),
+						},
+						{
+							prorationBehavior: data.proration_behavior,
+							paymentMethodId: effectivePaymentMethodId ?? null,
+							collectionMethod: effectiveCollectionMethod,
+							daysUntilDue: updated.days_until_due,
+						},
 					);
-					const previousSubtotal = calculateDbSubscriptionItemsSubtotal(
-						existingItems,
-						existingPriceMap,
-					);
-					const nextSubtotal = calculateDbSubscriptionItemsSubtotal(
-						nextItems,
-						nextPriceMap,
-					);
-					const ratio = calculateRemainingPeriodRatio(
-						current.current_period_start,
-						current.current_period_end,
-					);
-					const prorationAmount = Math.round(
-						(nextSubtotal - previousSubtotal) * ratio,
-					);
-
-					if (prorationAmount !== 0) {
-						if (
-							data.proration_behavior === ProrationBehavior.CREATE_PRORATIONS
-						) {
-							updated.pending_proration_adjustment =
-								await adjustPendingProration(subscriptionId, prorationAmount);
-						} else if (prorationAmount > 0) {
-							const customer = await findOne("customers", [
-								{ field: "id", value: updated.customer_id },
-							]);
-							if (!customer) {
-								throw new Error(`Customer ${updated.customer_id} not found`);
-							}
-
-							// The proration starts now; starting at the period start would collide with the cycle invoice on invoices_subscription_period_idx.
-							const changedAt = new Date();
-							const invoiceTimestamps = createTimestampPair();
-							const invoice = await create("invoices", {
-								number: generateInvoiceNumber(),
-								customer_id: updated.customer_id,
-								subscription_id: subscriptionId,
-								payment_method_id: effectivePaymentMethodId ?? null,
-								status: InvoiceStatus.DRAFT,
-								subtotal: prorationAmount,
-								tax: 0,
-								discount: 0,
-								total: prorationAmount,
-								amount_paid: 0,
-								amount_due: prorationAmount,
-								period_start: changedAt,
-								period_end: current.current_period_end,
-								due_date:
-									effectiveCollectionMethod === CollectionMethod.SEND_INVOICE &&
-									updated.days_until_due
-										? new Date(
-												Date.now() +
-													updated.days_until_due * 24 * 60 * 60 * 1000,
-											)
-										: null,
-								collection_method:
-									effectiveCollectionMethod as CollectionMethod,
-								auto_advance: true,
-								attempt_count: 0,
-								customer_name: `${customer.first_name}${customer.last_name ? ` ${customer.last_name}` : ""}`,
-								customer_email: customer.email,
-								customer_phone: customer.phone_number,
-								description: "Proration adjustment",
-								metadata: {
-									proration_behavior: data.proration_behavior,
-									[SUBSCRIPTION_PRORATION_PURPOSE_KEY]:
-										SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
-								},
-								...invoiceTimestamps,
-							});
-
-							await create("invoice_line_items", {
-								invoice_id: invoice.id,
-								subscription_item_id: null,
-								price_id: null,
-								discount_id: null,
-								description: "Proration adjustment",
-								quantity: 1,
-								unit_amount: prorationAmount,
-								amount: prorationAmount,
-								discount_amount: 0,
-								tax_amount: 0,
-								period_start: changedAt,
-								period_end: current.current_period_end,
-								metadata: {
-									proration_behavior: data.proration_behavior,
-									[SUBSCRIPTION_PRORATION_PURPOSE_KEY]:
-										SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
-								},
-							});
-
-							if (
-								effectiveCollectionMethod ===
-									CollectionMethod.CHARGE_AUTOMATICALLY &&
-								effectivePaymentMethodId
-							) {
-								await update("invoices", [{ field: "id", value: invoice.id }], {
-									status: InvoiceStatus.OPEN,
-									finalized_at: new Date(),
-								});
-
-								const paymentMethod = await findOne("payment_methods", [
-									{ field: "id", value: effectivePaymentMethodId },
-								]);
-
-								if (paymentMethod) {
-									const paymentIntentTimestamps = createTimestampPair();
-									const paymentIntent = await create("payment_intents", {
-										customer_id: updated.customer_id,
-										amount: prorationAmount,
-										phone_number: paymentMethod.phone_number,
-										payment_provider: paymentMethod.payment_provider,
-										status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
-										subscription_id: subscriptionId,
-										invoice_id: invoice.id,
-										description: `Proration adjustment for subscription ${subscriptionId}`,
-										metadata: {},
-										...paymentIntentTimestamps,
-									});
-
-									await update(
-										"invoices",
-										[{ field: "id", value: invoice.id }],
-										{ payment_intent_id: paymentIntent.id },
-									);
-								}
-							}
-						} else {
-							const requestedCredit = Math.abs(prorationAmount);
-							const credited = await creditPendingInvoice(
-								subscriptionId,
-								requestedCredit,
-								{
-									description: "Proration credit",
-									period_start: current.current_period_start,
-									period_end: current.current_period_end,
-									metadata: {
-										proration_behavior: data.proration_behavior,
-									},
-								},
-							);
-							const remainingCredit =
-								requestedCredit - (credited?.applied ?? 0);
-
-							if (remainingCredit > 0) {
-								updated.pending_proration_adjustment =
-									await adjustPendingProration(
-										subscriptionId,
-										-remainingCredit,
-									);
-							}
-						}
+					if (pendingProrationAdjustment !== null) {
+						updated.pending_proration_adjustment = pendingProrationAdjustment;
 					}
 				}
 
@@ -4578,6 +5416,7 @@ export const createInternalAdapter = (
 			subscriptionId: string,
 			data?: SubscriptionCancelRequest & {
 				cancel_at?: number;
+				keep_unplaced_credit?: boolean;
 			},
 		) => {
 			const current = await findOne("subscriptions", [
@@ -4603,15 +5442,18 @@ export const createInternalAdapter = (
 				data?.prorate &&
 				current.status !== SubscriptionStatus.TRIALING &&
 				current.status !== SubscriptionStatus.INCOMPLETE
-					? Math.round(
-							calculateDbSubscriptionItemsSubtotal(
-								items,
-								new Map(prices.map((price) => [price.id, price])),
-							) *
-								calculateRemainingPeriodRatio(
-									current.current_period_start,
-									current.current_period_end,
-								),
+					? Math.max(
+							0,
+							-(
+								await prorateSubscriptionItems(
+									current,
+									{
+										items,
+										priceMap: new Map(prices.map((price) => [price.id, price])),
+									},
+									null,
+								)
+							).pricing.total,
 						)
 					: 0;
 
@@ -4620,11 +5462,7 @@ export const createInternalAdapter = (
 					"invoices",
 					[
 						{ field: "subscription_id", value: subscriptionId },
-						{
-							field: "status",
-							value: [InvoiceStatus.DRAFT, InvoiceStatus.OPEN],
-							operator: "in",
-						},
+						{ field: "status", value: InvoiceStatus.DRAFT },
 					],
 					{ sortBy: { field: "created_at", direction: "desc" }, limit: 1 },
 				);
@@ -4633,7 +5471,7 @@ export const createInternalAdapter = (
 
 				if (requestedCredit > availableCreditSink) {
 					throw new CodedError(
-						"Immediate cancellation proration is only supported when the latest unpaid invoice can absorb the full credit",
+						PRORATION_CREDIT_NOT_SUPPORTED_MESSAGE,
 						"PRORATION_CREDIT_NOT_SUPPORTED",
 					);
 				}
@@ -4721,6 +5559,17 @@ export const createInternalAdapter = (
 					amount: credited.applied,
 					currency: credited.invoice.currency,
 				};
+			}
+
+			if (
+				result.ended_at &&
+				current.status !== SubscriptionStatus.TRIALING &&
+				current.status !== SubscriptionStatus.INCOMPLETE
+			) {
+				await createSubscriptionPeriodInvoice(subscriptionId, undefined, {
+					endedAt: result.ended_at,
+					keepUnplacedCredit: data?.keep_unplaced_credit ?? false,
+				});
 			}
 
 			return {
@@ -4812,11 +5661,12 @@ export const createInternalAdapter = (
 					...(restartPeriod && firstPrice
 						? {
 								current_period_start: now,
-								current_period_end: calculatePeriodEnd(
+								current_period_end: addBillingPeriods(
 									now,
-									firstPrice.billing_interval ?? "MONTH",
+									firstPrice.billing_interval,
 									firstPrice.billing_interval_count ?? 1,
 								),
+								billing_cycle_anchor: now,
 							}
 						: {}),
 				},
@@ -4896,18 +5746,18 @@ export const createInternalAdapter = (
 				data.proration_behavior !== ProrationBehavior.NONE &&
 				!periodBilled
 			) {
-				const subtotal = calculateDbSubscriptionItemsSubtotal(items, priceMap);
-				const ratio = calculateRemainingPeriodRatio(
-					current.current_period_start,
-					current.current_period_end,
-				);
-				const prorationAmount = Math.round(subtotal * ratio);
+				const proration = await prorateSubscriptionItems(current, null, {
+					items,
+					priceMap,
+				});
+				const prorationAmount = proration.pricing.total;
 
 				if (prorationAmount > 0) {
 					if (data.proration_behavior === ProrationBehavior.CREATE_PRORATIONS) {
 						result.pending_proration_adjustment = await adjustPendingProration(
 							subscriptionId,
-							prorationAmount,
+							proration.pricing.subtotal,
+							proration.pricing.tax,
 						);
 						// Deferred prorations leave no invoice, so the covered period is recorded on the subscription for the next resume.
 						await update(
@@ -4925,13 +5775,13 @@ export const createInternalAdapter = (
 
 						const invoiceTimestamps = createTimestampPair();
 						const invoice = await create("invoices", {
-							number: generateInvoiceNumber(),
+							number: await allocateInvoiceNumber(),
 							customer_id: result.customer_id,
 							subscription_id: subscriptionId,
 							payment_method_id: result.payment_method_id,
 							status: InvoiceStatus.DRAFT,
-							subtotal: prorationAmount,
-							tax: 0,
+							subtotal: proration.pricing.subtotal,
+							tax: proration.pricing.tax,
 							discount: 0,
 							total: prorationAmount,
 							amount_paid: 0,
@@ -4960,17 +5810,8 @@ export const createInternalAdapter = (
 							...invoiceTimestamps,
 						});
 
-						await create("invoice_line_items", {
-							invoice_id: invoice.id,
-							subscription_item_id: null,
-							price_id: null,
-							discount_id: null,
+						await createProrationLineItems(invoice.id, proration, {
 							description: "Proration adjustment on resume",
-							quantity: 1,
-							unit_amount: prorationAmount,
-							amount: prorationAmount,
-							discount_amount: 0,
-							tax_amount: 0,
 							period_start: now,
 							period_end: current.current_period_end,
 							metadata: {
@@ -5070,25 +5911,13 @@ export const createInternalAdapter = (
 			}
 
 			const newStart = new Date(periodEnd);
-			const newEnd = new Date(periodEnd);
-			const count = price.billing_interval_count ?? 1;
-
-			switch (price.billing_interval) {
-				case "DAY":
-					newEnd.setDate(newEnd.getDate() + count);
-					break;
-				case "WEEK":
-					newEnd.setDate(newEnd.getDate() + 7 * count);
-					break;
-				case "MONTH":
-					newEnd.setMonth(newEnd.getMonth() + count);
-					break;
-				case "YEAR":
-					newEnd.setFullYear(newEnd.getFullYear() + count);
-					break;
-				default:
-					newEnd.setMonth(newEnd.getMonth() + 1);
-			}
+			const anchor = subscription.billing_cycle_anchor ?? periodEnd;
+			const newEnd = nextBillingPeriodEnd(
+				anchor,
+				periodEnd,
+				price.billing_interval,
+				price.billing_interval_count ?? 1,
+			);
 
 			// CAS: advance only if the period read is still current; a concurrent or replayed job matches 0 rows and returns null, so the caller skips invoicing.
 			const result = await update(
@@ -5103,6 +5932,7 @@ export const createInternalAdapter = (
 				{
 					current_period_start: newStart,
 					current_period_end: newEnd,
+					billing_cycle_anchor: anchor,
 					...(options?.newStatus ? { status: options.newStatus } : {}),
 				},
 			);
@@ -5299,223 +6129,10 @@ export const createInternalAdapter = (
 			});
 		},
 
-		createRenewalInvoice: async (
+		createRenewalInvoice: (
 			subscriptionId: string,
 			usagePeriod?: { start: Date; end: Date },
-		) => {
-			return runWithTransaction(adapter, async () => {
-				const subscription = await findOne("subscriptions", [
-					{ field: "id", value: subscriptionId },
-				]);
-				if (!subscription) {
-					throw new Error(`Subscription ${subscriptionId} not found`);
-				}
-				const customer = await findOne("customers", [
-					{ field: "id", value: subscription.customer_id },
-				]);
-				if (!customer) {
-					throw new Error(`Customer ${subscription.customer_id} not found`);
-				}
-				const items = await findMany("subscription_items", [
-					{ field: "subscription_id", value: subscriptionId },
-				]);
-				const pendingProrationAdjustment =
-					subscription.pending_proration_adjustment;
-				const meterPeriod = usagePeriod ?? {
-					start: subscription.current_period_start,
-					end: subscription.current_period_end,
-				};
-				const lineItemsData: Array<{
-					price_id: string | null;
-					description: string;
-					quantity: number;
-					unit_amount: number;
-					amount: number;
-					period_start: Date;
-					period_end: Date;
-					meter_id?: string;
-					measured_usage?: number;
-					price?: DbPrice;
-					tiers?: DbPriceTier[];
-				}> = [];
-
-				for (const item of items) {
-					const price = await findOne("prices", [
-						{ field: "id", value: item.price_id },
-					]);
-					if (!price) continue;
-
-					if (price.type !== "METERED") {
-						const quantity = item.quantity ?? 1;
-						lineItemsData.push({
-							price_id: price.id,
-							description: `${price.id} × ${quantity}`,
-							quantity,
-							unit_amount: price.unit_amount ?? 0,
-							amount: (price.unit_amount ?? 0) * quantity,
-							period_start: subscription.current_period_start,
-							period_end: subscription.current_period_end,
-						});
-						continue;
-					}
-
-					const meterId = item.meter_id ?? price.meter_id;
-					if (!meterId)
-						throw new Error(`Metered price ${price.id} has no meter`);
-					const meter = await findOne("meters", [
-						{ field: "id", value: meterId },
-					]);
-					if (!meter) throw new Error(`Meter ${meterId} not found`);
-					const measuredUsage = await measuredMeterUsage(
-						meter,
-						subscription.customer_id,
-						meterPeriod.start,
-						meterPeriod.end,
-					);
-					const tiers =
-						price.model === "TIERED" || price.model === "VOLUME"
-							? await findMany("price_tiers", [
-									{ field: "price_id", value: price.id },
-								])
-							: [];
-					const measuredLine = meteredLineAmount(price, measuredUsage, tiers);
-					lineItemsData.push({
-						price_id: price.id,
-						description: `${meter.name}: ${measuredUsage} measured units`,
-						quantity: measuredLine.quantity,
-						unit_amount: measuredLine.unitAmount,
-						amount: measuredLine.amount,
-						period_start: meterPeriod.start,
-						period_end: meterPeriod.end,
-						meter_id: meterId,
-						measured_usage: measuredUsage,
-						price,
-						tiers,
-					});
-				}
-
-				const invoiceTimestamps = createTimestampPair();
-				let invoice: DbInvoice;
-				try {
-					invoice = await create("invoices", {
-						number: generateInvoiceNumber(),
-						customer_id: subscription.customer_id,
-						subscription_id: subscriptionId,
-						payment_method_id: subscription.payment_method_id,
-						status: InvoiceStatus.DRAFT,
-						subtotal: 0,
-						tax: 0,
-						discount: 0,
-						total: 0,
-						amount_paid: 0,
-						amount_due: 0,
-						period_start: subscription.current_period_start,
-						period_end: subscription.current_period_end,
-						collection_method:
-							subscription.collection_method ?? "CHARGE_AUTOMATICALLY",
-						auto_advance: true,
-						customer_name:
-							`${customer.first_name} ${customer.last_name ?? ""}`.trim(),
-						customer_email: customer.email,
-						customer_phone: customer.phone_number,
-						...invoiceTimestamps,
-					});
-				} catch (error) {
-					if (
-						error instanceof Error &&
-						error.message.includes("invoices_subscription_period_idx")
-					) {
-						return null;
-					}
-					throw error;
-				}
-
-				for (const line of lineItemsData) {
-					if (
-						!line.meter_id ||
-						line.measured_usage === undefined ||
-						!line.price
-					) {
-						continue;
-					}
-					const credits = await consumeMeterCreditsForInvoice(
-						subscription.customer_id,
-						line.meter_id,
-						invoice.id,
-						line.measured_usage,
-					);
-					const billableUsage = line.measured_usage - credits;
-					const billableLine = meteredLineAmount(
-						line.price,
-						billableUsage,
-						line.tiers ?? [],
-					);
-					line.quantity = billableLine.quantity;
-					line.unit_amount = billableLine.unitAmount;
-					line.amount = billableLine.amount;
-					line.description = `${line.description}; ${credits} credited; ${billableUsage} billable`;
-				}
-
-				let subtotal = lineItemsData.reduce(
-					(sum, line) => sum + line.amount,
-					0,
-				);
-				let remainingPendingAdjustment = pendingProrationAdjustment;
-				if (pendingProrationAdjustment !== 0) {
-					const appliedAdjustment =
-						pendingProrationAdjustment < 0
-							? Math.max(pendingProrationAdjustment, -subtotal)
-							: pendingProrationAdjustment;
-					if (appliedAdjustment !== 0) {
-						subtotal += appliedAdjustment;
-						remainingPendingAdjustment =
-							pendingProrationAdjustment - appliedAdjustment;
-						lineItemsData.push({
-							price_id: null,
-							description:
-								appliedAdjustment > 0
-									? "Proration adjustment"
-									: "Proration credit",
-							quantity: 1,
-							unit_amount: appliedAdjustment,
-							amount: appliedAdjustment,
-							period_start: subscription.current_period_start,
-							period_end: subscription.current_period_end,
-						});
-					}
-				}
-
-				const updatedInvoice = await update(
-					"invoices",
-					[{ field: "id", value: invoice.id }],
-					{ subtotal, total: subtotal, amount_due: subtotal },
-				);
-				if (!updatedInvoice) throw new Error(`Invoice ${invoice.id} not found`);
-				invoice = updatedInvoice;
-
-				for (const line of lineItemsData) {
-					await create("invoice_line_items", {
-						invoice_id: invoice.id,
-						price_id: line.price_id,
-						description: line.description,
-						quantity: Math.max(1, line.quantity),
-						unit_amount: line.unit_amount,
-						amount: line.amount,
-						discount_amount: 0,
-						tax_amount: 0,
-						period_start: line.period_start,
-						period_end: line.period_end,
-					});
-				}
-
-				const appliedToInvoice =
-					pendingProrationAdjustment - remainingPendingAdjustment;
-				if (appliedToInvoice !== 0) {
-					await adjustPendingProration(subscriptionId, -appliedToInvoice);
-				}
-				return buildInvoiceResponseWithLines(invoice, findMany);
-			});
-		},
+		) => createSubscriptionPeriodInvoice(subscriptionId, usagePeriod),
 
 		findSubscriptionsDueForRenewal: async (before) => {
 			const subscriptions = await findMany("subscriptions", [
@@ -5584,34 +6201,36 @@ export const createInternalAdapter = (
 		},
 
 		findSubscriptionsDueForDunning: async (limit) => {
-			// Recovers dunning chains lost to a crash; with no per-attempt marker, the only durable signal is a PAST_DUE subscription with an unpaid OPEN invoice.
 			const subscriptions = await findMany(
 				"subscriptions",
 				[{ field: "status", value: SubscriptionStatus.PAST_DUE }],
 				{ limit },
 			);
-			if (!subscriptions.length) return [];
 
-			const subscriptionIds = subscriptions.map((s) => s.id);
-			const invoices = await findMany("invoices", [
-				{ field: "subscription_id", value: subscriptionIds, operator: "in" },
-				{ field: "status", value: InvoiceStatus.OPEN },
-				{ field: "amount_due", value: 0, operator: "gt" },
-			]);
-
-			const bySubscription = new Map<string, (typeof invoices)[number]>();
-			for (const invoice of invoices) {
-				if (!invoice.subscription_id) continue;
-				if (!bySubscription.has(invoice.subscription_id)) {
-					bySubscription.set(invoice.subscription_id, invoice);
-				}
+			const candidates = [];
+			for (const subscription of subscriptions) {
+				const [invoice] = await findMany(
+					"invoices",
+					[
+						{ field: "subscription_id", value: subscription.id },
+						{ field: "status", value: InvoiceStatus.OPEN },
+						{
+							field: "collection_method",
+							value: CollectionMethod.CHARGE_AUTOMATICALLY,
+						},
+						{ field: "amount_due", value: 0, operator: "gt" },
+					],
+					{ sortBy: { field: "created_at", direction: "asc" }, limit: 1 },
+				);
+				if (!invoice) continue;
+				candidates.push({
+					subscription_id: addPrefix("subscriptions", subscription.id),
+					invoice_id: addPrefix("invoices", invoice.id),
+					attempt_count: invoice.attempt_count,
+					next_payment_attempt: invoice.next_payment_attempt,
+				});
 			}
-
-			return [...bySubscription.entries()].map(([subscriptionId, invoice]) => ({
-				subscription_id: addPrefix("subscriptions", subscriptionId),
-				invoice_id: addPrefix("invoices", invoice.id),
-				attempt_count: invoice.attempt_count,
-			}));
+			return candidates;
 		},
 
 		findPausedSubscriptionsToResume: async (before) => {
@@ -5796,24 +6415,38 @@ export const createInternalAdapter = (
 			return subscriptionResponse(updated, subscriptionItems, prices);
 		},
 
-		createSubscriptionItem: async (item: {
+		createSubscriptionItem: async ({
+			proration_behavior: prorationBehavior,
+			...item
+		}: {
 			price_id: string;
 			quantity: number;
 			subscription_id: string;
 			metadata?: Metadata;
-		}) => {
-			const price = await findOne("prices", [
-				{ field: "id", value: item.price_id },
-			]);
-			if (!price) throw new Error(`Price ${item.price_id} not found`);
-			const itemTimestamps = createTimestampPair();
-			const result = await create("subscription_items", {
-				...item,
-				meter_id: price.meter_id,
-				...itemTimestamps,
-			});
-			return subscriptionItemBasicResponse(result);
-		},
+			proration_behavior?: string;
+		}) =>
+			runWithTransaction(adapter, async () => {
+				const price = await findOne("prices", [
+					{ field: "id", value: item.price_id },
+				]);
+				if (!price) throw new Error(`Price ${item.price_id} not found`);
+				const previousItems = await findMany("subscription_items", [
+					{ field: "subscription_id", value: item.subscription_id },
+				]);
+				const itemTimestamps = createTimestampPair();
+				const result = await create("subscription_items", {
+					...item,
+					meter_id: price.meter_id,
+					...itemTimestamps,
+				});
+				await prorateItemChange(
+					item.subscription_id,
+					previousItems,
+					[...previousItems, result],
+					prorationBehavior,
+				);
+				return subscriptionItemBasicResponse(result);
+			}),
 
 		findSubscriptionItemById: async (itemId) => {
 			const item = await findOne("subscription_items", [
@@ -5825,33 +6458,69 @@ export const createInternalAdapter = (
 
 		updateSubscriptionItem: async (
 			itemId: string,
-			data: {
+			{
+				proration_behavior: prorationBehavior,
+				...data
+			}: {
 				price_id?: string;
 				quantity?: number;
 				metadata?: Metadata;
+				proration_behavior?: string;
 			},
-		) => {
-			const price = data.price_id
-				? await findOne("prices", [{ field: "id", value: data.price_id }])
-				: null;
-			if (data.price_id && !price) {
-				throw new Error(`Price ${data.price_id} not found`);
-			}
-			const result = await update(
-				"subscription_items",
-				[{ field: "id", value: itemId }],
-				{
-					...data,
-					...(price ? { meter_id: price.meter_id } : {}),
-				},
-			);
+		) =>
+			runWithTransaction(adapter, async () => {
+				const price = data.price_id
+					? await findOne("prices", [{ field: "id", value: data.price_id }])
+					: null;
+				if (data.price_id && !price) {
+					throw new Error(`Price ${data.price_id} not found`);
+				}
+				const existing = await findOne("subscription_items", [
+					{ field: "id", value: itemId },
+				]);
+				if (!existing) {
+					throw new Error(`Subscription item ${itemId} not found`);
+				}
+				const previousItems = await findMany("subscription_items", [
+					{ field: "subscription_id", value: existing.subscription_id },
+				]);
+				const result = await update(
+					"subscription_items",
+					[{ field: "id", value: itemId }],
+					{
+						...data,
+						...(price ? { meter_id: price.meter_id } : {}),
+					},
+				);
 
-			if (!result) {
-				throw new Error(`Subscription item ${itemId} not found`);
-			}
+				if (!result) {
+					throw new Error(`Subscription item ${itemId} not found`);
+				}
 
-			return subscriptionItemBasicResponse(result);
-		},
+				if (data.quantity !== undefined) {
+					const assigned = await count("subscription_seats", [
+						{ field: "subscription_item_id", value: itemId },
+						{ field: "status", value: "ASSIGNED" },
+					]);
+					if (assigned > data.quantity) {
+						throw new ApiError(
+							`Quantity ${data.quantity} is below the ${assigned} seats assigned to this subscription item`,
+							"SEAT_QUANTITY_BELOW_ASSIGNED",
+							409,
+						);
+					}
+				}
+
+				await prorateItemChange(
+					existing.subscription_id,
+					previousItems,
+					previousItems.map((item) =>
+						item.id === existing.id ? result : item,
+					),
+					prorationBehavior,
+				);
+				return subscriptionItemBasicResponse(result);
+			}),
 
 		deleteSubscriptionItem: async (itemId: string) => {
 			const existing = await findOne("subscription_items", [
@@ -5923,21 +6592,27 @@ export const createInternalAdapter = (
 		// The partial unique `subscription_seats_assigned_idx` rejects a duplicate live seat (SEAT_ALREADY_ASSIGNED); capacity is count, insert, recount in the caller's transaction.
 		assignSubscriptionSeat: async ({
 			subscription_item_id,
-			quantity,
 			external_seat_id,
 			metadata,
 		}: {
 			subscription_item_id: string;
-			quantity: number;
 			external_seat_id: string;
 			metadata?: Metadata;
 		}): Promise<SubscriptionSeatResponse> => {
 			// This no-op updated_at bump row-locks the item so concurrent assigners serialize; under READ COMMITTED both would otherwise see room.
-			await update(
+			const item = await update(
 				"subscription_items",
 				[{ field: "id", value: subscription_item_id }],
 				{ updated_at: new Date() },
 			);
+			if (!item) {
+				throw new ApiError(
+					`No subscription item found with id: '${subscription_item_id}'`,
+					"SUBSCRIPTION_ITEM_NOT_FOUND",
+					404,
+				);
+			}
+			const { quantity } = item;
 
 			const assignedBefore = await count("subscription_seats", [
 				{ field: "subscription_item_id", value: subscription_item_id },
@@ -5957,6 +6632,7 @@ export const createInternalAdapter = (
 				external_seat_id,
 				status: "ASSIGNED",
 				metadata: metadata ?? {},
+				...createTimestampPair(),
 			});
 
 			const assignedAfter = await count("subscription_seats", [
@@ -6040,7 +6716,7 @@ export const createInternalAdapter = (
 					: undefined;
 			const result = await create("invoices", {
 				...rest,
-				number: generateInvoiceNumber(),
+				number: await allocateInvoiceNumber(),
 				collection_method: invoice.collection_method as CollectionMethod,
 				metadata: invoice.metadata ?? {},
 				...(dueDate ? { due_date: dueDate } : {}),
@@ -6093,7 +6769,10 @@ export const createInternalAdapter = (
 			},
 		) => {
 			const { days_until_due, ...rest } = data;
-			let dueDate: Date | undefined;
+			let dueDate: Date | null | undefined =
+				data.collection_method === CollectionMethod.CHARGE_AUTOMATICALLY
+					? null
+					: undefined;
 			if (days_until_due !== undefined) {
 				const existing = await findOne("invoices", [
 					{ field: "id", value: invoiceId },
@@ -6223,7 +6902,10 @@ export const createInternalAdapter = (
 			);
 		},
 
-		finalizeInvoice: async (invoiceId: string) => {
+		finalizeInvoice: async (
+			invoiceId: string,
+			data?: { auto_advance?: boolean },
+		) => {
 			const invoice = await findOne("invoices", [
 				{ field: "id", value: invoiceId },
 			]);
@@ -6268,11 +6950,30 @@ export const createInternalAdapter = (
 					status: InvoiceStatus.OPEN,
 					finalized_at: finalizedAt,
 					...(dueDate ? { due_date: dueDate } : {}),
+					...(data?.auto_advance !== undefined
+						? { auto_advance: data.auto_advance }
+						: {}),
 					...(paymentToken ? { payment_token: paymentToken } : {}),
 				},
 			);
 			if (!result) return null;
-			return buildInvoiceResponseWithLines(result, findMany);
+			if (result.amount_due > 0) {
+				return buildInvoiceResponseWithLines(result, findMany);
+			}
+			const settled = await update(
+				"invoices",
+				[
+					{ field: "id", value: invoiceId },
+					{ field: "status", value: InvoiceStatus.OPEN },
+				],
+				{
+					status: InvoiceStatus.PAID,
+					amount_paid: result.total,
+					amount_due: 0,
+					paid_at: finalizedAt,
+				},
+			);
+			return buildInvoiceResponseWithLines(settled ?? result, findMany);
 		},
 
 		payInvoice: async (
@@ -6305,28 +7006,41 @@ export const createInternalAdapter = (
 		payInvoiceIfCurrent: async (
 			invoiceId: string,
 			currentStatuses: InvoiceStatus[],
-			data?: {
+			data: {
+				amount_paid: number;
 				payment_method_id?: string;
+				payment_intent_id?: string;
 				paid_at?: number;
 			},
 		) => {
-			const invoice = await findOne("invoices", [
-				{ field: "id", value: invoiceId },
-			]);
-			if (!invoice) throw new Error(`Invoice ${invoiceId} not found`);
-
-			const result = await update(
+			const invoice = await update(
 				"invoices",
 				[
 					{ field: "id", value: invoiceId },
 					{ field: "status", value: currentStatuses, operator: "in" },
 				],
+				{ updated_at: new Date() },
+			);
+			if (!invoice) return null;
+
+			const amountPaid = Math.min(
+				invoice.total,
+				invoice.amount_paid + data.amount_paid,
+			);
+			const amountDue = invoice.total - amountPaid;
+			const result = await update(
+				"invoices",
+				[{ field: "id", value: invoiceId }],
 				{
-					status: InvoiceStatus.PAID,
-					amount_paid: invoice.total,
-					amount_due: 0,
-					paid_at: data?.paid_at ? new Date(data.paid_at * 1000) : new Date(),
-					payment_method_id: data?.payment_method_id,
+					...(amountDue === 0 && {
+						status: InvoiceStatus.PAID,
+						paid_at: data.paid_at ? new Date(data.paid_at * 1000) : new Date(),
+					}),
+					amount_paid: amountPaid,
+					amount_due: amountDue,
+					payment_method_id: data.payment_method_id,
+					payment_intent_id:
+						data.payment_intent_id ?? invoice.payment_intent_id,
 				},
 			);
 			return result ? buildInvoiceResponseWithLines(result, findMany) : null;
@@ -6505,7 +7219,7 @@ export const createInternalAdapter = (
 		},
 
 		findInvoiceItemsByInvoice: async (invoiceId: string) => {
-			const results = await findMany("invoice_line_items", [
+			const results = await findAllInvoiceLines(findMany, [
 				{ field: "invoice_id", value: invoiceId },
 			]);
 
@@ -6847,10 +7561,64 @@ export const createInternalAdapter = (
 		},
 
 		findRefundsByPaymentIntent: async (paymentIntentId: string) => {
-			const results = await findMany("refunds", [
+			const refunds: RefundResponse[] = [];
+			for (let offset = 0; ; offset += REFUND_PAGE_SIZE) {
+				const page = await findMany(
+					"refunds",
+					[{ field: "payment_intent_id", value: paymentIntentId }],
+					{
+						limit: REFUND_PAGE_SIZE,
+						offset,
+						sortBy: { field: "id", direction: "asc" },
+					},
+				);
+				refunds.push(...page.map(refundResponse));
+				if (page.length < REFUND_PAGE_SIZE) return refunds;
+			}
+		},
+
+		sumRefundAmountByPaymentIntent: async (
+			paymentIntentId,
+			statuses,
+			excludeRefundId,
+		) => {
+			const [group] = await getAdapterOperations(adapter).sumBy(
+				"refunds",
+				"payment_intent_id",
+				"amount",
+				[
+					{ field: "payment_intent_id", value: paymentIntentId },
+					{ field: "status", value: statuses, operator: "in" },
+					...(excludeRefundId
+						? [{ field: "id", value: excludeRefundId, operator: "ne" as const }]
+						: []),
+				],
+			);
+			return group?.sum ?? 0;
+		},
+
+		sumReversedShillingsByPaymentIntent: async (
+			paymentIntentId,
+			excludeRefundId,
+		) => {
+			const groups = await countBy("refunds", "amount", [
 				{ field: "payment_intent_id", value: paymentIntentId },
+				{ field: "status", value: RefundStatus.SUCCEEDED },
+				{ field: "id", value: excludeRefundId, operator: "ne" },
 			]);
-			return results.map(refundResponse);
+			return groups.reduce(
+				(sum, group) =>
+					sum + group.count * minorUnitsToShillings(Number(group.key)),
+				0,
+			);
+		},
+
+		lockPaymentIntent: async (paymentIntentId) => {
+			await update(
+				"payment_intents",
+				[{ field: "id", value: paymentIntentId }],
+				{ updated_at: new Date() },
+			);
 		},
 
 		findStaleProcessingRefunds: async (before, limit) => {
@@ -7119,7 +7887,12 @@ export const createInternalAdapter = (
 			return result ? benefitGrantResponse(result) : null;
 		},
 
-		findBenefitGrantByScope: async (benefitId, customerId, subscriptionId) => {
+		findBenefitGrantByScope: async (
+			benefitId,
+			customerId,
+			subscriptionId,
+			paymentIntentId,
+		) => {
 			const filters: Where[] = [
 				{ field: "benefit_id", value: benefitId },
 				{ field: "customer_id", value: customerId },
@@ -7128,6 +7901,9 @@ export const createInternalAdapter = (
 				filters.push({ field: "subscription_id", value: subscriptionId });
 			} else {
 				filters.push({ field: "subscription_id", value: null });
+				if (paymentIntentId !== undefined) {
+					filters.push({ field: "payment_intent_id", value: paymentIntentId });
+				}
 			}
 			const result = await findOne("benefit_grants", filters);
 			return result ? benefitGrantResponse(result) : null;
@@ -7620,6 +8396,33 @@ export const createInternalAdapter = (
 				{ field: "id", value: meterId },
 			]);
 			if (!existing) throw new Error(`Meter ${meterId} not found`);
+			const existingFilter = existing.filter ?? null;
+			const billingFieldChanged =
+				(input.event_name !== undefined &&
+					input.event_name !== existing.event_name) ||
+				(input.filter !== undefined &&
+					!(
+						isJsonSubset(input.filter, existingFilter) &&
+						isJsonSubset(existingFilter, input.filter)
+					)) ||
+				(input.aggregation !== undefined &&
+					input.aggregation !== existing.aggregation) ||
+				(input.aggregation_property !== undefined &&
+					input.aggregation_property !== existing.aggregation_property);
+			if (billingFieldChanged) {
+				const inUse =
+					(await findOne("prices", [{ field: "meter_id", value: meterId }])) ??
+					(await findOne("subscription_items", [
+						{ field: "meter_id", value: meterId },
+					]));
+				if (inUse) {
+					throw new ApiError(
+						`Meter ${meterId} is used by a price, so its event_name, filter, aggregation and aggregation_property cannot change`,
+						"METER_IN_USE",
+						409,
+					);
+				}
+			}
 			const aggregation = input.aggregation ?? existing.aggregation;
 			const aggregationProperty =
 				input.aggregation_property !== undefined
@@ -7676,9 +8479,11 @@ export const createInternalAdapter = (
 		createUsageEvent: async (
 			input: UsageEventCreate,
 		): Promise<UsageEventResponse> => {
-			const existing = await findOne("usage_events", [
+			const replayKey: Where[] = [
+				{ field: "external_customer_id", value: input.external_customer_id },
 				{ field: "idempotency_key", value: input.idempotency_key },
-			]);
+			];
+			const existing = await findOne("usage_events", replayKey);
 			if (existing) return usageEventResponse(existing);
 
 			const customer = await findOne("customers", [
@@ -7704,17 +8509,67 @@ export const createInternalAdapter = (
 				);
 			}
 			// Events can't be deleted, so one a meter can't aggregate would break that meter's billing for the customer for good.
+			const acceptingMeterIds = new Set<string>();
 			for (const meter of activeMeters) {
+				if (meter.filter && !isJsonSubset(meter.filter, input.properties)) {
+					continue;
+				}
+				acceptingMeterIds.add(meter.id);
 				const property = meter.aggregation_property;
 				if (
 					meter.aggregation !== "COUNT" &&
 					property &&
-					(!meter.filter || isJsonSubset(meter.filter, input.properties)) &&
 					readMeterProperty(input.properties, property) === undefined
 				) {
 					throw new ApiError(
 						`Event property '${property}' must be a non-negative integer`,
 						"INVALID_METER_PROPERTY",
+						400,
+					);
+				}
+			}
+			const closedSubscriptions = (
+				await findMany(
+					"subscriptions",
+					[{ field: "customer_id", value: customer.id }],
+					{ limit: 1000 },
+				)
+			).filter(
+				(subscription) =>
+					input.timestamp <
+					(subscription.ended_at ?? subscription.current_period_start),
+			);
+			if (closedSubscriptions.length > 0) {
+				const items = await findMany(
+					"subscription_items",
+					[
+						{
+							field: "subscription_id",
+							value: closedSubscriptions.map((subscription) => subscription.id),
+							operator: "in",
+						},
+					],
+					{ limit: 1000 },
+				);
+				const priceIds = [...new Set(items.map((item) => item.price_id))];
+				const priceMeterIds = new Map(
+					(priceIds.length > 0
+						? await findMany(
+								"prices",
+								[{ field: "id", value: priceIds, operator: "in" }],
+								{ limit: priceIds.length },
+							)
+						: []
+					).map((price) => [price.id, price.meter_id]),
+				);
+				const closedItem = items.find((item) => {
+					const meterId = item.meter_id ?? priceMeterIds.get(item.price_id);
+					return !!meterId && acceptingMeterIds.has(meterId);
+				});
+				if (closedItem) {
+					throw new ApiError(
+						`Event timestamp ${input.timestamp.toISOString()} falls before the open billing period of subscription ${addPrefix("subscriptions", closedItem.subscription_id)}, which is already invoiced`,
+						"TIMESTAMP_IN_INVOICED_PERIOD",
 						400,
 					);
 				}
@@ -7731,9 +8586,7 @@ export const createInternalAdapter = (
 				return usageEventResponse(result);
 			} catch (error) {
 				if (!isUniqueConstraintViolation(error)) throw error;
-				const raced = await findOne("usage_events", [
-					{ field: "idempotency_key", value: input.idempotency_key },
-				]);
+				const raced = await findOne("usage_events", replayKey);
 				if (!raced) throw error;
 				return usageEventResponse(raced);
 			}

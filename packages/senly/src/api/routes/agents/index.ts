@@ -45,6 +45,7 @@ import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { stripPrefix } from "@/core/db/utils";
+import { violatesConstraint } from "@/core/idempotency";
 import type {
 	AgentAuthorizationPolicyCreateRequest,
 	AgentAuthorizationPolicyListRequest,
@@ -79,29 +80,6 @@ import type { AgentOrderRecord, PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
-
-const isUniqueConstraintError = (cause: unknown, constraint: string) => {
-	const maybeError = cause as {
-		message?: string;
-		constraint?: string;
-		cause?: {
-			message?: string;
-			constraint?: string;
-		};
-	} | null;
-	const normalizedConstraint = constraint.toLowerCase();
-
-	const matchesConstraint = (value?: string) =>
-		typeof value === "string" &&
-		value.toLowerCase().includes(normalizedConstraint);
-
-	return (
-		matchesConstraint(maybeError?.message) ||
-		matchesConstraint(maybeError?.constraint) ||
-		matchesConstraint(maybeError?.cause?.message) ||
-		matchesConstraint(maybeError?.cause?.constraint)
-	);
-};
 
 type AgentRouteContext = {
 	context: PaymentContext & { requestId?: string };
@@ -2559,8 +2537,8 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 					throw error;
 				}
 				if (
-					isUniqueConstraintError(error, "checkout_session_agent_order_idx") ||
-					isUniqueConstraintError(error, "agent_orders_quote_idx")
+					violatesConstraint(error, "checkout_session_agent_order_idx") ||
+					violatesConstraint(error, "agent_orders_quote_idx")
 				) {
 					const existingSession =
 						await ctx.context.internalAdapter.findCheckoutSessionByAgentOrderId(

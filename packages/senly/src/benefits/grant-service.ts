@@ -5,6 +5,7 @@ import {
 	BenefitType,
 	EventsEnum,
 	LicenseKeyStatus,
+	RefundStatus,
 } from "@senly/shared";
 
 import { emitEvent } from "@/core/api/utils/emit-events";
@@ -141,10 +142,15 @@ const findOrCreatePendingGrant = async (
 	input: GrantPurchaseInput,
 ): Promise<BenefitGrantResponse | null> => {
 	const subscriptionId = input.subscriptionId ?? null;
+	const paymentScope =
+		benefit.type === BenefitType.CREDITS && subscriptionId === null
+			? (input.paymentIntentId ?? null)
+			: undefined;
 	const existing = await ctx.internalAdapter.findBenefitGrantByScope(
 		benefit.id,
 		input.customerId,
 		subscriptionId,
+		paymentScope,
 	);
 
 	if (existing) {
@@ -166,6 +172,7 @@ const findOrCreatePendingGrant = async (
 				benefit.id,
 				input.customerId,
 				subscriptionId,
+				paymentScope,
 			);
 			if (raced) {
 				return raced.status === BenefitGrantStatus.GRANTED
@@ -345,15 +352,10 @@ export const retryBenefitsForPayment = async (
 };
 
 // Credits are not clawed back because customer_meter_credits is append-only; each revoke has its own transaction.
-export const revokeBenefitsForScope = async (
+const revokeGrants = async (
 	ctx: GrantContext,
-	input: RevokeScopeInput,
+	grants: BenefitGrantResponse[],
 ): Promise<void> => {
-	const grants = await ctx.internalAdapter.findGrantedBenefitGrantsForScope(
-		input.customerId,
-		input.subscriptionId,
-	);
-
 	for (const grant of grants) {
 		try {
 			transitionBenefitGrant(BenefitGrantStatus.GRANTED, { type: "REVOKE" });
@@ -424,4 +426,44 @@ export const revokeBenefitsForScope = async (
 			// A single grant failing to revoke should not block the rest.
 		}
 	}
+};
+
+export const revokeBenefitsForScope = async (
+	ctx: GrantContext,
+	input: RevokeScopeInput,
+): Promise<void> => {
+	const grants = await ctx.internalAdapter.findGrantedBenefitGrantsForScope(
+		input.customerId,
+		input.subscriptionId,
+	);
+	await revokeGrants(ctx, grants);
+};
+
+export const revokeBenefitsForRefundedPayment = async (
+	ctx: GrantContext,
+	input: { paymentIntentId: string },
+): Promise<void> => {
+	const intent = await ctx.internalAdapter.findPaymentIntentById(
+		input.paymentIntentId,
+	);
+	if (!intent) return;
+	const refunds = await ctx.internalAdapter.findRefundsByPaymentIntent(
+		input.paymentIntentId,
+	);
+	const refunded = refunds
+		.filter((refund) => refund.status === RefundStatus.SUCCEEDED)
+		.reduce((sum, refund) => sum + refund.amount, 0);
+	if (refunded < intent.amount) return;
+
+	const grants = await ctx.internalAdapter.findBenefitGrantsByPaymentIntent(
+		input.paymentIntentId,
+	);
+	await revokeGrants(
+		ctx,
+		grants.filter(
+			(grant) =>
+				grant.subscription_id === null &&
+				grant.status === BenefitGrantStatus.GRANTED,
+		),
+	);
 };
