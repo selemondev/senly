@@ -72,10 +72,6 @@ function subscribe(listener: () => void) {
 	};
 }
 
-/**
- * One header dropdown, built as a disclosure: a button that shows a list of links.
- * Opens on hover for mouse users and on click or Enter for everyone else.
- */
 export function NavMenu({ id }: { id: MenuId }) {
 	const menu = NAV_MENUS.find((entry) => entry.id === id);
 	const panelId = useId();

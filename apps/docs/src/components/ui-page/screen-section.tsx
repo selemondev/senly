@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 
 import type { ScreenCopy } from "./copy";
 
-/** One screen of the UI page: title and line, the live component, then its features in a row. */
 export function ScreenSection({
 	copy,
 	demo,

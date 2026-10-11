@@ -281,7 +281,6 @@ html:has(#nd-nav) {
 	outline-offset: -2px;
 }
 
-/* Clerk-style chamfered tab where the band meets its neighbour: the surface is cut, content is not. */
 .band {
 	--band-notch: 1.5rem;
 	--band-inset: max(1rem, calc((100% - 80rem) / 2));
@@ -392,7 +391,6 @@ html:has(#nd-nav) {
 		box-shadow: inset 2px 0 0 #ff5800;
 	}
 
-	/* Billing scenes swap as a whole: the new one rises in out of a slight blur; the old one fades. */
 	.billing-stage__scene {
 		opacity: 0;
 		visibility: hidden;
@@ -416,8 +414,6 @@ html:has(#nd-nav) {
 			transform 260ms cubic-bezier(0.23, 1, 0.32, 1);
 	}
 
-	/* Code swaps in place (kit/use-swap.ts): the frame stays, the old text fades out, and the new
-	   lines rise in one after another. */
 	.code-window__code[data-phase="out"],
 	.code-window__tabs[data-phase="out"] .code-window__label,
 	.code-swap[data-phase="out"] {
@@ -590,7 +586,6 @@ html:has(#nd-nav) {
 		animation: code-label-in 240ms cubic-bezier(0.23, 1, 0.32, 1) both;
 	}
 
-	/* The previous content, fading out over the new one in the same grid cell. */
 	.code-leaving {
 		pointer-events: none;
 		animation: code-out 160ms cubic-bezier(0.23, 1, 0.32, 1) forwards;

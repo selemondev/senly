@@ -16,7 +16,6 @@ import { usePlayback } from "./use-playback";
 
 export const STAGE_EASE = [0.22, 1, 0.36, 1] as const;
 
-/** A row in the list. */
 export interface ShowcaseItem {
 	id: string;
 	label: string;
@@ -28,9 +27,7 @@ export interface ShowcaseItem {
 	ms?: number;
 }
 
-/** A row with its own card on the stage. */
 export interface ShowcaseView extends ShowcaseItem {
-	/** Extra classes for this view's card on the stage, e.g. a wider width. */
 	cardClassName?: string;
 	/** `playing` is true while the stage is on screen and motion is allowed; hover and focus do not pause it. */
 	render: (open: boolean, playing: boolean) => ReactNode;
@@ -39,9 +36,7 @@ export interface ShowcaseView extends ShowcaseItem {
 interface ShowcaseBaseProps {
 	header: ReactNode;
 	rowMs?: number;
-	/** Size and edge fade of the stage beside the list. */
 	stageClassName?: string;
-	/** Column split between the list and the stage at lg. */
 	columnsClassName?: string;
 }
 
@@ -50,9 +45,7 @@ export type ShowcaseProps = ShowcaseBaseProps &
 		| {
 				views: readonly ShowcaseView[];
 				stage?: undefined;
-				/** Classes for every card on the stage. */
 				cardClassName?: string;
-				/** Classes for the cards around the open one. */
 				neighbourClassName?: string;
 		  }
 		| {
@@ -67,7 +60,6 @@ export type ShowcaseProps = ShowcaseBaseProps &
 		  }
 	);
 
-/** Stage position by distance from the open view: open, next, previous, then below and above. */
 export function stageSlot(offset: number, count: number) {
 	if (offset === 0) return { x: "0%", y: "0%", opacity: 1 };
 	if (offset === 1) return { x: "104%", y: "14%", opacity: 0.5 };

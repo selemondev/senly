@@ -47,7 +47,6 @@ const isPlugin = (value: unknown): value is SchemaPlugin =>
 	(("tables" in value && typeof value.tables === "function") ||
 		("extend" in value && typeof value.extend === "function"));
 
-/** The default export, a single exported compiled schema, or the exported tables plus any exported plugins. */
 const schemaFromExports = (
 	exports: Record<string, unknown>,
 ): schemaEngine.SchemaInput => {
@@ -89,7 +88,6 @@ interface Compiled {
 
 const FUNCTION_PARAMS = ["require", "module", "exports"] as const;
 
-/** The parts of a lezer syntax node the rewrite reads. */
 interface SyntaxNode {
 	name: string;
 	from: number;
@@ -106,7 +104,6 @@ const positionAt = (source: string, offset: number) => {
 const IMPORT_CLAUSE =
 	/^import\s+(?:([\w$]+)\s*(?:,\s*)?)?(?:\*\s*as\s+([\w$]+)\s*)?(?:\{([^}]*)\}\s*)?from\s*(["'][^"']*["'])/;
 
-/** `import a, { b as c } from "x"` as `const { default: a, b: c } = require("x")`. */
 const importAsRequire = (declaration: string): string | undefined => {
 	const sideEffect = /^import\s*(["'][^"']*["'])/.exec(declaration);
 	if (sideEffect) return `require(${sideEffect[1]});`;
@@ -132,7 +129,6 @@ const importAsRequire = (declaration: string): string | undefined => {
 		: `require(${specifier});`;
 };
 
-/** The names a declaration binds, skipping default values inside destructuring patterns. */
 const boundNames = (node: SyntaxNode, text: (node: SyntaxNode) => string) => {
 	const names: string[] = [];
 	const visit = (parent: SyntaxNode) => {
@@ -155,7 +151,6 @@ const boundNames = (node: SyntaxNode, text: (node: SyntaxNode) => string) => {
 	return names;
 };
 
-/** `{ a as b, c }` as `[["a", "b"], ["c", "c"]]`. */
 const exportPairs = (group: string): [string, string][] =>
 	group
 		.slice(1, -1)
@@ -288,7 +283,6 @@ const headerLines = (): number => {
 	return functionHeaderLines ?? 0;
 };
 
-/** A body position as a source position; the column only when everything before it on the line is unchanged. */
 const sourcePosition = (
 	source: string,
 	compiled: Compiled,
@@ -304,7 +298,6 @@ const sourcePosition = (
 		: { line };
 };
 
-/** The user code position an error was thrown from. */
 const evalPosition = (
 	error: unknown,
 	source: string,
@@ -351,7 +344,6 @@ const constructionPosition = (
 const escapeRegExp = (text: string) =>
 	text.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Points a schema issue at its table's `defineTable` call, or at the column's name inside it. */
 const issuePosition = (
 	source: string,
 	issues: readonly schemaEngine.SchemaIssue[],
@@ -411,7 +403,6 @@ const describeFailure = (
 	};
 };
 
-/** Compiles one schema file the way the browser playground does and renders both dialects plus the starter diff. */
 export const runSchema = (source: string, id = 0): EngineResponse => {
 	const started = performance.now();
 	let compiled: Compiled;

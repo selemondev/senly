@@ -64,7 +64,6 @@ export function iconifyMark(
 	};
 }
 
-/** Inner markup and viewBox of a downloaded brand SVG, minus metadata. */
 export function fileMark(svg: string): VectorMark {
 	const match = /<svg\b[^>]*?viewBox="([^"]+)"[^>]*>([\s\S]*)<\/svg>/.exec(svg);
 	if (!match?.[1] || match[2] === undefined)
@@ -78,7 +77,6 @@ export function fileMark(svg: string): VectorMark {
 	};
 }
 
-/** `fg` and `muted` resolve to the band's text colours, for marks that are black or white. */
 interface Brand {
 	mark: VectorMark | "nodemailer" | "custom";
 	palette: string;
@@ -239,7 +237,6 @@ function VectorLayers({ mark }: { mark: VectorMark }) {
 	);
 }
 
-/** Grey outline at rest that crossfades to the full-colour mark while its `group` tile is hovered or focused. */
 export function EcosystemLogo({
 	id,
 	className,

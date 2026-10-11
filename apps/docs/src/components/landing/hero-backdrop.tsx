@@ -1,13 +1,10 @@
 import "./hero-backdrop.css";
 
 const W = 1440;
-// Covers the whole hero: the headline block (top ~630px) and the code panel below it.
 const H = 1150;
 const STEP = 20;
 const LEVELS = 52;
-// Counted down from the highest level, which rings the ridges beside the code panel.
 const EMBER_LEVELS = [3, 7, 12];
-// Every fifth line is drawn heavier, like the index contours on a survey map.
 const INDEX_EVERY = 5;
 
 type Point = readonly [number, number];
@@ -26,9 +23,6 @@ function bump(
 	return Math.exp(-(dx * dx + dy * dy));
 }
 
-// Terrain height: a slope that levels off where the code panel starts, a flat-topped plateau
-// under the headline so its flanks ring the text, side ridges, and two ridges flanking the
-// code panel so the contours wrap around it.
 function height(px: number, py: number) {
 	const x = px + 46 * Math.sin(py / 97 + 0.8) + 22 * Math.sin(py / 41 + 2.1);
 	const y = py + 34 * Math.sin(px / 131 + 1.7) + 14 * Math.sin(px / 53 + 0.4);
@@ -210,7 +204,6 @@ const MINOR = pathsOf("minor").join("");
 const INDEX = pathsOf("index").join("");
 const EMBER = pathsOf("ember");
 
-/** Survey map on drafting paper: a faint blueprint grid with + markers under ember contour lines. */
 export function HeroBackdrop() {
 	return (
 		<div
@@ -257,7 +250,6 @@ export function HeroBackdrop() {
 	);
 }
 
-/** Drafting corners that frame the headline like a measured part on a drawing. */
 export function HeroCorners() {
 	return (
 		<span aria-hidden="true" className="pointer-events-none max-sm:hidden">

@@ -16,7 +16,6 @@ import "./playground.css";
 const SchemaEditor = lazy(() => import("./editor"));
 
 const DEBOUNCE_MS = 300;
-// Starts loading the editor and engine this far before the playground scrolls into view.
 const APPROACH_MARGIN = "600px 0px";
 const EDITOR_LABEL = "schema.ts";
 
@@ -66,9 +65,7 @@ export function PlaygroundClient({
 	sourceHtml,
 	snapshot,
 }: {
-	/** The starter source, highlighted, shown until the editor loads. */
 	sourceHtml: string;
-	/** The starter source's output, shown until the engine answers. */
 	snapshot: RenderedOutput;
 }) {
 	const rootRef = useRef<HTMLDivElement>(null);

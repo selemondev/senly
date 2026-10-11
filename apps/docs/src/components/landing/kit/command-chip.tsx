@@ -26,22 +26,18 @@ import "./command-chip.css";
 
 type CopyState = "idle" | "copied" | "failed";
 
-/** How long each package stays up when `install` lists several. */
 const CYCLE_MS = 2600;
 
-/** A package for the add command; `color` tints the part that differs when several take turns. */
 export interface InstallPackage {
 	name: string;
 	color?: string;
 }
 
 export type CommandChipProps = {
-	/** Shown until the visitor picks a package manager from the logo menu. */
 	defaultManager?: PackageManager;
 	label?: string;
 } & (
 	| {
-			/** The command for each package manager, e.g. from `highlightRunCommands`. */
 			run: Readonly<Record<PackageManager, HighlightedCommand>>;
 			install?: never;
 			stemTokens?: never;
@@ -52,10 +48,6 @@ export type CommandChipProps = {
 			 * hold the current one so Copy copies it.
 			 */
 			install: readonly InstallPackage[];
-			/**
-			 * The fixed start of the command (e.g. `bun add @senly/`) as highlighted tokens per package
-			 * manager; plain text when omitted.
-			 */
 			stemTokens?: Readonly<Record<PackageManager, readonly CommandToken[]>>;
 			run?: never;
 	  }
@@ -139,7 +131,6 @@ export function CommandChip(props: CommandChipProps) {
 		props.label ??
 		(props.run === undefined ? "Copy install command" : "Copy command");
 	const [state, setState] = useState<CopyState>("idle");
-	// Only the part that differs between packages rolls; the rest of the command stays put.
 	const stem = cycles ? commonPrefix(packages.map((entry) => entry.name)) : "";
 	const stemFor = (item: PackageManager) =>
 		props.stemTokens ? (
