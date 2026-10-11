@@ -11,6 +11,7 @@ import {
 	IdempotencyKeyReuseError,
 	IdempotencyOwnershipLostError,
 	IdempotencyRecordExpiredError,
+	IdempotencyRequestFailedError,
 	SchemaValidationError,
 	SenlyError,
 	WebhookDeliveryError,
@@ -73,6 +74,12 @@ describe("specialized API errors", () => {
 			new IdempotencyRecordExpiredError("customers.create"),
 			"IdempotencyRecordExpiredError",
 			"IDEMPOTENCY_RECORD_EXPIRED",
+			409,
+		],
+		[
+			new IdempotencyRequestFailedError("customers.create"),
+			"IdempotencyRequestFailedError",
+			"IDEMPOTENCY_REQUEST_FAILED",
 			409,
 		],
 	] as const)("sets %s metadata", (error, name, code, statusCode) => {
