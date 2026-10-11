@@ -492,7 +492,6 @@ export const handlePaymentInitiation = async (
 	}
 };
 
-
 const sumForAccount = (
 	sums: ReadonlyArray<{ key: string | number; sum: number }>,
 	account: LedgerAccount,
