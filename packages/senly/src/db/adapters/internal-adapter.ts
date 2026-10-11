@@ -5147,6 +5147,15 @@ export const createInternalAdapter = (
 			});
 		},
 
+		lockSubscription: async (subscriptionId) => {
+			const subscription = await update(
+				"subscriptions",
+				[{ field: "id", value: subscriptionId }],
+				{ updated_at: new Date() },
+			);
+			return (subscription?.status as SubscriptionStatus | undefined) ?? null;
+		},
+
 		findSubscriptionById: async (subscriptionId) => {
 			const subscription = await findOne("subscriptions", [
 				{ field: "id", value: subscriptionId },
@@ -8194,6 +8203,15 @@ export const createInternalAdapter = (
 			const result = await findOne("license_keys", [
 				{ field: "key", value: key },
 			]);
+			return result ? licenseKeyResponse(result) : null;
+		},
+
+		lockLicenseKey: async (licenseKeyId) => {
+			const result = await update(
+				"license_keys",
+				[{ field: "id", value: licenseKeyId }],
+				{ updated_at: new Date() },
+			);
 			return result ? licenseKeyResponse(result) : null;
 		},
 
