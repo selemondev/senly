@@ -82,7 +82,6 @@ const record = (
 	message,
 });
 
-/** Fakes @senly/logger's default stream; `push` is its live half. */
 const fakeLogSource = (records: Array<Record<string, unknown>>) => {
 	const listeners: Array<(event: Record<string, unknown>) => void> = [];
 	const source: LogStreamSource = {
@@ -101,7 +100,6 @@ const fakeLogSource = (records: Array<Record<string, unknown>>) => {
 	return { source, push };
 };
 
-/** Fakes the booted context's runtime-event bus; `emit` is its live half. */
 const fakeContext = () => {
 	const listeners: Array<(event: RuntimeEventFrame) => void> = [];
 	const ctx: SystemContext = {
@@ -199,7 +197,6 @@ const openStream = async (input: {
 	};
 };
 
-/** Read until `arrived` accepts everything pumped so far. */
 const tail = async (
 	reader: ReadableStreamDefaultReader<Uint8Array>,
 	seen: { text: string },

@@ -102,7 +102,6 @@ export const formatPriceAmount = (price: PriceSummary): string => {
 	return amount;
 };
 
-/** A price page's headline: "KES 1,500.00 / month"; one-time prices alone. */
 export const priceHeadline = (price: PriceSummary): string => {
 	const amount = formatPriceAmount(price);
 	if (price.type === "ONE_TIME" || price.billingInterval === null) {
@@ -113,7 +112,6 @@ export const priceHeadline = (price: PriceSummary): string => {
 	return count === 1 ? `${amount} / ${one}` : `${amount} / ${count} ${many}`;
 };
 
-/** How often a price bills: "One-time", "Every month", "Every 3 months". */
 export const formatBilling = (price: PriceSummary): string => {
 	if (price.type === "ONE_TIME") return "One-time";
 	let period: string | null = null;
@@ -139,7 +137,6 @@ export const formatPriceMoney = (price: PriceSummary): string => {
 		: formatMoney(price.unitAmount, price.currency);
 };
 
-/** The product list's Billing cell: "Per unit · Every month"; Standard goes unsaid. */
 export const productBillingLabel = (price: PriceSummary): string =>
 	price.model === "FLAT"
 		? formatBilling(price)
@@ -154,13 +151,11 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 
 type PriceRowActions = {
 	readOnly: boolean;
-	/** Duplicate reads the whole price first; the price whose read is running. */
 	readingId: string | null;
 	onDuplicate: (price: PriceSummary) => void;
 	onArchive: (price: PriceSummary) => void;
 };
 
-/** The Prices card's columns before the per-row actions; the Status cell names the default. */
 const priceColumns = (
 	defaultPriceId: string | null,
 ): ReadonlyArray<DomainColumn<PriceSummary>> => [
@@ -333,7 +328,6 @@ export const ProductDetailPage = (): ReactElement => {
 			},
 		});
 	}, [unarchiveProduct]);
-	// Delete is disabled until every price is inactive.
 	const deletable =
 		loaded !== undefined && loaded.prices.every((price) => !price.active);
 	const actions = useMemo<StudioAction[]>(() => {

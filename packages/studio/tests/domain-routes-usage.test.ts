@@ -259,7 +259,6 @@ describe("studio domain meter and usage event refusals over the routes", () => {
 			cause: Object.assign(new Error(message), { statusCode, errorCode }),
 		});
 
-	/** Its one customer carries `externalId`. */
 	const refusingLane = (
 		refusal: Error,
 		externalId: string | null = "ada-ext",

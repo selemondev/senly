@@ -27,7 +27,6 @@ const operationMetaSchema = z.object({
 });
 
 export type ReferenceOperation = {
-	/** Stable, URL-safe id used by `#op=` deep links. */
 	id: string;
 	path: string;
 	method: HttpMethods;

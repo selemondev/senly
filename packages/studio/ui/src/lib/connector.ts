@@ -48,9 +48,7 @@ export const connectorTarget = (port: number): string =>
 export type ConnectorClient = {
 	/** A token prefix tells pairings apart without spreading the credential through query keys and devtools. */
 	id: string;
-	/** URL prefix requests are sent to (a dev proxy path in development). */
 	baseUrl: string;
-	/** The connector's own address, for display. */
 	target: string;
 	handshake(signal?: AbortSignal): Promise<Handshake>;
 };

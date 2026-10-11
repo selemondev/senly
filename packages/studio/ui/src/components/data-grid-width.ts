@@ -10,7 +10,6 @@ const TYPE_CHAR = 7.2;
 const HEADER_CHAR = 7.2;
 /** 8px left padding, 15px right (the resize handle's grab area) and the border. */
 const CELL_PADDING = 24;
-/** The header button's flex gap, paid once per item after the name. */
 const HEADER_GAP = 6;
 const SORT_ICON = 16;
 const PRIMARY_KEY_BADGE = 34;
@@ -23,7 +22,6 @@ const cellTextWidth = (characters: number): number =>
 	Math.ceil(characters * CELL_CHAR) + CELL_PADDING;
 
 const TYPE_WIDTHS: Record<string, number> = {
-	// `4001…4267`
 	uuid: cellTextWidth(9),
 	bool: 72,
 	boolean: 72,

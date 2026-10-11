@@ -6,9 +6,7 @@ export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 export const logsSearchSchema = z.object({
 	/** Matched exactly, not as a floor; an unknown value heals to no filter. */
 	level: z.enum(LOG_LEVELS).optional().catch(undefined),
-	/** The logger's `domain` facet, matched server-side over replay and live. */
 	domain: z.string().trim().min(1).optional().catch(undefined),
-	/** The logger's `outcome` facet, matched server-side over replay and live. */
 	outcome: z.string().trim().min(1).optional().catch(undefined),
 	/** The string arm parses the URL's `?live=false`; the boolean arm takes an already-parsed value. */
 	live: z
@@ -23,7 +21,6 @@ export type LogsSearch = z.infer<typeof logsSearchSchema>;
 
 export const initialLogsSearch: LogsSearch = { live: true };
 
-/** `rest` keeps every record key no column shows, for the row's expandable JSON. */
 export type LogRow = {
 	time: string | null;
 	level: string;

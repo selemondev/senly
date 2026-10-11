@@ -72,13 +72,11 @@ type ResponseSink = {
 
 export type WorkerResponse = StudioResponse & {
 	readonly headersSent: boolean;
-	/** The page dropped the request: later writes are discarded and `close` fires without `finish`. */
 	abort(): void;
 };
 
 const encoder = new TextEncoder();
 
-/** A ServerResponse stand-in that forwards the head, each chunk and the end to `sink`. */
 export const createWorkerResponse = (sink: ResponseSink): WorkerResponse => {
 	const emitter = createEmitter();
 	const headers = new Map<string, string>();

@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 
-/** What a column holds; alignment, mono and the skeleton bar follow from it. */
 export type ColumnKind =
 	| "id"
 	| "text"
@@ -20,9 +19,7 @@ export type DomainColumn<T> = {
 	priority: ColumnPriority;
 	cell: (row: T) => ReactNode;
 	title?: (row: T) => string | undefined;
-	/** Role classes for this column's cells, e.g. `domain-cell--muted`. */
 	className?: string;
-	/** The header names the column for screen readers only (row actions). */
 	hideHeader?: boolean;
 };
 

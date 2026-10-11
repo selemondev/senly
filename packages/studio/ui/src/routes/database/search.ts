@@ -52,7 +52,6 @@ export type TableSearch = z.infer<typeof tableSearchSchema>;
 
 export type TableView = TableSearch["view"];
 
-/** The search a table link starts from: first page, no sort, no filters. */
 export const initialTableSearch = (schema: string): TableSearch => ({
 	schema,
 	limit: ROWS_LIMIT_DEFAULT,

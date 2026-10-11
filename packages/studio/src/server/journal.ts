@@ -15,10 +15,8 @@ export type RpcLane =
 	| "system";
 
 export type RpcJournalEntry = {
-	/** ISO 8601, stamped when the response finished. */
 	at: string;
 	lane: RpcLane;
-	/** Dotted op name, e.g. `customers.create`; `unknown` for an unmatched path. */
 	op: string;
 	actor: string;
 	outcome: "ok" | "error";
@@ -30,7 +28,6 @@ export type RpcJournalEntry = {
 	writeCount?: number;
 	/** Writes already kept when a confirmed run died mid-document; never set beside `writeCount`. */
 	applied?: number;
-	/** Milliseconds a system stream stayed open; set only on stream lines. */
 	streamMs?: number;
 	/** Frames a system stream delivered; counts only, never frame text. */
 	events?: number;

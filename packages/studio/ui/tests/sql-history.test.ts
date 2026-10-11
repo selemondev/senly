@@ -23,7 +23,6 @@ import {
 import type { HistoryEntry } from "../src/routes/database/console/history";
 
 type FakeStorage = Storage & {
-	/** Throw `QuotaExceededError` from `setItem` until this is lowered. */
 	limit: number;
 };
 
@@ -421,7 +420,6 @@ describe("historyEntryFromRun", () => {
 	});
 });
 
-/** A confirmed write run's result: one applied UPDATE with nothing RETURNED. */
 const WRITE_RESULT = {
 	totalMs: 12,
 	statements: [
@@ -540,7 +538,6 @@ describe("the write marks a confirmed run leaves", () => {
 	});
 });
 
-/** A cancelled run's partials: the first write applied and a read answered before the second write died. */
 const PARTIAL_DEATH: StatementResult[] = [
 	{
 		index: 0,
@@ -596,7 +593,6 @@ describe("the write marks a partial death leaves", () => {
 		expect(historyMeta(built)).toBe("cancelled · update customers · 25 ms");
 	});
 
-	// The code stays first, and a death that applied no write reads like any failure.
 	it("keeps a code-only meta for a death that applied no write", () => {
 		const built = historyEntryFromRun({
 			id: "run-25",

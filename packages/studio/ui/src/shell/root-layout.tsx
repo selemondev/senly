@@ -140,7 +140,6 @@ const NavRow = ({
 	item: NavItem;
 	externalHref: string | undefined;
 	pathname: string;
-	/** Runs after either kind of row is followed; the drawer closes on it. */
 	onActivate: () => void;
 }) => {
 	const icon = useRef<NavIconHandle>(null);
@@ -354,7 +353,6 @@ const SettingsMenu = ({
 	onOpenReport: () => void;
 	onRefresh: () => void;
 	onUnpair: () => void;
-	/** The dialogs this menu opens hand focus back here when they close. */
 	gearRef: RefObject<HTMLButtonElement | null>;
 }) => {
 	// A row that opens a dialog closes the menu first, or the menu sits over the dialog.

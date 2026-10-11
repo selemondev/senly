@@ -81,14 +81,12 @@ export const withLineRemoved = (
 		? values
 		: { ...values, lines: values.lines.filter((line) => line.id !== id) };
 
-/** The row that moved up into the removed slot, else the one above; null when one row is left. */
 export const removeFocusIndex = (
 	remainingLines: number,
 	removedIndex: number,
 ): number | null =>
 	remainingLines <= 1 ? null : Math.min(removedIndex, remainingLines - 1);
 
-/** Leaves out line ids, which are never sent. */
 const checkoutTrace = (values: CheckoutFormValues): string =>
 	JSON.stringify([
 		values.customerId,

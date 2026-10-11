@@ -18,9 +18,7 @@ export type UsageEventFormErrors = {
 	eventName?: string;
 	/** Keyed by row id, so an error stays on its row across a removal. */
 	properties?: Record<string, string>;
-	/** Value-box errors, keyed like `properties`. */
 	propertyValues?: Record<string, string>;
-	/** The meter counts a property no row names. */
 	countedProperty?: string;
 	timestamp?: string;
 };
@@ -51,7 +49,6 @@ export const emptyUsageEventForm = (): UsageEventFormValues => ({
 	timestamp: "",
 });
 
-/** The rows an event name starts with: its meter's aggregation property, counted once. */
 export const propertyPrefill = (
 	meters: readonly MeterSummary[],
 	eventName: string | null,
@@ -65,7 +62,6 @@ export const propertyPrefill = (
 	return property === null ? [] : [{ id: "0", key: property, value: "1" }];
 };
 
-/** Rows as comparable text: blank rows and ids are not part of it. */
 const rowsTrace = (rows: readonly MetadataRow[]): string =>
 	JSON.stringify(
 		rows.flatMap((row) => {
@@ -90,7 +86,6 @@ export const withEventName = (
 			: values.properties,
 });
 
-/** Whether the reader changed anything since `start`, the blank form unless the sheet opened prefilled. */
 export const usageEventDirty = (
 	values: UsageEventFormValues,
 	start: UsageEventFormValues = emptyUsageEventForm(),

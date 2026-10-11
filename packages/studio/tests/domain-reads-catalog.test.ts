@@ -236,7 +236,6 @@ describe.skipIf(skip !== null)(
 				await senly.$api.prices.archive({ params: { id } });
 			}
 
-			// Six discounts, one per state the list tells apart, oldest first.
 			const discount = async (code: string, body: Record<string, unknown>) => {
 				const created = await senly.$api.discounts.create({
 					body: {
@@ -374,9 +373,7 @@ describe.skipIf(skip !== null)(
 			const page = await list({ limit: 100 });
 			const count = (name: string) =>
 				page.data.find((row) => row.id === ids[name])?.priceCount;
-			// Starter kit: default price and `prices.active`; inactive and archived ones don't count.
 			expect(count("Starter kit")).toBe(2);
-			// Pro plan: graduated and metered; both archived prices do not count.
 			expect(count("Pro plan")).toBe(2);
 			expect(count("Travel Kit")).toBe(0);
 		});

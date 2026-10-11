@@ -37,7 +37,6 @@ const PRODUCT_ID = "prod_0199a0a0-0000-7000-8000-000000000001";
 const PRICE_ID = "price_0199a0a0-0000-7000-8000-000000000002";
 const DISCOUNT_ID = "di_0199a0a0-0000-7000-8000-000000000003";
 
-/** A product as the callable answers it: snake_case, unix seconds. */
 const sdkProduct = {
 	id: PRODUCT_ID,
 	object: "product",
@@ -100,7 +99,6 @@ const graduatedInput = {
 	],
 };
 
-/** A discount as the callable answers it: snake_case, unix seconds. */
 const sdkDiscount = {
 	id: DISCOUNT_ID,
 	object: "discount",
@@ -213,7 +211,6 @@ type PriceCall = {
 	context: Parameters<DomainWriteCallable>[0];
 };
 
-/** A step with no answer fails the case. */
 const sequence = (answers: Partial<Record<PriceStep, DomainWriteCallable>>) => {
 	const calls: PriceCall[] = [];
 	const record =

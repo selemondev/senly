@@ -158,7 +158,6 @@ const TextField = ({
 	value: string;
 	error: string | undefined;
 	disabled: boolean;
-	/** Spans both grid columns, for a field that owns its row. */
 	full?: boolean;
 	onChange: (field: CustomerTextField, value: string) => void;
 }): ReactElement => (

@@ -80,7 +80,6 @@ const refuse: DomainWriteCallable = async () => {
 
 type Step = "checkout.sessions.create" | "checkout.sessions.expire" | "summary";
 
-/** Calls and summary reads share one ordered log; a step with no answer fails the case. */
 const checkoutApi = (
 	answers: Partial<Record<Exclude<Step, "summary">, DomainWriteCallable>>,
 ) => {

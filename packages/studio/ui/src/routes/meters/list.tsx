@@ -44,7 +44,6 @@ import { aggregationLabel } from "./write-form";
 
 const route = getRouteApi("/meters/");
 
-/** "Count", or "Sum of" plus the property, which the cell sets in mono. */
 export const meterAggregation = (
 	meter: Pick<MeterSummary, "aggregation" | "aggregationProperty">,
 ): { label: string; property: string | null } =>

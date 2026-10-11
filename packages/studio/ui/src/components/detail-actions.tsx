@@ -19,9 +19,7 @@ import {
 
 export type DetailAction = {
 	id: string;
-	/** The visible verb phrase: "Edit", "Finalize invoice". */
 	label: string;
-	/** The accessible name when the label is short: "Edit customer". */
 	name?: string;
 	icon?: ReactNode;
 	onSelect: () => void;
@@ -122,7 +120,6 @@ export const DetailActions = ({
 	primary?: DetailAction | undefined;
 	secondary?: ReadonlyArray<DetailAction>;
 	menu?: ReadonlyArray<DetailMenuItem>;
-	/** "More customer actions". */
 	menuLabel: string;
 }): ReactElement | null => {
 	if (primary === undefined && secondary.length === 0 && menu.length === 0)

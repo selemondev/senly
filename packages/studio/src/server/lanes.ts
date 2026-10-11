@@ -41,7 +41,6 @@ export const createStudioLanes = (input: {
 	instance: StudioInstance;
 	apiVersion: string;
 	readOnly: boolean;
-	/** Names the instance in the errors a lane answers when its `$context` is missing. */
 	source: string;
 }): StudioLanes => {
 	const { instance, source } = input;
