@@ -5,6 +5,7 @@ import {
 	IdempotencyKeyReuseError,
 	IdempotencyOwnershipLostError,
 	IdempotencyRecordExpiredError,
+	IdempotencyRequestFailedError,
 } from "@senly/errors";
 
 import type { IdempotencyRecord, InternalAdapter } from "../types/context";
@@ -14,6 +15,10 @@ export type IdempotencyAcquireResult =
 	| { kind: "completed"; record: IdempotencyRecord; response: unknown }
 	| { kind: "in_progress"; record: IdempotencyRecord }
 	| { kind: "failed"; record: IdempotencyRecord; error: unknown };
+
+export type IdempotencyClaim =
+	| { kind: "acquired"; recordId: string; lockToken: number }
+	| { kind: "replay"; response: unknown; responseStatus: number | null };
 
 export interface IdempotencyStoreContext {
 	internalAdapter: Pick<
@@ -160,15 +165,18 @@ export const getIdempotencyReplay = async (
 	throw new IdempotencyRecordExpiredError(record.scope);
 };
 
+type AcquireParams = {
+	scope: string;
+	key: string;
+	requestHash: string;
+	expiresAt?: Date;
+	lockedUntil?: Date;
+};
+
+/** Raw outcome only: route handlers go through `claimIdempotencyRecord`, since an `in_progress` or `failed` record belongs to another request. */
 export const acquireIdempotencyRecord = async (
 	ctx: IdempotencyStoreContext,
-	params: {
-		scope: string;
-		key: string;
-		requestHash: string;
-		expiresAt?: Date;
-		lockedUntil?: Date;
-	},
+	params: AcquireParams,
 ): Promise<IdempotencyAcquireResult> => {
 	const now = Date.now();
 	const lockedUntil = params.lockedUntil ?? new Date(now + DEFAULT_LOCK_MS);
@@ -255,11 +263,28 @@ export const failIdempotencyRecord = async (
 	return record;
 };
 
-export const throwForReplay = (result: IdempotencyAcquireResult): void => {
-	if (result.kind === "in_progress") {
-		throw new IdempotencyInProgressError(result.record.scope);
-	}
-	if (result.kind === "failed") {
-		throw new IdempotencyInProgressError(result.record.scope);
+/** Lets the handler run only for `acquired`; a completed key replays its stored response, an in-flight key is a retryable 409, a failed key must be retried under a new key. */
+export const claimIdempotencyRecord = async (
+	ctx: IdempotencyStoreContext,
+	params: AcquireParams,
+): Promise<IdempotencyClaim> => {
+	const result = await acquireIdempotencyRecord(ctx, params);
+	switch (result.kind) {
+		case "acquired":
+			return {
+				kind: "acquired",
+				recordId: result.record.id,
+				lockToken: result.record.locked_until!,
+			};
+		case "completed":
+			return {
+				kind: "replay",
+				response: result.response,
+				responseStatus: result.record.response_status,
+			};
+		case "in_progress":
+			throw new IdempotencyInProgressError(result.record.scope);
+		case "failed":
+			throw new IdempotencyRequestFailedError(result.record.scope);
 	}
 };
