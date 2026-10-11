@@ -8770,6 +8770,43 @@ export const createInternalAdapter = (
 			return paymentReceiptResponse(result);
 		},
 
+		findUnclaimedPaymentReceipts: async (query) => {
+			const rows = await findMany(
+				"payment_receipts",
+				[
+					{ field: "payment_provider", value: query.provider },
+					{ field: "payment_reference", value: query.payment_reference },
+					{ field: "amount", value: query.amount },
+					{ field: "payment_intent_id", value: null },
+					{ field: "matched_invoice_id", value: null },
+					{
+						field: "provider_recorded_at",
+						value: new Date(query.recorded_from * 1000),
+						operator: "gte",
+					},
+					{
+						field: "provider_recorded_at",
+						value: new Date(query.recorded_to * 1000),
+						operator: "lte",
+					},
+				],
+				{ limit: 10 },
+			);
+			return rows.map(paymentReceiptResponse);
+		},
+
+		claimPaymentReceipt: async (receiptId, paymentIntentId) => {
+			const result = await update(
+				"payment_receipts",
+				[
+					{ field: "id", value: receiptId },
+					{ field: "payment_intent_id", value: null },
+				],
+				{ payment_intent_id: paymentIntentId },
+			);
+			return result ? paymentReceiptResponse(result) : null;
+		},
+
 		createAgentQuote: async (quote) => {
 			const timestamps = createTimestampPair();
 			const result = await create("agent_quotes", {
