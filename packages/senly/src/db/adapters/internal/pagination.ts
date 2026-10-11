@@ -11,12 +11,10 @@ export interface CursorPageRequest {
 }
 
 export interface CursorPage<Row> {
-	/** At most `limit` rows, newest id first. */
 	rows: Row[];
 	hasMore: boolean;
 }
 
-/** One page of `model` rows matching `filters`, newest id first. */
 export type CursorPager = <M extends ModelName>(
 	model: M,
 	filters: Where[],

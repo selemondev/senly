@@ -54,7 +54,6 @@ const JS_RESERVED_WORDS = new Set([
 export const isValidJsIdentifier = (value: string): boolean =>
 	/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(value) && !JS_RESERVED_WORDS.has(value);
 
-/** Converts a snake/kebab-case name to a camelCase JS identifier; empty input becomes "table", a leading digit gets "_". */
 export const toCamelIdentifier = (value: string): string => {
 	if (!value || value.trim().length === 0) return "table";
 
@@ -85,7 +84,6 @@ export const toCamelIdentifier = (value: string): string => {
 	return result;
 };
 
-/** Returns a valid identifier for `preferred`, suffixed 2, 3, … on collision, and adds it to `used`. */
 export const uniqueIdentifier = (
 	preferred: string,
 	used: Set<string>,

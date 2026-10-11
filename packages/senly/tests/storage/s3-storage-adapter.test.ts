@@ -40,7 +40,6 @@ describe("s3StorageAdapter", () => {
 		});
 		const url = await storage.getSignedUrl("f.bin");
 		expect(url).toContain("benefits/f.bin");
-		// Default short TTL.
 		expect(url).toContain("X-Amz-Expires=300");
 	});
 

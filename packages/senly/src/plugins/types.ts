@@ -93,7 +93,6 @@ export type SenlyPluginMiddleware = (
 ) => Promise<unknown> | unknown;
 
 export type SenlyPluginMiddlewareMount = {
-	/** Exact path (`"/xero/sync"`) or prefix wildcard (`"/xero/*"`). */
 	path: string;
 	middleware: SenlyPluginMiddleware;
 };
@@ -101,9 +100,7 @@ export type SenlyPluginMiddlewareMount = {
 export type SenlyPluginRateLimitOptions =
 	| RateLimitCategory
 	| {
-			/** Requests allowed per window. */
 			max: number;
-			/** Window length in seconds. */
 			window: number;
 			/** Redis counter key, per client IP; defaults to `plugin:<pluginId>`, shared across the plugin's endpoints and by every caller without a trusted IP. */
 			key?: string | undefined;
@@ -180,13 +177,10 @@ export type SenlyPluginContext = {
 		}): Promise<void>;
 		customerCreated(event: { customerId: string }): Promise<void>;
 	};
-	/** Server-scoped endpoints of other plugins, callable by namespace. */
 	endpoints: SenlyEndpointRegistry;
 	logger: SenlyPluginLogger;
-	/** Rate-limit middleware per client IP; pass a core category to share platform buckets, or `{ max, window }` for a plugin-owned one. */
 	rateLimit(options: SenlyPluginRateLimitOptions): PaymentMiddleware;
 	events: {
-		/** Validates against the declared schema, persists and publishes the event, and enqueues webhooks when declared `webhook: true`. */
 		emit(
 			name: string,
 			data: Record<string, unknown>,
@@ -194,7 +188,6 @@ export type SenlyPluginContext = {
 		): Promise<unknown>;
 	};
 	jobs: {
-		/** Enqueue one of this plugin's declared jobs onto its own queue. */
 		enqueue(
 			name: string,
 			payload: unknown,

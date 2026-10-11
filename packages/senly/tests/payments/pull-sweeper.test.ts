@@ -34,7 +34,7 @@ const page = (
 describe("sweepPulledTransactions", () => {
 	it("walks offset pages until a short page and recovers every transaction", async () => {
 		const offsets: number[] = [];
-		const pages = [page(["a", "b"]), page(["c"])]; // full page (2), then short (1)
+		const pages = [page(["a", "b"]), page(["c"])];
 		const summary = await sweepPulledTransactions({
 			pageSize: 2,
 			pullPage: async (offset) => {
@@ -43,7 +43,7 @@ describe("sweepPulledTransactions", () => {
 			},
 			recover: async () => "recovered",
 		});
-		expect(offsets).toEqual([0, 2]); // advanced by the first page's row count
+		expect(offsets).toEqual([0, 2]);
 		expect(summary.pages).toBe(2);
 		expect(summary.transactions).toBe(3);
 		expect(summary.recovered).toBe(3);
@@ -70,7 +70,7 @@ describe("sweepPulledTransactions", () => {
 			b: "duplicate",
 			c: "unmatched",
 		};
-		const pages = [page(["a", "b", "c"])]; // exactly one full page, then empty
+		const pages = [page(["a", "b", "c"])];
 		const summary = await sweepPulledTransactions({
 			pageSize: 3,
 			pullPage: async () => pages.shift() ?? page([], { empty: true }),
@@ -86,7 +86,7 @@ describe("sweepPulledTransactions", () => {
 	});
 
 	it("counts a per-transaction error and keeps going (one bad row never aborts)", async () => {
-		const pages = [page(["a", "b", "c"])]; // one full page, then empty
+		const pages = [page(["a", "b", "c"])];
 		const summary = await sweepPulledTransactions({
 			pageSize: 3,
 			pullPage: async () => pages.shift() ?? page([], { empty: true }),
@@ -109,7 +109,6 @@ describe("sweepPulledTransactions", () => {
 		];
 		const offsets: number[] = [];
 		const summary = await sweepPulledTransactions({
-			// pageSize omitted — terminate only on the empty page.
 			pullPage: async (offset) => {
 				offsets.push(offset);
 				return pages.shift() ?? page([], { empty: true });

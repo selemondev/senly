@@ -16,15 +16,11 @@ export type SlackFetch = (
 }>;
 
 export type CreateSlackClientConfig = {
-	/** Override the Slack API base (tests + API version pinning). */
 	apiBase?: string;
-	/** Injected fetch; defaults to the platform `fetch`. */
 	fetchImpl?: SlackFetch;
 };
 
-/** Result of a Slack Connect channel invite. */
 export type InviteToChannelResult = {
-	/** Slack's `invite_id` for the shared-channel invite (used as external_ref). */
 	inviteId: string;
 };
 
@@ -40,11 +36,9 @@ export type SlackClient = {
 export type SlackPluginOptions = {
 	/** Token for the merchant's Slack app; needs the `conversations.inviteShared` scope and membership in the target channel. Never stored or logged. */
 	botToken: string;
-	/** Injected HTTP client for tests; defaults to `createSlackClient()`. */
 	client?: SlackClient;
 };
 
-/** Payload shared by the deliver/revoke jobs. */
 export type SlackJobPayload = {
 	benefitGrantId: string;
 	benefitId: string;

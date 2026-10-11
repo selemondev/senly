@@ -10,13 +10,10 @@ import type { RateLimitCategory, RateLimitConfig, RedisClient } from "./redis";
 import type { StorageAdapter } from "./storage";
 
 export type SenlyOptions = {
-	/** @default "Senly" */
 	appName?: string | undefined;
 
-	/** Root URL of your app server; falls back to `process.env.SENLY_URL`. */
 	baseURL?: string | undefined;
 
-	/** Path where the Senly routes are mounted. @default "/api/billing" */
 	basePath?: string | undefined;
 
 	/**
@@ -34,7 +31,6 @@ export type SenlyOptions = {
 	 */
 	rateLimit?: RateLimitOptions | undefined;
 
-	/** API version pinning. @default "2026-08-27" */
 	version?: ApiVersion;
 	/** Signs webhooks; falls back to `SENLY_WEBHOOK_SECRET`, and setting both throws. Generate one with `openssl rand -hex 32`. */
 	secret?: string | undefined;
@@ -69,7 +65,6 @@ export type SenlyOptions = {
 	/** How long job data stays in Redis per queue; retries, concurrency and rate limits are managed internally. */
 	queues?: SenlyQueueOptions;
 
-	/** Email adapter for invoices, receipts and subscription emails, e.g. `resendAdapter` from `@senly/email/resend-adapter`. @see https://senly.app/docs/email/adapters */
 	email?: EmailAdapter;
 
 	/** Your bucket for FILE_DOWNLOADS benefits, served through short-lived signed URLs; without it file downloads fail loudly. */
@@ -77,9 +72,7 @@ export type SenlyOptions = {
 
 	telemetry?:
 		| {
-				/** @default false */
 				enabled?: boolean;
-				/** @default false */
 				debug?: boolean;
 		  }
 		| undefined;
@@ -93,9 +86,7 @@ export type SenlyOptions = {
 };
 
 export type RateLimitOptions = {
-	/** `false` turns rate limiting off. @default true */
 	enabled?: boolean | undefined;
-	/** Per-category overrides; categories left out keep their defaults. */
 	limits?: Partial<Record<RateLimitCategory, RateLimitConfig>> | undefined;
 };
 

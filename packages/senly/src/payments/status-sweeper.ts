@@ -26,7 +26,6 @@ export interface StaleIntentCandidate {
 	id: string;
 	status: PaymentIntentStatus;
 	providerTransactionId: string | null;
-	/** Epoch ms. */
 	updatedAtMs: number;
 }
 
@@ -132,7 +131,6 @@ export const sweepIntent = async (
 export interface StaleRefundCandidate {
 	id: string;
 	status: RefundStatus;
-	/** Epoch ms. */
 	updatedAtMs: number;
 }
 
@@ -150,7 +148,6 @@ export const selectStaleRefunds = <T extends StaleRefundCandidate>(
 // The status result can't settle it either, since it carries the query's conversation id, not the reversal's.
 export interface ReconcileStaleRefundDeps {
 	queryReversalStatus: () => Promise<unknown>;
-	/** `statusQueried` is false when the status query threw or was skipped. */
 	markReconciliationPending: (statusQueried: boolean) => Promise<unknown>;
 	logger?: {
 		warn: (message: string, fields?: Record<string, unknown>) => void;

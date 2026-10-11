@@ -27,17 +27,11 @@ const READY_TIMEOUT_MS = 60_000;
 const READY_POLL_MS = 500;
 
 export interface TestDatabase {
-	/** libpq connection string for the disposable database. */
 	connectionString: string;
-	/** Raw pg pool (for direct SQL, e.g. seeding or assertions). */
 	pool: Pool;
-	/** The Senly query-layer adapter, bound to the real connection. */
 	adapter: DBAdapter<SenlyOptions>;
-	/** The internal (business-data) adapter under test. */
 	internalAdapter: InternalAdapter;
-	/** Truncate every table so each test starts from a clean slate. */
 	reset: () => Promise<void>;
-	/** Stop the container and close the pool. */
 	teardown: () => Promise<void>;
 }
 
@@ -80,10 +74,6 @@ const waitForReady = async (connectionString: string): Promise<void> => {
 	);
 };
 
-/**
- * Skip-aware guard: the reason the harness cannot run (no Docker), or `null` when
- * it can.
- */
 export const integrationUnavailableReason = (): string | null =>
 	isDockerAvailable() ? null : "Docker is not available";
 

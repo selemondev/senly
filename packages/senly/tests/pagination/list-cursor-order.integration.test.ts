@@ -33,7 +33,6 @@ const MAX_PAGES = 20;
 const ids = (page: Page) =>
 	page.data.map((row) => row.id.replace(/^[a-z]+_/, ""));
 
-/** Asserts the Stripe cursor contract: forward and backward pages are adjacent and complete, with correct has_more. */
 const expectStripePaging = async (list: Lister, expected: string[]) => {
 	const full = await list(100);
 	expect(full.has_more).toBe(false);
@@ -79,7 +78,6 @@ const expectStripePaging = async (list: Lister, expected: string[]) => {
 
 const UNKNOWN_ID = "00000000-0000-4000-8000-0000000000ff";
 
-/** expectStripePaging plus: an unknown cursor id is ignored and serves the first page in list order. */
 const expectKeysetPaging = async (list: Lister, expected: string[]) => {
 	await expectStripePaging(list, expected);
 	for (const page of [
@@ -215,7 +213,6 @@ describeIntegration.each(bindings)(
 			);
 		}, 30_000);
 
-		/** Seeds events on tied created_at values and returns their ids newest first. */
 		const seedEvents = async () => {
 			const rows = tiedRows();
 			for (const row of rows) {

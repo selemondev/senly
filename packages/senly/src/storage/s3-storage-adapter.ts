@@ -16,7 +16,6 @@ const DEFAULT_EXPIRES_SECONDS = 300;
 
 export interface S3StorageConfig {
 	bucket: string;
-	/** The region your S3-compatible provider expects. */
 	region: string;
 	/** For S3-compatible providers such as R2, MinIO or B2; omit for AWS S3. */
 	endpoint?: string;
@@ -28,7 +27,6 @@ export interface S3StorageConfig {
 		secretAccessKey: string;
 		sessionToken?: string;
 	};
-	/** Namespaces objects in a shared bucket, e.g. "benefits/". */
 	keyPrefix?: string;
 	client?: S3Client;
 }

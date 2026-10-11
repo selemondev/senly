@@ -76,7 +76,6 @@ const columnPropertyNames = (table: TableIR): Map<string, string> => {
 	return names;
 };
 
-// Sizes the portable VARCHAR that backs an enum.
 const enumLength = (col: ColumnIR): number =>
 	Math.max(1, ...(col.enumValues ?? [""]).map((value) => value.length));
 

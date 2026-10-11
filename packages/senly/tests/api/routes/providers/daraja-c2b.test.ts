@@ -484,7 +484,6 @@ describe("Daraja C2B confirmation consistency", () => {
 	});
 });
 
-/** Wins the insert race: persists the rival's receipt, then throws the unique violation once. */
 class RaceWinnerInternalAdapter extends FakeInternalAdapter {
 	private receiptRaceArmed = true;
 
@@ -500,7 +499,6 @@ class RaceWinnerInternalAdapter extends FakeInternalAdapter {
 	}
 }
 
-/** Surfaces a non-unique failure on the first receipt insert, every time. */
 class NonUniqueFailureInternalAdapter extends FakeInternalAdapter {
 	createPaymentReceipt(
 		input: Record<string, unknown>,
