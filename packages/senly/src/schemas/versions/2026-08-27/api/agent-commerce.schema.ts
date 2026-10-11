@@ -57,6 +57,7 @@ export const agentLineItemSnapshotSchema = z.object({
 	currency: CurrencySchema,
 	unit_amount: PositiveIntegerSchema,
 	amount: PositiveIntegerSchema,
+	tax_amount: IntegerSchema.min(0).default(0),
 	product_name: z.string(),
 	product_type: z.string(),
 	price_type: z.string(),

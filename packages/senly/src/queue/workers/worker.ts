@@ -490,6 +490,29 @@ const resolveCaptureTaxPortion = async (
 		return 0;
 	}
 	if (!paymentIntent.invoice_id) {
+		const checkoutSession =
+			await internalAdapter.findCheckoutSessionByPaymentIntentId(
+				paymentIntent.id,
+			);
+		const agentOrder = checkoutSession
+			? await internalAdapter.findAgentOrderByCheckoutSessionId(
+					stripPrefix(checkoutSession.id),
+				)
+			: null;
+		if (
+			agentOrder &&
+			stripPrefix(agentOrder.payment_intent_id ?? "") ===
+				stripPrefix(paymentIntent.id)
+		) {
+			return captureTaxPortion({
+				gross: paymentIntent.amount,
+				invoiceTotal: agentOrder.total_amount,
+				invoiceTax: agentOrder.line_items.reduce(
+					(sum, lineItem) => sum + lineItem.tax_amount,
+					0,
+				),
+			});
+		}
 		context.logger.warn(
 			"Payment capture has no linked invoice; posting full gross to REVENUE — flag for review",
 			{ payment: { paymentIntentId: paymentIntent.id } },
@@ -1636,6 +1659,40 @@ export const markRefundInitiationFailed = async (
 	);
 };
 
+const resolveReversalShillings = async (
+	refund: { id: string; amount: number; payment_intent_id: string },
+	paymentIntentAmount: number,
+	internalAdapter: InternalAdapter,
+): Promise<number> =>
+	Math.min(
+		minorUnitsToShillings(refund.amount),
+		minorUnitsToShillings(paymentIntentAmount) -
+			(await internalAdapter.sumReversedShillingsByPaymentIntent(
+				refund.payment_intent_id,
+				refund.id,
+			)),
+	);
+
+const resolveReturnedSettlementExcess = async (
+	refund: { id: string; amount: number; payment_intent_id: string },
+	internalAdapter: InternalAdapter,
+): Promise<number> => {
+	const paymentIntent = await internalAdapter.findPaymentIntentById(
+		refund.payment_intent_id,
+	);
+	if (!paymentIntent) return 0;
+	const reversed = shillingsToMinorUnits(
+		await resolveReversalShillings(
+			refund,
+			paymentIntent.amount,
+			internalAdapter,
+		),
+	);
+	const capturedExcess =
+		quantizeToShillingMinorUnits(paymentIntent.amount) - paymentIntent.amount;
+	return Math.min(capturedExcess, Math.max(0, reversed - refund.amount));
+};
+
 export const handleRefundInitiation = async (
 	data: RefundInitiationJobData,
 	context: PaymentContext,
@@ -1675,14 +1732,10 @@ export const handleRefundInitiation = async (
 		REFUND_CONSUMING_STATUSES,
 		refund.id,
 	);
-	const reversedShillings =
-		await internalAdapter.sumReversedShillingsByPaymentIntent(
-			refund.payment_intent_id,
-			refund.id,
-		);
-	const reversalShillings = Math.min(
-		minorUnitsToShillings(refund.amount),
-		minorUnitsToShillings(paymentIntent.amount) - reversedShillings,
+	const reversalShillings = await resolveReversalShillings(
+		refund,
+		paymentIntent.amount,
+		internalAdapter,
 	);
 	if (
 		refund.amount >
@@ -1841,12 +1894,17 @@ const handleRefundResultDurable = async (
 							internalAdapter,
 							adapter,
 						);
+						const settlementExcess = await resolveReturnedSettlementExcess(
+							refund,
+							internalAdapter,
+						);
 						// Same transaction as the SUCCEEDED CAS, so it posts exactly once.
 						await postLedgerGroup(
 							adapter,
 							refundSettledPosting({
 								amount: refund.amount,
 								tax: refundTax,
+								settlementExcess,
 								sourceId: refund.id,
 							}),
 						);
