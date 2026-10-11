@@ -70,6 +70,24 @@ export const runWithAdapter = async <R, O extends SenlyOptions = SenlyOptions>(
 		});
 };
 
+const DEADLOCK_ATTEMPTS = 5;
+
+const DEADLOCK_CODES: Record<string, true> = {
+	ER_LOCK_DEADLOCK: true,
+	"40P01": true,
+};
+
+const isDeadlock = (error: unknown): boolean => {
+	let current = error;
+	for (let depth = 0; depth < 8; depth++) {
+		if (!current || typeof current !== "object") return false;
+		const code = "code" in current ? current.code : undefined;
+		if (typeof code === "string" && DEADLOCK_CODES[code]) return true;
+		current = "cause" in current ? current.cause : undefined;
+	}
+	return false;
+};
+
 export const runWithTransaction = async <R>(
 	adapter: DBAdapter,
 	fn: () => R,
@@ -86,30 +104,25 @@ export const runWithTransaction = async <R>(
 				return fn();
 			}
 
-			const pendingHooks: Array<() => Promise<void>> = [];
-			let result: Awaited<R>;
-			let error: unknown;
-			let hasError = false;
-			try {
-				result = await adapter.transaction(async (trx) => {
-					return als.run(
-						{ adapter: trx, pendingHooks, inTransaction: true },
-						fn,
-					);
-				});
-			} catch (e) {
-				hasError = true;
-				error = e;
-			}
-			if (!hasError) {
+			for (let attempt = 1; ; attempt++) {
+				const pendingHooks: Array<() => Promise<void>> = [];
+				let result: Awaited<R>;
+				try {
+					result = await adapter.transaction(async (trx) => {
+						return als.run(
+							{ adapter: trx, pendingHooks, inTransaction: true },
+							fn,
+						);
+					});
+				} catch (error) {
+					if (attempt < DEADLOCK_ATTEMPTS && isDeadlock(error)) continue;
+					throw error;
+				}
 				for (const hook of pendingHooks) {
 					await hook();
 				}
+				return result;
 			}
-			if (hasError) {
-				throw error;
-			}
-			return result!;
 		})
 		.catch((err) => {
 			if (!called) {

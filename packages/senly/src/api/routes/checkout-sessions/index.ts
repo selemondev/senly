@@ -27,11 +27,10 @@ import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { expireOpenCheckoutSession } from "@/core/checkout/expire-session";
 import {
-	acquireIdempotencyRecord,
+	claimIdempotencyRecord,
 	completeIdempotencyRecord,
 	getIdempotencyReplay,
 	hashIdempotencyRequest,
-	throwForReplay,
 } from "@/core/idempotency";
 import type {
 	CheckoutSessionCreateRequest,
@@ -486,18 +485,17 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 				}
 			}
 
-			const idempotency = await acquireIdempotencyRecord(ctx.context, {
+			const idempotency = await claimIdempotencyRecord(ctx.context, {
 				scope: idempotencyScope,
 				key: idempotencyKey,
 				requestHash,
 			});
 
-			if (idempotency.kind === "completed") {
+			if (idempotency.kind === "replay") {
 				return ctx.json(idempotency.response as Record<string, unknown>, {
-					status: idempotency.record.response_status ?? 201,
+					status: idempotency.responseStatus ?? 201,
 				});
 			}
-			throwForReplay(idempotency);
 
 			const { result: session, event } = await atomicStateChange(
 				ctx.context.adapter,
@@ -555,8 +553,8 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 						});
 						// Same transaction, so a crash cannot leave a committed session behind a pending record.
 						await completeIdempotencyRecord(ctx.context, {
-							recordId: idempotency.record.id,
-							lockToken: idempotency.record.locked_until!,
+							recordId: idempotency.recordId,
+							lockToken: idempotency.lockToken,
 							responseBody: session,
 							responseStatus: 201,
 						});

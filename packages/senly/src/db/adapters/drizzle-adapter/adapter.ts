@@ -62,6 +62,15 @@ const isDatabaseRuntime = (
 	"client" in value &&
 	"dialect" in value;
 
+interface MySqlResultHeader {
+	insertId: number;
+	affectedRows: number;
+}
+
+// SAFETY: mysql2 resolves a write to [ResultSetHeader, fields], and the header carries insertId and affectedRows.
+const resultHeader = (result: unknown): MySqlResultHeader =>
+	(Array.isArray(result) ? result[0] : result) as MySqlResultHeader;
+
 export const drizzleAdapter = (
 	connection: DatabaseConnection | DatabaseRuntime,
 	config: DrizzleAdapterConfig = {},
@@ -164,55 +173,57 @@ export const drizzleAdapter = (
 				return next;
 			};
 
-			const withReturning = async (
+			const primaryKeyOf = (
+				schemaModel: SchemaModel,
 				model: string,
-				builder: DrizzleQueryBuilder,
-				data: Record<string, unknown>,
-				where?: Where[],
+			): readonly [string, Column] => {
+				const entry = Object.entries(schemaModel).find(
+					([, column]) => column?.primary,
+				);
+				if (!entry) {
+					throw new SenlyError(
+						`The model "${model}" has no primary key column to read the written row back.`,
+					);
+				}
+				return entry;
+			};
+
+			const updateReturning = async (
+				model: string,
+				clause: SQL | undefined,
+				values: DrizzleRow,
 			): Promise<DrizzleRow | null> => {
 				const schemaModel = getSchema(model);
-
 				if (runtime.supportsReturning) {
-					const res = await builder.returning().execute();
-					return toPhysicalRow(schemaModel, res[0] ?? null);
-				}
-
-				// Without RETURNING (MySQL), execute and then re-fetch the row.
-				await builder.execute();
-
-				if (where?.length) {
-					const updatedWhere = where.map((w) =>
-						data[w.field] !== undefined
-							? { ...w, value: data[w.field] as Where["value"] }
-							: w,
-					);
-					const clause = convertWhereClause(updatedWhere, model);
-					const res = await db.select().from(schemaModel).where(clause);
-					return toPhysicalRow(schemaModel, res[0] ?? null);
-				}
-
-				if (data.id) {
 					const res = await db
-						.select()
-						.from(schemaModel)
-						.where(eq(schemaModel.id!, data.id))
-						.limit(1)
+						.update(schemaModel)
+						.set(values)
+						.where(clause)
+						.returning()
 						.execute();
 					return toPhysicalRow(schemaModel, res[0] ?? null);
 				}
-
-				// Last resort for MySQL inserts without a known id.
-				const idRows = (await db.execute(
-					sql`SELECT LAST_INSERT_ID() as insertId`,
-				)) as ReadonlyArray<{ insertId: number }>;
-				const insertId = idRows[0]?.insertId;
-				const res = await db
-					.select()
-					.from(schemaModel)
-					.where(eq(schemaModel.id!, insertId))
-					.limit(1)
-					.execute();
-				return toPhysicalRow(schemaModel, res[0] ?? null);
+				const [keyField, keyColumn] = primaryKeyOf(schemaModel, model);
+				return runtime.transaction(async (tx) => {
+					const locked = await applyWhere(
+						tx.client.select().from(schemaModel),
+						clause,
+					).for("update");
+					const keys = locked.map((row) => row[keyField]);
+					if (keys.length === 0) return null;
+					await tx.client
+						.update(schemaModel)
+						.set(values)
+						.where(inArray(keyColumn, keys))
+						.execute();
+					const res = await tx.client
+						.select()
+						.from(schemaModel)
+						.where(eq(keyColumn, keys[0]))
+						.limit(1)
+						.execute();
+					return toPhysicalRow(schemaModel, res[0] ?? null);
+				});
 			};
 
 			// Drizzle's `where` takes one condition, so the list compiles to a single clause; separate arguments would drop the OR group.
@@ -257,7 +268,9 @@ export const drizzleAdapter = (
 					if (w.operator === "ne")
 						return w.value === null ? isNotNull(column) : ne(column, w.value);
 					if (w.operator === "jsonb_contains")
-						return sql`${column}::jsonb @> ${JSON.stringify([w.value])}::jsonb`;
+						return runtime.dialect === "postgres"
+							? sql`${column}::jsonb @> ${JSON.stringify([w.value])}::jsonb`
+							: sql`json_contains(${column}, ${JSON.stringify([w.value])})`;
 					return w.value === null ? isNull(column) : eq(column, w.value);
 				};
 
@@ -299,10 +312,26 @@ export const drizzleAdapter = (
 					const schemaModel = getSchema(model);
 					checkMissingFields(schemaModel, model, values);
 					const schemaValues = toSchemaValues(schemaModel, values);
+					if (runtime.supportsReturning) {
+						const res = await db
+							.insert(schemaModel)
+							.values(schemaValues)
+							.returning()
+							.execute();
+						return asModel(toPhysicalRow(schemaModel, res[0] ?? null));
+					}
+					const [keyField, keyColumn] = primaryKeyOf(schemaModel, model);
+					if (schemaValues[keyField] === undefined && keyColumn.defaultFn) {
+						schemaValues[keyField] = keyColumn.defaultFn();
+					}
+					const header = resultHeader(
+						await db.insert(schemaModel).values(schemaValues).execute(),
+					);
 					const res = await db
-						.insert(schemaModel)
-						.values(schemaValues)
-						.returning()
+						.select()
+						.from(schemaModel)
+						.where(eq(keyColumn, schemaValues[keyField] ?? header.insertId))
+						.limit(1)
 						.execute();
 					return asModel(toPhysicalRow(schemaModel, res[0] ?? null));
 				},
@@ -353,15 +382,12 @@ export const drizzleAdapter = (
 				},
 
 				async update({ model, where, update: values }) {
-					const schemaModel = getSchema(model);
 					const clause = convertWhereClause(where, model);
-					const data = values as Record<string, unknown>;
-					const schemaValues = toSchemaValues(schemaModel, data);
-					const builder = db
-						.update(schemaModel)
-						.set(schemaValues)
-						.where(clause);
-					return asModel(await withReturning(model, builder, data, where));
+					const schemaValues = toSchemaValues(
+						getSchema(model),
+						values as Record<string, unknown>,
+					);
+					return asModel(await updateReturning(model, clause, schemaValues));
 				},
 
 				async updateMany({ model, where, update: values }) {
@@ -386,7 +412,8 @@ export const drizzleAdapter = (
 					const schemaModel = getSchema(model);
 					const clause = convertWhereClause(where, model);
 					// Delete returns a driver-specific result (pg `rowCount`, mysql `affectedRows`), not rows.
-					const res: unknown = await db.delete(schemaModel).where(clause);
+					const raw: unknown = await db.delete(schemaModel).where(clause);
+					const res = runtime.supportsReturning ? raw : resultHeader(raw);
 
 					let deleteCount: unknown = 0;
 					if (res && typeof res === "object" && "rowCount" in res)
