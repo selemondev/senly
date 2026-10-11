@@ -31,7 +31,7 @@ import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { stripPrefix } from "@/core/db/utils";
 import {
-	acquireIdempotencyRecord,
+	claimIdempotencyRecord,
 	completeIdempotencyRecord,
 	failIdempotencyRecord,
 	hashIdempotencyRequest,
@@ -186,19 +186,19 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 					metadata: metadata ?? null,
 				});
 
-				const idempotency = await acquireIdempotencyRecord(ctx.context, {
+				const idempotency = await claimIdempotencyRecord(ctx.context, {
 					scope: idempotencyScope,
 					key: idempotencyKey,
 					requestHash,
 				});
 
-				if (idempotency.kind === "completed") {
+				if (idempotency.kind === "replay") {
 					return ctx.json(idempotency.response as Record<string, unknown>, {
-						status: idempotency.record.response_status ?? 201,
+						status: idempotency.responseStatus ?? 201,
 					});
 				}
-				acquiredIdempotencyRecordId = idempotency.record.id;
-				acquiredIdempotencyLockToken = idempotency.record.locked_until;
+				acquiredIdempotencyRecordId = idempotency.recordId;
+				acquiredIdempotencyLockToken = idempotency.lockToken;
 
 				const intent =
 					await ctx.context.internalAdapter.findPaymentIntentById(

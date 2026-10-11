@@ -25,11 +25,12 @@ import {
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { expireOpenCheckoutSession } from "@/core/checkout/expire-session";
 import {
-	acquireIdempotencyRecord,
+	claimIdempotencyRecord,
 	completeIdempotencyRecord,
+	getIdempotencyReplay,
 	hashIdempotencyRequest,
-	throwForReplay,
 } from "@/core/idempotency";
 import type {
 	CheckoutSessionCreateRequest,
@@ -40,7 +41,6 @@ import {
 	CheckoutSessionListRequestSchema,
 	checkoutSessionLineItemListRequestSchema,
 } from "@/core/schemas";
-import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
@@ -366,6 +366,40 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 				checkout,
 			} = ctx.body;
 
+			// toPaymentEndpoints always sets a `headers` key, so better-call's getHeader never
+			// falls back to a passed Request's headers on its own.
+			const idempotencyKey =
+				(
+					ctx.getHeader("idempotency-key") ??
+					ctx.request?.headers.get("idempotency-key")
+				)?.trim() ?? "";
+			const idempotencyScope = `checkout_session.create:${customer_id}`;
+			if (!idempotencyKey) {
+				throw new IdempotencyKeyRequiredError(idempotencyScope);
+			}
+
+			const requestHash = hashIdempotencyRequest({
+				mode,
+				customer_id,
+				success_url,
+				cancel_url,
+				line_items,
+				payment_method_id: payment_method_id ?? null,
+				metadata: metadata ?? null,
+				checkout: checkout ?? null,
+			});
+
+			const replay = await getIdempotencyReplay(ctx.context, {
+				scope: idempotencyScope,
+				key: idempotencyKey,
+				requestHash,
+			});
+			if (replay?.kind === "completed") {
+				return ctx.json(replay.response as Record<string, unknown>, {
+					status: replay.record.response_status ?? 201,
+				});
+			}
+
 			const customer =
 				await ctx.context.internalAdapter.findCustomerById(customer_id);
 
@@ -451,41 +485,17 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 				}
 			}
 
-			// toPaymentEndpoints always sets a `headers` key, so better-call's getHeader never
-			// falls back to a passed Request's headers on its own.
-			const idempotencyKey =
-				(
-					ctx.getHeader("idempotency-key") ??
-					ctx.request?.headers.get("idempotency-key")
-				)?.trim() ?? "";
-			const idempotencyScope = `checkout_session.create:${customer_id}`;
-			if (!idempotencyKey) {
-				throw new IdempotencyKeyRequiredError(idempotencyScope);
-			}
-
-			const requestHash = hashIdempotencyRequest({
-				mode,
-				customer_id,
-				success_url,
-				cancel_url,
-				line_items,
-				payment_method_id: payment_method_id ?? null,
-				metadata: metadata ?? null,
-				checkout: checkout ?? null,
-			});
-
-			const idempotency = await acquireIdempotencyRecord(ctx.context, {
+			const idempotency = await claimIdempotencyRecord(ctx.context, {
 				scope: idempotencyScope,
 				key: idempotencyKey,
 				requestHash,
 			});
 
-			if (idempotency.kind === "completed") {
+			if (idempotency.kind === "replay") {
 				return ctx.json(idempotency.response as Record<string, unknown>, {
-					status: idempotency.record.response_status ?? 201,
+					status: idempotency.responseStatus ?? 201,
 				});
 			}
-			throwForReplay(idempotency);
 
 			const { result: session, event } = await atomicStateChange(
 				ctx.context.adapter,
@@ -543,8 +553,8 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 						});
 						// Same transaction, so a crash cannot leave a committed session behind a pending record.
 						await completeIdempotencyRecord(ctx.context, {
-							recordId: idempotency.record.id,
-							lockToken: idempotency.record.locked_until!,
+							recordId: idempotency.recordId,
+							lockToken: idempotency.lockToken,
 							responseBody: session,
 							responseStatus: 201,
 						});
@@ -660,17 +670,7 @@ export const retrieveCheckoutSession = (rateLimiter: RateLimiters) =>
 				);
 			}
 
-			const lineItems =
-				await ctx.context.internalAdapter.findCheckoutSessionLineItemsBySession(
-					id,
-				);
-
-			return ctx.json(
-				{ ...session, line_items: lineItems.data },
-				{
-					status: 200,
-				},
-			);
+			return ctx.json(session, { status: 200 });
 		},
 	);
 export const retrieveCheckoutSessionByPublicToken = (
@@ -1055,6 +1055,36 @@ export const expireCheckoutSession = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"409": {
+							description:
+								"The session's payment is in progress or has already succeeded",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: {
+										type: "object",
+										properties: {
+											error: {
+												type: "object",
+												properties: {
+													type: {
+														type: "string",
+														enum: ["invalid_request_error"],
+													},
+													code: {
+														type: "string",
+														enum: ["PAYMENT_IN_PROGRESS"],
+													},
+													message: { type: "string" },
+													request_id: { type: "string" },
+												},
+												required: ["type", "code", "message"],
+											},
+										},
+									},
+								},
+							},
+						},
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -1084,79 +1114,10 @@ export const expireCheckoutSession = (rateLimiter: RateLimiters) =>
 				);
 			}
 
-			const { result: session, event } = await atomicStateChange(
-				ctx.context.adapter,
-				ctx.context.internalAdapter,
-				{
-					execute: async () => {
-						const expired =
-							await ctx.context.internalAdapter.expireCheckoutSession(id);
-
-						if (!expired) {
-							const current =
-								await ctx.context.internalAdapter.findCheckoutSessionById(id);
-							throw new ApiError(
-								`Checkout session '${id}' is already '${current?.status ?? "unknown"}' and cannot be expired`,
-								"SESSION_NOT_OPEN",
-								400,
-							);
-						}
-
-						return expired;
-					},
-
-					event: (session) => ({
-						type: EventsEnum.CHECKOUT_SESSION_EXPIRED,
-						data: { checkout_session: session },
-						object_type: "checkout_session",
-						object_id: id,
-						api_version: ctx.context.version,
-						request_id: ctx.context.requestId,
-						idempotency_key: generateEventIdempotencyKey(
-							EventsEnum.CHECKOUT_SESSION_EXPIRED,
-							id,
-						),
-					}),
-
-					afterEvent: async ({ result: session, event }) => {
-						await ctx.context.internalAdapter.createAuditLog({
-							action: AuditAction.UPDATE,
-							actor_type: AuditActor.API,
-							object_type: "checkout_session",
-							object_id: id,
-							changes: {
-								before: { status: existing.status },
-								after: { status: session.status },
-							},
-							api_version: event.api_version,
-							metadata: {
-								request_id: ctx.context.requestId,
-							},
-						});
-					},
-				},
-			);
-
-			await runPostCommitEffects(
-				ctx as {
-					context: PaymentContext & { requestId?: string };
-					request?: Request;
-				},
-				{
-					event,
-					scope: "checkout.session.expire",
-					task: async () => {
-						emitEvent(ctx.context, {
-							type: "checkout_session.expired",
-							data: buildEventData({
-								domain: "checkout_session",
-								action: "expired",
-								resource: session,
-								apiEvent: getApiEventMeta(event),
-							}),
-						});
-					},
-				},
+			const session = await expireOpenCheckoutSession(
+				ctx.context,
+				id,
+				AuditActor.API,
 			);
 
 			return ctx.json(session, { status: 200 });

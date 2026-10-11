@@ -229,7 +229,7 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 											type: "integer",
 											description:
 												"Unix timestamp of when the usage occurred. Defaults to the current time. " +
-												"Must not be in the future.",
+												"Must not be in the future or before the subscription's open billing period.",
 										},
 										idempotency_key: {
 											type: "string",
@@ -273,6 +273,7 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 										"NOT_USAGE_BASED",
 										"SUBSCRIPTION_NOT_ACTIVE",
 										"RECORDED_AT_IN_FUTURE",
+										"RECORDED_AT_IN_INVOICED_PERIOD",
 									]),
 								},
 							},

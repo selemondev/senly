@@ -18,6 +18,7 @@ import {
 	DUNNING_MAX_ATTEMPTS,
 	dunningDelayAfterAttempt,
 	enqueueEmail,
+	enqueueSubscriptionRenewal,
 	scheduleNextDunningAttempt,
 } from "@/core/queue/queues/jobs";
 import type {
@@ -265,7 +266,8 @@ export const restoreSubscriptionAfterPayment = async (
 	);
 	if (
 		before?.status !== SubscriptionStatus.PAST_DUE &&
-		before?.status !== SubscriptionStatus.UNPAID
+		before?.status !== SubscriptionStatus.UNPAID &&
+		before?.status !== SubscriptionStatus.INCOMPLETE
 	) {
 		return null;
 	}
@@ -324,5 +326,17 @@ export const runSubscriptionRestoredEffects = async (
 			productIds,
 			subscriptionId: restored.after.id,
 		});
+	}
+	const periodEnd = restored.after.current_period_end;
+	const queues = context.internalQueues;
+	if (queues && periodEnd !== null && periodEnd <= getCurrentUnixTimestamp()) {
+		const periodEndIso = new Date(periodEnd * 1000).toISOString();
+		await enqueueSubscriptionRenewal(
+			queues,
+			{ subscription_id: restored.after.id, period_end: periodEndIso },
+			{
+				jobId: `sub-renew-${restored.after.id}-${periodEndIso}-${restored.event.id}`,
+			},
+		);
 	}
 };

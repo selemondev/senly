@@ -579,6 +579,25 @@ const priceInvoiceLines = (
 	};
 };
 
+const priceInvoiceLinesWithoutNegativeTax = (
+	lines: readonly InvoicePricingLine[],
+	discountAmount: number,
+): { lines: InvoicePricingLine[]; pricing: InvoicePricing } => {
+	const pricing = priceInvoiceLines(lines, discountAmount);
+	let shortfall = -pricing.tax;
+	if (shortfall <= 0) return { lines: [...lines], pricing };
+	const adjusted = lines.map((line, index) => {
+		const tax = pricing.lines[index]?.tax_amount ?? 0;
+		const shifted = Math.min(shortfall, Math.max(-tax, 0));
+		shortfall -= shifted;
+		return { ...line, amount: line.amount - shifted, fixedTax: tax + shifted };
+	});
+	return {
+		lines: adjusted,
+		pricing: priceInvoiceLines(adjusted, discountAmount),
+	};
+};
+
 const netAmountByTaxRate = (
 	lines: readonly InvoicePricingLine[],
 	discountAmount: number,
@@ -1322,6 +1341,7 @@ const agentLineItemResponse = (
 	...lineItem,
 	price_id: addPrefix("prices", lineItem.price_id),
 	product_id: addPrefix("products", lineItem.product_id),
+	tax_amount: lineItem.tax_amount ?? 0,
 });
 
 const agentLineItemStorage = (
@@ -1470,6 +1490,8 @@ const isJsonSubset = (expected: unknown, actual: unknown): boolean => {
 		isJsonSubset(value, (actual as Record<string, unknown>)[key]),
 	);
 };
+
+const MAX_METER_VALUE = 2_147_483_647;
 
 const readMeterProperty = (
 	properties: unknown,
@@ -2293,41 +2315,45 @@ export const createInternalAdapter = (
 		);
 	};
 
+	const lockMeterCreditBalance = (customerId: string, meterId: string) =>
+		update(
+			"customer_meter_credit_balances",
+			[
+				{ field: "customer_id", value: customerId },
+				{ field: "meter_id", value: meterId },
+			],
+			{ updated_at: new Date() },
+		);
+
+	const setMeterCreditBalance = async (
+		balance: DbCustomerMeterCreditBalance,
+		available: number,
+	): Promise<DbCustomerMeterCreditBalance> => {
+		const updated = await update(
+			"customer_meter_credit_balances",
+			[{ field: "id", value: balance.id }],
+			{ available, updated_at: new Date() },
+		);
+		if (!updated)
+			throw new Error(`Meter credit balance ${balance.id} not found`);
+		return updated;
+	};
+
 	const adjustMeterCreditBalance = async (
 		customerId: string,
 		meterId: string,
 		delta: number,
 	): Promise<DbCustomerMeterCreditBalance> => {
-		for (let attempt = 0; attempt < 5; attempt++) {
-			const balance = await findOne("customer_meter_credit_balances", [
-				{ field: "customer_id", value: customerId },
-				{ field: "meter_id", value: meterId },
-			]);
-			if (!balance) {
-				if (delta < 0) {
-					throw new Error("Insufficient meter credits");
-				}
-				return create("customer_meter_credit_balances", {
-					customer_id: customerId,
-					meter_id: meterId,
-					available: delta,
-					updated_at: new Date(),
-				});
-			}
-
-			const available = balance.available + delta;
-			if (available < 0) throw new Error("Insufficient meter credits");
-			const updated = await update(
-				"customer_meter_credit_balances",
-				[
-					{ field: "id", value: balance.id },
-					{ field: "available", value: balance.available },
-				],
-				{ available, updated_at: new Date() },
-			);
-			if (updated) return updated;
-		}
-		throw new Error("Meter credit balance changed concurrently");
+		const locked = await lockMeterCreditBalance(customerId, meterId);
+		const available = (locked?.available ?? 0) + delta;
+		if (available < 0) throw new Error("Insufficient meter credits");
+		if (locked) return setMeterCreditBalance(locked, available);
+		return create("customer_meter_credit_balances", {
+			customer_id: customerId,
+			meter_id: meterId,
+			available,
+			updated_at: new Date(),
+		});
 	};
 
 	const consumeMeterCreditsForInvoice = async (
@@ -2343,14 +2369,11 @@ export const createInternalAdapter = (
 		]);
 		if (existing) return existing.amount;
 
-		const balance = await findOne("customer_meter_credit_balances", [
-			{ field: "customer_id", value: customerId },
-			{ field: "meter_id", value: meterId },
-		]);
-		const consumed = Math.min(requested, balance?.available ?? 0);
-		if (consumed === 0) return 0;
+		const locked = await lockMeterCreditBalance(customerId, meterId);
+		const consumed = Math.min(requested, locked?.available ?? 0);
+		if (!locked || consumed === 0) return 0;
 
-		await adjustMeterCreditBalance(customerId, meterId, -consumed);
+		await setMeterCreditBalance(locked, locked.available - consumed);
 		await create("customer_meter_credit_consumptions", {
 			customer_id: customerId,
 			meter_id: meterId,
@@ -2381,6 +2404,23 @@ export const createInternalAdapter = (
 	// findMany caps unbounded reads at 100 rows, so line sums walk in batches.
 	const INVOICE_LINE_BATCH = 100;
 
+	const findCheckoutLineItems = async (sessionIds: string[]) => {
+		const items: DbCheckoutSessionLineItem[] = [];
+		for (let offset = 0; ; offset += INVOICE_LINE_BATCH) {
+			const batch = await findMany(
+				"checkout_session_line_items",
+				[{ field: "session_id", operator: "in", value: sessionIds }],
+				{
+					limit: INVOICE_LINE_BATCH,
+					offset,
+					sortBy: { field: "id", direction: "asc" },
+				},
+			);
+			items.push(...batch);
+			if (batch.length < INVOICE_LINE_BATCH) return items;
+		}
+	};
+
 	const allocateInvoiceNumber = async (): Promise<string> => {
 		for (let attempt = 0; attempt < 5; attempt += 1) {
 			const number = (options.generateInvoiceNumber ?? generateInvoiceNumber)();
@@ -2390,6 +2430,17 @@ export const createInternalAdapter = (
 			if (!taken) return number;
 		}
 		throw new Error("Could not allocate a free invoice number");
+	};
+
+	const lockSubscription = async (
+		subscriptionId: string,
+	): Promise<SubscriptionStatus | null> => {
+		const subscription = await update(
+			"subscriptions",
+			[{ field: "id", value: subscriptionId }],
+			{ updated_at: new Date() },
+		);
+		return (subscription?.status as SubscriptionStatus | undefined) ?? null;
 	};
 
 	// Bumping the invoice row takes its lock, so line writes and finalize serialize and totals are summed from stable lines.
@@ -2871,7 +2922,8 @@ export const createInternalAdapter = (
 				}
 			}
 
-			const pricing = priceInvoiceLines(chargeLines, discountAmount);
+			const { lines: pricedLines, pricing } =
+				priceInvoiceLinesWithoutNegativeTax(chargeLines, discountAmount);
 			const appliedDiscountId =
 				resolvedDiscount && pricing.discount > 0
 					? resolvedDiscount.discount.id
@@ -2900,8 +2952,10 @@ export const createInternalAdapter = (
 						: null,
 					description: line.description,
 					quantity: line.quantity,
-					unit_amount: line.unit_amount,
-					amount: line.amount,
+					unit_amount: line.price_id
+						? line.unit_amount
+						: (pricedLines[index]?.amount ?? line.unit_amount),
+					amount: pricedLines[index]?.amount ?? line.amount,
 					discount_amount: pricing.lines[index]?.discount_amount ?? 0,
 					tax_amount: pricing.lines[index]?.tax_amount ?? 0,
 					period_start: line.period_start,
@@ -2964,6 +3018,7 @@ export const createInternalAdapter = (
 				throw new Error(`Customer ${current.customer_id} not found`);
 			}
 
+			const invoiced = priceInvoiceLinesWithoutNegativeTax(proration.lines, 0);
 			const changedAt = new Date();
 			const invoiceTimestamps = createTimestampPair();
 			const invoice = await create("invoices", {
@@ -2972,8 +3027,8 @@ export const createInternalAdapter = (
 				subscription_id: subscriptionId,
 				payment_method_id: billing.paymentMethodId,
 				status: InvoiceStatus.DRAFT,
-				subtotal: proration.pricing.subtotal,
-				tax: proration.pricing.tax,
+				subtotal: invoiced.pricing.subtotal,
+				tax: invoiced.pricing.tax,
 				discount: 0,
 				total: prorationAmount,
 				amount_paid: 0,
@@ -3000,7 +3055,7 @@ export const createInternalAdapter = (
 				...invoiceTimestamps,
 			});
 
-			await createProrationLineItems(invoice.id, proration, {
+			await createProrationLineItems(invoice.id, invoiced, {
 				description: "Proration adjustment",
 				period_start: changedAt,
 				period_end: current.current_period_end,
@@ -4973,7 +5028,7 @@ export const createInternalAdapter = (
 				}
 
 				const subscriptionTimestamps = createTimestampPair();
-				const sub = await create("subscriptions", {
+				let sub = await create("subscriptions", {
 					customer_id: subscription.customer_id,
 					payment_method_id: effectivePaymentMethodId,
 					discount_id: subscription.discount_id ?? null,
@@ -5139,6 +5194,11 @@ export const createInternalAdapter = (
 							metadata: {},
 							...paymentIntentTimestamps,
 						});
+					} else if (sub.status === SubscriptionStatus.INCOMPLETE) {
+						sub =
+							(await update("subscriptions", [{ field: "id", value: sub.id }], {
+								status: SubscriptionStatus.ACTIVE,
+							})) ?? sub;
 					}
 				}
 
@@ -5146,6 +5206,8 @@ export const createInternalAdapter = (
 				return subscriptionResponse(sub, items, prices);
 			});
 		},
+
+		lockSubscription,
 
 		findSubscriptionById: async (subscriptionId) => {
 			const subscription = await findOne("subscriptions", [
@@ -5175,6 +5237,7 @@ export const createInternalAdapter = (
 			data: SubscriptionUpdateRequest,
 		): Promise<SubscriptionResponse> => {
 			return runWithTransaction(adapter, async () => {
+				await lockSubscription(subscriptionId);
 				const current = await findOne("subscriptions", [
 					{ field: "id", value: subscriptionId },
 				]);
@@ -6199,34 +6262,37 @@ export const createInternalAdapter = (
 		},
 
 		findSubscriptionsDueForDunning: async (limit) => {
-			const subscriptions = await findMany(
-				"subscriptions",
-				[{ field: "status", value: SubscriptionStatus.PAST_DUE }],
-				{ limit },
-			);
-
 			const candidates = [];
-			for (const subscription of subscriptions) {
-				const [invoice] = await findMany(
-					"invoices",
-					[
-						{ field: "subscription_id", value: subscription.id },
-						{ field: "status", value: InvoiceStatus.OPEN },
-						{
-							field: "collection_method",
-							value: CollectionMethod.CHARGE_AUTOMATICALLY,
-						},
-						{ field: "amount_due", value: 0, operator: "gt" },
-					],
-					{ sortBy: { field: "created_at", direction: "asc" }, limit: 1 },
+			for (let offset = 0; candidates.length < limit; offset += limit) {
+				const subscriptions = await findMany(
+					"subscriptions",
+					[{ field: "status", value: SubscriptionStatus.PAST_DUE }],
+					{ limit, offset, sortBy: { field: "id", direction: "asc" } },
 				);
-				if (!invoice) continue;
-				candidates.push({
-					subscription_id: addPrefix("subscriptions", subscription.id),
-					invoice_id: addPrefix("invoices", invoice.id),
-					attempt_count: invoice.attempt_count,
-					next_payment_attempt: invoice.next_payment_attempt,
-				});
+				for (const subscription of subscriptions) {
+					if (candidates.length >= limit) break;
+					const [invoice] = await findMany(
+						"invoices",
+						[
+							{ field: "subscription_id", value: subscription.id },
+							{ field: "status", value: InvoiceStatus.OPEN },
+							{
+								field: "collection_method",
+								value: CollectionMethod.CHARGE_AUTOMATICALLY,
+							},
+							{ field: "amount_due", value: 0, operator: "gt" },
+						],
+						{ sortBy: { field: "created_at", direction: "asc" }, limit: 1 },
+					);
+					if (!invoice) continue;
+					candidates.push({
+						subscription_id: addPrefix("subscriptions", subscription.id),
+						invoice_id: addPrefix("invoices", invoice.id),
+						attempt_count: invoice.attempt_count,
+						next_payment_attempt: invoice.next_payment_attempt,
+					});
+				}
+				if (subscriptions.length < limit) break;
 			}
 			return candidates;
 		},
@@ -6428,6 +6494,7 @@ export const createInternalAdapter = (
 					{ field: "id", value: item.price_id },
 				]);
 				if (!price) throw new Error(`Price ${item.price_id} not found`);
+				await lockSubscription(item.subscription_id);
 				const previousItems = await findMany("subscription_items", [
 					{ field: "subscription_id", value: item.subscription_id },
 				]);
@@ -6479,6 +6546,7 @@ export const createInternalAdapter = (
 				if (!existing) {
 					throw new Error(`Subscription item ${itemId} not found`);
 				}
+				await lockSubscription(existing.subscription_id);
 				const previousItems = await findMany("subscription_items", [
 					{ field: "subscription_id", value: existing.subscription_id },
 				]);
@@ -6842,6 +6910,7 @@ export const createInternalAdapter = (
 
 		findInvoicesForDunning: async (before, limit) => {
 			// Oldest-due first, paging until `limit` collectable rows so paused-subscription invoices can't starve the rest.
+			const now = new Date();
 			const collectable: DbInvoice[] = [];
 			for (let offset = 0; collectable.length < limit; offset += limit) {
 				const page = await findMany(
@@ -6852,6 +6921,13 @@ export const createInternalAdapter = (
 						{
 							field: "collection_method",
 							value: CollectionMethod.SEND_INVOICE,
+						},
+						{ field: "attempt_count", value: 0, connector: "OR" },
+						{
+							field: "next_payment_attempt",
+							value: now,
+							operator: "lte",
+							connector: "OR",
 						},
 					],
 					{
@@ -7377,6 +7453,20 @@ export const createInternalAdapter = (
 		},
 
 		confirmPaymentIntent: async (paymentIntentId: string) => {
+			const intent = await findOne("payment_intents", [
+				{ field: "id", value: paymentIntentId },
+			]);
+			if (intent?.invoice_id) {
+				const payable = await update(
+					"invoices",
+					[
+						{ field: "id", value: intent.invoice_id },
+						{ field: "status", value: InvoiceStatus.OPEN },
+					],
+					{ updated_at: new Date() },
+				);
+				if (!payable) return null;
+			}
 			const result = await update(
 				"payment_intents",
 				[
@@ -8197,6 +8287,15 @@ export const createInternalAdapter = (
 			return result ? licenseKeyResponse(result) : null;
 		},
 
+		lockLicenseKey: async (licenseKeyId) => {
+			const result = await update(
+				"license_keys",
+				[{ field: "id", value: licenseKeyId }],
+				{ updated_at: new Date() },
+			);
+			return result ? licenseKeyResponse(result) : null;
+		},
+
 		findLicenseKeysByGrant: async (benefitGrantId) => {
 			const results = await findMany("license_keys", [
 				{ field: "benefit_grant_id", value: benefitGrantId },
@@ -8477,13 +8576,6 @@ export const createInternalAdapter = (
 		createUsageEvent: async (
 			input: UsageEventCreate,
 		): Promise<UsageEventResponse> => {
-			const replayKey: Where[] = [
-				{ field: "external_customer_id", value: input.external_customer_id },
-				{ field: "idempotency_key", value: input.idempotency_key },
-			];
-			const existing = await findOne("usage_events", replayKey);
-			if (existing) return usageEventResponse(existing);
-
 			const customer = await findOne("customers", [
 				{ field: "external_id", value: input.external_customer_id },
 				{ field: "deleted", value: false },
@@ -8495,6 +8587,14 @@ export const createInternalAdapter = (
 					404,
 				);
 			}
+			const replayKey: Where[] = [
+				{ field: "customer_id", value: customer.id },
+				{ field: "name", value: input.event_name },
+				{ field: "idempotency_key", value: input.idempotency_key },
+			];
+			const existing = await findOne("usage_events", replayKey);
+			if (existing) return usageEventResponse(existing);
+
 			const activeMeters = await findMany("meters", [
 				{ field: "event_name", value: input.event_name },
 				{ field: "active", value: true },
@@ -8514,72 +8614,76 @@ export const createInternalAdapter = (
 				}
 				acceptingMeterIds.add(meter.id);
 				const property = meter.aggregation_property;
-				if (
-					meter.aggregation !== "COUNT" &&
-					property &&
-					readMeterProperty(input.properties, property) === undefined
-				) {
+				const value =
+					meter.aggregation !== "COUNT" && property
+						? readMeterProperty(input.properties, property)
+						: 0;
+				if (value === undefined || value > MAX_METER_VALUE) {
 					throw new ApiError(
-						`Event property '${property}' must be a non-negative integer`,
+						`Event property '${property}' must be an integer from 0 to ${MAX_METER_VALUE}`,
 						"INVALID_METER_PROPERTY",
 						400,
 					);
 				}
 			}
-			const closedSubscriptions = (
-				await findMany(
-					"subscriptions",
-					[{ field: "customer_id", value: customer.id }],
-					{ limit: 1000 },
-				)
-			).filter(
-				(subscription) =>
-					input.timestamp <
-					(subscription.ended_at ?? subscription.current_period_start),
-			);
-			if (closedSubscriptions.length > 0) {
-				const items = await findMany(
-					"subscription_items",
-					[
-						{
-							field: "subscription_id",
-							value: closedSubscriptions.map((subscription) => subscription.id),
-							operator: "in",
-						},
-					],
-					{ limit: 1000 },
-				);
-				const priceIds = [...new Set(items.map((item) => item.price_id))];
-				const priceMeterIds = new Map(
-					(priceIds.length > 0
-						? await findMany(
-								"prices",
-								[{ field: "id", value: priceIds, operator: "in" }],
-								{ limit: priceIds.length },
-							)
-						: []
-					).map((price) => [price.id, price.meter_id]),
-				);
-				const closedItem = items.find((item) => {
-					const meterId = item.meter_id ?? priceMeterIds.get(item.price_id);
-					return !!meterId && acceptingMeterIds.has(meterId);
-				});
-				if (closedItem) {
-					throw new ApiError(
-						`Event timestamp ${input.timestamp.toISOString()} falls before the open billing period of subscription ${addPrefix("subscriptions", closedItem.subscription_id)}, which is already invoiced`,
-						"TIMESTAMP_IN_INVOICED_PERIOD",
-						400,
-					);
-				}
-			}
 			try {
-				const result = await create("usage_events", {
-					external_customer_id: input.external_customer_id,
-					customer_id: customer.id,
-					name: input.event_name,
-					properties: input.properties,
-					idempotency_key: input.idempotency_key,
-					timestamp: input.timestamp,
+				const result = await runWithTransaction(adapter, async () => {
+					const closedSubscriptions = (
+						await findMany(
+							"subscriptions",
+							[{ field: "customer_id", value: customer.id }],
+							{ limit: 1000, lock: "share" },
+						)
+					).filter(
+						(subscription) =>
+							input.timestamp <
+							(subscription.ended_at ?? subscription.current_period_start),
+					);
+					if (closedSubscriptions.length > 0) {
+						const items = await findMany(
+							"subscription_items",
+							[
+								{
+									field: "subscription_id",
+									value: closedSubscriptions.map(
+										(subscription) => subscription.id,
+									),
+									operator: "in",
+								},
+							],
+							{ limit: 1000 },
+						);
+						const priceIds = [...new Set(items.map((item) => item.price_id))];
+						const priceMeterIds = new Map(
+							(priceIds.length > 0
+								? await findMany(
+										"prices",
+										[{ field: "id", value: priceIds, operator: "in" }],
+										{ limit: priceIds.length },
+									)
+								: []
+							).map((price) => [price.id, price.meter_id]),
+						);
+						const closedItem = items.find((item) => {
+							const meterId = item.meter_id ?? priceMeterIds.get(item.price_id);
+							return !!meterId && acceptingMeterIds.has(meterId);
+						});
+						if (closedItem) {
+							throw new ApiError(
+								`Event timestamp ${input.timestamp.toISOString()} falls before the open billing period of subscription ${addPrefix("subscriptions", closedItem.subscription_id)}, which is already invoiced`,
+								"TIMESTAMP_IN_INVOICED_PERIOD",
+								400,
+							);
+						}
+					}
+					return create("usage_events", {
+						external_customer_id: input.external_customer_id,
+						customer_id: customer.id,
+						name: input.event_name,
+						properties: input.properties,
+						idempotency_key: input.idempotency_key,
+						timestamp: input.timestamp,
+					});
 				});
 				return usageEventResponse(result);
 			} catch (error) {
@@ -8768,6 +8872,43 @@ export const createInternalAdapter = (
 				throw new Error(`Payment receipt ${receiptId} not found`);
 			}
 			return paymentReceiptResponse(result);
+		},
+
+		findUnclaimedPaymentReceipts: async (query) => {
+			const rows = await findMany(
+				"payment_receipts",
+				[
+					{ field: "payment_provider", value: query.provider },
+					{ field: "payment_reference", value: query.payment_reference },
+					{ field: "amount", value: query.amount },
+					{ field: "payment_intent_id", value: null },
+					{ field: "matched_invoice_id", value: null },
+					{
+						field: "provider_recorded_at",
+						value: new Date(query.recorded_from * 1000),
+						operator: "gte",
+					},
+					{
+						field: "provider_recorded_at",
+						value: new Date(query.recorded_to * 1000),
+						operator: "lte",
+					},
+				],
+				{ limit: 10 },
+			);
+			return rows.map(paymentReceiptResponse);
+		},
+
+		claimPaymentReceipt: async (receiptId, paymentIntentId) => {
+			const result = await update(
+				"payment_receipts",
+				[
+					{ field: "id", value: receiptId },
+					{ field: "payment_intent_id", value: null },
+				],
+				{ payment_intent_id: paymentIntentId },
+			);
+			return result ? paymentReceiptResponse(result) : null;
 		},
 
 		createAgentQuote: async (quote) => {
@@ -9076,13 +9217,25 @@ export const createInternalAdapter = (
 				);
 			}
 
+			const subscription = await findOne("subscriptions", [
+				{ field: "id", value: subscriptionItem.subscription_id },
+			]);
+			const recordedAt = record.recorded_at
+				? new Date(record.recorded_at * 1000)
+				: new Date();
+			if (subscription && recordedAt < subscription.current_period_start) {
+				throw new ApiError(
+					`recorded_at ${recordedAt.toISOString()} falls before the open billing period of subscription ${addPrefix("subscriptions", subscription.id)}, which is already invoiced`,
+					"RECORDED_AT_IN_INVOICED_PERIOD",
+					400,
+				);
+			}
+
 			const result = await create("usage_records", {
 				subscription_id: subscriptionItem.subscription_id,
 				subscription_item_id: record.subscription_item_id,
 				quantity: record.quantity,
-				recorded_at: record.recorded_at
-					? new Date(record.recorded_at * 1000)
-					: new Date(),
+				recorded_at: recordedAt,
 				idempotency_key: record.idempotency_key,
 				metadata: record.metadata ?? {},
 			});
@@ -9895,7 +10048,10 @@ export const createInternalAdapter = (
 				{ field: "id", value: sessionId },
 			]);
 			if (!result) return null;
-			return checkoutSessionResponse(result);
+			return checkoutSessionResponse(
+				result,
+				await findCheckoutLineItems([result.id]),
+			);
 		},
 		findCheckoutSessionByPaymentIntentId: async (paymentIntentId) => {
 			const result = await findOne("checkout_sessions", [
@@ -9903,9 +10059,7 @@ export const createInternalAdapter = (
 			]);
 			if (!result) return null;
 
-			const lineItems = await findMany("checkout_session_line_items", [
-				{ field: "session_id", value: result.id },
-			]);
+			const lineItems = await findCheckoutLineItems([result.id]);
 
 			return checkoutSessionResponse(result, lineItems);
 		},
@@ -9915,9 +10069,7 @@ export const createInternalAdapter = (
 			]);
 			if (!result) return null;
 
-			const lineItems = await findMany("checkout_session_line_items", [
-				{ field: "session_id", value: result.id },
-			]);
+			const lineItems = await findCheckoutLineItems([result.id]);
 
 			return checkoutSessionResponse(result, lineItems);
 		},
@@ -9927,9 +10079,7 @@ export const createInternalAdapter = (
 			]);
 			if (!result) return null;
 
-			const lineItems = await findMany("checkout_session_line_items", [
-				{ field: "session_id", value: result.id },
-			]);
+			const lineItems = await findCheckoutLineItems([result.id]);
 
 			return checkoutSessionResponse(result, lineItems);
 		},
@@ -9960,9 +10110,7 @@ export const createInternalAdapter = (
 
 			if (!result) throw new Error(`Checkout session ${sessionId} not found`);
 
-			const lineItems = await findMany("checkout_session_line_items", [
-				{ field: "session_id", value: sessionId },
-			]);
+			const lineItems = await findCheckoutLineItems([sessionId]);
 
 			return checkoutSessionResponse(result, lineItems);
 		},
@@ -9981,9 +10129,7 @@ export const createInternalAdapter = (
 
 			if (!result) return null;
 
-			const lineItems = await findMany("checkout_session_line_items", [
-				{ field: "session_id", value: sessionId },
-			]);
+			const lineItems = await findCheckoutLineItems([sessionId]);
 
 			return checkoutSessionResponse(result, lineItems);
 		},
@@ -10008,9 +10154,7 @@ export const createInternalAdapter = (
 
 			if (!result) return null;
 
-			const lineItems = await findMany("checkout_session_line_items", [
-				{ field: "session_id", value: sessionId },
-			]);
+			const lineItems = await findCheckoutLineItems([sessionId]);
 
 			return checkoutSessionResponse(result, lineItems);
 		},
@@ -10043,11 +10187,7 @@ export const createInternalAdapter = (
 
 			const sessionIds = results.map((s) => s.id);
 			const allLineItems =
-				sessionIds.length > 0
-					? await findMany("checkout_session_line_items", [
-							{ field: "session_id", operator: "in", value: sessionIds },
-						])
-					: [];
+				sessionIds.length > 0 ? await findCheckoutLineItems(sessionIds) : [];
 
 			const lineItemsBySession = allLineItems.reduce(
 				(acc, item) => {
@@ -10072,17 +10212,19 @@ export const createInternalAdapter = (
 			};
 		},
 
-		findExpiredCheckoutSessions: async (before) => {
-			const sessions = await findMany("checkout_sessions", [
-				{ field: "status", value: "OPEN" },
-				{ field: "expires_at", value: before, operator: "lte" },
-			]);
+		findExpiredCheckoutSessions: async (before, limit) => {
+			const sessions = await findMany(
+				"checkout_sessions",
+				[
+					{ field: "status", value: "OPEN" },
+					{ field: "expires_at", value: before, operator: "lte" },
+				],
+				{ limit, sortBy: { field: "expires_at", direction: "asc" } },
+			);
 			if (!sessions.length) return [];
 
 			const sessionIds = sessions.map((s) => s.id);
-			const lineItems = await findMany("checkout_session_line_items", [
-				{ field: "session_id", value: sessionIds, operator: "in" },
-			]);
+			const lineItems = await findCheckoutLineItems(sessionIds);
 
 			const lineItemsBySession = new Map<string, typeof lineItems>();
 			for (const item of lineItems) {

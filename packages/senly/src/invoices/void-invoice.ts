@@ -21,7 +21,7 @@ import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { Metadata } from "@/core/utils/metadata";
 
 // Not yet at the provider, so cancelling withdraws nothing the customer can still pay.
-const CANCELABLE_PAYMENT_INTENT_STATUSES = [
+export const CANCELABLE_PAYMENT_INTENT_STATUSES = [
 	PaymentIntentStatus.REQUIRES_CONFIRMATION,
 	PaymentIntentStatus.FAILED,
 ];
@@ -72,7 +72,60 @@ export interface UncollectibleInvoice {
 
 export type InvoicePaymentCancellationReason =
 	| "invoice_voided"
-	| "invoice_marked_uncollectible";
+	| "invoice_marked_uncollectible"
+	| "checkout_session_expired";
+
+export const cancelUnsentPaymentIntentInTransaction = async (
+	internalAdapter: InternalAdapter,
+	live: PaymentIntentResponse,
+	writer: VoidInvoiceWriter,
+	cancellationReason: InvoicePaymentCancellationReason,
+): Promise<CanceledInvoicePaymentIntent | null> => {
+	const previousStatus = live.status;
+	const paymentIntent =
+		await internalAdapter.updatePaymentIntentStatusIfCurrent(
+			live.id,
+			[previousStatus],
+			{
+				status: PaymentIntentStatus.CANCELED,
+				canceled_at: new Date(),
+				metadata: {
+					...live.metadata,
+					canceled_from_status: previousStatus,
+					cancellation_reason: cancellationReason,
+				},
+			},
+		);
+	if (!paymentIntent) return null;
+
+	const event = await internalAdapter.createEvent({
+		type: EventsEnum.PAYMENT_INTENT_CANCELED,
+		data: { payment_intent: paymentIntent },
+		object_type: "payment_intent",
+		object_id: stripPrefix(paymentIntent.id),
+		api_version: writer.apiVersion,
+		request_id: writer.requestId ?? undefined,
+		idempotency_key: generateEventIdempotencyKey(
+			EventsEnum.PAYMENT_INTENT_CANCELED,
+			paymentIntent.id,
+		),
+	});
+	await internalAdapter.createAuditLog({
+		action: AuditAction.CANCEL,
+		object_type: "payment_intent",
+		object_id: stripPrefix(paymentIntent.id),
+		changes: {
+			before: { status: previousStatus },
+			after: {
+				status: PaymentIntentStatus.CANCELED,
+				cancellation_reason: cancellationReason,
+			},
+		},
+		api_version: writer.apiVersion,
+		...writer.audit,
+	});
+	return { paymentIntent, previousStatus, event };
+};
 
 const closeInvoiceInTransaction = async (
 	internalAdapter: InternalAdapter,
@@ -90,6 +143,9 @@ const closeInvoiceInTransaction = async (
 	const before = await internalAdapter.findInvoiceById(invoiceId);
 	if (!before) return null;
 
+	const invoice = await close.apply(invoiceId);
+	if (!invoice) return null;
+
 	const linked = await internalAdapter.findPaymentIntentsByInvoice(invoiceId);
 	if (
 		linked.some((intent) =>
@@ -98,9 +154,6 @@ const closeInvoiceInTransaction = async (
 	) {
 		throw paymentInProgress(before.id);
 	}
-
-	const invoice = await close.apply(invoiceId);
-	if (!invoice) return null;
 
 	const requestId = writer.requestId ?? undefined;
 	const event = await internalAdapter.createEvent({
@@ -126,57 +179,17 @@ const closeInvoiceInTransaction = async (
 
 	const paymentIntents: CanceledInvoicePaymentIntent[] = [];
 	for (const live of linked) {
-		const previousStatus = live.status;
-		if (!CANCELABLE_PAYMENT_INTENT_STATUSES.includes(previousStatus)) continue;
+		if (!CANCELABLE_PAYMENT_INTENT_STATUSES.includes(live.status)) continue;
 
-		const paymentIntent =
-			await internalAdapter.updatePaymentIntentStatusIfCurrent(
-				live.id,
-				[previousStatus],
-				{
-					status: PaymentIntentStatus.CANCELED,
-					canceled_at: new Date(),
-					metadata: {
-						...live.metadata,
-						canceled_from_status: previousStatus,
-						cancellation_reason: close.cancellationReason,
-					},
-				},
-			);
+		const canceled = await cancelUnsentPaymentIntentInTransaction(
+			internalAdapter,
+			live,
+			writer,
+			close.cancellationReason,
+		);
 		// It was confirmed or settled after the read above.
-		if (!paymentIntent) throw paymentInProgress(before.id);
-
-		const paymentIntentEvent = await internalAdapter.createEvent({
-			type: EventsEnum.PAYMENT_INTENT_CANCELED,
-			data: { payment_intent: paymentIntent },
-			object_type: "payment_intent",
-			object_id: stripPrefix(paymentIntent.id),
-			api_version: writer.apiVersion,
-			request_id: requestId,
-			idempotency_key: generateEventIdempotencyKey(
-				EventsEnum.PAYMENT_INTENT_CANCELED,
-				paymentIntent.id,
-			),
-		});
-		await internalAdapter.createAuditLog({
-			action: AuditAction.CANCEL,
-			object_type: "payment_intent",
-			object_id: stripPrefix(paymentIntent.id),
-			changes: {
-				before: { status: previousStatus },
-				after: {
-					status: PaymentIntentStatus.CANCELED,
-					cancellation_reason: close.cancellationReason,
-				},
-			},
-			api_version: writer.apiVersion,
-			...writer.audit,
-		});
-		paymentIntents.push({
-			paymentIntent,
-			previousStatus,
-			event: paymentIntentEvent,
-		});
+		if (!canceled) throw paymentInProgress(before.id);
+		paymentIntents.push(canceled);
 	}
 
 	return {
