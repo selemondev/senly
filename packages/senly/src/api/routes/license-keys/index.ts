@@ -10,6 +10,7 @@ import {
 	rateLimitResponse,
 	serviceUnavailableResponse,
 } from "@/core/api/utils/openapi-responses";
+import { runWithTransaction } from "@/core/context";
 import type {
 	LicenseKeyListRequest,
 	LicenseKeyUpdateRequest,
@@ -71,111 +72,109 @@ export const validateLicenseKey = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			const { key, activation_label, increment_usage } = ctx.body;
 
-			const license =
-				await ctx.context.internalAdapter.findLicenseKeyByKey(key);
-			if (!license) {
+			const found = await ctx.context.internalAdapter.findLicenseKeyByKey(key);
+			if (!found) {
 				return ctx.json(validationFailure("LICENSE_KEY_INVALID"), {
 					status: 200,
 				});
 			}
-			if (license.status === LicenseKeyStatus.REVOKED) {
-				return ctx.json(validationFailure("LICENSE_KEY_REVOKED"), {
-					status: 200,
-				});
-			}
-			if (license.status === LicenseKeyStatus.DISABLED) {
-				return ctx.json(validationFailure("LICENSE_KEY_DISABLED"), {
-					status: 200,
-				});
-			}
-			if (
-				license.expires_at !== null &&
-				license.expires_at * 1000 <= Date.now()
-			) {
-				return ctx.json(validationFailure("LICENSE_KEY_EXPIRED"), {
-					status: 200,
-				});
-			}
 
-			if (
-				license.limit_usage !== null &&
-				license.usage + increment_usage > license.limit_usage
-			) {
-				return ctx.json(validationFailure("LICENSE_KEY_USAGE_LIMIT"), {
-					status: 200,
-				});
-			}
+			const result = await runWithTransaction(
+				ctx.context.adapter,
+				async (): Promise<LicenseKeyValidateResponse> => {
+					const license =
+						(await ctx.context.internalAdapter.lockLicenseKey(found.id)) ??
+						found;
+					if (license.status === LicenseKeyStatus.REVOKED) {
+						return validationFailure("LICENSE_KEY_REVOKED");
+					}
+					if (license.status === LicenseKeyStatus.DISABLED) {
+						return validationFailure("LICENSE_KEY_DISABLED");
+					}
+					if (
+						license.expires_at !== null &&
+						license.expires_at * 1000 <= Date.now()
+					) {
+						return validationFailure("LICENSE_KEY_EXPIRED");
+					}
 
-			let current = license;
+					if (
+						license.limit_usage !== null &&
+						license.usage + increment_usage > license.limit_usage
+					) {
+						return validationFailure("LICENSE_KEY_USAGE_LIMIT");
+					}
 
-			// Usage is consumed first because a request the limit rejects must not count as a validation.
-			// `incrementLicenseKeyUsage` returns null on a limit hit or a lost race.
-			if (increment_usage > 0) {
-				const bumped =
-					await ctx.context.internalAdapter.incrementLicenseKeyUsage(
-						license.id,
-						increment_usage,
-					);
-				if (!bumped) {
-					return ctx.json(validationFailure("LICENSE_KEY_USAGE_LIMIT"), {
-						status: 200,
-					});
-				}
-				current = bumped;
-			}
+					let current = license;
 
-			const updated =
-				await ctx.context.internalAdapter.recordLicenseKeyValidation(
-					current.id,
-				);
-			current = updated ?? current;
-
-			let activation: LicenseKeyValidateResponse["activation"] = null;
-			if (activation_label) {
-				const existing =
-					await ctx.context.internalAdapter.findLicenseKeyActivationByLabel(
-						license.id,
-						activation_label,
-					);
-				if (existing) {
-					activation = existing;
-				} else {
-					if (current.limit_activations !== null) {
-						const count =
-							await ctx.context.internalAdapter.countLicenseKeyActivations(
+					// Usage is consumed first because a request the limit rejects must not count as a validation.
+					// `incrementLicenseKeyUsage` returns null on a limit hit or a lost race.
+					if (increment_usage > 0) {
+						const bumped =
+							await ctx.context.internalAdapter.incrementLicenseKeyUsage(
 								license.id,
+								increment_usage,
 							);
-						if (count >= current.limit_activations) {
-							throw new ApiError(
-								`License key ${license.id} has reached its activation limit of ${current.limit_activations}`,
-								"LICENSE_KEY_ACTIVATION_LIMIT",
-								409,
+						if (!bumped) {
+							return validationFailure("LICENSE_KEY_USAGE_LIMIT");
+						}
+						current = bumped;
+					}
+
+					const updated =
+						await ctx.context.internalAdapter.recordLicenseKeyValidation(
+							current.id,
+						);
+					current = updated ?? current;
+
+					let activation: LicenseKeyValidateResponse["activation"] = null;
+					if (activation_label) {
+						const existing =
+							await ctx.context.internalAdapter.findLicenseKeyActivationByLabel(
+								license.id,
+								activation_label,
 							);
+						if (existing) {
+							activation = existing;
+						} else {
+							if (current.limit_activations !== null) {
+								const count =
+									await ctx.context.internalAdapter.countLicenseKeyActivations(
+										license.id,
+									);
+								if (count >= current.limit_activations) {
+									throw new ApiError(
+										`License key ${license.id} has reached its activation limit of ${current.limit_activations}`,
+										"LICENSE_KEY_ACTIVATION_LIMIT",
+										409,
+									);
+								}
+							}
+							activation =
+								await ctx.context.internalAdapter.createLicenseKeyActivation({
+									license_key_id: license.id,
+									label: activation_label,
+								});
 						}
 					}
-					activation =
-						await ctx.context.internalAdapter.createLicenseKeyActivation({
-							license_key_id: license.id,
-							label: activation_label,
-						});
-				}
-			}
 
-			const result: LicenseKeyValidateResponse = {
-				object: "license_key_validation",
-				valid: true,
-				code: "VALID",
-				license_key: {
-					id: current.id,
-					display_key: current.display_key,
-					status: current.status,
-					usage: current.usage,
-					limit_usage: current.limit_usage,
-					limit_activations: current.limit_activations,
-					expires_at: current.expires_at,
+					return {
+						object: "license_key_validation",
+						valid: true,
+						code: "VALID",
+						license_key: {
+							id: current.id,
+							display_key: current.display_key,
+							status: current.status,
+							usage: current.usage,
+							limit_usage: current.limit_usage,
+							limit_activations: current.limit_activations,
+							expires_at: current.expires_at,
+						},
+						activation,
+					};
 				},
-				activation,
-			};
+			);
 			return ctx.json(result, { status: 200 });
 		},
 	);

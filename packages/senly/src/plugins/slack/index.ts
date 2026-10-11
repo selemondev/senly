@@ -1,7 +1,11 @@
 // Delivery runs in BullMQ jobs so a flaky Slack API can retry without touching billing.
 
 import { transitionBenefitFulfillment } from "@senly/machines/benefit_fulfillment/benefit_fulfillment.transition.machine";
-import { BenefitFulfillmentStatus, BenefitType } from "@senly/shared";
+import {
+	BenefitFulfillmentStatus,
+	BenefitGrantStatus,
+	BenefitType,
+} from "@senly/shared";
 
 import { emitBenefitFulfillmentEvent } from "@/core/benefits/fulfillment-events";
 import { defineSenlyJob, defineSenlyPlugin } from "@/core/plugins";
@@ -104,6 +108,11 @@ export const slack = (options: SlackPluginOptions) => {
 						return;
 					}
 					if (fulfillment.status === BenefitFulfillmentStatus.DELIVERED) return;
+
+					const grant = await jobCtx.internalAdapter.findBenefitGrantById(
+						payload.benefitGrantId,
+					);
+					if (grant?.status !== BenefitGrantStatus.GRANTED) return;
 
 					const customer = await jobCtx.internalAdapter.findCustomerById(
 						payload.customerId,
