@@ -13,7 +13,6 @@ const DUE = 1_700_000_000;
 
 describe("planDunningAction", () => {
 	test("waits with nothing sent before the first reminder window opens", () => {
-		// 4 days before due — earlier than the -3d upcoming stage.
 		const action = planDunningAction({
 			dueDate: DUE,
 			attemptCount: 0,
@@ -63,13 +62,11 @@ describe("planDunningAction", () => {
 		if (action.kind === "remind") {
 			expect(action.stage).toBe("overdue");
 			expect(action.attemptCount).toBe(3);
-			// No further reminders: next scheduled moment is the grace deadline.
 			expect(action.nextAttemptAt).toBe(DUE + UNCOLLECTIBLE_GRACE_DAYS * DAY);
 		}
 	});
 
 	test("does not re-send a stage already recorded in attempt_count", () => {
-		// Upcoming stage time has passed but attempt_count already counts it.
 		const action = planDunningAction({
 			dueDate: DUE,
 			attemptCount: 1,
@@ -79,7 +76,6 @@ describe("planDunningAction", () => {
 	});
 
 	test("on catch-up sends only the latest due stage, advancing past skipped ones", () => {
-		// Sweep missed the upcoming + due windows; now at overdue with none sent.
 		const action = planDunningAction({
 			dueDate: DUE,
 			attemptCount: 0,

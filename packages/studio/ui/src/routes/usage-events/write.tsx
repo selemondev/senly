@@ -59,7 +59,6 @@ const PropertiesEditor = ({
 	rows: MetadataRow[];
 	errors: Record<string, string> | undefined;
 	valueErrors: Record<string, string> | undefined;
-	/** A counted property no row names; shown under the rows, the add button takes focus. */
 	countedError: string | undefined;
 	disabled: boolean;
 	onProperties: (rows: MetadataRow[]) => void;
@@ -152,7 +151,6 @@ const PropertiesEditor = ({
 	</div>
 );
 
-/** Every box an invalid submit can flag, in reading order, with its message. */
 const invalidBoxes = (
 	rows: readonly MetadataRow[],
 	errors: UsageEventFormErrors,
@@ -176,9 +174,7 @@ export const UsageEventRecordSheet = ({
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
-	/** Opens with this event name chosen, and its meter's counted property, from a meter's page. */
 	eventName?: string;
-	/** Opens with this customer chosen, from a meter page filtered to them. */
 	customerId?: string | null;
 }): ReactElement => {
 	const client = useDomainClient();

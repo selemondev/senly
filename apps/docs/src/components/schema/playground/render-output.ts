@@ -3,7 +3,6 @@ import type { EngineResponse, MigrationNotice } from "./protocol";
 
 type EngineResult = Extract<EngineResponse, { ok: true }>;
 
-/** One engine result with its SQL highlighted, ready for the output tabs. */
 export interface RenderedOutput {
 	postgres: string;
 	mysql: string;

@@ -119,7 +119,6 @@ describe(
 				customer_id: customer.id,
 				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
 			});
-			// Finalize the invoice to OPEN with a real balance the payment will clear.
 			await kit.pool.query(
 				`update invoices
          set status = 'OPEN', subtotal = $1, total = $1, amount_due = $1,
@@ -131,7 +130,6 @@ describe(
 			return { customer, intent, invoice };
 		};
 
-		/** The worker's success path in one transaction; returns whether this attempt won the CAS. */
 		const settle = async (args: {
 			intentId: string;
 			invoiceId: string;
@@ -163,7 +161,6 @@ describe(
 						);
 
 					if (!transitioned) {
-						// Lost the CAS because the intent already settled: record the event as ignored and post no money.
 						await kit.internalAdapter.updateProviderEventRecord(
 							providerEvent.id,
 							{
@@ -372,7 +369,6 @@ describe(
 					settlements: await readSettlements(),
 					paymentIntents: [finalIntent],
 				};
-				// No unbalanced group (I1) and no intent settled twice (I2).
 				assertInvariants(snapshot, [conservation, oneToOneSettlement]);
 			},
 		);
@@ -405,7 +401,6 @@ describe(
 				assert.equal(winners.length, 1);
 				assert.equal(losers.length, 1);
 
-				// The loser is a genuine no-op: only one ledger group ever exists.
 				assert.equal((await distinctLedgerGroupIds()).length, 1);
 				assert.equal(await processedProviderEventCount(), 1);
 
@@ -452,8 +447,6 @@ describe(
 			const finalIntent = await readIntentSnapshot(intent.id);
 			assert.equal(finalIntent.status, PaymentIntentStatus.SUCCEEDED);
 
-			// Only the transitions that actually applied are logged; I3 must hold and no
-			// second ledger group appears.
 			const transitions: StatusTransition[] = [
 				{
 					objectType: "payment_intent",
@@ -531,7 +524,6 @@ describe(
 				currency: Currency.KES,
 				provider: PROVIDER,
 			});
-			// `first` is PENDING (in-flight). A second in-flight refund must be rejected.
 			let rejected = false;
 			try {
 				await kit.internalAdapter.createRefund({

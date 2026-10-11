@@ -71,7 +71,6 @@ export const decodeEventStreamQuery = (
 		objectId: params.get("object_id") ?? undefined,
 	});
 
-/** The three frames a system stream sends; the `connected` sentinel opens it. */
 export const streamFrameEventSchema = z.enum(["connected", "log", "event"]);
 export type StreamFrameEvent = z.infer<typeof streamFrameEventSchema>;
 

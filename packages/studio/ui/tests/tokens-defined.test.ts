@@ -53,8 +53,6 @@ describe("studio stylesheets and the token layer", () => {
 	});
 
 	it("reads only tokens that are defined", () => {
-		// Studio-local token families (the code palette) are declared in
-		// studio CSS; everything else comes from @senly/ui/tokens.css.
 		const defined = new Set([
 			...declaredIn(tokensCss),
 			...studioCss.flatMap((file) => [...declaredIn(file.text)]),

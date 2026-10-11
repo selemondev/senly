@@ -8,7 +8,6 @@ import type { Shot } from "./shots";
 const WINDOW_SHADOW =
 	"shadow-[0_0_0_1px_rgb(0_0_0/0.03),0_2px_6px_-2px_rgb(0_0_0/0.08),0_24px_56px_-24px_rgb(0_0_0/0.28)]";
 
-/** Light window chrome around Studio screens, also inside an inverse band. */
 export function StudioWindow({
 	title,
 	children,

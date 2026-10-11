@@ -180,7 +180,6 @@ describe("launchStudio", () => {
 		);
 		const priorStudioEnv = process.env.SENLY_STUDIO;
 		const session = await launchStudio({
-			// No --read-only anywhere on the command line.
 			flags: parseStudioFlags(["app.ts"]),
 			cwd: dir,
 			env: { NODE_ENV: "production" },

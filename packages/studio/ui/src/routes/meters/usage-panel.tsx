@@ -73,7 +73,6 @@ export type SeriesQuery = {
 
 type Series = { events: UsageEventSummary[]; complete: boolean };
 
-/** Every event in the window, newest first, read page by page from the usage events list. */
 export const useUsageSeries = (
 	client: DomainClient,
 	query: SeriesQuery | null,
@@ -119,7 +118,6 @@ const Stat = ({
 }: {
 	label: string;
 	value: ReactNode;
-	/** The figure the bars chart, keyed to them with the series swatch. */
 	series?: boolean;
 }): ReactElement => (
 	<div className="meter-usage__stat">
@@ -149,34 +147,23 @@ const eventsLink = (total: number, complete: boolean): string =>
 			? "View 1 event"
 			: `View ${COUNT.format(total)} events`;
 
-/** What the panel's filters pick out, for the page's Recent events and record sheet. */
 export type UsageScope = {
 	meterId: string;
 	customer: { id: string; label: string | null } | null;
-	/** Whether the reader moved the dates off the window around the newest event. */
 	datesEdited: boolean;
-	/** The chart's read; null while the dates are invalid. */
 	query: SeriesQuery | null;
-	/** The period as words, like "between Oct 1 and Oct 9, 2026". */
 	between: string;
 };
 
 export type MeterUsagePanelProps = {
 	meter: MeterSummary;
-	/** The meter's newest event time; the window ends on its day. */
 	newestEvent: string | null;
 	/** The meter stores a filter, which this chart does not apply. */
 	filtered: boolean;
-	/** Opens the record sheet for this meter; null when recording is unavailable. */
 	onRecord: (() => void) | null;
-	/** Hears every change to the customer or dates. */
 	onScope: (scope: UsageScope) => void;
 };
 
-/**
- * Usage per UTC day for the meter's event name, all customers or one. With one customer picked,
- * the SDK's own measured, credited and billable figures for the period sit above the chart.
- */
 export const MeterUsagePanel = ({
 	meter,
 	newestEvent,
@@ -190,7 +177,6 @@ export const MeterUsagePanel = ({
 		id: string;
 		label: string | null;
 	} | null>(null);
-	// The box's text as the combobox last reported it; null until it changes after a pick.
 	const [boxText, setBoxText] = useState<string | null>(null);
 	// Figures under a box that names someone else would be read as theirs.
 	const customer =

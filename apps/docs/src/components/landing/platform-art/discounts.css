@@ -64,7 +64,6 @@
 	animation-name: pf-discounts-now;
 }
 
-/* 0-0.3s: the still coupon steps aside; 0.3-0.8s: it tilts in as if just applied. */
 @keyframes pf-discounts-coupon {
 	0% {
 		opacity: 1;
@@ -93,7 +92,6 @@
 	}
 }
 
-/* 0.45-0.85s: the full price appears; 4.0-4.3s: it gives way to the refund. */
 @keyframes pf-discounts-price {
 	0%,
 	3.2% {
@@ -121,7 +119,6 @@
 	}
 }
 
-/* 2.05-2.45s: the old price is struck through and moves aside for the new one. */
 @keyframes pf-discounts-was {
 	0%,
 	14.6% {
@@ -157,7 +154,6 @@
 	}
 }
 
-/* 2.3-2.7s: the discounted price lands once the old one has made room. */
 @keyframes pf-discounts-now {
 	0%,
 	16.4% {
@@ -179,7 +175,6 @@
 	}
 }
 
-/* Leaves with the coupon at 0-0.3s, returns at 4.2-4.6s and stays for the rest of the cycle. */
 @keyframes pf-discounts-refund {
 	0% {
 		opacity: 1;
@@ -203,7 +198,6 @@
 	}
 }
 
-/* 4.35-4.8s: the ring draws, then 4.6-5.0s the tick. */
 @keyframes pf-discounts-ring {
 	0%,
 	2.1% {

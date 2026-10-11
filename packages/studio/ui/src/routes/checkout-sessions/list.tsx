@@ -59,7 +59,6 @@ import { CheckoutSessionCreateSheet } from "./write";
 
 const route = getRouteApi("/checkout-sessions/");
 
-/** "all" sends no filter; every other key is a status the lane filters on. */
 const STATUS_ITEMS: Record<"all" | CheckoutSessionStatus, string> = {
 	all: ALL_STATUSES_LABEL,
 	...CHECKOUT_SESSION_STATUS_LABELS,

@@ -122,7 +122,6 @@ const copyLink = async (linkUrl: string): Promise<void> => {
 	});
 };
 
-/** A failed write leaves the sheet open with the typed values intact. */
 export const CheckoutSessionCreateSheet = ({
 	open,
 	onOpenChange,

@@ -122,7 +122,6 @@ const toPaymentData = async (
 			: undefined,
 });
 
-/** Maps a runtime event to its tunnel stream message, or null for events the stream does not carry. */
 export const toTunnelEvent = async (
 	event: SenlyRuntimeEvent,
 	lookup: CheckoutSessionLookup,
@@ -175,7 +174,6 @@ const hasInstanceSecret = (
 	);
 };
 
-/** `connectedUrl` returns the tunnel's public URL once connected; new clients then get a `tunnel.connected` frame first. */
 export const createTunnelEventsEndpoint = (
 	connectedUrl: () => string | undefined,
 ) =>

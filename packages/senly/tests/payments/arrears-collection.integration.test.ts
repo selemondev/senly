@@ -76,7 +76,6 @@ describe(
 			return rows[0];
 		};
 
-		/** Give an invoice a real balance so settlement has something to clear. */
 		const setBalance = async (number: string, amount: number) => {
 			await kit.pool.query(
 				`update invoices set subtotal = $1, total = $1, amount_due = $1 where number = $2`,
@@ -227,7 +226,7 @@ describe(
 		});
 
 		it("settles a finalized SEND_INVOICE invoice to PAID via payInvoiceIfCurrent", async () => {
-			const AMOUNT = 250_000; // KES 2,500.00 in minor units
+			const AMOUNT = 250_000;
 			const customer = await seedCustomer();
 			const invoice = await kit.internalAdapter.createInvoice({
 				customer_id: customer.id,
@@ -276,7 +275,7 @@ describe(
 			const seedInvoice = async (opts: {
 				method: CollectionMethod;
 				status: InvoiceStatus;
-				dueOffsetDays: number; // negative = in the past
+				dueOffsetDays: number;
 			}) => {
 				const inv = await kit.internalAdapter.createInvoice({
 					customer_id: customer.id,
@@ -292,7 +291,6 @@ describe(
 				return inv;
 			};
 
-			// Four OPEN + SEND_INVOICE, all past due, with DISTINCT due_dates.
 			const oldest = await seedInvoice({
 				method: CollectionMethod.SEND_INVOICE,
 				status: InvoiceStatus.OPEN,
@@ -313,7 +311,6 @@ describe(
 				status: InvoiceStatus.OPEN,
 				dueOffsetDays: -1,
 			});
-			// Excluded rows: (a) auto-charge past due, (b) PAID, (c) VOID, (d) future.
 			await seedInvoice({
 				method: CollectionMethod.CHARGE_AUTOMATICALLY,
 				status: InvoiceStatus.OPEN,
@@ -424,7 +421,6 @@ describe(
 			await setBalance(invoice.number, 100_000);
 			await kit.internalAdapter.finalizeInvoice(invoice.id);
 
-			// First intent lands at the default REQUIRES_CONFIRMATION (non-terminal).
 			const first = await kit.internalAdapter.createPaymentIntent({
 				amount: 100_000,
 				currency: Currency.KES,
@@ -490,7 +486,7 @@ describe(
 				collection_method: CollectionMethod.SEND_INVOICE,
 			});
 			await setBalance(invoice.number, 10_000);
-			await kit.internalAdapter.finalizeInvoice(invoice.id); // mints token, -> OPEN
+			await kit.internalAdapter.finalizeInvoice(invoice.id);
 			// Put it exactly at its due date so planDunningAction selects "due".
 			await kit.pool.query(
 				`update invoices set due_date = now(), customer_email = $1 where number = $2`,
@@ -539,12 +535,10 @@ describe(
 			assert.equal(emailJob.data.invoice_number, invoice.number);
 			assert.equal(warnings.length, 0, "a well-configured sweep must not warn");
 
-			// Idempotency marker advanced past the "due" stage (index 1 -> count 2).
 			const row = await rawInvoice(invoice.number);
 			assert.ok(row);
 			assert.equal(row.attempt_count, 2);
 
-			// A second immediate sweep is idempotent: no duplicate reminder.
 			const second = await handleInvoiceDunningSweep(
 				context,
 				kit.internalAdapter,

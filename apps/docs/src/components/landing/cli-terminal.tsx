@@ -49,7 +49,6 @@ function Cursor() {
 	);
 }
 
-/** The first `chars` characters of the command, keeping each token's colour. */
 function Typed({
 	tokens,
 	chars,
@@ -70,7 +69,6 @@ function Typed({
 	});
 }
 
-/** A list prompt's open rows: its options, windowed like clack's `maxItems`, with the cursor and checks. */
 function listRows(
 	prompt: ListPrompt,
 	{ cursor, checked: checks }: PromptFrame,
@@ -131,7 +129,6 @@ function listRows(
 		cursor,
 		prompt.maxItems,
 	);
-	// null is a `...` row standing in for the options scrolled out of the window.
 	const shown = [
 		...(above ? [null] : []),
 		...Array.from({ length: to - from }, (_, at) => from + at),
@@ -151,7 +148,6 @@ function listRows(
 	));
 }
 
-/** A clack prompt `elapsed` ms after it opens: open, its options or typed value; answered, the message and the answer. */
 function PromptRows({
 	prompt,
 	elapsed,
@@ -221,7 +217,6 @@ function PromptRows({
 	];
 }
 
-/** One row of a clack note box, laid out to the terminal's width; box rows never wrap. */
 function NoteRows({
 	row: { note, part },
 	columns,
@@ -263,10 +258,6 @@ function NoteRows({
 	));
 }
 
-/**
- * A run as it stands `now` ms in, its note boxes fitted to `columns`. `live` rows rise in as they print.
- * `last` is false for a run another follows: its fresh prompt is where the next command types in.
- */
 export function Run({
 	transcript,
 	tokens,
@@ -374,11 +365,6 @@ export function Run({
 /** Every run but init, finished, sets the window's height; init runs longer than that and scrolls. */
 const SIZER_IDS = TRANSCRIPT_IDS.filter((id) => id !== "init");
 
-/**
- * Replays a CLI run: the command types in, then the output prints line by line and holds. The window
- * stays put when `id` changes; only the lines swap. Its height is fixed, so a longer run scrolls and
- * keeps the newest line in view. `playing` pauses and resumes the run.
- */
 function CliTerminal({
 	id,
 	replay,
@@ -387,7 +373,6 @@ function CliTerminal({
 	colors,
 }: {
 	id: TranscriptId;
-	/** Changes when the open row is picked again; the run restarts from the top. */
 	replay: number;
 	playing: boolean;
 	commands: Commands;
@@ -457,7 +442,6 @@ function CliTerminal({
 		return () => cancelAnimationFrame(frame);
 	}, [playing, reduced, showing, end]);
 
-	// Follows the newest line while the run plays; once it stops changing the visitor can scroll back.
 	useLayoutEffect(() => {
 		const panel = panelRef.current;
 		const content = contentRef.current;
@@ -572,7 +556,6 @@ function CliTerminal({
 	);
 }
 
-/** The CLI rows beside one terminal that replays the open row's run. */
 export function CliShowcase({
 	header,
 	views,

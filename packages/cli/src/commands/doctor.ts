@@ -89,7 +89,6 @@ const skipped = (id: CheckId, reason: string, fix: string): Check => ({
 	fix,
 });
 
-/** What failed and why: a CliError's message and reason, or another error's message. */
 const describeError = (error: unknown): string => {
 	if (error instanceof CliError) return `${error.message}: ${error.why}`;
 	return error instanceof Error ? error.message : String(error);
@@ -114,7 +113,6 @@ const within = async <T>(
 	}
 };
 
-/** Passes on Bun, or on Node 20.12 or later. */
 export const checkRuntime = (
 	versions: { node: string; bun?: string } = process.versions,
 ): Check => {
@@ -200,7 +198,6 @@ const checkTunnel = (env: Env, config: LoadedConfig): Check => {
 	};
 };
 
-/** Checks the env keys the Redis client needs; it never connects. */
 const checkRedis = (env: Env, client: RedisId): Check => {
 	const name = REDIS_LABELS[client];
 	const absent = REDIS_KEYS[client].filter((key) => !env[key]?.trim());
@@ -359,7 +356,6 @@ const checkRoute = async (config: LoadedConfig): Promise<Check> => {
 	};
 };
 
-/** Runs every check in order. Never throws: a failure comes back as a `fail` check. */
 export const runChecks = async (opts: {
 	cwd: string;
 	config?: string;
@@ -423,7 +419,6 @@ export const runChecks = async (opts: {
 	return checks;
 };
 
-/** Prints the checks: the `{ checks }` document in json mode, otherwise one pass/warn/fail line each with its fix. */
 export const renderChecks = (checks: Check[], output: Output): void => {
 	if (output.json) {
 		output.result({ checks });

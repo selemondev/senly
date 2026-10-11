@@ -287,7 +287,6 @@ describe("console dml parsing", () => {
 			"truncate t",
 			// EXPLAIN of a write executes it under ANALYZE, so it is a write.
 			"explain (analyze) update t set x = 1",
-			// A data-modifying CTE under a reading main statement.
 			"with d as (delete from t returning *) select * from d",
 			// MERGE writes but is not one of the three kinds.
 			"merge into t using s on t.id = s.id when matched then update set n = 1",
@@ -1041,13 +1040,11 @@ describe("console write confirmation", () => {
 		);
 
 		expect(error.code).toBe("schema_drift");
-		// Drift is refused before a connection is taken.
 		expect(sent).toEqual([]);
 	});
 });
 
 describe("console confirmed writes", () => {
-	/** Takes a token the way the confirm sheet does: preview, then keep the issued token. */
 	const tokenFor = async (
 		executor: SqlExecutor,
 		confirmations: ConfirmationMap,
@@ -1097,7 +1094,6 @@ describe("console confirmed writes", () => {
 		// Writes autocommit, so no transaction statements appear.
 		expect(sent.filter((text) => text.startsWith("begin"))).toEqual([]);
 		expect(sent.filter((text) => text.startsWith("commit"))).toEqual([]);
-		// Writes still probe first, and the connection goes back with its budget reset.
 		expect(sent[first - 2] ?? "").toMatch(/^select pg_backend_pid/);
 		expect(sent[first - 1] ?? "").toMatch(/^set statement_timeout = \d+$/);
 		expect(sent[first + 1] ?? "").toBe("reset statement_timeout");

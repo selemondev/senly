@@ -90,7 +90,6 @@ function pluginSQL(dialect: Dialect): string {
 		.join("\n\n");
 }
 
-/** A real PostgreSQL database (PGlite) holding `target`, for planning against and applying to. */
 async function openDatabase(target: SchemaIR) {
 	const db = await PGlite.create();
 	for (const sql of databaseSQL("postgres", target)) await db.exec(sql);
@@ -111,7 +110,6 @@ const countChanges = (plan: MigrationPlan): number => {
 	return changes === plan.statements.length ? changes : changes + 1;
 };
 
-/** `@senly/cli migrate`'s plan: a summary step, then each table's statements under its name. */
 function planEntries(plan: MigrationPlan): TerminalLine[] {
 	const onTables = plan.statements.filter(
 		(statement) => statement.kind !== "registry",
@@ -152,7 +150,6 @@ async function sessionRun(
 	};
 }
 
-/** `migrate --dry-run` lists the next release's statements, then `migrate` holds back a dropped column. */
 async function safeMigrationRuns(): Promise<SessionRun[]> {
 	const { db, read } = await openDatabase(beforeDueDates);
 	try {
@@ -203,7 +200,6 @@ async function safeMigrationRuns(): Promise<SessionRun[]> {
 	}
 }
 
-/** `migrate` against a database from the first release: reads it, plans, applies after the prompt. */
 async function liveDiffRun(): Promise<SessionRun> {
 	const { db, read } = await openDatabase(firstRelease);
 	try {

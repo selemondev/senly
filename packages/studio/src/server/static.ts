@@ -19,7 +19,6 @@ export type StaticAsset = {
 };
 
 export type StaticAssets = {
-	/** Absolute path of the bundle root this mount serves from. */
 	root: string;
 	/** Never throws: traversal, missing files and an unbuilt bundle all come back as responses. */
 	serve(pathname: string): Promise<StaticAsset>;
@@ -117,11 +116,8 @@ const hit = (
 
 export const createStaticAssets = (input: {
 	root: string;
-	/** Url prefix this mount answers under; `""` for the server root. */
 	base: string;
-	/** Answer for a request that arrives before the bundle was built. */
 	missing: (context: { root: string; target: string }) => StaticAsset;
-	/** Rewrites html bodies before they are measured and sent. */
 	transformHtml?: ((html: string) => string) | undefined;
 }): StaticAssets => {
 	const root = resolve(input.root);

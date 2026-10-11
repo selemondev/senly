@@ -74,7 +74,6 @@ const INTENT = {
 	status: "requires_confirmation",
 };
 
-/** A connected dev app with the payment intent API; `existingCustomer` decides whether the test customer is found. */
 const paymentsApp = (opts: {
 	existingCustomer?: boolean;
 	onCreateIntent?: (response: ServerResponse) => void;

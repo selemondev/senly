@@ -1,37 +1,28 @@
-/** Clack's ANSI colour roles; the terminal paints them with the code theme's terminal colours. */
 export type Tone = "dim" | "green" | "yellow" | "red";
 
 export type Mark = readonly [Tone, string];
 
-/** One clack row: a coloured gutter mark and the text, in the terminal's foreground unless `tone` is set. */
 export interface TerminalLine {
 	mark: Mark;
 	text: string;
 	tone?: Tone;
-	/** Clack's spinner label; the spinner turns while this shows, then the row resolves. */
 	spin?: string;
 }
 
-/** Where an open list prompt's cursor sits and which options are checked. */
 export interface PromptFrame {
 	cursor: number;
 	checked: readonly number[];
 }
 
-/** One clack list prompt the run answers: the list opens, the cursor walks to the pick, then it collapses to the answer. */
 export interface ListPrompt {
 	kind: "select" | "multiselect" | "confirm";
 	message: string;
 	options: readonly string[];
-	/** The picked options' indices, in list order. */
 	picks: readonly number[];
-	/** The open prompt's states: the first as it opens, then one per cursor move or toggle. */
 	frames: readonly PromptFrame[];
-	/** Clack's `maxItems`: a longer list shows this many rows and scrolls with the cursor. */
 	maxItems?: number;
 }
 
-/** One clack text prompt: the placeholder shows, the value types in, then it collapses to the answer. */
 export interface TextPrompt {
 	kind: "text";
 	message: string;
@@ -41,13 +32,11 @@ export interface TextPrompt {
 
 export type Prompt = ListPrompt | TextPrompt;
 
-/** Clack's note box: the title on the top border, the body inside. */
 export interface Note {
 	title: string;
 	body: readonly string[];
 }
 
-/** One row of a note box: the top border, a blank padding row, a body line (by index), or the bottom border. */
 export interface NoteRow {
 	note: Note;
 	part: "top" | "pad" | "bottom" | number;
@@ -55,34 +44,23 @@ export interface NoteRow {
 
 export type TerminalEntry = TerminalLine | Prompt | NoteRow;
 
-/** A `cd` typed at the fresh prompt once the run is over. */
 export interface ChangeDir {
 	dir: string;
-	/** When `cd` starts typing. */
 	start: number;
-	/** When it is entered: a fresh prompt follows and the window's title shows the folder. */
 	enter: number;
 }
 
 export interface Transcript {
 	command: string;
 	entries: readonly TerminalEntry[];
-	/** True for a command that keeps running, so no fresh prompt follows its output. */
 	running: boolean;
-	/** The folder the window's title shows. */
 	cwd: string;
-	/** When the command starts typing. */
 	start: number;
-	/** When each entry appears; the command has finished typing before the first. */
 	shows: readonly number[];
-	/** When each spinner resolves or prompt is answered; equal to `shows` for plain lines. */
 	settles: readonly number[];
-	/** When the run is over and the prompt returns. */
 	done: number;
 	cd?: ChangeDir;
-	/** When the replay stops changing. */
 	end: number;
-	/** How long the view holds before autoplay moves on. */
 	total: number;
 }
 
@@ -93,18 +71,13 @@ const LINE_MS = 110;
 const SPIN_MS = 900;
 const HOLD_MS = 3200;
 export const SPIN_FRAME_MS = 80;
-/** How long a prompt's list shows before the cursor first moves. */
 const PROMPT_OPEN_MS = 600;
-/** One cursor move or toggle. */
 const PROMPT_STEP_MS = 250;
-/** How long the pick holds before the prompt collapses to its answer. */
 const PROMPT_SUBMIT_MS = 450;
 /** One character typed into a text prompt; slower than the command so the answer reads as typed. */
 const TYPE_MS = 90;
-/** How long the fresh prompt waits before a `cd` types in. */
 const CD_PAUSE_MS = 900;
 
-/** The folder the init run starts in and the app it creates; the other runs happen inside that app. */
 const PROJECTS = "~/projects";
 const APP = "ai-token-aggregator";
 
@@ -156,7 +129,6 @@ const promptMs = (prompt: Prompt): number =>
 		: (prompt.frames.length - 1) * PROMPT_STEP_MS) +
 	PROMPT_SUBMIT_MS;
 
-/** The list prompt's state `elapsed` ms after it opens; undefined once it is answered. */
 export function promptFrame(
 	prompt: ListPrompt,
 	elapsed: number,
@@ -166,7 +138,6 @@ export function promptFrame(
 	return prompt.frames[Math.min(prompt.frames.length - 1, Math.max(0, step))];
 }
 
-/** How many characters of the text prompt's value are typed `elapsed` ms after it opens; undefined once it is answered. */
 export function promptTyped(
 	prompt: TextPrompt,
 	elapsed: number,
@@ -180,7 +151,6 @@ export function promptTyped(
 
 /** The options an open list shows, windowed like clack's `limitOptions`: a `...` row stands in for each hidden side. */
 export interface OptionWindow {
-	/** First and one past the last option shown. */
 	from: number;
 	to: number;
 	above: boolean;
@@ -275,7 +245,6 @@ export const info = (text: string): TerminalLine => ({
 	mark: ["dim", "│"],
 	text: `  ${text}`,
 });
-/** The first line of a CLI error: a red ■ and the message in red; the rest of the error follows as `info` rows. */
 export const failure = (text: string): TerminalLine => ({
 	mark: ["red", "■"],
 	text: `  ${text}`,
@@ -287,7 +256,6 @@ export const spinner = (label: string, done: string): TerminalLine => ({
 	spin: label,
 });
 
-/** The open prompt's states as the cursor walks one row at a time to each pick, toggling it on a multiselect. */
 export function prompt(
 	kind: ListPrompt["kind"],
 	message: string,
@@ -359,7 +327,6 @@ function note(title: string, body: readonly string[]): NoteRow[] {
 	];
 }
 
-/** `listen`'s event row: time, event, amount, reference and latency in fixed columns. */
 const event = (
 	time: string,
 	name: string,

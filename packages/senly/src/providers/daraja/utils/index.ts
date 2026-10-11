@@ -36,7 +36,6 @@ export const generatePassword = (timestamp: string): string => {
 	).toString("base64");
 };
 
-/** Normalizes to 254XXXXXXXXX from forms like 254..., +254..., 07..., 7..., 01... and 1.... */
 export const normalizePhoneNumber = (phoneNumber: string): string => {
 	let normalizedPhoneNumber = phoneNumber
 		.replace(/\s+/g, "")

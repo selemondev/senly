@@ -43,7 +43,6 @@ export const parseSaved = (raw: string | null): SavedQuery[] => {
 export const normalizeName = (name: string): string =>
 	name.replace(/\s+/g, " ").trim();
 
-/** Why nothing was saved; `null` when it was. */
 export type SaveRefusal = "unnamed" | "overlong" | "full" | "unwritable";
 
 export type SaveResult = {

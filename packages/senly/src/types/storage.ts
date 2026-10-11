@@ -1,11 +1,9 @@
 // File bytes live in the merchant's bucket and reach customers through short-lived signed URLs, never through Senly.
 
 export interface StoragePutInput {
-	/** Object key within the bucket (opaque to Senly; stored in benefit_files). */
 	key: string;
 	/** A stream is preferred for large objects. */
 	body: Uint8Array | Uint8Array | ReadableStream;
-	/** MIME type, echoed on download responses when the backend supports it. */
 	contentType?: string;
 	/** Byte length when known (some backends require it for streamed bodies). */
 	contentLength?: number;

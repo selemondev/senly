@@ -57,7 +57,6 @@ const rejection = async (
 /** The columns hold the bare uuid, not the prefixed public id. */
 const rowId = (publicId: string) => publicId.replace(/^[a-z]+_/, "");
 
-/** A uuidv7-shaped id whose order is `n`'s: later rows sort after earlier. */
 const orderedUuid = (family: number, n: number): string =>
 	`0199a0a0-${String(family).padStart(4, "0")}-7000-8000-${String(n).padStart(12, "0")}`;
 
@@ -225,7 +224,6 @@ describe.skipIf(skip !== null)(
 			await insertItem("growth", 1, "seated", prices.growth ?? "", 1);
 			await insertItem("legacy", 3, "trial", prices.legacy ?? "", 1);
 
-			// The revoked seat is neither counted nor listed.
 			for (const [n, status] of [
 				[1, "ASSIGNED"],
 				[2, "REVOKED"],

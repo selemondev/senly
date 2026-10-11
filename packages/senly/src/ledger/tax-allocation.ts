@@ -7,7 +7,6 @@ export type VatBasis = "cash" | "accrual";
 export const getVatBasis = (options: SenlyOptions): VatBasis =>
 	options.tax?.vatBasis ?? "cash";
 
-/** Parts sum exactly to `total`; leftover units go to the largest remainders, ties to the earlier index. */
 export const largestRemainderSplit = (
 	total: number,
 	weights: readonly number[],

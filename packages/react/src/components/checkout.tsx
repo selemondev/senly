@@ -23,12 +23,10 @@ export type CheckoutStatus = "idle" | "processing" | "succeeded" | "failed";
 
 export type CheckoutDiscountStatus = "idle" | "applying";
 
-/** `payment` charges once; `subscription` starts a plan that renews until cancelled. */
 export type CheckoutMode = "payment" | "subscription";
 
 export type CheckoutMerchant = {
 	name: string;
-	/** Monochrome mark shown before the name; it inherits `currentColor`. */
 	logo?: ReactNode;
 };
 
@@ -41,7 +39,6 @@ export type CheckoutLineItem = {
 	name: ReactNode;
 	description?: ReactNode;
 	quantity?: number;
-	/** Optional 40px thumbnail, e.g. a product image; rows without one show text only. */
 	image?: ReactNode;
 	amount: ReactNode | number;
 };
@@ -55,7 +52,6 @@ export type CheckoutSummaryRow = {
 export type CheckoutDiscount = {
 	code: string;
 	amount: ReactNode | number;
-	/** Muted line under the code, e.g. "20% off". */
 	label?: ReactNode;
 };
 
@@ -68,7 +64,6 @@ export type CheckoutNotice = {
 export type CheckoutNetwork = {
 	id: string;
 	label: string;
-	/** Brand mark shown before the label and in the method row. */
 	logo?: ReactNode;
 };
 
@@ -76,9 +71,7 @@ export type CheckoutPaymentMethod = {
 	id: string;
 	kind: "mobile-money";
 	label: ReactNode;
-	/** Small icon before the label; mobile money defaults to a phone. */
 	icon?: ReactNode;
-	/** Mobile money networks the customer picks from, e.g. M-Pesa. */
 	networks?: CheckoutNetwork[];
 };
 
@@ -89,46 +82,34 @@ export type CheckoutPayment = {
 	phoneNumber: string;
 	business: boolean;
 	paymentMethod: string;
-	/** The chosen network's id, or null when the method has no networks. */
 	network: string | null;
 };
 
 export type CheckoutProps = {
 	merchant: CheckoutMerchant;
-	/** Shows a back arrow before the merchant name, e.g. to return to the store. */
 	onBack?: () => void;
 	backLabel?: string;
 	product: CheckoutProduct;
-	/** Sets the default pay label ("Pay" or "Subscribe"), terms and success title. */
 	mode?: CheckoutMode;
-	/** Headline, e.g. a formatted price or "1 month free". */
 	price: ReactNode | number;
-	/** Muted text beside the headline, e.g. "per month". */
 	priceNote?: ReactNode;
 	items?: CheckoutLineItem[];
-	/** Totals. The discount row is inserted before the first `emphasis` row. */
 	summary?: CheckoutSummaryRow[];
-	/** Amount shown as paid on the success view. */
 	total: ReactNode | number;
 	features?: ReactNode[];
 	discount?: CheckoutDiscount;
 	onApplyDiscount?: (code: string) => void;
 	onRemoveDiscount?: () => void;
 	discountStatus?: CheckoutDiscountStatus;
-	/** Shown under the code input, which stays open; e.g. "This code isn't valid". */
 	discountError?: ReactNode;
-	/** Controlled code in the discount input. */
 	discountCode?: string;
 	defaultDiscountCode?: string;
 	onDiscountCodeChange?: (code: string) => void;
-	/** Controlled open state of the discount input row. */
 	discountOpen?: boolean;
 	onDiscountOpenChange?: (open: boolean) => void;
-	/** Announced to screen readers when a discount is applied or removed. */
 	discountAppliedMessage?: string;
 	discountRemovedMessage?: string;
 	discountLabel?: ReactNode;
-	/** Accessible name of the applied discount row. */
 	discountRowLabel?: ReactNode;
 	discountPlaceholder?: string;
 	applyLabel?: ReactNode;
@@ -152,26 +133,20 @@ export type CheckoutProps = {
 	onPhoneNumberChange?: (phoneNumber: string) => void;
 	phoneLabel?: ReactNode;
 	phonePlaceholder?: string;
-	/** Methods the customer picks from; defaults to mobile money with Airtel Money and M-Pesa. */
 	paymentMethods?: CheckoutPaymentMethod[];
 	paymentMethod?: string;
 	defaultPaymentMethod?: string;
 	onPaymentMethodChange?: (id: string) => void;
-	/** Defaults to the first network of the selected method. */
 	network?: string;
 	defaultNetwork?: string;
 	onNetworkChange?: (id: string) => void;
 	networkLabel?: ReactNode;
 	allowBusiness?: boolean;
 	businessLabel?: ReactNode;
-	/** Defaults to "Pay", or "Subscribe" in subscription mode. */
 	payLabel?: ReactNode;
 	onPay?: (payment: CheckoutPayment) => void;
-	/** Line under the button while the customer approves the prompt; defaults to naming their masked number. */
 	processingLabel?: ReactNode;
-	/** Pay button label while the payment is processing. */
 	pendingLabel?: ReactNode;
-	/** Accessible label of the Pay button once the payment succeeds. */
 	paidLabel?: ReactNode;
 	error?: ReactNode;
 	retryLabel?: ReactNode;
@@ -179,7 +154,6 @@ export type CheckoutProps = {
 	successTitle?: ReactNode;
 	successDescription?: ReactNode;
 	amountPaidLabel?: ReactNode;
-	/** "Paid with" on the receipt; defaults to the chosen network, else the method's label. */
 	paymentMethodLabel?: ReactNode;
 	reference?: ReactNode;
 	continueLabel?: ReactNode;
@@ -190,13 +164,10 @@ export type CheckoutProps = {
 	lastNameRequiredMessage?: string;
 	requiredMessage?: string;
 	invalidMessage?: string;
-	/** Line under the Pay button; subscription mode has a default. */
 	terms?: ReactNode;
 	footer?: ReactNode;
-	/** Legends of the form's two groups: email and name, then the payment method. */
 	contactHeading?: ReactNode;
 	paymentHeading?: ReactNode;
-	/** Number format for numeric amounts. */
 	format?: AnimatedNumberFormat;
 	locales?: string;
 	className?: string;
@@ -218,7 +189,6 @@ const NO_ERRORS: FieldErrors = {
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-/** The button keeps its success check on screen this long before the receipt replaces the form. */
 const RECEIPT_DELAY_MS = 1400;
 /** Matches the success view's fade-out in checkout.css. */
 const RECEIPT_EXIT_MS = 220;
@@ -347,7 +317,6 @@ function TagIcon() {
 	);
 }
 
-/** Spinner that closes into a ring, then a check draws inside it; only the ring spins. */
 function PayIcon() {
 	return (
 		<>
@@ -546,7 +515,6 @@ export function Checkout({
 		defaultNetwork,
 		onNetworkChange,
 	);
-	// An id from another method (or none yet) falls back to this method's first network.
 	const selectedNetwork =
 		networks.find((option) => option.id === networkId) ?? networks[0];
 	const [business, setBusiness] = useState(false);

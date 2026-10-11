@@ -13,7 +13,6 @@ class FakePage extends EventTarget {
 
 const MINUTE = 60_000;
 
-/** Wall-clock times of every tick, as `HH:MM:SS` in UTC. */
 const watch = (page: FakePage) => {
 	const ticks: string[] = [];
 	const stop = watchClock(

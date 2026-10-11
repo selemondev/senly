@@ -19,14 +19,12 @@ const isUncontrolledCrash = (cause: unknown): boolean =>
 	cause instanceof RangeError ||
 	cause instanceof ReferenceError;
 
-// Schema-valid STK CallbackMetadata Value is `string | number`; make it hostile.
 const adversarialValue = fc.oneof(
 	fc.string(),
 	fc.integer(),
 	fc.constantFrom("", "abc", "1e999", "  42  ", "NaN", "-0", "0x10", "1,000"),
 );
 
-// Every C2B field is a (trimmed) string in the schema.
 const adversarialString = fc.oneof(
 	fc.string(),
 	fc.constantFrom(

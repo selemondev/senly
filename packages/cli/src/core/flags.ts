@@ -1,6 +1,5 @@
 import type { ArgsDef } from "citty";
 
-/** The flags every command accepts. Spread into a command's `args`. */
 export const sharedArgs = {
 	json: {
 		type: "boolean",

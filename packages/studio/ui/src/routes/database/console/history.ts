@@ -58,9 +58,7 @@ export const historyEntrySchema = z.object({
 	tookMs: z.number().nonnegative(),
 	rowCount: z.number().int().nonnegative(),
 	statements: z.number().int().nonnegative(),
-	/** Writes the run applied, including those before a mid-document failure; absent when it wrote nothing. */
 	writes: z.array(historyWriteSchema).optional(),
-	/** What refused the run, or null when it answered; a connector failure records its kind. */
 	errorCode: historyFailureCodeSchema.nullable(),
 });
 
@@ -193,7 +191,6 @@ export type HistoryStore = {
 	record(entry: HistoryEntry): HistoryEntry[];
 	remove(id: string): HistoryEntry[];
 	clear(): HistoryEntry[];
-	/** False when storage holds only part of the list, or none of it, so the picker can warn. */
 	persisted(): boolean;
 };
 

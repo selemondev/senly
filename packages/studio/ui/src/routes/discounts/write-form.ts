@@ -107,9 +107,7 @@ export type DiscountFormErrors = {
 	productIds?: string;
 	priceIds?: string;
 	customerIds?: string;
-	/** The metadata bag as a whole, when the schema rejects the assembled map. */
 	metadata?: string;
-	/** Row id to message: a key the row is missing, or one it shares. */
 	metadataRows?: Record<string, string>;
 };
 
@@ -168,7 +166,6 @@ const TARGETS = [
 const WHOLE = /^\d+$/u;
 const GROUPED_WHOLE = /^\d{1,3}(?:,\d{3})+$/u;
 
-/** Commas allowed; null when the text is not a whole number. */
 const wholeFrom = (text: string): number | null => {
 	if (!WHOLE.test(text) && !GROUPED_WHOLE.test(text)) return null;
 	const number = Number(text.replaceAll(",", ""));
@@ -200,11 +197,9 @@ const countFrom = (text: string, message: string): Parsed<number> => {
 		: { state: "ok", value: count };
 };
 
-/** `2026-10-01T09:00`, optionally with seconds, as `datetime-local` gives it. */
 const LOCAL_DATE_TIME =
 	/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?$/u;
 
-/** A `datetime-local` value as the unix seconds the SDK stores. */
 const unixFrom = (text: string): Parsed<number> => {
 	const trimmed = text.trim();
 	if (trimmed === "") return { state: "empty" };

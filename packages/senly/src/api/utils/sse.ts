@@ -9,7 +9,6 @@ export interface SseConnection {
 	send(frame: string): void;
 }
 
-/** Cleanup runs once on abort, stream cancel or enqueue failure, calling the unsubscribe `subscribe` returned. */
 export const createSseResponse = (
 	subscribe: (connection: SseConnection) => (() => void) | undefined,
 	options?: { signal?: AbortSignal; heartbeatMs?: number },

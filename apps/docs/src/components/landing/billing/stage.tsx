@@ -43,10 +43,8 @@ const EXPECTED_MS: Record<BillingModelId, number> = {
 	agents: 57_700,
 };
 
-/** The progress line rests here once the expected time is up and the scene hasn't reported. */
 const WAITING_PROGRESS = 0.95;
 const FINISH_MS = 250;
-/** A scene that never reports done is cut off after twice its expected time, at least this. */
 const MIN_CAP_MS = 20_000;
 
 export interface BillingModel {

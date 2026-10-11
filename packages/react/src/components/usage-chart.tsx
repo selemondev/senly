@@ -52,7 +52,6 @@ export type UsageChartProps = Omit<
 	data: UsageChartDatum[];
 	series: UsageChartSeries[];
 	type?: "area" | "bar";
-	/** A number rolls to each new value in the default locale format. */
 	total?: ReactNode | number;
 	totalLabel?: string;
 	ranges?: UsageChartRange[];

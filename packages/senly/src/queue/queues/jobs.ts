@@ -245,7 +245,6 @@ export const scheduleSubscriptionRenewal = async (
 	return enqueueSubscriptionRenewal(queues, data, { delay });
 };
 
-/** The trial-end job creates the first invoice and moves the subscription to active or past_due. */
 export const scheduleSubscriptionTrialEnd = async (
 	queues: InternalQueues,
 	data: SubscriptionTrialEndJobData,

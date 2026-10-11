@@ -138,7 +138,6 @@ export default class NumberFlowLite extends ServerSafeHTMLElement implements Pro
 
 		const { pre, integer, fraction, post, value } = data
 
-		// Initialize if needed
 		if (!this.created) {
 			this._data = data
 
@@ -245,7 +244,6 @@ export default class NumberFlowLite extends ServerSafeHTMLElement implements Pro
 		// Also make sure willUpdate didn't skip its measurement pass:
 		if (!this.computedAnimated || !this._preUpdated) return
 
-		// If we're already animating, cancel the previous animationsfinish event:
 		if (this._abortAnimationsFinish) this._abortAnimationsFinish.abort()
 		// Otherwise, dispatch a start event:
 		else this.dispatchEvent(new Event('animationsstart'))
@@ -355,7 +353,6 @@ abstract class Section {
 	readonly el: HTMLSpanElement
 	readonly justify: Justify
 
-	// All children in the DOM:
 	protected children = new Map<NumberPartKey, Char>()
 
 	constructor(
@@ -433,14 +430,12 @@ abstract class Section {
 			parts,
 			(part) => {
 				let comp: Char
-				// Already exists/needs update, so set aside for now
 				if (this.children.has(part.key)) {
 					comp = this.children.get(part.key)!
 					updated.set(part, comp)
 					this.unpop(comp)
 					comp.present = true
 				} else {
-					// New part
 					comp = this.addChar(part, { startDigitsAtZero: true, animateIn: true })
 					added.set(part, comp)
 				}
@@ -455,12 +450,10 @@ abstract class Section {
 				comp.willUpdate(rect)
 			})
 		}
-		// Update added children to their initial value (we start them at 0)
 		added.forEach((comp, part) => {
 			comp.update(part.value)
 		})
 
-		// Update any updated children
 		updated.forEach((comp, part) => {
 			comp.update(part.value)
 		})
@@ -504,7 +497,6 @@ class NumberSection extends Section {
 		const removed = new Map<NumberPartKey, Char>()
 
 		this.children.forEach((comp, key) => {
-			// Keep track of removed children:
 			if (!parts.find((p) => p.key === key)) {
 				removed.set(key, comp)
 			}
@@ -519,7 +511,6 @@ class NumberSection extends Section {
 			if (comp instanceof Digit) comp.update(0)
 		})
 
-		// Then end with them popped out again:
 		this.pop(removed)
 	}
 }
@@ -529,7 +520,6 @@ class SymbolSection extends Section {
 		const removed = new Map<NumberPartKey, Char>()
 
 		this.children.forEach((comp, key) => {
-			// Keep track of removed children:
 			if (!parts.find((p) => p.key === key)) {
 				removed.set(key, comp)
 			}
@@ -737,9 +727,7 @@ export class Digit extends Char<KeyedDigitPart> {
 			}
 
 		const diff = this.value - this._prevValue!
-		// Make it per-digit if no root trend:
 		const trend = this.flow.computedTrend || Math.sign(diff)
-		// Loop around if need be:
 		if (trend < 0 && this.value > this._prevValue!)
 			return this.value - this.length - this._prevValue!
 		else if (trend > 0 && this.value < this._prevValue!)
@@ -804,16 +792,13 @@ class Sym extends Char<KeyedSymbolPart> {
 
 	update(value: KeyedSymbolPart['value']) {
 		if (this.value !== value) {
-			// Pop the current value:
 			const current = this._children.get(this.value)
 			if (current) current.present = false
 
-			// If we already have the new value and it hasn't finished removing, reclaim it:
 			const prev = this._children.get(value)
 			if (prev) {
 				prev.present = true
 			} else {
-				// Otherwise, create a new one:
 				const newVal = createElement('span', {
 					className: 'symbol__value',
 					textContent: value

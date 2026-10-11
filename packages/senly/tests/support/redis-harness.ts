@@ -27,7 +27,6 @@ const sleep = (ms: number): Promise<void> =>
 const randomPort = (): number =>
 	20_000 + (randomBytes(2).readUInt16BE(0) % 20_000);
 
-/** Returns why the harness cannot run (no Docker), or null when it can. */
 export const redisUnavailableReason = (): string | null =>
 	isDockerAvailable() ? null : "Docker is not available";
 

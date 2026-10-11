@@ -39,7 +39,6 @@ const deriveKey = (masterSecret: string): Uint8Array => {
 	return Buffer.from(derived);
 };
 
-/** Returns a versioned envelope safe to persist in a text column. */
 export const sealSecret = (plaintext: string, masterSecret: string): string => {
 	const key = deriveKey(masterSecret);
 	const iv = randomBytes(IV_BYTES);

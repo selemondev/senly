@@ -39,7 +39,6 @@ export type SenlyPluginErrorFactories<
 	[K in keyof T]: SenlyPluginErrorFactory;
 };
 
-/** Defines a plugin's errors as factories of `SenlyPluginError`, which the API returns as a `plugin_error` response. */
 export const defineSenlyErrors = <
 	const T extends Record<string, SenlyPluginErrorDefinition>,
 >(

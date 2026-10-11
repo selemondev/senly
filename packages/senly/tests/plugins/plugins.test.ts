@@ -178,7 +178,6 @@ describe("SDK namespace inference", () => {
 		const check: Session = { subjectId: "sub_1" };
 		expect(check.subjectId).toBe("sub_1");
 
-		// A plugin without endpoints contributes no namespace.
 		const bare = defineSenlyPlugin({ id: "bare" });
 		type BareNamespaces = PluginNamespacesFromPlugins<[typeof bare]>;
 		const none: keyof BareNamespaces extends never ? true : false = true;

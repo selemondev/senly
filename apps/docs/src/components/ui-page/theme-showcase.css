@@ -111,7 +111,6 @@
 	}
 }
 
-/* The autoplay timer: the next merchant takes over when the bar fills. */
 .theme-showcase__progress {
 	transform-origin: left;
 	animation: theme-showcase-progress 4s linear forwards;
@@ -139,7 +138,6 @@
 	}
 }
 
-/* A mode switch lands in one frame. */
 .theme-showcase__page[data-switching],
 .theme-showcase__page[data-switching] *,
 .theme-showcase__page[data-switching] *::before,

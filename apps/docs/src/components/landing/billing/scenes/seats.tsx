@@ -22,7 +22,6 @@ const RENEWS = "Dec 1";
 const START_SEATS = 5;
 /** The demo's own ceiling for the stepper; Senly sets none. */
 const MAX_SEATS = 12;
-/** Workspace addresses in the order they join. */
 const POOL = [
 	"eng@senlylabs.co",
 	"design@senlylabs.co",
@@ -31,10 +30,8 @@ const POOL = [
 	"support@senlylabs.co",
 	"sales@senlylabs.co",
 ] as const;
-/** A cycle opens with three people on the team and two invites out. */
 const START_JOINED = 3;
 const START_INVITED = 2;
-/** Activity rows on screen; older ones close as new ones arrive. */
 const ROWS = 3;
 
 const PRESS_MS = 220;
@@ -48,12 +45,10 @@ const SWAP_MS = 320;
 const HIDDEN_RESET_MS = 1200;
 
 type InviteState = "hidden" | "invited" | "waiting" | "joined";
-/** The bottom slot: the next invoice, the full-team prompt, then the seat being added. */
 type Slot = "invoice" | "prompt" | "pressed" | "adding" | "added";
 
 type CycleAction = "join" | "invite" | "press" | "done" | "loop";
 
-/** Auto-play, one named beat per entry: how long it holds, then what happens. */
 const CYCLE: readonly {
 	beat: string;
 	ms: number;
@@ -64,7 +59,6 @@ const CYCLE: readonly {
 	{ beat: "joined", ms: 3000, next: "join" },
 	{ beat: "all-used", ms: 3000, next: "invite" },
 	{ beat: "waiting", ms: 3400, next: "press" },
-	// Reached once the seat is added and the slot is back on the invoice.
 	{ beat: "settled", ms: 2000, next: "done", done: true },
 	{ beat: "linger", ms: 6000, next: "loop" },
 ];
@@ -78,7 +72,6 @@ type State = {
 	slot: Slot;
 	/** The waiting invite the prompt names; kept while the prompt fades out. */
 	asking: number | null;
-	/** The invite the last added seat went to, if any. */
 	joined: number | null;
 	updated: boolean;
 	hint: boolean;
@@ -124,7 +117,6 @@ function usedOf(invites: readonly InviteState[]) {
 	return invites.filter((invite) => invite === "joined").length;
 }
 
-/** The oldest open invite takes a free seat. */
 function join(state: State): State {
 	const next = state.invites.findIndex(
 		(invite) => invite === "invited" || invite === "waiting",
@@ -138,7 +130,6 @@ function join(state: State): State {
 	};
 }
 
-/** The next address is invited; `settled` turns it into a waiting invite when every seat is taken. */
 function invite(state: State): State {
 	const next = state.invites.indexOf("hidden");
 	if (next < 0) return state;
@@ -178,7 +169,6 @@ function settled(state: State): State {
 	};
 }
 
-/** Ends the current auto-play beat and enters the next one. */
 function beat(state: State): State {
 	const step = state.step + 1;
 	switch (CYCLE[state.step]!.next) {
@@ -220,7 +210,6 @@ function apply(state: State, action: Action): State {
 				hint: false,
 			};
 		case "seat-ready": {
-			// The newest waiting invite takes the new seat.
 			const waiting = state.invites.lastIndexOf("waiting");
 			return {
 				...state,
@@ -248,7 +237,6 @@ function apply(state: State, action: Action): State {
 	}
 }
 
-/** The one timer: seat changes play out first, then the auto-play beat, then a visitor's open invites and hint. */
 function nextOf(
 	state: State,
 	auto: boolean,
@@ -269,7 +257,6 @@ function nextOf(
 	return null;
 }
 
-/** Crossfades a label in one grid cell: the old one fades out as the new one fades in. */
 function Swap({ text }: { text: string }) {
 	const [labels, setLabels] = useState([{ text, id: 0 }]);
 	const latest = labels[labels.length - 1]!;
@@ -312,7 +299,6 @@ function Reveal({ open, children }: { open: boolean; children: ReactNode }) {
 	);
 }
 
-/** Per-seat billing: seats are capacity the team buys, invites use them, and the bill is seats × price. */
 export function SeatsScene({ active, onDone }: SceneProps) {
 	const reduced = usePrefersReducedMotion();
 	const [state, dispatch] = useReducer(reduce, START);
@@ -389,7 +375,6 @@ export function SeatsScene({ active, onDone }: SceneProps) {
 							? { label: "Updated", tone: "success" }
 							: { label: "Active", tone: "neutral" };
 
-	// A seat for a waiting invite is added from the prompt; any other seat goes straight to the confirmation.
 	const layer =
 		slot === "pressed" || slot === "adding"
 			? waiting > 0
@@ -473,7 +458,6 @@ export function SeatsScene({ active, onDone }: SceneProps) {
 								.reverse()
 								.map(({ email, index }) => {
 									const entry = invites[index]!;
-									// Newest first: the rank is how many later addresses are already listed.
 									const rank = invites
 										.slice(index + 1)
 										.filter((later) => later !== "hidden").length;

@@ -44,11 +44,9 @@ export interface RequestState<T> {
 	get(): Promise<T>;
 	set(value: T): Promise<void>;
 
-	// Unique key into the request's WeakMap, useful for debugging.
 	readonly ref: Readonly<object>;
 }
 
-/** `initFn` runs once per request context, on the first `get()`. */
 export function defineRequestState<T>(
 	initFn: () => T | Promise<T>,
 ): RequestState<T>;

@@ -47,12 +47,10 @@ import {
 
 export { EXIT };
 
-/** One `--json` run: the command as typed, its stdout and its exit code. */
 export type JsonRun = { command: string; stdout: string; exitCode: number };
 
 export type CliCaptures = {
 	init: Transcript;
-	/** Preview (`--dry-run`), data-loss refusal, name-clash refusal, then the apply; preview and apply add one missing table. */
 	migrate: Transcript[];
 	generate: Transcript;
 	doctor: Transcript;
@@ -60,9 +58,7 @@ export type CliCaptures = {
 	listen: Transcript;
 	agents: Transcript;
 	ai: Transcript;
-	/** agents (exit 0), CONFIRM_REQUIRED (exit 3), DATA_LOSS_REFUSED (exit 3), APP_UNREACHABLE (exit 1). */
 	json: JsonRun[];
-	/** The files `init` wrote in the scratch app (billing file, .env, agent rules), read before it is deleted. */
 	initFiles: { name: string; code: string }[];
 };
 
@@ -75,7 +71,6 @@ const RUN_TIMEOUT_MS = 60_000;
 /** Where doctor and `listen --json` look for the app; nothing may listen there, so both fail to connect. */
 const CLOSED_PORT = 3939;
 
-/** The worktree root: the nearest folder above the working directory that holds the CLI's source. */
 function repoRoot(): string {
 	for (let dir = process.cwd(); ; dir = dirname(dir)) {
 		if (existsSync(join(dir, "packages/cli/src/cli.ts"))) return dir;
@@ -86,7 +81,6 @@ function repoRoot(): string {
 	}
 }
 
-/** An app the way `npm create hono` leaves it, already using Postgres and ioredis, before init runs. */
 const STARTER_APP = {
 	"package.json": `${JSON.stringify(
 		{
@@ -119,7 +113,6 @@ serve({ fetch: app.fetch, port: 3000 })
 `,
 };
 
-// The billing file's `new Pool()` opens PGlite in the folder CAPTURE_PGDATA names, or in memory when it is unset.
 const PG_POOL = `import { PGlite } from "@electric-sql/pglite";
 
 export class Pool {
@@ -138,7 +131,6 @@ export class Pool {
 export default { Pool };
 `;
 
-/** The packages the billing file imports, linked from the docs app's own installs. */
 const LINKED = [
 	"@senly/core",
 	"@senly/redis",
@@ -198,7 +190,6 @@ async function exec(
 	}
 }
 
-/** Runs `npx @senly/cli <args>` as the built CLI under Node, in the scratch app unless `cwd` names another. */
 function cli(
 	scratch: Scratch,
 	args: string[],
@@ -242,7 +233,6 @@ export function toEntries(raw: string, exitCode: number): TerminalEntry[] {
 				(row, index) => index > at && /^├─+╯$/.test(row),
 			);
 			if (end < 0) throw new Error(`captureCli: unclosed note at "${line}"`);
-			// The rows between the borders: a padding row, the body, a padding row.
 			const body = lines
 				.slice(at + 2, end - 1)
 				.map((row) => row.slice(3, -1).trimEnd());
@@ -324,7 +314,6 @@ async function alter(dir: string, sql: string): Promise<void> {
 	}
 }
 
-/** A UUIDv7 for `ms`, the form Senly's public ids carry after their prefix. */
 function uuidv7(ms: number): string {
 	const bytes = randomBytes(16);
 	bytes.writeUIntBE(ms, 0, 6);
@@ -334,7 +323,6 @@ function uuidv7(ms: number): string {
 	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-/** An M-Pesa receipt number: ten upper-case letters and digits. */
 function receipt(): string {
 	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ0123456789";
 	return [...randomBytes(10)]
@@ -460,7 +448,6 @@ async function startStandInApp(): Promise<{ url: string; server: Server }> {
 	return { url: `http://127.0.0.1:${port}`, server };
 }
 
-/** Binds `port` on every local address and closes it again; resolves the port it got, or undefined when it's taken. */
 function claimAndRelease(port: number): Promise<number | undefined> {
 	return new Promise((done) => {
 		const probe = createTcpServer();
@@ -488,7 +475,6 @@ async function closedAppUrl(): Promise<string> {
 	return `http://localhost:${port}`;
 }
 
-/** Runs `listen` until it has printed every event the stand-in app streams, then stops it with Ctrl+C. */
 async function listen(scratch: Scratch, appUrl: string): Promise<Run> {
 	const child = spawn("node", [scratch.cli, "listen"], {
 		cwd: scratch.app,
@@ -794,7 +780,6 @@ async function capture(): Promise<CliCaptures> {
 
 let cached: Promise<CliCaptures> | undefined;
 
-/** Runs the real CLI once per process in a scratch app under ~/.cache and returns what it printed. */
 export function captureCli(): Promise<CliCaptures> {
 	cached ??= capture();
 	return cached;

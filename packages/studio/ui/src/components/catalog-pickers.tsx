@@ -35,7 +35,6 @@ import { customerName } from "../routes/customers/format";
 import type { PickedPrice } from "../routes/invoices/write-form";
 import { formatBilling, formatPriceAmount } from "../routes/products/detail";
 
-/** How many matches a search offers; typing narrows it. */
 const PICKER_LIMIT = 10;
 /** The product search's cap; a longer term is an invalid query. */
 const SEARCH_MAX_LENGTH = 100;
@@ -190,7 +189,6 @@ const MultiSearch = ({
 	search,
 }: CatalogPickerProps & {
 	wording: Wording;
-	/** The settled term the results answer. */
 	term: string;
 	found: Found;
 	search: SearchTermActions;
@@ -325,7 +323,6 @@ export const ProductPicker = (props: CatalogPickerProps): ReactElement => {
 	);
 };
 
-/** A customer as a search option: the name, and the address that says whose. */
 const customerOption = (customer: CustomerSummary): PickerOption => {
 	const label = customerName(customer);
 	const contact = customer.email ?? customer.phoneNumber;
@@ -400,7 +397,6 @@ export const customerSelectLabel = (
 	return lookup.pending ? "" : id;
 };
 
-/** An id that arrived in the URL is looked up for its name. */
 export const CustomerSelect = ({
 	name,
 	label,
@@ -414,7 +410,6 @@ export const CustomerSelect = ({
 	onInputValueChange,
 }: {
 	name: string;
-	/** The box's accessible name; a sheet also shows it as the field label. */
 	label: string;
 	placeholder: string;
 	value: string | null;
@@ -423,7 +418,6 @@ export const CustomerSelect = ({
 	className?: string;
 	/** Offer only customers a usage event can name; the rest show, disabled, with the reason. */
 	requireExternalId?: boolean;
-	/** `label` is the picked option's name as the box shows it; null when cleared. */
 	onValueChange: (id: string | null, label: string | null) => void;
 	onInputValueChange?: (text: string) => void;
 }): ReactElement => {
@@ -896,9 +890,7 @@ export const LinePricePicker = ({
 	onPick,
 }: {
 	name: string;
-	/** The price the line is linked to now, chosen here or saved before. */
 	priceId: string | null;
-	/** Only prices of this type; omitted lists every type. */
 	priceType?: PriceType;
 	disabled: boolean;
 	onPick: (pick: PickedPrice | null) => void;
