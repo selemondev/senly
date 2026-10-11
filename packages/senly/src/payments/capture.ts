@@ -1,0 +1,71 @@
+import {
+	captureTaxPortion,
+	getVatBasis,
+	paymentCapturedPosting,
+	postLedgerGroup,
+} from "@/core/ledger";
+import type { InternalAdapter, PaymentContext } from "@/core/types/context";
+import type { DBAdapter } from "@/core/types/db/adapter";
+
+import { quantizeToShillingMinorUnits } from "./money-scale";
+
+const resolveCaptureTaxPortion = async (
+	paymentIntent: { id: string; amount: number; invoice_id?: string | null },
+	internalAdapter: InternalAdapter,
+	context: Pick<PaymentContext, "options" | "logger">,
+): Promise<number> => {
+	if (getVatBasis(context.options) !== "cash") {
+		return 0;
+	}
+	if (!paymentIntent.invoice_id) {
+		context.logger.warn(
+			"Payment capture has no linked invoice; posting full gross to REVENUE — flag for review",
+			{ payment: { paymentIntentId: paymentIntent.id } },
+		);
+		return 0;
+	}
+	const invoice = await internalAdapter.findInvoiceById(
+		paymentIntent.invoice_id,
+	);
+	if (!invoice) {
+		context.logger.warn(
+			"Payment capture references a missing invoice; posting full gross to REVENUE — flag for review",
+			{
+				payment: { paymentIntentId: paymentIntent.id },
+				invoice: { invoiceId: paymentIntent.invoice_id },
+			},
+		);
+		return 0;
+	}
+	return captureTaxPortion({
+		gross: paymentIntent.amount,
+		invoiceTotal: invoice.total,
+		invoiceTax: invoice.tax,
+	});
+};
+
+/** Books an M-PESA capture; call it in the transaction that moves the intent to SUCCEEDED so it posts once. */
+export const postPaymentCapture = async (
+	adapter: DBAdapter,
+	internalAdapter: InternalAdapter,
+	context: Pick<PaymentContext, "options" | "logger">,
+	paymentIntent: { id: string; amount: number; invoice_id?: string | null },
+	sourceId: string,
+) => {
+	const tax = await resolveCaptureTaxPortion(
+		paymentIntent,
+		internalAdapter,
+		context,
+	);
+	await postLedgerGroup(
+		adapter,
+		paymentCapturedPosting({
+			amount: paymentIntent.amount,
+			tax,
+			settlementExcess:
+				quantizeToShillingMinorUnits(paymentIntent.amount) -
+				paymentIntent.amount,
+			sourceId,
+		}),
+	);
+};
