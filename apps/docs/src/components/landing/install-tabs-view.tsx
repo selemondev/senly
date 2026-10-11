@@ -26,7 +26,6 @@ export interface InstallCommand {
 	tokens: readonly CommandToken[];
 }
 
-/** `card` sits on the page; `band` is a centred glass prompt on the closing band. */
 export type InstallSurface = "card" | "band";
 
 const SURFACES: Record<
@@ -121,7 +120,6 @@ export function InstallTabsView({
 
 	useEffect(() => () => clearTimeout(timer.current), []);
 
-	// One indicator slides to the selected tab, matching the tab's inset-x-2 underline.
 	useLayoutEffect(() => {
 		const tab = tabRefs.current[current];
 		const indicator = indicatorRef.current;

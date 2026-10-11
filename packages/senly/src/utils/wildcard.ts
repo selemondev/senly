@@ -141,7 +141,6 @@ const isMatch = (regexp: RegExp, sample: string) => {
 	return regexp.test(sample);
 };
 
-/** Compiles glob patterns into a matcher, e.g. `wildcardMatch('*.example.com', '.')('foo.example.com')`. */
 function wildcardMatch(
 	pattern: string | string[],
 	options?: string | boolean | WildcardMatchOptions,

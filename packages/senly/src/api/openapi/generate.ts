@@ -39,9 +39,7 @@ export type BuildOpenApiDocumentInput<
 	Options extends SenlyOptions = SenlyOptions,
 > = {
 	ctx: PaymentContext<Options>;
-	/** Defaults to `ctx.options.version`. */
 	version?: string;
-	/** Defaults to `baseURL` + `basePath`. */
 	serverUrl?: string;
 };
 
@@ -49,7 +47,6 @@ type JsonRecord = Record<string, unknown>;
 
 type RegisteredSchemaName = Parameters<typeof getSchema>[1];
 
-/** OpenAPI operation keys, in the order they are emitted under a path item. */
 const METHOD_ORDER = [
 	"get",
 	"post",
@@ -87,7 +84,6 @@ const TAG_DISPLAY_NAMES: Record<string, string> = {
 const REQUEST_SCHEMA_PATTERN =
 	/(?:Request|Create|Update|Retrieve|Delete|List|Query)Schema$/;
 
-/** The only media type Senly's endpoints accept a body in. */
 const JSON_MEDIA_TYPE = "application/json";
 
 /** Methods with no body semantics, so an expanded wildcard endpoint never documents a GET body. */
@@ -124,7 +120,6 @@ const nextWildcardName = (used: string[], base: string): string => {
 	return `${base}${index}`;
 };
 
-/** Converts rou3 syntax to an OpenAPI template: `:id` -> `{id}`, `**:rest` -> `{rest}`, `**`/`*` -> `{path}`/`{wildcard}`. */
 export const toOpenApiPathTemplate = (path: string): PathTemplate => {
 	const params: string[] = [];
 	const segments = path.split("/").map((segment) => {
@@ -172,7 +167,6 @@ type DocumentedEndpoint = {
 	openapi: JsonRecord;
 	/** Registered schemas are erased to `z.any()` at runtime and arrive as `bodySchemaName` instead. */
 	body: unknown;
-	/** Export name of the registered body schema the runtime options erased. */
 	bodySchemaName: string | null;
 };
 
@@ -205,7 +199,6 @@ const readMethods = (value: unknown): string[] => {
 };
 
 // STRUCTURAL: flat-map entries are untyped router objects; endpoints are callable, so functions pass.
-// Returns null when undocumentable: no path or method, `SERVER_ONLY`, or `hideFromReference`.
 const readEndpoint = (
 	key: string,
 	value: unknown,

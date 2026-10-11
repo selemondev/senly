@@ -125,7 +125,6 @@ type InvoiceStep =
 	| "invoiceItems.update"
 	| "invoiceItems.delete";
 
-/** A step with no answer fails the case. */
 const invoiceApi = (
 	answers: Partial<Record<InvoiceStep, DomainWriteCallable>>,
 ) => {

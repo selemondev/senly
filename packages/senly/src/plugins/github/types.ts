@@ -18,7 +18,6 @@ export type GithubFetch = (
 export type CreateGithubClientConfig = {
 	/** Override the GitHub API base (tests + API version pinning). */
 	apiBase?: string;
-	/** Injected fetch; defaults to the platform `fetch`. */
 	fetchImpl?: GithubFetch;
 	/** Sent on every request because GitHub rejects requests without one; defaults to a Senly identifier. */
 	userAgent?: string;
@@ -31,14 +30,12 @@ export type GithubTokenResponse = {
 	token_type: string;
 };
 
-/** The identity slice of `GET /user` we consume. `id` is a numeric GitHub id. */
 export type GithubUser = {
 	id: number;
 	login: string;
 };
 
 export type AddCollaboratorResult = {
-	/** true when GitHub returned 201 (invitation created), false on 204 (already a collaborator). */
 	invited: boolean;
 };
 
@@ -66,17 +63,14 @@ export type GithubClient = {
 };
 
 export type GithubPluginOptions = {
-	/** OAuth2 client id of the merchant's GitHub OAuth App (identifies the customer). */
 	clientId: string;
 	/** OAuth2 client secret. Used only server-side, never logged. */
 	clientSecret: string;
 	/** The merchant's GitHub token (PAT or installation token) with repo-admin rights, used to invite collaborators. Never stored or logged. */
 	token: string;
-	/** Injected HTTP client for tests; defaults to `createGithubClient()`. */
 	client?: GithubClient;
 };
 
-/** Payload shared by the deliver/revoke jobs. */
 export type GithubJobPayload = {
 	benefitGrantId: string;
 	benefitId: string;

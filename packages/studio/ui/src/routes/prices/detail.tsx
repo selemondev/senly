@@ -73,7 +73,6 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 export const priceStatus = (price: PriceSummary): string =>
 	price.archivedAt !== null ? "Archived" : price.active ? "Active" : "Inactive";
 
-/** "Every 10 units, rounded up": a package price's quantity rule. */
 const packageRule = (price: PriceFull): string | null => {
 	const { divideBy, round } = price.transformQuantity;
 	if (divideBy === null) return null;
@@ -92,7 +91,6 @@ type TierRow = PriceTier & {
 	currency: string;
 };
 
-/** Each row starts one past the bound above it; the unbounded row goes last, whatever the read order. */
 const tierRows = (
 	tiers: ReadonlyArray<PriceTier>,
 	currency: string,

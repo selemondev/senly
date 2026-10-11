@@ -794,7 +794,6 @@ const PRICE_TIER_SPECS = [
 const priceCreatedAt = (index: number) =>
 	PRICE_SPECS[index].createdAt ?? EPOCH - (280 - index * 9) * DAY_MS;
 
-/** When each archived price was archived; its `price.deleted` event says so. */
 const PRICE_ARCHIVED_AT = new Map([
 	[ARCHIVED_PRICE, priceCreatedAt(ARCHIVED_PRICE) + 60 * DAY_MS],
 	[SMS_PRICE, METER_SPECS[SMS_METER].updatedAt],
@@ -953,7 +952,6 @@ const DISCOUNT_SPECS: DiscountSpec[] = [
 		expiresAt: null,
 		deleted: false,
 	},
-	// A product-scoped discount reaches only its products' prices.
 	{
 		code: "WORKSHOP10",
 		name: "Workshop bundle",
@@ -1049,7 +1047,6 @@ const SUMMER_DISCOUNT = 3;
 const LAUNCH_DISCOUNT = 4;
 const PARTNER_DISCOUNT = 6;
 
-/** WORKSHOP10 is scoped to these products instead of the whole catalog. */
 const WORKSHOP_PRODUCTS = [0, 3];
 
 const discountCreatedAt = (index: number) =>
@@ -1136,7 +1133,6 @@ const seedDiscounts = async () => {
 	);
 };
 
-/** `PRICE_SPECS` indexes the subscription items and invoice lines bill. */
 const STARTER_MONTHLY = 0;
 const GROWTH_MONTHLY = 2;
 const SCALE_MONTHLY = 4;
@@ -1198,19 +1194,15 @@ const LATER_PRICES = [
 const SUBSCRIPTION_PERIOD_MS = 30 * DAY_MS;
 const TRIAL_MS = 14 * DAY_MS;
 
-/** Customers on PARTNER15; their subscriptions carry it on every invoice once it exists. */
 const PARTNER_CUSTOMERS = [3, 7, 15, 22];
 
-/** An active subscription set to cancel when its period ends. */
 const CANCELING_SUBSCRIPTION = 20;
 
-/** Subscriptions whose every seat is assigned; the rest have none. */
 const SEATED_SUBSCRIPTIONS = 3;
 
 type SubscriptionPlan = {
 	customer: number;
 	status: SubscriptionStatus;
-	/** The plan item's price. */
 	price: number;
 	/** `metadata.seats`, which is also the plan item's quantity. */
 	seats: number;
@@ -1271,7 +1263,6 @@ const subscriptionUpdatedAt = (sub: SubscriptionPlan) => {
 
 type UsageSample = {
 	day: number;
-	/** The customer's position in its meter's subscriber list. */
 	slot: number;
 	noise: number;
 	pick: number;
@@ -1510,12 +1501,10 @@ const seedSubscriptions = async () => {
 const unit = (key: number) => hash32(key) / 4_294_967_296;
 
 const USAGE_DAYS = 30;
-/** Midnight UTC, `USAGE_DAYS` before the seed clock's own day. */
 const USAGE_FROM = Date.UTC(2026, 0, 5) - USAGE_DAYS * DAY_MS;
 const USAGE_BUSINESS_START_MS = 4 * HOUR_MS;
 const USAGE_BUSINESS_SPAN_MS = 13 * HOUR_MS;
 
-/** Weekday traffic with quiet weekends and a slow upward trend; snapshot meters report once each evening. */
 const seedUsageEvents = async () => {
 	const events: Array<{
 		customer: number;
@@ -1531,7 +1520,6 @@ const seedUsageEvents = async () => {
 			const offset = (spec.meter * 7 + slot) * 1_000;
 			for (let day = 0; day < USAGE_DAYS; day += 1) {
 				const dayStart = USAGE_FROM + day * DAY_MS;
-				// A retired meter's usage stops before the day it was deactivated.
 				if (!meter.active && dayStart + DAY_MS > meter.updatedAt) break;
 				const weekday = new Date(dayStart).getUTCDay();
 				const weekend = weekday === 0 || weekday === 6;
@@ -1602,7 +1590,6 @@ const seedUsageEvents = async () => {
 	);
 };
 
-/** A line billed at a seeded price (optionally under a `DISCOUNT_SPECS` percentage), or a free-text line with its own amount. */
 type InvoiceLineSpec =
 	| { price: number; quantity: number; discount?: number | null }
 	| { description: string; quantity: number; unitAmount: number };
@@ -1616,9 +1603,7 @@ type SeededInvoiceLine = {
 	discountAmount: number;
 	taxAmount: number;
 	recurring: boolean;
-	/** The `DISCOUNT_SPECS` index behind `discountAmount`. */
 	discount: number | null;
-	/** The subscription whose plan item this line bills. */
 	item: number | null;
 };
 
@@ -1678,9 +1663,7 @@ type InvoicePlan = {
 	sendInvoice: boolean;
 	lines: SeededInvoiceLine[];
 	total: number;
-	/** When each declined charge ran; each is a FAILED payment intent. */
 	failedAttempts: number[];
-	/** The first payment waits on the customer's M-Pesa PIN. */
 	awaitingAction: boolean;
 	finalizedAt: number | null;
 	paidAt: number | null;
@@ -1689,7 +1672,6 @@ type InvoicePlan = {
 	uncollectibleAt: number | null;
 };
 
-/** One-off invoices for hardware and services, each to a live customer. */
 const MANUAL_INVOICES: Array<{
 	customer: number;
 	status: InvoiceStatus;
@@ -1775,7 +1757,6 @@ const MANUAL_INVOICES: Array<{
 	},
 ];
 
-/** Dunning retries after a declined charge, as offsets from the invoice's creation. */
 const RETRY_OFFSETS_MS = [
 	HOUR_MS,
 	3 * DAY_MS + HOUR_MS,
@@ -1793,7 +1774,6 @@ const retriesBefore = (createdAt: number, count: number) => {
 	return attempts;
 };
 
-/** A subscription's invoice for its `period`-th cycle, given what its status says happened to it. */
 const cycleStatus = (sub: SubscriptionPlan, period: number): InvoiceStatus => {
 	const current = period === sub.period;
 	if (sub.status === "INCOMPLETE") return "OPEN";
@@ -1815,7 +1795,6 @@ const sumTotal = (lines: SeededInvoiceLine[]) => {
 	return total;
 };
 
-/** Invoices in creation order: the last three cycles of every subscription (a trial's first bill as a draft) plus the one-off invoices. */
 const INVOICES: InvoicePlan[] = (() => {
 	const plans: InvoicePlan[] = [];
 	for (let s = 0; s < SUBSCRIPTIONS.length; s += 1) {
@@ -1950,9 +1929,7 @@ type SessionPlan = {
 	live: boolean;
 	link: boolean;
 	lines: CheckoutLine[];
-	/** Where the customer's M-Pesa prompt for this session ended up. */
 	intent: IntentStatus;
-	/** Position among the completed hardware purchases, for refunds. */
 	purchase: number | null;
 };
 
@@ -2122,7 +2099,6 @@ const sessionAmount = (session: SessionPlan) => {
 
 const orderRef = (rank: number) => `CO-${2_001 + rank}`;
 
-/** The customer opens the M-Pesa prompt a few minutes into the session. */
 const SESSION_PAYMENT_DELAY_MS = 4 * 60_000;
 const INTENT_COMPLETION_MS = 90_000;
 const INTENT_CANCEL_MS = 600_000;
@@ -2137,7 +2113,6 @@ type IntentPlan = {
 	session: number | null;
 };
 
-/** Every payment attempt in creation order: invoice charges, declined retries and checkout payments. */
 const INTENTS: IntentPlan[] = (() => {
 	const plans: IntentPlan[] = [];
 	for (let rank = 0; rank < INVOICES.length; rank += 1) {
@@ -2182,7 +2157,6 @@ const INTENTS: IntentPlan[] = (() => {
 	return plans.toSorted((a, b) => a.createdAt - b.createdAt);
 })();
 
-/** The intent that paid each PAID invoice, and each session's intent. */
 const invoicePayment = new Map<number, number>();
 const sessionPayment = new Map<number, number>();
 for (let i = 0; i < INTENTS.length; i += 1) {
@@ -2646,7 +2620,6 @@ const seedInvoices = async () => {
 	);
 };
 
-/** Codes redeemed at checkout rather than on an invoice; `base` is the amount a percentage code was taken off. */
 const CHECKOUT_REDEMPTIONS = [
 	{ discount: KES500_DISCOUNT, count: 6, base: 0 },
 	{
@@ -2753,7 +2726,6 @@ const TRANSACTION_STATUS_BY_INTENT = {
 	CANCELED: "REVERSED",
 } satisfies Record<IntentStatus, string>;
 
-/** The transaction lands shortly after its intent completes. */
 const TRANSACTION_DELAY_MS = 150_000;
 
 /** Refund transactions take indices above every intent's. */
@@ -2768,7 +2740,6 @@ type RefundPlan = {
 	createdAt: number;
 };
 
-/** Every third hardware purchase is refunded two days later, alternately in full and in half. */
 const REFUNDS: RefundPlan[] = (() => {
 	const plans: RefundPlan[] = [];
 	for (let rank = 0; rank < SESSIONS.length; rank += 1) {
@@ -3400,7 +3371,6 @@ const planEvents = (): EventPlan[] => {
 
 type DeliveryStatus = "SUCCEEDED" | "FAILED" | "RETRYING" | "PENDING";
 
-/** Mostly first-try successes; a few exhaust their retries or are mid-retry, and the newest is still queued. */
 const deliveryStatus = (rank: number, total: number): DeliveryStatus => {
 	if (rank === total - 1) return "PENDING";
 	if (rank % 29 === 13) return "FAILED";
@@ -3645,7 +3615,6 @@ export const seed = async (client: Queryable): Promise<void> => {
 	await seedWebhookEndpoints();
 	await seedEventsAndDeliveries();
 
-	// Subscriptions and invoices charge the customer's default M-Pesa line.
 	for (const table of ["subscriptions", "invoices"]) {
 		await pool.query(
 			`update "${table}" set "payment_method_id" = "customers"."payment_method_id"::uuid

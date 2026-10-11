@@ -52,7 +52,6 @@ export type ProcessDarajaCallbackResult =
 			kind: "transaction_status";
 			received: true;
 			matched: boolean;
-			/** True when this result was already applied and this delivery was deduped. */
 			duplicate?: boolean;
 			transaction_id?: string;
 			result: ParsedTransactionStatusResult;

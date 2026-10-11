@@ -134,7 +134,6 @@ const managerOf = async (
 	return isPackageManager(declared) ? declared : null;
 };
 
-/** The project's package manager from a lockfile here or above, else package.json's `packageManager`; null when neither. */
 export const detectPackageManager = async (
 	cwd: string,
 ): Promise<PackageManager | null> => {
@@ -162,7 +161,6 @@ const unquote = (raw: string): string => {
 	return (comment === -1 ? value : value.slice(0, comment)).trim();
 };
 
-/** Parses dotenv syntax: `KEY=value`, optional `export`, quotes, and `#` comments. */
 export const parseEnv = (text: string): Record<string, string> => {
 	const env: Record<string, string> = {};
 	for (const line of text.split(/\r?\n/)) {
@@ -172,7 +170,6 @@ export const parseEnv = (text: string): Record<string, string> => {
 	return env;
 };
 
-/** Reads `.env` then `.env.local`; later files win. */
 export const readEnvFiles = async (
 	cwd: string,
 ): Promise<Record<string, string>> => {
@@ -200,7 +197,6 @@ export const detectProject = async (cwd: string): Promise<Project> => {
 	return { cwd: root, packageManager, framework, typescript, srcDir, env };
 };
 
-/** The argv that runs a package's bin once, without installing it: npx, pnpm dlx, yarn dlx or bunx. */
 export const runCommand = (
 	pm: PackageManager,
 	bin: string,

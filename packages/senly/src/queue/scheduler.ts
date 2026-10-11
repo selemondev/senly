@@ -125,7 +125,6 @@ export const registerScheduledJobs = async (
 		},
 	);
 
-	// Opt-in: only deployments with a Pull nominated number are polled.
 	if (process.env.DARAJA_PULL_NOMINATED_NUMBER?.trim()) {
 		await queues.payment.upsertJobScheduler(
 			"pull-recovery-sweep",

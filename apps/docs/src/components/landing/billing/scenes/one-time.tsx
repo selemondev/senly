@@ -32,10 +32,6 @@ const TORN_EDGE = `polygon(0 0, 100% 0, 100% calc(100% - ${TOOTH_DEPTH}), ${Arra
 	},
 ).join(", ")})`;
 
-/**
- * `text` that resolves left to right out of random glyphs over `SCRAMBLE_MS` while `run` is
- * true. Separators stay put; stopping early snaps straight to `text`.
- */
 function useScramble(text: string, run: boolean): string {
 	const [frame, setFrame] = useState(text);
 
@@ -115,7 +111,6 @@ function StatusIcon({ paid }: { paid: boolean }) {
 	);
 }
 
-/** A one-time purchase: payment clears and a receipt prints with the license key on it. */
 export function OneTimeScene({ active, onDone }: SceneProps) {
 	const step = useSceneStep(active, DURATIONS, onDone);
 	const reduced = usePrefersReducedMotion();

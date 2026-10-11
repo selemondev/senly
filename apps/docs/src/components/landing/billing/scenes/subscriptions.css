@@ -14,8 +14,6 @@
 	font-family: inherit;
 }
 
-/* Header */
-
 .billing-subs__head {
 	display: flex;
 	flex-shrink: 0;
@@ -95,8 +93,6 @@
 	}
 }
 
-/* Panel */
-
 .billing-subs__panel {
 	--visible: 5;
 	--ws: 0;
@@ -133,8 +129,6 @@
 		transform: translateY(6px);
 	}
 }
-
-/* Plan */
 
 .billing-subs__plan {
 	display: flex;
@@ -235,8 +229,6 @@
 	font-size: 0.75rem;
 }
 
-/* Period track */
-
 .billing-subs__window {
 	overflow: hidden;
 	border-radius: 0.625rem;
@@ -247,7 +239,6 @@
 	display: grid;
 	grid-template-columns: repeat(5, minmax(0, 1fr));
 	gap: 3px;
-	/* Sized so `--visible` periods fill the window; `--ws` periods scroll out to the left. */
 	--column: calc((100% - (var(--visible) - 1) * 3px) / var(--visible));
 
 	width: calc(var(--column) * 5 + 12px);
@@ -327,7 +318,6 @@
 	white-space: nowrap;
 }
 
-/* Today: a brand hairline that glides one day per tick. */
 .billing-subs__cursor {
 	position: absolute;
 	top: 1.25rem;
@@ -377,8 +367,6 @@
 	gap: 0.25rem;
 }
 
-/* Invoices */
-
 .billing-subs__invoices {
 	display: flex;
 	flex-direction: column;
@@ -422,7 +410,6 @@
 	transition: opacity 300ms var(--bs-ease);
 }
 
-/* Born at its boundary on the track, then drops into the deck. */
 .billing-subs__invoice[data-born] {
 	transform-origin: left top;
 	animation: billing-subs-born 700ms var(--bs-ease) both;
@@ -503,8 +490,6 @@
 	color: var(--senly-color-warning-subtle-foreground);
 }
 
-/* Buttons */
-
 .billing-subs__primary,
 .billing-subs__pill-button {
 	display: inline-flex;
@@ -571,8 +556,6 @@
 	}
 }
 
-/* Footer */
-
 .billing-subs__foot {
 	display: flex;
 	flex-shrink: 0;
@@ -603,8 +586,6 @@
 .billing-subs__unit {
 	color: var(--senly-color-muted-foreground);
 }
-
-/* Label crossfade */
 
 .billing-subs__swap {
 	display: inline-grid;
@@ -643,7 +624,6 @@
 	}
 }
 
-/* At phone width the track shows the three nearest periods and the long labels drop. */
 @container (max-width: 26rem) {
 	.billing-subs__panel {
 		--visible: 3;

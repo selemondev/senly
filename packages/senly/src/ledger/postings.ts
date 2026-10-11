@@ -6,7 +6,6 @@ import type { LedgerGroup } from "./ledger-writer";
 interface CapturedPostingInput {
 	/** Gross amount that moved on the rail (whole-shilling minor units). */
 	amount: number;
-	/** Defaults to 0, which keeps the classic two-leg posting. */
 	tax?: number;
 	/** M-PESA collects a sub-shilling `amount` at the next whole shilling; the excess is the customer's money. */
 	settlementExcess?: number;

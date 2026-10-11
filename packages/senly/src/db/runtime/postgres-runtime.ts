@@ -6,10 +6,8 @@ import type { SchemaIR } from "./drizzle-ir";
 import { createDrizzleRuntime } from "./drizzle-runtime";
 
 export interface PostgresRuntimeOptions {
-	/** A precompiled Drizzle schema, usually the one the Senly CLI generates. */
 	schema?: Record<string, unknown>;
 
-	/** A Portable Schema (DSL input, Schema IR or Drizzle IR), compiled when the runtime is built. */
 	portableSchema?: SchemaIR | SchemaInput;
 }
 

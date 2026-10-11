@@ -15,7 +15,6 @@ import {
 	utcDayStart,
 } from "../meters/search";
 
-/** A `YYYY-MM-DD` the calendar has; anything else heals to no bound. */
 const daySearch = z.string().refine(isCalendarDay).optional().catch(undefined);
 
 /** `null` while partly filled: a partial date box reports `""` like a cleared one, so `validity.badInput` tells them apart. */

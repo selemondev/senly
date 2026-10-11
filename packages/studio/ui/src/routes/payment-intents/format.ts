@@ -19,7 +19,6 @@ export const paymentIntentStatusLabel = (status: string): string => {
 	return known.success ? PAYMENT_INTENT_STATUS_LABELS[known.data] : status;
 };
 
-/** Text with at least one visible character; a blank value reads as absent. */
 const visibleText = z.string().regex(/\S/).nullable().catch(null);
 
 // Callbacks use snake_case keys; an intent recovered by the STK status query has only Daraja's PascalCase ones.
@@ -59,7 +58,6 @@ export const mpesaFields = (providerMetadata: unknown): MpesaFields => {
 
 const transactionReceiptSchema = z.object({ receiptNumber: visibleText });
 
-/** The M-Pesa receipt a transaction's `providerMetadata` carries, healed like the intent's fields. */
 export const transactionReceipt = (
 	providerMetadata: unknown,
 ): string | null => {

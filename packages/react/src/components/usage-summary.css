@@ -21,7 +21,6 @@
 	-moz-osx-font-smoothing: grayscale;
 }
 
-/* Dark: the surface takes the popover tone and a faint white edge. */
 :where(.dark, [data-senly-theme="dark"]) :where(.senly-usage-summary) {
 	--senly-usage-summary-panel: var(--senly-color-popover, #212126);
 	--senly-usage-summary-shadow:

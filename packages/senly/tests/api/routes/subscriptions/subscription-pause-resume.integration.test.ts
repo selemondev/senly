@@ -95,8 +95,6 @@ describe.skipIf(skip !== null)(
 		) => invoke(pauseSubscription(rateLimiters), { params: { id }, body }, ctx);
 
 		let seq = 0;
-		// An ACTIVE SEND_INVOICE subscription whose cycle invoice is OPEN with a
-		// live payment intent and an earlier canceled one.
 		const seedBilledSubscription = async () => {
 			seq += 1;
 			const customer = await kit.internalAdapter.createCustomer({
@@ -362,7 +360,6 @@ describe.skipIf(skip !== null)(
 		});
 
 		describe("resume before the period ends", () => {
-			// Paused ten days into a thirty-day period, with the cycle invoice in cycleStatus.
 			const pausedMidPeriod = async (cycleStatus: string) => {
 				const { subscription, invoiceId } = await seedBilledSubscription();
 				const periodStart = new Date(Date.now() - 10 * DAY_MS);

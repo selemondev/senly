@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "react";
 /** Keeps the last value across a key change so the shell stays visible while a new version loads. */
 export type AsyncState<T> = {
 	pending: boolean;
-	/** Last successful value, or `null` before the first one arrives. */
 	value: T | null;
 	error: unknown;
 };

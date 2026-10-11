@@ -5,7 +5,6 @@ export interface SseMessage {
 }
 
 export interface SseParser {
-	/** Feeds a decoded chunk and returns the messages it completed, in order. */
 	push(chunk: string): SseMessage[];
 }
 

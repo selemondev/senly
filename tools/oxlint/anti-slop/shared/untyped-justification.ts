@@ -13,7 +13,6 @@ const commentOwnerKinds = new Set([
 	"VariableDeclaration",
 ]);
 
-/** Read the configured marker words, falling back to `STRUCTURAL`. */
 export function configuredUntypedMarkers(option: unknown): readonly string[] {
 	if (typeof option !== "object" || option === null || !("markers" in option)) {
 		return DEFAULT_UNTYPED_MARKERS;
@@ -28,7 +27,6 @@ export function configuredUntypedMarkers(option: unknown): readonly string[] {
 	return markers.length > 0 ? markers : DEFAULT_UNTYPED_MARKERS;
 }
 
-/** Build the `MARKER: prose` pattern, requiring prose after the colon. */
 export function untypedMarkerPattern(markers: readonly string[]): RegExp {
 	const alternation = markers
 		.map((marker) => marker.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`))
@@ -39,7 +37,6 @@ export function untypedMarkerPattern(markers: readonly string[]): RegExp {
 	);
 }
 
-/** The marker may sit on the node, on its declaring statement, or on that statement's `export`. */
 export function hasUntypedJustification(
 	sourceCode: SourceCode,
 	node: ESTree.Node,

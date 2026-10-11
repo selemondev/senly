@@ -1471,7 +1471,6 @@ const isJsonSubset = (expected: unknown, actual: unknown): boolean => {
 	);
 };
 
-// Undefined when the dotted path is absent or its value is not a non-negative safe integer.
 const readMeterProperty = (
 	properties: unknown,
 	property: string,
@@ -1808,7 +1807,6 @@ const createTimestampPair = () => {
 	};
 };
 
-// Days until a SEND_INVOICE invoice is due when the caller sets no `days_until_due`.
 const DEFAULT_DUE_DAYS = 7;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const REFUND_PAGE_SIZE = 500;

@@ -84,7 +84,6 @@ const REFUND_COLUMNS: ReadonlyArray<DomainColumn<RefundSummary>> = [
 	},
 ];
 
-/** A `shortId` link to a related record, the whole id in its title. */
 const RecordLink = ({
 	to,
 	id,

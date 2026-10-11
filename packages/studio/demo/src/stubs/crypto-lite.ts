@@ -1,6 +1,5 @@
 import { Buffer } from "node:buffer";
 
-// The node:crypto subset core and the lanes call, over @noble/hashes and WebCrypto.
 // Ciphers and RSA are left out on purpose: no demo path uses them, and they fail loudly if one ever does.
 import { hkdf } from "@noble/hashes/hkdf";
 import { hmac } from "@noble/hashes/hmac";

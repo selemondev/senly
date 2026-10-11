@@ -41,7 +41,6 @@ export const renderMigrationSQL = (
 	return `${lines.join("\n")}\n`;
 };
 
-/** `--name`, or a name from what the plan touches: create_<table>, create_tables, update_<table> or update_schema. */
 const slugFor = (plan: MigrationPlan, name: string | undefined): string => {
 	if (name !== undefined) {
 		const slug = name

@@ -10,7 +10,6 @@ export type DatabaseDialect = z.infer<typeof databaseDialectSchema>;
 
 export const columnMetaSchema = z.object({
 	name: z.string(),
-	/** Physical type as the database reports it, e.g. `character varying`. */
 	dataType: z.string(),
 	nullable: z.boolean(),
 	isPrimaryKey: z.boolean(),
@@ -18,7 +17,6 @@ export const columnMetaSchema = z.object({
 	hasDefault: z.boolean(),
 	defaultExpression: z.string().nullable(),
 	isGenerated: z.boolean(),
-	/** Present for enum-typed columns. */
 	enumValues: z.array(z.string()).nullable(),
 	maxLength: z.number().int().nullable(),
 	ordinal: z.number().int(),
@@ -51,7 +49,6 @@ export const tableMetaSchema = z.object({
 	indexes: z.array(indexMetaSchema),
 	/** Planner estimate; exact counts come from the count endpoint. */
 	approximateRowCount: z.number().int().nullable(),
-	/** True for tables declared by the instance's compiled schema (`senly.$schema`), false for host-app tables. */
 	senlyOwned: z.boolean(),
 });
 export type TableMeta = z.infer<typeof tableMetaSchema>;
@@ -60,7 +57,6 @@ export const schemaSnapshotSchema = z.object({
 	dialect: databaseDialectSchema,
 	tables: z.array(tableMetaSchema),
 	capturedAt: z.string(),
-	/** Server-side read-only lane state, mirrored from the connector flags. */
 	readOnly: z.boolean(),
 	/** md5 of `dialect` and `tables`; a write token issued under one hash is refused once it changes. */
 	schemaHash: z.string().length(32),
@@ -81,7 +77,6 @@ export const filterOperatorSchema = z.enum([
 ]);
 export type FilterOperator = z.infer<typeof filterOperatorSchema>;
 
-/** Operators that ignore any supplied value. */
 export const UNARY_OPERATORS: FilterOperator[] = ["is_null", "is_not_null"];
 
 export const rowFilterSchema = z.object({
@@ -114,7 +109,6 @@ export const rowsQuerySchema = z.object({
 });
 export type RowsQuery = z.infer<typeof rowsQuerySchema>;
 
-/** A base64-encoded binary cell, with its decoded byte length. */
 export const cellBytesSchema = z.object({
 	$bytes: z.string(),
 	length: z.number().int(),
@@ -217,7 +211,6 @@ export const statementKindSchema = z.enum([
 ]);
 export type StatementKind = z.infer<typeof statementKindSchema>;
 
-/** Where a statement sits in the document the caller submitted, 1-based lines. */
 export const statementLocationSchema = z.object({
 	index: z.number().int().nonnegative(),
 	startLine: z.number().int().positive(),
@@ -243,7 +236,6 @@ export const statementResultSchema = statementLocationSchema.extend({
 	 */
 	columnTypes: z.array(z.string().nullable()).optional(),
 	rows: z.array(z.array(cellValueSchema)),
-	/** Rows in this payload — the capped count when `truncated`. */
 	rowCount: z.number().int().nonnegative(),
 	truncated: z.boolean(),
 	/** Which cap cut the rows; with `bytes`, rows past the budget are not in `rowCount` either. */
@@ -280,20 +272,17 @@ export type WritePreview = z.infer<typeof writePreviewSchema>;
  * counts stay per-loop, and measured fields are null without ANALYZE.
  */
 export type ExplainNode = {
-	/** e.g. `Seq Scan on customers`, `Index Scan using customers_pkey on customers`. */
 	label: string;
 	costTotal: number | null;
 	rowsPlanned: number | null;
 	rowsActual: number | null;
 	actualMs: number | null;
-	/** Postgres's link to the parent (`Outer`, `Inner`, `InitPlan`, `SubPlan`, `Member`); null on the root. */
 	parentRelationship: string | null;
 	/**
 	 * Branch name such as `CTE big` or `SubPlan 1`. A CTE's time is also counted in every `CTE Scan`
 	 * that reads it, so self time must not subtract it twice.
 	 */
 	subplanName: string | null;
-	/** Display lines: `Filter: …`, `Buffers: shared hit=…`, `Loops: …`. */
 	detail: string[];
 	children: ExplainNode[];
 };
@@ -341,11 +330,9 @@ export type DatabaseErrorCode = z.infer<typeof databaseErrorCodeSchema>;
 export const databaseErrorSchema = z.object({
 	code: databaseErrorCodeSchema,
 	message: z.string(),
-	/** The failed console statement, for the editor to underline; only the console sets it. */
 	statement: statementLocationSchema.optional(),
 	/** Set only on `confirmation_required`; resubmitting with its token is the only path to a write. */
 	preview: writePreviewSchema.optional(),
-	/** Results already returned when a run died mid-document, in document order. */
 	statements: z.array(statementResultSchema).optional(),
 });
 export type DatabaseErrorBody = z.infer<typeof databaseErrorSchema>;

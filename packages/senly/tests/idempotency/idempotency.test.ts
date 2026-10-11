@@ -297,7 +297,6 @@ describe("idempotency records", () => {
 		if (ownerA.kind !== "acquired") throw new Error("expected A acquisition");
 		const tokenA = ownerA.record.locked_until!;
 
-		// B takes over the expired pending lock, rotating the ownership generation.
 		const ownerB = await acquireIdempotencyRecord(context(adapter), {
 			scope,
 			key,

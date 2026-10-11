@@ -32,7 +32,6 @@ const isRetryableResendError = (error: {
 	(error.statusCode !== null && error.statusCode >= 500) ||
 	RETRYABLE_RESEND_ERRORS.has(error.name);
 
-/** The subset of the Resend SDK client this adapter calls. */
 export interface ResendClient {
 	emails: {
 		send(
@@ -44,7 +43,6 @@ export interface ResendClient {
 
 export interface ResendAdapterOptions extends EmailAdapterOptions {
 	apiKey: string;
-	/** Defaults to a real Resend SDK client. */
 	client?: ResendClient;
 }
 

@@ -9,7 +9,6 @@ const unlocks = [
 	{ label: "License key", left: "left-[83.6%]", chip: "pf-ent__chip--license" },
 ];
 
-/** Overlay segments the brand line draws, in the order the grants land. */
 const lines = [
 	{ d: "M140 30V54", className: "pf-ent__line--trunk" },
 	{ d: "M140 54H58Q46 54 46 66V96", className: "pf-ent__line--features" },

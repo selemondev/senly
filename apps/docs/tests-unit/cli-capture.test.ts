@@ -20,7 +20,6 @@ const source = (path: string): string =>
 		"utf8",
 	);
 
-/** Every row the transcript shows, note bodies included, without gutter marks. */
 const rows = (run: Transcript): string[] =>
 	run.entries.flatMap((entry) => {
 		if ("note" in entry) {
@@ -32,7 +31,6 @@ const rows = (run: Transcript): string[] =>
 		return [entry.text.trim()];
 	});
 
-/** A run that finished: no error row, and clack's outro (└) is the last row. */
 const expectOutro = (run: Transcript): void => {
 	const last = run.entries.at(-1);
 	expect(last !== undefined && "mark" in last ? last.mark[1] : undefined).toBe(

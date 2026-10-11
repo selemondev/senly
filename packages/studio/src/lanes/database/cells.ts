@@ -84,6 +84,5 @@ const toBase64 = (bytes: Uint8Array): string => {
 	return btoa(binary);
 };
 
-/** Milliseconds since `started`, to one decimal. */
 export const elapsedSince = (started: number): number =>
 	Math.round((performance.now() - started) * 10) / 10;

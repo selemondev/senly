@@ -24,7 +24,6 @@ import type { ConfirmationMap } from "./run";
 
 export type { CountQuery } from "./read";
 
-/** The part of `senly.$schema` the lane needs: declared table names mark a table as Senly-owned. */
 export type SenlySchemaTables = {
 	tables?: ReadonlyArray<{ name: string }> | undefined;
 };
@@ -51,17 +50,13 @@ const schemaHashOf = (dialect: DatabaseDialect, tables: TableMeta[]): string =>
 	createHash("md5").update(JSON.stringify({ dialect, tables })).digest("hex");
 
 export type DatabaseLane = {
-	/** The cached snapshot, captured on first use. */
 	schema(): Promise<SchemaSnapshot>;
 	rows(query: RowsQuery): Promise<RowsPage>;
 	count(query: CountQuery): Promise<RowCount>;
 	/** The request's `runId` can be cancelled only until the run sends `commit`. */
 	query(request: QueryRequest): Promise<QueryResult>;
-	/** `cancelled: true` means this run will reject with `cancelled`; `false` means nothing was left to stop. */
 	cancel(runId: string): Promise<CancelResult>;
-	/** Re-introspect after a migration and replace the cached snapshot. */
 	refresh(): Promise<SchemaSnapshot>;
-	/** Release anything the lane opened. Call at connector shutdown. */
 	close(): Promise<void>;
 };
 
@@ -69,7 +64,6 @@ export const createDatabaseLane = (input: {
 	database: unknown;
 	schemaIR?: SenlySchemaTables | null | undefined;
 	readOnly: boolean;
-	/** Per-statement budget; defaults to the lane's own. */
 	statementTimeoutMs?: number | undefined;
 }): DatabaseLane => {
 	const senlyTables = new Set(
@@ -89,12 +83,10 @@ export const createDatabaseLane = (input: {
 	// Lane-owned because the confirmation arrives in a second request.
 	const confirmations: ConfirmationMap = new Map();
 
-	// Runs still holding a connection, including one already committing.
 	let inFlight = 0;
 
 	let captured: Promise<SchemaSnapshot> | null = null;
 
-	// Null until the first capture lands, since there is no schema to hash before then.
 	let served: ServedSchema | null = null;
 
 	const capture = (): Promise<SchemaSnapshot> => {

@@ -14,7 +14,6 @@ const escapeHtml = (value: string): string =>
 		.replace(/"/g, "&quot;")
 		.replace(/'/g, "&#39;");
 
-/** Inert page proving the connection, served until the shell bundle is built. */
 export const renderShellPage = (
 	handshake: HandshakeInfo,
 ): string => `<!doctype html>

@@ -80,7 +80,6 @@ const FRAMEWORK_OPTIONS = Object.entries(FRAMEWORK_LABELS).flatMap(
 
 const DEFAULT_APP_NAME = "my-app";
 
-/** Throws when the user cancels a prompt (Ctrl+C or Esc); `rerun` is the fix line, `why` says what was left alone. */
 const answer = <T>(
 	value: T,
 	rerun: string,
@@ -102,7 +101,6 @@ const answer = <T>(
 // clack echoes a submitted answer under its question, so an empty answer would leave a blank row there.
 const SKIPPED = "skipped";
 
-/** An optional text answer: empty input comes back as "" but shows as `skipped`. */
 const optionalText = async (
 	ask: InitPrompts["text"],
 	message: string,
@@ -134,14 +132,12 @@ export interface InitDeps {
 	scaffoldApp: typeof scaffoldApp;
 }
 
-/** The app init created because the folder had no package.json. */
 interface Scaffolded {
 	framework: FrameworkId;
 	name: string;
 	dir: string;
 }
 
-/** Whether `name` is in a node_modules folder that imports from `from` resolve through. */
 const resolvable = async (from: string, name: string): Promise<boolean> => {
 	for (let dir = from; ; dir = dirname(dir)) {
 		if (await exists(join(dir, "node_modules", name, "package.json"), "file"))
@@ -167,9 +163,7 @@ interface MigrateReport {
 }
 
 interface Migrated {
-	/** Null when the migration didn't run: no URL, --no-migrate, declined, or the billing file doesn't load yet. */
 	report: MigrateReport | null;
-	/** Steps migrate leaves to the user, such as Better Auth's own migration. */
 	next: string[];
 }
 
@@ -324,9 +318,7 @@ export const createInit = ({
 				tunnel: args.tunnel,
 			};
 			let scaffolded: Scaffolded | null = null;
-			// `cd` into the app init created, for next steps and fix lines; null when it set up an existing app.
 			let enter: string | null = null;
-			/** This run's init line with its flags and answers; `over` swaps the framework or name in fix lines. */
 			const initLine = (
 				over: { framework?: FrameworkId; name?: string | null } = {},
 			): string => {
@@ -354,7 +346,6 @@ export const createInit = ({
 					...(chosen.tunnel ? ["--tunnel"] : []),
 				]);
 			};
-			/** The command that repeats this run's answers, for cancel and confirmation fix lines. */
 			const rerun = (): string =>
 				enter === null ? initLine() : `${enter} && ${initLine({ name: null })}`;
 			const askPackageManager = async (): Promise<PackageManager> =>
@@ -760,7 +751,6 @@ export const createInit = ({
 					output.info(`Install the Senly packages: ${skippedInstall}`);
 			};
 
-			/** Creates the billing tables like `migrate` does, when there's a database URL and the user agrees. */
 			const migrate = async (): Promise<Migrated> => {
 				const skipped: Migrated = { report: null, next: [] };
 				if (!args.migrate || databaseUrl === "") return skipped;

@@ -13,7 +13,6 @@ export interface Spinner {
 	message(message: string): void;
 	stop(message: string): void;
 	error(message: string): void;
-	/** Ends the spinner without a closing line, for when the error that follows says what failed. */
 	clear(): void;
 }
 
@@ -22,20 +21,14 @@ export interface Output {
 	intro(title: string): void;
 	outro(text: string): void;
 	note(body: string, title?: string): void;
-	/**
-	 * Animated only when stdout and stdin are colour terminals that report a width; otherwise start, stop and error print
-	 * one line each.
-	 */
 	spinner(): Spinner;
 	step(title: string): void;
 	info(text: string): void;
 	warn(text: string): void;
-	/** A failure line on stderr that doesn't exit; dropped in json mode. */
 	error(text: string): void;
 	success(text: string): void;
 	table(rows: string[][]): void;
 	diff(path: string, before: string | null, after: string): void;
-	/** json: prints `{"ok":true,"data":...}`; human: prints `data` only when it is a string. */
 	result(data: unknown): void;
 	/**
 	 * Renders the error, then exits with `error.exit`. It can't wait for a backed-up pipe, so it relies on runCli making
@@ -44,7 +37,6 @@ export interface Output {
 	fail(error: CliError): never;
 }
 
-// Streams whose last write was buffered (write returned false) and that haven't emitted "drain" since.
 const backedUp = new Set<NodeJS.WriteStream>();
 
 const write = (stream: NodeJS.WriteStream, text: string): void => {

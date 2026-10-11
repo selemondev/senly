@@ -108,9 +108,7 @@ const COUNT: RowCount = {
 
 const laneState: {
 	failure: DatabaseErrorCode | null;
-	/** A full error to throw, for codes that carry a preview or partial results. */
 	failureError: StudioDatabaseError | null;
-	/** Parks `query` inside the run so a test can act while it is in flight. */
 	hold: Promise<void> | null;
 	cancelled: string[];
 	seen: QueryRequest[];

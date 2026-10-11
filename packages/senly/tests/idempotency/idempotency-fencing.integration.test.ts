@@ -139,7 +139,6 @@ describe(
 			);
 			const tokenA = ownerA.record.locked_until!;
 
-			// A later worker takes over, rotating the generation.
 			await acquireIdempotencyRecord(ctx(), {
 				scope,
 				key: "idem_rollback",

@@ -2,7 +2,6 @@ import type { DomainErrorCode } from "../../../src/lanes/domain/contract";
 import { ConnectorError } from "./connector";
 import { DomainLaneError } from "./domain-client";
 
-/** Shared by `DomainErrorPanel` for failed reads and the shell toast for failed writes. */
 export type LaneCopy = { title: string; body: string };
 
 const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {

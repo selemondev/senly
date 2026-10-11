@@ -1,11 +1,3 @@
-/**
- * Captures the /studio page screenshots from the built in-browser demo.
- *
- *   bun run capture:studio [baseUrl] [--only=hero,sql] [--chromium=/usr/bin/chromium]
- *
- * Serve the production docs build first; baseUrl defaults to http://127.0.0.1:4410.
- * Each shot is the full 1440x900 Studio window at a device pixel ratio of 2, saved as WebP.
- */
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -33,11 +25,8 @@ GROUP BY c.id, c.first_name, c.last_name
 ORDER BY paid DESC, open_balance DESC;`;
 
 interface ShotPlan {
-	/** Path under the base URL. */
 	path: string;
-	/** Visible text that only renders once the page's real data has loaded. */
 	ready: string[];
-	/** Runs after `ready`, for shots that need an interaction before capture. */
 	act?: (page: Page) => Promise<void>;
 }
 
@@ -117,7 +106,6 @@ const PLANS: Record<string, ShotPlan> = {
 					}
 					if (!list)
 						throw new Error("No scrollable sidebar around the open operation");
-					// Each tag group is a section with an h2 heading; start the list at the open operation's group.
 					const heading = link.closest("section")?.querySelector("h2") ?? link;
 					const offset =
 						heading.getBoundingClientRect().top -
@@ -128,7 +116,6 @@ const PLANS: Record<string, ShotPlan> = {
 	},
 };
 
-/** Hides the pointer and text caret; focus rings go by blurring before capture. */
 const HIDE_POINTER_CSS = `*, *::before, *::after { cursor: none !important; caret-color: transparent !important; }`;
 
 async function waitForReady(page: Page, plan: ShotPlan): Promise<void> {
@@ -167,7 +154,6 @@ async function waitForReady(page: Page, plan: ShotPlan): Promise<void> {
 	await page.waitForTimeout(600);
 }
 
-/** Reads the canvas size from a WebP header (VP8, VP8L or VP8X). */
 function webpSize(buf: Buffer): { width: number; height: number } {
 	const chunk = buf.toString("ascii", 12, 16);
 	if (chunk === "VP8 ") {

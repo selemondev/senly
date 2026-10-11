@@ -28,7 +28,6 @@ export const RATE_LIMIT_CATEGORIES: ReadonlySet<string> = new Set(
 // logger because the router copies the instance context for every request.
 const warnedMissingClientIp = new WeakSet<object>();
 
-/** Human-readable, config-derived window unit ("minute", "2 hours", "5 seconds"). */
 export const describeWindow = (seconds: number): string => {
 	if (seconds % 3600 === 0) {
 		const hours = seconds / 3600;
@@ -53,7 +52,6 @@ export const computeRateLimitRetryAfter = (
 	nowSeconds: number,
 ): number => Math.max(1, resetSeconds - nowSeconds);
 
-/** Present only when the request was counted against a bucket. */
 export type RateLimitResult = {
 	rateLimit?: {
 		limit: number;

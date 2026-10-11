@@ -36,7 +36,6 @@
 	user-select: none;
 }
 
-/* github-light token colours for TypeScript (code-theme.ts). */
 .schema-playground .tok-keyword {
 	color: #d73a49;
 }
@@ -110,7 +109,6 @@
 	background: var(--scrollbar-thumb);
 }
 
-/* The tab strip scrolls without a bar; an edge fades only on a side with more tabs to reach. */
 @property --schema-playground-fade-start {
 	syntax: "<length>";
 	inherits: false;

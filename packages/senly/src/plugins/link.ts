@@ -263,18 +263,14 @@ export type ResolvedSenlyPlugin = {
 	id: string;
 	namespace: string;
 	version?: string | undefined;
-	/** rpc + http endpoints, middleware-wrapped, for the HTTP router. */
 	endpoints?: SenlyPluginEndpointTree | undefined;
-	/** rpc endpoints only, for typed SDK namespace mounting. */
 	rpcEndpoints?: SenlyPluginEndpointTree | undefined;
 	serverEndpoints?: SenlyPluginEndpointTree | undefined;
 	wrappedServerEndpoints?: SenlyWrappedEndpointTree | undefined;
 	schema?: SenlyPluginSchema | undefined;
 	events?: SenlyPluginEvents | undefined;
 	jobQueue?: Queue | undefined;
-	/** Set by the link phase; invoked by the run phase after all `init`s. */
 	startJobWorker?: (() => Worker) | undefined;
-	/** Populated by the run phase once the worker has been started. */
 	jobWorker?: Worker | undefined;
 	plugin: SenlyAnyPlugin;
 	// Kept so post-commit lifecycle hooks (e.g. onBenefitGranted) can reach the plugin after init.

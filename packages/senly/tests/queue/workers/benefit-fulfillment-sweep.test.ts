@@ -16,8 +16,8 @@ const SUBSCRIPTION_ID = "sub_0001";
 
 // created_at is unix SECONDS. "Recent" is within the sweep's 30-day give-up
 // window (so it re-drives); "old" is past it (so it terminal-fails by age).
-const RECENT_SECONDS = Math.floor(Date.now() / 1000) - 3600; // 1h ago
-const OLD_SECONDS = Math.floor(Date.now() / 1000) - 40 * 24 * 60 * 60; // 40d ago
+const RECENT_SECONDS = Math.floor(Date.now() / 1000) - 3600;
+const OLD_SECONDS = Math.floor(Date.now() / 1000) - 40 * 24 * 60 * 60;
 
 type FulfillmentRow = {
 	id: string;

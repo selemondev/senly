@@ -1,6 +1,5 @@
 /* Storage can throw even on reads, and callers run in renders or timers, so refusals return values instead. */
 
-/** Null when the key is absent or storage refused. */
 export const readStored = (
 	storage: Pick<Storage, "getItem">,
 	key: string,
@@ -12,7 +11,6 @@ export const readStored = (
 	}
 };
 
-/** False when storage refused; the stored value is then left unchanged. */
 export const writeStored = (
 	storage: Pick<Storage, "setItem">,
 	key: string,

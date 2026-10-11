@@ -62,7 +62,6 @@ export const nodeENV = currentNodeEnv();
 /** Snapshotted at module load, so it misses env loaded later (e.g. by dotenv); prefer `isProductionEnv()`. */
 export const isProduction = nodeENV === "production";
 
-/** Reads `NODE_ENV` live on every call. */
 export const isProductionEnv = () => currentNodeEnv() === "production";
 
 export const isDevelopment = () => {
@@ -70,7 +69,6 @@ export const isDevelopment = () => {
 	return nodeEnv === "dev" || nodeEnv === "development";
 };
 
-/** True when the process runs as a Senly Studio connector session. */
 export const isStudioRun = (): boolean => process.env.SENLY_STUDIO === "1";
 
 export const isTest = () => currentNodeEnv() === "test" || toBoolean(env.TEST);

@@ -28,7 +28,6 @@
 	white-space: nowrap;
 }
 
-/* One card: a brand-tinted order column beside a plain form column. */
 :where(.senly-checkout) {
 	--senly-checkout-ease-out: var(
 		--senly-ease-out,
@@ -99,7 +98,6 @@
 	-moz-osx-font-smoothing: grayscale;
 }
 
-/* Dark: the card takes the popover tone and a faint white edge. */
 :where(.dark, [data-senly-theme="dark"]) :where(.senly-checkout) {
 	--senly-checkout-panel: var(--senly-color-popover, #212126);
 	--senly-checkout-summary: color-mix(
@@ -135,8 +133,6 @@
 ) {
 	margin: 0;
 }
-
-/* Merchant header and footer */
 
 :where(.senly-checkout__merchant) {
 	display: flex;
@@ -259,8 +255,6 @@
 	}
 }
 
-/* Order summary */
-
 :where(.senly-checkout__headline) {
 	display: flex;
 	flex-direction: column;
@@ -378,8 +372,6 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/* Totals */
-
 :where(.senly-checkout__totals) {
 	display: flex;
 	flex-direction: column;
@@ -423,8 +415,6 @@
 	font-weight: 500;
 }
 
-/* Discount: the add pill, the code input and the applied chip are rows that open and close on one curve. */
-
 :where(.senly-checkout__discount) {
 	display: flex;
 	flex-direction: column;
@@ -456,7 +446,6 @@
 		transform 200ms var(--senly-checkout-ease-out);
 }
 
-/* Content follows the height: it fades in once the row has started to open. */
 :where(.senly-checkout__collapse[data-open] > .senly-checkout__collapse-inner) {
 	filter: blur(0);
 	opacity: 1;
@@ -606,7 +595,6 @@
 	min-width: 0;
 }
 
-/* A drawn caret for a code the host fills in while the input is unfocused. */
 :where(.senly-checkout__ghost) {
 	position: absolute;
 	inset: 0;
@@ -678,13 +666,10 @@
 	cursor: default;
 }
 
-/* A short press when applying starts, from a click, Enter or the host. */
 :where(.senly-checkout__apply[data-busy]) {
 	cursor: progress;
 	animation: senly-checkout-press 260ms var(--senly-checkout-ease-out);
 }
-
-/* Label/spinner crossfade on Apply */
 
 :where(.senly-checkout__swap) {
 	display: inline-flex;
@@ -720,8 +705,6 @@
 	animation: senly-checkout-spin 0.7s linear infinite;
 }
 
-/* Features */
-
 :where(.senly-checkout__features) {
 	display: flex;
 	flex-direction: column;
@@ -746,8 +729,6 @@
 	margin-top: 0.125rem;
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
-
-/* Form */
 
 :where(.senly-checkout__form) {
 	display: flex;
@@ -957,8 +938,6 @@
 	opacity: 1;
 	transform: scale(1);
 }
-
-/* Payment methods: a card per method; the selected one takes the brand edge and shows its fields. */
 
 :where(.senly-checkout__methods) {
 	display: flex;
@@ -1179,8 +1158,6 @@
 	min-height: 2.25rem;
 }
 
-/* Submit: full-width pay button, as on Stripe Checkout */
-
 :where(.senly-checkout__submit) {
 	display: flex;
 	flex-direction: column;
@@ -1253,7 +1230,6 @@
 	transform: none;
 }
 
-/* The spinner sits at the trailing edge while processing, then slides to the centre and closes into a check. */
 :where(.senly-checkout__pay-icon) {
 	position: absolute;
 	inset: 0;
@@ -1403,8 +1379,6 @@
 	text-underline-offset: 2px;
 }
 
-/* Pressing and hovering */
-
 :where(
 	.senly-checkout__pay:active:not([aria-disabled="true"]),
 	.senly-checkout__continue:active
@@ -1527,8 +1501,6 @@
 	outline: 2px solid var(--senly-color-ring, #c94600);
 	outline-offset: 0;
 }
-
-/* Success */
 
 :where(.senly-checkout__success) {
 	display: flex;

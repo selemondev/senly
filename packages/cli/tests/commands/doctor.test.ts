@@ -102,7 +102,6 @@ const put = async (path: string, content: string): Promise<void> => {
 	await writeFile(join(dir, path), content);
 };
 
-/** A billing file exporting a plain object shaped like a Senly instance, with no tables. */
 const billing = (options: string): Promise<void> =>
 	put(
 		"src/billing.ts",
@@ -124,7 +123,6 @@ const run = async (...args: string[]): Promise<number> => {
 	return -1;
 };
 
-/** Answers every request with `status` and records the paths it was asked for. */
 const serve = async (
 	status: number,
 ): Promise<{ url: string; paths: string[] }> => {
@@ -143,7 +141,6 @@ const serve = async (
 	};
 };
 
-/** A port nothing listens on: bind one, then close it. */
 const closedPort = async (): Promise<string> => {
 	const server = createServer();
 	await once(server.listen(0, "127.0.0.1"), "listening");
@@ -159,7 +156,6 @@ const byId = (checks: Check[], id: CheckId): Check => {
 	return check;
 };
 
-/** An empty PostgreSQL database: the catalog queries the real introspection runs all come back empty. */
 const emptyPostgres = (): Database => {
 	const query: QueryFn = async (sql) => ({
 		rows: sql.includes("current_schema() as name") ? [{ name: "public" }] : [],

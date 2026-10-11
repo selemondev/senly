@@ -1,4 +1,3 @@
-/** Replaces each `{token}` with its value; tokens without a value are left as written. */
 export function fill(
 	template: string,
 	values: Record<string, string | number>,
@@ -8,7 +7,6 @@ export function fill(
 	);
 }
 
-/** Picks the `xOne` or `xOther` label for `count` by the locale's plural rules. */
 export function plural(
 	rules: Intl.PluralRules,
 	count: number,

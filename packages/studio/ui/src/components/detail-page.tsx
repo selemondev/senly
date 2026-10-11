@@ -60,7 +60,6 @@ const BackAnchor = forwardRef<
 	);
 });
 
-/** A detail page's way back to its list, keeping the list's filters. */
 export const DetailBackLink = createLink(BackAnchor);
 
 export const DetailStamp = ({
@@ -75,7 +74,6 @@ export const DetailStamp = ({
 	</span>
 );
 
-/** The one creation stamp every header carries. */
 export const CreatedStamp = ({ iso }: { iso: string }): ReactElement => (
 	<DetailStamp>
 		<TimeCell iso={iso} format="date" prefix="Created" />
@@ -85,17 +83,12 @@ export const CreatedStamp = ({ iso }: { iso: string }): ReactElement => (
 export type DetailHeaderProps = {
 	back: ReactNode;
 	title: ReactNode;
-	/** `money` sets tabular figures on the headline. */
 	kind?: "name" | "money";
-	/** The h1's title: a full URL behind a host. */
 	titleHint?: string | undefined;
 	status?: ReactNode;
-	/** A `<DetailActions>`. */
 	actions?: ReactNode;
-	/** Row-2 items before the id chip, each element with its own `key`; null items are skipped. */
 	meta?: ReadonlyArray<ReactNode>;
 	id: string;
-	/** The chip's accessible name: "Copy invoice id". */
 	idLabel: string;
 	/** The page owns it so its write dialogs can land focus on the h1. */
 	headingRef: RefObject<HTMLHeadingElement | null>;
@@ -154,7 +147,6 @@ export const DetailHeader = ({
 	);
 };
 
-/** The loaded page's frame; names the tab after the record. */
 export const DetailPage = ({
 	title,
 	section,
@@ -222,7 +214,6 @@ export const DetailSkeleton = ({
 	</div>
 );
 
-/** A failed detail read: the back link, then the error as the page's h1. */
 export const DetailError = ({
 	back,
 	section,

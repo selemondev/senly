@@ -27,7 +27,6 @@ export interface PlannedFile {
 	before: string | null;
 	after: string;
 	status: FileStatus;
-	/** What to add by hand when status is "manual". */
 	manual: string;
 }
 
@@ -42,9 +41,7 @@ export interface InitPlan {
 		added: string[];
 		empty: string[];
 	};
-	/** The packages to add and the command that adds them; empty when everything is installed. */
 	install: { packages: string[]; command: string[] };
-	/** The coding agent files among `files`, `senly.json` included. */
 	agents: string[];
 }
 
@@ -75,7 +72,6 @@ const readManifest = async (path: string): Promise<Manifest> => {
 	}
 };
 
-/** The app's dependencies and devDependencies from package.json; dependencies win on a clash. */
 export const readDependencies = async (
 	cwd: string,
 ): Promise<Record<string, string>> => {
@@ -83,7 +79,6 @@ export const readDependencies = async (
 	return { ...pkg.devDependencies, ...pkg.dependencies };
 };
 
-/** `acme-shop` or `@acme/shop` -> `Acme Shop`. */
 const appNameFrom = (name: string | undefined): string => {
 	if (!name) return "My App";
 	const words = (name.split("/").at(-1) ?? name)
@@ -94,10 +89,6 @@ const appNameFrom = (name: string | undefined): string => {
 		: words.map((word) => word[0]?.toUpperCase() + word.slice(1)).join(" ");
 };
 
-/**
- * The template settings for this project, pointed at its billing file: `config` (where the user keeps it, existing or
- * not), else an existing one at the template's own path or a path config discovery searches.
- */
 export const inspectBilling = async (input: {
 	project: Project;
 	framework: FrameworkId;
@@ -105,7 +96,6 @@ export const inspectBilling = async (input: {
 	tunnel: boolean;
 	database: DatabaseId;
 	redis: RedisId;
-	/** Project-relative billing file from --config. */
 	config?: string;
 }): Promise<{
 	ctx: TemplateContext;
@@ -233,7 +223,6 @@ const ignores = (line: string, name: string): boolean => {
 	return new RegExp(`^${source}$`).test(name);
 };
 
-/** Keeps the env file out of git: appends it to `.gitignore`, or creates one that also ignores node_modules. */
 const planGitignore = (before: string | null, envPath: string): PlannedFile => {
 	const ignored =
 		before?.split("\n").some((line) => ignores(line, envPath)) ?? false;
@@ -252,7 +241,6 @@ const planGitignore = (before: string | null, envPath: string): PlannedFile => {
 	};
 };
 
-/** Works out every change init would make, without writing anything. */
 export const planInit = async (input: {
 	project: Project;
 	framework: FrameworkId;
@@ -261,9 +249,7 @@ export const planInit = async (input: {
 	database: DatabaseId;
 	redis: RedisId;
 	answers: EnvAnswers;
-	/** Coding agents to write Senly instructions for; none leaves agent files and senly.json alone. */
 	agents: readonly AgentId[];
-	/** Project-relative billing file from --config. */
 	config?: string;
 }): Promise<InitPlan> => {
 	const { project, framework } = input;
@@ -361,7 +347,6 @@ interface TreeNode {
 	label?: string;
 }
 
-/** Draws project-relative paths as a tree, with a label after each file. */
 export const renderTree = (
 	entries: { path: string; label: string }[],
 ): string => {

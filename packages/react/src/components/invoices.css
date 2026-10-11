@@ -54,7 +54,6 @@
 	-moz-osx-font-smoothing: grayscale;
 }
 
-/* Dark: the surface takes the popover tone and a faint white edge. */
 :where(.dark, [data-senly-theme="dark"])
 	:where(.senly-invoices, .senly-invoice) {
 	--senly-invoice-panel: var(--senly-color-popover, #212126);
@@ -84,8 +83,6 @@
 ) {
 	margin: 0;
 }
-
-/* Status badge, shared by the list and the invoice */
 
 :where(.senly-invoices__status) {
 	display: inline-flex;
@@ -153,8 +150,6 @@
 	font-size: var(--senly-text-sm, 0.75rem);
 	letter-spacing: 0;
 }
-
-/* Invoice list */
 
 :where(.senly-invoices) {
 	container: senly-invoices / inline-size;
@@ -257,7 +252,6 @@
 	background-color: var(--senly-invoice-quiet);
 }
 
-/* The open invoice: a brand tint and a 2px bar on the leading edge. */
 :where(.senly-invoices__row)[data-selected] > td {
 	background-color: var(--senly-invoice-tint);
 }
@@ -330,8 +324,6 @@
 :where(.senly-invoices__table td.senly-invoices__amount) {
 	font-weight: 500;
 }
-
-/* Invoice document */
 
 :where(.senly-invoice) {
 	container: senly-invoice / inline-size;
