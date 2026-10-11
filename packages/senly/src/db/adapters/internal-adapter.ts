@@ -579,6 +579,25 @@ const priceInvoiceLines = (
 	};
 };
 
+const priceInvoiceLinesWithoutNegativeTax = (
+	lines: readonly InvoicePricingLine[],
+	discountAmount: number,
+): { lines: InvoicePricingLine[]; pricing: InvoicePricing } => {
+	const pricing = priceInvoiceLines(lines, discountAmount);
+	let shortfall = -pricing.tax;
+	if (shortfall <= 0) return { lines: [...lines], pricing };
+	const adjusted = lines.map((line, index) => {
+		const tax = pricing.lines[index]?.tax_amount ?? 0;
+		const shifted = Math.min(shortfall, Math.max(-tax, 0));
+		shortfall -= shifted;
+		return { ...line, amount: line.amount - shifted, fixedTax: tax + shifted };
+	});
+	return {
+		lines: adjusted,
+		pricing: priceInvoiceLines(adjusted, discountAmount),
+	};
+};
+
 const netAmountByTaxRate = (
 	lines: readonly InvoicePricingLine[],
 	discountAmount: number,
@@ -2392,6 +2411,12 @@ export const createInternalAdapter = (
 		throw new Error("Could not allocate a free invoice number");
 	};
 
+	const lockSubscription = async (subscriptionId: string): Promise<void> => {
+		await update("subscriptions", [{ field: "id", value: subscriptionId }], {
+			updated_at: new Date(),
+		});
+	};
+
 	// Bumping the invoice row takes its lock, so line writes and finalize serialize and totals are summed from stable lines.
 	const lockDraftInvoice = async (invoiceId: string): Promise<DbInvoice> => {
 		await update("invoices", [{ field: "id", value: invoiceId }], {
@@ -2871,7 +2896,8 @@ export const createInternalAdapter = (
 				}
 			}
 
-			const pricing = priceInvoiceLines(chargeLines, discountAmount);
+			const { lines: pricedLines, pricing } =
+				priceInvoiceLinesWithoutNegativeTax(chargeLines, discountAmount);
 			const appliedDiscountId =
 				resolvedDiscount && pricing.discount > 0
 					? resolvedDiscount.discount.id
@@ -2900,8 +2926,10 @@ export const createInternalAdapter = (
 						: null,
 					description: line.description,
 					quantity: line.quantity,
-					unit_amount: line.unit_amount,
-					amount: line.amount,
+					unit_amount: line.price_id
+						? line.unit_amount
+						: (pricedLines[index]?.amount ?? line.unit_amount),
+					amount: pricedLines[index]?.amount ?? line.amount,
 					discount_amount: pricing.lines[index]?.discount_amount ?? 0,
 					tax_amount: pricing.lines[index]?.tax_amount ?? 0,
 					period_start: line.period_start,
@@ -2964,6 +2992,7 @@ export const createInternalAdapter = (
 				throw new Error(`Customer ${current.customer_id} not found`);
 			}
 
+			const invoiced = priceInvoiceLinesWithoutNegativeTax(proration.lines, 0);
 			const changedAt = new Date();
 			const invoiceTimestamps = createTimestampPair();
 			const invoice = await create("invoices", {
@@ -2972,8 +3001,8 @@ export const createInternalAdapter = (
 				subscription_id: subscriptionId,
 				payment_method_id: billing.paymentMethodId,
 				status: InvoiceStatus.DRAFT,
-				subtotal: proration.pricing.subtotal,
-				tax: proration.pricing.tax,
+				subtotal: invoiced.pricing.subtotal,
+				tax: invoiced.pricing.tax,
 				discount: 0,
 				total: prorationAmount,
 				amount_paid: 0,
@@ -3000,7 +3029,7 @@ export const createInternalAdapter = (
 				...invoiceTimestamps,
 			});
 
-			await createProrationLineItems(invoice.id, proration, {
+			await createProrationLineItems(invoice.id, invoiced, {
 				description: "Proration adjustment",
 				period_start: changedAt,
 				period_end: current.current_period_end,
@@ -4973,7 +5002,7 @@ export const createInternalAdapter = (
 				}
 
 				const subscriptionTimestamps = createTimestampPair();
-				const sub = await create("subscriptions", {
+				let sub = await create("subscriptions", {
 					customer_id: subscription.customer_id,
 					payment_method_id: effectivePaymentMethodId,
 					discount_id: subscription.discount_id ?? null,
@@ -5139,6 +5168,11 @@ export const createInternalAdapter = (
 							metadata: {},
 							...paymentIntentTimestamps,
 						});
+					} else if (sub.status === SubscriptionStatus.INCOMPLETE) {
+						sub =
+							(await update("subscriptions", [{ field: "id", value: sub.id }], {
+								status: SubscriptionStatus.ACTIVE,
+							})) ?? sub;
 					}
 				}
 
@@ -5175,6 +5209,7 @@ export const createInternalAdapter = (
 			data: SubscriptionUpdateRequest,
 		): Promise<SubscriptionResponse> => {
 			return runWithTransaction(adapter, async () => {
+				await lockSubscription(subscriptionId);
 				const current = await findOne("subscriptions", [
 					{ field: "id", value: subscriptionId },
 				]);
@@ -6428,6 +6463,7 @@ export const createInternalAdapter = (
 					{ field: "id", value: item.price_id },
 				]);
 				if (!price) throw new Error(`Price ${item.price_id} not found`);
+				await lockSubscription(item.subscription_id);
 				const previousItems = await findMany("subscription_items", [
 					{ field: "subscription_id", value: item.subscription_id },
 				]);
@@ -6479,6 +6515,7 @@ export const createInternalAdapter = (
 				if (!existing) {
 					throw new Error(`Subscription item ${itemId} not found`);
 				}
+				await lockSubscription(existing.subscription_id);
 				const previousItems = await findMany("subscription_items", [
 					{ field: "subscription_id", value: existing.subscription_id },
 				]);
