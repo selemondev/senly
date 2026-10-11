@@ -44,6 +44,7 @@ import { isUniqueConstraintViolation } from "@/core/idempotency";
 import type { InvoicePaymentOutcome } from "@/core/invoices/settle-invoice";
 import {
 	applySucceededPaymentToInvoice,
+	refundPaymentForExpiredCheckoutSession,
 	resumeAutomaticRefund,
 	runInvoicePaymentEffects,
 } from "@/core/invoices/settle-invoice";
@@ -830,12 +831,8 @@ export const handlePaymentCallbackDurable = async (
 								checkoutSession.mode === CheckoutSessionMode.PAYMENT &&
 								getCheckoutBenefitSnapshot(checkoutSession.metadata) === null
 							) {
-								const lineItems =
-									await internalAdapter.findCheckoutSessionLineItemsBySession(
-										stripPrefix(checkoutSession.id),
-									);
 								const productIds = new Set<string>();
-								for (const lineItem of lineItems.data) {
+								for (const lineItem of checkoutSession.line_items) {
 									const price = await internalAdapter.findPriceById(
 										lineItem.price_id,
 									);
@@ -989,6 +986,19 @@ export const handlePaymentCallbackDurable = async (
 							provider_transaction_id: data.provider_transaction_id,
 						},
 					);
+					if (currentSession?.status === CheckoutSessionStatus.EXPIRED) {
+						await refundPaymentForExpiredCheckoutSession(
+							context,
+							internalAdapter,
+							adapter,
+							currentSession,
+							{
+								apiVersion,
+								requestId: `cb:${data.provider_transaction_id}`,
+								providerAccountId: data.provider_account_id,
+							},
+						);
+					}
 				} else {
 					completedCheckoutSession = completedSession;
 					await runWorkerPostCommitEffects(
