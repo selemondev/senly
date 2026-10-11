@@ -56,7 +56,10 @@ export const createDrizzleRuntime = (
 		schemaSource: () => explicitSchema ?? target._?.fullSchema,
 		transaction: async (run) => {
 			if (typeof target.transaction !== "function") return run(bind(target));
-			return target.transaction((tx: RuntimeClient) => run(bind(tx)));
+			return target.transaction(
+				(tx: RuntimeClient) => run(bind(tx)),
+				isPostgres ? undefined : { isolationLevel: "read committed" },
+			);
 		},
 	});
 
