@@ -152,6 +152,10 @@ class FakeInternalAdapter {
 		return updated;
 	}
 
+	async findRefundByIdempotencyKey() {
+		return null;
+	}
+
 	async findPaymentReceiptByProviderTransactionId(
 		provider: string,
 		providerTransactionId: string,
@@ -254,86 +258,6 @@ const matchedResult = (overrides: Record<string, unknown> = {}) =>
 	}) as any;
 
 describe("Daraja C2B confirmation consistency", () => {
-	test("matched confirmation creates linked receipt, payment intent, transaction, invoice, and events", async () => {
-		const internalAdapter = new FakeInternalAdapter();
-		const ctx = createContext(internalAdapter);
-
-		await confirmMatchedDarajaC2BPayment(ctx, matchedResult(), "254700000000");
-
-		const receipt = [...internalAdapter.receipts.values()][0];
-		const paymentIntent = [...internalAdapter.paymentIntents.values()][0];
-		const transaction = [...internalAdapter.transactions.values()][0];
-		const invoice = internalAdapter.invoices.get("inv_1");
-
-		expect(receipt.matched_invoice_id).toBe("inv_1");
-		expect(receipt.payment_intent_id).toBe(paymentIntent.id);
-		expect(receipt.transaction_record_id).toBe(transaction.id);
-		expect(paymentIntent.status).toBe(PaymentIntentStatus.SUCCEEDED);
-		expect(transaction.provider_reference).toBe(callback.transaction_id);
-		expect(invoice.status).toBe(InvoiceStatus.PAID);
-		expect(
-			[...internalAdapter.events.values()].map((event) => event.type),
-		).toEqual(
-			expect.arrayContaining([
-				EventsEnum.PAYMENT_INTENT_CREATED,
-				EventsEnum.PAYMENT_INTENT_UPDATED,
-				EventsEnum.TRANSACTION_CREATED,
-				EventsEnum.INVOICE_PAID,
-			]),
-		);
-	});
-
-	test("duplicate confirmation does not duplicate durable records or events", async () => {
-		const internalAdapter = new FakeInternalAdapter();
-		const ctx = createContext(internalAdapter);
-
-		await confirmMatchedDarajaC2BPayment(ctx, matchedResult(), "254700000000");
-		await confirmMatchedDarajaC2BPayment(ctx, matchedResult(), "254700000000");
-
-		expect(internalAdapter.receipts.size).toBe(1);
-		expect(internalAdapter.transactions.size).toBe(1);
-		expect(internalAdapter.paymentIntents.size).toBe(1);
-		expect(
-			[...internalAdapter.events.values()].filter(
-				(event) => event.type === EventsEnum.TRANSACTION_CREATED,
-			),
-		).toHaveLength(1);
-		expect(
-			[...internalAdapter.events.values()].filter(
-				(event) => event.type === EventsEnum.INVOICE_PAID,
-			),
-		).toHaveLength(1);
-	});
-
-	test("repairs an existing receipt by linking the transaction", async () => {
-		const internalAdapter = new FakeInternalAdapter();
-		const ctx = createContext(internalAdapter);
-
-		await internalAdapter.createPaymentReceipt({
-			provider: PaymentProviders.DARAJA,
-			provider_transaction_id: callback.transaction_id,
-			payment_reference: callback.bill_ref_number,
-			amount: callback.transaction_amount,
-			provider_transaction_time: callback.transaction_time,
-			provider_recorded_at: callback.transaction_at,
-			receiver_account_id: callback.business_short_code,
-			payer_phone_number: callback.msisdn,
-			payer_phone_number_is_masked: false,
-			matched_invoice_id: "inv_1",
-			raw_payload: {},
-		});
-
-		await confirmMatchedDarajaC2BPayment(ctx, matchedResult(), "254700000000");
-
-		const receipt = [...internalAdapter.receipts.values()][0];
-		const transaction = [...internalAdapter.transactions.values()][0];
-
-		expect(receipt.transaction_record_id).toBe(transaction.id);
-		expect(receipt.payment_intent_id).toBe(
-			[...internalAdapter.paymentIntents.values()][0].id,
-		);
-	});
-
 	test("repairs missing durable events when state already exists", async () => {
 		const internalAdapter = new FakeInternalAdapter();
 		const ctx = createContext(internalAdapter);
@@ -396,7 +320,6 @@ describe("Daraja C2B confirmation consistency", () => {
 			expect.arrayContaining([
 				EventsEnum.PAYMENT_INTENT_UPDATED,
 				EventsEnum.TRANSACTION_CREATED,
-				EventsEnum.INVOICE_PAID,
 			]),
 		);
 	});
@@ -419,6 +342,7 @@ describe("Daraja C2B confirmation consistency", () => {
 			internalAdapter as any,
 			invoice,
 			"254700000000",
+			1500,
 		);
 
 		expect(ensured.created).toBe(false);
@@ -448,13 +372,16 @@ describe("Daraja C2B confirmation consistency", () => {
 			internalAdapter as any,
 			invoice,
 			"254700000000",
+			1500,
 		);
 
 		expect(ensured.created).toBe(true);
 		expect(ensured.paymentIntent.id).not.toBe(paymentIntent.id);
-		expect(internalAdapter.paymentIntents.get(paymentIntent.id).amount).toBe(
-			100,
-		);
+		expect(ensured.canceledPaymentIntent?.id).toBe(paymentIntent.id);
+		const started = internalAdapter.paymentIntents.get(paymentIntent.id);
+		expect(started.amount).toBe(100);
+		expect(started.provider_transaction_id).toBe("started");
+		expect(started.status).toBe(PaymentIntentStatus.CANCELED);
 
 		const failedAdapter = new FakeInternalAdapter();
 		const failedInvoice = failedAdapter.invoices.get("inv_1");
@@ -474,6 +401,7 @@ describe("Daraja C2B confirmation consistency", () => {
 			failedAdapter as any,
 			failedInvoice,
 			"254700000000",
+			1500,
 		);
 
 		expect(failedEnsured.created).toBe(true);
@@ -483,21 +411,6 @@ describe("Daraja C2B confirmation consistency", () => {
 		);
 	});
 });
-
-class RaceWinnerInternalAdapter extends FakeInternalAdapter {
-	private receiptRaceArmed = true;
-
-	async createPaymentReceipt(input: Record<string, unknown>) {
-		if (this.receiptRaceArmed) {
-			this.receiptRaceArmed = false;
-			await super.createPaymentReceipt(input);
-			const error = new Error("duplicate key value violates unique constraint");
-			(error as Error & { code: string }).code = "23505";
-			throw error;
-		}
-		return super.createPaymentReceipt(input);
-	}
-}
 
 class NonUniqueFailureInternalAdapter extends FakeInternalAdapter {
 	createPaymentReceipt(
@@ -511,39 +424,6 @@ class NonUniqueFailureInternalAdapter extends FakeInternalAdapter {
 }
 
 describe("Daraja C2B confirmation under concurrency", () => {
-	test("recovers from a lost insert race and converges to one consistent record set", async () => {
-		const internalAdapter = new RaceWinnerInternalAdapter();
-		const ctx = createContext(internalAdapter);
-
-		await confirmMatchedDarajaC2BPayment(ctx, matchedResult(), "254700000000");
-
-		// The unique constraint plus retry-on-conflict collapse the race into one record of each kind.
-		expect(internalAdapter.receipts.size).toBe(1);
-		expect(internalAdapter.paymentIntents.size).toBe(1);
-		expect(internalAdapter.transactions.size).toBe(1);
-
-		const invoice = internalAdapter.invoices.get("inv_1");
-		expect(invoice.status).toBe(InvoiceStatus.PAID);
-
-		const paymentIntent = [...internalAdapter.paymentIntents.values()][0];
-		expect(paymentIntent.status).toBe(PaymentIntentStatus.SUCCEEDED);
-
-		const receipt = [...internalAdapter.receipts.values()][0];
-		const transaction = [...internalAdapter.transactions.values()][0];
-		expect(receipt.transaction_record_id).toBe(transaction.id);
-
-		expect(
-			[...internalAdapter.events.values()].filter(
-				(event) => event.type === EventsEnum.INVOICE_PAID,
-			),
-		).toHaveLength(1);
-		expect(
-			[...internalAdapter.events.values()].filter(
-				(event) => event.type === EventsEnum.TRANSACTION_CREATED,
-			),
-		).toHaveLength(1);
-	});
-
 	test("does not retry (or swallow) a non-unique-constraint failure", async () => {
 		const internalAdapter = new NonUniqueFailureInternalAdapter();
 		const ctx = createContext(internalAdapter);

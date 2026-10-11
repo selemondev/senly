@@ -13,7 +13,10 @@ const MetadataSchema = metadataSchema;
 const RedirectPathSchema = z
 	.string()
 	.min(1)
-	.regex(/^\/(?!\/).*/, "Expected an app-relative path starting with '/'");
+	.regex(
+		/^\/(?![/\\])[^\\\p{Cc}]*$/u,
+		"Expected an app-relative path starting with '/'",
+	);
 const CheckoutLinkConfigSchema = z.object({
 	base_url: z.url(),
 	path: z.string().min(1).optional(),
