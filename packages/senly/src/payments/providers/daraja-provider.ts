@@ -14,6 +14,7 @@ import type {
 	PaymentProvider,
 } from "../provider-registry";
 import { ProviderCapability } from "../provider-registry";
+import { stkAccountReference } from "../stk-receipt";
 
 /** Daraja returns ResultCode 0 for a successful reversal and nonzero for any failure. */
 export const mapReversalResultCode = (
@@ -94,8 +95,7 @@ export const createDarajaProvider = (
 				amount: intent.amount,
 				currency: intent.currency,
 				description: intent.description ?? undefined,
-				account_reference:
-					intent.invoice_id ?? intent.subscription_id ?? intent.id,
+				account_reference: stkAccountReference(intent),
 			});
 		},
 	};

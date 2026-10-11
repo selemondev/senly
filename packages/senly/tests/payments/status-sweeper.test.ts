@@ -146,74 +146,55 @@ describe("classifyRecovery", () => {
 
 describe("sweepIntent", () => {
 	const intent = { id: "pi_1", provider_transaction_id: "ws_CO_1" };
+	const track = () => {
+		const calls: string[] = [];
+		return {
+			calls,
+			onConfirmed: async () => {
+				calls.push("confirmed");
+			},
+			onFailed: async () => {
+				calls.push("failed");
+			},
+		};
+	};
 
-	test("delegates a confirmed payment to onConfirmed and does not mutate state", async () => {
-		let confirmed = false;
-		let casCalls = 0;
+	test("delegates a confirmed payment to onConfirmed", async () => {
+		const { calls, ...hooks } = track();
 		const outcome = await sweepIntent(intent, {
 			provider: providerWithStatus(TransactionStatus.COMPLETED),
-			internalAdapter: {
-				updatePaymentIntentStatusIfCurrent: async () => {
-					casCalls += 1;
-					return null;
-				},
-			},
-			onConfirmed: async () => {
-				confirmed = true;
-			},
+			...hooks,
 		});
 
-		expect(outcome).toEqual({
-			polled: true,
-			action: "recover_success",
-			transitioned: false,
-		});
-		expect(confirmed).toBe(true);
-		// Money state is never written from the sweep directly.
-		expect(casCalls).toBe(0);
+		expect(outcome).toEqual({ polled: true, action: "recover_success" });
+		expect(calls).toEqual(["confirmed"]);
 	});
 
-	test("marks a failed payment via compare-and-set", async () => {
-		let casArgs: unknown;
+	test("delegates a failed payment to onFailed instead of writing state itself", async () => {
+		const { calls, ...hooks } = track();
 		const outcome = await sweepIntent(intent, {
 			provider: providerWithStatus(TransactionStatus.FAILED),
-			internalAdapter: {
-				updatePaymentIntentStatusIfCurrent: async (id, statuses, data) => {
-					casArgs = { id, statuses, data };
-					return { id } as never;
-				},
-			},
+			...hooks,
 		});
 
-		expect(outcome).toEqual({
-			polled: true,
-			action: "mark_failed",
-			transitioned: true,
-		});
-		expect((casArgs as { data: { status: string } }).data.status).toBe(
-			PaymentIntentStatus.FAILED,
-		);
+		expect(outcome).toEqual({ polled: true, action: "mark_failed" });
+		expect(calls).toEqual(["failed"]);
 	});
 
 	test("does nothing for an indeterminate state", async () => {
+		const { calls, ...hooks } = track();
 		const outcome = await sweepIntent(intent, {
 			provider: providerWithStatus(null),
-			internalAdapter: { updatePaymentIntentStatusIfCurrent: async () => null },
+			...hooks,
 		});
-		expect(outcome).toEqual({
-			polled: true,
-			action: "none",
-			transitioned: false,
-		});
+		expect(outcome).toEqual({ polled: true, action: "none" });
+		expect(calls).toEqual([]);
 	});
 
 	test("skips when the provider cannot query status", async () => {
 		const provider = providerWithStatus(TransactionStatus.COMPLETED);
 		provider.queryStatus = undefined;
-		const outcome = await sweepIntent(intent, {
-			provider,
-			internalAdapter: { updatePaymentIntentStatusIfCurrent: async () => null },
-		});
+		const outcome = await sweepIntent(intent, { provider, ...track() });
 		expect(outcome).toEqual({ polled: false, reason: "unsupported" });
 	});
 
@@ -222,9 +203,7 @@ describe("sweepIntent", () => {
 			{ id: "pi_1", provider_transaction_id: null },
 			{
 				provider: providerWithStatus(TransactionStatus.COMPLETED),
-				internalAdapter: {
-					updatePaymentIntentStatusIfCurrent: async () => null,
-				},
+				...track(),
 			},
 		);
 		expect(outcome).toEqual({ polled: false, reason: "no_reference" });
