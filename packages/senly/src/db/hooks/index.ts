@@ -101,6 +101,7 @@ export const getAdapterOperations = (
 			limit?: number;
 			offset?: number;
 			sortBy?: { field: string; direction: "asc" | "desc" };
+			lock?: "share";
 		},
 	): Promise<Array<ModelMap[M]["select"]>> => {
 		return (await getCtx()).findMany({
