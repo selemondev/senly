@@ -6,7 +6,7 @@ import { signOAuthState } from "@/core/benefits/oauth-state";
 import type { SenlyPluginContext } from "@/core/plugins";
 import { discord } from "@/core/plugins/discord";
 import type { DiscordClient } from "@/core/plugins/discord/types";
-import { isSealed, openSecret } from "@/core/security/secret-box";
+import { isSealed, openSecret, sealSecret } from "@/core/security/secret-box";
 
 const SECRET = "instance-secret-with-plenty-of-entropy-0123456789";
 const CUSTOMER_ID = "cus_01923f3a7c2e70008000000000000001";
@@ -109,6 +109,12 @@ const buildCtx = (adapterOverrides: Record<string, unknown> = {}): CtxParts => {
 			events.push(input);
 			return { id: "evt_discord_0001", ...input };
 		},
+		findBenefitGrantById: async (id: string) => ({
+			id,
+			benefit_id: BENEFIT_ID,
+			customer_id: CUSTOMER_ID,
+			status: "GRANTED",
+		}),
 		...adapterOverrides,
 	} as unknown as SenlyPluginContext["internalAdapter"];
 
@@ -162,7 +168,12 @@ describe("discord oauthCallback", () => {
 			],
 			findBenefitGrantById: async (id: string) =>
 				id === GRANT_ID
-					? { id: GRANT_ID, benefit_id: BENEFIT_ID, customer_id: CUSTOMER_ID }
+					? {
+							id: GRANT_ID,
+							benefit_id: BENEFIT_ID,
+							customer_id: CUSTOMER_ID,
+							status: "GRANTED",
+						}
 					: null,
 		});
 
@@ -232,7 +243,12 @@ describe("discord oauthCallback", () => {
 			],
 			findBenefitGrantById: async (id: string) =>
 				id === GRANT_ID
-					? { id: GRANT_ID, benefit_id: BENEFIT_ID, customer_id: CUSTOMER_ID }
+					? {
+							id: GRANT_ID,
+							benefit_id: BENEFIT_ID,
+							customer_id: CUSTOMER_ID,
+							status: "GRANTED",
+						}
 					: null,
 		});
 
@@ -267,6 +283,53 @@ describe("discord oauthCallback", () => {
 		});
 	});
 
+	it("does not re-enqueue delivery for a fulfillment whose grant was revoked", async () => {
+		const { client } = makeFakeClient();
+		const { ctx, enqueued, upserts } = buildCtx({
+			findBenefitFulfillmentsByCustomer: async () => [
+				{
+					id: FULFILLMENT_ID,
+					benefit_grant_id: GRANT_ID,
+					provider: "DISCORD",
+					status: "FAILED",
+				},
+			],
+			findBenefitGrantById: async (id: string) => ({
+				id,
+				benefit_id: BENEFIT_ID,
+				customer_id: CUSTOMER_ID,
+				status: "REVOKED",
+			}),
+		});
+
+		const plugin = discord({
+			clientId: "client-123",
+			clientSecret: "secret-abc",
+			botToken: "bot-token",
+			client,
+		});
+		const portalToken = signBenefitPortalToken(CUSTOMER_ID, SECRET);
+		const state = signOAuthState(
+			{
+				portalToken,
+				provider: "DISCORD",
+				nowSeconds: Math.floor(Date.now() / 1000),
+			},
+			SECRET,
+		);
+		const endpointTree = plugin.endpoints?.(ctx);
+		if (!endpointTree) throw new Error("missing Discord endpoints");
+		const res = (await endpointTree.oauthCallback({
+			query: { code: "auth-code", state },
+			context: { options: { version: "2026-08-27" } },
+			asResponse: true,
+		})) as Response;
+
+		expect(res.status).toBe(302);
+		expect(upserts).toHaveLength(1);
+		expect(enqueued.filter((j) => j.name === "deliver")).toHaveLength(0);
+	});
+
 	it("rejects a tampered/forged state with 400 and never upserts", async () => {
 		const { client } = makeFakeClient();
 		const { ctx, upserts } = buildCtx();
@@ -298,6 +361,55 @@ describe("discord deliver job", () => {
 		const jobs = plugin.jobs?.() as any;
 		expect(jobs.deliver.options?.removeOnComplete).toBe(true);
 		expect(jobs.deliver.options?.removeOnFail).toBe(true);
+	});
+
+	it("never adds the guild member when the grant was revoked", async () => {
+		const { client, calls } = makeFakeClient();
+		const sealedAccess = sealSecret("user-access-token", SECRET);
+		const { ctx, updates, events } = buildCtx({
+			findBenefitById: async () =>
+				discordBenefit({ guild_id: "guild-1", role_id: "role-1" }),
+			findBenefitFulfillmentByGrantAndProvider: async () => ({
+				id: FULFILLMENT_ID,
+				benefit_grant_id: GRANT_ID,
+				provider: "DISCORD",
+				status: "PENDING",
+				attempts: 0,
+			}),
+			findBenefitGrantById: async (id: string) => ({
+				id,
+				benefit_id: BENEFIT_ID,
+				customer_id: CUSTOMER_ID,
+				status: "REVOKED",
+			}),
+			findBenefitOauthLink: async () => ({
+				id: "bol_0001",
+				customer_id: CUSTOMER_ID,
+				provider: "DISCORD",
+				external_id: DISCORD_USER_ID,
+				access_token: sealedAccess,
+			}),
+		});
+
+		const plugin = discord({
+			clientId: "c",
+			clientSecret: "s",
+			botToken: "bot-token",
+			client,
+		});
+		await plugin.jobs?.().deliver.handler(
+			{
+				benefitGrantId: GRANT_ID,
+				benefitId: BENEFIT_ID,
+				customerId: CUSTOMER_ID,
+			},
+			ctx,
+		);
+
+		expect(calls.addGuildMember).toHaveLength(0);
+		expect(calls.addGuildMemberRole).toHaveLength(0);
+		expect(updates.find((u) => u.patch.status === "DELIVERED")).toBeUndefined();
+		expect(events).toHaveLength(0);
 	});
 
 	it("adds the guild member + role and marks the fulfillment DELIVERED", async () => {

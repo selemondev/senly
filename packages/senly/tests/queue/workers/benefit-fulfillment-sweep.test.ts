@@ -319,4 +319,100 @@ describe("handleBenefitFulfillmentSweep", () => {
 		expect(result).toEqual({ scanned: 2, redriven: 1, failed: 0, retried: 0 });
 		expect(hookCalls).toHaveLength(1);
 	});
+
+	it("terminal-fails a PENDING fulfillment whose grant was revoked without re-driving it", async () => {
+		const spies = {
+			casCalls: [] as Array<{ id: string; current: string[]; patch: unknown }>,
+			createdEvents: [] as Array<{ type: string; object_id?: string }>,
+		};
+		const hookCalls: unknown[] = [];
+		const adapter = buildInternalAdapter(
+			[makeFulfillment({ attempts: 1 })],
+			spies,
+			{
+				findBenefitGrantById: (async () => ({
+					id: GRANT_ID,
+					benefit_id: BENEFIT_ID,
+					customer_id: CUSTOMER_ID,
+					subscription_id: SUBSCRIPTION_ID,
+					status: "REVOKED",
+				})) as unknown as PaymentContext["internalAdapter"]["findBenefitGrantById"],
+			},
+		);
+		const context = buildContext(adapter, hookCalls);
+
+		const result = await handleBenefitFulfillmentSweep(
+			context,
+			adapter,
+			noopQueues,
+			noopAdapter,
+			API_VERSION,
+		);
+
+		expect(result).toEqual({ scanned: 1, redriven: 0, failed: 0, retried: 0 });
+		expect(spies.casCalls).toEqual([
+			{
+				id: "bfl_0001",
+				current: [BenefitFulfillmentStatus.PENDING],
+				patch: {
+					status: BenefitFulfillmentStatus.FAILED,
+					last_error: "benefit grant is REVOKED",
+					attempts: 10,
+				},
+			},
+		]);
+		expect(hookCalls).toHaveLength(0);
+		expect(spies.createdEvents).toHaveLength(0);
+	});
+
+	it("terminal-fails a stale FAILED fulfillment whose grant was revoked instead of retrying it", async () => {
+		const spies = {
+			casCalls: [] as Array<{ id: string; current: string[]; patch: unknown }>,
+			createdEvents: [] as Array<{ type: string; object_id?: string }>,
+		};
+		const hookCalls: unknown[] = [];
+		const failedRow = makeFulfillment({
+			status: BenefitFulfillmentStatus.FAILED,
+			attempts: 2,
+			last_error: "github api 500",
+		});
+		const adapter = buildInternalAdapter([failedRow], spies, {
+			findStalePendingBenefitFulfillments:
+				(async () => []) as unknown as PaymentContext["internalAdapter"]["findStalePendingBenefitFulfillments"],
+			findStaleRetriableFailedBenefitFulfillments: (async () => [
+				failedRow,
+			]) as unknown as PaymentContext["internalAdapter"]["findStaleRetriableFailedBenefitFulfillments"],
+			findBenefitGrantById: (async () => ({
+				id: GRANT_ID,
+				benefit_id: BENEFIT_ID,
+				customer_id: CUSTOMER_ID,
+				subscription_id: SUBSCRIPTION_ID,
+				status: "REVOKED",
+			})) as unknown as PaymentContext["internalAdapter"]["findBenefitGrantById"],
+		});
+		const context = buildContext(adapter, hookCalls);
+
+		const result = await handleBenefitFulfillmentSweep(
+			context,
+			adapter,
+			noopQueues,
+			noopAdapter,
+			API_VERSION,
+		);
+
+		expect(result).toEqual({ scanned: 1, redriven: 0, failed: 0, retried: 0 });
+		expect(spies.casCalls).toEqual([
+			{
+				id: "bfl_0001",
+				current: [BenefitFulfillmentStatus.FAILED],
+				patch: {
+					status: BenefitFulfillmentStatus.FAILED,
+					last_error: "benefit grant is REVOKED",
+					attempts: 10,
+				},
+			},
+		]);
+		expect(hookCalls).toHaveLength(0);
+		expect(spies.createdEvents).toHaveLength(0);
+	});
 });
