@@ -34,7 +34,6 @@ function ApprovedOrder({
 	);
 }
 
-/** Two stacked texts; the second replaces the first while the request card is hidden. */
 function Swap({
 	from,
 	to,

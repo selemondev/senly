@@ -42,11 +42,6 @@ function subscribePointer(listener: () => void) {
 	return () => query.removeEventListener("change", listener);
 }
 
-/**
- * The API Reference, live, in a window: a cursor lists customers, creates one and streams its events. The
- * screenshot shows until the Reference has loaded, and stays on touch screens, narrow windows and under
- * reduced motion. Hovering or moving focus into the window hands the Reference to the visitor.
- */
 export function ReferenceDemo() {
 	const stageRef = useRef<HTMLDivElement>(null);
 	const frameRef = useRef<HTMLIFrameElement>(null);

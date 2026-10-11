@@ -8,7 +8,6 @@ import { cn } from "./kit/cn";
 
 const HIGHLIGHT: CompareColumnId = "senly";
 
-/* The Senly column is one block of the brand colour, built from its cells. */
 const SURFACE =
 	"border-x border-brand-deep bg-brand-deep font-medium text-white";
 

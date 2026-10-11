@@ -16,7 +16,6 @@ export const SCHEMA_DOCS_URL = "/docs#create-the-tables";
 export const SCHEMA_LEDE =
 	"Schema turns TypeScript table definitions into PostgreSQL and MySQL tables, migrations and row types.";
 
-/** `npm install @senly/schema` and its pnpm, yarn and bun forms, each highlighted. */
 export async function highlightSchemaInstall(): Promise<
 	Record<PackageManager, HighlightedCommand>
 > {
