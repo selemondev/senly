@@ -1,4 +1,3 @@
-// Runs a one-shot command that loads the billing file in argv[2], as the real CLI would.
 import { defineCommand } from "citty";
 
 import { discoverConfig } from "../../src/core/config";

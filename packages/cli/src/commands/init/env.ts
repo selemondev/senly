@@ -25,7 +25,6 @@ export const TUNNEL_KEYS = [
 	"SENLY_TUNNEL_CLOUDFLARE_HOSTNAME",
 ];
 
-/** A local connection string to show as the example for each database. */
 export const databaseUrlPlaceholder = (database: DatabaseId): string =>
 	database === "mysql"
 		? "mysql://root@localhost:3306/app"
@@ -41,13 +40,11 @@ const redisKeys = (redis: RedisId): EnvKey[] =>
 			]
 		: [{ key: "REDIS_URL", value: "redis://localhost:6379" }];
 
-/** Every key the billing file reads, with the value init writes when it's missing. */
 export const envKeys = (input: {
 	answers: EnvAnswers;
 	tunnel: boolean;
 	database: DatabaseId;
 	redis: RedisId;
-	/** Where the dev server runs, so doctor and listen can find the app; null when the app already names its URL. */
 	appUrl: string | null;
 }): EnvKey[] => [
 	{ key: "DATABASE_URL", value: input.answers.databaseUrl ?? "" },
@@ -67,10 +64,6 @@ const format = ({ key, value }: EnvKey): string => {
 	return value.includes('"') ? `${key}='${value}'` : `${key}="${value}"`;
 };
 
-/**
- * Appends the keys that aren't set yet, in `existing` (every env file init reads) or in `before`; values already there
- * are never touched. `empty` lists every key in `keys` that still has no value, added now or already there.
- */
 export interface EnvAppend {
 	content: string;
 	added: string[];

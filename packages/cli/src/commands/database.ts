@@ -4,14 +4,11 @@ import { CliError } from "../core/errors";
 
 export type SqlDialect = "postgres" | "mysql";
 
-/** The billing file's database, reduced to what the CLI needs to read the catalog and run DDL. */
 export interface Database {
 	dialect: SqlDialect;
-	/** Runs one statement on any pooled connection. */
 	query: QueryFn;
 	/** Runs `fn` with every query on one connection, so session settings and `begin`/`commit` apply to all of them. */
 	withConnection<T>(fn: (query: QueryFn) => Promise<T>): Promise<T>;
-	/** Ends the pool or driver. */
 	close(): Promise<void>;
 }
 
@@ -168,10 +165,6 @@ const dialectFromKysely = (kyselyDialect: unknown): SqlDialect | null => {
 	return null;
 };
 
-/**
- * Opens `options.database` from the billing file: a pg Pool, a mysql2 pool (callback or promise), or Kysely as
- * `{ db, type }`, `{ dialect, type }` or a bare dialect. `source` names the billing file in error fixes.
- */
 export const openDatabase = async (
 	database: unknown,
 	source = "your billing file",

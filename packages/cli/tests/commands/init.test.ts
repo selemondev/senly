@@ -73,7 +73,6 @@ const runWith = async (root: CommandDef, argv: string[]): Promise<number> => {
 const run = (...args: string[]): Promise<number> =>
 	runWith(main, ["init", "--cwd", dir, ...args]);
 
-/** Answers like a user pressing Enter on text (its default); confirm records each question and answers `yes(message)`. */
 const answering = (
 	asked: string[],
 	yes: (message: string) => boolean,
