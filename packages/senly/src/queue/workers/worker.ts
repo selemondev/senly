@@ -56,14 +56,12 @@ import {
 	voidSubscriptionInvoicesInTransaction,
 } from "@/core/invoices/void-invoice";
 import {
-	captureTaxPortion,
-	getVatBasis,
-	paymentCapturedPosting,
 	postLedgerGroup,
 	refundSettledPosting,
 	refundTaxPortion,
 } from "@/core/ledger";
 import { isCallbackAmountAcceptable } from "@/core/payments/callback-amount";
+import { postPaymentCapture } from "@/core/payments/capture";
 import {
 	DUNNING_SCAN_LEAD_DAYS,
 	planDunningAction,
@@ -74,7 +72,13 @@ import {
 	quantizeToShillingMinorUnits,
 	shillingsToMinorUnits,
 } from "@/core/payments/money-scale";
+import type { NormalizedTransactionState } from "@/core/payments/provider-registry";
 import { ProviderCapability, paymentRegistry } from "@/core/payments/registry";
+import { sweepIntent } from "@/core/payments/status-sweeper";
+import {
+	resolveReversalTransactionId,
+	stkReceiptNumber,
+} from "@/core/payments/stk-receipt";
 import { dispatchPluginLifecycleHook } from "@/core/plugins/runtime";
 import {
 	getCallbackTokenSecret,
@@ -136,6 +140,7 @@ import {
 	enqueueInvoiceAutoCharge,
 	enqueueInvoiceFinalize,
 	enqueuePaymentCallback,
+	enqueueRefundInitiation,
 	enqueueSubscriptionDunning,
 	enqueueSubscriptionResume,
 	scheduleNextDunningAttempt,
@@ -145,6 +150,10 @@ import {
 
 // STK query only bridges the wait for the callback, so keep the window tight.
 const STK_STATUS_RETRY_DELAYS_MS = [30_000, 60_000, 120_000] as const;
+
+const STK_RECEIPT_RETRY_DELAY_MS = 15 * 60_000;
+// Pull Transactions only reaches 48 hours back, so a receipt not recorded by then never will be.
+const STK_RECEIPT_LOOKUP_WINDOW_SECONDS = 48 * 60 * 60;
 
 const TERMINAL_DARAJA_QUERY_RESULT_CODES = new Set([
 	"1",
@@ -196,6 +205,7 @@ export const enqueueProviderPaymentResult = async (
 		provider_transaction_id: string;
 		result_code: number;
 		result_description: string;
+		amount: number;
 		raw_callback: Record<string, unknown>;
 	},
 ) => {
@@ -482,63 +492,6 @@ export const handlePaymentInitiation = async (
 	}
 };
 
-const resolveCaptureTaxPortion = async (
-	paymentIntent: { id: string; amount: number; invoice_id?: string | null },
-	internalAdapter: InternalAdapter,
-	context: PaymentContext,
-): Promise<number> => {
-	if (getVatBasis(context.options) !== "cash") {
-		return 0;
-	}
-	if (!paymentIntent.invoice_id) {
-		const checkoutSession =
-			await internalAdapter.findCheckoutSessionByPaymentIntentId(
-				paymentIntent.id,
-			);
-		const agentOrder = checkoutSession
-			? await internalAdapter.findAgentOrderByCheckoutSessionId(
-					stripPrefix(checkoutSession.id),
-				)
-			: null;
-		if (
-			agentOrder &&
-			stripPrefix(agentOrder.payment_intent_id ?? "") ===
-				stripPrefix(paymentIntent.id)
-		) {
-			return captureTaxPortion({
-				gross: paymentIntent.amount,
-				invoiceTotal: agentOrder.total_amount,
-				invoiceTax: agentOrder.line_items.reduce(
-					(sum, lineItem) => sum + lineItem.tax_amount,
-					0,
-				),
-			});
-		}
-		context.logger.warn(
-			"Payment capture has no linked invoice; posting full gross to REVENUE — flag for review",
-			{ payment: { paymentIntentId: paymentIntent.id } },
-		);
-		return 0;
-	}
-	const invoice = await internalAdapter.findInvoiceById(
-		paymentIntent.invoice_id,
-	);
-	if (!invoice) {
-		context.logger.warn(
-			"Payment capture references a missing invoice; posting full gross to REVENUE — flag for review",
-			{
-				payment: { paymentIntentId: paymentIntent.id },
-				invoice: { invoiceId: paymentIntent.invoice_id },
-			},
-		);
-		return 0;
-	}
-	return captureTaxPortion({
-		gross: paymentIntent.amount,
-		invoiceTotal: invoice.total,
-		invoiceTax: invoice.tax,
-	});
-};
 
 const sumForAccount = (
 	sums: ReadonlyArray<{ key: string | number; sum: number }>,
@@ -635,12 +588,6 @@ export const handlePaymentCallbackDurable = async (
 	}
 
 	if (success) {
-		// Invoice tax is immutable once payable, so this read is race-safe.
-		const captureTax = await resolveCaptureTaxPortion(
-			paymentIntent,
-			internalAdapter,
-			context,
-		);
 		const paymentIntentSucceeded = await (async () => {
 			try {
 				return await atomicStateChange(adapter, internalAdapter, {
@@ -690,19 +637,12 @@ export const handlePaymentCallbackDurable = async (
 								},
 							);
 						} else {
-							// Same transaction as the SUCCEEDED CAS. M-PESA settles whole shillings, so book the
-							// ceil'd amount and credit the over-collection to the customer.
-							const collected = quantizeToShillingMinorUnits(
-								paymentIntent.amount,
-							);
-							await postLedgerGroup(
+							await postPaymentCapture(
 								adapter,
-								paymentCapturedPosting({
-									amount: paymentIntent.amount,
-									tax: captureTax,
-									settlementExcess: collected - paymentIntent.amount,
-									sourceId: data.payment_intent_id,
-								}),
+								internalAdapter,
+								context,
+								paymentIntent,
+								data.payment_intent_id,
 							);
 							invoicePayment = await applySucceededPaymentToInvoice(
 								internalAdapter,
@@ -786,6 +726,22 @@ export const handlePaymentCallbackDurable = async (
 			);
 			if (currentPaymentIntent?.status !== PaymentIntentStatus.SUCCEEDED) {
 				return;
+			}
+			if (
+				data.provider_receipt_number &&
+				!stkReceiptNumber(currentPaymentIntent) &&
+				currentPaymentIntent.provider_transaction_id ===
+					data.provider_transaction_id
+			) {
+				await internalAdapter.updatePaymentIntent(data.payment_intent_id, {
+					provider_metadata: {
+						...(currentPaymentIntent.provider_metadata as Record<
+							string,
+							unknown
+						>),
+						provider_receipt_number: data.provider_receipt_number,
+					},
+				});
 			}
 			await resumeAutomaticRefund(
 				context,
@@ -1448,6 +1404,7 @@ const handlePaymentStatusCheckDurable = async (
 				provider_transaction_id: data.provider_transaction_id,
 				result_code: 0,
 				result_description: queryResult.ResultDesc,
+				amount: quantizeToShillingMinorUnits(paymentIntent.amount),
 				raw_callback: queryResult as unknown as Record<string, unknown>,
 			});
 			return;
@@ -1461,6 +1418,7 @@ const handlePaymentStatusCheckDurable = async (
 				provider_transaction_id: data.provider_transaction_id,
 				result_code: Number.isNaN(Number(resultCode)) ? -1 : Number(resultCode),
 				result_description: queryResult.ResultDesc,
+				amount: quantizeToShillingMinorUnits(paymentIntent.amount),
 				raw_callback: queryResult as unknown as Record<string, unknown>,
 			});
 			return;
@@ -1532,6 +1490,75 @@ export const handlePaymentStatusCheck = async (
 				darajaClient,
 			),
 	);
+
+export const handlePaymentStatusPoll = async (
+	internalAdapter: InternalAdapter,
+	queues: InternalQueues,
+	options: {
+		staleBefore: Date;
+		limit: number;
+		onError: (paymentIntentId: string, error: Error) => void;
+	},
+) => {
+	const candidates = await internalAdapter.findStalePaymentIntents(
+		options.staleBefore,
+		options.limit,
+	);
+
+	let polled = 0;
+	let errored = 0;
+	for (const intent of candidates) {
+		if (!paymentRegistry.has(intent.provider)) continue;
+		const enqueueResult = (
+			state: NormalizedTransactionState,
+			resultCode: number,
+			description: string,
+		) =>
+			enqueueProviderPaymentResult(queues, {
+				provider: intent.provider,
+				provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
+				payment_intent_id: intent.id,
+				provider_transaction_id:
+					state.providerReference ?? intent.provider_transaction_id ?? "",
+				result_code: resultCode,
+				result_description: description,
+				amount: quantizeToShillingMinorUnits(intent.amount),
+				raw_callback: state.raw as Record<string, unknown>,
+			});
+		try {
+			const outcome = await sweepIntent(intent, {
+				provider: paymentRegistry.resolve(intent.provider),
+				onConfirmed: ({ state }) =>
+					enqueueResult(
+						state,
+						0,
+						"Recovered via provider status query (status_poll sweep).",
+					),
+				onFailed: ({ state }) => {
+					const raw = state.raw;
+					const resultCode =
+						raw && typeof raw === "object" && "ResultCode" in raw
+							? Number(raw.ResultCode)
+							: Number.NaN;
+					return enqueueResult(
+						state,
+						Number.isInteger(resultCode) && resultCode !== 0 ? resultCode : -1,
+						"Failed per provider status query (status_poll sweep).",
+					);
+				},
+			});
+			if (outcome.polled) polled++;
+		} catch (error) {
+			errored++;
+			options.onError(
+				intent.id,
+				error instanceof Error ? error : new Error(String(error)),
+			);
+		}
+	}
+
+	return { candidates: candidates.length, polled, errored };
+};
 
 const emitRefundLifecycle = async (
 	context: PaymentContext,
@@ -1714,9 +1741,7 @@ export const handleRefundInitiation = async (
 	const paymentIntent = await internalAdapter.findPaymentIntentById(
 		refund.payment_intent_id,
 	);
-	const providerTransactionId = paymentIntent?.provider_transaction_id ?? null;
-
-	if (!paymentIntent || !providerTransactionId) {
+	if (!paymentIntent?.provider_transaction_id) {
 		await markRefundInitiationFailed(
 			context,
 			internalAdapter,
@@ -1754,6 +1779,53 @@ export const handleRefundInitiation = async (
 		return;
 	}
 
+	const providerTransactionId = await resolveReversalTransactionId(
+		internalAdapter,
+		adapter,
+		paymentIntent,
+	);
+	if (!providerTransactionId) {
+		const receiptDeadline =
+			(paymentIntent.completed_at ?? paymentIntent.created_at) +
+			STK_RECEIPT_LOOKUP_WINDOW_SECONDS;
+		if (getCurrentUnixTimestamp() >= receiptDeadline) {
+			await markRefundInitiationFailed(
+				context,
+				internalAdapter,
+				adapter,
+				apiVersion,
+				refund,
+				"The M-PESA receipt for this payment was not found within 48 hours, so it cannot be reversed automatically.",
+			);
+			return;
+		}
+		if (!context.internalQueues) {
+			throw new Error(
+				`Payment queues are not configured; refund ${refund.id} cannot wait for its M-PESA receipt`,
+			);
+		}
+		const refundMetadata = refund.provider_metadata as Record<
+			string,
+			unknown
+		> | null;
+		const lookupAttempt =
+			(typeof refundMetadata?.receipt_lookup_attempts === "number"
+				? refundMetadata.receipt_lookup_attempts
+				: 0) + 1;
+		await internalAdapter.updateRefund(refund.id, {
+			provider_metadata: {
+				...refundMetadata,
+				awaiting_receipt: true,
+				receipt_lookup_attempts: lookupAttempt,
+			},
+		});
+		await enqueueRefundInitiation(context.internalQueues, data, {
+			delay: STK_RECEIPT_RETRY_DELAY_MS,
+			jobId: `refund-init-${refund.id}:receipt:${lookupAttempt}`,
+		});
+		return;
+	}
+
 	try {
 		const provider = paymentRegistry.assertSupports(
 			refund.provider,
@@ -1788,6 +1860,7 @@ export const handleRefundInitiation = async (
 				: {}),
 			provider_metadata: {
 				...(refund.provider_metadata as Record<string, unknown>),
+				awaiting_receipt: undefined,
 				originator_conversation_id: ack.originatorConversationId,
 				conversation_id: ack.conversationId,
 				reversal_ack: ack.raw,
