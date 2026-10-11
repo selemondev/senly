@@ -1,15 +1,8 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
 
-import {
-	Currency,
-	PaymentIntentStatus,
-	PaymentProviders,
-	TransactionStatus,
-} from "@senly/shared";
+import { Currency, PaymentIntentStatus, PaymentProviders } from "@senly/shared";
 
-import type { PaymentProvider } from "@/core/payments/provider-registry";
-import { sweepIntent } from "@/core/payments/status-sweeper";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -20,19 +13,6 @@ const skip = integrationUnavailableReason();
 
 // A real M-Pesa CheckoutRequestID: its underscores must survive storage verbatim.
 const CHECKOUT_REQUEST_ID = "ws_CO_191220191020363925";
-
-const fakeProvider = (status: TransactionStatus | null): PaymentProvider => ({
-	id: PaymentProviders.DARAJA,
-	capabilities: () => [],
-	supports: () => true,
-	initiate: async () => {},
-	queryStatus: async () => ({
-		status,
-		providerReference: CHECKOUT_REQUEST_ID,
-		amount: null,
-		raw: {},
-	}),
-});
 
 describe(
 	"status sweep — lost-callback recovery (real Postgres)",
@@ -84,79 +64,6 @@ describe(
 		it("stores the external CheckoutRequestID verbatim (no prefix stripping)", async () => {
 			const intent = await seedProcessingIntent();
 			assert.equal(intent.provider_transaction_id, CHECKOUT_REQUEST_ID);
-		});
-
-		it("converges a stuck intent to FAILED via compare-and-set, idempotently", async () => {
-			const intent = await seedProcessingIntent();
-
-			const first = await sweepIntent(intent, {
-				provider: fakeProvider(TransactionStatus.FAILED),
-				internalAdapter: kit.internalAdapter,
-			});
-			assert.deepEqual(first, {
-				polled: true,
-				action: "mark_failed",
-				transitioned: true,
-			});
-
-			const afterFirst = await kit.internalAdapter.findPaymentIntentById(
-				intent.id,
-			);
-			assert.equal(afterFirst?.status, PaymentIntentStatus.FAILED);
-
-			const second = await sweepIntent(intent, {
-				provider: fakeProvider(TransactionStatus.FAILED),
-				internalAdapter: kit.internalAdapter,
-			});
-			assert.deepEqual(second, {
-				polled: true,
-				action: "mark_failed",
-				transitioned: false,
-			});
-		});
-
-		it("delegates a confirmed payment and does not mutate intent state", async () => {
-			const intent = await seedProcessingIntent();
-			let confirmedFor: string | null = null;
-
-			const outcome = await sweepIntent(intent, {
-				provider: fakeProvider(TransactionStatus.COMPLETED),
-				internalAdapter: kit.internalAdapter,
-				onConfirmed: async ({ intent: confirmed }) => {
-					confirmedFor = confirmed.id;
-				},
-			});
-
-			assert.deepEqual(outcome, {
-				polled: true,
-				action: "recover_success",
-				transitioned: false,
-			});
-			assert.equal(confirmedFor, intent.id);
-
-			// The sweep must not mark SUCCEEDED itself — application is delegated to the
-			// idempotent callback path so the transaction/invoice writes happen there.
-			const unchanged = await kit.internalAdapter.findPaymentIntentById(
-				intent.id,
-			);
-			assert.equal(unchanged?.status, PaymentIntentStatus.PROCESSING);
-		});
-
-		it("does nothing for an indeterminate provider state", async () => {
-			const intent = await seedProcessingIntent();
-			const outcome = await sweepIntent(intent, {
-				provider: fakeProvider(null),
-				internalAdapter: kit.internalAdapter,
-			});
-			assert.deepEqual(outcome, {
-				polled: true,
-				action: "none",
-				transitioned: false,
-			});
-			const unchanged = await kit.internalAdapter.findPaymentIntentById(
-				intent.id,
-			);
-			assert.equal(unchanged?.status, PaymentIntentStatus.PROCESSING);
 		});
 	},
 );

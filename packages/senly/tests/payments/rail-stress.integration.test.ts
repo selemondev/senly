@@ -1,0 +1,1174 @@
+import {
+	CollectionMethod,
+	Currency,
+	EventsEnum,
+	InvoiceStatus,
+	PaymentIntentStatus,
+	PaymentProviders,
+	RefundStatus,
+} from "@senly/shared";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	test,
+	vi,
+} from "vitest";
+
+import {
+	confirmMatchedDarajaC2BPayment,
+	recoverPulledC2BTransaction,
+} from "@/core/api/routes/providers/daraja-c2b";
+import { stripPrefix } from "@/core/db/utils";
+import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
+import { quantizeToShillingMinorUnits } from "@/core/payments/money-scale";
+import { paymentRegistry } from "@/core/payments/registry";
+import {
+	stkAccountReference,
+	stkReceiptNumber,
+} from "@/core/payments/stk-receipt";
+import {
+	buildC2BConfirmationFromPull,
+	processC2BConfirmation,
+	processStkCallback,
+} from "@/core/providers/daraja/process";
+import { createQueues } from "@/core/queue/queues/queue.config";
+import {
+	handlePaymentCallbackDurable,
+	handlePaymentStatusCheck,
+	handlePaymentStatusPoll,
+	handleRefundInitiation,
+} from "@/core/queue/workers/worker";
+import type { PaymentContext } from "@/core/types/context";
+import type {
+	InternalQueues,
+	PaymentCallbackJobData,
+} from "@/core/types/queues.interface";
+import { DEFAULT_VERSION } from "@/core/utils/version";
+import type { TestDatabase } from "@/test-support/pg-harness";
+import {
+	createTestDatabase,
+	integrationUnavailableReason,
+} from "@/test-support/pg-harness";
+import type { TestRedis } from "@/test-support/redis-harness";
+import { createTestRedis } from "@/test-support/redis-harness";
+
+const skip = integrationUnavailableReason();
+
+const mulberry32 = (seed: number) => () => {
+	seed |= 0;
+	seed = (seed + 0x6d2b79f5) | 0;
+	let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+	t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+	return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+
+const breakers = {
+	darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
+} as never;
+
+describe.skipIf(skip !== null)(
+	"Daraja rail under duplicates, reordering and concurrency (real PostgreSQL + Redis)",
+	() => {
+		let kit: TestDatabase;
+		let redis: TestRedis;
+		let queues: InternalQueues;
+		let context: PaymentContext;
+
+		beforeAll(async () => {
+			kit = await createTestDatabase();
+			redis = await createTestRedis();
+			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600000");
+			queues = createQueues({
+				connection: redis.connection,
+				prefix: `test-rail-stress-${Math.trunc(process.hrtime()[1]).toString(36)}`,
+			});
+			context = {
+				options: { version: DEFAULT_VERSION },
+				version: DEFAULT_VERSION,
+				appName: "test",
+				baseURL: "https://merchant.example.com",
+				tunnelURL: "",
+				adapter: kit.adapter,
+				internalAdapter: kit.internalAdapter,
+				internalQueues: queues,
+				runtimeEvents: { emit: <T>(value: T) => value },
+				plugins: [],
+				pluginEvents: {},
+				requestId: "req_rail_stress",
+				logger: {
+					debug: () => {},
+					info: () => {},
+					warn: () => {},
+					error: () => {},
+				},
+			} as unknown as PaymentContext;
+		}, 120_000);
+
+		afterAll(async () => {
+			vi.unstubAllEnvs();
+			await Promise.allSettled(
+				Object.values(queues ?? {}).map((queue) => queue.close()),
+			);
+			await redis?.teardown();
+			await kit?.teardown();
+		});
+
+		beforeEach(async () => {
+			await kit.reset();
+			await Promise.all(
+				Object.values(queues).map((queue) => queue.obliterate({ force: true })),
+			);
+		});
+
+		afterEach(() => {
+			vi.restoreAllMocks();
+		});
+
+		let seq = 0;
+		const seedCustomer = async () => {
+			seq += 1;
+			return kit.internalAdapter.createCustomer({
+				email: `rail-${Date.now()}-${seq}@example.com`,
+				first_name: "Wanjiru",
+				phone_number: `+2547${String(seq).padStart(8, "0")}`,
+			});
+		};
+
+		const seedOpenInvoice = async (customerId: string, total: number) => {
+			const invoice = await kit.internalAdapter.createInvoice({
+				customer_id: customerId,
+				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+			});
+			await kit.pool.query(
+				`update invoices
+				   set status = 'OPEN', subtotal = $1, total = $1, amount_due = $1,
+				       finalized_at = now(), updated_at = now()
+				 where id = $2`,
+				[total, stripPrefix(invoice.id)],
+			);
+			const { rows } = await kit.pool.query<{ number: string }>(
+				"select number from invoices where id = $1",
+				[stripPrefix(invoice.id)],
+			);
+			return { id: stripPrefix(invoice.id), number: rows[0]!.number };
+		};
+
+		const seedStkIntent = async (
+			customer: { id: string; phone_number?: string | null },
+			invoiceId: string,
+			amount: number,
+		) => {
+			const intent = await kit.internalAdapter.createPaymentIntent({
+				amount,
+				currency: Currency.KES,
+				phone_number: customer.phone_number ?? "+254700000000",
+				customer_id: customer.id,
+				provider: PaymentProviders.DARAJA,
+				invoice_id: invoiceId,
+			});
+			const id = stripPrefix(intent.id);
+			await kit.pool.query(
+				"update payment_intents set status = 'PROCESSING', provider_transaction_id = $2 where id = $1",
+				[id, `ws_CO_${id}`],
+			);
+			await kit.pool.query(
+				"update invoices set payment_intent_id = $2 where id = $1",
+				[invoiceId, id],
+			);
+			return { id, checkoutRequestId: `ws_CO_${id}` };
+		};
+
+		const stkBody = (
+			checkoutRequestId: string,
+			resultCode: number,
+			amountMinor: number,
+			receipt: string,
+		) => ({
+			Body: {
+				stkCallback: {
+					MerchantRequestID: `mr_${checkoutRequestId}`,
+					CheckoutRequestID: checkoutRequestId,
+					ResultCode: resultCode,
+					ResultDesc: resultCode === 0 ? "Success" : "Request cancelled",
+					...(resultCode === 0 && {
+						CallbackMetadata: {
+							Item: [
+								{ Name: "Amount", Value: amountMinor / 100 },
+								{ Name: "MpesaReceiptNumber", Value: receipt },
+								{ Name: "TransactionDate", Value: 20261011120000 },
+								{ Name: "PhoneNumber", Value: 254700000001 },
+							],
+						},
+					}),
+				},
+			},
+		});
+
+		const runCallbackJob = (data: PaymentCallbackJobData) =>
+			handlePaymentCallbackDurable(
+				data,
+				context,
+				kit.internalAdapter,
+				kit.adapter,
+				DEFAULT_VERSION,
+			);
+
+		const pendingCallbacks = async () => {
+			const callbacks: {
+				job: { remove: () => Promise<void> };
+				data: PaymentCallbackJobData;
+			}[] = [];
+			for (const job of await queues.payment.getJobs([
+				"waiting",
+				"delayed",
+				"prioritized",
+			])) {
+				if (job?.data.type === "callback") {
+					callbacks.push({ job, data: job.data.data });
+				}
+			}
+			return callbacks;
+		};
+
+		const drainCallbacks = async () => {
+			let ran = 0;
+			for (;;) {
+				const callbacks = await pendingCallbacks();
+				if (callbacks.length === 0) return ran;
+				for (const { job, data } of callbacks) {
+					await job.remove();
+					await runCallbackJob(data);
+					ran++;
+				}
+			}
+		};
+
+		const deliverStk = async (body: unknown) => {
+			await processStkCallback(context, body);
+			return drainCallbacks();
+		};
+
+		const c2bConfirm = async (args: {
+			transId: string;
+			billRef: string;
+			amountMinor: number;
+			msisdn: string;
+		}) => {
+			const body = buildC2BConfirmationFromPull({
+				transaction_id: args.transId,
+				trx_date: "2026-10-11 12:00:00",
+				transaction_at: Date.UTC(2026, 9, 11, 9, 0, 0),
+				msisdn: args.msisdn,
+				transaction_type: "Pay Bill",
+				bill_ref_number: args.billRef,
+				amount: args.amountMinor,
+			});
+			const result = await processC2BConfirmation(context, body);
+			if (result.matched && result.invoice_id) {
+				await confirmMatchedDarajaC2BPayment(
+					{ context, body } as never,
+					result,
+					result.callback.normalized_msisdn ?? result.callback.msisdn,
+				);
+			} else if (!result.duplicate) {
+				await recoverPulledC2BTransaction({ context } as never, {
+					transaction_id: args.transId,
+					trx_date: "2026-10-11 12:00:00",
+					transaction_at: Date.UTC(2026, 9, 11, 9, 0, 0),
+					msisdn: args.msisdn,
+					transaction_type: "Pay Bill",
+					bill_ref_number: args.billRef,
+					amount: args.amountMinor,
+				});
+			}
+			return result;
+		};
+
+		const invoiceRow = async (invoiceId: string) => {
+			const { rows } = await kit.pool.query<{
+				status: string;
+				amount_paid: number;
+				payment_intent_id: string | null;
+			}>(
+				"select status, amount_paid, payment_intent_id from invoices where id = $1",
+				[invoiceId],
+			);
+			return rows[0]!;
+		};
+
+		const intentRow = async (intentId: string) => {
+			const { rows } = await kit.pool.query<{
+				status: string;
+				provider_transaction_id: string | null;
+			}>(
+				"select status, provider_transaction_id from payment_intents where id = $1",
+				[intentId],
+			);
+			return rows[0]!;
+		};
+
+		const capturedMinor = async () => {
+			const { rows } = await kit.pool.query<{ total: string | null }>(
+				`select sum(amount)::text as total from ledger_entries
+				  where source_type = 'payment_intent' and account = 'MPESA_CLEARING' and direction = 'DEBIT'`,
+			);
+			return Number(rows[0]?.total ?? 0);
+		};
+
+		const captureGroupsPerIntent = async () => {
+			const { rows } = await kit.pool.query<{ source_id: string; n: number }>(
+				`select source_id, count(distinct entry_group_id)::int as n from ledger_entries
+				  where source_type = 'payment_intent' group by source_id`,
+			);
+			return new Map(rows.map((row) => [row.source_id, row.n]));
+		};
+
+		const refundsFor = async (intentId: string) => {
+			const { rows } = await kit.pool.query<{
+				amount: number;
+				status: string;
+			}>("select amount, status from refunds where payment_intent_id = $1", [
+				intentId,
+			]);
+			return rows;
+		};
+
+		const settleByStatusQuery = async (stk: {
+			id: string;
+			checkoutRequestId: string;
+		}) => {
+			await handlePaymentStatusCheck(
+				{
+					payment_intent_id: stk.id,
+					provider: PaymentProviders.DARAJA,
+					provider_account_id: "600000",
+					provider_transaction_id: stk.checkoutRequestId,
+					attempt: 1,
+					max_attempts: 3,
+				},
+				context,
+				kit.internalAdapter,
+				queues,
+				breakers,
+				{
+					stkQuery: async () => ({
+						ResponseCode: "0",
+						ResponseDescription: "accepted",
+						MerchantRequestID: "mr",
+						CheckoutRequestID: stk.checkoutRequestId,
+						ResultCode: "0",
+						ResultDesc: "The service request is processed successfully.",
+					}),
+				} as never,
+			);
+			await drainCallbacks();
+			const intent = await kit.internalAdapter.findPaymentIntentById(stk.id);
+			expect(intent?.status).toBe(PaymentIntentStatus.SUCCEEDED);
+			return intent!;
+		};
+
+		const recordPulled = (args: {
+			transId: string;
+			billRef: string;
+			amountMinor: number;
+			msisdn: string;
+			atMs?: number;
+		}) =>
+			recoverPulledC2BTransaction({ context } as never, {
+				transaction_id: args.transId,
+				trx_date: "",
+				transaction_at: args.atMs ?? Date.now(),
+				msisdn: args.msisdn,
+				transaction_type: "Pay Bill Online",
+				bill_ref_number: args.billRef,
+				amount: args.amountMinor,
+			});
+
+		const startRefund = async (
+			intentId: string,
+			customerId: string,
+			amount: number,
+		) => {
+			const refund = await kit.internalAdapter.createRefund({
+				payment_intent_id: intentId,
+				customer_id: customerId,
+				amount,
+				currency: Currency.KES,
+				provider: PaymentProviders.DARAJA,
+			});
+			await kit.internalAdapter.updateRefundStatusIfCurrent(
+				refund.id,
+				[RefundStatus.PENDING],
+				{ status: RefundStatus.PROCESSING },
+			);
+			return refund.id;
+		};
+
+		const stubReverse = () => {
+			const reverse = vi.fn(
+				async (input: { providerTransactionId: string }) => ({
+					accepted: true,
+					originatorConversationId: `oc_${input.providerTransactionId}`,
+					conversationId: "c_1",
+					raw: {},
+				}),
+			);
+			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
+				reverse,
+			} as never);
+			return reverse;
+		};
+
+		const initiateRefund = (refundId: string) =>
+			handleRefundInitiation(
+				{
+					refund_id: refundId,
+					provider: PaymentProviders.DARAJA,
+					provider_account_id: "600000",
+				},
+				context,
+				kit.internalAdapter,
+				kit.adapter,
+				DEFAULT_VERSION,
+				breakers,
+			);
+
+		const refundRow = async (refundId: string) => {
+			const { rows } = await kit.pool.query<{
+				status: string;
+				failure_reason: string | null;
+				provider_reference: string | null;
+				provider_metadata: Record<string, unknown> | null;
+			}>(
+				"select status, failure_reason, provider_reference, provider_metadata from refunds where id = $1",
+				[stripPrefix(refundId)],
+			);
+			return rows[0]!;
+		};
+
+		const receiptHolder = async (transId: string) => {
+			const { rows } = await kit.pool.query<{
+				payment_intent_id: string | null;
+			}>(
+				"select payment_intent_id from payment_receipts where provider_transaction_id = $1",
+				[transId],
+			);
+			return rows[0]?.payment_intent_id;
+		};
+
+		test("an STK success confirmed only by the status query settles the payment", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedOpenInvoice(customer.id, 10_050);
+			const stk = await seedStkIntent(customer, invoice.id, 10_050);
+
+			await handlePaymentStatusCheck(
+				{
+					payment_intent_id: stk.id,
+					provider: PaymentProviders.DARAJA,
+					provider_account_id: "600000",
+					provider_transaction_id: stk.checkoutRequestId,
+					attempt: 1,
+					max_attempts: 3,
+				},
+				context,
+				kit.internalAdapter,
+				queues,
+				breakers,
+				{
+					stkQuery: async () => ({
+						ResponseCode: "0",
+						ResponseDescription: "The service request has been accepted",
+						MerchantRequestID: "mr",
+						CheckoutRequestID: stk.checkoutRequestId,
+						ResultCode: "0",
+						ResultDesc: "The service request is processed successfully.",
+					}),
+				} as never,
+			);
+			expect(await drainCallbacks()).toBe(1);
+
+			expect((await intentRow(stk.id)).status).toBe("SUCCEEDED");
+			expect(await invoiceRow(invoice.id)).toMatchObject({
+				status: InvoiceStatus.PAID,
+				amount_paid: 10_050,
+			});
+			expect(await capturedMinor()).toBe(10_100);
+		});
+
+		test("the status poll sweep settles a lost STK success and reports a failure like a callback", async () => {
+			const customer = await seedCustomer();
+			const paid = await seedOpenInvoice(customer.id, 5_000);
+			const paidStk = await seedStkIntent(customer, paid.id, 5_000);
+			const failed = await seedOpenInvoice(customer.id, 7_000);
+			const failedStk = await seedStkIntent(customer, failed.id, 7_000);
+			await kit.pool.query(
+				"update payment_intents set updated_at = now() - interval '1 hour'",
+			);
+			vi.spyOn(paymentRegistry, "resolve").mockReturnValue({
+				queryStatus: async ({
+					providerTransactionId,
+				}: {
+					providerTransactionId: string;
+				}) => {
+					const ok = providerTransactionId === paidStk.checkoutRequestId;
+					return {
+						status: ok ? "COMPLETED" : "FAILED",
+						providerReference: providerTransactionId,
+						amount: null,
+						raw: {
+							ResponseCode: "0",
+							CheckoutRequestID: providerTransactionId,
+							ResultCode: ok ? "0" : "1032",
+							ResultDesc: ok ? "Success" : "Request cancelled by user",
+						},
+					};
+				},
+			} as never);
+
+			const summary = await handlePaymentStatusPoll(
+				kit.internalAdapter,
+				queues,
+				{ staleBefore: new Date(), limit: 100, onError: () => {} },
+			);
+			expect(summary).toMatchObject({ candidates: 2, polled: 2, errored: 0 });
+			expect(await drainCallbacks()).toBe(2);
+
+			expect((await intentRow(paidStk.id)).status).toBe("SUCCEEDED");
+			expect((await invoiceRow(paid.id)).status).toBe(InvoiceStatus.PAID);
+			expect((await intentRow(failedStk.id)).status).toBe("FAILED");
+			const events = await kit.pool.query<{ type: string }>(
+				"select type from events where object_id in ($1, $2)",
+				[failedStk.id, failed.id],
+			);
+			expect(events.rows.map((row) => row.type)).toEqual(
+				expect.arrayContaining([
+					EventsEnum.PAYMENT_INTENT_FAILED,
+					EventsEnum.INVOICE_PAYMENT_FAILED,
+				]),
+			);
+		});
+
+		test("a paybill payment is booked in the ledger like an STK capture", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedOpenInvoice(customer.id, 10_050);
+
+			await c2bConfirm({
+				transId: "QKC2B00001",
+				billRef: invoice.number,
+				amountMinor: 10_100,
+				msisdn: "254711111111",
+			});
+
+			const row = await invoiceRow(invoice.id);
+			expect(row).toMatchObject({
+				status: InvoiceStatus.PAID,
+				amount_paid: 10_050,
+			});
+			expect(await capturedMinor()).toBe(10_100);
+			expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
+			const receipt = await kit.pool.query<{
+				matched_invoice_id: string;
+				payment_intent_id: string;
+				transaction_record_id: string;
+			}>(
+				"select matched_invoice_id, payment_intent_id, transaction_record_id from payment_receipts",
+			);
+			expect(receipt.rows).toHaveLength(1);
+			const links = receipt.rows[0]!;
+			expect(links.matched_invoice_id).toBe(invoice.id);
+			expect(await intentRow(links.payment_intent_id)).toEqual({
+				status: "SUCCEEDED",
+				provider_transaction_id: "QKC2B00001",
+			});
+			const transaction = await kit.pool.query<{ provider_reference: string }>(
+				"select provider_reference from transactions where id = $1",
+				[links.transaction_record_id],
+			);
+			expect(transaction.rows[0]?.provider_reference).toBe("QKC2B00001");
+			const events = await kit.pool.query<{ type: string }>(
+				"select type from events",
+			);
+			expect(events.rows.map((row) => row.type)).toEqual(
+				expect.arrayContaining([
+					EventsEnum.PAYMENT_INTENT_CREATED,
+					EventsEnum.PAYMENT_INTENT_UPDATED,
+					EventsEnum.TRANSACTION_CREATED,
+					EventsEnum.INVOICE_PAID,
+				]),
+			);
+		});
+
+		test("a paybill payment that arrived before its invoice opened settles once on redelivery", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedOpenInvoice(customer.id, 4_000);
+			await kit.pool.query(
+				"update invoices set status = 'DRAFT' where id = $1",
+				[invoice.id],
+			);
+			const payment = {
+				transId: "QKEARLY001",
+				billRef: invoice.number,
+				amountMinor: 4_000,
+				msisdn: "254722222222",
+			};
+
+			await c2bConfirm(payment);
+			expect(await capturedMinor()).toBe(0);
+
+			await kit.pool.query(
+				"update invoices set status = 'OPEN' where id = $1",
+				[invoice.id],
+			);
+			await c2bConfirm(payment);
+			await c2bConfirm(payment);
+
+			expect(await invoiceRow(invoice.id)).toMatchObject({
+				status: InvoiceStatus.PAID,
+				amount_paid: 4_000,
+			});
+			const receipts = await kit.pool.query<{ matched_invoice_id: string }>(
+				"select matched_invoice_id from payment_receipts",
+			);
+			expect(receipts.rows).toEqual([{ matched_invoice_id: invoice.id }]);
+			expect(await capturedMinor()).toBe(4_000);
+		});
+
+		test("a paybill payment while an STK prompt is open keeps both captures: one pays, one is refunded", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedOpenInvoice(customer.id, 20_000);
+			const stk = await seedStkIntent(customer, invoice.id, 20_000);
+
+			await c2bConfirm({
+				transId: "QKC2B00002",
+				billRef: invoice.number,
+				amountMinor: 20_000,
+				msisdn: "254711111112",
+			});
+			expect((await intentRow(stk.id)).provider_transaction_id).toBe(
+				stk.checkoutRequestId,
+			);
+
+			await deliverStk(stkBody(stk.checkoutRequestId, 0, 20_000, "QKSTK00002"));
+
+			expect((await intentRow(stk.id)).status).toBe("SUCCEEDED");
+			expect(await invoiceRow(invoice.id)).toMatchObject({
+				status: InvoiceStatus.PAID,
+				amount_paid: 20_000,
+			});
+			expect(await refundsFor(stk.id)).toEqual([
+				{ amount: 20_000, status: RefundStatus.PROCESSING },
+			]);
+			expect(await capturedMinor()).toBe(40_000);
+		});
+
+		test("a paybill payment from another phone while an STK prompt is open is still recorded", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedOpenInvoice(customer.id, 15_000);
+			const stk = await seedStkIntent(customer, invoice.id, 15_000);
+
+			await c2bConfirm({
+				transId: "QKC2B00003",
+				billRef: invoice.number,
+				amountMinor: 15_000,
+				msisdn: "254799999999",
+			});
+
+			expect(await invoiceRow(invoice.id)).toMatchObject({
+				status: InvoiceStatus.PAID,
+				amount_paid: 15_000,
+			});
+			const { rows } = await kit.pool.query<{ n: number }>(
+				"select count(*)::int as n from payment_receipts where provider_transaction_id = 'QKC2B00003'",
+			);
+			expect(rows[0]!.n).toBe(1);
+
+			await deliverStk(stkBody(stk.checkoutRequestId, 1032, 0, ""));
+			expect((await intentRow(stk.id)).status).toBe("CANCELED");
+			expect(await capturedMinor()).toBe(15_000);
+		});
+
+		test("a refund of an STK payment reverses the M-PESA receipt, not the checkout request", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedOpenInvoice(customer.id, 3_000);
+			const stk = await seedStkIntent(customer, invoice.id, 3_000);
+			await deliverStk(stkBody(stk.checkoutRequestId, 0, 3_000, "QKSTK00009"));
+			expect((await intentRow(stk.id)).status).toBe("SUCCEEDED");
+
+			const refund = await kit.internalAdapter.createRefund({
+				payment_intent_id: stk.id,
+				customer_id: customer.id,
+				amount: 3_000,
+				currency: Currency.KES,
+				provider: PaymentProviders.DARAJA,
+			});
+			await kit.internalAdapter.updateRefundStatusIfCurrent(
+				refund.id,
+				[RefundStatus.PENDING],
+				{ status: RefundStatus.PROCESSING },
+			);
+			const reverse = vi.fn(
+				async (_input: { providerTransactionId: string }) => ({
+					accepted: true,
+					originatorConversationId: "oc_1",
+					conversationId: "c_1",
+					raw: {},
+				}),
+			);
+			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
+				reverse,
+			} as never);
+
+			await handleRefundInitiation(
+				{
+					refund_id: refund.id,
+					provider: PaymentProviders.DARAJA,
+					provider_account_id: "600000",
+				},
+				context,
+				kit.internalAdapter,
+				kit.adapter,
+				DEFAULT_VERSION,
+				breakers,
+			);
+
+			expect(reverse).toHaveBeenCalledTimes(1);
+			expect(reverse.mock.calls[0]![0].providerTransactionId).toBe(
+				"QKSTK00009",
+			);
+		});
+
+		test("randomized STK, cancel, sweeper and duplicate interleavings record every captured shilling exactly once", async () => {
+			const random = mulberry32(20261011);
+			const intents: {
+				id: string;
+				invoiceId: string;
+				checkoutRequestId: string;
+				amount: number;
+				paid: boolean;
+			}[] = [];
+			const customer = await seedCustomer();
+			for (let i = 0; i < 40; i++) {
+				const amount = 100 + Math.floor(random() * 50_000);
+				const invoice = await seedOpenInvoice(customer.id, amount);
+				const stk = await seedStkIntent(customer, invoice.id, amount);
+				intents.push({
+					id: stk.id,
+					invoiceId: invoice.id,
+					checkoutRequestId: stk.checkoutRequestId,
+					amount,
+					paid: random() < 0.6,
+				});
+			}
+
+			await Promise.all(
+				intents.map(async (intent, index) => {
+					const rng = mulberry32(index + 1);
+					const truth = intent.paid
+						? stkBody(
+								intent.checkoutRequestId,
+								0,
+								quantizeToShillingMinorUnits(intent.amount),
+								`QKR${String(index).padStart(7, "0")}`,
+							)
+						: stkBody(intent.checkoutRequestId, 1032, 0, "");
+					const steps: (() => Promise<unknown>)[] = [];
+					const deliveries = 1 + Math.floor(rng() * 4);
+					for (let d = 0; d < deliveries; d++) {
+						steps.push(() => processStkCallback(context, truth));
+					}
+					if (rng() < 0.5) {
+						steps.push(() =>
+							handlePaymentStatusCheck(
+								{
+									payment_intent_id: intent.id,
+									provider: PaymentProviders.DARAJA,
+									provider_account_id: "600000",
+									provider_transaction_id: intent.checkoutRequestId,
+									attempt: 3,
+									max_attempts: 3,
+								},
+								context,
+								kit.internalAdapter,
+								queues,
+								breakers,
+								{
+									stkQuery: async () => ({
+										ResponseCode: "0",
+										ResponseDescription: "accepted",
+										MerchantRequestID: "mr",
+										CheckoutRequestID: intent.checkoutRequestId,
+										ResultCode: intent.paid ? "0" : "1032",
+										ResultDesc: intent.paid ? "Success" : "Cancelled",
+									}),
+								} as never,
+							),
+						);
+					}
+					if (rng() < 0.3) {
+						steps.push(() =>
+							kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
+								intent.id,
+								[PaymentIntentStatus.PROCESSING],
+								{
+									status: PaymentIntentStatus.CANCELED,
+									canceled_at: new Date(),
+								},
+							),
+						);
+					}
+					for (let s = steps.length - 1; s > 0; s--) {
+						const j = Math.floor(rng() * (s + 1));
+						[steps[s], steps[j]] = [steps[j]!, steps[s]!];
+					}
+					for (const step of steps) await step();
+				}),
+			);
+
+			await Promise.all(
+				(await pendingCallbacks()).flatMap(({ data }) => [
+					runCallbackJob(data),
+					runCallbackJob(data),
+				]),
+			);
+
+			const groups = await captureGroupsPerIntent();
+			let expectedCaptured = 0;
+			for (const intent of intents) {
+				const row = await intentRow(intent.id);
+				const invoice = await invoiceRow(intent.invoiceId);
+				if (intent.paid) {
+					expectedCaptured += quantizeToShillingMinorUnits(intent.amount);
+					expect(row.status).toBe("SUCCEEDED");
+					expect(groups.get(intent.id)).toBe(1);
+					expect(invoice).toMatchObject({
+						status: InvoiceStatus.PAID,
+						amount_paid: intent.amount,
+						payment_intent_id: intent.id,
+					});
+				} else {
+					expect(["FAILED", "CANCELED"]).toContain(row.status);
+					expect(groups.get(intent.id)).toBeUndefined();
+					expect(invoice.status).toBe(InvoiceStatus.OPEN);
+				}
+			}
+			expect(await capturedMinor()).toBe(expectedCaptured);
+			expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
+		}, 60_000);
+
+		test("two different paybill payments racing for one invoice: one pays it, the other is refunded", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedOpenInvoice(customer.id, 9_000);
+
+			const results = await Promise.allSettled(
+				["QKRACE0001", "QKRACE0002"].map((transId, i) =>
+					c2bConfirm({
+						transId,
+						billRef: invoice.number,
+						amountMinor: 9_000,
+						msisdn: `25471000000${i}`,
+					}),
+				),
+			);
+			expect(results.filter((r) => r.status === "rejected")).toEqual([]);
+
+			const intents = await kit.pool.query<{ id: string; status: string }>(
+				"select id, status from payment_intents where invoice_id = $1 and status = 'SUCCEEDED'",
+				[invoice.id],
+			);
+			expect(intents.rows).toHaveLength(2);
+			const row = await invoiceRow(invoice.id);
+			expect(row).toMatchObject({
+				status: InvoiceStatus.PAID,
+				amount_paid: 9_000,
+			});
+			const loser = intents.rows.find((r) => r.id !== row.payment_intent_id)!;
+			expect(await refundsFor(loser.id)).toEqual([
+				{ amount: 9_000, status: RefundStatus.PROCESSING },
+			]);
+			expect(await capturedMinor()).toBe(18_000);
+			expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
+		}, 60_000);
+
+		test("50 concurrent redeliveries of one paybill confirmation record it once", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedOpenInvoice(customer.id, 12_345);
+
+			const results = await Promise.allSettled(
+				Array.from({ length: 50 }, () =>
+					c2bConfirm({
+						transId: "QKC2B00050",
+						billRef: invoice.number,
+						amountMinor: quantizeToShillingMinorUnits(12_345),
+						msisdn: "254712345678",
+					}),
+				),
+			);
+			expect(results.filter((r) => r.status === "rejected")).toEqual([]);
+
+			const counts = await kit.pool.query<{
+				receipts: number;
+				transactions: number;
+				succeeded: number;
+			}>(
+				`select
+				   (select count(*)::int from payment_receipts) as receipts,
+				   (select count(*)::int from transactions) as transactions,
+				   (select count(*)::int from payment_intents where status = 'SUCCEEDED') as succeeded`,
+			);
+			expect(counts.rows[0]).toEqual({
+				receipts: 1,
+				transactions: 1,
+				succeeded: 1,
+			});
+			expect(await invoiceRow(invoice.id)).toMatchObject({
+				status: InvoiceStatus.PAID,
+				amount_paid: 12_345,
+			});
+			expect(await capturedMinor()).toBe(12_400);
+		}, 60_000);
+
+		test("paybill payments with wrong, partial, over amounts or unknown accounts are kept as unmatched receipts", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedOpenInvoice(customer.id, 10_000);
+			const cases = [
+				{ transId: "QKBAD00001", billRef: invoice.number, amountMinor: 5_000 },
+				{ transId: "QKBAD00002", billRef: invoice.number, amountMinor: 10_100 },
+				{
+					transId: "QKBAD00003",
+					billRef: "NO-SUCH-INVOICE",
+					amountMinor: 10_000,
+				},
+				{ transId: "QKBAD00004", billRef: "", amountMinor: 10_000 },
+			];
+			for (const c of cases) {
+				await c2bConfirm({ ...c, msisdn: "254700000009" });
+				await c2bConfirm({ ...c, msisdn: "254700000009" });
+			}
+
+			const { rows } = await kit.pool.query<{
+				provider_transaction_id: string;
+				amount: number;
+				matched_invoice_id: string | null;
+			}>(
+				"select provider_transaction_id, amount, matched_invoice_id from payment_receipts order by provider_transaction_id",
+			);
+			expect(rows).toEqual(
+				cases.map((c) => ({
+					provider_transaction_id: c.transId,
+					amount: c.amountMinor,
+					matched_invoice_id: null,
+				})),
+			);
+			expect((await invoiceRow(invoice.id)).status).toBe(InvoiceStatus.OPEN);
+			expect(await capturedMinor()).toBe(0);
+		});
+
+		test("a refund of a payment settled by the status query reverses the pulled M-PESA receipt", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedOpenInvoice(customer.id, 2_550);
+			const stk = await seedStkIntent(customer, invoice.id, 2_550);
+			const intent = await settleByStatusQuery(stk);
+			const msisdn = customer.phone_number!.replace("+", "");
+			const billRef = stkAccountReference(intent);
+			await recordPulled({
+				transId: "QKOTHERPHN",
+				billRef,
+				amountMinor: 2_600,
+				msisdn: "254799999990",
+			});
+			await recordPulled({
+				transId: "QKTOOEARLY",
+				billRef,
+				amountMinor: 2_600,
+				msisdn,
+				atMs: Date.now() - 3_600_000,
+			});
+			await recordPulled({
+				transId: "QKOTHERAMT",
+				billRef,
+				amountMinor: 2_500,
+				msisdn,
+			});
+			await recordPulled({
+				transId: "QKPULLED01",
+				billRef,
+				amountMinor: 2_600,
+				msisdn,
+			});
+
+			const refundId = await startRefund(stk.id, customer.id, 2_550);
+			const reverse = stubReverse();
+			await initiateRefund(refundId);
+
+			expect(
+				reverse.mock.calls.map(([input]) => input.providerTransactionId),
+			).toEqual(["QKPULLED01"]);
+			expect(
+				stkReceiptNumber(
+					(await kit.internalAdapter.findPaymentIntentById(stk.id))!,
+				),
+			).toBe("QKPULLED01");
+			expect(await receiptHolder("QKPULLED01")).toBe(stk.id);
+			expect(await receiptHolder("QKOTHERPHN")).toBeNull();
+			expect((await refundRow(refundId)).provider_reference).toBe(
+				"oc_QKPULLED01",
+			);
+		});
+
+		test("with no receipt yet the refund waits without reversing, and a late STK callback releases it", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedOpenInvoice(customer.id, 4_000);
+			const stk = await seedStkIntent(customer, invoice.id, 4_000);
+			await settleByStatusQuery(stk);
+			const refundId = await startRefund(stk.id, customer.id, 4_000);
+			const reverse = stubReverse();
+
+			await initiateRefund(refundId);
+			await initiateRefund(refundId);
+
+			expect(reverse).not.toHaveBeenCalled();
+			const waiting = await refundRow(refundId);
+			expect(waiting.status).toBe(RefundStatus.PROCESSING);
+			expect(waiting.provider_metadata?.awaiting_receipt).toBe(true);
+			const retries = (await queues.payment.getJobs(["delayed"])).filter(
+				(job) => String(job?.id).startsWith(`refund-init-${refundId}:receipt:`),
+			);
+			expect(retries.length).toBeGreaterThan(0);
+			expect(retries.every((job) => (job?.opts.delay ?? 0) >= 60_000)).toBe(
+				true,
+			);
+
+			await deliverStk(stkBody(stk.checkoutRequestId, 0, 4_000, "QKLATECB01"));
+			await initiateRefund(refundId);
+
+			expect(
+				reverse.mock.calls.map(([input]) => input.providerTransactionId),
+			).toEqual(["QKLATECB01"]);
+			const sent = await refundRow(refundId);
+			expect(sent.provider_reference).toBe("oc_QKLATECB01");
+			expect(sent.provider_metadata?.awaiting_receipt).toBeUndefined();
+		});
+
+		test("a refund whose receipt never appears within 48 hours fails with a clear reason", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedOpenInvoice(customer.id, 1_000);
+			const stk = await seedStkIntent(customer, invoice.id, 1_000);
+			await settleByStatusQuery(stk);
+			await kit.pool.query(
+				"update payment_intents set completed_at = now() - interval '49 hours' where id = $1",
+				[stk.id],
+			);
+			const refundId = await startRefund(stk.id, customer.id, 1_000);
+			const reverse = stubReverse();
+
+			await initiateRefund(refundId);
+
+			expect(reverse).not.toHaveBeenCalled();
+			const failed = await refundRow(refundId);
+			expect(failed.status).toBe(RefundStatus.FAILED);
+			expect(failed.failure_reason).toContain("M-PESA receipt");
+		});
+
+		test("two equally good pulled receipts are not guessed between; the refund waits", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedOpenInvoice(customer.id, 5_000);
+			const stk = await seedStkIntent(customer, invoice.id, 5_000);
+			const intent = await settleByStatusQuery(stk);
+			const msisdn = customer.phone_number!.replace("+", "");
+			for (const transId of ["QKTWIN0001", "QKTWIN0002"]) {
+				await recordPulled({
+					transId,
+					billRef: stkAccountReference(intent),
+					amountMinor: 5_000,
+					msisdn,
+				});
+			}
+			const refundId = await startRefund(stk.id, customer.id, 5_000);
+			const reverse = stubReverse();
+
+			await initiateRefund(refundId);
+
+			expect(reverse).not.toHaveBeenCalled();
+			expect(
+				(await refundRow(refundId)).provider_metadata?.awaiting_receipt,
+			).toBe(true);
+			expect(await receiptHolder("QKTWIN0001")).toBeNull();
+			expect(await receiptHolder("QKTWIN0002")).toBeNull();
+		});
+
+		test("a duplicate STK charge on one invoice refunds the second charge's receipt, not the first", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedOpenInvoice(customer.id, 6_000);
+			const first = await seedStkIntent(customer, invoice.id, 6_000);
+			await kit.pool.query(
+				"update payment_intents set status = 'CANCELED', canceled_at = now() where id = $1",
+				[first.id],
+			);
+			const second = await seedStkIntent(customer, invoice.id, 6_000);
+			const secondIntent = await settleByStatusQuery(second);
+			await deliverStk(
+				stkBody(first.checkoutRequestId, 0, 6_000, "QKFIRST001"),
+			);
+			expect(await refundsFor(first.id)).toEqual([
+				{ amount: 6_000, status: RefundStatus.PROCESSING },
+			]);
+			const msisdn = customer.phone_number!.replace("+", "");
+			for (const transId of ["QKFIRST001", "QKSECOND01"]) {
+				await recordPulled({
+					transId,
+					billRef: stkAccountReference(secondIntent),
+					amountMinor: 6_000,
+					msisdn,
+				});
+			}
+			const refundId = await startRefund(second.id, customer.id, 6_000);
+			const reverse = stubReverse();
+
+			await initiateRefund(refundId);
+
+			expect(
+				reverse.mock.calls.map(([input]) => input.providerTransactionId),
+			).toEqual(["QKSECOND01"]);
+			expect(await receiptHolder("QKFIRST001")).toBeNull();
+			expect(await receiptHolder("QKSECOND01")).toBe(second.id);
+		});
+
+		test("30 concurrent refunds of status-query payments each claim their own pulled receipt exactly once", async () => {
+			const customer = await seedCustomer();
+			const msisdn = customer.phone_number!.replace("+", "");
+			const paid: { intentId: string; receipt: string; amount: number }[] = [];
+			for (let i = 0; i < 30; i++) {
+				const amount = 100 * (i + 1);
+				const invoice = await seedOpenInvoice(customer.id, amount);
+				const stk = await seedStkIntent(customer, invoice.id, amount);
+				const intent = await settleByStatusQuery(stk);
+				const receipt = `QKBULK${String(i).padStart(4, "0")}`;
+				paid.push({ intentId: stk.id, receipt, amount });
+				await recordPulled({
+					transId: receipt,
+					billRef: stkAccountReference(intent),
+					amountMinor: amount,
+					msisdn,
+				});
+			}
+			const refundIds = await Promise.all(
+				paid.map((p) => startRefund(p.intentId, customer.id, p.amount)),
+			);
+			const reverse = stubReverse();
+
+			await Promise.all(refundIds.map((refundId) => initiateRefund(refundId)));
+
+			const sent = reverse.mock.calls.map(
+				([input]) => input.providerTransactionId,
+			);
+			expect(sent.toSorted()).toEqual(paid.map((p) => p.receipt).toSorted());
+			for (const p of paid) {
+				expect(await receiptHolder(p.receipt)).toBe(p.intentId);
+			}
+		}, 120_000);
+	},
+);

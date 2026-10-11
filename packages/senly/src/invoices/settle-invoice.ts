@@ -347,5 +347,14 @@ export const resumeAutomaticRefund = async (
 	if (refund?.status !== RefundStatus.PROCESSING || refund.provider_reference) {
 		return;
 	}
+	const metadata = refund.provider_metadata;
+	if (
+		metadata &&
+		typeof metadata === "object" &&
+		"awaiting_receipt" in metadata &&
+		metadata.awaiting_receipt === true
+	) {
+		return;
+	}
 	await queueAutomaticRefund(context, refund, providerAccountId);
 };
