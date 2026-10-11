@@ -30,7 +30,6 @@ export const AGENT_LABELS: Record<AgentId, string> = {
 export const isAgentId = (value: unknown): value is AgentId =>
 	AGENT_IDS.some((id) => id === value);
 
-/** A file the command would write: `before` is null when it doesn't exist yet. */
 export interface FileChange {
 	path: string;
 	before: string | null;
@@ -105,13 +104,11 @@ const readSelection = async (
 	return { text, data: data as Record<string, unknown> };
 };
 
-/** The agents saved in `senly.json`, in order. Unknown ids are dropped; no file means none. */
 export const readSavedAgents = async (cwd: string): Promise<AgentId[]> => {
 	const { agents } = (await readSelection(cwd)).data;
 	return Array.isArray(agents) ? agents.filter(isAgentId) : [];
 };
 
-// Files or folders that show a project already uses an agent.
 const SIGNS: Record<AgentId, string[]> = {
 	claude: ["CLAUDE.md", ".claude"],
 	codex: ["AGENTS.md", ".codex"],
@@ -121,16 +118,11 @@ const SIGNS: Record<AgentId, string[]> = {
 	windsurf: [".windsurf", ".windsurfrules"],
 };
 
-/** The agents this project already has files for, used as the default selection. */
 export const detectAgents = (cwd: string): AgentId[] =>
 	AGENT_IDS.filter((agent) =>
 		SIGNS[agent].some((path) => existsSync(join(cwd, path))),
 	);
 
-/**
- * Reads a comma-separated agent list, deduped in first-seen order.
- * Unknown ids, or an empty list unless `allowEmpty`, throw UNKNOWN_AGENT with `fix` as the fix line.
- */
 export const parseAgentList = (
 	value: string,
 	opts: { allowEmpty: boolean; fix: string },
@@ -159,7 +151,6 @@ export const parseAgentList = (
 	return ids.filter(isAgentId);
 };
 
-/** The saved `senly.json` agents when there are any, otherwise the detected ones. */
 export const defaultAgentSelection = async (
 	cwd: string,
 ): Promise<AgentId[]> => {
@@ -167,10 +158,6 @@ export const defaultAgentSelection = async (
 	return saved.length > 0 ? saved : detectAgents(cwd);
 };
 
-/**
- * The billing file as a project-relative POSIX path: `config` when that file exists, otherwise the first discovery
- * candidate that does. Only checks paths; never loads the file.
- */
 export const findBillingPath = async (
 	cwd: string,
 	config?: string,
@@ -184,7 +171,6 @@ export const findBillingPath = async (
 	return undefined;
 };
 
-/** Every file `agents` writes for this selection, `senly.json` last. `billingPath` is project-relative. */
 export const planAgentFiles = async (
 	cwd: string,
 	agents: readonly AgentId[],

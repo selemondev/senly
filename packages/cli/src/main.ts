@@ -42,7 +42,6 @@ const resolveValue = async <T>(
 	// SAFETY: citty never resolves to a function (commands and subcommand maps are objects), so a function here is the lazy form.
 	typeof value === "function" ? (value as () => T | Promise<T>)() : value;
 
-/** Follows the command words in `rawArgs` down the tree, for help and usage errors. */
 const resolveTarget = async (
 	root: CommandDef,
 	rawArgs: string[],
@@ -92,7 +91,6 @@ const findUnknownFlag = (
 		if (arg === "--") return undefined;
 		if (!arg.startsWith("-") || arg === "-") continue;
 		const [flag = "", value] = arg.replace(/^--?/, "").split("=", 2);
-		// `-abc` is three short flags.
 		const names = arg.startsWith("--") ? [flag] : [...flag];
 		const unknown = names.find((name) => !known.has(name));
 		if (unknown !== undefined)
@@ -103,7 +101,6 @@ const findUnknownFlag = (
 	return undefined;
 };
 
-/** Runs the CLI with our exit codes: 2 for usage errors, `CliError.exit` for command failures. */
 export const runCli = async (
 	root: CommandDef,
 	rawArgs: string[],

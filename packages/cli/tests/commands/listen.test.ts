@@ -71,7 +71,6 @@ const frame = (
 ): string =>
 	`id: ${data.id}\nevent: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
 
-/** Serves a connected tunnel and an event stream that writes `frames`, then stays open. */
 const streamingApp = (frames: string[]) =>
 	startDevApp((request, response) => {
 		if (request.path === "/api/billing/tunnel/status")

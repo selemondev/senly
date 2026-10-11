@@ -44,7 +44,6 @@ const formatTime = (at: string): string => {
 		: date.toTimeString().slice(0, 8);
 };
 
-/** One aligned line: time, event, amount, reference, latency. */
 const formatEvent = (message: SseMessage, data: TunnelEventData): string => {
 	const cells = [
 		formatTime(data.at),

@@ -31,7 +31,6 @@ export interface TestProject {
 	cleanup: () => Promise<void>;
 }
 
-/** A local HTTP server standing in for the user's running dev app. */
 export const startDevApp = async (handler: Handler): Promise<DevApp> => {
 	const requests: RecordedRequest[] = [];
 	const server = createServer((req, res) => {
@@ -88,7 +87,6 @@ export const CONNECTED = {
 	hostname: "pay-dev.example.com",
 };
 
-/** A project whose billing file exports a minimal Senly-shaped instance. */
 export const makeProject = async (
 	options: { basePath?: string; secret?: string } = {},
 ): Promise<TestProject> => {
