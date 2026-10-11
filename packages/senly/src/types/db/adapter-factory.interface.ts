@@ -62,13 +62,16 @@ const sumToNumber = (sum: number | string | bigint | null): number => {
 	return value;
 };
 
+let tables: SenlyDBSchema | undefined;
+
 export const createAdapterFactory =
 	({
 		adapter: createAdapter,
 		config: cfg,
 	}: AdapterFactoryOptions): AdapterFactory =>
 	(options: SenlyOptions): DBAdapter => {
-		const schema = getTables();
+		tables ??= getTables();
+		const schema = tables;
 		const adapterInstance = createAdapter({ options, schema });
 		const transactionFn = cfg.transaction || null;
 
@@ -97,13 +100,14 @@ export const createAdapterFactory =
 				});
 			},
 
-			findMany: async ({ model, where, limit = 100, sortBy, offset }) => {
+			findMany: async ({ model, where, limit = 100, sortBy, offset, lock }) => {
 				return adapterInstance.findMany({
 					model,
 					where: where ? normalizeWhere(where) : undefined,
 					limit,
 					sortBy,
 					offset,
+					lock,
 				});
 			},
 

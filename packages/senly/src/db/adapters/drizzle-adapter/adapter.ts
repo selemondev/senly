@@ -316,7 +316,7 @@ export const drizzleAdapter = (
 						: null;
 				},
 
-				async findMany({ model, where, sortBy, limit, offset }) {
+				async findMany({ model, where, sortBy, limit, offset, lock }) {
 					const schemaModel = getSchema(model);
 					const clause = convertWhereClause(where, model);
 					const sortFn = sortBy?.direction === "desc" ? desc : asc;
@@ -325,6 +325,7 @@ export const drizzleAdapter = (
 
 					if (typeof limit !== "undefined") builder = builder.limit(limit);
 					if (typeof offset !== "undefined") builder = builder.offset(offset);
+					if (lock === "share") builder = builder.for("share");
 					if (sortBy?.field) {
 						const sortColumn = getColumn(schemaModel, model, sortBy.field);
 						const idColumn = findColumnEntry(schemaModel, "id")?.[1];
