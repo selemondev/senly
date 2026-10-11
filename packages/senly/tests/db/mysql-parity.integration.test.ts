@@ -826,8 +826,12 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			where: [{ field: "payment_intent_id", value: stripPrefix(intent.id) }],
 		})) as Array<{ amount: number; status: string }>;
 		return {
-			sameKey: sameKey.sort(),
-			distinctKeys: distinctKeys.sort(),
+			unexpected: [...sameKey, ...distinctKeys].filter(
+				(outcome) =>
+					!/^(201|409):|^thrown:(REFUND_ALREADY_IN_FLIGHT|IDEMPOTENCY_IN_PROGRESS)$/.test(
+						outcome,
+					),
+			),
 			refunds: refunds.map((refund) => `${refund.amount}:${refund.status}`),
 		};
 	};
@@ -837,7 +841,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			refundFlow("pg"),
 			refundFlow("mysql"),
 		]);
-		expect(onPg.refunds).toEqual(["10000:PENDING"]);
+		expect(onPg).toEqual({ unexpected: [], refunds: ["10000:PENDING"] });
 		expect(onMysql).toEqual(onPg);
 	}, 60_000);
 
