@@ -1,0 +1,298 @@
+import { randomUUID } from "node:crypto";
+
+import {
+	AgentOrderStatus,
+	Currency,
+	PaymentIntentStatus,
+	PaymentProviders,
+	Price,
+	Product,
+} from "@senly/shared";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import * as z from "zod";
+
+import { buildAgentQuoteSnapshot } from "@/core/agents/commerce";
+import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import {
+	approveAgentOrder,
+	createAgentAuthorizationPolicy,
+	createAgentIdentity,
+	createAgentOrder,
+	createAgentOrderCheckoutSession,
+	createAgentQuote,
+} from "@/core/api/routes/agents/index";
+import { stripPrefix } from "@/core/db/utils";
+import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
+import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
+import {
+	agentAuthorizationPolicyResponseSchema,
+	agentIdentityResponseSchema,
+	agentOrderResponseSchema,
+	agentQuoteResponseSchema,
+	CheckoutSessionResponseSchema,
+	customerCreateSchema,
+	paymentMethodCreateRequestSchema,
+	priceCreateSchema,
+	productCreateRequestSchema,
+} from "@/core/schemas";
+import type { PaymentContext } from "@/core/types/context";
+import type { PaymentCallbackJobData } from "@/core/types/queues.interface";
+import type { RateLimiters } from "@/core/types/redis";
+import { DEFAULT_VERSION } from "@/core/utils/version";
+import type { TestDatabase } from "@/test-support/pg-harness";
+import {
+	createTestDatabase,
+	integrationUnavailableReason,
+} from "@/test-support/pg-harness";
+
+const skip = integrationUnavailableReason();
+const passthrough = createPaymentMiddleware(async () => ({}));
+const rateLimiters = {
+	read: passthrough,
+	create: passthrough,
+	update: passthrough,
+	delete: passthrough,
+} as unknown as RateLimiters;
+
+type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+
+const invoke = async (
+	endpoint: unknown,
+	context: PaymentContext,
+	input: { body?: Record<string, unknown>; params?: Record<string, string> },
+): Promise<unknown> => {
+	const response = (await (endpoint as DirectEndpoint)({
+		...input,
+		context,
+		request: new Request("https://merchant.example.com", {
+			method: "POST",
+			headers: { "idempotency-key": randomUUID() },
+		}),
+		asResponse: true,
+	})) as Response;
+	return response.json();
+};
+
+const mulberry32 = (seed: number) => {
+	let state = seed >>> 0;
+	return () => {
+		state = (state + 0x6d2b79f5) >>> 0;
+		let t = state;
+		t = Math.imul(t ^ (t >>> 15), t | 1);
+		t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+		return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+	};
+};
+
+describe.skipIf(skip !== null)(
+	"agent one-time order tax (real PostgreSQL)",
+	{ timeout: 60_000 },
+	() => {
+		let kit: TestDatabase;
+		let context: PaymentContext;
+		let phoneSeq = 0;
+
+		beforeAll(async () => {
+			kit = await createTestDatabase();
+			context = {
+				options: { version: DEFAULT_VERSION },
+				version: DEFAULT_VERSION,
+				appName: "test",
+				baseURL: "https://merchant.example.com",
+				tunnelURL: "",
+				adapter: kit.adapter,
+				internalAdapter: kit.internalAdapter,
+				runtimeEvents: { emit: <T>(value: T) => value },
+				internalQueues: { payment: { add: async () => ({}) } },
+				requestId: "agent-tax-test",
+				plugins: [],
+				pluginEvents: {},
+				logger: {
+					debug: () => {},
+					info: () => {},
+					warn: () => {},
+					error: () => {},
+				},
+			} as unknown as PaymentContext;
+		}, 120_000);
+
+		afterAll(async () => {
+			await kit?.teardown();
+		});
+
+		const seedTaxedPrice = async (unitAmount: number, tax?: number) => {
+			const product = await kit.internalAdapter.createProduct(
+				productCreateRequestSchema.parse({
+					name: `Agent product ${randomUUID()}`,
+					type: Product.SERVICE,
+					...(tax === undefined ? {} : { tax }),
+				}),
+			);
+			return kit.internalAdapter.createPrice(
+				priceCreateSchema.parse({
+					product_id: product.id,
+					unit_amount: unitAmount,
+					currency: Currency.KES,
+					type: Price.ONE_TIME,
+				}),
+			);
+		};
+
+		test("quotes add each line's VAT at its product rate, rounded down like invoice lines", async () => {
+			const random = mulberry32(16);
+			const rates = [undefined, 1, 8, 16, 30];
+			const prices = await Promise.all(
+				rates.map((rate) =>
+					seedTaxedPrice(1 + Math.floor(random() * 250_000), rate),
+				),
+			);
+			for (let round = 0; round < 25; round += 1) {
+				const picked = prices
+					.map((price, index) => ({ price, rate: rates[index] ?? 0 }))
+					.filter(() => random() < 0.6);
+				if (picked.length === 0) continue;
+				const lineItems = picked.map(({ price }) => ({
+					price_id: price.id,
+					quantity: 1 + Math.floor(random() * 7),
+				}));
+				const snapshot = await buildAgentQuoteSnapshot(context, lineItems);
+				const expectedTaxes = picked.map(({ price, rate }, index) =>
+					Math.floor(
+						((price.unit_amount ?? 0) *
+							(lineItems[index]?.quantity ?? 0) *
+							rate) /
+							100,
+					),
+				);
+				expect(snapshot.lineItems.map((line) => line.tax_amount)).toEqual(
+					expectedTaxes,
+				);
+				expect(snapshot.totalAmount).toBe(
+					snapshot.lineItems.reduce(
+						(sum, line) => sum + line.amount + line.tax_amount,
+						0,
+					),
+				);
+			}
+		});
+
+		test("an agent one-time order charges product VAT and the capture books it to VAT_PAYABLE", async () => {
+			phoneSeq += 1;
+			const phone = `+2547${String(20_000_000 + phoneSeq).slice(-8)}`;
+			const customer = await kit.internalAdapter.createCustomer(
+				customerCreateSchema.parse({
+					email: `agent-tax-${randomUUID()}@example.com`,
+					first_name: "Ada",
+					phone_number: phone,
+				}),
+			);
+			const paymentMethod = await kit.internalAdapter.createPaymentMethod(
+				paymentMethodCreateRequestSchema.parse({
+					customer_id: customer.id,
+					phone_number: phone,
+					provider: PaymentProviders.DARAJA,
+				}),
+			);
+			const price = await seedTaxedPrice(1_050, 16);
+			const identity = agentIdentityResponseSchema.parse(
+				await invoke(createAgentIdentity(rateLimiters), context, {
+					body: { name: "Tax agent" },
+				}),
+			);
+			const policy = agentAuthorizationPolicyResponseSchema.parse(
+				await invoke(createAgentAuthorizationPolicy(rateLimiters), context, {
+					body: {
+						agent_identity_id: identity.id,
+						name: "Tax policy",
+						max_amount: 100_000,
+					},
+				}),
+			);
+			const quote = agentQuoteResponseSchema.parse(
+				await invoke(createAgentQuote(rateLimiters), context, {
+					body: {
+						agent_identity_id: identity.id,
+						customer_id: customer.id,
+						authorization_policy_id: policy.id,
+						line_items: [{ price_id: price.id, quantity: 3 }],
+					},
+				}),
+			);
+			expect(quote.line_items.map((line) => line.tax_amount)).toEqual([504]);
+			expect(quote.total_amount).toBe(3_654);
+
+			const order = agentOrderResponseSchema.parse(
+				await invoke(createAgentOrder(rateLimiters), context, {
+					body: { quote_id: quote.id },
+				}),
+			);
+			const approved = agentOrderResponseSchema.parse(
+				await invoke(approveAgentOrder(rateLimiters), context, {
+					params: { id: order.id },
+					body: { approved_by_type: "human", approved_by_id: "operator-1" },
+				}),
+			);
+			expect(approved.status).toBe(AgentOrderStatus.APPROVED);
+			const checkout = z
+				.object({
+					order: agentOrderResponseSchema,
+					checkout_session: CheckoutSessionResponseSchema,
+				})
+				.parse(
+					await invoke(createAgentOrderCheckoutSession(rateLimiters), context, {
+						params: { id: order.id },
+						body: {
+							payment_method_id: paymentMethod.id,
+							success_url: "/success",
+							cancel_url: "/cancel",
+						},
+					}),
+				);
+			const paymentIntentId = checkout.order.payment_intent_id ?? "";
+			const intent =
+				await kit.internalAdapter.findPaymentIntentById(paymentIntentId);
+			expect(intent?.amount).toBe(3_654);
+			await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
+				paymentIntentId,
+				[PaymentIntentStatus.REQUIRES_CONFIRMATION],
+				{ status: PaymentIntentStatus.PROCESSING },
+			);
+
+			const callback: PaymentCallbackJobData = {
+				provider: PaymentProviders.DARAJA,
+				provider_account_id: "600000",
+				payment_intent_id: paymentIntentId,
+				provider_transaction_id: `ws_CO_${randomUUID()}`,
+				provider_receipt_number: "RKL0000002",
+				merchant_request_id: randomUUID(),
+				result_code: 0,
+				result_description: "The service request is processed successfully.",
+				amount: 3_700,
+				provider_event_id: `stk-${randomUUID()}`,
+				provider_event_payload_hash: `hash-${randomUUID()}`,
+				raw_callback: {},
+			};
+			await handlePaymentCallbackDurable(
+				callback,
+				context,
+				kit.internalAdapter,
+				kit.adapter,
+				DEFAULT_VERSION,
+			);
+
+			const { rows } = await kit.pool.query<{
+				account: string;
+				amount: string;
+			}>(
+				"select account, sum(amount)::text as amount from ledger_entries where source_id in ($1, $2) and direction = 'CREDIT' group by account",
+				[paymentIntentId, stripPrefix(paymentIntentId)],
+			);
+			expect(
+				Object.fromEntries(
+					rows.map((row) => [row.account, Number(row.amount)]),
+				),
+			).toEqual({ REVENUE: 3_150, VAT_PAYABLE: 504, CREDITS_LIABILITY: 46 });
+			expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
+		});
+	},
+);
