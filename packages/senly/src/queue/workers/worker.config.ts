@@ -704,6 +704,16 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					let errored = 0;
 					for (const refund of candidates) {
 						if (!staleIds.has(refund.id)) continue;
+						const metadata = refund.provider_metadata;
+						if (
+							!refund.provider_reference &&
+							metadata &&
+							typeof metadata === "object" &&
+							"awaiting_receipt" in metadata &&
+							metadata.awaiting_receipt === true
+						) {
+							continue;
+						}
 						try {
 							const outcome = await reconcileStaleRefund(
 								{ id: refund.id },
