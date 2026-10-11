@@ -23,7 +23,6 @@ export const prefersReducedMotion =
 		? matchMedia('(prefers-reduced-motion: reduce)')
 		: null
 
-// Register animated vars:
 export const opacityDeltaVar = '--_number-flow-d-opacity'
 export const widthDeltaVar = '--_number-flow-d-width'
 export const dxVar = '--_number-flow-dx'
@@ -75,7 +74,7 @@ export const maskHeight = `calc(${halfMaskHeight} * 2)`
 const maskWidth = 'var(--number-flow-mask-width, 0.5em)'
 const scaledMaskWidth = `calc(${maskWidth} / var(--scale-x))`
 
-const cornerGradient = `#000 0, transparent 71%` // or transparent ${maskWidth}
+const cornerGradient = `#000 0, transparent 71%`
 
 const styles = css`
 	:host {
