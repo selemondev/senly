@@ -546,11 +546,10 @@ const priceInvoiceLines = (
 	let unallocated =
 		applied - allocated.reduce((sum, amount) => sum + amount, 0);
 	const byRemainder = weights
-		.map((weight, index) => ({
-			index,
-			remainder: base > 0 ? weight % base : 0,
-		}))
-		.filter((entry) => entry.remainder > 0)
+		.flatMap((weight, index) => {
+			const remainder = base > 0 ? weight % base : 0;
+			return remainder > 0 ? [{ index, remainder }] : [];
+		})
 		.sort((a, b) => b.remainder - a.remainder || a.index - b.index);
 	for (const entry of byRemainder) {
 		if (unallocated <= 0) break;
