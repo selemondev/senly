@@ -1,4 +1,3 @@
-/** Header link and menu trigger style, shared so every top-level item looks the same. */
 export const NAV_ITEM_CLASS =
 	"inline-flex items-center gap-1 rounded-md p-2 text-sm font-semibold text-fd-foreground/75 transition-colors hover:text-fd-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand aria-expanded:text-fd-foreground";
 

@@ -67,7 +67,6 @@ export function SessionTerminal({
 	);
 	const playing = active && pageVisible && !hovering && !focused && !reduced;
 
-	// Each run starts at the moment the previous one hands back its prompt.
 	const starts = useMemo(() => {
 		let at = 0;
 		return runs.map(({ transcript }) => {

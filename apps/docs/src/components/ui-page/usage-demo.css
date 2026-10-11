@@ -1,4 +1,3 @@
-/* Side by side, the chart's plot takes whatever height the row gives it beside the meters. */
 .ui-usage-demo__chart .senly-usage-chart__plot {
 	flex: 1;
 	height: auto;

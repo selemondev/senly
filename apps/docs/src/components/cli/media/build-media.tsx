@@ -16,7 +16,6 @@ import {
 
 import { captureCli, EXIT, type JsonRun } from "./capture";
 
-/** Finished media for each section of the CLI page, all printed by the real CLI. */
 export type CliMediaNodes = {
 	hero: ReactNode;
 	setup: ReactNode;
@@ -27,7 +26,6 @@ export type CliMediaNodes = {
 	scripts: ReactNode;
 };
 
-/** When the CLI returns each of its exit codes. */
 const EXIT_CODES = [
 	{ code: EXIT.ok, meaning: "The command finished" },
 	{ code: EXIT.failure, meaning: "A check or step failed" },
@@ -61,7 +59,6 @@ async function terminal(
 const indented = (run: JsonRun): string =>
 	JSON.stringify(JSON.parse(run.stdout), null, 2);
 
-/** The command without `npx @senly/cli` and `--json`, as typed after the CLI's name. */
 const args = (run: JsonRun): string[] =>
 	run.command
 		.replace(PREFIX, "")
@@ -71,7 +68,6 @@ const args = (run: JsonRun): string[] =>
 /** `--yes` as its short form `-y` (packages/cli/src/core/flags.ts), so four tabs fit a 390px-wide window. */
 const shortFlag = (flag: string): string => (flag === "--yes" ? "-y" : flag);
 
-/** The subcommand, plus its flags in short form when another run uses the same subcommand. */
 function tabName(run: JsonRun, runs: readonly JsonRun[]): string {
 	const [subcommand = "", ...flags] = args(run);
 	const shared =
@@ -83,7 +79,6 @@ function tabName(run: JsonRun, runs: readonly JsonRun[]): string {
 const escapeHtml = (text: string): string =>
 	text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-/** The run's JSON, highlighted, under the full command painted like a terminal's prompt line. */
 async function jsonHtml(run: JsonRun, colors: TerminalColors): Promise<string> {
 	const [json, tokens] = await Promise.all([
 		highlightCode(indented(run), "json"),
@@ -199,7 +194,6 @@ async function build(): Promise<CliMediaNodes> {
 
 let media: Promise<CliMediaNodes> | undefined;
 
-/** Builds every section's media once per server; the page awaits it while rendering. */
 export function buildCliMedia(): Promise<CliMediaNodes> {
 	media ??= build();
 	return media;

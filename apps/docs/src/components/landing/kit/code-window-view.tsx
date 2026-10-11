@@ -23,10 +23,6 @@ interface Shown {
 	files: HighlightedFile[];
 }
 
-/**
- * The frame, tab bar and size stay put when the file changes; only the code and, when `contentKey`
- * changes, the tab labels fade out and the next file rises in line by line.
- */
 export function CodeWindowView({
 	files,
 	defaultFile,
@@ -38,7 +34,6 @@ export function CodeWindowView({
 }: {
 	files: HighlightedFile[];
 	defaultFile?: string;
-	/** Names the current set of files; a new key opens the new set on its first file. */
 	contentKey?: string;
 	/** Sizes the code area to the tallest file so switching never changes the window's height. */
 	steady?: boolean;

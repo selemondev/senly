@@ -9,14 +9,11 @@ import { cssVars, KES_CENTS, LOCALE, type SceneProps } from "./scene-kit";
 
 import "./usage.css";
 
-/** Calls per day from Oct 1; the last day is today and fills in as events arrive. */
 const DAYS = [4100, 5200, 3100, 6900, 7400, 9510, 12_000] as const;
 const PEAK = Math.max(...DAYS);
 const TODAY = DAYS.length - 1;
 const DAY_LABELS = ["Oct 1", "2", "3", "4", "5", "6", "Today"] as const;
-/** The price's unit_amount in minor units: KES 0.05 a call. */
 const UNIT_AMOUNT = 5;
-/** Calls counted between two shown events. The stream shows the newest event; the meter counts every one. */
 const BURSTS = [
 	262, 301, 248, 315, 276, 290, 305, 268, 297, 284, 259, 312, 286, 297,
 ] as const;
@@ -24,7 +21,6 @@ const SETTLED = BURSTS.length;
 const PERIOD_CALLS = DAYS.reduce((total, day) => total + day, 0);
 const BURST_CALLS = BURSTS.reduce((total, burst) => total + burst, 0);
 
-/** Events already in the list when a cycle starts. Three rows show; the fourth slides out under them. */
 const HISTORY = 5;
 const VISIBLE = 4;
 const PATHS = [
@@ -37,7 +33,6 @@ const PATHS = [
 ] as const;
 const FIRST_EVENT_AT = 14 * 3600 + 2 * 60 + 3;
 
-/** `fresh` events arrive after the list first shows, so they open in at the top. */
 type MeterEvent = { id: string; path: string; at: number; fresh: boolean };
 
 function requestId(seed: number) {
@@ -62,9 +57,7 @@ const EVENTS: readonly MeterEvent[] = Array.from(
 
 const INTRO_MS = 1600;
 const BEAT_MS = 1300;
-/** The settled state holds this long before the scene reports its cycle done. */
 const LAND_MS = 1800;
-/** If the stage stays on this scene after it reported done, the next cycle starts after this. */
 const REST_MS = 4200;
 const FLASH_MS = 1800;
 
@@ -72,10 +65,8 @@ type State = {
 	/** Each auto-play cycle remounts the panel so it enters fresh instead of rolling numbers backwards. */
 	cycle: number;
 	beat: number;
-	/** Events the visitor sent; they stop auto-play. */
 	sent: number;
 	touched: boolean;
-	/** The cycle reached its end and reported done; re-activating starts a fresh one. */
 	done: boolean;
 };
 
@@ -148,7 +139,6 @@ function Swap({ text }: { text: string }) {
 	);
 }
 
-/** Metered API calls: each request records an `api.call` event, the meter counts them, and the count lands on the next invoice. */
 export function UsageScene({ active, onDone }: SceneProps) {
 	const reduced = usePrefersReducedMotion();
 	const [state, dispatch] = useReducer(reduce, {

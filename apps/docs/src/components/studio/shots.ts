@@ -49,7 +49,6 @@ export const SHOTS = {
 	),
 } as const satisfies Record<string, Shot>;
 
-/** Full-screen demo of the real Studio UI, routed by hash. */
 export const DEMO_APP_URL = "/studio/app/";
 export const DEMO_REFERENCE_URL = "/studio/reference/";
 

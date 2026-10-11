@@ -16,7 +16,6 @@ export type CodeLang =
 	| "markdown";
 
 const THEME = "github-dark";
-/** The same palette for light surfaces, such as the install card on the light page. */
 const LIGHT_THEME = "github-light";
 
 let highlighter: Promise<Highlighter> | undefined;
@@ -63,14 +62,12 @@ export async function highlightCode(
 	});
 }
 
-/** A token with the colours the code theme gives it on a light and on a dark surface. */
 export interface CommandToken {
 	content: string;
 	light: string;
 	dark: string;
 }
 
-/** A one-line shell command as coloured tokens, for text that reveals or swaps token by token. */
 export async function highlightCommand(
 	command: string,
 ): Promise<CommandToken[]> {
@@ -88,13 +85,11 @@ export async function highlightCommand(
 		}));
 }
 
-/** A command as the text to copy and the tokens to paint. */
 export interface HighlightedCommand {
 	text: string;
 	tokens: CommandToken[];
 }
 
-/** `npx <pkg> <args>` and its pnpm, yarn and bun forms, each highlighted. */
 export async function highlightRunCommands(
 	pkg: string,
 	...args: string[]
@@ -114,18 +109,12 @@ export async function highlightRunCommands(
 	return { npm, pnpm, yarn, bun };
 }
 
-/** The colours clack paints with, as the code theme draws them in a terminal. */
 export interface TerminalColors {
 	foreground: string;
-	/** ANSI bright black: clack's bars and gutters. */
 	dim: string;
-	/** ANSI green: steps and successes. */
 	green: string;
-	/** ANSI yellow: warnings. */
 	yellow: string;
-	/** ANSI magenta: the spinner. */
 	magenta: string;
-	/** ANSI red: errors. */
 	red: string;
 }
 
