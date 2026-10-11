@@ -27,6 +27,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { violatesConstraint } from "@/core/idempotency";
 import type {
 	UsageRecordCreateRequest,
 	UsageRecordListRequest,
@@ -141,15 +142,8 @@ const emitUsageRecordFailure = (
 	});
 };
 
-const isUsageRecordIdempotencyConflict = (cause: unknown): boolean => {
-	if (!(cause instanceof Error)) {
-		return false;
-	}
-
-	const message = cause.message.toLowerCase();
-
-	return message.includes("usage_records_idempotency_key_idx");
-};
+const isUsageRecordIdempotencyConflict = (cause: unknown): boolean =>
+	violatesConstraint(cause, "usage_records_idempotency_key_idx");
 
 const usageRecordResponseOpenApiSchema: BetterCallOpenAPISchema = {
 	type: "object",
@@ -202,8 +196,9 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 					summary: "Create a usage record",
 					tags: ["Usage Records"],
 					description:
-						"Report usage for a metered subscription item. Usage records are append-only " +
-						"and feed into tiered/volume billing calculations at invoice time. " +
+						"Report usage for a metered subscription item. Usage records are append-only. " +
+						"At renewal, the period's records are aggregated with the price's usage_aggregation " +
+						"and billed through its tiers as a usage line, separate from the item's licensed quantity. " +
 						"Once created, a usage record cannot be updated or deleted through the API. " +
 						"The subscription item must belong to a price with a usage-based pricing model " +
 						"(TIERED or VOLUME with usage_aggregation set). " +

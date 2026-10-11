@@ -12,10 +12,16 @@ import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import {
 	createSubscriptionItem,
 	deleteSubscriptionItem,
+	retrieveSubscriptionItem,
 	updateSubscriptionItem,
 } from "@/core/api/routes/subscription-items/index";
 import { stripPrefix } from "@/core/db/utils";
-import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
+import {
+	priceCreateSchema,
+	productCreateRequestSchema,
+	subscriptionItemCreateSchema,
+	subscriptionItemUpdateSchema,
+} from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -82,7 +88,7 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 	const invoke = async (
 		endpoint: unknown,
 		input: {
-			method: "POST" | "PUT" | "DELETE";
+			method: "GET" | "POST" | "PUT" | "DELETE";
 			body?: Record<string, unknown>;
 			params?: Record<string, string>;
 		},
@@ -222,6 +228,114 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 
 			expect(error.errorCode).toBe(code);
 			expect(Number(error.statusCode)).toBe(400);
+		});
+	});
+
+	describe("on an active parent", () => {
+		const active = { status: SubscriptionStatus.ACTIVE };
+
+		test("create returns the committed item", async () => {
+			const { subscription } = await seedSubscription(active);
+			const price = await seedPrice();
+
+			const created = await invoke(createSubscriptionItem(rateLimiters), {
+				method: "POST",
+				body: {
+					subscription_id: subscription.id,
+					price_id: price.id,
+					quantity: 2,
+				},
+			});
+
+			expect(created).toMatchObject({
+				object: "subscription_item",
+				subscription_id: subscription.id,
+				price_id: price.id,
+				quantity: 2,
+			});
+			const items =
+				await kit.internalAdapter.findSubscriptionItemsBySubscription(
+					subscription.id,
+				);
+			expect(items).toHaveLength(3);
+		});
+
+		test("update returns the committed item", async () => {
+			const { item } = await seedSubscription(active);
+
+			const updated = await invoke(updateSubscriptionItem(rateLimiters), {
+				method: "PUT",
+				params: { id: item.id },
+				body: { quantity: 4 },
+			});
+
+			expect(updated).toMatchObject({ id: item.id, quantity: 4 });
+			const stored = await kit.internalAdapter.findSubscriptionItemById(
+				item.id,
+			);
+			expect(stored?.quantity).toBe(4);
+		});
+
+		test("retrieve returns the item", async () => {
+			const { item } = await seedSubscription(active);
+
+			const retrieved = await invoke(retrieveSubscriptionItem(rateLimiters), {
+				method: "GET",
+				params: { id: item.id },
+			});
+
+			expect(retrieved).toMatchObject({
+				id: item.id,
+				price_id: item.price_id,
+				quantity: 1,
+			});
+		});
+	});
+
+	describe("mid-period proration", () => {
+		const midPeriod = {
+			current_period_start: new Date(Date.now() - 15 * DAY_MS),
+			current_period_end: new Date(Date.now() + 15 * DAY_MS),
+		};
+
+		test("adding an item with ALWAYS_INVOICE invoices the rest of the period", async () => {
+			const { subscription } = await seedSubscription(midPeriod);
+			const price = await seedPrice();
+
+			await kit.internalAdapter.createSubscriptionItem(
+				subscriptionItemCreateSchema.parse({
+					subscription_id: subscription.id,
+					price_id: price.id,
+					quantity: 1,
+					proration_behavior: "ALWAYS_INVOICE",
+				}),
+			);
+
+			const { rows } = await kit.pool.query<{ total: number }>(
+				"select total from invoices where subscription_id = $1 and description = 'Proration adjustment'",
+				[stripPrefix(subscription.id)],
+			);
+			expect(rows).toEqual([{ total: 15_000 }]);
+		});
+
+		test("raising quantity with CREATE_PRORATIONS defers the adjustment to renewal", async () => {
+			const { subscription, item } = await seedSubscription(midPeriod);
+
+			await kit.internalAdapter.updateSubscriptionItem(
+				item.id,
+				subscriptionItemUpdateSchema.parse({
+					quantity: 3,
+					proration_behavior: "CREATE_PRORATIONS",
+				}),
+			);
+
+			const { rows } = await kit.pool.query<{
+				pending_proration_adjustment: number;
+			}>(
+				"select pending_proration_adjustment from subscriptions where id = $1",
+				[stripPrefix(subscription.id)],
+			);
+			expect(rows[0]?.pending_proration_adjustment).toBe(30_000);
 		});
 	});
 });

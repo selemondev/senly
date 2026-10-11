@@ -3,7 +3,7 @@ import {
 	defineTable,
 	foreignKey,
 	index,
-	positive,
+	nonNegative,
 } from "@senly/schema";
 
 export const invoiceLineItemSchema = defineTable(
@@ -39,7 +39,7 @@ export const invoiceLineItemSchema = defineTable(
 		invoiceLineItemsPriceIdxIndex: index("invoice_line_items_price_idx").on(
 			table.priceId,
 		),
-		invoiceLineItemsQuantityCheck: positive(
+		invoiceLineItemsQuantityCheck: nonNegative(
 			"invoice_line_items_quantity_check",
 			table.quantity,
 		),

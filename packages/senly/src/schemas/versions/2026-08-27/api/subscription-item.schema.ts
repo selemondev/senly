@@ -1,3 +1,4 @@
+import { ProrationBehavior } from "@senly/shared";
 import * as z from "zod";
 
 import { metadataSchema } from "@/core/utils/metadata";
@@ -10,6 +11,9 @@ const MeterIdSchema = publicIdSchema("mtr");
 const PriceIdSchema = publicIdSchema("price");
 const TimestampSchema = z.number().int();
 const QuantitySchema = z.number().int();
+const ProrationBehaviorSchema = z.enum(
+	Object.values(ProrationBehavior) as [string, ...string[]],
+);
 const SubscriptionItemIdRequestSchema = z.object({
 	id: SubscriptionItemIdSchema,
 });
@@ -19,6 +23,7 @@ export const subscriptionItemCreateSchema = z.object({
 	price_id: PriceIdSchema,
 	quantity: QuantitySchema.min(1).default(1),
 	metadata: MetadataSchema.optional(),
+	proration_behavior: ProrationBehaviorSchema.optional(),
 });
 
 export const subscriptionItemRetrieveSchema = SubscriptionItemIdRequestSchema;
@@ -28,10 +33,16 @@ export const subscriptionItemUpdateSchema = z
 		price_id: PriceIdSchema.optional(),
 		quantity: QuantitySchema.min(1).optional(),
 		metadata: MetadataSchema.optional(),
+		proration_behavior: ProrationBehaviorSchema.optional(),
 	})
-	.refine((data) => Object.values(data).some((val) => val !== undefined), {
-		message: "At least one field must be provided",
-	});
+	.refine(
+		({ proration_behavior: _prorationBehavior, ...fields }) =>
+			Object.values(fields).some((val) => val !== undefined),
+		{
+			message:
+				"At least one field must be provided (excluding proration_behavior)",
+		},
+	);
 
 export const subscriptionItemDeleteSchema = SubscriptionItemIdRequestSchema;
 
