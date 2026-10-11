@@ -12,7 +12,6 @@ import { getBaseAdapter } from "./get-base-adapter";
 // The model set resolves at runtime, so Kysely gets an open table-to-row schema.
 type DynamicKyselyDatabase = Kysely<Record<string, Record<string, unknown>>>;
 
-/** Resolves `options.database`: an adapter factory as-is, Kysely via the legacy layer, or a native pg/mysql2 pool via the runtime. */
 export const getAdapter = async (
 	options: SenlyOptions,
 ): Promise<DBAdapter<SenlyOptions>> => {

@@ -1,10 +1,3 @@
-/**
- * Mutation-guard triggers on real Postgres: the generated trigger layer applies and
- * fires for immutable (`ledger_entries`), undeletable (`events`) and freeze
- * (`payment_intents`) tables, rejecting with SQLSTATE `ST001` and the
- * `senly_immutability_violation: ...` message.
- */
-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -36,10 +29,6 @@ const TRIGGERS_SQL_PATH = join(
 	"triggers.sql",
 );
 
-/**
- * Run a statement expected to be rejected by a mutation guard and assert it
- * carries the dedicated SQLSTATE + message contract.
- */
 const assertGuardRejects = async (
 	kit: TestDatabase,
 	run: () => Promise<unknown>,
@@ -114,7 +103,6 @@ describe(
 				{ table: "ledger_entries", op: "DELETE", guard: "immutable" },
 			);
 
-			// The insert must still be present (both mutations rolled back).
 			const { rows } = await kit.pool.query(
 				`select "amount" from "ledger_entries" where "id" = $1`,
 				[id],
@@ -161,7 +149,6 @@ describe(
 				[customerId],
 			);
 
-			// Terminal (SUCCEEDED) intent — must be frozen.
 			const terminalId = randomUUID();
 			await kit.pool.query(
 				`insert into "payment_intents"
@@ -189,7 +176,6 @@ describe(
 				{ table: "payment_intents", op: "DELETE", guard: "freeze" },
 			);
 
-			// Non-terminal (PROCESSING) intent — update must SUCCEED.
 			const processingId = randomUUID();
 			await kit.pool.query(
 				`insert into "payment_intents"

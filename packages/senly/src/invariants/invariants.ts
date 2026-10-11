@@ -15,7 +15,6 @@ const isNonNegativeInteger = (value: number): boolean =>
 const isPositiveInteger = (value: number): boolean =>
 	Number.isInteger(value) && value > 0;
 
-/** I1: every ledger group balances in one currency, with at least two positive integer legs. */
 export const conservation: Invariant = {
 	id: "I1_CONSERVATION",
 	severity: "CRITICAL",
@@ -74,7 +73,6 @@ export const conservation: Invariant = {
 	},
 };
 
-/** I2: each provider event and each payment intent settles at most once. */
 export const oneToOneSettlement: Invariant = {
 	id: "I2_ONE_TO_ONE_SETTLEMENT",
 	severity: "CRITICAL",
@@ -195,7 +193,6 @@ export const idempotency: Invariant = {
 	},
 };
 
-/** I5: every money value is a non-negative integer in minor units. */
 export const integerMoney: Invariant = {
 	id: "I5_INTEGER_MONEY",
 	severity: "CRITICAL",
@@ -229,7 +226,6 @@ export const integerMoney: Invariant = {
 	},
 };
 
-/** I6: total = subtotal + tax - discount and amountDue = total - amountPaid, both within range. */
 export const invoiceArithmetic: Invariant = {
 	id: "I6_INVOICE_ARITHMETIC",
 	severity: "HIGH",
@@ -285,7 +281,6 @@ export const invoiceArithmetic: Invariant = {
 	},
 };
 
-/** I9: no benefit is GRANTED twice for the same customer, benefit and source. */
 export const benefitNonDoubleIssue: Invariant = {
 	id: "I9_BENEFIT_NON_DOUBLE_ISSUE",
 	severity: "HIGH",

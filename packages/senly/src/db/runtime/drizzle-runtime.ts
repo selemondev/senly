@@ -12,20 +12,16 @@ import { toDrizzleIR } from "./drizzle-ir";
 import { resolveProvider } from "./provider";
 
 export interface DrizzleRuntimeOptions {
-	/** Detected from the connection when omitted. */
 	provider?: DrizzleProvider;
 
-	/** A precompiled Drizzle schema, usually the one the Senly CLI generates. */
 	schema?: Record<string, unknown>;
 
-	/** A Portable Schema (DSL input, Schema IR or Drizzle IR), compiled when the runtime is built. */
 	portableSchema?: SchemaIR | SchemaInput;
 }
 
 const isDrizzleIR = (value: SchemaIR | SchemaInput): value is SchemaIR =>
 	typeof value === "object" && value !== null && "irVersion" in value;
 
-/** Builds a Drizzle-backed runtime with dialect, compiled schema and transactions, but no CRUD. */
 export const createDrizzleRuntime = (
 	connection: DatabaseConnection,
 	options: DrizzleRuntimeOptions = {},

@@ -119,7 +119,6 @@ export const runWithTransaction = async <R>(
 		});
 };
 
-/** Runs the hook after the current transaction commits, or immediately outside one. */
 export const queueAfterTransactionHook = async (
 	hook: () => Promise<void>,
 ): Promise<void> => {

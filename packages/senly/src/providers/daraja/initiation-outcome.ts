@@ -14,7 +14,6 @@ export const classifyProviderInitiationFailure = (
 
 export const PROVIDER_OUTCOME_UNKNOWN_CODE = "PROVIDER_OUTCOME_UNKNOWN";
 
-/** `safe_to_retry: false` tells an operator or agent not to re-issue the operation. */
 export const outcomeUnknownResolution = {
 	action: "reconcile",
 	safe_to_retry: false,

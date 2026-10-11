@@ -133,7 +133,6 @@ describeIntegration("instance in-process api surface", () => {
 			await database.internalAdapter.findCustomerById(other.id),
 		).toMatchObject({ id: other.id, first_name: "Ada" });
 
-		// A GET `:id` route takes the param from the same object.
 		expect(await senly.customers.retrieve({ id: created.id })).toMatchObject({
 			id: created.id,
 		});

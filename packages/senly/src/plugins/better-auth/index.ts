@@ -36,7 +36,6 @@ export type {
 
 const DEFAULT_PROVIDER = "better-auth";
 
-/** Splits an auth user into Senly's first/last name, falling back to the email local part when there is no name. */
 export const deriveCustomerNames = (
 	user: Pick<BetterAuthUser, "email"> & { name?: string | null },
 ): { first_name: string; last_name?: string } => {
@@ -137,7 +136,6 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 		return updated;
 	};
 
-	// Creates the customer and link on first sight when auto-create is on.
 	const resolveCustomerForSubject = async (
 		ctx: SenlyPluginContext,
 		user: BetterAuthUser,
@@ -221,7 +219,6 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 				},
 			),
 
-			/** rpc: the linked customer, or null when no link exists; never creates anything. */
 			getCustomer: createSenlyEndpoint(
 				"/better-auth/customer",
 				{
@@ -260,7 +257,6 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 				},
 			),
 
-			/** rpc: resolves the subject to a customer, creating it and the link on first sight unless auto-create is off. */
 			requireCustomer: createSenlyEndpoint(
 				"/better-auth/customer/resolve",
 				{
@@ -297,7 +293,6 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 				},
 			),
 
-			/** http: subject-deleted webhook; signature-checked, with cleanup on the plugin's own queue. */
 			subjectDeleted: createSenlyEndpoint(
 				"/better-auth/webhooks/subject-deleted",
 				{

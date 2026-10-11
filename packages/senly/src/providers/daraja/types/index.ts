@@ -18,7 +18,6 @@ export interface STKPushRequest {
 	amount: number;
 	account_reference: string;
 	transaction_desc?: string;
-	/** Opt-in token appended to the CallBackURL. */
 	callback_token?: string;
 }
 
@@ -93,13 +92,9 @@ export interface ParsedSTKCallback {
 	result_code: number;
 	result_desc: string;
 	success: boolean;
-	/** Only present on success */
 	amount?: number;
-	/** Only present on success */
 	provider_receipt_number?: string;
-	/** Only present on success */
 	transaction_date?: string;
-	/** Only present on success */
 	phone_number?: string;
 }
 
@@ -256,7 +251,6 @@ export interface PullTransactionsResponse {
 export interface ParsedPullTransaction {
 	transaction_id: string;
 	trx_date: string;
-	/** Parsed epoch ms of `trx_date`, or null if unparseable. */
 	transaction_at: number | null;
 	msisdn: string;
 	transaction_type: string;

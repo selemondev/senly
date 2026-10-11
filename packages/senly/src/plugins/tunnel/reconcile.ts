@@ -16,7 +16,6 @@ export type TunnelProvisionResult = {
 	url: string;
 	tunnelId: string;
 	hostname: string;
-	/** Connector token for `cloudflared tunnel run --token`. */
 	connectorToken: string;
 };
 

@@ -9,7 +9,6 @@ import { getMpesaCertificate } from "./certificates";
 // Daraja requires PKCS #1 v1.5 padding, not OAEP; the padding is random, so the output differs on every call.
 
 export interface GenerateSecurityCredentialOptions {
-	/** Defaults to the `NODE_ENV`-derived environment. */
 	environment?: MpesaEnvironment;
 	certificate?: string;
 }
@@ -36,7 +35,6 @@ export const generateSecurityCredential = (
 	return encrypted.toString("base64");
 };
 
-/** A pre-computed credential wins over generating one; `undefined` when neither is configured. */
 export const resolveSecurityCredential = (
 	explicit?: string,
 ): string | undefined => {

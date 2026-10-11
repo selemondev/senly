@@ -391,7 +391,6 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 				);
 			}
 
-			// Throws a 400 for malformed or non-Kenyan numbers.
 			const phoneNumber = normalizePhoneNumber(rawPhoneNumber);
 
 			const invoice = await requireOpenInvoiceByToken(ctx, token);

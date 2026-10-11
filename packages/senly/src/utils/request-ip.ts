@@ -10,7 +10,6 @@ const DEFAULT_DEVELOPMENT_TRUSTED_IP_HEADERS = [
 ] as const;
 const DEFAULT_PRODUCTION_TRUSTED_IP_HEADERS: readonly string[] = [];
 
-/** The configured headers, else the environment default. */
 export const resolveTrustedIpHeaders = (
 	options?: Pick<SenlyOptions, "trustedIpHeaders">,
 ): readonly string[] =>
@@ -19,7 +18,6 @@ export const resolveTrustedIpHeaders = (
 		? DEFAULT_DEVELOPMENT_TRUSTED_IP_HEADERS
 		: DEFAULT_PRODUCTION_TRUSTED_IP_HEADERS);
 
-/** Resolves the client IP from the trusted headers, or null when none carries one. */
 export const getTrustedRequestIp = (
 	headers: Headers,
 	options?: Pick<SenlyOptions, "trustedIpHeaders">,

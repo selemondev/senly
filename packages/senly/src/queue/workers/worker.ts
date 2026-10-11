@@ -96,15 +96,15 @@ import type {
 	BenefitResponse,
 	SubscriptionResponse,
 } from "@/core/schemas";
+import {
+	computeRefundableAmount,
+	REFUND_CONSUMING_STATUSES,
+} from "@/core/schemas";
 import type { InvoicePaymentFailure } from "@/core/subscriptions/dunning";
 import {
 	recordInvoicePaymentFailure,
 	runInvoicePaymentFailureEffects,
 } from "@/core/subscriptions/dunning";
-import {
-	computeRefundableAmount,
-	REFUND_CONSUMING_STATUSES,
-} from "@/core/schemas";
 import {
 	requeueHeldCollection,
 	resumeSubscriptionInTransaction,
@@ -480,7 +480,6 @@ export const handlePaymentInitiation = async (
 	}
 };
 
-// Zero when the basis is not cash or no linked invoice resolves.
 const resolveCaptureTaxPortion = async (
 	paymentIntent: { id: string; amount: number; invoice_id?: string | null },
 	internalAdapter: InternalAdapter,
@@ -1556,7 +1555,6 @@ const emitRefundLifecycle = async (
 	);
 };
 
-/** For reversals that could not even be attempted. */
 export const markRefundInitiationFailed = async (
 	context: PaymentContext,
 	internalAdapter: InternalAdapter,
@@ -2055,7 +2053,6 @@ export const handleInvoiceFinalize = async (
 
 	const customer = await requireCustomer(internalAdapter, result.customer_id);
 
-	// Only SEND_INVOICE arrears invoices are collected via an emailed pay link.
 	const paymentToken =
 		result.collection_method === "SEND_INVOICE"
 			? await internalAdapter.findInvoicePaymentToken(data.invoice_id)
