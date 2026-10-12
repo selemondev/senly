@@ -1,62 +1,24 @@
 "use client";
 
+import {
+	breakdownRow,
+	breakdownTotals,
+	defaultUsageBreakdownLabels,
+	fill,
+	USAGE_BREAKDOWN_LABEL_COLUMNS,
+	type UsageBreakdownItem,
+	type UsageBreakdownLabels,
+	type UsageBreakdownPlan,
+	usageBreakdownFormats,
+	usagePercent,
+} from "@senly/billing-core";
 import { cn } from "@senly/ui";
 import type { ReactNode } from "react";
 import { useId, useMemo } from "react";
 
 import { AnimatedNumber, type AnimatedNumberFormat } from "./animated-number";
-import { fill } from "./internal/template";
-import { usagePercent, usageRatio, usageTone } from "./internal/usage";
 
-export type UsageBreakdownItem = {
-	id: string;
-	name: string;
-	unit: string;
-	used: number;
-	/** Quantity the plan includes before overage is billed; omit for pay-as-you-go meters. */
-	included?: number;
-	unitPrice: number;
-	/** Units the price covers, e.g. 1000 for a price per 1,000 calls; cost is prorated. Defaults to 1. */
-	per?: number;
-};
-
-export type UsageBreakdownPlan = {
-	name: string;
-	price: number;
-};
-
-export type UsageBreakdownLabels = {
-	title: string;
-	meter: string;
-	included: string;
-	used: string;
-	overage: string;
-	rate: string;
-	cost: string;
-	usageCharges: string;
-	basePrice: string;
-	total: string;
-	empty: string;
-	noneIncluded: string;
-	/** Share of the included quantity used; `{percent}` is replaced with the number. */
-	usedPercent: string;
-};
-
-const defaultLabels: UsageBreakdownLabels = {
-	title: "Usage breakdown",
-	meter: "Meter",
-	included: "Included",
-	used: "Used",
-	overage: "Overage",
-	rate: "Rate",
-	cost: "Cost",
-	usageCharges: "Usage charges",
-	basePrice: "Base price",
-	total: "Estimated total",
-	empty: "No usage this period.",
-	noneIncluded: "None",
-	usedPercent: "{percent}% used",
-};
+export type { UsageBreakdownItem, UsageBreakdownLabels, UsageBreakdownPlan };
 
 export type UsageBreakdownProps = {
 	items: UsageBreakdownItem[];
@@ -69,22 +31,6 @@ export type UsageBreakdownProps = {
 	className?: string;
 };
 
-function breakdownRow(item: UsageBreakdownItem) {
-	const overage = Math.max(0, item.used - (item.included ?? 0));
-	const per = item.per ?? 1;
-	return {
-		item,
-		// Pay-as-you-go meters have nothing to run out of, so they stay neutral.
-		tone:
-			item.included === undefined
-				? "default"
-				: usageTone(usageRatio(item.used, item.included)),
-		overage,
-		per,
-		cost: (overage / per) * item.unitPrice,
-	};
-}
-
 export function UsageBreakdown({
 	items,
 	period,
@@ -94,19 +40,11 @@ export function UsageBreakdown({
 	labels,
 	className,
 }: UsageBreakdownProps) {
-	const copy = { ...defaultLabels, ...labels };
+	const copy = { ...defaultUsageBreakdownLabels, ...labels };
 	const headingId = useId();
 	const periodId = useId();
-	const numbers = useMemo(() => new Intl.NumberFormat(locales), [locales]);
-	// Rates are often fractions of the money format's precision, so keep cents unless the rate is whole.
-	const rates = useMemo(
-		() =>
-			new Intl.NumberFormat(locales, {
-				...format,
-				minimumFractionDigits: 2,
-				maximumFractionDigits: Math.max(2, format?.maximumFractionDigits ?? 2),
-				trailingZeroDisplay: "stripIfInteger",
-			}),
+	const { numbers, rates } = useMemo(
+		() => usageBreakdownFormats(locales, format),
 		[locales, format],
 	);
 	const money = (value: number) => (
@@ -114,9 +52,7 @@ export function UsageBreakdown({
 	);
 
 	const rows = items.map(breakdownRow);
-	const usageCharges = rows.reduce((sum, row) => sum + row.cost, 0);
-	const total = usageCharges + (plan?.price ?? 0);
-	const labelColumns = 5;
+	const { usageCharges, total } = breakdownTotals(rows, plan);
 
 	return (
 		<section
@@ -230,7 +166,7 @@ export function UsageBreakdown({
 						{plan ? (
 							<>
 								<tr className="senly-usage-breakdown__sum">
-									<th scope="row" colSpan={labelColumns}>
+									<th scope="row" colSpan={USAGE_BREAKDOWN_LABEL_COLUMNS}>
 										{copy.usageCharges}
 									</th>
 									<td className="senly-usage-breakdown__numeric">
@@ -238,7 +174,7 @@ export function UsageBreakdown({
 									</td>
 								</tr>
 								<tr className="senly-usage-breakdown__sum">
-									<th scope="row" colSpan={labelColumns}>
+									<th scope="row" colSpan={USAGE_BREAKDOWN_LABEL_COLUMNS}>
 										{copy.basePrice}
 										<span className="senly-usage-breakdown__plan">
 											{" · "}
@@ -252,7 +188,7 @@ export function UsageBreakdown({
 							</>
 						) : null}
 						<tr className="senly-usage-breakdown__sum senly-usage-breakdown__total">
-							<th scope="row" colSpan={labelColumns}>
+							<th scope="row" colSpan={USAGE_BREAKDOWN_LABEL_COLUMNS}>
 								{plan ? copy.total : copy.usageCharges}
 							</th>
 							<td className="senly-usage-breakdown__numeric">{money(total)}</td>

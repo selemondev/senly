@@ -1,0 +1,86 @@
+{
+  "name": "@senly/billing-core",
+  "version": "0.0.0",
+  "description": "Framework-free logic, labels, formatting and styles shared by the Senly billing components.",
+  "keywords": [
+    "billing",
+    "components",
+    "senly"
+  ],
+  "bugs": {
+    "url": "https://github.com/selemondev/senly/issues"
+  },
+  "license": "MIT",
+  "author": {
+    "name": "Selemon Brahanu ( selemondev )"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/selemondev/senly.git",
+    "directory": "packages/billing-core"
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "type": "module",
+  "sideEffects": [
+    "./dist/*.css",
+    "./src/styles.css",
+    "./src/styles/*.css"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "dev-source": {
+        "types": "./src/index.ts",
+        "default": "./src/index.ts"
+      },
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./number-flow": {
+      "dev-source": {
+        "types": "./src/number-flow.ts",
+        "default": "./src/number-flow.ts"
+      },
+      "types": "./dist/number-flow.d.ts",
+      "import": "./dist/number-flow.js",
+      "default": "./dist/number-flow.js"
+    },
+    "./chart": {
+      "dev-source": {
+        "types": "./src/chart/index.ts",
+        "default": "./src/chart/index.ts"
+      },
+      "types": "./dist/chart/index.d.ts",
+      "import": "./dist/chart/index.js",
+      "default": "./dist/chart/index.js"
+    },
+    "./styles.css": {
+      "dev-source": "./src/styles.css",
+      "default": "./dist/styles.css"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
+    "build": "bun run clean && bun run build:assets && bun run build:types",
+    "build:assets": "bun scripts/build.ts",
+    "build:types": "tsc --project tsconfig.build.json",
+    "lint": "oxlint .",
+    "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
+    "test": "vitest run --config ../../vitest.config.ts tests"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.0",
+    "typescript": "7.0.2",
+    "vitest": "^4.1.11"
+  }
+}

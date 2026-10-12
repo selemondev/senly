@@ -1,0 +1,17 @@
+import { svelte } from "@sveltejs/vite-plugin-svelte";
+import { svelteTesting } from "@testing-library/svelte/vite";
+import { defaultClientConditions } from "vite";
+import { defineProject } from "vitest/config";
+
+export default defineProject({
+	plugins: [svelte(), svelteTesting()],
+	resolve: {
+		conditions: ["dev-source", ...defaultClientConditions],
+	},
+	test: {
+		name: "svelte",
+		environment: "happy-dom",
+		include: ["tests/**/*.test.ts"],
+		globals: true,
+	},
+});
