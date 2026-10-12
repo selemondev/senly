@@ -63,6 +63,7 @@ export const subscriptionSchema = defineTable(
 			.default(0)
 			.notNull(),
 		metadata: column.json("metadata"),
+		testClockId: column.uuid("test_clock_id"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 		updatedAt: column
 			.timestamptz("updated_at")
@@ -138,5 +139,14 @@ export const subscriptionSchema = defineTable(
 			.columns(table.discountId)
 			.references((schema) => schema.discountSchema!.id!)
 			.onDelete("set_null"),
+		subscriptionsTestClockIdxIndex: index("subscriptions_test_clock_idx").on(
+			table.testClockId,
+		),
+		subscriptionsTestClockIdTestClocksIdFk0ForeignKey: foreignKey(
+			"subscriptions_test_clock_id_test_clocks_id_fk_0",
+		)
+			.columns(table.testClockId)
+			.references((schema) => schema.testClockSchema!.id!)
+			.onDelete("restrict"),
 	}),
 );

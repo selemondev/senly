@@ -20,6 +20,7 @@ import { collectionMethodType, subscriptionStatusType } from "../enums";
 import { customerSchema } from "./customers";
 import { discountSchema } from "./discounts";
 import { paymentMethodSchema } from "./payment-methods";
+import { testClockSchema } from "./test-clocks";
 
 export const subscriptionSchema: any = pgTable(
 	"subscriptions",
@@ -77,6 +78,7 @@ export const subscriptionSchema: any = pgTable(
 			.default(0),
 		pendingProrationTax: integer("pending_proration_tax").notNull().default(0),
 		metadata: jsonb("metadata"),
+		testClockId: uuid("test_clock_id"),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,
@@ -128,6 +130,11 @@ export const subscriptionSchema: any = pgTable(
 			foreignColumns: [discountSchema.id],
 			name: "subscriptions_discount_id_discounts_id_fk_2",
 		}).onDelete("set null"),
+		foreignKey({
+			columns: [table.testClockId],
+			foreignColumns: [testClockSchema.id],
+			name: "subscriptions_test_clock_id_test_clocks_id_fk_0",
+		}).onDelete("restrict"),
 		index("subscriptions_customer_status_idx").on(
 			table.customerId,
 			table.status,
@@ -155,5 +162,6 @@ export const subscriptionSchema: any = pgTable(
 				'("trial_start" IS NULL) OR ("trial_end" IS NULL) OR ("trial_start" < "trial_end")',
 			),
 		),
+		index("subscriptions_test_clock_idx").on(table.testClockId),
 	],
 );

@@ -1,4 +1,11 @@
-import { and, column, defineTable, index, unique } from "@senly/schema";
+import {
+	and,
+	column,
+	defineTable,
+	foreignKey,
+	index,
+	unique,
+} from "@senly/schema";
 
 export const customerSchema = defineTable(
 	"customers",
@@ -13,6 +20,7 @@ export const customerSchema = defineTable(
 		externalId: column.string("external_id", { length: 255 }),
 		deleted: column.boolean("deleted").default(false).notNull(),
 		deletedAt: column.timestamptz("deleted_at"),
+		testClockId: column.uuid("test_clock_id"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
 	},
@@ -29,5 +37,14 @@ export const customerSchema = defineTable(
 		customerExternalIdIdxUnique: unique("customer_external_id_idx")
 			.on(table.externalId)
 			.when(and(table.externalId.isNotNull(), table.deleted.eq(false))),
+		customersTestClockIdxIndex: index("customers_test_clock_idx").on(
+			table.testClockId,
+		),
+		customersTestClockIdTestClocksIdFk0ForeignKey: foreignKey(
+			"customers_test_clock_id_test_clocks_id_fk_0",
+		)
+			.columns(table.testClockId)
+			.references((schema) => schema.testClockSchema!.id!)
+			.onDelete("restrict"),
 	}),
 );

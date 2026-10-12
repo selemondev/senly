@@ -53,5 +53,6 @@ export default defineTableVersionManifest({
 		"benefit_fulfillments",
 		"benefit_oauth_links",
 		"benefit_files",
+		"test_clocks",
 	],
 });
