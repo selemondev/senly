@@ -14,9 +14,9 @@ import NumberFlowLite, {
 	type Data,
 	prefersReducedMotion as _prefersReducedMotion,
 	canAnimate as _canAnimate,
-	define
-} from './core/lite'
-import { BROWSER } from './core/util/env'
+	define,
+	BROWSER
+} from '@senly/billing-core/number-flow'
 
 const REACT_MAJOR = parseInt(React.version.match(/^(\d+)\./)?.[1]!)
 const isReact19 = REACT_MAJOR >= 19

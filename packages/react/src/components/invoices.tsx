@@ -1,28 +1,30 @@
 "use client";
 
+import {
+	defaultInvoiceDetailLabels,
+	defaultInvoiceListLabels,
+	INVOICE_DEFAULTS,
+	type InvoiceDetailLabels,
+	type InvoiceDocument as CoreInvoiceDocument,
+	invoiceHasQuantities,
+	type InvoiceLine as CoreInvoiceLine,
+	type InvoiceListLabels,
+	type InvoiceStatus,
+	invoiceStatusLabel,
+	type InvoiceSummary as CoreInvoiceSummary,
+	invoiceViewLabel,
+	isInvoicePayable,
+} from "@senly/billing-core";
 import { cn } from "@senly/ui";
 import { Button } from "@senly/ui/button";
 import { useId } from "react";
 import type { MouseEvent, ReactNode } from "react";
 
-export type InvoiceStatus = "draft" | "open" | "paid" | "overdue" | "void";
+export type { InvoiceDetailLabels, InvoiceListLabels, InvoiceStatus };
 
-export type InvoiceSummary = {
-	id: string;
-	number: string;
-	date: string;
-	dueDate?: string;
-	amount: ReactNode;
-	status: InvoiceStatus;
-};
-
-const defaultStatusLabels: Record<InvoiceStatus, string> = {
-	draft: "Draft",
-	open: "Open",
-	paid: "Paid",
-	overdue: "Overdue",
-	void: "Void",
-};
+export type InvoiceSummary = CoreInvoiceSummary<ReactNode>;
+export type InvoiceLine = CoreInvoiceLine<ReactNode>;
+export type InvoiceDocument = CoreInvoiceDocument<ReactNode>;
 
 type InvoiceStatusBadgeProps = {
 	status: InvoiceStatus;
@@ -32,28 +34,10 @@ type InvoiceStatusBadgeProps = {
 function InvoiceStatusBadge({ status, labels }: InvoiceStatusBadgeProps) {
 	return (
 		<span className="senly-invoices__status" data-status={status}>
-			{labels?.[status] ?? defaultStatusLabels[status]}
+			{invoiceStatusLabel(status, labels)}
 		</span>
 	);
 }
-
-export type InvoiceListLabels = {
-	caption: string;
-	number: string;
-	dueDate: string;
-	amount: string;
-	status: string;
-	view: string;
-};
-
-const defaultListLabels: InvoiceListLabels = {
-	caption: "Invoices",
-	number: "Invoice",
-	dueDate: "Due",
-	amount: "Amount",
-	status: "Status",
-	view: "View invoice {number}",
-};
 
 export type InvoiceListProps = {
 	invoices: InvoiceSummary[];
@@ -69,12 +53,12 @@ export function InvoiceList({
 	invoices,
 	onSelect,
 	selectedId,
-	emptyLabel = "No invoices yet",
+	emptyLabel = INVOICE_DEFAULTS.emptyLabel,
 	labels,
 	statusLabels,
 	className,
 }: InvoiceListProps) {
-	const copy = { ...defaultListLabels, ...labels };
+	const copy = { ...defaultInvoiceListLabels, ...labels };
 	const headingId = useId();
 
 	return (
@@ -132,10 +116,7 @@ export function InvoiceList({
 												<button
 													type="button"
 													className="senly-invoices__number senly-invoices__open"
-													aria-label={copy.view.replace(
-														"{number}",
-														invoice.number,
-													)}
+													aria-label={invoiceViewLabel(copy, invoice.number)}
 													aria-current={selected ? "true" : undefined}
 													onClick={select}
 												>
@@ -181,53 +162,6 @@ export function InvoiceList({
 	);
 }
 
-export type InvoiceLine = {
-	label: string;
-	quantity?: number;
-	amount: ReactNode;
-};
-
-export type InvoiceDocument = {
-	number: string;
-	status: InvoiceStatus;
-	issuedOn: string;
-	dueOn?: string;
-	billedTo: { name: string; email?: string };
-	lines: InvoiceLine[];
-	subtotal?: ReactNode;
-	discount?: { label: string; amount: ReactNode };
-	total: ReactNode;
-	amountDue: ReactNode;
-};
-
-export type InvoiceDetailLabels = {
-	title: string;
-	issued: string;
-	due: string;
-	billedTo: string;
-	description: string;
-	quantity: string;
-	amount: string;
-	subtotal: string;
-	total: string;
-	amountDue: string;
-	download: string;
-};
-
-const defaultDetailLabels: InvoiceDetailLabels = {
-	title: "Invoice",
-	issued: "Issued",
-	due: "Due",
-	billedTo: "Billed to",
-	description: "Description",
-	quantity: "Qty",
-	amount: "Amount",
-	subtotal: "Subtotal",
-	total: "Total",
-	amountDue: "Amount due",
-	download: "Download PDF",
-};
-
 export type InvoiceDetailProps = {
 	invoice: InvoiceDocument;
 	merchant: { name: string; logo?: ReactNode };
@@ -244,18 +178,14 @@ export function InvoiceDetail({
 	merchant,
 	onPay,
 	onDownload,
-	payLabel = "Pay invoice",
+	payLabel = INVOICE_DEFAULTS.payLabel,
 	labels,
 	statusLabels,
 	className,
 }: InvoiceDetailProps) {
-	const copy = { ...defaultDetailLabels, ...labels };
-	const payable =
-		onPay !== undefined &&
-		(invoice.status === "open" || invoice.status === "overdue");
-	const showQuantity = invoice.lines.some(
-		(line) => line.quantity !== undefined,
-	);
+	const copy = { ...defaultInvoiceDetailLabels, ...labels };
+	const payable = onPay !== undefined && isInvoicePayable(invoice.status);
+	const showQuantity = invoiceHasQuantities(invoice.lines);
 	const headingId = useId();
 
 	return (

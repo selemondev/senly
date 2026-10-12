@@ -1,5 +1,13 @@
 "use client";
 
+import {
+	hasYearlyPricing,
+	planPrice,
+	PRICING_TABLE_DEFAULTS,
+	type PricingInterval,
+	type PricingPlan as CorePricingPlan,
+	pricingColumns,
+} from "@senly/billing-core";
 import { cn } from "@senly/ui";
 import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
@@ -8,18 +16,9 @@ import { useState } from "react";
 
 import { AnimatedNumber, type AnimatedNumberFormat } from "./animated-number";
 
-export type PricingInterval = "monthly" | "yearly";
+export type { PricingInterval };
 
-export type PricingPlan = {
-	id: string;
-	name: string;
-	description?: string;
-	price: { monthly: ReactNode | number; yearly?: ReactNode | number };
-	features: string[];
-	badge?: string;
-	highlighted?: boolean;
-	ctaLabel?: string;
-};
+export type PricingPlan = CorePricingPlan<ReactNode>;
 
 export type PricingTableProps = {
 	plans: PricingPlan[];
@@ -48,14 +47,14 @@ export function PricingTable({
 	onIntervalChange,
 	currentPlanId,
 	onSelect,
-	monthlyLabel = "Monthly",
-	yearlyLabel = "Yearly",
+	monthlyLabel = PRICING_TABLE_DEFAULTS.monthlyLabel,
+	yearlyLabel = PRICING_TABLE_DEFAULTS.yearlyLabel,
 	yearlyBadge,
-	intervalLabel = "Billing interval",
-	ctaLabel = "Get started",
-	currentPlanLabel = "Current plan",
-	perMonthLabel = "/ month",
-	perYearLabel = "/ year",
+	intervalLabel = PRICING_TABLE_DEFAULTS.intervalLabel,
+	ctaLabel = PRICING_TABLE_DEFAULTS.ctaLabel,
+	currentPlanLabel = PRICING_TABLE_DEFAULTS.currentPlanLabel,
+	perMonthLabel = PRICING_TABLE_DEFAULTS.perMonthLabel,
+	perYearLabel = PRICING_TABLE_DEFAULTS.perYearLabel,
 	format,
 	locales,
 	className,
@@ -63,7 +62,7 @@ export function PricingTable({
 	const [uncontrolled, setUncontrolled] =
 		useState<PricingInterval>(defaultInterval);
 	const interval = intervalProp ?? uncontrolled;
-	const hasYearly = plans.some((plan) => plan.price.yearly != null);
+	const hasYearly = hasYearlyPricing(plans);
 
 	const setInterval = (next: PricingInterval) => {
 		if (next === interval) return;
@@ -74,7 +73,7 @@ export function PricingTable({
 	return (
 		<div
 			className={cn("senly-pricing-table", className)}
-			data-columns={Math.min(Math.max(plans.length, 1), 3)}
+			data-columns={pricingColumns(plans.length)}
 		>
 			{hasYearly ? (
 				<div className="senly-pricing-table__toolbar">
@@ -111,7 +110,8 @@ export function PricingTable({
 			) : null}
 			<ul className="senly-pricing-table__grid">
 				{plans.map((plan) => {
-					const yearly = interval === "yearly" && plan.price.yearly != null;
+					const price = planPrice(plan, interval);
+					const { yearly } = price;
 					const isCurrent = plan.id === currentPlanId;
 					return (
 						<li
@@ -139,17 +139,11 @@ export function PricingTable({
 								) : null}
 							</div>
 							<div className="senly-pricing-table__price">
-								{typeof plan.price.monthly === "number" &&
-								(plan.price.yearly == null ||
-									typeof plan.price.yearly === "number") ? (
+								{price.kind === "number" ? (
 									<p className="senly-pricing-table__price-line" data-active="">
 										<AnimatedNumber
 											className="senly-pricing-table__amount"
-											value={
-												yearly && typeof plan.price.yearly === "number"
-													? plan.price.yearly
-													: plan.price.monthly
-											}
+											value={price.value}
 											format={format}
 											locales={locales}
 										/>
@@ -161,7 +155,7 @@ export function PricingTable({
 											>
 												{perMonthLabel}
 											</span>
-											{plan.price.yearly != null ? (
+											{price.hasYearly ? (
 												<span
 													className="senly-pricing-table__period"
 													data-active={yearly ? "" : undefined}
@@ -176,13 +170,13 @@ export function PricingTable({
 									<>
 										<PriceLine
 											active={!yearly}
-											amount={plan.price.monthly}
+											amount={price.monthly}
 											period={perMonthLabel}
 										/>
-										{plan.price.yearly != null ? (
+										{price.yearlyAmount != null ? (
 											<PriceLine
 												active={yearly}
-												amount={plan.price.yearly}
+												amount={price.yearlyAmount}
 												period={perYearLabel}
 											/>
 										) : null}
