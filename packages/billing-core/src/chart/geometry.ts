@@ -17,16 +17,21 @@ import type {
 /** The React chart's recharts settings, so every renderer lays out the same plot. */
 export const USAGE_CHART_LAYOUT = {
 	margin: { top: 8, right: 0, bottom: 0, left: 0 },
+	/** Narrowest value axis; it widens to fit its longest label. */
 	yAxisWidth: 48,
+	/** Room left of the longest value label, so it never touches the card edge. */
+	yAxisInset: 4,
 	xAxisHeight: 30,
 	tickSize: 6,
 	tickMargin: 8,
 	xMinTickGap: 24,
 	yMinTickGap: 5,
 	tickCount: 5,
-	fontSize: 11,
-	lineHeight: 13,
+	fontSize: 12,
+	lineHeight: 15,
 	barCategoryGap: 0.1,
+	/** A lone day or a short range would otherwise draw slabs as wide as the plot. */
+	maxBarSize: 64,
 	barRadius: 3,
 	strokeWidth: 1.5,
 	activeDotRadius: 3,
@@ -99,6 +104,8 @@ export interface UsageChartAreaSeries {
 	areaPath: string;
 	/** One entry per datum; `null` where the value is missing. */
 	points: (UsageChartValuePoint | null)[];
+	/** A single datum draws no line, so it is marked with a dot, as recharts does. */
+	dots: UsageChartActiveDot[];
 }
 
 export interface UsageChartBar extends ChartRect {
@@ -187,6 +194,57 @@ function nearestIndex(coordinate: number, centres: readonly number[]) {
 	return last;
 }
 
+const estimateText = (text: string) =>
+	text.length * USAGE_CHART_LAYOUT.fontSize * 0.6;
+
+function valueMax(values: readonly (number | null)[][], type: UsageChartType) {
+	let max = 0;
+	const count = values[0]?.length ?? 0;
+	for (let i = 0; i < count; i++) {
+		let stack = 0;
+		for (const row of values) {
+			const value = row[i] ?? 0;
+			if (type === "bar") stack += value;
+			else if (value > max) max = value;
+		}
+		if (stack > max) max = stack;
+	}
+	return max;
+}
+
+function axisWidth(
+	labels: readonly string[],
+	measureText: (text: string) => number,
+) {
+	const layout = USAGE_CHART_LAYOUT;
+	const widest = Math.max(0, ...labels.map(measureText));
+	return Math.max(
+		layout.yAxisWidth,
+		Math.ceil(widest) + layout.tickSize + layout.tickMargin + layout.yAxisInset,
+	);
+}
+
+/**
+ * Value-axis width for this data, the same number `computeUsageChartGeometry`
+ * lays out with; the React chart passes it to recharts' YAxis.
+ */
+export function usageChartYAxisWidth(
+	input: Omit<UsageChartGeometryInput, "width" | "height">,
+): number {
+	if (input.data.length === 0) return USAGE_CHART_LAYOUT.yAxisWidth;
+	const formatValue =
+		input.formatValue ?? ((value: number) => value.toLocaleString());
+	const values = resolveSeries(input.series).map((item) =>
+		input.data.map((datum) => readValue(datum[item.key])),
+	);
+	const ticks = niceTicks(
+		0,
+		valueMax(values, input.type ?? "area"),
+		USAGE_CHART_LAYOUT.tickCount,
+	);
+	return axisWidth(ticks.map(formatValue), input.measureText ?? estimateText);
+}
+
 export function computeUsageChartGeometry(
 	input: UsageChartGeometryInput,
 ): UsageChartGeometry {
@@ -196,18 +254,26 @@ export function computeUsageChartGeometry(
 	const height = Math.max(0, input.height);
 	const formatValue =
 		input.formatValue ?? ((value: number) => value.toLocaleString());
-	const measureText =
-		input.measureText ??
-		((text: string) => text.length * layout.fontSize * 0.6);
+	const measureText = input.measureText ?? estimateText;
 	const { data } = input;
 	const series = resolveSeries(input.series);
+	const values = series.map((item) =>
+		data.map((datum) => readValue(datum[item.key])),
+	);
+	const dataMax = valueMax(values, type);
+	const count = data.length;
+	const allTicks = count === 0 ? [] : niceTicks(0, dataMax, layout.tickCount);
+	const yAxisWidth =
+		count === 0
+			? layout.yAxisWidth
+			: axisWidth(allTicks.map(formatValue), measureText);
 
 	const plot: ChartRect = {
-		x: layout.margin.left + layout.yAxisWidth,
+		x: layout.margin.left + yAxisWidth,
 		y: layout.margin.top,
 		width: Math.max(
 			0,
-			width - layout.margin.left - layout.margin.right - layout.yAxisWidth,
+			width - layout.margin.left - layout.margin.right - yAxisWidth,
 		),
 		height: Math.max(
 			0,
@@ -215,25 +281,10 @@ export function computeUsageChartGeometry(
 		),
 	};
 	const plotBottom = plot.y + plot.height;
-	const count = data.length;
 	const empty = count === 0 || plot.width <= 0 || plot.height <= 0;
 
-	const values = series.map((item) =>
-		data.map((datum) => readValue(datum[item.key])),
-	);
+	const tickValues = empty ? [] : allTicks;
 
-	let dataMax = 0;
-	for (let i = 0; i < count; i++) {
-		let stack = 0;
-		for (const row of values) {
-			const value = row[i] ?? 0;
-			if (type === "bar") stack += value;
-			else if (value > dataMax) dataMax = value;
-		}
-		if (stack > dataMax) dataMax = stack;
-	}
-
-	const tickValues = empty ? [] : niceTicks(0, dataMax, layout.tickCount);
 	const domain: readonly [number, number] = [
 		Math.min(0, tickValues[0] ?? 0),
 		Math.max(dataMax, tickValues[tickValues.length - 1] ?? 0),
@@ -318,18 +369,33 @@ export function computeUsageChartGeometry(
 						}
 					}
 					if (run.length > 0) runs.push(run);
+					const lone = count === 1 ? points[0] : null;
 					return {
 						series: item,
 						linePath: runs.map((r) => monotoneLinePath(r)).join(""),
 						areaPath: runs.map((r) => monotoneAreaPath(r, yAt(0))).join(""),
 						points,
+						dots: lone
+							? [
+									{
+										key: item.key,
+										cx: lone.x,
+										cy: lone.y,
+										r: layout.activeDotRadius,
+										color: item.colorVar,
+									},
+								]
+							: [],
 					};
 				})
 			: [];
 
+	// recharts' getBarPositions: the bar shrinks to maxBarSize and stays centred in its band.
 	const gap = Math.min(bandwidth * layout.barCategoryGap, bandwidth);
 	const rawBarWidth = bandwidth - 2 * gap;
-	const barWidth = rawBarWidth > 1 ? Math.round(rawBarWidth) : rawBarWidth;
+	const fullBarWidth = rawBarWidth > 1 ? Math.round(rawBarWidth) : rawBarWidth;
+	const barWidth = Math.min(fullBarWidth, layout.maxBarSize);
+	const barOffset = gap + (fullBarWidth - barWidth) / 2;
 	const stackTops = Array.from({ length: count }, () => 0);
 	const bars: UsageChartBarSeries[] =
 		type === "bar" && !empty
@@ -348,7 +414,7 @@ export function computeUsageChartGeometry(
 						const y = yAt(top);
 						const barHeight = yAt(base) - y;
 						if (barHeight <= 0 || barWidth <= 0) continue;
-						const x = plot.x + bandwidth * i + gap;
+						const x = plot.x + bandwidth * i + barOffset;
 						segments.push({
 							index: i,
 							value,
