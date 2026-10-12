@@ -74,6 +74,11 @@ export const DELIVERIES_PAGE_DEFAULT = 25;
  *   subscription's invoice, has not settled, so the action would race it.
  *   Nothing changed, and the payment's result can change the status the
  *   action depends on.
+ * - `unknown_test_clock`: no such test clock, or it was deleted.
+ * - `test_clock_advancing`: the clock is already advancing; the write waits
+ *   for it to finish.
+ * - `test_clocks_disabled`: the app runs without `testClocks: true`, or its
+ *   @senly/core predates test clocks, so Studio hides the page.
  * - `domain_unavailable`: the instance's `$context` never booted — or it
  *   exposes no callable surface to write through — so the request is not
  *   possible at all. Nothing the caller can fix.
@@ -111,6 +116,9 @@ export const domainErrorCodeSchema = z.enum([
 	"unknown_meter",
 	"customer_has_no_external_id",
 	"payment_in_progress",
+	"unknown_test_clock",
+	"test_clock_advancing",
+	"test_clocks_disabled",
 	"domain_unavailable",
 	"invalid_query",
 	"read_only",
@@ -310,7 +318,10 @@ export const customerTransactionSchema = z.object({
 });
 export type CustomerTransaction = z.infer<typeof customerTransactionSchema>;
 
-/** `events` defaults to empty because the hosted UI also reads older connector releases. */
+/**
+ * `events` and `testClock` default because the hosted UI also reads older
+ * connector releases. `testClock` is null for a customer on real time.
+ */
 export const customerDetailSchema = z.object({
 	customer: customerSummarySchema.extend({ metadata: z.unknown() }),
 	subscriptions: z.array(customerSubscriptionSchema),
@@ -318,6 +329,10 @@ export const customerDetailSchema = z.object({
 	invoices: z.array(customerInvoiceSchema),
 	transactions: z.array(customerTransactionSchema),
 	events: z.array(eventSummarySchema).default([]),
+	testClock: z
+		.object({ id: z.string(), name: z.string(), frozenTime: z.string() })
+		.nullable()
+		.default(null),
 });
 export type CustomerDetail = z.infer<typeof customerDetailSchema>;
 
@@ -2436,6 +2451,101 @@ export const usageEventCreateInputSchema = z.object({
 });
 export type UsageEventCreateInput = z.input<typeof usageEventCreateInputSchema>;
 
+/** `TestClockStatus` in `@senly/core`: `ADVANCING` while the advance job runs. */
+export const testClockStatusSchema = z.enum(["READY", "ADVANCING", "FAILED"]);
+export type TestClockStatus = z.infer<typeof testClockStatusSchema>;
+
+/** Why the last advance stopped; the same `{ code, message, context }` the API stores. */
+export const testClockFailureSchema = z.object({
+	code: z.string(),
+	message: z.string(),
+	context: z.record(z.string(), z.unknown()),
+});
+export type TestClockFailure = z.infer<typeof testClockFailureSchema>;
+
+/** Times are the clock's, not the wall clock's, except `createdAt`. */
+export const testClockSummarySchema = z.object({
+	id: z.string(),
+	name: z.string(),
+	frozenTime: z.string(),
+	status: testClockStatusSchema,
+	advanceTarget: z.string().nullable(),
+	failure: testClockFailureSchema.nullable(),
+	createdAt: z.string(),
+});
+export type TestClockSummary = z.infer<typeof testClockSummarySchema>;
+
+export const testClockListRowSchema = testClockSummarySchema.extend({
+	customerCount: z.number().int(),
+});
+export type TestClockListRow = z.infer<typeof testClockListRowSchema>;
+
+export const testClockListSchema = z.object({
+	data: z.array(testClockListRowSchema),
+	hasMore: z.boolean(),
+});
+export type TestClockList = z.infer<typeof testClockListSchema>;
+
+/** The API pages forward only, so there is no `endingBefore`. */
+export const testClockListQuerySchema = z.object({
+	limit: z
+		.number()
+		.int()
+		.min(1)
+		.max(DOMAIN_LIST_LIMIT_MAX)
+		.default(DOMAIN_LIST_LIMIT_MAX),
+	startingAfter: z.string().min(1).optional(),
+});
+export type TestClockListQuery = z.infer<typeof testClockListQuerySchema>;
+export type TestClockListQueryInput = z.input<typeof testClockListQuerySchema>;
+
+export const encodeTestClockListQuery = (
+	query: TestClockListQueryInput,
+): string => {
+	const params = new URLSearchParams();
+	if (query.limit !== undefined) params.set("limit", String(query.limit));
+	if (query.startingAfter !== undefined) {
+		params.set("starting_after", query.startingAfter);
+	}
+	return params.toString();
+};
+
+export const decodeTestClockListQuery = (
+	params: URLSearchParams,
+): z.ZodSafeParseResult<TestClockListQuery> => {
+	const limit = params.get("limit");
+	return testClockListQuerySchema.safeParse({
+		// A NaN limit makes the schema refuse the query instead of using the default.
+		limit: limit === null ? undefined : Number(limit),
+		startingAfter: params.get("starting_after") ?? undefined,
+	});
+};
+
+/** The clock, its customers (at most 100) and the newest events on its customers' records. */
+export const testClockDetailSchema = z.object({
+	clock: testClockSummarySchema,
+	customers: z.array(customerSummarySchema),
+	timeline: z.array(eventSummarySchema),
+});
+export type TestClockDetail = z.infer<typeof testClockDetailSchema>;
+
+export const testClockCreateInputSchema = z.object({
+	name: z.string().trim().min(1).max(100),
+	frozenTime: isoInstantSchema,
+});
+export type TestClockCreateInput = z.input<typeof testClockCreateInputSchema>;
+
+export const testClockAdvanceInputSchema = z.object({
+	to: isoInstantSchema,
+});
+export type TestClockAdvanceInput = z.input<typeof testClockAdvanceInputSchema>;
+
+export const testClockDeletedSchema = z.object({
+	id: z.string(),
+	deleted: z.literal(true),
+});
+export type TestClockDeleted = z.infer<typeof testClockDeletedSchema>;
+
 /**
  * What a route does, as one dotted name. The connector journals this, so it
  * has to survive a path change: `customers.update` stays true whether the row
@@ -2502,5 +2612,10 @@ export const domainOpSchema = z.enum([
 	"checkout_sessions.get",
 	"checkout_sessions.create",
 	"checkout_sessions.expire",
+	"test_clocks.list",
+	"test_clocks.retrieve",
+	"test_clocks.create",
+	"test_clocks.advance",
+	"test_clocks.delete",
 ]);
 export type DomainOp = z.infer<typeof domainOpSchema>;

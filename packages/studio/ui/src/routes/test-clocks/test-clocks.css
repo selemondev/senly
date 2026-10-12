@@ -1,0 +1,25 @@
+/* The steps and the date form wrap as two groups, so neither control shrinks on a narrow screen. */
+.test-clock-advance {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: 16px 24px;
+}
+
+.test-clock-advance__steps {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.test-clock-advance__to {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: 8px;
+	min-width: 0;
+}
+
+.test-clock-advance__to > * {
+	min-width: 0;
+}
