@@ -8,7 +8,10 @@ import {
 } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
-import { ensureSubscriptionModifiable } from "@/core/api/routes/subscriptions/index";
+import {
+	ensureSubscriptionModifiable,
+	startSubscriptionProrationAutoCharge,
+} from "@/core/api/routes/subscriptions/index";
 import { emitEvent } from "@/core/api/utils/emit-events";
 import type {
 	SenlyApiEventMeta,
@@ -27,7 +30,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
-import { runWithClock } from "@/core/context/clock";
+import { realClock, runWithClock } from "@/core/context/clock";
 import { violatesConstraint } from "@/core/idempotency";
 import type {
 	SubscriptionItemCreateRequest,
@@ -42,6 +45,7 @@ import {
 	subscriptionItemListSchema,
 	subscriptionItemUpdateSchema,
 } from "@/core/schemas";
+import { SUBSCRIPTION_PRORATION_UPDATE_PURPOSE } from "@/core/subscriptions/proration";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
@@ -337,7 +341,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/subscription_items";
 			const {
 				subscription_id,
@@ -420,6 +424,16 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 							event,
 							scope: "subscription_item.create",
 							task: async () => {
+								if (
+									proration_behavior === "ALWAYS_INVOICE" &&
+									subscription.collection_method === "CHARGE_AUTOMATICALLY"
+								) {
+									await startSubscriptionProrationAutoCharge(
+										ctx,
+										subscription.id,
+										new Set([SUBSCRIPTION_PRORATION_UPDATE_PURPOSE]),
+									);
+								}
 								emitEvent(ctx.context, {
 									type: "subscription_item.created",
 									data: buildEventData({
@@ -516,7 +530,7 @@ export const retrieveSubscriptionItem = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/subscription_items/:id";
 
 			try {
@@ -686,7 +700,7 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/subscription_items/:id";
 			const { id } = ctx.params;
 			const { price_id, quantity, metadata, proration_behavior } = ctx.body;
@@ -798,6 +812,16 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 							event,
 							scope: "subscription_item.update",
 							task: async () => {
+								if (
+									proration_behavior === "ALWAYS_INVOICE" &&
+									subscription.collection_method === "CHARGE_AUTOMATICALLY"
+								) {
+									await startSubscriptionProrationAutoCharge(
+										ctx,
+										subscription.id,
+										new Set([SUBSCRIPTION_PRORATION_UPDATE_PURPOSE]),
+									);
+								}
 								emitEvent(ctx.context, {
 									type: "subscription_item.updated",
 									data: buildEventData({
@@ -925,7 +949,7 @@ export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/subscription_items/:id";
 
 			try {
@@ -1203,7 +1227,7 @@ export const listSubscriptionItems = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/subscription_items";
 			const {
 				subscription_id,

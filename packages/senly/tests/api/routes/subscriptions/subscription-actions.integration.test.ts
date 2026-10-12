@@ -4,6 +4,7 @@ import { ApiError, CodedError, EndpointError } from "@senly/errors";
 import {
 	CollectionMethod,
 	Currency,
+	PaymentProviders,
 	Price,
 	Product,
 	SubscriptionStatus,
@@ -11,6 +12,7 @@ import {
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import { listInvoices } from "@/core/api/routes/invoices/index";
 import {
 	cancelSubscription,
 	createSubscription,
@@ -106,9 +108,10 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 	const invoke = async <T>(
 		endpoint: unknown,
 		input: {
-			method: "POST" | "PUT";
+			method: "GET" | "POST" | "PUT";
 			body?: Record<string, unknown>;
 			params?: Record<string, string>;
+			query?: Record<string, unknown>;
 		},
 		ctx: PaymentContext = context,
 	): Promise<T> => {
@@ -206,6 +209,75 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 				[stripPrefix(created.id)],
 			);
 			expect(rows).toEqual([{ total: 30_000 }]);
+		});
+
+		test("charges automatically with the customer's own payment method", async () => {
+			const { customer, price } = await seedCustomerAndPrice(30_000);
+			const method = await kit.internalAdapter.createPaymentMethod({
+				customer_id: customer.id,
+				phone_number: customer.phone_number ?? "+254700000000",
+				provider: PaymentProviders.DARAJA,
+			});
+
+			const created = await create<SubscriptionResponse>({
+				customer_id: customer.id,
+				items: [{ price_id: price.id, quantity: 1 }],
+				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				payment_method_id: method.id,
+			});
+
+			expect(created).toMatchObject({
+				customer_id: customer.id,
+				payment_method_id: method.id,
+			});
+			const { rows } = await kit.pool.query<{
+				subscription_item_id: string | null;
+			}>(
+				"select li.subscription_item_id from invoice_line_items li join invoices i on i.id = li.invoice_id where i.subscription_id = $1",
+				[stripPrefix(created.id)],
+			);
+			expect(rows).toEqual([
+				{ subscription_item_id: stripPrefix(created.items[0]!.id) },
+			]);
+		});
+	});
+
+	describe("renewal invoices", () => {
+		test("list by subscription once a renewal invoice exists", async () => {
+			const subscription = await seedSubscription();
+			const { rows } = await kit.pool.query<{ current_period_end: Date }>(
+				"select current_period_end from subscriptions where id = $1",
+				[stripPrefix(subscription.id)],
+			);
+			const start = rows[0]!.current_period_end;
+			await kit.pool.query(
+				"update subscriptions set current_period_start = $2, current_period_end = $3 where id = $1",
+				[
+					stripPrefix(subscription.id),
+					start,
+					new Date(start.getTime() + 30 * DAY_MS),
+				],
+			);
+			const renewal = await kit.internalAdapter.createRenewalInvoice(
+				subscription.id,
+			);
+			expect(renewal).not.toBeNull();
+
+			const listed = await invoke<{
+				data: Array<{ id: string; metadata: unknown }>;
+			}>(listInvoices(rateLimiters), {
+				method: "GET",
+				query: { subscription_id: subscription.id },
+			});
+
+			expect(listed.data).toHaveLength(2);
+			expect(listed.data.map((invoice) => invoice.metadata)).toEqual([{}, {}]);
+			const lines = await kit.pool.query<{ metadata: unknown }>(
+				"select metadata from invoice_line_items where invoice_id = $1",
+				[stripPrefix(renewal!.id)],
+			);
+			expect(lines.rows.length).toBeGreaterThan(0);
+			for (const line of lines.rows) expect(line.metadata).toEqual({});
 		});
 	});
 

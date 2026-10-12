@@ -241,6 +241,18 @@ describe.skipIf(skip !== null)(
 			expect(
 				await kit.internalAdapter.findNextTestClockEvent(clock.id, day(2)),
 			).toMatchObject({ type: "renewal", at: day(1) });
+
+			// A skipped event that made no progress no longer hides the next one.
+			expect(
+				await kit.internalAdapter.findNextTestClockEvent(clock.id, day(2), [
+					{ type: "renewal", id: subscription.id, at: day(1) },
+				]),
+			).toMatchObject({ type: "checkout_expiry", at: day(1) });
+			expect(
+				await kit.internalAdapter.findNextTestClockEvent(clock.id, day(2), [
+					{ type: "renewal", id: subscription.id, at: day(0) },
+				]),
+			).toMatchObject({ type: "renewal", at: day(1) });
 		});
 	},
 );
