@@ -254,7 +254,8 @@
 					</linearGradient>
 				{/each}
 			</defs>
-			{#each shown.areas as area (area.series.key)}
+			<!-- Recharts draws no area for a single datum; the dots below mark it instead. -->
+			{#each data.length > 1 ? shown.areas : [] as area (area.series.key)}
 				<g class="recharts-layer recharts-area">
 					{#if area.reveal}
 						<defs>
@@ -313,6 +314,22 @@
 				</g>
 			{/each}
 		{/if}
+		{#each geometry.areas as area (area.series.key)}
+			{#if area.dots.length > 0}
+				<g class="recharts-layer recharts-area-dots">
+					{#each area.dots as dot (dot.key)}
+						<circle
+							class="recharts-dot recharts-area-dot"
+							cx={dot.cx}
+							cy={dot.cy}
+							r={dot.r}
+							fill={dot.color}
+							stroke-width="0"
+						/>
+					{/each}
+				</g>
+			{/if}
+		{/each}
 		{#if cursor?.type === "line"}
 			<path
 				class="recharts-curve recharts-tooltip-cursor"
