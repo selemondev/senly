@@ -36,6 +36,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { realClock } from "@/core/context/clock";
 import type {
 	PriceCreateRequest,
 	PriceDeleteResponse,
@@ -409,7 +410,7 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/prices";
 			const {
 				product_id,
@@ -587,7 +588,7 @@ export const retrievePrice = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/prices/:id";
 
 			try {
@@ -725,7 +726,7 @@ export const updatePrice = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/prices/:id";
 			const { id } = ctx.params;
 			const { active, metadata } = ctx.body;
@@ -923,7 +924,7 @@ export const archivePrice = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/prices/:id";
 
 			try {
@@ -1129,7 +1130,7 @@ export const listPrices = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/prices";
 			const {
 				limit,

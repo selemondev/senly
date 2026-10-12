@@ -319,7 +319,7 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/subscription_items/:id/seats";
 			const { id } = ctx.params;
 			const { external_seat_id, metadata } = ctx.body;
@@ -533,7 +533,7 @@ export const revokeSubscriptionSeat = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/subscription_items/:id/seats/:seatId";
 			const { id, seatId } = ctx.params;
 
@@ -768,7 +768,7 @@ export const listSubscriptionSeats = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/subscription_items/:id/seats";
 			const { id } = ctx.params;
 			const { status, limit, starting_after, ending_before } = ctx.query;

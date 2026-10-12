@@ -17,6 +17,7 @@ import {
 	serviceUnavailableResponse,
 } from "@/core/api/utils/openapi-responses";
 import { createSseResponse } from "@/core/api/utils/sse";
+import { realClock } from "@/core/context/clock";
 import { serializeSseEvent } from "@/core/runtime/events";
 import type { EventListRequest, EventType } from "@/core/schemas";
 import { EventListRequestSchema } from "@/core/schemas";
@@ -452,7 +453,7 @@ export const streamEvents = (rateLimiter: RateLimiters) =>
 						serializeSseEvent({
 							id: crypto.randomUUID(),
 							type: "stream.connected",
-							timestamp: Date.now(),
+							timestamp: realClock.now().getTime(),
 							data: {
 								requestId: ctx.context.requestId ?? null,
 							},

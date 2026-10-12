@@ -8,6 +8,7 @@ import {
 	IdempotencyRequestFailedError,
 } from "@senly/errors";
 
+import { realClock } from "../context/clock";
 import type { IdempotencyRecord, InternalAdapter } from "../types/context";
 
 export type IdempotencyAcquireResult =
@@ -125,7 +126,7 @@ const assertReusableRecord = (
 		throw new IdempotencyKeyReuseError(record.scope);
 	}
 
-	if (record.expires_at <= Math.floor(Date.now() / 1000)) {
+	if (record.expires_at <= Math.floor(realClock.now().getTime() / 1000)) {
 		throw new IdempotencyRecordExpiredError(record.scope);
 	}
 };
@@ -178,7 +179,7 @@ export const acquireIdempotencyRecord = async (
 	ctx: IdempotencyStoreContext,
 	params: AcquireParams,
 ): Promise<IdempotencyAcquireResult> => {
-	const now = Date.now();
+	const now = realClock.now().getTime();
 	const lockedUntil = params.lockedUntil ?? new Date(now + DEFAULT_LOCK_MS);
 	try {
 		const record = await ctx.internalAdapter.createIdempotencyRecord({
@@ -233,7 +234,7 @@ export const completeIdempotencyRecord = async (
 			response_body: stableStringify(params.responseBody),
 			response_status: params.responseStatus,
 			locked_until: null,
-			completed_at: new Date(),
+			completed_at: realClock.now(),
 		},
 	);
 	if (!record) throw new IdempotencyOwnershipLostError(params.recordId);
@@ -256,7 +257,7 @@ export const failIdempotencyRecord = async (
 			status: "failed",
 			error_body: stableStringify(params.errorBody),
 			locked_until: null,
-			failed_at: new Date(),
+			failed_at: realClock.now(),
 		},
 	);
 	if (!record) throw new IdempotencyOwnershipLostError(params.recordId);

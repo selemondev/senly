@@ -27,7 +27,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
-import { runWithClock } from "@/core/context/clock";
+import { realClock, runWithClock } from "@/core/context/clock";
 import { violatesConstraint } from "@/core/idempotency";
 import type {
 	UsageRecordCreateRequest,
@@ -329,7 +329,7 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/usage_records";
 			const {
 				subscription_item_id,
@@ -573,7 +573,7 @@ export const retrieveUsageRecord = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/usage_records/:id";
 			const { id } = ctx.params;
 
@@ -736,7 +736,7 @@ export const listUsageRecords = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/usage_records";
 			const {
 				subscription_id,
