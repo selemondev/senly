@@ -143,7 +143,8 @@
 	min-width: 0;
 }
 
-:where(.senly-usage-events__select) {
+/* One class of specificity so min-width beats @senly/ui/select's trigger whatever order the stylesheets load in. */
+:where(.senly-usage-events) .senly-usage-events__select {
 	min-width: 9rem;
 }
 
