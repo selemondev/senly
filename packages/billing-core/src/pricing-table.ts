@@ -21,8 +21,9 @@ export const PRICING_TABLE_DEFAULTS = {
 	perYearLabel: "/ year",
 } as const;
 
-/** The grid never lays out more than three columns. */
+/** Column count for the grid: four plans get a 2×2 or 4-wide grid instead of leaving one orphan; more than four wrap in threes. */
 export function pricingColumns(planCount: number): number {
+	if (planCount === 4) return 4;
 	return Math.min(Math.max(planCount, 1), 3);
 }
 
