@@ -44,6 +44,26 @@ describe("Button", () => {
 			"data-disabled": "",
 		});
 	});
+
+	it("keeps a focusable disabled native button tabbable but inert", async () => {
+		const onClick = vi.fn();
+		const onKeydown = vi.fn();
+		const wrapper = mount(Button, {
+			props: { disabled: true, focusableWhenDisabled: true },
+			attrs: { onClick, onKeydown },
+			slots: { default: () => "Save" },
+			attachTo: document.body,
+		});
+		await wrapper.trigger("click");
+		await wrapper.trigger("keydown", { key: "Enter" });
+		await wrapper.trigger("keydown", { key: "Tab" });
+		expect(onClick).not.toHaveBeenCalled();
+		expect(onKeydown).toHaveBeenCalledTimes(1);
+		expect(wrapper.attributes()).not.toHaveProperty("disabled");
+		const button = wrapper.get("button").element;
+		button.focus();
+		expect(document.activeElement).toBe(button);
+	});
 });
 
 describe("Switch", () => {
