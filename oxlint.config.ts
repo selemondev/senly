@@ -105,6 +105,18 @@ export default defineConfig({
 				"eslint/no-restricted-globals": "off",
 				"typescript/no-restricted-types": "off",
 				"typescript/no-unused-vars": "off",
+				"eslint/no-restricted-imports": [
+					"error",
+					{
+						paths: [
+							{
+								name: "node:test",
+								message:
+									"CI runs vitest, which registers zero tests from node:test files. Import describe/it/beforeAll/afterAll from vitest.",
+							},
+						],
+					},
+				],
 			},
 		},
 		{
