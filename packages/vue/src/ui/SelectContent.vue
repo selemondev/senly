@@ -30,6 +30,7 @@ const status = useTransitionStatus(root.open, () =>
 // Base UI's positioner variables, which @senly/ui's select CSS reads.
 const anchorVars = {
 	"--anchor-width": "var(--reka-select-trigger-width)",
+	"--available-width": "var(--reka-select-content-available-width)",
 	"--available-height": "var(--reka-select-content-available-height)",
 	"--transform-origin": "var(--reka-select-content-transform-origin)",
 };
@@ -43,6 +44,7 @@ const anchorVars = {
 			:side="side"
 			:align="align"
 			:side-offset="sideOffset"
+			:collision-padding="5"
 			:force-mount="status === 'ending' ? true : undefined"
 			data-slot="select-content"
 			:data-open="root.open.value ? '' : undefined"
