@@ -18,9 +18,9 @@ jobs:
   checks:
     name: Lint, type-check, build, test, and commitlint
     runs-on: ubuntu-latest
-    # The Docker-backed integration suites alone run several minutes; 10 cut
-    # passing runs off mid-test once the catalog and link-table suites landed.
-    timeout-minutes: 20
+    # Setup, type-check and build take about 6 minutes and the test step about 16 since the stress
+    # suites and the Vue and Svelte projects landed; 20 cut passing runs off mid-test.
+    timeout-minutes: 40
     env:
       HUSKY: "0"
     steps:
