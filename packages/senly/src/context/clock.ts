@@ -7,7 +7,11 @@ export interface Clock {
 	now(): Date;
 }
 
-export const realClock: Clock = { testClockId: null, now: () => new Date() };
+export const realClock: Clock = {
+	testClockId: null,
+	// oxlint-disable-next-line senly/no-direct-time-read -- the one place real time is read.
+	now: () => new Date(),
+};
 
 export const fixedClock = (testClockId: string, at: Date): Clock => {
 	const ms = at.getTime();

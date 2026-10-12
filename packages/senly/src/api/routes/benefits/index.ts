@@ -26,6 +26,7 @@ import {
 } from "@/core/api/utils/openapi-responses";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { realClock } from "@/core/context/clock";
 import { violatesConstraint } from "@/core/idempotency";
 import type {
 	BenefitCreateRequest,
@@ -125,7 +126,7 @@ export const createBenefit = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { type, name, slug, description, properties, metadata } = ctx.body;
 
 			try {
@@ -298,7 +299,7 @@ export const updateBenefit = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 			const { name, description, properties, active, metadata, type, slug } =
 				ctx.body;
@@ -420,7 +421,7 @@ export const deleteBenefit = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 
 			const existing = await ctx.context.internalAdapter.findBenefitById(id);

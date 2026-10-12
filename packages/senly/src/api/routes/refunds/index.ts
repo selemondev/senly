@@ -29,7 +29,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
-import { now, runWithClock } from "@/core/context/clock";
+import { now, realClock, runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import {
 	claimIdempotencyRecord,
@@ -162,7 +162,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { payment_intent_id, amount, reason, description, metadata } =
 				ctx.body;
 			let acquiredIdempotencyRecordId: string | null = null;
@@ -434,7 +434,7 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 
 			const existing = await ctx.context.internalAdapter.findRefundById(id);
@@ -592,7 +592,7 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 			const { cancellation_reason } = ctx.body;
 
@@ -726,7 +726,7 @@ export const retrieveRefund = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 
 			const refund = await ctx.context.internalAdapter.findRefundById(id);
@@ -777,7 +777,7 @@ export const listRefunds = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const {
 				payment_intent_id,
 				customer_id,

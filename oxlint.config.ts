@@ -23,6 +23,7 @@ export default defineConfig({
 	],
 	jsPlugins: [
 		{ name: "anti-slop", specifier: "./tools/oxlint/anti-slop/index.ts" },
+		{ name: "senly", specifier: "./tools/oxlint/senly/index.ts" },
 		// Registered only; no shadcn/* rules are enabled.
 		"@shadcn/lint",
 	],
@@ -94,6 +95,13 @@ export default defineConfig({
 			},
 		},
 		{
+			// Test clocks only move time that is read through context/clock.
+			files: ["packages/senly/src/**/*.ts"],
+			rules: {
+				"senly/no-direct-time-read": "error",
+			},
+		},
+		{
 			files: [
 				"**/*.test.ts",
 				"**/*.test.tsx",
@@ -105,6 +113,7 @@ export default defineConfig({
 				"eslint/no-restricted-globals": "off",
 				"typescript/no-restricted-types": "off",
 				"typescript/no-unused-vars": "off",
+				"senly/no-direct-time-read": "off",
 				"eslint/no-restricted-imports": [
 					"error",
 					{

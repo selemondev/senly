@@ -5,6 +5,7 @@ import { PaymentProviders } from "@senly/shared";
 import { createPaymentEndpoint } from "@/core/api";
 import type { SenlyStructuredEventData } from "@/core/api/utils/event-schema";
 import { createSseResponse } from "@/core/api/utils/sse";
+import { realClock } from "@/core/context/clock";
 import { defineSenlyErrors } from "@/core/plugins";
 import type { SenlyRuntimeEvent } from "@/core/runtime/events";
 import type { PaymentIntentResponse } from "@/core/schemas";
@@ -216,7 +217,11 @@ export const createTunnelEventsEndpoint = (
 						connection.send(
 							toFrame({
 								type: "tunnel.connected",
-								data: { id: randomUUID(), at: new Date().toISOString(), url },
+								data: {
+									id: randomUUID(),
+									at: realClock.now().toISOString(),
+									url,
+								},
 							}),
 						);
 					}

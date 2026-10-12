@@ -14,6 +14,7 @@ import { emitEvent } from "@/core/api/utils/emit-events";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { runWithTransaction } from "@/core/context";
+import { now } from "@/core/context/clock";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { dispatchPluginLifecycleHook } from "@/core/plugins/runtime";
 import { enqueueEmail } from "@/core/queue/queues/jobs";
@@ -123,7 +124,7 @@ const runGrantAction = async (
 				(properties.limit_activations as number | undefined) ?? null;
 			const expiresDays = properties.expires_days as number | undefined;
 			const expiresAt = expiresDays
-				? new Date(Date.now() + expiresDays * 24 * 60 * 60 * 1000)
+				? new Date(now().getTime() + expiresDays * 24 * 60 * 60 * 1000)
 				: null;
 			const key = generateLicenseKey(prefix);
 			await ctx.internalAdapter.createLicenseKey({
@@ -294,7 +295,7 @@ export const grantBenefitsForPurchase = async (
 								[BenefitGrantStatus.PENDING],
 								{
 									status: BenefitGrantStatus.REVOKED,
-									revoked_at: new Date(),
+									revoked_at: now(),
 								},
 							);
 							return null;
@@ -305,7 +306,7 @@ export const grantBenefitsForPurchase = async (
 								[BenefitGrantStatus.PENDING],
 								{
 									status: BenefitGrantStatus.GRANTED,
-									granted_at: new Date(),
+									granted_at: now(),
 									error: null,
 								},
 							);
@@ -411,7 +412,7 @@ const revokeGrants = async (
 								[BenefitGrantStatus.GRANTED],
 								{
 									status: BenefitGrantStatus.REVOKED,
-									revoked_at: new Date(),
+									revoked_at: now(),
 								},
 							);
 						if (!revoked) return null;

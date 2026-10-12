@@ -1,6 +1,7 @@
 import { ApiError } from "@senly/errors";
 import { AgentOrderStatus } from "@senly/shared";
 
+import { nowUnix } from "../context/clock";
 import type { AgentOrderRecord } from "../types/context";
 
 // Legal transitions live here so API routes and workers cannot drift apart.
@@ -95,7 +96,7 @@ export const getAgentApprovalUpdate = (
 	return {
 		status: AgentOrderStatus.APPROVED,
 		approval_count: input.approval_count,
-		approved_at: input.approved_at ?? Math.floor(Date.now() / 1000),
+		approved_at: input.approved_at ?? nowUnix(),
 		approved_by_type: "human",
 		approved_by_id: input.approved_by_id,
 	};
@@ -116,7 +117,7 @@ export const getRejectedAgentOrderUpdate = (
 	);
 	return {
 		status: AgentOrderStatus.REJECTED,
-		rejected_at: input.rejected_at ?? Math.floor(Date.now() / 1000),
+		rejected_at: input.rejected_at ?? nowUnix(),
 		rejected_by_type: "human",
 		rejected_by_id: input.rejected_by_id,
 		rejection_reason: input.reason,
