@@ -228,6 +228,15 @@ describe("UsageChart behaviour", () => {
 		).toEqual(["210 req", "50 req"]);
 		expect(wrapper.find(".recharts-tooltip-cursor").exists()).toBe(true);
 		expect(wrapper.findAll(".recharts-active-dot")).toHaveLength(2);
+		// Recharts paints the line cursor and active dots over the areas and under the axes.
+		const order = Array.from(svg.element.children, (node) => node.getAttribute("class") ?? "");
+		const at = (name: string) => order.map((cls) => cls.includes(name));
+		expect(at("recharts-tooltip-cursor").indexOf(true)).toBeGreaterThan(
+			at("recharts-area").lastIndexOf(true),
+		);
+		expect(at("recharts-active-dot").lastIndexOf(true)).toBeLessThan(
+			at("recharts-xAxis").indexOf(true),
+		);
 
 		await svg.trigger("mouseleave");
 		expect(tooltip.attributes("style")).toContain("visibility: hidden");
@@ -254,8 +263,39 @@ describe("UsageChart behaviour", () => {
 		expect(wrapper.get(".recharts-tooltip-cursor").classes()).toContain(
 			"recharts-rectangle",
 		);
+		// Enter toggles the tooltip but keeps the day, like recharts.
+		await svg.trigger("keydown", { key: "Enter" });
+		expect(wrapper.find(".senly-chart__tooltip").exists()).toBe(false);
+		await svg.trigger("keydown", { key: "Enter" });
+		expect(wrapper.get(".senly-chart__tooltip-label").text()).toBe("Jun 2");
 		await svg.trigger("blur");
 		expect(wrapper.find(".senly-chart__tooltip").exists()).toBe(false);
+		// Refocusing does not reopen the tooltip; the next arrow resumes from the kept day.
+		await svg.trigger("focus");
+		expect(wrapper.find(".senly-chart__tooltip").exists()).toBe(false);
+		await svg.trigger("keydown", { key: "ArrowRight" });
+		expect(wrapper.get(".senly-chart__tooltip-label").text()).toBe("Jun 3");
+		// Hovering a day takes over from the keyboard; leaving the chart then hides the tooltip.
+		await svg.trigger("mousemove", { clientX: WIDTH - 1, clientY: 100 });
+		await svg.trigger("mouseleave");
+		expect(wrapper.find(".senly-chart__tooltip").exists()).toBe(false);
+		wrapper.unmount();
+	});
+
+	it("does not open the keyboard tooltip when a click focuses the chart", async () => {
+		const wrapper = mount(UsageChart, {
+			props: { title: "API", type: "bar", data, series },
+			attachTo: document.body,
+		});
+		await nextTick();
+		const svg = wrapper.get("svg.recharts-surface");
+		await svg.trigger("pointerdown");
+		await svg.trigger("focus");
+		await svg.trigger("pointerup");
+		expect(wrapper.find(".senly-chart__tooltip").exists()).toBe(false);
+		// The click still seeds the keyboard index, so the first arrow moves to the second day.
+		await svg.trigger("keydown", { key: "ArrowRight" });
+		expect(wrapper.get(".senly-chart__tooltip-label").text()).toBe("Jun 2");
 		wrapper.unmount();
 	});
 

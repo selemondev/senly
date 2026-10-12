@@ -186,7 +186,18 @@ watch(reducedMotion, (reduced) => {
 	frame.value = usageChartFrameOf(geometry.value);
 });
 
-const active = shallowRef<{ index: number; anchor: ChartPoint }>();
+const hover = shallowRef<{ index: number; anchor: ChartPoint }>();
+// Recharts' accessibility layer keeps the keyboard index across blur and Enter; only `active` toggles.
+const keyboard = shallowRef<{ index: number | null; active: boolean }>({
+	index: null,
+	active: false,
+});
+const active = computed(() => {
+	if (hover.value) return hover.value;
+	const { index, active: shown } = keyboard.value;
+	if (!shown || index === null || index >= props.data.length) return undefined;
+	return { index, anchor: keyboardAnchor(index) };
+});
 const tooltipWrapper = ref<HTMLDivElement>();
 const tooltipSize = shallowRef({ width: 0, height: 0 });
 
@@ -235,34 +246,48 @@ function pointerMove(event: MouseEvent) {
 	const x = event.clientX - rect.left;
 	const y = event.clientY - rect.top;
 	const index = geometry.value.indexAt(x, y);
-	active.value = index === null ? undefined : { index, anchor: { x, y } };
+	hover.value = index === null ? undefined : { index, anchor: { x, y } };
+	// Hovering a day hands the tooltip to the mouse, so leaving the chart does not bring the keyboard one back.
+	if (index !== null && keyboard.value.active) {
+		keyboard.value = { ...keyboard.value, active: false };
+	}
 }
 
+// Recharts anchors keyboard tooltips at (offset.top + chart height) / 2, not the plot's middle.
 function keyboardAnchor(index: number): ChartPoint {
 	const plot = geometry.value?.plot ?? { x: 0, y: 0, width: 0, height: 0 };
 	return {
 		x: geometry.value?.categoryX[index] ?? plot.x,
-		y: plot.y + plot.height / 2,
+		y: (plot.y + (size.value?.height ?? 0)) / 2,
 	};
 }
 
-// Recharts' accessibility layer: focus shows the first datum, arrow keys step through the rest.
 function keyboardMove(event: KeyboardEvent) {
 	const count = props.data.length;
-	if (count === 0) return;
-	const current = active.value?.index ?? 0;
-	let index: number;
-	if (event.key === "ArrowRight") index = Math.min(count - 1, current + 1);
-	else if (event.key === "ArrowLeft") index = Math.max(0, current - 1);
-	else return;
-	event.preventDefault();
-	active.value = { index, anchor: keyboardAnchor(index) };
+	const { index, active: shown } = keyboard.value;
+	if (event.key === "Enter") {
+		if (index !== null && index < count) keyboard.value = { index, active: !shown };
+		return;
+	}
+	if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+	const step = event.key === "ArrowRight" ? 1 : -1;
+	const next =
+		index === null || index >= count ? (step > 0 ? 0 : count - 1) : index + step;
+	if (next < 0 || next >= count) return;
+	keyboard.value = { index: next, active: true };
 }
 
+// Recharts throttles hover to the next frame, so a click's hover lands after its focus and hides the keyboard tooltip.
+let pointerPressed = false;
 function focusChart() {
-	if (!active.value && props.data.length > 0) {
-		active.value = { index: 0, anchor: keyboardAnchor(0) };
+	if (keyboard.value.index === null && props.data.length > 0) {
+		keyboard.value = { index: 0, active: !pointerPressed };
 	}
+	pointerPressed = false;
+}
+
+function blurChart() {
+	if (keyboard.value.active) keyboard.value = { ...keyboard.value, active: false };
 }
 
 onBeforeUnmount(() => {
@@ -380,9 +405,11 @@ onBeforeUnmount(() => {
 								:viewBox="`0 0 ${size.width} ${size.height}`"
 								style="width: 100%; height: 100%; display: block"
 								@mousemove="pointerMove"
-								@mouseleave="active = undefined"
+								@mouseleave="hover = undefined"
+								@pointerdown="pointerPressed = true"
+								@pointerup="pointerPressed = false"
 								@focus="focusChart"
-								@blur="active = undefined"
+								@blur="blurChart"
 								@keydown="keyboardMove"
 							>
 								<g class="recharts-cartesian-grid">
@@ -436,17 +463,9 @@ onBeforeUnmount(() => {
 										</clipPath>
 									</template>
 								</defs>
+								<!-- Recharts paints the bar cursor under the bars but the line cursor and active dots over the areas, below the axes. -->
 								<path
-									v-if="cursor?.type === 'line'"
-									class="recharts-curve recharts-tooltip-cursor"
-									:stroke="'var(--senly-color-border-strong, #82828a)'"
-									stroke-width="1"
-									fill="none"
-									pointer-events="none"
-									:d="`M${cursor.x1},${cursor.y1}L${cursor.x2},${cursor.y2}`"
-								/>
-								<path
-									v-else-if="cursor?.type === 'rect'"
+									v-if="cursor?.type === 'rect'"
 									class="recharts-rectangle recharts-tooltip-cursor"
 									fill="var(--senly-color-muted, #f0f0f2)"
 									stroke="none"
@@ -510,6 +529,30 @@ onBeforeUnmount(() => {
 										</g>
 									</g>
 								</g>
+								<path
+									v-if="cursor?.type === 'line'"
+									class="recharts-curve recharts-tooltip-cursor"
+									:stroke="'var(--senly-color-border-strong, #82828a)'"
+									stroke-width="1"
+									fill="none"
+									pointer-events="none"
+									:d="`M${cursor.x1},${cursor.y1}L${cursor.x2},${cursor.y2}`"
+								/>
+								<g
+									v-for="dot in activeDots"
+									:key="dot.key"
+									class="recharts-layer recharts-active-dot"
+								>
+									<circle
+										class="recharts-dot"
+										:cx="dot.cx"
+										:cy="dot.cy"
+										:r="dot.r"
+										:fill="dot.color"
+										stroke="#fff"
+										stroke-width="0"
+									/>
+								</g>
 								<g
 									class="recharts-layer recharts-cartesian-axis recharts-xAxis xAxis"
 								>
@@ -565,21 +608,6 @@ onBeforeUnmount(() => {
 											</text>
 										</g>
 									</g>
-								</g>
-								<g
-									v-for="dot in activeDots"
-									:key="dot.key"
-									class="recharts-layer recharts-active-dot"
-								>
-									<circle
-										class="recharts-dot"
-										:cx="dot.cx"
-										:cy="dot.cy"
-										:r="dot.r"
-										:fill="dot.color"
-										stroke="#fff"
-										stroke-width="0"
-									/>
 								</g>
 							</svg>
 						</div>

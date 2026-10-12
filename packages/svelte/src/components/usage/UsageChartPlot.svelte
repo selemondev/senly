@@ -3,6 +3,7 @@
 		computeUsageChartGeometry,
 		createCanvasTextMeasurer,
 		easeUsageChart,
+		roundedRectPath,
 		tooltipPosition,
 		USAGE_CHART_ANIMATION,
 		USAGE_CHART_LAYOUT,
@@ -42,27 +43,47 @@
 
 	let surface = $state<SVGSVGElement | null>(null);
 	let measureText = $state<((text: string) => number) | undefined>();
-	let activeIndex = $state<number | null>(null);
+	let hoverIndex = $state<number | null>(null);
 	let pointerY = $state<number | null>(null);
+	// Recharts' accessibility layer keeps the keyboard index across blur and Enter; only `keyboardActive` toggles.
+	let keyboardIndex = $state<number | null>(null);
+	let keyboardActive = $state(false);
+	let pointerPressed = false;
 	let frame = $state<UsageChartFrame | null>(null);
 
 	const geometry = $derived(
 		computeUsageChartGeometry({ data, series, type, width, height, formatValue, measureText }),
 	);
+	const activeIndex = $derived(
+		hoverIndex ??
+			(keyboardActive && keyboardIndex !== null && keyboardIndex < data.length ? keyboardIndex : null),
+	);
 	const cursor = $derived(activeIndex === null ? null : geometry.cursor(activeIndex));
 	const dots = $derived(activeIndex === null ? [] : geometry.activeDots(activeIndex));
 	const tooltip = $derived(activeIndex === null ? null : geometry.tooltip(activeIndex));
-	let tooltipWidth = $state(0);
-	let tooltipHeight = $state(0);
-	const tooltipAt = $derived(
+	// Fractional border-box size: clientWidth rounds, which put a flipped tooltip half a pixel off React's.
+	let tooltipBox = $state<ResizeObserverSize[]>();
+	// Recharts anchors keyboard tooltips at (offset.top + chart height) / 2, not the plot's middle.
+	const tooltipAnchor = $derived(
 		tooltip
+			? { x: tooltip.x, y: hoverIndex !== null && pointerY !== null ? pointerY : (geometry.plot.y + height) / 2 }
+			: null,
+	);
+	const tooltipAt = $derived(
+		tooltipAnchor
 			? tooltipPosition({
-					anchor: { x: tooltip.x, y: pointerY ?? geometry.plot.y + geometry.plot.height / 2 },
-					size: { width: tooltipWidth, height: tooltipHeight },
+					anchor: tooltipAnchor,
+					size: { width: tooltipBox?.[0]?.inlineSize ?? 0, height: tooltipBox?.[0]?.blockSize ?? 0 },
 					bounds: geometry.plot,
 					offset: layout.tooltipOffset,
 				})
 			: null,
+	);
+	// Recharts names the side the tooltip sits on relative to the cursor.
+	const tooltipPlacement = $derived(
+		tooltipAt && tooltipAnchor
+			? `recharts-tooltip-wrapper-${tooltipAt.x >= tooltipAnchor.x ? "right" : "left"} recharts-tooltip-wrapper-${tooltipAt.y >= tooltipAnchor.y ? "bottom" : "top"}`
+			: undefined,
 	);
 	const shown = $derived(frame ?? usageChartFrameOf(geometry));
 
@@ -102,30 +123,43 @@
 		const rect = surface.getBoundingClientRect();
 		const x = (event.clientX - rect.left) * (rect.width ? width / rect.width : 1);
 		const y = (event.clientY - rect.top) * (rect.height ? height / rect.height : 1);
-		activeIndex = geometry.indexAt(x, y);
+		hoverIndex = geometry.indexAt(x, y);
 		pointerY = y;
+		// Hovering a day hands the tooltip to the mouse, so leaving the chart does not bring the keyboard one back.
+		if (hoverIndex !== null) keyboardActive = false;
 	}
 
 	function pointerLeave() {
-		activeIndex = null;
+		hoverIndex = null;
 		pointerY = null;
+	}
+
+	// Recharts throttles hover to the next frame, so a click's hover lands after its focus and hides the keyboard tooltip.
+	function focus() {
+		if (keyboardIndex === null && data.length > 0) {
+			keyboardIndex = 0;
+			keyboardActive = !pointerPressed;
+		}
+		pointerPressed = false;
 	}
 
 	function keyDown(event: KeyboardEvent) {
 		const count = data.length;
-		if (count === 0) return;
-		if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
-			const step = event.key === "ArrowRight" ? 1 : -1;
-			activeIndex =
-				activeIndex === null
-					? step > 0
-						? 0
-						: count - 1
-					: Math.min(count - 1, Math.max(0, activeIndex + step));
-			pointerY = null;
-		} else if (event.key === "Enter") {
-			activeIndex = activeIndex === null ? 0 : null;
+		if (event.key === "Enter") {
+			if (keyboardIndex !== null && keyboardIndex < count) keyboardActive = !keyboardActive;
+			return;
 		}
+		if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+		const step = event.key === "ArrowRight" ? 1 : -1;
+		const next =
+			keyboardIndex === null || keyboardIndex >= count
+				? step > 0
+					? 0
+					: count - 1
+				: keyboardIndex + step;
+		if (next < 0 || next >= count) return;
+		keyboardIndex = next;
+		keyboardActive = true;
 	}
 </script>
 
@@ -137,9 +171,8 @@
 	style:height="{height}px"
 	><div
 		tabindex="-1"
-		class="recharts-tooltip-wrapper"
-		bind:clientWidth={tooltipWidth}
-		bind:clientHeight={tooltipHeight}
+		class={["recharts-tooltip-wrapper", tooltipPlacement]}
+		bind:borderBoxSize={tooltipBox}
 		style:visibility={tooltipAt ? "visible" : "hidden"}
 		style:pointer-events="none"
 		style:position="absolute"
@@ -169,10 +202,16 @@
 		style:display="block"
 		onpointermove={pointerMove}
 		onpointerleave={pointerLeave}
-		onfocus={() => {
-			activeIndex ??= 0;
+		onpointerdown={() => {
+			pointerPressed = true;
 		}}
-		onblur={pointerLeave}
+		onpointerup={() => {
+			pointerPressed = false;
+		}}
+		onfocus={focus}
+		onblur={() => {
+			keyboardActive = false;
+		}}
 		onkeydown={keyDown}
 	>
 		<g class="recharts-cartesian-grid">
@@ -190,22 +229,14 @@
 				{/each}
 			</g>
 		</g>
+		<!-- Recharts paints the bar cursor under the bars but the line cursor and active dots over the areas, below the axes. -->
 		{#if cursor?.type === "rect"}
 			<path
 				class="recharts-rectangle recharts-tooltip-cursor"
 				fill="var(--senly-color-muted, #f0f0f2)"
 				stroke="none"
 				pointer-events="none"
-				d="M {cursor.x},{cursor.y} h {cursor.width} v {cursor.height} h {-cursor.width} Z"
-			/>
-		{:else if cursor?.type === "line"}
-			<path
-				class="recharts-curve recharts-tooltip-cursor"
-				stroke="var(--senly-color-border-strong, #82828a)"
-				stroke-width="1"
-				fill="none"
-				pointer-events="none"
-				d="M{cursor.x1},{cursor.y1}L{cursor.x2},{cursor.y2}"
+				d={roundedRectPath(cursor.x, cursor.y, cursor.width, cursor.height, [0, 0, 0, 0])}
 			/>
 		{/if}
 		{#if type === "area"}
@@ -282,6 +313,29 @@
 				</g>
 			{/each}
 		{/if}
+		{#if cursor?.type === "line"}
+			<path
+				class="recharts-curve recharts-tooltip-cursor"
+				stroke="var(--senly-color-border-strong, #82828a)"
+				stroke-width="1"
+				fill="none"
+				pointer-events="none"
+				d="M{cursor.x1},{cursor.y1}L{cursor.x2},{cursor.y2}"
+			/>
+		{/if}
+		{#each dots as dot (dot.key)}
+			<g class="recharts-layer recharts-active-dot">
+				<circle
+					cx={dot.cx}
+					cy={dot.cy}
+					r={dot.r}
+					fill={dot.color}
+					stroke="#fff"
+					stroke-width="0"
+					class="recharts-dot"
+				/>
+			</g>
+		{/each}
 		<g class="recharts-layer recharts-cartesian-axis recharts-xAxis xAxis">
 			<g class="recharts-cartesian-axis-tick-labels recharts-xAxis-tick-labels">
 				{#each geometry.xTicks as tick (tick.index)}
@@ -316,18 +370,5 @@
 				{/each}
 			</g>
 		</g>
-		{#each dots as dot (dot.key)}
-			<g class="recharts-layer recharts-active-dot">
-				<circle
-					cx={dot.cx}
-					cy={dot.cy}
-					r={dot.r}
-					fill={dot.color}
-					stroke="#fff"
-					stroke-width="0"
-					class="recharts-dot"
-				/>
-			</g>
-		{/each}
 	</svg>
 </div>
