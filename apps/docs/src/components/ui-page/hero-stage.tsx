@@ -15,6 +15,7 @@ import {
 import { AutopilotCursor, usePlayback } from "../landing/kit/client";
 import { cn } from "../landing/kit/cn";
 import { STAGE_EASE, stageSlot } from "../landing/kit/showcase";
+import { nextTabIndex } from "../landing/kit/tabs";
 import { runAutopilot, SCRIPTS } from "./autopilot";
 import { CheckoutDemo } from "./checkout-demo";
 import type { ScreenId } from "./copy";
@@ -117,16 +118,7 @@ export function HeroStage() {
 	}
 
 	function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-		const target =
-			event.key === "ArrowRight"
-				? (current + 1) % count
-				: event.key === "ArrowLeft"
-					? (current - 1 + count) % count
-					: event.key === "Home"
-						? 0
-						: event.key === "End"
-							? count - 1
-							: null;
+		const target = nextTabIndex(event.key, current, count);
 		if (target === null) return;
 		event.preventDefault();
 		select(target);

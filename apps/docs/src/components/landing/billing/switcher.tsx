@@ -8,6 +8,7 @@ import {
 } from "react";
 
 import { cn } from "@/components/landing/kit/cn";
+import { nextTabIndex } from "@/components/landing/kit/tabs";
 
 export interface SwitcherItem {
 	id: string;
@@ -75,21 +76,7 @@ export function Switcher({
 	}, [index]);
 
 	function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-		const last = items.length - 1;
-		const next =
-			event.key === "ArrowRight"
-				? index === last
-					? 0
-					: index + 1
-				: event.key === "ArrowLeft"
-					? index === 0
-						? last
-						: index - 1
-					: event.key === "Home"
-						? 0
-						: event.key === "End"
-							? last
-							: null;
+		const next = nextTabIndex(event.key, index, items.length);
 		if (next === null) return;
 		event.preventDefault();
 		onSelect(next);
