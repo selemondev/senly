@@ -239,10 +239,13 @@ export function computeUsageChartGeometry(
 		Math.max(dataMax, tickValues[tickValues.length - 1] ?? 0),
 	];
 	const span = domain[1] - domain[0];
-	const yAt = (value: number) =>
-		span > 0
-			? plotBottom - ((value - domain[0]) / span) * plot.height
-			: plotBottom;
+	// d3 scaleLinear's normalize-then-interpolateNumber arithmetic, so values
+	// carry the same float noise as recharts' and paths match byte for byte.
+	const yAt = (value: number) => {
+		if (span <= 0) return plotBottom;
+		const t = (value - domain[0]) / span;
+		return plotBottom * (1 - t) + plot.y * t;
+	};
 
 	const bandwidth = type === "bar" && count > 0 ? plot.width / count : 0;
 	const xAt = (i: number) => {

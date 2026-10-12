@@ -97,7 +97,11 @@ describe("area mode", () => {
 			{ x: 548, y: 8, value: 100 },
 		]);
 		expect(area?.linePath.startsWith("M48,208C")).toBe(true);
-		expect(area?.areaPath.endsWith("L548,208L48,208Z")).toBe(true);
+		expect(
+			area?.areaPath.endsWith(
+				"L548,208C464.6666666666667,208,381.3333333333333,208,298,208C214.66666666666669,208,131.33333333333331,208,48,208Z",
+			),
+		).toBe(true);
 		expect(area?.series.colorVar).toBe("var(--color-calls)");
 	});
 
