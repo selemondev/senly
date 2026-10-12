@@ -403,17 +403,19 @@ const TIMELINE_COLUMNS: ReadonlyArray<DomainColumn<EventSummary>> = [
 export const TimelineCard = ({
 	events,
 	record,
+	limit = DETAIL_RELATED_LIMIT,
 	viewAll,
 }: {
 	events: ReadonlyArray<EventSummary>;
 	record: string;
+	limit?: number | undefined;
 	viewAll?: ReactElement | undefined;
 }): ReactElement => (
 	<RelatedCard
 		title="Timeline"
 		columns={TIMELINE_COLUMNS}
 		rows={events}
-		limit={DETAIL_RELATED_LIMIT}
+		limit={limit}
 		viewAll={viewAll}
 		empty={`No events reference this ${record} yet.`}
 	/>

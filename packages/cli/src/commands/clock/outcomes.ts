@@ -75,10 +75,12 @@ export default defineCommand({
 			output,
 			`Queueing ${outcomes.length} ${kind} outcome${outcomes.length === 1 ? "" : "s"}`,
 			() =>
-				clockRequest<TestClock>(app, clockPath(args.id, "outcomes"), {
-					method: "POST",
-					body: { outcomes },
-				}),
+				clockRequest<TestClock>(
+					app,
+					clockPath(args.id, "outcomes"),
+					{ method: "POST", body: { outcomes } },
+					{ test_clock_id: args.id, kind },
+				),
 			(updated) =>
 				`Queued: ${updated.outcome_queue.map((item) => `${item.kind} ${item.outcome}`).join(", ")}`,
 		);

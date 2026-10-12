@@ -74,6 +74,12 @@ export default defineCommand({
 			description: "Wait until the clock is READY or FAILED",
 			default: false,
 		},
+		timeout: {
+			type: "string",
+			description: "Seconds --wait waits before giving up",
+			valueHint: "seconds",
+			default: "120",
+		},
 	},
 	run: async ({ args }) => {
 		const output = createOutput({ json: args.json });
@@ -84,6 +90,16 @@ export default defineCommand({
 				message: `Can't read the time ${args.to}`,
 				why: "--to takes an ISO date like 2030-01-31, or a time from the clock's current time: 12h, 30d, 2w or 1m.",
 				fix: cli("clock", "advance", "<id>", "--to", "30d"),
+				exit: EXIT.usage,
+			});
+		}
+		const timeout = Number(args.timeout);
+		if (!Number.isFinite(timeout) || timeout <= 0) {
+			throw new CliError({
+				code: "INVALID_TIMEOUT",
+				message: `Can't use --timeout ${args.timeout}`,
+				why: "--timeout takes a number of seconds above 0.",
+				fix: cli("clock", "advance", args.id, "--to", args.to, "--wait"),
 				exit: EXIT.usage,
 			});
 		}
@@ -125,11 +141,21 @@ export default defineCommand({
 				output,
 				"Running the billing that falls due",
 				async () => {
+					const deadline = Date.now() + timeout * 1000;
 					let current = await clockRequest<TestClock>(app, clockPath(args.id), {
 						method: "GET",
 					});
 					while (current.status === "ADVANCING") {
-						await sleep(POLL_MS);
+						const left = deadline - Date.now();
+						if (left <= 0) {
+							throw new CliError({
+								code: "TEST_CLOCK_WAIT_TIMEOUT",
+								message: `${args.id} is still advancing after ${args.timeout}s`,
+								why: "The advance runs as a job on the Senly worker, and the clock didn't reach READY or FAILED in time. This usually means no worker is processing the test-clock-advance queue.",
+								fix: `check that a Senly worker processing the test-clock-advance queue is running, then watch the clock with ${cli("clock", "list")}`,
+							});
+						}
+						await sleep(Math.min(POLL_MS, left));
 						current = await clockRequest<TestClock>(app, clockPath(args.id), {
 							method: "GET",
 						});

@@ -368,6 +368,62 @@ describe("clock advance", () => {
 			"npx @senly/cli clock advance clock_1 --to 2030-02-07T00:00:00.000Z --wait",
 		);
 	});
+
+	it("with --wait, exits 1 after --timeout when the clock stays ADVANCING", async () => {
+		app = await clockApp(() => [200, clock({ status: "ADVANCING" })]);
+
+		expect(
+			await run(
+				"advance",
+				"clock_1",
+				"--to",
+				"2030-02-07",
+				"--wait",
+				"--timeout",
+				"0.2",
+				"--url",
+				app.url,
+				"--json",
+			),
+		).toBe(1);
+		expect(jsonOut()).toMatchObject({
+			ok: false,
+			error: {
+				code: "TEST_CLOCK_WAIT_TIMEOUT",
+				message: "clock_1 is still advancing after 0.2s",
+				why: expect.stringContaining(
+					"no worker is processing the test-clock-advance queue",
+				),
+				fix: expect.stringContaining(
+					"check that a Senly worker processing the test-clock-advance queue is running",
+				),
+			},
+		});
+	});
+
+	it("rejects a --timeout that isn't a number of seconds above 0, before calling the app", async () => {
+		app = await clockApp(() => [200, clock()]);
+
+		expect(
+			await run(
+				"advance",
+				"clock_1",
+				"--to",
+				"30d",
+				"--wait",
+				"--timeout",
+				"0",
+				"--url",
+				app.url,
+				"--json",
+			),
+		).toBe(2);
+		expect(jsonOut()).toMatchObject({
+			ok: false,
+			error: { code: "INVALID_TIMEOUT" },
+		});
+		expect(app.requests).toEqual([]);
+	});
 });
 
 describe("clock outcomes, paybill, list and delete", () => {
@@ -433,6 +489,39 @@ describe("clock outcomes, paybill, list and delete", () => {
 			error: {
 				code: "INVALID_TEST_CLOCK_OUTCOME",
 				why: "maybe isn't one of: success, insufficient_funds, no_response, cancelled, wrong_pin.",
+				fix: "npx @senly/cli clock outcomes clock_1 success",
+			},
+		});
+	});
+
+	it("keeps --kind refund in the fix for an unknown refund outcome", async () => {
+		app = await clockApp(() => [
+			400,
+			apiError(
+				400,
+				"INVALID_TEST_CLOCK_OUTCOME",
+				"Unknown payment outcome. Use one of the allowed outcomes.",
+				{ outcome: "maybe", allowed: ["success", "insufficient_funds"] },
+			),
+		]);
+
+		expect(
+			await run(
+				"outcomes",
+				"clock_1",
+				"maybe",
+				"--kind",
+				"refund",
+				"--url",
+				app.url,
+				"--json",
+			),
+		).toBe(2);
+		expect(jsonOut()).toMatchObject({
+			ok: false,
+			error: {
+				code: "INVALID_TEST_CLOCK_OUTCOME",
+				fix: "npx @senly/cli clock outcomes clock_1 success --kind refund",
 			},
 		});
 	});
