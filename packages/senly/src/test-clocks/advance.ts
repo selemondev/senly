@@ -216,9 +216,64 @@ const failureCause = (error: unknown): { code: string; message: string } => {
 	return { code: "INTERNAL_ERROR", message: String(error) };
 };
 
+type FailedStep = { type: string; id: string };
+
+// Failures outside any due event (reading the next event, moving the time, settling, a dead job)
+// are attributed to the advance itself.
+const advanceStep = (testClockId: string): FailedStep => ({
+	type: "test_clock_advance",
+	id: testClockId,
+});
+
+const internalCause = (error: unknown) => ({
+	code: "INTERNAL_ERROR",
+	message: error instanceof Error ? error.message : String(error),
+});
+
+const settleFailed = async (
+	deps: TestClockAdvanceDeps,
+	testClockId: string,
+	failedAt: Date,
+	step: FailedStep,
+	cause: { code: string; message: string },
+) => {
+	const failure = new TestClockAdvanceFailedError({
+		testClockId,
+		failedAt: Math.floor(failedAt.getTime() / 1000),
+		event: step,
+		cause,
+	});
+	await settleTestClock(deps, testClockId, EventsEnum.TEST_CLOCK_FAILED, {
+		status: "FAILED",
+		advance_target: null,
+		failure: {
+			code: failure.errorCode,
+			message: failure.message,
+			context: failure.context ?? {},
+		},
+	});
+};
+
+/** Settles a clock that an advance job left `ADVANCING` when the job died; a no-op once it settled. */
+export const failDeadTestClockAdvance = async (
+	deps: TestClockAdvanceDeps,
+	testClockId: string,
+	error: unknown,
+): Promise<void> => {
+	const clock = await deps.internalAdapter.findTestClockById(testClockId);
+	if (clock?.status !== "ADVANCING") return;
+	await settleFailed(
+		deps,
+		testClockId,
+		new Date(clock.frozen_time * 1000),
+		advanceStep(testClockId),
+		internalCause(error),
+	);
+};
+
 /**
  * Runs every due event on the clock up to its `advance_target`, in time order, then marks it `READY`.
- * A handler error marks it `FAILED`; completed steps stay committed and a later advance resumes.
+ * Any error marks it `FAILED`; completed steps stay committed and a later advance resumes.
  */
 export const runTestClockAdvance = async (
 	deps: TestClockAdvanceDeps,
@@ -238,93 +293,85 @@ export const runTestClockAdvance = async (
 		[];
 	const handled = new Set<string>();
 	// Events due at the same instant run back to back and drain once, so a thousand renewals on one
-	// period end cost one drain instead of a thousand.
-	let undrained: TestClockDueEvent | null = null;
+	// period end cost one drain instead of a thousand. Starts true: work queued before the advance
+	// (a route's payment initiation) settles before time first moves, or before READY if nothing ran.
+	let undrained = true;
+	let lastStep = advanceStep(testClockId);
 
-	const fail = async (event: TestClockDueEvent, error: unknown) => {
-		const id = eventRowId(event);
-		const failure = new TestClockAdvanceFailedError({
-			testClockId,
-			failedAt: Math.floor(current.getTime() / 1000),
-			event: { type: event.type, id },
-			cause: failureCause(error),
-		});
+	const fail = async (
+		step: FailedStep,
+		cause: { code: string; message: string },
+		error: unknown,
+	) => {
 		deps.context.logger.error(
 			error instanceof Error ? error : new Error(String(error)),
 			{
-				details: {
-					operation: "test_clock_advance",
-					testClockId,
-					event: { type: event.type, id },
-				},
+				details: { operation: "test_clock_advance", testClockId, event: step },
 			},
 		);
-		await settleTestClock(deps, testClockId, EventsEnum.TEST_CLOCK_FAILED, {
-			status: "FAILED",
-			advance_target: null,
-			failure: {
-				code: failure.errorCode,
-				message: failure.message,
-				context: failure.context ?? {},
-			},
-		});
+		await settleFailed(deps, testClockId, current, step, cause);
 	};
 
-	for (;;) {
-		const event = await internalAdapter.findNextTestClockEvent(
-			testClockId,
-			target,
-			skip,
-		);
-		const id = event ? eventRowId(event) : null;
-		const key =
-			event && id
-				? `${event.type}:${stripPrefix(id)}:${event.at.getTime()}`
-				: null;
-		const repeated = key !== null && handled.has(key);
-		// Drain before time moves on, before finishing, and before judging a repeat: work still in
-		// the queues may be what the repeated event is waiting for.
-		if (
-			undrained &&
-			(!event || repeated || event.at.getTime() > current.getTime())
-		) {
-			const last: TestClockDueEvent = undrained;
-			undrained = null;
+	try {
+		for (;;) {
+			const event = await internalAdapter.findNextTestClockEvent(
+				testClockId,
+				target,
+				skip,
+			);
+			const id = event ? eventRowId(event) : null;
+			const key =
+				event && id
+					? `${event.type}:${stripPrefix(id)}:${event.at.getTime()}`
+					: null;
+			const repeated = key !== null && handled.has(key);
+			// Drain before time moves on, before finishing, and before judging a repeat: work still in
+			// the queues may be what the repeated event is waiting for.
+			if (
+				undrained &&
+				(!event || repeated || event.at.getTime() > current.getTime())
+			) {
+				undrained = false;
+				try {
+					await drainTestClock(deps, testClockId);
+				} catch (error) {
+					await fail(lastStep, failureCause(error), error);
+					return;
+				}
+				continue;
+			}
+			if (!event || !id || !key) break;
+			if (repeated) {
+				skip.push({ type: event.type, id, at: event.at });
+				continue;
+			}
+			handled.add(key);
+
+			// Rows due before the clock's time (skipped by an earlier advance) run now; time never goes back.
+			if (event.at.getTime() > current.getTime()) {
+				current = event.at;
+				await internalAdapter.setTestClockTime(testClockId, current);
+			}
+			const step = { type: event.type, id };
 			try {
-				await drainTestClock(deps, testClockId);
+				await runWithClock(fixedClock(testClockId, current), () =>
+					runDueEvent(deps, testClockId, event),
+				);
 			} catch (error) {
-				await fail(last, error);
+				await fail(step, failureCause(error), error);
 				return;
 			}
-			continue;
+			lastStep = step;
+			undrained = true;
 		}
-		if (!event || !id || !key) break;
-		if (repeated) {
-			skip.push({ type: event.type, id, at: event.at });
-			continue;
-		}
-		handled.add(key);
 
-		// Rows due before the clock's time (skipped by an earlier advance) run now; time never goes back.
-		if (event.at.getTime() > current.getTime()) {
-			current = event.at;
-			await internalAdapter.setTestClockTime(testClockId, current);
-		}
-		try {
-			await runWithClock(fixedClock(testClockId, current), () =>
-				runDueEvent(deps, testClockId, event),
-			);
-		} catch (error) {
-			await fail(event, error);
-			return;
-		}
-		undrained = event;
+		await settleTestClock(deps, testClockId, EventsEnum.TEST_CLOCK_READY, {
+			status: "READY",
+			frozen_time: target,
+			advance_target: null,
+			failure: null,
+		});
+	} catch (error) {
+		await fail(advanceStep(testClockId), internalCause(error), error);
 	}
-
-	await settleTestClock(deps, testClockId, EventsEnum.TEST_CLOCK_READY, {
-		status: "READY",
-		frozen_time: target,
-		advance_target: null,
-		failure: null,
-	});
 };
