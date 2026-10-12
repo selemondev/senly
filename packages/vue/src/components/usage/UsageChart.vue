@@ -487,7 +487,7 @@ onBeforeUnmount(() => {
 									"
 								/>
 								<g
-									v-for="area in frame?.areas ?? []"
+									v-for="area in data.length > 1 ? (frame?.areas ?? []) : []"
 									:key="area.series.key"
 									class="recharts-layer recharts-area"
 									:clip-path="
@@ -535,6 +535,23 @@ onBeforeUnmount(() => {
 										</g>
 									</g>
 								</g>
+								<template v-for="area in geometry.areas" :key="area.series.key">
+									<g
+										v-if="area.dots.length > 0"
+										class="recharts-layer recharts-area-dots"
+									>
+										<circle
+											v-for="dot in area.dots"
+											:key="dot.key"
+											class="recharts-dot recharts-area-dot"
+											:cx="dot.cx"
+											:cy="dot.cy"
+											:r="dot.r"
+											:fill="dot.color"
+											stroke-width="0"
+										/>
+									</g>
+								</template>
 								<path
 									v-if="cursor?.type === 'line'"
 									class="recharts-curve recharts-tooltip-cursor"

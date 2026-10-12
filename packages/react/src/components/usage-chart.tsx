@@ -1,13 +1,16 @@
 "use client";
 
 import {
+	createCanvasTextMeasurer,
 	isReducedMotion,
 	safeKey,
 	seriesColor,
 	USAGE_CHART_DEFAULTS,
+	USAGE_CHART_LAYOUT,
 	type UsageChartDatum,
 	type UsageChartRange,
 	type UsageChartSeries,
+	usageChartYAxisWidth,
 	watchReducedMotion,
 } from "@senly/billing-core/chart";
 import { cn } from "@senly/ui";
@@ -22,6 +25,8 @@ import {
 	type ComponentPropsWithoutRef,
 	type ReactNode,
 	useId,
+	useLayoutEffect,
+	useRef,
 	useState,
 	useSyncExternalStore,
 } from "react";
@@ -88,6 +93,17 @@ export function UsageChart({
 		defaultRange ?? ranges?.[0]?.value,
 	);
 	const activeRange = range ?? internalRange;
+	const sectionRef = useRef<HTMLElement>(null);
+	const [measureText, setMeasureText] = useState<(text: string) => number>();
+
+	useLayoutEffect(() => {
+		if (!sectionRef.current) return;
+		const style = getComputedStyle(sectionRef.current);
+		const measure = createCanvasTextMeasurer(
+			`${style.fontStyle} ${style.fontWeight} ${USAGE_CHART_LAYOUT.fontSize}px ${style.fontFamily}`,
+		);
+		setMeasureText(() => measure);
+	}, []);
 
 	const config: ChartConfig = {};
 	series.forEach((item, index) => {
@@ -105,7 +121,7 @@ export function UsageChart({
 		onRangeChange?.(value);
 	};
 
-	const tick = { fontSize: 11 };
+	const tick = { fontSize: USAGE_CHART_LAYOUT.fontSize };
 	const axes = (
 		<>
 			<CartesianGrid vertical={false} strokeDasharray="3 3" />
@@ -121,7 +137,13 @@ export function UsageChart({
 				axisLine={false}
 				tickLine={false}
 				tickMargin={8}
-				width={48}
+				width={usageChartYAxisWidth({
+					data,
+					series,
+					type,
+					formatValue,
+					measureText,
+				})}
 				tick={tick}
 				tickFormatter={(value: number) => formatValue(value)}
 			/>
@@ -149,6 +171,7 @@ export function UsageChart({
 
 	return (
 		<section
+			ref={sectionRef}
 			aria-labelledby={headingId}
 			className={cn("senly-usage-chart", className)}
 			{...props}
@@ -217,6 +240,7 @@ export function UsageChart({
 							<BarChart
 								data={data}
 								margin={{ top: 8, right: 0, bottom: 0, left: 0 }}
+								maxBarSize={USAGE_CHART_LAYOUT.maxBarSize}
 							>
 								{axes}
 								{series.map((item, index) => {
@@ -278,6 +302,16 @@ export function UsageChart({
 											stroke={`var(--color-${key})`}
 											strokeWidth={1.5}
 											fill={`url(#${gradientPrefix}-${key})`}
+											dot={
+												data.length === 1
+													? {
+															r: USAGE_CHART_LAYOUT.activeDotRadius,
+															strokeWidth: 0,
+															fill: `var(--color-${key})`,
+															fillOpacity: 1,
+														}
+													: false
+											}
 											activeDot={{ r: 3, strokeWidth: 0 }}
 											isAnimationActive={!reducedMotion}
 										/>
