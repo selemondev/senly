@@ -76,4 +76,26 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	DUPLICATE_WEBHOOK_URL: "A webhook endpoint with this URL already exists",
 	EVENTS_REQUIRED: "At least one event type is required",
 	EVENT_NOT_FOUND: "Event not found",
+	TEST_CLOCKS_DISABLED:
+		"Test clocks are turned off. Set testClocks: true in createSenly to use them.",
+	TEST_CLOCKS_NOT_ALLOWED_IN_PRODUCTION:
+		"Test clocks can't run when NODE_ENV is production. Remove testClocks: true from the production config.",
+	TEST_CLOCK_NOT_FOUND:
+		"No test clock with this id. List clocks to find the right one.",
+	TEST_CLOCK_TIME_BACKWARDS:
+		"Test clocks only move forward. Choose a time after the clock's current time.",
+	TEST_CLOCK_ADVANCING:
+		"This test clock is already advancing. Wait for test_clock.ready, then advance again.",
+	TEST_CLOCK_ADVANCE_TOO_FAR:
+		"This advance covers more than two billing periods. Advance to the latest allowed time, then advance again.",
+	TEST_CLOCK_CUSTOMER_LIMIT:
+		"A test clock holds at most 100 customers. Create another clock for more.",
+	TEST_CLOCK_CUSTOMER_IMMUTABLE:
+		"A customer's test clock is set when the customer is created and can't change. Create a new customer on the other clock.",
+	INVALID_TEST_CLOCK_OUTCOME:
+		"Unknown payment outcome. Use one of the allowed outcomes.",
+	TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK:
+		"This paybill account belongs to a customer outside this clock. Use an account on this clock, or an unknown account to test unmatched payments.",
+	TEST_CLOCK_ADVANCE_FAILED:
+		"The test clock stopped at an event that failed. See the cause, fix it, and advance again to resume.",
 });
