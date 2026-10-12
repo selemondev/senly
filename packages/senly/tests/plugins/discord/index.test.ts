@@ -672,7 +672,7 @@ describe("discord onBenefitGranted hook", () => {
 		expect(created).toHaveLength(1);
 		const deliver = enqueued.find((j) => j.name === "deliver");
 		expect(deliver?.options).toMatchObject({
-			jobId: `discord-deliver:${GRANT_ID}`,
+			jobId: `discord-deliver-${GRANT_ID}`,
 			attempts: 5,
 		});
 	});
