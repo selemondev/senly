@@ -24,7 +24,8 @@
 	);
 }
 
-:where(.senly-input::placeholder) {
+/* :where() cannot hold a pseudo-element, so the placeholder sits outside it or the rule is dropped. */
+:where(.senly-input)::placeholder {
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
