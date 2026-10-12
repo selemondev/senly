@@ -1,0 +1,267 @@
+import {
+	CustomerPortal as ReactCustomerPortal,
+	type CustomerPortalSection,
+} from "@senly/react";
+import { fireEvent, render, screen } from "@testing-library/svelte";
+import { createElement } from "react";
+import { tick } from "svelte";
+import { describe, expect, it, vi } from "vitest";
+
+import CustomerPortal, {
+	type CustomerPortalProps,
+} from "../../src/components/portal/CustomerPortal.svelte";
+import BoundPortalFixture from "./bound-portal-fixture.svelte";
+import { customer, fullProps, invoices, plans, reactTree, renderSvelte, tree } from "./fixtures";
+
+type ReactProps = Parameters<typeof ReactCustomerPortal>[0];
+
+const sections: CustomerPortalSection[] = ["overview", "plans", "payment-methods", "invoices", "usage"];
+
+const callbacks = {
+	onSubscribe: () => {},
+	onChangePlan: () => {},
+	onCancelSubscription: () => {},
+	onResumeSubscription: () => {},
+	onUpdatePaymentMethod: () => {},
+	onAddPaymentMethod: () => {},
+	onMakeDefaultPaymentMethod: () => {},
+	onRemovePaymentMethod: () => {},
+	onEditBillingDetails: () => {},
+	onViewInvoice: () => {},
+	onPayInvoice: () => {},
+};
+
+// Base UI's Switch renders a span plus a hidden checkbox; the shared Svelte Switch is a bits-ui button.
+// The chart plot (recharts vs the measured Svelte container) is covered by the usage chart's own tests.
+const ignoredMarkup = {
+	ignoreSelectors: [".senly-switch", "input[type='checkbox']", "[data-slot='chart'] > *"],
+};
+
+async function expectParity(props: CustomerPortalProps) {
+	const { class: className, ...rest } = props;
+	const react = await reactTree(
+		createElement(ReactCustomerPortal, { ...rest, className } as ReactProps),
+		ignoredMarkup,
+	);
+	const svelte = tree(await renderSvelte(CustomerPortal, props), ignoredMarkup);
+	expect(svelte).toEqual(react);
+}
+
+describe("CustomerPortal parity", () => {
+	for (const section of sections) {
+		it(`matches React on the ${section} section with every prop`, async () => {
+			await expectParity({ ...fullProps, ...callbacks, section, class: "consumer" });
+		});
+	}
+
+	it("matches React with the bare minimum", async () => {
+		await expectParity({ customer });
+	});
+
+	it("matches React with an open checkout drawer", async () => {
+		await expectParity({ ...fullProps, section: "plans", checkoutPlanId: "pro" });
+	});
+
+	it("matches React for a cancelling trial and read-only invoices", async () => {
+		await expectParity({
+			customer,
+			subscription: {
+				planName: "Pro",
+				status: "trialing",
+				amount: "KES 3,000",
+				interval: "year",
+				trialEndsOn: "Mar 1",
+				cancelAtPeriodEnd: true,
+			},
+			paymentMethod: { label: "M-Pesa", detail: "+254 •••• 678" },
+			invoices,
+			title: "Your billing",
+			description: "",
+			labels: { overview: "Home", poweredBy: "Built by" },
+			section: "invoices",
+		});
+	});
+
+	it("matches React when the requested section is unavailable", async () => {
+		await expectParity({ customer, section: "usage" });
+	});
+});
+
+describe("CustomerPortal behaviour", () => {
+	it("switches sections uncontrolled and reports each change", async () => {
+		const onSectionChange = vi.fn();
+		render(CustomerPortal, { ...fullProps, onSectionChange });
+
+		await fireEvent.click(screen.getByRole("button", { name: "Invoices" }));
+		expect(onSectionChange).toHaveBeenCalledWith("invoices");
+		expect(screen.getByRole("heading", { level: 3, name: "Invoices" })).toBeTruthy();
+		expect(screen.getByRole("button", { name: "Invoices" }).getAttribute("aria-current")).toBe("page");
+
+		await fireEvent.click(screen.getByRole("button", { name: "Back to overview" }));
+		expect(onSectionChange).toHaveBeenLastCalledWith("overview");
+		expect(screen.getByRole("heading", { level: 3, name: "Overview" })).toBeTruthy();
+	});
+
+	it("starts on defaultSection and does not report reselecting the active section", async () => {
+		const onSectionChange = vi.fn();
+		render(CustomerPortal, { ...fullProps, defaultSection: "payment-methods", onSectionChange });
+
+		expect(screen.getByRole("heading", { level: 3, name: "Payment methods" })).toBeTruthy();
+		await fireEvent.click(screen.getByRole("button", { name: "Payment methods" }));
+		expect(onSectionChange).not.toHaveBeenCalled();
+	});
+
+	it("goes to plans when changing plan", async () => {
+		const onChangePlan = vi.fn();
+		render(CustomerPortal, { ...fullProps, onChangePlan });
+
+		await fireEvent.click(screen.getByRole("button", { name: "Change plan" }));
+		expect(onChangePlan).toHaveBeenCalledOnce();
+		expect(screen.getByRole("heading", { level: 3, name: "Plans" })).toBeTruthy();
+	});
+
+	it("opens checkout, subscribes at the chosen interval and closes with Escape", async () => {
+		const onSubscribe = vi.fn();
+		const onCheckoutPlanIdChange = vi.fn();
+		const { container } = render(CustomerPortal, {
+			...fullProps,
+			section: "plans",
+			onSubscribe,
+			onCheckoutPlanIdChange,
+		});
+
+		await fireEvent.click(screen.getByRole("switch"));
+		const trigger = screen.getByRole("button", { name: "Subscribe to Pro" });
+		await fireEvent.click(trigger);
+		await tick();
+		expect(onCheckoutPlanIdChange).toHaveBeenCalledWith("pro");
+
+		const drawer = container.querySelector(".senly-customer-portal__drawer") as HTMLElement;
+		expect(drawer.dataset.open).toBe("true");
+		expect(drawer.hasAttribute("inert")).toBe(false);
+		expect(container.querySelector("main")?.hasAttribute("inert")).toBe(true);
+		expect(document.activeElement?.getAttribute("aria-label")).toBe("Close checkout");
+		expect(drawer.textContent).toContain("Pro plan");
+		expect(drawer.textContent).toContain("/ year");
+
+		await fireEvent.click(drawer.querySelector(".senly-customer-portal__subscribe") as HTMLElement);
+		expect(onSubscribe).toHaveBeenCalledWith("pro", "yearly");
+
+		await fireEvent.keyDown(drawer, { key: "Escape" });
+		await tick();
+		expect(onCheckoutPlanIdChange).toHaveBeenLastCalledWith(null);
+		expect(drawer.hasAttribute("data-open")).toBe(false);
+		expect(drawer.hasAttribute("inert")).toBe(true);
+		expect(drawer.textContent).toContain("Pro plan");
+		expect(document.activeElement).toBe(trigger);
+	});
+
+	it("closes uncontrolled checkout from the scrim", async () => {
+		const { container } = render(CustomerPortal, { ...fullProps, defaultSection: "plans" });
+		const scrim = container.querySelector(".senly-customer-portal__scrim") as HTMLElement;
+
+		await fireEvent.click(screen.getByRole("button", { name: "Subscribe to Pro" }));
+		expect(scrim.dataset.open).toBe("true");
+		await fireEvent.click(scrim);
+		expect(scrim.hasAttribute("data-open")).toBe(false);
+	});
+
+	it("round-trips bind:section and bind:checkoutPlanId", async () => {
+		const onSectionChange = vi.fn();
+		const onCheckoutPlanIdChange = vi.fn();
+		const { container, rerender } = render(BoundPortalFixture, {
+			...fullProps,
+			onSectionChange,
+			onCheckoutPlanIdChange,
+		});
+		const bound = screen.getByTestId("bound");
+		const drawer = container.querySelector(".senly-customer-portal__drawer") as HTMLElement;
+
+		await fireEvent.click(screen.getByRole("button", { name: "Plans" }));
+		expect(onSectionChange).toHaveBeenCalledWith("plans");
+		expect(bound.textContent).toBe("plans|none");
+
+		await fireEvent.click(screen.getByRole("button", { name: "Subscribe to Pro" }));
+		expect(onCheckoutPlanIdChange).toHaveBeenCalledWith("pro");
+		expect(bound.textContent).toBe("plans|pro");
+		expect(drawer.dataset.open).toBe("true");
+
+		await fireEvent.click(container.querySelector(".senly-customer-portal__scrim") as HTMLElement);
+		expect(bound.textContent).toBe("plans|none");
+
+		await rerender({ section: "invoices", checkoutPlanId: "starter" });
+		expect(screen.getByRole("heading", { level: 3, name: "Invoices" })).toBeTruthy();
+		expect(drawer.dataset.open).toBe("true");
+		expect(drawer.textContent).toContain("Starter plan");
+	});
+
+	it("filters invoices and pays or opens them", async () => {
+		const onViewInvoice = vi.fn();
+		const onPayInvoice = vi.fn();
+		const { container } = render(CustomerPortal, {
+			...fullProps,
+			section: "invoices",
+			onViewInvoice,
+			onPayInvoice,
+		});
+		const numbers = () =>
+			Array.from(
+				container.querySelectorAll("tbody .senly-customer-portal__invoice-number"),
+				(cell) => cell.textContent?.trim(),
+			);
+
+		expect(numbers()).toEqual(["INV-001", "INV-002", "INV-003", "INV-004"]);
+		await fireEvent.click(screen.getByRole("button", { name: "Open" }));
+		expect(container.querySelector(".senly-customer-portal__filter")?.getAttribute("data-filter")).toBe("open");
+		expect(numbers()).toEqual(["INV-002", "INV-003"]);
+
+		expect(screen.queryByRole("button", { name: "Pay now, invoice INV-002" })).toBeNull();
+		await fireEvent.click(screen.getByRole("button", { name: "Pay now, invoice INV-003" }));
+		expect(onPayInvoice).toHaveBeenCalledWith("in_3");
+		expect(onViewInvoice).not.toHaveBeenCalled();
+
+		await fireEvent.click(container.querySelector("tbody tr td:nth-child(2)") as HTMLElement);
+		expect(onViewInvoice).toHaveBeenCalledWith("in_2");
+	});
+
+	it("manages payment methods", async () => {
+		vi.useFakeTimers();
+		try {
+			const onMakeDefaultPaymentMethod = vi.fn();
+			const onRemovePaymentMethod = vi.fn();
+			const onAddPaymentMethod = vi.fn();
+			render(CustomerPortal, {
+				...fullProps,
+				section: "payment-methods",
+				onMakeDefaultPaymentMethod,
+				onRemovePaymentMethod,
+				onAddPaymentMethod,
+			});
+
+			await fireEvent.click(screen.getByRole("button", { name: "Make default" }));
+			expect(onMakeDefaultPaymentMethod).toHaveBeenCalledWith("pm_2");
+
+			await fireEvent.click(screen.getAllByRole("button", { name: "Add payment method" })[0]!);
+			expect(onAddPaymentMethod).toHaveBeenCalledOnce();
+
+			const remove = screen.getByRole("button", { name: "Remove" });
+			await fireEvent.keyDown(remove, { key: "Enter" });
+			vi.advanceTimersByTime(10_000);
+			expect(onRemovePaymentMethod).toHaveBeenCalledWith("pm_2");
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("collapses the plan comparison", async () => {
+		const { container } = render(CustomerPortal, { customer, plans, section: "plans" });
+		const toggle = screen.getByRole("button", { name: "Compare plans" });
+		const body = container.querySelector(".senly-customer-portal__compare-body") as HTMLElement;
+
+		expect(toggle.getAttribute("aria-expanded")).toBe("true");
+		expect(toggle.getAttribute("aria-controls")).toBe(body.id);
+		await fireEvent.click(toggle);
+		expect(toggle.getAttribute("aria-expanded")).toBe("false");
+		expect(body.hasAttribute("inert")).toBe(true);
+	});
+});
