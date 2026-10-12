@@ -27,12 +27,14 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { runWithClock } from "@/core/context/clock";
 import { violatesConstraint } from "@/core/idempotency";
 import type {
 	UsageRecordCreateRequest,
 	UsageRecordListRequest,
 } from "@/core/schemas";
 import { usageRecordCreateSchema, usageRecordListSchema } from "@/core/schemas";
+import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import { getCurrentUnixTimestamp } from "@/core/utils/time";
@@ -369,118 +371,131 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 						404,
 					);
 				}
+				return await runWithClock(
+					await resolveRowClock(
+						ctx.context.internalAdapter,
+						subscription.test_clock_id,
+					),
+					async () => {
+						if (
+							subscription.status !== "ACTIVE" &&
+							subscription.status !== "TRIALING"
+						) {
+							throw new ApiError(
+								`Cannot report usage for a subscription in ${subscription.status} status. ` +
+									`Subscription must be ACTIVE or TRIALING.`,
+								"SUBSCRIPTION_NOT_ACTIVE",
+								400,
+							);
+						}
 
-				if (
-					subscription.status !== "ACTIVE" &&
-					subscription.status !== "TRIALING"
-				) {
-					throw new ApiError(
-						`Cannot report usage for a subscription in ${subscription.status} status. ` +
-							`Subscription must be ACTIVE or TRIALING.`,
-						"SUBSCRIPTION_NOT_ACTIVE",
-						400,
-					);
-				}
+						const price = await ctx.context.internalAdapter.findPriceById(
+							subscriptionItem.price_id,
+						);
+						if (
+							!price ||
+							(price.pricing_model !== Model.TIERED &&
+								price.pricing_model !== Model.VOLUME) ||
+							!price.usage_aggregation
+						) {
+							throw new ApiError(
+								"This subscription item's price does not support usage-based billing. " +
+									"Usage records can only be created for prices with TIERED or VOLUME pricing models " +
+									"that have usage_aggregation configured.",
+								"NOT_USAGE_BASED",
+								400,
+							);
+						}
 
-				const price = await ctx.context.internalAdapter.findPriceById(
-					subscriptionItem.price_id,
-				);
-				if (
-					!price ||
-					(price.pricing_model !== Model.TIERED &&
-						price.pricing_model !== Model.VOLUME) ||
-					!price.usage_aggregation
-				) {
-					throw new ApiError(
-						"This subscription item's price does not support usage-based billing. " +
-							"Usage records can only be created for prices with TIERED or VOLUME pricing models " +
-							"that have usage_aggregation configured.",
-						"NOT_USAGE_BASED",
-						400,
-					);
-				}
+						const now = getCurrentUnixTimestamp();
+						const effectiveRecordedAt = recorded_at ?? now;
 
-				const now = getCurrentUnixTimestamp();
-				const effectiveRecordedAt = recorded_at ?? now;
+						if (effectiveRecordedAt > now + 60) {
+							throw new ApiError(
+								"recorded_at cannot be in the future",
+								"RECORDED_AT_IN_FUTURE",
+								400,
+							);
+						}
 
-				if (effectiveRecordedAt > now + 60) {
-					throw new ApiError(
-						"recorded_at cannot be in the future",
-						"RECORDED_AT_IN_FUTURE",
-						400,
-					);
-				}
-
-				const { result, event } = await atomicStateChange(
-					ctx.context.adapter,
-					ctx.context.internalAdapter,
-					{
-						execute: () => {
-							return ctx.context.internalAdapter.createUsageRecord({
-								subscription_item_id,
-								quantity,
-								recorded_at: effectiveRecordedAt,
-								idempotency_key,
-								metadata,
-							});
-						},
-						event: (usageRecord) => ({
-							type: EventsEnum.USAGE_RECORD_CREATED,
-							data: {
-								usage_record: usageRecord,
-								subscription_item: subscriptionItem,
-							},
-							object_type: "usage_record",
-							object_id: usageRecord.id,
-							api_version: ctx.context.version,
-							request_id: ctx.context.requestId,
-							idempotency_key: generateEventIdempotencyKey(
-								EventsEnum.USAGE_RECORD_CREATED,
-								usageRecord.id,
-							),
-						}),
-						afterEvent: async ({ result: usageRecord, event }) => {
-							await ctx.context.internalAdapter.createAuditLog({
-								action: AuditAction.CREATE,
-								actor_type: AuditActor.API,
-								object_type: "usage_record",
-								object_id: usageRecord.id,
-								changes: { after: usageRecord },
-								api_version: event.api_version,
-								ip_address:
-									ctx.request?.headers.get("x-forwarded-for") ??
-									ctx.request?.headers.get("x-real-ip") ??
-									undefined,
-								user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
-								metadata: { request_id: ctx.context.requestId },
-							});
-						},
-					},
-				);
-
-				await runPostCommitEffects(ctx, {
-					event,
-					scope: "usage_record.create",
-					task: async () => {
-						emitEvent(ctx.context, {
-							type: "usage_record.created",
-							data: buildEventData({
-								domain: "usage_record",
-								action: "created",
-								resource: result,
-								request: getUsageRecordRequestMeta(ctx, route, startedAt, 201),
-								apiEvent: getUsageRecordApiEventMeta(event),
-								related: {
-									subscriptionId: subscription.id,
-									subscriptionItemId: subscription_item_id,
-									priceId: price?.id ?? null,
+						const { result, event } = await atomicStateChange(
+							ctx.context.adapter,
+							ctx.context.internalAdapter,
+							{
+								execute: () => {
+									return ctx.context.internalAdapter.createUsageRecord({
+										subscription_item_id,
+										quantity,
+										recorded_at: effectiveRecordedAt,
+										idempotency_key,
+										metadata,
+									});
 								},
-							}),
-						});
-					},
-				});
+								event: (usageRecord) => ({
+									type: EventsEnum.USAGE_RECORD_CREATED,
+									data: {
+										usage_record: usageRecord,
+										subscription_item: subscriptionItem,
+									},
+									object_type: "usage_record",
+									object_id: usageRecord.id,
+									api_version: ctx.context.version,
+									request_id: ctx.context.requestId,
+									idempotency_key: generateEventIdempotencyKey(
+										EventsEnum.USAGE_RECORD_CREATED,
+										usageRecord.id,
+									),
+								}),
+								afterEvent: async ({ result: usageRecord, event }) => {
+									await ctx.context.internalAdapter.createAuditLog({
+										action: AuditAction.CREATE,
+										actor_type: AuditActor.API,
+										object_type: "usage_record",
+										object_id: usageRecord.id,
+										changes: { after: usageRecord },
+										api_version: event.api_version,
+										ip_address:
+											ctx.request?.headers.get("x-forwarded-for") ??
+											ctx.request?.headers.get("x-real-ip") ??
+											undefined,
+										user_agent:
+											ctx.request?.headers.get("user-agent") ?? undefined,
+										metadata: { request_id: ctx.context.requestId },
+									});
+								},
+							},
+						);
 
-				return ctx.json(result, { status: 201 });
+						await runPostCommitEffects(ctx, {
+							event,
+							scope: "usage_record.create",
+							task: async () => {
+								emitEvent(ctx.context, {
+									type: "usage_record.created",
+									data: buildEventData({
+										domain: "usage_record",
+										action: "created",
+										resource: result,
+										request: getUsageRecordRequestMeta(
+											ctx,
+											route,
+											startedAt,
+											201,
+										),
+										apiEvent: getUsageRecordApiEventMeta(event),
+										related: {
+											subscriptionId: subscription.id,
+											subscriptionItemId: subscription_item_id,
+											priceId: price?.id ?? null,
+										},
+									}),
+								});
+							},
+						});
+
+						return ctx.json(result, { status: 201 });
+					},
+				);
 			} catch (error) {
 				if (isUsageRecordIdempotencyConflict(error)) {
 					const existingByKey =

@@ -11,6 +11,7 @@ import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
+import { now } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import type {
 	EventResponse,
@@ -88,7 +89,7 @@ export const cancelUnsentPaymentIntentInTransaction = async (
 			[previousStatus],
 			{
 				status: PaymentIntentStatus.CANCELED,
-				canceled_at: new Date(),
+				canceled_at: now(),
 				metadata: {
 					...live.metadata,
 					canceled_from_status: previousStatus,
