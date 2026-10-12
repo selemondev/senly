@@ -2,6 +2,10 @@ import { isIPv4, isIPv6 } from "node:net";
 
 import { isDevelopment } from "@senly/std-env";
 
+import {
+	isSimulatorRequest,
+	SIMULATOR_SOURCE_IP,
+} from "@/core/providers/daraja/simulator/deliver";
 import type { SenlyOptions } from "@/core/types/init";
 
 const DEFAULT_DEVELOPMENT_TRUSTED_IP_HEADERS = [
@@ -53,6 +57,16 @@ export const getTrustedRequestIp = (
 	}
 
 	return null;
+};
+
+/** Source IP of a provider callback; only the in-process test clock simulator skips the header check. */
+export const getCallbackSourceIp = (
+	request: Request | undefined,
+	options?: Pick<SenlyOptions, "trustedIpHeaders">,
+): string | null => {
+	if (!request) return null;
+	if (isSimulatorRequest(request)) return SIMULATOR_SOURCE_IP;
+	return getTrustedRequestIp(request.headers, options);
 };
 
 const expandIPv6 = (address: string): number[] => {

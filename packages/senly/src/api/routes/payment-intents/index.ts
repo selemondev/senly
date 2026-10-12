@@ -35,6 +35,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { now } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import {
 	claimIdempotencyRecord,
@@ -70,7 +71,7 @@ import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import type { Metadata } from "@/core/utils/metadata";
-import { getTrustedRequestIp } from "@/core/utils/request-ip";
+import { getCallbackSourceIp } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
 
@@ -1744,7 +1745,7 @@ export const cancelPaymentIntent = (rateLimiter: RateLimiters) =>
 									[previousStatus as PaymentIntentStatus],
 									{
 										status: PaymentIntentStatus.CANCELED,
-										canceled_at: new Date(),
+										canceled_at: now(),
 										metadata: {
 											...(existing.metadata as Metadata),
 											canceled_from_status: previousStatus,
@@ -1885,12 +1886,9 @@ export const receiveDarajaCallback = () =>
 		async (ctx) => {
 			const startedAt = Date.now();
 			try {
-				const requestHeaders = ctx.request?.headers;
-				const clientIp = requestHeaders
-					? getTrustedRequestIp(requestHeaders, {
-							trustedIpHeaders: ctx.context.options.trustedIpHeaders,
-						})
-					: null;
+				const clientIp = getCallbackSourceIp(ctx.request, {
+					trustedIpHeaders: ctx.context.options.trustedIpHeaders,
+				});
 				if (!clientIp) {
 					throw new ApiError(
 						"Could not determine callback source IP",
