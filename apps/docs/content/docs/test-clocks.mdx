@@ -47,7 +47,7 @@ const clock = await billing.testClocks.create({
 const customer = await billing.customers.create({
 	first_name: "Wanjiku",
 	email: "wanjiku@example.com",
-	phone_number: "254708000001",
+	phone_number: "+254708000001",
 	test_clock_id: clock.id,
 });
 ```
@@ -107,15 +107,15 @@ curl -X POST http://localhost:3000/api/billing/test_clocks/clock_123/advance \
   -d '{ "to": 1896134401 }'
 ```
 
-| Route                            | Body or query                       | Returns                             |
-| -------------------------------- | ----------------------------------- | ----------------------------------- |
-| `POST /test_clocks`              | `{ name, frozen_time }`             | The clock                           |
-| `GET /test_clocks`               | `?limit=&starting_after=`           | A list of clocks                    |
-| `GET /test_clocks/:id`           |                                     | The clock                           |
-| `DELETE /test_clocks/:id`        |                                     | `{ id, object, deleted: true }`     |
-| `POST /test_clocks/:id/advance`  | `{ to }`                            | The clock, with status `ADVANCING`  |
-| `POST /test_clocks/:id/outcomes` | `{ outcomes: [{ kind, outcome }] }` | The clock                           |
-| `POST /test_clocks/:id/paybill`  | `{ account, amount, phone }`        | `{ trans_id, matched, invoice_id }` |
+| Route                            | Body or query                       | Returns                                                    |
+| -------------------------------- | ----------------------------------- | ---------------------------------------------------------- |
+| `POST /test_clocks`              | `{ name, frozen_time }`             | The clock                                                  |
+| `GET /test_clocks`               | `?limit=&starting_after=`           | A list of clocks                                           |
+| `GET /test_clocks/:id`           |                                     | The clock                                                  |
+| `DELETE /test_clocks/:id`        |                                     | `{ id, object, deleted: true }`                            |
+| `POST /test_clocks/:id/advance`  | `{ to }`                            | The clock, with status `ADVANCING`                         |
+| `POST /test_clocks/:id/outcomes` | `{ outcomes: [{ kind, outcome }] }` | The clock                                                  |
+| `POST /test_clocks/:id/paybill`  | `{ account, amount, phone }`        | `{ trans_id, accepted, result_code, matched, invoice_id }` |
 
 ### CLI
 
@@ -167,15 +167,15 @@ If an event fails, the clock turns `FAILED` and keeps the cause in `failure`. Ev
 
 ## Test Phone Numbers
 
-A customer's phone number decides how their payments end.
+A customer's phone number decides how their payments end. Customer phone numbers start with `+`.
 
-| Phone number   | Outcome                   | Daraja result code     | Senly error             |
-| -------------- | ------------------------- | ---------------------- | ----------------------- |
-| `254708000001` | Success                   | `0`                    |                         |
-| `254708000002` | Insufficient funds        | `1`                    | `insufficient_funds`    |
-| `254708000003` | No response               | `1037` on status check | `transaction_timeout`   |
-| `254708000004` | Cancelled by the customer | `1032`                 | `transaction_cancelled` |
-| `254708000005` | Wrong PIN                 | `2001`                 | `invalid_pin`           |
+| Phone number    | Outcome                   | Daraja result code     | Senly error             |
+| --------------- | ------------------------- | ---------------------- | ----------------------- |
+| `+254708000001` | Success                   | `0`                    |                         |
+| `+254708000002` | Insufficient funds        | `1`                    | `insufficient_funds`    |
+| `+254708000003` | No response               | `1037` on status check | `transaction_timeout`   |
+| `+254708000004` | Cancelled by the customer | `1032`                 | `transaction_cancelled` |
+| `+254708000005` | Wrong PIN                 | `2001`                 | `invalid_pin`           |
 
 Any other number succeeds. Failed payments report the same errors as production.
 
@@ -199,20 +199,20 @@ Each payment takes the first queued outcome of its kind. When the queue is empty
 
 ## Simulate a Paybill Payment
 
-`simulatePaybill` sends a paybill payment to the app, as if the customer paid from their phone. The simulator sends M-PESA's validation request and then the confirmation, through the same routes Safaricom calls. `amount` is in the currency's minor unit, like every other Senly amount.
+`simulatePaybill` sends a paybill payment to the app, as if the customer paid from their phone. The simulator sends M-PESA's validation request through the same route Safaricom calls, and sends the confirmation only when the app accepts the validation. `amount` is in the currency's minor unit, like every other Senly amount.
 
 ```ts title="tests/paybill.test.ts"
 const payment = await billing.testClocks.simulatePaybill({
 	id: clock.id,
 	account: invoice.number,
 	amount: invoice.amount_due,
-	phone: "254708000001",
+	phone: "+254708000001",
 });
-// { trans_id: "...", matched: true, invoice_id: "in_..." }
+// { trans_id: "...", accepted: true, result_code: "0", matched: true, invoice_id: "in_..." }
 ```
 
-- An `account` that matches an open invoice on the clock settles that invoice.
-- An unknown `account` is recorded as an unmatched payment, with `matched: false` and `invoice_id: null`.
+- An `account` that matches an open invoice on the clock passes validation (`accepted: true`, `result_code: "0"`), and the confirmation settles that invoice.
+- An unknown `account` fails validation with result code `C2B00012`, as in production. No confirmation is sent and no payment is recorded, so the response is `{ accepted: false, result_code: "C2B00012", matched: false, invoice_id: null }`.
 - An `account` that belongs to a customer outside the clock fails with `TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK`.
 
 ## Webhooks
@@ -261,7 +261,7 @@ Errors use the standard Senly error body. `message` says what happened and what 
 | `TEST_CLOCK_CUSTOMER_LIMIT`             | 400     | The clock already has 100 customers.                             | Create another clock.                                                       |
 | `TEST_CLOCK_CUSTOMER_IMMUTABLE`         | 400     | A customer update tried to change `test_clock_id`.               | Create a new customer on the other clock.                                   |
 | `INVALID_TEST_CLOCK_OUTCOME`            | 400     | A queued outcome is not one of the allowed names.                | Use a value from `context.allowed`.                                         |
-| `TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK`       | 400     | The paybill account belongs to a customer outside the clock.     | Use an account on this clock, or an unknown one to test unmatched payments. |
+| `TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK`       | 400     | The paybill account belongs to a customer outside the clock.     | Use an account on this clock, or an unknown one to test a rejected payment. |
 | `TEST_CLOCK_ADVANCE_FAILED`             | 500     | An event failed during the advance. Thrown by `advanceAndWait`.  | Read `context.cause`, fix it, and advance again to resume.                  |
 
 A `FAILED` clock's `failure` and the `test_clock.failed` webhook carry the same `{ code, message, context }` as the thrown `TEST_CLOCK_ADVANCE_FAILED` error. The CLI reports each code with the same name, a reason, and a command that fixes it.
@@ -280,7 +280,7 @@ const clock = await billing.testClocks.create({
 const customer = await billing.customers.create({
 	first_name: "Wanjiku",
 	email: "wanjiku@example.com",
-	phone_number: "254708000001",
+	phone_number: "+254708000001",
 	test_clock_id: clock.id,
 });
 ```
@@ -329,7 +329,7 @@ await billing.testClocks.advanceAndWait(clock.id, {
 }); // ACTIVE
 ```
 
-To test exhausted retries, give the customer `254708000002`. After the fourth failed retry the subscription is `UNPAID` and its benefits are revoked.
+To test exhausted retries, give the customer `+254708000002`. After the fourth failed retry the subscription is `UNPAID`, not canceled, and its benefits are revoked.
 
 ### Plan change
 
@@ -349,7 +349,7 @@ Buy a product with a `CREDITS` benefit through checkout. The payment succeeds an
 
 ### Paybill
 
-Call `simulatePaybill` with the number of an open invoice on the clock: the invoice is paid. Call it with an account no invoice uses: the payment is recorded as unmatched.
+Call `simulatePaybill` with the number of an open invoice on the clock: the invoice is paid. Call it with an account no invoice uses: validation rejects it, and the response has `accepted: false` and `result_code: "C2B00012"`.
 
 ### Refund
 
@@ -361,7 +361,7 @@ Create an agent order, approve it, and pay it with `billing.agents.orders.create
 
 ### No response
 
-Give the customer `254708000003` and start a payment. Advance the clock five minutes past the payment: the status check finds no answer and the payment fails with `transaction_timeout`.
+Give the customer `+254708000003` and start a payment. Advance the clock five minutes past the payment: the status check finds no answer and the payment fails with `transaction_timeout`.
 
 ## Limits
 
