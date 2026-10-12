@@ -136,6 +136,187 @@ export class IdempotencyOwnershipLostError extends ApiError {
 	}
 }
 
+export const TEST_CLOCK_OUTCOMES = [
+	"success",
+	"insufficient_funds",
+	"no_response",
+	"cancelled",
+	"wrong_pin",
+] as const;
+
+export type TestClockOutcomeName = (typeof TEST_CLOCK_OUTCOMES)[number];
+
+export class TestClocksDisabledError extends ApiError {
+	constructor() {
+		super(
+			"Test clocks are turned off. Set testClocks: true in createSenly to use them.",
+			"TEST_CLOCKS_DISABLED",
+			404 as Status,
+			{},
+		);
+		initializeError(this, "TestClocksDisabledError");
+	}
+}
+
+/** Thrown at startup, not from a request; the 500 status only matters if it ever reaches a response. */
+export class TestClocksNotAllowedInProductionError extends ApiError {
+	constructor(nodeEnv: string) {
+		super(
+			"Test clocks can't run when NODE_ENV is production. Remove testClocks: true from the production config.",
+			"TEST_CLOCKS_NOT_ALLOWED_IN_PRODUCTION",
+			500 as Status,
+			{ node_env: nodeEnv },
+		);
+		initializeError(this, "TestClocksNotAllowedInProductionError");
+	}
+}
+
+export class TestClockNotFoundError extends ApiError {
+	constructor(testClockId: string) {
+		super(
+			"No test clock with this id. List clocks to find the right one.",
+			"TEST_CLOCK_NOT_FOUND",
+			404 as Status,
+			{ test_clock_id: testClockId },
+		);
+		initializeError(this, "TestClockNotFoundError");
+	}
+}
+
+export class TestClockTimeBackwardsError extends ApiError {
+	constructor(input: {
+		testClockId: string;
+		frozenTime: number;
+		requestedTo: number;
+	}) {
+		super(
+			"Test clocks only move forward. Choose a time after the clock's current time.",
+			"TEST_CLOCK_TIME_BACKWARDS",
+			400 as Status,
+			{
+				test_clock_id: input.testClockId,
+				frozen_time: input.frozenTime,
+				requested_to: input.requestedTo,
+			},
+		);
+		initializeError(this, "TestClockTimeBackwardsError");
+	}
+}
+
+export class TestClockAdvancingError extends ApiError {
+	constructor(input: { testClockId: string; advanceTarget: number }) {
+		super(
+			"This test clock is already advancing. Wait for test_clock.ready, then advance again.",
+			"TEST_CLOCK_ADVANCING",
+			409 as Status,
+			{ test_clock_id: input.testClockId, advance_target: input.advanceTarget },
+		);
+		initializeError(this, "TestClockAdvancingError");
+	}
+}
+
+export class TestClockAdvanceTooFarError extends ApiError {
+	constructor(input: {
+		testClockId: string;
+		requestedTo: number;
+		latestAllowedTo: number;
+		limit: "two_billing_periods" | "two_years";
+	}) {
+		const span =
+			input.limit === "two_years" ? "two years" : "two billing periods";
+		super(
+			`This advance covers more than ${span}. Advance to the latest allowed time, then advance again.`,
+			"TEST_CLOCK_ADVANCE_TOO_FAR",
+			400 as Status,
+			{
+				test_clock_id: input.testClockId,
+				requested_to: input.requestedTo,
+				latest_allowed_to: input.latestAllowedTo,
+				limit: input.limit,
+			},
+		);
+		initializeError(this, "TestClockAdvanceTooFarError");
+	}
+}
+
+export class TestClockCustomerLimitError extends ApiError {
+	constructor(testClockId: string) {
+		super(
+			"A test clock holds at most 100 customers. Create another clock for more.",
+			"TEST_CLOCK_CUSTOMER_LIMIT",
+			400 as Status,
+			{ test_clock_id: testClockId, limit: 100 },
+		);
+		initializeError(this, "TestClockCustomerLimitError");
+	}
+}
+
+export class TestClockCustomerImmutableError extends ApiError {
+	constructor(input: { customerId: string; testClockId: string | null }) {
+		super(
+			"A customer's test clock is set when the customer is created and can't change. Create a new customer on the other clock.",
+			"TEST_CLOCK_CUSTOMER_IMMUTABLE",
+			400 as Status,
+			{ customer_id: input.customerId, test_clock_id: input.testClockId },
+		);
+		initializeError(this, "TestClockCustomerImmutableError");
+	}
+}
+
+export class InvalidTestClockOutcomeError extends ApiError {
+	constructor(input: { outcome: string; allowed: readonly string[] }) {
+		super(
+			"Unknown payment outcome. Use one of the allowed outcomes.",
+			"INVALID_TEST_CLOCK_OUTCOME",
+			400 as Status,
+			{ outcome: input.outcome, allowed: [...input.allowed] },
+		);
+		initializeError(this, "InvalidTestClockOutcomeError");
+	}
+}
+
+export class TestClockAccountNotOnClockError extends ApiError {
+	constructor(input: {
+		testClockId: string;
+		account: string;
+		customerId: string;
+	}) {
+		super(
+			"This paybill account belongs to a customer outside this clock. Use an account on this clock, or an unknown account to test unmatched payments.",
+			"TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK",
+			400 as Status,
+			{
+				test_clock_id: input.testClockId,
+				account: input.account,
+				customer_id: input.customerId,
+			},
+		);
+		initializeError(this, "TestClockAccountNotOnClockError");
+	}
+}
+
+export class TestClockAdvanceFailedError extends ApiError {
+	constructor(input: {
+		testClockId: string;
+		failedAt: number;
+		event: { type: string; id: string };
+		cause: { code: string; message: string };
+	}) {
+		super(
+			"The test clock stopped at an event that failed. See the cause, fix it, and advance again to resume.",
+			"TEST_CLOCK_ADVANCE_FAILED",
+			500 as Status,
+			{
+				test_clock_id: input.testClockId,
+				failed_at: input.failedAt,
+				event: { type: input.event.type, id: input.event.id },
+				cause: { code: input.cause.code, message: input.cause.message },
+			},
+		);
+		initializeError(this, "TestClockAdvanceFailedError");
+	}
+}
+
 export class ProviderDuplicateEventIgnored extends Error {
 	constructor(provider: string, eventId: string) {
 		super(`Duplicate ${provider} provider event ignored.`);
