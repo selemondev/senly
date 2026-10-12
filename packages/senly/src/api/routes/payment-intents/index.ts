@@ -35,7 +35,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
-import { now } from "@/core/context/clock";
+import { now, realClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import {
 	claimIdempotencyRecord,
@@ -348,7 +348,7 @@ const recoverPaymentIntentInitiationFailure = async (
 			last_error: {
 				code: "PAYMENT_INITIATION_FAILED",
 				message,
-				timestamp: new Date().toISOString(),
+				timestamp: realClock.now().toISOString(),
 			},
 		},
 	);
@@ -535,7 +535,7 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const {
 				amount,
 				currency,
@@ -838,7 +838,7 @@ export const retrievePaymentIntent = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 
 			try {
@@ -1002,7 +1002,7 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 			const { amount, phone_number, description, metadata } = ctx.body;
 
@@ -1266,7 +1266,7 @@ export const listPaymentIntents = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { customer_id, status, limit, starting_after, ending_before } =
 				ctx.query;
 
@@ -1430,7 +1430,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 			const { phone_number } = ctx.body;
 			let acquiredIdempotencyRecordId: string | null = null;
@@ -1713,7 +1713,7 @@ export const cancelPaymentIntent = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 			const { cancellation_reason } = ctx.body;
 
@@ -1884,7 +1884,7 @@ export const receiveDarajaCallback = () =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			try {
 				const clientIp = getCallbackSourceIp(ctx.request, {
 					trustedIpHeaders: ctx.context.options.trustedIpHeaders,

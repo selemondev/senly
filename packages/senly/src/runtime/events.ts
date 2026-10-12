@@ -1,3 +1,5 @@
+import { realClock } from "@/core/context/clock";
+
 export interface SenlyRuntimeEvent<T = unknown> {
 	id: string;
 	type: string;
@@ -31,7 +33,7 @@ export const createRuntimeEvents = (): SenlyRuntimeEvents => {
 				id: event.id ?? crypto.randomUUID(),
 				type: event.type,
 				data: event.data,
-				timestamp: event.timestamp ?? Date.now(),
+				timestamp: event.timestamp ?? realClock.now().getTime(),
 			};
 
 			for (const listener of listeners) {

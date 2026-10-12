@@ -44,7 +44,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
-import { nowUnix, runWithClock } from "@/core/context/clock";
+import { nowUnix, realClock, runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import { violatesConstraint } from "@/core/idempotency";
 import type {
@@ -250,7 +250,7 @@ export const createAgentIdentity = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/agents/identities";
 			const { result, event } = await atomicStateChange(
 				ctx.context.adapter,
@@ -370,7 +370,7 @@ export const updateAgentIdentity = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/agents/identities/:id";
 			const existing = await ctx.context.internalAdapter.findAgentIdentityById(
 				stripPrefix(ctx.params.id),
@@ -503,7 +503,7 @@ export const createAgentAuthorizationPolicy = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/agents/policies";
 			await assertActiveAgentIdentity(
 				ctx.context,
@@ -631,7 +631,7 @@ export const updateAgentAuthorizationPolicy = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/agents/policies/:id";
 			const existing =
 				await ctx.context.internalAdapter.findAgentAuthorizationPolicyById(
@@ -775,7 +775,7 @@ export const createAgentQuote = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/agents/quotes";
 			await assertActiveAgentIdentity(
 				ctx.context,
@@ -1018,7 +1018,7 @@ export const createAgentOrder = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/agents/orders";
 
 			const quote = await ctx.context.internalAdapter.findAgentQuoteById(
@@ -1429,7 +1429,7 @@ export const approveAgentOrder = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/agents/orders/:id/approve";
 			const orderId = stripPrefix(ctx.params.id);
 			const existing =
@@ -1729,7 +1729,7 @@ export const rejectAgentOrder = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/agents/orders/:id/reject";
 			const orderId = stripPrefix(ctx.params.id);
 			const existing =
@@ -1989,7 +1989,7 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/agents/orders/:id/checkout_session";
 
 			const order = await ctx.context.internalAdapter.findAgentOrderById(

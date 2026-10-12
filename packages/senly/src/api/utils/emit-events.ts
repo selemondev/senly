@@ -1,3 +1,4 @@
+import { realClock } from "@/core/context/clock";
 import type { SenlyRuntimeEvent } from "@/core/runtime/events";
 import { createRuntimeEventLogger } from "@/core/runtime/logging";
 import type { PaymentContext } from "@/core/types/context";
@@ -19,7 +20,7 @@ export const emitEvent = <T = unknown>(
 		id: event.id ?? crypto.randomUUID(),
 		type: event.type,
 		data: redactedData,
-		timestamp: event.timestamp ?? Date.now(),
+		timestamp: event.timestamp ?? realClock.now().getTime(),
 	} satisfies SenlyRuntimeEvent<T>;
 
 	const logger = createRuntimeEventLogger({
