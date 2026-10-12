@@ -29,6 +29,7 @@ const CORE_NAMESPACE_KEYS = new Set([
 	"meters",
 	"meterEvents",
 	"usageRecords",
+	"testClocks",
 ]);
 
 const RESERVED_BILLING_NAMESPACE_KEYS = new Set([

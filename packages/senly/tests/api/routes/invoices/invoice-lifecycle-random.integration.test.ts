@@ -376,6 +376,7 @@ describe.skipIf(skip !== null)(
 					{
 						darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
 					} as never,
+					{} as never,
 				);
 				const success = random() < 0.7;
 				const eventId = `REV_${refundId}_${success ? "ok" : randomUUID()}`;

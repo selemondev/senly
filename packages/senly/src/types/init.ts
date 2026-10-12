@@ -83,6 +83,9 @@ export type SenlyOptions = {
 				vatBasis?: "cash" | "accrual";
 		  }
 		| undefined;
+
+	/** Turns on test clocks and the M-PESA simulator for clocked customers; startup throws when NODE_ENV is production. */
+	testClocks?: boolean | undefined;
 };
 
 export type RateLimitOptions = {

@@ -335,7 +335,7 @@ export const runSubscriptionRestoredEffects = async (
 			queues,
 			{ subscription_id: restored.after.id, period_end: periodEndIso },
 			{
-				jobId: `sub-renew-${restored.after.id}-${periodEndIso}-${restored.event.id}`,
+				jobId: `sub-renew-${restored.after.id}-${periodEnd}-${restored.event.id}`,
 			},
 		);
 	}
