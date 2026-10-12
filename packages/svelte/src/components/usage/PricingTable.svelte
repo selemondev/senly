@@ -197,13 +197,16 @@
 						{/each}
 					</ul>
 				{/if}
-				<Button
-					class="senly-pricing-table__cta"
-					variant={plan.highlighted && !isCurrent ? "default" : "outline"}
-					disabled={isCurrent}
-					onclick={() => onSelect(plan.id, yearly ? "yearly" : "monthly")}
-					>{isCurrent ? currentPlanLabel : (plan.ctaLabel ?? ctaLabel)}</Button
-				>
+				{#if isCurrent}
+					<span class="senly-pricing-table__current">{currentPlanLabel}</span>
+				{:else}
+					<Button
+						class="senly-pricing-table__cta"
+						variant={plan.highlighted ? "default" : "outline"}
+						onclick={() => onSelect(plan.id, yearly ? "yearly" : "monthly")}
+						>{plan.ctaLabel ?? ctaLabel}</Button
+					>
+				{/if}
 			</li>
 		{/each}
 	</ul>
