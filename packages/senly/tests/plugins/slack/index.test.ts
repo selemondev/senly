@@ -130,7 +130,7 @@ describe("slack onBenefitGranted hook", () => {
 		expect(created).toHaveLength(1);
 		const deliver = enqueued.find((j) => j.name === "deliver");
 		expect(deliver?.options).toMatchObject({
-			jobId: `slack-deliver:${GRANT_ID}`,
+			jobId: `slack-deliver-${GRANT_ID}`,
 			attempts: 5,
 		});
 		expect(deliver?.payload).toMatchObject({
