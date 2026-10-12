@@ -67,4 +67,14 @@ describe("usageBreakdownFormats", () => {
 		expect(rates.format(2)).toBe("$2");
 		expect(rates.format(2.5)).toBe("$2.50");
 	});
+
+	it("shows a sub-cent rate instead of rounding it to zero", () => {
+		const { rates } = usageBreakdownFormats("en-US", {
+			style: "currency",
+			currency: "USD",
+		});
+		expect(rates.format(0.0012345)).toBe("$0.0012");
+		expect(rates.format(0.5)).toBe("$0.50");
+		expect(rates.format(1234.5678)).toBe("$1,234.57");
+	});
 });

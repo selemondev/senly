@@ -183,6 +183,7 @@ function plotSnapshot(host: HTMLElement) {
 			"d",
 			"fill",
 		]),
+		dots: attributes(".recharts-area-dot", ["class", "cx", "cy", "r", "fill"]),
 		ticks: attributes(".recharts-cartesian-axis-tick-value", [
 			"class",
 			"x",
@@ -268,6 +269,14 @@ const cases: Case[] = [
 			emptyLabel: "Nothing",
 			className: "extra",
 		},
+	],
+	[
+		"single day as an area",
+		{ title: "API calls", data: data.slice(0, 1), series },
+	],
+	[
+		"single day as a bar",
+		{ title: "API calls", type: "bar", data: data.slice(0, 1), series },
 	],
 ];
 
@@ -547,7 +556,7 @@ describe("UsageChart behaviour", () => {
 			});
 			const firstBar = () =>
 				host.querySelector(".recharts-bar-rectangle path")?.getAttribute("d");
-			const settled = "M 62.4,124.875 h 115 v 53.125 h -115 Z";
+			const settled = "M 87.9,124.875 h 64 v 53.125 h -64 Z";
 
 			expect(
 				host.querySelectorAll(".recharts-bar-rectangle path"),

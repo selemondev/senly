@@ -78,11 +78,7 @@
 	--senly-usage-alerts-edge: rgb(255 255 255 / 14%);
 }
 
-:where(
-	.senly-usage-alerts *,
-	.senly-usage-alerts *::before,
-	.senly-usage-alerts *::after
-) {
+:where(.senly-usage-alerts *) {
 	box-sizing: border-box;
 }
 
@@ -381,7 +377,11 @@
 	cursor: text;
 }
 
+/* Full pill height so the label, not just its text line, focuses the input. */
 :where(.senly-usage-alerts__custom-label) {
+	display: inline-flex;
+	align-items: center;
+	align-self: stretch;
 	cursor: text;
 }
 
@@ -404,8 +404,14 @@
 	outline: none;
 }
 
-:where(.senly-usage-alerts__custom-input::placeholder) {
+:where(.senly-usage-alerts__custom-input)::placeholder {
 	color: var(--senly-color-muted-foreground, #5f5f6f);
+	opacity: 1;
+}
+
+/* Cancels the pill gap so the value reads "85%" like the preset chips. */
+:where(.senly-usage-alerts__suffix) {
+	margin-inline-start: -0.25rem;
 }
 
 :where(.senly-usage-alerts__custom:has([aria-invalid="true"])) {
@@ -425,11 +431,14 @@
 	gap: 0.25rem;
 }
 
+/* 24px hit area for the small switch; the negative margin keeps the row's layout unchanged. */
 :where(.senly-usage-alerts__cap-label) {
 	display: inline-flex;
 	align-items: center;
 	align-self: flex-start;
 	gap: 0.5rem;
+	min-height: 1.5rem;
+	margin-block: -0.1875rem;
 	color: var(--senly-color-foreground, #131316);
 	font-weight: 500;
 	cursor: pointer;
@@ -492,6 +501,11 @@
 		grid-template-columns: minmax(12rem, 1fr) minmax(0, 25rem);
 		gap: 2.5rem;
 		padding-block: 1.125rem;
+	}
+
+	/* Centres the meter name on the first row of 28px chips beside it. */
+	:where(.senly-usage-alerts__meter) {
+		padding-top: calc((1.75rem - var(--senly-leading-base, 1.125rem)) / 2);
 	}
 
 	:where(.senly-usage-alerts__controls) {

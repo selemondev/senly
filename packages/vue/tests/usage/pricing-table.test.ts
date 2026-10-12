@@ -107,12 +107,27 @@ describe("PricingTable behaviour", () => {
 		).toBe("monthly");
 	});
 
-	it("disables the current plan's button", () => {
+	it("shows the current plan as text instead of a button", () => {
 		const wrapper = mount(PricingTable, {
 			props: { plans, currentPlanId: "pro" },
 		});
-		const cta = wrapper.findAll(".senly-pricing-table__cta")[1]!;
-		expect(cta.attributes()).toHaveProperty("disabled");
-		expect(cta.text()).toBe("Current plan");
+		const plan = wrapper.findAll(".senly-pricing-table__plan")[1]!;
+		expect(plan.find(".senly-pricing-table__cta").exists()).toBe(false);
+		expect(plan.find("button").exists()).toBe(false);
+		expect(plan.get(".senly-pricing-table__current").text()).toBe(
+			"Current plan",
+		);
+	});
+
+	it("drops the period after a text price and keeps it on numbers", () => {
+		const wrapper = mount(PricingTable, { props: { plans } });
+		const [, pro, enterprise] = wrapper.findAll(".senly-pricing-table__plan");
+		expect(enterprise!.text()).toContain("Custom");
+		expect(enterprise!.find(".senly-pricing-table__period").exists()).toBe(
+			false,
+		);
+		expect(pro!.get(".senly-pricing-table__period[data-active]").text()).toBe(
+			"/ month",
+		);
 	});
 });

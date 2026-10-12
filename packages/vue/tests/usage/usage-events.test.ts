@@ -157,7 +157,7 @@ describe("UsageEvents behaviour", () => {
 
 		await wrapper.get("input[type='search']").setValue("no such source");
 		expect(wrapper.get(".senly-usage-events__empty-title").text()).toBe(
-			labels.noMatches,
+			"No events for SMS match “no such source”",
 		);
 		await wrapper.get(".senly-usage-events__empty button").trigger("click");
 		expect(rows(wrapper)).toHaveLength(events.length);
