@@ -44,6 +44,8 @@ import { productsSearchSchema } from "./routes/products/search";
 import { SubscriptionDetailPage } from "./routes/subscriptions/detail";
 import { SubscriptionsListPage } from "./routes/subscriptions/list";
 import { subscriptionsSearchSchema } from "./routes/subscriptions/search";
+import { TestClockDetailPage } from "./routes/test-clocks/detail";
+import { TestClocksListPage } from "./routes/test-clocks/list";
 import { TransactionDetailPage } from "./routes/transactions/detail";
 import { TransactionsListPage } from "./routes/transactions/list";
 import { transactionsSearchSchema } from "./routes/transactions/search";
@@ -360,6 +362,23 @@ const logsRoute = createRoute({
 	component: LogsPage,
 });
 
+const testClocksRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/test-clocks",
+});
+
+const testClocksListRoute = createRoute({
+	getParentRoute: () => testClocksRoute,
+	path: "/",
+	component: TestClocksListPage,
+});
+
+const testClockDetailRoute = createRoute({
+	getParentRoute: () => testClocksRoute,
+	path: "$id",
+	component: TestClockDetailPage,
+});
+
 // Code-based routes: the set is small, every page loads eagerly, and the tree stays greppable.
 const routeTree = rootRoute.addChildren([
 	indexRoute,
@@ -390,6 +409,7 @@ const routeTree = rootRoute.addChildren([
 	webhooksRoute.addChildren([webhooksListRoute, webhookDetailRoute]),
 	webhookDeliveriesRoute.addChildren([webhookDeliveryDetailRoute]),
 	logsRoute,
+	testClocksRoute.addChildren([testClocksListRoute, testClockDetailRoute]),
 	databaseRoute.addChildren([
 		databaseIndexRoute,
 		databaseConsoleRoute,

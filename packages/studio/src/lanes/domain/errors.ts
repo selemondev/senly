@@ -36,6 +36,10 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	checkout_create_in_progress: 409,
 	// A payment has not settled yet, and its result can move the status on.
 	payment_in_progress: 409,
+	unknown_test_clock: 404,
+	test_clock_advancing: 409,
+	// Matches the API's own 404 for a turned-off feature.
+	test_clocks_disabled: 404,
 	// The instance can't be read or written through this connector, so no request change can fix it.
 	domain_unavailable: 501,
 	invalid_query: 400,
@@ -279,3 +283,17 @@ export const toMeterDomainError = (
 	cause: unknown,
 	fallback: "domain_unavailable" | "write_failed" = "write_failed",
 ): StudioDomainError => recodeBySdkCode(cause, METER_ERROR_CODES, fallback);
+
+/** Backwards, too-far and outcome refusals stay `invalid_input` with the API's sentence, which names the time to use. */
+export const TEST_CLOCK_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> =
+	{
+		TEST_CLOCK_NOT_FOUND: "unknown_test_clock",
+		TEST_CLOCK_ADVANCING: "test_clock_advancing",
+		TEST_CLOCKS_DISABLED: "test_clocks_disabled",
+	};
+
+export const toTestClockDomainError = (
+	cause: unknown,
+	fallback: "domain_unavailable" | "write_failed" = "write_failed",
+): StudioDomainError =>
+	recodeBySdkCode(cause, TEST_CLOCK_ERROR_CODES, fallback);
