@@ -1,4 +1,5 @@
 :where(.senly-switch) {
+	position: relative;
 	box-sizing: border-box;
 	display: inline-flex;
 	align-items: center;
@@ -19,8 +20,17 @@
 	);
 }
 
-:where(.senly-switch:hover:not(:disabled, [data-disabled], [data-checked])) {
-	background-color: var(--senly-color-raised, #e6e6ea);
+/* The 16px track is under the 24px minimum target, so the press area extends 4px above and below. */
+:where(.senly-switch)::before {
+	content: "";
+	position: absolute;
+	inset: -0.3125rem -1px;
+}
+
+@media (hover: hover) {
+	:where(.senly-switch:hover:not(:disabled, [data-disabled], [data-checked])) {
+		background-color: var(--senly-color-raised, #e6e6ea);
+	}
 }
 
 :where(.senly-switch[data-checked]) {

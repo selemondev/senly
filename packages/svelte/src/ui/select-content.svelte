@@ -11,6 +11,8 @@
 		side = "bottom",
 		align = "start",
 		sideOffset = 6,
+		// Base UI's default, so the popup never sits flush with the viewport edge.
+		collisionPadding = 5,
 		ref = $bindable(null),
 		children,
 		...rest
@@ -44,7 +46,8 @@
 		{side}
 		{align}
 		{sideOffset}
-		style="display: block; --anchor-width: var(--bits-floating-anchor-width); --available-height: var(--bits-floating-available-height); --transform-origin: var(--bits-floating-transform-origin);"
+		{collisionPadding}
+		style="display: block; --anchor-width: var(--bits-floating-anchor-width); --available-width: var(--bits-floating-available-width); --available-height: var(--bits-floating-available-height); --transform-origin: var(--bits-floating-transform-origin);"
 		{...rest}
 	>
 		{#snippet child({ props, wrapperProps })}
