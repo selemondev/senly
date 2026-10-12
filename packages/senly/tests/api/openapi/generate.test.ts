@@ -327,7 +327,7 @@ describe("buildOpenApiDocument", () => {
 	});
 
 	test("never documents a default it computed from the clock", () => {
-		// The timestamp default is new Date(), which zod evaluates while converting, so emitting it would make builds differ.
+		// A default zod computes from the clock while converting would make builds differ.
 		const usageEvent = document.components.schemas.UsageEventCreate;
 
 		expect(usageEvent).toHaveProperty("properties.timestamp", {});

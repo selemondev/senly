@@ -8,7 +8,7 @@ import type { ZodType } from "zod";
 import type { SenlyEndpointTree } from "../api";
 import type { WrappedPaymentEndpoints } from "../api/payment-endpoints";
 import type { PluginNamespacesFromPlugins } from "../plugins/types";
-import type { PaymentContext } from "./context";
+import type { PaymentContext, TestClockResponse } from "./context";
 import type { SenlyOptions } from "./init";
 import type { InternalQueues } from "./queues.interface";
 
@@ -17,6 +17,10 @@ export type SenlyCallOptions = {
 	idempotencyKey?: string;
 };
 
+export type TestClockAdvanceAndWait = (
+	id: string,
+	input: { to: number; timeoutMs?: number },
+) => Promise<TestClockResponse>;
 // Input keys and optionality, so schema defaults are optional; coerced/preprocessed fields
 // read as `unknown` on input, so those take the parsed type instead.
 type FieldInput<I, O> = {
@@ -71,5 +75,9 @@ export type Payment<Options extends SenlyOptions = SenlyOptions> = {
 	$schema: SchemaInput;
 	$api: WrappedPaymentEndpoints<SenlyEndpointTree>;
 	logger: PublicLogger;
-} & FlattenEndpoint<SenlyEndpointTree> &
-	PluginNamespacesFromPlugins<Options["plugins"]>;
+} & FlattenEndpoint<SenlyEndpointTree> & {
+		testClocks: {
+			/** Advances, then resolves once the clock is READY; throws TEST_CLOCK_ADVANCE_FAILED when it fails. Default timeout 120 s. */
+			advanceAndWait: TestClockAdvanceAndWait;
+		};
+	} & PluginNamespacesFromPlugins<Options["plugins"]>;

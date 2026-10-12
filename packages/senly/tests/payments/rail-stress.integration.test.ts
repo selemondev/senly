@@ -354,16 +354,17 @@ describe.skipIf(skip !== null)(
 				kit.internalAdapter,
 				queues,
 				breakers,
-				{
-					stkQuery: async () => ({
-						ResponseCode: "0",
-						ResponseDescription: "accepted",
-						MerchantRequestID: "mr",
-						CheckoutRequestID: stk.checkoutRequestId,
-						ResultCode: "0",
-						ResultDesc: "The service request is processed successfully.",
-					}),
-				} as never,
+				() =>
+					({
+						stkQuery: async () => ({
+							ResponseCode: "0",
+							ResponseDescription: "accepted",
+							MerchantRequestID: "mr",
+							CheckoutRequestID: stk.checkoutRequestId,
+							ResultCode: "0",
+							ResultDesc: "The service request is processed successfully.",
+						}),
+					}) as never,
 			);
 			await drainCallbacks();
 			const intent = await kit.internalAdapter.findPaymentIntentById(stk.id);
@@ -435,6 +436,7 @@ describe.skipIf(skip !== null)(
 				kit.adapter,
 				DEFAULT_VERSION,
 				breakers,
+				{} as never,
 			);
 
 		const refundRow = async (refundId: string) => {
@@ -478,16 +480,17 @@ describe.skipIf(skip !== null)(
 				kit.internalAdapter,
 				queues,
 				breakers,
-				{
-					stkQuery: async () => ({
-						ResponseCode: "0",
-						ResponseDescription: "The service request has been accepted",
-						MerchantRequestID: "mr",
-						CheckoutRequestID: stk.checkoutRequestId,
-						ResultCode: "0",
-						ResultDesc: "The service request is processed successfully.",
-					}),
-				} as never,
+				() =>
+					({
+						stkQuery: async () => ({
+							ResponseCode: "0",
+							ResponseDescription: "The service request has been accepted",
+							MerchantRequestID: "mr",
+							CheckoutRequestID: stk.checkoutRequestId,
+							ResultCode: "0",
+							ResultDesc: "The service request is processed successfully.",
+						}),
+					}) as never,
 			);
 			expect(await drainCallbacks()).toBe(1);
 
@@ -733,6 +736,7 @@ describe.skipIf(skip !== null)(
 				kit.adapter,
 				DEFAULT_VERSION,
 				breakers,
+				{} as never,
 			);
 
 			expect(reverse).toHaveBeenCalledTimes(1);
@@ -795,16 +799,17 @@ describe.skipIf(skip !== null)(
 								kit.internalAdapter,
 								queues,
 								breakers,
-								{
-									stkQuery: async () => ({
-										ResponseCode: "0",
-										ResponseDescription: "accepted",
-										MerchantRequestID: "mr",
-										CheckoutRequestID: intent.checkoutRequestId,
-										ResultCode: intent.paid ? "0" : "1032",
-										ResultDesc: intent.paid ? "Success" : "Cancelled",
-									}),
-								} as never,
+								() =>
+									({
+										stkQuery: async () => ({
+											ResponseCode: "0",
+											ResponseDescription: "accepted",
+											MerchantRequestID: "mr",
+											CheckoutRequestID: intent.checkoutRequestId,
+											ResultCode: intent.paid ? "0" : "1032",
+											ResultDesc: intent.paid ? "Success" : "Cancelled",
+										}),
+									}) as never,
 							),
 						);
 					}

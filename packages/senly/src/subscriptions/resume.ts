@@ -4,6 +4,7 @@ import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
+import { now } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import type { VoidInvoiceWriter } from "@/core/invoices/void-invoice";
 import {
@@ -138,7 +139,7 @@ export const requeueHeldCollection = async (
 ) => {
 	const held = await internalAdapter.findHeldSubscriptionCollection(
 		subscriptionId,
-		new Date(),
+		now(),
 	);
 
 	for (const invoice of held.due_drafts) {

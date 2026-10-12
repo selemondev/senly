@@ -7,7 +7,7 @@ export {
 	drainDeliveries,
 	isSimulatorRequest,
 	markSimulatorRequest,
-	pendingDeliveries,
+	pendingDeliveryCount,
 	SIMULATOR_SOURCE_IP,
 	type SimulatorDeliver,
 } from "./deliver";
