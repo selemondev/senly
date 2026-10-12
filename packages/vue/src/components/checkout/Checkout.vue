@@ -299,12 +299,14 @@ watch(
 			(active === null ||
 				active === document.body ||
 				discountBlockRef.value?.contains(active) === true);
+		// Focus moves before the code clears so the panel's focusout still sees a code and does not
+		// report the close a second time.
+		if (focusWasInside)
+			(applied ? discountRemoveRef : discountToggleRef).value?.focus();
 		if (applied) {
 			discountOpenValue.value = false;
 			discountCodeValue.value = "";
 		}
-		if (focusWasInside)
-			(applied ? discountRemoveRef : discountToggleRef).value?.focus();
 	},
 	{ flush: "post" },
 );
@@ -826,7 +828,7 @@ function onPayBlur(event: FocusEvent) {
 															code: visibleDiscount?.code ?? '',
 														})
 													"
-													@click="onRemoveDiscount"
+													@click="onRemoveDiscount()"
 												>
 													<CloseIcon />
 												</button>

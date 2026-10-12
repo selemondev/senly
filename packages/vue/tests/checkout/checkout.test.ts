@@ -184,6 +184,37 @@ describe("Checkout", () => {
 		expect(wrapper.find(".senly-checkout__chip-code").text()).toBe("SAVE10");
 	});
 
+	it("reports the field closing once when a code applies with focus in the field", async () => {
+		const wrapper = render({
+			onApplyDiscount: vi.fn(),
+			onRemoveDiscount: vi.fn(),
+		});
+		await wrapper.find(".senly-checkout__discount-toggle").trigger("click");
+		const input = wrapper.find<HTMLInputElement>(
+			".senly-checkout__input--discount",
+		);
+		input.element.focus();
+		await input.setValue("SAVE10");
+		await wrapper.setProps({
+			discount: { code: "SAVE10", amount: "-KES 490" },
+		});
+		await flushPromises();
+		expect(document.activeElement).toBe(
+			wrapper.find(".senly-checkout__chip-remove").element,
+		);
+		expect(wrapper.emitted("update:discountOpen")).toEqual([[true], [false]]);
+	});
+
+	it("calls onRemoveDiscount without the click event", async () => {
+		const onRemoveDiscount = vi.fn();
+		const wrapper = render({
+			onRemoveDiscount,
+			discount: { code: "SAVE10", amount: "-KES 490" },
+		});
+		await wrapper.find(".senly-checkout__chip-remove").trigger("click");
+		expect(onRemoveDiscount).toHaveBeenCalledWith();
+	});
+
 	it("keeps the last discount error in its collapsing row after it clears", async () => {
 		const wrapper = render({ onApplyDiscount: vi.fn(), discountOpen: true });
 		await wrapper.setProps({ discountError: "Expired." });

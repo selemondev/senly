@@ -264,14 +264,16 @@
 				(active === null ||
 					active === document.body ||
 					discountBlock?.contains(active) === true);
-			if (applied) {
-				setDiscountOpen(false);
-				setDiscountCode("");
-			}
+			if (applied) setDiscountOpen(false);
 			if (focusWasInside) {
 				const target = applied ? () => discountRemove : () => discountToggle;
-				void tick().then(() => target()?.focus());
-			}
+				// The code clears after focus moves so the panel's focusout still sees a code and does not
+				// report the close a second time.
+				void tick().then(() => {
+					target()?.focus();
+					if (applied) setDiscountCode("");
+				});
+			} else if (applied) setDiscountCode("");
 		});
 	});
 
