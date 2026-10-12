@@ -1,5 +1,20 @@
 "use client";
 
+import {
+	createUsageEventFormatters,
+	defaultUsageEventsLabels,
+	filterUsageEvents,
+	groupUsageEventsByDay,
+	type UsageEvent,
+	type UsageEventMeter,
+	type UsageEventSourceKind,
+	type UsageEventsLabels,
+	USAGE_EVENTS_MAX_SEGMENTS,
+	usageEventFilterOptions,
+	usageEventQuantityLabel,
+	usageEventsCountLabel,
+	usageEventTimeLabel,
+} from "@senly/billing-core";
 import { cn } from "@senly/ui";
 import { Button } from "@senly/ui/button";
 import { Input } from "@senly/ui/input";
@@ -15,75 +30,12 @@ import { useEffect, useId, useMemo, useRef } from "react";
 
 import { AnimatedNumber, type AnimatedNumberFormat } from "./animated-number";
 import { useControllable } from "./internal/controllable";
-import { fill, plural } from "./internal/template";
 
-export type UsageEventMeter = {
-	id: string;
-	name: string;
-	unit?: string;
-};
-
-export type UsageEventSourceKind = "api" | "dashboard" | "webhook" | "system";
-
-export type UsageEvent = {
-	id: string;
-	meter: string;
-	quantity: number;
-	/** Overrides the meter's unit for this event. */
-	unit?: string;
-	timestamp: string;
-	time?: string;
-	source: string;
-	sourceKind?: UsageEventSourceKind;
-};
-
-export type UsageEventsLabels = {
-	title: string;
-	meter: string;
-	source: string;
-	eventId: string;
-	time: string;
-	quantity: string;
-	filter: string;
-	all: string;
-	search: string;
-	today: string;
-	yesterday: string;
-	justNow: string;
-	empty: string;
-	emptyDescription: string;
-	noMatches: string;
-	clearFilters: string;
-	loadMore: string;
-	loading: string;
-	/** `{count}` is replaced with the number of events shown. */
-	countOne: string;
-	/** `{count}` is replaced with the number of events shown. */
-	countOther: string;
-};
-
-const defaultLabels: UsageEventsLabels = {
-	title: "Usage events",
-	meter: "Meter",
-	source: "Source",
-	eventId: "Event",
-	time: "Time",
-	quantity: "Quantity",
-	filter: "Filter by meter",
-	all: "All",
-	search: "Search events",
-	today: "Today",
-	yesterday: "Yesterday",
-	justNow: "Just now",
-	empty: "No usage events yet",
-	emptyDescription:
-		"Each metered request, message or upload appears here as it is recorded.",
-	noMatches: "No events match the current filters",
-	clearFilters: "Clear filters",
-	loadMore: "Load more",
-	loading: "Loading more events…",
-	countOne: "{count} event shown",
-	countOther: "{count} events shown",
+export type {
+	UsageEvent,
+	UsageEventMeter,
+	UsageEventSourceKind,
+	UsageEventsLabels,
 };
 
 export type UsageEventsProps = {
@@ -113,68 +65,6 @@ export type UsageEventsProps = {
 	className?: string;
 };
 
-/** More options than this switch the segmented filter to a select. */
-const MAX_SEGMENTS = 4;
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-
-type DayGroup = { key: string; label: string; events: UsageEvent[] };
-
-/** The YYYY-MM-DD key of the calendar day before `key`, independent of time zone and DST. */
-function previousDayKey(key: string): string {
-	return new Date(Date.parse(`${key}T00:00:00Z`) - 24 * HOUR)
-		.toISOString()
-		.slice(0, 10);
-}
-
-function useFormatters(
-	locales: string | undefined,
-	timeZone: string | undefined,
-	format: AnimatedNumberFormat | undefined,
-) {
-	return useMemo(
-		() => ({
-			// en-CA formats dates as YYYY-MM-DD, which makes a sortable day key in any zone.
-			dayKey: new Intl.DateTimeFormat("en-CA", {
-				timeZone,
-				year: "numeric",
-				month: "2-digit",
-				day: "2-digit",
-			}),
-			day: new Intl.DateTimeFormat(locales, {
-				timeZone,
-				weekday: "short",
-				month: "short",
-				day: "numeric",
-			}),
-			clock: new Intl.DateTimeFormat(locales, {
-				timeZone,
-				hour: "numeric",
-				minute: "2-digit",
-			}),
-			dateTime: new Intl.DateTimeFormat(locales, {
-				timeZone,
-				month: "short",
-				day: "numeric",
-				hour: "numeric",
-				minute: "2-digit",
-			}),
-			full: new Intl.DateTimeFormat(locales, {
-				timeZone,
-				dateStyle: "medium",
-				timeStyle: "medium",
-			}),
-			relative: new Intl.RelativeTimeFormat(locales, {
-				numeric: "auto",
-				style: "short",
-			}),
-			plural: new Intl.PluralRules(locales),
-			number: new Intl.NumberFormat(locales, format),
-		}),
-		[locales, timeZone, format],
-	);
-}
-
 export function UsageEvents({
 	events,
 	meters,
@@ -198,7 +88,7 @@ export function UsageEvents({
 	labels,
 	className,
 }: UsageEventsProps) {
-	const copy = { ...defaultLabels, ...labels };
+	const copy = { ...defaultUsageEventsLabels, ...labels };
 	const headingId = useId();
 	const headingRef = useRef<HTMLHeadingElement>(null);
 	const loadMoreFocused = useRef(false);
@@ -213,67 +103,34 @@ export function UsageEvents({
 		defaultSearch,
 		onSearchChange,
 	);
-	const formatters = useFormatters(locales, timeZone, format);
+	const formatters = useMemo(
+		() => createUsageEventFormatters(locales, timeZone, format),
+		[locales, timeZone, format],
+	);
 	const meterById = new Map(meters.map((item) => [item.id, item]));
 	const meterName = (id: string) => meterById.get(id)?.name ?? id;
 
-	const needle = searchable ? query.trim().toLowerCase() : "";
-	const visible = events.filter((event) => {
-		if (meter !== null && event.meter !== meter) return false;
-		if (needle === "") return true;
-		return [meterName(event.meter), event.source, event.id].some((value) =>
-			value.toLowerCase().includes(needle),
-		);
-	});
-	const filtered = meter !== null || needle !== "";
+	const { visible, filtered } = filterUsageEvents(
+		events,
+		{ meter, query, searchable },
+		meterName,
+	);
 
 	const reference = now === undefined ? new Date() : new Date(now);
-	const todayKey = formatters.dayKey.format(reference);
-	const yesterdayKey = previousDayKey(todayKey);
+	const groups = groupUsageEventsByDay(
+		visible,
+		reference,
+		groupByDay,
+		formatters,
+		copy,
+	);
 
-	const groups: DayGroup[] = [];
-	for (const event of visible) {
-		const date = new Date(event.timestamp);
-		const key = groupByDay ? formatters.dayKey.format(date) : "all";
-		const last = groups.at(-1);
-		if (last && last.key === key) {
-			last.events.push(event);
-			continue;
-		}
-		const label =
-			key === todayKey
-				? copy.today
-				: key === yesterdayKey
-					? copy.yesterday
-					: formatters.day.format(date);
-		groups.push({ key, label, events: [event] });
-	}
-
-	const timeLabel = (event: UsageEvent) => {
-		if (event.time !== undefined) return event.time;
-		const date = new Date(event.timestamp);
-		const elapsed = reference.getTime() - date.getTime();
-		if (elapsed >= 0 && elapsed < MINUTE) return copy.justNow;
-		if (elapsed >= 0 && elapsed < HOUR) {
-			return formatters.relative.format(
-				-Math.floor(elapsed / MINUTE),
-				"minute",
-			);
-		}
-		return groupByDay
-			? formatters.clock.format(date)
-			: formatters.dateTime.format(date);
-	};
-
-	const filterOptions = [
-		{ id: null, label: copy.all },
-		...meters.map((item) => ({ id: item.id, label: item.name })),
-	];
+	const filterOptions = usageEventFilterOptions(meters, copy.all);
 	const filterIndex = Math.max(
 		0,
 		filterOptions.findIndex((option) => option.id === meter),
 	);
-	const segmented = filterOptions.length <= MAX_SEGMENTS;
+	const segmented = filterOptions.length <= USAGE_EVENTS_MAX_SEGMENTS;
 	const filterStyle: CSSProperties & Record<`--${string}`, number> = {
 		"--senly-usage-events-segments": filterOptions.length,
 		"--senly-usage-events-segment": filterIndex,
@@ -281,15 +138,7 @@ export function UsageEvents({
 
 	const status = loading
 		? copy.loading
-		: fill(
-				plural(
-					formatters.plural,
-					visible.length,
-					copy.countOne,
-					copy.countOther,
-				),
-				{ count: formatters.number.format(visible.length) },
-			);
+		: usageEventsCountLabel(visible.length, formatters, copy);
 	const showFooter = onLoadMore !== undefined && (hasMore || loading);
 
 	// The button unmounts once the last page lands; keep keyboard focus in the list instead of on <body>.
@@ -450,8 +299,6 @@ export function UsageEvents({
 							) : null}
 							{group.events.map((event) => {
 								const date = new Date(event.timestamp);
-								const unit = event.unit ?? meterById.get(event.meter)?.unit;
-								const quantity = formatters.number.format(event.quantity);
 								return (
 									<tr key={event.id} className="senly-usage-events__row">
 										<td className="senly-usage-events__meter">
@@ -486,11 +333,21 @@ export function UsageEvents({
 												dateTime={event.timestamp}
 												title={formatters.full.format(date)}
 											>
-												{timeLabel(event)}
+												{usageEventTimeLabel(
+													event,
+													reference,
+													groupByDay,
+													formatters,
+													copy,
+												)}
 											</time>
 										</td>
 										<td className="senly-usage-events__quantity">
-											{unit ? `${quantity} ${unit}` : quantity}
+											{usageEventQuantityLabel(
+												event,
+												meterById.get(event.meter),
+												formatters.number,
+											)}
 										</td>
 									</tr>
 								);

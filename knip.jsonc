@@ -26,6 +26,14 @@
 			// by the generated component CSS, not imported from src.
 			"ignoreDependencies": ["shadcn", "tailwindcss", "tw-animate-css"],
 		},
+		"packages/svelte": {
+			// Only src/styles.css imports these, and knip does not read CSS.
+			"ignoreDependencies": ["@fontsource-variable/inter", "@senly/ui"],
+		},
+		"packages/vue": {
+			// Only src/styles.css imports the font, and knip does not read CSS.
+			"ignoreDependencies": ["@fontsource-variable/inter"],
+		},
 	},
 	// This is `lint:dependencies`: check dependency manifests and import
 	// resolution only. Exported symbols/types/alias pairs are the SDK's public

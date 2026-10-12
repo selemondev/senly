@@ -1,0 +1,15 @@
+/* bits-ui keeps focus on the trigger and points at the option with aria-activedescendant, so
+ * options never match :focus-visible. SelectContent flags keyboard navigation and the
+ * highlighted option draws the same ring @senly/ui gives a focus-visible option. */
+:where(.senly-select[data-keyboard-nav] .senly-select__item[data-highlighted]) {
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: -2px;
+}
+
+@media (forced-colors: active) {
+	:where(
+		.senly-select[data-keyboard-nav] .senly-select__item[data-highlighted]
+	) {
+		outline-color: Highlight;
+	}
+}
