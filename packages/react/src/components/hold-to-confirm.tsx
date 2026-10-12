@@ -125,6 +125,7 @@ export function HoldToConfirm({
 		>
 			{state === "pending" ? (
 				<button
+					key="undo"
 					ref={undoRef}
 					type="button"
 					className="senly-hold__undo"
@@ -135,6 +136,7 @@ export function HoldToConfirm({
 				</button>
 			) : (
 				<button
+					key="hold"
 					ref={holdRef}
 					type="button"
 					className="senly-hold__button"
