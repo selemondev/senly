@@ -1,7 +1,5 @@
-import assert from "node:assert/strict";
-import { after, before, beforeEach, describe, it } from "node:test";
-
 import { Currency, PaymentIntentStatus, PaymentProviders } from "@senly/shared";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -14,19 +12,16 @@ const skip = integrationUnavailableReason();
 // A real M-Pesa CheckoutRequestID: its underscores must survive storage verbatim.
 const CHECKOUT_REQUEST_ID = "ws_CO_191220191020363925";
 
-describe(
+describe.skipIf(skip !== null)(
 	"status sweep — lost-callback recovery (real Postgres)",
-	{
-		skip: skip ?? false,
-	},
 	() => {
 		let kit: TestDatabase;
 
-		before(async () => {
+		beforeAll(async () => {
 			kit = await createTestDatabase();
-		});
+		}, 120_000);
 
-		after(async () => {
+		afterAll(async () => {
 			await kit?.teardown();
 		});
 
@@ -57,13 +52,13 @@ describe(
 						provider_transaction_id: CHECKOUT_REQUEST_ID,
 					},
 				);
-			assert.ok(processing, "intent should move to PROCESSING");
-			return processing;
+			expect(processing, "intent should move to PROCESSING").toBeTruthy();
+			return processing!;
 		};
 
 		it("stores the external CheckoutRequestID verbatim (no prefix stripping)", async () => {
 			const intent = await seedProcessingIntent();
-			assert.equal(intent.provider_transaction_id, CHECKOUT_REQUEST_ID);
+			expect(intent.provider_transaction_id).toBe(CHECKOUT_REQUEST_ID);
 		});
 	},
 );
