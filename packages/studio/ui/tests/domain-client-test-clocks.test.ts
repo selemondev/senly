@@ -5,6 +5,7 @@ import { createDomainClient, DomainLaneError } from "../src/lib/domain-client";
 import { explainDomainError } from "../src/lib/domain-errors";
 import {
 	ADVANCE_TIME_BACKWARDS,
+	advanceFailure,
 	advanceTarget,
 	parseAdvanceTo,
 } from "../src/routes/test-clocks/advance";
@@ -166,6 +167,72 @@ describe("advance targets", () => {
 		expect(parseAdvanceTo("2026-01-02T12:00", frozen)).toEqual({
 			ok: true,
 			to: new Date(2026, 0, 2, 12, 0).toISOString(),
+		});
+	});
+});
+
+describe("advance failures", () => {
+	const SUBSCRIPTION_ID = "sub_0199a0a0-0000-7000-8000-000000000074";
+	const GENERIC = {
+		code: "TEST_CLOCK_ADVANCE_FAILED",
+		message:
+			"The test clock stopped at an event that failed. See the cause, fix it, and advance again to resume.",
+	};
+
+	it("leads with the cause and links the record the failing event ran on", () => {
+		expect(
+			advanceFailure({
+				...GENERIC,
+				context: {
+					test_clock_id: CLOCK_ID,
+					// 2026-02-01T00:00:00Z
+					failed_at: 1_769_904_000,
+					event: { type: "renewal", id: SUBSCRIPTION_ID },
+					cause: {
+						code: "PAYMENT_PROVIDER_UNAVAILABLE",
+						message: "Daraja did not answer the STK push.",
+					},
+				},
+			}),
+		).toEqual({
+			code: "PAYMENT_PROVIDER_UNAVAILABLE",
+			message: "Daraja did not answer the STK push.",
+			event: {
+				type: "renewal",
+				label: "Subscription renewal",
+				record: "Subscription",
+				id: SUBSCRIPTION_ID,
+				route: {
+					to: "/subscriptions/$id",
+					id: SUBSCRIPTION_ID,
+					objectType: "subscription",
+				},
+			},
+			failedAt: "2026-02-01T00:00:00.000Z",
+		});
+	});
+
+	it("names an unknown event type without linking it, and falls back to the failure's own words", () => {
+		expect(
+			advanceFailure({
+				...GENERIC,
+				context: { event: { type: "constructor", id: SUBSCRIPTION_ID } },
+			}),
+		).toEqual({
+			...GENERIC,
+			event: {
+				type: "constructor",
+				label: null,
+				record: "Record",
+				id: SUBSCRIPTION_ID,
+				route: null,
+			},
+			failedAt: null,
+		});
+		expect(advanceFailure({ ...GENERIC, context: {} })).toEqual({
+			...GENERIC,
+			event: null,
+			failedAt: null,
 		});
 	});
 });

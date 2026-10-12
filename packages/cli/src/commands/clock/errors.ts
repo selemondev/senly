@@ -12,6 +12,8 @@ export interface ClockErrorContext {
 	limit?: number | string;
 	customer_id?: string;
 	outcome?: string;
+	/** Not sent by the API; the outcomes command fills it from --kind. */
+	kind?: string;
 	allowed?: string[];
 	account?: string;
 	failed_at?: number;
@@ -82,7 +84,13 @@ const MAPPINGS: Record<
 		const allowed = c.allowed ?? [];
 		return {
 			why: `${c.outcome ?? ""} isn't one of: ${allowed.join(", ")}.`,
-			fix: cli("clock", "outcomes", "<id>", allowed[0] ?? "success"),
+			fix: cli(
+				"clock",
+				"outcomes",
+				id(c),
+				allowed[0] ?? "success",
+				...(c.kind === "refund" ? ["--kind", "refund"] : []),
+			),
 			exit: EXIT.usage,
 		};
 	},
@@ -98,16 +106,18 @@ const MAPPINGS: Record<
 	}),
 };
 
+/** `known` holds what the command already knows, for codes whose API context leaves it out. */
 export const clockError = (
 	failure: ClockFailure,
 	rerun: string,
+	known: ClockErrorContext = {},
 ): CliError | undefined => {
 	const mapping = MAPPINGS[failure.code];
 	if (mapping === undefined) return undefined;
 	return new CliError({
 		code: failure.code,
 		message: failure.message,
-		...mapping(failure.context, rerun),
+		...mapping({ ...known, ...failure.context }, rerun),
 	});
 };
 
@@ -138,10 +148,11 @@ export const clockApiError = (
 	response: Response,
 	body: unknown,
 	rerun: string,
+	known: ClockErrorContext = {},
 ): CliError => {
 	const failure = readFailure(body);
 	return (
-		(failure && clockError(failure, rerun)) ??
+		(failure && clockError(failure, rerun, known)) ??
 		new CliError({
 			code: "API_FAILED",
 			message: "Your app couldn't complete the test clock request",

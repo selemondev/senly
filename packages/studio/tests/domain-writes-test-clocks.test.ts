@@ -6,6 +6,7 @@ import {
 	DOMAIN_LANE_BASE,
 	matchDomainRoute,
 } from "../src/lanes/domain";
+import { TEST_CLOCK_TIMELINE_LIMIT } from "../src/lanes/domain/contract";
 import type { TestClockSummary } from "../src/lanes/domain/contract";
 import { StudioDomainError } from "../src/lanes/domain/errors";
 import type { DomainContext } from "../src/lanes/domain/read";
@@ -330,7 +331,11 @@ describe("test clock writes", () => {
 
 describe("test clock reads through the lane", () => {
 	const counted: unknown[] = [];
-	const findMany: Array<{ model: string; where: unknown }> = [];
+	const findMany: Array<{
+		model: string;
+		where: unknown;
+		limit: number | undefined;
+	}> = [];
 	// SAFETY: the clock reads touch only `count` and `findMany`.
 	const ctx: DomainContext = {
 		adapter: {
@@ -338,8 +343,16 @@ describe("test clock reads through the lane", () => {
 				counted.push(query.where);
 				return 2;
 			},
-			findMany: async (query: { model: string; where: unknown }) => {
-				findMany.push({ model: query.model, where: query.where });
+			findMany: async (query: {
+				model: string;
+				where: unknown;
+				limit?: number;
+			}) => {
+				findMany.push({
+					model: query.model,
+					where: query.where,
+					limit: query.limit,
+				});
 				switch (query.model) {
 					case "customers":
 						return [
@@ -434,6 +447,7 @@ describe("test clock reads through the lane", () => {
 				operator: "in",
 			},
 		]);
+		expect(events?.limit).toBe(TEST_CLOCK_TIMELINE_LIMIT);
 	});
 
 	it("shows a clocked customer's clock on the customer detail", async () => {
