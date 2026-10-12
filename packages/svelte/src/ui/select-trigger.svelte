@@ -35,8 +35,7 @@
 				className,
 			)}
 		>
-			{@render children?.()}
-			<span aria-hidden="true" class="senly-select-trigger__icon">
+			{@render children?.()}<span aria-hidden="true" class="senly-select-trigger__icon">
 				<svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
 					<path
 						d="m4 6 4 4 4-4"

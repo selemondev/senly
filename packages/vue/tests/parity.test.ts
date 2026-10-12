@@ -125,7 +125,11 @@ afterEach(() => {
 describe("DOM parity with @senly/ui (Base UI)", () => {
 	it.each([
 		["disabled", { variant: "outline", size: "sm", disabled: true }],
-		["focusable when disabled", { disabled: true, focusableWhenDisabled: true }],
+		[
+			"focusable when disabled",
+			{ disabled: true, focusableWhenDisabled: true },
+		],
+		["focusable, enabled", { focusableWhenDisabled: true }],
 	] as const)("Button %s", async (_, props) => {
 		const react = await renderReact(createElement(ReactButton, props, "Go"));
 		const vue = await renderVue(() => h(Button, props, () => "Go"));
