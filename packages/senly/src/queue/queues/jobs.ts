@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { TestClocksDisabledError } from "@senly/errors";
 import type { JobsOptions } from "bullmq";
 
-import { now, realClock } from "@/core/context/clock";
+import { currentClock, now, realClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import type {
 	EmailJobData,
@@ -258,11 +258,16 @@ export const enqueueEmail = async (
 	});
 };
 
+// Under a test clock the advance's due-event finder runs this work from the rows' own dates; a
+// wall-time delayed job would fire on real time and bill the clocked customer a second time.
+const onTestClock = () => currentClock().testClockId !== null;
+
 export const scheduleSubscriptionRenewal = async (
 	queues: InternalQueues,
 	data: SubscriptionRenewalJobData,
 	renewAt: Date,
 ) => {
+	if (onTestClock()) return null;
 	const delay = Math.max(0, renewAt.getTime() - now().getTime());
 	return enqueueSubscriptionRenewal(queues, data, { delay });
 };
@@ -272,6 +277,7 @@ export const scheduleSubscriptionTrialEnd = async (
 	data: SubscriptionTrialEndJobData,
 	trialEnd: Date,
 ) => {
+	if (onTestClock()) return null;
 	const delay = Math.max(0, trialEnd.getTime() - now().getTime());
 	return enqueueSubscriptionTrialEnd(queues, data, { delay });
 };
@@ -290,17 +296,22 @@ export const dunningDelayAfterAttempt = (attempt: number) =>
 export const scheduleNextDunningAttempt = async (
 	queues: InternalQueues,
 	data: SubscriptionDunningJobData,
-) =>
-	enqueueSubscriptionDunning(queues, data, {
+) => {
+	if (onTestClock()) return null;
+	return enqueueSubscriptionDunning(queues, data, {
 		delay: dunningDelayAfterAttempt(data.attempt - 1),
 	});
+};
 
 /** In case the callback never arrives. */
 export const schedulePaymentStatusCheck = async (
 	queues: InternalQueues,
 	data: PaymentStatusCheckJobData,
 	delayMs: number = 30_000,
-) => enqueuePaymentStatusCheck(queues, data, { delay: delayMs });
+) => {
+	if (onTestClock()) return null;
+	return enqueuePaymentStatusCheck(queues, data, { delay: delayMs });
+};
 
 export const scheduleTrialEndingEmail = async (
 	queues: InternalQueues,
@@ -312,6 +323,7 @@ export const scheduleTrialEndingEmail = async (
 	},
 	sendAt: Date,
 ) => {
+	if (onTestClock()) return null;
 	const delay = Math.max(0, sendAt.getTime() - now().getTime());
 	return enqueueEmail(
 		queues,
