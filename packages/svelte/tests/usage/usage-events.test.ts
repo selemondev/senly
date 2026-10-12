@@ -326,7 +326,7 @@ describe("UsageEvents behaviour", () => {
 			},
 		});
 		expect(
-			screen.getByText("No events match the current filters"),
+			screen.getByText("No events for API calls match “nightly”"),
 		).toBeTruthy();
 
 		await userEvent.click(

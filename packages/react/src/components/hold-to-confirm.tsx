@@ -109,6 +109,14 @@ export function HoldToConfirm({
 	};
 
 	const held = holdLabel ?? label;
+	// Both buttons size to the widest label, so holding and the undo swap never move neighbours.
+	const sizer = (
+		<span className="senly-hold__sizer" aria-hidden="true">
+			<span>{label}</span>
+			<span>{held}</span>
+			<span>{undoLabel}</span>
+		</span>
+	);
 	const holdStyle: CSSProperties & Record<`--${string}`, string> = {
 		...style,
 		"--senly-hold-ms": `${durationMs}ms`,
@@ -131,7 +139,8 @@ export function HoldToConfirm({
 					className="senly-hold__undo"
 					onClick={undo}
 				>
-					<span>{undoLabel}</span>
+					<span className="senly-hold__label">{undoLabel}</span>
+					{sizer}
 					<span className="senly-hold__timer" aria-hidden="true" />
 				</button>
 			) : (
@@ -154,6 +163,7 @@ export function HoldToConfirm({
 					<span className="senly-hold__label">
 						{state === "holding" ? held : label}
 					</span>
+					{sizer}
 					<span className="senly-hold__fill" aria-hidden="true">
 						<span className="senly-hold__label">{held}</span>
 					</span>

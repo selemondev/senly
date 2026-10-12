@@ -37,12 +37,13 @@
 	padding: 0;
 }
 
+/* No min-width: 0, so a tile whose amount needs more room takes it from its neighbours
+ * instead of clipping the digits; notes break anywhere so they never force that width. */
 :where(.senly-usage-summary__tile) {
 	display: flex;
 	flex: 1 1 0;
 	flex-direction: column;
 	gap: 0.25rem;
-	min-width: 0;
 	padding: 1rem 1.25rem 1.125rem;
 }
 
@@ -85,6 +86,7 @@
 	font-size: var(--senly-text-sm, 0.75rem);
 	line-height: var(--senly-leading-sm, 1rem);
 	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
 }
 
 :where(.senly-usage-summary__note[data-split]) {

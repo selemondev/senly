@@ -27,6 +27,7 @@ import {
 	portalPrimaryPaymentMethod,
 	portalSubscribeLabel,
 	portalViewInvoiceLabel,
+	revealPortalNavItem,
 } from "../src/customer-portal";
 import type { PricingPlan } from "../src/pricing-table";
 
@@ -345,5 +346,31 @@ describe("accessible labels", () => {
 		);
 		expect(portalSubscribeLabel(labels, "Pro")).toBe("Subscribe to Pro");
 		expect(portalCheckoutPlanLabel("Pro")).toBe("Pro plan");
+	});
+});
+
+describe("revealPortalNavItem", () => {
+	const nav = (scrollLeft: number) => ({
+		scrollLeft,
+		scrollWidth: 600,
+		clientWidth: 300,
+	});
+	const item = (offsetLeft: number) => ({ offsetLeft, offsetWidth: 80 });
+
+	it("scrolls an item past either edge into view, clear of the fade", () => {
+		const wrap = nav(0);
+		revealPortalNavItem(wrap, item(400));
+		expect(wrap.scrollLeft).toBe(400 + 80 + 40 - 300);
+		revealPortalNavItem(wrap, item(20));
+		expect(wrap.scrollLeft).toBe(0);
+	});
+
+	it("leaves a visible item and a nav that does not scroll alone", () => {
+		const wrap = nav(100);
+		revealPortalNavItem(wrap, item(200));
+		expect(wrap.scrollLeft).toBe(100);
+		const fits = { scrollLeft: 0, scrollWidth: 300, clientWidth: 300 };
+		revealPortalNavItem(fits, item(400));
+		expect(fits.scrollLeft).toBe(0);
 	});
 });

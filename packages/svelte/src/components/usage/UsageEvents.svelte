@@ -49,6 +49,7 @@
 		usageEventFilterOptions,
 		usageEventQuantityLabel,
 		usageEventsCountLabel,
+		usageEventsNoMatchesLabel,
 		usageEventTimeLabel,
 	} from "@senly/billing-core";
 
@@ -123,6 +124,9 @@
 
 	const status = $derived(
 		loading ? copy.loading : usageEventsCountLabel(visible.length, formatters, copy),
+	);
+	const noMatches = $derived(
+		usageEventsNoMatchesLabel({ meter, query: search, searchable }, meterName, copy),
 	);
 	const showFooter = $derived(onLoadMore !== undefined && (hasMore || loading));
 	const columns = $derived(showEventIds ? 5 : 4);
@@ -222,7 +226,7 @@
 
 	{#if visible.length === 0 && filtered}
 		<div class="senly-usage-events__empty">
-			<p class="senly-usage-events__empty-title">{copy.noMatches}</p>
+			<p class="senly-usage-events__empty-title">{noMatches}</p>
 			<Button variant="outline" size="sm" onclick={clearFilters}>{copy.clearFilters}</Button>
 		</div>
 	{:else if events.length === 0}
@@ -257,7 +261,7 @@
 					{/if}
 					{#each group.events as event (event.id)}
 						<tr class="senly-usage-events__row">
-							<td class="senly-usage-events__meter">{meterName(event.meter)}</td>
+							<td class="senly-usage-events__meter" title={meterName(event.meter)}>{meterName(event.meter)}</td>
 							<td class="senly-usage-events__source">
 								<span class="senly-usage-events__source-inner"
 									>{#if event.sourceKind}<UsageEventSourceIcon

@@ -166,6 +166,24 @@ describe("PricingTable parity", () => {
 		}
 	});
 
+	it("matches React for a numeric monthly and a text yearly price", async () => {
+		const mixed = [
+			{
+				id: "enterprise",
+				name: "Enterprise",
+				price: { monthly: 29, yearly: "Custom" },
+				features: [],
+			},
+		];
+		for (const interval of ["monthly", "yearly"] as const) {
+			await expectParity(
+				{ plans: [], interval },
+				{ plans: mixed },
+				{ plans: mixed },
+			);
+		}
+	});
+
 	it("matches React for snippet interval labels", async () => {
 		await expectParity(
 			{ plans },
@@ -232,13 +250,12 @@ describe("PricingTable behaviour", () => {
 		]);
 	});
 
-	it("disables the current plan's button", async () => {
-		const onSelect = vi.fn();
-		render(PricingTable, { plans, onSelect, currentPlanId: "pro" });
-		const current = screen.getByRole("button", { name: "Current plan" });
+	it("shows the current plan as text instead of a button", () => {
+		render(PricingTable, { plans, onSelect: vi.fn(), currentPlanId: "pro" });
 
-		expect(current.hasAttribute("disabled")).toBe(true);
-		await userEvent.click(current);
-		expect(onSelect).not.toHaveBeenCalled();
+		expect(screen.queryByRole("button", { name: "Current plan" })).toBeNull();
+		expect(screen.getByText("Current plan").className).toBe(
+			"senly-pricing-table__current",
+		);
 	});
 });

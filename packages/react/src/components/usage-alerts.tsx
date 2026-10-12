@@ -104,7 +104,9 @@ export function UsageAlerts({
 	const limited = limitedUsageMeters(meters);
 	const dirty =
 		serializeUsageAlerts(current) !== serializeUsageAlerts(baseline);
-	const missingChannel = channels.length > 0 && current.channels.length === 0;
+	// With no meter to alert on, the channel choice and its warning are noise.
+	const showChannels = channels.length > 0 && limited.length > 0;
+	const missingChannel = showChannels && current.channels.length === 0;
 	const canSave =
 		dirty && status !== "saving" && !missingChannel && invalid.size === 0;
 
@@ -184,7 +186,7 @@ export function UsageAlerts({
 						{copy.description}
 					</p>
 				</div>
-				{channels.length > 0 ? (
+				{showChannels ? (
 					<div className="senly-usage-alerts__channels">
 						<span
 							id={channelsId}

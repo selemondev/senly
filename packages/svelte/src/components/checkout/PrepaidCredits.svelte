@@ -517,7 +517,8 @@
 				><RenderNode node={labels.history} /></h3
 			>{#if history.length === 0}<p class="senly-prepaid-credits__empty"
 					><RenderNode node={labels.historyEmpty} /></p
-				>{:else}<table class="senly-prepaid-credits__table" aria-labelledby={historyTitleId}
+				>{:else}<div class="senly-prepaid-credits__scroll"
+					><table class="senly-prepaid-credits__table" aria-labelledby={historyTitleId}
 					><thead
 						><tr
 							><th scope="col"><RenderNode node={labels.historyDate} /></th><th scope="col"
@@ -543,6 +544,7 @@
 							>
 						{/each}</tbody
 					></table
+					></div
 				>{/if}</div
 		>{/if}
 </section>

@@ -7,6 +7,7 @@ import {
 	type PricingInterval,
 	type PricingPlan as CorePricingPlan,
 	pricingColumns,
+	showsPricePeriod,
 } from "@senly/billing-core";
 import { computed, ref, type VNodeChild } from "vue";
 
@@ -164,9 +165,11 @@ function setInterval(next: PricingInterval) {
 							<span class="senly-pricing-table__amount"
 								><RenderNode :node="price.monthly"
 							/></span>
-							<span class="senly-pricing-table__period">{{
-								perMonthLabel
-							}}</span>
+							<span
+								v-if="showsPricePeriod(price.monthly)"
+								class="senly-pricing-table__period"
+								>{{ perMonthLabel }}</span
+							>
 						</p>
 						<p
 							v-if="price.yearlyAmount != null"
@@ -177,9 +180,11 @@ function setInterval(next: PricingInterval) {
 							<span class="senly-pricing-table__amount"
 								><RenderNode :node="price.yearlyAmount"
 							/></span>
-							<span class="senly-pricing-table__period">{{
-								perYearLabel
-							}}</span>
+							<span
+								v-if="showsPricePeriod(price.yearlyAmount)"
+								class="senly-pricing-table__period"
+								>{{ perYearLabel }}</span
+							>
 						</p>
 					</template>
 				</div>
@@ -211,13 +216,16 @@ function setInterval(next: PricingInterval) {
 						<span>{{ feature }}</span>
 					</li>
 				</ul>
+				<span v-if="isCurrent" class="senly-pricing-table__current">{{
+					currentPlanLabel
+				}}</span>
 				<Button
+					v-else
 					class="senly-pricing-table__cta"
-					:variant="plan.highlighted && !isCurrent ? 'default' : 'outline'"
-					:disabled="isCurrent"
+					:variant="plan.highlighted ? 'default' : 'outline'"
 					@click="emit('select', plan.id, price.yearly ? 'yearly' : 'monthly')"
 				>
-					{{ isCurrent ? currentPlanLabel : (plan.ctaLabel ?? ctaLabel) }}
+					{{ plan.ctaLabel ?? ctaLabel }}
 				</Button>
 			</li>
 		</ul>

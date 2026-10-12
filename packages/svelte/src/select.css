@@ -13,3 +13,9 @@
 		outline-color: Highlight;
 	}
 }
+
+/* bits-ui writes the content's computed z-index inline on the positioned wrapper, which beats the
+ * wrapper class, so the content carries @senly/ui's popup layer (52) for bits-ui to copy. */
+:where(.senly-select__positioner > .senly-select) {
+	z-index: 52;
+}
