@@ -174,7 +174,7 @@ describe("usageAlertThresholdTone", () => {
 });
 
 describe("usageAlertMeterView", () => {
-	it("formats the meter and rounds only the label percent", () => {
+	it("formats the meter and floors only the label percent", () => {
 		const view = usageAlertMeterView(
 			{ id: "api", name: "API", used: 2, limit: 3, unit: "calls" },
 			format,
@@ -186,7 +186,7 @@ describe("usageAlertMeterView", () => {
 		expect(view.limit).toBe("#3");
 		expect(view.valueNow).toBe(2);
 		expect(view.valueText).toBe("#2 of #3 calls");
-		expect(view.usedLabel).toBe("67% used");
+		expect(view.usedLabel).toBe("66% used");
 	});
 
 	it("caps the bar and value at the limit when over", () => {

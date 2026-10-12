@@ -747,58 +747,60 @@ export function PrepaidCredits({
 							{labels.historyEmpty}
 						</p>
 					) : (
-						<table
-							className="senly-prepaid-credits__table"
-							aria-labelledby={historyTitleId}
-						>
-							<thead>
-								<tr>
-									<th scope="col">{labels.historyDate}</th>
-									<th scope="col">{labels.historyNetwork}</th>
-									<th scope="col" data-align="end">
-										{labels.historyAmount}
-									</th>
-									<th scope="col" data-align="end">
-										{labels.historyStatus}
-									</th>
-								</tr>
-							</thead>
-							<tbody>
-								{history.map((entry) => {
-									const option = networks.find(
-										(item) => item.id === entry.network,
-									);
-									return (
-										<tr key={entry.id}>
-											<td className="senly-prepaid-credits__date">
-												{entry.date}
-											</td>
-											<td>
-												{option ? (
-													<NetworkOption network={option} />
-												) : (
-													entry.network
-												)}
-											</td>
-											<td
-												data-align="end"
-												className="senly-prepaid-credits__money"
-											>
-												{formatMoney(entry.amount)}
-											</td>
-											<td data-align="end">
-												<span
-													className="senly-prepaid-credits__status"
-													data-status={entry.status}
+						<div className="senly-prepaid-credits__scroll">
+							<table
+								className="senly-prepaid-credits__table"
+								aria-labelledby={historyTitleId}
+							>
+								<thead>
+									<tr>
+										<th scope="col">{labels.historyDate}</th>
+										<th scope="col">{labels.historyNetwork}</th>
+										<th scope="col" data-align="end">
+											{labels.historyAmount}
+										</th>
+										<th scope="col" data-align="end">
+											{labels.historyStatus}
+										</th>
+									</tr>
+								</thead>
+								<tbody>
+									{history.map((entry) => {
+										const option = networks.find(
+											(item) => item.id === entry.network,
+										);
+										return (
+											<tr key={entry.id}>
+												<td className="senly-prepaid-credits__date">
+													{entry.date}
+												</td>
+												<td>
+													{option ? (
+														<NetworkOption network={option} />
+													) : (
+														entry.network
+													)}
+												</td>
+												<td
+													data-align="end"
+													className="senly-prepaid-credits__money"
 												>
-													{labels.topUpStatus[entry.status]}
-												</span>
-											</td>
-										</tr>
-									);
-								})}
-							</tbody>
-						</table>
+													{formatMoney(entry.amount)}
+												</td>
+												<td data-align="end">
+													<span
+														className="senly-prepaid-credits__status"
+														data-status={entry.status}
+													>
+														{labels.topUpStatus[entry.status]}
+													</span>
+												</td>
+											</tr>
+										);
+									})}
+								</tbody>
+							</table>
+						</div>
 					)}
 				</div>
 			) : null}

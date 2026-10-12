@@ -46,6 +46,8 @@ import {
 	portalSubscribeLabel,
 	portalSubscriptionStatus,
 	portalViewInvoiceLabel,
+	revealPortalNavItem,
+	showsPricePeriod,
 } from "@senly/billing-core";
 import { cn } from "@senly/ui";
 import { Badge } from "@senly/ui/badge";
@@ -342,6 +344,7 @@ function MethodRow({
 	onRemove?: (id?: string) => void;
 }) {
 	const manage = !method.isDefault && (onMakeDefault || onRemove);
+	const actions = manage || onUpdate;
 	return (
 		<li className="senly-customer-portal__method">
 			<MethodSummary
@@ -352,41 +355,43 @@ function MethodRow({
 					) : null
 				}
 			/>
-			<div className="senly-customer-portal__method-actions">
-				{manage ? (
-					<>
-						{onMakeDefault ? (
-							<Button
-								size="sm"
-								variant="secondary"
-								onClick={() => onMakeDefault(method.id)}
-							>
-								{labels.makeDefault}
-							</Button>
-						) : null}
-						{onRemove ? (
-							<HoldToConfirm
-								className="senly-customer-portal__danger"
-								tone="destructive"
-								label={labels.removeMethod}
-								holdLabel={labels.holdToRemove}
-								hint={labels.holdHint}
-								undoLabel={labels.undo}
-								pendingAnnouncement={labels.removePending}
-								onConfirm={() => onRemove(method.id)}
-							/>
-						) : null}
-					</>
-				) : (
-					<Button
-						size="sm"
-						variant="secondary"
-						onClick={() => onUpdate?.(method.id)}
-					>
-						{labels.updatePaymentMethod}
-					</Button>
-				)}
-			</div>
+			{actions ? (
+				<div className="senly-customer-portal__method-actions">
+					{manage ? (
+						<>
+							{onMakeDefault ? (
+								<Button
+									size="sm"
+									variant="secondary"
+									onClick={() => onMakeDefault(method.id)}
+								>
+									{labels.makeDefault}
+								</Button>
+							) : null}
+							{onRemove ? (
+								<HoldToConfirm
+									className="senly-customer-portal__danger"
+									tone="destructive"
+									label={labels.removeMethod}
+									holdLabel={labels.holdToRemove}
+									hint={labels.holdHint}
+									undoLabel={labels.undo}
+									pendingAnnouncement={labels.removePending}
+									onConfirm={() => onRemove(method.id)}
+								/>
+							) : null}
+						</>
+					) : (
+						<Button
+							size="sm"
+							variant="secondary"
+							onClick={() => onUpdate?.(method.id)}
+						>
+							{labels.updatePaymentMethod}
+						</Button>
+					)}
+				</div>
+			) : null}
 		</li>
 	);
 }
@@ -586,6 +591,9 @@ function CustomerPortal({
 			pill.style.transform = `translate(${item.offsetLeft}px, ${item.offsetTop}px)`;
 		};
 		place();
+		const item = list.querySelector<HTMLElement>("[aria-current='page']");
+		if (item && list.parentElement)
+			revealPortalNavItem(list.parentElement, item);
 		pill.dataset.ready = "";
 		const observer = new ResizeObserver(place);
 		observer.observe(list);
@@ -607,8 +615,14 @@ function CustomerPortal({
 	};
 
 	const period = subscription ? portalPeriodLine(subscription) : null;
-	const canCancel = canCancelPortalSubscription(subscription);
-	const canResume = canResumePortalSubscription(subscription);
+	const canCancel =
+		canCancelPortalSubscription(subscription) && onCancelSubscription;
+	const canResume =
+		canResumePortalSubscription(subscription) && onResumeSubscription;
+	const canChangePlan = hasPlans || onChangePlan;
+	const addMethod =
+		onAddPaymentMethod ??
+		(onUpdatePaymentMethod ? () => onUpdatePaymentMethod() : undefined);
 
 	const changePlan = () => {
 		onChangePlan?.();
@@ -651,31 +665,33 @@ function CustomerPortal({
 								<p className="senly-customer-portal__muted">{period}</p>
 							) : null}
 						</div>
-						<div className="senly-customer-portal__actions">
-							{canResume ? (
-								<Button onClick={onResumeSubscription}>
-									{labels.resumePlan}
-								</Button>
-							) : null}
-							<Button
-								variant={canResume ? "outline" : "default"}
-								onClick={changePlan}
-							>
-								{labels.changePlan}
-							</Button>
-							{canCancel ? (
-								<HoldToConfirm
-									className="senly-customer-portal__danger"
-									tone="destructive"
-									label={labels.cancelPlan}
-									holdLabel={labels.holdToCancel}
-									hint={labels.holdHint}
-									undoLabel={labels.undo}
-									pendingAnnouncement={labels.cancelPending}
-									onConfirm={() => onCancelSubscription?.()}
-								/>
-							) : null}
-						</div>
+						{canResume || canChangePlan || canCancel ? (
+							<div className="senly-customer-portal__actions">
+								{canResume ? (
+									<Button onClick={canResume}>{labels.resumePlan}</Button>
+								) : null}
+								{canChangePlan ? (
+									<Button
+										variant={canResume ? "outline" : "default"}
+										onClick={changePlan}
+									>
+										{labels.changePlan}
+									</Button>
+								) : null}
+								{canCancel ? (
+									<HoldToConfirm
+										className="senly-customer-portal__danger"
+										tone="destructive"
+										label={labels.cancelPlan}
+										holdLabel={labels.holdToCancel}
+										hint={labels.holdHint}
+										undoLabel={labels.undo}
+										pendingAnnouncement={labels.cancelPending}
+										onConfirm={canCancel}
+									/>
+								) : null}
+							</div>
+						) : null}
 					</div>
 				) : (
 					<div className="senly-customer-portal__plan">
@@ -687,7 +703,9 @@ function CustomerPortal({
 								{labels.noPlanDescription}
 							</p>
 						</div>
-						<Button onClick={changePlan}>{labels.choosePlan}</Button>
+						{canChangePlan ? (
+							<Button onClick={changePlan}>{labels.choosePlan}</Button>
+						) : null}
 					</div>
 				)}
 			</section>
@@ -766,13 +784,11 @@ function CustomerPortal({
 						<p className="senly-customer-portal__muted">
 							{labels.noPaymentMethod}
 						</p>
-						<Button
-							size="sm"
-							variant="outline"
-							onClick={onAddPaymentMethod ?? (() => onUpdatePaymentMethod?.())}
-						>
-							{labels.addPaymentMethod}
-						</Button>
+						{addMethod ? (
+							<Button size="sm" variant="outline" onClick={addMethod}>
+								{labels.addPaymentMethod}
+							</Button>
+						) : null}
 					</div>
 				)}
 			</section>
@@ -843,11 +859,13 @@ function CustomerPortal({
 								<span className="senly-customer-portal__plan-row-amount">
 									{money(price.amount)}
 								</span>
-								<span className="senly-customer-portal__muted">
-									{price.interval === "yearly"
-										? labels.perYear
-										: labels.perMonth}
-								</span>
+								{showsPricePeriod(price.amount) ? (
+									<span className="senly-customer-portal__muted">
+										{price.interval === "yearly"
+											? labels.perYear
+											: labels.perMonth}
+									</span>
+								) : null}
 							</p>
 							<div className="senly-customer-portal__plan-row-action">
 								{current ? null : (
@@ -1093,10 +1111,16 @@ function CustomerPortal({
 					</nav>
 					<div className="senly-customer-portal__sidebar-foot">
 						<div className="senly-customer-portal__customer">
-							<span className="senly-customer-portal__customer-name">
+							<span
+								className="senly-customer-portal__customer-name"
+								title={customer.name}
+							>
 								{customer.name}
 							</span>
-							<span className="senly-customer-portal__muted">
+							<span
+								className="senly-customer-portal__muted"
+								title={customer.email}
+							>
 								{customer.email}
 							</span>
 						</div>
@@ -1132,15 +1156,13 @@ function CustomerPortal({
 								{labels.billedAnnually}
 							</label>
 						) : null}
-						{active.id === "payment-methods" ? (
+						{active.id === "payment-methods" && addMethod ? (
 							<Button
 								size="sm"
 								variant="secondary"
 								className="senly-customer-portal__add"
 								aria-label={labels.addPaymentMethod}
-								onClick={
-									onAddPaymentMethod ?? (() => onUpdatePaymentMethod?.())
-								}
+								onClick={addMethod}
 							>
 								<PlusIcon />
 								<span className="senly-customer-portal__add-label">
@@ -1227,11 +1249,13 @@ function CustomerPortal({
 									<span className="senly-customer-portal__summary-amount">
 										{money(drawerPrice.amount)}
 									</span>
-									<span className="senly-customer-portal__muted">
-										{drawerPrice.interval === "yearly"
-											? labels.perYear
-											: labels.perMonth}
-									</span>
+									{showsPricePeriod(drawerPrice.amount) ? (
+										<span className="senly-customer-portal__muted">
+											{drawerPrice.interval === "yearly"
+												? labels.perYear
+												: labels.perMonth}
+										</span>
+									) : null}
 								</dd>
 							</div>
 							<div className="senly-customer-portal__summary-row">

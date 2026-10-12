@@ -149,6 +149,7 @@
 	);
 	font-size: var(--senly-text-sm, 0.75rem);
 	letter-spacing: 0;
+	overflow-wrap: anywhere;
 }
 
 :where(.senly-invoices) {
@@ -192,11 +193,14 @@
 :where(.senly-invoices__empty) {
 	padding: 2.5rem 1.25rem;
 	text-align: center;
+	text-wrap: pretty;
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
 :where(.senly-invoices__scroll) {
 	overflow-x: auto;
+	scrollbar-width: thin;
+	scrollbar-color: color-mix(in srgb, currentColor 28%, transparent) transparent;
 }
 
 :where(.senly-invoices__table) {
@@ -285,6 +289,7 @@
 }
 
 :where(.senly-invoices__open) {
+	position: relative;
 	display: block;
 	margin: 0;
 	padding: 0;
@@ -292,7 +297,15 @@
 	border-radius: var(--senly-radius-small, 0.25rem);
 	background: none;
 	color: inherit;
+	text-align: start;
 	cursor: pointer;
+}
+
+/* Grows the 18px line to a 24px target; the row runs the same action, so overlapping the dates is harmless. */
+:where(.senly-invoices__open)::after {
+	content: "";
+	position: absolute;
+	inset: -0.1875rem 0;
 }
 
 :where(.senly-invoices__open:focus-visible) {
@@ -380,6 +393,8 @@
 :where(.senly-invoice__heading) {
 	display: flex;
 	align-items: center;
+	flex-wrap: wrap;
+	min-width: 0;
 	gap: 0.625rem;
 }
 
@@ -479,6 +494,10 @@
 	padding: 0.75rem 0;
 	border-bottom: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
 	vertical-align: top;
+}
+
+:where(.senly-invoice__lines td:first-child) {
+	overflow-wrap: anywhere;
 }
 
 :where(.senly-invoice__lines th + th, .senly-invoice__lines td + td) {

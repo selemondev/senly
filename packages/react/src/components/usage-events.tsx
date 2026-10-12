@@ -13,6 +13,7 @@ import {
 	usageEventFilterOptions,
 	usageEventQuantityLabel,
 	usageEventsCountLabel,
+	usageEventsNoMatchesLabel,
 	usageEventTimeLabel,
 } from "@senly/billing-core";
 import { cn } from "@senly/ui";
@@ -258,7 +259,13 @@ export function UsageEvents({
 
 			{visible.length === 0 && filtered ? (
 				<div className="senly-usage-events__empty">
-					<p className="senly-usage-events__empty-title">{copy.noMatches}</p>
+					<p className="senly-usage-events__empty-title">
+						{usageEventsNoMatchesLabel(
+							{ meter, query, searchable },
+							meterName,
+							copy,
+						)}
+					</p>
 					<Button variant="outline" size="sm" onClick={clearFilters}>
 						{copy.clearFilters}
 					</Button>
@@ -301,7 +308,10 @@ export function UsageEvents({
 								const date = new Date(event.timestamp);
 								return (
 									<tr key={event.id} className="senly-usage-events__row">
-										<td className="senly-usage-events__meter">
+										<td
+											className="senly-usage-events__meter"
+											title={meterName(event.meter)}
+										>
 											{meterName(event.meter)}
 										</td>
 										<td className="senly-usage-events__source">

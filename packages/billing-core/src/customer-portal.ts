@@ -197,7 +197,7 @@ export const defaultCustomerPortalLabels: CustomerPortalLabels = {
 	totalDueToday: "Total due today",
 	payWith: "Pay with",
 	holdToCancel: "Hold to cancel",
-	cancelPending: "Plan will be cancelled. Press Undo to keep it.",
+	cancelPending: "Plan will be canceled. Press Undo to keep it.",
 	holdHint: "Press and hold to confirm",
 	undo: "Undo",
 	upcomingInvoice: "Upcoming invoice",
@@ -310,6 +310,20 @@ export function portalActiveNavItem<Item extends { id: CustomerPortalSection }>(
 	section: CustomerPortalSection,
 ): Item {
 	return nav.find((item) => item.id === section) ?? nav[0]!;
+}
+
+/** Scrolls the narrow layout's horizontal nav just enough to show `item` clear of the edge fade. */
+export function revealPortalNavItem(
+	wrap: Pick<HTMLElement, "scrollLeft" | "scrollWidth" | "clientWidth">,
+	item: Pick<HTMLElement, "offsetLeft" | "offsetWidth">,
+	inset = 40,
+): void {
+	if (wrap.scrollWidth <= wrap.clientWidth) return;
+	const start = item.offsetLeft - inset;
+	const end = item.offsetLeft + item.offsetWidth + inset;
+	if (start < wrap.scrollLeft) wrap.scrollLeft = Math.max(0, start);
+	else if (end > wrap.scrollLeft + wrap.clientWidth)
+		wrap.scrollLeft = end - wrap.clientWidth;
 }
 
 export function portalPeriodLine<Node>(

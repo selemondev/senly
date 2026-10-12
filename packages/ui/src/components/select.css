@@ -35,8 +35,10 @@
 	padding: 0 0.5rem 0 0.625rem;
 }
 
-:where(.senly-select-trigger:hover:not([data-disabled])) {
-	background-color: var(--senly-color-muted, #f0f0f2);
+@media (hover: hover) {
+	:where(.senly-select-trigger:hover:not([data-disabled])) {
+		background-color: var(--senly-color-muted, #f0f0f2);
+	}
 }
 
 /* Open: the ring border marks which trigger owns the popup. */
@@ -86,6 +88,16 @@
 	height: 1rem;
 }
 
+/* A long value truncates so the chevron stays inside the trigger; the open list shows it in full.
+ * The trigger's line-height of 1 is shorter than Inter's descenders, so the clipped box takes the base leading. */
+:where(.senly-select-trigger [data-slot="select-value"]) {
+	min-width: 0;
+	overflow: hidden;
+	line-height: var(--senly-leading-base, 1.125rem);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 /* The positioner's transform traps a popup z-index, so stack it here: 52 is above modals (51) and below toasts (60). */
 :where(.senly-select__positioner) {
 	z-index: 52;
@@ -94,6 +106,7 @@
 :where(.senly-select) {
 	box-sizing: border-box;
 	min-width: var(--anchor-width, 8rem);
+	max-width: var(--available-width);
 	max-height: min(24rem, var(--available-height, 24rem));
 	overflow: auto;
 	overscroll-behavior: contain;
@@ -141,6 +154,7 @@
 	line-height: var(--senly-leading-base, 1.125rem);
 	cursor: default;
 	user-select: none;
+	overflow-wrap: anywhere;
 	transition: background-color var(--senly-duration-control, 150ms)
 		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
 }
@@ -161,8 +175,8 @@
 	}
 }
 
+/* Selection is marked by the check and weight alone: a fill would match the highlight (1.04:1 light, 1:1 dark). */
 :where(.senly-select__item[data-selected]) {
-	background-color: var(--senly-color-raised, #e6e6ea);
 	font-weight: 500;
 }
 

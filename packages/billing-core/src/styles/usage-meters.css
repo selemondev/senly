@@ -67,14 +67,17 @@
 	border-top: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
 }
 
+/* The value moves under the name rather than squeezing it to a sliver in narrow cards. */
 :where(.senly-usage-meters__row) {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: baseline;
 	justify-content: space-between;
-	gap: 1rem;
+	gap: 0.125rem 1rem;
 }
 
 :where(.senly-usage-meters__name) {
+	flex: 1 1 8rem;
 	min-width: 0;
 	color: var(--senly-color-foreground, #131316);
 	font-weight: 500;
@@ -82,10 +85,10 @@
 }
 
 :where(.senly-usage-meters__value) {
-	flex-shrink: 0;
+	margin-left: auto;
 	color: var(--senly-color-muted-foreground, #5f5f6f);
+	text-align: right;
 	font-variant-numeric: tabular-nums;
-	white-space: nowrap;
 }
 
 :where(.senly-usage-meters__used) {
