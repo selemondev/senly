@@ -112,6 +112,7 @@
 		portalSubscriptionStatus,
 		portalViewInvoiceLabel,
 		revealPortalNavItem,
+		showsPricePeriod,
 	} from "@senly/billing-core";
 	import type { Snippet } from "svelte";
 	import { untrack } from "svelte";
@@ -651,9 +652,11 @@
 				</div>
 				<p class="senly-customer-portal__plan-row-price">
 					<span class="senly-customer-portal__plan-row-amount">{@render money(price.amount)}</span>
-					<span class="senly-customer-portal__muted">
-						{price.interval === "yearly" ? labels.perYear : labels.perMonth}
-					</span>
+					{#if showsPricePeriod(price.amount)}
+						<span class="senly-customer-portal__muted">
+							{price.interval === "yearly" ? labels.perYear : labels.perMonth}
+						</span>
+					{/if}
 				</p>
 				<div class="senly-customer-portal__plan-row-action">
 					{#if !current}
@@ -952,9 +955,11 @@
 							<span class="senly-customer-portal__summary-amount"
 								>{@render money(drawerPrice.amount)}</span
 							>
-							<span class="senly-customer-portal__muted">
-								{drawerPrice.interval === "yearly" ? labels.perYear : labels.perMonth}
-							</span>
+							{#if showsPricePeriod(drawerPrice.amount)}
+								<span class="senly-customer-portal__muted">
+									{drawerPrice.interval === "yearly" ? labels.perYear : labels.perMonth}
+								</span>
+							{/if}
 						</dd>
 					</div>
 					<div class="senly-customer-portal__summary-row">

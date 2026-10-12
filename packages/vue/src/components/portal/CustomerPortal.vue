@@ -30,6 +30,7 @@ import {
 	portalSubscribeLabel,
 	portalSubscriptionStatus,
 	revealPortalNavItem,
+	showsPricePeriod,
 	type PricingInterval,
 	type UsageMeter,
 } from "@senly/billing-core";
@@ -722,11 +723,17 @@ const onKeyDown = (event: KeyboardEvent) => {
 										<span class="senly-customer-portal__plan-row-amount"
 											><Money :value="portalPlanPrice(plan, interval).amount"
 										/></span>
-										<span class="senly-customer-portal__muted">{{
-											portalPlanPrice(plan, interval).interval === "yearly"
-												? labels.perYear
-												: labels.perMonth
-										}}</span>
+										<span
+											v-if="
+												showsPricePeriod(portalPlanPrice(plan, interval).amount)
+											"
+											class="senly-customer-portal__muted"
+											>{{
+												portalPlanPrice(plan, interval).interval === "yearly"
+													? labels.perYear
+													: labels.perMonth
+											}}</span
+										>
 									</p>
 									<div class="senly-customer-portal__plan-row-action">
 										<Button
@@ -950,11 +957,15 @@ const onKeyDown = (event: KeyboardEvent) => {
 							<span class="senly-customer-portal__summary-amount"
 								><Money :value="drawerPrice.amount"
 							/></span>
-							<span class="senly-customer-portal__muted">{{
-								drawerPrice.interval === "yearly"
-									? labels.perYear
-									: labels.perMonth
-							}}</span>
+							<span
+								v-if="showsPricePeriod(drawerPrice.amount)"
+								class="senly-customer-portal__muted"
+								>{{
+									drawerPrice.interval === "yearly"
+										? labels.perYear
+										: labels.perMonth
+								}}</span
+							>
 						</dd>
 					</div>
 					<div class="senly-customer-portal__summary-row">

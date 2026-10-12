@@ -1,6 +1,11 @@
 import { HOLD_DEFAULTS } from "@senly/billing-core";
 import NumberFlowLite from "@senly/billing-core/number-flow";
-import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import {
+	type DOMWrapper,
+	flushPromises,
+	mount,
+	type VueWrapper,
+} from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, nextTick, ref } from "vue";
 
@@ -548,5 +553,37 @@ describe("CustomerPortal", () => {
 		const lines = wrapper.findAll(".senly-customer-portal__line");
 		expect(lines[0]!.find("number-flow-vue").exists()).toBe(true);
 		expect(lines[1]!.get("dd").html()).toBe("<dd><em>custom</em></dd>");
+	});
+
+	it("drops the period after a text plan price, in the row and the checkout", () => {
+		const wrapper = mountPortal({
+			section: "plans",
+			plans: [
+				...plans,
+				{
+					id: "enterprise",
+					name: "Enterprise",
+					price: { monthly: "Custom" },
+					features: [],
+				},
+			],
+			checkoutPlanId: "enterprise",
+		});
+		const rows = wrapper.findAll(".senly-customer-portal__plan-row-price");
+		const period = (row: Pick<DOMWrapper<Element>, "find">) =>
+			row.find(".senly-customer-portal__muted");
+
+		expect(rows.map((row) => period(row).exists())).toEqual([
+			true,
+			true,
+			false,
+		]);
+		expect(period(rows[0]!).text()).toBe("/ month");
+		expect(rows[2]!.text()).toContain("Custom");
+		expect(
+			period(
+				wrapper.get(".senly-customer-portal__summary-row--plan dd"),
+			).exists(),
+		).toBe(false);
 	});
 });
