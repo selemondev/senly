@@ -12,7 +12,12 @@ import {
 import { CliError, EXIT } from "../../core/errors";
 import { sharedArgs } from "../../core/flags";
 import type { Output } from "../../core/output";
-import { type ClockFailure, clockApiError, iso } from "./errors";
+import {
+	type ClockErrorContext,
+	type ClockFailure,
+	clockApiError,
+	iso,
+} from "./errors";
 
 export interface TestClock {
 	id: string;
@@ -68,11 +73,11 @@ export const clockRequest = async <T>(
 	app: DevApp,
 	path: string,
 	init: { method: "GET" | "POST" | "DELETE"; body?: object },
-	rerun: string = app.rerun,
+	known: ClockErrorContext = {},
 ): Promise<T> => {
 	const response = await callApp(app, path, init);
 	const body = await readJson(response);
-	if (!response.ok) throw clockApiError(response, body, rerun);
+	if (!response.ok) throw clockApiError(response, body, app.rerun, known);
 	// SAFETY: a 2xx from Senly's test clock routes carries the documented resource.
 	return body as T;
 };

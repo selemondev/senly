@@ -95,3 +95,7 @@
 		margin-top: 4px;
 	}
 }
+
+.test-clock-failure .domain-fields {
+	margin-block-start: 12px;
+}
