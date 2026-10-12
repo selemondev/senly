@@ -672,7 +672,7 @@ export function ComponentsShowcase() {
 			wide
 			label="Components"
 			title="Add ready-made billing screens"
-			lede="Seven billing screens for checkout, pricing, invoices and usage. Each one matches your brand, in light and dark mode."
+			lede="Seven billing screens for checkout, pricing, invoices and usage, in React, Vue and Svelte. Each one matches your brand, in light and dark mode."
 			action={{ label: "Read the quickstart", href: "/docs" }}
 			compose={(header) => (
 				<Showcase

@@ -1,22 +1,8 @@
+import { InstallTabsView, type InstallSurface } from "./install-tabs-view";
 import {
-	InstallTabsView,
-	type InstallCommand,
-	type InstallSurface,
-} from "./install-tabs-view";
-import { highlightCommand } from "./kit/highlight";
-import {
-	installCommand,
-	runCommand,
-	type PackageManager,
-} from "./kit/install-command";
-
-type InstallKind = "install" | "ui" | "run";
-
-const COMMAND: Record<InstallKind, (manager: PackageManager) => string> = {
-	install: (manager) => installCommand(manager, "@senly/core"),
-	ui: (manager) => installCommand(manager, "@senly/react"),
-	run: (manager) => runCommand(manager, "@senly/cli", "init"),
-};
+	highlightInstallCommands,
+	highlightRunCommands,
+} from "./kit/highlight";
 
 /** The command for each package manager, highlighted on the server so it paints in colour. */
 export async function InstallTabs({
@@ -25,26 +11,13 @@ export async function InstallTabs({
 	surface = "card",
 }: {
 	className?: string;
-	kind?: InstallKind;
+	kind?: "install" | "run";
 	surface?: InstallSurface;
 }) {
-	const highlight = async (
-		manager: PackageManager,
-	): Promise<InstallCommand> => {
-		const text = COMMAND[kind](manager);
-		return { text, tokens: await highlightCommand(text) };
-	};
-	const [npm, pnpm, yarn, bun] = await Promise.all([
-		highlight("npm"),
-		highlight("pnpm"),
-		highlight("yarn"),
-		highlight("bun"),
-	]);
-	// `satisfies` fails the type check when a package manager is added but not highlighted here.
-	const commands = { npm, pnpm, yarn, bun } satisfies Record<
-		PackageManager,
-		InstallCommand
-	>;
+	const commands =
+		kind === "install"
+			? await highlightInstallCommands("@senly/core")
+			: await highlightRunCommands("@senly/cli", "init");
 	return (
 		<InstallTabsView
 			className={className}

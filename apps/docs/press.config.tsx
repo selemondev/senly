@@ -23,7 +23,8 @@ import {
 } from "react";
 import { siGithub } from "simple-icons";
 
-import { PACKAGE_MANAGER_SCRIPT } from "./src/components/landing/kit/install-command";
+import { FRAMEWORK_CHOICE } from "./src/components/landing/kit/framework";
+import { PACKAGE_MANAGER_CHOICE } from "./src/components/landing/kit/install-command";
 import { CodeTabTrigger } from "./src/components/site/code-tab-trigger";
 import { SiteLogo } from "./src/components/site/logo";
 import { NAV_ITEM_CLASS, NAV_MENUS } from "./src/components/site/nav-data";
@@ -261,8 +262,15 @@ export default defineConfig({
 				this.interceptRootMeta(({ next }) => (
 					<>
 						{next()}
+						<style
+							dangerouslySetInnerHTML={{
+								__html: PACKAGE_MANAGER_CHOICE.css + FRAMEWORK_CHOICE.css,
+							}}
+						/>
 						<script
-							dangerouslySetInnerHTML={{ __html: PACKAGE_MANAGER_SCRIPT }}
+							dangerouslySetInnerHTML={{
+								__html: PACKAGE_MANAGER_CHOICE.script + FRAMEWORK_CHOICE.script,
+							}}
 						/>
 					</>
 				));
