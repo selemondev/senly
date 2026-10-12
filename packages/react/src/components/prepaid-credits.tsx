@@ -1,5 +1,29 @@
 "use client";
 
+import {
+	createPrepaidMoneyFormat,
+	DEFAULT_PREPAID_CREDITS_PRESETS,
+	defaultPrepaidCreditsLabels,
+	fill,
+	initialPrepaidAmountChoice,
+	initialPrepaidCustomAmount,
+	parsePrepaidAmount,
+	PREPAID_CUSTOM_AMOUNT,
+	PREPAID_RECEIPT_DELAY_MS,
+	prepaidApproveText,
+	prepaidBalanceTone,
+	type PrepaidCreditsLabels as CorePrepaidCreditsLabels,
+	type PrepaidCreditsStatus,
+	type PrepaidCreditsTopUp as CorePrepaidCreditsTopUp,
+	type PrepaidCreditsTopUpRequest,
+	type PrepaidCreditsTopUpStatus,
+	prepaidDaysLeft,
+	prepaidDaysLeftText,
+	prepaidLowBalanceThreshold,
+	prepaidSelectedAmount,
+	validatePhone,
+	validatePrepaidAmount,
+} from "@senly/billing-core";
 import { cn } from "@senly/ui";
 import {
 	Select,
@@ -14,88 +38,16 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { AnimatedNumber, type AnimatedNumberFormat } from "./animated-number";
 import type { CheckoutNetwork } from "./checkout";
 import { useControllable } from "./internal/controllable";
-import {
-	DEFAULT_NETWORKS,
-	maskPhone,
-	validatePhone,
-} from "./internal/mobile-money";
-import { fill, plural } from "./internal/template";
-import { WARNING_RATIO } from "./internal/usage";
+import { DEFAULT_NETWORKS } from "./internal/mobile-money";
 
-export type PrepaidCreditsStatus =
-	| "idle"
-	| "processing"
-	| "succeeded"
-	| "failed";
-
-export type PrepaidCreditsTopUpStatus = "succeeded" | "pending" | "failed";
-
-/** A past top-up; `network` is a network id from `networks`, or a label shown as is. */
-export type PrepaidCreditsTopUp = {
-	id: string;
-	date: ReactNode;
-	amount: number;
-	network: string;
-	status: PrepaidCreditsTopUpStatus;
+export type {
+	PrepaidCreditsStatus,
+	PrepaidCreditsTopUpRequest,
+	PrepaidCreditsTopUpStatus,
 };
 
-export type PrepaidCreditsTopUpRequest = {
-	amount: number;
-	network: string;
-	phoneNumber: string;
-};
-
-export type PrepaidCreditsLabels = {
-	title: ReactNode;
-	balance: ReactNode;
-	/** Text after the meter; `{baseline}` is the formatted baseline, e.g. "of KES 2,600 average monthly spend". */
-	baseline: string;
-	daysLeftNone: string;
-	/** `{count}` is the number of whole days the balance covers. */
-	daysLeftOne: string;
-	/** `{count}` is the number of whole days the balance covers. */
-	daysLeftOther: string;
-	lowBalance: ReactNode;
-	noBalance: ReactNode;
-	topUpTitle: ReactNode;
-	amount: ReactNode;
-	customAmount: ReactNode;
-	customAmountPlaceholder: string;
-	network: ReactNode;
-	phone: ReactNode;
-	phonePlaceholder: string;
-	hint: ReactNode;
-	submit: ReactNode;
-	processing: ReactNode;
-	succeeded: string;
-	/** Shown while the customer approves the prompt; `{amount}` is formatted and `{phone}` masked. */
-	approve: string;
-	/** `approve` while the phone field is empty; `{amount}` is replaced. */
-	approveNoPhone: string;
-	successTitle: ReactNode;
-	amountAdded: ReactNode;
-	newBalance: ReactNode;
-	paidWith: ReactNode;
-	reference: ReactNode;
-	done: ReactNode;
-	failed: ReactNode;
-	retry: ReactNode;
-	amountRequired: string;
-	amountInvalid: string;
-	/** `{min}` is the formatted minimum. */
-	amountMin: string;
-	/** `{max}` is the formatted maximum. */
-	amountMax: string;
-	phoneRequired: string;
-	phoneInvalid: string;
-	history: ReactNode;
-	historyEmpty: ReactNode;
-	historyDate: ReactNode;
-	historyNetwork: ReactNode;
-	historyAmount: ReactNode;
-	historyStatus: ReactNode;
-	topUpStatus: Record<PrepaidCreditsTopUpStatus, string>;
-};
+export type PrepaidCreditsTopUp = CorePrepaidCreditsTopUp<ReactNode>;
+export type PrepaidCreditsLabels = CorePrepaidCreditsLabels<ReactNode>;
 
 export type PrepaidCreditsProps = {
 	balance: number;
@@ -133,71 +85,6 @@ export type PrepaidCreditsProps = {
 	labels?: Partial<PrepaidCreditsLabels>;
 	className?: string;
 };
-
-type BalanceTone = "default" | "warning" | "critical";
-
-const DEFAULT_PRESETS = [500, 1000, 2500, 5000];
-const AMOUNT_PATTERN = /^\d+(\.\d{1,2})?$/;
-/** The button keeps its success check on screen this long before the receipt replaces the form. */
-const RECEIPT_DELAY_MS = 1400;
-const CUSTOM = "custom";
-
-const DEFAULT_LABELS: PrepaidCreditsLabels = {
-	title: "Prepaid credits",
-	balance: "Credit balance",
-	baseline: "of {baseline} average monthly spend",
-	daysLeftNone: "Less than a day left at current usage",
-	daysLeftOne: "About {count} day left at current usage",
-	daysLeftOther: "About {count} days left at current usage",
-	lowBalance: "Balance is running low. Top up to keep services running.",
-	noBalance: "No credits left. Top up to resume usage.",
-	topUpTitle: "Top up",
-	amount: "Amount",
-	customAmount: "Other amount",
-	customAmountPlaceholder: "Enter amount",
-	network: "Network",
-	phone: "Phone number",
-	phonePlaceholder: "07XX XXX XXX",
-	hint: "A payment prompt is sent to this phone number.",
-	submit: "Top up",
-	processing: "Processing",
-	succeeded: "Topped up",
-	approve: "Approve the {amount} top-up on your phone ({phone})",
-	approveNoPhone: "Approve the {amount} top-up on your phone",
-	successTitle: "Top-up complete",
-	amountAdded: "Amount added",
-	newBalance: "New balance",
-	paidWith: "Paid with",
-	reference: "Reference",
-	done: "Done",
-	failed: "The top-up did not go through.",
-	retry: "Try again",
-	amountRequired: "Choose or enter an amount.",
-	amountInvalid: "Enter the amount in digits.",
-	amountMin: "Enter at least {min}.",
-	amountMax: "Enter {max} or less.",
-	phoneRequired: "Enter your phone number.",
-	phoneInvalid: "Use digits, spaces and + only.",
-	history: "Recent top-ups",
-	historyEmpty: "No top-ups yet.",
-	historyDate: "Date",
-	historyNetwork: "Network",
-	historyAmount: "Amount",
-	historyStatus: "Status",
-	topUpStatus: { succeeded: "Completed", pending: "Pending", failed: "Failed" },
-};
-
-function parseAmount(value: string): number | null {
-	const compact = value.replace(/[\s,]/g, "");
-	if (!AMOUNT_PATTERN.test(compact)) return null;
-	return Number(compact);
-}
-
-function balanceTone(balance: number, threshold: number | undefined) {
-	if (balance <= 0) return "critical";
-	if (threshold !== undefined && balance <= threshold) return "warning";
-	return "default";
-}
 
 function CheckIcon() {
 	return (
@@ -298,7 +185,7 @@ export function PrepaidCredits({
 	baseline,
 	dailyUsage,
 	lowBalanceThreshold,
-	presets = DEFAULT_PRESETS,
+	presets = DEFAULT_PREPAID_CREDITS_PRESETS,
 	defaultAmount,
 	onAmountChange,
 	minAmount,
@@ -322,7 +209,7 @@ export function PrepaidCredits({
 	labels: labelsProp,
 	className,
 }: PrepaidCreditsProps) {
-	const labels = { ...DEFAULT_LABELS, ...labelsProp };
+	const labels = { ...defaultPrepaidCreditsLabels, ...labelsProp };
 	const id = useId();
 	const titleId = `${id}-title`;
 	const formTitleId = `${id}-form-title`;
@@ -336,34 +223,18 @@ export function PrepaidCredits({
 	const networkLabelId = `${id}-network-label`;
 	const networkTriggerId = `${id}-network`;
 
-	const formatter = new Intl.NumberFormat(locales, format);
-	const formatMoney = (value: number) => formatter.format(value);
-	const currency = formatter
-		.formatToParts(0)
-		.find((part) => part.type === "currency")?.value;
+	const { formatMoney, currency } = createPrepaidMoneyFormat(locales, format);
 	const money = (value: number) => (
 		<AnimatedNumber value={value} format={format} locales={locales} />
 	);
 
-	const defaultIsPreset =
-		defaultAmount !== undefined && presets.includes(defaultAmount);
 	const [choice, setChoice] = useState(() =>
-		defaultAmount === undefined
-			? presets.length > 1
-				? String(presets[1])
-				: presets.length === 1
-					? String(presets[0])
-					: CUSTOM
-			: defaultIsPreset
-				? String(defaultAmount)
-				: CUSTOM,
+		initialPrepaidAmountChoice(presets, defaultAmount),
 	);
 	const [customValue, setCustomValue] = useState(
-		defaultAmount !== undefined && !defaultIsPreset
-			? String(defaultAmount)
-			: "",
+		initialPrepaidCustomAmount(presets, defaultAmount),
 	);
-	const amount = choice === CUSTOM ? parseAmount(customValue) : Number(choice);
+	const amount = prepaidSelectedAmount(choice, customValue);
 
 	const networks = networksProp?.length ? networksProp : DEFAULT_NETWORKS;
 	const [networkId, setNetworkId] = useControllable(
@@ -399,7 +270,10 @@ export function PrepaidCredits({
 			setReceipt(false);
 			return;
 		}
-		const timer = window.setTimeout(() => setReceipt(true), RECEIPT_DELAY_MS);
+		const timer = window.setTimeout(
+			() => setReceipt(true),
+			PREPAID_RECEIPT_DELAY_MS,
+		);
 		return () => clearTimeout(timer);
 	}, [succeeded]);
 
@@ -420,54 +294,25 @@ export function PrepaidCredits({
 		}
 	}, [receipt]);
 
-	// Amber once 80% of the baseline is spent, the same share that turns a usage meter amber.
-	const threshold =
-		lowBalanceThreshold ??
-		(baseline !== undefined && baseline > 0
-			? baseline * (1 - WARNING_RATIO)
-			: undefined);
-	const tone: BalanceTone = balanceTone(balance, threshold);
+	const threshold = prepaidLowBalanceThreshold(lowBalanceThreshold, baseline);
+	const tone = prepaidBalanceTone(balance, threshold);
 	const showMeter = baseline !== undefined && baseline > 0;
 	const ratio = showMeter ? Math.min(Math.max(balance / baseline, 0), 1) : 0;
 	const baselineText = showMeter
 		? fill(labels.baseline, { baseline: formatMoney(baseline) })
 		: null;
-	// At zero the low-balance note says it all, so the estimate hides.
-	const days =
-		dailyUsage !== undefined && dailyUsage > 0 && balance > 0
-			? Math.floor(balance / dailyUsage)
-			: null;
-	const daysText =
-		days === null
-			? null
-			: days === 0
-				? labels.daysLeftNone
-				: fill(
-						plural(
-							new Intl.PluralRules(locales),
-							days,
-							labels.daysLeftOne,
-							labels.daysLeftOther,
-						),
-						{ count: new Intl.NumberFormat(locales).format(days) },
-					);
+	const daysText = prepaidDaysLeftText(
+		prepaidDaysLeft(balance, dailyUsage),
+		labels,
+		locales,
+	);
 
-	const approveAmount = formatMoney(submitted?.request.amount ?? amount ?? 0);
-	const approveText = phone.trim()
-		? fill(labels.approve, { amount: approveAmount, phone: maskPhone(phone) })
-		: fill(labels.approveNoPhone, { amount: approveAmount });
+	const approveText = prepaidApproveText(
+		labels,
+		formatMoney(submitted?.request.amount ?? amount ?? 0),
+		phone,
+	);
 	const failureText = error ?? labels.failed;
-
-	function validateAmount(value: number | null): string | null {
-		if (choice === CUSTOM && !customValue.trim()) return labels.amountRequired;
-		if (value === null) return labels.amountInvalid;
-		if (value <= 0) return labels.amountRequired;
-		if (minAmount !== undefined && value < minAmount)
-			return fill(labels.amountMin, { min: formatMoney(minAmount) });
-		if (maxAmount !== undefined && value > maxAmount)
-			return fill(labels.amountMax, { max: formatMoney(maxAmount) });
-		return null;
-	}
 
 	function submit(request: PrepaidCreditsTopUpRequest, networkLabel: string) {
 		setSubmitted({ request, networkLabel });
@@ -477,7 +322,12 @@ export function PrepaidCredits({
 	function handleSubmit(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
 		if (locked) return;
-		const nextAmountError = validateAmount(amount);
+		const nextAmountError = validatePrepaidAmount(
+			amount,
+			{ choice, customValue, minAmount, maxAmount },
+			labels,
+			formatMoney,
+		);
 		const nextPhoneError = validatePhone(
 			phone,
 			labels.phoneRequired,
@@ -486,7 +336,7 @@ export function PrepaidCredits({
 		setAmountError(nextAmountError);
 		setPhoneError(nextPhoneError);
 		if (nextAmountError || nextPhoneError || amount === null) {
-			if (nextAmountError && choice === CUSTOM)
+			if (nextAmountError && choice === PREPAID_CUSTOM_AMOUNT)
 				document.getElementById(customId)?.focus();
 			else if (nextPhoneError) document.getElementById(phoneId)?.focus();
 			return;
@@ -517,10 +367,10 @@ export function PrepaidCredits({
 	}
 
 	function changeCustom(value: string) {
-		setChoice(CUSTOM);
+		setChoice(PREPAID_CUSTOM_AMOUNT);
 		setCustomValue(value);
 		setAmountError(null);
-		onAmountChange?.(parseAmount(value));
+		onAmountChange?.(parsePrepaidAmount(value));
 	}
 
 	return (
@@ -625,7 +475,9 @@ export function PrepaidCredits({
 								</label>
 								<div
 									className="senly-prepaid-credits__input-wrap"
-									data-active={choice === CUSTOM ? "" : undefined}
+									data-active={
+										choice === PREPAID_CUSTOM_AMOUNT ? "" : undefined
+									}
 								>
 									{currency ? (
 										<span
