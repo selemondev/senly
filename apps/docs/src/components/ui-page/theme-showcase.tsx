@@ -15,6 +15,7 @@ import {
 import { usePlayback } from "../landing/kit/client";
 import { cn } from "../landing/kit/cn";
 import { FrameDots } from "../landing/kit/frame";
+import { nextTabIndex } from "../landing/kit/tabs";
 import { CheckoutDemo } from "./checkout-demo";
 import { ThemeCssCode } from "./theme-css-panel";
 import {
@@ -155,21 +156,7 @@ export function ThemeShowcase() {
 
 	function onTabKeyDown(event: KeyboardEvent<HTMLDivElement>) {
 		const current = VIEWS.findIndex((entry) => entry.id === view);
-		const last = VIEWS.length - 1;
-		const target =
-			event.key === "ArrowRight"
-				? current === last
-					? 0
-					: current + 1
-				: event.key === "ArrowLeft"
-					? current === 0
-						? last
-						: current - 1
-					: event.key === "Home"
-						? 0
-						: event.key === "End"
-							? last
-							: null;
+		const target = nextTabIndex(event.key, current, VIEWS.length);
 		if (target === null) return;
 		const next = VIEWS[target];
 		if (!next) return;

@@ -1,4 +1,9 @@
 import { CommandChip, type InstallPackage } from "../landing/kit/client";
+import {
+	FRAMEWORK_COLORS,
+	FRAMEWORK_PACKAGES,
+	FRAMEWORKS,
+} from "../landing/kit/framework";
 import { highlightCommand } from "../landing/kit/highlight";
 import {
 	installCommand,
@@ -11,12 +16,13 @@ import "./ui-hero.css";
 
 const STEM = "@senly/";
 
-// Each framework's own colour, darkened where needed so the name keeps 4.5:1 on the white chip.
-const FRAMEWORK_PACKAGES: readonly InstallPackage[] = [
-	{ name: `${STEM}react`, color: "#087ea4" },
-	{ name: `${STEM}vue`, color: "#24804f" },
-	{ name: `${STEM}svelte`, color: "#d43500" },
-];
+// The light shades keep 4.5:1 on the white chip.
+const HERO_PACKAGES: readonly InstallPackage[] = FRAMEWORKS.map(
+	(framework) => ({
+		name: FRAMEWORK_PACKAGES[framework],
+		color: FRAMEWORK_COLORS[framework].light,
+	}),
+);
 
 export async function UiHero() {
 	const [first, second] = UI_HERO.titleLines;
@@ -49,7 +55,7 @@ export async function UiHero() {
 					{UI_HERO.lede}
 				</p>
 				<CommandChip
-					install={FRAMEWORK_PACKAGES}
+					install={HERO_PACKAGES}
 					defaultManager="bun"
 					stemTokens={stemTokens}
 				/>

@@ -11,6 +11,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { cn } from "./cn";
 import type { CommandToken, HighlightedCommand } from "./highlight";
+import { PACKAGE_MANAGER_CHOICE } from "./install-command";
 import {
 	DEFAULT_MANAGER,
 	installCommand,
@@ -71,14 +72,6 @@ function Tokens({ tokens }: { tokens: readonly CommandToken[] }) {
 			{token.content}
 		</span>
 	));
-}
-
-/** Marks one of the pre-hydration copies that app.css shows only for the stored (or default) manager. */
-function variant(item: PackageManager, fallback: PackageManager) {
-	return {
-		"data-pm-variant": item,
-		"data-default": item === fallback ? "" : undefined,
-	};
 }
 
 function SwapLine({
@@ -186,7 +179,7 @@ export function CommandChip(props: CommandChipProps) {
 									<PackageManagerLogo
 										key={item}
 										manager={item}
-										{...variant(item, fallback)}
+										{...PACKAGE_MANAGER_CHOICE.variant(item, fallback)}
 									/>
 								))
 							)
@@ -211,7 +204,10 @@ export function CommandChip(props: CommandChipProps) {
 					{settled
 						? stemFor(manager)
 						: PACKAGE_MANAGERS.map((item) => (
-								<span key={item} {...variant(item, fallback)}>
+								<span
+									key={item}
+									{...PACKAGE_MANAGER_CHOICE.variant(item, fallback)}
+								>
 									{stemFor(item)}
 								</span>
 							))}
@@ -248,7 +244,7 @@ export function CommandChip(props: CommandChipProps) {
 						PACKAGE_MANAGERS.map((item) => (
 							<span
 								key={item}
-								{...variant(item, fallback)}
+								{...PACKAGE_MANAGER_CHOICE.variant(item, fallback)}
 								className="truncate [grid-area:1/1]"
 							>
 								{lineFor(item)}
