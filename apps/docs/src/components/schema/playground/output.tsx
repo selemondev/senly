@@ -3,6 +3,7 @@
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 
 import { cn } from "@/components/landing/kit/cn";
+import { nextTabIndex } from "@/components/landing/kit/tabs";
 
 import type { RenderedOutput } from "./render-output";
 
@@ -84,21 +85,7 @@ export function SchemaOutput({
 
 	function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
 		const at = TABS.findIndex((entry) => entry.id === tab);
-		const last = TABS.length - 1;
-		const next =
-			event.key === "ArrowRight"
-				? at === last
-					? 0
-					: at + 1
-				: event.key === "ArrowLeft"
-					? at === 0
-						? last
-						: at - 1
-					: event.key === "Home"
-						? 0
-						: event.key === "End"
-							? last
-							: null;
+		const next = nextTabIndex(event.key, at, TABS.length);
 		if (next === null) return;
 		event.preventDefault();
 		const id = TABS[next]?.id ?? "postgres";

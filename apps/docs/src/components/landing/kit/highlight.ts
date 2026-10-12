@@ -4,7 +4,11 @@ import {
 	type Highlighter,
 } from "shiki";
 
-import { runCommand, type PackageManager } from "./install-command";
+import {
+	installCommand,
+	runCommand,
+	type PackageManager,
+} from "./install-command";
 
 export type CodeLang =
 	| "ts"
@@ -13,7 +17,9 @@ export type CodeLang =
 	| "bash"
 	| "json"
 	| "dotenv"
-	| "markdown";
+	| "markdown"
+	| "vue"
+	| "svelte";
 
 const THEME = "github-dark";
 const LIGHT_THEME = "github-light";
@@ -23,7 +29,17 @@ let highlighter: Promise<Highlighter> | undefined;
 function getHighlighter(): Promise<Highlighter> {
 	highlighter ??= createHighlighter({
 		themes: [THEME, LIGHT_THEME],
-		langs: ["ts", "tsx", "sql", "bash", "json", "dotenv", "markdown"],
+		langs: [
+			"ts",
+			"tsx",
+			"sql",
+			"bash",
+			"json",
+			"dotenv",
+			"markdown",
+			"vue",
+			"svelte",
+		],
 	});
 	return highlighter;
 }
@@ -34,6 +50,8 @@ export function langFromName(name: string): CodeLang {
 	if (name.endsWith(".sh")) return "bash";
 	if (name.endsWith(".json")) return "json";
 	if (name.endsWith(".md") || name.endsWith(".mdc")) return "markdown";
+	if (name.endsWith(".vue")) return "vue";
+	if (name.endsWith(".svelte")) return "svelte";
 	if (/(^|\/)\.env(\.|$)/.test(name)) return "dotenv";
 	return "ts";
 }
@@ -90,14 +108,13 @@ export interface HighlightedCommand {
 	tokens: CommandToken[];
 }
 
-export async function highlightRunCommands(
-	pkg: string,
-	...args: string[]
+async function highlightPerManager(
+	command: (manager: PackageManager) => string,
 ): Promise<Record<PackageManager, HighlightedCommand>> {
 	const highlight = async (
 		manager: PackageManager,
 	): Promise<HighlightedCommand> => {
-		const text = runCommand(manager, pkg, ...args);
+		const text = command(manager);
 		return { text, tokens: await highlightCommand(text) };
 	};
 	const [npm, pnpm, yarn, bun] = await Promise.all([
@@ -107,6 +124,19 @@ export async function highlightRunCommands(
 		highlight("bun"),
 	]);
 	return { npm, pnpm, yarn, bun };
+}
+
+export function highlightRunCommands(
+	pkg: string,
+	...args: string[]
+): Promise<Record<PackageManager, HighlightedCommand>> {
+	return highlightPerManager((manager) => runCommand(manager, pkg, ...args));
+}
+
+export function highlightInstallCommands(
+	pkg: string,
+): Promise<Record<PackageManager, HighlightedCommand>> {
+	return highlightPerManager((manager) => installCommand(manager, pkg));
 }
 
 export interface TerminalColors {

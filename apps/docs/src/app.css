@@ -5,7 +5,6 @@
 @import "fumadocs-twoslash/twoslash.css";
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
-@import "@senly/ui/tokens.css";
 @import "@senly/react/styles.css";
 
 @theme {
@@ -653,17 +652,6 @@ html:has(#nd-nav) {
 	from {
 		opacity: 0;
 	}
-}
-
-/* Until hydration, command chips render every package manager's command; the head script's
-   html[data-pm] picks the stored one (or the chip's default when there is none), so hydrating to
-   the visitor's choice changes nothing on screen. Lives here so it applies before first paint. */
-:root:not([data-pm]) [data-pm-variant]:not([data-default]),
-:root[data-pm]:not([data-pm="npm"]) [data-pm-variant="npm"],
-:root[data-pm]:not([data-pm="pnpm"]) [data-pm-variant="pnpm"],
-:root[data-pm]:not([data-pm="yarn"]) [data-pm-variant="yarn"],
-:root[data-pm]:not([data-pm="bun"]) [data-pm-variant="bun"] {
-	display: none;
 }
 
 /* Same treatment as vitest.dev's primary button: the hero texture drifts inside a 2px border. */

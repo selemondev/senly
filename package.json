@@ -9,6 +9,7 @@
   },
   "workspaces": [
     "apps/*",
+    "apps/docs/snippets/ui",
     "packages/*",
     "packages/studio/reference",
     "packages/studio/demo"
