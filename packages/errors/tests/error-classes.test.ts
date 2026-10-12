@@ -12,8 +12,20 @@ import {
 	IdempotencyOwnershipLostError,
 	IdempotencyRecordExpiredError,
 	IdempotencyRequestFailedError,
+	InvalidTestClockOutcomeError,
 	SchemaValidationError,
 	SenlyError,
+	TEST_CLOCK_OUTCOMES,
+	TestClockAccountNotOnClockError,
+	TestClockAdvanceFailedError,
+	TestClockAdvanceTooFarError,
+	TestClockAdvancingError,
+	TestClockCustomerImmutableError,
+	TestClockCustomerLimitError,
+	TestClockNotFoundError,
+	TestClocksDisabledError,
+	TestClocksNotAllowedInProductionError,
+	TestClockTimeBackwardsError,
 	WebhookDeliveryError,
 	WebhookVerificationError,
 } from "../src/index.js";
@@ -102,6 +114,182 @@ describe("specialized API errors", () => {
 			context: { record_id: "idem_123" },
 		});
 	});
+});
+
+describe("test clock errors", () => {
+	it.each([
+		[
+			"TestClocksDisabledError",
+			() => new TestClocksDisabledError(),
+			"TEST_CLOCKS_DISABLED",
+			404,
+			{},
+			"Test clocks are turned off. Set testClocks: true in createSenly to use them.",
+		],
+		[
+			"TestClocksNotAllowedInProductionError",
+			() => new TestClocksNotAllowedInProductionError("production"),
+			"TEST_CLOCKS_NOT_ALLOWED_IN_PRODUCTION",
+			500,
+			{ node_env: "production" },
+			"Test clocks can't run when NODE_ENV is production. Remove testClocks: true from the production config.",
+		],
+		[
+			"TestClockNotFoundError",
+			() => new TestClockNotFoundError("clock_1"),
+			"TEST_CLOCK_NOT_FOUND",
+			404,
+			{ test_clock_id: "clock_1" },
+			"No test clock with this id. List clocks to find the right one.",
+		],
+		[
+			"TestClockTimeBackwardsError",
+			() =>
+				new TestClockTimeBackwardsError({
+					testClockId: "clock_1",
+					frozenTime: 200,
+					requestedTo: 100,
+				}),
+			"TEST_CLOCK_TIME_BACKWARDS",
+			400,
+			{ test_clock_id: "clock_1", frozen_time: 200, requested_to: 100 },
+			"Test clocks only move forward. Choose a time after the clock's current time.",
+		],
+		[
+			"TestClockAdvancingError",
+			() =>
+				new TestClockAdvancingError({
+					testClockId: "clock_1",
+					advanceTarget: 300,
+				}),
+			"TEST_CLOCK_ADVANCING",
+			409,
+			{ test_clock_id: "clock_1", advance_target: 300 },
+			"This test clock is already advancing. Wait for test_clock.ready, then advance again.",
+		],
+		[
+			"TestClockAdvanceTooFarError",
+			() =>
+				new TestClockAdvanceTooFarError({
+					testClockId: "clock_1",
+					requestedTo: 200,
+					latestAllowedTo: 150,
+					limit: "two_billing_periods",
+				}),
+			"TEST_CLOCK_ADVANCE_TOO_FAR",
+			400,
+			{
+				test_clock_id: "clock_1",
+				requested_to: 200,
+				latest_allowed_to: 150,
+				limit: "two_billing_periods",
+			},
+			"This advance covers more than two billing periods. Advance to the latest allowed time, then advance again.",
+		],
+		[
+			"TestClockAdvanceTooFarError",
+			() =>
+				new TestClockAdvanceTooFarError({
+					testClockId: "clock_1",
+					requestedTo: 200,
+					latestAllowedTo: 150,
+					limit: "two_years",
+				}),
+			"TEST_CLOCK_ADVANCE_TOO_FAR",
+			400,
+			{
+				test_clock_id: "clock_1",
+				requested_to: 200,
+				latest_allowed_to: 150,
+				limit: "two_years",
+			},
+			"This advance covers more than two years. Advance to the latest allowed time, then advance again.",
+		],
+		[
+			"TestClockCustomerLimitError",
+			() => new TestClockCustomerLimitError("clock_1"),
+			"TEST_CLOCK_CUSTOMER_LIMIT",
+			400,
+			{ test_clock_id: "clock_1", limit: 100 },
+			"A test clock holds at most 100 customers. Create another clock for more.",
+		],
+		[
+			"TestClockCustomerImmutableError",
+			() =>
+				new TestClockCustomerImmutableError({
+					customerId: "cus_1",
+					testClockId: null,
+				}),
+			"TEST_CLOCK_CUSTOMER_IMMUTABLE",
+			400,
+			{ customer_id: "cus_1", test_clock_id: null },
+			"A customer's test clock is set when the customer is created and can't change. Create a new customer on the other clock.",
+		],
+		[
+			"InvalidTestClockOutcomeError",
+			() =>
+				new InvalidTestClockOutcomeError({
+					outcome: "lost_phone",
+					allowed: TEST_CLOCK_OUTCOMES,
+				}),
+			"INVALID_TEST_CLOCK_OUTCOME",
+			400,
+			{
+				outcome: "lost_phone",
+				allowed: [
+					"success",
+					"insufficient_funds",
+					"no_response",
+					"cancelled",
+					"wrong_pin",
+				],
+			},
+			"Unknown payment outcome. Use one of the allowed outcomes.",
+		],
+		[
+			"TestClockAccountNotOnClockError",
+			() =>
+				new TestClockAccountNotOnClockError({
+					testClockId: "clock_1",
+					account: "ACC-1",
+					customerId: "cus_2",
+				}),
+			"TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK",
+			400,
+			{ test_clock_id: "clock_1", account: "ACC-1", customer_id: "cus_2" },
+			"This paybill account belongs to a customer outside this clock. Use an account on this clock, or an unknown account to test unmatched payments.",
+		],
+		[
+			"TestClockAdvanceFailedError",
+			() =>
+				new TestClockAdvanceFailedError({
+					testClockId: "clock_1",
+					failedAt: 250,
+					event: { type: "subscription.renewal", id: "sub_1" },
+					cause: { code: "STK_PUSH_FAILED", message: "boom" },
+				}),
+			"TEST_CLOCK_ADVANCE_FAILED",
+			500,
+			{
+				test_clock_id: "clock_1",
+				failed_at: 250,
+				event: { type: "subscription.renewal", id: "sub_1" },
+				cause: { code: "STK_PUSH_FAILED", message: "boom" },
+			},
+			"The test clock stopped at an event that failed. See the cause, fix it, and advance again to resume.",
+		],
+	] as const)(
+		"sets %s metadata",
+		(name, create, code, statusCode, context, message) => {
+			const error = create();
+			expect(error).toBeInstanceOf(ApiError);
+			expect(error.name).toBe(name);
+			expect(error.errorCode).toBe(code);
+			expect(error.statusCode).toBe(statusCode);
+			expect(error.context).toEqual(context);
+			expect(error.message).toBe(message);
+		},
+	);
 });
 
 describe("delivery and verification errors", () => {
