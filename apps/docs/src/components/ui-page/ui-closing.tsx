@@ -1,7 +1,29 @@
-import { InstallTabs } from "../landing/install-tabs";
-import { UI_CLOSING } from "./copy";
+import { uiCheckoutSnippets } from "@/lib/snippets";
 
-export function UiClosing() {
+import { FRAMEWORK_PACKAGES, type Framework } from "../landing/kit/framework";
+import {
+	highlightCode,
+	highlightInstallCommands,
+	langFromName,
+} from "../landing/kit/highlight";
+import { UI_CLOSING } from "./copy";
+import { FrameworkInstall, type FrameworkSetup } from "./framework-install";
+
+async function frameworkSetup(framework: Framework): Promise<FrameworkSetup> {
+	const { name, code } = uiCheckoutSnippets[framework];
+	const [commands, html] = await Promise.all([
+		highlightInstallCommands(FRAMEWORK_PACKAGES[framework]),
+		highlightCode(code, langFromName(name)),
+	]);
+	return { commands, file: { name, html } };
+}
+
+export async function UiClosing() {
+	const [react, vue, svelte] = await Promise.all([
+		frameworkSetup("react"),
+		frameworkSetup("vue"),
+		frameworkSetup("svelte"),
+	]);
 	return (
 		<section
 			id={UI_CLOSING.id}
@@ -19,7 +41,7 @@ export function UiClosing() {
 				>
 					{UI_CLOSING.title}
 				</h2>
-				<InstallTabs kind="ui" surface="band" />
+				<FrameworkInstall setups={{ react, vue, svelte }} />
 				<a
 					href="/docs"
 					className="btn-ember inline-flex min-h-11 items-center px-5 text-sm font-medium text-fd-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"

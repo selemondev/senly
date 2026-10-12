@@ -29,6 +29,9 @@
     "@senly/docs#check-types": {
       "dependsOn": ["^build"]
     },
+    "@senly/docs-ui-snippets#check-types": {
+      "dependsOn": ["^build"]
+    },
     "test": {
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"]
