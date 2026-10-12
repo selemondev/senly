@@ -23,6 +23,7 @@ import {
 } from "@/core/api/utils/openapi-responses";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { now } from "@/core/context/clock";
 import type { CreateEventInput } from "@/core/db/adapters/internal-adapter";
 import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
@@ -52,7 +53,7 @@ import type {
 	InternalAdapter,
 	PaymentReceiptRecord,
 } from "@/core/types/context";
-import { getTrustedRequestIp } from "@/core/utils/request-ip";
+import { getCallbackSourceIp } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
 
@@ -150,7 +151,7 @@ export const ensureInvoicePaymentIntent = async (
 					[existingPaymentIntent.status],
 					{
 						status: PaymentIntentStatus.CANCELED,
-						canceled_at: new Date(),
+						canceled_at: now(),
 						metadata: {
 							...existingPaymentIntent.metadata,
 							canceled_from_status: existingPaymentIntent.status,
@@ -209,14 +210,10 @@ const c2bTransactionCreatedEventKey = (providerTransactionId: string) =>
 	);
 
 const assertDarajaCallbackIp = (
-	requestHeaders: Headers | undefined,
+	request: Request | undefined,
 	trustedIpHeaders?: string[],
 ) => {
-	const clientIp = requestHeaders
-		? getTrustedRequestIp(requestHeaders, {
-				trustedIpHeaders,
-			})
-		: null;
+	const clientIp = getCallbackSourceIp(request, { trustedIpHeaders });
 
 	if (!clientIp) {
 		throw new ApiError(
@@ -748,7 +745,7 @@ export const receiveDarajaC2BValidation = () =>
 			const startedAt = Date.now();
 			try {
 				const clientIp = assertDarajaCallbackIp(
-					ctx.request?.headers,
+					ctx.request,
 					ctx.context.options.trustedIpHeaders,
 				);
 				const providerLog = createProviderLog({
@@ -908,7 +905,7 @@ export const receiveDarajaC2BConfirmation = () =>
 			const startedAt = Date.now();
 			try {
 				const clientIp = assertDarajaCallbackIp(
-					ctx.request?.headers,
+					ctx.request,
 					ctx.context.options.trustedIpHeaders,
 				);
 				const providerLog = createProviderLog({

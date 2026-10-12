@@ -522,7 +522,7 @@ export const processDarajaCallback = async (
 	};
 };
 
-const formatDarajaTimestamp = (epochMs: number): string => {
+export const formatDarajaTimestamp = (epochMs: number): string => {
 	const date = new Date(epochMs);
 	const pad = (value: number) => String(value).padStart(2, "0");
 	return (
