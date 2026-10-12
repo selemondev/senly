@@ -3,7 +3,10 @@ import {
 	CHECKOUT_RECEIPT_EXIT_MS,
 	type CheckoutPayment,
 } from "@senly/billing-core";
-import { Checkout as ReactCheckout, type CheckoutProps as ReactCheckoutProps } from "@senly/react";
+import {
+	Checkout as ReactCheckout,
+	type CheckoutProps as ReactCheckoutProps,
+} from "@senly/react";
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { createElement } from "react";
@@ -24,7 +27,9 @@ const base = {
 	locales: "en-KE",
 } satisfies CheckoutProps;
 
-async function expectParity(props: CheckoutProps & Omit<ReactCheckoutProps, "className">) {
+async function expectParity(
+	props: CheckoutProps & Omit<ReactCheckoutProps, "className">,
+) {
 	const { class: svelteClass, ...shared } = props;
 	const react = await renderReact(
 		createElement(ReactCheckout, { ...shared, className: svelteClass }),
@@ -56,7 +61,13 @@ describe("Checkout parity with @senly/react", () => {
 			merchant: { name: "Acme", logo: "A" },
 			priceNote: "per month",
 			items: [
-				{ name: "Seats", description: "Team", quantity: 3, amount: 900, image: "img" },
+				{
+					name: "Seats",
+					description: "Team",
+					quantity: 3,
+					amount: 900,
+					image: "img",
+				},
 				{ name: "Support", amount: "Free" },
 				{ name: "Storage", quantity: 2, amount: 300 },
 			],
@@ -93,7 +104,12 @@ describe("Checkout parity with @senly/react", () => {
 	});
 
 	it("matches the failed state with a retry", async () => {
-		await expectParity({ ...base, status: "failed", error: "Declined", onRetry: () => {} });
+		await expectParity({
+			...base,
+			status: "failed",
+			error: "Declined",
+			onRetry: () => {},
+		});
 		await expectParity({ ...base, status: "failed" });
 	});
 
@@ -158,7 +174,9 @@ describe("Checkout behaviour", () => {
 		const email = screen.getByLabelText("Email");
 		expect(onPay).not.toHaveBeenCalled();
 		expect(email.getAttribute("aria-invalid")).toBe("true");
-		expect(screen.getByText("Enter your email.").id).toBe(email.getAttribute("aria-describedby"));
+		expect(screen.getByText("Enter your email.").id).toBe(
+			email.getAttribute("aria-describedby"),
+		);
 		expect(screen.getByText("Enter your first name.")).toBeTruthy();
 		expect(screen.getByText("Enter your last name.")).toBeTruthy();
 		expect(screen.getByText("Enter your phone number.")).toBeTruthy();
@@ -175,13 +193,20 @@ describe("Checkout behaviour", () => {
 
 	it("sends the payment with the selected method and network", async () => {
 		const onPay = vi.fn<(payment: CheckoutPayment) => void>();
-		render(Checkout, { ...base, onPay, allowBusiness: true, defaultNetwork: "mpesa" });
+		render(Checkout, {
+			...base,
+			onPay,
+			allowBusiness: true,
+			defaultNetwork: "mpesa",
+		});
 
 		fill("Email", " ada@example.com ");
 		fill("First name", "Ada");
 		fill("Last name", "Lovelace");
 		fill("Phone number", "0712 345 678");
-		await fireEvent.click(screen.getByLabelText("I'm purchasing as a business"));
+		await fireEvent.click(
+			screen.getByLabelText("I'm purchasing as a business"),
+		);
 		await fireEvent.click(screen.getByRole("button", { name: /^Pay/ }));
 
 		expect(onPay).toHaveBeenCalledTimes(1);
@@ -224,10 +249,14 @@ describe("Checkout behaviour", () => {
 		render(Checkout, { ...base, onNetworkChange });
 		const trigger = screen.getByRole("combobox", { name: "Network" });
 		expect(trigger.textContent).toBe("Airtel Money");
-		expect(trigger.querySelector(".senly-checkout__network-logo svg")).not.toBeNull();
+		expect(
+			trigger.querySelector(".senly-checkout__network-logo svg"),
+		).not.toBeNull();
 
 		await userEvent.click(trigger);
-		await userEvent.click(await screen.findByRole("option", { name: "M-Pesa" }));
+		await userEvent.click(
+			await screen.findByRole("option", { name: "M-Pesa" }),
+		);
 
 		expect(onNetworkChange).toHaveBeenCalledWith("mpesa");
 		expect(trigger.textContent).toBe("M-Pesa");
@@ -245,7 +274,9 @@ describe("Checkout behaviour", () => {
 		expect(toggle.getAttribute("aria-expanded")).toBe("true");
 
 		const input = screen.getByLabelText("Discount code");
-		const apply = screen.getByRole<HTMLButtonElement>("button", { name: "Apply" });
+		const apply = screen.getByRole<HTMLButtonElement>("button", {
+			name: "Apply",
+		});
 		expect(apply.disabled).toBe(true);
 		fill("Discount code", "  SAVE20 ");
 		await tick();
@@ -269,20 +300,50 @@ describe("Checkout behaviour", () => {
 			defaultDiscountCode: "SAVE20",
 			discountOpen: true,
 		});
-		const status = () => document.querySelector(".senly-checkout__discount [role=status]");
+		const status = () =>
+			document.querySelector(".senly-checkout__discount [role=status]");
 		expect(status()?.textContent).toBe("");
 
 		await rerender({ discount: { code: "SAVE20", amount: -200 } });
 		expect(status()?.textContent).toBe("Discount applied");
 		expect(onDiscountCodeChange).toHaveBeenLastCalledWith("");
-		expect(document.querySelector(".senly-checkout__chip-code")?.textContent).toBe("SAVE20");
+		expect(
+			document.querySelector(".senly-checkout__chip-code")?.textContent,
+		).toBe("SAVE20");
 
-		await fireEvent.click(screen.getByRole("button", { name: "Remove discount SAVE20" }));
+		await fireEvent.click(
+			screen.getByRole("button", { name: "Remove discount SAVE20" }),
+		);
 		expect(onRemoveDiscount).toHaveBeenCalledTimes(1);
 
 		await rerender({ discount: undefined });
 		expect(status()?.textContent).toBe("Discount removed");
-		expect(document.querySelector(".senly-checkout__chip-code")?.textContent).toBe("SAVE20");
+		expect(
+			document.querySelector(".senly-checkout__chip-code")?.textContent,
+		).toBe("SAVE20");
+	});
+
+	it("reports the field closing once when a code applies with focus in the field", async () => {
+		const onDiscountOpenChange = vi.fn();
+		const { rerender } = render(Checkout, {
+			...base,
+			onApplyDiscount: () => {},
+			onRemoveDiscount: () => {},
+			onDiscountOpenChange,
+			defaultDiscountCode: "SAVE10",
+		});
+		await fireEvent.click(
+			screen.getByRole("button", { name: "Add discount code" }),
+		);
+		document
+			.querySelector<HTMLInputElement>(".senly-checkout__input--discount")!
+			.focus();
+		await rerender({ discount: { code: "SAVE10", amount: -100 } });
+		await tick();
+		expect(document.activeElement).toBe(
+			screen.getByRole("button", { name: "Remove discount SAVE10" }),
+		);
+		expect(onDiscountOpenChange.mock.calls).toEqual([[true], [false]]);
 	});
 
 	it("keeps the last discount error while its row collapses", async () => {
@@ -296,13 +357,19 @@ describe("Checkout behaviour", () => {
 		expect(row()?.textContent).toBe("Expired");
 		await rerender({ discountError: undefined });
 		expect(row()?.textContent).toBe("Expired");
-		expect(row()?.closest(".senly-checkout__collapse")?.hasAttribute("data-open")).toBe(false);
+		expect(
+			row()?.closest(".senly-checkout__collapse")?.hasAttribute("data-open"),
+		).toBe(false);
 	});
 
 	it("shows the receipt after the pay animation and fades it out on reset", async () => {
 		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 		const onContinue = vi.fn();
-		const { rerender } = render(Checkout, { ...base, onContinue, status: "processing" });
+		const { rerender } = render(Checkout, {
+			...base,
+			onContinue,
+			status: "processing",
+		});
 		const form = document.querySelector("form")!;
 
 		await rerender({ status: "succeeded" });
@@ -314,7 +381,9 @@ describe("Checkout behaviour", () => {
 		expect(success.hasAttribute("inert")).toBe(false);
 		expect(form.hasAttribute("inert")).toBe(true);
 		expect(form.getAttribute("aria-hidden")).toBe("true");
-		expect(screen.getByRole("heading", { name: "Payment successful" })).toBeTruthy();
+		expect(
+			screen.getByRole("heading", { name: "Payment successful" }),
+		).toBeTruthy();
 		await fireEvent.click(screen.getByRole("button", { name: "Continue" }));
 		expect(onContinue).toHaveBeenCalledTimes(1);
 
@@ -341,22 +410,31 @@ describe("Checkout behaviour", () => {
 		await rerender({ status: "succeeded" });
 		vi.advanceTimersByTime(CHECKOUT_RECEIPT_DELAY_MS);
 		await tick();
-		const details = [...document.querySelectorAll(".senly-checkout__detail")].map(
-			(detail) => detail.textContent,
-		);
+		const details = [
+			...document.querySelectorAll(".senly-checkout__detail"),
+		].map((detail) => detail.textContent);
 		expect(details).toContain("Paid withM-Pesa");
 	});
 
 	it("collapses the failure row on retry and keeps its text", async () => {
 		const onRetry = vi.fn();
-		const { rerender } = render(Checkout, { ...base, status: "failed", error: "No funds", onRetry });
+		const { rerender } = render(Checkout, {
+			...base,
+			status: "failed",
+			error: "No funds",
+			onRetry,
+		});
 		await fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 		expect(onRetry).toHaveBeenCalledTimes(1);
-		expect(screen.getByRole("alert", { hidden: true }).textContent).not.toBe("");
+		expect(screen.getByRole("alert", { hidden: true }).textContent).not.toBe(
+			"",
+		);
 
 		await rerender({ status: "processing" });
 		const failed = document.querySelector(".senly-checkout__failed")!;
-		expect(failed.closest(".senly-checkout__collapse")?.hasAttribute("data-open")).toBe(false);
+		expect(
+			failed.closest(".senly-checkout__collapse")?.hasAttribute("data-open"),
+		).toBe(false);
 		expect(failed.textContent).toContain("No funds");
 	});
 });
@@ -369,10 +447,15 @@ describe("bindable props", () => {
 		await fireEvent.input(screen.getAllByLabelText("Email")[0]!, {
 			target: { value: "ada@example.com" },
 		});
-		await fireEvent.click(screen.getByRole("button", { name: "Add discount code" }));
-		await fireEvent.input(document.querySelector(".senly-prepaid-credits__input--boxed")!, {
-			target: { value: "0712" },
-		});
+		await fireEvent.click(
+			screen.getByRole("button", { name: "Add discount code" }),
+		);
+		await fireEvent.input(
+			document.querySelector(".senly-prepaid-credits__input--boxed")!,
+			{
+				target: { value: "0712" },
+			},
+		);
 		expect(bound.textContent).toBe("ada@example.com|true|0712");
 
 		await fireEvent.click(screen.getByRole("button", { name: "Set email" }));
@@ -387,8 +470,18 @@ describe("controlled and uncontrolled pairs", () => {
 		["email", "defaultEmail", "onEmailChange", "Email"],
 		["firstName", "defaultFirstName", "onFirstNameChange", "First name"],
 		["lastName", "defaultLastName", "onLastNameChange", "Last name"],
-		["phoneNumber", "defaultPhoneNumber", "onPhoneNumberChange", "Phone number"],
-		["discountCode", "defaultDiscountCode", "onDiscountCodeChange", "Discount code"],
+		[
+			"phoneNumber",
+			"defaultPhoneNumber",
+			"onPhoneNumberChange",
+			"Phone number",
+		],
+		[
+			"discountCode",
+			"defaultDiscountCode",
+			"onDiscountCodeChange",
+			"Discount code",
+		],
 	] as const;
 
 	for (const [prop, defaultProp, callback, label] of textFields) {
@@ -416,7 +509,12 @@ describe("controlled and uncontrolled pairs", () => {
 	it("follows a controlled payment method and network", async () => {
 		const onPaymentMethodChange = vi.fn();
 		const methods = [
-			{ id: "one", kind: "mobile-money", label: "One", networks: [{ id: "x", label: "X" }] },
+			{
+				id: "one",
+				kind: "mobile-money",
+				label: "One",
+				networks: [{ id: "x", label: "X" }],
+			},
 			{
 				id: "two",
 				kind: "mobile-money",
@@ -435,14 +533,18 @@ describe("controlled and uncontrolled pairs", () => {
 			onPaymentMethodChange,
 		});
 		expect(screen.getByLabelText<HTMLInputElement>("Two").checked).toBe(true);
-		expect(screen.getByRole("combobox", { name: "Network" }).textContent).toBe("Beta");
+		expect(screen.getByRole("combobox", { name: "Network" }).textContent).toBe(
+			"Beta",
+		);
 
 		await fireEvent.click(screen.getByLabelText("One"));
 		expect(onPaymentMethodChange).toHaveBeenCalledWith("one");
 
 		await rerender({ paymentMethod: "two", network: "a" });
 		expect(screen.getByLabelText<HTMLInputElement>("Two").checked).toBe(true);
-		expect(screen.getByRole("combobox", { name: "Network" }).textContent).toBe("Alpha");
+		expect(screen.getByRole("combobox", { name: "Network" }).textContent).toBe(
+			"Alpha",
+		);
 	});
 
 	it("follows a controlled discountOpen", async () => {
@@ -453,7 +555,10 @@ describe("controlled and uncontrolled pairs", () => {
 			discountOpen: true,
 			onDiscountOpenChange,
 		});
-		const toggle = screen.getByRole("button", { name: "Add discount code", hidden: true });
+		const toggle = screen.getByRole("button", {
+			name: "Add discount code",
+			hidden: true,
+		});
 		expect(toggle.getAttribute("aria-expanded")).toBe("true");
 		await rerender({ discountOpen: false });
 		expect(toggle.getAttribute("aria-expanded")).toBe("false");
