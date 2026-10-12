@@ -26,6 +26,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { expireOpenCheckoutSession } from "@/core/checkout/expire-session";
+import { runWithClock } from "@/core/context/clock";
 import {
 	claimIdempotencyRecord,
 	completeIdempotencyRecord,
@@ -41,6 +42,7 @@ import {
 	CheckoutSessionListRequestSchema,
 	checkoutSessionLineItemListRequestSchema,
 } from "@/core/schemas";
+import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
@@ -410,175 +412,185 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 					404,
 				);
 			}
+			return await runWithClock(
+				await resolveRowClock(
+					ctx.context.internalAdapter,
+					customer.test_clock_id,
+				),
+				async () => {
+					if (!line_items || line_items.length === 0) {
+						throw new ApiError(
+							"At least one line item is required",
+							"LINE_ITEMS_REQUIRED",
+							400,
+						);
+					}
 
-			if (!line_items || line_items.length === 0) {
-				throw new ApiError(
-					"At least one line item is required",
-					"LINE_ITEMS_REQUIRED",
-					400,
-				);
-			}
+					const productIds = new Set<string>();
+					for (const item of line_items) {
+						const price = await ctx.context.internalAdapter.findPriceById(
+							item.price_id,
+						);
 
-			const productIds = new Set<string>();
-			for (const item of line_items) {
-				const price = await ctx.context.internalAdapter.findPriceById(
-					item.price_id,
-				);
+						if (!price) {
+							throw new ApiError(
+								`Price '${item.price_id}' not found`,
+								"PRICE_NOT_FOUND",
+								404,
+							);
+						}
 
-				if (!price) {
-					throw new ApiError(
-						`Price '${item.price_id}' not found`,
-						"PRICE_NOT_FOUND",
-						404,
-					);
-				}
+						if (!price.active) {
+							throw new ApiError(
+								`Price '${item.price_id}' is not active`,
+								"PRICE_NOT_ACTIVE",
+								400,
+							);
+						}
+						productIds.add(price.product_id);
 
-				if (!price.active) {
-					throw new ApiError(
-						`Price '${item.price_id}' is not active`,
-						"PRICE_NOT_ACTIVE",
-						400,
-					);
-				}
-				productIds.add(price.product_id);
+						if (
+							mode === CheckoutSessionMode.PAYMENT &&
+							price.type !== "ONE_TIME"
+						) {
+							throw new ApiError(
+								`Price '${item.price_id}' is recurring but session mode is 'PAYMENT'. Use mode 'SUBSCRIPTION' for recurring prices.`,
+								"PRICE_TYPE_MISMATCH",
+								400,
+							);
+						}
 
-				if (mode === CheckoutSessionMode.PAYMENT && price.type !== "ONE_TIME") {
-					throw new ApiError(
-						`Price '${item.price_id}' is recurring but session mode is 'PAYMENT'. Use mode 'SUBSCRIPTION' for recurring prices.`,
-						"PRICE_TYPE_MISMATCH",
-						400,
-					);
-				}
+						if (
+							mode === CheckoutSessionMode.SUBSCRIPTION &&
+							!["RECURRING", "METERED"].includes(price.type)
+						) {
+							throw new ApiError(
+								`Price '${item.price_id}' has no recurring billing cadence. Use mode 'PAYMENT' for one-time prices.`,
+								"PRICE_TYPE_MISMATCH",
+								400,
+							);
+						}
+					}
 
-				if (
-					mode === CheckoutSessionMode.SUBSCRIPTION &&
-					!["RECURRING", "METERED"].includes(price.type)
-				) {
-					throw new ApiError(
-						`Price '${item.price_id}' has no recurring billing cadence. Use mode 'PAYMENT' for one-time prices.`,
-						"PRICE_TYPE_MISMATCH",
-						400,
-					);
-				}
-			}
+					if (payment_method_id) {
+						const paymentMethod =
+							await ctx.context.internalAdapter.findPaymentMethodById(
+								payment_method_id,
+							);
 
-			if (payment_method_id) {
-				const paymentMethod =
-					await ctx.context.internalAdapter.findPaymentMethodById(
-						payment_method_id,
-					);
+						if (!paymentMethod) {
+							throw new ApiError(
+								`Payment method '${payment_method_id}' not found`,
+								"PAYMENT_METHOD_NOT_FOUND",
+								404,
+							);
+						}
 
-				if (!paymentMethod) {
-					throw new ApiError(
-						`Payment method '${payment_method_id}' not found`,
-						"PAYMENT_METHOD_NOT_FOUND",
-						404,
-					);
-				}
+						if (paymentMethod.customer_id !== customer_id) {
+							throw new ApiError(
+								`Payment method '${payment_method_id}' does not belong to customer '${customer_id}'`,
+								"PAYMENT_METHOD_MISMATCH",
+								400,
+							);
+						}
+					}
 
-				if (paymentMethod.customer_id !== customer_id) {
-					throw new ApiError(
-						`Payment method '${payment_method_id}' does not belong to customer '${customer_id}'`,
-						"PAYMENT_METHOD_MISMATCH",
-						400,
-					);
-				}
-			}
+					const idempotency = await claimIdempotencyRecord(ctx.context, {
+						scope: idempotencyScope,
+						key: idempotencyKey,
+						requestHash,
+					});
 
-			const idempotency = await claimIdempotencyRecord(ctx.context, {
-				scope: idempotencyScope,
-				key: idempotencyKey,
-				requestHash,
-			});
-
-			if (idempotency.kind === "replay") {
-				return ctx.json(idempotency.response as Record<string, unknown>, {
-					status: idempotency.responseStatus ?? 201,
-				});
-			}
-
-			const { result: session, event } = await atomicStateChange(
-				ctx.context.adapter,
-				ctx.context.internalAdapter,
-				{
-					execute: async () => {
-						const purchaseBenefits =
-							mode === CheckoutSessionMode.PAYMENT
-								? await ctx.context.internalAdapter.findBenefitsForProducts([
-										...productIds,
-									])
-								: [];
-						return ctx.context.internalAdapter.createCheckoutSession({
-							mode,
-							customer_id,
-							customer_email: customer.email,
-							success_url,
-							cancel_url,
-							line_items,
-							payment_method_id,
-							metadata: {
-								...metadata,
-								_senly_benefit_ids: purchaseBenefits.map(
-									(benefit) => benefit.id,
-								),
-							},
-							checkout,
+					if (idempotency.kind === "replay") {
+						return ctx.json(idempotency.response as Record<string, unknown>, {
+							status: idempotency.responseStatus ?? 201,
 						});
-					},
+					}
 
-					event: (session) => ({
-						type: EventsEnum.CHECKOUT_SESSION_CREATED,
-						data: { checkout_session: session },
-						object_type: "checkout_session",
-						object_id: session.id,
-						api_version: ctx.context.version,
-						request_id: ctx.context.requestId,
-						idempotency_key: generateEventIdempotencyKey(
-							EventsEnum.CHECKOUT_SESSION_CREATED,
-							session.id,
-						),
-					}),
+					const { result: session, event } = await atomicStateChange(
+						ctx.context.adapter,
+						ctx.context.internalAdapter,
+						{
+							execute: async () => {
+								const purchaseBenefits =
+									mode === CheckoutSessionMode.PAYMENT
+										? await ctx.context.internalAdapter.findBenefitsForProducts(
+												[...productIds],
+											)
+										: [];
+								return ctx.context.internalAdapter.createCheckoutSession({
+									mode,
+									customer_id,
+									customer_email: customer.email,
+									success_url,
+									cancel_url,
+									line_items,
+									payment_method_id,
+									metadata: {
+										...metadata,
+										_senly_benefit_ids: purchaseBenefits.map(
+											(benefit) => benefit.id,
+										),
+									},
+									checkout,
+								});
+							},
 
-					afterEvent: async ({ result: session, event }) => {
-						await ctx.context.internalAdapter.createAuditLog({
-							action: AuditAction.CREATE,
-							actor_type: AuditActor.API,
-							object_type: "checkout_session",
-							object_id: session.id,
-							changes: { after: session },
-							api_version: event.api_version,
-							metadata: {
+							event: (session) => ({
+								type: EventsEnum.CHECKOUT_SESSION_CREATED,
+								data: { checkout_session: session },
+								object_type: "checkout_session",
+								object_id: session.id,
+								api_version: ctx.context.version,
 								request_id: ctx.context.requestId,
+								idempotency_key: generateEventIdempotencyKey(
+									EventsEnum.CHECKOUT_SESSION_CREATED,
+									session.id,
+								),
+							}),
+
+							afterEvent: async ({ result: session, event }) => {
+								await ctx.context.internalAdapter.createAuditLog({
+									action: AuditAction.CREATE,
+									actor_type: AuditActor.API,
+									object_type: "checkout_session",
+									object_id: session.id,
+									changes: { after: session },
+									api_version: event.api_version,
+									metadata: {
+										request_id: ctx.context.requestId,
+									},
+								});
+								// Same transaction, so a crash cannot leave a committed session behind a pending record.
+								await completeIdempotencyRecord(ctx.context, {
+									recordId: idempotency.recordId,
+									lockToken: idempotency.lockToken,
+									responseBody: session,
+									responseStatus: 201,
+								});
 							},
-						});
-						// Same transaction, so a crash cannot leave a committed session behind a pending record.
-						await completeIdempotencyRecord(ctx.context, {
-							recordId: idempotency.recordId,
-							lockToken: idempotency.lockToken,
-							responseBody: session,
-							responseStatus: 201,
-						});
-					},
+						},
+					);
+
+					await runPostCommitEffects(ctx, {
+						event,
+						scope: "checkout.session.create",
+						task: async () => {
+							emitEvent(ctx.context, {
+								type: "checkout_session.created",
+								data: buildEventData({
+									domain: "checkout_session",
+									action: "created",
+									resource: session,
+									apiEvent: getApiEventMeta(event),
+								}),
+							});
+						},
+					});
+
+					return ctx.json(session, { status: 201 });
 				},
 			);
-
-			await runPostCommitEffects(ctx, {
-				event,
-				scope: "checkout.session.create",
-				task: async () => {
-					emitEvent(ctx.context, {
-						type: "checkout_session.created",
-						data: buildEventData({
-							domain: "checkout_session",
-							action: "created",
-							resource: session,
-							apiEvent: getApiEventMeta(event),
-						}),
-					});
-				},
-			});
-
-			return ctx.json(session, { status: 201 });
 		},
 	);
 export const retrieveCheckoutSession = (rateLimiter: RateLimiters) =>
@@ -1105,22 +1117,29 @@ export const expireCheckoutSession = (rateLimiter: RateLimiters) =>
 					404,
 				);
 			}
+			return await runWithClock(
+				await resolveRowClock(
+					ctx.context.internalAdapter,
+					existing.test_clock_id,
+				),
+				async () => {
+					if (existing.status !== "OPEN") {
+						throw new ApiError(
+							`Checkout session '${id}' is already '${existing.status}' and cannot be expired`,
+							"SESSION_NOT_OPEN",
+							400,
+						);
+					}
 
-			if (existing.status !== "OPEN") {
-				throw new ApiError(
-					`Checkout session '${id}' is already '${existing.status}' and cannot be expired`,
-					"SESSION_NOT_OPEN",
-					400,
-				);
-			}
+					const session = await expireOpenCheckoutSession(
+						ctx.context,
+						id,
+						AuditActor.API,
+					);
 
-			const session = await expireOpenCheckoutSession(
-				ctx.context,
-				id,
-				AuditActor.API,
+					return ctx.json(session, { status: 200 });
+				},
 			);
-
-			return ctx.json(session, { status: 200 });
 		},
 	);
 export const listCheckoutSessionLineItems = (rateLimiter: RateLimiters) =>
