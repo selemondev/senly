@@ -373,4 +373,26 @@ describe("CustomerPortal behaviour", () => {
 		expect(toggle.getAttribute("aria-expanded")).toBe("false");
 		expect(body.hasAttribute("inert")).toBe(true);
 	});
+
+	it("drops the period after a text plan price, in the row and the checkout", () => {
+		const { container } = render(CustomerPortal, {
+			customer,
+			plans,
+			section: "plans",
+			checkoutPlanId: "scale",
+		});
+		const period = (row: Element | null | undefined) =>
+			row?.querySelector(".senly-customer-portal__muted")?.textContent?.trim();
+		const rows = [
+			...container.querySelectorAll(".senly-customer-portal__plan-row-price"),
+		];
+
+		expect(rows.map(period)).toEqual(["/ month", "/ month", undefined]);
+		expect(rows[2]!.textContent).toContain("Custom");
+		expect(
+			period(
+				container.querySelector(".senly-customer-portal__summary-row--plan dd"),
+			),
+		).toBeUndefined();
+	});
 });

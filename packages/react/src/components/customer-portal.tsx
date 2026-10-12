@@ -47,6 +47,7 @@ import {
 	portalSubscriptionStatus,
 	portalViewInvoiceLabel,
 	revealPortalNavItem,
+	showsPricePeriod,
 } from "@senly/billing-core";
 import { cn } from "@senly/ui";
 import { Badge } from "@senly/ui/badge";
@@ -858,11 +859,13 @@ function CustomerPortal({
 								<span className="senly-customer-portal__plan-row-amount">
 									{money(price.amount)}
 								</span>
-								<span className="senly-customer-portal__muted">
-									{price.interval === "yearly"
-										? labels.perYear
-										: labels.perMonth}
-								</span>
+								{showsPricePeriod(price.amount) ? (
+									<span className="senly-customer-portal__muted">
+										{price.interval === "yearly"
+											? labels.perYear
+											: labels.perMonth}
+									</span>
+								) : null}
 							</p>
 							<div className="senly-customer-portal__plan-row-action">
 								{current ? null : (
@@ -1246,11 +1249,13 @@ function CustomerPortal({
 									<span className="senly-customer-portal__summary-amount">
 										{money(drawerPrice.amount)}
 									</span>
-									<span className="senly-customer-portal__muted">
-										{drawerPrice.interval === "yearly"
-											? labels.perYear
-											: labels.perMonth}
-									</span>
+									{showsPricePeriod(drawerPrice.amount) ? (
+										<span className="senly-customer-portal__muted">
+											{drawerPrice.interval === "yearly"
+												? labels.perYear
+												: labels.perMonth}
+										</span>
+									) : null}
 								</dd>
 							</div>
 							<div className="senly-customer-portal__summary-row">
