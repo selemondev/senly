@@ -6,7 +6,7 @@ enums, real foreign keys, real `information_schema`.
 
 It runs two containers (`postgres:16-alpine`, `redis:7-alpine`) on deliberately
 non-default host ports, applies the generated Senly DDL
-(`packages/senly/tests/support/schema.pg.sql`, 49 tables), and seeds
+(`packages/senly/tests/support/schema.pg.sql`, 50 tables), and seeds
 deterministic fixture rows.
 
 ## Run it
@@ -68,7 +68,7 @@ away as above, then `up` and `seed` again to get the new DDL.
 the same rows every time (fixed clock, fixed PRNG seed, index-derived UUIDs),
 so explorer screenshots and tests stay stable. Every live customer has a
 subscription, an external ID, a saved M-Pesa line and at least one completed
-payment; every one of the 49 tables has rows (`src/seed-extra.ts` fills the
+payment; every table except `test_clocks` has rows (`src/seed-extra.ts` fills the
 agent, benefit, credit, receipt and audit tables). It prints a per-table
 summary; the core tables read:
 
