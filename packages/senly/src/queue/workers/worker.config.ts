@@ -18,6 +18,7 @@ import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { sweepExpiredCheckoutSessions } from "@/core/checkout/expire-session";
 import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { getWebhookCircuitBreaker } from "@/core/circuit-breaker/webhook-circuit-breaker";
+import { now, realClock } from "@/core/context/clock";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { sweepPulledTransactions } from "@/core/payments/pull-sweeper";
@@ -26,6 +27,7 @@ import {
 	selectStaleRefunds,
 } from "@/core/payments/status-sweeper";
 import type { DarajaClient } from "@/core/providers/daraja/types";
+import { runTestClockAdvance } from "@/core/test-clocks/advance";
 import type {
 	GenericEndpointContext,
 	InternalAdapter,
@@ -38,6 +40,7 @@ import type {
 	InvoiceJobData,
 	PaymentJobData,
 	SubscriptionJobData,
+	TestClockJobData,
 	WebhookDeliveryJobData,
 	WebhookJobData,
 	WorkerMechanicOpts,
@@ -93,6 +96,8 @@ export interface WorkerDependencies {
 	adapter: DBAdapter;
 	internalAdapter: InternalAdapter;
 	darajaClient: DarajaClient;
+	/** Picks the Daraja client for a row's test clock; defaults to `darajaClient` for every row. */
+	darajaClientFor?: (testClockId: string | null) => DarajaClient;
 	breakers: ProviderCircuitBreakers;
 	queues: InternalQueues;
 	apiVersion: ApiVersion;
@@ -106,6 +111,7 @@ export interface WorkerInstances {
 	invoice: Worker;
 	subscription: Worker;
 	email?: Worker;
+	testClock?: Worker;
 }
 const SCHEDULED_CHECK_BATCH_LIMIT = 100;
 
@@ -143,6 +149,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		webhookSecret,
 		emailAdapter,
 	} = deps;
+	const darajaClientFor = deps.darajaClientFor ?? (() => darajaClient);
 
 	const subscriptionWorker = new Worker<SubscriptionJobData>(
 		getQueueName("QUEUE_SUBSCRIPTION", prefix),
@@ -202,9 +209,8 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						apiVersion,
 					);
 				case "renewal_check": {
-					const due = await internalAdapter.findSubscriptionsDueForRenewal(
-						new Date(),
-					);
+					const due =
+						await internalAdapter.findSubscriptionsDueForRenewal(now());
 					const batch = due.slice(0, SCHEDULED_CHECK_BATCH_LIMIT);
 					for (const subscription of batch) {
 						await enqueueSubscriptionRenewal(queues, {
@@ -218,9 +224,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				}
 				case "trial_end_check": {
 					const expiring =
-						await internalAdapter.findSubscriptionsWithExpiringTrials(
-							new Date(),
-						);
+						await internalAdapter.findSubscriptionsWithExpiringTrials(now());
 					const batch = expiring.slice(0, SCHEDULED_CHECK_BATCH_LIMIT);
 					for (const subscription of batch) {
 						await enqueueSubscriptionTrialEnd(queues, {
@@ -284,9 +288,8 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						apiVersion,
 					);
 				case "auto_finalize_check": {
-					const due = await internalAdapter.findInvoicesDueForAutoFinalize(
-						new Date(),
-					);
+					const due =
+						await internalAdapter.findInvoicesDueForAutoFinalize(now());
 					const batch = due.slice(0, SCHEDULED_CHECK_BATCH_LIMIT);
 					for (const invoice of batch) {
 						await enqueueInvoiceFinalize(queues, { invoice_id: invoice.id });
@@ -330,13 +333,15 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					});
 
 				const pending = await internalAdapter.findPendingWebhookDeliveries(
-					new Date(),
+					realClock.now(),
 				);
 
 				await Promise.all(pending.map(reEnqueue));
 
 				// Reclaims rows a crashed worker left PROCESSING; updated_at bumps on every write, so live claims are excluded.
-				const staleBefore = new Date(Date.now() - STALE_PROCESSING_WEBHOOK_MS);
+				const staleBefore = new Date(
+					realClock.now().getTime() - STALE_PROCESSING_WEBHOOK_MS,
+				);
 				const stale =
 					await internalAdapter.findStaleProcessingWebhookDeliveries(
 						staleBefore,
@@ -413,7 +418,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				endpointId: addPrefix("webhook_endpoints", endpoint_id),
 			});
 
-			const start = Date.now();
+			const start = realClock.now().getTime();
 
 			try {
 				await validateWebhookDestinationUrl(url, {
@@ -430,7 +435,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					return res;
 				})) as Response;
 
-				const responseTime = Date.now() - start;
+				const responseTime = realClock.now().getTime() - start;
 				const responseBody = await response.text().catch(() => "");
 				const normalizedResponseBody =
 					responseBody === "" ? null : responseBody;
@@ -494,7 +499,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 
 				throw new Error(error);
 			} catch (err) {
-				const responseTime = Date.now() - start;
+				const responseTime = realClock.now().getTime() - start;
 				const errorMessage = err instanceof Error ? err.message : String(err);
 				const retryable =
 					!(err instanceof WebhookDeliveryError) || err.retryable;
@@ -574,7 +579,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				{
 					status: WebHookStatus.PENDING,
 					headers: {},
-					next_retry_at: Math.floor((Date.now() + delay) / 1000),
+					next_retry_at: Math.floor((realClock.now().getTime() + delay) / 1000),
 				},
 			);
 		} else {
@@ -608,7 +613,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						internalAdapter,
 						queues,
 						breakers,
-						darajaClient,
+						darajaClientFor,
 					);
 				case "callback":
 					return handlePaymentCallback(
@@ -626,6 +631,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						adapter,
 						apiVersion,
 						breakers,
+						darajaClientFor,
 					);
 				case "refund_result":
 					return handleRefundResult(
@@ -642,11 +648,13 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						internalAdapter,
 						queues,
 						breakers,
-						darajaClient,
+						darajaClientFor,
 					);
 				case "status_poll":
 					return handlePaymentStatusPoll(internalAdapter, queues, {
-						staleBefore: new Date(Date.now() - PAYMENT_STATUS_POLL_STALE_MS),
+						staleBefore: new Date(
+							realClock.now().getTime() - PAYMENT_STATUS_POLL_STALE_MS,
+						),
 						limit: SCHEDULED_CHECK_BATCH_LIMIT,
 						onError: (paymentIntentId, error) => {
 							createWorkerLog({
@@ -682,12 +690,12 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				case "checkout_session_expiry_sweep":
 					return sweepExpiredCheckoutSessions(
 						deps.context,
-						new Date(),
+						now(),
 						SCHEDULED_CHECK_BATCH_LIMIT,
 					);
 				case "refund_status_sweep": {
 					const staleBefore = new Date(
-						Date.now() - REFUND_STATUS_SWEEP_STALE_MS,
+						realClock.now().getTime() - REFUND_STATUS_SWEEP_STALE_MS,
 					);
 					const candidates = await internalAdapter.findStaleProcessingRefunds(
 						staleBefore,
@@ -699,9 +707,12 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							status: refund.status as RefundStatus,
 							updatedAtMs: refund.updated_at
 								? refund.updated_at * 1000
-								: Date.now(),
+								: realClock.now().getTime(),
 						})),
-						{ now: Date.now(), thresholdMs: REFUND_STATUS_SWEEP_STALE_MS },
+						{
+							now: realClock.now().getTime(),
+							thresholdMs: REFUND_STATUS_SWEEP_STALE_MS,
+						},
 					);
 					const staleIds = new Set(stale.map((r) => r.id));
 
@@ -731,7 +742,9 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 												"Refund has no reversal reference (OriginatorConversationID) to query",
 											);
 										}
-										await darajaClient.transactionStatusQuery({
+										await darajaClientFor(
+											refund.test_clock_id,
+										).transactionStatusQuery({
 											original_conversation_id: refund.provider_reference,
 										});
 									},
@@ -745,7 +758,9 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 												reconciliation: {
 													pending: true,
 													reason: "reversal_result_not_received",
-													last_reconcile_attempt_at_ms: Date.now(),
+													last_reconcile_attempt_at_ms: realClock
+														.now()
+														.getTime(),
 													status_query_initiated: statusQueried,
 												},
 											},
@@ -791,7 +806,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						48,
 						Math.max(1, Number(process.env.DARAJA_PULL_LOOKBACK_HOURS) || 2),
 					);
-					const endAt = new Date();
+					const endAt = realClock.now();
 					const startAt = new Date(
 						endAt.getTime() - lookbackHours * 60 * 60_000,
 					);
@@ -886,7 +901,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						last_error: {
 							code: providerError.error.code,
 							message: errorMessage,
-							timestamp: new Date().toISOString(),
+							timestamp: realClock.now().toISOString(),
 						},
 					},
 				),
@@ -928,12 +943,22 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				workerOpts(connection, "email"),
 			)
 		: undefined;
+	// Exists only when createQueues made the test clock queue, i.e. with `testClocks: true`.
+	const testClockWorker = queues.testClock
+		? new Worker<TestClockJobData>(
+				getQueueName("QUEUE_TEST_CLOCK", prefix),
+				async (job: Job<TestClockJobData>) =>
+					runTestClockAdvance(deps, job.data.data.test_clock_id),
+				workerOpts(connection, "testClock"),
+			)
+		: undefined;
 	for (const [name, worker] of Object.entries({
 		webhook: webhookWorker,
 		payment: paymentWorker,
 		invoice: invoiceWorker,
 		subscription: subscriptionWorker,
 		...(emailWorker ? { email: emailWorker } : {}),
+		...(testClockWorker ? { testClock: testClockWorker } : {}),
 	})) {
 		worker.on("failed", (job, err) => {
 			const log = createWorkerLog({
@@ -977,6 +1002,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		invoice: invoiceWorker,
 		subscription: subscriptionWorker,
 		...(emailWorker ? { email: emailWorker } : {}),
+		...(testClockWorker ? { testClock: testClockWorker } : {}),
 	};
 };
 
@@ -989,6 +1015,7 @@ export const shutdownWorkers = async (
 		workers.invoice,
 		workers.subscription,
 		...(workers.email ? [workers.email] : []),
+		...(workers.testClock ? [workers.testClock] : []),
 	];
 
 	await Promise.allSettled(all.map((w) => w.close()));

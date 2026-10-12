@@ -109,6 +109,7 @@ export const init = async <Options extends SenlyOptions>(
 	const internalQueues = createQueues({
 		connection: queueConnection,
 		prefix: "senly",
+		testClocks: options.testClocks === true,
 	});
 	ctx.internalQueues = internalQueues;
 	ctx.queueConnection = queueConnection;

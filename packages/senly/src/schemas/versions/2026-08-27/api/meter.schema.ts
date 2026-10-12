@@ -100,7 +100,9 @@ export const usageEventCreateSchema = z.object({
 	event_name: z.string().min(1).max(255),
 	properties: PropertiesSchema.default({}),
 	idempotency_key: z.string().min(1).max(255),
-	timestamp: z.coerce.date().default(() => new Date()),
+	// No default here: zod parses before the route knows the customer, so the route fills a missing
+	// timestamp from the customer's clock.
+	timestamp: z.coerce.date().optional(),
 });
 
 export const usageEventRetrieveSchema = z.object({ id: UsageEventIdSchema });
@@ -161,7 +163,8 @@ export type MeterUpdate = z.infer<typeof meterUpdateSchema>;
 export type MeterList = z.infer<typeof meterListSchema>;
 export type MeterResponse = z.infer<typeof meterResponseSchema>;
 export type MeterListResponse = z.infer<typeof meterListResponseSchema>;
-export type UsageEventCreate = z.infer<typeof usageEventCreateSchema>;
+export type UsageEventCreateRequest = z.infer<typeof usageEventCreateSchema>;
+export type UsageEventCreate = UsageEventCreateRequest & { timestamp: Date };
 export type UsageEventList = z.infer<typeof usageEventListSchema>;
 export type UsageEventResponse = z.infer<typeof usageEventResponseSchema>;
 export type UsageEventListResponse = z.infer<

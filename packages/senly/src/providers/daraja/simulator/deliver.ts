@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { stripPrefix } from "@/core/db/utils";
 import type { PaymentContext } from "@/core/types/context";
 
 import type {
@@ -29,8 +30,17 @@ export type SimulatorCallbackBody =
 	| TransactionStatusResultBody
 	| C2BCallbackBody;
 
-/** Callbacks still in flight; the test clock advance waits for them before moving on. */
-export const pendingDeliveries = new Set<Promise<void>>();
+// Keyed by bare test clock id, so one clock's advance never waits on another clock's callbacks.
+const pendingByClock = new Map<string, Set<Promise<void>>>();
+
+const pendingFor = (testClockId?: string): Promise<void>[] =>
+	testClockId === undefined
+		? [...pendingByClock.values()].flatMap((pending) => [...pending])
+		: [...(pendingByClock.get(stripPrefix(testClockId)) ?? [])];
+
+/** Callbacks still in flight for one clock, or for every clock when no id is given. */
+export const pendingDeliveryCount = (testClockId?: string): number =>
+	pendingFor(testClockId).length;
 
 const READY_POLL_INTERVAL_MS = 25;
 const READY_POLL_LIMIT_MS = 10_000;
@@ -40,6 +50,7 @@ const READY_POLL_LIMIT_MS = 10_000;
  * delivery waits for `ready` (bounded; then delivers anyway, as Safaricom would).
  */
 export const scheduleDelivery = (input: {
+	testClockId: string;
 	deliver: SimulatorDeliver;
 	url: string;
 	body: SimulatorCallbackBody;
@@ -56,18 +67,28 @@ export const scheduleDelivery = (input: {
 		await postToSenly(input.deliver, input.url, input.body);
 	};
 	const delivery = run();
-	pendingDeliveries.add(delivery);
+	const clockKey = stripPrefix(input.testClockId);
+	const pending = pendingByClock.get(clockKey) ?? new Set<Promise<void>>();
+	pendingByClock.set(clockKey, pending);
+	pending.add(delivery);
+	const settle = () => {
+		pending.delete(delivery);
+		if (pending.size === 0 && pendingByClock.get(clockKey) === pending) {
+			pendingByClock.delete(clockKey);
+		}
+	};
 	// Failures surface through `drainDeliveries`; this only keeps them from being unhandled.
-	void delivery.then(
-		() => pendingDeliveries.delete(delivery),
-		() => pendingDeliveries.delete(delivery),
-	);
+	void delivery.then(settle, settle);
 };
 
-/** Resolves once no callback is in flight; rejects with the first failed delivery. */
-export const drainDeliveries = async (): Promise<void> => {
-	while (pendingDeliveries.size > 0) {
-		const results = await Promise.allSettled(pendingDeliveries);
+/** Resolves once no callback is in flight for the clock (or any clock); rejects with the first failure. */
+export const drainDeliveries = async (testClockId?: string): Promise<void> => {
+	for (
+		let pending = pendingFor(testClockId);
+		pending.length > 0;
+		pending = pendingFor(testClockId)
+	) {
+		const results = await Promise.allSettled(pending);
 		const failed = results.find(
 			(result): result is PromiseRejectedResult => result.status === "rejected",
 		);

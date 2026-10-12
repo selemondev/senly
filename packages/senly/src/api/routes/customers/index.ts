@@ -1,4 +1,10 @@
-import { ApiError } from "@senly/errors";
+import {
+	ApiError,
+	TestClockCustomerImmutableError,
+	TestClockCustomerLimitError,
+	TestClockNotFoundError,
+	TestClocksDisabledError,
+} from "@senly/errors";
 import {
 	AuditAction,
 	AuditActor,
@@ -32,6 +38,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { realClock } from "@/core/context/clock";
 import {
 	isUniqueConstraintViolation,
 	violatesConstraint,
@@ -53,6 +60,23 @@ import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
+
+const TEST_CLOCK_CUSTOMER_LIMIT = 100;
+
+// The count runs outside the insert's transaction, so two racing creates can land one customer over.
+const assertTestClockAcceptsCustomer = async (
+	context: PaymentContext,
+	testClockId: string,
+) => {
+	if (!context.options.testClocks) throw new TestClocksDisabledError();
+	const clock = await context.internalAdapter.findTestClockById(testClockId);
+	if (!clock) throw new TestClockNotFoundError(testClockId);
+	const customers =
+		await context.internalAdapter.countTestClockCustomers(testClockId);
+	if (customers >= TEST_CLOCK_CUSTOMER_LIMIT) {
+		throw new TestClockCustomerLimitError(testClockId);
+	}
+};
 
 const customerResponseSchema: BetterCallOpenAPISchema = {
 	type: "object",
@@ -88,6 +112,11 @@ const customerResponseSchema: BetterCallOpenAPISchema = {
 		default_payment_method: {
 			type: "string",
 			nullable: true,
+		},
+		test_clock_id: {
+			type: "string",
+			nullable: true,
+			description: "The test clock the customer is on, or null for real time",
 		},
 		deleted: {
 			type: "boolean",
@@ -206,6 +235,7 @@ const customerExample = {
 	phone_number: "+254712345678",
 	external_id: "crm_8842",
 	default_payment_method: null,
+	test_clock_id: null,
 	deleted: false,
 	deleted_at: null,
 	metadata: {
@@ -276,6 +306,11 @@ export const createCustomer = (rateLimiter: RateLimiters) =>
 												type: "string",
 											},
 											description: "Arbitrary key-value pairs",
+										},
+										test_clock_id: {
+											type: "string",
+											description:
+												"Test clock to put the customer on; it can't change later",
 										},
 									},
 									required: ["email", "first_name"],
@@ -355,7 +390,7 @@ export const createCustomer = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const {
 				id,
 				email,
@@ -364,9 +399,13 @@ export const createCustomer = (rateLimiter: RateLimiters) =>
 				phone_number,
 				external_id,
 				metadata,
+				test_clock_id,
 			} = ctx.body;
 
 			try {
+				if (test_clock_id !== undefined) {
+					await assertTestClockAcceptsCustomer(ctx.context, test_clock_id);
+				}
 				const { result, event } = await atomicStateChange<CustomerResponse>(
 					ctx.context.adapter,
 					ctx.context.internalAdapter,
@@ -380,6 +419,7 @@ export const createCustomer = (rateLimiter: RateLimiters) =>
 								phone_number,
 								external_id,
 								metadata,
+								test_clock_id,
 							});
 						},
 						event: (customer) => ({
@@ -543,7 +583,7 @@ export const retrieveCustomer = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 
 			try {
@@ -741,7 +781,7 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 			const {
 				email,
@@ -762,6 +802,13 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 						"CUSTOMER_NOT_FOUND",
 						404,
 					);
+				}
+
+				if (ctx.body.test_clock_id !== undefined) {
+					throw new TestClockCustomerImmutableError({
+						customerId: existing.id,
+						testClockId: existing.test_clock_id,
+					});
 				}
 
 				const previous_attributes: Record<string, unknown> = {};
@@ -1004,7 +1051,7 @@ export const deleteCustomer = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 
 			try {
@@ -1266,7 +1313,7 @@ export const listCustomers = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const {
 				limit,
 				starting_after,
