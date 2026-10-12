@@ -88,8 +88,12 @@ const dirty = computed(
 		serializeUsageAlerts(current.value) !==
 		serializeUsageAlerts(baseline.value),
 );
+// With no meter to alert on, the channel choice and its warning are noise.
+const showChannels = computed(
+	() => props.channels.length > 0 && limited.value.length > 0,
+);
 const missingChannel = computed(
-	() => props.channels.length > 0 && current.value.channels.length === 0,
+	() => showChannels.value && current.value.channels.length === 0,
 );
 const canSave = computed(
 	() =>
@@ -171,7 +175,7 @@ function cancel() {
 					{{ copy.description }}
 				</p>
 			</div>
-			<div v-if="channels.length > 0" class="senly-usage-alerts__channels">
+			<div v-if="showChannels" class="senly-usage-alerts__channels">
 				<span :id="channelsId" class="senly-usage-alerts__channels-label">{{
 					copy.channels
 				}}</span>
