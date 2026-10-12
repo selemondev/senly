@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { after, before, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
 
 import {
+	generateTriggers,
 	MUTATION_GUARD_MESSAGE_PREFIX,
 	MUTATION_GUARD_SQLSTATE,
 } from "@senly/schema/engine";
+import { afterAll, beforeAll, describe, it } from "vitest";
 
+import { senlySchema } from "@/core/db/schema";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -17,17 +16,6 @@ import {
 } from "@/test-support/pg-harness";
 
 const skip = integrationUnavailableReason();
-
-const here = dirname(fileURLToPath(import.meta.url));
-const TRIGGERS_SQL_PATH = join(
-	here,
-	"..",
-	"..",
-	"generated",
-	"sql",
-	"pg",
-	"triggers.sql",
-);
 
 const assertGuardRejects = async (
 	kit: TestDatabase,
@@ -57,141 +45,139 @@ const assertGuardRejects = async (
 	}
 };
 
-describe(
-	"mutation-guard triggers (real Postgres)",
-	{
-		skip: skip ?? false,
-	},
-	() => {
-		let kit: TestDatabase;
+const describePostgres = skip ? describe.skip : describe;
 
-		before(async () => {
-			kit = await createTestDatabase();
-			// Apply the generated trigger layer on top of the harness schema — the
-			// same artifact migrate.ts reconciles in production.
-			const triggersSql = readFileSync(TRIGGERS_SQL_PATH, "utf8");
-			await kit.pool.query(triggersSql);
-		});
+describePostgres("mutation-guard triggers (real Postgres)", () => {
+	let kit: TestDatabase;
 
-		after(async () => {
-			await kit?.teardown();
-		});
+	beforeAll(async () => {
+		kit = await createTestDatabase();
+		// Guards come from the schema the server runs, rendered by the same generator the migration planner uses.
+		await kit.pool.query(
+			generateTriggers({ dialect: "postgres", schema: senlySchema }).sql.join(
+				"\n",
+			),
+		);
+	}, 120_000);
 
-		it("rejects UPDATE and DELETE on ledger_entries (immutable)", async () => {
-			const id = randomUUID();
-			await kit.pool.query(
-				`insert into "ledger_entries"
+	afterAll(async () => {
+		await kit?.teardown();
+	}, 30_000);
+
+	it("rejects UPDATE and DELETE on ledger_entries (immutable)", async () => {
+		const id = randomUUID();
+		await kit.pool.query(
+			`insert into "ledger_entries"
            ("id","entry_group_id","account","direction","amount","source_type","source_id")
          values ($1,$2,'REVENUE','CREDIT',100,'test','src-1')`,
-				[id, randomUUID()],
-			);
+			[id, randomUUID()],
+		);
 
-			await assertGuardRejects(
-				kit,
-				() =>
-					kit.pool.query(
-						`update "ledger_entries" set "amount" = 200 where "id" = $1`,
-						[id],
-					),
-				{ table: "ledger_entries", op: "UPDATE", guard: "immutable" },
-			);
+		await assertGuardRejects(
+			kit,
+			() =>
+				kit.pool.query(
+					`update "ledger_entries" set "amount" = 200 where "id" = $1`,
+					[id],
+				),
+			{ table: "ledger_entries", op: "UPDATE", guard: "immutable" },
+		);
 
-			await assertGuardRejects(
-				kit,
-				() =>
-					kit.pool.query(`delete from "ledger_entries" where "id" = $1`, [id]),
-				{ table: "ledger_entries", op: "DELETE", guard: "immutable" },
-			);
+		await assertGuardRejects(
+			kit,
+			() =>
+				kit.pool.query(`delete from "ledger_entries" where "id" = $1`, [id]),
+			{ table: "ledger_entries", op: "DELETE", guard: "immutable" },
+		);
 
-			const { rows } = await kit.pool.query(
-				`select "amount" from "ledger_entries" where "id" = $1`,
-				[id],
-			);
-			assert.equal(rows.length, 1);
-			assert.equal(rows[0].amount, 100);
-		});
+		const { rows } = await kit.pool.query(
+			`select "amount" from "ledger_entries" where "id" = $1`,
+			[id],
+		);
+		assert.equal(rows.length, 1);
+		assert.equal(rows[0].amount, 100);
+	});
 
-		it("rejects DELETE but allows a delivery-counter UPDATE on events (undeletable)", async () => {
-			const id = randomUUID();
-			await kit.pool.query(
-				`insert into "events"
+	it("rejects DELETE but allows a delivery-counter UPDATE on events (undeletable)", async () => {
+		const id = randomUUID();
+		await kit.pool.query(
+			`insert into "events"
            ("id","type","data","api_version","idempotency_key")
          values ($1,'payment_intent.succeeded','{}'::jsonb,'2026-08-27',$2)`,
-				[id, `idem-${id}`],
-			);
+			[id, `idem-${id}`],
+		);
 
-			await assertGuardRejects(
-				kit,
-				() => kit.pool.query(`delete from "events" where "id" = $1`, [id]),
-				{ table: "events", op: "DELETE", guard: "undeletable" },
-			);
+		await assertGuardRejects(
+			kit,
+			() => kit.pool.query(`delete from "events" where "id" = $1`, [id]),
+			{ table: "events", op: "DELETE", guard: "undeletable" },
+		);
 
-			// A live bookkeeping UPDATE must SUCCEED (undeletable ≠ immutable).
-			await kit.pool.query(
-				`update "events"
+		// A live bookkeeping UPDATE must SUCCEED (undeletable ≠ immutable).
+		await kit.pool.query(
+			`update "events"
            set "delivery_count" = "delivery_count" + 1,
                "successful_deliveries" = "successful_deliveries" + 1
          where "id" = $1`,
-				[id],
-			);
-			const { rows } = await kit.pool.query(
-				`select "delivery_count" from "events" where "id" = $1`,
-				[id],
-			);
-			assert.equal(rows[0].delivery_count, 1);
-		});
+			[id],
+		);
+		const { rows } = await kit.pool.query(
+			`select "delivery_count" from "events" where "id" = $1`,
+			[id],
+		);
+		assert.equal(rows[0].delivery_count, 1);
+	});
 
-		it("freezes a terminal payment_intent but allows a non-terminal update", async () => {
-			const customerId = randomUUID();
-			await kit.pool.query(
-				`insert into "customers" ("id","first_name","email","updated_at")
+	it("freezes a terminal payment_intent but allows a non-terminal update", async () => {
+		const customerId = randomUUID();
+		await kit.pool.query(
+			`insert into "customers" ("id","first_name","email","updated_at")
          values ($1,'Test','test@example.com', now())`,
-				[customerId],
-			);
+			[customerId],
+		);
 
-			const terminalId = randomUUID();
-			await kit.pool.query(
-				`insert into "payment_intents"
+		const terminalId = randomUUID();
+		await kit.pool.query(
+			`insert into "payment_intents"
            ("id","customer_id","amount","phone_number","status","completed_at")
          values ($1,$2,500,'254700000000','SUCCEEDED', now())`,
-				[terminalId, customerId],
-			);
+			[terminalId, customerId],
+		);
 
-			await assertGuardRejects(
-				kit,
-				() =>
-					kit.pool.query(
-						`update "payment_intents" set "description" = 'tamper' where "id" = $1`,
-						[terminalId],
-					),
-				{ table: "payment_intents", op: "UPDATE", guard: "freeze" },
-			);
+		await assertGuardRejects(
+			kit,
+			() =>
+				kit.pool.query(
+					`update "payment_intents" set "description" = 'tamper' where "id" = $1`,
+					[terminalId],
+				),
+			{ table: "payment_intents", op: "UPDATE", guard: "freeze" },
+		);
 
-			await assertGuardRejects(
-				kit,
-				() =>
-					kit.pool.query(`delete from "payment_intents" where "id" = $1`, [
-						terminalId,
-					]),
-				{ table: "payment_intents", op: "DELETE", guard: "freeze" },
-			);
+		await assertGuardRejects(
+			kit,
+			() =>
+				kit.pool.query(`delete from "payment_intents" where "id" = $1`, [
+					terminalId,
+				]),
+			{ table: "payment_intents", op: "DELETE", guard: "freeze" },
+		);
 
-			const processingId = randomUUID();
-			await kit.pool.query(
-				`insert into "payment_intents"
+		const processingId = randomUUID();
+		await kit.pool.query(
+			`insert into "payment_intents"
            ("id","customer_id","amount","phone_number","status")
          values ($1,$2,500,'254700000000','PROCESSING')`,
-				[processingId, customerId],
-			);
-			await kit.pool.query(
-				`update "payment_intents" set "description" = 'legit' where "id" = $1`,
-				[processingId],
-			);
-			const { rows } = await kit.pool.query(
-				`select "description" from "payment_intents" where "id" = $1`,
-				[processingId],
-			);
-			assert.equal(rows[0].description, "legit");
-		});
-	},
-);
+			[processingId, customerId],
+		);
+		await kit.pool.query(
+			`update "payment_intents" set "description" = 'legit' where "id" = $1`,
+			[processingId],
+		);
+		const { rows } = await kit.pool.query(
+			`select "description" from "payment_intents" where "id" = $1`,
+			[processingId],
+		);
+		assert.equal(rows[0].description, "legit");
+	});
+});

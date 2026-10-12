@@ -1,5 +1,11 @@
-import assert from "node:assert/strict";
-import { after, before, beforeEach, describe, it } from "node:test";
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	test,
+} from "vitest";
 
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
@@ -12,29 +18,26 @@ import {
 
 const skip = integrationUnavailableReason();
 
-describe(
+describe.skipIf(skip !== null)(
 	"ledger conservation reconciliation (real Postgres)",
-	{
-		skip: skip ?? false,
-	},
 	() => {
 		let kit: TestDatabase;
 
-		before(async () => {
+		beforeAll(async () => {
 			kit = await createTestDatabase();
-		});
-		after(async () => {
+		}, 120_000);
+		afterAll(async () => {
 			await kit?.teardown();
 		});
 		beforeEach(async () => {
 			await kit.reset();
 		});
 
-		it("reports no violations on an empty ledger", async () => {
-			assert.deepEqual(await checkLedgerConservation(kit.adapter), []);
+		test("reports no violations on an empty ledger", async () => {
+			expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
 		});
 
-		it("reads back exactly what the writer posted, balanced", async () => {
+		test("reads back exactly what the writer posted, balanced", async () => {
 			await postLedgerGroup(
 				kit.adapter,
 				paymentCapturedPosting({ amount: 1500, sourceId: "pi_a" }),
@@ -51,20 +54,18 @@ describe(
 			const { rows: legs } = await kit.pool.query<{ amount: number }>(
 				"select amount from ledger_entries",
 			);
-			assert.equal(legs.length, 6, "three balanced groups => six legs");
-			assert.ok(
+			expect(legs.length, "three balanced groups => six legs").toBe(6);
+			expect(
 				legs.every((leg) => Number.isInteger(leg.amount) && leg.amount > 0),
-			);
+			).toBe(true);
 
 			const violations = await checkLedgerConservation(kit.adapter);
-			assert.deepEqual(
-				violations,
+			expect(violations, "a writer-built ledger must reconcile clean").toEqual(
 				[],
-				"a writer-built ledger must reconcile clean",
 			);
 		});
 
-		it("CATCHES an unbalanced group injected past the writer's guard", async () => {
+		test("CATCHES an unbalanced group injected past the writer's guard", async () => {
 			await postLedgerGroup(
 				kit.adapter,
 				paymentCapturedPosting({ amount: 1500, sourceId: "pi_ok" }),
@@ -86,40 +87,40 @@ describe(
 				(v) =>
 					v.invariant === "I1_CONSERVATION" && v.detail.includes("balance"),
 			);
-			assert.ok(
+			expect(
 				balanceViolation,
 				"the aggregate check must flag the injected imbalance",
-			);
-			assert.equal(
-				(balanceViolation.evidence as { entryGroupId: string }).entryGroupId,
-				badGroup,
+			).toBeDefined();
+			expect(
+				(balanceViolation?.evidence as { entryGroupId?: string } | undefined)
+					?.entryGroupId,
 				"the violation must name the tampered group",
-			);
+			).toBe(badGroup);
 
-			assert.ok(
+			expect(
 				violations.every(
 					(v) =>
 						(v.evidence as { entryGroupId?: string }).entryGroupId === badGroup,
 				),
 				"only the tampered group is flagged",
-			);
+			).toBe(true);
 		});
 
-		it("CATCHES a lone (single-leg) group injected past the writer", async () => {
+		test("CATCHES a lone (single-leg) group injected past the writer", async () => {
 			await kit.pool.query(
 				`insert into ledger_entries
          (id, entry_group_id, account, direction, amount, currency, source_type, source_id)
        values (gen_random_uuid(), '00000000-0000-4000-8000-000000000002', 'REVENUE', 'DEBIT', 700, 'KES', 'manual', 'lone')`,
 			);
 			const violations = await checkLedgerConservation(kit.adapter);
-			assert.ok(
+			expect(
 				violations.some((v) => v.detail.includes("fewer than two legs")),
 				"a single-leg group is an orphaned leg — must be flagged",
-			);
-			assert.ok(
+			).toBe(true);
+			expect(
 				violations.some((v) => v.detail.includes("balance")),
 				"a lone debit also fails the balance check",
-			);
+			).toBe(true);
 		});
 	},
 );

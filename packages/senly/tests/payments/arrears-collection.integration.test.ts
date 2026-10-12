@@ -1,7 +1,6 @@
 // Raw DB timestamps are Dates, but InvoiceResponse.due_date is unix seconds.
 
 import assert from "node:assert/strict";
-import { after, before, beforeEach, describe, it } from "node:test";
 
 import {
 	CollectionMethod,
@@ -10,6 +9,7 @@ import {
 	PaymentIntentStatus,
 	PaymentProviders,
 } from "@senly/shared";
+import { afterAll, beforeAll, beforeEach, describe, it } from "vitest";
 
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { handleInvoiceDunningSweep } from "@/core/queue/workers/worker";
@@ -31,18 +31,15 @@ const NON_TERMINAL_PI_STATUSES = [
 	PaymentIntentStatus.REQUIRES_ACTION,
 ];
 
-describe(
+describe.skipIf(skip !== null)(
 	"arrears email-link collection (real Postgres)",
-	{
-		skip: skip ?? false,
-	},
 	() => {
 		let kit: TestDatabase;
 
-		before(async () => {
+		beforeAll(async () => {
 			kit = await createTestDatabase();
-		});
-		after(async () => {
+		}, 120_000);
+		afterAll(async () => {
 			await kit?.teardown();
 		});
 		beforeEach(async () => {
