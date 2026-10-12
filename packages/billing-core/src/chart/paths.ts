@@ -1,62 +1,90 @@
 import type { ChartPoint } from "./types";
 
-/** Recharts rounds SVG path numbers to four decimals; so do we, to keep paths short and stable. */
+/** Recharts rounds Rectangle path numbers to four decimals; curves are left unrounded, as d3 emits them. */
 export function round(value: number): number {
 	const rounded = Math.round(value * 10_000) / 10_000;
 	return Object.is(rounded, -0) ? 0 : rounded;
 }
 
-// Monotone cubic interpolation in x (Steffen 1990), as d3's curveMonotoneX,
-// which is what recharts' `type="monotone"` draws.
-function tangent(prev: ChartPoint, point: ChartPoint, next: ChartPoint) {
-	const h0 = point.x - prev.x;
-	const h1 = next.x - point.x;
-	const s0 = (point.y - prev.y) / (h0 || (h1 < 0 ? -0 : 0));
-	const s1 = (next.y - point.y) / (h1 || (h0 < 0 ? -0 : 0));
-	const p = (s0 * h1 + s1 * h0) / (h0 + h1);
-	const sign = (v: number) => (v < 0 ? -1 : 1);
-	return (
-		(sign(s0) + sign(s1)) *
-			Math.min(Math.abs(s0), Math.abs(s1), 0.5 * Math.abs(p)) || 0
-	);
-}
+// A port of d3-shape's curveMonotoneX (Steffen 1990) writing to an unrounded
+// d3-path, as vendored by recharts 3.10.1 (victory-vendor), so area and line
+// paths match the React chart byte for byte. Coincident points, NaN state and
+// the `-0` divisions are d3's.
+class MonotoneX {
+	path = "";
+	private line = Number.NaN;
+	private step = 0;
+	private x0 = Number.NaN;
+	private y0 = Number.NaN;
+	private x1 = Number.NaN;
+	private y1 = Number.NaN;
+	private t0 = Number.NaN;
 
-function endTangent(from: ChartPoint, to: ChartPoint, neighbour: number) {
-	const h = to.x - from.x;
-	return h ? ((3 * (to.y - from.y)) / h - neighbour) / 2 : neighbour;
-}
+	areaStart() {
+		this.line = 0;
+	}
 
-/** Path commands after the initial move, for points with increasing x. */
-function monotoneSegments(points: readonly ChartPoint[]): string {
-	const unique: ChartPoint[] = [];
-	for (const point of points) {
-		const prev = unique.at(-1);
-		if (!prev || prev.x !== point.x || prev.y !== point.y) unique.push(point);
+	areaEnd() {
+		this.line = Number.NaN;
 	}
-	const last = unique.length - 1;
-	const second = unique[1];
-	if (!second) return "";
-	if (last === 1) return `L${round(second.x)},${round(second.y)}`;
-	const slopes = unique.map((point, i) => {
-		const prev = unique[i - 1];
-		const next = unique[i + 1];
-		return prev && next ? tangent(prev, point, next) : 0;
-	});
-	let path = "";
-	for (let i = 1; i <= last; i++) {
-		const from = unique[i - 1];
-		const to = unique[i];
-		if (!from || !to) continue;
-		const t0 =
-			i === 1 ? endTangent(from, to, slopes[1] ?? 0) : (slopes[i - 1] ?? 0);
-		const t1 =
-			i === last
-				? endTangent(from, to, slopes[last - 1] ?? 0)
-				: (slopes[i] ?? 0);
-		const dx = (to.x - from.x) / 3;
-		path += `C${round(from.x + dx)},${round(from.y + dx * t0)},${round(to.x - dx)},${round(to.y - dx * t1)},${round(to.x)},${round(to.y)}`;
+
+	lineStart() {
+		this.x0 = this.x1 = this.y0 = this.y1 = this.t0 = Number.NaN;
+		this.step = 0;
 	}
-	return path;
+
+	lineEnd() {
+		if (this.step === 2) this.path += `L${this.x1},${this.y1}`;
+		else if (this.step === 3) this.curve(this.t0, this.slope2(this.t0));
+		if (this.line || (this.line !== 0 && this.step === 1)) this.path += "Z";
+		this.line = 1 - this.line;
+	}
+
+	point(x: number, y: number) {
+		let t1 = Number.NaN;
+		if (x === this.x1 && y === this.y1) return;
+		if (this.step === 0) {
+			this.step = 1;
+			this.path += `${this.line ? "L" : "M"}${x},${y}`;
+		} else if (this.step === 1) {
+			this.step = 2;
+		} else if (this.step === 2) {
+			this.step = 3;
+			t1 = this.slope3(x, y);
+			this.curve(this.slope2(t1), t1);
+		} else {
+			t1 = this.slope3(x, y);
+			this.curve(this.t0, t1);
+		}
+		this.x0 = this.x1;
+		this.x1 = x;
+		this.y0 = this.y1;
+		this.y1 = y;
+		this.t0 = t1;
+	}
+
+	private slope3(x2: number, y2: number) {
+		const h0 = this.x1 - this.x0;
+		const h1 = x2 - this.x1;
+		const s0 = (this.y1 - this.y0) / (h0 || (h1 < 0 ? -0 : 0));
+		const s1 = (y2 - this.y1) / (h1 || (h0 < 0 ? -0 : 0));
+		const p = (s0 * h1 + s1 * h0) / (h0 + h1);
+		const sign = (v: number) => (v < 0 ? -1 : 1);
+		return (
+			(sign(s0) + sign(s1)) *
+				Math.min(Math.abs(s0), Math.abs(s1), 0.5 * Math.abs(p)) || 0
+		);
+	}
+
+	private slope2(t: number) {
+		const h = this.x1 - this.x0;
+		return h ? ((3 * (this.y1 - this.y0)) / h - t) / 2 : t;
+	}
+
+	private curve(t0: number, t1: number) {
+		const dx = (this.x1 - this.x0) / 3;
+		this.path += `C${this.x0 + dx},${this.y0 + dx * t0},${this.x1 - dx},${this.y1 - dx * t1},${this.x1},${this.y1}`;
+	}
 }
 
 /**
@@ -64,22 +92,30 @@ function monotoneSegments(points: readonly ChartPoint[]): string {
  * (`Mx,yZ`), which draws nothing, matching d3.
  */
 export function monotoneLinePath(points: readonly ChartPoint[]): string {
-	const first = points[0];
-	if (!first) return "";
-	const segments = monotoneSegments(points);
-	return `M${round(first.x)},${round(first.y)}${segments === "" ? "Z" : segments}`;
+	const curve = new MonotoneX();
+	curve.lineStart();
+	for (const point of points) curve.point(point.x, point.y);
+	curve.lineEnd();
+	return curve.path;
 }
 
-/** Fill for one unbroken run of points, closed down to a flat `baseline`. */
+/** Fill for one unbroken run of points, closed back along a flat `baseline` the way d3's area draws it. */
 export function monotoneAreaPath(
 	points: readonly ChartPoint[],
 	baseline: number,
 ): string {
-	const first = points[0];
-	const last = points[points.length - 1];
-	if (!first || !last) return "";
-	const base = round(baseline);
-	return `M${round(first.x)},${round(first.y)}${monotoneSegments(points)}L${round(last.x)},${base}L${round(first.x)},${base}Z`;
+	if (points.length === 0) return "";
+	const curve = new MonotoneX();
+	curve.areaStart();
+	curve.lineStart();
+	for (const point of points) curve.point(point.x, point.y);
+	curve.lineEnd();
+	curve.lineStart();
+	for (let i = points.length - 1; i >= 0; i--)
+		curve.point(points[i]!.x, baseline);
+	curve.lineEnd();
+	curve.areaEnd();
+	return curve.path;
 }
 
 export type CornerRadius = readonly [

@@ -24,6 +24,7 @@ describe("monotoneLinePath", () => {
 		).toBe("M0,10L30,40");
 	});
 
+	// Expected strings come from recharts 3.10.1's vendored d3-shape, which leaves coordinates unrounded.
 	it("matches d3's curveMonotoneX for three points", () => {
 		expect(
 			monotoneLinePath([
@@ -32,7 +33,7 @@ describe("monotoneLinePath", () => {
 				{ x: 100, y: 0 },
 			]),
 		).toBe(
-			"M0,100C16.6667,83.3333,33.3333,66.6667,50,50C66.6667,33.3333,83.3333,16.6667,100,0",
+			"M0,100C16.666666666666668,83.33333333333333,33.33333333333333,66.66666666666667,50,50C66.66666666666667,33.33333333333333,83.33333333333333,16.666666666666668,100,0",
 		);
 	});
 
@@ -61,7 +62,22 @@ describe("monotoneAreaPath", () => {
 	});
 
 	it("draws a lone point as a vertical sliver", () => {
-		expect(monotoneAreaPath([{ x: 5, y: 10 }], 100)).toBe("M5,10L5,100L5,100Z");
+		expect(monotoneAreaPath([{ x: 5, y: 10 }], 100)).toBe("M5,10L5,100Z");
+	});
+
+	it("runs back along the baseline as a reversed monotone curve, like d3's area", () => {
+		expect(
+			monotoneAreaPath(
+				[
+					{ x: 48, y: 170.03125 },
+					{ x: 264, y: 71.75 },
+					{ x: 480, y: 120.5 },
+				],
+				178,
+			),
+		).toBe(
+			"M48,170.03125C120,120.890625,192,71.75,264,71.75C336,71.75,408,96.125,480,120.5L480,178C408,178,336,178,264,178C192,178,120,178,48,178Z",
+		);
 	});
 });
 
