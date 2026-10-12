@@ -1,0 +1,247 @@
+import { maskPhone, validateEmail, validatePhone } from "./validation";
+
+export type CheckoutStatus = "idle" | "processing" | "succeeded" | "failed";
+
+export type CheckoutDiscountStatus = "idle" | "applying";
+
+export type CheckoutMode = "payment" | "subscription";
+
+export type CheckoutMerchant<Node = string> = {
+	name: string;
+	logo?: Node;
+};
+
+export type CheckoutProduct<Node = string> = {
+	name: Node;
+	description?: Node;
+};
+
+export type CheckoutLineItem<Node = string> = {
+	name: Node;
+	description?: Node;
+	quantity?: number;
+	image?: Node;
+	amount: Node | number;
+};
+
+export type CheckoutSummaryRow<Node = string> = {
+	label: Node;
+	value: Node | number;
+	emphasis?: boolean;
+};
+
+export type CheckoutDiscount<Node = string> = {
+	code: string;
+	amount: Node | number;
+	label?: Node;
+};
+
+export type CheckoutNotice<Node = string> = {
+	title: Node;
+	description?: Node;
+	action?: { label: Node; href: string };
+};
+
+export type CheckoutNetwork<Node = string> = {
+	id: string;
+	label: string;
+	logo?: Node;
+};
+
+export type CheckoutPaymentMethodKind = "mobile-money";
+
+export type CheckoutPaymentMethod<Node = string> = {
+	id: string;
+	kind: CheckoutPaymentMethodKind;
+	label: Node;
+	icon?: Node;
+	networks?: CheckoutNetwork<Node>[];
+};
+
+export type CheckoutPayment = {
+	email: string;
+	firstName: string;
+	lastName: string;
+	phoneNumber: string;
+	business: boolean;
+	paymentMethod: string;
+	network: string | null;
+};
+
+export type CheckoutFieldErrors = {
+	email: string | null;
+	firstName: string | null;
+	lastName: string | null;
+	phone: string | null;
+};
+
+export type CheckoutFieldValues = {
+	email: string;
+	firstName: string;
+	lastName: string;
+	phoneNumber: string;
+};
+
+export type CheckoutFieldMessages = {
+	emailRequiredMessage: string;
+	emailInvalidMessage: string;
+	firstNameRequiredMessage: string;
+	lastNameRequiredMessage: string;
+	requiredMessage: string;
+	invalidMessage: string;
+};
+
+export type CheckoutPayPhase = "idle" | "pending" | "paid";
+
+export const CHECKOUT_DEFAULTS = {
+	backLabel: "Back",
+	discountLabel: "Add discount code",
+	discountRowLabel: "Discount",
+	discountPlaceholder: "Discount code",
+	applyLabel: "Apply",
+	discountAppliedMessage: "Discount applied",
+	discountRemovedMessage: "Discount removed",
+	emailLabel: "Email",
+	emailPlaceholder: "you@example.com",
+	firstNameLabel: "First name",
+	lastNameLabel: "Last name",
+	phoneLabel: "Phone number",
+	phonePlaceholder: "07XX XXX XXX",
+	networkLabel: "Network",
+	businessLabel: "I'm purchasing as a business",
+	pendingLabel: "Processing",
+	paidLabel: "Paid",
+	retryLabel: "Try again",
+	amountPaidLabel: "Amount paid",
+	continueLabel: "Continue",
+	emailRequiredMessage: "Enter your email.",
+	emailInvalidMessage: "Enter a valid email address.",
+	firstNameRequiredMessage: "Enter your first name.",
+	lastNameRequiredMessage: "Enter your last name.",
+	requiredMessage: "Enter your phone number.",
+	invalidMessage: "Use digits, spaces and + only.",
+	contactHeading: "Contact information",
+	paymentHeading: "Payment method",
+	failureMessage: "The payment did not go through.",
+	paidWithLabel: "Paid with",
+	referenceLabel: "Reference",
+	mobileMoneyLabel: "Mobile money",
+	payLabel: "Pay",
+	subscribeLabel: "Subscribe",
+	paymentSuccessTitle: "Payment successful",
+	subscriptionSuccessTitle: "Subscription started",
+	removeDiscountLabel: "Remove discount {code}",
+	quantityLabel: "Qty {quantity}",
+} as const;
+
+export const NO_CHECKOUT_FIELD_ERRORS: CheckoutFieldErrors = {
+	email: null,
+	firstName: null,
+	lastName: null,
+	phone: null,
+};
+
+export const CHECKOUT_RECEIPT_DELAY_MS = 1400;
+/** Matches the success view's fade-out in checkout.css. */
+export const CHECKOUT_RECEIPT_EXIT_MS = 220;
+
+export function defaultCheckoutPaymentMethods<Node>(
+	networks: CheckoutNetwork<Node>[],
+): CheckoutPaymentMethod<Node | string>[] {
+	return [
+		{
+			id: "mobile-money",
+			kind: "mobile-money",
+			label: CHECKOUT_DEFAULTS.mobileMoneyLabel,
+			networks,
+		},
+	];
+}
+
+/** The option matching `id`, falling back to the first one. */
+export function selectCheckoutOption<Option extends { id: string }>(
+	options: readonly Option[],
+	id: string,
+): Option | undefined {
+	return options.find((option) => option.id === id) ?? options[0];
+}
+
+export function validateCheckoutFields(
+	values: CheckoutFieldValues,
+	messages: CheckoutFieldMessages,
+	kind: CheckoutPaymentMethodKind,
+): CheckoutFieldErrors {
+	return {
+		email: validateEmail(
+			values.email,
+			messages.emailRequiredMessage,
+			messages.emailInvalidMessage,
+		),
+		firstName: values.firstName.trim()
+			? null
+			: messages.firstNameRequiredMessage,
+		lastName: values.lastName.trim() ? null : messages.lastNameRequiredMessage,
+		phone:
+			kind === "mobile-money"
+				? validatePhone(
+						values.phoneNumber,
+						messages.requiredMessage,
+						messages.invalidMessage,
+					)
+				: null,
+	};
+}
+
+export function hasCheckoutFieldErrors(errors: CheckoutFieldErrors): boolean {
+	return Boolean(
+		errors.email || errors.firstName || errors.lastName || errors.phone,
+	);
+}
+
+export function checkoutPayment(
+	values: CheckoutFieldValues,
+	choice: Pick<CheckoutPayment, "business" | "paymentMethod" | "network">,
+): CheckoutPayment {
+	return {
+		email: values.email.trim(),
+		firstName: values.firstName.trim(),
+		lastName: values.lastName.trim(),
+		phoneNumber: values.phoneNumber.trim(),
+		business: choice.business,
+		paymentMethod: choice.paymentMethod,
+		network: choice.network,
+	};
+}
+
+export function checkoutPayPhase(status: CheckoutStatus): CheckoutPayPhase {
+	return status === "succeeded"
+		? "paid"
+		: status === "processing"
+			? "pending"
+			: "idle";
+}
+
+export function checkoutApproveText(phone: string): string {
+	const maskedPhone = phone.trim() ? maskPhone(phone) : null;
+	return maskedPhone
+		? `Approve the payment on your phone (${maskedPhone})`
+		: "Approve the payment on your phone";
+}
+
+/** Subscriptions carry a recurring-charge mandate; one-off payments have no default terms. */
+export function checkoutTermsText(
+	mode: CheckoutMode,
+	merchantName: string,
+): string | null {
+	return mode === "subscription"
+		? `By subscribing, you authorize ${merchantName} to charge you according to their terms until you cancel.`
+		: null;
+}
+
+/** The discount block sits before the first emphasised (total) row, or after every row when none is. */
+export function checkoutDiscountRowIndex<Node>(
+	summary: readonly CheckoutSummaryRow<Node>[],
+): number {
+	const totalIndex = summary.findIndex((row) => row.emphasis);
+	return totalIndex === -1 ? summary.length : totalIndex;
+}

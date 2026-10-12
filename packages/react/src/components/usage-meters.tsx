@@ -1,27 +1,21 @@
 "use client";
 
+import {
+	formatNumber as defaultFormatNumber,
+	meterView,
+	metersNearLimit,
+	sharedResetDate,
+	type UsageMeter,
+	USAGE_METERS_DEFAULTS,
+} from "@senly/billing-core";
 import { cn } from "@senly/ui";
 import { Button } from "@senly/ui/button";
 import type { ReactNode } from "react";
 import { useId } from "react";
 
 import { AnimatedNumber } from "./animated-number";
-import {
-	type UsageTone,
-	usagePercent,
-	usageRatio,
-	usageTone,
-	WARNING_RATIO,
-} from "./internal/usage";
 
-export type UsageMeter = {
-	id: string;
-	name: string;
-	used: number;
-	limit?: number;
-	unit: string;
-	resetsOn?: string;
-};
+export type { UsageMeter };
 
 export type UsageMetersProps = {
 	meters: UsageMeter[];
@@ -35,35 +29,20 @@ export type UsageMetersProps = {
 	className?: string;
 };
 
-type MeterTone = UsageTone | "unlimited";
-
-const defaultNumberFormat = new Intl.NumberFormat();
-const defaultFormatNumber = (n: number) => defaultNumberFormat.format(n);
-
-function sharedResetDate(meters: UsageMeter[]): string | undefined {
-	const first = meters[0]?.resetsOn;
-	if (!first) return undefined;
-	return meters.every((meter) => meter.resetsOn === first) ? first : undefined;
-}
-
 export function UsageMeters({
 	meters,
-	title = "Usage",
+	title = USAGE_METERS_DEFAULTS.title,
 	period,
 	onUpgrade,
 	formatNumber = defaultFormatNumber,
-	upgradeLabel = "Upgrade plan",
-	upgradeHint = "You are close to a limit on your current plan.",
-	emptyLabel = "No usage to show yet.",
+	upgradeLabel = USAGE_METERS_DEFAULTS.upgradeLabel,
+	upgradeHint = USAGE_METERS_DEFAULTS.upgradeHint,
+	emptyLabel = USAGE_METERS_DEFAULTS.emptyLabel,
 	className,
 }: UsageMetersProps) {
 	const headingId = useId();
 	const sharedReset = sharedResetDate(meters);
-	const nearLimit = meters.some(
-		(meter) =>
-			meter.limit !== undefined &&
-			usageRatio(meter.used, meter.limit) >= WARNING_RATIO,
-	);
+	const nearLimit = metersNearLimit(meters);
 	const showUpgrade = nearLimit && onUpgrade !== undefined;
 	const showFooter = showUpgrade || sharedReset !== undefined;
 
@@ -127,10 +106,10 @@ function UsageMeterRow({
 	showReset: boolean;
 }) {
 	const labelId = useId();
-	const ratio =
-		meter.limit === undefined ? null : usageRatio(meter.used, meter.limit);
-	const tone: MeterTone = ratio === null ? "unlimited" : usageTone(ratio);
-	const used = formatNumber(meter.used);
+	const { ratio, tone, used, limit, valueText, status, width } = meterView(
+		meter,
+		formatNumber,
+	);
 	// A custom formatter can return any string, so only the default format rolls.
 	const usedNode =
 		formatNumber === defaultFormatNumber ? (
@@ -138,18 +117,6 @@ function UsageMeterRow({
 		) : (
 			used
 		);
-	const limit =
-		meter.limit === undefined ? undefined : formatNumber(meter.limit);
-	const valueText =
-		limit === undefined
-			? `${used} ${meter.unit}, no limit`
-			: `${used} of ${limit} ${meter.unit}`;
-	const status =
-		tone === "critical"
-			? "Limit reached"
-			: meter.limit === undefined
-				? "No limit"
-				: `${usagePercent(meter.used, meter.limit)}% used`;
 
 	return (
 		<li className="senly-usage-meters__item" data-tone={tone}>
@@ -184,10 +151,7 @@ function UsageMeterRow({
 					aria-valuetext={valueText}
 					className="senly-usage-meters__track"
 				>
-					<div
-						className="senly-usage-meters__indicator"
-						style={{ width: `${Math.min(ratio, 1) * 100}%` }}
-					/>
+					<div className="senly-usage-meters__indicator" style={{ width }} />
 				</div>
 			) : null}
 			<div className="senly-usage-meters__meta">
