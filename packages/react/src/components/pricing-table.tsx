@@ -193,14 +193,21 @@ export function PricingTable({
 									))}
 								</ul>
 							) : null}
-							<Button
-								className="senly-pricing-table__cta"
-								variant={plan.highlighted && !isCurrent ? "default" : "outline"}
-								disabled={isCurrent}
-								onClick={() => onSelect(plan.id, yearly ? "yearly" : "monthly")}
-							>
-								{isCurrent ? currentPlanLabel : (plan.ctaLabel ?? ctaLabel)}
-							</Button>
+							{isCurrent ? (
+								<span className="senly-pricing-table__current">
+									{currentPlanLabel}
+								</span>
+							) : (
+								<Button
+									className="senly-pricing-table__cta"
+									variant={plan.highlighted ? "default" : "outline"}
+									onClick={() =>
+										onSelect(plan.id, yearly ? "yearly" : "monthly")
+									}
+								>
+									{plan.ctaLabel ?? ctaLabel}
+								</Button>
+							)}
 						</li>
 					);
 				})}
