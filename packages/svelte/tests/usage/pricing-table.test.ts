@@ -232,13 +232,12 @@ describe("PricingTable behaviour", () => {
 		]);
 	});
 
-	it("disables the current plan's button", async () => {
-		const onSelect = vi.fn();
-		render(PricingTable, { plans, onSelect, currentPlanId: "pro" });
-		const current = screen.getByRole("button", { name: "Current plan" });
+	it("shows the current plan as text instead of a button", () => {
+		render(PricingTable, { plans, onSelect: vi.fn(), currentPlanId: "pro" });
 
-		expect(current.hasAttribute("disabled")).toBe(true);
-		await userEvent.click(current);
-		expect(onSelect).not.toHaveBeenCalled();
+		expect(screen.queryByRole("button", { name: "Current plan" })).toBeNull();
+		expect(screen.getByText("Current plan").className).toBe(
+			"senly-pricing-table__current",
+		);
 	});
 });

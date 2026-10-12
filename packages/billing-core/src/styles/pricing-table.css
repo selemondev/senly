@@ -349,9 +349,24 @@
 	transition-timing-function: var(--senly-pricing-ease-out);
 }
 
-:where(.senly-pricing-table) .senly-pricing-table__cta:not(:disabled):active {
+:where(.senly-pricing-table) .senly-pricing-table__cta:active {
 	translate: none;
 	transform: scale(0.97);
+}
+
+/* Takes the button's slot and size so card rows stay aligned; plain text because the plan state is information, not an action. */
+:where(.senly-pricing-table__current) {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 100%;
+	height: 2.125rem;
+	margin-top: auto;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-base, 0.8125rem);
+	font-weight: 500;
+	line-height: var(--senly-leading-base, 1.125rem);
+	white-space: nowrap;
 }
 
 /* Too narrow for columns of 240px cards but wide enough to lay each card out sideways. */
@@ -379,7 +394,8 @@
 		border-top: 0;
 	}
 
-	:where(.senly-pricing-table) .senly-pricing-table__cta {
+	:where(.senly-pricing-table)
+		:is(.senly-pricing-table__cta, .senly-pricing-table__current) {
 		grid-area: 3 / 2;
 	}
 }
@@ -414,7 +430,8 @@
 			row-gap: 1.25rem;
 		}
 
-		:where(.senly-pricing-table) .senly-pricing-table__cta {
+		:where(.senly-pricing-table)
+			:is(.senly-pricing-table__cta, .senly-pricing-table__current) {
 			grid-row: 4;
 		}
 	}
