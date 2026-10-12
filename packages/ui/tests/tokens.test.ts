@@ -88,4 +88,16 @@ describe("tokens.css", () => {
 			}
 		},
 	);
+
+	it.each(Object.entries(themes))(
+		"keeps %s brand text at AA on the page and on cards",
+		(_theme, color) => {
+			for (const surface of ["background", "card"]) {
+				expect(
+					contrast(color["brand-emphasis"] ?? "", color[surface] ?? ""),
+					`brand-emphasis on ${surface}`,
+				).toBeGreaterThanOrEqual(4.5);
+			}
+		},
+	);
 });

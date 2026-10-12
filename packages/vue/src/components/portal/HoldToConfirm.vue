@@ -120,7 +120,12 @@ const holdStyle = computed(() => ({
 			class="senly-hold__undo"
 			@click="undo"
 		>
-			<span><RenderNode :node="undoLabel" /></span>
+			<span class="senly-hold__label"><RenderNode :node="undoLabel" /></span>
+			<span class="senly-hold__sizer" aria-hidden="true">
+				<span><RenderNode :node="label" /></span>
+				<span><RenderNode :node="held" /></span>
+				<span><RenderNode :node="undoLabel" /></span>
+			</span>
 			<span class="senly-hold__timer" aria-hidden="true" />
 		</button>
 		<button
@@ -141,6 +146,11 @@ const holdStyle = computed(() => ({
 		>
 			<span class="senly-hold__label">
 				<RenderNode :node="state === 'holding' ? held : label" />
+			</span>
+			<span class="senly-hold__sizer" aria-hidden="true">
+				<span><RenderNode :node="label" /></span>
+				<span><RenderNode :node="held" /></span>
+				<span><RenderNode :node="undoLabel" /></span>
 			</span>
 			<span class="senly-hold__fill" aria-hidden="true">
 				<span class="senly-hold__label"><RenderNode :node="held" /></span>

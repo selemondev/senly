@@ -679,49 +679,50 @@ function onReceiptFocusOut(event: FocusEvent) {
 			<p v-if="history.length === 0" class="senly-prepaid-credits__empty">
 				<RenderNode :node="labels.historyEmpty" />
 			</p>
-			<table
-				v-else
-				class="senly-prepaid-credits__table"
-				:aria-labelledby="historyTitleId"
-			>
-				<thead>
-					<tr>
-						<th scope="col"><RenderNode :node="labels.historyDate" /></th>
-						<th scope="col"><RenderNode :node="labels.historyNetwork" /></th>
-						<th scope="col" data-align="end">
-							<RenderNode :node="labels.historyAmount" />
-						</th>
-						<th scope="col" data-align="end">
-							<RenderNode :node="labels.historyStatus" />
-						</th>
-					</tr>
-				</thead>
-				<tbody>
-					<tr v-for="entry in history" :key="entry.id">
-						<td class="senly-prepaid-credits__date">
-							<RenderNode :node="entry.date" />
-						</td>
-						<td>
-							<NetworkOption
-								v-if="networkById(entry.network)"
-								:network="networkById(entry.network)!"
-								block="senly-prepaid-credits"
-							/>
-							<template v-else>{{ entry.network }}</template>
-						</td>
-						<td data-align="end" class="senly-prepaid-credits__money">
-							{{ formatMoney(entry.amount) }}
-						</td>
-						<td data-align="end">
-							<span
-								class="senly-prepaid-credits__status"
-								:data-status="entry.status"
-								>{{ labels.topUpStatus[entry.status] }}</span
-							>
-						</td>
-					</tr>
-				</tbody>
-			</table>
+			<div v-else class="senly-prepaid-credits__scroll">
+				<table
+					class="senly-prepaid-credits__table"
+					:aria-labelledby="historyTitleId"
+				>
+					<thead>
+						<tr>
+							<th scope="col"><RenderNode :node="labels.historyDate" /></th>
+							<th scope="col"><RenderNode :node="labels.historyNetwork" /></th>
+							<th scope="col" data-align="end">
+								<RenderNode :node="labels.historyAmount" />
+							</th>
+							<th scope="col" data-align="end">
+								<RenderNode :node="labels.historyStatus" />
+							</th>
+						</tr>
+					</thead>
+					<tbody>
+						<tr v-for="entry in history" :key="entry.id">
+							<td class="senly-prepaid-credits__date">
+								<RenderNode :node="entry.date" />
+							</td>
+							<td>
+								<NetworkOption
+									v-if="networkById(entry.network)"
+									:network="networkById(entry.network)!"
+									block="senly-prepaid-credits"
+								/>
+								<template v-else>{{ entry.network }}</template>
+							</td>
+							<td data-align="end" class="senly-prepaid-credits__money">
+								{{ formatMoney(entry.amount) }}
+							</td>
+							<td data-align="end">
+								<span
+									class="senly-prepaid-credits__status"
+									:data-status="entry.status"
+									>{{ labels.topUpStatus[entry.status] }}</span
+								>
+							</td>
+						</tr>
+					</tbody>
+				</table>
+			</div>
 		</div>
 	</section>
 </template>

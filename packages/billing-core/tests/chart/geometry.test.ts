@@ -4,6 +4,7 @@ import {
 	computeUsageChartGeometry,
 	tooltipPosition,
 	type UsageChartGeometryInput,
+	usageChartYAxisWidth,
 } from "../../src/chart/geometry";
 import type { UsageChartDatum, UsageChartSeries } from "../../src/chart/types";
 
@@ -54,6 +55,23 @@ describe("computeUsageChartGeometry layout", () => {
 
 	it("draws a grid line per value tick, including the plot edges", () => {
 		expect(geometry(rising).gridLines).toEqual([8, 58, 108, 158, 208]);
+	});
+
+	it("widens the value axis to fit its longest label", () => {
+		const g = geometry([{ date: "Mar 1", calls: 2_000_000 }], {
+			measureText: (text) => text.length * 7,
+		});
+		expect(g.yTicks.at(-1)?.label).toBe("2,000,000");
+		// 9 characters at 7px, plus the 6px tick, 8px margin and 4px inset.
+		expect(g.plot.x).toBe(81);
+		expect(g.plot.width).toBe(548 - 81);
+		expect(
+			usageChartYAxisWidth({
+				data: [{ date: "Mar 1", calls: 2_000_000 }],
+				series: calls,
+				measureText: (text) => text.length * 7,
+			}),
+		).toBe(81);
 	});
 
 	it("thins value labels when the plot is too short for all of them", () => {
@@ -143,23 +161,41 @@ describe("area mode", () => {
 		]);
 		expect(g.bars).toEqual([]);
 	});
+
+	it("marks a single datum with a dot, since it draws no line", () => {
+		const lone = geometry([{ date: "Mar 1", calls: 100 }]);
+		expect(lone.areas[0]?.dots).toEqual([
+			{ key: "calls", cx: 298, cy: 8, r: 3, color: "var(--color-calls)" },
+		]);
+		expect(geometry(rising).areas[0]?.dots).toEqual([]);
+	});
 });
 
 describe("bar mode", () => {
 	const bars = (data: UsageChartDatum[], series: UsageChartSeries[] = calls) =>
 		computeUsageChartGeometry({ data, series, type: "bar", ...size });
 
-	it("fills 80% of each band and leaves zero values out", () => {
+	it("caps bars at the max bar size, centred in their band, and leaves zero values out", () => {
 		const g = bars(rising);
 		expect(g.bandwidth).toBeCloseTo(500 / 3);
 		expect(g.categoryX[0]).toBeCloseTo(48 + 500 / 6);
 		const rects = g.bars[0]?.bars ?? [];
 		expect(rects.map((r) => r.index)).toEqual([1, 2]);
-		expect(rects[0]?.width).toBe(133);
-		expect(rects[0]?.x).toBeCloseTo(48 + 500 / 3 + 50 / 3);
+		expect(rects[0]?.width).toBe(64);
+		expect(rects[0]?.x).toBeCloseTo(48 + 500 / 3 + 50 / 3 + (133 - 64) / 2);
 		expect(rects[0]?.y).toBe(108);
 		expect(rects[0]?.height).toBe(100);
 		expect(g.areas).toEqual([]);
+	});
+
+	it("fills 80% of a band narrower than the max bar size", () => {
+		const data = Array.from({ length: 10 }, (_, i) => ({
+			date: `D${i}`,
+			calls: i + 1,
+		}));
+		const rect = bars(data).bars[0]?.bars[0];
+		expect(rect?.width).toBe(40);
+		expect(rect?.x).toBeCloseTo(48 + 5);
 	});
 
 	it("stacks series and rounds only the top segment", () => {

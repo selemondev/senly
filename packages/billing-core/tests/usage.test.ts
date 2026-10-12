@@ -14,9 +14,16 @@ describe("usageRatio", () => {
 });
 
 describe("usagePercent", () => {
-	it("rounds to a whole percent", () => {
+	it("rounds down to a whole percent", () => {
 		expect(usagePercent(1, 3)).toBe(33);
-		expect(usagePercent(2, 3)).toBe(67);
+		expect(usagePercent(2, 3)).toBe(66);
+		expect(usagePercent(29, 100)).toBe(29);
+	});
+
+	it("stays below a threshold until the meter crosses it", () => {
+		expect(usagePercent(7_996, 10_000)).toBe(79);
+		expect(usagePercent(999_999_999, 1_000_000_000)).toBe(99);
+		expect(usagePercent(1, 0)).toBe(100);
 	});
 });
 

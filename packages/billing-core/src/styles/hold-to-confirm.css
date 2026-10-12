@@ -26,7 +26,7 @@
 	box-shadow: none;
 	color: var(--senly-hold-ink);
 	font: inherit;
-	font-size: var(--senly-text-sm, 0.8125rem);
+	font-size: var(--senly-text-sm, 0.75rem);
 	font-weight: 500;
 	white-space: nowrap;
 	cursor: pointer;
@@ -34,8 +34,8 @@
 	-webkit-touch-callout: none;
 	touch-action: manipulation;
 	transition:
-		background-color 160ms var(--senly-hold-ease-out),
-		transform 160ms var(--senly-hold-ease-out);
+		background-color 150ms var(--senly-hold-ease-out),
+		transform 150ms var(--senly-hold-ease-out);
 }
 
 :where(.senly-hold__button:disabled) {
@@ -44,6 +44,16 @@
 }
 
 :where(.senly-hold__label) {
+	grid-area: 1 / 1;
+}
+
+:where(.senly-hold__sizer) {
+	display: grid;
+	grid-area: 1 / 1;
+	visibility: hidden;
+}
+
+:where(.senly-hold__sizer > *) {
 	grid-area: 1 / 1;
 }
 

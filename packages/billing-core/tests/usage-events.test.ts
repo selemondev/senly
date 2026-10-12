@@ -10,6 +10,7 @@ import {
 	usageEventFilterOptions,
 	usageEventQuantityLabel,
 	usageEventsCountLabel,
+	usageEventsNoMatchesLabel,
 	usageEventTimeLabel,
 } from "../src/usage-events";
 
@@ -308,6 +309,44 @@ describe("usageEventsCountLabel", () => {
 		expect(usageEventsCountLabel(1, utc, labels)).toBe("1 event shown");
 		expect(usageEventsCountLabel(0, utc, labels)).toBe("0 events shown");
 		expect(usageEventsCountLabel(1234, utc, labels)).toBe("1,234 events shown");
+	});
+});
+
+describe("usageEventsNoMatchesLabel", () => {
+	const meterName = (id: string) => (id === "sms" ? "SMS" : id);
+
+	it("names the search, the meter, or both", () => {
+		expect(
+			usageEventsNoMatchesLabel(
+				{ meter: null, query: " nightly ", searchable: true },
+				meterName,
+				labels,
+			),
+		).toBe("No events match “nightly”");
+		expect(
+			usageEventsNoMatchesLabel(
+				{ meter: "sms", query: "", searchable: true },
+				meterName,
+				labels,
+			),
+		).toBe("No events for SMS");
+		expect(
+			usageEventsNoMatchesLabel(
+				{ meter: "sms", query: "nightly", searchable: true },
+				meterName,
+				labels,
+			),
+		).toBe("No events for SMS match “nightly”");
+	});
+
+	it("ignores the query when search is off", () => {
+		expect(
+			usageEventsNoMatchesLabel(
+				{ meter: "sms", query: "nightly", searchable: false },
+				meterName,
+				labels,
+			),
+		).toBe("No events for SMS");
 	});
 });
 

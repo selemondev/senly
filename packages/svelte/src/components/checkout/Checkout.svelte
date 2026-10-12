@@ -581,7 +581,9 @@
 						onclick={onBack}>{@render backIcon()}</button
 					>{/if}{#if merchant.logo}<span class="senly-checkout__logo"
 						><RenderNode node={merchant.logo} /></span
-					>{/if}<span class="senly-checkout__merchant-name">{merchant.name}</span></header
+					>{/if}<span class="senly-checkout__merchant-name" title={merchant.name}
+						>{merchant.name}</span
+					></header
 			><div
 				class="senly-checkout__summary"
 				data-thumbs={items.some((item) => item.image) ? "" : undefined}
@@ -734,7 +736,10 @@
 													><span class="senly-checkout__pill senly-checkout__chip"
 														>{@render tagIcon()}<span class="senly-checkout__sr-only"
 															><RenderNode node={discountRowLabel} />{" "}</span
-														><span class="senly-checkout__chip-code" translate="no"
+														><span
+															class="senly-checkout__chip-code"
+															translate="no"
+															title={visibleDiscount?.code}
 															>{visibleDiscount?.code}</span
 														>{#if onRemoveDiscount}<button
 																bind:this={discountRemove}

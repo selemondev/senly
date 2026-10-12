@@ -93,21 +93,41 @@ export function breakdownTotals(
 
 export type UsageBreakdownFormats = {
 	numbers: Intl.NumberFormat;
-	rates: Intl.NumberFormat;
+	rates: { format(value: number): string };
 };
 
 export function usageBreakdownFormats(
 	locales: string | undefined,
 	format: AnimatedNumberFormat | undefined,
 ): UsageBreakdownFormats {
+	const precision = Math.max(2, format?.maximumFractionDigits ?? 2);
+	const byDigits = new Map<number, Intl.NumberFormat>();
 	return {
 		numbers: new Intl.NumberFormat(locales),
-		// Rates are often fractions of the money format's precision, so keep cents unless the rate is whole.
-		rates: new Intl.NumberFormat(locales, {
-			...format,
-			minimumFractionDigits: 2,
-			maximumFractionDigits: Math.max(2, format?.maximumFractionDigits ?? 2),
-			trailingZeroDisplay: "stripIfInteger",
-		}),
+		// Rates are often fractions of the money format's precision: keep cents unless the rate is
+		// whole, and add digits until a sub-cent price shows two significant ones instead of $0.
+		rates: {
+			format(value) {
+				const magnitude = Math.abs(value);
+				const digits =
+					magnitude > 0 && magnitude < 1
+						? Math.min(
+								20,
+								Math.max(precision, 1 - Math.floor(Math.log10(magnitude))),
+							)
+						: precision;
+				let formatter = byDigits.get(digits);
+				if (!formatter) {
+					formatter = new Intl.NumberFormat(locales, {
+						...format,
+						minimumFractionDigits: 2,
+						maximumFractionDigits: digits,
+						trailingZeroDisplay: "stripIfInteger",
+					});
+					byDigits.set(digits, formatter);
+				}
+				return formatter.format(value);
+			},
+		},
 	};
 }

@@ -38,6 +38,7 @@
 		planPrice,
 		PRICING_TABLE_DEFAULTS,
 		pricingColumns,
+		showsPricePeriod,
 	} from "@senly/billing-core";
 
 	import RenderNode from "../../internal/RenderNode.svelte";
@@ -82,7 +83,9 @@
 		aria-hidden={active ? undefined : "true"}
 	>
 		<span class="senly-pricing-table__amount"><RenderNode node={amount} /></span>
-		<span class="senly-pricing-table__period">{period}</span>
+		{#if showsPricePeriod(amount)}
+			<span class="senly-pricing-table__period">{period}</span>
+		{/if}
 	</p>
 {/snippet}
 
@@ -197,13 +200,16 @@
 						{/each}
 					</ul>
 				{/if}
-				<Button
-					class="senly-pricing-table__cta"
-					variant={plan.highlighted && !isCurrent ? "default" : "outline"}
-					disabled={isCurrent}
-					onclick={() => onSelect(plan.id, yearly ? "yearly" : "monthly")}
-					>{isCurrent ? currentPlanLabel : (plan.ctaLabel ?? ctaLabel)}</Button
-				>
+				{#if isCurrent}
+					<span class="senly-pricing-table__current">{currentPlanLabel}</span>
+				{:else}
+					<Button
+						class="senly-pricing-table__cta"
+						variant={plan.highlighted ? "default" : "outline"}
+						onclick={() => onSelect(plan.id, yearly ? "yearly" : "monthly")}
+						>{plan.ctaLabel ?? ctaLabel}</Button
+					>
+				{/if}
 			</li>
 		{/each}
 	</ul>
