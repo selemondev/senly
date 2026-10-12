@@ -24,7 +24,7 @@
 		validatePhone,
 		validatePrepaidAmount,
 	} from "@senly/billing-core";
-	import { untrack } from "svelte";
+	import { tick, untrack } from "svelte";
 
 	import RenderNode from "../../internal/RenderNode.svelte";
 	import { cn } from "../../ui/cn.js";
@@ -151,7 +151,8 @@
 			}
 			if (!shown && focusInReceipt) {
 				focusInReceipt = false;
-				submitButton?.focus();
+				// The form is still inert when this runs; its attribute clears in the same flush, after effects.
+				void tick().then(() => submitButton?.focus());
 			}
 		});
 	});

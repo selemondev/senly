@@ -40,9 +40,27 @@ describe("PrepaidCredits parity with @senly/react", () => {
 			baseline: 2600,
 			dailyUsage: 90,
 			history: [
-				{ id: "1", date: "12 Oct", amount: 1000, network: "mpesa", status: "succeeded" },
-				{ id: "2", date: "10 Oct", amount: 500, network: "Bank", status: "pending" },
-				{ id: "3", date: "8 Oct", amount: 2500, network: "airtel-money", status: "failed" },
+				{
+					id: "1",
+					date: "12 Oct",
+					amount: 1000,
+					network: "mpesa",
+					status: "succeeded",
+				},
+				{
+					id: "2",
+					date: "10 Oct",
+					amount: 500,
+					network: "Bank",
+					status: "pending",
+				},
+				{
+					id: "3",
+					date: "8 Oct",
+					amount: 2500,
+					network: "airtel-money",
+					status: "failed",
+				},
 			],
 		});
 	});
@@ -69,8 +87,18 @@ describe("PrepaidCredits parity with @senly/react", () => {
 	});
 
 	it("matches the processing, failed and succeeded states", async () => {
-		await expectParity({ ...base, defaultAmount: 1000, status: "processing", phoneNumber: "0712345678" });
-		await expectParity({ ...base, status: "failed", error: "Declined", onRetry: () => {} });
+		await expectParity({
+			...base,
+			defaultAmount: 1000,
+			status: "processing",
+			phoneNumber: "0712345678",
+		});
+		await expectParity({
+			...base,
+			status: "failed",
+			error: "Declined",
+			onRetry: () => {},
+		});
 		await expectParity({ ...base, status: "failed" });
 		await expectParity({ ...base, status: "succeeded", reference: "TX-9" });
 	});
@@ -86,14 +114,18 @@ describe("PrepaidCredits behaviour", () => {
 	});
 
 	const submitButton = () =>
-		document.querySelector<HTMLButtonElement>(".senly-prepaid-credits__submit")!;
+		document.querySelector<HTMLButtonElement>(
+			".senly-prepaid-credits__submit",
+		)!;
 
 	it("selects a preset and shows its amount on the submit button", async () => {
 		const onAmountChange = vi.fn();
 		render(PrepaidCredits, { ...base, onAmountChange });
 		await fireEvent.click(screen.getByLabelText(/2,500/));
 		expect(onAmountChange).toHaveBeenCalledWith(2500);
-		expect(submitButton().querySelector("[data-label=idle] number-flow-svelte")).not.toBeNull();
+		expect(
+			submitButton().querySelector("[data-label=idle] number-flow-svelte"),
+		).not.toBeNull();
 	});
 
 	it("switches to the custom amount and reports the parsed value", async () => {
@@ -116,7 +148,10 @@ describe("PrepaidCredits behaviour", () => {
 		expect(onTopUp).not.toHaveBeenCalled();
 		expect(custom.getAttribute("aria-invalid")).toBe("true");
 		expect(document.activeElement).toBe(custom);
-		expect(document.getElementById(custom.getAttribute("aria-describedby")!)?.textContent).toBeTruthy();
+		expect(
+			document.getElementById(custom.getAttribute("aria-describedby")!)
+				?.textContent,
+		).toBeTruthy();
 
 		await fireEvent.input(custom, { target: { value: "300" } });
 		expect(custom.hasAttribute("aria-invalid")).toBe(false);
@@ -178,12 +213,16 @@ describe("PrepaidCredits behaviour", () => {
 		});
 		const trigger = screen.getByRole("combobox", { name: "Network" });
 		await userEvent.click(trigger);
-		await userEvent.click(await screen.findByRole("option", { name: "M-Pesa" }));
+		await userEvent.click(
+			await screen.findByRole("option", { name: "M-Pesa" }),
+		);
 		expect(onNetworkChange).toHaveBeenCalledWith("mpesa");
 		expect(trigger.textContent).toBe("M-Pesa");
 
 		await fireEvent.click(submitButton());
-		expect(onTopUp).toHaveBeenCalledWith(expect.objectContaining({ network: "mpesa" }));
+		expect(onTopUp).toHaveBeenCalledWith(
+			expect.objectContaining({ network: "mpesa" }),
+		);
 	});
 
 	it("calls onRetry instead of resending when given", async () => {
@@ -221,25 +260,44 @@ describe("PrepaidCredits behaviour", () => {
 		});
 		await fireEvent.click(submitButton());
 		await rerender({ status: "succeeded", balance: 2800 });
-		expect(document.querySelector(".senly-prepaid-credits__success")).toBeNull();
+		expect(
+			document.querySelector(".senly-prepaid-credits__success"),
+		).toBeNull();
 		vi.advanceTimersByTime(PREPAID_RECEIPT_DELAY_MS);
 		await tick();
 
 		const form = document.querySelector("form")!;
 		expect(form.hasAttribute("inert")).toBe(true);
-		const details = [...document.querySelectorAll(".senly-prepaid-credits__detail")].map(
-			(detail) => detail.querySelector("dt")?.textContent,
-		);
+		const details = [
+			...document.querySelectorAll(".senly-prepaid-credits__detail"),
+		].map((detail) => detail.querySelector("dt")?.textContent);
 		expect(details).toEqual(["Amount added", "New balance", "Paid with"]);
-		expect(document.querySelector(".senly-prepaid-credits__details")?.textContent).toContain(
-			"Airtel Money",
-		);
+		expect(
+			document.querySelector(".senly-prepaid-credits__details")?.textContent,
+		).toContain("Airtel Money");
 		await fireEvent.click(screen.getByRole("button", { name: "Done" }));
 		expect(onDone).toHaveBeenCalledTimes(1);
 
 		await rerender({ status: "idle" });
-		expect(document.querySelector(".senly-prepaid-credits__success")).toBeNull();
+		expect(
+			document.querySelector(".senly-prepaid-credits__success"),
+		).toBeNull();
 		expect(form.hasAttribute("inert")).toBe(false);
+	});
+
+	it("returns focus to the submit button when the receipt holding it closes", async () => {
+		const { rerender } = render(PrepaidCredits, {
+			...base,
+			defaultAmount: 1000,
+			phoneNumber: "0712345678",
+			status: "succeeded",
+			onDone: () => {},
+		});
+		await tick();
+		screen.getByRole("button", { name: "Done" }).focus();
+		await rerender({ status: "idle" });
+		await tick();
+		expect(document.activeElement).toBe(submitButton());
 	});
 });
 
@@ -260,7 +318,10 @@ describe("PrepaidCredits controlled and uncontrolled pairs", () => {
 	});
 
 	it("starts the network from defaultNetwork and follows the host's network", async () => {
-		const { rerender } = render(PrepaidCredits, { ...base, defaultNetwork: "mpesa" });
+		const { rerender } = render(PrepaidCredits, {
+			...base,
+			defaultNetwork: "mpesa",
+		});
 		const trigger = screen.getByRole("combobox", { name: "Network" });
 		expect(trigger.textContent).toBe("M-Pesa");
 		await rerender({ network: "airtel-money" });
