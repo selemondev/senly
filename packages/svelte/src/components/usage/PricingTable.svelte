@@ -38,6 +38,7 @@
 		planPrice,
 		PRICING_TABLE_DEFAULTS,
 		pricingColumns,
+		showsPricePeriod,
 	} from "@senly/billing-core";
 
 	import RenderNode from "../../internal/RenderNode.svelte";
@@ -82,7 +83,9 @@
 		aria-hidden={active ? undefined : "true"}
 	>
 		<span class="senly-pricing-table__amount"><RenderNode node={amount} /></span>
-		<span class="senly-pricing-table__period">{period}</span>
+		{#if showsPricePeriod(amount)}
+			<span class="senly-pricing-table__period">{period}</span>
+		{/if}
 	</p>
 {/snippet}
 
