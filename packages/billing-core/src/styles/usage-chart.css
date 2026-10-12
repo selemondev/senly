@@ -105,15 +105,27 @@
 	margin-inline: -0.25rem;
 }
 
-:where(.senly-usage-chart__plot .recharts-cartesian-axis-tick text) {
+:where(.senly-usage-chart__plot .recharts-cartesian-axis-tick-value) {
 	stroke: none;
-	font-size: 0.6875rem;
+	font-size: var(--senly-text-sm, 0.75rem);
 	font-variant-numeric: tabular-nums;
+}
+
+/* Recharts sizes axis labels with the page's body font; visible overflow keeps a label that
+ * measured narrower than it renders from being cut at the plot edge. */
+:where(.senly-usage-chart__plot .recharts-surface) {
+	overflow: visible;
 }
 
 :where(.senly-usage-chart__plot .recharts-surface:focus),
 :where(.senly-usage-chart__plot .recharts-wrapper:focus) {
 	outline: none;
+}
+
+:where(.senly-usage-chart__plot .recharts-surface:focus-visible) {
+	border-radius: var(--senly-radius-small, 0.25rem);
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: 2px;
 }
 
 :where(.senly-usage-chart__empty) {

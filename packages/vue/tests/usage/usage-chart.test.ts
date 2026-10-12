@@ -170,6 +170,27 @@ describe("UsageChart parity", () => {
 		expect(outline(withoutPlot(vue))).toBe(outline(withoutPlot(react)));
 	});
 
+	it.each(["area", "bar"] as const)(
+		"%s chart with a single day",
+		async (type) => {
+			const { react, vue } = await render({
+				title: "API calls",
+				type,
+				data: data.slice(0, 1),
+				series,
+			});
+			const selector =
+				".recharts-area-area, .recharts-area-curve, .recharts-bar-rectangle path";
+			expect(drawnPaths(vue, selector)).toEqual(drawnPaths(react, selector));
+			const dots = (host: HTMLElement) =>
+				Array.from(host.querySelectorAll(".recharts-area-dot"), (dot) =>
+					["cx", "cy", "r", "fill"].map((name) => dot.getAttribute(name)),
+				);
+			expect(dots(vue)).toEqual(dots(react));
+			expect(dots(vue)).toHaveLength(type === "area" ? 2 : 0);
+		},
+	);
+
 	it("empty", async () => {
 		const { react, vue } = await render({
 			title: "API calls",
