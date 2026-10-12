@@ -23,7 +23,7 @@ import {
 } from "@/core/api/utils/openapi-responses";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
-import { now } from "@/core/context/clock";
+import { now, realClock } from "@/core/context/clock";
 import type { CreateEventInput } from "@/core/db/adapters/internal-adapter";
 import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
@@ -742,7 +742,7 @@ export const receiveDarajaC2BValidation = () =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			try {
 				const clientIp = assertDarajaCallbackIp(
 					ctx.request,
@@ -902,7 +902,7 @@ export const receiveDarajaC2BConfirmation = () =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			try {
 				const clientIp = assertDarajaCallbackIp(
 					ctx.request,

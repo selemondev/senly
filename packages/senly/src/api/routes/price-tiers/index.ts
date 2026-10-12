@@ -30,6 +30,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { realClock } from "@/core/context/clock";
 import type {
 	PriceTierCreateRequest,
 	PriceTierListResponse,
@@ -518,7 +519,7 @@ export const createPriceTiers = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/prices/:price_id/tiers";
 			const { price_id } = ctx.params;
 			const { tiers } = ctx.body;
@@ -752,7 +753,7 @@ export const replacePriceTiers = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/prices/:price_id/tiers";
 			const { price_id } = ctx.params;
 			const { tiers } = ctx.body;
@@ -920,7 +921,7 @@ export const listPriceTiers = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/prices/:price_id/tiers";
 			const { price_id } = ctx.params;
 
@@ -1018,7 +1019,7 @@ export const deletePriceTiers = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/prices/:price_id/tiers";
 			const { price_id } = ctx.params;
 

@@ -2,6 +2,7 @@ import type { ColumnIR, TableIR } from "@senly/schema/engine";
 import { renderExpression } from "@senly/schema/engine";
 import { uuidv7 } from "uuidv7";
 
+import { realClock } from "@/core/context/clock";
 import {
 	compileSenlySchemaAtVersion,
 	TABLE_VERSION_LAYERS,
@@ -49,7 +50,7 @@ const fieldType = (column: ColumnIR): DBFieldType => {
 
 const defaultValue = (column: ColumnIR): DBPrimitive | (() => DBPrimitive) => {
 	if (column.generated?.kind === "uuidv7") return uuidv7;
-	if (column.default?.kind === "now") return () => new Date();
+	if (column.default?.kind === "now") return () => realClock.now();
 	if (column.default?.kind === "json") {
 		return column.default.value as DBPrimitive;
 	}
@@ -98,7 +99,7 @@ const canonicalField = (
 		!(column.generated || column.default?.kind === "now" || column.onUpdate),
 	returned: legacy?.returned ?? true,
 	defaultValue: defaultValue(column),
-	onUpdate: column.onUpdate ? () => new Date() : undefined,
+	onUpdate: column.onUpdate ? () => realClock.now() : undefined,
 	references: referenceFor(table, propertyName),
 	unique: column.unique || undefined,
 	bigint: column.type === "bigint" || column.type === "id" || undefined,

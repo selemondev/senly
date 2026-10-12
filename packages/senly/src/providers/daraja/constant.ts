@@ -3,6 +3,7 @@ import { Buffer } from "node:buffer";
 import { ApiError } from "@senly/errors";
 import { ENV } from "@senly/std-env";
 
+import { realClock } from "@/core/context/clock";
 import { $fetch } from "@/core/utils/fetch";
 
 import type { TokenConfig, TokenData } from "./types";
@@ -23,7 +24,9 @@ let token: TokenData | null = null;
 let pendingFetch: Promise<string> | null = null;
 
 const isStale = (cached: TokenData): boolean => {
-	return Date.now() >= cached.expiresAt - config.refreshThreshold;
+	return (
+		realClock.now().getTime() >= cached.expiresAt - config.refreshThreshold
+	);
 };
 
 const fetchToken = async (): Promise<string> => {
@@ -78,7 +81,7 @@ export const getToken = async (): Promise<string> => {
 	pendingFetch = fetchToken().then((accessToken) => {
 		token = {
 			access_token: accessToken,
-			expiresAt: Date.now() + config.ttl,
+			expiresAt: realClock.now().getTime() + config.ttl,
 		};
 		return accessToken;
 	});

@@ -26,6 +26,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { realClock } from "@/core/context/clock";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import type {
 	ProductCreateRequest,
@@ -361,7 +362,7 @@ export const createProduct = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/products";
 
 			try {
@@ -498,7 +499,7 @@ export const retrieveProduct = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/products/:id";
 
 			try {
@@ -749,7 +750,7 @@ export const updateProduct = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/products/:id";
 			const { id } = ctx.params;
 
@@ -975,7 +976,7 @@ export const deleteProduct = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/products/:id";
 
 			try {
@@ -1188,7 +1189,7 @@ export const listProducts = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/products";
 			const { limit, starting_after, ending_before, active } = ctx.query;
 
