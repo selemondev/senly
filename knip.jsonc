@@ -18,6 +18,10 @@
 			// The ecosystem logos read @iconify-json/logos/icons.json through require.resolve, not an import.
 			"ignoreDependencies": ["@iconify-json/logos"],
 		},
+		"apps/docs/snippets/ui": {
+			// Framework code samples shown in the docs, only ever type-checked.
+			"entry": ["react/*.tsx", "vue/*.vue", "svelte/*.svelte"],
+		},
 		"apps/ui-playground": {
 			"entry": ["e2e.config.ts", "tests/**/*.e2e.ts"],
 		},
