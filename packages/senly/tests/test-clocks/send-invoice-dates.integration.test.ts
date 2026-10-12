@@ -1,6 +1,14 @@
 // A SEND_INVOICE monthly subscription on a clock frozen at 2030-01-01 dates every period and due date from the clock.
 import { BillingInterval, Currency, Price, Product } from "@senly/shared";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+	afterAll,
+	beforeAll,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+	vi,
+} from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
 import {
@@ -12,6 +20,24 @@ import {
 const unavailable = testClockUnavailable();
 const unix = (iso: string) => Date.parse(iso) / 1000;
 const DAY = 24 * 60 * 60;
+
+/** One calendar month after `unixStart`, clamped to the target month's last day like the product. */
+const oneMonthAfter = (unixStart: number): number => {
+	const start = new Date(unixStart * 1000);
+	const year = start.getUTCFullYear();
+	const month = start.getUTCMonth() + 1;
+	const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+	return (
+		Date.UTC(
+			year,
+			month,
+			Math.min(start.getUTCDate(), lastDay),
+			start.getUTCHours(),
+			start.getUTCMinutes(),
+			start.getUTCSeconds(),
+		) / 1000
+	);
+};
 
 type Subscription = {
 	id: string;
@@ -148,6 +174,15 @@ describe.skipIf(unavailable !== null).each(["adapter", "pool"] as const)(
 		}, 240_000);
 
 		it("dates a real-time customer's subscription from the wall clock", async () => {
+			// A month-end start pins the clamping (Jan 31 renews on Feb 28) whatever day the suite runs.
+			vi.useFakeTimers({
+				toFake: ["Date"],
+				now: new Date("2031-01-31T10:00:00Z"),
+				shouldAdvanceTime: true,
+			});
+			onTestFinished(() => {
+				vi.useRealTimers();
+			});
 			const price = await monthlyPrice();
 			const { json: customer } = await app.request<{ id: string }>(
 				"POST",
@@ -170,10 +205,9 @@ describe.skipIf(unavailable !== null).each(["adapter", "pool"] as const)(
 			const start = subscription.current_period_start;
 			expect(start).toBeGreaterThanOrEqual(before);
 			expect(start).toBeLessThanOrEqual(after);
-			const nextMonth = new Date(start * 1000);
-			nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
-			expect(subscription.current_period_end).toBe(
-				Math.floor(nextMonth.getTime() / 1000),
+			expect(subscription.current_period_end).toBe(oneMonthAfter(start));
+			expect(subscription.current_period_end).toBeLessThan(
+				unix("2031-03-01T00:00:00Z"),
 			);
 
 			const [first] = await invoicesFor(subscription.id);

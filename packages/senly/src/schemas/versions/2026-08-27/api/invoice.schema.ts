@@ -12,6 +12,7 @@ const InvoiceIdSchema = publicIdSchema("in");
 const InvoiceLineItemIdSchema = prefixedIdSchema("il");
 const PriceIdSchema = publicIdSchema("price");
 const PaymentIntentIdSchema = publicIdSchema("pi");
+const TestClockIdSchema = publicIdSchema("clock");
 const MetadataSchema = metadataSchema;
 const InvoicePeriodSchema = z.object({
 	start: z.number().nullable(),
@@ -130,6 +131,7 @@ export const invoiceResponseSchema = z.object({
 	attempt_count: z.number().int(),
 	next_payment_attempt: z.number().nullable(),
 	description: z.string().nullable(),
+	test_clock_id: TestClockIdSchema.nullable(),
 	metadata: MetadataSchema.optional(),
 	created_at: z.number().int(),
 	updated_at: z.number().int().nullable(),
