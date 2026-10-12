@@ -53,10 +53,6 @@
 	flex-shrink: 0;
 }
 
-:where(.senly-usage-chart__range) {
-	font-size: var(--senly-text-sm, 0.75rem);
-}
-
 :where(.senly-usage-chart__total) {
 	display: flex;
 	flex-direction: column;
