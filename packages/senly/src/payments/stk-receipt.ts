@@ -2,6 +2,7 @@ import { PaymentProviders } from "@senly/shared";
 import * as z from "zod";
 
 import { runWithTransaction } from "@/core/context";
+import { nowUnix } from "@/core/context/clock";
 import { normalizePhoneNumber } from "@/core/providers/daraja/utils";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type { InternalAdapter } from "@/core/types/context";
@@ -63,8 +64,7 @@ const claimPulledReceipt = async (
 			amount: quantizeToShillingMinorUnits(intent.amount),
 			recorded_from: intent.created_at - RECEIPT_WINDOW_BEFORE_SECONDS,
 			recorded_to:
-				(intent.completed_at ?? Math.floor(Date.now() / 1000)) +
-				RECEIPT_WINDOW_AFTER_SECONDS,
+				(intent.completed_at ?? nowUnix()) + RECEIPT_WINDOW_AFTER_SECONDS,
 		})
 	).filter(
 		(receipt) =>

@@ -27,6 +27,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { runWithClock } from "@/core/context/clock";
 import { violatesConstraint } from "@/core/idempotency";
 import type {
 	SubscriptionItemCreateRequest,
@@ -41,6 +42,7 @@ import {
 	subscriptionItemListSchema,
 	subscriptionItemUpdateSchema,
 } from "@/core/schemas";
+import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
@@ -358,91 +360,98 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 						404,
 					);
 				}
-
-				ensureSubscriptionModifiable(subscription);
-
-				const price = await ensureRecurringActivePrice(ctx, price_id);
-				ensureSubscriptionItemCadence(subscription, price);
-
-				const { result, event } =
-					await atomicStateChange<SubscriptionItemsResponse>(
-						ctx.context.adapter,
+				return await runWithClock(
+					await resolveRowClock(
 						ctx.context.internalAdapter,
-						{
-							execute: () =>
-								ctx.context.internalAdapter.createSubscriptionItem({
-									subscription_id,
-									price_id,
-									quantity: quantity ?? 1,
-									metadata,
-									proration_behavior,
-								}),
-							event: (item) => ({
-								type: EventsEnum.SUBSCRIPTION_ITEM_CREATED,
-								data: { subscription_item: item },
-								object_type: "subscription_item",
-								object_id: item.id,
-								api_version: ctx.context.version,
-								request_id: ctx.context.requestId,
-								idempotency_key: generateEventIdempotencyKey(
-									EventsEnum.SUBSCRIPTION_ITEM_CREATED,
-									item.id,
-								),
-							}),
-							afterEvent: async ({ result: item, event }) => {
-								await ctx.context.internalAdapter.createAuditLog({
-									action: AuditAction.CREATE,
-									actor_type: AuditActor.API,
-									object_type: "subscription_item",
-									object_id: item.id,
-									changes: { after: item },
-									api_version: event.api_version,
-									ip_address:
-										ctx.request?.headers.get("x-forwarded-for") ??
-										ctx.request?.headers.get("x-real-ip") ??
-										undefined,
-									user_agent:
-										ctx.request?.headers.get("user-agent") ?? undefined,
-									metadata: { request_id: ctx.context.requestId },
-								});
-							},
-						},
-					);
+						subscription.test_clock_id,
+					),
+					async () => {
+						ensureSubscriptionModifiable(subscription);
 
-				await runPostCommitEffects(ctx, {
-					event,
-					scope: "subscription_item.create",
-					task: async () => {
-						emitEvent(ctx.context, {
-							type: "subscription_item.created",
-							data: buildEventData({
-								domain: "subscription_item",
-								action: "created",
-								resource: result,
-								request: getSubscriptionItemRequestMeta(
-									ctx,
-									route,
-									startedAt,
-									201,
-								),
-								apiEvent: getSubscriptionItemApiEventMeta(event),
-								related: {
-									subscription: {
-										id: subscription.id,
-										status: subscription.status,
-									},
-									price: {
-										id: price.id,
-										billing_interval: price.billing_interval,
-										billing_interval_count: price.billing_interval_count,
+						const price = await ensureRecurringActivePrice(ctx, price_id);
+						ensureSubscriptionItemCadence(subscription, price);
+
+						const { result, event } =
+							await atomicStateChange<SubscriptionItemsResponse>(
+								ctx.context.adapter,
+								ctx.context.internalAdapter,
+								{
+									execute: () =>
+										ctx.context.internalAdapter.createSubscriptionItem({
+											subscription_id,
+											price_id,
+											quantity: quantity ?? 1,
+											metadata,
+											proration_behavior,
+										}),
+									event: (item) => ({
+										type: EventsEnum.SUBSCRIPTION_ITEM_CREATED,
+										data: { subscription_item: item },
+										object_type: "subscription_item",
+										object_id: item.id,
+										api_version: ctx.context.version,
+										request_id: ctx.context.requestId,
+										idempotency_key: generateEventIdempotencyKey(
+											EventsEnum.SUBSCRIPTION_ITEM_CREATED,
+											item.id,
+										),
+									}),
+									afterEvent: async ({ result: item, event }) => {
+										await ctx.context.internalAdapter.createAuditLog({
+											action: AuditAction.CREATE,
+											actor_type: AuditActor.API,
+											object_type: "subscription_item",
+											object_id: item.id,
+											changes: { after: item },
+											api_version: event.api_version,
+											ip_address:
+												ctx.request?.headers.get("x-forwarded-for") ??
+												ctx.request?.headers.get("x-real-ip") ??
+												undefined,
+											user_agent:
+												ctx.request?.headers.get("user-agent") ?? undefined,
+											metadata: { request_id: ctx.context.requestId },
+										});
 									},
 								},
-							}),
-						});
-					},
-				});
+							);
 
-				return ctx.json(result, { status: 201 });
+						await runPostCommitEffects(ctx, {
+							event,
+							scope: "subscription_item.create",
+							task: async () => {
+								emitEvent(ctx.context, {
+									type: "subscription_item.created",
+									data: buildEventData({
+										domain: "subscription_item",
+										action: "created",
+										resource: result,
+										request: getSubscriptionItemRequestMeta(
+											ctx,
+											route,
+											startedAt,
+											201,
+										),
+										apiEvent: getSubscriptionItemApiEventMeta(event),
+										related: {
+											subscription: {
+												id: subscription.id,
+												status: subscription.status,
+											},
+											price: {
+												id: price.id,
+												billing_interval: price.billing_interval,
+												billing_interval_count: price.billing_interval_count,
+											},
+										},
+									}),
+								});
+							},
+						});
+
+						return ctx.json(result, { status: 201 });
+					},
+				);
 			} catch (error) {
 				emitSubscriptionItemFailure(ctx, {
 					type: "subscription_item.create_failed",
@@ -706,116 +715,127 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 						404,
 					);
 				}
-
-				ensureSubscriptionModifiable(subscription);
-
-				let nextPrice = null;
-				if (price_id) {
-					nextPrice = await ensureRecurringActivePrice(ctx, price_id);
-					ensureSubscriptionItemCadence(subscription, nextPrice, existing.id);
-				}
-
-				const previousAttributes: Record<string, unknown> = {};
-				if (price_id !== undefined) {
-					previousAttributes.price_id = existing.price_id;
-				}
-				if (quantity !== undefined) {
-					previousAttributes.quantity = existing.quantity;
-				}
-				if (metadata !== undefined) {
-					previousAttributes.metadata = existing.metadata;
-				}
-
-				const { result, event } =
-					await atomicStateChange<SubscriptionItemsResponse>(
-						ctx.context.adapter,
+				return await runWithClock(
+					await resolveRowClock(
 						ctx.context.internalAdapter,
-						{
-							execute: () =>
-								ctx.context.internalAdapter.updateSubscriptionItem(id, {
-									price_id,
-									quantity,
-									metadata,
-									proration_behavior,
-								}),
-							event: (item) => ({
-								type: EventsEnum.SUBSCRIPTION_ITEM_UPDATED,
-								data: {
-									subscription_item: item,
-									previous_attributes: previousAttributes,
-								},
-								object_type: "subscription_item",
-								object_id: item.id,
-								api_version: ctx.context.version,
-								request_id: ctx.context.requestId,
-								idempotency_key: generateEventIdempotencyKey(
-									EventsEnum.SUBSCRIPTION_ITEM_UPDATED,
-									item.id,
-								),
-							}),
-							afterEvent: async ({ result: item, event }) => {
-								await ctx.context.internalAdapter.createAuditLog({
-									action: AuditAction.UPDATE,
-									actor_type: AuditActor.API,
-									object_type: "subscription_item",
-									object_id: item.id,
-									changes: {
-										before: previousAttributes,
-										after: item,
+						subscription.test_clock_id,
+					),
+					async () => {
+						ensureSubscriptionModifiable(subscription);
+
+						let nextPrice = null;
+						if (price_id) {
+							nextPrice = await ensureRecurringActivePrice(ctx, price_id);
+							ensureSubscriptionItemCadence(
+								subscription,
+								nextPrice,
+								existing.id,
+							);
+						}
+
+						const previousAttributes: Record<string, unknown> = {};
+						if (price_id !== undefined) {
+							previousAttributes.price_id = existing.price_id;
+						}
+						if (quantity !== undefined) {
+							previousAttributes.quantity = existing.quantity;
+						}
+						if (metadata !== undefined) {
+							previousAttributes.metadata = existing.metadata;
+						}
+
+						const { result, event } =
+							await atomicStateChange<SubscriptionItemsResponse>(
+								ctx.context.adapter,
+								ctx.context.internalAdapter,
+								{
+									execute: () =>
+										ctx.context.internalAdapter.updateSubscriptionItem(id, {
+											price_id,
+											quantity,
+											metadata,
+											proration_behavior,
+										}),
+									event: (item) => ({
+										type: EventsEnum.SUBSCRIPTION_ITEM_UPDATED,
+										data: {
+											subscription_item: item,
+											previous_attributes: previousAttributes,
+										},
+										object_type: "subscription_item",
+										object_id: item.id,
+										api_version: ctx.context.version,
+										request_id: ctx.context.requestId,
+										idempotency_key: generateEventIdempotencyKey(
+											EventsEnum.SUBSCRIPTION_ITEM_UPDATED,
+											item.id,
+										),
+									}),
+									afterEvent: async ({ result: item, event }) => {
+										await ctx.context.internalAdapter.createAuditLog({
+											action: AuditAction.UPDATE,
+											actor_type: AuditActor.API,
+											object_type: "subscription_item",
+											object_id: item.id,
+											changes: {
+												before: previousAttributes,
+												after: item,
+											},
+											api_version: event.api_version,
+											ip_address:
+												ctx.request?.headers.get("x-forwarded-for") ??
+												ctx.request?.headers.get("x-real-ip") ??
+												undefined,
+											user_agent:
+												ctx.request?.headers.get("user-agent") ?? undefined,
+											metadata: { request_id: ctx.context.requestId },
+										});
 									},
-									api_version: event.api_version,
-									ip_address:
-										ctx.request?.headers.get("x-forwarded-for") ??
-										ctx.request?.headers.get("x-real-ip") ??
-										undefined,
-									user_agent:
-										ctx.request?.headers.get("user-agent") ?? undefined,
-									metadata: { request_id: ctx.context.requestId },
+								},
+							);
+
+						await runPostCommitEffects(ctx, {
+							event,
+							scope: "subscription_item.update",
+							task: async () => {
+								emitEvent(ctx.context, {
+									type: "subscription_item.updated",
+									data: buildEventData({
+										domain: "subscription_item",
+										action: "updated",
+										resource: result,
+										request: getSubscriptionItemRequestMeta(
+											ctx,
+											route,
+											startedAt,
+											200,
+										),
+										apiEvent: getSubscriptionItemApiEventMeta(event),
+										details: {
+											previousAttributes,
+											nextPrice: nextPrice
+												? {
+														id: nextPrice.id,
+														billing_interval: nextPrice.billing_interval,
+														billing_interval_count:
+															nextPrice.billing_interval_count,
+													}
+												: null,
+										},
+										related: {
+											subscription: {
+												id: subscription.id,
+												status: subscription.status,
+											},
+										},
+									}),
 								});
 							},
-						},
-					);
-
-				await runPostCommitEffects(ctx, {
-					event,
-					scope: "subscription_item.update",
-					task: async () => {
-						emitEvent(ctx.context, {
-							type: "subscription_item.updated",
-							data: buildEventData({
-								domain: "subscription_item",
-								action: "updated",
-								resource: result,
-								request: getSubscriptionItemRequestMeta(
-									ctx,
-									route,
-									startedAt,
-									200,
-								),
-								apiEvent: getSubscriptionItemApiEventMeta(event),
-								details: {
-									previousAttributes,
-									nextPrice: nextPrice
-										? {
-												id: nextPrice.id,
-												billing_interval: nextPrice.billing_interval,
-												billing_interval_count:
-													nextPrice.billing_interval_count,
-											}
-										: null,
-								},
-								related: {
-									subscription: {
-										id: subscription.id,
-										status: subscription.status,
-									},
-								},
-							}),
 						});
-					},
-				});
 
-				return ctx.json(result, { status: 200 });
+						return ctx.json(result, { status: 200 });
+					},
+				);
 			} catch (error) {
 				emitSubscriptionItemFailure(ctx, {
 					type: "subscription_item.update_failed",
@@ -933,100 +953,109 @@ export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
 						404,
 					);
 				}
-
-				ensureSubscriptionModifiable(subscription);
-
-				const { result, event } =
-					await atomicStateChange<SubscriptionItemDeleteResponse>(
-						ctx.context.adapter,
+				return await runWithClock(
+					await resolveRowClock(
 						ctx.context.internalAdapter,
-						{
-							execute: async () => {
-								const siblingItems =
-									await ctx.context.internalAdapter.findSubscriptionItemsBySubscription(
-										existing.subscription_id,
-									);
+						subscription.test_clock_id,
+					),
+					async () => {
+						ensureSubscriptionModifiable(subscription);
 
-								if (siblingItems.length <= 1) {
-									throw new ApiError(
-										"Cannot delete the last item on a subscription. Cancel the subscription instead.",
-										"LAST_ITEM",
-										400,
-									);
-								}
+						const { result, event } =
+							await atomicStateChange<SubscriptionItemDeleteResponse>(
+								ctx.context.adapter,
+								ctx.context.internalAdapter,
+								{
+									execute: async () => {
+										const siblingItems =
+											await ctx.context.internalAdapter.findSubscriptionItemsBySubscription(
+												existing.subscription_id,
+											);
 
-								return ctx.context.internalAdapter.deleteSubscriptionItem(id);
-							},
-							event: () => ({
-								type: EventsEnum.SUBSCRIPTION_ITEM_DELETED,
-								data: {
-									subscription_item: {
-										id: existing.id,
-										object: "subscription_item" as const,
-										deleted: true as const,
+										if (siblingItems.length <= 1) {
+											throw new ApiError(
+												"Cannot delete the last item on a subscription. Cancel the subscription instead.",
+												"LAST_ITEM",
+												400,
+											);
+										}
+
+										return ctx.context.internalAdapter.deleteSubscriptionItem(
+											id,
+										);
+									},
+									event: () => ({
+										type: EventsEnum.SUBSCRIPTION_ITEM_DELETED,
+										data: {
+											subscription_item: {
+												id: existing.id,
+												object: "subscription_item" as const,
+												deleted: true as const,
+											},
+										},
+										object_type: "subscription_item",
+										object_id: id,
+										api_version: ctx.context.version,
+										request_id: ctx.context.requestId,
+										idempotency_key: generateEventIdempotencyKey(
+											EventsEnum.SUBSCRIPTION_ITEM_DELETED,
+											id,
+										),
+									}),
+									afterEvent: async ({ event }) => {
+										await ctx.context.internalAdapter.createAuditLog({
+											action: AuditAction.DELETE,
+											actor_type: AuditActor.API,
+											object_type: "subscription_item",
+											object_id: id,
+											changes: { before: existing },
+											api_version: event.api_version,
+											ip_address:
+												ctx.request?.headers.get("x-forwarded-for") ??
+												ctx.request?.headers.get("x-real-ip") ??
+												undefined,
+											user_agent:
+												ctx.request?.headers.get("user-agent") ?? undefined,
+											metadata: { request_id: ctx.context.requestId },
+										});
 									},
 								},
-								object_type: "subscription_item",
-								object_id: id,
-								api_version: ctx.context.version,
-								request_id: ctx.context.requestId,
-								idempotency_key: generateEventIdempotencyKey(
-									EventsEnum.SUBSCRIPTION_ITEM_DELETED,
-									id,
-								),
-							}),
-							afterEvent: async ({ event }) => {
-								await ctx.context.internalAdapter.createAuditLog({
-									action: AuditAction.DELETE,
-									actor_type: AuditActor.API,
-									object_type: "subscription_item",
-									object_id: id,
-									changes: { before: existing },
-									api_version: event.api_version,
-									ip_address:
-										ctx.request?.headers.get("x-forwarded-for") ??
-										ctx.request?.headers.get("x-real-ip") ??
-										undefined,
-									user_agent:
-										ctx.request?.headers.get("user-agent") ?? undefined,
-									metadata: { request_id: ctx.context.requestId },
+							);
+
+						await runPostCommitEffects(ctx, {
+							event,
+							scope: "subscription_item.delete",
+							task: async () => {
+								emitEvent(ctx.context, {
+									type: "subscription_item.deleted",
+									data: buildEventData({
+										domain: "subscription_item",
+										action: "deleted",
+										resource: result,
+										request: getSubscriptionItemRequestMeta(
+											ctx,
+											route,
+											startedAt,
+											200,
+										),
+										apiEvent: getSubscriptionItemApiEventMeta(event),
+										details: {
+											previous: existing,
+										},
+										related: {
+											subscription: {
+												id: subscription.id,
+												status: subscription.status,
+											},
+										},
+									}),
 								});
 							},
-						},
-					);
-
-				await runPostCommitEffects(ctx, {
-					event,
-					scope: "subscription_item.delete",
-					task: async () => {
-						emitEvent(ctx.context, {
-							type: "subscription_item.deleted",
-							data: buildEventData({
-								domain: "subscription_item",
-								action: "deleted",
-								resource: result,
-								request: getSubscriptionItemRequestMeta(
-									ctx,
-									route,
-									startedAt,
-									200,
-								),
-								apiEvent: getSubscriptionItemApiEventMeta(event),
-								details: {
-									previous: existing,
-								},
-								related: {
-									subscription: {
-										id: subscription.id,
-										status: subscription.status,
-									},
-								},
-							}),
 						});
-					},
-				});
 
-				return ctx.json(result, { status: 200 });
+						return ctx.json(result, { status: 200 });
+					},
+				);
 			} catch (error) {
 				emitSubscriptionItemFailure(ctx, {
 					type: "subscription_item.delete_failed",
