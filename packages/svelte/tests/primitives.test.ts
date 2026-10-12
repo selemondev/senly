@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { render, screen } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { createRawSnippet } from "svelte";
@@ -15,6 +18,12 @@ import ToggleGroupFixture from "./fixtures/toggle-group-fixture.svelte";
 
 const text = (value: string) =>
 	createRawSnippet(() => ({ render: () => `<span>${value}</span>` }));
+
+// happy-dom ignores :where() around a complex selector, so the test unwraps it.
+const selectRingCss = readFileSync(
+	join(import.meta.dirname, "../src/select.css"),
+	"utf8",
+).replace(/:where\((.+)\) \{/g, "$1 {");
 
 describe("Button", () => {
 	it("renders Base UI's button attributes and the variant classes", () => {
@@ -212,6 +221,44 @@ describe("Select", () => {
 
 		await userEvent.click(other);
 		expect(screen.getByTestId("selected").textContent).toBe("airtel");
+	});
+
+	it("marks every option's aria-selected like Base UI", async () => {
+		render(SelectFixture, { value: "mpesa" });
+		await userEvent.click(screen.getByRole("combobox", { name: "Network" }));
+
+		const selected = await screen.findByRole("option", { name: "M-Pesa" });
+		const other = screen.getByRole("option", { name: "Airtel Money" });
+		expect(selected.getAttribute("aria-selected")).toBe("true");
+		expect(other.getAttribute("aria-selected")).toBe("false");
+	});
+
+	it("rings the keyboard-highlighted option but not a hovered one", async () => {
+		const style = document.createElement("style");
+		style.textContent = selectRingCss;
+		document.head.append(style);
+		render(SelectFixture, { value: "mpesa" });
+		const trigger = screen.getByRole("combobox", { name: "Network" });
+
+		trigger.focus();
+		await userEvent.keyboard("{Enter}");
+		const listbox = await screen.findByRole("listbox");
+		await userEvent.keyboard("{ArrowDown}");
+
+		const second = screen.getByRole("option", { name: "Airtel Money" });
+		expect(second.hasAttribute("data-highlighted")).toBe(true);
+		expect(trigger.getAttribute("aria-activedescendant")).toBe(second.id);
+		expect(listbox.hasAttribute("data-keyboard-nav")).toBe(true);
+		expect(getComputedStyle(second).outlineStyle).toBe("solid");
+		expect(getComputedStyle(second).outlineWidth).toBe("2px");
+		expect(getComputedStyle(second).outlineOffset).toBe("-2px");
+
+		const first = screen.getByRole("option", { name: "M-Pesa" });
+		await userEvent.hover(first);
+		expect(first.hasAttribute("data-highlighted")).toBe(true);
+		expect(listbox.hasAttribute("data-keyboard-nav")).toBe(false);
+		expect(getComputedStyle(first).outlineStyle).not.toBe("solid");
+		style.remove();
 	});
 });
 
