@@ -27,7 +27,10 @@ import {
 	selectStaleRefunds,
 } from "@/core/payments/status-sweeper";
 import type { DarajaClient } from "@/core/providers/daraja/types";
-import { runTestClockAdvance } from "@/core/test-clocks/advance";
+import {
+	failDeadTestClockAdvance,
+	runTestClockAdvance,
+} from "@/core/test-clocks/advance";
 import type {
 	GenericEndpointContext,
 	InternalAdapter,
@@ -952,6 +955,26 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				workerOpts(connection, "testClock"),
 			)
 		: undefined;
+	// The advance settles its own failures; this covers a job that died (a stall, a settle that
+	// threw), which would otherwise leave the clock ADVANCING for good.
+	testClockWorker?.on("failed", async (job, error) => {
+		if (!job) return;
+		try {
+			await failDeadTestClockAdvance(deps, job.data.data.test_clock_id, error);
+		} catch (settleError) {
+			deps.context.logger.error(
+				settleError instanceof Error
+					? settleError
+					: new Error(String(settleError)),
+				{
+					details: {
+						operation: "test_clock_advance",
+						testClockId: job.data.data.test_clock_id,
+					},
+				},
+			);
+		}
+	});
 	for (const [name, worker] of Object.entries({
 		webhook: webhookWorker,
 		payment: paymentWorker,
