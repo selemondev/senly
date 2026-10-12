@@ -27,6 +27,8 @@ import {
 	subscriptionResumeInputSchema,
 	usageEventCreateInputSchema,
 	TIERS_REFUSED_ARCHIVED,
+	testClockAdvanceInputSchema,
+	testClockCreateInputSchema,
 	TIERS_REFUSED_UNARCHIVED,
 } from "./contract";
 import type {
@@ -56,6 +58,11 @@ import type {
 	SubscriptionPauseInput,
 	SubscriptionSummary,
 	UsageEventSummary,
+	TestClockDeleted,
+	TestClockListQuery,
+	TestClockStatus,
+	TestClockSummary,
+	TestClockFailure,
 } from "./contract";
 import {
 	StudioDomainError,
@@ -64,6 +71,7 @@ import {
 	toInvoiceDomainError,
 	toMeterDomainError,
 	toSubscriptionDomainError,
+	toTestClockDomainError,
 } from "./errors";
 import {
 	eventTypeFromPayload,
@@ -156,6 +164,14 @@ export type DomainWriteCallables = {
 	};
 	meterEvents: {
 		create: DomainWriteCallable;
+	};
+	/** Optional: an app on a @senly/core without test clocks has none, and Studio treats them as off. */
+	testClocks?: {
+		list: DomainWriteCallable;
+		retrieve: DomainWriteCallable;
+		create: DomainWriteCallable;
+		advance: DomainWriteCallable;
+		delete: DomainWriteCallable;
 	};
 };
 
@@ -1430,4 +1446,167 @@ export const createUsageEvent = async (
 		}),
 	);
 	return toUsageEventSummary(usageEventFrom(answer), customer.name);
+};
+
+/** A test clock as the API answers it: unix seconds, UPPER_SNAKE status. */
+export type SdkTestClock = {
+	id: string;
+	name: string;
+	frozen_time: number;
+	status: string;
+	advance_target: number | null;
+	failure: TestClockFailure | null;
+	created_at: number;
+};
+
+const testClocksOf = (
+	api: DomainWriteCallables,
+): NonNullable<DomainWriteCallables["testClocks"]> => {
+	if (api.testClocks === undefined) {
+		throw new StudioDomainError(
+			"test_clocks_disabled",
+			"This app's @senly/core has no test clocks. Upgrade it and set `testClocks: true` in createSenly to use them.",
+		);
+	}
+	return api.testClocks;
+};
+
+const testClockFrom = (value: unknown): SdkTestClock => {
+	if (
+		!hasId(value) ||
+		!("frozen_time" in value) ||
+		typeof value.frozen_time !== "number"
+	) {
+		throw new StudioDomainError(
+			"write_failed",
+			"the instance answered a test clock call with something that is not a test clock.",
+		);
+	}
+	// SAFETY: validated by the route against the version's test clock response
+	// schema before it was returned; `id` and `frozen_time` are checked above.
+	return value as unknown as SdkTestClock;
+};
+
+export const toTestClockSummary = (clock: SdkTestClock): TestClockSummary => ({
+	id: clock.id,
+	name: clock.name,
+	frozenTime: isoFromUnix(clock.frozen_time),
+	// SAFETY: a `test_clock_status` enum label; the column constrains it.
+	status: clock.status as TestClockStatus,
+	advanceTarget: isoFromUnixOrNull(clock.advance_target),
+	failure: clock.failure,
+	createdAt: isoFromUnix(clock.created_at),
+});
+
+/** Answers the API's page; the lane adds each clock's customer count. */
+export const listTestClocks = async (
+	api: DomainWriteCallables,
+	query: TestClockListQuery,
+): Promise<{ data: TestClockSummary[]; hasMore: boolean }> => {
+	const testClocks = testClocksOf(api);
+	try {
+		const page = await testClocks.list({
+			query:
+				query.startingAfter === undefined
+					? { limit: query.limit }
+					: { limit: query.limit, starting_after: query.startingAfter },
+		});
+		if (
+			typeof page !== "object" ||
+			page === null ||
+			!("data" in page) ||
+			!Array.isArray(page.data)
+		) {
+			throw new StudioDomainError(
+				"domain_unavailable",
+				"the instance answered the test clock list with something that is not a list.",
+			);
+		}
+		return {
+			data: page.data.map((clock: unknown) =>
+				toTestClockSummary(testClockFrom(clock)),
+			),
+			hasMore: "has_more" in page && page.has_more === true,
+		};
+	} catch (error) {
+		throw toTestClockDomainError(error, "domain_unavailable");
+	}
+};
+
+export const retrieveTestClock = async (
+	api: DomainWriteCallables,
+	testClockId: string,
+): Promise<TestClockSummary> => {
+	const testClocks = testClocksOf(api);
+	try {
+		return toTestClockSummary(
+			testClockFrom(await testClocks.retrieve({ params: { id: testClockId } })),
+		);
+	} catch (error) {
+		throw toTestClockDomainError(error, "domain_unavailable");
+	}
+};
+
+export const createTestClock = async (
+	api: DomainWriteCallables,
+	input: unknown,
+): Promise<TestClockSummary> => {
+	const testClocks = testClocksOf(api);
+	const parsed = testClockCreateInputSchema.safeParse(input);
+	if (!parsed.success) throw invalidInput(parsed.error);
+
+	try {
+		return toTestClockSummary(
+			testClockFrom(
+				await testClocks.create({
+					body: {
+						name: parsed.data.name,
+						frozen_time: Math.floor(Date.parse(parsed.data.frozenTime) / 1000),
+					},
+				}),
+			),
+		);
+	} catch (error) {
+		throw toTestClockDomainError(error);
+	}
+};
+
+/** Answers the clock as `ADVANCING`; the advance itself runs on the worker. */
+export const advanceTestClock = async (
+	api: DomainWriteCallables,
+	testClockId: string,
+	input: unknown,
+): Promise<TestClockSummary> => {
+	const testClocks = testClocksOf(api);
+	const parsed = testClockAdvanceInputSchema.safeParse(input);
+	if (!parsed.success) throw invalidInput(parsed.error);
+
+	try {
+		return toTestClockSummary(
+			testClockFrom(
+				await testClocks.advance({
+					params: { id: testClockId },
+					body: { to: Math.floor(Date.parse(parsed.data.to) / 1000) },
+				}),
+			),
+		);
+	} catch (error) {
+		throw toTestClockDomainError(error);
+	}
+};
+
+/** The API soft-deletes the clock's customers with it and refuses while it advances. */
+export const deleteTestClock = async (
+	api: DomainWriteCallables,
+	testClockId: string,
+): Promise<TestClockDeleted> => {
+	const testClocks = testClocksOf(api);
+	try {
+		return deletedFrom(
+			await testClocks.delete({ params: { id: testClockId } }),
+			"test clock",
+		);
+	} catch (error) {
+		throw toTestClockDomainError(error);
+	}
 };

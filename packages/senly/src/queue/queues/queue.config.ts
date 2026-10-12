@@ -64,8 +64,14 @@ export const createQueues = (
 ): InternalQueues => {
 	const { connection, prefix } = connectionConfig;
 	const queues = {} as InternalQueues;
+	const queueEntries: {
+		key: keyof InternalQueues;
+		id: keyof typeof QUEUE_IDS;
+	}[] = connectionConfig.testClocks
+		? [...QUEUES, { key: "testClock", id: "QUEUE_TEST_CLOCK" }]
+		: [...QUEUES];
 
-	for (const { key, id } of QUEUES) {
+	for (const { key, id } of queueEntries) {
 		const queueId = QUEUE_IDS[id];
 		const name = prefix ? `${prefix}-${queueId}` : queueId;
 		const retention = createQueueRetentionConfig(options?.[key]);

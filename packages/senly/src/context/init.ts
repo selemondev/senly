@@ -1,5 +1,5 @@
 import type { EmailAdapter } from "@senly/email";
-import { SenlyError } from "@senly/errors";
+import { SenlyError, TestClocksDisabledError } from "@senly/errors";
 import { isDevelopment, isStudioRun } from "@senly/std-env";
 
 import { getAdapter } from "@/core/db/adapters/get-adapter";
@@ -12,6 +12,10 @@ import { paymentRegistry } from "../payments/registry";
 import { resolveSenlyPlugins } from "../plugins/runtime";
 import type { SenlyWrappedEndpointTree } from "../plugins/types";
 import { BASE_URLS, getToken } from "../providers/daraja/constant";
+import {
+	createSimulatedDarajaClient,
+	deliverToSenly,
+} from "../providers/daraja/simulator";
 import { createQueues } from "../queue/queues/queue.config";
 import { registerScheduledJobs } from "../queue/scheduler";
 import { createWorkers } from "../queue/workers/worker.config";
@@ -105,6 +109,7 @@ export const init = async <Options extends SenlyOptions>(
 	const internalQueues = createQueues({
 		connection: queueConnection,
 		prefix: "senly",
+		testClocks: options.testClocks === true,
 	});
 	ctx.internalQueues = internalQueues;
 	ctx.queueConnection = queueConnection;
@@ -148,6 +153,19 @@ export const init = async <Options extends SenlyOptions>(
 	// Refund reversals run through the provider registry; give it this client so
 	// their ResultURL follows `baseURL` instead of only `SENLY_URL`.
 	paymentRegistry.register(createDarajaProvider(darajaClient));
+	const deliverSimulated = deliverToSenly(runtimeCtx);
+	const darajaClientFor = (testClockId: string | null) => {
+		if (!testClockId) return darajaClient;
+		// A clocked row must never reach Safaricom, even in a process started without test clocks.
+		if (!options.testClocks) throw new TestClocksDisabledError();
+		return createSimulatedDarajaClient({
+			testClockId,
+			internalAdapter: ctx.internalAdapter,
+			deliver: deliverSimulated,
+			queues: internalQueues,
+			getBaseURL: () => ctx.baseURL,
+		});
+	};
 	// Studio connectors observe but never operate: workers and schedulers belong to
 	// the host app's process.
 	if (!isStudioRun()) {
@@ -159,6 +177,7 @@ export const init = async <Options extends SenlyOptions>(
 			internalAdapter: ctx.internalAdapter,
 			apiVersion: ctx.version as ApiVersion,
 			darajaClient,
+			darajaClientFor,
 			breakers: createProviderCircuitBreakers(),
 			queues: internalQueues,
 			webhookSecret: ctx.secret,

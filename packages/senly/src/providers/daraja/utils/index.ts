@@ -2,6 +2,8 @@ import { Buffer } from "node:buffer";
 
 import { ENV, isDevelopment } from "@senly/std-env";
 
+import { realClock } from "@/core/context/clock";
+
 import { DarajaProviderError } from "../client";
 
 const DARAJA_CALLBACK_IPS = new Set([
@@ -20,7 +22,7 @@ const DARAJA_CALLBACK_IPS = new Set([
 ]);
 
 export const generateTimestamp = (): string => {
-	const now = new Date();
+	const now = realClock.now();
 	const year = now.getFullYear();
 	const month = String(now.getMonth() + 1).padStart(2, "0");
 	const day = String(now.getDate()).padStart(2, "0");
@@ -58,11 +60,11 @@ export const normalizePhoneNumber = (phoneNumber: string): string => {
 	}
 
 	if (!normalizedPhoneNumber.startsWith("254")) {
-		DarajaProviderError("2001");
+		DarajaProviderError("400.002.02");
 	}
 
 	if (normalizedPhoneNumber.length !== 12) {
-		DarajaProviderError("2001");
+		DarajaProviderError("400.002.02");
 	}
 
 	return normalizedPhoneNumber;

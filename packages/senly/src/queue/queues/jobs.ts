@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 
+import { TestClocksDisabledError } from "@senly/errors";
 import type { JobsOptions } from "bullmq";
 
+import { currentClock, now, realClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import type {
 	EmailJobData,
@@ -22,6 +24,8 @@ import type {
 	SubscriptionPauseResumeJobData,
 	SubscriptionRenewalJobData,
 	SubscriptionTrialEndJobData,
+	TestClockAdvanceJobData,
+	TestClockJobData,
 	WebhookDeliveryJobData,
 	WebhookJobData,
 } from "@/core/types/queues.interface";
@@ -84,7 +88,8 @@ export const enqueuePaymentStatusCheck = async (
 ) => {
 	const jobData: PaymentJobData = { type: "status_check", data };
 	return queues.payment.add(`payment:status_check:${data.provider}`, jobData, {
-		jobId: `sc-${data.payment_intent_id}:${Date.now()}`,
+		// BullMQ rejects a custom id with one colon (it reserves `a:b:c` for repeatable jobs).
+		jobId: `sc-${data.payment_intent_id}-${realClock.now().getTime()}`,
 		...opts,
 	});
 };
@@ -158,8 +163,9 @@ export const enqueueSubscriptionRenewal = async (
 ) => {
 	const jobData: SubscriptionJobData = { type: "renewal", data };
 	return queues.subscription.add("subscription:renewal", jobData, {
-		// Scoped to the period so a lingering completed job cannot block the next renewal.
-		jobId: `sub-renew-${data.subscription_id}-${data.period_end}`,
+		// Scoped to the period so a lingering completed job cannot block the next renewal. Unix seconds,
+		// not the ISO string: BullMQ rejects custom ids with colons.
+		jobId: `sub-renew-${data.subscription_id}-${Math.floor(Date.parse(data.period_end) / 1000)}`,
 		...opts,
 	});
 };
@@ -224,6 +230,19 @@ export const enqueueSubscriptionResume = async (
 	});
 };
 
+/** One attempt: a failed advance is recorded on the clock (`FAILED`) and resumed by advancing again. */
+export const enqueueTestClockAdvance = async (
+	queues: InternalQueues,
+	data: TestClockAdvanceJobData,
+) => {
+	if (!queues.testClock) throw new TestClocksDisabledError();
+	const jobData: TestClockJobData = { type: "test_clock_advance", data };
+	return queues.testClock.add("test_clock:advance", jobData, {
+		jobId: `clock-advance-${stripPrefix(data.test_clock_id)}-${randomUUID()}`,
+		attempts: 1,
+	});
+};
+
 export const enqueueEmail = async (
 	queues: InternalQueues,
 	data: EmailJobData,
@@ -234,17 +253,22 @@ export const enqueueEmail = async (
 	}
 
 	return queues.email.add(`email:${data.type}`, data, {
-		jobId: `email-${data.type}:${data.customer_id}:${randomUUID()}`,
+		jobId: `email-${data.type}-${data.customer_id}-${randomUUID()}`,
 		...opts,
 	});
 };
+
+// Under a test clock the advance's due-event finder runs this work from the rows' own dates; a
+// wall-time delayed job would fire on real time and bill the clocked customer a second time.
+const onTestClock = () => currentClock().testClockId !== null;
 
 export const scheduleSubscriptionRenewal = async (
 	queues: InternalQueues,
 	data: SubscriptionRenewalJobData,
 	renewAt: Date,
 ) => {
-	const delay = Math.max(0, renewAt.getTime() - Date.now());
+	if (onTestClock()) return null;
+	const delay = Math.max(0, renewAt.getTime() - now().getTime());
 	return enqueueSubscriptionRenewal(queues, data, { delay });
 };
 
@@ -253,7 +277,8 @@ export const scheduleSubscriptionTrialEnd = async (
 	data: SubscriptionTrialEndJobData,
 	trialEnd: Date,
 ) => {
-	const delay = Math.max(0, trialEnd.getTime() - Date.now());
+	if (onTestClock()) return null;
+	const delay = Math.max(0, trialEnd.getTime() - now().getTime());
 	return enqueueSubscriptionTrialEnd(queues, data, { delay });
 };
 
@@ -271,17 +296,22 @@ export const dunningDelayAfterAttempt = (attempt: number) =>
 export const scheduleNextDunningAttempt = async (
 	queues: InternalQueues,
 	data: SubscriptionDunningJobData,
-) =>
-	enqueueSubscriptionDunning(queues, data, {
+) => {
+	if (onTestClock()) return null;
+	return enqueueSubscriptionDunning(queues, data, {
 		delay: dunningDelayAfterAttempt(data.attempt - 1),
 	});
+};
 
 /** In case the callback never arrives. */
 export const schedulePaymentStatusCheck = async (
 	queues: InternalQueues,
 	data: PaymentStatusCheckJobData,
 	delayMs: number = 30_000,
-) => enqueuePaymentStatusCheck(queues, data, { delay: delayMs });
+) => {
+	if (onTestClock()) return null;
+	return enqueuePaymentStatusCheck(queues, data, { delay: delayMs });
+};
 
 export const scheduleTrialEndingEmail = async (
 	queues: InternalQueues,
@@ -293,7 +323,8 @@ export const scheduleTrialEndingEmail = async (
 	},
 	sendAt: Date,
 ) => {
-	const delay = Math.max(0, sendAt.getTime() - Date.now());
+	if (onTestClock()) return null;
+	const delay = Math.max(0, sendAt.getTime() - now().getTime());
 	return enqueueEmail(
 		queues,
 		{

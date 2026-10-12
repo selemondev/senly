@@ -33,6 +33,15 @@ export const DARAJA_ERROR_REGISTRY = {
 		url: "/errors/transaction-timeout",
 	},
 
+	invalid_pin: {
+		code: "invalid_pin",
+		type: ERROR_TYPE.PAYMENT,
+		statusCode: 402,
+		message: "Wrong M-PESA PIN.",
+		description: "The customer entered the wrong M-PESA PIN.",
+		url: "/errors/invalid-pin",
+	},
+
 	transaction_in_progress: {
 		code: "transaction_in_progress",
 		type: ERROR_TYPE.PAYMENT,

@@ -5,6 +5,8 @@ import * as mysql from "drizzle-orm/mysql-core";
 import * as pg from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
 
+import { realClock } from "@/core/context/clock";
+
 import type {
 	ColumnIR,
 	JsonDefault,
@@ -266,7 +268,7 @@ const compileRuntime = (
 			if (col.generated === "uuidv7")
 				builder = builder.$defaultFn?.(() => uuidv7()) ?? builder;
 			if (col.onUpdateNow)
-				builder = builder.$onUpdate?.(() => new Date()) ?? builder;
+				builder = builder.$onUpdate?.(() => realClock.now()) ?? builder;
 			if (col.default !== null)
 				builder = builder.default?.(defaultValue(col)) ?? builder;
 			if (col.defaultNow) {
@@ -275,7 +277,7 @@ const compileRuntime = (
 					(col.type === "timestamp" || col.type === "timestamptz")
 						? (builder
 								.default?.(sql.raw("CURRENT_TIMESTAMP(6)"))
-								?.$defaultFn?.(() => new Date()) ?? builder)
+								?.$defaultFn?.(() => realClock.now()) ?? builder)
 						: (builder.defaultNow?.() ?? builder);
 			}
 			if (col.unique) builder = builder.unique?.() ?? builder;

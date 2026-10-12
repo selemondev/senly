@@ -35,6 +35,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { now, realClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import {
 	claimIdempotencyRecord,
@@ -70,7 +71,7 @@ import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import type { Metadata } from "@/core/utils/metadata";
-import { getTrustedRequestIp } from "@/core/utils/request-ip";
+import { getCallbackSourceIp } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
 
@@ -109,6 +110,11 @@ const paymentIntentResponseOpenApiSchema: BetterCallOpenAPISchema = {
 				message: { type: "string" },
 				timestamp: { type: "string" },
 			},
+		},
+		test_clock_id: {
+			type: "string",
+			nullable: true,
+			description: "The test clock the customer is on, or null for real time",
 		},
 		metadata: {
 			type: "object",
@@ -347,7 +353,7 @@ const recoverPaymentIntentInitiationFailure = async (
 			last_error: {
 				code: "PAYMENT_INITIATION_FAILED",
 				message,
-				timestamp: new Date().toISOString(),
+				timestamp: realClock.now().toISOString(),
 			},
 		},
 	);
@@ -369,6 +375,7 @@ const paymentIntentExample = {
 	subscription_id: null,
 	invoice_id: null,
 	last_error: null,
+	test_clock_id: null,
 	metadata: {
 		order_id: "ord_8842",
 	},
@@ -534,7 +541,7 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const {
 				amount,
 				currency,
@@ -837,7 +844,7 @@ export const retrievePaymentIntent = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 
 			try {
@@ -1001,7 +1008,7 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 			const { amount, phone_number, description, metadata } = ctx.body;
 
@@ -1265,7 +1272,7 @@ export const listPaymentIntents = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { customer_id, status, limit, starting_after, ending_before } =
 				ctx.query;
 
@@ -1429,7 +1436,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 			const { phone_number } = ctx.body;
 			let acquiredIdempotencyRecordId: string | null = null;
@@ -1712,7 +1719,7 @@ export const cancelPaymentIntent = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 			const { cancellation_reason } = ctx.body;
 
@@ -1744,7 +1751,7 @@ export const cancelPaymentIntent = (rateLimiter: RateLimiters) =>
 									[previousStatus as PaymentIntentStatus],
 									{
 										status: PaymentIntentStatus.CANCELED,
-										canceled_at: new Date(),
+										canceled_at: now(),
 										metadata: {
 											...(existing.metadata as Metadata),
 											canceled_from_status: previousStatus,
@@ -1883,14 +1890,11 @@ export const receiveDarajaCallback = () =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			try {
-				const requestHeaders = ctx.request?.headers;
-				const clientIp = requestHeaders
-					? getTrustedRequestIp(requestHeaders, {
-							trustedIpHeaders: ctx.context.options.trustedIpHeaders,
-						})
-					: null;
+				const clientIp = getCallbackSourceIp(ctx.request, {
+					trustedIpHeaders: ctx.context.options.trustedIpHeaders,
+				});
 				if (!clientIp) {
 					throw new ApiError(
 						"Could not determine callback source IP",

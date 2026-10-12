@@ -78,13 +78,13 @@ describe("metering schemas", () => {
 		).toBe(false);
 	});
 
-	test("defaults event properties and timestamp", () => {
+	test("defaults event properties and leaves a missing timestamp to the route's clock", () => {
 		const parsed = usageEventCreateSchema.parse({
 			external_customer_id: "customer-1",
 			event_name: "request.completed",
 			idempotency_key: "event-1",
 		});
 		expect(parsed.properties).toEqual({});
-		expect(parsed.timestamp).toBeInstanceOf(Date);
+		expect(parsed.timestamp).toBeUndefined();
 	});
 });

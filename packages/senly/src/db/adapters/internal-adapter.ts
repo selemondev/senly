@@ -1,4 +1,9 @@
-import { ApiError, CodedError } from "@senly/errors";
+import {
+	ApiError,
+	CodedError,
+	TestClockNotFoundError,
+	type TestClockOutcomeName,
+} from "@senly/errors";
 import type {
 	AuditAction,
 	AuditActor,
@@ -33,8 +38,10 @@ import {
 import { uuidv7 } from "uuidv7";
 
 import { runWithTransaction } from "@/core/context";
+import { currentClock, now, realClock } from "@/core/context/clock";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
+import { DUNNING_SCAN_LEAD_DAYS } from "@/core/payments/dunning-cadence";
 import { minorUnitsToShillings } from "@/core/payments/money-scale";
 import type {
 	AgentAuthorizationPolicyResponse,
@@ -52,11 +59,11 @@ import type {
 	BenefitListResponse,
 	BenefitOauthLinkResponse,
 	BenefitResponse,
-	CheckoutSessionResponse,
-	CustomerCreate,
+	CheckoutSessionResponse as PublicCheckoutSessionResponse,
+	CustomerCreate as PublicCustomerCreate,
 	CustomerDeleteResponse,
 	CustomerListResponse,
-	CustomerResponse,
+	CustomerResponse as PublicCustomerResponse,
 	CustomerUpdate,
 	DiscountCreateRequest,
 	DiscountRedemptionListResponse,
@@ -67,7 +74,7 @@ import type {
 	InvoiceItemCreateRequest,
 	InvoiceItemsResponse,
 	InvoiceItemUpdateRequest,
-	InvoiceResponse,
+	InvoiceResponse as PublicInvoiceResponse,
 	LicenseKeyActivationListResponse,
 	LicenseKeyActivationResponse,
 	LicenseKeyListResponse,
@@ -77,7 +84,7 @@ import type {
 	MeterResponse,
 	MeterUpdate,
 	MeterUsageResponse,
-	PaymentIntentResponse,
+	PaymentIntentResponse as PublicPaymentIntentResponse,
 	PaymentMethodCreateRequest,
 	PaymentMethodListResponse,
 	PaymentMethodResponse,
@@ -94,14 +101,14 @@ import type {
 	ProductListResponse,
 	ProductResponse,
 	ProductUpdateRequest,
-	RefundResponse,
+	RefundResponse as PublicRefundResponse,
 	SubscriptionCancelRequest,
 	SubscriptionCreateRequest,
 	SubscriptionItemResponse,
 	SubscriptionListResponse,
 	SubscriptionPauseRequest,
 	SubscriptionProrationCredit,
-	SubscriptionResponse,
+	SubscriptionResponse as PublicSubscriptionResponse,
 	SubscriptionResumeRequest,
 	SubscriptionScheduleResponse,
 	SubscriptionSeatListResponse,
@@ -126,7 +133,14 @@ import {
 	SUBSCRIPTION_PRORATION_RESUME_PURPOSE,
 	SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
 } from "@/core/subscriptions/proration";
-import type { InternalAdapter } from "@/core/types/context";
+import type {
+	InternalAdapter,
+	TestClockDueEvent,
+	TestClockFailure,
+	TestClockOutcome,
+	TestClockRef,
+	TestClockResponse,
+} from "@/core/types/context";
 import type { DBAdapter, Where } from "@/core/types/db/adapter";
 import type {
 	DbAgentAuthorizationPolicy,
@@ -167,6 +181,8 @@ import type {
 	DbSubscriptionItem,
 	DbSubscriptionSchedule,
 	DbSubscriptionSeat,
+	DbTestClock,
+	DbTestClockInsert,
 	DbTransaction,
 	DbUsageEvent,
 	DbUsageRecord,
@@ -195,6 +211,17 @@ import { createCursorPager, createKeysetPager } from "./internal/pagination";
 import { createTransactionMethods } from "./internal/transactions";
 
 type UnknownRecord = Record<string, unknown>;
+
+type CustomerCreate = PublicCustomerCreate & { test_clock_id?: string };
+type CustomerResponse = PublicCustomerResponse & TestClockRef;
+type SubscriptionResponse = PublicSubscriptionResponse & TestClockRef;
+type InvoiceResponse = PublicInvoiceResponse & TestClockRef;
+type PaymentIntentResponse = PublicPaymentIntentResponse & TestClockRef;
+type RefundResponse = PublicRefundResponse & TestClockRef;
+type CheckoutSessionResponse = PublicCheckoutSessionResponse & TestClockRef;
+
+const testClockRef = (testClockId: string | null | undefined) =>
+	testClockId ? addPrefix("test_clocks", testClockId) : null;
 
 type EventDataMap = {
 	[EventsEnum.AGENT_IDENTITY_CREATED]: {
@@ -468,12 +495,22 @@ type EventDataMap = {
 	[EventsEnum.EVENT_CREATED]: { event: EventResponse };
 
 	[EventsEnum.AUDIT_LOG_CREATED]: { audit_log: AuditLogResponse };
+
+	[EventsEnum.TEST_CLOCK_CREATED]: TestClockResponse;
+	[EventsEnum.TEST_CLOCK_ADVANCING]: TestClockResponse;
+	[EventsEnum.TEST_CLOCK_READY]: TestClockResponse;
+	[EventsEnum.TEST_CLOCK_FAILED]: TestClockResponse;
+	[EventsEnum.TEST_CLOCK_DELETED]: {
+		id: string;
+		object: "test_clock";
+		deleted: true;
+	};
 };
 
 const calculateRemainingPeriodRatio = (
 	periodStart: Date | null | undefined,
 	periodEnd: Date | null | undefined,
-	now: Date = new Date(),
+	at: Date = now(),
 ): number => {
 	if (!periodStart || !periodEnd) {
 		return 0;
@@ -481,7 +518,7 @@ const calculateRemainingPeriodRatio = (
 
 	const startMs = periodStart.getTime();
 	const endMs = periodEnd.getTime();
-	const nowMs = now.getTime();
+	const nowMs = at.getTime();
 
 	if (endMs <= startMs || nowMs >= endMs) {
 		return 0;
@@ -710,6 +747,7 @@ const customerResponse = (
 	deleted_at: toUnix(result.deleted_at),
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 	updated_at: toUnix(result.updated_at),
+	test_clock_id: testClockRef(result.test_clock_id),
 });
 
 const mapCustomerResponse = (customer: DbCustomer | null) =>
@@ -861,6 +899,7 @@ const subscriptionResponse = (
 		resumes_at: toUnix(result.resumes_at),
 		created_at: Math.floor(result.created_at.getTime() / 1000),
 		updated_at: toUnix(result.updated_at),
+		test_clock_id: testClockRef(result.test_clock_id),
 	};
 };
 
@@ -932,6 +971,7 @@ const invoiceResponse = (result: DbInvoice) => ({
 	marked_uncollectible_at: toUnix(result.marked_uncollectible_at),
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 	updated_at: toUnix(result.updated_at),
+	test_clock_id: testClockRef(result.test_clock_id),
 });
 
 const lineItemResponse = (result: DbInvoiceLineItem) => ({
@@ -1068,6 +1108,7 @@ const paymentIntentResponse = (result: DbPaymentIntent) => ({
 	canceled_at: toUnix(result.canceled_at),
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 	updated_at: toUnix(result.updated_at),
+	test_clock_id: testClockRef(result.test_clock_id),
 });
 
 const refundResponse = (result: DbRefund): RefundResponse => ({
@@ -1094,6 +1135,7 @@ const refundResponse = (result: DbRefund): RefundResponse => ({
 	canceled_at: toUnix(result.canceled_at),
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 	updated_at: toUnix(result.updated_at),
+	test_clock_id: testClockRef(result.test_clock_id),
 });
 
 const benefitResponse = (result: DbBenefit): BenefitResponse => ({
@@ -1762,8 +1804,32 @@ const checkoutSessionResponse = (
 		metadata: result.metadata as Metadata,
 		created_at: Math.floor(result.created_at.getTime() / 1000),
 		updated_at: toUnix(result.updated_at),
+		test_clock_id: testClockRef(result.test_clock_id),
 	};
 };
+
+type SimulatedResult = { outcome: TestClockOutcomeName; pushed_at: number };
+
+// SAFETY: test_clocks json columns are written only by the test clock adapter methods, in these shapes.
+const outcomeQueueOf = (clock: DbTestClock) =>
+	clock.outcome_queue as TestClockOutcome[];
+// SAFETY: as above; a missing clock reads as no results.
+const simulatedResultsOf = (clock: DbTestClock | null) =>
+	(clock?.simulated_results ?? {}) as Record<string, SimulatedResult>;
+
+const testClockResponse = (result: DbTestClock): TestClockResponse => ({
+	id: addPrefix("test_clocks", result.id),
+	object: "test_clock",
+	name: result.name,
+	frozen_time: Math.floor(result.frozen_time.getTime() / 1000),
+	status: result.status,
+	advance_target: toUnix(result.advance_target),
+	// SAFETY: written only by transitionTestClock with a TestClockFailure or null.
+	failure: (result.failure as TestClockFailure | null) ?? null,
+	outcome_queue: outcomeQueueOf(result),
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	updated_at: Math.floor(result.updated_at.getTime() / 1000),
+});
 
 const webhookEndpointResponse = (result: DbWebhookEndpoint) => ({
 	id: addPrefix("webhook_endpoints", result.id),
@@ -1822,16 +1888,55 @@ const auditLogResponse = (result: DbAuditLog) => ({
 });
 
 const createTimestampPair = () => {
-	const now = new Date();
+	const stamp = realClock.now();
 	return {
-		created_at: now,
-		updated_at: now,
+		created_at: stamp,
+		updated_at: stamp,
 	};
 };
+
+/** When an invoice was issued on its own clock. `created_at` is wall time, so a clocked invoice falls back to its period start, and one with no period has no anchor. */
+const invoiceIssuedAt = (invoice: DbInvoice): Date | null =>
+	invoice.test_clock_id === null ? invoice.created_at : invoice.period_start;
 
 const DEFAULT_DUE_DAYS = 7;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const REFUND_PAGE_SIZE = 500;
+const PAYMENT_STATUS_CHECK_DELAY_MS = 5 * 60 * 1000;
+const NON_TERMINAL_PAYMENT_INTENT_STATUSES = [
+	PaymentIntentStatus.REQUIRES_CONFIRMATION,
+	PaymentIntentStatus.PROCESSING,
+	PaymentIntentStatus.REQUIRES_ACTION,
+];
+const TEST_CLOCK_EVENT_ORDER: readonly TestClockDueEvent["type"][] = [
+	"renewal",
+	"trial_end",
+	"resume",
+	"dunning",
+	"invoice_finalize",
+	"invoice_reminder",
+	"checkout_expiry",
+	"payment_status_check",
+];
+
+/** Earliest `at`, ties broken by id, so an advance replays deterministically. */
+const earliestDue = <T>(
+	rows: { row: T; id: string; at: Date | null }[],
+	notAfter: Date,
+): { row: T; id: string; at: Date } | null => {
+	let best: { row: T; id: string; at: Date } | null = null;
+	for (const { row, id, at } of rows) {
+		if (!at || at.getTime() > notAfter.getTime()) continue;
+		if (
+			!best ||
+			at.getTime() < best.at.getTime() ||
+			(at.getTime() === best.at.getTime() && id < best.id)
+		) {
+			best = { row, id, at };
+		}
+	}
+	return best;
+};
 
 const addDaysToDate = (from: Date, days: number): Date =>
 	new Date(from.getTime() + days * MS_PER_DAY);
@@ -1847,11 +1952,46 @@ export const createInternalAdapter = (
 		countBy,
 		findMany,
 		remove,
+		updateMany,
 		removeMany,
 		findOne,
 	} = getAdapterOperations(adapter);
 	const cursorPage = createCursorPager({ findMany });
 	const keysetPage = createKeysetPager({ findMany, findOne });
+
+	// Child rows carry the customer's clock so single-table sweep queries can leave clocked rows out.
+	const customerTestClockId = async (customerId: string) =>
+		(await findOne("customers", [{ field: "id", value: customerId }]))
+			?.test_clock_id ?? null;
+
+	const liveTestClock = (id: string): Where[] => [
+		{ field: "id", value: id },
+		{ field: "deleted_at", value: null },
+	];
+
+	// Bumping the row takes its lock, so read-modify-writes of the json columns serialize across callers.
+	const changeTestClockJson = async <T>(
+		id: string,
+		change: (clock: DbTestClock) => {
+			patch?: Partial<DbTestClockInsert>;
+			result: T;
+		},
+	): Promise<T> =>
+		runWithTransaction(adapter, async () => {
+			const locked = await update("test_clocks", liveTestClock(id), {
+				updated_at: realClock.now(),
+			});
+			if (!locked) {
+				throw new TestClockNotFoundError(
+					addPrefix("test_clocks", stripPrefix(id)),
+				);
+			}
+			const { patch, result } = change(locked);
+			if (patch) {
+				await update("test_clocks", [{ field: "id", value: id }], patch);
+			}
+			return result;
+		});
 
 	// Collection is suspended while a subscription is PAUSED, so sweeps drop its invoices; only the batch's own subscriptions are looked up.
 	const withoutPausedSubscriptions = async (
@@ -1963,7 +2103,7 @@ export const createInternalAdapter = (
 		customerId: string,
 		base: number,
 	): Promise<boolean> => {
-		const nowMs = Date.now();
+		const nowMs = now().getTime();
 		if (!discount.active) return false;
 		if (discount.starts_at && discount.starts_at.getTime() > nowMs) {
 			return false;
@@ -1974,7 +2114,7 @@ export const createInternalAdapter = (
 		if (base < (discount.minimum_amount ?? 0)) return false;
 
 		await update("discounts", [{ field: "id", value: discount.id }], {
-			updated_at: new Date(),
+			updated_at: realClock.now(),
 		});
 
 		if (
@@ -2322,7 +2462,7 @@ export const createInternalAdapter = (
 				{ field: "customer_id", value: customerId },
 				{ field: "meter_id", value: meterId },
 			],
-			{ updated_at: new Date() },
+			{ updated_at: realClock.now() },
 		);
 
 	const setMeterCreditBalance = async (
@@ -2332,7 +2472,7 @@ export const createInternalAdapter = (
 		const updated = await update(
 			"customer_meter_credit_balances",
 			[{ field: "id", value: balance.id }],
-			{ available, updated_at: new Date() },
+			{ available, updated_at: realClock.now() },
 		);
 		if (!updated)
 			throw new Error(`Meter credit balance ${balance.id} not found`);
@@ -2352,7 +2492,7 @@ export const createInternalAdapter = (
 			customer_id: customerId,
 			meter_id: meterId,
 			available,
-			updated_at: new Date(),
+			updated_at: realClock.now(),
 		});
 	};
 
@@ -2438,7 +2578,7 @@ export const createInternalAdapter = (
 		const subscription = await update(
 			"subscriptions",
 			[{ field: "id", value: subscriptionId }],
-			{ updated_at: new Date() },
+			{ updated_at: realClock.now() },
 		);
 		return (subscription?.status as SubscriptionStatus | undefined) ?? null;
 	};
@@ -2446,7 +2586,7 @@ export const createInternalAdapter = (
 	// Bumping the invoice row takes its lock, so line writes and finalize serialize and totals are summed from stable lines.
 	const lockDraftInvoice = async (invoiceId: string): Promise<DbInvoice> => {
 		await update("invoices", [{ field: "id", value: invoiceId }], {
-			updated_at: new Date(),
+			updated_at: realClock.now(),
 		});
 		const invoice = await findOne("invoices", [
 			{ field: "id", value: invoiceId },
@@ -2555,7 +2695,7 @@ export const createInternalAdapter = (
 		if (!latest) return null;
 
 		await update("invoices", [{ field: "id", value: latest.id }], {
-			updated_at: new Date(),
+			updated_at: realClock.now(),
 		});
 		const invoice = await findOne("invoices", [
 			{ field: "id", value: latest.id },
@@ -2766,6 +2906,7 @@ export const createInternalAdapter = (
 			let invoice: DbInvoice = await create("invoices", {
 				number: await allocateInvoiceNumber(),
 				customer_id: subscription.customer_id,
+				test_clock_id: customer.test_clock_id,
 				subscription_id: subscriptionId,
 				payment_method_id: subscription.payment_method_id,
 				status: InvoiceStatus.DRAFT,
@@ -2777,6 +2918,11 @@ export const createInternalAdapter = (
 				amount_due: 0,
 				period_start: invoicePeriod.start,
 				period_end: invoicePeriod.end,
+				due_date:
+					subscription.collection_method === CollectionMethod.SEND_INVOICE &&
+					subscription.days_until_due
+						? addDaysToDate(now(), subscription.days_until_due)
+						: null,
 				collection_method:
 					subscription.collection_method ?? "CHARGE_AUTOMATICALLY",
 				auto_advance: true,
@@ -2784,6 +2930,7 @@ export const createInternalAdapter = (
 					`${customer.first_name} ${customer.last_name ?? ""}`.trim(),
 				customer_email: customer.email,
 				customer_phone: customer.phone_number,
+				metadata: {},
 				...invoiceTimestamps,
 			});
 
@@ -2960,6 +3107,7 @@ export const createInternalAdapter = (
 					tax_amount: pricing.lines[index]?.tax_amount ?? 0,
 					period_start: line.period_start,
 					period_end: line.period_end,
+					metadata: {},
 				});
 			}
 
@@ -3019,11 +3167,12 @@ export const createInternalAdapter = (
 			}
 
 			const invoiced = priceInvoiceLinesWithoutNegativeTax(proration.lines, 0);
-			const changedAt = new Date();
+			const changedAt = now();
 			const invoiceTimestamps = createTimestampPair();
 			const invoice = await create("invoices", {
 				number: await allocateInvoiceNumber(),
 				customer_id: current.customer_id,
+				test_clock_id: customer.test_clock_id,
 				subscription_id: subscriptionId,
 				payment_method_id: billing.paymentMethodId,
 				status: InvoiceStatus.DRAFT,
@@ -3038,7 +3187,7 @@ export const createInternalAdapter = (
 				due_date:
 					billing.collectionMethod === CollectionMethod.SEND_INVOICE &&
 					billing.daysUntilDue
-						? new Date(Date.now() + billing.daysUntilDue * 24 * 60 * 60 * 1000)
+						? addDaysToDate(changedAt, billing.daysUntilDue)
 						: null,
 				collection_method: billing.collectionMethod as CollectionMethod,
 				auto_advance: true,
@@ -3072,7 +3221,7 @@ export const createInternalAdapter = (
 			) {
 				await update("invoices", [{ field: "id", value: invoice.id }], {
 					status: InvoiceStatus.OPEN,
-					finalized_at: new Date(),
+					finalized_at: now(),
 				});
 
 				const paymentMethod = await findOne("payment_methods", [
@@ -3083,6 +3232,7 @@ export const createInternalAdapter = (
 					const paymentIntentTimestamps = createTimestampPair();
 					const paymentIntent = await create("payment_intents", {
 						customer_id: current.customer_id,
+						test_clock_id: customer.test_clock_id,
 						amount: prorationAmount,
 						phone_number: paymentMethod.phone_number,
 						payment_provider: paymentMethod.payment_provider,
@@ -3306,6 +3456,7 @@ export const createInternalAdapter = (
 				phone_number: customer.phone_number,
 				external_id: customer.external_id ?? null,
 				metadata: customer.metadata ?? {},
+				test_clock_id: customer.test_clock_id ?? null,
 				...timestamps,
 			});
 			return customerResponse(result, null);
@@ -3399,7 +3550,7 @@ export const createInternalAdapter = (
 					{ field: "id", value: customerId },
 					{ field: "deleted", value: false },
 				],
-				{ deleted: true, deleted_at: new Date() },
+				{ deleted: true, deleted_at: realClock.now() },
 			);
 			if (!deleted) throw new Error("Customer not found");
 
@@ -3653,7 +3804,7 @@ export const createInternalAdapter = (
 		): Promise<ProductDeleteResponse> => {
 			await update("products", [{ field: "id", value: productId }], {
 				deleted: true,
-				deleted_at: new Date(),
+				deleted_at: realClock.now(),
 			});
 
 			return {
@@ -3816,7 +3967,7 @@ export const createInternalAdapter = (
 		archivePrice: async (priceId: string): Promise<PriceDeleteResponse> => {
 			return runWithTransaction(adapter, async () => {
 				await update("prices", [{ field: "id", value: priceId }], {
-					archived_at: new Date(),
+					archived_at: realClock.now(),
 					active: false,
 				});
 				await update(
@@ -4314,7 +4465,7 @@ export const createInternalAdapter = (
 
 			await update("payment_methods", [{ field: "id", value: methodId }], {
 				deleted: true,
-				deleted_at: new Date(),
+				deleted_at: realClock.now(),
 				is_default: false,
 			});
 
@@ -4405,7 +4556,7 @@ export const createInternalAdapter = (
 			const response = await update(
 				"payment_methods",
 				[{ field: "id", value: methodId }],
-				{ last_used_at: new Date() },
+				{ last_used_at: realClock.now() },
 			);
 
 			if (!response) {
@@ -4461,7 +4612,7 @@ export const createInternalAdapter = (
 						customer_id,
 					});
 				}
-				const nowMs = Date.now();
+				const nowMs = now().getTime();
 				const valid =
 					(response.active ?? true) === true &&
 					(response.deleted ?? false) === false &&
@@ -4490,7 +4641,7 @@ export const createInternalAdapter = (
 				{ field: "discount_id", value: response.id },
 			]);
 
-			const nowMs = Date.now();
+			const nowMs = now().getTime();
 			const valid =
 				(response.active ?? true) === true &&
 				(response.deleted ?? false) === false &&
@@ -4518,7 +4669,7 @@ export const createInternalAdapter = (
 				{ field: "discount_id", value: response.id },
 			]);
 
-			const nowMs = Date.now();
+			const nowMs = now().getTime();
 			const valid =
 				(response.active ?? true) === true &&
 				(response.deleted ?? false) === false &&
@@ -4543,7 +4694,7 @@ export const createInternalAdapter = (
 				active?: boolean;
 				metadata?: Metadata;
 			} = {
-				updated_at: new Date(),
+				updated_at: realClock.now(),
 			};
 
 			if (data.name !== undefined) patch.name = data.name ?? null;
@@ -4566,7 +4717,7 @@ export const createInternalAdapter = (
 				{ field: "discount_id", value: response.id },
 			]);
 
-			const nowMs = Date.now();
+			const nowMs = now().getTime();
 			const valid =
 				response.deleted === false &&
 				response.active === true &&
@@ -4586,7 +4737,7 @@ export const createInternalAdapter = (
 			const response = await update(
 				"discounts",
 				[{ field: "id", value: discountId }],
-				{ deleted: true, deleted_at: new Date() },
+				{ deleted: true, deleted_at: realClock.now() },
 			);
 
 			if (!response) {
@@ -4641,7 +4792,7 @@ export const createInternalAdapter = (
 				redemptionCounts.map((r) => [String(r.key), r.count]),
 			);
 
-			const nowMs = Date.now();
+			const nowMs = now().getTime();
 
 			const data = rows.map((discount) => {
 				const times_redeemed = countsById.get(discount.id) ?? 0;
@@ -4770,7 +4921,7 @@ export const createInternalAdapter = (
 					throw new Error("Discount not found");
 				}
 
-				const now = Date.now();
+				const now = currentClock().now().getTime();
 				const isActive = discount.active === true;
 				const hasStarted = discount.starts_at
 					? discount.starts_at.getTime() <= now
@@ -4785,7 +4936,7 @@ export const createInternalAdapter = (
 
 				// Row-lock the discount so concurrent redemptions serialize; the count-then-insert below has no unique-constraint backstop.
 				await update("discounts", [{ field: "id", value: discount.id }], {
-					updated_at: new Date(),
+					updated_at: realClock.now(),
 				});
 
 				if (discount.max_uses !== null) {
@@ -4882,7 +5033,7 @@ export const createInternalAdapter = (
 			subscription: SubscriptionCreateRequest,
 		): Promise<SubscriptionResponse> => {
 			return runWithTransaction(adapter, async () => {
-				const now = new Date();
+				const now = currentClock().now();
 
 				if (!subscription.items.length) {
 					throw new Error("At least one item is required");
@@ -4973,7 +5124,10 @@ export const createInternalAdapter = (
 						);
 					}
 
-					if (paymentMethod.customer_id !== subscription.customer_id) {
+					if (
+						stripPrefix(paymentMethod.customer_id ?? "") !==
+						stripPrefix(subscription.customer_id)
+					) {
 						throw new Error(
 							`Payment method ${effectivePaymentMethodId} does not belong to customer ${subscription.customer_id}`,
 						);
@@ -5030,6 +5184,7 @@ export const createInternalAdapter = (
 				const subscriptionTimestamps = createTimestampPair();
 				let sub = await create("subscriptions", {
 					customer_id: subscription.customer_id,
+					test_clock_id: customer.test_clock_id,
 					payment_method_id: effectivePaymentMethodId,
 					discount_id: subscription.discount_id ?? null,
 					status: initialStatus,
@@ -5102,6 +5257,7 @@ export const createInternalAdapter = (
 					const invoice = await create("invoices", {
 						number: await allocateInvoiceNumber(),
 						customer_id: subscription.customer_id,
+						test_clock_id: customer.test_clock_id,
 						subscription_id: sub.id,
 						payment_method_id: effectivePaymentMethodId,
 						status: InvoiceStatus.DRAFT,
@@ -5138,7 +5294,7 @@ export const createInternalAdapter = (
 						await create("invoice_line_items", {
 							invoice_id: invoice.id,
 							subscription_item_id: items.find(
-								(i) => i.price_id === item.price_id,
+								(i) => i.price_id === stripPrefix(item.price_id),
 							)?.id,
 							price_id: item.price_id,
 							discount_id: resolvedDiscount?.lines[index]?.discountable
@@ -5184,6 +5340,7 @@ export const createInternalAdapter = (
 						const paymentIntentTimestamps = createTimestampPair();
 						await create("payment_intents", {
 							customer_id: subscription.customer_id,
+							test_clock_id: customer.test_clock_id,
 							amount: total,
 							phone_number: paymentMethod!.phone_number,
 							payment_provider: paymentMethod!.payment_provider,
@@ -5413,7 +5570,7 @@ export const createInternalAdapter = (
 							cancel_at_period_end: data.cancel_at_period_end,
 						}),
 						...(data.cancel_at_period_end === true && {
-							canceled_at: new Date(),
+							canceled_at: now(),
 						}),
 						...(data.cancel_at_period_end === false && {
 							canceled_at: null,
@@ -5427,7 +5584,7 @@ export const createInternalAdapter = (
 						}),
 						...(data.metadata !== undefined && { metadata: data.metadata }),
 						// Replacing items changes the subscription even when none of its columns do, and the write must not be empty.
-						...(data.items !== undefined && { updated_at: new Date() }),
+						...(data.items !== undefined && { updated_at: realClock.now() }),
 					},
 				);
 
@@ -5552,7 +5709,7 @@ export const createInternalAdapter = (
 					"subscriptions",
 					[{ field: "id", value: subscriptionId }, scheduledCancelStatus],
 					{
-						canceled_at: new Date(),
+						canceled_at: now(),
 						cancel_at_period_end: true,
 					},
 				);
@@ -5562,7 +5719,7 @@ export const createInternalAdapter = (
 					"subscriptions",
 					[{ field: "id", value: subscriptionId }, scheduledCancelStatus],
 					{
-						canceled_at: new Date(),
+						canceled_at: now(),
 						cancel_at: new Date(data.cancel_at * 1000),
 					},
 				);
@@ -5586,9 +5743,9 @@ export const createInternalAdapter = (
 						},
 					],
 					{
-						canceled_at: new Date(),
+						canceled_at: now(),
 						status: SubscriptionStatus.CANCELED,
-						ended_at: new Date(),
+						ended_at: now(),
 					},
 				);
 				if (!result) return null;
@@ -5655,7 +5812,7 @@ export const createInternalAdapter = (
 				],
 				{
 					status: SubscriptionStatus.PAUSED,
-					paused_at: new Date(),
+					paused_at: now(),
 					resumes_at: data?.resumes_at
 						? new Date(data.resumes_at * 1000)
 						: undefined,
@@ -5700,7 +5857,7 @@ export const createInternalAdapter = (
 					: [];
 			const priceMap = new Map(prices.map((price) => [price.id, price]));
 
-			const now = new Date();
+			const now = currentClock().now();
 			const firstPrice = items[0] ? priceMap.get(items[0].price_id) : undefined;
 			// Resuming at or after period end starts a new period from now so paused time is never billed; a period-end cancel is left to the renewal job.
 			const restartPeriod =
@@ -5838,6 +5995,7 @@ export const createInternalAdapter = (
 						const invoice = await create("invoices", {
 							number: await allocateInvoiceNumber(),
 							customer_id: result.customer_id,
+							test_clock_id: customer.test_clock_id,
 							subscription_id: subscriptionId,
 							payment_method_id: result.payment_method_id,
 							status: InvoiceStatus.DRAFT,
@@ -5852,9 +6010,7 @@ export const createInternalAdapter = (
 							due_date:
 								result.collection_method === CollectionMethod.SEND_INVOICE &&
 								result.days_until_due
-									? new Date(
-											Date.now() + result.days_until_due * 24 * 60 * 60 * 1000,
-										)
+									? addDaysToDate(now, result.days_until_due)
 									: null,
 							collection_method: result.collection_method as CollectionMethod,
 							auto_advance: true,
@@ -5889,7 +6045,7 @@ export const createInternalAdapter = (
 						) {
 							await update("invoices", [{ field: "id", value: invoice.id }], {
 								status: InvoiceStatus.OPEN,
-								finalized_at: new Date(),
+								finalized_at: now,
 							});
 
 							const paymentMethod = await findOne("payment_methods", [
@@ -5900,6 +6056,7 @@ export const createInternalAdapter = (
 								const paymentIntentTimestamps = createTimestampPair();
 								const paymentIntent = await create("payment_intents", {
 									customer_id: result.customer_id,
+									test_clock_id: customer.test_clock_id,
 									amount: prorationAmount,
 									phone_number: paymentMethod.phone_number,
 									payment_provider: paymentMethod.payment_provider,
@@ -6199,6 +6356,7 @@ export const createInternalAdapter = (
 			const subscriptions = await findMany("subscriptions", [
 				{ field: "current_period_end", value: before, operator: "lte" },
 				{ field: "status", value: "ACTIVE" },
+				{ field: "test_clock_id", value: null },
 			]);
 			if (!subscriptions.length) return [];
 
@@ -6232,6 +6390,7 @@ export const createInternalAdapter = (
 			const subscriptions = await findMany("subscriptions", [
 				{ field: "trial_end", value: before, operator: "lte" },
 				{ field: "status", value: "TRIALING" },
+				{ field: "test_clock_id", value: null },
 			]);
 			if (!subscriptions.length) return [];
 
@@ -6266,7 +6425,10 @@ export const createInternalAdapter = (
 			for (let offset = 0; candidates.length < limit; offset += limit) {
 				const subscriptions = await findMany(
 					"subscriptions",
-					[{ field: "status", value: SubscriptionStatus.PAST_DUE }],
+					[
+						{ field: "status", value: SubscriptionStatus.PAST_DUE },
+						{ field: "test_clock_id", value: null },
+					],
 					{ limit, offset, sortBy: { field: "id", direction: "asc" } },
 				);
 				for (const subscription of subscriptions) {
@@ -6301,6 +6463,7 @@ export const createInternalAdapter = (
 			const subscriptions = await findMany("subscriptions", [
 				{ field: "resumes_at", value: before, operator: "lte" },
 				{ field: "status", value: "PAUSED" },
+				{ field: "test_clock_id", value: null },
 			]);
 			if (!subscriptions.length) return [];
 
@@ -6502,6 +6665,7 @@ export const createInternalAdapter = (
 				const result = await create("subscription_items", {
 					...item,
 					meter_id: price.meter_id,
+					metadata: item.metadata ?? {},
 					...itemTimestamps,
 				});
 				await prorateItemChange(
@@ -6669,7 +6833,7 @@ export const createInternalAdapter = (
 			const item = await update(
 				"subscription_items",
 				[{ field: "id", value: subscription_item_id }],
-				{ updated_at: new Date() },
+				{ updated_at: realClock.now() },
 			);
 			if (!item) {
 				throw new ApiError(
@@ -6733,7 +6897,7 @@ export const createInternalAdapter = (
 					{ field: "id", value: seatId },
 					{ field: "status", value: "ASSIGNED" },
 				],
-				{ status: "REVOKED", revoked_at: new Date() },
+				{ status: "REVOKED", revoked_at: now() },
 			);
 			if (!result) return null;
 			return subscriptionSeatResponse(result);
@@ -6775,14 +6939,12 @@ export const createInternalAdapter = (
 			// SEND_INVOICE invoices get a due date at create so dunning has an anchor.
 			const dueDate =
 				invoice.collection_method === CollectionMethod.SEND_INVOICE
-					? addDaysToDate(
-							timestamps.created_at,
-							days_until_due ?? DEFAULT_DUE_DAYS,
-						)
+					? addDaysToDate(now(), days_until_due ?? DEFAULT_DUE_DAYS)
 					: undefined;
 			const result = await create("invoices", {
 				...rest,
 				number: await allocateInvoiceNumber(),
+				test_clock_id: await customerTestClockId(invoice.customer_id),
 				collection_method: invoice.collection_method as CollectionMethod,
 				metadata: invoice.metadata ?? {},
 				...(dueDate ? { due_date: dueDate } : {}),
@@ -6844,11 +7006,14 @@ export const createInternalAdapter = (
 					{ field: "id", value: invoiceId },
 				]);
 				if (!existing) throw new Error(`Invoice ${invoiceId} not found`);
-				// Anchored to created_at like createInvoice, so due_date minus created_at reads back as the days.
+				// Anchored to the issue time like createInvoice, so due_date minus the issue time reads back as the days.
 				const collectionMethod =
 					data.collection_method ?? existing.collection_method;
 				if (collectionMethod === CollectionMethod.SEND_INVOICE) {
-					dueDate = addDaysToDate(existing.created_at, days_until_due);
+					dueDate = addDaysToDate(
+						invoiceIssuedAt(existing) ?? now(),
+						days_until_due,
+					);
 				}
 			}
 			const result = await update(
@@ -6910,7 +7075,7 @@ export const createInternalAdapter = (
 
 		findInvoicesForDunning: async (before, limit) => {
 			// Oldest-due first, paging until `limit` collectable rows so paused-subscription invoices can't starve the rest.
-			const now = new Date();
+			const now = currentClock().now();
 			const collectable: DbInvoice[] = [];
 			for (let offset = 0; collectable.length < limit; offset += limit) {
 				const page = await findMany(
@@ -6922,6 +7087,7 @@ export const createInternalAdapter = (
 							field: "collection_method",
 							value: CollectionMethod.SEND_INVOICE,
 						},
+						{ field: "test_clock_id", value: null },
 						{ field: "attempt_count", value: 0, connector: "OR" },
 						{
 							field: "next_payment_attempt",
@@ -6955,12 +7121,14 @@ export const createInternalAdapter = (
 			const dueByAttempt = await findMany("invoices", [
 				{ field: "status", value: InvoiceStatus.DRAFT },
 				{ field: "auto_advance", value: true },
+				{ field: "test_clock_id", value: null },
 				{ field: "next_payment_attempt", value: before, operator: "lte" },
 			]);
 			const dueByPeriod = await findMany("invoices", [
 				{ field: "status", value: InvoiceStatus.DRAFT },
 				{ field: "auto_advance", value: true },
 				{ field: "period_end", value: before, operator: "lte" },
+				{ field: "test_clock_id", value: null },
 			]);
 
 			const merged = new Map(
@@ -6985,7 +7153,7 @@ export const createInternalAdapter = (
 			]);
 			if (!invoice) return null;
 
-			const finalizedAt = new Date();
+			const finalizedAt = now();
 			const isSendInvoice =
 				invoice.collection_method === CollectionMethod.SEND_INVOICE;
 			// SEND_INVOICE needs a due date for dunning and a pay-page token; a missing or past due date is re-anchored to finalization so a lingering DRAFT is never finalized overdue.
@@ -6997,11 +7165,9 @@ export const createInternalAdapter = (
 				if (!existingDueDate) {
 					dueDate = addDaysToDate(finalizedAt, DEFAULT_DUE_DAYS);
 				} else if (existingDueDate.getTime() <= finalizedAt.getTime()) {
-					const createdAt = invoice.created_at
-						? new Date(invoice.created_at)
-						: null;
-					const intervalMs = createdAt
-						? Math.max(existingDueDate.getTime() - createdAt.getTime(), 0)
+					const issuedAt = invoiceIssuedAt(invoice);
+					const intervalMs = issuedAt
+						? Math.max(existingDueDate.getTime() - issuedAt.getTime(), 0)
 						: 0;
 					dueDate = new Date(
 						finalizedAt.getTime() +
@@ -7069,7 +7235,7 @@ export const createInternalAdapter = (
 					status: InvoiceStatus.PAID,
 					amount_paid: invoice.total,
 					amount_due: 0,
-					paid_at: data?.paid_at ? new Date(data.paid_at * 1000) : new Date(),
+					paid_at: data?.paid_at ? new Date(data.paid_at * 1000) : now(),
 					payment_method_id: data?.payment_method_id,
 				},
 			);
@@ -7093,7 +7259,7 @@ export const createInternalAdapter = (
 					{ field: "id", value: invoiceId },
 					{ field: "status", value: currentStatuses, operator: "in" },
 				],
-				{ updated_at: new Date() },
+				{ updated_at: realClock.now() },
 			);
 			if (!invoice) return null;
 
@@ -7108,7 +7274,7 @@ export const createInternalAdapter = (
 				{
 					...(amountDue === 0 && {
 						status: InvoiceStatus.PAID,
-						paid_at: data.paid_at ? new Date(data.paid_at * 1000) : new Date(),
+						paid_at: data.paid_at ? new Date(data.paid_at * 1000) : now(),
 					}),
 					amount_paid: amountPaid,
 					amount_due: amountDue,
@@ -7133,7 +7299,7 @@ export const createInternalAdapter = (
 				],
 				{
 					status: InvoiceStatus.VOID,
-					voided_at: new Date(),
+					voided_at: now(),
 				},
 			);
 			if (!result) return null;
@@ -7149,7 +7315,7 @@ export const createInternalAdapter = (
 				],
 				{
 					status: InvoiceStatus.UNCOLLECTIBLE,
-					marked_uncollectible_at: new Date(),
+					marked_uncollectible_at: now(),
 				},
 			);
 			if (!result) return null;
@@ -7323,6 +7489,7 @@ export const createInternalAdapter = (
 
 			const result = await create("payment_intents", {
 				...rest,
+				test_clock_id: await customerTestClockId(intent.customer_id),
 				currency,
 				metadata: intent.metadata ?? {},
 				payment_provider: provider,
@@ -7463,7 +7630,7 @@ export const createInternalAdapter = (
 						{ field: "id", value: intent.invoice_id },
 						{ field: "status", value: InvoiceStatus.OPEN },
 					],
-					{ updated_at: new Date() },
+					{ updated_at: realClock.now() },
 				);
 				if (!payable) return null;
 			}
@@ -7494,7 +7661,7 @@ export const createInternalAdapter = (
 				[{ field: "id", value: paymentIntentId }],
 				{
 					status: PaymentIntentStatus.CANCELED,
-					canceled_at: new Date(),
+					canceled_at: now(),
 				},
 			);
 			if (!result)
@@ -7537,6 +7704,7 @@ export const createInternalAdapter = (
 						operator: "in",
 					},
 					{ field: "updated_at", value: before, operator: "lte" },
+					{ field: "test_clock_id", value: null },
 				],
 				{
 					limit,
@@ -7614,6 +7782,7 @@ export const createInternalAdapter = (
 
 			const result = await create("refunds", {
 				...rest,
+				test_clock_id: await customerTestClockId(refund.customer_id),
 				currency,
 				reason: reason ?? "OTHER",
 				status: RefundStatus.PENDING,
@@ -7705,7 +7874,7 @@ export const createInternalAdapter = (
 			await update(
 				"payment_intents",
 				[{ field: "id", value: paymentIntentId }],
-				{ updated_at: new Date() },
+				{ updated_at: realClock.now() },
 			);
 		},
 
@@ -7715,6 +7884,7 @@ export const createInternalAdapter = (
 				[
 					{ field: "status", value: RefundStatus.PROCESSING },
 					{ field: "updated_at", value: before, operator: "lte" },
+					{ field: "test_clock_id", value: null },
 				],
 				{
 					limit,
@@ -7848,7 +8018,7 @@ export const createInternalAdapter = (
 					{ field: "id", value: benefitId },
 					{ field: "deleted", value: false },
 				],
-				{ deleted: true, deleted_at: new Date(), active: false },
+				{ deleted: true, deleted_at: realClock.now(), active: false },
 			);
 			return result ? benefitResponse(result) : null;
 		},
@@ -8143,7 +8313,7 @@ export const createInternalAdapter = (
 			patch,
 		) => {
 			const data: Record<string, unknown> = { status: patch.status };
-			if (patch.status === "DELIVERED") data.delivered_at = new Date();
+			if (patch.status === "DELIVERED") data.delivered_at = realClock.now();
 			if (patch.external_ref !== undefined)
 				data.external_ref = patch.external_ref;
 			if (patch.attempts !== undefined) data.attempts = patch.attempts;
@@ -8180,7 +8350,7 @@ export const createInternalAdapter = (
 				const updated = await update(
 					"benefit_oauth_links",
 					[{ field: "id", value: id }],
-					{ ...mutableFields, updated_at: new Date() },
+					{ ...mutableFields, updated_at: realClock.now() },
 				);
 				if (!updated)
 					throw new Error(`Benefit OAuth link ${id} vanished during upsert`);
@@ -8291,7 +8461,7 @@ export const createInternalAdapter = (
 			const result = await update(
 				"license_keys",
 				[{ field: "id", value: licenseKeyId }],
-				{ updated_at: new Date() },
+				{ updated_at: realClock.now() },
 			);
 			return result ? licenseKeyResponse(result) : null;
 		},
@@ -8375,7 +8545,7 @@ export const createInternalAdapter = (
 				[{ field: "id", value: licenseKeyId }],
 				{
 					validations: (current.validations ?? 0) + 1,
-					last_validated_at: new Date(),
+					last_validated_at: realClock.now(),
 				},
 			);
 			return result ? licenseKeyResponse(result) : null;
@@ -8434,7 +8604,7 @@ export const createInternalAdapter = (
 					{ field: "id", value: activationId },
 					{ field: "deleted", value: false },
 				],
-				{ deleted: true, deleted_at: new Date() },
+				{ deleted: true, deleted_at: realClock.now() },
 			);
 			return result !== null;
 		},
@@ -8541,7 +8711,7 @@ export const createInternalAdapter = (
 				aggregation_property: input.aggregation_property,
 				active: input.active,
 				metadata: input.metadata,
-				updated_at: new Date(),
+				updated_at: realClock.now(),
 			});
 			if (!result) throw new Error(`Meter ${meterId} not found`);
 			return meterResponse(result);
@@ -8940,7 +9110,7 @@ export const createInternalAdapter = (
 		},
 
 		acceptOpenAgentQuote: async (quoteId) => {
-			const acceptedAt = new Date();
+			const acceptedAt = now();
 			const result = await update(
 				"agent_quotes",
 				[
@@ -9222,7 +9392,7 @@ export const createInternalAdapter = (
 			]);
 			const recordedAt = record.recorded_at
 				? new Date(record.recorded_at * 1000)
-				: new Date();
+				: now();
 			if (subscription && recordedAt < subscription.current_period_start) {
 				throw new ApiError(
 					`recorded_at ${recordedAt.toISOString()} falls before the open billing period of subscription ${addPrefix("subscriptions", subscription.id)}, which is already invoiced`,
@@ -9358,7 +9528,7 @@ export const createInternalAdapter = (
 				successful_deliveries: event.successful_deliveries ?? 0,
 				failed_deliveries: event.failed_deliveries ?? 0,
 				// Set here, not by the column default: the database keeps microseconds, and the events list pages on this value read back.
-				created_at: new Date(),
+				created_at: realClock.now(),
 			});
 			const response = eventResponse(result) as EventResponse<T>;
 			const endpoints = await findMany("webhook_endpoints", [
@@ -9447,7 +9617,7 @@ export const createInternalAdapter = (
 							current.successful_deliveries + (outcome.succeeded ? 1 : 0),
 						failed_deliveries:
 							current.failed_deliveries + (outcome.succeeded ? 0 : 1),
-						last_delivered_at: new Date(),
+						last_delivered_at: realClock.now(),
 						last_delivery_status: outcome.status,
 					},
 				);
@@ -9617,7 +9787,7 @@ export const createInternalAdapter = (
 				{
 					...data,
 					...(data.metadata !== undefined ? { metadata: data.metadata } : {}),
-					updated_at: new Date(),
+					updated_at: realClock.now(),
 				},
 			);
 			if (!result) return null;
@@ -9651,7 +9821,7 @@ export const createInternalAdapter = (
 					],
 					{
 						deleted: true,
-						deleted_at: new Date(),
+						deleted_at: realClock.now(),
 					},
 				);
 
@@ -9910,7 +10080,7 @@ export const createInternalAdapter = (
 				[{ field: "id", value: deliveryId }],
 				{
 					status: WebHookStatus.PENDING,
-					next_retry_at: new Date(),
+					next_retry_at: realClock.now(),
 				},
 			);
 			if (!result) throw new Error(`Webhook delivery ${deliveryId} not found`);
@@ -9996,7 +10166,7 @@ export const createInternalAdapter = (
 				path?: string;
 			};
 		}) => {
-			const expires_at = new Date(Date.now() + 24 * 60 * 60 * 1000);
+			const expires_at = addDaysToDate(now(), 1);
 			const publicToken = session.checkout
 				? generateCheckoutSessionPublicToken()
 				: null;
@@ -10018,6 +10188,7 @@ export const createInternalAdapter = (
 
 			const result = await create("checkout_sessions", {
 				customer_id: session.customer_id,
+				test_clock_id: await customerTestClockId(session.customer_id),
 				customer_email: session.customer_email,
 				agent_order_id: session.agent_order_id,
 				mode: session.mode as CheckoutSessionMode,
@@ -10218,6 +10389,7 @@ export const createInternalAdapter = (
 				[
 					{ field: "status", value: "OPEN" },
 					{ field: "expires_at", value: before, operator: "lte" },
+					{ field: "test_clock_id", value: null },
 				],
 				{ limit, sortBy: { field: "expires_at", direction: "asc" } },
 			);
@@ -10494,6 +10666,390 @@ export const createInternalAdapter = (
 			if (!result)
 				throw new Error(`Subscription schedule ${scheduleId} not found`);
 			return subscriptionScheduleResponse(result);
+		},
+
+		createTestClock: async ({ name, frozen_time }) =>
+			testClockResponse(
+				await create("test_clocks", {
+					name,
+					frozen_time,
+					status: "READY",
+					outcome_queue: [],
+					simulated_results: {},
+					...createTimestampPair(),
+				}),
+			),
+
+		findTestClockById: async (id) => {
+			const result = await findOne("test_clocks", liveTestClock(id));
+			return result ? testClockResponse(result) : null;
+		},
+
+		listTestClocks: async ({ limit, starting_after }) => {
+			const { rows, hasMore } = await cursorPage(
+				"test_clocks",
+				[{ field: "deleted_at", value: null }],
+				{ limit, startingAfter: starting_after, endingBefore: undefined },
+			);
+			return { data: rows.map(testClockResponse), has_more: hasMore };
+		},
+
+		countTestClockCustomers: (id) =>
+			count("customers", [
+				{ field: "test_clock_id", value: id },
+				{ field: "deleted", value: false },
+			]),
+
+		transitionTestClock: async (id, from, patch) => {
+			const result = await update(
+				"test_clocks",
+				[
+					...liveTestClock(id),
+					{ field: "status", value: from, operator: "in" },
+				],
+				{
+					status: patch.status,
+					...(patch.advance_target !== undefined && {
+						advance_target: patch.advance_target,
+					}),
+					...(patch.failure !== undefined && { failure: patch.failure }),
+					...(patch.frozen_time !== undefined && {
+						frozen_time: patch.frozen_time,
+					}),
+				},
+			);
+			return result ? testClockResponse(result) : null;
+		},
+
+		setTestClockTime: async (id, frozenTime) => {
+			const result = await update("test_clocks", liveTestClock(id), {
+				frozen_time: frozenTime,
+			});
+			if (!result) {
+				throw new TestClockNotFoundError(
+					addPrefix("test_clocks", stripPrefix(id)),
+				);
+			}
+		},
+
+		softDeleteTestClock: async (id) =>
+			runWithTransaction(adapter, async () => {
+				const deletedAt = realClock.now();
+				const deleted = await update("test_clocks", liveTestClock(id), {
+					deleted_at: deletedAt,
+				});
+				if (!deleted) return false;
+				await updateMany(
+					"customers",
+					[
+						{ field: "test_clock_id", value: id },
+						{ field: "deleted", value: false },
+					],
+					{ deleted: true, deleted_at: deletedAt },
+				);
+				return true;
+			}),
+
+		pushTestClockOutcomes: (id, outcomes) =>
+			changeTestClockJson(id, (clock) => {
+				const outcome_queue = [...outcomeQueueOf(clock), ...outcomes];
+				return {
+					patch: { outcome_queue },
+					result: testClockResponse({ ...clock, outcome_queue }),
+				};
+			}),
+
+		takeTestClockOutcome: (id, kind) =>
+			changeTestClockJson(id, (clock) => {
+				const queue = outcomeQueueOf(clock);
+				const index = queue.findIndex((entry) => entry.kind === kind);
+				if (index === -1) return { result: null };
+				return {
+					patch: { outcome_queue: queue.toSpliced(index, 1) },
+					result: queue[index]!.outcome,
+				};
+			}),
+
+		recordSimulatedResult: async (
+			id,
+			providerTransactionId,
+			outcome,
+			pushedAt,
+		) => {
+			await changeTestClockJson(id, (clock) => ({
+				patch: {
+					simulated_results: {
+						...simulatedResultsOf(clock),
+						[providerTransactionId]: {
+							outcome,
+							pushed_at: Math.floor(pushedAt.getTime() / 1000),
+						},
+					},
+				},
+				result: undefined,
+			}));
+		},
+
+		findSimulatedResult: async (id, providerTransactionId) => {
+			const clock = await findOne("test_clocks", liveTestClock(id));
+			const results = simulatedResultsOf(clock);
+			return results[providerTransactionId]?.outcome ?? null;
+		},
+
+		findNextTestClockEvent: async (testClockId, notAfter, skip = []) => {
+			const onClock: Where = { field: "test_clock_id", value: testClockId };
+			const isSkipped = (
+				type: TestClockDueEvent["type"],
+				id: string,
+				at: Date | null,
+			) =>
+				at !== null &&
+				skip.some(
+					(entry) =>
+						entry.type === type &&
+						stripPrefix(entry.id) === id &&
+						entry.at.getTime() === at.getTime(),
+				);
+			// Each skipped row of a type can shadow one due row, so fetch that many more.
+			const limitFor = (type: TestClockDueEvent["type"]) =>
+				1 + skip.filter((entry) => entry.type === type).length;
+			const firstDue = async (
+				type: "renewal" | "trial_end" | "resume" | "checkout_expiry",
+				model: "subscriptions" | "checkout_sessions",
+				status: string,
+				field: "current_period_end" | "trial_end" | "resumes_at" | "expires_at",
+			) =>
+				(
+					await findMany(
+						model,
+						[
+							onClock,
+							{ field: "status", value: status },
+							{ field, value: notAfter, operator: "lte" },
+						],
+						{ sortBy: { field, direction: "asc" }, limit: limitFor(type) },
+					)
+				).find((row) => !isSkipped(type, row.id, row[field]));
+			const candidates: TestClockDueEvent[] = [];
+
+			const renewal = await firstDue(
+				"renewal",
+				"subscriptions",
+				SubscriptionStatus.ACTIVE,
+				"current_period_end",
+			);
+			if (renewal) {
+				candidates.push({
+					type: "renewal",
+					at: renewal.current_period_end,
+					subscription_id: addPrefix("subscriptions", renewal.id),
+					// Matches the renewal sweep's job id, which is built from unix seconds.
+					period_end: new Date(
+						Math.floor(renewal.current_period_end.getTime() / 1000) * 1000,
+					).toISOString(),
+				});
+			}
+			const trial = await firstDue(
+				"trial_end",
+				"subscriptions",
+				SubscriptionStatus.TRIALING,
+				"trial_end",
+			);
+			if (trial) {
+				candidates.push({
+					type: "trial_end",
+					at: trial.trial_end,
+					subscription_id: addPrefix("subscriptions", trial.id),
+				});
+			}
+			const resume = await firstDue(
+				"resume",
+				"subscriptions",
+				SubscriptionStatus.PAUSED,
+				"resumes_at",
+			);
+			if (resume) {
+				candidates.push({
+					type: "resume",
+					at: resume.resumes_at,
+					subscription_id: addPrefix("subscriptions", resume.id),
+				});
+			}
+
+			const pastDue = await findMany("subscriptions", [
+				onClock,
+				{ field: "status", value: SubscriptionStatus.PAST_DUE },
+			]);
+			if (pastDue.length) {
+				const retry = (
+					await findMany(
+						"invoices",
+						[
+							{
+								field: "subscription_id",
+								value: pastDue.map((subscription) => subscription.id),
+								operator: "in",
+							},
+							{ field: "status", value: InvoiceStatus.OPEN },
+							{
+								field: "collection_method",
+								value: CollectionMethod.CHARGE_AUTOMATICALLY,
+							},
+							{ field: "amount_due", value: 0, operator: "gt" },
+							{
+								field: "next_payment_attempt",
+								value: notAfter,
+								operator: "lte",
+							},
+						],
+						{
+							sortBy: { field: "next_payment_attempt", direction: "asc" },
+							limit: limitFor("dunning"),
+						},
+					)
+				).find(
+					(row) => !isSkipped("dunning", row.id, row.next_payment_attempt),
+				);
+				if (retry) {
+					candidates.push({
+						type: "dunning",
+						at: retry.next_payment_attempt,
+						subscription_id: addPrefix("subscriptions", retry.subscription_id),
+						invoice_id: addPrefix("invoices", retry.id),
+						attempt: retry.attempt_count + 1,
+					});
+				}
+			}
+
+			const drafts = await withoutPausedSubscriptions(
+				await findMany("invoices", [
+					onClock,
+					{ field: "status", value: InvoiceStatus.DRAFT },
+					{ field: "auto_advance", value: true },
+				]),
+			);
+			const finalize = earliestDue(
+				drafts
+					.map((row) => {
+						const times = [row.next_payment_attempt, row.period_end].filter(
+							(time): time is Date => time !== null,
+						);
+						return {
+							row,
+							id: row.id,
+							at: times.length
+								? new Date(Math.min(...times.map((time) => time.getTime())))
+								: null,
+						};
+					})
+					.filter(({ id, at }) => !isSkipped("invoice_finalize", id, at)),
+				notAfter,
+			);
+			if (finalize) {
+				candidates.push({
+					type: "invoice_finalize",
+					at: finalize.at,
+					invoice_id: addPrefix("invoices", finalize.row.id),
+				});
+			}
+
+			// Mirrors findInvoicesForDunning: the first reminder enters the scan window DUNNING_SCAN_LEAD_DAYS before due_date, later stages wait for next_payment_attempt.
+			const sendInvoices = await withoutPausedSubscriptions(
+				await findMany("invoices", [
+					onClock,
+					{ field: "status", value: InvoiceStatus.OPEN },
+					{ field: "collection_method", value: CollectionMethod.SEND_INVOICE },
+				]),
+			);
+			const reminder = earliestDue(
+				sendInvoices
+					.map((row) => ({
+						row,
+						id: row.id,
+						at: !row.due_date
+							? null
+							: row.attempt_count > 0 && row.next_payment_attempt
+								? row.next_payment_attempt
+								: addDaysToDate(row.due_date, -DUNNING_SCAN_LEAD_DAYS),
+					}))
+					.filter(({ id, at }) => !isSkipped("invoice_reminder", id, at)),
+				notAfter,
+			);
+			if (reminder) {
+				candidates.push({
+					type: "invoice_reminder",
+					at: reminder.at,
+					invoice_id: addPrefix("invoices", reminder.row.id),
+				});
+			}
+
+			const checkout = await firstDue(
+				"checkout_expiry",
+				"checkout_sessions",
+				CheckoutSessionStatus.OPEN,
+				"expires_at",
+			);
+			if (checkout) {
+				candidates.push({
+					type: "checkout_expiry",
+					at: checkout.expires_at,
+					checkout_session_id: addPrefix("checkout_sessions", checkout.id),
+				});
+			}
+
+			// Every simulated push gets a status check 5 minutes of clock time later; it is a no-op once a callback settled the intent.
+			const clock = await findOne("test_clocks", [
+				{ field: "id", value: testClockId },
+			]);
+			const simulated = simulatedResultsOf(clock);
+			const checkAt = (providerTransactionId: string | null) => {
+				const pushedAt = providerTransactionId
+					? simulated[providerTransactionId]?.pushed_at
+					: undefined;
+				return pushedAt === undefined
+					? null
+					: new Date(pushedAt * 1000 + PAYMENT_STATUS_CHECK_DELAY_MS);
+			};
+			const pushed = Object.keys(simulated).filter((providerTransactionId) => {
+				const at = checkAt(providerTransactionId);
+				return at !== null && at.getTime() <= notAfter.getTime();
+			});
+			if (pushed.length) {
+				const intents = await findMany("payment_intents", [
+					onClock,
+					{
+						field: "status",
+						value: NON_TERMINAL_PAYMENT_INTENT_STATUSES,
+						operator: "in",
+					},
+					{ field: "provider_transaction_id", value: pushed, operator: "in" },
+				]);
+				const statusCheck = earliestDue(
+					intents
+						.map((row) => ({
+							row,
+							id: row.id,
+							at: checkAt(row.provider_transaction_id),
+						}))
+						.filter(({ id, at }) => !isSkipped("payment_status_check", id, at)),
+					notAfter,
+				);
+				if (statusCheck) {
+					candidates.push({
+						type: "payment_status_check",
+						at: statusCheck.at,
+						payment_intent_id: addPrefix("payment_intents", statusCheck.row.id),
+					});
+				}
+			}
+
+			candidates.sort(
+				(a, b) =>
+					a.at.getTime() - b.at.getTime() ||
+					TEST_CLOCK_EVENT_ORDER.indexOf(a.type) -
+						TEST_CLOCK_EVENT_ORDER.indexOf(b.type),
+			);
+			return candidates[0] ?? null;
 		},
 	};
 };

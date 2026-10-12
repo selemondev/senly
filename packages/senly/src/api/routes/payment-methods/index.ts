@@ -34,6 +34,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { realClock } from "@/core/context/clock";
 import { violatesConstraint } from "@/core/idempotency";
 import type {
 	PaymentMethodAttachRequest,
@@ -360,7 +361,7 @@ export const createPaymentMethod = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/payment_methods";
 
 			try {
@@ -528,7 +529,7 @@ export const retrievePaymentMethod = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/payment_methods/:id";
 
 			try {
@@ -652,7 +653,7 @@ export const updatePaymentMethod = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/payment_methods/:id";
 
 			try {
@@ -847,7 +848,7 @@ export const attachPaymentMethod = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/payment_methods/:id/attach";
 
 			try {
@@ -1067,7 +1068,7 @@ export const detachPaymentMethod = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/payment_methods/:id/detach";
 
 			try {
@@ -1261,7 +1262,7 @@ export const deletePaymentMethod = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/payment_methods/:id";
 
 			try {
@@ -1461,7 +1462,7 @@ export const listPaymentMethods = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/payment_methods";
 
 			try {

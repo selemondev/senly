@@ -35,6 +35,7 @@ import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { runWithTransaction } from "@/core/context";
+import { now, realClock, runWithClock } from "@/core/context/clock";
 import { violatesConstraint } from "@/core/idempotency";
 import {
 	applySucceededPaymentToInvoice,
@@ -61,6 +62,7 @@ import {
 	invoicePayRequestSchema,
 	invoiceUpdateRequestSchema,
 } from "@/core/schemas";
+import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
@@ -251,6 +253,7 @@ const invoiceExample = {
 	attempt_count: 0,
 	next_payment_attempt: null,
 	description: "August subscription invoice",
+	test_clock_id: null,
 	metadata: {},
 	created_at: 1756290000,
 	updated_at: null,
@@ -426,7 +429,7 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const {
 				customer_id,
 				subscription_id,
@@ -447,103 +450,112 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 						404,
 					);
 				}
+				return await runWithClock(
+					await resolveRowClock(
+						ctx.context.internalAdapter,
+						customer.test_clock_id,
+					),
+					async () => {
+						if (subscription_id) {
+							const subscription =
+								await ctx.context.internalAdapter.findSubscriptionById(
+									subscription_id,
+								);
 
-				if (subscription_id) {
-					const subscription =
-						await ctx.context.internalAdapter.findSubscriptionById(
-							subscription_id,
+							if (!subscription) {
+								throw new ApiError(
+									`No subscription found with id: '${subscription_id}'`,
+									"SUBSCRIPTION_NOT_FOUND",
+									404,
+								);
+							}
+
+							if (subscription.customer_id !== customer_id) {
+								throw new ApiError(
+									`Subscription '${subscription_id}' does not belong to customer '${customer_id}'`,
+									"SUBSCRIPTION_CUSTOMER_MISMATCH",
+									400,
+								);
+							}
+						}
+
+						const { result, event } = await atomicStateChange(
+							ctx.context.adapter,
+							ctx.context.internalAdapter,
+							{
+								execute: () => {
+									return ctx.context.internalAdapter.createInvoice({
+										customer_id,
+										subscription_id,
+										collection_method,
+										days_until_due,
+										description,
+										metadata,
+									});
+								},
+								event: (invoice) => ({
+									type: EventsEnum.INVOICE_CREATED,
+									data: { invoice },
+									object_type: "invoice",
+									object_id: invoice.id,
+									api_version: ctx.context.version,
+									request_id: ctx.context.requestId,
+									idempotency_key: generateEventIdempotencyKey(
+										EventsEnum.INVOICE_CREATED,
+										invoice.id,
+									),
+								}),
+								afterEvent: async ({ result: invoice, event }) => {
+									await ctx.context.internalAdapter.createAuditLog({
+										action: AuditAction.CREATE,
+										actor_type: AuditActor.API,
+										object_type: "invoice",
+										object_id: invoice.id,
+										changes: { after: invoice },
+										api_version: event.api_version,
+										...getInvoiceAuditContext(ctx),
+									});
+								},
+							},
 						);
 
-					if (!subscription) {
-						throw new ApiError(
-							`No subscription found with id: '${subscription_id}'`,
-							"SUBSCRIPTION_NOT_FOUND",
-							404,
+						const apiEvent = requireInvoiceApiEvent(
+							getInvoiceApiEventMeta(event),
 						);
-					}
 
-					if (subscription.customer_id !== customer_id) {
-						throw new ApiError(
-							`Subscription '${subscription_id}' does not belong to customer '${customer_id}'`,
-							"SUBSCRIPTION_CUSTOMER_MISMATCH",
-							400,
-						);
-					}
-				}
+						await runPostCommitEffects(ctx, {
+							event,
+							scope: "invoice.create",
+							task: async () => {
+								emitEvent(ctx.context, {
+									type: "invoice.created",
+									data: buildEventData({
+										domain: "invoice",
+										action: "created",
+										resource: result,
+										request: getInvoiceEventRequestMeta(
+											ctx,
+											"/invoices",
+											startedAt,
+											201,
+										),
+										apiEvent,
+										related: {
+											customerId: customer_id,
+											subscriptionId: subscription_id ?? null,
+										},
+										details: {
+											collection_method: collection_method ?? null,
+											days_until_due: days_until_due ?? null,
+										},
+									}),
+								});
+							},
+						});
 
-				const { result, event } = await atomicStateChange(
-					ctx.context.adapter,
-					ctx.context.internalAdapter,
-					{
-						execute: () => {
-							return ctx.context.internalAdapter.createInvoice({
-								customer_id,
-								subscription_id,
-								collection_method,
-								days_until_due,
-								description,
-								metadata,
-							});
-						},
-						event: (invoice) => ({
-							type: EventsEnum.INVOICE_CREATED,
-							data: { invoice },
-							object_type: "invoice",
-							object_id: invoice.id,
-							api_version: ctx.context.version,
-							request_id: ctx.context.requestId,
-							idempotency_key: generateEventIdempotencyKey(
-								EventsEnum.INVOICE_CREATED,
-								invoice.id,
-							),
-						}),
-						afterEvent: async ({ result: invoice, event }) => {
-							await ctx.context.internalAdapter.createAuditLog({
-								action: AuditAction.CREATE,
-								actor_type: AuditActor.API,
-								object_type: "invoice",
-								object_id: invoice.id,
-								changes: { after: invoice },
-								api_version: event.api_version,
-								...getInvoiceAuditContext(ctx),
-							});
-						},
+						return ctx.json(result, { status: 201 });
 					},
 				);
-
-				const apiEvent = requireInvoiceApiEvent(getInvoiceApiEventMeta(event));
-
-				await runPostCommitEffects(ctx, {
-					event,
-					scope: "invoice.create",
-					task: async () => {
-						emitEvent(ctx.context, {
-							type: "invoice.created",
-							data: buildEventData({
-								domain: "invoice",
-								action: "created",
-								resource: result,
-								request: getInvoiceEventRequestMeta(
-									ctx,
-									"/invoices",
-									startedAt,
-									201,
-								),
-								apiEvent,
-								related: {
-									customerId: customer_id,
-									subscriptionId: subscription_id ?? null,
-								},
-								details: {
-									collection_method: collection_method ?? null,
-									days_until_due: days_until_due ?? null,
-								},
-							}),
-						});
-					},
-				});
-
-				return ctx.json(result, { status: 201 });
 			} catch (error) {
 				emitInvoiceFailure(ctx, {
 					type: "invoice.create_failed",
@@ -629,7 +641,7 @@ export const retrieveInvoice = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 
 			try {
@@ -824,7 +836,7 @@ export const updateInvoice = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 			const {
 				description,
@@ -844,100 +856,113 @@ export const updateInvoice = (rateLimiter: RateLimiters) =>
 						404,
 					);
 				}
+				return await runWithClock(
+					await resolveRowClock(
+						ctx.context.internalAdapter,
+						existing.test_clock_id,
+					),
+					async () => {
+						if (existing.status !== "DRAFT") {
+							throw new ApiError(
+								`Invoice '${id}' is '${existing.status}' and can only be updated in DRAFT status`,
+								"INVOICE_NOT_DRAFT",
+								400,
+							);
+						}
 
-				if (existing.status !== "DRAFT") {
-					throw new ApiError(
-						`Invoice '${id}' is '${existing.status}' and can only be updated in DRAFT status`,
-						"INVOICE_NOT_DRAFT",
-						400,
-					);
-				}
+						const previous_attributes: Record<string, unknown> = {};
+						if (
+							description !== undefined &&
+							description !== existing.description
+						)
+							previous_attributes.description = existing.description;
+						if (
+							collection_method !== undefined &&
+							collection_method !== existing.collection_method
+						)
+							previous_attributes.collection_method =
+								existing.collection_method;
+						if (days_until_due !== undefined)
+							previous_attributes.days_until_due = existing.due_date;
+						if (
+							auto_advance !== undefined &&
+							auto_advance !== existing.auto_advance
+						)
+							previous_attributes.auto_advance = existing.auto_advance;
+						if (metadata !== undefined)
+							previous_attributes.metadata = existing.metadata;
 
-				const previous_attributes: Record<string, unknown> = {};
-				if (description !== undefined && description !== existing.description)
-					previous_attributes.description = existing.description;
-				if (
-					collection_method !== undefined &&
-					collection_method !== existing.collection_method
-				)
-					previous_attributes.collection_method = existing.collection_method;
-				if (days_until_due !== undefined)
-					previous_attributes.days_until_due = existing.due_date;
-				if (
-					auto_advance !== undefined &&
-					auto_advance !== existing.auto_advance
-				)
-					previous_attributes.auto_advance = existing.auto_advance;
-				if (metadata !== undefined)
-					previous_attributes.metadata = existing.metadata;
+						const { result, event } = await atomicStateChange(
+							ctx.context.adapter,
+							ctx.context.internalAdapter,
+							{
+								execute: () => {
+									return ctx.context.internalAdapter.updateInvoice(id, {
+										description,
+										collection_method,
+										days_until_due,
+										auto_advance,
+										metadata,
+									});
+								},
+								event: (invoice) => ({
+									type: EventsEnum.INVOICE_UPDATED,
+									data: { invoice, previous_attributes },
+									object_type: "invoice",
+									object_id: invoice.id,
+									api_version: ctx.context.version,
+									request_id: ctx.context.requestId,
+									idempotency_key: generateEventIdempotencyKey(
+										EventsEnum.INVOICE_UPDATED,
+										invoice.id,
+									),
+								}),
+								afterEvent: async ({ result: invoice, event }) => {
+									await ctx.context.internalAdapter.createAuditLog({
+										action: AuditAction.UPDATE,
+										actor_type: AuditActor.API,
+										object_type: "invoice",
+										object_id: invoice.id,
+										changes: { before: previous_attributes, after: invoice },
+										api_version: event.api_version,
+										...getInvoiceAuditContext(ctx),
+									});
+								},
+							},
+						);
 
-				const { result, event } = await atomicStateChange(
-					ctx.context.adapter,
-					ctx.context.internalAdapter,
-					{
-						execute: () => {
-							return ctx.context.internalAdapter.updateInvoice(id, {
-								description,
-								collection_method,
-								days_until_due,
-								auto_advance,
-								metadata,
-							});
-						},
-						event: (invoice) => ({
-							type: EventsEnum.INVOICE_UPDATED,
-							data: { invoice, previous_attributes },
-							object_type: "invoice",
-							object_id: invoice.id,
-							api_version: ctx.context.version,
-							request_id: ctx.context.requestId,
-							idempotency_key: generateEventIdempotencyKey(
-								EventsEnum.INVOICE_UPDATED,
-								invoice.id,
-							),
-						}),
-						afterEvent: async ({ result: invoice, event }) => {
-							await ctx.context.internalAdapter.createAuditLog({
-								action: AuditAction.UPDATE,
-								actor_type: AuditActor.API,
-								object_type: "invoice",
-								object_id: invoice.id,
-								changes: { before: previous_attributes, after: invoice },
-								api_version: event.api_version,
-								...getInvoiceAuditContext(ctx),
-							});
-						},
+						const apiEvent = requireInvoiceApiEvent(
+							getInvoiceApiEventMeta(event),
+						);
+
+						await runPostCommitEffects(ctx, {
+							event,
+							scope: "invoice.update",
+							task: async () => {
+								emitEvent(ctx.context, {
+									type: "invoice.updated",
+									data: buildEventData({
+										domain: "invoice",
+										action: "updated",
+										resource: result,
+										request: getInvoiceEventRequestMeta(
+											ctx,
+											"/invoices/:id",
+											startedAt,
+											200,
+										),
+										apiEvent,
+										details: {
+											previousAttributes: previous_attributes,
+										},
+									}),
+								});
+							},
+						});
+
+						return ctx.json(result, { status: 200 });
 					},
 				);
-
-				const apiEvent = requireInvoiceApiEvent(getInvoiceApiEventMeta(event));
-
-				await runPostCommitEffects(ctx, {
-					event,
-					scope: "invoice.update",
-					task: async () => {
-						emitEvent(ctx.context, {
-							type: "invoice.updated",
-							data: buildEventData({
-								domain: "invoice",
-								action: "updated",
-								resource: result,
-								request: getInvoiceEventRequestMeta(
-									ctx,
-									"/invoices/:id",
-									startedAt,
-									200,
-								),
-								apiEvent,
-								details: {
-									previousAttributes: previous_attributes,
-								},
-							}),
-						});
-					},
-				});
-
-				return ctx.json(result, { status: 200 });
 			} catch (error) {
 				emitInvoiceFailure(ctx, {
 					type: "invoice.update_failed",
@@ -1084,7 +1109,7 @@ export const finalizeInvoice = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 			const { auto_advance } = ctx.body;
 
@@ -1098,144 +1123,151 @@ export const finalizeInvoice = (rateLimiter: RateLimiters) =>
 						404,
 					);
 				}
+				return await runWithClock(
+					await resolveRowClock(
+						ctx.context.internalAdapter,
+						existing.test_clock_id,
+					),
+					async () => {
+						transitionInvoice(existing.status as InvoiceStatus, {
+							type: "FINALIZE",
+						});
 
-				transitionInvoice(existing.status as InvoiceStatus, {
-					type: "FINALIZE",
-				});
+						const lineItems =
+							await ctx.context.internalAdapter.findInvoiceItemsByInvoice(id);
 
-				const lineItems =
-					await ctx.context.internalAdapter.findInvoiceItemsByInvoice(id);
-
-				if (lineItems.length === 0) {
-					throw new ApiError(
-						`Invoice '${id}' has no line items. Add at least one before finalizing.`,
-						"INVOICE_NO_LINE_ITEMS",
-						400,
-					);
-				}
-
-				const autoChargeQueues =
-					(auto_advance ?? existing.auto_advance) &&
-					existing.collection_method === "CHARGE_AUTOMATICALLY"
-						? requireInvoiceQueues(ctx)
-						: null;
-
-				const {
-					result,
-					event,
-					afterEvent: paidEvent,
-				} = await atomicStateChange(
-					ctx.context.adapter,
-					ctx.context.internalAdapter,
-					{
-						execute: async () => {
-							const invoice = await ctx.context.internalAdapter.finalizeInvoice(
-								id,
-								{
-									auto_advance,
-								},
+						if (lineItems.length === 0) {
+							throw new ApiError(
+								`Invoice '${id}' has no line items. Add at least one before finalizing.`,
+								"INVOICE_NO_LINE_ITEMS",
+								400,
 							);
+						}
 
-							if (!invoice) {
-								throw new ApiError(
-									`Invoice '${id}' left DRAFT status concurrently and can no longer be finalized`,
-									"INVALID_STATUS_TRANSITION",
-									409,
-								);
-							}
+						const autoChargeQueues =
+							(auto_advance ?? existing.auto_advance) &&
+							existing.collection_method === "CHARGE_AUTOMATICALLY"
+								? requireInvoiceQueues(ctx)
+								: null;
 
-							return invoice;
-						},
+						const {
+							result,
+							event,
+							afterEvent: paidEvent,
+						} = await atomicStateChange(
+							ctx.context.adapter,
+							ctx.context.internalAdapter,
+							{
+								execute: async () => {
+									const invoice =
+										await ctx.context.internalAdapter.finalizeInvoice(id, {
+											auto_advance,
+										});
 
-						event: (invoice) => ({
-							type: EventsEnum.INVOICE_FINALIZED,
-							data: { invoice },
-							object_type: "invoice",
-							object_id: id,
-							api_version: ctx.context.version,
-							request_id: ctx.context.requestId,
-							idempotency_key: generateEventIdempotencyKey(
-								EventsEnum.INVOICE_FINALIZED,
-								id,
-							),
-						}),
-						afterEvent: async ({ result: invoice, event }) => {
-							await ctx.context.internalAdapter.createAuditLog({
-								action: AuditAction.UPDATE,
-								actor_type: AuditActor.API,
-								object_type: "invoice",
-								object_id: id,
-								changes: {
-									before: { status: existing.status },
-									after: {
-										status: invoice.status,
-										finalized_at: invoice.finalized_at,
-									},
+									if (!invoice) {
+										throw new ApiError(
+											`Invoice '${id}' left DRAFT status concurrently and can no longer be finalized`,
+											"INVALID_STATUS_TRANSITION",
+											409,
+										);
+									}
+
+									return invoice;
 								},
-								api_version: event.api_version,
-								...getInvoiceAuditContext(ctx),
-							});
-							return invoice.status === "PAID"
-								? ctx.context.internalAdapter.createEvent({
-										type: EventsEnum.INVOICE_PAID,
-										data: { invoice },
+
+								event: (invoice) => ({
+									type: EventsEnum.INVOICE_FINALIZED,
+									data: { invoice },
+									object_type: "invoice",
+									object_id: id,
+									api_version: ctx.context.version,
+									request_id: ctx.context.requestId,
+									idempotency_key: generateEventIdempotencyKey(
+										EventsEnum.INVOICE_FINALIZED,
+										id,
+									),
+								}),
+								afterEvent: async ({ result: invoice, event }) => {
+									await ctx.context.internalAdapter.createAuditLog({
+										action: AuditAction.UPDATE,
+										actor_type: AuditActor.API,
 										object_type: "invoice",
 										object_id: id,
-										api_version: ctx.context.version,
-										request_id: ctx.context.requestId,
-										idempotency_key: generateEventIdempotencyKey(
-											EventsEnum.INVOICE_PAID,
-											id,
+										changes: {
+											before: { status: existing.status },
+											after: {
+												status: invoice.status,
+												finalized_at: invoice.finalized_at,
+											},
+										},
+										api_version: event.api_version,
+										...getInvoiceAuditContext(ctx),
+									});
+									return invoice.status === "PAID"
+										? ctx.context.internalAdapter.createEvent({
+												type: EventsEnum.INVOICE_PAID,
+												data: { invoice },
+												object_type: "invoice",
+												object_id: id,
+												api_version: ctx.context.version,
+												request_id: ctx.context.requestId,
+												idempotency_key: generateEventIdempotencyKey(
+													EventsEnum.INVOICE_PAID,
+													id,
+												),
+											})
+										: null;
+								},
+							},
+						);
+
+						if (autoChargeQueues && result.status === "OPEN") {
+							await enqueueInvoiceAutoCharge(autoChargeQueues, {
+								invoice_id: result.id,
+							});
+						}
+
+						if (paidEvent) {
+							await runPostCommitEffects(ctx, {
+								event: paidEvent,
+								scope: "invoice.finalize.paid",
+							});
+						}
+
+						const apiEvent = requireInvoiceApiEvent(
+							getInvoiceApiEventMeta(event),
+						);
+
+						await runPostCommitEffects(ctx, {
+							event,
+							scope: "invoice.finalize",
+							task: async () => {
+								emitEvent(ctx.context, {
+									type: "invoice.finalized",
+									data: buildEventData({
+										domain: "invoice",
+										action: "finalized",
+										resource: result,
+										request: getInvoiceEventRequestMeta(
+											ctx,
+											"/invoices/:id/finalize",
+											startedAt,
+											200,
 										),
-									})
-								: null;
-						},
+										apiEvent,
+										details: {
+											previousStatus: existing.status,
+											lineItemCount: lineItems.length,
+											auto_advance: auto_advance ?? null,
+										},
+									}),
+								});
+							},
+						});
+
+						return ctx.json(result, { status: 200 });
 					},
 				);
-
-				if (autoChargeQueues && result.status === "OPEN") {
-					await enqueueInvoiceAutoCharge(autoChargeQueues, {
-						invoice_id: result.id,
-					});
-				}
-
-				if (paidEvent) {
-					await runPostCommitEffects(ctx, {
-						event: paidEvent,
-						scope: "invoice.finalize.paid",
-					});
-				}
-
-				const apiEvent = requireInvoiceApiEvent(getInvoiceApiEventMeta(event));
-
-				await runPostCommitEffects(ctx, {
-					event,
-					scope: "invoice.finalize",
-					task: async () => {
-						emitEvent(ctx.context, {
-							type: "invoice.finalized",
-							data: buildEventData({
-								domain: "invoice",
-								action: "finalized",
-								resource: result,
-								request: getInvoiceEventRequestMeta(
-									ctx,
-									"/invoices/:id/finalize",
-									startedAt,
-									200,
-								),
-								apiEvent,
-								details: {
-									previousStatus: existing.status,
-									lineItemCount: lineItems.length,
-									auto_advance: auto_advance ?? null,
-								},
-							}),
-						});
-					},
-				});
-
-				return ctx.json(result, { status: 200 });
 			} catch (error) {
 				emitInvoiceFailure(ctx, {
 					type: "invoice.finalize_failed",
@@ -1392,7 +1424,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 			const { payment_method_id } = ctx.body;
 
@@ -1420,337 +1452,349 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 						404,
 					);
 				}
+				return await runWithClock(
+					await resolveRowClock(
+						ctx.context.internalAdapter,
+						customer.test_clock_id,
+					),
+					async () => {
+						const effectivePaymentMethodId =
+							payment_method_id ??
+							existing.payment_method_id ??
+							customer.default_payment_method;
 
-				const effectivePaymentMethodId =
-					payment_method_id ??
-					existing.payment_method_id ??
-					customer.default_payment_method;
+						if (!effectivePaymentMethodId) {
+							throw new ApiError(
+								`Invoice '${id}' has no payment method to charge`,
+								"NO_PAYMENT_METHOD",
+								400,
+							);
+						}
 
-				if (!effectivePaymentMethodId) {
-					throw new ApiError(
-						`Invoice '${id}' has no payment method to charge`,
-						"NO_PAYMENT_METHOD",
-						400,
-					);
-				}
+						const paymentMethod =
+							await ctx.context.internalAdapter.findPaymentMethodById(
+								effectivePaymentMethodId,
+							);
 
-				const paymentMethod =
-					await ctx.context.internalAdapter.findPaymentMethodById(
-						effectivePaymentMethodId,
-					);
+						if (!paymentMethod) {
+							throw new ApiError(
+								`Payment method '${effectivePaymentMethodId}' not found`,
+								"PAYMENT_METHOD_NOT_FOUND",
+								404,
+							);
+						}
 
-				if (!paymentMethod) {
-					throw new ApiError(
-						`Payment method '${effectivePaymentMethodId}' not found`,
-						"PAYMENT_METHOD_NOT_FOUND",
-						404,
-					);
-				}
+						if (paymentMethod.customer_id !== existing.customer_id) {
+							throw new ApiError(
+								`Payment method '${effectivePaymentMethodId}' does not belong to this customer`,
+								"PAYMENT_METHOD_MISMATCH",
+								400,
+							);
+						}
 
-				if (paymentMethod.customer_id !== existing.customer_id) {
-					throw new ApiError(
-						`Payment method '${effectivePaymentMethodId}' does not belong to this customer`,
-						"PAYMENT_METHOD_MISMATCH",
-						400,
-					);
-				}
+						if (paymentMethod.provider !== PaymentProviders.DARAJA) {
+							throw new ApiError(
+								`Provider ${paymentMethod.provider} is not supported for invoice STK push payments`,
+								"PAYMENT_PROVIDER_NOT_SUPPORTED",
+								400,
+							);
+						}
 
-				if (paymentMethod.provider !== PaymentProviders.DARAJA) {
-					throw new ApiError(
-						`Provider ${paymentMethod.provider} is not supported for invoice STK push payments`,
-						"PAYMENT_PROVIDER_NOT_SUPPORTED",
-						400,
-					);
-				}
+						let paymentIntent = existing.payment_intent_id
+							? await ctx.context.internalAdapter.findPaymentIntentById(
+									existing.payment_intent_id,
+								)
+							: null;
 
-				let paymentIntent = existing.payment_intent_id
-					? await ctx.context.internalAdapter.findPaymentIntentById(
-							existing.payment_intent_id,
-						)
-					: null;
-
-				if (paymentIntent?.status === PaymentIntentStatus.SUCCEEDED) {
-					const succeededPaymentIntent = paymentIntent;
-					const invoicePayment = await runWithTransaction(
-						ctx.context.adapter,
-						() =>
-							applySucceededPaymentToInvoice(
-								ctx.context.internalAdapter,
-								succeededPaymentIntent,
-								{
-									apiVersion: ctx.context.version,
-									requestId: ctx.context.requestId ?? "",
-									refundUnapplied: false,
-								},
-							),
-					);
-					if (invoicePayment) {
-						await runInvoicePaymentEffects(
-							ctx.context,
-							invoicePayment,
-							DARAJA_PROVIDER_ACCOUNT_ID,
-						);
-						return ctx.json(invoicePayment.invoice, { status: 200 });
-					}
-				}
-
-				if (
-					paymentIntent &&
-					[
-						PaymentIntentStatus.REQUIRES_CONFIRMATION,
-						PaymentIntentStatus.REQUIRES_ACTION,
-					].includes(paymentIntent.status as PaymentIntentStatus) &&
-					paymentIntent.amount !== existing.amount_due
-				) {
-					const stale = paymentIntent;
-					const { result: canceled, event: canceledEvent } =
-						await atomicStateChange(
-							ctx.context.adapter,
-							ctx.context.internalAdapter,
-							{
-								execute: async () => {
-									const canceledIntent =
-										await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(
-											stale.id,
-											[stale.status as PaymentIntentStatus],
-											{
-												status: PaymentIntentStatus.CANCELED,
-												canceled_at: new Date(),
-											},
-										);
-									if (!canceledIntent) {
-										throw new ApiError(
-											`Invoice '${id}' already has a payment attempt in progress`,
-											"PAYMENT_INTENT_ALREADY_PROCESSING",
-											409,
-										);
-									}
-									return canceledIntent;
-								},
-								event: (canceledIntent) => ({
-									type: EventsEnum.PAYMENT_INTENT_CANCELED,
-									data: { payment_intent: canceledIntent },
-									object_type: "payment_intent",
-									object_id: canceledIntent.id,
-									api_version: ctx.context.version,
-									request_id: ctx.context.requestId,
-									idempotency_key: generateEventIdempotencyKey(
-										EventsEnum.PAYMENT_INTENT_CANCELED,
-										canceledIntent.id,
+						if (paymentIntent?.status === PaymentIntentStatus.SUCCEEDED) {
+							const succeededPaymentIntent = paymentIntent;
+							const invoicePayment = await runWithTransaction(
+								ctx.context.adapter,
+								() =>
+									applySucceededPaymentToInvoice(
+										ctx.context.internalAdapter,
+										succeededPaymentIntent,
+										{
+											apiVersion: ctx.context.version,
+											requestId: ctx.context.requestId ?? "",
+											refundUnapplied: false,
+										},
 									),
-								}),
-							},
-						);
-					await runPostCommitEffects(ctx, {
-						event: canceledEvent,
-						scope: "invoice.pay.cancel_stale_intent",
-					});
-					paymentIntent = canceled;
-				}
+							);
+							if (invoicePayment) {
+								await runInvoicePaymentEffects(
+									ctx.context,
+									invoicePayment,
+									DARAJA_PROVIDER_ACCOUNT_ID,
+								);
+								return ctx.json(invoicePayment.invoice, { status: 200 });
+							}
+						}
 
-				const shouldCreatePaymentIntent =
-					!paymentIntent ||
-					[
-						PaymentIntentStatus.SUCCEEDED,
-						PaymentIntentStatus.FAILED,
-						PaymentIntentStatus.CANCELED,
-					].includes(paymentIntent.status as PaymentIntentStatus);
+						if (
+							paymentIntent &&
+							[
+								PaymentIntentStatus.REQUIRES_CONFIRMATION,
+								PaymentIntentStatus.REQUIRES_ACTION,
+							].includes(paymentIntent.status as PaymentIntentStatus) &&
+							paymentIntent.amount !== existing.amount_due
+						) {
+							const stale = paymentIntent;
+							const { result: canceled, event: canceledEvent } =
+								await atomicStateChange(
+									ctx.context.adapter,
+									ctx.context.internalAdapter,
+									{
+										execute: async () => {
+											const canceledIntent =
+												await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(
+													stale.id,
+													[stale.status as PaymentIntentStatus],
+													{
+														status: PaymentIntentStatus.CANCELED,
+														canceled_at: now(),
+													},
+												);
+											if (!canceledIntent) {
+												throw new ApiError(
+													`Invoice '${id}' already has a payment attempt in progress`,
+													"PAYMENT_INTENT_ALREADY_PROCESSING",
+													409,
+												);
+											}
+											return canceledIntent;
+										},
+										event: (canceledIntent) => ({
+											type: EventsEnum.PAYMENT_INTENT_CANCELED,
+											data: { payment_intent: canceledIntent },
+											object_type: "payment_intent",
+											object_id: canceledIntent.id,
+											api_version: ctx.context.version,
+											request_id: ctx.context.requestId,
+											idempotency_key: generateEventIdempotencyKey(
+												EventsEnum.PAYMENT_INTENT_CANCELED,
+												canceledIntent.id,
+											),
+										}),
+									},
+								);
+							await runPostCommitEffects(ctx, {
+								event: canceledEvent,
+								scope: "invoice.pay.cancel_stale_intent",
+							});
+							paymentIntent = canceled;
+						}
 
-				if (paymentIntent?.status === PaymentIntentStatus.PROCESSING) {
-					throw new ApiError(
-						`Invoice '${id}' already has a payment attempt in progress`,
-						"PAYMENT_INTENT_ALREADY_PROCESSING",
-						400,
-					);
-				}
+						const shouldCreatePaymentIntent =
+							!paymentIntent ||
+							[
+								PaymentIntentStatus.SUCCEEDED,
+								PaymentIntentStatus.FAILED,
+								PaymentIntentStatus.CANCELED,
+							].includes(paymentIntent.status as PaymentIntentStatus);
 
-				if (shouldCreatePaymentIntent) {
-					try {
-						const { result } = await atomicStateChange(
-							ctx.context.adapter,
-							ctx.context.internalAdapter,
-							{
-								execute: () =>
-									ctx.context.internalAdapter.createPaymentIntent({
-										amount: existing.amount_due,
-										currency: Currency.KES,
-										phone_number: paymentMethod.phone_number,
-										customer_id: existing.customer_id,
-										provider: PaymentProviders.DARAJA,
-										description:
-											existing.description ??
-											`Payment for invoice ${existing.number}`,
-										invoice_id: existing.id,
-										subscription_id: existing.subscription_id ?? undefined,
-									}),
-								event: (createdPaymentIntent) => ({
-									type: EventsEnum.PAYMENT_INTENT_CREATED,
-									data: { payment_intent: createdPaymentIntent },
-									object_type: "payment_intent",
-									object_id: createdPaymentIntent.id,
-									api_version: ctx.context.version,
-									request_id: ctx.context.requestId,
-									idempotency_key: generateEventIdempotencyKey(
-										EventsEnum.PAYMENT_INTENT_CREATED,
-										createdPaymentIntent.id,
-									),
-								}),
-							},
-						);
-
-						paymentIntent = result;
-					} catch (error) {
-						// `payment_intent_open_invoice_idx` allows one open intent per invoice; a concurrent /pay won.
-						if (violatesConstraint(error, "payment_intent_open_invoice_idx")) {
+						if (paymentIntent?.status === PaymentIntentStatus.PROCESSING) {
 							throw new ApiError(
 								`Invoice '${id}' already has a payment attempt in progress`,
 								"PAYMENT_INTENT_ALREADY_PROCESSING",
 								400,
 							);
 						}
-						throw error;
-					}
-				}
 
-				if (!paymentIntent) {
-					throw new ApiError(
-						`Unable to create a payment intent for invoice '${id}'`,
-						"INTERNAL_SERVER_ERROR",
-						500,
-					);
-				}
+						if (shouldCreatePaymentIntent) {
+							try {
+								const { result } = await atomicStateChange(
+									ctx.context.adapter,
+									ctx.context.internalAdapter,
+									{
+										execute: () =>
+											ctx.context.internalAdapter.createPaymentIntent({
+												amount: existing.amount_due,
+												currency: Currency.KES,
+												phone_number: paymentMethod.phone_number,
+												customer_id: existing.customer_id,
+												provider: PaymentProviders.DARAJA,
+												description:
+													existing.description ??
+													`Payment for invoice ${existing.number}`,
+												invoice_id: existing.id,
+												subscription_id: existing.subscription_id ?? undefined,
+											}),
+										event: (createdPaymentIntent) => ({
+											type: EventsEnum.PAYMENT_INTENT_CREATED,
+											data: { payment_intent: createdPaymentIntent },
+											object_type: "payment_intent",
+											object_id: createdPaymentIntent.id,
+											api_version: ctx.context.version,
+											request_id: ctx.context.requestId,
+											idempotency_key: generateEventIdempotencyKey(
+												EventsEnum.PAYMENT_INTENT_CREATED,
+												createdPaymentIntent.id,
+											),
+										}),
+									},
+								);
 
-				const {
-					result: { invoice: result, confirmedPaymentIntent },
-				} = await atomicStateChange(
-					ctx.context.adapter,
-					ctx.context.internalAdapter,
-					{
-						execute: async () => {
-							let paymentIntentForConfirmation = paymentIntent;
-
-							if (paymentIntent.phone_number !== paymentMethod.phone_number) {
-								paymentIntentForConfirmation =
-									await ctx.context.internalAdapter.updatePaymentIntent(
-										paymentIntent.id,
-										{
-											phone_number: paymentMethod.phone_number,
-										},
+								paymentIntent = result;
+							} catch (error) {
+								// `payment_intent_open_invoice_idx` allows one open intent per invoice; a concurrent /pay won.
+								if (
+									violatesConstraint(error, "payment_intent_open_invoice_idx")
+								) {
+									throw new ApiError(
+										`Invoice '${id}' already has a payment attempt in progress`,
+										"PAYMENT_INTENT_ALREADY_PROCESSING",
+										400,
 									);
+								}
+								throw error;
 							}
+						}
 
-							if (
-								existing.payment_intent_id !== paymentIntentForConfirmation.id
-							) {
-								await ctx.context.internalAdapter.updateInvoice(id, {
-									payment_method_id: effectivePaymentMethodId,
-									payment_intent_id: paymentIntentForConfirmation.id,
-								});
-							} else if (
-								existing.payment_method_id !== effectivePaymentMethodId
-							) {
-								await ctx.context.internalAdapter.updateInvoice(id, {
-									payment_method_id: effectivePaymentMethodId,
-								});
-							}
+						if (!paymentIntent) {
+							throw new ApiError(
+								`Unable to create a payment intent for invoice '${id}'`,
+								"INTERNAL_SERVER_ERROR",
+								500,
+							);
+						}
 
-							const confirmedPaymentIntent =
-								await ctx.context.internalAdapter.confirmPaymentIntent(
-									paymentIntentForConfirmation.id,
-								);
+						const {
+							result: { invoice: result, confirmedPaymentIntent },
+						} = await atomicStateChange(
+							ctx.context.adapter,
+							ctx.context.internalAdapter,
+							{
+								execute: async () => {
+									let paymentIntentForConfirmation = paymentIntent;
 
-							if (!confirmedPaymentIntent) {
-								throw new ApiError(
-									`Invoice '${id}' already has a payment attempt in progress`,
-									"PAYMENT_INTENT_ALREADY_PROCESSING",
-									409,
-								);
-							}
+									if (
+										paymentIntent.phone_number !== paymentMethod.phone_number
+									) {
+										paymentIntentForConfirmation =
+											await ctx.context.internalAdapter.updatePaymentIntent(
+												paymentIntent.id,
+												{
+													phone_number: paymentMethod.phone_number,
+												},
+											);
+									}
 
-							const invoice =
-								await ctx.context.internalAdapter.findInvoiceById(id);
+									if (
+										existing.payment_intent_id !==
+										paymentIntentForConfirmation.id
+									) {
+										await ctx.context.internalAdapter.updateInvoice(id, {
+											payment_method_id: effectivePaymentMethodId,
+											payment_intent_id: paymentIntentForConfirmation.id,
+										});
+									} else if (
+										existing.payment_method_id !== effectivePaymentMethodId
+									) {
+										await ctx.context.internalAdapter.updateInvoice(id, {
+											payment_method_id: effectivePaymentMethodId,
+										});
+									}
 
-							if (!invoice) {
-								throw new ApiError(
-									`No invoice found with id: '${id}'`,
-									"INVOICE_NOT_FOUND",
-									404,
-								);
-							}
+									const confirmedPaymentIntent =
+										await ctx.context.internalAdapter.confirmPaymentIntent(
+											paymentIntentForConfirmation.id,
+										);
 
-							return { invoice, confirmedPaymentIntent };
-						},
-						event: ({ confirmedPaymentIntent }) => ({
-							type: EventsEnum.PAYMENT_INTENT_UPDATED,
-							data: {
-								payment_intent: confirmedPaymentIntent,
-								previous_attributes: { status: paymentIntent.status },
+									if (!confirmedPaymentIntent) {
+										throw new ApiError(
+											`Invoice '${id}' already has a payment attempt in progress`,
+											"PAYMENT_INTENT_ALREADY_PROCESSING",
+											409,
+										);
+									}
+
+									const invoice =
+										await ctx.context.internalAdapter.findInvoiceById(id);
+
+									if (!invoice) {
+										throw new ApiError(
+											`No invoice found with id: '${id}'`,
+											"INVOICE_NOT_FOUND",
+											404,
+										);
+									}
+
+									return { invoice, confirmedPaymentIntent };
+								},
+								event: ({ confirmedPaymentIntent }) => ({
+									type: EventsEnum.PAYMENT_INTENT_UPDATED,
+									data: {
+										payment_intent: confirmedPaymentIntent,
+										previous_attributes: { status: paymentIntent.status },
+									},
+									object_type: "payment_intent",
+									object_id: confirmedPaymentIntent.id,
+									api_version: ctx.context.version,
+									request_id: ctx.context.requestId,
+									idempotency_key: generateEventIdempotencyKey(
+										EventsEnum.PAYMENT_INTENT_UPDATED,
+										confirmedPaymentIntent.id,
+									),
+								}),
+								afterEvent: async ({ result: { invoice }, event }) => {
+									await ctx.context.internalAdapter.createAuditLog({
+										action: AuditAction.UPDATE,
+										actor_type: AuditActor.API,
+										object_type: "invoice",
+										object_id: id,
+										changes: {
+											before: {
+												payment_intent_id: existing.payment_intent_id,
+												payment_method_id: existing.payment_method_id,
+											},
+											after: {
+												payment_intent_id: invoice.payment_intent_id,
+												payment_method_id: effectivePaymentMethodId,
+											},
+										},
+										api_version: event.api_version,
+										...getInvoiceAuditContext(ctx),
+									});
+								},
 							},
-							object_type: "payment_intent",
-							object_id: confirmedPaymentIntent.id,
-							api_version: ctx.context.version,
-							request_id: ctx.context.requestId,
-							idempotency_key: generateEventIdempotencyKey(
-								EventsEnum.PAYMENT_INTENT_UPDATED,
-								confirmedPaymentIntent.id,
-							),
-						}),
-						afterEvent: async ({ result: { invoice }, event }) => {
-							await ctx.context.internalAdapter.createAuditLog({
-								action: AuditAction.UPDATE,
-								actor_type: AuditActor.API,
-								object_type: "invoice",
-								object_id: id,
-								changes: {
-									before: {
-										payment_intent_id: existing.payment_intent_id,
-										payment_method_id: existing.payment_method_id,
-									},
-									after: {
-										payment_intent_id: invoice.payment_intent_id,
-										payment_method_id: effectivePaymentMethodId,
-									},
-								},
-								api_version: event.api_version,
-								...getInvoiceAuditContext(ctx),
-							});
-						},
-					},
-				);
+						);
 
-				await initiateProviderPayment(
-					requireInvoiceQueues(ctx),
-					confirmedPaymentIntent,
-				);
+						await initiateProviderPayment(
+							requireInvoiceQueues(ctx),
+							confirmedPaymentIntent,
+						);
 
-				await runPostCommitEffects(ctx, {
-					event: null,
-					scope: "invoice.pay",
-					task: async () => {
-						emitEvent(ctx.context, {
-							type: "invoice.payment_initiated",
-							data: buildEventData({
-								domain: "invoice",
-								action: "payment_initiated",
-								resource: result,
-								request: getInvoiceEventRequestMeta(
-									ctx,
-									"/invoices/:id/pay",
-									startedAt,
-									200,
-								),
-								details: {
-									previousStatus: existing.status,
-									payment_method_id: effectivePaymentMethodId,
-									payment_intent_id: confirmedPaymentIntent.id,
-									payment_intent_status: confirmedPaymentIntent.status,
-								},
-							}),
+						await runPostCommitEffects(ctx, {
+							event: null,
+							scope: "invoice.pay",
+							task: async () => {
+								emitEvent(ctx.context, {
+									type: "invoice.payment_initiated",
+									data: buildEventData({
+										domain: "invoice",
+										action: "payment_initiated",
+										resource: result,
+										request: getInvoiceEventRequestMeta(
+											ctx,
+											"/invoices/:id/pay",
+											startedAt,
+											200,
+										),
+										details: {
+											previousStatus: existing.status,
+											payment_method_id: effectivePaymentMethodId,
+											payment_intent_id: confirmedPaymentIntent.id,
+											payment_intent_status: confirmedPaymentIntent.status,
+										},
+									}),
+								});
+							},
 						});
-					},
-				});
 
-				return ctx.json(result, { status: 200 });
+						return ctx.json(result, { status: 200 });
+					},
+				);
 			} catch (error) {
 				emitInvoiceFailure(ctx, {
 					type: "invoice.pay_failed",
@@ -1907,7 +1951,7 @@ export const voidInvoice = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 
 			try {
@@ -1920,62 +1964,73 @@ export const voidInvoice = (rateLimiter: RateLimiters) =>
 						404,
 					);
 				}
+				return await runWithClock(
+					await resolveRowClock(
+						ctx.context.internalAdapter,
+						existing.test_clock_id,
+					),
+					async () => {
+						transitionInvoice(existing.status as InvoiceStatus, {
+							type: "VOID",
+						});
 
-				transitionInvoice(existing.status as InvoiceStatus, { type: "VOID" });
-
-				const voided = await runWithTransaction(ctx.context.adapter, () =>
-					voidInvoiceInTransaction(ctx.context.internalAdapter, id, {
-						apiVersion: ctx.context.version,
-						requestId: ctx.context.requestId,
-						audit: {
-							actor_type: AuditActor.API,
-							...getInvoiceAuditContext(ctx),
-						},
-					}),
-				);
-
-				if (!voided) {
-					throw new ApiError(
-						`Invoice '${id}' left a voidable status concurrently and can no longer be voided`,
-						"INVALID_STATUS_TRANSITION",
-						409,
-					);
-				}
-
-				const { invoice: result, event } = voided;
-				const apiEvent = requireInvoiceApiEvent(getInvoiceApiEventMeta(event));
-
-				await runPostCommitEffects(ctx, {
-					event,
-					scope: "invoice.void",
-					task: async () => {
-						emitEvent(ctx.context, {
-							type: "invoice.voided",
-							data: buildEventData({
-								domain: "invoice",
-								action: "voided",
-								resource: result,
-								request: getInvoiceEventRequestMeta(
-									ctx,
-									"/invoices/:id/void",
-									startedAt,
-									200,
-								),
-								apiEvent,
-								details: {
-									previousStatus: existing.status,
+						const voided = await runWithTransaction(ctx.context.adapter, () =>
+							voidInvoiceInTransaction(ctx.context.internalAdapter, id, {
+								apiVersion: ctx.context.version,
+								requestId: ctx.context.requestId,
+								audit: {
+									actor_type: AuditActor.API,
+									...getInvoiceAuditContext(ctx),
 								},
 							}),
-						});
-					},
-				});
-				await runCanceledInvoicePaymentIntentEffects(
-					ctx.context,
-					voided.paymentIntents,
-					"invoice_voided",
-				);
+						);
 
-				return ctx.json(result, { status: 200 });
+						if (!voided) {
+							throw new ApiError(
+								`Invoice '${id}' left a voidable status concurrently and can no longer be voided`,
+								"INVALID_STATUS_TRANSITION",
+								409,
+							);
+						}
+
+						const { invoice: result, event } = voided;
+						const apiEvent = requireInvoiceApiEvent(
+							getInvoiceApiEventMeta(event),
+						);
+
+						await runPostCommitEffects(ctx, {
+							event,
+							scope: "invoice.void",
+							task: async () => {
+								emitEvent(ctx.context, {
+									type: "invoice.voided",
+									data: buildEventData({
+										domain: "invoice",
+										action: "voided",
+										resource: result,
+										request: getInvoiceEventRequestMeta(
+											ctx,
+											"/invoices/:id/void",
+											startedAt,
+											200,
+										),
+										apiEvent,
+										details: {
+											previousStatus: existing.status,
+										},
+									}),
+								});
+							},
+						});
+						await runCanceledInvoicePaymentIntentEffects(
+							ctx.context,
+							voided.paymentIntents,
+							"invoice_voided",
+						);
+
+						return ctx.json(result, { status: 200 });
+					},
+				);
 			} catch (error) {
 				emitInvoiceFailure(ctx, {
 					type: "invoice.void_failed",
@@ -2130,7 +2185,7 @@ export const markUncollectible = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 
 			try {
@@ -2143,68 +2198,77 @@ export const markUncollectible = (rateLimiter: RateLimiters) =>
 						404,
 					);
 				}
-
-				transitionInvoice(existing.status as InvoiceStatus, {
-					type: "MARK_UNCOLLECTIBLE",
-				});
-
-				const marked = await runWithTransaction(ctx.context.adapter, () =>
-					markInvoiceUncollectibleInTransaction(
+				return await runWithClock(
+					await resolveRowClock(
 						ctx.context.internalAdapter,
-						id,
-						{
-							apiVersion: ctx.context.version,
-							requestId: ctx.context.requestId,
-							audit: {
-								actor_type: AuditActor.API,
-								...getInvoiceAuditContext(ctx),
-							},
-						},
+						existing.test_clock_id,
 					),
-				);
-
-				if (!marked) {
-					throw new ApiError(
-						`Invoice '${id}' left OPEN status concurrently and can no longer be marked uncollectible`,
-						"INVALID_STATUS_TRANSITION",
-						409,
-					);
-				}
-
-				const { invoice, event } = marked;
-				const apiEvent = requireInvoiceApiEvent(getInvoiceApiEventMeta(event));
-
-				await runPostCommitEffects(ctx, {
-					event,
-					scope: "invoice.mark_uncollectible",
-					task: async () => {
-						emitEvent(ctx.context, {
-							type: "invoice.marked_uncollectible",
-							data: buildEventData({
-								domain: "invoice",
-								action: "marked_uncollectible",
-								resource: invoice,
-								request: getInvoiceEventRequestMeta(
-									ctx,
-									"/invoices/:id/mark_uncollectible",
-									startedAt,
-									200,
-								),
-								apiEvent,
-								details: {
-									previousStatus: existing.status,
-								},
-							}),
+					async () => {
+						transitionInvoice(existing.status as InvoiceStatus, {
+							type: "MARK_UNCOLLECTIBLE",
 						});
-					},
-				});
-				await runCanceledInvoicePaymentIntentEffects(
-					ctx.context,
-					marked.paymentIntents,
-					"invoice_marked_uncollectible",
-				);
 
-				return ctx.json(invoice, { status: 200 });
+						const marked = await runWithTransaction(ctx.context.adapter, () =>
+							markInvoiceUncollectibleInTransaction(
+								ctx.context.internalAdapter,
+								id,
+								{
+									apiVersion: ctx.context.version,
+									requestId: ctx.context.requestId,
+									audit: {
+										actor_type: AuditActor.API,
+										...getInvoiceAuditContext(ctx),
+									},
+								},
+							),
+						);
+
+						if (!marked) {
+							throw new ApiError(
+								`Invoice '${id}' left OPEN status concurrently and can no longer be marked uncollectible`,
+								"INVALID_STATUS_TRANSITION",
+								409,
+							);
+						}
+
+						const { invoice, event } = marked;
+						const apiEvent = requireInvoiceApiEvent(
+							getInvoiceApiEventMeta(event),
+						);
+
+						await runPostCommitEffects(ctx, {
+							event,
+							scope: "invoice.mark_uncollectible",
+							task: async () => {
+								emitEvent(ctx.context, {
+									type: "invoice.marked_uncollectible",
+									data: buildEventData({
+										domain: "invoice",
+										action: "marked_uncollectible",
+										resource: invoice,
+										request: getInvoiceEventRequestMeta(
+											ctx,
+											"/invoices/:id/mark_uncollectible",
+											startedAt,
+											200,
+										),
+										apiEvent,
+										details: {
+											previousStatus: existing.status,
+										},
+									}),
+								});
+							},
+						});
+						await runCanceledInvoicePaymentIntentEffects(
+							ctx.context,
+							marked.paymentIntents,
+							"invoice_marked_uncollectible",
+						);
+
+						return ctx.json(invoice, { status: 200 });
+					},
+				);
 			} catch (error) {
 				emitInvoiceFailure(ctx, {
 					type: "invoice.mark_uncollectible_failed",
@@ -2345,7 +2409,7 @@ export const listInvoices = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const {
 				limit,
 				starting_after,

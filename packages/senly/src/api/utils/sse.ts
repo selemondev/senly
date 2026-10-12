@@ -1,3 +1,5 @@
+import { realClock } from "@/core/context/clock";
+
 const SSE_RESPONSE_HEADERS = {
 	"Content-Type": "text/event-stream",
 	"Cache-Control": "no-cache, no-transform",
@@ -41,7 +43,7 @@ export const createSseResponse = (
 			};
 
 			const heartbeat = setInterval(() => {
-				send(`: keepalive ${Date.now()}\n\n`);
+				send(`: keepalive ${realClock.now().getTime()}\n\n`);
 			}, heartbeatMs);
 
 			const unsubscribe = subscribe({ send });

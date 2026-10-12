@@ -1,0 +1,244 @@
+import { ApiError, TestClocksDisabledError } from "@senly/errors";
+import { UnrecoverableError } from "bullmq";
+import { describe, expect, test, vi } from "vitest";
+
+import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
+import {
+	handlePaymentInitiation,
+	handlePaymentStatusCheck,
+	handleRefundInitiation,
+} from "@/core/queue/workers/worker";
+import type { InternalAdapter } from "@/core/types/context";
+
+const CLOCK_ID = "clock_01923f3a-7c2e-7000-8000-0000000000c1";
+
+const openBreakers = () => {
+	const breakers = createProviderCircuitBreakers();
+	breakers.darajaFn.open();
+	return breakers;
+};
+
+const makeIntentAdapter = (testClockId: string | null) => {
+	const updates: Array<Record<string, unknown>> = [];
+	return {
+		updates,
+		findPaymentIntentById: async () => ({
+			id: "pi_1",
+			amount: 100,
+			status: "PROCESSING",
+			provider_metadata: {},
+			provider_transaction_id: null,
+			test_clock_id: testClockId,
+		}),
+		findTestClockById: async () => ({
+			id: CLOCK_ID,
+			frozen_time: 1_893_456_000,
+		}),
+		updatePaymentIntent: async (_id: string, data: Record<string, unknown>) => {
+			updates.push(data);
+		},
+	};
+};
+
+const makeRefundAdapter = (testClockId: string | null) => {
+	const refundUpdates: Array<Record<string, unknown>> = [];
+	return {
+		refundUpdates,
+		findRefundById: async () => ({
+			id: "ref_1",
+			status: "PROCESSING",
+			provider: "DARAJA",
+			payment_intent_id: "pi_1",
+			amount: 100,
+			description: null,
+			provider_metadata: {},
+			test_clock_id: testClockId,
+		}),
+		findPaymentIntentById: async () => ({
+			id: "pi_1",
+			amount: 100,
+			provider_transaction_id: "SIM0000001",
+			test_clock_id: testClockId,
+		}),
+		findTestClockById: async () => ({
+			id: CLOCK_ID,
+			frozen_time: 1_893_456_000,
+		}),
+		sumRefundAmountByPaymentIntent: async () => 0,
+		sumReversedShillingsByPaymentIntent: async () => 0,
+		updateRefund: async (_id: string, data: Record<string, unknown>) => {
+			refundUpdates.push(data);
+		},
+	};
+};
+
+const initiationJob = {
+	payment_intent_id: "pi_1",
+	phone_number: "254712345678",
+	amount: 100,
+	provider: "DARAJA",
+	provider_account_id: "600000",
+};
+
+const stkAccepted = {
+	MerchantRequestID: "mr_1",
+	CheckoutRequestID: "ws_CO_1",
+	ResponseCode: "0",
+	ResponseDescription: "Success",
+	CustomerMessage: "Success",
+};
+
+const refusingClientFor = (testClockId: string | null) => {
+	if (testClockId) throw new TestClocksDisabledError();
+	throw new Error("a real-time row reached the clocked test");
+};
+
+describe("clocked rows and the shared Daraja circuit breaker", () => {
+	test("a clocked STK push runs while the breaker is open", async () => {
+		const stkPush = vi.fn(async () => stkAccepted);
+
+		await handlePaymentInitiation(
+			initiationJob as never,
+			makeIntentAdapter(CLOCK_ID) as unknown as InternalAdapter,
+			{} as never,
+			openBreakers(),
+			() => ({ stkPush }) as never,
+		);
+
+		expect(stkPush).toHaveBeenCalledTimes(1);
+	});
+
+	test("a real-time STK push is still held back by an open breaker", async () => {
+		const stkPush = vi.fn(async () => stkAccepted);
+
+		await handlePaymentInitiation(
+			initiationJob as never,
+			makeIntentAdapter(null) as unknown as InternalAdapter,
+			{} as never,
+			openBreakers(),
+			() => ({ stkPush }) as never,
+		);
+
+		expect(stkPush).not.toHaveBeenCalled();
+	});
+
+	test("a clocked STK failure is not counted by the breaker", async () => {
+		const breakers = createProviderCircuitBreakers();
+		const fire = vi.spyOn(breakers.darajaFn, "fire");
+
+		await expect(
+			handlePaymentInitiation(
+				initiationJob as never,
+				makeIntentAdapter(CLOCK_ID) as unknown as InternalAdapter,
+				{} as never,
+				breakers,
+				() =>
+					({
+						stkPush: async () => {
+							throw new ApiError(
+								"Insufficient funds.",
+								"insufficient_funds",
+								402,
+							);
+						},
+					}) as never,
+			),
+		).rejects.toBeInstanceOf(ApiError);
+		expect(fire).not.toHaveBeenCalled();
+		expect(breakers.darajaFn.stats.failures).toBe(0);
+	});
+
+	test("a clocked STK query runs while the breaker is open", async () => {
+		const stkQuery = vi.fn(async () => ({
+			ResponseCode: "0",
+			ResultCode: "0",
+			ResultDesc: "The service request is processed successfully.",
+		}));
+		const add = vi.fn(async () => ({}));
+
+		await handlePaymentStatusCheck(
+			{
+				payment_intent_id: "pi_1",
+				provider: "DARAJA",
+				provider_account_id: "600000",
+				provider_transaction_id: "ws_CO_1",
+				attempt: 1,
+				max_attempts: 3,
+			} as never,
+			{ options: {}, logger: console } as never,
+			makeIntentAdapter(CLOCK_ID) as unknown as InternalAdapter,
+			{ payment: { add } } as never,
+			openBreakers(),
+			() => ({ stkQuery }) as never,
+		);
+
+		expect(stkQuery).toHaveBeenCalledTimes(1);
+	});
+
+	test("a clocked reversal runs while the breaker is open", async () => {
+		const adapter = makeRefundAdapter(CLOCK_ID);
+		const reversalRequest = vi.fn(async () => ({
+			OriginatorConversationID: "oc_1",
+			ConversationID: "c_1",
+			ResponseCode: "0",
+			ResponseDescription: "Accept the service request successfully.",
+		}));
+
+		await handleRefundInitiation(
+			{ refund_id: "ref_1" } as never,
+			{} as never,
+			adapter as unknown as InternalAdapter,
+			{} as never,
+			"2026-08-27" as never,
+			openBreakers(),
+			() => ({ reversalRequest }) as never,
+		);
+
+		expect(reversalRequest).toHaveBeenCalledTimes(1);
+		expect(adapter.refundUpdates[0]).toMatchObject({
+			provider_reference: "oc_1",
+		});
+	});
+});
+
+// The payment worker's failed listener fails the row; the handler only ends the job for good.
+describe("clocked rows in a process without test clocks", () => {
+	const refusal = {
+		message: new TestClocksDisabledError().message,
+		errorCode: "TEST_CLOCKS_DISABLED",
+	};
+
+	test("payment initiation fails for good with the refusal's code", async () => {
+		const adapter = makeIntentAdapter(CLOCK_ID);
+
+		const failure = handlePaymentInitiation(
+			initiationJob as never,
+			adapter as unknown as InternalAdapter,
+			{} as never,
+			createProviderCircuitBreakers(),
+			refusingClientFor,
+		);
+
+		await expect(failure).rejects.toBeInstanceOf(UnrecoverableError);
+		await expect(failure).rejects.toMatchObject(refusal);
+		expect(adapter.updates).toEqual([]);
+	});
+
+	test("refund initiation fails for good with the refusal's code", async () => {
+		const adapter = makeRefundAdapter(CLOCK_ID);
+
+		const failure = handleRefundInitiation(
+			{ refund_id: "ref_1" } as never,
+			{} as never,
+			adapter as unknown as InternalAdapter,
+			{} as never,
+			"2026-08-27" as never,
+			createProviderCircuitBreakers(),
+			refusingClientFor,
+		);
+
+		await expect(failure).rejects.toBeInstanceOf(UnrecoverableError);
+		await expect(failure).rejects.toMatchObject(refusal);
+		expect(adapter.refundUpdates).toEqual([]);
+	});
+});
