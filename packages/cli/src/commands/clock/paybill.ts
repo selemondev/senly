@@ -8,6 +8,8 @@ import { clockArgs, clockPath, clockRequest, connect, idArg } from "./app";
 
 interface PaybillResult {
 	trans_id: string;
+	accepted: boolean;
+	result_code: string;
 	matched: boolean;
 	invoice_id: string | null;
 }
@@ -86,9 +88,11 @@ export default defineCommand({
 			(paid) => `Sent transaction ${paid.trans_id}`,
 		);
 		output.outro(
-			result.matched
-				? `Matched invoice ${result.invoice_id ?? ""}`
-				: "No invoice matched the account, so the payment was recorded as unmatched",
+			!result.accepted
+				? `Validation rejected the payment (result code ${result.result_code}), so no confirmation was sent`
+				: result.matched
+					? `Matched invoice ${result.invoice_id ?? ""}`
+					: "No invoice matched the account, so the payment was recorded as unmatched",
 		);
 		output.result(result);
 	},
