@@ -379,6 +379,7 @@ async function startStandInApp(): Promise<{ url: string; server: Server }> {
 		subscription_id: null,
 		invoice_id: null,
 		last_error: null,
+		test_clock_id: null,
 		metadata: {},
 		created_at: seconds(created),
 		updated_at: null,
