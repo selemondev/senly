@@ -48,7 +48,8 @@
 	--senly-pricing-thumb: var(--senly-color-secondary, #2b2b34);
 }
 
-:where(.senly-pricing-table *, .senly-pricing-table *::before) {
+:where(.senly-pricing-table *),
+:where(.senly-pricing-table *)::before {
 	box-sizing: border-box;
 }
 
@@ -129,7 +130,7 @@
 	border-radius: 999px;
 	background: var(--senly-color-success-subtle, #e6fae9);
 	color: var(--senly-color-success-subtle-foreground, #21763c);
-	font-size: 0.6875rem;
+	font-size: var(--senly-text-sm, 0.75rem);
 	font-weight: 500;
 	line-height: 1rem;
 }
@@ -185,22 +186,22 @@
 
 :where(.senly-pricing-table__title-row) {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
-	gap: 0.5rem;
+	gap: 0.25rem 0.5rem;
 	min-height: 1.375rem;
 }
 
 :where(.senly-pricing-table__name) {
 	min-width: 0;
 	margin: 0;
-	overflow: hidden;
+	overflow-wrap: anywhere;
 	font-size: 0.875rem;
 	font-weight: 600;
 	letter-spacing: -0.01em;
 	line-height: 1.375rem;
-	white-space: nowrap;
-	text-overflow: ellipsis;
+	text-wrap: balance;
 }
 
 :where(.senly-pricing-table__badge) {
@@ -209,12 +210,11 @@
 
 :where(.senly-pricing-table__description) {
 	margin: 0;
-	overflow: hidden;
+	overflow-wrap: anywhere;
 	font-size: var(--senly-text-base, 0.8125rem);
 	line-height: var(--senly-leading-base, 1.125rem);
 	color: var(--senly-color-muted-foreground, #5f5f6f);
-	white-space: nowrap;
-	text-overflow: ellipsis;
+	text-wrap: pretty;
 }
 
 :where(.senly-pricing-table__price) {
@@ -263,6 +263,13 @@
 	white-space: nowrap;
 }
 
+/* NumberFlow pads animated amounts by its mask height (same formula as number-flow 0.6); text prices take the same padding so every card shares one baseline. */
+:where(span.senly-pricing-table__amount) {
+	padding-block: calc(
+		round(nearest, calc(var(--number-flow-mask-height, 0.25em) / 2), 1px) * 2
+	);
+}
+
 :where(.senly-pricing-table__period) {
 	font-size: var(--senly-text-base, 0.8125rem);
 	line-height: var(--senly-leading-base, 1.125rem);
@@ -308,13 +315,11 @@
 	font-size: var(--senly-text-base, 0.8125rem);
 	line-height: var(--senly-leading-base, 1.125rem);
 	color: var(--senly-color-foreground, #131316);
-	white-space: nowrap;
 }
 
 :where(.senly-pricing-table__feature > span) {
 	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
+	overflow-wrap: anywhere;
 }
 
 :where(.senly-pricing-table__check) {
@@ -390,9 +395,35 @@
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 
+	:where(.senly-pricing-table[data-columns="4"])
+		:where(.senly-pricing-table__grid) {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+
 	:where(.senly-pricing-table[data-columns="1"])
 		:where(.senly-pricing-table__grid) {
 		grid-template-columns: minmax(0, 1fr);
+	}
+
+	/* Cards in a row share their row tracks, so prices, features and buttons line up even when one plan has no description. */
+	@supports (grid-template-rows: subgrid) {
+		:where(.senly-pricing-table__plan) {
+			display: grid;
+			grid-row: span 4;
+			grid-template-rows: subgrid;
+			row-gap: 1.25rem;
+		}
+
+		:where(.senly-pricing-table) .senly-pricing-table__cta {
+			grid-row: 4;
+		}
+	}
+}
+
+@container (min-width: 64rem) {
+	:where(.senly-pricing-table[data-columns="4"])
+		:where(.senly-pricing-table__grid) {
+		grid-template-columns: repeat(4, minmax(0, 1fr));
 	}
 }
 
