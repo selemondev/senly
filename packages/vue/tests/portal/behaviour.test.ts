@@ -170,6 +170,42 @@ describe("AnimatedNumber", () => {
 		expect(setData.mock.lastCall?.[0]?.valueAsString).toBe("~$99.00");
 		setData.mockRestore();
 	});
+
+	it("measures before Vue patches and animates after the whole tree, once per change, like React", async () => {
+		const calls: string[] = [];
+		const willUpdate = vi
+			.spyOn(NumberFlowLite.prototype, "willUpdate")
+			.mockImplementation(() => calls.push("will"));
+		const didUpdate = vi
+			.spyOn(NumberFlowLite.prototype, "didUpdate")
+			.mockImplementation(() =>
+				calls.push(`did:${document.querySelector(".after")?.textContent}`),
+			);
+		const value = ref(10);
+		attach(
+			mount(
+				defineComponent(
+					() => () =>
+						h("p", [
+							h(AnimatedNumber, { value: value.value }),
+							h("span", { class: "after" }, value.value > 10 ? "/ year" : "/ month"),
+						]),
+				),
+				{ attachTo: document.body },
+			),
+		);
+		const setData = vi
+			.spyOn(NumberFlowLite.prototype, "data", "set")
+			.mockImplementation(() => calls.push("data"));
+		expect(calls).toEqual([]);
+
+		value.value = 100;
+		await nextTick();
+		expect(calls).toEqual(["will", "data", "did:/ year"]);
+		willUpdate.mockRestore();
+		didUpdate.mockRestore();
+		setData.mockRestore();
+	});
 });
 
 const plans = [

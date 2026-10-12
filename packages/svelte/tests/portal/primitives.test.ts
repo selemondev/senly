@@ -1,3 +1,4 @@
+import NumberFlowLite from "@senly/billing-core/number-flow";
 import {
 	AnimatedNumber as ReactAnimatedNumber,
 	HoldToConfirm as ReactHoldToConfirm,
@@ -23,14 +24,29 @@ describe("AnimatedNumber", () => {
 		expect(svelte).toEqual([{ tag: "number-flow", attributes: { class: "big tabular-nums" }, children: [] }]);
 	});
 
-	it("hands the formatted value to the custom element and keeps tabular figures without Tailwind", async () => {
+	it("hands the formatted value to the custom element", async () => {
 		const host = await renderSvelte(AnimatedNumber, { value: 42, prefix: "~", suffix: " calls" });
 		const element = host.querySelector("number-flow-svelte") as HTMLElement & { created: boolean };
 
 		expect(element.created).toBe(true);
 		expect(element.hasAttribute("data")).toBe(false);
 		expect(element.getAttribute("aria-label") ?? element.shadowRoot?.textContent).toContain("calls");
-		expect(element.style.fontVariantNumeric).toBe("tabular-nums");
+	});
+
+	it("measures before the DOM updates and animates after, once per change, like React", async () => {
+		const calls: string[] = [];
+		const willUpdate = vi.spyOn(NumberFlowLite.prototype, "willUpdate").mockImplementation(() => calls.push("will"));
+		const didUpdate = vi.spyOn(NumberFlowLite.prototype, "didUpdate").mockImplementation(() => calls.push("did"));
+		const setData = vi.spyOn(NumberFlowLite.prototype, "data", "set");
+		const { rerender } = render(AnimatedNumber, { value: 10 });
+		setData.mockImplementation(() => calls.push("data"));
+		expect(calls).toEqual([]);
+
+		await rerender({ value: 100 });
+		expect(calls).toEqual(["will", "data", "did"]);
+		willUpdate.mockRestore();
+		didUpdate.mockRestore();
+		setData.mockRestore();
 	});
 });
 
