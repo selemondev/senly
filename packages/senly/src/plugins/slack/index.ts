@@ -9,6 +9,7 @@ import {
 
 import { emitBenefitFulfillmentEvent } from "@/core/benefits/fulfillment-events";
 import { defineSenlyJob, defineSenlyPlugin } from "@/core/plugins";
+import { benefitDeliveryJobId } from "@/core/plugins/job-ids";
 
 import { createSlackClient } from "./client";
 import type { SlackJobPayload, SlackPluginOptions } from "./types";
@@ -58,7 +59,7 @@ export const slack = (options: SlackPluginOptions) => {
 						customerId: event.customerId,
 					} satisfies SlackJobPayload,
 					{
-						jobId: `slack-deliver:${event.benefitGrantId}`,
+						jobId: benefitDeliveryJobId("slack", event.benefitGrantId),
 						attempts: 5,
 						backoff: { type: "exponential", delay: 5_000 },
 					},
