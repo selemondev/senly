@@ -101,6 +101,19 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "A payment is in progress",
 		body: "An M-Pesa payment here has not settled yet, so nothing was changed. This page has been reloaded; try again once the payment shows its result.",
 	},
+	unknown_test_clock: {
+		title: "No such test clock",
+		body: "This instance has no test clock with that id; it may have been deleted. Find the clock in the list.",
+	},
+	// The two below show the API's own sentence, which says what to do next.
+	test_clock_advancing: {
+		title: "This test clock is already advancing",
+		body: "Wait for the advance to finish, then advance again.",
+	},
+	test_clocks_disabled: {
+		title: "Test clocks are turned off",
+		body: "Set `testClocks: true` in createSenly to use them.",
+	},
 	domain_unavailable: {
 		title: "The domain lane cannot read this instance",
 		body: "The connector reached the app but could not read its Senly context. Check that the instance finished booting, then try again.",
@@ -144,11 +157,17 @@ const CONNECTOR_COPY: Record<string, LaneCopy> = {
 	},
 };
 
+const API_MESSAGE_CODES: Partial<Record<DomainErrorCode, true>> = {
+	invalid_input: true,
+	test_clock_advancing: true,
+	test_clocks_disabled: true,
+};
+
 export const explainDomainError = (error: Error): LaneCopy => {
 	if (error instanceof DomainLaneError) {
 		const copy = LANE_COPY[error.code];
-		// Only `invalid_input` shows the lane's message, because it names the field to fix.
-		return error.code === "invalid_input"
+		// These codes show the lane's message, because it is the API's instruction for this case.
+		return API_MESSAGE_CODES[error.code] === true
 			? { title: copy.title, body: error.message }
 			: copy;
 	}

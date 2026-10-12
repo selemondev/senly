@@ -227,3 +227,9 @@ export const benefitOauthProvider = pgEnum("benefit_oauth_provider", [
 	"DISCORD",
 	"GITHUB_REPOSITORY",
 ]);
+
+export const testClockStatus = pgEnum("test_clock_status", [
+	"READY",
+	"ADVANCING",
+	"FAILED",
+]);

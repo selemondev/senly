@@ -8,6 +8,7 @@ export type Metadata = z.infer<typeof MetadataSchema>;
 
 const CustomerIdSchema = publicIdSchema("cus");
 const PaymentMethodIdSchema = publicIdSchema("pm");
+const TestClockIdSchema = publicIdSchema("clock");
 
 const PhoneNumberSchema = z
 	.string()
@@ -27,6 +28,8 @@ export const customerCreateSchema = z.object({
 	email: z.email("Enter a valid email address"),
 	external_id: ExternalIdSchema.optional(),
 	metadata: MetadataSchema.optional(),
+	/** Puts the customer on a test clock; set only here, never by update. */
+	test_clock_id: TestClockIdSchema.optional(),
 });
 
 export const customerRetrieveSchema = z.object({
@@ -43,6 +46,8 @@ export const customerUpdateSchema = z
 		default_payment_method: PaymentMethodIdSchema.optional(),
 		external_id: ExternalIdSchema.nullable().optional(),
 		metadata: MetadataSchema.optional(),
+		// Accepted only so the route can reject it with TEST_CLOCK_CUSTOMER_IMMUTABLE instead of stripping it silently.
+		test_clock_id: z.string().nullable().optional(),
 	})
 	.refine((data) => Object.values(data).some((value) => value !== undefined), {
 		message: "At least one field must be provided",
@@ -75,6 +80,7 @@ export const customerResponseSchema = z.object({
 	email: z.string(),
 	external_id: z.string().nullable(),
 	default_payment_method: PaymentMethodIdSchema.nullable(),
+	test_clock_id: TestClockIdSchema.nullable(),
 	deleted: z.boolean().default(false),
 	deleted_at: z.number().nullable(),
 	metadata: MetadataSchema.optional(),

@@ -37,6 +37,7 @@ const PaymentMethodIdSchema = publicIdSchema("pm");
 const CheckoutSessionIdSchema = publicIdSchema("cs");
 const PaymentIntentIdSchema = publicIdSchema("pi");
 const SubscriptionIdSchema = publicIdSchema("sub");
+const TestClockIdSchema = publicIdSchema("clock");
 const CheckoutSessionIdRequestSchema = z.object({
 	id: CheckoutSessionIdSchema,
 });
@@ -84,6 +85,7 @@ export const CheckoutSessionResponseSchema = z.object({
 	cancel_url: RedirectPathSchema.nullable(),
 	payment_intent_id: PaymentIntentIdSchema.nullable(),
 	subscription_id: SubscriptionIdSchema.nullable(),
+	test_clock_id: TestClockIdSchema.nullable(),
 	line_items: z.array(checkoutSessionLineItemResponseSchema),
 	expires_at: z.number().int(),
 	metadata: MetadataSchema,
@@ -95,6 +97,7 @@ export const CheckoutSessionResponseSchema = z.object({
 export const CheckoutSessionPublicResponseSchema =
 	CheckoutSessionResponseSchema.omit({
 		customer_email: true,
+		test_clock_id: true,
 	});
 
 export const CheckoutSessionListResponseSchema = z.object({

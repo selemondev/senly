@@ -350,6 +350,7 @@ async function startStandInApp(): Promise<{ url: string; server: Server }> {
 		deleted: false,
 		deleted_at: null,
 		metadata: {},
+		test_clock_id: null,
 		created_at: seconds(now - 86_400_000),
 		updated_at: null,
 	};
@@ -378,6 +379,7 @@ async function startStandInApp(): Promise<{ url: string; server: Server }> {
 		subscription_id: null,
 		invoice_id: null,
 		last_error: null,
+		test_clock_id: null,
 		metadata: {},
 		created_at: seconds(created),
 		updated_at: null,

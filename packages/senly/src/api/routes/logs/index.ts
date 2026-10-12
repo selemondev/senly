@@ -15,6 +15,7 @@ import {
 	serviceUnavailableResponse,
 } from "@/core/api/utils/openapi-responses";
 import { createSseResponse } from "@/core/api/utils/sse";
+import { realClock } from "@/core/context/clock";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
@@ -134,7 +135,7 @@ export const streamLogs = (rateLimiter: RateLimiters) =>
 					connection.send(
 						serializeLogSseEvent({
 							id: crypto.randomUUID(),
-							timestamp: new Date().toISOString(),
+							timestamp: realClock.now().toISOString(),
 							level: "info",
 							message: "Log stream connected",
 							domain: "logger",

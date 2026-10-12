@@ -140,6 +140,12 @@ export enum EventsEnum {
 	DISCOUNT_EXPIRED = "discount.expired",
 	DISCOUNT_MAX_USES_REACHED = "discount.max_uses_reached",
 
+	TEST_CLOCK_CREATED = "test_clock.created",
+	TEST_CLOCK_ADVANCING = "test_clock.advancing",
+	TEST_CLOCK_READY = "test_clock.ready",
+	TEST_CLOCK_FAILED = "test_clock.failed",
+	TEST_CLOCK_DELETED = "test_clock.deleted",
+
 	PAYMENT_METHOD_CREATED = "payment_method.created",
 	PAYMENT_METHOD_UPDATED = "payment_method.updated",
 	PAYMENT_METHOD_DELETED = "payment_method.deleted",

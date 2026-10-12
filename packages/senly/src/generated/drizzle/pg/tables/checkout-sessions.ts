@@ -20,6 +20,7 @@ import { checkoutSession, checkoutSessionStatus } from "../enums";
 import { customerSchema } from "./customers";
 import { paymentIntentSchema } from "./invoices__payment-intents";
 import { subscriptionSchema } from "./subscriptions";
+import { testClockSchema } from "./test-clocks";
 
 export const checkoutSessionSchema: any = pgTable(
 	"checkout_sessions",
@@ -51,6 +52,7 @@ export const checkoutSessionSchema: any = pgTable(
 			mode: "date",
 		}),
 		metadata: jsonb("metadata"),
+		testClockId: uuid("test_clock_id"),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,
@@ -80,6 +82,11 @@ export const checkoutSessionSchema: any = pgTable(
 			foreignColumns: [subscriptionSchema.id],
 			name: "checkout_sessions_subscription_id_subscriptions_id_fk_2",
 		}).onDelete("set null"),
+		foreignKey({
+			columns: [table.testClockId],
+			foreignColumns: [testClockSchema.id],
+			name: "checkout_sessions_test_clock_id_test_clocks_id_fk_0",
+		}).onDelete("restrict"),
 		index("checkout_session_customer_idx").on(table.customerId),
 		index("checkout_session_status_idx").on(table.status),
 		index("checkout_session_expires_at_idx").on(table.expiresAt, table.status),
@@ -101,5 +108,6 @@ export const checkoutSessionSchema: any = pgTable(
 				'(("public_token" IS NULL) AND ("checkout_path" IS NULL) AND ("checkout_url" IS NULL)) OR (("public_token" IS NOT NULL) AND ("checkout_path" IS NOT NULL) AND ("checkout_url" IS NOT NULL))',
 			),
 		),
+		index("checkout_sessions_test_clock_idx").on(table.testClockId),
 	],
 );

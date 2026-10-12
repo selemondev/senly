@@ -32,6 +32,7 @@ const SubscriptionIdSchema = publicIdSchema("sub");
 const SubscriptionItemIdSchema = publicIdSchema("si");
 const MeterIdSchema = publicIdSchema("mtr");
 const InvoiceIdSchema = publicIdSchema("in");
+const TestClockIdSchema = publicIdSchema("clock");
 const TimestampSchema = z.number().int();
 const QuantitySchema = z.number().int();
 
@@ -146,6 +147,7 @@ export const subscriptionResponseSchema = z.object({
 	ended_at: TimestampSchema.nullable(),
 	collection_method: CollectionMethodSchema,
 	days_until_due: TimestampSchema.nullable(),
+	test_clock_id: TestClockIdSchema.nullable(),
 	metadata: MetadataSchema.default({}),
 	created_at: TimestampSchema,
 	updated_at: TimestampSchema.nullable(),

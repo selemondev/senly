@@ -17,6 +17,8 @@ export const QUEUE_IDS = {
 	QUEUE_INVOICE: "invoice-process",
 	QUEUE_SUBSCRIPTION: "subscription-process",
 	QUEUE_EMAIL: "email-delivery",
+	// Created only with `testClocks: true`, so it is not in QUEUES.
+	QUEUE_TEST_CLOCK: "test-clock-advance",
 } as const;
 
 export const DEFAULT_QUEUE_JOB_RETENTION = {
@@ -50,6 +52,11 @@ export const DEFAULT_WORKER_OPTIONS: Record<string, WorkerMechanicOpts> = {
 	email: {
 		concurrency: 10,
 		limiter: { max: 100, duration: 1000 },
+	},
+	// Own queue, so an advance never holds a subscription slot while it drains subscription jobs.
+	testClock: {
+		concurrency: 10,
+		limiter: { max: 50, duration: 1000 },
 	},
 };
 
@@ -111,5 +118,11 @@ export const DEFAULT_QUEUE_JOB_OPTIONS: Record<string, QueueMechanicOpts> = {
 		attempts: 4,
 		backoffDelay: 30_000,
 		jitter: 0.5,
+	},
+	// A failed advance is recorded on the clock as FAILED and resumed by advancing again.
+	testClock: {
+		attempts: 1,
+		backoffDelay: 0,
+		jitter: 0,
 	},
 };

@@ -14,6 +14,7 @@ import {
 } from "better-call";
 import * as z from "zod";
 
+import { realClock } from "../context/clock";
 import { runWithEndpointContext } from "../context/endpoint-context";
 import { isSenlyPluginError } from "../plugins/runtime";
 import { createRateLimiters } from "../redis/rate-limit";
@@ -204,6 +205,15 @@ import {
 	updateSubscription,
 } from "./routes/subscriptions";
 import {
+	advanceTestClock,
+	createTestClock,
+	deleteTestClock,
+	listTestClocks,
+	queueTestClockOutcomes,
+	retrieveTestClock,
+	simulateTestClockPaybill,
+} from "./routes/test-clocks";
+import {
 	createUsageRecord,
 	listUsageRecords,
 	retrieveUsageRecord,
@@ -376,7 +386,7 @@ const serializeApiError = (apiError: ApiError): Response => {
 				status: apiError.statusCode,
 				message: apiError.message,
 				request_id: apiError.requestId,
-				timestamp: apiError.timestamp ?? Date.now(),
+				timestamp: apiError.timestamp ?? realClock.now().getTime(),
 				...(apiError.context && { context: apiError.context }),
 			},
 		},
@@ -708,6 +718,15 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			retrieve: retrieveMeterEvent(rateLimiters),
 			list: listMeterEvents(rateLimiters),
 		},
+		testClocks: {
+			create: createTestClock(rateLimiters),
+			list: listTestClocks(rateLimiters),
+			retrieve: retrieveTestClock(rateLimiters),
+			delete: deleteTestClock(rateLimiters),
+			advance: advanceTestClock(rateLimiters),
+			queueOutcomes: queueTestClockOutcomes(rateLimiters),
+			simulatePaybill: simulateTestClockPaybill(rateLimiters),
+		},
 	} as const;
 };
 
@@ -831,7 +850,7 @@ export const router = <O extends SenlyOptions>(ctx: PaymentContext<O>) => {
 								message: `Invalid value for '${field}': ${message}`,
 								param: field,
 								location,
-								timestamp: Date.now(),
+								timestamp: realClock.now().getTime(),
 							},
 						},
 						{ status: 400 },
@@ -844,7 +863,7 @@ export const router = <O extends SenlyOptions>(ctx: PaymentContext<O>) => {
 							code: error.body?.code ?? error.status,
 							status: error.statusCode,
 							message: error.body?.message ?? error.message,
-							timestamp: Date.now(),
+							timestamp: realClock.now().getTime(),
 						},
 					},
 					{ status: error.statusCode },
@@ -863,7 +882,7 @@ export const router = <O extends SenlyOptions>(ctx: PaymentContext<O>) => {
 							status: error.statusCode,
 							message: error.message,
 							plugin_id: error.pluginId,
-							timestamp: Date.now(),
+							timestamp: realClock.now().getTime(),
 						},
 					},
 					{ status: error.statusCode },
@@ -876,7 +895,7 @@ export const router = <O extends SenlyOptions>(ctx: PaymentContext<O>) => {
 						code: "INTERNAL_SERVER_ERROR",
 						status: 500,
 						message: "An unexpected error occurred",
-						timestamp: Date.now(),
+						timestamp: realClock.now().getTime(),
 					},
 				},
 				{ status: 500 },

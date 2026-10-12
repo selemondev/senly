@@ -44,6 +44,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { nowUnix, realClock, runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import { violatesConstraint } from "@/core/idempotency";
 import type {
@@ -76,10 +77,12 @@ import {
 	agentQuoteCreateRequestSchema,
 	agentQuoteListRequestSchema,
 } from "@/core/schemas";
+import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { AgentOrderRecord, PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
+import { resolveCustomerClock } from "../customer-clock";
 
 type AgentRouteContext = {
 	context: PaymentContext & { requestId?: string };
@@ -154,10 +157,8 @@ const createAgentAuditLog = async (
 	});
 };
 
-const approvalWindowElapsed = (
-	order: AgentOrderRecord,
-	now = Math.floor(Date.now() / 1000),
-) => order.approval_expires_at <= now;
+const approvalWindowElapsed = (order: AgentOrderRecord, now = nowUnix()) =>
+	order.approval_expires_at <= now;
 
 const expireAgentOrder = async (
 	ctx: AgentRouteContext,
@@ -249,7 +250,7 @@ export const createAgentIdentity = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/agents/identities";
 			const { result, event } = await atomicStateChange(
 				ctx.context.adapter,
@@ -369,7 +370,7 @@ export const updateAgentIdentity = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/agents/identities/:id";
 			const existing = await ctx.context.internalAdapter.findAgentIdentityById(
 				stripPrefix(ctx.params.id),
@@ -502,7 +503,7 @@ export const createAgentAuthorizationPolicy = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/agents/policies";
 			await assertActiveAgentIdentity(
 				ctx.context,
@@ -630,7 +631,7 @@ export const updateAgentAuthorizationPolicy = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/agents/policies/:id";
 			const existing =
 				await ctx.context.internalAdapter.findAgentAuthorizationPolicyById(
@@ -774,7 +775,7 @@ export const createAgentQuote = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/agents/quotes";
 			await assertActiveAgentIdentity(
 				ctx.context,
@@ -791,108 +792,114 @@ export const createAgentQuote = (rateLimiter: RateLimiters) =>
 					404,
 				);
 			}
+			return await runWithClock(
+				await resolveRowClock(
+					ctx.context.internalAdapter,
+					customer.test_clock_id,
+				),
+				async () => {
+					const policy =
+						await ctx.context.internalAdapter.findAgentAuthorizationPolicyById(
+							stripPrefix(ctx.body.authorization_policy_id),
+						);
+					if (!policy) {
+						throw new ApiError(
+							`Agent authorization policy ${ctx.body.authorization_policy_id} not found`,
+							"AGENT_AUTHORIZATION_POLICY_NOT_FOUND",
+							404,
+						);
+					}
+					if (
+						stripPrefix(policy.agent_identity_id) !==
+						stripPrefix(ctx.body.agent_identity_id)
+					) {
+						throw new ApiError(
+							`Agent authorization policy ${ctx.body.authorization_policy_id} does not belong to agent identity ${ctx.body.agent_identity_id}`,
+							"AGENT_AUTHORIZATION_POLICY_MISMATCH",
+							400,
+						);
+					}
+					const provider = ctx.body.provider ?? DEFAULT_PAYMENT_PROVIDER;
 
-			const policy =
-				await ctx.context.internalAdapter.findAgentAuthorizationPolicyById(
-					stripPrefix(ctx.body.authorization_policy_id),
-				);
-			if (!policy) {
-				throw new ApiError(
-					`Agent authorization policy ${ctx.body.authorization_policy_id} not found`,
-					"AGENT_AUTHORIZATION_POLICY_NOT_FOUND",
-					404,
-				);
-			}
-			if (
-				stripPrefix(policy.agent_identity_id) !==
-				stripPrefix(ctx.body.agent_identity_id)
-			) {
-				throw new ApiError(
-					`Agent authorization policy ${ctx.body.authorization_policy_id} does not belong to agent identity ${ctx.body.agent_identity_id}`,
-					"AGENT_AUTHORIZATION_POLICY_MISMATCH",
-					400,
-				);
-			}
-			const provider = ctx.body.provider ?? DEFAULT_PAYMENT_PROVIDER;
+					const snapshot = await buildAgentQuoteSnapshot(
+						ctx.context,
+						ctx.body.line_items,
+					);
 
-			const snapshot = await buildAgentQuoteSnapshot(
-				ctx.context,
-				ctx.body.line_items,
-			);
-
-			const policyDecision = evaluateAgentAuthorizationPolicy(
-				{
-					totalAmount: snapshot.totalAmount,
-					currency: snapshot.currency,
-					provider,
-				},
-				policy,
-			);
-
-			const { result, event } = await atomicStateChange(
-				ctx.context.adapter,
-				ctx.context.internalAdapter,
-				{
-					execute: () =>
-						ctx.context.internalAdapter.createAgentQuote({
-							agent_identity_id: stripPrefix(ctx.body.agent_identity_id),
-							authorization_policy_id: stripPrefix(
-								ctx.body.authorization_policy_id,
-							),
-							customer_id: stripPrefix(ctx.body.customer_id),
-							mode: snapshot.mode,
+					const policyDecision = evaluateAgentAuthorizationPolicy(
+						{
+							totalAmount: snapshot.totalAmount,
 							currency: snapshot.currency,
 							provider,
-							total_amount: snapshot.totalAmount,
-							approval_required: policyDecision.approvalRequired,
-							line_items: snapshot.lineItems,
-							expires_at:
-								Math.floor(Date.now() / 1000) +
-								(ctx.body.expires_in_minutes ?? 30) * 60,
-							metadata: ctx.body.metadata,
-						}),
-					event: (agentQuote) => ({
-						type: EventsEnum.AGENT_QUOTE_CREATED,
-						data: { agent_quote: agentQuote },
-						object_type: "agent_quote",
-						object_id: agentQuote.id,
-						api_version: ctx.context.version,
-						request_id: ctx.context.requestId,
-						idempotency_key: generateEventIdempotencyKey(
-							EventsEnum.AGENT_QUOTE_CREATED,
-							agentQuote.id,
-						),
-					}),
-					afterEvent: async ({ result, event }) => {
-						await createAgentAuditLog(ctx, {
-							action: AuditAction.CREATE,
-							object_type: "agent_quote",
-							object_id: result.id,
-							changes: { after: result },
-							api_version: event.api_version,
-						});
-					},
+						},
+						policy,
+					);
+
+					const { result, event } = await atomicStateChange(
+						ctx.context.adapter,
+						ctx.context.internalAdapter,
+						{
+							execute: () =>
+								ctx.context.internalAdapter.createAgentQuote({
+									agent_identity_id: stripPrefix(ctx.body.agent_identity_id),
+									authorization_policy_id: stripPrefix(
+										ctx.body.authorization_policy_id,
+									),
+									customer_id: stripPrefix(ctx.body.customer_id),
+									mode: snapshot.mode,
+									currency: snapshot.currency,
+									provider,
+									total_amount: snapshot.totalAmount,
+									approval_required: policyDecision.approvalRequired,
+									line_items: snapshot.lineItems,
+									expires_at:
+										nowUnix() + (ctx.body.expires_in_minutes ?? 30) * 60,
+									metadata: ctx.body.metadata,
+								}),
+							event: (agentQuote) => ({
+								type: EventsEnum.AGENT_QUOTE_CREATED,
+								data: { agent_quote: agentQuote },
+								object_type: "agent_quote",
+								object_id: agentQuote.id,
+								api_version: ctx.context.version,
+								request_id: ctx.context.requestId,
+								idempotency_key: generateEventIdempotencyKey(
+									EventsEnum.AGENT_QUOTE_CREATED,
+									agentQuote.id,
+								),
+							}),
+							afterEvent: async ({ result, event }) => {
+								await createAgentAuditLog(ctx, {
+									action: AuditAction.CREATE,
+									object_type: "agent_quote",
+									object_id: result.id,
+									changes: { after: result },
+									api_version: event.api_version,
+								});
+							},
+						},
+					);
+
+					await runPostCommitEffects(ctx, {
+						event,
+						scope: "agent.quote.create",
+						task: async () => {
+							emitEvent(ctx.context, {
+								type: "agent_quote.created",
+								data: buildEventData({
+									domain: "agent_quote",
+									action: "created",
+									resource: result,
+									request: getAgentRequestMeta(ctx, route, startedAt, 201),
+									apiEvent: getAgentApiEventMeta(event),
+								}),
+							});
+						},
+					});
+
+					return ctx.json(result, { status: 201 });
 				},
 			);
-
-			await runPostCommitEffects(ctx, {
-				event,
-				scope: "agent.quote.create",
-				task: async () => {
-					emitEvent(ctx.context, {
-						type: "agent_quote.created",
-						data: buildEventData({
-							domain: "agent_quote",
-							action: "created",
-							resource: result,
-							request: getAgentRequestMeta(ctx, route, startedAt, 201),
-							apiEvent: getAgentApiEventMeta(event),
-						}),
-					});
-				},
-			});
-
-			return ctx.json(result, { status: 201 });
 		},
 	);
 
@@ -1011,7 +1018,7 @@ export const createAgentOrder = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/agents/orders";
 
 			const quote = await ctx.context.internalAdapter.findAgentQuoteById(
@@ -1025,161 +1032,21 @@ export const createAgentOrder = (rateLimiter: RateLimiters) =>
 					404,
 				);
 			}
-
-			if (quote.status !== AgentQuoteStatus.OPEN) {
-				if (quote.status === AgentQuoteStatus.ACCEPTED) {
-					const existingOrder =
-						await ctx.context.internalAdapter.findAgentOrderByQuoteId(
-							stripPrefix(quote.id),
-						);
-					if (existingOrder) {
-						return ctx.json(existingOrder, { status: 200 });
-					}
-				}
-
-				throw new ApiError(
-					`Agent quote ${ctx.body.quote_id} is not open`,
-					"AGENT_QUOTE_NOT_OPEN",
-					409,
-				);
-			}
-
-			if (quote.expires_at <= Math.floor(Date.now() / 1000)) {
-				const { result, event } = await atomicStateChange(
-					ctx.context.adapter,
+			return await runWithClock(
+				await resolveCustomerClock(
 					ctx.context.internalAdapter,
-					{
-						execute: async () => {
-							const expiredQuote =
-								await ctx.context.internalAdapter.expireOpenAgentQuote(
+					stripPrefix(quote.customer_id),
+				),
+				async () => {
+					if (quote.status !== AgentQuoteStatus.OPEN) {
+						if (quote.status === AgentQuoteStatus.ACCEPTED) {
+							const existingOrder =
+								await ctx.context.internalAdapter.findAgentOrderByQuoteId(
 									stripPrefix(quote.id),
 								);
-
-							if (!expiredQuote) {
-								throw new ApiError(
-									`Agent quote ${ctx.body.quote_id} is not open`,
-									"AGENT_QUOTE_NOT_OPEN",
-									409,
-								);
+							if (existingOrder) {
+								return ctx.json(existingOrder, { status: 200 });
 							}
-
-							return expiredQuote;
-						},
-
-						event: (agentQuote) => ({
-							type: EventsEnum.AGENT_QUOTE_UPDATED,
-							data: {
-								agent_quote: agentQuote,
-								previous_attributes: {
-									status: quote.status,
-								},
-							},
-							object_type: "agent_quote",
-							object_id: stripPrefix(quote.id),
-							api_version: ctx.context.version,
-							request_id: ctx.context.requestId,
-							idempotency_key: generateEventIdempotencyKey(
-								EventsEnum.AGENT_QUOTE_UPDATED,
-								stripPrefix(quote.id),
-							),
-						}),
-
-						afterEvent: async ({ result, event }) => {
-							await createAgentAuditLog(ctx, {
-								action: AuditAction.UPDATE,
-								object_type: "agent_quote",
-								object_id: result.id,
-								changes: {
-									before: quote,
-									after: result,
-								},
-								api_version: event.api_version,
-							});
-						},
-					},
-				);
-
-				await runPostCommitEffects(ctx, {
-					event,
-					scope: "agent.quote.expire",
-					task: async () => {
-						emitEvent(ctx.context, {
-							type: "agent_quote.updated",
-							data: buildEventData({
-								domain: "agent_quote",
-								action: "updated",
-								resource: result,
-								request: getAgentRequestMeta(ctx, route, startedAt, 409),
-								apiEvent: getAgentApiEventMeta(event),
-							}),
-						});
-					},
-				});
-
-				throw new ApiError(
-					`Agent quote ${ctx.body.quote_id} has expired`,
-					"AGENT_QUOTE_EXPIRED",
-					409,
-				);
-			}
-
-			const initialOrderState = getInitialAgentOrderState();
-
-			const {
-				result: { order, created },
-				event,
-			} = await atomicStateChange<{
-				order: Awaited<
-					ReturnType<typeof ctx.context.internalAdapter.createAgentOrder>
-				>;
-				created: boolean;
-			}>(ctx.context.adapter, ctx.context.internalAdapter, {
-				execute: async () => {
-					// The quote-time check can be stale, and a revoked identity must not create a chargeable order.
-					await assertActiveAgentIdentity(
-						ctx.context,
-						stripPrefix(quote.agent_identity_id),
-					);
-					const orderPolicy =
-						await ctx.context.internalAdapter.findAgentAuthorizationPolicyById(
-							stripPrefix(quote.authorization_policy_id),
-						);
-					if (
-						!orderPolicy ||
-						stripPrefix(orderPolicy.agent_identity_id) !==
-							stripPrefix(quote.agent_identity_id)
-					) {
-						throw new ApiError(
-							`Agent authorization policy ${quote.authorization_policy_id} is unavailable for this agent`,
-							"AGENT_AUTHORIZATION_POLICY_MISMATCH",
-							409,
-						);
-					}
-					evaluateAgentAuthorizationPolicy(
-						{
-							totalAmount: quote.total_amount,
-							currency: quote.currency as Currency,
-							provider: quote.provider as Providers,
-						},
-						orderPolicy,
-					);
-
-					const acceptedQuote =
-						await ctx.context.internalAdapter.acceptOpenAgentQuote(
-							stripPrefix(quote.id),
-						);
-
-					if (!acceptedQuote) {
-						const existingOrder =
-							await ctx.context.internalAdapter.findAgentOrderByQuoteId(
-								stripPrefix(quote.id),
-							);
-
-						if (existingOrder) {
-							return {
-								order: existingOrder,
-								created: false,
-							};
 						}
 
 						throw new ApiError(
@@ -1189,118 +1056,266 @@ export const createAgentOrder = (rateLimiter: RateLimiters) =>
 						);
 					}
 
-					return {
-						order: await ctx.context.internalAdapter.createAgentOrder({
-							quote_id: stripPrefix(acceptedQuote.id),
-							agent_identity_id: stripPrefix(acceptedQuote.agent_identity_id),
-							authorization_policy_id: stripPrefix(
-								acceptedQuote.authorization_policy_id,
-							),
-							customer_id: stripPrefix(acceptedQuote.customer_id),
-							mode: acceptedQuote.mode,
-							currency: acceptedQuote.currency,
-							provider: acceptedQuote.provider,
-							total_amount: acceptedQuote.total_amount,
-							approval_required: acceptedQuote.approval_required,
-							required_approvals: orderPolicy.required_approvals,
-							approval_expires_at:
-								Math.floor(Date.now() / 1000) +
-								orderPolicy.approval_window_minutes * 60,
-							status: initialOrderState.status,
-							line_items: acceptedQuote.line_items,
-							metadata: ctx.body.metadata,
-						}),
-						created: true,
-					};
-				},
+					if (quote.expires_at <= nowUnix()) {
+						const { result, event } = await atomicStateChange(
+							ctx.context.adapter,
+							ctx.context.internalAdapter,
+							{
+								execute: async () => {
+									const expiredQuote =
+										await ctx.context.internalAdapter.expireOpenAgentQuote(
+											stripPrefix(quote.id),
+										);
 
-				event: ({ order, created }) => {
-					if (!created) return null;
+									if (!expiredQuote) {
+										throw new ApiError(
+											`Agent quote ${ctx.body.quote_id} is not open`,
+											"AGENT_QUOTE_NOT_OPEN",
+											409,
+										);
+									}
 
-					return {
-						type: EventsEnum.AGENT_ORDER_CREATED,
-						data: { agent_order: order },
-						object_type: "agent_order",
-						object_id: order.id,
-						api_version: ctx.context.version,
-						request_id: ctx.context.requestId,
-						idempotency_key: generateEventIdempotencyKey(
-							EventsEnum.AGENT_ORDER_CREATED,
-							order.id,
-						),
-					};
-				},
+									return expiredQuote;
+								},
 
-				afterEvent: async ({ result, event }) => {
-					const { order, created } = result;
+								event: (agentQuote) => ({
+									type: EventsEnum.AGENT_QUOTE_UPDATED,
+									data: {
+										agent_quote: agentQuote,
+										previous_attributes: {
+											status: quote.status,
+										},
+									},
+									object_type: "agent_quote",
+									object_id: stripPrefix(quote.id),
+									api_version: ctx.context.version,
+									request_id: ctx.context.requestId,
+									idempotency_key: generateEventIdempotencyKey(
+										EventsEnum.AGENT_QUOTE_UPDATED,
+										stripPrefix(quote.id),
+									),
+								}),
 
-					if (!created) return;
-
-					const quoteEvent = await ctx.context.internalAdapter.createEvent({
-						type: EventsEnum.AGENT_QUOTE_UPDATED,
-						data: {
-							agent_quote: {
-								...quote,
-								status: AgentQuoteStatus.ACCEPTED,
+								afterEvent: async ({ result, event }) => {
+									await createAgentAuditLog(ctx, {
+										action: AuditAction.UPDATE,
+										object_type: "agent_quote",
+										object_id: result.id,
+										changes: {
+											before: quote,
+											after: result,
+										},
+										api_version: event.api_version,
+									});
+								},
 							},
-							previous_attributes: {
-								status: quote.status,
+						);
+
+						await runPostCommitEffects(ctx, {
+							event,
+							scope: "agent.quote.expire",
+							task: async () => {
+								emitEvent(ctx.context, {
+									type: "agent_quote.updated",
+									data: buildEventData({
+										domain: "agent_quote",
+										action: "updated",
+										resource: result,
+										request: getAgentRequestMeta(ctx, route, startedAt, 409),
+										apiEvent: getAgentApiEventMeta(event),
+									}),
+								});
 							},
-						},
-						object_type: "agent_quote",
-						object_id: stripPrefix(quote.id),
-						api_version: ctx.context.version,
-						request_id: ctx.context.requestId,
-						idempotency_key: generateEventIdempotencyKey(
-							EventsEnum.AGENT_QUOTE_UPDATED,
-							stripPrefix(quote.id),
-						),
-					});
-
-					await createAgentAuditLog(ctx, {
-						action: AuditAction.UPDATE,
-						object_type: "agent_quote",
-						object_id: quote.id,
-						changes: {
-							before: quote,
-							after: {
-								...quote,
-								status: AgentQuoteStatus.ACCEPTED,
-							},
-						},
-						api_version: quoteEvent.api_version,
-					});
-
-					await createAgentAuditLog(ctx, {
-						action: AuditAction.CREATE,
-						object_type: "agent_order",
-						object_id: order.id,
-						changes: { after: order },
-						api_version: event.api_version,
-					});
-				},
-			});
-
-			if (created) {
-				await runPostCommitEffects(ctx, {
-					event,
-					scope: "agent.order.create",
-					task: async () => {
-						emitEvent(ctx.context, {
-							type: "agent_order.created",
-							data: buildEventData({
-								domain: "agent_order",
-								action: "created",
-								resource: order,
-								request: getAgentRequestMeta(ctx, route, startedAt, 201),
-								apiEvent: getAgentApiEventMeta(event),
-							}),
 						});
-					},
-				});
-			}
 
-			return ctx.json(order, { status: created ? 201 : 200 });
+						throw new ApiError(
+							`Agent quote ${ctx.body.quote_id} has expired`,
+							"AGENT_QUOTE_EXPIRED",
+							409,
+						);
+					}
+
+					const initialOrderState = getInitialAgentOrderState();
+
+					const {
+						result: { order, created },
+						event,
+					} = await atomicStateChange<{
+						order: Awaited<
+							ReturnType<typeof ctx.context.internalAdapter.createAgentOrder>
+						>;
+						created: boolean;
+					}>(ctx.context.adapter, ctx.context.internalAdapter, {
+						execute: async () => {
+							// The quote-time check can be stale, and a revoked identity must not create a chargeable order.
+							await assertActiveAgentIdentity(
+								ctx.context,
+								stripPrefix(quote.agent_identity_id),
+							);
+							const orderPolicy =
+								await ctx.context.internalAdapter.findAgentAuthorizationPolicyById(
+									stripPrefix(quote.authorization_policy_id),
+								);
+							if (
+								!orderPolicy ||
+								stripPrefix(orderPolicy.agent_identity_id) !==
+									stripPrefix(quote.agent_identity_id)
+							) {
+								throw new ApiError(
+									`Agent authorization policy ${quote.authorization_policy_id} is unavailable for this agent`,
+									"AGENT_AUTHORIZATION_POLICY_MISMATCH",
+									409,
+								);
+							}
+							evaluateAgentAuthorizationPolicy(
+								{
+									totalAmount: quote.total_amount,
+									currency: quote.currency as Currency,
+									provider: quote.provider as Providers,
+								},
+								orderPolicy,
+							);
+
+							const acceptedQuote =
+								await ctx.context.internalAdapter.acceptOpenAgentQuote(
+									stripPrefix(quote.id),
+								);
+
+							if (!acceptedQuote) {
+								const existingOrder =
+									await ctx.context.internalAdapter.findAgentOrderByQuoteId(
+										stripPrefix(quote.id),
+									);
+
+								if (existingOrder) {
+									return {
+										order: existingOrder,
+										created: false,
+									};
+								}
+
+								throw new ApiError(
+									`Agent quote ${ctx.body.quote_id} is not open`,
+									"AGENT_QUOTE_NOT_OPEN",
+									409,
+								);
+							}
+
+							return {
+								order: await ctx.context.internalAdapter.createAgentOrder({
+									quote_id: stripPrefix(acceptedQuote.id),
+									agent_identity_id: stripPrefix(
+										acceptedQuote.agent_identity_id,
+									),
+									authorization_policy_id: stripPrefix(
+										acceptedQuote.authorization_policy_id,
+									),
+									customer_id: stripPrefix(acceptedQuote.customer_id),
+									mode: acceptedQuote.mode,
+									currency: acceptedQuote.currency,
+									provider: acceptedQuote.provider,
+									total_amount: acceptedQuote.total_amount,
+									approval_required: acceptedQuote.approval_required,
+									required_approvals: orderPolicy.required_approvals,
+									approval_expires_at:
+										nowUnix() + orderPolicy.approval_window_minutes * 60,
+									status: initialOrderState.status,
+									line_items: acceptedQuote.line_items,
+									metadata: ctx.body.metadata,
+								}),
+								created: true,
+							};
+						},
+
+						event: ({ order, created }) => {
+							if (!created) return null;
+
+							return {
+								type: EventsEnum.AGENT_ORDER_CREATED,
+								data: { agent_order: order },
+								object_type: "agent_order",
+								object_id: order.id,
+								api_version: ctx.context.version,
+								request_id: ctx.context.requestId,
+								idempotency_key: generateEventIdempotencyKey(
+									EventsEnum.AGENT_ORDER_CREATED,
+									order.id,
+								),
+							};
+						},
+
+						afterEvent: async ({ result, event }) => {
+							const { order, created } = result;
+
+							if (!created) return;
+
+							const quoteEvent = await ctx.context.internalAdapter.createEvent({
+								type: EventsEnum.AGENT_QUOTE_UPDATED,
+								data: {
+									agent_quote: {
+										...quote,
+										status: AgentQuoteStatus.ACCEPTED,
+									},
+									previous_attributes: {
+										status: quote.status,
+									},
+								},
+								object_type: "agent_quote",
+								object_id: stripPrefix(quote.id),
+								api_version: ctx.context.version,
+								request_id: ctx.context.requestId,
+								idempotency_key: generateEventIdempotencyKey(
+									EventsEnum.AGENT_QUOTE_UPDATED,
+									stripPrefix(quote.id),
+								),
+							});
+
+							await createAgentAuditLog(ctx, {
+								action: AuditAction.UPDATE,
+								object_type: "agent_quote",
+								object_id: quote.id,
+								changes: {
+									before: quote,
+									after: {
+										...quote,
+										status: AgentQuoteStatus.ACCEPTED,
+									},
+								},
+								api_version: quoteEvent.api_version,
+							});
+
+							await createAgentAuditLog(ctx, {
+								action: AuditAction.CREATE,
+								object_type: "agent_order",
+								object_id: order.id,
+								changes: { after: order },
+								api_version: event.api_version,
+							});
+						},
+					});
+
+					if (created) {
+						await runPostCommitEffects(ctx, {
+							event,
+							scope: "agent.order.create",
+							task: async () => {
+								emitEvent(ctx.context, {
+									type: "agent_order.created",
+									data: buildEventData({
+										domain: "agent_order",
+										action: "created",
+										resource: order,
+										request: getAgentRequestMeta(ctx, route, startedAt, 201),
+										apiEvent: getAgentApiEventMeta(event),
+									}),
+								});
+							},
+						});
+					}
+
+					return ctx.json(order, { status: created ? 201 : 200 });
+				},
+			);
 		},
 	);
 export const retrieveAgentOrder = (rateLimiter: RateLimiters) =>
@@ -1414,10 +1429,9 @@ export const approveAgentOrder = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/agents/orders/:id/approve";
 			const orderId = stripPrefix(ctx.params.id);
-			const approvalNow = Math.floor(Date.now() / 1000);
 			const existing =
 				await ctx.context.internalAdapter.findAgentOrderById(orderId);
 			if (!existing) {
@@ -1427,250 +1441,263 @@ export const approveAgentOrder = (rateLimiter: RateLimiters) =>
 					404,
 				);
 			}
-			if (
-				[
-					AgentOrderStatus.REQUIRES_APPROVAL,
-					AgentOrderStatus.APPROVED,
-				].includes(existing.status) &&
-				approvalWindowElapsed(existing, approvalNow)
-			) {
-				await expireAgentOrder(ctx, existing);
-				throw new ApiError(
-					`Agent order ${ctx.params.id} approval window has expired`,
-					"AGENT_ORDER_APPROVAL_EXPIRED",
-					409,
-				);
-			}
-			if (
-				[
-					AgentOrderStatus.REQUIRES_APPROVAL,
-					AgentOrderStatus.APPROVED,
-				].includes(existing.status)
-			) {
-				const duplicate =
-					await ctx.context.internalAdapter.findAgentOrderApprovalByApprover(
-						orderId,
-						ctx.body.approved_by_id,
-					);
-				if (duplicate) return ctx.json(existing, { status: 200 });
-			}
-			if (existing.status !== AgentOrderStatus.REQUIRES_APPROVAL) {
-				throw new ApiError(
-					`Agent order ${ctx.params.id} does not accept approvals`,
-					"AGENT_ORDER_APPROVAL_NOT_REQUIRED",
-					409,
-				);
-			}
-
-			const approvalChange = await (async () => {
-				try {
-					return await atomicStateChange(
-						ctx.context.adapter,
-						ctx.context.internalAdapter,
-						{
-							execute: async () => {
-								const lockedOrder =
-									await ctx.context.internalAdapter.updateAgentOrderIfStatus(
-										orderId,
-										[AgentOrderStatus.REQUIRES_APPROVAL],
-										{ status: AgentOrderStatus.REQUIRES_APPROVAL },
-									);
-								if (!lockedOrder) {
-									const currentOrder =
-										await ctx.context.internalAdapter.findAgentOrderById(
-											orderId,
-										);
-									const duplicate =
-										await ctx.context.internalAdapter.findAgentOrderApprovalByApprover(
-											orderId,
-											ctx.body.approved_by_id,
-										);
-									if (currentOrder && duplicate) {
-										return {
-											order: currentOrder,
-											approval: duplicate,
-											created: false,
-										};
-									}
-									throw new ApiError(
-										`Agent order ${ctx.params.id} no longer accepts approvals`,
-										"AGENT_ORDER_APPROVAL_NOT_REQUIRED",
-										409,
-									);
-								}
-								const lockedNow = Math.floor(Date.now() / 1000);
-								if (approvalWindowElapsed(lockedOrder, lockedNow)) {
-									throw new ApiError(
-										`Agent order ${ctx.params.id} approval window has expired`,
-										"AGENT_ORDER_APPROVAL_EXPIRED",
-										409,
-									);
-								}
-
-								const duplicate =
-									await ctx.context.internalAdapter.findAgentOrderApprovalByApprover(
-										orderId,
-										ctx.body.approved_by_id,
-									);
-								if (duplicate) {
-									return {
-										order: lockedOrder,
-										approval: duplicate,
-										created: false,
-									};
-								}
-								const approvalCommittedAt = Math.floor(Date.now() / 1000);
-								if (approvalWindowElapsed(lockedOrder, approvalCommittedAt)) {
-									throw new ApiError(
-										`Agent order ${ctx.params.id} approval window has expired`,
-										"AGENT_ORDER_APPROVAL_EXPIRED",
-										409,
-									);
-								}
-
-								const recordedApproval =
-									await ctx.context.internalAdapter.createAgentOrderApproval({
-										agent_order_id: orderId,
-										approved_by_type: "human",
-										approved_by_id: ctx.body.approved_by_id,
-										metadata: ctx.body.metadata,
-									});
-								const approvalCount =
-									await ctx.context.internalAdapter.countAgentOrderApprovals(
-										orderId,
-									);
-								const updatedOrder =
-									await ctx.context.internalAdapter.updateAgentOrderIfStatus(
-										orderId,
-										[AgentOrderStatus.REQUIRES_APPROVAL],
-										getAgentApprovalUpdate(lockedOrder, {
-											approval_count: approvalCount,
-											approved_by_id: ctx.body.approved_by_id,
-											approved_at: approvalCommittedAt,
-										}),
-										{ approval_expires_after: approvalCommittedAt },
-									);
-								if (!updatedOrder) {
-									const currentOrder =
-										await ctx.context.internalAdapter.findAgentOrderById(
-											orderId,
-										);
-									if (currentOrder && approvalWindowElapsed(currentOrder)) {
-										throw new ApiError(
-											`Agent order ${ctx.params.id} approval window has expired`,
-											"AGENT_ORDER_APPROVAL_EXPIRED",
-											409,
-										);
-									}
-									throw new ApiError(
-										`Agent order ${ctx.params.id} no longer accepts approvals`,
-										"AGENT_ORDER_APPROVAL_NOT_REQUIRED",
-										409,
-									);
-								}
-								return {
-									order: updatedOrder,
-									approval: recordedApproval,
-									created: true,
-								};
-							},
-							event: ({
-								order: updatedOrder,
-								approval: recordedApproval,
-								created,
-							}) =>
-								created
-									? {
-											type: EventsEnum.AGENT_ORDER_UPDATED,
-											data: {
-												agent_order: updatedOrder,
-												approval: recordedApproval,
-												previous_attributes: {
-													status: existing.status,
-													approval_count: existing.approval_count,
-												},
-											},
-											object_type: "agent_order",
-											object_id: orderId,
-											api_version: ctx.context.version,
-											request_id: ctx.context.requestId,
-											idempotency_key: generateEventIdempotencyKey(
-												EventsEnum.AGENT_ORDER_UPDATED,
-												`${orderId}:approval:${stripPrefix(recordedApproval.id)}`,
-											),
-										}
-									: null,
-							afterEvent: async ({
-								result: {
-									order: updatedOrder,
-									approval: recordedApproval,
-									created: approvalCreated,
-								},
-								event,
-							}) => {
-								if (!approvalCreated) return;
-								await createAgentAuditLog(ctx, {
-									action: AuditAction.CREATE,
-									object_type: "agent_order_approval",
-									object_id: recordedApproval.id,
-									changes: { after: recordedApproval },
-									api_version: event.api_version,
-								});
-								await createAgentAuditLog(ctx, {
-									action: AuditAction.UPDATE,
-									object_type: "agent_order",
-									object_id: updatedOrder.id,
-									changes: { before: existing, after: updatedOrder },
-									api_version: event.api_version,
-								});
-							},
-						},
-					);
-				} catch (error) {
+			return await runWithClock(
+				await resolveCustomerClock(
+					ctx.context.internalAdapter,
+					stripPrefix(existing.customer_id),
+				),
+				async () => {
+					const approvalNow = nowUnix();
 					if (
-						error instanceof ApiError &&
-						error.errorCode === "AGENT_ORDER_APPROVAL_EXPIRED"
+						[
+							AgentOrderStatus.REQUIRES_APPROVAL,
+							AgentOrderStatus.APPROVED,
+						].includes(existing.status) &&
+						approvalWindowElapsed(existing, approvalNow)
 					) {
-						const currentOrder =
-							await ctx.context.internalAdapter.findAgentOrderById(orderId);
-						if (
-							currentOrder &&
-							[
-								AgentOrderStatus.REQUIRES_APPROVAL,
-								AgentOrderStatus.APPROVED,
-							].includes(currentOrder.status)
-						) {
-							await expireAgentOrder(ctx, currentOrder);
-						}
+						await expireAgentOrder(ctx, existing);
+						throw new ApiError(
+							`Agent order ${ctx.params.id} approval window has expired`,
+							"AGENT_ORDER_APPROVAL_EXPIRED",
+							409,
+						);
 					}
-					throw error;
-				}
-			})();
-			const {
-				result: { order, created },
-				event,
-			} = approvalChange;
+					if (
+						[
+							AgentOrderStatus.REQUIRES_APPROVAL,
+							AgentOrderStatus.APPROVED,
+						].includes(existing.status)
+					) {
+						const duplicate =
+							await ctx.context.internalAdapter.findAgentOrderApprovalByApprover(
+								orderId,
+								ctx.body.approved_by_id,
+							);
+						if (duplicate) return ctx.json(existing, { status: 200 });
+					}
+					if (existing.status !== AgentOrderStatus.REQUIRES_APPROVAL) {
+						throw new ApiError(
+							`Agent order ${ctx.params.id} does not accept approvals`,
+							"AGENT_ORDER_APPROVAL_NOT_REQUIRED",
+							409,
+						);
+					}
 
-			if (created) {
-				await runPostCommitEffects(ctx, {
-					event,
-					scope: "agent.order.approve",
-					task: async () => {
-						emitEvent(ctx.context, {
-							type: "agent_order.updated",
-							data: buildEventData({
-								domain: "agent_order",
-								action: "updated",
-								resource: order,
-								request: getAgentRequestMeta(ctx, route, startedAt, 200),
-								apiEvent: getAgentApiEventMeta(event),
-							}),
+					const approvalChange = await (async () => {
+						try {
+							return await atomicStateChange(
+								ctx.context.adapter,
+								ctx.context.internalAdapter,
+								{
+									execute: async () => {
+										const lockedOrder =
+											await ctx.context.internalAdapter.updateAgentOrderIfStatus(
+												orderId,
+												[AgentOrderStatus.REQUIRES_APPROVAL],
+												{ status: AgentOrderStatus.REQUIRES_APPROVAL },
+											);
+										if (!lockedOrder) {
+											const currentOrder =
+												await ctx.context.internalAdapter.findAgentOrderById(
+													orderId,
+												);
+											const duplicate =
+												await ctx.context.internalAdapter.findAgentOrderApprovalByApprover(
+													orderId,
+													ctx.body.approved_by_id,
+												);
+											if (currentOrder && duplicate) {
+												return {
+													order: currentOrder,
+													approval: duplicate,
+													created: false,
+												};
+											}
+											throw new ApiError(
+												`Agent order ${ctx.params.id} no longer accepts approvals`,
+												"AGENT_ORDER_APPROVAL_NOT_REQUIRED",
+												409,
+											);
+										}
+										const lockedNow = nowUnix();
+										if (approvalWindowElapsed(lockedOrder, lockedNow)) {
+											throw new ApiError(
+												`Agent order ${ctx.params.id} approval window has expired`,
+												"AGENT_ORDER_APPROVAL_EXPIRED",
+												409,
+											);
+										}
+
+										const duplicate =
+											await ctx.context.internalAdapter.findAgentOrderApprovalByApprover(
+												orderId,
+												ctx.body.approved_by_id,
+											);
+										if (duplicate) {
+											return {
+												order: lockedOrder,
+												approval: duplicate,
+												created: false,
+											};
+										}
+										const approvalCommittedAt = nowUnix();
+										if (
+											approvalWindowElapsed(lockedOrder, approvalCommittedAt)
+										) {
+											throw new ApiError(
+												`Agent order ${ctx.params.id} approval window has expired`,
+												"AGENT_ORDER_APPROVAL_EXPIRED",
+												409,
+											);
+										}
+
+										const recordedApproval =
+											await ctx.context.internalAdapter.createAgentOrderApproval(
+												{
+													agent_order_id: orderId,
+													approved_by_type: "human",
+													approved_by_id: ctx.body.approved_by_id,
+													metadata: ctx.body.metadata,
+												},
+											);
+										const approvalCount =
+											await ctx.context.internalAdapter.countAgentOrderApprovals(
+												orderId,
+											);
+										const updatedOrder =
+											await ctx.context.internalAdapter.updateAgentOrderIfStatus(
+												orderId,
+												[AgentOrderStatus.REQUIRES_APPROVAL],
+												getAgentApprovalUpdate(lockedOrder, {
+													approval_count: approvalCount,
+													approved_by_id: ctx.body.approved_by_id,
+													approved_at: approvalCommittedAt,
+												}),
+												{ approval_expires_after: approvalCommittedAt },
+											);
+										if (!updatedOrder) {
+											const currentOrder =
+												await ctx.context.internalAdapter.findAgentOrderById(
+													orderId,
+												);
+											if (currentOrder && approvalWindowElapsed(currentOrder)) {
+												throw new ApiError(
+													`Agent order ${ctx.params.id} approval window has expired`,
+													"AGENT_ORDER_APPROVAL_EXPIRED",
+													409,
+												);
+											}
+											throw new ApiError(
+												`Agent order ${ctx.params.id} no longer accepts approvals`,
+												"AGENT_ORDER_APPROVAL_NOT_REQUIRED",
+												409,
+											);
+										}
+										return {
+											order: updatedOrder,
+											approval: recordedApproval,
+											created: true,
+										};
+									},
+									event: ({
+										order: updatedOrder,
+										approval: recordedApproval,
+										created,
+									}) =>
+										created
+											? {
+													type: EventsEnum.AGENT_ORDER_UPDATED,
+													data: {
+														agent_order: updatedOrder,
+														approval: recordedApproval,
+														previous_attributes: {
+															status: existing.status,
+															approval_count: existing.approval_count,
+														},
+													},
+													object_type: "agent_order",
+													object_id: orderId,
+													api_version: ctx.context.version,
+													request_id: ctx.context.requestId,
+													idempotency_key: generateEventIdempotencyKey(
+														EventsEnum.AGENT_ORDER_UPDATED,
+														`${orderId}:approval:${stripPrefix(recordedApproval.id)}`,
+													),
+												}
+											: null,
+									afterEvent: async ({
+										result: {
+											order: updatedOrder,
+											approval: recordedApproval,
+											created: approvalCreated,
+										},
+										event,
+									}) => {
+										if (!approvalCreated) return;
+										await createAgentAuditLog(ctx, {
+											action: AuditAction.CREATE,
+											object_type: "agent_order_approval",
+											object_id: recordedApproval.id,
+											changes: { after: recordedApproval },
+											api_version: event.api_version,
+										});
+										await createAgentAuditLog(ctx, {
+											action: AuditAction.UPDATE,
+											object_type: "agent_order",
+											object_id: updatedOrder.id,
+											changes: { before: existing, after: updatedOrder },
+											api_version: event.api_version,
+										});
+									},
+								},
+							);
+						} catch (error) {
+							if (
+								error instanceof ApiError &&
+								error.errorCode === "AGENT_ORDER_APPROVAL_EXPIRED"
+							) {
+								const currentOrder =
+									await ctx.context.internalAdapter.findAgentOrderById(orderId);
+								if (
+									currentOrder &&
+									[
+										AgentOrderStatus.REQUIRES_APPROVAL,
+										AgentOrderStatus.APPROVED,
+									].includes(currentOrder.status)
+								) {
+									await expireAgentOrder(ctx, currentOrder);
+								}
+							}
+							throw error;
+						}
+					})();
+					const {
+						result: { order, created },
+						event,
+					} = approvalChange;
+
+					if (created) {
+						await runPostCommitEffects(ctx, {
+							event,
+							scope: "agent.order.approve",
+							task: async () => {
+								emitEvent(ctx.context, {
+									type: "agent_order.updated",
+									data: buildEventData({
+										domain: "agent_order",
+										action: "updated",
+										resource: order,
+										request: getAgentRequestMeta(ctx, route, startedAt, 200),
+										apiEvent: getAgentApiEventMeta(event),
+									}),
+								});
+							},
 						});
-					},
-				});
-			}
+					}
 
-			return ctx.json(order, { status: 200 });
+					return ctx.json(order, { status: 200 });
+				},
+			);
 		},
 	);
 
@@ -1702,7 +1729,7 @@ export const rejectAgentOrder = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/agents/orders/:id/reject";
 			const orderId = stripPrefix(ctx.params.id);
 			const existing =
@@ -1714,164 +1741,172 @@ export const rejectAgentOrder = (rateLimiter: RateLimiters) =>
 					404,
 				);
 			}
-			if (
-				[
-					AgentOrderStatus.REQUIRES_APPROVAL,
-					AgentOrderStatus.APPROVED,
-				].includes(existing.status) &&
-				approvalWindowElapsed(existing)
-			) {
-				await expireAgentOrder(ctx, existing);
-				throw new ApiError(
-					`Agent order ${ctx.params.id} approval window has expired`,
-					"AGENT_ORDER_APPROVAL_EXPIRED",
-					409,
-				);
-			}
-			if (
-				existing.status === AgentOrderStatus.REJECTED &&
-				existing.rejected_by_id === ctx.body.rejected_by_id &&
-				existing.rejection_reason === ctx.body.reason
-			) {
-				return ctx.json(existing, { status: 200 });
-			}
-			if (
-				![
-					AgentOrderStatus.REQUIRES_APPROVAL,
-					AgentOrderStatus.APPROVED,
-				].includes(existing.status)
-			) {
-				throw new ApiError(
-					`Agent order ${ctx.params.id} cannot be rejected in status ${existing.status}`,
-					"AGENT_ORDER_REJECTION_NOT_ALLOWED",
-					409,
-				);
-			}
-
-			const rejectionChange = await (async () => {
-				try {
-					return await atomicStateChange(
-						ctx.context.adapter,
-						ctx.context.internalAdapter,
-						{
-							execute: async () => {
-								const lockedOrder =
-									await ctx.context.internalAdapter.updateAgentOrderIfStatus(
-										orderId,
-										[existing.status],
-										{ status: existing.status },
-									);
-								if (!lockedOrder) {
-									throw new ApiError(
-										`Agent order ${ctx.params.id} changed before rejection`,
-										"AGENT_ORDER_REJECTION_NOT_ALLOWED",
-										409,
-									);
-								}
-								const rejectionNow = Math.floor(Date.now() / 1000);
-								if (approvalWindowElapsed(lockedOrder, rejectionNow)) {
-									throw new ApiError(
-										`Agent order ${ctx.params.id} approval window has expired`,
-										"AGENT_ORDER_APPROVAL_EXPIRED",
-										409,
-									);
-								}
-								const rejected =
-									await ctx.context.internalAdapter.updateAgentOrderIfStatus(
-										orderId,
-										[lockedOrder.status],
-										getRejectedAgentOrderUpdate(lockedOrder, {
-											rejected_by_id: ctx.body.rejected_by_id,
-											reason: ctx.body.reason,
-										}),
-										{ approval_expires_after: rejectionNow },
-									);
-								if (!rejected) {
-									const currentOrder =
-										await ctx.context.internalAdapter.findAgentOrderById(
-											orderId,
-										);
-									if (currentOrder && approvalWindowElapsed(currentOrder)) {
-										throw new ApiError(
-											`Agent order ${ctx.params.id} approval window has expired`,
-											"AGENT_ORDER_APPROVAL_EXPIRED",
-											409,
-										);
-									}
-									throw new ApiError(
-										`Agent order ${ctx.params.id} can no longer be rejected`,
-										"AGENT_ORDER_REJECTION_NOT_ALLOWED",
-										409,
-									);
-								}
-								return rejected;
-							},
-							event: (rejectedOrder) => ({
-								type: EventsEnum.AGENT_ORDER_UPDATED,
-								data: {
-									agent_order: rejectedOrder,
-									previous_attributes: { status: existing.status },
-								},
-								object_type: "agent_order",
-								object_id: orderId,
-								api_version: ctx.context.version,
-								request_id: ctx.context.requestId,
-								idempotency_key: generateEventIdempotencyKey(
-									EventsEnum.AGENT_ORDER_UPDATED,
-									`${orderId}:rejected`,
-								),
-							}),
-							afterEvent: async ({ result: rejectedOrder, event }) => {
-								await createAgentAuditLog(ctx, {
-									action: AuditAction.UPDATE,
-									object_type: "agent_order",
-									object_id: rejectedOrder.id,
-									changes: { before: existing, after: rejectedOrder },
-									api_version: event.api_version,
-								});
-							},
-						},
-					);
-				} catch (error) {
+			return await runWithClock(
+				await resolveCustomerClock(
+					ctx.context.internalAdapter,
+					stripPrefix(existing.customer_id),
+				),
+				async () => {
 					if (
-						error instanceof ApiError &&
-						error.errorCode === "AGENT_ORDER_APPROVAL_EXPIRED"
+						[
+							AgentOrderStatus.REQUIRES_APPROVAL,
+							AgentOrderStatus.APPROVED,
+						].includes(existing.status) &&
+						approvalWindowElapsed(existing)
 					) {
-						const currentOrder =
-							await ctx.context.internalAdapter.findAgentOrderById(orderId);
-						if (
-							currentOrder &&
-							[
-								AgentOrderStatus.REQUIRES_APPROVAL,
-								AgentOrderStatus.APPROVED,
-							].includes(currentOrder.status)
-						) {
-							await expireAgentOrder(ctx, currentOrder);
-						}
+						await expireAgentOrder(ctx, existing);
+						throw new ApiError(
+							`Agent order ${ctx.params.id} approval window has expired`,
+							"AGENT_ORDER_APPROVAL_EXPIRED",
+							409,
+						);
 					}
-					throw error;
-				}
-			})();
-			const { result, event } = rejectionChange;
+					if (
+						existing.status === AgentOrderStatus.REJECTED &&
+						existing.rejected_by_id === ctx.body.rejected_by_id &&
+						existing.rejection_reason === ctx.body.reason
+					) {
+						return ctx.json(existing, { status: 200 });
+					}
+					if (
+						![
+							AgentOrderStatus.REQUIRES_APPROVAL,
+							AgentOrderStatus.APPROVED,
+						].includes(existing.status)
+					) {
+						throw new ApiError(
+							`Agent order ${ctx.params.id} cannot be rejected in status ${existing.status}`,
+							"AGENT_ORDER_REJECTION_NOT_ALLOWED",
+							409,
+						);
+					}
 
-			await runPostCommitEffects(ctx, {
-				event,
-				scope: "agent.order.reject",
-				task: async () => {
-					emitEvent(ctx.context, {
-						type: "agent_order.updated",
-						data: buildEventData({
-							domain: "agent_order",
-							action: "updated",
-							resource: result,
-							request: getAgentRequestMeta(ctx, route, startedAt, 200),
-							apiEvent: getAgentApiEventMeta(event),
-						}),
+					const rejectionChange = await (async () => {
+						try {
+							return await atomicStateChange(
+								ctx.context.adapter,
+								ctx.context.internalAdapter,
+								{
+									execute: async () => {
+										const lockedOrder =
+											await ctx.context.internalAdapter.updateAgentOrderIfStatus(
+												orderId,
+												[existing.status],
+												{ status: existing.status },
+											);
+										if (!lockedOrder) {
+											throw new ApiError(
+												`Agent order ${ctx.params.id} changed before rejection`,
+												"AGENT_ORDER_REJECTION_NOT_ALLOWED",
+												409,
+											);
+										}
+										const rejectionNow = nowUnix();
+										if (approvalWindowElapsed(lockedOrder, rejectionNow)) {
+											throw new ApiError(
+												`Agent order ${ctx.params.id} approval window has expired`,
+												"AGENT_ORDER_APPROVAL_EXPIRED",
+												409,
+											);
+										}
+										const rejected =
+											await ctx.context.internalAdapter.updateAgentOrderIfStatus(
+												orderId,
+												[lockedOrder.status],
+												getRejectedAgentOrderUpdate(lockedOrder, {
+													rejected_by_id: ctx.body.rejected_by_id,
+													reason: ctx.body.reason,
+												}),
+												{ approval_expires_after: rejectionNow },
+											);
+										if (!rejected) {
+											const currentOrder =
+												await ctx.context.internalAdapter.findAgentOrderById(
+													orderId,
+												);
+											if (currentOrder && approvalWindowElapsed(currentOrder)) {
+												throw new ApiError(
+													`Agent order ${ctx.params.id} approval window has expired`,
+													"AGENT_ORDER_APPROVAL_EXPIRED",
+													409,
+												);
+											}
+											throw new ApiError(
+												`Agent order ${ctx.params.id} can no longer be rejected`,
+												"AGENT_ORDER_REJECTION_NOT_ALLOWED",
+												409,
+											);
+										}
+										return rejected;
+									},
+									event: (rejectedOrder) => ({
+										type: EventsEnum.AGENT_ORDER_UPDATED,
+										data: {
+											agent_order: rejectedOrder,
+											previous_attributes: { status: existing.status },
+										},
+										object_type: "agent_order",
+										object_id: orderId,
+										api_version: ctx.context.version,
+										request_id: ctx.context.requestId,
+										idempotency_key: generateEventIdempotencyKey(
+											EventsEnum.AGENT_ORDER_UPDATED,
+											`${orderId}:rejected`,
+										),
+									}),
+									afterEvent: async ({ result: rejectedOrder, event }) => {
+										await createAgentAuditLog(ctx, {
+											action: AuditAction.UPDATE,
+											object_type: "agent_order",
+											object_id: rejectedOrder.id,
+											changes: { before: existing, after: rejectedOrder },
+											api_version: event.api_version,
+										});
+									},
+								},
+							);
+						} catch (error) {
+							if (
+								error instanceof ApiError &&
+								error.errorCode === "AGENT_ORDER_APPROVAL_EXPIRED"
+							) {
+								const currentOrder =
+									await ctx.context.internalAdapter.findAgentOrderById(orderId);
+								if (
+									currentOrder &&
+									[
+										AgentOrderStatus.REQUIRES_APPROVAL,
+										AgentOrderStatus.APPROVED,
+									].includes(currentOrder.status)
+								) {
+									await expireAgentOrder(ctx, currentOrder);
+								}
+							}
+							throw error;
+						}
+					})();
+					const { result, event } = rejectionChange;
+
+					await runPostCommitEffects(ctx, {
+						event,
+						scope: "agent.order.reject",
+						task: async () => {
+							emitEvent(ctx.context, {
+								type: "agent_order.updated",
+								data: buildEventData({
+									domain: "agent_order",
+									action: "updated",
+									resource: result,
+									request: getAgentRequestMeta(ctx, route, startedAt, 200),
+									apiEvent: getAgentApiEventMeta(event),
+								}),
+							});
+						},
 					});
-				},
-			});
 
-			return ctx.json(result, { status: 200 });
+					return ctx.json(result, { status: 200 });
+				},
+			);
 		},
 	);
 
@@ -1954,7 +1989,7 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/agents/orders/:id/checkout_session";
 
 			const order = await ctx.context.internalAdapter.findAgentOrderById(
@@ -1968,600 +2003,628 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 					404,
 				);
 			}
-			if (
-				[
-					AgentOrderStatus.REQUIRES_APPROVAL,
-					AgentOrderStatus.APPROVED,
-				].includes(order.status) &&
-				approvalWindowElapsed(order)
-			) {
-				await expireAgentOrder(ctx, order);
-				throw new ApiError(
-					`Agent order ${ctx.params.id} approval window has expired`,
-					"AGENT_ORDER_APPROVAL_EXPIRED",
-					409,
-				);
-			}
+			return await runWithClock(
+				await resolveCustomerClock(
+					ctx.context.internalAdapter,
+					stripPrefix(order.customer_id),
+				),
+				async () => {
+					if (
+						[
+							AgentOrderStatus.REQUIRES_APPROVAL,
+							AgentOrderStatus.APPROVED,
+						].includes(order.status) &&
+						approvalWindowElapsed(order)
+					) {
+						await expireAgentOrder(ctx, order);
+						throw new ApiError(
+							`Agent order ${ctx.params.id} approval window has expired`,
+							"AGENT_ORDER_APPROVAL_EXPIRED",
+							409,
+						);
+					}
 
-			if (!ctx.body.payment_method_id) {
-				throw new ApiError(
-					`Agent order ${ctx.params.id} requires a payment method to create a checkout session`,
-					"AGENT_ORDER_PAYMENT_METHOD_REQUIRED",
-					400,
-				);
-			}
+					if (!ctx.body.payment_method_id) {
+						throw new ApiError(
+							`Agent order ${ctx.params.id} requires a payment method to create a checkout session`,
+							"AGENT_ORDER_PAYMENT_METHOD_REQUIRED",
+							400,
+						);
+					}
 
-			if (!canCreateAgentCheckoutSession(order.status)) {
-				throw new ApiError(
-					`Agent order ${ctx.params.id} is not approved`,
-					"AGENT_ORDER_NOT_APPROVED",
-					409,
-				);
-			}
+					if (!canCreateAgentCheckoutSession(order.status)) {
+						throw new ApiError(
+							`Agent order ${ctx.params.id} is not approved`,
+							"AGENT_ORDER_NOT_APPROVED",
+							409,
+						);
+					}
 
-			const customer = await ctx.context.internalAdapter.findCustomerById(
-				stripPrefix(order.customer_id),
-			);
+					const customer = await ctx.context.internalAdapter.findCustomerById(
+						stripPrefix(order.customer_id),
+					);
 
-			if (!customer) {
-				throw new ApiError(
-					`Customer ${order.customer_id} not found`,
-					"CUSTOMER_NOT_FOUND",
-					404,
-				);
-			}
+					if (!customer) {
+						throw new ApiError(
+							`Customer ${order.customer_id} not found`,
+							"CUSTOMER_NOT_FOUND",
+							404,
+						);
+					}
 
-			const paymentMethod =
-				await ctx.context.internalAdapter.findPaymentMethodById(
-					stripPrefix(ctx.body.payment_method_id),
-				);
+					const paymentMethod =
+						await ctx.context.internalAdapter.findPaymentMethodById(
+							stripPrefix(ctx.body.payment_method_id),
+						);
 
-			if (!paymentMethod) {
-				throw new ApiError(
-					`Payment method ${ctx.body.payment_method_id} not found`,
-					"PAYMENT_METHOD_NOT_FOUND",
-					404,
-				);
-			}
+					if (!paymentMethod) {
+						throw new ApiError(
+							`Payment method ${ctx.body.payment_method_id} not found`,
+							"PAYMENT_METHOD_NOT_FOUND",
+							404,
+						);
+					}
 
-			if (paymentMethod.customer_id !== order.customer_id) {
-				throw new ApiError(
-					`Payment method ${ctx.body.payment_method_id} does not belong to customer ${order.customer_id}`,
-					"PAYMENT_METHOD_MISMATCH",
-					400,
-				);
-			}
-			if (paymentMethod.provider !== order.provider) {
-				throw new ApiError(
-					`Payment method provider ${paymentMethod.provider} does not match agent order provider ${order.provider}`,
-					"AGENT_ORDER_PROVIDER_MISMATCH",
-					400,
-				);
-			}
+					if (paymentMethod.customer_id !== order.customer_id) {
+						throw new ApiError(
+							`Payment method ${ctx.body.payment_method_id} does not belong to customer ${order.customer_id}`,
+							"PAYMENT_METHOD_MISMATCH",
+							400,
+						);
+					}
+					if (paymentMethod.provider !== order.provider) {
+						throw new ApiError(
+							`Payment method provider ${paymentMethod.provider} does not match agent order provider ${order.provider}`,
+							"AGENT_ORDER_PROVIDER_MISMATCH",
+							400,
+						);
+					}
 
-			const customerId = stripPrefix(order.customer_id);
+					const customerId = stripPrefix(order.customer_id);
 
-			try {
-				const {
-					result: { session, updatedOrder, created, repairedOrderBefore },
-					event,
-				} = await atomicStateChange<{
-					session: Awaited<
-						ReturnType<typeof ctx.context.internalAdapter.createCheckoutSession>
-					>;
-					paymentIntent: Awaited<
-						ReturnType<typeof ctx.context.internalAdapter.createPaymentIntent>
-					> | null;
-					updatedOrder: Awaited<
-						ReturnType<typeof ctx.context.internalAdapter.updateAgentOrder>
-					>;
-					created: boolean;
-					repairedOrderBefore: typeof order | null;
-				}>(ctx.context.adapter, ctx.context.internalAdapter, {
-					execute: async () => {
-						const existingSession =
-							await ctx.context.internalAdapter.findCheckoutSessionByAgentOrderId(
-								stripPrefix(order.id),
+					try {
+						const {
+							result: { session, updatedOrder, created, repairedOrderBefore },
+							event,
+						} = await atomicStateChange<{
+							session: Awaited<
+								ReturnType<
+									typeof ctx.context.internalAdapter.createCheckoutSession
+								>
+							>;
+							paymentIntent: Awaited<
+								ReturnType<
+									typeof ctx.context.internalAdapter.createPaymentIntent
+								>
+							> | null;
+							updatedOrder: Awaited<
+								ReturnType<typeof ctx.context.internalAdapter.updateAgentOrder>
+							>;
+							created: boolean;
+							repairedOrderBefore: typeof order | null;
+						}>(ctx.context.adapter, ctx.context.internalAdapter, {
+							execute: async () => {
+								const existingSession =
+									await ctx.context.internalAdapter.findCheckoutSessionByAgentOrderId(
+										stripPrefix(order.id),
+									);
+
+								if (
+									existingSession &&
+									existingSession.status !== CheckoutSessionStatus.EXPIRED
+								) {
+									const currentOrder =
+										await ctx.context.internalAdapter.findAgentOrderById(
+											stripPrefix(order.id),
+										);
+
+									return {
+										session: existingSession,
+										paymentIntent: null,
+										updatedOrder: currentOrder ?? order,
+										created: false,
+										repairedOrderBefore:
+											existingSession.status ===
+												CheckoutSessionStatus.COMPLETE &&
+											currentOrder &&
+											currentOrder.status !== AgentOrderStatus.COMPLETED
+												? currentOrder
+												: null,
+									};
+								}
+
+								if (
+									existingSession &&
+									existingSession.status === CheckoutSessionStatus.EXPIRED
+								) {
+									const existingPaymentIntent =
+										existingSession.payment_intent_id
+											? await ctx.context.internalAdapter.findPaymentIntentById(
+													stripPrefix(existingSession.payment_intent_id),
+												)
+											: null;
+
+									if (
+										existingPaymentIntent?.status ===
+											PaymentIntentStatus.PROCESSING ||
+										existingPaymentIntent?.status ===
+											PaymentIntentStatus.REQUIRES_ACTION
+									) {
+										throw new ApiError(
+											`Agent order ${order.id} has an unsettled payment intent`,
+											"AGENT_ORDER_PAYMENT_IN_PROGRESS",
+											409,
+										);
+									}
+
+									if (
+										existingPaymentIntent?.status ===
+										PaymentIntentStatus.SUCCEEDED
+									) {
+										throw new ApiError(
+											`Agent order ${order.id} already has a succeeded payment intent`,
+											"AGENT_ORDER_PAYMENT_ALREADY_SUCCEEDED",
+											409,
+										);
+									}
+									if (
+										existingPaymentIntent?.status ===
+										PaymentIntentStatus.CANCELED
+									) {
+										const canceledFromStatus = (
+											existingPaymentIntent.metadata as Record<
+												string,
+												unknown
+											> | null
+										)?.canceled_from_status;
+										if (
+											canceledFromStatus !==
+												PaymentIntentStatus.REQUIRES_CONFIRMATION &&
+											canceledFromStatus !== PaymentIntentStatus.FAILED
+										) {
+											throw new ApiError(
+												`Canceled payment intent ${existingPaymentIntent.id} may already have reached the provider`,
+												"AGENT_ORDER_PAYMENT_CANCELLATION_UNVERIFIED",
+												409,
+											);
+										}
+									}
+
+									if (
+										existingPaymentIntent &&
+										existingPaymentIntent.status !==
+											PaymentIntentStatus.CANCELED
+									) {
+										throw new ApiError(
+											`Payment intent ${existingPaymentIntent.id} must be canceled before replacing the expired checkout session`,
+											"AGENT_ORDER_PAYMENT_REQUIRES_CANCELLATION",
+											409,
+										);
+									}
+
+									await ctx.context.internalAdapter.updateCheckoutSession(
+										stripPrefix(existingSession.id),
+										{
+											agent_order_id: null,
+										},
+									);
+								}
+								const checkoutOrder =
+									await ctx.context.internalAdapter.findAgentOrderById(
+										stripPrefix(order.id),
+									);
+								if (!checkoutOrder) {
+									throw new ApiError(
+										`Agent order ${ctx.params.id} not found`,
+										"AGENT_ORDER_NOT_FOUND",
+										404,
+									);
+								}
+								if (
+									checkoutOrder.status === AgentOrderStatus.APPROVED &&
+									approvalWindowElapsed(checkoutOrder)
+								) {
+									throw new ApiError(
+										`Agent order ${ctx.params.id} approval window has expired`,
+										"AGENT_ORDER_APPROVAL_EXPIRED",
+										409,
+									);
+								}
+								if (!canCreateAgentCheckoutSession(checkoutOrder.status)) {
+									throw new ApiError(
+										`Agent order ${ctx.params.id} is not approved`,
+										"AGENT_ORDER_NOT_APPROVED",
+										409,
+									);
+								}
+								const lockedCheckoutOrder =
+									await ctx.context.internalAdapter.updateAgentOrderIfStatus(
+										stripPrefix(order.id),
+										[checkoutOrder.status],
+										{ status: checkoutOrder.status },
+									);
+								if (!lockedCheckoutOrder) {
+									throw new ApiError(
+										`Agent order ${ctx.params.id} changed before checkout creation`,
+										"AGENT_ORDER_NOT_APPROVED",
+										409,
+									);
+								}
+								if (
+									lockedCheckoutOrder.status === AgentOrderStatus.APPROVED &&
+									approvalWindowElapsed(lockedCheckoutOrder)
+								) {
+									throw new ApiError(
+										`Agent order ${ctx.params.id} approval window has expired`,
+										"AGENT_ORDER_APPROVAL_EXPIRED",
+										409,
+									);
+								}
+
+								// Re-checked in the tx so revocation or a tighter policy stops checkout even after approval.
+								await assertActiveAgentIdentity(
+									ctx.context,
+									stripPrefix(order.agent_identity_id),
+								);
+
+								const orderPolicy =
+									await ctx.context.internalAdapter.findAgentAuthorizationPolicyById(
+										stripPrefix(order.authorization_policy_id),
+									);
+
+								evaluateAgentAuthorizationPolicy(
+									{
+										totalAmount: order.total_amount,
+										currency: order.currency as Currency,
+										provider: order.provider as Providers,
+									},
+									orderPolicy,
+								);
+								const purchaseBenefits =
+									await ctx.context.internalAdapter.findBenefitsForProducts([
+										...new Set(
+											order.line_items.map((lineItem) => lineItem.product_id),
+										),
+									]);
+
+								const session =
+									await ctx.context.internalAdapter.createCheckoutSession({
+										agent_order_id: stripPrefix(order.id),
+										mode: order.mode,
+										customer_id: customerId,
+										customer_email: customer.email,
+										success_url: ctx.body.success_url,
+										cancel_url: ctx.body.cancel_url,
+										payment_method_id: stripPrefix(ctx.body.payment_method_id),
+										line_items: order.line_items.map((lineItem) => ({
+											price_id: lineItem.price_id,
+											quantity: lineItem.quantity,
+										})),
+										metadata: {
+											...order.metadata,
+											agent_order_id: order.id,
+											agent_identity_id: order.agent_identity_id,
+											_senly_benefit_ids: purchaseBenefits.map(
+												(benefit) => benefit.id,
+											),
+										},
+										checkout: ctx.body.checkout,
+									});
+
+								const paymentIntent =
+									await ctx.context.internalAdapter.createPaymentIntent({
+										amount: order.total_amount,
+										currency: order.currency,
+										phone_number: paymentMethod.phone_number,
+										customer_id: customerId,
+										provider: order.provider as Providers,
+										description: `Agent order ${order.id}`,
+										metadata: {
+											agent_order_id: order.id,
+											checkout_session_id: session.id,
+											agent_identity_id: order.agent_identity_id,
+										},
+									});
+
+								const linkedSession =
+									await ctx.context.internalAdapter.updateCheckoutSession(
+										stripPrefix(session.id),
+										{
+											payment_intent_id: stripPrefix(paymentIntent.id),
+										},
+									);
+
+								const checkoutTransitionAt = nowUnix();
+								const updatedOrder =
+									await ctx.context.internalAdapter.updateAgentOrderIfStatus(
+										stripPrefix(order.id),
+										[
+											AgentOrderStatus.APPROVED,
+											AgentOrderStatus.CHECKOUT_CREATED,
+										],
+										getCheckoutCreatedAgentOrderUpdate(lockedCheckoutOrder, {
+											checkout_session_id: stripPrefix(linkedSession.id),
+											payment_intent_id: stripPrefix(paymentIntent.id),
+										}),
+										lockedCheckoutOrder.status === AgentOrderStatus.APPROVED
+											? { approval_expires_after: checkoutTransitionAt }
+											: undefined,
+									);
+
+								if (!updatedOrder) {
+									if (
+										lockedCheckoutOrder.status === AgentOrderStatus.APPROVED
+									) {
+										throw new ApiError(
+											`Agent order ${ctx.params.id} approval window has expired`,
+											"AGENT_ORDER_APPROVAL_EXPIRED",
+											409,
+										);
+									}
+									throw new ApiError(
+										`Agent order ${ctx.params.id} is not approved`,
+										"AGENT_ORDER_NOT_APPROVED",
+										409,
+									);
+								}
+
+								return {
+									session: linkedSession,
+									paymentIntent,
+									updatedOrder,
+									created: true,
+									repairedOrderBefore: null,
+								};
+							},
+
+							event: ({ updatedOrder, created }) => {
+								if (!created) return null;
+
+								return {
+									type: EventsEnum.AGENT_ORDER_UPDATED,
+									data: {
+										agent_order: updatedOrder,
+										previous_attributes: {
+											status: order.status,
+											checkout_session_id: order.checkout_session_id,
+											payment_intent_id: order.payment_intent_id,
+										},
+									},
+									object_type: "agent_order",
+									object_id: stripPrefix(order.id),
+									api_version: ctx.context.version,
+									request_id: ctx.context.requestId,
+									idempotency_key: generateEventIdempotencyKey(
+										EventsEnum.AGENT_ORDER_UPDATED,
+										stripPrefix(order.id),
+									),
+								};
+							},
+
+							afterEvent: async ({ result, event }) => {
+								const { session, paymentIntent, updatedOrder, created } =
+									result;
+
+								if (!created) return;
+
+								if (!paymentIntent) {
+									throw new Error(
+										`Agent order ${order.id} checkout session was created without a linked payment intent`,
+									);
+								}
+
+								const checkoutSessionEvent =
+									await ctx.context.internalAdapter.createEvent({
+										type: EventsEnum.CHECKOUT_SESSION_CREATED,
+										data: { checkout_session: session },
+										object_type: "checkout_session",
+										object_id: session.id,
+										api_version: ctx.context.version,
+										request_id: ctx.context.requestId,
+										idempotency_key: generateEventIdempotencyKey(
+											EventsEnum.CHECKOUT_SESSION_CREATED,
+											session.id,
+										),
+									});
+
+								const paymentIntentEvent =
+									await ctx.context.internalAdapter.createEvent({
+										type: EventsEnum.PAYMENT_INTENT_CREATED,
+										data: { payment_intent: paymentIntent },
+										object_type: "payment_intent",
+										object_id: paymentIntent.id,
+										api_version: ctx.context.version,
+										request_id: ctx.context.requestId,
+										idempotency_key: generateEventIdempotencyKey(
+											EventsEnum.PAYMENT_INTENT_CREATED,
+											paymentIntent.id,
+										),
+									});
+
+								await createAgentAuditLog(ctx, {
+									action: AuditAction.CREATE,
+									object_type: "checkout_session",
+									object_id: session.id,
+									changes: { after: session },
+									api_version: checkoutSessionEvent.api_version,
+								});
+
+								await createAgentAuditLog(ctx, {
+									action: AuditAction.CREATE,
+									object_type: "payment_intent",
+									object_id: paymentIntent.id,
+									changes: { after: paymentIntent },
+									api_version: paymentIntentEvent.api_version,
+								});
+
+								await createAgentAuditLog(ctx, {
+									action: AuditAction.UPDATE,
+									object_type: "agent_order",
+									object_id: updatedOrder.id,
+									changes: {
+										before: order,
+										after: updatedOrder,
+									},
+									api_version: event.api_version,
+								});
+							},
+						});
+
+						let finalOrder = updatedOrder;
+
+						if (created) {
+							await runPostCommitEffects(ctx, {
+								event,
+								scope: "agent.order.checkout_session",
+								task: async () => {
+									emitEvent(ctx.context, {
+										type: "agent_order.updated",
+										data: buildEventData({
+											domain: "agent_order",
+											action: "updated",
+											resource: updatedOrder,
+											request: getAgentRequestMeta(ctx, route, startedAt, 201),
+											apiEvent: getAgentApiEventMeta(event),
+										}),
+									});
+								},
+							});
+						} else if (repairedOrderBefore) {
+							const { result, event } = await atomicStateChange(
+								ctx.context.adapter,
+								ctx.context.internalAdapter,
+								{
+									execute: () =>
+										ctx.context.internalAdapter.updateAgentOrderIfStatus(
+											stripPrefix(order.id),
+											[AgentOrderStatus.CHECKOUT_CREATED],
+											getCompletedAgentOrderUpdate(repairedOrderBefore),
+										),
+
+									event: (agentOrder) =>
+										agentOrder
+											? {
+													type: EventsEnum.AGENT_ORDER_UPDATED,
+													data: {
+														agent_order: agentOrder,
+														previous_attributes: {
+															status: repairedOrderBefore.status,
+														},
+													},
+													object_type: "agent_order",
+													object_id: stripPrefix(order.id),
+													api_version: ctx.context.version,
+													request_id: ctx.context.requestId,
+													idempotency_key: generateEventIdempotencyKey(
+														EventsEnum.AGENT_ORDER_UPDATED,
+														stripPrefix(order.id),
+													),
+												}
+											: null,
+
+									afterEvent: async ({ result, event }) => {
+										if (!result) return;
+										await createAgentAuditLog(ctx, {
+											action: AuditAction.UPDATE,
+											object_type: "agent_order",
+											object_id: result.id,
+											changes: {
+												before: repairedOrderBefore,
+												after: result,
+											},
+											api_version: event.api_version,
+										});
+									},
+								},
 							);
 
+							if (result) {
+								finalOrder = result;
+
+								await runPostCommitEffects(ctx, {
+									event,
+									scope: "agent.order.checkout_session.repair",
+									task: async () => {
+										emitEvent(ctx.context, {
+											type: "agent_order.updated",
+											data: buildEventData({
+												domain: "agent_order",
+												action: "updated",
+												resource: finalOrder,
+												request: getAgentRequestMeta(
+													ctx,
+													route,
+													startedAt,
+													200,
+												),
+												apiEvent: getAgentApiEventMeta(event),
+											}),
+										});
+									},
+								});
+							} else {
+								finalOrder =
+									(await ctx.context.internalAdapter.findAgentOrderById(
+										stripPrefix(order.id),
+									)) ?? finalOrder;
+							}
+						}
+
+						return ctx.json(
+							{
+								order: finalOrder,
+								checkout_session: session,
+							},
+							{ status: created ? 201 : 200 },
+						);
+					} catch (error) {
 						if (
-							existingSession &&
-							existingSession.status !== CheckoutSessionStatus.EXPIRED
+							error instanceof ApiError &&
+							error.errorCode === "AGENT_ORDER_APPROVAL_EXPIRED"
 						) {
 							const currentOrder =
 								await ctx.context.internalAdapter.findAgentOrderById(
 									stripPrefix(order.id),
 								);
-
-							return {
-								session: existingSession,
-								paymentIntent: null,
-								updatedOrder: currentOrder ?? order,
-								created: false,
-								repairedOrderBefore:
-									existingSession.status === CheckoutSessionStatus.COMPLETE &&
-									currentOrder &&
-									currentOrder.status !== AgentOrderStatus.COMPLETED
-										? currentOrder
-										: null,
-							};
-						}
-
-						if (
-							existingSession &&
-							existingSession.status === CheckoutSessionStatus.EXPIRED
-						) {
-							const existingPaymentIntent = existingSession.payment_intent_id
-								? await ctx.context.internalAdapter.findPaymentIntentById(
-										stripPrefix(existingSession.payment_intent_id),
-									)
-								: null;
-
 							if (
-								existingPaymentIntent?.status ===
-									PaymentIntentStatus.PROCESSING ||
-								existingPaymentIntent?.status ===
-									PaymentIntentStatus.REQUIRES_ACTION
+								currentOrder &&
+								[
+									AgentOrderStatus.REQUIRES_APPROVAL,
+									AgentOrderStatus.APPROVED,
+								].includes(currentOrder.status)
 							) {
-								throw new ApiError(
-									`Agent order ${order.id} has an unsettled payment intent`,
-									"AGENT_ORDER_PAYMENT_IN_PROGRESS",
-									409,
-								);
+								await expireAgentOrder(ctx, currentOrder);
 							}
-
-							if (
-								existingPaymentIntent?.status === PaymentIntentStatus.SUCCEEDED
-							) {
-								throw new ApiError(
-									`Agent order ${order.id} already has a succeeded payment intent`,
-									"AGENT_ORDER_PAYMENT_ALREADY_SUCCEEDED",
-									409,
-								);
-							}
-							if (
-								existingPaymentIntent?.status === PaymentIntentStatus.CANCELED
-							) {
-								const canceledFromStatus = (
-									existingPaymentIntent.metadata as Record<
-										string,
-										unknown
-									> | null
-								)?.canceled_from_status;
-								if (
-									canceledFromStatus !==
-										PaymentIntentStatus.REQUIRES_CONFIRMATION &&
-									canceledFromStatus !== PaymentIntentStatus.FAILED
-								) {
-									throw new ApiError(
-										`Canceled payment intent ${existingPaymentIntent.id} may already have reached the provider`,
-										"AGENT_ORDER_PAYMENT_CANCELLATION_UNVERIFIED",
-										409,
-									);
-								}
-							}
-
-							if (
-								existingPaymentIntent &&
-								existingPaymentIntent.status !== PaymentIntentStatus.CANCELED
-							) {
-								throw new ApiError(
-									`Payment intent ${existingPaymentIntent.id} must be canceled before replacing the expired checkout session`,
-									"AGENT_ORDER_PAYMENT_REQUIRES_CANCELLATION",
-									409,
-								);
-							}
-
-							await ctx.context.internalAdapter.updateCheckoutSession(
-								stripPrefix(existingSession.id),
-								{
-									agent_order_id: null,
-								},
-							);
-						}
-						const checkoutOrder =
-							await ctx.context.internalAdapter.findAgentOrderById(
-								stripPrefix(order.id),
-							);
-						if (!checkoutOrder) {
-							throw new ApiError(
-								`Agent order ${ctx.params.id} not found`,
-								"AGENT_ORDER_NOT_FOUND",
-								404,
-							);
+							throw error;
 						}
 						if (
-							checkoutOrder.status === AgentOrderStatus.APPROVED &&
-							approvalWindowElapsed(checkoutOrder)
+							violatesConstraint(error, "checkout_session_agent_order_idx") ||
+							violatesConstraint(error, "agent_orders_quote_idx")
 						) {
-							throw new ApiError(
-								`Agent order ${ctx.params.id} approval window has expired`,
-								"AGENT_ORDER_APPROVAL_EXPIRED",
-								409,
-							);
-						}
-						if (!canCreateAgentCheckoutSession(checkoutOrder.status)) {
-							throw new ApiError(
-								`Agent order ${ctx.params.id} is not approved`,
-								"AGENT_ORDER_NOT_APPROVED",
-								409,
-							);
-						}
-						const lockedCheckoutOrder =
-							await ctx.context.internalAdapter.updateAgentOrderIfStatus(
-								stripPrefix(order.id),
-								[checkoutOrder.status],
-								{ status: checkoutOrder.status },
-							);
-						if (!lockedCheckoutOrder) {
-							throw new ApiError(
-								`Agent order ${ctx.params.id} changed before checkout creation`,
-								"AGENT_ORDER_NOT_APPROVED",
-								409,
-							);
-						}
-						if (
-							lockedCheckoutOrder.status === AgentOrderStatus.APPROVED &&
-							approvalWindowElapsed(lockedCheckoutOrder)
-						) {
-							throw new ApiError(
-								`Agent order ${ctx.params.id} approval window has expired`,
-								"AGENT_ORDER_APPROVAL_EXPIRED",
-								409,
-							);
-						}
-
-						// Re-checked in the tx so revocation or a tighter policy stops checkout even after approval.
-						await assertActiveAgentIdentity(
-							ctx.context,
-							stripPrefix(order.agent_identity_id),
-						);
-
-						const orderPolicy =
-							await ctx.context.internalAdapter.findAgentAuthorizationPolicyById(
-								stripPrefix(order.authorization_policy_id),
-							);
-
-						evaluateAgentAuthorizationPolicy(
-							{
-								totalAmount: order.total_amount,
-								currency: order.currency as Currency,
-								provider: order.provider as Providers,
-							},
-							orderPolicy,
-						);
-						const purchaseBenefits =
-							await ctx.context.internalAdapter.findBenefitsForProducts([
-								...new Set(
-									order.line_items.map((lineItem) => lineItem.product_id),
-								),
-							]);
-
-						const session =
-							await ctx.context.internalAdapter.createCheckoutSession({
-								agent_order_id: stripPrefix(order.id),
-								mode: order.mode,
-								customer_id: customerId,
-								customer_email: customer.email,
-								success_url: ctx.body.success_url,
-								cancel_url: ctx.body.cancel_url,
-								payment_method_id: stripPrefix(ctx.body.payment_method_id),
-								line_items: order.line_items.map((lineItem) => ({
-									price_id: lineItem.price_id,
-									quantity: lineItem.quantity,
-								})),
-								metadata: {
-									...order.metadata,
-									agent_order_id: order.id,
-									agent_identity_id: order.agent_identity_id,
-									_senly_benefit_ids: purchaseBenefits.map(
-										(benefit) => benefit.id,
-									),
-								},
-								checkout: ctx.body.checkout,
-							});
-
-						const paymentIntent =
-							await ctx.context.internalAdapter.createPaymentIntent({
-								amount: order.total_amount,
-								currency: order.currency,
-								phone_number: paymentMethod.phone_number,
-								customer_id: customerId,
-								provider: order.provider as Providers,
-								description: `Agent order ${order.id}`,
-								metadata: {
-									agent_order_id: order.id,
-									checkout_session_id: session.id,
-									agent_identity_id: order.agent_identity_id,
-								},
-							});
-
-						const linkedSession =
-							await ctx.context.internalAdapter.updateCheckoutSession(
-								stripPrefix(session.id),
-								{
-									payment_intent_id: stripPrefix(paymentIntent.id),
-								},
-							);
-
-						const checkoutTransitionAt = Math.floor(Date.now() / 1000);
-						const updatedOrder =
-							await ctx.context.internalAdapter.updateAgentOrderIfStatus(
-								stripPrefix(order.id),
-								[AgentOrderStatus.APPROVED, AgentOrderStatus.CHECKOUT_CREATED],
-								getCheckoutCreatedAgentOrderUpdate(lockedCheckoutOrder, {
-									checkout_session_id: stripPrefix(linkedSession.id),
-									payment_intent_id: stripPrefix(paymentIntent.id),
-								}),
-								lockedCheckoutOrder.status === AgentOrderStatus.APPROVED
-									? { approval_expires_after: checkoutTransitionAt }
-									: undefined,
-							);
-
-						if (!updatedOrder) {
-							if (lockedCheckoutOrder.status === AgentOrderStatus.APPROVED) {
-								throw new ApiError(
-									`Agent order ${ctx.params.id} approval window has expired`,
-									"AGENT_ORDER_APPROVAL_EXPIRED",
-									409,
-								);
-							}
-							throw new ApiError(
-								`Agent order ${ctx.params.id} is not approved`,
-								"AGENT_ORDER_NOT_APPROVED",
-								409,
-							);
-						}
-
-						return {
-							session: linkedSession,
-							paymentIntent,
-							updatedOrder,
-							created: true,
-							repairedOrderBefore: null,
-						};
-					},
-
-					event: ({ updatedOrder, created }) => {
-						if (!created) return null;
-
-						return {
-							type: EventsEnum.AGENT_ORDER_UPDATED,
-							data: {
-								agent_order: updatedOrder,
-								previous_attributes: {
-									status: order.status,
-									checkout_session_id: order.checkout_session_id,
-									payment_intent_id: order.payment_intent_id,
-								},
-							},
-							object_type: "agent_order",
-							object_id: stripPrefix(order.id),
-							api_version: ctx.context.version,
-							request_id: ctx.context.requestId,
-							idempotency_key: generateEventIdempotencyKey(
-								EventsEnum.AGENT_ORDER_UPDATED,
-								stripPrefix(order.id),
-							),
-						};
-					},
-
-					afterEvent: async ({ result, event }) => {
-						const { session, paymentIntent, updatedOrder, created } = result;
-
-						if (!created) return;
-
-						if (!paymentIntent) {
-							throw new Error(
-								`Agent order ${order.id} checkout session was created without a linked payment intent`,
-							);
-						}
-
-						const checkoutSessionEvent =
-							await ctx.context.internalAdapter.createEvent({
-								type: EventsEnum.CHECKOUT_SESSION_CREATED,
-								data: { checkout_session: session },
-								object_type: "checkout_session",
-								object_id: session.id,
-								api_version: ctx.context.version,
-								request_id: ctx.context.requestId,
-								idempotency_key: generateEventIdempotencyKey(
-									EventsEnum.CHECKOUT_SESSION_CREATED,
-									session.id,
-								),
-							});
-
-						const paymentIntentEvent =
-							await ctx.context.internalAdapter.createEvent({
-								type: EventsEnum.PAYMENT_INTENT_CREATED,
-								data: { payment_intent: paymentIntent },
-								object_type: "payment_intent",
-								object_id: paymentIntent.id,
-								api_version: ctx.context.version,
-								request_id: ctx.context.requestId,
-								idempotency_key: generateEventIdempotencyKey(
-									EventsEnum.PAYMENT_INTENT_CREATED,
-									paymentIntent.id,
-								),
-							});
-
-						await createAgentAuditLog(ctx, {
-							action: AuditAction.CREATE,
-							object_type: "checkout_session",
-							object_id: session.id,
-							changes: { after: session },
-							api_version: checkoutSessionEvent.api_version,
-						});
-
-						await createAgentAuditLog(ctx, {
-							action: AuditAction.CREATE,
-							object_type: "payment_intent",
-							object_id: paymentIntent.id,
-							changes: { after: paymentIntent },
-							api_version: paymentIntentEvent.api_version,
-						});
-
-						await createAgentAuditLog(ctx, {
-							action: AuditAction.UPDATE,
-							object_type: "agent_order",
-							object_id: updatedOrder.id,
-							changes: {
-								before: order,
-								after: updatedOrder,
-							},
-							api_version: event.api_version,
-						});
-					},
-				});
-
-				let finalOrder = updatedOrder;
-
-				if (created) {
-					await runPostCommitEffects(ctx, {
-						event,
-						scope: "agent.order.checkout_session",
-						task: async () => {
-							emitEvent(ctx.context, {
-								type: "agent_order.updated",
-								data: buildEventData({
-									domain: "agent_order",
-									action: "updated",
-									resource: updatedOrder,
-									request: getAgentRequestMeta(ctx, route, startedAt, 201),
-									apiEvent: getAgentApiEventMeta(event),
-								}),
-							});
-						},
-					});
-				} else if (repairedOrderBefore) {
-					const { result, event } = await atomicStateChange(
-						ctx.context.adapter,
-						ctx.context.internalAdapter,
-						{
-							execute: () =>
-								ctx.context.internalAdapter.updateAgentOrderIfStatus(
+							const existingSession =
+								await ctx.context.internalAdapter.findCheckoutSessionByAgentOrderId(
 									stripPrefix(order.id),
-									[AgentOrderStatus.CHECKOUT_CREATED],
-									getCompletedAgentOrderUpdate(repairedOrderBefore),
-								),
+								);
 
-							event: (agentOrder) =>
-								agentOrder
-									? {
-											type: EventsEnum.AGENT_ORDER_UPDATED,
-											data: {
-												agent_order: agentOrder,
-												previous_attributes: {
-													status: repairedOrderBefore.status,
-												},
-											},
-											object_type: "agent_order",
-											object_id: stripPrefix(order.id),
-											api_version: ctx.context.version,
-											request_id: ctx.context.requestId,
-											idempotency_key: generateEventIdempotencyKey(
-												EventsEnum.AGENT_ORDER_UPDATED,
-												stripPrefix(order.id),
-											),
-										}
-									: null,
+							const currentOrder =
+								await ctx.context.internalAdapter.findAgentOrderById(
+									stripPrefix(order.id),
+								);
 
-							afterEvent: async ({ result, event }) => {
-								if (!result) return;
-								await createAgentAuditLog(ctx, {
-									action: AuditAction.UPDATE,
-									object_type: "agent_order",
-									object_id: result.id,
-									changes: {
-										before: repairedOrderBefore,
-										after: result,
+							if (existingSession && currentOrder) {
+								return ctx.json(
+									{
+										order: currentOrder,
+										checkout_session: existingSession,
 									},
-									api_version: event.api_version,
-								});
-							},
-						},
-					);
+									{ status: 200 },
+								);
+							}
+						}
 
-					if (result) {
-						finalOrder = result;
-
-						await runPostCommitEffects(ctx, {
-							event,
-							scope: "agent.order.checkout_session.repair",
-							task: async () => {
-								emitEvent(ctx.context, {
-									type: "agent_order.updated",
-									data: buildEventData({
-										domain: "agent_order",
-										action: "updated",
-										resource: finalOrder,
-										request: getAgentRequestMeta(ctx, route, startedAt, 200),
-										apiEvent: getAgentApiEventMeta(event),
-									}),
-								});
-							},
-						});
-					} else {
-						finalOrder =
-							(await ctx.context.internalAdapter.findAgentOrderById(
-								stripPrefix(order.id),
-							)) ?? finalOrder;
+						throw error;
 					}
-				}
-
-				return ctx.json(
-					{
-						order: finalOrder,
-						checkout_session: session,
-					},
-					{ status: created ? 201 : 200 },
-				);
-			} catch (error) {
-				if (
-					error instanceof ApiError &&
-					error.errorCode === "AGENT_ORDER_APPROVAL_EXPIRED"
-				) {
-					const currentOrder =
-						await ctx.context.internalAdapter.findAgentOrderById(
-							stripPrefix(order.id),
-						);
-					if (
-						currentOrder &&
-						[
-							AgentOrderStatus.REQUIRES_APPROVAL,
-							AgentOrderStatus.APPROVED,
-						].includes(currentOrder.status)
-					) {
-						await expireAgentOrder(ctx, currentOrder);
-					}
-					throw error;
-				}
-				if (
-					violatesConstraint(error, "checkout_session_agent_order_idx") ||
-					violatesConstraint(error, "agent_orders_quote_idx")
-				) {
-					const existingSession =
-						await ctx.context.internalAdapter.findCheckoutSessionByAgentOrderId(
-							stripPrefix(order.id),
-						);
-
-					const currentOrder =
-						await ctx.context.internalAdapter.findAgentOrderById(
-							stripPrefix(order.id),
-						);
-
-					if (existingSession && currentOrder) {
-						return ctx.json(
-							{
-								order: currentOrder,
-								checkout_session: existingSession,
-							},
-							{ status: 200 },
-						);
-					}
-				}
-
-				throw error;
-			}
+				},
+			);
 		},
 	);

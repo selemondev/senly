@@ -16,6 +16,7 @@ const CustomerIdSchema = publicIdSchema("cus");
 const PaymentIntentIdSchema = publicIdSchema("pi");
 const SubscriptionIdSchema = publicIdSchema("sub");
 const InvoiceIdSchema = publicIdSchema("in");
+const TestClockIdSchema = publicIdSchema("clock");
 const PhoneNumberSchema = z
 	.string()
 	.regex(/^\+254\d{9}$/, "Enter a Kenyan number as +254 followed by 9 digits");
@@ -93,6 +94,7 @@ export const paymentIntentResponseSchema = z.object({
 			timestamp: z.string(),
 		})
 		.nullable(),
+	test_clock_id: TestClockIdSchema.nullable(),
 	metadata: MetadataSchema,
 	created_at: TimestampSchema,
 	updated_at: TimestampSchema.nullable(),

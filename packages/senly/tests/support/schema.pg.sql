@@ -80,6 +80,8 @@ create type "benefit_fulfillment_status" as enum ('PENDING', 'DELIVERED', 'FAILE
 
 create type "benefit_oauth_provider" as enum ('DISCORD', 'GITHUB_REPOSITORY');
 
+create type "test_clock_status" as enum ('READY', 'ADVANCING', 'FAILED');
+
 create table "customers" (
   "id" uuid not null primary key,
   "payment_method_id" text collate pg_catalog.ucs_basic,
@@ -91,6 +93,7 @@ create table "customers" (
   "external_id" varchar(255) collate pg_catalog.ucs_basic,
   "deleted" boolean not null default false,
   "deleted_at" timestamp(6) with time zone,
+  "test_clock_id" uuid,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null,
   constraint "senly_domain_4327a31b" check ("deleted_at" is null or (isfinite("deleted_at") and "deleted_at" >= '1000-01-01 00:00:00.000000+00' and "deleted_at" <= '9999-12-31 23:59:59.499999+00')),
@@ -99,6 +102,8 @@ create table "customers" (
 );
 
 create index "customer_first_name_idx" on "customers" ("first_name");
+
+create index "customers_test_clock_idx" on "customers" ("test_clock_id");
 
 create unique index "customer_phone_number_idx" on "customers" ("phone_number") where ("phone_number" is not null) AND ("deleted" = false);
 
@@ -364,6 +369,7 @@ create table "subscriptions" (
   "pending_proration_adjustment" integer not null default 0,
   "pending_proration_tax" integer not null default 0,
   "metadata" jsonb,
+  "test_clock_id" uuid,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
   "paused_at" timestamp(6) with time zone,
@@ -397,6 +403,8 @@ create index "subscriptions_status_idx" on "subscriptions" ("status");
 create index "subscriptions_period_end_idx" on "subscriptions" ("current_period_end", "status");
 
 create index "subscriptions_trial_end_idx" on "subscriptions" ("trial_end", "status");
+
+create index "subscriptions_test_clock_idx" on "subscriptions" ("test_clock_id");
 
 create table "subscription_items" (
   "id" uuid not null primary key,
@@ -514,6 +522,7 @@ create table "invoices" (
   "paid_at" timestamp(6) with time zone,
   "voided_at" timestamp(6) with time zone,
   "marked_uncollectible_at" timestamp(6) with time zone,
+  "test_clock_id" uuid,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null,
   constraint "invoices_subtotal_non_negative_check" check ("subtotal" >= 0),
@@ -546,6 +555,8 @@ create index "invoices_status_idx" on "invoices" ("status");
 create index "invoices_due_date_idx" on "invoices" ("due_date", "status");
 
 create index "invoices_next_attempt_idx" on "invoices" ("next_payment_attempt", "status");
+
+create index "invoices_test_clock_idx" on "invoices" ("test_clock_id");
 
 create unique index "invoices_number_idx" on "invoices" ("number");
 
@@ -711,6 +722,7 @@ create table "checkout_sessions" (
   "expires_at" timestamp(6) with time zone not null,
   "completed_at" timestamp(6) with time zone,
   "metadata" jsonb,
+  "test_clock_id" uuid,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null,
   constraint "checkout_session_completed_at_check" check ((("status" = 'COMPLETE') != true) OR (("completed_at" is not null))),
@@ -726,6 +738,8 @@ create index "checkout_session_customer_idx" on "checkout_sessions" ("customer_i
 create index "checkout_session_status_idx" on "checkout_sessions" ("status");
 
 create index "checkout_session_expires_at_idx" on "checkout_sessions" ("expires_at", "status");
+
+create index "checkout_sessions_test_clock_idx" on "checkout_sessions" ("test_clock_id");
 
 create unique index "checkout_session_public_token_idx" on "checkout_sessions" ("public_token") where "public_token" is not null;
 
@@ -777,6 +791,7 @@ create table "payment_intents" (
   "metadata" jsonb,
   "completed_at" timestamp(6) with time zone,
   "canceled_at" timestamp(6) with time zone,
+  "test_clock_id" uuid,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
   constraint "payment_intent_amount_check" check ("amount" > 0),
@@ -797,6 +812,8 @@ create index "payment_intent_invoice_idx" on "payment_intents" ("invoice_id");
 create index "payment_intent_subscription_idx" on "payment_intents" ("subscription_id");
 
 create index "payment_intent_customer_status_idx" on "payment_intents" ("customer_id", "status");
+
+create index "payment_intents_test_clock_idx" on "payment_intents" ("test_clock_id");
 
 create unique index "payment_intent_idempotency_key_idx" on "payment_intents" ("idempotency_key") where "idempotency_key" is not null;
 
@@ -1077,6 +1094,7 @@ create table "refunds" (
   "succeeded_at" timestamp(6) with time zone,
   "failed_at" timestamp(6) with time zone,
   "canceled_at" timestamp(6) with time zone,
+  "test_clock_id" uuid,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null,
   constraint "refunds_amount_check" check ("amount" > 0),
@@ -1095,6 +1113,8 @@ create index "refunds_payment_intent_idx" on "refunds" ("payment_intent_id");
 create index "refunds_customer_idx" on "refunds" ("customer_id", "created_at");
 
 create index "refunds_status_idx" on "refunds" ("status", "created_at");
+
+create index "refunds_test_clock_idx" on "refunds" ("test_clock_id");
 
 create unique index "refunds_idempotency_key_idx" on "refunds" ("idempotency_key") where "idempotency_key" is not null;
 
@@ -1375,6 +1395,29 @@ create index "benefit_files_benefit_idx" on "benefit_files" ("benefit_id");
 
 create unique index "benefit_files_benefit_storage_key_idx" on "benefit_files" ("benefit_id", "storage_key");
 
+create table "test_clocks" (
+  "id" uuid not null primary key,
+  "name" text collate pg_catalog.ucs_basic not null,
+  "frozen_time" timestamp(6) with time zone not null,
+  "status" "test_clock_status" not null default 'READY',
+  "advance_target" timestamp(6) with time zone,
+  "failure" jsonb,
+  "outcome_queue" jsonb not null,
+  "simulated_results" jsonb not null,
+  "deleted_at" timestamp(6) with time zone,
+  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "updated_at" timestamp(6) with time zone not null,
+  constraint "test_clocks_advance_target_check" check ((("status" = 'ADVANCING') != true) OR (("advance_target" is not null))),
+  constraint "test_clocks_failure_check" check ((("status" = 'FAILED') != true) OR (("failure" is not null))),
+  constraint "senly_domain_b958ead1" check ("frozen_time" is null or (isfinite("frozen_time") and "frozen_time" >= '1000-01-01 00:00:00.000000+00' and "frozen_time" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_33ded377" check ("advance_target" is null or (isfinite("advance_target") and "advance_target" >= '1000-01-01 00:00:00.000000+00' and "advance_target" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_7cd360a6" check ("deleted_at" is null or (isfinite("deleted_at") and "deleted_at" >= '1000-01-01 00:00:00.000000+00' and "deleted_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_4ce7a36d" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_d728dae8" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
+alter table "customers" add constraint "customers_test_clock_id_test_clocks_id_fk_0" foreign key ("test_clock_id") references "test_clocks" ("id") on delete restrict;
+
 alter table "agent_authorization_policies" add constraint "agent_auth_policies_agent_identity_id_fk" foreign key ("agent_identity_id") references "agent_identities" ("id") on delete cascade;
 
 alter table "products" add constraint "products_default_price_id_prices_id_fk_0" foreign key ("default_price_id") references "prices" ("id") on delete set null;
@@ -1413,6 +1456,8 @@ alter table "subscriptions" add constraint "subscriptions_payment_method_id_paym
 
 alter table "subscriptions" add constraint "subscriptions_discount_id_discounts_id_fk_2" foreign key ("discount_id") references "discounts" ("id") on delete set null;
 
+alter table "subscriptions" add constraint "subscriptions_test_clock_id_test_clocks_id_fk_0" foreign key ("test_clock_id") references "test_clocks" ("id") on delete restrict;
+
 alter table "subscription_items" add constraint "subscription_items_subscription_id_subscriptions_id_fk_0" foreign key ("subscription_id") references "subscriptions" ("id") on delete cascade;
 
 alter table "subscription_items" add constraint "subscription_items_price_id_prices_id_fk_1" foreign key ("price_id") references "prices" ("id") on delete restrict;
@@ -1433,6 +1478,8 @@ alter table "invoices" add constraint "invoices_subscription_id_subscriptions_id
 
 alter table "invoices" add constraint "invoices_payment_method_id_payment_methods_id_fk_2" foreign key ("payment_method_id") references "payment_methods" ("id") on delete set null;
 
+alter table "invoices" add constraint "invoices_test_clock_id_test_clocks_id_fk_0" foreign key ("test_clock_id") references "test_clocks" ("id") on delete restrict;
+
 alter table "invoice_line_items" add constraint "invoice_line_items_invoice_id_invoices_id_fk_0" foreign key ("invoice_id") references "invoices" ("id") on delete restrict;
 
 alter table "invoice_line_items" add constraint "invoice_line_items_subscription_item_id_fk" foreign key ("subscription_item_id") references "subscription_items" ("id") on delete set null;
@@ -1451,6 +1498,8 @@ alter table "checkout_sessions" add constraint "checkout_sessions_payment_intent
 
 alter table "checkout_sessions" add constraint "checkout_sessions_subscription_id_subscriptions_id_fk_2" foreign key ("subscription_id") references "subscriptions" ("id") on delete set null;
 
+alter table "checkout_sessions" add constraint "checkout_sessions_test_clock_id_test_clocks_id_fk_0" foreign key ("test_clock_id") references "test_clocks" ("id") on delete restrict;
+
 alter table "checkout_session_line_items" add constraint "checkout_session_line_items_session_id_fk" foreign key ("session_id") references "checkout_sessions" ("id") on delete cascade;
 
 alter table "checkout_session_line_items" add constraint "checkout_session_line_items_price_id_prices_id_fk_1" foreign key ("price_id") references "prices" ("id") on delete restrict;
@@ -1464,6 +1513,8 @@ alter table "payment_intents" add constraint "payment_intents_customer_id_custom
 alter table "payment_intents" add constraint "payment_intents_subscription_id_subscriptions_id_fk_1" foreign key ("subscription_id") references "subscriptions" ("id") on delete set null;
 
 alter table "payment_intents" add constraint "payment_intents_invoice_id_invoices_id_fk_2" foreign key ("invoice_id") references "invoices" ("id") on delete set null;
+
+alter table "payment_intents" add constraint "payment_intents_test_clock_id_test_clocks_id_fk_0" foreign key ("test_clock_id") references "test_clocks" ("id") on delete restrict;
 
 alter table "transactions" add constraint "transactions_customer_id_customers_id_fk_0" foreign key ("customer_id") references "customers" ("id") on delete restrict;
 
@@ -1514,6 +1565,8 @@ alter table "refunds" add constraint "refunds_payment_intent_id_payment_intents_
 alter table "refunds" add constraint "refunds_transaction_id_transactions_id_fk_1" foreign key ("transaction_id") references "transactions" ("id") on delete set null;
 
 alter table "refunds" add constraint "refunds_customer_id_customers_id_fk_2" foreign key ("customer_id") references "customers" ("id") on delete restrict;
+
+alter table "refunds" add constraint "refunds_test_clock_id_test_clocks_id_fk_0" foreign key ("test_clock_id") references "test_clocks" ("id") on delete restrict;
 
 alter table "ledger_entries" add constraint "ledger_entries_transaction_id_transactions_id_fk_0" foreign key ("transaction_id") references "transactions" ("id") on delete restrict;
 

@@ -134,6 +134,12 @@ const backToList = (code: DomainErrorCode | null): ReactNode => {
 					Back to meters
 				</Link>
 			);
+		case "unknown_test_clock":
+			return (
+				<Link to="/test-clocks" className={LINK_CLASS}>
+					Back to test clocks
+				</Link>
+			);
 		default:
 			return null;
 	}

@@ -88,6 +88,13 @@ import type {
 	SubscriptionPauseInput,
 	SubscriptionResumeInput,
 	SubscriptionSummary,
+	TestClockAdvanceInput,
+	TestClockCreateInput,
+	TestClockDeleted,
+	TestClockDetail,
+	TestClockList,
+	TestClockListQueryInput,
+	TestClockSummary,
 	TransactionDetail,
 	TransactionList,
 	TransactionListQueryInput,
@@ -306,6 +313,16 @@ export const studioQueryKeys = {
 			clientId: string,
 			query: UsageEventListQueryInput,
 		): unknown[] => ["domain", clientId, "usage-events", query],
+		testClocks: (
+			clientId: string,
+			query: TestClockListQueryInput,
+		): unknown[] => ["domain", clientId, "test-clocks", query],
+		testClock: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"test-clock",
+			id,
+		],
 	},
 };
 
@@ -874,6 +891,123 @@ const useDomainWrite = <TData, TVariables>(
 		onError: (error) => {
 			if (isStale(error)) void refresh();
 		},
+	});
+};
+
+export const useTestClockList = (
+	client: DomainClient,
+	query: TestClockListQueryInput,
+): UseQueryResult<TestClockList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.testClocks(client.id, query),
+		queryFn: ({ signal }) => client.listTestClocks(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+/** False until the app answers, and while it reports test clocks off, so the nav never offers a page that refuses. */
+export const useTestClocksEnabled = (
+	client: DomainClient,
+	/** Off until the connector answers its handshake, so an early failure does not hide the page for the session. */
+	enabled: boolean,
+): boolean => {
+	const query = { limit: 1 };
+	const probe = useQuery({
+		queryKey: studioQueryKeys.domain.testClocks(client.id, query),
+		queryFn: ({ signal }) => client.listTestClocks(query, signal),
+		enabled,
+		staleTime: 60_000,
+		retry: retryTransportOnly,
+	});
+	return probe.data !== undefined && probe.error === null;
+};
+
+const ADVANCE_POLL_MS = 1_000;
+
+/** Polls while the clock advances, then drops the lane root so pages show what the advance billed. */
+export const useTestClock = (
+	client: DomainClient,
+	id: string,
+	/** Off once the page has deleted this clock — see `useDeleteCustomer`. */
+	enabled = true,
+): UseQueryResult<TestClockDetail, Error> => {
+	const queryClient = useQueryClient();
+	const result = useQuery({
+		queryKey: studioQueryKeys.domain.testClock(client.id, id),
+		queryFn: ({ signal }) => client.getTestClock(id, signal),
+		enabled,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+		refetchInterval: (query) =>
+			query.state.data?.clock.status === "ADVANCING" ? ADVANCE_POLL_MS : false,
+	});
+	const status = result.data?.clock.status;
+	const previous = useRef(status);
+	useEffect(() => {
+		const was = previous.current;
+		previous.current = status;
+		if (was === "ADVANCING" && status !== undefined && status !== "ADVANCING") {
+			void queryClient.invalidateQueries({
+				queryKey: studioQueryKeys.domain.all(client.id),
+			});
+		}
+	}, [status, client.id, queryClient]);
+	return result;
+};
+
+export const useCreateTestClock = (
+	client: DomainClient,
+): UseMutationResult<TestClockSummary, Error, TestClockCreateInput> => {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (input: TestClockCreateInput) => client.createTestClock(input),
+		onSuccess: () =>
+			queryClient.invalidateQueries({
+				queryKey: studioQueryKeys.domain.all(client.id),
+			}),
+	});
+};
+
+/**
+ * The page shows a refusal beside the advance control, so it does not toast. A refusal for an
+ * advance already running also refreshes, so the page starts polling the one in flight.
+ */
+export const useAdvanceTestClock = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<TestClockSummary, Error, TestClockAdvanceInput> => {
+	const queryClient = useQueryClient();
+	const refresh = () =>
+		queryClient.invalidateQueries({
+			queryKey: studioQueryKeys.domain.all(client.id),
+		});
+	return useMutation({
+		mutationFn: (input: TestClockAdvanceInput) =>
+			client.advanceTestClock(id, input),
+		meta: { surface: "inline" },
+		onSuccess: refresh,
+		onError: (error) => {
+			if (
+				error instanceof DomainLaneError &&
+				error.code === "test_clock_advancing"
+			) {
+				void refresh();
+			}
+		},
+	});
+};
+
+export const useDeleteTestClock = (
+	client: DomainClient,
+): UseMutationResult<TestClockDeleted, Error, string> => {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (id: string) => client.deleteTestClock(id),
+		onSuccess: () =>
+			queryClient.invalidateQueries({
+				queryKey: studioQueryKeys.domain.all(client.id),
+			}),
 	});
 };
 

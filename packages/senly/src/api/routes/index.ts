@@ -14,6 +14,7 @@ export * from "./prices";
 export * from "./products";
 export * from "./refunds";
 export * from "./subscriptions";
+export * from "./test-clocks";
 export * from "./usage-records";
 export * from "./webhook-deliveries";
 export * from "./webhooks";
