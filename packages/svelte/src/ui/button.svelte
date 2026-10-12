@@ -64,7 +64,7 @@
 	{type}
 	{tabindex}
 	disabled={disabled && !focusableWhenDisabled ? true : undefined}
-	aria-disabled={softDisabled ? "true" : undefined}
+	aria-disabled={focusableWhenDisabled ? (disabled ? "true" : "false") : undefined}
 	data-disabled={disabled ? "" : undefined}
 	data-slot="button"
 	data-variant={variant}

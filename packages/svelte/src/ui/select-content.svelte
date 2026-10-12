@@ -15,11 +15,11 @@
 		children,
 		...rest
 	}: Props = $props();
+	// The CSS reads Base UI's positioner variables; display: block undoes bits-ui's inline flex column.
 </script>
 
-<Select.Portal>
-	<!-- The CSS reads Base UI's positioner variables; display: block undoes bits-ui's inline flex column. -->
-	<Select.Content
+<Select.Portal
+	><Select.Content
 		bind:ref
 		{side}
 		{align}
