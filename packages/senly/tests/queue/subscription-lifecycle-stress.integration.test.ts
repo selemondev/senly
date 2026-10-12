@@ -379,8 +379,11 @@ describe.skipIf(skip !== null)(
 					new Date("2026-03-31T00:00:00.000Z"),
 				],
 			);
+			// The fake clock gives the proration invoice the same created_at as the
+			// signup invoice; date the signup invoice to its period so ordering is not
+			// left to the random invoice number.
 			await kit.pool.query(
-				"update invoices set status = 'PAID', amount_paid = total, amount_due = 0, period_start = $2 where subscription_id = $1",
+				"update invoices set status = 'PAID', amount_paid = total, amount_due = 0, period_start = $2, created_at = $2 where subscription_id = $1",
 				[subscriptionId, new Date("2026-03-01T00:00:00.000Z")],
 			);
 			await kit.internalAdapter.updateSubscription(subscriptionId, {
