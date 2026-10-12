@@ -39,7 +39,7 @@ import {
 	grantBenefitsForPurchase,
 	revokeBenefitsForScope,
 } from "@/core/benefits/grant-service";
-import { runWithClock, nowUnix } from "@/core/context/clock";
+import { nowUnix, realClock, runWithClock } from "@/core/context/clock";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import type { VoidedInvoice } from "@/core/invoices/void-invoice";
 import {
@@ -292,7 +292,7 @@ const recoverSubscriptionPaymentIntentInitiationFailure = async (
 			last_error: {
 				code: "PAYMENT_INITIATION_FAILED",
 				message,
-				timestamp: new Date().toISOString(),
+				timestamp: realClock.now().toISOString(),
 			},
 		},
 	);
@@ -348,12 +348,12 @@ const getLatestPendingSubscriptionInvoice = async (
 	}, matchingCandidates[0] ?? null);
 };
 
-const startSubscriptionProrationAutoCharge = async (
+export const startSubscriptionProrationAutoCharge = async (
 	ctx: SubscriptionRouteContext,
 	subscriptionId: string,
 	purposes: Set<string>,
 ) => {
-	const startedAt = Date.now();
+	const startedAt = realClock.now().getTime();
 	const route = ctx.request?.url
 		? new URL(ctx.request.url).pathname
 		: "/subscriptions/internal";
@@ -722,7 +722,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/subscriptions";
 			const {
 				customer_id,
@@ -1050,7 +1050,7 @@ export const retrieveSubscription = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/subscriptions/:id";
 			const { id } = ctx.params;
 
@@ -1269,7 +1269,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/subscriptions/:id";
 			const { id } = ctx.params;
 			const {
@@ -1776,7 +1776,7 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/subscriptions/:id/cancel";
 			const { id } = ctx.params;
 			const { cancel_at_period_end, prorate } = ctx.body;
@@ -2075,7 +2075,7 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/subscriptions/:id/pause";
 			const { id } = ctx.params;
 			const { resumes_at, pause_behavior } = ctx.body;
@@ -2344,7 +2344,7 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/subscriptions/:id/resume";
 			const { id } = ctx.params;
 			const { proration_behavior } = ctx.body;
@@ -2633,7 +2633,7 @@ export const listSubscriptions = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/subscriptions";
 			const { limit, starting_after, ending_before, customer_id, status } =
 				ctx.query;

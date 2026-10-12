@@ -1895,6 +1895,10 @@ const createTimestampPair = () => {
 	};
 };
 
+/** When an invoice was issued on its own clock. `created_at` is wall time, so a clocked invoice falls back to its period start, and one with no period has no anchor. */
+const invoiceIssuedAt = (invoice: DbInvoice): Date | null =>
+	invoice.test_clock_id === null ? invoice.created_at : invoice.period_start;
+
 const DEFAULT_DUE_DAYS = 7;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const REFUND_PAGE_SIZE = 500;
@@ -2914,6 +2918,11 @@ export const createInternalAdapter = (
 				amount_due: 0,
 				period_start: invoicePeriod.start,
 				period_end: invoicePeriod.end,
+				due_date:
+					subscription.collection_method === CollectionMethod.SEND_INVOICE &&
+					subscription.days_until_due
+						? addDaysToDate(now(), subscription.days_until_due)
+						: null,
 				collection_method:
 					subscription.collection_method ?? "CHARGE_AUTOMATICALLY",
 				auto_advance: true,
@@ -2921,6 +2930,7 @@ export const createInternalAdapter = (
 					`${customer.first_name} ${customer.last_name ?? ""}`.trim(),
 				customer_email: customer.email,
 				customer_phone: customer.phone_number,
+				metadata: {},
 				...invoiceTimestamps,
 			});
 
@@ -3097,6 +3107,7 @@ export const createInternalAdapter = (
 					tax_amount: pricing.lines[index]?.tax_amount ?? 0,
 					period_start: line.period_start,
 					period_end: line.period_end,
+					metadata: {},
 				});
 			}
 
@@ -5113,7 +5124,10 @@ export const createInternalAdapter = (
 						);
 					}
 
-					if (paymentMethod.customer_id !== subscription.customer_id) {
+					if (
+						stripPrefix(paymentMethod.customer_id ?? "") !==
+						stripPrefix(subscription.customer_id)
+					) {
 						throw new Error(
 							`Payment method ${effectivePaymentMethodId} does not belong to customer ${subscription.customer_id}`,
 						);
@@ -5280,7 +5294,7 @@ export const createInternalAdapter = (
 						await create("invoice_line_items", {
 							invoice_id: invoice.id,
 							subscription_item_id: items.find(
-								(i) => i.price_id === item.price_id,
+								(i) => i.price_id === stripPrefix(item.price_id),
 							)?.id,
 							price_id: item.price_id,
 							discount_id: resolvedDiscount?.lines[index]?.discountable
@@ -6651,6 +6665,7 @@ export const createInternalAdapter = (
 				const result = await create("subscription_items", {
 					...item,
 					meter_id: price.meter_id,
+					metadata: item.metadata ?? {},
 					...itemTimestamps,
 				});
 				await prorateItemChange(
@@ -6991,11 +7006,14 @@ export const createInternalAdapter = (
 					{ field: "id", value: invoiceId },
 				]);
 				if (!existing) throw new Error(`Invoice ${invoiceId} not found`);
-				// Anchored to created_at like createInvoice, so due_date minus created_at reads back as the days.
+				// Anchored to the issue time like createInvoice, so due_date minus the issue time reads back as the days.
 				const collectionMethod =
 					data.collection_method ?? existing.collection_method;
 				if (collectionMethod === CollectionMethod.SEND_INVOICE) {
-					dueDate = addDaysToDate(existing.created_at, days_until_due);
+					dueDate = addDaysToDate(
+						invoiceIssuedAt(existing) ?? now(),
+						days_until_due,
+					);
 				}
 			}
 			const result = await update(
@@ -7147,11 +7165,9 @@ export const createInternalAdapter = (
 				if (!existingDueDate) {
 					dueDate = addDaysToDate(finalizedAt, DEFAULT_DUE_DAYS);
 				} else if (existingDueDate.getTime() <= finalizedAt.getTime()) {
-					const createdAt = invoice.created_at
-						? new Date(invoice.created_at)
-						: null;
-					const intervalMs = createdAt
-						? Math.max(existingDueDate.getTime() - createdAt.getTime(), 0)
+					const issuedAt = invoiceIssuedAt(invoice);
+					const intervalMs = issuedAt
+						? Math.max(existingDueDate.getTime() - issuedAt.getTime(), 0)
 						: 0;
 					dueDate = new Date(
 						finalizedAt.getTime() +
@@ -10780,25 +10796,44 @@ export const createInternalAdapter = (
 			return results[providerTransactionId]?.outcome ?? null;
 		},
 
-		findNextTestClockEvent: async (testClockId, notAfter) => {
+		findNextTestClockEvent: async (testClockId, notAfter, skip = []) => {
 			const onClock: Where = { field: "test_clock_id", value: testClockId };
-			const firstDue = (
+			const isSkipped = (
+				type: TestClockDueEvent["type"],
+				id: string,
+				at: Date | null,
+			) =>
+				at !== null &&
+				skip.some(
+					(entry) =>
+						entry.type === type &&
+						stripPrefix(entry.id) === id &&
+						entry.at.getTime() === at.getTime(),
+				);
+			// Each skipped row of a type can shadow one due row, so fetch that many more.
+			const limitFor = (type: TestClockDueEvent["type"]) =>
+				1 + skip.filter((entry) => entry.type === type).length;
+			const firstDue = async (
+				type: "renewal" | "trial_end" | "resume" | "checkout_expiry",
 				model: "subscriptions" | "checkout_sessions",
 				status: string,
 				field: "current_period_end" | "trial_end" | "resumes_at" | "expires_at",
 			) =>
-				findMany(
-					model,
-					[
-						onClock,
-						{ field: "status", value: status },
-						{ field, value: notAfter, operator: "lte" },
-					],
-					{ sortBy: { field, direction: "asc" }, limit: 1 },
-				).then((rows) => rows[0]);
+				(
+					await findMany(
+						model,
+						[
+							onClock,
+							{ field: "status", value: status },
+							{ field, value: notAfter, operator: "lte" },
+						],
+						{ sortBy: { field, direction: "asc" }, limit: limitFor(type) },
+					)
+				).find((row) => !isSkipped(type, row.id, row[field]));
 			const candidates: TestClockDueEvent[] = [];
 
 			const renewal = await firstDue(
+				"renewal",
 				"subscriptions",
 				SubscriptionStatus.ACTIVE,
 				"current_period_end",
@@ -10815,6 +10850,7 @@ export const createInternalAdapter = (
 				});
 			}
 			const trial = await firstDue(
+				"trial_end",
 				"subscriptions",
 				SubscriptionStatus.TRIALING,
 				"trial_end",
@@ -10827,6 +10863,7 @@ export const createInternalAdapter = (
 				});
 			}
 			const resume = await firstDue(
+				"resume",
 				"subscriptions",
 				SubscriptionStatus.PAUSED,
 				"resumes_at",
@@ -10844,26 +10881,34 @@ export const createInternalAdapter = (
 				{ field: "status", value: SubscriptionStatus.PAST_DUE },
 			]);
 			if (pastDue.length) {
-				const [retry] = await findMany(
-					"invoices",
-					[
+				const retry = (
+					await findMany(
+						"invoices",
+						[
+							{
+								field: "subscription_id",
+								value: pastDue.map((subscription) => subscription.id),
+								operator: "in",
+							},
+							{ field: "status", value: InvoiceStatus.OPEN },
+							{
+								field: "collection_method",
+								value: CollectionMethod.CHARGE_AUTOMATICALLY,
+							},
+							{ field: "amount_due", value: 0, operator: "gt" },
+							{
+								field: "next_payment_attempt",
+								value: notAfter,
+								operator: "lte",
+							},
+						],
 						{
-							field: "subscription_id",
-							value: pastDue.map((subscription) => subscription.id),
-							operator: "in",
+							sortBy: { field: "next_payment_attempt", direction: "asc" },
+							limit: limitFor("dunning"),
 						},
-						{ field: "status", value: InvoiceStatus.OPEN },
-						{
-							field: "collection_method",
-							value: CollectionMethod.CHARGE_AUTOMATICALLY,
-						},
-						{ field: "amount_due", value: 0, operator: "gt" },
-						{ field: "next_payment_attempt", value: notAfter, operator: "lte" },
-					],
-					{
-						sortBy: { field: "next_payment_attempt", direction: "asc" },
-						limit: 1,
-					},
+					)
+				).find(
+					(row) => !isSkipped("dunning", row.id, row.next_payment_attempt),
 				);
 				if (retry) {
 					candidates.push({
@@ -10884,18 +10929,20 @@ export const createInternalAdapter = (
 				]),
 			);
 			const finalize = earliestDue(
-				drafts.map((row) => {
-					const times = [row.next_payment_attempt, row.period_end].filter(
-						(time): time is Date => time !== null,
-					);
-					return {
-						row,
-						id: row.id,
-						at: times.length
-							? new Date(Math.min(...times.map((time) => time.getTime())))
-							: null,
-					};
-				}),
+				drafts
+					.map((row) => {
+						const times = [row.next_payment_attempt, row.period_end].filter(
+							(time): time is Date => time !== null,
+						);
+						return {
+							row,
+							id: row.id,
+							at: times.length
+								? new Date(Math.min(...times.map((time) => time.getTime())))
+								: null,
+						};
+					})
+					.filter(({ id, at }) => !isSkipped("invoice_finalize", id, at)),
 				notAfter,
 			);
 			if (finalize) {
@@ -10915,15 +10962,17 @@ export const createInternalAdapter = (
 				]),
 			);
 			const reminder = earliestDue(
-				sendInvoices.map((row) => ({
-					row,
-					id: row.id,
-					at: !row.due_date
-						? null
-						: row.attempt_count > 0 && row.next_payment_attempt
-							? row.next_payment_attempt
-							: addDaysToDate(row.due_date, -DUNNING_SCAN_LEAD_DAYS),
-				})),
+				sendInvoices
+					.map((row) => ({
+						row,
+						id: row.id,
+						at: !row.due_date
+							? null
+							: row.attempt_count > 0 && row.next_payment_attempt
+								? row.next_payment_attempt
+								: addDaysToDate(row.due_date, -DUNNING_SCAN_LEAD_DAYS),
+					}))
+					.filter(({ id, at }) => !isSkipped("invoice_reminder", id, at)),
 				notAfter,
 			);
 			if (reminder) {
@@ -10935,6 +10984,7 @@ export const createInternalAdapter = (
 			}
 
 			const checkout = await firstDue(
+				"checkout_expiry",
 				"checkout_sessions",
 				CheckoutSessionStatus.OPEN,
 				"expires_at",
@@ -10975,11 +11025,13 @@ export const createInternalAdapter = (
 					{ field: "provider_transaction_id", value: pushed, operator: "in" },
 				]);
 				const statusCheck = earliestDue(
-					intents.map((row) => ({
-						row,
-						id: row.id,
-						at: checkAt(row.provider_transaction_id),
-					})),
+					intents
+						.map((row) => ({
+							row,
+							id: row.id,
+							at: checkAt(row.provider_transaction_id),
+						}))
+						.filter(({ id, at }) => !isSkipped("payment_status_check", id, at)),
 					notAfter,
 				);
 				if (statusCheck) {
