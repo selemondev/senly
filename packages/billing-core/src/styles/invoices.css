@@ -559,7 +559,8 @@
 		padding-inline: 1.25rem;
 	}
 
-	:where(.senly-invoice__footer > *) {
+	/* One class of specificity so flex-shrink beats @senly/ui/button whatever order the stylesheets load in. */
+	:where(.senly-invoice) .senly-invoice__footer > * {
 		flex: 1 1 auto;
 	}
 }
