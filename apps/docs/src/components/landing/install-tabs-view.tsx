@@ -17,6 +17,7 @@ import {
 } from "@/components/landing/kit/client";
 import type { CommandToken } from "@/components/landing/kit/highlight";
 import type { PackageManager } from "@/components/landing/kit/install-command";
+import { nextTabIndex } from "@/components/landing/kit/tabs";
 import { useSwap } from "@/components/landing/kit/use-swap";
 
 type CopyState = "idle" | "copied" | "failed";
@@ -142,21 +143,7 @@ export function InstallTabsView({
 	}
 
 	function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-		const last = PACKAGE_MANAGERS.length - 1;
-		const next =
-			event.key === "ArrowRight"
-				? current === last
-					? 0
-					: current + 1
-				: event.key === "ArrowLeft"
-					? current === 0
-						? last
-						: current - 1
-					: event.key === "Home"
-						? 0
-						: event.key === "End"
-							? last
-							: null;
+		const next = nextTabIndex(event.key, current, PACKAGE_MANAGERS.length);
 		if (next === null) return;
 		event.preventDefault();
 		select(next);

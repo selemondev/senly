@@ -10,6 +10,7 @@ import {
 
 import { cn } from "./cn";
 import { FrameDots } from "./frame";
+import { nextTabIndex } from "./tabs";
 import { useSwap } from "./use-swap";
 
 export interface HighlightedFile {
@@ -148,21 +149,7 @@ export function CodeWindowView({
 	}, [files]);
 
 	function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-		const last = files.length - 1;
-		const next =
-			event.key === "ArrowRight"
-				? tab === last
-					? 0
-					: tab + 1
-				: event.key === "ArrowLeft"
-					? tab === 0
-						? last
-						: tab - 1
-					: event.key === "Home"
-						? 0
-						: event.key === "End"
-							? last
-							: null;
+		const next = nextTabIndex(event.key, tab, files.length);
 		if (next === null) return;
 		event.preventDefault();
 		setTab(next);
