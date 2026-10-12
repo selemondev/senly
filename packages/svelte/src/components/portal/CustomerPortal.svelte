@@ -371,13 +371,13 @@
 											{invoice.number}
 										</span>
 									{/if}
-									<span class="senly-customer-portal__invoice-dates">
-										<span>{invoice.date}</span>
-										{#if invoice.dueDate}
-											<span aria-hidden="true">{" · "}</span>
-											<span>{labels.invoiceDue} {invoice.dueDate}</span>
-										{/if}
-									</span>
+									<!-- Inline so Svelte keeps no whitespace between the spans; React renders none. -->
+									<span class="senly-customer-portal__invoice-dates"
+										><span>{invoice.date}</span
+										>{#if invoice.dueDate}<span aria-hidden="true">{" · "}</span><span
+												>{labels.invoiceDue} {invoice.dueDate}</span
+											>{/if}</span
+									>
 								</td>
 								<td>
 									{@render statusPill(status.tone, status.label)}

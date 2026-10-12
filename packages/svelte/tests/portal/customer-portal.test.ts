@@ -85,6 +85,15 @@ describe("CustomerPortal parity", () => {
 	it("matches React when the requested section is unavailable", async () => {
 		await expectParity({ customer, section: "usage" });
 	});
+
+	// The tree comparison drops whitespace-only text, which hid extra gaps around the "·" separator.
+	it("renders invoice dates without whitespace between the spans", async () => {
+		const root = await renderSvelte(CustomerPortal, { customer, invoices, section: "invoices" });
+		const dates = [...root.querySelectorAll(".senly-customer-portal__invoice-dates")];
+		expect(dates.map((node) => node.textContent)).toContain("Feb 1 · Due Feb 15");
+		for (const node of dates)
+			expect([...node.childNodes].some((child) => child.nodeType === Node.TEXT_NODE)).toBe(false);
+	});
 });
 
 describe("CustomerPortal behaviour", () => {

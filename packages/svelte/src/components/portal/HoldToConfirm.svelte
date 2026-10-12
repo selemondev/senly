@@ -116,10 +116,10 @@
 	style:--senly-hold-undo-ms={`${undoMs}ms`}
 >
 	{#if holdState === "pending"}
-		<button bind:this={undoButton} type="button" class="senly-hold__undo" onclick={undo}>
-			<span><RenderNode node={undoLabel} /></span>
-			<span class="senly-hold__timer" aria-hidden="true"></span>
-		</button>
+		<button bind:this={undoButton} type="button" class="senly-hold__undo" onclick={undo}
+			><span><RenderNode node={undoLabel} /></span><span class="senly-hold__timer" aria-hidden="true"
+			></span></button
+		>
 	{:else}
 		<button
 			bind:this={holdButton}
@@ -135,14 +135,12 @@
 			{onkeyup}
 			onblur={stop}
 			oncontextmenu={(event) => event.preventDefault()}
-		>
-			<span class="senly-hold__label"
+			><span class="senly-hold__label"
 				><RenderNode node={holdState === "holding" ? held : label} /></span
-			>
-			<span class="senly-hold__fill" aria-hidden="true">
-				<span class="senly-hold__label"><RenderNode node={held} /></span>
-			</span>
-		</button>
+			><span class="senly-hold__fill" aria-hidden="true"
+				><span class="senly-hold__label"><RenderNode node={held} /></span></span
+			></button
+		>
 	{/if}
 	<span id={hintId} class="senly-hold__sr-only">{hint}</span>
 	<span class="senly-hold__sr-only" aria-live="polite"
