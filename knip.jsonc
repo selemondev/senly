@@ -28,18 +28,11 @@
 		},
 		"packages/svelte": {
 			// Only src/styles.css imports these, and knip does not read CSS.
-			"ignoreDependencies": [
-				"@fontsource-variable/inter",
-				"@senly/billing-core",
-				"@senly/ui",
-			],
+			"ignoreDependencies": ["@fontsource-variable/inter", "@senly/ui"],
 		},
 		"packages/vue": {
-			// Only src/styles.css imports these, and knip does not read CSS.
-			"ignoreDependencies": [
-				"@fontsource-variable/inter",
-				"@senly/billing-core",
-			],
+			// Only src/styles.css imports the font, and knip does not read CSS.
+			"ignoreDependencies": ["@fontsource-variable/inter"],
 		},
 	},
 	// This is `lint:dependencies`: check dependency manifests and import
