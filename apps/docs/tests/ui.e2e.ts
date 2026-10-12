@@ -42,3 +42,33 @@ test("the Product menu links UI to its page", async ({
 		.tap();
 	await expect(browser).toHaveURL("/ui");
 });
+
+test("the framework tabs switch the install command and code, and survive a reload", async ({
+	app,
+	screen,
+	browser,
+}) => {
+	await app.open("/ui");
+	const tabs = screen.getByRole("tablist", "Framework");
+	await tabs.getByRole("tab", "Vue", { exact: true }).tap();
+	await expect(tabs.getByRole("tab", "Vue", { exact: true })).toHaveAttribute(
+		"aria-selected",
+		"true",
+	);
+	await expect(
+		screen.getByRole("button", "Copy command: npm install @senly/vue"),
+	).toBeVisible();
+	await expect(
+		screen.getByRole("region", "Vue checkout example"),
+	).toContainText("Checkout.vue");
+
+	await browser.reload();
+	await expect(
+		screen
+			.getByRole("tablist", "Framework")
+			.getByRole("tab", "Vue", { exact: true }),
+	).toHaveAttribute("aria-selected", "true");
+	await expect(
+		screen.getByRole("button", "Copy command: npm install @senly/vue"),
+	).toBeVisible();
+});
