@@ -13,9 +13,11 @@ import * as z from "zod";
 import { verifyBenefitPortalToken } from "@/core/benefits/benefit-portal-token";
 import { emitBenefitFulfillmentEvent } from "@/core/benefits/fulfillment-events";
 import { signOAuthState, verifyOAuthState } from "@/core/benefits/oauth-state";
+import { realClock } from "@/core/context/clock";
 import { createSenlyEndpoint } from "@/core/init";
 import type { SenlyPluginContext } from "@/core/plugins";
 import { defineSenlyJob, defineSenlyPlugin } from "@/core/plugins";
+import { benefitDeliveryJobId } from "@/core/plugins/job-ids";
 import { openSecret, sealSecret } from "@/core/security/secret-box";
 
 import { createDiscordClient } from "./client";
@@ -74,7 +76,7 @@ export const discord = (options: DiscordPluginOptions) => {
 					customerId,
 				} satisfies DiscordJobPayload,
 				{
-					jobId: `discord-deliver:${grant.id}`,
+					jobId: benefitDeliveryJobId("discord", grant.id),
 					attempts: 5,
 					backoff: { type: "exponential", delay: 5_000 },
 				},
@@ -107,7 +109,7 @@ export const discord = (options: DiscordPluginOptions) => {
 						{
 							portalToken: query.token,
 							provider: PROVIDER,
-							nowSeconds: Math.floor(Date.now() / 1000),
+							nowSeconds: Math.floor(realClock.now().getTime() / 1000),
 						},
 						secret,
 					);
@@ -139,7 +141,7 @@ export const discord = (options: DiscordPluginOptions) => {
 				},
 				async ({ query }) => {
 					const secret = ctx.options.secret ?? "";
-					const nowSeconds = Math.floor(Date.now() / 1000);
+					const nowSeconds = Math.floor(realClock.now().getTime() / 1000);
 
 					const state = verifyOAuthState(query.state, secret, nowSeconds);
 					if (!state || state.provider !== PROVIDER) {
@@ -180,7 +182,7 @@ export const discord = (options: DiscordPluginOptions) => {
 							refresh_token: sealedRefresh,
 							scopes: tokens.scope ?? SCOPES,
 							expires_at: tokens.expires_in
-								? new Date(Date.now() + tokens.expires_in * 1000)
+								? new Date(realClock.now().getTime() + tokens.expires_in * 1000)
 								: null,
 						});
 
@@ -226,7 +228,7 @@ export const discord = (options: DiscordPluginOptions) => {
 						customerId: event.customerId,
 					} satisfies DiscordJobPayload,
 					{
-						jobId: `discord-deliver:${event.benefitGrantId}`,
+						jobId: benefitDeliveryJobId("discord", event.benefitGrantId),
 						attempts: 5,
 						backoff: { type: "exponential", delay: 5_000 },
 					},

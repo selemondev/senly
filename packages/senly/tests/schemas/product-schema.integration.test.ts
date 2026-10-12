@@ -37,10 +37,10 @@ const skipMysqlLive = mysqlUnavailableReason();
 const compileProductSchema = (): SchemaIR =>
 	compileSenlySchemaAtVersion(PRODUCT_VERSION);
 
-describe(`real product schema — ${PRODUCT_VERSION} (49 tables)`, () => {
-	it("resolves all 49 tables and compiles with zero error issues", () => {
+describe(`real product schema — ${PRODUCT_VERSION} (50 tables)`, () => {
+	it("resolves all 50 tables and compiles with zero error issues", () => {
 		const resolved = resolveSenlyTablesAtVersion(PRODUCT_VERSION);
-		assert.equal(Object.keys(resolved.tables).length, 49);
+		assert.equal(Object.keys(resolved.tables).length, 50);
 
 		const ir = compileProductSchema();
 		const errors = ir.issues.filter((issue) => issue.level === "error");
@@ -77,7 +77,7 @@ describe(`real product schema — ${PRODUCT_VERSION} (49 tables)`, () => {
 
 		// Contended runs measured 7.2s against the 5s default. The bound matches the
 		// container-boot hook; a broken DDL still fails the table-set assertion.
-		it("applies the product DDL + trigger layer and reports exactly the 49 tables", async () => {
+		it("applies the product DDL + trigger layer and reports exactly the 50 tables", async () => {
 			const schema = compileProductSchema();
 			await kit.pool.query("drop schema public cascade; create schema public");
 			const ddl = generateSQL({ dialect: "postgres", schema }).sql.join("\n");
@@ -115,7 +115,7 @@ describe(`real product schema — ${PRODUCT_VERSION} (49 tables)`, () => {
 			await kit?.teardown();
 		}, 30_000);
 
-		it("applies the product DDL + trigger layer and reports exactly the 49 tables", async () => {
+		it("applies the product DDL + trigger layer and reports exactly the 50 tables", async () => {
 			kit = await createMySQLHarness();
 			const schema = compileProductSchema();
 			const ddl = generateSQL({ dialect: "mysql", schema }).sql;

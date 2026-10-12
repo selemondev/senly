@@ -69,7 +69,6 @@ describe("versioned endpoint validation", () => {
 		expect(received).toEqual({
 			...meterEventBody,
 			properties: {},
-			timestamp: expect.any(Date),
 		});
 	});
 

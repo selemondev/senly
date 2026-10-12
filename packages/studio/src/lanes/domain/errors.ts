@@ -36,6 +36,10 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	checkout_create_in_progress: 409,
 	// A payment has not settled yet, and its result can move the status on.
 	payment_in_progress: 409,
+	unknown_test_clock: 404,
+	test_clock_advancing: 409,
+	// Matches the API's own 404 for a turned-off feature.
+	test_clocks_disabled: 404,
 	// The instance can't be read or written through this connector, so no request change can fix it.
 	domain_unavailable: 501,
 	invalid_query: 400,
@@ -279,3 +283,46 @@ export const toMeterDomainError = (
 	cause: unknown,
 	fallback: "domain_unavailable" | "write_failed" = "write_failed",
 ): StudioDomainError => recodeBySdkCode(cause, METER_ERROR_CODES, fallback);
+
+/** Backwards and outcome refusals stay `invalid_input` with the API's sentence. */
+export const TEST_CLOCK_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> =
+	{
+		TEST_CLOCK_NOT_FOUND: "unknown_test_clock",
+		TEST_CLOCK_ADVANCING: "test_clock_advancing",
+		TEST_CLOCKS_DISABLED: "test_clocks_disabled",
+	};
+
+// The error body carries only `{ code, message }`, so the limit the API puts in `context` rides in the sentence.
+const latestAllowedTo = (cause: unknown): number | null => {
+	let current: unknown = cause;
+	for (let depth = 0; depth < 4; depth += 1) {
+		if (current === null || typeof current !== "object") return null;
+		if (
+			"errorCode" in current &&
+			current.errorCode === "TEST_CLOCK_ADVANCE_TOO_FAR" &&
+			"context" in current &&
+			typeof current.context === "object" &&
+			current.context !== null &&
+			"latest_allowed_to" in current.context &&
+			typeof current.context.latest_allowed_to === "number"
+		) {
+			return current.context.latest_allowed_to;
+		}
+		current = "cause" in current ? current.cause : null;
+	}
+	return null;
+};
+
+export const toTestClockDomainError = (
+	cause: unknown,
+	fallback: "domain_unavailable" | "write_failed" = "write_failed",
+): StudioDomainError => {
+	const translated = recodeBySdkCode(cause, TEST_CLOCK_ERROR_CODES, fallback);
+	const latest = latestAllowedTo(cause);
+	return latest === null
+		? translated
+		: new StudioDomainError(
+				translated.code,
+				`${translated.message} The latest allowed time is ${new Date(latest * 1000).toISOString()}.`,
+			);
+};

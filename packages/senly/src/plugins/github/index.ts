@@ -13,9 +13,11 @@ import * as z from "zod";
 import { verifyBenefitPortalToken } from "@/core/benefits/benefit-portal-token";
 import { emitBenefitFulfillmentEvent } from "@/core/benefits/fulfillment-events";
 import { signOAuthState, verifyOAuthState } from "@/core/benefits/oauth-state";
+import { realClock } from "@/core/context/clock";
 import { createSenlyEndpoint } from "@/core/init";
 import type { SenlyPluginContext } from "@/core/plugins";
 import { defineSenlyJob, defineSenlyPlugin } from "@/core/plugins";
+import { benefitDeliveryJobId } from "@/core/plugins/job-ids";
 import { sealSecret } from "@/core/security/secret-box";
 
 import { createGithubClient } from "./client";
@@ -74,7 +76,7 @@ export const github = (options: GithubPluginOptions) => {
 					customerId,
 				} satisfies GithubJobPayload,
 				{
-					jobId: `github-deliver:${grant.id}`,
+					jobId: benefitDeliveryJobId("github", grant.id),
 					attempts: 5,
 					backoff: { type: "exponential", delay: 5_000 },
 				},
@@ -107,7 +109,7 @@ export const github = (options: GithubPluginOptions) => {
 						{
 							portalToken: query.token,
 							provider: PROVIDER,
-							nowSeconds: Math.floor(Date.now() / 1000),
+							nowSeconds: Math.floor(realClock.now().getTime() / 1000),
 						},
 						secret,
 					);
@@ -138,7 +140,7 @@ export const github = (options: GithubPluginOptions) => {
 				},
 				async ({ query }) => {
 					const secret = ctx.options.secret ?? "";
-					const nowSeconds = Math.floor(Date.now() / 1000);
+					const nowSeconds = Math.floor(realClock.now().getTime() / 1000);
 
 					const state = verifyOAuthState(query.state, secret, nowSeconds);
 					if (!state || state.provider !== PROVIDER) {
@@ -220,7 +222,7 @@ export const github = (options: GithubPluginOptions) => {
 						customerId: event.customerId,
 					} satisfies GithubJobPayload,
 					{
-						jobId: `github-deliver:${event.benefitGrantId}`,
+						jobId: benefitDeliveryJobId("github", event.benefitGrantId),
 						attempts: 5,
 						backoff: { type: "exponential", delay: 5_000 },
 					},

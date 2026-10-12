@@ -1,4 +1,11 @@
-import { SenlyError } from "@senly/errors";
+import { setTimeout as sleep } from "node:timers/promises";
+
+import {
+	SenlyError,
+	TestClockAdvanceFailedError,
+	TestClockNotFoundError,
+	TestClocksNotAllowedInProductionError,
+} from "@senly/errors";
 import { SENLY_BASE_ERROR_CODES } from "@senly/errors/base-error-codes";
 import { buildSchema } from "@senly/schema/engine";
 import { env, isProductionEnv } from "@senly/std-env";
@@ -13,9 +20,13 @@ import { pluginSchemasToSchemaPlugins } from "../plugins/schema-bridge";
 import type { SenlyWrappedEndpoint } from "../plugins/types";
 import { createRateLimiters } from "../redis/rate-limit";
 import { createServiceAppLogger } from "../runtime/logging";
-import type { PaymentContext } from "../types/context";
+import type { PaymentContext, TestClockResponse } from "../types/context";
 import type { SenlyOptions } from "../types/init";
-import type { Payment, SenlyCallOptions } from "../types/payment";
+import type {
+	Payment,
+	SenlyCallOptions,
+	TestClockAdvanceAndWait,
+} from "../types/payment";
 import { getBaseURL, getOrigin } from "../utils/url";
 import { formatEnvironmentIssues, validateEnvironment } from "./environment";
 import { assessPerimeterExposure } from "./perimeter";
@@ -159,6 +170,53 @@ const createPluginNamespaceProxy = <Options extends SenlyOptions>(
 		},
 	}) as SenlyWrappedEndpoint;
 };
+const ADVANCE_POLL_INTERVAL_MS = 100;
+const ADVANCE_DEFAULT_TIMEOUT_MS = 120_000;
+
+const advanceFailedError = (clock: TestClockResponse) => {
+	const context = clock.failure?.context ?? {};
+	// SAFETY: the advance job stores TestClockAdvanceFailedError's own context as `failure.context`.
+	const stored = context as {
+		failed_at?: number;
+		event?: { type: string; id: string };
+		cause?: { code: string; message: string };
+	};
+	return new TestClockAdvanceFailedError({
+		testClockId: clock.id,
+		failedAt: stored.failed_at ?? clock.frozen_time,
+		event: stored.event ?? { type: "unknown", id: "" },
+		cause: stored.cause ?? {
+			code: clock.failure?.code ?? "UNKNOWN",
+			message: clock.failure?.message ?? "",
+		},
+	});
+};
+
+const createAdvanceAndWait =
+	<Options extends SenlyOptions>(
+		senlyContext: Promise<PaymentContext<Options>>,
+		advance: WrappedEndpoint,
+	): TestClockAdvanceAndWait =>
+	async (id, { to, timeoutMs = ADVANCE_DEFAULT_TIMEOUT_MS }) => {
+		await advance({ id, to });
+		const ctx = await senlyContext;
+		const deadline = performance.now() + timeoutMs;
+		for (;;) {
+			const clock = await runWithAdapter(ctx.adapter, () =>
+				ctx.internalAdapter.findTestClockById(id),
+			);
+			if (!clock) throw new TestClockNotFoundError(id);
+			if (clock.status === "READY") return clock;
+			if (clock.status === "FAILED") throw advanceFailedError(clock);
+			if (performance.now() >= deadline) {
+				throw new SenlyError(
+					`Test clock ${id} was still advancing after ${timeoutMs} ms. Check that the worker is running, or pass a larger timeoutMs.`,
+				);
+			}
+			await sleep(ADVANCE_POLL_INTERVAL_MS);
+		}
+	};
+
 // `senly generate --instance` only reads `options`, so that subprocess must not connect to Redis or start workers.
 const isSchemaIntrospectionRun = (): boolean =>
 	process.env.SENLY_INTROSPECT === "1";
@@ -167,6 +225,11 @@ export const initSenly = <Options extends SenlyOptions>(
 	options: Options,
 	initFn: (options: Options) => Promise<PaymentContext<Options>>,
 ): Payment<Options> => {
+	// Checked before init so a production process never connects anything with test clocks on.
+	if (options.testClocks && isProductionEnv()) {
+		throw new TestClocksNotAllowedInProductionError("production");
+	}
+
 	const logger = createServiceAppLogger(options);
 	// Under introspection nothing may boot, so the context promise never settles.
 	const senlyContext = isSchemaIntrospectionRun()
@@ -235,6 +298,15 @@ export const initSenly = <Options extends SenlyOptions>(
 	const rateLimiters = createRateLimiters(options);
 	const { api } = getEndpoints<Options>(senlyContext, rateLimiters);
 	const wrappedApi = wrapEndpoints(api);
+	// SAFETY: `createEndpointTree` always registers the `testClocks` namespace with an `advance` route.
+	const testClocksApi = wrappedApi.testClocks as WrappedEndpointTree;
+	const testClocks = {
+		...testClocksApi,
+		advanceAndWait: createAdvanceAndWait(
+			senlyContext,
+			testClocksApi.advance as WrappedEndpoint,
+		),
+	};
 	const pluginNamespaces = Object.fromEntries(
 		(options.plugins ?? [])
 			.filter((plugin) => typeof plugin.endpoints === "function")
@@ -284,6 +356,7 @@ export const initSenly = <Options extends SenlyOptions>(
 		$api: api,
 		logger,
 		...wrappedApi,
+		testClocks,
 		...pluginNamespaces,
 	} as unknown as Payment<Options>;
 };

@@ -25,6 +25,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { realClock } from "@/core/context/clock";
 import type {
 	DiscountCreateRequest,
 	DiscountUpdateRequest,
@@ -484,7 +485,7 @@ export const createDiscount = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const {
 				code,
 				name,
@@ -848,7 +849,7 @@ export const retrieveDiscount = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 
 			try {
@@ -1096,7 +1097,7 @@ export const updateDiscount = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 			const { name, description, active, metadata } = ctx.body;
 
@@ -1290,7 +1291,7 @@ export const deleteDiscount = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 
 			try {
@@ -1599,7 +1600,7 @@ export const listDiscounts = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const { limit, starting_after, ending_before, code, active } = ctx.query;
 
 			try {

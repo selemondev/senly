@@ -11,6 +11,7 @@ import { BadgePercentIcon } from "../icons/badge-percent";
 import { BookTextIcon } from "../icons/book-text";
 import { BoxIcon } from "../icons/box";
 import { CartIcon } from "../icons/cart";
+import { ClockIcon } from "../icons/clock";
 import { CreditCardIcon } from "../icons/credit-card";
 import { DollarSignIcon } from "../icons/dollar-sign";
 import { FileTextIcon } from "../icons/file-text";
@@ -175,6 +176,14 @@ export const NAV_GROUPS: NavGroup[] = [
 		label: "System",
 		items: [
 			{ id: "logs", label: "Logs", icon: HistoryIcon, to: "/logs", goKey: "L" },
+			// Hidden by the shell while the app reports test clocks off.
+			{
+				id: "test-clocks",
+				label: "Test clocks",
+				icon: ClockIcon,
+				to: "/test-clocks",
+				goKey: "K",
+			},
 			{ id: "jobs", label: "Jobs", icon: TimerIcon, phase: 6 },
 		],
 	},

@@ -102,7 +102,7 @@ export const callApp = async (
 	app: DevApp,
 	path: string,
 	init: {
-		method?: "GET" | "POST";
+		method?: "GET" | "POST" | "DELETE";
 		body?: object;
 		headers?: Record<string, string>;
 		signal?: AbortSignal;

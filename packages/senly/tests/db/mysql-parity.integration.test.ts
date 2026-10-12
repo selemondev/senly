@@ -326,6 +326,49 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 	);
 
 	it.each(DIALECTS)(
+		"%s: two racing advances move a test clock READY → ADVANCING once",
+		async (dialect) => {
+			const { internal } = backends[dialect];
+			const clock = await internal.createTestClock({
+				name: "race",
+				frozen_time: new Date("2030-01-01Z"),
+			});
+			const results = await Promise.all(
+				[0, 1].map(() =>
+					internal.transitionTestClock(clock.id, ["READY", "FAILED"], {
+						status: "ADVANCING",
+						advance_target: new Date("2030-02-01Z"),
+					}),
+				),
+			);
+			expect(results.filter(Boolean)).toHaveLength(1);
+		},
+	);
+
+	it.each(DIALECTS)(
+		"%s: each queued test clock outcome goes to exactly one caller",
+		async (dialect) => {
+			const { internal } = backends[dialect];
+			const clock = await internal.createTestClock({
+				name: "queue",
+				frozen_time: new Date("2030-01-01Z"),
+			});
+			await internal.pushTestClockOutcomes(clock.id, [
+				{ kind: "payment", outcome: "insufficient_funds" },
+				{ kind: "payment", outcome: "success" },
+			]);
+			const taken = await Promise.all(
+				[0, 1, 2].map(() => internal.takeTestClockOutcome(clock.id, "payment")),
+			);
+			expect(taken.filter(Boolean).sort()).toEqual([
+				"insufficient_funds",
+				"success",
+			]);
+			expect(taken.filter((outcome) => outcome === null)).toHaveLength(1);
+		},
+	);
+
+	it.each(DIALECTS)(
 		"%s: an event reaches every webhook endpoint subscribed to its type",
 		async (dialect) => {
 			const { internal } = backends[dialect];

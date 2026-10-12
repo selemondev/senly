@@ -22,6 +22,7 @@ import {
 	paymentIntentIdSchema,
 	priceIdSchema,
 	productIdSchema,
+	TEST_CLOCK_TIMELINE_LIMIT,
 	transactionIdSchema,
 	webhookDeliveryIdSchema,
 	webhookEndpointIdSchema,
@@ -35,6 +36,7 @@ import type {
 	CheckoutSessionStatus,
 	CheckoutSessionSummary,
 	CustomerDetail,
+	TestClockDetail,
 	CustomerInvoice,
 	CustomerList,
 	CustomerListQuery,
@@ -138,6 +140,8 @@ export type SdkCustomer = {
 	last_name: string | null;
 	external_id: string | null;
 	metadata?: unknown;
+	/** Absent on a @senly/core without test clocks. */
+	test_clock_id?: string | null;
 	created_at: number;
 };
 
@@ -620,6 +624,17 @@ export type DomainContext = {
 			limit?: number;
 			sortBy?: { field: string; direction: "asc" | "desc" };
 		}): Promise<Array<Partial<SubscriptionItemRow>>>;
+		findMany(data: {
+			model: "invoices" | "payment_intents" | "checkout_sessions" | "refunds";
+			where?: DomainWhere[];
+			limit?: number;
+		}): Promise<Array<Partial<{ id: string }>>>;
+		findMany(data: {
+			model: "events";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<Array<Partial<EventRow>>>;
 	};
 	internalAdapter: {
 		findCustomerById(customerId: string): Promise<SdkCustomer | null>;
@@ -1423,6 +1438,10 @@ export const readCustomers = async (
 export const readCustomerDetail = async (
 	ctx: DomainContext,
 	customerId: string,
+	/** Resolves the customer's test clock; the clock lives behind `$api`, not the adapter. */
+	clockOf: (
+		testClockId: string,
+	) => Promise<CustomerDetail["testClock"]> = async () => null,
 ): Promise<CustomerDetail> => {
 	// A malformed id would fail as a uuid parse error, which reads as "instance unreachable".
 	if (!customerIdSchema.safeParse(customerId).success) {
@@ -1477,6 +1496,10 @@ export const readCustomerDetail = async (
 				},
 			),
 		]);
+	const testClock =
+		customer.test_clock_id === null || customer.test_clock_id === undefined
+			? null
+			: await clockOf(customer.test_clock_id);
 
 	return {
 		customer: {
@@ -1488,6 +1511,7 @@ export const readCustomerDetail = async (
 		invoices: invoices.data.map(toInvoice),
 		transactions: transactions.data.map(toCustomerTransaction),
 		events: events.data.map(toEventSummary),
+		testClock,
 	};
 };
 
@@ -3449,4 +3473,131 @@ export const readUsageCustomer = async (
 	return customer === null
 		? null
 		: { name: customerDisplayName(customer), externalId: customer.external_id };
+};
+
+/** Core's public test clock id prefix; the `test_clock_id` columns hold the bare uuid. */
+const TEST_CLOCK_ID_PREFIX = "clock_";
+
+/** A test clock holds at most 100 customers, so one read lists them all. */
+const TEST_CLOCK_CUSTOMER_LIMIT = 100;
+
+const onClock = (testClockId: string): DomainWhere => ({
+	field: "test_clock_id",
+	value: testClockId.startsWith(TEST_CLOCK_ID_PREFIX)
+		? testClockId.slice(TEST_CLOCK_ID_PREFIX.length)
+		: testClockId,
+});
+
+/** An `events` row; `findMany` answers bare ids and `Date` stamps. */
+type EventRow = {
+	id: string;
+	type: string;
+	object_type: string | null;
+	object_id: string | null;
+	delivery_count: number;
+	last_delivery_status: string | null;
+	successful_deliveries: number;
+	failed_deliveries: number;
+	created_at: Date;
+};
+
+export const readTestClockCustomerCounts = (
+	ctx: DomainContext,
+	testClockIds: ReadonlyArray<string>,
+): Promise<number[]> =>
+	Promise.all(
+		testClockIds.map((id) =>
+			ctx.adapter.count({
+				model: "customers",
+				where: [onClock(id), { field: "deleted", value: false }],
+			}),
+		),
+	);
+
+/**
+ * The clock's customers and the newest events on any record it owns. Events
+ * carry no clock, so they are found through the object ids of the clock's
+ * rows; the advance job runs due events in clock order, so `created_at`
+ * order is clock order.
+ */
+export const readTestClockRecords = async (
+	ctx: DomainContext,
+	testClockId: string,
+): Promise<Pick<TestClockDetail, "customers" | "timeline">> => {
+	const clock = onClock(testClockId);
+	const [customers, subscriptions, invoices, intents, sessions, refunds] =
+		await Promise.all([
+			ctx.adapter.findMany({
+				model: "customers",
+				where: [clock, { field: "deleted", value: false }],
+				limit: TEST_CLOCK_CUSTOMER_LIMIT,
+				sortBy: { field: "created_at", direction: "desc" },
+			}),
+			ctx.adapter.findMany({
+				model: "subscriptions",
+				where: [clock],
+				limit: UNCAPPED,
+			}),
+			ctx.adapter.findMany({
+				model: "invoices",
+				where: [clock],
+				limit: UNCAPPED,
+			}),
+			ctx.adapter.findMany({
+				model: "payment_intents",
+				where: [clock],
+				limit: UNCAPPED,
+			}),
+			ctx.adapter.findMany({
+				model: "checkout_sessions",
+				where: [clock],
+				limit: UNCAPPED,
+			}),
+			ctx.adapter.findMany({
+				model: "refunds",
+				where: [clock],
+				limit: UNCAPPED,
+			}),
+		]);
+
+	// Core writes `object_id` bare in most places and prefixed in a few, so both forms are matched.
+	// The clock's own `test_clock.*` events mark where each advance started and ended.
+	const owned: Array<[string, ReadonlyArray<Partial<{ id: string }>>]> = [
+		[TEST_CLOCK_ID_PREFIX, [{ id: String(clock.value) }]],
+		[CUSTOMER_ID_PREFIX, customers],
+		["sub_", subscriptions],
+		["in_", invoices],
+		[INTENT_ID_PREFIX, intents],
+		["cs_", sessions],
+		["ref_", refunds],
+	];
+	const objectIds = owned.flatMap(([prefix, rows]) =>
+		rows.flatMap((row) =>
+			row.id === undefined ? [] : [row.id, `${prefix}${row.id}`],
+		),
+	);
+
+	const events = await ctx.adapter.findMany({
+		model: "events",
+		where: [{ field: "object_id", value: objectIds, operator: "in" }],
+		limit: TEST_CLOCK_TIMELINE_LIMIT,
+		sortBy: { field: "created_at", direction: "desc" },
+	});
+
+	return {
+		// SAFETY: `customers` columns per the Senly schema; generated row types erase them (see {@link CustomerRow}).
+		customers: (customers as CustomerRow[]).map(rowToCustomerSummary),
+		// SAFETY: `events` columns per the Senly schema (see {@link EventRow}).
+		timeline: (events as EventRow[]).map((row) => ({
+			id: `${EVENT_ID_PREFIX}${row.id}`,
+			type: row.type,
+			objectType: row.object_type,
+			objectId: row.object_id,
+			deliveryCount: row.delivery_count,
+			lastDeliveryStatus: row.last_delivery_status,
+			successfulDeliveries: row.successful_deliveries,
+			failedDeliveries: row.failed_deliveries,
+			createdAt: row.created_at.toISOString(),
+		})),
+	};
 };

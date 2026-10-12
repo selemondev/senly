@@ -12,6 +12,7 @@ const RefundIdSchema = publicIdSchema("ref");
 const PaymentIntentIdSchema = publicIdSchema("pi");
 const TransactionIdSchema = publicIdSchema("txn");
 const CustomerIdSchema = publicIdSchema("cus");
+const TestClockIdSchema = publicIdSchema("clock");
 const MetadataSchema = metadataSchema;
 const TimestampSchema = z.number().int();
 
@@ -62,6 +63,7 @@ export const refundResponseSchema = z.object({
 	idempotency_key: z.string().nullable(),
 	failure_reason: z.string().nullable(),
 	description: z.string().nullable(),
+	test_clock_id: TestClockIdSchema.nullable(),
 	metadata: MetadataSchema.default({}),
 	succeeded_at: TimestampSchema.nullable(),
 	failed_at: TimestampSchema.nullable(),

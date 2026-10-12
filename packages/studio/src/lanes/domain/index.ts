@@ -16,6 +16,7 @@ import {
 	decodeProductListQuery,
 	decodeTransactionListQuery,
 	decodeUsageEventListQuery,
+	decodeTestClockListQuery,
 	decodeWebhookEndpointListQuery,
 	discountListQuerySchema,
 	deliveryListQuerySchema,
@@ -34,6 +35,7 @@ import {
 	decodeInvoiceListQuery,
 	invoiceListQuerySchema,
 	decodeSubscriptionListQuery,
+	testClockListQuerySchema,
 	subscriptionListQuerySchema,
 } from "./contract";
 import type {
@@ -92,6 +94,11 @@ import type {
 	TransactionDetail,
 	TransactionList,
 	TransactionListQueryInput,
+	TestClockDeleted,
+	TestClockDetail,
+	TestClockList,
+	TestClockListQueryInput,
+	TestClockSummary,
 	UsageEventList,
 	UsageEventListQueryInput,
 	UsageEventSummary,
@@ -140,6 +147,8 @@ import {
 	readWebhookDeliveryDetail,
 	readWebhookEndpointDetail,
 	readWebhookEndpoints,
+	readTestClockCustomerCounts,
+	readTestClockRecords,
 } from "./read";
 import type { DomainContext, UsageCustomer } from "./read";
 import {
@@ -147,8 +156,10 @@ import {
 	cancelSubscription,
 	createCheckoutSession,
 	createDiscount,
+	advanceTestClock,
 	createCustomer,
 	createInvoice,
+	createTestClock,
 	createInvoiceLine,
 	createMeter,
 	createPrice,
@@ -156,6 +167,8 @@ import {
 	createUsageEvent,
 	deleteDiscount,
 	deleteInvoiceLine,
+	deleteTestClock,
+	listTestClocks,
 	keepSubscription,
 	finalizeInvoice,
 	deleteCustomer,
@@ -166,6 +179,7 @@ import {
 	meterUsage,
 	pauseSubscription,
 	resumeSubscription,
+	retrieveTestClock,
 	retryWebhookDelivery,
 	updateDiscount,
 	setProductActive,
@@ -316,6 +330,16 @@ export type DomainLane = {
 	getMeterUsage(meterId: string, query: unknown): Promise<MeterUsage>;
 	/** Refuses `customer_has_no_external_id` before calling the SDK; the idempotency key makes a replay answer the first event. */
 	createUsageEvent(input: unknown): Promise<UsageEventSummary>;
+	/** Each row carries its clock's customer count, read from the adapter. */
+	listTestClocks(query: TestClockListQueryInput): Promise<TestClockList>;
+	getTestClock(testClockId: string): Promise<TestClockDetail>;
+	createTestClock(input: unknown): Promise<TestClockSummary>;
+	/** Answers the clock as `ADVANCING`; poll it until `READY` or `FAILED`. */
+	advanceTestClock(
+		testClockId: string,
+		input: unknown,
+	): Promise<TestClockSummary>;
+	deleteTestClock(testClockId: string): Promise<TestClockDeleted>;
 };
 
 export type DomainRouteResult = { status: number; body: unknown };
@@ -416,6 +440,22 @@ export const createDomainLane = (input: {
 	const usageCustomerOf = (customerId: string): Promise<UsageCustomer | null> =>
 		run((ctx) => readUsageCustomer(ctx, customerId));
 
+	// A clock that is gone or turned off leaves the customer page without its badge, not broken.
+	const customerClockOf = async (
+		testClockId: string,
+	): Promise<CustomerDetail["testClock"]> => {
+		if (input.api === null) return null;
+		const id = testClockId.startsWith("clock_")
+			? testClockId
+			: `clock_${testClockId}`;
+		try {
+			const clock = await retrieveTestClock(input.api, id);
+			return { id: clock.id, name: clock.name, frozenTime: clock.frozenTime };
+		} catch {
+			return null;
+		}
+	};
+
 	return {
 		overview: async () => {
 			const at = now();
@@ -435,7 +475,7 @@ export const createDomainLane = (input: {
 			return run((ctx) => readCustomers(ctx, parsed.data));
 		},
 		getCustomer: (customerId) =>
-			run((ctx) => readCustomerDetail(ctx, customerId)),
+			run((ctx) => readCustomerDetail(ctx, customerId, customerClockOf)),
 		createCustomer: async (payload) => createCustomer(callables(), payload),
 		updateCustomer: async (customerId, payload) =>
 			updateCustomer(callables(), customerId, payload),
@@ -685,6 +725,39 @@ export const createDomainLane = (input: {
 		},
 		createUsageEvent: async (payload) =>
 			createUsageEvent(callables(), payload, usageCustomerOf, now()),
+		listTestClocks: async (query) => {
+			const parsed = testClockListQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				throw invalidQuery(
+					parsed.error,
+					"the test clock query could not be parsed.",
+				);
+			}
+			const page = await listTestClocks(callables(), parsed.data);
+			const counts = await run((ctx) =>
+				readTestClockCustomerCounts(
+					ctx,
+					page.data.map((clock) => clock.id),
+				),
+			);
+			return {
+				data: page.data.map((clock, index) => ({
+					...clock,
+					customerCount: counts[index] ?? 0,
+				})),
+				hasMore: page.hasMore,
+			};
+		},
+		getTestClock: async (testClockId) => {
+			const clock = await retrieveTestClock(callables(), testClockId);
+			const records = await run((ctx) => readTestClockRecords(ctx, clock.id));
+			return { clock, ...records };
+		},
+		createTestClock: async (payload) => createTestClock(callables(), payload),
+		advanceTestClock: async (testClockId, payload) =>
+			advanceTestClock(callables(), testClockId, payload),
+		deleteTestClock: async (testClockId) =>
+			deleteTestClock(callables(), testClockId),
 	};
 };
 
@@ -758,6 +831,8 @@ const SUBSCRIPTIONS_PATH = `${DOMAIN_LANE_BASE}/subscriptions`;
 const SUBSCRIPTION_DETAIL_PATH = `${SUBSCRIPTIONS_PATH}/${ID_SEGMENT}`;
 const CHECKOUT_SESSIONS_PATH = `${DOMAIN_LANE_BASE}/checkout-sessions`;
 const CHECKOUT_SESSION_DETAIL_PATH = `${CHECKOUT_SESSIONS_PATH}/${ID_SEGMENT}`;
+const TEST_CLOCKS_PATH = `${DOMAIN_LANE_BASE}/test-clocks`;
+const TEST_CLOCK_DETAIL_PATH = `${TEST_CLOCKS_PATH}/${ID_SEGMENT}`;
 
 const failure = (cause: unknown): DomainRouteResult => {
 	const domainError = toDomainError(cause);
@@ -1432,6 +1507,54 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 				"checkout session",
 				(id) => lane.expireCheckoutSession(id),
 				"expire",
+			),
+	},
+	{
+		method: "GET",
+		op: "test_clocks.list",
+		path: TEST_CLOCKS_PATH,
+		handle: (url) =>
+			listing(
+				decodeTestClockListQuery,
+				url,
+				"the test clock query could not be parsed.",
+				(query) => lane.listTestClocks(query),
+			),
+	},
+	{
+		method: "GET",
+		op: "test_clocks.retrieve",
+		path: TEST_CLOCK_DETAIL_PATH,
+		handle: (url) =>
+			byId(TEST_CLOCKS_PATH, url, "test clock", (id) => lane.getTestClock(id)),
+	},
+	{
+		method: "POST",
+		op: "test_clocks.create",
+		path: TEST_CLOCKS_PATH,
+		// 201, because that is what `POST /test_clocks` answers.
+		handle: (_url, body) => answer(() => lane.createTestClock(body), 201),
+	},
+	{
+		method: "POST",
+		op: "test_clocks.advance",
+		path: `${TEST_CLOCK_DETAIL_PATH}/advance`,
+		handle: (url, body) =>
+			byId(
+				TEST_CLOCKS_PATH,
+				url,
+				"test clock",
+				(id) => lane.advanceTestClock(id, body),
+				"advance",
+			),
+	},
+	{
+		method: "DELETE",
+		op: "test_clocks.delete",
+		path: TEST_CLOCK_DETAIL_PATH,
+		handle: (url) =>
+			byId(TEST_CLOCKS_PATH, url, "test clock", (id) =>
+				lane.deleteTestClock(id),
 			),
 	},
 ];

@@ -4,6 +4,7 @@ import {
 	TransactionStatus,
 } from "@senly/shared";
 
+import { realClock } from "@/core/context/clock";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import {
 	minorUnitsToShillings,
@@ -304,7 +305,7 @@ export const processTransactionStatusResult = async (
 			raw_payload: serializeProviderPayload(body),
 			payload_hash: hashProviderPayload(body),
 			status: "processed",
-			processed_at: new Date(),
+			processed_at: realClock.now(),
 		});
 	} catch (error) {
 		// A concurrent duplicate already recorded the event, and the status write is idempotent.
@@ -522,7 +523,7 @@ export const processDarajaCallback = async (
 	};
 };
 
-const formatDarajaTimestamp = (epochMs: number): string => {
+export const formatDarajaTimestamp = (epochMs: number): string => {
 	const date = new Date(epochMs);
 	const pad = (value: number) => String(value).padStart(2, "0");
 	return (
@@ -539,7 +540,7 @@ export const buildC2BConfirmationFromPull = (
 	TransactionType: "Pay Bill",
 	TransID: pull.transaction_id,
 	TransTime: formatDarajaTimestamp(
-		pull.transaction_at ?? options?.nowMs ?? Date.now(),
+		pull.transaction_at ?? options?.nowMs ?? realClock.now().getTime(),
 	),
 	TransAmount: String(minorUnitsToShillings(pull.amount)),
 	BusinessShortCode: normalizeShortCode(options?.shortCode),

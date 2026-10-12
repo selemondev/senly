@@ -90,6 +90,8 @@ describe("meter routes", () => {
 		let eventInput: unknown;
 		let filters: unknown;
 		const ctx = context({
+			listCustomers: async () =>
+				({ object: "list", data: [], has_more: false }) as never,
 			createUsageEvent: async (input) => {
 				eventInput = input;
 				return {} as never;

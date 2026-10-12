@@ -15,6 +15,7 @@ import { DetailActions } from "../../components/detail-actions";
 import { Field, FieldGrid } from "../../components/detail-fields";
 import {
 	CreatedStamp,
+	DetailStamp,
 	DetailBackLink,
 	DetailError,
 	DetailHeader,
@@ -256,6 +257,7 @@ export const CustomerDetailPage = (): ReactElement => {
 		transactions,
 		invoices,
 		events,
+		testClock,
 	} = detail.data;
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
 	const name = customerName(customer);
@@ -266,7 +268,27 @@ export const CustomerDetailPage = (): ReactElement => {
 				back={back}
 				headingRef={heading}
 				title={name}
-				meta={[<CreatedStamp key="created" iso={customer.createdAt} />]}
+				meta={[
+					<CreatedStamp key="created" iso={customer.createdAt} />,
+					...(testClock === null
+						? []
+						: [
+								<DetailStamp
+									key="clock"
+									title="This customer bills on a test clock"
+								>
+									Clock:{" "}
+									<Link
+										to="/test-clocks/$id"
+										params={{ id: testClock.id }}
+										className="domain-field__link"
+									>
+										{testClock.name}
+									</Link>{" "}
+									· <TimeCell iso={testClock.frozenTime} />
+								</DetailStamp>,
+							]),
+				]}
 				id={customer.id}
 				idLabel="Copy customer id"
 				actions={
