@@ -374,18 +374,26 @@ describe("UsageChart behaviour", () => {
 		expect(host.querySelectorAll(".recharts-active-dot circle")).toHaveLength(
 			2,
 		);
-		expect(
-			host.querySelector<HTMLElement>(".recharts-tooltip-wrapper")?.style
-				.visibility,
-		).toBe("visible");
+		// Recharts paints the line cursor and active dots over the areas and under the axes.
+		const order = Array.from(surface.children, (node) => node.getAttribute("class") ?? "");
+		const at = (name: string) => order.map((cls) => cls.includes(name));
+		expect(at("recharts-tooltip-cursor").indexOf(true)).toBeGreaterThan(
+			at("recharts-area").lastIndexOf(true),
+		);
+		expect(at("recharts-active-dot").lastIndexOf(true)).toBeLessThan(
+			at("recharts-xAxis").indexOf(true),
+		);
+		const wrapper = host.querySelector<HTMLElement>(".recharts-tooltip-wrapper");
+		expect(wrapper?.style.visibility).toBe("visible");
+		expect(wrapper?.className).toBe(
+			"recharts-tooltip-wrapper recharts-tooltip-wrapper-right recharts-tooltip-wrapper-bottom",
+		);
 
 		await fireEvent.pointerLeave(surface);
 		expect(host.querySelector(".senly-chart__tooltip")).toBeNull();
 		expect(host.querySelector(".recharts-tooltip-cursor")).toBeNull();
-		expect(
-			host.querySelector<HTMLElement>(".recharts-tooltip-wrapper")?.style
-				.visibility,
-		).toBe("hidden");
+		expect(wrapper?.style.visibility).toBe("hidden");
+		expect(wrapper?.className).toBe("recharts-tooltip-wrapper");
 	});
 
 	it("walks the days with the keyboard like recharts' accessibility layer", async () => {
@@ -407,17 +415,51 @@ describe("UsageChart behaviour", () => {
 		await fireEvent.keyDown(surface, { key: "ArrowRight" });
 		await fireEvent.keyDown(surface, { key: "ArrowRight" });
 		expect(label()).toBe("Wed");
-		expect(
-			host.querySelector(".recharts-tooltip-cursor")?.getAttribute("class"),
-		).toBe("recharts-rectangle recharts-tooltip-cursor");
+		const cursor = host.querySelector(".recharts-tooltip-cursor");
+		expect(cursor?.getAttribute("class")).toBe("recharts-rectangle recharts-tooltip-cursor");
+		// Recharts rounds its Rectangle path to four decimals.
+		expect(cursor?.getAttribute("d")).toMatch(/^M [\d.]+,[\d.]+ h [\d.]+ v [\d.]+ h -[\d.]+ Z$/);
+		expect(cursor?.getAttribute("d")).not.toMatch(/\.\d{5,}/);
 		await fireEvent.keyDown(surface, { key: "ArrowLeft" });
 		expect(label()).toBe("Tue");
 		await fireEvent.keyDown(surface, { key: "Enter" });
 		expect(label()).toBeNull();
+		// Enter toggles the tooltip but keeps the day, like recharts.
+		await fireEvent.keyDown(surface, { key: "Enter" });
+		expect(label()).toBe("Tue");
+		await fireEvent.keyDown(surface, { key: "Home" });
+		expect(label()).toBe("Tue");
 
 		surface.blur();
 		await tick();
 		expect(label()).toBeNull();
+		// Refocusing does not reopen the tooltip; the next arrow resumes from the kept day.
+		surface.focus();
+		await tick();
+		expect(label()).toBeNull();
+		await fireEvent.keyDown(surface, { key: "ArrowRight" });
+		expect(label()).toBe("Wed");
+		// Hovering a day takes over from the keyboard; leaving the chart then hides the tooltip.
+		await fireEvent.pointerMove(surface, { clientX: 260, clientY: 100 });
+		await fireEvent.pointerLeave(surface);
+		expect(label()).toBeNull();
+	});
+
+	it("does not open the keyboard tooltip when a click focuses the chart", async () => {
+		const host = await renderSvelte(UsageChart, { title: "Calls", type: "bar", data, series });
+		const surface = host.querySelector<SVGSVGElement>("svg.recharts-surface");
+		if (!surface) throw new Error("no chart surface");
+		const label = () =>
+			host.querySelector(".senly-chart__tooltip-label")?.textContent ?? null;
+
+		await fireEvent.pointerDown(surface);
+		surface.focus();
+		await fireEvent.pointerUp(surface);
+		await tick();
+		expect(label()).toBeNull();
+		// The click still seeds the keyboard index, so the first arrow moves to the second day.
+		await fireEvent.keyDown(surface, { key: "ArrowRight" });
+		expect(label()).toBe("Tue");
 	});
 
 	it("animates entry and data changes like recharts, then settles on the final paths", async () => {
