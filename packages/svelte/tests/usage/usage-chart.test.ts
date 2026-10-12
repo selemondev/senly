@@ -385,8 +385,9 @@ describe("UsageChart behaviour", () => {
 		);
 		const wrapper = host.querySelector<HTMLElement>(".recharts-tooltip-wrapper");
 		expect(wrapper?.style.visibility).toBe("visible");
+		// The stubbed ResizeObserver sizes the tooltip as large as the chart, so it flips to the left and top.
 		expect(wrapper?.className).toBe(
-			"recharts-tooltip-wrapper recharts-tooltip-wrapper-right recharts-tooltip-wrapper-bottom",
+			"recharts-tooltip-wrapper recharts-tooltip-wrapper-left recharts-tooltip-wrapper-top",
 		);
 
 		await fireEvent.pointerLeave(surface);
