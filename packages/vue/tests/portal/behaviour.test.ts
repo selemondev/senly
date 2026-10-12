@@ -1,0 +1,512 @@
+import { HOLD_DEFAULTS } from "@senly/billing-core";
+import NumberFlowLite from "@senly/billing-core/number-flow";
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { defineComponent, h, nextTick, ref } from "vue";
+
+import {
+	AnimatedNumber,
+	CustomerPortal,
+	HoldToConfirm,
+	ScrollFadeList,
+} from "../../src/components/portal";
+
+const wrappers: VueWrapper[] = [];
+const attach = <T extends VueWrapper>(wrapper: T) => {
+	wrappers.push(wrapper);
+	return wrapper;
+};
+
+afterEach(() => {
+	for (const wrapper of wrappers.splice(0)) wrapper.unmount();
+	document.body.innerHTML = "";
+	vi.useRealTimers();
+});
+
+describe("HoldToConfirm", () => {
+	beforeEach(() => vi.useFakeTimers());
+
+	const mountHold = (props: Record<string, unknown> = {}) =>
+		attach(
+			mount(HoldToConfirm, {
+				props: { label: "Remove", holdLabel: "Keep holding", ...props },
+				attachTo: document.body,
+			}),
+		);
+
+	const press = async (wrapper: VueWrapper) => {
+		const button = wrapper.get<HTMLButtonElement>(".senly-hold__button");
+		button.element.setPointerCapture = () => {};
+		await button.trigger("pointerdown", { button: 0, pointerId: 1 });
+		return button;
+	};
+
+	it("confirms after the hold and the undo window", async () => {
+		const wrapper = mountHold({ durationMs: 500, undoMs: 1000 });
+		const button = await press(wrapper);
+		expect(wrapper.attributes("data-state")).toBe("holding");
+		expect(button.get(".senly-hold__label").text()).toBe("Keep holding");
+
+		vi.advanceTimersByTime(500);
+		await nextTick();
+		expect(wrapper.attributes("data-state")).toBe("pending");
+		expect(wrapper.find(".senly-hold__undo").exists()).toBe(true);
+		expect(wrapper.get("[aria-live]").text()).toBe(
+			HOLD_DEFAULTS.pendingAnnouncement,
+		);
+		expect(wrapper.emitted("confirm")).toBeUndefined();
+
+		vi.advanceTimersByTime(1000);
+		await nextTick();
+		expect(wrapper.emitted("confirm")).toHaveLength(1);
+		expect(wrapper.attributes("data-state")).toBe("idle");
+	});
+
+	it("cancels when released early", async () => {
+		const wrapper = mountHold({ durationMs: 500 });
+		const button = await press(wrapper);
+		vi.advanceTimersByTime(300);
+		await button.trigger("pointerup");
+		expect(wrapper.attributes("data-state")).toBe("idle");
+		vi.advanceTimersByTime(5000);
+		expect(wrapper.emitted("confirm")).toBeUndefined();
+	});
+
+	it("ignores secondary buttons", async () => {
+		const wrapper = mountHold();
+		await wrapper
+			.get(".senly-hold__button")
+			.trigger("pointerdown", { button: 2 });
+		expect(wrapper.attributes("data-state")).toBe("idle");
+	});
+
+	it("holds with the keyboard and moves focus to Undo and back", async () => {
+		const wrapper = mountHold({ durationMs: 200, undoMs: 1000 });
+		const button = wrapper.get<HTMLButtonElement>(".senly-hold__button");
+		button.element.focus();
+		await button.trigger("keydown", { key: " " });
+		expect(wrapper.attributes("data-state")).toBe("holding");
+
+		vi.advanceTimersByTime(200);
+		await nextTick();
+		await nextTick();
+		const undo = wrapper.get<HTMLButtonElement>(".senly-hold__undo");
+		expect(document.activeElement).toBe(undo.element);
+
+		await undo.trigger("click");
+		await nextTick();
+		expect(wrapper.emitted("undo")).toHaveLength(1);
+		expect(document.activeElement).toBe(
+			wrapper.get(".senly-hold__button").element,
+		);
+		vi.advanceTimersByTime(5000);
+		expect(wrapper.emitted("confirm")).toBeUndefined();
+	});
+
+	it("does nothing while disabled", async () => {
+		const wrapper = mountHold({ disabled: true });
+		await press(wrapper);
+		expect(wrapper.attributes("data-state")).toBe("idle");
+	});
+
+	it("commits a pending confirmation when unmounted", async () => {
+		const onConfirm = vi.fn();
+		const wrapper = mountHold({ durationMs: 100, onConfirm });
+		await press(wrapper);
+		vi.advanceTimersByTime(100);
+		await nextTick();
+		wrapper.unmount();
+		wrappers.splice(wrappers.indexOf(wrapper), 1);
+		expect(onConfirm).toHaveBeenCalledTimes(1);
+	});
+
+	it("exposes its timings as CSS variables", () => {
+		const wrapper = mountHold({ durationMs: 900, undoMs: 3000 });
+		const style = (wrapper.element as HTMLElement).style;
+		expect(style.getPropertyValue("--senly-hold-ms")).toBe("900ms");
+		expect(style.getPropertyValue("--senly-hold-undo-ms")).toBe("3000ms");
+	});
+});
+
+describe("ScrollFadeList", () => {
+	it("marks the edges that have more content", async () => {
+		const wrapper = attach(
+			mount(ScrollFadeList, { slots: { default: () => h("p", "Row") } }),
+		);
+		const node = wrapper.element as HTMLElement;
+		Object.defineProperty(node, "clientHeight", { value: 100 });
+		Object.defineProperty(node, "scrollHeight", { value: 300 });
+		node.scrollTop = 50;
+		node.dispatchEvent(new Event("scroll"));
+		expect(node.hasAttribute("data-fade-top")).toBe(true);
+		expect(node.hasAttribute("data-fade-bottom")).toBe(true);
+	});
+});
+
+describe("AnimatedNumber", () => {
+	it("hands the element formatted data and follows updates", async () => {
+		const setData = vi.spyOn(NumberFlowLite.prototype, "data", "set");
+		const value = ref(1234.5);
+		const wrapper = attach(
+			mount(
+				defineComponent(
+					() => () =>
+						h(AnimatedNumber, {
+							value: value.value,
+							locales: "en-US",
+							format: { style: "currency", currency: "USD" },
+							prefix: "~",
+						}),
+				),
+				{ attachTo: document.body },
+			),
+		);
+		const element = wrapper.get("number-flow-vue").element;
+		expect(element).toBeInstanceOf(NumberFlowLite);
+		expect(setData.mock.lastCall?.[0]?.valueAsString).toBe("~$1,234.50");
+		expect(element.shadowRoot).not.toBeNull();
+		value.value = 99;
+		await nextTick();
+		expect(setData.mock.lastCall?.[0]?.valueAsString).toBe("~$99.00");
+		setData.mockRestore();
+	});
+});
+
+const plans = [
+	{
+		id: "starter",
+		name: "Starter",
+		price: { monthly: 1000, yearly: 10000 },
+		features: ["1 project"],
+	},
+	{
+		id: "pro",
+		name: "Pro",
+		price: { monthly: 2500, yearly: 25000 },
+		features: ["1 project", "10 projects"],
+	},
+];
+
+const invoices = [
+	{
+		id: "in_1",
+		number: "INV-001",
+		date: "1 Oct",
+		amount: "KES 1",
+		status: "paid" as const,
+	},
+	{
+		id: "in_2",
+		number: "INV-002",
+		date: "1 Sep",
+		amount: "KES 2",
+		status: "overdue" as const,
+	},
+	{
+		id: "in_3",
+		number: "INV-003",
+		date: "1 Aug",
+		amount: "KES 3",
+		status: "open" as const,
+	},
+	{
+		id: "in_4",
+		number: "INV-004",
+		date: "1 Jul",
+		amount: "KES 4",
+		status: "paid" as const,
+	},
+];
+
+const basePortal = {
+	customer: { name: "Amina", email: "amina@example.com" },
+	subscription: {
+		planName: "Starter",
+		status: "active" as const,
+		amount: 1000,
+		interval: "month" as const,
+	},
+	paymentMethods: [
+		{ id: "pm_1", label: "M-Pesa", isDefault: true },
+		{ id: "pm_2", label: "Airtel Money" },
+	],
+	plans,
+	invoices,
+};
+
+const mountPortal = (props: Record<string, unknown> = {}) =>
+	attach(
+		mount(CustomerPortal, {
+			props: { ...basePortal, ...props } as never,
+			attachTo: document.body,
+		}),
+	);
+
+const navButton = (wrapper: VueWrapper, label: string) =>
+	wrapper
+		.findAll(".senly-customer-portal__nav-item")
+		.find((button) => button.text() === label)!;
+
+describe("CustomerPortal", () => {
+	it("switches sections from the nav and reports them", async () => {
+		const onSectionChange = vi.fn();
+		const wrapper = mountPortal({ onSectionChange });
+		await navButton(wrapper, "Invoices").trigger("click");
+		expect(
+			wrapper.get(".senly-customer-portal__panel").attributes("data-section"),
+		).toBe("invoices");
+		expect(navButton(wrapper, "Invoices").attributes("aria-current")).toBe(
+			"page",
+		);
+		expect(onSectionChange).toHaveBeenCalledWith("invoices");
+		expect(wrapper.emitted("update:section")).toEqual([["invoices"]]);
+
+		await wrapper.get(".senly-customer-portal__back").trigger("click");
+		expect(
+			wrapper.get(".senly-customer-portal__panel").attributes("data-section"),
+		).toBe("overview");
+	});
+
+	it("keeps a bound section fixed until the parent changes it", async () => {
+		const onSectionChange = vi.fn();
+		const wrapper = mountPortal({
+			section: "payment-methods",
+			onSectionChange,
+		});
+		const panel = () =>
+			wrapper.get(".senly-customer-portal__panel").attributes("data-section");
+		expect(panel()).toBe("payment-methods");
+
+		await navButton(wrapper, "Invoices").trigger("click");
+		expect(panel()).toBe("payment-methods");
+		expect(onSectionChange).toHaveBeenCalledWith("invoices");
+		expect(wrapper.emitted("update:section")).toEqual([["invoices"]]);
+
+		await wrapper.setProps({ section: "plans" } as never);
+		expect(panel()).toBe("plans");
+	});
+
+	it("starts uncontrolled from defaultSection", async () => {
+		const wrapper = mountPortal({ defaultSection: "invoices" });
+		const panel = () =>
+			wrapper.get(".senly-customer-portal__panel").attributes("data-section");
+		expect(panel()).toBe("invoices");
+		await navButton(wrapper, "Plans").trigger("click");
+		expect(panel()).toBe("plans");
+	});
+
+	it("round-trips v-model:section", async () => {
+		const section = ref("overview");
+		const wrapper = attach(
+			mount(
+				defineComponent(
+					() => () =>
+						h(CustomerPortal, {
+							...basePortal,
+							section: section.value,
+							"onUpdate:section": (next: string) => {
+								section.value = next;
+							},
+						} as never),
+				),
+			),
+		);
+		await navButton(wrapper, "Invoices").trigger("click");
+		expect(section.value).toBe("invoices");
+		expect(
+			wrapper.get(".senly-customer-portal__panel").attributes("data-section"),
+		).toBe("invoices");
+	});
+
+	it("keeps a bound checkout plan fixed until the parent changes it", async () => {
+		const onCheckoutPlanIdChange = vi.fn();
+		const wrapper = mountPortal({
+			section: "plans",
+			checkoutPlanId: null,
+			onCheckoutPlanIdChange,
+		});
+		const drawer = wrapper.get("[role='dialog']");
+		await wrapper.get("[aria-label='Subscribe to Pro']").trigger("click");
+		expect(drawer.attributes("data-open")).toBeUndefined();
+		expect(onCheckoutPlanIdChange).toHaveBeenCalledWith("pro");
+		expect(wrapper.emitted("update:checkoutPlanId")).toEqual([["pro"]]);
+
+		await wrapper.setProps({ checkoutPlanId: "pro" } as never);
+		expect(drawer.attributes("data-open")).toBe("true");
+		await wrapper.trigger("keydown", { key: "Escape" });
+		expect(drawer.attributes("data-open")).toBe("true");
+		expect(onCheckoutPlanIdChange).toHaveBeenLastCalledWith(null);
+	});
+
+	it("change plan reports and opens the plans section", async () => {
+		const onChangePlan = vi.fn();
+		const wrapper = mountPortal({ onChangePlan });
+		const change = wrapper
+			.findAll("button")
+			.find((button) => button.text() === "Change plan")!;
+		await change.trigger("click");
+		expect(onChangePlan).toHaveBeenCalledTimes(1);
+		expect(
+			wrapper.get(".senly-customer-portal__panel").attributes("data-section"),
+		).toBe("plans");
+	});
+
+	it("checks out a plan in the drawer, yearly when billed annually", async () => {
+		const onSubscribe = vi.fn();
+		const wrapper = mountPortal({ section: "plans", onSubscribe });
+		await wrapper
+			.get(".senly-customer-portal__annual .senly-switch")
+			.trigger("click");
+
+		const subscribe = wrapper.get<HTMLButtonElement>(
+			"[aria-label='Subscribe to Pro']",
+		);
+		subscribe.element.focus();
+		await subscribe.trigger("click");
+		await flushPromises();
+		const drawer = wrapper.get("[role='dialog']");
+		expect(drawer.attributes("data-open")).toBe("true");
+		expect(drawer.attributes("inert")).toBeUndefined();
+		expect(wrapper.get("main").attributes("inert")).toBeDefined();
+		expect(drawer.text()).toContain("Pro plan");
+		expect(document.activeElement).toBe(
+			wrapper.get("[aria-label='Close checkout']").element,
+		);
+		expect(wrapper.emitted("update:checkoutPlanId")).toEqual([["pro"]]);
+
+		await drawer.get(".senly-customer-portal__subscribe").trigger("click");
+		expect(onSubscribe).toHaveBeenCalledWith("pro", "yearly");
+
+		await wrapper.trigger("keydown", { key: "Escape" });
+		await flushPromises();
+		expect(drawer.attributes("data-open")).toBeUndefined();
+		expect(drawer.text()).toContain("Pro plan");
+		expect(document.activeElement).toBe(subscribe.element);
+	});
+
+	it("filters invoices", async () => {
+		const wrapper = mountPortal({ section: "invoices" });
+		expect(wrapper.findAll(".senly-customer-portal__invoice")).toHaveLength(4);
+		const paid = wrapper
+			.findAll(".senly-customer-portal__filter-item")
+			.find((button) => button.text() === "Paid")!;
+		await paid.trigger("click");
+		expect(paid.attributes("aria-pressed")).toBe("true");
+		expect(
+			wrapper.get(".senly-customer-portal__filter").attributes("data-filter"),
+		).toBe("paid");
+		expect(
+			wrapper
+				.findAll(".senly-customer-portal__invoice-number")
+				.map((n) => n.text()),
+		).toEqual(["INV-001", "INV-004"]);
+	});
+
+	it("opens invoices from the row and pays without opening", async () => {
+		const onViewInvoice = vi.fn();
+		const onPayInvoice = vi.fn();
+		const wrapper = mountPortal({ onViewInvoice, onPayInvoice });
+		const rows = wrapper.findAll(".senly-customer-portal__invoice");
+		expect(rows).toHaveLength(3);
+		await rows[0]!
+			.get(".senly-customer-portal__invoice-dates")
+			.trigger("click");
+		expect(onViewInvoice).toHaveBeenCalledWith("in_1");
+
+		await rows[1]!
+			.get("[aria-label='Pay now, invoice INV-002']")
+			.trigger("click");
+		expect(onPayInvoice).toHaveBeenCalledWith("in_2");
+		expect(onViewInvoice).toHaveBeenCalledTimes(1);
+	});
+
+	it("shows View all only past the overview limit and no actions without handlers", () => {
+		const wrapper = mountPortal();
+		expect(wrapper.text()).toContain("View all");
+		expect(wrapper.find(".senly-customer-portal__invoice-open").exists()).toBe(
+			false,
+		);
+		expect(wrapper.find("[aria-label^='Pay now']").exists()).toBe(false);
+		expect(wrapper.find("[data-interactive]").exists()).toBe(false);
+	});
+
+	it("cancels the plan with a hold", async () => {
+		vi.useFakeTimers();
+		const onCancelSubscription = vi.fn();
+		const wrapper = mountPortal({ onCancelSubscription });
+		const button = wrapper.get<HTMLButtonElement>(".senly-hold__button");
+		button.element.setPointerCapture = () => {};
+		await button.trigger("pointerdown", { button: 0, pointerId: 1 });
+		vi.advanceTimersByTime(HOLD_DEFAULTS.durationMs + HOLD_DEFAULTS.undoMs);
+		await nextTick();
+		expect(onCancelSubscription).toHaveBeenCalledTimes(1);
+	});
+
+	it("manages payment methods", async () => {
+		vi.useFakeTimers();
+		const onMakeDefaultPaymentMethod = vi.fn();
+		const onRemovePaymentMethod = vi.fn();
+		const onAddPaymentMethod = vi.fn();
+		const wrapper = mountPortal({
+			section: "payment-methods",
+			onMakeDefaultPaymentMethod,
+			onRemovePaymentMethod,
+			onAddPaymentMethod,
+		});
+		const rows = wrapper.findAll(".senly-customer-portal__method");
+		expect(rows[0]!.text()).toContain("Default");
+		expect(rows[0]!.find(".senly-hold").exists()).toBe(false);
+
+		await rows[1]!
+			.findAll("button")
+			.find((button) => button.text() === "Make default")!
+			.trigger("click");
+		expect(onMakeDefaultPaymentMethod).toHaveBeenCalledWith("pm_2");
+
+		const remove = rows[1]!.get<HTMLButtonElement>(".senly-hold__button");
+		remove.element.setPointerCapture = () => {};
+		await remove.trigger("pointerdown", { button: 0, pointerId: 1 });
+		vi.advanceTimersByTime(HOLD_DEFAULTS.durationMs + HOLD_DEFAULTS.undoMs);
+		expect(onRemovePaymentMethod).toHaveBeenCalledWith("pm_2");
+
+		await wrapper.get(".senly-customer-portal__add").trigger("click");
+		expect(onAddPaymentMethod).toHaveBeenCalledTimes(1);
+	});
+
+	it("falls back to update for adding a method", async () => {
+		const onUpdatePaymentMethod = vi.fn();
+		const wrapper = mountPortal({
+			paymentMethods: [],
+			onUpdatePaymentMethod,
+		});
+		const add = wrapper
+			.findAll("button")
+			.find((button) => button.text() === "Add payment method")!;
+		await add.trigger("click");
+		expect(onUpdatePaymentMethod).toHaveBeenCalledWith();
+	});
+
+	it("collapses the plan comparison", async () => {
+		const wrapper = mountPortal({ section: "plans" });
+		const toggle = wrapper.get(".senly-customer-portal__compare-toggle");
+		expect(toggle.attributes("aria-expanded")).toBe("true");
+		await toggle.trigger("click");
+		expect(toggle.attributes("aria-expanded")).toBe("false");
+		expect(
+			wrapper.get(".senly-customer-portal__compare-body").attributes("inert"),
+		).toBeDefined();
+	});
+
+	it("rolls numeric amounts and passes other nodes through", () => {
+		const wrapper = mountPortal({
+			upcomingInvoice: {
+				date: "1 Nov",
+				amount: 3700,
+				lines: [{ label: "Overage", amount: h("em", "custom") }],
+			},
+		});
+		const lines = wrapper.findAll(".senly-customer-portal__line");
+		expect(lines[0]!.find("number-flow-vue").exists()).toBe(true);
+		expect(lines[1]!.get("dd").html()).toBe("<dd><em>custom</em></dd>");
+	});
+});
