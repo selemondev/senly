@@ -264,6 +264,30 @@ describe("test clock writes", () => {
 		}
 	});
 
+	it("names the latest allowed time when an advance goes too far", async () => {
+		const message =
+			"This advance covers more than two billing periods. Advance to the latest allowed time, then advance again.";
+		const { api } = clockApi({
+			advance: async () => {
+				throw Object.assign(new Error(message), {
+					name: "ENDPOINT_ERROR",
+					cause: Object.assign(new Error(message), {
+						statusCode: 400,
+						errorCode: "TEST_CLOCK_ADVANCE_TOO_FAR",
+						context: { latest_allowed_to: TARGET },
+					}),
+				});
+			},
+		});
+		const error = await rejection(
+			advanceTestClock(api, CLOCK_ID, { to: "2034-01-01T00:00:00Z" }),
+		);
+		expect([error.code, error.message]).toEqual([
+			"invalid_input",
+			`${message} The latest allowed time is 2026-02-01T00:00:00.000Z.`,
+		]);
+	});
+
 	it("deletes a clock, and calls a missing one an unknown test clock", async () => {
 		const gone = clockApi({
 			delete: async () => ({
