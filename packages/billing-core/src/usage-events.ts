@@ -35,7 +35,12 @@ export type UsageEventsLabels = {
 	justNow: string;
 	empty: string;
 	emptyDescription: string;
+	/** Meter filter and search both set; `{meter}` and `{query}` are replaced. */
 	noMatches: string;
+	/** Only the meter filter is set; `{meter}` is replaced. */
+	noMatchesMeter: string;
+	/** Only the search is set; `{query}` is replaced. */
+	noMatchesSearch: string;
 	clearFilters: string;
 	loadMore: string;
 	loading: string;
@@ -61,7 +66,9 @@ export const defaultUsageEventsLabels: UsageEventsLabels = {
 	empty: "No usage events yet",
 	emptyDescription:
 		"Each metered request, message or upload appears here as it is recorded.",
-	noMatches: "No events match the current filters",
+	noMatches: "No events for {meter} match “{query}”",
+	noMatchesMeter: "No events for {meter}",
+	noMatchesSearch: "No events match “{query}”",
 	clearFilters: "Clear filters",
 	loadMore: "Load more",
 	loading: "Loading more events…",
@@ -166,6 +173,23 @@ export function filterUsageEvents(
 		);
 	});
 	return { visible, filtered: meter !== null || needle !== "" };
+}
+
+/** Names the active filters, so the empty state says what to clear. */
+export function usageEventsNoMatchesLabel(
+	filter: UsageEventsFilter,
+	meterName: (id: string) => string,
+	labels: Pick<
+		UsageEventsLabels,
+		"noMatches" | "noMatchesMeter" | "noMatchesSearch"
+	>,
+): string {
+	const query = filter.searchable ? filter.query.trim() : "";
+	if (filter.meter === null) return fill(labels.noMatchesSearch, { query });
+	const meter = meterName(filter.meter);
+	return query === ""
+		? fill(labels.noMatchesMeter, { meter })
+		: fill(labels.noMatches, { meter, query });
 }
 
 export type UsageEventDayGroup = {

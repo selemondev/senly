@@ -12,6 +12,7 @@ import {
 	usageEventFilterOptions,
 	usageEventQuantityLabel,
 	usageEventsCountLabel,
+	usageEventsNoMatchesLabel,
 	usageEventTimeLabel,
 } from "@senly/billing-core";
 import { type AcceptableValue, SelectRoot } from "reka-ui";
@@ -161,6 +162,13 @@ const status = computed(() =>
 				copy.value,
 			),
 );
+const noMatches = computed(() =>
+	usageEventsNoMatchesLabel(
+		{ meter: meter.value, query: query.value, searchable: props.searchable },
+		meterName,
+		copy.value,
+	),
+);
 const showFooter = computed(
 	() => props.onLoadMore !== undefined && (props.hasMore || props.loading),
 );
@@ -280,7 +288,7 @@ function clearFilters() {
 			v-if="result.visible.length === 0 && result.filtered"
 			class="senly-usage-events__empty"
 		>
-			<p class="senly-usage-events__empty-title">{{ copy.noMatches }}</p>
+			<p class="senly-usage-events__empty-title">{{ noMatches }}</p>
 			<Button variant="outline" size="sm" @click="clearFilters">
 				{{ copy.clearFilters }}
 			</Button>
@@ -318,7 +326,7 @@ function clearFilters() {
 					:key="event.id"
 					class="senly-usage-events__row"
 				>
-					<td class="senly-usage-events__meter">
+					<td class="senly-usage-events__meter" :title="meterName(event.meter)">
 						{{ meterName(event.meter) }}
 					</td>
 					<td class="senly-usage-events__source">
