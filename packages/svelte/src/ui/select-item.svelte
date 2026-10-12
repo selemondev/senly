@@ -22,6 +22,7 @@
 		<div
 			{...props}
 			data-slot="select-item"
+			aria-selected={selected ? "true" : "false"}
 			class={cn("senly-select__item", className)}
 		>
 			{#if selected}
