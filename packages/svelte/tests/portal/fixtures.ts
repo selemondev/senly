@@ -1,11 +1,18 @@
 import type { ReactElement } from "react";
 
 import type { CustomerPortalProps } from "../../src/components/portal/CustomerPortal.svelte";
-import { domTree, renderReact, type TreeNode, type TreeOptions } from "../usage/parity";
+import {
+	domTree,
+	renderReact,
+	type TreeNode,
+	type TreeOptions,
+} from "../usage/parity";
 
 export { renderReact, renderSvelte } from "../usage/parity";
 // Each framework registers number-flow under its own tag; the light DOM is otherwise identical.
-function normaliseTags(nodes: Array<TreeNode | string>): Array<TreeNode | string> {
+function normaliseTags(
+	nodes: Array<TreeNode | string>,
+): Array<TreeNode | string> {
 	return nodes.map((node) =>
 		typeof node === "string"
 			? node
@@ -54,7 +61,13 @@ export const plans = [
 ] satisfies NonNullable<CustomerPortalProps["plans"]>;
 
 export const invoices = [
-	{ id: "in_1", number: "INV-001", date: "Jan 1", amount: "KES 3,000", status: "paid" },
+	{
+		id: "in_1",
+		number: "INV-001",
+		date: "Jan 1",
+		amount: "KES 3,000",
+		status: "paid",
+	},
 	{
 		id: "in_2",
 		number: "INV-002",
@@ -63,8 +76,20 @@ export const invoices = [
 		amount: "KES 3,000",
 		status: "open",
 	},
-	{ id: "in_3", number: "INV-003", date: "Mar 1", amount: "KES 3,000", status: "overdue" },
-	{ id: "in_4", number: "INV-004", date: "Apr 1", amount: "KES 3,000", status: "void" },
+	{
+		id: "in_3",
+		number: "INV-003",
+		date: "Mar 1",
+		amount: "KES 3,000",
+		status: "overdue",
+	},
+	{
+		id: "in_4",
+		number: "INV-004",
+		date: "Apr 1",
+		amount: "KES 3,000",
+		status: "void",
+	},
 ] satisfies NonNullable<CustomerPortalProps["invoices"]>;
 
 export const paymentMethods = [
@@ -108,7 +133,11 @@ export const fullProps = {
 		],
 	},
 	plansNote: "Prices exclude VAT.",
-	billingDetails: { name: "Ada Lovelace", email: "billing@example.com", phone: "+254 700 000 000" },
+	billingDetails: {
+		name: "Ada Lovelace",
+		email: "billing@example.com",
+		phone: "+254 700 000 000",
+	},
 	invoiceSummary: { paidThisYear: 9000, paidCount: 3, outstanding: 6000 },
 	format: { style: "currency", currency: "KES" },
 	locales: "en-KE",

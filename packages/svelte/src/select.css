@@ -7,7 +7,9 @@
 }
 
 @media (forced-colors: active) {
-	:where(.senly-select[data-keyboard-nav] .senly-select__item[data-highlighted]) {
+	:where(
+		.senly-select[data-keyboard-nav] .senly-select__item[data-highlighted]
+	) {
 		outline-color: Highlight;
 	}
 }

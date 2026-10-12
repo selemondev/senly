@@ -266,13 +266,18 @@ function keyboardMove(event: KeyboardEvent) {
 	const count = props.data.length;
 	const { index, active: shown } = keyboard.value;
 	if (event.key === "Enter") {
-		if (index !== null && index < count) keyboard.value = { index, active: !shown };
+		if (index !== null && index < count)
+			keyboard.value = { index, active: !shown };
 		return;
 	}
 	if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
 	const step = event.key === "ArrowRight" ? 1 : -1;
 	const next =
-		index === null || index >= count ? (step > 0 ? 0 : count - 1) : index + step;
+		index === null || index >= count
+			? step > 0
+				? 0
+				: count - 1
+			: index + step;
 	if (next < 0 || next >= count) return;
 	keyboard.value = { index: next, active: true };
 }
@@ -287,7 +292,8 @@ function focusChart() {
 }
 
 function blurChart() {
-	if (keyboard.value.active) keyboard.value = { ...keyboard.value, active: false };
+	if (keyboard.value.active)
+		keyboard.value = { ...keyboard.value, active: false };
 }
 
 onBeforeUnmount(() => {
