@@ -35,7 +35,8 @@ export async function renderSvelte<Props extends Record<string, unknown>>(
 	return host;
 }
 
-const ID_ATTRIBUTE = /^(id|for|name|aria-labelledby|aria-describedby|aria-controls)$/;
+const ID_ATTRIBUTE =
+	/^(id|for|name|aria-labelledby|aria-describedby|aria-controls)$/;
 
 // Select internals differ between Base UI and bits-ui; the shared contract is the trigger's classes, role,
 // label wiring and rendered value.
@@ -49,12 +50,14 @@ const LIBRARY_ATTRIBUTE =
  */
 export function serialise(root: Element): string {
 	const labelled = root.querySelector("[aria-labelledby$='-title']");
-	const base = labelled?.getAttribute("aria-labelledby")?.replace(/-title$/, "") ?? "";
+	const base =
+		labelled?.getAttribute("aria-labelledby")?.replace(/-title$/, "") ?? "";
 	const out: string[] = [];
 	const walk = (node: Node, depth: number) => {
 		const pad = "  ".repeat(depth);
 		if (node.nodeType === Node.TEXT_NODE) {
-			if (node.textContent) out.push(`${pad}${JSON.stringify(node.textContent)}`);
+			if (node.textContent)
+				out.push(`${pad}${JSON.stringify(node.textContent)}`);
 			return;
 		}
 		if (!(node instanceof Element)) return;
@@ -68,12 +71,18 @@ export function serialise(root: Element): string {
 		const selectValue = node.getAttribute("data-slot") === "select-value";
 		const attributes: string[] = [];
 		for (const { name, value } of node.attributes) {
-			if (trigger ? !SELECT_TRIGGER_ATTRIBUTE.test(name) : LIBRARY_ATTRIBUTE.test(name)) continue;
+			if (
+				trigger
+					? !SELECT_TRIGGER_ATTRIBUTE.test(name)
+					: LIBRARY_ATTRIBUTE.test(name)
+			)
+				continue;
 			if (selectValue && name === "id") continue;
 			if (tag === "input" && (name === "value" || name === "checked")) continue;
 			let shown = value;
 			if (ID_ATTRIBUTE.test(name) && base) shown = value.split(base).join("ID");
-			if (name === "style" && node instanceof HTMLElement) shown = node.style.cssText;
+			if (name === "style" && node instanceof HTMLElement)
+				shown = node.style.cssText;
 			attributes.push(`${name}=${JSON.stringify(shown)}`);
 		}
 		attributes.sort();
@@ -82,10 +91,16 @@ export function serialise(root: Element): string {
 			if (node.type === "radio" || node.type === "checkbox")
 				attributes.push(`.checked=${node.checked}`);
 		}
-		out.push(`${pad}<${tag}${attributes.length ? ` ${attributes.join(" ")}` : ""}>`);
+		out.push(
+			`${pad}<${tag}${attributes.length ? ` ${attributes.join(" ")}` : ""}>`,
+		);
 		const children: Node[] = [];
 		for (const child of node.childNodes) {
-			if (child.nodeType !== Node.TEXT_NODE && child.nodeType !== Node.ELEMENT_NODE) continue;
+			if (
+				child.nodeType !== Node.TEXT_NODE &&
+				child.nodeType !== Node.ELEMENT_NODE
+			)
+				continue;
 			if (child.nodeType === Node.TEXT_NODE && !child.textContent) continue;
 			const last = children.at(-1);
 			// bits-ui's Select root template puts a space between its portal and its hidden input.
@@ -96,7 +111,10 @@ export function serialise(root: Element): string {
 				last.getAttribute("data-slot") === "select-trigger"
 			)
 				continue;
-			if (child.nodeType === Node.TEXT_NODE && last?.nodeType === Node.TEXT_NODE)
+			if (
+				child.nodeType === Node.TEXT_NODE &&
+				last?.nodeType === Node.TEXT_NODE
+			)
 				children[children.length - 1] = document.createTextNode(
 					(last.textContent ?? "") + (child.textContent ?? ""),
 				);

@@ -229,7 +229,10 @@ describe("UsageChart behaviour", () => {
 		expect(wrapper.find(".recharts-tooltip-cursor").exists()).toBe(true);
 		expect(wrapper.findAll(".recharts-active-dot")).toHaveLength(2);
 		// Recharts paints the line cursor and active dots over the areas and under the axes.
-		const order = Array.from(svg.element.children, (node) => node.getAttribute("class") ?? "");
+		const order = Array.from(
+			svg.element.children,
+			(node) => node.getAttribute("class") ?? "",
+		);
 		const at = (name: string) => order.map((cls) => cls.includes(name));
 		expect(at("recharts-tooltip-cursor").indexOf(true)).toBeGreaterThan(
 			at("recharts-area").lastIndexOf(true),

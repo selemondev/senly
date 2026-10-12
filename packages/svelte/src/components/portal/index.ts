@@ -20,5 +20,11 @@ export {
 	type CustomerPortalUpcomingInvoice,
 	type CustomerPortalUsageHistory,
 } from "./CustomerPortal.svelte";
-export { default as HoldToConfirm, type HoldToConfirmProps } from "./HoldToConfirm.svelte";
-export { default as ScrollFadeList, type ScrollFadeListProps } from "./ScrollFadeList.svelte";
+export {
+	default as HoldToConfirm,
+	type HoldToConfirmProps,
+} from "./HoldToConfirm.svelte";
+export {
+	default as ScrollFadeList,
+	type ScrollFadeListProps,
+} from "./ScrollFadeList.svelte";
