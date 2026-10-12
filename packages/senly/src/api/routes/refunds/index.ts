@@ -29,6 +29,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { now, runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import {
 	claimIdempotencyRecord,
@@ -53,6 +54,7 @@ import {
 	refundListRequestSchema,
 	refundProcessRequestSchema,
 } from "@/core/schemas";
+import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
@@ -211,111 +213,123 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 						404,
 					);
 				}
+				return await runWithClock(
+					await resolveRowClock(
+						ctx.context.internalAdapter,
+						intent.test_clock_id,
+					),
+					async () => {
+						if (intent.status !== PaymentIntentStatus.SUCCEEDED) {
+							throw new ApiError(
+								`Payment intent ${payment_intent_id} is not SUCCEEDED and cannot be refunded`,
+								"REFUND_PAYMENT_INTENT_NOT_SUCCEEDED",
+								400,
+							);
+						}
 
-				if (intent.status !== PaymentIntentStatus.SUCCEEDED) {
-					throw new ApiError(
-						`Payment intent ${payment_intent_id} is not SUCCEEDED and cannot be refunded`,
-						"REFUND_PAYMENT_INTENT_NOT_SUCCEEDED",
-						400,
-					);
-				}
-
-				const consumed =
-					await ctx.context.internalAdapter.sumRefundAmountByPaymentIntent(
-						payment_intent_id,
-						REFUND_CONSUMING_STATUSES,
-					);
-
-				const refundable = computeRefundableAmount(intent.amount, consumed);
-				const requestedAmount = amount ?? refundable;
-
-				if (requestedAmount <= 0 || requestedAmount > refundable) {
-					throw new ApiError(
-						`Refund amount ${requestedAmount} exceeds the refundable balance ${refundable} for payment intent ${payment_intent_id}`,
-						"REFUND_AMOUNT_EXCEEDS_PAYMENT",
-						400,
-					);
-				}
-
-				if (
-					intent.provider === PaymentProviders.DARAJA &&
-					requestedAmount !== refundable &&
-					!isWholeShillingAmount(requestedAmount)
-				) {
-					throw new ApiError(
-						`M-PESA reverses whole shillings only: refund amount ${requestedAmount} must be a multiple of 100, or the full refundable balance ${refundable}`,
-						"REFUND_AMOUNT_NOT_WHOLE_SHILLINGS",
-						400,
-					);
-				}
-
-				const { result, event } = await atomicStateChange(
-					ctx.context.adapter,
-					ctx.context.internalAdapter,
-					{
-						execute: () =>
-							ctx.context.internalAdapter.createRefund({
+						const consumed =
+							await ctx.context.internalAdapter.sumRefundAmountByPaymentIntent(
 								payment_intent_id,
-								customer_id: intent.customer_id,
-								amount: requestedAmount,
-								currency: intent.currency,
-								reason: reason as RefundReason | undefined,
-								provider: intent.provider as Providers,
-								description,
-								idempotency_key: idempotencyKey,
-								metadata,
-							}),
-						event: (refund) => ({
-							type: EventsEnum.REFUND_CREATED,
-							data: { refund },
-							object_type: "refund",
-							object_id: refund.id,
-							api_version: ctx.context.version,
-							request_id: ctx.context.requestId,
-							idempotency_key: generateEventIdempotencyKey(
-								EventsEnum.REFUND_CREATED,
-								refund.id,
-							),
-						}),
-						afterEvent: async ({ result: refund, event }) => {
-							await ctx.context.internalAdapter.createAuditLog({
-								action: AuditAction.CREATE,
-								actor_type: AuditActor.API,
-								object_type: "refund",
-								object_id: refund.id,
-								changes: { after: refund },
-								...getRefundAuditContext(ctx, event.api_version),
-							});
-							await completeIdempotencyRecord(ctx.context, {
-								recordId: acquiredIdempotencyRecordId!,
-								lockToken: acquiredIdempotencyLockToken!,
-								responseBody: refund,
-								responseStatus: 201,
-							});
-						},
+								REFUND_CONSUMING_STATUSES,
+							);
+
+						const refundable = computeRefundableAmount(intent.amount, consumed);
+						const requestedAmount = amount ?? refundable;
+
+						if (requestedAmount <= 0 || requestedAmount > refundable) {
+							throw new ApiError(
+								`Refund amount ${requestedAmount} exceeds the refundable balance ${refundable} for payment intent ${payment_intent_id}`,
+								"REFUND_AMOUNT_EXCEEDS_PAYMENT",
+								400,
+							);
+						}
+
+						if (
+							intent.provider === PaymentProviders.DARAJA &&
+							requestedAmount !== refundable &&
+							!isWholeShillingAmount(requestedAmount)
+						) {
+							throw new ApiError(
+								`M-PESA reverses whole shillings only: refund amount ${requestedAmount} must be a multiple of 100, or the full refundable balance ${refundable}`,
+								"REFUND_AMOUNT_NOT_WHOLE_SHILLINGS",
+								400,
+							);
+						}
+
+						const { result, event } = await atomicStateChange(
+							ctx.context.adapter,
+							ctx.context.internalAdapter,
+							{
+								execute: () =>
+									ctx.context.internalAdapter.createRefund({
+										payment_intent_id,
+										customer_id: intent.customer_id,
+										amount: requestedAmount,
+										currency: intent.currency,
+										reason: reason as RefundReason | undefined,
+										provider: intent.provider as Providers,
+										description,
+										idempotency_key: idempotencyKey,
+										metadata,
+									}),
+								event: (refund) => ({
+									type: EventsEnum.REFUND_CREATED,
+									data: { refund },
+									object_type: "refund",
+									object_id: refund.id,
+									api_version: ctx.context.version,
+									request_id: ctx.context.requestId,
+									idempotency_key: generateEventIdempotencyKey(
+										EventsEnum.REFUND_CREATED,
+										refund.id,
+									),
+								}),
+								afterEvent: async ({ result: refund, event }) => {
+									await ctx.context.internalAdapter.createAuditLog({
+										action: AuditAction.CREATE,
+										actor_type: AuditActor.API,
+										object_type: "refund",
+										object_id: refund.id,
+										changes: { after: refund },
+										...getRefundAuditContext(ctx, event.api_version),
+									});
+									await completeIdempotencyRecord(ctx.context, {
+										recordId: acquiredIdempotencyRecordId!,
+										lockToken: acquiredIdempotencyLockToken!,
+										responseBody: refund,
+										responseStatus: 201,
+									});
+								},
+							},
+						);
+						acquiredIdempotencyRecordId = null;
+						acquiredIdempotencyLockToken = null;
+
+						await runPostCommitEffects(ctx, {
+							event,
+							scope: "refund.create",
+							task: async () => {
+								emitEvent(ctx.context, {
+									type: "refund.created",
+									data: buildEventData({
+										domain: "refund",
+										action: "created",
+										resource: result,
+										request: getRefundRequestMeta(
+											ctx,
+											"/refunds",
+											startedAt,
+											201,
+										),
+										related: { paymentIntentId: payment_intent_id },
+									}),
+								});
+							},
+						});
+
+						return ctx.json(result, { status: 201 });
 					},
 				);
-				acquiredIdempotencyRecordId = null;
-				acquiredIdempotencyLockToken = null;
-
-				await runPostCommitEffects(ctx, {
-					event,
-					scope: "refund.create",
-					task: async () => {
-						emitEvent(ctx.context, {
-							type: "refund.created",
-							data: buildEventData({
-								domain: "refund",
-								action: "created",
-								resource: result,
-								request: getRefundRequestMeta(ctx, "/refunds", startedAt, 201),
-								related: { paymentIntentId: payment_intent_id },
-							}),
-						});
-					},
-				});
-
-				return ctx.json(result, { status: 201 });
 			} catch (error) {
 				// `refunds_in_flight_idx` allows one PENDING/PROCESSING refund per payment intent.
 				if (violatesConstraint(error, "refunds_in_flight_idx")) {
@@ -586,94 +600,101 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 			if (!existing) {
 				throw new ApiError(`Refund ${id} not found`, "REFUND_NOT_FOUND", 404);
 			}
+			return await runWithClock(
+				await resolveRowClock(
+					ctx.context.internalAdapter,
+					existing.test_clock_id,
+				),
+				async () => {
+					const previousStatus = existing.status;
+					transitionRefund(existing.status as RefundStatus, { type: "CANCEL" });
 
-			const previousStatus = existing.status;
-			transitionRefund(existing.status as RefundStatus, { type: "CANCEL" });
-
-			const { result, event } = await atomicStateChange(
-				ctx.context.adapter,
-				ctx.context.internalAdapter,
-				{
-					execute: async () => {
-						const canceled =
-							await ctx.context.internalAdapter.updateRefundStatusIfCurrent(
-								id,
-								[RefundStatus.PENDING, RefundStatus.FAILED],
-								{ status: RefundStatus.CANCELED, canceled_at: new Date() },
-							);
-						if (!canceled) {
-							const current =
-								await ctx.context.internalAdapter.findRefundById(id);
-							if (current) {
-								transitionRefund(current.status as RefundStatus, {
-									type: "CANCEL",
-								});
-							}
-							throw new ApiError(
-								`Refund ${id} can no longer be canceled`,
-								"REFUND_ALREADY_PROCESSING",
-								409,
-							);
-						}
-						return canceled;
-					},
-					event: (refund) => ({
-						type: EventsEnum.REFUND_CANCELED,
-						data: { refund },
-						object_type: "refund",
-						object_id: id,
-						api_version: ctx.context.version,
-						request_id: ctx.context.requestId,
-						idempotency_key: generateEventIdempotencyKey(
-							EventsEnum.REFUND_CANCELED,
-							id,
-						),
-					}),
-					afterEvent: async ({ event }) => {
-						await ctx.context.internalAdapter.createAuditLog({
-							action: AuditAction.CANCEL,
-							actor_type: AuditActor.API,
-							object_type: "refund",
-							object_id: id,
-							changes: {
-								before: { status: previousStatus },
-								after: {
-									status: RefundStatus.CANCELED,
-									...(cancellation_reason ? { cancellation_reason } : {}),
-								},
+					const { result, event } = await atomicStateChange(
+						ctx.context.adapter,
+						ctx.context.internalAdapter,
+						{
+							execute: async () => {
+								const canceled =
+									await ctx.context.internalAdapter.updateRefundStatusIfCurrent(
+										id,
+										[RefundStatus.PENDING, RefundStatus.FAILED],
+										{ status: RefundStatus.CANCELED, canceled_at: now() },
+									);
+								if (!canceled) {
+									const current =
+										await ctx.context.internalAdapter.findRefundById(id);
+									if (current) {
+										transitionRefund(current.status as RefundStatus, {
+											type: "CANCEL",
+										});
+									}
+									throw new ApiError(
+										`Refund ${id} can no longer be canceled`,
+										"REFUND_ALREADY_PROCESSING",
+										409,
+									);
+								}
+								return canceled;
 							},
-							...getRefundAuditContext(ctx, event.api_version),
-						});
-					},
+							event: (refund) => ({
+								type: EventsEnum.REFUND_CANCELED,
+								data: { refund },
+								object_type: "refund",
+								object_id: id,
+								api_version: ctx.context.version,
+								request_id: ctx.context.requestId,
+								idempotency_key: generateEventIdempotencyKey(
+									EventsEnum.REFUND_CANCELED,
+									id,
+								),
+							}),
+							afterEvent: async ({ event }) => {
+								await ctx.context.internalAdapter.createAuditLog({
+									action: AuditAction.CANCEL,
+									actor_type: AuditActor.API,
+									object_type: "refund",
+									object_id: id,
+									changes: {
+										before: { status: previousStatus },
+										after: {
+											status: RefundStatus.CANCELED,
+											...(cancellation_reason ? { cancellation_reason } : {}),
+										},
+									},
+									...getRefundAuditContext(ctx, event.api_version),
+								});
+							},
+						},
+					);
+
+					await runPostCommitEffects(ctx, {
+						event,
+						scope: "refund.cancel",
+						task: async () => {
+							emitEvent(ctx.context, {
+								type: "refund.canceled",
+								data: buildEventData({
+									domain: "refund",
+									action: "canceled",
+									resource: result,
+									request: getRefundRequestMeta(
+										ctx,
+										"/refunds/:id/cancel",
+										startedAt,
+										200,
+									),
+									details: {
+										previousStatus,
+										cancellation_reason: cancellation_reason ?? null,
+									},
+								}),
+							});
+						},
+					});
+
+					return ctx.json(result, { status: 200 });
 				},
 			);
-
-			await runPostCommitEffects(ctx, {
-				event,
-				scope: "refund.cancel",
-				task: async () => {
-					emitEvent(ctx.context, {
-						type: "refund.canceled",
-						data: buildEventData({
-							domain: "refund",
-							action: "canceled",
-							resource: result,
-							request: getRefundRequestMeta(
-								ctx,
-								"/refunds/:id/cancel",
-								startedAt,
-								200,
-							),
-							details: {
-								previousStatus,
-								cancellation_reason: cancellation_reason ?? null,
-							},
-						}),
-					});
-				},
-			});
-
-			return ctx.json(result, { status: 200 });
 		},
 	);
 
