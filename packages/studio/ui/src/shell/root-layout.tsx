@@ -57,8 +57,9 @@ import {
 import type { ReactElement, ReactNode, RefObject } from "react";
 
 import type { Handshake } from "../lib/connector";
+import { createDomainClient } from "../lib/domain-client";
 import { RAIL_OPEN_KEY, usePersistedFlag } from "../lib/persisted-flag";
-import { useHandshake } from "../lib/queries";
+import { useHandshake, useTestClocksEnabled } from "../lib/queries";
 import { useTheme } from "../lib/theme";
 import type { Theme } from "../lib/theme";
 import {
@@ -452,6 +453,10 @@ const ConnectedShell = ({
 		isPending,
 		refetch,
 	} = useHandshake(session.client);
+	const testClocksOn = useTestClocksEnabled(
+		createDomainClient(session.client, session.pairing),
+		handshake !== undefined,
+	);
 	const [paletteOpen, setPaletteOpen] = useState(false);
 	const [personalizationOpen, setPersonalizationOpen] = useState(false);
 	const [reportOpen, setReportOpen] = useState(false);
@@ -563,6 +568,7 @@ const ConnectedShell = ({
 		}
 
 		for (const item of routableNavItems()) {
+			if (item.id === "test-clocks" && !testClocksOn) continue;
 			const { to, goKey } = item;
 			if (to === undefined) continue;
 			list.push({
@@ -576,7 +582,7 @@ const ConnectedShell = ({
 			});
 		}
 		return list;
-	}, [theme, onToggleTheme, refetch, navigate]);
+	}, [theme, onToggleTheme, refetch, navigate, testClocksOn]);
 
 	useRegisterActions(actions);
 
@@ -613,23 +619,25 @@ const ConnectedShell = ({
 				{NAV_GROUPS.map((group) => {
 					const rows = (
 						<SidebarMenu>
-							{group.items.map((item) => (
-								<NavRow
-									key={item.id}
-									item={item}
-									// External items need this run's pairing fragment, so the href is built here.
-									externalHref={
-										item.external === true ? referenceHref : undefined
-									}
-									pathname={location.pathname}
-									onActivate={() => {
-										if (compact && item.to !== undefined) {
-											drawerExit.current = "main";
+							{group.items
+								.filter((item) => item.id !== "test-clocks" || testClocksOn)
+								.map((item) => (
+									<NavRow
+										key={item.id}
+										item={item}
+										// External items need this run's pairing fragment, so the href is built here.
+										externalHref={
+											item.external === true ? referenceHref : undefined
 										}
-										setDrawerOpen(false);
-									}}
-								/>
-							))}
+										pathname={location.pathname}
+										onActivate={() => {
+											if (compact && item.to !== undefined) {
+												drawerExit.current = "main";
+											}
+											setDrawerOpen(false);
+										}}
+									/>
+								))}
 						</SidebarMenu>
 					);
 
