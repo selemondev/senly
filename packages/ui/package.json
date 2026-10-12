@@ -526,6 +526,10 @@
       "dev-source": "./src/styles/tokens.css",
       "default": "./dist/tokens.css"
     },
+    "./css/*.css": {
+      "dev-source": "./src/components/*.css",
+      "default": "./dist/components/*.css"
+    },
     "./package.json": "./package.json"
   },
   "publishConfig": {

@@ -22,5 +22,11 @@
     "packages/**/*.test.tsx",
     "packages/**/*.spec.ts",
     "packages/**/*.spec.tsx"
+  ],
+  "exclude": [
+    "**/dist/**",
+    "**/node_modules/**",
+    "packages/svelte/**",
+    "packages/vue/**"
   ]
 }
