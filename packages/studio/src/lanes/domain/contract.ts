@@ -33,6 +33,9 @@ export const DOMAIN_LIST_LIMIT_MAX = 100;
 
 export const DETAIL_RELATED_LIMIT = 10;
 
+/** One advance can bill many records, so the clock's timeline shows more than other detail pages. */
+export const TEST_CLOCK_TIMELINE_LIMIT = 50;
+
 /**
  * The deliveries table inside the endpoint detail pages 25 rows where the
  * SDK's own list default is 10: that table is the reason a reader opens
@@ -2521,7 +2524,7 @@ export const decodeTestClockListQuery = (
 	});
 };
 
-/** The clock, its customers (at most 100) and the newest events on its customers' records. */
+/** The clock, its customers (at most 100) and the newest {@link TEST_CLOCK_TIMELINE_LIMIT} events on the records it owns. */
 export const testClockDetailSchema = z.object({
 	clock: testClockSummarySchema,
 	customers: z.array(customerSummarySchema),

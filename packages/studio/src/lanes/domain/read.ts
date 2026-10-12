@@ -22,6 +22,7 @@ import {
 	paymentIntentIdSchema,
 	priceIdSchema,
 	productIdSchema,
+	TEST_CLOCK_TIMELINE_LIMIT,
 	transactionIdSchema,
 	webhookDeliveryIdSchema,
 	webhookEndpointIdSchema,
@@ -3579,7 +3580,7 @@ export const readTestClockRecords = async (
 	const events = await ctx.adapter.findMany({
 		model: "events",
 		where: [{ field: "object_id", value: objectIds, operator: "in" }],
-		limit: DETAIL_RELATED_LIMIT,
+		limit: TEST_CLOCK_TIMELINE_LIMIT,
 		sortBy: { field: "created_at", direction: "desc" },
 	});
 

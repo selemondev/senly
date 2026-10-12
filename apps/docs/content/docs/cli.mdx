@@ -530,14 +530,14 @@ bunx @senly/cli clock advance clock_0192a7c4 --to 30d --wait
 | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | `create [--name <name>] [--time <date>]`                        | Creates a clock. `--time` is an ISO date; the default is now.                                                        |
 | `list [--limit <n>]`                                            | Lists clocks with their time and status. `--limit` is 1 to 100, default 20.                                          |
-| `advance <id> --to <date> [--wait]`                             | Moves the clock to an ISO date, or by `12h`, `30d`, `2w` or `1m` from its current time. `--wait` waits for `READY`.  |
+| `advance <id> --to <date> [--wait] [--timeout <seconds>]`       | Moves the clock to an ISO date, or by `12h`, `30d`, `2w` or `1m` from its current time. `--wait` waits for `READY`.  |
 | `outcomes <id> <outcomes> [--kind payment\|refund]`             | Queues the results of the next simulated payments or refunds, comma-separated, such as `insufficient_funds,success`. |
 | `paybill <id> --account <account> --amount <n> --phone <phone>` | Simulates a paybill payment. `--amount` is in the currency's minor unit; the account is usually an invoice number.   |
 | `delete <id>`                                                   | Deletes the clock and the customers on it.                                                                           |
 
 Each subcommand also takes `--url <url>`, the running app's URL, which defaults to `baseURL` in the billing file, then `SENLY_URL`. The outcomes are `success`, `insufficient_funds`, `no_response`, `cancelled` and `wrong_pin`. A month (`1m`) keeps the day of the month, so January 31 moves to the last day of February.
 
-`clock` refuses with exit code `3` when `NODE_ENV` is `production` or the app runs without `testClocks: true`. An advance past the limit exits with `2`, and its fix advances to the latest allowed time. When `--wait` sees the clock fail, `clock` exits with `1`, names the event that failed, and prints the command that resumes the advance. With `--json`, `data` is the clock, the list, the deletion or the paybill result, and errors carry the same `code` as the API.
+`clock` refuses with exit code `3` when `NODE_ENV` is `production` or the app runs without `testClocks: true`. An advance past the limit exits with `2`, and its fix advances to the latest allowed time. When `--wait` sees the clock fail, `clock` exits with `1`, names the event that failed, and prints the command that resumes the advance. `--wait` gives up after `--timeout` seconds, 120 by default, and exits with `1`; a clock that stays `ADVANCING` usually means no worker is processing the `test-clock-advance` queue. With `--json`, `data` is the clock, the list, the deletion or the paybill result, and errors carry the same `code` as the API.
 
 ## agents
 
