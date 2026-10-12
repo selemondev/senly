@@ -22,6 +22,7 @@ const subCommands: SubCommandsDef = {
 	doctor: () => import("./commands/doctor").then((m) => m.default),
 	listen: () => import("./commands/listen").then((m) => m.default),
 	trigger: () => import("./commands/trigger").then((m) => m.default),
+	clock: () => import("./commands/clock").then((m) => m.default),
 	agents: () => import("./commands/agents").then((m) => m.default),
 	ai: () => import("./commands/ai").then((m) => m.default),
 };
