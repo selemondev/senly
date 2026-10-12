@@ -123,6 +123,11 @@ const refundResponseOpenApiSchema = {
 			type: "string",
 			enum: ["PENDING", "PROCESSING", "SUCCEEDED", "FAILED", "CANCELED"],
 		},
+		test_clock_id: {
+			type: "string",
+			nullable: true,
+			description: "The test clock the customer is on, or null for real time",
+		},
 	},
 };
 

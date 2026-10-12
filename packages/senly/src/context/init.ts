@@ -1,5 +1,5 @@
 import type { EmailAdapter } from "@senly/email";
-import { SenlyError } from "@senly/errors";
+import { SenlyError, TestClocksDisabledError } from "@senly/errors";
 import { isDevelopment, isStudioRun } from "@senly/std-env";
 
 import { getAdapter } from "@/core/db/adapters/get-adapter";
@@ -154,15 +154,18 @@ export const init = async <Options extends SenlyOptions>(
 	// their ResultURL follows `baseURL` instead of only `SENLY_URL`.
 	paymentRegistry.register(createDarajaProvider(darajaClient));
 	const deliverSimulated = deliverToSenly(runtimeCtx);
-	const darajaClientFor = (testClockId: string | null) =>
-		options.testClocks && testClockId
-			? createSimulatedDarajaClient({
-					testClockId,
-					internalAdapter: ctx.internalAdapter,
-					deliver: deliverSimulated,
-					getBaseURL: () => ctx.baseURL,
-				})
-			: darajaClient;
+	const darajaClientFor = (testClockId: string | null) => {
+		if (!testClockId) return darajaClient;
+		// A clocked row must never reach Safaricom, even in a process started without test clocks.
+		if (!options.testClocks) throw new TestClocksDisabledError();
+		return createSimulatedDarajaClient({
+			testClockId,
+			internalAdapter: ctx.internalAdapter,
+			deliver: deliverSimulated,
+			queues: internalQueues,
+			getBaseURL: () => ctx.baseURL,
+		});
+	};
 	// Studio connectors observe but never operate: workers and schedulers belong to
 	// the host app's process.
 	if (!isStudioRun()) {

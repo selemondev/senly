@@ -253,6 +253,7 @@ const invoiceExample = {
 	attempt_count: 0,
 	next_payment_attempt: null,
 	description: "August subscription invoice",
+	test_clock_id: null,
 	metadata: {},
 	created_at: 1756290000,
 	updated_at: null,

@@ -82,8 +82,7 @@ describe.skipIf(unavailable !== null)(
 			await client.connect();
 			resetRedis();
 
-			// SAFETY: `testClocks` is set before SenlyOptions declares it.
-			const options = {
+			senly = createSenly<SenlyOptions>({
 				appName: "simulator-test",
 				baseURL: BASE_URL,
 				secret: "simulator-test-secret",
@@ -91,8 +90,7 @@ describe.skipIf(unavailable !== null)(
 				database: () => database.adapter,
 				redis: ioRedisAdapter({ client }),
 				testClocks: true,
-			} as SenlyOptions;
-			senly = createSenly<SenlyOptions>(options);
+			});
 			await senly.$context;
 		}, 120_000);
 

@@ -47,6 +47,7 @@ describe("customer external identity contract", () => {
 			default_payment_method: null,
 			deleted: false,
 			deleted_at: null,
+			test_clock_id: null,
 			metadata: {},
 			created_at: 1_700_000_000,
 			updated_at: null,
