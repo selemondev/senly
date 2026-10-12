@@ -188,7 +188,11 @@ describe("AnimatedNumber", () => {
 					() => () =>
 						h("p", [
 							h(AnimatedNumber, { value: value.value }),
-							h("span", { class: "after" }, value.value > 10 ? "/ year" : "/ month"),
+							h(
+								"span",
+								{ class: "after" },
+								value.value > 10 ? "/ year" : "/ month",
+							),
 						]),
 				),
 				{ attachTo: document.body },

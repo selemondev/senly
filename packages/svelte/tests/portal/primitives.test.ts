@@ -16,27 +16,53 @@ import { reactTree, renderSvelte, tree } from "./fixtures";
 
 describe("AnimatedNumber", () => {
 	it("matches React's markup", async () => {
-		const props = { value: 1234.5, locales: "en-US", format: { style: "currency", currency: "USD" } } as const;
-		const react = await reactTree(createElement(ReactAnimatedNumber, { ...props, className: "big" }));
-		const svelte = tree(await renderSvelte(AnimatedNumber, { ...props, class: "big" }));
+		const props = {
+			value: 1234.5,
+			locales: "en-US",
+			format: { style: "currency", currency: "USD" },
+		} as const;
+		const react = await reactTree(
+			createElement(ReactAnimatedNumber, { ...props, className: "big" }),
+		);
+		const svelte = tree(
+			await renderSvelte(AnimatedNumber, { ...props, class: "big" }),
+		);
 
 		expect(svelte).toEqual(react);
-		expect(svelte).toEqual([{ tag: "number-flow", attributes: { class: "big tabular-nums" }, children: [] }]);
+		expect(svelte).toEqual([
+			{
+				tag: "number-flow",
+				attributes: { class: "big tabular-nums" },
+				children: [],
+			},
+		]);
 	});
 
 	it("hands the formatted value to the custom element", async () => {
-		const host = await renderSvelte(AnimatedNumber, { value: 42, prefix: "~", suffix: " calls" });
-		const element = host.querySelector("number-flow-svelte") as HTMLElement & { created: boolean };
+		const host = await renderSvelte(AnimatedNumber, {
+			value: 42,
+			prefix: "~",
+			suffix: " calls",
+		});
+		const element = host.querySelector("number-flow-svelte") as HTMLElement & {
+			created: boolean;
+		};
 
 		expect(element.created).toBe(true);
 		expect(element.hasAttribute("data")).toBe(false);
-		expect(element.getAttribute("aria-label") ?? element.shadowRoot?.textContent).toContain("calls");
+		expect(
+			element.getAttribute("aria-label") ?? element.shadowRoot?.textContent,
+		).toContain("calls");
 	});
 
 	it("measures before the DOM updates and animates after, once per change, like React", async () => {
 		const calls: string[] = [];
-		const willUpdate = vi.spyOn(NumberFlowLite.prototype, "willUpdate").mockImplementation(() => calls.push("will"));
-		const didUpdate = vi.spyOn(NumberFlowLite.prototype, "didUpdate").mockImplementation(() => calls.push("did"));
+		const willUpdate = vi
+			.spyOn(NumberFlowLite.prototype, "willUpdate")
+			.mockImplementation(() => calls.push("will"));
+		const didUpdate = vi
+			.spyOn(NumberFlowLite.prototype, "didUpdate")
+			.mockImplementation(() => calls.push("did"));
 		const setData = vi.spyOn(NumberFlowLite.prototype, "data", "set");
 		const { rerender } = render(AnimatedNumber, { value: 10 });
 		setData.mockImplementation(() => calls.push("data"));
@@ -67,7 +93,9 @@ describe("ScrollFadeList", () => {
 		});
 
 		expect(tree(host)).toEqual(react);
-		expect((host.firstElementChild as HTMLElement).style.maxHeight).toBe("10rem");
+		expect((host.firstElementChild as HTMLElement).style.maxHeight).toBe(
+			"10rem",
+		);
 	});
 });
 
@@ -86,10 +114,20 @@ describe("HoldToConfirm", () => {
 	it("matches React's idle markup", async () => {
 		const onConfirm = () => {};
 		const react = await reactTree(
-			createElement(ReactHoldToConfirm, { ...labels, onConfirm, tone: "destructive", className: "danger" }),
+			createElement(ReactHoldToConfirm, {
+				...labels,
+				onConfirm,
+				tone: "destructive",
+				className: "danger",
+			}),
 		);
 		const svelte = tree(
-			await renderSvelte(HoldToConfirm, { ...labels, onConfirm, tone: "destructive", class: "danger" }),
+			await renderSvelte(HoldToConfirm, {
+				...labels,
+				onConfirm,
+				tone: "destructive",
+				class: "danger",
+			}),
 		);
 
 		expect(svelte).toEqual(react);
@@ -110,19 +148,32 @@ describe("HoldToConfirm", () => {
 
 	it("confirms after the hold and the undo window", async () => {
 		const onConfirm = vi.fn();
-		render(HoldToConfirm, { ...labels, onConfirm, durationMs: 1000, undoMs: 3000 });
+		render(HoldToConfirm, {
+			...labels,
+			onConfirm,
+			durationMs: 1000,
+			undoMs: 3000,
+		});
 		const button = screen.getByRole("button", { name: "Cancel plan" });
 
 		await fireEvent.pointerDown(button, { button: 0, pointerId: 1 });
-		expect(button.closest(".senly-hold")?.getAttribute("data-state")).toBe("holding");
-		expect(button.querySelector(".senly-hold__label")?.textContent).toBe("Hold to cancel");
+		expect(button.closest(".senly-hold")?.getAttribute("data-state")).toBe(
+			"holding",
+		);
+		expect(button.querySelector(".senly-hold__label")?.textContent).toBe(
+			"Hold to cancel",
+		);
 
 		vi.advanceTimersByTime(1000);
 		flushSync();
 		await tick();
 		const undo = screen.getByRole("button", { name: "Undo" });
-		expect(undo.closest(".senly-hold")?.getAttribute("data-state")).toBe("pending");
-		expect(document.querySelector("[aria-live='polite']")?.textContent).toBe("Cancelling");
+		expect(undo.closest(".senly-hold")?.getAttribute("data-state")).toBe(
+			"pending",
+		);
+		expect(document.querySelector("[aria-live='polite']")?.textContent).toBe(
+			"Cancelling",
+		);
 		expect(onConfirm).not.toHaveBeenCalled();
 
 		vi.advanceTimersByTime(3000);
@@ -141,13 +192,20 @@ describe("HoldToConfirm", () => {
 		await fireEvent.pointerUp(button);
 		vi.advanceTimersByTime(5000);
 
-		expect(button.closest(".senly-hold")?.getAttribute("data-state")).toBe("idle");
+		expect(button.closest(".senly-hold")?.getAttribute("data-state")).toBe(
+			"idle",
+		);
 		expect(onConfirm).not.toHaveBeenCalled();
 	});
 
 	it("ignores secondary buttons and disabled holds", async () => {
 		const onConfirm = vi.fn();
-		const { rerender } = render(HoldToConfirm, { ...labels, onConfirm, durationMs: 100, undoMs: 0 });
+		const { rerender } = render(HoldToConfirm, {
+			...labels,
+			onConfirm,
+			durationMs: 100,
+			undoMs: 0,
+		});
 		const button = screen.getByRole("button", { name: "Cancel plan" });
 
 		await fireEvent.pointerDown(button, { button: 2, pointerId: 1 });
@@ -163,7 +221,13 @@ describe("HoldToConfirm", () => {
 	it("holds with the keyboard, moves focus to Undo and back, and undoes", async () => {
 		const onConfirm = vi.fn();
 		const onUndo = vi.fn();
-		render(HoldToConfirm, { ...labels, onConfirm, onUndo, durationMs: 1000, undoMs: 3000 });
+		render(HoldToConfirm, {
+			...labels,
+			onConfirm,
+			onUndo,
+			durationMs: 1000,
+			undoMs: 3000,
+		});
 		const button = screen.getByRole("button", { name: "Cancel plan" });
 		button.focus();
 
@@ -186,9 +250,17 @@ describe("HoldToConfirm", () => {
 
 	it("commits a pending confirmation when unmounted", async () => {
 		const onConfirm = vi.fn();
-		const { unmount } = render(HoldToConfirm, { ...labels, onConfirm, durationMs: 100, undoMs: 3000 });
+		const { unmount } = render(HoldToConfirm, {
+			...labels,
+			onConfirm,
+			durationMs: 100,
+			undoMs: 3000,
+		});
 
-		await fireEvent.keyDown(screen.getByRole("button", { name: "Cancel plan" }), { key: "Enter" });
+		await fireEvent.keyDown(
+			screen.getByRole("button", { name: "Cancel plan" }),
+			{ key: "Enter" },
+		);
 		vi.advanceTimersByTime(100);
 		unmount();
 

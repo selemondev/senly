@@ -375,7 +375,10 @@ describe("UsageChart behaviour", () => {
 			2,
 		);
 		// Recharts paints the line cursor and active dots over the areas and under the axes.
-		const order = Array.from(surface.children, (node) => node.getAttribute("class") ?? "");
+		const order = Array.from(
+			surface.children,
+			(node) => node.getAttribute("class") ?? "",
+		);
 		const at = (name: string) => order.map((cls) => cls.includes(name));
 		expect(at("recharts-tooltip-cursor").indexOf(true)).toBeGreaterThan(
 			at("recharts-area").lastIndexOf(true),
@@ -383,7 +386,9 @@ describe("UsageChart behaviour", () => {
 		expect(at("recharts-active-dot").lastIndexOf(true)).toBeLessThan(
 			at("recharts-xAxis").indexOf(true),
 		);
-		const wrapper = host.querySelector<HTMLElement>(".recharts-tooltip-wrapper");
+		const wrapper = host.querySelector<HTMLElement>(
+			".recharts-tooltip-wrapper",
+		);
 		expect(wrapper?.style.visibility).toBe("visible");
 		// The stubbed ResizeObserver sizes the tooltip as large as the chart, so it flips to the left and top.
 		expect(wrapper?.className).toBe(
@@ -417,9 +422,13 @@ describe("UsageChart behaviour", () => {
 		await fireEvent.keyDown(surface, { key: "ArrowRight" });
 		expect(label()).toBe("Wed");
 		const cursor = host.querySelector(".recharts-tooltip-cursor");
-		expect(cursor?.getAttribute("class")).toBe("recharts-rectangle recharts-tooltip-cursor");
+		expect(cursor?.getAttribute("class")).toBe(
+			"recharts-rectangle recharts-tooltip-cursor",
+		);
 		// Recharts rounds its Rectangle path to four decimals.
-		expect(cursor?.getAttribute("d")).toMatch(/^M [\d.]+,[\d.]+ h [\d.]+ v [\d.]+ h -[\d.]+ Z$/);
+		expect(cursor?.getAttribute("d")).toMatch(
+			/^M [\d.]+,[\d.]+ h [\d.]+ v [\d.]+ h -[\d.]+ Z$/,
+		);
 		expect(cursor?.getAttribute("d")).not.toMatch(/\.\d{5,}/);
 		await fireEvent.keyDown(surface, { key: "ArrowLeft" });
 		expect(label()).toBe("Tue");
@@ -447,7 +456,12 @@ describe("UsageChart behaviour", () => {
 	});
 
 	it("does not open the keyboard tooltip when a click focuses the chart", async () => {
-		const host = await renderSvelte(UsageChart, { title: "Calls", type: "bar", data, series });
+		const host = await renderSvelte(UsageChart, {
+			title: "Calls",
+			type: "bar",
+			data,
+			series,
+		});
 		const surface = host.querySelector<SVGSVGElement>("svg.recharts-surface");
 		if (!surface) throw new Error("no chart surface");
 		const label = () =>
