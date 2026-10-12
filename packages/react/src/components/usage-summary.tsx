@@ -1,62 +1,28 @@
 "use client";
 
+import {
+	compareToPrevious,
+	defaultUsageSummaryLabels,
+	fill,
+	periodProgress,
+	plural,
+	projectUsage,
+	type UsageSummaryComparison,
+	type UsageSummaryDirection,
+	usageSummaryFormats,
+	type UsageSummaryLabels,
+	type UsageSummaryPeriod as CoreUsageSummaryPeriod,
+	type UsageSummaryTile,
+} from "@senly/billing-core";
 import { cn } from "@senly/ui";
 import type { ReactNode } from "react";
 import { useId } from "react";
 
 import { AnimatedNumber, type AnimatedNumberFormat } from "./animated-number";
-import { fill, plural } from "./internal/template";
 
-export type UsageSummaryPeriod = {
-	/** Days of the billing period already elapsed, today included. */
-	elapsedDays: number;
-	totalDays: number;
-	label?: ReactNode;
-	resetsOn?: string;
-};
+export type { UsageSummaryComparison, UsageSummaryLabels, UsageSummaryTile };
 
-export type UsageSummaryComparison = {
-	label: string;
-	/** Usage charges at the same point of the previous period. */
-	spend?: number;
-	bill?: number;
-};
-
-export type UsageSummaryTile = "spend" | "projected" | "period";
-
-export type UsageSummaryLabels = {
-	title: string;
-	spend: string;
-	projected: string;
-	period: string;
-	/** Unit after the number of days left, chosen by the locale's plural rules. */
-	daysLeftOne: string;
-	daysLeftOther: string;
-	/** Spoken value of the period bar; `{elapsed}` and `{total}` are replaced. */
-	progress: string;
-	/** `{plan}` and `{usage}` are replaced with formatted amounts. */
-	projectedBreakdown: string;
-	/** `{date}` is replaced with `period.resetsOn`. */
-	resets: string;
-	/** `{change}` is a signed percentage, `{period}` the comparison label. */
-	comparison: string;
-	/** Shown when the change rounds to 0%; `{period}` is replaced. */
-	comparisonFlat: string;
-};
-
-const defaultLabels: UsageSummaryLabels = {
-	title: "Billing period summary",
-	spend: "Spend so far",
-	projected: "Projected bill",
-	period: "Billing period",
-	daysLeftOne: "day left",
-	daysLeftOther: "days left",
-	progress: "Day {elapsed} of {total}",
-	projectedBreakdown: "Plan {plan} + usage {usage}",
-	resets: "Resets {date}",
-	comparison: "{change} vs {period}",
-	comparisonFlat: "Same as {period}",
-};
+export type UsageSummaryPeriod = CoreUsageSummaryPeriod<ReactNode>;
 
 export type UsageSummaryProps = {
 	spend: number;
@@ -72,14 +38,6 @@ export type UsageSummaryProps = {
 	className?: string;
 };
 
-type Direction = "up" | "down" | "flat";
-
-function projectUsage(spend: number, period: UsageSummaryPeriod) {
-	const elapsed = Math.min(period.elapsedDays, period.totalDays);
-	if (elapsed <= 0) return spend;
-	return (spend / elapsed) * period.totalDays;
-}
-
 export function UsageSummary({
 	spend,
 	planPrice,
@@ -92,34 +50,28 @@ export function UsageSummary({
 	locales,
 	className,
 }: UsageSummaryProps) {
-	const copy = { ...defaultLabels, ...labels };
+	const copy = { ...defaultUsageSummaryLabels, ...labels };
 	const periodLabelId = useId();
-	const moneyFormat = new Intl.NumberFormat(locales, format);
-	const percentFormat = new Intl.NumberFormat(locales, {
-		style: "percent",
-		signDisplay: "exceptZero",
-		maximumFractionDigits: 0,
-	});
+	const { money: moneyFormat, percent: percentFormat } = usageSummaryFormats(
+		locales,
+		format,
+	);
 
 	const usage = projectedUsage ?? projectUsage(spend, period);
 	const projected = (planPrice ?? 0) + usage;
-	const totalDays = Math.max(period.totalDays, 0);
-	const elapsedDays = Math.min(Math.max(period.elapsedDays, 0), totalDays);
-	const daysLeft = totalDays - elapsedDays;
-	const elapsedRatio = totalDays === 0 ? 1 : elapsedDays / totalDays;
+	const { totalDays, elapsedDays, daysLeft, elapsedRatio } =
+		periodProgress(period);
 
 	const compare = (current: number, previous: number | undefined) => {
-		if (!comparison || previous === undefined || previous <= 0) return null;
-		const change = Math.round(((current - previous) / previous) * 100) / 100;
-		const direction: Direction =
-			change > 0 ? "up" : change < 0 ? "down" : "flat";
-		const text =
-			direction === "flat"
-				? fill(copy.comparisonFlat, { period: comparison.label })
-				: fill(copy.comparison, {
-						change: percentFormat.format(change),
-						period: comparison.label,
-					});
+		const change = compareToPrevious(
+			current,
+			previous,
+			comparison,
+			copy,
+			percentFormat,
+		);
+		if (!change) return null;
+		const { direction, text } = change;
 		return (
 			<dd className="senly-usage-summary__compare" data-direction={direction}>
 				<CompareIcon direction={direction} />
@@ -226,7 +178,7 @@ export function UsageSummary({
 	);
 }
 
-function CompareIcon({ direction }: { direction: Direction }) {
+function CompareIcon({ direction }: { direction: UsageSummaryDirection }) {
 	return (
 		<svg
 			viewBox="0 0 12 12"

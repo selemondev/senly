@@ -1,12 +1,11 @@
 "use client";
 
+import type { AnimatedNumberFormat } from "@senly/billing-core";
 import { cn } from "@senly/ui";
 
-import type { Format } from "../vendor/number-flow/core/formatter";
 import NumberFlow from "../vendor/number-flow/react";
 
-/** `Intl.NumberFormatOptions` without scientific or engineering notation, which cannot roll. */
-export type AnimatedNumberFormat = Format;
+export type { AnimatedNumberFormat };
 
 export type AnimatedNumberProps = {
 	value: number;

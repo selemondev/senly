@@ -28,7 +28,7 @@
   "type": "module",
   "sideEffects": [
     "./dist/*.css",
-    "./src/components/*.css"
+    "./src/styles.css"
   ],
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -60,6 +60,7 @@
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json"
   },
   "dependencies": {
+    "@senly/billing-core": "workspace:*",
     "@senly/ui": "workspace:*",
     "recharts": "^3.10.1"
   },
