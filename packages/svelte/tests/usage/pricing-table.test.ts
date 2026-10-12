@@ -166,6 +166,24 @@ describe("PricingTable parity", () => {
 		}
 	});
 
+	it("matches React for a numeric monthly and a text yearly price", async () => {
+		const mixed = [
+			{
+				id: "enterprise",
+				name: "Enterprise",
+				price: { monthly: 29, yearly: "Custom" },
+				features: [],
+			},
+		];
+		for (const interval of ["monthly", "yearly"] as const) {
+			await expectParity(
+				{ plans: [], interval },
+				{ plans: mixed },
+				{ plans: mixed },
+			);
+		}
+	});
+
 	it("matches React for snippet interval labels", async () => {
 		await expectParity(
 			{ plans },

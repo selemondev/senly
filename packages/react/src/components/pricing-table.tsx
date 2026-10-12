@@ -7,6 +7,7 @@ import {
 	type PricingInterval,
 	type PricingPlan as CorePricingPlan,
 	pricingColumns,
+	showsPricePeriod,
 } from "@senly/billing-core";
 import { cn } from "@senly/ui";
 import { Badge } from "@senly/ui/badge";
@@ -232,7 +233,9 @@ function PriceLine({
 			aria-hidden={active ? undefined : true}
 		>
 			<span className="senly-pricing-table__amount">{amount}</span>
-			<span className="senly-pricing-table__period">{period}</span>
+			{showsPricePeriod(amount) ? (
+				<span className="senly-pricing-table__period">{period}</span>
+			) : null}
 		</p>
 	);
 }
