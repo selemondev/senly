@@ -141,66 +141,70 @@ const AdvanceCard = ({
 				{statusLine(clock)}
 			</p>
 			<div className="test-clock-advance">
-				<div
-					className="test-clock-advance__steps"
-					role="group"
-					aria-label="Advance by"
-				>
-					{ADVANCE_STEPS.map(({ step, label }) => (
+				<div className="test-clock-advance__grid">
+					<div
+						className="test-clock-advance__steps"
+						role="group"
+						aria-label="Advance by"
+					>
+						{ADVANCE_STEPS.map(({ step, label }) => (
+							<Button
+								key={step}
+								variant="outline"
+								disabled={blocked}
+								focusableWhenDisabled
+								aria-label={
+									reason === null
+										? `Advance ${label}`
+										: disabledActionLabel(`Advance ${label}`, reason)
+								}
+								onClick={() =>
+									advance.mutate({ to: advanceTarget(clock.frozenTime, step) })
+								}
+							>
+								{label}
+							</Button>
+						))}
+					</div>
+					<form className="test-clock-advance__to" onSubmit={submit}>
+						<Field
+							name="to"
+							invalid={toError !== null}
+							className="test-clock-advance__field"
+						>
+							<FieldLabel>Advance to</FieldLabel>
+							<FieldControl
+								type="datetime-local"
+								value={to}
+								disabled={blocked}
+								onChange={(event: ChangeEvent<HTMLInputElement>) =>
+									setTo(event.target.value)
+								}
+							/>
+							<FieldError match={toError !== null}>{toError}</FieldError>
+						</Field>
 						<Button
-							key={step}
-							variant="outline"
-							size="sm"
+							type="submit"
 							disabled={blocked}
 							focusableWhenDisabled
+							aria-busy={advance.isPending}
 							aria-label={
 								reason === null
-									? `Advance ${label}`
-									: disabledActionLabel(`Advance ${label}`, reason)
-							}
-							onClick={() =>
-								advance.mutate({ to: advanceTarget(clock.frozenTime, step) })
+									? undefined
+									: disabledActionLabel("Advance clock", reason)
 							}
 						>
-							{label}
+							{advance.isPending || advancing ? (
+								<LoaderCircle
+									className="domain-spin"
+									aria-hidden="true"
+									data-icon="inline-start"
+								/>
+							) : null}
+							Advance clock
 						</Button>
-					))}
+					</form>
 				</div>
-				<form className="test-clock-advance__to" onSubmit={submit}>
-					<Field name="to" invalid={toError !== null}>
-						<FieldLabel>Advance to</FieldLabel>
-						<FieldControl
-							type="datetime-local"
-							value={to}
-							disabled={blocked}
-							onChange={(event: ChangeEvent<HTMLInputElement>) =>
-								setTo(event.target.value)
-							}
-						/>
-						<FieldError match={toError !== null}>{toError}</FieldError>
-					</Field>
-					<Button
-						type="submit"
-						size="sm"
-						disabled={blocked}
-						focusableWhenDisabled
-						aria-busy={advance.isPending}
-						aria-label={
-							reason === null
-								? undefined
-								: disabledActionLabel("Advance clock", reason)
-						}
-					>
-						{advance.isPending || advancing ? (
-							<LoaderCircle
-								className="domain-spin"
-								aria-hidden="true"
-								data-icon="inline-start"
-							/>
-						) : null}
-						Advance clock
-					</Button>
-				</form>
 			</div>
 			{advance.error === null ? null : (
 				<DomainErrorPanel error={advance.error} showBack={false} />

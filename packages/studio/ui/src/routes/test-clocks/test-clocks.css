@@ -1,25 +1,97 @@
-/* The steps and the date form wrap as two groups, so neither control shrinks on a narrow screen. */
+/* One grid for the steps, the date field and its button, so every control sits on the input's row
+   whether or not the field shows an error. The form and field are `display: contents` for that. */
 .test-clock-advance {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: flex-end;
-	gap: 16px 24px;
+	container-type: inline-size;
+}
+
+.test-clock-advance__grid {
+	display: grid;
+	grid-template-columns: auto minmax(0, 14rem) auto;
+	column-gap: 8px;
+	row-gap: 6px;
+	align-items: center;
+	justify-content: start;
 }
 
 .test-clock-advance__steps {
+	grid-row: 2;
+	grid-column: 1;
 	display: flex;
 	flex-wrap: wrap;
 	gap: 8px;
+	margin-right: 16px;
 }
 
-.test-clock-advance__to {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: flex-end;
-	gap: 8px;
+.test-clock-advance__to,
+.test-clock-advance__field {
+	display: contents;
+}
+
+.test-clock-advance__field > label {
+	grid-row: 1;
+	grid-column: 2;
+}
+
+.test-clock-advance__field > input {
+	grid-row: 2;
+	grid-column: 2;
 	min-width: 0;
 }
 
-.test-clock-advance__to > * {
-	min-width: 0;
+.test-clock-advance__field > :not(label, input) {
+	grid-row: 3;
+	grid-column: 2 / -1;
+}
+
+.test-clock-advance__to > button {
+	grid-row: 2;
+	grid-column: 3;
+}
+
+/* Too narrow for one row: the steps take a row of their own above the field. */
+@container (max-width: 34rem) {
+	.test-clock-advance__grid {
+		grid-template-columns: minmax(0, 1fr) auto;
+		justify-content: stretch;
+	}
+
+	.test-clock-advance__steps {
+		grid-row: 1;
+		grid-column: 1 / -1;
+		margin: 0 0 10px;
+	}
+
+	.test-clock-advance__field > label {
+		grid-row: 2;
+		grid-column: 1;
+	}
+
+	.test-clock-advance__field > input {
+		grid-row: 3;
+		grid-column: 1;
+	}
+
+	.test-clock-advance__field > :not(label, input) {
+		grid-row: 4;
+		grid-column: 1 / -1;
+	}
+
+	.test-clock-advance__to > button {
+		grid-row: 3;
+		grid-column: 2;
+	}
+}
+
+/* A phone-width card: the date field takes the full row and its button drops below it. */
+@container (max-width: 22rem) {
+	.test-clock-advance__grid {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.test-clock-advance__to > button {
+		grid-row: 5;
+		grid-column: 1;
+		justify-self: start;
+		margin-top: 4px;
+	}
 }

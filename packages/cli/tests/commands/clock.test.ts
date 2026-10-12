@@ -440,7 +440,13 @@ describe("clock outcomes, paybill, list and delete", () => {
 	it("sends a paybill payment with a numeric amount", async () => {
 		app = await clockApp(() => [
 			200,
-			{ trans_id: "SIM123", matched: true, invoice_id: "in_1" },
+			{
+				trans_id: "SIM123",
+				accepted: true,
+				result_code: "0",
+				matched: true,
+				invoice_id: "in_1",
+			},
 		]);
 
 		expect(
@@ -465,7 +471,13 @@ describe("clock outcomes, paybill, list and delete", () => {
 		});
 		expect(jsonOut()).toEqual({
 			ok: true,
-			data: { trans_id: "SIM123", matched: true, invoice_id: "in_1" },
+			data: {
+				trans_id: "SIM123",
+				accepted: true,
+				result_code: "0",
+				matched: true,
+				invoice_id: "in_1",
+			},
 		});
 	});
 
