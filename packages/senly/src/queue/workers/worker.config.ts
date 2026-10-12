@@ -10,7 +10,7 @@ import {
 	webhookDeliveryHeaders,
 } from "@senly/webhooks";
 import type { ConnectionOptions, Job } from "bullmq";
-import { Worker } from "bullmq";
+import { UnrecoverableError, Worker } from "bullmq";
 
 import { recoverPulledC2BTransaction } from "@/core/api/routes/providers/daraja-c2b";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
@@ -855,7 +855,9 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 
 		const maxAttempts =
 			typeof job.opts.attempts === "number" ? job.opts.attempts : 1;
-		if (job.attemptsMade < maxAttempts) {
+		// BullMQ does not retry an UnrecoverableError, so this attempt is the last one.
+		const unrecoverable = err instanceof UnrecoverableError;
+		if (!unrecoverable && job.attemptsMade < maxAttempts) {
 			return;
 		}
 
@@ -888,6 +890,11 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				(err as { code?: string; errorCode?: string })?.errorCode ??
 				"unknown_error",
 		);
+		// A refusal such as TEST_CLOCKS_DISABLED carries Senly's own code, not a provider one.
+		const refusalCode =
+			unrecoverable && "errorCode" in err && typeof err.errorCode === "string"
+				? err.errorCode
+				: null;
 
 		// CAS from non-terminal statuses only, so a late success or cancel wins and no failed event fires.
 		await atomicStateChange(adapter, internalAdapter, {
@@ -902,7 +909,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					{
 						status: PaymentIntentStatus.FAILED,
 						last_error: {
-							code: providerError.error.code,
+							code: refusalCode ?? providerError.error.code,
 							message: errorMessage,
 							timestamp: realClock.now().toISOString(),
 						},
@@ -956,7 +963,9 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			)
 		: undefined;
 	// The advance settles its own failures; this covers a job that died (a stall, a settle that
-	// threw), which would otherwise leave the clock ADVANCING for good.
+	// threw), which would otherwise leave the clock ADVANCING for good. A job past maxStalledCount
+	// is not failed by the stall checker: BullMQ marks it (`defa`) and moves it back to wait, and
+	// the worker that picks it up fails it with an UnrecoverableError, which emits `failed` here.
 	testClockWorker?.on("failed", async (job, error) => {
 		if (!job) return;
 		try {

@@ -201,8 +201,14 @@ describe("clocked rows and the shared Daraja circuit breaker", () => {
 	});
 });
 
+// The payment worker's failed listener fails the row; the handler only ends the job for good.
 describe("clocked rows in a process without test clocks", () => {
-	test("payment initiation fails for good and records why on the intent", async () => {
+	const refusal = {
+		message: new TestClocksDisabledError().message,
+		errorCode: "TEST_CLOCKS_DISABLED",
+	};
+
+	test("payment initiation fails for good with the refusal's code", async () => {
 		const adapter = makeIntentAdapter(CLOCK_ID);
 
 		const failure = handlePaymentInitiation(
@@ -214,32 +220,25 @@ describe("clocked rows in a process without test clocks", () => {
 		);
 
 		await expect(failure).rejects.toBeInstanceOf(UnrecoverableError);
-		expect(adapter.updates).toEqual([
-			{
-				last_error: expect.objectContaining({
-					code: "TEST_CLOCKS_DISABLED",
-					message: new TestClocksDisabledError().message,
-				}),
-			},
-		]);
+		await expect(failure).rejects.toMatchObject(refusal);
+		expect(adapter.updates).toEqual([]);
 	});
 
-	test("refund initiation fails for good and records why on the refund", async () => {
+	test("refund initiation fails for good with the refusal's code", async () => {
 		const adapter = makeRefundAdapter(CLOCK_ID);
 
-		await expect(
-			handleRefundInitiation(
-				{ refund_id: "ref_1" } as never,
-				{} as never,
-				adapter as unknown as InternalAdapter,
-				{} as never,
-				"2026-08-27" as never,
-				createProviderCircuitBreakers(),
-				refusingClientFor,
-			),
-		).rejects.toBeInstanceOf(UnrecoverableError);
-		expect(adapter.refundUpdates).toEqual([
-			{ failure_reason: new TestClocksDisabledError().message },
-		]);
+		const failure = handleRefundInitiation(
+			{ refund_id: "ref_1" } as never,
+			{} as never,
+			adapter as unknown as InternalAdapter,
+			{} as never,
+			"2026-08-27" as never,
+			createProviderCircuitBreakers(),
+			refusingClientFor,
+		);
+
+		await expect(failure).rejects.toBeInstanceOf(UnrecoverableError);
+		await expect(failure).rejects.toMatchObject(refusal);
+		expect(adapter.refundUpdates).toEqual([]);
 	});
 });

@@ -415,18 +415,19 @@ const runOnRowClock = async <T>(
 ): Promise<T> =>
 	runWithClock(await resolveRowClock(internalAdapter, testClockId), fn);
 
-// Retrying cannot turn test clocks on in this process, so the job fails for good once the row records why.
-const resolveRowDarajaClient = async (
+// Retrying cannot turn test clocks on in this process, so the job fails for good; the payment
+// worker's failed listener then fails the row, keeping the refusal's code.
+const resolveRowDarajaClient = (
 	darajaClientFor: (testClockId: string | null) => DarajaClient,
 	testClockId: string | null,
-	recordRefusal: (error: TestClocksDisabledError) => Promise<unknown>,
-): Promise<DarajaClient> => {
+): DarajaClient => {
 	try {
 		return darajaClientFor(testClockId);
 	} catch (error) {
 		if (!(error instanceof TestClocksDisabledError)) throw error;
-		await recordRefusal(error);
-		throw new UnrecoverableError(error.message);
+		throw Object.assign(new UnrecoverableError(error.message), {
+			errorCode: error.errorCode,
+		});
 	}
 };
 
@@ -453,17 +454,9 @@ export const handlePaymentInitiation = async (
 	if (!paymentIntent) {
 		throw new Error(`Payment intent ${data.payment_intent_id} not found`);
 	}
-	const darajaClient = await resolveRowDarajaClient(
+	const darajaClient = resolveRowDarajaClient(
 		darajaClientFor,
 		paymentIntent.test_clock_id,
-		(error) =>
-			internalAdapter.updatePaymentIntent(paymentIntent.id, {
-				last_error: {
-					code: error.errorCode,
-					message: error.message,
-					timestamp: realClock.now().toISOString(),
-				},
-			}),
 	);
 	return runOnRowClock(internalAdapter, paymentIntent.test_clock_id, () =>
 		pushStk(
@@ -1451,17 +1444,9 @@ const handlePaymentStatusCheckDurable = async (
 		data.payment_intent_id,
 	);
 	if (!paymentIntent) return;
-	const darajaClient = await resolveRowDarajaClient(
+	const darajaClient = resolveRowDarajaClient(
 		darajaClientFor,
 		paymentIntent.test_clock_id,
-		(error) =>
-			internalAdapter.updatePaymentIntent(paymentIntent.id, {
-				last_error: {
-					code: error.errorCode,
-					message: error.message,
-					timestamp: realClock.now().toISOString(),
-				},
-			}),
 	);
 	return runOnRowClock(internalAdapter, paymentIntent.test_clock_id, () =>
 		checkPaymentStatus(
@@ -1979,14 +1964,7 @@ const reverseRefund = async (
 	// The registry holds the real-time Daraja provider; a clocked refund must reach the simulator.
 	const clockedClient =
 		refund.test_clock_id && refund.provider === PaymentProviders.DARAJA
-			? await resolveRowDarajaClient(
-					darajaClientFor,
-					refund.test_clock_id,
-					(error) =>
-						internalAdapter.updateRefund(data.refund_id, {
-							failure_reason: error.message,
-						}),
-				)
+			? resolveRowDarajaClient(darajaClientFor, refund.test_clock_id)
 			: null;
 	try {
 		const provider = clockedClient

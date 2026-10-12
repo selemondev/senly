@@ -1,11 +1,23 @@
 // A clocked row reaching a worker started without test clocks must fail without touching Safaricom.
+import { randomUUID } from "node:crypto";
+
+import { TestClocksDisabledError } from "@senly/errors";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
-import { CollectionMethod, PaymentProviders } from "@senly/shared";
+import {
+	CollectionMethod,
+	Currency,
+	EventsEnum,
+	PaymentIntentStatus,
+	PaymentProviders,
+	RefundStatus,
+} from "@senly/shared";
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
 import { createSenly } from "@/core/init";
+import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
+import { enqueueRefundInitiation } from "@/core/queue/queues/jobs";
 import { resetRedis } from "@/core/redis";
 import { paymentMethodCreateRequestSchema } from "@/core/schemas";
 import type { SenlyOptions } from "@/core/types/init";
@@ -100,7 +112,35 @@ describe.skipIf(unavailable !== null)(
 			}
 		}, 120_000);
 
-		it("fails the STK job without retries, records why, and never calls Safaricom", async () => {
+		const refusalMessage = new TestClocksDisabledError().message;
+
+		const safaricomCalls = () =>
+			fetchSpy.mock.calls.filter(([input]) =>
+				urlOf(input).includes("safaricom.co.ke"),
+			);
+
+		const eventsFor = async (type: string, objectId: string) => {
+			const { rows } = await database.pool.query<{ id: string }>(
+				"select id from events where type = $1 and object_id = $2",
+				[type, stripPrefix(objectId)],
+			);
+			return rows;
+		};
+
+		const expectFailedOnce = async (jobId: string) => {
+			const queues = await senly.$queues;
+			await vi.waitFor(
+				async () => {
+					expect(await (await queues.payment.getJob(jobId))?.getState()).toBe(
+						"failed",
+					);
+				},
+				{ timeout: 10_000, interval: 100 },
+			);
+			expect((await queues.payment.getJob(jobId))?.attemptsMade).toBe(1);
+		};
+
+		it("fails the STK job without retries, fails the intent once, and never calls Safaricom", async () => {
 			const internalAdapter = database.internalAdapter;
 			const clock = await internalAdapter.createTestClock({
 				name: "left on",
@@ -146,29 +186,86 @@ describe.skipIf(unavailable !== null)(
 					const found = row?.payment_intent_id
 						? await internalAdapter.findPaymentIntentById(row.payment_intent_id)
 						: null;
-					if (!found?.last_error) throw new Error("No error recorded yet");
+					if (found?.status !== PaymentIntentStatus.FAILED) {
+						throw new Error(`Intent not failed yet: ${found?.status}`);
+					}
 					return found;
 				},
 				{ timeout: 30_000, interval: 100 },
 			);
 			expect(intent.test_clock_id).toBe(clock.id);
-			expect(intent.last_error).toMatchObject({ code: "TEST_CLOCKS_DISABLED" });
+			expect(intent.last_error).toMatchObject({
+				code: "TEST_CLOCKS_DISABLED",
+				message: refusalMessage,
+			});
+			expect(
+				await eventsFor(EventsEnum.PAYMENT_INTENT_FAILED, intent.id),
+			).toHaveLength(1);
+
+			await expectFailedOnce(`pay-init-${intent.id}`);
+			expect(safaricomCalls()).toHaveLength(0);
+		}, 90_000);
+
+		it("fails the reversal job without retries, fails the refund, and never calls Safaricom", async () => {
+			const internalAdapter = database.internalAdapter;
+			const clock = await internalAdapter.createTestClock({
+				name: "left on for a refund",
+				frozen_time: new Date("2030-01-01T00:00:00Z"),
+			});
+			const customer = await internalAdapter.createCustomer({
+				email: "clocked-refund@example.com",
+				first_name: "Otieno",
+				phone_number: "+254708000004",
+				test_clock_id: clock.id,
+			});
+			const intent = await internalAdapter.createPaymentIntent({
+				amount: 10_000,
+				currency: Currency.KES,
+				phone_number: "+254708000004",
+				customer_id: customer.id,
+				provider: PaymentProviders.DARAJA,
+			});
+			await database.pool.query(
+				`update payment_intents
+				   set status = 'SUCCEEDED', provider_transaction_id = 'SIMRCPT001',
+				       completed_at = now(), test_clock_id = $2
+				 where id = $1`,
+				[stripPrefix(intent.id), stripPrefix(clock.id)],
+			);
+			const refundId = randomUUID();
+			await database.pool.query(
+				`insert into refunds
+				   (id, payment_intent_id, customer_id, amount, status, test_clock_id, updated_at)
+				 values ($1, $2, $3, 10000, 'PROCESSING', $4, now())`,
+				[
+					refundId,
+					stripPrefix(intent.id),
+					stripPrefix(customer.id),
+					stripPrefix(clock.id),
+				],
+			);
 
 			const queues = await senly.$queues;
-			const job = await queues.payment.getJob(`pay-init-${intent.id}`);
-			await vi.waitFor(
-				async () => {
-					expect(await job?.getState()).toBe("failed");
-				},
-				{ timeout: 10_000, interval: 100 },
-			);
-			const failed = await queues.payment.getJob(`pay-init-${intent.id}`);
-			expect(failed?.attemptsMade).toBe(1);
+			await enqueueRefundInitiation(queues, {
+				refund_id: refundId,
+				provider: PaymentProviders.DARAJA,
+				provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
+			});
 
-			const safaricomCalls = fetchSpy.mock.calls.filter(([input]) =>
-				urlOf(input).includes("safaricom.co.ke"),
+			const refund = await vi.waitFor(
+				async () => {
+					const found = await internalAdapter.findRefundById(refundId);
+					if (found?.status !== RefundStatus.FAILED) {
+						throw new Error(`Refund not failed yet: ${found?.status}`);
+					}
+					return found;
+				},
+				{ timeout: 30_000, interval: 100 },
 			);
-			expect(safaricomCalls).toHaveLength(0);
+			expect(refund.failure_reason).toBe(refusalMessage);
+
+			await expectFailedOnce(`refund-init-${refundId}`);
+			expect(safaricomCalls()).toHaveLength(0);
 		}, 90_000);
 	},
 );
