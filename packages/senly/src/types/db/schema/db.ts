@@ -24,6 +24,21 @@ export type DbSubscriptionSeat = InferSelectModel<
 	typeof schema.subscriptionSeatSchema
 >;
 export type DbRefund = InferSelectModel<typeof schema.refundSchema>;
+// Spelled out because the adapter returns physical snake_case rows; inferring from
+// the strongly typed Drizzle table would give camelCase keys.
+export type DbTestClock = {
+	id: string;
+	name: string;
+	frozen_time: Date;
+	status: "READY" | "ADVANCING" | "FAILED";
+	advance_target: Date | null;
+	failure: unknown;
+	outcome_queue: unknown;
+	simulated_results: unknown;
+	deleted_at: Date | null;
+	created_at: Date;
+	updated_at: Date;
+};
 export type DbBenefit = InferSelectModel<typeof schema.benefitSchema>;
 export type DbProductBenefit = InferSelectModel<
 	typeof schema.productBenefitSchema
@@ -134,6 +149,28 @@ export type DbSubscriptionSeatInsert = InferInsertModel<
 	typeof schema.subscriptionSeatSchema
 >;
 export type DbRefundInsert = InferInsertModel<typeof schema.refundSchema>;
+export type DbTestClockInsert = Omit<
+	DbTestClock,
+	| "id"
+	| "status"
+	| "advance_target"
+	| "failure"
+	| "deleted_at"
+	| "created_at"
+	| "updated_at"
+> &
+	Partial<
+		Pick<
+			DbTestClock,
+			| "id"
+			| "status"
+			| "advance_target"
+			| "failure"
+			| "deleted_at"
+			| "created_at"
+			| "updated_at"
+		>
+	>;
 export type DbBenefitInsert = InferInsertModel<typeof schema.benefitSchema>;
 export type DbProductBenefitInsert = InferInsertModel<
 	typeof schema.productBenefitSchema

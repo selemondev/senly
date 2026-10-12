@@ -30,6 +30,7 @@ import {
 import { customerSchema } from "./customers";
 import { paymentMethodSchema } from "./payment-methods";
 import { subscriptionSchema } from "./subscriptions";
+import { testClockSchema } from "./test-clocks";
 
 export const invoiceSchema: any = pgTable(
 	"invoices",
@@ -102,6 +103,7 @@ export const invoiceSchema: any = pgTable(
 			withTimezone: true,
 			mode: "date",
 		}),
+		testClockId: uuid("test_clock_id"),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,
@@ -136,6 +138,11 @@ export const invoiceSchema: any = pgTable(
 			foreignColumns: [paymentMethodSchema.id],
 			name: "invoices_payment_method_id_payment_methods_id_fk_2",
 		}).onDelete("set null"),
+		foreignKey({
+			columns: [table.testClockId],
+			foreignColumns: [testClockSchema.id],
+			name: "invoices_test_clock_id_test_clocks_id_fk_0",
+		}).onDelete("restrict"),
 		index("invoices_customer_status_idx").on(table.customerId, table.status),
 		index("invoices_payment_intent_idx").on(table.paymentIntentId),
 		index("invoices_subscription_idx").on(table.subscriptionId),
@@ -174,6 +181,7 @@ export const invoiceSchema: any = pgTable(
 				'("period_start" IS NULL) OR ("period_end" IS NULL) OR ("period_start" < "period_end")',
 			),
 		),
+		index("invoices_test_clock_idx").on(table.testClockId),
 	],
 );
 
@@ -212,6 +220,7 @@ export const paymentIntentSchema: any = pgTable(
 			withTimezone: true,
 			mode: "date",
 		}),
+		testClockId: uuid("test_clock_id"),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,
@@ -243,6 +252,11 @@ export const paymentIntentSchema: any = pgTable(
 			foreignColumns: [invoiceSchema.id],
 			name: "payment_intents_invoice_id_invoices_id_fk_2",
 		}).onDelete("set null"),
+		foreignKey({
+			columns: [table.testClockId],
+			foreignColumns: [testClockSchema.id],
+			name: "payment_intents_test_clock_id_test_clocks_id_fk_0",
+		}).onDelete("restrict"),
 		index("payment_intent_customer_idx").on(table.customerId),
 		index("payment_intent_status_idx").on(table.status, table.createdAt),
 		index("payment_intent_invoice_idx").on(table.invoiceId),
@@ -277,5 +291,6 @@ export const paymentIntentSchema: any = pgTable(
 				'(("status" = \'CANCELED\') != true) OR (("canceled_at" IS NOT NULL))',
 			),
 		),
+		index("payment_intents_test_clock_idx").on(table.testClockId),
 	],
 );
