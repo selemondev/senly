@@ -181,11 +181,8 @@ describe.skipIf(skip !== null)(
 				NEXT_PERIOD_END.toISOString(),
 			);
 
-			const scheduled = await queues.subscription.getJobs(["delayed"]);
-			expect(scheduled).toHaveLength(1);
-			expect(scheduled[0]!.opts.delay).toBe(
-				NEXT_PERIOD_END.getTime() - FROZEN_AT.getTime(),
-			);
+			// The advance's due-event finder owns the next renewal; a delayed job would fire on wall time.
+			expect(await queues.subscription.getJobs(["delayed"])).toHaveLength(0);
 
 			const renewalInvoiceId = renewal.rows[0]!.id;
 			await handleInvoiceFinalize(

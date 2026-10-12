@@ -392,6 +392,21 @@ describe.skipIf(unavailable !== null)(
 					customer_id: realTime.id,
 				},
 			);
+			// Padding must not slip past the guard: the C2B contract trims BillRefNumber before matching.
+			expectApiError(
+				await request("POST", `/test_clocks/${clock.id}/paybill`, {
+					account: " INVREAL0001",
+					amount: 10_000,
+					phone: "254708000001",
+				}),
+				400,
+				"TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK",
+				{
+					test_clock_id: clock.id,
+					account: "INVREAL0001",
+					customer_id: realTime.id,
+				},
+			);
 
 			const clocked = await seedCustomer(clock.id);
 			const invoice = await seedOpenInvoice(clocked.id, "INVCLOCK001", 10_000);
@@ -446,14 +461,14 @@ describe.skipIf(unavailable !== null)(
 			const missingInvoice = "in_01923f3a-7c2e-7000-8000-00000000dead";
 			const findNext = context.internalAdapter.findNextTestClockEvent;
 			const findInvoice = context.internalAdapter.findInvoiceById;
-			let served = false;
+			// Served until its handler runs: the advance reads the next event again after its first drain.
+			let handled = false;
 			const nextSpy = vi
 				.spyOn(context.internalAdapter, "findNextTestClockEvent")
 				.mockImplementation(async (testClockId, notAfter) => {
-					if (testClockId !== clock.id || served) {
+					if (testClockId !== clock.id || handled) {
 						return findNext(testClockId, notAfter);
 					}
-					served = true;
 					return {
 						type: "invoice_reminder",
 						at: new Date((JAN_1_2030 + 3600) * 1000),
@@ -463,7 +478,10 @@ describe.skipIf(unavailable !== null)(
 			const invoiceSpy = vi
 				.spyOn(context.internalAdapter, "findInvoiceById")
 				.mockImplementation(async (id, ...rest) => {
-					if (id === missingInvoice) throw new Error("reminder failed");
+					if (id === missingInvoice) {
+						handled = true;
+						throw new Error("reminder failed");
+					}
 					return findInvoice(id, ...rest);
 				});
 

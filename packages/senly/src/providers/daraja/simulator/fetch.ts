@@ -2,6 +2,7 @@ import type { TestClockOutcomeName } from "@senly/errors";
 
 import { now } from "@/core/context/clock";
 import type { InternalAdapter } from "@/core/types/context";
+import type { InternalQueues } from "@/core/types/queues.interface";
 import type { $fetch as defaultFetch } from "@/core/utils/fetch";
 
 import { c2bValidationResponseSchema } from "../contracts";
@@ -45,6 +46,7 @@ export type SimulatorDeps = {
 	testClockId: string;
 	internalAdapter: InternalAdapter;
 	deliver: SimulatorDeliver;
+	queues: InternalQueues;
 };
 
 const stkPush = async (
@@ -99,8 +101,9 @@ const stkPush = async (
 				},
 			},
 		};
-		scheduleDelivery({
+		await scheduleDelivery({
 			testClockId: deps.testClockId,
+			queues: deps.queues,
 			deliver: deps.deliver,
 			url: payload.CallBackURL,
 			body,
@@ -184,8 +187,9 @@ const reversal = async (
 	);
 
 	if (outcome !== "no_response") {
-		scheduleDelivery({
+		await scheduleDelivery({
 			testClockId: deps.testClockId,
+			queues: deps.queues,
 			deliver: deps.deliver,
 			url: payload.ResultURL,
 			body: resultBody({
@@ -225,8 +229,9 @@ const transactionStatus = async (
 	const conversationId = `AG_${crypto.randomUUID()}`;
 
 	if (outcome && outcome !== "no_response") {
-		scheduleDelivery({
+		await scheduleDelivery({
 			testClockId: deps.testClockId,
+			queues: deps.queues,
 			deliver: deps.deliver,
 			url: payload.ResultURL,
 			body: resultBody({

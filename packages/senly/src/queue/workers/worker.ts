@@ -1,4 +1,8 @@
-import { ApiError, createProviderError } from "@senly/errors";
+import {
+	ApiError,
+	createProviderError,
+	TestClocksDisabledError,
+} from "@senly/errors";
 import { transitionPaymentIntent } from "@senly/machines/payment_intent/payment_intent.transition.machine";
 import { transitionRefund } from "@senly/machines/refund/refund.transition.machine";
 import type { PaymentProvider } from "@senly/shared";
@@ -411,6 +415,31 @@ const runOnRowClock = async <T>(
 ): Promise<T> =>
 	runWithClock(await resolveRowClock(internalAdapter, testClockId), fn);
 
+// Retrying cannot turn test clocks on in this process, so the job fails for good once the row records why.
+const resolveRowDarajaClient = async (
+	darajaClientFor: (testClockId: string | null) => DarajaClient,
+	testClockId: string | null,
+	recordRefusal: (error: TestClocksDisabledError) => Promise<unknown>,
+): Promise<DarajaClient> => {
+	try {
+		return darajaClientFor(testClockId);
+	} catch (error) {
+		if (!(error instanceof TestClocksDisabledError)) throw error;
+		await recordRefusal(error);
+		throw new UnrecoverableError(error.message);
+	}
+};
+
+// Simulated calls skip the shared breaker: clocked failures must not open it for real
+// customers, and a real Daraja outage must not fail a clock advance.
+const fireDaraja = <T>(
+	breakers: ProviderCircuitBreakers,
+	testClockId: string | null,
+	call: () => Promise<T>,
+): Promise<T> =>
+	// SAFETY: the breaker's action returns `call()` unchanged, so `fire` resolves to its T.
+	testClockId ? call() : (breakers.darajaFn.fire(call) as Promise<T>);
+
 export const handlePaymentInitiation = async (
 	data: PaymentInitiationJobData,
 	internalAdapter: InternalAdapter,
@@ -424,13 +453,25 @@ export const handlePaymentInitiation = async (
 	if (!paymentIntent) {
 		throw new Error(`Payment intent ${data.payment_intent_id} not found`);
 	}
+	const darajaClient = await resolveRowDarajaClient(
+		darajaClientFor,
+		paymentIntent.test_clock_id,
+		(error) =>
+			internalAdapter.updatePaymentIntent(paymentIntent.id, {
+				last_error: {
+					code: error.errorCode,
+					message: error.message,
+					timestamp: realClock.now().toISOString(),
+				},
+			}),
+	);
 	return runOnRowClock(internalAdapter, paymentIntent.test_clock_id, () =>
 		pushStk(
 			data,
 			internalAdapter,
 			queues,
 			breakers,
-			darajaClientFor(paymentIntent.test_clock_id),
+			darajaClient,
 			paymentIntent,
 		),
 	);
@@ -455,7 +496,7 @@ const pushStk = async (
 		: undefined;
 
 	try {
-		const result = await breakers.darajaFn.fire(() =>
+		const result = await fireDaraja(breakers, paymentIntent.test_clock_id, () =>
 			darajaClient.stkPush({
 				phone_number: data.phone_number,
 				amount: data.amount,
@@ -1410,13 +1451,25 @@ const handlePaymentStatusCheckDurable = async (
 		data.payment_intent_id,
 	);
 	if (!paymentIntent) return;
+	const darajaClient = await resolveRowDarajaClient(
+		darajaClientFor,
+		paymentIntent.test_clock_id,
+		(error) =>
+			internalAdapter.updatePaymentIntent(paymentIntent.id, {
+				last_error: {
+					code: error.errorCode,
+					message: error.message,
+					timestamp: realClock.now().toISOString(),
+				},
+			}),
+	);
 	return runOnRowClock(internalAdapter, paymentIntent.test_clock_id, () =>
 		checkPaymentStatus(
 			data,
 			internalAdapter,
 			queues,
 			breakers,
-			darajaClientFor(paymentIntent.test_clock_id),
+			darajaClient,
 			paymentIntent,
 		),
 	);
@@ -1444,7 +1497,7 @@ const checkPaymentStatus = async (
 	};
 
 	try {
-		const result = await breakers.darajaFn.fire(() =>
+		const result = await fireDaraja(breakers, paymentIntent.test_clock_id, () =>
 			darajaClient.stkQuery({
 				checkout_request_id: data.provider_transaction_id,
 			}),
@@ -1923,17 +1976,27 @@ const reverseRefund = async (
 		return;
 	}
 
+	// The registry holds the real-time Daraja provider; a clocked refund must reach the simulator.
+	const clockedClient =
+		refund.test_clock_id && refund.provider === PaymentProviders.DARAJA
+			? await resolveRowDarajaClient(
+					darajaClientFor,
+					refund.test_clock_id,
+					(error) =>
+						internalAdapter.updateRefund(data.refund_id, {
+							failure_reason: error.message,
+						}),
+				)
+			: null;
 	try {
-		// The registry holds the real-time Daraja provider; a clocked refund must reach the simulator.
-		const provider =
-			refund.test_clock_id && refund.provider === PaymentProviders.DARAJA
-				? createDarajaProvider(darajaClientFor(refund.test_clock_id))
-				: paymentRegistry.assertSupports(
-						refund.provider,
-						ProviderCapability.REVERSE,
-					);
+		const provider = clockedClient
+			? createDarajaProvider(clockedClient)
+			: paymentRegistry.assertSupports(
+					refund.provider,
+					ProviderCapability.REVERSE,
+				);
 
-		const ack = (await breakers.darajaFn.fire(() =>
+		const ack = (await fireDaraja(breakers, refund.test_clock_id, () =>
 			provider.reverse!({
 				providerTransactionId,
 				amount: shillingsToMinorUnits(reversalShillings),

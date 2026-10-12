@@ -4,9 +4,11 @@ import {
 	CollectionMethod,
 	Currency,
 	InvoiceStatus,
+	PaymentIntentStatus,
 	PaymentProviders,
 	Price,
 	Product,
+	SubscriptionStatus,
 } from "@senly/shared";
 import { Redis } from "ioredis";
 import {
@@ -55,6 +57,7 @@ const unavailable = integrationUnavailableReason() ?? redisUnavailableReason();
 const BASE_URL = "http://localhost:3000";
 const START = new Date("2030-01-01T00:00:00Z");
 const FEB_1 = new Date("2030-02-01T00:00:00Z");
+const FEB_3 = new Date("2030-02-03T00:00:00Z");
 const MAR_1 = new Date("2030-03-01T00:00:00Z");
 const JAN_11 = new Date("2030-01-11T00:00:00Z");
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -95,7 +98,6 @@ describe.skipIf(unavailable !== null)(
 			});
 			await client.connect();
 			resetRedis();
-			// SAFETY: `testClocks` is declared by the API task; the cast keeps this file independent of it.
 			senly = createSenly<SenlyOptions>({
 				appName: "advance-test",
 				baseURL: BASE_URL,
@@ -104,7 +106,7 @@ describe.skipIf(unavailable !== null)(
 				database: () => database.adapter,
 				redis: ioRedisAdapter({ client }),
 				testClocks: true,
-			} as SenlyOptions);
+			});
 			context = await senly.$context;
 			queues = (await senly.$queues)!;
 		}, 120_000);
@@ -166,14 +168,15 @@ describe.skipIf(unavailable !== null)(
 		const subscribe = async (
 			clock: TestClockResponse,
 			priceId: string,
-			options: { trialDays?: number } = {},
+			options: { trialDays?: number; phone?: string } = {},
 		) => {
 			customers += 1;
 			// 254708000001 decides success in the simulator; other numbers succeed by default.
 			const phone =
-				customers === 1
+				options.phone ??
+				(customers === 1
 					? "+254708000001"
-					: `+2547110${String(customers).padStart(5, "0")}`;
+					: `+2547110${String(customers).padStart(5, "0")}`);
 			const internalAdapter = database.internalAdapter;
 			const customer = await internalAdapter.createCustomer({
 				email: `advance-${customers}@example.com`,
@@ -340,30 +343,40 @@ describe.skipIf(unavailable !== null)(
 			}
 		}, 180_000);
 
-		it("resumes after the worker dies between events without billing twice", async () => {
+		it("settles FAILED on an error outside any event, then resumes without billing twice", async () => {
 			const { clock, priceId } = await seedClock();
 			const subscription = await subscribe(clock, priceId);
 			await startAdvance(clock.id, MAR_1);
 
+			// The third read comes after the Feb 1 renewal ran.
 			let finds = 0;
-			const dying = directDeps({
+			const failing = directDeps({
 				findNextTestClockEvent: (...args) => {
 					finds += 1;
-					if (finds === 2) return Promise.reject(new Error("worker killed"));
+					if (finds === 3)
+						return Promise.reject(new Error("database went away"));
 					return context.internalAdapter.findNextTestClockEvent(...args);
 				},
 			});
-			await expect(runTestClockAdvance(dying, clock.id)).rejects.toThrow(
-				"worker killed",
-			);
-			const interrupted = await database.internalAdapter.findTestClockById(
-				clock.id,
-			);
-			expect(interrupted).toMatchObject({
-				status: "ADVANCING",
+			await runTestClockAdvance(failing, clock.id);
+			expect(
+				await database.internalAdapter.findTestClockById(clock.id),
+			).toMatchObject({
+				status: "FAILED",
 				frozen_time: FEB_1.getTime() / 1000,
+				advance_target: null,
+				failure: {
+					code: "TEST_CLOCK_ADVANCE_FAILED",
+					context: {
+						failed_at: FEB_1.getTime() / 1000,
+						event: { type: "test_clock_advance", id: clock.id },
+						cause: { code: "INTERNAL_ERROR", message: "database went away" },
+					},
+				},
 			});
+			expect(await clockEvents(clock.id, "test_clock.failed")).toHaveLength(1);
 
+			await startAdvance(clock.id, MAR_1);
 			await runTestClockAdvance(directDeps(), clock.id);
 
 			expect(
@@ -386,6 +399,129 @@ describe.skipIf(unavailable !== null)(
 			);
 			expect(groups).toHaveLength(2);
 			expect(groups.every((row) => row.n === 1)).toBe(true);
+		}, 120_000);
+
+		it("settles FAILED when the advance job dies with the clock still ADVANCING", async () => {
+			const { clock, priceId } = await seedClock();
+			await subscribe(clock, priceId);
+			await startAdvance(clock.id, MAR_1);
+
+			// The time move throws and so does the FAILED settle after it, so the job itself fails.
+			const moveTime = vi
+				.spyOn(context.internalAdapter, "setTestClockTime")
+				.mockRejectedValueOnce(new Error("database went away"));
+			const transition = vi
+				.spyOn(context.internalAdapter, "transitionTestClock")
+				.mockRejectedValueOnce(new Error("database still away"));
+			try {
+				await enqueueTestClockAdvance(queues, { test_clock_id: clock.id });
+				expect(await waitForSettled(clock.id)).toMatchObject({
+					status: "FAILED",
+					frozen_time: START.getTime() / 1000,
+					advance_target: null,
+					failure: {
+						context: {
+							event: { type: "test_clock_advance", id: clock.id },
+							cause: { code: "INTERNAL_ERROR", message: "database still away" },
+						},
+					},
+				});
+			} finally {
+				moveTime.mockRestore();
+				transition.mockRestore();
+			}
+		}, 120_000);
+
+		it("waits for work queued before the advance even when nothing is due", async () => {
+			const { clock } = await seedClock();
+			const customer = await database.internalAdapter.createCustomer({
+				email: "before-advance@example.com",
+				first_name: "Akinyi",
+				phone_number: "+254711088801",
+				test_clock_id: clock.id,
+			});
+			const post = async (path: string, body: unknown) => {
+				const response = await senly.handler(
+					new Request(`${BASE_URL}/api/billing${path}`, {
+						method: "POST",
+						headers: {
+							"content-type": "application/json",
+							"idempotency-key": crypto.randomUUID(),
+						},
+						body: JSON.stringify(body),
+					}),
+				);
+				// SAFETY: both routes answer with the payment intent, which carries its id.
+				const json = (await response.json()) as { id: string };
+				expect([200, 201], JSON.stringify(json)).toContain(response.status);
+				return json;
+			};
+			const intent = await post("/payment_intents", {
+				amount: 25_000,
+				phone_number: "+254711088801",
+				customer_id: customer.id,
+			});
+			await post(`/payment_intents/${intent.id}/confirm`, {});
+
+			// Nothing falls due within the minute, so only the drain before READY waits for the payment.
+			// Run in place rather than polled, so READY is observed the moment the advance settles.
+			await startAdvance(clock.id, new Date(START.getTime() + 60_000));
+			await runTestClockAdvance(directDeps(), clock.id);
+			expect(
+				(await database.internalAdapter.findTestClockById(clock.id))?.status,
+			).toBe("READY");
+			expect(
+				(await database.internalAdapter.findPaymentIntentById(intent.id))
+					?.status,
+			).toBe(PaymentIntentStatus.SUCCEEDED);
+		}, 120_000);
+
+		it("leaves no wall-time delayed job for a clocked renewal, STK push or dunning retry", async () => {
+			const { clock, priceId } = await seedClock();
+			const paying = await subscribe(clock, priceId);
+			const failing = await subscribe(clock, priceId, {
+				phone: "+254708000002",
+			});
+
+			// Feb 1 renews both and fails one payment; the advance runs that dunning retry on Feb 2.
+			await startAdvance(clock.id, FEB_3);
+			await enqueueTestClockAdvance(queues, { test_clock_id: clock.id });
+			expect((await waitForSettled(clock.id)).status).toBe("READY");
+			expect(
+				(await database.internalAdapter.findSubscriptionById(failing.id))
+					?.status,
+			).toBe(SubscriptionStatus.PAST_DUE);
+			const { rows: retried } = await database.pool.query<{
+				attempt_count: number;
+			}>(
+				"select attempt_count from invoices where subscription_id = $1 and period_start = $2",
+				[stripPrefix(failing.id), FEB_1],
+			);
+			expect(retried).toEqual([{ attempt_count: 2 }]);
+
+			const { rows: intents } = await database.pool.query<{ id: string }>(
+				"select id from payment_intents where test_clock_id = $1",
+				[stripPrefix(clock.id)],
+			);
+			const rowIds = [
+				paying.id,
+				failing.id,
+				...intents.map((row) => row.id),
+			].map(stripPrefix);
+			const delayed = (
+				await Promise.all(
+					[queues.payment, queues.invoice, queues.subscription].map((queue) =>
+						queue.getDelayed(),
+					),
+				)
+			).flat();
+			expect(
+				delayed
+					.filter((job) =>
+						rowIds.some((id) => JSON.stringify(job.data).includes(id)),
+					)
+					.map((job) => job.id),
+			).toEqual([]);
 		}, 120_000);
 
 		it("marks the clock FAILED at the failing event, then resumes on the next advance", async () => {
