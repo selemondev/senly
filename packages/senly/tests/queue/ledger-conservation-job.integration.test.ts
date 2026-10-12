@@ -1,7 +1,12 @@
-import assert from "node:assert/strict";
-import { after, before, beforeEach, describe, it } from "node:test";
-
 import { QueueEvents } from "bullmq";
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	test,
+} from "vitest";
 
 import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
@@ -31,11 +36,9 @@ const skip = integrationUnavailableReason();
 
 const LEDGER_CONSERVATION_JOB = { type: "ledger_conservation_check" as const };
 
-describe(
+describe.skipIf(skip !== null)(
 	"ledger conservation scheduled job (real BullMQ + Postgres)",
-	{
-		skip: skip ?? false,
-	},
+	{ timeout: 60_000 },
 	() => {
 		let database: TestDatabase;
 		let redis: TestRedis;
@@ -43,7 +46,7 @@ describe(
 		let workers: WorkerInstances;
 		let paymentEvents: QueueEvents;
 
-		before(async () => {
+		beforeAll(async () => {
 			database = await createTestDatabase();
 			redis = await createTestRedis();
 			const prefix = `test-ledger-${Math.trunc(process.hrtime()[1]).toString(36)}`;
@@ -70,9 +73,9 @@ describe(
 			});
 			await paymentEvents.waitUntilReady();
 			await workers.payment.waitUntilReady();
-		});
+		}, 120_000);
 
-		after(async () => {
+		afterAll(async () => {
 			await paymentEvents?.close();
 			const runningWorkers = [
 				workers?.webhook,
@@ -105,7 +108,7 @@ describe(
 			};
 		};
 
-		it("returns zero violations for a writer-built, balanced ledger", async () => {
+		test("returns zero violations for a writer-built, balanced ledger", async () => {
 			await postLedgerGroup(
 				database.adapter,
 				paymentCapturedPosting({ amount: 1500, sourceId: "pi_a" }),
@@ -116,10 +119,10 @@ describe(
 			);
 
 			const result = await runConservationJob();
-			assert.equal(result.violations, 0);
+			expect(result.violations).toBe(0);
 		});
 
-		it("detects an unbalanced group injected past the writer's guard", async () => {
+		test("detects an unbalanced group injected past the writer's guard", async () => {
 			await postLedgerGroup(
 				database.adapter,
 				paymentCapturedPosting({ amount: 1500, sourceId: "pi_ok" }),
@@ -133,22 +136,22 @@ describe(
 			);
 
 			const result = await runConservationJob();
-			assert.ok(
-				result.violations >= 1,
+			expect(
+				result.violations,
 				"the job must surface the injected imbalance",
-			);
+			).toBeGreaterThanOrEqual(1);
 		});
 
-		it("registers a recurring scheduler entry for the conservation check", async () => {
+		test("registers a recurring scheduler entry for the conservation check", async () => {
 			await registerScheduledJobs(queues);
 			try {
 				const schedulers = await queues.payment.getJobSchedulers();
-				assert.ok(
+				expect(
 					schedulers.some(
 						(scheduler) => scheduler.key === "ledger-conservation-check",
 					),
 					"ledger-conservation-check must be a registered payment-queue scheduler",
-				);
+				).toBe(true);
 			} finally {
 				await removeScheduledJobs(queues);
 			}

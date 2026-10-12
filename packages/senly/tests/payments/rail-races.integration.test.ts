@@ -1,8 +1,5 @@
 // A duplicate rail event must either lose the status CAS or trip the unique index, so no money moves twice.
 
-import assert from "node:assert/strict";
-import { after, before, beforeEach, describe, it } from "node:test";
-
 import {
 	CollectionMethod,
 	Currency,
@@ -11,6 +8,7 @@ import {
 	PaymentProviders,
 	RefundStatus,
 } from "@senly/shared";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { runWithTransaction } from "@/core/context";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
@@ -73,540 +71,528 @@ const SETTLE_FROM = [
 	PaymentIntentStatus.PROCESSING,
 ];
 
-describe(
-	"settlement rail-races (real Postgres)",
-	{
-		skip: skip ?? false,
-	},
-	() => {
-		let kit: TestDatabase;
+// The concurrent cases wait up to the deadlock guard, so their timeout must outlast it.
+const CONCURRENT_TEST_TIMEOUT = 30_000;
 
-		before(async () => {
-			kit = await createTestDatabase();
+describe.skipIf(skip !== null)("settlement rail-races (real Postgres)", () => {
+	let kit: TestDatabase;
+
+	beforeAll(async () => {
+		kit = await createTestDatabase();
+	}, 120_000);
+
+	afterAll(async () => {
+		await kit?.teardown();
+	});
+
+	beforeEach(async () => {
+		await kit.reset();
+	});
+
+	const seed = async () => {
+		const customer = await kit.internalAdapter.createCustomer({
+			email: `payer-${Date.now()}@example.com`,
+			first_name: "Ada",
+			last_name: "Lovelace",
+			phone_number: "+254700000000",
 		});
-
-		after(async () => {
-			await kit?.teardown();
+		const intent = await kit.internalAdapter.createPaymentIntent({
+			amount: AMOUNT,
+			currency: Currency.KES,
+			phone_number: "+254700000000",
+			customer_id: customer.id,
+			provider: PROVIDER,
 		});
+		const processing =
+			await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
+				intent.id,
+				[PaymentIntentStatus.REQUIRES_CONFIRMATION],
+				{ status: PaymentIntentStatus.PROCESSING },
+			);
+		expect(processing, "intent should move to PROCESSING").toBeTruthy();
 
-		beforeEach(async () => {
-			await kit.reset();
+		const invoice = await kit.internalAdapter.createInvoice({
+			customer_id: customer.id,
+			collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
 		});
-
-		const seed = async () => {
-			const customer = await kit.internalAdapter.createCustomer({
-				email: `payer-${Date.now()}@example.com`,
-				first_name: "Ada",
-				last_name: "Lovelace",
-				phone_number: "+254700000000",
-			});
-			const intent = await kit.internalAdapter.createPaymentIntent({
-				amount: AMOUNT,
-				currency: Currency.KES,
-				phone_number: "+254700000000",
-				customer_id: customer.id,
-				provider: PROVIDER,
-			});
-			const processing =
-				await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
-					intent.id,
-					[PaymentIntentStatus.REQUIRES_CONFIRMATION],
-					{ status: PaymentIntentStatus.PROCESSING },
-				);
-			assert.ok(processing, "intent should move to PROCESSING");
-
-			const invoice = await kit.internalAdapter.createInvoice({
-				customer_id: customer.id,
-				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
-			});
-			await kit.pool.query(
-				`update invoices
+		await kit.pool.query(
+			`update invoices
          set status = 'OPEN', subtotal = $1, total = $1, amount_due = $1,
              finalized_at = now(), updated_at = now()
        where number = $2`,
-				[AMOUNT, invoice.number],
-			);
+			[AMOUNT, invoice.number],
+		);
 
-			return { customer, intent, invoice };
-		};
+		return { customer, intent, invoice };
+	};
 
-		const settle = async (args: {
-			intentId: string;
-			invoiceId: string;
-			providerEventId: string;
-		}): Promise<{ providerEventId: string; transitioned: boolean }> => {
-			try {
-				return await runWithTransaction(kit.adapter, async () => {
-					const providerEvent =
-						await kit.internalAdapter.createProviderEventRecord({
-							provider: PROVIDER,
-							provider_account_id: PROVIDER_ACCOUNT_ID,
-							event_id: args.providerEventId,
-							event_type: "stk.callback",
-							payment_intent_id: args.intentId,
-							raw_payload: "{}",
-							payload_hash: `hash_${args.providerEventId}`,
-							status: "processing",
-						});
+	const settle = async (args: {
+		intentId: string;
+		invoiceId: string;
+		providerEventId: string;
+	}): Promise<{ providerEventId: string; transitioned: boolean }> => {
+		try {
+			return await runWithTransaction(kit.adapter, async () => {
+				const providerEvent =
+					await kit.internalAdapter.createProviderEventRecord({
+						provider: PROVIDER,
+						provider_account_id: PROVIDER_ACCOUNT_ID,
+						event_id: args.providerEventId,
+						event_type: "stk.callback",
+						payment_intent_id: args.intentId,
+						raw_payload: "{}",
+						payload_hash: `hash_${args.providerEventId}`,
+						status: "processing",
+					});
 
-					const transitioned =
-						await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
-							args.intentId,
-							SETTLE_FROM,
-							{
-								status: PaymentIntentStatus.SUCCEEDED,
-								provider_transaction_id: `MPESA_${args.providerEventId}`,
-								completed_at: new Date(),
-							},
-						);
-
-					if (!transitioned) {
-						await kit.internalAdapter.updateProviderEventRecord(
-							providerEvent.id,
-							{
-								status: "ignored",
-								processed_at: new Date(),
-							},
-						);
-						return {
-							providerEventId: args.providerEventId,
-							transitioned: false,
-						};
-					}
-
-					// Post the capture and clear the invoice in this same transaction so settlement is all-or-nothing.
-					await postLedgerGroup(
-						kit.adapter,
-						paymentCapturedPosting({ amount: AMOUNT, sourceId: args.intentId }),
+				const transitioned =
+					await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
+						args.intentId,
+						SETTLE_FROM,
+						{
+							status: PaymentIntentStatus.SUCCEEDED,
+							provider_transaction_id: `MPESA_${args.providerEventId}`,
+							completed_at: new Date(),
+						},
 					);
-					await kit.internalAdapter.payInvoiceIfCurrent(
-						args.invoiceId,
-						[InvoiceStatus.OPEN],
-						{ amount_paid: AMOUNT },
-					);
+
+				if (!transitioned) {
 					await kit.internalAdapter.updateProviderEventRecord(
 						providerEvent.id,
 						{
-							status: "processed",
+							status: "ignored",
 							processed_at: new Date(),
 						},
 					);
-
-					return { providerEventId: args.providerEventId, transitioned: true };
-				});
-			} catch (error) {
-				// A duplicate provider_event_id trips the unique index and rolls the whole transaction back.
-				if (isUniqueConstraintViolation(error)) {
-					return { providerEventId: args.providerEventId, transitioned: false };
+					return {
+						providerEventId: args.providerEventId,
+						transitioned: false,
+					};
 				}
-				throw error;
+
+				// Post the capture and clear the invoice in this same transaction so settlement is all-or-nothing.
+				await postLedgerGroup(
+					kit.adapter,
+					paymentCapturedPosting({ amount: AMOUNT, sourceId: args.intentId }),
+				);
+				await kit.internalAdapter.payInvoiceIfCurrent(
+					args.invoiceId,
+					[InvoiceStatus.OPEN],
+					{ amount_paid: AMOUNT },
+				);
+				await kit.internalAdapter.updateProviderEventRecord(providerEvent.id, {
+					status: "processed",
+					processed_at: new Date(),
+				});
+
+				return { providerEventId: args.providerEventId, transitioned: true };
+			});
+		} catch (error) {
+			// A duplicate provider_event_id trips the unique index and rolls the whole transaction back.
+			if (isUniqueConstraintViolation(error)) {
+				return { providerEventId: args.providerEventId, transitioned: false };
 			}
-		};
+			throw error;
+		}
+	};
 
-		const readLedgerLegs = async (): Promise<LedgerLeg[]> => {
-			const { rows } = await kit.pool.query<{
-				entry_group_id: string;
-				account: string;
-				direction: "DEBIT" | "CREDIT";
-				amount: number;
-				currency: string;
-				source_type: string;
-				source_id: string;
-			}>(
-				`select entry_group_id, account, direction, amount, currency, source_type, source_id
+	const readLedgerLegs = async (): Promise<LedgerLeg[]> => {
+		const { rows } = await kit.pool.query<{
+			entry_group_id: string;
+			account: string;
+			direction: "DEBIT" | "CREDIT";
+			amount: number;
+			currency: string;
+			source_type: string;
+			source_id: string;
+		}>(
+			`select entry_group_id, account, direction, amount, currency, source_type, source_id
          from ledger_entries`,
+		);
+		return rows.map((row) => ({
+			entryGroupId: row.entry_group_id,
+			account: row.account,
+			direction: row.direction,
+			amount: row.amount,
+			currency: row.currency,
+			sourceType: row.source_type,
+			sourceId: row.source_id,
+		}));
+	};
+
+	const distinctLedgerGroupIds = async (): Promise<string[]> => {
+		const { rows } = await kit.pool.query<{ entry_group_id: string }>(
+			`select distinct entry_group_id from ledger_entries`,
+		);
+		return rows.map((row) => row.entry_group_id);
+	};
+
+	/** Only the processed record carries the ledger group, so two processed records would fail I2 as a double settlement. */
+	const readSettlements = async (): Promise<SettlementRow[]> => {
+		const groupIds = await distinctLedgerGroupIds();
+		const { rows } = await kit.pool.query<{
+			event_id: string;
+			payment_intent_id: string;
+			status: string;
+		}>(
+			`select event_id, payment_intent_id, status from provider_event_records`,
+		);
+		return rows.map((row) => ({
+			providerEventId: row.event_id,
+			paymentIntentId: row.payment_intent_id,
+			ledgerEntryGroupId:
+				row.status === "processed" ? (groupIds[0] ?? null) : null,
+		}));
+	};
+
+	const readIntentSnapshot = async (intentId: string) => {
+		const intent = await kit.internalAdapter.findPaymentIntentById(intentId);
+		expect(intent, "intent must exist").toBeTruthy();
+		return { id: intent!.id, status: intent!.status, amount: intent!.amount };
+	};
+
+	const providerEventCount = async (): Promise<number> => {
+		const { rows } = await kit.pool.query<{ count: string }>(
+			`select count(*)::text as count from provider_event_records`,
+		);
+		return Number(rows[0]?.count ?? "0");
+	};
+
+	const processedProviderEventCount = async (): Promise<number> => {
+		const { rows } = await kit.pool.query<{ count: string }>(
+			`select count(*)::text as count from provider_event_records where status = 'processed'`,
+		);
+		return Number(rows[0]?.count ?? "0");
+	};
+
+	it.skipIf(concurrencyBlocked !== false)(
+		"collapses N identical rail callbacks to exactly one settlement",
+		async () => {
+			const { intent, invoice } = await seed();
+			const providerEventId = "EVT_DUPLICATE";
+
+			const fire = () =>
+				settle({
+					intentId: intent.id,
+					invoiceId: invoice.id,
+					providerEventId,
+				});
+
+			const results = await withDeadlockGuard(
+				Promise.all([fire(), fire(), fire(), fire(), fire()]),
 			);
-			return rows.map((row) => ({
-				entryGroupId: row.entry_group_id,
-				account: row.account,
-				direction: row.direction,
-				amount: row.amount,
-				currency: row.currency,
-				sourceType: row.source_type,
-				sourceId: row.source_id,
-			}));
-		};
+			const winners = results.filter((r) => r.transitioned);
 
-		const distinctLedgerGroupIds = async (): Promise<string[]> => {
-			const { rows } = await kit.pool.query<{ entry_group_id: string }>(
-				`select distinct entry_group_id from ledger_entries`,
+			// Exactly one attempt persists: the others trip the provider-event unique
+			// index and roll back wholesale.
+			expect(winners.length).toBe(1);
+			expect(await providerEventCount()).toBe(1);
+			expect(await processedProviderEventCount()).toBe(1);
+			expect((await distinctLedgerGroupIds()).length).toBe(1);
+
+			const finalIntent = await readIntentSnapshot(intent.id);
+			expect(finalIntent.status).toBe(PaymentIntentStatus.SUCCEEDED);
+
+			const finalInvoice = await kit.internalAdapter.findInvoiceById(
+				invoice.id,
 			);
-			return rows.map((row) => row.entry_group_id);
-		};
+			expect(finalInvoice?.status).toBe(InvoiceStatus.PAID);
+			expect(finalInvoice?.amount_paid).toBe(AMOUNT);
 
-		/** Only the processed record carries the ledger group, so two processed records would fail I2 as a double settlement. */
-		const readSettlements = async (): Promise<SettlementRow[]> => {
-			const groupIds = await distinctLedgerGroupIds();
-			const { rows } = await kit.pool.query<{
-				event_id: string;
-				payment_intent_id: string;
-				status: string;
-			}>(
-				`select event_id, payment_intent_id, status from provider_event_records`,
-			);
-			return rows.map((row) => ({
-				providerEventId: row.event_id,
-				paymentIntentId: row.payment_intent_id,
-				ledgerEntryGroupId:
-					row.status === "processed" ? (groupIds[0] ?? null) : null,
-			}));
-		};
+			const snapshot: Snapshot = {
+				ledgerLegs: await readLedgerLegs(),
+				settlements: await readSettlements(),
+				paymentIntents: [finalIntent],
+				invoices: [
+					{
+						id: finalInvoice!.id,
+						subtotal: finalInvoice!.subtotal,
+						tax: finalInvoice!.tax,
+						discount: finalInvoice!.discount,
+						total: finalInvoice!.total,
+						amountPaid: finalInvoice!.amount_paid,
+						amountDue: finalInvoice!.amount_due,
+						status: finalInvoice!.status,
+					},
+				],
+			};
+			assertInvariants(snapshot);
+		},
+		CONCURRENT_TEST_TIMEOUT,
+	);
 
-		const readIntentSnapshot = async (intentId: string) => {
-			const intent = await kit.internalAdapter.findPaymentIntentById(intentId);
-			assert.ok(intent, "intent must exist");
-			return { id: intent.id, status: intent.status, amount: intent.amount };
-		};
+	it.skipIf(concurrencyBlocked !== false)(
+		"lets one of a live callback and a poll-recovered result settle, never both",
+		async () => {
+			const { intent, invoice } = await seed();
 
-		const providerEventCount = async (): Promise<number> => {
-			const { rows } = await kit.pool.query<{ count: string }>(
-				`select count(*)::text as count from provider_event_records`,
-			);
-			return Number(rows[0]?.count ?? "0");
-		};
-
-		const processedProviderEventCount = async (): Promise<number> => {
-			const { rows } = await kit.pool.query<{ count: string }>(
-				`select count(*)::text as count from provider_event_records where status = 'processed'`,
-			);
-			return Number(rows[0]?.count ?? "0");
-		};
-
-		it(
-			"collapses N identical rail callbacks to exactly one settlement",
-			{
-				skip: concurrencyBlocked,
-			},
-			async () => {
-				const { intent, invoice } = await seed();
-				const providerEventId = "EVT_DUPLICATE";
-
-				const fire = () =>
+			const results = await withDeadlockGuard(
+				Promise.all([
 					settle({
 						intentId: intent.id,
 						invoiceId: invoice.id,
-						providerEventId,
-					});
+						providerEventId: "EVT_LIVE_CALLBACK",
+					}),
+					settle({
+						intentId: intent.id,
+						invoiceId: invoice.id,
+						providerEventId: "EVT_POLL_RECOVERED",
+					}),
+				]),
+			);
+			const winners = results.filter((r) => r.transitioned);
 
-				const results = await withDeadlockGuard(
-					Promise.all([fire(), fire(), fire(), fire(), fire()]),
-				);
-				const winners = results.filter((r) => r.transitioned);
-
-				// Exactly one attempt persists: the others trip the provider-event unique
-				// index and roll back wholesale.
-				assert.equal(winners.length, 1);
-				assert.equal(await providerEventCount(), 1);
-				assert.equal(await processedProviderEventCount(), 1);
-				assert.equal((await distinctLedgerGroupIds()).length, 1);
-
-				const finalIntent = await readIntentSnapshot(intent.id);
-				assert.equal(finalIntent.status, PaymentIntentStatus.SUCCEEDED);
-
-				const finalInvoice = await kit.internalAdapter.findInvoiceById(
-					invoice.id,
-				);
-				assert.equal(finalInvoice?.status, InvoiceStatus.PAID);
-				assert.equal(finalInvoice?.amount_paid, AMOUNT);
-
-				const snapshot: Snapshot = {
-					ledgerLegs: await readLedgerLegs(),
-					settlements: await readSettlements(),
-					paymentIntents: [finalIntent],
-					invoices: [
-						{
-							id: finalInvoice!.id,
-							subtotal: finalInvoice!.subtotal,
-							tax: finalInvoice!.tax,
-							discount: finalInvoice!.discount,
-							total: finalInvoice!.total,
-							amountPaid: finalInvoice!.amount_paid,
-							amountDue: finalInvoice!.amount_due,
-							status: finalInvoice!.status,
-						},
-					],
-				};
-				assertInvariants(snapshot);
-			},
-		);
-
-		it(
-			"lets one of a live callback and a poll-recovered result settle, never both",
-			{
-				skip: concurrencyBlocked,
-			},
-			async () => {
-				const { intent, invoice } = await seed();
-
-				const results = await withDeadlockGuard(
-					Promise.all([
-						settle({
-							intentId: intent.id,
-							invoiceId: invoice.id,
-							providerEventId: "EVT_LIVE_CALLBACK",
-						}),
-						settle({
-							intentId: intent.id,
-							invoiceId: invoice.id,
-							providerEventId: "EVT_POLL_RECOVERED",
-						}),
-					]),
-				);
-				const winners = results.filter((r) => r.transitioned);
-
-				// Both distinct provider events persist (different unique keys), but the
-				// status CAS lets exactly one drive the money.
-				assert.equal(winners.length, 1);
-				assert.equal(await providerEventCount(), 2);
-				assert.equal(await processedProviderEventCount(), 1);
-				assert.equal((await distinctLedgerGroupIds()).length, 1);
-
-				const finalIntent = await readIntentSnapshot(intent.id);
-				assert.equal(finalIntent.status, PaymentIntentStatus.SUCCEEDED);
-
-				const snapshot: Snapshot = {
-					ledgerLegs: await readLedgerLegs(),
-					settlements: await readSettlements(),
-					paymentIntents: [finalIntent],
-				};
-				assertInvariants(snapshot, [conservation, oneToOneSettlement]);
-			},
-		);
-
-		it(
-			"no-ops the CAS loser so a second initiation posts no ledger group",
-			{
-				skip: concurrencyBlocked,
-			},
-			async () => {
-				const { intent, invoice } = await seed();
-
-				const results = await withDeadlockGuard(
-					Promise.all([
-						settle({
-							intentId: intent.id,
-							invoiceId: invoice.id,
-							providerEventId: "EVT_INIT_A",
-						}),
-						settle({
-							intentId: intent.id,
-							invoiceId: invoice.id,
-							providerEventId: "EVT_INIT_B",
-						}),
-					]),
-				);
-
-				const winners = results.filter((r) => r.transitioned);
-				const losers = results.filter((r) => !r.transitioned);
-				assert.equal(winners.length, 1);
-				assert.equal(losers.length, 1);
-
-				assert.equal((await distinctLedgerGroupIds()).length, 1);
-				assert.equal(await processedProviderEventCount(), 1);
-
-				const finalIntent = await readIntentSnapshot(intent.id);
-				assert.equal(finalIntent.status, PaymentIntentStatus.SUCCEEDED);
-
-				assertInvariants(
-					{
-						ledgerLegs: await readLedgerLegs(),
-						settlements: await readSettlements(),
-					},
-					[conservation, oneToOneSettlement],
-				);
-			},
-		);
-
-		it("keeps a SUCCEEDED intent terminal when a FAILED result arrives after it", async () => {
-			const { intent, invoice } = await seed();
-
-			const success = await settle({
-				intentId: intent.id,
-				invoiceId: invoice.id,
-				providerEventId: "EVT_SUCCESS_FIRST",
-			});
-			assert.equal(success.transitioned, true);
-
-			// A late FAILED result: the failure CAS accepts only non-terminal statuses,
-			// so it must not match a SUCCEEDED intent.
-			const failedTransition =
-				await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
-					intent.id,
-					SETTLE_FROM,
-					{
-						status: PaymentIntentStatus.FAILED,
-						last_error: {
-							code: "late_failure",
-							message: "provider reported failure after success",
-							timestamp: new Date().toISOString(),
-						},
-					},
-				);
-			assert.equal(failedTransition, null, "late FAILED CAS must be a no-op");
+			// Both distinct provider events persist (different unique keys), but the
+			// status CAS lets exactly one drive the money.
+			expect(winners.length).toBe(1);
+			expect(await providerEventCount()).toBe(2);
+			expect(await processedProviderEventCount()).toBe(1);
+			expect((await distinctLedgerGroupIds()).length).toBe(1);
 
 			const finalIntent = await readIntentSnapshot(intent.id);
-			assert.equal(finalIntent.status, PaymentIntentStatus.SUCCEEDED);
+			expect(finalIntent.status).toBe(PaymentIntentStatus.SUCCEEDED);
 
-			const transitions: StatusTransition[] = [
-				{
-					objectType: "payment_intent",
-					objectId: intent.id,
-					from: PaymentIntentStatus.PROCESSING,
-					to: PaymentIntentStatus.SUCCEEDED,
-					seq: 0,
-				},
-			];
-			assert.equal((await distinctLedgerGroupIds()).length, 1);
+			const snapshot: Snapshot = {
+				ledgerLegs: await readLedgerLegs(),
+				settlements: await readSettlements(),
+				paymentIntents: [finalIntent],
+			};
+			assertInvariants(snapshot, [conservation, oneToOneSettlement]);
+		},
+		CONCURRENT_TEST_TIMEOUT,
+	);
+
+	it.skipIf(concurrencyBlocked !== false)(
+		"no-ops the CAS loser so a second initiation posts no ledger group",
+		async () => {
+			const { intent, invoice } = await seed();
+
+			const results = await withDeadlockGuard(
+				Promise.all([
+					settle({
+						intentId: intent.id,
+						invoiceId: invoice.id,
+						providerEventId: "EVT_INIT_A",
+					}),
+					settle({
+						intentId: intent.id,
+						invoiceId: invoice.id,
+						providerEventId: "EVT_INIT_B",
+					}),
+				]),
+			);
+
+			const winners = results.filter((r) => r.transitioned);
+			const losers = results.filter((r) => !r.transitioned);
+			expect(winners.length).toBe(1);
+			expect(losers.length).toBe(1);
+
+			expect((await distinctLedgerGroupIds()).length).toBe(1);
+			expect(await processedProviderEventCount()).toBe(1);
+
+			const finalIntent = await readIntentSnapshot(intent.id);
+			expect(finalIntent.status).toBe(PaymentIntentStatus.SUCCEEDED);
+
 			assertInvariants(
 				{
 					ledgerLegs: await readLedgerLegs(),
 					settlements: await readSettlements(),
-					transitions,
 				},
-				[conservation, oneToOneSettlement, terminalMonotonicity],
+				[conservation, oneToOneSettlement],
 			);
+		},
+		CONCURRENT_TEST_TIMEOUT,
+	);
+
+	it("keeps a SUCCEEDED intent terminal when a FAILED result arrives after it", async () => {
+		const { intent, invoice } = await seed();
+
+		const success = await settle({
+			intentId: intent.id,
+			invoiceId: invoice.id,
+			providerEventId: "EVT_SUCCESS_FIRST",
 		});
+		expect(success.transitioned).toBe(true);
 
-		const CAPTURE_GROSS = 11700;
-		const CAPTURE_TAX = 1608;
-
-		const seedCapturedIntentWithVat = async () => {
-			const customer = await kit.internalAdapter.createCustomer({
-				email: `refund-payer-${Date.now()}-${Math.floor(performance.now())}@example.com`,
-				first_name: "Ada",
-				last_name: "Lovelace",
-				phone_number: "+254700000000",
-			});
-			const intent = await kit.internalAdapter.createPaymentIntent({
-				amount: CAPTURE_GROSS,
-				currency: Currency.KES,
-				phone_number: "+254700000000",
-				customer_id: customer.id,
-				provider: PROVIDER,
-			});
+		// A late FAILED result: the failure CAS accepts only non-terminal statuses,
+		// so it must not match a SUCCEEDED intent.
+		const failedTransition =
 			await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
 				intent.id,
-				[PaymentIntentStatus.REQUIRES_CONFIRMATION],
-				{ status: PaymentIntentStatus.SUCCEEDED, completed_at: new Date() },
+				SETTLE_FROM,
+				{
+					status: PaymentIntentStatus.FAILED,
+					last_error: {
+						code: "late_failure",
+						message: "provider reported failure after success",
+						timestamp: new Date().toISOString(),
+					},
+				},
 			);
-			await runWithTransaction(kit.adapter, async () => {
-				await postLedgerGroup(
-					kit.adapter,
-					paymentCapturedPosting({
-						amount: CAPTURE_GROSS,
-						tax: CAPTURE_TAX,
-						sourceId: intent.id,
-					}),
-				);
-			});
-			return { customer, intent };
-		};
+		expect(failedTransition, "late FAILED CAS must be a no-op").toBeNull();
 
-		const readVatBalance = async () => {
-			const legs = await readLedgerLegs();
-			const credits = legs
-				.filter((l) => l.account === "VAT_PAYABLE" && l.direction === "CREDIT")
-				.reduce((s, l) => s + l.amount, 0);
-			const debits = legs
-				.filter((l) => l.account === "VAT_PAYABLE" && l.direction === "DEBIT")
-				.reduce((s, l) => s + l.amount, 0);
-			return { credits, debits, balance: credits - debits, legs };
-		};
+		const finalIntent = await readIntentSnapshot(intent.id);
+		expect(finalIntent.status).toBe(PaymentIntentStatus.SUCCEEDED);
 
-		// refunds_in_flight_idx allows one in-flight refund per intent, which keeps resolveRefundTaxPortion race-free without a lock.
-		it("the schema forbids a second in-flight refund on one intent", async () => {
-			const { customer, intent } = await seedCapturedIntentWithVat();
+		const transitions: StatusTransition[] = [
+			{
+				objectType: "payment_intent",
+				objectId: intent.id,
+				from: PaymentIntentStatus.PROCESSING,
+				to: PaymentIntentStatus.SUCCEEDED,
+				seq: 0,
+			},
+		];
+		expect((await distinctLedgerGroupIds()).length).toBe(1);
+		assertInvariants(
+			{
+				ledgerLegs: await readLedgerLegs(),
+				settlements: await readSettlements(),
+				transitions,
+			},
+			[conservation, oneToOneSettlement, terminalMonotonicity],
+		);
+	});
 
-			const first = await kit.internalAdapter.createRefund({
+	const CAPTURE_GROSS = 11700;
+	const CAPTURE_TAX = 1608;
+
+	const seedCapturedIntentWithVat = async () => {
+		const customer = await kit.internalAdapter.createCustomer({
+			email: `refund-payer-${Date.now()}-${Math.floor(performance.now())}@example.com`,
+			first_name: "Ada",
+			last_name: "Lovelace",
+			phone_number: "+254700000000",
+		});
+		const intent = await kit.internalAdapter.createPaymentIntent({
+			amount: CAPTURE_GROSS,
+			currency: Currency.KES,
+			phone_number: "+254700000000",
+			customer_id: customer.id,
+			provider: PROVIDER,
+		});
+		await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
+			intent.id,
+			[PaymentIntentStatus.REQUIRES_CONFIRMATION],
+			{ status: PaymentIntentStatus.SUCCEEDED, completed_at: new Date() },
+		);
+		await runWithTransaction(kit.adapter, async () => {
+			await postLedgerGroup(
+				kit.adapter,
+				paymentCapturedPosting({
+					amount: CAPTURE_GROSS,
+					tax: CAPTURE_TAX,
+					sourceId: intent.id,
+				}),
+			);
+		});
+		return { customer, intent };
+	};
+
+	const readVatBalance = async () => {
+		const legs = await readLedgerLegs();
+		const credits = legs
+			.filter((l) => l.account === "VAT_PAYABLE" && l.direction === "CREDIT")
+			.reduce((s, l) => s + l.amount, 0);
+		const debits = legs
+			.filter((l) => l.account === "VAT_PAYABLE" && l.direction === "DEBIT")
+			.reduce((s, l) => s + l.amount, 0);
+		return { credits, debits, balance: credits - debits, legs };
+	};
+
+	// refunds_in_flight_idx allows one in-flight refund per intent, which keeps resolveRefundTaxPortion race-free without a lock.
+	it("the schema forbids a second in-flight refund on one intent", async () => {
+		const { customer, intent } = await seedCapturedIntentWithVat();
+
+		const first = await kit.internalAdapter.createRefund({
+			payment_intent_id: intent.id,
+			customer_id: customer.id,
+			amount: 5850,
+			currency: Currency.KES,
+			provider: PROVIDER,
+		});
+		let rejected = false;
+		try {
+			await kit.internalAdapter.createRefund({
 				payment_intent_id: intent.id,
 				customer_id: customer.id,
 				amount: 5850,
 				currency: Currency.KES,
 				provider: PROVIDER,
 			});
-			let rejected = false;
-			try {
-				await kit.internalAdapter.createRefund({
-					payment_intent_id: intent.id,
-					customer_id: customer.id,
-					amount: 5850,
-					currency: Currency.KES,
-					provider: PROVIDER,
-				});
-			} catch (error) {
-				const cause = (
-					error as { cause?: { constraint?: string; message?: string } }
-				).cause;
-				rejected =
-					cause?.constraint === "refunds_in_flight_idx" ||
-					Boolean(cause?.message?.includes("refunds_in_flight_idx")) ||
-					isUniqueConstraintViolation(error);
-				if (!rejected) throw error;
-			}
-			assert.ok(
-				rejected,
-				"a second in-flight refund on the same intent must violate refunds_in_flight_idx — " +
-					"if this fails, concurrent refund settlement became possible and resolveRefundTaxPortion needs a per-intent lock",
+		} catch (error) {
+			// SAFETY: every field is optional and only probed, so a non-pg error just falls through.
+			const cause = (
+				error as { cause?: { constraint?: string; message?: string } }
+			).cause;
+			rejected =
+				cause?.constraint === "refunds_in_flight_idx" ||
+				Boolean(cause?.message?.includes("refunds_in_flight_idx")) ||
+				isUniqueConstraintViolation(error);
+			if (!rejected) throw error;
+		}
+		expect(
+			rejected,
+			"a second in-flight refund on the same intent must violate refunds_in_flight_idx — " +
+				"if this fails, concurrent refund settlement became possible and resolveRefundTaxPortion needs a per-intent lock",
+		).toBe(true);
+		expect(first.status).toBe(RefundStatus.PENDING);
+	});
+
+	// The second refund reads the first's committed legs, so sequential partials drain VAT_PAYABLE exactly.
+	it("sequential partial refunds drain VAT_PAYABLE to exactly the captured tax", async () => {
+		const { customer, intent } = await seedCapturedIntentWithVat();
+
+		const settleOnePartial = async (amount: number) => {
+			const created = await kit.internalAdapter.createRefund({
+				payment_intent_id: intent.id,
+				customer_id: customer.id,
+				amount,
+				currency: Currency.KES,
+				provider: PROVIDER,
+			});
+			await kit.internalAdapter.updateRefundStatusIfCurrent(
+				created.id,
+				[RefundStatus.PENDING],
+				{ status: RefundStatus.PROCESSING },
 			);
-			assert.equal(first.status, RefundStatus.PENDING);
-		});
-
-		// The second refund reads the first's committed legs, so sequential partials drain VAT_PAYABLE exactly.
-		it("sequential partial refunds drain VAT_PAYABLE to exactly the captured tax", async () => {
-			const { customer, intent } = await seedCapturedIntentWithVat();
-
-			const settleOnePartial = async (amount: number) => {
-				const created = await kit.internalAdapter.createRefund({
-					payment_intent_id: intent.id,
-					customer_id: customer.id,
-					amount,
-					currency: Currency.KES,
-					provider: PROVIDER,
-				});
+			await runWithTransaction(kit.adapter, async () => {
 				await kit.internalAdapter.updateRefundStatusIfCurrent(
 					created.id,
-					[RefundStatus.PENDING],
-					{ status: RefundStatus.PROCESSING },
+					[RefundStatus.PROCESSING],
+					{ status: RefundStatus.SUCCEEDED, succeeded_at: new Date() },
 				);
-				await runWithTransaction(kit.adapter, async () => {
-					await kit.internalAdapter.updateRefundStatusIfCurrent(
-						created.id,
-						[RefundStatus.PROCESSING],
-						{ status: RefundStatus.SUCCEEDED, succeeded_at: new Date() },
-					);
-					const refund = await kit.internalAdapter.findRefundById(created.id);
-					assert.ok(refund);
-					const tax = await resolveRefundTaxPortion(
-						refund,
-						kit.internalAdapter,
-						kit.adapter,
-					);
-					await postLedgerGroup(
-						kit.adapter,
-						refundSettledPosting({ amount, tax, sourceId: created.id }),
-					);
-					const mid = await readVatBalance();
-					assert.ok(
-						mid.balance >= 0,
-						"VAT_PAYABLE never negative mid-sequence",
-					);
-				});
-			};
+				const refund = await kit.internalAdapter.findRefundById(created.id);
+				expect(refund).toBeTruthy();
+				const tax = await resolveRefundTaxPortion(
+					refund!,
+					kit.internalAdapter,
+					kit.adapter,
+				);
+				await postLedgerGroup(
+					kit.adapter,
+					refundSettledPosting({ amount, tax, sourceId: created.id }),
+				);
+				const mid = await readVatBalance();
+				expect(
+					mid.balance,
+					"VAT_PAYABLE never negative mid-sequence",
+				).toBeGreaterThanOrEqual(0);
+			});
+		};
 
-			// Two partials that together consume the whole capture; settle sequentially
-			// (the in-flight index guarantees this ordering in production).
-			await settleOnePartial(5850);
-			await settleOnePartial(5850);
+		// Two partials that together consume the whole capture; settle sequentially
+		// (the in-flight index guarantees this ordering in production).
+		await settleOnePartial(5850);
+		await settleOnePartial(5850);
 
-			const { credits, debits, balance, legs } = await readVatBalance();
-			assert.equal(credits, CAPTURE_TAX, "captured VAT credited once");
-			assert.equal(
-				debits,
-				CAPTURE_TAX,
-				"refunds un-book exactly the captured VAT (drain rule, no over/under)",
-			);
-			assert.equal(balance, 0, "full refund drains VAT_PAYABLE to zero");
-			assertInvariants({ ledgerLegs: legs });
-		});
-	},
-);
+		const { credits, debits, balance, legs } = await readVatBalance();
+		expect(credits, "captured VAT credited once").toBe(CAPTURE_TAX);
+		expect(
+			debits,
+			"refunds un-book exactly the captured VAT (drain rule, no over/under)",
+		).toBe(CAPTURE_TAX);
+		expect(balance, "full refund drains VAT_PAYABLE to zero").toBe(0);
+		assertInvariants({ ledgerLegs: legs });
+	});
+});
