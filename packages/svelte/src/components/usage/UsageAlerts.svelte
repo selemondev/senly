@@ -101,7 +101,9 @@
 
 	const limited = $derived(limitedUsageMeters(meters));
 	const dirty = $derived(serializeUsageAlerts(current) !== serializeUsageAlerts(baseline));
-	const missingChannel = $derived(channels.length > 0 && current.channels.length === 0);
+	// With no meter to alert on, the channel choice and its warning are noise.
+	const showChannels = $derived(channels.length > 0 && limited.length > 0);
+	const missingChannel = $derived(showChannels && current.channels.length === 0);
 	const canSave = $derived(dirty && status !== "saving" && !missingChannel && invalid.size === 0);
 	const statusText = $derived(usageAlertsStatusText(status, dirty, copy));
 
@@ -168,7 +170,7 @@
 		><div class="senly-usage-alerts__heading"
 			><h2 id={headingId} class="senly-usage-alerts__title">{copy.title}</h2
 			><p id={descriptionId} class="senly-usage-alerts__description">{copy.description}</p></div
-		>{#if channels.length > 0}<div class="senly-usage-alerts__channels"
+		>{#if showChannels}<div class="senly-usage-alerts__channels"
 				><span id={channelsId} class="senly-usage-alerts__channels-label">{copy.channels}</span
 				><div role="group" aria-labelledby={channelsId} class="senly-usage-alerts__chips"
 					>{#each channels as channel (channel)}<Chip
