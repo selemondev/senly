@@ -526,6 +526,7 @@ const subscriptionExample = {
 	ended_at: null,
 	collection_method: "CHARGE_AUTOMATICALLY",
 	days_until_due: null,
+	test_clock_id: null,
 	metadata: {
 		plan_tier: "growth",
 	},

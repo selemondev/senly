@@ -34,7 +34,7 @@ export const testClockOutcomesSchema = z.object({
 });
 
 export const testClockPaybillSchema = z.object({
-	account: z.string().min(1).max(20),
+	account: z.string().trim().min(1).max(20),
 	/** Minor units. */
 	amount: z.number().int().positive(),
 	phone: z

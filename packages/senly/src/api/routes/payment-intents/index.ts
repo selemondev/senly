@@ -111,6 +111,11 @@ const paymentIntentResponseOpenApiSchema: BetterCallOpenAPISchema = {
 				timestamp: { type: "string" },
 			},
 		},
+		test_clock_id: {
+			type: "string",
+			nullable: true,
+			description: "The test clock the customer is on, or null for real time",
+		},
 		metadata: {
 			type: "object",
 			additionalProperties: { type: "string" },
@@ -370,6 +375,7 @@ const paymentIntentExample = {
 	subscription_id: null,
 	invoice_id: null,
 	last_error: null,
+	test_clock_id: null,
 	metadata: {
 		order_id: "ord_8842",
 	},
