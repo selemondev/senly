@@ -1,5 +1,34 @@
 "use client";
 
+import {
+	CHECKOUT_DEFAULTS,
+	CHECKOUT_RECEIPT_DELAY_MS,
+	CHECKOUT_RECEIPT_EXIT_MS,
+	type CheckoutDiscount as CoreCheckoutDiscount,
+	type CheckoutDiscountStatus,
+	checkoutApproveText,
+	checkoutDiscountRowIndex,
+	type CheckoutFieldErrors,
+	type CheckoutLineItem as CoreCheckoutLineItem,
+	type CheckoutMerchant as CoreCheckoutMerchant,
+	type CheckoutMode,
+	type CheckoutNetwork as CoreCheckoutNetwork,
+	type CheckoutNotice as CoreCheckoutNotice,
+	type CheckoutPayment,
+	checkoutPayment,
+	type CheckoutPaymentMethod as CoreCheckoutPaymentMethod,
+	checkoutPayPhase,
+	type CheckoutProduct as CoreCheckoutProduct,
+	type CheckoutStatus,
+	type CheckoutSummaryRow as CoreCheckoutSummaryRow,
+	checkoutTermsText,
+	defaultCheckoutPaymentMethods,
+	fill,
+	hasCheckoutFieldErrors,
+	NO_CHECKOUT_FIELD_ERRORS,
+	selectCheckoutOption,
+	validateCheckoutFields,
+} from "@senly/billing-core";
 import { cn } from "@senly/ui";
 import {
 	Select,
@@ -13,77 +42,23 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { AnimatedNumber, type AnimatedNumberFormat } from "./animated-number";
 import { useControllable } from "./internal/controllable";
-import {
-	DEFAULT_NETWORKS,
-	maskPhone,
-	validatePhone,
-} from "./internal/mobile-money";
+import { DEFAULT_NETWORKS } from "./internal/mobile-money";
 
-export type CheckoutStatus = "idle" | "processing" | "succeeded" | "failed";
-
-export type CheckoutDiscountStatus = "idle" | "applying";
-
-export type CheckoutMode = "payment" | "subscription";
-
-export type CheckoutMerchant = {
-	name: string;
-	logo?: ReactNode;
+export type {
+	CheckoutDiscountStatus,
+	CheckoutMode,
+	CheckoutPayment,
+	CheckoutStatus,
 };
 
-export type CheckoutProduct = {
-	name: ReactNode;
-	description?: ReactNode;
-};
-
-export type CheckoutLineItem = {
-	name: ReactNode;
-	description?: ReactNode;
-	quantity?: number;
-	image?: ReactNode;
-	amount: ReactNode | number;
-};
-
-export type CheckoutSummaryRow = {
-	label: ReactNode;
-	value: ReactNode | number;
-	emphasis?: boolean;
-};
-
-export type CheckoutDiscount = {
-	code: string;
-	amount: ReactNode | number;
-	label?: ReactNode;
-};
-
-export type CheckoutNotice = {
-	title: ReactNode;
-	description?: ReactNode;
-	action?: { label: ReactNode; href: string };
-};
-
-export type CheckoutNetwork = {
-	id: string;
-	label: string;
-	logo?: ReactNode;
-};
-
-export type CheckoutPaymentMethod = {
-	id: string;
-	kind: "mobile-money";
-	label: ReactNode;
-	icon?: ReactNode;
-	networks?: CheckoutNetwork[];
-};
-
-export type CheckoutPayment = {
-	email: string;
-	firstName: string;
-	lastName: string;
-	phoneNumber: string;
-	business: boolean;
-	paymentMethod: string;
-	network: string | null;
-};
+export type CheckoutMerchant = CoreCheckoutMerchant<ReactNode>;
+export type CheckoutProduct = CoreCheckoutProduct<ReactNode>;
+export type CheckoutLineItem = CoreCheckoutLineItem<ReactNode>;
+export type CheckoutSummaryRow = CoreCheckoutSummaryRow<ReactNode>;
+export type CheckoutDiscount = CoreCheckoutDiscount<ReactNode>;
+export type CheckoutNotice = CoreCheckoutNotice<ReactNode>;
+export type CheckoutNetwork = CoreCheckoutNetwork<ReactNode>;
+export type CheckoutPaymentMethod = CoreCheckoutPaymentMethod<ReactNode>;
 
 export type CheckoutProps = {
 	merchant: CheckoutMerchant;
@@ -172,37 +147,6 @@ export type CheckoutProps = {
 	locales?: string;
 	className?: string;
 };
-
-type FieldErrors = {
-	email: string | null;
-	firstName: string | null;
-	lastName: string | null;
-	phone: string | null;
-};
-
-const NO_ERRORS: FieldErrors = {
-	email: null,
-	firstName: null,
-	lastName: null,
-	phone: null,
-};
-
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-const RECEIPT_DELAY_MS = 1400;
-/** Matches the success view's fade-out in checkout.css. */
-const RECEIPT_EXIT_MS = 220;
-
-function validateEmail(
-	value: string,
-	requiredMessage: string,
-	invalidMessage: string,
-): string | null {
-	const trimmed = value.trim();
-	if (!trimmed) return requiredMessage;
-	if (!EMAIL_PATTERN.test(trimmed)) return invalidMessage;
-	return null;
-}
 
 function CheckIcon() {
 	return (
@@ -352,14 +296,8 @@ function PayIcon() {
 	);
 }
 
-const DEFAULT_PAYMENT_METHODS: CheckoutPaymentMethod[] = [
-	{
-		id: "mobile-money",
-		kind: "mobile-money",
-		label: "Mobile money",
-		networks: DEFAULT_NETWORKS,
-	},
-];
+const DEFAULT_PAYMENT_METHODS: CheckoutPaymentMethod[] =
+	defaultCheckoutPaymentMethods(DEFAULT_NETWORKS);
 
 function NetworkOption({ network }: { network: CheckoutNetwork }) {
 	return (
@@ -377,7 +315,7 @@ function NetworkOption({ network }: { network: CheckoutNetwork }) {
 export function Checkout({
 	merchant,
 	onBack,
-	backLabel = "Back",
+	backLabel = CHECKOUT_DEFAULTS.backLabel,
 	product,
 	mode = "payment",
 	price,
@@ -391,37 +329,37 @@ export function Checkout({
 	onRemoveDiscount,
 	discountStatus = "idle",
 	discountError,
-	discountLabel = "Add discount code",
-	discountRowLabel = "Discount",
-	discountPlaceholder = "Discount code",
-	applyLabel = "Apply",
+	discountLabel = CHECKOUT_DEFAULTS.discountLabel,
+	discountRowLabel = CHECKOUT_DEFAULTS.discountRowLabel,
+	discountPlaceholder = CHECKOUT_DEFAULTS.discountPlaceholder,
+	applyLabel = CHECKOUT_DEFAULTS.applyLabel,
 	discountCode,
 	defaultDiscountCode = "",
 	onDiscountCodeChange,
 	discountOpen,
 	onDiscountOpenChange,
-	discountAppliedMessage = "Discount applied",
-	discountRemovedMessage = "Discount removed",
+	discountAppliedMessage = CHECKOUT_DEFAULTS.discountAppliedMessage,
+	discountRemovedMessage = CHECKOUT_DEFAULTS.discountRemovedMessage,
 	notice,
 	status = "idle",
 	email,
 	defaultEmail = "",
 	onEmailChange,
-	emailLabel = "Email",
-	emailPlaceholder = "you@example.com",
+	emailLabel = CHECKOUT_DEFAULTS.emailLabel,
+	emailPlaceholder = CHECKOUT_DEFAULTS.emailPlaceholder,
 	firstName,
 	defaultFirstName = "",
 	onFirstNameChange,
-	firstNameLabel = "First name",
+	firstNameLabel = CHECKOUT_DEFAULTS.firstNameLabel,
 	lastName,
 	defaultLastName = "",
 	onLastNameChange,
-	lastNameLabel = "Last name",
+	lastNameLabel = CHECKOUT_DEFAULTS.lastNameLabel,
 	phoneNumber,
 	defaultPhoneNumber = "",
 	onPhoneNumberChange,
-	phoneLabel = "Phone number",
-	phonePlaceholder = "07XX XXX XXX",
+	phoneLabel = CHECKOUT_DEFAULTS.phoneLabel,
+	phonePlaceholder = CHECKOUT_DEFAULTS.phonePlaceholder,
 	paymentMethods,
 	paymentMethod,
 	defaultPaymentMethod = "",
@@ -429,34 +367,34 @@ export function Checkout({
 	network,
 	defaultNetwork = "",
 	onNetworkChange,
-	networkLabel = "Network",
+	networkLabel = CHECKOUT_DEFAULTS.networkLabel,
 	allowBusiness = false,
-	businessLabel = "I'm purchasing as a business",
+	businessLabel = CHECKOUT_DEFAULTS.businessLabel,
 	payLabel,
 	onPay,
 	processingLabel,
-	pendingLabel = "Processing",
-	paidLabel = "Paid",
+	pendingLabel = CHECKOUT_DEFAULTS.pendingLabel,
+	paidLabel = CHECKOUT_DEFAULTS.paidLabel,
 	error,
-	retryLabel = "Try again",
+	retryLabel = CHECKOUT_DEFAULTS.retryLabel,
 	onRetry,
 	successTitle,
 	successDescription,
-	amountPaidLabel = "Amount paid",
+	amountPaidLabel = CHECKOUT_DEFAULTS.amountPaidLabel,
 	paymentMethodLabel,
 	reference,
-	continueLabel = "Continue",
+	continueLabel = CHECKOUT_DEFAULTS.continueLabel,
 	onContinue,
-	emailRequiredMessage = "Enter your email.",
-	emailInvalidMessage = "Enter a valid email address.",
-	firstNameRequiredMessage = "Enter your first name.",
-	lastNameRequiredMessage = "Enter your last name.",
-	requiredMessage = "Enter your phone number.",
-	invalidMessage = "Use digits, spaces and + only.",
+	emailRequiredMessage = CHECKOUT_DEFAULTS.emailRequiredMessage,
+	emailInvalidMessage = CHECKOUT_DEFAULTS.emailInvalidMessage,
+	firstNameRequiredMessage = CHECKOUT_DEFAULTS.firstNameRequiredMessage,
+	lastNameRequiredMessage = CHECKOUT_DEFAULTS.lastNameRequiredMessage,
+	requiredMessage = CHECKOUT_DEFAULTS.requiredMessage,
+	invalidMessage = CHECKOUT_DEFAULTS.invalidMessage,
 	terms,
 	footer,
-	contactHeading = "Contact information",
-	paymentHeading = "Payment method",
+	contactHeading = CHECKOUT_DEFAULTS.contactHeading,
+	paymentHeading = CHECKOUT_DEFAULTS.paymentHeading,
 	format,
 	locales,
 	className,
@@ -507,20 +445,20 @@ export function Checkout({
 		defaultPaymentMethod,
 		onPaymentMethodChange,
 	);
-	const selectedMethod =
-		methods.find((method) => method.id === methodId) ?? methods[0]!;
+	const selectedMethod = selectCheckoutOption(methods, methodId)!;
 	const networks = selectedMethod.networks ?? [];
 	const [networkId, setNetworkId] = useControllable(
 		network,
 		defaultNetwork,
 		onNetworkChange,
 	);
-	const selectedNetwork =
-		networks.find((option) => option.id === networkId) ?? networks[0];
+	const selectedNetwork = selectCheckoutOption(networks, networkId);
 	const [business, setBusiness] = useState(false);
 	// What "Paid with" shows, taken at submit so a later network change or a mount at "succeeded" can't misreport it.
 	const [paidWith, setPaidWith] = useState<ReactNode>(null);
-	const [errors, setErrors] = useState<FieldErrors>(NO_ERRORS);
+	const [errors, setErrors] = useState<CheckoutFieldErrors>(
+		NO_CHECKOUT_FIELD_ERRORS,
+	);
 	const [innerDiscountOpen, setInnerDiscountOpen] = useState(false);
 	const discountOpenValue = discountOpen ?? innerDiscountOpen;
 	const setDiscountOpen = (next: boolean) => {
@@ -536,7 +474,7 @@ export function Checkout({
 	const [shownDiscount, setShownDiscount] = useState(discount);
 	const [shownError, setShownError] = useState(discountError);
 	const failed = status === "failed";
-	const failureText = error ?? "The payment did not go through.";
+	const failureText = error ?? CHECKOUT_DEFAULTS.failureMessage;
 	// Keeps the last failure so its row can collapse on retry instead of snapping shut.
 	const [shownFailure, setShownFailure] = useState<ReactNode>(failureText);
 	useEffect(() => {
@@ -618,14 +556,17 @@ export function Checkout({
 
 	const processing = status === "processing";
 	const succeeded = status === "succeeded";
-	const phase = succeeded ? "paid" : processing ? "pending" : "idle";
+	const phase = checkoutPayPhase(status);
 	const [receipt, setReceipt] = useState(succeeded);
 	useEffect(() => {
 		if (!succeeded) {
 			setReceipt(false);
 			return;
 		}
-		const timer = window.setTimeout(() => setReceipt(true), RECEIPT_DELAY_MS);
+		const timer = window.setTimeout(
+			() => setReceipt(true),
+			CHECKOUT_RECEIPT_DELAY_MS,
+		);
 		return () => clearTimeout(timer);
 	}, [succeeded]);
 	// The receipt stays mounted while it fades out, so the form fades in over it rather than over an empty pane.
@@ -637,7 +578,7 @@ export function Checkout({
 		}
 		const timer = window.setTimeout(
 			() => setReceiptMounted(false),
-			RECEIPT_EXIT_MS,
+			CHECKOUT_RECEIPT_EXIT_MS,
 		);
 		return () => clearTimeout(timer);
 	}, [receipt]);
@@ -658,49 +599,49 @@ export function Checkout({
 	const discountLocked = processing || succeeded || receipt;
 	const methodLocked = processing || succeeded;
 	const subscription = mode === "subscription";
-	const payText = payLabel ?? (subscription ? "Subscribe" : "Pay");
-	const maskedPhone = phone.trim() ? maskPhone(phone) : null;
-	const approveText =
-		processingLabel ??
-		(maskedPhone
-			? `Approve the payment on your phone (${maskedPhone})`
-			: "Approve the payment on your phone");
-	const termsText =
-		terms ??
+	const payText =
+		payLabel ??
 		(subscription
-			? `By subscribing, you authorize ${merchant.name} to charge you according to their terms until you cancel.`
-			: null);
+			? CHECKOUT_DEFAULTS.subscribeLabel
+			: CHECKOUT_DEFAULTS.payLabel);
+	const approveText = processingLabel ?? checkoutApproveText(phone);
+	const termsText = terms ?? checkoutTermsText(mode, merchant.name);
 	const successText =
 		successTitle ??
-		(subscription ? "Subscription started" : "Payment successful");
+		(subscription
+			? CHECKOUT_DEFAULTS.subscriptionSuccessTitle
+			: CHECKOUT_DEFAULTS.paymentSuccessTitle);
 
 	function handleSubmit(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
 		if (processing || succeeded) return;
-		const next: FieldErrors = {
-			email: validateEmail(
-				emailValue,
+		const values = {
+			email: emailValue,
+			firstName: firstNameValue,
+			lastName: lastNameValue,
+			phoneNumber: phone,
+		};
+		const next = validateCheckoutFields(
+			values,
+			{
 				emailRequiredMessage,
 				emailInvalidMessage,
-			),
-			firstName: firstNameValue.trim() ? null : firstNameRequiredMessage,
-			lastName: lastNameValue.trim() ? null : lastNameRequiredMessage,
-			phone:
-				selectedMethod.kind === "mobile-money"
-					? validatePhone(phone, requiredMessage, invalidMessage)
-					: null,
-		};
+				firstNameRequiredMessage,
+				lastNameRequiredMessage,
+				requiredMessage,
+				invalidMessage,
+			},
+			selectedMethod.kind,
+		);
 		setErrors(next);
-		if (next.email || next.firstName || next.lastName || next.phone) return;
-		onPay?.({
-			email: emailValue.trim(),
-			firstName: firstNameValue.trim(),
-			lastName: lastNameValue.trim(),
-			phoneNumber: phone.trim(),
-			business,
-			paymentMethod: selectedMethod.id,
-			network: selectedNetwork?.id ?? null,
-		});
+		if (hasCheckoutFieldErrors(next)) return;
+		onPay?.(
+			checkoutPayment(values, {
+				business,
+				paymentMethod: selectedMethod.id,
+				network: selectedNetwork?.id ?? null,
+			}),
+		);
 		setPaidWith(selectedNetwork?.label ?? selectedMethod.label);
 	}
 
@@ -725,7 +666,7 @@ export function Checkout({
 	}
 
 	function field(
-		key: keyof FieldErrors,
+		key: keyof CheckoutFieldErrors,
 		label: ReactNode,
 		input: {
 			value: string;
@@ -933,7 +874,9 @@ export function Checkout({
 											ref={discountRemoveRef}
 											type="button"
 											className="senly-checkout__chip-remove"
-											aria-label={`Remove discount ${visibleDiscount?.code ?? ""}`}
+											aria-label={fill(CHECKOUT_DEFAULTS.removeDiscountLabel, {
+												code: visibleDiscount?.code ?? "",
+											})}
 											onClick={removeDiscount}
 										>
 											<CloseIcon />
@@ -956,8 +899,7 @@ export function Checkout({
 		</div>
 	) : null;
 
-	const totalIndex = summary.findIndex((row) => row.emphasis);
-	const discountAt = totalIndex === -1 ? summary.length : totalIndex;
+	const discountAt = checkoutDiscountRowIndex(summary);
 	const rows = summary.map((row, index) => (
 		<div
 			key={index}
@@ -1085,7 +1027,11 @@ export function Checkout({
 												<span className="senly-checkout__item-meta">
 													{item.description}
 													{item.description && item.quantity ? " · " : null}
-													{item.quantity ? `Qty ${item.quantity}` : null}
+													{item.quantity
+														? fill(CHECKOUT_DEFAULTS.quantityLabel, {
+																quantity: item.quantity,
+															})
+														: null}
 												</span>
 											) : null}
 										</div>
@@ -1391,14 +1337,14 @@ export function Checkout({
 										<dd>{money(total)}</dd>
 									</div>
 									<div className="senly-checkout__detail">
-										<dt>Paid with</dt>
+										<dt>{CHECKOUT_DEFAULTS.paidWithLabel}</dt>
 										<dd>
 											{paymentMethodLabel ?? paidWith ?? selectedMethod.label}
 										</dd>
 									</div>
 									{reference ? (
 										<div className="senly-checkout__detail">
-											<dt>Reference</dt>
+											<dt>{CHECKOUT_DEFAULTS.referenceLabel}</dt>
 											<dd className="senly-checkout__mono" translate="no">
 												{reference}
 											</dd>

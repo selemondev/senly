@@ -1,5 +1,11 @@
 "use client";
 
+import {
+	createHoldToConfirm,
+	HOLD_DEFAULTS,
+	type HoldState,
+	type HoldToConfirmMachine,
+} from "@senly/billing-core";
 import { cn } from "@senly/ui";
 import type {
 	ComponentPropsWithoutRef,
@@ -9,10 +15,6 @@ import type {
 	ReactNode,
 } from "react";
 import { useEffect, useId, useRef, useState } from "react";
-
-type Timer = number | undefined;
-
-type HoldState = "idle" | "holding" | "pending";
 
 export type HoldToConfirmProps = Omit<
 	ComponentPropsWithoutRef<"span">,
@@ -38,11 +40,11 @@ export function HoldToConfirm({
 	onConfirm,
 	onUndo,
 	tone = "default",
-	durationMs = 1200,
-	undoMs = 4000,
-	undoLabel = "Undo",
-	hint = "Press and hold to confirm",
-	pendingAnnouncement = "Confirmed. Press Undo to take it back.",
+	durationMs = HOLD_DEFAULTS.durationMs,
+	undoMs = HOLD_DEFAULTS.undoMs,
+	undoLabel = HOLD_DEFAULTS.undoLabel,
+	hint = HOLD_DEFAULTS.hint,
+	pendingAnnouncement = HOLD_DEFAULTS.pendingAnnouncement,
 	disabled = false,
 	className,
 	style,
@@ -50,57 +52,33 @@ export function HoldToConfirm({
 }: HoldToConfirmProps) {
 	const hintId = useId();
 	const [state, setState] = useState<HoldState>("idle");
-	const holdTimer = useRef<Timer>(undefined);
-	const undoTimer = useRef<Timer>(undefined);
 	const holdRef = useRef<HTMLButtonElement>(null);
 	const undoRef = useRef<HTMLButtonElement>(null);
 	const restoreFocus = useRef(false);
-	const pending = useRef(false);
-	const confirmRef = useRef(onConfirm);
-	confirmRef.current = onConfirm;
-
-	const commit = () => {
-		pending.current = false;
-		confirmRef.current();
-	};
-
-	const complete = () => {
-		holdTimer.current = undefined;
-		restoreFocus.current = document.activeElement === holdRef.current;
-		if (undoMs <= 0) {
-			setState("idle");
-			commit();
-			return;
-		}
-		pending.current = true;
-		setState("pending");
-		undoTimer.current = window.setTimeout(() => {
-			undoTimer.current = undefined;
-			setState("idle");
-			commit();
-		}, undoMs);
-	};
+	const machineRef = useRef<HoldToConfirmMachine | null>(null);
+	machineRef.current ??= createHoldToConfirm({
+		durationMs,
+		undoMs,
+		onConfirm,
+		onUndo,
+		onChange: (next) => {
+			if (next === "pending")
+				restoreFocus.current = document.activeElement === holdRef.current;
+			setState(next);
+		},
+	});
+	const machine = machineRef.current;
+	machine.configure({ durationMs, undoMs, onConfirm, onUndo });
 
 	const start = () => {
-		if (disabled || state !== "idle" || holdTimer.current) return;
-		setState("holding");
-		holdTimer.current = window.setTimeout(complete, durationMs);
+		if (!disabled) machine.start();
 	};
 
-	const stop = () => {
-		if (!holdTimer.current) return;
-		clearTimeout(holdTimer.current);
-		holdTimer.current = undefined;
-		setState("idle");
-	};
+	const stop = () => machine.stop();
 
 	const undo = () => {
-		clearTimeout(undoTimer.current);
-		undoTimer.current = undefined;
-		pending.current = false;
 		restoreFocus.current = document.activeElement === undoRef.current;
-		setState("idle");
-		onUndo?.();
+		machine.undo();
 	};
 
 	useEffect(() => {
@@ -110,14 +88,7 @@ export function HoldToConfirm({
 	}, [state]);
 
 	// A confirmed hold still counts if the surface goes away mid-window.
-	useEffect(
-		() => () => {
-			clearTimeout(holdTimer.current);
-			clearTimeout(undoTimer.current);
-			if (pending.current) commit();
-		},
-		[],
-	);
+	useEffect(() => () => machine.destroy(), [machine]);
 
 	const onPointerDown = (event: PointerEvent<HTMLButtonElement>) => {
 		if (event.button !== 0) return;
@@ -154,6 +125,7 @@ export function HoldToConfirm({
 		>
 			{state === "pending" ? (
 				<button
+					key="undo"
 					ref={undoRef}
 					type="button"
 					className="senly-hold__undo"
@@ -164,6 +136,7 @@ export function HoldToConfirm({
 				</button>
 			) : (
 				<button
+					key="hold"
 					ref={holdRef}
 					type="button"
 					className="senly-hold__button"

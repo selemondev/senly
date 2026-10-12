@@ -1,91 +1,44 @@
 "use client";
 
+import {
+	DEFAULT_USAGE_ALERT_CHANNELS,
+	DEFAULT_USAGE_ALERT_PRESETS,
+	defaultUsageAlertsLabels,
+	EMPTY_USAGE_ALERT_RULE,
+	EMPTY_USAGE_ALERTS_VALUE,
+	fill,
+	formatNumber as defaultFormatNumber,
+	limitedUsageMeters,
+	parseUsageAlertCustom,
+	serializeUsageAlerts,
+	toggleUsageAlertChannel,
+	toggleUsageAlertThreshold,
+	type UsageAlertChannel,
+	type UsageAlertMeter,
+	usageAlertMeterView,
+	type UsageAlertRule,
+	type UsageAlertsLabels,
+	type UsageAlertsSaveStatus,
+	usageAlertStopNote,
+	usageAlertsStatusText,
+	type UsageAlertsValue,
+	usageAlertThresholdReached,
+	usageAlertThresholdTone,
+	type UsageMeter,
+	type UsageTone,
+	withoutEmptyUsageAlertRules,
+} from "@senly/billing-core";
 import { cn } from "@senly/ui";
 import { Button } from "@senly/ui/button";
 import { Switch } from "@senly/ui/switch";
 import type { ChangeEvent, ReactNode } from "react";
 import { useId, useRef, useState } from "react";
 
-import { fill } from "./internal/template";
-import {
-	type UsageTone,
-	usagePercent,
-	usageRatio,
-	usageTone,
-} from "./internal/usage";
-import type { UsageMeter } from "./usage-meters";
-
-export type UsageAlertChannel = "sms" | "email";
-
-/** Alert settings for one meter; thresholds are percentages of the meter's limit. */
-export type UsageAlertRule = {
-	thresholds: number[];
-	/** One extra threshold percentage from 1 to 100, or `null` when unset. */
-	custom: number | null;
-	stopAtLimit: boolean;
-};
-
-export type UsageAlertsValue = {
-	/** Rules keyed by meter id; a missing meter has no alerts. */
-	rules: Record<string, UsageAlertRule>;
-	channels: UsageAlertChannel[];
-};
-
-export type UsageAlertsLabels = {
-	title: string;
-	description: string;
-	/** Accessible name for each meter's threshold group; `{meter}` is replaced. */
-	thresholds: string;
-	alertAt: string;
-	custom: string;
-	/** Accessible name for the custom input; `{meter}` is replaced. */
-	customName: string;
-	customInvalid: string;
-	reached: string;
-	/** `{percent}` is replaced. */
-	used: string;
-	stopAtLimit: string;
-	/** Shown while the hard cap is on; `{limit}` and `{unit}` are replaced. */
-	stopOnNote: string;
-	/** Shown while the hard cap is off; `{limit}` and `{unit}` are replaced. */
-	stopOffNote: string;
-	channels: string;
-	sms: string;
-	email: string;
-	noChannel: string;
-	unsaved: string;
-	save: string;
-	cancel: string;
-	saving: string;
-	saved: string;
-	saveError: string;
-	empty: string;
-};
-
-const defaultLabels: UsageAlertsLabels = {
-	title: "Usage alerts",
-	description: "Get a notification when usage reaches a share of the limit.",
-	thresholds: "Alert thresholds for {meter}",
-	alertAt: "Alert at",
-	custom: "Custom",
-	customName: "Custom threshold for {meter}, in percent",
-	customInvalid: "Enter a whole number from 1 to 100.",
-	reached: "reached",
-	used: "{percent}% used",
-	stopAtLimit: "Stop at limit",
-	stopOnNote: "Usage stops at {limit} {unit} until the limit resets.",
-	stopOffNote: "Usage can continue past {limit} {unit}.",
-	channels: "Notify by",
-	sms: "SMS",
-	email: "Email",
-	noChannel: "Choose at least one channel.",
-	unsaved: "Unsaved changes",
-	save: "Save",
-	cancel: "Cancel",
-	saving: "Saving…",
-	saved: "Saved",
-	saveError: "Could not save. Try again.",
-	empty: "No metered limits to set alerts for.",
+export type {
+	UsageAlertChannel,
+	UsageAlertRule,
+	UsageAlertsLabels,
+	UsageAlertsValue,
 };
 
 export type UsageAlertsProps = {
@@ -106,87 +59,36 @@ export type UsageAlertsProps = {
 	className?: string;
 };
 
-type SaveStatus = "idle" | "saving" | "saved" | "error";
-type LimitedMeter = UsageMeter & { limit: number };
-
-const DEFAULT_PRESETS = [50, 80, 100];
-const DEFAULT_CHANNELS: UsageAlertChannel[] = ["sms", "email"];
-const EMPTY_RULE: UsageAlertRule = {
-	thresholds: [],
-	custom: null,
-	stopAtLimit: false,
-};
-const EMPTY_VALUE: UsageAlertsValue = { rules: {}, channels: [] };
-
-const defaultNumberFormat = new Intl.NumberFormat();
-const defaultFormatNumber = (n: number) => defaultNumberFormat.format(n);
-
-function parseCustom(draft: string): number | null | undefined {
-	const trimmed = draft.trim();
-	if (trimmed === "") return null;
-	if (!/^\d+$/.test(trimmed)) return undefined;
-	const n = Number(trimmed);
-	return n >= 1 && n <= 100 ? n : undefined;
-}
-
-/** An empty rule means the same as no rule, so it is dropped before comparing, emitting or saving. */
-function withoutEmptyRules(value: UsageAlertsValue): UsageAlertsValue {
-	return {
-		...value,
-		rules: Object.fromEntries(
-			Object.entries(value.rules).filter(
-				([, rule]) =>
-					rule.thresholds.length > 0 ||
-					rule.custom !== null ||
-					rule.stopAtLimit,
-			),
-		),
-	};
-}
-
-// Order-insensitive, so toggling a chip off and on again reads as clean.
-function serialize(value: UsageAlertsValue) {
-	const rules = Object.entries(withoutEmptyRules(value).rules)
-		.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-		.map(([id, rule]) => [
-			id,
-			[...rule.thresholds].sort((a, b) => a - b),
-			rule.custom,
-			rule.stopAtLimit,
-		]);
-	return JSON.stringify([rules, [...value.channels].sort()]);
-}
-
 export function UsageAlerts({
 	meters,
 	value,
 	defaultValue,
 	onChange,
 	onSave,
-	presets = DEFAULT_PRESETS,
+	presets = DEFAULT_USAGE_ALERT_PRESETS,
 	allowCustom = true,
 	allowStopAtLimit = true,
-	channels = DEFAULT_CHANNELS,
+	channels = DEFAULT_USAGE_ALERT_CHANNELS,
 	formatNumber = defaultFormatNumber,
 	labels,
 	className,
 }: UsageAlertsProps) {
-	const copy = { ...defaultLabels, ...labels };
+	const copy = { ...defaultUsageAlertsLabels, ...labels };
 	const headingId = useId();
 	const descriptionId = useId();
 	const channelsId = useId();
 	const noChannelId = useId();
 	const [uncontrolled, setUncontrolled] = useState(
-		defaultValue ?? value ?? EMPTY_VALUE,
+		defaultValue ?? value ?? EMPTY_USAGE_ALERTS_VALUE,
 	);
 	const current = value ?? uncontrolled;
 	const [baseline, setBaseline] = useState(current);
-	const [status, setStatus] = useState<SaveStatus>("idle");
+	const [status, setStatus] = useState<UsageAlertsSaveStatus>("idle");
 	const [invalid, setInvalid] = useState<ReadonlySet<string>>(new Set());
 	// Cancel remounts the rows so a half-typed custom value is dropped too.
 	const [resetKey, setResetKey] = useState(0);
 	const saveRun = useRef(0);
-	const valueKey = value && serialize(value);
+	const valueKey = value && serializeUsageAlerts(value);
 	const [syncedKey, setSyncedKey] = useState(valueKey);
 	const [emittedKey, setEmittedKey] = useState<string>();
 	// A value the host loads or replaces becomes the clean state; the echo of a change made here does not.
@@ -199,25 +101,23 @@ export function UsageAlerts({
 		}
 	}
 
-	const limited = meters.filter(
-		(meter): meter is LimitedMeter =>
-			meter.limit !== undefined && meter.limit > 0,
-	);
-	const dirty = serialize(current) !== serialize(baseline);
+	const limited = limitedUsageMeters(meters);
+	const dirty =
+		serializeUsageAlerts(current) !== serializeUsageAlerts(baseline);
 	const missingChannel = channels.length > 0 && current.channels.length === 0;
 	const canSave =
 		dirty && status !== "saving" && !missingChannel && invalid.size === 0;
 
 	const commit = (change: UsageAlertsValue) => {
-		const next = withoutEmptyRules(change);
+		const next = withoutEmptyUsageAlertRules(change);
 		if (value === undefined) setUncontrolled(next);
-		else setEmittedKey(serialize(next));
+		else setEmittedKey(serializeUsageAlerts(next));
 		onChange?.(next);
 		if (status === "saved" || status === "error") setStatus("idle");
 	};
 
 	const updateRule = (id: string, patch: Partial<UsageAlertRule>) => {
-		const rule = current.rules[id] ?? EMPTY_RULE;
+		const rule = current.rules[id] ?? EMPTY_USAGE_ALERT_RULE;
 		commit({
 			...current,
 			rules: { ...current.rules, [id]: { ...rule, ...patch } },
@@ -225,12 +125,9 @@ export function UsageAlerts({
 	};
 
 	const toggleChannel = (channel: UsageAlertChannel) => {
-		const on = current.channels.includes(channel);
 		commit({
 			...current,
-			channels: on
-				? current.channels.filter((item) => item !== channel)
-				: [...current.channels, channel],
+			channels: toggleUsageAlertChannel(current.channels, channel),
 		});
 	};
 
@@ -247,7 +144,7 @@ export function UsageAlerts({
 	const save = async () => {
 		if (!onSave || !canSave) return;
 		const run = ++saveRun.current;
-		const snapshot = withoutEmptyRules(current);
+		const snapshot = withoutEmptyUsageAlertRules(current);
 		const savedFrom = baseline;
 		setStatus("saving");
 		try {
@@ -270,16 +167,7 @@ export function UsageAlerts({
 		setStatus("idle");
 	};
 
-	const statusText =
-		status === "saving"
-			? copy.saving
-			: status === "saved"
-				? copy.saved
-				: status === "error"
-					? copy.saveError
-					: dirty
-						? copy.unsaved
-						: "";
+	const statusText = usageAlertsStatusText(status, dirty, copy);
 
 	return (
 		<section
@@ -340,7 +228,7 @@ export function UsageAlerts({
 						<AlertRow
 							key={`${meter.id}:${resetKey}`}
 							meter={meter}
-							rule={current.rules[meter.id] ?? EMPTY_RULE}
+							rule={current.rules[meter.id] ?? EMPTY_USAGE_ALERT_RULE}
 							presets={presets}
 							allowCustom={allowCustom}
 							allowStopAtLimit={allowStopAtLimit}
@@ -439,7 +327,7 @@ function AlertRow({
 	onChange,
 	onInvalidChange,
 }: {
-	meter: LimitedMeter;
+	meter: UsageAlertMeter;
 	rule: UsageAlertRule;
 	presets: number[];
 	allowCustom: boolean;
@@ -454,27 +342,22 @@ function AlertRow({
 	const customErrorId = useId();
 	const noteId = useId();
 	const [draft, setDraft] = useState<string | null>(null);
-	const ratio = usageRatio(meter.used, meter.limit);
-	const percent = ratio * 100;
-	const tone = usageTone(ratio);
-	const limit = formatNumber(meter.limit);
-	const used = formatNumber(meter.used);
+	const view = usageAlertMeterView(meter, formatNumber, copy);
+	const { percent, tone, limit, used } = view;
 	const customText = draft ?? (rule.custom === null ? "" : String(rule.custom));
-	const draftInvalid = draft !== null && parseCustom(draft) === undefined;
-	const customReached = rule.custom !== null && percent >= rule.custom;
+	const draftInvalid =
+		draft !== null && parseUsageAlertCustom(draft) === undefined;
+	const customReached = usageAlertThresholdReached(percent, rule.custom);
 
 	const togglePreset = (preset: number) => {
-		const on = rule.thresholds.includes(preset);
 		onChange({
-			thresholds: on
-				? rule.thresholds.filter((item) => item !== preset)
-				: [...rule.thresholds, preset].sort((a, b) => a - b),
+			thresholds: toggleUsageAlertThreshold(rule.thresholds, preset),
 		});
 	};
 
 	const editCustom = (event: ChangeEvent<HTMLInputElement>) => {
 		const next = event.target.value;
-		const parsed = parseCustom(next);
+		const parsed = parseUsageAlertCustom(next);
 		setDraft(next);
 		onInvalidChange(parsed === undefined);
 		if (parsed !== undefined && parsed !== rule.custom) {
@@ -500,20 +383,16 @@ function AlertRow({
 					aria-labelledby={nameId}
 					aria-valuemin={0}
 					aria-valuemax={meter.limit}
-					aria-valuenow={Math.min(meter.used, meter.limit)}
-					aria-valuetext={`${used} of ${limit} ${meter.unit}`}
+					aria-valuenow={view.valueNow}
+					aria-valuetext={view.valueText}
 					className="senly-usage-alerts__track"
 				>
 					<div
 						className="senly-usage-alerts__indicator"
-						style={{ width: `${Math.min(percent, 100)}%` }}
+						style={{ width: view.width }}
 					/>
 				</div>
-				<span className="senly-usage-alerts__percent">
-					{fill(copy.used, {
-						percent: usagePercent(meter.used, meter.limit),
-					})}
-				</span>
+				<span className="senly-usage-alerts__percent">{view.usedLabel}</span>
 			</div>
 
 			<div className="senly-usage-alerts__controls">
@@ -530,8 +409,8 @@ function AlertRow({
 							key={preset}
 							pressed={rule.thresholds.includes(preset)}
 							onToggle={() => togglePreset(preset)}
-							tone={usageTone(preset / 100)}
-							reached={percent >= preset}
+							tone={usageAlertThresholdTone(preset)}
+							reached={usageAlertThresholdReached(percent, preset)}
 							reachedLabel={copy.reached}
 						>
 							{preset}%
@@ -542,7 +421,9 @@ function AlertRow({
 							className="senly-usage-alerts__custom"
 							data-filled={rule.custom !== null ? "" : undefined}
 							data-tone={
-								customReached ? usageTone((rule.custom ?? 0) / 100) : undefined
+								customReached
+									? usageAlertThresholdTone(rule.custom ?? 0)
+									: undefined
 							}
 						>
 							<label
@@ -605,10 +486,7 @@ function AlertRow({
 							{copy.stopAtLimit}
 						</label>
 						<p id={noteId} className="senly-usage-alerts__note">
-							{fill(rule.stopAtLimit ? copy.stopOnNote : copy.stopOffNote, {
-								limit,
-								unit: meter.unit,
-							})}
+							{usageAlertStopNote(copy, rule.stopAtLimit, limit, meter.unit)}
 						</p>
 					</div>
 				) : null}

@@ -1,0 +1,515 @@
+import type { UsageChartDatum, UsageChartSeries } from "./chart/types";
+import type { PricingInterval, PricingPlan } from "./pricing-table";
+import { fill, plural } from "./template";
+
+export type CustomerPortalSubscriptionStatus =
+	| "active"
+	| "trialing"
+	| "past_due"
+	| "canceled";
+
+export type CustomerPortalInvoiceStatus = "paid" | "open" | "overdue" | "void";
+
+export type CustomerPortalSection =
+	| "overview"
+	| "plans"
+	| "payment-methods"
+	| "invoices"
+	| "usage";
+
+export type CustomerPortalCustomer = {
+	name: string;
+	email: string;
+};
+
+export type CustomerPortalSubscription<Node = string> = {
+	planName: string;
+	status: CustomerPortalSubscriptionStatus;
+	amount: Node;
+	interval: "month" | "year";
+	renewsOn?: string;
+	trialEndsOn?: string;
+	cancelAtPeriodEnd?: boolean;
+};
+
+export type CustomerPortalNetwork<Node = string> = {
+	label: string;
+	logo?: Node;
+};
+
+export type CustomerPortalPaymentMethod<Node = string> = {
+	id?: string;
+	label?: string;
+	network?: CustomerPortalNetwork<Node>;
+	detail?: string;
+	isDefault?: boolean;
+};
+
+export type CustomerPortalInvoice<Node = string> = {
+	id: string;
+	number: string;
+	date: string;
+	dueDate?: string;
+	amount: Node;
+	status: CustomerPortalInvoiceStatus;
+};
+
+export type CustomerPortalUpcomingInvoice<Node = string> = {
+	date: string;
+	amount: Node;
+	lines?: { label: string; amount: Node }[];
+};
+
+export type CustomerPortalUsageHistory = {
+	data: UsageChartDatum[];
+	series: UsageChartSeries[];
+};
+
+export type CustomerPortalBillingDetails = {
+	name: string;
+	email: string;
+	phone?: string;
+	address?: string;
+};
+
+export type CustomerPortalInvoiceSummary<Node = string> = {
+	paidThisYear: Node;
+	paidCount?: number;
+	outstanding?: Node;
+	openCount?: number;
+};
+
+export type CustomerPortalInvoiceFilter = "all" | "paid" | "open";
+
+export type CustomerPortalLabels = {
+	overview: string;
+	plans: string;
+	paymentMethods: string;
+	invoices: string;
+	usage: string;
+	navigation: string;
+	back: string;
+	currentPlan: string;
+	paymentMethod: string;
+	recentInvoices: string;
+	viewAll: string;
+	changePlan: string;
+	choosePlan: string;
+	cancelPlan: string;
+	resumePlan: string;
+	updatePaymentMethod: string;
+	addPaymentMethod: string;
+	defaultMethod: string;
+	noPlan: string;
+	noPlanDescription: string;
+	noPaymentMethod: string;
+	noInvoices: string;
+	noUsage: string;
+	viewInvoice: string;
+	billedAnnually: string;
+	subscribe: string;
+	currentPlanBadge: string;
+	perMonth: string;
+	perYear: string;
+	checkout: string;
+	closeCheckout: string;
+	subtotal: string;
+	totalDueToday: string;
+	payWith: string;
+	holdToCancel: string;
+	cancelPending: string;
+	holdHint: string;
+	undo: string;
+	upcomingInvoice: string;
+	nextCharge: string;
+	usageThisPeriod: string;
+	viewUsage: string;
+	comparePlans: string;
+	feature: string;
+	included: string;
+	notIncluded: string;
+	makeDefault: string;
+	removeMethod: string;
+	holdToRemove: string;
+	removePending: string;
+	billingDetails: string;
+	editBillingDetails: string;
+	billingName: string;
+	billingEmail: string;
+	billingPhone: string;
+	billingAddress: string;
+	invoiceFilter: string;
+	filterAll: string;
+	filterPaid: string;
+	filterOpen: string;
+	invoiceNumber: string;
+	invoiceDue: string;
+	invoiceAmount: string;
+	invoiceStatusLabel: string;
+	payNow: string;
+	paidThisYear: string;
+	outstanding: string;
+	nextInvoice: string;
+	paidInvoicesOne: string;
+	paidInvoices: string;
+	openInvoicesOne: string;
+	openInvoices: string;
+	noOpenInvoices: string;
+	billingPeriod: string;
+	usageHistory: string;
+	usageCharges: string;
+	poweredBy: string;
+};
+
+export const defaultCustomerPortalLabels: CustomerPortalLabels = {
+	overview: "Overview",
+	plans: "Plans",
+	paymentMethods: "Payment methods",
+	invoices: "Invoices",
+	usage: "Usage",
+	navigation: "Billing sections",
+	back: "Back to overview",
+	currentPlan: "Current plan",
+	paymentMethod: "Payment method",
+	recentInvoices: "Recent invoices",
+	viewAll: "View all",
+	changePlan: "Change plan",
+	choosePlan: "Choose a plan",
+	cancelPlan: "Cancel plan",
+	resumePlan: "Resume plan",
+	updatePaymentMethod: "Update",
+	addPaymentMethod: "Add payment method",
+	defaultMethod: "Default",
+	noPlan: "No active plan",
+	noPlanDescription: "Pick a plan to get started.",
+	noPaymentMethod: "No payment method on file",
+	noInvoices: "No invoices yet",
+	noUsage: "No usage this period",
+	viewInvoice: "View",
+	billedAnnually: "Billed annually",
+	subscribe: "Subscribe",
+	currentPlanBadge: "Current plan",
+	perMonth: "/ month",
+	perYear: "/ year",
+	checkout: "Checkout",
+	closeCheckout: "Close checkout",
+	subtotal: "Subtotal",
+	totalDueToday: "Total due today",
+	payWith: "Pay with",
+	holdToCancel: "Hold to cancel",
+	cancelPending: "Plan will be cancelled. Press Undo to keep it.",
+	holdHint: "Press and hold to confirm",
+	undo: "Undo",
+	upcomingInvoice: "Upcoming invoice",
+	nextCharge: "Next charge on",
+	usageThisPeriod: "Usage this period",
+	viewUsage: "View usage",
+	comparePlans: "Compare plans",
+	feature: "Feature",
+	included: "Included",
+	notIncluded: "Not included",
+	makeDefault: "Make default",
+	removeMethod: "Remove",
+	holdToRemove: "Hold to remove",
+	removePending: "Payment method will be removed. Press Undo to keep it.",
+	billingDetails: "Billing details",
+	editBillingDetails: "Edit",
+	billingName: "Name",
+	billingEmail: "Email",
+	billingPhone: "Phone",
+	billingAddress: "Address",
+	invoiceFilter: "Filter invoices",
+	filterAll: "All",
+	filterPaid: "Paid",
+	filterOpen: "Open",
+	invoiceNumber: "Number",
+	invoiceDue: "Due",
+	invoiceAmount: "Amount",
+	invoiceStatusLabel: "Status",
+	payNow: "Pay now",
+	paidThisYear: "Total paid this year",
+	outstanding: "Outstanding",
+	nextInvoice: "Next invoice",
+	paidInvoicesOne: "1 paid invoice",
+	paidInvoices: "{count} paid invoices",
+	openInvoicesOne: "1 open invoice",
+	openInvoices: "{count} open invoices",
+	noOpenInvoices: "No open invoices",
+	billingPeriod: "Billing period",
+	usageHistory: "Daily usage",
+	usageCharges: "Estimated usage charges",
+	poweredBy: "Powered by",
+};
+
+export const CUSTOMER_PORTAL_DEFAULTS = {
+	title: "Billing",
+	description: "Manage your billing.",
+	defaultSection: "overview",
+	actionsLabel: "Actions",
+	methodLabel: "Mobile money",
+} as const;
+
+/** How many items the overview previews before linking to the full section. */
+export const CUSTOMER_PORTAL_LIMITS = {
+	recentInvoices: 3,
+	upcomingLines: 3,
+	overviewMeters: 2,
+} as const;
+
+export type CustomerPortalTone =
+	| "success"
+	| "warning"
+	| "destructive"
+	| "neutral"
+	| "muted";
+
+export type CustomerPortalStatus = { label: string; tone: CustomerPortalTone };
+
+export const portalSubscriptionStatus: Record<
+	CustomerPortalSubscriptionStatus,
+	CustomerPortalStatus
+> = {
+	active: { label: "Active", tone: "success" },
+	trialing: { label: "Trial", tone: "warning" },
+	past_due: { label: "Past due", tone: "destructive" },
+	canceled: { label: "Canceled", tone: "muted" },
+};
+
+export const portalInvoiceStatus: Record<
+	CustomerPortalInvoiceStatus,
+	CustomerPortalStatus
+> = {
+	paid: { label: "Paid", tone: "success" },
+	open: { label: "Open", tone: "neutral" },
+	overdue: { label: "Overdue", tone: "destructive" },
+	void: { label: "Void", tone: "muted" },
+};
+
+export type CustomerPortalNavItem = {
+	id: CustomerPortalSection;
+	label: string;
+};
+
+/** Plans and usage only get a section when there is something to show. */
+export function portalNav(
+	labels: CustomerPortalLabels,
+	available: { plans: boolean; usage: boolean },
+): CustomerPortalNavItem[] {
+	return [
+		{ id: "overview", label: labels.overview },
+		...(available.plans ? [{ id: "plans" as const, label: labels.plans }] : []),
+		{ id: "payment-methods", label: labels.paymentMethods },
+		{ id: "invoices", label: labels.invoices },
+		...(available.usage ? [{ id: "usage" as const, label: labels.usage }] : []),
+	];
+}
+
+/** Falls back to the first section when the requested one is not available. */
+export function portalActiveNavItem<Item extends { id: CustomerPortalSection }>(
+	nav: readonly Item[],
+	section: CustomerPortalSection,
+): Item {
+	return nav.find((item) => item.id === section) ?? nav[0]!;
+}
+
+export function portalPeriodLine<Node>(
+	subscription: CustomerPortalSubscription<Node>,
+): string | null {
+	if (subscription.status === "canceled") return null;
+	if (subscription.cancelAtPeriodEnd) {
+		return subscription.renewsOn
+			? `Cancels on ${subscription.renewsOn}`
+			: "Cancels at the end of the billing period";
+	}
+	if (subscription.status === "trialing" && subscription.trialEndsOn) {
+		return `Trial ends on ${subscription.trialEndsOn}`;
+	}
+	if (subscription.renewsOn) return `Renews on ${subscription.renewsOn}`;
+	return null;
+}
+
+export function canCancelPortalSubscription<Node>(
+	subscription: CustomerPortalSubscription<Node> | undefined,
+): boolean {
+	return (
+		subscription !== undefined &&
+		!subscription.cancelAtPeriodEnd &&
+		subscription.status !== "canceled"
+	);
+}
+
+export function canResumePortalSubscription<Node>(
+	subscription: CustomerPortalSubscription<Node> | undefined,
+): boolean {
+	return subscription?.cancelAtPeriodEnd === true;
+}
+
+export function portalInterval<Node>(
+	subscription: CustomerPortalSubscription<Node> | undefined,
+): PricingInterval {
+	return subscription?.interval === "year" ? "yearly" : "monthly";
+}
+
+export type PortalPlanPrice<Node> = {
+	amount: Node | number | undefined;
+	interval: PricingInterval;
+};
+
+/** Plans without a yearly price stay on the monthly price. */
+export function portalPlanPrice<Node>(
+	plan: PricingPlan<Node>,
+	interval: PricingInterval,
+): PortalPlanPrice<Node> {
+	const yearly = interval === "yearly" && plan.price.yearly != null;
+	return {
+		amount: yearly ? plan.price.yearly : plan.price.monthly,
+		interval: yearly ? "yearly" : "monthly",
+	};
+}
+
+export function portalCurrentPlanId<Node>(
+	plans: readonly PricingPlan<Node>[] | undefined,
+	subscription: CustomerPortalSubscription<Node> | undefined,
+	currentPlanId: string | undefined,
+): string | undefined {
+	return (
+		currentPlanId ??
+		plans?.find((plan) => plan.name === subscription?.planName)?.id
+	);
+}
+
+export function portalPlanFeatures<Node>(
+	plans: readonly PricingPlan<Node>[],
+): string[] {
+	return [...new Set(plans.flatMap((plan) => plan.features))];
+}
+
+/** A lone `paymentMethod` is treated as the default unless it says otherwise. */
+export function portalPaymentMethods<Node>(
+	paymentMethods: CustomerPortalPaymentMethod<Node>[] | undefined,
+	paymentMethod: CustomerPortalPaymentMethod<Node> | undefined,
+): CustomerPortalPaymentMethod<Node>[] {
+	return (
+		paymentMethods ??
+		(paymentMethod ? [{ isDefault: true, ...paymentMethod }] : [])
+	);
+}
+
+export function portalPrimaryPaymentMethod<Node>(
+	methods: readonly CustomerPortalPaymentMethod<Node>[],
+	paymentMethod: CustomerPortalPaymentMethod<Node> | undefined,
+): CustomerPortalPaymentMethod<Node> | undefined {
+	return (
+		paymentMethod ?? methods.find((method) => method.isDefault) ?? methods[0]
+	);
+}
+
+export function portalMethodLabel<Node>(
+	method: CustomerPortalPaymentMethod<Node>,
+): string {
+	return (
+		method.network?.label ??
+		method.label ??
+		CUSTOMER_PORTAL_DEFAULTS.methodLabel
+	);
+}
+
+export type CustomerPortalBillingRow = [
+	label: string,
+	value: string | undefined,
+];
+
+export function portalBillingRows(
+	details: CustomerPortalBillingDetails | undefined,
+	labels: CustomerPortalLabels,
+): CustomerPortalBillingRow[] {
+	return details
+		? [
+				[labels.billingName, details.name],
+				[labels.billingEmail, details.email],
+				[labels.billingPhone, details.phone],
+				[labels.billingAddress, details.address],
+			]
+		: [];
+}
+
+export function isPortalInvoiceOutstanding(
+	status: CustomerPortalInvoiceStatus,
+): boolean {
+	return status === "open" || status === "overdue";
+}
+
+/** The portal only offers Pay now on overdue invoices. */
+export function isPortalInvoicePayable(
+	status: CustomerPortalInvoiceStatus,
+): boolean {
+	return status === "overdue";
+}
+
+export function portalOpenInvoiceCount<Node>(
+	invoices: readonly CustomerPortalInvoice<Node>[],
+	summary: CustomerPortalInvoiceSummary<Node> | undefined,
+): number {
+	return (
+		summary?.openCount ??
+		invoices.filter((invoice) => isPortalInvoiceOutstanding(invoice.status))
+			.length
+	);
+}
+
+export function filterPortalInvoices<Node>(
+	invoices: readonly CustomerPortalInvoice<Node>[],
+	filter: CustomerPortalInvoiceFilter,
+): CustomerPortalInvoice<Node>[] {
+	return invoices.filter((invoice) =>
+		filter === "all"
+			? true
+			: filter === "paid"
+				? invoice.status === "paid"
+				: isPortalInvoiceOutstanding(invoice.status),
+	);
+}
+
+export function portalInvoiceFilters(
+	labels: CustomerPortalLabels,
+): { id: CustomerPortalInvoiceFilter; label: string }[] {
+	return [
+		{ id: "all", label: labels.filterAll },
+		{ id: "paid", label: labels.filterPaid },
+		{ id: "open", label: labels.filterOpen },
+	];
+}
+
+export function portalCountNote(
+	rules: Intl.PluralRules,
+	count: number,
+	one: string,
+	other: string,
+): string {
+	return fill(plural(rules, count, one, other), { count });
+}
+
+export function portalViewInvoiceLabel(
+	labels: CustomerPortalLabels,
+	number: string,
+): string {
+	return `${labels.viewInvoice} invoice ${number}`;
+}
+
+export function portalPayInvoiceLabel(
+	labels: CustomerPortalLabels,
+	number: string,
+): string {
+	return `${labels.payNow}, invoice ${number}`;
+}
+
+export function portalSubscribeLabel(
+	labels: CustomerPortalLabels,
+	planName: string,
+): string {
+	return `${labels.subscribe} to ${planName}`;
+}
+
+export function portalCheckoutPlanLabel(planName: string): string {
+	return `${planName} plan`;
+}

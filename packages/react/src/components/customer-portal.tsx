@@ -1,5 +1,52 @@
 "use client";
 
+import {
+	canCancelPortalSubscription,
+	canResumePortalSubscription,
+	CUSTOMER_PORTAL_DEFAULTS,
+	CUSTOMER_PORTAL_LIMITS,
+	type CustomerPortalBillingDetails,
+	type CustomerPortalCustomer,
+	type CustomerPortalUsageHistory,
+	type CustomerPortalInvoice as CoreCustomerPortalInvoice,
+	type CustomerPortalInvoiceFilter,
+	type CustomerPortalInvoiceStatus,
+	type CustomerPortalInvoiceSummary as CoreCustomerPortalInvoiceSummary,
+	type CustomerPortalLabels,
+	type CustomerPortalNetwork as CoreCustomerPortalNetwork,
+	type CustomerPortalPaymentMethod as CoreCustomerPortalPaymentMethod,
+	type CustomerPortalSection,
+	type CustomerPortalSubscription as CoreCustomerPortalSubscription,
+	type CustomerPortalSubscriptionStatus,
+	type CustomerPortalTone,
+	type CustomerPortalUpcomingInvoice as CoreCustomerPortalUpcomingInvoice,
+	defaultCustomerPortalLabels,
+	filterPortalInvoices,
+	formatNumber,
+	hasYearlyPricing,
+	isPortalInvoicePayable,
+	meterView,
+	portalActiveNavItem,
+	portalBillingRows,
+	portalCheckoutPlanLabel,
+	portalCountNote,
+	portalCurrentPlanId,
+	portalInterval,
+	portalInvoiceFilters,
+	portalInvoiceStatus,
+	portalMethodLabel,
+	portalNav,
+	portalOpenInvoiceCount,
+	portalPayInvoiceLabel,
+	portalPaymentMethods,
+	portalPeriodLine,
+	portalPlanFeatures,
+	portalPlanPrice,
+	portalPrimaryPaymentMethod,
+	portalSubscribeLabel,
+	portalSubscriptionStatus,
+	portalViewInvoiceLabel,
+} from "@senly/billing-core";
 import { cn } from "@senly/ui";
 import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
@@ -29,275 +76,25 @@ import {
 } from "./customer-portal-icons";
 import { HoldToConfirm } from "./hold-to-confirm";
 import { useControllable } from "./internal/controllable";
-import { fill, plural } from "./internal/template";
 import type { PricingInterval, PricingPlan } from "./pricing-table";
 import { ScrollFadeList } from "./scroll-fade-list";
-import {
-	UsageChart,
-	type UsageChartDatum,
-	type UsageChartSeries,
-} from "./usage-chart";
+import { UsageChart } from "./usage-chart";
 import { type UsageMeter, UsageMeters } from "./usage-meters";
 
-type CustomerPortalSubscriptionStatus =
-	| "active"
-	| "trialing"
-	| "past_due"
-	| "canceled";
+type CustomerPortalSubscription = CoreCustomerPortalSubscription<ReactNode>;
+type CustomerPortalNetwork = CoreCustomerPortalNetwork<ReactNode>;
+type CustomerPortalPaymentMethod = CoreCustomerPortalPaymentMethod<ReactNode>;
+type CustomerPortalInvoice = CoreCustomerPortalInvoice<ReactNode>;
+type CustomerPortalUpcomingInvoice =
+	CoreCustomerPortalUpcomingInvoice<ReactNode>;
+type CustomerPortalInvoiceSummary = CoreCustomerPortalInvoiceSummary<ReactNode>;
 
-type CustomerPortalInvoiceStatus = "paid" | "open" | "overdue" | "void";
-
-type CustomerPortalSection =
-	| "overview"
-	| "plans"
-	| "payment-methods"
-	| "invoices"
-	| "usage";
-
-type CustomerPortalCustomer = {
-	name: string;
-	email: string;
-};
-
-type CustomerPortalSubscription = {
-	planName: string;
-	status: CustomerPortalSubscriptionStatus;
-	amount: ReactNode;
-	interval: "month" | "year";
-	renewsOn?: string;
-	trialEndsOn?: string;
-	cancelAtPeriodEnd?: boolean;
-};
-
-type CustomerPortalNetwork = {
-	label: string;
-	logo?: ReactNode;
-};
-
-type CustomerPortalPaymentMethod = {
-	id?: string;
-	label?: string;
-	network?: CustomerPortalNetwork;
-	detail?: string;
-	isDefault?: boolean;
-};
-
-type CustomerPortalInvoice = {
-	id: string;
-	number: string;
-	date: string;
-	dueDate?: string;
-	amount: ReactNode;
-	status: CustomerPortalInvoiceStatus;
-};
-
-type CustomerPortalUpcomingInvoice = {
-	date: string;
-	amount: ReactNode;
-	lines?: { label: string; amount: ReactNode }[];
-};
-
-type CustomerPortalBillingDetails = {
-	name: string;
-	email: string;
-	phone?: string;
-	address?: string;
-};
-
-type CustomerPortalInvoiceSummary = {
-	paidThisYear: ReactNode;
-	paidCount?: number;
-	outstanding?: ReactNode;
-	openCount?: number;
-};
-
-type CustomerPortalUsageHistory = {
-	data: UsageChartDatum[];
-	series: UsageChartSeries[];
-};
-
-type InvoiceFilter = "all" | "paid" | "open";
-
-type CustomerPortalLabels = {
-	overview: string;
-	plans: string;
-	paymentMethods: string;
-	invoices: string;
-	usage: string;
-	navigation: string;
-	back: string;
-	currentPlan: string;
-	paymentMethod: string;
-	recentInvoices: string;
-	viewAll: string;
-	changePlan: string;
-	choosePlan: string;
-	cancelPlan: string;
-	resumePlan: string;
-	updatePaymentMethod: string;
-	addPaymentMethod: string;
-	defaultMethod: string;
-	noPlan: string;
-	noPlanDescription: string;
-	noPaymentMethod: string;
-	noInvoices: string;
-	noUsage: string;
-	viewInvoice: string;
-	billedAnnually: string;
-	subscribe: string;
-	currentPlanBadge: string;
-	perMonth: string;
-	perYear: string;
-	checkout: string;
-	closeCheckout: string;
-	subtotal: string;
-	totalDueToday: string;
-	payWith: string;
-	holdToCancel: string;
-	cancelPending: string;
-	holdHint: string;
-	undo: string;
-	upcomingInvoice: string;
-	nextCharge: string;
-	usageThisPeriod: string;
-	viewUsage: string;
-	comparePlans: string;
-	feature: string;
-	included: string;
-	notIncluded: string;
-	makeDefault: string;
-	removeMethod: string;
-	holdToRemove: string;
-	removePending: string;
-	billingDetails: string;
-	editBillingDetails: string;
-	billingName: string;
-	billingEmail: string;
-	billingPhone: string;
-	billingAddress: string;
-	invoiceFilter: string;
-	filterAll: string;
-	filterPaid: string;
-	filterOpen: string;
-	invoiceNumber: string;
-	invoiceDue: string;
-	invoiceAmount: string;
-	invoiceStatusLabel: string;
-	payNow: string;
-	paidThisYear: string;
-	outstanding: string;
-	nextInvoice: string;
-	paidInvoicesOne: string;
-	paidInvoices: string;
-	openInvoicesOne: string;
-	openInvoices: string;
-	noOpenInvoices: string;
-	billingPeriod: string;
-	usageHistory: string;
-	usageCharges: string;
-	poweredBy: string;
-};
-
-const defaultLabels: CustomerPortalLabels = {
-	overview: "Overview",
-	plans: "Plans",
-	paymentMethods: "Payment methods",
-	invoices: "Invoices",
-	usage: "Usage",
-	navigation: "Billing sections",
-	back: "Back to overview",
-	currentPlan: "Current plan",
-	paymentMethod: "Payment method",
-	recentInvoices: "Recent invoices",
-	viewAll: "View all",
-	changePlan: "Change plan",
-	choosePlan: "Choose a plan",
-	cancelPlan: "Cancel plan",
-	resumePlan: "Resume plan",
-	updatePaymentMethod: "Update",
-	addPaymentMethod: "Add payment method",
-	defaultMethod: "Default",
-	noPlan: "No active plan",
-	noPlanDescription: "Pick a plan to get started.",
-	noPaymentMethod: "No payment method on file",
-	noInvoices: "No invoices yet",
-	noUsage: "No usage this period",
-	viewInvoice: "View",
-	billedAnnually: "Billed annually",
-	subscribe: "Subscribe",
-	currentPlanBadge: "Current plan",
-	perMonth: "/ month",
-	perYear: "/ year",
-	checkout: "Checkout",
-	closeCheckout: "Close checkout",
-	subtotal: "Subtotal",
-	totalDueToday: "Total due today",
-	payWith: "Pay with",
-	holdToCancel: "Hold to cancel",
-	cancelPending: "Plan will be cancelled. Press Undo to keep it.",
-	holdHint: "Press and hold to confirm",
-	undo: "Undo",
-	upcomingInvoice: "Upcoming invoice",
-	nextCharge: "Next charge on",
-	usageThisPeriod: "Usage this period",
-	viewUsage: "View usage",
-	comparePlans: "Compare plans",
-	feature: "Feature",
-	included: "Included",
-	notIncluded: "Not included",
-	makeDefault: "Make default",
-	removeMethod: "Remove",
-	holdToRemove: "Hold to remove",
-	removePending: "Payment method will be removed. Press Undo to keep it.",
-	billingDetails: "Billing details",
-	editBillingDetails: "Edit",
-	billingName: "Name",
-	billingEmail: "Email",
-	billingPhone: "Phone",
-	billingAddress: "Address",
-	invoiceFilter: "Filter invoices",
-	filterAll: "All",
-	filterPaid: "Paid",
-	filterOpen: "Open",
-	invoiceNumber: "Number",
-	invoiceDue: "Due",
-	invoiceAmount: "Amount",
-	invoiceStatusLabel: "Status",
-	payNow: "Pay now",
-	paidThisYear: "Total paid this year",
-	outstanding: "Outstanding",
-	nextInvoice: "Next invoice",
-	paidInvoicesOne: "1 paid invoice",
-	paidInvoices: "{count} paid invoices",
-	openInvoicesOne: "1 open invoice",
-	openInvoices: "{count} open invoices",
-	noOpenInvoices: "No open invoices",
-	billingPeriod: "Billing period",
-	usageHistory: "Daily usage",
-	usageCharges: "Estimated usage charges",
-	poweredBy: "Powered by",
-};
-
-type Tone = "success" | "warning" | "destructive" | "neutral" | "muted";
-
-const subscriptionStatus: Record<
-	CustomerPortalSubscriptionStatus,
-	{ label: string; tone: Tone }
-> = {
-	active: { label: "Active", tone: "success" },
-	trialing: { label: "Trial", tone: "warning" },
-	past_due: { label: "Past due", tone: "destructive" },
-	canceled: { label: "Canceled", tone: "muted" },
-};
-
-const invoiceStatus: Record<
-	CustomerPortalInvoiceStatus,
-	{ label: string; tone: Tone }
-> = {
-	paid: { label: "Paid", tone: "success" },
-	open: { label: "Open", tone: "neutral" },
-	overdue: { label: "Overdue", tone: "destructive" },
-	void: { label: "Void", tone: "muted" },
+const sectionIcons: Record<CustomerPortalSection, ReactNode> = {
+	overview: <OverviewIcon />,
+	plans: <PlansIcon />,
+	"payment-methods": <PhoneIcon />,
+	invoices: <InvoiceIcon />,
+	usage: <UsageIcon />,
 };
 
 type CustomerPortalProps = Omit<ComponentPropsWithoutRef<"div">, "title"> & {
@@ -342,7 +139,13 @@ type CustomerPortalProps = Omit<ComponentPropsWithoutRef<"div">, "title"> & {
 const useIsomorphicLayoutEffect =
 	typeof window === "undefined" ? useEffect : useLayoutEffect;
 
-function StatusPill({ tone, children }: { tone: Tone; children: ReactNode }) {
+function StatusPill({
+	tone,
+	children,
+}: {
+	tone: CustomerPortalTone;
+	children: ReactNode;
+}) {
 	return (
 		<Badge
 			variant="outline"
@@ -355,30 +158,6 @@ function StatusPill({ tone, children }: { tone: Tone; children: ReactNode }) {
 		</Badge>
 	);
 }
-
-function periodLine(subscription: CustomerPortalSubscription): string | null {
-	if (subscription.status === "canceled") return null;
-	if (subscription.cancelAtPeriodEnd) {
-		return subscription.renewsOn
-			? `Cancels on ${subscription.renewsOn}`
-			: "Cancels at the end of the billing period";
-	}
-	if (subscription.status === "trialing" && subscription.trialEndsOn) {
-		return `Trial ends on ${subscription.trialEndsOn}`;
-	}
-	if (subscription.renewsOn) return `Renews on ${subscription.renewsOn}`;
-	return null;
-}
-
-function planPrice(plan: PricingPlan, interval: PricingInterval) {
-	const yearly = interval === "yearly" && plan.price.yearly != null;
-	return {
-		amount: yearly ? plan.price.yearly : plan.price.monthly,
-		interval: yearly ? ("yearly" as const) : ("monthly" as const),
-	};
-}
-
-const numberFormat = new Intl.NumberFormat();
 
 function InvoiceTable({
 	invoices,
@@ -427,7 +206,9 @@ function InvoiceTable({
 								{labels.invoiceAmount}
 							</th>
 							<th scope="col">
-								<span className="senly-customer-portal__sr-only">Actions</span>
+								<span className="senly-customer-portal__sr-only">
+									{CUSTOMER_PORTAL_DEFAULTS.actionsLabel}
+								</span>
 							</th>
 						</tr>
 					</thead>
@@ -459,7 +240,10 @@ function InvoiceTable({
 											<button
 												type="button"
 												className="senly-customer-portal__invoice-number senly-customer-portal__invoice-open"
-												aria-label={`${labels.viewInvoice} invoice ${invoice.number}`}
+												aria-label={portalViewInvoiceLabel(
+													labels,
+													invoice.number,
+												)}
 												onClick={view}
 											>
 												{invoice.number}
@@ -482,18 +266,21 @@ function InvoiceTable({
 										</span>
 									</td>
 									<td>
-										<StatusPill tone={invoiceStatus[invoice.status].tone}>
-											{invoiceStatus[invoice.status].label}
+										<StatusPill tone={portalInvoiceStatus[invoice.status].tone}>
+											{portalInvoiceStatus[invoice.status].label}
 										</StatusPill>
 									</td>
 									<td className="senly-customer-portal__invoice-amount">
 										{invoice.amount}
 									</td>
 									<td className="senly-customer-portal__invoice-action">
-										{invoice.status === "overdue" && onPayInvoice ? (
+										{isPortalInvoicePayable(invoice.status) && onPayInvoice ? (
 											<Button
 												size="sm"
-												aria-label={`${labels.payNow}, invoice ${invoice.number}`}
+												aria-label={portalPayInvoiceLabel(
+													labels,
+													invoice.number,
+												)}
 												onClick={() => onPayInvoice(invoice.id)}
 											>
 												{labels.payNow}
@@ -530,7 +317,7 @@ function MethodSummary({
 			</span>
 			<span className="senly-customer-portal__method-text">
 				<span className="senly-customer-portal__method-label">
-					{method.network?.label ?? method.label ?? "Mobile money"}
+					{portalMethodLabel(method)}
 					{badge}
 				</span>
 				{method.detail ? (
@@ -605,35 +392,20 @@ function MethodRow({
 }
 
 function MiniMeter({ meter }: { meter: UsageMeter }) {
-	const ratio =
-		meter.limit === undefined
-			? null
-			: meter.limit <= 0
-				? Number(meter.used > 0)
-				: meter.used / meter.limit;
-	const tone =
-		ratio === null
-			? "unlimited"
-			: ratio >= 1
-				? "critical"
-				: ratio >= 0.8
-					? "warning"
-					: "default";
+	const view = meterView(meter, formatNumber);
 	return (
-		<li className="senly-customer-portal__mini" data-tone={tone}>
+		<li className="senly-customer-portal__mini" data-tone={view.tone}>
 			<span className="senly-customer-portal__mini-head">
 				<span className="senly-customer-portal__mini-name">{meter.name}</span>
 				<span className="senly-customer-portal__muted">
-					{numberFormat.format(meter.used)}
-					{meter.limit === undefined
-						? ` ${meter.unit}`
-						: ` / ${numberFormat.format(meter.limit)}`}
+					{view.used}
+					{view.limit === undefined ? ` ${meter.unit}` : ` / ${view.limit}`}
 				</span>
 			</span>
 			<span className="senly-customer-portal__mini-track" aria-hidden="true">
 				<span
 					className="senly-customer-portal__mini-fill"
-					style={{ transform: `scaleX(${Math.min(ratio ?? 0, 1)})` }}
+					style={{ transform: `scaleX(${Math.min(view.ratio ?? 0, 1)})` }}
 				/>
 			</span>
 		</li>
@@ -651,7 +423,7 @@ function PlanMatrix({
 }) {
 	const [open, setOpen] = useState(true);
 	const bodyId = useId();
-	const features = [...new Set(plans.flatMap((plan) => plan.features))];
+	const features = portalPlanFeatures(plans);
 	if (features.length === 0) return null;
 	return (
 		<div
@@ -734,11 +506,11 @@ function CustomerPortal({
 	plansNote,
 	billingDetails,
 	invoiceSummary,
-	title = "Billing",
-	description = "Manage your billing.",
+	title = CUSTOMER_PORTAL_DEFAULTS.title,
+	description = CUSTOMER_PORTAL_DEFAULTS.description,
 	labels: labelOverrides,
 	section: sectionProp,
-	defaultSection = "overview",
+	defaultSection = CUSTOMER_PORTAL_DEFAULTS.defaultSection,
 	onSectionChange,
 	checkoutPlanId: checkoutProp,
 	onCheckoutPlanIdChange,
@@ -759,7 +531,7 @@ function CustomerPortal({
 	onKeyDown,
 	...props
 }: CustomerPortalProps) {
-	const labels = { ...defaultLabels, ...labelOverrides };
+	const labels = { ...defaultCustomerPortalLabels, ...labelOverrides };
 	const money = (value: ReactNode) =>
 		typeof value === "number" ? (
 			<AnimatedNumber value={value} format={format} locales={locales} />
@@ -778,9 +550,10 @@ function CustomerPortal({
 		onCheckoutPlanIdChange,
 	);
 	const [interval, setInterval] = useState<PricingInterval>(
-		subscription?.interval === "year" ? "yearly" : "monthly",
+		portalInterval(subscription),
 	);
-	const [invoiceFilter, setInvoiceFilter] = useState<InvoiceFilter>("all");
+	const [invoiceFilter, setInvoiceFilter] =
+		useState<CustomerPortalInvoiceFilter>("all");
 
 	const navRef = useRef<HTMLUListElement>(null);
 	const pillRef = useRef<HTMLSpanElement>(null);
@@ -789,35 +562,12 @@ function CustomerPortal({
 	const lastPlanRef = useRef<PricingPlan | undefined>(undefined);
 
 	const hasPlans = plans !== undefined && plans.length > 0;
-	const methods =
-		paymentMethods ??
-		(paymentMethod ? [{ isDefault: true, ...paymentMethod }] : []);
-	const primaryMethod =
-		paymentMethod ?? methods.find((method) => method.isDefault) ?? methods[0];
-	const currentId =
-		currentPlanId ??
-		plans?.find((plan) => plan.name === subscription?.planName)?.id;
+	const methods = portalPaymentMethods(paymentMethods, paymentMethod);
+	const primaryMethod = portalPrimaryPaymentMethod(methods, paymentMethod);
+	const currentId = portalCurrentPlanId(plans, subscription, currentPlanId);
 
-	const nav: {
-		id: CustomerPortalSection;
-		label: string;
-		icon: ReactNode;
-	}[] = [
-		{ id: "overview", label: labels.overview, icon: <OverviewIcon /> },
-		...(hasPlans
-			? [{ id: "plans" as const, label: labels.plans, icon: <PlansIcon /> }]
-			: []),
-		{
-			id: "payment-methods",
-			label: labels.paymentMethods,
-			icon: <PhoneIcon />,
-		},
-		{ id: "invoices", label: labels.invoices, icon: <InvoiceIcon /> },
-		...(usage
-			? [{ id: "usage" as const, label: labels.usage, icon: <UsageIcon /> }]
-			: []),
-	];
-	const active = nav.find((item) => item.id === section) ?? nav[0]!;
+	const nav = portalNav(labels, { plans: hasPlans, usage: Boolean(usage) });
+	const active = portalActiveNavItem(nav, section);
 
 	const checkoutPlan = plans?.find((plan) => plan.id === checkoutPlanId);
 	if (checkoutPlan) lastPlanRef.current = checkoutPlan;
@@ -856,12 +606,9 @@ function CustomerPortal({
 		setCheckoutPlanId(planId);
 	};
 
-	const period = subscription ? periodLine(subscription) : null;
-	const canCancel =
-		subscription !== undefined &&
-		!subscription.cancelAtPeriodEnd &&
-		subscription.status !== "canceled";
-	const canResume = subscription?.cancelAtPeriodEnd === true;
+	const period = subscription ? portalPeriodLine(subscription) : null;
+	const canCancel = canCancelPortalSubscription(subscription);
+	const canResume = canResumePortalSubscription(subscription);
 
 	const changePlan = () => {
 		onChangePlan?.();
@@ -884,8 +631,10 @@ function CustomerPortal({
 								<span className="senly-customer-portal__plan-name">
 									{subscription.planName}
 								</span>
-								<StatusPill tone={subscriptionStatus[subscription.status].tone}>
-									{subscriptionStatus[subscription.status].label}
+								<StatusPill
+									tone={portalSubscriptionStatus[subscription.status].tone}
+								>
+									{portalSubscriptionStatus[subscription.status].label}
 								</StatusPill>
 							</div>
 							<p className="senly-customer-portal__price">
@@ -958,12 +707,14 @@ function CustomerPortal({
 							</dt>
 							<dd>{money(upcomingInvoice.amount)}</dd>
 						</div>
-						{upcomingInvoice.lines?.slice(0, 3).map((line) => (
-							<div key={line.label} className="senly-customer-portal__line">
-								<dt>{line.label}</dt>
-								<dd>{money(line.amount)}</dd>
-							</div>
-						))}
+						{upcomingInvoice.lines
+							?.slice(0, CUSTOMER_PORTAL_LIMITS.upcomingLines)
+							.map((line) => (
+								<div key={line.label} className="senly-customer-portal__line">
+									<dt>{line.label}</dt>
+									<dd>{money(line.amount)}</dd>
+								</div>
+							))}
 					</dl>
 				</section>
 			) : null}
@@ -986,9 +737,11 @@ function CustomerPortal({
 						</Button>
 					</div>
 					<ul className="senly-customer-portal__minis">
-						{usage.slice(0, 2).map((meter) => (
-							<MiniMeter key={meter.id} meter={meter} />
-						))}
+						{usage
+							.slice(0, CUSTOMER_PORTAL_LIMITS.overviewMeters)
+							.map((meter) => (
+								<MiniMeter key={meter.id} meter={meter} />
+							))}
 					</ul>
 				</section>
 			) : null}
@@ -1032,7 +785,7 @@ function CustomerPortal({
 					<h4 id={`${id}-invoices`} className="senly-customer-portal__label">
 						{labels.recentInvoices}
 					</h4>
-					{invoices.length > 3 ? (
+					{invoices.length > CUSTOMER_PORTAL_LIMITS.recentInvoices ? (
 						<Button
 							size="sm"
 							variant="secondary"
@@ -1043,7 +796,7 @@ function CustomerPortal({
 					) : null}
 				</div>
 				<InvoiceTable
-					invoices={invoices.slice(0, 3)}
+					invoices={invoices.slice(0, CUSTOMER_PORTAL_LIMITS.recentInvoices)}
 					labels={labels}
 					onViewInvoice={onViewInvoice}
 					onPayInvoice={onPayInvoice}
@@ -1056,7 +809,7 @@ function CustomerPortal({
 		<>
 			<ul className="senly-customer-portal__plans">
 				{plans.map((plan) => {
-					const price = planPrice(plan, interval);
+					const price = portalPlanPrice(plan, interval);
 					const current = plan.id === currentId;
 					return (
 						<li
@@ -1102,7 +855,7 @@ function CustomerPortal({
 										size="sm"
 										variant={plan.highlighted ? "default" : "outline"}
 										className="senly-customer-portal__plan-row-button"
-										aria-label={`${labels.subscribe} to ${plan.name}`}
+										aria-label={portalSubscribeLabel(labels, plan.name)}
 										onClick={(event) =>
 											openCheckout(plan.id, event.currentTarget)
 										}
@@ -1122,36 +875,13 @@ function CustomerPortal({
 		</>
 	) : null;
 
-	const billingRows: [string, string | undefined][] = billingDetails
-		? [
-				[labels.billingName, billingDetails.name],
-				[labels.billingEmail, billingDetails.email],
-				[labels.billingPhone, billingDetails.phone],
-				[labels.billingAddress, billingDetails.address],
-			]
-		: [];
+	const billingRows = portalBillingRows(billingDetails, labels);
 
-	const openCount =
-		invoiceSummary?.openCount ??
-		invoices.filter(
-			(invoice) => invoice.status === "open" || invoice.status === "overdue",
-		).length;
+	const openCount = portalOpenInvoiceCount(invoices, invoiceSummary);
 	const hasOutstanding = openCount > 0;
 	const pluralRules = new Intl.PluralRules(locales);
-	const countNote = (count: number, one: string, other: string) =>
-		fill(plural(pluralRules, count, one, other), { count });
-	const filteredInvoices = invoices.filter((invoice) =>
-		invoiceFilter === "all"
-			? true
-			: invoiceFilter === "paid"
-				? invoice.status === "paid"
-				: invoice.status === "open" || invoice.status === "overdue",
-	);
-	const invoiceFilters: { id: InvoiceFilter; label: string }[] = [
-		{ id: "all", label: labels.filterAll },
-		{ id: "paid", label: labels.filterPaid },
-		{ id: "open", label: labels.filterOpen },
-	];
+	const filteredInvoices = filterPortalInvoices(invoices, invoiceFilter);
+	const invoiceFilters = portalInvoiceFilters(labels);
 
 	const methodsView = (
 		<>
@@ -1224,7 +954,8 @@ function CustomerPortal({
 							<dd>{money(invoiceSummary.paidThisYear)}</dd>
 							{invoiceSummary.paidCount !== undefined ? (
 								<dd className="senly-customer-portal__total-note">
-									{countNote(
+									{portalCountNote(
+										pluralRules,
 										invoiceSummary.paidCount,
 										labels.paidInvoicesOne,
 										labels.paidInvoices,
@@ -1242,7 +973,8 @@ function CustomerPortal({
 								</dd>
 								<dd className="senly-customer-portal__total-note">
 									{hasOutstanding
-										? countNote(
+										? portalCountNote(
+												pluralRules,
 												openCount,
 												labels.openInvoicesOne,
 												labels.openInvoices,
@@ -1307,7 +1039,9 @@ function CustomerPortal({
 		) : null,
 	};
 
-	const drawerPrice = drawerPlan ? planPrice(drawerPlan, interval) : undefined;
+	const drawerPrice = drawerPlan
+		? portalPlanPrice(drawerPlan, interval)
+		: undefined;
 
 	return (
 		<div
@@ -1350,7 +1084,7 @@ function CustomerPortal({
 										aria-current={item.id === active.id ? "page" : undefined}
 										onClick={() => setSection(item.id)}
 									>
-										{item.icon}
+										{sectionIcons[item.id]}
 										<span>{item.label}</span>
 									</button>
 								</li>
@@ -1387,8 +1121,7 @@ function CustomerPortal({
 						<h3 className="senly-customer-portal__pane-title">
 							{active.label}
 						</h3>
-						{active.id === "plans" &&
-						plans?.some((plan) => plan.price.yearly != null) ? (
+						{active.id === "plans" && hasYearlyPricing(plans ?? []) ? (
 							<label className="senly-customer-portal__annual">
 								<Switch
 									checked={interval === "yearly"}
@@ -1489,7 +1222,7 @@ function CustomerPortal({
 					<div className="senly-customer-portal__drawer-body">
 						<dl className="senly-customer-portal__summary">
 							<div className="senly-customer-portal__summary-row senly-customer-portal__summary-row--plan">
-								<dt>{drawerPlan.name} plan</dt>
+								<dt>{portalCheckoutPlanLabel(drawerPlan.name)}</dt>
 								<dd>
 									<span className="senly-customer-portal__summary-amount">
 										{money(drawerPrice.amount)}
