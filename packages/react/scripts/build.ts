@@ -39,6 +39,7 @@ const css = await Bun.build({
 	entrypoints: [`${root}src/styles.css`],
 	outdir: `${root}dist`,
 	minify: true,
+	external: ["@fontsource-variable/*"],
 	plugins: [
 		{
 			name: "billing-core-styles-source",
