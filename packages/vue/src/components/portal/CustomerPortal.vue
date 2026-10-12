@@ -29,6 +29,7 @@ import {
 	portalPrimaryPaymentMethod,
 	portalSubscribeLabel,
 	portalSubscriptionStatus,
+	revealPortalNavItem,
 	type PricingInterval,
 	type UsageMeter,
 } from "@senly/billing-core";
@@ -265,8 +266,22 @@ const placePill = () => {
 	pill.style.transform = `translate(${item.offsetLeft}px, ${item.offsetTop}px)`;
 };
 
+const revealActive = () => {
+	const list = navRef.value;
+	const item = list?.querySelector<HTMLElement>("[aria-current='page']");
+	if (item && list?.parentElement)
+		revealPortalNavItem(list.parentElement, item);
+};
+
 let pillObserver: ResizeObserver | undefined;
-watch(() => [active.value.id, nav.value.length], placePill, { flush: "post" });
+watch(
+	() => [active.value.id, nav.value.length],
+	() => {
+		placePill();
+		revealActive();
+	},
+	{ flush: "post" },
+);
 
 const syncDrawerFocus = () => {
 	if (drawerOpen.value) {
@@ -280,6 +295,7 @@ watch(drawerOpen, syncDrawerFocus, { flush: "post" });
 
 onMounted(() => {
 	placePill();
+	revealActive();
 	if (pillRef.value) pillRef.value.dataset.ready = "";
 	if (navRef.value) {
 		pillObserver = new ResizeObserver(placePill);
@@ -299,11 +315,23 @@ const openCheckout = (planId: string, event: MouseEvent) => {
 const period = computed(() =>
 	props.subscription ? portalPeriodLine(props.subscription) : null,
 );
-const canCancel = computed(() =>
-	canCancelPortalSubscription(props.subscription),
+const canCancel = computed(
+	() =>
+		canCancelPortalSubscription(props.subscription) &&
+		props.onCancelSubscription !== undefined,
 );
-const canResume = computed(() =>
-	canResumePortalSubscription(props.subscription),
+const canResume = computed(
+	() =>
+		canResumePortalSubscription(props.subscription) &&
+		props.onResumeSubscription !== undefined,
+);
+const canChangePlan = computed(
+	() => hasPlans.value || props.onChangePlan !== undefined,
+);
+const canAddMethod = computed(
+	() =>
+		props.onAddPaymentMethod !== undefined ||
+		props.onUpdatePaymentMethod !== undefined,
 );
 
 const changePlan = () => {
@@ -378,12 +406,16 @@ const onKeyDown = (event: KeyboardEvent) => {
 				</nav>
 				<div class="senly-customer-portal__sidebar-foot">
 					<div class="senly-customer-portal__customer">
-						<span class="senly-customer-portal__customer-name">{{
-							customer.name
-						}}</span>
-						<span class="senly-customer-portal__muted">{{
-							customer.email
-						}}</span>
+						<span
+							class="senly-customer-portal__customer-name"
+							:title="customer.name"
+							>{{ customer.name }}</span
+						>
+						<span
+							class="senly-customer-portal__muted"
+							:title="customer.email"
+							>{{ customer.email }}</span
+						>
 					</div>
 					<p class="senly-customer-portal__powered">
 						{{ labels.poweredBy }} <strong>Senly</strong>
@@ -416,7 +448,7 @@ const onKeyDown = (event: KeyboardEvent) => {
 						/>{{ labels.billedAnnually }}
 					</label>
 					<Button
-						v-if="active.id === 'payment-methods'"
+						v-if="active.id === 'payment-methods' && canAddMethod"
 						size="sm"
 						variant="secondary"
 						class="senly-customer-portal__add"
@@ -490,11 +522,15 @@ const onKeyDown = (event: KeyboardEvent) => {
 											{{ period }}
 										</p>
 									</div>
-									<div class="senly-customer-portal__actions">
+									<div
+										v-if="canResume || canChangePlan || canCancel"
+										class="senly-customer-portal__actions"
+									>
 										<Button v-if="canResume" @click="onResumeSubscription?.()">
 											{{ labels.resumePlan }}
 										</Button>
 										<Button
+											v-if="canChangePlan"
 											:variant="canResume ? 'outline' : 'default'"
 											@click="changePlan"
 										>
@@ -522,7 +558,9 @@ const onKeyDown = (event: KeyboardEvent) => {
 											{{ labels.noPlanDescription }}
 										</p>
 									</div>
-									<Button @click="changePlan">{{ labels.choosePlan }}</Button>
+									<Button v-if="canChangePlan" @click="changePlan">{{
+										labels.choosePlan
+									}}</Button>
 								</div>
 							</section>
 
@@ -602,7 +640,12 @@ const onKeyDown = (event: KeyboardEvent) => {
 									<p class="senly-customer-portal__muted">
 										{{ labels.noPaymentMethod }}
 									</p>
-									<Button size="sm" variant="outline" @click="addPaymentMethod">
+									<Button
+										v-if="canAddMethod"
+										size="sm"
+										variant="outline"
+										@click="addPaymentMethod"
+									>
 										{{ labels.addPaymentMethod }}
 									</Button>
 								</div>
