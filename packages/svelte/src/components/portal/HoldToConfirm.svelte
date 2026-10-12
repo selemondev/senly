@@ -107,6 +107,12 @@
 	}
 </script>
 
+{#snippet sizer()}<span class="senly-hold__sizer" aria-hidden="true"
+		><span><RenderNode node={label} /></span><span><RenderNode node={held} /></span><span
+			><RenderNode node={undoLabel} /></span
+		></span
+	>{/snippet}
+
 <span
 	{...rest}
 	class={cn("senly-hold", className)}
@@ -117,7 +123,9 @@
 >
 	{#if holdState === "pending"}
 		<button bind:this={undoButton} type="button" class="senly-hold__undo" onclick={undo}
-			><span><RenderNode node={undoLabel} /></span><span class="senly-hold__timer" aria-hidden="true"
+			><span class="senly-hold__label"><RenderNode node={undoLabel} /></span>{@render sizer()}<span
+				class="senly-hold__timer"
+				aria-hidden="true"
 			></span></button
 		>
 	{:else}
@@ -137,7 +145,7 @@
 			oncontextmenu={(event) => event.preventDefault()}
 			><span class="senly-hold__label"
 				><RenderNode node={holdState === "holding" ? held : label} /></span
-			><span class="senly-hold__fill" aria-hidden="true"
+			>{@render sizer()}<span class="senly-hold__fill" aria-hidden="true"
 				><span class="senly-hold__label"><RenderNode node={held} /></span></span
 			></button
 		>

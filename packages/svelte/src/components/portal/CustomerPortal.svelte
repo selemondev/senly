@@ -111,6 +111,7 @@
 		portalSubscribeLabel,
 		portalSubscriptionStatus,
 		portalViewInvoiceLabel,
+		revealPortalNavItem,
 	} from "@senly/billing-core";
 	import type { Snippet } from "svelte";
 	import { untrack } from "svelte";
@@ -236,6 +237,8 @@
 			pillEl.style.transform = `translate(${item.offsetLeft}px, ${item.offsetTop}px)`;
 		};
 		place();
+		const item = list.querySelector<HTMLElement>("[aria-current='page']");
+		if (item && list.parentElement) revealPortalNavItem(list.parentElement, item);
 		pillEl.dataset.ready = "";
 		const observer = new ResizeObserver(place);
 		observer.observe(list);
@@ -257,8 +260,16 @@
 	}
 
 	const period = $derived(subscription ? portalPeriodLine(subscription) : null);
-	const canCancel = $derived(canCancelPortalSubscription(subscription));
-	const canResume = $derived(canResumePortalSubscription(subscription));
+	const canCancel = $derived(
+		canCancelPortalSubscription(subscription) && onCancelSubscription !== undefined,
+	);
+	const canResume = $derived(
+		canResumePortalSubscription(subscription) && onResumeSubscription !== undefined,
+	);
+	const canChangePlan = $derived(hasPlans || onChangePlan !== undefined);
+	const canAddMethod = $derived(
+		onAddPaymentMethod !== undefined || onUpdatePaymentMethod !== undefined,
+	);
 
 	function changePlan() {
 		onChangePlan?.();
@@ -434,10 +445,12 @@
 {#snippet methodRow(method: CustomerPortalPaymentMethod, manageable: boolean)}
 	{@const onMakeDefault = manageable ? onMakeDefaultPaymentMethod : undefined}
 	{@const onRemove = manageable ? onRemovePaymentMethod : undefined}
+	{@const manage = !method.isDefault && (onMakeDefault || onRemove)}
 	<li class="senly-customer-portal__method">
 		{@render methodSummary(method, method.isDefault ? defaultBadge : undefined)}
+		{#if manage || onUpdatePaymentMethod}
 		<div class="senly-customer-portal__method-actions">
-			{#if !method.isDefault && (onMakeDefault || onRemove)}
+			{#if manage}
 				{#if onMakeDefault}
 					<Button size="sm" variant="secondary" onclick={() => onMakeDefault(method.id)}>
 						{labels.makeDefault}
@@ -461,6 +474,7 @@
 				</Button>
 			{/if}
 		</div>
+		{/if}
 	</li>
 {/snippet}
 
@@ -503,13 +517,16 @@
 						<p class="senly-customer-portal__muted">{period}</p>
 					{/if}
 				</div>
-				<div class="senly-customer-portal__actions">
-					{#if canResume}
-						<Button onclick={() => onResumeSubscription?.()}>{labels.resumePlan}</Button>
-					{/if}
+			{#if canResume || canChangePlan || canCancel}
+			<div class="senly-customer-portal__actions">
+				{#if canResume}
+					<Button onclick={() => onResumeSubscription?.()}>{labels.resumePlan}</Button>
+				{/if}
+				{#if canChangePlan}
 					<Button variant={canResume ? "outline" : "default"} onclick={changePlan}>
 						{labels.changePlan}
 					</Button>
+				{/if}
 					{#if canCancel}
 						<HoldToConfirm
 							class="senly-customer-portal__danger"
@@ -522,7 +539,8 @@
 							onConfirm={() => onCancelSubscription?.()}
 						/>
 					{/if}
-				</div>
+			</div>
+			{/if}
 			</div>
 		{:else}
 			<div class="senly-customer-portal__plan">
@@ -530,7 +548,9 @@
 					<span class="senly-customer-portal__plan-name">{labels.noPlan}</span>
 					<p class="senly-customer-portal__muted">{labels.noPlanDescription}</p>
 				</div>
-				<Button onclick={changePlan}>{labels.choosePlan}</Button>
+				{#if canChangePlan}
+					<Button onclick={changePlan}>{labels.choosePlan}</Button>
+				{/if}
 			</div>
 		{/if}
 	</section>
@@ -582,9 +602,11 @@
 		{:else}
 			<div class="senly-customer-portal__plan">
 				<p class="senly-customer-portal__muted">{labels.noPaymentMethod}</p>
-				<Button size="sm" variant="outline" onclick={addPaymentMethod}>
-					{labels.addPaymentMethod}
-				</Button>
+				{#if canAddMethod}
+					<Button size="sm" variant="outline" onclick={addPaymentMethod}>
+						{labels.addPaymentMethod}
+					</Button>
+				{/if}
 			</div>
 		{/if}
 	</section>
@@ -805,8 +827,10 @@
 			</nav>
 			<div class="senly-customer-portal__sidebar-foot">
 				<div class="senly-customer-portal__customer">
-					<span class="senly-customer-portal__customer-name">{customer.name}</span>
-					<span class="senly-customer-portal__muted">{customer.email}</span>
+					<span class="senly-customer-portal__customer-name" title={customer.name}
+						>{customer.name}</span
+					>
+					<span class="senly-customer-portal__muted" title={customer.email}>{customer.email}</span>
 				</div>
 				<p class="senly-customer-portal__powered">{labels.poweredBy} <strong>Senly</strong></p>
 			</div>
@@ -835,7 +859,7 @@
 						{labels.billedAnnually}
 					</label>
 				{/if}
-				{#if active.id === "payment-methods"}
+				{#if active.id === "payment-methods" && canAddMethod}
 					<Button
 						size="sm"
 						variant="secondary"

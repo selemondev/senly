@@ -35,7 +35,10 @@ const manage = computed(
 				}}</PortalStatusPill>
 			</template>
 		</PortalMethodSummary>
-		<div class="senly-customer-portal__method-actions">
+		<div
+			v-if="manage || onUpdate"
+			class="senly-customer-portal__method-actions"
+		>
 			<template v-if="manage">
 				<Button
 					v-if="onMakeDefault"
