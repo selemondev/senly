@@ -866,7 +866,11 @@ export function Checkout({
 									<span className="senly-checkout__sr-only">
 										{discountRowLabel}{" "}
 									</span>
-									<span className="senly-checkout__chip-code" translate="no">
+									<span
+										className="senly-checkout__chip-code"
+										translate="no"
+										title={visibleDiscount?.code}
+									>
 										{visibleDiscount?.code}
 									</span>
 									{onRemoveDiscount ? (
@@ -980,7 +984,10 @@ export function Checkout({
 						{merchant.logo ? (
 							<span className="senly-checkout__logo">{merchant.logo}</span>
 						) : null}
-						<span className="senly-checkout__merchant-name">
+						<span
+							className="senly-checkout__merchant-name"
+							title={merchant.name}
+						>
 							{merchant.name}
 						</span>
 					</header>

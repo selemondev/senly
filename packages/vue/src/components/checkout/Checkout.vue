@@ -596,7 +596,9 @@ function onPayBlur(event: FocusEvent) {
 					<span v-if="merchant.logo" class="senly-checkout__logo">
 						<RenderNode :node="merchant.logo" />
 					</span>
-					<span class="senly-checkout__merchant-name">{{ merchant.name }}</span>
+					<span class="senly-checkout__merchant-name" :title="merchant.name">{{
+						merchant.name
+					}}</span>
 				</header>
 
 				<div
@@ -816,6 +818,7 @@ function onPayBlur(event: FocusEvent) {
 												<span
 													class="senly-checkout__chip-code"
 													translate="no"
+													:title="visibleDiscount?.code"
 													>{{ visibleDiscount?.code }}</span
 												>
 												<button
