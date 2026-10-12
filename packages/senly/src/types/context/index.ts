@@ -1,3 +1,4 @@
+import type { TestClockOutcomeName } from "@senly/errors";
 import type { PublicLogger } from "@senly/logger";
 import type {
 	AgentIdentityStatus,
@@ -32,6 +33,7 @@ import type {
 } from "better-call";
 import type { ConnectionOptions } from "bullmq";
 
+import type { Clock } from "@/core/context/clock";
 import type { AsyncLocalStorage } from "@/core/hooks";
 import type { ResolvedSenlyPlugin } from "@/core/plugins/runtime";
 import type {
@@ -73,11 +75,11 @@ import type {
 	CheckoutSessionLineItemListResponse,
 	CheckoutSessionLineItemResponse,
 	CheckoutSessionListResponse,
-	CheckoutSessionResponse,
-	CustomerCreate,
+	CheckoutSessionResponse as PublicCheckoutSessionResponse,
+	CustomerCreate as PublicCustomerCreate,
 	CustomerDeleteResponse,
 	CustomerListResponse,
-	CustomerResponse,
+	CustomerResponse as PublicCustomerResponse,
 	CustomerUpdate,
 	DiscountCreateRequest,
 	DiscountDeleteResponse,
@@ -98,7 +100,7 @@ import type {
 	InvoiceItemUpdateRequest,
 	InvoiceListResponse,
 	InvoicePayRequest,
-	InvoiceResponse,
+	InvoiceResponse as PublicInvoiceResponse,
 	LicenseKeyActivationListResponse,
 	LicenseKeyActivationResponse,
 	LicenseKeyListResponse,
@@ -112,7 +114,7 @@ import type {
 	PaymentIntentConfirmRequest,
 	PaymentIntentCreateRequest,
 	PaymentIntentListResponse,
-	PaymentIntentResponse,
+	PaymentIntentResponse as PublicPaymentIntentResponse,
 	PaymentMethodAttachRequest,
 	PaymentMethodCreateRequest,
 	PaymentMethodListResponse,
@@ -134,7 +136,7 @@ import type {
 	ProductResponse,
 	ProductUpdateRequest,
 	RefundListResponse,
-	RefundResponse,
+	RefundResponse as PublicRefundResponse,
 	SubscriptionCancelRequest,
 	SubscriptionCancelResponse,
 	SubscriptionCreateRequest,
@@ -145,7 +147,7 @@ import type {
 	SubscriptionItemUpdateRequest,
 	SubscriptionListResponse,
 	SubscriptionPauseRequest,
-	SubscriptionResponse,
+	SubscriptionResponse as PublicSubscriptionResponse,
 	SubscriptionResumeRequest,
 	SubscriptionScheduleCancelRequest,
 	SubscriptionScheduleCreateRequest,
@@ -181,6 +183,55 @@ import type { SenlyOptions } from "../init";
 import type { InternalQueues } from "../queues.interface";
 import type { StorageAdapter } from "../storage";
 export type RequestStateWeakMap = WeakMap<object, unknown>;
+
+/** Prefixed `clock_…` id copied from the customer at create; internal only, not in the public response schemas. */
+export type TestClockRef = { test_clock_id: string | null };
+type CustomerCreate = PublicCustomerCreate & { test_clock_id?: string };
+type CustomerResponse = PublicCustomerResponse & TestClockRef;
+type SubscriptionResponse = PublicSubscriptionResponse & TestClockRef;
+type InvoiceResponse = PublicInvoiceResponse & TestClockRef;
+type PaymentIntentResponse = PublicPaymentIntentResponse & TestClockRef;
+type RefundResponse = PublicRefundResponse & TestClockRef;
+type CheckoutSessionResponse = PublicCheckoutSessionResponse & TestClockRef;
+
+export type TestClockStatus = "READY" | "ADVANCING" | "FAILED";
+export type TestClockOutcome = {
+	kind: "payment" | "refund";
+	outcome: TestClockOutcomeName;
+};
+export type TestClockFailure = {
+	code: string;
+	message: string;
+	context: Record<string, unknown>;
+};
+export type TestClockResponse = {
+	id: string;
+	object: "test_clock";
+	name: string;
+	frozen_time: number;
+	status: TestClockStatus;
+	advance_target: number | null;
+	failure: TestClockFailure | null;
+	outcome_queue: TestClockOutcome[];
+	created_at: number;
+	updated_at: number;
+};
+/** Ties at the same `at` run in this union's order, then by id. */
+export type TestClockDueEvent =
+	| { type: "renewal"; at: Date; subscription_id: string; period_end: string }
+	| { type: "trial_end"; at: Date; subscription_id: string }
+	| { type: "resume"; at: Date; subscription_id: string }
+	| {
+			type: "dunning";
+			at: Date;
+			subscription_id: string;
+			invoice_id: string;
+			attempt: number;
+	  }
+	| { type: "invoice_finalize"; at: Date; invoice_id: string }
+	| { type: "invoice_reminder"; at: Date; invoice_id: string }
+	| { type: "checkout_expiry"; at: Date; checkout_session_id: string }
+	| { type: "payment_status_check"; at: Date; payment_intent_id: string };
 
 export interface PaymentReceiptRecord {
 	id: string;
@@ -280,7 +331,10 @@ export interface RequestState<T> {
 export interface SenlyGlobal {
 	version: string;
 	epoch: number;
-	context: Record<string, AsyncLocalStorage<unknown>>;
+	context: { clockAsyncStorage?: AsyncLocalStorage<Clock> } & Record<
+		string,
+		AsyncLocalStorage<unknown>
+	>;
 }
 
 export interface SubscriptionResumeResult {
@@ -1758,6 +1812,57 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		replayed_count: number;
 		endpoint_id: string;
 	}>;
+
+	createTestClock(input: {
+		name: string;
+		frozen_time: Date;
+	}): Promise<TestClockResponse>;
+	/** Excludes deleted clocks. */
+	findTestClockById(id: string): Promise<TestClockResponse | null>;
+	listTestClocks(input: {
+		limit: number;
+		starting_after?: string;
+	}): Promise<{ data: TestClockResponse[]; has_more: boolean }>;
+	countTestClockCustomers(id: string): Promise<number>;
+	/** Compare-and-set on `status`; null when the clock is not in one of `from`. */
+	transitionTestClock(
+		id: string,
+		from: TestClockStatus[],
+		patch: {
+			status: TestClockStatus;
+			advance_target?: Date | null;
+			failure?: TestClockFailure | null;
+			frozen_time?: Date;
+		},
+	): Promise<TestClockResponse | null>;
+	setTestClockTime(id: string, frozenTime: Date): Promise<void>;
+	/** Also soft-deletes the clock's customers. */
+	softDeleteTestClock(id: string): Promise<boolean>;
+	pushTestClockOutcomes(
+		id: string,
+		outcomes: TestClockOutcome[],
+	): Promise<TestClockResponse>;
+	/** Removes and returns the first queued outcome of `kind`; each entry goes to exactly one caller. */
+	takeTestClockOutcome(
+		id: string,
+		kind: "payment" | "refund",
+	): Promise<TestClockOutcomeName | null>;
+	/** `pushedAt` is the clock time of the STK push; the payment status check falls due 5 minutes later. */
+	recordSimulatedResult(
+		id: string,
+		providerTransactionId: string,
+		outcome: TestClockOutcomeName,
+		pushedAt: Date,
+	): Promise<void>;
+	findSimulatedResult(
+		id: string,
+		providerTransactionId: string,
+	): Promise<TestClockOutcomeName | null>;
+	/** Earliest due event on the clock with time `<= notAfter`. */
+	findNextTestClockEvent(
+		testClockId: string,
+		notAfter: Date,
+	): Promise<TestClockDueEvent | null>;
 }
 export type InfoContext = {
 	appName: string;

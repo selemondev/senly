@@ -89,6 +89,8 @@ import type {
 	DbSubscriptionScheduleInsert,
 	DbSubscriptionSeat,
 	DbSubscriptionSeatInsert,
+	DbTestClock,
+	DbTestClockInsert,
 	DbTransaction,
 	DbTransactionInsert,
 	DbUsageEvent,
@@ -348,6 +350,11 @@ export type ModelMap = {
 		select: DbAuditLog;
 		insert: DbAuditLogInsert;
 		update: DefaultUpdate<DbAuditLogInsert>;
+	};
+	test_clocks: {
+		select: DbTestClock;
+		insert: DbTestClockInsert;
+		update: DefaultUpdate<DbTestClockInsert>;
 	};
 };
 

@@ -54,6 +54,7 @@ export const paymentIntentSchema = defineTable(
 		metadata: column.json("metadata"),
 		completedAt: column.timestamptz("completed_at"),
 		canceledAt: column.timestamptz("canceled_at"),
+		testClockId: column.uuid("test_clock_id"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 		updatedAt: column
 			.timestamptz("updated_at")
@@ -134,5 +135,14 @@ export const paymentIntentSchema = defineTable(
 			"SUCCEEDED",
 			"CANCELED",
 		]),
+		paymentIntentsTestClockIdxIndex: index("payment_intents_test_clock_idx").on(
+			table.testClockId,
+		),
+		paymentIntentsTestClockIdTestClocksIdFk0ForeignKey: foreignKey(
+			"payment_intents_test_clock_id_test_clocks_id_fk_0",
+		)
+			.columns(table.testClockId)
+			.references((schema) => schema.testClockSchema!.id!)
+			.onDelete("restrict"),
 	}),
 );

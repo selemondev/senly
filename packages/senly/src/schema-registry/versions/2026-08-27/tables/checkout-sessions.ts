@@ -39,6 +39,7 @@ export const checkoutSessionSchema = defineTable(
 		expiresAt: column.timestamptz("expires_at").notNull(),
 		completedAt: column.timestamptz("completed_at"),
 		metadata: column.json("metadata"),
+		testClockId: column.uuid("test_clock_id"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
 	},
@@ -99,5 +100,14 @@ export const checkoutSessionSchema = defineTable(
 			.columns(table.subscriptionId)
 			.references((schema) => schema.subscriptionSchema!.id!)
 			.onDelete("set_null"),
+		checkoutSessionsTestClockIdxIndex: index(
+			"checkout_sessions_test_clock_idx",
+		).on(table.testClockId),
+		checkoutSessionsTestClockIdTestClocksIdFk0ForeignKey: foreignKey(
+			"checkout_sessions_test_clock_id_test_clocks_id_fk_0",
+		)
+			.columns(table.testClockId)
+			.references((schema) => schema.testClockSchema!.id!)
+			.onDelete("restrict"),
 	}),
 );
