@@ -1,3 +1,4 @@
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -30,9 +31,24 @@ const js = await Bun.build({
 });
 if (!js.success) fail("js", js.logs);
 
+const coreStyles = `${dirname(Bun.resolveSync("@senly/billing-core/package.json", root))}/src/styles.css`;
+
+// Bundle @senly/billing-core's CSS from source: re-minifying its already lowered dist output
+// duplicates the vendor-prefixed selector fallbacks.
 const css = await Bun.build({
 	entrypoints: [`${root}src/styles.css`],
 	outdir: `${root}dist`,
 	minify: true,
+	plugins: [
+		{
+			name: "billing-core-styles-source",
+			setup(build) {
+				build.onResolve(
+					{ filter: /^@senly\/billing-core\/styles\.css$/ },
+					() => ({ path: coreStyles }),
+				);
+			},
+		},
+	],
 });
 if (!css.success) fail("css", css.logs);

@@ -1,5 +1,15 @@
 "use client";
 
+import {
+	isReducedMotion,
+	safeKey,
+	seriesColor,
+	USAGE_CHART_DEFAULTS,
+	type UsageChartDatum,
+	type UsageChartRange,
+	type UsageChartSeries,
+	watchReducedMotion,
+} from "@senly/billing-core/chart";
 import { cn } from "@senly/ui";
 import {
 	type ChartConfig,
@@ -27,21 +37,7 @@ import {
 
 import { AnimatedNumber } from "./animated-number";
 
-export type UsageChartDatum = { date: string } & Record<
-	string,
-	number | string
->;
-
-export interface UsageChartSeries {
-	key: string;
-	label: string;
-	color?: string;
-}
-
-export interface UsageChartRange {
-	value: string;
-	label: string;
-}
+export type { UsageChartDatum, UsageChartRange, UsageChartSeries };
 
 export type UsageChartProps = Omit<
 	ComponentPropsWithoutRef<"section">,
@@ -63,32 +59,8 @@ export type UsageChartProps = Omit<
 	emptyLabel?: string;
 };
 
-const DEFAULT_COLORS = [
-	"var(--senly-color-brand, #ff5800)",
-	"var(--senly-color-muted-foreground, #5f5f6f)",
-	"var(--senly-color-border-strong, #82828a)",
-];
-
-const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
-
-function subscribeReducedMotion(onChange: () => void) {
-	const media = window.matchMedia(REDUCED_MOTION_QUERY);
-	media.addEventListener("change", onChange);
-	return () => media.removeEventListener("change", onChange);
-}
-
 function useReducedMotion() {
-	return useSyncExternalStore(
-		subscribeReducedMotion,
-		() => window.matchMedia(REDUCED_MOTION_QUERY).matches,
-		() => true,
-	);
-}
-
-// Series keys become CSS custom property names and SVG ids, so strip anything
-// that is not safe in both.
-function safeKey(key: string) {
-	return key.replace(/[^a-zA-Z0-9_-]/g, "_");
+	return useSyncExternalStore(watchReducedMotion, isReducedMotion, () => true);
 }
 
 export function UsageChart({
@@ -98,14 +70,14 @@ export function UsageChart({
 	series,
 	type = "area",
 	total,
-	totalLabel = "Total",
+	totalLabel = USAGE_CHART_DEFAULTS.totalLabel,
 	ranges,
 	range,
 	defaultRange,
 	onRangeChange,
-	rangeLabel = "Time range",
+	rangeLabel = USAGE_CHART_DEFAULTS.rangeLabel,
 	formatValue = (value) => value.toLocaleString(),
-	emptyLabel = "No usage in this period",
+	emptyLabel = USAGE_CHART_DEFAULTS.emptyLabel,
 	className,
 	...props
 }: UsageChartProps) {
@@ -121,9 +93,7 @@ export function UsageChart({
 	series.forEach((item, index) => {
 		config[safeKey(item.key)] = {
 			label: item.label,
-			color:
-				item.color ??
-				DEFAULT_COLORS[Math.min(index, DEFAULT_COLORS.length - 1)],
+			color: seriesColor(item, index),
 		};
 	});
 
