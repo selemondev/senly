@@ -184,7 +184,7 @@ import type { InternalQueues } from "../queues.interface";
 import type { StorageAdapter } from "../storage";
 export type RequestStateWeakMap = WeakMap<object, unknown>;
 
-/** Prefixed `clock_…` id copied from the customer at create; internal only, not in the public response schemas. */
+/** Prefixed `clock_…` id copied from the customer at create; the public response schemas carry it too. */
 export type TestClockRef = { test_clock_id: string | null };
 type CustomerCreate = PublicCustomerCreate & { test_clock_id?: string };
 type CustomerResponse = PublicCustomerResponse & TestClockRef;

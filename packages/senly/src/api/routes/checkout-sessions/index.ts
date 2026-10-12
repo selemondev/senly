@@ -65,6 +65,7 @@ const checkoutSessionExample = {
 	cancel_url: "/checkout/cancel",
 	payment_intent_id: null,
 	subscription_id: null,
+	test_clock_id: null,
 	line_items: [
 		{
 			id: 1,
