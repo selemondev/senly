@@ -1,0 +1,171 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import type { ConnectorClient } from "../src/lib/connector";
+import { createDomainClient, DomainLaneError } from "../src/lib/domain-client";
+import { explainDomainError } from "../src/lib/domain-errors";
+import {
+	ADVANCE_TIME_BACKWARDS,
+	advanceTarget,
+	parseAdvanceTo,
+} from "../src/routes/test-clocks/advance";
+
+const PAIRING = { token: "tok-abcdef0123456789", port: 4983 };
+
+const CONNECTOR: ConnectorClient = {
+	id: "4983:tok-abcd",
+	baseUrl: "http://127.0.0.1:4983",
+	target: "http://127.0.0.1:4983",
+	handshake: () =>
+		Promise.reject(new Error("the test clock calls never handshake")),
+};
+
+const CLOCK_ID = "clock_0199a0a0-0000-7000-8000-000000000070";
+const BASE = "http://127.0.0.1:4983/api/studio/domain/test-clocks";
+
+const CLOCK = {
+	id: CLOCK_ID,
+	name: "Renewals",
+	frozenTime: "2026-01-01T00:00:00.000Z",
+	status: "READY",
+	advanceTarget: null,
+	failure: null,
+	createdAt: "2026-09-01T00:00:00.000Z",
+};
+
+const answer = (body: unknown, status = 200): Response =>
+	new Response(JSON.stringify(body), {
+		status,
+		headers: { "content-type": "application/json" },
+	});
+
+const stubFetch = (response: Response) => {
+	const calls: [string, RequestInit][] = [];
+	vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+		calls.push([url, init]);
+		return Promise.resolve(response.clone());
+	});
+	return calls;
+};
+
+/** Asserts exactly one request, so a call that never reached fetch can't pass against `undefined`. */
+const onlyCall = (calls: [string, RequestInit][]): [string, RequestInit] => {
+	expect(calls).toHaveLength(1);
+	const [call] = calls;
+	if (call === undefined)
+		throw new Error("the domain client never called fetch");
+	return call;
+};
+
+afterEach(() => {
+	vi.unstubAllGlobals();
+});
+
+describe("domain client test clocks", () => {
+	it("lists clocks with their customer counts", async () => {
+		const page = { data: [{ ...CLOCK, customerCount: 3 }], hasMore: false };
+		const calls = stubFetch(answer(page));
+		const client = createDomainClient(CONNECTOR, PAIRING);
+
+		await expect(client.listTestClocks({ limit: 100 })).resolves.toEqual(page);
+		const [url] = onlyCall(calls);
+		expect(url).toBe(`${BASE}?limit=100`);
+	});
+
+	it("reads a clock with its customers and timeline", async () => {
+		const detail = { clock: CLOCK, customers: [], timeline: [] };
+		const calls = stubFetch(answer(detail));
+		const client = createDomainClient(CONNECTOR, PAIRING);
+
+		await expect(client.getTestClock(CLOCK_ID)).resolves.toEqual(detail);
+		const [url] = onlyCall(calls);
+		expect(url).toBe(`${BASE}/${encodeURIComponent(CLOCK_ID)}`);
+	});
+
+	it("posts an advance to the clock's advance path", async () => {
+		const advancing = {
+			...CLOCK,
+			status: "ADVANCING",
+			advanceTarget: "2026-02-01T00:00:00.000Z",
+		};
+		const calls = stubFetch(answer(advancing));
+		const client = createDomainClient(CONNECTOR, PAIRING);
+
+		await expect(
+			client.advanceTestClock(CLOCK_ID, { to: "2026-02-01T00:00:00.000Z" }),
+		).resolves.toEqual(advancing);
+		const [url, init] = onlyCall(calls);
+		expect(url).toBe(`${BASE}/${encodeURIComponent(CLOCK_ID)}/advance`);
+		expect(init.method).toBe("POST");
+		expect(init.body).toBe(JSON.stringify({ to: "2026-02-01T00:00:00.000Z" }));
+	});
+
+	it("creates and deletes a clock", async () => {
+		const created = stubFetch(answer(CLOCK, 201));
+		const client = createDomainClient(CONNECTOR, PAIRING);
+		await expect(
+			client.createTestClock({
+				name: "Renewals",
+				frozenTime: "2026-01-01T00:00:00.000Z",
+			}),
+		).resolves.toEqual(CLOCK);
+		expect(onlyCall(created)).toEqual([
+			BASE,
+			expect.objectContaining({ method: "POST" }),
+		]);
+
+		const deleted = stubFetch(answer({ id: CLOCK_ID, deleted: true }));
+		await expect(client.deleteTestClock(CLOCK_ID)).resolves.toEqual({
+			id: CLOCK_ID,
+			deleted: true,
+		});
+		const [url, init] = onlyCall(deleted);
+		expect(url).toBe(`${BASE}/${encodeURIComponent(CLOCK_ID)}`);
+		expect(init.method).toBe("DELETE");
+	});
+
+	it("shows the api's own sentence for an advance already running", async () => {
+		const message =
+			"This test clock is already advancing. Wait for `test_clock.ready`, then advance again.";
+		stubFetch(answer({ code: "test_clock_advancing", message }, 409));
+		const client = createDomainClient(CONNECTOR, PAIRING);
+
+		const error = await client
+			.advanceTestClock(CLOCK_ID, { to: "2026-02-01T00:00:00.000Z" })
+			.catch((thrown: unknown) => thrown);
+
+		expect(error).toBeInstanceOf(DomainLaneError);
+		expect(error).toMatchObject({ code: "test_clock_advancing", status: 409 });
+		if (!(error instanceof Error)) throw new Error("expected an error");
+		expect(explainDomainError(error)).toEqual({
+			title: "This test clock is already advancing",
+			body: message,
+		});
+	});
+});
+
+describe("advance targets", () => {
+	it("adds a calendar month, clamped to the end of a shorter month", () => {
+		expect(advanceTarget("2026-01-31T09:30:00.000Z", "month")).toBe(
+			"2026-02-28T09:30:00.000Z",
+		);
+		expect(advanceTarget("2026-01-15T00:00:00.000Z", "week")).toBe(
+			"2026-01-22T00:00:00.000Z",
+		);
+	});
+
+	it("refuses a time at or before the clock's", () => {
+		expect(parseAdvanceTo("", "2026-01-01T00:00:00.000Z")).toEqual({
+			ok: false,
+			message: "Enter a date and time to advance to.",
+		});
+		const frozen = new Date(2026, 0, 1, 12, 0).toISOString();
+		expect(parseAdvanceTo("2026-01-01T12:00", frozen)).toEqual({
+			ok: false,
+			message: ADVANCE_TIME_BACKWARDS,
+		});
+		expect(parseAdvanceTo("2026-01-02T12:00", frozen)).toEqual({
+			ok: true,
+			to: new Date(2026, 0, 2, 12, 0).toISOString(),
+		});
+	});
+});
