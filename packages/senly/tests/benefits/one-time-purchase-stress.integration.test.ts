@@ -265,6 +265,7 @@ describe.skipIf(skip !== null)(
 				{
 					darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
 				} as never,
+				{} as never,
 			);
 
 		const refundThroughProvider = async (

@@ -100,6 +100,7 @@ const stkPush = async (
 			},
 		};
 		scheduleDelivery({
+			testClockId: deps.testClockId,
 			deliver: deps.deliver,
 			url: payload.CallBackURL,
 			body,
@@ -184,6 +185,7 @@ const reversal = async (
 
 	if (outcome !== "no_response") {
 		scheduleDelivery({
+			testClockId: deps.testClockId,
 			deliver: deps.deliver,
 			url: payload.ResultURL,
 			body: resultBody({
@@ -224,6 +226,7 @@ const transactionStatus = async (
 
 	if (outcome && outcome !== "no_response") {
 		scheduleDelivery({
+			testClockId: deps.testClockId,
 			deliver: deps.deliver,
 			url: payload.ResultURL,
 			body: resultBody({

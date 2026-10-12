@@ -9,12 +9,13 @@ import {
 	rateLimitResponse,
 	serviceUnavailableResponse,
 } from "@/core/api/utils/openapi-responses";
+import { now, runWithClock } from "@/core/context/clock";
 import type {
 	MeterCreate,
 	MeterList,
 	MeterUpdate,
 	MeterUsageQuery,
-	UsageEventCreate,
+	UsageEventCreateRequest,
 	UsageEventList,
 } from "@/core/schemas";
 import {
@@ -27,6 +28,7 @@ import {
 	usageEventListSchema,
 	usageEventRetrieveSchema,
 } from "@/core/schemas";
+import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
@@ -204,7 +206,7 @@ export const createMeterEvent = (r: RateLimiters) =>
 			use: use(r, "create"),
 			body: usageEventCreateSchema,
 			metadata: {
-				$Infer: { body: {} as UsageEventCreate },
+				$Infer: { body: {} as UsageEventCreateRequest },
 				openapi: openapi({
 					summary: "Create a meter event",
 					tags: ["Meters"],
@@ -216,10 +218,30 @@ export const createMeterEvent = (r: RateLimiters) =>
 				}),
 			},
 		},
-		async (ctx) =>
-			ctx.json(await ctx.context.internalAdapter.createUsageEvent(ctx.body), {
-				status: 201,
-			}),
+		async (ctx) => {
+			const {
+				data: [customer],
+			} = await ctx.context.internalAdapter.listCustomers(
+				1,
+				undefined,
+				undefined,
+				{
+					external_id: ctx.body.external_customer_id,
+				},
+			);
+			const event = await runWithClock(
+				await resolveRowClock(
+					ctx.context.internalAdapter,
+					customer?.test_clock_id ?? null,
+				),
+				() =>
+					ctx.context.internalAdapter.createUsageEvent({
+						...ctx.body,
+						timestamp: ctx.body.timestamp ?? now(),
+					}),
+			);
+			return ctx.json(event, { status: 201 });
+		},
 	);
 export const retrieveMeterEvent = (r: RateLimiters) =>
 	createPaymentEndpoint(

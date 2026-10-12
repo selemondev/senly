@@ -1858,10 +1858,15 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		id: string,
 		providerTransactionId: string,
 	): Promise<TestClockOutcomeName | null>;
-	/** Earliest due event on the clock with time `<= notAfter`. */
+	/** Earliest due event on the clock with time `<= notAfter`; `skip` drops events matching type, primary id and exact `at`. */
 	findNextTestClockEvent(
 		testClockId: string,
 		notAfter: Date,
+		skip?: ReadonlyArray<{
+			type: TestClockDueEvent["type"];
+			id: string;
+			at: Date;
+		}>,
 	): Promise<TestClockDueEvent | null>;
 }
 export type InfoContext = {

@@ -109,6 +109,7 @@ const statefulAdapter = (initial: LicenseRow) => {
 			});
 		},
 		findLicenseKeyByKey: async (key: string) => (key === row.key ? row : null),
+		findCustomerById: async () => null,
 		lockLicenseKey: async (id: string) => (id === row.id ? row : null),
 		findLicenseKeyById: async (id: string) => (id === row.id ? row : null),
 		recordLicenseKeyValidation: async (id: string) => {
