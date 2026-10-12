@@ -118,4 +118,16 @@ describe("PricingTable behaviour", () => {
 			"Current plan",
 		);
 	});
+
+	it("drops the period after a text price and keeps it on numbers", () => {
+		const wrapper = mount(PricingTable, { props: { plans } });
+		const [, pro, enterprise] = wrapper.findAll(".senly-pricing-table__plan");
+		expect(enterprise!.text()).toContain("Custom");
+		expect(enterprise!.find(".senly-pricing-table__period").exists()).toBe(
+			false,
+		);
+		expect(pro!.get(".senly-pricing-table__period[data-active]").text()).toBe(
+			"/ month",
+		);
+	});
 });

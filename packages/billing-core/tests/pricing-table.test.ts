@@ -5,6 +5,7 @@ import {
 	planPrice,
 	type PricingPlan,
 	pricingColumns,
+	showsPricePeriod,
 } from "../src/pricing-table";
 
 const plan = (price: PricingPlan["price"]): PricingPlan => ({
@@ -64,5 +65,13 @@ describe("planPrice", () => {
 			yearlyAmount: "Custom",
 			yearly: true,
 		});
+	});
+});
+
+describe("showsPricePeriod", () => {
+	it("shows the period for numbers, including zero, and hides it for text", () => {
+		expect(showsPricePeriod(29)).toBe(true);
+		expect(showsPricePeriod(0)).toBe(true);
+		expect(showsPricePeriod("Custom")).toBe(false);
 	});
 });
