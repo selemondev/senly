@@ -43,7 +43,9 @@ function guardDisabled(event: Event) {
 		:type="native ? type : undefined"
 		:disabled="native && !focusableWhenDisabled ? disabled : undefined"
 		:role="native ? undefined : 'button'"
-		:aria-disabled="blocked ? 'true' : undefined"
+		:aria-disabled="
+			blocked ? 'true' : focusableWhenDisabled ? 'false' : undefined
+		"
 		:tabindex="!native && disabled && !focusableWhenDisabled ? -1 : 0"
 		:data-disabled="disabled ? '' : undefined"
 		data-slot="button"
