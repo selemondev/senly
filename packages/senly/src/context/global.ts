@@ -1,10 +1,9 @@
-import type { AsyncLocalStorage } from "../hooks";
 import type { SenlyGlobal } from "../types/context";
 
 const symbol = Symbol.for("senly:global");
 let bind: SenlyGlobal | null = null;
 
-const __context: Record<string, AsyncLocalStorage<unknown>> = {};
+const __context: SenlyGlobal["context"] = {};
 // `import.meta.env` is undefined under node (tsx, integration tests), so fall back to `process.env`.
 const importMetaEnv = (
 	import.meta as unknown as { env?: Record<string, string | undefined> }

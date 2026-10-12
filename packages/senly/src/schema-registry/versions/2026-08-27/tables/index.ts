@@ -42,6 +42,7 @@ import { subscriptionItemSchema } from "./subscription-items";
 import { subscriptionScheduleSchema } from "./subscription-schedules";
 import { subscriptionSeatSchema } from "./subscription-seats";
 import { subscriptionSchema } from "./subscriptions";
+import { testClockSchema } from "./test-clocks";
 import { transactionSchema } from "./transactions";
 import { usageEventSchema } from "./usage-events";
 import { usageRecordSchema } from "./usage-records";
@@ -92,6 +93,7 @@ export { subscriptionItemSchema } from "./subscription-items";
 export { subscriptionScheduleSchema } from "./subscription-schedules";
 export { subscriptionSeatSchema } from "./subscription-seats";
 export { subscriptionSchema } from "./subscriptions";
+export { testClockSchema } from "./test-clocks";
 export { transactionSchema } from "./transactions";
 export { usageEventSchema } from "./usage-events";
 export { usageRecordSchema } from "./usage-records";
@@ -148,4 +150,5 @@ export const tables_2026_08_27 = {
 	benefitFulfillmentSchema: benefitFulfillmentSchema,
 	benefitOauthLinkSchema: benefitOauthLinkSchema,
 	benefitFileSchema: benefitFileSchema,
+	testClockSchema: testClockSchema,
 } as const;

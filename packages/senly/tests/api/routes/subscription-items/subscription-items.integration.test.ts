@@ -1,12 +1,16 @@
+import { randomUUID } from "node:crypto";
+
 import { ApiError, EndpointError } from "@senly/errors";
 import {
 	CollectionMethod,
 	Currency,
+	PaymentIntentStatus,
+	PaymentProviders,
 	Price,
 	Product,
 	SubscriptionStatus,
 } from "@senly/shared";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import {
@@ -16,6 +20,7 @@ import {
 	updateSubscriptionItem,
 } from "@/core/api/routes/subscription-items/index";
 import { stripPrefix } from "@/core/db/utils";
+import { paymentRegistry } from "@/core/payments/registry";
 import {
 	priceCreateSchema,
 	productCreateRequestSchema,
@@ -23,6 +28,7 @@ import {
 	subscriptionItemUpdateSchema,
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
+import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -68,6 +74,9 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 			tunnelURL: "",
 			adapter: kit.adapter,
 			internalAdapter: kit.internalAdapter,
+			internalQueues: {
+				payment: { add: async () => ({ id: randomUUID() }) },
+			} as unknown as InternalQueues,
 			runtimeEvents: { emit: <T>(value: T) => value },
 			requestId: "subscription-items-test",
 			plugins: [],
@@ -337,5 +346,94 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 			);
 			expect(rows[0]?.pending_proration_adjustment).toBe(30_000);
 		});
+
+		const seedChargedSubscription = async () => {
+			seq += 1;
+			const phone = `+2547${String(seq).padStart(8, "0")}`;
+			const customer = await kit.internalAdapter.createCustomer({
+				email: `subscription-items-${Date.now()}-${seq}@example.com`,
+				first_name: "Achieng",
+				phone_number: phone,
+			});
+			const method = await kit.internalAdapter.createPaymentMethod({
+				customer_id: customer.id,
+				phone_number: phone,
+				provider: PaymentProviders.DARAJA,
+			});
+			const price = await seedPrice();
+			const subscription = await kit.internalAdapter.createSubscription({
+				customer_id: customer.id,
+				items: [{ price_id: price.id, quantity: 1 }],
+				payment_method_id: method.id,
+				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				cancel_at_period_end: false,
+			});
+			await kit.pool.query(
+				"update subscriptions set status = 'ACTIVE', current_period_start = $2, current_period_end = $3 where id = $1",
+				[
+					stripPrefix(subscription.id),
+					midPeriod.current_period_start,
+					midPeriod.current_period_end,
+				],
+			);
+			const [item] =
+				await kit.internalAdapter.findSubscriptionItemsBySubscription(
+					subscription.id,
+				);
+			if (!item)
+				throw new Error(`subscription ${subscription.id} has no items`);
+			return { subscription, item };
+		};
+
+		const prorationIntentStatus = async (subscriptionId: string) => {
+			const { rows } = await kit.pool.query<{ status: string }>(
+				"select pi.status from invoices i join payment_intents pi on pi.id = i.payment_intent_id where i.subscription_id = $1 and i.description = 'Proration adjustment'",
+				[stripPrefix(subscriptionId)],
+			);
+			return rows.map((row) => row.status);
+		};
+
+		test.each([
+			["update", "raising quantity"],
+			["create", "adding an item"],
+		] as const)(
+			"%s with ALWAYS_INVOICE charges the proration invoice on a CHARGE_AUTOMATICALLY subscription (%s)",
+			async (action) => {
+				const pushes: string[] = [];
+				vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
+					initiate: async (_deps: unknown, intent: { id: string }) => {
+						pushes.push(intent.id);
+					},
+				} as never);
+				try {
+					const { subscription, item } = await seedChargedSubscription();
+					if (action === "update") {
+						await invoke(updateSubscriptionItem(rateLimiters), {
+							method: "PUT",
+							params: { id: item.id },
+							body: { quantity: 2, proration_behavior: "ALWAYS_INVOICE" },
+						});
+					} else {
+						const price = await seedPrice();
+						await invoke(createSubscriptionItem(rateLimiters), {
+							method: "POST",
+							body: {
+								subscription_id: subscription.id,
+								price_id: price.id,
+								quantity: 1,
+								proration_behavior: "ALWAYS_INVOICE",
+							},
+						});
+					}
+
+					expect(await prorationIntentStatus(subscription.id)).toEqual([
+						PaymentIntentStatus.PROCESSING,
+					]);
+					expect(pushes).toHaveLength(1);
+				} finally {
+					vi.restoreAllMocks();
+				}
+			},
+		);
 	});
 });

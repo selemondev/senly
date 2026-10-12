@@ -27,6 +27,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { realClock, runWithClock } from "@/core/context/clock";
 import { violatesConstraint } from "@/core/idempotency";
 import type {
 	SubscriptionResponse,
@@ -38,6 +39,7 @@ import {
 	subscriptionSeatAssignSchema,
 	subscriptionSeatListSchema,
 } from "@/core/schemas";
+import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
@@ -317,7 +319,7 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/subscription_items/:id/seats";
 			const { id } = ctx.params;
 			const { external_seat_id, metadata } = ctx.body;
@@ -346,85 +348,92 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 						404,
 					);
 				}
-
-				ensureSubscriptionSeatable(subscription);
-
-				const { result, event } =
-					await atomicStateChange<SubscriptionSeatResponse>(
-						ctx.context.adapter,
+				return await runWithClock(
+					await resolveRowClock(
 						ctx.context.internalAdapter,
-						{
-							execute: () =>
-								ctx.context.internalAdapter.assignSubscriptionSeat({
-									subscription_item_id: id,
-									external_seat_id,
-									metadata,
-								}),
-							event: (seat) => ({
-								type: EventsEnum.SUBSCRIPTION_SEAT_ASSIGNED,
-								data: { subscription_seat: seat },
-								object_type: "subscription_seat",
-								object_id: seat.id,
-								api_version: ctx.context.version,
-								request_id: ctx.context.requestId,
-								idempotency_key: generateEventIdempotencyKey(
-									EventsEnum.SUBSCRIPTION_SEAT_ASSIGNED,
-									seat.id,
-								),
-							}),
-							afterEvent: async ({ result: seat, event }) => {
-								await ctx.context.internalAdapter.createAuditLog({
-									action: AuditAction.CREATE,
-									actor_type: AuditActor.API,
-									object_type: "subscription_seat",
-									object_id: seat.id,
-									changes: { after: seat },
-									api_version: event.api_version,
-									ip_address:
-										ctx.request?.headers.get("x-forwarded-for") ??
-										ctx.request?.headers.get("x-real-ip") ??
-										undefined,
-									user_agent:
-										ctx.request?.headers.get("user-agent") ?? undefined,
-									metadata: { request_id: ctx.context.requestId },
-								});
-							},
-						},
-					);
+						subscription.test_clock_id,
+					),
+					async () => {
+						ensureSubscriptionSeatable(subscription);
 
-				await runPostCommitEffects(ctx, {
-					event,
-					scope: "subscription_seat.assign",
-					task: async () => {
-						emitEvent(ctx.context, {
-							type: "subscription_seat.assigned",
-							data: buildEventData({
-								domain: "subscription_seat",
-								action: "assigned",
-								resource: result,
-								request: getSubscriptionSeatRequestMeta(
-									ctx,
-									route,
-									startedAt,
-									201,
-								),
-								apiEvent: getSubscriptionSeatApiEventMeta(event),
-								related: {
-									subscription: {
-										id: subscription.id,
-										status: subscription.status,
-									},
-									subscription_item: {
-										id: item.id,
-										quantity: item.quantity,
+						const { result, event } =
+							await atomicStateChange<SubscriptionSeatResponse>(
+								ctx.context.adapter,
+								ctx.context.internalAdapter,
+								{
+									execute: () =>
+										ctx.context.internalAdapter.assignSubscriptionSeat({
+											subscription_item_id: id,
+											external_seat_id,
+											metadata,
+										}),
+									event: (seat) => ({
+										type: EventsEnum.SUBSCRIPTION_SEAT_ASSIGNED,
+										data: { subscription_seat: seat },
+										object_type: "subscription_seat",
+										object_id: seat.id,
+										api_version: ctx.context.version,
+										request_id: ctx.context.requestId,
+										idempotency_key: generateEventIdempotencyKey(
+											EventsEnum.SUBSCRIPTION_SEAT_ASSIGNED,
+											seat.id,
+										),
+									}),
+									afterEvent: async ({ result: seat, event }) => {
+										await ctx.context.internalAdapter.createAuditLog({
+											action: AuditAction.CREATE,
+											actor_type: AuditActor.API,
+											object_type: "subscription_seat",
+											object_id: seat.id,
+											changes: { after: seat },
+											api_version: event.api_version,
+											ip_address:
+												ctx.request?.headers.get("x-forwarded-for") ??
+												ctx.request?.headers.get("x-real-ip") ??
+												undefined,
+											user_agent:
+												ctx.request?.headers.get("user-agent") ?? undefined,
+											metadata: { request_id: ctx.context.requestId },
+										});
 									},
 								},
-							}),
-						});
-					},
-				});
+							);
 
-				return ctx.json(result, { status: 201 });
+						await runPostCommitEffects(ctx, {
+							event,
+							scope: "subscription_seat.assign",
+							task: async () => {
+								emitEvent(ctx.context, {
+									type: "subscription_seat.assigned",
+									data: buildEventData({
+										domain: "subscription_seat",
+										action: "assigned",
+										resource: result,
+										request: getSubscriptionSeatRequestMeta(
+											ctx,
+											route,
+											startedAt,
+											201,
+										),
+										apiEvent: getSubscriptionSeatApiEventMeta(event),
+										related: {
+											subscription: {
+												id: subscription.id,
+												status: subscription.status,
+											},
+											subscription_item: {
+												id: item.id,
+												quantity: item.quantity,
+											},
+										},
+									}),
+								});
+							},
+						});
+
+						return ctx.json(result, { status: 201 });
+					},
+				);
 			} catch (error) {
 				if (isSeatAlreadyAssignedConflict(error)) {
 					const conflict = new ApiError(
@@ -524,7 +533,7 @@ export const revokeSubscriptionSeat = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/subscription_items/:id/seats/:seatId";
 			const { id, seatId } = ctx.params;
 
@@ -539,86 +548,102 @@ export const revokeSubscriptionSeat = (rateLimiter: RateLimiters) =>
 						404,
 					);
 				}
+				const item =
+					await ctx.context.internalAdapter.findSubscriptionItemById(id);
+				const subscription = item
+					? await ctx.context.internalAdapter.findSubscriptionById(
+							item.subscription_id,
+						)
+					: null;
+				return await runWithClock(
+					subscription
+						? await resolveRowClock(
+								ctx.context.internalAdapter,
+								subscription.test_clock_id,
+							)
+						: realClock,
+					async () => {
+						const { result, event } =
+							await atomicStateChange<SubscriptionSeatResponse>(
+								ctx.context.adapter,
+								ctx.context.internalAdapter,
+								{
+									execute: async () => {
+										const revoked =
+											await ctx.context.internalAdapter.revokeSubscriptionSeat(
+												seatId,
+											);
 
-				const { result, event } =
-					await atomicStateChange<SubscriptionSeatResponse>(
-						ctx.context.adapter,
-						ctx.context.internalAdapter,
-						{
-							execute: async () => {
-								const revoked =
-									await ctx.context.internalAdapter.revokeSubscriptionSeat(
-										seatId,
-									);
+										if (!revoked) {
+											throw new ApiError(
+												`Seat '${seatId}' is already revoked`,
+												"SEAT_ALREADY_REVOKED",
+												409,
+											);
+										}
 
-								if (!revoked) {
-									throw new ApiError(
-										`Seat '${seatId}' is already revoked`,
-										"SEAT_ALREADY_REVOKED",
-										409,
-									);
-								}
+										return revoked;
+									},
+									event: (seat) => ({
+										type: EventsEnum.SUBSCRIPTION_SEAT_REVOKED,
+										data: { subscription_seat: seat },
+										object_type: "subscription_seat",
+										object_id: seat.id,
+										api_version: ctx.context.version,
+										request_id: ctx.context.requestId,
+										idempotency_key: generateEventIdempotencyKey(
+											EventsEnum.SUBSCRIPTION_SEAT_REVOKED,
+											seat.id,
+										),
+									}),
+									afterEvent: async ({ result: seat, event }) => {
+										await ctx.context.internalAdapter.createAuditLog({
+											action: AuditAction.UPDATE,
+											actor_type: AuditActor.API,
+											object_type: "subscription_seat",
+											object_id: seat.id,
+											changes: { before: existing, after: seat },
+											api_version: event.api_version,
+											ip_address:
+												ctx.request?.headers.get("x-forwarded-for") ??
+												ctx.request?.headers.get("x-real-ip") ??
+												undefined,
+											user_agent:
+												ctx.request?.headers.get("user-agent") ?? undefined,
+											metadata: { request_id: ctx.context.requestId },
+										});
+									},
+								},
+							);
 
-								return revoked;
-							},
-							event: (seat) => ({
-								type: EventsEnum.SUBSCRIPTION_SEAT_REVOKED,
-								data: { subscription_seat: seat },
-								object_type: "subscription_seat",
-								object_id: seat.id,
-								api_version: ctx.context.version,
-								request_id: ctx.context.requestId,
-								idempotency_key: generateEventIdempotencyKey(
-									EventsEnum.SUBSCRIPTION_SEAT_REVOKED,
-									seat.id,
-								),
-							}),
-							afterEvent: async ({ result: seat, event }) => {
-								await ctx.context.internalAdapter.createAuditLog({
-									action: AuditAction.UPDATE,
-									actor_type: AuditActor.API,
-									object_type: "subscription_seat",
-									object_id: seat.id,
-									changes: { before: existing, after: seat },
-									api_version: event.api_version,
-									ip_address:
-										ctx.request?.headers.get("x-forwarded-for") ??
-										ctx.request?.headers.get("x-real-ip") ??
-										undefined,
-									user_agent:
-										ctx.request?.headers.get("user-agent") ?? undefined,
-									metadata: { request_id: ctx.context.requestId },
+						await runPostCommitEffects(ctx, {
+							event,
+							scope: "subscription_seat.revoke",
+							task: async () => {
+								emitEvent(ctx.context, {
+									type: "subscription_seat.revoked",
+									data: buildEventData({
+										domain: "subscription_seat",
+										action: "revoked",
+										resource: result,
+										request: getSubscriptionSeatRequestMeta(
+											ctx,
+											route,
+											startedAt,
+											200,
+										),
+										apiEvent: getSubscriptionSeatApiEventMeta(event),
+										related: {
+											subscription_item: { id },
+										},
+									}),
 								});
 							},
-						},
-					);
-
-				await runPostCommitEffects(ctx, {
-					event,
-					scope: "subscription_seat.revoke",
-					task: async () => {
-						emitEvent(ctx.context, {
-							type: "subscription_seat.revoked",
-							data: buildEventData({
-								domain: "subscription_seat",
-								action: "revoked",
-								resource: result,
-								request: getSubscriptionSeatRequestMeta(
-									ctx,
-									route,
-									startedAt,
-									200,
-								),
-								apiEvent: getSubscriptionSeatApiEventMeta(event),
-								related: {
-									subscription_item: { id },
-								},
-							}),
 						});
-					},
-				});
 
-				return ctx.json(result, { status: 200 });
+						return ctx.json(result, { status: 200 });
+					},
+				);
 			} catch (error) {
 				emitSubscriptionSeatFailure(ctx, {
 					type: "subscription_seat.revoke_failed",
@@ -743,7 +768,7 @@ export const listSubscriptionSeats = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const startedAt = Date.now();
+			const startedAt = realClock.now().getTime();
 			const route = "/subscription_items/:id/seats";
 			const { id } = ctx.params;
 			const { status, limit, starting_after, ending_before } = ctx.query;

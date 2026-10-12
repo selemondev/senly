@@ -136,6 +136,15 @@ export interface SubscriptionPauseResumeJobData {
 	subscription_id: string;
 }
 
+export interface TestClockAdvanceJobData {
+	test_clock_id: string;
+}
+
+export type TestClockJobData = {
+	type: "test_clock_advance";
+	data: TestClockAdvanceJobData;
+};
+
 export type SubscriptionJobData =
 	| { type: "renewal"; data: SubscriptionRenewalJobData }
 	| { type: "trial_end"; data: SubscriptionTrialEndJobData }
@@ -241,11 +250,15 @@ export interface InternalQueues {
 	invoice: Queue;
 	subscription: Queue;
 	email?: Queue;
+	/** Present only with `testClocks: true`. */
+	testClock?: Queue;
 }
 
 export interface ConnectionConfig {
 	connection: ConnectionOptions;
 	prefix?: string;
+	/** Also creates the test clock advance queue. */
+	testClocks?: boolean;
 }
 
 export interface QueueRetentionConfig {
@@ -259,6 +272,7 @@ export interface SenlyQueueOptions {
 	invoice?: QueueRetentionConfig;
 	subscription?: QueueRetentionConfig;
 	email?: QueueRetentionConfig;
+	testClock?: QueueRetentionConfig;
 }
 
 export interface WorkerMechanicOpts {

@@ -61,6 +61,7 @@ export const invoiceSchema = defineTable(
 		paidAt: column.timestamptz("paid_at"),
 		voidedAt: column.timestamptz("voided_at"),
 		markedUncollectibleAt: column.timestamptz("marked_uncollectible_at"),
+		testClockId: column.uuid("test_clock_id"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
 	},
@@ -153,5 +154,14 @@ export const invoiceSchema = defineTable(
 			.columns(table.paymentMethodId)
 			.references((schema) => schema.paymentMethodSchema!.id!)
 			.onDelete("set_null"),
+		invoicesTestClockIdxIndex: index("invoices_test_clock_idx").on(
+			table.testClockId,
+		),
+		invoicesTestClockIdTestClocksIdFk0ForeignKey: foreignKey(
+			"invoices_test_clock_id_test_clocks_id_fk_0",
+		)
+			.columns(table.testClockId)
+			.references((schema) => schema.testClockSchema!.id!)
+			.onDelete("restrict"),
 	}),
 );

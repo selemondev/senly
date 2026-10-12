@@ -24,6 +24,7 @@ import {
 	encodeEventListQuery,
 	encodeInvoiceListQuery,
 	encodeMeterListQuery,
+	encodeTestClockListQuery,
 	encodeMeterUsageQuery,
 	encodePaymentIntentListQuery,
 	encodePriceListQuery,
@@ -58,6 +59,10 @@ import {
 	subscriptionDetailSchema,
 	subscriptionListSchema,
 	subscriptionSummarySchema,
+	testClockDeletedSchema,
+	testClockDetailSchema,
+	testClockListSchema,
+	testClockSummarySchema,
 	transactionDetailSchema,
 	transactionListSchema,
 	usageEventListSchema,
@@ -138,6 +143,13 @@ import type {
 	SubscriptionPauseInput,
 	SubscriptionResumeInput,
 	SubscriptionSummary,
+	TestClockAdvanceInput,
+	TestClockCreateInput,
+	TestClockDeleted,
+	TestClockDetail,
+	TestClockList,
+	TestClockListQueryInput,
+	TestClockSummary,
 	TransactionDetail,
 	TransactionList,
 	TransactionListQueryInput,
@@ -389,6 +401,22 @@ export type DomainClient = {
 		input: UsageEventCreateInput,
 		signal?: AbortSignal,
 	): Promise<UsageEventSummary>;
+	listTestClocks(
+		query: TestClockListQueryInput,
+		signal?: AbortSignal,
+	): Promise<TestClockList>;
+	getTestClock(id: string, signal?: AbortSignal): Promise<TestClockDetail>;
+	createTestClock(
+		input: TestClockCreateInput,
+		signal?: AbortSignal,
+	): Promise<TestClockSummary>;
+	/** Answers the clock as `ADVANCING`; the worker moves it on. */
+	advanceTestClock(
+		id: string,
+		input: TestClockAdvanceInput,
+		signal?: AbortSignal,
+	): Promise<TestClockSummary>;
+	deleteTestClock(id: string, signal?: AbortSignal): Promise<TestClockDeleted>;
 };
 
 export const createDomainClient = (
@@ -496,6 +524,8 @@ export const createDomainClient = (
 		`${DOMAIN_LANE_BASE}/checkout-sessions/${encodeURIComponent(id)}`;
 	const meterPath = (id: string): string =>
 		`${DOMAIN_LANE_BASE}/meters/${encodeURIComponent(id)}`;
+	const testClockPath = (id: string): string =>
+		`${DOMAIN_LANE_BASE}/test-clocks/${encodeURIComponent(id)}`;
 
 	return {
 		id: client.id,
@@ -881,5 +911,34 @@ export const createDomainClient = (
 				signal,
 				{ method: "POST", body: input },
 			),
+		listTestClocks: (query, signal) => {
+			const encoded = encodeTestClockListQuery(query);
+			return request(
+				`${DOMAIN_LANE_BASE}/test-clocks${encoded === "" ? "" : `?${encoded}`}`,
+				testClockListSchema,
+				signal,
+			);
+		},
+		getTestClock: (id, signal) =>
+			request(testClockPath(id), testClockDetailSchema, signal),
+		createTestClock: (input, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/test-clocks`,
+				testClockSummarySchema,
+				signal,
+				{
+					method: "POST",
+					body: input,
+				},
+			),
+		advanceTestClock: (id, input, signal) =>
+			request(`${testClockPath(id)}/advance`, testClockSummarySchema, signal, {
+				method: "POST",
+				body: input,
+			}),
+		deleteTestClock: (id, signal) =>
+			request(testClockPath(id), testClockDeletedSchema, signal, {
+				method: "DELETE",
+			}),
 	};
 };

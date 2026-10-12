@@ -44,6 +44,7 @@ export * from "./tables/subscription-items";
 export * from "./tables/subscription-schedules";
 export * from "./tables/subscription-seats";
 export * from "./tables/subscriptions";
+export * from "./tables/test-clocks";
 export * from "./tables/transactions";
 export * from "./tables/usage-events";
 export * from "./tables/usage-records";

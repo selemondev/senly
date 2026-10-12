@@ -1,0 +1,599 @@
+import {
+	ApiError,
+	InvalidTestClockOutcomeError,
+	TEST_CLOCK_OUTCOMES,
+	TestClockAccountNotOnClockError,
+	TestClockAdvanceTooFarError,
+	TestClockAdvancingError,
+	TestClockNotFoundError,
+	TestClocksDisabledError,
+	TestClockTimeBackwardsError,
+	type TestClockOutcomeName,
+} from "@senly/errors";
+import {
+	EventsEnum,
+	PaymentProviders,
+	SubscriptionStatus,
+} from "@senly/shared";
+
+import { commonHeaders } from "@/core/api/constant";
+import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
+import { versionMiddleware } from "@/core/api/middlewares/version";
+import { emitEvent } from "@/core/api/utils/emit-events";
+import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
+import { openapi } from "@/core/api/utils/openapi";
+import {
+	internalErrorResponse,
+	rateLimitResponse,
+	serviceUnavailableResponse,
+} from "@/core/api/utils/openapi-responses";
+import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
+import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { fixedClock, runWithClock } from "@/core/context/clock";
+import { getAdapterOperations } from "@/core/db/hooks";
+import { addPrefix } from "@/core/db/utils";
+import {
+	deliverToSenly,
+	simulatePaybill,
+} from "@/core/providers/daraja/simulator";
+import { enqueueTestClockAdvance } from "@/core/queue/queues/jobs";
+import type {
+	EventResponse,
+	TestClockAdvance,
+	TestClockCreate,
+	TestClockList,
+	TestClockOutcomes,
+	TestClockPaybill,
+} from "@/core/schemas";
+import {
+	testClockAdvanceSchema,
+	testClockCreateSchema,
+	testClockListSchema,
+	testClockOutcomesSchema,
+	testClockPaybillSchema,
+	testClockRetrieveSchema,
+} from "@/core/schemas";
+import { latestAllowedAdvance } from "@/core/test-clocks";
+import type { PaymentContext, TestClockResponse } from "@/core/types/context";
+import type { RateLimiters } from "@/core/types/redis";
+
+import { createPaymentEndpoint } from "../..";
+
+type RouteContext = PaymentContext & { requestId?: string };
+
+const use = (rateLimiter: RateLimiters, limiter: keyof RateLimiters) => [
+	versionMiddleware,
+	requestIdMiddleware,
+	rateLimiter[limiter],
+];
+const responses = (description: string, status = "200") => ({
+	[status]: { description, headers: { ...commonHeaders } },
+	"404": {
+		description: "Test clocks are turned off, or the clock does not exist",
+		headers: { ...commonHeaders },
+	},
+	"429": rateLimitResponse,
+	"500": internalErrorResponse,
+	"503": serviceUnavailableResponse,
+});
+
+const assertEnabled = (context: PaymentContext) => {
+	if (!context.options.testClocks) throw new TestClocksDisabledError();
+};
+
+const requireClock = async (
+	context: PaymentContext,
+	id: string,
+): Promise<TestClockResponse> => {
+	const clock = await context.internalAdapter.findTestClockById(id);
+	if (!clock) throw new TestClockNotFoundError(id);
+	return clock;
+};
+
+const emitTestClockRuntimeEvent = (
+	context: RouteContext,
+	action: string,
+	resource: unknown,
+	event: Pick<EventResponse, "id" | "type"> | null,
+) =>
+	emitEvent(context, {
+		type: `test_clock.${action}`,
+		data: buildEventData({
+			domain: "test_clock",
+			action,
+			resource,
+			apiEvent: getApiEventMeta(event),
+		}),
+	});
+
+// Approximate days only rank intervals; the limit itself uses calendar math in `latestAllowedAdvance`.
+const INTERVALS = {
+	DAY: { name: "day", days: 1 },
+	WEEK: { name: "week", days: 7 },
+	MONTH: { name: "month", days: 30 },
+	YEAR: { name: "year", days: 365 },
+} as const;
+
+const BILLING_SUBSCRIPTION_STATUSES = [
+	SubscriptionStatus.TRIALING,
+	SubscriptionStatus.ACTIVE,
+	SubscriptionStatus.PAST_DUE,
+	SubscriptionStatus.PAUSED,
+];
+
+const findShortestInterval = async (
+	context: PaymentContext,
+	testClockId: string,
+): Promise<{
+	interval: "day" | "week" | "month" | "year";
+	count: number;
+} | null> => {
+	const { findMany } = getAdapterOperations(context.adapter);
+	const subscriptions = await findMany(
+		"subscriptions",
+		[
+			{ field: "test_clock_id", value: testClockId },
+			{
+				field: "status",
+				value: BILLING_SUBSCRIPTION_STATUSES,
+				operator: "in",
+			},
+		],
+		{ limit: 10_000 },
+	);
+	if (subscriptions.length === 0) return null;
+	const items = await findMany(
+		"subscription_items",
+		[
+			{
+				field: "subscription_id",
+				value: subscriptions.map((subscription) => subscription.id),
+				operator: "in",
+			},
+		],
+		{ limit: 10_000 },
+	);
+	if (items.length === 0) return null;
+	const prices = await findMany(
+		"prices",
+		[
+			{
+				field: "id",
+				value: [...new Set(items.map((item) => item.price_id))],
+				operator: "in",
+			},
+		],
+		{ limit: 10_000 },
+	);
+
+	type Interval = { interval: keyof typeof INTERVALS; count: number };
+	let shortest: Interval | null = null;
+	for (const price of prices) {
+		if (!price.billing_interval) continue;
+		const candidate: Interval = {
+			interval: price.billing_interval,
+			count: price.billing_interval_count ?? 1,
+		};
+		if (
+			!shortest ||
+			INTERVALS[candidate.interval].days * candidate.count <
+				INTERVALS[shortest.interval].days * shortest.count
+		) {
+			shortest = candidate;
+		}
+	}
+	return shortest
+		? { interval: INTERVALS[shortest.interval].name, count: shortest.count }
+		: null;
+};
+
+const isOutcomeName = (value: string): value is TestClockOutcomeName =>
+	TEST_CLOCK_OUTCOMES.some((outcome) => outcome === value);
+
+export const createTestClock = (r: RateLimiters) =>
+	createPaymentEndpoint(
+		"/test_clocks",
+		{
+			method: "POST",
+			operationId: "createTestClock",
+			use: use(r, "create"),
+			body: testClockCreateSchema,
+			metadata: {
+				$Infer: { body: {} as TestClockCreate },
+				openapi: openapi({
+					summary: "Create a test clock",
+					tags: ["Test Clocks"],
+					description:
+						"Create a test clock frozen at `frozen_time`. Customers created with its id live on its time.",
+					responses: responses("Test clock created", "201"),
+				}),
+			},
+		},
+		async (ctx) => {
+			assertEnabled(ctx.context);
+			const { result, event } = await atomicStateChange(
+				ctx.context.adapter,
+				ctx.context.internalAdapter,
+				{
+					execute: () =>
+						ctx.context.internalAdapter.createTestClock({
+							name: ctx.body.name,
+							frozen_time: new Date(ctx.body.frozen_time * 1000),
+						}),
+					event: (clock) => ({
+						type: EventsEnum.TEST_CLOCK_CREATED,
+						data: clock,
+						object_type: "test_clock",
+						object_id: clock.id,
+						api_version: ctx.context.version,
+						request_id: ctx.context.requestId,
+						idempotency_key: generateEventIdempotencyKey(
+							EventsEnum.TEST_CLOCK_CREATED,
+							clock.id,
+						),
+					}),
+				},
+			);
+			await runPostCommitEffects(ctx, {
+				event,
+				scope: "test_clock.create",
+				task: async () => {
+					emitTestClockRuntimeEvent(ctx.context, "created", result, event);
+				},
+			});
+			return ctx.json(result, { status: 201 });
+		},
+	);
+
+export const listTestClocks = (r: RateLimiters) =>
+	createPaymentEndpoint(
+		"/test_clocks",
+		{
+			method: "GET",
+			operationId: "listTestClocks",
+			use: use(r, "read"),
+			query: testClockListSchema,
+			metadata: {
+				$Infer: { query: {} as TestClockList },
+				openapi: openapi({
+					summary: "List test clocks",
+					tags: ["Test Clocks"],
+					description: "List test clocks, newest first.",
+					responses: responses("Test clocks listed"),
+				}),
+			},
+		},
+		async (ctx) => {
+			assertEnabled(ctx.context);
+			const { data, has_more } =
+				await ctx.context.internalAdapter.listTestClocks({
+					limit: ctx.query.limit ?? 10,
+					starting_after: ctx.query.starting_after,
+				});
+			return ctx.json({
+				object: "list" as const,
+				data,
+				has_more,
+				url: "/test_clocks",
+			});
+		},
+	);
+
+export const retrieveTestClock = (r: RateLimiters) =>
+	createPaymentEndpoint(
+		"/test_clocks/:id",
+		{
+			method: "GET",
+			operationId: "retrieveTestClock",
+			use: use(r, "read"),
+			params: testClockRetrieveSchema,
+			metadata: {
+				openapi: openapi({
+					summary: "Retrieve a test clock",
+					tags: ["Test Clocks"],
+					description: "Retrieve a test clock with its time and status.",
+					responses: responses("Test clock retrieved"),
+				}),
+			},
+		},
+		async (ctx) => {
+			assertEnabled(ctx.context);
+			return ctx.json(await requireClock(ctx.context, ctx.params.id));
+		},
+	);
+
+export const deleteTestClock = (r: RateLimiters) =>
+	createPaymentEndpoint(
+		"/test_clocks/:id",
+		{
+			method: "DELETE",
+			operationId: "deleteTestClock",
+			use: use(r, "delete"),
+			params: testClockRetrieveSchema,
+			metadata: {
+				openapi: openapi({
+					summary: "Delete a test clock",
+					tags: ["Test Clocks"],
+					description:
+						"Delete a test clock and its customers. A clock can't be deleted while it is advancing (409 TEST_CLOCK_ADVANCING).",
+					responses: responses("Test clock deleted"),
+				}),
+			},
+		},
+		async (ctx) => {
+			assertEnabled(ctx.context);
+			const clock = await requireClock(ctx.context, ctx.params.id);
+			if (clock.status === "ADVANCING") {
+				throw new TestClockAdvancingError({
+					testClockId: clock.id,
+					// SAFETY: the table's check constraint requires advance_target while ADVANCING.
+					advanceTarget: clock.advance_target as number,
+				});
+			}
+			const deleted = {
+				id: clock.id,
+				object: "test_clock" as const,
+				deleted: true as const,
+			};
+			const { event } = await atomicStateChange(
+				ctx.context.adapter,
+				ctx.context.internalAdapter,
+				{
+					execute: async () => {
+						if (
+							!(await ctx.context.internalAdapter.softDeleteTestClock(clock.id))
+						) {
+							throw new TestClockNotFoundError(clock.id);
+						}
+						return deleted;
+					},
+					event: () => ({
+						type: EventsEnum.TEST_CLOCK_DELETED,
+						data: deleted,
+						object_type: "test_clock",
+						object_id: clock.id,
+						api_version: ctx.context.version,
+						request_id: ctx.context.requestId,
+						idempotency_key: generateEventIdempotencyKey(
+							EventsEnum.TEST_CLOCK_DELETED,
+							clock.id,
+						),
+					}),
+				},
+			);
+			await runPostCommitEffects(ctx, {
+				event,
+				scope: "test_clock.delete",
+				task: async () => {
+					emitTestClockRuntimeEvent(ctx.context, "deleted", deleted, event);
+				},
+			});
+			return ctx.json(deleted);
+		},
+	);
+
+export const advanceTestClock = (r: RateLimiters) =>
+	createPaymentEndpoint(
+		"/test_clocks/:id/advance",
+		{
+			method: "POST",
+			operationId: "advanceTestClock",
+			use: use(r, "update"),
+			params: testClockRetrieveSchema,
+			body: testClockAdvanceSchema,
+			metadata: {
+				$Infer: { body: {} as TestClockAdvance },
+				openapi: openapi({
+					summary: "Advance a test clock",
+					tags: ["Test Clocks"],
+					description:
+						"Start moving the clock to `to` (unix seconds). Returns the clock as ADVANCING; `test_clock.ready` fires when the worker finishes. One advance covers at most two billing periods of the shortest subscription on the clock, or two years without subscriptions.",
+					responses: responses("Test clock advancing"),
+				}),
+			},
+		},
+		async (ctx) => {
+			assertEnabled(ctx.context);
+			const { internalAdapter } = ctx.context;
+			const clock = await requireClock(ctx.context, ctx.params.id);
+			const { to } = ctx.body;
+			if (clock.status === "ADVANCING") {
+				throw new TestClockAdvancingError({
+					testClockId: clock.id,
+					// SAFETY: the table's check constraint requires advance_target while ADVANCING.
+					advanceTarget: clock.advance_target as number,
+				});
+			}
+			if (to <= clock.frozen_time) {
+				throw new TestClockTimeBackwardsError({
+					testClockId: clock.id,
+					frozenTime: clock.frozen_time,
+					requestedTo: to,
+				});
+			}
+			const allowed = latestAllowedAdvance({
+				frozenTime: new Date(clock.frozen_time * 1000),
+				shortestInterval: await findShortestInterval(ctx.context, clock.id),
+			});
+			const latestAllowedTo = Math.floor(allowed.at.getTime() / 1000);
+			if (to > latestAllowedTo) {
+				throw new TestClockAdvanceTooFarError({
+					testClockId: clock.id,
+					requestedTo: to,
+					latestAllowedTo,
+					limit: allowed.limit,
+				});
+			}
+
+			const queues = ctx.context.internalQueues;
+			if (!queues) {
+				throw new ApiError(
+					"Test clock advances run on the worker queues, which are not configured.",
+					"SERVICE_UNAVAILABLE",
+					503,
+				);
+			}
+
+			const { result, event } = await atomicStateChange(
+				ctx.context.adapter,
+				internalAdapter,
+				{
+					execute: async () => {
+						const advancing = await internalAdapter.transitionTestClock(
+							clock.id,
+							["READY", "FAILED"],
+							{ status: "ADVANCING", advance_target: new Date(to * 1000) },
+						);
+						if (!advancing) {
+							const current = await internalAdapter.findTestClockById(clock.id);
+							throw new TestClockAdvancingError({
+								testClockId: clock.id,
+								advanceTarget: current?.advance_target ?? to,
+							});
+						}
+						return advancing;
+					},
+					event: (advancing) => ({
+						type: EventsEnum.TEST_CLOCK_ADVANCING,
+						data: advancing,
+						object_type: "test_clock",
+						object_id: advancing.id,
+						api_version: ctx.context.version,
+						request_id: ctx.context.requestId,
+						idempotency_key: generateEventIdempotencyKey(
+							EventsEnum.TEST_CLOCK_ADVANCING,
+							advancing.id,
+						),
+					}),
+				},
+			);
+
+			// The job must see ADVANCING, so it is enqueued after the commit; a failed enqueue
+			// puts the clock back so it isn't stuck advancing with no job.
+			try {
+				await enqueueTestClockAdvance(queues, { test_clock_id: clock.id });
+			} catch (cause) {
+				await internalAdapter.transitionTestClock(clock.id, ["ADVANCING"], {
+					status: clock.status,
+					advance_target: null,
+					failure: clock.failure,
+				});
+				throw cause;
+			}
+
+			await runPostCommitEffects(ctx, {
+				event,
+				scope: "test_clock.advance",
+				task: async () => {
+					emitTestClockRuntimeEvent(ctx.context, "advancing", result, event);
+				},
+			});
+			return ctx.json(result);
+		},
+	);
+
+export const queueTestClockOutcomes = (r: RateLimiters) =>
+	createPaymentEndpoint(
+		"/test_clocks/:id/outcomes",
+		{
+			method: "POST",
+			operationId: "queueTestClockOutcomes",
+			use: use(r, "update"),
+			params: testClockRetrieveSchema,
+			body: testClockOutcomesSchema,
+			metadata: {
+				$Infer: { body: {} as TestClockOutcomes },
+				openapi: openapi({
+					summary: "Queue payment outcomes",
+					tags: ["Test Clocks"],
+					description:
+						"Queue simulated outcomes for the next payments or refunds on the clock, in order. They override the customer's test phone number.",
+					responses: responses("Outcomes queued"),
+				}),
+			},
+		},
+		async (ctx) => {
+			assertEnabled(ctx.context);
+			const outcomes = ctx.body.outcomes.map(({ kind, outcome }) => {
+				if (!isOutcomeName(outcome)) {
+					throw new InvalidTestClockOutcomeError({
+						outcome,
+						allowed: TEST_CLOCK_OUTCOMES,
+					});
+				}
+				return { kind, outcome };
+			});
+			const clock = await requireClock(ctx.context, ctx.params.id);
+			return ctx.json(
+				await ctx.context.internalAdapter.pushTestClockOutcomes(
+					clock.id,
+					outcomes,
+				),
+			);
+		},
+	);
+
+export const simulateTestClockPaybill = (r: RateLimiters) =>
+	createPaymentEndpoint(
+		"/test_clocks/:id/paybill",
+		{
+			method: "POST",
+			operationId: "simulateTestClockPaybill",
+			use: use(r, "create"),
+			params: testClockRetrieveSchema,
+			body: testClockPaybillSchema,
+			metadata: {
+				$Infer: { body: {} as TestClockPaybill },
+				openapi: openapi({
+					summary: "Simulate a paybill payment",
+					tags: ["Test Clocks"],
+					description:
+						"Send an M-PESA paybill payment through the C2B validation and confirmation routes, at the clock's time. `amount` is in minor units.",
+					responses: responses("Paybill payment simulated"),
+				}),
+			},
+		},
+		async (ctx) => {
+			assertEnabled(ctx.context);
+			const { internalAdapter } = ctx.context;
+			const clock = await requireClock(ctx.context, ctx.params.id);
+			const { account, amount, phone } = ctx.body;
+
+			const invoice = await internalAdapter.findInvoiceByNumber(account);
+			if (invoice && invoice.test_clock_id !== clock.id) {
+				throw new TestClockAccountNotOnClockError({
+					testClockId: clock.id,
+					account,
+					customerId: invoice.customer_id,
+				});
+			}
+
+			const payment = await runWithClock(
+				fixedClock(clock.id, new Date(clock.frozen_time * 1000)),
+				() =>
+					simulatePaybill({
+						deliver: deliverToSenly(ctx.context),
+						baseURL: ctx.context.baseURL,
+						account,
+						amount,
+						phone: phone.replace(/^\+/, ""),
+					}),
+			);
+			const receipt = payment.accepted
+				? await internalAdapter.findPaymentReceiptByProviderTransactionId(
+						PaymentProviders.DARAJA,
+						payment.trans_id,
+					)
+				: null;
+			const invoiceId = receipt?.matched_invoice_id ?? null;
+			return ctx.json({
+				trans_id: payment.trans_id,
+				accepted: payment.accepted,
+				result_code: payment.result_code,
+				matched: invoiceId !== null,
+				invoice_id:
+					invoiceId === null ? null : addPrefix("invoices", invoiceId),
+			});
+		},
+	);

@@ -327,7 +327,7 @@ describe("buildOpenApiDocument", () => {
 	});
 
 	test("never documents a default it computed from the clock", () => {
-		// The timestamp default is new Date(), which zod evaluates while converting, so emitting it would make builds differ.
+		// A default zod computes from the clock while converting would make builds differ.
 		const usageEvent = document.components.schemas.UsageEventCreate;
 
 		expect(usageEvent).toHaveProperty("properties.timestamp", {});
@@ -414,6 +414,49 @@ describe("buildOpenApiDocument", () => {
 
 		expect(dangling).toEqual([]);
 		expect(() => assertNoDanglingRefs(document)).not.toThrow();
+	});
+
+	test("documents a nullable test_clock_id on every resource that returns it", () => {
+		const at = (node: unknown, ...keys: string[]): unknown =>
+			keys.reduce<unknown>(
+				(current, key) =>
+					typeof current === "object" && current !== null
+						? (current as Record<string, unknown>)[key]
+						: undefined,
+				node,
+			);
+
+		const undocumented = [
+			"/customers/{id}",
+			"/subscriptions/{id}",
+			"/invoices/{id}",
+			"/payment_intents/{id}",
+			"/refunds/{id}",
+			"/checkout/sessions/{id}",
+		].filter((template) => {
+			const response = at(
+				pathItem(document, template).get,
+				"responses",
+				"200",
+				"content",
+				"application/json",
+				"schema",
+			);
+			const ref = at(response, "$ref");
+			const schema =
+				typeof ref === "string"
+					? document.components.schemas[
+							ref.slice("#/components/schemas/".length)
+						]
+					: response;
+			const property = at(schema, "properties", "test_clock_id");
+			const nullable =
+				at(property, "nullable") === true ||
+				JSON.stringify(at(property, "anyOf") ?? []).includes('"type":"null"');
+			return !nullable;
+		});
+
+		expect(undocumented).toEqual([]);
 	});
 
 	test("reports a component with no registered schema instead of throwing", () => {

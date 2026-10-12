@@ -26,6 +26,7 @@ import {
 } from "../enums";
 import { customerSchema } from "./customers";
 import { paymentIntentSchema } from "./invoices__payment-intents";
+import { testClockSchema } from "./test-clocks";
 import { transactionSchema } from "./transactions";
 
 export const refundSchema: any = pgTable(
@@ -66,6 +67,7 @@ export const refundSchema: any = pgTable(
 			withTimezone: true,
 			mode: "date",
 		}),
+		testClockId: uuid("test_clock_id"),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,
@@ -94,6 +96,11 @@ export const refundSchema: any = pgTable(
 			columns: [table.customerId],
 			foreignColumns: [customerSchema.id],
 			name: "refunds_customer_id_customers_id_fk_2",
+		}).onDelete("restrict"),
+		foreignKey({
+			columns: [table.testClockId],
+			foreignColumns: [testClockSchema.id],
+			name: "refunds_test_clock_id_test_clocks_id_fk_0",
 		}).onDelete("restrict"),
 		index("refunds_payment_intent_idx").on(table.paymentIntentId),
 		index("refunds_customer_idx").on(table.customerId, table.createdAt),
@@ -126,5 +133,6 @@ export const refundSchema: any = pgTable(
 				'(("status" = \'CANCELED\') != true) OR (("canceled_at" IS NOT NULL))',
 			),
 		),
+		index("refunds_test_clock_idx").on(table.testClockId),
 	],
 );

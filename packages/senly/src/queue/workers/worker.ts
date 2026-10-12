@@ -1,4 +1,8 @@
-import { ApiError, createProviderError } from "@senly/errors";
+import {
+	ApiError,
+	createProviderError,
+	TestClocksDisabledError,
+} from "@senly/errors";
 import { transitionPaymentIntent } from "@senly/machines/payment_intent/payment_intent.transition.machine";
 import { transitionRefund } from "@senly/machines/refund/refund.transition.machine";
 import type { PaymentProvider } from "@senly/shared";
@@ -39,6 +43,7 @@ import {
 } from "@/core/benefits/grant-service";
 import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { queueAfterTransactionHook, runWithTransaction } from "@/core/context";
+import { now, realClock, runWithClock } from "@/core/context/clock";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
@@ -73,6 +78,7 @@ import {
 	shillingsToMinorUnits,
 } from "@/core/payments/money-scale";
 import type { NormalizedTransactionState } from "@/core/payments/provider-registry";
+import { createDarajaProvider } from "@/core/payments/providers/daraja-provider";
 import { ProviderCapability, paymentRegistry } from "@/core/payments/registry";
 import { sweepIntent } from "@/core/payments/status-sweeper";
 import {
@@ -100,6 +106,9 @@ import { withDuplicateWorkGuard } from "@/core/redis";
 import type {
 	BenefitGrantResponse,
 	BenefitResponse,
+	InvoiceResponse,
+	PaymentIntentResponse,
+	RefundResponse,
 	SubscriptionResponse,
 } from "@/core/schemas";
 import {
@@ -116,7 +125,12 @@ import {
 	resumeSubscriptionInTransaction,
 	startRestartedPeriod,
 } from "@/core/subscriptions/resume";
-import type { InternalAdapter, PaymentContext } from "@/core/types/context";
+import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
+import type {
+	InternalAdapter,
+	PaymentContext,
+	TestClockRef,
+} from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type {
 	InternalQueues,
@@ -234,7 +248,7 @@ const recordPaymentIntentQueryIssue = async (
 		last_error: {
 			code,
 			message,
-			timestamp: new Date().toISOString(),
+			timestamp: realClock.now().toISOString(),
 		},
 	});
 };
@@ -257,7 +271,7 @@ const recoverWorkerPaymentIntentInitiationFailure = async (
 			last_error: {
 				code: "PAYMENT_INITIATION_FAILED",
 				message,
-				timestamp: new Date().toISOString(),
+				timestamp: realClock.now().toISOString(),
 			},
 		},
 	);
@@ -394,12 +408,45 @@ const isCollectionSuspended = async (
 	return subscription?.status === SubscriptionStatus.PAUSED;
 };
 
+const runOnRowClock = async <T>(
+	internalAdapter: InternalAdapter,
+	testClockId: string | null,
+	fn: () => Promise<T>,
+): Promise<T> =>
+	runWithClock(await resolveRowClock(internalAdapter, testClockId), fn);
+
+// Retrying cannot turn test clocks on in this process, so the job fails for good; the payment
+// worker's failed listener then fails the row, keeping the refusal's code.
+const resolveRowDarajaClient = (
+	darajaClientFor: (testClockId: string | null) => DarajaClient,
+	testClockId: string | null,
+): DarajaClient => {
+	try {
+		return darajaClientFor(testClockId);
+	} catch (error) {
+		if (!(error instanceof TestClocksDisabledError)) throw error;
+		throw Object.assign(new UnrecoverableError(error.message), {
+			errorCode: error.errorCode,
+		});
+	}
+};
+
+// Simulated calls skip the shared breaker: clocked failures must not open it for real
+// customers, and a real Daraja outage must not fail a clock advance.
+const fireDaraja = <T>(
+	breakers: ProviderCircuitBreakers,
+	testClockId: string | null,
+	call: () => Promise<T>,
+): Promise<T> =>
+	// SAFETY: the breaker's action returns `call()` unchanged, so `fire` resolves to its T.
+	testClockId ? call() : (breakers.darajaFn.fire(call) as Promise<T>);
+
 export const handlePaymentInitiation = async (
 	data: PaymentInitiationJobData,
 	internalAdapter: InternalAdapter,
 	queues: InternalQueues,
 	breakers: ProviderCircuitBreakers,
-	darajaClient: DarajaClient,
+	darajaClientFor: (testClockId: string | null) => DarajaClient,
 ) => {
 	const paymentIntent = await internalAdapter.findPaymentIntentById(
 		data.payment_intent_id,
@@ -407,7 +454,30 @@ export const handlePaymentInitiation = async (
 	if (!paymentIntent) {
 		throw new Error(`Payment intent ${data.payment_intent_id} not found`);
 	}
+	const darajaClient = resolveRowDarajaClient(
+		darajaClientFor,
+		paymentIntent.test_clock_id,
+	);
+	return runOnRowClock(internalAdapter, paymentIntent.test_clock_id, () =>
+		pushStk(
+			data,
+			internalAdapter,
+			queues,
+			breakers,
+			darajaClient,
+			paymentIntent,
+		),
+	);
+};
 
+const pushStk = async (
+	data: PaymentInitiationJobData,
+	internalAdapter: InternalAdapter,
+	queues: InternalQueues,
+	breakers: ProviderCircuitBreakers,
+	darajaClient: DarajaClient,
+	paymentIntent: PaymentIntentResponse,
+) => {
 	if (["SUCCEEDED", "CANCELED", "FAILED"].includes(paymentIntent.status)) {
 		return;
 	}
@@ -419,7 +489,7 @@ export const handlePaymentInitiation = async (
 		: undefined;
 
 	try {
-		const result = await breakers.darajaFn.fire(() =>
+		const result = await fireDaraja(breakers, paymentIntent.test_clock_id, () =>
 			darajaClient.stkPush({
 				phone_number: data.phone_number,
 				amount: data.amount,
@@ -464,7 +534,7 @@ export const handlePaymentInitiation = async (
 				last_error: {
 					code: PROVIDER_OUTCOME_UNKNOWN_CODE,
 					message: outcomeUnknownMessage(err),
-					timestamp: new Date().toISOString(),
+					timestamp: realClock.now().toISOString(),
 				},
 				provider_metadata: {
 					...(paymentIntent.provider_metadata as Record<string, unknown>),
@@ -484,7 +554,7 @@ export const handlePaymentInitiation = async (
 			last_error: {
 				code: errorInfo.error.code,
 				message: errorInfo.error.message,
-				timestamp: new Date().toISOString(),
+				timestamp: realClock.now().toISOString(),
 			},
 		});
 
@@ -565,7 +635,26 @@ export const handlePaymentCallbackDurable = async (
 	if (!paymentIntent) {
 		throw new Error(`Payment intent ${data.payment_intent_id} not found`);
 	}
+	return runOnRowClock(internalAdapter, paymentIntent.test_clock_id, () =>
+		settlePaymentCallback(
+			data,
+			context,
+			internalAdapter,
+			adapter,
+			apiVersion,
+			paymentIntent,
+		),
+	);
+};
 
+const settlePaymentCallback = async (
+	data: PaymentCallbackJobData,
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	apiVersion: ApiVersion,
+	paymentIntent: PaymentIntentResponse,
+) => {
 	const success = data.result_code === 0;
 
 	// M-Pesa callbacks are not signed, so a success with a missing or wrong amount is left for the status sweep.
@@ -622,7 +711,7 @@ export const handlePaymentCallbackDurable = async (
 										checkout_request_id: data.provider_transaction_id,
 										provider_receipt_number: data.provider_receipt_number,
 									},
-									completed_at: new Date(),
+									completed_at: now(),
 								},
 							);
 
@@ -632,7 +721,7 @@ export const handlePaymentCallbackDurable = async (
 								providerEvent.id,
 								{
 									status: "ignored",
-									processed_at: new Date(),
+									processed_at: realClock.now(),
 								},
 							);
 						} else {
@@ -682,7 +771,7 @@ export const handlePaymentCallbackDurable = async (
 							result.providerEvent.id,
 							{
 								status: "processed",
-								processed_at: new Date(),
+								processed_at: realClock.now(),
 							},
 						);
 
@@ -1168,7 +1257,7 @@ export const handlePaymentCallbackDurable = async (
 									last_error: {
 										code: errorInfo.error.code as string,
 										message: errorInfo.error.message,
-										timestamp: new Date().toISOString(),
+										timestamp: realClock.now().toISOString(),
 									},
 								},
 							);
@@ -1179,7 +1268,7 @@ export const handlePaymentCallbackDurable = async (
 								providerEvent.id,
 								{
 									status: "ignored",
-									processed_at: new Date(),
+									processed_at: realClock.now(),
 								},
 							);
 						} else {
@@ -1228,7 +1317,7 @@ export const handlePaymentCallbackDurable = async (
 							result.providerEvent.id,
 							{
 								status: "processed",
-								processed_at: new Date(),
+								processed_at: realClock.now(),
 							},
 						);
 
@@ -1349,13 +1438,36 @@ const handlePaymentStatusCheckDurable = async (
 	internalAdapter: InternalAdapter,
 	queues: InternalQueues,
 	breakers: ProviderCircuitBreakers,
-	darajaClient: DarajaClient,
+	darajaClientFor: (testClockId: string | null) => DarajaClient,
 ) => {
 	const paymentIntent = await internalAdapter.findPaymentIntentById(
 		data.payment_intent_id,
 	);
 	if (!paymentIntent) return;
+	const darajaClient = resolveRowDarajaClient(
+		darajaClientFor,
+		paymentIntent.test_clock_id,
+	);
+	return runOnRowClock(internalAdapter, paymentIntent.test_clock_id, () =>
+		checkPaymentStatus(
+			data,
+			internalAdapter,
+			queues,
+			breakers,
+			darajaClient,
+			paymentIntent,
+		),
+	);
+};
 
+const checkPaymentStatus = async (
+	data: PaymentStatusCheckJobData,
+	internalAdapter: InternalAdapter,
+	queues: InternalQueues,
+	breakers: ProviderCircuitBreakers,
+	darajaClient: DarajaClient,
+	paymentIntent: PaymentIntentResponse,
+) => {
 	if (["SUCCEEDED", "CANCELED", "FAILED"].includes(paymentIntent.status)) {
 		return;
 	}
@@ -1370,7 +1482,7 @@ const handlePaymentStatusCheckDurable = async (
 	};
 
 	try {
-		const result = await breakers.darajaFn.fire(() =>
+		const result = await fireDaraja(breakers, paymentIntent.test_clock_id, () =>
 			darajaClient.stkQuery({
 				checkout_request_id: data.provider_transaction_id,
 			}),
@@ -1451,7 +1563,7 @@ export const handlePaymentStatusCheck = async (
 	internalAdapter: InternalAdapter,
 	queues: InternalQueues,
 	breakers: ProviderCircuitBreakers,
-	darajaClient: DarajaClient,
+	darajaClientFor: (testClockId: string | null) => DarajaClient,
 ) =>
 	withDuplicateWorkGuard(
 		{
@@ -1486,7 +1598,7 @@ export const handlePaymentStatusCheck = async (
 				internalAdapter,
 				queues,
 				breakers,
-				darajaClient,
+				darajaClientFor,
 			),
 	);
 
@@ -1635,7 +1747,7 @@ export const markRefundInitiationFailed = async (
 				[RefundStatus.PROCESSING],
 				{
 					status: RefundStatus.FAILED,
-					failed_at: new Date(),
+					failed_at: now(),
 					failure_reason: failureReason,
 					provider_metadata: {
 						...(refund.provider_metadata as Record<string, unknown>),
@@ -1727,12 +1839,36 @@ export const handleRefundInitiation = async (
 	adapter: DBAdapter,
 	apiVersion: ApiVersion,
 	breakers: ProviderCircuitBreakers,
+	darajaClientFor: (testClockId: string | null) => DarajaClient,
 ) => {
 	const refund = await internalAdapter.findRefundById(data.refund_id);
 	if (!refund) {
 		throw new Error(`Refund ${data.refund_id} not found`);
 	}
+	return runOnRowClock(internalAdapter, refund.test_clock_id, () =>
+		reverseRefund(
+			data,
+			context,
+			internalAdapter,
+			adapter,
+			apiVersion,
+			breakers,
+			darajaClientFor,
+			refund,
+		),
+	);
+};
 
+const reverseRefund = async (
+	data: RefundInitiationJobData,
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	apiVersion: ApiVersion,
+	breakers: ProviderCircuitBreakers,
+	darajaClientFor: (testClockId: string | null) => DarajaClient,
+	refund: RefundResponse & TestClockRef,
+) => {
 	if (refund.status !== RefundStatus.PROCESSING) {
 		return;
 	}
@@ -1825,13 +1961,20 @@ export const handleRefundInitiation = async (
 		return;
 	}
 
+	// The registry holds the real-time Daraja provider; a clocked refund must reach the simulator.
+	const clockedClient =
+		refund.test_clock_id && refund.provider === PaymentProviders.DARAJA
+			? resolveRowDarajaClient(darajaClientFor, refund.test_clock_id)
+			: null;
 	try {
-		const provider = paymentRegistry.assertSupports(
-			refund.provider,
-			ProviderCapability.REVERSE,
-		);
+		const provider = clockedClient
+			? createDarajaProvider(clockedClient)
+			: paymentRegistry.assertSupports(
+					refund.provider,
+					ProviderCapability.REVERSE,
+				);
 
-		const ack = (await breakers.darajaFn.fire(() =>
+		const ack = (await fireDaraja(breakers, refund.test_clock_id, () =>
 			provider.reverse!({
 				providerTransactionId,
 				amount: shillingsToMinorUnits(reversalShillings),
@@ -1902,7 +2045,26 @@ const handleRefundResultDurable = async (
 	if (!refund) {
 		throw new Error(`Refund ${data.refund_id} not found`);
 	}
+	return runOnRowClock(internalAdapter, refund.test_clock_id, () =>
+		applyRefundResult(
+			data,
+			context,
+			internalAdapter,
+			adapter,
+			apiVersion,
+			refund,
+		),
+	);
+};
 
+const applyRefundResult = async (
+	data: RefundResultJobData,
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	apiVersion: ApiVersion,
+	refund: RefundResponse,
+) => {
 	const success = data.result_code === 0;
 	const nextStatus = success ? RefundStatus.SUCCEEDED : RefundStatus.FAILED;
 	const failureReason = success
@@ -1940,12 +2102,12 @@ const handleRefundResultDurable = async (
 								status: nextStatus,
 								...(success
 									? {
-											succeeded_at: new Date(),
+											succeeded_at: now(),
 											...(data.provider_transaction_id
 												? { provider_reference: data.provider_transaction_id }
 												: {}),
 										}
-									: { failed_at: new Date(), failure_reason: failureReason }),
+									: { failed_at: now(), failure_reason: failureReason }),
 								provider_metadata: {
 									...(refund.provider_metadata as Record<string, unknown>),
 									reversal_result: data.raw_callback,
@@ -1959,7 +2121,7 @@ const handleRefundResultDurable = async (
 					if (!transitioned) {
 						await internalAdapter.updateProviderEventRecord(providerEvent.id, {
 							status: "ignored",
-							processed_at: new Date(),
+							processed_at: realClock.now(),
 						});
 					} else if (success) {
 						const refundTax = await resolveRefundTaxPortion(
@@ -2016,7 +2178,7 @@ const handleRefundResultDurable = async (
 					if (!result.refund) return;
 					await internalAdapter.updateProviderEventRecord(
 						result.providerEvent.id,
-						{ status: "processed", processed_at: new Date() },
+						{ status: "processed", processed_at: realClock.now() },
 					);
 				},
 			});
@@ -2117,6 +2279,29 @@ export const handleInvoiceFinalize = async (
 	if (!invoice) {
 		throw new Error(`Invoice ${data.invoice_id} not found`);
 	}
+	return runOnRowClock(internalAdapter, invoice.test_clock_id, () =>
+		finalizeDraftInvoice(
+			context,
+			job,
+			internalAdapter,
+			queues,
+			adapter,
+			apiVersion,
+			invoice,
+		),
+	);
+};
+
+const finalizeDraftInvoice = async (
+	context: PaymentContext,
+	job: Job<InvoiceJobData>,
+	internalAdapter: InternalAdapter,
+	queues: InternalQueues,
+	adapter: DBAdapter,
+	apiVersion: ApiVersion,
+	invoice: InvoiceResponse,
+) => {
+	const { data } = job.data as Extract<InvoiceJobData, { type: "finalize" }>;
 
 	if (invoice.status !== "DRAFT") return;
 	if (await isCollectionSuspended(internalAdapter, invoice.subscription_id)) {
@@ -2244,6 +2429,20 @@ export const handleInvoiceAutoCharge = async (
 	if (!invoice) {
 		throw new Error(`Invoice ${data.invoice_id} not found`);
 	}
+	return runOnRowClock(internalAdapter, invoice.test_clock_id, () =>
+		autoChargeInvoice(context, job, internalAdapter, queues, adapter, invoice),
+	);
+};
+
+const autoChargeInvoice = async (
+	context: PaymentContext,
+	job: Job<InvoiceJobData>,
+	internalAdapter: InternalAdapter,
+	queues: InternalQueues,
+	adapter: DBAdapter,
+	invoice: InvoiceResponse,
+) => {
+	const { data } = job.data as Extract<InvoiceJobData, { type: "auto_charge" }>;
 
 	if (invoice.status !== "OPEN") return;
 	if (invoice.amount_due <= 0) return;
@@ -2527,6 +2726,141 @@ export const handleInvoiceVoid = async (
 const DUNNING_SWEEP_BATCH_LIMIT = 100;
 const MS_PER_DAY = 86_400_000;
 
+export type InvoiceDunningOutcome =
+	| "reminded"
+	| "uncollectible"
+	| "deferred"
+	| "skipped";
+
+/** Plans and applies one invoice's dunning step at the current clock time. */
+export const runInvoiceDunningAction = async (
+	context: PaymentContext,
+	invoice: InvoiceResponse,
+	internalAdapter: InternalAdapter,
+	queues: InternalQueues,
+	adapter: DBAdapter,
+	apiVersion: ApiVersion,
+): Promise<InvoiceDunningOutcome> => {
+	// A concurrent settle or void may have moved the row, and due_date anchors the cadence.
+	if (
+		invoice.status !== "OPEN" ||
+		invoice.collection_method !== "SEND_INVOICE" ||
+		invoice.due_date === null
+	) {
+		return "skipped";
+	}
+	const dueDate = invoice.due_date;
+
+	const action = planDunningAction({
+		dueDate,
+		attemptCount: invoice.attempt_count,
+		now: Math.floor(now().getTime() / 1000),
+	});
+
+	if (action.kind === "uncollectible") {
+		let paymentInFlight = false;
+		const marked = await atomicStateChange(adapter, internalAdapter, {
+			execute: async () => {
+				const linked = await internalAdapter.findPaymentIntentsByInvoice(
+					invoice.id,
+				);
+				paymentInFlight = linked.some((intent) =>
+					IN_FLIGHT_PAYMENT_INTENT_STATUSES.includes(intent.status),
+				);
+				if (paymentInFlight) return null;
+				return internalAdapter.markUncollectible(invoice.id);
+			},
+			event: (inv) =>
+				inv
+					? {
+							type: EventsEnum.INVOICE_MARKED_UNCOLLECTIBLE,
+							data: { invoice: inv },
+							object_type: "invoice",
+							object_id: invoice.id,
+							api_version: apiVersion,
+							request_id: "job:invoice_dunning_sweep",
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.INVOICE_MARKED_UNCOLLECTIBLE,
+								invoice.id,
+							),
+						}
+					: null,
+		});
+
+		if (paymentInFlight) return "deferred";
+
+		const result = marked.result;
+		// Lost the OPEN CAS to a concurrent settle or void, so there is nothing to emit.
+		if (!result) return "skipped";
+
+		await runWorkerResourceTransitionEffects({
+			context,
+			internalAdapter,
+			change: { result, event: marked.event },
+			scope: "invoice.marked_uncollectible",
+			runtimeType: "invoice.marked_uncollectible",
+			domain: "invoice",
+			action: "marked_uncollectible",
+			objectType: "invoice",
+			objectId: invoice.id,
+			before: invoice,
+		});
+		return "uncollectible";
+	}
+
+	if (action.kind !== "remind") return "skipped";
+
+	if (!invoice.customer_email) {
+		// Still advance the marker so this stage is not re-evaluated every run.
+		await internalAdapter.updateInvoicePaymentAttempt(invoice.id, {
+			attempt_count: action.attemptCount,
+			next_payment_attempt: action.nextAttemptAt,
+		});
+		return "skipped";
+	}
+
+	const token = await internalAdapter.findInvoicePaymentToken(invoice.id);
+	const paymentLink =
+		token && context.baseURL
+			? buildInvoicePaymentUrl(context.baseURL, token)
+			: undefined;
+	// Do not advance the marker, so a later run retries once a baseURL exists.
+	if (!paymentLink) {
+		context.logger.warn(
+			"Skipping dunning reminder: no payment link (missing baseURL or payment token). The invoice cannot be collected over email until this is fixed.",
+			{
+				invoice: { invoiceId: invoice.id },
+				details: {
+					hasBaseUrl: Boolean(context.baseURL),
+					hasPaymentToken: Boolean(token),
+				},
+			},
+		);
+		return "skipped";
+	}
+
+	await enqueueEmail(queues, {
+		type: "invoice.reminder",
+		to: invoice.customer_email,
+		customer_id: invoice.customer_id,
+		data: {
+			invoice_id: invoice.id,
+			invoice_number: invoice.number,
+			amount_due: invoice.amount_due,
+			payment_link: paymentLink,
+			due_date: dueDate,
+			stage: action.stage,
+		},
+	});
+
+	// Advanced only after enqueue, so a crash re-sends rather than skipping the stage.
+	await internalAdapter.updateInvoicePaymentAttempt(invoice.id, {
+		attempt_count: action.attemptCount,
+		next_payment_attempt: action.nextAttemptAt,
+	});
+	return "reminded";
+};
+
 /** Re-runs never double-send: `attempt_count` and `next_payment_attempt` advance only after a reminder is enqueued. */
 export const handleInvoiceDunningSweep = async (
 	context: PaymentContext,
@@ -2535,8 +2869,7 @@ export const handleInvoiceDunningSweep = async (
 	adapter: DBAdapter,
 	apiVersion: ApiVersion,
 ) => {
-	const nowMs = Date.now();
-	const nowSeconds = Math.floor(nowMs / 1000);
+	const nowMs = now().getTime();
 	// Look past `now` to catch invoices entering their "upcoming" window before due_date.
 	const before = new Date(nowMs + DUNNING_SCAN_LEAD_DAYS * MS_PER_DAY);
 
@@ -2551,128 +2884,18 @@ export const handleInvoiceDunningSweep = async (
 	let deferred = 0;
 
 	for (const invoice of batch) {
-		// A concurrent settle or void may have moved the row, and due_date anchors the cadence.
-		if (
-			invoice.status !== "OPEN" ||
-			invoice.collection_method !== "SEND_INVOICE" ||
-			invoice.due_date === null
-		) {
-			continue;
-		}
-
 		try {
-			const action = planDunningAction({
-				dueDate: invoice.due_date,
-				attemptCount: invoice.attempt_count,
-				now: nowSeconds,
-			});
-
-			if (action.kind === "uncollectible") {
-				let paymentInFlight = false;
-				const marked = await atomicStateChange(adapter, internalAdapter, {
-					execute: async () => {
-						const linked = await internalAdapter.findPaymentIntentsByInvoice(
-							invoice.id,
-						);
-						paymentInFlight = linked.some((intent) =>
-							IN_FLIGHT_PAYMENT_INTENT_STATUSES.includes(intent.status),
-						);
-						if (paymentInFlight) return null;
-						return internalAdapter.markUncollectible(invoice.id);
-					},
-					event: (inv) =>
-						inv
-							? {
-									type: EventsEnum.INVOICE_MARKED_UNCOLLECTIBLE,
-									data: { invoice: inv },
-									object_type: "invoice",
-									object_id: invoice.id,
-									api_version: apiVersion,
-									request_id: "job:invoice_dunning_sweep",
-									idempotency_key: generateEventIdempotencyKey(
-										EventsEnum.INVOICE_MARKED_UNCOLLECTIBLE,
-										invoice.id,
-									),
-								}
-							: null,
-				});
-
-				if (paymentInFlight) {
-					deferred += 1;
-					continue;
-				}
-
-				const result = marked.result;
-				// Lost the OPEN CAS to a concurrent settle or void, so there is nothing to emit.
-				if (!result) continue;
-
-				await runWorkerResourceTransitionEffects({
-					context,
-					internalAdapter,
-					change: { result, event: marked.event },
-					scope: "invoice.marked_uncollectible",
-					runtimeType: "invoice.marked_uncollectible",
-					domain: "invoice",
-					action: "marked_uncollectible",
-					objectType: "invoice",
-					objectId: invoice.id,
-					before: invoice,
-				});
-				uncollectible += 1;
-				continue;
-			}
-
-			if (action.kind === "remind") {
-				if (!invoice.customer_email) {
-					// Still advance the marker so this stage is not re-evaluated every run.
-					await internalAdapter.updateInvoicePaymentAttempt(invoice.id, {
-						attempt_count: action.attemptCount,
-						next_payment_attempt: action.nextAttemptAt,
-					});
-					continue;
-				}
-
-				const token = await internalAdapter.findInvoicePaymentToken(invoice.id);
-				const paymentLink =
-					token && context.baseURL
-						? buildInvoicePaymentUrl(context.baseURL, token)
-						: undefined;
-				// Do not advance the marker, so a later run retries once a baseURL exists.
-				if (!paymentLink) {
-					context.logger.warn(
-						"Skipping dunning reminder: no payment link (missing baseURL or payment token). The invoice cannot be collected over email until this is fixed.",
-						{
-							invoice: { invoiceId: invoice.id },
-							details: {
-								hasBaseUrl: Boolean(context.baseURL),
-								hasPaymentToken: Boolean(token),
-							},
-						},
-					);
-					continue;
-				}
-
-				await enqueueEmail(queues, {
-					type: "invoice.reminder",
-					to: invoice.customer_email,
-					customer_id: invoice.customer_id,
-					data: {
-						invoice_id: invoice.id,
-						invoice_number: invoice.number,
-						amount_due: invoice.amount_due,
-						payment_link: paymentLink,
-						due_date: invoice.due_date,
-						stage: action.stage,
-					},
-				});
-
-				// Advanced only after enqueue, so a crash re-sends rather than skipping the stage.
-				await internalAdapter.updateInvoicePaymentAttempt(invoice.id, {
-					attempt_count: action.attemptCount,
-					next_payment_attempt: action.nextAttemptAt,
-				});
-				reminded += 1;
-			}
+			const outcome = await runInvoiceDunningAction(
+				context,
+				invoice,
+				internalAdapter,
+				queues,
+				adapter,
+				apiVersion,
+			);
+			if (outcome === "reminded") reminded += 1;
+			else if (outcome === "uncollectible") uncollectible += 1;
+			else if (outcome === "deferred") deferred += 1;
 		} catch (error) {
 			context.logger.error(
 				error instanceof Error ? error : new Error(String(error)),
@@ -2724,9 +2947,9 @@ export const handleBenefitFulfillmentSweep = async (
 	_adapter: DBAdapter,
 	_apiVersion: ApiVersion,
 ) => {
-	const now = Date.now();
-	const staleBefore = new Date(now - FULFILLMENT_STALE_MS);
-	const giveUpBeforeMs = now - MAX_FULFILLMENT_PENDING_MS;
+	const nowMs = realClock.now().getTime();
+	const staleBefore = new Date(nowMs - FULFILLMENT_STALE_MS);
+	const giveUpBeforeMs = nowMs - MAX_FULFILLMENT_PENDING_MS;
 
 	const batch = await internalAdapter.findStalePendingBenefitFulfillments(
 		staleBefore,
@@ -2954,6 +3177,32 @@ export const handleSubscriptionRenewal = async (
 		data.subscription_id,
 	);
 	if (!subscription) return;
+	return runOnRowClock(internalAdapter, subscription.test_clock_id, () =>
+		renewSubscription(
+			context,
+			job,
+			internalAdapter,
+			queues,
+			adapter,
+			apiVersion,
+			subscription,
+		),
+	);
+};
+
+const renewSubscription = async (
+	context: PaymentContext,
+	job: Job<SubscriptionJobData>,
+	internalAdapter: InternalAdapter,
+	queues: InternalQueues,
+	adapter: DBAdapter,
+	apiVersion: ApiVersion,
+	subscription: SubscriptionResponse,
+) => {
+	const { data } = job.data as Extract<
+		SubscriptionJobData,
+		{ type: "renewal" }
+	>;
 
 	if (subscription.status !== "ACTIVE") return;
 	// A job queued for a period that has since moved (a resume after period end
@@ -3062,6 +3311,33 @@ export const handleSubscriptionTrialEnd = async (
 		data.subscription_id,
 	);
 	if (!subscription) return;
+	return runOnRowClock(internalAdapter, subscription.test_clock_id, () =>
+		endSubscriptionTrial(
+			context,
+			job,
+			internalAdapter,
+			queues,
+			adapter,
+			apiVersion,
+			subscription,
+		),
+	);
+};
+
+const endSubscriptionTrial = async (
+	context: PaymentContext,
+	job: Job<SubscriptionJobData>,
+	internalAdapter: InternalAdapter,
+	queues: InternalQueues,
+	adapter: DBAdapter,
+	apiVersion: ApiVersion,
+	subscription: SubscriptionResponse,
+) => {
+	const { data } = job.data as Extract<
+		SubscriptionJobData,
+		{ type: "trial_end" }
+	>;
+
 	if (subscription.status !== "TRIALING") return;
 
 	if (subscription.cancel_at_period_end) {
@@ -3230,6 +3506,33 @@ export const handleSubscriptionDunning = async (
 		data.subscription_id,
 	);
 	if (!subscription) return;
+	return runOnRowClock(internalAdapter, subscription.test_clock_id, () =>
+		retrySubscriptionPayment(
+			context,
+			job,
+			internalAdapter,
+			queues,
+			adapter,
+			apiVersion,
+			subscription,
+		),
+	);
+};
+
+const retrySubscriptionPayment = async (
+	context: PaymentContext,
+	job: Job<SubscriptionJobData>,
+	internalAdapter: InternalAdapter,
+	queues: InternalQueues,
+	adapter: DBAdapter,
+	apiVersion: ApiVersion,
+	subscription: SubscriptionResponse,
+) => {
+	const { data } = job.data as Extract<
+		SubscriptionJobData,
+		{ type: "dunning" }
+	>;
+
 	if (subscription.status !== "PAST_DUE") return;
 
 	const invoice = await internalAdapter.findInvoiceById(data.invoice_id);
@@ -3323,7 +3626,7 @@ export const enqueueDueSubscriptionDunning = async (
 ) => {
 	const candidates =
 		await internalAdapter.findSubscriptionsDueForDunning(limit);
-	const now = Date.now();
+	const nowMs = now().getTime();
 	for (const candidate of candidates) {
 		await enqueueSubscriptionDunning(
 			queues,
@@ -3339,7 +3642,7 @@ export const enqueueDueSubscriptionDunning = async (
 			{
 				delay: Math.max(
 					0,
-					(candidate.next_payment_attempt?.getTime() ?? now) - now,
+					(candidate.next_payment_attempt?.getTime() ?? nowMs) - nowMs,
 				),
 			},
 		);
@@ -3361,6 +3664,30 @@ export const handleSubscriptionCancel = async (
 		data.subscription_id,
 	);
 	if (!subscription) return;
+	return runOnRowClock(internalAdapter, subscription.test_clock_id, () =>
+		cancelSubscriptionJob(
+			context,
+			job,
+			internalAdapter,
+			queues,
+			adapter,
+			apiVersion,
+			subscription,
+		),
+	);
+};
+
+const cancelSubscriptionJob = async (
+	context: PaymentContext,
+	job: Job<SubscriptionJobData>,
+	internalAdapter: InternalAdapter,
+	queues: InternalQueues,
+	adapter: DBAdapter,
+	apiVersion: ApiVersion,
+	subscription: SubscriptionResponse,
+) => {
+	const { data } = job.data as Extract<SubscriptionJobData, { type: "cancel" }>;
+
 	if (subscription.status === "CANCELED") return;
 
 	const requestId = `job:${job.id}`;
@@ -3546,7 +3873,7 @@ export const enqueueDueSubscriptionResumes = async (
 	queues: InternalQueues,
 	limit: number,
 ) => {
-	const due = await internalAdapter.findPausedSubscriptionsToResume(new Date());
+	const due = await internalAdapter.findPausedSubscriptionsToResume(now());
 	const batch = due.slice(0, limit);
 	for (const subscription of batch) {
 		await enqueueSubscriptionResume(
@@ -3572,6 +3899,30 @@ export const handleSubscriptionResume = async (
 		data.subscription_id,
 	);
 	if (!subscription) return;
+	return runOnRowClock(internalAdapter, subscription.test_clock_id, () =>
+		resumePausedSubscription(
+			context,
+			job,
+			internalAdapter,
+			queues,
+			adapter,
+			apiVersion,
+			subscription,
+		),
+	);
+};
+
+const resumePausedSubscription = async (
+	context: PaymentContext,
+	job: Job<SubscriptionJobData>,
+	internalAdapter: InternalAdapter,
+	queues: InternalQueues,
+	adapter: DBAdapter,
+	apiVersion: ApiVersion,
+	subscription: SubscriptionResponse,
+) => {
+	const { data } = job.data as Extract<SubscriptionJobData, { type: "resume" }>;
+
 	if (subscription.status !== "PAUSED") return;
 	// Resume jobs come from the resume sweep; a pause that moved the date later
 	// since the job was queued wins.

@@ -1,1 +1,3 @@
-export const getCurrentUnixTimestamp = () => Math.floor(Date.now() / 1000);
+import { nowUnix } from "../context/clock";
+
+export const getCurrentUnixTimestamp = () => nowUnix();

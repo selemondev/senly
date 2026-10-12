@@ -52,6 +52,7 @@ export const refundSchema = defineTable(
 		succeededAt: column.timestamptz("succeeded_at"),
 		failedAt: column.timestamptz("failed_at"),
 		canceledAt: column.timestamptz("canceled_at"),
+		testClockId: column.uuid("test_clock_id"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
 	},
@@ -109,5 +110,14 @@ export const refundSchema = defineTable(
 			.onDelete("restrict"),
 		// A settled refund is money history: nothing legitimately mutates it afterwards.
 		refundsSucceededFreeze: freezeWhen(table.status, ["SUCCEEDED"]),
+		refundsTestClockIdxIndex: index("refunds_test_clock_idx").on(
+			table.testClockId,
+		),
+		refundsTestClockIdTestClocksIdFk0ForeignKey: foreignKey(
+			"refunds_test_clock_id_test_clocks_id_fk_0",
+		)
+			.columns(table.testClockId)
+			.references((schema) => schema.testClockSchema!.id!)
+			.onDelete("restrict"),
 	}),
 );

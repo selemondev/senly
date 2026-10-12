@@ -1,5 +1,7 @@
 import { ApiError } from "@senly/errors";
 
+import { realClock } from "@/core/context/clock";
+import { isSimulatorRequest } from "@/core/providers/daraja/simulator/deliver";
 import type { RateLimitStore } from "@/core/redis/store";
 import type { RateLimitOptions } from "@/core/types/init";
 import type { RateLimitCategory, RateLimitConfig } from "@/core/types/redis";
@@ -72,6 +74,10 @@ export const createSlidingWindowRateLimitMiddleware = (
 		if (!enabled || !ctx.request) {
 			return {};
 		}
+		// A test clock advance delivers callbacks in bursts; a 429 would strand the payments.
+		if (isSimulatorRequest(ctx.request)) {
+			return {};
+		}
 
 		const trustedIp = getTrustedRequestIp(
 			ctx.request.headers,
@@ -125,7 +131,7 @@ export const createSlidingWindowRateLimitMiddleware = (
 					category: key,
 				},
 				ctx.context.requestId,
-				Date.now(),
+				realClock.now().getTime(),
 			);
 			// Headers set on this middleware's context are dropped when it throws, so the
 			// error carries them to the response the router's onError builds.

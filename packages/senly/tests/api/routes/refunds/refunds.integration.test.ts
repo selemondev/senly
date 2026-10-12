@@ -240,6 +240,7 @@ describe.skipIf(skip !== null)(
 				{
 					darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
 				} as never,
+				{} as never,
 			);
 
 		test("retrying a FAILED refund after a replacement refund succeeded is refused", async () => {

@@ -87,7 +87,7 @@ describe("handlePaymentInitiation ambiguity", () => {
 			adapter as unknown as InternalAdapter,
 			{} as never,
 			passThroughBreaker as never,
-			darajaClient as never,
+			() => darajaClient as never,
 		);
 
 		expect(adapter.updates).toHaveLength(1);
@@ -113,7 +113,7 @@ describe("handlePaymentInitiation ambiguity", () => {
 				adapter as unknown as InternalAdapter,
 				{} as never,
 				passThroughBreaker as never,
-				darajaClient as never,
+				() => darajaClient as never,
 			),
 		).rejects.toBeInstanceOf(ApiError);
 	});
@@ -166,6 +166,7 @@ describe("handleRefundInitiation ambiguity", () => {
 			{} as never,
 			"2026-08-27" as never,
 			throwingBreaker as never,
+			{} as never,
 		);
 
 		expect(adapter.refundUpdates).toHaveLength(1);

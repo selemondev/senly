@@ -11,113 +11,98 @@ import {
 	ProrationBehavior,
 	SubscriptionStatus,
 } from "@senly/shared";
-import { type Job, Worker } from "bullmq";
-import {
-	afterAll,
-	afterEach,
-	beforeAll,
-	beforeEach,
-	describe,
-	expect,
-	test,
-	vi,
-} from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 
+import { fixedClock, runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import { quantizeToShillingMinorUnits } from "@/core/payments/money-scale";
+import { drainDeliveries } from "@/core/providers/daraja/simulator";
 import { enqueueSubscriptionRenewal } from "@/core/queue/queues/jobs";
-import { createQueues } from "@/core/queue/queues/queue.config";
-import {
-	handlePaymentCallbackDurable,
-	handleSubscriptionRenewal,
-} from "@/core/queue/workers/worker";
+import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
 import {
 	discountCreateRequestSchema,
 	priceCreateSchema,
 	productCreateRequestSchema,
 } from "@/core/schemas";
-import type { PaymentContext } from "@/core/types/context";
-import type {
-	InternalQueues,
-	SubscriptionJobData,
-} from "@/core/types/queues.interface";
+import type { TestClockResponse } from "@/core/types/context";
+import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
-import type { TestDatabase } from "@/test-support/pg-harness";
 import {
-	createTestDatabase,
-	integrationUnavailableReason,
-} from "@/test-support/pg-harness";
-import type { TestRedis } from "@/test-support/redis-harness";
-import { createTestRedis } from "@/test-support/redis-harness";
+	createTestClockApp,
+	type TestClockApp,
+	testClockUnavailable,
+} from "@/test-support/test-clock-harness";
 
-const skip = integrationUnavailableReason();
+const skip = testClockUnavailable();
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 describe.skipIf(skip !== null)(
-	"subscription lifecycle under stress (real PostgreSQL + Redis)",
+	"subscription lifecycle under stress (real PostgreSQL + Redis + test clocks)",
 	() => {
-		let kit: TestDatabase;
-		let redis: TestRedis;
+		let app: TestClockApp;
 		let queues: InternalQueues;
-		let context: PaymentContext;
 
 		beforeAll(async () => {
-			kit = await createTestDatabase();
-			redis = await createTestRedis();
-			queues = createQueues({
-				connection: redis.connection,
-				prefix: `test-sub-stress-${Math.trunc(process.hrtime()[1]).toString(36)}`,
-			});
-			// SAFETY: the handlers under test read only these context fields.
-			context = {
-				options: { version: DEFAULT_VERSION },
-				version: DEFAULT_VERSION,
-				appName: "test",
-				baseURL: "https://merchant.example.com",
-				tunnelURL: "",
-				adapter: kit.adapter,
-				internalAdapter: kit.internalAdapter,
-				internalQueues: queues,
-				runtimeEvents: { emit: <T>(value: T) => value },
-				plugins: [],
-				pluginEvents: {},
-				logger: {
-					debug: () => {},
-					info: () => {},
-					warn: () => {},
-					error: () => {},
-				},
-			} as unknown as PaymentContext;
+			app = await createTestClockApp();
+			queues = await app.senly.$queues;
 		}, 120_000);
 
 		afterAll(async () => {
-			await Promise.allSettled(
-				Object.values(queues ?? {}).map((queue) => queue.close()),
-			);
-			await redis?.teardown();
-			await kit?.teardown();
-		});
-
-		beforeEach(async () => {
-			await kit.reset();
-			await Promise.all(
-				Object.values(queues).map((queue) => queue.obliterate({ force: true })),
-			);
-		});
+			await app?.teardown();
+		}, 120_000);
 
 		afterEach(() => {
-			vi.useRealTimers();
+			expect(app.safaricomCalls()).toEqual([]);
 		});
 
+		const clockTime = (clock: TestClockResponse) =>
+			new Date(clock.frozen_time * 1000);
+
+		const onClock = <T>(clock: TestClockResponse, fn: () => Promise<T>) =>
+			runWithClock(fixedClock(clock.id, clockTime(clock)), fn);
+
+		const advance = async (
+			clock: TestClockResponse,
+			to: Date,
+			timeoutMs = 60_000,
+		) => {
+			const ready = await app.senly.testClocks.advanceAndWait(clock.id, {
+				to: Math.floor(to.getTime() / 1000),
+				timeoutMs,
+			});
+			await drainDeliveries();
+			expect(ready.status).toBe("READY");
+			return ready;
+		};
+
+		const subscriptionQueueIdle = () =>
+			app.waitFor(
+				async () => {
+					const counts = await queues.subscription.getJobCounts(
+						"waiting",
+						"active",
+						"prioritized",
+					);
+					return (
+						(counts.waiting ?? 0) +
+						(counts.active ?? 0) +
+						(counts.prioritized ?? 0)
+					);
+				},
+				(pending) => pending === 0,
+				120_000,
+			);
+
 		let seq = 0;
-		const seedCustomer = async () => {
+		const seedCustomer = async (testClockId?: string) => {
 			seq += 1;
-			const customer = await kit.internalAdapter.createCustomer({
+			const customer = await app.context.internalAdapter.createCustomer({
 				email: `stress-${seq}-${Date.now()}@example.com`,
 				first_name: "Wanjiku",
 				phone_number: `+2547${String(seq).padStart(8, "0")}`,
+				test_clock_id: testClockId,
 			});
-			const method = await kit.internalAdapter.createPaymentMethod({
+			const method = await app.context.internalAdapter.createPaymentMethod({
 				customer_id: customer.id,
 				phone_number: customer.phone_number ?? "+254700000000",
 				provider: PaymentProviders.DARAJA,
@@ -127,14 +112,14 @@ describe.skipIf(skip !== null)(
 
 		const seedPrice = async (unitAmount: number, tax = 0) => {
 			seq += 1;
-			const product = await kit.internalAdapter.createProduct(
+			const product = await app.context.internalAdapter.createProduct(
 				productCreateRequestSchema.parse({
 					name: `Stress plan ${seq}-${Date.now()}`,
 					type: Product.SERVICE,
 					tax: tax > 0 ? tax : undefined,
 				}),
 			);
-			return kit.internalAdapter.createPrice(
+			return app.context.internalAdapter.createPrice(
 				priceCreateSchema.parse({
 					product_id: product.id,
 					unit_amount: unitAmount,
@@ -147,13 +132,14 @@ describe.skipIf(skip !== null)(
 		};
 
 		const pay = async (invoiceId: string, resultCode: number) => {
-			const invoice = await kit.internalAdapter.findInvoiceById(invoiceId);
+			const invoice =
+				await app.context.internalAdapter.findInvoiceById(invoiceId);
 			if (!invoice) throw new Error(`invoice ${invoiceId} not found`);
-			await kit.pool.query(
+			await app.database.pool.query(
 				"update payment_intents set status = 'CANCELED', canceled_at = now() where invoice_id = $1 and status in ('REQUIRES_CONFIRMATION', 'REQUIRES_ACTION')",
 				[stripPrefix(invoice.id)],
 			);
-			const intent = await kit.internalAdapter.createPaymentIntent({
+			const intent = await app.context.internalAdapter.createPaymentIntent({
 				amount: invoice.amount_due,
 				currency: Currency.KES,
 				phone_number: invoice.customer_phone ?? "+254700000000",
@@ -163,11 +149,11 @@ describe.skipIf(skip !== null)(
 				subscription_id: invoice.subscription_id ?? undefined,
 			});
 			const intentId = stripPrefix(intent.id);
-			await kit.pool.query(
+			await app.database.pool.query(
 				"update payment_intents set status = $2 where id = $1",
 				[intentId, PaymentIntentStatus.PROCESSING],
 			);
-			await kit.pool.query(
+			await app.database.pool.query(
 				"update invoices set payment_intent_id = $2 where id = $1",
 				[stripPrefix(invoice.id), intentId],
 			);
@@ -185,15 +171,15 @@ describe.skipIf(skip !== null)(
 					amount: quantizeToShillingMinorUnits(invoice.amount_due),
 					raw_callback: {},
 				},
-				context,
-				kit.internalAdapter,
-				kit.adapter,
+				app.context,
+				app.context.internalAdapter,
+				app.context.adapter,
 				DEFAULT_VERSION,
 			);
 		};
 
 		const subscriptionRow = async (subscriptionId: string) => {
-			const { rows } = await kit.pool.query<{
+			const { rows } = await app.database.pool.query<{
 				status: string;
 				current_period_end: Date;
 			}>("select status, current_period_end from subscriptions where id = $1", [
@@ -203,7 +189,7 @@ describe.skipIf(skip !== null)(
 		};
 
 		const invoicesOf = async (subscriptionId: string) => {
-			const { rows } = await kit.pool.query<{
+			const { rows } = await app.database.pool.query<{
 				id: string;
 				status: string;
 				total: number;
@@ -218,13 +204,15 @@ describe.skipIf(skip !== null)(
 		test("paying the first invoice activates an auto-charge subscription", async () => {
 			const { customer, method } = await seedCustomer();
 			const price = await seedPrice(25_000);
-			const subscription = await kit.internalAdapter.createSubscription({
-				customer_id: stripPrefix(customer.id),
-				payment_method_id: stripPrefix(method.id),
-				items: [{ price_id: stripPrefix(price.id), quantity: 1 }],
-				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
-				cancel_at_period_end: false,
-			});
+			const subscription = await app.context.internalAdapter.createSubscription(
+				{
+					customer_id: stripPrefix(customer.id),
+					payment_method_id: stripPrefix(method.id),
+					items: [{ price_id: stripPrefix(price.id), quantity: 1 }],
+					collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+					cancel_at_period_end: false,
+				},
+			);
 			expect(subscription.status).toBe(SubscriptionStatus.INCOMPLETE);
 			const [first] = await invoicesOf(subscription.id);
 
@@ -236,16 +224,18 @@ describe.skipIf(skip !== null)(
 			expect((await subscriptionRow(subscription.id))?.status).toBe(
 				SubscriptionStatus.ACTIVE,
 			);
-			const due = await kit.internalAdapter.findSubscriptionsDueForRenewal(
-				new Date(Date.now() + 40 * DAY_MS),
-			);
+			const due =
+				await app.context.internalAdapter.findSubscriptionsDueForRenewal(
+					new Date(Date.now() + 40 * DAY_MS),
+				);
 			expect(due.map((row) => row.id)).toContain(subscription.id);
+			expect(await app.ledgerViolations()).toEqual([]);
 		});
 
 		test("an auto-charge subscription whose first invoice is free starts ACTIVE", async () => {
 			const { customer, method } = await seedCustomer();
 			const price = await seedPrice(25_000);
-			const discount = await kit.internalAdapter.createDiscount(
+			const discount = await app.context.internalAdapter.createDiscount(
 				discountCreateRequestSchema.parse({
 					code: `FREE${Date.now()}`,
 					type: Discount.PERCENTAGE,
@@ -257,14 +247,16 @@ describe.skipIf(skip !== null)(
 					applies_to_all_prices: true,
 				}),
 			);
-			const subscription = await kit.internalAdapter.createSubscription({
-				customer_id: stripPrefix(customer.id),
-				payment_method_id: stripPrefix(method.id),
-				items: [{ price_id: stripPrefix(price.id), quantity: 1 }],
-				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
-				cancel_at_period_end: false,
-				discount_id: stripPrefix(discount.id),
-			});
+			const subscription = await app.context.internalAdapter.createSubscription(
+				{
+					customer_id: stripPrefix(customer.id),
+					payment_method_id: stripPrefix(method.id),
+					items: [{ price_id: stripPrefix(price.id), quantity: 1 }],
+					collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+					cancel_at_period_end: false,
+					discount_id: stripPrefix(discount.id),
+				},
+			);
 
 			const [first] = await invoicesOf(subscription.id);
 			expect(first?.total).toBe(0);
@@ -281,24 +273,29 @@ describe.skipIf(skip !== null)(
 					seedPrice(1_000 * (index + 1)),
 				),
 			);
-			const subscription = await kit.internalAdapter.createSubscription({
-				customer_id: stripPrefix(customer.id),
-				items: [{ price_id: stripPrefix(prices[0]!.id), quantity: 1 }],
-				collection_method: CollectionMethod.SEND_INVOICE,
-				days_until_due: 7,
-				cancel_at_period_end: false,
-			});
+			const subscription = await app.context.internalAdapter.createSubscription(
+				{
+					customer_id: stripPrefix(customer.id),
+					items: [{ price_id: stripPrefix(prices[0]!.id), quantity: 1 }],
+					collection_method: CollectionMethod.SEND_INVOICE,
+					days_until_due: 7,
+					cancel_at_period_end: false,
+				},
+			);
 
 			await Promise.allSettled(
 				prices.map((price) =>
-					kit.internalAdapter.updateSubscription(stripPrefix(subscription.id), {
-						items: [{ price_id: stripPrefix(price.id), quantity: 2 }],
-						proration_behavior: ProrationBehavior.NONE,
-					}),
+					app.context.internalAdapter.updateSubscription(
+						stripPrefix(subscription.id),
+						{
+							items: [{ price_id: stripPrefix(price.id), quantity: 2 }],
+							proration_behavior: ProrationBehavior.NONE,
+						},
+					),
 				),
 			);
 
-			const { rows } = await kit.pool.query<{ count: string }>(
+			const { rows } = await app.database.pool.query<{ count: string }>(
 				"select count(*) from subscription_items where subscription_id = $1",
 				[stripPrefix(subscription.id)],
 			);
@@ -306,18 +303,22 @@ describe.skipIf(skip !== null)(
 		});
 
 		test("concurrent quantity changes prorate only the net change", async () => {
-			vi.useFakeTimers({ toFake: ["Date"] });
-			vi.setSystemTime(new Date("2026-03-16T00:00:00.000Z"));
-			const { customer } = await seedCustomer();
+			const clock = await app.clock(
+				"concurrent quantity changes",
+				new Date("2026-03-16T00:00:00.000Z"),
+			);
+			const { customer } = await seedCustomer(clock.id);
 			const price = await seedPrice(10_000);
-			const subscription = await kit.internalAdapter.createSubscription({
-				customer_id: stripPrefix(customer.id),
-				items: [{ price_id: stripPrefix(price.id), quantity: 1 }],
-				collection_method: CollectionMethod.SEND_INVOICE,
-				days_until_due: 7,
-				cancel_at_period_end: false,
-			});
-			await kit.pool.query(
+			const subscription = await onClock(clock, () =>
+				app.context.internalAdapter.createSubscription({
+					customer_id: stripPrefix(customer.id),
+					items: [{ price_id: stripPrefix(price.id), quantity: 1 }],
+					collection_method: CollectionMethod.SEND_INVOICE,
+					days_until_due: 7,
+					cancel_at_period_end: false,
+				}),
+			);
+			await app.database.pool.query(
 				"update subscriptions set current_period_start = $2, current_period_end = $3 where id = $1",
 				[
 					stripPrefix(subscription.id),
@@ -327,19 +328,21 @@ describe.skipIf(skip !== null)(
 			);
 			const itemId = stripPrefix(subscription.items[0]!.id);
 
-			const results = await Promise.allSettled(
-				Array.from({ length: 20 }, (_, index) =>
-					kit.internalAdapter.updateSubscriptionItem(itemId, {
-						quantity: index + 2,
-						proration_behavior: ProrationBehavior.CREATE_PRORATIONS,
-					}),
+			const results = await onClock(clock, () =>
+				Promise.allSettled(
+					Array.from({ length: 20 }, (_, index) =>
+						app.context.internalAdapter.updateSubscriptionItem(itemId, {
+							quantity: index + 2,
+							proration_behavior: ProrationBehavior.CREATE_PRORATIONS,
+						}),
+					),
 				),
 			);
 
 			expect(results.every((result) => result.status === "fulfilled")).toBe(
 				true,
 			);
-			const { rows } = await kit.pool.query<{
+			const { rows } = await app.database.pool.query<{
 				quantity: number;
 				pending_proration_adjustment: number;
 			}>(
@@ -358,20 +361,24 @@ describe.skipIf(skip !== null)(
 			toAmount: number,
 			behavior: ProrationBehavior,
 		) => {
-			vi.useFakeTimers({ toFake: ["Date"] });
-			vi.setSystemTime(new Date("2026-03-16T00:00:00.000Z"));
-			const { customer } = await seedCustomer();
+			const clock = await app.clock(
+				"taxed plan switch",
+				new Date("2026-03-16T00:00:00.000Z"),
+			);
+			const { customer } = await seedCustomer(clock.id);
 			const taxed = await seedPrice(10_000, 16);
 			const untaxed = await seedPrice(toAmount);
-			const subscription = await kit.internalAdapter.createSubscription({
-				customer_id: stripPrefix(customer.id),
-				items: [{ price_id: stripPrefix(taxed.id), quantity: 1 }],
-				collection_method: CollectionMethod.SEND_INVOICE,
-				days_until_due: 7,
-				cancel_at_period_end: false,
-			});
+			const subscription = await onClock(clock, () =>
+				app.context.internalAdapter.createSubscription({
+					customer_id: stripPrefix(customer.id),
+					items: [{ price_id: stripPrefix(taxed.id), quantity: 1 }],
+					collection_method: CollectionMethod.SEND_INVOICE,
+					days_until_due: 7,
+					cancel_at_period_end: false,
+				}),
+			);
 			const subscriptionId = stripPrefix(subscription.id);
-			await kit.pool.query(
+			await app.database.pool.query(
 				"update subscriptions set current_period_start = $2, current_period_end = $3 where id = $1",
 				[
 					subscriptionId,
@@ -379,22 +386,24 @@ describe.skipIf(skip !== null)(
 					new Date("2026-03-31T00:00:00.000Z"),
 				],
 			);
-			// The fake clock gives the proration invoice the same created_at as the
+			// The frozen clock gives the proration invoice the same created_at as the
 			// signup invoice; date the signup invoice to its period so ordering is not
 			// left to the random invoice number.
-			await kit.pool.query(
+			await app.database.pool.query(
 				"update invoices set status = 'PAID', amount_paid = total, amount_due = 0, period_start = $2, created_at = $2 where subscription_id = $1",
 				[subscriptionId, new Date("2026-03-01T00:00:00.000Z")],
 			);
-			await kit.internalAdapter.updateSubscription(subscriptionId, {
-				items: [{ price_id: stripPrefix(untaxed.id), quantity: 1 }],
-				proration_behavior: behavior,
-			});
-			return subscriptionId;
+			await onClock(clock, () =>
+				app.context.internalAdapter.updateSubscription(subscriptionId, {
+					items: [{ price_id: stripPrefix(untaxed.id), quantity: 1 }],
+					proration_behavior: behavior,
+				}),
+			);
+			return { clock, subscriptionId };
 		};
 
 		const invoiceTotals = async (subscriptionId: string) => {
-			const { rows } = await kit.pool.query<{
+			const { rows } = await app.database.pool.query<{
 				description: string | null;
 				subtotal: number;
 				tax: number;
@@ -410,7 +419,7 @@ describe.skipIf(skip !== null)(
 		};
 
 		test("an invoiced upgrade from a taxed plan to an untaxed plan bills the net difference", async () => {
-			const subscriptionId = await switchFromTaxedPlan(
+			const { subscriptionId } = await switchFromTaxedPlan(
 				20_000,
 				ProrationBehavior.ALWAYS_INVOICE,
 			);
@@ -423,17 +432,15 @@ describe.skipIf(skip !== null)(
 		});
 
 		test("a deferred downgrade credit from a taxed plan renews onto an untaxed plan", async () => {
-			const subscriptionId = await switchFromTaxedPlan(
+			const { clock, subscriptionId } = await switchFromTaxedPlan(
 				2_000,
 				ProrationBehavior.CREATE_PRORATIONS,
 			);
-			vi.setSystemTime(new Date("2026-03-31T00:01:00.000Z"));
 
-			await kit.internalAdapter.advanceSubscriptionPeriod(subscriptionId);
-			await kit.internalAdapter.createRenewalInvoice(subscriptionId);
+			await advance(clock, new Date("2026-03-31T00:01:00.000Z"));
 
 			const renewal = (await invoiceTotals(subscriptionId)).at(-1);
-			const { rows } = await kit.pool.query<{ gross: number }>(
+			const { rows } = await app.database.pool.query<{ gross: number }>(
 				"select (pending_proration_adjustment + pending_proration_tax)::int as gross from subscriptions where id = $1",
 				[subscriptionId],
 			);
@@ -443,97 +450,71 @@ describe.skipIf(skip !== null)(
 			expect(rows[0]?.gross).toBe(-(5_000 + 800 - 1_000) + 2_000);
 		});
 
-		const drainRenewals = async (workerCount: number, concurrency: number) => {
-			const workers = Array.from(
-				{ length: workerCount },
-				() =>
-					new Worker<SubscriptionJobData>(
-						queues.subscription.name,
-						async (job: Job<SubscriptionJobData>) => {
-							if (job.data.type !== "renewal") return;
-							await handleSubscriptionRenewal(
-								context,
-								job,
-								kit.internalAdapter,
-								queues,
-								kit.adapter,
-								DEFAULT_VERSION,
-							);
-						},
-						{ connection: redis.connection, concurrency },
+		// A second sweep or a broker redelivery hands the worker a renewal it may already have run; a
+		// distinct job id per delivery keeps BullMQ from collapsing them. A sweep enqueues at most 100;
+		// more would only queue behind the subscription worker's 20 jobs/s limiter.
+		const redeliverRenewals = (
+			ids: string[],
+			periodEnd: Date,
+			delivery: string,
+		) =>
+			Promise.all(
+				ids.map((id) =>
+					enqueueSubscriptionRenewal(
+						queues,
+						{ subscription_id: id, period_end: periodEnd.toISOString() },
+						{ jobId: `stress-${delivery}-${id}` },
 					),
+				),
 			);
-			const drained = workers.map((worker) => {
-				const { promise, resolve } = Promise.withResolvers<void>();
-				worker.once("drained", () => resolve());
-				return { promise, resolve };
-			});
-			const pending = await queues.subscription.getJobCounts(
-				"waiting",
-				"prioritized",
-			);
-			if ((pending.waiting ?? 0) + (pending.prioritized ?? 0) === 0) {
-				for (const entry of drained) entry.resolve();
-			}
-			await Promise.all(drained.map((entry) => entry.promise));
-			await Promise.all(workers.map((worker) => worker.close()));
-		};
-
-		const sweepDueRenewals = async () => {
-			const due = await kit.internalAdapter.findSubscriptionsDueForRenewal(
-				new Date(),
-			);
-			for (const subscription of due.slice(0, 100)) {
-				await enqueueSubscriptionRenewal(queues, {
-					subscription_id: subscription.id,
-					period_end: new Date(
-						subscription.current_period_end * 1000,
-					).toISOString(),
-				});
-			}
-			return due.length;
-		};
 
 		test("1,000 subscriptions due at once renew exactly once under concurrent workers and duplicate sweeps", async () => {
+			const clock = await app.clock("1,000 renewals");
 			const price = await seedPrice(12_345, 16);
 			const ids: string[] = [];
 			for (let batch = 0; batch < 20; batch += 1) {
 				const created = await Promise.all(
 					Array.from({ length: 50 }, async () => {
-						const { customer } = await seedCustomer();
-						const subscription = await kit.internalAdapter.createSubscription({
-							customer_id: stripPrefix(customer.id),
-							items: [{ price_id: stripPrefix(price.id), quantity: 2 }],
-							collection_method: CollectionMethod.SEND_INVOICE,
-							days_until_due: 7,
-							cancel_at_period_end: false,
-						});
+						const { customer } = await seedCustomer(clock.id);
+						const subscription = await onClock(clock, () =>
+							app.context.internalAdapter.createSubscription({
+								customer_id: stripPrefix(customer.id),
+								items: [{ price_id: stripPrefix(price.id), quantity: 2 }],
+								collection_method: CollectionMethod.SEND_INVOICE,
+								days_until_due: 7,
+								cancel_at_period_end: false,
+							}),
+						);
 						return stripPrefix(subscription.id);
 					}),
 				);
 				ids.push(...created);
 			}
-			const periodStart = new Date(Date.now() - 31 * DAY_MS);
-			const periodEnd = new Date(Date.now() - DAY_MS);
-			await kit.pool.query(
-				"update subscriptions set current_period_start = $1, current_period_end = $2, billing_cycle_anchor = $1",
-				[periodStart, periodEnd],
+			// Settled signup invoices keep the month's reminders out of the advance, so it times renewals only.
+			await app.database.pool.query(
+				"update invoices set status = 'PAID', amount_paid = total, amount_due = 0 where subscription_id = any($1::uuid[])",
+				[ids],
 			);
-			await kit.pool.query(
-				"update invoices set period_start = $1, period_end = $2",
-				[periodStart, periodEnd],
+			const { rows: periods } = await app.database.pool.query<{
+				current_period_end: Date;
+			}>(
+				"select distinct current_period_end from subscriptions where test_clock_id = $1",
+				[stripPrefix(clock.id)],
 			);
+			expect(periods).toHaveLength(1);
+			const periodEnd = periods[0]!.current_period_end;
 
-			for (let sweep = 0; sweep < 40; sweep += 1) {
-				const [due] = await Promise.all([
-					sweepDueRenewals(),
-					sweepDueRenewals(),
-				]);
-				if (due === 0) break;
-				await drainRenewals(2, 20);
-			}
+			await advance(clock, new Date(periodEnd.getTime() - 1000));
+			const swept = ids.slice(0, 100);
+			await Promise.all([
+				advance(clock, new Date(periodEnd.getTime() + 1000), 200_000),
+				redeliverRenewals(swept, periodEnd, "sweep-a"),
+				redeliverRenewals(swept, periodEnd, "sweep-b"),
+			]);
+			await redeliverRenewals(swept, periodEnd, "late");
+			await subscriptionQueueIdle();
 
-			const { rows } = await kit.pool.query<{
+			const { rows } = await app.database.pool.query<{
 				id: string;
 				current_period_start: Date;
 				invoices: number;
@@ -543,7 +524,8 @@ describe.skipIf(skip !== null)(
 				        (select count(*)::int from invoices i where i.subscription_id = s.id) as invoices,
 				        (select coalesce(sum(i.total), 0)::int from invoices i
 				          where i.subscription_id = s.id and i.period_start = s.current_period_start) as renewal_total
-				   from subscriptions s`,
+				   from subscriptions s where s.test_clock_id = $1`,
+				[stripPrefix(clock.id)],
 			);
 			expect(rows).toHaveLength(ids.length);
 			expect(
@@ -554,55 +536,62 @@ describe.skipIf(skip !== null)(
 						row.renewal_total !== 24_690 + 3_950,
 				),
 			).toEqual([]);
-			expect(await sweepDueRenewals()).toBe(0);
-		}, 240_000);
+			const { rows: due } = await app.database.pool.query<{ count: number }>(
+				`select count(*)::int as count from subscriptions s
+				   join test_clocks c on c.id = s.test_clock_id
+				  where s.test_clock_id = $1 and s.status = 'ACTIVE'
+				    and s.current_period_end <= c.frozen_time`,
+				[stripPrefix(clock.id)],
+			);
+			expect(due[0]?.count).toBe(0);
+			expect(await app.ledgerViolations()).toEqual([]);
+		}, 300_000);
 
 		test("a subscription recovered after its period ended is renewed without waiting out the retained job", async () => {
-			const { customer, method } = await seedCustomer();
+			const clock = await app.clock("recovered after period end");
+			const now = clockTime(clock).getTime();
+			const { customer, method } = await seedCustomer(clock.id);
 			const price = await seedPrice(30_000);
-			const subscription = await kit.internalAdapter.createSubscription({
-				customer_id: stripPrefix(customer.id),
-				payment_method_id: stripPrefix(method.id),
-				items: [{ price_id: stripPrefix(price.id), quantity: 1 }],
-				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
-				cancel_at_period_end: false,
-			});
+			const subscription = await onClock(clock, () =>
+				app.context.internalAdapter.createSubscription({
+					customer_id: stripPrefix(customer.id),
+					payment_method_id: stripPrefix(method.id),
+					items: [{ price_id: stripPrefix(price.id), quantity: 1 }],
+					collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+					cancel_at_period_end: false,
+				}),
+			);
 			const subscriptionId = stripPrefix(subscription.id);
-			const periodStart = new Date(
-				Math.floor((Date.now() - 32 * DAY_MS) / 1000) * 1000,
-			);
-			const periodEnd = new Date(
-				Math.floor((Date.now() - 2 * DAY_MS) / 1000) * 1000,
-			);
-			await kit.pool.query(
+			const periodStart = new Date(now - 32 * DAY_MS);
+			const periodEnd = new Date(now - 2 * DAY_MS);
+			await app.database.pool.query(
 				`update subscriptions set status = 'PAST_DUE', current_period_start = $2,
 				        current_period_end = $3, billing_cycle_anchor = $2 where id = $1`,
 				[subscriptionId, periodStart, periodEnd],
 			);
-			await kit.pool.query(
+			await app.database.pool.query(
 				"update invoices set period_start = $2, period_end = $3 where subscription_id = $1",
 				[subscriptionId, periodStart, periodEnd],
 			);
 			const [open] = await invoicesOf(subscription.id);
 
-			await sweepDueRenewals();
 			await enqueueSubscriptionRenewal(queues, {
 				subscription_id: subscription.id,
 				period_end: periodEnd.toISOString(),
 			});
-			await drainRenewals(1, 1);
+			await subscriptionQueueIdle();
 
 			await pay(open!.id, 0);
 			expect((await subscriptionRow(subscription.id))?.status).toBe(
 				SubscriptionStatus.ACTIVE,
 			);
-			await sweepDueRenewals();
-			await drainRenewals(1, 1);
+			const advanced = await advance(clock, new Date(now + 1000));
 
 			expect(
 				(await subscriptionRow(subscription.id))?.current_period_end.getTime(),
-			).toBeGreaterThan(Date.now());
+			).toBeGreaterThan(clockTime(advanced).getTime());
 			expect(await invoicesOf(subscription.id)).toHaveLength(2);
+			expect(await app.ledgerViolations()).toEqual([]);
 		});
 	},
 );
