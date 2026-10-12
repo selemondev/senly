@@ -211,13 +211,16 @@ function setInterval(next: PricingInterval) {
 						<span>{{ feature }}</span>
 					</li>
 				</ul>
+				<span v-if="isCurrent" class="senly-pricing-table__current">{{
+					currentPlanLabel
+				}}</span>
 				<Button
+					v-else
 					class="senly-pricing-table__cta"
-					:variant="plan.highlighted && !isCurrent ? 'default' : 'outline'"
-					:disabled="isCurrent"
+					:variant="plan.highlighted ? 'default' : 'outline'"
 					@click="emit('select', plan.id, price.yearly ? 'yearly' : 'monthly')"
 				>
-					{{ isCurrent ? currentPlanLabel : (plan.ctaLabel ?? ctaLabel) }}
+					{{ plan.ctaLabel ?? ctaLabel }}
 				</Button>
 			</li>
 		</ul>
