@@ -70,6 +70,8 @@ export const createDarajaClient = (config?: {
 	/** Read per request: the dev tunnel connects after the client is built. */
 	getTunnelURL?: () => string | undefined;
 	fetch?: typeof defaultFetch;
+	/** Used ahead of `DARAJA_INITIATOR_NAME` / the security credential env vars; `credential` is pre-encrypted. */
+	initiator?: { name: string; credential: string };
 }) => {
 	const $fetch = config?.fetch ?? defaultFetch;
 	const baseURL = () => config?.getBaseURL?.() ?? config?.baseURL;
@@ -258,8 +260,11 @@ export const createDarajaClient = (config?: {
 			input,
 		);
 		const payload = {
-			Initiator: input.initiator ?? ENV.DARAJA_INITIATOR_NAME,
-			SecurityCredential: resolveSecurityCredential(input.security_credential),
+			Initiator:
+				input.initiator ?? config?.initiator?.name ?? ENV.DARAJA_INITIATOR_NAME,
+			SecurityCredential: resolveSecurityCredential(
+				input.security_credential ?? config?.initiator?.credential,
+			),
 			CommandID: "TransactionStatusQuery",
 			TransactionID: input.transaction_id ?? "",
 			OriginalConversationID: input.original_conversation_id ?? "",
@@ -313,8 +318,10 @@ export const createDarajaClient = (config?: {
 		const receiverParty = normalizeShortCode(input.receiver_party);
 
 		const payload = {
-			Initiator: ENV.DARAJA_INITIATOR_NAME,
-			SecurityCredential: resolveSecurityCredential(),
+			Initiator: config?.initiator?.name ?? ENV.DARAJA_INITIATOR_NAME,
+			SecurityCredential: resolveSecurityCredential(
+				config?.initiator?.credential,
+			),
 			CommandID: "TransactionReversal",
 			TransactionID: input.transaction_id,
 			Amount: minorUnitsToShillings(input.amount),

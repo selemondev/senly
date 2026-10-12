@@ -1,5 +1,6 @@
 import { ApiError } from "@senly/errors";
 
+import { isSimulatorRequest } from "@/core/providers/daraja/simulator/deliver";
 import type { RateLimitStore } from "@/core/redis/store";
 import type { RateLimitOptions } from "@/core/types/init";
 import type { RateLimitCategory, RateLimitConfig } from "@/core/types/redis";
@@ -70,6 +71,10 @@ export const createSlidingWindowRateLimitMiddleware = (
 ) =>
 	createPaymentMiddleware(async (ctx): Promise<RateLimitResult> => {
 		if (!enabled || !ctx.request) {
+			return {};
+		}
+		// A test clock advance delivers callbacks in bursts; a 429 would strand the payments.
+		if (isSimulatorRequest(ctx.request)) {
 			return {};
 		}
 

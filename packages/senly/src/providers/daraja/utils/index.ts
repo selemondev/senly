@@ -58,11 +58,11 @@ export const normalizePhoneNumber = (phoneNumber: string): string => {
 	}
 
 	if (!normalizedPhoneNumber.startsWith("254")) {
-		DarajaProviderError("2001");
+		DarajaProviderError("400.002.02");
 	}
 
 	if (normalizedPhoneNumber.length !== 12) {
-		DarajaProviderError("2001");
+		DarajaProviderError("400.002.02");
 	}
 
 	return normalizedPhoneNumber;
