@@ -1,0 +1,206 @@
+.jobs-insights {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	min-width: 0;
+}
+
+.jobs-insights__head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px 16px;
+	min-width: 0;
+}
+
+.jobs-insights__heading {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 12px;
+	min-width: 0;
+}
+
+.jobs-insights__title {
+	margin: 0;
+	font-size: var(--senly-text-base);
+	line-height: var(--senly-leading-base);
+	font-weight: 500;
+	text-wrap: balance;
+}
+
+.jobs-insights__window,
+.jobs-insights__note {
+	margin: 0;
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	color: var(--senly-color-muted-foreground);
+	font-variant-numeric: tabular-nums;
+	text-wrap: pretty;
+}
+
+.jobs-insights__links {
+	display: inline-flex;
+	align-items: center;
+	gap: 12px;
+}
+
+/* Sized in CSS so every row's trend shares one scale of width, whatever its peak. */
+.jobs-insights__trend {
+	display: block;
+	width: 72px;
+	height: 16px;
+	fill: var(--senly-color-destructive);
+}
+
+.jobs-insights__trend [data-quiet="true"] {
+	fill: var(--senly-color-border-strong);
+}
+
+/* The text column takes the width the other columns leave and truncates, so the links never scroll out of view. */
+.jobs-errors__error,
+.jobs-insights__fill {
+	width: 100%;
+}
+
+.jobs-insights__truncate {
+	display: block;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	contain: inline-size;
+}
+
+.jobs-errors__stack {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	min-width: 0;
+}
+
+.jobs-errors__class {
+	flex-shrink: 0;
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
+	font-weight: 500;
+}
+
+.jobs-errors__list {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Two lines tell apart groups whose messages differ only at the end. */
+.jobs-errors__message {
+	display: -webkit-box;
+	flex: 1 1 0;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	line-clamp: 2;
+	white-space: normal;
+	overflow-wrap: anywhere;
+	contain: inline-size;
+	color: var(--senly-color-muted-foreground);
+}
+
+@container (width < 40rem) {
+	.jobs-errors__stack {
+		flex-direction: column;
+		align-items: stretch;
+		gap: 0;
+	}
+
+	.jobs-errors__message {
+		flex: none;
+	}
+
+	/* Each link's hit area reaches 3px past its text; the gap keeps the stacked areas apart. */
+	.jobs-insights__links {
+		flex-direction: column;
+		align-items: flex-end;
+		gap: 6px;
+	}
+}
+
+.jobs-errors__list {
+	max-width: 200px;
+}
+
+.jobs-insights__stats {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+	gap: 16px;
+	margin: 0;
+}
+
+.jobs-insights__stat {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.jobs-insights__stat-label {
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	color: var(--senly-color-muted-foreground);
+	white-space: nowrap;
+}
+
+.jobs-insights__stat-value {
+	display: flex;
+	align-items: center;
+	min-height: var(--senly-leading-lg);
+	margin: 0;
+	overflow: hidden;
+	font-size: var(--senly-text-lg);
+	line-height: var(--senly-leading-lg);
+	font-weight: 500;
+	font-variant-numeric: tabular-nums;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.jobs-insights__stat-skeleton {
+	width: 72px;
+	height: 16px;
+}
+
+/* Two charts side by side once each can hold a day of hourly bars; one column below that. */
+.jobs-insights__charts {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+	gap: 14px;
+	min-width: 0;
+}
+
+.jobs-insights__card {
+	min-width: 0;
+}
+
+.jobs-insights__card-head {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.jobs-insights__plot {
+	width: 100%;
+	height: 216px;
+	margin: 0;
+}
+
+.jobs-insights__chart .recharts-surface:focus,
+.jobs-insights__chart .recharts-wrapper:focus {
+	outline: none;
+}
+
+.jobs-insights__chart .recharts-surface:focus-visible,
+.jobs-insights__chart .recharts-wrapper:focus-visible {
+	outline: 2px solid var(--senly-color-ring);
+	outline-offset: 2px;
+}

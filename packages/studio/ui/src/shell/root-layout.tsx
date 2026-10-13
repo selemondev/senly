@@ -58,6 +58,7 @@ import type { ReactElement, ReactNode, RefObject } from "react";
 
 import type { Handshake } from "../lib/connector";
 import { createDomainClient } from "../lib/domain-client";
+import { useJobsAvailable } from "../lib/jobs-queries";
 import { RAIL_OPEN_KEY, usePersistedFlag } from "../lib/persisted-flag";
 import { useHandshake, useTestClocksEnabled } from "../lib/queries";
 import { useTheme } from "../lib/theme";
@@ -457,6 +458,8 @@ const ConnectedShell = ({
 		createDomainClient(session.client, session.pairing),
 		handshake !== undefined,
 	);
+	// Hidden only on a definite "no queues", so a slow or failed probe never takes the page away.
+	const jobsOn = useJobsAvailable() !== false;
 	const [paletteOpen, setPaletteOpen] = useState(false);
 	const [personalizationOpen, setPersonalizationOpen] = useState(false);
 	const [reportOpen, setReportOpen] = useState(false);
@@ -493,7 +496,8 @@ const ConnectedShell = ({
 		});
 	}, [location.pathname, router]);
 
-	// After the first load, focus moves to the new view, unless a route opened its own dialog.
+	// After the first load, focus moves to the new view, unless a route opened its own dialog
+	// or the change came from a route-backed tab, whose arrow-key row keeps focus.
 	useEffect(() => {
 		if (firstPath.current) {
 			firstPath.current = false;
@@ -502,6 +506,7 @@ const ConnectedShell = ({
 		const frame = requestAnimationFrame(() => {
 			const active = document.activeElement;
 			if (active?.closest('[role="dialog"]:not(.studio-drawer)')) return;
+			if (active?.closest('[role="tab"]')) return;
 			const main = mainRef.current;
 			const landing =
 				main?.querySelector<HTMLElement>("[data-landing]") ?? main;
@@ -569,6 +574,7 @@ const ConnectedShell = ({
 
 		for (const item of routableNavItems()) {
 			if (item.id === "test-clocks" && !testClocksOn) continue;
+			if (item.id === "jobs" && !jobsOn) continue;
 			const { to, goKey } = item;
 			if (to === undefined) continue;
 			list.push({
@@ -582,7 +588,7 @@ const ConnectedShell = ({
 			});
 		}
 		return list;
-	}, [theme, onToggleTheme, refetch, navigate, testClocksOn]);
+	}, [theme, onToggleTheme, refetch, navigate, testClocksOn, jobsOn]);
 
 	useRegisterActions(actions);
 
@@ -620,7 +626,11 @@ const ConnectedShell = ({
 					const rows = (
 						<SidebarMenu>
 							{group.items
-								.filter((item) => item.id !== "test-clocks" || testClocksOn)
+								.filter(
+									(item) =>
+										(item.id !== "test-clocks" || testClocksOn) &&
+										(item.id !== "jobs" || jobsOn),
+								)
 								.map((item) => (
 									<NavRow
 										key={item.id}

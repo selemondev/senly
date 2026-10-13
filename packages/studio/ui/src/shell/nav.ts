@@ -184,7 +184,8 @@ export const NAV_GROUPS: NavGroup[] = [
 				to: "/test-clocks",
 				goKey: "K",
 			},
-			{ id: "jobs", label: "Jobs", icon: TimerIcon, phase: 6 },
+			// Hidden by the shell while the connector reports no job queues.
+			{ id: "jobs", label: "Jobs", icon: TimerIcon, to: "/jobs", goKey: "J" },
 		],
 	},
 	{
@@ -271,6 +272,34 @@ export const activeNavTo = (pathname: string): string | undefined => {
 	return active;
 };
 
+const JOBS_TAB_TITLES: Record<string, string> = {
+	runs: "Runs",
+	errors: "Errors",
+	metrics: "Metrics",
+	schedulers: "Schedulers",
+};
+
+const decodeSegment = (segment: string): string => {
+	try {
+		return decodeURIComponent(segment);
+	} catch {
+		return segment;
+	}
+};
+
+/** What follows a section's own path, most specific first: a table name whole, a Jobs tab by name, a record id shortened. */
+const sectionTitleParts = (to: string, rest: string): string[] => {
+	if (to === "/database") return [rest];
+	if (to === "/jobs") {
+		const [tab = "", , id] = rest.split("/");
+		const title = JOBS_TAB_TITLES[tab];
+		if (title !== undefined) {
+			return id === undefined ? [title] : [shortId(decodeSegment(id)), title];
+		}
+	}
+	return [shortId(rest)];
+};
+
 /**
  * The tab title for a path, most specific part first so a row of tabs stays
  * tellable apart when they truncate: `cus_1a2b…9f0c · Customers · Senly Studio`.
@@ -279,7 +308,8 @@ export const activeNavTo = (pathname: string): string | undefined => {
  * that lights the rail), and whatever path follows it leads. Under a domain
  * section that is a record id, shortened the way the tables show it so the
  * section name survives the tab's truncation; under the database explorer it
- * is a table name, kept whole. A path only an `alsoOwns` claims falls back
+ * is a table name, kept whole; under Jobs it is the tab, led by the job id on
+ * a job's page. A path only an `alsoOwns` claims falls back
  * to its own first segment, so `/webhook-deliveries/<id>` still names what
  * it is. A path {@link isUnmatched} flags is titled as not found instead.
  */
@@ -299,7 +329,7 @@ export const pageTitle = (
 		(to === "/" || pathname === to || pathname.startsWith(`${to}/`))
 	) {
 		const rest = pathname.slice(to.length).replace(/^\/+|\/+$/g, "");
-		if (rest !== "") parts.push(to === "/database" ? rest : shortId(rest));
+		if (rest !== "") parts.push(...sectionTitleParts(to, rest));
 		parts.push(item.label);
 	} else {
 		const [section, ...rest] = pathname

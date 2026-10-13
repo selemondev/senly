@@ -1,0 +1,19 @@
+/* JSON is code, so the payload box reads in the mono face with its indentation kept. */
+.jobs-enqueue__payload {
+	min-height: 14rem;
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
+	line-height: 1.5;
+	tab-size: 2;
+	white-space: pre;
+	overflow: auto;
+	resize: vertical;
+}
+
+.jobs-enqueue__note {
+	margin: 0;
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	color: var(--senly-color-muted-foreground);
+	text-wrap: pretty;
+}
