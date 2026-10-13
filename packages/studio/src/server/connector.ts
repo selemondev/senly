@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 
 import type { DatabaseLane } from "../lanes/database";
 import type { DomainRoute } from "../lanes/domain";
+import type { JobsRouteHandlers } from "../lanes/jobs";
 import type { ReferenceLane } from "../lanes/reference";
 import type { SystemRoute } from "../lanes/system";
 import type { HandshakeInfo } from "./handshake";
@@ -28,6 +29,7 @@ export const startStudioConnector = async (options: {
 	shellRoot?: string | undefined;
 	domain?: DomainRoute[] | undefined;
 	system?: { routes: SystemRoute[] } | undefined;
+	jobs?: JobsRouteHandlers | undefined;
 	/** Absent only in suites that boot a bare connector; `launchStudio` always supplies one. */
 	journal?: RpcJournal | undefined;
 }): Promise<{ url: string; stop(): Promise<void> }> => {
@@ -40,6 +42,7 @@ export const startStudioConnector = async (options: {
 		database: options.database ?? null,
 		domain: options.domain ?? null,
 		system: options.system?.routes ?? null,
+		jobs: options.jobs ?? null,
 		journal: options.journal ?? null,
 		reference: options.reference ?? null,
 		referenceAssets: options.referenceAssets ?? createReferenceAssets(),

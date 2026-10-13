@@ -24,6 +24,9 @@ import type { DomainRoute } from "../lanes/domain";
 import { DOMAIN_LANE_BASE, matchDomainRoute } from "../lanes/domain";
 import { STUDIO_ACTOR } from "../lanes/domain/actor";
 import { DOMAIN_ERROR_STATUS } from "../lanes/domain/errors";
+import type { JobsRouteHandlers } from "../lanes/jobs";
+import { JOBS_LANE_BASE, matchJobsRoute } from "../lanes/jobs";
+import { JOBS_ERROR_STATUS } from "../lanes/jobs/contract";
 import type { ReferenceLane } from "../lanes/reference";
 import {
 	REFERENCE_APP_BASE,
@@ -63,6 +66,8 @@ export type StudioRouterContext = {
 	database: DatabaseLane | null;
 	domain: DomainRoute[] | null;
 	system: SystemRoute[] | null;
+	/** `null` only in suites that boot a bare connector; a lane with no queues answers `jobs_unavailable` itself. */
+	jobs: JobsRouteHandlers | null;
 	journal: RpcJournal | null;
 	reference: ReferenceLane | null;
 	referenceAssets: ReferenceAssets;
@@ -131,6 +136,11 @@ const classifyRpc = (
 			lane: "system",
 			op: matched !== null && matched.ok ? matched.route.op : "unknown",
 		};
+	}
+	if (url.pathname.startsWith(`${JOBS_LANE_BASE}/`)) {
+		// The route table is static, so the op is known even before the lane is consulted.
+		const matched = matchJobsRoute(method, url.pathname);
+		return { lane: "jobs", op: matched.ok ? matched.route.op : "unknown" };
 	}
 	if (url.pathname.startsWith(`${DATABASE_LANE_BASE}/`))
 		return {
@@ -269,6 +279,11 @@ export const handleStudioRequest = async (
 	if (url.pathname.startsWith(`${SYSTEM_LANE_BASE}/`)) {
 		// `serveSystem` answers every failure itself, so nothing escapes this handler.
 		return serveSystem(request, response, url, ctx, corsOrigin);
+	}
+
+	if (url.pathname.startsWith(`${JOBS_LANE_BASE}/`)) {
+		// `serveJobs` answers every failure itself, so nothing escapes this handler.
+		return serveJobs(request, response, url, ctx, corsOrigin);
 	}
 
 	if (
@@ -486,6 +501,127 @@ const serveDomain = async (
 	}
 
 	const result = await match.route.handle(url, payload);
+	respond(response, result.status, JSON.stringify(result.body), headers);
+};
+
+const jobsError = (
+	response: StudioResponse,
+	code: keyof typeof JOBS_ERROR_STATUS,
+	message: string,
+	headers: Record<string, string>,
+): void =>
+	respond(
+		response,
+		JOBS_ERROR_STATUS[code],
+		JSON.stringify({ code, message }),
+		headers,
+	);
+
+const serveJobs = async (
+	request: StudioRequest,
+	response: StudioResponse,
+	url: URL,
+	ctx: StudioRouterContext,
+	corsOrigin: string | null,
+): Promise<void> => {
+	const headers: Record<string, string> = {
+		"content-type": "application/json",
+	};
+	// Echo the allowlisted origin on errors too, or the UI cannot read them.
+	if (corsOrigin !== null) headers["access-control-allow-origin"] = corsOrigin;
+
+	const verdict = ctx.guard.authorize({
+		headers: { get: (name: string) => headerGet(request.headers, name) },
+		url: url.href,
+	});
+	if (!verdict.ok) {
+		respond(
+			response,
+			verdict.status,
+			JSON.stringify({ error: verdict.reason }),
+			headers,
+		);
+		return;
+	}
+
+	const handlers = ctx.jobs;
+	if (handlers === null) {
+		jobsError(
+			response,
+			"jobs_unavailable",
+			"this connector was started without a jobs lane, so no queues can be read.",
+			headers,
+		);
+		return;
+	}
+
+	const method = request.method ?? "GET";
+	const mutating = MUTATING_METHODS[method] === true;
+
+	// Refuse before reading the body, because a read-only answer does not depend on the payload.
+	if (mutating && ctx.handshake.readOnly) {
+		jobsError(
+			response,
+			"read_only",
+			`this connector is running read-only, so ${method} ${url.pathname} was not run against the queues.`,
+			headers,
+		);
+		return;
+	}
+
+	const match = matchJobsRoute(method, url.pathname);
+	if (!match.ok) {
+		if (match.reason === "method_not_allowed") {
+			jobsError(
+				response,
+				"method_not_allowed",
+				`${method} is not allowed on ${url.pathname}; this path answers ${match.allow.join(", ")}.`,
+				{ ...headers, allow: match.allow.join(", ") },
+			);
+			return;
+		}
+		jobsError(
+			response,
+			"unknown_route",
+			`no jobs route answers ${url.pathname}.`,
+			headers,
+		);
+		return;
+	}
+
+	let payload: unknown;
+	if (mutating) {
+		const body = await readBody(request, DOMAIN_BODY_LIMIT_BYTES, "jobs");
+		if (!body.ok) {
+			// Close after the flush so the refusal reaches the client and the rest of the upload does not.
+			jobsError(response, "invalid_input", body.message, {
+				...headers,
+				connection: "close",
+			});
+			response.on("finish", () => request.destroy?.());
+			return;
+		}
+		if (body.text.trim() !== "") {
+			try {
+				payload = JSON.parse(body.text);
+			} catch {
+				// The parser's message quotes the bad bytes back, so send a fixed sentence.
+				jobsError(
+					response,
+					"invalid_input",
+					"the request body is not valid json.",
+					headers,
+				);
+				return;
+			}
+		}
+	}
+
+	const result = await handlers[match.route.op]({
+		params: match.params,
+		url,
+		body: payload,
+	});
 	respond(response, result.status, JSON.stringify(result.body), headers);
 };
 
