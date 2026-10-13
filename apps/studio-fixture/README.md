@@ -104,6 +104,28 @@ columns with nested objects and arrays (`customers.metadata`,
 cell renderers have real structured values to display. The Senly schema
 declares no `bytea` column, so none is seeded.
 
+## Job history
+
+```bash
+bun run seed:jobs   # fill the five Senly BullMQ queues; run after `seed`
+```
+
+`seed:jobs` empties `senly-webhook-delivery`, `senly-payment-process`,
+`senly-invoice-process`, `senly-subscription-process` and `senly-email-delivery`,
+then writes about 650 jobs over the seeded rows' ids, with Senly's job names,
+jobIds, payloads, return values and worker errors:
+
+- completed and failed history over the last 7 days, about half of it in the
+  last 24 hours, including jobs that failed and then succeeded on a retry;
+- waiting, prioritized and delayed jobs, and webhook deliveries waiting to retry;
+- the 12 repeatable schedulers Senly registers, with their ids, intervals and
+  job names.
+
+The email queue stays paused, because the fixture configures no email adapter.
+The jobs are the same on every run (fixed PRNG seed); their times are relative
+to the current minute. Redis keeps no data across `down`, so run `seed:jobs`
+again after every `up`.
+
 ## Configuration
 
 | Variable               | Default                   | Purpose                               |
