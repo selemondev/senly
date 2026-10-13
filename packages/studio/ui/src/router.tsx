@@ -27,6 +27,18 @@ import { eventsSearchSchema } from "./routes/events/search";
 import { InvoiceDetailPage } from "./routes/invoices/detail";
 import { InvoicesListPage } from "./routes/invoices/list";
 import { invoicesSearchSchema } from "./routes/invoices/search";
+import { JobDetailPage } from "./routes/jobs/detail";
+import { JobErrorsPage } from "./routes/jobs/errors";
+import { JobsLayout } from "./routes/jobs/layout";
+import { JobMetricsPage } from "./routes/jobs/metrics";
+import { JobsOverviewPage } from "./routes/jobs/overview";
+import { JobRunsPage } from "./routes/jobs/runs";
+import { JobSchedulersPage } from "./routes/jobs/schedulers";
+import {
+	jobDetailSearchSchema,
+	jobRunsSearchSchema,
+	jobSchedulersSearchSchema,
+} from "./routes/jobs/search";
 import { LogsPage } from "./routes/logs/index";
 import { logsSearchSchema } from "./routes/logs/view";
 import { MeterDetailPage } from "./routes/meters/detail";
@@ -379,6 +391,55 @@ const testClockDetailRoute = createRoute({
 	component: TestClockDetailPage,
 });
 
+const jobsRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/jobs",
+	component: JobsLayout,
+});
+
+const jobsOverviewRoute = createRoute({
+	getParentRoute: () => jobsRoute,
+	path: "/",
+	component: JobsOverviewPage,
+});
+
+const jobRunsRoute = createRoute({
+	getParentRoute: () => jobsRoute,
+	path: "runs",
+	validateSearch: (input: Record<string, unknown>) =>
+		jobRunsSearchSchema.parse(input),
+	component: JobRunsPage,
+});
+
+// A sibling of the feed rather than its child, so the feed needs no outlet and the job page drops the tab row.
+const jobDetailRoute = createRoute({
+	getParentRoute: () => jobsRoute,
+	path: "runs/$queue/$id",
+	validateSearch: (input: Record<string, unknown>) =>
+		jobDetailSearchSchema.parse(input),
+	component: JobDetailPage,
+});
+
+const jobErrorsRoute = createRoute({
+	getParentRoute: () => jobsRoute,
+	path: "errors",
+	component: JobErrorsPage,
+});
+
+const jobMetricsRoute = createRoute({
+	getParentRoute: () => jobsRoute,
+	path: "metrics",
+	component: JobMetricsPage,
+});
+
+const jobSchedulersRoute = createRoute({
+	getParentRoute: () => jobsRoute,
+	path: "schedulers",
+	validateSearch: (input: Record<string, unknown>) =>
+		jobSchedulersSearchSchema.parse(input),
+	component: JobSchedulersPage,
+});
+
 // Code-based routes: the set is small, every page loads eagerly, and the tree stays greppable.
 const routeTree = rootRoute.addChildren([
 	indexRoute,
@@ -410,6 +471,14 @@ const routeTree = rootRoute.addChildren([
 	webhookDeliveriesRoute.addChildren([webhookDeliveryDetailRoute]),
 	logsRoute,
 	testClocksRoute.addChildren([testClocksListRoute, testClockDetailRoute]),
+	jobsRoute.addChildren([
+		jobsOverviewRoute,
+		jobRunsRoute,
+		jobDetailRoute,
+		jobErrorsRoute,
+		jobMetricsRoute,
+		jobSchedulersRoute,
+	]),
 	databaseRoute.addChildren([
 		databaseIndexRoute,
 		databaseConsoleRoute,
