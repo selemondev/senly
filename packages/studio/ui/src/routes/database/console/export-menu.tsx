@@ -1,8 +1,3 @@
-/**
- * The anchor-click download is lifted from data-peek's `downloadFile` —
- * `apps/desktop/src/renderer/src/lib/export.ts`, MIT,
- * Copyright (c) 2024 Rohith Gilla.
- */
 import { Button } from "@senly/ui/button";
 import {
 	DropdownMenu,
@@ -19,6 +14,7 @@ import { useState } from "react";
 import type { ReactElement } from "react";
 
 import type { StatementResult } from "../../../../../src/lanes/database/contract";
+import { download } from "../../../lib/download";
 import { exportFilename, exportMimeType, serializeExport } from "./export";
 import type { ExportFormat, ExportSource } from "./export";
 import { exportScopeLabel, resultUnit } from "./results-view";
@@ -44,17 +40,6 @@ const FORMATS: { format: ExportFormat; label: string; note: string }[] = [
 		note: "The lossless one: null stays null, an empty string stays empty, and bytea keeps its envelope.",
 	},
 ];
-
-const download = (text: string, filename: string, mimeType: string): void => {
-	const url = URL.createObjectURL(new Blob([text], { type: mimeType }));
-	const link = document.createElement("a");
-	link.href = url;
-	link.download = filename;
-	document.body.append(link);
-	link.click();
-	link.remove();
-	URL.revokeObjectURL(url);
-};
 
 export const ConsoleExportMenu = ({
 	source,

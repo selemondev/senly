@@ -101,3 +101,11 @@ export const objectRoute = (
 		? { to: route.to, id, objectType }
 		: null;
 };
+
+/** A public id found on its own, such as a job payload's `cus_…`, matched to its record page by prefix. */
+export const recordRouteForId = (id: string): ObjectRoute | null => {
+	for (const [objectType, route] of Object.entries(OBJECT_ROUTES)) {
+		if (id.startsWith(route.prefix)) return objectRoute(objectType, id);
+	}
+	return null;
+};

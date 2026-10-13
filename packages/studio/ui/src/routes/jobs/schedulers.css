@@ -1,0 +1,116 @@
+.schedulers__tabs {
+	align-self: flex-start;
+}
+
+.schedulers__count {
+	margin-inline-start: 6px;
+	font-variant-numeric: tabular-nums;
+	color: var(--senly-color-muted-foreground);
+}
+
+.schedulers__schedule {
+	display: inline-flex;
+	align-items: baseline;
+	gap: 6px;
+	white-space: nowrap;
+}
+
+.schedulers__last-run {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	color: inherit;
+	text-decoration: none;
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+}
+
+@media (hover: hover) {
+	.schedulers__last-run:hover .schedulers__duration {
+		text-decoration: underline;
+	}
+}
+
+.schedulers__last-run:focus-visible {
+	outline: 2px solid var(--senly-color-ring);
+	outline-offset: 2px;
+	border-radius: var(--senly-radius-small);
+}
+
+.schedulers__duration {
+	color: var(--senly-color-muted-foreground);
+}
+
+.schedulers__run {
+	display: flex;
+	justify-content: flex-end;
+}
+
+.schedulers__run-icon {
+	display: none;
+}
+
+.schedulers__name-schedule {
+	display: none;
+}
+
+/* The Schedule column hides below 40rem, so the schedule moves under the name. */
+@container (width < 40rem) {
+	.schedulers__name-text,
+	.schedulers__name-schedule {
+		display: block;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.schedulers__name-schedule {
+		font-family: var(--senly-font-sans);
+		font-size: var(--senly-text-sm);
+		font-weight: 400;
+		color: var(--senly-color-muted-foreground);
+	}
+
+	.schedulers__name-schedule .schedulers__schedule {
+		display: inline;
+	}
+
+	.schedulers__name-schedule .schedulers__schedule > * + * {
+		margin-inline-start: 6px;
+	}
+}
+
+/* Below 30rem the name, time and Run now columns share a phone's width, so names truncate sooner and the due time moves into the badge's title. */
+@container (width < 30rem) {
+	.domain-rows__name.schedulers__name {
+		max-width: 9rem;
+	}
+
+	/* `Runs at` is a full date and time, wider than the overdue badge. */
+	.domain-rows__name.schedulers__job-name {
+		max-width: 7rem;
+	}
+
+	.schedulers__next .domain-note {
+		display: none;
+	}
+}
+
+/* At 320–360px even a truncated name leaves no room for a labelled button. */
+@container (width < 22rem) {
+	.schedulers__run-full {
+		display: none;
+	}
+
+	.schedulers__run-icon {
+		display: inline-flex;
+	}
+
+	.domain-rows__name.schedulers__name {
+		max-width: 8rem;
+	}
+
+	.domain-rows__name.schedulers__job-name {
+		max-width: 5.5rem;
+	}
+}
