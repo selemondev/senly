@@ -1,0 +1,543 @@
+/** A job Senly's workers handle, with the name its enqueue helper gives it and an example payload. */
+export type JobTemplate = {
+	/** Unique within its queue: `data.type` where the queue dispatches on it, else the job name. */
+	readonly id: string;
+	readonly label: string;
+	readonly name: string;
+	readonly data: Readonly<Record<string, unknown>>;
+};
+
+const DARAJA = "DARAJA";
+const PROVIDER_ACCOUNT = "default";
+
+const CUSTOMER = "cus_01a13337-e721-7650-a69e-0d37f2a74de4";
+const INTENT = "pi_01a13103-957e-7893-923f-0824128b2f33";
+const INVOICE = "in_01a13161-78c0-70ee-9531-985d5d9dc9f8";
+const SUBSCRIPTION = "sub_01a134af-ebf7-7160-8999-50d836f675cc";
+const REFUND = "ref_01a13418-ccba-73d8-91e2-0b8f6b0d549b";
+const EVENT = "evt_01a1315a-793e-70f1-acad-4a268d116ece";
+const ENDPOINT = "we_01a13526-be16-7393-b28c-105d1fb17c23";
+const DELIVERY = "whd_01a135ac-3719-7f2a-953f-48f1a09f76b5";
+const TEST_CLOCK = "clock_01a1311f-6307-765a-95e6-0af593bd04cf";
+const BENEFIT = "ben_01a13106-4094-70bc-b898-d190f9ebdacc";
+const BENEFIT_GRANT = "bgr_01a13514-be39-74a0-a217-beaddbc496cb";
+const CHECKOUT_REQUEST = "ws_CO_13102026101523456789";
+const RECEIPT = "TJD4K8L2QX";
+const EMAIL = "amina.wanjiru@example.com";
+const PHONE = "254712345678";
+const PAYLOAD_HASH =
+	"9f2c4e1a7b3d5f6081a2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718";
+const AUTH_SUBJECT = "Yq8nT2vLb3HcR6mWx0pK4sJd9fGa1eZu";
+
+export const WEBHOOK_TEMPLATES = [
+	{
+		id: "delivery",
+		label: "Deliver webhook",
+		name: `webhook:deliver:${EVENT}`,
+		data: {
+			type: "delivery",
+			data: {
+				delivery_id: DELIVERY,
+				endpoint_id: ENDPOINT,
+				event_id: EVENT,
+				event_type: "invoice.paid",
+				url: "https://api.example.com/webhooks/senly",
+				payload: {
+					id: EVENT,
+					type: "invoice.paid",
+					data: { object: { id: INVOICE, customer: CUSTOMER } },
+				},
+				api_version: "2026-08-27",
+				trigger: "MANUAL",
+			},
+		},
+	},
+	{
+		id: "reconcile_pending",
+		label: "Reconcile pending deliveries",
+		name: "reconcile-pending-webhooks",
+		data: { type: "reconcile_pending" },
+	},
+] as const satisfies readonly JobTemplate[];
+
+export const PAYMENT_TEMPLATES = [
+	{
+		id: "payment_initiation",
+		label: "Start M-Pesa payment",
+		name: `payment:initiate:${DARAJA}`,
+		data: {
+			type: "payment_initiation",
+			data: {
+				payment_intent_id: INTENT,
+				provider: DARAJA,
+				provider_account_id: PROVIDER_ACCOUNT,
+				phone_number: PHONE,
+				amount: 1500,
+				currency: "KES",
+				description: "Pro plan, October",
+				account_reference: "INV-0042",
+			},
+		},
+	},
+	{
+		id: "callback",
+		label: "Process payment callback",
+		name: `payment:callback:${DARAJA}`,
+		data: {
+			type: "callback",
+			data: {
+				provider: DARAJA,
+				provider_account_id: PROVIDER_ACCOUNT,
+				payment_intent_id: INTENT,
+				provider_transaction_id: CHECKOUT_REQUEST,
+				provider_event_id: `${DARAJA}:${CHECKOUT_REQUEST}`,
+				provider_event_payload_hash: PAYLOAD_HASH,
+				merchant_request_id: "29115-34620561-1",
+				provider_receipt_number: RECEIPT,
+				amount: 1500,
+				phone_number: PHONE,
+				transaction_date: "20261013101523",
+				result_code: 0,
+				result_description: "The service request is processed successfully.",
+				raw_callback: {
+					Body: {
+						stkCallback: {
+							MerchantRequestID: "29115-34620561-1",
+							CheckoutRequestID: CHECKOUT_REQUEST,
+							ResultCode: 0,
+							ResultDesc: "The service request is processed successfully.",
+						},
+					},
+				},
+			},
+		},
+	},
+	{
+		id: "status_check",
+		label: "Check payment status",
+		name: `payment:status_check:${DARAJA}`,
+		data: {
+			type: "status_check",
+			data: {
+				payment_intent_id: INTENT,
+				provider: DARAJA,
+				provider_account_id: PROVIDER_ACCOUNT,
+				provider_transaction_id: CHECKOUT_REQUEST,
+				attempt: 1,
+				max_attempts: 5,
+			},
+		},
+	},
+	{
+		id: "refund_initiation",
+		label: "Start refund",
+		name: `refund:initiate:${DARAJA}`,
+		data: {
+			type: "refund_initiation",
+			data: {
+				refund_id: REFUND,
+				provider: DARAJA,
+				provider_account_id: PROVIDER_ACCOUNT,
+			},
+		},
+	},
+	{
+		id: "refund_result",
+		label: "Process refund result",
+		name: `refund:result:${DARAJA}`,
+		data: {
+			type: "refund_result",
+			data: {
+				refund_id: REFUND,
+				provider: DARAJA,
+				provider_account_id: PROVIDER_ACCOUNT,
+				provider_event_id: `${DARAJA}:AG_20261013_00004a2b1c3d4e5f6a7b`,
+				provider_event_payload_hash: PAYLOAD_HASH,
+				result_code: 0,
+				result_description: "The service request is processed successfully.",
+				provider_transaction_id: "TJD4K9M3RY",
+				raw_callback: {
+					Result: {
+						ResultType: 0,
+						ResultCode: 0,
+						OriginatorConversationID: "AG_20261013_00004a2b1c3d4e5f6a7b",
+						TransactionID: "TJD4K9M3RY",
+					},
+				},
+			},
+		},
+	},
+	{
+		id: "status_poll",
+		label: "Poll stuck payments",
+		name: "poll-stuck-payments",
+		data: { type: "status_poll" },
+	},
+	{
+		id: "refund_status_sweep",
+		label: "Sweep stale refunds",
+		name: "sweep-stale-refunds",
+		data: { type: "refund_status_sweep" },
+	},
+	{
+		id: "pull_recovery_sweep",
+		label: "Sweep pulled transactions",
+		name: "sweep-pulled-transactions",
+		data: { type: "pull_recovery_sweep" },
+	},
+	{
+		id: "ledger_conservation_check",
+		label: "Check ledger conservation",
+		name: "check-ledger-conservation",
+		data: { type: "ledger_conservation_check" },
+	},
+	{
+		id: "checkout_session_expiry_sweep",
+		label: "Expire checkout sessions",
+		name: "expire-checkout-sessions",
+		data: { type: "checkout_session_expiry_sweep" },
+	},
+] as const satisfies readonly JobTemplate[];
+
+export const INVOICE_TEMPLATES = [
+	{
+		id: "finalize",
+		label: "Finalize invoice",
+		name: "invoice:finalize",
+		data: { type: "finalize", data: { invoice_id: INVOICE } },
+	},
+	{
+		id: "auto_charge",
+		label: "Charge invoice",
+		name: "invoice:auto_charge",
+		data: {
+			type: "auto_charge",
+			data: { invoice_id: INVOICE, payment_intent_id: INTENT },
+		},
+	},
+	{
+		id: "void",
+		label: "Void invoice",
+		name: "invoice:void",
+		data: {
+			type: "void",
+			data: { invoice_id: INVOICE, reason: "Duplicate of INV-0041" },
+		},
+	},
+	{
+		id: "auto_finalize_check",
+		label: "Check invoices to finalize",
+		name: "check-auto-finalize",
+		data: { type: "auto_finalize_check" },
+	},
+	{
+		id: "invoice_dunning_sweep",
+		label: "Sweep invoices in arrears",
+		name: "sweep-arrears-invoices",
+		data: { type: "invoice_dunning_sweep" },
+	},
+] as const satisfies readonly JobTemplate[];
+
+export const SUBSCRIPTION_TEMPLATES = [
+	{
+		id: "renewal",
+		label: "Renew subscription",
+		name: "subscription:renewal",
+		data: {
+			type: "renewal",
+			data: {
+				subscription_id: SUBSCRIPTION,
+				period_end: "2026-11-13T00:00:00.000Z",
+			},
+		},
+	},
+	{
+		id: "trial_end",
+		label: "End trial",
+		name: "subscription:trial_end",
+		data: { type: "trial_end", data: { subscription_id: SUBSCRIPTION } },
+	},
+	{
+		id: "dunning",
+		label: "Retry failed renewal",
+		name: "subscription:dunning",
+		data: {
+			type: "dunning",
+			data: {
+				subscription_id: SUBSCRIPTION,
+				invoice_id: INVOICE,
+				attempt: 1,
+				max_attempts: 4,
+			},
+		},
+	},
+	{
+		id: "cancel",
+		label: "Cancel subscription",
+		name: "subscription:cancel",
+		data: {
+			type: "cancel",
+			data: {
+				subscription_id: SUBSCRIPTION,
+				reason: "Requested by customer",
+				cancel_at_period_end: true,
+			},
+		},
+	},
+	{
+		id: "pause",
+		label: "Pause subscription",
+		name: "subscription:pause",
+		data: { type: "pause", data: { subscription_id: SUBSCRIPTION } },
+	},
+	{
+		id: "resume",
+		label: "Resume subscription",
+		name: "subscription:resume",
+		data: { type: "resume", data: { subscription_id: SUBSCRIPTION } },
+	},
+	{
+		id: "renewal_check",
+		label: "Check due renewals",
+		name: "check-renewals",
+		data: { type: "renewal_check" },
+	},
+	{
+		id: "trial_end_check",
+		label: "Check ending trials",
+		name: "check-trial-ends",
+		data: { type: "trial_end_check" },
+	},
+	{
+		id: "resume_check",
+		label: "Check due resumes",
+		name: "check-resumes",
+		data: { type: "resume_check" },
+	},
+	{
+		id: "dunning_check",
+		label: "Check due renewal retries",
+		name: "check-dunning-retries",
+		data: { type: "dunning_check" },
+	},
+	{
+		id: "benefit_fulfillment_sweep",
+		label: "Sweep pending benefit fulfillments",
+		name: "sweep-pending-benefit-fulfillments",
+		data: { type: "benefit_fulfillment_sweep" },
+	},
+] as const satisfies readonly JobTemplate[];
+
+/** Email payloads are flat: `type` sits beside `to` rather than wrapping a `data` field. */
+export const EMAIL_TEMPLATES = [
+	{
+		id: "invoice.finalized",
+		label: "Invoice finalized email",
+		name: "email:invoice.finalized",
+		data: {
+			type: "invoice.finalized",
+			to: EMAIL,
+			customer_id: CUSTOMER,
+			data: {
+				invoice_id: INVOICE,
+				invoice_number: "INV-0042",
+				amount_due: 1500,
+				payment_link: "https://pay.example.com/i/in_01a13161",
+				due_date: 1792886400,
+			},
+		},
+	},
+	{
+		id: "invoice.reminder",
+		label: "Invoice reminder email",
+		name: "email:invoice.reminder",
+		data: {
+			type: "invoice.reminder",
+			to: EMAIL,
+			customer_id: CUSTOMER,
+			data: {
+				invoice_id: INVOICE,
+				invoice_number: "INV-0042",
+				amount_due: 1500,
+				payment_link: "https://pay.example.com/i/in_01a13161",
+				due_date: 1792886400,
+				stage: "due",
+			},
+		},
+	},
+	{
+		id: "invoice.paid",
+		label: "Invoice paid email",
+		name: "email:invoice.paid",
+		data: {
+			type: "invoice.paid",
+			to: EMAIL,
+			customer_id: CUSTOMER,
+			data: {
+				invoice_id: INVOICE,
+				invoice_number: "INV-0042",
+				amount_paid: 1500,
+			},
+		},
+	},
+	{
+		id: "invoice.payment_failed",
+		label: "Payment failed email",
+		name: "email:invoice.payment_failed",
+		data: {
+			type: "invoice.payment_failed",
+			to: EMAIL,
+			customer_id: CUSTOMER,
+			data: {
+				subscription_id: SUBSCRIPTION,
+				invoice_id: INVOICE,
+				attempt: 1,
+				max_attempts: 4,
+			},
+		},
+	},
+	{
+		id: "invoice.upcoming",
+		label: "Upcoming invoice email",
+		name: "email:invoice.upcoming",
+		data: {
+			type: "invoice.upcoming",
+			to: EMAIL,
+			customer_id: CUSTOMER,
+			data: { invoice_id: INVOICE, due_date: 1792886400 },
+		},
+	},
+	{
+		id: "subscription.trial_ending",
+		label: "Trial ending email",
+		name: "email:subscription.trial_ending",
+		data: {
+			type: "subscription.trial_ending",
+			to: EMAIL,
+			customer_id: CUSTOMER,
+			data: {
+				subscription_id: SUBSCRIPTION,
+				invoice_id: INVOICE,
+				trial_end: "2026-10-16T00:00:00.000Z",
+			},
+		},
+	},
+	{
+		id: "subscription.canceled",
+		label: "Subscription canceled email",
+		name: "email:subscription.canceled",
+		data: {
+			type: "subscription.canceled",
+			to: EMAIL,
+			customer_id: CUSTOMER,
+			data: { subscription_id: SUBSCRIPTION, reason: "Requested by customer" },
+		},
+	},
+	{
+		id: "benefits.ready",
+		label: "Benefits ready email",
+		name: "email:benefits.ready",
+		data: {
+			type: "benefits.ready",
+			to: EMAIL,
+			customer_id: CUSTOMER,
+			data: {
+				portal_link:
+					"https://billing.example.com/benefits/bpt_4b9f2c7e1a3d5f60",
+			},
+		},
+	},
+] as const satisfies readonly JobTemplate[];
+
+export const TEST_CLOCK_TEMPLATES = [
+	{
+		id: "test_clock_advance",
+		label: "Advance test clock",
+		name: "test_clock:advance",
+		data: { type: "test_clock_advance", data: { test_clock_id: TEST_CLOCK } },
+	},
+] as const satisfies readonly JobTemplate[];
+
+const BENEFIT_PAYLOAD = {
+	benefitGrantId: BENEFIT_GRANT,
+	benefitId: BENEFIT,
+	customerId: CUSTOMER,
+} as const;
+
+/** Discord, GitHub and Slack grant and revoke a benefit with the same payload. */
+const benefitTemplates = (service: string) =>
+	[
+		{
+			id: "deliver",
+			label: `Grant ${service} benefit`,
+			name: "deliver",
+			data: BENEFIT_PAYLOAD,
+		},
+		{
+			id: "revoke",
+			label: `Revoke ${service} benefit`,
+			name: "revoke",
+			data: BENEFIT_PAYLOAD,
+		},
+	] as const satisfies readonly JobTemplate[];
+
+export const DISCORD_TEMPLATES = benefitTemplates("Discord");
+export const GITHUB_TEMPLATES = benefitTemplates("GitHub");
+export const SLACK_TEMPLATES = benefitTemplates("Slack");
+
+export const BETTER_AUTH_TEMPLATES = [
+	{
+		id: "syncSubject",
+		label: "Sync signed-in user",
+		name: "syncSubject",
+		data: {
+			auth_subject_id: AUTH_SUBJECT,
+			email: EMAIL,
+			name: "Amina Wanjiru",
+		},
+	},
+	{
+		id: "cleanupSubject",
+		label: "Clean up deleted user",
+		name: "cleanupSubject",
+		data: { auth_subject_id: AUTH_SUBJECT },
+	},
+	{
+		id: "auditLinks",
+		label: "Audit customer links",
+		name: "auditLinks",
+		data: { customer_id: CUSTOMER },
+	},
+] as const satisfies readonly JobTemplate[];
+
+/** Keyed by the queue key the overview reports: Senly's `$queues` keys, and `plugin:<namespace>` for plugin queues. */
+export const JOB_TEMPLATES: Readonly<Record<string, readonly JobTemplate[]>> = {
+	webhook: WEBHOOK_TEMPLATES,
+	payment: PAYMENT_TEMPLATES,
+	invoice: INVOICE_TEMPLATES,
+	subscription: SUBSCRIPTION_TEMPLATES,
+	email: EMAIL_TEMPLATES,
+	testClock: TEST_CLOCK_TEMPLATES,
+	"plugin:discord": DISCORD_TEMPLATES,
+	"plugin:github": GITHUB_TEMPLATES,
+	"plugin:slack": SLACK_TEMPLATES,
+	"plugin:betterAuth": BETTER_AUTH_TEMPLATES,
+};
+
+export const templatesForQueue = (
+	key: string | undefined,
+): readonly JobTemplate[] =>
+	key === undefined ? [] : (JOB_TEMPLATES[key] ?? []);
+
+/** The template a job came from: by `data.type` where the queue dispatches on it, else by name, so a clone keeps its type selected. */
+export const templateForJob = (
+	key: string | undefined,
+	name: string,
+	data: Readonly<Record<string, unknown>> | undefined,
+): JobTemplate | undefined => {
+	const templates = templatesForQueue(key);
+	const type = data?.type;
+	return typeof type === "string"
+		? templates.find((template) => template.data.type === type)
+		: templates.find((template) => template.name === name);
+};

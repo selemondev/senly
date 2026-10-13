@@ -1,0 +1,31 @@
+/* The title and its lede stack, so the lede wraps under the title instead of beside it. */
+.jobs-layout__heading {
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 2px;
+}
+
+.jobs-layout__lede {
+	margin: 0;
+	max-width: 60ch;
+	font-size: var(--senly-text-base);
+	line-height: var(--senly-leading-base);
+	color: var(--senly-color-muted-foreground);
+	text-wrap: pretty;
+}
+
+/* The five tabs outgrow a 360px screen; the row scrolls on its own instead of clipping the last tab. */
+.jobs-layout__tabs > .senly-tabs__list {
+	max-width: 100%;
+	overflow-x: auto;
+}
+
+/* Fills what the header and tabs leave, so a page's own list scrolls inside it rather than the page. */
+.jobs-layout__page {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	gap: 14px;
+	min-width: 0;
+	min-height: 0;
+}

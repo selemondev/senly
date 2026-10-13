@@ -160,3 +160,22 @@ describe("phase 5 usage wiring", () => {
 		expect(activeNavTo("/events")).toBe("/events");
 	});
 });
+
+describe("jobs wiring", () => {
+	it("makes the Jobs item a live link on G then J", () => {
+		const jobs = itemById("jobs");
+		expect([jobs.to, jobs.goKey, jobs.phase]).toEqual([
+			"/jobs",
+			"J",
+			undefined,
+		]);
+		expect(routableNavItems()).toContain(jobs);
+	});
+
+	it("keeps the Jobs row lit on every tab and on a job", () => {
+		expect(activeNavTo("/jobs")).toBe("/jobs");
+		expect(activeNavTo("/jobs/runs")).toBe("/jobs");
+		expect(activeNavTo("/jobs/schedulers")).toBe("/jobs");
+		expect(activeNavTo("/jobs/runs/senly-payment-process/42")).toBe("/jobs");
+	});
+});

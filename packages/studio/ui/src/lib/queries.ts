@@ -131,6 +131,7 @@ import {
 	isStaleInvoiceWrite,
 	isStaleSubscriptionWrite,
 } from "./domain-errors";
+import { JobsLaneError } from "./jobs-client";
 import type { SseFrame, StreamOutcome } from "./system-client";
 import { appendCapped, nextBackoffMs, openSystemStream } from "./system-client";
 
@@ -327,10 +328,14 @@ export const studioQueryKeys = {
 };
 
 /** Connector and lane errors need the user to act, so retrying them only delays the explanation. */
-const retryTransportOnly = (failureCount: number, error: Error): boolean =>
+export const retryTransportOnly = (
+	failureCount: number,
+	error: Error,
+): boolean =>
 	error instanceof ConnectorError ||
 	error instanceof DatabaseLaneError ||
-	error instanceof DomainLaneError
+	error instanceof DomainLaneError ||
+	error instanceof JobsLaneError
 		? false
 		: failureCount < 1;
 
