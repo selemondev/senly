@@ -3,16 +3,39 @@
 }
 
 .schedulers__count {
-	margin-inline-start: 6px;
 	font-variant-numeric: tabular-nums;
-	color: var(--senly-color-muted-foreground);
 }
 
 .schedulers__schedule {
 	display: inline-flex;
-	align-items: baseline;
+	align-items: center;
 	gap: 6px;
 	white-space: nowrap;
+}
+
+.schedulers__pattern {
+	font-family: var(--senly-font-mono);
+}
+
+.schedulers__ident {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.schedulers__name-text,
+.schedulers__sub {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.schedulers__sub {
+	font-size: var(--senly-text-sm);
+	font-weight: 400;
+	line-height: var(--senly-leading-sm);
+	color: var(--senly-color-muted-foreground);
 }
 
 .schedulers__last-run {
@@ -52,31 +75,17 @@
 
 .schedulers__name-schedule {
 	display: none;
+	font-family: var(--senly-font-sans);
 }
 
-/* The Schedule column hides below 40rem, so the schedule moves under the name. */
+/* The Schedule column hides below 40rem, so the schedule takes the key's place under the name. */
 @container (width < 40rem) {
-	.schedulers__name-text,
+	.schedulers__key {
+		display: none;
+	}
+
 	.schedulers__name-schedule {
 		display: block;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
-	.schedulers__name-schedule {
-		font-family: var(--senly-font-sans);
-		font-size: var(--senly-text-sm);
-		font-weight: 400;
-		color: var(--senly-color-muted-foreground);
-	}
-
-	.schedulers__name-schedule .schedulers__schedule {
-		display: inline;
-	}
-
-	.schedulers__name-schedule .schedulers__schedule > * + * {
-		margin-inline-start: 6px;
 	}
 }
 
@@ -86,7 +95,7 @@
 		max-width: 9rem;
 	}
 
-	/* `Runs at` is a full date and time, wider than the overdue badge. */
+	/* A relative run time such as "in 21 minutes" is wider than the overdue badge. */
 	.domain-rows__name.schedulers__job-name {
 		max-width: 7rem;
 	}
