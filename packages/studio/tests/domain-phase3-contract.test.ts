@@ -4,6 +4,7 @@ import {
 	decodeDeliveryListQuery,
 	decodeEventListQuery,
 	decodePaymentIntentListQuery,
+	decodeReceiptListQuery,
 	decodeTransactionListQuery,
 	decodeWebhookEndpointListQuery,
 	deliverySummarySchema,
@@ -12,9 +13,11 @@ import {
 	encodeDeliveryListQuery,
 	encodeEventListQuery,
 	encodePaymentIntentListQuery,
+	encodeReceiptListQuery,
 	encodeTransactionListQuery,
 	encodeWebhookEndpointListQuery,
 	paymentIntentIdSchema,
+	receiptIdSchema,
 	transactionIdSchema,
 	webhookDeliveryDetailSchema,
 	webhookEndpointIdSchema,
@@ -32,6 +35,7 @@ const EVENT_ID = "evt_01234567-89ab-cdef-0123-456789abcdef";
 const ENDPOINT_ID = "we_01234567-89ab-cdef-0123-456789abcdef";
 const DELIVERY_ID = "whd_01234567-89ab-cdef-0123-456789abcdef";
 const CUSTOMER_ID = "cus_01234567-89ab-cdef-0123-456789abcdef";
+const RECEIPT_ID = "01234567-89ab-cdef-0123-456789abcdef";
 
 const rejection = async (
 	run: () => Promise<unknown>,
@@ -64,6 +68,15 @@ describe("phase 3 id shapes", () => {
 	it("keeps each resource's prefix to itself", () => {
 		expect(transactionIdSchema.safeParse(INTENT_ID).success).toBe(false);
 		expect(webhookEndpointIdSchema.safeParse(DELIVERY_ID).success).toBe(false);
+	});
+
+	it("accepts only a bare uuid as a receipt id", () => {
+		expect(receiptIdSchema.safeParse(RECEIPT_ID).success).toBe(true);
+		expect(receiptIdSchema.safeParse(RECEIPT_ID.toUpperCase()).success).toBe(
+			true,
+		);
+		expect(receiptIdSchema.safeParse(`rcpt_${RECEIPT_ID}`).success).toBe(false);
+		expect(receiptIdSchema.safeParse("SLK4ABCD12").success).toBe(false);
 	});
 });
 
@@ -145,6 +158,33 @@ describe("phase 3 list queries", () => {
 			decodeWebhookEndpointListQuery(new URLSearchParams("active=maybe"))
 				.success,
 		).toBe(false);
+	});
+
+	it("round-trips a receipt query and refuses an unknown match", () => {
+		const parsed = decodeReceiptListQuery(
+			new URLSearchParams(
+				encodeReceiptListQuery({
+					limit: 10,
+					endingBefore: RECEIPT_ID,
+					match: "claimed",
+					search: "254712",
+				}),
+			),
+		);
+		expect(parsed.success).toBe(true);
+		if (!parsed.success) throw new Error("expected the query to parse");
+		expect(parsed.data).toEqual({
+			limit: 10,
+			endingBefore: RECEIPT_ID,
+			match: "claimed",
+			search: "254712",
+		});
+
+		expect(
+			decodeReceiptListQuery(new URLSearchParams("match=paid")).success,
+		).toBe(false);
+		// A blank search is no search, so the encoder drops it.
+		expect(encodeReceiptListQuery({ search: "  " })).toBe("");
 	});
 });
 
@@ -249,6 +289,7 @@ describe("phase 3 error codes and ops", () => {
 			"unknown_event",
 			"unknown_webhook_endpoint",
 			"unknown_webhook_delivery",
+			"unknown_receipt",
 		] as const) {
 			expect(DOMAIN_ERROR_STATUS[code]).toBe(404);
 		}
@@ -261,6 +302,8 @@ describe("phase 3 error codes and ops", () => {
 		expect(domainOpSchema.parse("webhook_deliveries.retry")).toBe(
 			"webhook_deliveries.retry",
 		);
+		expect(domainOpSchema.parse("receipts.list")).toBe("receipts.list");
+		expect(domainOpSchema.parse("receipts.get")).toBe("receipts.get");
 		// The money half is read-only; the retry is its only write.
 		expect(domainOpSchema.safeParse("payment_intents.delete").success).toBe(
 			false,
