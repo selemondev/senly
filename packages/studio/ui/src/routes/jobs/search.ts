@@ -9,7 +9,6 @@ const instant = z
 	.optional()
 	.catch(undefined);
 
-/** Every field heals with `.catch`, so a hand-edited URL falls back to the unfiltered feed. */
 export const jobRunsSearchSchema = z.object({
 	queue: z.string().min(1).optional().catch(undefined),
 	state: jobListStateSchema.optional().catch(undefined),

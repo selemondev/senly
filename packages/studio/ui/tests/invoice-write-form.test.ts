@@ -151,7 +151,6 @@ describe("invoiceUpdatePatch", () => {
 	});
 
 	it("sends nothing when nothing changed", () => {
-		// The update schema refuses an empty body.
 		expect(
 			invoiceUpdatePatch(SEND, { ...SEND, description: " September " }),
 		).toEqual({ state: "unchanged" });
@@ -241,7 +240,6 @@ describe("line form", () => {
 	});
 
 	it("refuses a line whose amount would overflow its integer column", () => {
-		// 3 × KES 10,000,000.00 is 3,000,000,000 minor units.
 		expect(
 			validateLineCreate({
 				priceId: null,

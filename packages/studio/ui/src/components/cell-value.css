@@ -17,7 +17,6 @@
 	text-align: right;
 }
 
-/* Italic and muted so NULL never reads as the text "NULL"; muted is already the lowest step that keeps 4.5:1. */
 .senly-cell--null {
 	font-style: italic;
 	color: var(--senly-color-muted-foreground);
@@ -27,9 +26,7 @@
 	color: var(--senly-color-muted-foreground);
 }
 
-/* The border keeps the pill legible on hovered and active rows, which paint the same step as its fill. */
 .senly-cell--reference {
-	/* inline-block so the pill shrink-wraps yet still ellipsises a long key. */
 	display: inline-block;
 	width: auto;
 	max-width: 100%;
@@ -43,7 +40,6 @@
 	line-height: var(--senly-leading-sm);
 }
 
-/* The pill shrinks, so right alignment comes from the margin, not `text-align`. */
 .senly-cell--reference.senly-cell--numeric {
 	margin-left: auto;
 }
@@ -52,14 +48,12 @@
 	appearance: none;
 	margin: 0;
 	padding: 0;
-	/* Fills the grid cell's height, so the target is the 31px row and not the 16px line. */
 	align-self: stretch;
 	border: 0;
 	background: none;
 	color: var(--senly-color-foreground);
 	font-family: var(--senly-font-mono);
 	font-size: var(--senly-text-sm);
-	/* A button does not inherit line-height, so it is restated to match other cells. */
 	line-height: var(--senly-leading-sm);
 	letter-spacing: var(--senly-tracking-caps);
 	text-align: left;
@@ -74,13 +68,11 @@
 	}
 }
 
-/* Inset: the cell clips anything drawn outside its box. */
 .senly-cell--json:focus-visible {
 	outline: 2px solid var(--senly-color-ring);
 	outline-offset: -2px;
 }
 
-/* Declared last so it beats the one-line metrics at equal specificity; wrapped text needs more leading. */
 .senly-cell--block {
 	overflow: visible;
 	white-space: pre-wrap;
@@ -89,7 +81,6 @@
 	line-height: 1.45;
 }
 
-/* Placement only: the surface is the design system's popover. */
 .senly-cell-popover {
 	display: flex;
 	flex-direction: column;
@@ -125,7 +116,6 @@
 	height: 12px;
 }
 
-/* Colours and wrapping come from `.senly-json` inside, so code colours are defined once. */
 .senly-cell-popover__body {
 	max-height: 320px;
 	margin: 0;

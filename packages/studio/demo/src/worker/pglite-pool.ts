@@ -24,13 +24,10 @@ type Parsers = Record<number, (value: string) => unknown>;
 const nodeParsers = pgTypes as unknown as TypeParserSource;
 const noParse = nodeParsers.getTypeParser(0, "text");
 
-// Built-in types all have oids below Postgres's FirstNormalObjectId (16384); these are the ones pg-types parses.
 const PG_TYPES_OIDS = Array.from({ length: 16384 }, (_, oid) => oid).filter(
 	(oid) => nodeParsers.getTypeParser(oid, "text") !== noParse,
 );
 
-// PGlite spreads `parsers` over its own, so each oid must be an own key: every oid PGlite would parse itself
-// and every oid pg-types parses, each answered as node-postgres would, a plain string where pg-types has no parser.
 const parsersFrom = (
 	source: TypeParserSource,
 	oids: readonly number[],
@@ -42,7 +39,6 @@ const parsersFrom = (
 		}),
 	);
 
-// PGlite settles on microtasks alone, so without a task boundary a multi-statement run never lets a cancel in.
 const tick = new MessageChannel();
 const ticking: Array<() => void> = [];
 tick.port1.onmessage = () => ticking.shift()?.();
@@ -53,16 +49,11 @@ const nextTask = (): Promise<void> => {
 	return promise;
 };
 
-/**
- * A node-postgres `Pool` look-alike over one PGlite instance. PGlite is a single connection, so `connect()`
- * holds an exclusive lock until `release()`, and `query()` waits for it too.
- */
 export const createPglitePool = (db: PGlite) => {
 	const oids = [
 		...new Set([...Object.keys(db.parsers).map(Number), ...PG_TYPES_OIDS]),
 	].filter(Number.isInteger);
 	const defaultParsers = parsersFrom(nodeParsers, oids);
-	// Callers pass one `types` object per checkout, so its parsers are built once, not per statement.
 	const parsersByTypes = new WeakMap<TypeParserSource, Parsers>();
 	const parsersOf = (types: TypeParserSource | undefined): Parsers => {
 		if (types === undefined) return defaultParsers;
@@ -95,9 +86,6 @@ export const createPglitePool = (db: PGlite) => {
 		const parsers = parsersOf(config.types);
 		const rowMode = config.rowMode === "array" ? "array" : "object";
 		if (values.length === 0) {
-			// The simple protocol, as node-postgres uses without values. It also keeps one timestamp per
-			// statement: PGlite's extended protocol stamps Parse and Execute apart, which fails the database
-			// lane's own-transaction probe.
 			const results = await db.exec(config.text, { parsers, rowMode });
 			const last = results.at(-1);
 			return {
@@ -127,8 +115,6 @@ export const createPglitePool = (db: PGlite) => {
 		}
 	};
 
-	// drizzle's node-postgres session takes the connect()/release() transaction path only for a `pg.Pool`
-	// or a constructor whose name contains "Pool".
 	class PglitePool {
 		totalCount = 1;
 		idleCount = 1;
@@ -140,7 +126,6 @@ export const createPglitePool = (db: PGlite) => {
 			return {
 				query: (text: string | QueryConfig, values?: unknown[]) =>
 					run(text, values),
-				// node-postgres clients answer with their parsers, which a per-query `types` override builds on.
 				getTypeParser: (oid: number, format?: string) =>
 					nodeParsers.getTypeParser(oid, format),
 				release: () => {

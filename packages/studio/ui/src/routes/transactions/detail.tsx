@@ -48,7 +48,6 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "json", title: "Raw data" },
 ];
 
-/** Ledger legs are posted only once the money moves, so the reason there are none depends on how far it got. */
 const ledgerEmpty = (status: TransactionStatus): string => {
 	if (status === "PENDING")
 		return "Ledger entries post when the payment completes.";

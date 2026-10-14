@@ -44,10 +44,6 @@ export type CommandChipProps = {
 			stemTokens?: never;
 	  }
 	| {
-			/**
-			 * Packages for the add command. Several take turns (e.g. one per framework); hover and focus
-			 * hold the current one so Copy copies it.
-			 */
 			install: readonly InstallPackage[];
 			stemTokens?: Readonly<Record<PackageManager, readonly CommandToken[]>>;
 			run?: never;
@@ -84,7 +80,6 @@ function SwapLine({
 	const { shown, leaving, phase } = useSwap(manager, (a, b) => a === b);
 	return (
 		<>
-			{/* Out of flow, so the chip takes the new command's width at once instead of after the fade. */}
 			{leaving ? (
 				<span
 					aria-hidden="true"
@@ -211,7 +206,6 @@ export function CommandChip(props: CommandChipProps) {
 									{stemFor(item)}
 								</span>
 							))}
-					{/* Every name shares one cell, so the widest holds the width and the next rolls up from below. */}
 					<span className="inline-grid justify-items-start overflow-hidden text-left align-bottom">
 						{packages.map((entry, entryIndex) => {
 							const offset =

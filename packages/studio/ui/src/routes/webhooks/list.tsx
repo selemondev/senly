@@ -126,7 +126,6 @@ const ENDPOINT_COLUMNS: ReadonlyArray<DomainColumn<WebhookEndpointListRow>> = [
 	},
 ];
 
-/** The active filter's three states; a Select needs non-empty values. */
 const ALL = "all";
 const ACTIVE = "active";
 const INACTIVE = "inactive";
@@ -282,7 +281,6 @@ const TABS = [
 	{ view: "deliveries", label: "Deliveries" },
 ] as const;
 
-/** The tab writes with `replace`, so switching views is not a back-button stop. */
 export const WebhooksListPage = (): ReactElement => {
 	const search = route.useSearch();
 	const navigate = route.useNavigate();
@@ -293,7 +291,6 @@ export const WebhooksListPage = (): ReactElement => {
 			<Tabs
 				value={search.view}
 				onValueChange={(view: WebhooksSearch["view"]) => {
-					// Each view pages its own rows, so one view's cursor means nothing to the other.
 					void navigate({
 						search: (prev) => ({ ...prev, view, ...firstPage }),
 						replace: true,

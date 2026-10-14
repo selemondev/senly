@@ -1,4 +1,3 @@
-/* The run trail lives in localStorage: it belongs to the reader, so the dev tool never writes it to the app's disk. */
 import * as z from "zod";
 
 import {
@@ -13,22 +12,17 @@ import {
 import { DatabaseLaneError } from "../../../lib/database-client";
 import { readStored, removeStored, writeStored } from "./storage";
 
-/** Runs kept per connector, matching the original cap. */
 export const HISTORY_MAX_ENTRIES = 100;
 
-/** 100 entries at the 100k-char wire max would be 10MB against a ~5MB quota, so characters are capped too. */
 export const HISTORY_MAX_CHARS = 262_144;
 
 export const HISTORY_KEY_PREFIX = "senly-studio.sql-history.";
 
-/** Keyed on the app's identity, not its pairing, because the token and port change on every connector restart. */
 export const historyKey = (scope: string): string =>
 	`${HISTORY_KEY_PREFIX}${scope}`;
 
-/** For a failure with no lane code or connector kind, so it still reads as failed. */
 const UNCLASSIFIED_FAILURE = "failed";
 
-/** The lane's codes and the connector's kinds share no words, so one field carries either. */
 export const historyFailureCodeSchema = z.union([
 	databaseErrorCodeSchema,
 	connectorFailureKindSchema,
@@ -53,7 +47,6 @@ export type HistoryWrite = z.infer<typeof historyWriteSchema>;
 export const historyEntrySchema = z.object({
 	id: z.string().min(1),
 	sql: z.string().min(1),
-	/** Epoch ms, so the entry survives JSON without a revive step. */
 	at: z.number().int().nonnegative(),
 	tookMs: z.number().nonnegative(),
 	rowCount: z.number().int().nonnegative(),
@@ -64,7 +57,6 @@ export const historyEntrySchema = z.object({
 
 export type HistoryEntry = z.infer<typeof historyEntrySchema>;
 
-/** Validates each row, so a payload from another build or a devtools edit costs only its bad rows. */
 export const parseHistory = (raw: string | null): HistoryEntry[] => {
 	if (raw === null) return [];
 	const decoded = ((): unknown => {
@@ -82,7 +74,6 @@ export const parseHistory = (raw: string | null): HistoryEntry[] => {
 	});
 };
 
-/** Newest first; the newest entry is kept even when it alone exceeds the character budget. */
 export const capHistory = (entries: HistoryEntry[]): HistoryEntry[] => {
 	const kept: HistoryEntry[] = [];
 	let chars = 0;
@@ -95,7 +86,6 @@ export const capHistory = (entries: HistoryEntry[]): HistoryEntry[] => {
 	return kept;
 };
 
-/** A run identical to the newest entry replaces it, so re-running while tuning doesn't evict real entries. */
 export const recordEntry = (
 	entries: HistoryEntry[],
 	next: HistoryEntry,
@@ -112,15 +102,12 @@ export type RunOutcome = {
 	id: string;
 	sql: string;
 	at: number;
-	/** Round-trip wall clock, the only timing a failed run has. */
 	elapsedMs: number;
 	result: QueryResult | null;
-	/** The rejection itself, because a connector failure has no lane code and must still read as failed. */
 	error: Error | null;
 };
 
 export const historyEntryFromRun = (outcome: RunOutcome): HistoryEntry => {
-	// A mid-document failure has a null result, so the statements that already ran come from the rejection.
 	const statements =
 		outcome.result?.statements ??
 		(outcome.error instanceof DatabaseLaneError
@@ -129,7 +116,6 @@ export const historyEntryFromRun = (outcome: RunOutcome): HistoryEntry => {
 		[];
 	let rowCount = 0;
 	for (const statement of statements) rowCount += statement.rowCount;
-	// Marks record kind and targets, not row counts, because the trail answers "what did I change".
 	const writes = statements.flatMap((statement) =>
 		statement.write === undefined
 			? []
@@ -139,7 +125,6 @@ export const historyEntryFromRun = (outcome: RunOutcome): HistoryEntry => {
 		id: outcome.id,
 		sql: outcome.sql,
 		at: outcome.at,
-		// Prefer the server's total; a failure only has the round-trip wall clock.
 		tookMs: outcome.result?.totalMs ?? outcome.elapsedMs,
 		rowCount,
 		statements: statements.length,
@@ -151,7 +136,6 @@ export const historyEntryFromRun = (outcome: RunOutcome): HistoryEntry => {
 
 const LABEL_MAX_CHARS = 72;
 
-/** One line of the statement, so a picker row never grows. */
 export const queryLabel = (sql: string): string => {
 	const collapsed = sql.replace(/\s+/g, " ").trim();
 	if (collapsed.length <= LABEL_MAX_CHARS) return collapsed;
@@ -168,7 +152,6 @@ const writeMarks = (entry: HistoryEntry): string | null =>
 export const historyMeta = (entry: HistoryEntry): string => {
 	const took = `${Math.round(entry.tookMs)} ms`;
 	if (entry.errorCode !== null) {
-		// A failed run can still have applied writes, so show both the code and the marks.
 		const marks = writeMarks(entry);
 		return marks === null
 			? `${entry.errorCode} · ${took}`
@@ -194,10 +177,6 @@ export type HistoryStore = {
 	persisted(): boolean;
 };
 
-/**
- * Frees other connectors' trails; keys are collected first because removal reshuffles the indexes.
- * Fully guarded, because an origin that refuses writes may refuse enumeration too.
- */
 const evictOtherScopes = (storage: Storage, key: string): boolean => {
 	let freed = false;
 	try {
@@ -211,23 +190,16 @@ const evictOtherScopes = (storage: Storage, key: string): boolean => {
 			storage.removeItem(candidate);
 			freed = true;
 		}
-	} catch {
-		// Nothing here is worth failing a run over.
-	}
+	} catch {}
 	return freed;
 };
 
-/**
- * Tries the whole list, then again after evicting other trails, then halved prefixes.
- * Never deletes the stored trail to make room: `setItem` is atomic, so a refused write keeps the old one.
- */
 const persist = (
 	storage: Storage,
 	key: string,
 	entries: HistoryEntry[],
 ): boolean => {
 	if (entries.length === 0) {
-		// Remove the key, or a cleared trail would come back on reload.
 		return removeStored(storage, key);
 	}
 	let candidate = entries;
@@ -250,12 +222,10 @@ export const createHistoryStore = (input: {
 	scope: string;
 }): HistoryStore => {
 	const key = historyKey(input.scope);
-	// Capped on load too, so a build with larger caps can't paint an unbounded list.
 	let entries = capHistory(parseHistory(readStored(input.storage, key)));
 	let persisted = true;
 
 	const commit = (next: HistoryEntry[]): HistoryEntry[] => {
-		// The session keeps the full list; storage only reports how much of it survived.
 		entries = next;
 		persisted = persist(input.storage, key, next);
 		return entries;

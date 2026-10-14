@@ -1,5 +1,3 @@
-// The cancel, keep and pause flows run the SDK against these rows, so the fixture must seed rows it accepts.
-
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -99,7 +97,6 @@ describe.skipIf(skip !== null)("studio fixture subscription items", () => {
 				overAssigned: false,
 			});
 		}
-		// Without assigned seats the bound above would hold on nothing.
 		expect(rows.some((row) => row.assigned > 0)).toBe(true);
 	});
 

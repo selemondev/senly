@@ -50,7 +50,6 @@
 	border-color: var(--senly-color-destructive, #d02334);
 }
 
-/* Base UI renders a <span> marked data-disabled, so :disabled alone never matches. */
 :where(.senly-radio:disabled, .senly-radio[data-disabled]) {
 	opacity: 0.5;
 	cursor: default;

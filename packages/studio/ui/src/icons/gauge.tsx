@@ -1,4 +1,3 @@
-// Adapted from lucide-animated (pqoqubbw/icons, MIT).
 import type { Transition } from "motion/react";
 import { motion, useAnimation } from "motion/react";
 import type { HTMLAttributes } from "react";

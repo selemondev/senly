@@ -1,4 +1,3 @@
-// Covers lane behaviour the routes rely on but HTTP can't observe, against an injected generator.
 import { describe, expect, it } from "vitest";
 
 import { createReferenceLane } from "../src/lanes/reference";
@@ -33,7 +32,6 @@ const document = (version: string): OpenApiDocument => ({
 	components: { schemas: {} },
 });
 
-// SAFETY: only the generator below reads the context, and only its identity.
 const context = {} as ReferenceContext;
 
 type Recorded = {
@@ -112,7 +110,6 @@ describe("reference lane", () => {
 		]);
 		await reference.schema("2027-01-15");
 
-		// Two versions, two generations: the concurrent pair shared one document.
 		expect(calls.map((call) => call.version)).toEqual([
 			"2026-08-27",
 			"2027-01-15",
@@ -135,7 +132,6 @@ describe("reference lane", () => {
 
 		await expect(reference.schema("2026-08-27")).rejects.toMatchObject({
 			code: "generation_failed",
-			// Only the first line of the failure crosses the wire.
 			message: "boom",
 		});
 		await expect(reference.schema("2026-08-27")).resolves.toMatchObject({

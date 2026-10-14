@@ -110,7 +110,6 @@ const invalidBoxes = (
 	["linkBaseUrl", errors.linkBaseUrl],
 ];
 
-// The toast action runs after the sheet closes, so the copy reports its outcome in its own toast.
 const copyLink = async (linkUrl: string): Promise<void> => {
 	if (await writeClipboard(linkUrl)) {
 		toast({ title: "Link copied" });
@@ -138,7 +137,6 @@ export const CheckoutSessionCreateSheet = ({
 	const body = useRef<HTMLDivElement>(null);
 	const addLine = useRef<HTMLButtonElement>(null);
 	const linesTitle = useId();
-	// Removing a row unmounts the focused button, so focus is restored after the rows move up.
 	const focusAfterRemove = useRef<number | "add" | null>(null);
 	useLayoutEffect(() => {
 		const target = focusAfterRemove.current;
@@ -153,7 +151,6 @@ export const CheckoutSessionCreateSheet = ({
 		button?.focus();
 	}, [values.lines]);
 
-	// A double submit replays one create; any edit mints a new key so the SDK never sees a changed body under an old key.
 	const [idempotencyKey, setIdempotencyKey] = useState(() =>
 		crypto.randomUUID(),
 	);
@@ -180,7 +177,6 @@ export const CheckoutSessionCreateSheet = ({
 		focusAfterRemove.current =
 			removeFocusIndex(values.lines.length - 1, index) ?? "add";
 		change((current) => withLineRemoved(current, id));
-		// Line errors are positional, so they move up with the rows.
 		setErrors((current) =>
 			current.lines === undefined
 				? current
@@ -288,7 +284,6 @@ export const CheckoutSessionCreateSheet = ({
 						<h3 id={linesTitle} className="customer-sheet__section-title">
 							Line items
 						</h3>
-						{/* Keyed by id: index keys would re-key every row below a removal and lose focus. */}
 						{values.lines.map((line, index) => {
 							const lineErrors = errors.lines?.[index];
 							return (
@@ -418,7 +413,6 @@ export const CheckoutSessionExpireDialog = ({
 	onOpenChange,
 }: {
 	session: CheckoutSessionSummary;
-	/** Where focus lands once the session expired: Expire left the ⋯ menu. */
 	landing: RefObject<HTMLElement | null>;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;

@@ -15,9 +15,6 @@ afterEach(async () => {
 	await Promise.all(servers.splice(0).map((stop) => stop()));
 });
 
-// Each test takes a fresh free port: a reused port lets fetch's keep-alive pool
-// hand back a socket to the stopped server, which undici reports as UND_ERR_SOCKET.
-
 const bootConnector = async (
 	readOnly = false,
 	appName = "connector-test",
@@ -37,7 +34,6 @@ const bootConnector = async (
 			token,
 			handshake,
 			domain,
-			// A root that never exists, so `/` serves the fallback banner page.
 			shellRoot: join(tmpdir(), "senly-studio-absent-ui-bundle"),
 		}),
 	);
@@ -69,7 +65,6 @@ describe("studio connector", () => {
 			headers: { "x-studio-token": token },
 		});
 		expect(granted.status).toBe(200);
-		// SAFETY: the route returns JSON and only two fields are read.
 		const info = (await granted.json()) as Record<string, unknown>;
 		expect(info.protocolVersion).toBe("1.0");
 		expect(info.apiVersion).toBe("2026-08-27");
@@ -190,7 +185,6 @@ describe("studio connector domain dispatch", () => {
 		expect(updated.status).toBe(200);
 		expect(await updated.json()).toEqual({ id: "cus_1", updated: true });
 
-		// A delete has no body, which must reach the route as `undefined`, not an empty string.
 		const deleted = await fetch(detail, {
 			method: "DELETE",
 			headers: { "x-studio-token": token },
@@ -228,7 +222,6 @@ describe("studio connector domain dispatch", () => {
 		const { routes, seen } = stubRoutes();
 		const { url, token } = await bootConnector(true, "read-only-order", routes);
 
-		// A never-finished upload: an answer here proves the connector refuses before reading the body.
 		let finish: (() => void) | undefined;
 		const body = new ReadableStream<Uint8Array>({
 			start(controller) {
@@ -241,7 +234,6 @@ describe("studio connector domain dispatch", () => {
 			method: "POST",
 			headers: { "x-studio-token": token, "content-type": "application/json" },
 			body,
-			// SAFETY: node needs `duplex` to stream a body, and the DOM `RequestInit` type doesn't name it.
 			duplex: "half",
 		} as RequestInit);
 
@@ -287,7 +279,6 @@ describe("studio connector domain dispatch", () => {
 		const { routes, seen } = stubRoutes();
 		const { url, token } = await bootConnector(false, "huge-chunked", routes);
 
-		// No content-length, so only the byte counter over the stream enforces the cap.
 		const chunk = new TextEncoder().encode("x".repeat(8 * 1024));
 		let sent = 0;
 		const body = new ReadableStream<Uint8Array>({
@@ -305,7 +296,6 @@ describe("studio connector domain dispatch", () => {
 			method: "POST",
 			headers: { "x-studio-token": token, "content-type": "application/json" },
 			body,
-			// SAFETY: node needs `duplex` to stream a body, and the DOM `RequestInit` type doesn't name it.
 			duplex: "half",
 		} as RequestInit);
 
@@ -316,7 +306,6 @@ describe("studio connector domain dispatch", () => {
 		};
 		expect(refused.code).toBe("invalid_input");
 		expect(refused.message).toMatch(/65536 bytes/);
-		// The client may have sent part of the upload; what matters is that no route ran.
 		expect(seen).toEqual([]);
 	});
 
@@ -356,7 +345,6 @@ describe("studio connector domain dispatch", () => {
 				"access-control-request-headers": "x-studio-token, content-type",
 			},
 		});
-		// A browser that is not told PUT is allowed never sends the PUT.
 		expect(preflight.headers.get("access-control-allow-methods")).toContain(
 			"PUT",
 		);

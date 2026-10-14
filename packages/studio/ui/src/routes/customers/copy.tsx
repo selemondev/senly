@@ -6,14 +6,11 @@ import type { ReactElement } from "react";
 
 const COPIED_MS = 1600;
 
-/** The Clipboard API fails on plain-http LAN origins or a denied permission, so it falls back to execCommand. */
 export const writeClipboard = async (value: string): Promise<boolean> => {
 	try {
 		await navigator.clipboard.writeText(value);
 		return true;
-	} catch {
-		// Missing API, insecure origin or a denied permission: try the old way.
-	}
+	} catch {}
 	const holder = document.createElement("textarea");
 	holder.value = value;
 	holder.readOnly = true;
@@ -49,7 +46,6 @@ export const useCopy = (): [boolean, (value: string) => void] => {
 	];
 };
 
-/** The outgoing icon pops out of layout as the new one scales in, so the button never jumps. */
 export const CopyIcon = ({
 	copied,
 	placement,
@@ -76,7 +72,6 @@ export const CopyIcon = ({
 	</AnimatePresence>
 );
 
-/** The status region is screen-reader only, so it never takes a flex line of its own. */
 export const IdChip = ({
 	id,
 	label,

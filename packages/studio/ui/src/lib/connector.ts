@@ -15,8 +15,6 @@ export const handshakeSchema = z.object({
 
 export type Handshake = z.infer<typeof handshakeSchema>;
 
-// Each kind gets its own recovery screen; `unauthorized` usually means a stale token, which the connector rotates every run.
-// A schema because the console's run trail parses the kind back out of `localStorage`.
 export const connectorFailureKindSchema = z.enum([
 	"unreachable",
 	"unauthorized",
@@ -38,7 +36,6 @@ export class ConnectorError extends Error {
 	}
 }
 
-// Dev requests go through Vite's same-origin proxy so the browser never treats them as local-network requests.
 export const connectorBaseUrl = (port: number): string =>
 	import.meta.env.DEV ? "/connector" : connectorTarget(port);
 
@@ -46,7 +43,6 @@ export const connectorTarget = (port: number): string =>
 	`http://127.0.0.1:${port}`;
 
 export type ConnectorClient = {
-	/** A token prefix tells pairings apart without spreading the credential through query keys and devtools. */
 	id: string;
 	baseUrl: string;
 	target: string;
@@ -78,7 +74,6 @@ export const createConnectorClient = (pairing: Pairing): ConnectorClient => {
 			);
 		}
 
-		// The dev proxy answers 599 when the connector refuses the connection; in production fetch throws instead.
 		if (import.meta.env.DEV && response.status === 599) {
 			throw new ConnectorError(
 				"unreachable",

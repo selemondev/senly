@@ -44,7 +44,6 @@ describe("createSseParser", () => {
 	});
 
 	it("joins multi-line data with newlines and keeps unparseable text raw", () => {
-		// The lane sends one `data:` line per frame, so other text is from a foreign producer and stays as assembled.
 		const frames = createSseParser().write("data: a\ndata: b\n\n");
 
 		expect(frames).toEqual([{ id: null, event: "message", data: "a\nb" }]);

@@ -1,7 +1,6 @@
 import { createSenly } from "@senly/core";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
-// Runs against real PostgreSQL because counters, cursors and `has_more` depend on real enum columns and uuidv7 ids.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { SenlyRuntimeEvent } from "@/core/runtime/events";
@@ -55,7 +54,6 @@ type RuntimeEvents = {
 	subscribe(listener: (event: SenlyRuntimeEvent) => void): () => void;
 };
 
-/** Seeded newest-last: `createCustomer` mints uuidv7 ids, so ids ascend. */
 const CUSTOMERS = [
 	{
 		email: "Ada@Example.com",
@@ -136,7 +134,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 	let newestFirst: string[];
 	let deletedId: string;
 	let ownerId: string;
-	/** The lane's clock, frozen so the 24h window is exactly assertable. */
 	const now = new Date();
 
 	beforeAll(async () => {
@@ -148,13 +145,10 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 			created.push(response.id);
 		}
 
-		// The oldest customer is soft-deleted: it must vanish from the counter,
-		// from the list, and from the detail route.
 		deletedId = created[0] ?? "";
 		await kit.internalAdapter.deleteCustomer(deletedId);
 		newestFirst = created.slice(1).reverse();
 		ownerId = created[1] ?? "";
-		// The lane's payloads carry prefixed ids; the columns hold bare uuids.
 		const ownerUuid = ownerId.slice("cus_".length);
 
 		const productIds: string[] = [];
@@ -174,8 +168,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 			productIds.push(rows[0]?.id ?? "");
 		}
 
-		// The prices list's default view shows active and inactive prices but not
-		// archived ones; the counter must match it.
 		for (const [active, archived] of [
 			[true, false],
 			[false, false],
@@ -230,8 +222,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 			"48 hours",
 			"9 days",
 		]) {
-			// A SUCCEEDED intent must carry a `completed_at`: the table's own
-			// check constraint, and one more reason to seed real columns.
 			await kit.pool.query(
 				`insert into payment_intents
 				 (id, customer_id, amount, currency, phone_number, payment_provider, status,
@@ -255,8 +245,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 			 returning id`,
 		);
 
-		// Two FAILED deliveries inside the window; a third FAILED outside it and
-		// a SUCCEEDED one inside prove both halves of the filter.
 		for (const [status, age] of [
 			["FAILED", "2 hours"],
 			["FAILED", "20 hours"],
@@ -277,8 +265,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 			}),
-			// This suite owns adapters, not an instance: there is nothing to run
-			// a write through, and every case here is a read.
 			api: null,
 			now: () => now,
 		});
@@ -300,8 +286,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 			activeSubscriptions: 2,
 			openInvoices: 2,
 			paymentIntents24h: 3,
-			// Three FAILED deliveries, one older than 24h; the SUCCEEDED one
-			// inside the window is not a failure.
 			failedWebhooks24h: 2,
 		});
 		expect(overview.generatedAt).toBe(now.toISOString());
@@ -326,7 +310,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 			phoneNumber: "+254700000006",
 			externalId: null,
 		});
-		// Timestamps cross the wire as ISO strings, not unix seconds.
 		expect(grace?.createdAt).toMatch(
 			/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
 		);
@@ -372,9 +355,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		]);
 		expect(forward[3]?.data).toHaveLength(1);
 
-		// ending_before is the ADJACENT newer page, newest first: each step
-		// back lands on exactly the page the walk forward saw before it, and
-		// hasMore says whether newer rows remain above it.
 		expect(backward.map(ids)).toEqual(forward.slice(0, -1).reverse().map(ids));
 		expect(backward.map((page) => page.hasMore)).toEqual([true, true, false]);
 	});
@@ -399,17 +379,12 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		);
 
 	it("matches a term inside a name, whatever case it is typed in", async () => {
-		// "Terry" appears in no email or phone here, so only the first-name
-		// column can answer this.
 		const lower = await search("terry");
 		expect(lower.data.map((customer) => customer.email)).toEqual([
 			"tnjoroge@example.com",
 		]);
 		expect(lower.hasMore).toBe(false);
 
-		// The point of the feature: `contains` compiles to a case-SENSITIVE
-		// LIKE, so an upper-cased term finding the same stored "Terry" is the
-		// thing that proves the fold works rather than the column's case.
 		const upper = await search("TERRY");
 		expect(upper.data).toEqual(lower.data);
 
@@ -419,7 +394,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 	});
 
 	it("matches a fragment of an email", async () => {
-		// This substring exists only in the email column: no name contains it.
 		const byEmail = await search("njoroge@exam");
 		expect(byEmail.data.map((customer) => customer.firstName)).toEqual([
 			"Terry",
@@ -441,10 +415,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 	});
 
 	it("never surfaces a soft-deleted customer the term matches", async () => {
-		// Ada Lovelace is soft-deleted, and her name and address still sit in
-		// the table. The soft-delete filter is AND-connected while the four
-		// column matches are OR-connected: if the adapter folded them into one
-		// flat disjunction, this term would resurrect her.
 		expect(await search("lovelace")).toEqual({ data: [], hasMore: false });
 		expect(await search("ada@example.com")).toEqual({
 			data: [],
@@ -457,9 +427,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 	});
 
 	it("pages a searched result set exactly like an unsearched one", async () => {
-		// Every live customer's email is at example.com, so this term selects
-		// the same seven rows the unsearched list walks — which is what makes
-		// the two pagers directly comparable.
 		const { forward, backward } = await walk((page) =>
 			search("example.com", page),
 		);
@@ -499,13 +466,10 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 			new Date(subscription?.currentPeriodStart ?? "").getTime(),
 		);
 
-		// All five intents: the detail lists a customer's history, it does not
-		// apply the overview's 24h window.
 		expect(detail.paymentIntents).toHaveLength(5);
 		expect(detail.paymentIntents[0]).toMatchObject({
 			status: "SUCCEEDED",
 			provider: "DARAJA",
-			// Minor units, integer, with its currency alongside.
 			amount: 2500,
 			currency: "KES",
 		});
@@ -532,16 +496,12 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		);
 		expect(unknown.code).toBe("unknown_customer");
 
-		// A soft-deleted customer is unknown to the domain, not merely empty.
 		expect((await rejection(() => lane.getCustomer(deletedId))).code).toBe(
 			"unknown_customer",
 		);
 	});
 
 	it("names a malformed id as unknown, and never echoes the driver", async () => {
-		// A mistyped id or stale bookmark is a caller error. Reaching the uuid
-		// comparison instead would come back as `domain_unavailable`, which
-		// tells the reader their instance never booted.
 		for (const malformed of ["garbage", "cus_zzz", "40010000-0000-4000"]) {
 			const failure = await rejection(() => lane.getCustomer(malformed));
 			expect(failure.code).toBe("unknown_customer");
@@ -570,8 +530,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		expect(listed.status).toBe(200);
 		expect(listed.body).toMatchObject({ hasMore: true });
 
-		// The term survives the round trip through the query string, which is
-		// the only thing that makes a searched list shareable as a link.
 		const searched = routeFor(
 			routes,
 			`${DOMAIN_LANE_BASE}/customers`,
@@ -586,7 +544,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 			hasMore: false,
 		});
 
-		// A blank term is a malformed link, not "everybody".
 		const blank = routeFor(
 			routes,
 			`${DOMAIN_LANE_BASE}/customers`,
@@ -594,7 +551,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		);
 		expect((await blank.route.handle(blank.url)).status).toBe(400);
 
-		// A limit past the contract's maximum is the caller's mistake.
 		const bad = routeFor(routes, `${DOMAIN_LANE_BASE}/customers`, "limit=500");
 		expect(await bad.route.handle(bad.url)).toEqual({
 			status: 400,
@@ -604,7 +560,6 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 			},
 		});
 
-		// So is an unparseable one, rather than silently using the default.
 		const junk = routeFor(routes, `${DOMAIN_LANE_BASE}/customers`, "limit=abc");
 		expect((await junk.route.handle(junk.url)).status).toBe(400);
 
@@ -658,7 +613,6 @@ describe("studio domain lane without a booted context", () => {
 		const overview = await rejection(() => lane.overview());
 		expect(overview.code).toBe("domain_unavailable");
 		expect(overview.message).toContain("senly failed to boot: no database");
-		// Only the first line: no stack reaches the wire.
 		expect(overview.message).not.toContain("someFrame");
 
 		expect(
@@ -672,7 +626,6 @@ describe("studio domain lane without a booted context", () => {
 			"domain_unavailable",
 		);
 
-		// And the routes answer it as a server-side limitation, not a 4xx.
 		const routes = domainRoutes(lane);
 		const url = new URL(`http://127.0.0.1${DOMAIN_LANE_BASE}/overview`);
 		const match = matchDomainRoute(routes, url, "GET");
@@ -685,9 +638,6 @@ describe("studio domain lane without a booted context", () => {
 
 describe("domain lane write contract", () => {
 	it("takes its idea of a valid customer from the sdk's own schema", () => {
-		// A phone number the API refuses must not pass the form: if the lane
-		// keeps its own copy of this rule, studio accepts payloads the
-		// instance then rejects, and the user sees a 400 from nowhere.
 		expect(
 			customerCreateInputSchema.safeParse({
 				email: "ada@example.com",
@@ -704,8 +654,6 @@ describe("domain lane write contract", () => {
 			}).success,
 		).toBe(true);
 
-		// Studio never pins the row's uuid: that is a machine-to-machine
-		// affordance with no field behind it, and a pinned id can collide.
 		expect(
 			customerCreateInputSchema.parse({
 				id: "01923f3a-7c2e-7000-8000-000000000001",
@@ -724,11 +672,9 @@ describe("domain lane write contract", () => {
 });
 
 describe("domain lane write failures", () => {
-	/** An `ApiError` as the SDK throws it: the status is a plain property. */
 	const apiError = (statusCode: number, message: string): Error =>
 		Object.assign(new Error(message), { statusCode });
 
-	/** The endpoint factory wraps every handler failure one link deep. */
 	const wrapped = (cause: Error): Error =>
 		Object.assign(new Error(cause.message), {
 			name: "ENDPOINT_ERROR",
@@ -743,9 +689,6 @@ describe("domain lane write failures", () => {
 			).code,
 		).toBe("unknown_customer");
 
-		// The duplicate-email case: the route answers 409 and the sentence it
-		// answers with is the one the public API hands any caller, so it is
-		// safe here — and it is the only thing that tells the form what to fix.
 		const conflict = toDomainError(
 			wrapped(apiError(409, "Customer with this email already exists")),
 			"write_failed",
@@ -753,7 +696,6 @@ describe("domain lane write failures", () => {
 		expect(conflict.code).toBe("invalid_input");
 		expect(conflict.message).toBe("Customer with this email already exists");
 
-		// A body better-call refused before the handler arrives unwrapped.
 		expect(
 			toDomainError(
 				apiError(400, "[body.email] Enter a valid email address"),
@@ -775,37 +717,23 @@ describe("domain lane write failures", () => {
 	});
 
 	it("does not report a rate-limited callable as a verdict on the payload", () => {
-		// Every `$api` callable runs the instance's rate limiter in process,
-		// against a budget shared with the app's own public traffic, so this is
-		// what a studio write gets once that budget is spent — with nothing
-		// having looked at the body.
 		const limited = Object.assign(
 			apiError(429, "Rate limit exceeded. Maximum 200 requests per minute."),
 			{ code: "RATE_LIMIT_EXCEEDED" },
 		);
 
 		const failure = toDomainError(limited, "write_failed");
-		// Not `invalid_input`: answering 400 "these values are wrong" would
-		// send the user editing fields nothing judged.
 		expect(failure.code).toBe("write_failed");
 		expect(DOMAIN_ERROR_STATUS[failure.code]).toBe(500);
-		// The caller gets the one thing it can act on, and the limiter's own
-		// sentence stays in the connector's output where the instance's budget
-		// belongs.
 		expect(failure.message).toMatch(/try again/i);
 		expect(failure.message).not.toMatch(/rate limit|maximum|requests per/i);
 
-		// Behind the endpoint factory the same rejection arrives wrapped.
 		expect(toDomainError(wrapped(limited), "write_failed").code).toBe(
 			"write_failed",
 		);
 	});
 
 	it("answers a constraint violation the way the http router does", () => {
-		// `$api` callables never run the router's `onError`, so a duplicate
-		// email escapes as the driver's error with the whole INSERT as its
-		// message — where the same route answers 409 over http. Without the
-		// translation the form would be told the connector is broken.
 		const duplicate = Object.assign(new Error("ENDPOINT_ERROR"), {
 			cause: Object.assign(
 				new Error('Failed query: insert into "customers" ...'),
@@ -826,14 +754,11 @@ describe("domain lane write failures", () => {
 
 		const failure = toDomainError(duplicate, "write_failed");
 		expect(failure.code).toBe("invalid_input");
-		// The public API's own sentence, built from the driver's structured
-		// fields — never from any of the three messages above it.
 		expect(failure.message).toBe("Customer with this email already exists");
 		expect(failure.message).not.toMatch(/insert into|customer_email_idx/i);
 	});
 
 	it("still reports a read against a dead context as unavailable", () => {
-		// A read must not start reporting itself as a failed write.
 		expect(toDomainError(new Error("connection refused")).code).toBe(
 			"domain_unavailable",
 		);
@@ -846,8 +771,6 @@ describe("domain lane write failures", () => {
 		expect(DOMAIN_ERROR_STATUS.read_only).toBe(403);
 		expect(DOMAIN_ERROR_STATUS.invalid_input).toBe(400);
 		expect(DOMAIN_ERROR_STATUS.write_failed).toBe(500);
-		// A code the schema names but the table cannot answer would reach the
-		// connector as `undefined` and serialize as a 200.
 		for (const code of domainErrorCodeSchema.options) {
 			expect(DOMAIN_ERROR_STATUS[code]).toBeGreaterThan(0);
 		}
@@ -1037,8 +960,6 @@ describe("domain lane writes without an instance", () => {
 
 	const laneWith = (api: DomainWriteCallables | null): DomainLane =>
 		createDomainLane({
-			// Writes never touch the context, so a lane built for these cases
-			// hands over one that would reject if a read reached it.
 			ctxPromise: Promise.reject(new Error("no context in this test")),
 			api,
 		});
@@ -1053,9 +974,7 @@ describe("domain lane writes without an instance", () => {
 		);
 
 		expect(failure.code).toBe("invalid_input");
-		// The form has to know WHICH field to mark.
 		expect(failure.message).toMatch(/^email: /);
-		// And nothing was attempted: a rejected payload leaves no half-write.
 		expect(calls).toHaveLength(0);
 	});
 
@@ -1074,8 +993,6 @@ describe("domain lane writes without an instance", () => {
 		await laneWith(api).updateCustomer(id, { last_name: "Lovelace" });
 		await laneWith(api).deleteCustomer(id);
 
-		// `PUT /customers/:id` and `DELETE /customers/:id` read `ctx.params`;
-		// a callable invoked without them throws inside the route.
 		expect(calls).toEqual([
 			{
 				op: "update",
@@ -1188,8 +1105,6 @@ describe("domain lane writes without an instance", () => {
 			`DELETE ${DOMAIN_LANE_BASE}/test-clocks/:id test_clocks.delete`,
 		]);
 
-		// A path that exists under another verb is not the same answer as a
-		// path that does not exist — the connector has to tell them apart.
 		const list = new URL(`http://127.0.0.1${DOMAIN_LANE_BASE}/customers`);
 		expect(matchDomainRoute(routes, list, "POST")).toMatchObject({
 			ok: true,
@@ -1256,12 +1171,6 @@ describe.skipIf(writeSkip !== null)(
 		let kit: TestDatabase;
 		let cache: TestRedis;
 		let client: Redis;
-		/**
-		 * The app's own instance, booted exactly as a user's would be — this
-		 * suite is worthless against a hand-built context, because what it
-		 * asserts is that studio's writes and the api's writes are the same
-		 * code path.
-		 */
 		let senly: {
 			$context: Promise<
 				DomainContext & { runtimeEvents: RuntimeEvents; baseURL: string }
@@ -1286,15 +1195,6 @@ describe.skipIf(writeSkip !== null)(
 			};
 		};
 
-		/**
-		 * The durable trail one customer left behind: every `events` row and
-		 * every `audit_logs` row written for it, sorted so a timestamp tie
-		 * cannot make an assertion flaky.
-		 *
-		 * Both columns hold the bare uuid, not the `cus_`-prefixed public id
-		 * the api answers with — the prefix is a presentation affordance of
-		 * the response schema, and the columns store the key.
-		 */
 		const trail = async (customerId: string) => {
 			const rowId = customerId.replace(/^cus_/, "");
 			const events = await kit.pool.query<{ type: string }>(
@@ -1315,23 +1215,15 @@ describe.skipIf(writeSkip !== null)(
 			kit = await createTestDatabase();
 			cache = await createTestRedis();
 
-			// The same two switches launchStudio sets before importing the
-			// app module: studio mode skips schedulers and env validation.
 			process.env.SENLY_STUDIO = "1";
 			process.env.NODE_ENV = "development";
 			client = new Redis({ host: cache.host, port: cache.port });
 
-			// SAFETY: the instance's public type is `Payment`, which studio
-			// deliberately never imports (the app's @senly/core need not be
-			// studio's). The suite reaches the same four members the lane and
-			// the connector reach, structurally.
 			senly = createSenly({
 				appName: "studio-writes-test",
 				baseURL: "http://127.0.0.1:4983",
 				secret: "studio-writes-test-secret",
 				database: kit.pool,
-				// SAFETY: bridge ioredis' overloaded signatures onto the
-				// adapter's structural client surface, as the core suites do.
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
 
@@ -1344,8 +1236,6 @@ describe.skipIf(writeSkip !== null)(
 		}, 240_000);
 
 		afterAll(async () => {
-			// BullMQ queues hold ioredis connections; close them or the suite
-			// hangs after the last assertion.
 			const queues = await senly?.$queues;
 			await Promise.allSettled(
 				Object.values(queues ?? {}).map((queue) => queue.close()),
@@ -1373,7 +1263,6 @@ describe.skipIf(writeSkip !== null)(
 				createdAt: expect.any(String),
 			});
 
-			// It is a real row, not an echo of the payload.
 			const detail = await lane.getCustomer(created.id);
 			expect(detail.customer.email).toBe("wanjiru@example.com");
 		});
@@ -1401,10 +1290,6 @@ describe.skipIf(writeSkip !== null)(
 				"Ochieng",
 			);
 
-			// An update that reached `internalAdapter` directly would change
-			// the row and leave no trail, and every assertion above would
-			// still pass. Scoped to this case's own customer so a sibling
-			// case cannot move the counts.
 			expect(emitted.map((event) => event.type)).toEqual(["customer.updated"]);
 			expect(await trail(created.id)).toEqual({
 				events: ["customer.created", "customer.updated"],
@@ -1429,14 +1314,10 @@ describe.skipIf(writeSkip !== null)(
 			expect((await rejection(() => lane.getCustomer(created.id))).code).toBe(
 				"unknown_customer",
 			);
-			// Deleting it again is the caller's stale tab, not a server fault.
 			expect(
 				(await rejection(() => lane.deleteCustomer(created.id))).code,
 			).toBe("unknown_customer");
 
-			// Same guard as the update case: the row vanishing proves nothing
-			// about which path removed it. The second, rejected delete emitted
-			// nothing, so the trail is still one deletion.
 			expect(emitted.map((event) => event.type)).toEqual(["customer.deleted"]);
 			expect(await trail(created.id)).toEqual({
 				events: ["customer.created", "customer.deleted"],
@@ -1456,8 +1337,6 @@ describe.skipIf(writeSkip !== null)(
 				}),
 			);
 
-			// The route answers 409; the lane reports it as something the form
-			// can act on rather than as a broken connector.
 			expect(failure.code).toBe("invalid_input");
 			expect(failure.message).toMatch(/already exists/i);
 		});
@@ -1471,9 +1350,6 @@ describe.skipIf(writeSkip !== null)(
 			const fromLane = laneRun.stop();
 
 			const apiRun = capture();
-			// The router mounts at `new URL(ctx.baseURL).pathname`, which is the
-			// `/api/billing` default when the app sets no `basePath`. Posting to
-			// a bare `/customers` is a 404 and would prove nothing.
 			const mountPath = new URL((await senly.$context).baseURL).pathname;
 			const response = await senly.handler(
 				new Request(`http://127.0.0.1:4983${mountPath}/customers`, {
@@ -1489,23 +1365,13 @@ describe.skipIf(writeSkip !== null)(
 			expect(response.status).toBe(201);
 			const overHttp = (await response.json()) as { id: string };
 
-			// One runtime event each, of the same type: the webhook fan-out and
-			// every runtime subscriber see a studio write exactly as they see
-			// an api write.
 			expect(fromLane.map((event) => event.type)).toEqual(["customer.created"]);
 			expect(fromApi.map((event) => event.type)).toEqual(["customer.created"]);
 
-			// And the payloads are built by the same builder — same keys, not
-			// just the same name. The ONE thing that legitimately differs is
-			// the request metadata: an in-process call has no `Request`, so
-			// method/user-agent/ip are null where the http call reports them.
 			const keys = (event: SenlyRuntimeEvent) =>
 				Object.keys(event.data as Record<string, unknown>).sort();
 			expect(keys(fromLane[0]!)).toEqual(keys(fromApi[0]!));
 
-			// The durable half: the `events` row a webhook delivery is built
-			// from, written inside the same transaction as the customer.
-			// `object_id` holds the bare uuid, not the `cus_`-prefixed public id.
 			const rowIds = [created.id, overHttp.id].map((id) =>
 				id.replace(/^cus_/, ""),
 			);
@@ -1529,9 +1395,6 @@ describe.skipIf(writeSkip !== null)(
 				has_request_id: true,
 			});
 
-			// And the audit row. Both say `API`, because the lane IS the api
-			// path — `studio:dev` is the connector's journal's word, and
-			// `actor_type` is a closed Postgres enum (see actor.ts).
 			const audit = await kit.pool.query<{
 				actor_type: string;
 				action: string;
@@ -1586,8 +1449,6 @@ describe.skipIf(writeSkip !== null)(
 					firstName: "Http",
 				});
 
-				// The row is really there, read back through the lane's own
-				// read half rather than through the answer we just got.
 				expect((await lane.getCustomer(created.id)).customer.email).toBe(
 					"over-http@example.com",
 				);

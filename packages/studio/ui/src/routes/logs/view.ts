@@ -4,13 +4,10 @@ import type { StatusTone } from "../../lib/domain-format";
 
 export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 
-/** `live` is in the URL so a paused tail survives a reload; every field heals with `.catch`. */
 export const logsSearchSchema = z.object({
-	/** Matched exactly, not as a floor; an unknown value heals to no filter. */
 	level: z.enum(LOG_LEVELS).optional().catch(undefined),
 	domain: z.string().trim().min(1).optional().catch(undefined),
 	outcome: z.string().trim().min(1).optional().catch(undefined),
-	/** The string arm parses the URL's `?live=false`; the boolean arm takes an already-parsed value. */
 	live: z
 		.union([
 			z.boolean(),
@@ -45,7 +42,6 @@ const SUMMARY_KEYS: Record<string, true> = {
 const asText = (value: unknown): string | null =>
 	typeof value === "string" && value !== "" ? value : null;
 
-/** Records come off the wire, so a field of the wrong type reads as absent instead of breaking the tail. */
 export const logRowFrom = (record: Record<string, unknown>): LogRow => {
 	const rest: Record<string, unknown> = {};
 	for (const key of Object.keys(record)) {
@@ -69,11 +65,9 @@ const LEVEL_TONES: Record<string, StatusTone> = {
 	info: "info",
 };
 
-/** Debug, trace and any level the tail does not know read grey. */
 export const levelTone = (level: string): StatusTone =>
 	LEVEL_TONES[level.toLowerCase()] ?? "neutral";
 
-/** The lane matches `level` exactly, so it reads as one level, not a floor. */
 export const activeFilters = (
 	search: Pick<LogsSearch, "level" | "domain" | "outcome">,
 ): string | null => {

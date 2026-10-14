@@ -69,7 +69,6 @@ export const CheckoutSessionStatusBadge = ({
 	</StatusBadge>
 );
 
-/** `currency` is null only for a session with no lines, whose amount is 0. */
 export const formatSessionAmount = (session: {
 	amount: number;
 	currency: string | null;
@@ -78,7 +77,6 @@ export const formatSessionAmount = (session: {
 		? "—"
 		: formatMoney(session.amount, session.currency);
 
-/** The link works only while the session is open. */
 const CheckoutLinkValue = ({
 	linkUrl,
 	open,
@@ -110,7 +108,6 @@ const CheckoutLinkValue = ({
 			<span className="domain-field__value--mono" translate="no">
 				{linkUrl}
 			</span>
-			{/* Same confirmation as IdChip: the icon swap is the visible cue, with an always-mounted status for screen readers. */}
 			<Button
 				variant="ghost"
 				size="xs"
@@ -127,7 +124,6 @@ const CheckoutLinkValue = ({
 	);
 };
 
-/** Two lines can bill the same price, so the row id carries its position. */
 type LineItemRow = CheckoutSessionLineItem & { id: string };
 
 const LINE_ITEM_COLUMNS: ReadonlyArray<DomainColumn<LineItemRow>> = [
@@ -184,12 +180,10 @@ export const CheckoutSessionDetailPage = (): ReactElement => {
 	const { handshake } = useConnection();
 	const detail = useCheckoutSession(client, id);
 	const [expiring, setExpiring] = useState(false);
-	// Expire unmounts the item that opened it, so focus lands here rather than on the document.
 	const heading = useRef<HTMLHeadingElement>(null);
 	const loaded =
 		detail.error === null && !handshake.readOnly ? detail.data : undefined;
 	const status = loaded?.session.status;
-	// Palette-only, with no shortcut: an expire cannot be undone.
 	const actions = useMemo<StudioAction[]>(
 		() =>
 			status !== "OPEN"

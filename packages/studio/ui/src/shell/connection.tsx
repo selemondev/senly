@@ -7,7 +7,6 @@ export type StudioConnection = {
 	handshake: Handshake;
 };
 
-/** Mounted only after a successful handshake, so pages never re-handle the not-connected states. */
 export const ConnectionContext = createContext<StudioConnection | null>(null);
 
 export const useConnection = (): StudioConnection => {

@@ -47,7 +47,6 @@ function MonthCaption({
 	const date = calendarMonth.date;
 	return (
 		<div className={className} {...props}>
-			{/* One inline wrapper keeps the space rendered; between flex items it is dropped from the accessible name. */}
 			<span>
 				<span className="senly-calendar__caption-month">
 					{date.toLocaleDateString(undefined, { month: "long" })}

@@ -59,7 +59,6 @@
 	color: var(--senly-color-foreground, #131316);
 }
 
-/* Lifted so the ring paints over the neighbouring items. */
 :where(.senly-toggle-group__item:focus-visible) {
 	position: relative;
 	z-index: 1;

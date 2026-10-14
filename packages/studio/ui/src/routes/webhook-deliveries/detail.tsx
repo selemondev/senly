@@ -92,7 +92,6 @@ const HEADER_COLUMNS: ReadonlyArray<DomainColumn<HeaderRow>> = [
 const isRetryable = (status: string): boolean =>
 	status === "FAILED" || status === "RETRYING";
 
-/** Retry is not idempotent, since the endpoint may see the event twice, so it needs a confirm. */
 const RetryDeliveryDialog = ({
 	deliveryId,
 	retry,
@@ -102,7 +101,6 @@ const RetryDeliveryDialog = ({
 }: {
 	deliveryId: string;
 	retry: UseMutationResult<DeliverySummary, Error, string>;
-	/** Focus target once the retry changes the status, since the opening button is gone. */
 	landing: RefObject<HTMLElement | null>;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
@@ -168,7 +166,6 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 	const heading = useRef<HTMLHeadingElement>(null);
 
 	const status = detail.data?.delivery.status;
-	// Not idempotent, so no single key: the palette opens the same confirm.
 	const paletteRetry =
 		status !== undefined &&
 		isRetryable(status) &&

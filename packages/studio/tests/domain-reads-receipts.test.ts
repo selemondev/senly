@@ -56,8 +56,6 @@ type SeedReceipt = {
 	receiverReference: string | null;
 };
 
-// Receipt ids ascend with their created_at, as uuidv7 ids do, so "newest first" is one exact order.
-/** Oldest first: two matched, one claimed by an STK intent, two unmatched, one more matched. */
 const RECEIPTS: SeedReceipt[] = [
 	{
 		id: uuid("7000"),

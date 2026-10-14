@@ -41,15 +41,12 @@ type WorkerClass = new (
 	opts: { connection: TestRedis["connection"] },
 ) => TestWorker;
 
-// Studio does not depend on bullmq; the worker that drives jobs to failed or active comes from @senly/core's copy.
-// SAFETY: `Worker` is bullmq's class, whose constructor and events are a superset of `WorkerClass`.
 const { Worker } = createRequire(
 	new URL("../../senly/package.json", import.meta.url),
 )("bullmq") as { Worker: WorkerClass };
 
 const skip = redisUnavailableReason();
 
-/** Resolves once the worker has emitted one of `events` for every id. */
 const whenAll = (
 	worker: TestWorker,
 	events: readonly WorkerEvent[],
@@ -87,7 +84,6 @@ describe.skipIf(skip !== null)("jobs lane writes", () => {
 		return job.id;
 	};
 
-	/** Runs every waiting payment job through a worker that fails jobs whose payload asks it to. */
 	const finish = async (ids: readonly string[]): Promise<void> => {
 		const worker = new Worker(
 			payment.name,
@@ -302,7 +298,6 @@ describe.skipIf(skip !== null)("jobs lane writes", () => {
 		it("reports a lost connection without its host and port", async () => {
 			const unreachable: JobsQueue = {
 				key: "payment",
-				// SAFETY: the object's prototype is `payment`, so every Queue member resolves through it.
 				queue: Object.assign(Object.create(payment) as Queue, {
 					getJob: () =>
 						Promise.reject(new Error("connect ECONNREFUSED 127.0.0.1:6379")),

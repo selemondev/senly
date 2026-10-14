@@ -29,7 +29,6 @@ import "./data-grid.css";
 export type DataGridColumn = {
 	id: string;
 	header: string;
-	/** `null` hides the type badge; an `unknown` badge on every column would teach readers to ignore it. */
 	dataType: string | null;
 	isPrimaryKey: boolean;
 	nullable: boolean;
@@ -44,7 +43,6 @@ export type DataGridProps = {
 	rowOffset: number;
 	sort: DataGridSort | null;
 	onSortChange: (next: DataGridSort | null) => void;
-	/** Enter or double click. `rowIndex` indexes `rows`, not the whole table. */
 	onRowActivate?: (rowIndex: number) => void;
 	isFetching: boolean;
 	emptyMessage: string;
@@ -55,11 +53,9 @@ const HEADER_HEIGHT = 32;
 const OVERSCAN = 12;
 const DEFAULT_COLUMN_WIDTH = 180;
 const MIN_COLUMN_WIDTH = 64;
-/** A viewport wide so the width fill can still reach the edge of a 1440px window with two columns. */
 const MAX_COLUMN_WIDTH = 1440;
 const RESIZE_STEP = 24;
 
-/** Monospace 12px advances 7.2px per digit, so 8px per digit plus 16px padding never clips the count. */
 const GUTTER_DIGIT_WIDTH = 8;
 const GUTTER_PADDING = 16;
 const GUTTER_MIN_WIDTH = 40;
@@ -69,7 +65,6 @@ const headerTitle = (column: DataGridColumn): string => {
 	return `${column.header}${type}${column.nullable ? "" : " · not null"}`;
 };
 
-/** Spare width goes to columns the user has not resized, or to all of them when every column is resized. */
 const layoutWidths = (
 	columns: DataGridColumn[],
 	pinned: ColumnSizingState,
@@ -94,7 +89,6 @@ const layoutWidths = (
 		everyColumn.push(index);
 		if (pinned[columns[index]?.id ?? ""] === undefined) flexible.push(index);
 	}
-	// Re-share what a capped column could not take; each pass spends slack or shrinks the pool, so the loop ends.
 	let pool = flexible.length > 0 ? flexible : everyColumn;
 	while (spare > 0 && pool.length > 0) {
 		const share = Math.max(1, Math.floor(spare / pool.length));
@@ -119,7 +113,6 @@ const layoutWidths = (
 
 type GridRow = CellValue[];
 
-/** Filtering, paging and selection happen in the lane, so only the sizing features are registered. */
 const gridFeatures = {
 	...coreFeatures,
 	columnSizingFeature,
@@ -140,12 +133,10 @@ export const DataGrid = ({
 }: DataGridProps): ReactElement => {
 	const gridId = useId();
 	const scrollRef = useRef<HTMLDivElement>(null);
-	// Only user-dragged widths, so a container resize reflows the rest without losing them.
 	const [pinnedSizing, setPinnedSizing] = useState<ColumnSizingState>({});
 	const [viewportWidth, setViewportWidth] = useState(0);
 	const [active, setActive] = useState({ row: 0, column: 0 });
 
-	// A window resize or sidebar collapse changes the width without changing a prop.
 	useEffect(() => {
 		const element = scrollRef.current;
 		if (element === null) return;
@@ -165,7 +156,6 @@ export const DataGrid = ({
 		);
 	}, [rowOffset, rows.length]);
 
-	// Measured once per column set so paging or refetching never makes columns jump.
 	const columnsKey = columns.map((column) => column.id).join("\u0000");
 	const widthCache = useRef<{
 		key: string;
@@ -220,7 +210,6 @@ export const DataGrid = ({
 			maxSize: MAX_COLUMN_WIDTH,
 		},
 		state: { columnSizing },
-		// A drag reports the whole map, so only the width that changed is pinned.
 		onColumnSizingChange: (updater) => {
 			const next = functionalUpdate(updater, columnSizing);
 			setPinnedSizing((current) => {
@@ -246,11 +235,9 @@ export const DataGrid = ({
 		getScrollElement: () => scrollRef.current,
 		estimateSize: () => ROW_HEIGHT,
 		overscan: OVERSCAN,
-		// The sticky header still takes flow space, so rows start one header down.
 		scrollMargin: HEADER_HEIGHT,
 	});
 
-	// Clamped at render because a page can be shorter than the previous one.
 	const activeRow =
 		rows.length === 0 ? -1 : Math.min(active.row, rows.length - 1);
 	const activeColumn =
@@ -260,11 +247,9 @@ export const DataGrid = ({
 		setActive((current) => ({ ...current, row: 0 }));
 	}, [rowOffset]);
 
-	// Read through a ref so a re-render mid-scroll does not rerun the effect and pull the viewport back.
 	const tableRef = useRef(table);
 	tableRef.current = table;
 
-	// Scrolled by hand because the sticky header and gutter cover the container's edges.
 	useEffect(() => {
 		const element = scrollRef.current;
 		if (element === null || activeRow < 0) return;
@@ -303,7 +288,6 @@ export const DataGrid = ({
 		[onSortChange, sort],
 	);
 
-	// Removing the entry rather than writing a width lets the column take its share of the slack again.
 	const resetColumnSize = useCallback((columnId: string) => {
 		setPinnedSizing((current) => {
 			const next: ColumnSizingState = {};
@@ -314,7 +298,6 @@ export const DataGrid = ({
 		});
 	}, []);
 
-	// Uses the pointer's sizing path so it pins like a drag; handled keys stop here so they do not also scroll.
 	const handleResizeKey = (
 		event: ReactKeyboardEvent<HTMLSpanElement>,
 		columnId: string,
@@ -344,7 +327,6 @@ export const DataGrid = ({
 			: `${gridId}-cell-${activeRow}-${activeColumn}`;
 
 	const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
-		// Header buttons and resize handles answer their own keys.
 		if (event.target !== event.currentTarget) return;
 		if (rows.length === 0 || columns.length === 0) return;
 
@@ -395,7 +377,6 @@ export const DataGrid = ({
 				onRowActivate?.(activeRow);
 				return;
 			case " ": {
-				// JSON cells are not tab stops; Space on the active cell opens one.
 				const cell =
 					activeCellId === undefined
 						? null
@@ -426,7 +407,6 @@ export const DataGrid = ({
 			ref={scrollRef}
 			role="grid"
 			tabIndex={0}
-			// The row total comes from a separate count request, so the count is unknown here.
 			aria-rowcount={-1}
 			aria-colcount={columns.length + 1}
 			aria-busy={isFetching}
@@ -484,7 +464,6 @@ export const DataGrid = ({
 									<span className="senly-grid__head-name" translate="no">
 										{meta.header}
 									</span>
-									{/* Hidden when too narrow; the header title still carries the full type. */}
 									{meta.dataType === null ||
 									!headerTypeFits(meta, header.getSize()) ? null : (
 										<span className="senly-grid__head-type">
@@ -578,7 +557,6 @@ export const DataGrid = ({
 							key={row.id}
 							className="senly-grid__row"
 							role="row"
-							// Row 1 is the header, so the data rows start at 2.
 							aria-rowindex={rowOffset + virtualRow.index + 2}
 							data-active={isActiveRow ? "true" : undefined}
 							style={{

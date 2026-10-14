@@ -1,4 +1,3 @@
-// The Docker half runs the real `$api` because the refusals under test (in use, attached, detached) are the SDK's.
 import { createSenly } from "@senly/core";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
@@ -74,7 +73,6 @@ const detail: PaymentMethodDetail = {
 	events: [],
 };
 
-/** An `ApiError` as the SDK throws it, wrapped one link deep. */
 const apiError = (
 	statusCode: number,
 	errorCode: string,
@@ -110,7 +108,6 @@ type Step =
 	| "paymentMethods.delete"
 	| "detail";
 
-/** Every payment method callable and the customer update answer with `answer`; `detailOf` answers `read`. */
 const paymentMethodApi = (
 	answer: DomainWriteCallable,
 	read: PaymentMethodDetailOf = async () => detail,
@@ -253,7 +250,6 @@ describe("payment method writes without an instance", () => {
 			["paymentMethods.detach", { params: { id: PM_ID } }],
 			["paymentMethods.delete", { params: { id: PM_ID } }],
 		]);
-		// Delete answers the removal itself; there is no detail left to read.
 		expect(calls.filter((call) => call.op === "detail")).toHaveLength(3);
 	});
 
@@ -681,7 +677,6 @@ describe.skipIf(writeSkip !== null)(
 		let kit: TestDatabase;
 		let cache: TestRedis;
 		let client: Redis;
-		/** Booted like a user's app, since the default promotion and refusals under test are the SDK's. */
 		let senly: {
 			$context: Promise<DomainContext>;
 			$api: DomainWriteCallables;
@@ -695,7 +690,6 @@ describe.skipIf(writeSkip !== null)(
 		let work = "";
 		let spare = "";
 
-		/** The columns hold the bare uuid, not the prefixed public id. */
 		const rowId = (publicId: string) => publicId.replace(/^[a-z]+_/, "");
 		const eventTypes = (found: PaymentMethodDetail): string[] =>
 			found.events.map((event) => event.type);
@@ -704,18 +698,15 @@ describe.skipIf(writeSkip !== null)(
 			kit = await createTestDatabase();
 			cache = await createTestRedis();
 
-			// Same switches launchStudio sets: studio mode skips schedulers and env validation.
 			process.env.SENLY_STUDIO = "1";
 			process.env.NODE_ENV = "development";
 			client = new Redis({ host: cache.host, port: cache.port });
 
-			// SAFETY: the instance's public type is `Payment`, which studio never imports, so the suite reads it structurally.
 			senly = createSenly({
 				appName: "studio-payment-method-writes-test",
 				baseURL: "http://127.0.0.1:4983",
 				secret: "studio-payment-method-writes-test-secret",
 				database: kit.pool,
-				// SAFETY: bridges ioredis' overloaded signatures onto the adapter's structural client, as the core suites do.
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
 
@@ -739,7 +730,6 @@ describe.skipIf(writeSkip !== null)(
 		}, 240_000);
 
 		afterAll(async () => {
-			// BullMQ queues hold ioredis connections; close them or the suite hangs.
 			const queues = await senly?.$queues;
 			await Promise.allSettled(
 				Object.values(queues ?? {}).map((queue) => queue.close()),
@@ -877,7 +867,6 @@ describe.skipIf(writeSkip !== null)(
 			expect(detached.subscriptions).toEqual([]);
 			expect(eventTypes(detached)[0]).toBe("payment_method.detached");
 
-			// Detaching the default hands the default to the customer's other method.
 			const promoted = await readPaymentMethodDetail(ctx, work);
 			expect(promoted.paymentMethod.state).toBe("default");
 

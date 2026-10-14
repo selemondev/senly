@@ -26,7 +26,6 @@ const CUSTOMER_UUID = "0199a0a0-0000-7000-8000-000000000071";
 const INVOICE_UUID = "0199a0a0-0000-7000-8000-000000000072";
 const EVENT_UUID = "0199a0a0-0000-7000-8000-000000000073";
 
-// 2026-01-01T00:00:00Z and 2026-02-01T00:00:00Z.
 const FROZEN = 1_767_225_600;
 const TARGET = 1_769_904_000;
 
@@ -64,7 +63,6 @@ const rejection = async (
 	throw new Error("expected the call to reject, but it resolved");
 };
 
-/** An `ApiError` as a callable rejects with it, one link deep. */
 const refusal = (
 	statusCode: number,
 	errorCode: string,
@@ -349,7 +347,6 @@ describe("test clock reads through the lane", () => {
 		where: unknown;
 		limit: number | undefined;
 	}> = [];
-	// SAFETY: the clock reads touch only `count` and `findMany`.
 	const ctx: DomainContext = {
 		adapter: {
 			count: async (query: { model: string; where: unknown }) => {
@@ -465,7 +462,6 @@ describe("test clock reads through the lane", () => {
 
 	it("shows a clocked customer's clock on the customer detail", async () => {
 		const { api, calls } = clockApi({ retrieve: async () => CLOCK_ANSWER });
-		// SAFETY: the customer detail reads only these finders.
 		const customerCtx: DomainContext = {
 			adapter: { findMany: async () => [] },
 			internalAdapter: {

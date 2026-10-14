@@ -21,7 +21,6 @@ export function CodeTabTrigger({
 			</CodeBlockTabsTrigger>
 		);
 	}
-	// Framework tabs use the lowercase ids `senly-fw` stores, so the label comes from the id.
 	if (FRAMEWORK_CHOICE.is(props.value)) {
 		return (
 			<CodeBlockTabsTrigger {...props}>

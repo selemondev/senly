@@ -1,4 +1,3 @@
-/* Saved queries are scoped per app like history, because a saved query names that app's tables. */
 import * as z from "zod";
 
 import { readStored, writeStored } from "./storage";
@@ -14,14 +13,12 @@ export const savedQuerySchema = z.object({
 	id: z.string().min(1),
 	name: z.string().min(1).max(SAVED_NAME_MAX_CHARS),
 	sql: z.string().min(1),
-	/** Epoch ms, so the entry survives JSON without a revive step. */
 	createdAt: z.number().int().nonnegative(),
 	updatedAt: z.number().int().nonnegative(),
 });
 
 export type SavedQuery = z.infer<typeof savedQuerySchema>;
 
-/** Validates each row, so a payload from another build or a devtools edit costs only its bad rows. */
 export const parseSaved = (raw: string | null): SavedQuery[] => {
 	if (raw === null) return [];
 	const decoded = ((): unknown => {
@@ -39,7 +36,6 @@ export const parseSaved = (raw: string | null): SavedQuery[] => {
 	});
 };
 
-/** Collapses whitespace so two names that read the same are the same name. */
 export const normalizeName = (name: string): string =>
 	name.replace(/\s+/g, " ").trim();
 
@@ -54,10 +50,6 @@ export type SaveResult = {
 const byNewest = (left: SavedQuery, right: SavedQuery): number =>
 	right.updatedAt - left.updatedAt;
 
-/**
- * A new name is refused when the store is full, since saved queries are the reader's work and never evicted.
- * Empty or overlong names are refused, not repaired, so a save never vanishes on reload or overwrites a neighbour.
- */
 export const upsertSaved = (
 	list: SavedQuery[],
 	input: { id: string; name: string; sql: string; at: number },
@@ -89,7 +81,6 @@ export const upsertSaved = (
 		};
 	}
 
-	// Keep the existing id, creation date and first capitalisation; only the SQL and clock change.
 	const updated: SavedQuery = {
 		...existing,
 		sql: input.sql,
@@ -128,7 +119,6 @@ export const createSavedStore = (input: {
 			const result = upsertSaved(list, entry);
 			if (result.refused !== null) return result;
 			list = result.list;
-			// Nothing here may be evicted, so a refused write reports `unwritable` and the entry stays in memory.
 			return writeStored(input.storage, key, JSON.stringify(list))
 				? result
 				: { ...result, refused: "unwritable" };

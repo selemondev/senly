@@ -258,7 +258,6 @@ describe("customerMatchesTerm", () => {
 	});
 });
 
-/** An `ApiError` as a callable rejects with it, one link deep. */
 const refusal = (
 	statusCode: number,
 	errorCode: string,

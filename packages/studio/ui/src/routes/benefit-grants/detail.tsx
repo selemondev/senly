@@ -62,7 +62,6 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "table", title: "Timeline", rows: 3 },
 ];
 
-/** The explorer filtered to this one row, which stores the bare uuid. */
 const databaseSearch = (id: string): TableSearch => ({
 	...initialTableSearch("public"),
 	filter: [
@@ -75,7 +74,6 @@ const muted = <span className="domain-cell--muted">—</span>;
 type Fulfillment = BenefitGrantDetail["fulfillments"][number];
 type LicenseKey = BenefitGrantDetail["licenseKeys"][number];
 
-/** Only these types are delivered to an outside service; the rest take effect inside the app. */
 const DELIVERED_TYPES: Record<BenefitType, boolean> = {
 	CUSTOM: false,
 	CREDITS: false,
@@ -93,7 +91,6 @@ const PROVIDER_LABELS: Record<string, string> = {
 	SLACK_CONNECT: "Slack",
 };
 
-/** The header sits beside the grant status badge, so its labels name the delivery. */
 const HEADER_DELIVERY_LABELS: Record<BenefitFulfillmentStatus, string> = {
 	DELIVERED: "Delivered",
 	PENDING: "Delivery pending",
@@ -176,7 +173,6 @@ const LICENSE_KEY_COLUMNS: ReadonlyArray<DomainColumn<LicenseKey>> = [
 		header: "Status",
 		kind: "status",
 		priority: 1,
-		// The row types the status as a string, so an unknown one shows as itself.
 		cell: (row) => {
 			const known = LICENSE_KEY_STATUS[row.status];
 			return (
@@ -360,7 +356,6 @@ export const BenefitGrantDetailPage = (): ReactElement => {
 			<Card className="domain-card">
 				<h2 className="domain-card__title">Details</h2>
 				{grant.status === "FAILED" ? (
-					// A stored record, not a live event, so it is a note rather than an announced alert.
 					<Alert variant="destructive" role="note">
 						<CircleAlert aria-hidden="true" />
 						<AlertTitle>The grant failed</AlertTitle>

@@ -85,7 +85,6 @@ const CREATE_ORDER: readonly string[] = ["customer", "daysUntilDue"];
 const EDIT_ORDER: readonly string[] = ["daysUntilDue"];
 const LINE_ORDER: readonly string[] = ["description", "quantity", "unitAmount"];
 
-/** Focuses the first invalid box, since the sheet body scrolls and an error could go unseen. */
 export const focusFirstInvalid = (
 	body: RefObject<HTMLDivElement | null>,
 	order: readonly string[],
@@ -96,7 +95,6 @@ export const focusFirstInvalid = (
 	body.current?.querySelector<HTMLElement>(`[name="${name}"]`)?.focus();
 };
 
-/** A number box: letters never land, a stray `.` reaches validation. */
 export const NumberField = ({
 	name,
 	label,
@@ -214,14 +212,12 @@ const MethodFields = ({
 	</>
 );
 
-/** Closes a sheet or dialog whose invoice moved on; the page has reloaded. */
 const closeIfStale =
 	(onOpenChange: (open: boolean) => void) =>
 	(error: Error): void => {
 		if (isStaleInvoiceWrite(error)) onOpenChange(false);
 	};
 
-/** A failed write keeps the sheet open with its values; the mutation toast explains it. */
 export const InvoiceCreateSheet = ({
 	open,
 	onOpenChange,
@@ -254,7 +250,6 @@ export const InvoiceCreateSheet = ({
 				toast({ title: "Draft invoice created", description: invoice.number });
 				setValues(emptyInvoiceForm());
 				onOpenChange(false);
-				// A new draft has no lines, and its page is where they are added.
 				void navigate({ to: "/invoices/$id", params: { id: invoice.id } });
 			},
 		});
@@ -368,7 +363,6 @@ export const InvoiceEditSheet = ({
 	const [seeded, setSeeded] = useState(open);
 	const body = useRef<HTMLDivElement>(null);
 
-	// Opening again re-reads the invoice, which may have changed meanwhile.
 	if (seeded !== open) {
 		setSeeded(open);
 		if (open) {
@@ -386,7 +380,6 @@ export const InvoiceEditSheet = ({
 	const submit = (): void => {
 		if (update.isPending) return;
 		const verdict = invoiceUpdatePatch(form.shown, form.values);
-		// Nothing changed is not a request: the update refuses an empty body.
 		if (verdict.state === "unchanged") {
 			onOpenChange(false);
 			return;
@@ -470,7 +463,6 @@ export const InvoiceEditSheet = ({
 	);
 };
 
-/** The SDK takes a line's VAT from the price's product, so this reads that product; a free-text line has none. */
 const LineVat = ({ priceId }: { priceId: string | null }): ReactElement => (
 	<p className="price-sheet__notice" role="status">
 		{priceId === null ? (
@@ -534,7 +526,6 @@ export const InvoiceLineSheet = ({
 	const [seeded, setSeeded] = useState({ open, lineId });
 	const body = useRef<HTMLDivElement>(null);
 
-	// Opening again, or for another line, starts from what is saved now.
 	if (seeded.open !== open || seeded.lineId !== lineId) {
 		setSeeded({ open, lineId });
 		if (open) {
@@ -710,7 +701,6 @@ const FINAL_ACTIONS: Record<
 		title: (number: string) => string;
 		body: (number: string) => string;
 		button: string;
-		/** Red only where the step cannot be undone and loses something. */
 		variant: "default" | "destructive";
 		done: string;
 	}
@@ -740,7 +730,6 @@ const FINAL_ACTIONS: Record<
 	},
 };
 
-/** Finalize, Void and Mark uncollectible can't be undone, so each is confirmed. */
 export const InvoiceFinalActionDialog = ({
 	invoice,
 	action,
@@ -750,7 +739,6 @@ export const InvoiceFinalActionDialog = ({
 }: {
 	invoice: InvoiceFull;
 	action: FinalAction;
-	/** Where focus lands once the status moved: the button that opened it is gone. */
 	landing: RefObject<HTMLElement | null>;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
@@ -825,7 +813,6 @@ export const InvoiceFinalActionDialog = ({
 	);
 };
 
-/** Removing a line has no undo, so it is confirmed like the final actions. */
 export const InvoiceLineRemoveDialog = ({
 	invoice,
 	line,

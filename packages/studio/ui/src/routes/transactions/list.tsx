@@ -48,7 +48,6 @@ import type { TransactionsSearch } from "./search";
 
 const route = getRouteApi("/transactions/");
 
-/** A filter's "no filter" option — a Select needs a non-empty value. */
 const ALL = "__all";
 
 const TYPE_ITEMS: Record<string, string> = {
@@ -63,7 +62,6 @@ const STATUS_ITEMS: Record<string, string> = {
 
 const MPESA_RECEIPT = /^[A-Z0-9]{10}$/;
 
-/** A Daraja reference is either an M-Pesa receipt (ten uppercase letters and digits) or a checkout request id (`ws_CO_…`). */
 const referenceLabel = (
 	txn: Pick<TransactionSummary, "provider" | "providerReference">,
 ): string => {
@@ -74,7 +72,6 @@ const referenceLabel = (
 	return "Provider reference";
 };
 
-/** A refund reads as money leaving: U+2212, not a hyphen. */
 export const signedAmount = (
 	transaction: Pick<TransactionSummary, "type" | "amount" | "currency">,
 ): string => {

@@ -1,10 +1,7 @@
-/* Fast queries finish within a frame, so wiring the UI straight to `isPending` flashes; delay the show and hold the hide. */
 import { useEffect, useRef, useState } from "react";
 
-/** Past a warm local query (1-20ms), under the ~400ms a reader waits before suspecting nothing happened. */
 export const PENDING_DELAY_MS = 250;
 
-/** Long enough for the pending state to register once shown. */
 export const PENDING_HOLD_MS = 400;
 
 export const useDeferredPending = (active: boolean): boolean => {
@@ -13,7 +10,6 @@ export const useDeferredPending = (active: boolean): boolean => {
 
 	useEffect(() => {
 		if (active) {
-			// Already shown: a new run keeps it up instead of blinking through idle.
 			if (shown) return;
 			const timer = window.setTimeout(() => {
 				shownAt.current = Date.now();

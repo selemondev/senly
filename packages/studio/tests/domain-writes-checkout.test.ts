@@ -229,7 +229,6 @@ describe.skipIf(writeSkip !== null)(
 		let kit: TestDatabase;
 		let cache: TestRedis;
 		let client: Redis;
-		/** Booted like a user's app, since the statuses and refusals under test are the SDK's. */
 		let senly: {
 			$context: Promise<DomainContext>;
 			$api: DomainWriteCallables;
@@ -245,7 +244,6 @@ describe.skipIf(writeSkip !== null)(
 		const rowId = (publicId: string) => publicId.replace(/^[a-z]+_/, "");
 
 		const createdId = async (pending: Promise<unknown>): Promise<string> => {
-			// SAFETY: every create callable here resolves to the created row, which carries its public `id`.
 			const row = (await pending) as { id: string };
 			return row.id;
 		};
@@ -274,13 +272,11 @@ describe.skipIf(writeSkip !== null)(
 			process.env.NODE_ENV = "development";
 			client = new Redis({ host: cache.host, port: cache.port });
 
-			// SAFETY: the instance's public type is `Payment`, which studio never imports, so the suite reads it structurally.
 			senly = createSenly({
 				appName: "studio-checkout-writes-test",
 				baseURL: "http://127.0.0.1:4983",
 				secret: "studio-checkout-writes-test-secret",
 				database: kit.pool,
-				// SAFETY: bridges ioredis' overloaded signatures onto the adapter's structural client, as the core suites do.
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
 

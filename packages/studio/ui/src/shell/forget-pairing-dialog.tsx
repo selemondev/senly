@@ -10,7 +10,6 @@ import {
 import { Button } from "@senly/ui/button";
 import type { ReactElement } from "react";
 
-/** Undoing a forget needs the connector's printed link, so it asks first and focus opens on Cancel. */
 export const ForgetPairingDialog = ({
 	open,
 	onOpenChange,

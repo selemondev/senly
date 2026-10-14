@@ -13,7 +13,6 @@ import { TimeCell } from "./time-cell";
 
 export type DeliveryScope = "all" | "endpoint" | "event";
 
-/** 2xx landed, 4xx the endpoint refused it, 5xx the endpoint broke; no response yet stays neutral. */
 export const responseCodeTone = (code: number | null): StatusTone => {
 	if (code === null) return "neutral";
 	if (code >= 200 && code < 300) return "positive";
@@ -49,7 +48,6 @@ export const deliveryColumns = (
 			<Link
 				to="/webhook-deliveries/$id"
 				params={{ id: delivery.id }}
-				// Only the Deliveries list is this page's "back"; other tables follow their own href.
 				state={scope === "all" ? { from: "list" } : undefined}
 				className="domain-rows__link domain-cell__clip"
 				translate="no"
@@ -81,7 +79,6 @@ export const deliveryColumns = (
 					id: "endpoint",
 					header: "Endpoint",
 					kind: "text",
-					// The widest column hides first; at P2 the list scrolled sideways at 1024px.
 					priority: 3,
 					title: (delivery) => delivery.url,
 					cell: (delivery) => (
@@ -108,7 +105,6 @@ export const deliveryColumns = (
 			id: "code",
 			header: "Code",
 			kind: "count",
-			// P2 so ID, the label and Status fit a 390px phone without scrolling; Status carries the outcome.
 			priority: 2,
 			cell: (delivery) =>
 				delivery.statusCode === null ? empty() : String(delivery.statusCode),
@@ -136,7 +132,6 @@ export const deliveryColumns = (
 			id: "next-retry",
 			header: "Next retry",
 			kind: "datetime",
-			// P2 so the narrowest cards hold their three P1 columns without scrolling.
 			priority: 2,
 			cell: (delivery) =>
 				delivery.status === "RETRYING" && delivery.nextRetryAt !== null ? (

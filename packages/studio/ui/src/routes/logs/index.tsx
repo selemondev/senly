@@ -35,7 +35,6 @@ import type { LogRow, LogsSearch } from "./view";
 
 const route = getRouteApi("/logs");
 
-/** The level filter's "no filter" option — a Select needs a non-empty value. */
 const ALL = "__all";
 
 const LEVEL_ITEMS = {
@@ -50,7 +49,6 @@ const actionText = (row: LogRow): string | null =>
 		.filter((part): part is string => part !== null)
 		.join(" · ") || null;
 
-/** The page owns `box` so "Clear filters" can drop a term still waiting to apply. */
 const FilterInput = ({
 	label,
 	box,
@@ -87,7 +85,6 @@ export const LogsPage = (): ReactElement => {
 		setSearch({ outcome: term.trim() === "" ? undefined : term.trim() }),
 	);
 
-	// `live` stays out of the query, so pausing never re-cuts the tail.
 	const query: LogStreamQueryInput = {
 		level: search.level,
 		domain: search.domain,
@@ -209,12 +206,7 @@ export const LogsPage = (): ReactElement => {
 						</div>
 					) : (
 						view.map((row, index) => (
-							<details
-								// A tail row has no id; its slot in the capped buffer is its identity.
-								// biome-ignore lint/suspicious/noArrayIndexKey: positional rows
-								key={index}
-								className="log-row"
-							>
+							<details key={index} className="log-row">
 								<summary className="log-row__summary">
 									<time className="log-row__time" title={row.time ?? undefined}>
 										{formatDateTime(row.time)}

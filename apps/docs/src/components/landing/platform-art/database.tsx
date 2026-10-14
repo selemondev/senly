@@ -5,7 +5,6 @@ import { raised } from "./shared";
 
 import "./database.css";
 
-/** Real `customers` columns, typed as the schema generator emits them for each dialect. */
 const columns = [
 	{ name: "id", postgres: "uuid", mysql: "varchar(36)", key: true },
 	{ name: "email", postgres: "varchar(255)", mysql: "varchar(255)" },
@@ -52,7 +51,6 @@ export function SchemaArt() {
 						<li
 							key={column.name}
 							className="flex items-center justify-between gap-3 font-mono text-[11px]"
-							// SAFETY: custom property names are valid style keys; React passes them through setProperty.
 							style={{ "--pf-database-row": row } as CSSProperties}
 						>
 							<span className="flex items-center gap-2 text-fd-foreground">

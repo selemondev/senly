@@ -45,7 +45,6 @@ function height(px: number, py: number) {
 	);
 }
 
-// [start edge, end edge] per marching-squares case; edges are 0 top, 1 right, 2 bottom, 3 left.
 const SEGMENTS: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = [
 	[],
 	[[3, 2]],

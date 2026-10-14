@@ -1,22 +1,12 @@
-// No "use client": the head script, styles and guard run on the server; the hook is in use-stored-choice.ts.
-
 export interface StoredChoice<T extends string> {
-	/** Storage key, and the `tab-group` of the matching docs code tabs, so both share one choice. */
 	key: string;
 	values: readonly T[];
 	is: (value: unknown) => value is T;
-	/** Head script that copies the stored choice to `<html data-{attribute}>` before first paint. */
 	script: string;
-	/** Head styles that hide every pre-hydration variant except the stored (or default) one. */
 	css: string;
-	/** Marks one of the copies a component renders per value until it has read the stored choice. */
 	variant: (item: T, fallback: T) => Record<string, string | undefined>;
 }
 
-/**
- * A visitor preference kept in localStorage under `key`. Until hydration, components render one copy
- * per value; `script` and `css` show the stored one, so hydrating to it changes nothing on screen.
- */
 export function createStoredChoice<const T extends string>({
 	key,
 	values,

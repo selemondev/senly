@@ -18,7 +18,6 @@ const BULK_CONCURRENCY = 8;
 const CLEAN_BATCH = 1000;
 const CLEAN_MAX_ROUNDS = 50;
 
-/** BullMQ keeps waiting jobs under `wait`, and under `paused` while the queue is paused. */
 const CLEAN_TYPES: Record<CleanState, readonly string[]> = {
 	completed: ["completed"],
 	failed: ["failed"],
@@ -26,7 +25,6 @@ const CLEAN_TYPES: Record<CleanState, readonly string[]> = {
 	waiting: ["wait", "paused"],
 };
 
-/** Options that tie a job to its scheduler's timeline; a manual run drops them so it runs once, now. */
 const SCHEDULING_OPTIONS = {
 	repeat: true,
 	jobId: true,
@@ -73,7 +71,6 @@ const promoteFound = async (job: JobLike, ref: JobRef): Promise<void> => {
 	await job.promote();
 };
 
-/** BullMQ's own refusals for a locked job or a scheduler's next run; they state a conflict, not a fault. */
 const REMOVE_REFUSAL = /locked by another worker|belongs to a job scheduler/;
 
 const removeFound = async (job: JobLike, ref: JobRef): Promise<void> => {
@@ -100,7 +97,6 @@ const removeFound = async (job: JobLike, ref: JobRef): Promise<void> => {
 	}
 };
 
-/** Moves a failed job back to waiting. */
 export const retryJob = async (
 	queues: readonly JobsQueue[],
 	ref: JobRef,
@@ -108,7 +104,6 @@ export const retryJob = async (
 	await retryFound(await findJob(queues, ref), ref);
 };
 
-/** Moves a delayed job to waiting so it runs now. */
 export const promoteJob = async (
 	queues: readonly JobsQueue[],
 	ref: JobRef,
@@ -140,7 +135,6 @@ const runBulkItem = async (
 	}
 };
 
-/** Runs one action over many jobs; a job that cannot take it is reported, never fatal to the batch. */
 export const bulkJobs = async (
 	queues: readonly JobsQueue[],
 	input: BulkInput,
@@ -194,7 +188,6 @@ export const resumeQueue = async (
 	return summarizeQueue(entry);
 };
 
-/** Removes jobs in one state older than the grace period, in rounds so a large backlog cannot block Redis. */
 export const cleanQueue = async (
 	queues: readonly JobsQueue[],
 	name: string,
@@ -223,7 +216,6 @@ const refOf = (queueName: string, id: string | undefined): JobRef => {
 	return { queue: queueName, id };
 };
 
-/** The BullMQ job options an enqueue may set; anything absent keeps the queue's default. */
 type EnqueueJobOptions = {
 	delay?: number;
 	priority?: number;
@@ -243,10 +235,6 @@ export const enqueueJob = async (
 	return refOf(queue.name, job.id);
 };
 
-/**
- * Enqueues a one-off copy of a scheduler's template job, leaving the schedule untouched. The scheduler is looked
- * up through `getJobSchedulers` because BullMQ's singular `getJobScheduler` mis-parses some keys.
- */
 export const runSchedulerNow = async (
 	queues: readonly JobsQueue[],
 	queueName: string,

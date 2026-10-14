@@ -1,4 +1,3 @@
-// Reads use `$context` adapters and writes use `$api` callables, never SQL, so answers match the public API.
 import type * as z from "zod";
 
 import {
@@ -279,12 +278,9 @@ export {
 } from "./contract";
 
 export type DomainLane = {
-	/** Counters read fresh: the overview is a live dashboard, not a snapshot. */
 	overview(): Promise<DomainOverview>;
-	/** Validates and defaults its own query; a bad cursor rejects with `invalid_query` before any uuid comparison. */
 	listCustomers(query: CustomerListQueryInput): Promise<CustomerList>;
 	getCustomer(customerId: string): Promise<CustomerDetail>;
-	/** Validates against the SDK's create schema first; answers the list row, since a new customer has nothing related. */
 	createCustomer(input: unknown): Promise<CustomerSummary>;
 	updateCustomer(customerId: string, input: unknown): Promise<CustomerSummary>;
 	deleteCustomer(customerId: string): Promise<CustomerDeleted>;
@@ -295,15 +291,12 @@ export type DomainLane = {
 	listTransactions(query: TransactionListQueryInput): Promise<TransactionList>;
 	getTransaction(transactionId: string): Promise<TransactionDetail>;
 	listReceipts(query: ReceiptListQueryInput): Promise<ReceiptList>;
-	/** Takes the bare row id: receipts have no public prefix. */
 	getReceipt(receiptId: string): Promise<ReceiptDetail>;
 	listPaymentMethods(
 		query: PaymentMethodListQueryInput,
 	): Promise<PaymentMethodList>;
 	getPaymentMethod(paymentMethodId: string): Promise<PaymentMethodDetail>;
-	/** The customer's first method becomes its default. */
 	createPaymentMethod(input: unknown): Promise<PaymentMethodDetail>;
-	/** Metadata only: the phone number and provider are fixed once added. */
 	updatePaymentMethod(
 		paymentMethodId: string,
 		input: unknown,
@@ -313,20 +306,14 @@ export type DomainLane = {
 		input: unknown,
 	): Promise<PaymentMethodDetail>;
 	detachPaymentMethod(paymentMethodId: string): Promise<PaymentMethodDetail>;
-	/** The default lives on the customer the method is attached to. */
 	makeDefaultPaymentMethod(
 		paymentMethodId: string,
 	): Promise<PaymentMethodDetail>;
-	/** A soft delete, refused until the method is detached. */
 	deletePaymentMethod(paymentMethodId: string): Promise<PaymentMethodDeleted>;
 	listBenefits(query: BenefitListQueryInput): Promise<BenefitList>;
-	/** Deleted benefits open too, so their history stays readable. */
 	getBenefit(benefitId: string): Promise<BenefitDetail>;
-	/** The type is fixed once created. */
 	createBenefit(input: unknown): Promise<BenefitDetail>;
-	/** The type and slug are refused; everything else may change. */
 	updateBenefit(benefitId: string, input: unknown): Promise<BenefitDetail>;
-	/** A soft delete, refused while a customer holds a granted grant. */
 	deleteBenefit(benefitId: string): Promise<BenefitDeleted>;
 	attachBenefitProduct(
 		benefitId: string,
@@ -353,24 +340,19 @@ export type DomainLane = {
 	getProduct(productId: string): Promise<ProductDetail>;
 	createProduct(input: unknown): Promise<ProductSummary>;
 	updateProduct(productId: string, input: unknown): Promise<ProductSummary>;
-	/** The SDK cascades the deactivation to every price; `unknown_product` for a missing id. */
 	archiveProduct(productId: string): Promise<ProductSummary>;
-	/** Reactivates the product alone: its prices stay archived. */
 	unarchiveProduct(productId: string): Promise<ProductSummary>;
 	deleteProduct(productId: string): Promise<ProductDeleted>;
 	listPrices(query: PriceListQueryInput): Promise<PriceList>;
 	getPrice(priceId: string): Promise<PriceDetail>;
-	/** A failed later step is not a rejection: the price exists, and the answer says which step did not happen. */
 	createPrice(input: unknown): Promise<PriceCreateResult>;
 	updatePrice(priceId: string, input: unknown): Promise<PriceSummary>;
-	/** Final: an archived price can never be reactivated. */
 	archivePrice(priceId: string): Promise<PriceArchived>;
 	listMeters(query: MeterListQueryInput): Promise<MeterList>;
 	getMeter(meterId: string): Promise<MeterDetail>;
 	listDiscounts(query: DiscountListQueryInput): Promise<DiscountList>;
 	getDiscount(discountId: string): Promise<DiscountDetail>;
 	createDiscount(input: unknown): Promise<DiscountSummary>;
-	/** The code and terms are fixed once redeemable, so only name, description, `active` and metadata change. */
 	updateDiscount(discountId: string, input: unknown): Promise<DiscountSummary>;
 	deleteDiscount(discountId: string): Promise<DiscountDeleted>;
 	listInvoices(query: InvoiceListQueryInput): Promise<InvoiceList>;
@@ -411,21 +393,16 @@ export type DomainLane = {
 		query: CheckoutSessionListQueryInput,
 	): Promise<CheckoutSessionList>;
 	getCheckoutSession(sessionId: string): Promise<CheckoutSessionDetail>;
-	/** Always payment mode; the idempotency key rides as the header, so a replay answers the first session. */
 	createCheckoutSession(input: unknown): Promise<CheckoutSessionSummary>;
 	expireCheckoutSession(sessionId: string): Promise<CheckoutSessionSummary>;
 	listUsageEvents(query: UsageEventListQueryInput): Promise<UsageEventList>;
-	/** A meter with no filter; its billing terms are fixed from here on. */
 	createMeter(input: unknown): Promise<MeterSummary>;
 	updateMeter(meterId: string, input: unknown): Promise<MeterSummary>;
 	getMeterUsage(meterId: string, query: unknown): Promise<MeterUsage>;
-	/** Refuses `customer_has_no_external_id` before calling the SDK; the idempotency key makes a replay answer the first event. */
 	createUsageEvent(input: unknown): Promise<UsageEventSummary>;
-	/** Each row carries its clock's customer count, read from the adapter. */
 	listTestClocks(query: TestClockListQueryInput): Promise<TestClockList>;
 	getTestClock(testClockId: string): Promise<TestClockDetail>;
 	createTestClock(input: unknown): Promise<TestClockSummary>;
-	/** Answers the clock as `ADVANCING`; poll it until `READY` or `FAILED`. */
 	advanceTestClock(
 		testClockId: string,
 		input: unknown,
@@ -437,7 +414,6 @@ export type DomainRouteResult = { status: number; body: unknown };
 
 export type DomainRoute = {
 	method: "GET" | "POST" | "PUT" | "DELETE";
-	/** A name for the journal, not a path, so it stays true if the url changes. */
 	op: DomainOp;
 	path: string;
 	handle(url: URL, body?: unknown): Promise<DomainRouteResult>;
@@ -462,13 +438,10 @@ const invalidQuery = (
 };
 
 export const createDomainLane = (input: {
-	/** A promise because the module resolves before its context, and a context that never boots must degrade to a lane error. */
 	ctxPromise: Promise<DomainContext>;
-	/** Null when the app's @senly/core predates `$api`; reads still work and writes report `domain_unavailable`. */
 	api: DomainWriteCallables | null;
 	now?: (() => Date) | undefined;
 }): DomainLane => {
-	// Fold the rejection now, or a context that never boots leaves an unhandled rejection that kills the connector.
 	const settled = input.ctxPromise.then(
 		(ctx) => ({ ok: true, ctx }) as const,
 		(cause: unknown) =>
@@ -537,7 +510,6 @@ export const createDomainLane = (input: {
 	const benefitDetailOf: BenefitDetailOf = (benefitId) =>
 		run((ctx) => readBenefitDetail(ctx, benefitId));
 
-	// A clock that is gone or turned off leaves the customer page without its badge, not broken.
 	const customerClockOf = async (
 		testClockId: string,
 	): Promise<CustomerDetail["testClock"]> => {
@@ -562,7 +534,6 @@ export const createDomainLane = (input: {
 			};
 		},
 		listCustomers: (query) => {
-			// The lane is exported on its own, so it parses the cursor too, or a bad one looks like the instance being down.
 			const parsed = customerListQuerySchema.safeParse(query);
 			if (!parsed.success) {
 				return Promise.reject(
@@ -759,7 +730,6 @@ export const createDomainLane = (input: {
 		createPrice: async (payload) => createPrice(callables(), payload),
 		updatePrice: async (priceId, payload) => {
 			const api = callables();
-			// Judge the payload before reading, like every other update: a bad patch is the caller's fault either way.
 			const parsed = priceUpdateInputSchema.safeParse(payload);
 			if (!parsed.success) throw invalidInput(parsed.error);
 			const defaultPriceId = await run((ctx) =>
@@ -940,12 +910,10 @@ export const createDomainLane = (input: {
 	};
 };
 
-// The update answer cannot say whether the product points at this price; archived prices are read because the api rules on them.
 const readDefaultPriceId = async (
 	ctx: DomainContext,
 	priceId: string,
 ): Promise<string | null> => {
-	// Refused here, or a malformed id reaches a uuid comparison and looks like the instance being down.
 	if (!priceIdSchema.safeParse(priceId).success) {
 		throw new StudioDomainError(
 			"unknown_price",
@@ -965,7 +933,6 @@ const readDefaultPriceId = async (
 	const product = await ctx.internalAdapter.findProductById(
 		price.product_id.slice(PRODUCT_ID_PREFIX.length),
 	);
-	// A soft-deleted product reads as null, and it defaults to nothing.
 	return product?.default_price?.id ?? null;
 };
 
@@ -988,7 +955,6 @@ const PAYMENT_METHOD_DEFAULT_PATH = `${PAYMENT_METHOD_DETAIL_PATH}/default`;
 const BENEFITS_PATH = `${DOMAIN_LANE_BASE}/benefits`;
 const BENEFIT_DETAIL_PATH = `${BENEFITS_PATH}/${ID_SEGMENT}`;
 const BENEFIT_PRODUCTS_PATH = `${BENEFIT_DETAIL_PATH}/products`;
-// Two `:id` placeholders: `pathMatches` treats each one as its own segment.
 const BENEFIT_PRODUCT_DETAIL_PATH = `${BENEFIT_PRODUCTS_PATH}/${ID_SEGMENT}`;
 const BENEFIT_GRANTS_PATH = `${DOMAIN_LANE_BASE}/benefit-grants`;
 const BENEFIT_GRANT_DETAIL_PATH = `${BENEFIT_GRANTS_PATH}/${ID_SEGMENT}`;
@@ -1018,7 +984,6 @@ const INVOICE_FINALIZE_PATH = `${INVOICE_DETAIL_PATH}/finalize`;
 const INVOICE_VOID_PATH = `${INVOICE_DETAIL_PATH}/void`;
 const INVOICE_MARK_UNCOLLECTIBLE_PATH = `${INVOICE_DETAIL_PATH}/mark_uncollectible`;
 const INVOICE_LINES_PATH = `${INVOICE_DETAIL_PATH}/lines`;
-// Two `:id` placeholders: `pathMatches` treats each one as its own segment.
 const INVOICE_LINE_DETAIL_PATH = `${INVOICE_LINES_PATH}/${ID_SEGMENT}`;
 const SUBSCRIPTIONS_PATH = `${DOMAIN_LANE_BASE}/subscriptions`;
 const SUBSCRIPTION_DETAIL_PATH = `${SUBSCRIPTIONS_PATH}/${ID_SEGMENT}`;
@@ -1097,7 +1062,6 @@ const byNested = (
 	return answer(() => read(ids.parentId, ids.childId));
 };
 
-/** Each route parses its own query and translates its own errors; the connector only matches and serializes. */
 export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 	{
 		method: "GET",
@@ -1128,7 +1092,6 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		method: "POST",
 		op: "customers.create",
 		path: CUSTOMERS_PATH,
-		// 201, because that is what `POST /customers` answers.
 		handle: (_url, body) => answer(() => lane.createCustomer(body), 201),
 	},
 	{
@@ -1233,7 +1196,6 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		method: "POST",
 		op: "payment_methods.create",
 		path: PAYMENT_METHODS_PATH,
-		// 201, because that is what `POST /payment_methods` answers.
 		handle: (_url, body) => answer(() => lane.createPaymentMethod(body), 201),
 	},
 	{
@@ -1316,7 +1278,6 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		method: "POST",
 		op: "benefits.create",
 		path: BENEFITS_PATH,
-		// 201, because that is what `POST /benefits` answers.
 		handle: (_url, body) => answer(() => lane.createBenefit(body), 201),
 	},
 	{
@@ -1445,7 +1406,6 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		method: "POST",
 		op: "webhook_deliveries.retry",
 		path: WEBHOOK_DELIVERY_RETRY_PATH,
-		// No body: the path names the delivery, and the connector's read-only gate and body limit still apply.
 		handle: (url) =>
 			byId(
 				WEBHOOK_DELIVERIES_PATH,
@@ -1478,7 +1438,6 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		method: "POST",
 		op: "products.create",
 		path: PRODUCTS_PATH,
-		// 201, because that is what `POST /products` answers.
 		handle: (_url, body) => answer(() => lane.createProduct(body), 201),
 	},
 	{
@@ -1503,7 +1462,6 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 	},
 	{
 		method: "POST",
-		// Journaled as an update: only archiving gets its own op, because only it cascades to prices.
 		op: "products.update",
 		path: PRODUCT_UNARCHIVE_PATH,
 		handle: (url) =>
@@ -1544,7 +1502,6 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		method: "POST",
 		op: "prices.create",
 		path: PRICES_PATH,
-		// 201 even for a `partial` create: the price exists, and another status would invite a duplicating retry.
 		handle: (_url, body) => answer(() => lane.createPrice(body), 201),
 	},
 	{
@@ -1583,7 +1540,6 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		method: "POST",
 		op: "meters.create",
 		path: METERS_PATH,
-		// 201, because that is what `POST /meters` answers.
 		handle: (_url, body) => answer(() => lane.createMeter(body), 201),
 	},
 	{
@@ -1631,7 +1587,6 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		method: "POST",
 		op: "usage_events.create",
 		path: USAGE_EVENTS_PATH,
-		// 201, because that is what `POST /meter_events` answers.
 		handle: (_url, body) => answer(() => lane.createUsageEvent(body), 201),
 	},
 	{
@@ -1657,14 +1612,12 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		method: "POST",
 		op: "discounts.create",
 		path: DISCOUNTS_PATH,
-		// 201, because that is what `POST /discounts` answers.
 		handle: (_url, body) => answer(() => lane.createDiscount(body), 201),
 	},
 	{
 		method: "PUT",
 		op: "discounts.update",
 		path: DISCOUNT_DETAIL_PATH,
-		// PUT like every sibling update so studio's urls stay uniform; the callable carries the api's own verb.
 		handle: (url, body) =>
 			byId(DISCOUNTS_PATH, url, "discount", (id) =>
 				lane.updateDiscount(id, body),
@@ -1700,14 +1653,12 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		method: "POST",
 		op: "invoices.create",
 		path: INVOICES_PATH,
-		// 201, because that is what `POST /invoices` answers.
 		handle: (_url, body) => answer(() => lane.createInvoice(body), 201),
 	},
 	{
 		method: "PUT",
 		op: "invoices.update",
 		path: INVOICE_DETAIL_PATH,
-		// PUT like every sibling update; the SDK's own route is POST.
 		handle: (url, body) =>
 			byId(INVOICES_PATH, url, "invoice", (id) => lane.updateInvoice(id, body)),
 	},
@@ -1822,7 +1773,6 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		method: "POST",
 		op: "subscriptions.keep",
 		path: `${SUBSCRIPTION_DETAIL_PATH}/keep`,
-		// The body is `{}`: the path names the subscription.
 		handle: (url) =>
 			byId(
 				SUBSCRIPTIONS_PATH,
@@ -1883,14 +1833,12 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		method: "POST",
 		op: "checkout_sessions.create",
 		path: CHECKOUT_SESSIONS_PATH,
-		// 201, because that is what `POST /checkout/sessions` answers.
 		handle: (_url, body) => answer(() => lane.createCheckoutSession(body), 201),
 	},
 	{
 		method: "POST",
 		op: "checkout_sessions.expire",
 		path: `${CHECKOUT_SESSION_DETAIL_PATH}/expire`,
-		// The body is `{}`: the path names the session.
 		handle: (url) =>
 			byId(
 				CHECKOUT_SESSIONS_PATH,
@@ -1923,7 +1871,6 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		method: "POST",
 		op: "test_clocks.create",
 		path: TEST_CLOCKS_PATH,
-		// 201, because that is what `POST /test_clocks` answers.
 		handle: (_url, body) => answer(() => lane.createTestClock(body), 201),
 	},
 	{
@@ -1959,12 +1906,10 @@ const idFrom = (
 	const suffix = action === undefined ? "" : `/${action}`;
 	if (!pathname.startsWith(prefix) || !pathname.endsWith(suffix)) return null;
 	const rest = pathname.slice(prefix.length, pathname.length - suffix.length);
-	// One segment only: a nested path is a different route, not an id with a slash.
 	if (rest === "" || rest.includes("/")) return null;
 	return decodeURIComponent(rest);
 };
 
-/** `base/:parent/segment/:child`, the shape of a nested item route. */
 const nestedIdsFrom = (
 	base: string,
 	segment: string,
@@ -1991,7 +1936,6 @@ const nestedIdsFrom = (
 	};
 };
 
-// Segment by segment, so `:id` can sit before a fixed tail, as in `/webhook-deliveries/:id/retry`.
 const pathMatches = (route: DomainRoute, url: URL): boolean => {
 	const want = route.path.split("/");
 	const got = url.pathname.split("/");
@@ -2001,7 +1945,6 @@ const pathMatches = (route: DomainRoute, url: URL): boolean => {
 	);
 };
 
-/** The verdict tells the connector whether it owes the caller a 404 or a 405. */
 export const matchDomainRoute = (
 	routes: DomainRoute[],
 	url: URL,

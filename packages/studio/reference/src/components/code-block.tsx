@@ -3,17 +3,12 @@ import type { CodeBlockProps } from "fumadocs-ui/components/codeblock";
 import { DynamicCodeBlock } from "fumadocs-ui/components/dynamic-codeblock.core";
 import { type ComponentProps, createContext, use } from "react";
 
-/** Code longer than this renders as plain text: Shiki runs on the main thread and stalls the page on huge bodies. */
 export const MAX_HIGHLIGHT_LENGTH = 50_000;
 
 export const ResponseBodyLanguage = createContext<string | undefined>(
 	undefined,
 );
 
-/**
- * Fumadocs' code block, except that a playground response body keeps its language past
- * Fumadocs' own 5,000-character cutoff (it renders larger bodies as "text").
- */
 export const ReferenceCodeBlock = (props: {
 	lang: string;
 	code: string;
@@ -39,8 +34,6 @@ export const ReferenceCodeBlock = (props: {
 };
 
 const InlinePre = (props: ComponentProps<"pre">) => (
-	// `not-fumadocs-codeblock` opts out of the code block chrome (line padding); the inline
-	// `code.shiki` rule still applies the theme's token colours in both themes.
 	<pre
 		className="not-fumadocs-codeblock overflow-x-auto font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]"
 		translate="no"

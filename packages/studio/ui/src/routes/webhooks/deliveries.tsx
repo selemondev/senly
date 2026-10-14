@@ -50,7 +50,6 @@ const ALL = "all";
 
 const COLUMNS = deliveryColumns("all");
 
-/** On the newest page runtime frames refetch the list while live; an older page is a fixed slice that never moves. */
 export const WebhookDeliveries = ({
 	head,
 }: {
@@ -62,7 +61,6 @@ export const WebhookDeliveries = ({
 	const setSearch = (patch: Partial<WebhooksSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
-	// Read each render so a live refetch moves the 24h window, at most once a minute.
 	const minute = Math.floor(Date.now() / 60_000);
 	const query = useMemo(
 		() => deliveriesQueryFromSearch(search, new Date(minute * 60_000)),
@@ -236,7 +234,6 @@ export const WebhookDeliveries = ({
 							state={tail.state}
 							subject="deliveries"
 							onToggle={() => {
-								// Live only follows the newest page; watching from an older one jumps there.
 								if (!newest) {
 									setPaused(false);
 									setSearch({ ...firstPage });

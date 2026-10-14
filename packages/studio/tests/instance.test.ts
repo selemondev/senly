@@ -27,9 +27,6 @@ afterEach(async () => {
 	);
 });
 
-// Cases that import a TypeScript module get a 30s bound: the transform took 5.1s on a loaded box, past vitest's 5s default.
-// The two not-found cases throw before importing and keep the default.
-
 describe("resolveInstance", () => {
 	it("resolves a default-exported instance and sets the studio flag on env", async () => {
 		const dir = await makeDir();
@@ -65,7 +62,6 @@ describe("resolveInstance", () => {
 		expect(resolved.instance.options.appName).toBe("named");
 	}, 30_000);
 
-	// Node has no TypeScript loader of its own, so each extension a billing file may use must go through jiti.
 	it.each([
 		[
 			"app.mts",
@@ -133,7 +129,6 @@ describe("resolveInstance", () => {
 		});
 		await expect(attempt).rejects.toThrowError(StudioInstanceError);
 		await expect(attempt).rejects.toThrowError(missing);
-		// The explicit-path branch must not claim a default was tried.
 		await expect(attempt).rejects.not.toThrowError("tried the default");
 	});
 });

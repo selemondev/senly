@@ -34,7 +34,6 @@ const SCENES = {
 
 type BillingModelId = keyof typeof SCENES;
 
-/** Time from a scene turning active to it reporting done, measured on the built page. */
 const EXPECTED_MS: Record<BillingModelId, number> = {
 	"one-time": 7000,
 	subscriptions: 22_400,
@@ -75,10 +74,7 @@ export function BillingStage({ models }: { models: readonly BillingModel[] }) {
 	const autoplay = !stopped && !reduced;
 	const held = hovered || focused;
 	const current = models[index] ?? models[0]!;
-	// After a manual pick the open scene keeps looping instead of freezing on its end state.
 	const done = autoplay && doneId === current.id;
-	// Once the visitor has taken over, their run keeps going while any of the panel is on screen,
-	// even if another section wins the page's playback arbitration.
 	const sceneActive = stopped ? panelInView : active;
 
 	useEffect(() => {
@@ -91,14 +87,11 @@ export function BillingStage({ models }: { models: readonly BillingModel[] }) {
 		return () => observer.disconnect();
 	}, []);
 
-	// Stable per model, so handing it to a scene never restarts the scene's timers.
 	const onDone = useMemo(
 		() => new Map(models.map((model) => [model.id, () => setDoneId(model.id)])),
 		[models],
 	);
 
-	// The wait carries across visibility changes because most scenes resume mid-cycle. Once a
-	// scene has reported done it stays frozen on its end state until the stage moves on.
 	useEffect(() => {
 		finished.current = 0;
 		if (done) return;
@@ -106,7 +99,6 @@ export function BillingStage({ models }: { models: readonly BillingModel[] }) {
 		if (progressRef.current) progressRef.current.style.transform = "scaleX(0)";
 	}, [current.id, done]);
 
-	// Hover and focus only hold the advance; the scene keeps playing, so the line keeps up.
 	useEffect(() => {
 		if (!autoplay || !active) return;
 		const expected = EXPECTED_MS[current.id];
@@ -149,7 +141,6 @@ export function BillingStage({ models }: { models: readonly BillingModel[] }) {
 		setMoreBelow(code.scrollTop + code.clientHeight < code.scrollHeight - 1);
 	}
 
-	// The scroll resets while the outgoing file is faded out, so the swap never jumps.
 	const { shown, leaving, phase } = useSwap(current, (a, b) => a.id === b.id, {
 		mustHide: () => (codeRef.current?.scrollTop ?? 0) > 0,
 		onSwap: () => {
@@ -170,8 +161,6 @@ export function BillingStage({ models }: { models: readonly BillingModel[] }) {
 		if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
 	}
 
-	// A visitor-driven scene never reports done, so playing with it ends autoplay like a tab pick.
-	// Tabbing through and bare modifiers don't count.
 	function onSceneKeyDown(event: KeyboardEvent<HTMLDivElement>) {
 		if (!["Tab", "Shift", "Control", "Alt", "Meta"].includes(event.key))
 			setStopped(true);
@@ -259,7 +248,6 @@ export function BillingStage({ models }: { models: readonly BillingModel[] }) {
 					</div>
 				</div>
 
-				{/* A light island: on the dark band the scenes stay light so they don't compete with the code pane. Opaque, so the panel's dark card never shows through. */}
 				<div
 					data-theme="light"
 					className="flex min-h-0 min-w-0 flex-col gap-5 border-t border-fd-border bg-[color-mix(in_srgb,var(--color-fd-muted)_40%,var(--color-fd-card))] p-5 text-fd-foreground sm:p-6 lg:overflow-y-auto lg:border-t-0 lg:border-l"

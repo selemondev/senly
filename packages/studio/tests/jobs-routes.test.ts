@@ -22,7 +22,6 @@ import { resolveJobsQueues } from "../src/lanes/jobs/queues";
 import { parseRunSearch, payloadFieldMatches } from "../src/lanes/jobs/read";
 
 const QUEUE = "senly-payment-process";
-// Scheduler-made ids carry colons; ids may also carry slashes.
 const ID = "repeat:payment-status-poll:1700000000000/x";
 
 describe("matchJobsRoute", () => {

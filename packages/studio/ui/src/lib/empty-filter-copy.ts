@@ -1,4 +1,3 @@
-/** `value` is already a display label, never a raw enum or id; a `term` is quoted back as typed. */
 export type ListFilter = {
 	kind: "term" | "value";
 	label: string;
