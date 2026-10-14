@@ -40,6 +40,11 @@ import { useCustomer } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
+import { initialBenefitGrantsSearch } from "../benefit-grants/search";
+import {
+	BenefitDeliveryBadge,
+	BenefitGrantStatusBadge,
+} from "../benefits/state";
 import { initialCheckoutSessionsSearch } from "../checkout-sessions/search";
 import { encodeFilter, initialTableSearch } from "../database/search";
 import { initialEventsSearch } from "../events/search";
@@ -71,6 +76,7 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "table", title: "Invoices", rows: 3 },
 	{ kind: "table", title: "Payment intents", rows: 3 },
 	{ kind: "table", title: "Transactions", rows: 3 },
+	{ kind: "table", title: "Benefit grants", rows: 2 },
 	{ kind: "table", title: "Timeline", rows: 3 },
 	{ kind: "json", title: "Metadata" },
 ];
@@ -243,6 +249,74 @@ const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<CustomerInvoice>> = [
 	},
 ];
 
+const BENEFIT_GRANT_COLUMNS: ReadonlyArray<
+	DomainColumn<CustomerDetail["benefitGrants"][number]>
+> = [
+	{
+		id: "id",
+		header: "Grant",
+		kind: "id",
+		priority: 1,
+		cell: (row) => (
+			<Link
+				to="/benefit-grants/$id"
+				params={{ id: row.id }}
+				className="domain-row-link"
+				title={row.id}
+			>
+				<span className="domain-row-link__id" translate="no">
+					{shortId(row.id)}
+				</span>
+			</Link>
+		),
+	},
+	{
+		id: "benefit",
+		header: "Benefit",
+		kind: "text",
+		priority: 1,
+		cell: (row) => (
+			<Link
+				to="/benefits/$id"
+				params={{ id: row.benefitId }}
+				className="domain-field__link"
+				title={`Open ${row.benefitId}`}
+			>
+				<span className="domain-cell__clip" title={row.benefitName}>
+					{row.benefitName}
+				</span>
+			</Link>
+		),
+	},
+	{
+		id: "status",
+		header: "Status",
+		kind: "status",
+		priority: 1,
+		cell: (row) => <BenefitGrantStatusBadge status={row.status} />,
+	},
+	{
+		id: "delivery",
+		header: "Delivery",
+		kind: "status",
+		priority: 2,
+		cell: (row) =>
+			row.fulfillmentStatus === null ? (
+				muted
+			) : (
+				<BenefitDeliveryBadge status={row.fulfillmentStatus} />
+			),
+	},
+	{
+		id: "granted",
+		header: "Granted",
+		kind: "datetime",
+		priority: 3,
+		cell: (row) =>
+			row.grantedAt === null ? muted : <TimeCell iso={row.grantedAt} />,
+	},
+];
+
 export const CustomerDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
 	const navigate = route.useNavigate();
@@ -310,6 +384,7 @@ export const CustomerDetailPage = (): ReactElement => {
 		invoices,
 		events,
 		paymentMethods,
+		benefitGrants,
 		testClock,
 	} = detail.data;
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
@@ -536,6 +611,23 @@ export const CustomerDetailPage = (): ReactElement => {
 						search={{ ...initialTransactionsSearch, customer: customer.id }}
 						className="domain-field__link"
 						aria-label="View all transactions"
+					>
+						View all
+					</Link>
+				}
+			/>
+			<RelatedCard
+				title="Benefit grants"
+				columns={BENEFIT_GRANT_COLUMNS}
+				rows={benefitGrants}
+				empty="No benefit grants for this customer yet."
+				limit={CUSTOMER_DETAIL_RELATED_LIMIT}
+				viewAll={
+					<Link
+						to="/benefit-grants"
+						search={{ ...initialBenefitGrantsSearch, customer: customer.id }}
+						className="domain-field__link"
+						aria-label="View all benefit grants"
 					>
 						View all
 					</Link>
