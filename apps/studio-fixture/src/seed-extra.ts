@@ -84,6 +84,7 @@ const USAGE_RECORD_KEY = 122;
 const DISCOUNT_PRICE = 123;
 const DISCOUNT_CUSTOMER = 124;
 const PRODUCT_BENEFIT = 125;
+const BENEFIT_EVENT = 126;
 
 let ctx: ExtraSeedContext;
 let random: () => number;
@@ -508,6 +509,8 @@ interface BenefitSpec {
 	properties: (core: Core) => BenefitProperties;
 	metadata: { team: string; replaced_by?: string };
 	deleted?: boolean;
+	/** Days after creation the benefit was switched off; its grants stay as they were. */
+	deactivatedAfterDays?: number;
 }
 
 const creditsMeter = (core: Core) =>
@@ -607,6 +610,18 @@ const BENEFIT_SPECS: BenefitSpec[] = [
 		metadata: { team: "payments", replaced_by: "settlement-exports" },
 		deleted: true,
 	},
+	{
+		type: "CUSTOM",
+		name: "Quarterly account review",
+		slug: "quarterly-account-review",
+		description:
+			"A quarterly review of payment volumes and failure rates with the support lead.",
+		properties: () => ({
+			note: "Retired; Priority Support now includes a monthly account report.",
+		}),
+		metadata: { team: "support" },
+		deactivatedAfterDays: 119,
+	},
 ];
 
 const PRODUCT_BENEFIT_SPECS: [RegExp, string[]][] = [
@@ -641,7 +656,7 @@ const PRODUCT_BENEFIT_SPECS: [RegExp, string[]][] = [
 		],
 	],
 	[/Reader/, ["pos-app-licence"]],
-	[/Support/, ["shared-support-channel"]],
+	[/Support/, ["shared-support-channel", "quarterly-account-review"]],
 	[/Workshop/, ["onboarding-call", "integration-starter-kit"]],
 	[/Credits/, ["api-call-credits"]],
 ];
@@ -649,9 +664,16 @@ const PRODUCT_BENEFIT_SPECS: [RegExp, string[]][] = [
 interface SeededBenefit {
 	id: string;
 	type: BenefitType;
+	name: string;
 	slug: string;
+	description: string;
 	properties: BenefitProperties;
+	metadata: BenefitSpec["metadata"];
+	active: boolean;
 	createdAt: number;
+	updatedAt: number;
+	deactivatedAt: number | null;
+	deletedAt: number | null;
 	deleted: boolean;
 }
 
@@ -664,14 +686,27 @@ const seedBenefits = async (core: Core): Promise<SeededBenefit[]> => {
 		const spec = BENEFIT_SPECS[i];
 		const createdAt = benefitCreatedAt(i);
 		const deletedAt = spec.deleted === true ? createdAt + 120 * DAY_MS : null;
+		const deactivatedAt =
+			spec.deactivatedAfterDays === undefined
+				? null
+				: createdAt + spec.deactivatedAfterDays * DAY_MS;
+		const updatedAt = deletedAt ?? deactivatedAt ?? createdAt + 2 * DAY_MS;
+		const active = spec.deleted !== true && deactivatedAt === null;
 		const id = ctx.mintId(BENEFIT, i, createdAt);
 		const properties = spec.properties(core);
 		benefits.push({
 			id,
 			type: spec.type,
+			name: spec.name,
 			slug: spec.slug,
+			description: spec.description,
 			properties,
+			metadata: spec.metadata,
+			active,
 			createdAt,
+			updatedAt,
+			deactivatedAt,
+			deletedAt,
 			deleted: spec.deleted === true,
 		});
 		auditTrail.push({
@@ -682,6 +717,16 @@ const seedBenefits = async (core: Core): Promise<SeededBenefit[]> => {
 			objectId: `ben_${id}`,
 			changes: { after: { type: spec.type, slug: spec.slug } },
 		});
+		if (deactivatedAt !== null) {
+			auditTrail.push({
+				at: deactivatedAt,
+				action: "UPDATE",
+				actor: "API",
+				objectType: "benefit",
+				objectId: `ben_${id}`,
+				changes: { before: { active: true }, after: { active: false } },
+			});
+		}
 		if (deletedAt !== null) {
 			auditTrail.push({
 				at: deletedAt,
@@ -699,12 +744,12 @@ const seedBenefits = async (core: Core): Promise<SeededBenefit[]> => {
 			spec.slug,
 			spec.description,
 			JSON.stringify(properties),
-			spec.deleted !== true,
+			active,
 			JSON.stringify(spec.metadata),
 			spec.deleted === true,
 			deletedAt === null ? null : iso(deletedAt),
 			iso(createdAt),
-			iso(deletedAt ?? createdAt + 2 * DAY_MS),
+			iso(updatedAt),
 		]);
 	}
 	await ctx.insertRows(
@@ -846,8 +891,13 @@ interface SeededGrant {
 	id: string;
 	benefit: SeededBenefit;
 	customer: CustomerRow;
+	subscriptionId: string | null;
+	intentId: string | null;
 	status: string;
+	error: string | null;
+	metadata: JsonObject;
 	createdAt: number;
+	updatedAt: number;
 	grantedAt: number | null;
 	revokedAt: number | null;
 }
@@ -873,10 +923,36 @@ const GRANT_STATUS_BY_SUBSCRIPTION: Record<SubscriptionStatus, string> = {
 	INCOMPLETE: "PENDING",
 };
 
-const ONE_OFF_GRANTS = 8;
+/** The licence-key grant, counted in payment order, whose key insert failed. */
+const FAILED_LICENSE_GRANT = 2;
 
 const LICENSE_GRANT_FAILURE =
 	'duplicate key value violates unique constraint "license_keys_key_idx"';
+
+/** Subscription grants that did not end GRANTED: the `nth` granted grant of `slug`, counted in creation order. */
+const GRANT_OUTCOMES: {
+	slug: string;
+	nth: number;
+	status: "PENDING" | "FAILED";
+	error?: string;
+}[] = [
+	{
+		slug: "api-call-credits",
+		nth: 3,
+		status: "FAILED",
+		error: "canceling statement due to lock timeout",
+	},
+	{
+		slug: "bulk-payouts",
+		nth: 2,
+		status: "FAILED",
+		error: "could not serialize access due to concurrent update",
+	},
+	{ slug: "api-call-credits", nth: 9, status: "PENDING" },
+	{ slug: "sdk-source-access", nth: 5, status: "PENDING" },
+	{ slug: "shared-support-channel", nth: 4, status: "PENDING" },
+	{ slug: "bulk-payouts", nth: 5, status: "PENDING" },
+];
 
 const seedBenefitGrants = async (
 	core: Core,
@@ -888,6 +964,7 @@ const seedBenefitGrants = async (
 		subscriptionId: string | null;
 		intentId: string | null;
 		status: string;
+		error: string | null;
 		base: number;
 		revokeAt: number;
 		source: { source: string; plan?: string; order?: string };
@@ -942,6 +1019,7 @@ const seedBenefitGrants = async (
 				subscriptionId: subscription.id,
 				intentId: intent?.id ?? null,
 				status: GRANT_STATUS_BY_SUBSCRIPTION[subscription.status],
+				error: null,
 				base: created,
 				revokeAt: canceled,
 				source: { source: "subscription", plan: planName },
@@ -949,46 +1027,101 @@ const seedBenefitGrants = async (
 		}
 	}
 
-	// Paid one-off checkouts grant the reader licence; the core grants per customer, not per order.
-	const reader = core.products.find((product) => /Reader/.test(product.name));
-	const readerBenefits =
-		reader === undefined ? [] : (productBenefits.get(reader.id) ?? []);
-	const seen = new Set<string>();
-	let oneOff = 0;
-	for (const intent of core.intents) {
+	// A paid checkout grants the benefits of the products on its lines, once per payment;
+	// a full refund revokes them.
+	const sessionProducts = new Map<string, Set<string>>();
+	for (const line of core.sessionLines) {
+		const price = core.priceById.get(line.price_id);
+		if (price === undefined) {
+			continue;
+		}
+		const products = sessionProducts.get(line.session_id) ?? new Set<string>();
+		products.add(price.product_id);
+		sessionProducts.set(line.session_id, products);
+	}
+	const fullyRefundedAt = (intent: PaymentIntentRow) => {
+		let refunded = 0;
+		for (const refund of core.refunds) {
+			if (
+				refund.payment_intent_id !== intent.id ||
+				refund.status !== "SUCCEEDED" ||
+				refund.succeeded_at === null
+			) {
+				continue;
+			}
+			refunded += refund.amount;
+			if (refunded >= intent.amount) {
+				return toMs(refund.succeeded_at);
+			}
+		}
+		return null;
+	};
+	let licenseGrants = 0;
+	for (const session of core.sessions) {
 		if (
-			oneOff >= ONE_OFF_GRANTS ||
-			intent.status !== "SUCCEEDED" ||
-			intent.subscription_id !== null ||
-			seen.has(intent.customer_id)
+			session.mode !== "PAYMENT" ||
+			session.status !== "COMPLETE" ||
+			session.payment_intent_id === null
 		) {
 			continue;
 		}
-		const customer = core.customerById.get(intent.customer_id);
-		if (customer === undefined || customer.deleted) {
+		const intent = core.intentById.get(session.payment_intent_id);
+		const customer = core.customerById.get(session.customer_id);
+		if (
+			intent === undefined ||
+			intent.status !== "SUCCEEDED" ||
+			customer === undefined ||
+			customer.deleted
+		) {
 			continue;
 		}
-		seen.add(intent.customer_id);
+		const benefits = new Map<string, SeededBenefit>();
+		for (const productId of sessionProducts.get(session.id) ?? []) {
+			for (const benefit of productBenefits.get(productId) ?? []) {
+				benefits.set(benefit.id, benefit);
+			}
+		}
 		const base = toMs(intent.completed_at ?? intent.updated_at);
-		for (const benefit of readerBenefits) {
+		const refundedAt = fullyRefundedAt(intent);
+		for (const benefit of benefits.values()) {
+			let failed = false;
+			if (benefit.type === "LICENSE_KEYS") {
+				failed = licenseGrants === FAILED_LICENSE_GRANT;
+				licenseGrants += 1;
+			}
 			plans.push({
 				benefit,
 				customer,
 				subscriptionId: null,
 				intentId: intent.id,
-				status: oneOff === 2 ? "FAILED" : oneOff === 5 ? "REVOKED" : "GRANTED",
+				status: failed ? "FAILED" : refundedAt !== null ? "REVOKED" : "GRANTED",
+				error: failed ? LICENSE_GRANT_FAILURE : null,
 				base,
-				revokeAt: Math.min(base + 21 * DAY_MS, EPOCH - HOUR_MS),
+				revokeAt: refundedAt ?? EPOCH,
 				source: {
 					source: "checkout",
 					order: intent.description ?? `Order for ${fullName(customer)}`,
 				},
 			});
 		}
-		oneOff += 1;
 	}
 
 	plans.sort((a, b) => a.base - b.base);
+	const grantedSeen = new Map<string, number>();
+	for (const plan of plans) {
+		if (plan.subscriptionId === null || plan.status !== "GRANTED") {
+			continue;
+		}
+		const nth = (grantedSeen.get(plan.benefit.slug) ?? 0) + 1;
+		grantedSeen.set(plan.benefit.slug, nth);
+		const outcome = GRANT_OUTCOMES.find(
+			(entry) => entry.slug === plan.benefit.slug && entry.nth === nth,
+		);
+		if (outcome !== undefined) {
+			plan.status = outcome.status;
+			plan.error = outcome.error ?? null;
+		}
+	}
 	const grants: SeededGrant[] = [];
 	const rows: unknown[][] = [];
 	for (let i = 0; i < plans.length; i += 1) {
@@ -1002,17 +1135,22 @@ const seedBenefitGrants = async (
 			plan.status === "REVOKED"
 				? Math.max(plan.revokeAt, createdAt + HOUR_MS)
 				: null;
+		const updatedAt = revokedAt ?? grantedAt ?? createdAt + 5 * SECOND_MS;
 		const id = ctx.mintId(BENEFIT_GRANT, i, createdAt);
 		grants.push({
 			id,
 			benefit: plan.benefit,
 			customer: plan.customer,
+			subscriptionId: plan.subscriptionId,
+			intentId: plan.intentId,
 			status: plan.status,
+			error: plan.error,
+			metadata: plan.source,
 			createdAt,
+			updatedAt,
 			grantedAt,
 			revokedAt,
 		});
-		const error = plan.status === "FAILED" ? LICENSE_GRANT_FAILURE : null;
 		rows.push([
 			id,
 			plan.benefit.id,
@@ -1023,10 +1161,10 @@ const seedBenefitGrants = async (
 			grantedAt === null ? null : iso(grantedAt),
 			revokedAt === null ? null : iso(revokedAt),
 			JSON.stringify(plan.benefit.properties),
-			error,
+			plan.error,
 			JSON.stringify(plan.source),
 			iso(createdAt),
-			iso(revokedAt ?? grantedAt ?? createdAt + 5 * SECOND_MS),
+			iso(updatedAt),
 		]);
 	}
 	await ctx.insertRows(
@@ -1288,43 +1426,123 @@ const seedMeterCredits = async (core: Core, grants: SeededGrant[]) => {
 	);
 };
 
-const RETRY_ERRORS: Record<
-	"DISCORD" | "GITHUB_REPOSITORY" | "SLACK_CONNECT",
-	string
-> = {
+type FulfillmentProvider = "DISCORD" | "GITHUB_REPOSITORY" | "SLACK_CONNECT";
+
+const FULFILLMENT_PROVIDERS: FulfillmentProvider[] = [
+	"DISCORD",
+	"GITHUB_REPOSITORY",
+	"SLACK_CONNECT",
+];
+
+const isFulfillmentProvider = (type: string): type is FulfillmentProvider =>
+	(FULFILLMENT_PROVIDERS as string[]).includes(type);
+
+const RETRY_ERRORS: Record<FulfillmentProvider, string> = {
 	DISCORD: "Discord API 429: You are being rate limited.",
 	GITHUB_REPOSITORY: "GitHub API 502: Server Error",
 	SLACK_CONNECT: "Slack API error: ratelimited",
 };
 
-const seedBenefitDelivery = async (grants: SeededGrant[]) => {
+/** Per provider, the `nth` delivery of a granted grant that ended FAILED. */
+const DELIVERY_FAILURES: Record<
+	FulfillmentProvider,
+	{ nth: number; error: string }
+> = {
+	DISCORD: { nth: 3, error: "Discord API 403: Missing Permissions" },
+	GITHUB_REPOSITORY: {
+		nth: 2,
+		error: "GitHub API 403: Resource not accessible by integration",
+	},
+	SLACK_CONNECT: { nth: 2, error: "Slack API error: restricted_action" },
+};
+
+const DELIVERY_RUN_MS = 30 * SECOND_MS;
+// Core's fulfillment sweep: every 15 minutes it re-drives idle rows, until 10 attempts or
+// 30 days pending.
+const SWEEP_INTERVAL_MS = 15 * MINUTE_MS;
+const MAX_DELIVERY_ATTEMPTS = 10;
+const MAX_DELIVERY_PENDING_MS = 30 * DAY_MS;
+
+interface FulfillmentState {
+	status: "PENDING" | "DELIVERED" | "FAILED";
+	externalRef: string | null;
+	attempts: number;
+	lastError: string | null;
+	deliveredAt: number | null;
+	updatedAt: number;
+}
+
+interface SeededFulfillment extends FulfillmentState {
+	id: string;
+	grant: SeededGrant;
+	provider: FulfillmentProvider;
+	metadata: JsonObject;
+	createdAt: number;
+	/** Each delivered or failed event a plugin emitted, with the row as it stood then. */
+	history: { type: "delivered" | "failed"; state: FulfillmentState }[];
+}
+
+/**
+ * Per provider, the newest recent granted grant whose delivery is still waiting: Discord and
+ * GitHub on a customer with no linked account, Slack on its queued invite.
+ */
+const awaitingDelivery = (grants: SeededGrant[]) => {
+	const awaiting = new Set<string>();
+	for (const provider of FULFILLMENT_PROVIDERS) {
+		const ofType = grants.filter(
+			(grant) =>
+				grant.benefit.type === provider &&
+				(grant.status === "GRANTED" || grant.status === "REVOKED"),
+		);
+		const perCustomer = new Map<string, number>();
+		for (const grant of ofType) {
+			perCustomer.set(
+				grant.customer.id,
+				(perCustomer.get(grant.customer.id) ?? 0) + 1,
+			);
+		}
+		const newest = ofType
+			.filter(
+				(grant) =>
+					grant.status === "GRANTED" &&
+					perCustomer.get(grant.customer.id) === 1 &&
+					grant.createdAt > EPOCH - MAX_DELIVERY_PENDING_MS,
+			)
+			.sort((a, b) => b.createdAt - a.createdAt)[0];
+		if (newest !== undefined) {
+			awaiting.add(newest.id);
+		}
+	}
+	return awaiting;
+};
+
+const seedBenefitDelivery = async (
+	grants: SeededGrant[],
+): Promise<SeededFulfillment[]> => {
 	const discordId = (customer: CustomerRow) =>
 		digitsFor(`discord:${customer.id}`, 18);
 	const githubId = (customer: CustomerRow) =>
 		digitsFor(`github:${customer.id}`, 8);
 
+	const awaiting = awaitingDelivery(grants);
 	const linkRows: unknown[][] = [];
 	const linked = new Set<string>();
 	const fulfillmentRows: unknown[][] = [];
-	let slackFulfillments = 0;
+	const fulfillments: SeededFulfillment[] = [];
+	const grantedSeen = new Map<FulfillmentProvider, number>();
 	for (const grant of grants) {
 		const provider = grant.benefit.type;
-		if (
-			provider !== "DISCORD" &&
-			provider !== "GITHUB_REPOSITORY" &&
-			provider !== "SLACK_CONNECT"
-		) {
+		if (!isFulfillmentProvider(provider)) {
 			continue;
 		}
-		const retryError = RETRY_ERRORS[provider];
+		// Plugins create the delivery row in onBenefitGranted, so only grants that succeeded have one.
+		if (grant.status !== "GRANTED" && grant.status !== "REVOKED") {
+			continue;
+		}
 		const { customer, benefit } = grant;
+		const waiting = awaiting.has(grant.id);
 		const linkKey = `${customer.id}:${provider}`;
-		// Delivery needs the customer's OAuth link first; a pending grant is waiting on it.
-		if (
-			provider !== "SLACK_CONNECT" &&
-			grant.status !== "PENDING" &&
-			!linked.has(linkKey)
-		) {
+		if (provider !== "SLACK_CONNECT" && !waiting && !linked.has(linkKey)) {
 			linked.add(linkKey);
 			const createdAt = grant.createdAt - 20 * SECOND_MS;
 			const isDiscord = provider === "DISCORD";
@@ -1351,36 +1569,89 @@ const seedBenefitDelivery = async (grants: SeededGrant[]) => {
 			]);
 		}
 
-		const n = fulfillmentRows.length;
+		const n = fulfillments.length;
 		const createdAt = grant.createdAt + 3 * SECOND_MS;
-		let status = grant.status === "PENDING" ? "PENDING" : "DELIVERED";
-		if (provider === "SLACK_CONNECT") {
-			if (slackFulfillments === 1 && status === "DELIVERED") {
-				status = "FAILED";
-			}
-			slackFulfillments += 1;
+		const history: SeededFulfillment["history"] = [];
+		let state: FulfillmentState;
+		let failed = false;
+		if (!waiting && grant.status === "GRANTED") {
+			const nth = (grantedSeen.get(provider) ?? 0) + 1;
+			grantedSeen.set(provider, nth);
+			failed = nth === DELIVERY_FAILURES[provider].nth;
 		}
-		const retried = status === "DELIVERED" && n % 4 === 3;
-		const attempts =
-			status === "PENDING" ? 0 : status === "FAILED" ? 3 : retried ? 2 : 1;
-		const deliveredAt =
-			status === "DELIVERED" ? createdAt + attempts * 30 * SECOND_MS : null;
-		const lastError =
-			status === "FAILED"
-				? "Slack API error: restricted_action"
-				: retried
-					? retryError
-					: null;
-		const externalRef =
-			status !== "DELIVERED"
-				? null
-				: provider === "DISCORD"
-					? discordId(customer)
-					: provider === "GITHUB_REPOSITORY"
-						? handleFor(customer)
-						: `I07${base64url(`slack:${grant.id}`, 8)
-								.toUpperCase()
-								.replace(/[^A-Z0-9]/g, "Q")}`;
+		if (waiting) {
+			state = {
+				status: "PENDING",
+				externalRef: null,
+				attempts: 0,
+				lastError: null,
+				deliveredAt: null,
+				updatedAt: createdAt,
+			};
+		} else if (failed) {
+			// The first run fails, then each sweep re-drives the row until it has used every attempt.
+			const failedRun = (attempt: number): FulfillmentState => ({
+				status: "FAILED",
+				externalRef: null,
+				attempts: attempt,
+				lastError: DELIVERY_FAILURES[provider].error,
+				deliveredAt: null,
+				updatedAt:
+					createdAt + DELIVERY_RUN_MS + (attempt - 1) * SWEEP_INTERVAL_MS,
+			});
+			for (let attempt = 1; attempt <= MAX_DELIVERY_ATTEMPTS; attempt++) {
+				history.push({ type: "failed", state: failedRun(attempt) });
+			}
+			state = failedRun(MAX_DELIVERY_ATTEMPTS);
+		} else {
+			const retried = n % 4 === 3;
+			const retryError = RETRY_ERRORS[provider];
+			if (retried) {
+				history.push({
+					type: "failed",
+					state: {
+						status: "FAILED",
+						externalRef: null,
+						attempts: 1,
+						lastError: retryError,
+						deliveredAt: null,
+						updatedAt: createdAt + DELIVERY_RUN_MS,
+					},
+				});
+			}
+			const deliveredAt = createdAt + (retried ? 2 : 1) * DELIVERY_RUN_MS;
+			state = {
+				status: "DELIVERED",
+				externalRef:
+					provider === "DISCORD"
+						? discordId(customer)
+						: provider === "GITHUB_REPOSITORY"
+							? handleFor(customer)
+							: `I07${base64url(`slack:${grant.id}`, 8)
+									.toUpperCase()
+									.replace(/[^A-Z0-9]/g, "Q")}`,
+				attempts: retried ? 1 : 0,
+				lastError: retried ? retryError : null,
+				deliveredAt,
+				updatedAt: deliveredAt,
+			};
+			history.push({ type: "delivered", state });
+			// Revoking puts the row back to PENDING; the next sweep fails it without an event.
+			if (grant.status === "REVOKED" && grant.revokedAt !== null) {
+				const sweptAt =
+					grant.revokedAt + SWEEP_INTERVAL_MS + (n % 15) * MINUTE_MS;
+				state =
+					sweptAt <= EPOCH
+						? {
+								...state,
+								status: "FAILED",
+								attempts: MAX_DELIVERY_ATTEMPTS,
+								lastError: "benefit grant is REVOKED",
+								updatedAt: sweptAt,
+							}
+						: { ...state, status: "PENDING", updatedAt: grant.revokedAt };
+			}
+		}
 		const metadata =
 			provider === "DISCORD"
 				? {
@@ -1396,18 +1667,28 @@ const seedBenefitDelivery = async (grants: SeededGrant[]) => {
 							channel_id: benefit.properties.channel_id,
 							invite_email: customer.email,
 						};
+		const id = ctx.mintId(BENEFIT_FULFILLMENT, n, createdAt);
+		fulfillments.push({
+			...state,
+			id,
+			grant,
+			provider,
+			metadata,
+			createdAt,
+			history,
+		});
 		fulfillmentRows.push([
-			ctx.mintId(BENEFIT_FULFILLMENT, n, createdAt),
+			id,
 			grant.id,
 			provider,
-			status,
-			externalRef,
-			attempts,
-			lastError,
-			deliveredAt === null ? null : iso(deliveredAt),
+			state.status,
+			state.externalRef,
+			state.attempts,
+			state.lastError,
+			state.deliveredAt === null ? null : iso(state.deliveredAt),
 			JSON.stringify(metadata),
 			iso(createdAt),
-			iso(deliveredAt ?? createdAt + attempts * 30 * SECOND_MS),
+			iso(state.updatedAt),
 		]);
 	}
 	await ctx.insertRows(
@@ -1444,6 +1725,222 @@ const seedBenefitDelivery = async (grants: SeededGrant[]) => {
 			"updated_at",
 		],
 		fulfillmentRows,
+	);
+	return fulfillments;
+};
+
+const unixSeconds = (ms: number) => Math.floor(ms / SECOND_MS);
+
+const benefitPayload = (
+	benefit: SeededBenefit,
+	active: boolean,
+	updatedAt: number,
+): JsonObject => ({
+	id: `ben_${benefit.id}`,
+	object: "benefit",
+	type: benefit.type,
+	name: benefit.name,
+	slug: benefit.slug,
+	description: benefit.description,
+	properties: benefit.properties,
+	active,
+	metadata: benefit.metadata,
+	created_at: unixSeconds(benefit.createdAt),
+	updated_at: unixSeconds(updatedAt),
+});
+
+const grantPayload = (
+	grant: SeededGrant,
+	status: string,
+	updatedAt: number,
+): JsonObject => ({
+	id: `bgr_${grant.id}`,
+	object: "benefit_grant",
+	benefit_id: `ben_${grant.benefit.id}`,
+	customer_id: `cus_${grant.customer.id}`,
+	subscription_id:
+		grant.subscriptionId === null ? null : `sub_${grant.subscriptionId}`,
+	payment_intent_id: grant.intentId === null ? null : `pi_${grant.intentId}`,
+	status,
+	granted_at: grant.grantedAt === null ? null : unixSeconds(grant.grantedAt),
+	revoked_at:
+		status === "REVOKED" && grant.revokedAt !== null
+			? unixSeconds(grant.revokedAt)
+			: null,
+	properties: grant.benefit.properties,
+	error: grant.error,
+	metadata: grant.metadata,
+	created_at: unixSeconds(grant.createdAt),
+	updated_at: unixSeconds(updatedAt),
+});
+
+const fulfillmentPayload = (
+	fulfillment: SeededFulfillment,
+	state: FulfillmentState,
+): JsonObject => ({
+	id: `bfl_${fulfillment.id}`,
+	object: "benefit_fulfillment",
+	benefit_grant_id: `bgr_${fulfillment.grant.id}`,
+	provider: fulfillment.provider,
+	status: state.status,
+	external_ref: state.externalRef,
+	attempts: state.attempts,
+	last_error: state.lastError,
+	delivered_at:
+		state.deliveredAt === null ? null : unixSeconds(state.deliveredAt),
+	metadata: fulfillment.metadata,
+	created_at: unixSeconds(fulfillment.createdAt),
+	updated_at: unixSeconds(state.updatedAt),
+});
+
+interface BenefitEvent {
+	at: number;
+	type: string;
+	objectType: "benefit" | "benefit_grant" | "benefit_fulfillment";
+	objectId: string;
+	data: JsonObject;
+	/** Benefit changes come through the API; grant and delivery events come from workers. */
+	fromApi: boolean;
+}
+
+/** The events core emits for benefits, grants and deliveries; `object_id` is the physical id, as core stores it. */
+const seedBenefitEvents = async (
+	benefits: SeededBenefit[],
+	grants: SeededGrant[],
+	fulfillments: SeededFulfillment[],
+) => {
+	const events: BenefitEvent[] = [];
+	for (const benefit of benefits) {
+		events.push({
+			at: benefit.createdAt,
+			type: "benefit.created",
+			objectType: "benefit",
+			objectId: benefit.id,
+			data: { benefit: benefitPayload(benefit, true, benefit.createdAt) },
+			fromApi: true,
+		});
+		if (benefit.deactivatedAt !== null) {
+			events.push({
+				at: benefit.deactivatedAt,
+				type: "benefit.updated",
+				objectType: "benefit",
+				objectId: benefit.id,
+				data: {
+					benefit: benefitPayload(benefit, false, benefit.deactivatedAt),
+					previous_attributes: benefitPayload(benefit, true, benefit.createdAt),
+				},
+				fromApi: true,
+			});
+		}
+		if (benefit.deletedAt !== null) {
+			events.push({
+				at: benefit.deletedAt,
+				type: "benefit.deleted",
+				objectType: "benefit",
+				objectId: benefit.id,
+				data: {
+					benefit: {
+						id: `ben_${benefit.id}`,
+						object: "benefit",
+						deleted: true,
+					},
+				},
+				fromApi: true,
+			});
+		}
+	}
+	for (const grant of grants) {
+		if (grant.grantedAt !== null) {
+			events.push({
+				at: grant.grantedAt,
+				type: "benefit_grant.granted",
+				objectType: "benefit_grant",
+				objectId: grant.id,
+				data: {
+					benefit_grant: grantPayload(grant, "GRANTED", grant.grantedAt),
+				},
+				fromApi: false,
+			});
+		}
+		if (grant.status === "REVOKED" && grant.revokedAt !== null) {
+			events.push({
+				at: grant.revokedAt,
+				type: "benefit_grant.revoked",
+				objectType: "benefit_grant",
+				objectId: grant.id,
+				data: {
+					benefit_grant: grantPayload(grant, "REVOKED", grant.revokedAt),
+				},
+				fromApi: false,
+			});
+		}
+		if (grant.status === "FAILED") {
+			events.push({
+				at: grant.updatedAt,
+				type: "benefit_grant.failed",
+				objectType: "benefit_grant",
+				objectId: grant.id,
+				data: {
+					benefit_grant: grantPayload(grant, "FAILED", grant.updatedAt),
+					error: { message: grant.error ?? "" },
+				},
+				fromApi: false,
+			});
+		}
+	}
+	for (const fulfillment of fulfillments) {
+		for (const { type, state } of fulfillment.history) {
+			const payload = fulfillmentPayload(fulfillment, state);
+			events.push({
+				at: state.updatedAt,
+				type: `benefit_fulfillment.${type}`,
+				objectType: "benefit_fulfillment",
+				objectId: fulfillment.id,
+				data:
+					type === "failed"
+						? {
+								benefit_fulfillment: payload,
+								error: { message: state.lastError ?? "" },
+							}
+						: { benefit_fulfillment: payload },
+				fromApi: false,
+			});
+		}
+	}
+	events.sort((a, b) => a.at - b.at);
+
+	const rows = events.map((event, e) => [
+		ctx.mintId(BENEFIT_EVENT, e, event.at),
+		event.type,
+		JSON.stringify(event.data),
+		event.objectType,
+		event.objectId,
+		API_VERSION,
+		// Core suffixes every benefit event key with a random nonce; a hash keeps reseeds identical.
+		`${event.type}:${event.objectId}:${sha256(`${event.type}:${event.objectId}:${event.at}`).slice(0, 16)}`,
+		0,
+		0,
+		0,
+		event.fromApi ? `req_${(1_400_000 + e * 13).toString(36)}` : null,
+		iso(event.at),
+	]);
+	await ctx.insertRows(
+		"events",
+		[
+			"id",
+			"type",
+			"data",
+			"object_type",
+			"object_id",
+			"api_version",
+			"idempotency_key",
+			"delivery_count",
+			"successful_deliveries",
+			"failed_deliveries",
+			"request_id",
+			"created_at",
+		],
+		rows,
 	);
 };
 
@@ -3232,7 +3729,8 @@ export const seedExtra = async (context: ExtraSeedContext): Promise<void> => {
 	const grants = await seedBenefitGrants(core, productBenefits);
 	await seedLicenseKeys(grants);
 	await seedMeterCredits(core, grants);
-	await seedBenefitDelivery(grants);
+	const fulfillments = await seedBenefitDelivery(grants);
+	await seedBenefitEvents(benefits, grants, fulfillments);
 	await seedPaymentReceipts(core);
 	await seedProviderEvents(core);
 	await seedIdempotencyRecords(core);
