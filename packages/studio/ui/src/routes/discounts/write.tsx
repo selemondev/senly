@@ -1,5 +1,6 @@
 import { Button } from "@senly/ui/button";
 import { Checkbox } from "@senly/ui/checkbox";
+import { DateTimePicker } from "@senly/ui/date-time-picker";
 import {
 	Field,
 	FieldControl,
@@ -7,6 +8,11 @@ import {
 	FieldError,
 	FieldLabel,
 } from "@senly/ui/field";
+import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupButton,
+} from "@senly/ui/input-group";
 import {
 	Select,
 	SelectContent,
@@ -27,7 +33,8 @@ import { Switch } from "@senly/ui/switch";
 import { Textarea } from "@senly/ui/textarea";
 import { toast } from "@senly/ui/toast";
 import { useNavigate } from "@tanstack/react-router";
-import { useId, useState } from "react";
+import { Shuffle } from "lucide-react";
+import { useEffect, useId, useState } from "react";
 import type { ChangeEvent, ReactElement } from "react";
 
 import type {
@@ -49,6 +56,7 @@ import {
 	useUpdateDiscount,
 } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
+import { DomainErrorPanel } from "../customers/errors";
 import {
 	ConfirmDeleteDialog,
 	DiscardGuard,
@@ -59,10 +67,12 @@ import { SubmitButton } from "../prices/write";
 import {
 	createFormDirty,
 	deleteConfirmationTarget,
+	discountCodeRefusal,
 	discountEditForm,
 	discountUpdatePatch,
 	editFormDirty,
 	emptyDiscountForm,
+	generateDiscountCode,
 	validateDiscountCreate,
 } from "./write-form";
 import type {
@@ -124,11 +134,8 @@ const TextField = ({
 	value,
 	error,
 	disabled,
-	type = "text",
 	inputMode,
 	placeholder,
-	description,
-	mono = false,
 	onChange,
 }: {
 	name: TextFieldName;
@@ -136,25 +143,19 @@ const TextField = ({
 	value: string;
 	error: string | undefined;
 	disabled: boolean;
-	type?: "text" | "datetime-local";
 	inputMode?: "decimal" | "numeric";
 	placeholder?: string;
-	description?: string;
-	/** An identifier: kept out of translation. */
-	mono?: boolean;
 	onChange: (value: string) => void;
 }): ReactElement => (
 	<Field name={name} invalid={error !== undefined}>
 		<FieldLabel>{label}</FieldLabel>
 		<FieldControl
-			type={type}
 			inputMode={inputMode}
 			value={value}
 			placeholder={placeholder}
 			disabled={disabled}
 			autoComplete="off"
 			spellCheck={false}
-			translate={mono ? "no" : undefined}
 			onChange={(event: ChangeEvent<HTMLInputElement>) =>
 				onChange(
 					inputMode === undefined
@@ -163,12 +164,93 @@ const TextField = ({
 				)
 			}
 		/>
-		{description === undefined ? null : (
-			<FieldDescription>{description}</FieldDescription>
-		)}
 		<FieldError match={error !== undefined}>{error}</FieldError>
 	</Field>
 );
+
+const CodeField = ({
+	value,
+	error,
+	disabled,
+	onChange,
+	onGenerate,
+}: {
+	value: string;
+	error: string | undefined;
+	disabled: boolean;
+	onChange: (value: string) => void;
+	onGenerate: () => void;
+}): ReactElement => (
+	<Field name="code" invalid={error !== undefined}>
+		<FieldLabel>Code</FieldLabel>
+		<InputGroup>
+			<FieldControl
+				className="senly-input-group__control"
+				value={value}
+				placeholder="SUMMER20"
+				disabled={disabled}
+				autoComplete="off"
+				spellCheck={false}
+				translate="no"
+				onChange={(event: ChangeEvent<HTMLInputElement>) =>
+					onChange(event.target.value)
+				}
+			/>
+			<InputGroupAddon align="inline-end">
+				<InputGroupButton disabled={disabled} onClick={onGenerate}>
+					<Shuffle aria-hidden="true" />
+					Generate
+				</InputGroupButton>
+			</InputGroupAddon>
+		</InputGroup>
+		<FieldDescription>What customers enter at checkout.</FieldDescription>
+		<FieldError match={error !== undefined}>{error}</FieldError>
+	</Field>
+);
+
+/** The picker is a button, not a Field control, so the label, description and error are tied to it by id. */
+const DateTimeField = ({
+	name,
+	label,
+	description,
+	value,
+	error,
+	disabled,
+	onChange,
+}: {
+	name: "startsAt" | "expiresAt";
+	label: string;
+	description: string;
+	value: string;
+	error: string | undefined;
+	disabled: boolean;
+	onChange: (value: string) => void;
+}): ReactElement => {
+	const id = useId();
+	const descriptionId = `${id}-description`;
+	const errorId = `${id}-error`;
+	return (
+		<Field name={name} invalid={error !== undefined}>
+			<FieldLabel htmlFor={id}>{label}</FieldLabel>
+			<DateTimePicker
+				id={id}
+				name={name}
+				value={value}
+				disabled={disabled}
+				invalid={error !== undefined}
+				clearable
+				aria-describedby={
+					error === undefined ? descriptionId : `${descriptionId} ${errorId}`
+				}
+				onValueChange={onChange}
+			/>
+			<FieldDescription id={descriptionId}>{description}</FieldDescription>
+			<FieldError id={errorId} match={error !== undefined}>
+				{error}
+			</FieldError>
+		</Field>
+	);
+};
 
 const DescriptionField = ({
 	value,
@@ -273,16 +355,14 @@ const CreateFields = ({
 			<div className="customer-sheet__section">
 				<h3 className="customer-sheet__section-title">Discount</h3>
 				<div className="customer-sheet__grid">
-					<TextField
-						name="code"
-						label="Code"
-						placeholder="SUMMER20"
-						description="What customers enter at checkout."
+					<CodeField
 						value={values.code}
 						error={errors.code}
 						disabled={disabled}
-						mono
 						onChange={(code) => onChange({ code })}
+						onGenerate={() =>
+							onChange({ code: generateDiscountCode(values.name) })
+						}
 					/>
 					<TextField
 						name="name"
@@ -440,20 +520,18 @@ const CreateFields = ({
 			<div className="customer-sheet__section">
 				<h3 className="customer-sheet__section-title">Schedule</h3>
 				<div className="customer-sheet__grid">
-					<TextField
+					<DateTimeField
 						name="startsAt"
 						label="Starts"
-						type="datetime-local"
 						description="Leave empty to start on creation."
 						value={values.startsAt}
 						error={errors.startsAt}
 						disabled={disabled}
 						onChange={(startsAt) => onChange({ startsAt })}
 					/>
-					<TextField
+					<DateTimeField
 						name="expiresAt"
 						label="Expires"
-						type="datetime-local"
 						description="Leave empty to never expire."
 						value={values.expiresAt}
 						error={errors.expiresAt}
@@ -536,7 +614,7 @@ const CreateFields = ({
 	);
 };
 
-/** A failed write keeps the sheet open with its values; the mutation cache raises the error toast. */
+/** A failed write keeps the sheet open with its values; a taken code shows under the code box. */
 export const DiscountCreateSheet = ({
 	open,
 	onOpenChange,
@@ -551,6 +629,13 @@ export const DiscountCreateSheet = ({
 	const [errors, setErrors] = useState<DiscountFormErrors>({});
 	const [discarding, setDiscarding] = useState(false);
 	const [body, focusInvalid] = useInvalidFocus(CREATE_ORDER);
+	const codeRefusal = discountCodeRefusal(create.error);
+
+	// After the render that re-enables the box, since a disabled box takes no focus.
+	useEffect(() => {
+		if (codeRefusal === undefined) return;
+		body.current?.querySelector<HTMLElement>('[name="code"]')?.focus();
+	}, [codeRefusal, body]);
 
 	const submit = (): void => {
 		if (create.isPending) return;
@@ -576,6 +661,7 @@ export const DiscountCreateSheet = ({
 		setDiscarding(false);
 		setValues(emptyDiscountForm());
 		setErrors({});
+		create.reset();
 		onOpenChange(false);
 	};
 
@@ -603,13 +689,23 @@ export const DiscountCreateSheet = ({
 				<div className="customer-sheet__body" ref={body}>
 					<CreateFields
 						values={values}
-						errors={errors}
-						disabled={create.isPending}
-						onChange={(patch) =>
-							setValues((current) => ({ ...current, ...patch }))
+						errors={
+							codeRefusal === undefined
+								? errors
+								: { ...errors, code: errors.code ?? codeRefusal }
 						}
+						disabled={create.isPending}
+						onChange={(patch) => {
+							if (codeRefusal !== undefined && patch.code !== undefined) {
+								create.reset();
+							}
+							setValues((current) => ({ ...current, ...patch }));
+						}}
 						onSubmit={submit}
 					/>
+					{create.error === null || codeRefusal !== undefined ? null : (
+						<DomainErrorPanel error={create.error} showBack={false} />
+					)}
 				</div>
 				{/* Outside the scrolling body, so it stays beside the button it qualifies. */}
 				<p className="price-sheet__notice">{CREATE_NOTE}</p>

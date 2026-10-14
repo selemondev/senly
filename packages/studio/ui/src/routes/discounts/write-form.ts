@@ -11,6 +11,7 @@ import type {
 	DiscountType,
 	DiscountUpdateInput,
 } from "../../../../src/lanes/domain/contract";
+import { DomainLaneError } from "../../lib/domain-client";
 import { formatMoney } from "../../lib/domain-format";
 import {
 	assembleMetadata,
@@ -23,7 +24,7 @@ import {
 import type { MetadataRow } from "../customers/write-form";
 import { toMinorUnits } from "../prices/price-form";
 
-/** Amounts and counts are typed text; dates are `datetime-local` wall-clock values in the reader's zone. */
+/** Amounts and counts are typed text; dates are `YYYY-MM-DDTHH:mm` wall-clock values in the reader's zone. */
 export type DiscountFormValues = {
 	code: string;
 	name: string;
@@ -138,6 +139,67 @@ const WINDOW_ORDER = "Choose an expiry after the start";
 
 /** The SDK's cap on a code, checked here because the schema's own message names the parser. */
 const CODE_MAX = 50;
+
+/** No 0/O or 1/I, so a code read aloud or off a receipt is typed right; 32 symbols keep `byte % 32` unbiased. */
+export const DISCOUNT_CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+export const CODE_SUFFIX_LENGTH = 4;
+/** Leaves room for the hyphen and suffix well inside {@link CODE_MAX}. */
+export const CODE_STEM_MAX = 10;
+
+export const CODE_FALLBACK_WORDS = [
+	"SAVE",
+	"DEAL",
+	"WELCOME",
+	"PROMO",
+	"BONUS",
+	"EXTRA",
+	"SPRING",
+	"SUMMER",
+	"AUTUMN",
+	"WINTER",
+	"HOLIDAY",
+	"LAUNCH",
+	"THANKS",
+	"FRIEND",
+] as const;
+
+/** The name's first two words as capitals and digits, accents folded: "Black Friday 2026" gives "BLACKFRIDA". */
+export const codeStemFromName = (name: string): string =>
+	(
+		name
+			.normalize("NFKD")
+			.replace(/\p{M}/gu, "")
+			.toUpperCase()
+			.match(/[A-Z0-9]+/gu) ?? []
+	)
+		.slice(0, 2)
+		.join("")
+		.slice(0, CODE_STEM_MAX);
+
+/** A readable stem from the name, or a promo word when the name gives none, then a random suffix: "SUMMERSALE-7KQ4". */
+export const generateDiscountCode = (name: string): string => {
+	const bytes = crypto.getRandomValues(new Uint8Array(CODE_SUFFIX_LENGTH + 1));
+	let suffix = "";
+	for (const byte of bytes.subarray(0, CODE_SUFFIX_LENGTH))
+		suffix += DISCOUNT_CODE_ALPHABET[byte % DISCOUNT_CODE_ALPHABET.length];
+	const stem =
+		codeStemFromName(name) ||
+		CODE_FALLBACK_WORDS[
+			(bytes[CODE_SUFFIX_LENGTH] ?? 0) % CODE_FALLBACK_WORDS.length
+		];
+	return `${stem}-${suffix}`;
+};
+
+const CODE_TAKEN =
+	"Another discount uses this code. Generate or enter a new one.";
+
+/** The duplicate-code refusal belongs under the code box; every other refusal stays in the panel. */
+export const discountCodeRefusal = (error: Error | null): string | undefined =>
+	error instanceof DomainLaneError &&
+	error.code === "invalid_input" &&
+	/already exists/iu.test(error.message)
+		? CODE_TAKEN
+		: undefined;
 
 const TARGETS = [
 	{
