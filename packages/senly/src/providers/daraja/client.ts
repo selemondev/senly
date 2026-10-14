@@ -3,6 +3,7 @@ import { PaymentProviders } from "@senly/shared";
 import { ENV } from "@senly/std-env";
 import type { Status } from "better-call";
 
+import { realClock } from "@/core/context/clock";
 import { minorUnitsToShillings } from "@/core/payments/money-scale";
 import { $fetch as defaultFetch } from "@/core/utils/fetch";
 
@@ -22,6 +23,7 @@ import {
 	transactionStatusQueryRequestSchema,
 } from "./contracts";
 import { resolveSecurityCredential } from "./security-credential";
+import { formatDarajaTimestamp } from "./time";
 import type {
 	C2BRegisterUrlsRequest,
 	C2BRegisterUrlsResponse,
@@ -42,7 +44,6 @@ import type {
 } from "./types";
 import {
 	generatePassword,
-	generateTimestamp,
 	normalizePhoneNumber,
 	normalizeShortCode,
 	resolveC2BUrls,
@@ -77,7 +78,7 @@ export const createDarajaClient = (config?: {
 	const baseURL = () => config?.getBaseURL?.() ?? config?.baseURL;
 	const stkPush = async (request: STKPushRequest): Promise<STKPushResponse> => {
 		const input = stkPushRequestSchema.parse(request);
-		const timestamp = generateTimestamp();
+		const timestamp = formatDarajaTimestamp(realClock.now().getTime());
 		const password = generatePassword(timestamp);
 		const phoneNumber = normalizePhoneNumber(input.phone_number);
 		const baseCallbackUrl = resolveCallbackUrl(
@@ -118,7 +119,7 @@ export const createDarajaClient = (config?: {
 		request: STKQueryRequest,
 	): Promise<STKQueryResponse> => {
 		const input = stkQueryRequestSchema.parse(request);
-		const timestamp = generateTimestamp();
+		const timestamp = formatDarajaTimestamp(realClock.now().getTime());
 		const password = generatePassword(timestamp);
 
 		const payload = {
