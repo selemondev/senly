@@ -78,14 +78,14 @@ seeded rows
   payment_methods                48
   products                        8
   meters                          8
-  prices                         22
+  prices                         23
   price_tiers                     5
   discounts                       7
   discount_products               2
   subscriptions                  37
-  subscription_items             58
+  subscription_items             62
   subscription_seats              6
-  usage_events                 1555
+  usage_events                 1995
   payment_intents               109
   checkout_sessions              25
   checkout_session_line_items    30
