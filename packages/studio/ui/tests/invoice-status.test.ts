@@ -14,11 +14,11 @@ describe("invoiceBadge", () => {
 	it("keeps an open invoice that is not yet due, and every other status, as stored", () => {
 		expect(invoiceBadge("OPEN", "2026-10-30T00:00:00.000Z", NOW)).toEqual({
 			label: "Open",
-			tone: "neutral",
+			tone: "info",
 		});
 		expect(invoiceBadge("OPEN", null, NOW)).toEqual({
 			label: "Open",
-			tone: "neutral",
+			tone: "info",
 		});
 		expect(invoiceBadge("PAID", "2026-09-30T00:00:00.000Z", NOW)).toEqual({
 			label: "Paid",

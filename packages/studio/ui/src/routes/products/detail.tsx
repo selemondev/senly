@@ -524,7 +524,6 @@ export const ProductDetailPage = (): ReactElement => {
 										{
 											id: "archive",
 											label: "Archive product…",
-											destructive: true,
 											disabledReason: readOnly,
 											onSelect: () => setArchiving(true),
 										},

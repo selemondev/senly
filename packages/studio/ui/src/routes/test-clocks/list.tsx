@@ -33,7 +33,7 @@ const COUNT = new Intl.NumberFormat();
 
 const STATUS: Record<TestClockStatus, { label: string; tone: StatusTone }> = {
 	READY: { label: "Ready", tone: "positive" },
-	ADVANCING: { label: "Advancing", tone: "warning" },
+	ADVANCING: { label: "Advancing", tone: "info" },
 	FAILED: { label: "Failed", tone: "negative" },
 };
 

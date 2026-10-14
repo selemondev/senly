@@ -15,12 +15,19 @@ describe("pageTitle", () => {
 		expect(pageTitle("/events/evt_40081b2c-9d3e-4f5a-8b6c-7d8e9f0a0045")).toBe(
 			"evt_4008…0045 · Events · Senly Studio",
 		);
+		expect(pageTitle("/receipts")).toBe("Receipts · Senly Studio");
+		expect(pageTitle("/receipts/0199a0a0-1b2c-7d3e-8f4a-5b6c7d8e9f00")).toBe(
+			"0199…9f00 · Receipts · Senly Studio",
+		);
 	});
 
 	it("takes the longest destination, so a nested one is not read as a record", () => {
 		expect(pageTitle("/database/console")).toBe("SQL · Senly Studio");
+		expect(pageTitle("/database/payment_methods")).toBe(
+			"Payment methods · Senly Studio",
+		);
 		expect(pageTitle("/database/payment_receipts")).toBe(
-			"Receipts · Senly Studio",
+			"payment_receipts · Tables · Senly Studio",
 		);
 		expect(pageTitle("/database/customers")).toBe(
 			"customers · Tables · Senly Studio",
@@ -70,6 +77,10 @@ describe("isUnmatched", () => {
 		expect(isUnmatched(router, "/customers")).toBe(false);
 		expect(isUnmatched(router, "/customers/cus_1a2b")).toBe(false);
 		expect(isUnmatched(router, "/database/customers")).toBe(false);
+		expect(isUnmatched(router, "/receipts")).toBe(false);
+		expect(
+			isUnmatched(router, "/receipts/0199a0a0-1b2c-7d3e-8f4a-5b6c7d8e9f00"),
+		).toBe(false);
 	});
 
 	it("passes every Jobs tab and a job page", () => {

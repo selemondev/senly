@@ -22,6 +22,7 @@ import {
 	paymentIntentIdSchema,
 	priceIdSchema,
 	productIdSchema,
+	receiptIdSchema,
 	TEST_CLOCK_TIMELINE_LIMIT,
 	transactionIdSchema,
 	webhookDeliveryIdSchema,
@@ -90,6 +91,11 @@ import type {
 	ProductListQuery,
 	ProductListRow,
 	ProductSummary,
+	ReceiptDetail,
+	ReceiptList,
+	ReceiptListQuery,
+	ReceiptMatch,
+	ReceiptSummary,
 	RefundSummary,
 	SeatSummary,
 	SubscriptionDetail,
@@ -128,8 +134,8 @@ export type CountableModel =
 /** A subset of Senly's `Where`; `connector` splits AND and OR groups so a search's OR cannot swallow the soft-delete filter. */
 export type DomainWhere = {
 	field: string;
-	value: string | boolean | Date | string[];
-	operator?: "eq" | "gte" | "gt" | "lt" | "contains" | "in" | undefined;
+	value: string | boolean | Date | string[] | null;
+	operator?: "eq" | "ne" | "gte" | "gt" | "lt" | "contains" | "in" | undefined;
 	connector?: "AND" | "OR" | undefined;
 };
 
@@ -523,6 +529,37 @@ export type LedgerEntryRow = {
 	created_at: Date;
 };
 
+/** A `payment_receipts` row; the link columns hold bare uuids and no typed SDK method lists receipts. */
+export type PaymentReceiptRow = {
+	id: string;
+	payment_provider: string;
+	provider_transaction_id: string;
+	payment_reference: string;
+	amount: number;
+	currency: string;
+	provider_transaction_time: string;
+	provider_recorded_at: Date;
+	receiver_account_id: string;
+	receiver_reference: string | null;
+	account_balance_snapshot: string | null;
+	external_reference: string | null;
+	payer_phone_number: string;
+	normalized_payer_phone_number: string | null;
+	payer_phone_number_is_masked: boolean;
+	payer_first_name: string | null;
+	payer_middle_name: string | null;
+	payer_last_name: string | null;
+	matched_invoice_id: string | null;
+	payment_intent_id: string | null;
+	transaction_record_id: string | null;
+	raw_payload: unknown;
+	created_at: Date;
+	updated_at: Date;
+};
+
+/** The two `invoices` columns a receipt page reads. */
+type InvoiceNumberRow = { id: string; number: string };
+
 type ProductRow = {
 	id: string;
 	name: string;
@@ -589,6 +626,12 @@ export type DomainContext = {
 			limit?: number;
 			sortBy?: { field: string; direction: "asc" | "desc" };
 		}): Promise<Array<Partial<LedgerEntryRow>>>;
+		findMany(data: {
+			model: "payment_receipts";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<Array<Partial<PaymentReceiptRow>>>;
 		findMany(data: {
 			model: "products";
 			where?: DomainWhere[];
@@ -1237,7 +1280,7 @@ export const readCounters = async (
 	] = await Promise.all([
 		ctx.adapter.count({ model: "customers", where: [notDeleted] }),
 		ctx.adapter.count({ model: "products", where: [notDeleted] }),
-		// `DomainWhere` cannot say "is null", so live prices are every price less the archived ones.
+		// Live prices are every price less the archived ones, using the SDK finders' archive test (see {@link ARCHIVED_PRICE}).
 		ctx.adapter.count({ model: "prices" }),
 		ctx.adapter.count({ model: "prices", where: [ARCHIVED_PRICE] }),
 		ctx.adapter.count({ model: "discounts", where: [notDeleted] }),
@@ -1552,6 +1595,20 @@ export const readPaymentIntents = async (
 	};
 };
 
+/** The bare uuid of the paybill receipt linked by `field`; STK charges have none. */
+const findPaybillReceiptId = async (
+	ctx: DomainContext,
+	field: "payment_intent_id" | "transaction_record_id",
+	physicalId: string,
+): Promise<string | null> => {
+	const [receipt] = await ctx.adapter.findMany({
+		model: "payment_receipts",
+		where: [{ field, value: physicalId }],
+		limit: 1,
+	});
+	return receipt?.id ?? null;
+};
+
 /** Related lists key on the bare uuid, which is what `events.object_id` stores. */
 export const readPaymentIntentDetail = async (
 	ctx: DomainContext,
@@ -1573,13 +1630,14 @@ export const readPaymentIntentDetail = async (
 	}
 
 	const physicalId = intent.id.slice(INTENT_ID_PREFIX.length);
-	const [events, transactions, refunds] = await Promise.all([
+	const [events, transactions, refunds, paybillReceiptId] = await Promise.all([
 		ctx.internalAdapter.listEvents(DETAIL_RELATED_LIMIT, undefined, undefined, {
 			object_type: "payment_intent",
 			object_id: physicalId,
 		}),
 		ctx.internalAdapter.findTransactionsByPaymentIntent(physicalId),
 		ctx.internalAdapter.findRefundsByPaymentIntent(physicalId),
+		findPaybillReceiptId(ctx, "payment_intent_id", physicalId),
 	]);
 	// Unpaged finders return storage order, so sort newest first and cap.
 	const newestTransactions = [...transactions]
@@ -1615,6 +1673,7 @@ export const readPaymentIntentDetail = async (
 			.sort((a, b) => b.created_at - a.created_at)
 			.slice(0, DETAIL_RELATED_LIMIT)
 			.map(toRefundSummary),
+		paybillReceiptId,
 	};
 };
 
@@ -1662,13 +1721,14 @@ export const readTransactionDetail = async (
 	}
 
 	const physicalId = transaction.id.slice(TRANSACTION_ID_PREFIX.length);
-	const [rows, [summary]] = await Promise.all([
+	const [rows, [summary], paybillReceiptId] = await Promise.all([
 		ctx.adapter.findMany({
 			model: "ledger_entries",
 			where: [{ field: "transaction_id", value: physicalId }],
 			sortBy: { field: "entry_group_id", direction: "asc" },
 		}),
 		toTransactionSummaries(ctx, [transaction]),
+		findPaybillReceiptId(ctx, "transaction_record_id", physicalId),
 	]);
 	if (summary === undefined) {
 		throw new Error("a transaction mapped to no summary");
@@ -1684,6 +1744,256 @@ export const readTransactionDetail = async (
 			updatedAt: isoFromUnix(transaction.updated_at as number),
 		},
 		ledger: ledger.map(toLedgerEntry),
+		paybillReceiptId,
+	};
+};
+
+/** Mirrors {@link receiptMatchOf}: the links a receipt stores decide its match. */
+const RECEIPT_MATCH_WHERE: Record<ReceiptMatch, DomainWhere[]> = {
+	matched: [{ field: "matched_invoice_id", value: null, operator: "ne" }],
+	claimed: [
+		{ field: "matched_invoice_id", value: null },
+		{ field: "payment_intent_id", value: null, operator: "ne" },
+	],
+	unmatched: [
+		{ field: "matched_invoice_id", value: null },
+		{ field: "payment_intent_id", value: null },
+	],
+};
+
+const receiptMatchOf = (
+	row: Pick<PaymentReceiptRow, "matched_invoice_id" | "payment_intent_id">,
+): ReceiptMatch => {
+	if (row.matched_invoice_id !== null) return "matched";
+	return row.payment_intent_id === null ? "unmatched" : "claimed";
+};
+
+/** M-Pesa sends absent optional fields as empty strings. */
+const blankToNull = (value: string | null): string | null =>
+	value === null || value.trim() === "" ? null : value;
+
+const receiptPayerName = (row: PaymentReceiptRow): string | null => {
+	const name = [
+		row.payer_first_name,
+		row.payer_middle_name,
+		row.payer_last_name,
+	]
+		.flatMap((part) => {
+			const trimmed = part?.trim() ?? "";
+			return trimmed === "" ? [] : [trimmed];
+		})
+		.join(" ");
+	return name === "" ? null : name;
+};
+
+/** Every word must appear in the receipt number, account number, payer phone (leading `+` ignored) or a payer name part. */
+const receiptMatchesTerm = (row: PaymentReceiptRow, term: string): boolean =>
+	term
+		.toLowerCase()
+		.split(/\s+/)
+		.filter((word) => word !== "")
+		.every((word) => {
+			const phoneWord = word.startsWith("+") ? word.slice(1) : word;
+			return (
+				includesTerm(row.provider_transaction_id, word) ||
+				includesTerm(row.payment_reference, word) ||
+				includesTerm(row.payer_phone_number, phoneWord) ||
+				includesTerm(row.normalized_payer_phone_number, phoneWord) ||
+				includesTerm(row.payer_first_name, word) ||
+				includesTerm(row.payer_middle_name, word) ||
+				includesTerm(row.payer_last_name, word)
+			);
+		});
+
+/** SQL narrows by the longest word; {@link receiptMatchesTerm} checks them all. */
+const receiptSearchClauses = (term: string): DomainWhere[] => {
+	const lead = term
+		.trim()
+		.split(/\s+/)
+		.reduce((longest, word) => (word.length > longest.length ? word : longest));
+	const pattern = caseFoldedPattern(lead);
+	const phonePattern = caseFoldedPattern(
+		lead.startsWith("+") ? lead.slice(1) : lead,
+	);
+	return [
+		{ field: "provider_transaction_id", value: pattern },
+		{ field: "payment_reference", value: pattern },
+		{ field: "payer_phone_number", value: phonePattern },
+		{ field: "normalized_payer_phone_number", value: phonePattern },
+		{ field: "payer_first_name", value: pattern },
+		{ field: "payer_middle_name", value: pattern },
+		{ field: "payer_last_name", value: pattern },
+	].map((clause) => ({
+		...clause,
+		operator: "contains" as const,
+		connector: "OR" as const,
+	}));
+};
+
+const toReceiptSummary = (
+	row: PaymentReceiptRow,
+	invoiceNumber: string | null,
+): ReceiptSummary => ({
+	id: row.id,
+	match: receiptMatchOf(row),
+	provider: row.payment_provider,
+	receiptNumber: row.provider_transaction_id,
+	accountReference: row.payment_reference,
+	amount: row.amount,
+	currency: row.currency,
+	payerName: receiptPayerName(row),
+	payerPhone: row.payer_phone_number,
+	payerPhoneMasked: row.payer_phone_number_is_masked,
+	paybill: row.receiver_account_id,
+	invoiceId:
+		row.matched_invoice_id === null
+			? null
+			: `${INVOICE_ID_PREFIX}${row.matched_invoice_id}`,
+	invoiceNumber,
+	paymentIntentId:
+		row.payment_intent_id === null
+			? null
+			: `${INTENT_ID_PREFIX}${row.payment_intent_id}`,
+	transactionId:
+		row.transaction_record_id === null
+			? null
+			: `${TRANSACTION_ID_PREFIX}${row.transaction_record_id}`,
+	receivedAt: isoFromUnix(unixFromDate(row.provider_recorded_at)),
+	createdAt: isoFromUnix(unixFromDate(row.created_at)),
+});
+
+/** One invoice read per page names every matched receipt's invoice. */
+const toReceiptSummaries = async (
+	ctx: DomainContext,
+	rows: PaymentReceiptRow[],
+): Promise<ReceiptSummary[]> => {
+	const invoiceIds = [
+		...new Set(
+			rows.flatMap((row) =>
+				row.matched_invoice_id === null ? [] : [row.matched_invoice_id],
+			),
+		),
+	];
+	const invoices =
+		invoiceIds.length === 0
+			? []
+			: await ctx.adapter.findMany({
+					model: "invoices",
+					where: [{ field: "id", value: invoiceIds, operator: "in" }],
+					limit: invoiceIds.length,
+				});
+	// SAFETY: `invoices` columns per the Senly schema (see {@link InvoiceNumberRow}).
+	const numbers = new Map(
+		(invoices as InvoiceNumberRow[]).map((invoice) => [
+			invoice.id,
+			invoice.number,
+		]),
+	);
+	return rows.map((row) =>
+		toReceiptSummary(
+			row,
+			row.matched_invoice_id === null
+				? null
+				: (numbers.get(row.matched_invoice_id) ?? null),
+		),
+	);
+};
+
+/** Receipts have no SDK list, so the lane pages rows newest first by their uuidv7 id. */
+export const readReceipts = async (
+	ctx: DomainContext,
+	query: ReceiptListQuery,
+): Promise<ReceiptList> => {
+	const { direction, bound: start } = cursorWindow(query, "");
+	const filters =
+		query.match === undefined ? [] : RECEIPT_MATCH_WHERE[query.match];
+	const term = query.search;
+	const or = term === undefined ? [] : receiptSearchClauses(term);
+	const batch = term === undefined ? query.limit + 1 : SEARCH_SCAN_BATCH;
+
+	let bound = start;
+	const kept: PaymentReceiptRow[] = [];
+	for (;;) {
+		const and = [...filters];
+		if (bound !== null) and.push(pastBound(direction, bound));
+
+		const page = await ctx.adapter.findMany({
+			model: "payment_receipts",
+			where: [...and, ...or],
+			limit: batch,
+			sortBy: { field: "id", direction },
+		});
+		// SAFETY: `payment_receipts` columns per the Senly schema (see {@link PaymentReceiptRow}).
+		const rows = page as PaymentReceiptRow[];
+
+		for (const row of rows) {
+			if (term === undefined || receiptMatchesTerm(row, term)) kept.push(row);
+		}
+
+		if (term === undefined || kept.length > query.limit) break;
+		if (rows.length < batch) break;
+		bound = rows[rows.length - 1]?.id ?? null;
+	}
+
+	const cut = cursorPage(kept, query.limit, direction);
+	return {
+		data: await toReceiptSummaries(ctx, cut.rows),
+		hasMore: cut.hasMore,
+	};
+};
+
+/** The customer comes from the matched invoice, else from the claiming payment intent. */
+export const readReceiptDetail = async (
+	ctx: DomainContext,
+	receiptId: string,
+): Promise<ReceiptDetail> => {
+	if (!receiptIdSchema.safeParse(receiptId).success) {
+		throw new StudioDomainError(
+			"unknown_receipt",
+			`"${receiptId}" is not a receipt id.`,
+		);
+	}
+
+	const [found] = await ctx.adapter.findMany({
+		model: "payment_receipts",
+		where: [{ field: "id", value: receiptId }],
+		limit: 1,
+	});
+	if (found === undefined) {
+		throw new StudioDomainError(
+			"unknown_receipt",
+			`no receipt "${receiptId}" on this instance.`,
+		);
+	}
+	// SAFETY: `payment_receipts` columns per the Senly schema (see {@link PaymentReceiptRow}).
+	const row = found as PaymentReceiptRow;
+
+	const invoice =
+		row.matched_invoice_id === null
+			? null
+			: await ctx.internalAdapter.findInvoiceById(row.matched_invoice_id);
+	const intent =
+		invoice === null && row.payment_intent_id !== null
+			? await ctx.internalAdapter.findPaymentIntentById(
+					`${INTENT_ID_PREFIX}${row.payment_intent_id}`,
+				)
+			: null;
+	const customerId = invoice?.customer_id ?? intent?.customer_id ?? null;
+	const customerName =
+		customerId === null ? null : await readCustomerName(ctx, customerId);
+
+	return {
+		receipt: {
+			...toReceiptSummary(row, invoice?.number ?? null),
+			receiverReference: blankToNull(row.receiver_reference),
+			externalReference: blankToNull(row.external_reference),
+			balanceAfter: blankToNull(row.account_balance_snapshot),
+			providerTime: row.provider_transaction_time,
+			customerId,
+			customerName,
+			updatedAt: isoFromUnix(unixFromDate(row.updated_at)),
+		},
+		rawPayload: row.raw_payload,
 	};
 };
 

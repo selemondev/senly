@@ -14,6 +14,7 @@
     "./tests/database-lane.test.ts",
     "./tests/domain-lane.test.ts",
     "./tests/domain-reads-phase3.test.ts",
+    "./tests/domain-reads-receipts.test.ts",
     "./tests/domain-reads-catalog.test.ts",
     "./tests/domain-reads-invoices.test.ts",
     "./tests/domain-reads-subscriptions.test.ts",
