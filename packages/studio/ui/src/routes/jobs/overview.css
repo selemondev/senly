@@ -1,15 +1,25 @@
 .jobs-overview {
 	display: flex;
 	flex-direction: column;
-	gap: 24px;
+	gap: 32px;
 	min-width: 0;
+	container: jobs-overview / inline-size;
 }
 
 .jobs-overview__section {
 	display: flex;
 	flex-direction: column;
 	align-items: stretch;
-	gap: 8px;
+	gap: 12px;
+	min-width: 0;
+}
+
+.jobs-overview__head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 4px 16px;
 	min-width: 0;
 }
 
@@ -21,38 +31,95 @@
 	text-wrap: balance;
 }
 
-.jobs-overview__totals {
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
-	gap: 12px 24px;
+.jobs-overview__meta {
 	margin: 0;
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	color: var(--senly-color-muted-foreground);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
 }
 
-.jobs-overview__total {
+/* Cells sit on the strip's hairline fill, so the 1px gaps draw the dividers. */
+.jobs-stats {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 1px;
+	margin: 0;
+	overflow: hidden;
+	border: 1px solid var(--senly-color-border);
+	border-radius: var(--senly-radius-large);
+	background: var(--senly-color-border);
+}
+
+/* Five cells in two columns leave one over; it takes the full row so no gap shows the fill. */
+.jobs-stat:last-child {
+	grid-column: 1 / -1;
+}
+
+@container jobs-overview (width >= 44rem) {
+	.jobs-stats {
+		grid-template-columns: repeat(5, minmax(0, 1fr));
+	}
+
+	.jobs-stat:last-child {
+		grid-column: auto;
+	}
+}
+
+.jobs-stat {
 	display: flex;
 	flex-direction: column;
-	gap: 2px;
+	gap: 4px;
 	min-width: 0;
+	padding: 14px 16px;
+	background: var(--senly-color-card);
 }
 
-.jobs-overview__total-label {
+.jobs-stat__label {
 	font-size: var(--senly-text-sm);
 	line-height: var(--senly-leading-sm);
 	color: var(--senly-color-muted-foreground);
 	white-space: nowrap;
 }
 
-.jobs-overview__total-value {
+.jobs-stat__value {
+	display: flex;
+	align-items: center;
+	min-height: var(--senly-leading-xl);
 	margin: 0;
-	font-size: var(--senly-text-lg);
-	line-height: var(--senly-leading-lg);
-	font-weight: 500;
+	font-size: var(--senly-text-xl);
+	line-height: var(--senly-leading-xl);
+	font-weight: 600;
+	letter-spacing: var(--senly-tracking-lg);
 	font-variant-numeric: tabular-nums;
 }
 
-.jobs-overview__total-skeleton {
+.jobs-stat__context {
+	margin: 0;
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	color: var(--senly-color-muted-foreground);
+	font-variant-numeric: tabular-nums;
+	text-wrap: pretty;
+}
+
+.jobs-stat__value-skeleton {
 	width: 3rem;
-	height: var(--senly-leading-lg);
+	height: 1.5rem;
+}
+
+.jobs-stat__context-skeleton {
+	width: 5rem;
+	height: 0.75rem;
+}
+
+.jobs-stat__link {
+	color: inherit;
+	text-decoration: underline;
+	text-decoration-color: var(--senly-color-border-strong);
+	text-underline-offset: 2px;
+	border-radius: var(--senly-radius-small);
 }
 
 .jobs-overview__count {
@@ -62,58 +129,206 @@
 	border-radius: var(--senly-radius-small);
 }
 
-.jobs-overview__count[data-zero="true"] {
+.jobs-overview__count[data-zero="true"],
+.jobs-overview__plain[data-zero="true"] {
 	color: var(--senly-color-muted-foreground);
 }
 
 @media (hover: hover) {
-	.jobs-overview__count:hover {
+	.jobs-overview__count:hover,
+	.jobs-stat__link:hover {
+		color: var(--senly-color-foreground);
 		text-decoration: underline;
+		text-decoration-color: currentColor;
 		text-underline-offset: 2px;
 	}
 }
 
-.jobs-overview__count:focus-visible {
+.jobs-overview__count:focus-visible,
+.jobs-stat__link:focus-visible {
 	outline: 2px solid var(--senly-color-ring);
 	outline-offset: 2px;
 }
 
-.jobs-overview__attention {
+.jobs-attention__head {
 	display: flex;
-	flex-direction: column;
-	gap: 4px;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	padding-inline: 1.25rem;
+}
+
+.jobs-attention__count {
+	font-variant-numeric: tabular-nums;
+}
+
+/* The rows carry their own block padding, so the list cancels the Card's bottom inset and the last row meets the edge. */
+.jobs-attention__rows {
+	margin: 0 0 -1.25rem;
+	padding: 0;
+	list-style: none;
+}
+
+.jobs-attention__row {
+	box-sizing: border-box;
+	display: grid;
+	grid-template-columns: 1rem minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 8px 12px;
+	min-height: 48px;
+	margin: 0;
+	padding: 8px 1.25rem;
+	border-top: 1px solid var(--senly-color-border);
+}
+
+/* Alone in its Card, the healthy row cancels both block insets and drops the divider. */
+.jobs-attention__row--only {
+	margin-block: -1.25rem;
+	border-top: 0;
+}
+
+.jobs-attention__icon {
+	display: block;
+}
+
+.jobs-attention__row[data-tone="negative"] .jobs-attention__icon {
+	color: var(--senly-color-destructive-subtle-foreground);
+}
+
+.jobs-attention__row[data-tone="warning"] .jobs-attention__icon {
+	color: var(--senly-color-warning-subtle-foreground);
+}
+
+.jobs-attention__icon[data-tone="positive"] {
+	color: var(--senly-color-success-subtle-foreground);
+}
+
+.jobs-attention__body {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 12px;
+	min-width: 0;
+}
+
+.jobs-attention__text {
+	min-width: 0;
+	text-wrap: pretty;
+}
+
+.jobs-attention__row--only .jobs-attention__text {
+	color: var(--senly-color-muted-foreground);
+}
+
+.jobs-attention__chips {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
 	margin: 0;
 	padding: 0;
 	list-style: none;
 }
 
-.jobs-overview__alert {
+/* Below 30rem rows wrap: the icon sits on the sentence's first line and the action drops under it, aligned with the text. */
+@container jobs-overview (width < 30rem) {
+	.jobs-attention__row:not(.jobs-attention__row--only) .jobs-attention__icon {
+		align-self: start;
+		margin-top: 1px;
+	}
+
+	.jobs-attention__body {
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 6px;
+	}
+
+	.jobs-attention__action {
+		grid-column: 2;
+		justify-self: start;
+		margin-inline-start: -10px;
+	}
+}
+
+.jobs-overview__plot {
+	width: 100%;
+	height: 200px;
+	margin: 0;
+}
+
+.jobs-overview__plot-empty {
+	margin: 0;
+	color: var(--senly-color-muted-foreground);
+	text-wrap: pretty;
+}
+
+.jobs-overview__chart .recharts-surface:focus,
+.jobs-overview__chart .recharts-wrapper:focus {
+	outline: none;
+}
+
+.jobs-overview__chart .recharts-surface:focus-visible,
+.jobs-overview__chart .recharts-wrapper:focus-visible {
+	outline: 2px solid var(--senly-color-ring);
+	outline-offset: 2px;
+}
+
+.jobs-queue {
 	display: flex;
-	flex-wrap: wrap;
+	flex-direction: column;
+	gap: 0;
+	min-width: 0;
+}
+
+.jobs-queue__id {
+	max-width: 220px;
+	overflow: hidden;
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	color: var(--senly-color-muted-foreground);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* The BullMQ name is the widest cell; a narrow table keeps the queue label and the full name in the cell title. */
+@container (width < 40rem) {
+	.jobs-queue__id {
+		display: none;
+	}
+}
+
+.jobs-status {
+	display: inline-flex;
 	align-items: center;
-	gap: 4px 8px;
-	min-width: 0;
+	gap: 6px;
+	white-space: nowrap;
 }
 
-.jobs-overview__alert > svg {
+.jobs-status__dot {
+	width: 0.5rem;
+	height: 0.5rem;
 	flex: none;
+	border-radius: 9999px;
+	background: var(--senly-color-border-strong);
 }
 
-.jobs-overview__alert[data-tone="negative"] > svg {
-	color: var(--senly-color-destructive-subtle-foreground);
+/* The subtle foregrounds hold 3:1 on the card in both themes, and match the attention icons. */
+.jobs-status[data-tone="positive"] .jobs-status__dot {
+	background: var(--senly-color-success-subtle-foreground);
 }
 
-.jobs-overview__alert[data-tone="warning"] > svg {
-	color: var(--senly-color-warning-subtle-foreground);
+.jobs-status[data-tone="negative"] .jobs-status__dot {
+	background: var(--senly-color-destructive-subtle-foreground);
 }
 
-.jobs-overview__alert-text {
-	min-width: 0;
-	overflow-wrap: anywhere;
+.jobs-status[data-tone="warning"] .jobs-status__dot {
+	background: var(--senly-color-warning-subtle-foreground);
 }
 
-.jobs-overview__more {
-	align-self: flex-start;
+.jobs-status[data-tone="neutral"] {
+	color: var(--senly-color-muted-foreground);
 }
 
 .jobs-spark {
@@ -127,7 +342,7 @@
 }
 
 .jobs-spark__completed {
-	fill: var(--senly-color-success);
+	fill: var(--senly-color-brand);
 }
 
 .jobs-spark__failed {
