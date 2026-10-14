@@ -1,6 +1,9 @@
-/* JSON is code, so the payload box reads in the mono face with its indentation kept. */
+/* JSON is code, so the payload box reads in the mono face with its indentation kept.
+ * It grows with the template's payload between a short and a tall box, then scrolls. */
 .jobs-enqueue__payload {
-	min-height: 14rem;
+	field-sizing: content;
+	min-height: 10rem;
+	max-height: 26rem;
 	font-family: var(--senly-font-mono);
 	font-size: var(--senly-text-sm);
 	line-height: 1.5;
@@ -16,4 +19,26 @@
 	line-height: var(--senly-leading-sm);
 	color: var(--senly-color-muted-foreground);
 	text-wrap: pretty;
+}
+
+.jobs-enqueue__job-name {
+	font-family: var(--senly-font-mono);
+}
+
+.jobs-enqueue__shortcut {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	margin-inline-end: auto;
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	color: var(--senly-color-muted-foreground);
+	white-space: nowrap;
+}
+
+/* A sheet narrower than 27rem has room for its two buttons only. */
+@media (max-width: 30rem) {
+	.jobs-enqueue__shortcut {
+		display: none;
+	}
 }
