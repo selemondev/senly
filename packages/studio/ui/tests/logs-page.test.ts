@@ -74,10 +74,12 @@ describe("logRowFrom", () => {
 });
 
 describe("levelTone", () => {
-	it("maps warnings amber, errors red, and everything else neutral", () => {
-		expect(levelTone("warn")).toBe("warn");
-		expect(levelTone("error")).toBe("destructive");
-		expect(levelTone("info")).toBe("secondary");
-		expect(levelTone("debug")).toBe("secondary");
+	it("maps errors red, warnings amber, info blue and debug grey", () => {
+		expect(levelTone("fatal")).toBe("negative");
+		expect(levelTone("error")).toBe("negative");
+		expect(levelTone("warn")).toBe("warning");
+		expect(levelTone("info")).toBe("info");
+		expect(levelTone("debug")).toBe("neutral");
+		expect(levelTone("trace")).toBe("neutral");
 	});
 });
