@@ -283,6 +283,7 @@ import {
 	generateTriggers,
 	SchemaError,
 } from "@senly/schema/engine";
+
 import { activityIntegrityPlugin, activityPlugin } from "./plugins.js";
 import { accessReviews, documents, members, workspaces } from "./schema.js";
 
