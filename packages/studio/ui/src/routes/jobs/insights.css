@@ -1,6 +1,4 @@
-/* Positioned so visually hidden table headers resolve inside the scrolling content, not against the page. */
 .jobs-insights {
-	position: relative;
 	display: flex;
 	flex-direction: column;
 	gap: 12px;

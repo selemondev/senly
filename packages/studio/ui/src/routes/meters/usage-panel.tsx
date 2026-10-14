@@ -21,12 +21,7 @@ import { useDomainClient } from "../customers/client";
 import { DomainErrorPanel } from "../customers/errors";
 import { DateFilter } from "../usage-events/list";
 import { initialUsageEventsSearch } from "../usage-events/search";
-import {
-	isCalendarDay,
-	usagePeriodQuery,
-	utcDayEnd,
-	utcDayStart,
-} from "./search";
+import { usagePeriodQuery, utcDayEnd, utcDayStart } from "./search";
 import {
 	busiestDay,
 	dailyUsage,
@@ -39,10 +34,6 @@ import {
 	usageWindow,
 } from "./usage-series";
 import type { Period } from "./usage-series";
-
-/** A date box reports a year being typed as `0002`, `0020`, `0202`; only a four-digit year is finished. */
-const finishedDay = (text: string): boolean =>
-	isCalendarDay(text) && !text.startsWith("0");
 
 const UsageChart = lazy(() => import("./usage-chart"));
 
@@ -189,7 +180,7 @@ export const MeterUsagePanel = ({
 	);
 	// Null follows the newest event, so a recorded event moves the window with it.
 	const [edited, setEdited] = useState<Period | null>(null);
-	// What the date boxes show; a box mid-edit keeps the chart on the last whole day it held.
+	// What the pickers show; a cleared picker keeps the chart on the last day it held.
 	const [draft, setDraft] = useState<Period | null>(null);
 	const period = edited ?? fallback;
 	const verdict = usagePeriodQuery(customer, period.from, period.to);
@@ -253,10 +244,9 @@ export const MeterUsagePanel = ({
 		});
 	}, [onScope, meter.id, customer, customerLabel, datesEdited, query, between]);
 	const boxes = draft ?? period;
-	const setDay = (side: keyof Period, text: string | null): void => {
-		const box = text ?? "";
-		setDraft({ ...boxes, [side]: box });
-		if (finishedDay(box)) setEdited({ ...period, [side]: box });
+	const setDay = (side: keyof Period, day: string): void => {
+		setDraft({ ...boxes, [side]: day });
+		if (day !== "") setEdited({ ...period, [side]: day });
 	};
 	const clearCustomer = (): void => {
 		setPicked(null);

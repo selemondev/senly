@@ -207,6 +207,24 @@ export const PaymentMethodsListPage = (): ReactElement => {
 					<h1 className="domain-list__title">Payment methods</h1>
 				</div>
 
+				<div className="domain-list__primary">
+					<Button
+						className="domain-list__new"
+						disabled={handshake.readOnly}
+						focusableWhenDisabled
+						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
+						aria-label={
+							handshake.readOnly
+								? disabledActionLabel(CREATE_LABEL, READ_ONLY_REASON)
+								: CREATE_LABEL
+						}
+						onClick={() => setCreating(true)}
+					>
+						<Plus size={14} aria-hidden="true" data-icon="inline-start" />
+						{CREATE_LABEL}
+					</Button>
+				</div>
+
 				<div className="domain-list__tools">
 					<InputGroup className="domain-search payment-method-search">
 						<InputGroupInput
@@ -293,37 +311,19 @@ export const PaymentMethodsListPage = (): ReactElement => {
 								<X size={14} aria-hidden="true" />
 							</Button>
 						)}
+						<Button
+							variant="ghost"
+							size="icon"
+							className="domain-list__refresh"
+							aria-label="Refresh"
+							data-busy={list.isFetching}
+							onClick={() => {
+								void list.refetch();
+							}}
+						>
+							<RefreshCw size={14} aria-hidden="true" />
+						</Button>
 					</div>
-					<Button
-						variant="ghost"
-						size="icon"
-						className="domain-list__refresh"
-						aria-label="Refresh"
-						data-busy={list.isFetching}
-						onClick={() => {
-							void list.refetch();
-						}}
-					>
-						<RefreshCw size={14} aria-hidden="true" />
-					</Button>
-				</div>
-
-				<div className="domain-list__primary">
-					<Button
-						className="domain-list__new"
-						disabled={handshake.readOnly}
-						focusableWhenDisabled
-						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
-						aria-label={
-							handshake.readOnly
-								? disabledActionLabel(CREATE_LABEL, READ_ONLY_REASON)
-								: CREATE_LABEL
-						}
-						onClick={() => setCreating(true)}
-					>
-						<Plus size={14} aria-hidden="true" data-icon="inline-start" />
-						{CREATE_LABEL}
-					</Button>
 				</div>
 			</div>
 

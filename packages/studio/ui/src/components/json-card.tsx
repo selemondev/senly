@@ -3,11 +3,7 @@ import { Card } from "@senly/ui/card";
 import { useState } from "react";
 import type { ReactElement } from "react";
 
-import {
-	JSON_COLLAPSED_LINES,
-	jsonLineCount,
-	jsonText,
-} from "../lib/detail-copy";
+import { jsonCollapses, jsonLineCount, jsonText } from "../lib/detail-copy";
 import { CopyIcon, useCopy } from "../routes/customers/copy";
 import { JsonCode } from "./json-code";
 
@@ -26,7 +22,7 @@ const JsonBlock = ({
 	const [expanded, setExpanded] = useState(false);
 	const [copied, copy] = useCopy();
 	const lines = jsonLineCount(text);
-	const collapsible = lines > JSON_COLLAPSED_LINES;
+	const collapsible = jsonCollapses(lines);
 	const noun = label.toLowerCase();
 	return (
 		<section

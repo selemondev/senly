@@ -133,45 +133,60 @@ export const DetailActions = ({
 	if (primary === undefined && secondary.length === 0 && menu.length === 0)
 		return null;
 	const items = orderMenuItems(menu);
+	const buttons = [
+		...secondary.map((action) => (
+			<ActionButton
+				key={action.id}
+				action={action}
+				variant="outline"
+				size={size}
+			/>
+		)),
+		...(primary === undefined
+			? []
+			: [
+					<ActionButton
+						key={primary.id}
+						action={primary}
+						variant="default"
+						size={size}
+					/>,
+				]),
+	];
+	// The menu wraps with the last button, so the icon never sits alone on a line.
+	const leading = items.length === 0 ? buttons : buttons.slice(0, -1);
 	return (
 		<div className="domain-detail__actions">
-			{secondary.map((action) => (
-				<ActionButton
-					key={action.id}
-					action={action}
-					variant="outline"
-					size={size}
-				/>
-			))}
-			{primary === undefined ? null : (
-				<ActionButton action={primary} variant="default" size={size} />
-			)}
+			{leading}
 			{items.length === 0 ? null : (
-				<DropdownMenu>
-					<DropdownMenuTrigger
-						render={
-							<Button
-								variant="outline"
-								size={size === "sm" ? "icon-sm" : "icon"}
-								aria-label={menuLabel}
-							/>
-						}
-					>
-						<Ellipsis aria-hidden="true" />
-					</DropdownMenuTrigger>
-					<DropdownMenuContent align="end">
-						{items.map((item, index) => (
-							<Fragment key={item.id}>
-								{item.destructive === true &&
-								index > 0 &&
-								items[index - 1]?.destructive !== true ? (
-									<DropdownMenuSeparator />
-								) : null}
-								<MenuEntry item={item} />
-							</Fragment>
-						))}
-					</DropdownMenuContent>
-				</DropdownMenu>
+				<span className="domain-detail__actions-end">
+					{buttons.at(-1)}
+					<DropdownMenu>
+						<DropdownMenuTrigger
+							render={
+								<Button
+									variant="outline"
+									size={size === "sm" ? "icon-sm" : "icon"}
+									aria-label={menuLabel}
+								/>
+							}
+						>
+							<Ellipsis aria-hidden="true" />
+						</DropdownMenuTrigger>
+						<DropdownMenuContent align="end">
+							{items.map((item, index) => (
+								<Fragment key={item.id}>
+									{item.destructive === true &&
+									index > 0 &&
+									items[index - 1]?.destructive !== true ? (
+										<DropdownMenuSeparator />
+									) : null}
+									<MenuEntry item={item} />
+								</Fragment>
+							))}
+						</DropdownMenuContent>
+					</DropdownMenu>
+				</span>
 			)}
 		</div>
 	);

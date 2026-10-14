@@ -24,7 +24,7 @@
 	box-sizing: border-box;
 	width: calc(100vw - 2rem);
 	max-width: 28rem;
-	max-height: calc(100vh - 2rem);
+	max-height: calc(100dvh - 2rem);
 	overflow: auto;
 	overscroll-behavior: contain;
 	translate: -50% -50%;

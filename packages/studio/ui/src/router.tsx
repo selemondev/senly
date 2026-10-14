@@ -6,6 +6,12 @@ import {
 } from "@tanstack/react-router";
 
 import { rootRoute } from "./router-root";
+import { BenefitGrantDetailPage } from "./routes/benefit-grants/detail";
+import { BenefitGrantsListPage } from "./routes/benefit-grants/list";
+import { benefitGrantsSearchSchema } from "./routes/benefit-grants/search";
+import { BenefitDetailPage } from "./routes/benefits/detail";
+import { BenefitsListPage } from "./routes/benefits/list";
+import { benefitsSearchSchema } from "./routes/benefits/search";
 import { CheckoutSessionDetailPage } from "./routes/checkout-sessions/detail";
 import { CheckoutSessionsListPage } from "./routes/checkout-sessions/list";
 import { checkoutSessionsSearchSchema } from "./routes/checkout-sessions/search";
@@ -281,6 +287,44 @@ const usageEventsRoute = createRoute({
 	component: UsageEventsListPage,
 });
 
+const benefitsRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/benefits",
+});
+
+const benefitsListRoute = createRoute({
+	getParentRoute: () => benefitsRoute,
+	path: "/",
+	validateSearch: (input: Record<string, unknown>) =>
+		benefitsSearchSchema.parse(input),
+	component: BenefitsListPage,
+});
+
+const benefitDetailRoute = createRoute({
+	getParentRoute: () => benefitsRoute,
+	path: "$id",
+	component: BenefitDetailPage,
+});
+
+const benefitGrantsRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/benefit-grants",
+});
+
+const benefitGrantsListRoute = createRoute({
+	getParentRoute: () => benefitGrantsRoute,
+	path: "/",
+	validateSearch: (input: Record<string, unknown>) =>
+		benefitGrantsSearchSchema.parse(input),
+	component: BenefitGrantsListPage,
+});
+
+const benefitGrantDetailRoute = createRoute({
+	getParentRoute: () => benefitGrantsRoute,
+	path: "$id",
+	component: BenefitGrantDetailPage,
+});
+
 const paymentIntentsRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/payment-intents",
@@ -502,6 +546,11 @@ const routeTree = rootRoute.addChildren([
 	]),
 	metersRoute.addChildren([metersListRoute, meterDetailRoute]),
 	usageEventsRoute,
+	benefitsRoute.addChildren([benefitsListRoute, benefitDetailRoute]),
+	benefitGrantsRoute.addChildren([
+		benefitGrantsListRoute,
+		benefitGrantDetailRoute,
+	]),
 	paymentIntentsRoute.addChildren([
 		paymentIntentsListRoute,
 		paymentIntentDetailRoute,
