@@ -144,6 +144,25 @@ describe("jobs client reads", () => {
 		expect(onlyCall(calls)[0]).toBe(`${BASE}/runs`);
 	});
 
+	it("narrows activity to a queue and state", async () => {
+		const calls = stubFetch(
+			answer({
+				from: AT,
+				to: AT,
+				bucketMs: 14_400_000,
+				buckets: [{ start: AT, completed: 0, failed: 3 }],
+				sampled: false,
+			}),
+		);
+		await client.fetchActivity({ queue: QUEUE, state: "failed" });
+		const sent = new URL(onlyCall(calls)[0]);
+		expect(`${sent.origin}${sent.pathname}`).toBe(`${BASE}/activity`);
+		expect(Object.fromEntries(sent.searchParams)).toEqual({
+			queue: QUEUE,
+			state: "failed",
+		});
+	});
+
 	it.each([
 		[
 			"overview",
@@ -158,7 +177,7 @@ describe("jobs client reads", () => {
 		[
 			"activity",
 			"/activity",
-			() => client.fetchActivity(),
+			() => client.fetchActivity({}),
 			{
 				from: AT,
 				to: AT,

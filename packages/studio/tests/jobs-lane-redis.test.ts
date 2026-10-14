@@ -17,8 +17,13 @@ import {
 	jobsRoutes,
 	resolveJobsQueues,
 } from "../src/lanes/jobs";
-import type { RunListQueryInput, RunRow } from "../src/lanes/jobs/contract";
+import type {
+	ActivityQuery,
+	RunListQueryInput,
+	RunRow,
+} from "../src/lanes/jobs/contract";
 import {
+	encodeActivityQuery,
 	encodeRunListQuery,
 	JOBS_ACTIVITY_PATH,
 	JOBS_ENQUEUE_PATH,
@@ -515,6 +520,77 @@ describe.skipIf(skip !== null)("jobs lane over real Redis", () => {
 		expect((await call(jobsMetricsSchema, JOBS_METRICS_PATH)).status).toBe(200);
 		const errors = await call(jobErrorsSchema, JOBS_ERRORS_PATH);
 		expect(errors.body.groups[0]?.count).toBe(3);
+	});
+
+	it("narrows activity to a queue and a finished state, counting every job", async () => {
+		const activity = (query: ActivityQuery) =>
+			call(
+				jobsActivitySchema,
+				`${JOBS_ACTIVITY_PATH}?${encodeActivityQuery(query)}`,
+			);
+		const totals = (body: z.infer<typeof jobsActivitySchema>) => {
+			let completed = 0;
+			let failed = 0;
+			for (const bucket of body.buckets) {
+				completed += bucket.completed;
+				failed += bucket.failed;
+			}
+			return { completed, failed };
+		};
+		const served = Object.values(queues).filter((queue) => queue !== undefined);
+		const all = { completed: 0, failed: 0 };
+		for (const queue of served) {
+			all.completed += await queue.getCompletedCount();
+			all.failed += await queue.getFailedCount();
+		}
+		const payment = {
+			completed: await queues.payment.getCompletedCount(),
+			failed: await queues.payment.getFailedCount(),
+		};
+		expect(payment.failed).toBeGreaterThan(0);
+		expect(payment.completed).toBeGreaterThan(0);
+
+		expect(totals((await activity({})).body)).toEqual(all);
+		expect(
+			totals((await activity({ queue: queues.payment.name })).body),
+		).toEqual(payment);
+		expect(
+			totals(
+				(await activity({ queue: queues.payment.name, state: "failed" })).body,
+			),
+		).toEqual({ completed: 0, failed: payment.failed });
+		expect(totals((await activity({ state: "completed" })).body)).toEqual({
+			completed: all.completed,
+			failed: 0,
+		});
+		expect(
+			totals(
+				(await activity({ queue: queues.payment.name, state: "waiting" })).body,
+			),
+		).toEqual(payment);
+		expect(
+			totals((await activity({ queue: queues.webhook.name })).body),
+		).toEqual({
+			completed: await queues.webhook.getCompletedCount(),
+			failed: await queues.webhook.getFailedCount(),
+		});
+
+		const unknown = await call(
+			jobsErrorSchema,
+			`${JOBS_ACTIVITY_PATH}?${encodeActivityQuery({ queue: "nope" })}`,
+		);
+		expect(unknown).toMatchObject({
+			status: 404,
+			body: { code: "unknown_queue" },
+		});
+		const badState = await call(
+			jobsErrorSchema,
+			`${JOBS_ACTIVITY_PATH}?state=finished`,
+		);
+		expect(badState).toMatchObject({
+			status: 400,
+			body: { code: "invalid_query" },
+		});
 	});
 
 	it("delegates writes and refuses them read-only before the body is read", async () => {
