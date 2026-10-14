@@ -1,3 +1,4 @@
+import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import {
 	Combobox,
@@ -21,9 +22,11 @@ import type { ReactElement, RefObject } from "react";
 
 import type {
 	PriceListRow,
+	PriceSummary,
 	PriceType,
 	PricingModel,
 } from "../../../../src/lanes/domain/contract";
+import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
 	DomainEmpty,
@@ -33,21 +36,22 @@ import { DomainPager } from "../../components/domain-pager";
 import { StatusBadge, StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
-import { shortId, statusTone } from "../../lib/domain-format";
+import { formatMoney, shortId, statusTone } from "../../lib/domain-format";
 import { STATUS_FILTER_LABEL } from "../../lib/domain-labels";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
-import { useProduct, usePriceList, useProductList } from "../../lib/queries";
+import {
+	useDomainOverview,
+	useProduct,
+	usePriceList,
+	useProductList,
+} from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
 import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
-import {
-	formatBilling,
-	formatPriceMoney,
-	PRICING_MODEL_LABELS,
-} from "../products/detail";
+import { formatBilling, PRICING_MODEL_LABELS } from "../products/detail";
 import { useListHotkeys } from "../use-list-hotkeys";
 import { priceStatus } from "./detail";
 import { priceQueryFromSearch } from "./search";
@@ -59,6 +63,8 @@ import type {
 } from "./search";
 
 const route = getRouteApi("/prices/");
+
+const COUNT = new Intl.NumberFormat();
 
 /** The lane's default leaves archived prices out, so an archived price shows only under Archived. */
 const STATUS_ITEMS: Record<PriceStatusFilter, string> = {
@@ -112,7 +118,7 @@ const ProductPicker = ({
 	}
 
 	return (
-		<div className="price-filter">
+		<div className="domain-list__group">
 			<Combobox
 				items={(results.data?.data ?? []).map((product) => product.id)}
 				value={value ?? null}
@@ -128,7 +134,7 @@ const ProductPicker = ({
 			>
 				<ComboboxInput
 					ref={inputRef}
-					className="price-filter__input"
+					className="invoice-customer-filter"
 					placeholder="Filter by product"
 					aria-label="Filter by product"
 					autoComplete="off"
@@ -172,57 +178,62 @@ const ProductPicker = ({
 	);
 };
 
+/** Graduated and volume prices carry their amounts in tiers, which the list rows do not include. */
+const priceAmount = (price: PriceListRow): ReactElement | string =>
+	price.model === "TIERED" ||
+	price.model === "VOLUME" ||
+	price.unitAmount === null ? (
+		<span className="domain-cell__empty">—</span>
+	) : (
+		formatMoney(price.unitAmount, price.currency)
+	);
+
+/** The interval alone; whether usage is metered has its own column. */
+export const priceInterval = (price: PriceSummary): string =>
+	formatBilling(
+		price.type === "METERED" ? { ...price, type: "RECURRING" } : price,
+	);
+
+/** Usage type applies to recurring prices only, so a one-time price has none. */
+export const priceUsage = (price: PriceSummary): ReactElement | string => {
+	if (price.type === "METERED") return "Metered";
+	if (price.type === "RECURRING") return "Licensed";
+	return <span className="domain-cell__empty">—</span>;
+};
+
 const PRICE_COLUMNS: ReadonlyArray<DomainColumn<PriceListRow>> = [
-	{
-		id: "amount",
-		header: "Amount",
-		kind: "money",
-		priority: 1,
-		cell: (price) => (
-			<Link
-				to="/prices/$id"
-				params={{ id: price.id }}
-				state={{ from: "list" }}
-				className="domain-rows__link"
-			>
-				{formatPriceMoney(price)}
-			</Link>
-		),
-	},
+	idColumn((price) => price.id),
 	{
 		id: "product",
 		header: "Product",
 		kind: "text",
 		priority: 1,
-		title: (price) => price.productName ?? undefined,
-		cell: (price) =>
-			// The product was soft-deleted; its page is gone.
-			price.productName === null ? (
-				<span className="domain-cell--muted">Deleted product</span>
-			) : (
+		title: (price) =>
+			price.isDefault
+				? `${price.productName ?? "Deleted product"} · Default price`
+				: (price.productName ?? undefined),
+		cell: (price) => (
+			<span className="domain-cell__label">
 				<Link
-					to="/products/$id"
-					params={{ id: price.productId }}
-					className="domain-row-link"
+					to="/prices/$id"
+					params={{ id: price.id }}
+					state={{ from: "list" }}
+					className="domain-rows__link"
 				>
-					<span className="domain-cell__clip">{price.productName}</span>
+					{/* The product was soft-deleted while this price remains. */}
+					{price.productName === null ? (
+						<span className="domain-cell--muted">Deleted product</span>
+					) : (
+						<span className="domain-cell__clip">{price.productName}</span>
+					)}
 				</Link>
-			),
-	},
-	{
-		id: "billing",
-		header: "Billing",
-		kind: "text",
-		priority: 2,
-		cell: (price) => formatBilling(price),
-	},
-	{
-		id: "model",
-		header: "Model",
-		kind: "text",
-		priority: 3,
-		className: "domain-cell--muted",
-		cell: (price) => PRICING_MODEL_LABELS[price.model],
+				{price.isDefault ? (
+					<Badge variant="outline" className="price-default-badge">
+						Default
+					</Badge>
+				) : null}
+			</span>
+		),
 	},
 	{
 		id: "status",
@@ -234,12 +245,37 @@ const PRICE_COLUMNS: ReadonlyArray<DomainColumn<PriceListRow>> = [
 			return (
 				<StatusCell>
 					<StatusBadge tone={statusTone(status)}>{status}</StatusBadge>
-					{price.isDefault ? (
-						<StatusBadge tone="neutral">Default</StatusBadge>
-					) : null}
 				</StatusCell>
 			);
 		},
+	},
+	{
+		id: "billing",
+		header: "Billing",
+		kind: "text",
+		priority: 2,
+		cell: priceInterval,
+	},
+	{
+		id: "usage",
+		header: "Usage",
+		kind: "text",
+		priority: 3,
+		cell: priceUsage,
+	},
+	{
+		id: "model",
+		header: "Model",
+		kind: "text",
+		priority: 3,
+		cell: (price) => PRICING_MODEL_LABELS[price.model],
+	},
+	{
+		id: "amount",
+		header: "Amount",
+		kind: "money",
+		priority: 2,
+		cell: priceAmount,
 	},
 	{
 		id: "created",
@@ -247,15 +283,6 @@ const PRICE_COLUMNS: ReadonlyArray<DomainColumn<PriceListRow>> = [
 		kind: "datetime",
 		priority: 2,
 		cell: (price) => <TimeCell iso={price.createdAt} />,
-	},
-	{
-		id: "id",
-		header: "ID",
-		kind: "id",
-		priority: 3,
-		className: "domain-cell--muted",
-		title: (price) => price.id,
-		cell: (price) => <span translate="no">{shortId(price.id)}</span>,
 	},
 ];
 
@@ -267,6 +294,9 @@ export const PricesListPage = (): ReactElement => {
 
 	const query = useMemo(() => priceQueryFromSearch(search), [search]);
 	const list = usePriceList(client, query);
+	// The overview already caches the total, so the cursor-paged list never counts the table.
+	const overview = useDomainOverview(client);
+	const total = overview.data?.counters.prices;
 	// The picker reads the chosen product too; this shares its cached answer.
 	const chosenProduct = useProduct(
 		client,
@@ -334,6 +364,9 @@ export const PricesListPage = (): ReactElement => {
 			<div className="domain-list__head">
 				<div className="domain-list__heading">
 					<h1 className="domain-list__title">Prices</h1>
+					{total === undefined ? null : (
+						<Badge variant="secondary">{COUNT.format(total)}</Badge>
+					)}
 				</div>
 
 				<div className="domain-list__tools">
@@ -477,6 +510,8 @@ export const PricesListPage = (): ReactElement => {
 						pager={pager}
 						limit={search.limit}
 						noun="Prices"
+						// The overview total covers every unarchived price, not a filtered page.
+						total={filtered === null ? total : undefined}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}
