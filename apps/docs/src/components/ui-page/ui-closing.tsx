@@ -31,23 +31,29 @@ export async function UiClosing() {
 			aria-labelledby={`${UI_CLOSING.id}-title`}
 			className="scroll-mt-16 py-14 sm:py-20"
 		>
-			<div className="mx-auto flex max-w-3xl flex-col items-center gap-6 text-center">
-				<p className="text-sm font-medium text-brand-text">
-					{UI_CLOSING.label}
-				</p>
-				<h2
-					id={`${UI_CLOSING.id}-title`}
-					className="font-display text-4xl leading-[1.05] font-semibold tracking-[-0.03em] text-balance text-fd-foreground sm:text-5xl"
-				>
-					{UI_CLOSING.title}
-				</h2>
-				<FrameworkInstall setups={{ react, vue, svelte }} />
-				<a
-					href="/docs"
-					className="btn-ember inline-flex min-h-11 items-center px-5 text-sm font-medium text-fd-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-				>
-					Get started
-				</a>
+			<div className="mx-auto grid w-full max-w-7xl lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:grid-rows-[1fr_auto_auto_auto_auto_1fr] lg:gap-x-16">
+				<div className="flex flex-col gap-3 lg:col-start-1 lg:row-start-2">
+					<p className="text-sm font-medium text-brand-text">
+						{UI_CLOSING.label}
+					</p>
+					<h2
+						id={`${UI_CLOSING.id}-title`}
+						className="font-display text-4xl leading-[1.05] font-semibold tracking-[-0.03em] text-balance text-fd-foreground sm:text-5xl"
+					>
+						{UI_CLOSING.title}
+					</h2>
+				</div>
+				<FrameworkInstall
+					setups={{ react, vue, svelte }}
+					action={
+						<a
+							href="/docs"
+							className="btn-ember inline-flex min-h-11 items-center px-5 text-sm font-medium text-fd-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+						>
+							Get started
+						</a>
+					}
+				/>
 			</div>
 		</section>
 	);
