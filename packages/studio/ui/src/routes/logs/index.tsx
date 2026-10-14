@@ -195,7 +195,7 @@ export const LogsPage = (): ReactElement => {
 							<p className="domain-empty__body">
 								{filters === null
 									? search.live
-										? "Lines appear here as your app logs them."
+										? "Lines appear here as the app logs them."
 										: "The tail is paused. Watch live logs to stream lines."
 									: search.live
 										? `Filtered to ${filters}.`
