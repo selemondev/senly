@@ -119,6 +119,7 @@ export type CountableModel =
 	| "customers"
 	| "products"
 	| "prices"
+	| "discounts"
 	| "subscriptions"
 	| "invoices"
 	| "payment_intents"
@@ -1226,6 +1227,9 @@ export const readCounters = async (
 	const [
 		customers,
 		products,
+		allPrices,
+		archivedPrices,
+		discounts,
 		activeSubscriptions,
 		openInvoices,
 		paymentIntents24h,
@@ -1233,6 +1237,10 @@ export const readCounters = async (
 	] = await Promise.all([
 		ctx.adapter.count({ model: "customers", where: [notDeleted] }),
 		ctx.adapter.count({ model: "products", where: [notDeleted] }),
+		// `DomainWhere` cannot say "is null", so live prices are every price less the archived ones.
+		ctx.adapter.count({ model: "prices" }),
+		ctx.adapter.count({ model: "prices", where: [ARCHIVED_PRICE] }),
+		ctx.adapter.count({ model: "discounts", where: [notDeleted] }),
 		ctx.adapter.count({
 			model: "subscriptions",
 			where: [{ field: "status", value: STATUS.activeSubscription }],
@@ -1251,6 +1259,8 @@ export const readCounters = async (
 	return {
 		customers,
 		products,
+		prices: allPrices - archivedPrices,
+		discounts,
 		activeSubscriptions,
 		openInvoices,
 		paymentIntents24h,

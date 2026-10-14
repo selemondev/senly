@@ -2,6 +2,8 @@ import { createDatabaseLane } from "../lanes/database";
 import type { DatabaseLane } from "../lanes/database";
 import { createDomainLane, domainRoutes } from "../lanes/domain";
 import type { DomainRoute, DomainWriteCallables } from "../lanes/domain";
+import { createJobsLane, jobsRoutes, resolveJobsQueues } from "../lanes/jobs";
+import type { JobsRouteHandlers } from "../lanes/jobs";
 import { createReferenceLane } from "../lanes/reference";
 import type { ReferenceContext, ReferenceLane } from "../lanes/reference";
 import { createSystemLane } from "../lanes/system";
@@ -18,6 +20,8 @@ export type StudioInstance = {
 	$context?: Promise<ReferenceContext>;
 	/** Optional because the app's @senly/core may predate it; reads must still work without it. */
 	$api?: DomainWriteCallables;
+	/** The app's BullMQ queues by Senly key; absent on a @senly/core that predates it. */
+	$queues?: Promise<Record<string, unknown> | undefined>;
 };
 
 export type StudioLanes = {
@@ -25,6 +29,7 @@ export type StudioLanes = {
 	reference: ReferenceLane;
 	domain: DomainRoute[];
 	system: { routes: SystemRoute[] };
+	jobs: JobsRouteHandlers;
 };
 
 export const resolveApiVersion = (instance: StudioInstance): string => {
@@ -79,10 +84,14 @@ export const createStudioLanes = (input: {
 			missingContext("its runtime events cannot be streamed"),
 	});
 
+	// Plugin queues hang off the context, so a missing one only costs those; no queue at all answers `jobs_unavailable`.
+	const jobs = createJobsLane({ queuesPromise: resolveJobsQueues(instance) });
+
 	return {
 		database,
 		reference,
 		domain: domainRoutes(domainLane),
 		system,
+		jobs: jobsRoutes(jobs),
 	};
 };

@@ -9,14 +9,16 @@ import type {
 	TestClockListRow,
 	TestClockStatus,
 } from "../../../../src/lanes/domain/contract";
+import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
 	DomainEmpty,
 	DomainListTable,
 } from "../../components/domain-list-table";
-import { StatusBadge } from "../../components/status-badge";
+import { StatusBadge, StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
+import { DomainLaneError } from "../../lib/domain-client";
 import type { StatusTone } from "../../lib/domain-format";
 import { useTestClockList } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
@@ -44,6 +46,7 @@ export const TestClockStatusBadge = ({
 );
 
 const COLUMNS: ReadonlyArray<DomainColumn<TestClockListRow>> = [
+	idColumn((clock) => clock.id),
 	{
 		id: "name",
 		header: "Name",
@@ -62,18 +65,22 @@ const COLUMNS: ReadonlyArray<DomainColumn<TestClockListRow>> = [
 		),
 	},
 	{
-		id: "time",
-		header: "Clock time",
-		kind: "datetime",
-		priority: 1,
-		cell: (clock) => <TimeCell iso={clock.frozenTime} />,
-	},
-	{
 		id: "status",
 		header: "Status",
 		kind: "status",
 		priority: 1,
-		cell: (clock) => <TestClockStatusBadge status={clock.status} />,
+		cell: (clock) => (
+			<StatusCell>
+				<TestClockStatusBadge status={clock.status} />
+			</StatusCell>
+		),
+	},
+	{
+		id: "time",
+		header: "Clock time",
+		kind: "datetime",
+		priority: 2,
+		cell: (clock) => <TimeCell iso={clock.frozenTime} />,
 	},
 	{
 		id: "customers",
@@ -94,18 +101,30 @@ const COLUMNS: ReadonlyArray<DomainColumn<TestClockListRow>> = [
 // The API pages forward only and an app keeps few clocks, so one page of the maximum is the whole list in practice.
 const QUERY = { limit: DOMAIN_LIST_LIMIT_MAX };
 
+const OFF_REASON = "test clocks are off";
+
 export const TestClocksListPage = (): ReactElement => {
 	const client = useDomainClient();
 	const { handshake } = useConnection();
 	const [creating, setCreating] = useState(false);
 	const list = useTestClockList(client, QUERY);
 	const rows = list.data?.data ?? [];
+	// Turned off in the app, so no retry or create here can succeed.
+	const off =
+		list.error instanceof DomainLaneError &&
+		list.error.code === "test_clocks_disabled";
+	const createBlocked = handshake.readOnly
+		? READ_ONLY_REASON
+		: off
+			? OFF_REASON
+			: null;
 	const rowsRef = useListHotkeys({
 		resource: "test_clocks",
 		hasRows: list.error === null && rows.length > 0,
-		create: handshake.readOnly
-			? undefined
-			: { label: "Create test clock", run: () => setCreating(true) },
+		create:
+			createBlocked === null
+				? { label: "Create test clock", run: () => setCreating(true) }
+				: undefined,
 	});
 
 	return (
@@ -115,32 +134,34 @@ export const TestClocksListPage = (): ReactElement => {
 					<h1 className="domain-list__title">Test clocks</h1>
 				</div>
 
-				<div className="domain-list__tools">
-					<div className="domain-list__group">
-						<Button
-							variant="ghost"
-							size="icon"
-							className="domain-list__refresh"
-							aria-label="Refresh"
-							data-busy={list.isFetching}
-							onClick={() => {
-								void list.refetch();
-							}}
-						>
-							<RefreshCw size={14} aria-hidden="true" />
-						</Button>
+				{off ? null : (
+					<div className="domain-list__tools">
+						<div className="domain-list__group">
+							<Button
+								variant="ghost"
+								size="icon"
+								className="domain-list__refresh"
+								aria-label="Refresh"
+								data-busy={list.isFetching}
+								onClick={() => {
+									void list.refetch();
+								}}
+							>
+								<RefreshCw size={14} aria-hidden="true" />
+							</Button>
+						</div>
 					</div>
-				</div>
+				)}
 
 				<div className="domain-list__primary">
 					<Button
 						className="domain-list__new"
-						disabled={handshake.readOnly}
+						disabled={createBlocked !== null}
 						focusableWhenDisabled
 						aria-label={
-							handshake.readOnly
-								? disabledActionLabel("Create test clock", READ_ONLY_REASON)
-								: "Create test clock"
+							createBlocked === null
+								? "Create test clock"
+								: disabledActionLabel("Create test clock", createBlocked)
 						}
 						onClick={() => setCreating(true)}
 					>
@@ -150,7 +171,12 @@ export const TestClocksListPage = (): ReactElement => {
 				</div>
 			</div>
 
-			{list.error !== null ? (
+			{off ? (
+				<DomainEmpty
+					title="Test clocks are off"
+					body="The app turns test clocks on with the testClocks option."
+				/>
+			) : list.error !== null ? (
 				<DomainErrorPanel
 					error={list.error}
 					onRetry={() => {
@@ -170,13 +196,13 @@ export const TestClocksListPage = (): ReactElement => {
 						empty={
 							<DomainEmpty
 								title="No test clocks yet"
-								body="A test clock holds customers whose billing time moves only when you advance it. Create one, then create customers on it."
+								body="A test clock holds customers whose billing time moves only when the clock advances. Create a clock, then create customers on it."
 							/>
 						}
 					/>
 					{list.data?.hasMore === true ? (
 						<p className="domain-panel__empty">
-							{`Showing the first ${COUNT.format(rows.length)} test clocks. Delete clocks you no longer need to see the rest.`}
+							{`Showing the first ${COUNT.format(rows.length)} test clocks. Deleting unused clocks shows the rest.`}
 						</p>
 					) : null}
 				</>

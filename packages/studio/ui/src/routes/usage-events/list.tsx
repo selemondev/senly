@@ -13,6 +13,7 @@ import type { ChangeEvent, ReactElement } from "react";
 import type { UsageEventSummary } from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
 import { useCustomerLabel } from "../../components/customer-cell";
+import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
 	DomainEmpty,
@@ -23,7 +24,7 @@ import { ALL_METERS, EventNameFilter } from "../../components/meter-picker";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
-import { formatListDate, orDash, shortId } from "../../lib/domain-format";
+import { formatListDate, shortId } from "../../lib/domain-format";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useMeterList, useUsageEventList } from "../../lib/queries";
@@ -64,35 +65,37 @@ type MeteredBy = ReadonlyMap<string, string | null>;
 const usageColumns = (
 	meteredBy: MeteredBy,
 ): ReadonlyArray<DomainColumn<UsageEventSummary>> => [
+	idColumn((event) => event.id),
 	{
 		id: "customer",
 		header: "Customer",
 		kind: "text",
 		priority: 1,
-		title: (event) =>
-			[event.customerName, event.externalCustomerId]
-				.filter((part) => part !== null)
-				.join(" · "),
-		cell: (event) => (
-			<>
-				{event.customerId === null ? (
-					<span translate="no">{event.externalCustomerId}</span>
-				) : (
-					<Link
-						to="/customers/$id"
-						params={{ id: event.customerId }}
-						className="domain-rows__link"
-					>
-						{event.customerName ?? shortId(event.customerId)}
-					</Link>
-				)}
-				{event.customerId === null ? null : (
-					<span className="domain-note domain-cell--mono" translate="no">
-						{event.externalCustomerId}
-					</span>
-				)}
-			</>
-		),
+		className: "domain-rows__name",
+		title: (event) => event.customerName ?? event.externalCustomerId,
+		cell: (event) =>
+			event.customerId === null ? (
+				// No customer carries this external id: it is the only name the event has.
+				<span className="domain-row-link__id" translate="no">
+					{event.externalCustomerId}
+				</span>
+			) : (
+				<Link
+					to="/customers/$id"
+					params={{ id: event.customerId }}
+					className="domain-rows__link"
+				>
+					{event.customerName ?? shortId(event.customerId)}
+				</Link>
+			),
+	},
+	{
+		id: "externalCustomerId",
+		header: "External ID",
+		kind: "id",
+		priority: 3,
+		className: "domain-cell--muted",
+		cell: (event) => <span translate="no">{event.externalCustomerId}</span>,
 	},
 	{
 		id: "eventName",
@@ -100,6 +103,28 @@ const usageColumns = (
 		kind: "id",
 		priority: 2,
 		cell: (event) => <span translate="no">{event.eventName}</span>,
+	},
+	{
+		id: "properties",
+		header: "Properties",
+		kind: "text",
+		priority: 3,
+		title: (event) =>
+			splitMetered(event.properties, meteredBy.get(event.eventName) ?? null)
+				.rest || undefined,
+		cell: (event) => {
+			const { rest } = splitMetered(
+				event.properties,
+				meteredBy.get(event.eventName) ?? null,
+			);
+			return rest === "" ? (
+				<span className="domain-cell__empty">—</span>
+			) : (
+				<span className="domain-cell__clip" translate="no">
+					{rest}
+				</span>
+			);
+		},
 	},
 	{
 		id: "metered",
@@ -121,28 +146,11 @@ const usageColumns = (
 					? 1
 					: meteredValue(event.properties, property ?? null);
 			return value === null ? (
-				<span className="domain-cell--muted">—</span>
+				<span className="domain-cell__empty">—</span>
 			) : (
 				COUNT.format(value)
 			);
 		},
-	},
-	{
-		id: "properties",
-		header: "Properties",
-		kind: "text",
-		priority: 3,
-		title: (event) =>
-			splitMetered(event.properties, meteredBy.get(event.eventName) ?? null)
-				.rest || undefined,
-		cell: (event) => (
-			<span className="domain-cell__clip" translate="no">
-				{orDash(
-					splitMetered(event.properties, meteredBy.get(event.eventName) ?? null)
-						.rest,
-				)}
-			</span>
-		),
 	},
 	{
 		id: "timestamp",
@@ -151,39 +159,7 @@ const usageColumns = (
 		priority: 1,
 		cell: (event) => <TimeCell iso={event.timestamp} />,
 	},
-	{
-		id: "id",
-		header: "ID",
-		kind: "id",
-		priority: 3,
-		className: "domain-cell--muted",
-		title: (event) => event.id,
-		cell: (event) => <span translate="no">{shortId(event.id)}</span>,
-	},
 ];
-
-/** A usage event has no page of its own, so this link is the row's one `domain-rows__link`. */
-export const UsageEventCustomer = ({
-	event,
-}: {
-	event: UsageEventSummary;
-}): ReactElement =>
-	event.customerId === null ? (
-		<span className="domain-cell--muted">—</span>
-	) : (
-		<Link
-			to="/customers/$id"
-			params={{ id: event.customerId }}
-			className="domain-rows__link"
-			title={event.customerName ?? event.customerId}
-		>
-			{event.customerName === null ? (
-				<span translate="no">{shortId(event.customerId)}</span>
-			) : (
-				<span className="domain-cell__clip">{event.customerName}</span>
-			)}
-		</Link>
-	);
 
 const draftOf = (bounds: DateBounds): DateDraft => ({
 	from: bounds.from ?? "",

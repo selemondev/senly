@@ -24,6 +24,7 @@ import type {
 } from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
 import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
+import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
 	DomainEmpty,
@@ -49,7 +50,7 @@ import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
 import { INVOICE_STATUSES, InvoiceStatusBadge } from "./detail";
-import { dueOrPaid, showsAmountDue } from "./format";
+import { showsAmountDue } from "./format";
 import { invoiceQueryFromSearch, NUMBER_TERM_MAX } from "./search";
 import type { InvoicesSearch } from "./search";
 import { InvoiceCreateSheet } from "./write";
@@ -66,11 +67,14 @@ const STATUS_ITEMS: Record<"all" | InvoiceStatus, string> = {
 };
 
 const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<InvoiceSummary>> = [
+	idColumn((invoice) => invoice.id),
 	{
 		id: "number",
 		header: "Number",
-		kind: "id",
+		kind: "text",
 		priority: 1,
+		className: "domain-rows__name",
+		title: (invoice) => invoice.number,
 		cell: (invoice) => (
 			<Link
 				to="/invoices/$id"
@@ -84,15 +88,6 @@ const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<InvoiceSummary>> = [
 		),
 	},
 	{
-		id: "customer",
-		header: "Customer",
-		kind: "text",
-		priority: 1,
-		cell: (invoice) => (
-			<CustomerCell id={invoice.customerId} name={invoice.customerName} />
-		),
-	},
-	{
 		id: "status",
 		header: "Status",
 		kind: "status",
@@ -102,10 +97,43 @@ const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<InvoiceSummary>> = [
 		),
 	},
 	{
+		id: "customer",
+		header: "Customer",
+		kind: "text",
+		priority: 2,
+		cell: (invoice) => (
+			<CustomerCell id={invoice.customerId} name={invoice.customerName} />
+		),
+	},
+	{
+		id: "due",
+		header: "Due",
+		kind: "date",
+		priority: 2,
+		cell: (invoice) =>
+			invoice.dueDate === null ? (
+				<span className="domain-cell__empty">—</span>
+			) : (
+				<TimeCell iso={invoice.dueDate} format="date" />
+			),
+	},
+	{
+		id: "paid",
+		header: "Paid",
+		kind: "date",
+		priority: 3,
+		cell: (invoice) =>
+			invoice.paidAt === null ? (
+				<span className="domain-cell__empty">—</span>
+			) : (
+				<TimeCell iso={invoice.paidAt} format="date" />
+			),
+	},
+	{
 		id: "total",
 		header: "Amount",
 		kind: "money",
-		priority: 1,
+		priority: 2,
 		cell: (invoice) => formatMoney(invoice.total, invoice.currency),
 	},
 	{
@@ -117,28 +145,14 @@ const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<InvoiceSummary>> = [
 			showsAmountDue(invoice.status) ? (
 				formatMoney(invoice.amountDue, invoice.currency)
 			) : (
-				<span className="domain-cell--muted">—</span>
+				<span className="domain-cell__empty">—</span>
 			),
-	},
-	{
-		id: "duePaid",
-		header: "Due / Paid",
-		kind: "date",
-		priority: 2,
-		cell: (invoice) => {
-			const when = dueOrPaid(invoice);
-			return when === null ? (
-				<span className="domain-cell--muted">—</span>
-			) : (
-				<TimeCell iso={when.at} format="date" prefix={when.prefix} />
-			);
-		},
 	},
 	{
 		id: "created",
 		header: "Created",
 		kind: "datetime",
-		priority: 2,
+		priority: 3,
 		cell: (invoice) => <TimeCell iso={invoice.createdAt} />,
 	},
 ];
@@ -207,6 +221,40 @@ export const InvoicesListPage = (): ReactElement => {
 				</div>
 
 				<div className="domain-list__tools">
+					<InputGroup className="domain-search">
+						<InputGroupInput
+							ref={searchInput}
+							value={box.term}
+							placeholder="Exact number, e.g. INV-1001"
+							aria-label="Search invoices by exact number, e.g. INV-1001"
+							autoComplete="off"
+							spellCheck={false}
+							translate="no"
+							maxLength={NUMBER_TERM_MAX}
+							onChange={(event) => box.change(event.target.value)}
+							onKeyDown={(event) => {
+								if (event.key === "Enter") box.submit();
+							}}
+						/>
+						<InputGroupAddon>
+							<Search aria-hidden="true" />
+						</InputGroupAddon>
+						{box.term === "" ? null : (
+							<InputGroupAddon align="inline-end">
+								<InputGroupButton
+									size="icon-xs"
+									aria-label="Clear search"
+									onClick={() => {
+										box.clear();
+										// The button leaves with the term, so focus returns to the box.
+										searchInput.current?.focus();
+									}}
+								>
+									<X aria-hidden="true" />
+								</InputGroupButton>
+							</InputGroupAddon>
+						)}
+					</InputGroup>
 					<Select
 						items={STATUS_ITEMS}
 						value={search.status ?? "all"}
@@ -257,40 +305,6 @@ export const InvoicesListPage = (): ReactElement => {
 							</Button>
 						)}
 					</div>
-					<InputGroup className="domain-search">
-						<InputGroupInput
-							ref={searchInput}
-							value={box.term}
-							placeholder="Exact number, e.g. INV-1001"
-							aria-label="Search invoices by exact number, e.g. INV-1001"
-							autoComplete="off"
-							spellCheck={false}
-							translate="no"
-							maxLength={NUMBER_TERM_MAX}
-							onChange={(event) => box.change(event.target.value)}
-							onKeyDown={(event) => {
-								if (event.key === "Enter") box.submit();
-							}}
-						/>
-						<InputGroupAddon>
-							<Search aria-hidden="true" />
-						</InputGroupAddon>
-						{box.term === "" ? null : (
-							<InputGroupAddon align="inline-end">
-								<InputGroupButton
-									size="icon-xs"
-									aria-label="Clear search"
-									onClick={() => {
-										box.clear();
-										// The button leaves with the term, so focus returns to the box.
-										searchInput.current?.focus();
-									}}
-								>
-									<X aria-hidden="true" />
-								</InputGroupButton>
-							</InputGroupAddon>
-						)}
-					</InputGroup>
 					<Button
 						variant="ghost"
 						size="icon"
@@ -307,6 +321,7 @@ export const InvoicesListPage = (): ReactElement => {
 
 				<div className="domain-list__primary">
 					<Button
+						className="domain-list__new"
 						disabled={handshake.readOnly}
 						focusableWhenDisabled
 						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
@@ -350,7 +365,7 @@ export const InvoicesListPage = (): ReactElement => {
 							filtered === null ? (
 								<DomainEmpty
 									title="No invoices yet"
-									body="Invoices appear here as soon as your app, a subscription or Studio creates them."
+									body="Invoices appear here as soon as the API, a subscription or Studio creates one."
 								/>
 							) : (
 								<DomainEmpty

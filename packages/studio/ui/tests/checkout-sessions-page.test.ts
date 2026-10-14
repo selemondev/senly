@@ -166,7 +166,7 @@ describe("expiresText", () => {
 				{ status: "OPEN", pastExpiry: false, expiresAt: inDays(3) },
 				now,
 			),
-		).toBe("in 3 days");
+		).toBe("In 3 days");
 		expect(
 			expiresText(
 				{ status: "OPEN", pastExpiry: true, expiresAt: inDays(-2) },

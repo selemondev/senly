@@ -12,6 +12,7 @@ import { useMemo, useState } from "react";
 import type { ReactElement } from "react";
 
 import type { MeterSummary } from "../../../../src/lanes/domain/contract";
+import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
 	DomainEmpty,
@@ -19,6 +20,7 @@ import {
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
 import { EventNameFilter } from "../../components/meter-picker";
+import { StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
@@ -55,12 +57,14 @@ export const meterAggregation = (
 			};
 
 const METER_COLUMNS: ReadonlyArray<DomainColumn<MeterSummary>> = [
+	idColumn((meter) => meter.id),
 	{
 		id: "name",
 		header: "Name",
 		kind: "text",
 		priority: 1,
 		className: "domain-rows__name",
+		title: (meter) => meter.name,
 		cell: (meter) => (
 			<Link
 				to="/meters/$id"
@@ -73,37 +77,50 @@ const METER_COLUMNS: ReadonlyArray<DomainColumn<MeterSummary>> = [
 		),
 	},
 	{
+		id: "status",
+		header: "Status",
+		kind: "status",
+		priority: 1,
+		cell: (meter) => (
+			<StatusCell>
+				<MeterStatusBadge active={meter.active} />
+			</StatusCell>
+		),
+	},
+	{
 		id: "eventName",
 		header: "Event name",
 		kind: "id",
-		priority: 1,
+		priority: 2,
 		cell: (meter) => <span translate="no">{meter.eventName}</span>,
 	},
 	{
 		id: "aggregation",
 		header: "Aggregation",
 		kind: "text",
-		priority: 2,
+		// P3 so ID, Name, Status, Event name and Created fit a 1024 window.
+		priority: 3,
+		title: (meter) => {
+			const { label, property } = meterAggregation(meter);
+			return property === null ? label : `${label} ${property}`;
+		},
 		cell: (meter) => {
 			const { label, property } = meterAggregation(meter);
-			return property === null ? (
-				label
-			) : (
-				<>
-					{label}{" "}
-					<span className="domain-row-link__id" translate="no">
-						{property}
-					</span>
-				</>
+			return (
+				<span className="domain-cell__clip domain-cell__clip--medium">
+					{property === null ? (
+						label
+					) : (
+						<>
+							{label}{" "}
+							<span className="domain-row-link__id" translate="no">
+								{property}
+							</span>
+						</>
+					)}
+				</span>
 			);
 		},
-	},
-	{
-		id: "status",
-		header: "Status",
-		kind: "status",
-		priority: 1,
-		cell: (meter) => <MeterStatusBadge active={meter.active} />,
 	},
 	{
 		id: "slug",

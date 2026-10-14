@@ -12,7 +12,8 @@ export type RpcLane =
 	| "domain"
 	| "database"
 	| "reference"
-	| "system";
+	| "system"
+	| "jobs";
 
 export type RpcJournalEntry = {
 	at: string;

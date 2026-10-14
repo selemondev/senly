@@ -13,14 +13,15 @@ import { JsonCode } from "./json-code";
 
 export type JsonSection = { label: string; value: unknown };
 
+/** A lone block's label is the card title, so its actions share the title row. */
 const JsonBlock = ({
 	label,
 	text,
-	showLabel,
+	asCardTitle,
 }: {
 	label: string;
 	text: string;
-	showLabel: boolean;
+	asCardTitle: boolean;
 }): ReactElement => {
 	const [expanded, setExpanded] = useState(false);
 	const [copied, copy] = useCopy();
@@ -28,11 +29,20 @@ const JsonBlock = ({
 	const collapsible = lines > JSON_COLLAPSED_LINES;
 	const noun = label.toLowerCase();
 	return (
-		<section className="domain-json-section" aria-label={label}>
+		<section
+			className={
+				asCardTitle
+					? "domain-json-section domain-json-section--card"
+					: "domain-json-section"
+			}
+			aria-label={label}
+		>
 			<div className="domain-json-section__head">
-				{showLabel ? (
+				{asCardTitle ? (
+					<h2 className="domain-card__title">{label}</h2>
+				) : (
 					<h3 className="domain-json-section__title">{label}</h3>
-				) : null}
+				)}
 				<div className="domain-json-section__actions">
 					{collapsible ? (
 						<Button
@@ -79,16 +89,22 @@ export const JsonCard = ({
 	});
 	const [only] = shown;
 	if (only === undefined) return null;
-	const single = shown.length === 1;
+	if (shown.length === 1) {
+		return (
+			<Card className="domain-card">
+				<JsonBlock label={only.label} text={only.text} asCardTitle />
+			</Card>
+		);
+	}
 	return (
 		<Card className="domain-card">
-			<h2 className="domain-card__title">{single ? only.label : title}</h2>
+			<h2 className="domain-card__title">{title}</h2>
 			{shown.map((section) => (
 				<JsonBlock
 					key={section.label}
 					label={section.label}
 					text={section.text}
-					showLabel={!single}
+					asCardTitle={false}
 				/>
 			))}
 		</Card>
