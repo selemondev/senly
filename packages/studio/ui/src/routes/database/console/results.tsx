@@ -169,18 +169,12 @@ const ResultsBar = ({
 				disabled={!exportable}
 			/>
 
-			<span
-				className="db-toolbar__took"
-				title="Time this statement spent in the lane"
-			>
+			<span className="db-toolbar__took" title="Time this statement took">
 				{Math.round(statement.tookMs)}ms
 			</span>
 			{/* A single statement's total would just repeat its own time. */}
 			{statementCount > 1 ? (
-				<span
-					className="db-toolbar__took"
-					title="Time the whole run spent in the lane"
-				>
+				<span className="db-toolbar__took" title="Time the whole run took">
 					{Math.round(totalMs)}ms total
 				</span>
 			) : null}

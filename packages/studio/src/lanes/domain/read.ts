@@ -17,9 +17,11 @@ import {
 	invoiceIdSchema,
 	meterIdSchema,
 	subscriptionIdSchema,
+	subscriptionStatusSchema,
 	OVERVIEW_WINDOW_MS,
 	packageDimensionsSchema,
 	paymentIntentIdSchema,
+	paymentMethodIdSchema,
 	priceIdSchema,
 	productIdSchema,
 	receiptIdSchema,
@@ -78,6 +80,11 @@ import type {
 	PaymentIntentList,
 	PaymentIntentListQuery,
 	PaymentIntentSummary,
+	PaymentMethodDetail,
+	PaymentMethodList,
+	PaymentMethodListQuery,
+	PaymentMethodState,
+	PaymentMethodSummary,
 	PriceDetail,
 	PriceFull,
 	PriceList,
@@ -560,6 +567,38 @@ export type PaymentReceiptRow = {
 /** The two `invoices` columns a receipt page reads. */
 type InvoiceNumberRow = { id: string; number: string };
 
+/** A `payment_methods` row; the SDK finders skip soft-deleted methods, which the `deleted` filter lists. */
+export type PaymentMethodRow = {
+	id: string;
+	customer_id: string | null;
+	payment_provider: string;
+	phone_number: string;
+	is_default: boolean;
+	last_used_at: Date | null;
+	metadata: unknown;
+	deleted: boolean;
+	deleted_at: Date | null;
+	created_at: Date;
+	updated_at: Date | null;
+};
+
+/** The `invoices` columns a payment method page lists. */
+type InvoiceChargeRow = {
+	id: string;
+	number: string;
+	status: string;
+	amount_due: number;
+	currency: string;
+	due_date: Date | null;
+};
+
+/** The `subscriptions` columns a payment method page lists. */
+type SubscriptionChargeRow = {
+	id: string;
+	status: string;
+	current_period_end: Date;
+};
+
 type ProductRow = {
 	id: string;
 	name: string;
@@ -633,6 +672,12 @@ export type DomainContext = {
 			sortBy?: { field: string; direction: "asc" | "desc" };
 		}): Promise<Array<Partial<PaymentReceiptRow>>>;
 		findMany(data: {
+			model: "payment_methods";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<Array<Partial<PaymentMethodRow>>>;
+		findMany(data: {
 			model: "products";
 			where?: DomainWhere[];
 			limit?: number;
@@ -672,6 +717,7 @@ export type DomainContext = {
 			model: "invoices" | "payment_intents" | "checkout_sessions" | "refunds";
 			where?: DomainWhere[];
 			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
 		}): Promise<Array<Partial<{ id: string }>>>;
 		findMany(data: {
 			model: "events";
@@ -1513,42 +1559,52 @@ export const readCustomerDetail = async (
 	}
 
 	const where = { customer_id: customer.id };
-	const [subscriptions, paymentIntents, invoices, transactions, events] =
-		await Promise.all([
-			ctx.internalAdapter.listSubscriptions(
-				CUSTOMER_DETAIL_RELATED_LIMIT,
-				undefined,
-				undefined,
-				where,
-			),
-			ctx.internalAdapter.listPaymentIntents(
-				CUSTOMER_DETAIL_RELATED_LIMIT,
-				undefined,
-				undefined,
-				where,
-			),
-			ctx.internalAdapter.listInvoices(
-				CUSTOMER_DETAIL_RELATED_LIMIT,
-				undefined,
-				undefined,
-				where,
-			),
-			ctx.internalAdapter.listTransactions(
-				CUSTOMER_DETAIL_RELATED_LIMIT,
-				undefined,
-				undefined,
-				where,
-			),
-			ctx.internalAdapter.listEvents(
-				CUSTOMER_DETAIL_RELATED_LIMIT,
-				undefined,
-				undefined,
-				{
-					object_type: "customer",
-					object_id: customer.id,
-				},
-			),
-		]);
+	const [
+		subscriptions,
+		paymentIntents,
+		invoices,
+		transactions,
+		events,
+		paymentMethods,
+	] = await Promise.all([
+		ctx.internalAdapter.listSubscriptions(
+			CUSTOMER_DETAIL_RELATED_LIMIT,
+			undefined,
+			undefined,
+			where,
+		),
+		ctx.internalAdapter.listPaymentIntents(
+			CUSTOMER_DETAIL_RELATED_LIMIT,
+			undefined,
+			undefined,
+			where,
+		),
+		ctx.internalAdapter.listInvoices(
+			CUSTOMER_DETAIL_RELATED_LIMIT,
+			undefined,
+			undefined,
+			where,
+		),
+		ctx.internalAdapter.listTransactions(
+			CUSTOMER_DETAIL_RELATED_LIMIT,
+			undefined,
+			undefined,
+			where,
+		),
+		ctx.internalAdapter.listEvents(
+			CUSTOMER_DETAIL_RELATED_LIMIT,
+			undefined,
+			undefined,
+			{
+				object_type: "customer",
+				object_id: customer.id,
+			},
+		),
+		readCustomerPaymentMethods(
+			ctx,
+			customer.id.slice(CUSTOMER_ID_PREFIX.length),
+		),
+	]);
 	const testClock =
 		customer.test_clock_id === null || customer.test_clock_id === undefined
 			? null
@@ -1564,6 +1620,7 @@ export const readCustomerDetail = async (
 		invoices: invoices.data.map(toInvoice),
 		transactions: transactions.data.map(toCustomerTransaction),
 		events: events.data.map(toEventSummary),
+		paymentMethods,
 		testClock,
 	};
 };
@@ -1995,6 +2052,304 @@ export const readReceiptDetail = async (
 		},
 		rawPayload: row.raw_payload,
 	};
+};
+
+const PAYMENT_METHOD_ID_PREFIX = "pm_";
+
+/** Mirrors {@link paymentMethodStateOf}; `attached` includes the default method, and only `deleted` lists deleted rows. */
+const PAYMENT_METHOD_STATE_WHERE: Record<PaymentMethodState, DomainWhere[]> = {
+	default: [
+		{ field: "deleted", value: false },
+		{ field: "is_default", value: true },
+	],
+	attached: [
+		{ field: "deleted", value: false },
+		{ field: "customer_id", value: null, operator: "ne" },
+	],
+	detached: [
+		{ field: "deleted", value: false },
+		{ field: "customer_id", value: null },
+	],
+	deleted: [{ field: "deleted", value: true }],
+};
+
+const LIVE_PAYMENT_METHODS: DomainWhere[] = [
+	{ field: "deleted", value: false },
+];
+
+const paymentMethodStateOf = (
+	row: Pick<PaymentMethodRow, "deleted" | "customer_id" | "is_default">,
+): PaymentMethodState => {
+	if (row.deleted) return "deleted";
+	if (row.customer_id === null) return "detached";
+	return row.is_default ? "default" : "attached";
+};
+
+/**
+ * The local part of a Kenyan number, so `0712…`, `712…`, `254712…` and `+254712…` search alike.
+ * A term without digits is matched as typed, case-folded.
+ */
+const phoneSearchKey = (term: string): string => {
+	const digits = term.replace(/\D/g, "");
+	if (digits === "") return term.trim().toLowerCase();
+	const local = digits.startsWith("254")
+		? digits.slice("254".length)
+		: digits.startsWith("0")
+			? digits.slice(1)
+			: digits;
+	return local === "" ? digits : local;
+};
+
+const isoFromDate = (date: Date | null): string | null =>
+	date === null ? null : isoFromUnix(unixFromDate(date));
+
+const toPaymentMethodSummary = (
+	row: PaymentMethodRow,
+	customerName: string | null,
+): PaymentMethodSummary => ({
+	id: `${PAYMENT_METHOD_ID_PREFIX}${row.id}`,
+	state: paymentMethodStateOf(row),
+	provider: row.payment_provider,
+	phoneNumber: row.phone_number,
+	customerId:
+		row.customer_id === null ? null : `${CUSTOMER_ID_PREFIX}${row.customer_id}`,
+	customerName,
+	lastUsedAt: isoFromDate(row.last_used_at),
+	createdAt: isoFromUnix(unixFromDate(row.created_at)),
+});
+
+/** One customer read per page names every attached method's customer. */
+const toPaymentMethodSummaries = async (
+	ctx: DomainContext,
+	rows: PaymentMethodRow[],
+): Promise<PaymentMethodSummary[]> => {
+	const names = await readCustomerNames(
+		ctx,
+		rows.flatMap((row) =>
+			row.customer_id === null
+				? []
+				: [`${CUSTOMER_ID_PREFIX}${row.customer_id}`],
+		),
+	);
+	return rows.map((row) =>
+		toPaymentMethodSummary(
+			row,
+			row.customer_id === null
+				? null
+				: (names.get(`${CUSTOMER_ID_PREFIX}${row.customer_id}`) ?? null),
+		),
+	);
+};
+
+/** The SDK list cannot search or list deleted methods, so the lane pages rows newest first by their uuidv7 id. */
+export const readPaymentMethods = async (
+	ctx: DomainContext,
+	query: PaymentMethodListQuery,
+): Promise<PaymentMethodList> => {
+	const { direction, bound: start } = cursorWindow(
+		query,
+		PAYMENT_METHOD_ID_PREFIX,
+	);
+	const filters = [
+		...(query.state === undefined
+			? LIVE_PAYMENT_METHODS
+			: PAYMENT_METHOD_STATE_WHERE[query.state]),
+	];
+	if (query.customer !== undefined) {
+		filters.push({
+			field: "customer_id",
+			value: query.customer.slice(CUSTOMER_ID_PREFIX.length),
+		});
+	}
+	const key =
+		query.search === undefined ? undefined : phoneSearchKey(query.search);
+	// SQL narrows (see {@link caseFoldedPattern}); {@link includesTerm} decides.
+	if (key !== undefined) {
+		filters.push({
+			field: "phone_number",
+			value: caseFoldedPattern(key),
+			operator: "contains",
+		});
+	}
+	const batch = key === undefined ? query.limit + 1 : SEARCH_SCAN_BATCH;
+
+	let bound = start;
+	const kept: PaymentMethodRow[] = [];
+	for (;;) {
+		const page = await ctx.adapter.findMany({
+			model: "payment_methods",
+			where:
+				bound === null ? filters : [...filters, pastBound(direction, bound)],
+			limit: batch,
+			sortBy: { field: "id", direction },
+		});
+		// SAFETY: `payment_methods` columns per the Senly schema (see {@link PaymentMethodRow}).
+		const rows = page as PaymentMethodRow[];
+
+		for (const row of rows) {
+			if (key === undefined || includesTerm(row.phone_number, key)) {
+				kept.push(row);
+			}
+		}
+
+		if (key === undefined || kept.length > query.limit) break;
+		if (rows.length < batch) break;
+		bound = rows[rows.length - 1]?.id ?? null;
+	}
+
+	const cut = cursorPage(kept, query.limit, direction);
+	return {
+		data: await toPaymentMethodSummaries(ctx, cut.rows),
+		hasMore: cut.hasMore,
+	};
+};
+
+/** Every status but the two that end a subscription for good. */
+const LIVE_SUBSCRIPTION_STATUSES = subscriptionStatusSchema.options.filter(
+	(status) => status !== "CANCELED" && status !== "INCOMPLETE_EXPIRED",
+);
+
+const UNSETTLED_INVOICE_STATUSES: InvoiceStatus[] = ["DRAFT", "OPEN"];
+
+const readSubscriptionsCharging = async (
+	ctx: DomainContext,
+	physicalId: string,
+): Promise<PaymentMethodDetail["subscriptions"]> => {
+	const found = await ctx.adapter.findMany({
+		model: "subscriptions",
+		where: [
+			{ field: "payment_method_id", value: physicalId },
+			{ field: "status", value: LIVE_SUBSCRIPTION_STATUSES, operator: "in" },
+		],
+		limit: DETAIL_RELATED_LIMIT,
+		sortBy: { field: "created_at", direction: "desc" },
+	});
+	// SAFETY: `subscriptions` columns per the Senly schema (see {@link SubscriptionChargeRow}).
+	const rows = found as SubscriptionChargeRow[];
+	const planNames = await readPlanNames(
+		ctx,
+		rows.map((row) => row.id),
+	);
+	return rows.map((row) => ({
+		id: `${SUBSCRIPTION_ID_PREFIX}${row.id}`,
+		status: row.status,
+		productName: planNames.get(row.id) ?? null,
+		currentPeriodEnd: isoFromDate(row.current_period_end),
+	}));
+};
+
+const readInvoicesCharging = async (
+	ctx: DomainContext,
+	physicalId: string,
+): Promise<PaymentMethodDetail["invoices"]> => {
+	const found = await ctx.adapter.findMany({
+		model: "invoices",
+		where: [
+			{ field: "payment_method_id", value: physicalId },
+			{ field: "status", value: UNSETTLED_INVOICE_STATUSES, operator: "in" },
+		],
+		limit: DETAIL_RELATED_LIMIT,
+		sortBy: { field: "created_at", direction: "desc" },
+	});
+	// SAFETY: `invoices` columns per the Senly schema (see {@link InvoiceChargeRow}).
+	return (found as InvoiceChargeRow[]).map((row) => ({
+		id: `${INVOICE_ID_PREFIX}${row.id}`,
+		number: row.number,
+		status: row.status,
+		amountDue: row.amount_due,
+		currency: row.currency,
+		dueDate: isoFromDate(row.due_date),
+	}));
+};
+
+/** Reads the row directly, so a deleted method still opens. */
+export const readPaymentMethodDetail = async (
+	ctx: DomainContext,
+	paymentMethodId: string,
+): Promise<PaymentMethodDetail> => {
+	if (!paymentMethodIdSchema.safeParse(paymentMethodId).success) {
+		throw new StudioDomainError(
+			"unknown_payment_method",
+			`"${paymentMethodId}" is not a payment method id.`,
+		);
+	}
+
+	const physicalId = paymentMethodId.slice(PAYMENT_METHOD_ID_PREFIX.length);
+	const [found] = await ctx.adapter.findMany({
+		model: "payment_methods",
+		where: [{ field: "id", value: physicalId }],
+		limit: 1,
+	});
+	if (found === undefined) {
+		throw new StudioDomainError(
+			"unknown_payment_method",
+			`no payment method "${paymentMethodId}" on this instance.`,
+		);
+	}
+	// SAFETY: `payment_methods` columns per the Senly schema (see {@link PaymentMethodRow}).
+	const row = found as PaymentMethodRow;
+
+	const [customerName, subscriptions, invoices, events] = await Promise.all([
+		row.customer_id === null
+			? null
+			: readCustomerName(ctx, `${CUSTOMER_ID_PREFIX}${row.customer_id}`),
+		readSubscriptionsCharging(ctx, row.id),
+		readInvoicesCharging(ctx, row.id),
+		ctx.internalAdapter.listEvents(DETAIL_RELATED_LIMIT, undefined, undefined, {
+			object_type: "payment_method",
+			object_id: row.id,
+		}),
+	]);
+
+	return {
+		paymentMethod: {
+			...toPaymentMethodSummary(row, customerName),
+			metadata: row.metadata ?? null,
+			deletedAt: isoFromDate(row.deleted_at),
+			updatedAt: isoFromDate(row.updated_at),
+		},
+		subscriptions,
+		invoices,
+		events: events.data.map(toEventSummary),
+	};
+};
+
+/** The default first, then the newest; two reads so the default survives the cap. */
+const readCustomerPaymentMethods = async (
+	ctx: DomainContext,
+	customerUuid: string,
+): Promise<CustomerDetail["paymentMethods"]> => {
+	const owned: DomainWhere[] = [
+		{ field: "customer_id", value: customerUuid },
+		...LIVE_PAYMENT_METHODS,
+	];
+	const [defaults, newest] = await Promise.all([
+		ctx.adapter.findMany({
+			model: "payment_methods",
+			where: [...owned, { field: "is_default", value: true }],
+			limit: 1,
+		}),
+		ctx.adapter.findMany({
+			model: "payment_methods",
+			where: owned,
+			limit: CUSTOMER_DETAIL_RELATED_LIMIT,
+			sortBy: { field: "id", direction: "desc" },
+		}),
+	]);
+	// SAFETY: `payment_methods` columns per the Senly schema (see {@link PaymentMethodRow}).
+	const [first] = defaults as PaymentMethodRow[];
+	const rows = [
+		...(first === undefined ? [] : [first]),
+		...(newest as PaymentMethodRow[]).filter((row) => row.id !== first?.id),
+	].slice(0, CUSTOMER_DETAIL_RELATED_LIMIT);
+	return rows.map((row) => ({
+		id: `${PAYMENT_METHOD_ID_PREFIX}${row.id}`,
+		phoneNumber: row.phone_number,
+		provider: row.payment_provider,
+		isDefault: row.is_default,
+		lastUsedAt: isoFromDate(row.last_used_at),
+		createdAt: isoFromUnix(unixFromDate(row.created_at)),
+	}));
 };
 
 export const readEvents = async (
@@ -2814,6 +3169,77 @@ const UNCAPPED = Number.MAX_SAFE_INTEGER;
 
 type CustomerSnapshot = Pick<CustomerListRow, "subscription" | "totalPaid">;
 
+/** Each subscription's plan name, keyed by bare subscription uuid, in three batched reads. */
+const readPlanNames = async (
+	ctx: DomainContext,
+	subscriptionIds: string[],
+): Promise<Map<string, string>> => {
+	if (subscriptionIds.length === 0) return new Map();
+	const items = await ctx.adapter.findMany({
+		model: "subscription_items",
+		where: [
+			{
+				field: "subscription_id",
+				value: subscriptionIds,
+				operator: "in",
+			},
+		],
+		limit: UNCAPPED,
+	});
+	// The plan a row shows is the first item's, as `itemsInOrder` decides it.
+	const firstItem = new Map<string, SubscriptionItemRow>();
+	for (const item of items) {
+		if (
+			item.id === undefined ||
+			item.subscription_id === undefined ||
+			item.price_id === undefined ||
+			item.created_at === undefined
+		) {
+			continue;
+		}
+		const current = firstItem.get(item.subscription_id);
+		const candidate = item as SubscriptionItemRow;
+		if (
+			current === undefined ||
+			candidate.created_at.getTime() < current.created_at.getTime() ||
+			(candidate.created_at.getTime() === current.created_at.getTime() &&
+				candidate.id.localeCompare(current.id) < 0)
+		) {
+			firstItem.set(item.subscription_id, candidate);
+		}
+	}
+	const priceIds = [
+		...new Set([...firstItem.values()].map((item) => item.price_id)),
+	];
+	const prices =
+		priceIds.length === 0
+			? []
+			: await ctx.adapter.findMany({
+					model: "prices",
+					where: [{ field: "id", value: priceIds, operator: "in" }],
+					limit: priceIds.length,
+				});
+	const productOfPrice = new Map(
+		prices.flatMap((price) =>
+			price.id === undefined || price.product_id === undefined
+				? []
+				: [[price.id, `${PRODUCT_ID_PREFIX}${price.product_id}`] as const],
+		),
+	);
+	const productNames = await readProductNames(ctx, [
+		...productOfPrice.values(),
+	]);
+
+	const names = new Map<string, string>();
+	for (const [subscriptionId, item] of firstItem) {
+		const productId = productOfPrice.get(item.price_id);
+		const name =
+			productId === undefined ? undefined : productNames.get(productId);
+		if (name !== undefined) names.set(subscriptionId, name);
+	}
+	return names;
+};
+
 /** Batched over the page so Total paid costs one grouped sum, not a read per payment. */
 const readCustomerSnapshots = async (
 	ctx: DomainContext,
@@ -2872,76 +3298,18 @@ const readCustomerSnapshots = async (
 		if (row.created_at === undefined || newest.has(row.customer_id)) continue;
 		newest.set(row.customer_id, row as SubscriptionSnapshotRow);
 	}
-	const subscriptionIds = [...newest.values()].map((row) => row.id);
-	const items =
-		subscriptionIds.length === 0
-			? []
-			: await ctx.adapter.findMany({
-					model: "subscription_items",
-					where: [
-						{
-							field: "subscription_id",
-							value: subscriptionIds,
-							operator: "in",
-						},
-					],
-					limit: UNCAPPED,
-				});
-	// The plan a row shows is the first item's, as `itemsInOrder` decides it.
-	const firstItem = new Map<string, SubscriptionItemRow>();
-	for (const item of items) {
-		if (
-			item.id === undefined ||
-			item.subscription_id === undefined ||
-			item.price_id === undefined ||
-			item.created_at === undefined
-		) {
-			continue;
-		}
-		const current = firstItem.get(item.subscription_id);
-		const candidate = item as SubscriptionItemRow;
-		if (
-			current === undefined ||
-			candidate.created_at.getTime() < current.created_at.getTime() ||
-			(candidate.created_at.getTime() === current.created_at.getTime() &&
-				candidate.id.localeCompare(current.id) < 0)
-		) {
-			firstItem.set(item.subscription_id, candidate);
-		}
-	}
-	const priceIds = [
-		...new Set([...firstItem.values()].map((item) => item.price_id)),
-	];
-	const prices =
-		priceIds.length === 0
-			? []
-			: await ctx.adapter.findMany({
-					model: "prices",
-					where: [{ field: "id", value: priceIds, operator: "in" }],
-					limit: priceIds.length,
-				});
-	const productOfPrice = new Map(
-		prices.flatMap((price) =>
-			price.id === undefined || price.product_id === undefined
-				? []
-				: [[price.id, `${PRODUCT_ID_PREFIX}${price.product_id}`] as const],
-		),
+	const planNames = await readPlanNames(
+		ctx,
+		[...newest.values()].map((row) => row.id),
 	);
-	const productNames = await readProductNames(ctx, [
-		...productOfPrice.values(),
-	]);
 
 	for (const [customerUuid, row] of newest) {
 		const snapshot = snapshots.get(`${CUSTOMER_ID_PREFIX}${customerUuid}`);
 		if (snapshot === undefined) continue;
-		const item = firstItem.get(row.id);
-		const productId =
-			item === undefined ? undefined : productOfPrice.get(item.price_id);
 		snapshot.subscription = {
 			id: `${SUBSCRIPTION_ID_PREFIX}${row.id}`,
 			status: row.status as SubscriptionStatus,
-			productName:
-				productId === undefined ? null : (productNames.get(productId) ?? null),
+			productName: planNames.get(row.id) ?? null,
 		};
 	}
 	return snapshots;
