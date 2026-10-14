@@ -1,11 +1,8 @@
-// Vendored from barvian/number-flow@c5906cf packages/number-flow/src/formatter.ts (MIT, see LICENSE.md).
 export type NumberPartType =
 	| Exclude<Intl.NumberFormatPartTypes, 'minusSign' | 'plusSign'>
 	| 'sign'
 	| 'prefix'
 	| 'suffix'
-// These need to be separated for the discriminated union to work:
-// https://www.typescriptlang.org/play/?target=99&ssl=8&ssc=1&pln=9&pc=1#code/C4TwDgpgBAIglgczsKBeKBvKpIC4oDkcAdsBAhAE4FQA+hAZpQIYDGwcA9sQQNxQA3ZgBsArhHzFRAWwBGVKAF8AsACgc0AMIALZpTSZs4CYVa7q-QSPH4AzsEokEStWoaji7LsSgATTgDKwKIMDAAUYHrA+PBIKPQ6egCUmGpQUHAMUBFRAHQaaKjoRKTkVDS09JGUwPnGhcVMbBzcBCkYaelQ1cCdilAQwrbQHapd3VFQAPRTUAA8ALTY2nC2GbY8KImUADRQwnAA1tAAkgS+AwAekOzZAPxJfWqKQA
 type IntegerPart = { type: NumberPartType & 'integer'; value: number }
 type FractionPart = { type: NumberPartType & 'fraction'; value: number }
 type DigitPart = IntegerPart | FractionPart
@@ -56,7 +53,6 @@ export function formatToData(
 	for (const part of parts) {
 		valueAsString += part.value
 
-		// Merge plus and minus sign types (doing it this way appeases TypeScript)
 		const type: NumberPartType =
 			part.type === 'minusSign' || part.type === 'plusSign' ? 'sign' : part.type
 
@@ -87,7 +83,6 @@ export function formatToData(
 	}
 
 	const integer: KeyedNumberPart[] = []
-	// Key the integer parts RTL, for better layout animations
 	for (let i = _integer.length - 1; i >= 0; i--) {
 		const p = _integer[i]!
 		integer.unshift(

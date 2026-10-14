@@ -1,4 +1,3 @@
-// Vendored from barvian/number-flow@c5906cf packages/number-flow/src/styles.ts (MIT, see LICENSE.md).
 import { BROWSER } from './util/env'
 import { css } from './util/string'
 
@@ -6,8 +5,6 @@ export const supportsLinear =
 	BROWSER &&
 	(() => {
 		try {
-			// We can't use CSS.supports because it sometimes gives
-			// false positives compared to .animate support:
 			document.createElement('div').animate({ opacity: 0 }, { easing: 'linear(0, 1)' })
 		} catch (e) {
 			return false
@@ -63,12 +60,8 @@ export const supportsAtProperty = (() => {
 	}
 })()
 
-// Don't use CSS.registerProperty for vars needed during SSR:
 
-// Mask technique taken from:
-// https://expensive.toys/blog/blur-vignette
 
-// Use round() to avoid fractional pixels which fixes alignment in Safari:
 export const halfMaskHeight = `round(nearest, calc(var(--number-flow-mask-height, 0.25em) / 2), 1px)`
 export const maskHeight = `calc(${halfMaskHeight} * 2)`
 const maskWidth = 'var(--number-flow-mask-width, 0.5em)'
