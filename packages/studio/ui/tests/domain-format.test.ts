@@ -112,13 +112,17 @@ describe("statusTone, attention and terminal states", () => {
 	it("warns on states that need the reader and quiets deliberate ends", () => {
 		for (const status of [
 			"REQUIRES_ACTION",
+			"REQUIRES_CONFIRMATION",
 			"PAST_DUE",
 			"INCOMPLETE",
 			"RETRYING",
+			"PAUSED",
 		]) {
 			expect(statusTone(status)).toBe("warning");
 		}
-		expect(statusTone("CANCELED")).toBe("neutral");
+		for (const status of ["CANCELED", "VOID", "DRAFT", "INCOMPLETE_EXPIRED"]) {
+			expect(statusTone(status)).toBe("neutral");
+		}
 		expect(statusTone("UNCOLLECTIBLE")).toBe("negative");
 		expect(statusTone("failed")).toBe("negative");
 	});

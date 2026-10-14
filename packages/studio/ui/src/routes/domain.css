@@ -865,6 +865,12 @@
 	color: var(--senly-color-warning-subtle-foreground);
 }
 
+.domain-status[data-tone="info"] {
+	border-color: color-mix(in srgb, var(--senly-color-info) 24%, transparent);
+	background: var(--senly-color-info-subtle);
+	color: var(--senly-color-info-subtle-foreground);
+}
+
 /* Eased toward the badge fill to sit quieter than positive while staying above 4.5:1. */
 .domain-status[data-tone="neutral"] {
 	color: color-mix(

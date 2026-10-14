@@ -153,26 +153,58 @@ export const formatDate = (iso: string | null): string => {
 
 /**
  * Tones rather than `@senly/ui` variants, because a filled badge in every row is too loud.
- * A deliberate end such as Canceled stays neutral so red keeps meaning failure.
+ * Follows the convention Stripe and GitHub use: green done, blue in progress, amber needs
+ * attention, red failed or destructive, grey inactive or deliberately ended.
  */
-export type StatusTone = "positive" | "negative" | "warning" | "neutral";
+export type StatusTone =
+	| "positive"
+	| "info"
+	| "negative"
+	| "warning"
+	| "neutral";
 
+/** Job states stay out: a job's "active" means running now (blue), not a live subscription (green). */
 const STATUS_TONES: Record<string, StatusTone> = {
 	SUCCEEDED: "positive",
 	COMPLETED: "positive",
 	COMPLETE: "positive",
-	ACTIVE: "positive",
 	PAID: "positive",
-	TRIALING: "positive",
-	FAILED: "negative",
-	UNPAID: "negative",
-	UNCOLLECTIBLE: "negative",
+	ACTIVE: "positive",
+	VALID: "positive",
+	DELIVERED: "positive",
+	READY: "positive",
+
+	TRIALING: "info",
+	PROCESSING: "info",
+	PENDING: "info",
+	OPEN: "info",
+	SCHEDULED: "info",
+	ADVANCING: "info",
+
+	REQUIRES_CONFIRMATION: "warning",
+	REQUIRES_PAYMENT_METHOD: "warning",
 	REQUIRES_ACTION: "warning",
 	PAST_DUE: "warning",
 	INCOMPLETE: "warning",
 	RETRYING: "warning",
+	PAUSED: "warning",
+
+	FAILED: "negative",
+	UNPAID: "negative",
+	UNCOLLECTIBLE: "negative",
+
+	DRAFT: "neutral",
+	VOID: "neutral",
+	CANCELED: "neutral",
+	EXPIRED: "neutral",
+	INCOMPLETE_EXPIRED: "neutral",
+	REVERSED: "neutral",
+	INACTIVE: "neutral",
+	ARCHIVED: "neutral",
+	USED_UP: "neutral",
 };
 
+/** Case-insensitive, so `"Active"`, `"active"` and `"ACTIVE"` read the same. */
 export const statusTone = (status: string): StatusTone =>
 	STATUS_TONES[status.toUpperCase()] ?? "neutral";
 
