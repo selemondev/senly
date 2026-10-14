@@ -142,7 +142,7 @@ const COLUMNS: ReadonlyArray<DomainColumn<QueueRow>> = [
 			/>
 		),
 	},
-	countColumn("active", "Active", 2),
+	countColumn("active", "Active", 3),
 	{
 		id: "waiting",
 		header: "Waiting",
@@ -161,7 +161,7 @@ const COLUMNS: ReadonlyArray<DomainColumn<QueueRow>> = [
 				? undefined
 				: `Also waiting: ${COUNT.format(queue.counts.prioritized)} prioritized, ${COUNT.format(queue.counts["waiting-children"])} on child jobs`,
 	},
-	countColumn("delayed", "Delayed", 2),
+	countColumn("delayed", "Delayed", 3),
 	countColumn("failed", "Failed", 1),
 	{
 		id: "completed",
