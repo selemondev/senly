@@ -56,7 +56,6 @@ export const parseStudioFlags = (args: string[]): StudioFlags => {
 		} else if (arg === "--read-only") {
 			flags.readOnly = true;
 		} else if (arg === "--dev-ui") {
-			// Take the next argument only when it is a bare number, so `--dev-ui ./app.ts` keeps the instance path.
 			const candidate = args[index + 1];
 			if (candidate !== undefined && /^\d+$/.test(candidate)) {
 				flags.devUiPort = Number.parseInt(candidate, 10);
@@ -76,7 +75,6 @@ export const parseStudioFlags = (args: string[]): StudioFlags => {
 	return flags;
 };
 
-/** Read-only outside development or when the flag is set, so a typo in NODE_ENV never grants writes. */
 export const resolveReadOnly = (input: {
 	flag: boolean;
 	environment: StudioEnvironment | "unknown";
@@ -97,7 +95,6 @@ export const launchStudio = async (input: {
 	pickPort(preferred?: number): Promise<number>;
 	openBrowser(url: string): Promise<void>;
 }): Promise<StudioSession> => {
-	// The worker/scheduler boot gate reads process.env live, and a library caller may pass a detached env.
 	process.env.SENLY_STUDIO = "1";
 	const resolved = await resolveInstance({
 		cwd: input.cwd,
@@ -109,7 +106,6 @@ export const launchStudio = async (input: {
 	const port = await input.pickPort(input.flags.port);
 	const token = generatePairingToken();
 	const apiVersion = resolveApiVersion(instance);
-	// Resolved once from the flag and NODE_ENV, so no consumer ever sees the raw --read-only flag.
 	const environment = resolveEnvironment(input.env.NODE_ENV);
 	const readOnly = resolveReadOnly({
 		flag: input.flags.readOnly,
@@ -130,7 +126,6 @@ export const launchStudio = async (input: {
 		source: `"${resolved.path}"`,
 	});
 
-	// Rooted at the launch cwd because the record belongs to the inspected checkout, not the studio package.
 	const journal = createRpcJournal({ root: input.cwd });
 
 	const server = await startStudioConnector({

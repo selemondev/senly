@@ -35,28 +35,23 @@ import "./console.css";
 
 const route = getRouteApi("/database/console");
 
-// Lazy because CodeMirror, the grammar and the formatter are too heavy to load at boot.
 const SqlEditor = lazy(() =>
 	import("./editor").then((module) => ({ default: module.SqlEditor })),
 );
 
-/** Pixel bounds for the editor pane, so neither half can be dragged away. */
 const MIN_EDITOR_HEIGHT = 120;
 const MAX_EDITOR_HEIGHT = 720;
 const DEFAULT_EDITOR_HEIGHT = 260;
 const DRAG_STEP = 24;
 
-/** Below this the results pane shows only its header and count bar, with no rows. */
 const MIN_RESULTS_HEIGHT = 160;
 
 const NOTICE_MS = 4_000;
 
 const ELAPSED_TICK_MS = 100;
 
-/** Overlays that handle Esc themselves; Base UI mounts them only while open, so finding one means one is open. */
 const OVERLAY_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"]';
 
-/** Tenths of a second: visible movement, not a blur of digits. */
 const elapsedLabel = (ms: number): string => `${(ms / 1000).toFixed(1)}s`;
 
 const splitSlot = (scope: string): string =>
@@ -65,7 +60,6 @@ const splitSlot = (scope: string): string =>
 const clampHeight = (value: number, max: number): number =>
 	Math.min(max, Math.max(MIN_EDITOR_HEIGHT, Math.round(value)));
 
-/** Falls back to the default height when storage throws, because this runs during render. */
 const storedHeight = (scope: string): number => {
 	const stored = Number.parseInt(
 		readStored(window.localStorage, splitSlot(scope)) ?? "",
@@ -89,7 +83,6 @@ export const SqlConsolePage = (): ReactElement => {
 	const canceller = useCancelQuery(client);
 	const runIdRef = useRef("");
 	const [notice, setNotice] = useState("");
-	// Paired with its scope (see `seedScoped`) so a re-pair can't write one app's height into another's slot.
 	const [heldSplit, setHeldSplit] = useState<Scoped<number>>(() => ({
 		scope,
 		value: storedHeight(scope),
@@ -103,15 +96,12 @@ export const SqlConsolePage = (): ReactElement => {
 	const barRef = useRef<HTMLElement>(null);
 	const dividerRef = useRef<HTMLDivElement>(null);
 	const editorRef = useRef<HTMLElement>(null);
-	// Focus target when the write sheet closes: Run became Cancel and the editor was disabled, so focus would hit <body>.
 	const editorFocusTarget = useCallback(
 		(): HTMLElement | null =>
 			editorRef.current?.querySelector<HTMLElement>(".cm-content") ?? null,
 		[],
 	);
 
-	// Caps the editor by the space left for results; the bar is measured because it wraps.
-	// CSS can't reserve this: grid sizes the fixed editor track first, so a results floor overflows the shell.
 	const [editorMax, setEditorMax] = useState(MAX_EDITOR_HEIGHT);
 	const measure = useCallback((): void => {
 		const shell = shellRef.current;
@@ -123,7 +113,6 @@ export const SqlConsolePage = (): ReactElement => {
 			bar.offsetHeight -
 			divider.offsetHeight -
 			MIN_RESULTS_HEIGHT;
-		// When both floors can't fit, the editor keeps its minimum and results take what's left.
 		setEditorMax(
 			Math.min(MAX_EDITOR_HEIGHT, Math.max(MIN_EDITOR_HEIGHT, spare)),
 		);
@@ -132,16 +121,13 @@ export const SqlConsolePage = (): ReactElement => {
 	useEffect(() => {
 		const shell = shellRef.current;
 		if (shell === null) return;
-		// Fires once on observe, so this is also the first measurement.
 		const observer = new ResizeObserver(measure);
 		observer.observe(shell);
 		return () => observer.disconnect();
 	}, [measure]);
 
-	// A short window caps the rendered height without overwriting the reader's stored choice.
 	const editorTrack = Math.min(split.value, editorMax);
 
-	// A shared link is a seed: adopt it, then strip it so a reload shows what the reader typed since.
 	useEffect(() => {
 		const seed = search.sql;
 		if (seed === undefined) return;
@@ -149,7 +135,6 @@ export const SqlConsolePage = (): ReactElement => {
 		void navigate({ search: { sql: undefined }, replace: true });
 	}, [search.sql, setSql, navigate]);
 
-	// A refused write is ignored: the drag already applied, and there's no caller to report to.
 	useEffect(() => {
 		writeStored(
 			window.localStorage,
@@ -158,12 +143,9 @@ export const SqlConsolePage = (): ReactElement => {
 		);
 	}, [split.scope, split.value]);
 
-	// `mutate` is stable, while `runner` is a new object every render and would rebuild these callbacks.
 	const runMutate = runner.mutate;
 	const cancelMutate = canceller.mutate;
 
-	// Guards two Mod+Enter presses in one tick: the keymap ignores `disabled` and `isPending` lags a render.
-	// A second mutation would orphan the first run on a pooled connection that Cancel can no longer reach.
 	const pendingRef = useRef(false);
 	useEffect(() => {
 		if (!runner.isPending) pendingRef.current = false;
@@ -177,8 +159,6 @@ export const SqlConsolePage = (): ReactElement => {
 			pendingRef.current = true;
 			const runId = crypto.randomUUID();
 			runIdRef.current = runId;
-			// No timeout or row limit is sent, so the lane's defaults stay the only policy.
-			// Only a confirming resubmission carries the token; without one the lane answers with a preview.
 			runMutate(
 				confirmationToken === undefined
 					? { sql: trimmed, runId }
@@ -216,10 +196,8 @@ export const SqlConsolePage = (): ReactElement => {
 		return () => window.clearTimeout(timer);
 	}, [notice]);
 
-	// Deferred so a fast query doesn't flash the skeleton; behaviour still keys on `isPending`.
 	const showPending = useDeferredPending(runner.isPending);
 
-	// A 100ms interval, not per frame: it's a readout, not an animation.
 	const [elapsedMs, setElapsedMs] = useState(0);
 	const submittedAt = runner.submittedAt;
 	useEffect(() => {
@@ -232,8 +210,6 @@ export const SqlConsolePage = (): ReactElement => {
 		return () => window.clearInterval(timer);
 	}, [runner.isPending, submittedAt]);
 
-	// Esc cancels the run but stands down while an overlay is open, so overlays keep their own Esc.
-	// The editor is disabled during a run, so its Esc bindings can't clash.
 	useEffect(() => {
 		if (!runner.isPending) return;
 		const onKeyDown = (event: KeyboardEvent): void => {
@@ -265,7 +241,6 @@ export const SqlConsolePage = (): ReactElement => {
 		[setSplit, editorMax],
 	);
 
-	// Opened by a `confirmation_required` rejection; the confirmation, not a second button, is the gate.
 	const [confirming, setConfirming] = useState<ConfirmingWrite | null>(null);
 	const rejection = runner.error;
 	const runVariables = runner.variables;
@@ -273,11 +248,9 @@ export const SqlConsolePage = (): ReactElement => {
 		if (rejection === null || runVariables === undefined) return;
 		const preview = sheetPreview(rejection);
 		if (preview !== null) {
-			// The token is bound to the exact document, so hold that text, not the possibly edited draft.
 			setConfirming({ sql: runVariables.sql, preview });
 			return;
 		}
-		// A dead token closes the sheet so the panel underneath can say what to do next.
 		if (
 			rejection instanceof DatabaseLaneError &&
 			(rejection.code === "schema_drift" ||
@@ -298,7 +271,6 @@ export const SqlConsolePage = (): ReactElement => {
 		setConfirming(null);
 	}, []);
 
-	// The sheet owns preview rejections, so the panel shows no error while it is up or after a dismissal.
 	const error = useMemo(() => {
 		if (confirming !== null || sheetPreview(runner.error) !== null) return null;
 		return consoleRunError(runner.error);
@@ -308,11 +280,9 @@ export const SqlConsolePage = (): ReactElement => {
 		<div
 			className="sql-console"
 			ref={shellRef}
-			// Inline because `CSSProperties` can't take a custom property without an `as`.
 			style={{ gridTemplateRows: `auto ${editorTrack}px auto 1fr` }}
 		>
 			<header className="sql-console__bar" ref={barRef}>
-				{/* One slot: Run, or Cancel while a run is in flight, since there is only ever one run to address. */}
 				<div className="sql-console__action">
 					{showPending ? (
 						<Button
@@ -334,7 +304,6 @@ export const SqlConsolePage = (): ReactElement => {
 							size="sm"
 							title="Run this query · Mod+Enter"
 							onClick={() => run(sql)}
-							// Not gated on `handshake.readOnly`: a read-only connector still runs reads, and the lane refuses writes.
 							disabled={sql.trim() === ""}
 						>
 							<Play size={14} aria-hidden="true" data-icon="inline-start" />
@@ -352,7 +321,6 @@ export const SqlConsolePage = (): ReactElement => {
 					<Link2 size={14} aria-hidden="true" data-icon="inline-start" />
 					Copy link
 				</Button>
-				{/* The run's age sits here, not in Cancel, so the button's width and accessible name stay stable. */}
 				<span className="sql-console__notice">
 					{showPending ? (
 						<span className="sql-console__elapsed" aria-hidden="true">
@@ -392,7 +360,6 @@ export const SqlConsolePage = (): ReactElement => {
 				tabIndex={0}
 				onPointerDown={startDrag}
 				onKeyDown={(event) => {
-					// A mouse-only divider in a keyboard-first app is a bug.
 					if (event.key === "ArrowUp") {
 						event.preventDefault();
 						setSplit(clampHeight(editorTrack - DRAG_STEP, editorMax));
@@ -412,7 +379,6 @@ export const SqlConsolePage = (): ReactElement => {
 				/>
 			</section>
 
-			{/* Portalled; its modal overlay is what stands down the console's own Esc. */}
 			<WriteConfirmSheet
 				confirming={confirming}
 				onConfirm={confirmWrite}

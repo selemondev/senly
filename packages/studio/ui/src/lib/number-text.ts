@@ -1,4 +1,3 @@
-/** Whole-number boxes keep the dot too, so `1.5` gets a validation message instead of becoming `15`. */
 export const numberText = (typed: string): string => {
 	let kept = "";
 	let dotted = false;
@@ -13,10 +12,6 @@ export const numberText = (typed: string): string => {
 	return kept;
 };
 
-/**
- * Writing the DOM value with the caret restored stops React from throwing the caret to the end.
- * A second dot is the one dropped, so `12.3` never becomes `1.23`.
- */
 export const keepNumberText = (input: HTMLInputElement): string => {
 	const typed = input.value;
 	const kept = numberText(typed);

@@ -12,7 +12,6 @@ type AddonRender = {
 	) => ReactElement<{ onClick: AddonClick }>;
 };
 
-// SAFETY: a forwardRef component carries its render function, which this DOM-less suite calls directly.
 const { render } = InputGroupAddon as unknown as AddonRender;
 
 const click = (
@@ -33,7 +32,6 @@ const click = (
 			},
 		},
 	};
-	// SAFETY: the handler reads only the fields the fake above provides.
 	render({ onClick }, null).props.onClick(
 		event as unknown as MouseEvent<HTMLDivElement>,
 	);

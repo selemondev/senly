@@ -148,7 +148,6 @@ const COLUMNS: ReadonlyArray<DomainColumn<QueueRow>> = [
 		header: "Waiting",
 		kind: "count",
 		priority: 1,
-		// A paused queue holds its waiting jobs under `paused`; they still wait.
 		cell: (queue) => (
 			<QueueCount
 				queue={queue}
@@ -185,9 +184,6 @@ const COLUMNS: ReadonlyArray<DomainColumn<QueueRow>> = [
 		hideHeader: true,
 		className: "domain-cell--actions",
 		cell: (queue) => (
-			// The row follows its queue link on click and React bubbles portal events through the tree,
-			// so clicks inside the menu or its dialog stop here.
-			// oxlint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events -- only stops bubbling; the controls inside handle input
 			<span
 				className="domain-cell__actions"
 				onClick={(event) => event.stopPropagation()}
@@ -347,7 +343,6 @@ const SectionHead = ({
 	</div>
 );
 
-/** Grouping keeps each row short; past this many queues a row collapses the rest behind "+N". */
 const CHIPS_SHOWN = 4;
 
 const ATTENTION_ICON: Record<AttentionGroup["id"], LucideIcon> = {
@@ -370,7 +365,6 @@ const AttentionRow = ({ group }: { group: AttentionGroup }): ReactElement => {
 	const shown = expanded ? group.queues : group.queues.slice(0, CHIPS_SHOWN);
 	const hidden = group.queues.length - shown.length;
 
-	// The "+N" button unmounts on click, so focus moves to the first queue it revealed.
 	useEffect(() => {
 		if (!expanded) return;
 		chipsRef.current
@@ -556,7 +550,6 @@ export const JobsOverviewPage = (): ReactElement => {
 		hasRows: overview.error === null && rows.length > 0,
 	});
 
-	// Keyed on names, not data, so a poll every few seconds leaves the palette's actions untouched.
 	const queueKeys = rows
 		.map((queue) => `${queue.name}\u0000${queue.key}`)
 		.join("\u0001");

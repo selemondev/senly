@@ -11,7 +11,6 @@ import type {
 } from "../../../../src/lanes/domain/contract";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 
-/** Every field heals with `.catch`, so a hand-edited URL falls back to the newest page. */
 export const transactionsSearchSchema = z.object({
 	limit: pageSizeField,
 	...cursorSearchFields,
@@ -43,11 +42,9 @@ export const transactionQueryFromSearch = (
 export type LedgerGroup = {
 	entryGroupId: string;
 	legs: LedgerEntry[];
-	/** Display only: balance is the writer's invariant, shown here, never used as a correctness gate. */
 	balanced: boolean;
 };
 
-/** Keeps first-seen order so the detail lists groups as the writer wrote them. */
 export const groupLedgerEntries = (entries: LedgerEntry[]): LedgerGroup[] => {
 	const groups: LedgerGroup[] = [];
 	const byId = new Map<string, LedgerGroup>();

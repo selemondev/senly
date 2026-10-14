@@ -24,7 +24,6 @@ import { useDomainClient } from "../customers/client";
 import { BENEFIT_STATE_LABELS, benefitTypeLabel } from "./state";
 
 const PICKER_LIMIT = 10;
-/** The benefit search's cap; a longer term is an invalid query. */
 const SEARCH_MAX_LENGTH = 100;
 
 const SEARCHING = "Searching benefits…";
@@ -36,7 +35,6 @@ const foundSentence = (count: number, hasMore: boolean): string => {
 	return count === 1 ? "1 benefit found." : `${count} benefits found.`;
 };
 
-/** Blank while the lookup runs so a reload doesn't flash the id; the id itself if no benefit is found. */
 export const benefitPickerLabel = (
 	id: string,
 	known: string | undefined,
@@ -48,10 +46,6 @@ export const benefitPickerLabel = (
 	return lookup.pending ? "" : id;
 };
 
-/**
- * Searches live benefits by name or slug; `includeDeleted` also offers deleted ones, labelled as deleted.
- * `exclude` leaves out ids the caller already holds, such as benefits already attached to a product.
- */
 export const BenefitPicker = ({
 	name,
 	label,
@@ -82,7 +76,6 @@ export const BenefitPicker = ({
 	const [open, setOpen] = useState(false);
 	const [labels, setLabels] = useState<Readonly<Record<string, string>>>({});
 	const excluded = new Set(exclude ?? []);
-	// Asks for enough rows that a full page survives the exclusion.
 	const query: BenefitListQueryInput = {
 		limit: Math.min(DOMAIN_LIST_LIMIT_MAX, PICKER_LIMIT + excluded.size),
 		search: settled === "" ? undefined : settled,
@@ -131,8 +124,6 @@ export const BenefitPicker = ({
 				: `No benefit name or slug matches "${settled}".`;
 	const knownLabel = (id: string): string | undefined =>
 		byId.get(id)?.label ?? labels[id];
-	// Gated on picks only, not the search results, so typing a new search
-	// does not toggle the lookup on and off.
 	const unpicked = value !== null && labels[value] === undefined;
 	const lookup = useBenefit(client, value ?? "", unpicked);
 
@@ -166,9 +157,6 @@ export const BenefitPicker = ({
 				value={value}
 				disabled={disabled}
 				filter={null}
-				// Base UI re-fills the input from this whenever `items` changes
-				// identity, which it does every render, so a lookup that lands
-				// later still reaches the box.
 				itemToStringLabel={(id: string) =>
 					benefitPickerLabel(
 						id,
@@ -226,7 +214,6 @@ export const BenefitPicker = ({
 					</ComboboxList>
 				</ComboboxContent>
 			</Combobox>
-			{/* Always rendered so a screen reader is already listening when the text changes. */}
 			<p className="studio-visually-hidden" role="status">
 				{open && searchSettled
 					? options.length === 0

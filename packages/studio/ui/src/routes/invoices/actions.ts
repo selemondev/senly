@@ -14,10 +14,6 @@ export type InvoiceActionOffer = {
 
 export const FINALIZE_NEEDS_LINES = "add a line first";
 
-/**
- * Mirrors `invoice.machine.ts`; Pay is left out because it charges the customer.
- * Finalize stays on an empty draft, disabled, because the SDK refuses one with no lines.
- */
 export const invoiceActionsFor = (
 	status: InvoiceStatus,
 	lineCount: number,

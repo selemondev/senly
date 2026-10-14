@@ -1,4 +1,3 @@
-// Statement splitting and classification need no database, so they're proven here rather than behind the Docker gate.
 import { describe, expect, it } from "vitest";
 
 import {
@@ -45,7 +44,6 @@ describe("console statement splitting", () => {
 			["select 2", 4, 4],
 		]);
 
-		// A leading comment belongs to its statement, so the editor underlines them as one unit.
 		expect(split("-- first\nselect 1;\nselect 2")).toEqual([
 			["-- first\nselect 1", 1, 2],
 			["select 2", 3, 3],
@@ -63,7 +61,6 @@ describe("console statement splitting", () => {
 		expect(split("select 'it''s; fine'")).toEqual([
 			["select 'it''s; fine'", 1, 1],
 		]);
-		// In `E'…'` the backslash escapes the quote, so the literal runs to the second one.
 		expect(split("select E'it\\'s; fine'")).toEqual([
 			["select E'it\\'s; fine'", 1, 1],
 		]);
@@ -76,17 +73,14 @@ describe("console statement splitting", () => {
 			["select $body$\nline;\n$body$", 1, 3],
 			["select 2", 3, 3],
 		]);
-		// `$1` is a bind parameter, not a dollar-quote tag.
 		expect(split("select * from t where id = $1; select 2")).toEqual([
 			["select * from t where id = $1", 1, 1],
 			["select 2", 1, 1],
 		]);
-		// Only the matching tag closes a dollar-quoted body.
 		expect(split("select $o$ a $i$ b; c $i$ d $o$; select 2")).toEqual([
 			["select $o$ a $i$ b; c $i$ d $o$", 1, 1],
 			["select 2", 1, 1],
 		]);
-		// With standard_conforming_strings on, a plain string's backslash is literal, so the `;` after it splits.
 		expect(split("select 'a\\'; select 2")).toEqual([
 			["select 'a\\'", 1, 1],
 			["select 2", 1, 1],
@@ -102,14 +96,12 @@ describe("console statement splitting", () => {
 			["select 1 /* ; */", 1, 1],
 			["select 2", 1, 1],
 		]);
-		// Postgres nests block comments, so the inner `*/` doesn't close the outer one.
 		expect(split("/* a /* b ; */ c */ select 1")).toEqual([
 			["/* a /* b ; */ c */ select 1", 1, 1],
 		]);
 	});
 
 	it("emits an unterminated run as one statement, inventing no recovery point", () => {
-		// Postgres owns the syntax error; guessing a close point would move it to a line the user didn't type.
 		expect(split("select 'oops; select 2")).toEqual([
 			["select 'oops; select 2", 1, 1],
 		]);
@@ -150,19 +142,15 @@ describe("console statement classification", () => {
 			["create table t (id int)", "write"],
 			["truncate t", "write"],
 			["set statement_timeout = 1", "write"],
-			// Not a write, but the console doesn't run it; the refusal names only the keyword.
 			["show statement_timeout", "write"],
-			// `SELECT … INTO` creates a table and locking reads take row locks, so both are refused by name.
 			["select * into new_table from customers", "write"],
 			["select 1 for update", "write"],
 			["select 1 for share", "write"],
 			["select 1 for no key update", "write"],
 			["select 1 for key share", "write"],
 			["(select 1) for update", "write"],
-			// `FOR` inside a call's parentheses isn't a locking clause, and a subquery's `INTO` isn't this statement's.
 			["select substring(a from 1 for 2) from t", "rows"],
 			["select * from t where id in (select id from u) order by id", "rows"],
-			// The scan reads tokens, so a column named `into` or a string saying `for update` is neither clause.
 			['select "into" from t', "rows"],
 			["select 'for update' as note", "rows"],
 		];
@@ -184,15 +172,11 @@ describe("console statement classification", () => {
 			["with a as (select 1), b as (select 2) select * from a, b", "rows"],
 			["with a as (select 1) update t set x = 1", "write"],
 			["with a as (select 1) insert into t select 1 from a", "write"],
-			// A data-modifying CTE writes even though the outer statement selects.
 			["with d as (delete from t returning *) select * from d", "write"],
 			["with u as (update t set x = 1 returning *) select * from u", "write"],
-			// A `;` inside a CTE body's string must not have split this earlier.
 			["with a as (select ';' as s) select * from a", "rows"],
-			// An `INTO` in a CTE body creates a table just the same.
 			["with a as (select * into t from x) select 1", "write"],
 			["with a as (select 1) select 1 for update", "write"],
-			// Non-ASCII names are legal; refusing a readable query over its CTE name would be the worse failure.
 			["with café as (select 1) select * from café", "rows"],
 			["with a as (select 1) select * from café", "rows"],
 		];
@@ -241,14 +225,12 @@ describe("console dml parsing", () => {
 				"insert",
 				["analytics.events"],
 			],
-			// The column list isn't a second target, and `on conflict` doesn't change the target.
 			[
 				"insert into events (id, kind) values (1, 'x') on conflict do nothing",
 				"insert",
 				["events"],
 			],
 			["update customers set name = 'x' where id = 1", "update", ["customers"]],
-			// `ONLY` skips child tables; quoted names keep their case, and a schema quotes separately from its table.
 			["UPDATE ONLY Customers SET name = 'x'", "update", ["customers"]],
 			[
 				"update analytics.\"App Customers\" as c set name = 'x'",
@@ -262,7 +244,6 @@ describe("console dml parsing", () => {
 				"delete",
 				["counters"],
 			],
-			// The statement a WITH list feeds is the one the document runs.
 			[
 				"with moved as (select * from events) insert into archive select * from moved",
 				"insert",
@@ -285,10 +266,8 @@ describe("console dml parsing", () => {
 			"create table t (id int)",
 			"select 1",
 			"truncate t",
-			// EXPLAIN of a write executes it under ANALYZE, so it is a write.
 			"explain (analyze) update t set x = 1",
 			"with d as (delete from t returning *) select * from d",
-			// MERGE writes but is not one of the three kinds.
 			"merge into t using s on t.id = s.id when matched then update set n = 1",
 		];
 
@@ -306,7 +285,6 @@ describe("console dml parsing", () => {
 });
 
 describe("console request contract", () => {
-	// The route passes the body straight to this schema, so these are the bounds callers meet.
 	it("refuses a request outside the console's bounds", () => {
 		const base = { sql: "select 1", runId: "run-abcdef12" };
 
@@ -336,7 +314,6 @@ describe("console request contract", () => {
 		expect(queryRequestSchema.safeParse({ ...base, rowLimit: 0 }).success).toBe(
 			false,
 		);
-		// The token's bounds come from the preview contract.
 		expect(
 			queryRequestSchema.safeParse({
 				...base,
@@ -416,11 +393,9 @@ describe("console write contract", () => {
 	});
 });
 
-// Recording every statement is how a run's shape is checked without a database.
 type FakeReply = {
 	rows: Record<string, unknown>[];
 	fields: string[];
-	/** The command tag's count, which can differ from the RETURNING rows as on a real server. */
 	affectedCount?: number;
 };
 
@@ -439,7 +414,6 @@ const fakeExecutor = (
 				sent.push(text);
 				const answer = reply(text);
 				if (answer instanceof Error) throw answer;
-				// Positional, the way the session hands rows to the run.
 				return {
 					rows: answer.rows.map((row) =>
 						answer.fields.map((name) => row[name]),
@@ -453,7 +427,6 @@ const fakeExecutor = (
 };
 
 const houseKeeping = (text: string): FakeReply | null => {
-	// The probe returns the backend a cancel would signal and proof no transaction was already open.
 	if (text.startsWith("select pg_backend_pid()")) {
 		return { rows: [{ pid: 4242, own: true }], fields: ["pid", "own"] };
 	}
@@ -507,7 +480,6 @@ describe("console runs", () => {
 
 		expect(error.code).toBe("too_many_statements");
 		expect(error.message).toContain(`${QUERY_STATEMENTS_MAX + 1}`);
-		// A run that can't legally finish must not take a connection.
 		expect(sent).toEqual([]);
 	});
 
@@ -582,7 +554,6 @@ describe("console runs", () => {
 			runQuery({
 				executor,
 				request: request({
-					// DDL is never covered by the handshake; a DML verb would preview instead (see the confirmation block).
 					sql: "select 1;\nselect 2;\ncreate table app_notes (id int)",
 				}),
 				signal: new AbortController().signal,
@@ -637,7 +608,6 @@ describe("console runs", () => {
 			rowCount: 1,
 			truncated: false,
 		});
-		// A comment-only statement keeps its slot so indexes match the document.
 		expect(result.statements[1]).toMatchObject({
 			index: 1,
 			kind: "empty",
@@ -651,7 +621,6 @@ describe("console runs", () => {
 		const { executor } = fakeExecutor((text) => {
 			const house = houseKeeping(text);
 			if (house !== null) return house;
-			// The runner asks for limit + 1; the extra row is how it knows.
 			return {
 				rows: Array.from({ length: 4 }, (_, index) => ({ n: index })),
 				fields: ["n"],
@@ -682,7 +651,6 @@ describe("console runs", () => {
 
 		await runQuery({
 			executor,
-			// The wire schema refuses this; an in-process caller cannot widen it.
 			request: request({ timeoutMs: QUERY_TIMEOUT_MS_MAX * 3 }),
 			signal: new AbortController().signal,
 		});
@@ -698,7 +666,6 @@ describe("console runs", () => {
 			return house ?? { rows: [], fields: ["n"] };
 		});
 
-		// `fetch forward 0` would return an empty page that looks complete, and a negative count is a syntax error.
 		await runQuery({
 			executor,
 			request: request({ rowLimit: 0 }),
@@ -710,7 +677,6 @@ describe("console runs", () => {
 
 	it("rolls back, names the failing statement, and sends no more", async () => {
 		const { executor, sent } = fakeExecutor((text) => {
-			// A missing relation fails when the cursor is declared, because that is when its query is planned.
 			if (text.includes("second")) {
 				return new Error('relation "second" does not exist\nLINE 1: …');
 			}
@@ -738,7 +704,6 @@ describe("console runs", () => {
 	});
 
 	it("resets a session-scope timeout a set_config read smuggles in", async () => {
-		// `set_config` is a read and postgres allows it in a read-only transaction, so its session value must not reach the pool.
 		const smuggle = "select set_config('statement_timeout', '0', false)";
 		const { executor, sent } = fakeExecutor((text) => {
 			const house = houseKeeping(text);
@@ -758,12 +723,10 @@ describe("console runs", () => {
 		const inside = sent.findIndex((text) => text.includes("set_config"));
 		expect(inside).toBeGreaterThan(sent.indexOf("begin read only"));
 		expect(inside).toBeLessThan(sent.indexOf("commit"));
-		// Commit then reset, so the session-scope value can't outlive the segment.
 		expect(sent.slice(-2)).toEqual(["commit", "reset statement_timeout"]);
 	});
 
 	it("sends the segment's timeout reset even when the segment dies mid-way", async () => {
-		// The reset runs in the segment's `finally`, so it still happens when the segment dies.
 		const smuggle = "select set_config('statement_timeout', '0', false)";
 		const { executor, sent } = fakeExecutor((text) => {
 			if (text.includes("missing_relation")) {
@@ -784,7 +747,6 @@ describe("console runs", () => {
 		);
 
 		expect(error.code).toBe("query_failed");
-		// Rollback first so the reset lands in autocommit.
 		expect(sent.slice(-2)).toEqual(["rollback", "reset statement_timeout"]);
 	});
 
@@ -793,7 +755,6 @@ describe("console runs", () => {
 		const { executor } = fakeExecutor((text) => {
 			const house = houseKeeping(text);
 			if (house !== null) return house;
-			// Postgres answers a cancelled backend with the same SQLSTATE as statement_timeout.
 			controller.abort();
 			const cancelled = new Error("canceling statement due to user request");
 			return Object.assign(cancelled, { code: "57014" });
@@ -813,7 +774,6 @@ describe("console runs", () => {
 });
 
 describe("console write confirmation", () => {
-	// DDL is refused, but DML like this previews.
 	const writeDoc = "select 1;\nselect 2;\nupdate app_notes set title = 'x'";
 
 	it("previews a write document and sends nothing to the driver", async () => {
@@ -842,7 +802,6 @@ describe("console write confirmation", () => {
 			Date.now() + CONFIRMATION_TTL_MS,
 		);
 		expect(error.statement).toEqual({ index: 2, startLine: 3, endLine: 3 });
-		// The preview is a read of the document, not of the database.
 		expect(sent).toEqual([]);
 	});
 
@@ -870,7 +829,6 @@ describe("console write confirmation", () => {
 		expect(sent.length).toBeGreaterThan(0);
 		expect(sent).toContain("update app_notes set title = 'x'");
 
-		// The token is spent, so the same document previews again instead of running twice.
 		const again = await runRejection(() =>
 			runQuery({
 				executor,
@@ -932,7 +890,6 @@ describe("console write confirmation", () => {
 			}),
 		);
 		const token = preview.preview?.token;
-		// The store is the caller's map, so the test can age an entry directly.
 		const entry = token === undefined ? undefined : confirmations.get(token);
 		if (entry !== undefined) entry.expiresAt = Date.now() - 1;
 
@@ -978,8 +935,6 @@ describe("console write confirmation", () => {
 			}),
 		);
 
-		// One unparseable write holds back the whole document, or the preview would omit it.
-		// The refusal blames that statement, not the update before it.
 		expect(error.code).toBe("write_statement");
 		expect(error.message).toContain("statement 2");
 		expect(error.message).toContain("`CREATE`");
@@ -1003,7 +958,6 @@ describe("console write confirmation", () => {
 			);
 		}
 
-		// Over the cap the oldest tokens are evicted, never the newest one a reader is about to confirm.
 		expect(confirmations.size).toBe(CONFIRMATIONS_MAX);
 		expect(confirmations.has(tokens[4] ?? "")).toBe(false);
 		expect(confirmations.has(tokens[5] ?? "")).toBe(true);
@@ -1091,7 +1045,6 @@ describe("console confirmed writes", () => {
 		const second = sent.indexOf("update app_notes set title = 'b'");
 		expect(first).toBeGreaterThan(-1);
 		expect(second).toBeGreaterThan(first);
-		// Writes autocommit, so no transaction statements appear.
 		expect(sent.filter((text) => text.startsWith("begin"))).toEqual([]);
 		expect(sent.filter((text) => text.startsWith("commit"))).toEqual([]);
 		expect(sent[first - 2] ?? "").toMatch(/^select pg_backend_pid/);
@@ -1111,7 +1064,6 @@ describe("console confirmed writes", () => {
 				applied = true;
 				return { rows: [], fields: [], affectedCount: 2 };
 			}
-			// The read's answer depends on whether the write ran, which pins the order.
 			return { rows: [{ n: applied ? 1 : 0 }], fields: ["n"] };
 		});
 		const sql =
@@ -1187,7 +1139,6 @@ describe("console confirmed writes", () => {
 			const house = houseKeeping(text);
 			if (house !== null) return house;
 			if (text.includes("first")) {
-				// The cancel lands mid-write; the write finishes and the check before statement 2 stops the document.
 				controller.abort();
 				return { rows: [], fields: [], affectedCount: 1 };
 			}
@@ -1218,7 +1169,6 @@ describe("console confirmed writes", () => {
 
 	it("budgets a write's RETURNING against the ledger the reads already spent", async () => {
 		const confirmations: ConfirmationMap = new Map();
-		// The byte budget is shared by the run's reads and writes.
 		const bigRead = "x".repeat(QUERY_BYTES_MAX - 10);
 		const { executor } = fakeExecutor((text) => {
 			const house = houseKeeping(text);
@@ -1254,7 +1204,6 @@ describe("console confirmed writes", () => {
 			rowCount: 0,
 			truncated: true,
 			truncatedBy: "bytes",
-			// `applied` is what the statement did, not what the payload could carry.
 			write: { applied: 1 },
 		});
 	});
@@ -1267,7 +1216,6 @@ describe("console confirmed writes", () => {
 			return {
 				rows: [{ id: 1 }, { id: 2 }, { id: 3 }],
 				fields: ["id"],
-				// The tag says five while RETURNING shows three; the tag is what ran.
 				affectedCount: 5,
 			};
 		});

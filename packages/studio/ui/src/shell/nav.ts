@@ -54,10 +54,6 @@ export type NavGroup = { id: string; label?: string; items: NavItem[] };
 
 export const NAV_GROUPS: NavGroup[] = [
 	{
-		// Every resource Senly exposes over its API lives here, in the order the
-		// API reference documents them: money first, then the machinery around
-		// it. Grouping by internal subsystem (Catalog/Payments/Billing) split
-		// pages that a developer reaches for together.
 		id: "api",
 		label: "API",
 		items: [
@@ -172,13 +168,10 @@ export const NAV_GROUPS: NavGroup[] = [
 		],
 	},
 	{
-		// The running system rather than the API surface: what it did and what
-		// it is doing.
 		id: "system",
 		label: "System",
 		items: [
 			{ id: "logs", label: "Logs", icon: HistoryIcon, to: "/logs", goKey: "L" },
-			// Hidden by the shell while the app reports test clocks off.
 			{
 				id: "test-clocks",
 				label: "Test clocks",
@@ -186,7 +179,6 @@ export const NAV_GROUPS: NavGroup[] = [
 				to: "/test-clocks",
 				goKey: "K",
 			},
-			// Hidden by the shell while the connector reports no job queues.
 			{ id: "jobs", label: "Jobs", icon: TimerIcon, to: "/jobs", goKey: "J" },
 		],
 	},
@@ -211,11 +203,6 @@ export const NAV_GROUPS: NavGroup[] = [
 		],
 	},
 	{
-		// The reference is a different kind of surface: a documentation site
-		// generated from the connected instance's OpenAPI document, not a
-		// control-plane page. It sits last, is marked as leaving the app, and
-		// resolves its href at render time because the destination lives on
-		// the connector and needs this run's pairing fragment.
 		id: "reference",
 		items: [
 			{
@@ -238,22 +225,6 @@ export const routableNavItems = (): NavItem[] => {
 	return routable;
 };
 
-/**
- * Which nav destination the current path belongs to, or `undefined` for a
- * path no item owns.
- *
- * A section stays lit while the reader is anywhere inside it — the explorer
- * navigates to `/database/<table>` and Tables must not un-highlight there —
- * so membership is a prefix test. But once one destination sits under
- * another (`/database/console` under `/database`) a path matches two items,
- * and two lit rows read as broken, so the longest match wins.
- *
- * The search runs over {@link routableNavItems}, deliberately: any item
- * with a `to` takes part, so a future destination nested under an existing
- * one is disambiguated by being in the nav at all, with nothing to
- * register. `/` is exact-matched or it would own every route. `alsoOwns`
- * lights an item on a sibling route, such as a tab that is its own page.
- */
 export const activeNavTo = (pathname: string): string | undefined => {
 	let active: string | undefined;
 	let matched = 0;
@@ -281,7 +252,6 @@ const JOBS_TAB_TITLES: Record<string, string> = {
 	schedulers: "Schedulers",
 };
 
-/** Sibling routes shown as a tab of their nav item, titled under it: `Grants · Benefits`. */
 const SIBLING_TAB_TITLES: Record<string, string> = {
 	"/benefit-grants": "Grants",
 };
@@ -305,7 +275,6 @@ const decodeSegment = (segment: string): string => {
 	}
 };
 
-/** What follows a section's own path, most specific first: a table name whole, a Jobs tab by name, a record id shortened. */
 const sectionTitleParts = (to: string, rest: string): string[] => {
 	if (to === "/database") return [rest];
 	if (to === "/jobs") {
@@ -318,21 +287,6 @@ const sectionTitleParts = (to: string, rest: string): string[] => {
 	return [shortId(rest)];
 };
 
-/**
- * The tab title for a path, most specific part first so a row of tabs stays
- * tellable apart when they truncate: `cus_1a2b…9f0c · Customers · Senly Studio`.
- *
- * The section is the nav destination that owns the path (the same match
- * that lights the rail), and whatever path follows it leads. Under a domain
- * section that is a record id, shortened the way the tables show it so the
- * section name survives the tab's truncation; under the database explorer it
- * is a table name, kept whole; under Jobs it is the tab, led by the job id on
- * a job's page. A path only an `alsoOwns` claims is titled as its tab under
- * the item when it has one (`/benefit-grants` reads `Grants · Benefits`) and
- * otherwise falls back to its own first segment, so
- * `/webhook-deliveries/<id>` still names what it is. A path
- * {@link isUnmatched} flags is titled as not found instead.
- */
 export const pageTitle = (
 	pathname: string,
 	{ notFound = false }: { notFound?: boolean } = {},
@@ -342,8 +296,6 @@ export const pageTitle = (
 	const to = activeNavTo(pathname);
 	const item = routableNavItems().find((entry) => entry.to === to);
 	const tab = siblingTab(pathname);
-	// A sibling path an item also owns is not under its `to`, so it is titled
-	// as the item's tab or falls through to its own section name.
 	if (
 		to !== undefined &&
 		item !== undefined &&

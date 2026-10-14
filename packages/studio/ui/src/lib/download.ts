@@ -1,6 +1,3 @@
-/**
- * `apps/desktop/src/renderer/src/lib/export.ts`, MIT,
- */
 export const download = (
 	text: string,
 	filename: string,

@@ -9,14 +9,12 @@ export type UsageEventFormValues = {
 	customerId: string | null;
 	eventName: string | null;
 	properties: MetadataRow[];
-	/** A `datetime-local` value; empty records the event at submit. */
 	timestamp: string;
 };
 
 export type UsageEventFormErrors = {
 	customer?: string;
 	eventName?: string;
-	/** Keyed by row id, so an error stays on its row across a removal. */
 	properties?: Record<string, string>;
 	propertyValues?: Record<string, string>;
 	countedProperty?: string;
@@ -33,15 +31,12 @@ const KEY_REQUIRED = "Give this value a key, or clear it.";
 const VALUE_REQUIRED = "Give this key a value, or remove it.";
 const TIMESTAMP = "Enter a date and time, or leave it empty to record it now";
 const WHOLE_NUMBER = "Enter a whole number, 0 or more";
-/** The SDK meters only a non-negative whole number; anything else breaks the customer's usage read. */
 const WHOLE = /^\d+$/u;
 
-/** A number when the box holds one, so a SUM meter can add it; text otherwise. */
 const NUMBER = /^-?\d+(?:\.\d+)?$/u;
 const propertyValue = (text: string): string | number =>
 	NUMBER.test(text) ? Number(text) : text;
 
-/** An empty timestamp records the event at submit, not when the sheet opened. */
 export const emptyUsageEventForm = (): UsageEventFormValues => ({
 	customerId: null,
 	eventName: null,
@@ -71,7 +66,6 @@ const rowsTrace = (rows: readonly MetadataRow[]): string =>
 		}),
 	);
 
-/** Rows still showing the previous name's prefill follow the new name; edited rows stay. */
 export const withEventName = (
 	values: UsageEventFormValues,
 	eventName: string | null,
@@ -95,10 +89,6 @@ export const usageEventDirty = (
 	values.timestamp.trim() !== start.timestamp.trim() ||
 	rowsTrace(values.properties) !== rowsTrace(start.properties);
 
-/**
- * The SDK rejects anything but a whole number 0 or more on a property a meter counts.
- * Properties go through a `Map`, since a `__proto__` key on a literal sets the prototype.
- */
 export const validateUsageEventCreate = (
 	values: UsageEventFormValues,
 	idempotencyKey: string,

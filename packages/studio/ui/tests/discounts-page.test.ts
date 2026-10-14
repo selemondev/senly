@@ -52,7 +52,6 @@ const stubFetch = (response: Response) => {
 	return calls;
 };
 
-/** Asserts exactly one request, so a call that never reached fetch fails instead of matching undefined. */
 const onlyCall = (calls: [string, RequestInit][]): [string, RequestInit] => {
 	expect(calls).toHaveLength(1);
 	const [call] = calls;
@@ -66,7 +65,6 @@ afterEach(() => {
 
 describe("discountsSearchSchema", () => {
 	it("heals a hand-edited url to the first unfiltered page", () => {
-		// 7 is a valid lane limit but not a picker size, so the select would show a value it has no item for.
 		expect(discountsSearchSchema.parse({ limit: "7", active: "nope" })).toEqual(
 			initialDiscountsSearch,
 		);
@@ -91,7 +89,6 @@ describe("discountsSearchSchema", () => {
 	});
 
 	it("heals a code the lane would refuse as too long", () => {
-		// The lane caps code at 50 trimmed characters and answers invalid_query past that.
 		expect(discountsSearchSchema.parse({ code: "S".repeat(51) }).code).toBe("");
 		const padded = ` ${"S".repeat(50)} `;
 		expect(discountsSearchSchema.parse({ code: padded }).code).toBe(padded);
@@ -110,7 +107,6 @@ describe("discountQueryFromSearch", () => {
 	});
 
 	it("sends no filter for all and no code for a blank box", () => {
-		// The lane rejects `code: ""`, so a cleared box must drop the key.
 		const query = discountQueryFromSearch({
 			...initialDiscountsSearch,
 			code: "  ",
@@ -145,7 +141,6 @@ describe("domain client discounts", () => {
 		const calls = stubFetch(answer(DISCOUNT, 201));
 		const client = createDomainClient(CONNECTOR, PAIRING);
 
-		// SDK-defaulted fields (`type`, `duration`) stay unsent because the lane fills them in.
 		const input = {
 			code: "SAVE10",
 			value: 500,
@@ -168,7 +163,6 @@ describe("domain client discounts", () => {
 	});
 
 	it("updates with a PUT and deletes with a DELETE on the discount", async () => {
-		// Studio updates with PUT like its siblings; the lane translates it to the SDK's POST.
 		const calls = stubFetch(answer({ ...DISCOUNT, active: false }));
 		const client = createDomainClient(CONNECTOR, PAIRING);
 

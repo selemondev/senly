@@ -36,8 +36,6 @@ interface IconSet {
 	>;
 }
 
-// Read from disk at render time so the 7 MB icon set never enters a bundle.
-// SAFETY: icons.json follows Iconify's IconifyJSON format; missing names throw in iconifyMark.
 const ICONIFY_LOGOS = JSON.parse(
 	readFileSync(
 		createRequire(import.meta.url).resolve("@iconify-json/logos/icons.json"),
@@ -115,12 +113,10 @@ const BRANDS: Record<LogoId, Brand> = {
 	nodemailer: { mark: "nodemailer", palette: "#22B573 #29ABE2 #0F9DCE" },
 };
 
-// SAFETY: BRANDS is a Record<LogoId, Brand>, so its entries cover exactly the LogoId keys.
 export const LOGO_PALETTES = Object.fromEntries(
 	Object.entries(BRANDS).map(([id, brand]) => [id, brand.palette]),
 ) as Record<LogoId, string>;
 
-// Nodemailer only publishes a raster logo, so its rest outline is traced from the alpha channel.
 const NODEMAILER_SRC = "/logos/nodemailer.png";
 const NODEMAILER_VIEWBOX = { width: 512, height: 242 };
 
@@ -189,7 +185,6 @@ function NodemailerMark() {
 	);
 }
 
-/** Dashed plus glyph for third-party plugins; it has no colour state to swap to. */
 function CustomMark() {
 	return (
 		<svg
@@ -215,7 +210,6 @@ function CustomMark() {
 }
 
 function VectorLayers({ mark }: { mark: VectorMark }) {
-	// The outline copy drops ids and gradient defs so the colour copy keeps the only ones in the page.
 	const outlineBody = mark.body
 		.replace(/<defs>[\s\S]*?<\/defs>/g, "")
 		.replace(/\sid="[^"]*"/g, "");

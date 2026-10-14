@@ -11,7 +11,6 @@ const CANCEL_PATH =
 const BASE_URL =
 	"Enter a full http or https address, like https://shop.example.com";
 
-/** A path starting `//` names a host, which would send the buyer off-site. */
 const SITE_PATH = /^\/(?!\/)/u;
 
 const isHttpUrl = (text: string): boolean => {
@@ -23,7 +22,6 @@ const isHttpUrl = (text: string): boolean => {
 	}
 };
 
-/** Counts are text until validated; `id` keys the row, never sent. */
 export type CheckoutLineValues = {
 	id: string;
 	priceId: string | null;
@@ -35,7 +33,6 @@ export type CheckoutFormValues = {
 	lines: CheckoutLineValues[];
 	successPath: string;
 	cancelPath: string;
-	/** Empty sends no base, so the session gets no shareable link. */
 	linkBaseUrl: string;
 };
 
@@ -43,7 +40,6 @@ export type CheckoutLineErrors = { price?: string; quantity?: string };
 
 export type CheckoutFormErrors = {
 	customer?: string;
-	/** One entry per line, in order, so each row finds its own messages. */
 	lines?: CheckoutLineErrors[];
 	successPath?: string;
 	cancelPath?: string;
@@ -72,7 +68,6 @@ export const withLineAdded = (
 	],
 });
 
-/** A session needs a line, so the last one stays. */
 export const withLineRemoved = (
 	values: CheckoutFormValues,
 	id: string,

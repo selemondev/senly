@@ -41,7 +41,6 @@ export const CustomerCell = ({
 	);
 };
 
-/** Labels a customer filter by name so chips never show a raw `cus_…` id; the short id shows while it loads. */
 export const useCustomerLabel = (id: string | undefined): string | null => {
 	const client = useDomainClient();
 	const detail = useCustomer(client, id ?? "", id !== undefined);

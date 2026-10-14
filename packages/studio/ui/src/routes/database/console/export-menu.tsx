@@ -47,7 +47,6 @@ export const ConsoleExportMenu = ({
 	disabled,
 }: {
 	source: ExportSource;
-	/** The statement `source` came from, so the menu's wording matches the results bar. */
 	statement: StatementResult;
 	disabled: boolean;
 }): ReactElement => {
@@ -76,7 +75,6 @@ export const ConsoleExportMenu = ({
 				Export
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="db-export__menu">
-				{/* The export is capped exactly as the grid is, so the label says so in the bar's terms. */}
 				<DropdownMenuLabel>
 					{exportScopeLabel(statement, source.rows.length)}
 				</DropdownMenuLabel>
@@ -106,7 +104,6 @@ export const ConsoleExportMenu = ({
 					</DropdownMenuItem>
 				))}
 				<DropdownMenuSeparator />
-				{/* Disabled, not hidden: a missing format reads as an oversight, and this one is a decision. */}
 				<DropdownMenuItem
 					disabled
 					className="db-export__reason"

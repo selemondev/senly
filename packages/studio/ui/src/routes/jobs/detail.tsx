@@ -119,13 +119,11 @@ const ATTEMPT_OUTCOMES: Record<
 	running: { label: "Running", tone: "info" },
 };
 
-/** `job-senly-payment-process-repeat-a1-1700.json`: characters some file systems refuse become dashes. */
 export const jobExportFileName = (queue: string, id: string): string =>
 	`job-${queue}-${id}.json`.replace(/[^\w.-]+/g, "-");
 
 const payloadObjectSchema = z.record(z.string(), z.unknown());
 
-/** What Clone carries over: the job's input, never its id, delay or schedule. */
 export const cloneDraft = (
 	job: Pick<JobDetail, "queue" | "name" | "data" | "maxAttempts" | "priority">,
 ): JobDraft => {
@@ -139,7 +137,6 @@ export const cloneDraft = (
 	return draft;
 };
 
-/** Every tab's card opens on the same 28px title row, so switching tabs never moves the title. */
 const EmptyCard = ({
 	title,
 	children,
@@ -187,7 +184,6 @@ const ErrorPanel = ({
 					/>
 				</div>
 			</div>
-			{/* A stored record, not a live event, so it is a note rather than an announced alert. */}
 			<Alert variant="destructive" role="note">
 				<CircleAlert aria-hidden="true" />
 				{headline.name === null ? (
@@ -434,7 +430,6 @@ const RemoveJobDialog = ({
 	</AlertDialog>
 );
 
-/** A vanished job or queue offers the runs list, since retrying the read cannot bring it back. */
 const JobDetailError = ({
 	back,
 	error,
@@ -483,7 +478,6 @@ export const JobDetailPage = (): ReactElement => {
 	const search = route.useSearch();
 	const navigate = route.useNavigate();
 	const { handshake } = useConnection();
-	// Off while the removal runs and after it, so its refresh never refetches the job into "No such job".
 	const [removed, setRemoved] = useState(false);
 	const remove = useRemoveJob();
 	const jobsClient = useJobsClient();
@@ -491,7 +485,6 @@ export const JobDetailPage = (): ReactElement => {
 	const detail = useJob(queue, id, !removed && !remove.isPending);
 	const retry = useRetryJob();
 	const promote = usePromoteJob();
-	// `mutate` is stable, so the palette entries re-register only when the job or a pending flag changes.
 	const { mutate: retryJob, isPending: retrying } = retry;
 	const { mutate: promoteJob, isPending: promoting } = promote;
 	const enqueue = useEnqueueSheet();

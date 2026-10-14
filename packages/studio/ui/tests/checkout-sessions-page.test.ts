@@ -55,7 +55,6 @@ const stubFetch = (response: Response) => {
 	return calls;
 };
 
-/** Asserts exactly one request, so a call that never reached fetch can't pass against `undefined`. */
 const onlyCall = (calls: [string, RequestInit][]): [string, RequestInit] => {
 	expect(calls).toHaveLength(1);
 	const [call] = calls;
@@ -140,7 +139,6 @@ describe("isStaleCheckoutSessionWrite", () => {
 	});
 
 	it("leaves every other failure to the toast alone", () => {
-		// A running create leaves nothing to reload: resubmitting the form replays that session.
 		for (const code of [
 			"checkout_create_in_progress",
 			"invalid_input",

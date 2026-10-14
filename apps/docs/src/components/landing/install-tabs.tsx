@@ -4,7 +4,6 @@ import {
 	highlightRunCommands,
 } from "./kit/highlight";
 
-/** The command for each package manager, highlighted on the server so it paints in colour. */
 export async function InstallTabs({
 	className,
 	kind = "install",

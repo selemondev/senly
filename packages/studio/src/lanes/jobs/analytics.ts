@@ -1,8 +1,3 @@
-/**
- * Activity, metrics and error groups for each queue's window. Finished counts are exact `ZCOUNT`s per bucket;
- * run times, waits, error groups and job lists read the newest `JOBS_SAMPLE_CAP` jobs per queue and state, and
- * `sampled` reports when a window held more than that.
- */
 import { createHash } from "node:crypto";
 
 import type {
@@ -33,13 +28,11 @@ interface HourlyCount {
 	failed: number;
 }
 
-/** Epoch milliseconds, both ends inclusive. */
 interface TimeRange {
 	from: number;
 	to: number;
 }
 
-/** Equal-width buckets ending with the one that holds `now`, each starting on a multiple of `size` since the epoch. */
 interface Window extends TimeRange {
 	size: number;
 	count: number;
@@ -64,7 +57,6 @@ const bucketStarts = (window: Window): string[] =>
 		new Date(window.from + index * window.size).toISOString(),
 	);
 
-/** Nearest-rank percentile (`p` in 0–100) of unsorted values; `null` when there are none. */
 export const percentile = (
 	values: readonly number[],
 	p: number,
@@ -91,10 +83,6 @@ const average = (values: readonly number[]): number | null =>
 const ERROR_NAME = /^([A-Za-z_$][\w$]*)(?:\s\[[^\]]*\])?(?::|$)/;
 const THROWN_NAME = /^([A-Za-z_$][\w$]*(?:Error|Exception))(?:\s\[[^\]]*\])?:/;
 
-/**
- * The class from the newest stack's first line (`TypeError: …`, `Error [ERR_X]: …`); without a stack, a
- * `SomethingError: …` prefix on the reason; else `Error`.
- */
 export const errorClassOf = (
 	stacktrace: readonly string[] | null | undefined,
 	failedReason: string | null | undefined,
@@ -109,29 +97,22 @@ export const errorClassOf = (
 };
 
 const URL_PATTERN = /\b[a-z][a-z0-9+.-]*:\/\/[^\s"'`<>]+/gi;
-// Single quotes only count when they do not sit inside a word, so "can't" stays.
 const QUOTED_PATTERN =
 	/"(?:[^"\\\n]|\\.)*"|`[^`\n]*`|(?<![\w'])'[^'\n]*'(?![\w'])/g;
-// Prefixed ids (`inv_123`, `cus_<uuid>`, `sub_sched_9f…`): the last segment must hold a digit, so `user_id` stays.
 const PREFIXED_ID_PATTERN =
 	/\b([a-z][a-z0-9]{0,15}(?:_[a-z][a-z0-9]{0,15})*)_(?=[A-Za-z0-9-]*\d)[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\b/g;
 const UUID_PATTERN =
 	/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 const HEX_PATTERN = /\b(?:0x[0-9a-f]+|(?=[0-9a-f]*\d)[0-9a-f]{8,})\b/gi;
-// A unit may follow (`30000ms`), but a number inside a word (`base64`, `v2`) stays.
 const NUMBER_PATTERN = /(?<![\w.])\d+(?:\.\d+)*(?!\d)(?!\.\d)/g;
-// An HTTP status stays: a 404 and a 503 are different failures with different fixes.
 const STATUS_CONTEXT =
 	/(?:\bHTTP(?:\/\d(?:\.\d)?)?|\bstatus(?:\s+code)?|\bcode)\s*[:=]?\s*$/i;
 const HTTP_VERSION_CONTEXT = /\bHTTP\/$/i;
-// A status line inside a response body (`502 Bad Gateway`) also keeps its status.
 const STATUS_PHRASE =
 	/^ (?:Bad Request|Unauthorized|Payment Required|Forbidden|Not Found|Method Not Allowed|Request Time-?out|Conflict|Gone|Precondition Failed|(?:Content|Payload) Too Large|Unprocessable (?:Entity|Content)|Too Many Requests|Internal Server Error|Not Implemented|Bad Gateway|Service (?:Temporarily )?Unavailable|Gateway Time-?out)\b/i;
-// An HTML error page (a proxy's 502) reads as its text: the tags carry nothing that tells failures apart.
 const HTML_DOCUMENT = /<(?:!doctype|html|head|body)\b/i;
 const HTML_TAG = /<\/?[a-z!][^<>]*>/gi;
 
-/** The message with markup, urls, quoted values, ids, uuids, hex and numbers replaced, so recurring failures match. */
 export const maskMessage = (message: string): string =>
 	(HTML_DOCUMENT.test(message) ? message.replace(HTML_TAG, " ") : message)
 		.replace(/\s+/g, " ")
@@ -154,7 +135,6 @@ export const maskMessage = (message: string): string =>
 			return "<n>";
 		});
 
-/** Stable id of an error group; `maskedMessage` is `maskMessage`'s output. */
 export const fingerprint = (
 	errorClass: string,
 	maskedMessage: string,
@@ -164,13 +144,11 @@ export const fingerprint = (
 		.digest("hex")
 		.slice(0, 16);
 
-/** The newest finished jobs in the range through `getJobs`, for clients whose sorted-set read fails. */
 const fallbackJobs = async (
 	queue: QueueLike,
 	state: FinishedState,
 	range: TimeRange,
 ): Promise<{ jobs: JobLike[]; capped: boolean }> => {
-	// One job past the cap tells a window the cap cut short from one that holds exactly the cap.
 	const jobs = await queue.getJobs([state], 0, JOBS_SAMPLE_CAP, false);
 	const within = jobs.filter(
 		(job): job is JobLike =>
@@ -189,10 +167,6 @@ const fallbackJobs = async (
 	};
 };
 
-/**
- * `ZREVRANGEBYSCORE` on the state's sorted set, newest first, one entry past the cap so a caller can tell a cut
- * window; `null` when the client lacks it or the read fails.
- */
 const readSortedSet = async (
 	queue: QueueLike,
 	state: FinishedState,
@@ -216,7 +190,6 @@ const readSortedSet = async (
 	}
 };
 
-/** Finish times of the newest jobs in the window, read as sorted-set scores without loading the jobs. */
 const sampleTimes = async (
 	queue: QueueLike,
 	state: FinishedState,
@@ -236,7 +209,6 @@ const sampleTimes = async (
 	};
 };
 
-/** The newest finished jobs in the range: ids from the state's sorted set, then the jobs in batches. */
 export const sampleJobs = async (
 	queue: QueueLike,
 	state: FinishedState,
@@ -250,13 +222,11 @@ export const sampleJobs = async (
 		const batch = await Promise.all(
 			ids.slice(start, start + GET_JOB_BATCH).map((id) => queue.getJob(id)),
 		);
-		// A job removed between the two reads is simply absent.
 		for (const job of batch) if (job?.finishedOn !== undefined) jobs.push(job);
 	}
 	return { jobs, capped: reply.length > JOBS_SAMPLE_CAP };
 };
 
-/** ioredis's pipeline, as far as exact bucket counts need it. */
 interface CountingPipeline {
 	zcount(key: string, min: number | string, max: number | string): unknown;
 	exec(): Promise<[Error | null, unknown][] | null>;
@@ -271,7 +241,6 @@ const isCountingRedis = (client: unknown): client is CountingRedis =>
 
 const FINISHED_STATES: readonly FinishedState[] = ["completed", "failed"];
 
-/** Every bucket's completed and failed count in one round trip; `null` when the client cannot pipeline or a count fails. */
 const countExact = async (
 	queue: QueueLike,
 	window: Window,
@@ -313,7 +282,6 @@ interface CountedQueue {
 	capped: boolean;
 }
 
-/** Exact counts per bucket; a client without a pipeline falls back to the sampled finish times. */
 const countFinished = async (
 	queues: readonly JobsQueue[],
 	window: Window,
@@ -347,7 +315,6 @@ const countFinished = async (
 		}),
 	);
 
-/** Finished counts per queue name in the 24 hourly buckets ending now, oldest first. */
 export const readHourly = async (
 	queues: readonly JobsQueue[],
 	now: Date,
@@ -356,7 +323,6 @@ export const readHourly = async (
 	return new Map(counted.map(({ name, buckets }) => [name, buckets]));
 };
 
-/** `queues` is already narrowed to the requested queue; `state` zeroes the other finished series. */
 export const readActivity = async (
 	queues: readonly JobsQueue[],
 	now: Date,
@@ -402,10 +368,7 @@ const toFinished = (
 	const { id, finishedOn, processedOn } = job;
 	if (id === undefined || finishedOn === undefined) return null;
 	const duration = processedOn === undefined ? null : finishedOn - processedOn;
-	// `processedOn` marks the last attempt's start, so a retried job's wait would include its earlier attempts
-	// and backoff; a delayed job only starts waiting once its delay ends.
 	const ranOnce = (job.attemptsStarted ?? job.attemptsMade) <= 1;
-	// BullMQ parses a missing `delay` field as NaN.
 	const delay = Number.isFinite(job.delay) ? (job.delay ?? 0) : 0;
 	const wait =
 		processedOn === undefined || !ranOnce
@@ -425,7 +388,6 @@ const toFinished = (
 interface Sample {
 	finished: Finished[];
 	sampled: boolean;
-	/** Per queue cut by the cap, the oldest finish time from which every state's sample is complete. */
 	coveredFrom: Map<string, number>;
 }
 
@@ -478,7 +440,6 @@ const refOf = (entry: Finished): JobRef => ({
 	id: entry.id,
 });
 
-/** Counts are exact; durations, waits and job lists come from the sample, failed jobs included: a job that times out is a slow job. */
 export const readMetrics = async (
 	queues: readonly JobsQueue[],
 	now: Date,
@@ -561,10 +522,8 @@ export const readMetrics = async (
 		}
 	>();
 	for (const entry of finished) {
-		// Where the cap cut one state short, failures and runs are compared over the span both samples cover.
 		if (entry.finishedOn < (coveredFrom.get(entry.queue) ?? window.from))
 			continue;
-		// Senly puts record ids in job names (`webhook:deliver:evt_…`); masked, every delivery shares one row.
 		const name = maskMessage(entry.job.name);
 		const key = `${entry.queue}\n${name}`;
 		const group = byName.get(key) ?? {

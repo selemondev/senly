@@ -10,13 +10,10 @@ import {
 import type { PriceListQuery } from "../../../../src/lanes/domain/contract";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 
-/** Every field heals with `.catch`, so a hand-edited URL falls back to the first unfiltered page. */
 export const pricesSearchSchema = z.object({
 	limit: pageSizeField,
 	...cursorSearchFields,
-	/** Held to the lane's id shape, so a hand-edited product heals to no filter. */
 	product: productIdSchema.optional().catch(undefined),
-	/** "all" sends no status: the lane's active and inactive, not archived. */
 	status: z
 		.enum([...priceStatusSchema.options, "all"])
 		.default("all")

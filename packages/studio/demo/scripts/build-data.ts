@@ -10,8 +10,6 @@ import {
 } from "../../../../apps/studio-fixture/src/database";
 import { SEEDED_TABLES, seed } from "../../../../apps/studio-fixture/src/seed";
 
-// The tarball is tied to the PGlite build that wrote it, so rebuild it whenever PGlite is upgraded.
-
 const OUTPUT_PATH = fileURLToPath(
 	new URL("../dist/data/fixture.tar.gz", import.meta.url),
 );
@@ -19,17 +17,12 @@ const OUTPUT_PATH = fileURLToPath(
 const BLOCK = 512;
 const WAL_SEGMENT = /^\/pg_wal\/[0-9A-F]{24}$/;
 
-/**
- * Parameterised statements use PGlite's extended protocol; bare text goes through `exec`, the simple
- * protocol, which is what node-postgres does and what the multi-statement schema file needs.
- */
 const asQueryable = (db: PGlite): Queryable => ({
 	async query<Row>(text: string, values?: unknown[]) {
 		if (values !== undefined && values.length > 0) {
 			return db.query<Row>(text, values);
 		}
 		const results = await db.exec(text);
-		// SAFETY: `Row` is the caller's description of its own select list, as with pg's untyped rows.
 		return { rows: (results.at(-1)?.rows ?? []) as Row[] };
 	},
 });
@@ -76,8 +69,6 @@ const started = performance.now();
 const db = await PGlite.create();
 const client = asQueryable(db);
 
-// initdb copies the build host's zone into postgresql.conf; pin the snapshot to UTC for every visitor.
-// ALTER SYSTEM refuses to run inside the implicit transaction of a multi-statement string.
 for (const setting of ["timezone", "log_timezone"]) {
 	await db.exec(`alter system set ${setting} = 'UTC'`);
 }
@@ -94,8 +85,6 @@ for (const table of SEEDED_TABLES) {
 	counts[table] = counted.rows[0]?.total ?? 0;
 }
 
-// The seed already ran `analyze`. Checkpointing twice around a WAL switch leaves the redo point at the
-// start of a fresh segment, so every older or preallocated segment can be left out of the snapshot.
 await db.exec("checkpoint");
 await db.query("select pg_switch_wal()");
 await db.exec("checkpoint");

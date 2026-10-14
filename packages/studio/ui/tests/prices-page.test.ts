@@ -50,7 +50,6 @@ const stubFetch = (response: Response) => {
 	return calls;
 };
 
-/** Asserts exactly one request, so a call that never reached fetch fails instead of matching undefined. */
 const onlyCall = (calls: [string, RequestInit][]): [string, RequestInit] => {
 	expect(calls).toHaveLength(1);
 	const [call] = calls;
@@ -97,7 +96,6 @@ describe("pricesSearchSchema", () => {
 	});
 
 	it("drops a product filter the lane would refuse as malformed", () => {
-		// The lane checks the product id's shape and answers invalid_query for a malformed one.
 		expect(
 			pricesSearchSchema.parse({ product: "prod_nope" }).product,
 		).toBeUndefined();
@@ -123,7 +121,6 @@ describe("priceQueryFromSearch", () => {
 	});
 
 	it("sends no filter for all", () => {
-		// No status is the lane's own "active and inactive, never archived".
 		const query = priceQueryFromSearch(initialPricesSearch);
 		expect(query).not.toHaveProperty("product");
 		expect(query).not.toHaveProperty("status");
@@ -134,7 +131,6 @@ describe("priceQueryFromSearch", () => {
 
 describe("domain client prices", () => {
 	it("encodes the list's filters into the prices route's query", async () => {
-		// A soft-deleted product leaves its prices behind, nameless.
 		const orphan = {
 			...PRICE,
 			id: "price_40030000-0000-4000-8000-000000000002",
@@ -188,7 +184,6 @@ describe("domain client prices", () => {
 	});
 
 	it("parses a 201 partial body to the partial variant", async () => {
-		// The price exists but a later step failed: still a 201 the page must report, not an error.
 		const partial = {
 			priceId: ID,
 			failedStep: "make_default",
@@ -210,7 +205,6 @@ describe("domain client prices", () => {
 	});
 
 	it("archives through its own action path", async () => {
-		// The lane journals `prices.archive` as its own op, and archiving takes no body.
 		const calls = stubFetch(answer({ id: ID, archived: true }));
 		const client = createDomainClient(CONNECTOR, PAIRING);
 

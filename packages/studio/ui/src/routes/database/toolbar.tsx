@@ -61,7 +61,6 @@ export type ExplorerToolbarProps = {
 	tookMs: number | null;
 	limit: number;
 	onLimitChange: (next: number) => void;
-	/** 1-based, and equal to 0 when the page is empty. */
 	rangeStart: number;
 	rangeEnd: number;
 	total: number | null;
@@ -83,7 +82,6 @@ const SortPopover = ({
 	ExplorerToolbarProps,
 	"columns" | "sort" | "onSortChange"
 >): ReactElement => {
-	// Derived, not seeded: this mounts before the schema loads, so a captured column would stay empty.
 	const [draft, setDraft] = useState<string | null>(null);
 	const column = sort?.column ?? draft ?? columns[0] ?? "";
 	const direction = sort?.direction ?? "asc";
@@ -344,7 +342,6 @@ export const ExplorerToolbar = ({
 							</SelectContent>
 						</Select>
 
-						{/* A status region, because paging and counting change this line without moving focus. */}
 						<span className="db-toolbar__range" role="status">
 							{rangeEnd === 0
 								? "No rows"
@@ -352,7 +349,6 @@ export const ExplorerToolbar = ({
 							{total === null ? null : ` of ${COUNT.format(total)}`}
 						</span>
 
-						{/* An exact total is a full scan, so it is only counted on request. */}
 						{total === null ? (
 							<Button
 								variant="ghost"

@@ -74,7 +74,6 @@ const stubFetch = (response: Response) => {
 	return calls;
 };
 
-/** Asserts exactly one request, so a call that never reached fetch fails instead of matching undefined. */
 const onlyCall = (calls: [string, RequestInit][]): [string, RequestInit] => {
 	expect(calls).toHaveLength(1);
 	const [call] = calls;
@@ -88,7 +87,6 @@ afterEach(() => {
 
 describe("invoicesSearchSchema", () => {
 	it("heals a hand-edited url to the first unfiltered page", () => {
-		// 21 characters is past the lane's cap on a number, which would answer invalid_query.
 		expect(
 			invoicesSearchSchema.parse({
 				limit: "7",
@@ -128,7 +126,6 @@ describe("invoiceQueryFromSearch", () => {
 				number: " INV-1004 ",
 			}),
 		).toMatchObject({ number: "INV-1004" });
-		// The lane rejects `number: ""`, so a cleared box must drop the key.
 		expect(
 			invoiceQueryFromSearch({ ...initialInvoicesSearch, number: "   " }),
 		).not.toHaveProperty("number");
@@ -190,7 +187,6 @@ describe("domain client invoices", () => {
 				"POST",
 				undefined,
 			]);
-			// A content-type on a bodyless request leaves the connector guessing.
 			expect(init.headers).not.toHaveProperty("content-type");
 		}
 	});
@@ -268,7 +264,6 @@ describe("domain client invoices", () => {
 
 describe("isStaleInvoiceWrite", () => {
 	it("reloads for a write the invoice's new state refused", () => {
-		// A payment in flight can still settle the invoice, so the page reloads instead of offering the void again.
 		for (const code of [
 			"invoice_has_no_lines",
 			"invoice_not_draft",

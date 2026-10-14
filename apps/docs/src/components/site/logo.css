@@ -1,4 +1,3 @@
-/* Bars travel past the viewBox edge while they cycle. */
 .site-logo {
 	overflow: visible;
 }
@@ -37,7 +36,6 @@
 		animation: site-logo-follow 520ms var(--site-logo-delay, 0ms) both;
 	}
 
-	/* Hover only where it can end; a tap on touch screens would replay it on every scroll. */
 	@media (hover: hover) {
 		a:hover .site-logo__bar {
 			animation: site-logo-follow 520ms var(--site-logo-delay, 0ms) both;

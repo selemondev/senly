@@ -112,7 +112,6 @@
 	--popover-foreground: #131316;
 	--brand: #ff5800;
 	--brand-emphasis: #c64500;
-	/* The fill is one step deeper than the brand hue so white text meets AA. */
 	--primary: #d14800;
 	--primary-foreground: #ffffff;
 	--primary-border: #bc4100;

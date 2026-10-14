@@ -12,19 +12,16 @@ import type {
 } from "../../../../src/lanes/domain/contract";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 
-/** The URL carries "true"/"false", but a `navigate` carrying prior state passes a boolean; anything else is no filter. */
 export const toActive = (value: unknown): boolean | undefined => {
 	if (value === true || value === "true") return true;
 	if (value === false || value === "false") return false;
 	return undefined;
 };
 
-/** Every field heals with `.catch`, so a hand-edited URL falls back to the endpoints view's newest page. */
 export const webhooksSearchSchema = z.object({
 	limit: pageSizeField,
 	...cursorSearchFields,
 	active: z.preprocess(toActive, z.boolean().optional()).catch(undefined),
-	/** Old links to the retired `queue` view open `deliveries`. */
 	view: z
 		.preprocess(
 			(value) => (value === "queue" ? "deliveries" : value),
@@ -57,7 +54,6 @@ export const webhookEndpointQueryFromSearch = (
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** The window starts at the top of the minute, so the query and its cache key hold still for a minute. */
 export const deliveriesQueryFromSearch = (
 	search: WebhooksSearch,
 	now: Date,
@@ -76,11 +72,9 @@ export const deliveriesQueryFromSearch = (
 	return query;
 };
 
-/** Dispatch matches events by containment and has no wildcard, so an empty list receives nothing. */
 export const listeningLabel = (count: number): string =>
 	count === 0 ? "No events" : count === 1 ? "1 event" : `${count} events`;
 
-/** A url the browser cannot parse stays visible verbatim rather than vanishing. */
 export const hostOf = (url: string): string => {
 	try {
 		const parsed = new URL(url);
@@ -92,7 +86,6 @@ export const hostOf = (url: string): string => {
 
 export const DELIVERIES_LIMIT = 25;
 
-/** A secondary view, so it keeps one cursor and a direction with no page count; a bad cursor heals to the newest page. */
 export const endpointDeliveriesSearchSchema = z.object({
 	deliveriesCursor: webhookDeliveryIdSchema.optional().catch(undefined),
 	deliveriesDirection: z.enum(["newer", "older"]).optional().catch(undefined),

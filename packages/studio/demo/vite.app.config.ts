@@ -18,7 +18,6 @@ export default defineConfig({
 		"import.meta.env.VITE_STUDIO_DEMO": JSON.stringify("1"),
 	},
 	resolve: {
-		// The UI's own build conditions, so it bundles exactly as the shipped Studio does.
 		conditions: ["module", "browser", "default"],
 		alias: {
 			"@/core": fileURLToPath(new URL("../../senly/src", import.meta.url)),
@@ -26,7 +25,6 @@ export default defineConfig({
 	},
 	build: {
 		outDir: `${DIST}/app`,
-		// The worker is already inside; `scripts/build.ts` clears the directory before building it.
 		emptyOutDir: false,
 		reportCompressedSize: false,
 	},

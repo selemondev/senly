@@ -94,7 +94,6 @@ import type { StudioSession } from "./session";
 const PALETTE_HOTKEY: RawHotkey = { key: "K", mod: true };
 const THEME_HOTKEY: RawHotkey = { key: "L", mod: true, shift: true };
 
-/** Matches the 48rem switch in `studio.css`, so the markup and the layout change on the same pixel. */
 const COMPACT_QUERY = "(max-width: 47.99rem)";
 
 const subscribeCompact = (onChange: () => void): (() => void) => {
@@ -103,12 +102,9 @@ const subscribeCompact = (onChange: () => void): (() => void) => {
 	return () => query.removeEventListener("change", onChange);
 };
 
-/** `activeNavTo` picks the longest matching destination, so exactly one row is active. */
 const isNavActive = (pathname: string, to: string | undefined): boolean =>
 	to !== undefined && activeNavTo(pathname) === to;
 
-// A section is open on arrival when it is the API section or holds the current route.
-// A section the reader clicked keeps their choice, or its own control would do nothing.
 const DEFAULT_OPEN_SECTION = "api";
 
 const isSectionOpen = (
@@ -122,17 +118,13 @@ const isSectionOpen = (
 	return group.items.some((item) => isNavActive(pathname, item.to));
 };
 
-// Set when the reference is hosted on the UI's own origin, where both apps share the pairing through
-// sessionStorage; it then opens in the same tab and carries no fragment.
 const SAME_ORIGIN_REFERENCE_URL =
 	import.meta.env.VITE_STUDIO_REFERENCE_URL === ""
 		? undefined
 		: import.meta.env.VITE_STUDIO_REFERENCE_URL;
 
-// The in-browser demo has no connector to re-read or re-pair, and forgetting its pairing strands the visitor.
 const CONNECTOR_CONTROLS = import.meta.env.VITE_STUDIO_DEMO !== "1";
 
-/** Drives the icon from the whole row's hover and focus, since the icon's own hover fires only on the 15px glyph. */
 const NavRow = ({
 	item,
 	externalHref,
@@ -148,10 +140,8 @@ const NavRow = ({
 	const Icon = item.icon;
 	const to = item.to;
 	const disabled = to === undefined && externalHref === undefined;
-	// The Link's own match misses `alsoOwns` paths, so current-page state uses the active check.
 	const active = isNavActive(pathname, to);
 
-	// A row that cannot be opened must not animate, since motion signals that it responds.
 	const play = () => {
 		if (!disabled) icon.current?.startAnimation();
 	};
@@ -159,7 +149,6 @@ const NavRow = ({
 		icon.current?.stopAnimation();
 	};
 
-	// Real links keep Cmd/Ctrl and middle-click new tabs; a row with nowhere to go stays a disabled button.
 	let link: ReactElement | undefined;
 	if (externalHref !== undefined) {
 		link =
@@ -169,7 +158,6 @@ const NavRow = ({
 				<a href={externalHref} />
 			);
 	} else if (to !== undefined) {
-		// The Link sets aria-current itself on a prefix match, which would mark Tables current on the SQL console too.
 		link = <Link to={to} activeOptions={{ exact: true }} />;
 	}
 
@@ -194,7 +182,6 @@ const NavRow = ({
 					className="studio-nav__icon"
 				/>
 				<span className="studio-nav__label">{item.label}</span>
-				{/* Trailing, because it qualifies the destination rather than labelling it. */}
 				{item.external === true ? (
 					<ArrowUpRight
 						size={12}
@@ -230,7 +217,6 @@ export const RootLayout = () => {
 	);
 };
 
-/** Focuses the frame directly rather than following the fragment, because the fragment carries pairing. */
 const SkipLink = () => (
 	<a
 		href="#main"
@@ -288,7 +274,6 @@ const ThemeButton = ({
 	</Button>
 );
 
-/** Every setting gets a description so the menu reads without a manual. */
 const SettingRow = ({
 	label,
 	description,
@@ -309,7 +294,6 @@ const SettingRow = ({
 	</div>
 );
 
-/** The whole row is the hit target, not just the chevron, and it omits the value the opened surface shows. */
 const SettingLinkRow = ({
 	label,
 	description,
@@ -338,7 +322,6 @@ const SettingLinkRow = ({
 	</button>
 );
 
-/** Appearance opens the personalization dialog rather than toggling, so themes can be previewed. */
 const SettingsMenu = ({
 	gearRef,
 	handshake,
@@ -354,7 +337,6 @@ const SettingsMenu = ({
 	onUnpair: () => void;
 	gearRef: RefObject<HTMLButtonElement | null>;
 }) => {
-	// A row that opens a dialog closes the menu first, or the menu sits over the dialog.
 	const [open, setOpen] = useState(false);
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
@@ -388,7 +370,6 @@ const SettingsMenu = ({
 
 				<Separator />
 
-				{/* Only the API version shows here; the other facts live in the header, the banner and bug reports. */}
 				<dl className="studio-settings__facts">
 					<div>
 						<dt>API version</dt>
@@ -455,15 +436,12 @@ const ConnectedShell = ({
 		createDomainClient(session.client, session.pairing),
 		handshake !== undefined,
 	);
-	// Hidden only on a definite "no queues", so a slow or failed probe never takes the page away.
 	const jobsOn = useJobsAvailable() !== false;
 	const [paletteOpen, setPaletteOpen] = useState(false);
 	const [personalizationOpen, setPersonalizationOpen] = useState(false);
 	const [reportOpen, setReportOpen] = useState(false);
 	const [confirmingUnpair, setConfirmingUnpair] = useState(false);
-	// Only sections the reader clicked land here; the rest use the default in `isSectionOpen`.
 	const [sections, setSections] = useState<Record<string, boolean>>({});
-	// Rail and drawer state are separate, so collapsing the desktop rail never empties the phone drawer.
 	const compact = useSyncExternalStore(
 		subscribeCompact,
 		() => window.matchMedia(COMPACT_QUERY).matches,
@@ -480,21 +458,16 @@ const ConnectedShell = ({
 	const mainRef = useRef<HTMLElement>(null);
 	const triggerRef = useRef<HTMLButtonElement>(null);
 	const gearRef = useRef<HTMLButtonElement>(null);
-	// `dialog` skips the trigger on close, since handing focus back would pull it out of the dialog that took it.
 	const drawerExit = useRef<"main" | "dialog" | null>(null);
-	// Base UI's own return would swap a focused `main` for its first tabbable, the page's search box.
 	const unpairReturn = useRef<HTMLElement | "settings" | null>(null);
 	const firstPath = useRef(true);
 
-	// A layout effect runs before passive ones, so a detail page's own title always lands after this one.
 	useLayoutEffect(() => {
 		document.title = pageTitle(location.pathname, {
 			notFound: isUnmatched(router, location.pathname),
 		});
 	}, [location.pathname, router]);
 
-	// After the first load, focus moves to the new view, unless a route opened its own dialog
-	// or the change came from a route-backed tab, whose arrow-key row keeps focus.
 	useEffect(() => {
 		if (firstPath.current) {
 			firstPath.current = false;
@@ -512,7 +485,6 @@ const ConnectedShell = ({
 		return () => cancelAnimationFrame(frame);
 	}, [location.pathname]);
 
-	// The reference app pairs via the fragment like the shell, using the connector address, never the dev proxy.
 	const referenceHref =
 		SAME_ORIGIN_REFERENCE_URL ??
 		`${session.client.target}/reference/#token=${session.pairing.token}&port=${session.pairing.port}`;
@@ -526,7 +498,6 @@ const ConnectedShell = ({
 				hotkey: PALETTE_HOTKEY,
 				keywords: ["command", "search"],
 				run: () => {
-					// Palette actions would stack a second sheet or skip the page's discard prompt.
 					if (!isModalOpen()) setPaletteOpen(true);
 				},
 			},
@@ -608,11 +579,9 @@ const ConnectedShell = ({
 		);
 	}
 
-	// One set of rail parts, docked on wide screens and in a drawer on narrow ones.
 	const railParts = (
 		<>
 			<SidebarHeader className="studio-sidebar__header">
-				{/* The instance is what the reader is looking at, so the product name sits second and quiet. */}
 				<span className="studio-sidebar__app" title={handshake.appName}>
 					{handshake.appName}
 				</span>
@@ -632,7 +601,6 @@ const ConnectedShell = ({
 									<NavRow
 										key={item.id}
 										item={item}
-										// External items need this run's pairing fragment, so the href is built here.
 										externalHref={
 											item.external === true ? referenceHref : undefined
 										}
@@ -648,7 +616,6 @@ const ConnectedShell = ({
 						</SidebarMenu>
 					);
 
-					// A group without a heading holds top-level rows, so they sit flush and cannot collapse.
 					if (group.label === undefined) {
 						return (
 							<SidebarGroup key={group.id} className="studio-nav-group--top">
@@ -668,14 +635,12 @@ const ConnectedShell = ({
 									}));
 								}}
 							>
-								{/* Base UI gives the label div the button role, focus and Enter/Space, so the keyboard keeps it. */}
 								<CollapsibleTrigger
 									nativeButton={false}
 									render={<SidebarGroupLabel />}
 									className="studio-nav__section"
 								>
 									{group.label}
-									{/* The disclosure arrow is the control, so it survives the no-icons rule. */}
 									<ChevronDown
 										size={13}
 										aria-hidden="true"
@@ -692,7 +657,6 @@ const ConnectedShell = ({
 				<SettingsMenu
 					gearRef={gearRef}
 					handshake={handshake}
-					// The drawer closes first, or it would sit undimmed above the dialog's backdrop.
 					onOpenPersonalization={() => {
 						if (compact) drawerExit.current = "dialog";
 						setDrawerOpen(false);
@@ -720,7 +684,6 @@ const ConnectedShell = ({
 	return (
 		<ConnectionContext.Provider value={{ client: session.client, handshake }}>
 			<SkipLink />
-			{/* On a narrow screen the header trigger drives the drawer, so the provider gets the drawer's state. */}
 			<SidebarProvider
 				open={compact ? drawerOpen : railOpen}
 				onOpenChange={compact ? setDrawerOpen : setRailOpen}
@@ -734,7 +697,6 @@ const ConnectedShell = ({
 								const exit = drawerExit.current;
 								drawerExit.current = null;
 								if (exit === null) return true;
-								// Base UI would focus the frame's first tabbable, so focus the frame here instead.
 								if (exit === "main")
 									mainRef.current?.focus({ preventScroll: true });
 								return false;
@@ -774,7 +736,6 @@ const ConnectedShell = ({
 					</main>
 				</SidebarInset>
 			</SidebarProvider>
-			{/* Mounted beside the rail, since the phone drawer that opens these closes as they open. */}
 			<PersonalizationDialog
 				open={personalizationOpen}
 				onOpenChange={setPersonalizationOpen}
@@ -813,10 +774,6 @@ const ConnectedShell = ({
 	);
 };
 
-/**
- * A persistent bar, not a badge: a mislabelled environment is how someone
- * edits production believing it is local.
- */
 const EnvironmentBanner = ({ handshake }: { handshake: Handshake }) => {
 	const text = connectionBanner(handshake);
 	if (text === null) return null;

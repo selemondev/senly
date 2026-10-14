@@ -7,7 +7,6 @@ import {
 import type { PaymentIntentListQueryInput } from "../../../../src/lanes/domain/contract";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 
-/** Every field heals with `.catch`, so a hand-edited URL falls back to the newest page. */
 export const paymentIntentsSearchSchema = z.object({
 	limit: pageSizeField,
 	...cursorSearchFields,

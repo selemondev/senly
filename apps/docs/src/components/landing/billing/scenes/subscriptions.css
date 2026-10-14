@@ -247,7 +247,6 @@
 	transition: margin-left 600ms var(--bs-ease);
 }
 
-/* Labels sit in their own lane above the bars, so the cursor never crosses them. */
 .billing-subs__period {
 	display: flex;
 	flex-direction: column;
@@ -404,7 +403,6 @@
 	animation: billing-subs-enter 400ms var(--bs-ease) both;
 }
 
-/* Cards behind the front one only show their edge, so their text never bleeds through. */
 .billing-subs__invoice > * {
 	opacity: calc(1 - min(var(--k), 1));
 	transition: opacity 300ms var(--bs-ease);

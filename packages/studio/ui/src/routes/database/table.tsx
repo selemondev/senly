@@ -30,10 +30,8 @@ import { ExplorerToolbar } from "./toolbar";
 
 const route = getRouteApi("/database/$table");
 
-/** Rows a skeleton stands in for, so the grid area keeps its height. */
 const SKELETON_ROWS = 12;
 
-/** One entry per position of a composite key, so each column shows the column it actually points at. */
 const foreignKeysByColumn = (
 	meta: TableMeta | null,
 ): Record<string, { table: string; column: string }> => {
@@ -63,13 +61,11 @@ export const DatabaseTablePage = (): ReactElement => {
 	);
 	const rows = useTableRows(client, query);
 
-	// Keyed on the filters it was asked for, so changing them retires the number instead of showing a stale total.
 	const countKey = `${query.schema}.${query.table}|${query.filters.map(encodeFilter).join("&")}`;
 	const [countFor, setCountFor] = useState<string | null>(null);
 	const count = useTableRowCount(client, query, countFor === countKey);
 
 	const [activeRow, setActiveRow] = useState<number | null>(null);
-	// Kept out of the URL so a shared link never hides a column from the person opening it.
 	const [hidden, setHidden] = useState<Record<string, true>>({});
 
 	const meta =
@@ -78,13 +74,10 @@ export const DatabaseTablePage = (): ReactElement => {
 				candidate.name === table && candidate.schema === search.schema,
 		) ?? null;
 
-	/** Every sort, page-size or filter change resets `offset` in the same write, so `offset` has one owner. */
 	const setSearch = (patch: Partial<TableSearch>): void => {
-		// `replace` so sort clicks don't pile up history entries for the back button.
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
 
-	// `keepPreviousData` would show the previous table's rows under the new header, so a page from another table counts as absent.
 	const fresh =
 		rows.data !== undefined &&
 		rows.data.table === table &&
@@ -96,7 +89,6 @@ export const DatabaseTablePage = (): ReactElement => {
 	for (const column of meta?.columns ?? []) columnsByName[column.name] = column;
 	const foreignKeys = foreignKeysByColumn(meta);
 
-	// The grid reads rows positionally, so hidden columns are dropped from both the column list and each row.
 	const gridColumns: DataGridColumn[] = [];
 	const keptIndexes: number[] = [];
 	for (let index = 0; index < columnNames.length; index++) {
@@ -126,7 +118,6 @@ export const DatabaseTablePage = (): ReactElement => {
 			: pageRows.map((row) => keptIndexes.map((index) => row[index] ?? null));
 
 	const exact = count.data?.count;
-	// Names what matched nothing; the chips above carry "Clear filters".
 	const [firstFilter] = query.filters;
 	const emptyMessage =
 		firstFilter === undefined
@@ -134,7 +125,6 @@ export const DatabaseTablePage = (): ReactElement => {
 			: query.filters.length === 1
 				? `No rows match ${describeFilter(firstFilter)}.`
 				: `No rows match all ${query.filters.length} filters.`;
-	// The sheet shows the whole row, including hidden columns: the reader asked for the record.
 	const activeValues = activeRow === null ? undefined : pageRows[activeRow];
 	const fields: RowField[] =
 		activeValues === undefined

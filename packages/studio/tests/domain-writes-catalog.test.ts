@@ -1,4 +1,3 @@
-// The Docker half runs the real `$api` because it checks SDK behaviour studio relies on: events, audit, the archive cascade and the delete refusal.
 import { createSenly } from "@senly/core";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
@@ -78,7 +77,6 @@ const sdkPrice = {
 	updated_at: null,
 };
 
-/** A graduated price as `prices.create` answers it: inactive, no amount. */
 const sdkTieredPrice = {
 	...sdkPrice,
 	unit_amount: null,
@@ -139,7 +137,6 @@ const discountInput = {
 
 const NOW = new Date(1_700_000_100 * 1000);
 
-/** An `ApiError` as the SDK throws it, wrapped one link deep. */
 const apiError = (statusCode: number, message: string): Error =>
 	Object.assign(new Error(message), {
 		name: "ENDPOINT_ERROR",
@@ -439,7 +436,6 @@ describe("catalog product writes without an instance", () => {
 	});
 
 	it("reports a missing meter on create as the payload's fault", async () => {
-		// The adapter's meter check throws a plain Error with no status, which the lane's not-found fallback catches.
 		const { api } = recorder(async () => {
 			throw new Error("Meter mtr_x not found");
 		});
@@ -553,7 +549,6 @@ describe("catalog price writes without an instance", () => {
 		]);
 		expect(calls[2]?.context).toEqual({ params: { id: PRICE_ID } });
 		expect(error.code).toBe("invalid_input");
-		// The price exists, archived: "nothing was saved" would be untrue.
 		expect(error.message).toBe(
 			"The last tier must have up_to as null to represent the final/infinity tier. The new price was archived, so nothing is live.",
 		);
@@ -727,7 +722,6 @@ describe("catalog discount writes without an instance", () => {
 	});
 
 	it("reports a missing target on create as the payload's fault", async () => {
-		// Nothing addresses the discount yet, so a 404 means a product, price or customer the payload named.
 		const sentence = `Product '${PRODUCT_ID}' not found`;
 		const { api } = discountRecorder(async () => {
 			throw apiError(404, sentence);
@@ -845,32 +839,27 @@ describe.skipIf(writeSkip !== null)(
 		let kit: TestDatabase;
 		let cache: TestRedis;
 		let client: Redis;
-		/** Booted like a user's app, since the cascade and delete refusal under test are the SDK's. */
 		let senly: {
 			$context: Promise<unknown>;
 			$api: DomainWriteCallables;
 			$queues: Promise<Record<string, { close(): Promise<void> }> | undefined>;
 		};
 
-		/** The columns hold the bare uuid, not the prefixed public id. */
 		const rowId = (publicId: string) => publicId.replace(/^[a-z]+_/, "");
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
 			cache = await createTestRedis();
 
-			// Same switches launchStudio sets: studio mode skips schedulers and env validation.
 			process.env.SENLY_STUDIO = "1";
 			process.env.NODE_ENV = "development";
 			client = new Redis({ host: cache.host, port: cache.port });
 
-			// SAFETY: the instance's public type is `Payment`, which studio never imports, so the suite reads it structurally.
 			senly = createSenly({
 				appName: "studio-catalog-writes-test",
 				baseURL: "http://127.0.0.1:4983",
 				secret: "studio-catalog-writes-test-secret",
 				database: kit.pool,
-				// SAFETY: bridges ioredis' overloaded signatures onto the adapter's structural client, as the core suites do.
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
 
@@ -878,7 +867,6 @@ describe.skipIf(writeSkip !== null)(
 		}, 240_000);
 
 		afterAll(async () => {
-			// BullMQ queues hold ioredis connections; close them or the suite hangs.
 			const queues = await senly?.$queues;
 			await Promise.allSettled(
 				Object.values(queues ?? {}).map((queue) => queue.close()),

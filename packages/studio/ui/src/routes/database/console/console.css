@@ -1,17 +1,13 @@
 .sql-console {
-	/* Sized against the console, not the viewport, because side rails take a varying share. */
 	container: sql-console / inline-size;
 	display: grid;
-	/* minmax(0, …) lets the column shrink, so a wide toolbar or grid can't overflow the cell. */
 	grid-template-columns: minmax(0, 1fr);
-	/* Overridden inline while the divider moves. */
 	grid-template-rows: auto 260px auto 1fr;
 	height: 100%;
 	min-height: 0;
 	background: var(--senly-color-background);
 }
 
-/* Wraps on narrow panes; the 48px floor and 10px inset match `.db-toolbar` so both top bars line up. */
 .sql-console__bar {
 	display: flex;
 	flex-wrap: wrap;
@@ -30,17 +26,14 @@
 	font-size: var(--senly-text-sm);
 }
 
-/* An empty notice would still wrap onto its own line and grow the bar. */
 .sql-console__notice:empty {
 	display: none;
 }
 
-/* Reserves Cancel-with-spinner's width (86px) so swapping Run and Cancel moves nothing. */
 .sql-console__action {
 	display: flex;
 	flex: none;
 	width: 5.5rem;
-	/* Twice the bar gap, so the primary action stands apart. */
 	margin-inline-end: 8px;
 }
 
@@ -48,7 +41,6 @@
 	flex: 1 1 auto;
 }
 
-/* The results skeleton can't tell a slow query from a stuck one, so the button spins too. */
 .sql-console__spinner {
 	flex: none;
 	width: 12px;
@@ -65,7 +57,6 @@
 	}
 }
 
-/* Tabular digits so a tick from 9.9s to 10.0s doesn't shift the text. */
 .sql-console__elapsed {
 	color: var(--senly-color-muted-foreground);
 	font-variant-numeric: tabular-nums;
@@ -89,8 +80,6 @@
 	overflow: hidden;
 }
 
-/* A flex column, because in a block parent the grid measures height 0 and renders no rows.
-   The `min-height: 0` above stops the 1fr track overflowing the shell. */
 .sql-console__results {
 	display: flex;
 	flex-direction: column;
@@ -101,7 +90,6 @@
 	background: var(--senly-color-card);
 }
 
-/* 6px visible, 24px to grab: the pseudo-element widens the hit area without moving layout. */
 .sql-console__divider {
 	position: relative;
 	z-index: 1;

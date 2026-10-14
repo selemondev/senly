@@ -1,9 +1,5 @@
 import type { Handshake } from "../lib/connector";
 
-/**
- * Non-development always warns, so production is never mistaken for local.
- * Read-only warns everywhere, so every disabled action has its reason on screen.
- */
 export const connectionBanner = (
 	handshake: Pick<Handshake, "environment" | "readOnly" | "appName">,
 ): string | null => {

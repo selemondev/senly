@@ -4,8 +4,6 @@ import { cn } from "./cn";
 import type { PackageManager } from "./package-manager";
 import ICONS from "./package-manager-icons.json";
 
-// Bodies are the vscode-icons `file-type-*` marks (MIT), copied from Iconify's 32×32 set.
-// pnpm's white squares follow the text colour so they stay visible on the light band.
 const BODIES: Record<PackageManager, string> = {
 	...ICONS,
 	pnpm: ICONS.pnpm.replace('fill="#fff"', 'fill="currentColor"'),

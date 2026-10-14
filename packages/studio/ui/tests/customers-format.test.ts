@@ -61,15 +61,12 @@ describe("statusTone", () => {
 
 describe("formatMoney", () => {
 	it("scales integer minor units by the currency's own exponent", () => {
-		// `Intl` separates a currency code from its amount with U+00A0.
 		expect(formatMoney(987_500, "KES")).toBe("KES\u00A09,875.00");
 		expect(formatMoney(1999, "usd")).toBe("$19.99");
-		// JPY has no minor unit: dividing by 100 would misstate it 100-fold.
 		expect(formatMoney(1999, "JPY")).toBe("¥1,999");
 	});
 
 	it("still scales an unformattable code instead of printing the integer", () => {
-		// Not a three-letter code, so `Intl` refuses it outright.
 		expect(formatMoney(1999, "US")).toBe("19.99 US");
 	});
 });

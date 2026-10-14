@@ -84,7 +84,6 @@ describe("saved queries", () => {
 
 		expect(result.refused).toBeNull();
 		expect(result.list).toHaveLength(1);
-		// The identity and the creation date belong to the first save.
 		expect(result.list[0]).toMatchObject({
 			id: "q-1",
 			sql: "select 2",
@@ -124,7 +123,6 @@ describe("saved queries", () => {
 		expect(result.refused).toBe("unnamed");
 		expect(result.saved).toBeNull();
 		expect(store.list()).toEqual([]);
-		// A refusal writes nothing, so a reload cannot show a nameless row.
 		expect(storage.getItem(savedKey(SCOPE))).toBeNull();
 	});
 
@@ -145,7 +143,6 @@ describe("saved queries", () => {
 		});
 
 		expect(atCap.refused).toBeNull();
-		// Truncating would silently overwrite a query sharing the first 80 characters, so the store refuses.
 		expect(overCap.refused).toBe("overlong");
 		expect(overCap.saved).toBeNull();
 		expect(store.list().map((row) => row.id)).toEqual(["q-1"]);
@@ -163,7 +160,6 @@ describe("saved queries", () => {
 			at: 9_999,
 		});
 
-		// Authored work is never evicted to make room for authored work.
 		expect(result.refused).toBe("full");
 		expect(result.saved).toBeNull();
 		expect(result.list).toHaveLength(SAVED_MAX_ENTRIES);
@@ -199,7 +195,6 @@ describe("saved queries", () => {
 		});
 
 		expect(result.refused).toBe("unwritable");
-		// Still listed for this session, so the reader's work is on screen.
 		expect(store.list()).toHaveLength(1);
 		expect(storage.getItem(savedKey(SCOPE))).toBeNull();
 	});

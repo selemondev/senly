@@ -1,5 +1,3 @@
-// Studio's checkout pages show sessions in every state the SDK leaves, so the fixture must seed rows the SDK would write.
-
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -39,7 +37,6 @@ describe.skipIf(skip !== null)("studio fixture checkout sessions", () => {
 		await kit?.teardown();
 	});
 
-	// Measured against the seed's run, not the wall clock, so the split holds however late this runs.
 	it("seeds 25 sessions across every status, expiry and link case", async () => {
 		const { rows } = await kit.pool.query(
 			`select mode::text as mode, status::text as status, expires_at < $1 as past,
@@ -106,7 +103,6 @@ describe.skipIf(skip !== null)("studio fixture checkout sessions", () => {
 	});
 
 	it("bills PAYMENT sessions only on active one-time prices", async () => {
-		// The left joins turn a session with no lines into a null-typed row.
 		const { rows } = await kit.pool.query(
 			`select cs.mode::text as mode, p.type::text as type, p.active,
 			        count(l.id)::int as lines, count(distinct cs.id)::int as sessions
@@ -141,7 +137,6 @@ describe.skipIf(skip !== null)("studio fixture checkout sessions", () => {
 		expect(rows).toEqual([{ wrong: 0 }]);
 	});
 
-	// The SDK lists sessions by id descending, so ids must rise with created_at.
 	it("gives sessions ids in creation order", async () => {
 		const { rows } = await kit.pool.query<{ ordered: boolean | null }>(
 			`select bool_and(coalesce(prev_created <= created_at, true)) as ordered

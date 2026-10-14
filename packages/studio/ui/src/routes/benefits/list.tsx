@@ -58,7 +58,6 @@ import "./benefits.css";
 
 const route = getRouteApi("/benefits/");
 
-/** A filter's "no filter" option — a Select needs a non-empty value. */
 const ALL = "__all";
 
 const ALL_TYPES_LABEL = "All types";
@@ -162,17 +161,14 @@ export const BenefitsListPage = (): ReactElement => {
 	const list = useBenefitList(client, query);
 
 	const setSearch = (patch: Partial<BenefitsSearch>): void => {
-		// `replace` so paging does not fill history the back button must walk out of.
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
 
-	// Untrimmed, so typing a space survives; a new term resets the cursor to page one.
 	const box = useSearchTerm(search.q ?? "", (term) =>
 		setSearch({ q: term.trim() === "" ? undefined : term, ...firstPage }),
 	);
 	const searchInput = useRef<HTMLInputElement>(null);
 
-	// The box runs ahead of the fetch, so the empty state names the term the lane answered.
 	const committed = (search.q ?? "").trim();
 
 	const rows = list.data?.data ?? [];
@@ -223,7 +219,6 @@ export const BenefitsListPage = (): ReactElement => {
 						className="domain-list__new"
 						disabled={handshake.readOnly}
 						focusableWhenDisabled
-						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
 						aria-label={
 							handshake.readOnly
 								? disabledActionLabel(CREATE_LABEL, READ_ONLY_REASON)
@@ -262,7 +257,6 @@ export const BenefitsListPage = (): ReactElement => {
 									aria-label="Clear search"
 									onClick={() => {
 										box.clear();
-										// The button leaves with the term, so focus returns to the box.
 										searchInput.current?.focus();
 									}}
 								>

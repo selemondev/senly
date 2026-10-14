@@ -148,7 +148,6 @@ const ACTIVE_ITEMS: Record<DiscountActiveFilter, string> = {
 	inactive: "Inactive",
 };
 
-/** The SDK's cap on a code; a longer term is an invalid query. */
 const CODE_MAX_LENGTH = 50;
 
 export const DiscountsListPage = (): ReactElement => {
@@ -160,7 +159,6 @@ export const DiscountsListPage = (): ReactElement => {
 
 	const query = useMemo(() => discountQueryFromSearch(search), [search]);
 	const list = useDiscountList(client, query);
-	// The overview already caches the total, so the cursor-paged list never counts the table.
 	const overview = useDomainOverview(client);
 	const total = overview.data?.counters.discounts;
 
@@ -168,13 +166,11 @@ export const DiscountsListPage = (): ReactElement => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
 
-	// Untrimmed, so typing a space between words survives; a new code resets the cursor to page one.
 	const box = useSearchTerm(search.code, (term) =>
 		setSearch({ code: term, ...firstPage }),
 	);
 	const searchInput = useRef<HTMLInputElement>(null);
 
-	// The box runs ahead of the fetch, so the empty state names the code the lane answered.
 	const committed = search.code.trim();
 
 	const rows = list.data?.data ?? [];
@@ -221,7 +217,6 @@ export const DiscountsListPage = (): ReactElement => {
 						className="domain-list__new"
 						disabled={handshake.readOnly}
 						focusableWhenDisabled
-						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
 						aria-label={
 							handshake.readOnly
 								? disabledActionLabel("Create discount", READ_ONLY_REASON)
@@ -260,7 +255,6 @@ export const DiscountsListPage = (): ReactElement => {
 									aria-label="Clear search"
 									onClick={() => {
 										box.clear();
-										// The button leaves with the term, so focus returns to the box.
 										searchInput.current?.focus();
 									}}
 								>
@@ -356,7 +350,6 @@ export const DiscountsListPage = (): ReactElement => {
 						pager={pager}
 						limit={search.limit}
 						noun="Discounts"
-						// The overview total covers every discount, not a filtered page.
 						total={filtered === null ? total : undefined}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}

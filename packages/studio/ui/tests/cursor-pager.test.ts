@@ -45,7 +45,6 @@ describe("cursorPager", () => {
 			starting_after: undefined,
 			page: 2,
 		});
-		// The cursor's own row is older than this page, so Next stays open.
 		expect(middle.next).toEqual({
 			starting_after: "c",
 			ending_before: undefined,
@@ -116,7 +115,6 @@ describe("cursorPager", () => {
 			ending_before: undefined,
 			page: undefined,
 		});
-		// Page 1 is only reached when a backward read finds nothing newer.
 		expect(unknown.previous).toEqual({
 			ending_before: "d",
 			starting_after: undefined,
@@ -131,7 +129,6 @@ describe("cursorPager", () => {
 		});
 		expect(head.range).toEqual({ from: 1, to: 2 });
 		expect(head.previous).toBeNull();
-		// A short head does not end where page 2 begins, so Next stays unnumbered.
 		expect(head.next?.page).toBeUndefined();
 	});
 });

@@ -41,10 +41,8 @@ const recordingLane = (): { lane: DomainLane; calls: Recorded[] } => {
 		(method: string) =>
 		(...args: unknown[]): Promise<never> => {
 			calls.push({ method, args });
-			// SAFETY: routes only forward the lane's answer, so a marker stands in for every return type.
 			return Promise.resolve({ recorded: method } as never);
 		};
-	// SAFETY: only the checkout session routes run here, and they reach only the methods defined below.
 	const lane = {
 		listCheckoutSessions: record("listCheckoutSessions"),
 		getCheckoutSession: record("getCheckoutSession"),
@@ -190,7 +188,6 @@ describe("studio domain checkout session routes", () => {
 });
 
 describe("studio domain checkout session refusals over the routes", () => {
-	/** An `ApiError` as the SDK throws it, wrapped one link deep. */
 	const apiError = (
 		statusCode: number,
 		errorCode: string,
@@ -264,7 +261,6 @@ describe("studio domain checkout session refusals over the routes", () => {
 			},
 			benefits: { create: unexpected, update: unexpected, delete: unexpected },
 		};
-		// SAFETY: every case fails inside or before a write, so no read reaches the context.
 		const lane = createDomainLane({
 			ctxPromise: Promise.resolve({} as DomainContext),
 			api,
@@ -372,10 +368,8 @@ describe("studio domain checkout session writes on a read-only connector", () =>
 		(await readFile(journalPath(root), "utf8").catch(() => ""))
 			.split("\n")
 			.filter((line) => line !== "")
-			// SAFETY: the journal writes one entry per line.
 			.map((line) => JSON.parse(line) as RpcJournalEntry);
 
-	// The journal lands from the `finish` listener a tick after `fetch` resolves, so poll instead of sleeping.
 	const entries = async (
 		root: string,
 		expected: number,

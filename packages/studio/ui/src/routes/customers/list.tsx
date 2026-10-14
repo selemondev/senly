@@ -165,22 +165,18 @@ export const CustomersListPage = (): ReactElement => {
 
 	const query = useMemo(() => customerQueryFromSearch(search), [search]);
 	const list = useCustomerList(client, query);
-	// The overview already caches the total, so the cursor-paged list never counts the table.
 	const overview = useDomainOverview(client);
 	const total = overview.data?.counters.customers;
 
 	const setSearch = (patch: Partial<CustomersSearch>): void => {
-		// `replace` so paging does not fill history the back button must walk out of.
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
 
-	// Untrimmed, so typing a space between words survives; a new term resets the cursor to page one.
 	const box = useSearchTerm(search.q ?? "", (term) =>
 		setSearch({ q: term === "" ? undefined : term, ...firstPage }),
 	);
 	const searchInput = useRef<HTMLInputElement>(null);
 
-	// The box runs ahead of the fetch, so the empty state names the trimmed term the lane answered.
 	const committed = (search.q ?? "").trim();
 
 	const rows = list.data?.data ?? [];
@@ -216,7 +212,6 @@ export const CustomersListPage = (): ReactElement => {
 						className="domain-list__new"
 						disabled={handshake.readOnly}
 						focusableWhenDisabled
-						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
 						aria-label={
 							handshake.readOnly
 								? disabledActionLabel("Create customer", READ_ONLY_REASON)
@@ -253,7 +248,6 @@ export const CustomersListPage = (): ReactElement => {
 									aria-label="Clear search"
 									onClick={() => {
 										box.clear();
-										// The button leaves with the term, so focus returns to the box.
 										searchInput.current?.focus();
 									}}
 								>

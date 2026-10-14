@@ -73,7 +73,6 @@ const ADD_LINE_HOTKEY: RawHotkey = { key: "A" };
 
 const COUNT = new Intl.NumberFormat();
 
-// Paid is set only after the provider confirms; past-due changes the word too, so colour is not the only signal.
 export const INVOICE_STATUSES: Record<
 	InvoiceStatus,
 	{ label: string; tone: StatusTone }
@@ -105,7 +104,6 @@ export const InvoiceStatusBadge = ({
 	return <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>;
 };
 
-// An uncollectible or void invoice will not be paid, so it shows no due date.
 const InvoiceDueStamp = ({
 	invoice,
 }: {
@@ -267,7 +265,6 @@ export const InvoiceDetailPage = (): ReactElement => {
 	const { handshake } = useConnection();
 	const detail = useInvoice(client, id);
 	const [editing, setEditing] = useState(false);
-	// Each keeps its line while closing, so the exit animation never shows another title.
 	const [lineSheet, setLineSheet] = useState<LineTarget>({
 		open: false,
 		line: null,
@@ -280,7 +277,6 @@ export const InvoiceDetailPage = (): ReactElement => {
 		open: boolean;
 		action: FinalAction;
 	}>({ open: false, action: "void" });
-	// A status change unmounts the button that made it, so focus lands here rather than on the document.
 	const heading = useRef<HTMLHeadingElement>(null);
 
 	const loaded =
@@ -572,7 +568,6 @@ export const InvoiceDetailPage = (): ReactElement => {
 					) : undefined
 				}
 				footer={
-					// With no lines the totals would be all zeros.
 					lines.length === 0 ? undefined : (
 						<dl className="domain-totals">
 							{invoiceTotalsRows(invoice).map((row) => (

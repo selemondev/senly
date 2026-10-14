@@ -27,7 +27,6 @@ import { useDomainClient } from "../routes/customers/client";
 export const NO_METERS =
 	"No active meters yet. Create one under Usage, then come back.";
 
-/** One page at the lane's ceiling is enough: an instance runs a handful of meters. */
 export const ACTIVE_METERS: MeterListQueryInput = {
 	active: true,
 	limit: DOMAIN_LIST_LIMIT_MAX,
@@ -35,10 +34,6 @@ export const ACTIVE_METERS: MeterListQueryInput = {
 
 export const ALL_METERS: MeterListQueryInput = { limit: DOMAIN_LIST_LIMIT_MAX };
 
-/**
- * Returns the whole meter, since a usage-based price takes its aggregation from it.
- * `name` sits on the visible input so an invalid submit can focus it like any text box.
- */
 export const MeterPicker = ({
 	name,
 	value,
@@ -87,7 +82,6 @@ export const MeterPicker = ({
 			items={rows.map((meter) => meter.id)}
 			value={value}
 			disabled={disabled || meters.isPending}
-			// A duplicated price may name a since-deactivated meter, so show its id rather than an empty box.
 			itemToStringLabel={(id: unknown) =>
 				byId.get(String(id))?.name ?? String(id)
 			}
@@ -127,7 +121,6 @@ export const MeterPicker = ({
 	);
 };
 
-/** Keeps `keep`, the URL's value, in the list so the select can show it. */
 export const distinctEventNames = (
 	meters: readonly { eventName: string }[],
 	keep?: string,
@@ -137,7 +130,6 @@ export const distinctEventNames = (
 	return [...names].sort();
 };
 
-/** Offers only active meters' event names, since the SDK refuses an event no active meter takes. */
 export const EventNamePicker = ({
 	name,
 	value,
@@ -220,7 +212,6 @@ export const EventNamePicker = ({
 	);
 };
 
-/** The "no filter" value, since a Select needs non-empty values. */
 const ALL = "__all";
 
 export const EventNameFilter = ({

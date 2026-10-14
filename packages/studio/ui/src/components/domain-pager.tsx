@@ -22,7 +22,6 @@ export type DomainPagerProps = {
 	onLimit: (limit: PageSize) => void;
 };
 
-/** Hidden while loading and on an empty first page; a stale cursor's empty page keeps it so Previous leads back. */
 export const pagerVisible = (pager: CursorPager, pending: boolean): boolean =>
 	!pending && (pager.shown > 0 || pager.previous !== null);
 

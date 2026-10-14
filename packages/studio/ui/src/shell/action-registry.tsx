@@ -21,12 +21,10 @@ import {
 } from "react";
 import type { ReactNode, RefObject } from "react";
 
-/** One declaration feeds both the ⌘K palette and the hotkeys, so no button can ship that the palette does not know. */
 export type StudioAction = {
 	id: string;
 	label: string;
 	group: string;
-	/** Hotkey in object form; the string union is too large for TS to spread. */
 	hotkey?: RawHotkey;
 	sequence?: HotkeySequence;
 	keywords?: string[];
@@ -75,7 +73,6 @@ const createActionStore = (): ActionStore => {
 				listeners.delete(listener);
 			};
 		},
-		// Identity is stable between mutations, which useSyncExternalStore needs.
 		snapshot: () => cached,
 	};
 };
@@ -153,7 +150,6 @@ export const findHotkeyConflicts = (
 	return conflicts;
 };
 
-/** Withholds a key that continues a sequence from single-key bindings; otherwise `G` then `E` would both navigate and open Edit. */
 export const createSequenceGuard = (
 	platform: Platform = detectPlatform(),
 	timeout: number = DEFAULT_SEQUENCE_TIMEOUT,
@@ -197,7 +193,6 @@ export const createSequenceGuard = (
 	};
 };
 
-// Keys typed into a field belong to the field; the library skips these too.
 const isTypingTarget = (target: EventTarget | null): boolean => {
 	if (target instanceof HTMLInputElement) {
 		return !["button", "submit", "reset"].includes(target.type.toLowerCase());
@@ -211,11 +206,9 @@ const isTypingTarget = (target: EventTarget | null): boolean => {
 	return target instanceof HTMLElement && target.isContentEditable;
 };
 
-// Bare keys inside an overlay are meant for it; a Select listbox keeps focus without stopping the keydown, so it is matched here.
 const OVERLAY_SELECTOR =
 	'[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 
-// Matched on @senly/ui slots, not focus, because a modal can lose focus to <body> while the page stays inert.
 const MODAL_SELECTOR = [
 	"dialog-content",
 	"sheet-content",
@@ -288,7 +281,6 @@ export const ActionHotkeys = () => {
 				claimed.current = event;
 			}
 		};
-		// Window capture runs before the library's document listeners, so a claim settles before single-key bindings see the event.
 		window.addEventListener("keydown", onKeyDown, { capture: true });
 		return () => {
 			window.removeEventListener("keydown", onKeyDown, { capture: true });

@@ -9,7 +9,6 @@ import { DatabaseLaneError } from "../../lib/database-client";
 
 type LaneCopy = { title: string; body: string };
 
-/** A next-step sentence for every lane code, because a raw driver message leaves the reader guessing. */
 const LANE_COPY: Record<DatabaseErrorCode, LaneCopy> = {
 	no_sql_access: {
 		title: "No database driver to read",
@@ -43,7 +42,6 @@ const LANE_COPY: Record<DatabaseErrorCode, LaneCopy> = {
 		title: "Too many statements in one run",
 		body: "The console runs a bounded number of statements per run, so one pasted file cannot hold a connection for minutes. Split the document and run it in parts.",
 	},
-	// Fallback only: a preview-carrying rejection opens the confirm sheet, so this shows for an older connector.
 	confirmation_required: {
 		title: "This write needs a confirmation this page cannot show",
 		body: "The document holds a write, so the connector answered with a preview instead of running it. Reload Studio — a page and a connector that agree can show it.",
@@ -95,10 +93,8 @@ const CONNECTOR_COPY: Record<string, LaneCopy> = {
 	},
 };
 
-/** A lane error from the console, typed so `invalid_query` shows the lane's own sentence about the typed SQL. */
 export class ConsoleLaneError extends DatabaseLaneError {}
 
-/** Retypes lane errors as the console's; any other rejection passes through, since runs have no toast. */
 export const consoleRunError = (error: Error | null): Error | null => {
 	if (error === null) return null;
 	return error instanceof DatabaseLaneError
@@ -112,13 +108,11 @@ export const consoleRunError = (error: Error | null): Error | null => {
 		: error;
 };
 
-/** Only where the console's reading of a code differs from the explorer's. */
 const CONSOLE_COPY: Partial<Record<DatabaseErrorCode, LaneCopy>> = {
 	invalid_query: {
 		title: "Studio refused this query",
 		body: "The connector rejected the run before it reached the database. Its own reason is below.",
 	},
-	// A cancelled console document may already have applied writes, so the explorer's "nothing partial" copy would be false.
 	cancelled: {
 		title: "Run cancelled",
 		body: "The run stopped where it stood. Reads roll back with the run's own transaction; write statements that had already applied stay applied — the results and the connector's journal say how far it got.",
@@ -180,7 +174,6 @@ export const DatabaseErrorPanel = ({
 					</div>
 				) : null}
 
-				{/* These codes need the lane's own message: it names the statement, the count, which drift case, or the typed query's fault. */}
 				{code === "query_failed" ||
 				code === "write_statement" ||
 				code === "schema_drift" ||

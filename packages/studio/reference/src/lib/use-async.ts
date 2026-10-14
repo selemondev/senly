@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 
-/** Keeps the last value across a key change so the shell stays visible while a new version loads. */
 export type AsyncState<T> = {
 	pending: boolean;
 	value: T | null;
@@ -17,7 +16,6 @@ export const useAsync = <T>(
 		error: null,
 	});
 
-	// The loader changes every render; only the key decides when to re-run.
 	const loader = useRef(load);
 	loader.current = load;
 

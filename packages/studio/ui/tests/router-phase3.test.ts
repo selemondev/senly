@@ -23,7 +23,6 @@ describe("phase 3 nav wiring", () => {
 });
 
 describe("activeNavTo over the phase 3 routes", () => {
-	// A detail page lives under its list, so the list row stays lit.
 	it("lights the list row while a detail page is open", () => {
 		expect(activeNavTo("/payment-intents/pi_40010000")).toBe(
 			"/payment-intents",

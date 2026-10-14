@@ -7,7 +7,6 @@ import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-// The retry boots the app's real instance, since it proves studio's retry and the api's replay share one code path.
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -43,7 +42,6 @@ const publicId = (prefix: string, tail: string): string =>
 const PI_ID = publicId("pi_", "1000");
 const WHD_ID = publicId("whd_", "6000");
 const WE_ID = publicId("we_", "5000");
-/** Receipts have no public prefix. */
 const RECEIPT_ID = publicId("", "7000");
 const PM_ID = publicId("pm_", "8000");
 const CUS_ID = publicId("cus_", "9000");
@@ -526,10 +524,8 @@ describe("studio domain payment method writes on a read-only connector", () => {
 		(await readFile(journalPath(root), "utf8").catch(() => ""))
 			.split("\n")
 			.filter((line) => line !== "")
-			// SAFETY: the journal writes one entry per line.
 			.map((line) => JSON.parse(line) as RpcJournalEntry);
 
-	// The journal lands from the `finish` listener a tick after `fetch` resolves, so poll instead of sleeping.
 	const entries = async (
 		root: string,
 		expected: number,
@@ -669,10 +665,8 @@ describe.skipIf(writeSkip !== null)(
 			(await readFile(journalPath(root), "utf8").catch(() => ""))
 				.split("\n")
 				.filter((line) => line !== "")
-				// SAFETY: the journal writes one entry per line.
 				.map((line) => JSON.parse(line) as RpcJournalEntry);
 
-		// The entry lands after `fetch` returns, through real http and fs work fake timers can't drive, so poll instead of sleeping.
 		const lastEntry = async (root: string): Promise<RpcJournalEntry> => {
 			for (let attempt = 0; attempt < 80; attempt++) {
 				const entries = await readEntries(root);
@@ -689,22 +683,18 @@ describe.skipIf(writeSkip !== null)(
 			kit = await createTestDatabase();
 			cache = await createTestRedis();
 
-			// Same switches launchStudio sets: studio mode skips schedulers and env validation.
 			process.env.SENLY_STUDIO = "1";
 			process.env.NODE_ENV = "development";
 			client = new Redis({ host: cache.host, port: cache.port });
 
-			// SAFETY: the instance's public type is `Payment`, which studio never imports, so the suite reads it structurally.
 			senly = createSenly({
 				appName: "studio-retry-test",
 				baseURL: "http://127.0.0.1:4984",
 				secret: "studio-retry-test-secret",
 				database: kit.pool,
-				// SAFETY: bridges ioredis' overloaded signatures onto the adapter's structural client, as the core suites do.
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
 
-			// A failed delivery on an active endpoint is the natural retry candidate.
 			await kit.pool.query(
 				`insert into webhook_endpoints
 				 (id, url, description, enabled_events, is_active, api_version,
@@ -752,7 +742,6 @@ describe.skipIf(writeSkip !== null)(
 		}, 240_000);
 
 		afterAll(async () => {
-			// BullMQ queues hold ioredis connections; close them or the suite hangs.
 			const queues = await senly?.$queues;
 			await Promise.allSettled(
 				Object.values(queues ?? {}).map((queue) => queue.close()),
@@ -772,7 +761,6 @@ describe.skipIf(writeSkip !== null)(
 		it("retries a delivery: it flips to PENDING with a next-retry stamp", async () => {
 			const summary = await lane.retryWebhookDelivery(deliveryPublicId);
 
-			// The api's own verdict, not an echo: the row really moved.
 			expect(summary.status).toBe("PENDING");
 			const row = await kit.pool.query<{ next_retry_at: Date | null }>(
 				`select "next_retry_at" from "webhook_deliveries" where "id" = $1`,
@@ -853,7 +841,6 @@ describe.skipIf(writeSkip !== null)(
 				expect(response.status).toBe(403);
 				expect(await response.json()).toMatchObject({ code: "read_only" });
 
-				// The path is known, so the journal still names the op it refused.
 				expect(await lastEntry(root)).toMatchObject({
 					op: "webhook_deliveries.retry",
 					status: 403,

@@ -66,7 +66,6 @@ const route = getRouteApi("/prices/");
 
 const COUNT = new Intl.NumberFormat();
 
-/** The lane's default leaves archived prices out, so an archived price shows only under Archived. */
 const STATUS_ITEMS: Record<PriceStatusFilter, string> = {
 	all: "Active and inactive",
 	active: "Active",
@@ -87,10 +86,8 @@ const MODEL_ITEMS: Record<PriceModelFilter, string> = {
 };
 
 const PICKER_LIMIT = 10;
-/** The product search's cap; a longer term is an invalid query. */
 const SEARCH_MAX_LENGTH = 100;
 
-/** Searches product names through the lane; the chosen product is read on its own so a shared link names it. */
 const ProductPicker = ({
 	inputRef,
 	value,
@@ -122,7 +119,6 @@ const ProductPicker = ({
 			<Combobox
 				items={(results.data?.data ?? []).map((product) => product.id)}
 				value={value ?? null}
-				// The lane already matched the names; the list is not filtered twice.
 				filter={null}
 				itemToStringLabel={(id: unknown) =>
 					names[String(id)] ?? shortId(String(id))
@@ -178,7 +174,6 @@ const ProductPicker = ({
 	);
 };
 
-/** Graduated and volume prices carry their amounts in tiers, which the list rows do not include. */
 const priceAmount = (price: PriceListRow): ReactElement | string =>
 	price.model === "TIERED" ||
 	price.model === "VOLUME" ||
@@ -188,13 +183,11 @@ const priceAmount = (price: PriceListRow): ReactElement | string =>
 		formatMoney(price.unitAmount, price.currency)
 	);
 
-/** The interval alone; whether usage is metered has its own column. */
 export const priceInterval = (price: PriceSummary): string =>
 	formatBilling(
 		price.type === "METERED" ? { ...price, type: "RECURRING" } : price,
 	);
 
-/** Usage type applies to recurring prices only, so a one-time price has none. */
 export const priceUsage = (price: PriceSummary): ReactElement | string => {
 	if (price.type === "METERED") return "Metered";
 	if (price.type === "RECURRING") return "Licensed";
@@ -220,7 +213,6 @@ const PRICE_COLUMNS: ReadonlyArray<DomainColumn<PriceListRow>> = [
 					state={{ from: "list" }}
 					className="domain-rows__link"
 				>
-					{/* The product was soft-deleted while this price remains. */}
 					{price.productName === null ? (
 						<span className="domain-cell--muted">Deleted product</span>
 					) : (
@@ -294,10 +286,8 @@ export const PricesListPage = (): ReactElement => {
 
 	const query = useMemo(() => priceQueryFromSearch(search), [search]);
 	const list = usePriceList(client, query);
-	// The overview already caches the total, so the cursor-paged list never counts the table.
 	const overview = useDomainOverview(client);
 	const total = overview.data?.counters.prices;
-	// The picker reads the chosen product too; this shares its cached answer.
 	const chosenProduct = useProduct(
 		client,
 		search.product ?? "",
@@ -510,7 +500,6 @@ export const PricesListPage = (): ReactElement => {
 						pager={pager}
 						limit={search.limit}
 						noun="Prices"
-						// The overview total covers every unarchived price, not a filtered page.
 						total={filtered === null ? total : undefined}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}

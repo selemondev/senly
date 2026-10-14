@@ -20,7 +20,6 @@ export const shouldGoBackToList = (
 	from === "list" &&
 	canGoBack;
 
-/** Walks history back so the list keeps its scroll and filters instead of reopening at page one. */
 export const useBackToList = (): ((event: MouseEvent) => void) => {
 	const router = useRouter();
 	const location = useLocation();

@@ -96,7 +96,6 @@ const FIELD_ORDER: readonly string[] = [
 	"form",
 ];
 
-/** The permission select needs a value for "not set"; it is never sent. */
 const NO_PERMISSION = "none";
 
 const PERMISSION_ITEMS: Record<string, string> = {
@@ -104,7 +103,6 @@ const PERMISSION_ITEMS: Record<string, string> = {
 	...GITHUB_PERMISSION_LABELS,
 };
 
-/** Form labels add the unit where the detail page's label leaves it to the value. */
 const FORM_LABELS: Partial<Record<BenefitField, string>> = {
 	units: "Units per customer",
 	expiresDays: "Expires after (days)",
@@ -130,7 +128,6 @@ const TextBox = ({
 	disabled: boolean;
 	placeholder?: string;
 	description?: string;
-	/** An identifier: kept out of translation. */
 	mono?: boolean;
 	numeric?: boolean;
 	readOnly?: boolean;
@@ -202,7 +199,6 @@ const LongText = ({
 	);
 };
 
-/** The picker works in meter ids and the benefit stores a slug, so the active meters translate. */
 const CreditsMeterField = ({
 	value,
 	error,
@@ -217,7 +213,6 @@ const CreditsMeterField = ({
 	const client = useDomainClient();
 	const meters = useMeterList(client, ACTIVE_METERS);
 	const current = meters.data?.data.find((meter) => meter.slug === value);
-	// A stored meter since deactivated is not in the list, so its slug is named instead.
 	const unlisted =
 		value !== "" && meters.data !== undefined && current === undefined;
 	return (
@@ -241,7 +236,6 @@ const CreditsMeterField = ({
 	);
 };
 
-/** Only the type's own boxes render; the others keep their text but are never sent. */
 const PropertyFields = ({
 	values,
 	errors,
@@ -386,7 +380,6 @@ const FormError = ({
 		</Field>
 	);
 
-/** A refusal keeps the sheet open with its values; a slug conflict shows beside the slug. */
 export const BenefitCreateSheet = ({
 	open,
 	onOpenChange,
@@ -571,7 +564,6 @@ export const BenefitCreateSheet = ({
 	);
 };
 
-/** The type and slug stay as created; name, description, settings and metadata change. */
 export const BenefitEditSheet = ({
 	benefit,
 	open,
@@ -596,7 +588,6 @@ export const BenefitEditSheet = ({
 		if (open) reset();
 	}, [open, reset]);
 
-	// Seeded on open, not every render, so a refetch while typing keeps the text.
 	if (seeded !== open) {
 		setSeeded(open);
 		if (open) {
@@ -623,7 +614,6 @@ export const BenefitEditSheet = ({
 			return;
 		}
 		setErrors({});
-		// The API refuses an empty update, so an unchanged form just closes.
 		if (verdict.state === "unchanged") {
 			onOpenChange(false);
 			return;
@@ -741,7 +731,6 @@ export const BenefitEditSheet = ({
 
 const PICK_PRODUCT = "Pick a product.";
 
-/** One product per attach; the picker keeps only the latest choice and leaves out `attached`. */
 export const BenefitAttachProductSheet = ({
 	benefit,
 	attached,
@@ -870,7 +859,6 @@ export const BenefitAttachProductSheet = ({
 	);
 };
 
-/** Delete has no undo, so the reader types the slug first. */
 export const BenefitDeleteDialog = ({
 	benefit,
 	open,

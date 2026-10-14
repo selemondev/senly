@@ -5,15 +5,12 @@
 	min-height: 0;
 }
 
-/* The grid ships as `height: 100%`, which as a flex item would push the bar and notice around. */
 .db-console__results > .senly-grid {
 	flex: 1 1 0;
 	min-height: 0;
 	height: auto;
 }
 
-/* Many statements scroll the strip, not the page. Positioned so the tabs' visually hidden
-   text is clipped here; otherwise it lands past the pane and scrolls the whole document. */
 .db-console__statements {
 	position: relative;
 	display: flex;
@@ -30,8 +27,6 @@
 	color: var(--senly-color-muted-foreground);
 }
 
-/* Allowed to wrap, because a capped multi-statement result has more telemetry than one row holds.
-   Doubled class so it beats `.db-toolbar`'s fixed height whatever order the sheets load in. */
 .db-toolbar.db-console__bar {
 	flex-wrap: wrap;
 	justify-content: flex-end;
@@ -47,7 +42,6 @@
 	margin-left: 6px;
 }
 
-/* Chrome, not a toast: it must be readable alongside the rows it qualifies. */
 .db-console__truncated {
 	flex: none;
 	margin: 0;
