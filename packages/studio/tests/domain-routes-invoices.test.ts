@@ -253,7 +253,12 @@ describe("studio domain invoice refusals over the routes", () => {
 		const api: DomainWriteCallables = {
 			customers: { create: unexpected, update: unexpected, delete: unexpected },
 			webhookDeliveries: { replay: unexpected },
-			products: { create: unexpected, update: unexpected, delete: unexpected },
+			products: {
+				create: unexpected,
+				update: unexpected,
+				delete: unexpected,
+				benefits: { attach: unexpected, detach: unexpected },
+			},
 			prices: {
 				create: unexpected,
 				update: unexpected,
@@ -290,6 +295,7 @@ describe("studio domain invoice refusals over the routes", () => {
 				detach: unexpected,
 				delete: unexpected,
 			},
+			benefits: { create: unexpected, update: unexpected, delete: unexpected },
 		};
 		// SAFETY: every case here fails inside a write, before any read.
 		const lane = createDomainLane({

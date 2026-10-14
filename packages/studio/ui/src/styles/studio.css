@@ -6,6 +6,15 @@
 	box-sizing: border-box;
 }
 
+/* Every scroller gets the thin bar the job logs use; the colour inherits, the width does not. */
+* {
+	scrollbar-width: thin;
+}
+
+html {
+	scrollbar-color: var(--senly-color-border-strong) transparent;
+}
+
 html,
 body,
 #root {
@@ -615,8 +624,10 @@ body {
 	color: var(--senly-color-secondary-foreground);
 }
 
-/* `min-width: 0` here and on `.studio-main` lets a wide table scroll inside its wrapper instead of stretching the frame. */
+/* `min-width: 0` here and on `.studio-main` lets a wide table scroll inside its wrapper instead of stretching the frame.
+   `position: relative` keeps visually hidden (absolute) descendants in this scroller; otherwise they lengthen the document. */
 .studio-content {
+	position: relative;
 	flex: 1;
 	min-width: 0;
 	min-height: 0;

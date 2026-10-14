@@ -5,6 +5,9 @@
 import * as z from "zod";
 
 import {
+	benefitGrantIdSchema,
+	benefitGrantStatusSchema,
+	benefitIdSchema,
 	checkoutSessionIdSchema,
 	CUSTOMER_DETAIL_RELATED_LIMIT,
 	customerIdSchema,
@@ -31,6 +34,17 @@ import {
 	webhookEndpointIdSchema,
 } from "./contract";
 import type {
+	BenefitDetail,
+	BenefitFulfillmentStatus,
+	BenefitGrantDetail,
+	BenefitGrantList,
+	BenefitGrantListQuery,
+	BenefitGrantSummary,
+	BenefitList,
+	BenefitListQuery,
+	BenefitState,
+	BenefitSummary,
+	BenefitType,
 	CheckoutSessionDetail,
 	CheckoutSessionLineItem,
 	CheckoutSessionList,
@@ -599,6 +613,78 @@ type SubscriptionChargeRow = {
 	current_period_end: Date;
 };
 
+/** A `benefits` row; the SDK finders skip soft-deleted benefits, which the `deleted` filter lists and a detail opens. */
+type BenefitRow = {
+	id: string;
+	type: string;
+	name: string;
+	slug: string;
+	description: string | null;
+	properties: unknown;
+	active: boolean;
+	metadata: unknown;
+	deleted: boolean;
+	deleted_at: Date | null;
+	created_at: Date;
+	updated_at: Date | null;
+};
+
+/** A `product_benefits` link; its bigint id only orders links by when they were attached. */
+type ProductBenefitRow = {
+	id: number;
+	product_id: string;
+	benefit_id: string;
+	created_at: Date;
+};
+
+/** A `benefit_grants` row; no typed SDK method lists grants. */
+type BenefitGrantRow = {
+	id: string;
+	benefit_id: string;
+	customer_id: string;
+	subscription_id: string | null;
+	payment_intent_id: string | null;
+	status: string;
+	granted_at: Date | null;
+	revoked_at: Date | null;
+	properties: unknown;
+	error: string | null;
+	created_at: Date;
+	updated_at: Date | null;
+};
+
+type BenefitFulfillmentRow = {
+	id: string;
+	benefit_grant_id: string;
+	provider: string;
+	status: string;
+	external_ref: string | null;
+	attempts: number;
+	last_error: string | null;
+	delivered_at: Date | null;
+	created_at: Date;
+	updated_at: Date | null;
+};
+
+/** `size` is a bigint, which some drivers answer as a string. */
+type BenefitFileRow = {
+	id: string;
+	benefit_id: string;
+	filename: string;
+	size: number | string;
+	content_type: string | null;
+	created_at: Date;
+};
+
+/** The `license_keys` columns a grant page shows; the raw `key` column is never read into an answer. */
+type LicenseKeyRow = {
+	id: string;
+	display_key: string;
+	status: string;
+	expires_at: Date | null;
+	created_at: Date;
+};
+
 type ProductRow = {
 	id: string;
 	name: string;
@@ -690,8 +776,44 @@ export type DomainContext = {
 			limit?: number;
 			sortBy?: { field: string; direction: "asc" | "desc" };
 		}): Promise<Array<Partial<PriceRow>>>;
+		findMany(data: {
+			model: "benefits";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<Array<Partial<BenefitRow>>>;
+		findMany(data: {
+			model: "product_benefits";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<Array<Partial<ProductBenefitRow>>>;
+		findMany(data: {
+			model: "benefit_grants";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<Array<Partial<BenefitGrantRow>>>;
+		findMany(data: {
+			model: "benefit_fulfillments";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<Array<Partial<BenefitFulfillmentRow>>>;
+		findMany(data: {
+			model: "benefit_files";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<Array<Partial<BenefitFileRow>>>;
+		findMany(data: {
+			model: "license_keys";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<Array<Partial<LicenseKeyRow>>>;
 		countBy(data: {
-			model: "prices" | "webhook_deliveries";
+			model: "prices" | "webhook_deliveries" | "benefit_grants";
 			groupBy: string;
 			where?: DomainWhere[];
 		}): Promise<Array<{ key: string | number; count: number }>>;
@@ -1566,6 +1688,7 @@ export const readCustomerDetail = async (
 		transactions,
 		events,
 		paymentMethods,
+		benefitGrants,
 	] = await Promise.all([
 		ctx.internalAdapter.listSubscriptions(
 			CUSTOMER_DETAIL_RELATED_LIMIT,
@@ -1604,6 +1727,10 @@ export const readCustomerDetail = async (
 			ctx,
 			customer.id.slice(CUSTOMER_ID_PREFIX.length),
 		),
+		readCustomerBenefitGrants(
+			ctx,
+			customer.id.slice(CUSTOMER_ID_PREFIX.length),
+		),
 	]);
 	const testClock =
 		customer.test_clock_id === null || customer.test_clock_id === undefined
@@ -1621,6 +1748,7 @@ export const readCustomerDetail = async (
 		transactions: transactions.data.map(toCustomerTransaction),
 		events: events.data.map(toEventSummary),
 		paymentMethods,
+		benefitGrants,
 		testClock,
 	};
 };
@@ -2352,6 +2480,698 @@ const readCustomerPaymentMethods = async (
 	}));
 };
 
+const BENEFIT_ID_PREFIX = "ben_";
+const BENEFIT_GRANT_ID_PREFIX = "bgr_";
+const BENEFIT_FULFILLMENT_ID_PREFIX = "bfl_";
+const BENEFIT_FILE_ID_PREFIX = "bfi_";
+const LICENSE_KEY_ID_PREFIX = "lk_";
+
+const LIVE_BENEFITS: DomainWhere[] = [{ field: "deleted", value: false }];
+
+/** Mirrors {@link benefitStateOf}; only `deleted` lists deleted rows. */
+const BENEFIT_STATE_WHERE: Record<BenefitState, DomainWhere[]> = {
+	active: [...LIVE_BENEFITS, { field: "active", value: true }],
+	inactive: [...LIVE_BENEFITS, { field: "active", value: false }],
+	deleted: [{ field: "deleted", value: true }],
+};
+
+const benefitStateOf = (
+	row: Pick<BenefitRow, "deleted" | "active">,
+): BenefitState => {
+	if (row.deleted) return "deleted";
+	return row.active ? "active" : "inactive";
+};
+
+/** The only types Discord, GitHub or Slack deliver; local types never get a fulfillment row. */
+const DELIVERED_BENEFIT_TYPES: BenefitType[] = [
+	"DISCORD",
+	"GITHUB_REPOSITORY",
+	"SLACK_CONNECT",
+];
+
+const FULFILLMENT_SEVERITY: Record<BenefitFulfillmentStatus, number> = {
+	DELIVERED: 0,
+	PENDING: 1,
+	FAILED: 2,
+};
+
+/** A grant's delivery reads as its worst: FAILED, then PENDING, then DELIVERED. */
+const worseFulfillment = (
+	current: BenefitFulfillmentStatus | null,
+	next: BenefitFulfillmentStatus,
+): BenefitFulfillmentStatus =>
+	current === null || FULFILLMENT_SEVERITY[next] > FULFILLMENT_SEVERITY[current]
+		? next
+		: current;
+
+/** A GRANTED grant of a delivered type with no delivery row yet reads PENDING, as the customer portal shows it. */
+const grantFulfillment = (
+	grantStatus: string,
+	delivered: boolean,
+	worst: BenefitFulfillmentStatus | null,
+): BenefitFulfillmentStatus | null =>
+	worst ?? (delivered && grantStatus === "GRANTED" ? "PENDING" : null);
+
+/** Every grant's worst delivery in one read; a grant without deliveries maps to null. */
+const readWorstFulfillments = async (
+	ctx: DomainContext,
+	grantIds: string[],
+): Promise<Map<string, BenefitFulfillmentStatus | null>> => {
+	const worst = new Map<string, BenefitFulfillmentStatus | null>(
+		grantIds.map((id) => [id, null]),
+	);
+	if (grantIds.length === 0) return worst;
+	const found = await ctx.adapter.findMany({
+		model: "benefit_fulfillments",
+		where: [{ field: "benefit_grant_id", value: grantIds, operator: "in" }],
+		limit: UNCAPPED,
+	});
+	// SAFETY: `benefit_fulfillments` columns per the Senly schema (see {@link BenefitFulfillmentRow}).
+	for (const row of found as BenefitFulfillmentRow[]) {
+		worst.set(
+			row.benefit_grant_id,
+			worseFulfillment(
+				worst.get(row.benefit_grant_id) ?? null,
+				row.status as BenefitFulfillmentStatus,
+			),
+		);
+	}
+	return worst;
+};
+
+/** Deleted benefits included, since their grants and links outlive them. */
+const readBenefitsById = async (
+	ctx: DomainContext,
+	benefitIds: string[],
+): Promise<Map<string, BenefitRow>> => {
+	const unique = [...new Set(benefitIds)];
+	if (unique.length === 0) return new Map();
+	const found = await ctx.adapter.findMany({
+		model: "benefits",
+		where: [{ field: "id", value: unique, operator: "in" }],
+		limit: unique.length,
+	});
+	// SAFETY: `benefits` columns per the Senly schema (see {@link BenefitRow}).
+	return new Map((found as BenefitRow[]).map((row) => [row.id, row]));
+};
+
+/** Live products per benefit in the order they were attached; a soft-deleted product keeps its link, so it is left out here. */
+const readBenefitProducts = async (
+	ctx: DomainContext,
+	benefitIds: string[],
+): Promise<Map<string, ProductRow[]>> => {
+	const linked = new Map(benefitIds.map((id) => [id, [] as ProductRow[]]));
+	if (benefitIds.length === 0) return linked;
+	const found = await ctx.adapter.findMany({
+		model: "product_benefits",
+		where: [{ field: "benefit_id", value: benefitIds, operator: "in" }],
+		limit: UNCAPPED,
+		sortBy: { field: "id", direction: "asc" },
+	});
+	// SAFETY: `product_benefits` columns per the Senly schema (see {@link ProductBenefitRow}).
+	const links = found as ProductBenefitRow[];
+	const productIds = [...new Set(links.map((link) => link.product_id))];
+	const products =
+		productIds.length === 0
+			? []
+			: await ctx.adapter.findMany({
+					model: "products",
+					where: [
+						{ field: "id", value: productIds, operator: "in" },
+						{ field: "deleted", value: false },
+					],
+					limit: productIds.length,
+				});
+	// SAFETY: `products` columns per the Senly schema (see {@link ProductRow}).
+	const live = new Map(
+		(products as ProductRow[]).map((product) => [product.id, product]),
+	);
+	for (const link of links) {
+		const product = live.get(link.product_id);
+		if (product !== undefined) linked.get(link.benefit_id)?.push(product);
+	}
+	return linked;
+};
+
+/** `GRANTED` grants per benefit on the page: one grouped count. */
+const readGrantedCounts = async (
+	ctx: DomainContext,
+	benefitIds: string[],
+): Promise<Map<string, number>> => {
+	if (benefitIds.length === 0) return new Map();
+	const groups = await ctx.adapter.countBy({
+		model: "benefit_grants",
+		groupBy: "benefit_id",
+		where: [
+			{ field: "benefit_id", value: benefitIds, operator: "in" },
+			{ field: "status", value: "GRANTED" },
+		],
+	});
+	return new Map(groups.map((group) => [String(group.key), group.count]));
+};
+
+const toBenefitSummary = (
+	row: BenefitRow,
+	productCount: number,
+	grantedCount: number,
+): BenefitSummary => ({
+	id: `${BENEFIT_ID_PREFIX}${row.id}`,
+	name: row.name,
+	slug: row.slug,
+	type: row.type as BenefitType,
+	state: benefitStateOf(row),
+	description: row.description,
+	productCount,
+	grantedCount,
+	createdAt: isoFromUnix(unixFromDate(row.created_at)),
+});
+
+const toBenefitSummaries = async (
+	ctx: DomainContext,
+	rows: BenefitRow[],
+): Promise<BenefitSummary[]> => {
+	const ids = rows.map((row) => row.id);
+	const [products, granted] = await Promise.all([
+		readBenefitProducts(ctx, ids),
+		readGrantedCounts(ctx, ids),
+	]);
+	return rows.map((row) =>
+		toBenefitSummary(
+			row,
+			products.get(row.id)?.length ?? 0,
+			granted.get(row.id) ?? 0,
+		),
+	);
+};
+
+/** The SDK list cannot search or list deleted benefits, so the lane pages rows newest first by their uuidv7 id. */
+export const readBenefits = async (
+	ctx: DomainContext,
+	query: BenefitListQuery,
+): Promise<BenefitList> => {
+	const { direction, bound: start } = cursorWindow(query, BENEFIT_ID_PREFIX);
+	const filters = [
+		...(query.state === undefined
+			? LIVE_BENEFITS
+			: BENEFIT_STATE_WHERE[query.state]),
+	];
+	if (query.type !== undefined) {
+		filters.push({ field: "type", value: query.type });
+	}
+	const term = query.search?.toLowerCase();
+	// SQL narrows (see {@link caseFoldedPattern}); {@link includesTerm} decides.
+	const or: DomainWhere[] =
+		term === undefined
+			? []
+			: ["name", "slug"].map((field) => ({
+					field,
+					value: caseFoldedPattern(term),
+					operator: "contains" as const,
+					connector: "OR" as const,
+				}));
+	const batch = term === undefined ? query.limit + 1 : SEARCH_SCAN_BATCH;
+
+	let bound = start;
+	const kept: BenefitRow[] = [];
+	for (;;) {
+		const and =
+			bound === null ? filters : [...filters, pastBound(direction, bound)];
+		const page = await ctx.adapter.findMany({
+			model: "benefits",
+			where: [...and, ...or],
+			limit: batch,
+			sortBy: { field: "id", direction },
+		});
+		// SAFETY: `benefits` columns per the Senly schema (see {@link BenefitRow}).
+		const rows = page as BenefitRow[];
+
+		for (const row of rows) {
+			if (
+				term === undefined ||
+				includesTerm(row.name, term) ||
+				includesTerm(row.slug, term)
+			) {
+				kept.push(row);
+			}
+		}
+
+		if (term === undefined || kept.length > query.limit) break;
+		if (rows.length < batch) break;
+		bound = rows[rows.length - 1]?.id ?? null;
+	}
+
+	const cut = cursorPage(kept, query.limit, direction);
+	return {
+		data: await toBenefitSummaries(ctx, cut.rows),
+		hasMore: cut.hasMore,
+	};
+};
+
+type GrantLookups = {
+	benefits: ReadonlyMap<string, BenefitRow>;
+	customerNames: ReadonlyMap<string, string | null>;
+	fulfillments: ReadonlyMap<string, BenefitFulfillmentStatus | null>;
+};
+
+/** One read each for the grants' benefits, customers and deliveries; `known` skips what the caller already holds. */
+const readGrantLookups = async (
+	ctx: DomainContext,
+	rows: BenefitGrantRow[],
+	known: Partial<Pick<GrantLookups, "benefits" | "fulfillments">> = {},
+): Promise<GrantLookups> => {
+	const [benefits, customerNames, fulfillments] = await Promise.all([
+		known.benefits ??
+			readBenefitsById(
+				ctx,
+				rows.map((row) => row.benefit_id),
+			),
+		readCustomerNames(
+			ctx,
+			rows.map((row) => `${CUSTOMER_ID_PREFIX}${row.customer_id}`),
+		),
+		known.fulfillments ??
+			readWorstFulfillments(
+				ctx,
+				rows.map((row) => row.id),
+			),
+	]);
+	return { benefits, customerNames, fulfillments };
+};
+
+const toBenefitGrantSummary = (
+	row: BenefitGrantRow,
+	lookups: GrantLookups,
+): BenefitGrantSummary => {
+	const benefit = lookups.benefits.get(row.benefit_id);
+	// `benefit_grants.benefit_id` restricts deletes and benefits are only soft-deleted, so the row exists.
+	if (benefit === undefined) {
+		throw new Error(
+			`benefit grant ${row.id} names benefit ${row.benefit_id}, which has no row`,
+		);
+	}
+	return {
+		id: `${BENEFIT_GRANT_ID_PREFIX}${row.id}`,
+		status: row.status as BenefitGrantSummary["status"],
+		benefitId: `${BENEFIT_ID_PREFIX}${row.benefit_id}`,
+		benefitName: benefit.name,
+		benefitType: benefit.type as BenefitType,
+		customerId: `${CUSTOMER_ID_PREFIX}${row.customer_id}`,
+		customerName:
+			lookups.customerNames.get(`${CUSTOMER_ID_PREFIX}${row.customer_id}`) ??
+			null,
+		subscriptionId:
+			row.subscription_id === null
+				? null
+				: `${SUBSCRIPTION_ID_PREFIX}${row.subscription_id}`,
+		paymentIntentId:
+			row.payment_intent_id === null
+				? null
+				: `${INTENT_ID_PREFIX}${row.payment_intent_id}`,
+		fulfillmentStatus: grantFulfillment(
+			row.status,
+			DELIVERED_BENEFIT_TYPES.includes(benefit.type as BenefitType),
+			lookups.fulfillments.get(row.id) ?? null,
+		),
+		grantedAt: isoFromDate(row.granted_at),
+		revokedAt: isoFromDate(row.revoked_at),
+		createdAt: isoFromUnix(unixFromDate(row.created_at)),
+	};
+};
+
+const toBenefitGrantSummaries = async (
+	ctx: DomainContext,
+	rows: BenefitGrantRow[],
+	known: Partial<Pick<GrantLookups, "benefits" | "fulfillments">> = {},
+): Promise<BenefitGrantSummary[]> => {
+	const lookups = await readGrantLookups(ctx, rows, known);
+	return rows.map((row) => toBenefitGrantSummary(row, lookups));
+};
+
+/** Bare ids of every benefit, deleted ones included, whose grants can have deliveries. */
+const readDeliveredBenefitIds = async (
+	ctx: DomainContext,
+): Promise<string[]> => {
+	const found = await ctx.adapter.findMany({
+		model: "benefits",
+		where: [{ field: "type", value: DELIVERED_BENEFIT_TYPES, operator: "in" }],
+		limit: UNCAPPED,
+	});
+	return found.flatMap((row) => (row.id === undefined ? [] : [row.id]));
+};
+
+/**
+ * Grants have no SDK list, so the lane pages rows newest first by their uuidv7 id.
+ * The delivery filter is derived per grant, so it scans in batches until a page fills.
+ */
+export const readBenefitGrants = async (
+	ctx: DomainContext,
+	query: BenefitGrantListQuery,
+): Promise<BenefitGrantList> => {
+	const { direction, bound: start } = cursorWindow(
+		query,
+		BENEFIT_GRANT_ID_PREFIX,
+	);
+	const filters: DomainWhere[] = [];
+	if (query.status !== undefined) {
+		filters.push({ field: "status", value: query.status });
+	}
+	if (query.benefit !== undefined) {
+		filters.push({
+			field: "benefit_id",
+			value: query.benefit.slice(BENEFIT_ID_PREFIX.length),
+		});
+	}
+	if (query.customer !== undefined) {
+		filters.push({
+			field: "customer_id",
+			value: query.customer.slice(CUSTOMER_ID_PREFIX.length),
+		});
+	}
+	const wanted = query.fulfillment;
+	if (wanted !== undefined) {
+		const delivered = await readDeliveredBenefitIds(ctx);
+		if (delivered.length === 0) return { data: [], hasMore: false };
+		filters.push({ field: "benefit_id", value: delivered, operator: "in" });
+	}
+	const batch = wanted === undefined ? query.limit + 1 : SEARCH_SCAN_BATCH;
+
+	let bound = start;
+	const kept: BenefitGrantRow[] = [];
+	const fulfillments = new Map<string, BenefitFulfillmentStatus | null>();
+	for (;;) {
+		const page = await ctx.adapter.findMany({
+			model: "benefit_grants",
+			where:
+				bound === null ? filters : [...filters, pastBound(direction, bound)],
+			limit: batch,
+			sortBy: { field: "id", direction },
+		});
+		// SAFETY: `benefit_grants` columns per the Senly schema (see {@link BenefitGrantRow}).
+		const rows = page as BenefitGrantRow[];
+
+		if (wanted === undefined) {
+			kept.push(...rows);
+			break;
+		}
+		const worst = await readWorstFulfillments(
+			ctx,
+			rows.map((row) => row.id),
+		);
+		for (const row of rows) {
+			// The benefit filter above already keeps delivered types only.
+			const status = grantFulfillment(
+				row.status,
+				true,
+				worst.get(row.id) ?? null,
+			);
+			if (status === wanted) {
+				kept.push(row);
+				fulfillments.set(row.id, wanted);
+			}
+		}
+
+		if (kept.length > query.limit || rows.length < batch) break;
+		bound = rows[rows.length - 1]?.id ?? null;
+	}
+
+	const cut = cursorPage(kept, query.limit, direction);
+	return {
+		data: await toBenefitGrantSummaries(
+			ctx,
+			cut.rows,
+			wanted === undefined ? {} : { fulfillments },
+		),
+		hasMore: cut.hasMore,
+	};
+};
+
+/** Reads the row directly, so a deleted benefit still opens. */
+export const readBenefitDetail = async (
+	ctx: DomainContext,
+	benefitId: string,
+): Promise<BenefitDetail> => {
+	if (!benefitIdSchema.safeParse(benefitId).success) {
+		throw new StudioDomainError(
+			"unknown_benefit",
+			`"${benefitId}" is not a benefit id.`,
+		);
+	}
+
+	const physicalId = benefitId.slice(BENEFIT_ID_PREFIX.length);
+	const [found] = await ctx.adapter.findMany({
+		model: "benefits",
+		where: [{ field: "id", value: physicalId }],
+		limit: 1,
+	});
+	if (found === undefined) {
+		throw new StudioDomainError(
+			"unknown_benefit",
+			`no benefit "${benefitId}" on this instance.`,
+		);
+	}
+	// SAFETY: `benefits` columns per the Senly schema (see {@link BenefitRow}).
+	const row = found as BenefitRow;
+
+	const ofBenefit: DomainWhere[] = [{ field: "benefit_id", value: row.id }];
+	const [products, groups, grantRows, fileRows, events] = await Promise.all([
+		readBenefitProducts(ctx, [row.id]),
+		ctx.adapter.countBy({
+			model: "benefit_grants",
+			groupBy: "status",
+			where: ofBenefit,
+		}),
+		ctx.adapter.findMany({
+			model: "benefit_grants",
+			where: ofBenefit,
+			limit: DETAIL_RELATED_LIMIT,
+			sortBy: { field: "id", direction: "desc" },
+		}),
+		row.type === "FILE_DOWNLOADS"
+			? ctx.adapter.findMany({
+					model: "benefit_files",
+					where: ofBenefit,
+					limit: UNCAPPED,
+					sortBy: { field: "created_at", direction: "asc" },
+				})
+			: [],
+		ctx.internalAdapter.listEvents(DETAIL_RELATED_LIMIT, undefined, undefined, {
+			object_type: "benefit",
+			object_id: row.id,
+		}),
+	]);
+
+	const grantCounts: BenefitDetail["grantCounts"] = {
+		PENDING: 0,
+		GRANTED: 0,
+		FAILED: 0,
+		REVOKED: 0,
+	};
+	for (const group of groups) {
+		const status = benefitGrantStatusSchema.safeParse(group.key);
+		if (status.success) grantCounts[status.data] = group.count;
+	}
+	const linked = products.get(row.id) ?? [];
+
+	return {
+		benefit: {
+			...toBenefitSummary(row, linked.length, grantCounts.GRANTED),
+			properties: row.properties,
+			metadata: row.metadata ?? null,
+			updatedAt: isoFromDate(row.updated_at),
+			deletedAt: isoFromDate(row.deleted_at),
+		},
+		products: linked.map((product) => ({
+			id: `${PRODUCT_ID_PREFIX}${product.id}`,
+			name: product.name,
+			active: product.active,
+		})),
+		grantCounts,
+		// SAFETY: `benefit_grants` columns per the Senly schema (see {@link BenefitGrantRow}).
+		grants: await toBenefitGrantSummaries(ctx, grantRows as BenefitGrantRow[], {
+			benefits: new Map([[row.id, row]]),
+		}),
+		// SAFETY: `benefit_files` columns per the Senly schema (see {@link BenefitFileRow}).
+		files: (fileRows as BenefitFileRow[]).map((file) => ({
+			id: `${BENEFIT_FILE_ID_PREFIX}${file.id}`,
+			filename: file.filename,
+			size: Number(file.size),
+			contentType: file.content_type,
+			createdAt: isoFromUnix(unixFromDate(file.created_at)),
+		})),
+		events: events.data.map(toEventSummary),
+	};
+};
+
+/** The grant's own events, newest first; delivery history lives on the deliveries themselves. */
+const readGrantEvents = async (
+	ctx: DomainContext,
+	grantId: string,
+): Promise<EventSummary[]> => {
+	const found = await ctx.adapter.findMany({
+		model: "events",
+		where: [
+			{ field: "object_type", value: "benefit_grant" },
+			{ field: "object_id", value: grantId },
+		],
+		limit: DETAIL_RELATED_LIMIT,
+		sortBy: { field: "created_at", direction: "desc" },
+	});
+	// SAFETY: `events` columns per the Senly schema (see {@link EventRow}).
+	return (found as EventRow[]).map((event) => ({
+		id: `${EVENT_ID_PREFIX}${event.id}`,
+		type: event.type,
+		objectType: event.object_type,
+		objectId: event.object_id,
+		deliveryCount: event.delivery_count,
+		lastDeliveryStatus: event.last_delivery_status,
+		successfulDeliveries: event.successful_deliveries,
+		failedDeliveries: event.failed_deliveries,
+		// Whole seconds, like {@link toEventSummary}, so a timeline does not depend on the read path.
+		createdAt: isoFromUnix(unixFromDate(event.created_at)),
+	}));
+};
+
+/** License keys answer their masked display key only; the raw key never leaves the instance. */
+export const readBenefitGrantDetail = async (
+	ctx: DomainContext,
+	grantId: string,
+): Promise<BenefitGrantDetail> => {
+	if (!benefitGrantIdSchema.safeParse(grantId).success) {
+		throw new StudioDomainError(
+			"unknown_benefit_grant",
+			`"${grantId}" is not a benefit grant id.`,
+		);
+	}
+
+	const physicalId = grantId.slice(BENEFIT_GRANT_ID_PREFIX.length);
+	const [found] = await ctx.adapter.findMany({
+		model: "benefit_grants",
+		where: [{ field: "id", value: physicalId }],
+		limit: 1,
+	});
+	if (found === undefined) {
+		throw new StudioDomainError(
+			"unknown_benefit_grant",
+			`no benefit grant "${grantId}" on this instance.`,
+		);
+	}
+	// SAFETY: `benefit_grants` columns per the Senly schema (see {@link BenefitGrantRow}).
+	const row = found as BenefitGrantRow;
+
+	const ofGrant: DomainWhere[] = [{ field: "benefit_grant_id", value: row.id }];
+	const [fulfillmentRows, keyRows] = await Promise.all([
+		ctx.adapter.findMany({
+			model: "benefit_fulfillments",
+			where: ofGrant,
+			limit: UNCAPPED,
+			sortBy: { field: "created_at", direction: "asc" },
+		}),
+		ctx.adapter.findMany({
+			model: "license_keys",
+			where: ofGrant,
+			limit: UNCAPPED,
+			sortBy: { field: "created_at", direction: "desc" },
+		}),
+	]);
+	// SAFETY: `benefit_fulfillments` columns per the Senly schema (see {@link BenefitFulfillmentRow}).
+	const fulfillments = fulfillmentRows as BenefitFulfillmentRow[];
+
+	const [lookups, events] = await Promise.all([
+		readGrantLookups(ctx, [row], {
+			fulfillments: new Map([
+				[
+					row.id,
+					fulfillments.reduce<BenefitFulfillmentStatus | null>(
+						(worst, fulfillment) =>
+							worseFulfillment(
+								worst,
+								fulfillment.status as BenefitFulfillmentStatus,
+							),
+						null,
+					),
+				],
+			]),
+		}),
+		readGrantEvents(ctx, row.id),
+	]);
+
+	return {
+		grant: {
+			...toBenefitGrantSummary(row, lookups),
+			error: row.error,
+			properties: row.properties,
+			updatedAt: isoFromDate(row.updated_at),
+		},
+		fulfillments: fulfillments.map((fulfillment) => ({
+			id: `${BENEFIT_FULFILLMENT_ID_PREFIX}${fulfillment.id}`,
+			provider: fulfillment.provider,
+			status: fulfillment.status as BenefitFulfillmentStatus,
+			attempts: fulfillment.attempts,
+			lastError: fulfillment.last_error,
+			externalRef: fulfillment.external_ref,
+			deliveredAt: isoFromDate(fulfillment.delivered_at),
+			createdAt: isoFromUnix(unixFromDate(fulfillment.created_at)),
+			updatedAt: isoFromDate(fulfillment.updated_at),
+		})),
+		// SAFETY: `license_keys` columns per the Senly schema (see {@link LicenseKeyRow}).
+		licenseKeys: (keyRows as LicenseKeyRow[]).map((key) => ({
+			id: `${LICENSE_KEY_ID_PREFIX}${key.id}`,
+			displayKey: key.display_key,
+			status: key.status,
+			expiresAt: isoFromDate(key.expires_at),
+			createdAt: isoFromUnix(unixFromDate(key.created_at)),
+		})),
+		events,
+	};
+};
+
+/** Newest first, capped like the customer page's other cards. */
+const readCustomerBenefitGrants = async (
+	ctx: DomainContext,
+	customerUuid: string,
+): Promise<CustomerDetail["benefitGrants"]> => {
+	const found = await ctx.adapter.findMany({
+		model: "benefit_grants",
+		where: [{ field: "customer_id", value: customerUuid }],
+		limit: CUSTOMER_DETAIL_RELATED_LIMIT,
+		sortBy: { field: "id", direction: "desc" },
+	});
+	// SAFETY: `benefit_grants` columns per the Senly schema (see {@link BenefitGrantRow}).
+	return toBenefitGrantSummaries(ctx, found as BenefitGrantRow[]);
+};
+
+/** Live benefits attached to the product, in the order they were attached. */
+const readProductBenefits = async (
+	ctx: DomainContext,
+	productUuid: string,
+): Promise<ProductDetail["benefits"]> => {
+	const found = await ctx.adapter.findMany({
+		model: "product_benefits",
+		where: [{ field: "product_id", value: productUuid }],
+		limit: UNCAPPED,
+		sortBy: { field: "id", direction: "asc" },
+	});
+	// SAFETY: `product_benefits` columns per the Senly schema (see {@link ProductBenefitRow}).
+	const links = found as ProductBenefitRow[];
+	const benefits = await readBenefitsById(
+		ctx,
+		links.map((link) => link.benefit_id),
+	);
+	return links.flatMap((link) => {
+		const benefit = benefits.get(link.benefit_id);
+		return benefit === undefined || benefit.deleted
+			? []
+			: [
+					{
+						id: `${BENEFIT_ID_PREFIX}${benefit.id}`,
+						name: benefit.name,
+						type: benefit.type as BenefitType,
+						state: benefitStateOf(benefit),
+					},
+				];
+	});
+};
+
 export const readEvents = async (
 	ctx: DomainContext,
 	query: EventListQuery,
@@ -2802,30 +3622,35 @@ export const readProductDetail = async (
 		{ field: "product_id", value: physicalId },
 		ARCHIVED_PRICE,
 	];
-	const [prices, archivedRows, archivedPriceCount, events, productRows] =
-		await Promise.all([
-			ctx.internalAdapter.findPricesByProduct(physicalId),
-			ctx.adapter.findMany({
-				model: "prices",
-				where: archivedWhere,
-				limit: ARCHIVED_PRICES_LIMIT,
-				sortBy: { field: "id", direction: "desc" },
-			}),
-			ctx.adapter.count({ model: "prices", where: archivedWhere }),
-			ctx.internalAdapter.listEvents(
-				DETAIL_RELATED_LIMIT,
-				undefined,
-				undefined,
-				{ object_type: "product", object_id: physicalId },
-			),
-			// The SDK's product response omits `tax`, so the product's own row
-			// is the only place the details card can read it from.
-			ctx.adapter.findMany({
-				model: "products",
-				where: [{ field: "id", value: physicalId }],
-				limit: 1,
-			}),
-		]);
+	const [
+		prices,
+		archivedRows,
+		archivedPriceCount,
+		events,
+		productRows,
+		benefits,
+	] = await Promise.all([
+		ctx.internalAdapter.findPricesByProduct(physicalId),
+		ctx.adapter.findMany({
+			model: "prices",
+			where: archivedWhere,
+			limit: ARCHIVED_PRICES_LIMIT,
+			sortBy: { field: "id", direction: "desc" },
+		}),
+		ctx.adapter.count({ model: "prices", where: archivedWhere }),
+		ctx.internalAdapter.listEvents(DETAIL_RELATED_LIMIT, undefined, undefined, {
+			object_type: "product",
+			object_id: physicalId,
+		}),
+		// The SDK's product response omits `tax`, so the product's own row
+		// is the only place the details card can read it from.
+		ctx.adapter.findMany({
+			model: "products",
+			where: [{ field: "id", value: physicalId }],
+			limit: 1,
+		}),
+		readProductBenefits(ctx, physicalId),
+	]);
 
 	const defaultPriceId = product.default_price?.id ?? null;
 	return {
@@ -2851,6 +3676,7 @@ export const readProductDetail = async (
 		),
 		archivedPriceCount,
 		events: events.data.map(toEventSummary),
+		benefits,
 	};
 };
 

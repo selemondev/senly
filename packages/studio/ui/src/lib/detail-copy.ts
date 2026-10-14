@@ -5,7 +5,11 @@ const COUNT = new Intl.NumberFormat("en-US");
 /** Read after "— unavailable, " in a disabled write's accessible name. */
 export const READ_ONLY_REASON = "Studio is read-only";
 
-export const JSON_COLLAPSED_LINES = 12;
+const JSON_COLLAPSED_LINES = 12;
+
+/** Collapsing hides at least five lines; a block only a few lines longer shows whole. */
+export const jsonCollapses = (lines: number): boolean =>
+	lines > JSON_COLLAPSED_LINES + 4;
 
 export const disabledActionLabel = (name: string, reason: string): string =>
 	`${name} — unavailable, ${reason}`;

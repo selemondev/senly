@@ -134,6 +134,23 @@ export const TestClocksListPage = (): ReactElement => {
 					<h1 className="domain-list__title">Test clocks</h1>
 				</div>
 
+				<div className="domain-list__primary">
+					<Button
+						className="domain-list__new"
+						disabled={createBlocked !== null}
+						focusableWhenDisabled
+						aria-label={
+							createBlocked === null
+								? "Create test clock"
+								: disabledActionLabel("Create test clock", createBlocked)
+						}
+						onClick={() => setCreating(true)}
+					>
+						<Plus size={14} aria-hidden="true" data-icon="inline-start" />
+						Create test clock
+					</Button>
+				</div>
+
 				{off ? null : (
 					<div className="domain-list__tools">
 						<div className="domain-list__group">
@@ -152,23 +169,6 @@ export const TestClocksListPage = (): ReactElement => {
 						</div>
 					</div>
 				)}
-
-				<div className="domain-list__primary">
-					<Button
-						className="domain-list__new"
-						disabled={createBlocked !== null}
-						focusableWhenDisabled
-						aria-label={
-							createBlocked === null
-								? "Create test clock"
-								: disabledActionLabel("Create test clock", createBlocked)
-						}
-						onClick={() => setCreating(true)}
-					>
-						<Plus size={14} aria-hidden="true" data-icon="inline-start" />
-						Create test clock
-					</Button>
-				</div>
 			</div>
 
 			{off ? (

@@ -98,7 +98,12 @@ const clockApi = (
 	const api: DomainWriteCallables = {
 		customers: { create: refuse, update: refuse, delete: refuse },
 		webhookDeliveries: { replay: refuse },
-		products: { create: refuse, update: refuse, delete: refuse },
+		products: {
+			create: refuse,
+			update: refuse,
+			delete: refuse,
+			benefits: { attach: refuse, detach: refuse },
+		},
 		prices: {
 			create: refuse,
 			update: refuse,
@@ -135,6 +140,7 @@ const clockApi = (
 			detach: refuse,
 			delete: refuse,
 		},
+		benefits: { create: refuse, update: refuse, delete: refuse },
 		...(options.testClocks === false
 			? {}
 			: {

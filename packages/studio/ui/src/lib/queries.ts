@@ -18,6 +18,15 @@ import type {
 	SchemaSnapshot,
 } from "../../../src/lanes/database/contract";
 import type {
+	BenefitCreateInput,
+	BenefitDeleted,
+	BenefitDetail,
+	BenefitGrantDetail,
+	BenefitGrantList,
+	BenefitGrantListQueryInput,
+	BenefitList,
+	BenefitListQueryInput,
+	BenefitUpdateInput,
 	CheckoutSessionCreateInput,
 	CheckoutSessionDetail,
 	CheckoutSessionList,
@@ -137,6 +146,7 @@ import type { DatabaseClient } from "./database-client";
 import { DomainLaneError } from "./domain-client";
 import type { DomainClient } from "./domain-client";
 import {
+	isStaleBenefitWrite,
 	isStaleCheckoutSessionWrite,
 	isStaleInvoiceWrite,
 	isStalePaymentMethodWrite,
@@ -224,6 +234,28 @@ export const studioQueryKeys = {
 			"domain",
 			clientId,
 			"payment-method",
+			id,
+		],
+		benefits: (clientId: string, query: BenefitListQueryInput): unknown[] => [
+			"domain",
+			clientId,
+			"benefits",
+			query,
+		],
+		benefit: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"benefit",
+			id,
+		],
+		benefitGrants: (
+			clientId: string,
+			query: BenefitGrantListQueryInput,
+		): unknown[] => ["domain", clientId, "benefit-grants", query],
+		benefitGrant: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"benefit-grant",
 			id,
 		],
 		events: (clientId: string, query: EventListQueryInput): unknown[] => [
@@ -900,6 +932,8 @@ export const useCreateDiscount = (
 	return useMutation({
 		mutationFn: (input: DiscountCreateInputDraft) =>
 			client.createDiscount(input),
+		// The create sheet shows the refusal, a taken code under the code box.
+		meta: { surface: "inline" },
 		onSuccess: () =>
 			queryClient.invalidateQueries({
 				queryKey: studioQueryKeys.domain.all(client.id),
@@ -1043,6 +1077,119 @@ export const useMakeDefaultPaymentMethod = (
 		client,
 		isStalePaymentMethodWrite,
 		(id) => client.makeDefaultPaymentMethod(id),
+	);
+
+export const useBenefitList = (
+	client: DomainClient,
+	query: BenefitListQueryInput,
+): UseQueryResult<BenefitList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.benefits(client.id, query),
+		queryFn: ({ signal }) => client.listBenefits(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useBenefit = (
+	client: DomainClient,
+	id: string,
+	/** Off once the page has deleted this benefit — see `useDeleteCustomer`. */
+	enabled = true,
+): UseQueryResult<BenefitDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.benefit(client.id, id),
+		queryFn: ({ signal }) => client.getBenefit(id, signal),
+		enabled,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useBenefitGrantList = (
+	client: DomainClient,
+	query: BenefitGrantListQueryInput,
+): UseQueryResult<BenefitGrantList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.benefitGrants(client.id, query),
+		queryFn: ({ signal }) => client.listBenefitGrants(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useBenefitGrant = (
+	client: DomainClient,
+	id: string,
+): UseQueryResult<BenefitGrantDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.benefitGrant(client.id, id),
+		queryFn: ({ signal }) => client.getBenefitGrant(id, signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useCreateBenefit = (
+	client: DomainClient,
+): UseMutationResult<BenefitDetail, Error, BenefitCreateInput> =>
+	useDomainWrite<BenefitDetail, BenefitCreateInput>(
+		client,
+		isStaleBenefitWrite,
+		(input) => client.createBenefit(input),
+		"inline",
+	);
+
+export const useUpdateBenefit = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<BenefitDetail, Error, BenefitUpdateInput> =>
+	useDomainWrite<BenefitDetail, BenefitUpdateInput>(
+		client,
+		isStaleBenefitWrite,
+		(patch) => client.updateBenefit(id, patch),
+		"inline",
+	);
+
+/** Activate and Deactivate: the same update, refused through the shared toast instead of a form. */
+export const useSetBenefitActive = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<BenefitDetail, Error, boolean> =>
+	useDomainWrite<BenefitDetail, boolean>(
+		client,
+		isStaleBenefitWrite,
+		(active) => client.updateBenefit(id, { active }),
+	);
+
+/** The detail page disables {@link useBenefit} on success, as with {@link useDeleteCustomer}. */
+export const useDeleteBenefit = (
+	client: DomainClient,
+): UseMutationResult<BenefitDeleted, Error, string> =>
+	useDomainWrite<BenefitDeleted, string>(client, isStaleBenefitWrite, (id) =>
+		client.deleteBenefit(id),
+	);
+
+/** Takes both ids so the benefit page and the product page share it. */
+export type BenefitProductLink = { benefitId: string; productId: string };
+
+export const useAttachBenefitProduct = (
+	client: DomainClient,
+): UseMutationResult<BenefitDetail, Error, BenefitProductLink> =>
+	useDomainWrite<BenefitDetail, BenefitProductLink>(
+		client,
+		isStaleBenefitWrite,
+		({ benefitId, productId }) =>
+			client.attachBenefitProduct(benefitId, { productId }),
+		"inline",
+	);
+
+export const useDetachBenefitProduct = (
+	client: DomainClient,
+): UseMutationResult<BenefitDetail, Error, BenefitProductLink> =>
+	useDomainWrite<BenefitDetail, BenefitProductLink>(
+		client,
+		isStaleBenefitWrite,
+		({ benefitId, productId }) =>
+			client.detachBenefitProduct(benefitId, productId),
 	);
 
 export const useTestClockList = (

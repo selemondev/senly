@@ -210,6 +210,24 @@ export const MetersListPage = (): ReactElement => {
 					<UsageHead view="meters" />
 				</div>
 
+				<div className="domain-list__primary">
+					<Button
+						className="domain-list__new"
+						disabled={handshake.readOnly}
+						focusableWhenDisabled
+						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
+						aria-label={
+							handshake.readOnly
+								? disabledActionLabel("Create meter", READ_ONLY_REASON)
+								: "Create meter"
+						}
+						onClick={() => setCreating(true)}
+					>
+						<Plus size={14} aria-hidden="true" data-icon="inline-start" />
+						Create meter
+					</Button>
+				</div>
+
 				<div className="domain-list__tools">
 					<Select
 						items={FILTER_LABELS}
@@ -260,24 +278,6 @@ export const MetersListPage = (): ReactElement => {
 							<RefreshCw size={14} aria-hidden="true" />
 						</Button>
 					</div>
-				</div>
-
-				<div className="domain-list__primary">
-					<Button
-						className="domain-list__new"
-						disabled={handshake.readOnly}
-						focusableWhenDisabled
-						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
-						aria-label={
-							handshake.readOnly
-								? disabledActionLabel("Create meter", READ_ONLY_REASON)
-								: "Create meter"
-						}
-						onClick={() => setCreating(true)}
-					>
-						<Plus size={14} aria-hidden="true" data-icon="inline-start" />
-						Create meter
-					</Button>
 				</div>
 			</div>
 

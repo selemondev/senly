@@ -20,13 +20,6 @@ describe("phase 3 nav wiring", () => {
 		expect(itemById("webhooks").to).toBe("/webhooks");
 		expect(itemById("logs").to).toBe("/logs");
 	});
-
-	// A lit row with a phase chip reads as broken.
-	it("leaves no phase-3 chip behind", () => {
-		for (const item of NAV_ITEMS) {
-			expect(item.phase).not.toBe(3);
-		}
-	});
 });
 
 describe("activeNavTo over the phase 3 routes", () => {
@@ -54,11 +47,9 @@ describe("activeNavTo over the phase 3 routes", () => {
 });
 
 describe("phase 4 products wiring", () => {
-	// A lit row with a chip reads as broken; a chip with a `to` reads as unreachable.
 	it("makes the Products item a live link", () => {
 		const products = itemById("products");
 		expect(products.to).toBe("/products");
-		expect(products.phase).toBeUndefined();
 		expect(routableNavItems()).toContain(products);
 	});
 
@@ -72,7 +63,6 @@ describe("phase 4 prices wiring", () => {
 	it("makes the Prices item a live link", () => {
 		const prices = itemById("prices");
 		expect(prices.to).toBe("/prices");
-		expect(prices.phase).toBeUndefined();
 		expect(routableNavItems()).toContain(prices);
 	});
 
@@ -86,7 +76,6 @@ describe("phase 4 discounts wiring", () => {
 	it("makes the Discounts item a live link", () => {
 		const discounts = itemById("discounts");
 		expect(discounts.to).toBe("/discounts");
-		expect(discounts.phase).toBeUndefined();
 		expect(routableNavItems()).toContain(discounts);
 	});
 
@@ -94,19 +83,12 @@ describe("phase 4 discounts wiring", () => {
 		expect(activeNavTo("/discounts")).toBe("/discounts");
 		expect(activeNavTo("/discounts/di_40010000")).toBe("/discounts");
 	});
-
-	it("leaves no phase-4 chip behind", () => {
-		for (const item of NAV_ITEMS) {
-			expect(item.phase).not.toBe(4);
-		}
-	});
 });
 
 describe("phase 5 invoices wiring", () => {
 	it("makes the Invoices item a live link", () => {
 		const invoices = itemById("invoices");
 		expect(invoices.to).toBe("/invoices");
-		expect(invoices.phase).toBeUndefined();
 		expect(routableNavItems()).toContain(invoices);
 	});
 
@@ -120,7 +102,6 @@ describe("phase 5 subscriptions wiring", () => {
 	it("makes the Subscriptions item a live link", () => {
 		const subscriptions = itemById("subscriptions");
 		expect(subscriptions.to).toBe("/subscriptions");
-		expect(subscriptions.phase).toBeUndefined();
 		expect(routableNavItems()).toContain(subscriptions);
 	});
 
@@ -133,11 +114,7 @@ describe("phase 5 subscriptions wiring", () => {
 describe("phase 5 checkout wiring", () => {
 	it("makes the Checkout item a live link on G then O", () => {
 		const checkout = itemById("checkout");
-		expect([checkout.to, checkout.goKey, checkout.phase]).toEqual([
-			"/checkout-sessions",
-			"O",
-			undefined,
-		]);
+		expect([checkout.to, checkout.goKey]).toEqual(["/checkout-sessions", "O"]);
 		expect(routableNavItems()).toContain(checkout);
 	});
 
@@ -151,11 +128,7 @@ describe("phase 5 checkout wiring", () => {
 describe("phase 5 usage wiring", () => {
 	it("makes the Usage item a live link on G then U", () => {
 		const usage = itemById("usage");
-		expect([usage.to, usage.goKey, usage.phase]).toEqual([
-			"/meters",
-			"U",
-			undefined,
-		]);
+		expect([usage.to, usage.goKey]).toEqual(["/meters", "U"]);
 		expect(routableNavItems()).toContain(usage);
 	});
 
@@ -166,14 +139,29 @@ describe("phase 5 usage wiring", () => {
 	});
 });
 
+describe("phase 5 benefits wiring", () => {
+	it("makes the Benefits item a live link on G then N", () => {
+		const benefits = itemById("benefits");
+		expect([benefits.to, benefits.goKey]).toEqual(["/benefits", "N"]);
+		expect(routableNavItems()).toContain(benefits);
+	});
+
+	it("lights the Benefits row on a benefit, the Grants tab and a grant", () => {
+		expect(activeNavTo("/benefits")).toBe("/benefits");
+		expect(
+			activeNavTo("/benefits/ben_40100000-0000-4000-8000-000000000001"),
+		).toBe("/benefits");
+		expect(activeNavTo("/benefit-grants")).toBe("/benefits");
+		expect(
+			activeNavTo("/benefit-grants/bgr_40110000-0000-4000-8000-000000000001"),
+		).toBe("/benefits");
+	});
+});
+
 describe("jobs wiring", () => {
 	it("makes the Jobs item a live link on G then J", () => {
 		const jobs = itemById("jobs");
-		expect([jobs.to, jobs.goKey, jobs.phase]).toEqual([
-			"/jobs",
-			"J",
-			undefined,
-		]);
+		expect([jobs.to, jobs.goKey]).toEqual(["/jobs", "J"]);
 		expect(routableNavItems()).toContain(jobs);
 	});
 

@@ -93,6 +93,12 @@ describe("objectRoute", () => {
 			objectRoute("webhook_endpoint", "40090000-0001-4000-8000-000008954401")
 				?.to,
 		).toBe("/webhooks/$id");
+		expect(
+			objectRoute("benefit", "40120000-0001-4000-8000-000000000001")?.to,
+		).toBe("/benefits/$id");
+		expect(
+			objectRoute("benefit_grant", "40130000-0001-4000-8000-000000000001")?.to,
+		).toBe("/benefit-grants/$id");
 	});
 	it("routes nothing it cannot name or validate", () => {
 		expect(

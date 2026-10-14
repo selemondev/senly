@@ -226,6 +226,24 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 					<h1 className="domain-list__title">Checkout sessions</h1>
 				</div>
 
+				<div className="domain-list__primary">
+					<Button
+						className="domain-list__new"
+						disabled={handshake.readOnly}
+						focusableWhenDisabled
+						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
+						aria-label={
+							handshake.readOnly
+								? disabledActionLabel("Create session", READ_ONLY_REASON)
+								: "Create session"
+						}
+						onClick={() => setCreating(true)}
+					>
+						<Plus size={14} aria-hidden="true" data-icon="inline-start" />
+						Create session
+					</Button>
+				</div>
+
 				<div className="domain-list__tools">
 					<Select
 						items={STATUS_ITEMS}
@@ -289,24 +307,6 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 							<RefreshCw size={14} aria-hidden="true" />
 						</Button>
 					</div>
-				</div>
-
-				<div className="domain-list__primary">
-					<Button
-						className="domain-list__new"
-						disabled={handshake.readOnly}
-						focusableWhenDisabled
-						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
-						aria-label={
-							handshake.readOnly
-								? disabledActionLabel("Create session", READ_ONLY_REASON)
-								: "Create session"
-						}
-						onClick={() => setCreating(true)}
-					>
-						<Plus size={14} aria-hidden="true" data-icon="inline-start" />
-						Create session
-					</Button>
 				</div>
 			</div>
 
