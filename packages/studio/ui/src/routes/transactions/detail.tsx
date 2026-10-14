@@ -146,9 +146,10 @@ export const TransactionDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { transaction, ledger } = detail.data;
+	const { transaction, ledger, paybillReceiptId } = detail.data;
 	const groups = groupLedgerEntries(ledger);
 	const amount = signedAmount(transaction);
+	const receiptNumber = transactionReceipt(transaction.providerMetadata);
 	const customerId = transaction.customerId;
 	return (
 		<DetailPage title={amount} section={SECTION}>
@@ -219,9 +220,22 @@ export const TransactionDetailPage = (): ReactElement => {
 					/>
 					<Field
 						label="Receipt"
-						value={transactionReceipt(transaction.providerMetadata)}
 						mono
 						hideWhenNull
+						value={
+							paybillReceiptId === null ? (
+								receiptNumber
+							) : (
+								<Link
+									className="domain-field__link"
+									to="/receipts/$id"
+									params={{ id: paybillReceiptId }}
+									title={paybillReceiptId}
+								>
+									{receiptNumber ?? shortId(paybillReceiptId)}
+								</Link>
+							)
+						}
 					/>
 					<Field label="Description" value={transaction.description} />
 					<Field label="Updated" value={timeValue(transaction.updatedAt)} />

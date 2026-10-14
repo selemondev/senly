@@ -1,5 +1,7 @@
 import * as z from "zod";
 
+import type { StatusTone } from "../../lib/domain-format";
+
 export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 
 /** `live` is in the URL so a paused tail survives a reload; every field heals with `.catch`. */
@@ -60,10 +62,16 @@ export const logRowFrom = (record: Record<string, unknown>): LogRow => {
 	};
 };
 
-export const levelTone = (
-	level: string,
-): "warn" | "destructive" | "secondary" =>
-	level === "warn" ? "warn" : level === "error" ? "destructive" : "secondary";
+const LEVEL_TONES: Record<string, StatusTone> = {
+	fatal: "negative",
+	error: "negative",
+	warn: "warning",
+	info: "info",
+};
+
+/** Debug, trace and any level the tail does not know read grey. */
+export const levelTone = (level: string): StatusTone =>
+	LEVEL_TONES[level.toLowerCase()] ?? "neutral";
 
 /** The lane matches `level` exactly, so it reads as one level, not a floor. */
 export const activeFilters = (

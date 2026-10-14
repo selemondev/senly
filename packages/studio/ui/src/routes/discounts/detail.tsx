@@ -69,7 +69,7 @@ const DISCOUNT_STATES: Record<
 	{ label: string; tone: StatusTone }
 > = {
 	valid: { label: "Valid", tone: "positive" },
-	scheduled: { label: "Scheduled", tone: "neutral" },
+	scheduled: { label: "Scheduled", tone: "info" },
 	expired: { label: "Expired", tone: "neutral" },
 	used_up: { label: "Used up", tone: "neutral" },
 	inactive: { label: "Inactive", tone: "neutral" },

@@ -14,13 +14,13 @@ describe("phase 3 nav wiring", () => {
 	it("gives every phase-3 page a real destination", () => {
 		expect(itemById("payment-intents").to).toBe("/payment-intents");
 		expect(itemById("transactions").to).toBe("/transactions");
+		expect(itemById("receipts").to).toBe("/receipts");
 		expect(itemById("events").to).toBe("/events");
 		expect(itemById("webhooks").to).toBe("/webhooks");
 		expect(itemById("logs").to).toBe("/logs");
 	});
 
-	it("points the page-less resources at their explorer table", () => {
-		expect(itemById("receipts").to).toBe("/database/payment_receipts");
+	it("points the page-less payment methods at their explorer table", () => {
 		expect(itemById("payment-methods").to).toBe("/database/payment_methods");
 	});
 
@@ -39,6 +39,10 @@ describe("activeNavTo over the phase 3 routes", () => {
 			"/payment-intents",
 		);
 		expect(activeNavTo("/transactions/txn_40010000")).toBe("/transactions");
+		expect(activeNavTo("/receipts")).toBe("/receipts");
+		expect(activeNavTo("/receipts/0199a0a0-1b2c-7d3e-8f4a-5b6c7d8e9f00")).toBe(
+			"/receipts",
+		);
 		expect(activeNavTo("/events/evt_40010000")).toBe("/events");
 		expect(activeNavTo("/webhooks/we_40010000")).toBe("/webhooks");
 	});

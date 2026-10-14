@@ -53,6 +53,9 @@ import { pricesSearchSchema } from "./routes/prices/search";
 import { ProductDetailPage } from "./routes/products/detail";
 import { ProductsListPage } from "./routes/products/list";
 import { productsSearchSchema } from "./routes/products/search";
+import { ReceiptDetailPage } from "./routes/receipts/detail";
+import { ReceiptsListPage } from "./routes/receipts/list";
+import { receiptsSearchSchema } from "./routes/receipts/search";
 import { SubscriptionDetailPage } from "./routes/subscriptions/detail";
 import { SubscriptionsListPage } from "./routes/subscriptions/list";
 import { subscriptionsSearchSchema } from "./routes/subscriptions/search";
@@ -314,6 +317,25 @@ const transactionDetailRoute = createRoute({
 	component: TransactionDetailPage,
 });
 
+const receiptsRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/receipts",
+});
+
+const receiptsListRoute = createRoute({
+	getParentRoute: () => receiptsRoute,
+	path: "/",
+	validateSearch: (input: Record<string, unknown>) =>
+		receiptsSearchSchema.parse(input),
+	component: ReceiptsListPage,
+});
+
+const receiptDetailRoute = createRoute({
+	getParentRoute: () => receiptsRoute,
+	path: "$id",
+	component: ReceiptDetailPage,
+});
+
 const eventsRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/events",
@@ -466,6 +488,7 @@ const routeTree = rootRoute.addChildren([
 		transactionsListRoute,
 		transactionDetailRoute,
 	]),
+	receiptsRoute.addChildren([receiptsListRoute, receiptDetailRoute]),
 	eventsRoute.addChildren([eventsListRoute, eventDetailRoute]),
 	webhooksRoute.addChildren([webhooksListRoute, webhookDetailRoute]),
 	webhookDeliveriesRoute.addChildren([webhookDeliveryDetailRoute]),

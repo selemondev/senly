@@ -43,6 +43,8 @@ const publicId = (prefix: string, tail: string): string =>
 const PI_ID = publicId("pi_", "1000");
 const WHD_ID = publicId("whd_", "6000");
 const WE_ID = publicId("we_", "5000");
+/** Receipts have no public prefix. */
+const RECEIPT_ID = publicId("", "7000");
 
 type Recorded = { method: string; args: unknown[] };
 const recordingLane = (): { lane: DomainLane; calls: Recorded[] } => {
@@ -64,6 +66,8 @@ const recordingLane = (): { lane: DomainLane; calls: Recorded[] } => {
 		getPaymentIntent: record("getPaymentIntent"),
 		listTransactions: record("listTransactions"),
 		getTransaction: record("getTransaction"),
+		listReceipts: record("listReceipts"),
+		getReceipt: record("getReceipt"),
 		listEvents: record("listEvents"),
 		getEvent: record("getEvent"),
 		listWebhookEndpoints: record("listWebhookEndpoints"),
@@ -94,6 +98,8 @@ describe("studio domain phase 3 route table", () => {
 			[`/payment-intents/${PI_ID}`, "GET", "payment_intents.get"],
 			["/transactions", "GET", "transactions.list"],
 			[`/transactions/${publicId("txn_", "2000")}`, "GET", "transactions.get"],
+			["/receipts", "GET", "receipts.list"],
+			[`/receipts/${RECEIPT_ID}`, "GET", "receipts.get"],
 			["/events", "GET", "events.list"],
 			[`/events/${publicId("evt_", "4000")}`, "GET", "events.get"],
 			["/webhooks", "GET", "webhook_endpoints.list"],
@@ -161,6 +167,45 @@ describe("studio domain phase 3 route table", () => {
 		expect(calls).toHaveLength(1);
 		expect(calls[0]?.method).toBe("listWebhookDeliveries");
 		expect(calls[0]?.args[0]).toMatchObject({ limit: 50, endpointId: WE_ID });
+	});
+
+	it("refuses a malformed receipt query with invalid_query, before the lane", async () => {
+		const { lane: fake, calls } = recordingLane();
+		const route = routeByOp(domainRoutes(fake), "receipts.list");
+
+		for (const query of ["?match=paid", "?starting_after=in_123"]) {
+			const result = await route.handle(domainUrl(`/receipts${query}`));
+			expect(result.status).toBe(400);
+			expect(result.body).toMatchObject({ code: "invalid_query" });
+		}
+		expect(calls).toEqual([]);
+	});
+
+	it("passes a receipt list's match and search through to the lane", async () => {
+		const { lane: fake, calls } = recordingLane();
+		const route = routeByOp(domainRoutes(fake), "receipts.list");
+
+		const result = await route.handle(
+			domainUrl("/receipts?match=unmatched&search=SLK4"),
+		);
+
+		expect(result.status).toBe(200);
+		expect(calls).toEqual([
+			{
+				method: "listReceipts",
+				args: [{ limit: 50, match: "unmatched", search: "SLK4" }],
+			},
+		]);
+	});
+
+	it("hands the receipt detail its bare id", async () => {
+		const { lane: fake, calls } = recordingLane();
+		const route = routeByOp(domainRoutes(fake), "receipts.get");
+
+		const result = await route.handle(domainUrl(`/receipts/${RECEIPT_ID}`));
+
+		expect(result.status).toBe(200);
+		expect(calls).toEqual([{ method: "getReceipt", args: [RECEIPT_ID] }]);
 	});
 });
 

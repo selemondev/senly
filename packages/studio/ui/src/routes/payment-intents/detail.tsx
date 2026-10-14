@@ -121,7 +121,8 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { intent, events, transactions, refunds } = detail.data;
+	const { intent, events, transactions, refunds, paybillReceiptId } =
+		detail.data;
 	const amount = formatMoney(intent.amount, intent.currency);
 	const mpesa = mpesaFields(intent.providerMetadata);
 	const customerId = intent.customerId;
@@ -238,7 +239,24 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 							)
 						}
 					/>
-					<Field label="Receipt" value={mpesa.receipt} mono />
+					<Field
+						label="Receipt"
+						mono
+						value={
+							paybillReceiptId === null ? (
+								mpesa.receipt
+							) : (
+								<Link
+									className="domain-field__link"
+									to="/receipts/$id"
+									params={{ id: paybillReceiptId }}
+									title={paybillReceiptId}
+								>
+									{mpesa.receipt ?? shortId(paybillReceiptId)}
+								</Link>
+							)
+						}
+					/>
 					<Field
 						label="Checkout request ID"
 						value={mpesa.checkoutRequestId}

@@ -19,6 +19,10 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "No such transaction",
 		body: "This instance has no transaction with that id; it may have been deleted, or belong to another environment. Check the id, or find the transaction in the list.",
 	},
+	unknown_receipt: {
+		title: "No such receipt",
+		body: "This instance has no paybill receipt with that id; it may belong to another environment. Check the id, or find the receipt in the list.",
+	},
 	unknown_event: {
 		title: "No such event",
 		body: "This instance has no event with that id; it may have been deleted, or belong to another environment. Check the id, or find the event in the list.",
