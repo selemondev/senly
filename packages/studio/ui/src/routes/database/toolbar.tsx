@@ -314,7 +314,7 @@ export const ExplorerToolbar = ({
 				{view === "data" ? (
 					<>
 						{tookMs === null ? null : (
-							<span className="db-toolbar__took" title="Time the lane spent">
+							<span className="db-toolbar__took" title="Time the query took">
 								{Math.round(tookMs)}ms
 							</span>
 						)}
