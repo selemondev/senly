@@ -140,6 +140,9 @@ export type DomainErrorBody = z.infer<typeof domainErrorSchema>;
 export const domainCountersSchema = z.object({
 	customers: z.number().int(),
 	products: z.number().int(),
+	/** Archived prices are left out, as the prices list's default view does. Optional: older connectors omit both. */
+	prices: z.number().int().optional(),
+	discounts: z.number().int().optional(),
 	activeSubscriptions: z.number().int(),
 	openInvoices: z.number().int(),
 	paymentIntents24h: z.number().int(),
