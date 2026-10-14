@@ -126,7 +126,12 @@ const meterApi = (
 	const api: DomainWriteCallables = {
 		customers: { create: refuse, update: refuse, delete: refuse },
 		webhookDeliveries: { replay: refuse },
-		products: { create: refuse, update: refuse, delete: refuse },
+		products: {
+			create: refuse,
+			update: refuse,
+			delete: refuse,
+			benefits: { attach: refuse, detach: refuse },
+		},
 		prices: {
 			create: refuse,
 			update: refuse,
@@ -167,6 +172,7 @@ const meterApi = (
 			detach: refuse,
 			delete: refuse,
 		},
+		benefits: { create: refuse, update: refuse, delete: refuse },
 	};
 	const customerOf: UsageCustomerOf = async (customerId) => {
 		calls.push({ op: "customer", context: { params: { id: customerId } } });

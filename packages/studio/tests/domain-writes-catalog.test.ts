@@ -165,6 +165,7 @@ const recorder = (answer: DomainWriteCallable) => {
 			create: record("create"),
 			update: record("update"),
 			delete: record("delete"),
+			benefits: { attach: refuse, detach: refuse },
 		},
 		prices: {
 			create: refuse,
@@ -202,6 +203,7 @@ const recorder = (answer: DomainWriteCallable) => {
 			detach: refuse,
 			delete: refuse,
 		},
+		benefits: { create: refuse, update: refuse, delete: refuse },
 	};
 	return { api, calls };
 };
@@ -235,6 +237,7 @@ const sequence = (answers: Partial<Record<PriceStep, DomainWriteCallable>>) => {
 			create: refuse,
 			update: record("products.update"),
 			delete: refuse,
+			benefits: { attach: refuse, detach: refuse },
 		},
 		prices: {
 			create: record("prices.create"),
@@ -272,6 +275,7 @@ const sequence = (answers: Partial<Record<PriceStep, DomainWriteCallable>>) => {
 			detach: refuse,
 			delete: refuse,
 		},
+		benefits: { create: refuse, update: refuse, delete: refuse },
 	};
 	return { api, calls, ops: () => calls.map((call) => call.op) };
 };
@@ -287,7 +291,12 @@ const discountRecorder = (answer: DomainWriteCallable) => {
 	const api: DomainWriteCallables = {
 		customers: { create: refuse, update: refuse, delete: refuse },
 		webhookDeliveries: { replay: refuse },
-		products: { create: refuse, update: refuse, delete: refuse },
+		products: {
+			create: refuse,
+			update: refuse,
+			delete: refuse,
+			benefits: { attach: refuse, detach: refuse },
+		},
 		prices: {
 			create: refuse,
 			update: refuse,
@@ -328,6 +337,7 @@ const discountRecorder = (answer: DomainWriteCallable) => {
 			detach: refuse,
 			delete: refuse,
 		},
+		benefits: { create: refuse, update: refuse, delete: refuse },
 	};
 	return { api, calls };
 };

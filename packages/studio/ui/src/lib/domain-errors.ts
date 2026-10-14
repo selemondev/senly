@@ -27,6 +27,14 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "No such payment method",
 		body: "This instance has no payment method with that id; it may belong to another environment. Check the id, or find the payment method in the list.",
 	},
+	unknown_benefit: {
+		title: "No such benefit",
+		body: "This instance has no benefit with that id; it may belong to another environment. Check the id, or find the benefit in the list.",
+	},
+	unknown_benefit_grant: {
+		title: "No such grant",
+		body: "This instance has no benefit grant with that id; it may belong to another environment. Check the id, or find the grant in the list.",
+	},
 	unknown_event: {
 		title: "No such event",
 		body: "This instance has no event with that id; it may have been deleted, or belong to another environment. Check the id, or find the event in the list.",

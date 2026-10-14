@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+	benefitGrantIdSchema,
+	benefitIdSchema,
 	customerDetailSchema,
+	decodeBenefitGrantListQuery,
+	decodeBenefitListQuery,
 	decodeDeliveryListQuery,
 	decodeEventListQuery,
 	decodePaymentIntentListQuery,
@@ -12,6 +16,8 @@ import {
 	deliverySummarySchema,
 	domainErrorCodeSchema,
 	domainOpSchema,
+	encodeBenefitGrantListQuery,
+	encodeBenefitListQuery,
 	encodeDeliveryListQuery,
 	encodeEventListQuery,
 	encodePaymentIntentListQuery,
@@ -41,6 +47,8 @@ const DELIVERY_ID = "whd_01234567-89ab-cdef-0123-456789abcdef";
 const CUSTOMER_ID = "cus_01234567-89ab-cdef-0123-456789abcdef";
 const RECEIPT_ID = "01234567-89ab-cdef-0123-456789abcdef";
 const PAYMENT_METHOD_ID = "pm_01234567-89ab-cdef-0123-456789abcdef";
+const BENEFIT_ID = "ben_01234567-89ab-cdef-0123-456789abcdef";
+const GRANT_ID = "bgr_01234567-89ab-cdef-0123-456789abcdef";
 
 const rejection = async (
 	run: () => Promise<unknown>,
@@ -93,6 +101,14 @@ describe("phase 3 id shapes", () => {
 			paymentMethodIdSchema.safeParse(PAYMENT_METHOD_ID.slice("pm_".length))
 				.success,
 		).toBe(false);
+	});
+
+	it("accepts only a ben_ or bgr_-prefixed uuid as a benefit or grant id", () => {
+		expect(benefitIdSchema.safeParse(BENEFIT_ID).success).toBe(true);
+		expect(benefitGrantIdSchema.safeParse(GRANT_ID).success).toBe(true);
+		expect(benefitIdSchema.safeParse(GRANT_ID).success).toBe(false);
+		expect(benefitGrantIdSchema.safeParse(BENEFIT_ID).success).toBe(false);
+		expect(benefitIdSchema.safeParse("ben_123").success).toBe(false);
 	});
 });
 
@@ -238,6 +254,77 @@ describe("phase 3 list queries", () => {
 		expect(encodePaymentMethodListQuery({ search: "  " })).toBe("");
 	});
 
+	it("round-trips a benefit query and refuses an unknown type or state", () => {
+		const parsed = decodeBenefitListQuery(
+			new URLSearchParams(
+				encodeBenefitListQuery({
+					limit: 10,
+					startingAfter: BENEFIT_ID,
+					type: "CREDITS",
+					state: "deleted",
+					search: "api-credits",
+				}),
+			),
+		);
+		expect(parsed.success).toBe(true);
+		if (!parsed.success) throw new Error("expected the query to parse");
+		expect(parsed.data).toEqual({
+			limit: 10,
+			startingAfter: BENEFIT_ID,
+			type: "CREDITS",
+			state: "deleted",
+			search: "api-credits",
+		});
+
+		for (const query of [
+			"type=PHYSICAL",
+			"state=archived",
+			`starting_after=${BENEFIT_ID}&ending_before=${BENEFIT_ID}`,
+		]) {
+			expect(
+				decodeBenefitListQuery(new URLSearchParams(query)).success,
+				query,
+			).toBe(false);
+		}
+		expect(encodeBenefitListQuery({ search: "  " })).toBe("");
+	});
+
+	it("round-trips a benefit grant query and refuses an unknown status", () => {
+		const parsed = decodeBenefitGrantListQuery(
+			new URLSearchParams(
+				encodeBenefitGrantListQuery({
+					limit: 10,
+					endingBefore: GRANT_ID,
+					status: "REVOKED",
+					benefit: BENEFIT_ID,
+					customer: CUSTOMER_ID,
+					fulfillment: "FAILED",
+				}),
+			),
+		);
+		expect(parsed.success).toBe(true);
+		if (!parsed.success) throw new Error("expected the query to parse");
+		expect(parsed.data).toEqual({
+			limit: 10,
+			endingBefore: GRANT_ID,
+			status: "REVOKED",
+			benefit: BENEFIT_ID,
+			customer: CUSTOMER_ID,
+			fulfillment: "FAILED",
+		});
+
+		for (const query of [
+			"status=ACTIVE",
+			"fulfillment=SENT",
+			`benefit=${GRANT_ID}`,
+		]) {
+			expect(
+				decodeBenefitGrantListQuery(new URLSearchParams(query)).success,
+				query,
+			).toBe(false);
+		}
+	});
+
 	it("defaults a customer detail's payment methods for older connectors", () => {
 		const parsed = customerDetailSchema.parse({
 			customer: {
@@ -362,6 +449,8 @@ describe("phase 3 error codes and ops", () => {
 			"unknown_webhook_delivery",
 			"unknown_receipt",
 			"unknown_payment_method",
+			"unknown_benefit",
+			"unknown_benefit_grant",
 		] as const) {
 			expect(DOMAIN_ERROR_STATUS[code]).toBe(404);
 		}
@@ -390,6 +479,29 @@ describe("phase 3 error codes and ops", () => {
 				`payment_methods.${action}`,
 			);
 		}
+		for (const action of [
+			"list",
+			"get",
+			"create",
+			"update",
+			"delete",
+			"attach_product",
+			"detach_product",
+		]) {
+			expect(domainOpSchema.parse(`benefits.${action}`)).toBe(
+				`benefits.${action}`,
+			);
+		}
+		expect(domainOpSchema.parse("benefit_grants.list")).toBe(
+			"benefit_grants.list",
+		);
+		expect(domainOpSchema.parse("benefit_grants.get")).toBe(
+			"benefit_grants.get",
+		);
+		// Grants change only through purchases, so Studio has no write for them.
+		expect(domainOpSchema.safeParse("benefit_grants.create").success).toBe(
+			false,
+		);
 		// The money half is read-only; the retry is its only write.
 		expect(domainOpSchema.safeParse("payment_intents.delete").success).toBe(
 			false,
@@ -438,7 +550,12 @@ describe("retryWebhookDelivery (the phase 3 write)", () => {
 						return replay(context);
 					},
 				},
-				products: { create: refuse, update: refuse, delete: refuse },
+				products: {
+					create: refuse,
+					update: refuse,
+					delete: refuse,
+					benefits: { attach: refuse, detach: refuse },
+				},
 				prices: {
 					create: refuse,
 					update: refuse,
@@ -475,6 +592,7 @@ describe("retryWebhookDelivery (the phase 3 write)", () => {
 					detach: refuse,
 					delete: refuse,
 				},
+				benefits: { create: refuse, update: refuse, delete: refuse },
 			},
 			contexts,
 		};
