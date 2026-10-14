@@ -411,7 +411,6 @@ export const MeterDetailPage = (): ReactElement => {
 										{
 											id: "retire",
 											label: "Retire meter…",
-											destructive: true,
 											disabledReason: readOnly,
 											onSelect: () => setToggling(true),
 										},
