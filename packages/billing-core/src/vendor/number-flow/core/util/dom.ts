@@ -1,4 +1,3 @@
-// Vendored from barvian/number-flow@c5906cf packages/number-flow/src/util/dom.ts (MIT, see LICENSE.md).
 import { BROWSER } from './env'
 
 type ExcludeReadonly<T> = {
@@ -35,10 +34,7 @@ export const offset = (el: HTMLElement, justify: Justify) => {
 
 export const visible = (el: HTMLElement) => el.offsetWidth > 0 && el.offsetHeight > 0
 
-// HMR-safe customElements.define
 export const define = (name: string, constructor: CustomElementConstructor) => {
-	// Opt for the simpler check, the constructor check breaks in Next.js force-static,
-	// Svelte REPL, and Webpack Module Federation:
 	if (
 		BROWSER &&
 		typeof HTMLElement !== 'undefined' &&

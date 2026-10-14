@@ -1,4 +1,3 @@
-// Vendored from barvian/number-flow@c5906cf packages/number-flow/src/lite.ts (MIT, see LICENSE.md).
 import { createElement, offset, visible, type HTMLProps, type Justify } from './util/dom'
 import { forEach } from './util/iterable'
 import {
@@ -30,8 +29,6 @@ export * from './formatter'
 
 export const canAnimate = supportsMod && supportsLinear && supportsAtProperty
 
-// Hoping to use -1 | 0 | 1 in the future if Math.sign types ever get fixed.
-// Don't do ReturnType<Math['sign']> cause it breaks Vue prop types:
 export type Trend = number | ((oldValue: number, value: number) => number)
 
 export type DigitOptions = { max?: number }
@@ -48,29 +45,15 @@ export interface Props {
 	digits: Digits | undefined
 }
 
-// Workaround for Object.assign in constructor and TS:
-// https://github.com/microsoft/TypeScript/issues/26792#issuecomment-617541464
 export default interface NumberFlowLite extends Props {}
 
-// Workaround for no outside-readable/inside-writable members in TS:
-// https://github.com/microsoft/TypeScript/issues/37487
 type Mutable = MakeMutable<NumberFlowLite>
 
-/**
- * @internal Used for framework wrappers
- */
 export default class NumberFlowLite extends ServerSafeHTMLElement implements Props {
-	/**
-	 * Use `private _private` properties instead of `#private` to avoid # polyfill and
-	 * reduce bundle size. Also, use `readonly` properties instead of getters to save on bundle
-	 * size, even though you have to do gross stuff like `(this as Mutable<...>)` until TS
-	 * supports e.g. https://github.com/microsoft/TypeScript/issues/37487
-	 */
 
 	static defaultProps: Props = {
 		transformTiming: {
 			duration: 900,
-			// Make sure to keep this minified:
 			easing: `linear(0,.005,.019,.039,.066,.096,.129,.165,.202,.24,.278,.316,.354,.39,.426,.461,.494,.526,.557,.586,.614,.64,.665,.689,.711,.731,.751,.769,.786,.802,.817,.831,.844,.856,.867,.877,.887,.896,.904,.912,.919,.925,.931,.937,.942,.947,.951,.955,.959,.962,.965,.968,.971,.973,.976,.978,.98,.981,.983,.984,.986,.987,.988,.989,.99,.991,.992,.992,.993,.994,.994,.995,.995,.996,.996,.9963,.9967,.9969,.9972,.9975,.9977,.9979,.9981,.9982,.9984,.9985,.9987,.9988,.9989,1)`
 		},
 		spinTiming: undefined,
@@ -96,7 +79,6 @@ export default class NumberFlowLite extends ServerSafeHTMLElement implements Pro
 	set animated(val: boolean) {
 		if (this.animated === val) return
 		this._animated = val
-		// Finish any in-flight animations (instead of cancel, which won't trigger their finish events):
 		this.shadowRoot?.getAnimations().forEach((a) => a.finish())
 	}
 
@@ -114,24 +96,13 @@ export default class NumberFlowLite extends ServerSafeHTMLElement implements Pro
 
 	private _data?: Data
 
-	/**
-	 * @internal
-	 */
 	batched = false
 
-	/**
-	 * @internal
-	 */
 	set data(data: Data | undefined) {
 		if (data == null) {
 			return
 		}
 
-		// Skip identity-equal re-sets. React 19 sets the `data` property during
-		// its commit, then the React wrapper's componentDidMount sets the same
-		// object again; without this check the second set takes the update path
-		// below and measures every section and digit, forcing a synchronous
-		// reflow per mounted element (barvian/number-flow#195):
 		if (data === this._data) {
 			return
 		}
@@ -141,18 +112,14 @@ export default class NumberFlowLite extends ServerSafeHTMLElement implements Pro
 		if (!this.created) {
 			this._data = data
 
-			// This will overwrite the DSD if any:
 			this.attachShadow({ mode: 'open' })
 
 			try {
 				this._internals ??= this.attachInternals()
 				this._internals.role = 'img'
 			} catch {
-				// Don't error in old browsers that don't support ElementInternals
-				// Try/catch is less code than an if check.
 			}
 
-			// Add stylesheet; don't use adoptedStylesheets because it works unreliably in Safari:
 			const style = document.createElement('style')
 			if (this.nonce) style.nonce = this.nonce
 			style.textContent = styles
@@ -177,16 +144,13 @@ export default class NumberFlowLite extends ServerSafeHTMLElement implements Pro
 			const prev = this._data!
 			this._data = data
 
-			// Compute trend
 			;(this as Mutable).computedTrend =
 				typeof this.trend === 'function' ? this.trend(prev.value, value) : this.trend
 			;(this as Mutable).computedAnimated =
 				canAnimate &&
 				this._animated &&
 				(!this.respectMotionPreference || !prefersReducedMotion?.matches) &&
-				// https://github.com/barvian/number-flow/issues/9
 				visible(this) &&
-				// https://github.com/barvian/number-flow/issues/165
 				this.ownerDocument.visibilityState === 'visible'
 
 			this.plugins?.forEach((p) => p.onUpdate?.(data, prev, this))
@@ -203,25 +167,12 @@ export default class NumberFlowLite extends ServerSafeHTMLElement implements Pro
 		try {
 			this._internals!.ariaLabel = data.valueAsString
 		} catch {
-			// Don't error in old browsers that don't support ElementInternals
-			// Try/catch is less code than an if check.
 		}
 	}
 
 	private _preUpdated = false
 
-	/**
-	 * @internal
-	 */
 	willUpdate() {
-		// Skip the measurement pass when animations can't run: it reads layout
-		// (a forced reflow) for every section and digit, and didUpdate — its only
-		// consumer — would discard the measurements anyway
-		// (barvian/number-flow#195). Only cheap checks here; `visible(this)`
-		// itself reads layout so it stays in `set data`. didUpdate also checks
-		// `_preUpdated`, so a prop that changes between the two passes degrades
-		// to skipping that animation rather than animating from missing
-		// measurements:
 		this._preUpdated =
 			canAnimate &&
 			this._animated &&
@@ -236,16 +187,10 @@ export default class NumberFlowLite extends ServerSafeHTMLElement implements Pro
 
 	private _abortAnimationsFinish?: AbortController
 
-	/**
-	 * @internal
-	 */
 	didUpdate() {
-		// Safe to call this here because we know the animated prop is up-to-date.
-		// Also make sure willUpdate didn't skip its measurement pass:
 		if (!this.computedAnimated || !this._preUpdated) return
 
 		if (this._abortAnimationsFinish) this._abortAnimationsFinish.abort()
-		// Otherwise, dispatch a start event:
 		else this.dispatchEvent(new Event('animationsstart'))
 
 		this._pre!.didUpdate()
@@ -322,15 +267,12 @@ class Num {
 	didUpdate() {
 		const rect = this.el.getBoundingClientRect()
 
-		// Do this before starting to animate:
 		this._integer.didUpdate()
 		this._fraction.didUpdate()
 
 		const dx = this._prevLeft! - rect.left
 
 		const width = this.el.offsetWidth
-		// We convert scale to width delta in px to better handle interruptions and keep them in
-		// sync with translations:
 		const dWidth = this._prevWidth! - width
 		this.el.style.setProperty('--width', String(width))
 
@@ -408,7 +350,6 @@ abstract class Section {
 	}
 
 	protected pop(chars: Map<any, Char>) {
-		// Calculate offsets for removed before popping, to avoid layout thrashing:
 		chars.forEach((char) => {
 			char.el.style.top = `${char.el.offsetTop}px`
 			char.el.style[this.justify] = `${offset(char.el, this.justify)}px`
@@ -423,7 +364,6 @@ abstract class Section {
 		const added = new Map<KeyedNumberPart, Char>()
 		const updated = new Map<KeyedNumberPart, Char>()
 
-		// Add new parts before any other updates, so we can save their position correctly:
 		const reverse = this.justify === 'left'
 		const op = reverse ? 'prepend' : 'append'
 		forEach(
@@ -445,7 +385,7 @@ abstract class Section {
 		)
 
 		if (this.flow.computedAnimated) {
-			const rect = this.el.getBoundingClientRect() // this should only cause a layout if there were added children (?)
+			const rect = this.el.getBoundingClientRect()
 			added.forEach((comp) => {
 				comp.willUpdate(rect)
 			})
@@ -471,14 +411,11 @@ abstract class Section {
 	didUpdate() {
 		const rect = this.el.getBoundingClientRect()
 
-		// Make sure to pass this in before starting to animate:
 		this.children.forEach((comp) => comp.didUpdate(rect))
 
 		const offset = rect[this.justify]
 		const dx = this._prevOffset! - offset
 
-		// Technically checking for children could get weird during multiple interruptions
-		// but probably still worth it;
 		if (dx && this.children.size)
 			this.el.animate(
 				{
@@ -500,13 +437,11 @@ class NumberSection extends Section {
 			if (!parts.find((p) => p.key === key)) {
 				removed.set(key, comp)
 			}
-			// Put everything back into the flow briefly, to recompute offsets:
 			this.unpop(comp)
 		})
 
 		this.addNewAndUpdateExisting(parts)
 
-		// Set all removed digits to 0, for mathematical correctness:
 		removed.forEach((comp) => {
 			if (comp instanceof Digit) comp.update(0)
 		})
@@ -525,7 +460,6 @@ class SymbolSection extends Section {
 			}
 		})
 
-		// Pop them, before any additions
 		this.pop(removed)
 
 		this.addNewAndUpdateExisting(parts)
@@ -548,9 +482,6 @@ class AnimatePresence {
 		{ onRemove, animateIn = false }: AnimatePresenceProps = {}
 	) {
 		this.el.classList.add('animate-presence')
-		// This craziness is the only way I could figure out how to get the opacity
-		// accumulation to work in all browsers. Accumulating -1 onto opacity directly
-		// failed in both FF and Safari, and setting a delta to -1 still failed in FF
 		if (this.flow.computedAnimated && animateIn) {
 			this.el.animate(
 				{
@@ -638,7 +569,6 @@ export class Digit extends Char<KeyedDigitPart> {
 			const num = createElement('span', { className: `digit__num` }, [
 				document.createTextNode(String(i))
 			])
-			// Use the attribute for now because it has a little better browser support:
 			if (i !== value) num.setAttribute('inert', '')
 			num.style.setProperty('--n', String(i))
 			return num
@@ -662,7 +592,6 @@ export class Digit extends Char<KeyedDigitPart> {
 
 	private _prevValue?: KeyedDigitPart['value']
 
-	// Relative to parent:
 	private _prevCenter?: number
 
 	willUpdate(parentRect: DOMRect) {
@@ -715,7 +644,6 @@ export class Digit extends Char<KeyedDigitPart> {
 				composite: 'accumulate'
 			}
 		)
-		// Hoisting the callback out prevents duplicates:
 		this.flow.addEventListener('animationsfinish', this._onAnimationsFinish, { once: true })
 	}
 
@@ -778,7 +706,7 @@ class Sym extends Char<KeyedSymbolPart> {
 	private _prevOffset?: number
 
 	willUpdate(parentRect: DOMRect) {
-		if (this.type === 'decimal') return // decimal never needs animation b/c it's the first in a left aligned section and never moves
+		if (this.type === 'decimal') return
 
 		const rect = this.el.getBoundingClientRect()
 		this._prevOffset = rect[this.section.justify] - parentRect[this.section.justify]
