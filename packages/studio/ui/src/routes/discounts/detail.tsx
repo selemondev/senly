@@ -96,18 +96,6 @@ export const redemptionsLabel = (
 		? COUNT.format(discount.timesRedeemed)
 		: `${COUNT.format(discount.timesRedeemed)} / ${COUNT.format(discount.maxUses)}`;
 
-/** The date that decides whether a code works: its start while scheduled, else its expiry. */
-export const discountExpiry = (
-	discount: Pick<DiscountSummary, "state" | "startsAt" | "expiresAt">,
-): { kind: "starts" | "expires"; at: string } | null => {
-	if (discount.state === "scheduled" && discount.startsAt !== null) {
-		return { kind: "starts", at: discount.startsAt };
-	}
-	return discount.expiresAt === null
-		? null
-		: { kind: "expires", at: discount.expiresAt };
-};
-
 // The lane sends no rows when the "all" flag is set, and a list cut at the lane's cap says how many it left out.
 const targetValue = (
 	all: boolean,

@@ -14,13 +14,13 @@ import type { ReactElement } from "react";
 
 import type { EventSummary } from "../../../../src/lanes/domain/contract";
 import { DeliveryStatusBadge } from "../../components/delivery-columns";
+import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
 	DomainEmpty,
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
-import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { shortId } from "../../lib/domain-format";
@@ -55,7 +55,7 @@ const ObjectLink = ({
 				to={ref.to}
 				params={{ id: ref.id }}
 				className="domain-row-link"
-				title={ref.objectType}
+				title={ref.id}
 				translate="no"
 			>
 				{shortId(ref.id)}
@@ -64,33 +64,43 @@ const ObjectLink = ({
 	}
 	if (objectId === null) return <span className="domain-cell__empty">—</span>;
 	return (
-		<span
-			className="domain-cell--muted"
-			title={objectType ?? undefined}
-			translate="no"
-		>
+		<span className="domain-cell--muted" title={objectId} translate="no">
 			{shortId(objectId)}
 		</span>
 	);
 };
 
 const EVENT_COLUMNS: ReadonlyArray<DomainColumn<EventSummary>> = [
+	idColumn((event) => event.id),
 	{
 		id: "type",
 		header: "Event type",
 		kind: "id",
 		priority: 1,
+		title: (event) => event.type,
 		cell: (event) => (
 			<Link
 				to="/events/$id"
 				params={{ id: event.id }}
 				state={{ from: "list" }}
-				className="domain-rows__link domain-cell__lead"
+				className="domain-rows__link domain-cell__lead domain-cell__clip"
 				translate="no"
 			>
 				{event.type}
 			</Link>
 		),
+	},
+	{
+		id: "delivery",
+		header: "Delivery",
+		kind: "status",
+		priority: 1,
+		cell: (event) =>
+			event.lastDeliveryStatus === null ? (
+				<span className="domain-cell__empty">—</span>
+			) : (
+				<DeliveryStatusBadge status={event.lastDeliveryStatus} />
+			),
 	},
 	{
 		id: "object",
@@ -102,45 +112,22 @@ const EVENT_COLUMNS: ReadonlyArray<DomainColumn<EventSummary>> = [
 		),
 	},
 	{
-		id: "delivery",
-		header: "Delivery",
-		kind: "status",
-		priority: 1,
-		cell: (event) =>
-			event.lastDeliveryStatus === null ? (
-				<span className="domain-cell--muted">—</span>
-			) : (
-				<DeliveryStatusBadge status={event.lastDeliveryStatus} />
-			),
-	},
-	{
 		id: "failed",
 		header: "Failed attempts",
 		kind: "count",
-		priority: 2,
+		priority: 3,
 		cell: (event) =>
 			event.failedDeliveries > 0 ? (
-				<StatusBadge tone="negative">
-					{COUNT.format(event.failedDeliveries)}
-				</StatusBadge>
+				COUNT.format(event.failedDeliveries)
 			) : (
 				<span className="domain-cell--muted">0</span>
 			),
 	},
 	{
-		id: "id",
-		header: "ID",
-		kind: "id",
-		priority: 3,
-		className: "domain-cell--muted",
-		title: (event) => event.id,
-		cell: (event) => <span translate="no">{shortId(event.id)}</span>,
-	},
-	{
 		id: "created",
 		header: "Created",
 		kind: "datetime",
-		priority: 1,
+		priority: 2,
 		cell: (event) => <TimeCell iso={event.createdAt} />,
 	},
 ];
@@ -353,7 +340,7 @@ export const EventsListPage = (): ReactElement => {
 							filtered === null ? (
 								<DomainEmpty
 									title="No events yet"
-									body="Events appear here as your app emits them."
+									body="Events appear here as the app emits them."
 								/>
 							) : (
 								<DomainEmpty

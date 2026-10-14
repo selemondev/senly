@@ -1,0 +1,499 @@
+.jobs-detail-tabs {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	min-width: 0;
+}
+
+/* The tab row scrolls on its own at 320px instead of widening the page, its bar hidden behind the jobs tabs' edge fade. */
+.jobs-detail-tabs > .senly-tabs__list {
+	max-width: 100%;
+	overflow-x: auto;
+	scrollbar-width: none;
+}
+
+@supports (animation-timeline: scroll()) {
+	.jobs-detail-tabs > .senly-tabs__list {
+		animation: jobs-tabs-edge linear both;
+		animation-timeline: scroll(self inline);
+	}
+}
+
+.jobs-tab-count {
+	font-variant-numeric: tabular-nums;
+}
+
+/* Details: label and value side by side, one fixed label column so every value starts on one edge.
+   The skeleton's single grid splits at the same card width as the loaded card's two lists. */
+.jobs-details,
+.jobs-detail-loading .domain-detail__header + .domain-card {
+	container-type: inline-size;
+}
+
+.jobs-details__groups,
+.jobs-detail-loading .domain-detail__header + .domain-card .domain-fields {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 6px 40px;
+}
+
+.jobs-details .domain-fields {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+@container (min-width: 42rem) {
+	.jobs-details__groups,
+	.jobs-detail-loading .domain-detail__header + .domain-card .domain-fields {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+
+.jobs-details .domain-field,
+.jobs-detail-loading .domain-detail__header + .domain-card .domain-field,
+.jobs-related__row {
+	display: grid;
+	grid-template-columns: 8rem minmax(0, 1fr);
+	align-items: center;
+	column-gap: 12px;
+	min-height: 24px;
+}
+
+.jobs-details .domain-field__value {
+	padding-block: 0;
+}
+
+.jobs-details__progress {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.jobs-details__progress > .senly-progress {
+	flex: 1 1 auto;
+	max-width: 8rem;
+}
+
+.jobs-related {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.jobs-related__row {
+	grid-template-columns: 8rem minmax(0, 1fr) auto;
+}
+
+.jobs-related__type {
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
+	white-space: nowrap;
+}
+
+.jobs-related__id {
+	justify-self: start;
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
+}
+
+.jobs-related__field {
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
+	overflow-wrap: anywhere;
+}
+
+/* Below 40rem the payload path moves under the id; below 30rem the type takes its own line too. */
+@media (max-width: 40rem) {
+	.jobs-related {
+		gap: 12px;
+	}
+
+	.jobs-related__row {
+		grid-template-columns: 8rem minmax(0, 1fr);
+		row-gap: 2px;
+	}
+
+	.jobs-related__field {
+		grid-column: 2;
+	}
+}
+
+@media (max-width: 30rem) {
+	.jobs-related__row {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.jobs-related__field {
+		grid-column: 1;
+	}
+}
+
+@container (max-width: 24rem) {
+	.jobs-details .domain-field {
+		grid-template-columns: 6.5rem minmax(0, 1fr);
+	}
+}
+
+/* A 28px row of 28px tools around the 18px title: trimming 5px off each side keeps the title on the
+   card's 20px inset and 16px above the content, as on cards without tools. */
+.jobs-panel__head,
+.jobs-detail-tabs .domain-json-section--card > .domain-json-section__head {
+	min-height: 28px;
+	margin-block: -5px;
+}
+
+.jobs-panel__head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 12px;
+	min-width: 0;
+}
+
+.jobs-panel__note {
+	font-size: var(--senly-text-sm);
+	font-variant-numeric: tabular-nums;
+	color: var(--senly-color-muted-foreground);
+	white-space: nowrap;
+}
+
+.jobs-panel__tools {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	margin-inline-start: auto;
+}
+
+/* The trigger fills its container by default; here it sits beside Copy in a tool row. */
+.jobs-editor-select {
+	width: auto;
+}
+
+.jobs-error__class {
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-destructive-subtle-foreground);
+	overflow-wrap: anywhere;
+}
+
+/* In the error callout the class is the title, so it takes the title's size. */
+.senly-alert__title > .jobs-error__class {
+	font-size: inherit;
+}
+
+.jobs-error__message {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	text-wrap: pretty;
+}
+
+/* The frame only, as `.domain-json`: frames keep one line each and scroll sideways inside it, never the page. */
+.jobs-stack {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	max-height: 28rem;
+	padding: 12px 14px;
+	overflow: auto;
+	border-radius: var(--senly-radius-control);
+	background: var(--senly-color-background);
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
+	line-height: 1.7;
+	scrollbar-width: thin;
+	scrollbar-color: var(--senly-color-border-strong) transparent;
+}
+
+.jobs-stack__message {
+	margin: 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.jobs-stack__frames {
+	display: flex;
+	flex-direction: column;
+	width: max-content;
+	min-width: 100%;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.jobs-stack__frame {
+	display: flex;
+	gap: 8px;
+	padding-inline-start: 16px;
+	white-space: nowrap;
+}
+
+.jobs-stack__frame[data-origin="app"] {
+	color: var(--senly-color-foreground);
+}
+
+/* Dependency and runtime frames recede so the app's own frames read first. */
+.jobs-stack__frame[data-origin="dependency"],
+.jobs-stack__frame[data-origin="internal"] {
+	color: var(--senly-color-muted-foreground);
+}
+
+.jobs-stack__at {
+	color: var(--senly-color-muted-foreground);
+}
+
+.jobs-stack__frame[data-origin="app"] .jobs-stack__fn {
+	font-weight: 500;
+}
+
+.jobs-stack__link {
+	color: inherit;
+	text-decoration: underline;
+	text-decoration-color: var(--senly-color-border-strong);
+	text-underline-offset: 3px;
+}
+
+.jobs-stack__frame[data-origin="app"] .jobs-stack__link {
+	color: var(--senly-color-brand-emphasis);
+	text-decoration-color: currentColor;
+}
+
+@media (hover: hover) {
+	.jobs-stack__link:hover {
+		text-decoration-color: currentColor;
+	}
+}
+
+.jobs-stack__link:focus-visible {
+	outline: 2px solid var(--senly-color-ring);
+	outline-offset: 2px;
+	border-radius: var(--senly-radius-small);
+}
+
+.jobs-attempts {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+/* An open attempt ends 16px above the next row: twice the 8px between its own parts. */
+.jobs-attempt[open] {
+	padding-block-end: 12px;
+}
+
+.jobs-attempt__summary {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-height: 28px;
+	min-width: 0;
+	list-style: none;
+	cursor: pointer;
+}
+
+.jobs-attempt__summary::-webkit-details-marker {
+	display: none;
+}
+
+.jobs-attempt__summary:focus-visible {
+	outline: 2px solid var(--senly-color-ring);
+	outline-offset: 2px;
+	border-radius: var(--senly-radius-small);
+}
+
+.jobs-attempt__chevron {
+	flex: none;
+	color: var(--senly-color-muted-foreground);
+}
+
+.jobs-attempt[open] > .jobs-attempt__summary > .jobs-attempt__chevron {
+	transform: rotate(90deg);
+}
+
+.jobs-attempt__number {
+	font-weight: 500;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.jobs-attempt__message {
+	flex: 1 1 0;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
+}
+
+/* The body starts on the attempt label, past the chevron. */
+.jobs-attempt__body {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+	margin-block-start: 8px;
+	padding-inline-start: 24px;
+}
+
+.jobs-attempt__tools {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	min-height: 28px;
+}
+
+.jobs-attempt__tools > .senly-button {
+	margin-inline-start: auto;
+}
+
+.jobs-logs {
+	max-height: 28rem;
+	margin: 0;
+	padding: 12px 14px 12px 3.5rem;
+	overflow: auto;
+	border-radius: var(--senly-radius-control);
+	background: var(--senly-color-background);
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
+	line-height: 1.7;
+	scrollbar-width: thin;
+	scrollbar-color: var(--senly-color-border-strong) transparent;
+}
+
+.jobs-logs__line {
+	padding-inline-start: 4px;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.jobs-logs__line::marker {
+	color: var(--senly-color-muted-foreground);
+	font-variant-numeric: tabular-nums;
+}
+
+.jobs-timeline {
+	container-type: inline-size;
+	font-size: var(--senly-text-sm);
+}
+
+/* Rows and axis share one grid, so the axis's start time sits under the track's left edge. */
+.jobs-timeline__grid {
+	display: grid;
+	grid-template-columns: 8rem minmax(0, 1fr) minmax(4.5rem, auto);
+	align-items: center;
+	gap: 10px 12px;
+}
+
+.jobs-timeline__rows {
+	display: grid;
+	grid-column: 1 / -1;
+	grid-template-columns: subgrid;
+	row-gap: 10px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.jobs-timeline__row {
+	display: grid;
+	grid-column: 1 / -1;
+	grid-template-columns: subgrid;
+	align-items: center;
+	min-height: 20px;
+}
+
+.jobs-timeline__label {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.jobs-timeline__track {
+	position: relative;
+	height: 8px;
+	border-radius: var(--senly-radius-small);
+	background: var(--senly-color-muted);
+}
+
+.jobs-timeline__bar {
+	position: absolute;
+	inset-block: 0;
+	min-inline-size: 3px;
+	border-radius: var(--senly-radius-small);
+	background: var(--senly-color-border-strong);
+}
+
+.jobs-timeline__bar[data-tone="positive"] {
+	background: var(--senly-color-success);
+}
+
+.jobs-timeline__bar[data-tone="negative"] {
+	background: var(--senly-color-destructive);
+}
+
+.jobs-timeline__bar[data-tone="warning"] {
+	background: var(--senly-color-warning);
+}
+
+.jobs-timeline__duration {
+	text-align: end;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.jobs-timeline__axis {
+	display: grid;
+	grid-column: 1 / -1;
+	grid-template-columns: subgrid;
+	align-items: center;
+	padding-block-start: 10px;
+	border-block-start: 1px solid var(--senly-color-border);
+	font-variant-numeric: tabular-nums;
+	color: var(--senly-color-muted-foreground);
+}
+
+.jobs-timeline__start {
+	grid-column: 2;
+}
+
+.jobs-timeline__total {
+	grid-column: 3;
+	text-align: end;
+	color: var(--senly-color-foreground);
+	font-weight: 500;
+	white-space: nowrap;
+}
+
+/* Narrow: the bar takes its own line under the label and duration. */
+@container (max-width: 30rem) {
+	.jobs-timeline__grid {
+		grid-template-columns: minmax(0, 1fr) auto;
+	}
+
+	.jobs-timeline__row {
+		row-gap: 6px;
+	}
+
+	.jobs-timeline__track {
+		grid-column: 1 / -1;
+		grid-row: 2;
+	}
+
+	.jobs-timeline__start {
+		grid-column: 1;
+	}
+
+	.jobs-timeline__total {
+		grid-column: 2;
+	}
+}

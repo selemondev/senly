@@ -12,6 +12,7 @@ import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import type { CustomerListRow } from "../../../../src/lanes/domain/contract";
+import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
 	DomainEmpty,
@@ -22,7 +23,7 @@ import { StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
-import { formatMoney, orDash } from "../../lib/domain-format";
+import { formatMoney } from "../../lib/domain-format";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useCustomerList, useDomainOverview } from "../../lib/queries";
@@ -43,7 +44,10 @@ const route = getRouteApi("/customers/");
 
 const COUNT = new Intl.NumberFormat();
 
+const empty = <span className="domain-cell__empty">—</span>;
+
 const CUSTOMER_COLUMNS: ReadonlyArray<DomainColumn<CustomerListRow>> = [
+	idColumn((customer) => customer.id),
 	{
 		id: "name",
 		header: "Name",
@@ -63,36 +67,74 @@ const CUSTOMER_COLUMNS: ReadonlyArray<DomainColumn<CustomerListRow>> = [
 		),
 	},
 	{
-		id: "email",
-		header: "Email",
-		kind: "text",
-		priority: 1,
-		title: (customer) => customer.email ?? undefined,
-		cell: (customer) => (
-			<span className="domain-cell__clip">{orDash(customer.email)}</span>
-		),
-	},
-	{
 		id: "subscription",
 		header: "Subscription",
 		kind: "status",
+		priority: 1,
+		cell: (customer) =>
+			customer.subscription === null ? (
+				empty
+			) : (
+				<StatusCell>
+					<SubscriptionStatusBadge status={customer.subscription.status} />
+				</StatusCell>
+			),
+	},
+	{
+		id: "plan",
+		header: "Plan",
+		kind: "text",
 		priority: 2,
 		title: (customer) => customer.subscription?.productName ?? undefined,
 		cell: (customer) =>
-			customer.subscription === null ? (
-				<span className="domain-cell--muted">—</span>
+			customer.subscription === null ||
+			customer.subscription.productName === null ? (
+				empty
 			) : (
-				<StatusCell
-					note={
-						customer.subscription.productName === null ? null : (
-							<span className="domain-cell__clip domain-cell__clip--short">
-								{customer.subscription.productName}
-							</span>
-						)
-					}
-				>
-					<SubscriptionStatusBadge status={customer.subscription.status} />
-				</StatusCell>
+				<span className="domain-cell__clip">
+					{customer.subscription.productName}
+				</span>
+			),
+	},
+	{
+		id: "email",
+		header: "Email",
+		kind: "text",
+		priority: 2,
+		title: (customer) => customer.email ?? undefined,
+		cell: (customer) =>
+			customer.email === null || customer.email === "" ? (
+				empty
+			) : (
+				<span className="domain-cell__clip domain-cell__clip--medium">
+					{customer.email}
+				</span>
+			),
+	},
+	{
+		id: "phone",
+		header: "Phone",
+		kind: "text",
+		priority: 3,
+		cell: (customer) =>
+			customer.phoneNumber === null || customer.phoneNumber === "" ? (
+				empty
+			) : (
+				<span translate="no">{customer.phoneNumber}</span>
+			),
+	},
+	{
+		id: "externalId",
+		header: "External ID",
+		kind: "id",
+		priority: 3,
+		className: "domain-cell--muted",
+		title: (customer) => customer.externalId ?? undefined,
+		cell: (customer) =>
+			customer.externalId === null || customer.externalId === "" ? (
+				empty
+			) : (
+				<span translate="no">{customer.externalId}</span>
 			),
 	},
 	{
@@ -101,33 +143,9 @@ const CUSTOMER_COLUMNS: ReadonlyArray<DomainColumn<CustomerListRow>> = [
 		kind: "money",
 		priority: 2,
 		cell: (customer) =>
-			customer.totalPaid.amount === 0 ? (
-				<span className="domain-cell--muted">—</span>
-			) : (
-				formatMoney(customer.totalPaid.amount, customer.totalPaid.currency)
-			),
-	},
-	{
-		id: "phone",
-		header: "Phone",
-		kind: "text",
-		priority: 3,
-		cell: (customer) => (
-			<span translate="no">{orDash(customer.phoneNumber)}</span>
-		),
-	},
-	{
-		id: "externalId",
-		header: "External ID",
-		kind: "id",
-		priority: 3,
-		className: "domain-cell--muted",
-		cell: (customer) =>
-			customer.externalId === null || customer.externalId === "" ? (
-				<span className="domain-cell__empty">—</span>
-			) : (
-				<span translate="no">{customer.externalId}</span>
-			),
+			customer.totalPaid.amount === 0
+				? empty
+				: formatMoney(customer.totalPaid.amount, customer.totalPaid.currency),
 	},
 	{
 		id: "created",
@@ -244,6 +262,7 @@ export const CustomersListPage = (): ReactElement => {
 					<Button
 						className="domain-list__new"
 						disabled={handshake.readOnly}
+						focusableWhenDisabled
 						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
 						aria-label={
 							handshake.readOnly
@@ -285,7 +304,7 @@ export const CustomersListPage = (): ReactElement => {
 							filtered === null ? (
 								<DomainEmpty
 									title="No customers yet"
-									body="Customers appear here as soon as your app creates them."
+									body="Customers appear here as soon as the app creates them."
 								/>
 							) : (
 								<DomainEmpty

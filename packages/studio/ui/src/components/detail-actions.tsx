@@ -43,16 +43,18 @@ export type DetailMenuItem = {
 const ActionButton = ({
 	action,
 	variant,
+	size,
 }: {
 	action: DetailAction;
 	variant: "default" | "outline";
+	size: DetailActionsSize;
 }): ReactElement => {
 	const reason = action.disabledReason ?? null;
 	const pending = action.pending === true;
 	const button = (
 		<Button
 			variant={variant}
-			size="sm"
+			size={size}
 			disabled={reason !== null || pending}
 			focusableWhenDisabled
 			aria-busy={pending}
@@ -110,17 +112,22 @@ const MenuEntry = ({ item }: { item: DetailMenuItem }): ReactElement => {
 	);
 };
 
+/** `default` matches 32px toolbar controls; `sm` suits page and card headers. */
+export type DetailActionsSize = "sm" | "default";
+
 /** Red belongs only to the confirm dialog a destructive menu entry opens. */
 export const DetailActions = ({
 	primary,
 	secondary = [],
 	menu = [],
 	menuLabel,
+	size = "sm",
 }: {
 	primary?: DetailAction | undefined;
 	secondary?: ReadonlyArray<DetailAction>;
 	menu?: ReadonlyArray<DetailMenuItem>;
 	menuLabel: string;
+	size?: DetailActionsSize;
 }): ReactElement | null => {
 	if (primary === undefined && secondary.length === 0 && menu.length === 0)
 		return null;
@@ -128,16 +135,25 @@ export const DetailActions = ({
 	return (
 		<div className="domain-detail__actions">
 			{secondary.map((action) => (
-				<ActionButton key={action.id} action={action} variant="outline" />
+				<ActionButton
+					key={action.id}
+					action={action}
+					variant="outline"
+					size={size}
+				/>
 			))}
 			{primary === undefined ? null : (
-				<ActionButton action={primary} variant="default" />
+				<ActionButton action={primary} variant="default" size={size} />
 			)}
 			{items.length === 0 ? null : (
 				<DropdownMenu>
 					<DropdownMenuTrigger
 						render={
-							<Button variant="outline" size="icon-sm" aria-label={menuLabel} />
+							<Button
+								variant="outline"
+								size={size === "sm" ? "icon-sm" : "icon"}
+								aria-label={menuLabel}
+							/>
 						}
 					>
 						<Ellipsis aria-hidden="true" />
