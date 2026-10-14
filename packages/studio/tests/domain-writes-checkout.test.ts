@@ -133,6 +133,13 @@ const checkoutApi = (
 		},
 		meters: { create: refuse, update: refuse, usage: refuse },
 		meterEvents: { create: refuse },
+		paymentMethods: {
+			create: refuse,
+			update: refuse,
+			attach: refuse,
+			detach: refuse,
+			delete: refuse,
+		},
 	};
 	const summaryOf: CheckoutSessionSummaryOf = async (sessionId) => {
 		calls.push({ op: "summary", context: { params: { id: sessionId } } });
