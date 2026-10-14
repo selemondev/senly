@@ -173,6 +173,13 @@ const invoiceApi = (
 		checkout: { sessions: { create: refuse, expire: refuse } },
 		meters: { create: refuse, update: refuse, usage: refuse },
 		meterEvents: { create: refuse },
+		paymentMethods: {
+			create: refuse,
+			update: refuse,
+			attach: refuse,
+			detach: refuse,
+			delete: refuse,
+		},
 	};
 	return { api, calls, ops: () => calls.map((call) => call.op) };
 };

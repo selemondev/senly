@@ -12,6 +12,7 @@ import {
 	decodeMeterListQuery,
 	decodeMeterUsageQuery,
 	decodePaymentIntentListQuery,
+	decodePaymentMethodListQuery,
 	decodePriceListQuery,
 	decodeProductListQuery,
 	decodeReceiptListQuery,
@@ -26,6 +27,7 @@ import {
 	meterListQuerySchema,
 	meterUsageQuerySchema,
 	paymentIntentListQuerySchema,
+	paymentMethodListQuerySchema,
 	priceIdSchema,
 	priceListQuerySchema,
 	priceUpdateInputSchema,
@@ -77,6 +79,10 @@ import type {
 	PaymentIntentDetail,
 	PaymentIntentList,
 	PaymentIntentListQueryInput,
+	PaymentMethodDeleted,
+	PaymentMethodDetail,
+	PaymentMethodList,
+	PaymentMethodListQueryInput,
 	PriceArchived,
 	PriceCreateResult,
 	PriceDetail,
@@ -137,6 +143,8 @@ import {
 	readMeters,
 	readPaymentIntentDetail,
 	readPaymentIntents,
+	readPaymentMethodDetail,
+	readPaymentMethods,
 	readPriceDetail,
 	readPrices,
 	readProductDetail,
@@ -160,12 +168,14 @@ import {
 import type { DomainContext, UsageCustomer } from "./read";
 import {
 	archivePrice,
+	attachPaymentMethod,
 	cancelSubscription,
 	createCheckoutSession,
 	createDiscount,
 	advanceTestClock,
 	createCustomer,
 	createInvoice,
+	createPaymentMethod,
 	createTestClock,
 	createInvoiceLine,
 	createMeter,
@@ -173,6 +183,7 @@ import {
 	createProduct,
 	createUsageEvent,
 	deleteDiscount,
+	deletePaymentMethod,
 	deleteInvoiceLine,
 	deleteTestClock,
 	listTestClocks,
@@ -181,6 +192,8 @@ import {
 	deleteCustomer,
 	deleteProduct,
 	expireCheckoutSession,
+	detachPaymentMethod,
+	makeDefaultPaymentMethod,
 	invalidInput,
 	markInvoiceUncollectible,
 	meterUsage,
@@ -193,12 +206,13 @@ import {
 	updateCustomer,
 	updateMeter,
 	updatePrice,
+	updatePaymentMethod,
 	updateProduct,
 	updateInvoice,
 	updateInvoiceLine,
 	voidInvoice,
 } from "./write";
-import type { DomainWriteCallables } from "./write";
+import type { DomainWriteCallables, PaymentMethodDetailOf } from "./write";
 
 export type { CountableModel, DomainContext, DomainWhere } from "./read";
 export type {
@@ -259,6 +273,28 @@ export type DomainLane = {
 	listReceipts(query: ReceiptListQueryInput): Promise<ReceiptList>;
 	/** Takes the bare row id: receipts have no public prefix. */
 	getReceipt(receiptId: string): Promise<ReceiptDetail>;
+	listPaymentMethods(
+		query: PaymentMethodListQueryInput,
+	): Promise<PaymentMethodList>;
+	getPaymentMethod(paymentMethodId: string): Promise<PaymentMethodDetail>;
+	/** The customer's first method becomes its default. */
+	createPaymentMethod(input: unknown): Promise<PaymentMethodDetail>;
+	/** Metadata only: the phone number and provider are fixed once added. */
+	updatePaymentMethod(
+		paymentMethodId: string,
+		input: unknown,
+	): Promise<PaymentMethodDetail>;
+	attachPaymentMethod(
+		paymentMethodId: string,
+		input: unknown,
+	): Promise<PaymentMethodDetail>;
+	detachPaymentMethod(paymentMethodId: string): Promise<PaymentMethodDetail>;
+	/** The default lives on the customer the method is attached to. */
+	makeDefaultPaymentMethod(
+		paymentMethodId: string,
+	): Promise<PaymentMethodDetail>;
+	/** A soft delete, refused until the method is detached. */
+	deletePaymentMethod(paymentMethodId: string): Promise<PaymentMethodDeleted>;
 	listEvents(query: EventListQueryInput): Promise<EventList>;
 	getEvent(eventId: string): Promise<EventDetail>;
 	listWebhookEndpoints(
@@ -450,6 +486,9 @@ export const createDomainLane = (input: {
 	const usageCustomerOf = (customerId: string): Promise<UsageCustomer | null> =>
 		run((ctx) => readUsageCustomer(ctx, customerId));
 
+	const paymentMethodDetailOf: PaymentMethodDetailOf = (paymentMethodId) =>
+		run((ctx) => readPaymentMethodDetail(ctx, paymentMethodId));
+
 	// A clock that is gone or turned off leaves the customer page without its badge, not broken.
 	const customerClockOf = async (
 		testClockId: string,
@@ -529,6 +568,45 @@ export const createDomainLane = (input: {
 			return run((ctx) => readReceipts(ctx, parsed.data));
 		},
 		getReceipt: (receiptId) => run((ctx) => readReceiptDetail(ctx, receiptId)),
+		listPaymentMethods: (query) => {
+			const parsed = paymentMethodListQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				return Promise.reject(
+					invalidQuery(
+						parsed.error,
+						"the payment method query could not be parsed.",
+					),
+				);
+			}
+			return run((ctx) => readPaymentMethods(ctx, parsed.data));
+		},
+		getPaymentMethod: paymentMethodDetailOf,
+		createPaymentMethod: async (payload) =>
+			createPaymentMethod(callables(), payload, paymentMethodDetailOf),
+		updatePaymentMethod: async (paymentMethodId, payload) =>
+			updatePaymentMethod(
+				callables(),
+				paymentMethodId,
+				payload,
+				paymentMethodDetailOf,
+			),
+		attachPaymentMethod: async (paymentMethodId, payload) =>
+			attachPaymentMethod(
+				callables(),
+				paymentMethodId,
+				payload,
+				paymentMethodDetailOf,
+			),
+		detachPaymentMethod: async (paymentMethodId) =>
+			detachPaymentMethod(callables(), paymentMethodId, paymentMethodDetailOf),
+		makeDefaultPaymentMethod: async (paymentMethodId) =>
+			makeDefaultPaymentMethod(
+				callables(),
+				paymentMethodId,
+				paymentMethodDetailOf,
+			),
+		deletePaymentMethod: async (paymentMethodId) =>
+			deletePaymentMethod(callables(), paymentMethodId),
 		listEvents: (query) => {
 			const parsed = eventListQuerySchema.safeParse(query);
 			if (!parsed.success) {
@@ -821,6 +899,11 @@ const TRANSACTIONS_PATH = `${DOMAIN_LANE_BASE}/transactions`;
 const TRANSACTION_DETAIL_PATH = `${TRANSACTIONS_PATH}/${ID_SEGMENT}`;
 const RECEIPTS_PATH = `${DOMAIN_LANE_BASE}/receipts`;
 const RECEIPT_DETAIL_PATH = `${RECEIPTS_PATH}/${ID_SEGMENT}`;
+const PAYMENT_METHODS_PATH = `${DOMAIN_LANE_BASE}/payment-methods`;
+const PAYMENT_METHOD_DETAIL_PATH = `${PAYMENT_METHODS_PATH}/${ID_SEGMENT}`;
+const PAYMENT_METHOD_ATTACH_PATH = `${PAYMENT_METHOD_DETAIL_PATH}/attach`;
+const PAYMENT_METHOD_DETACH_PATH = `${PAYMENT_METHOD_DETAIL_PATH}/detach`;
+const PAYMENT_METHOD_DEFAULT_PATH = `${PAYMENT_METHOD_DETAIL_PATH}/default`;
 const EVENTS_PATH = `${DOMAIN_LANE_BASE}/events`;
 const EVENT_DETAIL_PATH = `${EVENTS_PATH}/${ID_SEGMENT}`;
 const WEBHOOKS_PATH = `${DOMAIN_LANE_BASE}/webhooks`;
@@ -1038,6 +1121,91 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		path: RECEIPT_DETAIL_PATH,
 		handle: (url) =>
 			byId(RECEIPTS_PATH, url, "receipt", (id) => lane.getReceipt(id)),
+	},
+	{
+		method: "GET",
+		op: "payment_methods.list",
+		path: PAYMENT_METHODS_PATH,
+		handle: (url) =>
+			listing(
+				decodePaymentMethodListQuery,
+				url,
+				"the payment method query could not be parsed.",
+				(query) => lane.listPaymentMethods(query),
+			),
+	},
+	{
+		method: "GET",
+		op: "payment_methods.get",
+		path: PAYMENT_METHOD_DETAIL_PATH,
+		handle: (url) =>
+			byId(PAYMENT_METHODS_PATH, url, "payment method", (id) =>
+				lane.getPaymentMethod(id),
+			),
+	},
+	{
+		method: "POST",
+		op: "payment_methods.create",
+		path: PAYMENT_METHODS_PATH,
+		// 201, because that is what `POST /payment_methods` answers.
+		handle: (_url, body) => answer(() => lane.createPaymentMethod(body), 201),
+	},
+	{
+		method: "PUT",
+		op: "payment_methods.update",
+		path: PAYMENT_METHOD_DETAIL_PATH,
+		handle: (url, body) =>
+			byId(PAYMENT_METHODS_PATH, url, "payment method", (id) =>
+				lane.updatePaymentMethod(id, body),
+			),
+	},
+	{
+		method: "POST",
+		op: "payment_methods.attach",
+		path: PAYMENT_METHOD_ATTACH_PATH,
+		handle: (url, body) =>
+			byId(
+				PAYMENT_METHODS_PATH,
+				url,
+				"payment method",
+				(id) => lane.attachPaymentMethod(id, body),
+				"attach",
+			),
+	},
+	{
+		method: "POST",
+		op: "payment_methods.detach",
+		path: PAYMENT_METHOD_DETACH_PATH,
+		handle: (url) =>
+			byId(
+				PAYMENT_METHODS_PATH,
+				url,
+				"payment method",
+				(id) => lane.detachPaymentMethod(id),
+				"detach",
+			),
+	},
+	{
+		method: "POST",
+		op: "payment_methods.make_default",
+		path: PAYMENT_METHOD_DEFAULT_PATH,
+		handle: (url) =>
+			byId(
+				PAYMENT_METHODS_PATH,
+				url,
+				"payment method",
+				(id) => lane.makeDefaultPaymentMethod(id),
+				"default",
+			),
+	},
+	{
+		method: "DELETE",
+		op: "payment_methods.delete",
+		path: PAYMENT_METHOD_DETAIL_PATH,
+		handle: (url) =>
+			byId(PAYMENT_METHODS_PATH, url, "payment method", (id) =>
+				lane.deletePaymentMethod(id),
+			),
 	},
 	{
 		method: "GET",
