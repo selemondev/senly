@@ -201,7 +201,7 @@ export const DomainErrorPanel = ({
 				>
 					{copy.title}
 				</Heading>
-				{code === null ? null : (
+				{code === null || code === "invalid_input" ? null : (
 					<code className="domain-error__code" translate="no">
 						{code}
 					</code>

@@ -28,12 +28,12 @@ const LANE_COPY: Record<DatabaseErrorCode, LaneCopy> = {
 		body: "A sort or filter names a column this table does not have. Clear it, or refresh the schema if the table changed under you.",
 	},
 	invalid_query: {
-		title: "The lane refused this query",
+		title: "Studio refused this query",
 		body: "The connector rejected the request before it reached the database. Clear the filters and sort to get back to a plain page.",
 	},
 	timeout: {
 		title: "The query timed out",
-		body: "The statement ran longer than the lane allows. Narrow it with a filter, drop the sort, or use a smaller page size.",
+		body: "The statement ran longer than Studio allows. Narrow it with a filter, drop the sort, or use a smaller page size.",
 	},
 	query_failed: {
 		title: "The database rejected the query",
@@ -91,7 +91,7 @@ const CONNECTOR_COPY: Record<string, LaneCopy> = {
 	},
 	protocol: {
 		title: "Unexpected connector response",
-		body: "The connector answered with something the database lane does not understand. It is likely a version mismatch between the app's Senly and this Studio build.",
+		body: "The connector answered with something Studio does not understand. It is likely a version mismatch between the app's Senly and this Studio build.",
 	},
 };
 
@@ -115,7 +115,7 @@ export const consoleRunError = (error: Error | null): Error | null => {
 /** Only where the console's reading of a code differs from the explorer's. */
 const CONSOLE_COPY: Partial<Record<DatabaseErrorCode, LaneCopy>> = {
 	invalid_query: {
-		title: "The lane refused this query",
+		title: "Studio refused this query",
 		body: "The connector rejected the run before it reached the database. Its own reason is below.",
 	},
 	// A cancelled console document may already have applied writes, so the explorer's "nothing partial" copy would be false.
