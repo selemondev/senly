@@ -21,6 +21,7 @@
     "packages/react/src/vendor/**",
     "packages/billing-core/src/vendor/**",
     ".agents/skills/**",
+    "apps/docs/content/docs/ui.mdx",
     "**/node_modules/**"
   ],
   "overrides": [
