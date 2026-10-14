@@ -5,7 +5,7 @@ import { createConnection } from "mysql2/promise";
 
 import { mysqlForeignKeyTriggerName } from "@/engine/validators/derived-names";
 import type { Container } from "@/harness/oracle/docker";
-import { freePort, MYSQL_IMAGE, startContainer } from "@/harness/oracle/docker";
+import { MYSQL_IMAGE, startContainer } from "@/harness/oracle/docker";
 import type { Observed, ObservedTable } from "@/harness/oracle/observed";
 import { canonicalType, sortKeyLists } from "@/harness/oracle/observed";
 import type { StatementResult } from "@/harness/oracle/postgres";
@@ -31,10 +31,8 @@ const connect = async (port: number): Promise<Connection> =>
 	});
 
 export const startMysql = async (): Promise<MysqlOracle> => {
-	const port = await freePort();
 	const container = await startContainer({
 		image: MYSQL_IMAGE,
-		port,
 		containerPort: 3306,
 		env: {
 			MYSQL_ROOT_PASSWORD: "harness",
@@ -50,7 +48,7 @@ export const startMysql = async (): Promise<MysqlOracle> => {
 		},
 	});
 
-	const connection = await connect(port);
+	const connection = await connect(container.port);
 	const reset = async (): Promise<void> => {
 		await connection.query("set foreign_key_checks = 0");
 		const [rows] = await connection.query<
