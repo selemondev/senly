@@ -13,11 +13,12 @@ import { TimeCell } from "./time-cell";
 
 export type DeliveryScope = "all" | "endpoint" | "event";
 
-/** A 2xx is the delivery landing, a 4xx/5xx the endpoint failing; no response yet stays neutral. */
+/** 2xx landed, 4xx the endpoint refused it, 5xx the endpoint broke; no response yet stays neutral. */
 export const responseCodeTone = (code: number | null): StatusTone => {
 	if (code === null) return "neutral";
 	if (code >= 200 && code < 300) return "positive";
-	if (code >= 400 && code < 600) return "negative";
+	if (code >= 400 && code < 500) return "warning";
+	if (code >= 500 && code < 600) return "negative";
 	return "neutral";
 };
 
