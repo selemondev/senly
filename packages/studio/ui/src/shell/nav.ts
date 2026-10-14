@@ -112,14 +112,11 @@ export const NAV_GROUPS: NavGroup[] = [
 				to: "/receipts",
 				goKey: "V",
 			},
-			// Payment methods have no page of their own, so they open the
-			// explorer on their table. The table route's search self-heals, so
-			// a bare path lands on the table's first page.
 			{
 				id: "payment-methods",
 				label: "Payment methods",
 				icon: WalletIcon,
-				to: "/database/payment_methods",
+				to: "/payment-methods",
 				goKey: "M",
 			},
 			{

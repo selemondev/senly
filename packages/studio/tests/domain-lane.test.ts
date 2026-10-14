@@ -995,6 +995,23 @@ describe("domain lane writes without an instance", () => {
 					throw new Error("no meter write under test here");
 				},
 			},
+			paymentMethods: {
+				create: async () => {
+					throw new Error("no payment method write under test here");
+				},
+				update: async () => {
+					throw new Error("no payment method write under test here");
+				},
+				attach: async () => {
+					throw new Error("no payment method write under test here");
+				},
+				detach: async () => {
+					throw new Error("no payment method write under test here");
+				},
+				delete: async () => {
+					throw new Error("no payment method write under test here");
+				},
+			},
 		};
 		return { api, calls };
 	};
@@ -1077,6 +1094,14 @@ describe("domain lane writes without an instance", () => {
 			`GET ${DOMAIN_LANE_BASE}/transactions/:id transactions.get`,
 			`GET ${DOMAIN_LANE_BASE}/receipts receipts.list`,
 			`GET ${DOMAIN_LANE_BASE}/receipts/:id receipts.get`,
+			`GET ${DOMAIN_LANE_BASE}/payment-methods payment_methods.list`,
+			`GET ${DOMAIN_LANE_BASE}/payment-methods/:id payment_methods.get`,
+			`POST ${DOMAIN_LANE_BASE}/payment-methods payment_methods.create`,
+			`PUT ${DOMAIN_LANE_BASE}/payment-methods/:id payment_methods.update`,
+			`POST ${DOMAIN_LANE_BASE}/payment-methods/:id/attach payment_methods.attach`,
+			`POST ${DOMAIN_LANE_BASE}/payment-methods/:id/detach payment_methods.detach`,
+			`POST ${DOMAIN_LANE_BASE}/payment-methods/:id/default payment_methods.make_default`,
+			`DELETE ${DOMAIN_LANE_BASE}/payment-methods/:id payment_methods.delete`,
 			`GET ${DOMAIN_LANE_BASE}/events events.list`,
 			`GET ${DOMAIN_LANE_BASE}/events/:id events.get`,
 			`GET ${DOMAIN_LANE_BASE}/webhooks webhook_endpoints.list`,

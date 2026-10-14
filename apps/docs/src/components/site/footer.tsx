@@ -38,7 +38,7 @@ export function SiteFooter() {
 					</ul>
 				</nav>
 				<p className="text-sm text-fd-muted-foreground">
-					© 2026 Senly contributors. MIT licensed.
+					© 2026 Senly. MIT licensed.
 				</p>
 			</div>
 		</footer>
