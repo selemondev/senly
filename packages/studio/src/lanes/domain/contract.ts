@@ -11,6 +11,9 @@ import {
 	invoiceItemCreateSchema,
 	invoiceItemUpdateSchema,
 	invoiceUpdateRequestSchema,
+	paymentMethodAttachRequestSchema,
+	paymentMethodCreateRequestSchema,
+	paymentMethodUpdateRequestSchema,
 	priceCreateSchema,
 	priceTierCreateRequestSchema,
 	priceUpdateSchema,
@@ -99,6 +102,7 @@ export const domainErrorCodeSchema = z.enum([
 	"unknown_payment_intent",
 	"unknown_transaction",
 	"unknown_receipt",
+	"unknown_payment_method",
 	"unknown_event",
 	"unknown_webhook_endpoint",
 	"unknown_webhook_delivery",
@@ -336,6 +340,19 @@ export const customerDetailSchema = z.object({
 	invoices: z.array(customerInvoiceSchema),
 	transactions: z.array(customerTransactionSchema),
 	events: z.array(eventSummarySchema).default([]),
+	/** Live methods, default first; defaulted for older connectors. */
+	paymentMethods: z
+		.array(
+			z.object({
+				id: z.string(),
+				phoneNumber: z.string(),
+				provider: z.string(),
+				isDefault: z.boolean(),
+				lastUsedAt: z.string().nullable(),
+				createdAt: z.string(),
+			}),
+		)
+		.default([]),
 	testClock: z
 		.object({ id: z.string(), name: z.string(), frozenTime: z.string() })
 		.nullable()
@@ -418,6 +435,152 @@ export type CustomerCreateInput = z.infer<typeof customerCreateInputSchema>;
 export const customerUpdateInputSchema = customerUpdateSchema;
 export type CustomerUpdateInput = z.infer<typeof customerUpdateInputSchema>;
 
+export const paymentMethodIdSchema = z
+	.string()
+	.regex(
+		/^pm_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+		"Expected a payment method id of the form pm_<uuid>",
+	);
+
+/**
+ * Derived, since the table stores no status: `default` is the customer's default method, `attached` belongs to a
+ * customer, `detached` belongs to no one and `deleted` is soft-deleted (only reachable through the `deleted` filter).
+ */
+export const paymentMethodStateSchema = z.enum([
+	"default",
+	"attached",
+	"detached",
+	"deleted",
+]);
+export type PaymentMethodState = z.infer<typeof paymentMethodStateSchema>;
+
+export const paymentMethodSummarySchema = z.object({
+	id: z.string(),
+	state: paymentMethodStateSchema,
+	provider: z.string(),
+	phoneNumber: z.string(),
+	customerId: z.string().nullable(),
+	customerName: z.string().nullable(),
+	lastUsedAt: z.string().nullable(),
+	createdAt: z.string(),
+});
+export type PaymentMethodSummary = z.infer<typeof paymentMethodSummarySchema>;
+
+export const paymentMethodListSchema = z.object({
+	data: z.array(paymentMethodSummarySchema),
+	hasMore: z.boolean(),
+});
+export type PaymentMethodList = z.infer<typeof paymentMethodListSchema>;
+
+/** The method, the live subscriptions and open invoices that charge it, and its newest events. */
+export const paymentMethodDetailSchema = z.object({
+	paymentMethod: paymentMethodSummarySchema.extend({
+		metadata: z.unknown(),
+		deletedAt: z.string().nullable(),
+		updatedAt: z.string().nullable(),
+	}),
+	subscriptions: z.array(
+		z.object({
+			id: z.string(),
+			status: z.string(),
+			productName: z.string().nullable(),
+			currentPeriodEnd: z.string().nullable(),
+		}),
+	),
+	invoices: z.array(
+		z.object({
+			id: z.string(),
+			number: z.string().nullable(),
+			status: z.string(),
+			amountDue: z.number().int(),
+			currency: z.string(),
+			dueDate: z.string().nullable(),
+		}),
+	),
+	events: z.array(eventSummarySchema),
+});
+export type PaymentMethodDetail = z.infer<typeof paymentMethodDetailSchema>;
+
+/** `state` defaults to every live method; `deleted` lists only soft-deleted ones. `search` matches the phone number. */
+export const paymentMethodListQuerySchema = z
+	.object({
+		limit: z
+			.number()
+			.int()
+			.min(1)
+			.max(DOMAIN_LIST_LIMIT_MAX)
+			.default(DOMAIN_LIST_LIMIT_DEFAULT),
+		startingAfter: paymentMethodIdSchema.optional(),
+		endingBefore: paymentMethodIdSchema.optional(),
+		customer: customerIdSchema.optional(),
+		state: paymentMethodStateSchema.optional(),
+		search: z.string().trim().min(1).max(100).optional(),
+	})
+	.refine(
+		(query) =>
+			query.startingAfter === undefined || query.endingBefore === undefined,
+		{ message: "startingAfter and endingBefore are mutually exclusive" },
+	);
+export type PaymentMethodListQuery = z.infer<
+	typeof paymentMethodListQuerySchema
+>;
+export type PaymentMethodListQueryInput = z.input<
+	typeof paymentMethodListQuerySchema
+>;
+
+export const encodePaymentMethodListQuery = (
+	query: PaymentMethodListQueryInput,
+): string => {
+	const params = new URLSearchParams();
+	if (query.limit !== undefined) params.set("limit", String(query.limit));
+	if (query.startingAfter !== undefined) {
+		params.set("starting_after", query.startingAfter);
+	}
+	if (query.endingBefore !== undefined) {
+		params.set("ending_before", query.endingBefore);
+	}
+	if (query.customer !== undefined) params.set("customer", query.customer);
+	if (query.state !== undefined) params.set("state", query.state);
+	if (query.search !== undefined && query.search.trim() !== "") {
+		params.set("search", query.search);
+	}
+	return params.toString();
+};
+
+export const decodePaymentMethodListQuery = (
+	params: URLSearchParams,
+): z.ZodSafeParseResult<PaymentMethodListQuery> => {
+	const limit = params.get("limit");
+	return paymentMethodListQuerySchema.safeParse({
+		// A NaN limit makes the schema refuse the query instead of using the default.
+		limit: limit === null ? undefined : Number(limit),
+		startingAfter: params.get("starting_after") ?? undefined,
+		endingBefore: params.get("ending_before") ?? undefined,
+		customer: params.get("customer") ?? undefined,
+		state: params.get("state") ?? undefined,
+		search: params.get("search") ?? undefined,
+	});
+};
+
+/** The SDK's own write schemas, aliased for {@link customerUpdateInputSchema}'s reason. */
+export const paymentMethodCreateInputSchema = paymentMethodCreateRequestSchema;
+export type PaymentMethodCreateInput = z.input<
+	typeof paymentMethodCreateInputSchema
+>;
+export const paymentMethodUpdateInputSchema = paymentMethodUpdateRequestSchema;
+export type PaymentMethodUpdateInput = z.input<
+	typeof paymentMethodUpdateInputSchema
+>;
+export const paymentMethodAttachInputSchema = paymentMethodAttachRequestSchema;
+export type PaymentMethodAttachInput = z.input<
+	typeof paymentMethodAttachInputSchema
+>;
+
+export const paymentMethodDeletedSchema = z.object({
+	id: z.string(),
+	deleted: z.literal(true),
+});
+export type PaymentMethodDeleted = z.infer<typeof paymentMethodDeletedSchema>;
 /**
  * What a delete answers. The SDK's own delete response also carries
  * `object: "customer"`, which tells the UI nothing it does not already know
@@ -2695,6 +2858,14 @@ export const domainOpSchema = z.enum([
 	"transactions.get",
 	"receipts.list",
 	"receipts.get",
+	"payment_methods.list",
+	"payment_methods.get",
+	"payment_methods.create",
+	"payment_methods.update",
+	"payment_methods.attach",
+	"payment_methods.detach",
+	"payment_methods.make_default",
+	"payment_methods.delete",
 	"events.list",
 	"events.get",
 	"webhook_endpoints.list",

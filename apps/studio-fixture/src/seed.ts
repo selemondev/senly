@@ -2325,7 +2325,23 @@ const seedPaymentIntents = async () => {
 	await insertRows("payment_intents", columns, rows);
 };
 
-/** Every live customer saved the M-Pesa line they pay from; as `createPaymentMethod` does, the first method is the default and the customer row points at it. */
+/** Customers that also saved a second line; each has a completed payment so the default stays the most recently used. */
+const SECOND_LINE_COUNT = 6;
+const DETACHED_METHOD_COUNT = 3;
+const DELETED_METHOD_COUNT = 2;
+const SECOND_LINE_INDEX = 100;
+const DETACHED_METHOD_INDEX = 200;
+const DELETED_METHOD_INDEX = 300;
+
+const secondLinePhone = (customer: number) =>
+	`+2547${(20_000_000 + customer * 91_009).toString()}`;
+const looseMethodPhone = (index: number) =>
+	`+2547${(30_000_000 + index * 73_331).toString()}`;
+
+/**
+ * Every live customer saved the M-Pesa line they pay from; as `createPaymentMethod` does, the first method is the default and the customer row points at it.
+ * A few customers also keep a second, non-default line, and a few methods were detached or detached and then deleted, so every method state has rows.
+ */
 const seedPaymentMethods = async () => {
 	const lastPaid = new Map<number, number>();
 	for (const intent of INTENTS) {
@@ -2333,6 +2349,7 @@ const seedPaymentMethods = async () => {
 			lastPaid.set(intent.customer, intent.createdAt + INTENT_COMPLETION_MS);
 		}
 	}
+	const metadata = JSON.stringify({ carrier: "Safaricom", label: "M-Pesa" });
 	const rows: unknown[][] = [];
 	for (const customer of LIVE_CUSTOMERS) {
 		const createdAt = customerCreatedAt(customer) + 2 * HOUR_MS;
@@ -2344,12 +2361,72 @@ const seedPaymentMethods = async () => {
 			customerPhone(customer),
 			true,
 			iso(lastUsedAt),
-			JSON.stringify({ carrier: "Safaricom", label: "M-Pesa" }),
+			metadata,
 			false,
+			null,
 			iso(createdAt),
 			iso(lastUsedAt),
 		]);
 	}
+
+	const payers = LIVE_CUSTOMERS.filter((customer) => lastPaid.has(customer));
+	const stride = Math.floor(payers.length / SECOND_LINE_COUNT);
+	for (let k = 0; k < SECOND_LINE_COUNT; k += 1) {
+		const customer = payers[k * stride + 1]!;
+		// A minute after the default, so the default still sorts first for the customer.
+		const createdAt = customerCreatedAt(customer) + 2 * HOUR_MS + 60_000;
+		const lastUsedAt = k % 2 === 0 ? createdAt : null;
+		rows.push([
+			mintId(PAYMENT_METHOD, SECOND_LINE_INDEX + k, createdAt),
+			uuidFor(CUSTOMER, customer),
+			"DARAJA",
+			secondLinePhone(customer),
+			false,
+			lastUsedAt === null ? null : iso(lastUsedAt),
+			JSON.stringify({ carrier: "Safaricom", label: "Work line" }),
+			false,
+			null,
+			iso(createdAt),
+			iso(createdAt),
+		]);
+	}
+
+	for (let k = 0; k < DETACHED_METHOD_COUNT; k += 1) {
+		const createdAt = EPOCH - (40 - k * 9) * DAY_MS;
+		const detachedAt = createdAt + (5 + k) * DAY_MS;
+		rows.push([
+			mintId(PAYMENT_METHOD, DETACHED_METHOD_INDEX + k, createdAt),
+			null,
+			"DARAJA",
+			looseMethodPhone(k),
+			false,
+			k === 2 ? null : iso(createdAt + DAY_MS),
+			metadata,
+			false,
+			null,
+			iso(createdAt),
+			iso(detachedAt),
+		]);
+	}
+
+	for (let k = 0; k < DELETED_METHOD_COUNT; k += 1) {
+		const createdAt = EPOCH - (60 - k * 11) * DAY_MS;
+		const deletedAt = createdAt + (12 + k) * DAY_MS;
+		rows.push([
+			mintId(PAYMENT_METHOD, DELETED_METHOD_INDEX + k, createdAt),
+			null,
+			"DARAJA",
+			looseMethodPhone(DETACHED_METHOD_COUNT + k),
+			false,
+			iso(createdAt + 2 * DAY_MS),
+			metadata,
+			true,
+			iso(deletedAt),
+			iso(createdAt),
+			iso(deletedAt),
+		]);
+	}
+
 	await insertRows(
 		"payment_methods",
 		[
@@ -2361,6 +2438,7 @@ const seedPaymentMethods = async () => {
 			"last_used_at",
 			"metadata",
 			"deleted",
+			"deleted_at",
 			"created_at",
 			"updated_at",
 		],
