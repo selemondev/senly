@@ -92,12 +92,7 @@ describe("usageEventQueryFromSearch", () => {
 describe("dateDraftVerdict", () => {
 	const TO_ORDER = "Choose a To date on or after the From date";
 
-	it("holds a year still being typed, which the date box reports as 0002 then 0020", () => {
-		for (const typed of ["0002-12-20", "0020-12-20", "0202-12-20"]) {
-			expect(dateDraftVerdict({ from: typed, to: "" }, {})).toEqual({
-				send: null,
-			});
-		}
+	it("sends a picked day", () => {
 		expect(dateDraftVerdict({ from: "2025-12-20", to: "" }, {})).toEqual({
 			send: { from: "2025-12-20", to: undefined },
 		});
@@ -105,7 +100,6 @@ describe("dateDraftVerdict", () => {
 
 	it("never sends a To before the From, which the URL would drop", () => {
 		const url = { from: "2025-12-10", to: "2025-12-31" };
-		// Typing 15 into the day over the 31st passes through the 1st.
 		expect(
 			dateDraftVerdict({ from: "2025-12-10", to: "2025-12-01" }, url),
 		).toEqual({ send: null, toError: TO_ORDER });
@@ -129,31 +123,14 @@ describe("dateDraftVerdict", () => {
 		});
 	});
 
-	it("clears a bound on an empty box, holds a day the calendar lacks, and sends nothing unchanged", () => {
+	it("clears a bound on an empty picker and sends nothing unchanged", () => {
 		expect(
 			dateDraftVerdict({ from: "", to: "" }, { from: "2025-12-10" }),
 		).toEqual({
 			send: { from: undefined, to: undefined },
 		});
 		expect(
-			dateDraftVerdict({ from: "2026-02-30", to: "" }, { from: "2025-12-10" }),
-		).toEqual({ send: null });
-		expect(
 			dateDraftVerdict({ from: "2025-12-10", to: "" }, { from: "2025-12-10" }),
 		).toEqual({ send: null });
-	});
-
-	it("keeps the URL's bound while a box is partly filled, which it reports as empty", () => {
-		expect(
-			dateDraftVerdict(
-				{ from: null, to: "2029-12-01" },
-				{ from: "2030-01-01" },
-			),
-		).toEqual({ send: null, toError: TO_ORDER });
-		expect(
-			dateDraftVerdict({ from: null, to: "" }, { from: "2025-12-10" }),
-		).toEqual({
-			send: null,
-		});
 	});
 });

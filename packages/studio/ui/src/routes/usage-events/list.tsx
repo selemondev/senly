@@ -1,14 +1,9 @@
 import { Button } from "@senly/ui/button";
-import {
-	InputGroup,
-	InputGroupAddon,
-	InputGroupInput,
-	InputGroupText,
-} from "@senly/ui/input-group";
+import { DateTimePicker } from "@senly/ui/date-time-picker";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Plus, RefreshCw, X } from "lucide-react";
 import { useId, useMemo, useState } from "react";
-import type { ChangeEvent, ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import type { UsageEventSummary } from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
@@ -37,12 +32,7 @@ import { meteredValue } from "../meters/usage-series";
 import { UsageHead } from "../meters/usage-tabs";
 import { useListHotkeys } from "../use-list-hotkeys";
 import { dateDraftVerdict, usageEventQueryFromSearch } from "./search";
-import type {
-	DateBounds,
-	DateBoxText,
-	DateDraft,
-	UsageEventsSearch,
-} from "./search";
+import type { DateBounds, DateDraft, UsageEventsSearch } from "./search";
 import { UsageEventRecordSheet } from "./write";
 
 const route = getRouteApi("/usage-events");
@@ -167,8 +157,8 @@ const draftOf = (bounds: DateBounds): DateDraft => ({
 });
 
 /**
- * The URL gets only a finished, ordered pair, so its echo never lands on a half-typed year.
- * The boxes take the URL's pair when it changes from elsewhere: Clear filters, Back, a pasted link.
+ * The URL gets only an ordered pair.
+ * The pickers take the URL's pair when it changes from elsewhere: Clear filters, Back, a pasted link.
  */
 const useDateDraft = (
 	url: DateBounds,
@@ -176,7 +166,7 @@ const useDateDraft = (
 ): {
 	draft: DateDraft;
 	toError: string | undefined;
-	edit: (side: keyof DateDraft, text: DateBoxText) => void;
+	edit: (side: keyof DateDraft, day: string) => void;
 } => {
 	const [draft, setDraft] = useState(() => draftOf(url));
 	const [seen, setSeen] = useState(url);
@@ -188,8 +178,8 @@ const useDateDraft = (
 			setDraft(draftOf(url));
 		}
 	}
-	const edit = (side: keyof DateDraft, text: DateBoxText): void => {
-		const next = { ...draft, [side]: text };
+	const edit = (side: keyof DateDraft, day: string): void => {
+		const next = { ...draft, [side]: day };
 		setDraft(next);
 		const verdict = dateDraftVerdict(next, url);
 		if (verdict.send === null) return;
@@ -199,39 +189,35 @@ const useDateDraft = (
 	return { draft, toError: dateDraftVerdict(draft, url).toError, edit };
 };
 
-/** A date box has no placeholder, so the label sits in the addon; errors sit under the toolbar so the row never shifts. */
+/** Errors sit under the toolbar, so the row never shifts. */
 export const DateFilter = ({
 	label,
 	text,
+	min,
+	max,
 	errorId,
 	onText,
 }: {
 	label: string;
-	text: DateBoxText;
+	text: string;
+	min?: string;
+	max?: string;
 	errorId?: string;
-	onText: (text: DateBoxText) => void;
+	onText: (text: string) => void;
 }): ReactElement => (
-	<InputGroup className="usage-date-filter">
-		<InputGroupInput
-			type="date"
-			// A partly filled box already reads as ""; writing "" to it again is a
-			// no-op, so the reader's partial entry survives.
-			value={text ?? ""}
-			aria-label={`${label} date`}
-			aria-invalid={errorId === undefined ? undefined : true}
-			aria-describedby={errorId}
-			onChange={(event: ChangeEvent<HTMLInputElement>) =>
-				onText(
-					event.target.value === "" && event.target.validity.badInput
-						? null
-						: event.target.value,
-				)
-			}
-		/>
-		<InputGroupAddon>
-			<InputGroupText>{label}</InputGroupText>
-		</InputGroupAddon>
-	</InputGroup>
+	<DateTimePicker
+		mode="date"
+		className="usage-date-filter"
+		value={text}
+		min={min}
+		max={max}
+		clearable
+		placeholder={`${label} date`}
+		aria-label={text ? `${label} date, ${boundLabel(text)}` : `${label} date`}
+		invalid={errorId !== undefined}
+		aria-describedby={errorId}
+		onValueChange={onText}
+	/>
 );
 
 /** Read as local midnight, not UTC, so a zone west of UTC does not print the day before. */
@@ -373,12 +359,14 @@ export const UsageEventsListPage = (): ReactElement => {
 					<DateFilter
 						label="From"
 						text={dates.draft.from}
+						max={dates.draft.to || undefined}
 						onText={(text) => dates.edit("from", text)}
 					/>
-					<div className="domain-list__group">
+					<div className="domain-list__group usage-date-to">
 						<DateFilter
 							label="To"
 							text={dates.draft.to}
+							min={dates.draft.from || undefined}
 							errorId={dates.toError === undefined ? undefined : toErrorId}
 							onText={(text) => dates.edit("to", text)}
 						/>

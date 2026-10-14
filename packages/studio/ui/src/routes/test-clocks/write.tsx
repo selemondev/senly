@@ -1,4 +1,5 @@
 import { Button } from "@senly/ui/button";
+import { DateTimePicker } from "@senly/ui/date-time-picker";
 import { Field, FieldControl, FieldError, FieldLabel } from "@senly/ui/field";
 import {
 	Sheet,
@@ -39,6 +40,8 @@ export const TestClockCreateSheet = ({
 	const navigate = useNavigate();
 	const create = useCreateTestClock(client);
 	const formId = useId();
+	const startId = useId();
+	const startErrorId = useId();
 	const [name, setName] = useState("");
 	const [start, setStart] = useState(() =>
 		localInputValue(new Date().toISOString()),
@@ -93,16 +96,21 @@ export const TestClockCreateSheet = ({
 						</FieldError>
 					</Field>
 					<Field name="frozen_time" invalid={errors.frozenTime !== undefined}>
-						<FieldLabel>Start time</FieldLabel>
-						<FieldControl
-							type="datetime-local"
+						<FieldLabel htmlFor={startId}>Start time</FieldLabel>
+						<DateTimePicker
+							id={startId}
 							value={start}
 							disabled={create.isPending}
-							onChange={(event: ChangeEvent<HTMLInputElement>) =>
-								setStart(event.target.value)
+							invalid={errors.frozenTime !== undefined}
+							aria-describedby={
+								errors.frozenTime === undefined ? undefined : startErrorId
 							}
+							onValueChange={setStart}
 						/>
-						<FieldError match={errors.frozenTime !== undefined}>
+						<FieldError
+							id={startErrorId}
+							match={errors.frozenTime !== undefined}
+						>
 							{errors.frozenTime}
 						</FieldError>
 					</Field>
