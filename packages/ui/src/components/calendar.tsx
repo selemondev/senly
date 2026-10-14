@@ -47,17 +47,23 @@ function MonthCaption({
 	const date = calendarMonth.date;
 	return (
 		<div className={className} {...props}>
-			<span className="senly-calendar__caption-month">
-				{date.toLocaleDateString(undefined, { month: "long" })}
-			</span>{" "}
-			<span className="senly-calendar__caption-year">{date.getFullYear()}</span>
+			{/* One inline wrapper keeps the space rendered; between flex items it is dropped from the accessible name. */}
+			<span>
+				<span className="senly-calendar__caption-month">
+					{date.toLocaleDateString(undefined, { month: "long" })}
+				</span>{" "}
+				<span className="senly-calendar__caption-year">
+					{date.getFullYear()}
+				</span>
+			</span>
 		</div>
 	);
 }
 
 const COMPONENTS = { Chevron, MonthCaption };
 const FORMATTERS = {
-	formatWeekdayName: (day: Date) => "SMTWTFS".charAt(day.getDay()),
+	formatWeekdayName: (day: Date) =>
+		day.toLocaleDateString(undefined, { weekday: "short" }).slice(0, 2),
 };
 
 type CalendarProps = ComponentPropsWithoutRef<typeof DayPicker>;
