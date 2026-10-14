@@ -1,27 +1,15 @@
-import { execFileSync, spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
-
 import type { Connection, Pool, RowDataPacket } from "mysql2/promise";
 import { createConnection, createPool } from "mysql2/promise";
+
+import { isDockerAvailable, startTestContainer } from "./docker-container";
 
 export const MYSQL_IMAGE = "mysql:9.7";
 
 const READY_TIMEOUT_MS = 180_000;
 const READY_POLL_MS = 750;
 
-const docker = (args: string[]): string =>
-	execFileSync("docker", args, { encoding: "utf8" }).trim();
-
-const isDockerAvailable = (): boolean => {
-	const result = spawnSync("docker", ["info"], { stdio: "ignore" });
-	return result.status === 0;
-};
-
 const sleep = (ms: number): Promise<void> =>
 	new Promise((resolve) => setTimeout(resolve, ms));
-
-const randomPort = (): number =>
-	20_000 + (randomBytes(2).readUInt16BE(0) % 20_000);
 
 export const integrationUnavailableReason = (): string | null =>
 	isDockerAvailable() ? null : "Docker is not available";
@@ -52,32 +40,22 @@ export const createMySQLHarness = async (): Promise<MySQLHarness> => {
 		throw new Error("Docker is not available; cannot start a test database.");
 	}
 
-	const containerName = `senly-test-mysql-${process.pid}-${randomBytes(4).toString("hex")}`;
 	const password = "senly";
 	const database = "senly_test";
-	const port = randomPort();
-
-	docker([
-		"run",
-		"-d",
-		"--name",
-		containerName,
-		"-e",
-		`MYSQL_ROOT_PASSWORD=${password}`,
-		"-e",
-		`MYSQL_DATABASE=${database}`,
-		"-p",
-		`127.0.0.1:${port}:3306`,
-		MYSQL_IMAGE,
-	]);
-
-	const removeContainer = () => {
-		spawnSync("docker", ["rm", "-f", containerName], { stdio: "ignore" });
-	};
+	const {
+		host,
+		port,
+		remove: removeContainer,
+	} = startTestContainer({
+		prefix: "senly-test-mysql",
+		image: MYSQL_IMAGE,
+		containerPort: 3306,
+		env: { MYSQL_ROOT_PASSWORD: password, MYSQL_DATABASE: database },
+	});
 
 	const connect = () =>
 		createConnection({
-			host: "127.0.0.1",
+			host,
 			port,
 			user: "root",
 			password,
@@ -131,7 +109,7 @@ export const createMySQLHarness = async (): Promise<MySQLHarness> => {
 		};
 
 		const pool = createPool({
-			host: "127.0.0.1",
+			host,
 			port,
 			user: "root",
 			password,
