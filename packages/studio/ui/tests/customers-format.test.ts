@@ -48,9 +48,10 @@ describe("statusTone", () => {
 		expect(statusTone("FAILED")).toBe("negative");
 	});
 
-	it("leaves in-flight states quiet rather than colouring them", () => {
-		expect(statusTone("OPEN")).toBe("neutral");
-		expect(statusTone("PENDING")).toBe("neutral");
+	it("tones in-flight states blue", () => {
+		for (const status of ["OPEN", "PENDING", "PROCESSING", "TRIALING"]) {
+			expect(statusTone(status)).toBe("info");
+		}
 	});
 
 	it("reads a status whatever case it arrives in", () => {
