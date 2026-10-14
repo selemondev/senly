@@ -615,7 +615,8 @@ body {
 	color: var(--senly-color-secondary-foreground);
 }
 
-/* `min-width: 0` here and on `.studio-main` lets a wide table scroll inside its wrapper instead of stretching the frame. */
+/* `min-width: 0` here and on `.studio-main` lets a wide table scroll inside its wrapper instead of stretching the frame.
+   `position: relative` keeps visually hidden (absolute) descendants in this scroller; otherwise they lengthen the document. */
 .studio-content {
 	flex: 1;
 	min-width: 0;
@@ -626,6 +627,7 @@ body {
 
 /* Takes focus on route changes so the next Tab starts in the page; it is a landmark, so no ring. */
 .studio-content:focus,
+	position: relative;
 .studio-bare__main:focus {
 	outline: none;
 }
