@@ -125,21 +125,21 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		body: "Set `testClocks: true` in createSenly to use them.",
 	},
 	domain_unavailable: {
-		title: "The domain lane cannot read this instance",
+		title: "Studio cannot read this instance",
 		body: "The connector reached the app but could not read its Senly context. Check that the instance finished booting, then try again.",
 	},
 	invalid_query: {
 		title: "That request does not make sense",
-		body: "The lane rejected these parameters. Clearing the filter and starting from the first page usually fixes a hand-edited URL.",
+		body: "The address has a filter, sort or page value Studio does not recognize. Clearing the filter and starting from the first page usually fixes a hand-edited URL.",
 	},
 	read_only: {
 		title: "Studio is read-only",
 		body: "Studio runs read-only outside development or when started with --read-only, so it reads data and refuses every change. Run it in development without the flag to make changes.",
 	},
-	// `invalid_input` always carries the lane's or the API's own field sentence, so this body is only a fallback.
+	// `invalid_input` always carries the server's own field sentence, so this body is only a fallback.
 	invalid_input: {
-		title: "The lane rejected these values",
-		body: "One of the fields is not something the API accepts.",
+		title: "The change was not saved",
+		body: "One of the fields has a value the instance does not accept.",
 	},
 	// `write_failed` has a fixed server-side message, so this copy is all there is to show.
 	write_failed: {
@@ -163,7 +163,7 @@ const CONNECTOR_COPY: Record<string, LaneCopy> = {
 	},
 	protocol: {
 		title: "Unexpected connector response",
-		body: "The connector answered with something the domain lane does not understand. It is likely a version mismatch between the app's Senly and this Studio build.",
+		body: "The connector answered with something Studio does not understand. It is likely a version mismatch between the app's Senly and this Studio build.",
 	},
 };
 
@@ -176,7 +176,7 @@ const API_MESSAGE_CODES: Partial<Record<DomainErrorCode, true>> = {
 export const explainDomainError = (error: Error): LaneCopy => {
 	if (error instanceof DomainLaneError) {
 		const copy = LANE_COPY[error.code];
-		// These codes show the lane's message, because it is the API's instruction for this case.
+		// These codes show the server's message, because it is the API's instruction for this case.
 		return API_MESSAGE_CODES[error.code] === true
 			? { title: copy.title, body: error.message }
 			: copy;
