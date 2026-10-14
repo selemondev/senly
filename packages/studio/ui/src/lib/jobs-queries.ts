@@ -80,7 +80,7 @@ const INSIGHT_POLL_MS = 30_000;
 export const useJobsClient = (): JobsClient => {
 	const { session } = useSession();
 	if (session === null) {
-		throw new Error("studio: the jobs lane requires a paired session");
+		throw new Error("studio: the jobs pages require a paired session");
 	}
 	return createJobsClient(session.client, session.pairing);
 };

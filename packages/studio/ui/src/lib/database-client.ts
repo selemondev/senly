@@ -163,7 +163,7 @@ export const createDatabaseClient = (
 		if (!parsed.success) {
 			throw new ConnectorError(
 				"protocol",
-				`The connector's ${path} response did not match the database lane contract.`,
+				`The connector's ${path} response did not match what Studio expects.`,
 			);
 		}
 		return parsed.data;
@@ -222,7 +222,7 @@ export const createDatabaseClient = (
 		if (!parsed.success) {
 			throw new ConnectorError(
 				"protocol",
-				`The connector's ${path} response did not match the database lane contract.`,
+				`The connector's ${path} response did not match what Studio expects.`,
 			);
 		}
 		return parsed.data;
