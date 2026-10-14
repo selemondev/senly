@@ -146,7 +146,7 @@ export const QUEUE_STATUS: Record<
 	{ label: string; tone: StatusTone }
 > = {
 	paused: { label: "Paused", tone: "warning" },
-	stalled: { label: "No workers", tone: "negative" },
+	stalled: { label: "No workers", tone: "warning" },
 	failing: { label: "Failing", tone: "negative" },
 	running: { label: "Running", tone: "positive" },
 	idle: { label: "Idle", tone: "neutral" },
@@ -216,7 +216,7 @@ const GROUP_TEXT: Record<AttentionGroup["id"], (count: number) => string> = {
 };
 
 const GROUP_TONE: Record<AttentionGroup["id"], AttentionGroup["tone"]> = {
-	stalled: "negative",
+	stalled: "warning",
 	paused: "warning",
 	failed: "negative",
 };

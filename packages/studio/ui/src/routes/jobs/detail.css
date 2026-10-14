@@ -445,6 +445,10 @@
 	background: var(--senly-color-warning);
 }
 
+.jobs-timeline__bar[data-tone="info"] {
+	background: var(--senly-color-info);
+}
+
 .jobs-timeline__duration {
 	text-align: end;
 	font-variant-numeric: tabular-nums;
