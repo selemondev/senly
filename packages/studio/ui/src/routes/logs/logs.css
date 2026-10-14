@@ -12,9 +12,10 @@
 	width: 9.25rem;
 }
 
+/* Breaks lines on 8.5rem, which still shows "Filter by outcome", and grows back to 11rem. */
 .log-filter {
-	flex: none;
-	width: 11rem;
+	flex: 1 1 8.5rem;
+	max-width: 11rem;
 }
 
 /* The jump button floats over the tail's corner so it never pushes a row off screen. */

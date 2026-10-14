@@ -321,6 +321,24 @@ export const UsageEventsListPage = (): ReactElement => {
 					<UsageHead view="events" />
 				</div>
 
+				<div className="domain-list__primary">
+					<Button
+						className="domain-list__new"
+						disabled={handshake.readOnly}
+						focusableWhenDisabled
+						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
+						aria-label={
+							handshake.readOnly
+								? disabledActionLabel("Record usage", READ_ONLY_REASON)
+								: "Record usage"
+						}
+						onClick={() => setRecording(true)}
+					>
+						<Plus size={14} aria-hidden="true" data-icon="inline-start" />
+						Record usage
+					</Button>
+				</div>
+
 				<div className="domain-list__tools">
 					<div className="domain-list__group">
 						<CustomerSelect
@@ -377,24 +395,6 @@ export const UsageEventsListPage = (): ReactElement => {
 							<RefreshCw size={14} aria-hidden="true" />
 						</Button>
 					</div>
-				</div>
-
-				<div className="domain-list__primary">
-					<Button
-						className="domain-list__new"
-						disabled={handshake.readOnly}
-						focusableWhenDisabled
-						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
-						aria-label={
-							handshake.readOnly
-								? disabledActionLabel("Record usage", READ_ONLY_REASON)
-								: "Record usage"
-						}
-						onClick={() => setRecording(true)}
-					>
-						<Plus size={14} aria-hidden="true" data-icon="inline-start" />
-						Record usage
-					</Button>
 				</div>
 			</div>
 			{dates.toError === undefined ? null : (
