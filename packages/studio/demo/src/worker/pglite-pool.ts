@@ -1,5 +1,5 @@
+import pgTypes from "@demo/pg-types";
 import type { PGlite } from "@electric-sql/pglite";
-import pgTypes from "pg-types";
 
 type TypeParserSource = {
 	getTypeParser(oid: number, format?: string): (value: string) => unknown;
