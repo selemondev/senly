@@ -1,6 +1,16 @@
 import { Alert, AlertDescription } from "@senly/ui/alert";
 import { Button } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
+import { Field as FormField, FieldError, FieldLabel } from "@senly/ui/field";
+import {
+	Sheet,
+	SheetClose,
+	SheetContent,
+	SheetDescription,
+	SheetFooter,
+	SheetHeader,
+	SheetTitle,
+} from "@senly/ui/sheet";
 import { toast } from "@senly/ui/toast";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -12,14 +22,16 @@ import {
 	Pencil,
 	Plus,
 	TriangleAlert,
+	Unlink,
 } from "lucide-react";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import type {
 	BillingInterval,
 	PriceSummary,
 	PricingModel,
+	ProductDetail,
 } from "../../../../src/lanes/domain/contract";
 import { DetailActions } from "../../components/detail-actions";
 import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
@@ -45,13 +57,19 @@ import {
 import { formatMoney, shortId, statusTone } from "../../lib/domain-format";
 import {
 	studioQueryKeys,
+	useAttachBenefitProduct,
+	useDetachBenefitProduct,
 	useProduct,
 	useUnarchiveProduct,
 } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
+import { BenefitPicker } from "../benefits/benefit-picker";
+import { BenefitStateBadge, benefitTypeLabel } from "../benefits/state";
 import { useDomainClient } from "../customers/client";
+import { DomainErrorPanel } from "../customers/errors";
+import { DiscardGuard } from "../customers/write";
 import { initialEventsSearch } from "../events/search";
 
 import "../domain.css";
@@ -61,6 +79,7 @@ import {
 	PartialPriceAlert,
 	PriceArchiveDialog,
 	PriceCreateSheet,
+	SubmitButton,
 } from "../prices/write";
 import type { PartialPrice } from "../prices/write";
 import { initialProductsSearch } from "./search";
@@ -140,9 +159,214 @@ export const formatPriceMoney = (price: PriceSummary): string => {
 const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "fields", title: "Details", count: 8 },
 	{ kind: "table", title: "Prices", rows: 3 },
+	{ kind: "table", title: "Benefits", rows: 2 },
 	{ kind: "table", title: "Timeline", rows: 3 },
 	{ kind: "json", title: "Metadata" },
 ];
+
+type ProductBenefit = ProductDetail["benefits"][number];
+
+const benefitColumns = ({
+	readOnly,
+	detachingId,
+	onDetach,
+}: {
+	readOnly: boolean;
+	detachingId: string | null;
+	onDetach: (benefit: ProductBenefit) => void;
+}): ReadonlyArray<DomainColumn<ProductBenefit>> => [
+	{
+		id: "name",
+		header: "Name",
+		kind: "text",
+		priority: 1,
+		cell: (benefit) => (
+			<Link
+				to="/benefits/$id"
+				params={{ id: benefit.id }}
+				className="domain-row-link"
+				title={`Open ${benefit.id}`}
+			>
+				{benefit.name}
+			</Link>
+		),
+	},
+	{
+		id: "type",
+		header: "Type",
+		kind: "text",
+		priority: 2,
+		className: "domain-cell--muted",
+		cell: (benefit) => benefitTypeLabel(benefit.type),
+	},
+	{
+		id: "status",
+		header: "Status",
+		kind: "status",
+		priority: 1,
+		cell: (benefit) => <BenefitStateBadge state={benefit.state} />,
+	},
+	{
+		id: "actions",
+		header: "Actions",
+		kind: "text",
+		priority: 1,
+		hideHeader: true,
+		className: "domain-cell--actions",
+		cell: (benefit) => {
+			const detaching = detachingId === benefit.id;
+			const label = readOnly
+				? disabledActionLabel(`Detach ${benefit.name}`, READ_ONLY_REASON)
+				: `Detach ${benefit.name}`;
+			return (
+				<span className="domain-cell__actions">
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						disabled={readOnly || detachingId !== null}
+						focusableWhenDisabled
+						aria-busy={detaching}
+						aria-label={label}
+						title={label}
+						onClick={() => onDetach(benefit)}
+					>
+						{detaching ? (
+							<LoaderCircle className="domain-spin" aria-hidden="true" />
+						) : (
+							<Unlink aria-hidden="true" />
+						)}
+					</Button>
+				</span>
+			);
+		},
+	},
+];
+
+const PICK_BENEFIT = "Pick a benefit.";
+
+/** A refusal stays in the sheet with the chosen benefit. */
+const ProductBenefitAttachSheet = ({
+	product,
+	attached,
+	open,
+	onOpenChange,
+}: {
+	product: { id: string; name: string };
+	attached: ReadonlyArray<string>;
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+}): ReactElement => {
+	const client = useDomainClient();
+	const attach = useAttachBenefitProduct(client);
+	const [benefitId, setBenefitId] = useState<string | null>(null);
+	const [error, setError] = useState<string | undefined>(undefined);
+	const [discarding, setDiscarding] = useState(false);
+	const body = useRef<HTMLDivElement>(null);
+	const { reset } = attach;
+
+	useEffect(() => {
+		if (open) reset();
+	}, [open, reset]);
+
+	const pending = attach.isPending;
+
+	const clear = (): void => {
+		setBenefitId(null);
+		setError(undefined);
+	};
+
+	const submit = (): void => {
+		if (pending) return;
+		if (benefitId === null) {
+			setError(PICK_BENEFIT);
+			body.current?.querySelector<HTMLElement>('[name="benefit"]')?.focus();
+			return;
+		}
+		setError(undefined);
+		attach.mutate(
+			{ benefitId, productId: product.id },
+			{
+				onSuccess: (detail) => {
+					toast({
+						title: "Benefit attached",
+						description: `${detail.benefit.name} · ${product.name}`,
+					});
+					clear();
+					onOpenChange(false);
+				},
+			},
+		);
+	};
+
+	const discard = (): void => {
+		setDiscarding(false);
+		clear();
+		onOpenChange(false);
+	};
+
+	const close = (next: boolean): void => {
+		if (next) {
+			onOpenChange(true);
+			return;
+		}
+		if (benefitId !== null) {
+			setDiscarding(true);
+			return;
+		}
+		clear();
+		onOpenChange(false);
+	};
+
+	return (
+		<Sheet open={open} onOpenChange={close}>
+			<SheetContent side="right" className="customer-sheet">
+				<SheetHeader>
+					<SheetTitle>Attach benefit</SheetTitle>
+					<SheetDescription>
+						{`Adds the chosen benefit to ${product.name}.`}
+					</SheetDescription>
+				</SheetHeader>
+				<div className="customer-sheet__body" ref={body}>
+					<div className="customer-sheet__section">
+						<FormField name="benefit" invalid={error !== undefined}>
+							<FieldLabel>Benefit</FieldLabel>
+							<BenefitPicker
+								name="benefit"
+								label="Benefit"
+								placeholder="Search benefits by name or slug"
+								value={benefitId}
+								invalid={error !== undefined}
+								disabled={pending}
+								exclude={attached}
+								onValueChange={(id) => {
+									setBenefitId(id);
+									if (id !== null) setError(undefined);
+								}}
+							/>
+							<FieldError match={error !== undefined}>{error}</FieldError>
+						</FormField>
+					</div>
+					{attach.error === null ? null : (
+						<DomainErrorPanel error={attach.error} showBack={false} />
+					)}
+				</div>
+				<SheetFooter>
+					<SheetClose render={<Button variant="outline" size="sm" />}>
+						Cancel
+					</SheetClose>
+					<SubmitButton pending={pending} onClick={submit}>
+						Attach benefit
+					</SubmitButton>
+				</SheetFooter>
+				<DiscardGuard
+					open={discarding}
+					onOpenChange={setDiscarding}
+					onDiscard={discard}
+				/>
+			</SheetContent>
+		</Sheet>
+	);
+};
 
 type PriceRowActions = {
 	readOnly: boolean;
@@ -287,6 +511,9 @@ export const ProductDetailPage = (): ReactElement => {
 	const [archiving, setArchiving] = useState(false);
 	const [removing, setRemoving] = useState(false);
 	const [showArchived, setShowArchived] = useState(false);
+	const [attachingBenefit, setAttachingBenefit] = useState(false);
+	const detach = useDetachBenefitProduct(client);
+	const benefitActions = useRef<HTMLDivElement>(null);
 	const queryClient = useQueryClient();
 	// An unfinished first price rides in the history entry, so its alert survives a reload.
 	const landing = useLocation({ select: (location) => location.state });
@@ -375,6 +602,13 @@ export const ProductDetailPage = (): ReactElement => {
 				run: () => setRemoving(true),
 			});
 		}
+		pageActions.push({
+			id: "product.attach_benefit",
+			label: "Attach benefit",
+			group: "This page",
+			keywords: ["add", "benefit", "entitlement"],
+			run: () => setAttachingBenefit(true),
+		});
 		return pageActions;
 	}, [writable, archivable, unarchivable, restore, deletable]);
 	useRegisterActions(actions);
@@ -407,6 +641,35 @@ export const ProductDetailPage = (): ReactElement => {
 		() => [...priceColumns(defaultPriceId), actionsColumn],
 		[defaultPriceId, actionsColumn],
 	);
+	const detachingId = detach.isPending
+		? (detach.variables?.benefitId ?? null)
+		: null;
+	const { mutate: detachBenefit } = detach;
+	const benefitTableColumns = useMemo(
+		() =>
+			benefitColumns({
+				readOnly: handshake.readOnly,
+				detachingId,
+				onDetach: (benefit) => {
+					detachBenefit(
+						{ benefitId: benefit.id, productId: id },
+						{
+							onSuccess: () => {
+								toast({
+									title: "Benefit detached",
+									description: benefit.name,
+								});
+								// The detached row leaves, so focus moves to Attach rather than falling to the page.
+								benefitActions.current
+									?.querySelector<HTMLButtonElement>("button")
+									?.focus();
+							},
+						},
+					);
+				},
+			}),
+		[handshake.readOnly, detachingId, detachBenefit, id],
+	);
 
 	const back = (
 		<DetailBackLink to="/products" search={initialProductsSearch}>
@@ -429,8 +692,14 @@ export const ProductDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { product, prices, archivedPrices, archivedPriceCount, events } =
-		detail.data;
+	const {
+		product,
+		prices,
+		archivedPrices,
+		archivedPriceCount,
+		events,
+		benefits,
+	} = detail.data;
 	const activePrices = prices.filter((price) => price.active).length;
 	const rows = showArchived ? [...prices, ...archivedPrices] : prices;
 	const good = product.type === "good";
@@ -700,6 +969,36 @@ export const ProductDetailPage = (): ReactElement => {
 				}
 			/>
 
+			<RelatedCard
+				title="Benefits"
+				columns={benefitTableColumns}
+				rows={benefits}
+				empty="No benefits on this product yet."
+				stickyLastColumn
+				actions={
+					<div ref={benefitActions}>
+						<DetailActions
+							menuLabel="More benefit actions"
+							secondary={[
+								{
+									id: "attach-benefit",
+									label: "Attach benefit",
+									icon: (
+										<Plus
+											size={13}
+											aria-hidden="true"
+											data-icon="inline-start"
+										/>
+									),
+									disabledReason: readOnly,
+									onSelect: () => setAttachingBenefit(true),
+								},
+							]}
+						/>
+					</div>
+				}
+			/>
+
 			<TimelineCard
 				events={events}
 				record="product"
@@ -771,6 +1070,12 @@ export const ProductDetailPage = (): ReactElement => {
 					onOpenChange={setArchivingPrice}
 				/>
 			)}
+			<ProductBenefitAttachSheet
+				product={product}
+				attached={benefits.map((benefit) => benefit.id)}
+				open={attachingBenefit}
+				onOpenChange={setAttachingBenefit}
+			/>
 		</DetailPage>
 	);
 };

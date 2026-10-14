@@ -180,9 +180,7 @@ const NavRow = ({
 				aria-current={active ? "page" : undefined}
 				render={link}
 				disabled={disabled}
-				title={
-					disabled ? `${item.label} lands in phase ${item.phase}` : externalHref
-				}
+				title={externalHref}
 				onMouseEnter={play}
 				onMouseLeave={stop}
 				onFocus={play}
@@ -204,7 +202,6 @@ const NavRow = ({
 						className="studio-nav__external"
 					/>
 				) : null}
-				{/* No phase chip: the quiet row already says "not yet", and the title names the phase. */}
 			</SidebarMenuButton>
 		</SidebarMenuItem>
 	);

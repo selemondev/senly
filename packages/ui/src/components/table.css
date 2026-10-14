@@ -1,4 +1,6 @@
+/* Positioned so absolutely positioned cell content (visually hidden labels) stays inside this scroller. */
 :where(.senly-table__container) {
+	position: relative;
 	width: 100%;
 	overflow-x: auto;
 	overflow-y: hidden;

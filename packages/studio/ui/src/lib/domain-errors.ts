@@ -27,6 +27,14 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "No such payment method",
 		body: "This instance has no payment method with that id; it may belong to another environment. Check the id, or find the payment method in the list.",
 	},
+	unknown_benefit: {
+		title: "No such benefit",
+		body: "This instance has no benefit with that id; it may belong to another environment. Check the id, or find the benefit in the list.",
+	},
+	unknown_benefit_grant: {
+		title: "No such grant",
+		body: "This instance has no benefit grant with that id; it may belong to another environment. Check the id, or find the grant in the list.",
+	},
 	unknown_event: {
 		title: "No such event",
 		body: "This instance has no event with that id; it may have been deleted, or belong to another environment. Check the id, or find the event in the list.",
@@ -234,3 +242,13 @@ const STALE_PAYMENT_METHOD_CODES: Partial<Record<DomainErrorCode, true>> = {
 export const isStalePaymentMethodWrite = (error: Error): boolean =>
 	error instanceof DomainLaneError &&
 	STALE_PAYMENT_METHOD_CODES[error.code] === true;
+
+/** Slug, grant and attach refusals arrive as `invalid_input`, so any refusal reloads the benefit. */
+const STALE_BENEFIT_CODES: Partial<Record<DomainErrorCode, true>> = {
+	unknown_benefit: true,
+	unknown_product: true,
+	invalid_input: true,
+};
+
+export const isStaleBenefitWrite = (error: Error): boolean =>
+	error instanceof DomainLaneError && STALE_BENEFIT_CODES[error.code] === true;

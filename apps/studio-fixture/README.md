@@ -97,6 +97,22 @@ seeded rows
   …
 ```
 
+The benefit tables cover every status Studio filters on:
+
+- 10 benefits: 8 active, 1 inactive (`quarterly-account-review`, still on
+  Priority Support) and 1 deleted (`legacy-reports`).
+- 153 grants: 122 granted, 22 revoked, 6 pending (six types) and 3 failed
+  (credits, licence keys, feature flag), each failed grant with its `error`.
+  Each paid checkout grants the benefits of the products it sold, and a fully
+  refunded checkout's grants are revoked.
+- 58 Discord, GitHub and Slack deliveries, all on granted or revoked grants:
+  44 delivered, 3 pending and 11 failed. Every provider has a pending and a
+  failed delivery, and each revoked grant's delivery failed with
+  `benefit grant is REVOKED`.
+- 275 events: `benefit.created|updated|deleted`,
+  `benefit_grant.granted|revoked|failed` and
+  `benefit_fulfillment.delivered|failed`.
+
 Amounts are integer minor units. Several tables carry populated `jsonb`
 columns with nested objects and arrays (`customers.metadata`,
 `products.package_dimensions`, `payment_intents.provider_metadata`,

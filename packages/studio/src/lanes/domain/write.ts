@@ -2,6 +2,11 @@
 import * as z from "zod";
 
 import {
+	benefitCreateInputSchema,
+	benefitIdSchema,
+	benefitProductAttachInputSchema,
+	benefitTypeSchema,
+	benefitUpdateInputSchema,
 	checkoutSessionCreateInputSchema,
 	checkoutSessionIdSchema,
 	customerCreateInputSchema,
@@ -24,6 +29,7 @@ import {
 	priceCreateInputSchema,
 	priceUpdateInputSchema,
 	productCreateInputSchema,
+	productIdSchema,
 	productUpdateInputSchema,
 	subscriptionCancelInputSchema,
 	subscriptionIdSchema,
@@ -36,6 +42,8 @@ import {
 	TIERS_REFUSED_UNARCHIVED,
 } from "./contract";
 import type {
+	BenefitDeleted,
+	BenefitDetail,
 	CheckoutSessionSummary,
 	CustomerDeleted,
 	CustomerSummary,
@@ -72,6 +80,7 @@ import type {
 } from "./contract";
 import {
 	StudioDomainError,
+	toBenefitDomainError,
 	toCheckoutSessionDomainError,
 	toDomainError,
 	toInvoiceDomainError,
@@ -125,6 +134,10 @@ export type DomainWriteCallables = {
 		create: DomainWriteCallable;
 		update: DomainWriteCallable;
 		delete: DomainWriteCallable;
+		benefits: {
+			attach: DomainWriteCallable;
+			detach: DomainWriteCallable;
+		};
 	};
 	prices: {
 		create: DomainWriteCallable;
@@ -177,6 +190,11 @@ export type DomainWriteCallables = {
 		update: DomainWriteCallable;
 		attach: DomainWriteCallable;
 		detach: DomainWriteCallable;
+		delete: DomainWriteCallable;
+	};
+	benefits: {
+		create: DomainWriteCallable;
+		update: DomainWriteCallable;
 		delete: DomainWriteCallable;
 	};
 	/** Optional: an app on a @senly/core without test clocks has none, and Studio treats them as off. */
@@ -947,6 +965,204 @@ export const deletePaymentMethod = async (
 		"unknown_payment_method",
 	);
 	return { id: answer.id, deleted: true };
+};
+
+/** The callables answer the bare benefit, so the page's detail is read after the write. */
+export type BenefitDetailOf = (benefitId: string) => Promise<BenefitDetail>;
+
+const sdkBenefitSchema = z.object({
+	id: z.string(),
+	type: benefitTypeSchema,
+	name: z.string(),
+	slug: z.string(),
+	description: z.string().nullable(),
+	properties: z.unknown(),
+	active: z.boolean(),
+	metadata: z.unknown(),
+	created_at: z.number(),
+	updated_at: z.number().nullable(),
+});
+
+/** Counts and related rows are unknown from the answer alone, so the stand-in shows none. */
+const benefitDetailFromAnswer = (answer: unknown): BenefitDetail | null => {
+	const parsed = sdkBenefitSchema.safeParse(answer);
+	if (!parsed.success) return null;
+	const benefit = parsed.data;
+	return {
+		benefit: {
+			id: benefit.id,
+			name: benefit.name,
+			slug: benefit.slug,
+			type: benefit.type,
+			state: benefit.active ? "active" : "inactive",
+			description: benefit.description,
+			productCount: 0,
+			grantedCount: 0,
+			createdAt: isoFromUnix(benefit.created_at),
+			properties: benefit.properties ?? {},
+			metadata: benefit.metadata ?? null,
+			updatedAt: isoFromUnixOrNull(benefit.updated_at),
+			deletedAt: null,
+		},
+		products: [],
+		grantCounts: { PENDING: 0, GRANTED: 0, FAILED: 0, REVOKED: 0 },
+		grants: [],
+		files: [],
+		events: [],
+	};
+};
+
+/** A failed read can't undo the write, so the benefit in the write's answer stands in. */
+const benefitDetailAfterWrite = async (
+	detailOf: BenefitDetailOf,
+	benefitId: string,
+	answered: unknown,
+): Promise<BenefitDetail> => {
+	try {
+		return await detailOf(benefitId);
+	} catch (error) {
+		const fallback = benefitDetailFromAnswer(answered);
+		if (fallback === null) throw error;
+		logReadAfterWrite(error);
+		return fallback;
+	}
+};
+
+/** The routes read `:id` unchecked, so a malformed id gets the not-found verdict instead of a uuid error. */
+const requireBenefitId = (benefitId: string): void => {
+	if (!benefitIdSchema.safeParse(benefitId).success) {
+		throw new StudioDomainError(
+			"unknown_benefit",
+			`"${benefitId}" is not a benefit id.`,
+		);
+	}
+};
+
+/** `notFound` codes a 404 the SDK left without its own code. */
+const benefitCall = async (
+	call: () => Promise<unknown>,
+	notFound: DomainErrorCode,
+): Promise<unknown> => {
+	try {
+		return await call();
+	} catch (error) {
+		throw recodeNotFound(toBenefitDomainError(error), notFound);
+	}
+};
+
+const benefitFrom = (answer: unknown): { id: string } => {
+	if (!hasId(answer)) {
+		throw new StudioDomainError(
+			"write_failed",
+			"the instance answered a benefit write with something that is not a benefit.",
+		);
+	}
+	return answer;
+};
+
+/** The type is fixed once created; the SDK schema checks each type's properties. */
+export const createBenefit = async (
+	api: DomainWriteCallables,
+	input: unknown,
+	detailOf: BenefitDetailOf,
+): Promise<BenefitDetail> => {
+	const parsed = benefitCreateInputSchema.safeParse(input);
+	if (!parsed.success) throw invalidInput(parsed.error);
+
+	// Nothing addresses the benefit yet, so a 404 is the payload's fault.
+	const answer = benefitFrom(
+		await benefitCall(
+			() => api.benefits.create({ body: parsed.data }),
+			"invalid_input",
+		),
+	);
+	return benefitDetailAfterWrite(detailOf, answer.id, answer);
+};
+
+/** Name, description, properties, active and metadata; the type and slug are refused. */
+export const updateBenefit = async (
+	api: DomainWriteCallables,
+	benefitId: string,
+	patch: unknown,
+	detailOf: BenefitDetailOf,
+): Promise<BenefitDetail> => {
+	requireBenefitId(benefitId);
+	const parsed = benefitUpdateInputSchema.safeParse(patch);
+	if (!parsed.success) throw invalidInput(parsed.error);
+
+	const answer = benefitFrom(
+		await benefitCall(
+			() =>
+				api.benefits.update({ params: { id: benefitId }, body: parsed.data }),
+			"unknown_benefit",
+		),
+	);
+	return benefitDetailAfterWrite(detailOf, answer.id, answer);
+};
+
+/** A soft delete, refused while any customer holds a granted grant. */
+export const deleteBenefit = async (
+	api: DomainWriteCallables,
+	benefitId: string,
+): Promise<BenefitDeleted> => {
+	requireBenefitId(benefitId);
+	const answer = await benefitCall(
+		() => api.benefits.delete({ params: { id: benefitId } }),
+		"unknown_benefit",
+	);
+	return deletedFrom(answer, "benefit");
+};
+
+/** Customers who buy the product from now on get the benefit; existing grants are untouched. */
+export const attachBenefitProduct = async (
+	api: DomainWriteCallables,
+	benefitId: string,
+	input: unknown,
+	detailOf: BenefitDetailOf,
+): Promise<BenefitDetail> => {
+	requireBenefitId(benefitId);
+	const parsed = benefitProductAttachInputSchema.safeParse(input);
+	if (!parsed.success) throw invalidInput(parsed.error);
+
+	const answer = await benefitCall(
+		() =>
+			api.products.benefits.attach({
+				params: { id: parsed.data.productId },
+				body: { benefit_id: benefitId },
+			}),
+		"unknown_benefit",
+	);
+	const embedded =
+		typeof answer === "object" && answer !== null && "benefit" in answer
+			? answer.benefit
+			: null;
+	return benefitDetailAfterWrite(detailOf, benefitId, embedded);
+};
+
+/** Existing grants stay; only later purchases of the product stop granting the benefit. */
+export const detachBenefitProduct = async (
+	api: DomainWriteCallables,
+	benefitId: string,
+	productId: string,
+	detailOf: BenefitDetailOf,
+): Promise<BenefitDetail> => {
+	requireBenefitId(benefitId);
+	if (!productIdSchema.safeParse(productId).success) {
+		throw new StudioDomainError(
+			"invalid_input",
+			`"${productId}" is not a product id.`,
+		);
+	}
+
+	await benefitCall(
+		() =>
+			api.products.benefits.detach({
+				params: { id: productId, benefitId },
+			}),
+		"unknown_benefit",
+	);
+	// The answer carries no benefit, so a failed read has nothing to stand in.
+	return detailOf(benefitId);
 };
 
 /**

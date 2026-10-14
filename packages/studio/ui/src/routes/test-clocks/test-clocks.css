@@ -32,13 +32,13 @@
 	grid-column: 2;
 }
 
-.test-clock-advance__field > input {
+.test-clock-advance__picker {
 	grid-row: 2;
 	grid-column: 2;
 	min-width: 0;
 }
 
-.test-clock-advance__field > :not(label, input) {
+.test-clock-advance__field > :not(label, .test-clock-advance__picker) {
 	grid-row: 3;
 	grid-column: 2 / -1;
 }
@@ -66,12 +66,12 @@
 		grid-column: 1;
 	}
 
-	.test-clock-advance__field > input {
+	.test-clock-advance__picker {
 		grid-row: 3;
 		grid-column: 1;
 	}
 
-	.test-clock-advance__field > :not(label, input) {
+	.test-clock-advance__field > :not(label, .test-clock-advance__picker) {
 		grid-row: 4;
 		grid-column: 1 / -1;
 	}

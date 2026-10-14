@@ -132,7 +132,12 @@ const paymentMethodApi = (
 			delete: refuse,
 		},
 		webhookDeliveries: { replay: refuse },
-		products: { create: refuse, update: refuse, delete: refuse },
+		products: {
+			create: refuse,
+			update: refuse,
+			delete: refuse,
+			benefits: { attach: refuse, detach: refuse },
+		},
 		prices: {
 			create: refuse,
 			update: refuse,
@@ -169,6 +174,7 @@ const paymentMethodApi = (
 			detach: record("paymentMethods.detach"),
 			delete: record("paymentMethods.delete"),
 		},
+		benefits: { create: refuse, update: refuse, delete: refuse },
 	};
 	const detailOf: PaymentMethodDetailOf = async (paymentMethodId) => {
 		calls.push({ op: "detail", context: { params: { id: paymentMethodId } } });

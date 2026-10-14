@@ -32,152 +32,81 @@
 	container: domain-list / inline-size;
 }
 
-/* Tools wrap inside their own column, so Create never drops to a row of its own. */
+/*
+ * Floats place the tools between the title and the primary action when they fit and drop them to a
+ * full-width row of their own when they do not. The primary action precedes the tools in the DOM so
+ * it claims the title's row first. Each part carries the row gap as a bottom margin, which the head
+ * takes back below its last row.
+ */
 .domain-list__head {
-	display: grid;
-	grid-template-columns: auto minmax(0, 1fr) auto;
-	grid-template-areas: "heading tools primary";
-	align-items: start;
-	gap: 10px 16px;
+	display: flow-root;
+	margin-bottom: -10px;
 }
 
-/* Without a primary action the empty third track still takes a gap, which would inset the tools from the table's edge. */
-.domain-list__head:not(:has(> .domain-list__primary)) {
-	grid-template-columns: auto minmax(0, 1fr);
-	grid-template-areas: "heading tools";
-}
-
-/* Wraps rather than running under the primary action when the title and Usage tabs outgrow a phone-width track. */
 .domain-list__heading {
-	grid-area: heading;
+	float: left;
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 10px;
 	min-width: 0;
 	min-height: 32px;
-}
-
-/* Shrink-wrapped at the column's end: one row sits flush right, wrapped rows share its leading edge. */
-.domain-list__head .domain-list__tools {
-	grid-area: tools;
-	justify-self: end;
+	margin: 0 0 10px;
 }
 
 .domain-list__primary {
-	grid-area: primary;
+	float: right;
 	display: flex;
 	align-items: center;
 	gap: 6px;
 	min-height: 32px;
+	margin: 0 0 10px 16px;
 }
 
-@container domain-list (width < 40rem) {
-	.domain-list__head {
-		grid-template-columns: minmax(0, 1fr) auto;
-		grid-template-areas:
-			"heading primary"
-			"tools tools";
-	}
-
-	.domain-list__head:not(:has(> .domain-list__primary)) {
-		grid-template-columns: minmax(0, 1fr);
-		grid-template-areas:
-			"heading"
-			"tools";
-	}
-
-	.domain-list__head .domain-list__tools {
-		justify-self: stretch;
-		justify-content: flex-end;
-	}
+/* A float is as wide as its content up to the full row, so the tools wrap only once they have a row to themselves. */
+.domain-list__head .domain-list__tools {
+	float: right;
+	justify-content: flex-end;
+	max-width: calc(100% - 16px);
+	margin: 0 0 10px 16px;
 }
 
 /*
- * Heads whose tools outgrow the space beside the title move them to a full-width row of their own,
- * still flush right. Usage events also has a custom date range, so it moves at 76rem.
+ * Where calc-size() exists the tools stay in flow beside the floats: they move down only when their
+ * fields at the small basis no longer fit, and then stretch so the fields grow back. The gap after
+ * the title is padding pulled back by a negative margin, so beside the title it keeps the tools 16px
+ * away and on a row of their own it hangs outside the head.
  */
-@container domain-list (width < 76rem) {
-	.domain-list__head:has(.usage-date-filter) {
-		grid-template-columns: minmax(0, 1fr) auto;
-		grid-template-areas:
-			"heading primary"
-			"tools tools";
+@supports (min-width: calc-size(max-content, size)) {
+	.domain-list__head .domain-list__tools {
+		float: none;
+		max-width: none;
+		min-width: calc-size(max-content, min(size, 100%));
+		margin-left: -16px;
+		padding-left: 16px;
 	}
 
-	.domain-list__head:has(.usage-date-filter) .domain-list__tools {
-		justify-self: stretch;
-		justify-content: flex-end;
+	.domain-list__head :is(.domain-search, .invoice-customer-filter) {
+		contain-intrinsic-inline-size: var(--domain-field-basis, 10rem);
 	}
 }
 
-/* A primary action beside a text field and a select, or two selects side by side, outgrow the title row below 64rem. */
-@container domain-list (40rem <= width < 64rem) {
-	.domain-list__head:is(
-		:has(> .domain-list__primary):has(
-				.domain-search,
-				.invoice-customer-filter
-			):has(.domain-filter),
-		:has(.domain-filter ~ .domain-filter)
-	) {
+/* A float cannot shrink for its neighbour, so on a phone a grid keeps the primary action on the title's row and wraps the title instead. */
+@container domain-list (width < 25rem) {
+	.domain-list__head:has(> .domain-list__primary) {
+		display: grid;
 		grid-template-columns: minmax(0, 1fr) auto;
-		grid-template-areas:
-			"heading primary"
-			"tools tools";
+		column-gap: 16px;
 	}
 
-	.domain-list__head:not(:has(> .domain-list__primary)):has(
-			.domain-filter ~ .domain-filter
-		) {
-		grid-template-columns: minmax(0, 1fr);
-		grid-template-areas:
-			"heading"
-			"tools";
+	.domain-list__head:has(> .domain-list__primary) > * {
+		margin-inline: 0;
+		padding-left: 0;
 	}
 
-	.domain-list__head:is(
-			:has(> .domain-list__primary):has(
-					.domain-search,
-					.invoice-customer-filter
-				):has(.domain-filter),
-			:has(.domain-filter ~ .domain-filter)
-		)
-		.domain-list__tools {
-		justify-self: stretch;
-		justify-content: flex-end;
-	}
-
-	/* A small basis decides the line break and the field grows back to its full width, so text fields shrink before the row wraps. */
-	.domain-list__head:is(
-			:has(> .domain-list__primary):has(
-					.domain-search,
-					.invoice-customer-filter
-				):has(.domain-filter),
-			:has(.domain-filter ~ .domain-filter),
-			:has(.usage-date-filter)
-		)
-		:is(
-			.domain-search,
-			.invoice-customer-filter,
-			.domain-list__group:has(> .invoice-customer-filter):not(
-					:has(> .senly-button)
-				)
-		) {
-		flex: 1 1 10rem;
-	}
-
-	.domain-list__head .domain-search {
-		max-width: 288px;
-	}
-
-	.domain-list__head
-		:is(
-			.invoice-customer-filter,
-			.domain-list__group:has(> .invoice-customer-filter):not(
-					:has(> .senly-button)
-				)
-		) {
-		max-width: 240px;
+	.domain-list__head:has(> .domain-list__primary) .domain-list__tools {
+		grid-column: 1 / -1;
+		max-width: none;
 	}
 }
 
@@ -200,9 +129,14 @@
 	min-width: 0;
 }
 
-/* Sized on its basis, not its content, so the clear button appearing never re-wraps the row. */
+/*
+ * Text fields break lines on a small basis and grow back to their full width, so they shrink before
+ * the row wraps. Containment sizes them on that full width, not their text, so the clear button
+ * appearing never re-wraps the row.
+ */
 .domain-search {
-	flex: 0 1 288px;
+	flex: 1 1 var(--domain-field-basis, 10rem);
+	max-width: 288px;
 	contain: inline-size;
 	contain-intrinsic-inline-size: 288px;
 }
@@ -213,10 +147,10 @@
 	min-width: 8rem;
 }
 
-/* Sized on its basis, not its content, so a narrow toolbar wraps controls rather than the page. */
 .invoice-customer-filter {
-	flex: 0 1 240px;
+	flex: 1 1 var(--domain-field-basis, 10rem);
 	min-width: 0;
+	max-width: 240px;
 	contain: inline-size;
 	contain-intrinsic-inline-size: 240px;
 }
@@ -230,16 +164,36 @@
 	min-width: 0;
 }
 
+/* A field's group breaks lines on the field's basis plus its 32px icon buttons, then grows back to its full width. */
+.domain-list__group:has(
+	> :is(.domain-search, .invoice-customer-filter, .meter-usage__customer-box)
+) {
+	flex: 1 1
+		calc(var(--domain-field-basis, 10rem) + var(--domain-group-buttons, 0px));
+	max-width: calc(var(--domain-group-field) + var(--domain-group-buttons, 0px));
+}
+
+.domain-list__group:has(> .domain-search) {
+	--domain-group-field: 288px;
+}
+
+.domain-list__group:has(> .invoice-customer-filter) {
+	--domain-group-field: 240px;
+}
+
+.domain-list__group:has(> .meter-usage__customer-box) {
+	--domain-group-field: 220px;
+}
+
+.domain-list__group:has(> .senly-button) {
+	--domain-group-buttons: 38px;
+}
+
+.domain-list__group:has(> .senly-button ~ .senly-button) {
+	--domain-group-buttons: 76px;
+}
+
 @media (max-width: 40rem) {
-	.domain-search {
-		flex: 1 1 12rem;
-		contain-intrinsic-inline-size: 12rem;
-	}
-
-	.invoice-customer-filter {
-		flex: 1 1 12rem;
-	}
-
 	.domain-list__group {
 		flex: 1 1 auto;
 	}
@@ -261,14 +215,8 @@
 		flex: none;
 	}
 
-	.domain-list__tools:has(.domain-filter) .invoice-customer-filter {
-		flex-basis: 7.5rem;
-		contain-intrinsic-inline-size: 7.5rem;
-	}
-
-	.domain-list__tools:has(.domain-filter) .domain-search {
-		flex-basis: 7.5rem;
-		contain-intrinsic-inline-size: 7.5rem;
+	.domain-list__tools:has(.domain-filter) {
+		--domain-field-basis: 7.5rem;
 	}
 }
 
@@ -613,6 +561,11 @@
 	gap: 16px;
 }
 
+/* Lists of links wrap in a 190px track, so a card of list fields drops its empty tracks and widens the ones it uses. */
+.domain-fields:has(.domain-field__list) {
+	grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+}
+
 .domain-field {
 	display: flex;
 	flex-direction: column;
@@ -889,6 +842,12 @@
 
 .domain-detail__head > .domain-detail__actions {
 	margin-left: auto;
+}
+
+.domain-detail__actions-end {
+	display: flex;
+	align-items: center;
+	gap: 8px;
 }
 
 .domain-write {
@@ -1383,9 +1342,10 @@
 	gap: 4px;
 }
 
+/* Fixed, so picking a longer date never shifts the toolbar. */
 .usage-date-filter {
 	flex: 0 0 auto;
-	width: auto;
+	width: 10rem;
 }
 
 /* Under the toolbar, so a message never moves the controls in it. */
@@ -1420,9 +1380,12 @@
 	text-wrap: pretty;
 }
 
+/* Fills its row once it wraps under the heading, so the customer box grows back and the period stays flush right. */
 .meter-usage__filters {
 	display: flex;
+	flex: 1 1 auto;
 	flex-wrap: wrap;
+	justify-content: flex-end;
 	align-items: center;
 	gap: 6px;
 	min-width: 0;
@@ -1437,10 +1400,11 @@
 	min-width: 0;
 }
 
-/* Sized on its basis, not its content, so the clear button appearing never re-wraps the row. */
+/* Sized on its basis, not its content, so the clear button appearing never re-wraps the row; shrinks to the shared 10rem basis before the period wraps. */
 .meter-usage__customer-box {
-	flex: 0 1 220px;
+	flex: 1 1 var(--domain-field-basis, 10rem);
 	min-width: 0;
+	max-width: 220px;
 	contain: inline-size;
 	contain-intrinsic-inline-size: 220px;
 }
@@ -1563,18 +1527,31 @@
 }
 
 @media (max-width: 40rem) {
-	.usage-date-filter {
-		flex: 1 1 10rem;
+	/* From and To share the row equally; the To group's basis is the refresh button and its gap. */
+	.senly-date-time-picker.usage-date-filter {
+		flex: 1 1 0;
+		min-width: 9.5rem;
+	}
+
+	.domain-list__group.usage-date-to {
+		flex: 1 1 38px;
+		min-width: min-content;
 	}
 
 	.meter-usage__filters,
-	.meter-usage__customer,
 	.meter-usage__period {
 		flex: 1 1 100%;
 	}
 
+	/* Matches the shared field-group rule's specificity, so the customer box takes the full phone row. */
+	.domain-list__group.meter-usage__customer {
+		flex: 1 1 100%;
+		max-width: none;
+	}
+
 	.meter-usage__customer-box {
 		flex: 1 1 auto;
+		max-width: none;
 	}
 }
 
@@ -1794,10 +1771,11 @@
 	color: var(--senly-color-foreground);
 }
 
+/* The 6px column gap matches the toolbars and lets a phone-width action stay beside its title. */
 .domain-related__head {
 	display: flex;
 	align-items: center;
-	gap: 8px;
+	gap: 8px 6px;
 	flex-wrap: wrap;
 }
 

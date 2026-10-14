@@ -1,4 +1,3 @@
-// Items without a `to` render disabled with the phase that builds them, so the nav never links to unbuilt screens.
 import type { LetterKey } from "@tanstack/react-hotkeys";
 import type { AnyRouter } from "@tanstack/react-router";
 import type {
@@ -46,7 +45,6 @@ export type NavItem = {
 	label: string;
 	icon: NavIcon;
 	to?: string;
-	phase?: number;
 	external?: boolean;
 	goKey?: LetterKey;
 	alsoOwns?: readonly string[];
@@ -148,7 +146,14 @@ export const NAV_GROUPS: NavGroup[] = [
 				goKey: "U",
 				alsoOwns: ["/usage-events"],
 			},
-			{ id: "benefits", label: "Benefits", icon: TicketIcon, phase: 5 },
+			{
+				id: "benefits",
+				label: "Benefits",
+				icon: TicketIcon,
+				to: "/benefits",
+				goKey: "N",
+				alsoOwns: ["/benefit-grants"],
+			},
 			{
 				id: "events",
 				label: "Events",
@@ -276,6 +281,22 @@ const JOBS_TAB_TITLES: Record<string, string> = {
 	schedulers: "Schedulers",
 };
 
+/** Sibling routes shown as a tab of their nav item, titled under it: `Grants · Benefits`. */
+const SIBLING_TAB_TITLES: Record<string, string> = {
+	"/benefit-grants": "Grants",
+};
+
+const siblingTab = (
+	pathname: string,
+): { path: string; title: string } | undefined => {
+	for (const [path, title] of Object.entries(SIBLING_TAB_TITLES)) {
+		if (pathname === path || pathname.startsWith(`${path}/`)) {
+			return { path, title };
+		}
+	}
+	return undefined;
+};
+
 const decodeSegment = (segment: string): string => {
 	try {
 		return decodeURIComponent(segment);
@@ -306,9 +327,11 @@ const sectionTitleParts = (to: string, rest: string): string[] => {
  * section that is a record id, shortened the way the tables show it so the
  * section name survives the tab's truncation; under the database explorer it
  * is a table name, kept whole; under Jobs it is the tab, led by the job id on
- * a job's page. A path only an `alsoOwns` claims falls back
- * to its own first segment, so `/webhook-deliveries/<id>` still names what
- * it is. A path {@link isUnmatched} flags is titled as not found instead.
+ * a job's page. A path only an `alsoOwns` claims is titled as its tab under
+ * the item when it has one (`/benefit-grants` reads `Grants · Benefits`) and
+ * otherwise falls back to its own first segment, so
+ * `/webhook-deliveries/<id>` still names what it is. A path
+ * {@link isUnmatched} flags is titled as not found instead.
  */
 export const pageTitle = (
 	pathname: string,
@@ -318,8 +341,9 @@ export const pageTitle = (
 	const parts: string[] = [];
 	const to = activeNavTo(pathname);
 	const item = routableNavItems().find((entry) => entry.to === to);
-	// A sibling path an item also owns is not under its `to`, so it falls
-	// through to its own section name.
+	const tab = siblingTab(pathname);
+	// A sibling path an item also owns is not under its `to`, so it is titled
+	// as the item's tab or falls through to its own section name.
 	if (
 		to !== undefined &&
 		item !== undefined &&
@@ -328,6 +352,10 @@ export const pageTitle = (
 		const rest = pathname.slice(to.length).replace(/^\/+|\/+$/g, "");
 		if (rest !== "") parts.push(...sectionTitleParts(to, rest));
 		parts.push(item.label);
+	} else if (item !== undefined && tab !== undefined) {
+		const rest = pathname.slice(tab.path.length).replace(/^\/+|\/+$/g, "");
+		if (rest !== "") parts.push(shortId(rest));
+		parts.push(tab.title, item.label);
 	} else {
 		const [section, ...rest] = pathname
 			.split("/")
