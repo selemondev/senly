@@ -221,7 +221,7 @@ export const LogsPage = (): ReactElement => {
 									</time>
 									<Badge
 										variant="secondary"
-										className="log-level-badge"
+										className="domain-status log-level-badge"
 										data-tone={levelTone(row.level)}
 									>
 										{row.level}
