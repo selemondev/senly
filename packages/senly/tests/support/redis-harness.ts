@@ -1,8 +1,7 @@
-import { execFileSync, spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
-
 import type { ConnectionOptions } from "bullmq";
 import { Redis } from "ioredis";
+
+import { isDockerAvailable, startTestContainer } from "./docker-container";
 
 const REDIS_IMAGE = "redis:7-alpine";
 const READY_TIMEOUT_MS = 30_000;
@@ -15,17 +14,8 @@ export interface TestRedis {
 	teardown: () => Promise<void>;
 }
 
-const docker = (args: string[]): string =>
-	execFileSync("docker", args, { encoding: "utf8" }).trim();
-
-const isDockerAvailable = (): boolean =>
-	spawnSync("docker", ["info"], { stdio: "ignore" }).status === 0;
-
 const sleep = (ms: number): Promise<void> =>
 	new Promise((resolve) => setTimeout(resolve, ms));
-
-const randomPort = (): number =>
-	20_000 + (randomBytes(2).readUInt16BE(0) % 20_000);
 
 export const redisUnavailableReason = (): string | null =>
 	isDockerAvailable() ? null : "Docker is not available";
@@ -62,23 +52,12 @@ export const createTestRedis = async (): Promise<TestRedis> => {
 		throw new Error("Docker is not available; cannot start a test Redis.");
 	}
 
-	const containerName = `senly-test-redis-${process.pid}-${randomBytes(4).toString("hex")}`;
-	const host = "127.0.0.1";
-	const port = randomPort();
-
-	docker([
-		"run",
-		"-d",
-		"--name",
-		containerName,
-		"-p",
-		`${host}:${port}:6379`,
-		REDIS_IMAGE,
-	]);
-
-	const removeContainer = () => {
-		spawnSync("docker", ["rm", "-f", containerName], { stdio: "ignore" });
-	};
+	const container = startTestContainer({
+		prefix: "senly-test-redis",
+		image: REDIS_IMAGE,
+		containerPort: 6379,
+	});
+	const { host, port, remove: removeContainer } = container;
 
 	try {
 		await waitForReady(host, port);
