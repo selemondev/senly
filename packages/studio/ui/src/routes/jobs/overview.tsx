@@ -107,6 +107,9 @@ const COLUMNS: ReadonlyArray<DomainColumn<QueueRow>> = [
 							{queue.name}
 						</span>
 					)}
+					<span className="jobs-queue__status" title={queueStatusDetail(queue)}>
+						<QueueStatusLabel queue={queue} />
+					</span>
 				</span>
 			);
 		},
@@ -115,6 +118,7 @@ const COLUMNS: ReadonlyArray<DomainColumn<QueueRow>> = [
 		id: "status",
 		header: "Status",
 		kind: "status",
+		className: "jobs-queue__status-cell",
 		priority: 1,
 		title: queueStatusDetail,
 		cell: (queue) => <QueueStatusLabel queue={queue} />,
@@ -179,6 +183,7 @@ const COLUMNS: ReadonlyArray<DomainColumn<QueueRow>> = [
 		header: "Actions",
 		kind: "text",
 		priority: 1,
+		hideHeader: true,
 		className: "domain-cell--actions",
 		cell: (queue) => (
 			// The row follows its queue link on click and React bubbles portal events through the tree,
@@ -227,6 +232,7 @@ const Stat = ({
 					search={{ state, from }}
 					className="jobs-overview__count"
 					data-zero={value === 0}
+					data-state={state}
 					aria-label={`${COUNT.format(value)} ${label.toLowerCase()}`}
 				>
 					{COUNT.format(value)}
@@ -250,77 +256,79 @@ const Stats = ({
 	stats: OverviewStats | undefined;
 	from: string | undefined;
 }): ReactElement => (
-	<dl className="jobs-stats" aria-busy={stats === undefined}>
-		<Stat
-			label="Active"
-			state="active"
-			value={stats?.active}
-			context={stats === undefined ? null : workerCount(stats.workers)}
-		/>
-		<Stat
-			label="Waiting"
-			state="waiting"
-			value={stats?.waiting}
-			context={
-				stats === undefined ? null : (
-					<>
-						{stats.waitingQueues === 0
-							? "Nothing waiting"
-							: inQueues(stats.waitingQueues)}
-						{stats.paused > 0 ? (
-							<>
-								{" · "}
-								<Link
-									to="/jobs/runs"
-									search={{ state: "paused" }}
-									className="jobs-stat__link"
-								>
-									{`${COUNT.format(stats.paused)} paused`}
-								</Link>
-							</>
-						) : null}
-					</>
-				)
-			}
-		/>
-		<Stat
-			label="Delayed"
-			state="delayed"
-			value={stats?.delayed}
-			context={
-				stats === undefined
-					? null
-					: stats.delayedQueues === 0
-						? "Nothing scheduled"
-						: inQueues(stats.delayedQueues)
-			}
-		/>
-		<Stat
-			label="Failed"
-			state="failed"
-			value={stats?.failed}
-			context={
-				stats === undefined
-					? null
-					: stats.errorRate === null
-						? "No jobs finished in 24h"
-						: `${formatRate(stats.errorRate)} error rate in 24h`
-			}
-		/>
-		<Stat
-			label="Completed (24h)"
-			state="completed"
-			value={stats?.completed}
-			from={from}
-			context={
-				stats === undefined
-					? null
-					: stats.completed === 0
-						? "None in 24h"
-						: `≈${PER_HOUR.format(stats.completed / 24)} per hour`
-			}
-		/>
-	</dl>
+	<Card className="jobs-stats-card">
+		<dl className="jobs-stats" aria-busy={stats === undefined}>
+			<Stat
+				label="Active"
+				state="active"
+				value={stats?.active}
+				context={stats === undefined ? null : workerCount(stats.workers)}
+			/>
+			<Stat
+				label="Waiting"
+				state="waiting"
+				value={stats?.waiting}
+				context={
+					stats === undefined ? null : (
+						<>
+							{stats.waitingQueues === 0
+								? "Nothing waiting"
+								: inQueues(stats.waitingQueues)}
+							{stats.paused > 0 ? (
+								<>
+									{" · "}
+									<Link
+										to="/jobs/runs"
+										search={{ state: "paused" }}
+										className="jobs-stat__link"
+									>
+										{`${COUNT.format(stats.paused)} paused`}
+									</Link>
+								</>
+							) : null}
+						</>
+					)
+				}
+			/>
+			<Stat
+				label="Delayed"
+				state="delayed"
+				value={stats?.delayed}
+				context={
+					stats === undefined
+						? null
+						: stats.delayedQueues === 0
+							? "Nothing scheduled"
+							: inQueues(stats.delayedQueues)
+				}
+			/>
+			<Stat
+				label="Failed"
+				state="failed"
+				value={stats?.failed}
+				context={
+					stats === undefined
+						? null
+						: stats.errorRate === null
+							? "No jobs finished in 24h"
+							: `${formatRate(stats.errorRate)} error rate in 24h`
+				}
+			/>
+			<Stat
+				label="Completed (24h)"
+				state="completed"
+				value={stats?.completed}
+				from={from}
+				context={
+					stats === undefined
+						? null
+						: stats.completed === 0
+							? "None in 24h"
+							: `≈${PER_HOUR.format(stats.completed / 24)} per hour`
+				}
+			/>
+		</dl>
+	</Card>
 );
 
 const SectionHead = ({
@@ -413,7 +421,7 @@ const AttentionRow = ({ group }: { group: AttentionGroup }): ReactElement => {
 					to="/jobs/runs"
 					search={{ state: action.state }}
 					className={buttonVariants({
-						variant: "ghost",
+						variant: "link",
 						size: "sm",
 						className: "jobs-attention__action",
 					})}
