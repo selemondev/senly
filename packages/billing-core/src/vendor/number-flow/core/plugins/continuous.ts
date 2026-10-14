@@ -1,4 +1,3 @@
-// Vendored from barvian/number-flow@c5906cf packages/number-flow/src/plugins/continuous.ts (MIT, see LICENSE.md).
 import { max } from '../util/math'
 import type { Plugin } from '.'
 import type NumberFlowLite from '../lite'
@@ -10,8 +9,6 @@ export const continuous: Plugin = {
 		startingPos.set(flow, undefined)
 		if (!flow.computedTrend) return
 
-		// Find the starting pos based on the parts, not the value,
-		// to handle e.g. compact notation where value = 1000 and integer part = 1
 		const prevNumber = prev.integer
 			.concat(prev.fraction)
 			.filter((p) => p.type === 'integer' || p.type === 'fraction')
@@ -30,7 +27,7 @@ export const continuous: Plugin = {
 		const diff = value - prev
 		const starting = startingPos.get(digit.flow)
 		if (!diff && starting != null && starting >= digit.pos) {
-			return digit.length * digit.flow.computedTrend! // trend must exist if there's starting
+			return digit.length * digit.flow.computedTrend!
 		}
 	}
 }
