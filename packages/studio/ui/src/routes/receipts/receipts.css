@@ -34,9 +34,9 @@
 	font-family: var(--senly-font-sans);
 }
 
-/* The placeholder names four fields, so on a phone the search takes its own row. */
+/* The placeholder names four fields, so on a phone the search keeps room for most of it before the filter wraps. */
 @media (max-width: 40rem) {
 	.domain-list__tools:has(.domain-filter) .domain-search.receipt-search {
-		flex-basis: 100%;
+		--domain-field-basis: 11rem;
 	}
 }

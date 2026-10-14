@@ -218,6 +218,24 @@ export const BenefitsListPage = (): ReactElement => {
 					<BenefitsTabs view="benefits" />
 				</div>
 
+				<div className="domain-list__primary">
+					<Button
+						className="domain-list__new"
+						disabled={handshake.readOnly}
+						focusableWhenDisabled
+						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
+						aria-label={
+							handshake.readOnly
+								? disabledActionLabel(CREATE_LABEL, READ_ONLY_REASON)
+								: CREATE_LABEL
+						}
+						onClick={() => setCreating(true)}
+					>
+						<Plus size={14} aria-hidden="true" data-icon="inline-start" />
+						{CREATE_LABEL}
+					</Button>
+				</div>
+
 				<div className="domain-list__tools">
 					<InputGroup className="domain-search benefit-search">
 						<InputGroupInput
@@ -279,62 +297,46 @@ export const BenefitsListPage = (): ReactElement => {
 							))}
 						</SelectContent>
 					</Select>
-					<Select
-						items={STATE_ITEMS}
-						value={search.state ?? ALL}
-						onValueChange={(next: unknown) => {
-							const parsed = benefitStateSchema.safeParse(next);
-							setSearch({
-								state: parsed.success ? parsed.data : undefined,
-								...firstPage,
-							});
-						}}
-					>
-						<SelectTrigger
-							className="domain-filter"
-							aria-label={STATUS_FILTER_LABEL}
+					<div className="domain-list__group">
+						<Select
+							items={STATE_ITEMS}
+							value={search.state ?? ALL}
+							onValueChange={(next: unknown) => {
+								const parsed = benefitStateSchema.safeParse(next);
+								setSearch({
+									state: parsed.success ? parsed.data : undefined,
+									...firstPage,
+								});
+							}}
 						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value={ALL}>{ALL_LIVE_LABEL}</SelectItem>
-							{benefitStateSchema.options.map((state) => (
-								<SelectItem key={state} value={state}>
-									{BENEFIT_STATE_LABELS[state]}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-					<Button
-						variant="ghost"
-						size="icon"
-						className="domain-list__refresh"
-						aria-label="Refresh"
-						data-busy={list.isFetching}
-						onClick={() => {
-							void list.refetch();
-						}}
-					>
-						<RefreshCw size={14} aria-hidden="true" />
-					</Button>
-				</div>
-
-				<div className="domain-list__primary">
-					<Button
-						className="domain-list__new"
-						disabled={handshake.readOnly}
-						focusableWhenDisabled
-						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
-						aria-label={
-							handshake.readOnly
-								? disabledActionLabel(CREATE_LABEL, READ_ONLY_REASON)
-								: CREATE_LABEL
-						}
-						onClick={() => setCreating(true)}
-					>
-						<Plus size={14} aria-hidden="true" data-icon="inline-start" />
-						{CREATE_LABEL}
-					</Button>
+							<SelectTrigger
+								className="domain-filter"
+								aria-label={STATUS_FILTER_LABEL}
+							>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value={ALL}>{ALL_LIVE_LABEL}</SelectItem>
+								{benefitStateSchema.options.map((state) => (
+									<SelectItem key={state} value={state}>
+										{BENEFIT_STATE_LABELS[state]}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+						<Button
+							variant="ghost"
+							size="icon"
+							className="domain-list__refresh"
+							aria-label="Refresh"
+							data-busy={list.isFetching}
+							onClick={() => {
+								void list.refetch();
+							}}
+						>
+							<RefreshCw size={14} aria-hidden="true" />
+						</Button>
+					</div>
 				</div>
 			</div>
 
