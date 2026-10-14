@@ -1,15 +1,14 @@
-import { Button } from "@senly/ui/button";
+import { Badge } from "@senly/ui/badge";
+import { Button, buttonVariants } from "@senly/ui/button";
 import { Link } from "@tanstack/react-router";
-import { RefreshCw } from "lucide-react";
-import type { ReactElement } from "react";
+import { CircleCheck, RefreshCw } from "lucide-react";
+import type { ReactElement, ReactNode } from "react";
 
 import type { JobErrorGroup } from "../../../../src/lanes/jobs/contract";
 import { JOBS_SAMPLE_CAP } from "../../../../src/lanes/jobs/contract";
 import type { DomainColumn } from "../../components/domain-columns";
-import {
-	DomainEmpty,
-	DomainListTable,
-} from "../../components/domain-list-table";
+import { DomainListTable } from "../../components/domain-list-table";
+import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { listTimeTitle } from "../../lib/domain-format";
 import { useJobErrors } from "../../lib/jobs-queries";
@@ -66,6 +65,33 @@ type ErrorRow = JobErrorGroup & { id: string; from: string };
 
 const joined = (values: readonly string[]): string => values.join(", ");
 
+/** Past this many chips a cell collapses the rest into "+N"; the cell title lists them all. */
+const CHIPS_SHOWN = 2;
+
+const Chips = ({
+	values,
+	render,
+	variant,
+}: {
+	values: readonly string[];
+	render: (value: string) => ReactNode;
+	variant: "secondary" | "outline";
+}): ReactElement => {
+	const hidden = values.length - CHIPS_SHOWN;
+	return (
+		<span className="jobs-errors__chips">
+			{values.slice(0, CHIPS_SHOWN).map((value) => (
+				<Badge key={value} variant={variant} translate="no">
+					{render(value)}
+				</Badge>
+			))}
+			{hidden > 0 ? (
+				<Badge variant="outline">{`+${COUNT.format(hidden)}`}</Badge>
+			) : null}
+		</span>
+	);
+};
+
 const COLUMNS: ReadonlyArray<DomainColumn<ErrorRow>> = [
 	{
 		id: "error",
@@ -75,10 +101,10 @@ const COLUMNS: ReadonlyArray<DomainColumn<ErrorRow>> = [
 		className: "jobs-errors__error",
 		title: (group) => group.sampleMessage,
 		cell: (group) => (
-			<span className="jobs-errors__stack">
-				<span className="jobs-errors__class" translate="no">
-					{group.errorClass}
-				</span>
+			<span className="jobs-errors__headline">
+				<StatusBadge tone="negative">
+					<span translate="no">{group.errorClass}</span>
+				</StatusBadge>
 				<span className="jobs-errors__message">{group.message}</span>
 			</span>
 		),
@@ -102,18 +128,24 @@ const COLUMNS: ReadonlyArray<DomainColumn<ErrorRow>> = [
 		header: "Queues",
 		kind: "text",
 		priority: 3,
-		className: "jobs-errors__list",
 		title: (group) => joined(group.queues),
-		cell: (group) => joined(group.queues.map((queue) => queueLabel(queue))),
+		cell: (group) => (
+			<Chips values={group.queues} variant="secondary" render={queueLabel} />
+		),
 	},
 	{
 		id: "names",
 		header: "Job names",
-		kind: "id",
+		kind: "text",
 		priority: 3,
-		className: "jobs-errors__list",
 		title: (group) => joined(group.names),
-		cell: (group) => <span translate="no">{joined(group.names)}</span>,
+		cell: (group) => (
+			<Chips
+				values={group.names}
+				variant="outline"
+				render={(name) => <code className="jobs-errors__code">{name}</code>}
+			/>
+		),
 	},
 	{
 		id: "last-seen",
@@ -125,9 +157,10 @@ const COLUMNS: ReadonlyArray<DomainColumn<ErrorRow>> = [
 	},
 	{
 		id: "links",
-		header: "Links",
+		header: "Actions",
 		kind: "text",
 		priority: 1,
+		hideHeader: true,
 		className: "domain-cell--actions",
 		cell: (group) => (
 			<span className="jobs-insights__links">
@@ -135,14 +168,18 @@ const COLUMNS: ReadonlyArray<DomainColumn<ErrorRow>> = [
 					to="/jobs/runs/$queue/$id"
 					params={{ queue: group.latest.queue, id: group.latest.id }}
 					search={{ tab: "error" }}
-					className="domain-rows__link domain-field__link"
+					className={buttonVariants({
+						variant: "link",
+						size: "xs",
+						className: "domain-rows__link",
+					})}
 				>
 					Open latest job
 				</Link>
 				<Link
 					to="/jobs/runs"
 					search={errorGroupRunsSearch(group, group.from)}
-					className="domain-field__link"
+					className={buttonVariants({ variant: "link", size: "xs" })}
 				>
 					Show runs
 				</Link>
@@ -169,16 +206,14 @@ export const JobErrorsPage = (): ReactElement => {
 	return (
 		<section className="jobs-insights" aria-labelledby="jobs-errors-title">
 			<div className="jobs-insights__head">
-				<div className="jobs-insights__heading">
-					<h2 id="jobs-errors-title" className="jobs-insights__title">
-						Error groups
-					</h2>
-					<p className="jobs-insights__window">
-						{errors.data === undefined || rows.length === 0
-							? "Last 24 hours"
-							: `Last 24 hours · ${failureCount(total)} in ${rows.length === 1 ? "1 group" : `${COUNT.format(rows.length)} groups`}`}
-					</p>
-				</div>
+				<h2 id="jobs-errors-title" className="jobs-insights__title">
+					Error groups
+				</h2>
+				<p className="jobs-insights__window">
+					{errors.data === undefined || rows.length === 0
+						? "Last 24 hours"
+						: `Last 24 hours · ${failureCount(total)} in ${rows.length === 1 ? "1 group" : `${COUNT.format(rows.length)} groups`}`}
+				</p>
 				<Button
 					variant="ghost"
 					size="icon"
@@ -217,10 +252,19 @@ export const JobErrorsPage = (): ReactElement => {
 					limit={8}
 					rowsRef={rowsRef}
 					empty={
-						<DomainEmpty
-							title="No failures in the last 24 hours"
-							body="Failed jobs appear here, grouped by error class and message."
-						/>
+						<div className="domain-empty">
+							<CircleCheck
+								className="jobs-insights__healthy"
+								size={20}
+								aria-hidden="true"
+							/>
+							<p className="domain-empty__title">
+								No failures in the last 24 hours
+							</p>
+							<p className="domain-empty__body">
+								Failed jobs appear here, grouped by error class and message.
+							</p>
+						</div>
 					}
 				/>
 			)}

@@ -1,7 +1,22 @@
+/* Positioned so visually hidden table headers resolve inside the scrolling content, not against the page. */
 .jobs-insights {
+	position: relative;
 	display: flex;
 	flex-direction: column;
-	gap: 14px;
+	gap: 12px;
+	min-width: 0;
+	container: jobs-insights / inline-size;
+}
+
+/* Metrics stacks three groups (summary, charts, tables); the space between them is twice the space inside one. */
+.jobs-insights--metrics {
+	gap: 32px;
+}
+
+.jobs-insights__intro {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
 	min-width: 0;
 }
 
@@ -9,15 +24,6 @@
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	justify-content: space-between;
-	gap: 8px 16px;
-	min-width: 0;
-}
-
-.jobs-insights__heading {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: baseline;
 	gap: 4px 12px;
 	min-width: 0;
 }
@@ -40,10 +46,16 @@
 	text-wrap: pretty;
 }
 
+.jobs-insights__head > .jobs-insights__window {
+	margin-inline-start: auto;
+}
+
+/* The row's own link inherits this, so both actions read in the link colour; the end margin lines the last label up with the column edge. */
 .jobs-insights__links {
 	display: inline-flex;
 	align-items: center;
-	gap: 12px;
+	margin-inline-end: -0.5rem;
+	color: var(--senly-color-brand-emphasis);
 }
 
 /* Sized in CSS so every row's trend shares one scale of width, whatever its peak. */
@@ -56,6 +68,10 @@
 
 .jobs-insights__trend [data-quiet="true"] {
 	fill: var(--senly-color-border-strong);
+}
+
+.jobs-insights__healthy {
+	color: var(--senly-color-success-subtle-foreground);
 }
 
 /* The text column takes the width the other columns leave and truncates, so the links never scroll out of view. */
@@ -72,31 +88,17 @@
 	contain: inline-size;
 }
 
-.jobs-errors__stack {
-	display: flex;
+.jobs-errors__headline {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
 	align-items: baseline;
-	gap: 8px;
+	gap: 4px 8px;
 	min-width: 0;
-}
-
-.jobs-errors__class {
-	flex-shrink: 0;
-	font-family: var(--senly-font-mono);
-	font-size: var(--senly-text-sm);
-	font-weight: 500;
-}
-
-.jobs-errors__list {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
 /* Two lines tell apart groups whose messages differ only at the end. */
 .jobs-errors__message {
 	display: -webkit-box;
-	flex: 1 1 0;
 	overflow: hidden;
 	-webkit-box-orient: vertical;
 	-webkit-line-clamp: 2;
@@ -104,44 +106,66 @@
 	white-space: normal;
 	overflow-wrap: anywhere;
 	contain: inline-size;
-	color: var(--senly-color-muted-foreground);
+}
+
+.jobs-errors__chips {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	vertical-align: middle;
+}
+
+.jobs-errors__code {
+	max-width: 14rem;
+	overflow: hidden;
+	font-family: var(--senly-font-mono);
+	font-size: inherit;
+	font-weight: 400;
+	text-overflow: ellipsis;
 }
 
 @container (width < 40rem) {
-	.jobs-errors__stack {
-		flex-direction: column;
-		align-items: stretch;
-		gap: 0;
+	.jobs-errors__headline {
+		grid-template-columns: minmax(0, 1fr);
+		justify-items: start;
 	}
 
+	/* The clamp's inline-size containment gives it no width of its own, so it stretches to the column. */
 	.jobs-errors__message {
-		flex: none;
+		justify-self: stretch;
 	}
 
-	/* Each link's hit area reaches 3px past its text; the gap keeps the stacked areas apart. */
 	.jobs-insights__links {
 		flex-direction: column;
 		align-items: flex-end;
-		gap: 6px;
 	}
 }
 
-.jobs-errors__list {
-	max-width: 200px;
-}
-
+/* The Overview's segmented strip: cells sit on the hairline fill, so the 1px gaps draw the dividers. */
 .jobs-insights__stats {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
-	gap: 16px;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 1px;
 	margin: 0;
+	overflow: hidden;
+	border: 1px solid var(--senly-color-border);
+	border-radius: var(--senly-radius-large);
+	background: var(--senly-color-border);
+}
+
+@container jobs-insights (width >= 44rem) {
+	.jobs-insights__stats {
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+	}
 }
 
 .jobs-insights__stat {
 	display: flex;
 	flex-direction: column;
-	gap: 2px;
+	gap: 4px;
 	min-width: 0;
+	padding: 14px 16px;
+	background: var(--senly-color-card);
 }
 
 .jobs-insights__stat-label {
@@ -154,38 +178,68 @@
 .jobs-insights__stat-value {
 	display: flex;
 	align-items: center;
-	min-height: var(--senly-leading-lg);
+	min-height: var(--senly-leading-xl);
 	margin: 0;
-	overflow: hidden;
-	font-size: var(--senly-text-lg);
-	line-height: var(--senly-leading-lg);
-	font-weight: 500;
+	font-size: var(--senly-text-xl);
+	line-height: var(--senly-leading-xl);
+	font-weight: 600;
+	letter-spacing: var(--senly-tracking-lg);
 	font-variant-numeric: tabular-nums;
-	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
-.jobs-insights__stat-skeleton {
-	width: 72px;
-	height: 16px;
+.jobs-insights__stat-value[data-tone="negative"] {
+	color: var(--senly-color-destructive-subtle-foreground);
 }
 
-/* Two charts side by side once each can hold a day of hourly bars; one column below that. */
+.jobs-insights__stat-context {
+	margin: 0;
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	color: var(--senly-color-muted-foreground);
+	font-variant-numeric: tabular-nums;
+	text-wrap: pretty;
+}
+
+.jobs-insights__stat-skeleton {
+	width: 3rem;
+	height: 1.5rem;
+}
+
+.jobs-insights__stat-context-skeleton {
+	width: 5rem;
+	height: 0.75rem;
+}
+
+/* Throughput spans the row; run and wait pair up from a 1024px window, where each card still holds 24 bars of 10px. */
 .jobs-insights__charts {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
-	gap: 14px;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 16px;
 	min-width: 0;
+}
+
+@container jobs-insights (width >= 41rem) {
+	.jobs-insights__charts {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
 }
 
 .jobs-insights__card {
 	min-width: 0;
 }
 
+.jobs-insights__card[data-wide="true"] {
+	grid-column: 1 / -1;
+}
+
 .jobs-insights__card-head {
 	display: flex;
-	flex-direction: column;
-	gap: 2px;
+	flex-wrap: wrap;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 4px 16px;
+	min-width: 0;
 }
 
 .jobs-insights__plot {
@@ -194,13 +248,35 @@
 	margin: 0;
 }
 
-.jobs-insights__chart .recharts-surface:focus,
-.jobs-insights__chart .recharts-wrapper:focus {
+.jobs-insights__plot .recharts-surface:focus,
+.jobs-insights__plot .recharts-wrapper:focus {
 	outline: none;
 }
 
-.jobs-insights__chart .recharts-surface:focus-visible,
-.jobs-insights__chart .recharts-wrapper:focus-visible {
+.jobs-insights__plot .recharts-surface:focus-visible,
+.jobs-insights__plot .recharts-wrapper:focus-visible {
 	outline: 2px solid var(--senly-color-ring);
 	outline-offset: 2px;
+}
+
+/* Queues spans the row; the two job tables pair up only where each keeps all its columns. */
+.jobs-insights__tables {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 44rem), 1fr));
+	gap: 16px;
+	min-width: 0;
+}
+
+.jobs-insights__tables > :first-child {
+	grid-column: 1 / -1;
+}
+
+.jobs-insights__table-skeleton {
+	width: 100%;
+	height: 14rem;
+}
+
+.jobs-insights__figure[data-muted="true"],
+.jobs-insights__of {
+	color: var(--senly-color-muted-foreground);
 }
