@@ -571,7 +571,7 @@ The harness accepts these environment variables:
 - Validation rejects non-portable shapes instead of emitting SQL with different behavior on each database.
 - The IR is immutable so generators and validators observe the same schema state.
 - MySQL emulation rules are shared by validation and generation to prevent drift.
-- The manifest omits `sideEffects` because Bun 1.3.14 emits an invalid engine barrel when automatic barrel optimization is enabled. Re-add it only after both entry-point smoke tests pass with an upgraded Bun.
+- The manifest declares `sideEffects: false` because no module runs code on import. The build needs Bun 1.4.3 or later; Bun 1.3.14 emits an invalid engine barrel with this flag.
 - Bun code splitting keeps both entry points on one builder module. Separate bundles duplicate the private column-builder symbol and break plugin callbacks that use root builders.
 - The `dev-source` condition gives TypeScript direct source navigation. Runtime resolution still uses `dist`, and the source allowlist excludes the harness.
 - The conformance harness keeps regression inputs as committed data.
