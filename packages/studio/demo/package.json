@@ -20,10 +20,11 @@
     "@senly/studio": "workspace:*",
     "@tailwindcss/vite": "^4.3.3",
     "@types/node": "^26.4.0",
+    "@types/pg": "^8.20.0",
     "@vitejs/plugin-react": "^4.4.1",
     "buffer": "^6.0.3",
     "events": "^3.3.0",
-    "pg-types": "^2.2.0",
+    "pg": "^8.21.0",
     "tailwindcss": "^4.3.3",
     "typescript": "7.0.2",
     "vite": "^6.3.5"
