@@ -1,4 +1,5 @@
 // Adapted from Workbench (github.com/pontusab/workbench), MIT © 2026 Pontus Abrahamsson.
+import { Alert, AlertDescription, AlertTitle } from "@senly/ui/alert";
 import {
 	AlertDialog,
 	AlertDialogClose,
@@ -8,15 +9,25 @@ import {
 	AlertDialogHeader,
 	AlertDialogTitle,
 } from "@senly/ui/alert-dialog";
+import { Badge } from "@senly/ui/badge";
 import { Button, buttonVariants } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
+import { Progress } from "@senly/ui/progress";
 import { Skeleton } from "@senly/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senly/ui/tabs";
 import { toast } from "@senly/ui/toast";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { CopyPlus, Download, LoaderCircle, Play, RotateCw } from "lucide-react";
+import {
+	ChevronRight,
+	CircleAlert,
+	CopyPlus,
+	Download,
+	LoaderCircle,
+	Play,
+	RotateCw,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import * as z from "zod";
@@ -67,6 +78,7 @@ import {
 	EditorSelect,
 	errorHeadline,
 	StackTrace,
+	traceMessageLines,
 	useEditorPreference,
 } from "./stack-trace";
 import type { Attempt, EditorId } from "./stack-trace";
@@ -128,6 +140,7 @@ export const cloneDraft = (
 	return draft;
 };
 
+/** Every tab's card opens on the same 28px title row, so switching tabs never moves the title. */
 const EmptyCard = ({
 	title,
 	children,
@@ -136,7 +149,9 @@ const EmptyCard = ({
 	children: ReactNode;
 }): ReactElement => (
 	<Card className="domain-card">
-		<h2 className="domain-card__title">{title}</h2>
+		<div className="jobs-panel__head">
+			<h2 className="domain-card__title">{title}</h2>
+		</div>
 		<p className="domain-panel__empty">{children}</p>
 	</Card>
 );
@@ -173,16 +188,26 @@ const ErrorPanel = ({
 					/>
 				</div>
 			</div>
-			<div className="jobs-error">
-				{headline.name === null ? null : (
-					<code className="jobs-error__class" translate="no">
-						{headline.name}
-					</code>
+			{/* A stored record, not a live event, so it is a note rather than an announced alert. */}
+			<Alert variant="destructive" role="note">
+				<CircleAlert aria-hidden="true" />
+				{headline.name === null ? (
+					<AlertTitle className="jobs-error__message">
+						{headline.message === "" ? "No message" : headline.message}
+					</AlertTitle>
+				) : (
+					<>
+						<AlertTitle>
+							<code className="jobs-error__class" translate="no">
+								{headline.name}
+							</code>
+						</AlertTitle>
+						<AlertDescription className="jobs-error__message">
+							{headline.message === "" ? "No message" : headline.message}
+						</AlertDescription>
+					</>
 				)}
-				<p className="jobs-error__message">
-					{headline.message === "" ? "No message" : headline.message}
-				</p>
-			</div>
+			</Alert>
 			{latest === null ? null : (
 				<StackTrace stack={latest} editor={editor} showMessage={false} />
 			)}
@@ -226,43 +251,62 @@ const AttemptsPanel = ({
 			<ol className="jobs-attempts">
 				{attempts.map((attempt, index) => {
 					const outcome = ATTEMPT_OUTCOMES[attempt.outcome];
-					const message =
-						attempt.stack === null
-							? null
-							: errorHeadline(attempt.stack, null).message;
+					const headline =
+						attempt.stack === null ? null : errorHeadline(attempt.stack, null);
+					const message = headline?.message ?? "";
+					const errorName = headline?.name ?? null;
 					return (
 						<li key={attempt.number} className="jobs-attempts__item">
 							<details className="jobs-attempt" open={index === 0}>
 								<summary className="jobs-attempt__summary">
+									<ChevronRight
+										className="jobs-attempt__chevron"
+										size={14}
+										aria-hidden="true"
+									/>
 									<span className="jobs-attempt__number">
 										{`Attempt ${String(attempt.number)}`}
 									</span>
 									<StatusBadge tone={outcome.tone}>{outcome.label}</StatusBadge>
-									{message === null || message === "" ? null : (
+									{message === "" ? null : (
 										<span className="jobs-attempt__message" title={message}>
 											{message}
 										</span>
 									)}
 								</summary>
-								{attempt.stack === null ? (
-									<p className="domain-panel__empty">
-										{attempt.outcome === "failed"
-											? "The queue kept no stack trace for this attempt."
-											: attempt.outcome === "running"
-												? "This attempt is still running."
-												: "This attempt finished without an error."}
-									</p>
-								) : (
-									<>
-										<div className="jobs-attempt__tools">
-											<CopyStackButton
-												text={attempt.stack}
-												noun={`attempt ${String(attempt.number)} stack trace`}
+								<div className="jobs-attempt__body">
+									{attempt.stack === null ? (
+										<p className="domain-panel__empty">
+											{attempt.outcome === "failed"
+												? "The queue kept no stack trace for this attempt."
+												: attempt.outcome === "running"
+													? "This attempt is still running."
+													: "This attempt finished without an error."}
+										</p>
+									) : (
+										<>
+											<div className="jobs-attempt__tools">
+												{errorName === null ? null : (
+													<code className="jobs-error__class" translate="no">
+														{errorName}
+													</code>
+												)}
+												<CopyStackButton
+													text={attempt.stack}
+													noun={`attempt ${String(attempt.number)} stack trace`}
+												/>
+											</div>
+											<StackTrace
+												stack={attempt.stack}
+												editor={editor}
+												showMessage={
+													errorName === null ||
+													traceMessageLines(attempt.stack) > 1
+												}
 											/>
-										</div>
-										<StackTrace stack={attempt.stack} editor={editor} />
-									</>
-								)}
+										</>
+									)}
+								</div>
 							</details>
 						</li>
 					);
@@ -292,9 +336,11 @@ const LogsPanel = ({
 		<Card className="domain-card" aria-busy={logs.isPending}>
 			<div className="jobs-panel__head">
 				<h2 className="domain-card__title">Logs</h2>
-				<span className="jobs-panel__note">
-					{count === 1 ? "1 line" : `${COUNT.format(count)} lines`}
-				</span>
+				{count === 0 ? null : (
+					<span className="jobs-panel__note">
+						{count === 1 ? "1 line" : `${COUNT.format(count)} lines`}
+					</span>
+				)}
 				<div className="jobs-panel__tools">
 					{active ? (
 						<LiveControl
@@ -568,7 +614,11 @@ export const JobDetailPage = (): ReactElement => {
 		);
 	}
 	if (job === undefined) {
-		return <DetailSkeleton back={back} cards={SKELETON} />;
+		return (
+			<div className="jobs-detail-loading">
+				<DetailSkeleton back={back} cards={SKELETON} />
+			</div>
+		);
 	}
 
 	const runAction = (actionId: string): void => {
@@ -599,7 +649,13 @@ export const JobDetailPage = (): ReactElement => {
 				status={<JobStateBadge state={job.state} />}
 				meta={[
 					<DetailStamp key="queue" title={`Queue ${job.queue}`}>
-						{queueLink}
+						<Link
+							to="/jobs/runs"
+							search={{ queue: job.queue }}
+							className="domain-field__link"
+						>
+							{`${queueLabel(job.queue)} queue`}
+						</Link>
 					</DetailStamp>,
 					<CreatedStamp key="created" iso={job.createdAt} />,
 				]}
@@ -683,92 +739,115 @@ export const JobDetailPage = (): ReactElement => {
 				}
 			/>
 
-			<Card className="domain-card">
+			<Card className="domain-card jobs-details">
 				<h2 className="domain-card__title">Details</h2>
-				<FieldGrid>
-					<Field label="Queue" value={queueLink} title={job.queue} />
-					<Field label="Type" value={job.type} mono hideWhenNull />
-					<Field label="Started" value={timeValue(job.processedAt)} />
-					<Field label="Finished" value={timeValue(job.finishedAt)} />
-					<Field
-						label="Attempts"
-						value={`${COUNT.format(job.attemptsMade)} / ${COUNT.format(job.maxAttempts ?? 1)}`}
-					/>
-					<Field
-						label="Duration"
-						value={
-							job.durationMs === null ? null : formatDurationMs(job.durationMs)
-						}
-					/>
-					<Field
-						label="Wait"
-						value={job.waitMs === null ? null : formatDurationMs(job.waitMs)}
-					/>
-					<Field
-						label="Delay"
-						value={
-							delayed && job.delayMs !== null
-								? formatDurationMs(job.delayMs)
-								: null
-						}
-						hideWhenNull
-					/>
-					<Field
-						label="Runs at"
-						value={delayed ? timeValue(job.runAt) : null}
-						hideWhenNull
-					/>
-					<Field
-						label="Progress"
-						value={
-							job.state === "active" && typeof job.progress === "number"
-								? `${String(Math.round(job.progress))}%`
-								: null
-						}
-						hideWhenNull
-					/>
-					<Field
-						label="Priority"
-						value={
-							job.priority === null || job.priority === 0
-								? null
-								: COUNT.format(job.priority)
-						}
-						hideWhenNull
-					/>
-					<Field
-						label="Scheduler"
-						mono
-						truncate
-						title={job.repeatJobKey ?? undefined}
-						value={
-							job.repeatJobKey === null ? null : (
-								<Link to="/jobs/schedulers" className="domain-field__link">
-									{job.repeatJobKey}
-								</Link>
-							)
-						}
-						hideWhenNull
-					/>
-					<Field
-						label="Parent job"
-						mono
-						truncate
-						title={job.parent?.id}
-						value={
-							job.parent === null ? null : (
-								<Link
-									to="/jobs/runs/$queue/$id"
-									params={{ queue: job.parent.queue, id: job.parent.id }}
-									className="domain-field__link"
-								>
-									{job.parent.id}
-								</Link>
-							)
-						}
-						hideWhenNull
-					/>
-				</FieldGrid>
+				<div className="jobs-details__groups">
+					<FieldGrid>
+						<Field label="Queue" value={queueLink} title={job.queue} />
+						<Field label="Type" value={job.type} mono hideWhenNull />
+						<Field
+							label="Attempts"
+							value={`${COUNT.format(job.attemptsMade)} of ${COUNT.format(job.maxAttempts ?? 1)}`}
+						/>
+						<Field
+							label="Progress"
+							value={
+								job.state === "active" && typeof job.progress === "number" ? (
+									<span className="jobs-details__progress">
+										<Progress
+											value={Math.min(Math.max(job.progress, 0), 100)}
+											aria-label="Job progress"
+										/>
+										{`${String(Math.round(job.progress))}%`}
+									</span>
+								) : null
+							}
+							hideWhenNull
+						/>
+						<Field
+							label="Priority"
+							value={
+								job.priority === null || job.priority === 0
+									? null
+									: COUNT.format(job.priority)
+							}
+							hideWhenNull
+						/>
+						<Field
+							label="Scheduler"
+							mono
+							truncate
+							title={job.repeatJobKey ?? undefined}
+							value={
+								job.repeatJobKey === null ? null : (
+									<Link to="/jobs/schedulers" className="domain-field__link">
+										{job.repeatJobKey}
+									</Link>
+								)
+							}
+							hideWhenNull
+						/>
+						<Field
+							label="Parent job"
+							mono
+							truncate
+							title={job.parent?.id}
+							value={
+								job.parent === null ? null : (
+									<Link
+										to="/jobs/runs/$queue/$id"
+										params={{ queue: job.parent.queue, id: job.parent.id }}
+										className="domain-field__link"
+									>
+										{job.parent.id}
+									</Link>
+								)
+							}
+							hideWhenNull
+						/>
+					</FieldGrid>
+					<FieldGrid>
+						<Field label="Created" value={timeValue(job.createdAt)} />
+						<Field
+							label="Runs at"
+							value={delayed ? timeValue(job.runAt) : null}
+							hideWhenNull
+						/>
+						<Field
+							label="Started"
+							value={timeValue(job.processedAt)}
+							hideWhenNull
+						/>
+						<Field
+							label="Finished"
+							value={timeValue(job.finishedAt)}
+							hideWhenNull
+						/>
+						<Field
+							label="Delay"
+							value={
+								delayed && job.delayMs !== null
+									? formatDurationMs(job.delayMs)
+									: null
+							}
+							hideWhenNull
+						/>
+						<Field
+							label="Queue wait"
+							value={job.waitMs === null ? null : formatDurationMs(job.waitMs)}
+							hideWhenNull
+						/>
+						<Field
+							label="Duration"
+							value={
+								job.durationMs === null
+									? null
+									: formatDurationMs(job.durationMs)
+							}
+							hideWhenNull
+						/>
+					</FieldGrid>
+				</div>
 			</Card>
 
 			<RelatedRecords data={job.data} />
@@ -798,7 +877,9 @@ export const JobDetailPage = (): ReactElement => {
 							<TabsTrigger key={entry} value={entry}>
 								{TAB_LABELS[entry]}
 								{count === null || count === 0 ? null : (
-									<span className="jobs-tab-count">{COUNT.format(count)}</span>
+									<Badge variant="outline" className="jobs-tab-count">
+										{COUNT.format(count)}
+									</Badge>
 								)}
 							</TabsTrigger>
 						);

@@ -164,38 +164,46 @@ export const JobTimeline = ({ job }: { job: JobDetail }): ReactElement => {
 					No run is recorded for this job yet.
 				</p>
 			) : (
-				<ol className="jobs-timeline" aria-label="Job timeline">
-					{timeline.spans.map((span) => {
-						const offset = (span.startMs - timeline.startMs) / total;
-						const width = (span.endMs - span.startMs) / total;
-						const duration = formatDurationMs(span.endMs - span.startMs);
-						return (
-							<li key={span.id} className="jobs-timeline__row">
-								<span className="jobs-timeline__label">{span.label}</span>
-								<span className="jobs-timeline__track" aria-hidden="true">
-									<span
-										className="jobs-timeline__bar"
-										data-tone={span.tone}
-										data-open={span.open}
-										style={{
-											insetInlineStart: `${(offset * 100).toFixed(3)}%`,
-											inlineSize: `${(width * 100).toFixed(3)}%`,
-										}}
-									/>
-								</span>
-								<span className="jobs-timeline__duration">
-									{span.outcome ??
-										(span.open ? `${duration} so far` : duration)}
-								</span>
-							</li>
-						);
-					})}
-				</ol>
+				<div className="jobs-timeline">
+					<div className="jobs-timeline__grid">
+						<ol className="jobs-timeline__rows" aria-label="Job timeline">
+							{timeline.spans.map((span) => {
+								const offset = (span.startMs - timeline.startMs) / total;
+								const width = (span.endMs - span.startMs) / total;
+								const duration = formatDurationMs(span.endMs - span.startMs);
+								return (
+									<li key={span.id} className="jobs-timeline__row">
+										<span className="jobs-timeline__label">{span.label}</span>
+										<span className="jobs-timeline__track" aria-hidden="true">
+											<span
+												className="jobs-timeline__bar"
+												data-tone={span.tone}
+												data-open={span.open}
+												style={{
+													insetInlineStart: `${(offset * 100).toFixed(3)}%`,
+													inlineSize: `${(width * 100).toFixed(3)}%`,
+												}}
+											/>
+										</span>
+										<span className="jobs-timeline__duration">
+											{span.outcome ??
+												(span.open ? `${duration} so far` : duration)}
+										</span>
+									</li>
+								);
+							})}
+						</ol>
+						<div className="jobs-timeline__axis">
+							<span className="jobs-timeline__start">
+								<TimeCell iso={job.createdAt} prefix="Created" />
+							</span>
+							<span className="jobs-timeline__total">
+								{`Total ${formatDurationMs(total)}`}
+							</span>
+						</div>
+					</div>
+				</div>
 			)}
-			<div className="jobs-timeline__axis">
-				<TimeCell iso={job.createdAt} prefix="Created" />
-				<span>{`Total ${formatDurationMs(total)}`}</span>
-			</div>
 			{timeline.attempt > 1 &&
 			timeline.spans.some((span) => span.id === "queued") ? (
 				<p className="domain-panel__empty">
