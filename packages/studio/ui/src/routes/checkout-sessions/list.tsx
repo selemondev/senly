@@ -18,6 +18,7 @@ import type {
 } from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
 import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
+import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
 	DomainEmpty,
@@ -71,7 +72,9 @@ export const expiresText = (
 ): string | null => {
 	if (session.status === "COMPLETE") return null;
 	const relative = formatRelativeTime(session.expiresAt, now);
-	if (session.status !== "EXPIRED" && !session.pastExpiry) return relative;
+	if (session.status !== "EXPIRED" && !session.pastExpiry) {
+		return relative.charAt(0).toUpperCase() + relative.slice(1);
+	}
 	return new Date(session.expiresAt).getTime() > now.getTime()
 		? "Expired"
 		: `Expired ${relative}`;
@@ -80,21 +83,20 @@ export const expiresText = (
 const sessionColumns = (
 	now: Date,
 ): ReadonlyArray<DomainColumn<CheckoutSessionSummary>> => [
+	idColumn((session) => session.id),
 	{
-		id: "id",
-		header: "Session",
-		kind: "id",
+		id: "amount",
+		header: "Amount",
+		kind: "money",
 		priority: 1,
-		title: (session) => session.id,
 		cell: (session) => (
 			<Link
 				to="/checkout-sessions/$id"
 				params={{ id: session.id }}
 				state={{ from: "list" }}
 				className="domain-rows__link"
-				translate="no"
 			>
-				{shortId(session.id)}
+				{formatSessionAmount(session)}
 			</Link>
 		),
 	},
@@ -106,9 +108,6 @@ const sessionColumns = (
 		cell: (session) => (
 			<StatusCell>
 				<CheckoutSessionStatusBadge status={session.status} />
-				{session.pastExpiry ? (
-					<StatusBadge tone="warning">Past expiry</StatusBadge>
-				) : null}
 			</StatusCell>
 		),
 	},
@@ -137,6 +136,7 @@ const sessionColumns = (
 		header: "Payment intent",
 		kind: "id",
 		priority: 3,
+		title: (session) => session.paymentIntentId ?? undefined,
 		cell: (session) =>
 			session.paymentIntentId === null ? (
 				<span className="domain-cell__empty">—</span>
@@ -152,20 +152,6 @@ const sessionColumns = (
 			),
 	},
 	{
-		id: "amount",
-		header: "Amount",
-		kind: "money",
-		priority: 1,
-		cell: (session) => formatSessionAmount(session),
-	},
-	{
-		id: "created",
-		header: "Created",
-		kind: "datetime",
-		priority: 3,
-		cell: (session) => <TimeCell iso={session.createdAt} />,
-	},
-	{
 		id: "expires",
 		header: "Expires",
 		kind: "date",
@@ -173,12 +159,20 @@ const sessionColumns = (
 		title: (session) => listTimeTitle(session.expiresAt),
 		cell: (session) => {
 			const text = expiresText(session, now);
-			return text === null ? (
-				<span className="domain-cell--muted">—</span>
+			if (text === null) return <span className="domain-cell__empty">—</span>;
+			return session.pastExpiry ? (
+				<StatusBadge tone="warning">{text}</StatusBadge>
 			) : (
 				text
 			);
 		},
+	},
+	{
+		id: "created",
+		header: "Created",
+		kind: "datetime",
+		priority: 3,
+		cell: (session) => <TimeCell iso={session.createdAt} />,
 	},
 ];
 
@@ -343,7 +337,7 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 							filtered === null ? (
 								<DomainEmpty
 									title="No checkout sessions yet"
-									body="Checkout sessions appear here as soon as your app, the API or Studio creates them."
+									body="Checkout sessions appear here as soon as the app, the API or Studio creates them."
 								/>
 							) : (
 								<DomainEmpty
