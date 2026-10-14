@@ -17,6 +17,10 @@ import {
 	invoiceLineIdSchema,
 	invoiceLineUpdateInputSchema,
 	invoiceUpdateInputSchema,
+	paymentMethodAttachInputSchema,
+	paymentMethodCreateInputSchema,
+	paymentMethodIdSchema,
+	paymentMethodUpdateInputSchema,
 	priceCreateInputSchema,
 	priceUpdateInputSchema,
 	productCreateInputSchema,
@@ -47,6 +51,8 @@ import type {
 	MeterSummary,
 	MeterUsage,
 	MeterUsageQuery,
+	PaymentMethodDeleted,
+	PaymentMethodDetail,
 	PriceArchived,
 	PriceCreateResult,
 	PriceSummary,
@@ -70,6 +76,7 @@ import {
 	toDomainError,
 	toInvoiceDomainError,
 	toMeterDomainError,
+	toPaymentMethodDomainError,
 	toSubscriptionDomainError,
 	toTestClockDomainError,
 } from "./errors";
@@ -164,6 +171,13 @@ export type DomainWriteCallables = {
 	};
 	meterEvents: {
 		create: DomainWriteCallable;
+	};
+	paymentMethods: {
+		create: DomainWriteCallable;
+		update: DomainWriteCallable;
+		attach: DomainWriteCallable;
+		detach: DomainWriteCallable;
+		delete: DomainWriteCallable;
 	};
 	/** Optional: an app on a @senly/core without test clocks has none, and Studio treats them as off. */
 	testClocks?: {
@@ -708,6 +722,231 @@ export const deleteDiscount = async (
 			"unknown_discount",
 		);
 	}
+};
+
+/** The callables answer the bare method, so the page's detail is read after the write. */
+export type PaymentMethodDetailOf = (
+	paymentMethodId: string,
+) => Promise<PaymentMethodDetail>;
+
+export const ATTACH_BEFORE_DEFAULT =
+	"Attach this payment method to a customer before making it the default.";
+
+const sdkPaymentMethodSchema = z.object({
+	id: z.string(),
+	customer_id: z.string().nullable(),
+	phone_number: z.string(),
+	provider: z.string(),
+	is_default: z.boolean(),
+	last_used_at: z.number().nullable(),
+	deleted: z.boolean(),
+	deleted_at: z.number().nullable(),
+	metadata: z.unknown(),
+	created_at: z.number(),
+	updated_at: z.number().nullable(),
+});
+
+/** Mirrors the read's derived state, so the stand-in shows the same badge the page would. */
+const detailFromAnswer = (answer: unknown): PaymentMethodDetail | null => {
+	const parsed = sdkPaymentMethodSchema.safeParse(answer);
+	if (!parsed.success) return null;
+	const method = parsed.data;
+	return {
+		paymentMethod: {
+			id: method.id,
+			state: method.deleted
+				? "deleted"
+				: method.customer_id === null
+					? "detached"
+					: method.is_default
+						? "default"
+						: "attached",
+			provider: method.provider,
+			phoneNumber: method.phone_number,
+			customerId: method.customer_id,
+			customerName: null,
+			lastUsedAt: isoFromUnixOrNull(method.last_used_at),
+			createdAt: isoFromUnix(method.created_at),
+			metadata: method.metadata ?? null,
+			deletedAt: isoFromUnixOrNull(method.deleted_at),
+			updatedAt: isoFromUnixOrNull(method.updated_at),
+		},
+		subscriptions: [],
+		invoices: [],
+		events: [],
+	};
+};
+
+/** A failed read can't undo the write, so the write's own answer stands in. */
+const detailAfterWrite = async (
+	detailOf: PaymentMethodDetailOf,
+	answer: { id: string },
+): Promise<PaymentMethodDetail> => {
+	try {
+		return await detailOf(answer.id);
+	} catch (error) {
+		const fallback = detailFromAnswer(answer);
+		if (fallback === null) throw error;
+		logReadAfterWrite(error);
+		return fallback;
+	}
+};
+
+/** The routes read `:id` unchecked, so a malformed id gets the not-found verdict instead of a uuid error. */
+const requirePaymentMethodId = (paymentMethodId: string): void => {
+	if (!paymentMethodIdSchema.safeParse(paymentMethodId).success) {
+		throw new StudioDomainError(
+			"unknown_payment_method",
+			`"${paymentMethodId}" is not a payment method id.`,
+		);
+	}
+};
+
+/** `notFound` codes a 404 the SDK left without its own code. */
+const paymentMethodCall = async (
+	call: () => Promise<unknown>,
+	notFound: DomainErrorCode,
+): Promise<{ id: string }> => {
+	let answer: unknown;
+	try {
+		answer = await call();
+	} catch (error) {
+		throw recodeNotFound(toPaymentMethodDomainError(error), notFound);
+	}
+	if (!hasId(answer)) {
+		throw new StudioDomainError(
+			"write_failed",
+			"the instance answered a payment method write with something that is not a payment method.",
+		);
+	}
+	return answer;
+};
+
+/** The first method a customer gets becomes its default. */
+export const createPaymentMethod = async (
+	api: DomainWriteCallables,
+	input: unknown,
+	detailOf: PaymentMethodDetailOf,
+): Promise<PaymentMethodDetail> => {
+	const parsed = paymentMethodCreateInputSchema.safeParse(input);
+	if (!parsed.success) throw invalidInput(parsed.error);
+
+	// Nothing addresses the method yet: a 404 is the customer the payload named.
+	const answer = await paymentMethodCall(
+		() => api.paymentMethods.create({ body: parsed.data }),
+		"invalid_input",
+	);
+	return detailAfterWrite(detailOf, answer);
+};
+
+/** Metadata only: the phone number and provider are fixed once added. */
+export const updatePaymentMethod = async (
+	api: DomainWriteCallables,
+	paymentMethodId: string,
+	patch: unknown,
+	detailOf: PaymentMethodDetailOf,
+): Promise<PaymentMethodDetail> => {
+	requirePaymentMethodId(paymentMethodId);
+	const parsed = paymentMethodUpdateInputSchema.safeParse(patch);
+	if (!parsed.success) throw invalidInput(parsed.error);
+
+	const answer = await paymentMethodCall(
+		() =>
+			api.paymentMethods.update({
+				params: { id: paymentMethodId },
+				body: parsed.data,
+			}),
+		"unknown_payment_method",
+	);
+	return detailAfterWrite(detailOf, answer);
+};
+
+/** Only a detached method attaches; the customer's first method becomes its default. */
+export const attachPaymentMethod = async (
+	api: DomainWriteCallables,
+	paymentMethodId: string,
+	input: unknown,
+	detailOf: PaymentMethodDetailOf,
+): Promise<PaymentMethodDetail> => {
+	requirePaymentMethodId(paymentMethodId);
+	const parsed = paymentMethodAttachInputSchema.safeParse(input);
+	if (!parsed.success) throw invalidInput(parsed.error);
+
+	const answer = await paymentMethodCall(
+		() =>
+			api.paymentMethods.attach({
+				params: { id: paymentMethodId },
+				body: parsed.data,
+			}),
+		"unknown_payment_method",
+	);
+	return detailAfterWrite(detailOf, answer);
+};
+
+/** Refused while an active subscription charges the method; detaching the default promotes the newest other method. */
+export const detachPaymentMethod = async (
+	api: DomainWriteCallables,
+	paymentMethodId: string,
+	detailOf: PaymentMethodDetailOf,
+): Promise<PaymentMethodDetail> => {
+	requirePaymentMethodId(paymentMethodId);
+	const answer = await paymentMethodCall(
+		() => api.paymentMethods.detach({ params: { id: paymentMethodId } }),
+		"unknown_payment_method",
+	);
+	return detailAfterWrite(detailOf, answer);
+};
+
+/** The default lives on the customer, so the write goes to the customer the method is attached to. */
+export const makeDefaultPaymentMethod = async (
+	api: DomainWriteCallables,
+	paymentMethodId: string,
+	detailOf: PaymentMethodDetailOf,
+): Promise<PaymentMethodDetail> => {
+	requirePaymentMethodId(paymentMethodId);
+	const before = await detailOf(paymentMethodId);
+	const { paymentMethod } = before;
+	if (paymentMethod.state === "deleted") {
+		throw new StudioDomainError(
+			"unknown_payment_method",
+			"This payment method is deleted.",
+		);
+	}
+	if (paymentMethod.customerId === null) {
+		throw new StudioDomainError("invalid_input", ATTACH_BEFORE_DEFAULT);
+	}
+
+	try {
+		await api.customers.update({
+			params: { id: paymentMethod.customerId },
+			body: { default_payment_method: paymentMethodId },
+		});
+	} catch (error) {
+		const translated = toDomainError(error, "write_failed");
+		// Core throws a bare "Payment method not found" when the method left the customer after the read above.
+		throw /^payment method/i.test(translated.message)
+			? recodeNotFound(translated, "unknown_payment_method")
+			: translated;
+	}
+	try {
+		return await detailOf(paymentMethodId);
+	} catch (error) {
+		logReadAfterWrite(error);
+		return { ...before, paymentMethod: { ...paymentMethod, state: "default" } };
+	}
+};
+
+/** A soft delete, refused until the method is detached. */
+export const deletePaymentMethod = async (
+	api: DomainWriteCallables,
+	paymentMethodId: string,
+): Promise<PaymentMethodDeleted> => {
+	requirePaymentMethodId(paymentMethodId);
+	const answer = await paymentMethodCall(
+		() => api.paymentMethods.delete({ params: { id: paymentMethodId } }),
+		"unknown_payment_method",
+	);
+	return { id: answer.id, deleted: true };
 };
 
 /**

@@ -19,12 +19,18 @@ describe("pageTitle", () => {
 		expect(pageTitle("/receipts/0199a0a0-1b2c-7d3e-8f4a-5b6c7d8e9f00")).toBe(
 			"0199…9f00 · Receipts · Senly Studio",
 		);
+		expect(pageTitle("/payment-methods")).toBe(
+			"Payment methods · Senly Studio",
+		);
+		expect(
+			pageTitle("/payment-methods/pm_40081b2c-9d3e-4f5a-8b6c-7d8e9f0a0045"),
+		).toBe("pm_4008…0045 · Payment methods · Senly Studio");
 	});
 
 	it("takes the longest destination, so a nested one is not read as a record", () => {
 		expect(pageTitle("/database/console")).toBe("SQL · Senly Studio");
 		expect(pageTitle("/database/payment_methods")).toBe(
-			"Payment methods · Senly Studio",
+			"payment_methods · Tables · Senly Studio",
 		);
 		expect(pageTitle("/database/payment_receipts")).toBe(
 			"payment_receipts · Tables · Senly Studio",
@@ -80,6 +86,13 @@ describe("isUnmatched", () => {
 		expect(isUnmatched(router, "/receipts")).toBe(false);
 		expect(
 			isUnmatched(router, "/receipts/0199a0a0-1b2c-7d3e-8f4a-5b6c7d8e9f00"),
+		).toBe(false);
+		expect(isUnmatched(router, "/payment-methods")).toBe(false);
+		expect(
+			isUnmatched(
+				router,
+				"/payment-methods/pm_40081b2c-9d3e-4f5a-8b6c-7d8e9f0a0045",
+			),
 		).toBe(false);
 	});
 

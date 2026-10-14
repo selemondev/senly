@@ -128,6 +128,13 @@ const clockApi = (
 		checkout: { sessions: { create: refuse, expire: refuse } },
 		meters: { create: refuse, update: refuse, usage: refuse },
 		meterEvents: { create: refuse },
+		paymentMethods: {
+			create: refuse,
+			update: refuse,
+			attach: refuse,
+			detach: refuse,
+			delete: refuse,
+		},
 		...(options.testClocks === false
 			? {}
 			: {
@@ -454,6 +461,7 @@ describe("test clock reads through the lane", () => {
 		const { api, calls } = clockApi({ retrieve: async () => CLOCK_ANSWER });
 		// SAFETY: the customer detail reads only these finders.
 		const customerCtx: DomainContext = {
+			adapter: { findMany: async () => [] },
 			internalAdapter: {
 				findCustomerById: async () => ({
 					id: `cus_${CUSTOMER_UUID}`,

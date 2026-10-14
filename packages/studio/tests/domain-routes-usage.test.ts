@@ -310,6 +310,13 @@ describe("studio domain meter and usage event refusals over the routes", () => {
 				usage: reject("meters.usage"),
 			},
 			meterEvents: { create: reject("meterEvents.create") },
+			paymentMethods: {
+				create: unexpected,
+				update: unexpected,
+				attach: unexpected,
+				detach: unexpected,
+				delete: unexpected,
+			},
 		};
 		// SAFETY: only `createUsageEvent` reads the context, and only this customer.
 		const ctx = {

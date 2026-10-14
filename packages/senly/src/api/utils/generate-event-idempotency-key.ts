@@ -48,8 +48,6 @@ const ONE_TIME_EVENTS = new Set<EventsEnum>([
 	EventsEnum.INVOICE_FINALIZED,
 	EventsEnum.CHECKOUT_SESSION_COMPLETED,
 	EventsEnum.CHECKOUT_SESSION_EXPIRED,
-	EventsEnum.PAYMENT_METHOD_ATTACHED,
-	EventsEnum.PAYMENT_METHOD_DETACHED,
 ]);
 
 export const generateEventIdempotencyKey = (

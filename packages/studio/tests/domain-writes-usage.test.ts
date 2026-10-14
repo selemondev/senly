@@ -160,6 +160,13 @@ const meterApi = (
 			usage: record("meters.usage"),
 		},
 		meterEvents: { create: record("meterEvents.create") },
+		paymentMethods: {
+			create: refuse,
+			update: refuse,
+			attach: refuse,
+			detach: refuse,
+			delete: refuse,
+		},
 	};
 	const customerOf: UsageCustomerOf = async (customerId) => {
 		calls.push({ op: "customer", context: { params: { id: customerId } } });

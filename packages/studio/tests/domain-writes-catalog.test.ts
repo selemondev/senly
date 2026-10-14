@@ -195,6 +195,13 @@ const recorder = (answer: DomainWriteCallable) => {
 		checkout: { sessions: { create: refuse, expire: refuse } },
 		meters: { create: refuse, update: refuse, usage: refuse },
 		meterEvents: { create: refuse },
+		paymentMethods: {
+			create: refuse,
+			update: refuse,
+			attach: refuse,
+			detach: refuse,
+			delete: refuse,
+		},
 	};
 	return { api, calls };
 };
@@ -258,6 +265,13 @@ const sequence = (answers: Partial<Record<PriceStep, DomainWriteCallable>>) => {
 		checkout: { sessions: { create: refuse, expire: refuse } },
 		meters: { create: refuse, update: refuse, usage: refuse },
 		meterEvents: { create: refuse },
+		paymentMethods: {
+			create: refuse,
+			update: refuse,
+			attach: refuse,
+			detach: refuse,
+			delete: refuse,
+		},
 	};
 	return { api, calls, ops: () => calls.map((call) => call.op) };
 };
@@ -307,6 +321,13 @@ const discountRecorder = (answer: DomainWriteCallable) => {
 		checkout: { sessions: { create: refuse, expire: refuse } },
 		meters: { create: refuse, update: refuse, usage: refuse },
 		meterEvents: { create: refuse },
+		paymentMethods: {
+			create: refuse,
+			update: refuse,
+			attach: refuse,
+			detach: refuse,
+			delete: refuse,
+		},
 	};
 	return { api, calls };
 };

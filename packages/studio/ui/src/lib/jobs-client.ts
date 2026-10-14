@@ -179,7 +179,7 @@ export const createJobsClient = (
 		if (!parsed.success) {
 			throw new ConnectorError(
 				"protocol",
-				`The connector's ${path} response did not match the jobs lane contract.`,
+				`The connector's ${path} response did not match what Studio expects.`,
 			);
 		}
 		return parsed.data;

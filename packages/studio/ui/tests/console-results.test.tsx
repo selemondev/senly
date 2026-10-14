@@ -132,7 +132,7 @@ describe("QueryResults, when the run failed before the lane answered", () => {
 			),
 		);
 
-		expect(markup).toContain("The lane refused this query");
+		expect(markup).toContain("Studio refused this query");
 		expect(markup).toContain("This query is longer than the console accepts.");
 	});
 
