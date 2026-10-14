@@ -10,8 +10,7 @@
     "dist",
     "ui/dist",
     "reference/dist",
-    "LICENSE",
-    "NOTICE"
+    "LICENSE"
   ],
   "type": "module",
   "exports": {
