@@ -10,6 +10,7 @@ import {
 	Area,
 	AreaChart,
 	Bar,
+	BarChart,
 	CartesianGrid,
 	ComposedChart,
 	Line,
@@ -119,6 +120,87 @@ export const ThroughputChart = ({
 				isAnimationActive={false}
 			/>
 		</AreaChart>
+	</ChartContainer>
+);
+
+const FINISHED = {
+	completed: { label: "Completed", color: "var(--senly-color-brand)" },
+	failed: { label: "Failed", color: "var(--senly-color-destructive)" },
+} as const;
+
+/** Completed and failed jobs per hour as stacked bars; a card-coloured edge parts the two series where they meet. */
+export const FinishedJobsChart = ({
+	hours,
+}: {
+	hours: ReadonlyArray<{ start: string; completed: number; failed: number }>;
+}): ReactElement => (
+	<ChartContainer className="jobs-overview__chart" config={FINISHED}>
+		<BarChart data={[...hours]} margin={MARGIN} barCategoryGap="20%">
+			<CartesianGrid vertical={false} />
+			<XAxis
+				dataKey="start"
+				tickLine={false}
+				axisLine={false}
+				tickMargin={8}
+				minTickGap={24}
+				tickFormatter={hourTick}
+			/>
+			<YAxis
+				tickLine={false}
+				axisLine={false}
+				width={40}
+				allowDecimals={false}
+				tickFormatter={(value: number) => COMPACT.format(value)}
+			/>
+			<ChartTooltip
+				isAnimationActive={false}
+				cursor={{ fill: "var(--senly-color-muted)" }}
+				content={({ active, payload, label }) => (
+					<ChartTooltipContent
+						active={active}
+						label={hourLabel(label)}
+						payload={payload.map((item) => ({
+							name: item.name,
+							value: COUNT.format(Number(item.value)),
+							color: item.color,
+							dataKey: String(item.dataKey),
+						}))}
+					/>
+				)}
+			/>
+			<ChartLegend
+				content={({ payload }) => (
+					<ChartLegendContent
+						payload={payload?.map((item) => ({
+							value: item.value,
+							color: item.color,
+							dataKey: String(item.dataKey),
+						}))}
+					/>
+				)}
+			/>
+			<Bar
+				dataKey="completed"
+				name={FINISHED.completed.label}
+				stackId="finished"
+				fill="var(--color-completed)"
+				stroke="var(--senly-color-card)"
+				strokeWidth={1}
+				maxBarSize={28}
+				isAnimationActive={false}
+			/>
+			<Bar
+				dataKey="failed"
+				name={FINISHED.failed.label}
+				stackId="finished"
+				fill="var(--color-failed)"
+				stroke="var(--senly-color-card)"
+				strokeWidth={1}
+				maxBarSize={28}
+				radius={[2, 2, 0, 0]}
+				isAnimationActive={false}
+			/>
+		</BarChart>
 	</ChartContainer>
 );
 
