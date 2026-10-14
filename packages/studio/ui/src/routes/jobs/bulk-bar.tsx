@@ -62,6 +62,7 @@ const ActionButton = ({
 	pending,
 	busy,
 	disabledReason,
+	destructive = false,
 	onClick,
 }: {
 	label: string;
@@ -72,13 +73,14 @@ const ActionButton = ({
 	/** Another bulk action is running. */
 	busy: boolean;
 	disabledReason: string | null;
+	destructive?: boolean;
 	onClick: () => void;
 }): ReactElement => {
 	// Shows how many the action reaches only when that differs from the selection.
 	const text = count === total ? label : `${label} (${COUNT.format(count)})`;
 	return (
 		<Button
-			variant="outline"
+			variant={destructive ? "destructive" : "outline"}
 			size="sm"
 			disabled={disabledReason !== null || busy}
 			focusableWhenDisabled
@@ -202,6 +204,7 @@ export const JobsBulkBar = ({
 				pending={running === "remove"}
 				busy={busy}
 				disabledReason={readOnly ? READ_ONLY_REASON : null}
+				destructive
 				onClick={() => setConfirming(true)}
 			/>
 			<Button

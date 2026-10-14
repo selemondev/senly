@@ -332,7 +332,6 @@ export const PriceDetailPage = (): ReactElement => {
 										{
 											id: "archive",
 											label: "Archive price…",
-											destructive: true,
 											disabledReason: readOnly,
 											onSelect: () => setArchiving(true),
 										},
