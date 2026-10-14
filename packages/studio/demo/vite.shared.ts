@@ -15,9 +15,14 @@ export const WORKER_BASE = "/studio/app/worker/";
 
 const PGLITE_DIST = dirname(require.resolve("@electric-sql/pglite"));
 
+const PG_TYPE_PARSERS = createRequire(require.resolve("pg")).resolve(
+	"pg-types",
+);
+
 export const workerAliases: Alias[] = [
 	{ find: "@senly/studio/runtime", replacement: local("../src/runtime.ts") },
 	{ find: "@demo/pglite-assets", replacement: PGLITE_DIST },
+	{ find: /^@demo\/pg-types$/, replacement: PG_TYPE_PARSERS },
 	{ find: /^bullmq$/, replacement: local("./src/stubs/bullmq.ts") },
 	{ find: /^ioredis$/, replacement: local("./src/stubs/ioredis.ts") },
 	{ find: /^pg$/, replacement: local("./src/stubs/pg.ts") },

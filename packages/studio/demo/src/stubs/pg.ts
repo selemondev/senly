@@ -1,4 +1,4 @@
-import types from "pg-types";
+import types from "@demo/pg-types";
 
 export class Pool {
 	constructor() {
