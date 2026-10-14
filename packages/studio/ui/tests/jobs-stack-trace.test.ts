@@ -289,7 +289,7 @@ describe("jobTimeline", () => {
 		expect(active.spans.at(-1)).toMatchObject({
 			endMs: now,
 			open: true,
-			tone: "warning",
+			tone: "info",
 		});
 
 		const delayed = jobTimeline(
@@ -352,7 +352,7 @@ describe("jobTimeline", () => {
 				label: "Retry delay",
 				startMs: at("2026-10-13T10:05:00.000Z"),
 				endMs: at("2026-10-13T10:06:00.000Z"),
-				tone: "neutral",
+				tone: "info",
 				outcome: undefined,
 			},
 		]);
