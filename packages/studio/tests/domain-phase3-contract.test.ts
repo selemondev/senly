@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+	customerDetailSchema,
 	decodeDeliveryListQuery,
 	decodeEventListQuery,
 	decodePaymentIntentListQuery,
+	decodePaymentMethodListQuery,
 	decodeReceiptListQuery,
 	decodeTransactionListQuery,
 	decodeWebhookEndpointListQuery,
@@ -13,10 +15,12 @@ import {
 	encodeDeliveryListQuery,
 	encodeEventListQuery,
 	encodePaymentIntentListQuery,
+	encodePaymentMethodListQuery,
 	encodeReceiptListQuery,
 	encodeTransactionListQuery,
 	encodeWebhookEndpointListQuery,
 	paymentIntentIdSchema,
+	paymentMethodIdSchema,
 	receiptIdSchema,
 	transactionIdSchema,
 	webhookDeliveryDetailSchema,
@@ -36,6 +40,7 @@ const ENDPOINT_ID = "we_01234567-89ab-cdef-0123-456789abcdef";
 const DELIVERY_ID = "whd_01234567-89ab-cdef-0123-456789abcdef";
 const CUSTOMER_ID = "cus_01234567-89ab-cdef-0123-456789abcdef";
 const RECEIPT_ID = "01234567-89ab-cdef-0123-456789abcdef";
+const PAYMENT_METHOD_ID = "pm_01234567-89ab-cdef-0123-456789abcdef";
 
 const rejection = async (
 	run: () => Promise<unknown>,
@@ -77,6 +82,17 @@ describe("phase 3 id shapes", () => {
 		);
 		expect(receiptIdSchema.safeParse(`rcpt_${RECEIPT_ID}`).success).toBe(false);
 		expect(receiptIdSchema.safeParse("SLK4ABCD12").success).toBe(false);
+	});
+
+	it("accepts only a pm_-prefixed uuid as a payment method id", () => {
+		expect(paymentMethodIdSchema.safeParse(PAYMENT_METHOD_ID).success).toBe(
+			true,
+		);
+		expect(paymentMethodIdSchema.safeParse(CUSTOMER_ID).success).toBe(false);
+		expect(
+			paymentMethodIdSchema.safeParse(PAYMENT_METHOD_ID.slice("pm_".length))
+				.success,
+		).toBe(false);
 	});
 });
 
@@ -186,6 +202,61 @@ describe("phase 3 list queries", () => {
 		// A blank search is no search, so the encoder drops it.
 		expect(encodeReceiptListQuery({ search: "  " })).toBe("");
 	});
+
+	it("round-trips a payment method query and refuses an unknown state", () => {
+		const parsed = decodePaymentMethodListQuery(
+			new URLSearchParams(
+				encodePaymentMethodListQuery({
+					limit: 10,
+					startingAfter: PAYMENT_METHOD_ID,
+					customer: CUSTOMER_ID,
+					state: "detached",
+					search: "0712",
+				}),
+			),
+		);
+		expect(parsed.success).toBe(true);
+		if (!parsed.success) throw new Error("expected the query to parse");
+		expect(parsed.data).toEqual({
+			limit: 10,
+			startingAfter: PAYMENT_METHOD_ID,
+			customer: CUSTOMER_ID,
+			state: "detached",
+			search: "0712",
+		});
+
+		expect(
+			decodePaymentMethodListQuery(new URLSearchParams("state=active")).success,
+		).toBe(false);
+		expect(
+			decodePaymentMethodListQuery(
+				new URLSearchParams(
+					`starting_after=${PAYMENT_METHOD_ID}&ending_before=${PAYMENT_METHOD_ID}`,
+				),
+			).success,
+		).toBe(false);
+		expect(encodePaymentMethodListQuery({ search: "  " })).toBe("");
+	});
+
+	it("defaults a customer detail's payment methods for older connectors", () => {
+		const parsed = customerDetailSchema.parse({
+			customer: {
+				id: CUSTOMER_ID,
+				email: null,
+				phoneNumber: null,
+				firstName: null,
+				lastName: null,
+				externalId: null,
+				createdAt: "2026-01-01T00:00:00.000Z",
+				metadata: null,
+			},
+			subscriptions: [],
+			paymentIntents: [],
+			invoices: [],
+			transactions: [],
+		});
+		expect(parsed.paymentMethods).toEqual([]);
+	});
 });
 
 describe("phase 3 delivery detail shape", () => {
@@ -290,6 +361,7 @@ describe("phase 3 error codes and ops", () => {
 			"unknown_webhook_endpoint",
 			"unknown_webhook_delivery",
 			"unknown_receipt",
+			"unknown_payment_method",
 		] as const) {
 			expect(DOMAIN_ERROR_STATUS[code]).toBe(404);
 		}
@@ -304,6 +376,20 @@ describe("phase 3 error codes and ops", () => {
 		);
 		expect(domainOpSchema.parse("receipts.list")).toBe("receipts.list");
 		expect(domainOpSchema.parse("receipts.get")).toBe("receipts.get");
+		for (const action of [
+			"list",
+			"get",
+			"create",
+			"update",
+			"attach",
+			"detach",
+			"make_default",
+			"delete",
+		]) {
+			expect(domainOpSchema.parse(`payment_methods.${action}`)).toBe(
+				`payment_methods.${action}`,
+			);
+		}
 		// The money half is read-only; the retry is its only write.
 		expect(domainOpSchema.safeParse("payment_intents.delete").success).toBe(
 			false,
@@ -382,6 +468,13 @@ describe("retryWebhookDelivery (the phase 3 write)", () => {
 				checkout: { sessions: { create: refuse, expire: refuse } },
 				meters: { create: refuse, update: refuse, usage: refuse },
 				meterEvents: { create: refuse },
+				paymentMethods: {
+					create: refuse,
+					update: refuse,
+					attach: refuse,
+					detach: refuse,
+					delete: refuse,
+				},
 			},
 			contexts,
 		};

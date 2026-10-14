@@ -45,6 +45,8 @@ const WHD_ID = publicId("whd_", "6000");
 const WE_ID = publicId("we_", "5000");
 /** Receipts have no public prefix. */
 const RECEIPT_ID = publicId("", "7000");
+const PM_ID = publicId("pm_", "8000");
+const CUS_ID = publicId("cus_", "9000");
 
 type Recorded = { method: string; args: unknown[] };
 const recordingLane = (): { lane: DomainLane; calls: Recorded[] } => {
@@ -68,6 +70,14 @@ const recordingLane = (): { lane: DomainLane; calls: Recorded[] } => {
 		getTransaction: record("getTransaction"),
 		listReceipts: record("listReceipts"),
 		getReceipt: record("getReceipt"),
+		listPaymentMethods: record("listPaymentMethods"),
+		getPaymentMethod: record("getPaymentMethod"),
+		createPaymentMethod: record("createPaymentMethod"),
+		updatePaymentMethod: record("updatePaymentMethod"),
+		attachPaymentMethod: record("attachPaymentMethod"),
+		detachPaymentMethod: record("detachPaymentMethod"),
+		makeDefaultPaymentMethod: record("makeDefaultPaymentMethod"),
+		deletePaymentMethod: record("deletePaymentMethod"),
 		listEvents: record("listEvents"),
 		getEvent: record("getEvent"),
 		listWebhookEndpoints: record("listWebhookEndpoints"),
@@ -206,6 +216,224 @@ describe("studio domain phase 3 route table", () => {
 
 		expect(result.status).toBe(200);
 		expect(calls).toEqual([{ method: "getReceipt", args: [RECEIPT_ID] }]);
+	});
+});
+
+describe("studio domain payment method routes", () => {
+	const { lane } = recordingLane();
+	const routes = domainRoutes(lane);
+
+	it("resolves each payment method path and verb to its op", () => {
+		const cases: Array<[string, string, string]> = [
+			["/payment-methods", "GET", "payment_methods.list"],
+			[`/payment-methods/${PM_ID}`, "GET", "payment_methods.get"],
+			["/payment-methods", "POST", "payment_methods.create"],
+			[`/payment-methods/${PM_ID}`, "PUT", "payment_methods.update"],
+			[`/payment-methods/${PM_ID}/attach`, "POST", "payment_methods.attach"],
+			[`/payment-methods/${PM_ID}/detach`, "POST", "payment_methods.detach"],
+			[
+				`/payment-methods/${PM_ID}/default`,
+				"POST",
+				"payment_methods.make_default",
+			],
+			[`/payment-methods/${PM_ID}`, "DELETE", "payment_methods.delete"],
+		];
+		for (const [path, method, op] of cases) {
+			const match = matchDomainRoute(routes, domainUrl(path), method);
+			if (!match.ok) throw new Error(`expected ${path} ${method} to match`);
+			expect(match.route.op).toBe(op);
+		}
+
+		expect(
+			matchDomainRoute(
+				routes,
+				domainUrl(`/payment-methods/${PM_ID}/detach`),
+				"GET",
+			),
+		).toEqual({ ok: false, reason: "method_not_allowed", allow: ["POST"] });
+	});
+
+	it("refuses a malformed payment method query with invalid_query, before the lane", async () => {
+		const { lane: fake, calls } = recordingLane();
+		const route = routeByOp(domainRoutes(fake), "payment_methods.list");
+
+		for (const query of [
+			"?state=active",
+			"?customer=pm_123",
+			`?starting_after=${CUS_ID}`,
+		]) {
+			const result = await route.handle(domainUrl(`/payment-methods${query}`));
+			expect(result.status, query).toBe(400);
+			expect(result.body).toMatchObject({ code: "invalid_query" });
+		}
+		expect(calls).toEqual([]);
+	});
+
+	it("passes the customer, state and phone search through to the lane", async () => {
+		const { lane: fake, calls } = recordingLane();
+		const route = routeByOp(domainRoutes(fake), "payment_methods.list");
+
+		const result = await route.handle(
+			domainUrl(
+				`/payment-methods?customer=${CUS_ID}&state=detached&search=0712`,
+			),
+		);
+
+		expect(result.status).toBe(200);
+		expect(calls).toEqual([
+			{
+				method: "listPaymentMethods",
+				args: [
+					{ limit: 50, customer: CUS_ID, state: "detached", search: "0712" },
+				],
+			},
+		]);
+	});
+
+	it("hands each write its id and body, and answers a create with 201", async () => {
+		const { lane: fake, calls } = recordingLane();
+		const table = domainRoutes(fake);
+		const create = { customer_id: CUS_ID, phone_number: "+254712345678" };
+		const patch = { metadata: { label: "Work" } };
+		const attach = { customer_id: CUS_ID };
+
+		const created = await routeByOp(table, "payment_methods.create").handle(
+			domainUrl("/payment-methods"),
+			create,
+		);
+		expect(created.status).toBe(201);
+		await routeByOp(table, "payment_methods.get").handle(
+			domainUrl(`/payment-methods/${PM_ID}`),
+		);
+		await routeByOp(table, "payment_methods.update").handle(
+			domainUrl(`/payment-methods/${PM_ID}`),
+			patch,
+		);
+		await routeByOp(table, "payment_methods.attach").handle(
+			domainUrl(`/payment-methods/${PM_ID}/attach`),
+			attach,
+		);
+		await routeByOp(table, "payment_methods.detach").handle(
+			domainUrl(`/payment-methods/${PM_ID}/detach`),
+		);
+		await routeByOp(table, "payment_methods.make_default").handle(
+			domainUrl(`/payment-methods/${PM_ID}/default`),
+		);
+		await routeByOp(table, "payment_methods.delete").handle(
+			domainUrl(`/payment-methods/${PM_ID}`),
+		);
+
+		expect(calls).toEqual([
+			{ method: "createPaymentMethod", args: [create] },
+			{ method: "getPaymentMethod", args: [PM_ID] },
+			{ method: "updatePaymentMethod", args: [PM_ID, patch] },
+			{ method: "attachPaymentMethod", args: [PM_ID, attach] },
+			{ method: "detachPaymentMethod", args: [PM_ID] },
+			{ method: "makeDefaultPaymentMethod", args: [PM_ID] },
+			{ method: "deletePaymentMethod", args: [PM_ID] },
+		]);
+	});
+});
+
+describe("studio domain payment method writes on a read-only connector", () => {
+	const sandboxes: string[] = [];
+
+	afterAll(async () => {
+		await Promise.all(
+			sandboxes.map((root) => rm(root, { recursive: true, force: true })),
+		);
+	});
+
+	const readEntries = async (root: string): Promise<RpcJournalEntry[]> =>
+		(await readFile(journalPath(root), "utf8").catch(() => ""))
+			.split("\n")
+			.filter((line) => line !== "")
+			// SAFETY: the journal writes one entry per line.
+			.map((line) => JSON.parse(line) as RpcJournalEntry);
+
+	// The journal lands from the `finish` listener a tick after `fetch` resolves, so poll instead of sleeping.
+	const entries = async (
+		root: string,
+		expected: number,
+	): Promise<RpcJournalEntry[]> => {
+		for (let attempt = 0; attempt < 80; attempt++) {
+			const found = await readEntries(root);
+			if (found.length >= expected) return found;
+			const { promise, resolve } = Promise.withResolvers<void>();
+			setTimeout(resolve, 25);
+			await promise;
+		}
+		throw new Error(`the journal never reached ${expected} entries`);
+	};
+
+	it("refuses every payment method write with 403 before the lane, and journals each op", async () => {
+		const { lane, calls } = recordingLane();
+		const token = generatePairingToken();
+		const root = join(
+			tmpdir(),
+			`senly-studio-payment-methods-${process.pid}-${Math.random().toString(36).slice(2)}`,
+		);
+		await mkdir(root, { recursive: true });
+		sandboxes.push(root);
+		const server = await bootOnFreePort((port) =>
+			startStudioConnector({
+				port,
+				token,
+				handshake: buildHandshake({
+					connectorVersion: "0.0.0",
+					apiVersion: "2026-08-27",
+					appName: "studio-payment-methods-read-only-test",
+					nodeEnv: "development",
+					readOnly: true,
+				}),
+				domain: domainRoutes(lane),
+				journal: createRpcJournal({ root }),
+			}),
+		);
+
+		const writes: Array<[string, string, unknown]> = [
+			[
+				"POST",
+				"/payment-methods",
+				{ customer_id: CUS_ID, phone_number: "+254712345678" },
+			],
+			["PUT", `/payment-methods/${PM_ID}`, { metadata: { label: "Work" } }],
+			["POST", `/payment-methods/${PM_ID}/attach`, { customer_id: CUS_ID }],
+			["POST", `/payment-methods/${PM_ID}/detach`, {}],
+			["POST", `/payment-methods/${PM_ID}/default`, undefined],
+			["DELETE", `/payment-methods/${PM_ID}`, undefined],
+		];
+
+		try {
+			for (const [method, path, body] of writes) {
+				const response = await fetch(
+					`${server.url}${DOMAIN_LANE_BASE}${path}`,
+					{
+						method,
+						headers: {
+							"x-studio-token": token,
+							"content-type": "application/json",
+						},
+						...(body === undefined ? {} : { body: JSON.stringify(body) }),
+					},
+				);
+				expect(response.status, `${method} ${path}`).toBe(403);
+				expect(await response.json()).toMatchObject({ code: "read_only" });
+			}
+
+			const journaled = await entries(root, writes.length);
+			expect(journaled.map((entry) => [entry.op, entry.status])).toEqual([
+				["payment_methods.create", 403],
+				["payment_methods.update", 403],
+				["payment_methods.attach", 403],
+				["payment_methods.detach", 403],
+				["payment_methods.make_default", 403],
+				["payment_methods.delete", 403],
+			]);
+			expect(calls).toEqual([]);
+		} finally {
+			await server.stop();
+		}
 	});
 });
 
