@@ -138,6 +138,13 @@ export const parseStack = (stack: string): StackLine[] =>
 		.filter((line) => line.trim() !== "")
 		.map(parseStackLine);
 
+/** Lines before the first `at …` frame: the error's message as the trace wrote it. */
+export const traceMessageLines = (stack: string): number => {
+	const lines = parseStack(stack);
+	const firstFrame = lines.findIndex((line) => line.kind === "frame");
+	return firstFrame === -1 ? lines.length : firstFrame;
+};
+
 /** `vscode://file/Users/a/app.ts:12:5`; null for a frame no editor can open. */
 export const editorHref = (
 	editor: EditorId,
@@ -260,7 +267,7 @@ export const CopyStackButton = ({
 		<>
 			<Button
 				variant="ghost"
-				size="xs"
+				size="sm"
 				aria-label={`Copy ${noun}`}
 				onClick={() => copy(text)}
 			>

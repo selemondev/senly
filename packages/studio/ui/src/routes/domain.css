@@ -1712,6 +1712,16 @@
 	margin-block-start: 16px;
 }
 
+/* The 24px action row holds the 18px card title; trimming 3px off each side keeps the title on the
+   card's 20px inset and 16px above the block, as on every other card. */
+.domain-json-section--card {
+	gap: 16px;
+}
+
+.domain-json-section--card > .domain-json-section__head {
+	margin-block: -3px;
+}
+
 .domain-json-section__head {
 	display: flex;
 	align-items: center;
