@@ -17,7 +17,7 @@
     "@senly/redis": "workspace:*",
     "bullmq": "^5.76.10",
     "ioredis": "^5.10.1",
-    "pg": "^8.21.0"
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "@types/node": "^26.4.0",
