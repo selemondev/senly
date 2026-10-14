@@ -13,6 +13,7 @@ import {
 } from "@tanstack/react-query";
 
 import type {
+	ActivityQuery,
 	BulkInput,
 	BulkResult,
 	CleanInput,
@@ -45,7 +46,12 @@ export const jobsKeys = {
 		clientId: string,
 		query: Omit<RunListQueryInput, "cursor">,
 	): unknown[] => ["jobs", clientId, "runs", query],
-	activity: (clientId: string): unknown[] => ["jobs", clientId, "activity"],
+	activity: (clientId: string, query: ActivityQuery): unknown[] => [
+		"jobs",
+		clientId,
+		"activity",
+		query,
+	],
 	metrics: (clientId: string): unknown[] => ["jobs", clientId, "metrics"],
 	errors: (clientId: string): unknown[] => ["jobs", clientId, "errors"],
 	schedulers: (clientId: string): unknown[] => ["jobs", clientId, "schedulers"],
@@ -141,11 +147,15 @@ export const useJobRuns = (
 	});
 };
 
-export const useJobsActivity = (): UseQueryResult<JobsActivity, Error> => {
+/** `keepPreviousData` holds the old chart on screen while a filter change loads. */
+export const useJobsActivity = (
+	query: ActivityQuery = {},
+): UseQueryResult<JobsActivity, Error> => {
 	const client = useJobsClient();
 	return useQuery({
-		queryKey: jobsKeys.activity(client.id),
-		queryFn: ({ signal }) => client.fetchActivity(signal),
+		queryKey: jobsKeys.activity(client.id, query),
+		queryFn: ({ signal }) => client.fetchActivity(query, signal),
+		placeholderData: keepPreviousData,
 		staleTime: 10_000,
 		refetchInterval: INSIGHT_POLL_MS,
 		retry: retryTransportOnly,

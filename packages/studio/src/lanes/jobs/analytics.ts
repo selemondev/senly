@@ -9,6 +9,7 @@ import type {
 	HourlyBucket,
 	JobErrorGroup,
 	JobErrors,
+	JobListState,
 	JobRef,
 	JobsActivity,
 	JobsMetrics,
@@ -355,18 +356,22 @@ export const readHourly = async (
 	return new Map(counted.map(({ name, buckets }) => [name, buckets]));
 };
 
+/** `queues` is already narrowed to the requested queue; `state` zeroes the other finished series. */
 export const readActivity = async (
 	queues: readonly JobsQueue[],
 	now: Date,
+	state?: JobListState,
 ): Promise<JobsActivity> => {
 	const window = windowOf(now, ACTIVITY_BUCKET_MS, ACTIVITY_BUCKETS);
 	const counted = await countFinished(queues, window);
+	const keepCompleted = state !== "failed";
+	const keepFailed = state !== "completed";
 	const buckets = bucketStarts(window).map((start, index) => {
 		let completed = 0;
 		let failed = 0;
 		for (const queue of counted) {
-			completed += queue.buckets[index]?.completed ?? 0;
-			failed += queue.buckets[index]?.failed ?? 0;
+			if (keepCompleted) completed += queue.buckets[index]?.completed ?? 0;
+			if (keepFailed) failed += queue.buckets[index]?.failed ?? 0;
 		}
 		return { start, completed, failed };
 	});

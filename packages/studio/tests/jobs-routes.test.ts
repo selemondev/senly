@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { createJobsLane, matchJobsRoute } from "../src/lanes/jobs";
 import {
+	decodeActivityQuery,
+	encodeActivityQuery,
 	JOBS_ACTIVITY_PATH,
 	JOBS_BULK_PATH,
 	JOBS_ENQUEUE_PATH,
@@ -151,6 +153,30 @@ describe("resolveJobsQueues", () => {
 		expect(
 			await resolveJobsQueues({ $queues: Promise.resolve(undefined) }),
 		).toBeNull();
+	});
+});
+describe("activity query", () => {
+	it("round-trips a queue and state, and leaves both out when unset", () => {
+		const query = { queue: QUEUE, state: "failed" } as const;
+		const encoded = encodeActivityQuery(query);
+		expect(encoded).toBe(`queue=${QUEUE}&state=failed`);
+		expect(decodeActivityQuery(new URLSearchParams(encoded))).toMatchObject({
+			success: true,
+			data: query,
+		});
+		expect(encodeActivityQuery({})).toBe("");
+		expect(decodeActivityQuery(new URLSearchParams())).toMatchObject({
+			success: true,
+			data: {},
+		});
+	});
+
+	it("refuses an unknown state and an empty queue", () => {
+		for (const search of ["state=finished", "state=unknown", "queue="]) {
+			expect(decodeActivityQuery(new URLSearchParams(search)).success).toBe(
+				false,
+			);
+		}
 	});
 });
 
