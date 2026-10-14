@@ -17,6 +17,8 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	unknown_transaction: 404,
 	unknown_receipt: 404,
 	unknown_payment_method: 404,
+	unknown_benefit: 404,
+	unknown_benefit_grant: 404,
 	unknown_event: 404,
 	unknown_webhook_endpoint: 404,
 	unknown_webhook_delivery: 404,
@@ -325,6 +327,42 @@ export const toPaymentMethodDomainError = (
 		/must be detached/i.test(translated.message)
 			? DETACH_BEFORE_DELETE
 			: PAYMENT_METHOD_REFUSALS[sdkCode];
+	return sentence === undefined
+		? translated
+		: new StudioDomainError(translated.code, sentence);
+};
+
+/** A missing benefit is a 404; a missing product or attachment is the payload's or a stale page's, so it stays `invalid_input`. */
+export const BENEFIT_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
+	BENEFIT_NOT_FOUND: "unknown_benefit",
+	BENEFIT_SLUG_CONFLICT: "invalid_input",
+	BENEFIT_HAS_ACTIVE_GRANTS: "invalid_input",
+	BENEFIT_INVALID_PROPERTIES: "invalid_input",
+	BENEFIT_TYPE_IMMUTABLE: "invalid_input",
+	BENEFIT_SLUG_IMMUTABLE: "invalid_input",
+	BENEFIT_ALREADY_ATTACHED: "invalid_input",
+	BENEFIT_NOT_ATTACHED: "invalid_input",
+	PRODUCT_NOT_FOUND: "invalid_input",
+};
+
+/** Studio's sentence for each refusal; the API's own names the benefit and product by id. */
+export const BENEFIT_REFUSALS: Readonly<Record<string, string>> = {
+	BENEFIT_SLUG_CONFLICT: "Another benefit already uses this slug.",
+	BENEFIT_HAS_ACTIVE_GRANTS:
+		"Customers still hold this benefit. Deactivate it instead, or wait until their grants are revoked.",
+	BENEFIT_INVALID_PROPERTIES:
+		"These settings do not fit this type of benefit. Check each field and try again.",
+	BENEFIT_TYPE_IMMUTABLE: "A benefit's type cannot change after it is created.",
+	BENEFIT_SLUG_IMMUTABLE: "A benefit's slug cannot change after it is created.",
+	BENEFIT_ALREADY_ATTACHED: "This product already includes this benefit.",
+	BENEFIT_NOT_ATTACHED: "This product no longer includes this benefit.",
+	PRODUCT_NOT_FOUND: "No product has this id. Pick another product.",
+};
+
+export const toBenefitDomainError = (cause: unknown): StudioDomainError => {
+	const translated = recodeBySdkCode(cause, BENEFIT_ERROR_CODES);
+	const sdkCode = apiErrorCode(cause);
+	const sentence = sdkCode === null ? undefined : BENEFIT_REFUSALS[sdkCode];
 	return sentence === undefined
 		? translated
 		: new StudioDomainError(translated.code, sentence);

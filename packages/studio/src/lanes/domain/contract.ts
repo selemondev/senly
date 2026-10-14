@@ -3,6 +3,8 @@
  * Timestamps are ISO strings, and money is an integer in minor units next to its `currency`.
  */
 import {
+	benefitCreateSchema,
+	benefitUpdateSchema,
 	customerCreateSchema,
 	customerUpdateSchema,
 	discountCreateRequestSchema,
@@ -103,6 +105,8 @@ export const domainErrorCodeSchema = z.enum([
 	"unknown_transaction",
 	"unknown_receipt",
 	"unknown_payment_method",
+	"unknown_benefit",
+	"unknown_benefit_grant",
 	"unknown_event",
 	"unknown_webhook_endpoint",
 	"unknown_webhook_delivery",
@@ -329,37 +333,6 @@ export const customerTransactionSchema = z.object({
 });
 export type CustomerTransaction = z.infer<typeof customerTransactionSchema>;
 
-/**
- * `events` and `testClock` default because the hosted UI also reads older
- * connector releases. `testClock` is null for a customer on real time.
- */
-export const customerDetailSchema = z.object({
-	customer: customerSummarySchema.extend({ metadata: z.unknown() }),
-	subscriptions: z.array(customerSubscriptionSchema),
-	paymentIntents: z.array(customerPaymentIntentSchema),
-	invoices: z.array(customerInvoiceSchema),
-	transactions: z.array(customerTransactionSchema),
-	events: z.array(eventSummarySchema).default([]),
-	/** Live methods, default first; defaulted for older connectors. */
-	paymentMethods: z
-		.array(
-			z.object({
-				id: z.string(),
-				phoneNumber: z.string(),
-				provider: z.string(),
-				isDefault: z.boolean(),
-				lastUsedAt: z.string().nullable(),
-				createdAt: z.string(),
-			}),
-		)
-		.default([]),
-	testClock: z
-		.object({ id: z.string(), name: z.string(), frozenTime: z.string() })
-		.nullable()
-		.default(null),
-});
-export type CustomerDetail = z.infer<typeof customerDetailSchema>;
-
 /** Validated up front so a mistyped id is a caller error, not a driver uuid failure that reads as an outage. */
 export const customerIdSchema = z
 	.string()
@@ -581,6 +554,327 @@ export const paymentMethodDeletedSchema = z.object({
 	deleted: z.literal(true),
 });
 export type PaymentMethodDeleted = z.infer<typeof paymentMethodDeletedSchema>;
+
+export const benefitIdSchema = z
+	.string()
+	.regex(
+		/^ben_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+		"Expected a benefit id of the form ben_<uuid>",
+	);
+
+export const benefitGrantIdSchema = z
+	.string()
+	.regex(
+		/^bgr_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+		"Expected a benefit grant id of the form bgr_<uuid>",
+	);
+
+export const benefitTypeSchema = z.enum([
+	"CUSTOM",
+	"CREDITS",
+	"LICENSE_KEYS",
+	"FEATURE_FLAG",
+	"FILE_DOWNLOADS",
+	"DISCORD",
+	"GITHUB_REPOSITORY",
+	"SLACK_CONNECT",
+]);
+export type BenefitType = z.infer<typeof benefitTypeSchema>;
+
+/** Derived from `active` and `deleted`; `deleted` is only reachable through the `deleted` filter or by id. */
+export const benefitStateSchema = z.enum(["active", "inactive", "deleted"]);
+export type BenefitState = z.infer<typeof benefitStateSchema>;
+
+export const benefitGrantStatusSchema = z.enum([
+	"PENDING",
+	"GRANTED",
+	"FAILED",
+	"REVOKED",
+]);
+export type BenefitGrantStatus = z.infer<typeof benefitGrantStatusSchema>;
+
+export const benefitFulfillmentStatusSchema = z.enum([
+	"PENDING",
+	"DELIVERED",
+	"FAILED",
+]);
+export type BenefitFulfillmentStatus = z.infer<
+	typeof benefitFulfillmentStatusSchema
+>;
+
+export const benefitSummarySchema = z.object({
+	id: z.string(),
+	name: z.string(),
+	slug: z.string(),
+	type: benefitTypeSchema,
+	state: benefitStateSchema,
+	description: z.string().nullable(),
+	productCount: z.number().int(),
+	/** Grants in `GRANTED` right now. */
+	grantedCount: z.number().int(),
+	createdAt: z.string(),
+});
+export type BenefitSummary = z.infer<typeof benefitSummarySchema>;
+
+export const benefitListSchema = z.object({
+	data: z.array(benefitSummarySchema),
+	hasMore: z.boolean(),
+});
+export type BenefitList = z.infer<typeof benefitListSchema>;
+
+/**
+ * `fulfillmentStatus` is the grant's delivery to Discord, GitHub or Slack, null for local types; with several
+ * deliveries the worst wins (FAILED, then PENDING, then DELIVERED), and a GRANTED grant with none reads PENDING.
+ */
+export const benefitGrantSummarySchema = z.object({
+	id: z.string(),
+	status: benefitGrantStatusSchema,
+	benefitId: z.string(),
+	benefitName: z.string(),
+	benefitType: benefitTypeSchema,
+	customerId: z.string(),
+	customerName: z.string().nullable(),
+	subscriptionId: z.string().nullable(),
+	paymentIntentId: z.string().nullable(),
+	fulfillmentStatus: benefitFulfillmentStatusSchema.nullable(),
+	grantedAt: z.string().nullable(),
+	revokedAt: z.string().nullable(),
+	createdAt: z.string(),
+});
+export type BenefitGrantSummary = z.infer<typeof benefitGrantSummarySchema>;
+
+export const benefitGrantListSchema = z.object({
+	data: z.array(benefitGrantSummarySchema),
+	hasMore: z.boolean(),
+});
+export type BenefitGrantList = z.infer<typeof benefitGrantListSchema>;
+
+/** Grant counts are over every grant of the benefit; `grants` is the newest few. */
+export const benefitDetailSchema = z.object({
+	benefit: benefitSummarySchema.extend({
+		properties: z.unknown(),
+		metadata: z.unknown(),
+		updatedAt: z.string().nullable(),
+		deletedAt: z.string().nullable(),
+	}),
+	products: z.array(
+		z.object({ id: z.string(), name: z.string(), active: z.boolean() }),
+	),
+	grantCounts: z.object({
+		PENDING: z.number().int(),
+		GRANTED: z.number().int(),
+		FAILED: z.number().int(),
+		REVOKED: z.number().int(),
+	}),
+	grants: z.array(benefitGrantSummarySchema),
+	files: z.array(
+		z.object({
+			id: z.string(),
+			filename: z.string(),
+			size: z.number().int(),
+			contentType: z.string().nullable(),
+			createdAt: z.string(),
+		}),
+	),
+	events: z.array(eventSummarySchema),
+});
+export type BenefitDetail = z.infer<typeof benefitDetailSchema>;
+
+/** The grant with its deliveries, the license keys it issued and its newest events. Grant `properties` are the benefit's, copied at grant time. */
+export const benefitGrantDetailSchema = z.object({
+	grant: benefitGrantSummarySchema.extend({
+		error: z.string().nullable(),
+		properties: z.unknown(),
+		updatedAt: z.string().nullable(),
+	}),
+	fulfillments: z.array(
+		z.object({
+			id: z.string(),
+			provider: z.string(),
+			status: benefitFulfillmentStatusSchema,
+			attempts: z.number().int(),
+			lastError: z.string().nullable(),
+			externalRef: z.string().nullable(),
+			deliveredAt: z.string().nullable(),
+			createdAt: z.string(),
+			updatedAt: z.string().nullable(),
+		}),
+	),
+	licenseKeys: z.array(
+		z.object({
+			id: z.string(),
+			displayKey: z.string(),
+			status: z.string(),
+			expiresAt: z.string().nullable(),
+			createdAt: z.string(),
+		}),
+	),
+	events: z.array(eventSummarySchema),
+});
+export type BenefitGrantDetail = z.infer<typeof benefitGrantDetailSchema>;
+
+/**
+ * `events`, `paymentMethods`, `benefitGrants` and `testClock` default because the hosted UI also reads older
+ * connector releases. `testClock` is null for a customer on real time.
+ */
+export const customerDetailSchema = z.object({
+	customer: customerSummarySchema.extend({ metadata: z.unknown() }),
+	subscriptions: z.array(customerSubscriptionSchema),
+	paymentIntents: z.array(customerPaymentIntentSchema),
+	invoices: z.array(customerInvoiceSchema),
+	transactions: z.array(customerTransactionSchema),
+	events: z.array(eventSummarySchema).default([]),
+	/** Live methods, default first; defaulted for older connectors. */
+	paymentMethods: z
+		.array(
+			z.object({
+				id: z.string(),
+				phoneNumber: z.string(),
+				provider: z.string(),
+				isDefault: z.boolean(),
+				lastUsedAt: z.string().nullable(),
+				createdAt: z.string(),
+			}),
+		)
+		.default([]),
+	/** Newest grants first. */
+	benefitGrants: z.array(benefitGrantSummarySchema).default([]),
+	testClock: z
+		.object({ id: z.string(), name: z.string(), frozenTime: z.string() })
+		.nullable()
+		.default(null),
+});
+export type CustomerDetail = z.infer<typeof customerDetailSchema>;
+
+/** `state` defaults to every live benefit. `search` matches name or slug. */
+export const benefitListQuerySchema = z
+	.object({
+		limit: z
+			.number()
+			.int()
+			.min(1)
+			.max(DOMAIN_LIST_LIMIT_MAX)
+			.default(DOMAIN_LIST_LIMIT_DEFAULT),
+		startingAfter: benefitIdSchema.optional(),
+		endingBefore: benefitIdSchema.optional(),
+		type: benefitTypeSchema.optional(),
+		state: benefitStateSchema.optional(),
+		search: z.string().trim().min(1).max(100).optional(),
+	})
+	.refine(
+		(query) =>
+			query.startingAfter === undefined || query.endingBefore === undefined,
+		{ message: "startingAfter and endingBefore are mutually exclusive" },
+	);
+export type BenefitListQuery = z.infer<typeof benefitListQuerySchema>;
+export type BenefitListQueryInput = z.input<typeof benefitListQuerySchema>;
+
+export const encodeBenefitListQuery = (
+	query: BenefitListQueryInput,
+): string => {
+	const params = new URLSearchParams();
+	if (query.limit !== undefined) params.set("limit", String(query.limit));
+	if (query.startingAfter !== undefined) {
+		params.set("starting_after", query.startingAfter);
+	}
+	if (query.endingBefore !== undefined) {
+		params.set("ending_before", query.endingBefore);
+	}
+	if (query.type !== undefined) params.set("type", query.type);
+	if (query.state !== undefined) params.set("state", query.state);
+	if (query.search !== undefined && query.search.trim() !== "") {
+		params.set("search", query.search);
+	}
+	return params.toString();
+};
+
+export const decodeBenefitListQuery = (
+	params: URLSearchParams,
+): z.ZodSafeParseResult<BenefitListQuery> => {
+	const limit = params.get("limit");
+	return benefitListQuerySchema.safeParse({
+		// A NaN limit makes the schema refuse the query instead of using the default.
+		limit: limit === null ? undefined : Number(limit),
+		startingAfter: params.get("starting_after") ?? undefined,
+		endingBefore: params.get("ending_before") ?? undefined,
+		type: params.get("type") ?? undefined,
+		state: params.get("state") ?? undefined,
+		search: params.get("search") ?? undefined,
+	});
+};
+
+export const benefitGrantListQuerySchema = z
+	.object({
+		limit: z
+			.number()
+			.int()
+			.min(1)
+			.max(DOMAIN_LIST_LIMIT_MAX)
+			.default(DOMAIN_LIST_LIMIT_DEFAULT),
+		startingAfter: benefitGrantIdSchema.optional(),
+		endingBefore: benefitGrantIdSchema.optional(),
+		status: benefitGrantStatusSchema.optional(),
+		benefit: benefitIdSchema.optional(),
+		customer: customerIdSchema.optional(),
+		fulfillment: benefitFulfillmentStatusSchema.optional(),
+	})
+	.refine(
+		(query) =>
+			query.startingAfter === undefined || query.endingBefore === undefined,
+		{ message: "startingAfter and endingBefore are mutually exclusive" },
+	);
+export type BenefitGrantListQuery = z.infer<typeof benefitGrantListQuerySchema>;
+export type BenefitGrantListQueryInput = z.input<
+	typeof benefitGrantListQuerySchema
+>;
+
+export const encodeBenefitGrantListQuery = (
+	query: BenefitGrantListQueryInput,
+): string => {
+	const params = new URLSearchParams();
+	if (query.limit !== undefined) params.set("limit", String(query.limit));
+	if (query.startingAfter !== undefined) {
+		params.set("starting_after", query.startingAfter);
+	}
+	if (query.endingBefore !== undefined) {
+		params.set("ending_before", query.endingBefore);
+	}
+	if (query.status !== undefined) params.set("status", query.status);
+	if (query.benefit !== undefined) params.set("benefit", query.benefit);
+	if (query.customer !== undefined) params.set("customer", query.customer);
+	if (query.fulfillment !== undefined) {
+		params.set("fulfillment", query.fulfillment);
+	}
+	return params.toString();
+};
+
+export const decodeBenefitGrantListQuery = (
+	params: URLSearchParams,
+): z.ZodSafeParseResult<BenefitGrantListQuery> => {
+	const limit = params.get("limit");
+	return benefitGrantListQuerySchema.safeParse({
+		// A NaN limit makes the schema refuse the query instead of using the default.
+		limit: limit === null ? undefined : Number(limit),
+		startingAfter: params.get("starting_after") ?? undefined,
+		endingBefore: params.get("ending_before") ?? undefined,
+		status: params.get("status") ?? undefined,
+		benefit: params.get("benefit") ?? undefined,
+		customer: params.get("customer") ?? undefined,
+		fulfillment: params.get("fulfillment") ?? undefined,
+	});
+};
+
+/** The SDK's own write schemas, aliased for {@link customerUpdateInputSchema}'s reason. */
+export const benefitCreateInputSchema = benefitCreateSchema;
+export type BenefitCreateInput = z.input<typeof benefitCreateInputSchema>;
+export const benefitUpdateInputSchema = benefitUpdateSchema;
+export type BenefitUpdateInput = z.input<typeof benefitUpdateInputSchema>;
+
+export const benefitDeletedSchema = z.object({
+	id: z.string(),
+	deleted: z.literal(true),
+});
+export type BenefitDeleted = z.infer<typeof benefitDeletedSchema>;
 /**
  * What a delete answers. The SDK's own delete response also carries
  * `object: "customer"`, which tells the UI nothing it does not already know
@@ -1290,6 +1584,13 @@ export const productIdSchema = z
 		"Expected a product id of the form prod_<uuid>",
 	);
 
+export const benefitProductAttachInputSchema = z.object({
+	productId: productIdSchema,
+});
+export type BenefitProductAttachInput = z.infer<
+	typeof benefitProductAttachInputSchema
+>;
+
 export const priceIdSchema = z
 	.string()
 	.regex(
@@ -1393,6 +1694,17 @@ export const productDetailSchema = z.object({
 	archivedPrices: z.array(priceSummarySchema),
 	archivedPriceCount: z.number().int(),
 	events: z.array(eventSummarySchema),
+	/** Live benefits attached to the product; defaulted for older connectors. */
+	benefits: z
+		.array(
+			z.object({
+				id: z.string(),
+				name: z.string(),
+				type: benefitTypeSchema,
+				state: benefitStateSchema,
+			}),
+		)
+		.default([]),
 });
 export type ProductDetail = z.infer<typeof productDetailSchema>;
 
@@ -2866,6 +3178,15 @@ export const domainOpSchema = z.enum([
 	"payment_methods.detach",
 	"payment_methods.make_default",
 	"payment_methods.delete",
+	"benefits.list",
+	"benefits.get",
+	"benefits.create",
+	"benefits.update",
+	"benefits.delete",
+	"benefits.attach_product",
+	"benefits.detach_product",
+	"benefit_grants.list",
+	"benefit_grants.get",
 	"events.list",
 	"events.get",
 	"webhook_endpoints.list",

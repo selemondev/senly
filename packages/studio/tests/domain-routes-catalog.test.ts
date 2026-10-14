@@ -401,7 +401,12 @@ describe("studio domain price update", () => {
 		const api: DomainWriteCallables = {
 			customers: { create: unexpected, update: unexpected, delete: unexpected },
 			webhookDeliveries: { replay: unexpected },
-			products: { create: unexpected, update: unexpected, delete: unexpected },
+			products: {
+				create: unexpected,
+				update: unexpected,
+				delete: unexpected,
+				benefits: { attach: unexpected, detach: unexpected },
+			},
 			prices: {
 				create: unexpected,
 				update: async (context) => {
@@ -441,6 +446,7 @@ describe("studio domain price update", () => {
 				detach: unexpected,
 				delete: unexpected,
 			},
+			benefits: { create: unexpected, update: unexpected, delete: unexpected },
 		};
 		// SAFETY: the update reads a price and its product, nothing else.
 		const ctx = {
@@ -701,7 +707,12 @@ describe("studio domain discount state on the lane's clock", () => {
 		const api: DomainWriteCallables = {
 			customers: { create: unexpected, update: unexpected, delete: unexpected },
 			webhookDeliveries: { replay: unexpected },
-			products: { create: unexpected, update: unexpected, delete: unexpected },
+			products: {
+				create: unexpected,
+				update: unexpected,
+				delete: unexpected,
+				benefits: { attach: unexpected, detach: unexpected },
+			},
 			prices: {
 				create: unexpected,
 				update: unexpected,
@@ -742,6 +753,7 @@ describe("studio domain discount state on the lane's clock", () => {
 				detach: unexpected,
 				delete: unexpected,
 			},
+			benefits: { create: unexpected, update: unexpected, delete: unexpected },
 		};
 		// SAFETY: the discount reads call these finders and nothing else.
 		const ctx = {
