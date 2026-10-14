@@ -59,12 +59,8 @@ export const JobsLayout = (): ReactElement => {
 				{tab === undefined ? null : (
 					<>
 						<div className="domain-list__head">
-							<div className="domain-list__heading jobs-layout__heading">
+							<div className="domain-list__heading">
 								<h1 className="domain-list__title">Jobs</h1>
-								<p className="jobs-layout__lede">
-									Studio shows each queue's jobs with their payloads, errors,
-									durations and schedules.
-								</p>
 							</div>
 
 							<div className="domain-list__primary">
