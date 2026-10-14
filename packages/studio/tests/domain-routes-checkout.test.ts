@@ -250,6 +250,13 @@ describe("studio domain checkout session refusals over the routes", () => {
 			},
 			meters: { create: unexpected, update: unexpected, usage: unexpected },
 			meterEvents: { create: unexpected },
+			paymentMethods: {
+				create: unexpected,
+				update: unexpected,
+				attach: unexpected,
+				detach: unexpected,
+				delete: unexpected,
+			},
 		};
 		// SAFETY: every case fails inside or before a write, so no read reaches the context.
 		const lane = createDomainLane({

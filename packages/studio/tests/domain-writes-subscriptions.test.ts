@@ -131,6 +131,13 @@ const subscriptionApi = (
 		checkout: { sessions: { create: refuse, expire: refuse } },
 		meters: { create: refuse, update: refuse, usage: refuse },
 		meterEvents: { create: refuse },
+		paymentMethods: {
+			create: refuse,
+			update: refuse,
+			attach: refuse,
+			detach: refuse,
+			delete: refuse,
+		},
 	};
 	const summaryOf: SubscriptionSummaryOf = async (subscriptionId) => {
 		calls.push({ op: "summary", context: { params: { id: subscriptionId } } });

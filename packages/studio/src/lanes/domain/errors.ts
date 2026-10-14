@@ -16,6 +16,7 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	unknown_payment_intent: 404,
 	unknown_transaction: 404,
 	unknown_receipt: 404,
+	unknown_payment_method: 404,
 	unknown_event: 404,
 	unknown_webhook_endpoint: 404,
 	unknown_webhook_delivery: 404,
@@ -284,6 +285,50 @@ export const toMeterDomainError = (
 	cause: unknown,
 	fallback: "domain_unavailable" | "write_failed" = "write_failed",
 ): StudioDomainError => recodeBySdkCode(cause, METER_ERROR_CODES, fallback);
+
+/** A missing method is a 404; every other refusal is the payload's or the method's state, so it stays `invalid_input`. */
+export const PAYMENT_METHOD_ERROR_CODES: Readonly<
+	Record<string, DomainErrorCode>
+> = {
+	PAYMENT_METHOD_NOT_FOUND: "unknown_payment_method",
+	CUSTOMER_NOT_FOUND: "invalid_input",
+	PAYMENT_METHOD_IN_USE: "invalid_input",
+	PAYMENT_METHOD_ALREADY_EXISTS: "invalid_input",
+	PAYMENT_METHOD_ALREADY_ATTACHED: "invalid_input",
+	PAYMENT_METHOD_ALREADY_DETACHED: "invalid_input",
+};
+
+/** Studio's sentence for each refusal; the API's own names the method by id, which the page already shows. */
+export const PAYMENT_METHOD_REFUSALS: Readonly<Record<string, string>> = {
+	CUSTOMER_NOT_FOUND: "No customer has this id. Pick another customer.",
+	PAYMENT_METHOD_IN_USE:
+		"An active subscription charges this payment method. Cancel the subscription or change its payment method first.",
+	PAYMENT_METHOD_ALREADY_EXISTS:
+		"This customer already has a payment method with this phone number.",
+	PAYMENT_METHOD_ALREADY_ATTACHED:
+		"This payment method is already attached to a customer. Detach it first.",
+	PAYMENT_METHOD_ALREADY_DETACHED: "This payment method is already detached.",
+};
+
+export const DETACH_BEFORE_DELETE =
+	"Detach this payment method before deleting it.";
+
+export const toPaymentMethodDomainError = (
+	cause: unknown,
+): StudioDomainError => {
+	const translated = recodeBySdkCode(cause, PAYMENT_METHOD_ERROR_CODES);
+	const sdkCode = apiErrorCode(cause);
+	if (sdkCode === null) return translated;
+	// Delete refuses an attached method and a charged one under the same code; only the API's sentence tells them apart.
+	const sentence =
+		sdkCode === "PAYMENT_METHOD_IN_USE" &&
+		/must be detached/i.test(translated.message)
+			? DETACH_BEFORE_DELETE
+			: PAYMENT_METHOD_REFUSALS[sdkCode];
+	return sentence === undefined
+		? translated
+		: new StudioDomainError(translated.code, sentence);
+};
 
 /** Backwards and outcome refusals stay `invalid_input` with the API's sentence. */
 export const TEST_CLOCK_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> =
