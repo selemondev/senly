@@ -254,24 +254,26 @@ export const EventsListPage = (): ReactElement => {
 							)}
 						</InputGroup>
 					</div>
-					<LiveControl
-						live={live}
-						state={tail.state}
-						subject="events"
-						onToggle={() => setLive((on) => !on)}
-					/>
-					<Button
-						variant="ghost"
-						size="icon"
-						className="domain-list__refresh"
-						aria-label="Refresh"
-						data-busy={list.isFetching}
-						onClick={() => {
-							void list.refetch();
-						}}
-					>
-						<RefreshCw size={14} aria-hidden="true" />
-					</Button>
+					<div className="domain-list__group">
+						<LiveControl
+							live={live}
+							state={tail.state}
+							subject="events"
+							onToggle={() => setLive((on) => !on)}
+						/>
+						<Button
+							variant="ghost"
+							size="icon"
+							className="domain-list__refresh"
+							aria-label="Refresh"
+							data-busy={list.isFetching}
+							onClick={() => {
+								void list.refetch();
+							}}
+						>
+							<RefreshCw size={14} aria-hidden="true" />
+						</Button>
+					</div>
 				</div>
 			</div>
 

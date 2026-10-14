@@ -367,11 +367,6 @@
 		gap: 4px;
 	}
 
-	/* Timing is diagnostics; hiding it keeps refresh on the pagination row. */
-	.db-toolbar--wrap .db-toolbar__took {
-		display: none;
-	}
-
 	.db-toolbar__label {
 		position: absolute;
 		width: 1px;
@@ -379,6 +374,13 @@
 		overflow: hidden;
 		clip-path: inset(50%);
 		white-space: nowrap;
+	}
+}
+
+/* Timing is diagnostics, so it goes first: below 48rem it would push the pager to a second row beside an open table list. */
+@container db-body (max-width: 48rem) {
+	.db-toolbar--wrap .db-toolbar__took {
+		display: none;
 	}
 }
 
