@@ -24,12 +24,11 @@ const redisSetup = (
 	bang: string,
 ): { imports: string[]; lines: string[]; dependencies: string[] } => {
 	if (redis === "upstash") {
-		// The REST client can't run BullMQ, so queues get their own ioredis connection over Upstash's TCP URL.
+		// The REST client can't run BullMQ, so BullMQ opens its own connection to Upstash's TCP URL.
 		return {
 			imports: [
 				'import { upstashAdapter } from "@senly/redis/upstash-adapter";',
 				'import { Redis } from "@upstash/redis";',
-				'import { Redis as IORedis } from "ioredis";',
 			],
 			lines: [
 				"  redis: upstashAdapter({",
@@ -38,12 +37,9 @@ const redisSetup = (
 				`      token: process.env.UPSTASH_REDIS_REST_TOKEN${bang},`,
 				"    }),",
 				"  }),",
-				`  queueConnection: new IORedis(process.env.REDIS_URL${bang}, {`,
-				"    maxRetriesPerRequest: null,",
-				"    lazyConnect: true,",
-				"  }),",
+				`  queueConnection: { url: process.env.REDIS_URL${bang} },`,
 			],
-			dependencies: ["@senly/redis", "@upstash/redis", "ioredis"],
+			dependencies: ["@senly/redis", "@upstash/redis"],
 		};
 	}
 	return {
