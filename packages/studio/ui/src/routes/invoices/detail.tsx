@@ -79,7 +79,7 @@ export const INVOICE_STATUSES: Record<
 	{ label: string; tone: StatusTone }
 > = {
 	DRAFT: { label: "Draft", tone: "neutral" },
-	OPEN: { label: "Open", tone: "neutral" },
+	OPEN: { label: "Open", tone: "info" },
 	PAID: { label: "Paid", tone: "positive" },
 	VOID: { label: "Void", tone: "neutral" },
 	UNCOLLECTIBLE: { label: "Uncollectible", tone: "negative" },
