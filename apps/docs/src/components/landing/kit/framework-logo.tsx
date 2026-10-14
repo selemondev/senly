@@ -4,7 +4,6 @@ import { cn } from "./cn";
 import { FRAMEWORK_COLORS, type Framework } from "./framework";
 import PATHS from "./framework-icons.json";
 
-// Paths are the simple-icons marks (CC0) on a 24×24 grid.
 export function FrameworkLogo({
 	framework,
 	className,

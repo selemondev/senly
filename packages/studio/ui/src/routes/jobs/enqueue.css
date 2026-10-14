@@ -1,5 +1,3 @@
-/* JSON is code, so the payload box reads in the mono face with its indentation kept.
- * Without `field-sizing` it is a fixed box that scrolls. */
 .jobs-enqueue__payload {
 	min-height: 10rem;
 	max-height: 26rem;
@@ -12,7 +10,6 @@
 	resize: vertical;
 }
 
-/* The box grows with the payload and wraps long lines, so the sheet body is the only scroller. */
 @supports (field-sizing: content) {
 	.jobs-enqueue__payload {
 		field-sizing: content;
@@ -46,7 +43,6 @@
 	white-space: nowrap;
 }
 
-/* A sheet narrower than 27rem has room for its two buttons only. */
 @media (max-width: 30rem) {
 	.jobs-enqueue__shortcut {
 		display: none;

@@ -2,11 +2,8 @@ import { fileURLToPath } from "node:url";
 
 import { Glob } from "bun";
 
-// *.css imports and node packages stay external so the consumer's bundler owns them.
-
 const root = fileURLToPath(new URL("..", import.meta.url));
 
-// Bun picks the JSX runtime from NODE_ENV at startup, and anything but production emits jsxDEV, which production React lacks.
 if (process.env.NODE_ENV !== "production") {
 	console.error(
 		"build: run with NODE_ENV=production (see the package's build:assets script); otherwise the bundle ships React's development JSX runtime.",
@@ -29,7 +26,6 @@ for (const file of new Glob("*.ts").scanSync({ cwd: `${root}src` })) {
 const js = await Bun.build({
 	entrypoints: [`${root}src/index.ts`, ...barrels],
 	outdir: `${root}dist`,
-	// Without a pinned root, Bun mirrors the entrypoints' common ancestor and writes dist/src/button.js.
 	root: `${root}src`,
 	target: "browser",
 	format: "esm",
@@ -56,8 +52,6 @@ const css = await Bun.build({
 });
 if (!css.success) fail("component css", css.logs);
 
-// The font `@import` stays a bare specifier so the consumer's bundler resolves
-// the woff2 files from node_modules instead of inlining broken relative URLs.
 const tokens = await Bun.build({
 	entrypoints: [`${root}src/styles/tokens.css`],
 	outdir: `${root}dist`,

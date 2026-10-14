@@ -21,15 +21,12 @@ export interface ShowcaseItem {
 	label: string;
 	description: string;
 	items: readonly string[];
-	/** Announces the stage as a single picture; omit when the view holds live, interactive UI. */
 	alt?: string;
-	/** How long autoplay stays on this view, so a scripted demo can finish its loop; defaults to `rowMs`. */
 	ms?: number;
 }
 
 export interface ShowcaseView extends ShowcaseItem {
 	cardClassName?: string;
-	/** `playing` is true while the stage is on screen and motion is allowed; hover and focus do not pause it. */
 	render: (open: boolean, playing: boolean) => ReactNode;
 }
 
@@ -50,10 +47,6 @@ export type ShowcaseProps = ShowcaseBaseProps &
 		  }
 		| {
 				views: readonly ShowcaseItem[];
-				/**
-				 * One screen for every row that swaps its own contents, in place of the stacked cards. `replay`
-				 * counts picks of the already open row; the screen restarts its demo when it changes.
-				 */
 				stage: (index: number, playing: boolean, replay: number) => ReactNode;
 				cardClassName?: undefined;
 				neighbourClassName?: undefined;
@@ -111,7 +104,6 @@ export function Showcase(props: ShowcaseProps) {
 	const elapsed = useRef(0);
 	const [index, setIndex] = useState(0);
 	const [stopped, setStopped] = useState(false);
-	// Picking the open row again replays a stage's demo from the start; the stacked cards have nothing to replay.
 	const [replay, setReplay] = useState(0);
 	const replayable = props.stage !== undefined;
 	const [hovered, setHovered] = useState(false);
@@ -119,7 +111,6 @@ export function Showcase(props: ShowcaseProps) {
 	const { active, reduced } = usePlayback(rootRef);
 	const autoplay = !stopped && !reduced;
 	const playing = autoplay && active && !hovered && !focused;
-	// Hover, focus and a manual pick pause only the row clock; the demo runs whenever it is on screen.
 	const demoPlaying = active && !reduced;
 	const view = views[index] ?? views[0]!;
 	const viewMs = view.ms ?? rowMs;
@@ -193,8 +184,6 @@ export function Showcase(props: ShowcaseProps) {
 			onPointerLeave={() => setHovered(false)}
 			onFocus={() => setFocused(true)}
 			onBlur={onBlur}
-			// Autoplay swaps rows and stage lines on its own; with anchoring on, the browser follows those
-			// changes by scrolling the page out from under the reader.
 			className={cn(
 				"grid gap-10 [overflow-anchor:none] lg:gap-12",
 				columnsClassName,
@@ -276,8 +265,6 @@ export function Showcase(props: ShowcaseProps) {
 									)}
 								>
 									<div className="min-h-0 overflow-hidden">
-										{/* Every row's text shares the cell, invisible but for this row's, so the open panel is
-										    as tall as the tallest one and the section keeps its height when the row changes. */}
 										<div className="grid pb-5 pl-7">
 											{views.map((other) => (
 												<PanelBody

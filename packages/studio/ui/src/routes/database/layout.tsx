@@ -42,7 +42,6 @@ import { DatabaseErrorPanel } from "./errors";
 import { LeftPanelContext } from "./panel";
 import { initialTableSearch } from "./search";
 
-/** Two fraction digits keep `2.15K` from rounding to `2.2K`; the exact estimate is in the row's `title`. */
 const ROW_COUNT = new Intl.NumberFormat(undefined, {
 	notation: "compact",
 	maximumFractionDigits: 2,
@@ -52,10 +51,8 @@ const EXACT_COUNT = new Intl.NumberFormat();
 
 const DATABASE_PREFIX = "/database/";
 
-/** Below this the grid is unusable, so the page scrolls instead. */
 const MIN_SHELL_HEIGHT = 360;
 
-/** Below this shell width the table list becomes a sheet; the shell is measured because the nav rail takes a varying share. */
 const COMPACT_SHELL_WIDTH = 880;
 
 type Scope = "all" | "senly" | "host";
@@ -103,10 +100,6 @@ const TableRow = ({
 	</li>
 );
 
-/**
- * The grid only virtualises inside a bounded scroller, and a percentage height would resolve against our own growth.
- * So measure from our top edge to the viewport bottom, which also keeps pagination on screen.
- */
 const useMeasuredHeight = (target: RefObject<HTMLDivElement | null>): void => {
 	useEffect(() => {
 		const element = target.current;
@@ -123,14 +116,12 @@ const useMeasuredHeight = (target: RefObject<HTMLDivElement | null>): void => {
 				MIN_SHELL_HEIGHT,
 				window.innerHeight - element.getBoundingClientRect().top - gap,
 			);
-			// The observer watches a box this write resizes, so skipping sub-pixel deltas stops the loop.
 			if (Math.abs(height - applied) < 1) return;
 			applied = height;
 			element.style.setProperty("--db-shell-height", `${height}px`);
 		};
 
 		sync();
-		// Chrome above the explorer (the environment banner) can appear without a resize event.
 		const observer = new ResizeObserver(sync);
 		observer.observe(document.body);
 		window.addEventListener("resize", sync);
@@ -144,7 +135,6 @@ const useMeasuredHeight = (target: RefObject<HTMLDivElement | null>): void => {
 const useCompact = (target: RefObject<HTMLDivElement | null>): boolean => {
 	const [compact, setCompact] = useState(false);
 
-	// Layout effect so a narrow screen never flashes the rail before folding it.
 	useLayoutEffect(() => {
 		const element = target.current;
 		if (element === null) return;
@@ -165,7 +155,6 @@ export const DatabaseLayout = (): ReactElement => {
 	const snapshot = useSchemaSnapshot(client);
 	const location = useLocation();
 	const navigate = useNavigate();
-	// Loose read: the index route above has no search schema, only the table route owns `schema`.
 	const urlSchema = useSearch({ strict: false }).schema;
 	const [needle, setNeedle] = useState("");
 	const [scope, setScope] = useState<Scope>("all");
@@ -181,7 +170,6 @@ export const DatabaseLayout = (): ReactElement => {
 
 	useMeasuredHeight(shellRef);
 
-	// The hotkeys library ignores bare `/` while focus is in an editable field.
 	const actions = useMemo<StudioAction[]>(
 		() => [
 			{
@@ -191,7 +179,6 @@ export const DatabaseLayout = (): ReactElement => {
 				hotkey: { key: "/" },
 				keywords: ["find", "filter", "table"],
 				run: () => {
-					// A folded list has nothing to focus, so `/` opens it; the sheet focuses search itself.
 					if (compact) {
 						setDrawerOpen(true);
 						return;
@@ -205,7 +192,6 @@ export const DatabaseLayout = (): ReactElement => {
 	);
 	useRegisterActions(actions);
 
-	// Navigating anywhere closes the sheet, since picking a table is what it was opened for.
 	useEffect(() => {
 		setDrawerOpen(false);
 	}, [location.pathname]);
@@ -221,7 +207,6 @@ export const DatabaseLayout = (): ReactElement => {
 		return Object.keys(seen).sort((a, b) => a.localeCompare(b));
 	}, [tables]);
 
-	// The URL wins, so a shared link to another schema selects it on arrival.
 	const schema = urlSchema ?? pickedSchema ?? schemas[0] ?? "public";
 
 	const groups = useMemo(() => {

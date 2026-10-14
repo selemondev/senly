@@ -1,7 +1,6 @@
 import { createSenly } from "@senly/core";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
-// Invoices and lines are written through `senly.$api`, so numbers, totals and line VAT are the SDK's own.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -48,7 +47,6 @@ const rejection = async (
 	throw new Error("expected the read to reject, but it resolved");
 };
 
-/** The columns hold the bare uuid, not the prefixed public id. */
 const rowId = (publicId: string) => publicId.replace(/^[a-z]+_/, "");
 
 describe.skipIf(skip !== null)(
@@ -87,18 +85,15 @@ describe.skipIf(skip !== null)(
 			kit = await createTestDatabase();
 			cache = await createTestRedis();
 
-			// Same switches launchStudio sets: studio mode skips schedulers and env validation.
 			process.env.SENLY_STUDIO = "1";
 			process.env.NODE_ENV = "development";
 			client = new Redis({ host: cache.host, port: cache.port });
 
-			// SAFETY: the instance's public type is `Payment`, which studio never imports, so the suite reads it structurally.
 			senly = createSenly({
 				appName: "studio-invoice-reads-test",
 				baseURL: "http://127.0.0.1:4983",
 				secret: "studio-invoice-reads-test-secret",
 				database: kit.pool,
-				// SAFETY: bridges ioredis' overloaded signatures onto the adapter's structural client, as the core suites do.
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
 			ctx = await senly.$context;
@@ -110,7 +105,6 @@ describe.skipIf(skip !== null)(
 					last_name: "Lovelace",
 				})
 			).id;
-			// `first_name` is NOT NULL, so it's left empty and the name falls back to the email's local part.
 			bob = (
 				await kit.internalAdapter.createCustomer({
 					email: "bob@example.com",
@@ -168,7 +162,6 @@ describe.skipIf(skip !== null)(
 
 			await create("empty", { customer_id: bob });
 
-			// The filter only needs the column; linking through the api would need a whole subscription with items.
 			const subscription = await kit.pool.query<{ id: string }>(
 				`insert into subscriptions
 				 (id, customer_id, status, current_period_start, current_period_end, updated_at)
@@ -182,8 +175,6 @@ describe.skipIf(skip !== null)(
 				[rowId(subscriptionId), rowId(open)],
 			);
 
-			// Only `invoices.pay` creates intents and it sends an M-Pesa push, so rows are inserted as it leaves them.
-			// An invoice holds at most one non-terminal intent (`payment_intent_open_invoice_idx`).
 			for (const [hoursAgo, status] of [
 				[2, "FAILED"],
 				[1, "REQUIRES_CONFIRMATION"],
@@ -202,7 +193,6 @@ describe.skipIf(skip !== null)(
 		}, 240_000);
 
 		afterAll(async () => {
-			// BullMQ queues hold ioredis connections; close them or the suite hangs.
 			const queues = await senly?.$queues;
 			await Promise.allSettled(
 				Object.values(queues ?? {}).map((queue) => queue.close()),
@@ -239,7 +229,6 @@ describe.skipIf(skip !== null)(
 			});
 			expect(page.data[3]?.createdAt).toMatch(ISO);
 
-			// The api leaves the snapshot column empty, so the name must come from the customer row.
 			const snapshot = await kit.pool.query<{ customer_name: string | null }>(
 				`select customer_name from invoices where id = $1`,
 				[rowId(invoice("send").id)],

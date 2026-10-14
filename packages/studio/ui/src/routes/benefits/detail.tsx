@@ -79,7 +79,6 @@ const TABLE = "benefits";
 
 const EDIT_HOTKEY: RawHotkey = { key: "E" };
 
-/** The SDK refuses to delete a benefit any customer holds right now. */
 const HELD_WHILE_ACTIVE =
 	"Customers still hold this benefit. Deactivate it instead.";
 
@@ -94,7 +93,6 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "json", title: "Metadata" },
 ];
 
-/** The explorer filtered to this one row, which stores the bare uuid. */
 const databaseSearch = (id: string): TableSearch => ({
 	...initialTableSearch("public"),
 	filter: [
@@ -108,7 +106,6 @@ const COUNT = new Intl.NumberFormat("en-US");
 
 const BYTE_UNITS = ["byte", "kilobyte", "megabyte", "gigabyte"] as const;
 
-/** Binary steps, as file managers show sizes. */
 const formatSize = (bytes: number): string => {
 	let size = bytes;
 	let unit = 0;
@@ -124,7 +121,6 @@ const formatSize = (bytes: number): string => {
 	}).format(size);
 };
 
-/** The extension in caps, else the MIME subtype, so a long spreadsheet MIME type fits the column. */
 const fileTypeLabel = (file: BenefitFile): string | null => {
 	const dot = file.filename.lastIndexOf(".");
 	if (dot > 0 && dot < file.filename.length - 1) {
@@ -171,7 +167,6 @@ const PRODUCT_COLUMNS: ReadonlyArray<DomainColumn<AttachedProduct>> = [
 	},
 ];
 
-/** Detach is not destructive: the product and the benefit both stay, and attach undoes it. */
 const detachColumn = ({
 	pendingId,
 	readOnly,
@@ -328,7 +323,6 @@ export const BenefitDetailPage = (): ReactElement => {
 	const navigate = route.useNavigate();
 	const client = useDomainClient();
 	const { handshake } = useConnection();
-	// Disabling the read before the invalidation lands avoids a "No such benefit" flash on the way to the list.
 	const [deleted, setDeleted] = useState(false);
 	const detail = useBenefit(client, id, !deleted);
 	const setActive = useSetBenefitActive(client, id);
@@ -377,7 +371,6 @@ export const BenefitDetailPage = (): ReactElement => {
 		[detachProduct, id, name],
 	);
 
-	// Only what the benefit's state allows reaches the palette, and no write does while Studio is read-only.
 	const actions = useMemo<StudioAction[]>(() => {
 		if (state === undefined) return [];
 		const found: StudioAction[] = [];

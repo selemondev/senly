@@ -49,7 +49,6 @@ const stubFetch = (response: Response) => {
 	return calls;
 };
 
-/** Asserts exactly one request, so a call that never reached fetch fails instead of matching undefined. */
 const onlyCall = (calls: [string, RequestInit][]): [string, RequestInit] => {
 	expect(calls).toHaveLength(1);
 	const [call] = calls;
@@ -63,7 +62,6 @@ afterEach(() => {
 
 describe("productsSearchSchema", () => {
 	it("heals a hand-edited url to the first unfiltered page", () => {
-		// 7 is a valid lane limit but not a picker size, so the select would show a value it has no item for.
 		expect(productsSearchSchema.parse({ limit: "7", status: "nope" })).toEqual(
 			initialProductsSearch,
 		);
@@ -88,7 +86,6 @@ describe("productsSearchSchema", () => {
 	});
 
 	it("heals a search term the lane would refuse as too long", () => {
-		// The lane caps search at 100 trimmed characters and answers invalid_query past that.
 		expect(productsSearchSchema.parse({ q: "k".repeat(101) }).q).toBe("");
 		const padded = ` ${"k".repeat(100)} `;
 		expect(productsSearchSchema.parse({ q: padded }).q).toBe(padded);
@@ -107,7 +104,6 @@ describe("productQueryFromSearch", () => {
 	});
 
 	it("sends no filter for all and no search for a blank box", () => {
-		// The lane rejects `search: ""`, so a cleared box must drop the key.
 		const query = productQueryFromSearch({ ...initialProductsSearch, q: "  " });
 		expect(query).not.toHaveProperty("active");
 		expect(query).not.toHaveProperty("search");
@@ -125,7 +121,6 @@ describe("domain client products", () => {
 		const calls = stubFetch(answer(PRODUCT, 201));
 		const client = createDomainClient(CONNECTOR, PAIRING);
 
-		// The create schema's inferred type is the parsed one, so callers spell out its defaults.
 		const input = { name: "Starter kit", type: "good", active: true };
 		await expect(client.createProduct(input)).resolves.toMatchObject({
 			id: ID,
@@ -143,7 +138,6 @@ describe("domain client products", () => {
 	});
 
 	it("archives and unarchives through their own action paths", async () => {
-		// Separate routes, not one PUT: the lane journals `products.archive` as its own op.
 		const calls = stubFetch(answer({ ...PRODUCT, active: false }));
 		const client = createDomainClient(CONNECTOR, PAIRING);
 

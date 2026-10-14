@@ -11,12 +11,10 @@ import {
 import type { BenefitGrantListQueryInput } from "../../../../src/lanes/domain/contract";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 
-/** Every field heals with `.catch`, so a hand-edited URL falls back to the first unfiltered page. */
 export const benefitGrantsSearchSchema = z
 	.object({
 		limit: pageSizeField,
 		...cursorSearchFields,
-		// The lane rejects a cursor that is not a grant id, so a bad one falls back to the first page.
 		starting_after: benefitGrantIdSchema.optional().catch(undefined),
 		ending_before: benefitGrantIdSchema.optional().catch(undefined),
 		status: benefitGrantStatusSchema.optional().catch(undefined),
@@ -24,7 +22,6 @@ export const benefitGrantsSearchSchema = z
 		benefit: benefitIdSchema.optional().catch(undefined),
 		customer: customerIdSchema.optional().catch(undefined),
 	})
-	// The lane rejects both cursors together, so a URL carrying both keeps only `starting_after`.
 	.transform((search) =>
 		search.starting_after === undefined
 			? search

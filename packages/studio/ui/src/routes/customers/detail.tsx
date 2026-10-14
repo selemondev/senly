@@ -175,7 +175,6 @@ const SUBSCRIPTION_COLUMNS: ReadonlyArray<DomainColumn<CustomerSubscription>> =
 			header: "Collection",
 			kind: "text",
 			priority: 3,
-			// The row types the method as a string, so an unknown one shows as itself.
 			cell: (row) =>
 				Object.hasOwn(COLLECTION_METHOD_LABELS, row.collectionMethod)
 					? COLLECTION_METHOD_LABELS[
@@ -322,7 +321,6 @@ export const CustomerDetailPage = (): ReactElement => {
 	const navigate = route.useNavigate();
 	const client = useDomainClient();
 	const { handshake } = useConnection();
-	// Disabling the read before the invalidation lands avoids a "No such customer" flash on the way back to the list.
 	const [deleted, setDeleted] = useState(false);
 	const detail = useCustomer(client, id, !deleted);
 	const [editing, setEditing] = useState(false);

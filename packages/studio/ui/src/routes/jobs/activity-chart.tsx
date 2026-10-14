@@ -1,4 +1,3 @@
-// Adapted from Workbench (github.com/pontusab/workbench), MIT © 2026 Pontus Abrahamsson.
 import {
 	ChartContainer,
 	ChartTooltip,
@@ -27,14 +26,12 @@ const SPAN = new Intl.DateTimeFormat(undefined, {
 	minute: "2-digit",
 });
 
-/** A pair of bucket indexes: `anchor` stays where the drag or Shift-selection began, `end` follows. */
 type Span = { anchor: number; end: number };
 
 export type ActivityRange = { from: string; to: string };
 
 const DIMMED = 0.3;
 
-/** Buckets an edge day needs for its label to fit under it at a 320px width. */
 const EDGE_DAY_MIN = 3;
 
 const spanBounds = (span: Span): [number, number] => [
@@ -42,11 +39,6 @@ const spanBounds = (span: Span): [number, number] => [
 	Math.max(span.anchor, span.end),
 ];
 
-/**
- * Recharts pulls in d3, so this module loads on its own when Runs first draws it.
- * Dragging across bars, or arrow keys then Enter, selects a time range. `queue` and `state` name the filter the
- * activity was read with; a completed or failed state draws only that series.
- */
 const ActivityChart = ({
 	activity,
 	range,
@@ -73,7 +65,6 @@ const ActivityChart = ({
 		return { from: start, to: new Date(lastStart + bucketMs).toISOString() };
 	};
 
-	// The drag commits on any mouseup, so releasing past the chart's edge still selects.
 	const dragRef = useRef(drag);
 	const selectRef = useRef<(span: Span) => void>(() => {});
 	useLayoutEffect(() => {
@@ -109,9 +100,6 @@ const ActivityChart = ({
 		lit: lit(index, bucket.start),
 	}));
 
-	// One tick per local day, under the middle of its buckets; the last day's sits on its first bucket, as far from
-	// the right edge as the day allows. The window cuts its first and last day short, and an edge day with fewer
-	// buckets than EDGE_DAY_MIN gets no tick, so its label never clips at the chart's edge.
 	const days: string[][] = [];
 	for (const bucket of buckets) {
 		const current = days.at(-1);
@@ -217,7 +205,6 @@ const ActivityChart = ({
 					barCategoryGap="12%"
 					accessibilityLayer={false}
 					onMouseDown={(state) => {
-						// Off the bars the index is null, and Number(null) would read as the oldest bucket.
 						if (state.activeTooltipIndex == null) return;
 						const index = Number(state.activeTooltipIndex);
 						if (Number.isInteger(index)) setDrag({ anchor: index, end: index });
@@ -297,7 +284,6 @@ const ActivityChart = ({
 				Arrow keys move between buckets, Shift with an arrow extends the range,
 				Enter filters runs to it.
 			</p>
-			{/* Always mounted: a live region inserted along with its text is often not announced. */}
 			<p className="studio-visually-hidden" role="status">
 				{cursor === null ? "" : spanText(cursor)}
 			</p>

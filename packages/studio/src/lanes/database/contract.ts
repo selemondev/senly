@@ -1,10 +1,7 @@
-// Imported by both the connector and the UI, so this module holds only types and zod schemas.
-// Cells travel JSON-safe; bigint and numeric go as decimal strings so precision survives.
 import * as z from "zod";
 
 export const DATABASE_LANE_BASE = "/api/studio/database";
 
-/** Postgres only, because `KyselyDatabaseType` has one member. */
 export const databaseDialectSchema = z.enum(["postgres"]);
 export type DatabaseDialect = z.infer<typeof databaseDialectSchema>;
 
@@ -47,7 +44,6 @@ export const tableMetaSchema = z.object({
 	primaryKey: z.array(z.string()),
 	foreignKeys: z.array(foreignKeyMetaSchema),
 	indexes: z.array(indexMetaSchema),
-	/** Planner estimate; exact counts come from the count endpoint. */
 	approximateRowCount: z.number().int().nullable(),
 	senlyOwned: z.boolean(),
 });
@@ -58,7 +54,6 @@ export const schemaSnapshotSchema = z.object({
 	tables: z.array(tableMetaSchema),
 	capturedAt: z.string(),
 	readOnly: z.boolean(),
-	/** md5 of `dialect` and `tables`; a write token issued under one hash is refused once it changes. */
 	schemaHash: z.string().length(32),
 });
 export type SchemaSnapshot = z.infer<typeof schemaSnapshotSchema>;
@@ -141,7 +136,6 @@ export const rowsPageSchema = z.object({
 	schema: z.string(),
 	columns: z.array(z.string()),
 	rows: z.array(z.array(cellValueSchema)),
-	/** The page size applied; an over-max request fails as `invalid_query` instead of being shortened. */
 	limit: z.number().int(),
 	offset: z.number().int(),
 	tookMs: z.number(),
@@ -156,29 +150,23 @@ export const rowCountSchema = z.object({
 });
 export type RowCount = z.infer<typeof rowCountSchema>;
 
-// The console's read fence is Postgres's `begin read only` on a pinned connection, not the keyword check in `run.ts`.
 export const QUERY_SQL_MAX_CHARS = 100_000;
 export const QUERY_STATEMENTS_MAX = 10;
 export const QUERY_ROWS_MAX = 500;
 export const QUERY_TIMEOUT_MS_DEFAULT = 10_000;
 export const QUERY_TIMEOUT_MS_MAX = 30_000;
 
-/** Console runs in flight across all callers; each pins a pool connection (`pg` defaults to ten) and cancel needs one more. */
 export const QUERY_RUNS_MAX = 2;
 
-/** Whole-run ceiling, since `timeoutMs` bounds one statement and a full document could otherwise hold a connection for five minutes. */
 export const QUERY_RUN_TIMEOUT_MS = 60_000;
 
-/** Byte budget for one run's whole result, because {@link QUERY_ROWS_MAX} caps only rows and one Postgres value can be 1 GB. */
 export const QUERY_BYTES_MAX = 8 * 1024 * 1024;
 
 export const queryRequestSchema = z.object({
 	sql: z.string().min(1).max(QUERY_SQL_MAX_CHARS),
-	/** Client-generated id and the only handle `/cancel` has; a second run under a live id is refused. */
 	runId: z.string().min(8).max(64),
 	timeoutMs: z.number().int().positive().max(QUERY_TIMEOUT_MS_MAX).optional(),
 	rowLimit: z.number().int().positive().max(QUERY_ROWS_MAX).optional(),
-	/** Token from a `confirmation_required` reply; without it the request is only a preview. */
 	confirmationToken: z.string().min(16).max(64).optional(),
 });
 export type QueryRequest = z.infer<typeof queryRequestSchema>;
@@ -188,21 +176,12 @@ export const cancelRequestSchema = z.object({
 });
 export type CancelRequest = z.infer<typeof cancelRequestSchema>;
 
-/**
- * `true` means the run will reject with `cancelled`. A run that has sent `commit` is no longer
- * cancellable, because Postgres may already have committed.
- */
 export const cancelResultSchema = z.object({ cancelled: z.boolean() });
 export type CancelResult = z.infer<typeof cancelResultSchema>;
 
-/** DML the console runs after confirmation; other non-read statements are refused with `write_statement`. */
 export const writeKindSchema = z.enum(["insert", "update", "delete"]);
 export type WriteKind = z.infer<typeof writeKindSchema>;
 
-/**
- * `empty` is a comment-only statement, kept so indexes match the document and never sent.
- * `explain` carries its plan as one `plan` cell; `write` ran confirmed, outside the read transaction.
- */
 export const statementKindSchema = z.enum([
 	"rows",
 	"explain",
@@ -221,7 +200,6 @@ export type StatementLocation = z.infer<typeof statementLocationSchema>;
 export const statementResultSchema = statementLocationSchema.extend({
 	sql: z.string(),
 	kind: statementKindSchema,
-	/** Set only for `write`; `applied` is the command-tag count, not the RETURNING rows. */
 	write: z
 		.object({
 			kind: writeKindSchema,
@@ -230,15 +208,10 @@ export const statementResultSchema = statementLocationSchema.extend({
 		})
 		.optional(),
 	columns: z.array(z.string()),
-	/**
-	 * "timestamp" where the driver returned Date values, else null; derived from values because kysely reports no field types.
-	 * Optional because the hosted UI also reads results from older connectors.
-	 */
 	columnTypes: z.array(z.string().nullable()).optional(),
 	rows: z.array(z.array(cellValueSchema)),
 	rowCount: z.number().int().nonnegative(),
 	truncated: z.boolean(),
-	/** Which cap cut the rows; with `bytes`, rows past the budget are not in `rowCount` either. */
 	truncatedBy: z.enum(["rows", "bytes"]).optional(),
 	tookMs: z.number().nonnegative(),
 });
@@ -250,27 +223,21 @@ export const queryResultSchema = z.object({
 });
 export type QueryResult = z.infer<typeof queryResultSchema>;
 
-/** One write in a confirmation preview, parsed by the classifier and never executed. */
 export const writePreviewStatementSchema = z.object({
-	index: z.number().int().nonnegative(), // matches statementLocationSchema
+	index: z.number().int().nonnegative(),
 	kind: writeKindSchema,
-	tables: z.array(z.string()).min(1), // parsed targets, unquoted, lowercase
+	tables: z.array(z.string()).min(1),
 	sql: z.string(),
 });
 export type WritePreviewStatement = z.infer<typeof writePreviewStatementSchema>;
 
-/** Single-use and bound to the exact document text, so a confirmed write is one the server asked for. */
 export const writePreviewSchema = z.object({
 	statements: z.array(writePreviewStatementSchema).min(1),
 	token: z.string().min(16).max(64),
-	expiresAt: z.number().int().positive(), // epoch ms
+	expiresAt: z.number().int().positive(),
 });
 export type WritePreview = z.infer<typeof writePreviewSchema>;
 
-/**
- * A Postgres plan node under lane-owned keys. `actualMs` is inclusive and multiplied by loops, row
- * counts stay per-loop, and measured fields are null without ANALYZE.
- */
 export type ExplainNode = {
 	label: string;
 	costTotal: number | null;
@@ -278,10 +245,6 @@ export type ExplainNode = {
 	rowsActual: number | null;
 	actualMs: number | null;
 	parentRelationship: string | null;
-	/**
-	 * Branch name such as `CTE big` or `SubPlan 1`. A CTE's time is also counted in every `CTE Scan`
-	 * that reads it, so self time must not subtract it twice.
-	 */
 	subplanName: string | null;
 	detail: string[];
 	children: ExplainNode[];
@@ -301,14 +264,6 @@ export const explainNodeSchema: z.ZodType<ExplainNode> = z.lazy(() =>
 	}),
 );
 
-/**
- * Stable codes the UI explains instead of showing raw driver messages.
- * - `no_sql_access`: the app passed an adapter factory, so no raw driver is available.
- * - `confirmation_expired`: the token is past its TTL or already used.
- * - `schema_drift`: the schema changed between preview and confirmation; nothing ran.
- * - `write_statement`: not DML (DDL, transaction control, locking reads, `SELECT … INTO`), refused before it is sent.
- * - `cancelled`: the caller called `/cancel` or closed the socket.
- */
 export const databaseErrorCodeSchema = z.enum([
 	"no_sql_access",
 	"unsupported_dialect",
@@ -331,7 +286,6 @@ export const databaseErrorSchema = z.object({
 	code: databaseErrorCodeSchema,
 	message: z.string(),
 	statement: statementLocationSchema.optional(),
-	/** Set only on `confirmation_required`; resubmitting with its token is the only path to a write. */
 	preview: writePreviewSchema.optional(),
 	statements: z.array(statementResultSchema).optional(),
 });
@@ -360,13 +314,11 @@ export const decodeRowsQuery = (
 ): z.ZodSafeParseResult<RowsQuery> => {
 	const filters: RowFilter[] = [];
 	for (const raw of params.getAll("filter")) {
-		// `column:operator:value` — the value may itself contain colons.
 		const firstColon = raw.indexOf(":");
 		const secondColon = raw.indexOf(":", firstColon + 1);
 		if (firstColon === -1 || secondColon === -1) continue;
 		filters.push({
 			column: raw.slice(0, firstColon),
-			// SAFETY: `rowsQuerySchema` below rejects anything outside the operator enum.
 			operator: raw.slice(firstColon + 1, secondColon) as FilterOperator,
 			value: raw.slice(secondColon + 1),
 		});

@@ -75,8 +75,6 @@ export function InvoiceArt() {
 								</span>
 								<span className="relative flex shrink-0">
 									{step.id === "soon" ? (
-										// Out of flow so the still art's label keeps its full width, and outside the
-										// note because the note's blur filter clips overflowing children.
 										<span
 											data-pf-anim=""
 											className="pf-invoices__envelope--soon absolute inset-y-0 right-full mr-1.5 flex items-center text-fd-muted-foreground max-[22.5rem]:hidden"

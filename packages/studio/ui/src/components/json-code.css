@@ -23,7 +23,6 @@
 	color: var(--senly-code-literal);
 }
 
-/* Italic marks `null` as an absence rather than a value. */
 .senly-json__null {
 	color: var(--senly-code-literal);
 	font-style: italic;

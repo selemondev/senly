@@ -1,8 +1,3 @@
-/**
- * The slice of BullMQ the jobs lane uses, typed structurally: Studio reads the app's own `Queue` objects and does
- * not depend on `bullmq`, so an app on a nearby BullMQ release still fits. Matches bullmq 5.x.
- */
-
 export interface JobLike {
 	id?: string;
 	name: string;
@@ -38,7 +33,6 @@ export interface JobSchedulerLike {
 	template?: { data?: unknown; opts?: object };
 }
 
-/** ioredis, as far as the sampler needs it; bullmq types its client loosely, so callers narrow with {@link isRedisLike}. */
 export interface RedisLike {
 	zrevrangebyscore(
 		key: string,
@@ -86,7 +80,6 @@ export interface QueueLike {
 	): Promise<{ id?: string }>;
 }
 
-/** A queue the lane serves, with Senly's key for it (`payment`, `plugin:<namespace>`). */
 export interface JobsQueue {
 	key: string;
 	queue: QueueLike;

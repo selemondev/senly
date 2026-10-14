@@ -61,12 +61,10 @@ const rejection = async (
 	return failure as StudioDomainError;
 };
 
-/** Typed as the schema's own key so the fixture can't drift from the contract. */
 const payloadContractKey: keyof WebhookEndpointSummary = "eventShape";
 describe("phase 3 id shapes", () => {
 	it("accepts only a pi_-prefixed uuid as a payment intent id", () => {
 		expect(paymentIntentIdSchema.safeParse(INTENT_ID).success).toBe(true);
-		// A wrong prefix is a caller error the lane can name, not a uuid parse failure in the driver.
 		expect(
 			paymentIntentIdSchema.safeParse(
 				"txn_01234567-89ab-cdef-0123-456789abcdef",
@@ -145,7 +143,6 @@ describe("phase 3 list queries", () => {
 		);
 		expect(parsed.success).toBe(true);
 		if (!parsed.success) throw new Error("expected the query to parse");
-		// `limit` gets its default, so a filter-only request still gets a bounded page.
 		expect(parsed.data).toEqual({ limit: 50, customer: CUSTOMER_ID });
 	});
 
@@ -156,7 +153,6 @@ describe("phase 3 list queries", () => {
 			query: T,
 		): boolean => decode(new URLSearchParams(encode(query))).success;
 
-		// The pairs are hand-written, and one swapped wire name would silently drop a filter.
 		expect(
 			roundTrip(encodeTransactionListQuery, decodeTransactionListQuery, {
 				customer: CUSTOMER_ID,
@@ -185,7 +181,6 @@ describe("phase 3 list queries", () => {
 			}),
 		).toBe(true);
 
-		// An `active` that is neither true nor false is a caller error, not a silently dropped filter.
 		expect(
 			decodeWebhookEndpointListQuery(new URLSearchParams("active=maybe"))
 				.success,
@@ -215,7 +210,6 @@ describe("phase 3 list queries", () => {
 		expect(
 			decodeReceiptListQuery(new URLSearchParams("match=paid")).success,
 		).toBe(false);
-		// A blank search is no search, so the encoder drops it.
 		expect(encodeReceiptListQuery({ search: "  " })).toBe("");
 	});
 
@@ -498,11 +492,9 @@ describe("phase 3 error codes and ops", () => {
 		expect(domainOpSchema.parse("benefit_grants.get")).toBe(
 			"benefit_grants.get",
 		);
-		// Grants change only through purchases, so Studio has no write for them.
 		expect(domainOpSchema.safeParse("benefit_grants.create").success).toBe(
 			false,
 		);
-		// The money half is read-only; the retry is its only write.
 		expect(domainOpSchema.safeParse("payment_intents.delete").success).toBe(
 			false,
 		);
@@ -603,7 +595,6 @@ describe("retryWebhookDelivery (the phase 3 write)", () => {
 
 		const summary = await retryWebhookDelivery(api, DELIVERY_ID);
 
-		// The id is a path parameter in `ctx.params`, never a body field.
 		expect(contexts).toEqual([{ params: { id: DELIVERY_ID } }]);
 		expect(summary).toEqual({
 			id: DELIVERY_ID,
@@ -627,7 +618,6 @@ describe("retryWebhookDelivery (the phase 3 write)", () => {
 			new Error(`Webhook delivery ${DELIVERY_ID} not found`),
 			{ statusCode: 404 },
 		);
-		// The endpoint factory wraps every handler failure one link deep.
 		const wrapped = Object.assign(new Error(notFound.message), {
 			name: "ENDPOINT_ERROR",
 			cause: notFound,
@@ -640,7 +630,6 @@ describe("retryWebhookDelivery (the phase 3 write)", () => {
 			const failure = await rejection(() =>
 				retryWebhookDelivery(api, DELIVERY_ID),
 			);
-			// The not-found code names this resource; the api's message passes through unchanged.
 			expect(failure.code).toBe("unknown_webhook_delivery");
 			expect(failure.message).toBe(`Webhook delivery ${DELIVERY_ID} not found`);
 			expect(DOMAIN_ERROR_STATUS[failure.code]).toBe(404);

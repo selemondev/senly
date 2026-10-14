@@ -1,5 +1,3 @@
-// These routes sit outside the pairing guard: a browser loading the document and its
-// assets cannot attach `x-studio-token`, and the bundle is public anyway.
 import { extname, join, resolve } from "node:path";
 
 import { studioPackageDir } from "./package-dir";
@@ -10,11 +8,9 @@ export const SHELL_BUILD_COMMAND = "bun run --cwd packages/studio build:ui";
 
 export type ShellAssets = StaticAssets;
 
-/** Resolved from this package, not the cwd, because the connector runs from the user's project. */
 export const defaultShellRoot = (): string =>
 	join(studioPackageDir(), "ui", "dist");
 
-// The bundle is built with `base: "./"`, so pin a root `<base>` or deep routes load assets from the wrong path on reload.
 const withRootBase = (html: string): string =>
 	html.includes("<base ")
 		? html
@@ -29,11 +25,9 @@ const escapeHtml = (value: string): string =>
 
 export const createShellAssets = (input: {
 	root?: string | undefined;
-	/** Page served while no bundle exists, so an unbuilt install still proves the connection. */
 	shellHtml: string;
 }): ShellAssets => {
 	const root = resolve(input.root ?? defaultShellRoot());
-	// Rendered once at boot because the banner is fixed for the connector's life.
 	const page = input.shellHtml.replace(
 		"</main>",
 		[
@@ -56,7 +50,6 @@ export const createShellAssets = (input: {
 	return createStaticAssets({
 		root,
 		base: "",
-		// Asset urls get a 404, because html under a `.js` url surfaces as a mime error instead.
 		missing: ({ target }) =>
 			extname(target) === "" || extname(target) === ".html"
 				? unbuilt

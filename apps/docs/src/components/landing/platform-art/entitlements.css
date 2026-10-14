@@ -1,11 +1,3 @@
-/*
- * Beat, in seconds after the card's delay (14s cycle, 1s = 7.143%):
- * 0–0.3 the cleared pill dims out, 0.45–0.85 a new one pops in, 0.75–1.15 its check draws,
- * 1.15–2.9 the brand line runs to Features, Credits, then License key, each chip lighting as
- * the line reaches it, 4.6–5.1 everything settles back to the still art.
- * Keyframes spell out --pf-ease / --pf-ease-in-out: Chromium ignores var() timing functions there.
- */
-
 .pf-ent__pill {
 	animation: pf-ent-pill var(--pf-cycle) linear calc(var(--pf-delay) * 1s)
 		infinite both;
@@ -84,7 +76,6 @@
 	}
 }
 
-/* The check path is ~7.3 units long; the 10-unit gap keeps its round cap hidden while undrawn. */
 @keyframes pf-ent-check {
 	0%,
 	3.214% {

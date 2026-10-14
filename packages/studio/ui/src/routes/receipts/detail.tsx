@@ -47,13 +47,11 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "json", title: "Raw payload" },
 ];
 
-/** The explorer filtered to this one row; receipt ids are already the bare row uuid. */
 const databaseSearch = (id: string): TableSearch => ({
 	...initialTableSearch("public"),
 	filter: [encodeFilter({ column: "id", operator: "eq", value: id })],
 });
 
-/** `rawPayload` is `{ callback, payload }`; anything else still shows, whole, as the payload. */
 const payloadSections = (
 	raw: unknown,
 ): ReadonlyArray<{ label: string; value: unknown }> => {
@@ -69,7 +67,6 @@ const payloadSections = (
 	return [{ label: "Payload", value: raw }];
 };
 
-/** `TransTime` is `YYYYMMDDHHmmss` in Nairobi time, so it is spaced out, not converted. */
 const formatProviderTime = (raw: string): string => {
 	const parts = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(raw);
 	if (parts === null) return raw;
@@ -77,7 +74,6 @@ const formatProviderTime = (raw: string): string => {
 	return `${year}-${month}-${day} ${hour}:${minute}:${second}`;
 };
 
-/** `OrgAccountBalance` is a major-unit decimal string; anything unparsable shows as sent. */
 const formatBalance = (raw: string, currency: string): string => {
 	const amount = Number(raw.replaceAll(",", "").trim());
 	if (raw.trim() === "" || !Number.isFinite(amount)) return raw;

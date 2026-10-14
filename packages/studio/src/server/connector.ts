@@ -25,16 +25,13 @@ export const startStudioConnector = async (options: {
 	database?: DatabaseLane | undefined;
 	reference?: ReferenceLane | undefined;
 	referenceAssets?: ReferenceAssets | undefined;
-	/** A path rather than a mount, because the fallback page is always this connector's banner shell. */
 	shellRoot?: string | undefined;
 	domain?: DomainRoute[] | undefined;
 	system?: { routes: SystemRoute[] } | undefined;
 	jobs?: JobsRouteHandlers | undefined;
-	/** Absent only in suites that boot a bare connector; `launchStudio` always supplies one. */
 	journal?: RpcJournal | undefined;
 }): Promise<{ url: string; stop(): Promise<void> }> => {
 	const allowedOrigins = studioOriginAllowlist(options.port);
-	// Built once at boot because the guard, banner page and asset mounts never change for this connector.
 	const ctx: StudioRouterContext = {
 		guard: createStudioGuard(options.token, allowedOrigins),
 		allowedOrigins,
@@ -61,7 +58,6 @@ export const startStudioConnector = async (options: {
 		server.listen(options.port, "127.0.0.1", () => resolve());
 	});
 
-	// Report the bound port, because tests pass 0 to get any free port.
 	const address = server.address();
 	const boundPort =
 		address !== null && typeof address === "object"
@@ -70,10 +66,7 @@ export const startStudioConnector = async (options: {
 
 	const closeServer = (): Promise<void> =>
 		new Promise<void>((resolve, reject) => {
-			// Drops keep-alive sockets so close() does not wait on an idle browser tab (Node 18.2+ and Bun).
 			server.closeAllConnections();
-			// Node keeps listening until close(); Bun also tears down the listener here, and a follow-up
-			// close() would reject with ERR_SERVER_NOT_RUNNING.
 			if (!server.listening) {
 				resolve();
 				return;
@@ -87,9 +80,7 @@ export const startStudioConnector = async (options: {
 		url: `http://127.0.0.1:${boundPort}`,
 		stop: async () => {
 			await closeServer();
-			// The lane owns the driver handle it opened for this run.
 			await options.database?.close();
-			// Let the last entries land before the process can exit.
 			await options.journal?.flush();
 		},
 	};

@@ -1,7 +1,6 @@
 import { createContext, createElement, useContext, useMemo } from "react";
 import type { ReactElement, ReactNode } from "react";
 
-/** What the enqueue sheet opens prefilled with; Clone fills it from an existing job. */
 export type JobDraft = {
 	queue?: string;
 	name?: string;

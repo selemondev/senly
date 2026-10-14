@@ -27,7 +27,6 @@ import type {
 	PriceFormValues,
 } from "../prices/price-form";
 
-/** Named for the page, not the SDK: four dimension boxes become one `package_dimensions` and feature lines become `marketing_features`. */
 export type ProductFormValues = {
 	name: string;
 	description: string;
@@ -53,7 +52,6 @@ export const PACKAGE_DIMENSIONS = [
 ] as const;
 export type PackageDimension = (typeof PACKAGE_DIMENSIONS)[number];
 
-/** A function rather than a constant, so no caller can share its arrays. */
 export const emptyProductForm = (): ProductFormValues => ({
 	name: "",
 	description: "",
@@ -69,13 +67,11 @@ export const emptyProductForm = (): ProductFormValues => ({
 const numberText = (value: number | null): string =>
 	value === null ? "" : String(value);
 
-/** A product stored without a type shows as a service, the SDK's default. */
 export const productFormFrom = (product: ProductFull): ProductFormValues => ({
 	name: product.name,
 	description: product.description ?? "",
 	type: product.type ?? "service",
 	url: product.url ?? "",
-	// A stored 0 means no VAT; the box shows it as empty, like the detail page.
 	tax: product.tax === 0 ? "" : numberText(product.tax),
 	shippable: product.shippable ?? false,
 	packageDimensions: {
@@ -108,7 +104,6 @@ export type ProductUpdateVerdict =
 
 const NAME_REQUIRED = "Enter a product name";
 
-/** Rewords schema issues, since messages like "Too small: expected number to be >0" describe the parser. */
 const issueErrors = (
 	issues: readonly { path: PropertyKey[]; message: string }[],
 	values: ProductFormValues,
@@ -151,7 +146,6 @@ const issueErrors = (
 			case "metadata":
 				errors.metadata ??= issue.message;
 				break;
-			// The form builds every path it sends, and a message on the wrong box is worse than none.
 			default:
 				break;
 		}
@@ -159,7 +153,6 @@ const issueErrors = (
 	return errors;
 };
 
-/** `Number("")` is 0, so an empty box is no number; other text becomes NaN for the schema to reject. */
 const numberFrom = (text: string): number | undefined => {
 	const trimmed = text.trim();
 	return trimmed === "" ? undefined : Number(trimmed);
@@ -173,7 +166,6 @@ type DimensionsDraft =
 			errors: Partial<Record<PackageDimension, string>>;
 	  };
 
-/** All empty means no package; otherwise each missing box gets the error, not the filled ones. */
 const draftDimensions = (
 	boxes: ProductFormValues["packageDimensions"],
 ): DimensionsDraft => {
@@ -196,7 +188,6 @@ const draftDimensions = (
 const hasKeys = (record: Record<string, unknown>): boolean =>
 	Object.keys(record).length > 0;
 
-/** Features as the SDK takes them: an empty line is a box, not a feature. */
 const featureNames = (features: readonly string[]): string[] =>
 	features.flatMap((feature) => {
 		const name = feature.trim();
@@ -206,7 +197,6 @@ const featureNames = (features: readonly string[]): string[] =>
 const featureList = (features: readonly string[]): { name: string }[] =>
 	featureNames(features).map((name) => ({ name }));
 
-/** Builds the body key by key so omitted fields are absent; shipping goes only with a good. */
 const productCreateDraft = (
 	values: ProductFormValues,
 ): { body: Record<string, unknown>; errors: ProductFormErrors } => {
@@ -246,7 +236,6 @@ const productCreateDraft = (
 	return { body, errors };
 };
 
-/** A tier table cannot fold into `default_price_data`, so Graduated and Volume create the product, then the price. */
 export type ProductCreatePlan =
 	| {
 			kind: "invalid";
@@ -260,10 +249,6 @@ export type ProductCreatePlan =
 			price: PriceDraft & { active: true; makeDefault: true };
 	  };
 
-/**
- * Validated together so an invalid price never leaves a product behind.
- * The first price is always active and the default, so the sheet hides those switches.
- */
 export const productCreatePlan = (
 	values: ProductFormValues,
 	price?: PriceFormValues,
@@ -284,7 +269,6 @@ export const productCreatePlan = (
 	const parsed = productCreateInputSchema.safeParse(body);
 	if (!parsed.success) {
 		issueErrors(parsed.error.issues, values, errors);
-		// Unexpected, since the draft passed the stricter price schema, but the price section must still say why.
 		const rejected = parsed.error.issues.find(
 			(issue) => issue.path[0] === "default_price_data",
 		);
@@ -303,7 +287,6 @@ export const productCreatePlan = (
 	return { kind: "single", input: parsed.data };
 };
 
-/** Speaks of the price alone, since the product exists and "nothing was saved" would contradict its page. */
 export const firstPriceFailure = (error: Error): string => {
 	if (!(error instanceof DomainLaneError)) {
 		return "The connector did not confirm the price. If it isn't in the prices list below, add it again.";
@@ -326,13 +309,11 @@ const dimensionTrace = (
 		PACKAGE_DIMENSIONS.map((dimension) => boxes[dimension].trim()),
 	);
 
-/** `default_price` is not nullable, so an empty choice is never a change. */
 const defaultChanged = (
 	defaultPriceId: string | null,
 	chosenDefault: string | null,
 ): boolean => chosenDefault !== null && chosenDefault !== defaultPriceId;
 
-/** Diffs against `shown`; the update schema has no `tax`, and metadata is sent whole because the column is replaced. */
 export const productUpdatePatch = (
 	shown: ProductFormValues,
 	values: ProductFormValues,
@@ -348,7 +329,6 @@ export const productUpdatePatch = (
 		else patch.name = name;
 	}
 
-	// The update schema makes `description` non-nullable, so "" is how it is cleared.
 	const description = values.description.trim();
 	if (description !== shown.description.trim()) patch.description = description;
 
@@ -369,8 +349,6 @@ export const productUpdatePatch = (
 			if (dimensions.state === "empty") {
 				patch.package_dimensions = null;
 			} else {
-				// Sent even with a box missing, so the schema's verdict on the
-				// boxes that are filled arrives in the same round as that one.
 				patch.package_dimensions = dimensions.value;
 				if (hasKeys(dimensions.errors)) {
 					errors.packageDimensions = dimensions.errors;
@@ -412,7 +390,6 @@ export const productUpdatePatch = (
 	};
 };
 
-/** Leaves out blank features, untouched metadata rows and a service's hidden shipping boxes, since none are sent. */
 const formTrace = (values: ProductFormValues): string =>
 	JSON.stringify([
 		values.name.trim(),
@@ -441,6 +418,5 @@ export const editFormDirty = (
 	formTrace(values) !== formTrace(shown) ||
 	defaultChanged(defaultPriceId, chosenDefault);
 
-/** The name is what a person recognises, and a product always has one. */
 export const deleteConfirmationTarget = (product: ProductSummary): string =>
 	product.name;

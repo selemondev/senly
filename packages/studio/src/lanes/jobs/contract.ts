@@ -1,7 +1,3 @@
-// Adapted from Workbench (github.com/pontusab/workbench), MIT © 2026 Pontus Abrahamsson.
-/**
- * Shared by the connector's jobs lane and the studio shell, so it holds only zod schemas, types and constants.
- */
 import * as z from "zod";
 
 export const JOBS_LANE_BASE = "/api/studio/jobs";
@@ -15,11 +11,9 @@ export const JOBS_SCHEDULERS_PATH = `${JOBS_LANE_BASE}/schedulers`;
 export const JOBS_ENQUEUE_PATH = `${JOBS_LANE_BASE}/enqueue`;
 export const JOBS_BULK_PATH = `${JOBS_LANE_BASE}/bulk`;
 
-/** Queues are addressed by their BullMQ name (`senly-payment-process`), which is unique per Redis. */
 export const jobsQueuePath = (queue: string): string =>
 	`${JOBS_LANE_BASE}/queues/${encodeURIComponent(queue)}`;
 
-/** Scheduler-made ids carry colons (`repeat:<key>:<ms>`), so ids are always encoded. */
 export const jobPath = (queue: string, id: string): string =>
 	`${jobsQueuePath(queue)}/jobs/${encodeURIComponent(id)}`;
 
@@ -29,7 +23,6 @@ export const schedulerRunPath = (queue: string, key: string): string =>
 export const JOBS_RUN_LIMIT_MAX = 100;
 export const JOBS_BULK_MAX = 500;
 
-/** Failed and completed jobs read per queue for metrics and error groups; `sampled` reports when it was reached. */
 export const JOBS_SAMPLE_CAP = 1000;
 
 export const jobStateSchema = z.enum([
@@ -45,7 +38,6 @@ export const jobStateSchema = z.enum([
 ]);
 export type JobState = z.infer<typeof jobStateSchema>;
 
-/** The states a job list can be filtered to; `unknown` is only ever reported. */
 export const jobListStateSchema = jobStateSchema.exclude(["unknown"]);
 export type JobListState = z.infer<typeof jobListStateSchema>;
 export const JOB_LIST_STATES = jobListStateSchema.options;
@@ -63,13 +55,10 @@ export const jobCountsSchema = z.object({
 export type JobCounts = z.infer<typeof jobCountsSchema>;
 
 export const queueSummarySchema = z.object({
-	/** BullMQ name, the id used in every path. */
 	name: z.string(),
-	/** Senly's queue key (`payment`), or `plugin:<namespace>` for a plugin queue. */
 	key: z.string(),
 	counts: jobCountsSchema,
 	paused: z.boolean(),
-	/** `null` when Redis refuses `CLIENT LIST`. */
 	workers: z.number().int().nullable(),
 });
 export type QueueSummary = z.infer<typeof queueSummarySchema>;
@@ -77,7 +66,6 @@ export type QueueSummary = z.infer<typeof queueSummarySchema>;
 export const jobRefSchema = z.object({ queue: z.string(), id: z.string() });
 export type JobRef = z.infer<typeof jobRefSchema>;
 
-/** One hour of finished jobs; durations are `null` for an hour with no finished job. */
 export const hourlyBucketSchema = z.object({
 	start: z.string(),
 	completed: z.number().int(),
@@ -91,7 +79,6 @@ export type HourlyBucket = z.infer<typeof hourlyBucketSchema>;
 export const jobsOverviewSchema = z.object({
 	queues: z.array(
 		queueSummarySchema.extend({
-			/** 24 hourly finished counts, oldest first, for the sparkline. */
 			hourly: z.array(
 				z.object({ completed: z.number().int(), failed: z.number().int() }),
 			),
@@ -107,7 +94,6 @@ export const runRowSchema = z.object({
 	id: z.string(),
 	name: z.string(),
 	state: jobStateSchema,
-	/** `data.type`, the field Senly's workers dispatch on; `null` when absent. */
 	type: z.string().nullable(),
 	createdAt: z.string(),
 	processedAt: z.string().nullable(),
@@ -118,10 +104,6 @@ export const runRowSchema = z.object({
 });
 export type RunRow = z.infer<typeof runRowSchema>;
 
-/**
- * Newest first, always. `search` takes free text (id, name, payload) and `field:value` / `field:"quoted value"`
- * tokens, which match a payload field of that name at any depth by equality.
- */
 export const runListQuerySchema = z.object({
 	queue: z.string().min(1).optional(),
 	state: jobListStateSchema.optional(),
@@ -129,7 +111,6 @@ export const runListQuerySchema = z.object({
 	from: z.string().optional(),
 	to: z.string().optional(),
 	limit: z.number().int().min(1).max(JOBS_RUN_LIMIT_MAX).default(50),
-	/** Opaque; pass back `nextCursor`. */
 	cursor: z.string().min(1).optional(),
 });
 export type RunListQuery = z.infer<typeof runListQuerySchema>;
@@ -159,7 +140,6 @@ export const decodeRunListQuery = (
 		search: params.get("search") ?? undefined,
 		from: params.get("from") ?? undefined,
 		to: params.get("to") ?? undefined,
-		// A NaN limit makes the schema refuse the query instead of using the default.
 		limit: limit === null ? undefined : Number(limit),
 		cursor: params.get("cursor") ?? undefined,
 	});
@@ -176,10 +156,8 @@ export const jobDetailSchema = runRowSchema.extend({
 	data: z.unknown(),
 	returnValue: z.unknown(),
 	stacktrace: z.array(z.string()),
-	/** `opts.attempts`; `null` when the job sets none. */
 	maxAttempts: z.number().int().nullable(),
 	progress: z.unknown(),
-	/** When a delayed job becomes runnable. */
 	runAt: z.string().nullable(),
 	waitMs: z.number().nullable(),
 	priority: z.number().int().nullable(),
@@ -188,7 +166,6 @@ export const jobDetailSchema = runRowSchema.extend({
 	repeatJobKey: z.string().nullable(),
 	parent: jobRefSchema.nullable(),
 	logCount: z.number().int(),
-	/** The job's options as BullMQ stores them, for export and clone. */
 	options: z.record(z.string(), z.unknown()),
 });
 export type JobDetail = z.infer<typeof jobDetailSchema>;
@@ -199,10 +176,6 @@ export const jobLogsSchema = z.object({
 });
 export type JobLogs = z.infer<typeof jobLogsSchema>;
 
-/**
- * Narrows activity to one queue and state. `completed` or `failed` keeps that series and zeroes the other; any
- * other state keeps both, since only finished jobs have a finish time.
- */
 export const activityQuerySchema = z.object({
 	queue: z.string().min(1).optional(),
 	state: jobListStateSchema.optional(),
@@ -224,7 +197,6 @@ export const decodeActivityQuery = (
 		state: params.get("state") ?? undefined,
 	});
 
-/** Seven days in four-hour buckets, oldest first. */
 export const jobsActivitySchema = z.object({
 	from: z.string(),
 	to: z.string(),
@@ -240,7 +212,6 @@ export const jobsActivitySchema = z.object({
 });
 export type JobsActivity = z.infer<typeof jobsActivitySchema>;
 
-/** The last 24 hours, in hourly buckets, oldest first. */
 export const jobsMetricsSchema = z.object({
 	from: z.string(),
 	to: z.string(),
@@ -248,7 +219,6 @@ export const jobsMetricsSchema = z.object({
 	summary: z.object({
 		completed: z.number().int(),
 		failed: z.number().int(),
-		/** 0-1; `null` when nothing finished. */
 		errorRate: z.number().nullable(),
 		throughputPerHour: z.number(),
 		avgDurationMs: z.number().nullable(),
@@ -275,7 +245,6 @@ export const jobsMetricsSchema = z.object({
 	failingNames: z.array(
 		z.object({
 			queue: z.string(),
-			/** The job name with record ids masked (`webhook:deliver:evt_<id>`). */
 			name: z.string(),
 			failed: z.number().int(),
 			total: z.number().int(),
@@ -287,28 +256,21 @@ export const jobsMetricsSchema = z.object({
 });
 export type JobsMetrics = z.infer<typeof jobsMetricsSchema>;
 
-/** Failures of the last 24 hours grouped by error class and message with ids and numbers masked. */
 export const jobErrorGroupSchema = z.object({
 	fingerprint: z.string(),
-	/** `Error`, `TypeError`, `UnrecoverableError`, … read from the stack's first line. */
 	errorClass: z.string(),
-	/** The masked message every failure in the group shares. */
 	message: z.string(),
-	/** One real message from the group. */
 	sampleMessage: z.string(),
 	count: z.number().int(),
 	queues: z.array(z.string()),
-	/** Job names with record ids masked (`webhook:deliver:evt_<id>`). */
 	names: z.array(z.string()),
 	firstSeen: z.string(),
 	lastSeen: z.string(),
-	/** 24 hourly counts, oldest first. */
 	hourly: z.array(z.number().int()),
 	latest: jobRefSchema,
 });
 export type JobErrorGroup = z.infer<typeof jobErrorGroupSchema>;
 
-/** Largest group first. */
 export const jobErrorsSchema = z.object({
 	from: z.string(),
 	to: z.string(),
@@ -325,7 +287,6 @@ export const repeatableSchedulerSchema = z.object({
 	pattern: z.string().nullable(),
 	tz: z.string().nullable(),
 	nextRunAt: z.string().nullable(),
-	/** The newest finished job the scheduler produced, among the jobs Redis still keeps. */
 	lastRun: z
 		.object({
 			id: z.string(),
@@ -337,7 +298,6 @@ export const repeatableSchedulerSchema = z.object({
 });
 export type RepeatableScheduler = z.infer<typeof repeatableSchedulerSchema>;
 
-/** Delayed one-off jobs, soonest first; scheduler-made delayed jobs are left out. */
 export const delayedJobSchema = z.object({
 	queue: z.string(),
 	id: z.string(),
@@ -357,7 +317,6 @@ export type JobSchedulers = z.infer<typeof jobSchedulersSchema>;
 export const enqueueInputSchema = z.object({
 	queue: z.string().min(1),
 	name: z.string().trim().min(1).max(200),
-	/** Senly's workers read an object payload, so arrays and scalars are refused. */
 	data: z.record(z.string(), z.unknown()),
 	delayMs: z.number().int().min(0).optional(),
 	priority: z.number().int().min(1).max(2_097_152).optional(),
@@ -390,7 +349,6 @@ export type CleanState = z.infer<typeof cleanStateSchema>;
 
 export const cleanInputSchema = z.object({
 	state: cleanStateSchema,
-	/** Only jobs older than this are removed. */
 	graceMs: z.number().int().min(0).default(0),
 });
 export type CleanInput = z.input<typeof cleanInputSchema>;
@@ -440,7 +398,6 @@ export const JOBS_ERROR_STATUS: Record<JobsErrorCode, number> = {
 	write_failed: 500,
 };
 
-/** What a route does, as one dotted name the connector journals. */
 export const jobsOpSchema = z.enum([
 	"overview.read",
 	"runs.list",

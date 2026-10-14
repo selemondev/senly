@@ -98,7 +98,6 @@ const COLUMNS: ReadonlyArray<DomainColumn<TestClockListRow>> = [
 	},
 ];
 
-// The API pages forward only and an app keeps few clocks, so one page of the maximum is the whole list in practice.
 const QUERY = { limit: DOMAIN_LIST_LIMIT_MAX };
 
 const OFF_REASON = "test clocks are off";
@@ -109,7 +108,6 @@ export const TestClocksListPage = (): ReactElement => {
 	const [creating, setCreating] = useState(false);
 	const list = useTestClockList(client, QUERY);
 	const rows = list.data?.data ?? [];
-	// Turned off in the app, so no retry or create here can succeed.
 	const off =
 		list.error instanceof DomainLaneError &&
 		list.error.code === "test_clocks_disabled";

@@ -1,4 +1,3 @@
-// Adapted from Workbench (github.com/pontusab/workbench), MIT © 2026 Pontus Abrahamsson.
 import { Alert, AlertDescription } from "@senly/ui/alert";
 import { Button } from "@senly/ui/button";
 import {
@@ -47,7 +46,6 @@ import { queueLabel } from "./format";
 import { templateForJob, templatesForQueue } from "./templates";
 import type { JobTemplate } from "./templates";
 
-/** The job type select's value for a job no template describes. */
 const CUSTOM = "custom";
 
 const PRIORITY_MAX = 2_097_152;
@@ -56,7 +54,6 @@ const NAME_MAX = 200;
 
 const SUBMIT_HOTKEY = "Mod+Enter";
 
-/** A number box with help text under its label; letters never land, a stray `.` reaches validation. */
 const OptionField = ({
 	name,
 	label,
@@ -98,7 +95,6 @@ const OptionField = ({
 
 type EnqueueValues = {
 	queue: string;
-	/** A template id or `custom`; `null` follows the name and payload, so a clone shows its type. */
 	template: string | null;
 	name: string;
 	payload: string;
@@ -141,7 +137,6 @@ const enqueueFormFor = (draft: JobDraft | undefined): EnqueueValues => ({
 	attempts: draft?.attempts === undefined ? "" : String(draft.attempts),
 });
 
-/** Senly's workers read an object payload, so arrays and scalars are refused here as the connector would. */
 const parsePayload = (
 	text: string,
 ): { data: Record<string, unknown> } | { error: string } => {
@@ -155,11 +150,9 @@ const parsePayload = (
 	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
 		return { error: "Enter a JSON object, such as {}." };
 	}
-	// SAFETY: JSON.parse yields only plain objects, arrays and scalars, and the latter two are refused above.
 	return { data: parsed as Record<string, unknown> };
 };
 
-/** A blank box keeps the queue's default; anything else must be a whole number in range. */
 const wholeNumber = (
 	text: string,
 	min: number,
@@ -215,7 +208,6 @@ const validateEnqueue = (
 	return { state: "valid", input };
 };
 
-/** The template the form shows: the one picked, else the one the name and payload match. */
 const selectedTemplate = (
 	values: EnqueueValues,
 	templates: readonly JobTemplate[],
@@ -233,7 +225,6 @@ const selectedTemplate = (
 	);
 };
 
-/** Mounted only while the sheet is open, so the queue list is fetched and the form seeded per open. */
 const EnqueueForm = ({
 	draft,
 	onOpenChange,
@@ -259,7 +250,6 @@ const EnqueueForm = ({
 	const queueItems: Record<string, string> = Object.fromEntries(
 		queues.map((queue) => [queue.name, queueLabel(queue.name, queue.key)]),
 	);
-	// A cloned job's queue may be gone from Redis; it stays selectable so the draft is not lost.
 	if (values.queue !== "" && queueItems[values.queue] === undefined) {
 		queueItems[values.queue] = queueLabel(values.queue);
 	}
@@ -315,7 +305,6 @@ const EnqueueForm = ({
 
 	const changePayload = (payload: string): void => {
 		change({ payload });
-		// An error already shown clears as soon as the JSON is fixed.
 		if (errors.payload === undefined) return;
 		const parsed = parsePayload(payload);
 		setErrors((current) => ({
@@ -430,7 +419,6 @@ const EnqueueForm = ({
 						</Field>
 						<Field name="template">
 							<FieldLabel>Job type</FieldLabel>
-							{/* Base UI re-commits a stale selection when its item list changes, so each queue gets a fresh select. */}
 							<Select
 								key={values.queue}
 								items={templateItems}
@@ -603,7 +591,6 @@ const EnqueueForm = ({
 	);
 };
 
-/** A failed enqueue keeps the sheet open with its values; the mutation toast explains it. */
 export const EnqueueJobSheet = ({
 	open,
 	onOpenChange,

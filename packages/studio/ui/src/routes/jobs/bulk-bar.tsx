@@ -1,4 +1,3 @@
-// Adapted from Workbench (github.com/pontusab/workbench), MIT © 2026 Pontus Abrahamsson.
 import {
 	AlertDialog,
 	AlertDialogClose,
@@ -42,7 +41,6 @@ const DONE: Record<BulkAction, (count: number) => string> = {
 
 type BulkToast = { title: string; description?: string };
 
-/** The success count leads, then the first failure's reason. */
 const bulkResultToast = (action: BulkAction, result: BulkResult): BulkToast => {
 	const [first] = result.failed;
 	if (first === undefined) return { title: DONE[action](result.succeeded) };
@@ -70,13 +68,11 @@ const ActionButton = ({
 	total: number;
 	icon: ReactNode;
 	pending: boolean;
-	/** Another bulk action is running. */
 	busy: boolean;
 	disabledReason: string | null;
 	destructive?: boolean;
 	onClick: () => void;
 }): ReactElement => {
-	// Shows how many the action reaches only when that differs from the selection.
 	const text = count === total ? label : `${label} (${COUNT.format(count)})`;
 	return (
 		<Button
@@ -106,7 +102,6 @@ const ActionButton = ({
 	);
 };
 
-/** Acts on the selected jobs: retry reaches failed ones, run now reaches delayed ones, remove reaches all. */
 export const JobsBulkBar = ({
 	jobs,
 	readOnly,
@@ -135,7 +130,6 @@ export const JobsBulkBar = ({
 		setRunning(action);
 		const total: BulkResult = { succeeded: 0, failed: [] };
 		try {
-			// The lane takes at most JOBS_BULK_MAX jobs per request.
 			for (let at = 0; at < targets.length; at += JOBS_BULK_MAX) {
 				const result = await bulk.mutateAsync({
 					action,
@@ -147,7 +141,6 @@ export const JobsBulkBar = ({
 				total.failed.push(...result.failed);
 			}
 		} catch {
-			// The global mutation toast explains the error; jobs already handled still count below.
 			if (total.succeeded === 0 && total.failed.length === 0) {
 				setRunning(null);
 				return;

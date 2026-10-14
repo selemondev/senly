@@ -65,7 +65,6 @@ const usageColumns = (
 		title: (event) => event.customerName ?? event.externalCustomerId,
 		cell: (event) =>
 			event.customerId === null ? (
-				// No customer carries this external id: it is the only name the event has.
 				<span className="domain-row-link__id" translate="no">
 					{event.externalCustomerId}
 				</span>
@@ -156,10 +155,6 @@ const draftOf = (bounds: DateBounds): DateDraft => ({
 	to: bounds.to ?? "",
 });
 
-/**
- * The URL gets only an ordered pair.
- * The pickers take the URL's pair when it changes from elsewhere: Clear filters, Back, a pasted link.
- */
 const useDateDraft = (
 	url: DateBounds,
 	send: (bounds: DateBounds) => void,
@@ -189,7 +184,6 @@ const useDateDraft = (
 	return { draft, toError: dateDraftVerdict(draft, url).toError, edit };
 };
 
-/** Errors sit under the toolbar, so the row never shifts. */
 export const DateFilter = ({
 	label,
 	text,
@@ -220,7 +214,6 @@ export const DateFilter = ({
 	/>
 );
 
-/** Read as local midnight, not UTC, so a zone west of UTC does not print the day before. */
 const boundLabel = (day: string): string => formatListDate(`${day}T00:00:00`);
 
 export const UsageEventsListPage = (): ReactElement => {
@@ -233,7 +226,6 @@ export const UsageEventsListPage = (): ReactElement => {
 
 	const query = useMemo(() => usageEventQueryFromSearch(search), [search]);
 	const list = useUsageEventList(client, query);
-	// The same cache entry the event name filter reads.
 	const meters = useMeterList(client, ALL_METERS).data?.data;
 	const columns = useMemo(
 		() =>
@@ -269,7 +261,6 @@ export const UsageEventsListPage = (): ReactElement => {
 
 	const rows = list.data?.data ?? [];
 	const pager = cursorPager(search, search.limit, list.data);
-	// No search box, so no `/` key.
 	const rowsRef = useListHotkeys({
 		resource: "usage_events",
 		hasRows: list.error === null && rows.length > 0,
@@ -312,7 +303,6 @@ export const UsageEventsListPage = (): ReactElement => {
 						className="domain-list__new"
 						disabled={handshake.readOnly}
 						focusableWhenDisabled
-						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
 						aria-label={
 							handshake.readOnly
 								? disabledActionLabel("Record usage", READ_ONLY_REASON)

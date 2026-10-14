@@ -1,4 +1,3 @@
-/* The results panel's pure logic, kept out of the component because `ui/tests` has no DOM harness. */
 import { QUERY_BYTES_MAX } from "../../../../../src/lanes/database/contract";
 import type {
 	CellValue,
@@ -15,30 +14,22 @@ const COUNT = new Intl.NumberFormat();
 
 const SUMMARY_LIMIT = 80;
 
-/** A line with no word in it — a `/*` opener, a rule of dashes — says nothing. */
 const HAS_WORD = /\w/;
 
 const COMMENT_MARKER = /^\s*(?:--+|\/\*+|\*+)\s*/;
 
-/** Read off the lane's constant so the sentence can't drift from the limit it explains. */
 const BYTE_BUDGET = `${QUERY_BYTES_MAX / 1024 / 1024} MiB`;
 
 const PLAN_TEXT_COLUMN = "QUERY PLAN";
 
-/** `explain` after leading whitespace and comments, written so a long non-EXPLAIN fails without backtracking. */
 const LEADING_EXPLAIN =
 	/^(?:\s|--[^\n]*|\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/)*explain\b/i;
 
-/**
- * A text-format EXPLAIN has no row cap, so only the byte budget cuts it, and it loses plan lines, not rows.
- * Checks the SQL too, so `select 1 as "QUERY PLAN"` stays a rows page.
- */
 const isPlanText = (statement: StatementResult): boolean =>
 	statement.columns.length === 1 &&
 	statement.columns[0] === PLAN_TEXT_COLUMN &&
 	LEADING_EXPLAIN.test(statement.sql);
 
-/** Only date and time columns carry a type; the rest stay null so every column doesn't wear an "unknown" badge. */
 export const consoleGridColumns = (
 	columns: string[],
 	columnTypes: readonly (string | null)[],
@@ -52,22 +43,16 @@ export const consoleGridColumns = (
 		foreignKey: null,
 	}));
 
-/** Kind first, then value: one column can mix numbers, text and objects, and the order must be total. */
 const KIND_NUMBER = 0;
 const KIND_BOOLEAN = 1;
 const KIND_TEXT = 2;
 const KIND_BYTES = 3;
 const KIND_STRUCTURED = 4;
 
-/**
- * Numbers that arrive as text (bigint, numeric, money), so `100` doesn't sort between `10` and `2`.
- * Deliberately narrow: no exponent, NaN, grouping, currency or padding, since each would be a guess.
- */
 const NUMERIC_TEXT = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
 
 const kindOf = (value: CellValue): number => {
 	if (Number.isFinite(value)) return KIND_NUMBER;
-	// Numeric strings share the number kind, or json holding `1`, `"2"`, `3` would sort as 1, 3, "2".
 	if (typeof value === "string") {
 		return NUMERIC_TEXT.test(value) ? KIND_NUMBER : KIND_TEXT;
 	}
@@ -85,7 +70,6 @@ const textOf = (value: CellValue): string => {
 
 const ZERO_CODE = "0".charCodeAt(0);
 
-/** The `at`-th digit, skipping the point; reads 0 past the end so `2.5` equals `2.50`. */
 const digitAt = (
 	text: string,
 	start: number,
@@ -96,7 +80,6 @@ const digitAt = (
 	return index < text.length ? text.charCodeAt(index) - ZERO_CODE : 0;
 };
 
-/** Compares digit by digit, not via `Number()`, which rounds int8 ids past 2^53 into equality. */
 const compareMagnitude = (left: string, right: string): number => {
 	const leftDot = left.indexOf(".");
 	const leftPoint = leftDot < 0 ? left.length : leftDot;
@@ -132,10 +115,8 @@ const compareDecimalText = (left: string, right: string): number => {
 	return leftNegative ? -magnitude : magnitude;
 };
 
-/** `String` switches to exponent form past 1e21 and under 1e-6. */
 const EXPONENT = /^([+-]?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/;
 
-/** Expands exponent form; a double's shortest round-trip text keeps its order. */
 const plainDecimal = (value: CellValue): string => {
 	if (typeof value === "string") return value;
 	const text = String(value);
@@ -153,14 +134,12 @@ const plainDecimal = (value: CellValue): string => {
 };
 
 const compareNumbers = (left: CellValue, right: CellValue): number => {
-	// Two doubles compare exactly; only a text side needs the digit walk.
 	if (typeof left === "number" && typeof right === "number") {
 		return left - right;
 	}
 	return compareDecimalText(plainDecimal(left), plainDecimal(right));
 };
 
-/** NULL never reaches here: `sortRows` partitions it out first. */
 export const compareCells = (left: CellValue, right: CellValue): number => {
 	const leftKind = kindOf(left);
 	const rightKind = kindOf(right);
@@ -170,7 +149,6 @@ export const compareCells = (left: CellValue, right: CellValue): number => {
 	return textOf(left).localeCompare(textOf(right));
 };
 
-/** NULL sorts last both ways; the stable sort keeps the database's order for ties. */
 export const sortRows = (
 	rows: CellValue[][],
 	columnIndex: number,
@@ -197,12 +175,10 @@ export const sortColumnIndex = (
 ): number =>
 	sort === null ? -1 : columns.findIndex((column) => column.id === sort.column);
 
-/** The page's unit, shared by every surface so the counter and the menu never disagree. */
 export const resultUnit = (
 	statement: StatementResult,
 ): "rows" | "plan lines" => (isPlanText(statement) ? "plan lines" : "rows");
 
-/** A stopped count always carries its `+`, so it never reads as a total. */
 export const rowCountLabel = (statement: StatementResult): string => {
 	if (statement.truncated) {
 		return `${COUNT.format(statement.rowCount)}+ ${resultUnit(statement)}`;
@@ -225,20 +201,17 @@ export const exportScopeLabel = (
 	return `${scope} (incomplete)`;
 };
 
-/** A truncated statement gets one unit-free sentence, because the notice above already names the cause. */
 export const gridEmptyMessage = (statement: StatementResult): string =>
 	statement.truncated
 		? "This statement was cut off before anything came through — the note above says what stopped it."
 		: `This statement returned no ${resultUnit(statement)}.`;
 
-/** Which limit stopped the statement, in that limit's units, so a byte budget never reads as a row cap. */
 export const truncationBadge = (statement: StatementResult): string | null => {
 	if (!statement.truncated) return null;
 	if (statement.truncatedBy === "rows") {
 		return `capped at ${statement.rowCount}`;
 	}
 	if (statement.truncatedBy === "bytes") return `${BYTE_BUDGET} budget`;
-	// `truncatedBy` is optional for older connectors; guessing a cause would point at the wrong fix.
 	return "incomplete";
 };
 
@@ -253,7 +226,6 @@ export const truncationNotice = (
 		if (!sorted) return capped;
 		return `${capped} Sorting reorders only these ${rows} rows, not the whole result.`;
 	}
-	// Said of the page, because the byte budget doesn't stop at a row count.
 	const page = sorted
 		? " Sorting reorders only what is on this page, not the whole result."
 		: "";
@@ -261,7 +233,6 @@ export const truncationNotice = (
 		if (!isPlanText(statement)) {
 			return `Showing what fit the run's ${BYTE_BUDGET} budget — the console stops there. What came back was too large to carry, and a narrower projection — the widest column dropped — is what brings the rest back.${page}`;
 		}
-		// No line count: a budget already spent elsewhere can stop a plan at zero lines.
 		const plan = `Showing the plan lines that fit the run's ${BYTE_BUDGET} budget — the plan stops there. The lines past them are gone, including the planning and execution times a plan ends with; asking for the plan without VERBOSE or BUFFERS is what shortens it.`;
 		if (!sorted) return plan;
 		return `${plan} Sorting reorders only the lines on this page, not the whole plan.`;

@@ -45,7 +45,6 @@
 
 .hero-contours__map {
 	position: absolute;
-	/* A fixed height (the map's own) so a taller or shorter hero never rescales the terrain. */
 	top: -12px;
 	left: 0;
 	width: 100%;

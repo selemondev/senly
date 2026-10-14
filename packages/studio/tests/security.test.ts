@@ -49,7 +49,6 @@ describe("studio guard", () => {
 		});
 	});
 
-	// The constant-time compare runs on bytes: a same-length near-miss and a length mismatch must both be refused without throwing.
 	it("rejects a wrong token of the same length", () => {
 		const wrong = generatePairingToken();
 		expect(wrong).toHaveLength(token.length);

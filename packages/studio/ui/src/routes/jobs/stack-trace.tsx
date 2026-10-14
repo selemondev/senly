@@ -52,9 +52,7 @@ type FrameOrigin = "app" | "dependency" | "internal";
 export type StackFrame = {
 	raw: string;
 	fn: string | null;
-	/** The location as the trace wrote it, without line and column. */
 	location: string;
-	/** An absolute file path with forward slashes; null when no editor can open it. */
 	path: string | null;
 	line: number | null;
 	column: number | null;
@@ -67,7 +65,6 @@ export type StackLine =
 
 const FRAME = /^\s*at\s+(.+?)\s*$/;
 const CALL = /^(.+?)\s+\((.*)\)$/;
-// Lazy, so the first `:digits` run that reaches the end wins: `C:\a.js:3:4` keeps its drive letter.
 const POSITION = /^(.*?):(\d+)(?::(\d+))?$/;
 const WINDOWS_DRIVE = /^[A-Za-z]:[\\/]/;
 const INTERNAL_LOCATION =
@@ -81,7 +78,6 @@ const decodePath = (text: string): string => {
 	}
 };
 
-/** `file:///C:/a.js` names `C:/a.js` and `file:///srv/a.js` names `/srv/a.js`. */
 const fileUrlPath = (location: string): string => {
 	const rest = decodePath(location.slice("file://".length));
 	const local = rest.startsWith("localhost/")
@@ -114,12 +110,10 @@ const parseLocation = (
 		path,
 		line,
 		column,
-		// A frame with no line, such as `Promise.all (index 0)`, comes from the runtime.
 		origin: dependency ? "dependency" : line === null ? "internal" : "app",
 	};
 };
 
-/** One V8 trace line; anything that is not an `at …` frame stays text. */
 export const parseStackLine = (raw: string): StackLine => {
 	const frame = FRAME.exec(raw);
 	const body = frame?.[1];
@@ -138,14 +132,12 @@ export const parseStack = (stack: string): StackLine[] =>
 		.filter((line) => line.trim() !== "")
 		.map(parseStackLine);
 
-/** Lines before the first `at …` frame: the error's message as the trace wrote it. */
 export const traceMessageLines = (stack: string): number => {
 	const lines = parseStack(stack);
 	const firstFrame = lines.findIndex((line) => line.kind === "frame");
 	return firstFrame === -1 ? lines.length : firstFrame;
 };
 
-/** `vscode://file/Users/a/app.ts:12:5`; null for a frame no editor can open. */
 export const editorHref = (
 	editor: EditorId,
 	frame: Pick<StackFrame, "path" | "line" | "column">,
@@ -163,7 +155,6 @@ type ErrorHeadline = { name: string | null; message: string };
 
 const HEADLINE = /^([A-Z][\w$.]*)(?::\s?(.*))?$/;
 
-/** The error class comes from the trace's first line; the message prefers BullMQ's `failedReason`. */
 export const errorHeadline = (
 	stack: string | null,
 	failedReason: string | null,
@@ -180,11 +171,9 @@ type AttemptOutcome = "failed" | "succeeded" | "running";
 export type Attempt = {
 	number: number;
 	outcome: AttemptOutcome;
-	/** Null when the queue's trace limit dropped this attempt's trace. */
 	stack: string | null;
 };
 
-/** Newest first. BullMQ appends one trace per failed attempt and may trim the oldest. */
 export const attemptHistory = ({
 	state,
 	attemptsMade,
@@ -319,10 +308,6 @@ const Frame = ({
 	);
 };
 
-/**
- * Trace text before the first frame (the message) stays prose; frames from dependencies and the runtime are dimmed.
- * `showMessage={false}` drops that prose where a headline above already shows it.
- */
 export const StackTrace = ({
 	stack,
 	editor,

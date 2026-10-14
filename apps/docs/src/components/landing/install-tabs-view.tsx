@@ -65,18 +65,14 @@ const SURFACES: Record<
 		indicator: "bg-brand",
 	},
 	band: {
-		// Glass over the band, so it follows the band's theme (dark band on the light page).
-		// As wide as its content, and left-aligned so the prompt sits right before the command.
 		root: "w-fit max-w-full overflow-hidden rounded-xl border border-black/10 bg-black/[0.03] text-left backdrop-blur-sm [color-scheme:light] dark:border-white/10 dark:bg-white/[0.04] dark:[color-scheme:dark]",
 		tablist:
 			"justify-center gap-1 border-b border-black/10 px-1.5 dark:border-white/10",
 		tab: "text-xs",
 		selected: "text-fd-foreground",
 		idle: "text-black/60 hover:text-black dark:text-white/60 dark:hover:text-white",
-		// One centred block as wide as the longest command, so the prompt and copy button hold still.
 		panel: "mx-auto w-fit max-w-full gap-2 py-0.5 pr-0.5 pl-4 text-sm",
 		prompt: "text-fd-muted-foreground",
-		// A long command scrolls inside its own line instead of widening the page.
 		code: "overflow-x-auto py-1 text-fd-foreground",
 		line: "whitespace-pre",
 		copy: "text-black/60 hover:bg-black/[0.06] hover:text-black dark:text-white/60 dark:hover:bg-white/10 dark:hover:text-white",
@@ -88,7 +84,6 @@ const SURFACES: Record<
 };
 
 function Command({ command }: { command: InstallCommand }) {
-	// light-dark() follows the surface's color-scheme, so each surface gets its theme's colours.
 	return command.tokens.map((token, at) => (
 		<span
 			key={at}

@@ -247,8 +247,6 @@ export function HeroTexture() {
 			const delta = now - last;
 			if (delta < FRAME_MS) return;
 			last = now;
-			// Software-rendered WebGL can't hold the frame rate; keep the still frame until the
-			// section re-enters or the tab returns. The warm-up skips hydration jank.
 			const counted = now - startedAt > SLOW_WARMUP_MS && delta > SLOW_FRAME_MS;
 			slowFrames = counted ? slowFrames + 1 : 0;
 			if (slowFrames >= SLOW_FRAME_LIMIT) {

@@ -397,7 +397,6 @@ describe("validatePriceCreate", () => {
 				meterAggregation: "COUNT",
 				interval: "WEEK",
 				intervalCount: "2",
-				// Left from a recurring draft; the SDK refuses a usage price whose aggregation isn't its meter's.
 				aggregation: "MAX",
 			}),
 			PRODUCT_ID,

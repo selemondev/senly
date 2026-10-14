@@ -7,7 +7,6 @@ import type { ObjectRoute } from "../events/search";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Calendar months in UTC, clamped like billing periods: 31 January plus a month is the last day of February. */
 const plusMonthUtc = (at: Date): Date => {
 	const next = new Date(at);
 	next.setUTCDate(1);
@@ -47,13 +46,11 @@ export const advanceTarget = (
 
 const pad = (value: number): string => String(value).padStart(2, "0");
 
-/** A `datetime-local` value in the reader's zone, to the minute. */
 export const localInputValue = (iso: string): string => {
 	const at = new Date(iso);
 	return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`;
 };
 
-/** The advance form's starting value: a day after the clock's time. */
 export const defaultAdvanceInput = (frozenTime: string): string =>
 	localInputValue(advanceTarget(frozenTime, "day"));
 
@@ -61,7 +58,6 @@ export const ADVANCE_TIME_REQUIRED = "Enter a date and time to advance to.";
 export const ADVANCE_TIME_BACKWARDS =
 	"Test clocks only move forward. Choose a time after the clock's current time.";
 
-/** Mirrors the API's backwards check so the common slip is caught before a round trip. */
 export const parseAdvanceTo = (
 	text: string,
 	frozenTime: string,
@@ -84,7 +80,6 @@ type DueEventType =
 	| "checkout_expiry"
 	| "payment_status_check";
 
-/** Core's `TestClockDueEvent` types and the record each one runs on. */
 const DUE_EVENTS: Record<
 	DueEventType,
 	{
@@ -143,7 +138,6 @@ export type AdvanceFailure = {
 	message: string;
 	event: {
 		type: string;
-		/** `null` for a type this Studio does not know; show `type` instead. */
 		label: string | null;
 		record: string;
 		id: string | null;
@@ -152,7 +146,6 @@ export type AdvanceFailure = {
 	failedAt: string | null;
 };
 
-/** Each field heals on its own, so one malformed field does not hide the rest. */
 const failureContextSchema = z.object({
 	failed_at: z.number().nullable().catch(null),
 	event: z
@@ -165,10 +158,6 @@ const failureContextSchema = z.object({
 		.catch(null),
 });
 
-/**
- * Reads the `{ failed_at, event, cause }` context of core's `TestClockAdvanceFailedError`. The
- * top-level code and message only say an advance failed, so the cause leads when it is there.
- */
 export const advanceFailure = (failure: TestClockFailure): AdvanceFailure => {
 	const {
 		cause,

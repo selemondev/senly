@@ -45,7 +45,6 @@ describe("capturePairing", () => {
 		);
 
 		expect(pairing).toEqual({ token: TOKEN_A, port: 4983 });
-		// The token must not survive in the address bar, history or screenshots.
 		expect(stripped).toBe(true);
 	});
 

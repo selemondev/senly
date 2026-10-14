@@ -1,13 +1,9 @@
-/** Copy and formatting shared by every detail page, kept pure so it is tested once. */
-
 const COUNT = new Intl.NumberFormat("en-US");
 
-/** Read after "— unavailable, " in a disabled write's accessible name. */
 export const READ_ONLY_REASON = "Studio is read-only";
 
 const JSON_COLLAPSED_LINES = 12;
 
-/** Collapsing hides at least five lines; a block only a few lines longer shows whole. */
 export const jsonCollapses = (lines: number): boolean =>
 	lines > JSON_COLLAPSED_LINES + 4;
 
@@ -58,7 +54,6 @@ export const relatedCapNote = (count: RelatedCount): string | null => {
 		: `Showing newest ${shown}`;
 };
 
-/** Most specific first, so a row of truncated tabs stays tellable apart. */
 export const detailDocumentTitle = ({
 	label,
 	section,
@@ -70,7 +65,6 @@ export const detailDocumentTitle = ({
 }): string =>
 	[notFound ? "Not found" : label, section, "Senly Studio"].join(" · ");
 
-/** The uuid a public id wraps: what `events.object_id` stores. */
 export const physicalId = (id: string): string => {
 	const underscore = id.indexOf("_");
 	return underscore === -1 ? id : id.slice(underscore + 1);
@@ -102,7 +96,6 @@ const minifyJson = (text: string): string => {
 	return out;
 };
 
-/** A JSON block's text, or null when empty; JSON strings are pretty-printed only if that reproduces them exactly, since re-serialising rounds big integers and drops repeated keys. */
 export const jsonText = (value: unknown): string | null => {
 	if (typeof value === "string") {
 		const trimmed = value.trim();
@@ -115,9 +108,7 @@ export const jsonText = (value: unknown): string | null => {
 					? JSON.stringify(parsed, null, 2)
 					: value;
 			}
-		} catch {
-			// Not JSON: shown verbatim below.
-		}
+		} catch {}
 		return value;
 	}
 	return isEmptyJson(value) ? null : JSON.stringify(value, null, 2);

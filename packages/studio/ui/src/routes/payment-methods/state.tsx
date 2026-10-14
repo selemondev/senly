@@ -6,7 +6,6 @@ import { StatusBadge } from "../../components/status-badge";
 import type { StatusTone } from "../../lib/domain-format";
 import { providerLabel } from "../../lib/domain-labels";
 
-/** The default method is still an attached one; the separate Default badge marks it. */
 export const PAYMENT_METHOD_STATE_LABELS: Record<PaymentMethodState, string> = {
 	default: "Attached",
 	attached: "Attached",
@@ -24,7 +23,6 @@ export const PAYMENT_METHOD_STATE_TONES: Record<
 	deleted: "neutral",
 };
 
-/** Filter options name each state the lane can narrow to, so Default stands apart from Attached here. */
 export const PAYMENT_METHOD_STATE_FILTER_LABELS: Record<
 	PaymentMethodState,
 	string
@@ -35,7 +33,6 @@ export const PAYMENT_METHOD_STATE_FILTER_LABELS: Record<
 	deleted: "Deleted",
 };
 
-/** The list's unfiltered view: every method that is not deleted. */
 export const ALL_LIVE_LABEL = "All live";
 
 export const paymentMethodProviderLabel = (provider: string): string =>

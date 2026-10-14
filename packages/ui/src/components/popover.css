@@ -1,4 +1,3 @@
-/* The positioner's transform traps a popup z-index, so stack it here: 52 is above modals (51) and below toasts (60). */
 :where(.senly-popover__positioner) {
 	z-index: 52;
 }

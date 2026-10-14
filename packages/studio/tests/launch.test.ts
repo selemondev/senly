@@ -62,7 +62,6 @@ describe("parseStudioFlags", () => {
 		expect(parseStudioFlags(["--dev-ui"]).devUiPort).toBe(4400);
 		expect(parseStudioFlags(["--dev-ui", "5173"]).devUiPort).toBe(5173);
 
-		// The path must survive: a non-numeric neighbour is not a port.
 		const withPath = parseStudioFlags(["--dev-ui", "./src/app.ts"]);
 		expect(withPath).toMatchObject({
 			devUiPort: 4400,
@@ -110,14 +109,12 @@ describe("resolveReadOnly", () => {
 	});
 
 	it("is read-only when the environment cannot be classified", () => {
-		// An environment we can't name, like staging, gets no writes.
 		expect(resolveReadOnly({ flag: false, environment: "unknown" })).toBe(true);
 	});
 });
 
 describe("launchStudio", () => {
 	it("boots the resolved instance and serves its handshake", async () => {
-		// 24983 is outside the studio range and below the OS ephemeral range, so nothing else holds it.
 		const dir = await makeDir();
 		await writeFile(
 			join(dir, "app.ts"),
@@ -142,7 +139,6 @@ describe("launchStudio", () => {
 			expect(
 				session.pairingUrl.startsWith("https://studio.senly.app/#token="),
 			).toBe(true);
-			// `/` serves the shell bundle when one is built, so the instance identity is read from the handshake lane.
 			const token = new URLSearchParams(
 				session.pairingUrl.slice(session.pairingUrl.indexOf("#") + 1),
 			).get("token");
@@ -150,7 +146,6 @@ describe("launchStudio", () => {
 				headers: { "x-studio-token": token ?? "" },
 			});
 			expect(served.status).toBe(200);
-			// SAFETY: the connector answers the handshake envelope.
 			const envelope = (await served.json()) as { appName?: string };
 			expect(envelope.appName).toBe("launch-test");
 			expect(openedUrls).toEqual([session.url]);
@@ -163,7 +158,6 @@ describe("launchStudio", () => {
 			}
 		}
 
-		// The connector is gone: the next fetch either refuses or 404s.
 		const stopped = await fetch(session.url).then(
 			(response) => response.status === 404,
 			() => true,
@@ -172,7 +166,6 @@ describe("launchStudio", () => {
 	});
 
 	it("defaults to read-only outside development", async () => {
-		// 24984 is outside the studio range, like its neighbour above.
 		const dir = await makeDir();
 		await writeFile(
 			join(dir, "app.ts"),
@@ -189,17 +182,14 @@ describe("launchStudio", () => {
 		try {
 			expect(session.handshake.readOnly).toBe(true);
 			expect(session.handshake.environment).toBe("production");
-			// The connector sends the resolved value, not the raw flag.
 			const token = new URLSearchParams(
 				session.pairingUrl.slice(session.pairingUrl.indexOf("#") + 1),
 			).get("token");
 			const served = await fetch(`${session.url}/api/studio/handshake`, {
 				headers: { "x-studio-token": token ?? "" },
 			});
-			// SAFETY: the connector answers the handshake envelope.
 			const envelope = (await served.json()) as { readOnly?: boolean };
 			expect(envelope.readOnly).toBe(true);
-			// Rendered here rather than fetched from `/`, which serves the built SPA whenever `ui/dist` exists.
 			expect(renderShellPage(session.handshake)).toContain("READ-ONLY");
 		} finally {
 			await session.stop();
@@ -212,7 +202,6 @@ describe("launchStudio", () => {
 	});
 
 	it("journals the rpcs a launched connector answers", async () => {
-		// 24985: outside the 4983-4993 studio range, like its neighbours.
 		const dir = await makeDir();
 		await writeFile(
 			join(dir, "app.ts"),
@@ -235,7 +224,6 @@ describe("launchStudio", () => {
 			});
 			expect(served.status).toBe(200);
 		} finally {
-			// `stop` flushes the journal, so the file is complete after it.
 			await session.stop();
 			if (priorStudioEnv === undefined) {
 				delete process.env.SENLY_STUDIO;
@@ -249,7 +237,6 @@ describe("launchStudio", () => {
 		)
 			.split("\n")
 			.filter((line) => line !== "")
-			// SAFETY: the journal writes one entry per line.
 			.map(
 				(line) =>
 					JSON.parse(line) as { lane: string; op: string; actor: string },

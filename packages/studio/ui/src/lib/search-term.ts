@@ -17,7 +17,6 @@ export type SearchTermActions = {
 
 export type SearchBox = SearchTermActions & { term: string };
 
-/** Kept apart from React so tests can drive it with fake timers. */
 export const searchTermActions = (
 	debouncer: TermDebouncer,
 	show: (term: string) => void,
@@ -30,7 +29,6 @@ export const searchTermActions = (
 	return {
 		change: (next) => {
 			show(next);
-			// Emptying the box is a decision, not a word in progress.
 			if (next.trim() === "") now(next);
 			else debouncer.maybeExecute(next);
 		},
@@ -48,7 +46,6 @@ const READER_INPUT = {
 	"input-clear": true,
 } satisfies Record<string, true>;
 
-/** Base UI also fills the input with a picked item's label; searching that label could empty the reopened list, so those fills drop the search. */
 export const searchComboboxInput = (
 	actions: SearchTermActions,
 	next: string,
@@ -63,7 +60,6 @@ export const useSearchTerm = (
 	onApply: (term: string) => void,
 ): SearchBox => {
 	const [term, setTerm] = useState(applied);
-	// Compared trimmed because some schemas trim the URL echo, which would otherwise eat a space the reader just typed.
 	const written = useRef(applied);
 	const apply = (next: string): void => {
 		written.current = next;

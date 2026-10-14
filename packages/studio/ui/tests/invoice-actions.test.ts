@@ -24,7 +24,6 @@ describe("invoiceActionsFor", () => {
 	);
 
 	it("keeps finalize on an empty draft, disabled with its reason", () => {
-		// The SDK refuses to finalize an invoice with no lines.
 		expect(
 			invoiceActionsFor("DRAFT", 0).find(
 				(offer) => offer.action === "finalize",

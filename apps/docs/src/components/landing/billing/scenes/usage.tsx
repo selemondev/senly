@@ -62,7 +62,6 @@ const REST_MS = 4200;
 const FLASH_MS = 1800;
 
 type State = {
-	/** Each auto-play cycle remounts the panel so it enters fresh instead of rolling numbers backwards. */
 	cycle: number;
 	beat: number;
 	sent: number;
@@ -109,7 +108,6 @@ function clock(seconds: number) {
 
 const SWAP_MS = 300;
 
-/** Crossfades a label: the old text holds the same grid cell while it fades out, so there is never a blank frame. */
 function Swap({ text }: { text: string }) {
 	const [labels, setLabels] = useState([{ text, id: 0 }]);
 	const latest = labels[labels.length - 1]!;
@@ -163,7 +161,6 @@ export function UsageScene({ active, onDone }: SceneProps) {
 		if (reduced) dispatch({ type: "settle" });
 	}, [reduced]);
 
-	// The first activation, and any activation after a finished cycle, plays a fresh cycle; a paused one resumes.
 	useEffect(() => {
 		if (!playing || (started.current && !doneRef.current)) return;
 		started.current = true;
@@ -221,7 +218,6 @@ export function UsageScene({ active, onDone }: SceneProps) {
 		fresh: true,
 	}));
 	const rows = [...autoEvents, ...sentEvents].reverse().slice(0, VISIBLE);
-	// Cycle 0 is the settled first render; only a played cycle or a visitor's event animates rows in.
 	const enters = state.cycle > 0;
 	const streaming = playing && state.beat < SETTLED;
 

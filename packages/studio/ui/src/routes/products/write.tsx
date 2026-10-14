@@ -87,7 +87,6 @@ import {
 import type { ProductFormErrors, ProductFormValues } from "./write-form";
 
 declare module "@tanstack/react-router" {
-	/** Set by a product create whose first price did not finish. */
 	interface HistoryState {
 		priceError?: string;
 		pricePartial?: PartialPrice;
@@ -161,7 +160,6 @@ const TextField = ({
 	</Field>
 );
 
-/** The update API has no `tax`, so the edit sheet locks it. */
 const VatRateField = ({
 	value,
 	error,
@@ -204,7 +202,6 @@ const VatRateField = ({
 	</Field>
 );
 
-/** Rows are keyed by position: a feature is a plain string with no identity of its own. */
 const FeaturesEditor = ({
 	features,
 	error,
@@ -267,7 +264,6 @@ const FeaturesEditor = ({
 	</div>
 );
 
-/** Edit differs only in a read-only tax (the update schema has no `tax`) and a Pricing section. */
 const ProductSheetBody = ({
 	bodyRef,
 	values,
@@ -435,7 +431,6 @@ const ProductSheetBody = ({
 
 const EMPTY_PRICE = JSON.stringify(emptyPriceForm());
 
-/** A failed write keeps the sheet open with its values; once the product exists, it closes whatever the price did. */
 export const ProductCreateDialog = ({
 	open,
 	onOpenChange,
@@ -452,7 +447,6 @@ export const ProductCreateDialog = ({
 	const [errors, setErrors] = useState<ProductFormErrors>({});
 	const [priceErrors, setPriceErrors] = useState<PriceFormErrors>({});
 	const [discarding, setDiscarding] = useState(false);
-	// Product and price error keys never clash, so one walk covers both forms in order.
 	const [body, focusInvalid] = useInvalidFocus([
 		...FIELD_ORDER,
 		...(price === null ? [] : priceFieldOrder(price.tiers)),
@@ -473,7 +467,6 @@ export const ProductCreateDialog = ({
 		toast({ title: "Product created", description: product.name });
 		reset();
 		onOpenChange(false);
-		// The reader's next step is adding prices, which happens on the product's page.
 		void navigate({
 			to: "/products/$id",
 			params: { id: product.id },
@@ -638,7 +631,6 @@ export const ProductEditDialog = ({
 	const [seeded, setSeeded] = useState(open);
 	const [body, focusInvalid] = useInvalidFocus(FIELD_ORDER);
 
-	// Re-read on open: metadata is assigned, not merged, so a stale map would resend deleted keys.
 	if (seeded !== open) {
 		setSeeded(open);
 		if (open) {
@@ -656,7 +648,6 @@ export const ProductEditDialog = ({
 			defaultPriceId,
 			chosenDefault,
 		);
-		// Nothing changed is not a request: the callable refuses an empty body.
 		if (verdict.state === "unchanged") {
 			onOpenChange(false);
 			return;
@@ -775,7 +766,6 @@ export const ProductEditDialog = ({
 	);
 };
 
-/** Archiving deactivates every price, and unarchiving does not restore them, so the dialog warns first. */
 export const ProductArchiveDialog = ({
 	product,
 	priceCount,

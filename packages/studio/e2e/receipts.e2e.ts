@@ -1,11 +1,9 @@
-// Prerequisite: the fixture containers up and seeded; the seed adds two unmatched paybill strays, "ACME" and "INV 1O17".
 import { describe, test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import type { Locator, Screen } from "e2e";
 
 import { pairingFragment } from "./support";
 
-// Columns in order: ID, Receipt number, Status, Payer, Account number, Invoice, Paybill, Amount, Received.
 const STATUS = 2;
 const ACCOUNT = 4;
 
@@ -114,7 +112,6 @@ describe("receipts", { tags: ["receipts"] }, () => {
 		const row = rows.first();
 		await expect(row.getByRole("cell").nth(STATUS)).toHaveText("Matched");
 
-		// The seed's ids are deterministic, so the link must name INV-1082's own invoice.
 		const invoicePath = "/invoices/in_019b76a3-b980-7051-9de9-6fc03c3390e8";
 		const invoice = row.getByRole("link", "INV-1082");
 		await expect(invoice).toHaveAttribute("href", invoicePath);

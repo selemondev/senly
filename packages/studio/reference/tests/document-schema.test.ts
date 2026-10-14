@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { openApiDocumentSchema } from "../src/lib/connector.ts";
 
-// The renderer resolves `$ref`s inside this same object, so dropping `components` leaves them dangling.
 const document = {
 	openapi: "3.1.0",
 	info: {

@@ -35,7 +35,6 @@ import { Showcase, type ShowcaseItem } from "./kit/showcase";
 import { useSwap } from "./kit/use-swap";
 
 const SPIN_FRAMES = ["◒", "◐", "◓", "◑"];
-/** Redraws at most this often; fine enough for typing and the spinner. */
 const TICK_MS = 16;
 
 export type Commands = Record<TranscriptId, readonly CommandToken[]>;
@@ -80,8 +79,6 @@ function listRows(
 		const active = cursor === at;
 		const checked = checks.includes(at);
 		const color = colors[active || checked ? "green" : "dim"];
-		// Clack's ◻/◼ only exist in colour emoji fonts, which ignore the colour, so the box is drawn in CSS
-		// inside one monospace cell to keep the columns.
 		const marker =
 			prompt.kind === "multiselect" ? (
 				<>
@@ -134,7 +131,6 @@ function listRows(
 		...Array.from({ length: to - from }, (_, at) => from + at),
 		...(below ? [null] : []),
 	];
-	// Keyed by row, not option, so the window redraws in place as it scrolls, like clack's.
 	return shown.map((at, slot) => (
 		<div key={`row-${slot}`} data-phase="in" className={row}>
 			{bar}
@@ -169,7 +165,6 @@ function PromptRows({
 					<span style={tone("green")}>│</span>
 					{"  "}
 					{typed === 0 ? (
-						// Clack shows the placeholder dim, its first character inverted as the cursor.
 						<>
 							<span className="bg-white/70 text-[#16161a]">
 								{prompt.placeholder[0]}
@@ -189,7 +184,6 @@ function PromptRows({
 		const frame = promptFrame(prompt, elapsed);
 		if (frame) body = listRows(prompt, frame, colors, row);
 	}
-	// Keyed so the message row stays put as the prompt collapses and only the answer rises in.
 	const message = (
 		<div key="message" data-phase="in" className={row}>
 			<span style={tone("green")}>{body ? "◆" : "◇"}</span>
@@ -277,7 +271,6 @@ export function Run({
 }) {
 	const { entries, running, start, shows, settles, done, cd } = transcript;
 	const typing = now < shows[0]!;
-	// Long lines wrap like a terminal's, continuing after the gutter (`│  `, `$ `) instead of under it.
 	const wrap = `${live ? "code-swap " : ""}whitespace-pre-wrap [overflow-wrap:anywhere]`;
 	const row = `${wrap} pl-[3ch] [text-indent:-3ch]`;
 	const shell = `${wrap} pl-[2ch] [text-indent:-2ch]`;
@@ -362,7 +355,6 @@ export function Run({
 	);
 }
 
-/** Every run but init, finished, sets the window's height; init runs longer than that and scrolls. */
 const SIZER_IDS = TRANSCRIPT_IDS.filter((id) => id !== "init");
 
 function CliTerminal({
@@ -384,9 +376,7 @@ function CliTerminal({
 	const [ms, setMs] = useState(0);
 	const [leavingMs, setLeavingMs] = useState(0);
 	const probeRef = useRef<HTMLDivElement>(null);
-	// How many characters fit on a line; unbounded until measured, so the server renders notes at full width.
 	const [columns, setColumns] = useState(Number.POSITIVE_INFINITY);
-	// A replay swaps the run for itself, so it restarts like a swap to another run.
 	const {
 		shown: showing,
 		leaving,
@@ -397,7 +387,6 @@ function CliTerminal({
 		(a, b) => a.id === b.id && a.replay === b.replay,
 		{
 			mustHide: () => (panelRef.current?.scrollTop ?? 0) > 0,
-			// The clock restarts in the same render as the swap, so the new run never shows the old run's time.
 			onSwap: () => {
 				setLeavingMs(ms);
 				setMs(0);
@@ -410,7 +399,6 @@ function CliTerminal({
 	const shown = showing.id;
 	const now = reduced ? Infinity : ms;
 	const { cwd, cd, end } = TRANSCRIPTS[shown];
-	// Built once, not on every tick of the replay clock.
 	const sizers = useMemo(
 		() =>
 			SIZER_IDS.map((other) => (
@@ -446,13 +434,10 @@ function CliTerminal({
 		const panel = panelRef.current;
 		const content = contentRef.current;
 		if (!panel || !content) return;
-		// A terminal never scrolls back down: when a prompt collapses its rows go blank and later output
-		// fills them, so the content keeps the tallest height it has reached.
 		content.style.minHeight = `${content.offsetHeight}px`;
 		panel.scrollTop = panel.scrollHeight;
 	}, [showing, now, columns]);
 
-	// Lines rewrap when the window's width or font changes, so the held height no longer fits; start it over.
 	useLayoutEffect(() => {
 		const panel = panelRef.current;
 		const content = contentRef.current;
@@ -475,7 +460,6 @@ function CliTerminal({
 			panel.scrollTop = panel.scrollHeight;
 		});
 		observer.observe(panel);
-		// The probe's 1ch cell resizes when the web font loads.
 		observer.observe(cell);
 		return () => observer.disconnect();
 	}, []);
@@ -484,7 +468,6 @@ function CliTerminal({
 		<div
 			role="region"
 			aria-label="Terminal"
-			// The code windows' surface, so the terminal sits beside them; the text takes the theme's terminal colours.
 			className="w-full overflow-hidden rounded-2xl border border-white/10 bg-[#16161a] shadow-[0_24px_64px_-32px_rgb(0_0_0/0.6)]"
 			style={{ color: colors.foreground }}
 		>
@@ -512,7 +495,6 @@ function CliTerminal({
 						ref={contentRef}
 						className="grid grid-cols-[minmax(0,1fr)] py-4 font-mono text-[0.8125rem] leading-normal"
 					>
-						{/* Measures how many characters fit on a line, so note boxes fit like clack's do. */}
 						<div
 							ref={probeRef}
 							aria-hidden="true"
@@ -571,7 +553,6 @@ export function CliShowcase({
 		<Showcase
 			header={header}
 			views={views}
-			// Pinned to the top, not centred, so the window stays still while the rows open and close.
 			stageClassName="lg:mt-52 lg:self-start"
 			stage={(index, playing, replay) => (
 				<CliTerminal

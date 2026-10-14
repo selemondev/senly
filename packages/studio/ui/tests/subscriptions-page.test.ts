@@ -62,7 +62,6 @@ const stubFetch = (response: Response) => {
 	return calls;
 };
 
-/** Asserts exactly one request, so a call that never reached fetch fails instead of matching undefined. */
 const onlyCall = (calls: [string, RequestInit][]): [string, RequestInit] => {
 	expect(calls).toHaveLength(1);
 	const [call] = calls;
@@ -180,7 +179,6 @@ describe("domain client subscriptions", () => {
 
 describe("isStaleSubscriptionWrite", () => {
 	it("reloads for a write the subscription's new status refused", () => {
-		// A payment in flight can still change the status, so the page reloads instead of offering the action again.
 		for (const code of [
 			"subscription_status_changed",
 			"subscription_already_canceled",
@@ -193,7 +191,6 @@ describe("isStaleSubscriptionWrite", () => {
 	});
 
 	it("leaves every other failure to the toast alone", () => {
-		// A refused credit leaves the subscription unchanged, so the reader can untick it and resend.
 		for (const [code, status] of [
 			["proration_credit_not_supported", 400],
 			["invoice_status_changed", 409],
