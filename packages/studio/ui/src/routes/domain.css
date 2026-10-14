@@ -1632,8 +1632,8 @@
 		padding-inline: 6px;
 	}
 
-	/* The cell title keeps "Default price", so the badge yields its width to the ID and status. */
-	.domain-rows__table .price-default-badge {
+	/* The cell title keeps the "Default" meaning, so the badge yields its width to the ID and status. */
+	.domain-rows__table :is(.price-default-badge, .payment-method-default-badge) {
 		display: none;
 	}
 

@@ -64,10 +64,10 @@ import type {
 type EditableCustomer = CustomerSummary & { metadata?: unknown };
 
 /** The only country code the schema accepts, shown beside the box rather than typed. */
-const PHONE_PREFIX = "+254";
+export const PHONE_PREFIX = "+254";
 
 /** An empty box stays empty since `+254` alone fails the schema; a pasted country code is not doubled. */
-const phoneValue = (typed: string): string => {
+export const phoneValue = (typed: string): string => {
 	const digits = typed.replace(/\D/gu, "");
 	const national =
 		digits.length > 9 && digits.startsWith("254") ? digits.slice(3) : digits;

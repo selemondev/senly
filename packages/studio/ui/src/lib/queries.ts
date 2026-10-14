@@ -65,6 +65,13 @@ import type {
 	PaymentIntentDetail,
 	PaymentIntentList,
 	PaymentIntentListQueryInput,
+	PaymentMethodAttachInput,
+	PaymentMethodCreateInput,
+	PaymentMethodDeleted,
+	PaymentMethodDetail,
+	PaymentMethodList,
+	PaymentMethodListQueryInput,
+	PaymentMethodUpdateInput,
 	PriceArchived,
 	PriceCreateInputDraft,
 	PriceCreateResult,
@@ -132,6 +139,7 @@ import type { DomainClient } from "./domain-client";
 import {
 	isStaleCheckoutSessionWrite,
 	isStaleInvoiceWrite,
+	isStalePaymentMethodWrite,
 	isStaleSubscriptionWrite,
 } from "./domain-errors";
 import { JobsLaneError } from "./jobs-client";
@@ -206,6 +214,16 @@ export const studioQueryKeys = {
 			"domain",
 			clientId,
 			"receipt",
+			id,
+		],
+		paymentMethods: (
+			clientId: string,
+			query: PaymentMethodListQueryInput,
+		): unknown[] => ["domain", clientId, "payment-methods", query],
+		paymentMethod: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"payment-method",
 			id,
 		],
 		events: (clientId: string, query: EventListQueryInput): unknown[] => [
@@ -918,10 +936,12 @@ export const useDeleteDiscount = (
 };
 
 // Writes drop the lane root, and so does a stale refusal, so the detail reloads into what the record allows now.
+// `surface: "inline"` skips the shared toast for forms that show the refusal themselves.
 const useDomainWrite = <TData, TVariables>(
 	client: DomainClient,
 	isStale: (error: Error) => boolean,
 	mutationFn: (variables: TVariables) => Promise<TData>,
+	surface?: "inline",
 ): UseMutationResult<TData, Error, TVariables> => {
 	const queryClient = useQueryClient();
 	const refresh = () =>
@@ -930,12 +950,100 @@ const useDomainWrite = <TData, TVariables>(
 		});
 	return useMutation({
 		mutationFn,
+		meta: surface === undefined ? undefined : { surface },
 		onSuccess: refresh,
 		onError: (error) => {
 			if (isStale(error)) void refresh();
 		},
 	});
 };
+
+export const usePaymentMethodList = (
+	client: DomainClient,
+	query: PaymentMethodListQueryInput,
+): UseQueryResult<PaymentMethodList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.paymentMethods(client.id, query),
+		queryFn: ({ signal }) => client.listPaymentMethods(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const usePaymentMethod = (
+	client: DomainClient,
+	id: string,
+	/** Off once the page has deleted this method — see `useDeleteCustomer`. */
+	enabled = true,
+): UseQueryResult<PaymentMethodDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.paymentMethod(client.id, id),
+		queryFn: ({ signal }) => client.getPaymentMethod(id, signal),
+		enabled,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useCreatePaymentMethod = (
+	client: DomainClient,
+): UseMutationResult<PaymentMethodDetail, Error, PaymentMethodCreateInput> =>
+	useDomainWrite<PaymentMethodDetail, PaymentMethodCreateInput>(
+		client,
+		isStalePaymentMethodWrite,
+		(input) => client.createPaymentMethod(input),
+		"inline",
+	);
+
+export const useUpdatePaymentMethod = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<PaymentMethodDetail, Error, PaymentMethodUpdateInput> =>
+	useDomainWrite<PaymentMethodDetail, PaymentMethodUpdateInput>(
+		client,
+		isStalePaymentMethodWrite,
+		(patch) => client.updatePaymentMethod(id, patch),
+		"inline",
+	);
+
+export const useAttachPaymentMethod = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<PaymentMethodDetail, Error, PaymentMethodAttachInput> =>
+	useDomainWrite<PaymentMethodDetail, PaymentMethodAttachInput>(
+		client,
+		isStalePaymentMethodWrite,
+		(input) => client.attachPaymentMethod(id, input),
+		"inline",
+	);
+
+export const useDetachPaymentMethod = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<PaymentMethodDetail, Error, void> =>
+	useDomainWrite<PaymentMethodDetail, void>(
+		client,
+		isStalePaymentMethodWrite,
+		() => client.detachPaymentMethod(id),
+	);
+
+/** The detail page disables {@link usePaymentMethod} on success, as with {@link useDeleteCustomer}. */
+export const useDeletePaymentMethod = (
+	client: DomainClient,
+): UseMutationResult<PaymentMethodDeleted, Error, string> =>
+	useDomainWrite<PaymentMethodDeleted, string>(
+		client,
+		isStalePaymentMethodWrite,
+		(id) => client.deletePaymentMethod(id),
+	);
+
+export const useMakeDefaultPaymentMethod = (
+	client: DomainClient,
+): UseMutationResult<PaymentMethodDetail, Error, string> =>
+	useDomainWrite<PaymentMethodDetail, string>(
+		client,
+		isStalePaymentMethodWrite,
+		(id) => client.makeDefaultPaymentMethod(id),
+	);
 
 export const useTestClockList = (
 	client: DomainClient,

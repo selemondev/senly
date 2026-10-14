@@ -15,13 +15,10 @@ describe("phase 3 nav wiring", () => {
 		expect(itemById("payment-intents").to).toBe("/payment-intents");
 		expect(itemById("transactions").to).toBe("/transactions");
 		expect(itemById("receipts").to).toBe("/receipts");
+		expect(itemById("payment-methods").to).toBe("/payment-methods");
 		expect(itemById("events").to).toBe("/events");
 		expect(itemById("webhooks").to).toBe("/webhooks");
 		expect(itemById("logs").to).toBe("/logs");
-	});
-
-	it("points the page-less payment methods at their explorer table", () => {
-		expect(itemById("payment-methods").to).toBe("/database/payment_methods");
 	});
 
 	// A lit row with a phase chip reads as broken.
@@ -43,6 +40,10 @@ describe("activeNavTo over the phase 3 routes", () => {
 		expect(activeNavTo("/receipts/0199a0a0-1b2c-7d3e-8f4a-5b6c7d8e9f00")).toBe(
 			"/receipts",
 		);
+		expect(activeNavTo("/payment-methods")).toBe("/payment-methods");
+		expect(
+			activeNavTo("/payment-methods/pm_40081b2c-9d3e-4f5a-8b6c-7d8e9f0a0045"),
+		).toBe("/payment-methods");
 		expect(activeNavTo("/events/evt_40010000")).toBe("/events");
 		expect(activeNavTo("/webhooks/we_40010000")).toBe("/webhooks");
 	});
