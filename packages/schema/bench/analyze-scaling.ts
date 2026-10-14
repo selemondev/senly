@@ -1,18 +1,18 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-interface BenchmarkResult {
+interface BenchmarkTask {
 	name: string;
-	median: number;
+	latency: { p50: number };
 }
 
-interface BenchmarkGroup {
-	fullName: string;
-	benchmarks: BenchmarkResult[];
+interface TestCase {
+	ancestorTitles: string[];
+	benchmarks: Array<{ tasks: BenchmarkTask[] }>;
 }
 
 interface BenchmarkReport {
-	files: Array<{ groups: BenchmarkGroup[] }>;
+	testResults: Array<{ assertionResults: TestCase[] }>;
 }
 
 interface Point {
@@ -33,16 +33,20 @@ const reportPath = resolve(
 const report = JSON.parse(readFileSync(reportPath, "utf8")) as BenchmarkReport;
 const byOperation = new Map<string, Point[]>();
 
-for (const file of report.files) {
-	for (const group of file.groups) {
-		const match = /\((\d+) tables\)$/.exec(group.fullName);
+for (const file of report.testResults) {
+	for (const testCase of file.assertionResults) {
+		const match = /\((\d+) tables\)$/.exec(
+			testCase.ancestorTitles.at(-1) ?? "",
+		);
 		if (!match?.[1]) continue;
 		const tables = Number(match[1]);
 
-		for (const benchmark of group.benchmarks) {
-			const points = byOperation.get(benchmark.name) ?? [];
-			points.push({ tables, duration: benchmark.median });
-			byOperation.set(benchmark.name, points);
+		for (const benchmark of testCase.benchmarks) {
+			for (const task of benchmark.tasks) {
+				const points = byOperation.get(task.name) ?? [];
+				points.push({ tables, duration: task.latency.p50 });
+				byOperation.set(task.name, points);
+			}
 		}
 	}
 }
