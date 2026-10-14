@@ -1,6 +1,5 @@
 @media (max-width: 40rem) {
 	.domain-list__tools:has(.domain-filter) .domain-search.benefit-search {
-		flex-basis: 11rem;
-		contain-intrinsic-inline-size: 11rem;
+		--domain-field-basis: 10rem;
 	}
 }

@@ -271,14 +271,6 @@
 	justify-content: flex-end;
 }
 
-/* A small basis decides the line break and the field grows back, so the field shrinks before the queue actions wrap. */
-@container domain-list (min-width: 40rem) {
-	.job-runs__tools .domain-search {
-		flex: 1 1 10rem;
-		max-width: 288px;
-	}
-}
-
 .job-runs__queue-actions {
 	display: flex;
 	align-items: center;

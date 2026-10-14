@@ -220,6 +220,24 @@ export const InvoicesListPage = (): ReactElement => {
 					<h1 className="domain-list__title">Invoices</h1>
 				</div>
 
+				<div className="domain-list__primary">
+					<Button
+						className="domain-list__new"
+						disabled={handshake.readOnly}
+						focusableWhenDisabled
+						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
+						aria-label={
+							handshake.readOnly
+								? disabledActionLabel("Create invoice", READ_ONLY_REASON)
+								: "Create invoice"
+						}
+						onClick={() => setCreating(true)}
+					>
+						<Plus size={14} aria-hidden="true" data-icon="inline-start" />
+						Create invoice
+					</Button>
+				</div>
+
 				<div className="domain-list__tools">
 					<InputGroup className="domain-search">
 						<InputGroupInput
@@ -304,37 +322,19 @@ export const InvoicesListPage = (): ReactElement => {
 								<X size={14} aria-hidden="true" />
 							</Button>
 						)}
+						<Button
+							variant="ghost"
+							size="icon"
+							className="domain-list__refresh"
+							aria-label="Refresh"
+							data-busy={list.isFetching}
+							onClick={() => {
+								void list.refetch();
+							}}
+						>
+							<RefreshCw size={14} aria-hidden="true" />
+						</Button>
 					</div>
-					<Button
-						variant="ghost"
-						size="icon"
-						className="domain-list__refresh"
-						aria-label="Refresh"
-						data-busy={list.isFetching}
-						onClick={() => {
-							void list.refetch();
-						}}
-					>
-						<RefreshCw size={14} aria-hidden="true" />
-					</Button>
-				</div>
-
-				<div className="domain-list__primary">
-					<Button
-						className="domain-list__new"
-						disabled={handshake.readOnly}
-						focusableWhenDisabled
-						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
-						aria-label={
-							handshake.readOnly
-								? disabledActionLabel("Create invoice", READ_ONLY_REASON)
-								: "Create invoice"
-						}
-						onClick={() => setCreating(true)}
-					>
-						<Plus size={14} aria-hidden="true" data-icon="inline-start" />
-						Create invoice
-					</Button>
 				</div>
 			</div>
 
