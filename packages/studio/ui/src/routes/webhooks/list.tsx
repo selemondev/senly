@@ -13,6 +13,7 @@ import { useMemo } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import type { WebhookEndpointListRow } from "../../../../src/lanes/domain/contract";
+import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
 	DomainEmpty,
@@ -22,7 +23,6 @@ import { DomainPager } from "../../components/domain-pager";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
-import { orDash } from "../../lib/domain-format";
 import {
 	ALL_STATUSES_LABEL,
 	STATUS_FILTER_LABEL,
@@ -48,6 +48,7 @@ const route = getRouteApi("/webhooks/");
 const COUNT = new Intl.NumberFormat("en-US");
 
 const ENDPOINT_COLUMNS: ReadonlyArray<DomainColumn<WebhookEndpointListRow>> = [
+	idColumn((endpoint: WebhookEndpointListRow) => endpoint.id),
 	{
 		id: "endpoint",
 		header: "Endpoint",
@@ -59,7 +60,7 @@ const ENDPOINT_COLUMNS: ReadonlyArray<DomainColumn<WebhookEndpointListRow>> = [
 				to="/webhooks/$id"
 				params={{ id: endpoint.id }}
 				state={{ from: "list" }}
-				className="domain-rows__link"
+				className="domain-rows__link domain-cell__clip"
 				translate="no"
 			>
 				{hostOf(endpoint.url)}
@@ -78,6 +79,26 @@ const ENDPOINT_COLUMNS: ReadonlyArray<DomainColumn<WebhookEndpointListRow>> = [
 		),
 	},
 	{
+		id: "description",
+		header: "Description",
+		kind: "text",
+		priority: 3,
+		title: (endpoint) => endpoint.description ?? undefined,
+		cell: (endpoint) =>
+			endpoint.description === null || endpoint.description === "" ? (
+				<span className="domain-cell__empty">—</span>
+			) : (
+				<span className="domain-cell__clip">{endpoint.description}</span>
+			),
+	},
+	{
+		id: "apiVersion",
+		header: "API version",
+		kind: "id",
+		priority: 3,
+		cell: (endpoint) => <span translate="no">{endpoint.apiVersion}</span>,
+	},
+	{
 		id: "listening",
 		header: "Listening to",
 		kind: "count",
@@ -91,29 +112,10 @@ const ENDPOINT_COLUMNS: ReadonlyArray<DomainColumn<WebhookEndpointListRow>> = [
 		priority: 2,
 		cell: (endpoint) =>
 			endpoint.failedDeliveries24h > 0 ? (
-				<StatusBadge tone="negative">
-					{COUNT.format(endpoint.failedDeliveries24h)}
-				</StatusBadge>
+				COUNT.format(endpoint.failedDeliveries24h)
 			) : (
 				<span className="domain-cell--muted">0</span>
 			),
-	},
-	{
-		id: "description",
-		header: "Description",
-		kind: "text",
-		priority: 3,
-		title: (endpoint) => endpoint.description ?? undefined,
-		cell: (endpoint) => (
-			<span className="domain-cell__clip">{orDash(endpoint.description)}</span>
-		),
-	},
-	{
-		id: "apiVersion",
-		header: "API version",
-		kind: "id",
-		priority: 3,
-		cell: (endpoint) => <span translate="no">{endpoint.apiVersion}</span>,
 	},
 	{
 		id: "created",
@@ -246,7 +248,7 @@ const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 							filtered === null ? (
 								<DomainEmpty
 									title="No webhook endpoints yet"
-									body="Endpoints appear here as your app registers them."
+									body="Endpoints appear here once the app registers them."
 								/>
 							) : (
 								<DomainEmpty
