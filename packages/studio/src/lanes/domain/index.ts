@@ -14,6 +14,7 @@ import {
 	decodePaymentIntentListQuery,
 	decodePriceListQuery,
 	decodeProductListQuery,
+	decodeReceiptListQuery,
 	decodeTransactionListQuery,
 	decodeUsageEventListQuery,
 	decodeTestClockListQuery,
@@ -29,6 +30,7 @@ import {
 	priceListQuerySchema,
 	priceUpdateInputSchema,
 	productListQuerySchema,
+	receiptListQuerySchema,
 	transactionListQuerySchema,
 	usageEventListQuerySchema,
 	webhookEndpointListQuerySchema,
@@ -86,6 +88,9 @@ import type {
 	ProductList,
 	ProductListQueryInput,
 	ProductSummary,
+	ReceiptDetail,
+	ReceiptList,
+	ReceiptListQueryInput,
 	SubscriptionCancelResult,
 	SubscriptionDetail,
 	SubscriptionList,
@@ -136,6 +141,8 @@ import {
 	readPrices,
 	readProductDetail,
 	readProducts,
+	readReceiptDetail,
+	readReceipts,
 	readSubscriptionDetail,
 	readSubscriptions,
 	readSubscriptionSummary,
@@ -249,6 +256,9 @@ export type DomainLane = {
 	getPaymentIntent(intentId: string): Promise<PaymentIntentDetail>;
 	listTransactions(query: TransactionListQueryInput): Promise<TransactionList>;
 	getTransaction(transactionId: string): Promise<TransactionDetail>;
+	listReceipts(query: ReceiptListQueryInput): Promise<ReceiptList>;
+	/** Takes the bare row id: receipts have no public prefix. */
+	getReceipt(receiptId: string): Promise<ReceiptDetail>;
 	listEvents(query: EventListQueryInput): Promise<EventList>;
 	getEvent(eventId: string): Promise<EventDetail>;
 	listWebhookEndpoints(
@@ -509,6 +519,16 @@ export const createDomainLane = (input: {
 		},
 		getTransaction: (transactionId) =>
 			run((ctx) => readTransactionDetail(ctx, transactionId)),
+		listReceipts: (query) => {
+			const parsed = receiptListQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				return Promise.reject(
+					invalidQuery(parsed.error, "the receipt query could not be parsed."),
+				);
+			}
+			return run((ctx) => readReceipts(ctx, parsed.data));
+		},
+		getReceipt: (receiptId) => run((ctx) => readReceiptDetail(ctx, receiptId)),
 		listEvents: (query) => {
 			const parsed = eventListQuerySchema.safeParse(query);
 			if (!parsed.success) {
@@ -799,6 +819,8 @@ const PAYMENT_INTENTS_PATH = `${DOMAIN_LANE_BASE}/payment-intents`;
 const PAYMENT_INTENT_DETAIL_PATH = `${PAYMENT_INTENTS_PATH}/${ID_SEGMENT}`;
 const TRANSACTIONS_PATH = `${DOMAIN_LANE_BASE}/transactions`;
 const TRANSACTION_DETAIL_PATH = `${TRANSACTIONS_PATH}/${ID_SEGMENT}`;
+const RECEIPTS_PATH = `${DOMAIN_LANE_BASE}/receipts`;
+const RECEIPT_DETAIL_PATH = `${RECEIPTS_PATH}/${ID_SEGMENT}`;
 const EVENTS_PATH = `${DOMAIN_LANE_BASE}/events`;
 const EVENT_DETAIL_PATH = `${EVENTS_PATH}/${ID_SEGMENT}`;
 const WEBHOOKS_PATH = `${DOMAIN_LANE_BASE}/webhooks`;
@@ -997,6 +1019,25 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 			byId(TRANSACTIONS_PATH, url, "transaction", (id) =>
 				lane.getTransaction(id),
 			),
+	},
+	{
+		method: "GET",
+		op: "receipts.list",
+		path: RECEIPTS_PATH,
+		handle: (url) =>
+			listing(
+				decodeReceiptListQuery,
+				url,
+				"the receipt query could not be parsed.",
+				(query) => lane.listReceipts(query),
+			),
+	},
+	{
+		method: "GET",
+		op: "receipts.get",
+		path: RECEIPT_DETAIL_PATH,
+		handle: (url) =>
+			byId(RECEIPTS_PATH, url, "receipt", (id) => lane.getReceipt(id)),
 	},
 	{
 		method: "GET",

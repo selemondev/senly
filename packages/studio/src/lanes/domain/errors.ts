@@ -15,6 +15,7 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	// A malformed id is not the resource either, so it shares this 404.
 	unknown_payment_intent: 404,
 	unknown_transaction: 404,
+	unknown_receipt: 404,
 	unknown_event: 404,
 	unknown_webhook_endpoint: 404,
 	unknown_webhook_delivery: 404,

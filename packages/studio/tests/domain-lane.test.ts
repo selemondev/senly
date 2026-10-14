@@ -1075,6 +1075,8 @@ describe("domain lane writes without an instance", () => {
 			`GET ${DOMAIN_LANE_BASE}/payment-intents/:id payment_intents.get`,
 			`GET ${DOMAIN_LANE_BASE}/transactions transactions.list`,
 			`GET ${DOMAIN_LANE_BASE}/transactions/:id transactions.get`,
+			`GET ${DOMAIN_LANE_BASE}/receipts receipts.list`,
+			`GET ${DOMAIN_LANE_BASE}/receipts/:id receipts.get`,
 			`GET ${DOMAIN_LANE_BASE}/events events.list`,
 			`GET ${DOMAIN_LANE_BASE}/events/:id events.get`,
 			`GET ${DOMAIN_LANE_BASE}/webhooks webhook_endpoints.list`,
