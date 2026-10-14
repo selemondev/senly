@@ -64,7 +64,12 @@ import type { ActivityRange } from "./activity-chart";
 import { activitySeries } from "./activity-series";
 import type { BulkJob } from "./bulk-bar";
 import { JobsBulkBar } from "./bulk-bar";
-import { failedReasonSummary, formatDurationMs, queueLabel } from "./format";
+import {
+	failedReasonSummary,
+	formatDurationMs,
+	jobIdColumn,
+	queueLabel,
+} from "./format";
 import { QueueActionsMenu } from "./queue-actions";
 import type { JobRunsSearch } from "./search";
 import { runQueryFromSearch } from "./search";
@@ -129,6 +134,7 @@ const followRowLink = (event: MouseEvent<HTMLTableRowElement>): void => {
 };
 
 const RUN_COLUMNS: ReadonlyArray<DomainColumn<RunRow>> = [
+	jobIdColumn((run) => run.id),
 	{
 		id: "job",
 		header: "Job",
@@ -146,18 +152,22 @@ const RUN_COLUMNS: ReadonlyArray<DomainColumn<RunRow>> = [
 				>
 					{run.name}
 				</Link>
-				<span className="job-runs__sub">
-					{run.type === null ? null : (
-						<span className="job-runs__type" title={run.type} translate="no">
-							{run.type}
-						</span>
-					)}
-					<span className="job-runs__id" title={run.id} translate="no">
-						{`#${run.id}`}
+				{run.type === null ? null : (
+					<span className="job-runs__type" title={run.type} translate="no">
+						{run.type}
 					</span>
-				</span>
+				)}
 			</div>
 		),
+	},
+	{
+		id: "state",
+		header: "State",
+		kind: "status",
+		priority: 1,
+		className: "job-runs__state",
+		title: (run) => jobStateLabel(run.state),
+		cell: (run) => <JobStateBadge state={run.state} />,
 	},
 	{
 		id: "queue",
@@ -167,34 +177,6 @@ const RUN_COLUMNS: ReadonlyArray<DomainColumn<RunRow>> = [
 		className: "job-runs__queue",
 		title: (run) => run.queue,
 		cell: (run) => queueLabel(run.queue),
-	},
-	{
-		id: "state",
-		header: "State",
-		kind: "status",
-		priority: 1,
-		cell: (run) => <JobStateBadge state={run.state} />,
-	},
-	{
-		id: "created",
-		header: "Created",
-		kind: "datetime",
-		priority: 1,
-		cell: (run) => <TimeCell iso={run.createdAt} />,
-	},
-	{
-		id: "duration",
-		header: "Duration",
-		kind: "count",
-		priority: 3,
-		cell: (run) => formatDurationMs(run.durationMs),
-	},
-	{
-		id: "attempts",
-		header: "Attempts",
-		kind: "count",
-		priority: 3,
-		cell: (run) => COUNT.format(run.attemptsMade),
 	},
 	{
 		id: "reason",
@@ -209,6 +191,32 @@ const RUN_COLUMNS: ReadonlyArray<DomainColumn<RunRow>> = [
 					{failedReasonSummary(run.failedReason)}
 				</span>
 			),
+	},
+	{
+		id: "duration",
+		header: "Duration",
+		kind: "count",
+		priority: 3,
+		cell: (run) =>
+			run.durationMs === null ? (
+				<span className="domain-cell__empty">—</span>
+			) : (
+				formatDurationMs(run.durationMs)
+			),
+	},
+	{
+		id: "attempts",
+		header: "Attempts",
+		kind: "count",
+		priority: 3,
+		cell: (run) => COUNT.format(run.attemptsMade),
+	},
+	{
+		id: "created",
+		header: "Created",
+		kind: "datetime",
+		priority: 2,
+		cell: (run) => <TimeCell iso={run.createdAt} />,
 	},
 ];
 
@@ -672,7 +680,7 @@ export const JobRunsPage = (): ReactElement => {
 
 	return (
 		<>
-			<div className="domain-list__tools">
+			<div className="domain-list__tools job-runs__tools">
 				<InputGroup className="domain-search">
 					<InputGroupInput
 						ref={searchInput}

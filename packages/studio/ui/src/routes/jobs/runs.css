@@ -110,7 +110,7 @@
 	opacity: 0.6;
 }
 
-/* Fixed, so a filter that loads different rows never shifts a column; under 28rem it scrolls inside its container. */
+/* Fixed, so a filter that loads different rows never shifts a column; under 28rem the narrow widths below take over. */
 .job-runs__table {
 	table-layout: fixed;
 	min-width: 28rem;
@@ -120,7 +120,11 @@
 	box-sizing: border-box;
 }
 
-/* Sized for the widest value each column shows: "Subscription", the "Waiting on children" badge, "Sep 30, 12:21 AM". */
+/* Sized for the widest value each column shows: a 14-character job id, "Subscription", the "Waiting on children" badge, "Sep 30, 12:21 AM". */
+.job-runs__col--id {
+	width: 128px;
+}
+
 .job-runs__col--queue {
 	width: 120px;
 }
@@ -146,6 +150,50 @@
 	vertical-align: middle;
 }
 
+/* Under 40rem the checkbox, ID, job and state share a phone-width row; the job name takes what the other three leave. */
+@container (width < 40rem) {
+	.job-runs__table {
+		min-width: 0;
+	}
+
+	.job-runs__select {
+		width: 28px;
+	}
+
+	/* A full 13-character short id in 12px mono. */
+	.job-runs__col--id {
+		width: 108px;
+	}
+
+	/* Sized for "Completed"; "Waiting on children" clips and its cell carries the label in `title`. */
+	.job-runs__col--state {
+		width: 96px;
+	}
+
+	.job-runs__state .domain-status {
+		display: inline-block;
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		vertical-align: middle;
+	}
+
+	.job-runs__type {
+		display: none;
+	}
+
+	.job-runs__table .domain-line {
+		max-width: 100%;
+	}
+}
+
+/* At 320px the id keeps its first 6 characters and one ellipsis, so the job name keeps a readable width. */
+@container (width < 22rem) {
+	.job-runs__col--id {
+		width: 66px;
+	}
+}
+
 .job-runs__job {
 	display: flex;
 	flex-direction: column;
@@ -160,30 +208,13 @@
 	font-weight: 500;
 }
 
-/* The type stays whole beside the id, so a narrow column shows one ellipsis, on the id. */
-.job-runs__sub {
-	display: flex;
-	gap: 8px;
-	min-width: 0;
+.job-runs__type {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 	font-size: var(--senly-text-sm);
 	line-height: var(--senly-leading-sm);
 	color: var(--senly-color-muted-foreground);
-	white-space: nowrap;
-}
-
-.job-runs__type {
-	flex: none;
-	max-width: 60%;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-
-.job-runs__id {
-	flex: 1 1 auto;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	font-family: var(--senly-font-mono);
 }
 
 .job-runs__queue {
@@ -235,12 +266,23 @@
 	white-space: nowrap;
 }
 
-/* Queue actions act on the filtered queue, so they sit apart at the toolbar's end. */
+/* Right-aligned like every Studio list head; the queue actions follow refresh at the row's end. */
+.job-runs__tools {
+	justify-content: flex-end;
+}
+
+/* A small basis decides the line break and the field grows back, so the field shrinks before the queue actions wrap. */
+@container domain-list (min-width: 40rem) {
+	.job-runs__tools .domain-search {
+		flex: 1 1 10rem;
+		max-width: 288px;
+	}
+}
+
 .job-runs__queue-actions {
 	display: flex;
 	align-items: center;
 	gap: 6px;
-	margin-left: auto;
 }
 
 /* Floats over the rows' end, centred, and leaves room for the last row to scroll clear of it. */
