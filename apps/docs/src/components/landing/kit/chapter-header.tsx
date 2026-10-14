@@ -36,7 +36,6 @@ export function ChapterHeader({
 		<header
 			className={cn(
 				"flex flex-col gap-4",
-				lede ? "max-w-2xl" : "max-w-4xl",
 				center ? "mx-auto items-center text-center" : "items-start",
 			)}
 		>
