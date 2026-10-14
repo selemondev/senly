@@ -1,7 +1,7 @@
 import os from "node:os";
 
-import type { BenchOptions } from "vitest";
-import { bench, describe } from "vitest";
+import type { BenchCompareOptions } from "vitest";
+import { describe, test } from "vitest";
 
 import type { SchemaIR } from "../src/engine/index.js";
 import {
@@ -17,7 +17,7 @@ const BENCHMARK_OPTIONS = {
 	warmupTime: 250,
 	iterations: 5,
 	warmupIterations: 2,
-} satisfies BenchOptions;
+} satisfies BenchCompareOptions;
 
 interface Fixture {
 	name: string;
@@ -43,87 +43,69 @@ console.info(
 	`[schema benchmark] node=${process.version} platform=${process.platform} arch=${process.arch} cpu=${cpu}`,
 );
 
+const benchmark = (name: string, fn: () => void): void => {
+	test(name, async ({ bench }) => {
+		await bench(name, fn).run(BENCHMARK_OPTIONS);
+	});
+};
+
 for (const fixture of fixtures) {
 	describe(`${fixture.name} schema (${fixture.tableCount} tables)`, () => {
-		bench(
-			"buildSchema",
-			() => {
-				const schema = buildSchema({ tables: fixture.tables });
-				if (schema.tables.length !== fixture.tableCount) {
-					throw new Error("benchmark schema lost tables");
-				}
-			},
-			BENCHMARK_OPTIONS,
-		);
+		benchmark("buildSchema", () => {
+			const schema = buildSchema({ tables: fixture.tables });
+			if (schema.tables.length !== fixture.tableCount) {
+				throw new Error("benchmark schema lost tables");
+			}
+		});
 
-		bench(
-			"generateSQL:postgres",
-			() => {
-				const result = generateSQL({
-					dialect: "postgres",
-					schema: fixture.schema,
-				});
-				if (result.sql.length === 0) throw new Error("empty PostgreSQL output");
-			},
-			BENCHMARK_OPTIONS,
-		);
+		benchmark("generateSQL:postgres", () => {
+			const result = generateSQL({
+				dialect: "postgres",
+				schema: fixture.schema,
+			});
+			if (result.sql.length === 0) throw new Error("empty PostgreSQL output");
+		});
 
-		bench(
-			"generateSQL:mysql",
-			() => {
-				const result = generateSQL({
-					dialect: "mysql",
-					schema: fixture.schema,
-				});
-				if (result.sql.length === 0) throw new Error("empty MySQL output");
-			},
-			BENCHMARK_OPTIONS,
-		);
+		benchmark("generateSQL:mysql", () => {
+			const result = generateSQL({
+				dialect: "mysql",
+				schema: fixture.schema,
+			});
+			if (result.sql.length === 0) throw new Error("empty MySQL output");
+		});
 
-		bench(
-			"generateTriggers:postgres",
-			() => {
-				const result = generateTriggers({
-					dialect: "postgres",
-					schema: fixture.schema,
-				});
-				if (result.sql.length === 0) throw new Error("empty PostgreSQL guards");
-			},
-			BENCHMARK_OPTIONS,
-		);
+		benchmark("generateTriggers:postgres", () => {
+			const result = generateTriggers({
+				dialect: "postgres",
+				schema: fixture.schema,
+			});
+			if (result.sql.length === 0) throw new Error("empty PostgreSQL guards");
+		});
 
-		bench(
-			"generateTriggers:mysql",
-			() => {
-				const result = generateTriggers({
-					dialect: "mysql",
-					schema: fixture.schema,
-				});
-				if (result.sql.length === 0) throw new Error("empty MySQL guards");
-			},
-			BENCHMARK_OPTIONS,
-		);
+		benchmark("generateTriggers:mysql", () => {
+			const result = generateTriggers({
+				dialect: "mysql",
+				schema: fixture.schema,
+			});
+			if (result.sql.length === 0) throw new Error("empty MySQL guards");
+		});
 
-		bench(
-			"end-to-end",
-			() => {
-				const schema = buildSchema({ tables: fixture.tables });
-				const postgresSQL = generateSQL({ dialect: "postgres", schema });
-				const mysqlSQL = generateSQL({ dialect: "mysql", schema });
-				const postgresTriggers = generateTriggers({
-					dialect: "postgres",
-					schema,
-				});
-				const mysqlTriggers = generateTriggers({ dialect: "mysql", schema });
-				const artifactCount =
-					postgresSQL.sql.length +
-					mysqlSQL.sql.length +
-					postgresTriggers.sql.length +
-					mysqlTriggers.sql.length;
+		benchmark("end-to-end", () => {
+			const schema = buildSchema({ tables: fixture.tables });
+			const postgresSQL = generateSQL({ dialect: "postgres", schema });
+			const mysqlSQL = generateSQL({ dialect: "mysql", schema });
+			const postgresTriggers = generateTriggers({
+				dialect: "postgres",
+				schema,
+			});
+			const mysqlTriggers = generateTriggers({ dialect: "mysql", schema });
+			const artifactCount =
+				postgresSQL.sql.length +
+				mysqlSQL.sql.length +
+				postgresTriggers.sql.length +
+				mysqlTriggers.sql.length;
 
-				if (artifactCount === 0) throw new Error("empty end-to-end output");
-			},
-			BENCHMARK_OPTIONS,
-		);
+			if (artifactCount === 0) throw new Error("empty end-to-end output");
+		});
 	});
 }
