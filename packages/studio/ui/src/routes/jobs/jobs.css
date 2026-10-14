@@ -22,7 +22,7 @@
 	scrollbar-width: none;
 }
 
-/* A mask reads only alpha, so the gradient's colour is irrelevant; the fade lifts once the row reaches its end. */
+/* A mask reads only alpha, so the gradient's colour is irrelevant; each edge fades while tabs sit past it. */
 @supports (animation-timeline: scroll()) {
 	.jobs-layout__tabs > .senly-tabs__list {
 		animation: jobs-tabs-edge linear both;
@@ -31,8 +31,7 @@
 }
 
 @keyframes jobs-tabs-edge {
-	0%,
-	96% {
+	0% {
 		mask-image: linear-gradient(
 			to right,
 			var(--senly-color-foreground) calc(100% - 24px),
@@ -40,8 +39,23 @@
 		);
 	}
 
+	4%,
+	96% {
+		mask-image: linear-gradient(
+			to right,
+			transparent,
+			var(--senly-color-foreground) 24px,
+			var(--senly-color-foreground) calc(100% - 24px),
+			transparent
+		);
+	}
+
 	100% {
-		mask-image: none;
+		mask-image: linear-gradient(
+			to right,
+			transparent,
+			var(--senly-color-foreground) 24px
+		);
 	}
 }
 
