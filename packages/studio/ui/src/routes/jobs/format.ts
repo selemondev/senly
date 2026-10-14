@@ -1,3 +1,7 @@
+import { createElement } from "react";
+
+import type { DomainColumn } from "../../components/domain-columns";
+
 const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
@@ -25,6 +29,32 @@ export const formatDurationMs = (ms: number | null): string => {
 	const minutes = Math.floor((value % HOUR) / MINUTE);
 	return minutes === 0 ? `${hours} h` : `${hours} h ${minutes} m`;
 };
+
+const JOB_ID_MAX = 14;
+const JOB_ID_EDGE = 6;
+const REPEAT_PREFIX = "repeat:";
+
+/** Job ids are free-form (`repeat:payment-status-poll:1791…`), so a long one keeps 6 characters at each end; a repeat id drops `repeat:` so its scheduler key and run timestamp show. */
+export const shortJobId = (id: string): string => {
+	if (id.length <= JOB_ID_MAX) return id;
+	const body = id.startsWith(REPEAT_PREFIX)
+		? id.slice(REPEAT_PREFIX.length)
+		: id;
+	if (body.length <= JOB_ID_MAX) return body;
+	return `${body.slice(0, JOB_ID_EDGE)}…${body.slice(-JOB_ID_EDGE)}`;
+};
+
+/** The jobs lists' ID column: `idColumn`'s header, classes and title, with `shortJobId` in the cell. */
+export const jobIdColumn = <T>(getId: (row: T) => string): DomainColumn<T> => ({
+	id: "id",
+	header: "ID",
+	kind: "id",
+	priority: 1,
+	className: "domain-cell--muted domain-cell--id",
+	title: getId,
+	cell: (row) =>
+		createElement("span", { translate: "no" }, shortJobId(getId(row))),
+});
 
 const firstLine = (text: string): string =>
 	text
