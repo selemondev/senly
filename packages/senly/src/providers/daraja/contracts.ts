@@ -5,6 +5,7 @@ import {
 	shillingsToMinorUnits,
 } from "@/core/payments/money-scale";
 
+import { parseDarajaDateTime, parseDarajaTimestamp } from "./time";
 import type {
 	C2BCallbackBody,
 	C2BRegisterUrlsRequest,
@@ -201,25 +202,6 @@ const toParameterMap = (
 	return Object.fromEntries(
 		items.map((item) => [item.Key, item.Value]),
 	) as Record<string, string | undefined>;
-};
-
-const parseDarajaTimestamp = (value: string): number => {
-	const digits = value.trim();
-
-	if (!/^\d{14}$/.test(digits)) {
-		throw new Error(`Invalid Daraja timestamp: ${value}`);
-	}
-
-	const year = Number(digits.slice(0, 4));
-	const month = Number(digits.slice(4, 6)) - 1;
-	const day = Number(digits.slice(6, 8));
-	const hours = Number(digits.slice(8, 10));
-	const minutes = Number(digits.slice(10, 12));
-	const seconds = Number(digits.slice(12, 14));
-
-	return Math.floor(
-		new Date(year, month, day, hours, minutes, seconds).getTime() / 1000,
-	);
 };
 
 const normalizeC2BMsisdn = (
@@ -429,12 +411,12 @@ export const parsePullTransactionsResponse = (
 				// than emit NaN that would silently classify as unmatched forever.
 				return [];
 			}
-			const parsedAt = row.trxDate ? Date.parse(row.trxDate) : Number.NaN;
+			const parsedAt = row.trxDate ? parseDarajaDateTime(row.trxDate) : null;
 			return [
 				{
 					transaction_id: row.transactionId,
 					trx_date: row.trxDate ?? "",
-					transaction_at: Number.isNaN(parsedAt) ? null : parsedAt,
+					transaction_at: parsedAt,
 					msisdn: row.msisdn ?? "",
 					transaction_type: row.transactiontype ?? "",
 					bill_ref_number: row.billreference ?? "",
