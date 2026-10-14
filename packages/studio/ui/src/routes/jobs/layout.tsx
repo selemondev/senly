@@ -57,29 +57,8 @@ export const JobsLayout = (): ReactElement => {
 		<EnqueueSheetProvider open={openSheet}>
 			<div className="domain-list jobs-layout">
 				{tab === undefined ? null : (
-					<>
-						<div className="domain-list__head">
-							<div className="domain-list__heading">
-								<h1 className="domain-list__title">Jobs</h1>
-							</div>
-
-							<div className="domain-list__primary">
-								<Button
-									className="domain-list__new"
-									disabled={handshake.readOnly}
-									focusableWhenDisabled
-									aria-label={
-										handshake.readOnly
-											? disabledActionLabel("Enqueue job", READ_ONLY_REASON)
-											: "Enqueue job"
-									}
-									onClick={() => openSheet()}
-								>
-									<Plus size={14} aria-hidden="true" data-icon="inline-start" />
-									Enqueue job
-								</Button>
-							</div>
-						</div>
+					<div className="jobs-layout__bar">
+						<h1 className="studio-visually-hidden">Jobs</h1>
 
 						<Tabs
 							className="jobs-layout__tabs"
@@ -121,7 +100,31 @@ export const JobsLayout = (): ReactElement => {
 								))}
 							</TabsList>
 						</Tabs>
-					</>
+
+						{(["full", "icon"] as const).map((form) => (
+							<Button
+								key={form}
+								className={`jobs-layout__enqueue jobs-layout__enqueue--${form}`}
+								size={form === "icon" ? "icon" : "default"}
+								title={form === "icon" ? "Enqueue job" : undefined}
+								disabled={handshake.readOnly}
+								focusableWhenDisabled
+								aria-label={
+									handshake.readOnly
+										? disabledActionLabel("Enqueue job", READ_ONLY_REASON)
+										: "Enqueue job"
+								}
+								onClick={() => openSheet()}
+							>
+								<Plus
+									size={14}
+									aria-hidden="true"
+									data-icon={form === "icon" ? undefined : "inline-start"}
+								/>
+								{form === "icon" ? null : "Enqueue job"}
+							</Button>
+						))}
+					</div>
 				)}
 
 				<div className="jobs-layout__page">

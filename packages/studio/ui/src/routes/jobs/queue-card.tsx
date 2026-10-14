@@ -5,6 +5,7 @@ import type {
 	JobListState,
 	JobsOverview,
 } from "../../../../src/lanes/jobs/contract";
+import { StatusBadge } from "../../components/status-badge";
 import type { StatusTone } from "../../lib/domain-format";
 import { queueLabel } from "./format";
 
@@ -357,12 +358,7 @@ export const QueueStatusLabel = ({
 	queue: OverviewQueue;
 }): ReactElement => {
 	const { label, tone } = QUEUE_STATUS[queueStatus(queue)];
-	return (
-		<span className="jobs-status" data-tone={tone}>
-			<span className="jobs-status__dot" aria-hidden="true" />
-			{label}
-		</span>
-	);
+	return <StatusBadge tone={tone}>{label}</StatusBadge>;
 };
 
 export const QueueWorkers = ({
@@ -399,6 +395,7 @@ export const QueueCount = ({
 			search={{ queue: queue.name, state, from }}
 			className="jobs-overview__count"
 			data-zero={count === 0}
+			data-state={state}
 			aria-label={`${COUNT.format(count)} ${state} ${count === 1 ? "job" : "jobs"} in ${label}`}
 		>
 			{COUNT.format(count)}
