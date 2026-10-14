@@ -1,4 +1,6 @@
-import type { ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
+
+import { shortId } from "../lib/domain-format";
 
 export type ColumnKind =
 	| "id"
@@ -55,3 +57,15 @@ export const cellClassName = (column: {
 /** A header is a label, so it takes the alignment class only, never its cells' mono face or muted colour. */
 export const headerClassName = (kind: ColumnKind): string | undefined =>
 	columnAlign(kind) === "end" ? "domain-cell--amount" : undefined;
+
+/** Every list leads with the record's id: short form in the cell, the full id in `title`, always shown. */
+export const idColumn = <T>(getId: (row: T) => string): DomainColumn<T> => ({
+	id: "id",
+	header: "ID",
+	kind: "id",
+	priority: 1,
+	className: "domain-cell--muted domain-cell--id",
+	title: getId,
+	cell: (row) =>
+		createElement("span", { translate: "no" }, shortId(getId(row))),
+});
