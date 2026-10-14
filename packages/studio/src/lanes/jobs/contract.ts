@@ -199,6 +199,31 @@ export const jobLogsSchema = z.object({
 });
 export type JobLogs = z.infer<typeof jobLogsSchema>;
 
+/**
+ * Narrows activity to one queue and state. `completed` or `failed` keeps that series and zeroes the other; any
+ * other state keeps both, since only finished jobs have a finish time.
+ */
+export const activityQuerySchema = z.object({
+	queue: z.string().min(1).optional(),
+	state: jobListStateSchema.optional(),
+});
+export type ActivityQuery = z.infer<typeof activityQuerySchema>;
+
+export const encodeActivityQuery = (query: ActivityQuery): string => {
+	const params = new URLSearchParams();
+	if (query.queue !== undefined) params.set("queue", query.queue);
+	if (query.state !== undefined) params.set("state", query.state);
+	return params.toString();
+};
+
+export const decodeActivityQuery = (
+	params: URLSearchParams,
+): z.ZodSafeParseResult<ActivityQuery> =>
+	activityQuerySchema.safeParse({
+		queue: params.get("queue") ?? undefined,
+		state: params.get("state") ?? undefined,
+	});
+
 /** Seven days in four-hour buckets, oldest first. */
 export const jobsActivitySchema = z.object({
 	from: z.string(),

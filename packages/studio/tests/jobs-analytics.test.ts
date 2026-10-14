@@ -16,6 +16,7 @@ import {
 	jobsActivitySchema,
 	jobsMetricsSchema,
 } from "../src/lanes/jobs/contract";
+import type { JobListState } from "../src/lanes/jobs/contract";
 import type {
 	JobLike,
 	JobsQueue,
@@ -338,6 +339,27 @@ describe("readActivity", () => {
 			failed: 1,
 		});
 		expect(activity.sampled).toBe(false);
+	});
+
+	it("keeps only the series a completed or failed state names", async () => {
+		const queue = fakeQueue("senly-email", [
+			{
+				id: "done",
+				state: "completed",
+				finishedOn: Date.parse("2026-10-13T09:00:00.000Z"),
+			},
+			{
+				id: "broke",
+				state: "failed",
+				finishedOn: Date.parse("2026-10-13T09:30:00.000Z"),
+			},
+		]);
+		const last = async (state?: JobListState) =>
+			(await readActivity(asQueues(queue), NOW, state)).buckets[41];
+		expect(await last("failed")).toMatchObject({ completed: 0, failed: 1 });
+		expect(await last("completed")).toMatchObject({ completed: 1, failed: 0 });
+		expect(await last("active")).toMatchObject({ completed: 1, failed: 1 });
+		expect(await last()).toMatchObject({ completed: 1, failed: 1 });
 	});
 
 	const busy = (length: number): Seed[] =>

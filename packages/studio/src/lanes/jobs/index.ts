@@ -4,12 +4,14 @@ import { readActivity, readErrors, readMetrics } from "./analytics";
 import {
 	bulkInputSchema,
 	cleanInputSchema,
+	decodeActivityQuery,
 	decodeRunListQuery,
 	enqueueInputSchema,
 	JOBS_ERROR_STATUS,
 	JOBS_LANE_BASE,
 } from "./contract";
 import type {
+	ActivityQuery,
 	BulkInput,
 	BulkResult,
 	CleanInput,
@@ -32,6 +34,7 @@ import type {
 import { StudioJobsError, toJobsError } from "./errors";
 import type { JobsQueue } from "./queue-like";
 import {
+	findQueue,
 	listRuns,
 	readJobDetail,
 	readJobLogs,
@@ -57,7 +60,7 @@ export type { JobsInstance } from "./queues";
 export type JobsLane = {
 	overview(): Promise<JobsOverview>;
 	runs(query: RunListQuery): Promise<RunList>;
-	activity(): Promise<JobsActivity>;
+	activity(query: ActivityQuery): Promise<JobsActivity>;
 	metrics(): Promise<JobsMetrics>;
 	errors(): Promise<JobErrors>;
 	schedulers(): Promise<JobSchedulers>;
@@ -156,7 +159,14 @@ export const createJobsLane = (input: {
 	return {
 		overview: () => read((served) => readOverview(served, now())),
 		runs: (query) => read((served) => listRuns(served, query)),
-		activity: () => read((served) => readActivity(served, now())),
+		activity: (query) =>
+			read((served) =>
+				readActivity(
+					query.queue === undefined ? served : [findQueue(served, query.queue)],
+					now(),
+					query.state,
+				),
+			),
 		metrics: () => read((served) => readMetrics(served, now())),
 		errors: () => read((served) => readErrors(served, now())),
 		schedulers: () => read(readSchedulers),
@@ -352,7 +362,13 @@ export const jobsRoutes = (lane: JobsLane): JobsRouteHandlers => ({
 		}
 		return answer(() => lane.runs(parsed.data));
 	},
-	"activity.read": () => answer(() => lane.activity()),
+	"activity.read": ({ url }) => {
+		const parsed = decodeActivityQuery(url.searchParams);
+		if (!parsed.success) {
+			return Promise.resolve(invalid("invalid_query", parsed.error, "query"));
+		}
+		return answer(() => lane.activity(parsed.data));
+	},
 	"metrics.read": () => answer(() => lane.metrics()),
 	"errors.read": () => answer(() => lane.errors()),
 	"schedulers.list": () => answer(() => lane.schedulers()),
