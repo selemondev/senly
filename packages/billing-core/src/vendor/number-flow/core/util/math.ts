@@ -1,4 +1,3 @@
-// Vendored from barvian/number-flow@c5906cf packages/number-flow/src/util/math.ts (MIT, see LICENSE.md).
 export const max = (n1?: number, n2?: number) => {
 	if (n1 == null) return n2
 	if (n2 == null) return n1

@@ -1,4 +1,3 @@
-// Vendored from barvian/number-flow@c5906cf packages/number-flow/src/ssr.ts (MIT, see LICENSE.md).
 import type { Data, KeyedNumberPart } from './formatter'
 import { css, html } from './util/string'
 import { halfMaskHeight, maskHeight } from './styles'
@@ -7,7 +6,7 @@ import { BROWSER } from './util/env'
 export const ServerSafeHTMLElement =
 	BROWSER && typeof HTMLElement !== 'undefined'
 		? HTMLElement
-		: (class {} as unknown as typeof HTMLElement) // for types
+		: (class {} as unknown as typeof HTMLElement)
 
 export const styles = css`
 	:host {
@@ -57,7 +56,6 @@ export const renderInnerHTML = (
 	data: Data,
 	{ nonce, elementSuffix }: { nonce?: string; elementSuffix?: string } = {}
 ) =>
-	// shadowroot="open" non-standard attribute for old Chrome:
 	html`<template shadowroot="open" shadowrootmode="open"
 			><style${nonce ? ` nonce="${nonce}"` : ''}>${styles}</style
 			><span role="img" aria-label="${data.valueAsString}"

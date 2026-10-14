@@ -1,8 +1,5 @@
 'use client'
-// Vendored from barvian/number-flow@c5906cf packages/react/src/NumberFlow.tsx (MIT, see LICENSE.md).
 
-// This has to be in a separate file for #95.
-//  Make sure tsup outputs both files.
 
 import * as React from 'react'
 import NumberFlowLite, {
@@ -21,7 +18,6 @@ import NumberFlowLite, {
 const REACT_MAJOR = parseInt(React.version.match(/^(\d+)\./)?.[1]!)
 const isReact19 = REACT_MAJOR >= 19
 
-// Can't wait to not have to do this in React 19:
 const OBSERVED_ATTRIBUTES = ['data', 'digits'] as const
 type ObservedAttribute = (typeof OBSERVED_ATTRIBUTES)[number]
 export class NumberFlowElement extends NumberFlowLite {
@@ -47,12 +43,8 @@ type NumberFlowImplProps = BaseProps & {
 	data: Data
 }
 
-// You're supposed to cache these between uses:
-// https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Number/toLocaleString
-// Serialize to strings b/c React:
 const formatters: Record<string, Intl.NumberFormat> = {}
 
-// Tiny workaround to support React 19 until it's released:
 function identity<T>(v: T) {
 	return v
 }
@@ -87,8 +79,7 @@ function splitProps<T extends Record<string, any>>(
 }
 
 type NumberFlowImplState = {}
-type NumberFlowImplSnapshot = (() => void) | null // React doesn't like undefined
-// We need a class component to use getSnapshotBeforeUpdate:
+type NumberFlowImplSnapshot = (() => void) | null
 class NumberFlowImpl extends React.Component<
 	NumberFlowImplProps,
 	NumberFlowImplState,
@@ -99,8 +90,6 @@ class NumberFlowImpl extends React.Component<
 		this.handleRef = this.handleRef.bind(this)
 	}
 
-	// Update the non-`data` props to avoid JSON serialization
-	// Data needs to be set in render still:
 	updateProperties(prevProps?: Readonly<NumberFlowImplProps>) {
 		if (!this.el) return
 
@@ -125,7 +114,6 @@ class NumberFlowImpl extends React.Component<
 	override componentDidMount() {
 		this.updateProperties()
 		if (isReact19 && this.el) {
-			// React 19 needs this because the attributeChangedCallback isn't called:
 			this.el.digits = this.props.digits
 			this.el.data = this.props.data
 		}
@@ -184,7 +172,6 @@ class NumberFlowImpl extends React.Component<
 			<number-flow-react
 				ref={this.handleRef}
 				data-will-change={willChange ? '' : undefined}
-				// Have to rename this:
 				class={className}
 				nonce={nonce}
 				{...rest}
@@ -193,7 +180,6 @@ class NumberFlowImpl extends React.Component<
 				}}
 				suppressHydrationWarning
 				digits={serialize(digits)}
-				// Make sure data is set last, everything else is updated:
 				data={serialize(data)}
 			/>
 		)
