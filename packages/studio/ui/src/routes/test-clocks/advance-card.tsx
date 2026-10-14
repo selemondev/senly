@@ -1,11 +1,12 @@
 import { Alert, AlertDescription, AlertTitle } from "@senly/ui/alert";
 import { Button } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
-import { Field, FieldControl, FieldError, FieldLabel } from "@senly/ui/field";
+import { DateTimePicker } from "@senly/ui/date-time-picker";
+import { Field, FieldError, FieldLabel } from "@senly/ui/field";
 import { Link } from "@tanstack/react-router";
 import { LoaderCircle, TriangleAlert } from "lucide-react";
-import { useEffect, useState } from "react";
-import type { ChangeEvent, FormEvent, ReactElement } from "react";
+import { useEffect, useId, useState } from "react";
+import type { FormEvent, ReactElement } from "react";
 
 import type {
 	TestClockFailure,
@@ -26,6 +27,7 @@ import {
 	advanceFailure,
 	advanceTarget,
 	defaultAdvanceInput,
+	localInputValue,
 	parseAdvanceTo,
 } from "./advance";
 
@@ -58,6 +60,8 @@ export const AdvanceCard = ({
 	const advance = useAdvanceTestClock(client, clock.id);
 	const [to, setTo] = useState(() => defaultAdvanceInput(clock.frozenTime));
 	const [toError, setToError] = useState<string | null>(null);
+	const toId = useId();
+	const toErrorId = useId();
 	const advancing = clock.status === "ADVANCING";
 	const reason = readOnly
 		? READ_ONLY_REASON
@@ -124,16 +128,20 @@ export const AdvanceCard = ({
 							invalid={toError !== null}
 							className="test-clock-advance__field"
 						>
-							<FieldLabel>Advance to</FieldLabel>
-							<FieldControl
-								type="datetime-local"
+							<FieldLabel htmlFor={toId}>Advance to</FieldLabel>
+							<DateTimePicker
+								id={toId}
+								className="test-clock-advance__picker"
+								min={localInputValue(clock.frozenTime)}
 								value={to}
 								disabled={blocked}
-								onChange={(event: ChangeEvent<HTMLInputElement>) =>
-									setTo(event.target.value)
-								}
+								invalid={toError !== null}
+								aria-describedby={toError === null ? undefined : toErrorId}
+								onValueChange={setTo}
 							/>
-							<FieldError match={toError !== null}>{toError}</FieldError>
+							<FieldError id={toErrorId} match={toError !== null}>
+								{toError}
+							</FieldError>
 						</Field>
 						<Button
 							type="submit"
