@@ -105,8 +105,9 @@ describe("deliveryColumns", () => {
 });
 
 describe("responseCodeTone", () => {
-	it("tones a 2xx positive, a 4xx/5xx negative and anything else neutral", () => {
+	it("tones a 2xx positive, a 4xx warning, a 5xx negative and anything else neutral", () => {
 		expect(responseCodeTone(204)).toBe("positive");
+		expect(responseCodeTone(404)).toBe("warning");
 		expect(responseCodeTone(502)).toBe("negative");
 		expect(responseCodeTone(301)).toBe("neutral");
 		expect(responseCodeTone(null)).toBe("neutral");
