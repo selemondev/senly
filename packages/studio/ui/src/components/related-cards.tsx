@@ -384,9 +384,7 @@ const TIMELINE_COLUMNS: ReadonlyArray<DomainColumn<EventSummary>> = [
 		priority: 3,
 		cell: (event) =>
 			event.failedDeliveries > 0 ? (
-				<StatusBadge tone="negative">
-					{COUNT.format(event.failedDeliveries)}
-				</StatusBadge>
+				COUNT.format(event.failedDeliveries)
 			) : (
 				<span className="domain-cell--muted">0</span>
 			),

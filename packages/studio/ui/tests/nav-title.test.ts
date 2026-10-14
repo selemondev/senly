@@ -43,6 +43,24 @@ describe("pageTitle", () => {
 		);
 		expect(pageTitle("/usage-events")).toBe("Usage events · Senly Studio");
 	});
+
+	it("names the Jobs tabs, and a job by its id ahead of Runs", () => {
+		expect(pageTitle("/jobs")).toBe("Jobs · Senly Studio");
+		expect(pageTitle("/jobs/runs")).toBe("Runs · Jobs · Senly Studio");
+		expect(pageTitle("/jobs/errors")).toBe("Errors · Jobs · Senly Studio");
+		expect(pageTitle("/jobs/metrics")).toBe("Metrics · Jobs · Senly Studio");
+		expect(pageTitle("/jobs/schedulers")).toBe(
+			"Schedulers · Jobs · Senly Studio",
+		);
+		expect(pageTitle("/jobs/runs/senly-payment-process/42")).toBe(
+			"42 · Runs · Jobs · Senly Studio",
+		);
+		expect(
+			pageTitle(
+				"/jobs/runs/senly-payment-process/repeat%3Apayment-status-poll%3A1760371200000",
+			),
+		).toBe("repe…0000 · Runs · Jobs · Senly Studio");
+	});
 });
 
 describe("isUnmatched", () => {
@@ -52,6 +70,20 @@ describe("isUnmatched", () => {
 		expect(isUnmatched(router, "/customers")).toBe(false);
 		expect(isUnmatched(router, "/customers/cus_1a2b")).toBe(false);
 		expect(isUnmatched(router, "/database/customers")).toBe(false);
+	});
+
+	it("passes every Jobs tab and a job page", () => {
+		for (const path of [
+			"/jobs",
+			"/jobs/runs",
+			"/jobs/errors",
+			"/jobs/metrics",
+			"/jobs/schedulers",
+			"/jobs/runs/senly-payment-process/42",
+		]) {
+			expect(isUnmatched(router, path)).toBe(false);
+		}
+		expect(isUnmatched(router, "/jobs/runs/senly-payment-process")).toBe(true);
 	});
 
 	it("flags a path nothing matches, even under a real section", () => {

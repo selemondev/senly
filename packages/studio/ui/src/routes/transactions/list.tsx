@@ -18,13 +18,14 @@ import {
 } from "../../../../src/lanes/domain/contract";
 import type { TransactionSummary } from "../../../../src/lanes/domain/contract";
 import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
+import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
 	DomainEmpty,
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
-import { StatusBadge } from "../../components/status-badge";
+import { StatusBadge, StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { formatMoney, shortId, statusTone } from "../../lib/domain-format";
@@ -60,6 +61,19 @@ const STATUS_ITEMS: Record<string, string> = {
 	...TRANSACTION_STATUS_LABELS,
 };
 
+const MPESA_RECEIPT = /^[A-Z0-9]{10}$/;
+
+/** A Daraja reference is either an M-Pesa receipt (ten uppercase letters and digits) or a checkout request id (`ws_CO_…`). */
+const referenceLabel = (
+	txn: Pick<TransactionSummary, "provider" | "providerReference">,
+): string => {
+	if (txn.provider.toUpperCase() !== "DARAJA") return "Provider reference";
+	if (MPESA_RECEIPT.test(txn.providerReference)) return "M-Pesa receipt";
+	if (txn.providerReference.startsWith("ws_CO_"))
+		return "M-Pesa checkout request";
+	return "Provider reference";
+};
+
 /** A refund reads as money leaving: U+2212, not a hyphen. */
 export const signedAmount = (
 	transaction: Pick<TransactionSummary, "type" | "amount" | "currency">,
@@ -69,21 +83,20 @@ export const signedAmount = (
 };
 
 const TRANSACTION_COLUMNS: ReadonlyArray<DomainColumn<TransactionSummary>> = [
+	idColumn((txn) => txn.id),
 	{
-		id: "id",
-		header: "Transaction",
-		kind: "id",
+		id: "amount",
+		header: "Amount",
+		kind: "money",
 		priority: 1,
-		title: (txn) => txn.id,
 		cell: (txn) => (
 			<Link
 				to="/transactions/$id"
 				params={{ id: txn.id }}
 				state={{ from: "list" }}
 				className="domain-rows__link"
-				translate="no"
 			>
-				{shortId(txn.id)}
+				{signedAmount(txn)}
 			</Link>
 		),
 	},
@@ -93,9 +106,11 @@ const TRANSACTION_COLUMNS: ReadonlyArray<DomainColumn<TransactionSummary>> = [
 		kind: "status",
 		priority: 1,
 		cell: (txn) => (
-			<StatusBadge tone={statusTone(txn.status)}>
-				{TRANSACTION_STATUS_LABELS[txn.status]}
-			</StatusBadge>
+			<StatusCell>
+				<StatusBadge tone={statusTone(txn.status)}>
+					{TRANSACTION_STATUS_LABELS[txn.status]}
+				</StatusBadge>
+			</StatusCell>
 		),
 	},
 	{
@@ -117,8 +132,7 @@ const TRANSACTION_COLUMNS: ReadonlyArray<DomainColumn<TransactionSummary>> = [
 		header: "Reference",
 		kind: "id",
 		priority: 3,
-		title: (txn) =>
-			`${txn.provider.toUpperCase() === "DARAJA" ? "M-Pesa receipt" : "Provider reference"} ${txn.providerReference}`,
+		title: (txn) => `${referenceLabel(txn)} ${txn.providerReference}`,
 		cell: (txn) => <span translate="no">{txn.providerReference}</span>,
 	},
 	{
@@ -126,6 +140,7 @@ const TRANSACTION_COLUMNS: ReadonlyArray<DomainColumn<TransactionSummary>> = [
 		header: "Payment intent",
 		kind: "id",
 		priority: 3,
+		title: (txn) => txn.paymentIntentId,
 		cell: (txn) => (
 			<Link
 				to="/payment-intents/$id"
@@ -138,17 +153,10 @@ const TRANSACTION_COLUMNS: ReadonlyArray<DomainColumn<TransactionSummary>> = [
 		),
 	},
 	{
-		id: "amount",
-		header: "Amount",
-		kind: "money",
-		priority: 1,
-		cell: (txn) => signedAmount(txn),
-	},
-	{
 		id: "created",
 		header: "Created",
 		kind: "datetime",
-		priority: 1,
+		priority: 2,
 		cell: (txn) => <TimeCell iso={txn.createdAt} />,
 	},
 ];

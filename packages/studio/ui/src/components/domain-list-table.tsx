@@ -91,7 +91,11 @@ export const DomainListTable = <T extends { id: string }>({
 							className={headerClassName(column.kind)}
 							data-priority={column.priority}
 						>
-							{column.header}
+							{column.hideHeader === true ? (
+								<span className="studio-visually-hidden">{column.header}</span>
+							) : (
+								column.header
+							)}
 						</TableHead>
 					))}
 				</TableRow>
