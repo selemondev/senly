@@ -30,6 +30,7 @@ import type {
 import { DetailActions } from "../../components/detail-actions";
 import type {
 	DetailAction,
+	DetailActionsSize,
 	DetailMenuItem,
 } from "../../components/detail-actions";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
@@ -115,12 +116,12 @@ const CleanQueueDialog = ({
 				<AlertDialogHeader>
 					<AlertDialogTitle>{`Clean ${state} jobs?`}</AlertDialogTitle>
 					<AlertDialogDescription>
-						{`Cleaning removes ${state} jobs from the ${label} queue for good. This can't be undone.`}
+						{`Removes ${state} jobs from the ${label} queue. This can't be undone.`}
 					</AlertDialogDescription>
 				</AlertDialogHeader>
 				<form id={formId} onSubmit={submit}>
 					<Field name="grace">
-						<FieldLabel>Jobs to remove</FieldLabel>
+						<FieldLabel>Job age</FieldLabel>
 						<Select
 							items={GRACE_OPTIONS}
 							value={grace}
@@ -130,7 +131,7 @@ const CleanQueueDialog = ({
 								if (parsed.success) setGrace(parsed.data);
 							}}
 						>
-							<SelectTrigger aria-label="Jobs to remove">
+							<SelectTrigger aria-label="Job age">
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent>
@@ -182,9 +183,11 @@ const CleanQueueDialog = ({
 export const QueueActionsMenu = ({
 	queue,
 	compact = false,
+	size = "sm",
 }: {
 	queue: QueueActionsTarget;
 	compact?: boolean;
+	size?: DetailActionsSize;
 }): ReactElement => {
 	const { handshake } = useConnection();
 	const pause = usePauseQueue();
@@ -256,6 +259,7 @@ export const QueueActionsMenu = ({
 				secondary={compact ? [] : [toggleAction]}
 				menu={menu}
 				menuLabel={`Actions for the ${label} queue`}
+				size={size}
 			/>
 			<CleanQueueDialog
 				// Remounts on each open, never on close, so the age choice starts at "Any age" and the exit animation keeps its content.

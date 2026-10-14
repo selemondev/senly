@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { formatDurationMs, queueLabel } from "../src/routes/jobs/format";
+import {
+	failedReasonSummary,
+	formatDurationMs,
+	queueLabel,
+} from "../src/routes/jobs/format";
 import { jobRunsSearchSchema } from "../src/routes/jobs/search";
 
 describe("queueLabel", () => {
@@ -33,6 +37,33 @@ describe("formatDurationMs", () => {
 		expect(formatDurationMs(192_000)).toBe("3 m 12 s");
 		expect(formatDurationMs(120_000)).toBe("2 m");
 		expect(formatDurationMs(3_840_000)).toBe("1 h 4 m");
+	});
+});
+
+describe("failedReasonSummary", () => {
+	it("reads an HTML error page as its prefix and title", () => {
+		expect(
+			failedReasonSummary(
+				"HTTP 502: <html><head><title>502 Bad Gateway</title></head><body><center><h1>502 Bad Gateway</h1></center><hr><center>nginx</center></body></html>",
+			),
+		).toBe("HTTP 502: 502 Bad Gateway");
+	});
+
+	it("falls back to the page's first text without a title", () => {
+		expect(
+			failedReasonSummary(
+				"HTTP 500: <!DOCTYPE html><body><style>p{color:red}</style><h1>Server &amp; proxy error</h1></body>",
+			),
+		).toBe("HTTP 500: Server & proxy error");
+	});
+
+	it("keeps the first non-blank line of a plain message", () => {
+		expect(
+			failedReasonSummary("\n  Connection   terminated\n    at Socket.end"),
+		).toBe("Connection terminated");
+		expect(failedReasonSummary("Expected Array<string>, got number")).toBe(
+			"Expected Array<string>, got number",
+		);
 	});
 });
 

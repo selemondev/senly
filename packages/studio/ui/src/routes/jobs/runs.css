@@ -6,6 +6,7 @@
 	flex-direction: column;
 	gap: 8px;
 	min-width: 0;
+	transition: opacity var(--senly-duration-control) var(--senly-ease-control);
 }
 
 .job-activity__head {
@@ -33,6 +34,11 @@
 	line-height: var(--senly-leading-sm);
 	color: var(--senly-color-muted-foreground);
 	font-variant-numeric: tabular-nums;
+}
+
+/* Each item wraps as a unit, so a narrow header never splits "Not filtered by search" across lines. */
+.job-activity__meta > * {
+	white-space: nowrap;
 }
 
 .job-activity__key {
@@ -100,6 +106,38 @@
 	outline: none;
 }
 
+.job-activity[data-busy="true"] {
+	opacity: 0.6;
+}
+
+/* Fixed, so a filter that loads different rows never shifts a column; under 28rem it scrolls inside its container. */
+.job-runs__table {
+	table-layout: fixed;
+	min-width: 28rem;
+}
+
+.job-runs__col {
+	box-sizing: border-box;
+}
+
+/* Sized for the widest value each column shows: "Subscription", the "Waiting on children" badge, "Sep 30, 12:21 AM". */
+.job-runs__col--queue {
+	width: 120px;
+}
+
+.job-runs__col--state {
+	width: 152px;
+}
+
+.job-runs__col--created {
+	width: 136px;
+}
+
+.job-runs__col--duration,
+.job-runs__col--attempts {
+	width: 88px;
+}
+
 .job-runs__select {
 	width: 32px;
 }
@@ -113,7 +151,6 @@
 	flex-direction: column;
 	gap: 2px;
 	min-width: 0;
-	max-width: 280px;
 }
 
 .job-runs__job .domain-rows__link {
@@ -123,6 +160,7 @@
 	font-weight: 500;
 }
 
+/* The type stays whole beside the id, so a narrow column shows one ellipsis, on the id. */
 .job-runs__sub {
 	display: flex;
 	gap: 8px;
@@ -130,22 +168,32 @@
 	font-size: var(--senly-text-sm);
 	line-height: var(--senly-leading-sm);
 	color: var(--senly-color-muted-foreground);
+	white-space: nowrap;
 }
 
-.job-runs__sub > span {
+.job-runs__type {
+	flex: none;
+	max-width: 60%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.job-runs__id {
+	flex: 1 1 auto;
 	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	font-family: var(--senly-font-mono);
+}
+
+.job-runs__queue {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
-.job-runs__id {
-	font-family: var(--senly-font-mono);
-}
-
 .job-runs__reason {
 	display: block;
-	max-width: 280px;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -154,6 +202,11 @@
 
 .domain-rows__row[data-selected="true"] {
 	background-color: var(--senly-color-accent);
+}
+
+/* An inset bar rather than a border, so selecting a row never shifts its cells. */
+.domain-rows__row[data-selected="true"] > td:first-child {
+	box-shadow: inset 2px 0 0 var(--senly-color-brand-emphasis);
 }
 
 .job-runs__foot {
@@ -169,10 +222,25 @@
 
 .job-runs__chips {
 	display: flex;
+	flex: none;
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 6px 12px;
 	min-width: 0;
+}
+
+.job-runs__chip-key {
+	flex: none;
+	color: var(--senly-color-muted-foreground);
+	white-space: nowrap;
+}
+
+/* Queue actions act on the filtered queue, so they sit apart at the toolbar's end. */
+.job-runs__queue-actions {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-left: auto;
 }
 
 /* Floats over the rows' end, centred, and leaves room for the last row to scroll clear of it. */
