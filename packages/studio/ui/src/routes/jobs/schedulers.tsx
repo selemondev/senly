@@ -13,7 +13,13 @@ import { Button } from "@senly/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@senly/ui/tabs";
 import { toast } from "@senly/ui/toast";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
-import { CalendarClock, LoaderCircle, Play, Repeat } from "lucide-react";
+import {
+	CalendarClock,
+	ClockAlert,
+	LoaderCircle,
+	Play,
+	Repeat,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ReactElement } from "react";
 
@@ -27,7 +33,7 @@ import {
 	DomainEmpty,
 	DomainListTable,
 } from "../../components/domain-list-table";
-import { StatusBadge, StatusCell } from "../../components/status-badge";
+import { StatusBadge } from "../../components/status-badge";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { formatRelativeTime, listTimeTitle } from "../../lib/domain-format";
 import {
@@ -41,7 +47,7 @@ import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
 
 import "./schedulers.css";
-import { formatDurationMs, queueLabel } from "./format";
+import { formatDurationMs, jobIdColumn, queueLabel } from "./format";
 import { JOB_SCHEDULER_TABS } from "./search";
 import type { JobSchedulerTab } from "./search";
 import { JobStateBadge } from "./state-badge";
@@ -107,7 +113,7 @@ const ScheduleCell = ({
 		);
 	}
 	if (scheduler.every === null) {
-		return <span className="domain-cell--muted">—</span>;
+		return <span className="domain-cell__empty">—</span>;
 	}
 	return (
 		<Badge variant="outline">
@@ -120,7 +126,27 @@ const ScheduleCell = ({
 /** A run a few seconds late is a worker mid-poll; beyond that nothing is processing the queue. */
 const OVERDUE_GRACE_MS = 10_000;
 
-/** When a job runs next: relative while upcoming, an Overdue badge once it is past due. */
+const NARROW_RELATIVE = new Intl.RelativeTimeFormat("en-US", {
+	style: "narrow",
+});
+
+const NARROW_UNITS: ReadonlyArray<[Intl.RelativeTimeFormatUnit, number]> = [
+	["day", 86_400_000],
+	["hour", 3_600_000],
+	["minute", 60_000],
+	["second", 1_000],
+];
+
+/** `in 34m`, `28m ago`: the phone-width form of `formatRelativeTime`. */
+const formatNarrowRelative = (at: string, now: Date): string => {
+	const delta = new Date(at).getTime() - now.getTime();
+	const [unit, size] = NARROW_UNITS.find(
+		([, length]) => Math.abs(delta) >= length,
+	) ?? ["second", 1_000];
+	return NARROW_RELATIVE.format(Math.trunc(delta / size), unit);
+};
+
+/** When a job runs: relative, or "now" while a run is inside the grace window; below 22rem the narrow form shows. */
 const RunTimeCell = ({
 	at,
 	now,
@@ -128,33 +154,45 @@ const RunTimeCell = ({
 	at: string | null;
 	now: Date;
 }): ReactElement => {
-	if (at === null) {
-		return <span className="domain-cell--muted">—</span>;
-	}
+	if (at === null) return <span className="domain-cell__empty">—</span>;
 	const late = now.getTime() - new Date(at).getTime();
-	if (late <= OVERDUE_GRACE_MS) {
+	if (late > 0 && late <= OVERDUE_GRACE_MS) {
 		return (
 			<time dateTime={at} title={listTimeTitle(at)}>
-				{late > 0 ? "now" : formatRelativeTime(at, now)}
+				now
 			</time>
 		);
 	}
 	return (
-		<span className="schedulers__next">
-			<StatusCell
-				note={
-					<time dateTime={at} title={listTimeTitle(at)}>
-						{formatRelativeTime(at, now)}
-					</time>
-				}
-			>
-				<StatusBadge tone="warning" title={`Due ${listTimeTitle(at)}`}>
-					Overdue
-				</StatusBadge>
-			</StatusCell>
-		</span>
+		<time dateTime={at} title={listTimeTitle(at)}>
+			<span className="schedulers__time-full">
+				{formatRelativeTime(at, now)}
+			</span>
+			<span className="schedulers__time-narrow">
+				{formatNarrowRelative(at, now)}
+			</span>
+		</time>
 	);
 };
+
+/** An Overdue badge once a run is past due beyond the grace window; below 30rem it shows its icon only, keeping "Overdue" as its accessible name. */
+const OverdueCell = ({
+	at,
+	now,
+}: {
+	at: string | null;
+	now: Date;
+}): ReactElement =>
+	at === null || now.getTime() - new Date(at).getTime() <= OVERDUE_GRACE_MS ? (
+		<span className="domain-cell__empty">—</span>
+	) : (
+		<StatusBadge tone="warning" title={`Overdue, due ${listTimeTitle(at)}`}>
+			<ClockAlert aria-hidden="true" className="schedulers__overdue-icon" />
+			<span className="schedulers__overdue-label">Overdue</span>
+		</StatusBadge>
+	);
+
+const EMPTY = <span className="domain-cell__empty">—</span>;
 
 const LastRunCell = ({
 	scheduler,
@@ -162,7 +200,7 @@ const LastRunCell = ({
 	scheduler: RepeatableScheduler;
 }): ReactElement => {
 	const run = scheduler.lastRun;
-	if (run === null) return <span className="domain-cell--muted">—</span>;
+	if (run === null) return EMPTY;
 	return (
 		<Link
 			to="/jobs/runs/$queue/$id"
@@ -171,9 +209,6 @@ const LastRunCell = ({
 			title={run.finishedAt === null ? run.id : listTimeTitle(run.finishedAt)}
 		>
 			<JobStateBadge state={run.state} />
-			<span className="schedulers__duration">
-				{formatDurationMs(run.durationMs)}
-			</span>
 		</Link>
 	);
 };
@@ -237,22 +272,26 @@ const repeatableColumns = ({
 	onRun: (scheduler: RepeatableScheduler) => void;
 }): ReadonlyArray<DomainColumn<RepeatableRow>> => [
 	{
+		id: "id",
+		header: "ID",
+		kind: "id",
+		priority: 1,
+		className: "domain-cell--muted domain-cell--id",
+		title: (scheduler) => scheduler.key,
+		cell: (scheduler) => <span translate="no">{scheduler.key}</span>,
+	},
+	{
 		id: "name",
 		header: "Name",
 		kind: "id",
 		priority: 1,
 		className: "domain-rows__name schedulers__name",
-		title: (scheduler) => `${scheduler.name} · ${scheduler.key}`,
+		title: (scheduler) => scheduler.name,
 		cell: (scheduler) => (
 			<span className="schedulers__ident">
 				<span className="schedulers__name-text" translate="no">
 					{scheduler.name}
 				</span>
-				{scheduler.key === scheduler.name ? null : (
-					<span className="schedulers__sub schedulers__key" translate="no">
-						{scheduler.key}
-					</span>
-				)}
 				{/* Shown only where the Schedule column is hidden, so narrow screens keep the schedule. */}
 				<span className="schedulers__sub schedulers__name-schedule">
 					{scheduleText(scheduler)}
@@ -261,10 +300,17 @@ const repeatableColumns = ({
 		),
 	},
 	{
+		id: "status",
+		header: "Status",
+		kind: "status",
+		priority: 1,
+		cell: (scheduler) => <OverdueCell at={scheduler.nextRunAt} now={now} />,
+	},
+	{
 		id: "queue",
 		header: "Queue",
 		kind: "text",
-		priority: 2,
+		priority: 3,
 		title: (scheduler) => scheduler.queue,
 		cell: (scheduler) => queueLabel(scheduler.queue),
 	},
@@ -286,8 +332,18 @@ const repeatableColumns = ({
 		id: "last",
 		header: "Last run",
 		kind: "status",
-		priority: 2,
+		priority: 3,
 		cell: (scheduler) => <LastRunCell scheduler={scheduler} />,
+	},
+	{
+		id: "last-duration",
+		header: "Last duration",
+		kind: "count",
+		priority: 3,
+		cell: ({ lastRun }) =>
+			lastRun?.durationMs == null
+				? EMPTY
+				: formatDurationMs(lastRun.durationMs),
 	},
 	{
 		id: "run",
@@ -317,6 +373,7 @@ const delayedColumns = ({
 	promoting: ReadonlySet<string>;
 	onPromote: (job: DelayedJob) => void;
 }): ReadonlyArray<DomainColumn<DelayedRow>> => [
+	jobIdColumn(({ job }) => job.id),
 	{
 		id: "name",
 		header: "Name",
@@ -336,10 +393,17 @@ const delayedColumns = ({
 		),
 	},
 	{
+		id: "status",
+		header: "Status",
+		kind: "status",
+		priority: 1,
+		cell: ({ job }) => <OverdueCell at={job.runAt} now={now} />,
+	},
+	{
 		id: "type",
 		header: "Type",
 		kind: "id",
-		priority: 2,
+		priority: 3,
 		cell: ({ job }) =>
 			job.type === null ? (
 				<span className="domain-cell__empty">—</span>
@@ -351,13 +415,13 @@ const delayedColumns = ({
 		id: "queue",
 		header: "Queue",
 		kind: "text",
-		priority: 2,
+		priority: 3,
 		title: ({ job }) => job.queue,
 		cell: ({ job }) => queueLabel(job.queue),
 	},
 	{
 		id: "runs-at",
-		header: "Runs",
+		header: "Runs at",
 		kind: "datetime",
 		priority: 1,
 		cell: ({ job }) => <RunTimeCell at={job.runAt} now={now} />,
@@ -539,6 +603,7 @@ export const JobSchedulersPage = (): ReactElement => {
 		repeatable: schedulers.data?.repeatable.length,
 		delayed: schedulers.data?.delayed.length,
 	};
+	const footCount = counts[tab] ?? 0;
 
 	return (
 		<>
@@ -620,6 +685,18 @@ export const JobSchedulersPage = (): ReactElement => {
 						/>
 					}
 				/>
+			)}
+
+			{schedulers.error !== null || footCount === 0 ? null : (
+				<p className="schedulers__foot">
+					{tab === "repeatable"
+						? footCount === 1
+							? "1 scheduler"
+							: `${COUNT.format(footCount)} schedulers`
+						: footCount === 1
+							? "1 delayed job"
+							: `${COUNT.format(footCount)} delayed jobs`}
+				</p>
 			)}
 
 			<RunSchedulerDialog
