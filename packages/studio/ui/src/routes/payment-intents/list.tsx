@@ -15,21 +15,17 @@ import type { ReactElement } from "react";
 import { paymentIntentStatusSchema } from "../../../../src/lanes/domain/contract";
 import type { PaymentIntentSummary } from "../../../../src/lanes/domain/contract";
 import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
+import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
 	DomainEmpty,
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
-import { StatusBadge } from "../../components/status-badge";
+import { StatusBadge, StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
-import {
-	formatMoney,
-	orDash,
-	shortId,
-	statusTone,
-} from "../../lib/domain-format";
+import { formatMoney, statusTone } from "../../lib/domain-format";
 import {
 	ALL_STATUSES_LABEL,
 	STATUS_FILTER_LABEL,
@@ -57,21 +53,20 @@ const STATUS_ITEMS: Record<string, string> = {
 };
 
 const INTENT_COLUMNS: ReadonlyArray<DomainColumn<PaymentIntentSummary>> = [
+	idColumn((intent) => intent.id),
 	{
-		id: "id",
-		header: "Payment intent",
-		kind: "id",
+		id: "amount",
+		header: "Amount",
+		kind: "money",
 		priority: 1,
-		title: (intent) => intent.id,
 		cell: (intent) => (
 			<Link
 				to="/payment-intents/$id"
 				params={{ id: intent.id }}
 				state={{ from: "list" }}
 				className="domain-rows__link"
-				translate="no"
 			>
-				{shortId(intent.id)}
+				{formatMoney(intent.amount, intent.currency)}
 			</Link>
 		),
 	},
@@ -81,16 +76,18 @@ const INTENT_COLUMNS: ReadonlyArray<DomainColumn<PaymentIntentSummary>> = [
 		kind: "status",
 		priority: 1,
 		cell: (intent) => (
-			<StatusBadge
-				tone={statusTone(intent.status)}
-				title={
-					intent.status === "FAILED"
-						? (intent.failureMessage ?? undefined)
-						: undefined
-				}
-			>
-				{PAYMENT_INTENT_STATUS_LABELS[intent.status]}
-			</StatusBadge>
+			<StatusCell>
+				<StatusBadge
+					tone={statusTone(intent.status)}
+					title={
+						intent.status === "FAILED"
+							? (intent.failureMessage ?? undefined)
+							: undefined
+					}
+				>
+					{PAYMENT_INTENT_STATUS_LABELS[intent.status]}
+				</StatusBadge>
+			</StatusCell>
 		),
 	},
 	{
@@ -107,7 +104,12 @@ const INTENT_COLUMNS: ReadonlyArray<DomainColumn<PaymentIntentSummary>> = [
 		header: "Phone",
 		kind: "text",
 		priority: 3,
-		cell: (intent) => <span translate="no">{orDash(intent.phoneNumber)}</span>,
+		cell: (intent) =>
+			intent.phoneNumber === null || intent.phoneNumber === "" ? (
+				<span className="domain-cell__empty">—</span>
+			) : (
+				<span translate="no">{intent.phoneNumber}</span>
+			),
 	},
 	{
 		id: "description",
@@ -115,9 +117,12 @@ const INTENT_COLUMNS: ReadonlyArray<DomainColumn<PaymentIntentSummary>> = [
 		kind: "text",
 		priority: 3,
 		title: (intent) => intent.description ?? undefined,
-		cell: (intent) => (
-			<span className="domain-cell__clip">{orDash(intent.description)}</span>
-		),
+		cell: (intent) =>
+			intent.description === null || intent.description === "" ? (
+				<span className="domain-cell__empty">—</span>
+			) : (
+				<span className="domain-cell__clip">{intent.description}</span>
+			),
 	},
 	{
 		id: "receipt",
@@ -132,17 +137,10 @@ const INTENT_COLUMNS: ReadonlyArray<DomainColumn<PaymentIntentSummary>> = [
 			),
 	},
 	{
-		id: "amount",
-		header: "Amount",
-		kind: "money",
-		priority: 1,
-		cell: (intent) => formatMoney(intent.amount, intent.currency),
-	},
-	{
 		id: "created",
 		header: "Created",
 		kind: "datetime",
-		priority: 1,
+		priority: 2,
 		cell: (intent) => <TimeCell iso={intent.createdAt} />,
 	},
 ];
@@ -285,7 +283,7 @@ export const PaymentIntentsListPage = (): ReactElement => {
 							filtered === null ? (
 								<DomainEmpty
 									title="No payment intents yet"
-									body="Payment intents appear here as your app creates them."
+									body="Payment intents appear here as the app creates them."
 								/>
 							) : (
 								<DomainEmpty
