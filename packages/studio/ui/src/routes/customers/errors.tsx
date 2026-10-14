@@ -15,6 +15,7 @@ import { initialMetersSearch } from "../meters/search";
 import { initialPaymentIntentsSearch } from "../payment-intents/search";
 import { initialPricesSearch } from "../prices/search";
 import { initialProductsSearch } from "../products/search";
+import { initialReceiptsSearch } from "../receipts/search";
 import { initialSubscriptionsSearch } from "../subscriptions/search";
 import { initialTransactionsSearch } from "../transactions/search";
 import { initialWebhooksSearch } from "../webhooks/search";
@@ -53,6 +54,16 @@ const backToList = (code: DomainErrorCode | null): ReactNode => {
 					className={LINK_CLASS}
 				>
 					Back to transactions
+				</Link>
+			);
+		case "unknown_receipt":
+			return (
+				<Link
+					to="/receipts"
+					search={initialReceiptsSearch}
+					className={LINK_CLASS}
+				>
+					Back to receipts
 				</Link>
 			);
 		case "unknown_event":

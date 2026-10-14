@@ -29,6 +29,7 @@ import {
 	encodePaymentIntentListQuery,
 	encodePriceListQuery,
 	encodeProductListQuery,
+	encodeReceiptListQuery,
 	encodeSubscriptionListQuery,
 	encodeTransactionListQuery,
 	encodeUsageEventListQuery,
@@ -55,6 +56,8 @@ import {
 	productDetailSchema,
 	productListSchema,
 	productSummarySchema,
+	receiptDetailSchema,
+	receiptListSchema,
 	subscriptionCancelResultSchema,
 	subscriptionDetailSchema,
 	subscriptionListSchema,
@@ -135,6 +138,9 @@ import type {
 	ProductListQueryInput,
 	ProductSummary,
 	ProductUpdateInput,
+	ReceiptDetail,
+	ReceiptList,
+	ReceiptListQueryInput,
 	SubscriptionCancelInput,
 	SubscriptionCancelResult,
 	SubscriptionDetail,
@@ -211,6 +217,11 @@ export type DomainClient = {
 		signal?: AbortSignal,
 	): Promise<TransactionList>;
 	getTransaction(id: string, signal?: AbortSignal): Promise<TransactionDetail>;
+	listReceipts(
+		query: ReceiptListQueryInput,
+		signal?: AbortSignal,
+	): Promise<ReceiptList>;
+	getReceipt(id: string, signal?: AbortSignal): Promise<ReceiptDetail>;
 	listEvents(
 		query: EventListQueryInput,
 		signal?: AbortSignal,
@@ -590,6 +601,20 @@ export const createDomainClient = (
 			request(
 				`${DOMAIN_LANE_BASE}/transactions/${encodeURIComponent(id)}`,
 				transactionDetailSchema,
+				signal,
+			),
+		listReceipts: (query, signal) => {
+			const encoded = encodeReceiptListQuery(query);
+			return request(
+				`${DOMAIN_LANE_BASE}/receipts${encoded === "" ? "" : `?${encoded}`}`,
+				receiptListSchema,
+				signal,
+			);
+		},
+		getReceipt: (id, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/receipts/${encodeURIComponent(id)}`,
+				receiptDetailSchema,
 				signal,
 			),
 		listEvents: (query, signal) => {
