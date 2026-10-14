@@ -98,6 +98,7 @@ export const domainErrorCodeSchema = z.enum([
 	"unknown_customer",
 	"unknown_payment_intent",
 	"unknown_transaction",
+	"unknown_receipt",
 	"unknown_event",
 	"unknown_webhook_endpoint",
 	"unknown_webhook_delivery",
@@ -446,6 +447,14 @@ export const transactionIdSchema = z
 		"Expected a transaction id of the form txn_<uuid>",
 	);
 
+/** Paybill receipts have no public id, so Studio addresses them by their bare uuidv7 row id. */
+export const receiptIdSchema = z
+	.string()
+	.regex(
+		/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+		"Expected a receipt id of the form <uuid>",
+	);
+
 export const eventIdSchema = z
 	.string()
 	.regex(
@@ -510,6 +519,118 @@ export const transactionListSchema = z.object({
 	hasMore: z.boolean(),
 });
 export type TransactionList = z.infer<typeof transactionListSchema>;
+
+/**
+ * Derived from the row's links, since a receipt stores no status: `matched` paid an invoice,
+ * `claimed` was taken by a payment intent (an STK charge awaiting its receipt), `unmatched` has no owner yet.
+ */
+export const receiptMatchSchema = z.enum(["matched", "claimed", "unmatched"]);
+export type ReceiptMatch = z.infer<typeof receiptMatchSchema>;
+
+/** One M-Pesa paybill (C2B) payment as Safaricom reported it; links are prefixed public ids. */
+export const receiptSummarySchema = z.object({
+	id: z.string(),
+	match: receiptMatchSchema,
+	provider: z.string(),
+	/** M-Pesa `TransID`, the code printed on the payer's SMS. */
+	receiptNumber: z.string(),
+	/** `BillRefNumber`: the account number the payer typed. */
+	accountReference: z.string(),
+	amount: z.number().int(),
+	currency: z.string(),
+	payerName: z.string().nullable(),
+	payerPhone: z.string(),
+	payerPhoneMasked: z.boolean(),
+	/** `BusinessShortCode`: the paybill that received the money. */
+	paybill: z.string(),
+	invoiceId: z.string().nullable(),
+	invoiceNumber: z.string().nullable(),
+	paymentIntentId: z.string().nullable(),
+	transactionId: z.string().nullable(),
+	/** When M-Pesa recorded the payment. */
+	receivedAt: z.string(),
+	createdAt: z.string(),
+});
+export type ReceiptSummary = z.infer<typeof receiptSummarySchema>;
+
+export const receiptListSchema = z.object({
+	data: z.array(receiptSummarySchema),
+	hasMore: z.boolean(),
+});
+export type ReceiptList = z.infer<typeof receiptListSchema>;
+
+export const receiptDetailSchema = z.object({
+	receipt: receiptSummarySchema.extend({
+		/** `InvoiceNumber` as M-Pesa sent it; usually empty. */
+		receiverReference: z.string().nullable(),
+		/** `ThirdPartyTransID`. */
+		externalReference: z.string().nullable(),
+		/** `OrgAccountBalance` after this payment, as M-Pesa formatted it. */
+		balanceAfter: z.string().nullable(),
+		/** `TransTime` verbatim (`YYYYMMDDHHmmss`, Nairobi time). */
+		providerTime: z.string(),
+		customerId: z.string().nullable(),
+		customerName: z.string().nullable(),
+		updatedAt: z.string(),
+	}),
+	/** `{ callback, payload }`: the parsed confirmation and Safaricom's verbatim body. */
+	rawPayload: z.unknown(),
+});
+export type ReceiptDetail = z.infer<typeof receiptDetailSchema>;
+
+/** `search` matches the receipt number, account reference, payer phone or payer name. */
+export const receiptListQuerySchema = z
+	.object({
+		limit: z
+			.number()
+			.int()
+			.min(1)
+			.max(DOMAIN_LIST_LIMIT_MAX)
+			.default(DOMAIN_LIST_LIMIT_DEFAULT),
+		startingAfter: receiptIdSchema.optional(),
+		endingBefore: receiptIdSchema.optional(),
+		match: receiptMatchSchema.optional(),
+		search: z.string().trim().min(1).max(100).optional(),
+	})
+	.refine(
+		(query) =>
+			query.startingAfter === undefined || query.endingBefore === undefined,
+		{ message: "startingAfter and endingBefore are mutually exclusive" },
+	);
+export type ReceiptListQuery = z.infer<typeof receiptListQuerySchema>;
+export type ReceiptListQueryInput = z.input<typeof receiptListQuerySchema>;
+
+export const encodeReceiptListQuery = (
+	query: ReceiptListQueryInput,
+): string => {
+	const params = new URLSearchParams();
+	if (query.limit !== undefined) params.set("limit", String(query.limit));
+	if (query.startingAfter !== undefined) {
+		params.set("starting_after", query.startingAfter);
+	}
+	if (query.endingBefore !== undefined) {
+		params.set("ending_before", query.endingBefore);
+	}
+	if (query.match !== undefined) params.set("match", query.match);
+	if (query.search !== undefined && query.search.trim() !== "") {
+		params.set("search", query.search);
+	}
+	return params.toString();
+};
+
+export const decodeReceiptListQuery = (
+	params: URLSearchParams,
+): z.ZodSafeParseResult<ReceiptListQuery> => {
+	const limit = params.get("limit");
+	return receiptListQuerySchema.safeParse({
+		// A NaN limit makes the schema refuse the query instead of using the default.
+		limit: limit === null ? undefined : Number(limit),
+		startingAfter: params.get("starting_after") ?? undefined,
+		endingBefore: params.get("ending_before") ?? undefined,
+		match: params.get("match") ?? undefined,
+		search: params.get("search") ?? undefined,
+	});
+};
 
 export const eventListSchema = z.object({
 	data: z.array(eventSummarySchema),
@@ -625,6 +746,8 @@ export const paymentIntentDetailSchema = z.object({
 	events: z.array(eventSummarySchema),
 	transactions: z.array(transactionSummarySchema),
 	refunds: z.array(refundSummarySchema),
+	/** The paybill receipt this intent matched or claimed; STK charges have none. Defaulted for older connectors. */
+	paybillReceiptId: z.string().nullable().default(null),
 });
 export type PaymentIntentDetail = z.infer<typeof paymentIntentDetailSchema>;
 
@@ -643,6 +766,8 @@ export type TransactionFull = z.infer<typeof transactionFullSchema>;
 export const transactionDetailSchema = z.object({
 	transaction: transactionFullSchema,
 	ledger: z.array(ledgerEntrySchema),
+	/** The paybill receipt that recorded this transaction; STK charges have none. Defaulted for older connectors. */
+	paybillReceiptId: z.string().nullable().default(null),
 });
 export type TransactionDetail = z.infer<typeof transactionDetailSchema>;
 
@@ -2568,6 +2693,8 @@ export const domainOpSchema = z.enum([
 	"payment_intents.get",
 	"transactions.list",
 	"transactions.get",
+	"receipts.list",
+	"receipts.get",
 	"events.list",
 	"events.get",
 	"webhook_endpoints.list",

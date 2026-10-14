@@ -28,7 +28,7 @@ export type DetailAction = {
 	pending?: boolean;
 };
 
-/** A ⋯ menu entry. Destructive entries sort last and are never coloured. */
+/** A ⋯ menu entry. Destructive entries sort last and render red. */
 export type DetailMenuItem = {
 	id: string;
 	/** "Delete customer…": an ellipsis when the item opens a confirm. */
@@ -93,6 +93,7 @@ const MenuEntry = ({ item }: { item: DetailMenuItem }): ReactElement => {
 	const reason = item.disabledReason ?? null;
 	return (
 		<DropdownMenuItem
+			variant={item.destructive === true ? "destructive" : "default"}
 			disabled={reason !== null}
 			render={item.render}
 			onClick={reason === null ? item.onSelect : undefined}
@@ -115,7 +116,7 @@ const MenuEntry = ({ item }: { item: DetailMenuItem }): ReactElement => {
 /** `default` matches 32px toolbar controls; `sm` suits page and card headers. */
 export type DetailActionsSize = "sm" | "default";
 
-/** Red belongs only to the confirm dialog a destructive menu entry opens. */
+/** Destructive menu entries render red, as does the confirm dialog they open. */
 export const DetailActions = ({
 	primary,
 	secondary = [],

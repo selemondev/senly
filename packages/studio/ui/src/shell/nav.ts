@@ -105,16 +105,16 @@ export const NAV_GROUPS: NavGroup[] = [
 				to: "/transactions",
 				goKey: "T",
 			},
-			// Receipts and payment methods have no page of their own, so they
-			// open the explorer on their table. The table route's search
-			// self-heals, so a bare path lands on the table's first page.
 			{
 				id: "receipts",
 				label: "Receipts",
 				icon: ReceiptIcon,
-				to: "/database/payment_receipts",
+				to: "/receipts",
 				goKey: "V",
 			},
+			// Payment methods have no page of their own, so they open the
+			// explorer on their table. The table route's search self-heals, so
+			// a bare path lands on the table's first page.
 			{
 				id: "payment-methods",
 				label: "Payment methods",

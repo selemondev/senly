@@ -81,7 +81,7 @@ describe("buildAttention", () => {
 		expect(groups).toHaveLength(1);
 		expect(groups[0]).toMatchObject({
 			id: "stalled",
-			tone: "negative",
+			tone: "warning",
 			text: "2 queues have waiting jobs and no workers",
 		});
 		expect(groups[0]?.queues).toEqual([

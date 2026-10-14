@@ -4,14 +4,14 @@ import type { JobState } from "../../../../src/lanes/jobs/contract";
 import { StatusBadge } from "../../components/status-badge";
 import type { StatusTone } from "../../lib/domain-format";
 
-/** Running reads as in-flight like an advancing test clock; queued states stay neutral so colour keeps meaning an outcome. */
+/** Running and scheduled states read blue, a paused job amber; queued states stay neutral so colour keeps meaning. */
 const JOB_STATES: Record<JobState, { label: string; tone: StatusTone }> = {
-	active: { label: "Active", tone: "warning" },
+	active: { label: "Active", tone: "info" },
 	waiting: { label: "Waiting", tone: "neutral" },
 	"waiting-children": { label: "Waiting on children", tone: "neutral" },
 	prioritized: { label: "Prioritized", tone: "neutral" },
-	delayed: { label: "Delayed", tone: "neutral" },
-	paused: { label: "Paused", tone: "neutral" },
+	delayed: { label: "Delayed", tone: "info" },
+	paused: { label: "Paused", tone: "warning" },
 	completed: { label: "Completed", tone: "positive" },
 	failed: { label: "Failed", tone: "negative" },
 	unknown: { label: "Unknown", tone: "neutral" },

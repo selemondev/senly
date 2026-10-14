@@ -22,6 +22,11 @@ export default {
 						"4993",
 					],
 					cwd: "../..",
+					// The runner hands the child no environment of its own, so a DATABASE_URL override must be forwarded.
+					env:
+						process.env.DATABASE_URL === undefined
+							? {}
+							: { DATABASE_URL: process.env.DATABASE_URL },
 					log: ".e2e/logs/studio.log",
 				},
 			},
