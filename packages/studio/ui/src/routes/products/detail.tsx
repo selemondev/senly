@@ -137,11 +137,6 @@ export const formatPriceMoney = (price: PriceSummary): string => {
 		: formatMoney(price.unitAmount, price.currency);
 };
 
-export const productBillingLabel = (price: PriceSummary): string =>
-	price.model === "FLAT"
-		? formatBilling(price)
-		: `${PRICING_MODEL_LABELS[price.model]} · ${formatBilling(price)}`;
-
 const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "fields", title: "Details", count: 8 },
 	{ kind: "table", title: "Prices", rows: 3 },
