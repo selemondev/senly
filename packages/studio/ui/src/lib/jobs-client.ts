@@ -3,6 +3,7 @@ import type * as z from "zod";
 import {
 	bulkResultSchema,
 	cleanResultSchema,
+	encodeActivityQuery,
 	encodeRunListQuery,
 	JOBS_ACTIVITY_PATH,
 	JOBS_BULK_PATH,
@@ -29,6 +30,7 @@ import {
 	schedulerRunPath,
 } from "../../../src/lanes/jobs/contract";
 import type {
+	ActivityQuery,
 	BulkInput,
 	BulkResult,
 	CleanInput,
@@ -69,7 +71,10 @@ export type JobsClient = {
 	id: string;
 	fetchOverview(signal?: AbortSignal): Promise<JobsOverview>;
 	fetchRuns(query: RunListQueryInput, signal?: AbortSignal): Promise<RunList>;
-	fetchActivity(signal?: AbortSignal): Promise<JobsActivity>;
+	fetchActivity(
+		query: ActivityQuery,
+		signal?: AbortSignal,
+	): Promise<JobsActivity>;
 	fetchMetrics(signal?: AbortSignal): Promise<JobsMetrics>;
 	fetchErrors(signal?: AbortSignal): Promise<JobErrors>;
 	fetchSchedulers(signal?: AbortSignal): Promise<JobSchedulers>;
@@ -194,8 +199,14 @@ export const createJobsClient = (
 				signal,
 			);
 		},
-		fetchActivity: (signal) =>
-			request(JOBS_ACTIVITY_PATH, jobsActivitySchema, signal),
+		fetchActivity: (query, signal) => {
+			const search = encodeActivityQuery(query);
+			return request(
+				search === "" ? JOBS_ACTIVITY_PATH : `${JOBS_ACTIVITY_PATH}?${search}`,
+				jobsActivitySchema,
+				signal,
+			);
+		},
 		fetchMetrics: (signal) =>
 			request(JOBS_METRICS_PATH, jobsMetricsSchema, signal),
 		fetchErrors: (signal) => request(JOBS_ERRORS_PATH, jobErrorsSchema, signal),

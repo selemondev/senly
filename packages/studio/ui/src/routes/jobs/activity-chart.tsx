@@ -7,7 +7,12 @@ import type { KeyboardEvent, ReactElement } from "react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, XAxis } from "recharts";
 
-import type { JobsActivity } from "../../../../src/lanes/jobs/contract";
+import type {
+	JobListState,
+	JobsActivity,
+} from "../../../../src/lanes/jobs/contract";
+import { activitySeries, OUTCOME_SERIES } from "./activity-series";
+import { queueLabel } from "./format";
 
 import "./runs.css";
 
@@ -38,18 +43,24 @@ const spanBounds = (span: Span): [number, number] => [
 
 /**
  * Recharts pulls in d3, so this module loads on its own when Runs first draws it.
- * Dragging across bars, or arrow keys then Enter, selects a time range.
+ * Dragging across bars, or arrow keys then Enter, selects a time range. `queue` and `state` name the filter the
+ * activity was read with; a completed or failed state draws only that series.
  */
 const ActivityChart = ({
 	activity,
 	range,
 	onSelect,
+	queue,
+	state,
 }: {
 	activity: JobsActivity;
 	range: Partial<ActivityRange>;
 	onSelect: (range: ActivityRange) => void;
+	queue?: string | undefined;
+	state?: JobListState | undefined;
 }): ReactElement => {
 	const hintId = useId();
+	const series = activitySeries(state);
 	const { buckets, bucketMs } = activity;
 	const [drag, setDrag] = useState<Span | null>(null);
 	const [cursor, setCursor] = useState<Span | null>(null);
@@ -133,7 +144,11 @@ const ActivityChart = ({
 			completed += bucket.completed;
 			failed += bucket.failed;
 		}
-		return `${SPAN.formatRange(new Date(start), new Date(end))}: ${COUNT.format(completed)} completed, ${COUNT.format(failed)} failed`;
+		const totals = { completed, failed };
+		const counts = series
+			.map((key) => `${COUNT.format(totals[key])} ${key}`)
+			.join(", ");
+		return `${SPAN.formatRange(new Date(start), new Date(end))}: ${counts}`;
 	};
 
 	const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
@@ -181,15 +196,15 @@ const ActivityChart = ({
 		<>
 			<ChartContainer
 				className="job-activity__plot"
-				config={{
-					completed: {
-						label: "Completed",
-						color: "var(--senly-color-success)",
-					},
-					failed: { label: "Failed", color: "var(--senly-color-destructive)" },
-				}}
+				config={Object.fromEntries(
+					series.map((key) => [key, OUTCOME_SERIES[key]]),
+				)}
 				role="group"
-				aria-label="Activity, last 7 days"
+				aria-label={
+					queue === undefined
+						? "Activity, last 7 days"
+						: `${queueLabel(queue)} activity, last 7 days`
+				}
 				aria-describedby={hintId}
 				tabIndex={0}
 				onKeyDown={onKeyDown}
@@ -248,7 +263,9 @@ const ActivityChart = ({
 											)
 								}
 								payload={payload.map((item) => ({
-									name: item.dataKey === "failed" ? "Failed" : "Completed",
+									name: OUTCOME_SERIES[
+										item.dataKey === "failed" ? "failed" : "completed"
+									].label,
 									value: COUNT.format(Number(item.value)),
 									color: `var(--color-${String(item.dataKey)})`,
 									dataKey: String(item.dataKey),
@@ -256,27 +273,23 @@ const ActivityChart = ({
 							/>
 						)}
 					/>
-					<Bar
-						dataKey="completed"
-						stackId="runs"
-						fill="var(--color-completed)"
-						isAnimationActive={false}
-					>
-						{data.map((bucket) => (
-							<Cell key={bucket.start} fillOpacity={bucket.lit ? 1 : DIMMED} />
-						))}
-					</Bar>
-					<Bar
-						dataKey="failed"
-						stackId="runs"
-						fill="var(--color-failed)"
-						radius={[2, 2, 0, 0]}
-						isAnimationActive={false}
-					>
-						{data.map((bucket) => (
-							<Cell key={bucket.start} fillOpacity={bucket.lit ? 1 : DIMMED} />
-						))}
-					</Bar>
+					{series.map((key, index) => (
+						<Bar
+							key={key}
+							dataKey={key}
+							stackId="runs"
+							fill={`var(--color-${key})`}
+							radius={index === series.length - 1 ? [2, 2, 0, 0] : 0}
+							isAnimationActive={false}
+						>
+							{data.map((bucket) => (
+								<Cell
+									key={bucket.start}
+									fillOpacity={bucket.lit ? 1 : DIMMED}
+								/>
+							))}
+						</Bar>
+					))}
 				</BarChart>
 			</ChartContainer>
 			<p id={hintId} className="studio-visually-hidden">
