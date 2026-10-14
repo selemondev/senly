@@ -19,16 +19,18 @@ import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import type { ProductListRow } from "../../../../src/lanes/domain/contract";
+import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
 	DomainEmpty,
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
-import { StatusBadge } from "../../components/status-badge";
+import { StatusBadge, StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
+import { formatMoney } from "../../lib/domain-format";
 import {
 	ALL_STATUSES_LABEL,
 	STATUS_FILTER_LABEL,
@@ -42,8 +44,9 @@ import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
+import { priceInterval, priceUsage } from "../prices/list";
 import { useListHotkeys } from "../use-list-hotkeys";
-import { formatPriceMoney, productBillingLabel } from "./detail";
+import { PRICING_MODEL_LABELS } from "./detail";
 import { productQueryFromSearch } from "./search";
 import type { ProductsSearch, ProductStatusFilter } from "./search";
 import { ProductCreateDialog } from "./write";
@@ -61,7 +64,10 @@ const STATUS_ITEMS: Record<ProductStatusFilter, string> = {
 /** The lane's cap on a name search; a longer term is an invalid query. */
 const SEARCH_MAX_LENGTH = 100;
 
+const EMPTY = <span className="domain-cell__empty">—</span>;
+
 const PRODUCT_COLUMNS: ReadonlyArray<DomainColumn<ProductListRow>> = [
+	idColumn((product) => product.id),
 	{
 		id: "name",
 		header: "Name",
@@ -86,20 +92,35 @@ const PRODUCT_COLUMNS: ReadonlyArray<DomainColumn<ProductListRow>> = [
 		kind: "status",
 		priority: 1,
 		cell: (product) => (
-			<StatusBadge tone={product.active ? "positive" : "neutral"}>
-				{product.active ? "Active" : "Archived"}
-			</StatusBadge>
+			<StatusCell>
+				<StatusBadge tone={product.active ? "positive" : "neutral"}>
+					{product.active ? "Active" : "Archived"}
+				</StatusBadge>
+			</StatusCell>
 		),
 	},
 	{
-		id: "price",
-		header: "Price",
-		kind: "money",
-		priority: 1,
+		id: "type",
+		header: "Type",
+		kind: "text",
+		priority: 3,
+		cell: (product) =>
+			product.type === null
+				? EMPTY
+				: product.type === "service"
+					? "Service"
+					: "Good",
+	},
+	{
+		id: "model",
+		header: "Model",
+		kind: "text",
+		priority: 3,
+		className: "domain-cell--muted",
 		cell: (product) =>
 			product.defaultPrice === null
-				? "—"
-				: formatPriceMoney(product.defaultPrice),
+				? EMPTY
+				: PRICING_MODEL_LABELS[product.defaultPrice.model],
 	},
 	{
 		id: "billing",
@@ -109,20 +130,33 @@ const PRODUCT_COLUMNS: ReadonlyArray<DomainColumn<ProductListRow>> = [
 		className: "domain-cell--muted",
 		cell: (product) =>
 			product.defaultPrice === null
-				? "—"
-				: productBillingLabel(product.defaultPrice),
+				? EMPTY
+				: priceInterval(product.defaultPrice),
 	},
 	{
-		id: "type",
-		header: "Type",
+		id: "usage",
+		header: "Usage",
 		kind: "text",
 		priority: 3,
+		className: "domain-cell--muted",
 		cell: (product) =>
-			product.type === null
-				? "—"
-				: product.type === "service"
-					? "Service"
-					: "Good",
+			product.defaultPrice === null ? EMPTY : priceUsage(product.defaultPrice),
+	},
+	{
+		id: "price",
+		header: "Price",
+		kind: "money",
+		priority: 2,
+		// Tiered and volume prices have no single amount; their model sits in Model.
+		cell: (product) => {
+			const price = product.defaultPrice;
+			return price === null ||
+				price.unitAmount === null ||
+				price.model === "TIERED" ||
+				price.model === "VOLUME"
+				? EMPTY
+				: formatMoney(price.unitAmount, price.currency);
+		},
 	},
 	{
 		id: "prices",
@@ -205,32 +239,6 @@ export const ProductsListPage = (): ReactElement => {
 				</div>
 
 				<div className="domain-list__tools">
-					<Select
-						items={STATUS_ITEMS}
-						value={search.status}
-						onValueChange={(next: unknown) => {
-							const value = String(next);
-							setSearch({
-								status:
-									value === "active" || value === "archived" ? value : "all",
-								...firstPage,
-							});
-						}}
-					>
-						<SelectTrigger
-							className="domain-filter"
-							aria-label={STATUS_FILTER_LABEL}
-						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							{Object.entries(STATUS_ITEMS).map(([status, label]) => (
-								<SelectItem key={status} value={status}>
-									{label}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
 					<InputGroup className="domain-search">
 						<InputGroupInput
 							ref={searchInput}
@@ -264,23 +272,53 @@ export const ProductsListPage = (): ReactElement => {
 							</InputGroupAddon>
 						)}
 					</InputGroup>
-					<Button
-						variant="ghost"
-						size="icon"
-						className="domain-list__refresh"
-						aria-label="Refresh"
-						data-busy={list.isFetching}
-						onClick={() => {
-							void list.refetch();
-						}}
-					>
-						<RefreshCw size={14} aria-hidden="true" />
-					</Button>
+					<div className="domain-list__group">
+						<Select
+							items={STATUS_ITEMS}
+							value={search.status}
+							onValueChange={(next: unknown) => {
+								const value = String(next);
+								setSearch({
+									status:
+										value === "active" || value === "archived" ? value : "all",
+									...firstPage,
+								});
+							}}
+						>
+							<SelectTrigger
+								className="domain-filter"
+								aria-label={STATUS_FILTER_LABEL}
+							>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{Object.entries(STATUS_ITEMS).map(([status, label]) => (
+									<SelectItem key={status} value={status}>
+										{label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+						<Button
+							variant="ghost"
+							size="icon"
+							className="domain-list__refresh"
+							aria-label="Refresh"
+							data-busy={list.isFetching}
+							onClick={() => {
+								void list.refetch();
+							}}
+						>
+							<RefreshCw size={14} aria-hidden="true" />
+						</Button>
+					</div>
 				</div>
 
 				<div className="domain-list__primary">
 					<Button
+						className="domain-list__new"
 						disabled={handshake.readOnly}
+						focusableWhenDisabled
 						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
 						aria-label={
 							handshake.readOnly
@@ -326,7 +364,7 @@ export const ProductsListPage = (): ReactElement => {
 							filtered === null ? (
 								<DomainEmpty
 									title="No products yet"
-									body="Products appear here as soon as your app or Studio creates them."
+									body="Products appear here as soon as the app or Studio creates them."
 								/>
 							) : (
 								<DomainEmpty
