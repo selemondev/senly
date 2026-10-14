@@ -80,7 +80,7 @@ export default async function CliPage() {
 				id="payments"
 				label="trigger and listen"
 				title="Test payments"
-				lede="The trigger command runs a test payment through the local app, and listen shows payment events as they arrive."
+				lede="The trigger command runs a test payment, and listen shows each payment event live."
 				points={[
 					"Triggers succeeded, failed and cancelled payments.",
 					"Sends the payment prompt to a phone number.",
@@ -112,11 +112,11 @@ export default async function CliPage() {
 				id="scripts"
 				label="--json and --yes"
 				title="Scripts and CI"
-				lede="Every command prints JSON with --json and exits with a code for success, failure, usage error or refusal."
+				lede="Every command runs unattended with --json and --yes."
 				points={[
 					"Prints JSON without colour or prompts.",
 					"Accepts the defaults with --yes.",
-					"Refuses unconfirmed changes outside a terminal.",
+					"Refuses unconfirmed changes in scripts and CI jobs.",
 				]}
 				media={media.scripts}
 				link={{
