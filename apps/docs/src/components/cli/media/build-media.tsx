@@ -14,7 +14,7 @@ import {
 	type SessionRun,
 } from "@/components/schema/media/session-terminal";
 
-import { captureCli, EXIT, type JsonRun } from "./capture";
+import { captureCli, type JsonRun } from "./capture";
 
 export type CliMediaNodes = {
 	hero: ReactNode;
@@ -25,19 +25,6 @@ export type CliMediaNodes = {
 	agents: ReactNode;
 	scripts: ReactNode;
 };
-
-const EXIT_CODES = [
-	{ code: EXIT.ok, meaning: "The command finished" },
-	{ code: EXIT.failure, meaning: "A check or step failed" },
-	{
-		code: EXIT.usage,
-		meaning: "A missing, unknown or invalid command, flag or argument",
-	},
-	{
-		code: EXIT.refused,
-		meaning: "The command refused or was cancelled before changing anything",
-	},
-] as const;
 
 const PREFIX = "npx @senly/cli ";
 
@@ -110,37 +97,11 @@ async function ScriptsMedia({
 		})),
 	);
 	return (
-		<div className="flex flex-col gap-6">
-			<CodeWindowView
-				label="JSON documents printed with --json"
-				files={files}
-				defaultFile={files[0]?.name}
-			/>
-			<table className="w-full border-collapse text-left text-sm">
-				<caption className="sr-only">Exit codes</caption>
-				<thead>
-					<tr className="border-b border-fd-border text-fd-muted-foreground">
-						<th
-							scope="col"
-							className="w-px py-2 pr-6 font-medium whitespace-nowrap"
-						>
-							Exit code
-						</th>
-						<th scope="col" className="py-2 font-medium">
-							Meaning
-						</th>
-					</tr>
-				</thead>
-				<tbody>
-					{EXIT_CODES.map(({ code, meaning }) => (
-						<tr key={code} className="border-b border-fd-border last:border-0">
-							<td className="py-2 pr-6 font-mono tabular-nums">{code}</td>
-							<td className="py-2 text-pretty">{meaning}</td>
-						</tr>
-					))}
-				</tbody>
-			</table>
-		</div>
+		<CodeWindowView
+			label="JSON documents printed with --json"
+			files={files}
+			defaultFile={files[0]?.name}
+		/>
 	);
 }
 
