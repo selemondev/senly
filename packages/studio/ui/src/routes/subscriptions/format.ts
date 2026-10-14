@@ -3,7 +3,7 @@ import type {
 	SubscriptionStatus,
 	SubscriptionSummary,
 } from "../../../../src/lanes/domain/contract";
-import { formatListDate, formatMoney } from "../../lib/domain-format";
+import { formatMoney } from "../../lib/domain-format";
 import { cancelsAtPeriodEnd } from "./actions";
 
 export const SUBSCRIPTION_STATUS_LABELS: Record<SubscriptionStatus, string> = {
@@ -77,22 +77,6 @@ export const planAmountTitle = (
 	return others === 1
 		? `${first} + 1 more item`
 		: `${first} + ${others} more items`;
-};
-
-export const subscriptionStatusNote = (
-	row: Pick<
-		SubscriptionSummary,
-		"status" | "cancelAtPeriodEnd" | "currentPeriodEnd" | "trialEnd"
-	>,
-	now: Date,
-): string | null => {
-	if (cancelsAtPeriodEnd(row) && row.currentPeriodEnd !== null) {
-		return `Cancels ${formatListDate(row.currentPeriodEnd, now)}`;
-	}
-	if (row.status === "TRIALING" && row.trialEnd !== null) {
-		return `Trial ends ${formatListDate(row.trialEnd, now)}`;
-	}
-	return null;
 };
 
 export const periodEnd = (
