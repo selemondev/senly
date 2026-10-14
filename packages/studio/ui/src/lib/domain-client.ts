@@ -200,7 +200,6 @@ import { ConnectorError } from "./connector";
 import type { ConnectorClient } from "./connector";
 import type { Pairing } from "./pairing";
 
-/** The lane's `{ code, message }` error body; pages branch on its code, since an unknown customer needs a different screen from an unreadable instance. */
 export class DomainLaneError extends Error {
 	readonly code: DomainErrorCode;
 	readonly status: number;
@@ -214,7 +213,6 @@ export class DomainLaneError extends Error {
 }
 
 export type DomainClient = {
-	/** Same pairing identity the handshake key uses, so caches drop together. */
 	id: string;
 	fetchOverview(signal?: AbortSignal): Promise<DomainOverview>;
 	fetchCustomers(
@@ -262,7 +260,6 @@ export type DomainClient = {
 		input: PaymentMethodCreateInput,
 		signal?: AbortSignal,
 	): Promise<PaymentMethodDetail>;
-	/** Metadata only: the phone number and provider are fixed. */
 	updatePaymentMethod(
 		id: string,
 		patch: PaymentMethodUpdateInput,
@@ -277,12 +274,10 @@ export type DomainClient = {
 		id: string,
 		signal?: AbortSignal,
 	): Promise<PaymentMethodDetail>;
-	/** The default lives on the customer the method is attached to. */
 	makeDefaultPaymentMethod(
 		id: string,
 		signal?: AbortSignal,
 	): Promise<PaymentMethodDetail>;
-	/** The SDK refuses a method that is still attached. */
 	deletePaymentMethod(
 		id: string,
 		signal?: AbortSignal,
@@ -291,19 +286,16 @@ export type DomainClient = {
 		query: BenefitListQueryInput,
 		signal?: AbortSignal,
 	): Promise<BenefitList>;
-	/** Deleted benefits open too. */
 	getBenefit(id: string, signal?: AbortSignal): Promise<BenefitDetail>;
 	createBenefit(
 		input: BenefitCreateInput,
 		signal?: AbortSignal,
 	): Promise<BenefitDetail>;
-	/** The type and slug are fixed. */
 	updateBenefit(
 		id: string,
 		patch: BenefitUpdateInput,
 		signal?: AbortSignal,
 	): Promise<BenefitDetail>;
-	/** The SDK refuses a benefit that customers still hold. */
 	deleteBenefit(id: string, signal?: AbortSignal): Promise<BenefitDeleted>;
 	attachBenefitProduct(
 		id: string,
@@ -362,9 +354,7 @@ export type DomainClient = {
 		patch: ProductUpdateInput,
 		signal?: AbortSignal,
 	): Promise<ProductSummary>;
-	/** Also deactivates every price on the product: the SDK cascades it. */
 	archiveProduct(id: string, signal?: AbortSignal): Promise<ProductSummary>;
-	/** Reactivates the product alone; its prices stay as they are. */
 	unarchiveProduct(id: string, signal?: AbortSignal): Promise<ProductSummary>;
 	deleteProduct(id: string, signal?: AbortSignal): Promise<ProductDeleted>;
 	listPrices(
@@ -372,7 +362,6 @@ export type DomainClient = {
 		signal?: AbortSignal,
 	): Promise<PriceList>;
 	getPrice(id: string, signal?: AbortSignal): Promise<PriceDetail>;
-	/** Answers `partial` when the price exists but a later create step failed; both are a 201, never a rejection. */
 	createPrice(
 		input: PriceCreateInputDraft,
 		signal?: AbortSignal,
@@ -382,7 +371,6 @@ export type DomainClient = {
 		patch: PriceUpdateInput,
 		signal?: AbortSignal,
 	): Promise<PriceSummary>;
-	/** Final: an archived price can never be reactivated. */
 	archivePrice(id: string, signal?: AbortSignal): Promise<PriceArchived>;
 	listMeters(
 		query: MeterListQueryInput,
@@ -397,7 +385,6 @@ export type DomainClient = {
 		input: DiscountCreateInputDraft,
 		signal?: AbortSignal,
 	): Promise<DiscountSummary>;
-	/** Only name, description, active and metadata: the rest is fixed. */
 	updateDiscount(
 		id: string,
 		patch: DiscountUpdateInput,
@@ -409,7 +396,6 @@ export type DomainClient = {
 		signal?: AbortSignal,
 	): Promise<InvoiceList>;
 	getInvoice(id: string, signal?: AbortSignal): Promise<InvoiceDetail>;
-	/** Always a draft with no lines: lines are added one at a time. */
 	createInvoice(
 		input: InvoiceCreateInputDraft,
 		signal?: AbortSignal,
@@ -420,14 +406,11 @@ export type DomainClient = {
 		signal?: AbortSignal,
 	): Promise<InvoiceSummary>;
 	finalizeInvoice(id: string, signal?: AbortSignal): Promise<InvoiceSummary>;
-	/** Final: a voided invoice can't be reopened. */
 	voidInvoice(id: string, signal?: AbortSignal): Promise<InvoiceSummary>;
-	/** Final, and only from Open. */
 	markInvoiceUncollectible(
 		id: string,
 		signal?: AbortSignal,
 	): Promise<InvoiceSummary>;
-	/** The SDK recalculates the invoice's totals in the same write. */
 	createInvoiceLine(
 		invoiceId: string,
 		input: InvoiceLineCreateInputDraft,
@@ -479,7 +462,6 @@ export type DomainClient = {
 		id: string,
 		signal?: AbortSignal,
 	): Promise<CheckoutSessionDetail>;
-	/** Always a payment-mode session; `idempotencyKey` makes a resubmit a replay. */
 	createCheckoutSession(
 		input: CheckoutSessionCreateInput,
 		signal?: AbortSignal,
@@ -493,7 +475,6 @@ export type DomainClient = {
 		input: MeterCreateInput,
 		signal?: AbortSignal,
 	): Promise<MeterSummary>;
-	/** Name and active only: a meter's billing terms are fixed once created. */
 	updateMeter(
 		id: string,
 		input: MeterUpdateInput,
@@ -508,7 +489,6 @@ export type DomainClient = {
 		query: UsageEventListQueryInput,
 		signal?: AbortSignal,
 	): Promise<UsageEventList>;
-	/** `idempotencyKey` makes a resubmit a replay. */
 	createUsageEvent(
 		input: UsageEventCreateInput,
 		signal?: AbortSignal,
@@ -522,7 +502,6 @@ export type DomainClient = {
 		input: TestClockCreateInput,
 		signal?: AbortSignal,
 	): Promise<TestClockSummary>;
-	/** Answers the clock as `ADVANCING`; the worker moves it on. */
 	advanceTestClock(
 		id: string,
 		input: TestClockAdvanceInput,
@@ -542,9 +521,7 @@ export const createDomainClient = (
 		let body: unknown = null;
 		try {
 			body = await response.json();
-		} catch {
-			// A non-JSON error body is a protocol failure, handled below.
-		}
+		} catch {}
 		const parsed = domainErrorSchema.safeParse(body);
 		if (parsed.success) {
 			throw new DomainLaneError(
@@ -553,7 +530,6 @@ export const createDomainClient = (
 				response.status,
 			);
 		}
-		// A read-only lane also refuses a write with 403, so the envelope decides, not the status.
 		if (response.status === 403) {
 			throw new ConnectorError(
 				"forbidden",
@@ -579,7 +555,6 @@ export const createDomainClient = (
 		const headers: Record<string, string> = {
 			"x-studio-token": pairing.token,
 		};
-		// A DELETE with a content-type but no body leaves the connector guessing.
 		if (write?.body !== undefined) headers["content-type"] = "application/json";
 
 		let response: Response;
@@ -600,7 +575,6 @@ export const createDomainClient = (
 			);
 		}
 
-		// The dev proxy answers 599 when the connector refused the connection.
 		if (import.meta.env.DEV && response.status === 599) {
 			throw new ConnectorError(
 				"unreachable",
@@ -894,7 +868,6 @@ export const createDomainClient = (
 				signal,
 				{ method: "PUT", body: patch },
 			),
-		// Action paths rather than a PUT of `active`, so the lane journals the op the user meant.
 		archiveProduct: (id, signal) =>
 			request(
 				`${DOMAIN_LANE_BASE}/products/${encodeURIComponent(id)}/archive`,
@@ -942,7 +915,6 @@ export const createDomainClient = (
 				signal,
 				{ method: "PUT", body: patch },
 			),
-		// An action path rather than a DELETE, so the lane journals the op the user meant and the price keeps its page.
 		archivePrice: (id, signal) =>
 			request(
 				`${DOMAIN_LANE_BASE}/prices/${encodeURIComponent(id)}/archive`,
@@ -1011,7 +983,6 @@ export const createDomainClient = (
 				method: "PUT",
 				body: patch,
 			}),
-		// Action paths, like the product archive, so the lane journals the op the user meant.
 		finalizeInvoice: (id, signal) =>
 			request(`${invoicePath(id)}/finalize`, invoiceSummarySchema, signal, {
 				method: "POST",

@@ -1,12 +1,9 @@
-/* Tokens only, no literal fallbacks: a light-theme literal would be wrong in dark. */
-
 *,
 *::before,
 *::after {
 	box-sizing: border-box;
 }
 
-/* Every scroller gets the thin bar the job logs use; the colour inherits, the width does not. */
 * {
 	scrollbar-width: thin;
 }
@@ -133,7 +130,6 @@ body {
 	width: 180px;
 }
 
-/* The library provider grows with its content, so a tall nav scrolled the whole document; the frame stays one screen and the nav scrolls inside. */
 .senly-sidebar-provider {
 	height: 100%;
 	min-height: 0;
@@ -151,13 +147,11 @@ body {
 	overscroll-behavior: contain;
 }
 
-/* The row height is the library's menu-button height, so the heading matches the rows. */
 .studio-sidebar {
 	--studio-nav-row: 2rem;
 	--studio-nav-gap: 2px;
 }
 
-/* 4px, not the library's 8: a row pads its own 8, so icons land on the header's 12px text edge. */
 .studio-sidebar [data-slot="sidebar-content"] {
 	gap: 0;
 	padding: 8px 4px;
@@ -172,12 +166,10 @@ body {
 	gap: var(--studio-nav-gap);
 }
 
-/* The panel holds the rows, so the heading-to-first-row gap lives here. */
 .studio-sidebar [data-slot="collapsible-content"] {
 	padding-top: var(--studio-nav-gap);
 }
 
-/* The heading is also the disclosure control, so it spans the rail at a row's height. */
 .studio-nav__section {
 	display: flex;
 	align-items: center;
@@ -188,13 +180,11 @@ body {
 	cursor: pointer;
 }
 
-/* The label is not focusable in the library, so the shell rings it. */
 .studio-nav__section:focus-visible {
 	outline: 2px solid var(--senly-color-ring);
 	outline-offset: 2px;
 }
 
-/* With folding sections, the rule shows where one ends and the next begins when both are closed. */
 .studio-sidebar [data-slot="sidebar-group"] + [data-slot="sidebar-group"] {
 	margin-top: 8px;
 	padding-top: 8px;
@@ -222,7 +212,6 @@ body {
 	transform: rotate(-90deg);
 }
 
-/* Each icon is a lucide-animated Motion component played from the row's hover; this wrapper only holds it still. */
 .studio-nav__icon {
 	display: flex;
 	flex: none;
@@ -248,10 +237,6 @@ body {
 	opacity: 1;
 }
 
-/*
- * Pinned to the rail's foot because it leaves the app.
- * A `::before` rule rather than `border-top`, since `margin-top: auto` collapses once the rail fills.
- */
 .studio-sidebar [data-slot="sidebar-group"]:last-child.studio-nav-group--top {
 	margin-top: auto;
 	padding-top: 0;
@@ -305,7 +290,6 @@ body {
 	color: var(--senly-color-muted-foreground);
 }
 
-/* Rows bleed 12px of the popover padding for their hover fill and pad it back, so text starts on the title's edge. */
 .studio-settings {
 	display: flex;
 	flex-direction: column;
@@ -394,7 +378,6 @@ body {
 	overflow-wrap: anywhere;
 }
 
-/* Same width as personalization so the gear's two dialogs match. */
 .studio-report {
 	width: min(498px, calc(100vw - 32px));
 	max-width: min(498px, calc(100vw - 32px));
@@ -413,7 +396,6 @@ body {
 	resize: vertical;
 }
 
-/* Collapsed but never hidden, so the reporter can read what they attach. */
 .studio-report__diagnostics {
 	border: 1px solid var(--senly-color-border);
 	border-radius: var(--senly-radius-control);
@@ -457,9 +439,7 @@ body {
 	margin-left: auto;
 }
 
-/* The chosen card takes a ring rather than a tint so the selection survives both themes. */
 .studio-personalization {
-	/* The shared dialog caps at 28rem; two 217px cards, gutter and padding need 498px. */
 	width: min(498px, calc(100vw - 32px));
 	max-width: min(498px, calc(100vw - 32px));
 	display: flex;
@@ -488,7 +468,6 @@ body {
 .studio-theme-card {
 	display: flex;
 	flex-direction: column;
-	/* 12, not 8: the selected card's 3px ring grows outward into the gap. */
 	gap: 12px;
 	padding: 0;
 	border: 0;
@@ -505,7 +484,6 @@ body {
 	border-radius: var(--senly-radius-large);
 }
 
-/* Selection is a 3px band on the card; focus rings outside it, 2px clear. */
 .studio-theme-card[data-selected="true"] .studio-theme-card__preview {
 	box-shadow: 0 0 0 3px var(--senly-color-foreground);
 }
@@ -590,12 +568,10 @@ body {
 	border-bottom: 1px solid var(--senly-color-border);
 }
 
-/* The trigger is the way to the nav on a phone; it never gives up width. */
 .studio-header [data-slot="sidebar-trigger"] {
 	flex: none;
 }
 
-/* Shortcut hints name keys a touch screen has no keyboard for. */
 @media (hover: none) {
 	.studio-shortcut {
 		display: none;
@@ -618,14 +594,11 @@ body {
 	color: var(--senly-color-warning-foreground);
 }
 
-/* Development shows a banner only to say it is read-only: news, not a warning. */
 .studio-env-banner[data-environment="development"] {
 	background: var(--senly-color-secondary);
 	color: var(--senly-color-secondary-foreground);
 }
 
-/* `min-width: 0` here and on `.studio-main` lets a wide table scroll inside its wrapper instead of stretching the frame.
-   `position: relative` keeps visually hidden (absolute) descendants in this scroller; otherwise they lengthen the document. */
 .studio-content {
 	position: relative;
 	flex: 1;
@@ -635,7 +608,6 @@ body {
 	overflow: auto;
 }
 
-/* Takes focus on route changes so the next Tab starts in the page; it is a landmark, so no ring. */
 .studio-content:focus,
 .studio-bare__main:focus {
 	outline: none;
@@ -647,12 +619,10 @@ body {
 	}
 }
 
-/* Under 48rem the rail is a sheet with its close control top-right, so the name stops short of it. */
 .studio-drawer .studio-sidebar__header {
 	padding-right: 2.5rem;
 }
 
-/* Rows, labels and the empty line align with the input text: its 0.75rem padding plus 1px border. */
 .studio-palette {
 	--studio-palette-inset: calc(0.75rem + 1px);
 	display: flex;

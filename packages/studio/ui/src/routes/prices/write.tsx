@@ -103,7 +103,6 @@ export type PartialPrice = Extract<
 
 type Patch = (patch: Partial<PriceFormValues>) => void;
 
-/** Stripe's names for the three ways a price bills. */
 const BILLING_OPTIONS: readonly { billing: PriceType; label: string }[] = [
 	{ billing: "ONE_TIME", label: "One-time" },
 	{ billing: "RECURRING", label: "Recurring" },
@@ -117,7 +116,6 @@ const INTERVAL_NAMES: Record<BillingInterval, [string, string]> = {
 	YEAR: ["Year", "Years"],
 };
 
-/** Tiered models have no amount box, so they have no label. */
 const AMOUNT_LABELS: Partial<Record<PricingModel, string>> = {
 	PER_UNIT: "Price per unit (KES)",
 	PACKAGE: "Price per package (KES)",
@@ -189,7 +187,6 @@ const TextField = ({
 	</Field>
 );
 
-/** The column header is hidden from screen readers, so each box names its own row and column. */
 const TierBox = ({
 	name,
 	label,
@@ -231,7 +228,6 @@ const tierFrom = (tiers: readonly PriceTierRow[], index: number): string => {
 	return above === undefined ? "…" : COUNT.format(above + 1);
 };
 
-/** The final row has no upper bound, so its "up to" is text rather than a box. */
 const TierEditor = ({
 	tiers,
 	errors,
@@ -261,7 +257,6 @@ const TierEditor = ({
 			const last = index === tiers.length - 1;
 			const named = `tier ${index + 1} (${range})`;
 			return (
-				// Tiers have no identity beyond their place in the table.
 				<div key={index} className="price-sheet__tier-row">
 					<div className="price-sheet__tier-cell" data-cell="from">
 						<span className="price-sheet__tier-label" aria-hidden="true">
@@ -356,7 +351,6 @@ const TierEditor = ({
 	</div>
 );
 
-/** Hidden fields keep what was typed but are never sent. */
 export const PriceFormFields = ({
 	values,
 	errors,
@@ -375,7 +369,6 @@ export const PriceFormFields = ({
 	const billingLabel = useId();
 	const visible = visibleFields(values);
 	const model = PRICING_MODELS.find((option) => option.model === values.model);
-	// On a usage-based price this is the chosen meter's, which the box shows.
 	const aggregation = priceAggregation(values);
 	const plural = values.intervalCount.trim() !== "1";
 	const intervalItems = Object.fromEntries(
@@ -398,7 +391,6 @@ export const PriceFormFields = ({
 							value={[values.billing]}
 							disabled={disabled}
 							onValueChange={(next: unknown[]) => {
-								// A price always bills one way, so pressing the pressed segment is ignored.
 								const billing = BILLING_OPTIONS.find(
 									(option) => option.billing === next[0],
 								)?.billing;
@@ -520,7 +512,6 @@ export const PriceFormFields = ({
 					) : null}
 
 					{visible.has("aggregation") && values.billing === "METERED" ? (
-						// The SDK refuses an aggregation that differs from the meter's, so the meter decides it.
 						<Field name="aggregation">
 							<FieldLabel>Usage aggregation</FieldLabel>
 							<FieldControl
@@ -731,7 +722,6 @@ const createFormFor = (prefill: PriceFormValues | undefined): CreateForm => {
 	return { shown, values: shown };
 };
 
-/** A partial create counts as success: the sheet closes and the page shows a `PartialPriceAlert`. */
 export const PriceCreateSheet = ({
 	productId,
 	prefill,
@@ -755,12 +745,10 @@ export const PriceCreateSheet = ({
 	const [body, focusInvalid] = useInvalidFocus(
 		priceFieldOrder(form.values.tiers),
 	);
-	// The body scrolls and the refusal lands below the fold, so it is scrolled into view.
 	const revealFailure = useCallback((node: HTMLDivElement | null) => {
 		node?.scrollIntoView({ block: "nearest" });
 	}, []);
 
-	// Reseeded on each open, so a Duplicate never inherits the last price's leftovers.
 	if (seeded !== open) {
 		setSeeded(open);
 		if (open) {
@@ -816,7 +804,6 @@ export const PriceCreateSheet = ({
 			onOpenChange(true);
 			return;
 		}
-		// Plain data throughout, so equal text is an unchanged form.
 		if (JSON.stringify(form.values) !== JSON.stringify(form.shown)) {
 			setDiscarding(true);
 			return;
@@ -888,7 +875,6 @@ const editFormFor = (price: PriceFull): EditForm => {
 const EDIT_NOTE =
 	"Amount, billing and model can't change once a price exists. Duplicate this price to create a new one, then archive this one.";
 
-/** Metadata is sent whole or not at all: the column is assigned, so a partial bag would delete keys. */
 export const PriceEditSheet = ({
 	price,
 	open,
@@ -906,7 +892,6 @@ export const PriceEditSheet = ({
 	const [seeded, setSeeded] = useState(open);
 	const [body, focusInvalid] = useInvalidFocus([]);
 
-	// Re-read on open, so a stale metadata bag never overwrites keys written since.
 	if (seeded !== open) {
 		setSeeded(open);
 		if (open) {
@@ -927,12 +912,10 @@ export const PriceEditSheet = ({
 			focusInvalid(invalid, form.values.metadata);
 			return;
 		}
-		// Nothing changed is not a request: the callable refuses an empty body.
 		if (!changed) {
 			onOpenChange(false);
 			return;
 		}
-		// Only what changed is sent, and parsing is what proves the bag is JSON.
 		const parsed = priceUpdateInputSchema.safeParse({
 			active:
 				form.values.active === form.shown.active
@@ -1036,7 +1019,6 @@ export const PriceEditSheet = ({
 	);
 };
 
-/** Archiving is final: an archived price can never be activated again. */
 export const PriceArchiveDialog = ({
 	price,
 	open,
@@ -1097,7 +1079,6 @@ export const PriceArchiveDialog = ({
 	);
 };
 
-/** The lane stops at a failed activation, so activating hands over to "Make default" when asked. */
 export const PartialPriceAlert = ({
 	partial,
 	makeDefault,

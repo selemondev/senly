@@ -156,9 +156,7 @@ import { JobsLaneError } from "./jobs-client";
 import type { SseFrame, StreamOutcome } from "./system-client";
 import { appendCapped, nextBackoffMs, openSystemStream } from "./system-client";
 
-/** Roots sit beside leaf keys so a mutation can drop every variant of a resource at once. */
 export const studioQueryKeys = {
-	// Keyed by pairing so a new connector run never reads the previous run's cached error or identity.
 	handshake: (clientId: string): string[] => ["handshake", clientId],
 	database: {
 		all: (clientId: string): unknown[] => ["database", clientId],
@@ -169,7 +167,6 @@ export const studioQueryKeys = {
 			"rows",
 			query,
 		],
-		// Keyed by filters too, since a filtered count and the table total are different numbers.
 		count: (clientId: string, query: RowsQuery): unknown[] => [
 			"database",
 			clientId,
@@ -181,7 +178,6 @@ export const studioQueryKeys = {
 	domain: {
 		all: (clientId: string): unknown[] => ["domain", clientId],
 		overview: (clientId: string): unknown[] => ["domain", clientId, "overview"],
-		// Lists key on their whole query, cursor included, so stepping back hits the entry it left.
 		customers: (clientId: string, query: CustomerListQueryInput): unknown[] => [
 			"domain",
 			clientId,
@@ -392,7 +388,6 @@ export const studioQueryKeys = {
 	},
 };
 
-/** Connector and lane errors need the user to act, so retrying them only delays the explanation. */
 export const retryTransportOnly = (
 	failureCount: number,
 	error: Error,
@@ -410,15 +405,12 @@ export const useHandshake = (
 	useQuery({
 		queryKey: studioQueryKeys.handshake(client.id),
 		queryFn: ({ signal }) => client.handshake(signal),
-		// The handshake is fixed per run; the 15s poll only checks that the connector is alive.
 		staleTime: Number.POSITIVE_INFINITY,
 		refetchInterval: 15_000,
-		// A stale token or dead connector is a UI state, not worth retrying.
 		retry: (failureCount, error) =>
 			error instanceof ConnectorError ? false : failureCount < 1,
 	});
 
-/** Cached for a minute since the schema rarely changes mid-run; the explorer's refresh action reloads it. */
 export const useSchemaSnapshot = (
 	client: DatabaseClient,
 ): UseQueryResult<SchemaSnapshot, Error> =>
@@ -430,7 +422,6 @@ export const useSchemaSnapshot = (
 		retry: retryTransportOnly,
 	});
 
-/** `keepPreviousData` keeps the previous page on screen while paging instead of flashing a skeleton. */
 export const useTableRows = (
 	client: DatabaseClient,
 	query: RowsQuery,
@@ -443,7 +434,6 @@ export const useTableRows = (
 		retry: retryTransportOnly,
 	});
 
-/** An exact count is a full scan on a large table, so it runs only when the user asks for it. */
 export const useTableRowCount = (
 	client: DatabaseClient,
 	query: RowsQuery,
@@ -458,10 +448,6 @@ export const useTableRowCount = (
 		retry: retryTransportOnly,
 	});
 
-/**
- * A mutation, not a query, because the same SQL can answer differently on each run.
- * `meta.surface: "inline"` skips the shared toast, since the console shows the failure in its results panel.
- */
 export const useRunQuery = (
 	client: DatabaseClient,
 ): UseMutationResult<QueryResult, Error, QueryRequest> =>
@@ -471,7 +457,6 @@ export const useRunQuery = (
 		meta: { surface: "inline" },
 	});
 
-/** Best-effort and silent on failure: the run itself comes back `cancelled` through {@link useRunQuery}. */
 export const useCancelQuery = (
 	client: DatabaseClient,
 ): UseMutationResult<CancelResult, Error, string> =>
@@ -480,7 +465,6 @@ export const useCancelQuery = (
 		meta: { surface: "inline" },
 	});
 
-/** Instance-wide aggregates: cheap to serve a few seconds stale, expensive to recompute on every visit. */
 export const useDomainOverview = (
 	client: DomainClient,
 ): UseQueryResult<DomainOverview, Error> =>
@@ -492,7 +476,6 @@ export const useDomainOverview = (
 		retry: retryTransportOnly,
 	});
 
-/** `keepPreviousData` stops cursor paging from flashing a skeleton. */
 export const useCustomerList = (
 	client: DomainClient,
 	query: CustomerListQueryInput,
@@ -508,7 +491,6 @@ export const useCustomerList = (
 export const useCustomer = (
 	client: DomainClient,
 	id: string,
-	/** Off once the page has deleted this customer — see `useDeleteCustomer`. */
 	enabled = true,
 ): UseQueryResult<CustomerDetail, Error> =>
 	useQuery({
@@ -519,17 +501,12 @@ export const useCustomer = (
 		retry: retryTransportOnly,
 	});
 
-/**
- * Writes drop the lane root because one write moves the counters, list pages and detail at once.
- * Nothing is written into the cache, since a write returns a summary and the detail entry holds more.
- */
 export const useCreateCustomer = (
 	client: DomainClient,
 ): UseMutationResult<CustomerSummary, Error, CustomerCreateInput> => {
 	const queryClient = useQueryClient();
 	return useMutation({
 		mutationFn: (input: CustomerCreateInput) => client.createCustomer(input),
-		// Returning the promise keeps `isPending` until the list is fresh, so the dialog closes onto the new row.
 		onSuccess: () =>
 			queryClient.invalidateQueries({
 				queryKey: studioQueryKeys.domain.all(client.id),
@@ -552,7 +529,6 @@ export const useUpdateCustomer = (
 	});
 };
 
-/** The detail page disables {@link useCustomer} on success, so the invalidation marks it stale without refetching a deleted id. */
 export const useDeleteCustomer = (
 	client: DomainClient,
 ): UseMutationResult<CustomerDeleted, Error, string> => {
@@ -704,7 +680,6 @@ export const useDelivery = (
 		retry: retryTransportOnly,
 	});
 
-/** A retry touches the delivery, the event's counters and the endpoint's pages, so it drops the lane root. */
 export const useRetryDelivery = (
 	client: DomainClient,
 ): UseMutationResult<DeliverySummary, Error, string> => {
@@ -717,8 +692,6 @@ export const useRetryDelivery = (
 			}),
 	});
 };
-
-// Product writes drop the lane root: an archive also deactivates its prices, which show on other pages.
 
 export const useProductList = (
 	client: DomainClient,
@@ -735,7 +708,6 @@ export const useProductList = (
 export const useProduct = (
 	client: DomainClient,
 	id: string,
-	/** Off once the page has deleted this product — see `useDeleteCustomer`. */
 	enabled = true,
 ): UseQueryResult<ProductDetail, Error> =>
 	useQuery({
@@ -814,8 +786,6 @@ export const useDeleteProduct = (
 	});
 };
 
-// Price writes drop the lane root: a price shows on its product and the prices list, and a `partial` create still counts.
-
 export const usePriceList = (
 	client: DomainClient,
 	query: PriceListQueryInput,
@@ -851,10 +821,6 @@ export const useMeterList = (
 		retry: retryTransportOnly,
 	});
 
-/**
- * Opts out of the shared toast because each caller reports what became of the price itself.
- * Invalidates even on failure, since a refused create can leave an archived price behind.
- */
 export const useCreatePrice = (
 	client: DomainClient,
 ): UseMutationResult<PriceCreateResult, Error, PriceCreateInputDraft> => {
@@ -897,8 +863,6 @@ export const useArchivePrice = (
 	});
 };
 
-// Discount writes drop the lane root: a delete takes it off its products', prices' and customers' pages.
-
 export const useDiscountList = (
 	client: DomainClient,
 	query: DiscountListQueryInput,
@@ -914,7 +878,6 @@ export const useDiscountList = (
 export const useDiscount = (
 	client: DomainClient,
 	id: string,
-	/** Off once the page has deleted this discount — see `useDeleteCustomer`. */
 	enabled = true,
 ): UseQueryResult<DiscountDetail, Error> =>
 	useQuery({
@@ -932,7 +895,6 @@ export const useCreateDiscount = (
 	return useMutation({
 		mutationFn: (input: DiscountCreateInputDraft) =>
 			client.createDiscount(input),
-		// The create sheet shows the refusal, a taken code under the code box.
 		meta: { surface: "inline" },
 		onSuccess: () =>
 			queryClient.invalidateQueries({
@@ -969,8 +931,6 @@ export const useDeleteDiscount = (
 	});
 };
 
-// Writes drop the lane root, and so does a stale refusal, so the detail reloads into what the record allows now.
-// `surface: "inline"` skips the shared toast for forms that show the refusal themselves.
 const useDomainWrite = <TData, TVariables>(
 	client: DomainClient,
 	isStale: (error: Error) => boolean,
@@ -1007,7 +967,6 @@ export const usePaymentMethodList = (
 export const usePaymentMethod = (
 	client: DomainClient,
 	id: string,
-	/** Off once the page has deleted this method — see `useDeleteCustomer`. */
 	enabled = true,
 ): UseQueryResult<PaymentMethodDetail, Error> =>
 	useQuery({
@@ -1060,7 +1019,6 @@ export const useDetachPaymentMethod = (
 		() => client.detachPaymentMethod(id),
 	);
 
-/** The detail page disables {@link usePaymentMethod} on success, as with {@link useDeleteCustomer}. */
 export const useDeletePaymentMethod = (
 	client: DomainClient,
 ): UseMutationResult<PaymentMethodDeleted, Error, string> =>
@@ -1094,7 +1052,6 @@ export const useBenefitList = (
 export const useBenefit = (
 	client: DomainClient,
 	id: string,
-	/** Off once the page has deleted this benefit — see `useDeleteCustomer`. */
 	enabled = true,
 ): UseQueryResult<BenefitDetail, Error> =>
 	useQuery({
@@ -1149,7 +1106,6 @@ export const useUpdateBenefit = (
 		"inline",
 	);
 
-/** Activate and Deactivate: the same update, refused through the shared toast instead of a form. */
 export const useSetBenefitActive = (
 	client: DomainClient,
 	id: string,
@@ -1160,7 +1116,6 @@ export const useSetBenefitActive = (
 		(active) => client.updateBenefit(id, { active }),
 	);
 
-/** The detail page disables {@link useBenefit} on success, as with {@link useDeleteCustomer}. */
 export const useDeleteBenefit = (
 	client: DomainClient,
 ): UseMutationResult<BenefitDeleted, Error, string> =>
@@ -1168,7 +1123,6 @@ export const useDeleteBenefit = (
 		client.deleteBenefit(id),
 	);
 
-/** Takes both ids so the benefit page and the product page share it. */
 export type BenefitProductLink = { benefitId: string; productId: string };
 
 export const useAttachBenefitProduct = (
@@ -1204,10 +1158,8 @@ export const useTestClockList = (
 		retry: retryTransportOnly,
 	});
 
-/** False until the app answers, and while it reports test clocks off, so the nav never offers a page that refuses. */
 export const useTestClocksEnabled = (
 	client: DomainClient,
-	/** Off until the connector answers its handshake, so an early failure does not hide the page for the session. */
 	enabled: boolean,
 ): boolean => {
 	const query = { limit: 1 };
@@ -1223,11 +1175,9 @@ export const useTestClocksEnabled = (
 
 const ADVANCE_POLL_MS = 1_000;
 
-/** Polls while the clock advances, then drops the lane root so pages show what the advance billed. */
 export const useTestClock = (
 	client: DomainClient,
 	id: string,
-	/** Off once the page has deleted this clock — see `useDeleteCustomer`. */
 	enabled = true,
 ): UseQueryResult<TestClockDetail, Error> => {
 	const queryClient = useQueryClient();
@@ -1267,10 +1217,6 @@ export const useCreateTestClock = (
 	});
 };
 
-/**
- * The page shows a refusal beside the advance control, so it does not toast. A refusal for an
- * advance already running also refreshes, so the page starts polling the one in flight.
- */
 export const useAdvanceTestClock = (
 	client: DomainClient,
 	id: string,
@@ -1531,7 +1477,6 @@ export const useMeter = (
 		retry: retryTransportOnly,
 	});
 
-/** A null query skips the read rather than pausing it, so the key holds no stand-in query. */
 export const useMeterUsage = (
 	client: DomainClient,
 	id: string,
@@ -1559,7 +1504,6 @@ export const useUsageEventList = (
 		retry: retryTransportOnly,
 	});
 
-// No lane error means a stale meter, so these need no stale predicate; the shared toast explains refusals.
 export const useCreateMeter = (
 	client: DomainClient,
 ): UseMutationResult<MeterSummary, Error, MeterCreateInput> => {
@@ -1601,13 +1545,10 @@ export const useCreateUsageEvent = (
 	});
 };
 
-// Live tails are streams: no cache or invalidation, just a capped buffer and a connection state.
-
 export type StreamState = "connecting" | "open" | "reconnecting";
 
 export const LOG_ROWS_MAX = 500;
 
-/** The events strip is a nudge to refresh, not a feed to read. */
 export const LIVE_EVENTS_MAX = 50;
 
 type StreamHandle = {
@@ -1621,19 +1562,16 @@ type StreamOpen = (input: {
 	onFrame: (frame: SseFrame) => void;
 }) => StreamHandle;
 
-/** Reopens with backoff from the last frame id so the server resumes instead of replaying; any frame resets the backoff. */
 const useSystemStream = (
 	enabled: boolean,
 	open: StreamOpen,
 	onFrame: (frame: SseFrame) => void,
 ): { state: StreamState; retry: () => void } => {
 	const [state, setState] = useState<StreamState>("connecting");
-	// Bumping this reopens at once, for a manual Reconnect that skips the backoff.
 	const [nonce, setNonce] = useState(0);
 
 	useEffect(() => {
 		if (!enabled) {
-			// The chip shows the state the tail will have when switched back on.
 			setState("connecting");
 			return;
 		}
@@ -1662,7 +1600,6 @@ const useSystemStream = (
 				},
 			});
 			void handle.done.then(() => {
-				// `cancelled` covers every deliberate end, so reaching here means the tail died while still wanted.
 				if (cancelled) return;
 				setState("reconnecting");
 				timer = window.setTimeout(openNow, nextBackoffMs(attempt));
@@ -1686,10 +1623,6 @@ const useSystemStream = (
 	return { state, retry };
 };
 
-/**
- * A clear keeps `lastEventId` so a reopen does not replay the cleared rows.
- * A changed filter resets the buffer during render so old rows never paint under it.
- */
 export const useLogStream = (
 	query: LogStreamQueryInput,
 	enabled: boolean,
@@ -1705,7 +1638,6 @@ export const useLogStream = (
 	const clientId = session?.client.id;
 	const baseUrl = session?.client.baseUrl;
 	const token = session?.pairing.token;
-	// A new object with the same wire query/connector is still the same tail.
 	const scope = useMemo(
 		() => ({ clientId, baseUrl, token, query: encodedQuery }),
 		[clientId, baseUrl, token, encodedQuery],
@@ -1719,15 +1651,12 @@ export const useLogStream = (
 		setBuffer({ scope, rows: [], lastEventId: null });
 	}
 
-	// A ref so a frame never tears the stream down; it names its scope so a new filter never resumes from the old id.
 	const resume = useRef<{ scope: typeof scope; id: string } | null>(null);
 
-	// `connected` is the opening sentinel, never a row.
 	const onFrame = useCallback(
 		(frame: SseFrame): void => {
 			if (frame.event !== "log") return;
 			if (typeof frame.data !== "object" || frame.data === null) return;
-			// SAFETY: the guard proves `data` is a non-null JSON object, whose keys are strings.
 			const record = frame.data as Record<string, unknown>;
 			const id = frame.id;
 			if (id !== null) resume.current = { scope, id };
@@ -1782,7 +1711,6 @@ export const useLogStream = (
 	};
 };
 
-/** The bus keeps no buffer, so this tail cannot resume. */
 export const useEventTail = (
 	query: EventStreamQueryInput,
 	enabled: boolean,
@@ -1792,7 +1720,6 @@ export const useEventTail = (
 	const clientId = session?.client.id;
 	const baseUrl = session?.client.baseUrl;
 	const token = session?.pairing.token;
-	// A new object with the same wire query/connector is still the same tail.
 	const scope = useMemo(
 		() => ({ clientId, baseUrl, token, query: encodedQuery }),
 		[clientId, baseUrl, token, encodedQuery],
@@ -1801,10 +1728,8 @@ export const useEventTail = (
 		scope: typeof scope;
 		events: RuntimeEventFrame[];
 	}>(() => ({ scope, events: [] }));
-	// Reset during render so a changed filter never paints the previous tail; pausing keeps this scope.
 	if (buffer.scope !== scope) setBuffer({ scope, events: [] });
 
-	// A frame that does not fit the schema is dropped rather than rendered half-shaped.
 	const onFrame = useCallback(
 		(frame: SseFrame): void => {
 			if (frame.event !== "event") return;

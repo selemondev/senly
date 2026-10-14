@@ -1,4 +1,3 @@
-/** Provider marks: Claude, OpenAI and Grok from @iconify-json/logos, Gemini from simple-icons. */
 export type ModelLogo = { viewBox: string; d: string; color: string };
 
 export const MODEL_LOGOS = {

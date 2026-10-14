@@ -45,7 +45,6 @@ export function EntitlementArt() {
 						"pf-ent__pill absolute top-0 left-1/2 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-medium whitespace-nowrap text-fd-foreground",
 					)}
 				>
-					{/* CheckIcon's markup, inlined so the tick can carry data-pf-anim and draw in. */}
 					<svg
 						viewBox="0 0 16 16"
 						className="size-3.5 shrink-0 text-[var(--senly-color-success-subtle-foreground)]"

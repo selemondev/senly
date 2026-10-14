@@ -24,7 +24,6 @@ import { JsonCode } from "./json-code";
 
 import "./cell-value.css";
 
-// Measured on hover because the clip depends on the column width, which the user can drag.
 const titleWhenClipped = (event: MouseEvent<HTMLElement>): void => {
 	const element = event.currentTarget;
 	if (element.scrollWidth > element.clientWidth) {
@@ -56,14 +55,11 @@ const StructuredCell = ({
 
 	return (
 		<Popover
-			// The grid trigger is not a tab stop, so Tab out of the popup would jump to the page top.
-			// Base UI traps focus only while a Close part renders, hence the grid-only Close button.
 			modal={grid ? "trap-focus" : false}
 			onOpenChange={(open) => {
 				if (!open) setCopied(false);
 			}}
 		>
-			{/* The grid owns focus and opens this on Space; a detail view keeps the trigger tabbable. */}
 			<PopoverTrigger
 				ref={triggerRef}
 				className={`senly-cell senly-cell--json${blockClass}`}
@@ -77,8 +73,6 @@ const StructuredCell = ({
 				ref={popupRef}
 				className="senly-cell-popover"
 				align="start"
-				// Return focus to the grid, which handles arrow keys only while focused.
-				// This replaces Base UI's own check, so focus the user moved elsewhere must stay put.
 				finalFocus={() => {
 					const focused = document.activeElement;
 					const unmoved =
@@ -107,7 +101,6 @@ const StructuredCell = ({
 								);
 							}}
 						>
-							{/* `popLayout` takes the outgoing icon out of layout so the button never jumps. */}
 							<AnimatePresence mode="popLayout" initial={false}>
 								<motion.span
 									key={copied ? "copied" : "copy"}
@@ -244,7 +237,6 @@ export const CellValueView = ({
 		}
 	}
 
-	// Only the grid shortens uuids; a detail view reads the whole value.
 	if (layout === "cell" && dataType !== null && bareType(dataType) === "uuid") {
 		return (
 			<span className={cellClass("", variant, block)} title={value}>
@@ -253,7 +245,6 @@ export const CellValueView = ({
 		);
 	}
 
-	// Numeric types can arrive as text (`numeric`, `int8`), so they render verbatim to keep every digit.
 	const numeric = dataType !== null && isNumericType(dataType);
 	return (
 		<span

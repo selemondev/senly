@@ -1,18 +1,13 @@
 .pf-invoices {
-	/* Centre-to-centre distances from the "Due today" row to rows 1 and 2: 2.75rem rows,
-	 * 1.75rem gaps, and the raised row's 2px border and extra 0.5rem padding. */
 	--pf-inv-at-1: calc(-9.25rem - 1px);
 	--pf-inv-at-2: calc(-4.75rem - 1px);
 	--pf-inv-dx: 0px;
 }
 
-/* The raised row's 1px border puts its dot 1px right of the dots above it. */
 .pf-invoices__marker {
 	--pf-inv-dx: -1px;
 }
 
-/* The list's 75% → 100% bottom fade, drawn on a box 12px taller at each end so the raised row
- * is not cut off while it sits on row 1. */
 .pf-invoices-mask {
 	mask-image: linear-gradient(
 		to bottom,
@@ -78,8 +73,6 @@
 		calc(var(--pf-delay) * 1s) infinite both;
 }
 
-/* Upcoming rings sit under the done dot and the current marker; hidden in the still art so
- * their antialiased edges never show around the dots drawn over them. */
 .pf-invoices__upcoming {
 	opacity: 0;
 }
@@ -94,8 +87,6 @@
 		calc(var(--pf-delay) * 1s) infinite both;
 }
 
-/* Shared by the moving dot and the raised row. It fades out and back in rather than sliding
- * upward, so the reset never reads as a rewind. */
 @keyframes pf-invoices-current {
 	0% {
 		opacity: 1;
@@ -262,8 +253,6 @@
 	}
 }
 
-/* Enters with its note, then leaves when the reminder is no longer the current one, matching the
- * still art where only "Due today" carries the envelope. */
 @keyframes pf-invoices-envelope-soon {
 	0% {
 		opacity: 0;
@@ -286,7 +275,6 @@
 	}
 }
 
-/* Changes while hidden under the current marker, so the done dot is revealed as it leaves. */
 @keyframes pf-invoices-done-soon {
 	0% {
 		opacity: 1;

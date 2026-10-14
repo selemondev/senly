@@ -1,4 +1,3 @@
-// No DOM harness here: an `EditorState` with the Postgres grammar and a `CompletionContext` are enough to test what the reader sees.
 import { readFileSync } from "node:fs";
 
 import { CompletionContext } from "@codemirror/autocomplete";
@@ -53,7 +52,6 @@ const table = (
 
 const SNAPSHOT: SchemaSnapshot = {
 	dialect: "postgres",
-	// Any 32 hex chars: the editor never reads the hash.
 	schemaHash: "0123456789abcdef0123456789abcdef",
 	capturedAt: "2026-09-12T00:00:00.000Z",
 	readOnly: false,
@@ -94,7 +92,6 @@ describe("statementAt", () => {
 	});
 
 	it("is not fooled by a semicolon inside a string or a dollar-quoted body", () => {
-		// A regex splitter gets this wrong, which is why this reads the grammar's parse tree.
 		expect(statementAt(stateFor("select 'a;b' as x;\nselect 2;"), 5)?.sql).toBe(
 			"select 'a;b' as x;",
 		);
@@ -195,7 +192,6 @@ describe("sql completion", () => {
 			"email",
 		]);
 
-		// Postgres folds unquoted names to lower case, so `"Customers"` is a different table the snapshot doesn't have.
 		const cased = 'select * from "Customers" where ';
 		expect(offered(scopeSource, cased, cased.length)).toEqual([]);
 
@@ -233,7 +229,6 @@ describe("sql completion", () => {
 
 describe("SQL_TAG_STYLES", () => {
 	it("paints every token through the shared code palette, never a colour of its own", () => {
-		// A literal hex here would be a second colour vocabulary the theme attribute can't reach.
 		const editorCss = readFileSync(
 			new URL("../src/routes/database/console/editor.css", import.meta.url),
 			"utf8",

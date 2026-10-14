@@ -69,7 +69,6 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "json", title: "Metadata" },
 ];
 
-/** Archived outranks inactive: an archived price is also inactive. */
 export const priceStatus = (price: PriceSummary): string =>
 	price.archivedAt !== null ? "Archived" : price.active ? "Active" : "Inactive";
 
@@ -158,13 +157,11 @@ export const PriceDetailPage = (): ReactElement => {
 		partial: PartialPrice;
 		makeDefault: boolean;
 	} | null>(null);
-	// An archived price disables Edit and hides Archive, so neither registers.
 	const changeable =
 		detail.error === null &&
 		detail.data !== undefined &&
 		detail.data.price.archivedAt === null &&
 		!handshake.readOnly;
-	// Duplicate stays on an archived price; it needs only a surviving product.
 	const duplicateSource =
 		detail.error === null &&
 		detail.data !== undefined &&
@@ -315,7 +312,6 @@ export const PriceDetailPage = (): ReactElement => {
 								icon: (
 									<Copy size={13} aria-hidden="true" data-icon="inline-start" />
 								),
-								// A copy needs a product to belong to.
 								disabledReason:
 									readOnly ??
 									(product === null ? "its product was deleted" : null),
@@ -343,7 +339,6 @@ export const PriceDetailPage = (): ReactElement => {
 
 			{partial === null ? null : (
 				<PartialPriceAlert
-					// A new partial is a new job; the last one's progress is not it.
 					key={partial.partial.priceId}
 					partial={partial.partial}
 					makeDefault={partial.makeDefault}
@@ -446,7 +441,6 @@ export const PriceDetailPage = (): ReactElement => {
 				onOpenChange={setDuplicating}
 				onCreated={(result, makeDefault) => {
 					if ("price" in result) {
-						// The copy is the price the reader keeps, so land on its page.
 						void navigate({
 							to: "/prices/$id",
 							params: { id: result.price.id },

@@ -11,7 +11,6 @@ import { InvoiceArt } from "./platform-art/invoices";
 import { PlatformGrid } from "./platform-art/platform-grid";
 import { WebhookArt } from "./platform-art/webhooks";
 
-/** Seconds between one card's main beat and the next, so the cards take turns in reading order. */
 const BEAT_GAP = 2;
 
 interface Card {
@@ -20,7 +19,6 @@ interface Card {
 	art: ReactNode;
 	tall?: boolean;
 	textAt?: "top" | "bottom";
-	/** Explicit `lg` cell, so the stacked middle column survives auto-placement around tall cards. */
 	place: string;
 }
 
@@ -115,7 +113,6 @@ function BentoCard({
 	delay,
 }: Card & { delay: number }) {
 	const bottom = textAt === "bottom";
-	// SAFETY: custom property names are valid style keys; React passes them through setProperty.
 	const style = { "--pf-delay": delay } as CSSProperties;
 	return (
 		<li

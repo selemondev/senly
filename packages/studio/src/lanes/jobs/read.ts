@@ -56,14 +56,12 @@ export const findQueue = (
 	return found;
 };
 
-/** Long enough that the overview's 5s poll reuses a count; short enough that a started worker shows up promptly. */
 const WORKERS_TTL_MS = 10_000;
 const workerCounts = new WeakMap<
 	JobsQueue["queue"],
 	{ at: number; count: Promise<number | null> }
 >();
 
-// `getWorkersCount` runs `CLIENT LIST`, which scans every Redis connection and which managed Redis often refuses.
 const workersOf = (queue: JobsQueue["queue"]): Promise<number | null> => {
 	const now = Date.now();
 	const cached = workerCounts.get(queue);
@@ -151,7 +149,6 @@ const numberOpt = (job: JobLike, key: string): number | null => {
 const delayOf = (job: JobLike): number =>
 	job.delay ?? numberOpt(job, "delay") ?? 0;
 
-// A retry's backoff resets `delay` but not `timestamp`, so a retried job counts from its last attempt.
 const runAtOf = (job: JobLike): number | null => {
 	const delay = delayOf(job);
 	if (delay <= 0) return null;
@@ -162,7 +159,6 @@ const runAtOf = (job: JobLike): number | null => {
 	return base + delay;
 };
 
-// `bull:<queue>` names the parent's queue; the prefix is the queue's own, read off `toKey`.
 const parentOf = (
 	queues: readonly JobsQueue[],
 	job: JobLike,
@@ -217,7 +213,6 @@ export const readJobDetail = async (
 	const options: Record<string, unknown> = Object.fromEntries(
 		Object.entries(job.opts),
 	);
-	// `processedOn` stamps the latest attempt, so a wait is known only for the first one.
 	const attemptsStarted =
 		job.attemptsStarted ??
 		(state === "active" ? job.attemptsMade + 1 : job.attemptsMade);
@@ -248,7 +243,6 @@ export const readJobDetail = async (
 	};
 };
 
-/** Newest 1000 lines, oldest first. */
 const LOG_LINES_MAX = 1000;
 
 export const readJobLogs = async (
@@ -265,13 +259,11 @@ export const readJobLogs = async (
 	return { logs: [...logs].reverse(), count };
 };
 
-/** How deep each finished set is read for scheduler ids; Senly keeps 100 failures per queue. */
 const LAST_RUN_SCAN = 200;
 const DELAYED_MAX = 200;
 
 type LastRun = NonNullable<RepeatableScheduler["lastRun"]>;
 
-/** Newest-first ids of a finished set, read from the sorted set alone; empty when the client cannot. */
 const newestFinishedIds = async (
 	queue: JobsQueue["queue"],
 	state: "completed" | "failed",
@@ -292,11 +284,6 @@ const newestFinishedIds = async (
 	}
 };
 
-/**
- * The scheduler's newest kept run. Senly removes completed runs, so an old kept failure may predate later successes:
- * a failure counts only when the scheduler's pending job (`repeat:<key>:<next>`, created as that run started) is no
- * newer than the failure, otherwise the last run is unknown.
- */
 const readLastRun = async (
 	queue: JobsQueue["queue"],
 	scheduler: { key: string; next?: number | null },
@@ -374,7 +361,6 @@ export const readSchedulers = async (
 			);
 			const delayed: DelayedJob[] = delayedJobs.flatMap((job) => {
 				if (job === undefined || job.repeatJobKey !== undefined) return [];
-				// Scheduler-made ids carry `repeat:` even on BullMQ releases that drop `repeatJobKey`.
 				if (job.id === undefined || job.id.startsWith("repeat:")) return [];
 				const delay = delayOf(job);
 				return [
@@ -405,17 +391,12 @@ export const readSchedulers = async (
 	};
 };
 
-// ── Run search ────────────────────────────────────────────────────────────
-
-/** Mirrors the shell's search chips: `field:value`, `field:"quoted value"`, dotted fields allowed. */
 const FIELD_TOKEN = /(?<![^\s])([A-Za-z_][\w.]*):(?:"([^"]*)"|([^\s"]\S*))/g;
 
-// A quoted phrase is one word; a stray quote is dropped.
 const WORD = /"([^"]*)"|[^\s"]+/g;
 
 type RunSearch = {
 	words: string[];
-	/** `text` is the whole token, lowercased: a pasted id such as `repeat:poll:17…` also matches as text. */
 	fields: { path: string[]; value: string; text: string }[];
 };
 
@@ -464,7 +445,6 @@ const resolvePath = (node: unknown, path: readonly string[]): unknown => {
 	return current;
 };
 
-/** True when the path, starting at any object inside `data`, leads to a primitive equal to `value`. */
 export const payloadFieldMatches = (
 	data: unknown,
 	path: readonly string[],
@@ -507,28 +487,17 @@ const jobMatchesSearch = (job: JobLike, search: RunSearch): boolean => {
 	return search.words.every((word) => haystack.includes(word));
 };
 
-// ── Run paging ────────────────────────────────────────────────────────────
-
-/*
- * One stream per queue and state, read as job ids plus their sort key; the streams merge on that key and only the
- * jobs that can make the page are loaded. Sorted sets resume from a score watermark, so jobs finishing between
- * pages neither shift nor repeat rows. Lists (wait, paused, active) resume after the last job read, found again
- * with LPOS when jobs were pushed or removed above it.
- */
 const LIST_KEYS: Partial<Record<JobListState, string>> = {
 	waiting: "wait",
 	paused: "paused",
 	active: "active",
 };
 
-// A finished set's score is the job's finishedOn, so it sorts without reading the job.
 const SCORED: Partial<Record<JobListState, true>> = {
 	completed: true,
 	failed: true,
 };
 
-// Read in order, these streams hold ever older keys, so passing the window's start ends them. Waiting and paused
-// lists do not: promoted and retried jobs return to their head with their original timestamp.
 const MONOTONE: Partial<Record<JobListState, true>> = {
 	completed: true,
 	failed: true,
@@ -550,7 +519,6 @@ type Position = z.infer<typeof positionSchema>;
 
 const cursorSchema = z.object({
 	v: z.literal(1),
-	/** `[queue, state, position]`; a `null` position marks a finished source. */
 	s: z.array(
 		z.tuple([z.string(), jobListStateSchema, positionSchema.nullable()]),
 	),
@@ -590,7 +558,6 @@ const decodeCursor = (text: string): Cursor => {
 	return cursor;
 };
 
-/** ioredis, as far as paging needs it. */
 interface PagingRedis extends RedisLike {
 	lrange(key: string, start: number, stop: number): Promise<string[]>;
 	lpos(key: string, element: string): Promise<number | null>;
@@ -613,22 +580,16 @@ type Stream = {
 	jobsQueue: JobsQueue;
 	state: JobListState;
 	redis: PagingRedis;
-	/** Where the next read starts. */
 	next: Position;
-	/** Every entry before it has been consumed. */
 	consumed: Position;
 	buffer: Entry[];
-	/** Nothing lies beyond `next`. */
 	done: boolean;
-	/** Passed the window's start: nothing older can match. */
 	closed: boolean;
-	/** Holds entries taken into a batch the page filled before reaching. */
 	held: boolean;
 };
 
 type StreamRead = { entries: Entry[]; next: Position; done: boolean };
 
-/** Outside the finished sets a job sorts by when it started (active) or was added; `null` once its hash is gone. */
 const hashKeys = async (
 	stream: Stream,
 	ids: readonly string[],
@@ -735,7 +696,6 @@ const parseInstant = (text: string, field: "from" | "to"): number => {
 	return ms;
 };
 
-/** Entries one page may consume across every stream when a filter is set; the cursor resumes where it stopped. */
 const SCAN_BUDGET = 1000;
 const FILTERED_CHUNK = 200;
 
@@ -786,7 +746,6 @@ export const listRuns = async (
 		for (const state of states) {
 			const resumed = resume.get(sourceId(jobsQueue.queue.name, state));
 			if (resumed === null) continue;
-			// Finished sets need nothing newer than `to`, so they start at its score.
 			const start: Position =
 				resumed ??
 				(LIST_KEYS[state] !== undefined
@@ -841,8 +800,6 @@ export const listRuns = async (
 					: [],
 			),
 		);
-		// Entries leave the streams in merge order until one runs dry: its next read may outrank the others' heads.
-		// Out-of-range entries ride in the batch too, so a page that fills first holds them with the rows before them.
 		const room = filtered ? FILTERED_CHUNK : query.limit - rows.length;
 		const batch: {
 			stream: Stream;
@@ -858,7 +815,6 @@ export const listRuns = async (
 			for (const stream of streams) {
 				const head = stream.buffer[0];
 				if (stream.closed || head === undefined) continue;
-				// Newest first; equal keys order by queue, then id, so a page boundary between them is stable.
 				if (
 					best === undefined ||
 					bestHead === undefined ||
@@ -924,7 +880,6 @@ export const listRuns = async (
 		}
 	}
 
-	// Sources the cursor already finished stay finished.
 	const positions: Cursor["s"] = [...finished];
 	let hasMore = false;
 	for (const stream of streams) {

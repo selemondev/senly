@@ -1,4 +1,3 @@
-// The executor resolves lazily, so an app without a readable driver gets `no_sql_access` instead of a connector that refuses to start.
 import { createHash } from "node:crypto";
 
 import { QUERY_RUNS_MAX } from "./contract";
@@ -28,13 +27,11 @@ export type SenlySchemaTables = {
 	tables?: ReadonlyArray<{ name: string }> | undefined;
 };
 
-/** Written only by the memoized capture, so the hash and its snapshot never disagree. */
 export type ServedSchema = {
 	snapshot: SchemaSnapshot;
 	schemaHash: string;
 };
 
-/** Hash that write confirmations bind to; throws before the first capture, which the console never hits because it loads `/schema` first. */
 export const currentSchemaHash = (served: ServedSchema | null): string => {
 	if (served === null) {
 		throw new Error(
@@ -44,8 +41,6 @@ export const currentSchemaHash = (served: ServedSchema | null): string => {
 	return served.schemaHash;
 };
 
-// Excludes `capturedAt` (a refresh is not drift) and `readOnly` (its flip is refused as `read_only_connector`).
-// Key order is stable because the snapshot is built from fixed object literals.
 const schemaHashOf = (dialect: DatabaseDialect, tables: TableMeta[]): string =>
 	createHash("md5").update(JSON.stringify({ dialect, tables })).digest("hex");
 
@@ -53,7 +48,6 @@ export type DatabaseLane = {
 	schema(): Promise<SchemaSnapshot>;
 	rows(query: RowsQuery): Promise<RowsPage>;
 	count(query: CountQuery): Promise<RowCount>;
-	/** The request's `runId` can be cancelled only until the run sends `commit`. */
 	query(request: QueryRequest): Promise<QueryResult>;
 	cancel(runId: string): Promise<CancelResult>;
 	refresh(): Promise<SchemaSnapshot>;
@@ -77,10 +71,8 @@ export const createDatabaseLane = (input: {
 			input.statementTimeoutMs ?? STATEMENT_TIMEOUT_MS,
 		));
 
-	// `runQuery` drops an entry when it sends `commit`, so a late cancel answers `cancelled: false` instead of aborting a later run with the same id.
 	const running = new Map<string, AbortController>();
 
-	// Lane-owned because the confirmation arrives in a second request.
 	const confirmations: ConfirmationMap = new Map();
 
 	let inFlight = 0;
@@ -103,8 +95,6 @@ export const createDatabaseLane = (input: {
 			} satisfies SchemaSnapshot;
 		})();
 		captured = pending;
-		// Publish only while this is still the memoized capture, so an older `schema()` racing a `refresh` cannot overwrite it.
-		// The trailing catch keeps the failure from surfacing twice; callers already see it on `pending`.
 		pending
 			.then((snapshot) => {
 				if (captured === pending) {
@@ -112,7 +102,6 @@ export const createDatabaseLane = (input: {
 				}
 			})
 			.catch(() => undefined);
-		// Drop a failed capture so the next request re-introspects instead of replaying the failure.
 		pending.catch(() => {
 			if (captured === pending) captured = null;
 		});
@@ -133,7 +122,6 @@ export const createDatabaseLane = (input: {
 					`a console run with id ${request.runId} is already in flight.`,
 				);
 			}
-			// The client's single-run guard covers one tab only, and a run past `commit` still holds its connection, so this counts apart from `running`.
 			if (inFlight >= QUERY_RUNS_MAX) {
 				throw new StudioDatabaseError(
 					"invalid_query",
@@ -143,14 +131,12 @@ export const createDatabaseLane = (input: {
 			const controller = new AbortController();
 			running.set(request.runId, controller);
 			inFlight += 1;
-			// Delete only this run's entry: after `onUncancellable`, another run may already hold the same id.
 			const release = (): void => {
 				if (running.get(request.runId) === controller) {
 					running.delete(request.runId);
 				}
 			};
 			try {
-				// The console sets its own `statement_timeout`, so the executor's budget applies only to explorer reads and the out-of-band cancel.
 				return await runQuery({
 					executor: connect(),
 					request,
@@ -158,7 +144,6 @@ export const createDatabaseLane = (input: {
 					onUncancellable: release,
 					confirmations,
 					readOnly: input.readOnly,
-					// Not awaited, so a run does not pay for introspection; with no served schema the provider throws and no confirmation can bind.
 					schemaHashProvider: () => currentSchemaHash(served),
 				});
 			} finally {
@@ -172,7 +157,6 @@ export const createDatabaseLane = (input: {
 			return { cancelled: controller !== undefined };
 		},
 		close: async () => {
-			// Shutdown must not leave a statement running on a connection it is about to release.
 			for (const controller of running.values()) controller.abort();
 			running.clear();
 			const open = executor;

@@ -40,7 +40,6 @@
 	font-style: italic;
 }
 
-/* Postgres emits no placeholder token (lang-sql sets `specialVar: ""`), so this is unused for now. */
 .senly-code__key {
 	color: var(--senly-code-key);
 }

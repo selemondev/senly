@@ -50,14 +50,12 @@ export const AGGREGATION_LABELS: Record<MeterAggregation, string> = {
 	LAST_EVER: "Last ever",
 };
 
-/** A stored aggregation this build does not know still shows, verbatim. */
 export const aggregationLabel = (aggregation: string): string => {
 	const known = meterAggregationSchema.safeParse(aggregation);
 	return known.success ? AGGREGATION_LABELS[known.data] : aggregation;
 };
 
 const TEXT_MAX = 255;
-/** Mirrors the SDK's slug rule in `meter.schema.ts`. */
 const SLUG = /^[a-z0-9]+(?:[_-][a-z0-9]+)*$/u;
 
 export const slugFromName = (name: string): string =>
@@ -120,7 +118,6 @@ const slugError = (slug: string): string | undefined => {
 	return undefined;
 };
 
-/** The SDK refuses a property on COUNT, so one typed before switching is not sent. */
 export const validateMeterCreate = (
 	values: MeterFormValues,
 ): MeterCreateVerdict => {

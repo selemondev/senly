@@ -20,7 +20,6 @@
 	);
 }
 
-/* The 16px track is under the 24px minimum target, so the press area extends 4px above and below. */
 :where(.senly-switch)::before {
 	content: "";
 	position: absolute;
@@ -49,7 +48,6 @@
 	}
 }
 
-/* Base UI renders a <span> marked data-disabled, so :disabled alone never matches. */
 :where(.senly-switch:disabled, .senly-switch[data-disabled]) {
 	opacity: 0.5;
 	cursor: default;

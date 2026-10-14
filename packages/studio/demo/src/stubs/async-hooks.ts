@@ -1,4 +1,3 @@
-// A single-slot store, correct only because the demo worker never runs two handlers that use it at once.
 export class AsyncLocalStorage<T> {
 	#store: T | undefined;
 

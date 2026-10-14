@@ -1,8 +1,3 @@
-/*
- * Import once at the app root; add `dark` or data-senly-theme="dark" to an ancestor for dark mode.
- * Portaled surfaces inherit from where they mount, so theme that ancestor.
- */
-
 @import "@fontsource-variable/inter";
 
 :root,
@@ -29,7 +24,6 @@
 	--senly-color-accent: #f0f0f2;
 	--senly-color-accent-foreground: #131316;
 	--senly-color-raised: #e6e6ea;
-	/* Hue 23 keeps destructive at least 15° from the brand orange so the two never read as one. */
 	--senly-color-destructive: #d02334;
 	--senly-color-destructive-foreground: #ffffff;
 	--senly-color-destructive-hover: #b01d2b;
@@ -48,7 +42,6 @@
 	--senly-color-info-subtle-foreground: #1d4fc4;
 	--senly-color-border: rgb(19 19 22 / 8%);
 	--senly-color-input: rgb(19 19 22 / 12%);
-	/* At least 3:1, for an edge that alone identifies a control; input stays subtle beside a label or icon. */
 	--senly-color-border-strong: #82828a;
 	--senly-color-ring: #c94600;
 	--senly-color-disabled-foreground: #9a9aa5;

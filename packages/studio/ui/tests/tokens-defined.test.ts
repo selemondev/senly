@@ -1,4 +1,3 @@
-// Studio CSS reads `--senly-*` tokens with no fallback, so a renamed or misspelled token fails here instead of painting a stale light value.
 import { readdirSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
@@ -24,7 +23,6 @@ const studioCss = readdirSync(srcDir, { recursive: true })
 const declaredIn = (css: string): Set<string> =>
 	new Set(css.match(/--senly-[\w-]+(?=\s*:)/g) ?? []);
 
-/** Properties that take a dark value: declared in a dark-theme rule, or a bare `var()` alias that re-resolves per theme. */
 const followsDark = (css: string): Set<string> => {
 	const dark = new Set<string>();
 	const literal = new Set<string>();

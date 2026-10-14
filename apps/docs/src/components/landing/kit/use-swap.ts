@@ -4,14 +4,12 @@ import { useEffect, useRef, useState } from "react";
 
 import { usePrefersReducedMotion } from "./use-playback";
 
-/** Matches the outgoing fades (`code-out`, `[data-phase="out"]`) in app.css. */
 const OUT_MS = 160;
 
 export type SwapPhase = "idle" | "out" | "in";
 
 export interface SwapState<T> {
 	shown: T;
-	/** The previous content, still fading out on top of the new one; render it in the same cell. */
 	leaving: T | undefined;
 	phase: SwapPhase;
 	reduced: boolean;
@@ -22,11 +20,6 @@ export interface SwapOptions {
 	onSwap?: () => void;
 }
 
-/**
- * Swaps content in place without remounting what renders it. Normally the new content rises in
- * while the old one fades out over it; when `mustHide` says so, the old one fades out first.
- * Reduced motion swaps at once.
- */
 export function useSwap<T>(
 	target: T,
 	isSame: (a: T, b: T) => boolean,

@@ -1,4 +1,3 @@
-// drizzle-orm/node-postgres imports `pg` only for its type parsers; the demo connects through PGlite.
 import types from "pg-types";
 
 export class Pool {

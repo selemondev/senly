@@ -4,7 +4,6 @@ type RedisClient = NonNullable<SenlyOptions["redis"]>;
 
 type Entry = { value: unknown; expiresAt: number | null };
 
-/** The redis surface core needs, kept in worker memory; the demo has no redis and no second process to share with. */
 export const createMemoryRedis = (keyPrefix = "senly:"): RedisClient => {
 	const entries = new Map<string, Entry>();
 	const windows = new Map<string, number[]>();

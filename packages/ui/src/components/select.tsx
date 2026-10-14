@@ -39,7 +39,6 @@ type SelectProps<
 	Multiple extends boolean | undefined = false,
 > = SelectPrimitive.Root.Props<Value, Multiple>;
 
-// Generic like the primitive so callbacks receive the caller's value type instead of unknown.
 function Select<Value, Multiple extends boolean | undefined = false>(
 	props: SelectProps<Value, Multiple>,
 ) {
@@ -58,7 +57,6 @@ const SelectValue = forwardRef<
 type SelectTriggerProps = ComponentPropsWithoutRef<
 	typeof SelectPrimitive.Trigger
 > & {
-	/** `sm` is 28px, flush with `sm` and `icon-sm` buttons. */
 	size?: "default" | "sm";
 };
 

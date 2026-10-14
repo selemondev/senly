@@ -1,6 +1,4 @@
-/** A job Senly's workers handle, with the name its enqueue helper gives it and an example payload. */
 export type JobTemplate = {
-	/** Unique within its queue: `data.type` where the queue dispatches on it, else the job name. */
 	readonly id: string;
 	readonly label: string;
 	readonly name: string;
@@ -328,7 +326,6 @@ export const SUBSCRIPTION_TEMPLATES = [
 	},
 ] as const satisfies readonly JobTemplate[];
 
-/** Email payloads are flat: `type` sits beside `to` rather than wrapping a `data` field. */
 export const EMAIL_TEMPLATES = [
 	{
 		id: "invoice.finalized",
@@ -464,7 +461,6 @@ const BENEFIT_PAYLOAD = {
 	customerId: CUSTOMER,
 } as const;
 
-/** Discord, GitHub and Slack grant and revoke a benefit with the same payload. */
 const benefitTemplates = (service: string) =>
 	[
 		{
@@ -510,7 +506,6 @@ export const BETTER_AUTH_TEMPLATES = [
 	},
 ] as const satisfies readonly JobTemplate[];
 
-/** Keyed by the queue key the overview reports: Senly's `$queues` keys, and `plugin:<namespace>` for plugin queues. */
 export const JOB_TEMPLATES: Readonly<Record<string, readonly JobTemplate[]>> = {
 	webhook: WEBHOOK_TEMPLATES,
 	payment: PAYMENT_TEMPLATES,
@@ -529,7 +524,6 @@ export const templatesForQueue = (
 ): readonly JobTemplate[] =>
 	key === undefined ? [] : (JOB_TEMPLATES[key] ?? []);
 
-/** The template a job came from: by `data.type` where the queue dispatches on it, else by name, so a clone keeps its type selected. */
 export const templateForJob = (
 	key: string | undefined,
 	name: string,

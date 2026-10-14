@@ -11,7 +11,6 @@ export {
 
 export const DEFAULT_MANAGER: PackageManager = "npm";
 
-/** The visitor's package manager, shared with the docs' `senly-pm` code tabs. */
 export const usePackageManager = createStoredChoiceHook(
 	PACKAGE_MANAGER_CHOICE,
 	DEFAULT_MANAGER,

@@ -11,7 +11,6 @@ import type { Handshake } from "../lib/connector";
 
 const REPO = "https://github.com/selemondev/senly";
 
-/** Studio has no endpoint, so a report opens as a pre-filled GitHub issue with diagnostics the reporter sees first. */
 const diagnostics = (handshake: Handshake, target: string): string =>
 	[
 		`- Environment: ${handshake.environment}${handshake.readOnly ? " (read-only)" : ""}`,
@@ -41,18 +40,15 @@ export const ReportIssueDialog = ({
 	onOpenChange: (next: boolean) => void;
 	handshake: Handshake;
 	target: string;
-	/** Where focus lands on close: the row that opened it is gone by then. */
 	finalFocus: RefObject<HTMLElement | null>;
 }): ReactElement => {
 	const [title, setTitle] = useState("");
 	const [description, setDescription] = useState("");
-	// The button stays live so pressing it says what is missing instead of doing nothing.
 	const [titleMissing, setTitleMissing] = useState(false);
 
 	const report = diagnostics(handshake, target);
 
 	const submit = () => {
-		// The title is the one field a maintainer cannot reconstruct.
 		if (title.trim().length === 0) {
 			setTitleMissing(true);
 			return;

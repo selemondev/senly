@@ -2,7 +2,6 @@ import type { ReactElement, ReactNode } from "react";
 
 import { TimeCell } from "./time-cell";
 
-/** A card's label-value grid; `auto-fill` keeps empty tracks, so every card on a page shares column edges. */
 export const FieldGrid = ({
 	children,
 }: {
@@ -25,13 +24,10 @@ export const FieldGroup = ({
 export type FieldProps = {
 	label: string;
 	value: ReactNode;
-	/** Ids, keys and URLs: mono, never translated. */
 	mono?: boolean;
-	/** One line with an ellipsis; pass the whole value as `title`. */
 	truncate?: boolean;
 	title?: string | undefined;
 	span?: "full";
-	/** Lifecycle stamps and inapplicable facts leave the grid instead. */
 	hideWhenNull?: boolean;
 };
 

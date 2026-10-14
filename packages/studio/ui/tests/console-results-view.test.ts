@@ -35,7 +35,6 @@ const untyped = (columns: string[]): (string | null)[] =>
 
 describe("uniqueColumnNames, through the grid columns it feeds", () => {
 	it("numbers a repeated column so one drag resizes one column", () => {
-		// A join returns two `id`s; the grid keys sizing by `column.id`.
 		expect(
 			consoleGridColumns(
 				["id", "email", "id"],
@@ -67,7 +66,6 @@ describe("uniqueColumnNames, through the grid columns it feeds", () => {
 
 describe("consoleGridColumns", () => {
 	it("types only the columns the run proved, and says so with null elsewhere", () => {
-		// `null` means the run proved no type and hides the badge; the explorer's `"unknown"` still shows one.
 		expect(consoleGridColumns(["region", "at"], [null, "timestamp"])).toEqual([
 			{
 				id: "region",
@@ -107,7 +105,6 @@ describe("sortRows", () => {
 	});
 
 	it("sorts numeric strings, the shape count(*) and int8 arrive in", () => {
-		// bigint, numeric and money arrive as text, where `100` sorts between `10` and `2`.
 		const counts: CellValue[][] = [["10"], ["2"], ["9"], ["100"]];
 		expect(sortRows(counts, 0, "asc").map((row) => row[0])).toEqual([
 			"2",
@@ -118,8 +115,6 @@ describe("sortRows", () => {
 	});
 
 	it("keeps two int8 ids either side of 2^53 apart", () => {
-		// `Number("9007199254740993")` is 9007199254740992, so a comparator
-		// built on it reports two distinct ids as one value.
 		const ids: CellValue[][] = [
 			["9007199254740993"],
 			["9007199254740992"],
@@ -144,7 +139,6 @@ describe("sortRows", () => {
 	});
 
 	it("gives a numeric string and a number one partition", () => {
-		// A json column can hold `1` in one row and `"2"` in the next; two partitions would sort `1, 3, "2"`.
 		const mixed: CellValue[][] = [[1], ["2"], [3], ["-0.5"]];
 		expect(sortRows(mixed, 0, "asc").map((row) => row[0])).toEqual([
 			"-0.5",
@@ -155,8 +149,6 @@ describe("sortRows", () => {
 	});
 
 	it("reads one value's spellings as equal and leaves their order", () => {
-		// `2`, `"2.0"` and `"02"` are the same number; a stable sort then
-		// keeps the order the database chose.
 		const spellings: CellValue[][] = [["2.0"], [2], ["02"], [1]];
 		expect(sortRows(spellings, 0, "asc").map((row) => row[0])).toEqual([
 			1,
@@ -167,7 +159,6 @@ describe("sortRows", () => {
 	});
 
 	it("leaves text a plain decimal cannot explain in the text kind", () => {
-		// `1e5` and `$4.00` would be guesses, and `NaN` is encodeCell's non-finite float8, so all stay text.
 		const loose: CellValue[][] = [["1e5"], [5], ["20"], ["$4.00"], ["NaN"]];
 		const sorted = sortRows(loose, 0, "asc").map((row) => row[0]);
 		expect(sorted.slice(0, 2)).toEqual([5, "20"]);
@@ -184,8 +175,6 @@ describe("sortRows", () => {
 	});
 
 	it("keeps the database's order for equal keys", () => {
-		// `[2, "a"]` came back before `[33, "a"]`, and a stable sort on the
-		// text column must not reorder them.
 		expect(sortRows(rows, 1, "asc").map((row) => row[0])).toEqual([
 			2,
 			33,
@@ -195,8 +184,6 @@ describe("sortRows", () => {
 	});
 
 	it("orders a mixed column by kind before value, so the sort is total", () => {
-		// A `union` or a json field can put a number, a string and an object
-		// in one column; comparing them has to be deterministic.
 		const mixed: CellValue[][] = [
 			[{ a: 1 }],
 			["text"],
@@ -238,7 +225,6 @@ describe("rowCountLabel", () => {
 	});
 
 	it("never prints a capped count as a plain total", () => {
-		// 500 is where the console stopped reading, not the result's size.
 		expect(
 			rowCountLabel(
 				statement({ rowCount: 500, truncated: true, truncatedBy: "rows" }),
@@ -270,7 +256,6 @@ describe("exportScopeLabel", () => {
 		).toBe("Export 500 rows (capped)");
 	});
 
-	// The label sits next to an "8 MiB budget" bar, so it must name the budget, not a cap.
 	it("names the budget, not a cap, for a byte-stopped result", () => {
 		expect(
 			exportScopeLabel(
@@ -308,7 +293,6 @@ describe("gridEmptyMessage", () => {
 		);
 	});
 
-	// A stopped statement isn't an empty result, and the notice above the grid already says why.
 	it("does not call a stopped statement an empty one, whatever stopped it", () => {
 		for (const stopped of [
 			statement({
@@ -367,7 +351,6 @@ describe("truncationNotice", () => {
 		expect(notice).toContain("reorders only these 500 rows");
 	});
 
-	// The budget stops at bytes, so naming rows would make a size limit read as a row cap.
 	it("warns about a sorted page the budget stopped without counting rows", () => {
 		const notice = truncationNotice(
 			statement({ rowCount: 20, truncated: true, truncatedBy: "bytes" }),
@@ -392,7 +375,6 @@ describe("statementSummary", () => {
 	});
 
 	it("prefers the developer's own words over the punctuation around them", () => {
-		// The summary is the tab's accessible name, so a comment naming the statement beats its `select`, and `--` alone says nothing.
 		expect(statementSummary("-- rebuild the rollup\nselect 1")).toBe(
 			"rebuild the rollup",
 		);

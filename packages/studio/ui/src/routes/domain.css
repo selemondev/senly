@@ -1,5 +1,3 @@
-/* Token reads only, with no literal fallbacks: a light literal would be wrong in dark. */
-
 .domain-line {
 	height: 12px;
 }
@@ -22,7 +20,6 @@
 	height: 24px;
 }
 
-/* Only the rows scroll, so the search box and the pager stay in view. */
 .domain-list {
 	display: flex;
 	flex-direction: column;
@@ -32,12 +29,6 @@
 	container: domain-list / inline-size;
 }
 
-/*
- * Floats place the tools between the title and the primary action when they fit and drop them to a
- * full-width row of their own when they do not. The primary action precedes the tools in the DOM so
- * it claims the title's row first. Each part carries the row gap as a bottom margin, which the head
- * takes back below its last row.
- */
 .domain-list__head {
 	display: flow-root;
 	margin-bottom: -10px;
@@ -63,7 +54,6 @@
 	margin: 0 0 10px 16px;
 }
 
-/* A float is as wide as its content up to the full row, so the tools wrap only once they have a row to themselves. */
 .domain-list__head .domain-list__tools {
 	float: right;
 	justify-content: flex-end;
@@ -71,12 +61,6 @@
 	margin: 0 0 10px 16px;
 }
 
-/*
- * Where calc-size() exists the tools stay in flow beside the floats: they move down only when their
- * fields at the small basis no longer fit, and then stretch so the fields grow back. The gap after
- * the title is padding pulled back by a negative margin, so beside the title it keeps the tools 16px
- * away and on a row of their own it hangs outside the head.
- */
 @supports (min-width: calc-size(max-content, size)) {
 	.domain-list__head .domain-list__tools {
 		float: none;
@@ -91,7 +75,6 @@
 	}
 }
 
-/* A float cannot shrink for its neighbour, so on a phone a grid keeps the primary action on the title's row and wraps the title instead. */
 @container domain-list (width < 25rem) {
 	.domain-list__head:has(> .domain-list__primary) {
 		display: grid;
@@ -119,7 +102,6 @@
 	text-wrap: balance;
 }
 
-/* Narrow columns wrap the tools onto their own row rather than pushing the page sideways. */
 .domain-list__tools {
 	display: flex;
 	flex: 1 1 auto;
@@ -129,11 +111,6 @@
 	min-width: 0;
 }
 
-/*
- * Text fields break lines on a small basis and grow back to their full width, so they shrink before
- * the row wraps. Containment sizes them on that full width, not their text, so the clear button
- * appearing never re-wraps the row.
- */
 .domain-search {
 	flex: 1 1 var(--domain-field-basis, 10rem);
 	max-width: 288px;
@@ -141,7 +118,6 @@
 	contain-intrinsic-inline-size: 288px;
 }
 
-/* The Select trigger fills its container by default, which in a wrapping toolbar is the whole row. */
 .domain-filter {
 	width: auto;
 	min-width: 8rem;
@@ -155,7 +131,6 @@
 	contain-intrinsic-inline-size: 240px;
 }
 
-/* Grouped so an icon button wraps with the control it acts on, never alone. */
 .domain-list__group {
 	display: flex;
 	flex: 0 1 auto;
@@ -164,7 +139,6 @@
 	min-width: 0;
 }
 
-/* A field's group breaks lines on the field's basis plus its 32px icon buttons, then grows back to its full width. */
 .domain-list__group:has(
 	> :is(.domain-search, .invoice-customer-filter, .meter-usage__customer-box)
 ) {
@@ -198,18 +172,15 @@
 		flex: 1 1 auto;
 	}
 
-	/* A group of selects breaks between them; only a control and its icon button must stay together. */
 	.domain-list__group:has(> .domain-filter ~ .domain-filter) {
 		flex-wrap: wrap;
 	}
 
-	/* Squeezed below its label's width, the label wraps and the chevron falls out. */
 	.domain-filter {
 		flex: 1 0 auto;
 		min-width: 0;
 	}
 
-	/* The field's basis still fits beside the filter and refresh at 320px. */
 	.domain-list__tools:has(.domain-search, .invoice-customer-filter)
 		.domain-filter {
 		flex: none;
@@ -220,7 +191,6 @@
 	}
 }
 
-/* A refetch dims the rows instead of swapping in a skeleton, so the page stays put. */
 .domain-rows {
 	display: flex;
 	flex-direction: column;
@@ -233,14 +203,12 @@
 	opacity: 0.6;
 }
 
-/* The Card already draws the edge, and the Table has no frameless variant. */
 .domain-card .senly-table__container {
 	border: 0;
 	border-radius: 0;
 	background: transparent;
 }
 
-/* The container is the scrollport, so the sticky header sticks to it. */
 .domain-rows .senly-table__container {
 	flex: 0 1 auto;
 	min-height: 0;
@@ -259,12 +227,10 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/* Sits above both the sticky header row and the pinned first cells. */
 .domain-rows__table th:first-child {
 	z-index: 2;
 }
 
-/* Seven no-wrap columns need about 62rem (Customers: 992px), so they drop before the table scrolls. */
 @container (width < 64rem) {
 	.domain-rows__table [data-priority="3"] {
 		display: none;
@@ -303,12 +269,10 @@
 	white-space: normal;
 }
 
-/* The empty state is not a data row, so hover and focus must not paint it. */
 .domain-rows__row--empty:is(:hover, :has(:focus-visible)) {
 	background-color: transparent;
 }
 
-/* Sticky, so a wide table's empty state stays in the visible width instead of clipping. */
 .domain-rows__row--empty .domain-empty {
 	box-sizing: border-box;
 	position: sticky;
@@ -418,7 +382,6 @@
 	min-width: 0;
 }
 
-/* A name can be one unbroken token, so it wraps anywhere rather than overflowing. */
 .domain-detail__title {
 	display: flex;
 	align-items: center;
@@ -434,7 +397,6 @@
 	overflow-wrap: anywhere;
 }
 
-/* Focus lands here after a route or status change as a reading position, so no ring. */
 .domain-detail__title:focus,
 .domain-error__title:focus {
 	outline: none;
@@ -454,7 +416,6 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/* The value truncates so a long id never overflows a phone-width column; the title keeps it whole. */
 .domain-chip-group {
 	display: inline-flex;
 	flex-wrap: wrap;
@@ -464,7 +425,6 @@
 	max-width: 100%;
 }
 
-/* A removable filter chip keeps its clear button beside it: the chip gives. */
 .domain-chip-group--filter {
 	flex-wrap: nowrap;
 }
@@ -485,18 +445,15 @@
 	font-family: var(--senly-font-mono);
 }
 
-/* A chip that shows a person's name keeps the chip's own sans face. */
 .domain-chip__value--name {
 	font-family: inherit;
 }
 
-/* The copy → check swap's slot: one icon wide, so the chip never jumps. */
 .domain-copy-icon {
 	display: inline-flex;
 	flex: none;
 }
 
-/* The inline inset CardContent would give, since sections lay content straight into the card. */
 .domain-card {
 	padding-inline: 1.25rem;
 }
@@ -525,12 +482,10 @@
 	color: var(--senly-color-foreground);
 }
 
-/* The card's 16px gap less 10px leaves the same 6px as under a JSON block. */
 .domain-card__subtitle + .domain-fields {
 	margin-block-start: -10px;
 }
 
-/* Groups after the first are ruled off so each double-entry set reads as distinct. */
 .domain-ledger-group {
 	display: flex;
 	flex-direction: column;
@@ -561,7 +516,6 @@
 	gap: 16px;
 }
 
-/* Lists of links wrap in a 190px track, so a card of list fields drops its empty tracks and widens the ones it uses. */
 .domain-fields:has(.domain-field__list) {
 	grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
 }
@@ -600,7 +554,6 @@
 	color: var(--senly-color-muted-foreground);
 }
 
-/* Values here are long enough to wrap, so they get reading line-height. */
 .domain-field__list {
 	display: flex;
 	flex-direction: column;
@@ -616,12 +569,10 @@
 	align-self: flex-start;
 }
 
-/* Aligns the ghost button's text, not its box, with the card title. */
 .domain-card > .domain-card__toggle {
 	margin-inline-start: -11px;
 }
 
-/* The negative margin cancels the 3px padding so the larger hit area does not move the line. */
 .domain-field__link {
 	display: inline-block;
 	max-width: 100%;
@@ -646,7 +597,6 @@
 	border-radius: var(--senly-radius-small);
 }
 
-/* The link clips itself so its focus ring stays whole; a clipped inline-block would push the line down. */
 .domain-field__value--truncate:has(> .domain-field__link) {
 	overflow: visible;
 }
@@ -659,7 +609,6 @@
 	overflow-wrap: normal;
 }
 
-/* The frame only: `.senly-json` inside owns the font family and the colours. */
 .domain-metadata__json {
 	margin: 0;
 	padding: 10px 12px;
@@ -672,7 +621,6 @@
 	tab-size: 2;
 }
 
-/* Edge columns sit on the section's inset so the heads line up with the section title. */
 .domain-related-table th:first-child,
 .domain-related-table td:first-child {
 	padding-left: 0;
@@ -692,7 +640,6 @@
 	font-size: var(--senly-text-sm);
 }
 
-/* A narrow viewport scrolls the table rather than stacking a value over several lines. */
 :where(.domain-rows__table, .domain-related-table) :is(th, td) {
 	white-space: nowrap;
 }
@@ -743,7 +690,6 @@
 	font-size: var(--senly-text-sm);
 }
 
-/* The element or its cell carries the whole value in `title`. */
 .domain-cell__clip {
 	display: block;
 	width: fit-content;
@@ -795,7 +741,6 @@
 	margin-top: 8px;
 }
 
-/* The Badge has no success variant and its emphasis fill reads as a warning, so tones live here. */
 .domain-status[data-tone="positive"] {
 	border-color: color-mix(in srgb, var(--senly-color-success) 24%, transparent);
 	background: var(--senly-color-success-subtle);
@@ -824,7 +769,6 @@
 	color: var(--senly-color-info-subtle-foreground);
 }
 
-/* Eased toward the badge fill to sit quieter than positive while staying above 4.5:1. */
 .domain-status[data-tone="neutral"] {
 	color: color-mix(
 		in srgb,
@@ -857,7 +801,6 @@
 	width: min(30rem, calc(100vw - 32px));
 }
 
-/* The label names the group only, so each radio keeps its own accessible name. */
 .domain-write__choice {
 	display: flex;
 	flex-direction: column;
@@ -871,13 +814,11 @@
 	color: var(--senly-color-foreground);
 }
 
-/* The body is the one scrollport, so the primary action never scrolls out of reach. */
 .customer-sheet {
 	width: min(27rem, calc(100vw - 3rem));
 	overflow: hidden;
 }
 
-/* Bleeds 4px and pads it back so a focused field's ring is not cut off by the scroll edge. */
 .customer-sheet__body {
 	display: flex;
 	flex-direction: column;
@@ -890,7 +831,6 @@
 	overscroll-behavior: contain;
 }
 
-/* A hairline per group, not a card: stacked boxes read as separate screens. */
 .customer-sheet__section {
 	display: flex;
 	flex-direction: column;
@@ -912,7 +852,6 @@
 	color: var(--senly-color-muted-foreground);
 }
 
-/* One column at every width, so the form has one reading order. */
 .customer-sheet__grid {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
@@ -942,7 +881,6 @@
 	color: var(--senly-color-muted-foreground);
 }
 
-/* Narrow: key and value split the row evenly rather than favouring value. */
 @media (max-width: 30rem) {
 	.customer-sheet__meta-row {
 		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 2rem;
@@ -993,7 +931,6 @@
 	min-width: 0;
 }
 
-/* At least 24px tall so the 16px box is not the whole target. */
 .product-sheet__check {
 	display: inline-flex;
 	align-items: center;
@@ -1021,7 +958,6 @@
 	gap: 0.5rem;
 }
 
-/* Shared by every live surface through `LiveControl`, so the keyframe is defined once. */
 .domain-live {
 	display: inline-flex;
 	align-items: center;
@@ -1034,7 +970,6 @@
 	white-space: nowrap;
 }
 
-/* Sized for "Paused", the longer of the two steady states, so pausing never shifts the toolbar; the dot and its gap take 0.9rem. */
 .domain-list__tools .domain-live--status {
 	min-width: calc(0.9rem + 6ch);
 }
@@ -1071,7 +1006,6 @@
 	}
 }
 
-/* Names hug their column and values wrap, so the table never widens. */
 .webhook-delivery__header-name {
 	width: 1%;
 	white-space: nowrap;
@@ -1121,7 +1055,6 @@
 	font-weight: 500;
 }
 
-/* "Bill every" and its period read as one phrase, so they share a row. */
 .price-sheet__pair {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -1141,7 +1074,6 @@
 	text-wrap: pretty;
 }
 
-/* At least 24px tall so the row, not just the 16px box, takes the press. */
 .price-sheet__check {
 	display: inline-flex;
 	align-items: center;
@@ -1151,7 +1083,6 @@
 	font-size: var(--senly-text-base);
 }
 
-/* Each row is its own grid of fixed tracks so the columns line up; under 24rem it stacks. */
 .price-sheet__tiers {
 	display: flex;
 	flex-direction: column;
@@ -1187,7 +1118,6 @@
 	text-overflow: ellipsis;
 }
 
-/* The table's heads label its columns; a cell's own label is for stacking. */
 .price-sheet__tier-label {
 	display: none;
 }
@@ -1211,7 +1141,6 @@
 	min-height: 0;
 }
 
-/* A container query cannot style its container, so the extra space between tiers is the rows' own. */
 @container price-tiers not (min-width: 24rem) {
 	.price-sheet__tier-row:not(.price-sheet__tier-heads)
 		+ .price-sheet__tier-row {
@@ -1291,7 +1220,6 @@
 	list-style: none;
 }
 
-/* A chip keeps its remove button beside it: the label gives, not the button. */
 .catalog-picker__chip {
 	display: inline-flex;
 	align-items: center;
@@ -1306,7 +1234,6 @@
 	max-width: 100%;
 }
 
-/* A name is sans, unlike `.domain-chip__value`, which is set for raw ids. */
 .catalog-picker__chip-label {
 	min-width: 0;
 	overflow: hidden;
@@ -1342,13 +1269,11 @@
 	gap: 4px;
 }
 
-/* Fixed, so picking a longer date never shifts the toolbar. */
 .usage-date-filter {
 	flex: 0 0 auto;
 	width: 10rem;
 }
 
-/* Under the toolbar, so a message never moves the controls in it. */
 .usage-date-error {
 	margin: 0;
 	color: var(--senly-color-destructive-subtle-foreground);
@@ -1380,7 +1305,6 @@
 	text-wrap: pretty;
 }
 
-/* Fills its row once it wraps under the heading, so the customer box grows back and the period stays flush right. */
 .meter-usage__filters {
 	display: flex;
 	flex: 1 1 auto;
@@ -1391,7 +1315,6 @@
 	min-width: 0;
 }
 
-/* From and To wrap as one unit, so a narrow card never splits the period across rows. */
 .meter-usage__period {
 	display: flex;
 	flex-wrap: wrap;
@@ -1400,7 +1323,6 @@
 	min-width: 0;
 }
 
-/* Sized on its basis, not its content, so the clear button appearing never re-wraps the row; shrinks to the shared 10rem basis before the period wraps. */
 .meter-usage__customer-box {
 	flex: 1 1 var(--domain-field-basis, 10rem);
 	min-width: 0;
@@ -1433,7 +1355,6 @@
 	color: var(--senly-color-muted-foreground);
 }
 
-/* Keys the headline figure to the bars; shape matches the chart tooltip swatch. */
 .meter-usage__swatch {
 	flex-shrink: 0;
 	width: 8px;
@@ -1471,7 +1392,6 @@
 	width: 100%;
 }
 
-/* The hovered bar mixes toward the text colour: darker on light, lighter on dark, so it stands out in both. */
 .meter-usage__chart {
 	--meter-usage-active: color-mix(
 		in srgb,
@@ -1527,7 +1447,6 @@
 }
 
 @media (max-width: 40rem) {
-	/* From and To share the row equally; the To group's basis is the refresh button and its gap. */
 	.senly-date-time-picker.usage-date-filter {
 		flex: 1 1 0;
 		min-width: 9.5rem;
@@ -1543,7 +1462,6 @@
 		flex: 1 1 100%;
 	}
 
-	/* Matches the shared field-group rule's specificity, so the customer box takes the full phone row. */
 	.domain-list__group.meter-usage__customer {
 		flex: 1 1 100%;
 		max-width: none;
@@ -1560,7 +1478,6 @@
 	font-size: var(--senly-text-sm);
 }
 
-/* Short ids keep one line and one width, so the column never wraps or jumps between pages. */
 .domain-cell--id {
 	width: 1%;
 	max-width: 12rem;
@@ -1570,7 +1487,6 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/* An empty value in a mono column: the sans dash matches every other column's "—". */
 .domain-cell__empty {
 	color: var(--senly-color-muted-foreground);
 	font-family: var(--senly-font-sans);
@@ -1590,7 +1506,6 @@
 	max-width: 10rem;
 }
 
-/* A label link with a trailing badge stays on one line; the link clips before the badge does. */
 .domain-cell__label {
 	display: inline-flex;
 	align-items: center;
@@ -1603,13 +1518,11 @@
 	min-width: 0;
 }
 
-/* Under 40rem only P1 columns remain, and the ID, label and status must share a phone-width card or detail card. */
 @container (width < 40rem) {
 	:is(.domain-rows__table, .domain-related-table) :is(th, td) {
 		padding-inline: 6px;
 	}
 
-	/* The cell title keeps the "Default" meaning, so the badge yields its width to the ID and status. */
 	.domain-rows__table :is(.price-default-badge, .payment-method-default-badge) {
 		display: none;
 	}
@@ -1620,7 +1533,6 @@
 	}
 }
 
-/* A 320px screen leaves about 18rem, so the label gives up more of its width. */
 @container (width < 20rem) {
 	:is(.domain-rows__table, .domain-related-table)
 		:is(.domain-cell__clip, .domain-rows__name) {
@@ -1740,7 +1652,6 @@
 	outline-offset: 2px;
 }
 
-/* Priority hiding can drop the last column, so the last visible cell takes the trailing inset. */
 @container (width < 56rem) {
 	.domain-related-table [data-priority="3"] {
 		display: none;
@@ -1771,7 +1682,6 @@
 	color: var(--senly-color-foreground);
 }
 
-/* The 6px column gap matches the toolbars and lets a phone-width action stay beside its title. */
 .domain-related__head {
 	display: flex;
 	align-items: center;
@@ -1796,7 +1706,6 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/* The frame only: `.senly-json` owns the face and colours. */
 .domain-json-section {
 	display: flex;
 	flex-direction: column;
@@ -1808,8 +1717,6 @@
 	margin-block-start: 16px;
 }
 
-/* The 24px action row holds the 18px card title; trimming 3px off each side keeps the title on the
-   card's 20px inset and 16px above the block, as on every other card. */
 .domain-json-section--card {
 	gap: 16px;
 }
@@ -1850,7 +1757,6 @@
 	overflow-wrap: anywhere;
 }
 
-/* Twelve whole lines; clipping at the content box keeps the 13th out of the bottom padding. */
 .domain-json[data-collapsed="true"] {
 	max-height: calc(12lh + 20px);
 	overflow: clip;

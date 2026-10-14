@@ -45,10 +45,8 @@ import type { UsageEventFormErrors, UsageEventFormValues } from "./write-form";
 const propertyName = (id: string, part: "key" | "value"): string =>
 	`property.${id}.${part}`;
 
-/** One record sheet is open at a time, so a fixed id is unique on the page. */
 const countedErrorId = "usage-event-counted-property-error";
 
-/** `MetadataEditor`'s rows renamed for properties, since its labels say metadata. */
 const PropertiesEditor = ({
 	rows,
 	errors,
@@ -66,7 +64,6 @@ const PropertiesEditor = ({
 }): ReactElement => (
 	<div className="customer-sheet__meta">
 		{rows.length === 0 ? null : (
-			// Each box names its own row for screen readers, so these visible labels are hidden from them.
 			<div className="customer-sheet__meta-row" aria-hidden="true">
 				<span className="customer-sheet__meta-head">Key</span>
 				<span className="customer-sheet__meta-head">Value</span>
@@ -120,7 +117,6 @@ const PropertiesEditor = ({
 					<Button
 						variant="ghost"
 						size="icon"
-						// Named per key: a column of identical "Remove" buttons tells a screen reader nothing.
 						aria-label={`Remove property ${named}`}
 						disabled={disabled}
 						onClick={() => onProperties(removeMetadataRow(rows, row.id))}
@@ -166,7 +162,6 @@ const invalidBoxes = (
 	["timestamp", errors.timestamp],
 ];
 
-/** A failed write keeps the sheet open with its values; the mutation cache raises the error toast. */
 export const UsageEventRecordSheet = ({
 	open,
 	onOpenChange,
@@ -180,10 +175,8 @@ export const UsageEventRecordSheet = ({
 }): ReactElement => {
 	const client = useDomainClient();
 	const create = useCreateUsageEvent(client);
-	// The same cache entry the event name picker reads.
 	const meterList = useMeterList(client, ACTIVE_METERS).data?.data;
 	const meters = meterList ?? [];
-	// The prefill waits for the meters list, since the counted property row comes from it.
 	const start = useMemo(() => {
 		const blank = { ...emptyUsageEventForm(), customerId };
 		return eventName === undefined || meterList === undefined
@@ -192,7 +185,6 @@ export const UsageEventRecordSheet = ({
 	}, [eventName, customerId, meterList]);
 	const [values, setValues] =
 		useState<UsageEventFormValues>(emptyUsageEventForm);
-	// The prefill the open values came from, so a draft left untouched follows a new one.
 	const opened = useRef(start);
 	useEffect(() => {
 		if (!open) return;
@@ -212,8 +204,6 @@ export const UsageEventRecordSheet = ({
 	const timestampHintId = useId();
 	const timestampErrorId = useId();
 
-	// A double submit reuses the key and replays one create; any edit mints a new key so the SDK
-	// never checks a changed body against the old request hash.
 	const [idempotencyKey, setIdempotencyKey] = useState(() =>
 		crypto.randomUUID(),
 	);

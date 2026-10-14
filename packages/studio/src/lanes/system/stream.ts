@@ -1,4 +1,3 @@
-/** SSE frame builders for the system lane; a `: …` comment frame is a keepalive clients ignore. */
 import type { StreamFrameEvent } from "./contract";
 
 export type StreamFrame = {

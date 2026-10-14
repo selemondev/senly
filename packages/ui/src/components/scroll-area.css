@@ -9,7 +9,6 @@
 	overscroll-behavior: contain;
 }
 
-/* The root clips overflow, so the viewport's focus ring insets. */
 :where(.senly-scroll-area__viewport:focus-visible) {
 	outline: 2px solid var(--senly-color-ring, #c94600);
 	outline-offset: -2px;

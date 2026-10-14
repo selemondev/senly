@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-// Two routes share `products.update` (the edit and the unarchive), so each case also names the lane method it reached.
 import {
 	createDomainLane,
 	domainRoutes,
@@ -30,10 +29,8 @@ const recordingLane = (): { lane: DomainLane; calls: Recorded[] } => {
 		(method: string) =>
 		(...args: unknown[]): Promise<never> => {
 			calls.push({ method, args });
-			// SAFETY: routes only forward the lane's answer, so a marker stands in for every return type.
 			return Promise.resolve({ recorded: method } as never);
 		};
-	// SAFETY: only the catalog routes run here, and they reach only the methods defined below.
 	const lane = {
 		listProducts: record("listProducts"),
 		getProduct: record("getProduct"),
@@ -88,7 +85,6 @@ describe("studio domain catalog product routes", () => {
 				path: "/products",
 				method: "POST",
 				op: "products.create",
-				// What `POST /products` answers: studio and the api agree.
 				status: 201,
 				call: { method: "createProduct", args: [body] },
 			},
@@ -279,7 +275,6 @@ describe("studio domain catalog price and meter routes", () => {
 				message: "the price exists but is not its product's default",
 			},
 		};
-		// SAFETY: the create route reaches `createPrice` alone.
 		const lane = {
 			createPrice: () => Promise.resolve(partial),
 		} as unknown as DomainLane;
@@ -388,7 +383,6 @@ describe("studio domain price update", () => {
 		updated_at: null,
 	});
 
-	/** The price update's answer doesn't say whether the product points at the price, so the lane must read it. */
 	const laneOver = (world: {
 		price: SdkPrice | null;
 		product: SdkProduct | null;
@@ -448,7 +442,6 @@ describe("studio domain price update", () => {
 			},
 			benefits: { create: unexpected, update: unexpected, delete: unexpected },
 		};
-		// SAFETY: the update reads a price and its product, nothing else.
 		const ctx = {
 			internalAdapter: {
 				findPriceById: async (...args: unknown[]) => {
@@ -484,7 +477,6 @@ describe("studio domain price update", () => {
 			status: 200,
 			body: { id: PRICE_ID, active: true, isDefault: true },
 		});
-		// An archived price is still read: the api, not the lane, decides what it may change.
 		expect(reads).toEqual([
 			[
 				"findPriceById",
@@ -531,7 +523,6 @@ describe("studio domain price update", () => {
 				code: "invalid_input",
 				message: expect.stringMatching(/^active: /),
 			});
-			// Like the product and customer updates, the payload is judged before the instance is asked anything.
 			expect(reads, label).toHaveLength(0);
 			expect(writes, label).toHaveLength(0);
 		}
@@ -566,7 +557,6 @@ describe("studio domain catalog discount routes", () => {
 				path: "/discounts",
 				method: "POST",
 				op: "discounts.create",
-				// What `POST /discounts` answers: studio and the api agree.
 				status: 201,
 				call: { method: "createDiscount", args: [body] },
 			},
@@ -605,7 +595,6 @@ describe("studio domain catalog discount routes", () => {
 
 	it("answers a verb a discount path lacks with its allow list", () => {
 		const routes = domainRoutes(recordingLane().lane);
-		// Studio's update stays PUT like its siblings whatever the api uses, so PATCH is a 405.
 		const detail = matchDomainRoute(
 			routes,
 			domainUrl(`/discounts/${DISCOUNT_ID}`),
@@ -668,7 +657,6 @@ describe("studio domain catalog discount routes", () => {
 });
 
 describe("studio domain discount state on the lane's clock", () => {
-	/** Far enough ahead that only the lane's injected clock, one second later, can call it expired. */
 	const EXPIRES_AT = 4_000_000_000;
 	const LATER = new Date((EXPIRES_AT + 1) * 1000);
 
@@ -755,7 +743,6 @@ describe("studio domain discount state on the lane's clock", () => {
 			},
 			benefits: { create: unexpected, update: unexpected, delete: unexpected },
 		};
-		// SAFETY: the discount reads call these finders and nothing else.
 		const ctx = {
 			internalAdapter: {
 				listDiscounts: async () => ({ data: [sdkDiscount], has_more: false }),

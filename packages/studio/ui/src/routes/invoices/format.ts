@@ -17,7 +17,6 @@ export const dueOrPaid = (
 	return { prefix: "Due", at: invoice.dueDate };
 };
 
-/** A paid or void invoice has nothing left to collect. */
 export const showsAmountDue = (status: InvoiceStatus): boolean =>
 	status !== "PAID" && status !== "VOID";
 

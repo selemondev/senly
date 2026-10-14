@@ -40,12 +40,10 @@
 	white-space: nowrap;
 }
 
-/* The strip fills its Card edge to edge: it cancels the Card's block insets, and the Card clips its corners. */
 .jobs-stats-card {
 	overflow: clip;
 }
 
-/* Cells sit on the strip's hairline fill, so the 1px gaps draw the dividers. */
 .jobs-stats {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -54,7 +52,6 @@
 	background: var(--senly-color-border);
 }
 
-/* Five cells in two columns leave one over; it takes the full row so no gap shows the fill. */
 .jobs-stat:last-child {
 	grid-column: 1 / -1;
 }
@@ -171,7 +168,6 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/* The rows carry their own block padding, so the list cancels the Card's bottom inset and the last row meets the edge. */
 .jobs-attention__rows {
 	margin: 0 0 -1.25rem;
 	padding: 0;
@@ -190,7 +186,6 @@
 	border-top: 1px solid var(--senly-color-border);
 }
 
-/* Alone in its Card, the healthy row cancels both block insets and drops the divider. */
 .jobs-attention__row--only {
 	margin-block: -1.25rem;
 	border-top: 0;
@@ -240,7 +235,6 @@
 	list-style: none;
 }
 
-/* Below 30rem rows wrap: the icon sits on the sentence's first line and the action drops under it, aligned with the text. */
 @container jobs-overview (width < 30rem) {
 	.jobs-attention__row:not(.jobs-attention__row--only) .jobs-attention__icon {
 		align-self: start;
@@ -301,7 +295,6 @@
 	white-space: nowrap;
 }
 
-/* The BullMQ name is the widest cell; a narrow table keeps the queue label and the full name in the cell title. */
 @container (width < 40rem) {
 	.jobs-queue__id {
 		display: none;
@@ -312,10 +305,6 @@
 	display: none;
 }
 
-/*
- * Under 26rem the five remaining columns outgrow the table, so the status badge moves under the queue
- * label and its column drops. Status is the second column in COLUMNS; its header has no class of its own.
- */
 @container (width < 26rem) {
 	.jobs-queue {
 		gap: 4px;

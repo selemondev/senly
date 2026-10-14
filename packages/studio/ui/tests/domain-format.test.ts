@@ -23,7 +23,6 @@ describe("shortId", () => {
 	});
 
 	it("leaves an id too short to shorten unchanged", () => {
-		// Nothing to collapse: the tail would swallow the head.
 		expect(shortId("pi_abc")).toBe("pi_abc");
 		expect(shortId("short")).toBe("short");
 		expect(shortId("")).toBe("");
@@ -37,7 +36,6 @@ describe("statusTone", () => {
 	});
 });
 
-/** Local wall-clock instant, so the cases hold in every machine timezone. */
 const local = (
 	y: number,
 	m: number,
@@ -46,7 +44,6 @@ const local = (
 	min = 0,
 	s = 0,
 ): string => new Date(y, m, d, h, min, s).toISOString();
-/** ICU puts a narrow no-break space before AM/PM; compare as plain text. */
 const plain = (text: string): string => text.replace(/\u202f/g, " ");
 const NOW = new Date(2026, 9, 1, 12, 0, 0);
 
@@ -83,7 +80,6 @@ describe("listTimeTitle", () => {
 
 describe("formatRelativeTime", () => {
 	it("uses the largest whole unit, in both directions", () => {
-		// July: no IANA zone changes its clock in these days, so 3 days stays 72 hours.
 		const now = new Date(2026, 6, 1, 12, 0, 0);
 		expect(formatRelativeTime(local(2026, 6, 4, 12), now)).toBe("in 3 days");
 		expect(formatRelativeTime(local(2026, 6, 1, 10), now)).toBe("2 hours ago");

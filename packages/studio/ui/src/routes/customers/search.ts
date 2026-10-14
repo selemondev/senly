@@ -4,7 +4,6 @@ import { CUSTOMERS_LIMIT_DEFAULT } from "../../../../src/lanes/domain/contract";
 import type { CustomerListQueryInput } from "../../../../src/lanes/domain/contract";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 
-/** Every field heals with `.catch`, so a hand-edited URL falls back to the newest page. */
 export const customersSearchSchema = z.object({
 	limit: pageSizeField,
 	...cursorSearchFields,
@@ -26,7 +25,6 @@ export const customerQueryFromSearch = (
 		startingAfter: search.starting_after,
 		endingBefore: search.ending_before,
 	};
-	// The lane rejects an empty term, so a cleared box sends no search.
 	if (term !== "") query.search = term;
 	return query;
 };

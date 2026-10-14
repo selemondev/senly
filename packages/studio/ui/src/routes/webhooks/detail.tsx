@@ -76,7 +76,6 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 			/>
 		);
 	}
-	// Wait for the first deliveries page, or the table would briefly claim there are none.
 	if (
 		detail.data === undefined ||
 		(deliveries.data === undefined && deliveries.error === null)
@@ -88,7 +87,6 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 	const setDeliveriesSearch = (
 		patch: Partial<EndpointDeliveriesSearch>,
 	): void => {
-		// state: true keeps the list-origin marker the back link needs.
 		void navigate({
 			search: (prev) => ({ ...prev, ...patch }),
 			replace: true,
@@ -100,11 +98,9 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 	const hasMore = deliveries.data?.hasMore ?? false;
 	const first = rows[0];
 	const last = rows[rows.length - 1];
-	// `hasMore` describes the page paged into, so the button it enables flips with direction.
 	const goingNewer = search.deliveriesDirection === "newer";
 	const canOlder = goingNewer ? rows.length > 0 : hasMore;
 	const canNewer = goingNewer ? hasMore : search.deliveriesCursor !== undefined;
-	// The cursor carries no page number, so past page one the label counts rows on screen.
 	const range = showingLabel(
 		cursorPager(
 			{
@@ -148,7 +144,6 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 						label="Enabled events"
 						span="full"
 						value={
-							// Dispatch uses jsonb containment, so an empty list subscribes to nothing.
 							endpoint.enabledEvents.length === 0 ? (
 								"None, so this endpoint receives no deliveries."
 							) : (

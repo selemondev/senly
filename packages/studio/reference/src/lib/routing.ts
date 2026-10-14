@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
 
-// Routes live in the hash so one link carries pairing and the operation, and cold-loads on any static host.
-
 const OPERATION_PARAM = "op";
 const VERSION_PARAM = "version";
 
@@ -40,7 +38,6 @@ export const useRoute = () => {
 			setRoute(readRoute(window.location.hash));
 		};
 		window.addEventListener("hashchange", onHashChange);
-		// Pairing capture rewrites the hash with `replaceState`, which fires no `hashchange`, so read once on mount.
 		onHashChange();
 		return () => {
 			window.removeEventListener("hashchange", onHashChange);

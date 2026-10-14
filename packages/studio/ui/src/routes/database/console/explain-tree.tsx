@@ -18,9 +18,7 @@ import {
 
 import "./explain-tree.css";
 
-/** Indent per level: deep enough to read, tight enough for 12 levels. */
 const INDENT = 14;
-/** The 24px chevron (or leaf spacer) plus the label's 4px gap, so detail lines start under the node name. */
 const NAME_OFFSET = 28;
 
 export const ExplainTree = ({
@@ -34,7 +32,6 @@ export const ExplainTree = ({
 	);
 	const [focused, setFocused] = useState<string | null>(null);
 
-	// A new plan has new paths, so the old folds no longer apply.
 	useEffect(() => {
 		setCollapsed(defaultCollapsedPaths(nodes));
 		setFocused(null);
@@ -56,7 +53,6 @@ export const ExplainTree = ({
 		setCollapsed((current) => ({ ...current, [path]: true }));
 	}, []);
 
-	// Clamped at render because a fold can remove the focused row.
 	const active =
 		focused !== null && view.rows.some((row) => row.path === focused)
 			? focused

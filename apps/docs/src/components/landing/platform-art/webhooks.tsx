@@ -40,7 +40,6 @@ function FailIcon({ className }: { className?: string }) {
 export function WebhookArt() {
 	return (
 		<div className="flex w-full flex-1 items-center justify-center px-7 py-8 lg:px-8">
-			{/* The mask sits on a still wrapper so arriving rows slide under a fixed fade. */}
 			<div className={cn("w-full max-w-sm", fadeEnds)}>
 				<div
 					data-pf-anim=""

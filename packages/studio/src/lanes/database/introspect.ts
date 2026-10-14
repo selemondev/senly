@@ -1,4 +1,3 @@
-// Covers every non-system schema, since the explorer shows the whole database, not just Senly's tables.
 import type {
 	ColumnMeta,
 	ForeignKeyMeta,
@@ -7,7 +6,6 @@ import type {
 } from "./contract";
 import type { SqlExecutor } from "./executor";
 
-// Temp schemas are per-session, and the column is qualified because some queries join pg_namespace twice.
 const nonSystemSchema = (column: string): string =>
 	`${column} not in ('pg_catalog', 'information_schema')
 	    and ${column} not like 'pg_toast%'
@@ -57,7 +55,6 @@ type EstimateRow = {
 	row_estimate: number | string;
 };
 
-// `a` (no action) is Postgres's default, so the UI shows it as nothing configured.
 const REFERENTIAL_ACTIONS: Record<string, string | null> = {
 	a: null,
 	r: "RESTRICT",
@@ -85,7 +82,6 @@ const COLUMNS_SQL = `select c.table_schema, c.table_name, c.column_name, c.data_
 	  where ${nonSystemSchema("c.table_schema")}
 	  order by c.table_schema, c.table_name, c.ordinal_position`;
 
-// Read pg_index, not table_constraints: `create unique index` never shows up there, and a primary key is a unique index.
 const INDEXES_SQL = `select n.nspname as schema_name,
 	        t.relname as table_name,
 	        i.relname as index_name,
@@ -136,7 +132,6 @@ const ESTIMATES_SQL = `select n.nspname as schema_name,
 
 const keyOf = (schema: string, table: string): string => `${schema}.${table}`;
 
-/** information_schema reports enums as `USER-DEFINED` and arrays as `ARRAY`, so report the underlying type name instead. */
 const readableType = (row: ColumnRow): string => {
 	if (row.data_type === "ARRAY") {
 		return `${row.udt_name.replace(/^_/, "")}[]`;
@@ -157,7 +152,6 @@ export const introspectPostgres = async (
 	executor: SqlExecutor,
 	senlyTables: ReadonlySet<string>,
 ): Promise<TableMeta[]> => {
-	// Sequential because the driver may be one embedded connection, where overlapping transactions would nest.
 	const tables = await executor.query<TableRow>(TEXT_TABLES_SQL, []);
 	const columns = await executor.query<ColumnRow>(COLUMNS_SQL, []);
 	const indexes = await executor.query<IndexRow>(INDEXES_SQL, []);
@@ -178,7 +172,6 @@ export const introspectPostgres = async (
 
 	for (const row of indexes.rows) {
 		const draft = drafts[keyOf(row.schema_name, row.table_name)];
-		// Expression indexes have no column list for the UI to point at.
 		if (draft === undefined || row.column_names === null) continue;
 		if (row.is_primary) {
 			draft.primaryKey = row.column_names;
@@ -206,7 +199,6 @@ export const introspectPostgres = async (
 			isUnique: draft.uniqueColumns.has(row.column_name),
 			hasDefault: row.column_default !== null || identity,
 			defaultExpression: row.column_default,
-			// Identity columns are server-generated too; the UI never edits them or requires them on insert.
 			isGenerated: row.is_generated === "ALWAYS" || identity,
 			enumValues: row.enum_values,
 			maxLength: row.character_maximum_length,
@@ -234,7 +226,6 @@ export const introspectPostgres = async (
 		const draft = drafts[keyOf(row.schema_name, row.table_name)];
 		if (draft === undefined) continue;
 		const estimate = Number(row.row_estimate);
-		// reltuples is -1 until the table is analyzed, which means unknown, not empty.
 		draft.approximateRowCount =
 			Number.isFinite(estimate) && estimate >= 0 ? Math.round(estimate) : null;
 	}

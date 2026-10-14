@@ -13,7 +13,6 @@ export const PAYMENT_INTENT_STATUS_LABELS: Record<PaymentIntentStatus, string> =
 		CANCELED: "Canceled",
 	};
 
-/** For plain-string statuses; an unknown status shows as sent rather than vanishing. */
 export const paymentIntentStatusLabel = (status: string): string => {
 	const known = paymentIntentStatusSchema.safeParse(status);
 	return known.success ? PAYMENT_INTENT_STATUS_LABELS[known.data] : status;
@@ -21,8 +20,6 @@ export const paymentIntentStatusLabel = (status: string): string => {
 
 const visibleText = z.string().regex(/\S/).nullable().catch(null);
 
-// Callbacks use snake_case keys; an intent recovered by the STK status query has only Daraja's PascalCase ones.
-// Each field falls back to null on its own, so one odd value never hides the rest.
 const mpesaMetadataSchema = z
 	.object({
 		provider_receipt_number: visibleText,

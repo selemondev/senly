@@ -124,7 +124,6 @@ describe("readCheckoutSessions", () => {
 			archived_at: new Date(),
 			created_at: new Date(),
 		});
-		// SAFETY: readCheckoutSessions reads only these members.
 		const ctx: DomainContext = {
 			adapter: {
 				findMany: async (query: {
@@ -176,7 +175,6 @@ describe("readCheckoutSessionDetail", () => {
 			created_at: CREATED,
 		});
 		const cursors: unknown[] = [];
-		// SAFETY: the detail reads only these members when the session has no payment intent.
 		const ctx: DomainContext = {
 			adapter: {
 				findMany: async (query: { model: string }) =>
@@ -233,7 +231,6 @@ describe("readCheckoutSessionDetail", () => {
 	});
 });
 
-/** An `ApiError` as a callable rejects with it, one link deep. */
 const refusal = (
 	statusCode: number,
 	errorCode: string,

@@ -1,12 +1,8 @@
-/**
- * Every exit is a `StudioDatabaseError`, so no foreign error escapes to the caller.
- */
 import * as z from "zod";
 
 import type { ExplainNode } from "./contract";
 import { StudioDatabaseError } from "./errors";
 
-/** Declares only the keys the tree shows; zod drops the rest, so a Postgres upgrade that adds keys cannot break the console. */
 type ExplainPlan = {
 	"Node Type": string;
 	"Relation Name"?: string;
@@ -31,7 +27,6 @@ type ExplainPlan = {
 	"Sort Key"?: string[];
 	"Group Key"?: string[];
 	"Sort Method"?: string;
-	/** Kilobytes, with `Sort Space Type` naming `Memory` or `Disk`. */
 	"Sort Space Used"?: number;
 	"Sort Space Type"?: string;
 	"Workers Planned"?: number;
@@ -84,7 +79,6 @@ const explainPlanSchema: z.ZodType<ExplainPlan> = z.lazy(() =>
 	}),
 );
 
-/** The plan stays `unknown` here so its depth is measured before any recursive decoder touches it. */
 const explainPayloadSchema = z
 	.array(
 		z.object({
@@ -99,7 +93,6 @@ const planChildrenSchema = z.object({
 	Plans: z.array(z.unknown()).optional(),
 });
 
-// Deeper than any real plan, and well below where the recursive decoder or the tree view runs out of stack.
 const EXPLAIN_MAX_DEPTH = 256;
 
 const NOT_A_PLAN =
@@ -109,14 +102,12 @@ const TOO_DEEP = `this EXPLAIN plan nests deeper than the console reads (${EXPLA
 const UNREADABLE =
 	"this EXPLAIN plan could not be read; run the statement without `format json` to see the plan as text.";
 
-/** The payload is not a plan at all; `run.ts` downgrades only this error to the driver's own rows. */
 export class ExplainNotAPlanError extends StudioDatabaseError {
 	constructor() {
 		super("query_failed", NOT_A_PLAN);
 	}
 }
 
-/** Iterative on purpose: this guards against deep recursion, so it must not recurse itself. */
 const withinDepthLimit = (outline: { Plans?: unknown[] }): boolean => {
 	let level: unknown[] = outline.Plans ?? [];
 	for (let depth = 1; level.length > 0; depth += 1) {
@@ -132,7 +123,6 @@ const withinDepthLimit = (outline: { Plans?: unknown[] }): boolean => {
 	return true;
 };
 
-/** Prefixes a named branch as psql does (`CTE big — Aggregate`), so a detail like `(InitPlan 1).col1` points at a node the reader can find. */
 const explainLabel = (plan: ExplainPlan): string => {
 	const parts = [plan["Node Type"]];
 	if (plan["Index Name"] !== undefined)
@@ -140,7 +130,6 @@ const explainLabel = (plan: ExplainPlan): string => {
 	if (plan["Relation Name"] !== undefined)
 		parts.push(`on ${plan["Relation Name"]}`);
 	if (plan["CTE Name"] !== undefined) parts.push(`on ${plan["CTE Name"]}`);
-	// The alias only earns a word when it is not the name already shown.
 	if (
 		plan.Alias !== undefined &&
 		plan.Alias !== plan["Relation Name"] &&
@@ -162,7 +151,6 @@ const sortMethodLine = (plan: ExplainPlan): string | undefined => {
 	return `${method} (${space}: ${used}kB)`;
 };
 
-/** Local and temp blocks show only when nonzero, because a spill is news and extra zeroes are not. */
 const buffersLine = (plan: ExplainPlan): string | undefined => {
 	const sharedHit = plan["Shared Hit Blocks"];
 	const sharedRead = plan["Shared Read Blocks"];
@@ -200,7 +188,6 @@ const explainDetail = (plan: ExplainPlan): string[] => {
 	push("Group Key", plan["Group Key"]?.join(", "));
 	push("Sort Method", sortMethodLine(plan));
 
-	// Launched beats planned: four workers planned and none launched is a mystery without this line.
 	const launched = plan["Workers Launched"];
 	if (launched !== undefined) {
 		lines.push(
@@ -208,7 +195,6 @@ const explainDetail = (plan: ExplainPlan): string[] => {
 		);
 	}
 
-	// `actualMs` already multiplies by loops, so this line lets a reader undo it.
 	const loops = plan["Actual Loops"];
 	if (loops !== undefined && loops > 1) lines.push(`Loops: ${loops}`);
 
@@ -224,7 +210,6 @@ const toExplainNode = (plan: ExplainPlan): ExplainNode => {
 		costTotal: plan["Total Cost"] ?? null,
 		rowsPlanned: plan["Plan Rows"] ?? null,
 		rowsActual: plan["Actual Rows"] ?? null,
-		// Postgres reports per-loop time, and a node in a nested loop ran once per loop.
 		actualMs:
 			perLoop === undefined ? null : perLoop * (plan["Actual Loops"] ?? 1),
 		parentRelationship: plan["Parent Relationship"] ?? null,
@@ -239,7 +224,6 @@ const explainEntryNode = (entry: {
 	"Planning Time"?: number;
 	"Execution Time"?: number;
 }): ExplainNode => {
-	// Measure depth first: zod recurses per level, and a deep chain overflows the stack inside `safeParse`, which throws.
 	const outline = planChildrenSchema.safeParse(entry.Plan);
 	if (!outline.success) throw new ExplainNotAPlanError();
 	if (!withinDepthLimit(outline.data))
@@ -249,7 +233,6 @@ const explainEntryNode = (entry: {
 	if (!plan.success) throw new ExplainNotAPlanError();
 
 	const node = toExplainNode(plan.data);
-	// Whole-statement timings have no node of their own, and the root is where a reader looks for them.
 	if (entry["Planning Time"] !== undefined) {
 		node.detail.push(`Planning Time: ${entry["Planning Time"]} ms`);
 	}
@@ -259,7 +242,6 @@ const explainEntryNode = (entry: {
 	return node;
 };
 
-/** Decodes driver EXPLAIN JSON; a non-plan payload throws {@link ExplainNotAPlanError} so the caller can fall back to plain rows. */
 export const parseExplainJson = (payload: unknown): ExplainNode[] => {
 	try {
 		const payloads = explainPayloadSchema.safeParse(payload);
@@ -267,7 +249,6 @@ export const parseExplainJson = (payload: unknown): ExplainNode[] => {
 		return payloads.data.map(explainEntryNode);
 	} catch (cause) {
 		if (cause instanceof StudioDatabaseError) throw cause;
-		// A decoder stack overflow must not reach the wire, and only a payload proven not to be a plan may fall back to rows.
 		throw new StudioDatabaseError("query_failed", UNREADABLE);
 	}
 };

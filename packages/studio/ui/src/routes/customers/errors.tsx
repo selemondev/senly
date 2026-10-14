@@ -26,7 +26,6 @@ import { initialCustomersSearch } from "./search";
 
 const LINK_CLASS = buttonVariants({ variant: "outline", size: "sm" });
 
-// A missing record will not appear on retry, so not-found offers its list; a literal `to` per branch keeps TanStack's search types.
 const backToList = (code: DomainErrorCode | null): ReactNode => {
 	switch (code) {
 		case "unknown_customer":
