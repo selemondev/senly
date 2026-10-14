@@ -1,8 +1,3 @@
-/* Visually hidden headings resolve their absolute box here instead of against the initial containing block, which would scroll the page. */
-.jobs-layout {
-	position: relative;
-}
-
 /* The page opens on its tab bar; Enqueue sits at the row's far end. */
 .jobs-layout__bar {
 	display: flex;
