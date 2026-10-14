@@ -1,6 +1,8 @@
 import * as z from "zod";
 
 import {
+	benefitGrantIdSchema,
+	benefitIdSchema,
 	checkoutSessionIdSchema,
 	customerIdSchema,
 	discountIdSchema,
@@ -80,6 +82,12 @@ const OBJECT_ROUTES = {
 		schema: webhookEndpointIdSchema,
 	},
 	meter: { prefix: "mtr_", to: "/meters/$id", schema: meterIdSchema },
+	benefit: { prefix: "ben_", to: "/benefits/$id", schema: benefitIdSchema },
+	benefit_grant: {
+		prefix: "bgr_",
+		to: "/benefit-grants/$id",
+		schema: benefitGrantIdSchema,
+	},
 } as const;
 
 export type ObjectRouteTo =

@@ -216,6 +216,24 @@ export const DiscountsListPage = (): ReactElement => {
 					)}
 				</div>
 
+				<div className="domain-list__primary">
+					<Button
+						className="domain-list__new"
+						disabled={handshake.readOnly}
+						focusableWhenDisabled
+						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
+						aria-label={
+							handshake.readOnly
+								? disabledActionLabel("Create discount", READ_ONLY_REASON)
+								: "Create discount"
+						}
+						onClick={() => setCreating(true)}
+					>
+						<Plus size={14} aria-hidden="true" data-icon="inline-start" />
+						Create discount
+					</Button>
+				</div>
+
 				<div className="domain-list__tools">
 					<InputGroup className="domain-search">
 						<InputGroupInput
@@ -289,24 +307,6 @@ export const DiscountsListPage = (): ReactElement => {
 							<RefreshCw size={14} aria-hidden="true" />
 						</Button>
 					</div>
-				</div>
-
-				<div className="domain-list__primary">
-					<Button
-						className="domain-list__new"
-						disabled={handshake.readOnly}
-						focusableWhenDisabled
-						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
-						aria-label={
-							handshake.readOnly
-								? disabledActionLabel("Create discount", READ_ONLY_REASON)
-								: "Create discount"
-						}
-						onClick={() => setCreating(true)}
-					>
-						<Plus size={14} aria-hidden="true" data-icon="inline-start" />
-						Create discount
-					</Button>
 				</div>
 			</div>
 

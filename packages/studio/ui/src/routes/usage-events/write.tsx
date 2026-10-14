@@ -1,4 +1,5 @@
 import { Button } from "@senly/ui/button";
+import { DateTimePicker } from "@senly/ui/date-time-picker";
 import {
 	Field,
 	FieldControl,
@@ -207,6 +208,9 @@ export const UsageEventRecordSheet = ({
 	const [discarding, setDiscarding] = useState(false);
 	const body = useRef<HTMLDivElement>(null);
 	const propertiesTitle = useId();
+	const timestampId = useId();
+	const timestampHintId = useId();
+	const timestampErrorId = useId();
 
 	// A double submit reuses the key and replays one create; any edit mints a new key so the SDK
 	// never checks a changed body against the old request hash.
@@ -340,19 +344,30 @@ export const UsageEventRecordSheet = ({
 					</div>
 					<div className="customer-sheet__section">
 						<Field name="timestamp" invalid={errors.timestamp !== undefined}>
-							<FieldLabel>Timestamp</FieldLabel>
-							<FieldControl
-								type="datetime-local"
+							<FieldLabel htmlFor={timestampId}>Timestamp</FieldLabel>
+							<DateTimePicker
+								id={timestampId}
+								name="timestamp"
 								value={values.timestamp}
 								disabled={pending}
-								autoComplete="off"
-								onChange={(event: ChangeEvent<HTMLInputElement>) => {
-									const timestamp = event.target.value;
-									change((current) => ({ ...current, timestamp }));
-								}}
+								clearable
+								invalid={errors.timestamp !== undefined}
+								aria-describedby={
+									errors.timestamp === undefined
+										? timestampHintId
+										: `${timestampHintId} ${timestampErrorId}`
+								}
+								onValueChange={(timestamp) =>
+									change((current) => ({ ...current, timestamp }))
+								}
 							/>
-							<FieldDescription>Leave empty to record it now.</FieldDescription>
-							<FieldError match={errors.timestamp !== undefined}>
+							<FieldDescription id={timestampHintId}>
+								Leave empty to record it now.
+							</FieldDescription>
+							<FieldError
+								id={timestampErrorId}
+								match={errors.timestamp !== undefined}
+							>
 								{errors.timestamp}
 							</FieldError>
 						</Field>

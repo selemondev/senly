@@ -14,7 +14,7 @@ describe("Calendar", () => {
 		expect(markup).toContain("rdp-");
 	});
 
-	it("splits the caption into month and year and uses one-letter weekdays", () => {
+	it("splits the caption into month and year and uses two-letter weekdays", () => {
 		const markup = renderToStaticMarkup(
 			<Calendar mode="single" defaultMonth={new Date(2026, 8, 1)} />,
 		);
@@ -23,7 +23,7 @@ describe("Calendar", () => {
 			'class="senly-calendar__caption-month">September<',
 		);
 		expect(markup).toContain('class="senly-calendar__caption-year">2026<');
-		expect(markup).toMatch(/aria-label="Sunday"[^>]*>S</);
-		expect(markup).toMatch(/aria-label="Wednesday"[^>]*>W</);
+		expect(markup).toMatch(/aria-label="Sunday"[^>]*>Su</);
+		expect(markup).toMatch(/aria-label="Wednesday"[^>]*>We</);
 	});
 });

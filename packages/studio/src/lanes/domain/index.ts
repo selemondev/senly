@@ -2,8 +2,12 @@
 import type * as z from "zod";
 
 import {
+	benefitGrantListQuerySchema,
+	benefitListQuerySchema,
 	checkoutSessionListQuerySchema,
 	customerListQuerySchema,
+	decodeBenefitGrantListQuery,
+	decodeBenefitListQuery,
 	decodeCheckoutSessionListQuery,
 	decodeCustomerListQuery,
 	decodeDeliveryListQuery,
@@ -43,6 +47,13 @@ import {
 	subscriptionListQuerySchema,
 } from "./contract";
 import type {
+	BenefitDeleted,
+	BenefitDetail,
+	BenefitGrantDetail,
+	BenefitGrantList,
+	BenefitGrantListQueryInput,
+	BenefitList,
+	BenefitListQueryInput,
 	CheckoutSessionDetail,
 	CheckoutSessionList,
 	CheckoutSessionListQueryInput,
@@ -126,6 +137,10 @@ import {
 import {
 	PRICE_ID_PREFIX,
 	PRODUCT_ID_PREFIX,
+	readBenefitDetail,
+	readBenefitGrantDetail,
+	readBenefitGrants,
+	readBenefits,
 	readCheckoutSessionDetail,
 	readCheckoutSessions,
 	readCheckoutSessionSummary,
@@ -168,8 +183,10 @@ import {
 import type { DomainContext, UsageCustomer } from "./read";
 import {
 	archivePrice,
+	attachBenefitProduct,
 	attachPaymentMethod,
 	cancelSubscription,
+	createBenefit,
 	createCheckoutSession,
 	createDiscount,
 	advanceTestClock,
@@ -182,6 +199,7 @@ import {
 	createPrice,
 	createProduct,
 	createUsageEvent,
+	deleteBenefit,
 	deleteDiscount,
 	deletePaymentMethod,
 	deleteInvoiceLine,
@@ -192,6 +210,7 @@ import {
 	deleteCustomer,
 	deleteProduct,
 	expireCheckoutSession,
+	detachBenefitProduct,
 	detachPaymentMethod,
 	makeDefaultPaymentMethod,
 	invalidInput,
@@ -201,6 +220,7 @@ import {
 	resumeSubscription,
 	retrieveTestClock,
 	retryWebhookDelivery,
+	updateBenefit,
 	updateDiscount,
 	setProductActive,
 	updateCustomer,
@@ -212,7 +232,11 @@ import {
 	updateInvoiceLine,
 	voidInvoice,
 } from "./write";
-import type { DomainWriteCallables, PaymentMethodDetailOf } from "./write";
+import type {
+	BenefitDetailOf,
+	DomainWriteCallables,
+	PaymentMethodDetailOf,
+} from "./write";
 
 export type { CountableModel, DomainContext, DomainWhere } from "./read";
 export type {
@@ -295,6 +319,27 @@ export type DomainLane = {
 	): Promise<PaymentMethodDetail>;
 	/** A soft delete, refused until the method is detached. */
 	deletePaymentMethod(paymentMethodId: string): Promise<PaymentMethodDeleted>;
+	listBenefits(query: BenefitListQueryInput): Promise<BenefitList>;
+	/** Deleted benefits open too, so their history stays readable. */
+	getBenefit(benefitId: string): Promise<BenefitDetail>;
+	/** The type is fixed once created. */
+	createBenefit(input: unknown): Promise<BenefitDetail>;
+	/** The type and slug are refused; everything else may change. */
+	updateBenefit(benefitId: string, input: unknown): Promise<BenefitDetail>;
+	/** A soft delete, refused while a customer holds a granted grant. */
+	deleteBenefit(benefitId: string): Promise<BenefitDeleted>;
+	attachBenefitProduct(
+		benefitId: string,
+		input: unknown,
+	): Promise<BenefitDetail>;
+	detachBenefitProduct(
+		benefitId: string,
+		productId: string,
+	): Promise<BenefitDetail>;
+	listBenefitGrants(
+		query: BenefitGrantListQueryInput,
+	): Promise<BenefitGrantList>;
+	getBenefitGrant(grantId: string): Promise<BenefitGrantDetail>;
 	listEvents(query: EventListQueryInput): Promise<EventList>;
 	getEvent(eventId: string): Promise<EventDetail>;
 	listWebhookEndpoints(
@@ -489,6 +534,9 @@ export const createDomainLane = (input: {
 	const paymentMethodDetailOf: PaymentMethodDetailOf = (paymentMethodId) =>
 		run((ctx) => readPaymentMethodDetail(ctx, paymentMethodId));
 
+	const benefitDetailOf: BenefitDetailOf = (benefitId) =>
+		run((ctx) => readBenefitDetail(ctx, benefitId));
+
 	// A clock that is gone or turned off leaves the customer page without its badge, not broken.
 	const customerClockOf = async (
 		testClockId: string,
@@ -607,6 +655,39 @@ export const createDomainLane = (input: {
 			),
 		deletePaymentMethod: async (paymentMethodId) =>
 			deletePaymentMethod(callables(), paymentMethodId),
+		listBenefits: (query) => {
+			const parsed = benefitListQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				return Promise.reject(
+					invalidQuery(parsed.error, "the benefit query could not be parsed."),
+				);
+			}
+			return run((ctx) => readBenefits(ctx, parsed.data));
+		},
+		getBenefit: benefitDetailOf,
+		createBenefit: async (payload) =>
+			createBenefit(callables(), payload, benefitDetailOf),
+		updateBenefit: async (benefitId, payload) =>
+			updateBenefit(callables(), benefitId, payload, benefitDetailOf),
+		deleteBenefit: async (benefitId) => deleteBenefit(callables(), benefitId),
+		attachBenefitProduct: async (benefitId, payload) =>
+			attachBenefitProduct(callables(), benefitId, payload, benefitDetailOf),
+		detachBenefitProduct: async (benefitId, productId) =>
+			detachBenefitProduct(callables(), benefitId, productId, benefitDetailOf),
+		listBenefitGrants: (query) => {
+			const parsed = benefitGrantListQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				return Promise.reject(
+					invalidQuery(
+						parsed.error,
+						"the benefit grant query could not be parsed.",
+					),
+				);
+			}
+			return run((ctx) => readBenefitGrants(ctx, parsed.data));
+		},
+		getBenefitGrant: (grantId) =>
+			run((ctx) => readBenefitGrantDetail(ctx, grantId)),
 		listEvents: (query) => {
 			const parsed = eventListQuerySchema.safeParse(query);
 			if (!parsed.success) {
@@ -904,6 +985,13 @@ const PAYMENT_METHOD_DETAIL_PATH = `${PAYMENT_METHODS_PATH}/${ID_SEGMENT}`;
 const PAYMENT_METHOD_ATTACH_PATH = `${PAYMENT_METHOD_DETAIL_PATH}/attach`;
 const PAYMENT_METHOD_DETACH_PATH = `${PAYMENT_METHOD_DETAIL_PATH}/detach`;
 const PAYMENT_METHOD_DEFAULT_PATH = `${PAYMENT_METHOD_DETAIL_PATH}/default`;
+const BENEFITS_PATH = `${DOMAIN_LANE_BASE}/benefits`;
+const BENEFIT_DETAIL_PATH = `${BENEFITS_PATH}/${ID_SEGMENT}`;
+const BENEFIT_PRODUCTS_PATH = `${BENEFIT_DETAIL_PATH}/products`;
+// Two `:id` placeholders: `pathMatches` treats each one as its own segment.
+const BENEFIT_PRODUCT_DETAIL_PATH = `${BENEFIT_PRODUCTS_PATH}/${ID_SEGMENT}`;
+const BENEFIT_GRANTS_PATH = `${DOMAIN_LANE_BASE}/benefit-grants`;
+const BENEFIT_GRANT_DETAIL_PATH = `${BENEFIT_GRANTS_PATH}/${ID_SEGMENT}`;
 const EVENTS_PATH = `${DOMAIN_LANE_BASE}/events`;
 const EVENT_DETAIL_PATH = `${EVENTS_PATH}/${ID_SEGMENT}`;
 const WEBHOOKS_PATH = `${DOMAIN_LANE_BASE}/webhooks`;
@@ -993,22 +1081,20 @@ const byId = (
 	return answer(() => read(id), status);
 };
 
-const byLine = (
+const byNested = (
+	base: string,
+	segment: string,
 	url: URL,
-	read: (invoiceId: string, lineId: string) => Promise<unknown>,
+	required: string,
+	read: (parentId: string, childId: string) => Promise<unknown>,
 ): Promise<DomainRouteResult> => {
-	const ids = lineIdsFrom(url.pathname);
+	const ids = nestedIdsFrom(base, segment, url.pathname);
 	if (ids === null) {
 		return Promise.resolve(
-			failure(
-				new StudioDomainError(
-					"invalid_query",
-					"an invoice id and a line id are required in the path.",
-				),
-			),
+			failure(new StudioDomainError("invalid_query", required)),
 		);
 	}
-	return answer(() => read(ids.invoiceId, ids.lineId));
+	return answer(() => read(ids.parentId, ids.childId));
 };
 
 /** Each route parses its own query and translates its own errors; the connector only matches and serializes. */
@@ -1205,6 +1291,94 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		handle: (url) =>
 			byId(PAYMENT_METHODS_PATH, url, "payment method", (id) =>
 				lane.deletePaymentMethod(id),
+			),
+	},
+	{
+		method: "GET",
+		op: "benefits.list",
+		path: BENEFITS_PATH,
+		handle: (url) =>
+			listing(
+				decodeBenefitListQuery,
+				url,
+				"the benefit query could not be parsed.",
+				(query) => lane.listBenefits(query),
+			),
+	},
+	{
+		method: "GET",
+		op: "benefits.get",
+		path: BENEFIT_DETAIL_PATH,
+		handle: (url) =>
+			byId(BENEFITS_PATH, url, "benefit", (id) => lane.getBenefit(id)),
+	},
+	{
+		method: "POST",
+		op: "benefits.create",
+		path: BENEFITS_PATH,
+		// 201, because that is what `POST /benefits` answers.
+		handle: (_url, body) => answer(() => lane.createBenefit(body), 201),
+	},
+	{
+		method: "PUT",
+		op: "benefits.update",
+		path: BENEFIT_DETAIL_PATH,
+		handle: (url, body) =>
+			byId(BENEFITS_PATH, url, "benefit", (id) => lane.updateBenefit(id, body)),
+	},
+	{
+		method: "DELETE",
+		op: "benefits.delete",
+		path: BENEFIT_DETAIL_PATH,
+		handle: (url) =>
+			byId(BENEFITS_PATH, url, "benefit", (id) => lane.deleteBenefit(id)),
+	},
+	{
+		method: "POST",
+		op: "benefits.attach_product",
+		path: BENEFIT_PRODUCTS_PATH,
+		handle: (url, body) =>
+			byId(
+				BENEFITS_PATH,
+				url,
+				"benefit",
+				(id) => lane.attachBenefitProduct(id, body),
+				"products",
+			),
+	},
+	{
+		method: "DELETE",
+		op: "benefits.detach_product",
+		path: BENEFIT_PRODUCT_DETAIL_PATH,
+		handle: (url) =>
+			byNested(
+				BENEFITS_PATH,
+				"products",
+				url,
+				"a benefit id and a product id are required in the path.",
+				(benefitId, productId) =>
+					lane.detachBenefitProduct(benefitId, productId),
+			),
+	},
+	{
+		method: "GET",
+		op: "benefit_grants.list",
+		path: BENEFIT_GRANTS_PATH,
+		handle: (url) =>
+			listing(
+				decodeBenefitGrantListQuery,
+				url,
+				"the benefit grant query could not be parsed.",
+				(query) => lane.listBenefitGrants(query),
+			),
+	},
+	{
+		method: "GET",
+		op: "benefit_grants.get",
+		path: BENEFIT_GRANT_DETAIL_PATH,
+		handle: (url) =>
+			byId(BENEFIT_GRANTS_PATH, url, "benefit grant", (id) =>
+				lane.getBenefitGrant(id),
 			),
 	},
 	{
@@ -1589,8 +1763,12 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		op: "invoice_lines.update",
 		path: INVOICE_LINE_DETAIL_PATH,
 		handle: (url, body) =>
-			byLine(url, (invoiceId, lineId) =>
-				lane.updateInvoiceLine(invoiceId, lineId, body),
+			byNested(
+				INVOICES_PATH,
+				"lines",
+				url,
+				"an invoice id and a line id are required in the path.",
+				(invoiceId, lineId) => lane.updateInvoiceLine(invoiceId, lineId, body),
 			),
 	},
 	{
@@ -1598,8 +1776,12 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		op: "invoice_lines.delete",
 		path: INVOICE_LINE_DETAIL_PATH,
 		handle: (url) =>
-			byLine(url, (invoiceId, lineId) =>
-				lane.deleteInvoiceLine(invoiceId, lineId),
+			byNested(
+				INVOICES_PATH,
+				"lines",
+				url,
+				"an invoice id and a line id are required in the path.",
+				(invoiceId, lineId) => lane.deleteInvoiceLine(invoiceId, lineId),
 			),
 	},
 	{
@@ -1782,27 +1964,30 @@ const idFrom = (
 	return decodeURIComponent(rest);
 };
 
-const lineIdsFrom = (
+/** `base/:parent/segment/:child`, the shape of a nested item route. */
+const nestedIdsFrom = (
+	base: string,
+	segment: string,
 	pathname: string,
-): { invoiceId: string; lineId: string } | null => {
-	const prefix = `${INVOICES_PATH}/`;
+): { parentId: string; childId: string } | null => {
+	const prefix = `${base}/`;
 	if (!pathname.startsWith(prefix)) return null;
-	const [invoiceId, lines, lineId, ...rest] = pathname
+	const [parentId, middle, childId, ...rest] = pathname
 		.slice(prefix.length)
 		.split("/");
 	if (
-		invoiceId === undefined ||
-		invoiceId === "" ||
-		lines !== "lines" ||
-		lineId === undefined ||
-		lineId === "" ||
+		parentId === undefined ||
+		parentId === "" ||
+		middle !== segment ||
+		childId === undefined ||
+		childId === "" ||
 		rest.length > 0
 	) {
 		return null;
 	}
 	return {
-		invoiceId: decodeURIComponent(invoiceId),
-		lineId: decodeURIComponent(lineId),
+		parentId: decodeURIComponent(parentId),
+		childId: decodeURIComponent(childId),
 	};
 };
 

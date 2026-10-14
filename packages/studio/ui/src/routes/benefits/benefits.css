@@ -1,0 +1,5 @@
+@media (max-width: 40rem) {
+	.domain-list__tools:has(.domain-filter) .domain-search.benefit-search {
+		--domain-field-basis: 10rem;
+	}
+}

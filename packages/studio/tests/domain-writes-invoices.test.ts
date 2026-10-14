@@ -143,7 +143,12 @@ const invoiceApi = (
 	const api: DomainWriteCallables = {
 		customers: { create: refuse, update: refuse, delete: refuse },
 		webhookDeliveries: { replay: refuse },
-		products: { create: refuse, update: refuse, delete: refuse },
+		products: {
+			create: refuse,
+			update: refuse,
+			delete: refuse,
+			benefits: { attach: refuse, detach: refuse },
+		},
 		prices: {
 			create: refuse,
 			update: refuse,
@@ -180,6 +185,7 @@ const invoiceApi = (
 			detach: refuse,
 			delete: refuse,
 		},
+		benefits: { create: refuse, update: refuse, delete: refuse },
 	};
 	return { api, calls, ops: () => calls.map((call) => call.op) };
 };

@@ -1,0 +1,20 @@
+/* Provider errors can carry long unbroken tokens, so they wrap anywhere. */
+.benefit-grant__error {
+	overflow-wrap: anywhere;
+	text-wrap: pretty;
+}
+
+/*
+ * With the sidebar open the list is narrower than 40rem while the viewport is wider, so the narrow
+ * toolbar rules in domain.css never apply. An 11.5rem basis keeps the benefit picker beside the two
+ * selects and Refresh beside the customer picker from 472px up to 40rem; 10rem would strand Refresh
+ * on a row of its own between about 600px and 40rem.
+ */
+@media (width > 40rem) {
+	@container domain-list (width < 40rem) {
+		.benefit-grants__tools .domain-list__group:has(> .invoice-customer-filter) {
+			flex: 1 1 11.5rem;
+			max-width: 240px;
+		}
+	}
+}

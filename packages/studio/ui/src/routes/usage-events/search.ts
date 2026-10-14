@@ -17,31 +17,20 @@ import {
 
 const daySearch = z.string().refine(isCalendarDay).optional().catch(undefined);
 
-/** `null` while partly filled: a partial date box reports `""` like a cleared one, so `validity.badInput` tells them apart. */
-export type DateBoxText = string | null;
-
-/** Date boxes report a year being typed as `0002`, `0020`, `0202`, so only a four-digit year counts as finished. */
-const dateBoxDay = (text: DateBoxText): string | undefined | null => {
-	if (text === null) return null;
-	if (text === "") return undefined;
-	return isCalendarDay(text) && !text.startsWith("0") ? text : null;
-};
-
 export type DateBounds = { from?: string; to?: string };
 
-export type DateDraft = { from: DateBoxText; to: DateBoxText };
+/** `""` is an empty picker. */
+export type DateDraft = { from: string; to: string };
 
 export type DateDraftVerdict = { send: DateBounds | null; toError?: string };
 
-/** An unfinished box keeps the URL's bound; a To before From is held, not sent, since the URL would drop it. */
+/** A To before From is held, not sent, since the URL would drop it. */
 export const dateDraftVerdict = (
 	draft: DateDraft,
 	url: DateBounds,
 ): DateDraftVerdict => {
-	const fromDay = dateBoxDay(draft.from);
-	const toDay = dateBoxDay(draft.to);
-	const from = fromDay === null ? url.from : fromDay;
-	const to = toDay === null ? url.to : toDay;
+	const from = draft.from === "" ? undefined : draft.from;
+	const to = draft.to === "" ? undefined : draft.to;
 	if (from !== undefined && to !== undefined && to < from) {
 		return { send: null, toError: PERIOD_ORDER };
 	}

@@ -57,6 +57,19 @@ describe("pageTitle", () => {
 		expect(pageTitle("/usage-events")).toBe("Usage events · Senly Studio");
 	});
 
+	it("names the Benefits tabs, and a grant under Grants", () => {
+		expect(pageTitle("/benefits")).toBe("Benefits · Senly Studio");
+		expect(
+			pageTitle("/benefits/ben_40100000-0000-4000-8000-000000000001"),
+		).toBe("ben_4010…0001 · Benefits · Senly Studio");
+		expect(pageTitle("/benefit-grants")).toBe(
+			"Grants · Benefits · Senly Studio",
+		);
+		expect(
+			pageTitle("/benefit-grants/bgr_40110000-0000-4000-8000-000000000001"),
+		).toBe("bgr_4011…0001 · Grants · Benefits · Senly Studio");
+	});
+
 	it("names the Jobs tabs, and a job by its id ahead of Runs", () => {
 		expect(pageTitle("/jobs")).toBe("Jobs · Senly Studio");
 		expect(pageTitle("/jobs/runs")).toBe("Runs · Jobs · Senly Studio");
@@ -108,6 +121,18 @@ describe("isUnmatched", () => {
 			expect(isUnmatched(router, path)).toBe(false);
 		}
 		expect(isUnmatched(router, "/jobs/runs/senly-payment-process")).toBe(true);
+	});
+
+	it("passes the Benefits and Grants lists and their records", () => {
+		for (const path of [
+			"/benefits",
+			"/benefits/ben_40100000-0000-4000-8000-000000000001",
+			"/benefit-grants",
+			"/benefit-grants/bgr_40110000-0000-4000-8000-000000000001",
+		]) {
+			expect(isUnmatched(router, path)).toBe(false);
+		}
+		expect(isUnmatched(router, "/benefits/a/b")).toBe(true);
 	});
 
 	it("flags a path nothing matches, even under a real section", () => {
