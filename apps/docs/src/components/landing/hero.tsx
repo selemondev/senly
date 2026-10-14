@@ -16,16 +16,21 @@ export function Hero() {
 			className="relative isolate -mx-4 -mt-6 overflow-hidden pb-12 sm:pb-20"
 		>
 			<HeroBackdrop />
-			<div className="relative isolate overflow-hidden px-5 pt-16 pb-12 sm:px-10 sm:pt-24 sm:pb-16 lg:pt-28">
-				<div className="mx-auto flex max-w-4xl flex-col items-center gap-8 text-center">
+			<div className="@container relative isolate overflow-hidden px-5 pt-16 pb-12 sm:px-10 sm:pt-24 sm:pb-16 lg:pt-28">
+				<div className="mx-auto flex flex-col items-center gap-8 text-center">
 					<div className="relative flex flex-col items-center gap-5">
 						<HeroCorners />
+						{/* 69rem and 78rem are the one-line title width (about 17.1em) at the lg and xl sizes; below them each phrase gets its own line so the corners hug the text. */}
 						<h1
 							id="hero-title"
 							className="font-display text-[2.375rem] leading-[1.05] font-semibold tracking-[-0.035em] text-balance text-fd-foreground sm:text-[3.5rem] lg:text-[4rem] xl:text-[4.5rem]"
 						>
-							<span className="sm:block">Billing infrastructure</span>{" "}
-							<span className="sm:block">for mobile money</span>
+							<span className="sm:max-lg:block lg:max-xl:@max-[69rem]:block xl:@max-[78rem]:block">
+								Billing infrastructure
+							</span>{" "}
+							<span className="sm:max-lg:block lg:max-xl:@max-[69rem]:block xl:@max-[78rem]:block">
+								for mobile money
+							</span>
 						</h1>
 						<p className="max-w-[36rem] text-base leading-relaxed text-pretty text-fd-muted-foreground sm:text-lg">
 							Checkout, subscriptions and invoices for your TypeScript app, with
