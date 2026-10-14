@@ -224,3 +224,13 @@ const STALE_CHECKOUT_SESSION_CODES: Partial<Record<DomainErrorCode, true>> = {
 export const isStaleCheckoutSessionWrite = (error: Error): boolean =>
 	error instanceof DomainLaneError &&
 	STALE_CHECKOUT_SESSION_CODES[error.code] === true;
+
+/** Already attached, already detached and in-use refusals arrive as `invalid_input`, so any refusal reloads the method. */
+const STALE_PAYMENT_METHOD_CODES: Partial<Record<DomainErrorCode, true>> = {
+	unknown_payment_method: true,
+	invalid_input: true,
+};
+
+export const isStalePaymentMethodWrite = (error: Error): boolean =>
+	error instanceof DomainLaneError &&
+	STALE_PAYMENT_METHOD_CODES[error.code] === true;
