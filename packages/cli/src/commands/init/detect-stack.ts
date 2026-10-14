@@ -28,7 +28,7 @@ export const detectDatabase = (input: {
 	return databaseFromUrl(input.databaseUrl);
 };
 
-/** Guesses the app's Redis client. Upstash wins when both are installed: its setup also uses ioredis for the job queue. */
+/** Guesses the app's Redis client. Upstash wins when both are installed. */
 export const detectRedis = (
 	dependencies: Record<string, string>,
 ): RedisId | null => {
