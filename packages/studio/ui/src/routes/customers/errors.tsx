@@ -7,6 +7,8 @@ import type { ReactElement, ReactNode } from "react";
 import type { DomainErrorCode } from "../../../../src/lanes/domain/contract";
 import { DomainLaneError } from "../../lib/domain-client";
 import { explainDomainError } from "../../lib/domain-errors";
+import { initialBenefitGrantsSearch } from "../benefit-grants/search";
+import { initialBenefitsSearch } from "../benefits/search";
 import { initialCheckoutSessionsSearch } from "../checkout-sessions/search";
 import { initialDiscountsSearch } from "../discounts/search";
 import { initialEventsSearch } from "../events/search";
@@ -75,6 +77,26 @@ const backToList = (code: DomainErrorCode | null): ReactNode => {
 					className={LINK_CLASS}
 				>
 					Back to payment methods
+				</Link>
+			);
+		case "unknown_benefit":
+			return (
+				<Link
+					to="/benefits"
+					search={initialBenefitsSearch}
+					className={LINK_CLASS}
+				>
+					Back to benefits
+				</Link>
+			);
+		case "unknown_benefit_grant":
+			return (
+				<Link
+					to="/benefit-grants"
+					search={initialBenefitGrantsSearch}
+					className={LINK_CLASS}
+				>
+					Back to grants
 				</Link>
 			);
 		case "unknown_event":

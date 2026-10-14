@@ -291,28 +291,48 @@ const MultiSearch = ({
 	);
 };
 
-export const ProductPicker = (props: CatalogPickerProps): ReactElement => {
+/** `exclude.ids` leaves out products the caller already links; `exclude.none` replaces the empty message when every match is left out. */
+export const ProductPicker = ({
+	exclude,
+	...props
+}: CatalogPickerProps & {
+	exclude?: { ids: readonly string[]; none: string };
+}): ReactElement => {
 	const client = useDomainClient();
 	const [applied, setApplied] = useState("");
 	const search = useSearchTerm(applied, setApplied);
 	const settled = applied.trim();
+	const excluded = new Set(exclude?.ids ?? []);
+	// Over-fetching by the excluded count keeps a full page once they are left out.
 	const results = useProductList(client, {
-		limit: PICKER_LIMIT,
+		limit: Math.min(DOMAIN_LIST_LIMIT_MAX, PICKER_LIMIT + excluded.size),
 		search: settled === "" ? undefined : settled,
 	});
+	const rows = results.data?.data;
+	const kept = rows?.filter((product) => !excluded.has(product.id));
+	const allExcludedNone = exclude?.none;
+	const wording =
+		allExcludedNone !== undefined &&
+		rows !== undefined &&
+		rows.length > 0 &&
+		kept?.length === 0
+			? { ...PRODUCT_WORDING, none: () => allExcludedNone }
+			: PRODUCT_WORDING;
 	return (
 		<MultiSearch
 			{...props}
-			wording={PRODUCT_WORDING}
+			wording={wording}
 			term={settled}
 			search={search}
 			found={{
-				options: results.data?.data.map((product) => ({
+				options: kept?.slice(0, PICKER_LIMIT).map((product) => ({
 					id: product.id,
 					label: product.name,
 					hint: product.active ? null : "Archived",
 				})),
-				hasMore: results.data?.hasMore ?? false,
+				hasMore:
+					(results.data?.hasMore ?? false) ||
+					(kept !== undefined && kept.length > PICKER_LIMIT),
 				fetching: results.isFetching,
 				failed: results.error !== null,
 				retry: () => {

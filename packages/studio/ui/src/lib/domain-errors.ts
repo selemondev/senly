@@ -242,3 +242,13 @@ const STALE_PAYMENT_METHOD_CODES: Partial<Record<DomainErrorCode, true>> = {
 export const isStalePaymentMethodWrite = (error: Error): boolean =>
 	error instanceof DomainLaneError &&
 	STALE_PAYMENT_METHOD_CODES[error.code] === true;
+
+/** Slug, grant and attach refusals arrive as `invalid_input`, so any refusal reloads the benefit. */
+const STALE_BENEFIT_CODES: Partial<Record<DomainErrorCode, true>> = {
+	unknown_benefit: true,
+	unknown_product: true,
+	invalid_input: true,
+};
+
+export const isStaleBenefitWrite = (error: Error): boolean =>
+	error instanceof DomainLaneError && STALE_BENEFIT_CODES[error.code] === true;
