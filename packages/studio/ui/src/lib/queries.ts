@@ -80,6 +80,9 @@ import type {
 	ProductListQueryInput,
 	ProductSummary,
 	ProductUpdateInput,
+	ReceiptDetail,
+	ReceiptList,
+	ReceiptListQueryInput,
 	SubscriptionCancelInput,
 	SubscriptionCancelResult,
 	SubscriptionDetail,
@@ -191,6 +194,18 @@ export const studioQueryKeys = {
 			"domain",
 			clientId,
 			"transaction",
+			id,
+		],
+		receipts: (clientId: string, query: ReceiptListQueryInput): unknown[] => [
+			"domain",
+			clientId,
+			"receipts",
+			query,
+		],
+		receipt: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"receipt",
 			id,
 		],
 		events: (clientId: string, query: EventListQueryInput): unknown[] => [
@@ -543,6 +558,29 @@ export const useTransaction = (
 	useQuery({
 		queryKey: studioQueryKeys.domain.transaction(client.id, id),
 		queryFn: ({ signal }) => client.getTransaction(id, signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useReceiptList = (
+	client: DomainClient,
+	query: ReceiptListQueryInput,
+): UseQueryResult<ReceiptList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.receipts(client.id, query),
+		queryFn: ({ signal }) => client.listReceipts(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useReceipt = (
+	client: DomainClient,
+	id: string,
+): UseQueryResult<ReceiptDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.receipt(client.id, id),
+		queryFn: ({ signal }) => client.getReceipt(id, signal),
 		staleTime: 5_000,
 		retry: retryTransportOnly,
 	});
