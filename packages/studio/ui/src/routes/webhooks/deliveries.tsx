@@ -47,6 +47,7 @@ const route = getRouteApi("/webhooks/");
 const TAIL_REFRESH_MS = 800;
 const ALL_EVENTS = {} as const;
 const ALL = "all";
+
 const COLUMNS = deliveryColumns("all");
 
 /** On the newest page runtime frames refetch the list while live; an older page is a fixed slice that never moves. */
@@ -141,90 +142,94 @@ export const WebhookDeliveries = ({
 			<div className="domain-list__head">
 				{head}
 				<div className="domain-list__tools">
-					<Select
-						value={search.status ?? ALL}
-						onValueChange={(value: unknown) => {
-							const status = deliveryStatusSchema.safeParse(value);
-							setSearch({
-								status: status.success ? status.data : undefined,
-								...firstPage,
-							});
-						}}
-					>
-						<SelectTrigger
-							className="domain-filter"
-							aria-label={STATUS_FILTER_LABEL}
+					<div className="domain-list__group">
+						<Select
+							value={search.status ?? ALL}
+							onValueChange={(value: unknown) => {
+								const status = deliveryStatusSchema.safeParse(value);
+								setSearch({
+									status: status.success ? status.data : undefined,
+									...firstPage,
+								});
+							}}
 						>
-							<SelectValue>
-								{(value: unknown) => {
-									const status = deliveryStatusSchema.safeParse(value);
-									return status.success
-										? DELIVERY_STATUS_LABELS[status.data]
-										: ALL_STATUSES_LABEL;
-								}}
-							</SelectValue>
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value={ALL}>{ALL_STATUSES_LABEL}</SelectItem>
-							{deliveryStatusSchema.options.map((status) => (
-								<SelectItem key={status} value={status}>
-									{DELIVERY_STATUS_LABELS[status]}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-					<Select
-						value={search.endpoint ?? ALL}
-						onValueChange={(value: unknown) =>
-							setSearch({
-								endpoint: value === ALL ? undefined : String(value),
-								...firstPage,
-							})
-						}
-					>
-						<SelectTrigger
-							className="domain-filter"
-							aria-label="Filter by endpoint"
+							<SelectTrigger
+								className="domain-filter"
+								aria-label={STATUS_FILTER_LABEL}
+							>
+								<SelectValue>
+									{(value: unknown) => {
+										const status = deliveryStatusSchema.safeParse(value);
+										return status.success
+											? DELIVERY_STATUS_LABELS[status.data]
+											: ALL_STATUSES_LABEL;
+									}}
+								</SelectValue>
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value={ALL}>{ALL_STATUSES_LABEL}</SelectItem>
+								{deliveryStatusSchema.options.map((status) => (
+									<SelectItem key={status} value={status}>
+										{DELIVERY_STATUS_LABELS[status]}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+						<Select
+							value={search.endpoint ?? ALL}
+							onValueChange={(value: unknown) =>
+								setSearch({
+									endpoint: value === ALL ? undefined : String(value),
+									...firstPage,
+								})
+							}
 						>
-							<SelectValue>
-								{(value: unknown) =>
-									value === ALL ? "All endpoints" : endpointHost(String(value))
-								}
-							</SelectValue>
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value={ALL}>All endpoints</SelectItem>
-							{(endpoints.data?.data ?? []).map((endpoint) => (
-								<SelectItem key={endpoint.id} value={endpoint.id}>
-									{hostOf(endpoint.url)}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-					<Select
-						value={search.window ?? "any"}
-						onValueChange={(value: unknown) =>
-							setSearch({
-								window: value === "24h" ? "24h" : undefined,
-								...firstPage,
-							})
-						}
-					>
-						<SelectTrigger
-							className="domain-filter"
-							aria-label="Filter by time"
+							<SelectTrigger
+								className="domain-filter"
+								aria-label="Filter by endpoint"
+							>
+								<SelectValue>
+									{(value: unknown) =>
+										value === ALL
+											? "All endpoints"
+											: endpointHost(String(value))
+									}
+								</SelectValue>
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value={ALL}>All endpoints</SelectItem>
+								{(endpoints.data?.data ?? []).map((endpoint) => (
+									<SelectItem key={endpoint.id} value={endpoint.id}>
+										{hostOf(endpoint.url)}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+						<Select
+							value={search.window ?? "any"}
+							onValueChange={(value: unknown) =>
+								setSearch({
+									window: value === "24h" ? "24h" : undefined,
+									...firstPage,
+								})
+							}
 						>
-							<SelectValue>
-								{(value: unknown) =>
-									value === "24h" ? "Last 24 hours" : "Any time"
-								}
-							</SelectValue>
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value="any">Any time</SelectItem>
-							<SelectItem value="24h">Last 24 hours</SelectItem>
-						</SelectContent>
-					</Select>
+							<SelectTrigger
+								className="domain-filter"
+								aria-label="Filter by time"
+							>
+								<SelectValue>
+									{(value: unknown) =>
+										value === "24h" ? "Last 24 hours" : "Any time"
+									}
+								</SelectValue>
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="any">Any time</SelectItem>
+								<SelectItem value="24h">Last 24 hours</SelectItem>
+							</SelectContent>
+						</Select>
+					</div>
 					<div className="domain-list__group">
 						<LiveControl
 							live={live}
@@ -275,7 +280,7 @@ export const WebhookDeliveries = ({
 							filtered === null ? (
 								<DomainEmpty
 									title="No deliveries yet"
-									body="Deliveries appear here as your app emits events to an endpoint."
+									body="Deliveries appear here when the app sends events to an endpoint."
 								/>
 							) : (
 								<DomainEmpty

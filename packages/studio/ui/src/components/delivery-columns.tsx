@@ -6,6 +6,7 @@ import { formatDuration, shortId, statusTone } from "../lib/domain-format";
 import type { StatusTone } from "../lib/domain-format";
 import { deliveryStatusLabel } from "../lib/domain-labels";
 import { hostOf } from "../routes/webhooks/search";
+import { idColumn } from "./domain-columns";
 import type { DomainColumn } from "./domain-columns";
 import { StatusBadge } from "./status-badge";
 import { TimeCell } from "./time-cell";
@@ -30,24 +31,9 @@ export const DeliveryStatusBadge = ({
 	</StatusBadge>
 );
 
-export type DeliveryWhen = { kind: "retry" | "delivered"; at: string };
-
-/** The retry time while retrying, the landing time once delivered; the worker sets `deliveredAt` only on a 2xx. */
-export const deliveryWhen = (
-	delivery: Pick<DeliverySummary, "status" | "nextRetryAt" | "deliveredAt">,
-): DeliveryWhen | null => {
-	if (delivery.status === "RETRYING" && delivery.nextRetryAt !== null) {
-		return { kind: "retry", at: delivery.nextRetryAt };
-	}
-	if (delivery.status === "SUCCEEDED" && delivery.deliveredAt !== null) {
-		return { kind: "delivered", at: delivery.deliveredAt };
-	}
-	return null;
-};
-
 const COUNT = new Intl.NumberFormat("en-US");
 
-const muted = (): ReactElement => <span className="domain-cell--muted">—</span>;
+const empty = (): ReactElement => <span className="domain-cell__empty">—</span>;
 
 export const deliveryColumns = (
 	scope: DeliveryScope,
@@ -64,7 +50,7 @@ export const deliveryColumns = (
 				params={{ id: delivery.id }}
 				// Only the Deliveries list is this page's "back"; other tables follow their own href.
 				state={scope === "all" ? { from: "list" } : undefined}
-				className="domain-rows__link"
+				className="domain-rows__link domain-cell__clip"
 				translate="no"
 			>
 				{delivery.eventType ?? shortId(delivery.eventId)}
@@ -83,7 +69,8 @@ export const deliveryColumns = (
 						<Link
 							to="/webhook-deliveries/$id"
 							params={{ id: delivery.id }}
-							className="domain-rows__link"
+							className="domain-rows__link domain-cell__clip"
+							translate="no"
 						>
 							{hostOf(delivery.url)}
 						</Link>
@@ -102,11 +89,13 @@ export const deliveryColumns = (
 							params={{ id: delivery.endpointId }}
 							className="domain-row-link"
 						>
-							<span className="domain-cell__clip">{hostOf(delivery.url)}</span>
+							<span className="domain-cell__clip domain-cell__clip--medium">
+								{hostOf(delivery.url)}
+							</span>
 						</Link>
 					),
 				};
-	const rest: DomainColumn<DeliverySummary>[] = [
+	const status: DomainColumn<DeliverySummary>[] = [
 		{
 			id: "status",
 			header: "Status",
@@ -118,16 +107,13 @@ export const deliveryColumns = (
 			id: "code",
 			header: "Code",
 			kind: "count",
-			priority: 1,
+			// P2 so ID, the label and Status fit a 390px phone without scrolling; Status carries the outcome.
+			priority: 2,
 			cell: (delivery) =>
-				delivery.statusCode === null ? (
-					muted()
-				) : (
-					<StatusBadge tone={responseCodeTone(delivery.statusCode)}>
-						{delivery.statusCode}
-					</StatusBadge>
-				),
+				delivery.statusCode === null ? empty() : String(delivery.statusCode),
 		},
+	];
+	const rest: DomainColumn<DeliverySummary>[] = [
 		{
 			id: "attempts",
 			header: "Attempts",
@@ -140,23 +126,23 @@ export const deliveryColumns = (
 			header: "Duration",
 			kind: "count",
 			priority: 3,
-			cell: (delivery) => formatDuration(delivery.responseTimeMs),
+			cell: (delivery) =>
+				delivery.responseTimeMs === null
+					? empty()
+					: formatDuration(delivery.responseTimeMs),
 		},
 		{
-			id: "when",
-			header: "Next retry / Delivered",
+			id: "next-retry",
+			header: "Next retry",
 			kind: "datetime",
 			// P2 so the narrowest cards hold their three P1 columns without scrolling.
 			priority: 2,
-			cell: (delivery) => {
-				const when = deliveryWhen(delivery);
-				if (when === null) return muted();
-				return when.kind === "retry" ? (
-					<TimeCell iso={when.at} prefix="Retry" />
+			cell: (delivery) =>
+				delivery.status === "RETRYING" && delivery.nextRetryAt !== null ? (
+					<TimeCell iso={delivery.nextRetryAt} />
 				) : (
-					<TimeCell iso={when.at} />
-				);
-			},
+					empty()
+				),
 		},
 		{
 			id: "created",
@@ -166,7 +152,8 @@ export const deliveryColumns = (
 			cell: (delivery) => <TimeCell iso={delivery.createdAt} />,
 		},
 	];
-	if (scope === "endpoint") return [event, ...rest];
-	if (scope === "event") return [endpoint, ...rest];
-	return [event, endpoint, ...rest];
+	const id = idColumn((delivery: DeliverySummary) => delivery.id);
+	if (scope === "endpoint") return [id, event, ...status, ...rest];
+	if (scope === "event") return [id, endpoint, ...status, ...rest];
+	return [id, event, ...status, endpoint, ...rest];
 };
