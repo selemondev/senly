@@ -1,6 +1,5 @@
 // Only start, readiness and stop are needed, so the Docker CLI replaces an orchestration dependency.
 import { execFileSync, spawnSync } from "node:child_process";
-import { createServer } from "node:net";
 
 // Pinned to release lines so major and LTS changes get reviewed; patch images still advance.
 export const POSTGRES_IMAGE = "postgres:18-alpine";
@@ -24,22 +23,6 @@ export const oracleUnavailableReason = (): string | undefined => {
 	return undefined;
 };
 
-export const freePort = async (): Promise<number> =>
-	new Promise((resolve, reject) => {
-		const server = createServer();
-		server.once("error", reject);
-		server.listen(0, "127.0.0.1", () => {
-			const address = server.address();
-			if (typeof address === "string" || address === null) {
-				server.close();
-				reject(new Error("could not determine a free port"));
-				return;
-			}
-			const { port } = address;
-			server.close(() => resolve(port));
-		});
-	});
-
 export interface Container {
 	id: string;
 	port: number;
@@ -51,7 +34,6 @@ const docker = (args: string[]): string =>
 
 export const startContainer = async (options: {
 	image: string;
-	port: number;
 	containerPort: number;
 	env: Record<string, string>;
 	/** Resolves once the server accepts connections. */
@@ -64,7 +46,7 @@ export const startContainer = async (options: {
 		"--rm",
 		"-d",
 		"-p",
-		`${options.port}:${options.containerPort}`,
+		`127.0.0.1::${options.containerPort}`,
 	];
 	for (const [key, value] of Object.entries(options.env)) {
 		args.push("-e", `${key}=${value}`);
@@ -80,12 +62,28 @@ export const startContainer = async (options: {
 		}
 	};
 
+	let port: number;
+	try {
+		const [binding = ""] = docker([
+			"port",
+			id,
+			`${options.containerPort}/tcp`,
+		]).split("\n");
+		port = Number(binding.slice(binding.lastIndexOf(":") + 1));
+		if (!Number.isInteger(port) || port <= 0) {
+			throw new Error(`unexpected port binding for ${id}: ${binding}`);
+		}
+	} catch (error) {
+		stop();
+		throw error;
+	}
+
 	const deadline = Date.now() + READY_TIMEOUT_MS;
 	let lastError: unknown;
 	while (Date.now() < deadline) {
 		try {
-			await options.ready(options.port);
-			return { id, port: options.port, stop };
+			await options.ready(port);
+			return { id, port, stop };
 		} catch (error) {
 			lastError = error;
 			await sleep(READY_POLL_MS);

@@ -799,11 +799,11 @@ describe.skipIf(writeSkip !== null)(
 
 		it("names a benefit that does not exist unknown_benefit", async () => {
 			const missing = "ben_0199a0a0-0000-7000-8000-00000000beef";
-			for (const pending of [
-				updateBenefit(senly.$api, missing, { active: false }, detailOf),
-				deleteBenefit(senly.$api, missing),
+			for (const write of [
+				() => updateBenefit(senly.$api, missing, { active: false }, detailOf),
+				() => deleteBenefit(senly.$api, missing),
 			]) {
-				expect((await rejection(pending)).code).toBe("unknown_benefit");
+				expect((await rejection(write())).code).toBe("unknown_benefit");
 			}
 		});
 	},
