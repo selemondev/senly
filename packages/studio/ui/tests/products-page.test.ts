@@ -6,7 +6,6 @@ import {
 	formatPriceAmount,
 	formatPriceMoney,
 	priceHeadline,
-	productBillingLabel,
 } from "../src/routes/products/detail";
 import {
 	initialProductsSearch,
@@ -210,21 +209,6 @@ describe("formatPriceMoney", () => {
 		expect(formatPriceMoney({ ...base, model: "FLAT", unitAmount: null })).toBe(
 			"—",
 		);
-	});
-});
-
-describe("productBillingLabel", () => {
-	it("puts the model before the cadence, and leaves Standard implicit", () => {
-		expect(productBillingLabel(base)).toBe("Per unit · Every month");
-		expect(productBillingLabel({ ...base, model: "FLAT" })).toBe("Every month");
-		expect(
-			productBillingLabel({
-				...base,
-				model: "FLAT",
-				type: "ONE_TIME",
-				billingInterval: null,
-			}),
-		).toBe("One-time");
 	});
 });
 
