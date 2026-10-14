@@ -4,19 +4,27 @@ import type {
 	DiscountFull,
 	DiscountSummary,
 } from "../../src/lanes/domain/contract";
+import { DomainLaneError } from "../src/lib/domain-client";
 import {
 	addMetadataRow,
 	editMetadataRow,
 } from "../src/routes/customers/write-form";
 import {
+	CODE_FALLBACK_WORDS,
+	CODE_STEM_MAX,
+	CODE_SUFFIX_LENGTH,
+	codeStemFromName,
 	createFormDirty,
+	DISCOUNT_CODE_ALPHABET,
 	deleteConfirmationTarget,
+	discountCodeRefusal,
 	discountEditForm,
 	discountUpdatePatch,
 	discountValueLabel,
 	durationLabel,
 	editFormDirty,
 	emptyDiscountForm,
+	generateDiscountCode,
 	validateDiscountCreate,
 } from "../src/routes/discounts/write-form";
 import type {
@@ -483,5 +491,77 @@ describe("durationLabel", () => {
 describe("deleteConfirmationTarget", () => {
 	it("asks for the code", () => {
 		expect(deleteConfirmationTarget(DISCOUNT)).toBe("KARIBU20");
+	});
+});
+
+const SUFFIX = /-[2-9A-HJ-NP-Z]{4}$/u;
+
+const accepted = (code: string): void => {
+	expect(code.length).toBeLessThanOrEqual(50);
+	expect(validateDiscountCreate(coded({ code }))).toMatchObject({
+		state: "ready",
+		input: { code },
+	});
+};
+
+describe("generateDiscountCode", () => {
+	it("joins the name's first two words to a 4-symbol unambiguous suffix", () => {
+		const codes = new Set<string>();
+		for (let run = 0; run < 200; run += 1) {
+			const code = generateDiscountCode("Summer sale");
+			codes.add(code);
+			expect(code).toMatch(/^SUMMERSALE-[2-9A-HJ-NP-Z]{4}$/u);
+			accepted(code);
+		}
+		expect(DISCOUNT_CODE_ALPHABET).toHaveLength(32);
+		expect(DISCOUNT_CODE_ALPHABET).not.toMatch(/[01IO]/u);
+		expect(codes.size).toBeGreaterThan(150);
+	});
+
+	it("caps the readable part at 10 capitals and digits, accents folded", () => {
+		expect(codeStemFromName("Black Friday 2026")).toBe("BLACKFRIDA");
+		expect(codeStemFromName("  crème brûlée week ")).toBe("CREMEBRULE");
+		expect(codeStemFromName("50% off!")).toBe("50OFF");
+		expect(codeStemFromName("Launch")).toBe("LAUNCH");
+		const code = generateDiscountCode("Black Friday 2026");
+		expect(code).toMatch(/^BLACKFRIDA-/u);
+		expect(code).toMatch(SUFFIX);
+		expect(code).toHaveLength(CODE_STEM_MAX + 1 + CODE_SUFFIX_LENGTH);
+		accepted(code);
+	});
+
+	it("falls back to a promo word when the name gives no letters or digits", () => {
+		const stems = new Set<string>();
+		for (const name of ["", "   ", "—!?"]) {
+			for (let run = 0; run < 100; run += 1) {
+				const code = generateDiscountCode(name);
+				expect(code).toMatch(SUFFIX);
+				const stem = code.slice(0, -(CODE_SUFFIX_LENGTH + 1));
+				expect(CODE_FALLBACK_WORDS).toContain(stem);
+				stems.add(stem);
+				accepted(code);
+			}
+		}
+		expect(stems.size).toBeGreaterThan(1);
+	});
+});
+
+describe("discountCodeRefusal", () => {
+	it("puts only the taken-code refusal under the code box", () => {
+		expect(
+			discountCodeRefusal(
+				new DomainLaneError(
+					"invalid_input",
+					"A discount with code 'SUMMER-7KQ4' already exists",
+					400,
+				),
+			),
+		).toBe("Another discount uses this code. Generate or enter a new one.");
+		expect(
+			discountCodeRefusal(
+				new DomainLaneError("invalid_input", "value: too big", 400),
+			),
+		).toBeUndefined();
+		expect(discountCodeRefusal(null)).toBeUndefined();
 	});
 });

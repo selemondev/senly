@@ -932,6 +932,8 @@ export const useCreateDiscount = (
 	return useMutation({
 		mutationFn: (input: DiscountCreateInputDraft) =>
 			client.createDiscount(input),
+		// The create sheet shows the refusal, a taken code under the code box.
+		meta: { surface: "inline" },
 		onSuccess: () =>
 			queryClient.invalidateQueries({
 				queryKey: studioQueryKeys.domain.all(client.id),
