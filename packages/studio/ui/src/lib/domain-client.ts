@@ -1,6 +1,11 @@
 import type * as z from "zod";
 
 import {
+	benefitDeletedSchema,
+	benefitDetailSchema,
+	benefitGrantDetailSchema,
+	benefitGrantListSchema,
+	benefitListSchema,
 	checkoutSessionDetailSchema,
 	checkoutSessionListSchema,
 	checkoutSessionSummarySchema,
@@ -17,6 +22,8 @@ import {
 	DOMAIN_LANE_BASE,
 	domainErrorSchema,
 	domainOverviewSchema,
+	encodeBenefitGrantListQuery,
+	encodeBenefitListQuery,
 	encodeCheckoutSessionListQuery,
 	encodeCustomerListQuery,
 	encodeDeliveryListQuery,
@@ -79,6 +86,16 @@ import {
 	webhookEndpointListSchema,
 } from "../../../src/lanes/domain/contract";
 import type {
+	BenefitCreateInput,
+	BenefitDeleted,
+	BenefitDetail,
+	BenefitGrantDetail,
+	BenefitGrantList,
+	BenefitGrantListQueryInput,
+	BenefitList,
+	BenefitListQueryInput,
+	BenefitProductAttachInput,
+	BenefitUpdateInput,
 	CheckoutSessionCreateInput,
 	CheckoutSessionDetail,
 	CheckoutSessionList,
@@ -270,6 +287,42 @@ export type DomainClient = {
 		id: string,
 		signal?: AbortSignal,
 	): Promise<PaymentMethodDeleted>;
+	listBenefits(
+		query: BenefitListQueryInput,
+		signal?: AbortSignal,
+	): Promise<BenefitList>;
+	/** Deleted benefits open too. */
+	getBenefit(id: string, signal?: AbortSignal): Promise<BenefitDetail>;
+	createBenefit(
+		input: BenefitCreateInput,
+		signal?: AbortSignal,
+	): Promise<BenefitDetail>;
+	/** The type and slug are fixed. */
+	updateBenefit(
+		id: string,
+		patch: BenefitUpdateInput,
+		signal?: AbortSignal,
+	): Promise<BenefitDetail>;
+	/** The SDK refuses a benefit that customers still hold. */
+	deleteBenefit(id: string, signal?: AbortSignal): Promise<BenefitDeleted>;
+	attachBenefitProduct(
+		id: string,
+		input: BenefitProductAttachInput,
+		signal?: AbortSignal,
+	): Promise<BenefitDetail>;
+	detachBenefitProduct(
+		id: string,
+		productId: string,
+		signal?: AbortSignal,
+	): Promise<BenefitDetail>;
+	listBenefitGrants(
+		query: BenefitGrantListQueryInput,
+		signal?: AbortSignal,
+	): Promise<BenefitGrantList>;
+	getBenefitGrant(
+		id: string,
+		signal?: AbortSignal,
+	): Promise<BenefitGrantDetail>;
 	listEvents(
 		query: EventListQueryInput,
 		signal?: AbortSignal,
@@ -587,6 +640,8 @@ export const createDomainClient = (
 		`${DOMAIN_LANE_BASE}/test-clocks/${encodeURIComponent(id)}`;
 	const paymentMethodPath = (id: string): string =>
 		`${DOMAIN_LANE_BASE}/payment-methods/${encodeURIComponent(id)}`;
+	const benefitPath = (id: string): string =>
+		`${DOMAIN_LANE_BASE}/benefits/${encodeURIComponent(id)}`;
 
 	return {
 		id: client.id,
@@ -714,6 +769,56 @@ export const createDomainClient = (
 			request(paymentMethodPath(id), paymentMethodDeletedSchema, signal, {
 				method: "DELETE",
 			}),
+		listBenefits: (query, signal) => {
+			const encoded = encodeBenefitListQuery(query);
+			return request(
+				`${DOMAIN_LANE_BASE}/benefits${encoded === "" ? "" : `?${encoded}`}`,
+				benefitListSchema,
+				signal,
+			);
+		},
+		getBenefit: (id, signal) =>
+			request(benefitPath(id), benefitDetailSchema, signal),
+		createBenefit: (input, signal) =>
+			request(`${DOMAIN_LANE_BASE}/benefits`, benefitDetailSchema, signal, {
+				method: "POST",
+				body: input,
+			}),
+		updateBenefit: (id, patch, signal) =>
+			request(benefitPath(id), benefitDetailSchema, signal, {
+				method: "PUT",
+				body: patch,
+			}),
+		deleteBenefit: (id, signal) =>
+			request(benefitPath(id), benefitDeletedSchema, signal, {
+				method: "DELETE",
+			}),
+		attachBenefitProduct: (id, input, signal) =>
+			request(`${benefitPath(id)}/products`, benefitDetailSchema, signal, {
+				method: "POST",
+				body: input,
+			}),
+		detachBenefitProduct: (id, productId, signal) =>
+			request(
+				`${benefitPath(id)}/products/${encodeURIComponent(productId)}`,
+				benefitDetailSchema,
+				signal,
+				{ method: "DELETE" },
+			),
+		listBenefitGrants: (query, signal) => {
+			const encoded = encodeBenefitGrantListQuery(query);
+			return request(
+				`${DOMAIN_LANE_BASE}/benefit-grants${encoded === "" ? "" : `?${encoded}`}`,
+				benefitGrantListSchema,
+				signal,
+			);
+		},
+		getBenefitGrant: (id, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/benefit-grants/${encodeURIComponent(id)}`,
+				benefitGrantDetailSchema,
+				signal,
+			),
 		listEvents: (query, signal) => {
 			const encoded = encodeEventListQuery(query);
 			return request(
