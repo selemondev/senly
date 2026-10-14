@@ -38,7 +38,7 @@ const WAITING_STATES: Partial<Record<JobDetail["state"], true>> = {
 const RUN_TONES: Partial<Record<JobDetail["state"], StatusTone>> = {
 	completed: "positive",
 	failed: "negative",
-	active: "warning",
+	active: "info",
 };
 
 const instant = (iso: string | null): number | null => {
@@ -139,7 +139,7 @@ export const jobTimeline = (
 							: "Delayed",
 				startMs: started,
 				endMs: retryEnd,
-				tone: "neutral",
+				tone: "info",
 				open: delayEnd === null,
 			});
 		}
