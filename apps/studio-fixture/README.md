@@ -75,7 +75,7 @@ summary; the core tables read:
 ```
 seeded rows
   customers                      40
-  payment_methods                37
+  payment_methods                48
   products                        8
   meters                          8
   prices                         22
