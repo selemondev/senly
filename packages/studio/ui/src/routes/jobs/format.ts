@@ -26,6 +26,43 @@ export const formatDurationMs = (ms: number | null): string => {
 	return minutes === 0 ? `${hours} h` : `${hours} h ${minutes} m`;
 };
 
+const firstLine = (text: string): string =>
+	text
+		.split(/\r?\n/)
+		.map((line) => line.replace(/\s+/g, " ").trim())
+		.find((line) => line !== "") ?? "";
+
+// Only real markup counts, so a message like "Expected Array<string>" keeps its angle brackets.
+const HTML_START =
+	/<(?:!doctype|html|head|body|title|h[1-6]|p|div|pre|center)\b[^>]*>/i;
+const HTML_TITLE = /<title[^>]*>([^<]*)<\/title>/i;
+const HTML_HIDDEN = /<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi;
+const HTML_TAG = /<[^>]*>/;
+const ENTITIES: Record<"amp" | "lt" | "gt" | "quot" | "#39" | "nbsp", string> =
+	{ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", nbsp: " " };
+
+/** A failure's first readable line: an HTML error page (`HTTP 502: <html>…`) reads as its prefix plus the page title. */
+export const failedReasonSummary = (reason: string): string => {
+	const start = reason.search(HTML_START);
+	let summary = firstLine(start === -1 ? reason : reason.slice(0, start));
+	if (start !== -1) {
+		const markup = reason.slice(start).replace(HTML_HIDDEN, " ");
+		const heading =
+			HTML_TITLE.exec(markup)?.[1] ??
+			markup.split(HTML_TAG).find((chunk) => chunk.trim() !== "") ??
+			"";
+		summary = [summary, firstLine(heading)]
+			.filter((part) => part !== "")
+			.join(" ");
+	}
+	return summary === ""
+		? reason.trim()
+		: summary.replace(
+				/&(amp|lt|gt|quot|#39|nbsp);/g,
+				(_entity, name: keyof typeof ENTITIES) => ENTITIES[name],
+			);
+};
+
 const sentenceCase = (raw: string): string => {
 	const words = raw
 		.replace(/([a-z0-9])([A-Z])/g, "$1 $2")
