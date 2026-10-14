@@ -31,6 +31,7 @@ import {
 	buildDarajaStkEventFingerprint,
 	DARAJA_PROVIDER_ACCOUNT_ID,
 } from "./idempotency";
+import { formatDarajaTimestamp } from "./time";
 import type {
 	C2BCallbackBody,
 	ParsedC2BCallback,
@@ -521,15 +522,6 @@ export const processDarajaCallback = async (
 		received: true,
 		timeout: normalizeTransactionStatusTimeout(body),
 	};
-};
-
-export const formatDarajaTimestamp = (epochMs: number): string => {
-	const date = new Date(epochMs);
-	const pad = (value: number) => String(value).padStart(2, "0");
-	return (
-		`${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}` +
-		`${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`
-	);
 };
 
 /** Rebuilds a confirmation Safaricom discarded (503) so it goes through the live ingestion path. */

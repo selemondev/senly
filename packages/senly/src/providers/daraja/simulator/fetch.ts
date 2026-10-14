@@ -6,10 +6,8 @@ import type { InternalQueues } from "@/core/types/queues.interface";
 import type { $fetch as defaultFetch } from "@/core/utils/fetch";
 
 import { c2bValidationResponseSchema } from "../contracts";
-import {
-	buildC2BConfirmationFromPull,
-	formatDarajaTimestamp,
-} from "../process";
+import { buildC2BConfirmationFromPull } from "../process";
+import { formatDarajaTimestamp } from "../time";
 import type {
 	ReversalResponse,
 	STKCallbackBody,
