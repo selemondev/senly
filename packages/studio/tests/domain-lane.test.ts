@@ -157,17 +157,49 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		// The lane's payloads carry prefixed ids; the columns hold bare uuids.
 		const ownerUuid = ownerId.slice("cus_".length);
 
+		const productIds: string[] = [];
 		for (const [name, deleted] of [
 			["Starter", false],
 			["Growth", false],
 			["Scale", false],
 			["Retired", true],
 		] as const) {
-			await kit.pool.query(
+			const { rows } = await kit.pool.query<{ id: string }>(
 				`insert into products
 				 (id, name, normalized_name, type, images, tax, active, deleted, updated_at)
-				 values (gen_random_uuid(), $1, $2, 'service', '[]'::jsonb, 0, true, $3, now())`,
+				 values (gen_random_uuid(), $1, $2, 'service', '[]'::jsonb, 0, true, $3, now())
+				 returning id`,
 				[name, name.toLowerCase(), deleted],
+			);
+			productIds.push(rows[0]?.id ?? "");
+		}
+
+		// The prices list's default view shows active and inactive prices but not
+		// archived ones; the counter must match it.
+		for (const [active, archived] of [
+			[true, false],
+			[false, false],
+			[false, true],
+		] as const) {
+			await kit.pool.query(
+				`insert into prices (id, product_id, unit_amount, active, archived_at, updated_at)
+				 values (gen_random_uuid(), $1, 1000, $2,
+				         case when $3::boolean then now() else null end, now())`,
+				[productIds[0], active, archived],
+			);
+		}
+
+		for (const [code, active, deleted] of [
+			["SAVE10", true, false],
+			["SAVE20", false, false],
+			["GONE", true, true],
+		] as const) {
+			await kit.pool.query(
+				`insert into discounts
+				 (id, code, normalized_code, value, minimum_amount, maximum_discount_amount,
+				  active, deleted, updated_at)
+				 values (gen_random_uuid(), $1, $1, 500, 0, 0, $2, $3, now())`,
+				[code, active, deleted],
 			);
 		}
 
@@ -263,6 +295,8 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		expect(overview.counters).toEqual({
 			customers: 7,
 			products: 3,
+			prices: 2,
+			discounts: 2,
 			activeSubscriptions: 2,
 			openInvoices: 2,
 			paymentIntents24h: 3,
