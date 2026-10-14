@@ -35,7 +35,6 @@ const LINE_TOO_LARGE =
 
 const WHOLE = /^\d+$/u;
 
-/** Fits the Postgres `integer` it lands in; the box accepts `1.5` so it gets an error, not a silent `15`. */
 export const positiveWhole = (text: string): number | null => {
 	const trimmed = text.trim();
 	if (!WHOLE.test(trimmed)) return null;
@@ -45,7 +44,6 @@ export const positiveWhole = (text: string): number | null => {
 
 export type InvoiceEditValues = {
 	collectionMethod: InvoiceCollectionMethod;
-	/** Kept while hidden so switching back restores it; sent only for Send invoice. */
 	daysUntilDue: string;
 	description: string;
 };
@@ -75,7 +73,6 @@ export const emptyInvoiceForm = (): InvoiceFormValues => ({
 const numberOrText = (parsed: number | null, text: string): number | string =>
 	parsed ?? text.trim();
 
-/** Feeds the dirty check, so hidden days or `030` vs `30` never count as unsaved work. */
 const invoiceTrace = (values: InvoiceEditValues): string =>
 	JSON.stringify([
 		values.collectionMethod,
@@ -90,7 +87,6 @@ const EMPTY_INVOICE_TRACE = invoiceTrace(emptyInvoiceForm());
 export const invoiceCreateDirty = (values: InvoiceFormValues): boolean =>
 	values.customerId !== null || invoiceTrace(values) !== EMPTY_INVOICE_TRACE;
 
-/** A blank description is left out rather than sent as `""`. */
 export const validateInvoiceCreate = (
 	values: InvoiceFormValues,
 ): InvoiceCreateVerdict => {
@@ -122,7 +118,6 @@ export const invoiceEditForm = (invoice: InvoiceFull): InvoiceEditValues => ({
 	description: invoice.description ?? "",
 });
 
-/** The SDK rejects `SEND_INVOICE` without `days_until_due`, so switching to it sends the days too. */
 export const invoiceUpdatePatch = (
 	shown: InvoiceEditValues,
 	values: InvoiceEditValues,
@@ -157,7 +152,6 @@ export const invoiceEditDirty = (
 
 export type PickedPrice = { price: PriceSummary; productName: string };
 
-/** Amounts are major units as typed; counts are text until validated. */
 export type LineFormValues = {
 	priceId: string | null;
 	description: string;
@@ -194,7 +188,6 @@ export const lineFormFrom = (line: InvoiceLine): LineFormValues => ({
 	unitAmount: majorText(line.unitAmount),
 });
 
-/** A picked price fills the line's description and unit amount; both stay editable, and unlinking keeps them. */
 export const withPickedPrice = (
 	values: LineFormValues,
 	pick: PickedPrice | null,
@@ -253,7 +246,6 @@ const parseLine = (values: LineFormValues): ParsedLine => {
 	if (description === "" || quantity === null || !unit.ok) {
 		return { state: "invalid", errors };
 	}
-	// The SDK stores quantity × unit amount in an `integer` column too.
 	if (quantity * unit.value > INTEGER_MAX) {
 		return { state: "invalid", errors: { quantity: LINE_TOO_LARGE } };
 	}
@@ -274,7 +266,6 @@ export const validateLineCreate = (
 	return { state: "ready", input };
 };
 
-/** Numbers compare as numbers, so `8,500.00` over `8500` is no change. */
 export const lineUpdatePatch = (
 	shown: LineFormValues,
 	values: LineFormValues,
@@ -291,7 +282,6 @@ export const lineUpdatePatch = (
 	if (parsed.unitAmount !== toMinorUnits(shown.unitAmount)) {
 		input.unit_amount = parsed.unitAmount;
 	}
-	// `null` unlinks the price; the SDK then re-taxes the line at 0.
 	if (values.priceId !== shown.priceId) input.price_id = values.priceId;
 	return Object.keys(input).length === 0
 		? { state: "unchanged" }

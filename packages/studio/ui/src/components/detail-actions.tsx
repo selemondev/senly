@@ -23,18 +23,14 @@ export type DetailAction = {
 	name?: string;
 	icon?: ReactNode;
 	onSelect: () => void;
-	/** A clause read after "unavailable, ": "Studio is read-only". */
 	disabledReason?: string | null;
 	pending?: boolean;
 };
 
-/** A ⋯ menu entry. Destructive entries sort last and render red. */
 export type DetailMenuItem = {
 	id: string;
-	/** "Delete customer…": an ellipsis when the item opens a confirm. */
 	label: string;
 	onSelect?: () => void;
-	/** A `<Link>` for entries that navigate, so Cmd/Ctrl-click still works. */
 	render?: ReactElement;
 	disabledReason?: string | null;
 	destructive?: boolean;
@@ -78,7 +74,6 @@ const ActionButton = ({
 		</Button>
 	);
 	if (reason === null) return button;
-	// A disabled Button takes no pointer events, so the wrapper span triggers the tooltip on hover and focus.
 	return (
 		<Tooltip>
 			<TooltipTrigger render={<span className="domain-action-reason" />}>
@@ -113,10 +108,8 @@ const MenuEntry = ({ item }: { item: DetailMenuItem }): ReactElement => {
 	);
 };
 
-/** `default` matches 32px toolbar controls; `sm` suits page and card headers. */
 export type DetailActionsSize = "sm" | "default";
 
-/** Destructive menu entries render red, as does the confirm dialog they open. */
 export const DetailActions = ({
 	primary,
 	secondary = [],
@@ -153,7 +146,6 @@ export const DetailActions = ({
 					/>,
 				]),
 	];
-	// The menu wraps with the last button, so the icon never sits alone on a line.
 	const leading = items.length === 0 ? buttons : buttons.slice(0, -1);
 	return (
 		<div className="domain-detail__actions">

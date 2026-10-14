@@ -16,7 +16,6 @@ export function Closing() {
 			id="get-started"
 			data-playback-scope=""
 			aria-labelledby="get-started-title"
-			// -mx-4 cancels the band's padding so the field reaches both edges.
 			className="relative isolate -mx-4 scroll-mt-16 overflow-hidden px-5 sm:px-10"
 		>
 			<ClosingField />
@@ -58,7 +57,6 @@ export function Closing() {
 					<InstallTabs kind="run" surface="band" />
 					<ul className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 font-mono text-xs text-fd-muted-foreground">
 						{PROOF.map((item) => (
-							// Each item carries its own marker so a wrapped line never starts with a stray separator.
 							<li key={item} className="flex items-center gap-2">
 								<span
 									aria-hidden="true"

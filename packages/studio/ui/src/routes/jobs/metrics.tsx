@@ -1,4 +1,3 @@
-// Adapted from Workbench (github.com/pontusab/workbench), MIT © 2026 Pontus Abrahamsson.
 import { Button, buttonVariants } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
 import { Skeleton } from "@senly/ui/skeleton";
@@ -172,7 +171,6 @@ const ChartCard = ({
 	</Card>
 );
 
-/** Zero and missing values recede so the rows that carry numbers stand out. */
 const Figure = ({
 	muted,
 	children,
@@ -246,7 +244,6 @@ const QUEUE_COLUMNS: ReadonlyArray<DomainColumn<QueueRow>> = [
 	},
 ];
 
-/** BullMQ numbers jobs per queue, so the row key pairs the queue with the job id. */
 type SlowRow = Omit<JobsMetrics["slowest"][number], "id"> & {
 	id: string;
 	jobId: string;
@@ -295,7 +292,6 @@ const SLOW_COLUMNS: ReadonlyArray<DomainColumn<SlowRow>> = [
 	},
 ];
 
-/** `from` is the window's start, so "Show runs" lists the same 24 hours. */
 type FailingRow = JobsMetrics["failingNames"][number] & {
 	id: string;
 	from: string;

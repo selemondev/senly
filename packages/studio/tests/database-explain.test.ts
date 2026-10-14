@@ -1,5 +1,3 @@
-// Fixtures use postgres' own key names, trimmed from PostgreSQL 16.15 output, because that spelling is what the parser must match.
-// Non-plan payloads matter most: the caller downgrades to rows only on the lane's own error type.
 import { describe, expect, it } from "vitest";
 
 import { StudioDatabaseError } from "../src/lanes/database/errors";
@@ -14,7 +12,6 @@ const seqScan = {
 	Filter: "(title = 'n1'::text)",
 };
 
-/** Rethrows anything that isn't a StudioDatabaseError, since the caller downgrades only on that type. */
 const rejectionOf = (parse: () => void): StudioDatabaseError => {
 	try {
 		parse();
@@ -81,9 +78,7 @@ describe("explain plans", () => {
 			label: "Index Scan using console_notes_pkey on console_notes",
 			costTotal: 8.3,
 			rowsPlanned: 1,
-			// Per-loop, as postgres reports it.
 			rowsActual: 2,
-			// Inclusive wall time: 0.25ms per loop across 4 loops.
 			actualMs: 1,
 		});
 		expect(nodes[0]?.detail).toEqual([
@@ -143,18 +138,15 @@ describe("explain plans", () => {
 	});
 
 	it("refuses a plan nested deeper than it reads, without a raw throw", () => {
-		// Deep enough to overflow an unguarded recursive decoder with a raw RangeError.
 		expect(rejectionOf(() => parseExplainJson(nestedPlan(10_000))).code).toBe(
 			"query_failed",
 		);
 
-		// Far deeper than any real plan, so the cap refuses only what no server produces.
 		const deep = parseExplainJson(nestedPlan(200));
 		expect(deep[0]?.label).toBe("Nested Loop");
 	});
 
 	it("names a materialized CTE branch after the subplan that produces it", () => {
-		// Measured on PostgreSQL 16.15: the CTE's InitPlan is named after it, and its CTE Scans name it back.
 		const nodes = parseExplainJson([
 			{
 				Plan: {
@@ -208,7 +200,6 @@ describe("explain plans", () => {
 		]);
 
 		const root = nodes[0];
-		// The root has no parent, and postgres omits the key entirely there.
 		expect(root).toMatchObject({
 			label: "Merge Join",
 			parentRelationship: null,
@@ -216,7 +207,6 @@ describe("explain plans", () => {
 		});
 
 		expect(root?.children[0]).toMatchObject({
-			// Prefixed as psql does, so the reader can tell which CTE it builds.
 			label: "CTE big — Aggregate",
 			parentRelationship: "InitPlan",
 			subplanName: "CTE big",
@@ -236,8 +226,6 @@ describe("explain plans", () => {
 	});
 
 	it("reports workers, an external sort and the temp blocks it spilled", () => {
-		// Measured: `select amount from orders order by amount` with work_mem
-		// at 64kB and parallelism forced, on PostgreSQL 16.15.
 		const nodes = parseExplainJson([
 			{
 				Plan: {

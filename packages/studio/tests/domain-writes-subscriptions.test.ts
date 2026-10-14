@@ -249,7 +249,6 @@ describe("subscription writes without an instance", () => {
 			body: { cancel_at_period_end: true, prorate: false },
 		});
 		expect(result).toEqual({ subscription: summary, credit: null });
-		// The row is read after the write, so it shows what the write did.
 		expect(ops()).toEqual(["subscriptions.cancel", "summary"]);
 	});
 
@@ -301,7 +300,6 @@ describe("subscription writes without an instance", () => {
 			cancel_at_period_end: false,
 			prorate: false,
 		});
-		// An answer without the field is an SDK that never credits.
 		expect(result.credit).toBeNull();
 	});
 
@@ -634,7 +632,6 @@ describe("subscription writes without an instance", () => {
 
 	it("keeps the row read's error when the answer is too thin to stand in for the row", async () => {
 		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-		// What a cancel answered before it carried the whole row.
 		const { api } = subscriptionApi({
 			"subscriptions.cancel": async () => ({
 				...answered,
@@ -669,10 +666,6 @@ describe.skipIf(writeSkip !== null)(
 		let kit: TestDatabase;
 		let cache: TestRedis;
 		let client: Redis;
-		/**
-		 * The app's own instance, booted as a user's would be: the statuses
-		 * and refusals asserted below are the SDK's, not the lane's.
-		 */
 		let senly: {
 			$context: Promise<DomainContext>;
 			$api: DomainWriteCallables & {
@@ -688,7 +681,6 @@ describe.skipIf(writeSkip !== null)(
 
 		const rowId = (publicId: string) => publicId.replace(/^[a-z]+_/, "");
 
-		/** A subscription on Growth, inserted as the row the SDK would leave. */
 		const seed = async (
 			status: string,
 			collectionMethod = "CHARGE_AUTOMATICALLY",
@@ -746,8 +738,6 @@ describe.skipIf(writeSkip !== null)(
 			amount: number,
 			finalize = true,
 		) => {
-			// SAFETY: the invoice callables answer the invoice row, which
-			// carries its public id and number.
 			const invoice = (await senly.$api.invoices.create({
 				body: { customer_id: ada, subscription_id: subscriptionId },
 			})) as { id: string; number: string };
@@ -775,16 +765,11 @@ describe.skipIf(writeSkip !== null)(
 			process.env.NODE_ENV = "development";
 			client = new Redis({ host: cache.host, port: cache.port });
 
-			// SAFETY: the instance's public type is `Payment`, which studio
-			// never imports; the suite reaches the members it needs
-			// structurally, as the lane and the connector do.
 			senly = createSenly({
 				appName: "studio-subscription-writes-test",
 				baseURL: "http://127.0.0.1:4983",
 				secret: "studio-subscription-writes-test-secret",
 				database: kit.pool,
-				// SAFETY: bridge ioredis' overloaded signatures onto the
-				// adapter's structural client surface, as the core suites do.
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
 
@@ -799,8 +784,6 @@ describe.skipIf(writeSkip !== null)(
 					last_name: "Lovelace",
 				})
 			).id;
-			// SAFETY: the create callables answer the created row, which
-			// carries its public id.
 			const product = (await senly.$api.products.create({
 				body: { name: "Growth" },
 			})) as { id: string };
@@ -983,7 +966,6 @@ describe.skipIf(writeSkip !== null)(
 			const trialing = await seed("TRIALING");
 			const pastDue = await seed("PAST_DUE");
 			const underpaid = await seed("ACTIVE");
-			// Less than the ~two thirds of 2 500 a cancel now would credit.
 			await openInvoice(underpaid, 1_000);
 
 			const cases: Array<[() => Promise<unknown>, string]> = [

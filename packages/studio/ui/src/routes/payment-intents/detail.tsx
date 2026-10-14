@@ -65,7 +65,6 @@ const REFUND_COLUMNS: ReadonlyArray<DomainColumn<RefundSummary>> = [
 		header: "Amount",
 		kind: "money",
 		priority: 1,
-		// A refund is money going back, so it reads negative like a refund transaction.
 		cell: (refund) => `\u2212${formatMoney(refund.amount, refund.currency)}`,
 	},
 	{
@@ -272,7 +271,6 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 						truncate
 					/>
 					<Field label="Result" value={mpesa.result} />
-					{/* Daraja's checkout request id is the intent's provider id; repeat it only when they differ. */}
 					{intent.providerTransactionId === mpesa.checkoutRequestId ? null : (
 						<Field
 							label="Provider transaction ID"

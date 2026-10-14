@@ -1,4 +1,3 @@
-/* Popovers portal out of the scene, so they declare the scene's easing and shadow themselves. */
 .billing-agent-popover {
 	--bs-ease: cubic-bezier(0.23, 1, 0.32, 1);
 	--bs-shadow:
@@ -17,7 +16,6 @@
 	--border: var(--senly-color-border);
 }
 
-/* Tailwind v4's bare `border` defaults to currentColor; the vendored elements expect the theme border. */
 .billing-agent [class~="border"],
 .billing-agent-popover [class~="border"],
 .billing-agent-popover .divide-y > * {
@@ -178,7 +176,6 @@
 	min-height: 0;
 	padding: 1rem 1rem 0.75rem;
 	overflow-y: auto;
-	/* The scene drives its own smooth scrolling; browser anchoring would snap the view when the summary mounts. */
 	overflow-anchor: none;
 	overscroll-behavior: contain;
 	scrollbar-width: none;
@@ -461,7 +458,6 @@
 	transform-origin: center;
 }
 
-/* Only the running row spins; hidden spinners on other rows would keep animating for nothing. */
 .billing-agent__circle[data-state="input-available"]
 	.billing-agent__circle-spin
 	path {
@@ -557,7 +553,6 @@
 	color: var(--senly-color-destructive-subtle-foreground);
 }
 
-/* Margins instead of gap, so a closed result or approval adds no space and opens smoothly. */
 .billing-agent__task-body {
 	display: flex;
 	flex-direction: column;
@@ -938,7 +933,6 @@
 	padding-bottom: 0.25rem;
 }
 
-/* Before a run the composer holds two or three lines, so the typed prompt reads as a message, not a field. */
 .billing-agent[data-phase="idle"] .billing-agent__composer .senly-input-group {
 	min-height: 4.75rem;
 }

@@ -2,8 +2,6 @@ import * as z from "zod";
 
 import type { Pairing } from "./pairing.ts";
 
-// Responses are validated because the connector can be restarted or swapped mid-session.
-
 const VERSIONS_PATH = "/api/studio/reference/versions";
 const SCHEMA_PATH = "/api/studio/reference/schema";
 
@@ -14,7 +12,6 @@ export const apiVersionListSchema = z.object({
 
 export type ApiVersionList = z.infer<typeof apiVersionListSchema>;
 
-/** Loose objects on purpose: the document is forwarded whole, and stripping components breaks every $ref. */
 export const openApiDocumentSchema = z.looseObject({
 	openapi: z.string().min(1),
 	info: z.looseObject({
@@ -36,7 +33,6 @@ export const openApiDocumentSchema = z.looseObject({
 
 export type OpenApiDocument = z.infer<typeof openApiDocumentSchema>;
 
-/** Each failure kind renders its own recovery step, so they stay distinct. */
 export type ConnectorFailure =
 	| { kind: "unreachable"; detail: string }
 	| { kind: "unauthorized" }
@@ -60,7 +56,6 @@ const request = async (
 	search?: URLSearchParams,
 ): Promise<unknown> => {
 	const query = search === undefined ? "" : `?${search.toString()}`;
-	// Dev goes through Vite's proxy because the dev server's `Origin` isn't on the connector's allowlist.
 	const base = import.meta.env.DEV ? "" : `http://127.0.0.1:${pairing.port}`;
 	const url = `${base}${path}${query}`;
 
@@ -79,7 +74,6 @@ const request = async (
 		);
 	}
 
-	// The dev proxy answers 599 when the connector refuses the connection.
 	if (response.status === 599) {
 		throw new ConnectorError(
 			{ kind: "unreachable", detail: "Connection refused." },
@@ -131,7 +125,6 @@ const request = async (
 	return decoded;
 };
 
-// The connector's guard and the lane's handlers use different error envelope shapes.
 const errorEnvelopeSchema = z.object({
 	code: z.string().min(1).optional(),
 	error: z
@@ -163,7 +156,6 @@ export const fetchVersions = async (
 			"The connector's version list did not match the expected shape",
 		);
 	}
-	// Fold `current` into the list so the selector always has a valid selection.
 	const list = parsed.data;
 	return list.versions.includes(list.current)
 		? list

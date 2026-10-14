@@ -1,5 +1,3 @@
-/* Storage can throw even on reads, and callers run in renders or timers, so refusals return values instead. */
-
 export const readStored = (
 	storage: Pick<Storage, "getItem">,
 	key: string,

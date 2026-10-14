@@ -1,4 +1,3 @@
-/* The indicator is Postgres-sized; at translateX(100%) the control's rounded overflow clip trims it to MySQL. */
 .pf-database__indicator {
 	animation: pf-database-indicator var(--pf-cycle) var(--pf-ease-in-out)
 		calc(var(--pf-delay) * 1s) infinite both;

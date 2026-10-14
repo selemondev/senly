@@ -11,7 +11,6 @@ export type HandshakeInfo = {
 
 export const PROTOCOL_VERSION = "1.0" as const;
 
-/** Blank NODE_ENV is development; anything unrecognised is "unknown", so a typo never unlocks writes. */
 export const resolveEnvironment = (
 	nodeEnv: string | undefined,
 ): StudioEnvironment | "unknown" => {
@@ -35,7 +34,6 @@ export const buildHandshake = (input: {
 		protocolVersion: PROTOCOL_VERSION,
 		apiVersion: input.apiVersion,
 		appName: input.appName,
-		// The wire enum has no "unknown", so report the strictest one, matching readOnly.
 		environment: resolved === "unknown" ? "production" : resolved,
 		readOnly: input.readOnly,
 	};

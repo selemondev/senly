@@ -1,6 +1,5 @@
 import { cn } from "../kit/cn";
 
-/** A raised fragment of product UI: neutral shadow only, no colour. */
 export const raised =
 	"border border-fd-border bg-fd-card shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-12px_rgb(0_0_0/0.16)] dark:bg-fd-muted dark:shadow-[0_1px_2px_rgb(0_0_0/0.4),0_8px_24px_-12px_rgb(0_0_0/0.6)]";
 

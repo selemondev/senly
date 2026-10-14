@@ -34,13 +34,10 @@
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
-/* Open: the ring border marks which trigger owns the popup. */
 :where(.senly-date-picker[data-popup-open]) {
 	border-color: var(--senly-color-ring, #c94600);
 }
 
-/* Focus recolours the border and doubles it inward, so the field shows one colour with no gap.
- * border-color leaves the transition so the border turns in the same frame as the outline. */
 :where(.senly-date-picker:focus-visible) {
 	border-color: var(--senly-color-ring, #c94600);
 	outline: 1px solid var(--senly-color-ring, #c94600);
@@ -50,7 +47,6 @@
 
 :where(.senly-date-picker[aria-invalid="true"]) {
 	border-color: var(--senly-color-destructive, #d02334);
-	/* A second ring doubles the edge so invalid differs from rest by weight, not hue alone. */
 	box-shadow: 0 0 0 1px var(--senly-color-destructive, #d02334);
 }
 
@@ -83,7 +79,6 @@
 	white-space: nowrap;
 }
 
-/* The popover surface already draws the edge, so only spacing is set here. */
 :where(.senly-date-picker__popover) {
 	min-width: 0;
 	padding: 0.75rem;

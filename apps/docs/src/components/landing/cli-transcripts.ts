@@ -74,7 +74,6 @@ export const SPIN_FRAME_MS = 80;
 const PROMPT_OPEN_MS = 600;
 const PROMPT_STEP_MS = 250;
 const PROMPT_SUBMIT_MS = 450;
-/** One character typed into a text prompt; slower than the command so the answer reads as typed. */
 const TYPE_MS = 90;
 const CD_PAUSE_MS = 900;
 
@@ -87,10 +86,6 @@ export const isPrompt = (entry: TerminalEntry): entry is Prompt =>
 export const isNote = (entry: TerminalEntry): entry is NoteRow =>
 	"note" in entry;
 
-/**
- * Splits `text` into lines of at most `width` characters like clack's `wrapAnsi(text, width, { hard: true })`:
- * at spaces where it can, mid-word where a word alone is too long.
- */
 function wrap(text: string, width: number): string[] {
 	const lines: string[] = [];
 	let line = "";
@@ -110,13 +105,11 @@ function wrap(text: string, width: number): string[] {
 	return lines;
 }
 
-/** A note box laid out to `columns` like clack's `note`: the body wraps so the box is never wider than the terminal. */
 export function noteLayout(
 	{ title, body }: Note,
 	columns: number,
 ): { inner: number; body: string[][] } {
 	const lines = body.map((line) => wrap(line, Math.max(1, columns - 6)));
-	// Clack's inner width: the widest line or the title, plus two spaces before the right edge.
 	const inner =
 		Math.max(title.length, ...lines.flat().map((line) => line.length)) + 2;
 	return { inner, body: lines };
@@ -149,7 +142,6 @@ export function promptTyped(
 	);
 }
 
-/** The options an open list shows, windowed like clack's `limitOptions`: a `...` row stands in for each hidden side. */
 export interface OptionWindow {
 	from: number;
 	to: number;
@@ -162,7 +154,6 @@ export function optionWindow(
 	cursor: number,
 	maxItems = Number.POSITIVE_INFINITY,
 ): OptionWindow {
-	// Clack never windows below five rows; the `...` rows count toward the window.
 	const size = Math.max(maxItems, 5);
 	const first =
 		cursor >= size - 3
@@ -250,7 +241,6 @@ export const failure = (text: string): TerminalLine => ({
 	text: `  ${text}`,
 	tone: "red",
 });
-// On a terminal clack's spinner resolves to a step line.
 export const spinner = (label: string, done: string): TerminalLine => ({
 	...step(done),
 	spin: label,
@@ -291,13 +281,11 @@ const select = (
 	maxItems?: number,
 ) => prompt("select", message, options, [pick], maxItems);
 
-/** A line create-hono prints itself while init runs it, outside clack's gutter. U+2713, not the emoji-prone U+2714. */
 const created = (text: string): TerminalLine => ({
 	mark: ["green", "✓"],
 	text: ` ${text}`,
 });
 
-/** The frameworks init offers for a new app, in the CLI's FRAMEWORK_LABELS order; it doesn't create Remix apps. */
 const NEW_APP_FRAMEWORKS = [
 	"Next.js",
 	"Nuxt",
@@ -315,7 +303,6 @@ const NEW_APP_FRAMEWORKS = [
 	"Bun",
 ];
 
-/** Clack's note box, one entry per row so the rows print one after another like the other lines. */
 function note(title: string, body: readonly string[]): NoteRow[] {
 	const box: Note = { title, body };
 	return [

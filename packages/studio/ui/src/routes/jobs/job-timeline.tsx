@@ -1,4 +1,3 @@
-// Adapted from Workbench (github.com/pontusab/workbench), MIT © 2026 Pontus Abrahamsson.
 import { Card } from "@senly/ui/card";
 import type { ReactElement } from "react";
 
@@ -14,9 +13,7 @@ type TimelineSpan = {
 	startMs: number;
 	endMs: number;
 	tone: StatusTone;
-	/** Still growing: the bar ends at "now", not at a recorded time. */
 	open: boolean;
-	/** Shown instead of the duration when the span's end was never recorded. */
 	outcome?: string;
 };
 
@@ -24,7 +21,6 @@ type Timeline = {
 	startMs: number;
 	endMs: number;
 	spans: TimelineSpan[];
-	/** The attempt the run span shows, when earlier attempts are folded into the queued span. */
 	attempt: number;
 };
 
@@ -47,11 +43,6 @@ const instant = (iso: string | null): number | null => {
 	return Number.isNaN(ms) ? null : ms;
 };
 
-/**
- * Created → delayed → queued → run, from the job's own stamps. BullMQ keeps only the latest
- * attempt's start, so after a retry the queued span also covers earlier attempts and their backoff.
- * A job waiting on a retry ends with that wait; its last attempt's end is not recorded.
- */
 export const jobTimeline = (
 	job: Pick<
 		JobDetail,
@@ -149,7 +140,6 @@ export const jobTimeline = (
 	return { startMs: created, endMs, spans, attempt };
 };
 
-/** A waterfall: every bar sits on one shared time axis that starts when the job was created. */
 export const JobTimeline = ({ job }: { job: JobDetail }): ReactElement => {
 	const moving = job.state === "active" || WAITING_STATES[job.state] === true;
 	const now = useNow(moving ? 1_000 : 60_000);

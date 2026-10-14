@@ -12,9 +12,6 @@ import type {
 	ResponseMessage,
 } from "../protocol";
 
-// Runs before the UI or the reference module evaluates: it pairs the page, defaults the theme, and routes
-// every connector request to the in-browser worker.
-
 const PAIRING_KEY = "senly-studio.pairing";
 const THEME_KEY = "senly-studio.theme";
 
@@ -61,7 +58,6 @@ const onBootMessage = (event: MessageEvent<BootMessage>): void => {
 
 const WORKER_NAME = "senly-studio-demo";
 
-// The UI and the reference share one worker, and so one database, when the browser has SharedWorker.
 const connectWorker = (): Control => {
 	if (typeof SharedWorker === "function") {
 		try {
@@ -75,9 +71,7 @@ const connectWorker = (): Control => {
 			shared.port.addEventListener("message", onBootMessage);
 			shared.port.start();
 			return shared.port;
-		} catch {
-			// Some embedding contexts refuse SharedWorker; a dedicated worker does the same job for one page.
-		}
+		} catch {}
 	}
 	const worker = new Worker(__DEMO_WORKER_URL__, {
 		type: "module",
@@ -94,8 +88,6 @@ let bootState: BootMessage = { type: "boot", state: "loading", progress: 0 };
 tellParent({ source: PARENT_MESSAGE_SOURCE, state: "loading", progress: 0 });
 const control = connectWorker();
 
-// Ready for the parent means the worker has booted and the first route has rendered with its data, which
-// the page shows by going quiet: no request in flight for a short while, then a painted frame.
 let inFlight = 0;
 let answered = 0;
 let readySent = false;
@@ -112,7 +104,6 @@ const sendReady = (): void => {
 
 const afterPaint = (): Promise<void> => {
 	const { promise, resolve } = Promise.withResolvers<void>();
-	// A hidden iframe gets no animation frames, so a timer stands in.
 	const fallback = window.setTimeout(resolve, 500);
 	requestAnimationFrame(() =>
 		requestAnimationFrame(() => {
@@ -208,10 +199,8 @@ const demoFetch = async (
 				status: message.status,
 				headers,
 			});
-			// A constructed Response has an empty url, and the Reference prints the url under each result.
 			Object.defineProperty(response, "url", { value: request.url });
 			resolve(response);
-			// An open event stream is the page idling, not loading.
 			if (headers.get("content-type")?.startsWith("text/event-stream"))
 				uncount();
 			return;
@@ -225,7 +214,6 @@ const demoFetch = async (
 			finish();
 			return;
 		}
-		// fetch reports a dead connection as a TypeError, which the apps already map to "unreachable".
 		const failure = new TypeError(message.message);
 		if (responded) stream?.error(failure);
 		else reject(failure);
@@ -249,7 +237,6 @@ const demoFetch = async (
 	return promise;
 };
 
-// Both apps call the connector at its loopback address in production builds; the range matches the pairing check.
 const CONNECTOR_URL = /^http:\/\/127\.0\.0\.1:(498[3-9]|499[0-3])\//;
 
 const realFetch = window.fetch.bind(window);

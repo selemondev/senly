@@ -35,7 +35,6 @@ export const WritePreviewList = ({
 		{statements.map((statement) => (
 			<li className="console-confirm__statement" key={statement.index}>
 				<div className="console-confirm__statement-head">
-					{/* Every kind shares one colour: the statement text, not the badge, shows the risk. */}
 					<span className="console-confirm__kind" data-kind={statement.kind}>
 						{statement.kind}
 					</span>
@@ -60,7 +59,6 @@ export const WriteConfirmSheet = ({
 	confirming: ConfirmingWrite | null;
 	onConfirm: () => void;
 	onDismiss: () => void;
-	/** Where focus returns on close, since the opener is gone by then. */
 	returnFocus: () => HTMLElement | null;
 }): ReactElement => {
 	const count = confirming?.preview.statements.length ?? 0;
@@ -68,7 +66,6 @@ export const WriteConfirmSheet = ({
 	return (
 		<Dialog
 			open={confirming !== null}
-			// Every close is a refusal; only the confirm button sends.
 			onOpenChange={(open) => {
 				if (!open) onDismiss();
 			}}
@@ -91,7 +88,6 @@ export const WriteConfirmSheet = ({
 					<Button variant="outline" size="sm" onClick={onDismiss}>
 						Cancel
 					</Button>
-					{/* The one press in the console that can't be undone, so it gets the destructive fill. */}
 					<Button variant="destructive" size="sm" onClick={onConfirm}>
 						Run {scope}
 					</Button>

@@ -56,7 +56,6 @@ const PICK_CUSTOMER = "Pick a customer.";
 const asSentence = (message: string): string =>
 	/[.!?]$/.test(message) ? message : `${message}.`;
 
-/** The duplicate-number refusal belongs to the phone field; every other refusal stays in the panel. */
 const duplicatePhoneRefusal = (error: Error | null): string | undefined =>
 	error instanceof DomainLaneError &&
 	error.code === "invalid_input" &&
@@ -67,7 +66,6 @@ const duplicatePhoneRefusal = (error: Error | null): string | undefined =>
 type CreateValues = { customerId: string | null; phoneNumber: string };
 type CreateErrors = { customer?: string; phone?: string };
 
-/** The SDK's own schema decides, so the sheet refuses exactly what the callable would. */
 const validateCreate = (
 	values: CreateValues,
 ):
@@ -78,7 +76,6 @@ const validateCreate = (
 		phone_number: values.phoneNumber,
 	});
 	if (parsed.success) {
-		// The input type, not the parsed one: the callable fills the provider default itself.
 		return {
 			state: "ready",
 			input: {
@@ -87,7 +84,6 @@ const validateCreate = (
 			},
 		};
 	}
-	// An empty picker reads as an instruction, not as the schema's type complaint.
 	const errors: CreateErrors =
 		values.customerId === null ? { customer: PICK_CUSTOMER } : {};
 	for (const issue of parsed.error.issues) {
@@ -99,7 +95,6 @@ const validateCreate = (
 	return { state: "invalid", errors };
 };
 
-/** The box takes only the nine digits; state keeps the full `+254…` string the schema matches. */
 const PhoneNumberField = ({
 	value,
 	error,
@@ -167,7 +162,6 @@ const CustomerField = ({
 	</Field>
 );
 
-/** `customerId` fixes the customer, as on a customer's own page; a refusal stays in the sheet with the values. */
 export const PaymentMethodCreateSheet = ({
 	open,
 	onOpenChange,
@@ -194,7 +188,6 @@ export const PaymentMethodCreateSheet = ({
 		if (open) reset();
 	}, [open, reset]);
 
-	// A prefilled customer can change under a mounted sheet, as when the customer page swaps records.
 	const [seededCustomer, setSeededCustomer] = useState(customerId);
 	if (seededCustomer !== customerId) {
 		setSeededCustomer(customerId);
@@ -226,7 +219,6 @@ export const PaymentMethodCreateSheet = ({
 				});
 				setValues(fresh());
 				onOpenChange(false);
-				// From the list, land on the new method; a customer's page shows it in its own card.
 				if (!locked) {
 					void navigate({
 						to: "/payment-methods/$id",
@@ -310,7 +302,6 @@ export const PaymentMethodCreateSheet = ({
 	);
 };
 
-/** Only a detached method attaches; the SDK refuses one that already belongs to a customer. */
 export const PaymentMethodAttachSheet = ({
 	paymentMethod,
 	open,
@@ -432,7 +423,6 @@ const metadataFormFor = (metadata: unknown): MetadataForm => {
 	return { shown, values: shown };
 };
 
-/** Metadata is sent whole or not at all: the column is assigned, so a partial bag would delete keys. */
 export const PaymentMethodMetadataSheet = ({
 	paymentMethod,
 	open,
@@ -457,7 +447,6 @@ export const PaymentMethodMetadataSheet = ({
 		if (open) reset();
 	}, [open, reset]);
 
-	// Re-read on open, so a stale metadata bag never overwrites keys written since.
 	if (seeded !== open) {
 		setSeeded(open);
 		if (open) {
@@ -476,7 +465,6 @@ export const PaymentMethodMetadataSheet = ({
 			focusInvalid(invalid, form.values);
 			return;
 		}
-		// The callable refuses an empty body, so an unchanged bag just closes.
 		if (patch.state === "unchanged") {
 			onOpenChange(false);
 			return;
@@ -566,7 +554,6 @@ export const PaymentMethodMetadataSheet = ({
 	);
 };
 
-/** Delete has no undo, so the reader types the phone number first. */
 export const PaymentMethodDeleteDialog = ({
 	paymentMethod,
 	open,

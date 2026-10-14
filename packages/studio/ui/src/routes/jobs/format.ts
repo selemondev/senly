@@ -14,7 +14,6 @@ const SECONDS = new Intl.NumberFormat("en-US", {
 	maximumFractionDigits: 1,
 });
 
-/** Job durations run from milliseconds to hours, so the unit grows with the value: `850 ms`, `4.2 s`, `3 m 12 s`, `1 h 4 m`. */
 export const formatDurationMs = (ms: number | null): string => {
 	if (ms === null || !Number.isFinite(ms)) return "—";
 	const value = Math.max(0, ms);
@@ -34,7 +33,6 @@ const JOB_ID_MAX = 14;
 const JOB_ID_EDGE = 6;
 const REPEAT_PREFIX = "repeat:";
 
-/** Job ids are free-form (`repeat:payment-status-poll:1791…`), so a long one keeps 6 characters at each end; a repeat id drops `repeat:` so its scheduler key and run timestamp show. */
 export const shortJobId = (id: string): string => {
 	if (id.length <= JOB_ID_MAX) return id;
 	const body = id.startsWith(REPEAT_PREFIX)
@@ -44,7 +42,6 @@ export const shortJobId = (id: string): string => {
 	return `${body.slice(0, JOB_ID_EDGE)}…${body.slice(-JOB_ID_EDGE)}`;
 };
 
-/** The jobs lists' ID column: `idColumn`'s header, classes and title, with `shortJobId` in the cell. */
 export const jobIdColumn = <T>(getId: (row: T) => string): DomainColumn<T> => ({
 	id: "id",
 	header: "ID",
@@ -62,7 +59,6 @@ const firstLine = (text: string): string =>
 		.map((line) => line.replace(/\s+/g, " ").trim())
 		.find((line) => line !== "") ?? "";
 
-// Only real markup counts, so a message like "Expected Array<string>" keeps its angle brackets.
 const HTML_START =
 	/<(?:!doctype|html|head|body|title|h[1-6]|p|div|pre|center)\b[^>]*>/i;
 const HTML_TITLE = /<title[^>]*>([^<]*)<\/title>/i;
@@ -71,7 +67,6 @@ const HTML_TAG = /<[^>]*>/;
 const ENTITIES: Record<"amp" | "lt" | "gt" | "quot" | "#39" | "nbsp", string> =
 	{ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", nbsp: " " };
 
-/** A failure's first readable line: an HTML error page (`HTTP 502: <html>…`) reads as its prefix plus the page title. */
 export const failedReasonSummary = (reason: string): string => {
 	const start = reason.search(HTML_START);
 	let summary = firstLine(start === -1 ? reason : reason.slice(0, start));
@@ -103,7 +98,6 @@ const sentenceCase = (raw: string): string => {
 	return text.charAt(0).toUpperCase() + text.slice(1);
 };
 
-/** Senly's queue keys by the suffix its BullMQ name carries (`senly-payment-process`). */
 const CORE_QUEUE_SUFFIXES: Record<string, string> = {
 	"webhook-delivery": "webhook",
 	"payment-process": "payment",
@@ -121,7 +115,6 @@ const labelForKey = (key: string): string =>
 		? `${sentenceCase(key.slice(PLUGIN_KEY.length))} plugin`
 		: sentenceCase(key);
 
-/** A reader-facing queue name: `payment` → `Payment`, `plugin:discord` → `Discord plugin`; the BullMQ name is the fallback. */
 export const queueLabel = (name: string, key?: string): string => {
 	if (key !== undefined && key !== "") return labelForKey(key);
 	if (name.startsWith(PLUGIN_NAME)) {

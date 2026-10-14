@@ -26,7 +26,6 @@ const TAB_LABELS: Record<JobsTab, string> = {
 	schedulers: "Schedulers",
 };
 
-/** The tab a path belongs to; a job's own page sits outside the tab row. */
 const jobsTabOf = (pathname: string): JobsTab | undefined => {
 	const [section, ...rest] = pathname
 		.replace(/^\/jobs\/?/, "")
@@ -37,7 +36,6 @@ const jobsTabOf = (pathname: string): JobsTab | undefined => {
 	return TABS.find((tab) => tab !== "overview" && tab === section);
 };
 
-/** Matches the tab row's edge fade in jobs.css, so the scrolled-to tab clears it. */
 const TAB_EDGE_FADE = 24;
 
 export const JobsLayout = (): ReactElement => {
@@ -52,7 +50,6 @@ export const JobsLayout = (): ReactElement => {
 	}>({ open: false, draft: undefined });
 	const barRef = useRef<HTMLDivElement>(null);
 
-	// Scrolls only the tab row: `scrollIntoView` would also scroll the page to reach it.
 	useEffect(() => {
 		const list =
 			barRef.current?.querySelector<HTMLElement>(".senly-tabs__list");
@@ -66,7 +63,6 @@ export const JobsLayout = (): ReactElement => {
 		else if (after > 0) list.scrollLeft += after;
 	}, [tab]);
 
-	// Stable, so pages that list `open` in an effect or memo do not re-run on every layout render.
 	const openSheet = useCallback((draft?: JobDraft) => {
 		setSheet({ open: true, draft });
 	}, []);

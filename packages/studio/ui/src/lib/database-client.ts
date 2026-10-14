@@ -28,7 +28,6 @@ import { ConnectorError } from "./connector";
 import type { ConnectorClient } from "./connector";
 import type { Pairing } from "./pairing";
 
-/** The lane's `{ code, message }` error body, so the explorer can explain why a read failed instead of showing a driver message. */
 export class DatabaseLaneError extends Error {
 	readonly code: DatabaseErrorCode;
 	readonly status: number;
@@ -52,17 +51,14 @@ export class DatabaseLaneError extends Error {
 }
 
 export type DatabaseClient = {
-	/** Same pairing identity the handshake key uses, so caches drop together. */
 	id: string;
 	fetchSchemaSnapshot(signal?: AbortSignal): Promise<SchemaSnapshot>;
 	fetchRows(query: RowsQuery, signal?: AbortSignal): Promise<RowsPage>;
 	fetchRowCount(query: RowsQuery, signal?: AbortSignal): Promise<RowCount>;
-	/** A write runs only with the `confirmationToken` a `confirmation_required` reply issued for the same document. */
 	runQuery(request: QueryRequest, signal?: AbortSignal): Promise<QueryResult>;
 	cancelQuery(runId: string, signal?: AbortSignal): Promise<CancelResult>;
 };
 
-/** The count route reads only the table and filters, so paging and ordering are not sent. */
 const encodeCountQuery = (query: RowsQuery): string => {
 	const params = new URLSearchParams();
 	params.set("table", query.table);
@@ -76,7 +72,6 @@ const encodeCountQuery = (query: RowsQuery): string => {
 	return params.toString();
 };
 
-/** The console's `write_statement` is also a 403, so only a 403 without the lane envelope is the origin gate. */
 const isLaneError = async (response: Response): Promise<boolean> => {
 	try {
 		return databaseErrorSchema.safeParse(await response.json()).success;
@@ -96,9 +91,7 @@ export const createDatabaseClient = (
 		let body: unknown = null;
 		try {
 			body = await response.json();
-		} catch {
-			// A non-JSON error body is a protocol failure, handled below.
-		}
+		} catch {}
 		const parsed = databaseErrorSchema.safeParse(body);
 		if (parsed.success) {
 			throw new DatabaseLaneError(
@@ -136,7 +129,6 @@ export const createDatabaseClient = (
 			);
 		}
 
-		// The dev proxy answers 599 when the connector refused the connection.
 		if (import.meta.env.DEV && response.status === 599) {
 			throw new ConnectorError(
 				"unreachable",
@@ -195,7 +187,6 @@ export const createDatabaseClient = (
 			);
 		}
 
-		// The dev proxy answers 599 when the connector refused the connection.
 		if (import.meta.env.DEV && response.status === 599) {
 			throw new ConnectorError(
 				"unreachable",
@@ -245,7 +236,6 @@ export const createDatabaseClient = (
 				signal,
 			),
 		runQuery: (input, signal) => {
-			// Validated before sending so an over-long or empty draft fails without a round trip.
 			const parsed = queryRequestSchema.safeParse(input);
 			if (!parsed.success) {
 				return Promise.reject(

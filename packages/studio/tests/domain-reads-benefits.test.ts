@@ -48,7 +48,6 @@ type SeedBenefit = {
 	deleted: boolean;
 };
 
-// Ids ascend with created_at, as uuidv7 ids do, so "newest first" is one exact order.
 const BENEFITS: SeedBenefit[] = [
 	{
 		n: 1,
@@ -236,7 +235,6 @@ describe.skipIf(skip !== null)(
 				);
 			}
 
-			// Inserted in attach order; the bigserial id records it.
 			for (const [product, benefit] of [
 				[PRODUCT_GROWTH, 1],
 				[PRODUCT_SCALE, 1],

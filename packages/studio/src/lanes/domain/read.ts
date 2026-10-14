@@ -1,7 +1,3 @@
-/**
- * Domain lane reads go through the instance's adapters, never raw SQL.
- * The context is typed structurally so other `@senly/core` releases still type-check.
- */
 import * as z from "zod";
 
 import {
@@ -152,7 +148,6 @@ export type CountableModel =
 	| "payment_intents"
 	| "webhook_deliveries";
 
-/** A subset of Senly's `Where`; `connector` splits AND and OR groups so a search's OR cannot swallow the soft-delete filter. */
 export type DomainWhere = {
 	field: string;
 	value: string | boolean | Date | string[] | null;
@@ -168,7 +163,6 @@ export type SdkCustomer = {
 	last_name: string | null;
 	external_id: string | null;
 	metadata?: unknown;
-	/** Absent on a @senly/core without test clocks. */
 	test_clock_id?: string | null;
 	created_at: number;
 };
@@ -257,8 +251,6 @@ type SdkSeat = {
 	assigned_at: number;
 };
 
-// The schemas mark `updated_at` nullable, but every table below declares it NOT NULL.
-
 export type SdkPaymentIntentFull = {
 	id: string;
 	status: string;
@@ -281,7 +273,6 @@ export type SdkPaymentIntentFull = {
 	updated_at: number | null;
 };
 
-/** A transaction as the SDK returns it, without `currency` (see {@link TRANSACTION_CURRENCY}). Unix seconds. */
 export type SdkTransactionFull = {
 	id: string;
 	customer_id: string;
@@ -372,7 +363,6 @@ export type SdkPrice = {
 	created_at: number;
 };
 
-/** A product as the SDK returns it, without `tax`, which the SDK omits. Unix seconds. */
 export type SdkProduct = {
 	id: string;
 	name: string;
@@ -423,7 +413,6 @@ export type SdkMeter = {
 	updated_at: number | null;
 };
 
-/** A discount as the SDK returns it; `times_redeemed` counts redemption rows and is not a column. */
 export type SdkDiscount = {
 	id: string;
 	code: string;
@@ -513,10 +502,8 @@ export type InvoiceFilter = {
 	status?: string;
 };
 
-/** The lane sends none of these: the explorer's search is a substring across four columns, which equality cannot express. */
 export type CustomerFilter = { email?: string; phone_number?: string };
 
-/** `listPrices` filters minus `currency`, since the SDK prices in KES only. */
 export type PriceFilter = {
 	product_id?: string;
 	active?: boolean;
@@ -524,7 +511,6 @@ export type PriceFilter = {
 	pricing_model?: string;
 };
 
-/** A `customers` row as stored; Senly's generated row types erase columns, so the lane names what it reads. */
 type CustomerRow = {
 	id: string;
 	email: string | null;
@@ -535,7 +521,6 @@ type CustomerRow = {
 	created_at: Date;
 };
 
-/** A `ledger_entries` row; no typed SDK method serves the ledger. */
 export type LedgerEntryRow = {
 	id: string;
 	entry_group_id: string;
@@ -550,7 +535,6 @@ export type LedgerEntryRow = {
 	created_at: Date;
 };
 
-/** A `payment_receipts` row; the link columns hold bare uuids and no typed SDK method lists receipts. */
 export type PaymentReceiptRow = {
 	id: string;
 	payment_provider: string;
@@ -578,10 +562,8 @@ export type PaymentReceiptRow = {
 	updated_at: Date;
 };
 
-/** The two `invoices` columns a receipt page reads. */
 type InvoiceNumberRow = { id: string; number: string };
 
-/** A `payment_methods` row; the SDK finders skip soft-deleted methods, which the `deleted` filter lists. */
 export type PaymentMethodRow = {
 	id: string;
 	customer_id: string | null;
@@ -596,7 +578,6 @@ export type PaymentMethodRow = {
 	updated_at: Date | null;
 };
 
-/** The `invoices` columns a payment method page lists. */
 type InvoiceChargeRow = {
 	id: string;
 	number: string;
@@ -606,14 +587,12 @@ type InvoiceChargeRow = {
 	due_date: Date | null;
 };
 
-/** The `subscriptions` columns a payment method page lists. */
 type SubscriptionChargeRow = {
 	id: string;
 	status: string;
 	current_period_end: Date;
 };
 
-/** A `benefits` row; the SDK finders skip soft-deleted benefits, which the `deleted` filter lists and a detail opens. */
 type BenefitRow = {
 	id: string;
 	type: string;
@@ -629,7 +608,6 @@ type BenefitRow = {
 	updated_at: Date | null;
 };
 
-/** A `product_benefits` link; its bigint id only orders links by when they were attached. */
 type ProductBenefitRow = {
 	id: number;
 	product_id: string;
@@ -637,7 +615,6 @@ type ProductBenefitRow = {
 	created_at: Date;
 };
 
-/** A `benefit_grants` row; no typed SDK method lists grants. */
 type BenefitGrantRow = {
 	id: string;
 	benefit_id: string;
@@ -666,7 +643,6 @@ type BenefitFulfillmentRow = {
 	updated_at: Date | null;
 };
 
-/** `size` is a bigint, which some drivers answer as a string. */
 type BenefitFileRow = {
 	id: string;
 	benefit_id: string;
@@ -676,7 +652,6 @@ type BenefitFileRow = {
 	created_at: Date;
 };
 
-/** The `license_keys` columns a grant page shows; the raw `key` column is never read into an answer. */
 type LicenseKeyRow = {
 	id: string;
 	display_key: string;
@@ -732,7 +707,6 @@ type SubscriptionItemRow = {
 	created_at: Date;
 };
 
-/** Methods, not function properties, so a real context's generic `count` and `findMany` stay assignable. */
 export type DomainContext = {
 	adapter: {
 		count(data: {
@@ -1015,7 +989,6 @@ export type DomainContext = {
 	};
 };
 
-/** Literals mirror `@senly/shared`'s enums because studio does not depend on that package. */
 const STATUS = {
 	activeSubscription: "ACTIVE",
 	openInvoice: "OPEN",
@@ -1074,10 +1047,8 @@ const toInvoice = (invoice: SdkInvoice): CustomerInvoice => ({
 	createdAt: isoFromUnix(invoice.created_at),
 });
 
-/** The `currency` column is a one-member enum the SDK omits, so the lane states its only value. */
 const TRANSACTION_CURRENCY = "KES";
 
-/** Text with at least one visible character; a blank value reads as absent. */
 const visibleText = z.string().regex(/\S/);
 
 const receiptMetadataSchema = z.object({
@@ -1096,7 +1067,6 @@ export const failureMessageOf = (lastError: unknown): string | null => {
 	return parsed.success ? parsed.data.message : null;
 };
 
-/** Status, type and trigger are column-constrained enum labels, so the casts only re-attach the wire's unions. */
 export const toPaymentIntentSummary = (
 	intent: SdkPaymentIntentFull,
 	customerName: string | null,
@@ -1179,7 +1149,6 @@ export const toEndpointSummary = (
 	createdAt: isoFromUnix(endpoint.created_at),
 });
 
-/** Reads `type` from the delivery payload to avoid a per-row event lookup; null unless it is a string. */
 export const eventTypeFromPayload = (payload: unknown): string | null =>
 	typeof payload === "object" &&
 	payload !== null &&
@@ -1220,7 +1189,6 @@ export const toLedgerEntry = (row: LedgerEntryRow): LedgerEntry => ({
 	sourceId: row.source_id,
 	transactionId: row.transaction_id,
 	description: row.description,
-	// Whole seconds, so a row read directly matches the same fact read through the SDK.
 	createdAt: isoFromUnix(Math.floor(row.created_at.getTime() / 1000)),
 });
 
@@ -1230,17 +1198,13 @@ export const toPriceSummary = (
 ): PriceSummary => ({
 	id: price.id,
 	productId: price.product_id,
-	// Tiered models store a default `0` amount, which is not a price.
 	unitAmount:
 		price.pricing_model === "TIERED" || price.pricing_model === "VOLUME"
 			? null
 			: price.unit_amount,
 	currency: price.currency,
-	// SAFETY: a `price_type` enum label; the column constrains membership.
 	type: price.type as PriceSummary["type"],
-	// SAFETY: a `model_type` enum label; the column constrains membership.
 	model: price.pricing_model as PriceSummary["model"],
-	// SAFETY: a `billing_interval_type` label or null, column-constrained.
 	billingInterval: price.billing_interval as PriceSummary["billingInterval"],
 	billingIntervalCount: price.billing_interval_count,
 	active: price.active,
@@ -1254,7 +1218,6 @@ export const toProductSummary = (product: SdkProduct): ProductSummary => ({
 	id: product.id,
 	name: product.name,
 	description: product.description,
-	// SAFETY: a `product_type` enum label or null; the column constrains it.
 	type: product.type as ProductSummary["type"],
 	active: product.active,
 	defaultPrice:
@@ -1297,7 +1260,6 @@ export const toMeterSummary = (meter: SdkMeter): MeterSummary => ({
 	createdAt: isoFromUnix(meter.created_at),
 });
 
-/** `state` is derived from the wire fields so the lane and the contract share one rule. */
 export const toDiscountSummary = (
 	discount: SdkDiscount,
 	now: Date,
@@ -1306,10 +1268,8 @@ export const toDiscountSummary = (
 		id: discount.id,
 		code: discount.code,
 		name: discount.name,
-		// SAFETY: a `discount_type` enum label; the column constrains it.
 		type: discount.type as DiscountSummary["type"],
 		value: discount.value,
-		// SAFETY: a `discount_duration` enum label; the column constrains it.
 		duration: discount.duration as DiscountSummary["duration"],
 		durationInMonths: discount.duration_in_months,
 		maxUses: discount.max_uses,
@@ -1348,7 +1308,6 @@ const toDiscountRedemption = (
 	createdAt: isoFromUnix(redemption.created_at),
 });
 
-/** The customers list's naming order without its id fallback, since the row already carries the id. */
 export const customerDisplayName = (customer: SdkCustomer): string | null => {
 	const name = [customer.first_name, customer.last_name]
 		.filter((part): part is string => part !== null && part !== "")
@@ -1363,7 +1322,6 @@ export const customerDisplayName = (customer: SdkCustomer): string | null => {
 
 const SECONDS_PER_DAY = 86_400;
 
-/** The SDK stores only `due_date`, which finalize may re-anchor, so only a draft's interval is recoverable. */
 const daysUntilDueOf = (invoice: SdkInvoice): number | null =>
 	invoice.status === "DRAFT" &&
 	invoice.collection_method === "SEND_INVOICE" &&
@@ -1371,7 +1329,6 @@ const daysUntilDueOf = (invoice: SdkInvoice): number | null =>
 		? Math.round((invoice.due_date - invoice.created_at) / SECONDS_PER_DAY)
 		: null;
 
-/** Status and collection method are column-constrained enum labels, so the casts only re-attach the wire's unions. */
 export const toInvoiceSummary = (
 	invoice: SdkInvoice,
 	customerName: string | null,
@@ -1422,7 +1379,6 @@ export const toInvoiceLine = (line: SdkInvoiceLine): InvoiceLine => ({
 	periodEnd: isoOrNull(line.invoice_period_end),
 });
 
-/** Soft-deleted rows are excluded to match the SDK's lists; the 24h pair shares one `since` so the counts describe one instant. */
 export const readCounters = async (
 	ctx: DomainContext,
 	now: Date,
@@ -1448,7 +1404,6 @@ export const readCounters = async (
 	] = await Promise.all([
 		ctx.adapter.count({ model: "customers", where: [notDeleted] }),
 		ctx.adapter.count({ model: "products", where: [notDeleted] }),
-		// Live prices are every price less the archived ones, using the SDK finders' archive test (see {@link ARCHIVED_PRICE}).
 		ctx.adapter.count({ model: "prices" }),
 		ctx.adapter.count({ model: "prices", where: [ARCHIVED_PRICE] }),
 		ctx.adapter.count({ model: "discounts", where: [notDeleted] }),
@@ -1479,10 +1434,8 @@ export const readCounters = async (
 	};
 };
 
-/** `listCustomers` uses prefixed ids but `adapter.findMany` uses bare uuids, so the search translates both ways. */
 const CUSTOMER_ID_PREFIX = "cus_";
 
-/** The database only narrows the search (see {@link caseFoldedPattern}), so it scans in batches until a page fills. */
 const SEARCH_SCAN_BATCH = 200;
 
 type CursorWindow = {
@@ -1530,10 +1483,6 @@ const cursorPage = <T>(
 	return { rows: page, hasMore: rows.length > limit };
 };
 
-/**
- * Postgres `LIKE` is case-sensitive and the adapters lack `ilike`, so cased characters become `_` and {@link includesTerm} decides.
- * `LIKE` metacharacters are escaped, and iterating by code point keeps one `_` per character.
- */
 const caseFoldedPattern = (term: string): string => {
 	let pattern = "";
 	for (const char of term) {
@@ -1553,12 +1502,9 @@ const rowToCustomerSummary = (row: CustomerRow): CustomerSummary => ({
 	firstName: row.first_name,
 	lastName: row.last_name,
 	externalId: row.external_id,
-	// The SDK truncates `created_at` to whole seconds, so the searched path
-	// does too: a customer's timestamp must not depend on how it was found.
 	createdAt: isoFromUnix(Math.floor(row.created_at.getTime() / 1000)),
 });
 
-/** Every word must appear in the email, phone (leading `+` ignored), first or last name, so a full name can span columns. */
 export const customerMatchesTerm = (
 	row: Pick<CustomerRow, "email" | "phone_number" | "first_name" | "last_name">,
 	term: string,
@@ -1577,13 +1523,11 @@ export const customerMatchesTerm = (
 			);
 		});
 
-/** `listCustomers` filters only by equality, so search reproduces its paging contract through the adapter. */
 const searchCustomers = async (
 	ctx: DomainContext,
 	query: CustomerListQuery,
 	term: string,
 ): Promise<CustomerList> => {
-	// The store cannot ask "every word in some column", so SQL narrows by the longest word and {@link customerMatchesTerm} checks all.
 	const lead = term
 		.trim()
 		.split(/\s+/)
@@ -1615,15 +1559,12 @@ const searchCustomers = async (
 			limit: SEARCH_SCAN_BATCH,
 			sortBy: { field: "id", direction },
 		});
-		// SAFETY: `customers` columns per the Senly schema; generated row types erase them (see {@link CustomerRow}).
 		const rows = page as CustomerRow[];
 
 		for (const row of rows) {
 			if (customerMatchesTerm(row, term)) matched.push(row);
 		}
 
-		// One row past the page is all `hasMore` needs, and a short batch means
-		// the window is exhausted.
 		if (matched.length > query.limit || rows.length < SEARCH_SCAN_BATCH) break;
 		bound = rows[rows.length - 1]?.id ?? null;
 	}
@@ -1655,16 +1596,13 @@ export const readCustomers = async (
 	};
 };
 
-/** Fetches the customer first so a missing one answers `unknown_customer` instead of an empty page. */
 export const readCustomerDetail = async (
 	ctx: DomainContext,
 	customerId: string,
-	/** Resolves the customer's test clock; the clock lives behind `$api`, not the adapter. */
 	clockOf: (
 		testClockId: string,
 	) => Promise<CustomerDetail["testClock"]> = async () => null,
 ): Promise<CustomerDetail> => {
-	// A malformed id would fail as a uuid parse error, which reads as "instance unreachable".
 	if (!customerIdSchema.safeParse(customerId).success) {
 		throw new StudioDomainError(
 			"unknown_customer",
@@ -1780,7 +1718,6 @@ export const readPaymentIntents = async (
 	};
 };
 
-/** The bare uuid of the paybill receipt linked by `field`; STK charges have none. */
 const findPaybillReceiptId = async (
 	ctx: DomainContext,
 	field: "payment_intent_id" | "transaction_record_id",
@@ -1794,7 +1731,6 @@ const findPaybillReceiptId = async (
 	return receipt?.id ?? null;
 };
 
-/** Related lists key on the bare uuid, which is what `events.object_id` stores. */
 export const readPaymentIntentDetail = async (
 	ctx: DomainContext,
 	intentId: string,
@@ -1824,7 +1760,6 @@ export const readPaymentIntentDetail = async (
 		ctx.internalAdapter.findRefundsByPaymentIntent(physicalId),
 		findPaybillReceiptId(ctx, "payment_intent_id", physicalId),
 	]);
-	// Unpaged finders return storage order, so sort newest first and cap.
 	const newestTransactions = [...transactions]
 		.sort((a, b) => b.created_at - a.created_at)
 		.slice(0, DETAIL_RELATED_LIMIT);
@@ -1884,7 +1819,6 @@ export const readTransactions = async (
 	};
 };
 
-/** Returns every ledger entry unpaged, since a balance is readable only whole; no typed SDK method serves the ledger. */
 export const readTransactionDetail = async (
 	ctx: DomainContext,
 	transactionId: string,
@@ -1918,7 +1852,6 @@ export const readTransactionDetail = async (
 	if (summary === undefined) {
 		throw new Error("a transaction mapped to no summary");
 	}
-	// SAFETY: `ledger_entries` columns per the Senly schema; generated row types erase them (see {@link LedgerEntryRow}).
 	const ledger = rows as LedgerEntryRow[];
 
 	return {
@@ -1933,7 +1866,6 @@ export const readTransactionDetail = async (
 	};
 };
 
-/** Mirrors {@link receiptMatchOf}: the links a receipt stores decide its match. */
 const RECEIPT_MATCH_WHERE: Record<ReceiptMatch, DomainWhere[]> = {
 	matched: [{ field: "matched_invoice_id", value: null, operator: "ne" }],
 	claimed: [
@@ -1953,7 +1885,6 @@ const receiptMatchOf = (
 	return row.payment_intent_id === null ? "unmatched" : "claimed";
 };
 
-/** M-Pesa sends absent optional fields as empty strings. */
 const blankToNull = (value: string | null): string | null =>
 	value === null || value.trim() === "" ? null : value;
 
@@ -1971,7 +1902,6 @@ const receiptPayerName = (row: PaymentReceiptRow): string | null => {
 	return name === "" ? null : name;
 };
 
-/** Every word must appear in the receipt number, account number, payer phone (leading `+` ignored) or a payer name part. */
 const receiptMatchesTerm = (row: PaymentReceiptRow, term: string): boolean =>
 	term
 		.toLowerCase()
@@ -1990,7 +1920,6 @@ const receiptMatchesTerm = (row: PaymentReceiptRow, term: string): boolean =>
 			);
 		});
 
-/** SQL narrows by the longest word; {@link receiptMatchesTerm} checks them all. */
 const receiptSearchClauses = (term: string): DomainWhere[] => {
 	const lead = term
 		.trim()
@@ -2047,7 +1976,6 @@ const toReceiptSummary = (
 	createdAt: isoFromUnix(unixFromDate(row.created_at)),
 });
 
-/** One invoice read per page names every matched receipt's invoice. */
 const toReceiptSummaries = async (
 	ctx: DomainContext,
 	rows: PaymentReceiptRow[],
@@ -2067,7 +1995,6 @@ const toReceiptSummaries = async (
 					where: [{ field: "id", value: invoiceIds, operator: "in" }],
 					limit: invoiceIds.length,
 				});
-	// SAFETY: `invoices` columns per the Senly schema (see {@link InvoiceNumberRow}).
 	const numbers = new Map(
 		(invoices as InvoiceNumberRow[]).map((invoice) => [
 			invoice.id,
@@ -2084,7 +2011,6 @@ const toReceiptSummaries = async (
 	);
 };
 
-/** Receipts have no SDK list, so the lane pages rows newest first by their uuidv7 id. */
 export const readReceipts = async (
 	ctx: DomainContext,
 	query: ReceiptListQuery,
@@ -2108,7 +2034,6 @@ export const readReceipts = async (
 			limit: batch,
 			sortBy: { field: "id", direction },
 		});
-		// SAFETY: `payment_receipts` columns per the Senly schema (see {@link PaymentReceiptRow}).
 		const rows = page as PaymentReceiptRow[];
 
 		for (const row of rows) {
@@ -2127,7 +2052,6 @@ export const readReceipts = async (
 	};
 };
 
-/** The customer comes from the matched invoice, else from the claiming payment intent. */
 export const readReceiptDetail = async (
 	ctx: DomainContext,
 	receiptId: string,
@@ -2150,7 +2074,6 @@ export const readReceiptDetail = async (
 			`no receipt "${receiptId}" on this instance.`,
 		);
 	}
-	// SAFETY: `payment_receipts` columns per the Senly schema (see {@link PaymentReceiptRow}).
 	const row = found as PaymentReceiptRow;
 
 	const invoice =
@@ -2184,7 +2107,6 @@ export const readReceiptDetail = async (
 
 const PAYMENT_METHOD_ID_PREFIX = "pm_";
 
-/** Mirrors {@link paymentMethodStateOf}; `attached` includes the default method, and only `deleted` lists deleted rows. */
 const PAYMENT_METHOD_STATE_WHERE: Record<PaymentMethodState, DomainWhere[]> = {
 	default: [
 		{ field: "deleted", value: false },
@@ -2213,10 +2135,6 @@ const paymentMethodStateOf = (
 	return row.is_default ? "default" : "attached";
 };
 
-/**
- * The local part of a Kenyan number, so `0712…`, `712…`, `254712…` and `+254712…` search alike.
- * A term without digits is matched as typed, case-folded.
- */
 const phoneSearchKey = (term: string): string => {
 	const digits = term.replace(/\D/g, "");
 	if (digits === "") return term.trim().toLowerCase();
@@ -2246,7 +2164,6 @@ const toPaymentMethodSummary = (
 	createdAt: isoFromUnix(unixFromDate(row.created_at)),
 });
 
-/** One customer read per page names every attached method's customer. */
 const toPaymentMethodSummaries = async (
 	ctx: DomainContext,
 	rows: PaymentMethodRow[],
@@ -2269,7 +2186,6 @@ const toPaymentMethodSummaries = async (
 	);
 };
 
-/** The SDK list cannot search or list deleted methods, so the lane pages rows newest first by their uuidv7 id. */
 export const readPaymentMethods = async (
 	ctx: DomainContext,
 	query: PaymentMethodListQuery,
@@ -2291,7 +2207,6 @@ export const readPaymentMethods = async (
 	}
 	const key =
 		query.search === undefined ? undefined : phoneSearchKey(query.search);
-	// SQL narrows (see {@link caseFoldedPattern}); {@link includesTerm} decides.
 	if (key !== undefined) {
 		filters.push({
 			field: "phone_number",
@@ -2311,7 +2226,6 @@ export const readPaymentMethods = async (
 			limit: batch,
 			sortBy: { field: "id", direction },
 		});
-		// SAFETY: `payment_methods` columns per the Senly schema (see {@link PaymentMethodRow}).
 		const rows = page as PaymentMethodRow[];
 
 		for (const row of rows) {
@@ -2332,7 +2246,6 @@ export const readPaymentMethods = async (
 	};
 };
 
-/** Every status but the two that end a subscription for good. */
 const LIVE_SUBSCRIPTION_STATUSES = subscriptionStatusSchema.options.filter(
 	(status) => status !== "CANCELED" && status !== "INCOMPLETE_EXPIRED",
 );
@@ -2352,7 +2265,6 @@ const readSubscriptionsCharging = async (
 		limit: DETAIL_RELATED_LIMIT,
 		sortBy: { field: "created_at", direction: "desc" },
 	});
-	// SAFETY: `subscriptions` columns per the Senly schema (see {@link SubscriptionChargeRow}).
 	const rows = found as SubscriptionChargeRow[];
 	const planNames = await readPlanNames(
 		ctx,
@@ -2379,7 +2291,6 @@ const readInvoicesCharging = async (
 		limit: DETAIL_RELATED_LIMIT,
 		sortBy: { field: "created_at", direction: "desc" },
 	});
-	// SAFETY: `invoices` columns per the Senly schema (see {@link InvoiceChargeRow}).
 	return (found as InvoiceChargeRow[]).map((row) => ({
 		id: `${INVOICE_ID_PREFIX}${row.id}`,
 		number: row.number,
@@ -2390,7 +2301,6 @@ const readInvoicesCharging = async (
 	}));
 };
 
-/** Reads the row directly, so a deleted method still opens. */
 export const readPaymentMethodDetail = async (
 	ctx: DomainContext,
 	paymentMethodId: string,
@@ -2414,7 +2324,6 @@ export const readPaymentMethodDetail = async (
 			`no payment method "${paymentMethodId}" on this instance.`,
 		);
 	}
-	// SAFETY: `payment_methods` columns per the Senly schema (see {@link PaymentMethodRow}).
 	const row = found as PaymentMethodRow;
 
 	const [customerName, subscriptions, invoices, events] = await Promise.all([
@@ -2442,7 +2351,6 @@ export const readPaymentMethodDetail = async (
 	};
 };
 
-/** The default first, then the newest; two reads so the default survives the cap. */
 const readCustomerPaymentMethods = async (
 	ctx: DomainContext,
 	customerUuid: string,
@@ -2464,7 +2372,6 @@ const readCustomerPaymentMethods = async (
 			sortBy: { field: "id", direction: "desc" },
 		}),
 	]);
-	// SAFETY: `payment_methods` columns per the Senly schema (see {@link PaymentMethodRow}).
 	const [first] = defaults as PaymentMethodRow[];
 	const rows = [
 		...(first === undefined ? [] : [first]),
@@ -2488,7 +2395,6 @@ const LICENSE_KEY_ID_PREFIX = "lk_";
 
 const LIVE_BENEFITS: DomainWhere[] = [{ field: "deleted", value: false }];
 
-/** Mirrors {@link benefitStateOf}; only `deleted` lists deleted rows. */
 const BENEFIT_STATE_WHERE: Record<BenefitState, DomainWhere[]> = {
 	active: [...LIVE_BENEFITS, { field: "active", value: true }],
 	inactive: [...LIVE_BENEFITS, { field: "active", value: false }],
@@ -2502,7 +2408,6 @@ const benefitStateOf = (
 	return row.active ? "active" : "inactive";
 };
 
-/** The only types Discord, GitHub or Slack deliver; local types never get a fulfillment row. */
 const DELIVERED_BENEFIT_TYPES: BenefitType[] = [
 	"DISCORD",
 	"GITHUB_REPOSITORY",
@@ -2515,7 +2420,6 @@ const FULFILLMENT_SEVERITY: Record<BenefitFulfillmentStatus, number> = {
 	FAILED: 2,
 };
 
-/** A grant's delivery reads as its worst: FAILED, then PENDING, then DELIVERED. */
 const worseFulfillment = (
 	current: BenefitFulfillmentStatus | null,
 	next: BenefitFulfillmentStatus,
@@ -2524,7 +2428,6 @@ const worseFulfillment = (
 		? next
 		: current;
 
-/** A GRANTED grant of a delivered type with no delivery row yet reads PENDING, as the customer portal shows it. */
 const grantFulfillment = (
 	grantStatus: string,
 	delivered: boolean,
@@ -2532,7 +2435,6 @@ const grantFulfillment = (
 ): BenefitFulfillmentStatus | null =>
 	worst ?? (delivered && grantStatus === "GRANTED" ? "PENDING" : null);
 
-/** Every grant's worst delivery in one read; a grant without deliveries maps to null. */
 const readWorstFulfillments = async (
 	ctx: DomainContext,
 	grantIds: string[],
@@ -2546,7 +2448,6 @@ const readWorstFulfillments = async (
 		where: [{ field: "benefit_grant_id", value: grantIds, operator: "in" }],
 		limit: UNCAPPED,
 	});
-	// SAFETY: `benefit_fulfillments` columns per the Senly schema (see {@link BenefitFulfillmentRow}).
 	for (const row of found as BenefitFulfillmentRow[]) {
 		worst.set(
 			row.benefit_grant_id,
@@ -2559,7 +2460,6 @@ const readWorstFulfillments = async (
 	return worst;
 };
 
-/** Deleted benefits included, since their grants and links outlive them. */
 const readBenefitsById = async (
 	ctx: DomainContext,
 	benefitIds: string[],
@@ -2571,11 +2471,9 @@ const readBenefitsById = async (
 		where: [{ field: "id", value: unique, operator: "in" }],
 		limit: unique.length,
 	});
-	// SAFETY: `benefits` columns per the Senly schema (see {@link BenefitRow}).
 	return new Map((found as BenefitRow[]).map((row) => [row.id, row]));
 };
 
-/** Live products per benefit in the order they were attached; a soft-deleted product keeps its link, so it is left out here. */
 const readBenefitProducts = async (
 	ctx: DomainContext,
 	benefitIds: string[],
@@ -2588,7 +2486,6 @@ const readBenefitProducts = async (
 		limit: UNCAPPED,
 		sortBy: { field: "id", direction: "asc" },
 	});
-	// SAFETY: `product_benefits` columns per the Senly schema (see {@link ProductBenefitRow}).
 	const links = found as ProductBenefitRow[];
 	const productIds = [...new Set(links.map((link) => link.product_id))];
 	const products =
@@ -2602,7 +2499,6 @@ const readBenefitProducts = async (
 					],
 					limit: productIds.length,
 				});
-	// SAFETY: `products` columns per the Senly schema (see {@link ProductRow}).
 	const live = new Map(
 		(products as ProductRow[]).map((product) => [product.id, product]),
 	);
@@ -2613,7 +2509,6 @@ const readBenefitProducts = async (
 	return linked;
 };
 
-/** `GRANTED` grants per benefit on the page: one grouped count. */
 const readGrantedCounts = async (
 	ctx: DomainContext,
 	benefitIds: string[],
@@ -2664,7 +2559,6 @@ const toBenefitSummaries = async (
 	);
 };
 
-/** The SDK list cannot search or list deleted benefits, so the lane pages rows newest first by their uuidv7 id. */
 export const readBenefits = async (
 	ctx: DomainContext,
 	query: BenefitListQuery,
@@ -2679,7 +2573,6 @@ export const readBenefits = async (
 		filters.push({ field: "type", value: query.type });
 	}
 	const term = query.search?.toLowerCase();
-	// SQL narrows (see {@link caseFoldedPattern}); {@link includesTerm} decides.
 	const or: DomainWhere[] =
 		term === undefined
 			? []
@@ -2702,7 +2595,6 @@ export const readBenefits = async (
 			limit: batch,
 			sortBy: { field: "id", direction },
 		});
-		// SAFETY: `benefits` columns per the Senly schema (see {@link BenefitRow}).
 		const rows = page as BenefitRow[];
 
 		for (const row of rows) {
@@ -2733,7 +2625,6 @@ type GrantLookups = {
 	fulfillments: ReadonlyMap<string, BenefitFulfillmentStatus | null>;
 };
 
-/** One read each for the grants' benefits, customers and deliveries; `known` skips what the caller already holds. */
 const readGrantLookups = async (
 	ctx: DomainContext,
 	rows: BenefitGrantRow[],
@@ -2763,7 +2654,6 @@ const toBenefitGrantSummary = (
 	lookups: GrantLookups,
 ): BenefitGrantSummary => {
 	const benefit = lookups.benefits.get(row.benefit_id);
-	// `benefit_grants.benefit_id` restricts deletes and benefits are only soft-deleted, so the row exists.
 	if (benefit === undefined) {
 		throw new Error(
 			`benefit grant ${row.id} names benefit ${row.benefit_id}, which has no row`,
@@ -2807,7 +2697,6 @@ const toBenefitGrantSummaries = async (
 	return rows.map((row) => toBenefitGrantSummary(row, lookups));
 };
 
-/** Bare ids of every benefit, deleted ones included, whose grants can have deliveries. */
 const readDeliveredBenefitIds = async (
 	ctx: DomainContext,
 ): Promise<string[]> => {
@@ -2819,10 +2708,6 @@ const readDeliveredBenefitIds = async (
 	return found.flatMap((row) => (row.id === undefined ? [] : [row.id]));
 };
 
-/**
- * Grants have no SDK list, so the lane pages rows newest first by their uuidv7 id.
- * The delivery filter is derived per grant, so it scans in batches until a page fills.
- */
 export const readBenefitGrants = async (
 	ctx: DomainContext,
 	query: BenefitGrantListQuery,
@@ -2866,7 +2751,6 @@ export const readBenefitGrants = async (
 			limit: batch,
 			sortBy: { field: "id", direction },
 		});
-		// SAFETY: `benefit_grants` columns per the Senly schema (see {@link BenefitGrantRow}).
 		const rows = page as BenefitGrantRow[];
 
 		if (wanted === undefined) {
@@ -2878,7 +2762,6 @@ export const readBenefitGrants = async (
 			rows.map((row) => row.id),
 		);
 		for (const row of rows) {
-			// The benefit filter above already keeps delivered types only.
 			const status = grantFulfillment(
 				row.status,
 				true,
@@ -2905,7 +2788,6 @@ export const readBenefitGrants = async (
 	};
 };
 
-/** Reads the row directly, so a deleted benefit still opens. */
 export const readBenefitDetail = async (
 	ctx: DomainContext,
 	benefitId: string,
@@ -2929,7 +2811,6 @@ export const readBenefitDetail = async (
 			`no benefit "${benefitId}" on this instance.`,
 		);
 	}
-	// SAFETY: `benefits` columns per the Senly schema (see {@link BenefitRow}).
 	const row = found as BenefitRow;
 
 	const ofBenefit: DomainWhere[] = [{ field: "benefit_id", value: row.id }];
@@ -2986,11 +2867,9 @@ export const readBenefitDetail = async (
 			active: product.active,
 		})),
 		grantCounts,
-		// SAFETY: `benefit_grants` columns per the Senly schema (see {@link BenefitGrantRow}).
 		grants: await toBenefitGrantSummaries(ctx, grantRows as BenefitGrantRow[], {
 			benefits: new Map([[row.id, row]]),
 		}),
-		// SAFETY: `benefit_files` columns per the Senly schema (see {@link BenefitFileRow}).
 		files: (fileRows as BenefitFileRow[]).map((file) => ({
 			id: `${BENEFIT_FILE_ID_PREFIX}${file.id}`,
 			filename: file.filename,
@@ -3002,7 +2881,6 @@ export const readBenefitDetail = async (
 	};
 };
 
-/** The grant's own events, newest first; delivery history lives on the deliveries themselves. */
 const readGrantEvents = async (
 	ctx: DomainContext,
 	grantId: string,
@@ -3016,7 +2894,6 @@ const readGrantEvents = async (
 		limit: DETAIL_RELATED_LIMIT,
 		sortBy: { field: "created_at", direction: "desc" },
 	});
-	// SAFETY: `events` columns per the Senly schema (see {@link EventRow}).
 	return (found as EventRow[]).map((event) => ({
 		id: `${EVENT_ID_PREFIX}${event.id}`,
 		type: event.type,
@@ -3026,12 +2903,10 @@ const readGrantEvents = async (
 		lastDeliveryStatus: event.last_delivery_status,
 		successfulDeliveries: event.successful_deliveries,
 		failedDeliveries: event.failed_deliveries,
-		// Whole seconds, like {@link toEventSummary}, so a timeline does not depend on the read path.
 		createdAt: isoFromUnix(unixFromDate(event.created_at)),
 	}));
 };
 
-/** License keys answer their masked display key only; the raw key never leaves the instance. */
 export const readBenefitGrantDetail = async (
 	ctx: DomainContext,
 	grantId: string,
@@ -3055,7 +2930,6 @@ export const readBenefitGrantDetail = async (
 			`no benefit grant "${grantId}" on this instance.`,
 		);
 	}
-	// SAFETY: `benefit_grants` columns per the Senly schema (see {@link BenefitGrantRow}).
 	const row = found as BenefitGrantRow;
 
 	const ofGrant: DomainWhere[] = [{ field: "benefit_grant_id", value: row.id }];
@@ -3073,7 +2947,6 @@ export const readBenefitGrantDetail = async (
 			sortBy: { field: "created_at", direction: "desc" },
 		}),
 	]);
-	// SAFETY: `benefit_fulfillments` columns per the Senly schema (see {@link BenefitFulfillmentRow}).
 	const fulfillments = fulfillmentRows as BenefitFulfillmentRow[];
 
 	const [lookups, events] = await Promise.all([
@@ -3113,7 +2986,6 @@ export const readBenefitGrantDetail = async (
 			createdAt: isoFromUnix(unixFromDate(fulfillment.created_at)),
 			updatedAt: isoFromDate(fulfillment.updated_at),
 		})),
-		// SAFETY: `license_keys` columns per the Senly schema (see {@link LicenseKeyRow}).
 		licenseKeys: (keyRows as LicenseKeyRow[]).map((key) => ({
 			id: `${LICENSE_KEY_ID_PREFIX}${key.id}`,
 			displayKey: key.display_key,
@@ -3125,7 +2997,6 @@ export const readBenefitGrantDetail = async (
 	};
 };
 
-/** Newest first, capped like the customer page's other cards. */
 const readCustomerBenefitGrants = async (
 	ctx: DomainContext,
 	customerUuid: string,
@@ -3136,11 +3007,9 @@ const readCustomerBenefitGrants = async (
 		limit: CUSTOMER_DETAIL_RELATED_LIMIT,
 		sortBy: { field: "id", direction: "desc" },
 	});
-	// SAFETY: `benefit_grants` columns per the Senly schema (see {@link BenefitGrantRow}).
 	return toBenefitGrantSummaries(ctx, found as BenefitGrantRow[]);
 };
 
-/** Live benefits attached to the product, in the order they were attached. */
 const readProductBenefits = async (
 	ctx: DomainContext,
 	productUuid: string,
@@ -3151,7 +3020,6 @@ const readProductBenefits = async (
 		limit: UNCAPPED,
 		sortBy: { field: "id", direction: "asc" },
 	});
-	// SAFETY: `product_benefits` columns per the Senly schema (see {@link ProductBenefitRow}).
 	const links = found as ProductBenefitRow[];
 	const benefits = await readBenefitsById(
 		ctx,
@@ -3198,7 +3066,6 @@ export const readEvents = async (
 	};
 };
 
-/** Deliveries are unpaged because their count is bounded by the instance's endpoints. */
 export const readEventDetail = async (
 	ctx: DomainContext,
 	eventId: string,
@@ -3297,7 +3164,6 @@ export const readWebhookEndpoints = async (
 	};
 };
 
-/** Deliveries page separately through the deliveries list, so this body does not grow with paging. */
 export const readWebhookEndpointDetail = async (
 	ctx: DomainContext,
 	endpointId: string,
@@ -3338,8 +3204,6 @@ export const readWebhookDeliveries = async (
 
 	const createdAfter =
 		query.createdAfter === undefined ? null : Date.parse(query.createdAfter);
-	// Forward pages over-fetch one row: ids are uuidv7, so creation order is id
-	// order, and a row past the window proves nothing older belongs to it.
 	const forward = query.endingBefore === undefined;
 	const pageSize =
 		createdAfter !== null && forward ? query.limit + 1 : query.limit;
@@ -3364,7 +3228,6 @@ export const readWebhookDeliveries = async (
 	};
 };
 
-/** Either flank may be null: the event row can be gone, and a soft-deleted endpoint must not 404 its deliveries. */
 export const readWebhookDeliveryDetail = async (
 	ctx: DomainContext,
 	deliveryId: string,
@@ -3395,7 +3258,6 @@ export const readWebhookDeliveryDetail = async (
 			...toDeliverySummary(delivery),
 			responseBody: delivery.response_body,
 			error: delivery.error,
-			// No headers were stored; an empty record avoids inventing a shape.
 			headers: delivery.headers ?? {},
 			payload: delivery.payload,
 			updatedAt: isoFromUnix(delivery.updated_at as number),
@@ -3409,17 +3271,14 @@ export const PRODUCT_ID_PREFIX = "prod_";
 export const PRICE_ID_PREFIX = "price_";
 const METER_ID_PREFIX = "mtr_";
 
-/** The full count is returned beside them, so the body does not grow with history. */
 const ARCHIVED_PRICES_LIMIT = 25;
 
-/** The SDK's price finders skip archived prices; `archived_at` after the epoch matches every archived stamp. */
 const ARCHIVED_PRICE: DomainWhere = {
 	field: "archived_at",
 	value: new Date(0),
 	operator: "gt",
 };
 
-/** Truncates to whole seconds like the SDK, so a timestamp does not depend on the read path. */
 const unixFromDate = (date: Date): number => Math.floor(date.getTime() / 1000);
 
 const productFromRow = (
@@ -3456,7 +3315,6 @@ const priceFromRow = (row: PriceRow): SdkPrice => ({
 	created_at: unixFromDate(row.created_at),
 });
 
-/** Active prices per product on the page: one grouped count. Archive sets `active = false`. */
 const readPriceCounts = async (
 	ctx: DomainContext,
 	productIds: string[],
@@ -3496,7 +3354,6 @@ const withPriceCounts = async (
 	}));
 };
 
-/** `listProducts` filters only by equality, so name search reproduces its contract as {@link searchCustomers} does. */
 const searchProducts = async (
 	ctx: DomainContext,
 	query: ProductListQuery,
@@ -3524,7 +3381,6 @@ const searchProducts = async (
 			limit: SEARCH_SCAN_BATCH,
 			sortBy: { field: "id", direction },
 		});
-		// SAFETY: `products` columns per the Senly schema; generated row types erase them (see {@link ProductRow}).
 		const rows = page as ProductRow[];
 		for (const row of rows) {
 			if (includesTerm(row.name, lowered)) matched.push(row);
@@ -3590,7 +3446,6 @@ export const readProducts = async (
 	};
 };
 
-/** Null when the jsonb holds another shape, so one bad field does not fail the page. */
 const packageDimensionsFrom = (
 	value: unknown,
 ): ProductFull["packageDimensions"] => {
@@ -3642,8 +3497,6 @@ export const readProductDetail = async (
 			object_type: "product",
 			object_id: physicalId,
 		}),
-		// The SDK's product response omits `tax`, so the product's own row
-		// is the only place the details card can read it from.
 		ctx.adapter.findMany({
 			model: "products",
 			where: [{ field: "id", value: physicalId }],
@@ -3666,11 +3519,9 @@ export const readProductDetail = async (
 			updatedAt:
 				product.updated_at === null ? null : isoFromUnix(product.updated_at),
 		},
-		// The unpaged finder returns storage order, so sort newest first.
 		prices: [...prices]
 			.sort((a, b) => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
 			.map((price) => toPriceSummary(price, defaultPriceId)),
-		// SAFETY: `prices` columns per the Senly schema (see {@link PriceRow}).
 		archivedPrices: (archivedRows as PriceRow[]).map((row) =>
 			toPriceSummary(priceFromRow(row), defaultPriceId),
 		),
@@ -3680,7 +3531,6 @@ export const readProductDetail = async (
 	};
 };
 
-/** Reproduces `listPrices`' contract for archived prices; SQL decides every clause, so one over-fetch suffices. */
 const readArchivedPrices = async (
 	ctx: DomainContext,
 	query: PriceListQuery,
@@ -3707,7 +3557,6 @@ const readArchivedPrices = async (
 		limit: query.limit + 1,
 		sortBy: { field: "id", direction },
 	});
-	// SAFETY: `prices` columns per the Senly schema (see {@link PriceRow}).
 	const page = cursorPage(found as PriceRow[], query.limit, direction);
 
 	return {
@@ -3716,7 +3565,6 @@ const readArchivedPrices = async (
 	};
 };
 
-/** Reads the prices' products in one batch; soft-deleted products are left out, so their `productName` is null. */
 const toPriceListRows = async (
 	ctx: DomainContext,
 	prices: SdkPrice[],
@@ -3737,7 +3585,6 @@ const toPriceListRows = async (
 	});
 };
 
-/** `archived` uses {@link readArchivedPrices}; other statuses map to `listPrices`, which skips archived prices. */
 export const readPrices = async (
 	ctx: DomainContext,
 	query: PriceListQuery,
@@ -3766,7 +3613,6 @@ export const readPrices = async (
 	};
 };
 
-/** Includes archived prices; `product` is null when soft-deleted, since `listPrices` still lists its prices. */
 export const readPriceDetail = async (
 	ctx: DomainContext,
 	priceId: string,
@@ -3807,8 +3653,6 @@ export const readPriceDetail = async (
 
 	return {
 		price: toPriceFull(price, product?.default_price?.id ?? null),
-		// Already `up_to` ascending with the unbounded tier last: the SDK
-		// sorts them, and the order is the table's meaning.
 		tiers: tiers.data.map(toPriceTier),
 		product: product === null ? null : toProductSummary(product),
 		meter: meter === null ? null : toMeterSummary(meter),
@@ -3835,7 +3679,6 @@ export const readMeters = async (
 
 const DISCOUNT_ID_PREFIX = "di_";
 
-/** The SDK leaves soft-deleted discounts out and matches `code` on its normalised form. */
 export const readDiscounts = async (
 	ctx: DomainContext,
 	query: DiscountListQuery,
@@ -3858,7 +3701,6 @@ export const readDiscounts = async (
 	};
 };
 
-/** The finders skip soft-deleted products and archived prices, so a list may be shorter than its count. */
 const resolveTargets = async <T extends { id: string }>(
 	ids: string[],
 	prefix: string,
@@ -3904,7 +3746,6 @@ const readDiscountTargets = async (
 	};
 };
 
-/** A soft-deleted discount is `unknown_discount`, since the SDK's finder leaves it out. */
 export const readDiscountDetail = async (
 	ctx: DomainContext,
 	discountId: string,
@@ -3950,15 +3791,12 @@ export const readDiscountDetail = async (
 
 const INVOICE_ID_PREFIX = "in_";
 
-/** A line's row number: `il_<n>` counts up from the first line added. */
 const lineNumber = (lineId: string): number =>
 	Number(lineId.slice("il_".length));
 
-/** Public ids match whatever case the caller typed the uuid in. */
 const sameId = (stored: string | null, wanted: string): boolean =>
 	stored !== null && stored.toLowerCase() === wanted.toLowerCase();
 
-/** Null when no row exists; reads through the list's finder so names match the list. */
 export const readCustomerName = async (
 	ctx: DomainContext,
 	customerId: string,
@@ -3969,7 +3807,6 @@ export const readCustomerName = async (
 	return customer === undefined ? null : customerDisplayName(customer);
 };
 
-/** Reads through the list's finder in one batch, so names match the list. */
 const readCustomerNames = async (
 	ctx: DomainContext,
 	customerIds: string[],
@@ -3986,16 +3823,12 @@ const readCustomerNames = async (
 	);
 };
 
-/** What counts as paid: money that arrived, not refunds or pending pushes. */
 const PAID_TRANSACTION = { status: "COMPLETED", type: "PAYMENT" } as const;
 
-// The adapter caps a `findMany` without a limit at 100 rows, which would
-// silently miss subscriptions.
 const UNCAPPED = Number.MAX_SAFE_INTEGER;
 
 type CustomerSnapshot = Pick<CustomerListRow, "subscription" | "totalPaid">;
 
-/** Each subscription's plan name, keyed by bare subscription uuid, in three batched reads. */
 const readPlanNames = async (
 	ctx: DomainContext,
 	subscriptionIds: string[],
@@ -4012,7 +3845,6 @@ const readPlanNames = async (
 		],
 		limit: UNCAPPED,
 	});
-	// The plan a row shows is the first item's, as `itemsInOrder` decides it.
 	const firstItem = new Map<string, SubscriptionItemRow>();
 	for (const item of items) {
 		if (
@@ -4066,7 +3898,6 @@ const readPlanNames = async (
 	return names;
 };
 
-/** Batched over the page so Total paid costs one grouped sum, not a read per payment. */
 const readCustomerSnapshots = async (
 	ctx: DomainContext,
 	customerIds: string[],
@@ -4112,7 +3943,6 @@ const readCustomerSnapshots = async (
 		if (snapshot !== undefined) snapshot.totalPaid.amount = sum;
 	}
 
-	// Rows arrive newest first, so the first one per customer is its newest.
 	const newest = new Map<string, SubscriptionSnapshotRow>();
 	for (const row of subscriptions) {
 		if (
@@ -4201,7 +4031,6 @@ const toTransactionSummaries = async (
 	);
 };
 
-/** One exact lookup, so never a next page; the list's other filters still apply. */
 const readInvoiceByNumber = async (
 	ctx: DomainContext,
 	query: InvoiceListQuery,
@@ -4249,7 +4078,6 @@ export const readInvoices = async (
 	};
 };
 
-/** Lines come from the item finder because the embedded `lines` carry no VAT or discount. */
 export const readInvoiceDetail = async (
 	ctx: DomainContext,
 	invoiceId: string,
@@ -4282,7 +4110,6 @@ export const readInvoiceDetail = async (
 
 	return {
 		invoice: toInvoiceFull(invoice, customerName),
-		// The finder answers in no stated order.
 		lines: [...lines]
 			.sort((a, b) => lineNumber(a.id) - lineNumber(b.id))
 			.map(toInvoiceLine),
@@ -4299,7 +4126,6 @@ export const readInvoiceDetail = async (
 const SUBSCRIPTION_ID_PREFIX = "sub_";
 const SUBSCRIPTION_ITEM_ID_PREFIX = "si_";
 
-/** The finders answer in no stated order, and a row's plan is the first item's. */
 const itemsInOrder = <
 	Item extends { id: string; created_at: number },
 >(subscription: {
@@ -4309,7 +4135,6 @@ const itemsInOrder = <
 		(a, b) => a.created_at - b.created_at || a.id.localeCompare(b.id),
 	);
 
-/** Names come from the rows, so a product soft-deleted after the subscription began is still named. */
 const productNameOf = (
 	price: { product_id: string },
 	productNames: ReadonlyMap<string, string>,
@@ -4350,10 +4175,6 @@ const sameCadence = (a: ItemPrice, b: ItemPrice): boolean =>
 	a.billing_interval === b.billing_interval &&
 	(a.billing_interval_count ?? 1) === (b.billing_interval_count ?? 1);
 
-/**
- * Licensed items matching the anchor's currency and cadence; metered items are left out as Senly's renewal does.
- * A tiered item leaves the total unknown rather than short, and a metered-only plan sets `usageOnly`.
- */
 export const planOf = (
 	items: SdkSubscriptionRow["items"],
 	productNames: ReadonlyMap<string, string>,
@@ -4386,7 +4207,6 @@ export const planOf = (
 	};
 };
 
-/** Status and collection method are column-constrained enum labels, so the casts only re-attach the wire's unions. */
 export const toSubscriptionSummary = (
 	subscription: SdkSubscriptionRow,
 	customerName: string | null,
@@ -4406,7 +4226,6 @@ export const toSubscriptionSummary = (
 	createdAt: isoFromUnix(subscription.created_at),
 });
 
-/** Read from rows because `findProductsByIds` skips soft-deleted products a subscription still bills. */
 const readProductNames = async (
 	ctx: DomainContext,
 	productIds: string[],
@@ -4480,7 +4299,6 @@ export const readSubscriptions = async (
 	};
 };
 
-/** Refuses a malformed id, which would otherwise fail as a uuid parse error and read as an instance failure. */
 const findSubscription = async (
 	ctx: DomainContext,
 	subscriptionId: string,
@@ -4503,7 +4321,6 @@ const findSubscription = async (
 	return subscription;
 };
 
-/** For an action's answer, since no action callable names the customer or the product. */
 export const readSubscriptionSummary = async (
 	ctx: DomainContext,
 	subscriptionId: string,
@@ -4617,13 +4434,11 @@ export const readSubscriptionDetail = async (
 
 const CHECKOUT_SESSION_ID_PREFIX = "cs_";
 
-/** Lines in the order they were added: the first names the currency. */
 const linesInOrder = (session: {
 	line_items: SdkCheckoutSessionLineItem[];
 }): SdkCheckoutSessionLineItem[] =>
 	[...session.line_items].sort((a, b) => a.id - b.id);
 
-/** Mode and status are column-constrained enum labels, so the casts only re-attach the wire's unions. */
 export const toCheckoutSessionSummary = (
 	session: SdkCheckoutSession,
 	customerName: string | null,
@@ -4660,7 +4475,6 @@ export const toCheckoutSessionSummary = (
 	};
 };
 
-/** Read from rows because `findPricesByIds` skips archived prices, and a session keeps its totals. */
 const readCheckoutPrices = async (
 	ctx: DomainContext,
 	sessions: SdkCheckoutSession[],
@@ -4684,9 +4498,6 @@ const readCheckoutPrices = async (
 		],
 		limit: unique.length,
 	});
-	// SAFETY: `prices` columns as the Senly schema declares them; the
-	// narrowing only re-attaches what the generated row types erase (see
-	// {@link PriceRow}).
 	const rows = found as PriceRow[];
 	const productNames = await readProductNames(
 		ctx,
@@ -4744,7 +4555,6 @@ export const readCheckoutSessions = async (
 	};
 };
 
-/** Reads every page of lines because the finder answers none and the list's rows embed them all. */
 const findCheckoutSession = async (
 	ctx: DomainContext,
 	sessionId: string,
@@ -4821,8 +4631,6 @@ export const readCheckoutSessionDetail = async (
 		successPath: session.success_url,
 		cancelPath: session.cancel_url,
 		metadata: session.metadata ?? null,
-		// A line whose price is absent is left out, which the foreign key
-		// rules out.
 		lineItems: session.line_items.flatMap((line): CheckoutSessionLineItem[] => {
 			const price = prices.get(line.price_id);
 			return price === undefined
@@ -4847,7 +4655,6 @@ export const readCheckoutSessionDetail = async (
 	};
 };
 
-/** Other JSON becomes its text, so each property fills one cell and nothing is dropped. */
 const propertyValue = (value: unknown): string | number =>
 	typeof value === "string" || typeof value === "number"
 		? value
@@ -4914,7 +4721,6 @@ export const readUsageEvents = async (
 	};
 };
 
-/** Refuses a malformed id, as {@link findSubscription} does. */
 const findMeter = async (
 	ctx: DomainContext,
 	meterId: string,
@@ -4937,7 +4743,6 @@ const findMeter = async (
 	return meter;
 };
 
-/** No finder reads prices by meter, so they come from the rows, archived ones included. */
 export const readMeterDetail = async (
 	ctx: DomainContext,
 	meterId: string,
@@ -4959,9 +4764,6 @@ export const readMeterDetail = async (
 			{ event_name: meter.event_name },
 		),
 	]);
-	// SAFETY: `prices` columns as the Senly schema declares them; the
-	// narrowing only re-attaches what the generated row types erase (see
-	// {@link PriceRow}).
 	const prices = (priceRows as PriceRow[]).map(priceFromRow);
 	const [priceList, recentEvents] = await Promise.all([
 		toPriceListRows(ctx, prices),
@@ -4989,10 +4791,8 @@ export const readUsageCustomer = async (
 		: { name: customerDisplayName(customer), externalId: customer.external_id };
 };
 
-/** Core's public test clock id prefix; the `test_clock_id` columns hold the bare uuid. */
 const TEST_CLOCK_ID_PREFIX = "clock_";
 
-/** A test clock holds at most 100 customers, so one read lists them all. */
 const TEST_CLOCK_CUSTOMER_LIMIT = 100;
 
 const onClock = (testClockId: string): DomainWhere => ({
@@ -5002,7 +4802,6 @@ const onClock = (testClockId: string): DomainWhere => ({
 		: testClockId,
 });
 
-/** An `events` row; `findMany` answers bare ids and `Date` stamps. */
 type EventRow = {
 	id: string;
 	type: string;
@@ -5028,12 +4827,6 @@ export const readTestClockCustomerCounts = (
 		),
 	);
 
-/**
- * The clock's customers and the newest events on any record it owns. Events
- * carry no clock, so they are found through the object ids of the clock's
- * rows; the advance job runs due events in clock order, so `created_at`
- * order is clock order.
- */
 export const readTestClockRecords = async (
 	ctx: DomainContext,
 	testClockId: string,
@@ -5074,8 +4867,6 @@ export const readTestClockRecords = async (
 			}),
 		]);
 
-	// Core writes `object_id` bare in most places and prefixed in a few, so both forms are matched.
-	// The clock's own `test_clock.*` events mark where each advance started and ended.
 	const owned: Array<[string, ReadonlyArray<Partial<{ id: string }>>]> = [
 		[TEST_CLOCK_ID_PREFIX, [{ id: String(clock.value) }]],
 		[CUSTOMER_ID_PREFIX, customers],
@@ -5099,9 +4890,7 @@ export const readTestClockRecords = async (
 	});
 
 	return {
-		// SAFETY: `customers` columns per the Senly schema; generated row types erase them (see {@link CustomerRow}).
 		customers: (customers as CustomerRow[]).map(rowToCustomerSummary),
-		// SAFETY: `events` columns per the Senly schema (see {@link EventRow}).
 		timeline: (events as EventRow[]).map((row) => ({
 			id: `${EVENT_ID_PREFIX}${row.id}`,
 			type: row.type,

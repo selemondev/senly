@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-// Seeds use deterministic ascending ids and staggered timestamps, so ordering and cursor assertions test the lane, not seeding luck.
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -35,7 +34,6 @@ const skip = integrationUnavailableReason();
 const uuid = (tail: string): string =>
 	`00000000-0000-4000-8000-${tail.padStart(12, "0")}`;
 
-/** The seed's clock: offsets from one base keep every ordering absolute. */
 const BASE = Date.parse("2026-09-14T12:00:00Z");
 const HOUR = 3_600_000;
 const MINUTE = 60_000;
@@ -51,14 +49,12 @@ const INTENT_STATUS = [
 ] as const;
 const INTENT_AMOUNT = [2500, 1800, 3200, 900];
 
-/** Transactions, oldest first; the REFUND is the newest (as in production). */
 const TXN = [uuid("2000"), uuid("2001"), uuid("2002"), uuid("2003")];
 const TXN_KIND = ["PAYMENT", "PAYMENT", "PAYMENT", "REFUND"] as const;
 const TXN_STATUS = ["COMPLETED", "FAILED", "PENDING", "COMPLETED"] as const;
 const TXN_AMOUNT = [2500, 1800, 3200, 1250];
 
 const GROUP = [uuid("3000"), uuid("3001")];
-/** The refund group's source: a refund row exists in no table studio seeds. */
 const REFUND_SOURCE = uuid("3fff");
 
 const EVT = uuid("4000");
@@ -66,12 +62,10 @@ const EVT_FAILED = uuid("4001");
 const EVT_NO_OBJECT = uuid("4002");
 const EVT_CUSTOMER = uuid("4003");
 
-/** Endpoints: active, inactive, and soft-deleted (its deliveries must not 404). */
 const WE_ACTIVE = uuid("5000");
 const WE_INACTIVE = uuid("5001");
 const WE_DELETED = uuid("5002");
 
-/** Deliveries, oldest first; 1s apart so "newest first" is one exact order. */
 const WHD = [uuid("6000"), uuid("6001"), uuid("6002")];
 
 const rejection = async (
@@ -124,11 +118,6 @@ describe.skipIf(skip !== null)(
 			ownerId = created[0] ?? "";
 			ownerUuid = ownerId.slice("cus_".length);
 
-			// The intent the timeline event and the ledger point at is the
-			// oldest one, so its detail reads are joins against rows that are
-			// NOT the list's first page — ordering and joining stay separate
-			// facts. A SUCCEEDED intent must carry `completed_at` (the table's
-			// own check constraint).
 			for (const [index, id] of INTENT.entries()) {
 				const createdAt = at(index * HOUR);
 				await kit.pool.query(
@@ -158,7 +147,6 @@ describe.skipIf(skip !== null)(
 					[
 						id,
 						ownerUuid,
-						// The REFUND follows the SUCCEEDED intent, as a real one does.
 						TXN_KIND[index] === "REFUND" ? INTENT[0] : INTENT[index],
 						TXN_AMOUNT[index],
 						TXN_KIND[index],
@@ -170,8 +158,6 @@ describe.skipIf(skip !== null)(
 				);
 			}
 
-			// Both groups balance (the writer's invariant), each leg pointing
-			// at the transaction it explains.
 			const ledger = [
 				{
 					id: uuid("3100"),
@@ -239,9 +225,6 @@ describe.skipIf(skip !== null)(
 				);
 			}
 
-			// `object_id` holds the bare uuid: the api strips the public prefix
-			// on insert (db/utils stripDataIds), so the lane filters the same
-			// way. The object-less event pins the null side of the wire shape.
 			for (const event of [
 				{
 					id: EVT,
@@ -689,7 +672,6 @@ describe.skipIf(skip !== null)(
 				eventListQuerySchema.parse({ limit: 1, endingBefore: `evt_${EVT}` }),
 			);
 
-			// The page right above the cursor, not the newest one.
 			expect(newer.data.map((row) => row.id)).toEqual([`evt_${EVT_FAILED}`]);
 			expect(newer.hasMore).toBe(true);
 		});
@@ -730,8 +712,6 @@ describe.skipIf(skip !== null)(
 			for (const row of page.data) {
 				expect(row.endpointId).toBe(`we_${WE_ACTIVE}`);
 			}
-			// WHD[1]'s payload carries a `type`; WHD[0]'s carries only an
-			// `event`, so its lifted event type is null.
 			expect(page.data[0]?.eventType).toBe("payment_intent.succeeded");
 			expect(page.data[1]?.eventType).toBeNull();
 		});

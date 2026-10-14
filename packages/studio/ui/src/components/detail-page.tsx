@@ -19,10 +19,6 @@ import { TimeCell } from "./time-cell";
 
 import "../routes/domain.css";
 
-/**
- * Names the tab after the record. The effect must not depend on the path: it
- * would re-run as the page unmounts and overwrite the next page's title.
- */
 export const useDocumentTitle = (
 	label: string | null,
 	section: string,
@@ -49,7 +45,6 @@ const BackAnchor = forwardRef<
 			{...props}
 			className="domain-detail__back"
 			onClick={(event) => {
-				// Walks history back to the exact filtered list; the router's handler then sees the prevented default.
 				backToList(event);
 				onClick?.(event);
 			}}
@@ -90,11 +85,9 @@ export type DetailHeaderProps = {
 	meta?: ReadonlyArray<ReactNode>;
 	id: string;
 	idLabel: string;
-	/** The page owns it so its write dialogs can land focus on the h1. */
 	headingRef: RefObject<HTMLHeadingElement | null>;
 };
 
-/** Both header rows have a minimum height, so the h1 and first card sit at the same y on every page. */
 export const DetailHeader = ({
 	back,
 	title,
@@ -108,8 +101,6 @@ export const DetailHeader = ({
 	headingRef,
 }: DetailHeaderProps): ReactElement => {
 	useEffect(() => {
-		// The route change focused `<main>` while the record was still loading;
-		// hand the landing on to the heading now it exists.
 		if (document.activeElement?.id !== "main") return;
 		headingRef.current?.focus({ preventScroll: true });
 	}, [headingRef, id]);
@@ -165,7 +156,6 @@ export type SkeletonCard =
 	| { kind: "table"; title: string; rows: number }
 	| { kind: "json"; title: string };
 
-/** The loading frame mirrors the loaded one, so nothing jumps when the read lands. */
 export const DetailSkeleton = ({
 	back,
 	cards,

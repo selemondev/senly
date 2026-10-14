@@ -72,10 +72,8 @@ const TABLE = "payment_methods";
 
 const EDIT_HOTKEY: RawHotkey = { key: "E" };
 
-/** The SDK deletes only a detached method, so an attached one says what unlocks it. */
 const DETACH_FIRST = "delete is available once the method is detached";
 
-/** The SDK refuses to detach a method an active subscription charges. */
 const CHARGED_BY_ACTIVE = "An active subscription charges this payment method.";
 
 const SKELETON: ReadonlyArray<SkeletonCard> = [
@@ -86,7 +84,6 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "json", title: "Metadata" },
 ];
 
-/** The explorer filtered to this one row, which stores the bare uuid. */
 const databaseSearch = (id: string): TableSearch => ({
 	...initialTableSearch("public"),
 	filter: [
@@ -123,7 +120,6 @@ const SUBSCRIPTION_COLUMNS: ReadonlyArray<DomainColumn<ChargedSubscription>> = [
 		header: "Status",
 		kind: "status",
 		priority: 1,
-		// The row types the status as a string, so an unknown one shows as itself.
 		cell: (row) => {
 			const status = subscriptionStatusSchema.safeParse(row.status);
 			return status.success ? (
@@ -203,7 +199,6 @@ export const PaymentMethodDetailPage = (): ReactElement => {
 	const navigate = route.useNavigate();
 	const client = useDomainClient();
 	const { handshake } = useConnection();
-	// Disabling the read before the invalidation lands avoids a "No such payment method" flash on the way to the list.
 	const [deleted, setDeleted] = useState(false);
 	const detail = usePaymentMethod(client, id, !deleted);
 	const makeDefault = useMakeDefaultPaymentMethod(client);
@@ -242,7 +237,6 @@ export const PaymentMethodDetailPage = (): ReactElement => {
 		});
 	}, [detachMethod, phoneNumber]);
 
-	// Only what the record's state allows reaches the palette, and no write does while Studio is read-only.
 	const actions = useMemo<StudioAction[]>(() => {
 		if (state === undefined) return [];
 		const found: StudioAction[] = [];

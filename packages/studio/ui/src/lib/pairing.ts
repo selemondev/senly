@@ -1,15 +1,10 @@
 import * as z from "zod";
 
-/**
- * The token arrives in the URL hash, which browsers never send to the server.
- * It lives in `sessionStorage` because the connector rotates it every run; the hash is stripped to keep it out of history.
- */
 export type Pairing = { token: string; port: number };
 
 const STORAGE_KEY = "senly-studio.pairing";
 
 const pairingSchema = z.object({
-	// Matches randomBytes(32).toString("base64url"): 43 URL-safe chars.
 	token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
 	port: z.coerce.number().int().min(4983).max(4993),
 });
@@ -34,7 +29,6 @@ const readStoredPairing = (storage: Storage): Pairing | null => {
 	return parsed.data;
 };
 
-/** A fresh hash wins over a stored session; safe to call more than once. */
 export const capturePairing = (input: {
 	location: Pick<Location, "hash" | "pathname" | "search">;
 	storage: Storage;

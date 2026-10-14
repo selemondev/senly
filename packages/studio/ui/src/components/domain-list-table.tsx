@@ -17,10 +17,8 @@ import {
 	skeletonRowCount,
 } from "./domain-columns";
 
-/** The row's real link to its record; J/K step through the same elements. */
 const ROW_LINK = ".domain-rows__link";
 
-/** A row click follows its link, except on its own controls or after a text selection, so copying never navigates. */
 const followRowLink = (event: MouseEvent<HTMLTableRowElement>): void => {
 	if (
 		event.target instanceof Element &&

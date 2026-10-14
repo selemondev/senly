@@ -91,7 +91,6 @@ const HASH_JOIN: ExplainNode[] = [
 	},
 ];
 
-/** The join reversed so the inner side loops 13 times; `actualMs` already multiplies by loops, so the bitmap index scan is the real cost. */
 const NESTED_LOOP: ExplainNode[] = [
 	{
 		label: "Nested Loop",
@@ -201,7 +200,6 @@ const PARTITIONED: ExplainNode[] = [
 	},
 ];
 
-/** Postgres 16 counts a materialized CTE's time in both its InitPlan and its CTE Scan, so counting it twice leaves the parent no self time. */
 const CTE_PLAN: ExplainNode[] = [
 	{
 		label: "Hash Join",
@@ -250,7 +248,6 @@ const CTE_PLAN: ExplainNode[] = [
 	},
 ];
 
-/** Postgres counts a scalar InitPlan once, so its 0.105ms of self time is real. */
 const INIT_PLAN: ExplainNode[] = [
 	{
 		label: "Seq Scan on orders",
@@ -334,29 +331,24 @@ describe("self time", () => {
 	});
 
 	it("charges a materialized CTE to one parent, not to two", () => {
-		// The CTE's time is already inside its CTE Scan; subtracting both would zero the join and drop it from the ranking.
 		const row = rowAt(CTE_PLAN, "0");
 		expect(row.selfMs).toBeCloseTo(2.197, 3);
 		expect(row.selfShare).toBeCloseTo(0.0836, 4);
 	});
 
 	it("still charges a scalar InitPlan, which postgres counts once", () => {
-		// Excluding every InitPlan would invent 6.163ms here.
 		expect(rowAt(INIT_PLAN, "0").selfMs).toBeCloseTo(0.105, 3);
 	});
 });
 
 describe("slowestPath", () => {
 	it("names the join, not the root that contains it", () => {
-		// Ranking by inclusive time would always answer "the root".
 		expect(slowestPath(HASH_JOIN)).toBe("0.0");
 		expect(rowAt(HASH_JOIN, "0.0").slowest).toBe(true);
 		expect(rowAt(HASH_JOIN, "0").slowest).toBe(false);
 	});
 
 	it("counts a 13-loop inner scan by the time it really spent", () => {
-		// Per loop the bitmap index scan takes 0.017ms and looks like noise;
-		// thirteen loops make it 0.221ms and the most expensive node here.
 		expect(slowestPath(NESTED_LOOP)).toBe("0.1.0");
 		expect(rowAt(NESTED_LOOP, "0.1.0").selfMs).toBeCloseTo(0.221, 3);
 		expect(rowAt(NESTED_LOOP, "0").selfMs).toBeCloseTo(0.091, 3);
@@ -374,7 +366,6 @@ describe("misestimateOf", () => {
 	});
 
 	it("leaves an estimate that was close enough alone", () => {
-		// 11,689 planned against 11,676 actual is the planner doing its job.
 		expect(rowAt(HASH_JOIN, "0.0").misestimate).toBe("none");
 		expect(misestimateLabel(rowAt(HASH_JOIN, "0.0"))).toBeNull();
 	});
@@ -396,7 +387,6 @@ describe("misestimateOf", () => {
 	});
 
 	it("treats a missing estimate as missing, not as an error", () => {
-		// Postgres never plans fewer than one row, so a zero means the field was absent.
 		expect(
 			misestimateOf({
 				label: "Result",
@@ -433,14 +423,12 @@ describe("defaultCollapsedPaths", () => {
 	});
 
 	it("never folds the branch holding the slowest node", () => {
-		// The heap scan would fold at a 95% threshold, but it holds the slowest node, so it stays open.
 		expect(
 			defaultCollapsedPaths(NESTED_LOOP, { maxRows: 2, minShare: 0.95 }),
 		).toEqual({});
 	});
 
 	it("opens a plan taken without ANALYZE, which has nothing to fold by", () => {
-		// Unmeasured shares are all zero, so folding by cost would fold the root into one "+61 nodes" row.
 		expect(defaultCollapsedPaths(UNANALYZED)).toEqual({});
 		const view = explainView(UNANALYZED, defaultCollapsedPaths(UNANALYZED));
 		expect(view.rows).toHaveLength(62);
@@ -500,7 +488,6 @@ describe("treeKeyIntent", () => {
 			kind: "move",
 			path: "0.0",
 		});
-		// A folded root has nothing left to fold and no parent to climb to.
 		const foldedRoot = explainView(HASH_JOIN, { "0": true }).rows;
 		expect(treeKeyIntent(foldedRoot, "0", "ArrowLeft")).toBeNull();
 	});
@@ -517,7 +504,6 @@ describe("treeKeyIntent", () => {
 
 describe("the display formatters", () => {
 	it("keeps precision where postgres has it", () => {
-		// A 0.017ms index probe is a real number; rounding prints it as 0.
 		expect(formatMs(0.017)).toBe("0.017");
 		expect(formatMs(7.647)).toBe("7.65");
 		expect(formatMs(1025.4)).toBe("1025");
@@ -548,7 +534,6 @@ describe("explainNodes", () => {
 	});
 
 	it("reads the node array out of the statement's single cell", () => {
-		// Round-trip through JSON, because the cell is a parsed value, not a typed object.
 		const cell: CellValue = JSON.parse(JSON.stringify(NESTED_LOOP));
 		const parsed = explainNodes(explainStatement(cell));
 		expect(parsed?.[0]?.label).toBe("Nested Loop");

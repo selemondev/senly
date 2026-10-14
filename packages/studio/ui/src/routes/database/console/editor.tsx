@@ -48,14 +48,12 @@ import "./editor.css";
 
 export type SqlEditorProps = {
 	value: string;
-	/** Null while the lane's snapshot is in flight; completion degrades to keywords. */
 	schema: SchemaSnapshot | null;
 	disabled: boolean;
 	onChange: (sql: string) => void;
 	onRun: (sql: string) => void;
 };
 
-/** Token-only chrome; the generated `EditorView.theme` class outranks CodeMirror's defaults. */
 const chrome = EditorView.theme({
 	"&": {
 		height: "100%",
@@ -104,7 +102,6 @@ const chrome = EditorView.theme({
 	},
 });
 
-/** `formatDialect`, not `format`: the full bundle carries dialects the connector refuses and is ~4x larger. */
 const formatDocument = (view: EditorView): boolean => {
 	const current = view.state.doc.toString();
 	if (current.trim() === "") return true;
@@ -117,7 +114,6 @@ const formatDocument = (view: EditorView): boolean => {
 			expressionWidth: 72,
 		});
 	} catch {
-		// A half-typed statement doesn't parse; leave the draft unformatted.
 		return true;
 	}
 	if (formatted === current) return true;
@@ -144,7 +140,6 @@ export const SqlEditor = ({
 		completion: new Compartment(),
 		editable: new Compartment(),
 	});
-	// The view outlives renders, so its keymap reads handlers through a ref to avoid stale props.
 	const handlers = useRef({ onChange, onRun });
 
 	useEffect(() => {
@@ -199,8 +194,6 @@ export const SqlEditor = ({
 					completionSlot.of([]),
 					editable.of([]),
 					syntaxHighlighting(HighlightStyle.define(SQL_TAG_STYLES)),
-					// Highest, because `defaultKeymap` binds Mod-Enter to `insertBlankLine`.
-					// stopPropagation stops the page's own Mod+Enter listener running it twice.
 					Prec.highest(
 						keymap.of([
 							{
@@ -260,7 +253,6 @@ export const SqlEditor = ({
 		const instance = view.current;
 		if (instance === null) return;
 		const current = instance.state.doc.toString();
-		// Usually this render came from our own onChange; re-dispatching would reset the cursor.
 		if (current === value) return;
 		instance.dispatch({
 			changes: { from: 0, to: current.length, insert: value },

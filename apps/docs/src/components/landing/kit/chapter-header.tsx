@@ -3,17 +3,14 @@ import type { ReactNode } from "react";
 import { cn } from "./cn";
 
 interface ChapterHeaderBaseProps {
-	/** Gives the H2 the id `${id}-title`, for the enclosing section's aria-labelledby. */
 	id?: string;
 	label: string;
 	title: string;
-	/** Muted second half of the title; use instead of a lede when the subline should run wide. */
 	continuation?: string;
 	lede?: string;
 	align?: "left" | "center";
 }
 
-/** Exactly one action per chapter: a text link, or a custom node such as a CommandChip. */
 export type ChapterHeaderProps = ChapterHeaderBaseProps &
 	(
 		| { action: { label: string; href: string }; actionSlot?: never }

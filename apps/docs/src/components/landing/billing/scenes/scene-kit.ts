@@ -24,19 +24,9 @@ export const LOCALE = "en-KE";
 
 export interface SceneProps {
 	active: boolean;
-	/**
-	 * Called once per finished cycle, after its end state has held on screen for its beat. The
-	 * stage moves to the next tab on it, so a scene must reach it while `active` with no visitor
-	 * input.
-	 */
 	onDone?: () => void;
 }
 
-/**
- * Index of the scene's current step. Loops through `durations` from the first step while
- * `active`, calling `onDone` each time the last step's beat ends; otherwise, and under reduced
- * motion, it rests on the last step.
- */
 export function useSceneStep(
 	active: boolean,
 	durations: readonly number[],
@@ -65,8 +55,6 @@ export function useSceneStep(
 	return playing ? step : last;
 }
 
-/** Inline custom properties, which `CSSProperties` does not type. */
 export function cssVars(vars: Record<`--${string}`, number>): CSSProperties {
-	// SAFETY: custom property names are valid style keys; React passes them through setProperty.
 	return vars as CSSProperties;
 }

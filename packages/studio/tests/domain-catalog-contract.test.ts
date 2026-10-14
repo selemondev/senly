@@ -217,7 +217,6 @@ describe("discountStateFrom", () => {
 	const past = "2026-09-01T00:00:00.000Z";
 	const future = "2026-10-01T00:00:00.000Z";
 	const at = now.toISOString();
-	/** A discount that trips every state at once, so each branch peels one. */
 	const everything = {
 		active: false,
 		maxUses: 5,

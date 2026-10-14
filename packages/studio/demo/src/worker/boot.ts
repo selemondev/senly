@@ -28,7 +28,6 @@ type BootResult = { services: DemoServices; timings: BootTimings };
 
 type Asset = { url: string; bytes: number };
 
-/** Decoded sizes measured at build time, so progress stays honest when the host compresses responses. */
 const ASSETS: Asset[] = [
 	{ url: pgliteWasmUrl, bytes: __DEMO_ASSET_BYTES__.pgliteWasm },
 	{ url: pgliteDataUrl, bytes: __DEMO_ASSET_BYTES__.pgliteData },
@@ -36,7 +35,6 @@ const ASSETS: Asset[] = [
 	{ url: DEMO_DATA_URL, bytes: __DEMO_ASSET_BYTES__.fixture },
 ];
 
-// Share of the bar each phase fills; the downloads dominate a cold load.
 const DOWNLOAD_SHARE = 0.8;
 const DATABASE_SHARE = 0.12;
 
@@ -73,7 +71,6 @@ export const bootDemo = async (
 	onProgress: (progress: number) => void,
 ): Promise<BootResult> => {
 	const started = performance.now();
-	// Parsing core and the router overlaps the downloads instead of following them.
 	const modules = Promise.all([
 		import("@senly/core"),
 		import("@senly/studio/runtime"),
@@ -111,9 +108,7 @@ export const bootDemo = async (
 		secret: "senly-studio-docs-demo-secret-not-used-for-anything",
 		database: createPglitePool(db) as never,
 		redis: createMemoryRedis(),
-		// Queues are built but never connect: the stubbed bullmq keeps jobs in memory and no worker runs them.
 		queueConnection: { host: "127.0.0.1", port: 6379, lazyConnect: true },
-		// Every request comes from the visitor's own tabs, so there are no callers to tell apart.
 		rateLimit: { enabled: false },
 	});
 	await instance.$context;

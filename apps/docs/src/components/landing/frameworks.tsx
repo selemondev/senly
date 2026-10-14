@@ -69,7 +69,6 @@ const GROUPS: FrameworkGroup[] = [
 			{
 				id: "waku",
 				name: "Waku",
-				// The favicon from Waku's own templates (wakujs/waku, MIT); the project has no vector icon.
 				mark: { src: "/logos/waku.png" },
 			},
 		],

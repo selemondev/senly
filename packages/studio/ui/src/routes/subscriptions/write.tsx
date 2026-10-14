@@ -30,7 +30,6 @@ import { useDomainClient } from "../customers/client";
 
 type DialogProps = {
 	subscription: SubscriptionFull;
-	/** Focus target once the status changes, since the opening button is gone. */
 	landing: RefObject<HTMLElement | null>;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
@@ -38,7 +37,6 @@ type DialogProps = {
 
 type Pending = { isPending: boolean };
 
-/** Focus returns to `landing` after a write lands or finds the subscription moved, since the trigger is gone. */
 const ActionDialog = ({
 	landing,
 	moved,
@@ -66,7 +64,6 @@ const ActionDialog = ({
 		<AlertDialog open={open} onOpenChange={onOpenChange}>
 			<AlertDialogContent
 				className="domain-write"
-				// An irreversible confirm opens on Close, not on a choice that writes money.
 				initialFocus={destructive ? closeRef : undefined}
 				finalFocus={() => (moved.current ? landing.current : true)}
 			>
@@ -76,7 +73,6 @@ const ActionDialog = ({
 				</AlertDialogHeader>
 				{children}
 				<AlertDialogFooter>
-					{/* "Close", not "Cancel": beside "Cancel subscription", "Cancel" reads as the action. */}
 					<AlertDialogClose
 						ref={closeRef}
 						render={<Button variant="outline" size="sm" />}
@@ -87,7 +83,6 @@ const ActionDialog = ({
 						variant={destructive ? "destructive" : "default"}
 						size="sm"
 						disabled={mutation.isPending}
-						// Keeps focus on the button while the write runs and after a refusal.
 						focusableWhenDisabled
 						aria-busy={mutation.isPending}
 						onClick={onConfirm}
@@ -107,7 +102,6 @@ const ActionDialog = ({
 	);
 };
 
-/** Any failure other than a stale write leaves the dialog open; the shared toast explains it. */
 const useLanding = (open: boolean, onOpenChange: (open: boolean) => void) => {
 	const moved = useRef(false);
 	useEffect(() => {
@@ -155,7 +149,6 @@ type CancelWhen = "period_end" | "now";
 const isCancelWhen = (value: unknown): value is CancelWhen =>
 	value === "period_end" || value === "now";
 
-/** The credit starts unticked on every open because it writes a line onto the latest unpaid invoice. */
 export const SubscriptionCancelDialog = ({
 	subscription,
 	immediateOnly,
@@ -189,7 +182,6 @@ export const SubscriptionCancelDialog = ({
 							description: subscription.id,
 						});
 					} else {
-						// Only the answer's credit may say money was credited.
 						toast({
 							title: "Subscription canceled",
 							description:
@@ -325,7 +317,6 @@ const PAUSE_OPTIONS: {
 const isPauseInvoices = (value: unknown): value is PauseInvoices =>
 	PAUSE_OPTIONS.some((option) => option.value === value);
 
-/** No resume date: nothing in the SDK acts on one. */
 export const SubscriptionPauseDialog = ({
 	subscription,
 	landing,
@@ -409,7 +400,6 @@ export const SubscriptionPauseDialog = ({
 	);
 };
 
-/** Never invoices straight away, because that could charge the customer. */
 export const SubscriptionResumeDialog = ({
 	subscription,
 	landing,

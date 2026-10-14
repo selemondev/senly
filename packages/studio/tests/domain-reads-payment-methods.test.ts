@@ -41,7 +41,6 @@ type SeedMethod = {
 	lastUsed: boolean;
 };
 
-// Ids ascend with created_at, as uuidv7 ids do, so "newest first" is one exact order.
 const METHODS: SeedMethod[] = [
 	{
 		id: uuid("8001"),

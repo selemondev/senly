@@ -1,4 +1,3 @@
-// Node-free on purpose: the CLI's node:http server and the in-browser docs demo share this router.
 import type * as z from "zod";
 
 import type { DatabaseLane } from "../lanes/database";
@@ -66,7 +65,6 @@ export type StudioRouterContext = {
 	database: DatabaseLane | null;
 	domain: DomainRoute[] | null;
 	system: SystemRoute[] | null;
-	/** `null` only in suites that boot a bare connector; a lane with no queues answers `jobs_unavailable` itself. */
 	jobs: JobsRouteHandlers | null;
 	journal: RpcJournal | null;
 	reference: ReferenceLane | null;
@@ -89,23 +87,18 @@ const respond = (
 	response.end(body);
 };
 
-// Keyed by response because the run and the journal hook both hold it, and the entry dies with it.
 type DatabaseWriteProgress = Pick<RpcJournalEntry, "writeCount" | "applied">;
 
 const writeProgress = new WeakMap<StudioResponse, DatabaseWriteProgress>();
 
-// The abandon path waits on this before writing the 499, since the socket can die before the counts are in.
 const runSettlement = new WeakMap<StudioResponse, Promise<void>>();
 
-// Counts only, never frame text; keyed by response for the same reason.
 type StreamProgress = Pick<RpcJournalEntry, "streamMs" | "events">;
 
 const streamProgress = new WeakMap<StudioResponse, StreamProgress>();
 
-// A stream's hang-up is its normal end, so the journal waits on this to write a 200 with counts instead of a 499.
 const streamSettlement = new WeakMap<StudioResponse, Promise<void>>();
 
-// `null` means a static file, which would bury the audit trail; an unmatched path inside a lane still journals as `unknown`.
 const classifyRpc = (
 	method: string,
 	url: URL,
@@ -118,7 +111,6 @@ const classifyRpc = (
 		url.pathname === DOMAIN_LANE_BASE ||
 		url.pathname.startsWith(`${DOMAIN_LANE_BASE}/`)
 	) {
-		// Match with the method so the journal names the op actually asked for; a 404 or 405 has none.
 		const matched =
 			routes === null ? null : matchDomainRoute(routes, url, method);
 		return {
@@ -127,7 +119,6 @@ const classifyRpc = (
 		};
 	}
 	if (url.pathname.startsWith(`${SYSTEM_LANE_BASE}/`)) {
-		// Same as the domain branch: the op is the stream actually named, or `unknown`.
 		const matched =
 			systemRoutes === null
 				? null
@@ -138,7 +129,6 @@ const classifyRpc = (
 		};
 	}
 	if (url.pathname.startsWith(`${JOBS_LANE_BASE}/`)) {
-		// The route table is static, so the op is known even before the lane is consulted.
 		const matched = matchJobsRoute(method, url.pathname);
 		return { lane: "jobs", op: matched.ok ? matched.route.op : "unknown" };
 	}
@@ -155,7 +145,6 @@ const classifyRpc = (
 	return null;
 };
 
-/** Settles once the request is answered; a stream counts as answered when its headers are sent. */
 export const handleStudioRequest = async (
 	request: StudioRequest,
 	response: StudioResponse,
@@ -175,12 +164,9 @@ export const handleStudioRequest = async (
 
 	const url = new URL(request.url ?? "/", "http://127.0.0.1");
 
-	// One hook above every branch, so no lane can forget to journal.
 	const rpc = classifyRpc(request.method ?? "GET", url, ctx.domain, ctx.system);
 	const journal = ctx.journal;
 	if (rpc !== null && journal !== null) {
-		// Recorded on `close`, not `finish`, so a client that drops mid-run still leaves a 499 line.
-		// `close` can fire before the run settles, so that path waits; the cancel and statement_timeout bound it.
 		let recorded = false;
 		const record = (status: number, settled?: Promise<void>): void => {
 			if (recorded) return;
@@ -196,7 +182,6 @@ export const handleStudioRequest = async (
 					method: request.method ?? "GET",
 					path: url.pathname,
 				};
-				// Only console responses carry write progress and only streams carry counts, so presence is the gate.
 				const progress =
 					writeProgress.get(response) ?? streamProgress.get(response);
 				journal.record(
@@ -214,7 +199,6 @@ export const handleStudioRequest = async (
 				record(response.statusCode);
 				return;
 			}
-			// A stream's hang-up journals as a 200 with counts; a death before any stream opened stays a 499.
 			const stream = streamSettlement.get(response);
 			if (stream !== undefined) {
 				void stream.then(() => record(200));
@@ -256,7 +240,6 @@ export const handleStudioRequest = async (
 		url.pathname === `${DATABASE_LANE_BASE}/query` ||
 		url.pathname === `${DATABASE_LANE_BASE}/cancel`
 	) {
-		// `serveDatabase` answers every failure itself, so nothing escapes this handler.
 		return serveDatabase(request, response, url, ctx, corsOrigin);
 	}
 
@@ -264,7 +247,6 @@ export const handleStudioRequest = async (
 		url.pathname === `${REFERENCE_LANE_BASE}/versions` ||
 		url.pathname === `${REFERENCE_LANE_BASE}/schema`
 	) {
-		// `serveReference` answers every failure itself, so nothing escapes this handler.
 		return serveReference(request, response, url, ctx, corsOrigin);
 	}
 
@@ -272,17 +254,14 @@ export const handleStudioRequest = async (
 		url.pathname === DOMAIN_LANE_BASE ||
 		url.pathname.startsWith(`${DOMAIN_LANE_BASE}/`)
 	) {
-		// `serveDomain` answers every failure itself, so nothing escapes this handler.
 		return serveDomain(request, response, url, ctx, corsOrigin);
 	}
 
 	if (url.pathname.startsWith(`${SYSTEM_LANE_BASE}/`)) {
-		// `serveSystem` answers every failure itself, so nothing escapes this handler.
 		return serveSystem(request, response, url, ctx, corsOrigin);
 	}
 
 	if (url.pathname.startsWith(`${JOBS_LANE_BASE}/`)) {
-		// `serveJobs` answers every failure itself, so nothing escapes this handler.
 		return serveJobs(request, response, url, ctx, corsOrigin);
 	}
 
@@ -290,12 +269,10 @@ export const handleStudioRequest = async (
 		url.pathname === REFERENCE_APP_BASE ||
 		url.pathname.startsWith(`${REFERENCE_APP_BASE}/`)
 	) {
-		// Outside the guard: a browser loading html, scripts and stylesheets cannot attach `x-studio-token`.
 		return serveAsset(request, response, url, ctx.referenceAssets);
 	}
 
 	if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
-		// Answer api misses here, before the shell's SPA fallback returns html a client cannot parse.
 		respond(
 			response,
 			404,
@@ -308,14 +285,11 @@ export const handleStudioRequest = async (
 		return;
 	}
 
-	// The rest is the shell, unauthenticated for the same reason as `/reference/**`.
 	return serveAsset(request, response, url, ctx.shellAssets);
 };
 
-// Far past any form payload; the cap stops a stuck client from buffering without end, it is not a security boundary.
 const DOMAIN_BODY_LIMIT_BYTES = 64 * 1024;
 
-// SQL is capped at 100_000 characters of up to 4 UTF-8 bytes each, so 512 KiB covers it plus json framing.
 const DATABASE_BODY_LIMIT_BYTES = 512 * 1024;
 
 const MUTATING_METHODS: Record<string, true> = {
@@ -328,8 +302,6 @@ const utf8 = new TextDecoder();
 
 type BodyRead = { ok: true; text: string } | { ok: false; message: string };
 
-// Content-length is checked first, but the stream is still counted because a chunked upload declares none.
-// On refusal the stream is paused, not destroyed, so the caller's response flushes before the socket closes.
 const readBody = (
 	request: StudioRequest,
 	limit: number,
@@ -372,7 +344,6 @@ const readBody = (
 		request.on("error", () =>
 			settle({ ok: false, message: "the request body could not be read." }),
 		);
-		// `close` guarantees settlement, because node emits `error` for an abandoned body only sometimes.
 		request.on("close", () =>
 			settle({ ok: false, message: "the request body could not be read." }),
 		);
@@ -389,7 +360,6 @@ const serveDomain = async (
 	const headers: Record<string, string> = {
 		"content-type": "application/json",
 	};
-	// Echo the allowlisted origin on errors too, or the UI cannot read them.
 	if (corsOrigin !== null) headers["access-control-allow-origin"] = corsOrigin;
 
 	const verdict = ctx.guard.authorize({
@@ -424,7 +394,6 @@ const serveDomain = async (
 	const method = request.method ?? "GET";
 	const mutating = MUTATING_METHODS[method] === true;
 
-	// Refuse before reading the body, because a read-only answer does not depend on the payload.
 	if (mutating && ctx.handshake.readOnly) {
 		respond(
 			response,
@@ -469,7 +438,6 @@ const serveDomain = async (
 	if (mutating) {
 		const body = await readBody(request, DOMAIN_BODY_LIMIT_BYTES, "domain");
 		if (!body.ok) {
-			// Close after the flush so the refusal reaches the client and the rest of the upload does not.
 			respond(
 				response,
 				DOMAIN_ERROR_STATUS.invalid_input,
@@ -484,7 +452,6 @@ const serveDomain = async (
 			try {
 				payload = JSON.parse(body.text);
 			} catch {
-				// The parser's message quotes the bad bytes back, so send a fixed sentence.
 				respond(
 					response,
 					DOMAIN_ERROR_STATUS.invalid_input,
@@ -497,7 +464,6 @@ const serveDomain = async (
 				return;
 			}
 		}
-		// An empty body stays `undefined`: DELETE sends none, and the route's schema refuses it with field names.
 	}
 
 	const result = await match.route.handle(url, payload);
@@ -527,7 +493,6 @@ const serveJobs = async (
 	const headers: Record<string, string> = {
 		"content-type": "application/json",
 	};
-	// Echo the allowlisted origin on errors too, or the UI cannot read them.
 	if (corsOrigin !== null) headers["access-control-allow-origin"] = corsOrigin;
 
 	const verdict = ctx.guard.authorize({
@@ -558,7 +523,6 @@ const serveJobs = async (
 	const method = request.method ?? "GET";
 	const mutating = MUTATING_METHODS[method] === true;
 
-	// Refuse before reading the body, because a read-only answer does not depend on the payload.
 	if (mutating && ctx.handshake.readOnly) {
 		jobsError(
 			response,
@@ -593,7 +557,6 @@ const serveJobs = async (
 	if (mutating) {
 		const body = await readBody(request, DOMAIN_BODY_LIMIT_BYTES, "jobs");
 		if (!body.ok) {
-			// Close after the flush so the refusal reaches the client and the rest of the upload does not.
 			jobsError(response, "invalid_input", body.message, {
 				...headers,
 				connection: "close",
@@ -605,7 +568,6 @@ const serveJobs = async (
 			try {
 				payload = JSON.parse(body.text);
 			} catch {
-				// The parser's message quotes the bad bytes back, so send a fixed sentence.
 				jobsError(
 					response,
 					"invalid_input",
@@ -635,7 +597,6 @@ const serveSystem = async (
 	const headers: Record<string, string> = {
 		"content-type": "application/json",
 	};
-	// Echo the allowlisted origin on errors too, or the UI cannot read them.
 	if (corsOrigin !== null) headers["access-control-allow-origin"] = corsOrigin;
 
 	const verdict = ctx.guard.authorize({
@@ -695,7 +656,6 @@ const serveSystem = async (
 		return;
 	}
 
-	// Registered before the stream opens, so a client that vanishes on the first frame still leaves the journal a promise.
 	const settlement = Promise.withResolvers<void>();
 	streamSettlement.set(response, settlement.promise);
 	const settle: StreamSettler = (info) => {
@@ -705,7 +665,6 @@ const serveSystem = async (
 	await match.route.handle(request, response, url, corsOrigin, settle);
 };
 
-/** One issue is what a caller can act on; the rest repeat the same mistake. */
 const invalidQuery = (
 	error: z.ZodError,
 	subject: string,
@@ -744,19 +703,15 @@ const runConsole = async (
 	const parsed = queryRequestSchema.safeParse(payload);
 	if (!parsed.success) throw invalidQuery(parsed.error, "body");
 	const runId = parsed.data.runId;
-	// A closed tab cancels its run. Listen on the response: the request emits `close` once its body is read,
-	// and the writableFinished check keeps a normal completion from cancelling.
 	const closed = (): void => {
 		if (response.writableFinished) return;
 		void lane.cancel(runId);
 	};
 	response.on("close", closed);
-	// Registered before the run starts, since the client can vanish the moment the body lands.
 	const settled = Promise.withResolvers<void>();
 	runSettlement.set(response, settled.promise);
 	try {
 		const result = await lane.query(parsed.data);
-		// The journal line is written after this returns, so the count rides on the response, and only when nonzero.
 		if ("statements" in result) {
 			const writes = result.statements.filter(
 				(statement) => statement.kind === "write",
@@ -777,7 +732,6 @@ const runConsole = async (
 		throw error;
 	} finally {
 		response.off("close", closed);
-		// Resolved only after the counts are set, so the deferred 499 line reads them.
 		settled.resolve();
 	}
 };
@@ -805,7 +759,6 @@ const serveDatabase = async (
 	const headers: Record<string, string> = {
 		"content-type": "application/json",
 	};
-	// Echo the allowlisted origin on errors too: the hosted UI cannot read a 401 body it is not allowed to see.
 	if (corsOrigin !== null) headers["access-control-allow-origin"] = corsOrigin;
 
 	const verdict = ctx.guard.authorize({
@@ -837,7 +790,6 @@ const serveDatabase = async (
 		return;
 	}
 
-	// Not gated on readOnly: the lane refuses write documents with `read_only_connector` but still runs reads.
 	const consoleRoute =
 		url.pathname === `${DATABASE_LANE_BASE}/query` ||
 		url.pathname === `${DATABASE_LANE_BASE}/cancel`;
@@ -870,7 +822,6 @@ const serveDatabase = async (
 
 		const body = await readBody(request, DATABASE_BODY_LIMIT_BYTES, "database");
 		if (!body.ok) {
-			// Close after the flush so the refusal reaches the client and the rest of the upload does not.
 			respond(
 				response,
 				DATABASE_ERROR_STATUS.invalid_query,
@@ -894,7 +845,6 @@ const serveDatabase = async (
 						"query_failed",
 						"the database lane could not answer this request.",
 					);
-		// Built by branch, not a conditional spread, which `anti-slop/no-conditional-empty-object-spread` flags.
 		let body: DatabaseErrorBody = {
 			code: mapped.code,
 			message: mapped.message,
@@ -938,7 +888,6 @@ const serveReference = async (
 	const headers: Record<string, string> = {
 		"content-type": "application/json",
 	};
-	// Echo the allowlisted origin on errors too: the hosted UI cannot read a 401 body it is not allowed to see.
 	if (corsOrigin !== null) headers["access-control-allow-origin"] = corsOrigin;
 
 	const verdict = ctx.guard.authorize({
@@ -1011,7 +960,6 @@ const serveAsset = async (
 		return;
 	}
 
-	// Node drops the body on a HEAD response itself, so GET and HEAD share one path.
 	const asset = await assets.serve(url.pathname);
 	respond(response, asset.status, asset.body, asset.headers);
 };

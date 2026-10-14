@@ -49,19 +49,16 @@ type FilterProps = {
 	onChange: (next: RowFilter[]) => void;
 };
 
-/** Proposes the next filter list; the page writes it to the URL so a filtered view is always shareable. */
 export const FilterPopover = ({
 	columns,
 	filters,
 	onChange,
 }: FilterProps): ReactElement => {
 	const [open, setOpen] = useState(false);
-	// Derived, not seeded: this mounts before the schema loads, so a seeded `columns[0]` would stay empty.
 	const [chosenColumn, setChosenColumn] = useState<string | null>(null);
 	const column = chosenColumn ?? columns[0]?.name ?? "";
 	const [operator, setOperator] = useState<FilterOperator>("eq");
 	const [value, setValue] = useState("");
-	// Submit stays enabled so pressing it with no value shows what is missing.
 	const [attempted, setAttempted] = useState(false);
 
 	const unary = UNARY_OPERATORS.includes(operator);
@@ -178,7 +175,6 @@ export const FilterPopover = ({
 	);
 };
 
-/** The applied filters as removable chips; render only when there is at least one. */
 export const FilterChips = ({
 	filters,
 	onChange,
@@ -186,7 +182,6 @@ export const FilterChips = ({
 	<div className="db-filters">
 		{filters.map((filter, index) => (
 			<span
-				// The URL may carry identical filters, so the index is part of the key.
 				key={`${index}:${filter.column}:${filter.operator}:${filter.value ?? ""}`}
 				className="db-filters__chip"
 			>

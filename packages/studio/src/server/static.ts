@@ -1,5 +1,3 @@
-// Asset routes are unauthenticated on purpose: a browser cannot attach `x-studio-token` to
-// a script or stylesheet fetch, and the guard on `/api/studio/**` still gates instance data.
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { extname, join, resolve, sep } from "node:path";
@@ -20,13 +18,11 @@ export type StaticAsset = {
 
 export type StaticAssets = {
 	root: string;
-	/** Never throws: traversal, missing files and an unbuilt bundle all come back as responses. */
 	serve(pathname: string): Promise<StaticAsset>;
 };
 
 export type ReferenceAssets = StaticAssets;
 
-/** Resolved from this package, not the cwd, because the connector runs from the user's project. */
 export const defaultReferenceRoot = (): string =>
 	join(studioPackageDir(), "reference", "dist");
 
@@ -63,14 +59,12 @@ export const textAsset = (status: number, body: string): StaticAsset => ({
 const decodePath = (raw: string): string | null => {
 	try {
 		const decoded = decodeURIComponent(raw);
-		// A NUL truncates the path for the syscall but not for the containment check, so refuse it.
 		return decoded.includes("\0") ? null : decoded;
 	} catch {
 		return null;
 	}
 };
 
-// The URL parser already collapses literal `..`, so this catches encoded `%2e%2e%2f` and absolute paths from a doubled slash.
 const resolveInRoot = (root: string, target: string): string | null => {
 	const file = resolve(root, target);
 	if (file !== root && !file.startsWith(root + sep)) return null;
@@ -81,12 +75,10 @@ const readAsset = async (file: string): Promise<Uint8Array | null> => {
 	try {
 		return await readFile(file);
 	} catch {
-		// ENOENT and EISDIR both mean no asset; the caller picks 404 or the SPA fallback.
 		return null;
 	}
 };
 
-// Html is transformed before measuring, so `content-length` matches what is sent.
 const hit = (
 	file: string,
 	body: Uint8Array,
@@ -103,7 +95,6 @@ const hit = (
 		headers: {
 			"content-type": CONTENT_TYPES[extension] ?? "application/octet-stream",
 			"content-length": String(sent.byteLength),
-			// Vite fingerprints assets/, so they are immutable; the entry html must never be cached or a rebuild points at deleted chunks.
 			"cache-control": html
 				? "no-store"
 				: file.includes(`${sep}assets${sep}`)
@@ -125,7 +116,6 @@ export const createStaticAssets = (input: {
 
 	const serve = async (pathname: string): Promise<StaticAsset> => {
 		if (input.base !== "" && pathname === input.base) {
-			// Without the trailing slash the browser resolves relative urls one level up and every asset 404s.
 			return {
 				status: 308,
 				headers: {
@@ -145,13 +135,11 @@ export const createStaticAssets = (input: {
 			return textAsset(403, "that path resolves outside the bundle.");
 		}
 
-		// Checked per request because the bundle may be built while the connector runs.
 		if (!existsSync(indexFile)) return input.missing({ root, target });
 
 		const body = await readAsset(file);
 		if (body !== null) return hit(file, body, input.transformHtml);
 
-		// A path with an extension asked for a file, so html would only cause a mime error; extensionless paths are SPA routes.
 		if (extname(target) !== "")
 			return textAsset(404, `no such asset: ${target}`);
 

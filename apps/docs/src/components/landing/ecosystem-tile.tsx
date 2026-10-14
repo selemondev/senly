@@ -7,10 +7,6 @@ import { createParticleField } from "./ecosystem-particles";
 const HOVER_QUERY = "(hover: hover) and (pointer: fine)";
 const REDUCED_QUERY = "(prefers-reduced-motion: reduce)";
 
-/**
- * Wraps a grid of `[data-tile]` links and fills the hovered or keyboard-focused tile with dots
- * in that tile's `data-palette` colours. Touch screens and reduced motion get no dots.
- */
 export function EcosystemTileGrid({ children }: { children: ReactNode }) {
 	const rootRef = useRef<HTMLDivElement>(null);
 	const canvasRef = useRef<HTMLCanvasElement>(null);

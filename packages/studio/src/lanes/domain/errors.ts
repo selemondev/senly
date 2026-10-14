@@ -12,7 +12,6 @@ export class StudioDomainError extends Error {
 
 export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	unknown_customer: 404,
-	// A malformed id is not the resource either, so it shares this 404.
 	unknown_payment_intent: 404,
 	unknown_transaction: 404,
 	unknown_receipt: 404,
@@ -30,31 +29,23 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	unknown_subscription: 404,
 	unknown_checkout_session: 404,
 	unknown_meter: 404,
-	// The resource changed state under the caller: a conflict, not a bad payload.
 	invoice_not_draft: 409,
 	invoice_status_changed: 409,
 	subscription_status_changed: 409,
 	subscription_already_canceled: 409,
 	checkout_session_not_open: 409,
-	// The first attempt of this create is still running; retrying later returns the session.
 	checkout_create_in_progress: 409,
-	// A payment has not settled yet, and its result can move the status on.
 	payment_in_progress: 409,
 	unknown_test_clock: 404,
 	test_clock_advancing: 409,
-	// Matches the API's own 404 for a turned-off feature.
 	test_clocks_disabled: 404,
-	// The instance can't be read or written through this connector, so no request change can fix it.
 	domain_unavailable: 501,
 	invalid_query: 400,
-	// Not 400: the same body succeeds on a writable connector.
 	read_only: 403,
 	invalid_input: 400,
 	invoice_has_no_lines: 400,
 	proration_credit_not_supported: 400,
-	// The SDK cannot address an event to this customer; another customer or an external id fixes it.
 	customer_has_no_external_id: 400,
-	// The write did not happen and the caller cannot fix it, so it is the connector's fault.
 	write_failed: 500,
 };
 
@@ -65,17 +56,13 @@ const FALLBACK: Record<"domain_unavailable" | "write_failed", string> = {
 		"the connector could not complete this write against the instance; the failure is in the connector's output.",
 };
 
-// The limiter's message names the instance's budget; the caller only needs to retry.
 const RATE_LIMITED =
 	"the instance is rate-limiting studio's writes right now; wait a moment and try again.";
 
-// Checked structurally, not with `instanceof`, because studio's @senly/core may differ from the app's.
 const apiStatus = (cause: unknown): number | null => {
 	let current: unknown = cause;
-	// The SDK nests two levels at most; the bound stops a self-referencing `cause` from looping.
 	for (let depth = 0; depth < 4; depth += 1) {
 		if (current === null || typeof current !== "object") return null;
-		// SAFETY: `current` is a non-null object and every member is optional `unknown`, checked before use.
 		const candidate = current as { statusCode?: unknown; cause?: unknown };
 		if (typeof candidate.statusCode === "number") return candidate.statusCode;
 		current = candidate.cause;
@@ -90,12 +77,10 @@ type DriverConstraint = {
 	detail?: string | undefined;
 };
 
-// Reads only structured fields, because every message in the chain must stay off the wire.
 const driverConstraint = (cause: unknown): DriverConstraint | null => {
 	let current: unknown = cause;
 	for (let depth = 0; depth < 5; depth += 1) {
 		if (current === null || typeof current !== "object") return null;
-		// SAFETY: `current` is a non-null object and every member is optional `unknown`, checked before use.
 		const candidate = current as {
 			code?: unknown;
 			table?: unknown;
@@ -119,7 +104,6 @@ const driverConstraint = (cause: unknown): DriverConstraint | null => {
 	return null;
 };
 
-// Mirrors core's `createPersistenceApiError`, which runs only in the http router, so an in-process `$api` call rejects with the raw driver error.
 const constraintMessage = (violation: DriverConstraint): string | null => {
 	const field =
 		violation.detail?.match(/Key \(([^)]+)\)=/)?.[1] ?? violation.column;
@@ -147,20 +131,17 @@ const constraintMessage = (violation: DriverConstraint): string | null => {
 	return null;
 };
 
-/** A callable's 4xx sentence passes through unchanged; a 429 or unknown failure gets a fixed sentence and the real one is logged. */
 export const toDomainError = (
 	cause: unknown,
 	fallback: "domain_unavailable" | "write_failed" = "domain_unavailable",
 ): StudioDomainError => {
 	if (cause instanceof StudioDomainError) return cause;
 
-	// Keep the first line only, so hints and stacks stay out of the log.
 	const raw =
 		cause instanceof Error ? cause.message : String(cause ?? "unknown error");
 	const message = raw.split("\n")[0]?.trim() ?? "unknown error";
 
 	const status = apiStatus(cause);
-	// Not 400, because a 429 is no judgement of the payload.
 	if (status === 429) {
 		console.error(`studio domain lane: ${message}`);
 		return new StudioDomainError(fallback, RATE_LIMITED);
@@ -177,7 +158,6 @@ export const toDomainError = (
 		return new StudioDomainError("unknown_customer", message);
 	}
 
-	// Past here the real message never reaches the caller, so log it.
 	console.error(`studio domain lane: ${message}`);
 
 	const violation = driverConstraint(cause);
@@ -189,12 +169,10 @@ export const toDomainError = (
 	return new StudioDomainError(fallback, FALLBACK[fallback]);
 };
 
-// An `ApiError` rides an `EndpointError`'s cause, so the chain is walked.
 const apiErrorCode = (cause: unknown): string | null => {
 	let current: unknown = cause;
 	for (let depth = 0; depth < 4; depth += 1) {
 		if (current === null || typeof current !== "object") return null;
-		// SAFETY: `current` is a non-null object and both members are optional `unknown`, checked before use.
 		const candidate = current as { errorCode?: unknown; cause?: unknown };
 		if (typeof candidate.errorCode === "string") return candidate.errorCode;
 		current = candidate.cause;
@@ -215,7 +193,6 @@ const recodeBySdkCode = (
 		: new StudioDomainError(code, translated.message);
 };
 
-// Every status verdict means the invoice moved on first, whether the transition was refused or a conditional update lost a race.
 const INVOICE_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
 	INVOICE_NOT_FOUND: "unknown_invoice",
 	INVOICE_ITEM_NOT_FOUND: "unknown_invoice_line",
@@ -227,10 +204,7 @@ const INVOICE_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
 	INVOICE_ALREADY_VOIDED: "invoice_status_changed",
 	INVOICE_ALREADY_UNCOLLECTIBLE: "invoice_status_changed",
 	INVOICE_NOT_FINALIZED: "invoice_status_changed",
-	// A void while an M-Pesa payment is unsettled; its result can mark the
-	// invoice paid.
 	PAYMENT_IN_PROGRESS: "payment_in_progress",
-	// The price a line named, not the line: the payload's fault.
 	PRICE_NOT_FOUND: "invalid_input",
 };
 
@@ -240,7 +214,6 @@ export const toInvoiceDomainError = (
 ): StudioDomainError =>
 	recodeBySdkCode(cause, { ...INVOICE_ERROR_CODES, ...overrides });
 
-/** Status verdicts mean the subscription moved on first; a cancel is final, so it gets its own code. */
 export const SUBSCRIPTION_ERROR_CODES: Readonly<
 	Record<string, DomainErrorCode>
 > = {
@@ -257,7 +230,6 @@ export const SUBSCRIPTION_ERROR_CODES: Readonly<
 export const toSubscriptionDomainError = (cause: unknown): StudioDomainError =>
 	recodeBySdkCode(cause, SUBSCRIPTION_ERROR_CODES);
 
-/** Create's customer and price refusals are the payload's fault, not a missing session. */
 export const CHECKOUT_SESSION_ERROR_CODES: Readonly<
 	Record<string, DomainErrorCode>
 > = {
@@ -274,7 +246,6 @@ export const toCheckoutSessionDomainError = (
 	cause: unknown,
 ): StudioDomainError => recodeBySdkCode(cause, CHECKOUT_SESSION_ERROR_CODES);
 
-/** A missing meter is a 404; an event's unknown customer, event name or property is the payload's fault. */
 export const METER_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
 	METER_NOT_FOUND: "unknown_meter",
 	CUSTOMER_NOT_FOUND: "invalid_input",
@@ -282,13 +253,11 @@ export const METER_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
 	INVALID_METER_PROPERTY: "invalid_input",
 };
 
-/** The usage read passes `domain_unavailable` because it writes nothing. */
 export const toMeterDomainError = (
 	cause: unknown,
 	fallback: "domain_unavailable" | "write_failed" = "write_failed",
 ): StudioDomainError => recodeBySdkCode(cause, METER_ERROR_CODES, fallback);
 
-/** A missing method is a 404; every other refusal is the payload's or the method's state, so it stays `invalid_input`. */
 export const PAYMENT_METHOD_ERROR_CODES: Readonly<
 	Record<string, DomainErrorCode>
 > = {
@@ -300,7 +269,6 @@ export const PAYMENT_METHOD_ERROR_CODES: Readonly<
 	PAYMENT_METHOD_ALREADY_DETACHED: "invalid_input",
 };
 
-/** Studio's sentence for each refusal; the API's own names the method by id, which the page already shows. */
 export const PAYMENT_METHOD_REFUSALS: Readonly<Record<string, string>> = {
 	CUSTOMER_NOT_FOUND: "No customer has this id. Pick another customer.",
 	PAYMENT_METHOD_IN_USE:
@@ -321,7 +289,6 @@ export const toPaymentMethodDomainError = (
 	const translated = recodeBySdkCode(cause, PAYMENT_METHOD_ERROR_CODES);
 	const sdkCode = apiErrorCode(cause);
 	if (sdkCode === null) return translated;
-	// Delete refuses an attached method and a charged one under the same code; only the API's sentence tells them apart.
 	const sentence =
 		sdkCode === "PAYMENT_METHOD_IN_USE" &&
 		/must be detached/i.test(translated.message)
@@ -332,7 +299,6 @@ export const toPaymentMethodDomainError = (
 		: new StudioDomainError(translated.code, sentence);
 };
 
-/** A missing benefit is a 404; a missing product or attachment is the payload's or a stale page's, so it stays `invalid_input`. */
 export const BENEFIT_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
 	BENEFIT_NOT_FOUND: "unknown_benefit",
 	BENEFIT_SLUG_CONFLICT: "invalid_input",
@@ -345,7 +311,6 @@ export const BENEFIT_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
 	PRODUCT_NOT_FOUND: "invalid_input",
 };
 
-/** Studio's sentence for each refusal; the API's own names the benefit and product by id. */
 export const BENEFIT_REFUSALS: Readonly<Record<string, string>> = {
 	BENEFIT_SLUG_CONFLICT: "Another benefit already uses this slug.",
 	BENEFIT_HAS_ACTIVE_GRANTS:
@@ -368,7 +333,6 @@ export const toBenefitDomainError = (cause: unknown): StudioDomainError => {
 		: new StudioDomainError(translated.code, sentence);
 };
 
-/** Backwards and outcome refusals stay `invalid_input` with the API's sentence. */
 export const TEST_CLOCK_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> =
 	{
 		TEST_CLOCK_NOT_FOUND: "unknown_test_clock",
@@ -376,7 +340,6 @@ export const TEST_CLOCK_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> =
 		TEST_CLOCKS_DISABLED: "test_clocks_disabled",
 	};
 
-// The error body carries only `{ code, message }`, so the limit the API puts in `context` rides in the sentence.
 const latestAllowedTo = (cause: unknown): number | null => {
 	let current: unknown = cause;
 	for (let depth = 0; depth < 4; depth += 1) {

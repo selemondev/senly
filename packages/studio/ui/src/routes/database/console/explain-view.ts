@@ -1,11 +1,9 @@
-/* `actualMs` is inclusive and already multiplied by loops; row counts stay per-loop, so their ratio is the estimate error. */
 import { explainNodeSchema } from "../../../../../src/lanes/database/contract";
 import type {
 	ExplainNode,
 	StatementResult,
 } from "../../../../../src/lanes/database/contract";
 
-/** An order of magnitude: the divergence an EXPLAIN reader looks for. */
 export const MISESTIMATE_FACTOR = 10;
 export const AUTO_COLLAPSE_ROWS = 40;
 export const AUTO_COLLAPSE_SHARE = 0.01;
@@ -21,7 +19,6 @@ const explainNodesSchema = explainNodeSchema.array();
 export type ExplainMisestimate = "none" | "over" | "under";
 
 export type ExplainRow = {
-	/** Index path like `"0.1.0"`; stable across folds and used as the React key. */
 	path: string;
 	depth: number;
 	label: string;
@@ -55,7 +52,6 @@ export type TreeIntent = {
 	path: string;
 };
 
-/** The plan's nodes, validated because another connector release may differ; null means show it as json. */
 export const explainNodes = (
 	statement: StatementResult,
 ): ExplainNode[] | null => {
@@ -66,7 +62,6 @@ export const explainNodes = (
 	return parsed.success ? parsed.data : null;
 };
 
-// Postgres reports a materialized CTE's time on both its InitPlan and the CTE Scan, so it is subtracted once.
 const isMaterializedCte = (node: ExplainNode): boolean =>
 	node.subplanName?.startsWith("CTE ") === true;
 
@@ -79,7 +74,6 @@ const childMs = (node: ExplainNode): number => {
 	return total;
 };
 
-/** Clamped at zero because Postgres rounds each node's time, so children can sum slightly above the parent. */
 const selfMsOf = (node: ExplainNode): number | null =>
 	node.actualMs === null ? null : Math.max(0, node.actualMs - childMs(node));
 
@@ -118,7 +112,6 @@ const walk = (
 	return count;
 };
 
-/** Pre-order, which is plan order. */
 const visitPlan = (nodes: ExplainNode[]): Visit[] => {
 	const visits: Visit[] = [];
 	walk(nodes, "", 0, visits);
@@ -134,7 +127,6 @@ const isHidden = (path: string, collapsed: Record<string, true>): boolean => {
 	return false;
 };
 
-/** The node with the most self time; ties go to the first in plan order. */
 export const slowestPath = (nodes: ExplainNode[]): string | null => {
 	let best: string | null = null;
 	let bestMs = -1;
@@ -152,7 +144,6 @@ export const misestimateOf = (
 ): { verdict: ExplainMisestimate; factor: number | null } => {
 	const planned = node.rowsPlanned;
 	const actual = node.rowsActual;
-	// Postgres never plans fewer than one row, so a zero estimate means no estimate.
 	if (planned === null || actual === null || planned <= 0) {
 		return { verdict: "none", factor: null };
 	}
@@ -168,10 +159,6 @@ export const misestimateOf = (
 	return { verdict: "none", factor: null };
 };
 
-/**
- * Past the row cap, folds subtrees under 1% of the run, never the slowest node's branch.
- * A plan without ANALYZE opens whole, because every share is zero and the root would fold.
- */
 export const defaultCollapsedPaths = (
 	nodes: ExplainNode[],
 	limits: CollapseLimits = {
@@ -188,7 +175,6 @@ export const defaultCollapsedPaths = (
 	for (const visit of visits) {
 		if (visit.descendants === 0) continue;
 		if (slowest !== null && slowest.startsWith(`${visit.path}.`)) continue;
-		// Skip under a folded ancestor, or the entry would linger after the reader expands it.
 		if (isHidden(visit.path, collapsed)) continue;
 		const share = (visit.node.actualMs ?? 0) / total;
 		if (share < limits.minShare) collapsed[visit.path] = true;
@@ -196,7 +182,6 @@ export const defaultCollapsedPaths = (
 	return collapsed;
 };
 
-/** Every branch `Collapse all` folds: the roots stay open. */
 export const collapsiblePaths = (
 	nodes: ExplainNode[],
 ): Record<string, true> => {
@@ -297,7 +282,6 @@ export const treeKeyIntent = (
 	}
 };
 
-/** Precision follows magnitude so a 0.017ms index probe doesn't print as `0`. */
 export const formatMs = (ms: number | null): string => {
 	if (ms === null) return "—";
 	if (ms < 1) return ms.toFixed(3);

@@ -1,8 +1,3 @@
-/**
- * The anchor-click download is lifted from data-peek's `downloadFile` —
- * `apps/desktop/src/renderer/src/lib/export.ts`, MIT,
- * Copyright (c) 2024 Rohith Gilla.
- */
 export const download = (
 	text: string,
 	filename: string,

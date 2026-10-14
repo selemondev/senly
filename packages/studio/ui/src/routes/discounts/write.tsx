@@ -81,7 +81,6 @@ import type {
 	DiscountFormValues,
 } from "./write-form";
 
-/** Reading order; each name is both the error key and the box's `name`, so focus finds pickers like fields. */
 const CREATE_ORDER: readonly string[] = [
 	"code",
 	"name",
@@ -208,7 +207,6 @@ const CodeField = ({
 	</Field>
 );
 
-/** The picker is a button, not a Field control, so the label, description and error are tied to it by id. */
 const DateTimeField = ({
 	name,
 	label,
@@ -288,10 +286,6 @@ const DescriptionField = ({
 	);
 };
 
-/**
- * The picker mounts only while scoped, so no search runs for an unused list.
- * Ticking "All …" drops the picks, since the unmounted picker forgets their names.
- */
 const TargetPicker = ({
 	name,
 	label,
@@ -614,7 +608,6 @@ const CreateFields = ({
 	);
 };
 
-/** A failed write keeps the sheet open with its values; a taken code shows under the code box. */
 export const DiscountCreateSheet = ({
 	open,
 	onOpenChange,
@@ -631,7 +624,6 @@ export const DiscountCreateSheet = ({
 	const [body, focusInvalid] = useInvalidFocus(CREATE_ORDER);
 	const codeRefusal = discountCodeRefusal(create.error);
 
-	// After the render that re-enables the box, since a disabled box takes no focus.
 	useEffect(() => {
 		if (codeRefusal === undefined) return;
 		body.current?.querySelector<HTMLElement>('[name="code"]')?.focus();
@@ -651,7 +643,6 @@ export const DiscountCreateSheet = ({
 				toast({ title: "Discount created", description: discount.code });
 				setValues(emptyDiscountForm());
 				onOpenChange(false);
-				// Land on the new discount, where the reader checks it before handing it out.
 				void navigate({ to: "/discounts/$id", params: { id: discount.id } });
 			},
 		});
@@ -707,7 +698,6 @@ export const DiscountCreateSheet = ({
 						<DomainErrorPanel error={create.error} showBack={false} />
 					)}
 				</div>
-				{/* Outside the scrolling body, so it stays beside the button it qualifies. */}
 				<p className="price-sheet__notice">{CREATE_NOTE}</p>
 				<SheetFooter>
 					<SheetClose render={<Button variant="outline" size="sm" />}>
@@ -734,7 +724,6 @@ const editFormFor = (discount: DiscountFull): EditForm => {
 	return { shown, values: shown };
 };
 
-/** Offers only what the update schema accepts: name, description, active and metadata. */
 export const DiscountEditSheet = ({
 	discount,
 	open,
@@ -752,7 +741,6 @@ export const DiscountEditSheet = ({
 	const [seeded, setSeeded] = useState(open);
 	const [body, focusInvalid] = useInvalidFocus(EDIT_ORDER);
 
-	// Re-read on each open: metadata is replaced, not merged, so a stale map would lose keys.
 	if (seeded !== open) {
 		setSeeded(open);
 		if (open) {
@@ -770,7 +758,6 @@ export const DiscountEditSheet = ({
 	const submit = (): void => {
 		if (update.isPending) return;
 		const verdict = discountUpdatePatch(form.shown, form.values);
-		// The callable rejects an empty body, so an unchanged form just closes.
 		if (verdict.state === "unchanged") {
 			onOpenChange(false);
 			return;

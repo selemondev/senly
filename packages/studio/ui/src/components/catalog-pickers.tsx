@@ -36,10 +36,8 @@ import type { PickedPrice } from "../routes/invoices/write-form";
 import { formatBilling, formatPriceAmount } from "../routes/products/detail";
 
 const PICKER_LIMIT = 10;
-/** The product search's cap; a longer term is an invalid query. */
 const SEARCH_MAX_LENGTH = 100;
 
-/** `name` lands on the search box so the sheet's invalid-submit walk can focus it. */
 export type CatalogPickerProps = {
 	name: string;
 	value: readonly string[];
@@ -92,7 +90,6 @@ const CUSTOMER_WORDING: Wording = {
 	chosen: "Chosen customers",
 };
 
-/** Always rendered so a screen reader is already listening when the text changes. */
 const Announcer = ({ text }: { text: string }): ReactElement => (
 	<p className="studio-visually-hidden" role="status">
 		{text}
@@ -114,7 +111,6 @@ const LoadFailed = ({
 	</div>
 );
 
-/** Removing a chip moves focus to the search box so keyboard users aren't dropped onto the body. */
 const ChosenChips = ({
 	ids,
 	labels,
@@ -176,7 +172,6 @@ type Found = {
 	retry: () => void;
 };
 
-/** Labels are remembered here because a pick must keep its name after the search moves on. */
 const MultiSearch = ({
 	name,
 	value,
@@ -291,7 +286,6 @@ const MultiSearch = ({
 	);
 };
 
-/** `exclude.ids` leaves out products the caller already links; `exclude.none` replaces the empty message when every match is left out. */
 export const ProductPicker = ({
 	exclude,
 	...props
@@ -303,7 +297,6 @@ export const ProductPicker = ({
 	const search = useSearchTerm(applied, setApplied);
 	const settled = applied.trim();
 	const excluded = new Set(exclude?.ids ?? []);
-	// Over-fetching by the excluded count keeps a full page once they are left out.
 	const results = useProductList(client, {
 		limit: Math.min(DOMAIN_LIST_LIMIT_MAX, PICKER_LIMIT + excluded.size),
 		search: settled === "" ? undefined : settled,
@@ -349,13 +342,10 @@ const customerOption = (customer: CustomerSummary): PickerOption => {
 	return {
 		id: customer.id,
 		label,
-		// The address says who a name belongs to; it is not repeated when it
-		// is already the whole label.
 		hint: contact === null || contact === label ? null : contact,
 	};
 };
 
-/** The SDK finds a usage event's customer by `external_id`, so a customer without one cannot be named. */
 export const NEEDS_EXTERNAL_ID = "Needs an external ID";
 
 type CustomerChoice = PickerOption & { disabled: boolean };
@@ -405,7 +395,6 @@ export type CustomerLookup = {
 	pending: boolean;
 };
 
-/** Blank while the lookup runs so a reload doesn't flash the id; the id itself if nobody is found. */
 export const customerSelectLabel = (
 	id: string,
 	known: string | undefined,
@@ -436,7 +425,6 @@ export const CustomerSelect = ({
 	invalid: boolean;
 	disabled: boolean;
 	className?: string;
-	/** Offer only customers a usage event can name; the rest show, disabled, with the reason. */
 	requireExternalId?: boolean;
 	onValueChange: (id: string | null, label: string | null) => void;
 	onInputValueChange?: (text: string) => void;
@@ -459,8 +447,6 @@ export const CustomerSelect = ({
 	const searchSettled = !results.isFetching && results.data !== undefined;
 	const knownLabel = (id: string): string | undefined =>
 		byId.get(id)?.label ?? labels[id];
-	// Gated on picks only, not the search results, so typing a new search
-	// does not toggle the lookup on and off.
 	const unpicked = value !== null && labels[value] === undefined;
 	const lookup = useCustomer(client, value ?? "", unpicked);
 
@@ -485,9 +471,6 @@ export const CustomerSelect = ({
 				value={value}
 				disabled={disabled}
 				filter={null}
-				// Base UI re-fills the input from this whenever `items` changes
-				// identity, which it does every render, so a lookup that lands
-				// later still reaches the box.
 				itemToStringLabel={(id: string) =>
 					customerSelectLabel(
 						id,
@@ -566,7 +549,6 @@ export const CustomerSelect = ({
 	);
 };
 
-/** "KES 1,500.00 · One-time": what tells two prices of a product apart. */
 const priceLabel = (price: PriceSummary): string =>
 	`${formatPriceAmount(price)} · ${formatBilling(price)}`;
 
@@ -582,7 +564,6 @@ const priceCountSentence = (
 		: `${count} active prices for ${product}.`;
 };
 
-/** A separate component so prices load only once a product bounds the list. */
 const PriceChecklist = ({
 	product,
 	value,
@@ -602,8 +583,6 @@ const PriceChecklist = ({
 		status: "active",
 		limit: DOMAIN_LIST_LIMIT_MAX,
 	});
-	// Placeholder data is another product's prices: shown under this product's
-	// name, a check on one would label it with the wrong product.
 	const rows = prices.isPlaceholderData ? undefined : prices.data?.data;
 	const hasMore = rows === undefined ? false : (prices.data?.hasMore ?? false);
 	const settled = !prices.isFetching && rows !== undefined;
@@ -698,7 +677,6 @@ export const PricePicker = ({
 			return;
 		}
 		if (value.includes(price.id)) return;
-		// The price says whose it is; the chosen product only lends its name.
 		const productName =
 			product !== null && product.id === price.productId
 				? product.name
@@ -801,7 +779,6 @@ export const PricePicker = ({
 	);
 };
 
-/** Tiered and volume prices are left out because a line bills quantity × unit amount. */
 const LinePriceChoices = ({
 	product,
 	value,
@@ -824,7 +801,6 @@ const LinePriceChoices = ({
 		type: priceType,
 		limit: DOMAIN_LIST_LIMIT_MAX,
 	});
-	// Placeholder data is another product's prices, as in PriceChecklist.
 	const rows = prices.isPlaceholderData
 		? undefined
 		: prices.data?.data.filter((price) => price.unitAmount !== null);
@@ -884,7 +860,6 @@ const LinePriceChoices = ({
 	);
 };
 
-/** Shares the VAT note's request for the same price. */
 const LinkedPrice = ({ priceId }: { priceId: string }): ReactElement => {
 	const client = useDomainClient();
 	const detail = usePrice(client, priceId);
@@ -901,7 +876,6 @@ const LinkedPrice = ({ priceId }: { priceId: string }): ReactElement => {
 	);
 };
 
-/** Unlink price turns the line back into free text and leaves the boxes as they are. */
 export const LinePricePicker = ({
 	name,
 	priceId,

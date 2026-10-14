@@ -2,10 +2,6 @@ import * as z from "zod";
 
 import { DOMAIN_LIST_LIMIT_DEFAULT } from "../../../src/lanes/domain/contract";
 
-/**
- * Stripe-style cursors over newest-first lists; `page` only feeds the row-range label and the lane never sees it.
- * Each field heals with `.catch`, so a hand-edited URL lands on the newest page instead of an error.
- */
 export const cursorSearchFields = {
 	starting_after: z.string().min(1).optional().catch(undefined),
 	ending_before: z.string().min(1).optional().catch(undefined),
@@ -18,7 +14,6 @@ export type PageSize = (typeof PAGE_SIZES)[number];
 export const isPageSize = (value: number): value is PageSize =>
 	(PAGE_SIZES as readonly number[]).includes(value);
 
-/** A hand-edited `?limit=10` heals to the default instead of a size the menu cannot show. */
 export const pageSizeField = z.coerce
 	.number()
 	.refine(isPageSize)
@@ -30,7 +25,6 @@ export type CursorSearch = {
 	page?: number | undefined;
 };
 
-/** A changed filter, term or page size re-cuts the results, so old cursors and page counts no longer apply. */
 export const firstPage: CursorSearch = {
 	starting_after: undefined,
 	ending_before: undefined,
@@ -44,11 +38,6 @@ export type CursorPager = {
 	next: CursorSearch | null;
 };
 
-/**
- * `hasMore` covers only the direction the page was read; the cursor itself proves rows beyond it the other way.
- * Stepping back to page 1 sends no cursor, so rows created meanwhile show up.
- * An empty cursor page, from a deleted or stale cursor, points Previous at page 1 so the reader has a way out.
- */
 export const cursorPager = (
 	search: CursorSearch,
 	limit: number,
@@ -67,7 +56,6 @@ export const cursorPager = (
 	const newer = backward ? hasMore : search.starting_after !== undefined;
 	const older = backward || hasMore;
 
-	// A page with nothing newer is the first one, whatever count led here.
 	const index = newer ? search.page : 1;
 	const offset = index === undefined ? undefined : (index - 1) * limit;
 
@@ -88,7 +76,6 @@ export const cursorPager = (
 						}
 					: firstPage
 				: null,
-		// Only a full page tells where the next page's numbering starts.
 		next:
 			older && last !== undefined
 				? {

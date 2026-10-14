@@ -1,4 +1,3 @@
-/** Reads the schema snapshot the sidebar already loaded, so this view costs no request. */
 import { Badge } from "@senly/ui/badge";
 import {
 	Table,

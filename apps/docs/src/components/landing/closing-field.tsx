@@ -45,7 +45,6 @@ void main() {
 		+ 0.8 * band(centre, vec2(0.2, -1.0), 1300.0, 120.0, 150.0, u_time + 7.0);
 	energy = clamp(energy, 0.0, 1.0) * (0.55 + 0.45 * hash(id));
 
-	// Keep the light away from the copy: an elliptical quiet zone over the text block.
 	vec2 q = (centre - size * 0.5) / (size * vec2(0.44, 0.6));
 	energy *= mix(0.08, 1.0, smoothstep(0.4, 1.15, length(q)));
 
@@ -77,9 +76,7 @@ function compile(gl: WebGLRenderingContext, type: number, source: string) {
 	return shader;
 }
 
-/** The band's foreground as 0-1 sRGB, so dots read on either theme's surface. */
 function inkOf(element: Element): [number, number, number] {
-	// Painting one pixel converts any CSS colour space (oklch tokens included) to sRGB.
 	const context = document.createElement("canvas").getContext("2d");
 	if (!context) return [1, 1, 1];
 	context.fillStyle = getComputedStyle(element).color;
@@ -193,7 +190,6 @@ export function ClosingField() {
 		};
 		const observer = new ResizeObserver(redraw);
 		observer.observe(canvas);
-		// The band flips theme with the page, so the dots' ink colour follows the root class.
 		const themeObserver = new MutationObserver(redraw);
 		themeObserver.observe(document.documentElement, {
 			attributes: true,
@@ -241,8 +237,6 @@ export function ClosingField() {
 			const delta = now - last;
 			if (delta < FRAME_MS) return;
 			last = now;
-			// Software-rendered WebGL can't hold the frame rate; keep the still frame until the
-			// section re-enters or the tab returns. The warm-up skips hydration jank.
 			const counted = now - startedAt > SLOW_WARMUP_MS && delta > SLOW_FRAME_MS;
 			slowFrames = counted ? slowFrames + 1 : 0;
 			if (slowFrames >= SLOW_FRAME_LIMIT) {
@@ -266,7 +260,6 @@ export function ClosingField() {
 			}
 			className="pointer-events-none absolute inset-0 -z-10 text-fd-foreground"
 		>
-			{/* Without WebGL the grid still shows, just without the waves. */}
 			<div
 				className={cn(
 					"absolute inset-0 bg-[radial-gradient(circle,currentColor_1.2px,transparent_1.6px)] bg-[size:14px_14px] transition-opacity duration-700",

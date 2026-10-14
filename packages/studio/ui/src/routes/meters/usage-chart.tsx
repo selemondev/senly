@@ -28,7 +28,6 @@ const LONG_DAY = new Intl.DateTimeFormat(undefined, {
 
 const utc = (day: string): Date => new Date(`${day}T00:00:00.000Z`);
 
-/** Recharts pulls in d3, so this module loads on its own when a meter page first draws it. */
 export const UsageChart = ({
 	days,
 	label,

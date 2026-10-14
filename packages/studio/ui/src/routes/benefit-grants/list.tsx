@@ -55,7 +55,6 @@ import "./benefit-grants.css";
 
 const route = getRouteApi("/benefit-grants/");
 
-/** A filter's "no filter" option — a Select needs a non-empty value. */
 const ALL = "__all";
 
 const ALL_DELIVERIES_LABEL = "All deliveries";
@@ -187,12 +186,10 @@ export const BenefitGrantsListPage = (): ReactElement => {
 	const list = useBenefitGrantList(client, query);
 
 	const setSearch = (patch: Partial<BenefitGrantsSearch>): void => {
-		// `replace` so paging does not fill history the back button must walk out of.
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
 
 	const customerLabel = useCustomerLabel(search.customer);
-	// Names the benefit filter so the empty state never shows a raw `ben_…` id; the short id shows while it loads.
 	const benefitDetail = useBenefit(
 		client,
 		search.benefit ?? "",

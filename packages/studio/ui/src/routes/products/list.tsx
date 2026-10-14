@@ -61,7 +61,6 @@ const STATUS_ITEMS: Record<ProductStatusFilter, string> = {
 	archived: "Archived",
 };
 
-/** The lane's cap on a name search; a longer term is an invalid query. */
 const SEARCH_MAX_LENGTH = 100;
 
 const EMPTY = <span className="domain-cell__empty">—</span>;
@@ -147,7 +146,6 @@ const PRODUCT_COLUMNS: ReadonlyArray<DomainColumn<ProductListRow>> = [
 		header: "Price",
 		kind: "money",
 		priority: 2,
-		// Tiered and volume prices have no single amount; their model sits in Model.
 		cell: (product) => {
 			const price = product.defaultPrice;
 			return price === null ||
@@ -183,7 +181,6 @@ export const ProductsListPage = (): ReactElement => {
 
 	const query = useMemo(() => productQueryFromSearch(search), [search]);
 	const list = useProductList(client, query);
-	// The overview already caches the total, so the cursor-paged list never counts the table.
 	const overview = useDomainOverview(client);
 	const total = overview.data?.counters.products;
 
@@ -191,13 +188,11 @@ export const ProductsListPage = (): ReactElement => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
 
-	// Untrimmed, so typing a space between words survives; a new term resets the cursor to page one.
 	const box = useSearchTerm(search.q, (term) =>
 		setSearch({ q: term, ...firstPage }),
 	);
 	const searchInput = useRef<HTMLInputElement>(null);
 
-	// The box runs ahead of the fetch, so the empty state names the term the lane answered.
 	const committed = search.q.trim();
 
 	const rows = list.data?.data ?? [];
@@ -243,7 +238,6 @@ export const ProductsListPage = (): ReactElement => {
 						className="domain-list__new"
 						disabled={handshake.readOnly}
 						focusableWhenDisabled
-						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
 						aria-label={
 							handshake.readOnly
 								? disabledActionLabel("Create product", READ_ONLY_REASON)
@@ -285,7 +279,6 @@ export const ProductsListPage = (): ReactElement => {
 									aria-label="Clear search"
 									onClick={() => {
 										box.clear();
-										// The button leaves with the term, so focus returns to the box.
 										searchInput.current?.focus();
 									}}
 								>
@@ -383,7 +376,6 @@ export const ProductsListPage = (): ReactElement => {
 						pager={pager}
 						limit={search.limit}
 						noun="Products"
-						// The overview total covers the whole catalog, not a filtered page.
 						total={filtered === null ? total : undefined}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}

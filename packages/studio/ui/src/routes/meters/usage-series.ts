@@ -11,10 +11,6 @@ const dayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 
 export type Period = { from: string; to: string };
 
-/**
- * The UTC days that end on the newest event's day, or today when the meter has none, so a meter
- * that stopped reporting still opens on the usage it has.
- */
 export const usageWindow = (
 	newestEvent: string | null,
 	now: Date,
@@ -25,7 +21,6 @@ export const usageWindow = (
 	return { from: dayOf(end - (days - 1) * DAY_MS), to: dayOf(end) };
 };
 
-/** A year of bars is as much as the chart draws. */
 export const PERIOD_DAYS_MAX = 366;
 export const PERIOD_TOO_LONG = "Choose a period of 366 days or fewer";
 
@@ -81,7 +76,6 @@ const customerFigure = (
 	return figure ?? 0;
 };
 
-/** Customers' figures added together; each customer is billed on their own. */
 export const usageFigure = (
 	events: readonly UsageEventSummary[],
 	meter: Meter,

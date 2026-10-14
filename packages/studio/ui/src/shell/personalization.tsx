@@ -3,7 +3,6 @@ import type { ReactElement, RefObject } from "react";
 
 import type { Theme } from "../lib/theme";
 
-/** Miniatures paint literal palettes, since the light card must read as light while the dark theme is active. */
 const PALETTES: Record<
 	Theme,
 	{ bg: string; rail: string; line: string; text: string; accent: string }
@@ -80,7 +79,6 @@ export const PersonalizationDialog = ({
 	onOpenChange: (next: boolean) => void;
 	theme: Theme;
 	onSelectTheme: (next: Theme) => void;
-	/** Where focus lands on close: the row that opened it is gone by then. */
 	finalFocus: RefObject<HTMLElement | null>;
 }): ReactElement => (
 	<Dialog open={open} onOpenChange={onOpenChange}>

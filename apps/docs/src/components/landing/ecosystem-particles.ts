@@ -27,7 +27,6 @@ interface TileField {
 	top: number;
 	width: number;
 	height: number;
-	/** Dots grouped by colour so each frame sets fillStyle once per colour. */
 	groups: { color: string; dots: Dot[] }[];
 }
 
@@ -62,7 +61,6 @@ function resolvePalette(tile: HTMLElement): string[] {
 	return colors.length > 0 ? colors : [foreground];
 }
 
-/** Rect of `el` in layout coordinates relative to `root`, ignoring CSS transforms. */
 function layoutRect(el: HTMLElement, root: HTMLElement) {
 	let left = 0;
 	let top = 0;
@@ -112,11 +110,6 @@ function buildField(tile: HTMLElement, root: HTMLElement): TileField {
 	};
 }
 
-/**
- * Draws a twinkling dot matrix inside whichever tiles of `root` are active, on one canvas that
- * covers the grid. The animation frame loop only runs while a tile is active or fading out,
- * the grid is on screen and the document is visible.
- */
 export function createParticleField(
 	root: HTMLElement,
 	canvas: HTMLCanvasElement,

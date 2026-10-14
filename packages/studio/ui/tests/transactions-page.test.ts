@@ -127,7 +127,6 @@ describe("groupLedgerEntries", () => {
 });
 
 describe("signedAmount", () => {
-	// formatMoney keeps the code and the number together with U+00A0.
 	it("prints a refund with a minus sign, the way a statement does", () => {
 		expect(
 			signedAmount({ type: "REFUND", amount: 531_250, currency: "KES" }),

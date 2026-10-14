@@ -1,4 +1,3 @@
-// Studio mode never starts workers. Core still builds its queues, so jobs land here and never run.
 type Job = { queue: string; name: string; data: unknown };
 
 const enqueued: Job[] = [];
