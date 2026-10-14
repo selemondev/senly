@@ -53,9 +53,13 @@ describe("jobs", { tags: ["jobs"] }, () => {
 		for (const queue of QUEUES) {
 			await expect(queues.getByRole("link", queue)).toBeVisible();
 		}
-		// A paused queue's name cell carries the Paused badge; a running one holds only the name.
-		await expect(queues.getByRole("cell", "Email Paused")).toBeVisible();
-		await expect(queues.getByRole("cell", "Webhook")).toBeVisible();
+		// A paused queue's row carries the Paused status; a running one doesn't.
+		await expect(
+			queues.getByRole("row", /^Email senly-email-delivery Paused/),
+		).toBeVisible();
+		await expect(
+			queues.getByRole("cell", "Webhook senly-webhook-delivery"),
+		).toBeVisible();
 	});
 
 	test("filtering Runs to failed lists only failed jobs, and a failed job opens on its stack trace", async ({
@@ -117,9 +121,9 @@ describe("jobs", { tags: ["jobs"] }, () => {
 		await screen.getByRole("option", "Invoice").tap();
 		await expect(sheet.getByRole("combobox", "Queue")).toHaveText("Invoice");
 		await sheet.getByRole("combobox", "Job type").tap();
-		await screen.getByRole("option", "Charge invoice").tap();
+		await screen.getByRole("option", /^Charge invoice/).tap();
 		await expect(sheet.getByRole("combobox", "Job type")).toHaveText(
-			"Charge invoice",
+			/Charge invoice/,
 		);
 		await expect(sheet.getByRole("textbox", "Payload")).toHaveValue(
 			/"invoice_id"/,
@@ -131,7 +135,7 @@ describe("jobs", { tags: ["jobs"] }, () => {
 			.press("ControlOrMeta+Enter");
 
 		await expect(sheet).toBeHidden();
-		const toast = screen.getByRole("dialog", "Job enqueued");
+		const toast = screen.getByRole("dialog", "Job scheduled");
 		await expect(toast).toContainText(name);
 		await toast.getByRole("button", "Open job").tap();
 
