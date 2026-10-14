@@ -90,7 +90,7 @@ const STARTER_APP = {
 			dependencies: {
 				"@hono/node-server": "^1.19.0",
 				hono: "^4.9.0",
-				ioredis: "^5.8.0",
+				ioredis: "^6.0.0",
 				pg: "^8.16.0",
 			},
 			devDependencies: { tsx: "^4.20.0", typescript: "^5.9.0" },
