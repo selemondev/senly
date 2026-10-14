@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
 	detailDocumentTitle,
+	jsonCollapses,
 	jsonLineCount,
 	jsonText,
 	orderMenuItems,
@@ -96,6 +97,8 @@ describe("small helpers", () => {
 	it("counts lines, turns a reason into one sentence, and strips the public prefix", () => {
 		expect(jsonLineCount("{}")).toBe(1);
 		expect(jsonLineCount('{\n  "a": 1\n}')).toBe(3);
+		expect(jsonCollapses(16)).toBe(false);
+		expect(jsonCollapses(17)).toBe(true);
 		expect(reasonSentence("this meter is inactive")).toBe(
 			"This meter is inactive.",
 		);
