@@ -36,7 +36,7 @@ const NO_ASSETS: StaticAssets = {
 };
 
 /**
- * Builds the four lanes once and returns Studio's request handler. Requests must not carry an
+ * Builds the lanes once and returns Studio's request handler. Requests must not carry an
  * `Origin` header, since no origin is allowlisted for an in-process transport. The returned promise
  * settles once the request is answered; an event stream counts as answered when it opens.
  */
@@ -68,6 +68,7 @@ export const createStudioHandler = (
 		database: lanes.database,
 		domain: lanes.domain,
 		system: lanes.system.routes,
+		jobs: lanes.jobs,
 		journal: null,
 		reference: lanes.reference,
 		referenceAssets: NO_ASSETS,

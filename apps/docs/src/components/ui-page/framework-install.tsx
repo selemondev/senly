@@ -1,6 +1,12 @@
 "use client";
 
-import { useId, useRef, useState, type KeyboardEvent } from "react";
+import {
+	useId,
+	useRef,
+	useState,
+	type KeyboardEvent,
+	type ReactNode,
+} from "react";
 
 import {
 	InstallTabsView,
@@ -33,11 +39,13 @@ type Setups = Record<Framework, FrameworkSetup>;
 function Setup({
 	framework,
 	setups,
+	action,
 	onSelect,
 	variant,
 }: {
 	framework: Framework;
 	setups: Setups;
+	action: ReactNode;
 	onSelect: (framework: Framework) => void;
 	variant?: Framework;
 }) {
@@ -55,18 +63,19 @@ function Setup({
 		tabRefs.current[next]?.focus();
 	}
 
+	// `contents` makes each part a cell of the closing grid, so the code window can take the second column.
 	return (
 		<div
 			{...(variant === undefined
 				? {}
 				: FRAMEWORK_CHOICE.variant(variant, DEFAULT_FRAMEWORK))}
-			className="flex w-full flex-col items-center gap-5"
+			className="contents"
 		>
 			<div
 				role="tablist"
 				aria-label="Framework"
 				onKeyDown={onKeyDown}
-				className="flex max-w-full items-stretch gap-1"
+				className="mt-8 -ml-3 flex max-w-full items-stretch gap-1 lg:col-start-1 lg:row-start-3"
 			>
 				{FRAMEWORKS.map((item, index) => {
 					const selected = index === current;
@@ -80,7 +89,7 @@ function Setup({
 							type="button"
 							role="tab"
 							aria-selected={selected}
-							aria-controls={`${baseId}-panel`}
+							aria-controls={`${baseId}-panel ${baseId}-code`}
 							tabIndex={selected ? 0 : -1}
 							onClick={() => onSelect(item)}
 							className={cn(
@@ -107,22 +116,30 @@ function Setup({
 				id={`${baseId}-panel`}
 				role="tabpanel"
 				aria-labelledby={`${baseId}-tab-${framework}`}
-				className="flex w-full min-w-0 flex-col items-center gap-5"
+				className="mt-3 flex min-w-0 lg:col-start-1 lg:row-start-4"
 			>
 				<InstallTabsView commands={setup.commands} surface="band" />
-				<CodeWindowView
-					files={[setup.file]}
-					contentKey={framework}
-					label={`${FRAMEWORK_LABELS[framework]} checkout example`}
-					className="w-full min-w-0 text-left"
-				/>
 			</div>
+			<div className="mt-8 lg:col-start-1 lg:row-start-5">{action}</div>
+			<CodeWindowView
+				id={`${baseId}-code`}
+				files={[setup.file]}
+				contentKey={framework}
+				label={`${FRAMEWORK_LABELS[framework]} checkout example`}
+				className="mt-10 min-w-0 text-left lg:col-start-2 lg:row-[1/-1] lg:mt-0"
+			/>
 		</div>
 	);
 }
 
 /** The install command and a checkout page for the visitor's framework, shared with the docs tabs. */
-export function FrameworkInstall({ setups }: { setups: Setups }) {
+export function FrameworkInstall({
+	setups,
+	action,
+}: {
+	setups: Setups;
+	action: ReactNode;
+}) {
 	const [framework, setFramework, settled] = useFramework();
 	// Hydration renders every framework and the head styles show the stored one. Keeping that copy's
 	// key once settled lets React reuse its DOM, so later switches update it instead of remounting.
@@ -135,6 +152,7 @@ export function FrameworkInstall({ setups }: { setups: Setups }) {
 				key={item}
 				framework={item}
 				setups={setups}
+				action={action}
 				onSelect={setFramework}
 				variant={item}
 			/>
@@ -145,6 +163,7 @@ export function FrameworkInstall({ setups }: { setups: Setups }) {
 			key={settledKey ?? framework}
 			framework={framework}
 			setups={setups}
+			action={action}
 			onSelect={setFramework}
 		/>
 	);

@@ -1,6 +1,8 @@
 import type { DomainErrorCode } from "../../../src/lanes/domain/contract";
 import { ConnectorError } from "./connector";
 import { DomainLaneError } from "./domain-client";
+import { JobsLaneError } from "./jobs-client";
+import { explainJobsError } from "./jobs-errors";
 
 export type LaneCopy = { title: string; body: string };
 
@@ -171,6 +173,7 @@ export const explainDomainError = (error: Error): LaneCopy => {
 			? { title: copy.title, body: error.message }
 			: copy;
 	}
+	if (error instanceof JobsLaneError) return explainJobsError(error);
 	if (error instanceof ConnectorError) {
 		return (
 			CONNECTOR_COPY[error.kind] ?? {

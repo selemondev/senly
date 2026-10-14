@@ -1,3 +1,4 @@
+import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import {
 	InputGroup,
@@ -18,23 +19,24 @@ import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import type { DiscountSummary } from "../../../../src/lanes/domain/contract";
+import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
 	DomainEmpty,
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
+import { StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
-import { orDash } from "../../lib/domain-format";
 import {
 	ALL_STATUSES_LABEL,
 	STATUS_FILTER_LABEL,
 } from "../../lib/domain-labels";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
-import { useDiscountList } from "../../lib/queries";
+import { useDiscountList, useDomainOverview } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
@@ -42,7 +44,7 @@ import { useDomainClient } from "../customers/client";
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
-import { DiscountStateBadge, discountExpiry, redemptionsLabel } from "./detail";
+import { DiscountStateBadge, redemptionsLabel } from "./detail";
 import { discountQueryFromSearch } from "./search";
 import type { DiscountActiveFilter, DiscountsSearch } from "./search";
 import { DiscountCreateSheet } from "./write";
@@ -50,7 +52,10 @@ import { discountValueLabel, durationLabel } from "./write-form";
 
 const route = getRouteApi("/discounts/");
 
+const COUNT = new Intl.NumberFormat();
+
 const DISCOUNT_COLUMNS: ReadonlyArray<DomainColumn<DiscountSummary>> = [
+	idColumn((discount) => discount.id),
 	{
 		id: "code",
 		header: "Code",
@@ -69,25 +74,28 @@ const DISCOUNT_COLUMNS: ReadonlyArray<DomainColumn<DiscountSummary>> = [
 		),
 	},
 	{
-		id: "value",
-		header: "Value",
-		kind: "money",
-		priority: 1,
-		cell: (discount) => discountValueLabel(discount),
-	},
-	{
 		id: "status",
 		header: "Status",
 		kind: "status",
 		priority: 1,
-		cell: (discount) => <DiscountStateBadge state={discount.state} />,
+		cell: (discount) => (
+			<StatusCell>
+				<DiscountStateBadge state={discount.state} />
+			</StatusCell>
+		),
 	},
 	{
-		id: "redemptions",
-		header: "Redemptions",
-		kind: "count",
-		priority: 2,
-		cell: (discount) => redemptionsLabel(discount),
+		id: "name",
+		header: "Name",
+		kind: "text",
+		priority: 3,
+		title: (discount) => discount.name ?? undefined,
+		cell: (discount) =>
+			discount.name === null || discount.name === "" ? (
+				<span className="domain-cell__empty">—</span>
+			) : (
+				<span className="domain-cell__clip">{discount.name}</span>
+			),
 	},
 	{
 		id: "duration",
@@ -98,30 +106,39 @@ const DISCOUNT_COLUMNS: ReadonlyArray<DomainColumn<DiscountSummary>> = [
 		cell: (discount) => durationLabel(discount),
 	},
 	{
+		id: "starts",
+		header: "Starts",
+		kind: "date",
+		priority: 3,
+		cell: (discount) => <TimeCell iso={discount.startsAt} format="date" />,
+	},
+	{
 		id: "expires",
 		header: "Expires",
 		kind: "date",
 		priority: 2,
-		cell: (discount) => {
-			const when = discountExpiry(discount);
-			if (when === null)
-				return <span className="domain-cell--muted">Never</span>;
-			return when.kind === "starts" ? (
-				<TimeCell iso={when.at} format="date" prefix="Starts" />
-			) : (
-				<TimeCell iso={when.at} format="date" />
-			);
-		},
+		cell: (discount) => <TimeCell iso={discount.expiresAt} format="date" />,
 	},
 	{
-		id: "name",
-		header: "Name",
-		kind: "text",
+		id: "value",
+		header: "Value",
+		kind: "money",
+		priority: 2,
+		cell: (discount) => discountValueLabel(discount),
+	},
+	{
+		id: "redemptions",
+		header: "Redemptions",
+		kind: "count",
+		priority: 2,
+		cell: (discount) => redemptionsLabel(discount),
+	},
+	{
+		id: "created",
+		header: "Created",
+		kind: "datetime",
 		priority: 3,
-		title: (discount) => discount.name ?? undefined,
-		cell: (discount) => (
-			<span className="domain-cell__clip">{orDash(discount.name)}</span>
-		),
+		cell: (discount) => <TimeCell iso={discount.createdAt} />,
 	},
 ];
 
@@ -143,6 +160,9 @@ export const DiscountsListPage = (): ReactElement => {
 
 	const query = useMemo(() => discountQueryFromSearch(search), [search]);
 	const list = useDiscountList(client, query);
+	// The overview already caches the total, so the cursor-paged list never counts the table.
+	const overview = useDomainOverview(client);
+	const total = overview.data?.counters.discounts;
 
 	const setSearch = (patch: Partial<DiscountsSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
@@ -191,33 +211,12 @@ export const DiscountsListPage = (): ReactElement => {
 			<div className="domain-list__head">
 				<div className="domain-list__heading">
 					<h1 className="domain-list__title">Discounts</h1>
+					{total === undefined ? null : (
+						<Badge variant="secondary">{COUNT.format(total)}</Badge>
+					)}
 				</div>
 
 				<div className="domain-list__tools">
-					<Select
-						items={ACTIVE_ITEMS}
-						value={search.active}
-						onValueChange={(next: unknown) => {
-							const value = String(next);
-							setSearch({
-								active:
-									value === "active" || value === "inactive" ? value : "all",
-								...firstPage,
-							});
-						}}
-					>
-						<SelectTrigger
-							className="domain-filter"
-							aria-label={STATUS_FILTER_LABEL}
-						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value="all">{ALL_STATUSES_LABEL}</SelectItem>
-							<SelectItem value="active">Active</SelectItem>
-							<SelectItem value="inactive">Inactive</SelectItem>
-						</SelectContent>
-					</Select>
 					<InputGroup className="domain-search">
 						<InputGroupInput
 							ref={searchInput}
@@ -252,24 +251,51 @@ export const DiscountsListPage = (): ReactElement => {
 							</InputGroupAddon>
 						)}
 					</InputGroup>
-					<Button
-						variant="ghost"
-						size="icon"
-						className="domain-list__refresh"
-						aria-label="Refresh"
-						data-busy={list.isFetching}
-						onClick={() => {
-							void list.refetch();
-						}}
-					>
-						<RefreshCw size={14} aria-hidden="true" />
-					</Button>
+					<div className="domain-list__group">
+						<Select
+							items={ACTIVE_ITEMS}
+							value={search.active}
+							onValueChange={(next: unknown) => {
+								const value = String(next);
+								setSearch({
+									active:
+										value === "active" || value === "inactive" ? value : "all",
+									...firstPage,
+								});
+							}}
+						>
+							<SelectTrigger
+								className="domain-filter"
+								aria-label={STATUS_FILTER_LABEL}
+							>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="all">{ALL_STATUSES_LABEL}</SelectItem>
+								<SelectItem value="active">Active</SelectItem>
+								<SelectItem value="inactive">Inactive</SelectItem>
+							</SelectContent>
+						</Select>
+						<Button
+							variant="ghost"
+							size="icon"
+							className="domain-list__refresh"
+							aria-label="Refresh"
+							data-busy={list.isFetching}
+							onClick={() => {
+								void list.refetch();
+							}}
+						>
+							<RefreshCw size={14} aria-hidden="true" />
+						</Button>
+					</div>
 				</div>
 
 				<div className="domain-list__primary">
 					<Button
 						className="domain-list__new"
 						disabled={handshake.readOnly}
+						focusableWhenDisabled
 						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
 						aria-label={
 							handshake.readOnly
@@ -311,7 +337,7 @@ export const DiscountsListPage = (): ReactElement => {
 							filtered === null ? (
 								<DomainEmpty
 									title="No discounts yet"
-									body="Discounts appear here as soon as your app or Studio creates them."
+									body="Discounts appear here once the app or Studio creates them."
 								/>
 							) : (
 								<DomainEmpty
@@ -330,6 +356,8 @@ export const DiscountsListPage = (): ReactElement => {
 						pager={pager}
 						limit={search.limit}
 						noun="Discounts"
+						// The overview total covers every discount, not a filtered page.
+						total={filtered === null ? total : undefined}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}

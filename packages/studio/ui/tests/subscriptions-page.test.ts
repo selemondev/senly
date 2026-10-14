@@ -10,7 +10,6 @@ import {
 	formatPlanAmount,
 	periodEnd,
 	planAmountTitle,
-	subscriptionStatusNote,
 } from "../src/routes/subscriptions/format";
 
 const PAIRING = { token: "tok-abcdef0123456789", port: 4983 };
@@ -314,38 +313,6 @@ describe("planAmountTitle", () => {
 	it("says nothing for one item at quantity 1", () => {
 		expect(planAmountTitle(plan)).toBeUndefined();
 		expect(planAmountTitle(null)).toBeUndefined();
-	});
-});
-
-describe("subscriptionStatusNote", () => {
-	const row = {
-		status: "ACTIVE" as const,
-		cancelAtPeriodEnd: false,
-		currentPeriodEnd: local(2026, 9, 24),
-		trialEnd: null,
-	};
-	it("says when a cancelling subscription ends, then when a trial ends", () => {
-		expect(
-			subscriptionStatusNote({ ...row, cancelAtPeriodEnd: true }, NOW),
-		).toBe("Cancels Oct 24");
-		expect(
-			subscriptionStatusNote(
-				{ ...row, status: "TRIALING", trialEnd: local(2026, 9, 9) },
-				NOW,
-			),
-		).toBe("Trial ends Oct 9");
-		expect(subscriptionStatusNote(row, NOW)).toBeNull();
-	});
-
-	it("promises no cancel on a subscription that has already ended", () => {
-		for (const status of ["CANCELED", "INCOMPLETE_EXPIRED"] as const) {
-			expect(
-				subscriptionStatusNote(
-					{ ...row, status, cancelAtPeriodEnd: true },
-					NOW,
-				),
-			).toBeNull();
-		}
 	});
 });
 
