@@ -53,7 +53,6 @@ const JOBS_LANE_COPY: Record<JobsErrorCode, LaneCopy> = {
 	},
 };
 
-/** These codes show the lane's message, which names the field at fault. */
 const LANE_MESSAGE_CODES: Partial<Record<JobsErrorCode, true>> = {
 	invalid_query: true,
 	invalid_input: true,
@@ -66,7 +65,6 @@ export const explainJobsError = (error: JobsLaneError): LaneCopy => {
 		: copy;
 };
 
-/** The job moved on or vanished under the page, so the page reloads it instead of offering a doomed action. */
 const STALE_JOB_CODES: Partial<Record<JobsErrorCode, true>> = {
 	unknown_job: true,
 	job_state_conflict: true,

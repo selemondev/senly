@@ -1,4 +1,3 @@
-/* The positioner's transform traps a popup z-index, so stack it here: 52 is above modals (51) and below toasts (60). */
 :where(.senly-menu__positioner) {
 	z-index: 52;
 }
@@ -64,7 +63,6 @@
 	background-color: var(--senly-color-accent, #f0f0f2);
 }
 
-/* Inside the popup the ring insets so the popup edge can't clip it. */
 :where(.senly-menu__item:focus-visible) {
 	outline: 2px solid var(--senly-color-ring, #c94600);
 	outline-offset: -2px;

@@ -1,8 +1,3 @@
-/**
- * CSV quoting, the json row assembly and the timestamped filename follow
- * `packages/shared/src/sql-escape.ts`, MIT,
- * exports the contract's json envelope.
- */
 import type { CellValue } from "../../../../../src/lanes/database/contract";
 import { isCellBytes, isStructuredCell } from "../../../components/cell-text";
 import { uniqueColumnNames } from "./columns";
@@ -16,10 +11,6 @@ export type ExportSource = {
 
 const CSV_QUOTED = /[",\r\n]/;
 
-/**
- * base64 to Postgres' hex literal, the form psql prints and that pastes back into a query.
- * Decoded with `atob` because `Buffer` is banned in shipped source; a payload it refuses comes back unchanged.
- */
 export const bytesToHexLiteral = (base64: string): string => {
 	let binary = "";
 	try {
@@ -34,7 +25,6 @@ export const bytesToHexLiteral = (base64: string): string => {
 	return hex;
 };
 
-/** Null for a NULL cell, because each format spells NULL its own way. */
 const flatText = (value: CellValue): string | null => {
 	if (value === null) return null;
 	if (isCellBytes(value)) return bytesToHexLiteral(value.$bytes);
@@ -45,7 +35,6 @@ const flatText = (value: CellValue): string | null => {
 export const csvField = (value: CellValue): string => {
 	const text = flatText(value);
 	if (text === null) return "";
-	// Quoted so an empty string isn't read back as NULL.
 	if (text === "" || CSV_QUOTED.test(text)) {
 		return `"${text.replace(/"/g, '""')}"`;
 	}
@@ -55,7 +44,6 @@ export const csvField = (value: CellValue): string => {
 export const tsvField = (value: CellValue): string => {
 	const text = flatText(value);
 	if (text === null) return "\\N";
-	// Backslash first, or the escapes introduced below would be escaped again.
 	return text
 		.replace(/\\/g, "\\\\")
 		.replace(/\t/g, "\\t")
@@ -88,7 +76,6 @@ export const toTsv = (source: ExportSource): string => {
 export const toJson = (source: ExportSource): string => {
 	const header = uniqueColumnNames(source.columns);
 	const records = source.rows.map((row) => {
-		// Null-prototype so a column named `__proto__` isn't silently dropped.
 		const record: Record<string, CellValue> = Object.create(null);
 		header.forEach((name, index) => {
 			record[name] = row[index] ?? null;
@@ -113,6 +100,5 @@ export const exportMimeType = (format: ExportFormat): string => {
 	return "application/json;charset=utf-8";
 };
 
-/** `senly-query-2026-09-13T09-14-22.csv`: sortable, and unique per second. */
 export const exportFilename = (format: ExportFormat, at: Date): string =>
 	`senly-query-${at.toISOString().slice(0, 19).replace(/[:.]/g, "-")}.${format}`;

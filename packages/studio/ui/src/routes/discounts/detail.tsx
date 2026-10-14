@@ -63,7 +63,6 @@ export const COUNT = new Intl.NumberFormat();
 
 const EDIT_HOTKEY: RawHotkey = { key: "E" };
 
-// Only a code that redeems now reads as positive; an expired or spent code is not a failure, so it stays quiet.
 const DISCOUNT_STATES: Record<
 	DiscountState,
 	{ label: string; tone: StatusTone }
@@ -96,7 +95,6 @@ export const redemptionsLabel = (
 		? COUNT.format(discount.timesRedeemed)
 		: `${COUNT.format(discount.timesRedeemed)} / ${COUNT.format(discount.maxUses)}`;
 
-// The lane sends no rows when the "all" flag is set, and a list cut at the lane's cap says how many it left out.
 const targetValue = (
 	all: boolean,
 	allLabel: string,
@@ -104,7 +102,6 @@ const targetValue = (
 	items: ReactElement[],
 ): ReactNode => {
 	if (all) return allLabel;
-	// A form refuses scoped-with-nothing, but a row written another way shows the muted dash.
 	if (count === 0 && items.length === 0) return null;
 	const hidden = count - items.length;
 	return (
@@ -159,7 +156,6 @@ const AppliesTo = ({
 								params={{ id: price.id }}
 								className="domain-field__link"
 							>
-								{/* Two products' prices can share an amount, so the name tells them apart. */}
 								{`${price.productName ?? "Deleted product"} · ${formatPriceAmount(price)} · ${formatBilling(price)}`}
 							</Link>
 						</li>
@@ -189,7 +185,6 @@ const AppliesTo = ({
 	</Card>
 );
 
-/** The SDK reads 0 as "no such term". */
 const amountOr = (minorUnits: number, none: string): string =>
 	minorUnits === 0 ? none : formatMoney(minorUnits, DISCOUNT_CURRENCY);
 
@@ -241,7 +236,6 @@ export const DiscountDetailPage = (): ReactElement => {
 	const navigate = route.useNavigate();
 	const client = useDomainClient();
 	const { handshake } = useConnection();
-	// Disabling the read before the invalidation lands avoids a "No such discount" flash on the way to the list.
 	const [deleted, setDeleted] = useState(false);
 	const detail = useDiscount(client, id, !deleted);
 	const update = useUpdateDiscount(client, id);

@@ -60,7 +60,6 @@ const EDIT_HOTKEY: RawHotkey = { key: "E" };
 
 const COUNT = new Intl.NumberFormat();
 
-/** Active or Inactive, always as a word. */
 export const MeterStatusBadge = ({
 	active,
 }: {
@@ -137,7 +136,6 @@ const PRICE_COLUMNS: ReadonlyArray<DomainColumn<PriceListRow>> = [
 		priority: 1,
 		cell: (price) =>
 			price.productName === null ? (
-				// The product was soft-deleted; its page is gone.
 				<span className="domain-cell--muted">Deleted product</span>
 			) : (
 				<Link
@@ -176,7 +174,6 @@ const PRICE_COLUMNS: ReadonlyArray<DomainColumn<PriceListRow>> = [
 	},
 ];
 
-/** Event name is left out: every row carries this meter's. The counted property gets its own number column. */
 const eventColumns = (
 	property: string | null,
 ): ReadonlyArray<DomainColumn<UsageEventSummary>> => [
@@ -187,7 +184,6 @@ const eventColumns = (
 		priority: 1,
 		cell: (event) =>
 			event.customerId === null ? (
-				// No customer carries this external id: it is the only name the event has.
 				<span className="domain-row-link__id" translate="no">
 					{event.externalCustomerId}
 				</span>
@@ -255,20 +251,16 @@ export const MeterDetailPage = (): ReactElement => {
 	const [toggling, setToggling] = useState(false);
 	const [recording, setRecording] = useState(false);
 	const [scope, setScope] = useState<UsageScope | null>(null);
-	// A scope from the previous meter's panel is dropped until this one's reports.
 	const live = scope?.meterId === id ? scope : null;
 	const scoped = live !== null && (live.customer !== null || live.datesEdited);
-	// The same read as the chart's, so both share one cache entry.
 	const scopedEvents = useUsageSeries(
 		client,
 		scoped ? (live?.query ?? null) : null,
 	);
-	// Retire and Reactivate swap the button that opened them, so focus lands here instead.
 	const heading = useRef<HTMLHeadingElement>(null);
 	const loaded =
 		detail.error === null && !handshake.readOnly ? detail.data : undefined;
 	const active = loaded?.meter.active;
-	// Retire and Reactivate have no key: each changes which events the SDK accepts.
 	const actions = useMemo<StudioAction[]>(() => {
 		if (active === undefined) return [];
 		return [
@@ -333,7 +325,6 @@ export const MeterDetailPage = (): ReactElement => {
 
 	const { meter, prices, recentEvents, filter } = detail.data;
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
-	// The record sheet offers only active meters' event names.
 	const recordReason =
 		readOnly ?? (meter.active ? null : "this meter is inactive");
 	const activePrices = prices.filter(
@@ -421,7 +412,6 @@ export const MeterDetailPage = (): ReactElement => {
 				}
 			/>
 
-			{/* Keyed, like the record sheet, so another meter's page starts unfiltered. */}
 			<MeterUsagePanel
 				key={`usage-${meter.id}`}
 				meter={meter}
@@ -493,7 +483,6 @@ export const MeterDetailPage = (): ReactElement => {
 				<MeterFields detail={detail.data} />
 			</Card>
 
-			{/* Keyed so another meter's page never opens with this one's draft. */}
 			<UsageEventRecordSheet
 				key={`record-${meter.id}`}
 				open={recording}

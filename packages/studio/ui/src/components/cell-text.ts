@@ -34,7 +34,6 @@ const TIMESTAMP_TYPES: Record<string, true> = {
 	timestamptz: true,
 };
 
-/** Postgres writes arrays as `int4[]` or `_int4`; both reduce to the bare lowercase name. */
 export const bareType = (dataType: string): string => {
 	const lowered = dataType.trim().toLowerCase();
 	const withoutPrecision = lowered.replace(/\(.*$/, "");
@@ -48,11 +47,9 @@ export const isNumericType = (dataType: string): boolean =>
 export const isTimestampType = (dataType: string): boolean =>
 	TIMESTAMP_TYPES[bareType(dataType)] === true;
 
-/** Keeps a uuid's head and tail, where seeded and v7 ids differ. */
 export const middleEllipsis = (value: string): string =>
 	value.length <= 12 ? value : `${value.slice(0, 4)}…${value.slice(-4)}`;
 
-// Long Postgres names would ellipsise in the header's type badge, so it shows the short alias.
 const TYPE_ALIASES: Record<string, string> = {
 	"bit varying": "varbit",
 	character: "char",
@@ -72,7 +69,6 @@ export const compactType = (dataType: string): string => {
 	return suffixAt < 0 ? alias : `${alias}${dataType.slice(suffixAt).trim()}`;
 };
 
-/** The wire contract encodes `bytea` as base64. */
 export const isCellBytes = (value: CellValue): value is CellBytes => {
 	if (value === null || typeof value !== "object") return false;
 	if (Array.isArray(value)) return false;
@@ -84,9 +80,7 @@ export const isStructuredCell = (
 ): value is CellValue[] | { [key: string]: CellValue } =>
 	value !== null && typeof value === "object" && !isCellBytes(value);
 
-/** Returns null for an unparseable value so the caller shows raw text instead of inventing a date. */
 export const formatTimestamp = (raw: string): string | null => {
-	// Postgres' text form uses a space separator; ISO-8601 needs the `T`.
 	const parsed = Date.parse(raw.includes("T") ? raw : raw.replace(" ", "T"));
 	if (Number.isNaN(parsed)) return null;
 	return new Date(parsed)
@@ -95,7 +89,6 @@ export const formatTimestamp = (raw: string): string | null => {
 		.replace(/\.\d{3}Z$/, "Z");
 };
 
-/** `null` copies as an empty string; a literal `NULL` would be indistinguishable from the string "NULL". */
 export const cellToClipboardText = (value: CellValue): string => {
 	if (value === null) return "";
 	if (typeof value === "string") return value;

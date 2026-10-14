@@ -37,7 +37,6 @@ type CheckoutBeat = {
 };
 
 const DISCOUNT_CODE = "LAUNCH20";
-// Keystroke gaps with a little jitter so the typing reads as a person's.
 const KEYSTROKE_MS = [52, 47, 58, 45, 56, 49, 60, 51];
 
 const IDLE_BEAT: CheckoutBeat = {
@@ -66,13 +65,10 @@ const CHECKOUT_BEATS: readonly CheckoutBeat[] = [
 	{ ...IDLE_BEAT, ms: 3600, status: "succeeded" },
 ];
 
-/** One full loop, so the Components stage waits for the payment to land before moving on. */
 const CHECKOUT_LOOP_MS = CHECKOUT_BEATS.reduce((sum, beat) => sum + beat.ms, 0);
 
-/** Reduced motion skips the loop and shows the code already applied. */
 const SETTLED_BEAT: CheckoutBeat = { ...IDLE_BEAT, discounted: true };
 
-/** Product art for the demo's line items: neutral surfaces from the theme, so it sits calmly in light and dark. */
 function AcmeProArt() {
 	return (
 		<svg
@@ -201,7 +197,6 @@ function CheckoutDemo({ open, playing }: { open: boolean; playing: boolean }) {
 	const [touched, setTouched] = useState(false);
 	const [manual, setManual] = useState<CheckoutBeat>(IDLE_BEAT);
 	const cycling = open && playing && !reduced && !touched;
-	// Time left on the current beat, so a pause (stage off screen or hovered) holds the beat instead of restarting it.
 	const remaining = useRef(CHECKOUT_BEATS[0]!.ms);
 
 	const timers = useRef<number[]>([]);
@@ -228,7 +223,6 @@ function CheckoutDemo({ open, playing }: { open: boolean; playing: boolean }) {
 		}, left);
 		return () => {
 			window.clearTimeout(timer);
-			// Only a pause banks the time spent; a fired timer has already set the next beat's time.
 			if (!fired)
 				remaining.current = Math.max(0, left - (performance.now() - started));
 		};
@@ -255,7 +249,6 @@ function CheckoutDemo({ open, playing }: { open: boolean; playing: boolean }) {
 	const update = (patch: Partial<CheckoutBeat>) =>
 		setManual((value) => ({ ...value, ...patch }));
 
-	// The first touch stops the script and hands the visitor the beat on screen.
 	const take = () => {
 		if (touched) return;
 		setTouched(true);
@@ -443,7 +436,6 @@ const GROWTH_FEATURES = [
 	"Discount codes",
 ];
 
-/** Full feature lists so the portal's plan comparison has one row per feature. */
 const PORTAL_FEATURES: Record<string, string[]> = {
 	starter: CORE_FEATURES,
 	pro: [...CORE_FEATURES, ...GROWTH_FEATURES],

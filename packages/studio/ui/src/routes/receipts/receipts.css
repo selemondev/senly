@@ -1,4 +1,3 @@
-/* Unmatched money needs a person to reconcile it, so the note takes the warning tone. */
 .receipt-note {
 	display: flex;
 	align-items: center;
@@ -14,7 +13,6 @@
 	flex: none;
 }
 
-/* The masked note stays beside the name and never clips with it. */
 .receipt-payer {
 	display: flex;
 	align-items: baseline;
@@ -29,12 +27,10 @@
 	flex: none;
 }
 
-/* Beside a mono phone number the note still reads as a label, as in the list. */
 .domain-field__value--mono > .domain-note {
 	font-family: var(--senly-font-sans);
 }
 
-/* The placeholder names four fields, so on a phone the search keeps room for most of it before the filter wraps. */
 @media (max-width: 40rem) {
 	.domain-list__tools:has(.domain-filter) .domain-search.receipt-search {
 		--domain-field-basis: 11rem;

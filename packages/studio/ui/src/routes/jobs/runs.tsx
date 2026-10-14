@@ -94,15 +94,12 @@ const RANGE = new Intl.DateTimeFormat(undefined, {
 	minute: "2-digit",
 });
 
-/** The filters' "no filter" option — a Select needs a non-empty value. */
 const ALL = "__all";
 const ALL_QUEUES = "All queues";
 const ALL_STATES = "All states";
 
-/** Matches the lane's default page, so the skeleton fills about what the first page will. */
 const PAGE = 50;
 
-/** One active filter shown as a removable chip; `title` holds the raw value when `value` is a display label. */
 type FilterChip = {
 	key: string;
 	label: string;
@@ -113,11 +110,9 @@ type FilterChip = {
 	onClear: () => void;
 };
 
-/** Job ids are unique per queue only. */
 const runKey = (run: Pick<RunRow, "queue" | "id">): string =>
 	`${run.queue}\n${run.id}`;
 
-/** A row click follows its link, except on its own controls or after a text selection, so copying never navigates. */
 const followRowLink = (event: MouseEvent<HTMLTableRowElement>): void => {
 	if (
 		event.target instanceof Element &&
@@ -290,7 +285,6 @@ const RunsTable = ({
 					{pending
 						? Array.from({ length: skeletonRowCount(PAGE) }, (_, index) => (
 								<TableRow
-									// biome-ignore lint/suspicious/noArrayIndexKey: identical placeholder rows
 									key={index}
 									className="domain-rows__row"
 									aria-hidden="true"
@@ -421,7 +415,6 @@ const ActivitySection = ({
 						className="job-activity__clear"
 						onClick={() => {
 							onClear();
-							// The button leaves with the range, so focus moves to the chart.
 							sectionRef.current
 								?.querySelector<HTMLElement>(".job-activity__plot")
 								?.focus();
@@ -489,7 +482,6 @@ export const JobRunsPage = (): ReactElement => {
 		[runs.data],
 	);
 
-	// A selection belongs to the feed it was made in; changing a filter drops it, so returning does not restore it.
 	const scope = JSON.stringify(query);
 	const [selection, setSelection] = useState<{
 		scope: string;
@@ -501,7 +493,6 @@ export const JobRunsPage = (): ReactElement => {
 	const select = (next: Map<string, BulkJob>): void =>
 		setSelection({ scope, jobs: next });
 
-	// The bulk bar reads each job's state from the latest poll, so a job retried meanwhile is not retried again.
 	const latest = new Map(rows.map((run) => [runKey(run), run]));
 	const selectedJobs = [...selected.entries()].map(
 		([key, job]) => latest.get(key) ?? job,
@@ -583,7 +574,6 @@ export const JobRunsPage = (): ReactElement => {
 			</Button>
 		) : null;
 
-	// A search can scan its whole budget without a match while older runs remain unread.
 	const empty =
 		runs.hasNextPage === true ? (
 			<DomainEmpty
@@ -639,7 +629,6 @@ export const JobRunsPage = (): ReactElement => {
 	}
 	parsedSearch.fields.forEach((token, index) => {
 		chips.push({
-			// A query may repeat a token, so its slot is its identity.
 			key: `field:${index}:${token.field}`,
 			label: token.field,
 			value: token.value,
@@ -713,7 +702,6 @@ export const JobRunsPage = (): ReactElement => {
 								aria-label="Clear search"
 								onClick={() => {
 									box.clear();
-									// The button leaves with the term, so focus returns to the box.
 									searchInput.current?.focus();
 								}}
 							>
@@ -823,7 +811,6 @@ export const JobRunsPage = (): ReactElement => {
 								aria-label={chip.clearLabel}
 								onClick={() => {
 									chip.onClear();
-									// The chip leaves with its filter, so focus returns to the search box.
 									searchInput.current?.focus();
 								}}
 							>
@@ -911,7 +898,6 @@ export const JobRunsPage = (): ReactElement => {
 				</>
 			)}
 
-			{/* Always mounted: a live region inserted along with its text is often not announced. */}
 			<p className="studio-visually-hidden" role="status">
 				{selectedText}
 			</p>

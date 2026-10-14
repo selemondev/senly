@@ -54,7 +54,6 @@ import { ConnectorError } from "./connector";
 import type { ConnectorClient } from "./connector";
 import type { Pairing } from "./pairing";
 
-/** The jobs lane's `{ code, message }` error body; pages branch on its code, since a demo without queues needs a different screen from a vanished job. */
 export class JobsLaneError extends Error {
 	readonly code: JobsErrorCode;
 	readonly status: number;
@@ -104,9 +103,7 @@ export const createJobsClient = (
 		let body: unknown = null;
 		try {
 			body = await response.json();
-		} catch {
-			// A non-JSON error body is a protocol failure, handled below.
-		}
+		} catch {}
 		const parsed = jobsErrorSchema.safeParse(body);
 		if (parsed.success) {
 			throw new JobsLaneError(
@@ -115,7 +112,6 @@ export const createJobsClient = (
 				response.status,
 			);
 		}
-		// A read-only lane also refuses a write with 403, so the envelope decides, not the status.
 		if (response.status === 403) {
 			throw new ConnectorError(
 				"forbidden",
@@ -159,7 +155,6 @@ export const createJobsClient = (
 			);
 		}
 
-		// The dev proxy answers 599 when the connector refused the connection.
 		if (import.meta.env.DEV && response.status === 599) {
 			throw new ConnectorError(
 				"unreachable",

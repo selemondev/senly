@@ -1,4 +1,3 @@
-/** Shared by the connector routes and the studio shell, so it holds only zod schemas, types and constants. */
 import * as z from "zod";
 
 export const SYSTEM_LANE_BASE = "/api/studio/system";
@@ -7,10 +6,8 @@ export const LOGS_STREAM_PATH = `${SYSTEM_LANE_BASE}/logs/stream`;
 
 export const EVENTS_STREAM_PATH = `${SYSTEM_LANE_BASE}/events/stream`;
 
-/** Matches the SDK's own stream heartbeat, so proxies time out both tails alike. */
 export const STREAM_HEARTBEAT_MS = 15_000;
 
-/** Filters apply to the replay and the live tail alike; the `Last-Event-ID` header wins over `lastEventId`, as in the SDK. */
 export const logStreamQuerySchema = z.object({
 	level: z.enum(["debug", "info", "warn", "error"]).optional(),
 	domain: z.string().trim().min(1).optional(),
@@ -41,7 +38,6 @@ export const decodeLogStreamQuery = (
 		lastEventId: params.get("last_event_id") ?? undefined,
 	});
 
-/** The runtime bus keeps no buffer, so this query has no resume id. */
 export const eventStreamQuerySchema = z.object({
 	type: z.string().trim().min(1).optional(),
 	objectType: z.string().trim().min(1).optional(),
@@ -74,7 +70,6 @@ export const decodeEventStreamQuery = (
 export const streamFrameEventSchema = z.enum(["connected", "log", "event"]);
 export type StreamFrameEvent = z.infer<typeof streamFrameEventSchema>;
 
-/** Declared structurally so an app on a newer or older core still fits. */
 export const runtimeEventFrameSchema = z.object({
 	id: z.string(),
 	type: z.string(),
@@ -83,7 +78,6 @@ export const runtimeEventFrameSchema = z.object({
 });
 export type RuntimeEventFrame = z.infer<typeof runtimeEventFrameSchema>;
 
-/** Answered as json before a stream opens; once headers flush, only the connection can fail. */
 export const systemErrorCodeSchema = z.enum([
 	"invalid_query",
 	"method_not_allowed",

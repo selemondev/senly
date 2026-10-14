@@ -62,7 +62,6 @@ const stubFetch = (response: Response) => {
 	return calls;
 };
 
-/** Asserts exactly one request, so a call that never reached fetch can't pass against `undefined`. */
 const onlyCall = (calls: [string, RequestInit][]): [string, RequestInit] => {
 	expect(calls).toHaveLength(1);
 	const [call] = calls;
@@ -123,7 +122,6 @@ describe("domain client delivery retry", () => {
 
 		const [url, init] = onlyCall(calls);
 		expect(init.method).toBe("POST");
-		// The id is a path segment, so it rides encoded; `/retry` is the verb.
 		expect(url).toBe(
 			`http://127.0.0.1:4983/api/studio/domain/webhook-deliveries/${encodeURIComponent(
 				DELIVERY_ID,

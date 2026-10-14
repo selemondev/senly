@@ -43,7 +43,6 @@ export function DiscountArt() {
 					LAUNCH20
 				</span>
 			</div>
-			{/* The price drop and the refund share one cell, so the card keeps the still art's height. */}
 			<div className="grid place-items-center">
 				<span
 					data-pf-anim=""

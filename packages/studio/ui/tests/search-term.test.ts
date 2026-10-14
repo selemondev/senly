@@ -8,7 +8,6 @@ import {
 } from "../src/lib/search-term";
 import type { SearchTermActions } from "../src/lib/search-term";
 
-/** Uses a real pacer debouncer: the box shows each keystroke, but the applied term moves only once the reader settles. */
 const box = () => {
 	const shown: string[] = [];
 	const applied: string[] = [];

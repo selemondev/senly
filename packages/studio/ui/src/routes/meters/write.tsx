@@ -73,7 +73,6 @@ const TextField = ({
 	disabled: boolean;
 	placeholder?: string;
 	description?: string;
-	/** An identifier: kept out of translation. */
 	mono?: boolean;
 	onChange: (value: string) => void;
 }): ReactElement => (
@@ -113,7 +112,6 @@ const useReturnFocus = (
 } => {
 	const moved = useRef(false);
 	const opener = useRef<Element | null>(null);
-	// A layout effect, so it reads the focus from before the layer moves it in.
 	useLayoutEffect(() => {
 		if (!open) return;
 		moved.current = false;
@@ -128,7 +126,6 @@ const useReturnFocus = (
 	return { moved, returnFocus };
 };
 
-/** Only the name is editable: the other fields decide how every price on the meter bills. */
 export const MeterRenameSheet = ({
 	meter,
 	landing,
@@ -149,7 +146,6 @@ export const MeterRenameSheet = ({
 	const [seeded, setSeeded] = useState(open);
 	const body = useRef<HTMLDivElement>(null);
 
-	// Seeded on open, not every render, so a refetch while typing keeps the text.
 	if (seeded !== open) {
 		setSeeded(open);
 		if (open) {
@@ -254,7 +250,6 @@ const retireConsequence = (activePrices: number): string => {
 	return `It stops accepting new usage events, so the ${COUNT.format(activePrices)} prices that bill on it stop accruing. You can reactivate it later.`;
 };
 
-/** Retire and Reactivate change which events the SDK accepts, so each is confirmed. */
 export const MeterActiveDialog = ({
 	meter,
 	activePrices,
@@ -264,7 +259,6 @@ export const MeterActiveDialog = ({
 }: {
 	meter: MeterSummary;
 	activePrices: number;
-	/** Where focus lands once the status moved: the button that opened it is gone. */
 	landing: RefObject<HTMLElement | null>;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
@@ -272,7 +266,6 @@ export const MeterActiveDialog = ({
 	const client = useDomainClient();
 	const update = useUpdateMeter(client, meter.id);
 	const { moved, returnFocus } = useReturnFocus(open, landing);
-	// Read once on open, so the copy does not flip when the refetched meter arrives.
 	const [retiring, setRetiring] = useState(meter.active);
 	useLayoutEffect(() => {
 		if (open) setRetiring(meter.active);
@@ -333,7 +326,6 @@ export const MeterActiveDialog = ({
 	);
 };
 
-/** A failed write keeps the sheet open with its values; the mutation toast explains it. */
 export const MeterCreateSheet = ({
 	open,
 	onOpenChange,

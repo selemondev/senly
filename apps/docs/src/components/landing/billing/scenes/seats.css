@@ -1,6 +1,5 @@
 .billing-scene.billing-seats {
 	--number-flow-mask-height: 0.5em;
-	/* Digits only roll vertically here, so a horizontal mask would only push past each number's box. */
 	--number-flow-mask-width: 0px;
 
 	position: relative;
@@ -74,7 +73,6 @@
 	white-space: nowrap;
 }
 
-/* The label hugs the dot even while a longer old label fades out. */
 .billing-seats__status > .billing-seats__swap {
 	justify-items: end;
 }
@@ -303,7 +301,6 @@
 	animation-delay: calc(var(--i) * 100ms + 80ms);
 }
 
-/* The oldest row closes in step with the new row opening, so the list keeps its height. */
 .billing-seats__invites .billing-seats__reveal:not([data-open]) {
 	transition: grid-template-rows 400ms var(--bs-ease) 80ms;
 }
@@ -361,7 +358,6 @@
 	justify-items: center;
 }
 
-/* Invited stays neutral; joined is a success, and only a waiting invite, which needs action, is warm. */
 .billing-seats__pill[data-state="joined"] {
 	background-color: var(--senly-color-success-subtle);
 	color: var(--senly-color-success-subtle-foreground);
@@ -372,7 +368,6 @@
 	color: var(--senly-color-warning-subtle-foreground);
 }
 
-/* One slot, one grid cell: its layers swap in place, so the panel never changes height. */
 .billing-seats__slot {
 	display: grid;
 	padding: 0.75rem 0.75rem 0.75rem 0.875rem;
@@ -384,7 +379,6 @@
 		box-shadow 300ms var(--bs-ease);
 }
 
-/* Only the prompt asks for action, so only the prompt is raised. */
 .billing-seats__slot[data-layer="prompt"] {
 	background-color: var(--bs-panel);
 	box-shadow: var(--bs-raised-shadow);
@@ -484,7 +478,6 @@
 	justify-content: center;
 	gap: 0.375rem;
 	height: 2rem;
-	/* Fits "Add seat", so the label swap never resizes the button. */
 	min-width: 6.5rem;
 	padding: 0 0.875rem 0 0.75rem;
 	border: 0;
@@ -691,7 +684,6 @@
 		grid-template-columns: minmax(0, 1fr) auto;
 	}
 
-	/* No room for both, so the hint takes the line's place while it shows. */
 	.billing-seats__line,
 	.billing-seats__hint {
 		grid-area: 1 / 1;

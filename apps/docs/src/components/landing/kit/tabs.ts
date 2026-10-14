@@ -1,4 +1,3 @@
-/** Roving focus in a horizontal tablist: arrows wrap, Home and End jump, other keys give null. */
 export function nextTabIndex(
 	key: string,
 	current: number,

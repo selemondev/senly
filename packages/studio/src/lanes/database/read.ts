@@ -1,5 +1,3 @@
-// Identifiers are checked against the snapshot before quoting, and every value rides as a bind parameter,
-// which is what makes a shareable filter URL safe.
 import { elapsedSince, encodeCell } from "./cells";
 import { ROWS_LIMIT_MAX, UNARY_OPERATORS } from "./contract";
 import type {
@@ -26,7 +24,6 @@ const COMPARISONS: Partial<Record<FilterOperator, string>> = {
 	lte: "<=",
 };
 
-/** Compared as text; other types bind untyped so Postgres coerces the literal the UI shows to the column type. */
 const TEXTUAL_TYPES: Record<string, true> = {
 	text: true,
 	"character varying": true,
@@ -66,11 +63,9 @@ const findColumn = (table: TableMeta, column: string): ColumnMeta => {
 	return found;
 };
 
-/** `ilike` treats `%` and `_` as wildcards and `\` as its escape, so a search for `50%` must escape them. */
 const escapeLike = (value: string): string =>
 	value.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_");
 
-/** Placeholders number from the running length of `params`, so the caller can push limit and offset afterwards. */
 const buildWhere = (
 	table: TableMeta,
 	filters: readonly RowFilter[],
@@ -100,7 +95,6 @@ const buildWhere = (
 			params.push(
 				filter.operator === "contains" ? `%${pattern}%` : `${pattern}%`,
 			);
-			// Cast to text so the pattern match works on any column type.
 			clauses.push(`${target}::text ilike $${params.length}`);
 			continue;
 		}
@@ -122,7 +116,6 @@ const buildWhere = (
 	return clauses.length === 0 ? "" : ` where ${clauses.join(" and ")}`;
 };
 
-/** The primary key always breaks ties, because Postgres can reorder an unordered relation between pages. */
 const buildOrderBy = (table: TableMeta, sort: RowsQuery["sort"]): string => {
 	const keys: string[] = [];
 	if (sort !== undefined) {
@@ -143,7 +136,6 @@ export const readRows = async (
 	query: RowsQuery,
 ): Promise<RowsPage> => {
 	const table = findTable(snapshot, query.schema, query.table);
-	// The wire schema already rejects an over-max limit; this clamp stops an in-process caller widening the read.
 	const limit = Math.min(Math.max(Math.floor(query.limit), 1), ROWS_LIMIT_MAX);
 	const offset = Math.max(Math.floor(query.offset), 0);
 
@@ -190,7 +182,6 @@ export const countRows = async (
 	return {
 		table: table.name,
 		schema: table.schema,
-		// `count(*)` is bigint: a string on `pg`, a BigInt on some drivers.
 		count: Number(result.rows[0]?.total ?? 0),
 		tookMs: elapsedSince(started),
 	};

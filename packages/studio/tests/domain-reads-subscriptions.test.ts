@@ -1,8 +1,6 @@
 import { createSenly } from "@senly/core";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
-// Subscriptions, items, seats and intents are inserted as rows because their SDK writers need a
-// payment method and an M-Pesa push; ids are in creation order so newest-first is observable.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -54,7 +52,6 @@ const rejection = async (
 	throw new Error("expected the read to reject, but it resolved");
 };
 
-/** The columns hold the bare uuid, not the prefixed public id. */
 const rowId = (publicId: string) => publicId.replace(/^[a-z]+_/, "");
 
 const orderedUuid = (family: number, n: number): string =>
@@ -108,15 +105,11 @@ describe.skipIf(skip !== null)(
 			process.env.NODE_ENV = "development";
 			client = new Redis({ host: cache.host, port: cache.port });
 
-			// SAFETY: the instance's public type is `Payment`, which studio
-			// never imports; the suite reaches its members structurally.
 			senly = createSenly({
 				appName: "studio-subscription-reads-test",
 				baseURL: "http://127.0.0.1:4983",
 				secret: "studio-subscription-reads-test-secret",
 				database: kit.pool,
-				// SAFETY: bridge ioredis' overloaded signatures onto the
-				// adapter's structural client surface, as the core suites do.
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
 			ctx = await senly.$context;
@@ -219,7 +212,6 @@ describe.skipIf(skip !== null)(
 			});
 			await insertSub("bare", 3, ada, { status: "ACTIVE" });
 
-			// Seat item inserted first so only the read's own order can put Growth first.
 			await insertItem("seats", 2, "seated", prices.seats ?? "", 3);
 			await insertItem("growth", 1, "seated", prices.growth ?? "", 1);
 			await insertItem("legacy", 3, "trial", prices.legacy ?? "", 1);
@@ -248,7 +240,6 @@ describe.skipIf(skip !== null)(
 				if (status === "ASSIGNED") seats.push(`seat_${id}`);
 			}
 
-			// A soft-deleted product must still be named by the subscription that bills it.
 			await kit.pool.query(`update products set deleted = true where id = $1`, [
 				rowId(products.legacy ?? ""),
 			]);
@@ -279,8 +270,6 @@ describe.skipIf(skip !== null)(
 				intents.push(`pi_${inserted.rows[0]?.id ?? ""}`);
 			}
 
-			// Ada has two completed payments, a pending one and a completed
-			// refund: only the completed payments count as paid.
 			for (const [amount, type, status] of [
 				[2_500, "PAYMENT", "COMPLETED"],
 				[1_000, "PAYMENT", "COMPLETED"],

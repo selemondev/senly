@@ -19,7 +19,6 @@ const action = (
 	...binding,
 });
 
-// SAFETY: the guard reads only key, code and the modifier flags, and Node has no KeyboardEvent constructor.
 const key = (letter: string): KeyboardEvent =>
 	({
 		key: letter.toLowerCase(),

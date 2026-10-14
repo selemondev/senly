@@ -1,4 +1,3 @@
-// Paging, search and the guard are socket facts over real BullMQ data, so these cases boot a connector on real Redis.
 import { createRequire } from "node:module";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -59,8 +58,6 @@ type WorkerClass = new (
 	opts: { connection: TestRedis["connection"] },
 ) => TestWorker;
 
-// Studio does not depend on bullmq; the worker that finishes jobs comes from @senly/core's copy.
-// SAFETY: `Worker` is bullmq's class, whose constructor and events are a superset of `WorkerClass`.
 const { Worker } = createRequire(
 	new URL("../../senly/package.json", import.meta.url),
 )("bullmq") as { Worker: WorkerClass };
@@ -668,7 +665,6 @@ describe.skipIf(skip !== null)("jobs lane over real Redis", () => {
 			{ every: 3_600_000 },
 			{ name: "check-renewals", data: { fail: true }, opts: { attempts: 1 } },
 		);
-		// The stale scheduler fails once, then succeeds and its success is removed; the latest one only fails.
 		let staleRuns = 0;
 		const settled = (count: number) => {
 			const { promise, resolve } = Promise.withResolvers<void>();

@@ -3,7 +3,6 @@
 	--bs-shadow:
 		0 0 0 1px rgb(19 19 22 / 6%), 0 1px 2px -1px rgb(19 19 22 / 6%),
 		0 2px 4px rgb(19 19 22 / 4%);
-	/* Console surfaces, so every scene reads the same in the light page and the dark band. */
 	--bs-shell: var(--senly-color-muted);
 	--bs-panel: var(--senly-color-card);
 	--bs-inset: color-mix(
@@ -38,7 +37,6 @@
 	-moz-osx-font-smoothing: grayscale;
 }
 
-/* Dark context: the inverse band on the light page, or the page itself in dark, unless a light island holds the scene. Raised surfaces get lighter, edges come from a white ring, shadows go black. */
 :root:not(.dark)
 	[data-band="inverse"]
 	.billing-scene:not([data-theme="light"] .billing-scene),

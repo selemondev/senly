@@ -24,16 +24,13 @@ import {
 import type { MetadataRow } from "../customers/write-form";
 import { toMinorUnits } from "../prices/price-form";
 
-/** Amounts and counts are typed text; dates are `YYYY-MM-DDTHH:mm` wall-clock values in the reader's zone. */
 export type DiscountFormValues = {
 	code: string;
 	name: string;
 	description: string;
 	type: DiscountType;
-	/** A whole percentage, or a fixed amount in major units. */
 	value: string;
 	minimumAmount: string;
-	/** 0 or empty is no cap, as the SDK reads it. */
 	maximumDiscountAmount: string;
 	maxUses: string;
 	maxUsesPerCustomer: string;
@@ -51,7 +48,6 @@ export type DiscountFormValues = {
 	metadata: MetadataRow[];
 };
 
-/** A function so no caller shares its arrays; "applies to all" starts on, so an unscoped discount needs no targets. */
 export const emptyDiscountForm = (): DiscountFormValues => ({
 	code: "",
 	name: "",
@@ -76,7 +72,6 @@ export const emptyDiscountForm = (): DiscountFormValues => ({
 	metadata: [],
 });
 
-/** Code, value, duration and targets are fixed once a code can be redeemed, so the edit form omits them. */
 export type DiscountEditValues = {
 	name: string;
 	description: string;
@@ -137,13 +132,10 @@ const MONTHS = "Enter a whole number of months, 1 or more";
 const DATE_FORMAT = "Enter a date and time";
 const WINDOW_ORDER = "Choose an expiry after the start";
 
-/** The SDK's cap on a code, checked here because the schema's own message names the parser. */
 const CODE_MAX = 50;
 
-/** No 0/O or 1/I, so a code read aloud or off a receipt is typed right; 32 symbols keep `byte % 32` unbiased. */
 export const DISCOUNT_CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 export const CODE_SUFFIX_LENGTH = 4;
-/** Leaves room for the hyphen and suffix well inside {@link CODE_MAX}. */
 export const CODE_STEM_MAX = 10;
 
 export const CODE_FALLBACK_WORDS = [
@@ -163,7 +155,6 @@ export const CODE_FALLBACK_WORDS = [
 	"FRIEND",
 ] as const;
 
-/** The name's first two words as capitals and digits, accents folded: "Black Friday 2026" gives "BLACKFRIDA". */
 export const codeStemFromName = (name: string): string =>
 	(
 		name
@@ -176,7 +167,6 @@ export const codeStemFromName = (name: string): string =>
 		.join("")
 		.slice(0, CODE_STEM_MAX);
 
-/** A readable stem from the name, or a promo word when the name gives none, then a random suffix: "SUMMERSALE-7KQ4". */
 export const generateDiscountCode = (name: string): string => {
 	const bytes = crypto.getRandomValues(new Uint8Array(CODE_SUFFIX_LENGTH + 1));
 	let suffix = "";
@@ -193,7 +183,6 @@ export const generateDiscountCode = (name: string): string => {
 const CODE_TAKEN =
 	"Another discount uses this code. Generate or enter a new one.";
 
-/** The duplicate-code refusal belongs under the code box; every other refusal stays in the panel. */
 export const discountCodeRefusal = (error: Error | null): string | undefined =>
 	error instanceof DomainLaneError &&
 	error.code === "invalid_input" &&
@@ -239,7 +228,6 @@ type Parsed<T> =
 	| { state: "invalid"; message: string }
 	| { state: "ok"; value: T };
 
-/** A minus sign gets its own message, since "at most two decimals" means nothing to someone who typed `-5`. */
 const moneyFrom = (text: string, negative: string): Parsed<number> => {
 	const trimmed = text.trim();
 	if (trimmed === "") return { state: "empty" };
@@ -273,7 +261,6 @@ const unixFrom = (text: string): Parsed<number> => {
 
 const pad = (part: number): string => String(part).padStart(2, "0");
 
-/** Engines roll `2026-02-30` over to March rather than refusing it. */
 const sameCalendarDay = (text: string, ms: number): boolean => {
 	const at = new Date(ms);
 	return (
@@ -282,7 +269,6 @@ const sameCalendarDay = (text: string, ms: number): boolean => {
 	);
 };
 
-/** An offset-less date-time parses as local time; the shape check and round trip reject what `Date.parse` over-accepts. */
 export const localDateTimeMs = (text: string): number | null => {
 	const ms = LOCAL_DATE_TIME.test(text) ? Date.parse(text) : Number.NaN;
 	return Number.isNaN(ms) || !sameCalendarDay(text, ms) ? null : ms;
@@ -306,7 +292,6 @@ const discountValueFrom = (values: DiscountFormValues): Parsed<number> => {
 	return money;
 };
 
-/** Any value per SDK key: the schema decides validity, and the SDK's enum types differ from the lane's literals. */
 type CreateBody = { [Key in keyof DiscountCreateInputDraft]?: unknown };
 type UpdateBody = { [Key in keyof DiscountUpdateInput]?: unknown };
 
@@ -319,7 +304,6 @@ type Bag =
 
 const hasKeys = (bag: Bag): boolean => Object.keys(bag).length > 0;
 
-/** The schema's refinements report against the whole body, so the form checks those itself and maps the rest per field. */
 const issueErrors = (
 	issues: readonly { path: PropertyKey[]; message: string }[],
 	errors: DiscountFormErrors,
@@ -338,7 +322,6 @@ const issueErrors = (
 			case "metadata":
 				errors.metadata ??= issue.message;
 				break;
-			// Other paths are numbers or ids the form already vetted; a message on the wrong box is worse than none.
 			default:
 				break;
 		}
@@ -346,7 +329,6 @@ const issueErrors = (
 	return errors;
 };
 
-/** Builds the body key by key so omitted fields are absent; hidden months and target picks are never sent. */
 export const validateDiscountCreate = (
 	values: DiscountFormValues,
 ): DiscountCreateVerdict => {
@@ -432,7 +414,6 @@ export const validateDiscountCreate = (
 		: { state: "invalid", errors: issueErrors(parsed.error.issues, errors) };
 };
 
-/** Diffs against `shown`, so a refetch under the sheet never becomes a revert; metadata is sent whole or not at all. */
 export const discountUpdatePatch = (
 	shown: DiscountEditValues,
 	values: DiscountEditValues,
@@ -440,7 +421,6 @@ export const discountUpdatePatch = (
 	const errors: DiscountFormErrors = {};
 	const patch: UpdateBody = {};
 
-	// The update schema makes `name` non-nullable, so "" is how it is cleared; `description` takes null.
 	const name = values.name.trim();
 	if (name !== shown.name.trim()) patch.name = name;
 	const description = values.description.trim();
@@ -461,7 +441,6 @@ export const discountUpdatePatch = (
 		: { state: "invalid", errors: issueErrors(parsed.error.issues, errors) };
 };
 
-/** Leaves out hidden boxes and untouched metadata rows, since those are never sent. */
 const createTrace = (values: DiscountFormValues): string =>
 	JSON.stringify([
 		values.code.trim(),
@@ -500,7 +479,6 @@ export const editFormDirty = (
 	values: DiscountEditValues,
 ): boolean => editTrace(values) !== editTrace(shown);
 
-/** The SDK's discount has no currency field; amounts are KES minor units, the only currency it accepts. */
 export const DISCOUNT_CURRENCY = "KES";
 
 export const discountValueLabel = (
@@ -516,11 +494,9 @@ export const durationLabel = (
 	if (discount.duration === "ONCE") return "Once";
 	if (discount.duration === "FOREVER") return "Forever";
 	const months = discount.durationInMonths;
-	// The SDK rejects a repeat without months, but a row stored another way still gets a label.
 	if (months === null) return "Repeating";
 	return months === 1 ? "1 month" : `${months} months`;
 };
 
-/** The code is what customers enter and the reader recognises, and every discount has one. */
 export const deleteConfirmationTarget = (discount: DiscountSummary): string =>
 	discount.code;

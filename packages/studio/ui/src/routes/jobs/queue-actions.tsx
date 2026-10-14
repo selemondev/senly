@@ -47,7 +47,6 @@ type QueueActionsTarget = Pick<QueueSummary, "name" | "key" | "paused">;
 
 const COUNT = new Intl.NumberFormat("en-US");
 
-/** Ordered as the menu lists them: the states that pile up first. */
 const CLEAN_STATES: ReadonlyArray<CleanState> = [
 	"completed",
 	"failed",
@@ -175,10 +174,6 @@ const CleanQueueDialog = ({
 	);
 };
 
-/**
- * Pause or resume a queue and clean it by state. `compact` folds Pause/Resume into the ⋯ menu for table rows;
- * otherwise it is a button beside the menu, for a toolbar.
- */
 export const QueueActionsMenu = ({
 	queue,
 	compact = false,
@@ -261,7 +256,6 @@ export const QueueActionsMenu = ({
 				size={size}
 			/>
 			<CleanQueueDialog
-				// Remounts on each open, never on close, so the age choice starts at "Any age" and the exit animation keeps its content.
 				key={openings}
 				queue={queue}
 				state={lastCleaned}

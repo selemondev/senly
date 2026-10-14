@@ -1,4 +1,3 @@
-/* The group draws the border, fill and ring; the control inside drops all three. */
 :where(.senly-input-group) {
 	box-sizing: border-box;
 	position: relative;
@@ -41,8 +40,6 @@
 	height: auto;
 }
 
-/* Focus recolours the group border and doubles it inward, so the field shows one colour with no gap.
- * border-color leaves the transition so the border turns in the same frame as the outline. */
 :where(.senly-input-group:has(> .senly-input-group__control:focus-visible)) {
 	border-color: var(--senly-color-ring, #c94600);
 	outline: 1px solid var(--senly-color-ring, #c94600);
@@ -54,7 +51,6 @@
 	.senly-input-group:has(> .senly-input-group__control[aria-invalid="true"])
 ) {
 	border-color: var(--senly-color-destructive, #d02334);
-	/* A second ring doubles the edge so invalid differs from rest by weight, not hue alone. */
 	box-shadow: 0 0 0 1px var(--senly-color-destructive, #d02334);
 }
 
@@ -73,7 +69,6 @@
 	}
 }
 
-/* Dims the whole group once, rather than each part. */
 :where(.senly-input-group:has(> .senly-input-group__control:disabled)) {
 	opacity: 0.5;
 }
@@ -111,7 +106,6 @@
 	height: 2rem;
 }
 
-/* Beside an inline addon the control's own padding would double the gap. */
 :where(
 	.senly-input-group:has(> .senly-input-group__addon--inline-start)
 		> .senly-input-group__control
@@ -156,7 +150,6 @@
 	height: 1rem;
 }
 
-/* The addon follows the control in the DOM; `order` paints it on its side. */
 :where(.senly-input-group__addon--inline-start) {
 	order: -1;
 	padding-inline-start: 0.5rem;
@@ -167,7 +160,6 @@
 	padding-inline-end: 0.5rem;
 }
 
-/* A button sits as far from the edge as it does from the top and bottom. */
 :where(.senly-input-group__addon--inline-start:has(> .senly-button)) {
 	margin-inline-start: -0.3125rem;
 }

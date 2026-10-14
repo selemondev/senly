@@ -43,8 +43,6 @@ function getObserver(): IntersectionObserver {
 		{ threshold: THRESHOLDS },
 	);
 	observer = created;
-	// Every scope on the page competes, including sections with nothing to play, so a
-	// half-visible animated section stays idle while a static one fills the screen.
 	for (const scope of document.querySelectorAll("[data-playback-scope]"))
 		observe(scope);
 	return created;

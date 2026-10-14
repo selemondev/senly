@@ -22,7 +22,6 @@ import "./insights.css";
 const COUNT = new Intl.NumberFormat("en-US");
 const SAMPLE_CAP = COUNT.format(JOBS_SAMPLE_CAP);
 
-/** Twenty-four bars in a fixed box; a quiet hour keeps a hairline so the axis reads as time, not as missing data. */
 export const ErrorTrend = ({
 	hourly,
 }: {
@@ -46,7 +45,6 @@ export const ErrorTrend = ({
 						: Math.max(2, (count / peak) * height);
 				return (
 					<rect
-						// biome-ignore lint/suspicious/noArrayIndexKey: each bar is a fixed hour slot
 						key={hour}
 						x={hour * step}
 						y={height - barHeight}
@@ -60,12 +58,10 @@ export const ErrorTrend = ({
 	);
 };
 
-/** `from` is the window's start, so "Show runs" lists the same 24 hours. */
 type ErrorRow = JobErrorGroup & { id: string; from: string };
 
 const joined = (values: readonly string[]): string => values.join(", ");
 
-/** Past this many chips a cell collapses the rest into "+N"; the cell title lists them all. */
 const CHIPS_SHOWN = 2;
 
 const Chips = ({

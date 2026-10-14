@@ -1,12 +1,4 @@
-/*
- * Beat, in seconds after the card's delay on the 14s cycle (1s = 7.1429%):
- * 0–0.5 a new event slides in and the feed shifts down one row; 0.6–0.9 the raised delivery
- * fails (500); 2.2–2.9 Replay is pressed; 2.9–3.3 it succeeds again (200). A feed only moves
- * forward, so at 10.6–11.6 it fades out and back in at its starting rows instead of sliding back.
- * Keyframe easings repeat --pf-ease / --pf-ease-in-out literally: Chromium ignores var() there.
- */
 .pf-webhooks__feed {
-	/* One plain row (py-3 + 16.5px line + 2px border) plus the gap-2.5 between rows. */
 	--pf-webhooks-step: 3.28125rem;
 	animation: pf-webhooks-feed var(--pf-cycle) linear calc(var(--pf-delay) * 1s)
 		infinite both;
@@ -49,7 +41,6 @@
 		calc(var(--pf-delay) * 1s) infinite both;
 }
 
-/* The icon inside keeps its own hover rotation; the loop turns this wrapper instead. */
 .pf-webhooks__spin {
 	animation: pf-webhooks-spin var(--pf-cycle) linear calc(var(--pf-delay) * 1s)
 		infinite both;
@@ -224,7 +215,6 @@
 	}
 	20.7143% {
 		transform: rotate(-360deg);
-		/* -360deg and 0deg look the same; step so no frame lands mid-turn. */
 		animation-timing-function: steps(1, end);
 	}
 	20.72%,

@@ -3,7 +3,6 @@ import * as z from "zod";
 
 import type { OpenApiDocument } from "./connector.ts";
 
-// Fixed order so the sidebar doesn't depend on each generator's key order.
 const HTTP_METHODS = [
 	"get",
 	"post",
@@ -16,7 +15,6 @@ const HTTP_METHODS = [
 	"query",
 ] as const satisfies readonly HttpMethods[];
 
-/** Operations with no `tags` still need a home in the sidebar. */
 export const UNTAGGED_GROUP = "Other";
 
 const operationMetaSchema = z.object({
@@ -54,7 +52,6 @@ const slugify = (value: string): string =>
 		.replace(/^-+|-+$/g, "")
 		.toLowerCase();
 
-/** Prefers `operationId` because it survives a path rename; a numeric suffix breaks ties. */
 const assignId = (
 	taken: Record<string, true>,
 	operationId: string | undefined,
@@ -77,7 +74,6 @@ const assignId = (
 	return unique;
 };
 
-/** Humanises `operationId` when there is no `summary`, so the sidebar avoids raw paths. */
 const titleOf = (
 	summary: string | undefined,
 	operationId: string | undefined,
@@ -107,7 +103,6 @@ export const buildReferenceModel = (
 			const raw = pathItem[method];
 			if (raw === undefined || raw === null) continue;
 			const meta = operationMetaSchema.safeParse(raw);
-			// Skip entries that don't parse as operation objects; the shell can't link to them.
 			if (!meta.success) continue;
 
 			const operation: ReferenceOperation = {
@@ -126,7 +121,6 @@ export const buildReferenceModel = (
 	return { operations, groups: groupByTag(document, operations), byId };
 };
 
-/** Declared tags first, then undeclared ones, then untagged, so nothing drops from the sidebar. */
 const groupByTag = (
 	document: OpenApiDocument,
 	operations: readonly ReferenceOperation[],

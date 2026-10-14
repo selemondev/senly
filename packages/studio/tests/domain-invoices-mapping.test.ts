@@ -46,7 +46,6 @@ const draft: SdkInvoice = {
 	created_at: CREATED,
 };
 
-/** An `ApiError` as a callable rejects with it, one link deep. */
 const refusal = (
 	statusCode: number,
 	errorCode: string,

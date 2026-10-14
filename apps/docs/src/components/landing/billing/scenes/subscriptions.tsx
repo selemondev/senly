@@ -12,7 +12,6 @@ import "./subscriptions.css";
 const PRICE = 2_500;
 
 const MONTHS = ["Aug", "Sep", "Oct", "Nov", "Dec", "Jan"] as const;
-/** Days from Aug 1 to the 1st of each month, so a period boundary is a whole day. */
 const STARTS = [0, 31, 61, 92, 122, 153] as const;
 const PERIODS = 5;
 const INVOICE_IDS = [
@@ -121,7 +120,6 @@ function cycleFrames(): Frame[] {
 		day += 1;
 		frames.push({ day, invoices, ms: DAY_MS });
 	}
-	// The end state lands for a beat before the stage is told; the rest frame only loops when the stage stays put.
 	frames.push({ day, invoices, ms: 1800 });
 	frames.push({ day, invoices, ms: 4000 });
 	return frames;
@@ -166,7 +164,6 @@ function InvoiceCard({
 				<span className="billing-subs__stamp" data-state={invoice.state}>
 					<Swap text={STAMPS[invoice.state]} />
 				</span>
-				{/* The Retry button takes the period's place, so the card never changes height. */}
 				<span
 					className="billing-subs__invoice-end"
 					data-failed={failed ? "" : undefined}
@@ -195,10 +192,6 @@ function InvoiceCard({
 	);
 }
 
-/**
- * Crossfades a label: the old text fades out in the same grid cell, so there is never a blank
- * frame, while the box eases to the incoming label's width instead of snapping.
- */
 function Swap({ text }: { text: string }) {
 	const [labels, setLabels] = useState([{ text, id: 0 }]);
 	const [width, setWidth] = useState<number>();
@@ -215,8 +208,6 @@ function Swap({ text }: { text: string }) {
 		);
 		return () => window.clearTimeout(timer);
 	}, [labels]);
-	// Measured before paint and again when the web font swaps in. offsetWidth ignores the born
-	// card's scale; the extra pixel covers its rounding so the label never truncates.
 	useLayoutEffect(() => {
 		const label = latestRef.current;
 		if (!label) return;
@@ -260,7 +251,6 @@ export function SubscriptionsScene({ active, onDone }: SceneProps) {
 	const deckRef = useRef<HTMLOListElement>(null);
 	const [drop, setDrop] = useState(0);
 
-	// A new invoice starts on the track, so it needs the distance from the track down to the deck.
 	useEffect(() => {
 		const panel = panelRef.current;
 		if (!panel) return;
@@ -288,8 +278,6 @@ export function SubscriptionsScene({ active, onDone }: SceneProps) {
 		setCycle((value) => value + 1);
 	};
 
-	// Decided during render, so the first frame on activation is already the cycle start: a first
-	// visit, or a return after a finished untouched cycle, plays from the start; otherwise it resumes.
 	if (playing !== wasPlaying) {
 		setWasPlaying(playing);
 		if (playing && (!started || (looping && index === DONE))) {

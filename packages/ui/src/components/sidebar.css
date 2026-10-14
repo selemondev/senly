@@ -23,7 +23,6 @@
 		visibility 0s;
 }
 
-/* Hidden once the width transition ends so nothing inside stays focusable; the component also sets inert at once. */
 :where(.senly-sidebar[data-state="collapsed"]) {
 	width: 0;
 	border-right-color: transparent;
@@ -111,7 +110,6 @@
 	font-weight: 500;
 }
 
-/* The ring insets so the scrolling column's overflow edge can't clip it. */
 :where(.senly-sidebar__menu-button:focus-visible) {
 	outline: 2px solid var(--senly-color-ring, #c94600);
 	outline-offset: -2px;

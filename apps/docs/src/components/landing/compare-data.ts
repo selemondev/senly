@@ -5,7 +5,6 @@ export interface CompareColumn {
 	label: string;
 }
 
-/* Each label and value renders on one line, so keep both short and concrete. */
 export interface CompareRow {
 	label: string;
 	values: Record<CompareColumnId, string>;
@@ -20,10 +19,6 @@ export interface CompareContent {
 	action: { label: string; href: string };
 }
 
-/*
- * Paystack and Flutterwave share one column because every value matched.
- * The strongest differences open and close the list, where readers remember them best.
- */
 export const COMPARE: CompareContent = {
 	eyebrow: "Compare",
 	title: "Keep your revenue, your data and your code",

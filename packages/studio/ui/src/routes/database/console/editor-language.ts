@@ -1,4 +1,3 @@
-/** The SQL editor's DOM-free parts, split out so they can be tested without an `EditorView`. */
 import type { Completion, CompletionSource } from "@codemirror/autocomplete";
 import { PostgreSQL } from "@codemirror/lang-sql";
 import type { SQLNamespace } from "@codemirror/lang-sql";
@@ -10,13 +9,8 @@ import { tags } from "@lezer/highlight";
 
 import type { SchemaSnapshot } from "../../../../../src/lanes/database/contract";
 
-/** The grammar alone, so a test can parse without an `EditorView`. */
 export const sqlLanguage = PostgreSQL.language;
 
-/**
- * Class names, not colours, so `editor.css` themes them through the `--senly-code-*` variables.
- * Plain `tags.name` stays uncoloured so identifiers read as plain text.
- */
 export const SQL_TAG_STYLES: readonly TagStyle[] = [
 	{ tag: tags.keyword, class: "senly-code__keyword" },
 	{ tag: tags.typeName, class: "senly-code__type" },
@@ -44,7 +38,6 @@ export const SQL_TAG_STYLES: readonly TagStyle[] = [
 	},
 ];
 
-/** Prefers `public`, the default `search_path` schema, else the snapshot's first schema. */
 export const defaultSchemaOf = (snapshot: SchemaSnapshot): string => {
 	let first: string | null = null;
 	for (const table of snapshot.tables) {
@@ -98,7 +91,6 @@ const statementNodeAt = (tree: Tree, pos: number): SyntaxNode | null => {
 	return preceding ?? first;
 };
 
-/** The statement under the cursor; a cursor between statements belongs to the one before it. */
 export const statementAt = (
 	state: EditorState,
 	pos: number,
@@ -118,10 +110,6 @@ export const runTarget = (state: EditorState): string => {
 
 const SOURCE_KEYWORDS = ["from", "join", "update", "into"];
 
-/**
- * Postgres folds unquoted names to lower case and keeps quoted ones literal, so `"Orders"` is not `orders`.
- * Null for anything that isn't a name.
- */
 const identifierText = (
 	state: EditorState,
 	node: SyntaxNode,
@@ -191,10 +179,6 @@ const tableRefsIn = (
 
 const OPAQUE_NODES = ["String", "LineComment", "BlockComment"];
 
-/**
- * Completes bare column names from the statement's source tables, which `schemaCompletionSource` doesn't.
- * Silent after a dot, where the schema source completes, and inside strings or comments.
- */
 export const inScopeColumnSource =
 	(columns: ColumnsBySource, defaultSchema: string): CompletionSource =>
 	(context) => {

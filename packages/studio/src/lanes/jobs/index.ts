@@ -78,11 +78,9 @@ export type JobsLane = {
 };
 
 export const createJobsLane = (input: {
-	/** Resolves to `null` when the instance has no servable queues; the lane then answers `jobs_unavailable`. */
 	queuesPromise: Promise<JobsQueue[] | null>;
 	now?: (() => Date) | undefined;
 }): JobsLane => {
-	// Fold the rejection now, or a context that never boots leaves an unhandled rejection that kills the connector.
 	const settled = input.queuesPromise.then(
 		(queues) => ({ ok: true, queues }) as const,
 		(cause: unknown) =>
@@ -135,10 +133,6 @@ export const createJobsLane = (input: {
 		}
 	};
 
-	/**
-	 * A worker may finish the job and retention remove it before the re-read, so a vanished job
-	 * answers with its pre-write detail plus the change the write made.
-	 */
 	const writeThenRead = async (
 		ref: JobRef,
 		run: (served: JobsQueue[], ref: JobRef) => Promise<void>,
@@ -201,9 +195,7 @@ export const createJobsLane = (input: {
 
 export type JobsRoute = {
 	method: "GET" | "POST" | "DELETE";
-	/** A name for the journal, not a path, so it stays true if the url changes. */
 	op: JobsOp;
-	/** Relative to `JOBS_LANE_BASE`; `:name` segments are captured, URI-decoded. */
 	path: string;
 };
 
@@ -242,7 +234,6 @@ export type JobsMatch =
 	| { ok: false; reason: "unknown_route" }
 	| { ok: false; reason: "method_not_allowed"; allow: string[] };
 
-// Segment by segment, so a captured `:id` can hold encoded slashes and colons.
 const capture = (
 	pattern: string,
 	segments: readonly string[],
@@ -266,7 +257,6 @@ const capture = (
 	return params;
 };
 
-/** The verdict tells the connector whether it owes the caller a 404 or a 405. */
 export const matchJobsRoute = (method: string, pathname: string): JobsMatch => {
 	if (!pathname.startsWith(`${JOBS_LANE_BASE}/`)) {
 		return { ok: false, reason: "unknown_route" };
@@ -291,7 +281,6 @@ export type JobsRouteResult = { status: number; body: unknown };
 export type JobsRouteRequest = {
 	params: JobsRouteParams;
 	url: URL;
-	/** The parsed json body; `undefined` when none was sent. */
 	body: unknown;
 };
 
@@ -319,7 +308,6 @@ const answer = async (
 	}
 };
 
-/** One issue is what a caller can act on; the rest repeat the same mistake. */
 const invalid = (
 	code: "invalid_query" | "invalid_input",
 	error: z.ZodError,
@@ -352,7 +340,6 @@ const refOf = (params: JobsRouteParams): JobRef => ({
 	id: params.id ?? "",
 });
 
-/** Each handler parses its own input and translates its own errors; the connector only matches and serializes. */
 export const jobsRoutes = (lane: JobsLane): JobsRouteHandlers => ({
 	"overview.read": () => answer(() => lane.overview()),
 	"runs.list": ({ url }) => {

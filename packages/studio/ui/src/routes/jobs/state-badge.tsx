@@ -4,7 +4,6 @@ import type { JobState } from "../../../../src/lanes/jobs/contract";
 import { StatusBadge } from "../../components/status-badge";
 import type { StatusTone } from "../../lib/domain-format";
 
-/** Running and scheduled states read blue, a paused job amber; queued states stay neutral so colour keeps meaning. */
 const JOB_STATES: Record<JobState, { label: string; tone: StatusTone }> = {
 	active: { label: "Active", tone: "info" },
 	waiting: { label: "Waiting", tone: "neutral" },

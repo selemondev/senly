@@ -1,12 +1,9 @@
 import { ConnectorError } from "./connector";
 
-// Fetch-based SSE, not `EventSource`, because the pairing token must travel in a header.
-
 export type SseFrame = { id: string | null; event: string; data: unknown };
 
 export type StreamOutcome = "closed" | { error: ConnectorError };
 
-/** Follows the SSE spec: fields accumulate until a blank line, `\r\n` ends a line, and `:` lines are keepalives. */
 export const createSseParser = (): { write(chunk: string): SseFrame[] } => {
 	let buffer = "";
 	let id: string | null = null;
@@ -14,15 +11,12 @@ export const createSseParser = (): { write(chunk: string): SseFrame[] } => {
 	let data: string[] = [];
 
 	const dispatch = (): SseFrame | null => {
-		// Per the SSE spec, a frame with no data lines dispatches nothing.
 		if (data.length === 0) return null;
 		const text = data.join("\n");
 		let parsed: unknown = text;
 		try {
 			parsed = JSON.parse(text);
-		} catch {
-			// A non-JSON payload from a foreign producer stays as text.
-		}
+		} catch {}
 		const frame: SseFrame = { id, event, data: parsed };
 		id = null;
 		event = "message";
@@ -48,7 +42,6 @@ export const createSseParser = (): { write(chunk: string): SseFrame[] } => {
 				const colon = line.indexOf(":");
 				if (colon === -1) continue;
 				const field = line.slice(0, colon);
-				// One optional space after the colon is not part of the value.
 				const value = line.slice(colon + 1).replace(/^ /, "");
 				if (field === "data") data.push(value);
 				else if (field === "event") event = value;
@@ -59,11 +52,9 @@ export const createSseParser = (): { write(chunk: string): SseFrame[] } => {
 	};
 };
 
-/** Fast enough that a blip feels like a stutter, capped at 5s so a restarted connector is picked up quickly. */
 export const nextBackoffMs = (attempt: number): number =>
 	Math.min(250 * 2 ** attempt, 5_000);
 
-/** Returns a new array so a setState updater never mutates the list it read. */
 export const appendCapped = <T>(rows: T[], row: T, cap: number): T[] =>
 	rows.length >= cap
 		? [...rows.slice(rows.length - cap + 1), row]
@@ -79,7 +70,6 @@ export const openSystemStream = (input: {
 	onFrame: (frame: SseFrame) => void;
 	onOpen: () => void;
 }): { close(): void; done: Promise<StreamOutcome> } => {
-	// The caller's signal and `close()` share one controller so both end the stream the same way.
 	const controller = new AbortController();
 	const abort = (): void => controller.abort();
 	input.signal.addEventListener("abort", abort);
@@ -90,7 +80,6 @@ export const openSystemStream = (input: {
 				"x-studio-token": input.token,
 				accept: "text/event-stream",
 			};
-			// Resumption rides a header, not the query string, because URLs get logged.
 			if (input.lastEventId !== undefined) {
 				headers["last-event-id"] = input.lastEventId;
 			}
@@ -99,7 +88,6 @@ export const openSystemStream = (input: {
 				{ headers, signal: controller.signal },
 			);
 
-			// The dev proxy answers 599 when the connector refuses the connection; in production fetch throws instead.
 			if (import.meta.env.DEV && response.status === 599) {
 				return {
 					error: new ConnectorError(
@@ -151,7 +139,6 @@ export const openSystemStream = (input: {
 				}
 			}
 		} catch {
-			// An abort is a deliberate end; anything else is the transport dying.
 			return controller.signal.aborted
 				? "closed"
 				: {

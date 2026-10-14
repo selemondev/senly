@@ -1,5 +1,4 @@
 :where(.senly-button) {
-	/* Each size overrides this; the icon-side padding is computed from it. */
 	--senly-button-padding-inline: 0.75rem;
 	box-sizing: border-box;
 	appearance: none;
@@ -55,7 +54,6 @@
 	border-color: var(--senly-color-destructive, #d02334);
 }
 
-/* Descendant, not child, so an icon wrapped for motion still sizes instead of falling back to the glyph's 24px. */
 :where(.senly-button svg) {
 	flex-shrink: 0;
 	pointer-events: none;
@@ -115,7 +113,6 @@
 	text-underline-offset: 0.25rem;
 }
 
-/* Touch screens keep :hover after a tap, so hover fills only apply where a pointer can hover. */
 @media (hover: hover) {
 	:where(.senly-button--default:hover:not(:disabled, [data-disabled])) {
 		background-color: var(--senly-color-primary-hover, #bc4100);
@@ -177,7 +174,6 @@
 	padding: 0;
 }
 
-/* Matches shadcn's base-nova icon sizes. */
 :where(
 	.senly-button--size-xs svg:not([class*="size-"]),
 	.senly-button--size-icon-xs svg:not([class*="size-"])
@@ -203,7 +199,6 @@
 	padding: 0;
 }
 
-/* The icon side is 2px tighter or the icon looks pushed from the edge; mark it with data-icon="inline-start" or "inline-end". */
 :where(
 	.senly-button:not([class*="--size-icon"]):has([data-icon="inline-start"])
 ) {
@@ -216,19 +211,16 @@
 	padding-inline-end: calc(var(--senly-button-padding-inline) - 2px);
 }
 
-/* A box-centred icon sits low against text, so lift it 0.75px; icon-only buttons stay centred. */
 :where(.senly-button:not([class*="--size-icon"]) [data-icon]) {
 	translate: 0 -0.75px;
 }
 
-/* [data-disabled] covers focusableWhenDisabled buttons, which carry aria-disabled instead of disabled. */
 :where(.senly-button:disabled, .senly-button[data-disabled]) {
 	opacity: 0.5;
 	cursor: default;
 	pointer-events: none;
 }
 
-/* Dimming a focused disabled button would halve its ring (2.45:1 on dark), so dim its contents instead. */
 :where(.senly-button[data-disabled]:focus-visible) {
 	opacity: 1;
 }

@@ -2,12 +2,10 @@
 	flex: none;
 }
 
-/* Capped so the INSERT row's sentence doesn't stretch the menu. */
 .db-export__menu {
 	max-width: 18rem;
 }
 
-/* Disabled items drop pointer events, which would hide the `title` explaining why INSERT is missing. */
 .db-export__reason {
 	pointer-events: auto;
 }

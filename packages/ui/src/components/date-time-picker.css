@@ -9,7 +9,6 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/* Room for the clear button, which sits over the trigger's end because a button cannot nest in a button. */
 :where(
 	.senly-date-time-picker[data-clearable] .senly-date-time-picker__trigger
 ) {

@@ -48,12 +48,10 @@ const ICONS = {
 	frameworks: Layers,
 } satisfies Record<NavLinkId, LucideIcon>;
 
-/* Long enough to cross the gap between the trigger and the panel without it closing. */
 const CLOSE_DELAY_MS = 120;
 
 type MenuId = NavMenuData["id"];
 
-/* One header menu is open at a time; moving between triggers swaps panels without a crossfade. */
 let openMenu: MenuId | null = null;
 let swapped = false;
 const listeners = new Set<() => void>();
@@ -102,8 +100,6 @@ export function NavMenu({ id }: { id: MenuId }) {
 		return () => document.removeEventListener("pointerdown", onPointerDown);
 	}, [open, id]);
 
-	// Native listeners: hover only matters for a mouse, and React's synthetic enter event can miss
-	// the first entry from a neighbouring element.
 	useEffect(() => {
 		const root = rootRef.current;
 		if (!root) return;
@@ -127,7 +123,6 @@ export function NavMenu({ id }: { id: MenuId }) {
 
 	if (!menu) return null;
 
-	// A mouse has already opened the menu by hovering, so its click must not close it again.
 	function onClick(event: MouseEvent) {
 		const fromMouse =
 			event.nativeEvent instanceof PointerEvent &&
@@ -171,7 +166,6 @@ export function NavMenu({ id }: { id: MenuId }) {
 				inert={!open}
 				data-open={open ? "" : undefined}
 				data-instant={instant ? "" : undefined}
-				// pt-2 keeps the hover area continuous between the trigger and the panel.
 				className="invisible absolute top-full left-0 z-50 pt-2 opacity-0 transition-[opacity,translate,visibility] duration-150 ease-out motion-reduce:transition-none data-instant:transition-none data-open:visible data-open:opacity-100 [&:not([data-open])]:-translate-y-1"
 			>
 				<div className="w-[23rem] rounded-xl border border-fd-border bg-fd-popover p-1.5 text-fd-popover-foreground shadow-[0_1px_2px_rgb(0_0_0/0.04),0_12px_32px_-12px_rgb(0_0_0/0.18)]">

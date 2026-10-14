@@ -73,7 +73,6 @@
 	font-family: var(--senly-font-sans);
 }
 
-/* Below 64rem the ID, Status, Schedule and Next run columns share the row with the name, so long keys and names truncate. */
 @container (width < 64rem) {
 	.domain-rows__table:has(.schedulers__run) .domain-cell--id {
 		max-width: 9rem;
@@ -84,14 +83,12 @@
 	}
 }
 
-/* The Schedule column hides below 40rem, so the schedule shows under the name instead. */
 @container (width < 40rem) {
 	.schedulers__name-schedule {
 		display: block;
 	}
 }
 
-/* Below 30rem every row keeps its ID, name, status, time and Run now in a phone's width: ids and names truncate sooner, Run now and Overdue show their icons only. */
 @container (width < 30rem) {
 	.domain-rows__table:has(.schedulers__run) .domain-cell--id {
 		max-width: 6rem;
@@ -125,7 +122,6 @@
 		white-space: nowrap;
 	}
 
-	/* Run now stays pinned to the row's end, so a table wider than the phone still shows each row's action. */
 	.domain-rows__table:has(.schedulers__run)
 		:is(.senly-table__head, .senly-table__cell):last-child:not([colspan]) {
 		position: sticky;
@@ -152,7 +148,6 @@
 	}
 }
 
-/* At 320–360px the run time takes its narrow form (`in 34m`) and ids and names truncate sooner. */
 @container (width < 22rem) {
 	.schedulers__time-full {
 		display: none;

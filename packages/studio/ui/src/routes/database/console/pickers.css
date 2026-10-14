@@ -1,11 +1,9 @@
-/* The pickers reuse the command palette's shell (`.studio-palette*`) so the two surfaces behave the same. */
 .studio-picker__row {
 	flex-direction: column;
 	align-items: flex-start;
 	gap: 2px;
 }
 
-/* `flex-start` sizes lines to their content, so `max-width` is what lets the ellipsis land. */
 .studio-picker__label {
 	max-width: 100%;
 	overflow: hidden;
@@ -15,7 +13,6 @@
 	text-overflow: ellipsis;
 }
 
-/* Muted ink still clears 5.5:1 on both resting and active rows in both themes. */
 .studio-picker__meta {
 	max-width: 100%;
 	overflow: hidden;
@@ -26,7 +23,6 @@
 	text-overflow: ellipsis;
 }
 
-/* 10px matches the palette row's inset, so the hint lines up with the row labels. */
 .studio-picker__hint {
 	margin: 0;
 	padding: 8px 10px 0;
@@ -35,13 +31,11 @@
 	font-size: var(--senly-text-sm);
 }
 
-/* Under the name field the hint describes the input, so it shares the input's edge, not the list's inset. */
 .studio-picker__hint--field {
 	padding: 0;
 	border-top: 0;
 }
 
-/* The palette's 8px gap is the field's own spacing; the title sits a group apart. */
 .studio-picker__title {
 	margin-bottom: 8px;
 }

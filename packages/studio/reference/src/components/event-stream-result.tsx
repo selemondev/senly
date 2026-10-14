@@ -23,7 +23,6 @@ const isJsonMediaType = (headers: Headers): boolean => {
 	return mediaType === "application/json" || mediaType.endsWith("+json");
 };
 
-/** Fumadocs' result panel, except event-stream responses, which render live instead of after the body ends. */
 export const PlaygroundResult = (props: ResultDisplayProps) => {
 	if (props.data.type !== "response") {
 		return <DefaultResultDisplay {...props} />;
@@ -90,7 +89,6 @@ const EventStreamResult = (props: {
 	return (
 		<div className="mt-2 flex flex-col gap-3 border-y bg-fd-secondary px-3 py-2 text-fd-secondary-foreground">
 			<div className="flex flex-wrap items-center gap-1.5">
-				{/* The same status icon Fumadocs' own result panel leads with. */}
 				{snapshot.status === "failed" ? (
 					<CircleX
 						aria-hidden="true"

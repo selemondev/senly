@@ -25,7 +25,6 @@ import type {
 } from "../src/lanes/jobs/queue-like";
 
 const HOUR = 3_600_000;
-// 2026-10-13T10:30:00Z: the hourly window starts at 2026-10-12T11:00:00Z.
 const NOW = new Date("2026-10-13T10:30:00.000Z");
 const HOURLY_FROM = Date.parse("2026-10-12T11:00:00.000Z");
 
@@ -72,7 +71,6 @@ interface FakePipeline {
 	exec(): Promise<[Error | null, unknown][]>;
 }
 
-/** A queue whose sorted sets answer `ZREVRANGEBYSCORE` and pipelined `ZCOUNT`s like Redis, scored by `finishedOn`. */
 const fakeQueue = (
 	name: string,
 	seeds: readonly Seed[],
@@ -653,7 +651,6 @@ describe("readMetrics", () => {
 		expect(
 			metrics.buckets.reduce((sum, bucket) => sum + bucket.completed, 0),
 		).toBe(JOBS_SAMPLE_CAP + extra);
-		// The name compares failures and runs over the span the completed sample covers.
 		expect(metrics.failingNames[0]).toMatchObject({
 			name: "deliver",
 			failed: 5,
@@ -681,7 +678,6 @@ describe("readMetrics", () => {
 			const metrics = jobsMetricsSchema.parse(
 				await readMetrics(asQueues(queue), NOW),
 			);
-			// Counting and sampling each read both states through `getJobs`.
 			expect(queue.getJobsCalls).toBe(4);
 			expect(metrics.summary).toMatchObject({ completed: 1, failed: 1 });
 			const hourly = await readHourly(asQueues(queue), NOW);

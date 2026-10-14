@@ -116,7 +116,6 @@
 	text-transform: uppercase;
 }
 
-/* The value carries the active-field underline so it hugs the text. */
 :where(.senly-date-range-picker__field-value) {
 	position: relative;
 	width: max-content;

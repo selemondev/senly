@@ -171,13 +171,11 @@ export const InvoicesListPage = (): ReactElement => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
 
-	// Untrimmed, so typing a space survives; a new number resets the cursor to page one.
 	const box = useSearchTerm(search.number, (term) =>
 		setSearch({ number: term, ...firstPage }),
 	);
 	const searchInput = useRef<HTMLInputElement>(null);
 
-	// The box runs ahead of the fetch, so the empty state names the number the lane answered.
 	const committed = search.number.trim();
 	const customerLabel = useCustomerLabel(search.customer);
 
@@ -225,7 +223,6 @@ export const InvoicesListPage = (): ReactElement => {
 						className="domain-list__new"
 						disabled={handshake.readOnly}
 						focusableWhenDisabled
-						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
 						aria-label={
 							handshake.readOnly
 								? disabledActionLabel("Create invoice", READ_ONLY_REASON)
@@ -264,7 +261,6 @@ export const InvoicesListPage = (): ReactElement => {
 									aria-label="Clear search"
 									onClick={() => {
 										box.clear();
-										// The button leaves with the term, so focus returns to the box.
 										searchInput.current?.focus();
 									}}
 								>

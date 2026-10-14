@@ -62,7 +62,6 @@ export function Ecosystem() {
 			aria-labelledby="ecosystem-plugins-title ecosystem-email-title"
 			className="py-12 md:py-24"
 		>
-			{/* Subgrid rows keep both tile grids on one baseline when the titles wrap to different heights. */}
 			<div className="mx-auto grid max-w-7xl gap-16 lg:grid-cols-2 lg:grid-rows-[auto_auto] lg:gap-x-16 lg:gap-y-12">
 				<div className="flex min-w-0 flex-col gap-10 md:gap-12 lg:row-span-2 lg:grid lg:grid-rows-subgrid">
 					<ChapterHeader

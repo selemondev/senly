@@ -1,6 +1,5 @@
 import type { StudioRequest, StudioResponse } from "@senly/studio/runtime";
 
-// `never[]` accepts every listener shape the router registers; `emit` supplies the matching arguments.
 type Listener = (...args: never[]) => void;
 
 const createEmitter = () => {
@@ -24,10 +23,6 @@ const createEmitter = () => {
 
 type WorkerRequest = StudioRequest & { close(): void };
 
-/**
- * An IncomingMessage stand-in. The body is already whole, so it is delivered once a reader subscribes to
- * `end`, which keeps it from being lost when the router awaits something before reading.
- */
 export const createWorkerRequest = (input: {
 	method: string;
 	url: string;

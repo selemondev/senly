@@ -123,7 +123,6 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "No such test clock",
 		body: "This instance has no test clock with that id; it may have been deleted. Find the clock in the list.",
 	},
-	// The two below show the API's own sentence, which says what to do next.
 	test_clock_advancing: {
 		title: "This test clock is already advancing",
 		body: "Wait for the advance to finish, then advance again.",
@@ -144,12 +143,10 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "Studio is read-only",
 		body: "Studio runs read-only outside development or when started with --read-only, so it reads data and refuses every change. Run it in development without the flag to make changes.",
 	},
-	// `invalid_input` always carries the server's own field sentence, so this body is only a fallback.
 	invalid_input: {
 		title: "The change was not saved",
 		body: "One of the fields has a value the instance does not accept.",
 	},
-	// `write_failed` has a fixed server-side message, so this copy is all there is to show.
 	write_failed: {
 		title: "The write did not go through",
 		body: "The instance refused this change and nothing was saved. The connector's own output carries the reason.",
@@ -184,7 +181,6 @@ const API_MESSAGE_CODES: Partial<Record<DomainErrorCode, true>> = {
 export const explainDomainError = (error: Error): LaneCopy => {
 	if (error instanceof DomainLaneError) {
 		const copy = LANE_COPY[error.code];
-		// These codes show the server's message, because it is the API's instruction for this case.
 		return API_MESSAGE_CODES[error.code] === true
 			? { title: copy.title, body: error.message }
 			: copy;
@@ -201,7 +197,6 @@ export const explainDomainError = (error: Error): LaneCopy => {
 	return { title: "Something went wrong", body: error.message };
 };
 
-/** The invoice changed under the page, or a pending payment may mark it paid, so the page reloads it instead of keeping a doomed form. */
 const STALE_INVOICE_CODES: Partial<Record<DomainErrorCode, true>> = {
 	invoice_has_no_lines: true,
 	invoice_not_draft: true,
@@ -213,7 +208,6 @@ const STALE_INVOICE_CODES: Partial<Record<DomainErrorCode, true>> = {
 export const isStaleInvoiceWrite = (error: Error): boolean =>
 	error instanceof DomainLaneError && STALE_INVOICE_CODES[error.code] === true;
 
-/** The status changed under the page, or a pending payment may change it, so the page reloads it. */
 const STALE_SUBSCRIPTION_CODES: Partial<Record<DomainErrorCode, true>> = {
 	payment_in_progress: true,
 	subscription_already_canceled: true,
@@ -224,7 +218,6 @@ export const isStaleSubscriptionWrite = (error: Error): boolean =>
 	error instanceof DomainLaneError &&
 	STALE_SUBSCRIPTION_CODES[error.code] === true;
 
-/** The buyer paid or the session expired first, so the page reloads it. */
 const STALE_CHECKOUT_SESSION_CODES: Partial<Record<DomainErrorCode, true>> = {
 	checkout_session_not_open: true,
 };
@@ -233,7 +226,6 @@ export const isStaleCheckoutSessionWrite = (error: Error): boolean =>
 	error instanceof DomainLaneError &&
 	STALE_CHECKOUT_SESSION_CODES[error.code] === true;
 
-/** Already attached, already detached and in-use refusals arrive as `invalid_input`, so any refusal reloads the method. */
 const STALE_PAYMENT_METHOD_CODES: Partial<Record<DomainErrorCode, true>> = {
 	unknown_payment_method: true,
 	invalid_input: true,
@@ -243,7 +235,6 @@ export const isStalePaymentMethodWrite = (error: Error): boolean =>
 	error instanceof DomainLaneError &&
 	STALE_PAYMENT_METHOD_CODES[error.code] === true;
 
-/** Slug, grant and attach refusals arrive as `invalid_input`, so any refusal reloads the benefit. */
 const STALE_BENEFIT_CODES: Partial<Record<DomainErrorCode, true>> = {
 	unknown_benefit: true,
 	unknown_product: true,

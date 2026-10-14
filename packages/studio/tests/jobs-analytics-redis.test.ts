@@ -26,11 +26,9 @@ const skip = redisUnavailableReason();
 
 const NOW = Date.parse("2026-10-13T10:30:00.000Z");
 const IN_WINDOW = JOBS_SAMPLE_CAP + 100;
-// One second apart, ending a minute before NOW, so every job sits inside the last hour.
 const finishedAt = (index: number) =>
 	NOW - 60_000 - (IN_WINDOW - 1 - index) * 1000;
 
-// Jobs are written straight into BullMQ's keys so finish times are exact; reads still go through BullMQ's `getJob`.
 describe.skipIf(skip !== null)("jobs analytics sampling (real Redis)", () => {
 	let redis: TestRedis;
 	let raw: Redis;

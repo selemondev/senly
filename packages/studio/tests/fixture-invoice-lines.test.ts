@@ -1,5 +1,3 @@
-// Invoice totals must match their lines as the SDK computes them, or the detail page contradicts itself.
-
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -131,7 +129,6 @@ describe.skipIf(skip !== null)("studio fixture invoice lines", () => {
 				tax,
 			});
 		}
-		// With no taxed line the VAT rule above would pass on nothing.
 		expect(rows.some((line) => line.tax_amount > 0)).toBe(true);
 	});
 

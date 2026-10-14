@@ -47,7 +47,6 @@ const FAILURE: TestClockFailure = {
 	},
 };
 
-/** React escapes apostrophes, so the markup is read back unescaped and the copy can be quoted as written. */
 const render = (element: ReactElement): string => {
 	const router = createRouter({
 		routeTree: createRootRoute(),
@@ -65,7 +64,6 @@ const render = (element: ReactElement): string => {
 describe("advance card", () => {
 	it("keeps the status region outside the busy controls, so the change is announced", () => {
 		const markup = render(
-			// SAFETY: rendering never calls the client; the mutation only runs on a click.
 			<AdvanceCard
 				client={{ id: "test" } as never}
 				clock={ADVANCING}
