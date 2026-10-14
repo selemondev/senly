@@ -1342,9 +1342,10 @@
 	gap: 4px;
 }
 
+/* Fixed, so picking a longer date never shifts the toolbar. */
 .usage-date-filter {
 	flex: 0 0 auto;
-	width: auto;
+	width: 10rem;
 }
 
 /* Under the toolbar, so a message never moves the controls in it. */
@@ -1526,9 +1527,15 @@
 }
 
 @media (max-width: 40rem) {
-	/* Dates grow to fill a phone row but never shrink below the native control, which would clip its calendar button. */
-	.usage-date-filter {
-		flex: 1 1 auto;
+	/* From and To share the row equally; the To group's basis is the refresh button and its gap. */
+	.senly-date-time-picker.usage-date-filter {
+		flex: 1 1 0;
+		min-width: 9.5rem;
+	}
+
+	.domain-list__group.usage-date-to {
+		flex: 1 1 38px;
+		min-width: min-content;
 	}
 
 	.meter-usage__filters,
