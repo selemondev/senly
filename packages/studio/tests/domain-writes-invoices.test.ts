@@ -1,4 +1,3 @@
-// The Docker half runs the real `$api` because it checks SDK behaviour the pages rely on: totals, draft-only guards and state-machine refusals.
 import { createSenly } from "@senly/core";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
@@ -41,7 +40,6 @@ const CUSTOMER_ID = "cus_0199a0a0-0000-7000-8000-000000000012";
 const LINE_ID = "il_42";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** An invoice as the callable answers it. The snapshot name is stale on purpose. */
 const sdkInvoice = {
 	id: INVOICE_ID,
 	object: "invoice",
@@ -87,7 +85,6 @@ const sdkLine = {
 	created_at: 1_700_000_000,
 };
 
-/** An `ApiError` as the SDK throws it, wrapped one link deep. */
 const apiError = (
 	statusCode: number,
 	errorCode: string,
@@ -455,7 +452,6 @@ describe.skipIf(writeSkip !== null)(
 		let kit: TestDatabase;
 		let cache: TestRedis;
 		let client: Redis;
-		/** Booted like a user's app, since the totals, guards and refusals under test are the SDK's. */
 		let senly: {
 			$context: Promise<DomainContext>;
 			$api: DomainWriteCallables;
@@ -465,7 +461,6 @@ describe.skipIf(writeSkip !== null)(
 		let ada = "";
 		let priceId = "";
 
-		/** The columns hold the bare uuid, not the prefixed public id. */
 		const rowId = (publicId: string) => publicId.replace(/^[a-z]+_/, "");
 
 		const totals = async (invoiceId: string) =>
@@ -488,18 +483,15 @@ describe.skipIf(writeSkip !== null)(
 			kit = await createTestDatabase();
 			cache = await createTestRedis();
 
-			// Same switches launchStudio sets: studio mode skips schedulers and env validation.
 			process.env.SENLY_STUDIO = "1";
 			process.env.NODE_ENV = "development";
 			client = new Redis({ host: cache.host, port: cache.port });
 
-			// SAFETY: the instance's public type is `Payment`, which studio never imports, so the suite reads it structurally.
 			senly = createSenly({
 				appName: "studio-invoice-writes-test",
 				baseURL: "http://127.0.0.1:4983",
 				secret: "studio-invoice-writes-test-secret",
 				database: kit.pool,
-				// SAFETY: bridges ioredis' overloaded signatures onto the adapter's structural client, as the core suites do.
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
 
@@ -522,7 +514,6 @@ describe.skipIf(writeSkip !== null)(
 		}, 240_000);
 
 		afterAll(async () => {
-			// BullMQ queues hold ioredis connections; close them or the suite hangs.
 			const queues = await senly?.$queues;
 			await Promise.allSettled(
 				Object.values(queues ?? {}).map((queue) => queue.close()),
@@ -639,7 +630,6 @@ describe.skipIf(writeSkip !== null)(
 				await finalizeInvoice(senly.$api, created.id, nameOf),
 			).toMatchObject({ status: "OPEN", amountDue: 7_500 });
 
-			// One write at a time: a later refusal started early would land before its handler and fail as unhandled.
 			for (const write of [
 				() =>
 					updateInvoice(

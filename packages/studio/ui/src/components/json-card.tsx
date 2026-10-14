@@ -9,7 +9,6 @@ import { JsonCode } from "./json-code";
 
 export type JsonSection = { label: string; value: unknown };
 
-/** A lone block's label is the card title, so its actions share the title row. */
 const JsonBlock = ({
 	label,
 	text,
@@ -50,7 +49,6 @@ const JsonBlock = ({
 							{expanded ? "Show fewer lines" : `Show all ${lines} lines`}
 						</Button>
 					) : null}
-					{/* As IdChip: a stable name, the icon swap as the visible cue, an always-mounted status. */}
 					<Button
 						variant="ghost"
 						size="xs"

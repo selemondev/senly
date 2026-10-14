@@ -38,7 +38,6 @@ import { createJobsClient, JobsLaneError } from "./jobs-client";
 import { isStaleJobWrite } from "./jobs-errors";
 import { retryTransportOnly } from "./queries";
 
-/** Rooted at `["jobs", clientId]` so a write drops every jobs read at once, and a new pairing never reads the last run's cache. */
 export const jobsKeys = {
 	all: (clientId: string): unknown[] => ["jobs", clientId],
 	overview: (clientId: string): unknown[] => ["jobs", clientId, "overview"],
@@ -76,7 +75,6 @@ const LIVE_POLL_MS = 1_000;
 const QUEUE_POLL_MS = 5_000;
 const INSIGHT_POLL_MS = 30_000;
 
-/** Built per render, not memoised: cache keys come from `client.id`, so its identity never matters. */
 export const useJobsClient = (): JobsClient => {
 	const { session } = useSession();
 	if (session === null) {
@@ -85,13 +83,11 @@ export const useJobsClient = (): JobsClient => {
 	return createJobsClient(session.client, session.pairing);
 };
 
-/** `undefined` until the lane answers; `false` only when the app runs without queues, so a dead connector never hides the page. */
 export const useJobsAvailable = (): boolean | undefined => {
 	const client = useJobsClient();
 	const probe = useQuery({
 		queryKey: jobsKeys.overview(client.id),
 		queryFn: ({ signal }) => client.fetchOverview(signal),
-		// Shares the overview's 5s poll; a constant result keeps the shell from re-rendering on every poll.
 		select: () => true,
 		staleTime: 60_000,
 		retry: retryTransportOnly,
@@ -117,7 +113,6 @@ export const useJobsOverview = (): UseQueryResult<JobsOverview, Error> => {
 	});
 };
 
-/** Pages chain on `nextCursor`; `keepPreviousData` holds the old feed on screen while a filter change loads. */
 export const useJobRuns = (
 	query: Omit<RunListQueryInput, "cursor">,
 ): UseInfiniteQueryResult<InfiniteData<RunList, string | null>, Error> => {
@@ -140,14 +135,12 @@ export const useJobRuns = (
 			last.hasMore && last.nextCursor !== null ? last.nextCursor : undefined,
 		placeholderData: keepPreviousData,
 		staleTime: QUEUE_POLL_MS,
-		// A poll refetches every loaded page in turn, so it stops once older pages are loaded.
 		refetchInterval: (current) =>
 			(current.state.data?.pages.length ?? 0) > 1 ? false : QUEUE_POLL_MS,
 		retry: retryTransportOnly,
 	});
 };
 
-/** `keepPreviousData` holds the old chart on screen while a filter change loads. */
 export const useJobsActivity = (
 	query: ActivityQuery = {},
 ): UseQueryResult<JobsActivity, Error> => {
@@ -198,7 +191,6 @@ export const useJobSchedulers = (): UseQueryResult<JobSchedulers, Error> => {
 export const useJob = (
 	queue: string,
 	id: string,
-	/** Off while and after the page removes this job, so the detail never refetches into a 404. */
 	enabled = true,
 ): UseQueryResult<JobDetail, Error> => {
 	const client = useJobsClient();
@@ -207,7 +199,6 @@ export const useJob = (
 		queryFn: ({ signal }) => client.getJob(queue, id, signal),
 		enabled,
 		staleTime: LIVE_POLL_MS,
-		// Only a running job changes by the second; waiting ones may sit in a queue with no worker.
 		refetchInterval: (current) =>
 			current.state.data?.state === "active" ? LIVE_POLL_MS : QUEUE_POLL_MS,
 		retry: retryTransportOnly,
@@ -230,7 +221,6 @@ export const useJobLogs = (
 	});
 };
 
-/** Writes drop the jobs root, and so does a stale refusal, so every page reloads into the job's real state. */
 const useJobsWrite = <TData, TVariables>(
 	write: (client: JobsClient, variables: TVariables) => Promise<TData>,
 ): UseMutationResult<TData, Error, TVariables> => {

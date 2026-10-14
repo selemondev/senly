@@ -65,7 +65,6 @@ const STATUS_ITEMS: Record<"all" | CheckoutSessionStatus, string> = {
 	...CHECKOUT_SESSION_STATUS_LABELS,
 };
 
-/** Studio's Expire action leaves `expiresAt` in the future, so such a session reads "Expired" alone. */
 export const expiresText = (
 	session: Pick<CheckoutSessionSummary, "status" | "pastExpiry" | "expiresAt">,
 	now: Date,
@@ -194,7 +193,6 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 
 	const rows = list.data?.data ?? [];
 	const pager = cursorPager(search, search.limit, list.data);
-	// No search box, so no `/` key.
 	const rowsRef = useListHotkeys({
 		resource: "checkout_sessions",
 		hasRows: list.error === null && rows.length > 0,
@@ -231,7 +229,6 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 						className="domain-list__new"
 						disabled={handshake.readOnly}
 						focusableWhenDisabled
-						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
 						aria-label={
 							handshake.readOnly
 								? disabledActionLabel("Create session", READ_ONLY_REASON)

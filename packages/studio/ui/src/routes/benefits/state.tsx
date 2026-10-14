@@ -21,7 +21,6 @@ export const BENEFIT_STATE_TONES: Record<BenefitState, StatusTone> = {
 	deleted: "neutral",
 };
 
-/** The benefit list's unfiltered view: every benefit that is not deleted. */
 export const ALL_LIVE_LABEL = "All live";
 
 export const BENEFIT_GRANT_STATUS_LABELS: Record<BenefitGrantStatus, string> = {

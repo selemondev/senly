@@ -19,12 +19,10 @@ const daySearch = z.string().refine(isCalendarDay).optional().catch(undefined);
 
 export type DateBounds = { from?: string; to?: string };
 
-/** `""` is an empty picker. */
 export type DateDraft = { from: string; to: string };
 
 export type DateDraftVerdict = { send: DateBounds | null; toError?: string };
 
-/** A To before From is held, not sent, since the URL would drop it. */
 export const dateDraftVerdict = (
 	draft: DateDraft,
 	url: DateBounds,
@@ -39,12 +37,10 @@ export const dateDraftVerdict = (
 		: { send: { from, to } };
 };
 
-/** Every field heals with `.catch`; `from` and `to` are whole UTC days, both included. */
 export const usageEventsSearchSchema = z
 	.object({
 		limit: pageSizeField,
 		...cursorSearchFields,
-		// The lane rejects a cursor that is not a usage event id, so a bad one falls back to the first page.
 		starting_after: usageEventIdSchema.optional().catch(undefined),
 		ending_before: usageEventIdSchema.optional().catch(undefined),
 		customer: customerIdSchema.optional().catch(undefined),
@@ -57,7 +53,6 @@ export const usageEventsSearchSchema = z
 			search.starting_after === undefined
 				? search
 				: { ...search, ending_before: undefined };
-		// The lane rejects `to` before `from`, so `to` is dropped and the list still loads.
 		return paged.from !== undefined &&
 			paged.to !== undefined &&
 			paged.to < paged.from
@@ -71,7 +66,6 @@ export const initialUsageEventsSearch: UsageEventsSearch = {
 	limit: DOMAIN_LIST_LIMIT_DEFAULT,
 };
 
-/** The lane's `to` is inclusive, so the To day ends at its last millisecond. */
 export const usageEventQueryFromSearch = (
 	search: UsageEventsSearch,
 ): UsageEventListQueryInput => {

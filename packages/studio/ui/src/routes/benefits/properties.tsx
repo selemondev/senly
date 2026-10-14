@@ -12,7 +12,6 @@ import type { BenefitField } from "./benefit-form";
 
 const COUNT = new Intl.NumberFormat("en-US");
 
-/** Identifiers the reader copies into Discord, GitHub, Slack or the app's code. */
 const MONO: Partial<Record<BenefitField, true>> = {
 	meterSlug: true,
 	prefix: true,
@@ -24,7 +23,6 @@ const MONO: Partial<Record<BenefitField, true>> = {
 	channelId: true,
 };
 
-/** What an unset optional property means for the customer, where that differs from "not set". */
 const valueOf = (field: BenefitField, value: unknown): ReactNode => {
 	if (field === "limitActivations" && value === undefined) return "Unlimited";
 	if (field === "expiresDays" && value === undefined) return "Never";
@@ -39,7 +37,6 @@ const valueOf = (field: BenefitField, value: unknown): ReactNode => {
 	return typeof value === "string" ? value : jsonText(value);
 };
 
-/** The type's settings as labelled fields; a key this build does not know shows under its own name. */
 export const BenefitPropertiesList = ({
 	type,
 	properties,
@@ -47,7 +44,6 @@ export const BenefitPropertiesList = ({
 	type: BenefitType;
 	properties: unknown;
 }): ReactElement => {
-	// SAFETY: properties is a JSON object or nothing; a missing key reads as undefined, an unset field.
 	const bag = (
 		typeof properties === "object" && properties !== null ? properties : {}
 	) as Record<string, unknown>;

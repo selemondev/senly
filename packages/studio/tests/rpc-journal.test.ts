@@ -35,7 +35,6 @@ afterEach(async () => {
 	);
 });
 
-/** The entry lands after `fetch` resolves, through real http and fs work fake timers can't drive, so poll the condition. */
 const until = async (
 	what: string,
 	reached: () => Promise<boolean> | boolean,
@@ -49,7 +48,6 @@ const until = async (
 	throw new Error(`${what} never happened`);
 };
 
-// Two routes on one path, so the journal must pick the op by method, not just pathname.
 const ROUTES: DomainRoute[] = [
 	{
 		method: "GET",
@@ -72,7 +70,6 @@ const readEntries = async (root: string): Promise<RpcJournalEntry[]> =>
 	(await readFile(journalPath(root), "utf8").catch(() => ""))
 		.split("\n")
 		.filter((line) => line !== "")
-		// SAFETY: the journal writes one entry per line.
 		.map((line) => JSON.parse(line) as RpcJournalEntry);
 
 const entries = async (
@@ -140,7 +137,6 @@ describe("studio rpc journal", () => {
 				outcome: "ok",
 				status: 200,
 				method: "GET",
-				// The query string never lands in the journal because a token can appear there.
 				path: `${DOMAIN_LANE_BASE}/customers`,
 			});
 			expect(journaled[0]?.at).toMatch(
@@ -203,7 +199,6 @@ describe("studio rpc journal", () => {
 				(await readFile(journalPath(root), "utf8")).startsWith(afterFirst),
 			).toBe(true);
 			expect(journaled[0]?.op).toBe("customers.list");
-			// A path inside the lane that matches no route is still evidence.
 			expect(journaled[1]).toMatchObject({
 				lane: "domain",
 				op: "unknown",
@@ -222,7 +217,6 @@ describe("studio rpc journal", () => {
 			const page = await fetch(connector.url);
 			expect(page.status).toBe(200);
 
-			// Requests are answered in order, so once this later entry is on disk the shell's response has finished.
 			const answered = await fetch(
 				`${connector.url}${DOMAIN_LANE_BASE}/customers`,
 				{ headers: { "x-studio-token": connector.token } },
@@ -239,7 +233,6 @@ describe("studio rpc journal", () => {
 
 	it("keeps serving when the journal cannot be written", async () => {
 		const root = await makeRoot();
-		// `.senly` is a file, so creating `.senly/studio` fails with ENOTDIR.
 		await writeFile(join(root, ".senly"), "not a directory\n");
 		const connector = await bootJournalled(root);
 		try {
@@ -271,7 +264,6 @@ describe("studio rpc journal", () => {
 			method: "GET",
 			path: `${DOMAIN_LANE_BASE}/customers`,
 		};
-		// Sized so one entry fits and two don't.
 		const width = Buffer.byteLength(`${JSON.stringify(first)}\n`);
 		const journal = createRpcJournal({ root, maxBytes: width + 1 });
 		journal.record(first);
@@ -281,7 +273,6 @@ describe("studio rpc journal", () => {
 		const live = await readFile(journalPath(root), "utf8");
 		const rotated = await readFile(`${journalPath(root)}.1`, "utf8");
 		expect(live.trim().split("\n")).toHaveLength(1);
-		// SAFETY: both generations hold one journal entry per line.
 		expect((JSON.parse(live.trim()) as RpcJournalEntry).op).toBe(
 			"customers.get",
 		);

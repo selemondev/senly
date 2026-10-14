@@ -30,7 +30,6 @@ const scrollParent = (element: HTMLElement): HTMLElement | null => {
 
 const revealRow = (row: HTMLElement): void => {
 	row.scrollIntoView({ block: "nearest" });
-	// Header cells stick to the scroller's top, so a row scrolled there would sit under them.
 	const head = row.closest("table")?.querySelector("thead th");
 	if (head === null || head === undefined) return;
 	const covered =
@@ -38,7 +37,6 @@ const revealRow = (row: HTMLElement): void => {
 	if (covered > 0) scrollParent(row)?.scrollBy({ top: -covered });
 };
 
-/** `lastRow` stands in for the active element because a palette action runs with focus in the palette. */
 const focusRow = (
 	container: HTMLElement | null,
 	lastRow: Element | null,
@@ -46,8 +44,6 @@ const focusRow = (
 ): void => {
 	if (container === null) return;
 	const links = Array.from(container.querySelectorAll<HTMLElement>(ROW_LINK));
-	// A row replaced by a new page or filter is no longer in `links`, so the
-	// list is entered afresh.
 	const current = links.findIndex((link) => link.closest("tr") === lastRow);
 	const next = stepRow(current, links.length, step);
 	if (next === null) return;
@@ -60,9 +56,7 @@ const focusRow = (
 type ListHotkeys = {
 	resource: string;
 	search?: { ref: RefObject<HTMLInputElement | null>; label: string };
-	/** Whether rows are on screen, so row stepping is only offered when it can move. */
 	hasRows: boolean;
-	/** The Create button's action; omit it whenever that button is disabled. */
 	create?: { label: string; run: () => void };
 };
 
@@ -75,7 +69,6 @@ export const useListHotkeys = ({
 	const rows = useRef<HTMLDivElement>(null);
 	const lastRow = useRef<Element | null>(null);
 	useEffect(() => {
-		// On the document, since the rows element is replaced when the page swaps to the error panel and back.
 		const remember = (event: FocusEvent): void => {
 			const target = event.target;
 			if (!(target instanceof Element)) return;
@@ -89,7 +82,6 @@ export const useListHotkeys = ({
 		return () => document.removeEventListener("focusin", remember);
 	}, []);
 
-	// Pages pass a fresh closure each render; reading it through a ref keeps the actions and key bindings stable.
 	const runCreate = useRef(create?.run);
 	useLayoutEffect(() => {
 		runCreate.current = create?.run;

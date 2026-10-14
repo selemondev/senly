@@ -40,7 +40,6 @@ export function Switcher({
 	const thumbRef = useRef<HTMLSpanElement>(null);
 	const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
-	// Labels differ in width, so the thumb takes the selected tab's measured box.
 	useLayoutEffect(() => {
 		const list = listRef.current;
 		const thumb = thumbRef.current;
@@ -53,7 +52,6 @@ export function Switcher({
 			const left = tab.offsetLeft - (list.clientWidth - tab.offsetWidth) / 2;
 			list.scrollTo({ left, behavior: "smooth" });
 		};
-		// The strip scrolls without a bar, so an edge fades only on a side with more tabs to reach.
 		const fade = () => {
 			const before = list.scrollLeft > 1;
 			const after = list.scrollLeft + list.clientWidth < list.scrollWidth - 1;

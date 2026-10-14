@@ -15,8 +15,6 @@ import { ActionRegistryProvider } from "./shell/action-registry";
 import { SessionProvider } from "./shell/session";
 
 const queryClient = new QueryClient({
-	// A failed write toasts because the dialog that raised it is closing.
-	// `meta.surface: "inline"` opts out for screens that show the error themselves.
 	mutationCache: new MutationCache({
 		onError: (error, _variables, _context, mutation) => {
 			if (mutation.meta?.surface === "inline") return;
@@ -30,7 +28,6 @@ const queryClient = new QueryClient({
 			refetchOnWindowFocus: true,
 			retry: 1,
 		},
-		// Retrying a write could create a duplicate record.
 		mutations: { retry: false },
 	},
 });
@@ -40,9 +37,7 @@ export const StudioApp = () => {
 
 	return (
 		<QueryClientProvider client={queryClient}>
-			{/* Honour the OS reduced-motion setting; `user` keeps opacity, which carries state. */}
 			<MotionConfig reducedMotion="user">
-				{/* Studio shortcuts are single-purpose, so they always beat the browser default. */}
 				<HotkeysProvider defaultOptions={{ hotkey: { preventDefault: true } }}>
 					<SessionProvider>
 						<ActionRegistryProvider>

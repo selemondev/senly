@@ -142,8 +142,6 @@ export const EventsListPage = (): ReactElement => {
 	const query = useMemo(() => eventQueryFromSearch(search), [search]);
 	const list = useEventList(client, query);
 
-	// Only the type filter goes to the stream: the bus guesses object refs from payloads,
-	// so an object filter would drop live rows the list keeps.
 	const streamType = (search.type ?? "").trim();
 	const streamQuery = useMemo(
 		() => ({ type: streamType === "" ? undefined : streamType }),
@@ -155,7 +153,6 @@ export const EventsListPage = (): ReactElement => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
 
-	// A new type invalidates the cursor, so it lands on the first page.
 	const box = useSearchTerm(search.type ?? "", (term) =>
 		setSearch({ type: term === "" ? undefined : term, ...firstPage }),
 	);
@@ -163,7 +160,6 @@ export const EventsListPage = (): ReactElement => {
 
 	const committed = (search.type ?? "").trim();
 
-	// Type then id, so a narrow chip cuts the id's tail rather than prose.
 	const objectFilterLabel =
 		search.objectType !== undefined && search.objectId !== undefined
 			? `${search.objectType} ${search.objectId}`
@@ -190,7 +186,6 @@ export const EventsListPage = (): ReactElement => {
 		clearObjectFilter();
 	};
 
-	// The banner only signals staleness: refreshing drops cached pages so the next read has the new rows.
 	const refreshList = (): void => {
 		void queryClient.invalidateQueries({
 			queryKey: studioQueryKeys.domain.events(client.id, query),
@@ -244,7 +239,6 @@ export const EventsListPage = (): ReactElement => {
 										aria-label="Clear type filter"
 										onClick={() => {
 											box.clear();
-											// The button leaves with the term, so focus returns to the box.
 											typeInput.current?.focus();
 										}}
 									>
@@ -299,7 +293,6 @@ export const EventsListPage = (): ReactElement => {
 				</div>
 			)}
 
-			{/* Always mounted: a live region inserted along with its text is often not announced. */}
 			<p className="studio-visually-hidden" role="status">
 				{newEventsText}
 			</p>

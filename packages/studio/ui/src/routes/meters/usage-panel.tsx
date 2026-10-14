@@ -52,7 +52,6 @@ const DAY_LABEL_YEAR = new Intl.DateTimeFormat(undefined, {
 const dayLabel = (day: string, year = false): string =>
 	(year ? DAY_LABEL_YEAR : DAY_LABEL).format(new Date(`${day}T00:00:00.000Z`));
 
-/** 20 pages of 100: a busy meter's month charts in one read, and a runaway one stops. */
 export const SERIES_EVENTS_MAX = 20 * DOMAIN_LIST_LIMIT_MAX;
 
 export type SeriesQuery = {
@@ -69,7 +68,6 @@ export const useUsageSeries = (
 	query: SeriesQuery | null,
 ): UseQueryResult<Series, Error> =>
 	useQuery({
-		// Under the usage-events key, so recording an event refreshes the chart with the list.
 		queryKey: ["domain", client.id, "usage-events", "series", query],
 		queryFn:
 			query === null
@@ -149,7 +147,6 @@ export type UsageScope = {
 export type MeterUsagePanelProps = {
 	meter: MeterSummary;
 	newestEvent: string | null;
-	/** The meter stores a filter, which this chart does not apply. */
 	filtered: boolean;
 	onRecord: (() => void) | null;
 	onScope: (scope: UsageScope) => void;
@@ -169,7 +166,6 @@ export const MeterUsagePanel = ({
 		label: string | null;
 	} | null>(null);
 	const [boxText, setBoxText] = useState<string | null>(null);
-	// Figures under a box that names someone else would be read as theirs.
 	const customer =
 		picked !== null && (boxText === null || boxText === picked.label)
 			? picked.id
@@ -178,9 +174,7 @@ export const MeterUsagePanel = ({
 		() => usageWindow(newestEvent, new Date()),
 		[newestEvent],
 	);
-	// Null follows the newest event, so a recorded event moves the window with it.
 	const [edited, setEdited] = useState<Period | null>(null);
-	// What the pickers show; a cleared picker keeps the chart on the last day it held.
 	const [draft, setDraft] = useState<Period | null>(null);
 	const period = edited ?? fallback;
 	const verdict = usagePeriodQuery(customer, period.from, period.to);
@@ -417,7 +411,6 @@ export const MeterUsagePanel = ({
 					event, including ones this meter's filter leaves out of billing.
 				</p>
 			) : null}
-			{/* A meter with no usage at all shows its empty state alone, not a row of zeros above it. */}
 			{periodError === undefined && !(neverUsed && events?.length === 0) ? (
 				<dl className="meter-usage__stats" aria-busy={series.isPending}>
 					{stats}

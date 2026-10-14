@@ -55,12 +55,10 @@ const route = getRouteApi("/jobs/schedulers");
 
 const COUNT = new Intl.NumberFormat();
 
-/** Senly registers 13 schedulers at most, so the skeleton matches a full list. */
 const SKELETON_ROWS = 13;
 
 const SECONDS = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
 
-/** Largest unit first; a unit is used only from two of it, so 60 000 ms reads `Every 60s`, not `Every 1m`. */
 const EVERY_UNITS: ReadonlyArray<[string, number]> = [
 	["d", 86_400_000],
 	["h", 3_600_000],
@@ -80,10 +78,8 @@ const formatEvery = (ms: number): string => {
 type RepeatableRow = RepeatableScheduler & { id: string };
 type DelayedRow = { id: string; job: DelayedJob };
 
-/** Opens the job page from a toast, which renders outside the router's link context. */
 type OpenJob = (ref: JobRef) => void;
 
-/** Plain text for the line under the name, where a chip would double the row's height. */
 const scheduleText = (scheduler: RepeatableScheduler): string => {
 	if (scheduler.pattern !== null) {
 		return scheduler.tz === null
@@ -122,7 +118,6 @@ const ScheduleCell = ({
 	);
 };
 
-/** A run a few seconds late is a worker mid-poll; beyond that nothing is processing the queue. */
 const OVERDUE_GRACE_MS = 10_000;
 
 const NARROW_RELATIVE = new Intl.RelativeTimeFormat("en-US", {
@@ -136,7 +131,6 @@ const NARROW_UNITS: ReadonlyArray<[Intl.RelativeTimeFormatUnit, number]> = [
 	["second", 1_000],
 ];
 
-/** `in 34m`, `28m ago`: the phone-width form of `formatRelativeTime`. */
 const formatNarrowRelative = (at: string, now: Date): string => {
 	const delta = new Date(at).getTime() - now.getTime();
 	const [unit, size] = NARROW_UNITS.find(
@@ -145,7 +139,6 @@ const formatNarrowRelative = (at: string, now: Date): string => {
 	return NARROW_RELATIVE.format(Math.trunc(delta / size), unit);
 };
 
-/** When a job runs: relative, or "now" while a run is inside the grace window; below 22rem the narrow form shows. */
 const RunTimeCell = ({
 	at,
 	now,
@@ -174,7 +167,6 @@ const RunTimeCell = ({
 	);
 };
 
-/** An Overdue badge once a run is past due beyond the grace window; below 30rem it shows its icon only, keeping "Overdue" as its accessible name. */
 const OverdueCell = ({
 	at,
 	now,
@@ -242,7 +234,6 @@ const RunNowButton = ({
 			: label,
 		onClick,
 	} as const;
-	// The narrow table shows the icon-only button; CSS keeps exactly one of the two displayed.
 	return (
 		<div className="schedulers__run">
 			<Button {...shared} size="xs" className="schedulers__run-full">
@@ -291,7 +282,6 @@ const repeatableColumns = ({
 				<span className="schedulers__name-text" translate="no">
 					{scheduler.name}
 				</span>
-				{/* Shown only where the Schedule column is hidden, so narrow screens keep the schedule. */}
 				<span className="schedulers__sub schedulers__name-schedule">
 					{scheduleText(scheduler)}
 				</span>
@@ -449,7 +439,6 @@ const delayedColumns = ({
 	},
 ];
 
-/** Runs a scheduler's job once; the schedule itself keeps its next run. */
 const RunSchedulerDialog = ({
 	scheduler,
 	open,
@@ -573,7 +562,6 @@ export const JobSchedulersPage = (): ReactElement => {
 		const rowId = `${job.queue}:${job.id}`;
 		if (promoting.has(rowId)) return;
 		setPromoting((current) => new Set(current).add(rowId));
-		// `mutate` callbacks fire only for the latest call, so concurrent rows each await their own promise.
 		promote
 			.mutateAsync({ queue: job.queue, id: job.id })
 			.then(() => {
@@ -586,9 +574,7 @@ export const JobSchedulersPage = (): ReactElement => {
 					},
 				});
 			})
-			.catch(() => {
-				// The mutation cache's error toast explains the failure.
-			})
+			.catch(() => {})
 			.finally(() => {
 				setPromoting((current) => {
 					const next = new Set(current);

@@ -1,4 +1,3 @@
-// Prerequisite: `bun run --cwd apps/studio-fixture up && bun run --cwd apps/studio-fixture seed`.
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 

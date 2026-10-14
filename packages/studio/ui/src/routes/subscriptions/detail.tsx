@@ -92,7 +92,6 @@ export const SubscriptionStatusBadge = ({
 	</StatusBadge>
 );
 
-/** Pause, Resume and Keep can be undone, so they sit in the header as buttons. */
 const SECONDARY_ACTIONS: Partial<
 	Record<SubscriptionAction, { label: string; name: string }>
 > = {
@@ -101,13 +100,11 @@ const SECONDARY_ACTIONS: Partial<
 	keep: { label: "Keep subscription", name: "Keep subscription" },
 };
 
-/** Cancels end the subscription, so they sit behind the ⋯ menu. */
 const MENU_ACTIONS: Partial<Record<SubscriptionAction, string>> = {
 	cancel: "Cancel subscription…",
 	cancel_now: "Cancel now…",
 };
 
-/** Every action changes billing, so the palette opens the same confirmation as its button. */
 const PALETTE_ACTIONS: Record<
 	SubscriptionAction,
 	Pick<StudioAction, "id" | "label" | "keywords">
@@ -306,12 +303,10 @@ export const SubscriptionDetailPage = (): ReactElement => {
 	const client = useDomainClient();
 	const { handshake } = useConnection();
 	const detail = useSubscription(client, id);
-	// Keeps its action while closing, so the exit never shows another dialog.
 	const [dialog, setDialog] = useState<{
 		open: boolean;
 		action: SubscriptionAction;
 	}>({ open: false, action: "cancel" });
-	// A status change unmounts the button that made it, so focus lands on the heading.
 	const heading = useRef<HTMLHeadingElement>(null);
 	const loaded =
 		detail.error === null && !handshake.readOnly ? detail.data : undefined;
@@ -416,8 +411,6 @@ export const SubscriptionDetailPage = (): ReactElement => {
 				}
 			/>
 
-			{/* `resumesAt` is omitted: nothing resumes a subscription on that date.
-			    `canceledAt` is when the cancel was requested, not when it ends. */}
 			<Card className="domain-card">
 				<h2 className="domain-card__title">Details</h2>
 				<FieldGrid>

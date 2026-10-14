@@ -33,8 +33,6 @@
 	color: var(--senly-color-muted-foreground);
 }
 
-/* A narrow pane scrolls the tree sideways instead of squeezing names.
-   `min-width` matches the column sum so each row's border spans every column. */
 .db-explain__legend,
 .db-explain__row {
 	display: grid;
@@ -45,7 +43,6 @@
 	padding: 0 8px;
 }
 
-/* Inside the scroller so it scrolls sideways with the rows. */
 .db-explain__legend {
 	position: sticky;
 	top: 0;
@@ -84,7 +81,6 @@
 	background: var(--senly-color-muted);
 }
 
-/* Chips wrap under the name instead of being clipped at the column's floor. */
 .db-explain__label {
 	display: flex;
 	flex-wrap: wrap;
@@ -94,7 +90,6 @@
 	overflow: hidden;
 }
 
-/* The chevron and name stay on one line, so a long name ellipsises beside its chevron and only chips wrap. */
 .db-explain__node {
 	display: flex;
 	align-items: center;
@@ -102,7 +97,6 @@
 	min-width: 0;
 }
 
-/* Matches the 24px `icon-xs` chevron so sibling names line up. */
 .db-explain__leaf {
 	flex: none;
 	width: 24px;
@@ -112,7 +106,6 @@
 	flex: none;
 }
 
-/* Chips wrap below rather than squeeze the name; it ellipsises only when wider than the column. */
 .db-explain__name {
 	flex: 0 1 auto;
 	min-width: 0;
@@ -138,7 +131,6 @@
 	color: var(--senly-color-muted-foreground);
 }
 
-/* Shrinks to its leading factor instead of vanishing; the `title` has both counts. */
 .db-explain__misestimate {
 	flex: 0 1 auto;
 	min-width: 9ch;
@@ -167,7 +159,6 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/* Sits below the digits, because a fill behind them failed contrast (3.28:1 in the light theme). */
 .db-explain__bar {
 	position: absolute;
 	inset: auto auto -3px 0;

@@ -1,4 +1,3 @@
-// Prerequisite: the fixture containers up and seeded, then `bun run --cwd apps/studio-fixture seed:jobs`.
 import { describe, test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import type { Locator, Screen } from "e2e";
@@ -53,7 +52,6 @@ describe("jobs", { tags: ["jobs"] }, () => {
 		for (const queue of QUEUES) {
 			await expect(queues.getByRole("link", queue)).toBeVisible();
 		}
-		// A paused queue's row carries the Paused status; a running one doesn't.
 		await expect(
 			queues.getByRole("row", /^Email senly-email-delivery Paused/),
 		).toBeVisible();
@@ -76,7 +74,6 @@ describe("jobs", { tags: ["jobs"] }, () => {
 		);
 
 		const rows = bodyRows(screen, "Job runs");
-		// The state cell sits after the selection and job cells; every loaded row must read Failed.
 		await expect
 			.poll(
 				async () => {

@@ -13,7 +13,6 @@ type DateTimePickerMode = "datetime" | "date";
 
 type DateTimePickerProps = {
 	mode?: DateTimePickerMode;
-	/** `""`, `"YYYY-MM-DDTHH:mm"` (local time, `datetime` mode) or `"YYYY-MM-DD"` (`date` mode). */
 	value: string;
 	onValueChange: (value: string) => void;
 	id?: string;
@@ -22,7 +21,6 @@ type DateTimePickerProps = {
 	invalid?: boolean;
 	placeholder?: string;
 	clearable?: boolean;
-	/** Same string format as `value`. */
 	min?: string;
 	max?: string;
 	locale?: string;

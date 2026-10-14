@@ -368,7 +368,6 @@ describe("meter and usage event writes", () => {
 
 	it("refuses a bad body and a malformed id before any callable or read", async () => {
 		const { api, customerOf, calls } = meterApi({});
-		// Thunks, so no rejection sits unhandled while an earlier case runs.
 		const refused: Array<[string, () => Promise<unknown>, string]> = [
 			[
 				"COUNT with a property",
@@ -430,7 +429,6 @@ describe.skipIf(writeSkip !== null)(
 		let kit: TestDatabase;
 		let cache: TestRedis;
 		let client: Redis;
-		/** Booted like a user's app, since the statuses and refusals under test are the SDK's. */
 		let senly: {
 			$context: Promise<DomainContext>;
 			$api: DomainWriteCallables;
@@ -472,13 +470,11 @@ describe.skipIf(writeSkip !== null)(
 			process.env.NODE_ENV = "development";
 			client = new Redis({ host: cache.host, port: cache.port });
 
-			// SAFETY: the instance's public type is `Payment`, which studio never imports, so the suite reads it structurally.
 			senly = createSenly({
 				appName: "studio-usage-writes-test",
 				baseURL: "http://127.0.0.1:4983",
 				secret: "studio-usage-writes-test-secret",
 				database: kit.pool,
-				// SAFETY: bridges ioredis' overloaded signatures onto the adapter's structural client, as the core suites do.
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
 
@@ -513,7 +509,6 @@ describe.skipIf(writeSkip !== null)(
 
 		it("creates a meter once per slug", async () => {
 			const created = await createMeter(senly.$api, SUM_METER);
-			// The lane leaves `active` out; the SDK's schema defaults it to true.
 			expect(created).toMatchObject({
 				name: "API calls",
 				slug: "api-calls",
@@ -648,7 +643,6 @@ describe.skipIf(writeSkip !== null)(
 			const retired = await readMeters(ctx, { limit: 25, active: false });
 			expect(retired.data.map((meter) => meter.id)).toContain(meterId);
 
-			// The SDK's NO_ACTIVE_METER is a 400: the payload names no live meter.
 			expect(
 				(
 					await rejection(

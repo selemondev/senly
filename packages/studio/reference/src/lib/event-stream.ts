@@ -9,12 +9,7 @@ export interface ParsedEventStream {
 	rest: string;
 }
 
-/**
- * Splits server-sent-event text into complete frames, following the HTML spec's field rules.
- * Comment-only blocks such as keepalives yield no frame.
- */
 export const parseEventStream = (text: string): ParsedEventStream => {
-	// A trailing CR may be the first half of a CRLF split across chunks.
 	const cut = text.endsWith("\r") ? text.length - 1 : text.length;
 	const normalized = text.slice(0, cut).replace(/\r\n?/g, "\n");
 	const blocks = normalized.split("\n\n");
@@ -52,7 +47,6 @@ export interface EventStreamSnapshot {
 
 export const MAX_RETAINED_FRAMES = 200;
 
-// Covers the gap between the fetch resolving and the result panel mounting, and React's StrictMode remount.
 const UNWATCHED_GRACE_MS = 1_000;
 
 export class EventStreamFeed {
@@ -87,9 +81,7 @@ export class EventStreamFeed {
 	readonly stop = (): void => {
 		if (this.snapshot.status !== "streaming") return;
 		this.update({ status: "stopped" });
-		this.reader.cancel().catch(() => {
-			// The body already errored; the stream is closed either way.
-		});
+		this.reader.cancel().catch(() => {});
 	};
 
 	private scheduleUnwatchedStop(): void {
@@ -143,15 +135,10 @@ const REQUEST_TIMEOUT_SECONDS = 10;
 const playgroundRequests = new WeakSet<RequestInit>();
 const feeds = new WeakMap<Headers, EventStreamFeed>();
 
-/** The live feed behind a playground response, keyed by the `headers` object the fetcher passes through untouched. */
 export const eventStreamFeedFor = (
 	headers: Headers,
 ): EventStreamFeed | undefined => feeds.get(headers);
 
-/**
- * Fumadocs' fetcher aborts after `requestTimeout` and awaits `arrayBuffer()`, which never settles for an open
- * event stream. These options tag its requests so the fetch wrapper below can time out only the wait for headers.
- */
 export const playgroundFetchOptions = {
 	requestTimeout: false,
 	onRequestInit: (init: RequestInit): RequestInit => {
@@ -187,23 +174,17 @@ const fetchForPlayground = async (
 		?.split(";", 1)[0]
 		?.trim()
 		.toLowerCase();
-	// Other bodies keep the timeout running while the fetcher buffers them, as Fumadocs' own timeout would.
 	if (response.body === null || mediaType !== "text/event-stream")
 		return response;
 
 	window.clearTimeout(timer);
 	feeds.set(response.headers, new EventStreamFeed(response.body));
-	// The feed owns the body now; the fetcher gets an empty buffer instead of waiting for a stream that never ends.
 	Object.defineProperty(response, "arrayBuffer", {
 		value: () => Promise.resolve(new ArrayBuffer(0)),
 	});
 	return response;
 };
 
-/**
- * Fumadocs exposes no fetch hook, so this wraps `window.fetch` for requests tagged by `playgroundFetchOptions`.
- * Every other request goes straight to the fetch that was installed before, such as the demo's worker shim.
- */
 export const installPlaygroundFetch = (): void => {
 	const underlying = window.fetch.bind(window);
 	const wrapped = (
@@ -213,6 +194,5 @@ export const installPlaygroundFetch = (): void => {
 		init !== undefined && playgroundRequests.has(init)
 			? fetchForPlayground(underlying, input, init)
 			: underlying(input, init);
-	// Carries over fetch's static members, which Bun's types require (`preconnect`) when the demo type-checks this file.
 	window.fetch = Object.assign(wrapped, underlying);
 };

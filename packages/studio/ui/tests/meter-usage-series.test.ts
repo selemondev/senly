@@ -31,7 +31,6 @@ const event = (
 
 describe("usageWindow", () => {
 	it("ends on the newest event's UTC day, so an idle meter still opens on its usage", () => {
-		// 23:30 at UTC−7 on 4 January is already 5 January in UTC.
 		expect(
 			usageWindow(
 				"2026-01-04T23:30:00-07:00",
@@ -67,7 +66,6 @@ describe("usageFigure", () => {
 		expect(usageFigure(events, meter("COUNT"))).toBe(4);
 		expect(usageFigure(events, meter("SUM"))).toBe(17);
 		expect(usageFigure(events, meter("MAX"))).toBe(14);
-		// crm_1's newest is 3; crm_2's newest reading is not a number, so its last good one stands.
 		expect(usageFigure(events, meter("LAST_DURING_PERIOD"))).toBe(13);
 	});
 

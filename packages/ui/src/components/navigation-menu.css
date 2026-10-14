@@ -89,7 +89,6 @@
 	background-color: var(--senly-color-accent, #f0f0f2);
 }
 
-/* Flyout links are rich items: <strong> is the title row and following inline content is the description. */
 :where(.senly-nav-menu__content .senly-nav-menu__link) {
 	display: flex;
 	flex-direction: column;
@@ -107,7 +106,6 @@
 	font-weight: 500;
 }
 
-/* Stacked inside the flyout: the ring insets so the popup edge can't clip it. */
 :where(.senly-nav-menu__content .senly-nav-menu__link:focus-visible) {
 	outline-offset: -2px;
 }
@@ -119,7 +117,6 @@
 	}
 }
 
-/* The positioner's transform traps a popup z-index, so stack it here: 52 is above modals (51) and below toasts (60). */
 :where(.senly-nav-menu__positioner) {
 	z-index: 52;
 }

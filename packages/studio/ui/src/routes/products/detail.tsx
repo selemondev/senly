@@ -94,7 +94,6 @@ const route = getRouteApi("/products/$id");
 const EDIT_HOTKEY: RawHotkey = { key: "E" };
 const CREATE_PRICE_HOTKEY: RawHotkey = { key: "P" };
 
-/** The Stripe names for the SDK's pricing models. */
 export const PRICING_MODEL_LABELS: Record<PricingModel, string> = {
 	FLAT: "Standard",
 	PER_UNIT: "Per unit",
@@ -110,7 +109,6 @@ const INTERVAL_NAMES: Record<BillingInterval, [string, string]> = {
 	YEAR: ["year", "years"],
 };
 
-/** Tiered models have no unit amount in the summary, so they show the model's name instead. */
 export const formatPriceAmount = (price: PriceSummary): string => {
 	if (price.model === "TIERED" || price.model === "VOLUME")
 		return PRICING_MODEL_LABELS[price.model];
@@ -147,7 +145,6 @@ export const formatBilling = (price: PriceSummary): string => {
 		: `${period.charAt(0).toUpperCase()}${period.slice(1)}`;
 };
 
-/** Money only, so column amounts align on their trailing edge; tiered prices show the model's name. */
 export const formatPriceMoney = (price: PriceSummary): string => {
 	if (price.model === "TIERED" || price.model === "VOLUME")
 		return PRICING_MODEL_LABELS[price.model];
@@ -244,7 +241,6 @@ const benefitColumns = ({
 
 const PICK_BENEFIT = "Pick a benefit.";
 
-/** A refusal stays in the sheet with the chosen benefit. */
 const ProductBenefitAttachSheet = ({
 	product,
 	attached,
@@ -416,7 +412,6 @@ const priceColumns = (
 		kind: "status",
 		priority: 1,
 		cell: (price) => {
-			// Archived outranks inactive: an archived price is also inactive.
 			const status =
 				price.archivedAt !== null
 					? "Archived"
@@ -442,7 +437,6 @@ const priceColumns = (
 	},
 ];
 
-/** An archived price is final, so its row offers Duplicate alone. */
 const priceActionsColumn = ({
 	readOnly,
 	readingId,
@@ -457,7 +451,6 @@ const priceActionsColumn = ({
 	className: "domain-cell--actions",
 	cell: (price) => {
 		const reading = readingId === price.id;
-		// Tiered prices share an amount cell, so the id tells rows apart by ear.
 		const named = `${formatPriceAmount(price)} · ${formatBilling(price)} (${shortId(price.id)})`;
 		const label = (action: string): string =>
 			readOnly
@@ -502,7 +495,6 @@ export const ProductDetailPage = (): ReactElement => {
 	const navigate = route.useNavigate();
 	const client = useDomainClient();
 	const { handshake } = useConnection();
-	// Set when the delete lands, so the reader never sees a "No such product" flash.
 	const [deleted, setDeleted] = useState(false);
 	const detail = useProduct(client, id, !deleted);
 	const unarchive = useUnarchiveProduct(client, id);
@@ -515,7 +507,6 @@ export const ProductDetailPage = (): ReactElement => {
 	const detach = useDetachBenefitProduct(client);
 	const benefitActions = useRef<HTMLDivElement>(null);
 	const queryClient = useQueryClient();
-	// An unfinished first price rides in the history entry, so its alert survives a reload.
 	const landing = useLocation({ select: (location) => location.state });
 	const [adding, setAdding] = useState(false);
 	const [prefill, setPrefill] = useState<PriceFormValues | undefined>();
@@ -525,7 +516,6 @@ export const ProductDetailPage = (): ReactElement => {
 		partial: PartialPrice;
 		makeDefault: boolean;
 	} | null>(null);
-	// Duplicate needs every setting and tier, which the rows lack; a mutation gives a pending state and the shared toast.
 	const readPrice = useMutation({
 		mutationFn: (priceId: string) =>
 			queryClient.fetchQuery({
@@ -659,7 +649,6 @@ export const ProductDetailPage = (): ReactElement => {
 									title: "Benefit detached",
 									description: benefit.name,
 								});
-								// The detached row leaves, so focus moves to Attach rather than falling to the page.
 								benefitActions.current
 									?.querySelector<HTMLButtonElement>("button")
 									?.focus();
@@ -706,11 +695,9 @@ export const ProductDetailPage = (): ReactElement => {
 	const landingPartial =
 		landing.pricePartial === undefined
 			? null
-			: // A product create's first price always asked to be the default.
-				{ partial: landing.pricePartial, makeDefault: true };
+			: { partial: landing.pricePartial, makeDefault: true };
 	const shownPartial = partial ?? landingPartial;
 
-	/** Replaced rather than pushed: a settled alert is not a place to go Back to. */
 	const settleLanding = (key: "priceError" | "pricePartial"): void => {
 		if (landing[key] === undefined) return;
 		void navigate({
@@ -726,7 +713,6 @@ export const ProductDetailPage = (): ReactElement => {
 		setAdding(true);
 	};
 
-	// The same button as the header's, so a read-only reason shows in a tooltip.
 	const createPriceButton = (
 		<DetailActions
 			menuLabel="More price actions"
@@ -828,7 +814,6 @@ export const ProductDetailPage = (): ReactElement => {
 
 			{shownPartial === null ? null : (
 				<PartialPriceAlert
-					// A new partial is a new job; the last one's progress is not it.
 					key={shownPartial.partial.priceId}
 					partial={shownPartial.partial}
 					makeDefault={shownPartial.makeDefault}
@@ -902,7 +887,6 @@ export const ProductDetailPage = (): ReactElement => {
 							product.marketingFeatures.length === 0 ? null : (
 								<ul className="domain-field__list">
 									{product.marketingFeatures.map((feature, index) => (
-										// Feature names need not be unique, so position is the key.
 										<li key={index}>{feature.name}</li>
 									))}
 								</ul>
@@ -1026,7 +1010,6 @@ export const ProductDetailPage = (): ReactElement => {
 			<ProductEditDialog
 				product={product}
 				defaultPriceOptions={prices
-					// The current default stays listed even when inactive, so the select can name it.
 					.filter((price) => price.active || price.isDefault)
 					.map((price) => ({
 						id: price.id,
@@ -1056,7 +1039,6 @@ export const ProductDetailPage = (): ReactElement => {
 				open={adding}
 				onOpenChange={setAdding}
 				onCreated={(result, makeDefault) => {
-					// A price now exists, so a create's failed first price is moot.
 					settleLanding("priceError");
 					if ("partial" in result) {
 						setPartial({ partial: result.partial, makeDefault });

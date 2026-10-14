@@ -1,4 +1,3 @@
-/* The page opens on its tab bar; Enqueue sits at the row's far end. */
 .jobs-layout__bar {
 	display: flex;
 	align-items: center;
@@ -10,14 +9,12 @@
 	min-width: 0;
 }
 
-/* The five tabs outgrow a 360px screen; the row scrolls on its own, its bar hidden behind an edge fade. */
 .jobs-layout__tabs > .senly-tabs__list {
 	max-width: 100%;
 	overflow-x: auto;
 	scrollbar-width: none;
 }
 
-/* A mask reads only alpha, so the gradient's colour is irrelevant; each edge fades while tabs sit past it. */
 @supports (animation-timeline: scroll()) {
 	.jobs-layout__tabs > .senly-tabs__list {
 		animation: jobs-tabs-edge linear both;
@@ -63,7 +60,6 @@
 	display: none;
 }
 
-/* The tabs and the labelled button need about 32rem side by side; narrower, the button keeps only its icon. */
 @container domain-list (width < 32rem) {
 	.jobs-layout__enqueue--full {
 		display: none;
@@ -74,7 +70,6 @@
 	}
 }
 
-/* Fills what the tab bar leaves, so a page's own list scrolls inside it rather than the page. */
 .jobs-layout__page {
 	display: flex;
 	flex: 1 1 auto;
@@ -84,7 +79,6 @@
 	min-height: 0;
 }
 
-/* The shared tools row grows to fill a horizontal head; in this column it would grow vertically into an empty band. */
 .jobs-layout__page > .domain-list__tools {
 	flex: none;
 }

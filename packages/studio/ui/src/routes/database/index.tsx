@@ -19,7 +19,6 @@ export const DatabaseIndexPage = (): ReactElement => {
 	const snapshot = useSchemaSnapshot(client);
 	const tables = snapshot.data?.tables ?? [];
 	const panel = useContext(LeftPanelContext);
-	// Senly-owned tables are what a Senly developer opens first; the app's own are in the sidebar.
 	const suggestions = tables
 		.filter((table) => table.senlyOwned)
 		.slice(0, SUGGESTION_LIMIT);
@@ -48,7 +47,6 @@ export const DatabaseIndexPage = (): ReactElement => {
 				)}
 			</p>
 
-			{/* The toolbar's toggle exists only once a table is open, so a folded list needs a way back here. */}
 			{panel.collapsed ? (
 				<Button
 					variant="outline"

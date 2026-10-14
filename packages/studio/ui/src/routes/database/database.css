@@ -1,15 +1,10 @@
-/* Tokens only, no literal fallbacks: a light literal would be wrong in dark. */
-
 .db-shell {
 	display: grid;
-	/* 14rem fits the search field, its `/` hint and two icon buttons unclipped. */
 	grid-template-columns: 14rem minmax(0, 1fr);
-	/* Set from a live measurement; the fallback keeps the grid scrollable before it runs. */
 	height: var(--db-shell-height, 70vh);
 	min-height: 0;
 }
 
-/* Drops the track instead of animating to 0px, which would leave the border hairline behind. */
 .db-shell[data-collapsed="true"] {
 	grid-template-columns: minmax(0, 1fr);
 }
@@ -22,19 +17,16 @@
 	background: var(--senly-color-background);
 }
 
-/* A class-level `display` beats the UA's `[hidden]` rule, so it's restated here. */
 .db-tables[hidden] {
 	display: none;
 }
 
-/* 48px matches the toolbar, so the rail's hairline continues the toolbar's edge. */
 .db-tables__schema {
 	display: flex;
 	align-items: center;
 	gap: 8px;
 	flex: none;
 	height: 48px;
-	/* Matches the search row's inset so the label and field share an edge. */
 	padding: 0 8px;
 	border-bottom: 1px solid var(--senly-color-border);
 }
@@ -81,7 +73,6 @@
 	justify-content: flex-start;
 }
 
-/* In the sheet, the rail's edge and fill would draw a panel inside the panel. */
 .db-tables--sheet {
 	flex: 1 1 auto;
 	border-right: 0;
@@ -95,14 +86,12 @@
 	padding: 6px 6px 16px;
 }
 
-/* The sheet already insets its content. */
 .db-tables--sheet .db-tables__schema,
 .db-tables--sheet .db-tables__head,
 .db-tables--sheet .db-tables__scroll {
 	padding-inline: 0;
 }
 
-/* Reaching the end must not scroll the explorer behind the sheet. */
 .db-tables--sheet .db-tables__scroll {
 	overscroll-behavior: contain;
 }
@@ -151,7 +140,6 @@
 	}
 }
 
-/* Inset: the list scrolls, and its edge would clip an outer ring. */
 .db-tables__item:focus-visible {
 	outline: 2px solid var(--senly-color-ring);
 	outline-offset: -2px;
@@ -212,7 +200,6 @@
 	color: var(--senly-color-muted-foreground);
 }
 
-/* A query container so the toolbar folds by the width the body actually has. */
 .db-shell__body {
 	display: flex;
 	flex-direction: column;
@@ -248,7 +235,6 @@
 .db-blank__body {
 	margin: 0;
 	font-size: var(--senly-text-base);
-	/* Wraps to three lines at 360px, where the token's sub-1.4 leading is too tight. */
 	line-height: 1.45;
 	text-wrap: pretty;
 	color: var(--senly-color-muted-foreground);
@@ -289,7 +275,6 @@
 	height: 100%;
 }
 
-/* The grid ships as `height: 100%`, which as a flex item would push the toolbar's siblings around. */
 .db-table > .senly-grid {
 	flex: 1 1 0;
 	min-height: 0;
@@ -326,14 +311,12 @@
 	min-width: 8px;
 }
 
-/* Two groups share one 48px row when they fit and stack when they don't; the console's bar keeps the fixed base. */
 .db-toolbar--wrap {
 	flex-wrap: wrap;
 	column-gap: 12px;
 	row-gap: 8px;
 	height: auto;
 	min-height: 48px;
-	/* 7.5 + 32 + 7.5 + the 1px hairline = 48px, so the bottom edge meets the rail's schema row. */
 	padding-block: 7.5px;
 }
 
@@ -356,7 +339,6 @@
 	flex: none;
 }
 
-/* Below 30rem the labels are visually hidden, so buttons keep their accessible names. */
 @container db-body (max-width: 30rem) {
 	.db-toolbar--wrap {
 		column-gap: 8px;
@@ -377,7 +359,6 @@
 	}
 }
 
-/* Timing is diagnostics, so it goes first: below 48rem it would push the pager to a second row beside an open table list. */
 @container db-body (max-width: 48rem) {
 	.db-toolbar--wrap .db-toolbar__took {
 		display: none;
@@ -462,7 +443,6 @@
 	flex: 1 1 0;
 	min-height: 0;
 	overflow-y: auto;
-	/* Matches the toolbar's inset so section titles line up with the controls. */
 	padding: 16px 10px 32px;
 }
 
@@ -502,7 +482,6 @@
 	color: var(--senly-color-muted-foreground);
 }
 
-/* Below these widths columns would squeeze into ellipses, so the table's container scrolls instead. */
 .db-structure__table[data-section="columns"] {
 	min-width: 44rem;
 }
@@ -583,14 +562,12 @@
 	border-bottom: 1px solid var(--senly-color-border);
 }
 
-/* Tightens with the toolbar above so the chips keep its edge. */
 @container db-body (max-width: 30rem) {
 	.db-filters {
 		padding-inline: 8px;
 	}
 }
 
-/* A long value shrinks inside its chip instead of widening the strip. */
 .db-filters__chip {
 	display: inline-flex;
 	align-items: center;
@@ -617,7 +594,6 @@
 }
 
 .db-filters__chip-column {
-	/* The value gives way first: the column says what is filtered. */
 	flex: 0 0 auto;
 	max-width: 160px;
 	font-weight: 500;
@@ -647,7 +623,6 @@
 .db-filters__form {
 	display: flex;
 	flex-direction: column;
-	/* Twice the label-to-control gap, so fields read as groups. */
 	gap: 12px;
 }
 
@@ -662,7 +637,6 @@
 	min-width: 0;
 }
 
-/* Keeps to the toolbar's edge so chips, controls and the alert share a leading line. */
 .db-table > .db-error {
 	margin: 16px 10px;
 }
@@ -773,7 +747,6 @@
 	gap: 2px;
 }
 
-/* Name and type wrap so the sheet never outgrows a 360px screen. */
 .db-row-sheet__label {
 	display: flex;
 	flex-wrap: wrap;

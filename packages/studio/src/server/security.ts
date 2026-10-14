@@ -1,6 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 
-/** The hosted UI origin; the only non-localhost origin the connector serves. */
 export const HOSTED_STUDIO_ORIGIN = "https://studio.senly.app";
 
 export const generatePairingToken = (): string =>
@@ -27,8 +26,6 @@ export type StudioGuard = {
 
 const utf8 = new TextEncoder();
 
-// This check guards arbitrary SQL, so compare in constant time. Lengths go first
-// because timingSafeEqual throws on a mismatch, and the length is not the secret.
 const tokenMatches = (presented: string | null, token: string): boolean => {
 	if (presented === null) return false;
 	const offered = utf8.encode(presented);
@@ -52,7 +49,6 @@ export const createStudioGuard = (
 			};
 		}
 
-		// A token leaked to another page still fails, because the browser sets Origin.
 		const origin = request.headers.get("origin");
 		if (origin !== null && !allowedOrigins.includes(origin)) {
 			return { ok: false, status: 403, reason: `origin ${origin} not allowed` };

@@ -6,7 +6,6 @@ import type {
 	TransactionType,
 } from "../../../src/lanes/domain/contract";
 
-/** `PAST_DUE` → `Past due`: an enum label a status map does not know yet. */
 export const sentenceCase = (value: string): string => {
 	const words = value.trim().toLowerCase().replace(/_+/g, " ");
 	return words === ""
@@ -33,7 +32,6 @@ export const PROVIDER_LABELS: Record<string, string> = {
 export const providerLabel = (provider: string): string =>
 	PROVIDER_LABELS[provider.toUpperCase()] ?? sentenceCase(provider);
 
-/** PROCESSING is the worker sending it, which is what the reader sees happen. */
 export const DELIVERY_STATUS_LABELS: Record<DeliveryStatus, string> = {
 	PENDING: "Pending",
 	PROCESSING: "Sending",

@@ -29,8 +29,6 @@ export const main = async (args: string[]): Promise<number> => {
 			console.log(`Dev UI pairing:    ${session.devPairingUrl}`);
 		}
 
-		// `on`, not `once`: Senly's logger re-raises a signal once no listener is left, which would kill the
-		// process before stop() closes the server and the database.
 		await new Promise<void>((resolve) => {
 			process.on("SIGINT", resolve);
 			process.on("SIGTERM", resolve);

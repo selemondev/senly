@@ -53,7 +53,6 @@ describe("checkoutSessionsSearchSchema", () => {
 	});
 
 	it("keeps only the older-page cursor when a url carries both", () => {
-		// The pager and the query must read the same cursor, or a forward page reads as a backward one.
 		const search = checkoutSessionsSearchSchema.parse({
 			starting_after: ID,
 			ending_before: OLDER,

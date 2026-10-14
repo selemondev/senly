@@ -11,12 +11,10 @@ const local = (path: string): string =>
 
 export const DIST = local("./dist");
 
-/** Where the shared worker lives in the built site; the docs serve `dist/app` at `/studio/app/`. */
 export const WORKER_BASE = "/studio/app/worker/";
 
 const PGLITE_DIST = dirname(require.resolve("@electric-sql/pglite"));
 
-// Core and the connector are node code: these swap the modules a browser cannot load for ones it can.
 export const workerAliases: Alias[] = [
 	{ find: "@senly/studio/runtime", replacement: local("../src/runtime.ts") },
 	{ find: "@demo/pglite-assets", replacement: PGLITE_DIST },
@@ -36,7 +34,6 @@ export const workerAliases: Alias[] = [
 		find: /^(node:)?module$/,
 		replacement: local("./src/stubs/node-module.ts"),
 	},
-	// opossum does `class extends require("events")`, which needs the CommonJS package, not an ESM polyfill.
 	{
 		find: /^(node:)?events$/,
 		replacement: require.resolve("events/events.js"),
@@ -47,10 +44,6 @@ export const workerAliases: Alias[] = [
 const STUB_PREFIX = "\0demo-node:";
 const BUILTINS = new Set(builtinModules);
 
-/**
- * Every other node builtin becomes a module whose named exports throw when called. Core and PGlite import
- * these on server-only paths; the bundler needs the names to exist, and a demo path that reaches one fails loudly.
- */
 export const nodeBuiltinStubs = (): Plugin => ({
 	name: "studio-demo-node-builtins",
 	enforce: "pre",
@@ -72,7 +65,6 @@ export default stub;`,
 });
 
 export const workerDefines = () => ({
-	// Without this the bundler folds `process.env` to `{}` and core boots outside studio mode.
 	"process.env.SENLY_STUDIO": JSON.stringify("1"),
 	__DEMO_ASSET_BYTES__: JSON.stringify({
 		pgliteWasm: statSync(`${PGLITE_DIST}/pglite.wasm`).size,
@@ -82,7 +74,6 @@ export const workerDefines = () => ({
 	}),
 });
 
-/** Set by `scripts/build.ts` once the worker is built, since its file name carries a content hash. */
 export const workerUrlDefine = () => {
 	const file = process.env.STUDIO_DEMO_WORKER_FILE;
 	if (file === undefined) {

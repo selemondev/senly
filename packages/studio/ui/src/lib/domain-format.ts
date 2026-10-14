@@ -1,4 +1,3 @@
-/** Reads the exponent from Intl (JPY 0, BHD 3) instead of a hand-kept table; an unknown code falls back to 2. */
 const minorUnitDigits = (currency: string): number => {
 	try {
 		const options = new Intl.NumberFormat("en-US", {
@@ -11,7 +10,6 @@ const minorUnitDigits = (currency: string): number => {
 	}
 };
 
-/** Amounts are minor units, so `1999, "jpy"` is `¥1,999`, not `¥19.99`. */
 export const formatMoney = (minorUnits: number, currency: string): string => {
 	const code = currency.toUpperCase();
 	const digits = minorUnitDigits(code);
@@ -24,7 +22,6 @@ export const formatMoney = (minorUnits: number, currency: string): string => {
 			maximumFractionDigits: digits,
 		}).format(major);
 	} catch {
-		// An unknown code still deserves the scaled amount, not the raw integer.
 		return `${major.toFixed(digits)} ${code}`;
 	}
 };
@@ -59,7 +56,6 @@ const FULL = new Intl.DateTimeFormat("en-US", {
 
 const RELATIVE = new Intl.RelativeTimeFormat("en-US", { numeric: "auto" });
 
-/** Largest unit first; a month is 30 days and a year 365, as a reader rounds. */
 const RELATIVE_UNITS: ReadonlyArray<[Intl.RelativeTimeFormatUnit, number]> = [
 	["year", 31_536_000_000],
 	["month", 2_592_000_000],
@@ -82,7 +78,6 @@ const parseInstant = (iso: string): Date | null => {
 	return Number.isNaN(at.getTime()) ? null : at;
 };
 
-/** Shows the time within the current year so same-day rows still order by eye. */
 export const formatListTime = (
 	iso: string | null,
 	now: Date = new Date(),
@@ -151,11 +146,6 @@ export const formatDate = (iso: string | null): string => {
 	return Number.isNaN(at.getTime()) ? iso : DATE.format(at);
 };
 
-/**
- * Tones rather than `@senly/ui` variants, because a filled badge in every row is too loud.
- * Follows the convention Stripe and GitHub use: green done, blue in progress, amber needs
- * attention, red failed or destructive, grey inactive or deliberately ended.
- */
 export type StatusTone =
 	| "positive"
 	| "info"
@@ -163,7 +153,6 @@ export type StatusTone =
 	| "warning"
 	| "neutral";
 
-/** Job states stay out: a job's "active" means running now (blue), not a live subscription (green). */
 const STATUS_TONES: Record<string, StatusTone> = {
 	SUCCEEDED: "positive",
 	COMPLETED: "positive",
@@ -204,14 +193,12 @@ const STATUS_TONES: Record<string, StatusTone> = {
 	USED_UP: "neutral",
 };
 
-/** Case-insensitive, so `"Active"`, `"active"` and `"ACTIVE"` read the same. */
 export const statusTone = (status: string): StatusTone =>
 	STATUS_TONES[status.toUpperCase()] ?? "neutral";
 
 export const orDash = (value: string | null | undefined): string =>
 	value === null || value === undefined || value === "" ? "—" : value;
 
-/** Keeps the type prefix and the first and last four characters, so rows still differ by the tail. */
 export const shortId = (id: string): string => {
 	const underscore = id.indexOf("_");
 	const prefix = underscore === -1 ? "" : id.slice(0, underscore + 1);

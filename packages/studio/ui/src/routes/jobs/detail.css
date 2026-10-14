@@ -5,7 +5,6 @@
 	min-width: 0;
 }
 
-/* The tab row scrolls on its own at 320px instead of widening the page, its bar hidden behind the jobs tabs' edge fade. */
 .jobs-detail-tabs > .senly-tabs__list {
 	max-width: 100%;
 	overflow-x: auto;
@@ -23,8 +22,6 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/* Details: label and value side by side, one fixed label column so every value starts on one edge.
-   The skeleton's single grid splits at the same card width as the loaded card's two lists. */
 .jobs-details,
 .jobs-detail-loading .domain-detail__header + .domain-card {
 	container-type: inline-size;
@@ -107,7 +104,6 @@
 	overflow-wrap: anywhere;
 }
 
-/* Below 40rem the payload path moves under the id; below 30rem the type takes its own line too. */
 @media (max-width: 40rem) {
 	.jobs-related {
 		gap: 12px;
@@ -139,8 +135,6 @@
 	}
 }
 
-/* A 28px row of 28px tools around the 18px title: trimming 5px off each side keeps the title on the
-   card's 20px inset and 16px above the content, as on cards without tools. */
 .jobs-panel__head,
 .jobs-detail-tabs .domain-json-section--card > .domain-json-section__head {
 	min-height: 28px;
@@ -170,7 +164,6 @@
 	margin-inline-start: auto;
 }
 
-/* The trigger fills its container by default; here it sits beside Copy in a tool row. */
 .jobs-editor-select {
 	width: auto;
 }
@@ -182,7 +175,6 @@
 	overflow-wrap: anywhere;
 }
 
-/* In the error callout the class is the title, so it takes the title's size. */
 .senly-alert__title > .jobs-error__class {
 	font-size: inherit;
 }
@@ -193,7 +185,6 @@
 	text-wrap: pretty;
 }
 
-/* The frame only, as `.domain-json`: frames keep one line each and scroll sideways inside it, never the page. */
 .jobs-stack {
 	display: flex;
 	flex-direction: column;
@@ -235,7 +226,6 @@
 	color: var(--senly-color-foreground);
 }
 
-/* Dependency and runtime frames recede so the app's own frames read first. */
 .jobs-stack__frame[data-origin="dependency"],
 .jobs-stack__frame[data-origin="internal"] {
 	color: var(--senly-color-muted-foreground);
@@ -282,7 +272,6 @@
 	list-style: none;
 }
 
-/* An open attempt ends 16px above the next row: twice the 8px between its own parts. */
 .jobs-attempt[open] {
 	padding-block-end: 12px;
 }
@@ -332,7 +321,6 @@
 	color: var(--senly-color-muted-foreground);
 }
 
-/* The body starts on the attempt label, past the chevron. */
 .jobs-attempt__body {
 	display: flex;
 	flex-direction: column;
@@ -381,7 +369,6 @@
 	font-size: var(--senly-text-sm);
 }
 
-/* Rows and axis share one grid, so the axis's start time sits under the track's left edge. */
 .jobs-timeline__grid {
 	display: grid;
 	grid-template-columns: 8rem minmax(0, 1fr) minmax(4.5rem, auto);
@@ -474,7 +461,6 @@
 	white-space: nowrap;
 }
 
-/* Narrow: the bar takes its own line under the label and duration. */
 @container (max-width: 30rem) {
 	.jobs-timeline__grid {
 		grid-template-columns: minmax(0, 1fr) auto;

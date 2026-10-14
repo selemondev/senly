@@ -32,14 +32,11 @@ import {
 	truncationNotice,
 } from "./results-view";
 
-// Reuses the confirm sheet's statement-list styles for a dead run's finished statements.
 import "./confirm.css";
 import "./results.css";
 
-/** Rows a skeleton stands in for, matching the explorer's page placeholder. */
 const SKELETON_ROWS = 12;
 
-/** Tabs only for 2+ statements, and one grid at a time, because each `DataGrid` owns a scroller and virtualizer. */
 const StatementStrip = ({
 	statements,
 	selected,
@@ -49,8 +46,6 @@ const StatementStrip = ({
 	selected: number;
 	onSelect: (index: number) => void;
 }): ReactElement => {
-	// A new run selects the first tab but keeps the strip's old scroll, so bring the tab back into view.
-	// Scroll the strip itself; `scrollIntoView` would also move the results track above it.
 	const stripRef = useRef<HTMLDivElement>(null);
 	useEffect(() => {
 		const strip = stripRef.current;
@@ -82,7 +77,6 @@ const StatementStrip = ({
 			>
 				<TabsList aria-label="Statements">
 					{statements.map((statement, index) => {
-						// An ordinal alone tells a screen reader nothing, so the name adds the first line and time.
 						const took = `${Math.round(statement.tookMs)}ms`;
 						const summary = statementSummary(statement.sql);
 						return (
@@ -112,7 +106,6 @@ const PartialStatements = ({
 }: {
 	statements: StatementResult[];
 }): ReactElement => (
-	// The list owns its scroll because the results track clips rather than scrolls.
 	<ul className="console-confirm__statements">
 		{statements.map((statement) => (
 			<li className="console-confirm__statement" key={statement.index}>
@@ -162,7 +155,6 @@ const ResultsBar = ({
 
 			<div className="db-toolbar__spacer" />
 
-			{/* The rows on screen, client sort included, so the file matches what the reader sees. */}
 			<ConsoleExportMenu
 				source={{ columns: statement.columns, rows }}
 				statement={statement}
@@ -172,7 +164,6 @@ const ResultsBar = ({
 			<span className="db-toolbar__took" title="Time this statement took">
 				{Math.round(statement.tookMs)}ms
 			</span>
-			{/* A single statement's total would just repeat its own time. */}
 			{statementCount > 1 ? (
 				<span className="db-toolbar__took" title="Time the whole run took">
 					{Math.round(totalMs)}ms total
@@ -205,7 +196,6 @@ const StatementPanel = ({
 	onRowActivate: (row: number) => void;
 	running: boolean;
 }): ReactElement => {
-	// "No result set" is not an empty grid; a rows statement with no rows still renders its real columns.
 	if (emptyBody !== null) {
 		return (
 			<div className="db-console__empty">
@@ -215,7 +205,6 @@ const StatementPanel = ({
 		);
 	}
 
-	// A plan that didn't parse falls through to the grid, which shows the raw cell.
 	if (plan !== null) return <ExplainTree nodes={plan} />;
 
 	return (
@@ -223,7 +212,6 @@ const StatementPanel = ({
 			{notice === null ? null : (
 				<p className="db-console__truncated">{notice}</p>
 			)}
-			{/* Keyed by statement so each tab measures its own column widths. */}
 			<DataGrid
 				key={statement.index}
 				columns={columns}
@@ -241,10 +229,8 @@ const StatementPanel = ({
 
 export type QueryResultsProps = {
 	result: QueryResult | null;
-	/** Any rejection, not only the lane's: the app-wide mutation toast is off for runs, so this panel shows them all. */
 	error: Error | null;
 	running: boolean;
-	/** The page's own news, sent through this panel's status region so the console has one live region. */
 	announcement?: string;
 };
 
@@ -256,16 +242,13 @@ export const QueryResults = ({
 }: QueryResultsProps): ReactElement => {
 	const [selected, setSelected] = useState(0);
 	const [sort, setSort] = useState<DataGridSort | null>(null);
-	// An index into the displayed rows, client sort included.
 	const [activeRow, setActiveRow] = useState<number | null>(null);
 
 	const statements = result === null ? [] : result.statements;
-	// Clamped at render because a run can return fewer statements than the last.
 	const index =
 		statements.length === 0 ? -1 : Math.min(selected, statements.length - 1);
 	const statement = index < 0 ? null : (statements[index] ?? null);
 
-	// A sort or open row from another result would silently mean nothing.
 	useEffect(() => {
 		setSelected(0);
 		setSort(null);
@@ -287,7 +270,6 @@ export const QueryResults = ({
 				: consoleGridColumns(statement.columns, statement.columnTypes ?? []),
 		[statement],
 	);
-	// The header always offers sorting, so the console sorts the capped page itself; the notice says it's partial.
 	const sortedAt = useMemo(
 		() => sortColumnIndex(columns, sort),
 		[columns, sort],
@@ -317,8 +299,6 @@ export const QueryResults = ({
 		statement === null || emptyBody !== null || plan !== null
 			? null
 			: truncationNotice(statement, sortedAt >= 0);
-	// Rendered in every branch at the same spot, because a live region that mounts with text is announced unreliably.
-	// Errors are the alert's to announce, not this region's.
 	const status = (
 		<p className="studio-visually-hidden" role="status">
 			{announcement !== ""
@@ -334,7 +314,6 @@ export const QueryResults = ({
 	);
 
 	if (error !== null) {
-		// A mid-document death carries the statements that already answered on the rejection.
 		const partials =
 			error instanceof DatabaseLaneError ? error.statements : undefined;
 		return (
@@ -385,7 +364,6 @@ export const QueryResults = ({
 				rows={rows}
 				totalMs={result === null ? 0 : result.totalMs}
 				statementCount={statements.length}
-				// A plan or a column-less statement has no rows to export; disabled, not hidden, so it reads as a decision.
 				exportable={plan === null && statement.columns.length > 0}
 			/>
 			<StatementPanel

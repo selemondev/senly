@@ -31,11 +31,8 @@ export const resolveInstance = async (input: {
 		);
 	}
 
-	// The studio flag makes createSenly boot without workers or schedulers, so set it before importing.
 	input.env.SENLY_STUDIO = "1";
 
-	// jiti transpiles TypeScript under Node as well as Bun, so every package manager's runner can start Studio.
-	// interopDefault stays off so the namespace keeps `default` beside the named exports scanned below.
 	const tsconfig = join(input.cwd, "tsconfig.json");
 	const jiti = createJiti(import.meta.url, {
 		interopDefault: false,
@@ -56,7 +53,6 @@ export const resolveInstance = async (input: {
 const isSenlyInstance = (
 	value: unknown,
 ): value is ResolvedInstance["instance"] =>
-	// `in` throws on primitives, so check objectness first.
 	value instanceof Object &&
 	"options" in value &&
 	"handler" in value &&

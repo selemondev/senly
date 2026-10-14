@@ -6,7 +6,6 @@ import { usePlayback } from "../kit/client";
 
 import "./platform.css";
 
-/** The card grid; its art animates only while the section is the page's active playback scope. */
 export function PlatformGrid({
 	className,
 	children,

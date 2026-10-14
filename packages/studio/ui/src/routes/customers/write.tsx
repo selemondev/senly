@@ -60,18 +60,14 @@ import type {
 	MetadataRow,
 } from "./write-form";
 
-/** Only the detail read carries `metadata`, so it is optional. */
 type EditableCustomer = CustomerSummary & { metadata?: unknown };
 
-/** The only country code the schema accepts, shown beside the box rather than typed. */
 export const PHONE_PREFIX = "+254";
 
-/** An empty box stays empty since `+254` alone fails the schema; a pasted country code is not doubled. */
 export const phoneValue = (typed: string): string => {
 	const digits = typed.replace(/\D/gu, "");
 	const national =
 		digits.length > 9 && digits.startsWith("254") ? digits.slice(3) : digits;
-	// The leading 0 of 0712345678 is the trunk prefix for +254, not a subscriber digit.
 	const local =
 		national.length === 10 && national.startsWith("0")
 			? national.slice(1)
@@ -79,7 +75,6 @@ export const phoneValue = (typed: string): string => {
 	return local === "" ? "" : `${PHONE_PREFIX}${local}`;
 };
 
-/** Reading order, which is also the order an invalid submit walks them in. */
 const FIELD_ORDER: readonly CustomerTextField[] = [
 	"first_name",
 	"last_name",
@@ -88,7 +83,6 @@ const FIELD_ORDER: readonly CustomerTextField[] = [
 	"external_id",
 ];
 
-/** Addressed by row id, not position, so removing a row leaves the others' names alone. */
 export const metaName = (id: string, part: "key" | "value"): string =>
 	`metadata.${id}.${part}`;
 
@@ -102,29 +96,26 @@ const firstInvalidName = (
 	errors: MetadataErrors,
 	rows: MetadataRow[],
 ): string | undefined => {
-	// Dotted names walk into nested errors, so `packageDimensions.height` is found like a flat field.
 	const field = order.find(
 		(name) =>
-			name.split(".").reduce<unknown>(
-				(node, part) =>
-					typeof node === "object" && node !== null
-						? // SAFETY: a non-null object; a missing key reads as undefined, meaning no error.
-							(node as Record<string, unknown>)[part]
-						: undefined,
-				errors,
-			) !== undefined,
+			name
+				.split(".")
+				.reduce<unknown>(
+					(node, part) =>
+						typeof node === "object" && node !== null
+							? (node as Record<string, unknown>)[part]
+							: undefined,
+					errors,
+				) !== undefined,
 	);
 	if (field !== undefined) return field;
 	const row =
 		rows.find(
 			(candidate) => errors.metadataRows?.[candidate.id] !== undefined,
-		) ??
-		// A whole-map error goes to the first row, which is the one on screen.
-		(errors.metadata === undefined ? undefined : rows[0]);
+		) ?? (errors.metadata === undefined ? undefined : rows[0]);
 	return row === undefined ? undefined : metaName(row.id, "key");
 };
 
-/** The sheet body scrolls, so focus the first invalid control, found by its `name` rather than a ref per input. */
 export const useInvalidFocus = (
 	order: readonly string[],
 ): [
@@ -181,7 +172,6 @@ const TextField = ({
 	</Field>
 );
 
-/** Keyed by id: index keys would re-key the rows below a removal and lose focus. */
 export const MetadataEditor = ({
 	rows,
 	errors,
@@ -196,7 +186,6 @@ export const MetadataEditor = ({
 	<>
 		<div className="customer-sheet__meta">
 			{rows.length === 0 ? null : (
-				// Each box names its own row for screen readers, so these visible labels are hidden from them.
 				<div className="customer-sheet__meta-row" aria-hidden="true">
 					<span className="customer-sheet__meta-head">Key</span>
 					<span className="customer-sheet__meta-head">Value</span>
@@ -243,7 +232,6 @@ export const MetadataEditor = ({
 						<Button
 							variant="ghost"
 							size="icon"
-							// Named per key: a column of identical "Remove" buttons tells a screen reader nothing.
 							aria-label={`Remove metadata ${named}`}
 							disabled={disabled}
 							onClick={() => onMetadata(removeMetadataRow(rows, row.id))}
@@ -272,7 +260,6 @@ export const MetadataEditor = ({
 	</>
 );
 
-/** The box takes only the nine digits; state keeps the full `+254…` string the schema matches. */
 const PhoneField = ({
 	value,
 	error,
@@ -405,7 +392,6 @@ const CustomerSheetBody = ({
 	</div>
 );
 
-/** A backdrop click or Escape is one slip from losing typed work, so a dirty form asks first. */
 export const DiscardGuard = ({
 	open,
 	onOpenChange,
@@ -436,7 +422,6 @@ export const DiscardGuard = ({
 	</AlertDialog>
 );
 
-/** A failed write keeps the sheet open with its values; the mutation cache raises the error toast. */
 export const CustomerCreateDialog = ({
 	open,
 	onOpenChange,
@@ -468,7 +453,6 @@ export const CustomerCreateDialog = ({
 				});
 				setValues(EMPTY_CUSTOMER_FORM);
 				onOpenChange(false);
-				// Land on the new customer, since the reader created them to act on them.
 				void navigate({ to: "/customers/$id", params: { id: customer.id } });
 			},
 		});
@@ -563,7 +547,6 @@ export const CustomerEditDialog = ({
 	const [seeded, setSeeded] = useState(open);
 	const [body, focusInvalid] = useInvalidFocus(FIELD_ORDER);
 
-	// Re-read the row on each open: the update replaces the metadata column, so a stale map would lose keys.
 	if (seeded !== open) {
 		setSeeded(open);
 		if (open) {
@@ -574,7 +557,6 @@ export const CustomerEditDialog = ({
 
 	const submit = (): void => {
 		const verdict = customerUpdatePatch(form);
-		// The callable rejects an empty body, so an unchanged form just closes.
 		if (verdict.state === "unchanged") {
 			onOpenChange(false);
 			return;
@@ -666,7 +648,6 @@ export const CustomerEditDialog = ({
 	);
 };
 
-/** Delete has no undo, so the reader must type `target` before the button enables. */
 export const ConfirmDeleteDialog = ({
 	open,
 	onOpenChange,
@@ -692,7 +673,6 @@ export const ConfirmDeleteDialog = ({
 
 	const submit = (event: FormEvent<HTMLFormElement>): void => {
 		event.preventDefault();
-		// Checked here too, so a form submit can never delete what the disabled button would not.
 		if (confirmed && !pending) onDelete();
 	};
 
@@ -703,7 +683,6 @@ export const ConfirmDeleteDialog = ({
 					<AlertDialogTitle>{title}</AlertDialogTitle>
 					<AlertDialogDescription>{description}</AlertDialogDescription>
 				</AlertDialogHeader>
-				{/* Only the box sits in the form; the button joins by id so the dialog keeps its own layout. */}
 				<form id={formId} onSubmit={submit}>
 					<Field name="confirmation">
 						<FieldLabel>{`Type ${target} to confirm`}</FieldLabel>

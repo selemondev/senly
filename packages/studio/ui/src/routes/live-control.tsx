@@ -13,7 +13,6 @@ const STATE_LABEL = {
 	reconnecting: "Reconnecting…",
 } as const satisfies Record<StreamState, string>;
 
-/** The dot and the state's word share one status region, so a screen reader hears one change per transition. */
 export const LiveControl = ({
 	live,
 	state,

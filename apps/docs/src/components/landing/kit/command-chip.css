@@ -1,5 +1,3 @@
-/* The Select ships as a bordered field; in the chip it is just the logo and a chevron. Doubled
-   classes beat the library's zero-specificity rules without !important. */
 .command-chip__picker.senly-select-trigger {
 	width: auto;
 	height: 1.75rem;

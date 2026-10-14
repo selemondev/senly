@@ -26,14 +26,11 @@ const LONG_HOUR = new Intl.DateTimeFormat(undefined, {
 
 const hourTick = (start: string): string => HOUR.format(new Date(start));
 
-/** The tooltip's label is the hovered bucket's `start`. */
 const hourLabel = (start: string | number | undefined): string | null =>
 	start === undefined ? null : LONG_HOUR.format(new Date(String(start)));
 
-// The right inset holds what of the last hour's label passes its bar slot, so the tick stays inside the plot.
 const MARGIN = { top: 8, right: 4, bottom: 0, left: 0 };
 
-/** Completed and failed jobs per hour as stacked bars; a card-coloured edge parts the two series where they meet. */
 export const FinishedJobsChart = ({
 	hours,
 }: {
@@ -109,11 +106,9 @@ export const FinishedJobsChart = ({
 	</ChartContainer>
 );
 
-// Mixed toward the foreground, not the card, so the bars hold 3:1 against the card in both themes.
 const AVERAGE_RUN =
 	"color-mix(in srgb, var(--senly-color-brand) 60%, var(--senly-color-foreground))";
 
-/** Run time and queue wait differ by an order of magnitude, so each draws on its own axis. */
 const DURATION_SERIES = {
 	run: {
 		p95DurationMs: { label: "p95 run", color: "var(--senly-color-brand)" },
@@ -124,14 +119,12 @@ const DURATION_SERIES = {
 	},
 } as const;
 
-/** Steps whose multiples read as round seconds, so ticks land on 0.5 s or 5 s rather than 650 ms. */
 const SECOND_STEPS_MS = [
 	50, 100, 200, 250, 500, 1_000, 2_000, 2_500, 5_000, 10_000, 15_000, 30_000,
 	60_000, 120_000, 300_000, 600_000, 900_000, 1_800_000, 3_600_000,
 ];
 const SECONDS = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 
-/** At most four round intervals from zero to just past the tallest bar. */
 const durationTicks = (peakMs: number): number[] => {
 	const step =
 		SECOND_STEPS_MS.find((candidate) => peakMs / candidate <= 4) ??
@@ -140,10 +133,6 @@ const durationTicks = (peakMs: number): number[] => {
 	return Array.from({ length: top / step + 1 }, (_, index) => index * step);
 };
 
-/**
- * Duration per hour as bars, one chart per series group; an hour with nothing finished leaves a gap.
- * Recharts pulls in d3, so this module loads on its own the first time the Metrics tab draws.
- */
 export const DurationChart = ({
 	buckets,
 	series,
@@ -152,7 +141,6 @@ export const DurationChart = ({
 	series: keyof typeof DURATION_SERIES;
 }): ReactElement => {
 	const config = DURATION_SERIES[series];
-	// Two series share each hour's slot: the average draws over the p95 it never exceeds, parted by a card-coloured edge.
 	const overlay = series === "run";
 	const ticks = durationTicks(
 		Math.max(

@@ -1,4 +1,3 @@
-// The route writes into a recording response, so assertions read exactly the bytes a client would.
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { describe, expect, it, vi } from "vitest";
@@ -34,7 +33,6 @@ const record = (
 const fakeRequest = (headers: Record<string, string> = {}): IncomingMessage =>
 	({ headers }) as unknown as IncomingMessage;
 
-/** `writeHead` is recorded apart from `statusCode` because the lane uses it only to open a stream. */
 const fakeResponse = () => {
 	const written: string[] = [];
 	const bodies: string[] = [];
@@ -95,7 +93,6 @@ const settleRecorder = (): {
 	};
 };
 
-/** Fakes @senly/logger's default stream; filtering stays the lane's job. */
 const fakeLogSource = (records: Array<Record<string, unknown>>) => {
 	const listeners: Array<(event: Record<string, unknown>) => void> = [];
 	const source: LogStreamSource = {
@@ -314,7 +311,6 @@ describe("system lane streams", () => {
 	});
 
 	it("lifts a runtime-event record's domain, action, outcome and message to the fields the filters and the tail read", async () => {
-		// emitEvent logs the facets in the event payload and the message in the request log, never at the top level.
 		const runtimeEvent = (id: string, type: string, domain: string) => ({
 			id,
 			level: "info",
@@ -339,8 +335,7 @@ describe("system lane streams", () => {
 		const logData = (written: string[]): Array<Record<string, unknown>> =>
 			written.flatMap((chunk) =>
 				chunk.includes("event: log\n")
-					? // SAFETY: the lane serializes every log frame's data as a json object.
-						[
+					? [
 							JSON.parse(chunk.split("data: ")[1] ?? "") as Record<
 								string,
 								unknown
@@ -568,7 +563,6 @@ describe("system lane streams", () => {
 			"logs.stream",
 		);
 		const harness = fakeResponse();
-		// The client vanished after flushHeaders, so the first write throws and finish() runs before open().
 		let writes = 0;
 		harness.raw.write = () => {
 			writes += 1;
@@ -585,7 +579,6 @@ describe("system lane streams", () => {
 			settle,
 		);
 
-		// No listener may leak onto the process-lifetime source, and the stream settles once.
 		expect(logs.listeners).toHaveLength(0);
 		expect(settlements).toHaveLength(1);
 	});

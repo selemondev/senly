@@ -24,13 +24,10 @@
 	);
 }
 
-/* :where() cannot hold a pseudo-element, so the placeholder sits outside it or the rule is dropped. */
 :where(.senly-input)::placeholder {
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
-/* Focus recolours the border and doubles it inward, so the field shows one colour with no gap.
- * border-color leaves the transition so the border turns in the same frame as the outline. */
 :where(.senly-input:focus-visible) {
 	border-color: var(--senly-color-ring, #c94600);
 	outline: 1px solid var(--senly-color-ring, #c94600);
@@ -40,7 +37,6 @@
 
 :where(.senly-input[aria-invalid="true"]) {
 	border-color: var(--senly-color-destructive, #d02334);
-	/* A second ring doubles the edge so invalid differs from rest by weight, not hue alone. */
 	box-shadow: 0 0 0 1px var(--senly-color-destructive, #d02334);
 }
 

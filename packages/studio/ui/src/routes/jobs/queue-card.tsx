@@ -17,7 +17,6 @@ const COUNT = new Intl.NumberFormat("en-US");
 
 const HOUR_MS = 3_600_000;
 
-/** Jobs a worker could pick up once the queue runs; a paused queue holds its waiting jobs in `paused`. Delayed jobs are not counted. */
 export const queueBacklog = (queue: OverviewQueue): number =>
 	queue.counts.waiting +
 	queue.counts.paused +
@@ -31,7 +30,6 @@ const BACKLOG_STATES = [
 	"waiting-children",
 ] as const satisfies ReadonlyArray<JobListState>;
 
-/** The one state that holds the whole backlog, so a link to it lists every job the count promised. */
 export const backlogState = (
 	queue: OverviewQueue,
 ): JobListState | undefined => {
@@ -51,7 +49,6 @@ export const sumHourly = (
 	return { completed, failed };
 };
 
-/** The start of the oldest of the 24 hourly buckets: the connector aligns buckets to the hour, so the window opens 23 hours before the current hour began. */
 export const hourlyWindowStart = (iso: string): string => {
 	const now = Date.parse(iso);
 	return new Date(
@@ -61,7 +58,6 @@ export const hourlyWindowStart = (iso: string): string => {
 
 export type ThroughputHour = HourlyCounts & { start: string };
 
-/** Finished jobs per hour across every queue, oldest first; a shorter series lines up with the current hour. */
 export const throughputHours = (
 	queues: ReadonlyArray<OverviewQueue>,
 	computedAt: string,
@@ -85,7 +81,6 @@ export const throughputHours = (
 	});
 };
 
-/** The busiest hour of any queue, so every sparkline shares one scale. */
 export const hourlyPeak = (queues: ReadonlyArray<OverviewQueue>): number => {
 	let peak = 1;
 	for (const queue of queues)
@@ -96,9 +91,7 @@ export const hourlyPeak = (queues: ReadonlyArray<OverviewQueue>): number => {
 
 export type OverviewStats = {
 	active: number;
-	/** `null` when no queue reports a worker count. */
 	workers: number | null;
-	/** Waiting plus paused: a paused queue's jobs still wait. */
 	waiting: number;
 	paused: number;
 	waitingQueues: number;
@@ -106,7 +99,6 @@ export type OverviewStats = {
 	delayedQueues: number;
 	failed: number;
 	completed: number;
-	/** Failed share of the jobs that finished in the last 24 hours; `null` when none finished. */
 	errorRate: number | null;
 };
 
@@ -158,10 +150,6 @@ const isStalled = (queue: OverviewQueue): boolean =>
 const jobs = (count: number): string =>
 	count === 1 ? "1 job" : `${COUNT.format(count)} jobs`;
 
-/**
- * Worst condition first: a paused queue is paused whatever else holds, waiting jobs with no worker outrank
- * failures, and "Failing" means failures in the current hour, not old failed jobs still kept.
- */
 export const queueStatus = (queue: OverviewQueue): QueueStatus => {
 	if (queue.paused) return "paused";
 	if (isStalled(queue)) return "stalled";
@@ -190,9 +178,7 @@ export const queueStatusDetail = (queue: OverviewQueue): string | undefined => {
 export type AttentionQueue = {
 	name: string;
 	label: string;
-	/** Runs filtered to this queue, narrowed to `state` when set. */
 	state?: JobListState | undefined;
-	/** What the link opens, read after the queue label: `2 jobs waiting`. */
 	detail: string;
 };
 
@@ -221,7 +207,6 @@ const GROUP_TONE: Record<AttentionGroup["id"], AttentionGroup["tone"]> = {
 	failed: "negative",
 };
 
-/** One row per condition by severity: waiting jobs with no worker, then failed jobs, then paused queues; empty groups drop. */
 export const buildAttention = (
 	queues: ReadonlyArray<OverviewQueue>,
 ): AttentionGroup[] => {
@@ -280,7 +265,6 @@ const SPARK_BAR = 4;
 const SPARK_GAP = 1;
 const SPARK_HEIGHT = 24;
 
-/** Completed stacked under failed, one bar per hour, scaled to `peak` so rows compare. */
 export const QueueSparkline = ({
 	hourly,
 	label,
@@ -316,7 +300,6 @@ export const QueueSparkline = ({
 			/>
 			{hourly.map((hour, index) => {
 				const x = index * (SPARK_BAR + SPARK_GAP);
-				// A busy hour beside a quiet one still shows the quiet one: any job is at least one pixel.
 				const done =
 					hour.completed === 0
 						? 0
@@ -376,7 +359,6 @@ export const QueueWorkers = ({
 		</span>
 	);
 
-/** A count that opens Runs filtered to its queue and state. */
 export const QueueCount = ({
 	queue,
 	state,

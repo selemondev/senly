@@ -7,7 +7,6 @@ import { initialBenefitsSearch } from "./search";
 
 type BenefitsView = "benefits" | "grants";
 
-/** Each view is its own route so a filtered link survives a reload; switching tabs replaces history. */
 export const BenefitsTabs = ({
 	view,
 }: {

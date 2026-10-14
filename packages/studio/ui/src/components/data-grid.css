@@ -1,4 +1,3 @@
-/* The virtualizer measures the 32px rows, so borders must sit inside the box even without a global reset. */
 .senly-grid,
 .senly-grid *,
 .senly-grid *::before,
@@ -18,11 +17,9 @@
 	font-variant-numeric: tabular-nums;
 	outline: none;
 	overscroll-behavior: contain;
-	/* Lets the empty state and busy bar size to the visible width (`cqw`). */
 	container-type: inline-size;
 }
 
-/* Inset because an outer ring would be clipped by the scroll container's parent. */
 .senly-grid:focus-visible {
 	outline: 2px solid var(--senly-color-ring);
 	outline-offset: -2px;
@@ -34,7 +31,6 @@
 	z-index: 2;
 }
 
-/* Must match `ROW_HEIGHT` in data-grid.tsx, which the virtualizer positions rows from. */
 .senly-grid__row {
 	display: flex;
 	align-items: stretch;
@@ -56,7 +52,6 @@
 	align-items: center;
 	justify-content: flex-end;
 	padding: 0 8px;
-	/* Inherits the row colour so hover and the active row read as one band across the sticky edge. */
 	background-color: inherit;
 	border-right: 1px solid var(--senly-color-border);
 	color: var(--senly-color-muted-foreground);
@@ -65,7 +60,6 @@
 	line-height: var(--senly-leading-sm);
 }
 
-/* Keeps the header surface on hover so the sticky corner never lights up with the data rows. */
 .senly-grid__gutter--head {
 	z-index: 3;
 	background-color: var(--senly-color-card);
@@ -86,7 +80,6 @@
 	letter-spacing: var(--senly-tracking-caps);
 }
 
-/* The resize handle reaches into the next column, so the button clips instead of the cell; the 15px padding is the handle's grab area. */
 .senly-grid__cell--head {
 	position: relative;
 	padding-right: 15px;
@@ -98,7 +91,6 @@
 	letter-spacing: normal;
 }
 
-/* The active-cell ring shows only while the grid has focus, so first paint shows no cursor. */
 .senly-grid:focus-within .senly-grid__cell[data-active="true"] {
 	outline: 2px solid var(--senly-color-ring);
 	outline-offset: -2px;
@@ -139,7 +131,6 @@
 	outline-offset: -2px;
 }
 
-/* The name ellipsises only after the type is gone, so key badges and the sort arrow stay visible. */
 .senly-grid__head-name {
 	flex: 0 1 auto;
 	min-width: 0;
@@ -150,7 +141,6 @@
 }
 
 .senly-grid__head-type {
-	/* A zero basis makes the type give way first; a weighted shrink would still ellipsise the name. */
 	flex: 1 1 0;
 	max-width: max-content;
 	min-width: 0;
@@ -183,7 +173,6 @@
 	height: 12px;
 }
 
-/* The `::before` widens the grab area to 24px and stops where the next header button starts; `z-index: 1` stays under the gutter's 3. */
 .senly-grid__resizer {
 	position: absolute;
 	top: 0;
@@ -203,7 +192,6 @@
 	inset: 0 -9px;
 }
 
-/* Bleeding past the last column would add horizontal scroll, so its grab area sits inward. */
 .senly-grid__cell--head:last-child {
 	padding-right: 24px;
 }
@@ -222,7 +210,6 @@
 	}
 }
 
-/* Focus rings the whole bar so it reads apart from hover; inset because the header row clips at the edges. */
 .senly-grid__resizer:focus-visible {
 	outline: 2px solid var(--senly-color-ring);
 	outline-offset: -2px;
@@ -245,12 +232,10 @@
 	left: 0;
 }
 
-/* Rows stay mounted while a page loads, so nothing moves between pages. */
 .senly-grid[data-fetching="true"] .senly-grid__body {
 	opacity: 0.55;
 }
 
-/* The negative margin keeps the bar out of flow so rows never shift; `cqw` and sticky keep it in view when scrolled sideways. */
 .senly-grid__busy {
 	position: sticky;
 	left: 0;
@@ -280,7 +265,6 @@
 	}
 }
 
-/* A solid bar still says "loading" without the motion. */
 @media (prefers-reduced-motion: reduce) {
 	.senly-grid__busy::after {
 		animation: none;
@@ -288,7 +272,6 @@
 	}
 }
 
-/* The body spans every column, so centring in it would hide the text on a wide table; it uses the viewport width instead. */
 .senly-grid__empty {
 	position: sticky;
 	left: 0;

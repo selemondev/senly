@@ -1,13 +1,3 @@
-/*
- * The inbox quietly steps back to the moment before the due-date email went out, then that email
- * arrives as a compact row, pushing the earlier ones down, and opens into the raised card.
- * The shifts mirror the card's fixed layout: 215.5px tall, 74.5px down to the header's bottom
- * border, 10px gap to the first row.
- * Curves are literal because Chromium ignores var() in keyframe timing functions:
- * cubic-bezier(0.23, 1, 0.32, 1) is --pf-ease, cubic-bezier(0.65, 0, 0.35, 1) is --pf-ease-in-out.
- */
-
-/* The card drops from one row pitch above in step with the rows it pushes, so they never overlap. */
 .pf-emails__card {
 	animation:
 		pf-emails-drop var(--pf-cycle) linear calc(var(--pf-delay) * 1s) infinite
@@ -40,7 +30,6 @@
 		opacity: 1;
 		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
 	}
-	/* Wide enough to leave the card's shadow unclipped, with corners concentric to the card's. */
 	2.143% {
 		opacity: 0;
 		clip-path: inset(-32px round 44px);

@@ -1,4 +1,3 @@
-// Guard, status translations and the journal line are socket facts, so these cases boot a real connector.
 import { mkdtempSync } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -38,7 +37,6 @@ afterEach(async () => {
 	);
 });
 
-/** The journal line lands after `fetch` resolves with nothing to await, so poll the condition instead of sleeping. */
 const until = async (
 	what: string,
 	reached: () => Promise<boolean> | boolean,
@@ -56,7 +54,6 @@ const readEntries = async (root: string): Promise<RpcJournalEntry[]> =>
 	(await readFile(journalPath(root), "utf8").catch(() => ""))
 		.split("\n")
 		.filter((line) => line !== "")
-		// SAFETY: the journal writes one entry per line.
 		.map((line) => JSON.parse(line) as RpcJournalEntry);
 
 const entries = async (
@@ -128,7 +125,6 @@ const handshake = () =>
 		readOnly: false,
 	});
 
-/** A rejecting `ctxPromise` exercises the lane's `no_context` degrade through a real socket. */
 const bootSystem = async (
 	records: Array<Record<string, unknown>> = [],
 	ctxPromise?: Promise<SystemContext>,
@@ -168,7 +164,6 @@ const bootBare = async (): Promise<{ url: string; token: string }> => {
 	return { url: server.url, token };
 };
 
-/** The reader pumps the body into `seen`, so a case can wait for a frame and still assert over everything sent. */
 const openStream = async (input: {
 	url: string;
 	token: string;
@@ -272,7 +267,6 @@ describe("studio connector system routes", () => {
 		const lines = await entries(root, 1);
 		const entry = lines[lines.length - 1];
 		if (entry === undefined) throw new Error("the stream left no journal line");
-		// The sentinel counts as an event, so connected plus one log frame is two.
 		expect(entry).toMatchObject({
 			lane: "system",
 			op: "logs.stream",
@@ -333,7 +327,6 @@ describe("studio connector system routes", () => {
 		});
 		await tail(stream.reader, stream.seen, (text) => text.includes("third"));
 
-		// Replay is record 3 only: the sentinel has no id, and one log frame crossed the wire.
 		expect(stream.seen.text).not.toContain("first");
 		expect(stream.seen.text).not.toContain("second");
 		expect(stream.seen.text.match(/event: log\n/g)).toHaveLength(1);

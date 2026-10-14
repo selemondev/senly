@@ -1,6 +1,3 @@
-// The adapter keeps no raw-SQL path, so the lane reads `senly.options.database` with the SDK adapter router's own checks.
-// Every read runs inside `begin read only` with a `statement_timeout`, so neither path can write.
-// Kysely is driven structurally so Studio does not pin the app's kysely release.
 import { StudioDatabaseError, toDatabaseError } from "./errors";
 
 export type SqlExecutor = {
@@ -10,12 +7,9 @@ export type SqlExecutor = {
 	close?(): Promise<void>;
 };
 
-/** Rows are positional arrays aligned with `fields`, so two output columns that share a name keep both values. */
 export type SqlStatementResult = {
 	rows: unknown[][];
-	/** `dataTypeID` is the column's type oid, which `pg` reports and kysely's connection does not. */
 	fields: readonly { name: string; dataTypeID?: number }[];
-	/** The command tag's count, or null; not `rows.length`, since RETURNING rows can differ from the tag. */
 	affectedCount?: number | null;
 };
 
@@ -24,25 +18,17 @@ export type SqlStatement = (
 	params: readonly unknown[],
 ) => Promise<SqlStatementResult>;
 
-/** Long enough for a cold count, short enough that a runaway explorer read fails fast instead of holding the app's connection. */
 export const STATEMENT_TIMEOUT_MS = 5000;
 
 type QueryRows = {
 	rows?: unknown[];
-	/** `pg` reports output columns here; kysely's connection does not. */
 	fields?: readonly { name: string; dataTypeID?: number }[];
-	/** `pg` calls the command tag's count `rowCount`; drivers pass it through. */
 	rowCount?: number | null;
 };
 
-/**
- * True when the statement opened its own transaction. node-postgres does not reset a released connection,
- * so an app can leak an open transaction; read this before `begin read only`, which would hide it.
- */
 export const OWN_TRANSACTION_COLUMN =
 	"(transaction_timestamp() = statement_timestamp()) as own";
 
-/** Proves the session is the lane's own; an unreadable answer counts as inherited. */
 export const isOwnSession = (row: unknown): boolean => {
 	if (!(row instanceof Object) || !("own" in row)) return false;
 	return row.own === true;
@@ -54,7 +40,6 @@ export const inheritedTransaction = (): StudioDatabaseError =>
 		"this connection arrived inside a transaction the lane did not open: running here would put the read inside the app's transaction, and ending it would commit or discard work that is not the lane's. Nothing was sent.",
 	);
 
-/** `"array"` asks for positional rows, which only `pg` can build; otherwise rows are keyed by column name. */
 type RunStatement = (
 	text: string,
 	params: readonly unknown[],
@@ -71,7 +56,6 @@ type TypeParsers = {
 	getTypeParser(oid: number, format?: string): TypeParser;
 };
 
-/** The config form of `pg`'s `query`: the only one that carries `rowMode` and per-query `types`. */
 type PgQuery = {
 	text: string;
 	values: readonly unknown[];
@@ -91,10 +75,6 @@ const DATE_ARRAY_OID = 1182;
 const TEXT_OID = 25;
 const TEXT_ARRAY_OID = 1009;
 
-/**
- * `pg` parses a `date` into local midnight, which then encodes as an instant shifted by the host's time zone,
- * so dates and date arrays are read with the client's own text parsers and arrive as `YYYY-MM-DD`.
- */
 const datesAsText = (client: PgClientLike): TypeParsers | undefined => {
 	const parserOf = client.getTypeParser?.bind(client);
 	if (parserOf === undefined) return undefined;
@@ -111,7 +91,6 @@ const datesAsText = (client: PgClientLike): TypeParsers | undefined => {
 	};
 };
 
-/** Matches kysely's `CompiledQuery`, raw node included, so an executor that inspects it behaves as with `CompiledQuery.raw`. */
 type CompiledQueryLike = {
 	sql: string;
 	parameters: readonly unknown[];
@@ -155,7 +134,6 @@ const compileRaw = (
 type DriverCandidate = Record<string, unknown>;
 
 const asCandidate = (value: unknown): DriverCandidate | null =>
-	// SAFETY: every member still reads as `unknown` and is checked before use.
 	value instanceof Object ? (value as DriverCandidate) : null;
 
 const isPgPool = (database: DriverCandidate): database is PgPoolLike =>
@@ -184,21 +162,17 @@ const readOnly = (
 	withConnection: WithConnection,
 	timeoutMs: number,
 ): SqlExecutor["query"] => {
-	// `set local` takes a literal, not a bind parameter, so the budget is forced to an integer.
 	const budget = Math.max(1, Math.floor(timeoutMs));
 	return async <T>(text: string, params: readonly unknown[]) => {
 		try {
 			return await withConnection(async (statement) => {
-				// Probe before `begin`: on a leaked transaction, this path's `commit` would commit the app's work.
 				const probe = await statement(`select ${OWN_TRANSACTION_COLUMN}`, []);
 				if (!isOwnSession(probe.rows?.[0])) throw inheritedTransaction();
 				await statement("begin read only", []);
 				try {
-					// `set local` reverts with the transaction, so the budget never leaks onto a pooled connection.
 					await statement(`set local statement_timeout = ${budget}`, []);
 					const result = await statement(text, params);
 					await statement("commit", []);
-					// SAFETY: `T` is the caller's declared row shape, as with `pool.query<T>`.
 					return { rows: (result.rows ?? []) as T[] };
 				} catch (error) {
 					await statement("rollback", []).catch(() => undefined);
@@ -211,16 +185,13 @@ const readOnly = (
 	};
 };
 
-/** Kysely cannot request array mode, so its rows arrive keyed by name with duplicate column names already merged. */
 const positional = (
 	result: QueryRows,
 ): Pick<SqlStatementResult, "rows" | "fields"> => {
 	const rows = result.rows ?? [];
 	if (rows.length === 0 || Array.isArray(rows[0])) {
-		// SAFETY: array mode builds every row of a result as an array.
 		return { rows: rows as unknown[][], fields: result.fields ?? [] };
 	}
-	// SAFETY: outside array mode, a driver row is an object keyed by output column name.
 	const keyed = rows as Record<string, unknown>[];
 	const names = Object.keys(keyed[0] ?? {});
 	return {
@@ -248,8 +219,6 @@ const executorOver = (
 				try {
 					return await run(asStatement(statement));
 				} catch (error) {
-					// A failed callback can leave a transaction open on a pooled connection. Rolling back only on
-					// failure keeps "there is no transaction in progress" out of the app's log.
 					await statement("rollback", []).catch(() => undefined);
 					throw error;
 				}
@@ -279,7 +248,6 @@ const poolExecutor = (pool: PgPoolLike, timeoutMs: number): SqlExecutor =>
 const kyselyExecutor = (kysely: KyselyLike, timeoutMs: number): SqlExecutor =>
 	executorOver(
 		(run) =>
-			// `connection()` pins one connection, so the transaction and the statement share a session.
 			kysely
 				.connection()
 				.execute((connected) =>
@@ -311,7 +279,6 @@ const dialectExecutor = (
 				await driver.releaseConnection(connection);
 			}
 		}, timeoutMs),
-		// Kysely's driver ends its pool on destroy, and that pool may be shared with the app.
 		close: async () => {
 			if (started !== null) await driver.destroy?.();
 		},
@@ -341,7 +308,6 @@ export const resolveSqlExecutor = (
 
 	const candidate = asCandidate(database);
 	if (candidate !== null) {
-		// Same order as the SDK's adapter router, so Studio reads through whatever the app booted on.
 		if (isKyselyHolder(candidate))
 			return kyselyExecutor(candidate.db, timeoutMs);
 		if (isDialectHolder(candidate)) {

@@ -44,7 +44,6 @@ import type { PaymentIntentsSearch } from "./search";
 
 const route = getRouteApi("/payment-intents/");
 
-/** The status filter's "no filter" option — a Select needs a non-empty value. */
 const ALL = "__all";
 
 const STATUS_ITEMS: Record<string, string> = {

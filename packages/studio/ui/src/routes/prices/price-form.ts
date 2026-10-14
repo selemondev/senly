@@ -15,7 +15,6 @@ import {
 } from "../customers/write-form";
 import type { MetadataRow } from "../customers/write-form";
 
-/** Stripe's dashboard order and names: "Graduated" is what most readers call `TIERED`. */
 export const PRICING_MODELS = [
 	{
 		model: "FLAT",
@@ -48,7 +47,6 @@ export const PRICING_MODELS = [
 	description: string;
 }[];
 
-/** Restates `UsageAggregation` from `@senly/shared`, which studio does not depend on. */
 export const USAGE_AGGREGATIONS = [
 	{ aggregation: "SUM", label: "Sum" },
 	{ aggregation: "COUNT", label: "Count" },
@@ -59,7 +57,6 @@ export const USAGE_AGGREGATIONS = [
 export type UsageAggregation =
 	(typeof USAGE_AGGREGATIONS)[number]["aggregation"];
 
-/** `TransformQuantityRound` in `@senly/shared`, restated for the same reason. */
 export const QUANTITY_ROUNDINGS = [
 	{ rounding: "UP", label: "Round up" },
 	{ rounding: "DOWN", label: "Round down" },
@@ -67,14 +64,12 @@ export const QUANTITY_ROUNDINGS = [
 ] as const;
 export type QuantityRounding = (typeof QUANTITY_ROUNDINGS)[number]["rounding"];
 
-/** Every box is typed text; amounts are major units, converted once on send. */
 export type PriceTierRow = {
 	upTo: string;
 	unitAmount: string;
 	flatAmount: string;
 };
 
-/** Holds every model's boxes so switching back keeps input; {@link visibleFields} decides what is sent. */
 export type PriceFormValues = {
 	billing: PriceType;
 	model: PricingModel;
@@ -86,7 +81,6 @@ export type PriceFormValues = {
 	packageSize: string;
 	rounding: QuantityRounding;
 	meterId: string | null;
-	/** A metered price is sent with the meter's aggregation, never with `aggregation`. */
 	meterAggregation: string | null;
 	tiers: PriceTierRow[];
 	active: boolean;
@@ -94,7 +88,6 @@ export type PriceFormValues = {
 	metadata: MetadataRow[];
 };
 
-/** Billing, model, active, "make default" and metadata are always shown, so they are not listed. */
 export type PriceField =
 	| "amount"
 	| "tiers"
@@ -112,7 +105,6 @@ const emptyTier = (): PriceTierRow => ({
 	flatAmount: "",
 });
 
-/** A function so no caller shares its arrays; selects start on the SDK's defaults, else the common case. */
 export const emptyPriceForm = (): PriceFormValues => ({
 	billing: "ONE_TIME",
 	model: "FLAT",
@@ -139,10 +131,6 @@ const TIER_MODELS: Readonly<Record<PricingModel, boolean>> = {
 	VOLUME: true,
 };
 
-/**
- * Mirrors the SDK refinements that the `prices` check constraints repeat.
- * A metered price needs an interval as a recurring one does; trials are offered with Recurring only.
- */
 export const visibleFields = (
 	values: Pick<PriceFormValues, "billing" | "model">,
 ): ReadonlySet<PriceField> => {
@@ -171,7 +159,6 @@ export const visibleFields = (
 const MAJOR_UNITS = /^(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?$/u;
 const GROUPED_COUNT = /^\d{1,3}(?:,\d{3})+$/u;
 
-/** Integer arithmetic on the digits, since `Math.round(x * 100)` turns `1.005` into `100` and hides a third decimal. */
 export const toMinorUnits = (major: string): number | null => {
 	const match = MAJOR_UNITS.exec(major.trim());
 	if (match === null) return null;
@@ -189,7 +176,6 @@ export const majorText = (minor: number): string => {
 		: `${whole}.${String(cents).padStart(2, "0")}`;
 };
 
-/** `Number("")` is 0, so an empty box is no number; other text becomes NaN for the schema to reject. */
 const countFrom = (text: string): number | undefined => {
 	const trimmed = text.trim();
 	if (trimmed === "") return undefined;
@@ -200,7 +186,6 @@ const countFrom = (text: string): number | undefined => {
 
 const COUNT_FORMAT = new Intl.NumberFormat("en-US");
 
-/** Every stored number is a Postgres `integer` the SDK never checks, so a larger one fails the insert as a 500. */
 export const INTEGER_MAX = 2_147_483_647;
 const COUNT_TOO_LARGE = `Enter a number up to ${COUNT_FORMAT.format(INTEGER_MAX)}`;
 export const AMOUNT_TOO_LARGE = `Enter an amount up to ${new Intl.NumberFormat(
@@ -208,7 +193,6 @@ export const AMOUNT_TOO_LARGE = `Enter an amount up to ${new Intl.NumberFormat(
 	{ minimumFractionDigits: 2 },
 ).format(INTEGER_MAX / 100)}`;
 
-/** Sorted so the unbounded tier is last, the one place the editor puts it. */
 const tierRowsFrom = (tiers: PriceDetail["tiers"]): PriceTierRow[] => {
 	if (tiers.length === 0) return [emptyTier()];
 	const rows = [...tiers]
@@ -220,7 +204,6 @@ const tierRowsFrom = (tiers: PriceDetail["tiers"]): PriceTierRow[] => {
 		.map((tier) => ({
 			upTo: tier.upTo === null ? "" : String(tier.upTo),
 			unitAmount: majorText(tier.unitAmount),
-			// An empty flat fee box already means none, and reads cleaner than 0.
 			flatAmount: tier.flatAmount === 0 ? "" : majorText(tier.flatAmount),
 		}));
 	return withOpenEnd(rows);
@@ -232,7 +215,6 @@ const isAggregation = (value: string | null): value is UsageAggregation =>
 const isRounding = (value: string | null): value is QuantityRounding =>
 	QUANTITY_ROUNDINGS.some((option) => option.rounding === value);
 
-/** Duplicate is how a price changes, so the copy starts active and inherits the default; unused settings take the empty form's. */
 export const duplicatePriceForm = (detail: PriceDetail): PriceFormValues => {
 	const { price } = detail;
 	const empty = emptyPriceForm();
@@ -266,7 +248,6 @@ export const duplicatePriceForm = (detail: PriceDetail): PriceFormValues => {
 	};
 };
 
-/** The final row runs to infinity, so it has no bound to hold. */
 const withOpenEnd = (tiers: PriceTierRow[]): PriceTierRow[] =>
 	tiers.map((tier, index) =>
 		index === tiers.length - 1 && tier.upTo !== ""
@@ -274,14 +255,12 @@ const withOpenEnd = (tiers: PriceTierRow[]): PriceTierRow[] =>
 			: tier,
 	);
 
-/** New rows go above the final "and above" tier so its price never has to be retyped. */
 export const addTier = (tiers: readonly PriceTierRow[]): PriceTierRow[] => [
 	...tiers.slice(0, -1),
 	emptyTier(),
 	...tiers.slice(-1),
 ];
 
-/** A table always has a row to price the units above the last bound. */
 export const removeTier = (
 	tiers: readonly PriceTierRow[],
 	index: number,
@@ -299,7 +278,6 @@ export const editTier = (
 		tiers.map((tier, at) => (at === index ? { ...tier, ...patch } : tier)),
 	);
 
-/** The single reading of a typed bound, so the tier editor and validation never disagree. */
 export const boundFrom = (text: string): number | undefined => {
 	const count = countFrom(text);
 	return count !== undefined && Number.isInteger(count) && count > 0
@@ -307,7 +285,6 @@ export const boundFrom = (text: string): number | undefined => {
 		: undefined;
 };
 
-/** A bound still being typed shows as "…" rather than a range that is not true. */
 export const tierRangeLabel = (
 	tiers: readonly PriceTierRow[],
 	index: number,
@@ -329,7 +306,6 @@ export type PriceFormErrors = { [Field in PriceField]?: string } & {
 	tierRows?: Record<number, PriceTierErrors>;
 	metadata?: string;
 	metadataRows?: Record<string, string>;
-	/** A rejection no box owns, kept so an invalid verdict always carries a message. */
 	form?: string;
 };
 
@@ -362,7 +338,6 @@ type Money =
 	| { state: "too_large" }
 	| { state: "ok"; minor: number };
 
-/** A minus sign gets its own message, since "at most two decimals" means nothing to someone who typed `-5`. */
 const moneyFrom = (text: string): Money => {
 	const trimmed = text.trim();
 	if (trimmed === "") return { state: "empty" };
@@ -395,7 +370,6 @@ const tierError = (
 	row[field] ??= message;
 };
 
-/** Checks tier order on the breaking row only, so one mistyped bound is not blamed on every row below. */
 const draftTiers = (
 	tiers: readonly PriceTierRow[],
 	errors: PriceFormErrors,
@@ -443,7 +417,6 @@ const draftTiers = (
 	});
 };
 
-/** The form pre-checks the SDK's path-less refinements; other box-less issues show only if nothing else explains the rejection. */
 const issueErrors = (
 	issues: readonly { path: PropertyKey[]; message: string }[],
 	values: PriceFormValues,
@@ -489,7 +462,6 @@ const issueErrors = (
 					break;
 				}
 				const message = tierField === "upTo" ? BOUND_FORMAT : AMOUNT_FORMAT;
-				// SAFETY: a tier path is `tiers.<index>.<leaf>`, so `part` is the row index.
 				tierError(errors, part as number, tierField, message);
 				break;
 			}
@@ -507,7 +479,6 @@ const issueErrors = (
 	return errors;
 };
 
-/** The SDK rejects a metered price whose aggregation differs from its meter's, so it takes the meter's. */
 export const priceAggregation = (
 	values: Pick<PriceFormValues, "billing" | "aggregation" | "meterAggregation">,
 ): UsageAggregation | null => {
@@ -517,7 +488,6 @@ export const priceAggregation = (
 		: null;
 };
 
-/** Sends only visible fields, since the SDK and check constraints reject, say, an aggregation on a Standard price. */
 export const validatePriceCreate = (
 	values: PriceFormValues,
 	productId: string,
@@ -543,14 +513,11 @@ export const validatePriceCreate = (
 	if (visible.has("aggregation")) {
 		const aggregation = priceAggregation(values);
 		if (aggregation !== null) body.usage_aggregation = aggregation;
-		// A duplicate's meter may be gone from the list, leaving no aggregation to send.
 		else if (values.meterId !== null) errors.meterId = METER_UNLISTED;
 	}
 	if (visible.has("packageSize")) {
 		const size = countFrom(values.packageSize);
 		if (size === undefined) errors.packageSize = PACKAGE_SIZE_REQUIRED;
-		// `transform_quantity_divide_by` is an integer column: the SDK's
-		// positive-number check lets 1.5 through to a failed insert.
 		else if (!Number.isInteger(size) || size < 1) {
 			errors.packageSize = PACKAGE_SIZE;
 		} else if (size > INTEGER_MAX) {
@@ -596,7 +563,6 @@ export const validatePriceCreate = (
 	};
 };
 
-/** A placeholder id: zod refuses `.omit` on a refined object and skips refinements while a key is missing. */
 const UNSAVED_PRODUCT = "prod_0";
 
 export const validatePriceDraft = (
@@ -608,12 +574,10 @@ export const validatePriceDraft = (
 	return { state: "ready", price };
 };
 
-/** Shows the lane's sentence, since a refused tier table leaves the price archived and the toast says nothing was saved. */
 export const priceCreateFailure = (error: Error): string | null => {
 	if (!(error instanceof DomainLaneError)) return null;
 	if (error.code !== "invalid_input" && error.code !== "write_failed") {
 		return null;
 	}
-	// The lane's own sentences start in lower case, for embedding.
 	return `${error.message.charAt(0).toUpperCase()}${error.message.slice(1)}`;
 };

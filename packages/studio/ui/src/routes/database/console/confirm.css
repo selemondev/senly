@@ -1,9 +1,7 @@
-/* Wide enough to read a statement without scrolling. */
 .console-confirm {
 	max-width: 36rem;
 }
 
-/* Only the list scrolls, so a long document never pushes the actions off the sheet. */
 .console-confirm__statements {
 	display: flex;
 	flex-direction: column;
@@ -31,7 +29,6 @@
 	background-color: var(--senly-color-muted);
 }
 
-/* Same keyword colour the statement has in the editor. */
 .console-confirm__kind {
 	color: var(--senly-code-keyword);
 	font-family: var(--senly-font-mono);
@@ -45,7 +42,6 @@
 	overflow-wrap: anywhere;
 }
 
-/* No soft wrap: a wrapped statement reads differently from the exact text being confirmed. */
 .console-confirm__sql {
 	margin: 0;
 	padding: 8px 10px;

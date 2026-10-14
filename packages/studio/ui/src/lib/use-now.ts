@@ -5,7 +5,6 @@ export type VisibilitySource = Pick<
 	"visibilityState" | "addEventListener" | "removeEventListener"
 >;
 
-/** A hidden tab is not woken; it ticks at once on return so text never shows the time it was hidden at. Returns the unsubscribe. */
 export const watchClock = (
 	intervalMs: number,
 	onTick: (now: Date) => void,

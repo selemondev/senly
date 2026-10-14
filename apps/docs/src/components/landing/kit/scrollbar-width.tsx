@@ -2,11 +2,6 @@
 
 import { useEffect } from "react";
 
-/**
- * Exposes how much wider `100vw` is than the visible viewport as `--scrollbar-width`, so full-bleed bands span it exactly.
- * Measured, not assumed: under html's `scrollbar-gutter: stable`, Chrome 145+ already excludes a classic scrollbar
- * from `100vw` while other engines still include it.
- */
 export function ScrollbarWidth() {
 	useEffect(() => {
 		const root = document.documentElement;

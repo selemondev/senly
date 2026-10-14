@@ -13,13 +13,11 @@ type RelatedRecord = {
 	to: ObjectRouteTo | "/events/$id" | "/webhook-deliveries/$id";
 	id: string;
 	objectType: string;
-	/** Where the id sits in the payload: `data.invoice_id`. */
 	field: string;
 };
 
 type RecordRoute = Omit<RelatedRecord, "field">;
 
-/** Ids an event's object never carries, so the shared object routes leave them out. */
 const JOB_ONLY_ROUTES = [
 	{ objectType: "event", to: "/events/$id", schema: eventIdSchema },
 	{
@@ -32,7 +30,6 @@ const JOB_ONLY_ROUTES = [
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ID_KEY = /^(.+?)(?:_id|Id)$/;
 
-/** Walks no deeper than any Senly payload nests, so a hostile payload cannot stall the page. */
 const MAX_DEPTH = 8;
 
 const snakeCase = (text: string): string =>
@@ -49,11 +46,6 @@ const prefixedRoute = (id: string): RecordRoute | null => {
 		: { to: route.to, id, objectType: route.objectType };
 };
 
-/**
- * Studio record ids in a job payload, first seen first. Public ids (`cus_…`) match by prefix
- * anywhere; bare uuids match under keys such as `invoice_id`, `customerId` or `customer`, and
- * as the `id` of an object whose `type` names its record, as webhook payloads carry them.
- */
 export const relatedRecords = (data: unknown): RelatedRecord[] => {
 	const found = new Map<string, RelatedRecord>();
 	const add = (route: RecordRoute | null, field: string): void => {
@@ -109,7 +101,6 @@ const typeLabel = (objectType: string): string => {
 	return text.charAt(0).toUpperCase() + text.slice(1);
 };
 
-/** Hidden when the payload names no Studio record. */
 export const RelatedRecords = ({
 	data,
 }: {

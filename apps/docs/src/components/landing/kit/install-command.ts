@@ -1,5 +1,3 @@
-// No "use client": server components build and highlight these commands too.
-
 import { createStoredChoice } from "./stored-choice";
 
 export const PACKAGE_MANAGERS = ["npm", "pnpm", "yarn", "bun"] as const;

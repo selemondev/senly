@@ -36,26 +36,21 @@ import type { SavedQuery, SaveRefusal } from "./saved";
 
 import "./pickers.css";
 
-/* Dialogs, not palette actions: dozens of history rows would drown the ⌘K palette's commands. */
-
 const HISTORY_HOTKEY: RawHotkey = { key: "H", mod: true, shift: true };
 const SAVED_HOTKEY: RawHotkey = { key: "O", mod: true, shift: true };
 const SAVE_HOTKEY: RawHotkey = { key: "S", mod: true };
 const REMOVE_HOTKEY: RawHotkey = { key: "Backspace", mod: true };
 
-/** A sentence for every refusal, so a failed save never closes the dialog as if it worked. */
 const REFUSAL_NOTES: Record<SaveRefusal, string> = {
 	unnamed: "Give the query a name.",
 	overlong: `A name is at most ${SAVED_NAME_MAX_CHARS} characters.`,
 	full: "Saved queries are full. Delete one before saving another.",
-	// The refused entry lives only in this component's store, so leaving the console loses it.
 	unwritable:
 		"This browser refused to store it. It is listed until you leave the console — copy it out now.",
 };
 
 type PickerRow = { id: string; label: string; meta: string; sql: string };
 
-/** Mod+Backspace removes the highlighted row, because a trash button can't nest inside a row button. */
 const PickerDialog = ({
 	open,
 	title,
@@ -81,7 +76,6 @@ const PickerDialog = ({
 	const [activeIndex, setActiveIndex] = useState(0);
 	const listId = useId();
 	const inputRef = useRef<HTMLInputElement>(null);
-	// Filtering lives here so the parent doesn't re-render on every keystroke.
 	const visible = rows.filter((row) =>
 		matchesNeedle(`${row.label}\n${row.sql}`, needle),
 	);
@@ -192,16 +186,12 @@ const SaveDialog = ({
 	onSave: (name: string) => void;
 }) => {
 	const [name, setName] = useState(suggestion);
-	// State, not a ref: Base UI mounts the popup a commit after `open` flips, so a ref is still null then.
-	// `setInput` is stable; an inline ref callback re-attaches every render and re-selects over typing.
 	const [input, setInput] = useState<HTMLInputElement | null>(null);
 	const fieldId = useId();
 	const hintId = useId();
 
-	// Read through a ref so only opening the dialog seeds the name, not every editor keystroke.
 	const suggestionRef = useRef(suggestion);
 	suggestionRef.current = suggestion;
-	// The seed this open must select, compared against the DOM rather than the current name.
 	const seedRef = useRef("");
 	const pendingRef = useRef(false);
 	useEffect(() => {
@@ -211,16 +201,11 @@ const SaveDialog = ({
 		setName(seedRef.current);
 	}, [open]);
 
-	/*
-	 * Selects once the input is attached and holds the seed, because those arrive in no fixed order.
-	 * `pendingRef` is armed only by an open, so this never selects over the reader's typing.
-	 */
 	useEffect(() => {
 		if (!pendingRef.current || input === null) return;
 		if (input.value !== seedRef.current) return;
 		pendingRef.current = false;
 		input.focus();
-		// Select so typing a name replaces the suggestion instead of appending to it.
 		input.select();
 	}, [input, name]);
 
@@ -259,7 +244,6 @@ const SaveDialog = ({
 					>
 						Cancel
 					</Button>
-					{/* Never disabled for an empty name: the hint says why, which a greyed button can't. */}
 					<Button size="sm" onClick={() => onSave(name)}>
 						Save query
 					</Button>
@@ -302,7 +286,6 @@ export const ConsolePickers = ({
 		setQueries(savedStore.list());
 	}, [historyStore, savedStore]);
 
-	// `runId` is new per submission, so a re-render after settling can't record a run twice.
 	const recordedRef = useRef("");
 	const { data, error, status, submittedAt, variables } = runner;
 	useEffect(() => {
@@ -377,7 +360,6 @@ export const ConsolePickers = ({
 	);
 	useRegisterActions(actions);
 
-	// Memoised because the parent re-renders on every editor keystroke.
 	const history = useMemo<PickerRow[]>(
 		() =>
 			entries.map((entry) => ({
