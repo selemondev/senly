@@ -7,11 +7,12 @@ import {
 	AlertDialogHeader,
 	AlertDialogTitle,
 } from "@senly/ui/alert-dialog";
+import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@senly/ui/tabs";
 import { toast } from "@senly/ui/toast";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
-import { LoaderCircle, Play } from "lucide-react";
+import { CalendarClock, LoaderCircle, Play, Repeat } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ReactElement } from "react";
 
@@ -26,7 +27,6 @@ import {
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { StatusBadge, StatusCell } from "../../components/status-badge";
-import { TimeCell } from "../../components/time-cell";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { formatRelativeTime, listTimeTitle } from "../../lib/domain-format";
 import {
@@ -77,6 +77,16 @@ type DelayedRow = { id: string; job: DelayedJob };
 /** Opens the job page from a toast, which renders outside the router's link context. */
 type OpenJob = (ref: JobRef) => void;
 
+/** Plain text for the line under the name, where a chip would double the row's height. */
+const scheduleText = (scheduler: RepeatableScheduler): string => {
+	if (scheduler.pattern !== null) {
+		return scheduler.tz === null
+			? scheduler.pattern
+			: `${scheduler.pattern} · ${scheduler.tz}`;
+	}
+	return scheduler.every === null ? "—" : formatEvery(scheduler.every);
+};
+
 const ScheduleCell = ({
 	scheduler,
 }: {
@@ -85,9 +95,10 @@ const ScheduleCell = ({
 	if (scheduler.pattern !== null) {
 		return (
 			<span className="schedulers__schedule">
-				<span className="domain-cell--mono" translate="no">
-					{scheduler.pattern}
-				</span>
+				<Badge variant="outline" translate="no">
+					<CalendarClock aria-hidden="true" />
+					<span className="schedulers__pattern">{scheduler.pattern}</span>
+				</Badge>
 				{scheduler.tz === null ? null : (
 					<span className="domain-cell--muted">{scheduler.tz}</span>
 				)}
@@ -97,41 +108,46 @@ const ScheduleCell = ({
 	if (scheduler.every === null) {
 		return <span className="domain-cell--muted">—</span>;
 	}
-	return <span>{formatEvery(scheduler.every)}</span>;
+	return (
+		<Badge variant="outline">
+			<Repeat aria-hidden="true" />
+			{formatEvery(scheduler.every)}
+		</Badge>
+	);
 };
 
 /** A run a few seconds late is a worker mid-poll; beyond that nothing is processing the queue. */
 const OVERDUE_GRACE_MS = 10_000;
 
-const NextRunCell = ({
-	nextRunAt,
+/** When a job runs next: relative while upcoming, an Overdue badge once it is past due. */
+const RunTimeCell = ({
+	at,
 	now,
 }: {
-	nextRunAt: string | null;
+	at: string | null;
 	now: Date;
 }): ReactElement => {
-	if (nextRunAt === null) {
+	if (at === null) {
 		return <span className="domain-cell--muted">—</span>;
 	}
-	const late = now.getTime() - new Date(nextRunAt).getTime();
+	const late = now.getTime() - new Date(at).getTime();
 	if (late <= OVERDUE_GRACE_MS) {
 		return (
-			<time dateTime={nextRunAt} title={listTimeTitle(nextRunAt)}>
-				{late > 0 ? "now" : formatRelativeTime(nextRunAt, now)}
+			<time dateTime={at} title={listTimeTitle(at)}>
+				{late > 0 ? "now" : formatRelativeTime(at, now)}
 			</time>
 		);
 	}
-	const due = `due ${formatRelativeTime(nextRunAt, now)}`;
 	return (
 		<span className="schedulers__next">
 			<StatusCell
 				note={
-					<time dateTime={nextRunAt} title={listTimeTitle(nextRunAt)}>
-						{due}
+					<time dateTime={at} title={listTimeTitle(at)}>
+						{formatRelativeTime(at, now)}
 					</time>
 				}
 			>
-				<StatusBadge tone="warning" title={`Overdue, ${due}`}>
+				<StatusBadge tone="warning" title={`Due ${listTimeTitle(at)}`}>
 					Overdue
 				</StatusBadge>
 			</StatusCell>
@@ -227,15 +243,20 @@ const repeatableColumns = ({
 		className: "domain-rows__name schedulers__name",
 		title: (scheduler) => `${scheduler.name} · ${scheduler.key}`,
 		cell: (scheduler) => (
-			<>
+			<span className="schedulers__ident">
 				<span className="schedulers__name-text" translate="no">
 					{scheduler.name}
 				</span>
+				{scheduler.key === scheduler.name ? null : (
+					<span className="schedulers__sub schedulers__key" translate="no">
+						{scheduler.key}
+					</span>
+				)}
 				{/* Shown only where the Schedule column is hidden, so narrow screens keep the schedule. */}
-				<span className="schedulers__name-schedule">
-					<ScheduleCell scheduler={scheduler} />
+				<span className="schedulers__sub schedulers__name-schedule">
+					{scheduleText(scheduler)}
 				</span>
-			</>
+			</span>
 		),
 	},
 	{
@@ -258,9 +279,7 @@ const repeatableColumns = ({
 		header: "Next run",
 		kind: "datetime",
 		priority: 1,
-		cell: (scheduler) => (
-			<NextRunCell nextRunAt={scheduler.nextRunAt} now={now} />
-		),
+		cell: (scheduler) => <RunTimeCell at={scheduler.nextRunAt} now={now} />,
 	},
 	{
 		id: "last",
@@ -287,10 +306,12 @@ const repeatableColumns = ({
 ];
 
 const delayedColumns = ({
+	now,
 	readOnly,
 	promoting,
 	onPromote,
 }: {
+	now: Date;
 	readOnly: boolean;
 	promoting: ReadonlySet<string>;
 	onPromote: (job: DelayedJob) => void;
@@ -320,7 +341,7 @@ const delayedColumns = ({
 		priority: 2,
 		cell: ({ job }) =>
 			job.type === null ? (
-				<span className="domain-cell--muted">—</span>
+				<span className="domain-cell__empty">—</span>
 			) : (
 				<span translate="no">{job.type}</span>
 			),
@@ -335,10 +356,10 @@ const delayedColumns = ({
 	},
 	{
 		id: "runs-at",
-		header: "Runs at",
+		header: "Runs",
 		kind: "datetime",
 		priority: 1,
-		cell: ({ job }) => <TimeCell iso={job.runAt} />,
+		cell: ({ job }) => <RunTimeCell at={job.runAt} now={now} />,
 	},
 	{
 		id: "delay",
@@ -539,9 +560,9 @@ export const JobSchedulersPage = (): ReactElement => {
 							<TabsTrigger key={value} value={value}>
 								{TAB_LABELS[value]}
 								{count === undefined ? null : (
-									<span className="schedulers__count">
+									<Badge variant="outline" className="schedulers__count">
 										{COUNT.format(count)}
-									</span>
+									</Badge>
 								)}
 							</TabsTrigger>
 						);
@@ -581,6 +602,7 @@ export const JobSchedulersPage = (): ReactElement => {
 				<DomainListTable
 					label="Delayed jobs"
 					columns={delayedColumns({
+						now,
 						readOnly,
 						promoting,
 						onPromote: promoteJob,
