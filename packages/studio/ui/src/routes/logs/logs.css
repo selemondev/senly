@@ -94,22 +94,6 @@
 	justify-self: start;
 }
 
-.log-level-badge[data-tone="warn"] {
-	border-color: color-mix(in srgb, var(--senly-color-warning) 24%, transparent);
-	background: var(--senly-color-warning-subtle);
-	color: var(--senly-color-warning-subtle-foreground);
-}
-
-.log-level-badge[data-tone="destructive"] {
-	border-color: color-mix(
-		in srgb,
-		var(--senly-color-destructive) 24%,
-		transparent
-	);
-	background: var(--senly-color-destructive-subtle);
-	color: var(--senly-color-destructive-subtle-foreground);
-}
-
 .log-row__domain {
 	color: var(--senly-color-muted-foreground);
 	overflow: hidden;
