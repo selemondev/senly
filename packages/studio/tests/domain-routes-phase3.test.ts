@@ -47,6 +47,9 @@ const WE_ID = publicId("we_", "5000");
 const RECEIPT_ID = publicId("", "7000");
 const PM_ID = publicId("pm_", "8000");
 const CUS_ID = publicId("cus_", "9000");
+const BEN_ID = publicId("ben_", "a000");
+const BGR_ID = publicId("bgr_", "b000");
+const PROD_ID = publicId("prod_", "c000");
 
 type Recorded = { method: string; args: unknown[] };
 const recordingLane = (): { lane: DomainLane; calls: Recorded[] } => {
@@ -78,6 +81,15 @@ const recordingLane = (): { lane: DomainLane; calls: Recorded[] } => {
 		detachPaymentMethod: record("detachPaymentMethod"),
 		makeDefaultPaymentMethod: record("makeDefaultPaymentMethod"),
 		deletePaymentMethod: record("deletePaymentMethod"),
+		listBenefits: record("listBenefits"),
+		getBenefit: record("getBenefit"),
+		createBenefit: record("createBenefit"),
+		updateBenefit: record("updateBenefit"),
+		deleteBenefit: record("deleteBenefit"),
+		attachBenefitProduct: record("attachBenefitProduct"),
+		detachBenefitProduct: record("detachBenefitProduct"),
+		listBenefitGrants: record("listBenefitGrants"),
+		getBenefitGrant: record("getBenefitGrant"),
 		listEvents: record("listEvents"),
 		getEvent: record("getEvent"),
 		listWebhookEndpoints: record("listWebhookEndpoints"),
@@ -335,6 +347,172 @@ describe("studio domain payment method routes", () => {
 	});
 });
 
+describe("studio domain benefit routes", () => {
+	const { lane } = recordingLane();
+	const routes = domainRoutes(lane);
+
+	it("resolves each benefit and grant path and verb to its op", () => {
+		const cases: Array<[string, string, string]> = [
+			["/benefits", "GET", "benefits.list"],
+			[`/benefits/${BEN_ID}`, "GET", "benefits.get"],
+			["/benefits", "POST", "benefits.create"],
+			[`/benefits/${BEN_ID}`, "PUT", "benefits.update"],
+			[`/benefits/${BEN_ID}`, "DELETE", "benefits.delete"],
+			[`/benefits/${BEN_ID}/products`, "POST", "benefits.attach_product"],
+			[
+				`/benefits/${BEN_ID}/products/${PROD_ID}`,
+				"DELETE",
+				"benefits.detach_product",
+			],
+			["/benefit-grants", "GET", "benefit_grants.list"],
+			[`/benefit-grants/${BGR_ID}`, "GET", "benefit_grants.get"],
+		];
+		for (const [path, method, op] of cases) {
+			const match = matchDomainRoute(routes, domainUrl(path), method);
+			if (!match.ok) throw new Error(`expected ${path} ${method} to match`);
+			expect(match.route.op).toBe(op);
+		}
+
+		expect(
+			matchDomainRoute(
+				routes,
+				domainUrl(`/benefits/${BEN_ID}/products`),
+				"GET",
+			),
+		).toEqual({ ok: false, reason: "method_not_allowed", allow: ["POST"] });
+		expect(
+			matchDomainRoute(
+				routes,
+				domainUrl(`/benefits/${BEN_ID}/products/${PROD_ID}`),
+				"POST",
+			),
+		).toEqual({ ok: false, reason: "method_not_allowed", allow: ["DELETE"] });
+		expect(
+			matchDomainRoute(routes, domainUrl(`/benefit-grants/${BGR_ID}`), "PUT"),
+		).toEqual({ ok: false, reason: "method_not_allowed", allow: ["GET"] });
+		expect(
+			matchDomainRoute(
+				routes,
+				domainUrl(`/benefits/${BEN_ID}/files/${PROD_ID}`),
+				"DELETE",
+			),
+		).toEqual({ ok: false, reason: "unknown_route" });
+	});
+
+	it("refuses a malformed benefit or grant query with invalid_query, before the lane", async () => {
+		const { lane: fake, calls } = recordingLane();
+		const table = domainRoutes(fake);
+
+		for (const query of [
+			"?type=PHYSICAL",
+			"?state=archived",
+			`?starting_after=${BGR_ID}`,
+		]) {
+			const result = await routeByOp(table, "benefits.list").handle(
+				domainUrl(`/benefits${query}`),
+			);
+			expect(result.status, query).toBe(400);
+			expect(result.body).toMatchObject({ code: "invalid_query" });
+		}
+		for (const query of [
+			"?status=ACTIVE",
+			`?benefit=${PROD_ID}`,
+			"?fulfillment=SENT",
+		]) {
+			const result = await routeByOp(table, "benefit_grants.list").handle(
+				domainUrl(`/benefit-grants${query}`),
+			);
+			expect(result.status, query).toBe(400);
+			expect(result.body).toMatchObject({ code: "invalid_query" });
+		}
+		expect(calls).toEqual([]);
+	});
+
+	it("passes each list's filters through to the lane", async () => {
+		const { lane: fake, calls } = recordingLane();
+		const table = domainRoutes(fake);
+
+		await routeByOp(table, "benefits.list").handle(
+			domainUrl("/benefits?type=CREDITS&state=inactive&search=api"),
+		);
+		await routeByOp(table, "benefit_grants.list").handle(
+			domainUrl(
+				`/benefit-grants?status=GRANTED&benefit=${BEN_ID}&customer=${CUS_ID}&fulfillment=FAILED`,
+			),
+		);
+
+		expect(calls).toEqual([
+			{
+				method: "listBenefits",
+				args: [
+					{ limit: 50, type: "CREDITS", state: "inactive", search: "api" },
+				],
+			},
+			{
+				method: "listBenefitGrants",
+				args: [
+					{
+						limit: 50,
+						status: "GRANTED",
+						benefit: BEN_ID,
+						customer: CUS_ID,
+						fulfillment: "FAILED",
+					},
+				],
+			},
+		]);
+	});
+
+	it("hands each read and write its ids and body, and answers a create with 201", async () => {
+		const { lane: fake, calls } = recordingLane();
+		const table = domainRoutes(fake);
+		const create = {
+			type: "FEATURE_FLAG",
+			name: "Beta",
+			slug: "beta",
+			properties: { flag: "beta" },
+		};
+		const patch = { active: false };
+		const attach = { productId: PROD_ID };
+
+		const created = await routeByOp(table, "benefits.create").handle(
+			domainUrl("/benefits"),
+			create,
+		);
+		expect(created.status).toBe(201);
+		await routeByOp(table, "benefits.get").handle(
+			domainUrl(`/benefits/${BEN_ID}`),
+		);
+		await routeByOp(table, "benefits.update").handle(
+			domainUrl(`/benefits/${BEN_ID}`),
+			patch,
+		);
+		await routeByOp(table, "benefits.attach_product").handle(
+			domainUrl(`/benefits/${BEN_ID}/products`),
+			attach,
+		);
+		await routeByOp(table, "benefits.detach_product").handle(
+			domainUrl(`/benefits/${BEN_ID}/products/${PROD_ID}`),
+		);
+		await routeByOp(table, "benefits.delete").handle(
+			domainUrl(`/benefits/${BEN_ID}`),
+		);
+		await routeByOp(table, "benefit_grants.get").handle(
+			domainUrl(`/benefit-grants/${BGR_ID}`),
+		);
+
+		expect(calls).toEqual([
+			{ method: "createBenefit", args: [create] },
+			{ method: "getBenefit", args: [BEN_ID] },
+			{ method: "updateBenefit", args: [BEN_ID, patch] },
+			{ method: "attachBenefitProduct", args: [BEN_ID, attach] },
+			{ method: "detachBenefitProduct", args: [BEN_ID, PROD_ID] },
+			{ method: "deleteBenefit", args: [BEN_ID] },
+			{ method: "getBenefitGrant", args: [BGR_ID] },
+		]);
+	});
+});
+
 describe("studio domain payment method writes on a read-only connector", () => {
 	const sandboxes: string[] = [];
 
@@ -366,7 +544,7 @@ describe("studio domain payment method writes on a read-only connector", () => {
 		throw new Error(`the journal never reached ${expected} entries`);
 	};
 
-	it("refuses every payment method write with 403 before the lane, and journals each op", async () => {
+	it("refuses every payment method and benefit write with 403 before the lane, and journals each op", async () => {
 		const { lane, calls } = recordingLane();
 		const token = generatePairingToken();
 		const root = join(
@@ -402,6 +580,20 @@ describe("studio domain payment method writes on a read-only connector", () => {
 			["POST", `/payment-methods/${PM_ID}/detach`, {}],
 			["POST", `/payment-methods/${PM_ID}/default`, undefined],
 			["DELETE", `/payment-methods/${PM_ID}`, undefined],
+			[
+				"POST",
+				"/benefits",
+				{
+					type: "FEATURE_FLAG",
+					name: "Beta",
+					slug: "beta",
+					properties: { flag: "beta" },
+				},
+			],
+			["PUT", `/benefits/${BEN_ID}`, { active: false }],
+			["DELETE", `/benefits/${BEN_ID}`, undefined],
+			["POST", `/benefits/${BEN_ID}/products`, { productId: PROD_ID }],
+			["DELETE", `/benefits/${BEN_ID}/products/${PROD_ID}`, undefined],
 		];
 
 		try {
@@ -429,6 +621,11 @@ describe("studio domain payment method writes on a read-only connector", () => {
 				["payment_methods.detach", 403],
 				["payment_methods.make_default", 403],
 				["payment_methods.delete", 403],
+				["benefits.create", 403],
+				["benefits.update", 403],
+				["benefits.delete", 403],
+				["benefits.attach_product", 403],
+				["benefits.detach_product", 403],
 			]);
 			expect(calls).toEqual([]);
 		} finally {

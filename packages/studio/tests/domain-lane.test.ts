@@ -896,6 +896,14 @@ describe("domain lane writes without an instance", () => {
 				delete: async () => {
 					throw new Error("no product write under test here");
 				},
+				benefits: {
+					attach: async () => {
+						throw new Error("no benefit write under test here");
+					},
+					detach: async () => {
+						throw new Error("no benefit write under test here");
+					},
+				},
 			},
 			prices: {
 				create: async () => {
@@ -1012,6 +1020,17 @@ describe("domain lane writes without an instance", () => {
 					throw new Error("no payment method write under test here");
 				},
 			},
+			benefits: {
+				create: async () => {
+					throw new Error("no benefit write under test here");
+				},
+				update: async () => {
+					throw new Error("no benefit write under test here");
+				},
+				delete: async () => {
+					throw new Error("no benefit write under test here");
+				},
+			},
 		};
 		return { api, calls };
 	};
@@ -1102,6 +1121,15 @@ describe("domain lane writes without an instance", () => {
 			`POST ${DOMAIN_LANE_BASE}/payment-methods/:id/detach payment_methods.detach`,
 			`POST ${DOMAIN_LANE_BASE}/payment-methods/:id/default payment_methods.make_default`,
 			`DELETE ${DOMAIN_LANE_BASE}/payment-methods/:id payment_methods.delete`,
+			`GET ${DOMAIN_LANE_BASE}/benefits benefits.list`,
+			`GET ${DOMAIN_LANE_BASE}/benefits/:id benefits.get`,
+			`POST ${DOMAIN_LANE_BASE}/benefits benefits.create`,
+			`PUT ${DOMAIN_LANE_BASE}/benefits/:id benefits.update`,
+			`DELETE ${DOMAIN_LANE_BASE}/benefits/:id benefits.delete`,
+			`POST ${DOMAIN_LANE_BASE}/benefits/:id/products benefits.attach_product`,
+			`DELETE ${DOMAIN_LANE_BASE}/benefits/:id/products/:id benefits.detach_product`,
+			`GET ${DOMAIN_LANE_BASE}/benefit-grants benefit_grants.list`,
+			`GET ${DOMAIN_LANE_BASE}/benefit-grants/:id benefit_grants.get`,
 			`GET ${DOMAIN_LANE_BASE}/events events.list`,
 			`GET ${DOMAIN_LANE_BASE}/events/:id events.get`,
 			`GET ${DOMAIN_LANE_BASE}/webhooks webhook_endpoints.list`,
