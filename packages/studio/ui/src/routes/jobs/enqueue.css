@@ -1,7 +1,6 @@
 /* JSON is code, so the payload box reads in the mono face with its indentation kept.
- * It grows with the template's payload between a short and a tall box, then scrolls. */
+ * Without `field-sizing` it is a fixed box that scrolls. */
 .jobs-enqueue__payload {
-	field-sizing: content;
 	min-height: 10rem;
 	max-height: 26rem;
 	font-family: var(--senly-font-mono);
@@ -11,6 +10,17 @@
 	white-space: pre;
 	overflow: auto;
 	resize: vertical;
+}
+
+/* The box grows with the payload and wraps long lines, so the sheet body is the only scroller. */
+@supports (field-sizing: content) {
+	.jobs-enqueue__payload {
+		field-sizing: content;
+		max-height: none;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		resize: none;
+	}
 }
 
 .jobs-enqueue__note {
