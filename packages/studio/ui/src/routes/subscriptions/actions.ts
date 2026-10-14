@@ -1,6 +1,5 @@
 import type { SubscriptionStatus } from "../../../../src/lanes/domain/contract";
 
-/** `cancel_now` is the immediate cancel alone, for statuses a period-end cancel would never end. */
 export type SubscriptionAction =
 	| "cancel"
 	| "cancel_now"
@@ -18,10 +17,6 @@ const offer = (action: SubscriptionAction): SubscriptionActionOffer => ({
 	disabledReason: null,
 });
 
-/**
- * Mirrors `subscription.machine.ts`. Period-end cancel is offered only on active and trialing
- * subscriptions, the only statuses the renewal and trial-end jobs read; pause only from active.
- */
 export const subscriptionActionsFor = (
 	status: SubscriptionStatus,
 	cancelAtPeriodEnd: boolean,
@@ -45,7 +40,6 @@ export const subscriptionActionsFor = (
 	}
 };
 
-/** The SDK leaves `cancel_at_period_end` set after a subscription ends, so ended ones are excluded. */
 export const cancelsAtPeriodEnd = (subscription: {
 	status: SubscriptionStatus;
 	cancelAtPeriodEnd: boolean;

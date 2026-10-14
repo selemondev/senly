@@ -65,7 +65,6 @@ const hasFixedAmount = (plan: SubscriptionSummary["plan"]): boolean =>
 	plan.amount !== null &&
 	plan.amount !== undefined;
 
-/** Amount holds money only; a usage-based or tiered plan shows a dash and names its model on hover. */
 const planAmountHint = (
 	plan: SubscriptionSummary["plan"],
 ): string | undefined => {

@@ -31,7 +31,6 @@ export type BilledPrice = {
 	intervalCount: number | null;
 };
 
-/** A tiered price carries no unit amount, so it is named rather than priced. */
 export const formatBilledAmount = (price: BilledPrice): string =>
 	price.unitAmount === null
 		? "Tiered"
@@ -39,7 +38,6 @@ export const formatBilledAmount = (price: BilledPrice): string =>
 
 export const formatBilledCadence = (price: BilledPrice): string | null => {
 	if (price.interval === null) return null;
-	// The SDK interval is a free string, so an unknown one still reads, lowercased.
 	const raw = price.interval.toLowerCase();
 	const [one, many] = INTERVAL_NAMES[price.interval.toUpperCase()] ?? [
 		raw,
@@ -49,7 +47,6 @@ export const formatBilledCadence = (price: BilledPrice): string | null => {
 	return count === 1 ? `Every ${one}` : `Every ${count} ${many}`;
 };
 
-/** "Usage-based" when every item is metered, since usage has no fixed amount. */
 export const formatPlanAmount = (plan: SubscriptionPlan | null): string => {
 	if (plan === null) return "—";
 	if (plan.usageOnly) return "Usage-based";
@@ -86,7 +83,6 @@ export const periodEnd = (
 	>,
 ): { prefix: "Ended" | "Ends" | "Renews"; at: string } | null => {
 	if (row.status === "CANCELED" || row.status === "INCOMPLETE_EXPIRED") {
-		// `canceledAt` is when the cancel was requested; a period-end cancel ends at the period's end.
 		const at = row.cancelAtPeriodEnd
 			? (row.currentPeriodEnd ?? row.canceledAt)
 			: (row.canceledAt ?? row.currentPeriodEnd);

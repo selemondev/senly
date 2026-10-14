@@ -52,11 +52,8 @@ export const CommandPalette = ({
 	}
 	const active = visible[Math.min(activeIndex, visible.length - 1)];
 
-	// Run the action after the palette closes and restores focus, so an action that moves focus is not undone.
 	const chosen = useRef<StudioAction | null>(null);
 
-	// Base UI's return focus swaps a non-tabbable `main` for its first tabbable child, so J would type into a search box.
-	// Record the opener before the popup mounts and restore it ourselves.
 	const opener = useRef<HTMLElement | null>(null);
 	useLayoutEffect(() => {
 		if (!open) return;
@@ -69,7 +66,6 @@ export const CommandPalette = ({
 
 	useEffect(() => {
 		if (!open) return;
-		// Reopening mid-close skips the completion callback, so clear any pending choice.
 		chosen.current = null;
 		setQuery("");
 		setActiveIndex(0);
@@ -115,7 +111,6 @@ export const CommandPalette = ({
 						setQuery(event.target.value);
 						setActiveIndex(0);
 					}}
-					// The palette owns arrows and Enter to keep the highlight in sync; Escape stays with Base UI.
 					onKeyDown={(event) => {
 						if (event.key === "ArrowDown") {
 							event.preventDefault();

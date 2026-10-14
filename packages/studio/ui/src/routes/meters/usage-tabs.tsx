@@ -7,7 +7,6 @@ import { initialMetersSearch } from "./search";
 
 type UsageView = "meters" | "events";
 
-/** Each view is its own route so a filtered link survives a reload; switching tabs replaces history. */
 export const UsageHead = ({ view }: { view: UsageView }): ReactElement => {
 	const navigate = useNavigate();
 	return (

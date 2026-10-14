@@ -1,5 +1,3 @@
-/* Level tones use the status tokens' subtle pairs until @senly/ui ships status badges. */
-
 .log__filters {
 	display: flex;
 	flex-wrap: wrap;
@@ -12,13 +10,11 @@
 	width: 9.25rem;
 }
 
-/* Breaks lines on 8.5rem, which still shows "Filter by outcome", and grows back to 11rem. */
 .log-filter {
 	flex: 1 1 8.5rem;
 	max-width: 11rem;
 }
 
-/* The jump button floats over the tail's corner so it never pushes a row off screen. */
 .log__tail {
 	position: relative;
 	flex: 1;
@@ -49,7 +45,6 @@
 	border-bottom: none;
 }
 
-/* Columns are sized independently of their content so they line up down the tail. */
 .log-row__summary {
 	display: grid;
 	grid-template-columns:
@@ -72,7 +67,6 @@
 	}
 }
 
-/* Inset: the scroll card would clip a ring drawn outside the row. */
 .log-row__summary:focus-visible {
 	outline: 2px solid var(--senly-color-ring);
 	outline-offset: -2px;
@@ -109,7 +103,6 @@
 	white-space: nowrap;
 }
 
-/* Below 40rem the one-line message column drops under ~12rem, so the message takes its own line. */
 @container log-tail (max-width: 40rem) {
 	.log-row__summary {
 		grid-template-columns: 9rem 3.5rem minmax(0, 1fr);

@@ -91,7 +91,6 @@ describe("deliveryColumns", () => {
 	});
 
 	it("marks a delivery link as opened from the list only on the Deliveries list", () => {
-		// The back link walks history only from the Deliveries list; elsewhere it would land on the wrong page.
 		const linkState = (scope: "all" | "endpoint" | "event"): unknown => {
 			const cell = deliveryColumns(scope)[1]?.cell(ROW) as ReactElement<{
 				state?: unknown;

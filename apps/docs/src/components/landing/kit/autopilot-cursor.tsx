@@ -1,7 +1,3 @@
-/**
- * The pointer a demo's autopilot moves. Its tip sits on the parent's origin, so translating the parent to a
- * point puts the tip on it. A `data-press` attribute on an ancestor shrinks it toward the tip.
- */
 export function AutopilotCursor() {
 	return (
 		<svg

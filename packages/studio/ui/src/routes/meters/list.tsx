@@ -98,7 +98,6 @@ const METER_COLUMNS: ReadonlyArray<DomainColumn<MeterSummary>> = [
 		id: "aggregation",
 		header: "Aggregation",
 		kind: "text",
-		// P3 so ID, Name, Status, Event name and Created fit a 1024 window.
 		priority: 3,
 		title: (meter) => {
 			const { label, property } = meterAggregation(meter);
@@ -139,7 +138,6 @@ const METER_COLUMNS: ReadonlyArray<DomainColumn<MeterSummary>> = [
 	},
 ];
 
-/** The status filter's three states; a Select needs non-empty values. */
 const ALL = "__all";
 const ACTIVE = "active";
 const INACTIVE = "inactive";
@@ -170,7 +168,6 @@ export const MetersListPage = (): ReactElement => {
 
 	const rows = list.data?.data ?? [];
 	const pager = cursorPager(search, search.limit, list.data);
-	// No search box, so no `/` key.
 	const rowsRef = useListHotkeys({
 		resource: "meters",
 		hasRows: list.error === null && rows.length > 0,
@@ -215,7 +212,6 @@ export const MetersListPage = (): ReactElement => {
 						className="domain-list__new"
 						disabled={handshake.readOnly}
 						focusableWhenDisabled
-						// Disabled, not hidden, so the reason reaches screen readers instead of a tooltip.
 						aria-label={
 							handshake.readOnly
 								? disabledActionLabel("Create meter", READ_ONLY_REASON)

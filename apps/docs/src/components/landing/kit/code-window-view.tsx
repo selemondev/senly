@@ -36,7 +36,6 @@ export function CodeWindowView({
 	files: HighlightedFile[];
 	defaultFile?: string;
 	contentKey?: string;
-	/** Sizes the code area to the tallest file so switching never changes the window's height. */
 	steady?: boolean;
 	id?: string;
 	label: string;
@@ -119,7 +118,6 @@ export function CodeWindowView({
 		update();
 		const observer = new ResizeObserver(update);
 		observer.observe(list);
-		// Tabs widen when the mono font loads without resizing a strip that is already clipped.
 		for (const button of tabRefs.current) if (button) observer.observe(button);
 		list.addEventListener("scroll", fade, { passive: true });
 		return () => {
@@ -128,8 +126,6 @@ export function CodeWindowView({
 		};
 	}, [tab, shown, reduced]);
 
-	// The sizers clip their width, so when any file is wider than the panel the sideways scrollbar stays
-	// on for every file and switching files never changes the window's height.
 	useLayoutEffect(() => {
 		const panel = panelRef.current;
 		const sizers = sizersRef.current;
@@ -143,7 +139,6 @@ export function CodeWindowView({
 		update();
 		const observer = new ResizeObserver(update);
 		observer.observe(panel);
-		// Lines widen when the mono font loads.
 		for (const sizer of sizers.children) observer.observe(sizer);
 		return () => observer.disconnect();
 	}, [files]);
@@ -167,7 +162,6 @@ export function CodeWindowView({
 			)}
 		>
 			<div className="flex min-h-11 items-center gap-3 border-b border-white/10 pl-4 text-white/60">
-				{/* Phones give the dots' width to the tabs, so every file name shows. */}
 				<span className={cn("flex", tabbed && "max-sm:hidden")}>
 					<FrameDots />
 				</span>
@@ -184,7 +178,6 @@ export function CodeWindowView({
 							const selected = at === tab;
 							return (
 								<button
-									// Slots, not files, so a new set of files reuses the same tab buttons.
 									key={at}
 									ref={(node) => {
 										tabRefs.current[at] = node;
@@ -237,8 +230,6 @@ export function CodeWindowView({
 						className="code-window__code [grid-area:1/1] min-w-0"
 						dangerouslySetInnerHTML={{ __html: shownFile?.html ?? "" }}
 					/>
-					{/* Invisible copies of every file share the cell, so it keeps the tallest file's height. The cell
-					    clips their width so only the visible file decides how far the panel scrolls sideways. */}
 					{steady ? (
 						<div
 							ref={sizersRef}

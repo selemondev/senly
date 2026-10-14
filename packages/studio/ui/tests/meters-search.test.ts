@@ -95,7 +95,6 @@ describe("the usage period", () => {
 				end: "2026-10-01T00:00:00.000Z",
 			},
 		});
-		// One day is a period: the SDK's window is [start, end).
 		expect(
 			usagePeriodQuery(CUSTOMER, "2026-09-30", "2026-09-30"),
 		).toMatchObject({

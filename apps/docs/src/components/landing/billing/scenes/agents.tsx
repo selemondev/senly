@@ -656,7 +656,6 @@ const REST_MS = 750;
 const AUTO_APPROVE_MS = 2200;
 const PRESS_MS = 200;
 const ANSWER_MS = 700;
-/** The summary's word-by-word fade-in (about 1.6s) plus a two-second hold before the stage moves on. */
 const DONE_HOLD_MS = 3600;
 
 type Decision = "approved" | "declined";
@@ -665,7 +664,6 @@ type Run = {
 	script: number;
 	phase: "idle" | "running" | "approval" | "answer" | "done" | "stopped";
 	shown: number;
-	/** A pause before the next step starts, so each change can settle. */
 	resting: boolean;
 	decisions: readonly (Decision | undefined)[];
 };
@@ -1182,7 +1180,6 @@ function StatusCircle({ state }: { state: ToolState }) {
 	);
 }
 
-/** Opens and closes its child with a grid-rows transition, so heights never jump. */
 function Reveal({ open, children }: { open: boolean; children: ReactNode }) {
 	return (
 		<div
@@ -1197,7 +1194,6 @@ function Reveal({ open, children }: { open: boolean; children: ReactNode }) {
 
 const SWAP_MS = 300;
 
-/** Crossfades a label: the old text stays in the same grid cell while it fades out, so there is never a blank frame. */
 function Swap({ text }: { text: string }) {
 	const [labels, setLabels] = useState([{ text, id: 0 }]);
 	const latest = labels[labels.length - 1]!;
@@ -1316,7 +1312,6 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 		onDoneRef.current = onDone;
 	});
 
-	// Auto-play starts on first view and again after a reported cycle; leaving mid-run resumes it instead.
 	useEffect(() => {
 		if (!autoplay || (autoStarted.current && !reported.current)) return;
 		autoStarted.current = true;
@@ -1324,7 +1319,6 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 		begin(SCRIPTS[0]!.prompt);
 	}, [autoplay]);
 
-	// The stage advances on onDone, so the summary gets its fade-in plus a two-second hold first.
 	useEffect(() => {
 		if (
 			!autoplay ||
@@ -1462,7 +1456,6 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 				: -1;
 	const composerText = typing ? typing.text.slice(0, typing.length) : draft;
 	const finishedRun = run.phase === "done" || run.phase === "stopped";
-	// A new run's meters remount at zero instead of rolling down from the last total.
 	const usageKey = run.phase === "idle" ? "idle" : runCount;
 
 	const stateOf = (index: number): ToolState => {
@@ -1506,7 +1499,6 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 	useEffect(() => {
 		const list = listRef.current;
 		if (!list) return;
-		// Measure where things land once every open/close settles, so the scroll starts with the expansion instead of chasing it.
 		const settledShift = (reveals: Iterable<HTMLElement>) => {
 			let shift = 0;
 			for (const reveal of reveals) {

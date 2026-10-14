@@ -81,7 +81,6 @@ describe("paymentIntentStatusLabel", () => {
 
 describe("mpesaFields", () => {
 	it("reads Daraja's own keys on an intent the STK status query recovered", () => {
-		// The worker spreads the STK query response and adds only checkout_request_id.
 		expect(
 			mpesaFields({
 				ResponseCode: "0",

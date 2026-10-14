@@ -32,7 +32,6 @@ import { useAsync } from "./lib/use-async.ts";
 import { OpenAPIPage } from "./openapi.ts";
 
 export const App = () => {
-	// Runs first so the token is saved and stripped from the address bar on the first render.
 	const [pairing, setPairing] = useState<Pairing | null>(
 		capturePairingFromBrowser,
 	);
@@ -42,7 +41,6 @@ export const App = () => {
 		setPairing(null);
 	}, []);
 
-	// A pairing link opened in an already-open tab only changes the hash, so the page never reloads.
 	useEffect(() => {
 		const onHashChange = (): void => {
 			const captured = capturePairingFromBrowser();
@@ -53,10 +51,7 @@ export const App = () => {
 	}, []);
 
 	return (
-		<RootProvider
-			// A runtime-fetched document has no search index, and the default would fetch a route this app doesn't serve.
-			search={{ enabled: false }}
-		>
+		<RootProvider search={{ enabled: false }}>
 			{pairing === null ? (
 				<StateScreen
 					title="Open the API reference from Senly Studio"
@@ -77,7 +72,6 @@ export const App = () => {
 	);
 };
 
-/** Loads the version list first so `version` below is always a known string. */
 const Reference = (props: { pairing: Pairing; onForgetToken: () => void }) => {
 	const { route, navigate } = useRoute();
 
@@ -121,7 +115,6 @@ const VersionedReference = (props: {
 	navigate: (next: ReferenceRoute) => void;
 	onForgetToken: () => void;
 }) => {
-	// No version in the hash means the pinned one, so links stay correct after an upgrade.
 	const version = props.route.version ?? props.versions.current;
 
 	const document = useAsync(`schema:${props.pairing.token}:${version}`, () =>
@@ -139,7 +132,6 @@ const VersionedReference = (props: {
 		navigate({ operationId: route.operationId, version: null });
 	}, [navigate, route.operationId]);
 
-	// The chosen link hides with the panel, so focus lands on the operation's heading once its route is live.
 	const titleRef = useRef<HTMLHeadingElement>(null);
 	const [titleFocusFor, setTitleFocusFor] = useState<string | null>(null);
 	useEffect(() => {
@@ -186,7 +178,6 @@ const VersionedReference = (props: {
 						value={version}
 						current={props.versions.current}
 						onChange={(next) => {
-							// Keep the operation across versions; picking `current` clears the param so the link tracks the pinned version.
 							navigate({
 								operationId: route.operationId,
 								version: next === props.versions.current ? null : next,
@@ -216,7 +207,6 @@ const VersionedReference = (props: {
 						method={selected.method}
 						title={selected.title}
 						titleRef={titleRef}
-						// Remount per operation: Fumadocs keeps per-operation state internally.
 						key={`${version}:${selected.id}`}
 					/>
 				)}
@@ -248,17 +238,13 @@ const OperationView = (props: {
 					<span className="uppercase">{props.method}</span> {props.path}
 				</p>
 			</header>
-			{/* The header stays outside the boundary so a failed render still shows the endpoint.
-			    Keying by operation stops an error leaking into the next endpoint. */}
 			<RenderErrorBoundary
 				method={props.method}
 				path={props.path}
 				key={`${props.method}:${props.path}`}
 			>
-				{/* Fumadocs spaces its section headings through `prose`, which its docs layout wraps pages in. */}
 				<div className="prose">
 					<OpenAPIPage
-						// SAFETY: fumadocs types `openapi` as the literal "3.2.0", but the renderer accepts any 3.x document.
 						payload={{ bundled: props.document as unknown as Document }}
 						operations={[{ path: props.path, method: props.method }]}
 						showTitle={false}

@@ -7,7 +7,6 @@ export const StateScreen = (props: {
 	detail?: string;
 	action?: ReactNode;
 }) => {
-	// The status-code hues from styles.css: Fumadocs' warning and error tones fall below 4.5:1 on the card.
 	const accent = {
 		neutral: "text-fd-muted-foreground",
 		warning: "text-(--senly-status-4xx)",

@@ -1,11 +1,9 @@
-// Prerequisite: the fixture containers up and seeded; the seed deletes two loose methods, +254730219993 and +254730293324.
 import { describe, test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import type { Locator, Screen } from "e2e";
 
 import { pairingFragment } from "./support";
 
-// Columns in order: ID, Phone number, Status, Customer, Provider, Last used, Created.
 const PHONE = 1;
 const STATUS = 2;
 const CUSTOMER = 3;
@@ -128,7 +126,6 @@ describe("payment methods", { tags: ["payment-methods"] }, () => {
 		expect(phone).toMatch(/^\+254\d{9}$/);
 		const before = await rows.count();
 
-		// The lane matches +2547… numbers by their local digits, so 07… finds them.
 		const digits = phone.slice("+254".length);
 		const term = `0${digits}`;
 		const box = screen.getByRole("textbox", "Search phone number");

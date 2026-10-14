@@ -20,7 +20,6 @@ const SEAT_PRICE = 500;
 const SEAT_PRICE_LABEL = "KES " + SEAT_PRICE.toLocaleString(LOCALE);
 const RENEWS = "Dec 1";
 const START_SEATS = 5;
-/** The demo's own ceiling for the stepper; Senly sets none. */
 const MAX_SEATS = 12;
 const POOL = [
 	"eng@senlylabs.co",
@@ -39,9 +38,7 @@ const ADDING_MS = 1300;
 const ADDED_MS = 2200;
 const VISITOR_JOIN_MS = 1600;
 const HINT_MS = 2400;
-/** The old label fades out while the new one fades in just behind it, so there is never a blank frame. */
 const SWAP_MS = 320;
-/** Longer than the stage's done beat plus its fade, so a rewind never shows on screen. */
 const HIDDEN_RESET_MS = 1200;
 
 type InviteState = "hidden" | "invited" | "waiting" | "joined";
@@ -70,7 +67,6 @@ type State = {
 	seats: number;
 	invites: readonly InviteState[];
 	slot: Slot;
-	/** The waiting invite the prompt names; kept while the prompt fades out. */
 	asking: number | null;
 	joined: number | null;
 	updated: boolean;
@@ -141,10 +137,6 @@ function invite(state: State): State {
 	};
 }
 
-/**
- * Open invites wait while every seat is taken and go back to invited once one frees up; a waiting
- * invite raises the prompt. Left alone while a seat is being added, so its invite can take it.
- */
 function settled(state: State): State {
 	if (state.slot === "pressed" || state.slot === "adding") return state;
 	const full = usedOf(state.invites) >= state.seats;
@@ -286,7 +278,6 @@ function Swap({ text }: { text: string }) {
 	);
 }
 
-/** Opens and closes its child with a grid-rows transition, so heights never jump. */
 function Reveal({ open, children }: { open: boolean; children: ReactNode }) {
 	return (
 		<div
@@ -316,7 +307,6 @@ export function SeatsScene({ active, onDone }: SceneProps) {
 		if (reduced) dispatch({ type: "end" });
 	}, [reduced]);
 
-	// A layout effect, so the first painted frame of a new cycle is already its start.
 	useLayoutEffect(() => {
 		if (!autoplay) return;
 		if (state.run === 0 || finished || state.step === 0) {
@@ -337,7 +327,6 @@ export function SeatsScene({ active, onDone }: SceneProps) {
 		return () => window.clearTimeout(timer);
 	}, [active, autoplay, state]);
 
-	// Once a finished cycle has left the screen, rewind it so the next visit opens on the start.
 	useEffect(() => {
 		if (active || touched || reduced || !finished) return;
 		const timer = window.setTimeout(

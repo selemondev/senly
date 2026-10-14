@@ -34,7 +34,6 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "json", title: "Payload" },
 ];
 
-// Unlike the list's `ObjectLink`, the record page shows the full type and id so they stay selectable.
 const objectValue = (
 	objectType: string | null,
 	objectId: string | null,

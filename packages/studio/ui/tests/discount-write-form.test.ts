@@ -57,7 +57,6 @@ const DEFAULTS = {
 	first_time_customer_only: false,
 } as const;
 
-/** Unix seconds for a `datetime-local` value, read in local time as the input is. */
 const unix = (local: string): number =>
 	Math.floor(new Date(local).getTime() / 1000);
 
@@ -158,7 +157,6 @@ describe("validateDiscountCreate", () => {
 			state: "ready",
 			input: { max_uses: 1000, max_uses_per_customer: 3 },
 		});
-		// An empty per-customer box falls back to the SDK's own default of 1.
 		expect(
 			validateDiscountCreate(coded({ maxUsesPerCustomer: "" })),
 		).toMatchObject({ state: "ready", input: { max_uses_per_customer: 1 } });
@@ -370,7 +368,6 @@ describe("discountUpdatePatch", () => {
 	});
 
 	it("clears a description with null and a name with an empty string", () => {
-		// `description` is nullable in the update schema; `name` is not.
 		expect(
 			discountUpdatePatch(shown, { ...shown, name: "", description: " " }),
 		).toEqual({ state: "ready", input: { name: "", description: null } });
@@ -428,7 +425,6 @@ describe("createFormDirty", () => {
 				customerIds: [CUSTOMER_ID],
 			}),
 		).toBe(true);
-		// Picks under "applies to all" are hidden and never sent.
 		expect(
 			createFormDirty({ ...emptyDiscountForm(), customerIds: [CUSTOMER_ID] }),
 		).toBe(false);

@@ -35,7 +35,6 @@ const CUSTOMER: CustomerSummary = {
 	createdAt: "2026-09-01T09:00:00.000Z",
 };
 
-/** The detail read's customer, the only shape that carries metadata. */
 const DETAILED = {
 	...CUSTOMER,
 	metadata: { tier: "gold", visits: 3, vip: true },
@@ -64,7 +63,6 @@ describe("validateCustomerCreate", () => {
 	});
 
 	it("rejects a malformed email here rather than letting the callable do it", () => {
-		// The form's schema derives from `customerCreateSchema`, so what the form accepts the callable accepts.
 		expect(
 			validateCustomerCreate({
 				...EMPTY_CUSTOMER_FORM,
@@ -103,7 +101,6 @@ describe("customerUpdatePatch", () => {
 	});
 
 	it("refuses to blank a field the api cannot unset", () => {
-		// The update schema makes email optional, not nullable, so a blank must be refused, not silently dropped.
 		expect(customerUpdatePatch(typed("email", ""))).toMatchObject({
 			state: "invalid",
 			errors: { email: expect.any(String) },
@@ -111,7 +108,6 @@ describe("customerUpdatePatch", () => {
 	});
 
 	it("measures the patch against what the reader was shown, not the live row", () => {
-		// The dialog survives refetches, so the patch compares against the opening snapshot, not the live row.
 		const form = typed("email", "ruth.tumbo@work.test");
 		expect(form.shown).toEqual(customerFormValues(CUSTOMER));
 		expect(customerUpdatePatch(form)).toEqual({
@@ -159,7 +155,6 @@ const withRows = (rows: MetadataRow[]): CustomerEditForm =>
 
 const OPENED_ROWS = customerEditForm(DETAILED).values.metadata;
 
-/** `""` is a key `metadataSchema` accepts and jsonb stores, but the form can't type. */
 const UNLABELLED = {
 	...CUSTOMER,
 	metadata: { "": "unlabelled", tier: "gold" },
@@ -177,7 +172,6 @@ describe("metadata rows", () => {
 	});
 
 	it("shows a value that is not a string as json, and reads that json back", () => {
-		// Metadata is real JSON, so non-string values show as JSON text and save back unchanged.
 		const rows = metadataRows({
 			plan: { seats: 4 },
 			tags: ["ussd"],
@@ -199,7 +193,6 @@ describe("metadata rows", () => {
 	});
 
 	it("quotes a string the raw text would not read back as", () => {
-		// "123" must not come back as a number or " hi " trimmed, or an untouched bag gets rewritten.
 		const stored = { ref: "123", note: " hi ", tier: "gold", flag: "true" };
 		const rows = metadataRows(stored);
 		expect(rows.map((row) => row.value)).toEqual([
@@ -215,7 +208,6 @@ describe("metadata rows", () => {
 	});
 
 	it("quotes a value that is not one line, since the box holds one line", () => {
-		// The single-line input strips line breaks, so a raw two-line value would save as one line.
 		const stored = { note: "a\nb", wrapped: "a\r\nb" };
 		const rows = metadataRows(stored);
 		expect(rows.map((row) => row.value)).toEqual(['"a\\nb"', '"a\\r\\nb"']);
@@ -238,7 +230,6 @@ describe("metadata rows", () => {
 		const rows = addMetadataRow(metadataRows(DETAILED.metadata));
 		expect(rows.map((row) => row.id)).toEqual(["0", "1", "2", "3"]);
 		expect(addMetadataRow(metadataRows(DETAILED.metadata))).toEqual(rows);
-		// Ids derive from the rows in hand, so a row added after a removal can't collide.
 		expect(addMetadataRow(removeMetadataRow(rows, "1"))).toEqual([
 			{ id: "0", key: "tier", value: "gold" },
 			{ id: "2", key: "vip", value: "true" },
@@ -286,7 +277,6 @@ describe("metadata a create sends", () => {
 
 describe("metadata an update sends", () => {
 	it("says nothing about metadata when the section was not touched", () => {
-		// The adapter replaces the whole column, so an untouched section must stay out of the patch, even after `visits: 3` round-trips the boxes.
 		expect(customerUpdatePatch(customerEditForm(DETAILED))).toEqual({
 			state: "unchanged",
 		});
@@ -346,7 +336,6 @@ describe("metadata an update sends", () => {
 	});
 
 	it("refuses a half-finished row rather than dropping it from the bag", () => {
-		// Sending the bag without the row would replace the column with a map missing it.
 		expect(
 			customerUpdatePatch(
 				withRows(
@@ -360,7 +349,6 @@ describe("metadata an update sends", () => {
 	});
 
 	it("saves another field when the column holds a key nobody could type", () => {
-		// The `""` row comes from storage, so it can't block saving another field or force a bag rewrite.
 		expect(
 			customerUpdatePatch(
 				editCustomerField(customerEditForm(UNLABELLED), "first_name", "Ruthie"),
@@ -369,7 +357,6 @@ describe("metadata an update sends", () => {
 	});
 
 	it("removes that key from the column when the reader removes its row", () => {
-		// The adapter replaces the column, so removing a row sends the whole bag without that key.
 		expect(
 			customerUpdatePatch(
 				withMetadata(
@@ -400,7 +387,6 @@ describe("metadata an update sends", () => {
 	});
 
 	it("still names a new row with a value and no key, empty key or not", () => {
-		// The exemption covers only the row storage opened; a new row with a value and no key can't be sent.
 		expect(
 			customerUpdatePatch(
 				withMetadata(

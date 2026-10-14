@@ -8,9 +8,6 @@ import type {
 } from "../lib/operations.ts";
 import { routeHref } from "../lib/routing.ts";
 
-// Groups operations by tag like Stripe's reference; the method is a badge so labels stay scannable.
-
-// The status-code hues from styles.css: Fumadocs' own info/success/warning tones fall below 4.5:1 on the card.
 const METHOD_TONE: Partial<Record<HttpMethods, string>> = {
 	get: "text-(--senly-status-3xx)",
 	post: "text-(--senly-status-2xx)",
@@ -59,10 +56,6 @@ const OperationLink = (props: {
 	</li>
 );
 
-/**
- * Below `md` the endpoint list folds behind a toggle and, while open, replaces the page (see `peer` in app.tsx).
- * `onChooseFromPanel` fires when an endpoint is picked from that open panel, whose link disappears with it.
- */
 export const Sidebar = (props: {
 	title: string;
 	caption: string;
@@ -76,7 +69,6 @@ export const Sidebar = (props: {
 	const toggleRef = useRef<HTMLButtonElement>(null);
 	const listRef = useRef<HTMLDivElement>(null);
 
-	// A deep link selects an endpoint far down the list; bring it into view whenever the list shows.
 	useEffect(() => {
 		const list = listRef.current;
 		const current = list?.querySelector('[aria-current="page"]');

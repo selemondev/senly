@@ -19,7 +19,6 @@ import {
 import type { EventListQueryInput } from "../../../../src/lanes/domain/contract";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 
-/** Every field heals with `.catch`, so a hand-edited URL falls back to the newest page. */
 export const eventsSearchSchema = z.object({
 	limit: pageSizeField,
 	...cursorSearchFields,
@@ -43,7 +42,6 @@ export const eventQueryFromSearch = (
 		startingAfter: search.starting_after,
 		endingBefore: search.ending_before,
 	};
-	// The lane rejects an empty term, so a cleared box sends no filter.
 	if (type !== "") query.type = type;
 	if (search.objectType !== undefined) query.objectType = search.objectType;
 	if (search.objectId !== undefined) query.objectId = search.objectId;
@@ -94,7 +92,6 @@ export type ObjectRouteTo =
 	(typeof OBJECT_ROUTES)[keyof typeof OBJECT_ROUTES]["to"];
 export type ObjectRoute = { to: ObjectRouteTo; id: string; objectType: string };
 
-/** Events store bare uuids, so the id is re-prefixed and checked against the resource's own id schema. */
 export const objectRoute = (
 	objectType: string | null,
 	objectId: string | null,
@@ -110,7 +107,6 @@ export const objectRoute = (
 		: null;
 };
 
-/** A public id found on its own, such as a job payload's `cus_…`, matched to its record page by prefix. */
 export const recordRouteForId = (id: string): ObjectRoute | null => {
 	for (const [objectType, route] of Object.entries(OBJECT_ROUTES)) {
 		if (id.startsWith(route.prefix)) return objectRoute(objectType, id);

@@ -15,7 +15,6 @@ const WORDS: Record<string, JsonTokenKind> = {
 	null: "null",
 };
 
-/** Scans rather than parses, so malformed input comes back as plain text; joined tokens always equal the source. */
 export const tokenizeJson = (source: string): JsonToken[] => {
 	const tokens: JsonToken[] = [];
 	let index = 0;

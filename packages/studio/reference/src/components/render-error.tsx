@@ -10,7 +10,6 @@ type State = {
 	error: Error | null;
 };
 
-/** Catches a renderer throw for one operation so the sidebar and version picker stay usable. */
 export class RenderErrorBoundary extends Component<Props, State> {
 	state: State = { error: null };
 
@@ -21,7 +20,6 @@ export class RenderErrorBoundary extends Component<Props, State> {
 	}
 
 	componentDidCatch(error: Error, info: ErrorInfo) {
-		// The panel has no room for the component stack, so log it for bug reports.
 		console.error(
 			`[senly reference] rendering ${this.props.method} ${this.props.path} failed`,
 			error,

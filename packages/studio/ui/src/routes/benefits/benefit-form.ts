@@ -18,7 +18,6 @@ import {
 import type { MetadataRow } from "../customers/write-form";
 import { slugFromName } from "../meters/write-form";
 
-/** One box per property the SDK accepts; which ones a benefit shows depends on its type. */
 export type BenefitField =
 	| "note"
 	| "meterSlug"
@@ -34,7 +33,6 @@ export type BenefitField =
 	| "permission"
 	| "channelId";
 
-/** The SDK's property key and the label a reader sees, in display order. */
 export const BENEFIT_FIELDS: Readonly<
 	Record<BenefitField, { key: string; label: string }>
 > = {
@@ -66,7 +64,6 @@ export const BENEFIT_TYPE_FIELDS: Readonly<
 	SLACK_CONNECT: ["channelId"],
 };
 
-/** One line under each option in the type picker. */
 export const BENEFIT_TYPE_HINTS: Readonly<Record<BenefitType, string>> = {
 	CUSTOM: "A perk the app delivers itself, with an optional note.",
 	CREDITS: "Adds units to the customer's balance on a meter.",
@@ -78,7 +75,6 @@ export const BENEFIT_TYPE_HINTS: Readonly<Record<BenefitType, string>> = {
 	SLACK_CONNECT: "Invites customers to a Slack channel.",
 };
 
-/** GitHub's own names for its repository roles. */
 export const GITHUB_PERMISSION_LABELS: Readonly<Record<string, string>> = {
 	pull: "Read",
 	triage: "Triage",
@@ -87,12 +83,10 @@ export const GITHUB_PERMISSION_LABELS: Readonly<Record<string, string>> = {
 	admin: "Admin",
 };
 
-/** Every box is text and every type's boxes are kept, so switching type back keeps what was typed. */
 export type BenefitFormValues = { [Field in BenefitField]: string } & {
 	type: BenefitType;
 	name: string;
 	slug: string;
-	/** Once set, the slug stops following the name. */
 	slugEdited: boolean;
 	description: string;
 	metadata: MetadataRow[];
@@ -104,7 +98,6 @@ export type BenefitFormErrors = { [Field in BenefitField]?: string } & {
 	description?: string;
 	metadata?: string;
 	metadataRows?: Record<string, string>;
-	/** A refusal no box explains. */
 	form?: string;
 };
 
@@ -117,7 +110,6 @@ export type BenefitUpdateVerdict =
 	| { state: "invalid"; errors: BenefitFormErrors }
 	| { state: "ready"; input: BenefitUpdateInput };
 
-/** Updates diff against `shown`, so a refetch under the open sheet never becomes a revert. */
 export type BenefitEditForm = {
 	shown: BenefitFormValues;
 	values: BenefitFormValues;
@@ -141,7 +133,6 @@ const EMPTY_FIELDS: { [Field in BenefitField]: string } = {
 
 const ALL_FIELDS = Object.keys(EMPTY_FIELDS) as BenefitField[];
 
-/** A function so no caller shares the metadata array. */
 export const emptyBenefitForm = (): BenefitFormValues => ({
 	...EMPTY_FIELDS,
 	type: "CUSTOM",
@@ -164,7 +155,6 @@ export const withBenefitName = (
 	slug: values.slugEdited ? values.slug : slugFromName(name),
 });
 
-/** Clearing the slug hands it back to the name. */
 export const withBenefitSlug = (
 	values: BenefitFormValues,
 	slug: string,
@@ -176,7 +166,6 @@ const propertyText = (value: unknown): string => {
 	return "";
 };
 
-/** The stored benefit, as the edit sheet first shows it. */
 export const benefitFormFrom = (benefit: {
 	type: BenefitType;
 	name: string;
@@ -185,7 +174,6 @@ export const benefitFormFrom = (benefit: {
 	properties: unknown;
 	metadata: unknown;
 }): BenefitFormValues => {
-	// SAFETY: a JSON object or nothing; a key missing from it reads as undefined, an empty box.
 	const properties = (
 		typeof benefit.properties === "object" && benefit.properties !== null
 			? benefit.properties
@@ -213,13 +201,11 @@ export const benefitEditForm = (
 	return { shown, values: shown };
 };
 
-/** Only the type's own boxes are sent, and an empty box is left out, since every property object is strict. */
 const propertiesFrom = (values: BenefitFormValues): Record<string, unknown> => {
 	const properties: Record<string, unknown> = {};
 	for (const field of BENEFIT_TYPE_FIELDS[values.type]) {
 		const text = values[field].trim();
 		if (text === "") continue;
-		// Other text becomes NaN or a fraction, for the SDK to refuse.
 		properties[BENEFIT_FIELDS[field].key] =
 			NUMBERS[field] === undefined ? text : Number(text);
 	}
@@ -298,7 +284,6 @@ const fieldOf = (issue: Issue): TextField | "metadata" | null => {
 	return null;
 };
 
-/** The SDK decides what is wrong; Studio words it for the box, by the issue's kind and the box's rule. */
 const messageFor = (field: TextField, issue: Issue, text: string): string => {
 	const required = REQUIRED[field];
 	if (text === "" && required !== undefined) return required;
@@ -310,7 +295,6 @@ const messageFor = (field: TextField, issue: Issue, text: string): string => {
 	return FORMATS[field] ?? asSentence(issue.message);
 };
 
-/** First issue per box wins; issues with no box show once, only when nothing else explains the refusal. `ignored` names top-level keys the request won't send. */
 const issueErrors = (
 	issues: readonly Issue[],
 	values: BenefitFormValues,
@@ -335,7 +319,6 @@ const issueErrors = (
 	return errors;
 };
 
-/** Runs the SDK's create schema over the visible boxes, so the sheet refuses exactly what the API would. */
 const parseBenefit = (
 	values: BenefitFormValues,
 	metadata: Record<string, unknown> | undefined,
@@ -380,7 +363,6 @@ export const validateBenefitCreate = (
 	);
 };
 
-/** Properties and metadata are sent whole or not at all: the API replaces each bag rather than merging. */
 export const benefitUpdatePatch = (
 	form: BenefitEditForm,
 ): BenefitUpdateVerdict => {
@@ -392,7 +374,6 @@ export const benefitUpdatePatch = (
 	const propertiesChanged =
 		JSON.stringify(properties) !== JSON.stringify(propertiesFrom(shown));
 
-	// The slug is fixed once created, and unchanged properties are not sent, so neither blocks an edit.
 	const verdict = parseBenefit(
 		values,
 		metadata.state === "changed" ? metadata.map : undefined,
@@ -431,7 +412,6 @@ const formTrace = (values: BenefitFormValues): string =>
 		metadataTrace(values.metadata),
 	]);
 
-/** The type alone is no work to lose, and a slug that follows the name is the name's. */
 export const createFormDirty = (values: BenefitFormValues): boolean =>
 	values.name.trim() !== "" ||
 	(values.slugEdited && values.slug.trim() !== "") ||
@@ -444,7 +424,6 @@ export const createFormDirty = (values: BenefitFormValues): boolean =>
 export const editFormDirty = (form: BenefitEditForm): boolean =>
 	formTrace(form.values) !== formTrace(form.shown);
 
-/** The slug conflict belongs beside the slug box; every other refusal stays in the panel. */
 export const benefitSlugRefusal = (error: Error | null): string | undefined =>
 	error instanceof DomainLaneError &&
 	error.code === "invalid_input" &&

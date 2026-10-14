@@ -46,7 +46,6 @@ describe("toMeterSummary", () => {
 	});
 });
 
-/** An `ApiError` as a callable rejects with it, one link deep. */
 const refusal = (
 	statusCode: number,
 	errorCode: string,
@@ -159,7 +158,6 @@ describe("toUsageEventSummary", () => {
 describe("readMeters", () => {
 	it("hands both filters and the cursor to the finder and keeps its verdict on more", async () => {
 		const listed: unknown[][] = [];
-		// SAFETY: readMeters reaches only this member.
 		const ctx = {
 			internalAdapter: {
 				listMeters: async (...args: unknown[]) => {
@@ -193,7 +191,6 @@ describe("readUsageEvents", () => {
 			id: "uev_0199a0a0-0000-7000-8000-000000000043",
 			customer_id: null,
 		};
-		// SAFETY: readUsageEvents reaches only these members.
 		const ctx = {
 			internalAdapter: {
 				listUsageEvents: async (...args: unknown[]) => {
@@ -239,7 +236,6 @@ describe("readUsageEvents", () => {
 describe("readMeterDetail", () => {
 	const detailContext = (meter: SdkMeter | null) => {
 		const reads: unknown[][] = [];
-		// SAFETY: the detail reaches only these members.
 		const ctx = {
 			adapter: {
 				findMany: async (query: {

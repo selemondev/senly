@@ -1,4 +1,3 @@
-/* Positioned so absolutely positioned cell content (visually hidden labels) stays inside this scroller. */
 :where(.senly-table__container) {
 	position: relative;
 	width: 100%;
@@ -11,7 +10,6 @@
 
 :where(.senly-table) {
 	width: 100%;
-	/* A sticky cell's opaque fill covers collapsed borders, so each cell carries its own hairline. */
 	border-collapse: separate;
 	border-spacing: 0;
 	caption-side: bottom;
@@ -42,12 +40,10 @@
 	}
 }
 
-/* Focus inside a row lights the whole row, so J/K stepping shows beyond the 16px link that holds focus. */
 :where(.senly-table__body .senly-table__row:has(:focus-visible)) {
 	background-color: var(--senly-color-muted, #f0f0f2);
 }
 
-/* Focusable rows ring inside because the scroll wrapper clips anything drawn outside. */
 :where(.senly-table__row:focus-visible) {
 	outline: 2px solid var(--senly-color-ring, #c94600);
 	outline-offset: -2px;
@@ -81,13 +77,11 @@
 	height: 2rem;
 }
 
-/* The height is a minimum that includes padding and hairline; 3px block padding still fits a 28px icon button in a 36px row. */
 :where(.senly-table[data-density="compact"]) :where(.senly-table__cell) {
 	height: 2.25rem;
 	padding-block: 0.1875rem;
 }
 
-/* A pinned cell paints its own surface and the row's hover and focus fill, or scrolled columns show through. */
 :where(.senly-table[data-sticky-first])
 	:where(
 		.senly-table__head:first-child,

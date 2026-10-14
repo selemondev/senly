@@ -187,7 +187,6 @@ const SidebarMenuButton = forwardRef<HTMLElement, SidebarMenuButtonProps>(
 			ref,
 			props: mergeProps(
 				{
-					// `type` belongs to the default button only, not to a rendered link.
 					type: render ? undefined : "button",
 					className: cn("senly-sidebar__menu-button", className),
 					"data-slot": "sidebar-menu-button",

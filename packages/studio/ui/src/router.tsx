@@ -84,7 +84,6 @@ import {
 } from "./routes/webhooks/search";
 import { NotFoundPage } from "./shell/not-found";
 
-// There is no dashboard, so the root forwards to the first resource in the nav.
 const indexRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/",
@@ -111,7 +110,6 @@ const databaseIndexRoute = createRoute({
 const databaseConsoleRoute = createRoute({
 	getParentRoute: () => databaseRoute,
 	path: "console",
-	// `?sql=` self-heals, so a truncated shared link opens the local draft instead of an error.
 	validateSearch: (input: Record<string, unknown>) =>
 		consoleSearchSchema.parse(input),
 	component: SqlConsolePage,
@@ -120,7 +118,6 @@ const databaseConsoleRoute = createRoute({
 const databaseTableRoute = createRoute({
 	getParentRoute: () => databaseRoute,
 	path: "$table",
-	// Every field self-heals, so a hand-edited URL never throws into an error boundary.
 	validateSearch: (input: Record<string, unknown>) =>
 		tableSearchSchema.parse(input),
 	component: DatabaseTablePage,
@@ -134,7 +131,6 @@ const customersRoute = createRoute({
 const customersListRoute = createRoute({
 	getParentRoute: () => customersRoute,
 	path: "/",
-	// Every field self-heals, so a hand-edited URL never throws into an error boundary.
 	validateSearch: (input: Record<string, unknown>) =>
 		customersSearchSchema.parse(input),
 	component: CustomersListPage,
@@ -333,7 +329,6 @@ const paymentIntentsRoute = createRoute({
 const paymentIntentsListRoute = createRoute({
 	getParentRoute: () => paymentIntentsRoute,
 	path: "/",
-	// Every field self-heals, so a hand-edited URL never throws into an error boundary.
 	validateSearch: (input: Record<string, unknown>) =>
 		paymentIntentsSearchSchema.parse(input),
 	component: PaymentIntentsListPage,
@@ -434,7 +429,6 @@ const webhooksListRoute = createRoute({
 	component: WebhooksListPage,
 });
 
-// Deliveries page through the URL, so this search self-heals like every list route.
 const webhookDetailRoute = createRoute({
 	getParentRoute: () => webhooksRoute,
 	path: "$id",
@@ -499,7 +493,6 @@ const jobRunsRoute = createRoute({
 	component: JobRunsPage,
 });
 
-// A sibling of the feed rather than its child, so the feed needs no outlet and the job page drops the tab row.
 const jobDetailRoute = createRoute({
 	getParentRoute: () => jobsRoute,
 	path: "runs/$queue/$id",
@@ -528,7 +521,6 @@ const jobSchedulersRoute = createRoute({
 	component: JobSchedulersPage,
 });
 
-// Code-based routes: the set is small, every page loads eagerly, and the tree stays greppable.
 const routeTree = rootRoute.addChildren([
 	indexRoute,
 	customersRoute.addChildren([customersListRoute, customerDetailRoute]),
@@ -584,7 +576,6 @@ const routeTree = rootRoute.addChildren([
 	]),
 ]);
 
-// Repeated params, not the default JSON blob, so address-bar URLs match what `encodeRowsQuery` and the connector produce.
 const parseStudioSearch = (searchStr: string): Record<string, unknown> => {
 	const params = new URLSearchParams(
 		searchStr.startsWith("?") ? searchStr.slice(1) : searchStr,
@@ -616,8 +607,6 @@ export const createStudioRouter = () =>
 	createRouter({
 		routeTree,
 		basepath: import.meta.env.VITE_STUDIO_BASEPATH ?? "/",
-		// Hash routing lets a static host that cannot rewrite every path to index.html serve the UI.
-		// Otherwise the router picks its own default, which stays history-less outside a browser.
 		history:
 			import.meta.env.VITE_STUDIO_HISTORY === "hash"
 				? createHashHistory()

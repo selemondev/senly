@@ -10,7 +10,6 @@ import "./frameworks.css";
 export interface Framework {
 	id: string;
 	name: string;
-	/** Inline vector mark, or an image for a brand that only publishes a raster icon. */
 	mark: { viewBox: string; body: string } | { src: string };
 	files: HighlightedFile[];
 }
@@ -54,7 +53,6 @@ export function FrameworksStage({
 		setIndex(next);
 	}
 
-	// Below lg the card sits under the tiles, so a tap brings it into view when it's off screen.
 	function onTileClick(next: number) {
 		select(next);
 		const card = cardRef.current;

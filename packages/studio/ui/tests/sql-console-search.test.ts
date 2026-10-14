@@ -37,7 +37,6 @@ const memoryStore = (): DraftStore & { entries: Map<string, string> } => {
 	};
 };
 
-/** A locked-down origin denies reads and writes, and the draft uses both outside event handlers, so neither may throw. */
 const denyingStore = (): DraftStore => {
 	const deny = (): never => {
 		throw new DOMException("denied", "SecurityError");
@@ -113,7 +112,6 @@ describe("the console draft", () => {
 		expect(readDraft(store, billing)).toBe("select * from invoices");
 	});
 
-	// `SessionProvider` re-pairs without a reload, so the scope can change while the console is mounted.
 	it("re-seeds from the new app's slot when a re-pair swaps the scope", () => {
 		const store = memoryStore();
 		const shop = consoleScopeKey(handshake("shop"));
@@ -125,7 +123,6 @@ describe("the console draft", () => {
 		const reseeded = seedScoped(held, billing, (key) => readDraft(store, key));
 
 		expect(reseeded.value).toBe("select * from invoices");
-		// Scope and value move together, so the debounced writer can't file text under the other app's key.
 		writeDraft(store, reseeded.scope, reseeded.value);
 		expect(readDraft(store, shop)).toBe("select * from orders");
 	});
@@ -135,7 +132,6 @@ describe("the console draft", () => {
 		const shop = consoleScopeKey(handshake("shop"));
 		writeDraft(store, shop, "select * from orders");
 
-		// Mid-typing the value is ahead of the slot, so re-seeding every render would drop it.
 		const typing = { scope: shop, value: "select * from orders where id" };
 		expect(seedScoped(typing, shop, (key) => readDraft(store, key))).toBe(
 			typing,
@@ -146,10 +142,8 @@ describe("the console draft", () => {
 		const store = denyingStore();
 		const shop = consoleScopeKey(handshake("shop"));
 
-		// The debounced writer has no caller to catch a throw, so it would be uncaught on every pause.
 		expect(writeDraft(store, shop, "select * from orders")).toBe(false);
 		expect(writeDraft(store, shop, "")).toBe(false);
-		// And the read runs during a render, where a throw costs the page.
 		expect(readDraft(store, shop)).toBe("");
 	});
 
@@ -160,12 +154,10 @@ describe("the console draft", () => {
 
 		expect(writeDraft(store, shop, "select 1 -- refused")).toBe(false);
 
-		// `setItem` is atomic, so a refusal loses only the keystrokes since the last durable write.
 		expect(readDraft(store, shop)).toBe("select 1");
 	});
 });
 
-// The console route nests under another item's, so the prefix rule has two matches.
 describe("activeNavTo", () => {
 	it("lights the console alone, not the table explorer with it", () => {
 		expect(activeNavTo("/database/console")).toBe("/database/console");

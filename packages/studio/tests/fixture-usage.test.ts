@@ -1,5 +1,3 @@
-// The SDK meters only events on an active meter's name, for a live customer by external id, with an integer quantity.
-
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -97,7 +95,6 @@ describe.skipIf(skip !== null)("studio fixture usage", () => {
 	});
 
 	it("sends every event for a live customer by its external id, to a meter not yet retired, with an integer property", async () => {
-		// The metered property is checked as text so a string or fraction doesn't abort the query at a cast.
 		const { rows } = await kit.pool.query(
 			`select count(*)::int as events,
 			        count(*) filter (where c.external_id is distinct from e.external_customer_id
@@ -131,7 +128,6 @@ describe.skipIf(skip !== null)("studio fixture usage", () => {
 		]);
 	});
 
-	// The SDK pages events on id, so ids must follow creation order.
 	it("numbers events and their idempotency keys in timestamp order", async () => {
 		const { rows } = await kit.pool.query<{
 			ordered: boolean | null;

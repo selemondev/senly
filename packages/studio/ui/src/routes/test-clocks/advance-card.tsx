@@ -44,10 +44,6 @@ const statusLine = (clock: TestClockSummary): string => {
 	}
 };
 
-/**
- * Stays mounted across advances: a remount would replace the status region, so the change to
- * READY or FAILED would go unannounced and focus would fall to the page body.
- */
 export const AdvanceCard = ({
 	client,
 	clock,
@@ -70,7 +66,6 @@ export const AdvanceCard = ({
 			: null;
 	const blocked = reason !== null || advance.isPending;
 
-	// A finished advance moved the clock, so the field starts again from its new time.
 	useEffect(() => {
 		if (advancing) return;
 		setTo(defaultAdvanceInput(clock.frozenTime));
@@ -92,7 +87,6 @@ export const AdvanceCard = ({
 	return (
 		<Card className="domain-card">
 			<h2 className="domain-card__title">Advance</h2>
-			{/* Pre-rendered and outside the busy region, so every status change is announced. */}
 			<p className="domain-panel__empty" role="status">
 				{statusLine(clock)}
 			</p>

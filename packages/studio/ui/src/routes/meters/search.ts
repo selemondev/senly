@@ -11,7 +11,6 @@ import type {
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 import { toActive } from "../webhooks/search";
 
-/** The SDK stores 1–255 characters; anything else heals to no filter. */
 export const eventNameSearch = z
 	.string()
 	.trim()
@@ -20,18 +19,15 @@ export const eventNameSearch = z
 	.optional()
 	.catch(undefined);
 
-/** Every field heals with `.catch`, so a hand-edited URL falls back to the first unfiltered page. */
 export const metersSearchSchema = z
 	.object({
 		limit: pageSizeField,
 		...cursorSearchFields,
-		// The lane rejects a cursor that is not a meter id, so a bad one falls back to the first page.
 		starting_after: meterIdSchema.optional().catch(undefined),
 		ending_before: meterIdSchema.optional().catch(undefined),
 		active: z.preprocess(toActive, z.boolean().optional()).catch(undefined),
 		event_name: eventNameSearch,
 	})
-	// The lane rejects both cursors together, so a URL carrying both keeps only `starting_after`.
 	.transform((search) =>
 		search.starting_after === undefined
 			? search
@@ -61,7 +57,6 @@ export const meterQueryFromSearch = (
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;
 
-/** Engines roll `2026-02-30` into March, so the round trip rejects it. */
 export const isCalendarDay = (text: string): boolean => {
 	if (!DAY.test(text)) return false;
 	const at = new Date(`${text}T00:00:00.000Z`);
@@ -85,7 +80,6 @@ export type UsagePeriod =
 	| { state: "invalid"; from?: string; to?: string }
 	| { state: "ready"; query: MeterUsageQuery };
 
-/** The SDK's window is `[start, end)`, so `end` is the day after `to` to include it. */
 export const usagePeriodQuery = (
 	customer: string | null,
 	from: string,

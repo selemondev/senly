@@ -1,4 +1,3 @@
-// The templates restate Senly's job payloads, which are TypeScript-only, so drift in the core types fails here.
 import { readFileSync } from "node:fs";
 
 import { describe, expect, expectTypeOf, it } from "vitest";
@@ -38,7 +37,6 @@ const senlySource = (path: string): string =>
 
 const queuesInterface = senlySource("types/queues.interface.ts");
 
-/** Each member's `type` literal, and whether that member wraps a `data` field. */
 const documentedUnion = (alias: string): Map<string, boolean> => {
 	const start = queuesInterface.indexOf(`export type ${alias} =`);
 	expect(start, `${alias} is declared`).toBeGreaterThan(-1);
@@ -58,7 +56,6 @@ const documentedUnion = (alias: string): Map<string, boolean> => {
 	);
 };
 
-/** Queues whose workers switch on `job.data.type`. */
 const DISPATCHING_QUEUES = {
 	webhook: "WebhookJobData",
 	payment: "PaymentJobData",

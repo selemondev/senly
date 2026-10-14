@@ -109,11 +109,8 @@ describe("checkout form lines", () => {
 	});
 
 	it("hands focus to the remove button that took the removed row's place", () => {
-		// Three rows, the middle one goes: the row below moves up into index 1.
 		expect(removeFocusIndex(2, 1)).toBe(1);
-		// The last of three goes: nothing moved up, so the row above.
 		expect(removeFocusIndex(2, 2)).toBe(1);
-		// Down to one row, whose remove is disabled: no remove button to land on.
 		expect(removeFocusIndex(1, 0)).toBeNull();
 		expect(removeFocusIndex(1, 1)).toBeNull();
 	});

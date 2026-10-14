@@ -41,7 +41,6 @@ const stubFetch = (response: Response) => {
 	return calls;
 };
 
-/** Asserts exactly one request, so a call that never reached fetch can't pass against `undefined`. */
 const onlyCall = (calls: [string, RequestInit][]): [string, RequestInit] => {
 	expect(calls).toHaveLength(1);
 	const [call] = calls;
@@ -56,7 +55,6 @@ afterEach(() => {
 
 describe("domain client writes", () => {
 	it("posts a create to the customers route and parses its 201", async () => {
-		// 201, not 200: keying on 200 instead of `response.ok` would break create alone.
 		const calls = stubFetch(answer(CUSTOMER, 201));
 		const client = createDomainClient(CONNECTOR, PAIRING);
 
@@ -78,7 +76,6 @@ describe("domain client writes", () => {
 	});
 
 	it("sends an update as PUT to the customer's own path", async () => {
-		// PUT, not PATCH: the lane mirrors the callable's own verb (`PUT /customers/:id`).
 		const calls = stubFetch(answer({ ...CUSTOMER, firstName: "Ruthie" }));
 		const client = createDomainClient(CONNECTOR, PAIRING);
 
@@ -125,7 +122,6 @@ describe("domain client writes", () => {
 	});
 
 	it("keeps a refused origin a connector error, not a lane error", async () => {
-		// Both are 403; only the envelope (`{ error }` vs `{ code, message }`) tells the guard from the lane.
 		stubFetch(answer({ error: "origin not allowed" }, 403));
 		const client = createDomainClient(CONNECTOR, PAIRING);
 
@@ -163,7 +159,6 @@ describe("domain client writes", () => {
 
 describe("explainDomainError", () => {
 	it("shows whatever actionable sentence the lane sent with invalid_input", () => {
-		// One code, two sources: the lane's own field message, or the API's 4xx sentence such as a duplicate email.
 		expect(
 			explainDomainError(
 				new DomainLaneError(
@@ -185,7 +180,6 @@ describe("explainDomainError", () => {
 	});
 
 	it("never repeats a failed write's own message back to the reader", () => {
-		// The driver's sentence goes to the connector's output, not the screen.
 		expect(
 			explainDomainError(
 				new DomainLaneError(

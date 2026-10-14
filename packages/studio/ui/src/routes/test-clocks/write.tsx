@@ -28,7 +28,6 @@ type CreateErrors = { name?: string; frozenTime?: string };
 const NAME_REQUIRED = "Enter a name of up to 100 characters.";
 const START_REQUIRED = "Enter the date and time the clock starts at.";
 
-/** A failed write keeps the sheet open with its values; the mutation cache raises the error toast. */
 export const TestClockCreateSheet = ({
 	open,
 	onOpenChange,

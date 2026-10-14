@@ -1,5 +1,4 @@
 .billing-scene.billing-usage {
-	/* Mixed over the panel so the bars stay a flat, muted step above it in either theme. */
 	--bu-bar: color-mix(
 		in srgb,
 		var(--senly-color-muted-foreground) 20%,
@@ -88,7 +87,6 @@
 	background-color: var(--senly-color-brand);
 }
 
-/* Only while events stream in; a settled, hidden or paused scene runs no infinite animation. */
 .billing-usage__live[data-pulse] {
 	animation: billing-usage-pulse 1.4s var(--bs-ease) infinite alternate;
 }
@@ -256,7 +254,6 @@
 	color: var(--senly-color-foreground);
 }
 
-/* Exactly three rows; the dashed edge under the third is clipped so the list never reads as a log. */
 .billing-usage__list {
 	height: calc(6.75rem - 1px);
 	margin-top: 0.25rem;

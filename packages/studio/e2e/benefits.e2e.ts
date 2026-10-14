@@ -1,25 +1,20 @@
-// Prerequisite: the fixture containers up and seeded. Every test here only reads, so the file reruns on the same seed.
 import { describe, test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import type { Locator, Screen } from "e2e";
 
 import { pairingFragment } from "./support";
 
-// Benefits columns in order: ID, Name, Type, Status, Slug, Products, Granted, Created.
 const NAME = 1;
 const TYPE = 2;
 const STATUS = 3;
 
-// Grants columns in order: ID, Benefit, Status, Customer, Delivery, Source, Granted, Created.
 const GRANT_BENEFIT = 1;
 const GRANT_STATUS = 2;
 
 const INACTIVE_BENEFIT = "Quarterly account review";
 const DELETED_BENEFIT = "Legacy reports";
-// Held by customers on the Growth, Scale and Enterprise plans.
 const HELD_BENEFIT = "API call credits";
 
-// The seed's failed grants, by benefit name, with the error each one stored.
 const SEEDED_FAILURES: Record<string, string> = {
 	"API call credits": "canceling statement due to lock timeout",
 	"Bulk payouts": "could not serialize access due to concurrent update",
@@ -364,7 +359,6 @@ describe("benefits", { tags: ["benefits"] }, () => {
 			{ timeout: 15_000 },
 		);
 
-		// Hidden columns leave the accessibility tree, so the visible ones are the first three.
 		for (const [index, name] of ["ID", "Name", "Status"].entries()) {
 			await expect(headers.nth(index)).toHaveText(name);
 			await expect(headers.nth(index)).toBeVisible();

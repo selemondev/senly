@@ -27,7 +27,6 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
 		capturePairingFromBrowser,
 	);
 
-	// A pairing link opened in a live Studio is a hash-only navigation, so re-pairing must listen for it.
 	useEffect(() => {
 		const onHashChange = (): void => {
 			const captured = capturePairingFromBrowser();

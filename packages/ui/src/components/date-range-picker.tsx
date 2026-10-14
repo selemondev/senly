@@ -12,7 +12,6 @@ type DateRangeField = "start" | "end";
 
 type DateRangePreset = {
 	label: string;
-	/** Range the preset produces from an anchor day (the start date, else `minDate`). */
 	range: (anchor: Date) => DateRange;
 };
 
@@ -50,7 +49,6 @@ function isSameDay(a: Date | undefined, b: Date | undefined) {
 	);
 }
 
-/** Calendar days between two dates; DST-safe because both are local midnight. */
 function daysBetween(from: Date, to: Date) {
 	return Math.round(
 		(Date.UTC(to.getFullYear(), to.getMonth(), to.getDate()) -

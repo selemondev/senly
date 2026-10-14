@@ -25,9 +25,7 @@ const publish = (message: BootMessage): void => {
 
 let lastProgress = -1;
 const booted: Promise<DemoServices> = bootDemo((progress) => {
-	// Whole percents are enough for a progress bar and keep the message rate low.
 	const rounded = Math.floor(progress * 100) / 100;
-	// Downloads still in flight keep reporting after a sibling failed; the error must stay the last word.
 	if (rounded === lastProgress || bootState.state !== "loading") return;
 	lastProgress = rounded;
 	publish({ type: "boot", state: "loading", progress: rounded });
@@ -42,7 +40,6 @@ const booted: Promise<DemoServices> = bootDemo((progress) => {
 		throw error;
 	},
 );
-// Each request reports the failure itself; this only keeps it from surfacing as unhandled.
 booted.catch(() => {});
 
 const post = (port: MessagePort, message: ResponseMessage): void => {
@@ -116,7 +113,6 @@ const pump = async (
 	}
 };
 
-/** Settles once the head is posted and leaves the body streaming, since an event stream never ends on its own. */
 const serveApi = async (
 	api: DemoServices["api"],
 	message: RequestMessage,
@@ -164,9 +160,6 @@ const serve = async (message: RequestMessage): Promise<void> => {
 
 const CANCEL_PATH = "/api/studio/database/cancel";
 
-// One request at a time until its response is under way: the AsyncLocalStorage stand-in has a single slot, and
-// PGlite a single connection. Studio's streams resolve their handler after the first frame, and API bodies are
-// pumped outside the queue, so an open event stream never blocks it.
 let queue: Promise<void> = Promise.resolve();
 
 const reportFailure = (error: unknown): void =>
@@ -178,7 +171,6 @@ const attach = (client: Client): void => {
 	client.onmessage = (event) => {
 		if (event.data.type !== "request") return;
 		const message = event.data;
-		// Cancel only aborts the run's signal, so it must reach the worker while the run it targets holds the queue.
 		const cancel =
 			message.target === "studio" &&
 			message.method === "POST" &&
