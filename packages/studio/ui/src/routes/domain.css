@@ -89,10 +89,14 @@
 
 	.domain-list__head .domain-list__tools {
 		justify-self: stretch;
+		justify-content: flex-end;
 	}
 }
 
-/* Usage events has five tools, too many for the middle column beside the title and Record under 76rem. */
+/*
+ * Heads whose tools outgrow the space beside the title move them to a full-width row of their own,
+ * still flush right. Usage events also has a custom date range, so it moves at 76rem.
+ */
 @container domain-list (width < 76rem) {
 	.domain-list__head:has(.usage-date-filter) {
 		grid-template-columns: minmax(0, 1fr) auto;
@@ -103,6 +107,77 @@
 
 	.domain-list__head:has(.usage-date-filter) .domain-list__tools {
 		justify-self: stretch;
+		justify-content: flex-end;
+	}
+}
+
+/* A primary action beside a text field and a select, or two selects side by side, outgrow the title row below 64rem. */
+@container domain-list (40rem <= width < 64rem) {
+	.domain-list__head:is(
+		:has(> .domain-list__primary):has(
+				.domain-search,
+				.invoice-customer-filter
+			):has(.domain-filter),
+		:has(.domain-filter ~ .domain-filter)
+	) {
+		grid-template-columns: minmax(0, 1fr) auto;
+		grid-template-areas:
+			"heading primary"
+			"tools tools";
+	}
+
+	.domain-list__head:not(:has(> .domain-list__primary)):has(
+			.domain-filter ~ .domain-filter
+		) {
+		grid-template-columns: minmax(0, 1fr);
+		grid-template-areas:
+			"heading"
+			"tools";
+	}
+
+	.domain-list__head:is(
+			:has(> .domain-list__primary):has(
+					.domain-search,
+					.invoice-customer-filter
+				):has(.domain-filter),
+			:has(.domain-filter ~ .domain-filter)
+		)
+		.domain-list__tools {
+		justify-self: stretch;
+		justify-content: flex-end;
+	}
+
+	/* A small basis decides the line break and the field grows back to its full width, so text fields shrink before the row wraps. */
+	.domain-list__head:is(
+			:has(> .domain-list__primary):has(
+					.domain-search,
+					.invoice-customer-filter
+				):has(.domain-filter),
+			:has(.domain-filter ~ .domain-filter),
+			:has(.usage-date-filter)
+		)
+		:is(
+			.domain-search,
+			.invoice-customer-filter,
+			.domain-list__group:has(> .invoice-customer-filter):not(
+					:has(> .senly-button)
+				)
+		) {
+		flex: 1 1 10rem;
+	}
+
+	.domain-list__head .domain-search {
+		max-width: 288px;
+	}
+
+	.domain-list__head
+		:is(
+			.invoice-customer-filter,
+			.domain-list__group:has(> .invoice-customer-filter):not(
+					:has(> .senly-button)
+				)
+		) {
+		max-width: 240px;
 	}
 }
 
@@ -135,7 +210,7 @@
 /* The Select trigger fills its container by default, which in a wrapping toolbar is the whole row. */
 .domain-filter {
 	width: auto;
-	min-width: 150px;
+	min-width: 8rem;
 }
 
 /* Sized on its basis, not its content, so a narrow toolbar wraps controls rather than the page. */
@@ -167,6 +242,11 @@
 
 	.domain-list__group {
 		flex: 1 1 auto;
+	}
+
+	/* A group of selects breaks between them; only a control and its icon button must stay together. */
+	.domain-list__group:has(> .domain-filter ~ .domain-filter) {
+		flex-wrap: wrap;
 	}
 
 	/* Squeezed below its label's width, the label wraps and the chevron falls out. */
@@ -714,7 +794,7 @@
 .domain-cell__clip {
 	display: block;
 	width: fit-content;
-	max-width: 240px;
+	max-width: 12rem;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
@@ -989,9 +1069,9 @@
 	white-space: nowrap;
 }
 
-/* Sized for the longest state, "Reconnecting…", so a state change never shifts the toolbar. */
+/* Sized for "Paused", the longer of the two steady states, so pausing never shifts the toolbar; the dot and its gap take 0.9rem. */
 .domain-list__tools .domain-live--status {
-	min-width: 6.5rem;
+	min-width: calc(0.9rem + 6ch);
 }
 
 .domain-live__dot {
@@ -1035,26 +1115,6 @@
 .webhook-delivery__header-value {
 	white-space: normal;
 	overflow-wrap: anywhere;
-}
-
-.price-filter {
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-	flex: 0 1 200px;
-	min-width: 0;
-}
-
-.price-filter__input {
-	width: 100%;
-	min-width: 0;
-}
-
-/* Phone width: the search takes its own row so the filters and refresh share the next one. */
-@media (max-width: 40rem) {
-	.price-filter {
-		flex: 1 1 100%;
-	}
 }
 
 .price-sheet__segments {
@@ -1517,6 +1577,16 @@
 	font-size: var(--senly-text-sm);
 }
 
+/* Short ids keep one line and one width, so the column never wraps or jumps between pages. */
+.domain-cell--id {
+	width: 1%;
+	max-width: 12rem;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	font-variant-numeric: tabular-nums;
+}
+
 /* An empty value in a mono column: the sans dash matches every other column's "—". */
 .domain-cell__empty {
 	color: var(--senly-color-muted-foreground);
@@ -1531,6 +1601,48 @@
 
 .domain-cell__clip--short {
 	max-width: 8rem;
+}
+
+.domain-cell__clip--medium {
+	max-width: 10rem;
+}
+
+/* A label link with a trailing badge stays on one line; the link clips before the badge does. */
+.domain-cell__label {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	max-width: 100%;
+	vertical-align: middle;
+}
+
+.domain-cell__label > .domain-rows__link {
+	min-width: 0;
+}
+
+/* Under 40rem only P1 columns remain, and the ID, label and status must share a phone-width card or detail card. */
+@container (width < 40rem) {
+	:is(.domain-rows__table, .domain-related-table) :is(th, td) {
+		padding-inline: 6px;
+	}
+
+	/* The cell title keeps "Default price", so the badge yields its width to the ID and status. */
+	.domain-rows__table .price-default-badge {
+		display: none;
+	}
+
+	:is(.domain-rows__table, .domain-related-table)
+		:is(.domain-cell__clip, .domain-rows__name) {
+		max-width: 7rem;
+	}
+}
+
+/* A 320px screen leaves about 18rem, so the label gives up more of its width. */
+@container (width < 20rem) {
+	:is(.domain-rows__table, .domain-related-table)
+		:is(.domain-cell__clip, .domain-rows__name) {
+		max-width: 5.5rem;
+	}
 }
 
 .domain-line[data-kind="id"] {
