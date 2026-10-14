@@ -13,6 +13,7 @@ import { initialEventsSearch } from "../events/search";
 import { initialInvoicesSearch } from "../invoices/search";
 import { initialMetersSearch } from "../meters/search";
 import { initialPaymentIntentsSearch } from "../payment-intents/search";
+import { initialPaymentMethodsSearch } from "../payment-methods/search";
 import { initialPricesSearch } from "../prices/search";
 import { initialProductsSearch } from "../products/search";
 import { initialReceiptsSearch } from "../receipts/search";
@@ -64,6 +65,16 @@ const backToList = (code: DomainErrorCode | null): ReactNode => {
 					className={LINK_CLASS}
 				>
 					Back to receipts
+				</Link>
+			);
+		case "unknown_payment_method":
+			return (
+				<Link
+					to="/payment-methods"
+					search={initialPaymentMethodsSearch}
+					className={LINK_CLASS}
+				>
+					Back to payment methods
 				</Link>
 			);
 		case "unknown_event":

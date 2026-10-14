@@ -1,12 +1,14 @@
+import { Badge } from "@senly/ui/badge";
 import { Card } from "@senly/ui/card";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { Pencil } from "lucide-react";
+import { Pencil, Plus } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import { CUSTOMER_DETAIL_RELATED_LIMIT } from "../../../../src/lanes/domain/contract";
 import type {
+	CustomerDetail,
 	CustomerInvoice,
 	CustomerSubscription,
 	InvoiceCollectionMethod,
@@ -45,6 +47,8 @@ import { InvoiceStatusBadge } from "../invoices/detail";
 import { initialInvoicesSearch } from "../invoices/search";
 import { COLLECTION_METHOD_LABELS } from "../invoices/write-form";
 import { initialPaymentIntentsSearch } from "../payment-intents/search";
+import { initialPaymentMethodsSearch } from "../payment-methods/search";
+import { PaymentMethodCreateSheet } from "../payment-methods/write";
 import { SubscriptionStatusBadge } from "../subscriptions/detail";
 import { periodEnd } from "../subscriptions/format";
 import { initialSubscriptionsSearch } from "../subscriptions/search";
@@ -62,6 +66,7 @@ const EDIT_HOTKEY: RawHotkey = { key: "E" };
 
 const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "fields", title: "Details", count: 3 },
+	{ kind: "table", title: "Payment methods", rows: 1 },
 	{ kind: "table", title: "Subscriptions", rows: 3 },
 	{ kind: "table", title: "Invoices", rows: 3 },
 	{ kind: "table", title: "Payment intents", rows: 3 },
@@ -71,6 +76,52 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 ];
 
 const muted = <span className="domain-cell--muted">—</span>;
+
+const PAYMENT_METHOD_COLUMNS: ReadonlyArray<
+	DomainColumn<CustomerDetail["paymentMethods"][number]>
+> = [
+	{
+		id: "phone",
+		header: "Phone number",
+		kind: "id",
+		priority: 1,
+		title: (row) =>
+			row.isDefault ? `${row.phoneNumber} · Default` : row.phoneNumber,
+		cell: (row) => (
+			<span className="domain-cell__label">
+				<Link
+					to="/payment-methods/$id"
+					params={{ id: row.id }}
+					className="domain-row-link"
+				>
+					<span className="domain-row-link__id" translate="no">
+						{row.phoneNumber}
+					</span>
+				</Link>
+				{row.isDefault ? <Badge variant="outline">Default</Badge> : null}
+			</span>
+		),
+	},
+	{
+		id: "lastUsed",
+		header: "Last used",
+		kind: "datetime",
+		priority: 2,
+		cell: (row) =>
+			row.lastUsedAt === null ? (
+				<span className="domain-cell__empty">—</span>
+			) : (
+				<TimeCell iso={row.lastUsedAt} />
+			),
+	},
+	{
+		id: "created",
+		header: "Created",
+		kind: "datetime",
+		priority: 3,
+		cell: (row) => <TimeCell iso={row.createdAt} />,
+	},
+];
 
 const SUBSCRIPTION_COLUMNS: ReadonlyArray<DomainColumn<CustomerSubscription>> =
 	[
@@ -202,6 +253,7 @@ export const CustomerDetailPage = (): ReactElement => {
 	const detail = useCustomer(client, id, !deleted);
 	const [editing, setEditing] = useState(false);
 	const [removing, setRemoving] = useState(false);
+	const [addingMethod, setAddingMethod] = useState(false);
 	const heading = useRef<HTMLHeadingElement>(null);
 	const writable =
 		detail.error === null && detail.data !== undefined && !handshake.readOnly;
@@ -257,6 +309,7 @@ export const CustomerDetailPage = (): ReactElement => {
 		transactions,
 		invoices,
 		events,
+		paymentMethods,
 		testClock,
 	} = detail.data;
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
@@ -391,6 +444,40 @@ export const CustomerDetailPage = (): ReactElement => {
 			</Card>
 
 			<RelatedCard
+				title="Payment methods"
+				columns={PAYMENT_METHOD_COLUMNS}
+				rows={paymentMethods}
+				empty="No payment methods for this customer yet."
+				limit={CUSTOMER_DETAIL_RELATED_LIMIT}
+				viewAll={
+					<Link
+						to="/payment-methods"
+						search={{ ...initialPaymentMethodsSearch, customer: customer.id }}
+						className="domain-field__link"
+						aria-label="View all payment methods"
+					>
+						View all
+					</Link>
+				}
+				actions={
+					<DetailActions
+						menuLabel="More payment method actions"
+						secondary={[
+							{
+								id: "add-payment-method",
+								label: "Add payment method",
+								icon: (
+									<Plus size={13} aria-hidden="true" data-icon="inline-start" />
+								),
+								disabledReason: readOnly,
+								onSelect: () => setAddingMethod(true),
+							},
+						]}
+					/>
+				}
+			/>
+
+			<RelatedCard
 				title="Subscriptions"
 				columns={SUBSCRIPTION_COLUMNS}
 				rows={subscriptions}
@@ -490,6 +577,11 @@ export const CustomerDetailPage = (): ReactElement => {
 					setDeleted(true);
 					void navigate({ to: "/customers", search: initialCustomersSearch });
 				}}
+			/>
+			<PaymentMethodCreateSheet
+				customerId={customer.id}
+				open={addingMethod}
+				onOpenChange={setAddingMethod}
 			/>
 		</DetailPage>
 	);

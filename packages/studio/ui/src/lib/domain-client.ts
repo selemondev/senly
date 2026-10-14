@@ -27,6 +27,7 @@ import {
 	encodeTestClockListQuery,
 	encodeMeterUsageQuery,
 	encodePaymentIntentListQuery,
+	encodePaymentMethodListQuery,
 	encodePriceListQuery,
 	encodeProductListQuery,
 	encodeReceiptListQuery,
@@ -47,6 +48,9 @@ import {
 	meterUsageSchema,
 	paymentIntentDetailSchema,
 	paymentIntentListSchema,
+	paymentMethodDeletedSchema,
+	paymentMethodDetailSchema,
+	paymentMethodListSchema,
 	priceArchivedSchema,
 	priceCreateResultSchema,
 	priceDetailSchema,
@@ -123,6 +127,13 @@ import type {
 	PaymentIntentDetail,
 	PaymentIntentList,
 	PaymentIntentListQueryInput,
+	PaymentMethodAttachInput,
+	PaymentMethodCreateInput,
+	PaymentMethodDeleted,
+	PaymentMethodDetail,
+	PaymentMethodList,
+	PaymentMethodListQueryInput,
+	PaymentMethodUpdateInput,
 	PriceArchived,
 	PriceCreateInputDraft,
 	PriceCreateResult,
@@ -222,6 +233,43 @@ export type DomainClient = {
 		signal?: AbortSignal,
 	): Promise<ReceiptList>;
 	getReceipt(id: string, signal?: AbortSignal): Promise<ReceiptDetail>;
+	listPaymentMethods(
+		query: PaymentMethodListQueryInput,
+		signal?: AbortSignal,
+	): Promise<PaymentMethodList>;
+	getPaymentMethod(
+		id: string,
+		signal?: AbortSignal,
+	): Promise<PaymentMethodDetail>;
+	createPaymentMethod(
+		input: PaymentMethodCreateInput,
+		signal?: AbortSignal,
+	): Promise<PaymentMethodDetail>;
+	/** Metadata only: the phone number and provider are fixed. */
+	updatePaymentMethod(
+		id: string,
+		patch: PaymentMethodUpdateInput,
+		signal?: AbortSignal,
+	): Promise<PaymentMethodDetail>;
+	attachPaymentMethod(
+		id: string,
+		input: PaymentMethodAttachInput,
+		signal?: AbortSignal,
+	): Promise<PaymentMethodDetail>;
+	detachPaymentMethod(
+		id: string,
+		signal?: AbortSignal,
+	): Promise<PaymentMethodDetail>;
+	/** The default lives on the customer the method is attached to. */
+	makeDefaultPaymentMethod(
+		id: string,
+		signal?: AbortSignal,
+	): Promise<PaymentMethodDetail>;
+	/** The SDK refuses a method that is still attached. */
+	deletePaymentMethod(
+		id: string,
+		signal?: AbortSignal,
+	): Promise<PaymentMethodDeleted>;
 	listEvents(
 		query: EventListQueryInput,
 		signal?: AbortSignal,
@@ -537,6 +585,8 @@ export const createDomainClient = (
 		`${DOMAIN_LANE_BASE}/meters/${encodeURIComponent(id)}`;
 	const testClockPath = (id: string): string =>
 		`${DOMAIN_LANE_BASE}/test-clocks/${encodeURIComponent(id)}`;
+	const paymentMethodPath = (id: string): string =>
+		`${DOMAIN_LANE_BASE}/payment-methods/${encodeURIComponent(id)}`;
 
 	return {
 		id: client.id,
@@ -617,6 +667,53 @@ export const createDomainClient = (
 				receiptDetailSchema,
 				signal,
 			),
+		listPaymentMethods: (query, signal) => {
+			const encoded = encodePaymentMethodListQuery(query);
+			return request(
+				`${DOMAIN_LANE_BASE}/payment-methods${encoded === "" ? "" : `?${encoded}`}`,
+				paymentMethodListSchema,
+				signal,
+			);
+		},
+		getPaymentMethod: (id, signal) =>
+			request(paymentMethodPath(id), paymentMethodDetailSchema, signal),
+		createPaymentMethod: (input, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/payment-methods`,
+				paymentMethodDetailSchema,
+				signal,
+				{ method: "POST", body: input },
+			),
+		updatePaymentMethod: (id, patch, signal) =>
+			request(paymentMethodPath(id), paymentMethodDetailSchema, signal, {
+				method: "PUT",
+				body: patch,
+			}),
+		attachPaymentMethod: (id, input, signal) =>
+			request(
+				`${paymentMethodPath(id)}/attach`,
+				paymentMethodDetailSchema,
+				signal,
+				{ method: "POST", body: input },
+			),
+		detachPaymentMethod: (id, signal) =>
+			request(
+				`${paymentMethodPath(id)}/detach`,
+				paymentMethodDetailSchema,
+				signal,
+				{ method: "POST" },
+			),
+		makeDefaultPaymentMethod: (id, signal) =>
+			request(
+				`${paymentMethodPath(id)}/default`,
+				paymentMethodDetailSchema,
+				signal,
+				{ method: "POST" },
+			),
+		deletePaymentMethod: (id, signal) =>
+			request(paymentMethodPath(id), paymentMethodDeletedSchema, signal, {
+				method: "DELETE",
+			}),
 		listEvents: (query, signal) => {
 			const encoded = encodeEventListQuery(query);
 			return request(
