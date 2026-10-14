@@ -1,6 +1,14 @@
 // Adapted from Workbench (github.com/pontusab/workbench), MIT © 2026 Pontus Abrahamsson.
+import { Alert, AlertDescription } from "@senly/ui/alert";
 import { Button } from "@senly/ui/button";
-import { Field, FieldControl, FieldError, FieldLabel } from "@senly/ui/field";
+import {
+	Field,
+	FieldControl,
+	FieldDescription,
+	FieldError,
+	FieldLabel,
+} from "@senly/ui/field";
+import { Kbd } from "@senly/ui/kbd";
 import {
 	Select,
 	SelectContent,
@@ -19,16 +27,19 @@ import {
 } from "@senly/ui/sheet";
 import { Textarea } from "@senly/ui/textarea";
 import { toast } from "@senly/ui/toast";
+import { formatForDisplay } from "@tanstack/react-hotkeys";
 import { useNavigate } from "@tanstack/react-router";
-import { LoaderCircle } from "lucide-react";
+import { LoaderCircle, Lock } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement } from "react";
 
 import type { EnqueueInput } from "../../../../src/lanes/jobs/contract";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
+import { formatRelativeTime } from "../../lib/domain-format";
 import { useEnqueueJob, useJobsOverview } from "../../lib/jobs-queries";
+import { keepNumberText } from "../../lib/number-text";
 import { useConnection } from "../../shell/connection";
-import { focusFirstInvalid, NumberField } from "../invoices/write";
+import { focusFirstInvalid } from "../invoices/write";
 
 import "./enqueue.css";
 import type { JobDraft } from "./enqueue-context";
@@ -42,6 +53,48 @@ const CUSTOM = "custom";
 const PRIORITY_MAX = 2_097_152;
 const ATTEMPTS_MAX = 50;
 const NAME_MAX = 200;
+
+const SUBMIT_HOTKEY = "Mod+Enter";
+
+/** A number box with help text under its label; letters never land, a stray `.` reaches validation. */
+const OptionField = ({
+	name,
+	label,
+	description,
+	value,
+	error,
+	disabled,
+	inputMode,
+	placeholder,
+	onChange,
+}: {
+	name: string;
+	label: string;
+	description: string;
+	value: string;
+	error: string | undefined;
+	disabled: boolean;
+	inputMode: "numeric" | "decimal";
+	placeholder?: string;
+	onChange: (value: string) => void;
+}): ReactElement => (
+	<Field name={name} invalid={error !== undefined}>
+		<FieldLabel>{label}</FieldLabel>
+		<FieldControl
+			inputMode={inputMode}
+			value={value}
+			placeholder={placeholder}
+			disabled={disabled}
+			autoComplete="off"
+			spellCheck={false}
+			onChange={(event: ChangeEvent<HTMLInputElement>) =>
+				onChange(keepNumberText(event.target))
+			}
+		/>
+		<FieldDescription>{description}</FieldDescription>
+		<FieldError match={error !== undefined}>{error}</FieldError>
+	</Field>
+);
 
 type EnqueueValues = {
 	queue: string;
@@ -200,6 +253,7 @@ const EnqueueForm = ({
 	const body = useRef<HTMLDivElement>(null);
 	const payloadId = useId();
 	const payloadErrorId = useId();
+	const payloadHelpId = useId();
 
 	const queues = overview.data?.queues ?? [];
 	const queueItems: Record<string, string> = Object.fromEntries(
@@ -290,9 +344,17 @@ const EnqueueForm = ({
 		const { input } = verdict;
 		enqueue.mutate(input, {
 			onSuccess: (ref) => {
+				const now = new Date();
+				const runAt =
+					input.delayMs === undefined
+						? undefined
+						: new Date(now.getTime() + input.delayMs).toISOString();
 				toast({
-					title: "Job enqueued",
-					description: `${input.name} · ${ref.id}`,
+					title: runAt === undefined ? "Job enqueued" : "Job scheduled",
+					description:
+						runAt === undefined
+							? `${input.name} · ${ref.id}`
+							: `${input.name} runs ${formatRelativeTime(runAt, now)}`,
 					actionProps: {
 						children: "Open job",
 						onClick: () => {
@@ -313,8 +375,7 @@ const EnqueueForm = ({
 			<SheetHeader>
 				<SheetTitle>Enqueue job</SheetTitle>
 				<SheetDescription>
-					Adds one job to a queue with its name, JSON payload, delay, priority
-					and attempts.
+					Adds one job to a queue, to run now or after a delay.
 				</SheetDescription>
 			</SheetHeader>
 			<div
@@ -328,11 +389,15 @@ const EnqueueForm = ({
 				}}
 			>
 				{readOnly ? (
-					<p className="jobs-enqueue__note" role="status">
-						{`${READ_ONLY_REASON}, so this job can't be enqueued.`}
-					</p>
+					<Alert role="status">
+						<Lock aria-hidden="true" />
+						<AlertDescription>
+							{`${READ_ONLY_REASON}, so this job can't be enqueued.`}
+						</AlertDescription>
+					</Alert>
 				) : null}
 				<div className="customer-sheet__section">
+					<h3 className="customer-sheet__section-title">Job</h3>
 					<div className="customer-sheet__grid">
 						<Field name="queue" invalid={errors.queue !== undefined}>
 							<FieldLabel>Queue</FieldLabel>
@@ -382,13 +447,32 @@ const EnqueueForm = ({
 									<SelectValue />
 								</SelectTrigger>
 								<SelectContent>
-									{Object.entries(templateItems).map(([id, label]) => (
-										<SelectItem key={id} value={id}>
-											{label}
+									{templates.map((entry) => (
+										<SelectItem key={entry.id} value={entry.id}>
+											<span className="price-sheet__option">
+												<span>{entry.label}</span>
+												<span
+													className="price-sheet__option-hint jobs-enqueue__job-name"
+													translate="no"
+												>
+													{entry.name}
+												</span>
+											</span>
 										</SelectItem>
 									))}
+									<SelectItem value={CUSTOM}>
+										<span className="price-sheet__option">
+											<span>{templateItems[CUSTOM]}</span>
+											<span className="price-sheet__option-hint">
+												Any job name and payload
+											</span>
+										</span>
+									</SelectItem>
 								</SelectContent>
 							</Select>
+							<FieldDescription>
+								Fills the job name and payload.
+							</FieldDescription>
 						</Field>
 						<Field name="name" invalid={errors.name !== undefined}>
 							<FieldLabel>Job name</FieldLabel>
@@ -421,11 +505,16 @@ const EnqueueForm = ({
 								translate="no"
 								aria-invalid={errors.payload !== undefined}
 								aria-describedby={
-									errors.payload === undefined ? undefined : payloadErrorId
+									errors.payload === undefined
+										? payloadHelpId
+										: `${payloadHelpId} ${payloadErrorId}`
 								}
 								onChange={(event) => changePayload(event.target.value)}
 								onBlur={checkPayload}
 							/>
+							<FieldDescription id={payloadHelpId}>
+								A JSON object the job receives as its data.
+							</FieldDescription>
 							<FieldError
 								id={payloadErrorId}
 								match={errors.payload !== undefined}
@@ -441,9 +530,10 @@ const EnqueueForm = ({
 						Empty fields keep the queue's defaults.
 					</p>
 					<div className="customer-sheet__grid">
-						<NumberField
+						<OptionField
 							name="delay"
 							label="Delay in seconds"
+							description="Empty or 0 runs the job now."
 							inputMode="decimal"
 							placeholder="0"
 							value={values.delay}
@@ -451,18 +541,20 @@ const EnqueueForm = ({
 							disabled={enqueue.isPending}
 							onChange={(delay) => change({ delay })}
 						/>
-						<NumberField
+						<OptionField
 							name="priority"
 							label="Priority"
+							description="1 runs first; larger numbers wait longer."
 							inputMode="numeric"
 							value={values.priority}
 							error={errors.priority}
 							disabled={enqueue.isPending}
 							onChange={(priority) => change({ priority })}
 						/>
-						<NumberField
+						<OptionField
 							name="attempts"
 							label="Attempts"
+							description="Tries before the job is marked failed."
 							inputMode="numeric"
 							value={values.attempts}
 							error={errors.attempts}
@@ -473,6 +565,13 @@ const EnqueueForm = ({
 				</div>
 			</div>
 			<SheetFooter>
+				<span
+					className="jobs-enqueue__shortcut studio-shortcut"
+					aria-hidden="true"
+				>
+					<Kbd>{formatForDisplay(SUBMIT_HOTKEY)}</Kbd>
+					enqueues the job
+				</span>
 				<SheetClose render={<Button variant="outline" size="sm" />}>
 					Cancel
 				</SheetClose>
@@ -487,7 +586,7 @@ const EnqueueForm = ({
 							? disabledActionLabel("Enqueue job", READ_ONLY_REASON)
 							: undefined
 					}
-					title="Enqueue job (⌘↵)"
+					title={`Enqueue job (${formatForDisplay(SUBMIT_HOTKEY)})`}
 					onClick={submit}
 				>
 					{enqueue.isPending ? (
