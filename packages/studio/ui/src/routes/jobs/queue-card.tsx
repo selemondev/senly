@@ -5,9 +5,8 @@ import type {
 	JobListState,
 	JobsOverview,
 } from "../../../../src/lanes/jobs/contract";
-import { StatusBadge } from "../../components/status-badge";
+import type { StatusTone } from "../../lib/domain-format";
 import { queueLabel } from "./format";
-import { jobStateLabel } from "./state-badge";
 
 export type OverviewQueue = JobsOverview["queues"][number];
 
@@ -59,94 +58,242 @@ export const hourlyWindowStart = (iso: string): string => {
 	).toISOString();
 };
 
-export type AttentionItem = {
-	id: string;
-	queue: string;
-	tone: "negative" | "warning";
-	text: string;
-	/** Runs filtered to this queue, narrowed to `state` when set. */
-	state?: JobListState | undefined;
-	linkLabel: string;
+export type ThroughputHour = HourlyCounts & { start: string };
+
+/** Finished jobs per hour across every queue, oldest first; a shorter series lines up with the current hour. */
+export const throughputHours = (
+	queues: ReadonlyArray<OverviewQueue>,
+	computedAt: string,
+): ThroughputHour[] => {
+	const length = Math.max(0, ...queues.map((queue) => queue.hourly.length));
+	const current = Math.floor(Date.parse(computedAt) / HOUR_MS) * HOUR_MS;
+	return Array.from({ length }, (_, index) => {
+		let completed = 0;
+		let failed = 0;
+		for (const queue of queues) {
+			const hour = queue.hourly[queue.hourly.length - length + index];
+			if (hour === undefined) continue;
+			completed += hour.completed;
+			failed += hour.failed;
+		}
+		return {
+			start: new Date(current - (length - 1 - index) * HOUR_MS).toISOString(),
+			completed,
+			failed,
+		};
+	});
 };
+
+/** The busiest hour of any queue, so every sparkline shares one scale. */
+export const hourlyPeak = (queues: ReadonlyArray<OverviewQueue>): number => {
+	let peak = 1;
+	for (const queue of queues)
+		for (const hour of queue.hourly)
+			peak = Math.max(peak, hour.completed + hour.failed);
+	return peak;
+};
+
+export type OverviewStats = {
+	active: number;
+	/** `null` when no queue reports a worker count. */
+	workers: number | null;
+	/** Waiting plus paused: a paused queue's jobs still wait. */
+	waiting: number;
+	paused: number;
+	waitingQueues: number;
+	delayed: number;
+	delayedQueues: number;
+	failed: number;
+	completed: number;
+	/** Failed share of the jobs that finished in the last 24 hours; `null` when none finished. */
+	errorRate: number | null;
+};
+
+export const overviewStats = (overview: JobsOverview): OverviewStats => {
+	let workers: number | null = null;
+	let waitingQueues = 0;
+	let delayedQueues = 0;
+	let completed = 0;
+	let failedLastDay = 0;
+	for (const queue of overview.queues) {
+		if (queue.workers !== null) workers = (workers ?? 0) + queue.workers;
+		if (queue.counts.waiting + queue.counts.paused > 0) waitingQueues += 1;
+		if (queue.counts.delayed > 0) delayedQueues += 1;
+		const finished = sumHourly(queue.hourly);
+		completed += finished.completed;
+		failedLastDay += finished.failed;
+	}
+	const finished = completed + failedLastDay;
+	return {
+		active: overview.totals.active,
+		workers,
+		waiting: overview.totals.waiting + overview.totals.paused,
+		paused: overview.totals.paused,
+		waitingQueues,
+		delayed: overview.totals.delayed,
+		delayedQueues,
+		failed: overview.totals.failed,
+		completed,
+		errorRate: finished === 0 ? null : failedLastDay / finished,
+	};
+};
+
+export type QueueStatus = "paused" | "stalled" | "failing" | "running" | "idle";
+
+export const QUEUE_STATUS: Record<
+	QueueStatus,
+	{ label: string; tone: StatusTone }
+> = {
+	paused: { label: "Paused", tone: "warning" },
+	stalled: { label: "No workers", tone: "negative" },
+	failing: { label: "Failing", tone: "negative" },
+	running: { label: "Running", tone: "positive" },
+	idle: { label: "Idle", tone: "neutral" },
+};
+
+const isStalled = (queue: OverviewQueue): boolean =>
+	queue.workers === 0 && queueBacklog(queue) > 0 && !queue.paused;
 
 const jobs = (count: number): string =>
 	count === 1 ? "1 job" : `${COUNT.format(count)} jobs`;
 
-/** Stalled queues first, then paused ones, then failures, so the worst problem leads. */
+/**
+ * Worst condition first: a paused queue is paused whatever else holds, waiting jobs with no worker outrank
+ * failures, and "Failing" means failures in the current hour, not old failed jobs still kept.
+ */
+export const queueStatus = (queue: OverviewQueue): QueueStatus => {
+	if (queue.paused) return "paused";
+	if (isStalled(queue)) return "stalled";
+	if ((queue.hourly.at(-1)?.failed ?? 0) > 0) return "failing";
+	if (queue.counts.active > 0 || (queue.workers ?? 0) > 0) return "running";
+	return "idle";
+};
+
+export const queueStatusDetail = (queue: OverviewQueue): string | undefined => {
+	switch (queueStatus(queue)) {
+		case "paused": {
+			const backlog = queueBacklog(queue);
+			return backlog === 0 ? undefined : `${jobs(backlog)} waiting`;
+		}
+		case "stalled":
+			return `${jobs(queueBacklog(queue))} waiting`;
+		case "failing": {
+			const failed = queue.hourly.at(-1)?.failed ?? 0;
+			return `${jobs(failed)} failed this hour`;
+		}
+		default:
+			return undefined;
+	}
+};
+
+export type AttentionQueue = {
+	name: string;
+	label: string;
+	/** Runs filtered to this queue, narrowed to `state` when set. */
+	state?: JobListState | undefined;
+	/** What the link opens, read after the queue label: `2 jobs waiting`. */
+	detail: string;
+};
+
+export type AttentionGroup = {
+	id: "stalled" | "failed" | "paused";
+	tone: "negative" | "warning";
+	text: string;
+	queues: AttentionQueue[];
+};
+
+const queueCount = (count: number): string =>
+	count === 1 ? "1 queue" : `${COUNT.format(count)} queues`;
+
+const GROUP_TEXT: Record<AttentionGroup["id"], (count: number) => string> = {
+	stalled: (count) =>
+		`${queueCount(count)} ${count === 1 ? "has" : "have"} waiting jobs and no workers`,
+	paused: (count) =>
+		`${queueCount(count)} ${count === 1 ? "is" : "are"} paused`,
+	failed: (count) =>
+		`${queueCount(count)} ${count === 1 ? "has" : "have"} failed jobs`,
+};
+
+const GROUP_TONE: Record<AttentionGroup["id"], AttentionGroup["tone"]> = {
+	stalled: "negative",
+	paused: "warning",
+	failed: "negative",
+};
+
+/** One row per condition by severity: waiting jobs with no worker, then failed jobs, then paused queues; empty groups drop. */
 export const buildAttention = (
 	queues: ReadonlyArray<OverviewQueue>,
-): AttentionItem[] => {
-	const stalled: AttentionItem[] = [];
-	const paused: AttentionItem[] = [];
-	const failing: AttentionItem[] = [];
+): AttentionGroup[] => {
+	const groups: Record<AttentionGroup["id"], AttentionQueue[]> = {
+		stalled: [],
+		paused: [],
+		failed: [],
+	};
 	for (const queue of queues) {
 		const label = queueLabel(queue.name, queue.key);
 		const backlog = queueBacklog(queue);
 		const state = backlog > 0 ? backlogState(queue) : undefined;
-		const backlogLink =
-			state === undefined
-				? `Open ${label} runs`
-				: `Open ${jobStateLabel(state).toLowerCase()} runs`;
-		if (queue.workers === 0 && backlog > 0 && !queue.paused) {
-			stalled.push({
-				id: `${queue.name}:workers`,
-				queue: queue.name,
-				tone: "negative",
-				text: `${label} has ${jobs(backlog)} waiting and no workers.`,
+		if (isStalled(queue)) {
+			groups.stalled.push({
+				name: queue.name,
+				label,
 				state,
-				linkLabel: backlogLink,
+				detail: `${jobs(backlog)} waiting`,
 			});
 		}
 		if (queue.paused) {
-			paused.push({
-				id: `${queue.name}:paused`,
-				queue: queue.name,
-				tone: "warning",
-				text:
-					backlog > 0
-						? `${label} is paused with ${jobs(backlog)} waiting.`
-						: `${label} is paused.`,
+			groups.paused.push({
+				name: queue.name,
+				label,
 				state,
-				linkLabel: backlogLink,
+				detail: backlog > 0 ? `${jobs(backlog)} waiting` : "no jobs waiting",
 			});
 		}
 		if (queue.counts.failed > 0) {
-			failing.push({
-				id: `${queue.name}:failed`,
-				queue: queue.name,
-				tone: "warning",
-				text:
-					queue.counts.failed === 1
-						? `${label} has 1 failed job.`
-						: `${label} has ${COUNT.format(queue.counts.failed)} failed jobs.`,
+			groups.failed.push({
+				name: queue.name,
+				label,
 				state: "failed",
-				linkLabel: "Open failed runs",
+				detail:
+					queue.counts.failed === 1
+						? "1 failed job"
+						: `${COUNT.format(queue.counts.failed)} failed jobs`,
 			});
 		}
 	}
-	return [...stalled, ...paused, ...failing];
+	return (["stalled", "failed", "paused"] as const).flatMap((id) =>
+		groups[id].length === 0
+			? []
+			: [
+					{
+						id,
+						tone: GROUP_TONE[id],
+						text: GROUP_TEXT[id](groups[id].length),
+						queues: groups[id],
+					},
+				],
+	);
 };
 
-const SPARK_BAR = 3;
+const SPARK_BAR = 4;
 const SPARK_GAP = 1;
-const SPARK_HEIGHT = 20;
+const SPARK_HEIGHT = 24;
 
-/** Completed stacked under failed, one bar per hour, scaled to the busiest hour of this queue. */
+/** Completed stacked under failed, one bar per hour, scaled to `peak` so rows compare. */
 export const QueueSparkline = ({
 	hourly,
 	label,
+	peak,
 }: {
 	hourly: ReadonlyArray<HourlyCounts>;
 	label: string;
+	peak: number;
 }): ReactElement => {
 	const width = Math.max(
 		1,
 		hourly.length * (SPARK_BAR + SPARK_GAP) - SPARK_GAP,
 	);
-	const peak = Math.max(
-		1,
-		...hourly.map((hour) => hour.completed + hour.failed),
-	);
+	const scale = Math.max(1, peak);
 	const totals = sumHourly(hourly);
 	const summary = `${label}, last 24 hours: ${COUNT.format(totals.completed)} completed, ${COUNT.format(totals.failed)} failed`;
 	return (
@@ -172,11 +319,11 @@ export const QueueSparkline = ({
 				const done =
 					hour.completed === 0
 						? 0
-						: Math.max(1, (hour.completed / peak) * SPARK_HEIGHT);
+						: Math.max(1, (hour.completed / scale) * SPARK_HEIGHT);
 				const failed =
 					hour.failed === 0
 						? 0
-						: Math.max(1, (hour.failed / peak) * SPARK_HEIGHT);
+						: Math.max(1, (hour.failed / scale) * SPARK_HEIGHT);
 				return (
 					<g key={index}>
 						{done === 0 ? null : (
@@ -204,32 +351,34 @@ export const QueueSparkline = ({
 	);
 };
 
-export const QueueWorkers = ({
+export const QueueStatusLabel = ({
 	queue,
 }: {
 	queue: OverviewQueue;
 }): ReactElement => {
-	if (queue.workers === null) {
-		return (
-			<span className="domain-cell--muted" title="Worker count unavailable">
-				—
-			</span>
-		);
-	}
-	const backlog = queueBacklog(queue);
-	// A paused queue is reported as paused, not as missing workers.
-	if (queue.workers === 0 && backlog > 0 && !queue.paused) {
-		return (
-			<StatusBadge
-				tone="warning"
-				title={`No workers while ${jobs(backlog)} wait`}
-			>
-				0
-			</StatusBadge>
-		);
-	}
-	return <>{COUNT.format(queue.workers)}</>;
+	const { label, tone } = QUEUE_STATUS[queueStatus(queue)];
+	return (
+		<span className="jobs-status" data-tone={tone}>
+			<span className="jobs-status__dot" aria-hidden="true" />
+			{label}
+		</span>
+	);
 };
+
+export const QueueWorkers = ({
+	queue,
+}: {
+	queue: OverviewQueue;
+}): ReactElement =>
+	queue.workers === null ? (
+		<span className="domain-cell--muted" title="Worker count unavailable">
+			—
+		</span>
+	) : (
+		<span className="jobs-overview__plain" data-zero={queue.workers === 0}>
+			{COUNT.format(queue.workers)}
+		</span>
+	);
 
 /** A count that opens Runs filtered to its queue and state. */
 export const QueueCount = ({

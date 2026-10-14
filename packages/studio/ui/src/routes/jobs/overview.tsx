@@ -1,9 +1,26 @@
+import { Badge } from "@senly/ui/badge";
 import { buttonVariants } from "@senly/ui/button";
+import { Card, CardContent } from "@senly/ui/card";
 import { Skeleton } from "@senly/ui/skeleton";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { CircleAlert, TriangleAlert } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
-import type { ReactElement } from "react";
+import {
+	ArrowRight,
+	CircleCheck,
+	CirclePause,
+	CircleX,
+	TriangleAlert,
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import {
+	lazy,
+	Suspense,
+	useEffect,
+	useId,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import type { JobListState } from "../../../../src/lanes/jobs/contract";
 import type { DomainColumn } from "../../components/domain-columns";
@@ -11,32 +28,46 @@ import {
 	DomainEmpty,
 	DomainListTable,
 } from "../../components/domain-list-table";
-import { StatusBadge } from "../../components/status-badge";
 import { useJobsOverview } from "../../lib/jobs-queries";
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
 import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
 import { queueLabel } from "./format";
+import { formatRate } from "./insights";
 import { QueueActionsMenu } from "./queue-actions";
 import {
 	buildAttention,
+	hourlyPeak,
 	hourlyWindowStart,
+	overviewStats,
 	QueueCount,
 	QueueSparkline,
+	QueueStatusLabel,
+	queueStatusDetail,
 	QueueWorkers,
 	sumHourly,
+	throughputHours,
 } from "./queue-card";
-import type { AttentionItem, OverviewQueue } from "./queue-card";
+import type {
+	AttentionGroup,
+	OverviewQueue,
+	OverviewStats,
+	ThroughputHour,
+} from "./queue-card";
 
 import "./overview.css";
 
+const FinishedJobsChart = lazy(() =>
+	import("./metrics-charts").then((module) => ({
+		default: module.FinishedJobsChart,
+	})),
+);
+
 const COUNT = new Intl.NumberFormat("en-US");
+const PER_HOUR = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
 
-/** A handful of queues fills one screen; more than this collapses behind "Show N more". */
-const ATTENTION_SHOWN = 3;
-
-type QueueRow = OverviewQueue & { id: string; from: string };
+type QueueRow = OverviewQueue & { id: string; from: string; peak: number };
 
 const countColumn = (
 	state: JobListState,
@@ -59,18 +90,33 @@ const COLUMNS: ReadonlyArray<DomainColumn<QueueRow>> = [
 		kind: "text",
 		priority: 1,
 		title: (queue) => queue.name,
-		cell: (queue) => (
-			<span className="domain-status-cell">
-				<Link
-					to="/jobs/runs"
-					search={{ queue: queue.name }}
-					className="domain-rows__link domain-rows__name"
-				>
-					{queueLabel(queue.name, queue.key)}
-				</Link>
-				{queue.paused ? <StatusBadge tone="warning">Paused</StatusBadge> : null}
-			</span>
-		),
+		cell: (queue) => {
+			const label = queueLabel(queue.name, queue.key);
+			return (
+				<span className="jobs-queue">
+					<Link
+						to="/jobs/runs"
+						search={{ queue: queue.name }}
+						className="domain-rows__link domain-rows__name"
+					>
+						{label}
+					</Link>
+					{label === queue.name ? null : (
+						<span className="jobs-queue__id" translate="no">
+							{queue.name}
+						</span>
+					)}
+				</span>
+			);
+		},
+	},
+	{
+		id: "status",
+		header: "Status",
+		kind: "status",
+		priority: 1,
+		title: queueStatusDetail,
+		cell: (queue) => <QueueStatusLabel queue={queue} />,
 	},
 	{
 		id: "workers",
@@ -88,10 +134,11 @@ const COLUMNS: ReadonlyArray<DomainColumn<QueueRow>> = [
 			<QueueSparkline
 				hourly={queue.hourly}
 				label={queueLabel(queue.name, queue.key)}
+				peak={queue.peak}
 			/>
 		),
 	},
-	countColumn("active", "Active", 1),
+	countColumn("active", "Active", 2),
 	{
 		id: "waiting",
 		header: "Waiting",
@@ -146,133 +193,315 @@ const COLUMNS: ReadonlyArray<DomainColumn<QueueRow>> = [
 	},
 ];
 
-/** `whenNonZero` totals show only while jobs sit in that state, e.g. behind a paused queue. */
-const TOTALS: ReadonlyArray<{
-	state: JobListState;
-	label: string;
-	whenNonZero?: true;
-}> = [
-	{ state: "active", label: "Active" },
-	{ state: "waiting", label: "Waiting" },
-	{ state: "paused", label: "Paused", whenNonZero: true },
-	{ state: "delayed", label: "Delayed" },
-	{ state: "failed", label: "Failed" },
-	{ state: "completed", label: "Completed (24h)" },
-];
+const inQueues = (count: number): string =>
+	count === 1 ? "in 1 queue" : `in ${COUNT.format(count)} queues`;
 
-const Totals = ({
-	values,
+const workerCount = (workers: number | null): string => {
+	if (workers === null) return "Worker count unavailable";
+	if (workers === 0) return "No workers";
+	return workers === 1 ? "1 worker" : `${COUNT.format(workers)} workers`;
+};
+
+const Stat = ({
+	label,
+	state,
+	value,
+	from,
+	context,
+}: {
+	label: string;
+	state: JobListState;
+	value: number | undefined;
+	from?: string | undefined;
+	context: ReactNode;
+}): ReactElement => (
+	<div className="jobs-stat">
+		<dt className="jobs-stat__label">{label}</dt>
+		<dd className="jobs-stat__value">
+			{value === undefined ? (
+				<Skeleton className="jobs-stat__value-skeleton" />
+			) : (
+				<Link
+					to="/jobs/runs"
+					search={{ state, from }}
+					className="jobs-overview__count"
+					data-zero={value === 0}
+					aria-label={`${COUNT.format(value)} ${label.toLowerCase()}`}
+				>
+					{COUNT.format(value)}
+				</Link>
+			)}
+		</dd>
+		<dd className="jobs-stat__context">
+			{value === undefined ? (
+				<Skeleton className="jobs-stat__context-skeleton" />
+			) : (
+				context
+			)}
+		</dd>
+	</div>
+);
+
+const Stats = ({
+	stats,
 	from,
 }: {
-	values: Record<JobListState, number> | null;
+	stats: OverviewStats | undefined;
 	from: string | undefined;
 }): ReactElement => (
-	<dl className="jobs-overview__totals" aria-busy={values === null}>
-		{TOTALS.flatMap(({ state, label, whenNonZero }) =>
-			whenNonZero === true && (values === null || values[state] <= 0)
-				? []
-				: [
-						<div key={state} className="jobs-overview__total">
-							<dt className="jobs-overview__total-label">{label}</dt>
-							<dd className="jobs-overview__total-value">
-								{values === null ? (
-									<Skeleton className="jobs-overview__total-skeleton" />
-								) : (
-									<Link
-										to="/jobs/runs"
-										search={{
-											state,
-											from: state === "completed" ? from : undefined,
-										}}
-										className="jobs-overview__count"
-										data-zero={values[state] === 0}
-										aria-label={`${COUNT.format(values[state])} ${label.toLowerCase()}`}
-									>
-										{COUNT.format(values[state])}
-									</Link>
-								)}
-							</dd>
-						</div>,
-					],
-		)}
+	<dl className="jobs-stats" aria-busy={stats === undefined}>
+		<Stat
+			label="Active"
+			state="active"
+			value={stats?.active}
+			context={stats === undefined ? null : workerCount(stats.workers)}
+		/>
+		<Stat
+			label="Waiting"
+			state="waiting"
+			value={stats?.waiting}
+			context={
+				stats === undefined ? null : (
+					<>
+						{stats.waitingQueues === 0
+							? "Nothing waiting"
+							: inQueues(stats.waitingQueues)}
+						{stats.paused > 0 ? (
+							<>
+								{" · "}
+								<Link
+									to="/jobs/runs"
+									search={{ state: "paused" }}
+									className="jobs-stat__link"
+								>
+									{`${COUNT.format(stats.paused)} paused`}
+								</Link>
+							</>
+						) : null}
+					</>
+				)
+			}
+		/>
+		<Stat
+			label="Delayed"
+			state="delayed"
+			value={stats?.delayed}
+			context={
+				stats === undefined
+					? null
+					: stats.delayedQueues === 0
+						? "Nothing scheduled"
+						: inQueues(stats.delayedQueues)
+			}
+		/>
+		<Stat
+			label="Failed"
+			state="failed"
+			value={stats?.failed}
+			context={
+				stats === undefined
+					? null
+					: stats.errorRate === null
+						? "No jobs finished in 24h"
+						: `${formatRate(stats.errorRate)} error rate in 24h`
+			}
+		/>
+		<Stat
+			label="Completed (24h)"
+			state="completed"
+			value={stats?.completed}
+			from={from}
+			context={
+				stats === undefined
+					? null
+					: stats.completed === 0
+						? "None in 24h"
+						: `≈${PER_HOUR.format(stats.completed / 24)} per hour`
+			}
+		/>
 	</dl>
 );
 
-const Attention = ({
-	items,
+const SectionHead = ({
+	id,
+	title,
+	meta,
 }: {
-	items: ReadonlyArray<AttentionItem>;
-}): ReactElement => {
-	const [expanded, setExpanded] = useState(false);
-	const revealed = useRef(false);
-	const listRef = useRef<HTMLUListElement>(null);
-	const idPrefix = useId();
-	const shown = expanded ? items : items.slice(0, ATTENTION_SHOWN);
-	const hidden = items.length - shown.length;
+	id: string;
+	title: string;
+	meta?: string | undefined;
+}): ReactElement => (
+	<div className="jobs-overview__head">
+		<h2 id={id} className="jobs-overview__heading">
+			{title}
+		</h2>
+		{meta === undefined ? null : <p className="jobs-overview__meta">{meta}</p>}
+	</div>
+);
 
-	// The "Show more" button unmounts on click, so focus moves to the first item it revealed.
+/** Grouping keeps each row short; past this many queues a row collapses the rest behind "+N". */
+const CHIPS_SHOWN = 4;
+
+const ATTENTION_ICON: Record<AttentionGroup["id"], LucideIcon> = {
+	stalled: TriangleAlert,
+	failed: CircleX,
+	paused: CirclePause,
+};
+
+const ATTENTION_ACTION: Partial<
+	Record<AttentionGroup["id"], { label: string; state: JobListState }>
+> = {
+	failed: { label: "View failed runs", state: "failed" },
+};
+
+const AttentionRow = ({ group }: { group: AttentionGroup }): ReactElement => {
+	const [expanded, setExpanded] = useState(false);
+	const chipsRef = useRef<HTMLUListElement>(null);
+	const Icon = ATTENTION_ICON[group.id];
+	const action = ATTENTION_ACTION[group.id];
+	const shown = expanded ? group.queues : group.queues.slice(0, CHIPS_SHOWN);
+	const hidden = group.queues.length - shown.length;
+
+	// The "+N" button unmounts on click, so focus moves to the first queue it revealed.
 	useEffect(() => {
-		if (!expanded || revealed.current) return;
-		revealed.current = true;
-		listRef.current
+		if (!expanded) return;
+		chipsRef.current
 			?.querySelectorAll<HTMLAnchorElement>("a")
-			[ATTENTION_SHOWN]?.focus();
+			[CHIPS_SHOWN]?.focus();
 	}, [expanded]);
 
 	return (
-		<section
-			className="jobs-overview__section"
-			aria-labelledby="jobs-attention"
-		>
-			<h2 id="jobs-attention" className="jobs-overview__heading">
-				Needs attention
-			</h2>
-			{items.length === 0 ? (
-				<p className="domain-panel__empty">No queue needs attention.</p>
-			) : (
-				<ul ref={listRef} className="jobs-overview__attention">
-					{shown.map((item) => (
-						<li
-							key={item.id}
-							className="jobs-overview__alert"
-							data-tone={item.tone}
-						>
-							{item.tone === "negative" ? (
-								<TriangleAlert size={14} aria-hidden="true" />
-							) : (
-								<CircleAlert size={14} aria-hidden="true" />
-							)}
-							<span
-								id={`${idPrefix}-${item.id}`}
-								className="jobs-overview__alert-text"
-							>
-								{item.text}
-							</span>
+		<li className="jobs-attention__row" data-tone={group.tone}>
+			<Icon className="jobs-attention__icon" size={16} aria-hidden="true" />
+			<div className="jobs-attention__body">
+				<span className="jobs-attention__text">{group.text}</span>
+				<ul
+					ref={chipsRef}
+					className="jobs-attention__chips"
+					aria-label={group.text}
+				>
+					{shown.map((queue) => (
+						<li key={queue.name}>
 							<Link
 								to="/jobs/runs"
-								search={{ queue: item.queue, state: item.state }}
-								className={buttonVariants({ variant: "link", size: "sm" })}
-								aria-describedby={`${idPrefix}-${item.id}`}
+								search={{ queue: queue.name, state: queue.state }}
+								className={buttonVariants({ variant: "outline", size: "xs" })}
+								aria-label={`${queue.label}, ${queue.detail}`}
+								title={queue.detail}
 							>
-								{item.linkLabel}
+								{queue.label}
 							</Link>
 						</li>
 					))}
+					{hidden > 0 ? (
+						<li>
+							<button
+								type="button"
+								className={buttonVariants({ variant: "ghost", size: "xs" })}
+								aria-label={`+${COUNT.format(hidden)} more ${hidden === 1 ? "queue" : "queues"}`}
+								onClick={() => setExpanded(true)}
+							>
+								{`+${COUNT.format(hidden)}`}
+							</button>
+						</li>
+					) : null}
 				</ul>
-			)}
-			{hidden > 0 ? (
-				<button
-					type="button"
+			</div>
+			{action === undefined ? null : (
+				<Link
+					to="/jobs/runs"
+					search={{ state: action.state }}
 					className={buttonVariants({
 						variant: "ghost",
 						size: "sm",
-						className: "jobs-overview__more",
+						className: "jobs-attention__action",
 					})}
-					onClick={() => setExpanded(true)}
 				>
-					{hidden === 1 ? "Show 1 more" : `Show ${COUNT.format(hidden)} more`}
-				</button>
-			) : null}
+					{action.label}
+					<ArrowRight aria-hidden="true" />
+				</Link>
+			)}
+		</li>
+	);
+};
+
+const Attention = ({
+	groups,
+}: {
+	groups: ReadonlyArray<AttentionGroup>;
+}): ReactElement => {
+	const titleId = useId();
+	if (groups.length === 0) {
+		return (
+			<Card className="jobs-attention">
+				<p className="jobs-attention__row jobs-attention__row--only">
+					<CircleCheck
+						className="jobs-attention__icon"
+						data-tone="positive"
+						size={16}
+						aria-hidden="true"
+					/>
+					<span className="jobs-attention__text">All queues are healthy</span>
+				</p>
+			</Card>
+		);
+	}
+	return (
+		<Card className="jobs-attention" role="region" aria-labelledby={titleId}>
+			<div className="jobs-attention__head">
+				<h2 id={titleId} className="jobs-overview__heading">
+					Needs attention
+				</h2>
+				<Badge variant="secondary" className="jobs-attention__count">
+					{COUNT.format(groups.length)}
+				</Badge>
+			</div>
+			<ul className="jobs-attention__rows">
+				{groups.map((group) => (
+					<AttentionRow key={group.id} group={group} />
+				))}
+			</ul>
+		</Card>
+	);
+};
+
+const Throughput = ({
+	hours,
+}: {
+	hours: ReadonlyArray<ThroughputHour> | undefined;
+}): ReactElement => {
+	const totals = hours === undefined ? undefined : sumHourly(hours);
+	const summary =
+		totals === undefined
+			? undefined
+			: `Finished jobs per hour, last 24 hours: ${COUNT.format(totals.completed)} completed, ${COUNT.format(totals.failed)} failed`;
+	return (
+		<section
+			className="jobs-overview__section"
+			aria-labelledby="jobs-throughput"
+		>
+			<SectionHead
+				id="jobs-throughput"
+				title="Throughput"
+				meta="Last 24 hours, all queues"
+			/>
+			<Card>
+				<CardContent>
+					{hours === undefined || totals === undefined ? (
+						<Skeleton className="jobs-overview__plot" />
+					) : totals.completed + totals.failed === 0 ? (
+						<p className="jobs-overview__plot-empty">
+							No jobs finished in the last 24 hours.
+						</p>
+					) : (
+						<Suspense fallback={<Skeleton className="jobs-overview__plot" />}>
+							<figure aria-label={summary} className="jobs-overview__plot">
+								<FinishedJobsChart hours={hours} />
+							</figure>
+						</Suspense>
+					)}
+				</CardContent>
+			</Card>
 		</section>
 	);
 };
@@ -284,25 +513,30 @@ export const JobsOverviewPage = (): ReactElement => {
 	const from =
 		data === undefined ? undefined : hourlyWindowStart(data.computedAt);
 
-	const rows = useMemo<QueueRow[]>(
-		() =>
-			data === undefined
-				? []
-				: data.queues.map((queue) => ({
-						...queue,
-						id: queue.name,
-						from: hourlyWindowStart(data.computedAt),
-					})),
+	const rows = useMemo<QueueRow[]>(() => {
+		if (data === undefined) return [];
+		const peak = hourlyPeak(data.queues);
+		const start = hourlyWindowStart(data.computedAt);
+		return data.queues.map((queue) => ({
+			...queue,
+			id: queue.name,
+			from: start,
+			peak,
+		}));
+	}, [data]);
+
+	const stats = useMemo(
+		() => (data === undefined ? undefined : overviewStats(data)),
 		[data],
 	);
 
-	const totals = useMemo(() => {
-		if (data === undefined) return null;
-		let completed = 0;
-		for (const queue of data.queues)
-			completed += sumHourly(queue.hourly).completed;
-		return { ...data.totals, completed };
-	}, [data]);
+	const hours = useMemo(
+		() =>
+			data === undefined
+				? undefined
+				: throughputHours(data.queues, data.computedAt),
+		[data],
+	);
 
 	const attention = useMemo(
 		() => (data === undefined ? [] : buildAttention(data.queues)),
@@ -355,12 +589,21 @@ export const JobsOverviewPage = (): ReactElement => {
 
 	return (
 		<div className="jobs-overview">
-			{empty ? null : <Totals values={totals} from={from} />}
-			{data === undefined || empty ? null : <Attention items={attention} />}
+			{empty ? null : <Stats stats={stats} from={from} />}
+			{data === undefined || empty ? null : <Attention groups={attention} />}
+			{empty ? null : <Throughput hours={hours} />}
 			<section className="jobs-overview__section" aria-labelledby="jobs-queues">
-				<h2 id="jobs-queues" className="jobs-overview__heading">
-					Queues
-				</h2>
+				<SectionHead
+					id="jobs-queues"
+					title="Queues"
+					meta={
+						data === undefined || empty
+							? undefined
+							: data.queues.length === 1
+								? "1 queue"
+								: `${COUNT.format(data.queues.length)} queues`
+					}
+				/>
 				<DomainListTable
 					label="Queues"
 					columns={COLUMNS}
