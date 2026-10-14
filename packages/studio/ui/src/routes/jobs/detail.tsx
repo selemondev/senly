@@ -116,7 +116,7 @@ const ATTEMPT_OUTCOMES: Record<
 > = {
 	failed: { label: "Failed", tone: "negative" },
 	succeeded: { label: "Succeeded", tone: "positive" },
-	running: { label: "Running", tone: "warning" },
+	running: { label: "Running", tone: "info" },
 };
 
 /** `job-senly-payment-process-repeat-a1-1700.json`: characters some file systems refuse become dashes. */
