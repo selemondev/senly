@@ -40,15 +40,17 @@
 	white-space: nowrap;
 }
 
+/* The strip fills its Card edge to edge: it cancels the Card's block insets, and the Card clips its corners. */
+.jobs-stats-card {
+	overflow: clip;
+}
+
 /* Cells sit on the strip's hairline fill, so the 1px gaps draw the dividers. */
 .jobs-stats {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
 	gap: 1px;
-	margin: 0;
-	overflow: hidden;
-	border: 1px solid var(--senly-color-border);
-	border-radius: var(--senly-radius-large);
+	margin: -1.25rem 0;
 	background: var(--senly-color-border);
 }
 
@@ -115,9 +117,9 @@
 }
 
 .jobs-stat__link {
-	color: inherit;
+	color: var(--senly-color-brand-emphasis);
 	text-decoration: underline;
-	text-decoration-color: var(--senly-color-border-strong);
+	text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
 	text-underline-offset: 2px;
 	border-radius: var(--senly-radius-small);
 }
@@ -134,13 +136,20 @@
 	color: var(--senly-color-muted-foreground);
 }
 
+.jobs-overview__count[data-state="failed"]:not([data-zero="true"]) {
+	color: var(--senly-color-destructive-subtle-foreground);
+}
+
 @media (hover: hover) {
-	.jobs-overview__count:hover,
-	.jobs-stat__link:hover {
+	.jobs-overview__count:hover {
 		color: var(--senly-color-foreground);
 		text-decoration: underline;
 		text-decoration-color: currentColor;
 		text-underline-offset: 2px;
+	}
+
+	.jobs-stat__link:hover {
+		text-decoration-color: currentColor;
 	}
 }
 
@@ -299,36 +308,27 @@
 	}
 }
 
-.jobs-status {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-	white-space: nowrap;
+.jobs-queue__status {
+	display: none;
 }
 
-.jobs-status__dot {
-	width: 0.5rem;
-	height: 0.5rem;
-	flex: none;
-	border-radius: 9999px;
-	background: var(--senly-color-border-strong);
-}
+/*
+ * Under 26rem the five remaining columns outgrow the table, so the status badge moves under the queue
+ * label and its column drops. Status is the second column in COLUMNS; its header has no class of its own.
+ */
+@container (width < 26rem) {
+	.jobs-queue {
+		gap: 4px;
+	}
 
-/* The subtle foregrounds hold 3:1 on the card in both themes, and match the attention icons. */
-.jobs-status[data-tone="positive"] .jobs-status__dot {
-	background: var(--senly-color-success-subtle-foreground);
-}
+	.jobs-queue__status {
+		display: flex;
+	}
 
-.jobs-status[data-tone="negative"] .jobs-status__dot {
-	background: var(--senly-color-destructive-subtle-foreground);
-}
-
-.jobs-status[data-tone="warning"] .jobs-status__dot {
-	background: var(--senly-color-warning-subtle-foreground);
-}
-
-.jobs-status[data-tone="neutral"] {
-	color: var(--senly-color-muted-foreground);
+	.jobs-overview .domain-rows__table th:nth-child(2),
+	.jobs-queue__status-cell {
+		display: none;
+	}
 }
 
 .jobs-spark {
@@ -342,7 +342,7 @@
 }
 
 .jobs-spark__completed {
-	fill: var(--senly-color-brand);
+	fill: var(--senly-color-success);
 }
 
 .jobs-spark__failed {
