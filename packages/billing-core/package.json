@@ -79,7 +79,7 @@
     "test": "vitest run --config ../../vitest.config.ts tests"
   },
   "devDependencies": {
-    "@types/bun": "^1.4.0",
+    "@types/bun": "^1.4.3",
     "typescript": "7.0.2",
     "vitest": "^4.1.11"
   }
