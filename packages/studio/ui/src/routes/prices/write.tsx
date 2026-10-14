@@ -1076,7 +1076,7 @@ export const PriceArchiveDialog = ({
 						Cancel
 					</AlertDialogClose>
 					<Button
-						variant="destructive"
+						variant="default"
 						size="sm"
 						disabled={archive.isPending}
 						aria-busy={archive.isPending}
