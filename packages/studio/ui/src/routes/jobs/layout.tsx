@@ -2,7 +2,7 @@ import { Button } from "@senly/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@senly/ui/tabs";
 import { Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
@@ -37,6 +37,9 @@ const jobsTabOf = (pathname: string): JobsTab | undefined => {
 	return TABS.find((tab) => tab !== "overview" && tab === section);
 };
 
+/** Matches the tab row's edge fade in jobs.css, so the scrolled-to tab clears it. */
+const TAB_EDGE_FADE = 24;
+
 export const JobsLayout = (): ReactElement => {
 	const { handshake } = useConnection();
 	const navigate = useNavigate();
@@ -47,6 +50,21 @@ export const JobsLayout = (): ReactElement => {
 		open: boolean;
 		draft: JobDraft | undefined;
 	}>({ open: false, draft: undefined });
+	const barRef = useRef<HTMLDivElement>(null);
+
+	// Scrolls only the tab row: `scrollIntoView` would also scroll the page to reach it.
+	useEffect(() => {
+		const list =
+			barRef.current?.querySelector<HTMLElement>(".senly-tabs__list");
+		const active = list?.querySelector<HTMLElement>('[aria-selected="true"]');
+		if (list == null || active == null) return;
+		const row = list.getBoundingClientRect();
+		const box = active.getBoundingClientRect();
+		const before = box.left - (row.left + TAB_EDGE_FADE);
+		const after = box.right - (row.right - TAB_EDGE_FADE);
+		if (before < 0) list.scrollLeft += before;
+		else if (after > 0) list.scrollLeft += after;
+	}, [tab]);
 
 	// Stable, so pages that list `open` in an effect or memo do not re-run on every layout render.
 	const openSheet = useCallback((draft?: JobDraft) => {
@@ -57,7 +75,7 @@ export const JobsLayout = (): ReactElement => {
 		<EnqueueSheetProvider open={openSheet}>
 			<div className="domain-list jobs-layout">
 				{tab === undefined ? null : (
-					<div className="jobs-layout__bar">
+					<div ref={barRef} className="jobs-layout__bar">
 						<h1 className="studio-visually-hidden">Jobs</h1>
 
 						<Tabs
