@@ -50,6 +50,8 @@ import type {
 	ProductFull,
 	ProductSummary,
 } from "../../../../src/lanes/domain/contract";
+import { SheetError } from "../../components/sheet-error";
+import { useResetOnOpen } from "../../components/use-reset-on-open";
 import { keepNumberText } from "../../lib/number-text";
 import {
 	useArchiveProduct,
@@ -268,6 +270,7 @@ const ProductSheetBody = ({
 	bodyRef,
 	values,
 	errors,
+	failure,
 	disabled,
 	taxLocked,
 	pricing,
@@ -277,6 +280,7 @@ const ProductSheetBody = ({
 	bodyRef: RefObject<HTMLDivElement | null>;
 	values: ProductFormValues;
 	errors: ProductFormErrors;
+	failure: Error | null;
 	disabled: boolean;
 	taxLocked: boolean;
 	pricing?: ReactNode;
@@ -425,6 +429,7 @@ const ProductSheetBody = ({
 					onMetadata={(metadata) => onChange({ metadata })}
 				/>
 			</div>
+			<SheetError error={failure} />
 		</div>
 	);
 };
@@ -440,8 +445,8 @@ export const ProductCreateDialog = ({
 }): ReactElement => {
 	const client = useDomainClient();
 	const navigate = useNavigate();
-	const create = useCreateProduct(client);
-	const createPrice = useCreatePrice(client);
+	const create = useCreateProduct(client, open ? "inline" : "toast");
+	const createPrice = useCreatePrice(client, "inline");
 	const [values, setValues] = useState<ProductFormValues>(emptyProductForm);
 	const [price, setPrice] = useState<PriceFormValues | null>(null);
 	const [errors, setErrors] = useState<ProductFormErrors>({});
@@ -452,6 +457,7 @@ export const ProductCreateDialog = ({
 		...(price === null ? [] : priceFieldOrder(price.tiers)),
 	]);
 	const pending = create.isPending || createPrice.isPending;
+	useResetOnOpen(open, { isPending: pending, reset: create.reset });
 
 	const reset = (): void => {
 		setValues(emptyProductForm());
@@ -516,8 +522,8 @@ export const ProductCreateDialog = ({
 	};
 
 	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
+		if (next || pending) {
+			onOpenChange(next);
 			return;
 		}
 		if (
@@ -577,6 +583,7 @@ export const ProductCreateDialog = ({
 					bodyRef={body}
 					values={values}
 					errors={errors}
+					failure={create.error}
 					disabled={pending}
 					taxLocked={false}
 					pricing={pricing}
@@ -622,7 +629,11 @@ export const ProductEditDialog = ({
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
 	const client = useDomainClient();
-	const update = useUpdateProduct(client, product.id);
+	const update = useUpdateProduct(
+		client,
+		product.id,
+		open ? "inline" : "toast",
+	);
 	const defaultPriceId = product.defaultPrice?.id ?? null;
 	const [form, setForm] = useState<EditForm>(() => editFormFor(product));
 	const [chosenDefault, setChosenDefault] = useState(defaultPriceId);
@@ -630,10 +641,11 @@ export const ProductEditDialog = ({
 	const [discarding, setDiscarding] = useState(false);
 	const [seeded, setSeeded] = useState(open);
 	const [body, focusInvalid] = useInvalidFocus(FIELD_ORDER);
+	useResetOnOpen(open, update);
 
 	if (seeded !== open) {
 		setSeeded(open);
-		if (open) {
+		if (open && !update.isPending) {
 			setForm(editFormFor(product));
 			setChosenDefault(defaultPriceId);
 			setErrors({});
@@ -675,8 +687,8 @@ export const ProductEditDialog = ({
 	};
 
 	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
+		if (next || update.isPending) {
+			onOpenChange(next);
 			return;
 		}
 		if (editFormDirty(form.shown, form.values, defaultPriceId, chosenDefault)) {
@@ -737,6 +749,7 @@ export const ProductEditDialog = ({
 					bodyRef={body}
 					values={form.values}
 					errors={errors}
+					failure={update.error}
 					disabled={update.isPending}
 					taxLocked
 					pricing={pricing}

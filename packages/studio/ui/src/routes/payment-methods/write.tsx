@@ -29,6 +29,8 @@ import type {
 	PaymentMethodSummary,
 } from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
+import { SheetError } from "../../components/sheet-error";
+import { useResetOnOpen } from "../../components/use-reset-on-open";
 import { DomainLaneError } from "../../lib/domain-client";
 import {
 	useAttachPaymentMethod,
@@ -37,7 +39,6 @@ import {
 	useUpdatePaymentMethod,
 } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
-import { DomainErrorPanel } from "../customers/errors";
 import {
 	ConfirmDeleteDialog,
 	DiscardGuard,
@@ -173,7 +174,7 @@ export const PaymentMethodCreateSheet = ({
 }): ReactElement => {
 	const client = useDomainClient();
 	const navigate = useNavigate();
-	const create = useCreatePaymentMethod(client);
+	const create = useCreatePaymentMethod(client, open ? "inline" : "toast");
 	const fresh = (): CreateValues => ({
 		customerId: customerId ?? null,
 		phoneNumber: "",
@@ -183,10 +184,7 @@ export const PaymentMethodCreateSheet = ({
 	const [discarding, setDiscarding] = useState(false);
 	const body = useRef<HTMLDivElement>(null);
 	const { reset } = create;
-
-	useEffect(() => {
-		if (open) reset();
-	}, [open, reset]);
+	useResetOnOpen(open, create);
 
 	const [seededCustomer, setSeededCustomer] = useState(customerId);
 	if (seededCustomer !== customerId) {
@@ -239,8 +237,8 @@ export const PaymentMethodCreateSheet = ({
 	};
 
 	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
+		if (next || pending) {
+			onOpenChange(next);
 			return;
 		}
 		if (dirty) {
@@ -280,9 +278,9 @@ export const PaymentMethodCreateSheet = ({
 							}}
 						/>
 					</div>
-					{create.error === null || phoneRefusal !== undefined ? null : (
-						<DomainErrorPanel error={create.error} showBack={false} />
-					)}
+					<SheetError
+						error={phoneRefusal === undefined ? create.error : null}
+					/>
 				</div>
 				<SheetFooter>
 					<SheetClose render={<Button variant="outline" size="sm" />}>
@@ -312,16 +310,16 @@ export const PaymentMethodAttachSheet = ({
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
 	const client = useDomainClient();
-	const attach = useAttachPaymentMethod(client, paymentMethod.id);
+	const attach = useAttachPaymentMethod(
+		client,
+		paymentMethod.id,
+		open ? "inline" : "toast",
+	);
 	const [customerId, setCustomerId] = useState<string | null>(null);
 	const [error, setError] = useState<string | undefined>(undefined);
 	const [discarding, setDiscarding] = useState(false);
 	const body = useRef<HTMLDivElement>(null);
-	const { reset } = attach;
-
-	useEffect(() => {
-		if (open) reset();
-	}, [open, reset]);
+	useResetOnOpen(open, attach);
 
 	const pending = attach.isPending;
 
@@ -364,8 +362,8 @@ export const PaymentMethodAttachSheet = ({
 	};
 
 	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
+		if (next || pending) {
+			onOpenChange(next);
 			return;
 		}
 		if (customerId !== null) {
@@ -394,9 +392,7 @@ export const PaymentMethodAttachSheet = ({
 							onChange={setCustomerId}
 						/>
 					</div>
-					{attach.error === null ? null : (
-						<DomainErrorPanel error={attach.error} showBack={false} />
-					)}
+					<SheetError error={attach.error} />
 				</div>
 				<SheetFooter>
 					<SheetClose render={<Button variant="outline" size="sm" />}>
@@ -433,7 +429,11 @@ export const PaymentMethodMetadataSheet = ({
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
 	const client = useDomainClient();
-	const update = useUpdatePaymentMethod(client, paymentMethod.id);
+	const update = useUpdatePaymentMethod(
+		client,
+		paymentMethod.id,
+		open ? "inline" : "toast",
+	);
 	const [form, setForm] = useState<MetadataForm>(() =>
 		metadataFormFor(paymentMethod.metadata),
 	);
@@ -441,15 +441,11 @@ export const PaymentMethodMetadataSheet = ({
 	const [discarding, setDiscarding] = useState(false);
 	const [seeded, setSeeded] = useState(open);
 	const [body, focusInvalid] = useInvalidFocus([]);
-	const { reset } = update;
-
-	useEffect(() => {
-		if (open) reset();
-	}, [open, reset]);
+	useResetOnOpen(open, update);
 
 	if (seeded !== open) {
 		setSeeded(open);
-		if (open) {
+		if (open && !update.isPending) {
 			setForm(metadataFormFor(paymentMethod.metadata));
 			setErrors({});
 		}
@@ -500,8 +496,8 @@ export const PaymentMethodMetadataSheet = ({
 	};
 
 	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
+		if (next || update.isPending) {
+			onOpenChange(next);
 			return;
 		}
 		if (patch.state !== "unchanged") {
@@ -532,9 +528,7 @@ export const PaymentMethodMetadataSheet = ({
 							}
 						/>
 					</div>
-					{update.error === null ? null : (
-						<DomainErrorPanel error={update.error} showBack={false} />
-					)}
+					<SheetError error={update.error} />
 				</div>
 				<SheetFooter>
 					<SheetClose render={<Button variant="outline" size="sm" />}>

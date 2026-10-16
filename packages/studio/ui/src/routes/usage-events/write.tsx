@@ -18,11 +18,20 @@ import {
 } from "@senly/ui/sheet";
 import { toast } from "@senly/ui/toast";
 import { Plus, X } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+	useCallback,
+	useEffect,
+	useId,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import type { ChangeEvent, ReactElement } from "react";
 
 import { CustomerSelect } from "../../components/catalog-pickers";
 import { ACTIVE_METERS, EventNamePicker } from "../../components/meter-picker";
+import { SheetError } from "../../components/sheet-error";
+import { useResetOnOpen } from "../../components/use-reset-on-open";
 import { useCreateUsageEvent, useMeterList } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 import { DiscardGuard } from "../customers/write";
@@ -174,7 +183,7 @@ export const UsageEventRecordSheet = ({
 	customerId?: string | null;
 }): ReactElement => {
 	const client = useDomainClient();
-	const create = useCreateUsageEvent(client);
+	const create = useCreateUsageEvent(client, open ? "inline" : "toast");
 	const meterList = useMeterList(client, ACTIVE_METERS).data?.data;
 	const meters = meterList ?? [];
 	const start = useMemo(() => {
@@ -207,9 +216,12 @@ export const UsageEventRecordSheet = ({
 	const [idempotencyKey, setIdempotencyKey] = useState(() =>
 		crypto.randomUUID(),
 	);
-	useEffect(() => {
-		if (open) setIdempotencyKey(crypto.randomUUID());
-	}, [open]);
+	const { reset } = create;
+	const restart = useCallback((): void => {
+		setIdempotencyKey(crypto.randomUUID());
+		reset();
+	}, [reset]);
+	useResetOnOpen(open, { isPending: create.isPending, reset: restart });
 	const change = (
 		next: (current: UsageEventFormValues) => UsageEventFormValues,
 	): void => {
@@ -248,8 +260,8 @@ export const UsageEventRecordSheet = ({
 	};
 
 	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
+		if (next || create.isPending) {
+			onOpenChange(next);
 			return;
 		}
 		if (usageEventDirty(values, start)) {
@@ -362,6 +374,7 @@ export const UsageEventRecordSheet = ({
 							</FieldError>
 						</Field>
 					</div>
+					<SheetError error={create.error} />
 				</div>
 				<SheetFooter>
 					<SheetClose render={<Button variant="outline" size="sm" />}>

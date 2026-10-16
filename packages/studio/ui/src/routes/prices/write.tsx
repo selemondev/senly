@@ -51,8 +51,10 @@ import type {
 	PricingModel,
 } from "../../../../src/lanes/domain/contract";
 import { MeterPicker } from "../../components/meter-picker";
+import { SheetError } from "../../components/sheet-error";
+import { useCurrent } from "../../components/use-current";
+import { useResetOnOpen } from "../../components/use-reset-on-open";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
-import { explainDomainError } from "../../lib/domain-errors";
 import { keepNumberText } from "../../lib/number-text";
 import {
 	useArchivePrice,
@@ -736,31 +738,43 @@ export const PriceCreateSheet = ({
 	onCreated: (result: PriceCreateResult, makeDefault: boolean) => void;
 }): ReactElement => {
 	const client = useDomainClient();
-	const create = useCreatePrice(client);
+	const source = prefill === undefined ? null : JSON.stringify(prefill);
+	const [saving, setSaving] = useState<{
+		source: string | null;
+		form: CreateForm;
+	} | null>(null);
+	const ownsSave = (saving?.source ?? null) === source;
+	const inline = open && ownsSave;
+	const create = useCreatePrice(client, inline ? "inline" : "toast");
 	const [form, setForm] = useState<CreateForm>(() => createFormFor(prefill));
 	const [errors, setErrors] = useState<PriceFormErrors>({});
 	const [discarding, setDiscarding] = useState(false);
-	const [failure, setFailure] = useState<string | null>(null);
-	const [seeded, setSeeded] = useState(open);
+	const failure = ownsSave ? create.error : null;
+	const refusal = failure === null ? null : priceCreateFailure(failure);
+	const [seeded, setSeeded] = useState({ open, source });
 	const [body, focusInvalid] = useInvalidFocus(
 		priceFieldOrder(form.values.tiers),
 	);
+	useResetOnOpen(open, create);
+	const shown = useCurrent(inline);
 	const revealFailure = useCallback((node: HTMLDivElement | null) => {
 		node?.scrollIntoView({ block: "nearest" });
 	}, []);
 
-	if (seeded !== open) {
-		setSeeded(open);
+	if (seeded.open !== open || seeded.source !== source) {
+		setSeeded({ open, source });
 		if (open) {
-			setForm(createFormFor(prefill));
+			setForm(
+				create.isPending && saving !== null && ownsSave
+					? saving.form
+					: createFormFor(prefill),
+			);
 			setErrors({});
-			setFailure(null);
 		}
 	}
 
 	const submit = (): void => {
 		if (create.isPending) return;
-		setFailure(null);
 		const verdict = validatePriceCreate(form.values, productId);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
@@ -768,6 +782,7 @@ export const PriceCreateSheet = ({
 			return;
 		}
 		setErrors({});
+		setSaving({ source, form });
 		create.mutate(verdict.input, {
 			onSuccess: (result) => {
 				if ("price" in result) {
@@ -776,17 +791,8 @@ export const PriceCreateSheet = ({
 						description: `${formatPriceAmount(result.price)} · ${formatBilling(result.price)}`,
 					});
 				}
-				onOpenChange(false);
+				if (shown.current) onOpenChange(false);
 				onCreated(result, verdict.input.makeDefault === true);
-			},
-			onError: (error) => {
-				const refusal = priceCreateFailure(error);
-				if (refusal !== null) {
-					setFailure(refusal);
-					return;
-				}
-				const copy = explainDomainError(error);
-				toast({ title: copy.title, description: copy.body });
 			},
 		});
 	};
@@ -795,13 +801,12 @@ export const PriceCreateSheet = ({
 		setDiscarding(false);
 		setForm(createFormFor(prefill));
 		setErrors({});
-		setFailure(null);
 		onOpenChange(false);
 	};
 
 	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
+		if (next || create.isPending) {
+			onOpenChange(next);
 			return;
 		}
 		if (JSON.stringify(form.values) !== JSON.stringify(form.shown)) {
@@ -836,10 +841,12 @@ export const PriceCreateSheet = ({
 							}))
 						}
 					/>
-					{failure === null ? null : (
+					{refusal === null ? (
+						<SheetError error={failure} />
+					) : (
 						<Alert variant="destructive" ref={revealFailure}>
 							<TriangleAlert aria-hidden="true" />
-							<AlertDescription>{failure}</AlertDescription>
+							<AlertDescription>{refusal}</AlertDescription>
 						</Alert>
 					)}
 				</div>
@@ -885,16 +892,17 @@ export const PriceEditSheet = ({
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
 	const client = useDomainClient();
-	const update = useUpdatePrice(client, price.id);
+	const update = useUpdatePrice(client, price.id, open ? "inline" : "toast");
 	const [form, setForm] = useState<EditForm>(() => editFormFor(price));
 	const [errors, setErrors] = useState<MetadataErrors>({});
 	const [discarding, setDiscarding] = useState(false);
 	const [seeded, setSeeded] = useState(open);
 	const [body, focusInvalid] = useInvalidFocus([]);
+	useResetOnOpen(open, update);
 
 	if (seeded !== open) {
 		setSeeded(open);
-		if (open) {
+		if (open && !update.isPending) {
 			setForm(editFormFor(price));
 			setErrors({});
 		}
@@ -951,8 +959,8 @@ export const PriceEditSheet = ({
 	};
 
 	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
+		if (next || update.isPending) {
+			onOpenChange(next);
 			return;
 		}
 		if (changed) {
@@ -1000,6 +1008,7 @@ export const PriceEditSheet = ({
 							}
 						/>
 					</div>
+					<SheetError error={update.error} />
 				</div>
 				<SheetFooter>
 					<SheetClose render={<Button variant="outline" size="sm" />}>
@@ -1092,8 +1101,8 @@ export const PartialPriceAlert = ({
 }): ReactElement => {
 	const client = useDomainClient();
 	const { handshake } = useConnection();
-	const activate = useUpdatePrice(client, partial.priceId);
-	const setDefault = useUpdateProduct(client, productId);
+	const activate = useUpdatePrice(client, partial.priceId, "toast");
+	const setDefault = useUpdateProduct(client, productId, "toast");
 	const [activated, setActivated] = useState(false);
 	const activating = partial.failedStep === "activate" && !activated;
 	const pending = activating ? activate.isPending : setDefault.isPending;

@@ -47,8 +47,10 @@ import type { SkeletonCard } from "../../components/detail-page";
 import type { DomainColumn } from "../../components/domain-columns";
 import { JsonCard } from "../../components/json-card";
 import { RelatedCard, TimelineCard } from "../../components/related-cards";
+import { SheetError } from "../../components/sheet-error";
 import { StatusBadge, StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
+import { useResetOnOpen } from "../../components/use-reset-on-open";
 import {
 	disabledActionLabel,
 	physicalId,
@@ -68,7 +70,6 @@ import { useConnection } from "../../shell/connection";
 import { BenefitPicker } from "../benefits/benefit-picker";
 import { BenefitStateBadge, benefitTypeLabel } from "../benefits/state";
 import { useDomainClient } from "../customers/client";
-import { DomainErrorPanel } from "../customers/errors";
 import { DiscardGuard } from "../customers/write";
 import { initialEventsSearch } from "../events/search";
 
@@ -253,16 +254,12 @@ const ProductBenefitAttachSheet = ({
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
 	const client = useDomainClient();
-	const attach = useAttachBenefitProduct(client);
+	const attach = useAttachBenefitProduct(client, open ? "inline" : "toast");
 	const [benefitId, setBenefitId] = useState<string | null>(null);
 	const [error, setError] = useState<string | undefined>(undefined);
 	const [discarding, setDiscarding] = useState(false);
 	const body = useRef<HTMLDivElement>(null);
-	const { reset } = attach;
-
-	useEffect(() => {
-		if (open) reset();
-	}, [open, reset]);
+	useResetOnOpen(open, attach);
 
 	const pending = attach.isPending;
 
@@ -301,8 +298,8 @@ const ProductBenefitAttachSheet = ({
 	};
 
 	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
+		if (next || pending) {
+			onOpenChange(next);
 			return;
 		}
 		if (benefitId !== null) {
@@ -342,9 +339,7 @@ const ProductBenefitAttachSheet = ({
 							<FieldError match={error !== undefined}>{error}</FieldError>
 						</FormField>
 					</div>
-					{attach.error === null ? null : (
-						<DomainErrorPanel error={attach.error} showBack={false} />
-					)}
+					<SheetError error={attach.error} />
 				</div>
 				<SheetFooter>
 					<SheetClose render={<Button variant="outline" size="sm" />}>

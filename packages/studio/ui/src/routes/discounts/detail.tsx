@@ -238,7 +238,7 @@ export const DiscountDetailPage = (): ReactElement => {
 	const { handshake } = useConnection();
 	const [deleted, setDeleted] = useState(false);
 	const detail = useDiscount(client, id, !deleted);
-	const update = useUpdateDiscount(client, id);
+	const update = useUpdateDiscount(client, id, "toast");
 	const [editing, setEditing] = useState(false);
 	const [removing, setRemoving] = useState(false);
 	const heading = useRef<HTMLHeadingElement>(null);
