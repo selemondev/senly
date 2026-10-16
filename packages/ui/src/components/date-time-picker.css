@@ -23,11 +23,6 @@
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
-:where(.senly-date-time-picker__clear svg) {
-	width: 0.875rem;
-	height: 0.875rem;
-}
-
 :where(.senly-date-time-picker__popover) {
 	display: flex;
 	flex-direction: column;
