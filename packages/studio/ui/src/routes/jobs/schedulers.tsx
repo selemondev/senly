@@ -98,7 +98,7 @@ const ScheduleCell = ({
 		return (
 			<span className="schedulers__schedule">
 				<Badge variant="outline" translate="no">
-					<CalendarClock aria-hidden="true" />
+					<CalendarClock data-icon="inline-start" aria-hidden="true" />
 					<span className="schedulers__pattern">{scheduler.pattern}</span>
 				</Badge>
 				{scheduler.tz === null ? null : (
@@ -112,7 +112,7 @@ const ScheduleCell = ({
 	}
 	return (
 		<Badge variant="outline">
-			<Repeat aria-hidden="true" />
+			<Repeat data-icon="inline-start" aria-hidden="true" />
 			{formatEvery(scheduler.every)}
 		</Badge>
 	);
