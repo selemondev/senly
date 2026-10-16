@@ -269,7 +269,7 @@ export const EventsListPage = (): ReactElement => {
 							pending={refreshing}
 							onClick={refresh}
 						>
-							<RefreshCw size={14} aria-hidden="true" />
+							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
 				</div>
@@ -292,7 +292,7 @@ export const EventsListPage = (): ReactElement => {
 						aria-label="Clear object filter"
 						onClick={clearObjectFilter}
 					>
-						<X size={13} aria-hidden="true" />
+						<X aria-hidden="true" />
 					</Button>
 				</div>
 			)}

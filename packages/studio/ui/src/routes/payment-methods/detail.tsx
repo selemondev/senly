@@ -350,7 +350,7 @@ export const PaymentMethodDetailPage = (): ReactElement => {
 			id: "edit-metadata",
 			label: "Edit metadata",
 			name: "Edit payment method metadata",
-			icon: <Pencil size={13} aria-hidden="true" data-icon="inline-start" />,
+			icon: <Pencil aria-hidden="true" data-icon="inline-start" />,
 			disabledReason: readOnly,
 			onSelect: () => setEditing(true),
 		});

@@ -8,7 +8,7 @@ export interface ClockIconHandle {
 	stopAnimation: () => void;
 }
 
-interface ClockIconProps extends HTMLAttributes<HTMLDivElement> {
+interface ClockIconProps extends HTMLAttributes<HTMLSpanElement> {
 	size?: number;
 }
 
@@ -48,7 +48,7 @@ const ClockIcon = forwardRef<ClockIconHandle, ClockIconProps>(
 		});
 
 		const handleMouseEnter = useCallback(
-			(e: React.MouseEvent<HTMLDivElement>) => {
+			(e: React.MouseEvent<HTMLSpanElement>) => {
 				if (isControlledRef.current) {
 					onMouseEnter?.(e);
 				} else {
@@ -59,7 +59,7 @@ const ClockIcon = forwardRef<ClockIconHandle, ClockIconProps>(
 		);
 
 		const handleMouseLeave = useCallback(
-			(e: React.MouseEvent<HTMLDivElement>) => {
+			(e: React.MouseEvent<HTMLSpanElement>) => {
 				if (isControlledRef.current) {
 					onMouseLeave?.(e);
 				} else {
@@ -70,7 +70,7 @@ const ClockIcon = forwardRef<ClockIconHandle, ClockIconProps>(
 		);
 
 		return (
-			<div
+			<span
 				className={className}
 				onMouseEnter={handleMouseEnter}
 				onMouseLeave={handleMouseLeave}
@@ -99,7 +99,7 @@ const ClockIcon = forwardRef<ClockIconHandle, ClockIconProps>(
 					/>
 					<line x1="12" x2="16" y1="12" y2="14" />
 				</svg>
-			</div>
+			</span>
 		);
 	},
 );

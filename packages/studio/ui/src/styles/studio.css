@@ -237,8 +237,12 @@ body {
 }
 
 .studio-nav__external {
-	margin-left: 2px;
 	color: var(--senly-color-muted-foreground);
+}
+
+.studio-swap-icon {
+	display: inline-flex;
+	flex: none;
 }
 
 .studio-settings {

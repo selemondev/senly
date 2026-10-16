@@ -238,7 +238,7 @@ export const MetadataEditor = ({
 							disabled={disabled}
 							onClick={() => onMetadata(removeMetadataRow(rows, row.id))}
 						>
-							<X size={13} aria-hidden="true" />
+							<X aria-hidden="true" />
 						</Button>
 					</div>
 				);
@@ -250,7 +250,7 @@ export const MetadataEditor = ({
 				disabled={disabled}
 				onClick={() => onMetadata(addMetadataRow(rows))}
 			>
-				<Plus size={13} aria-hidden="true" data-icon="inline-start" />
+				<Plus aria-hidden="true" data-icon="inline-start" />
 				Add metadata
 			</Button>
 		</div>

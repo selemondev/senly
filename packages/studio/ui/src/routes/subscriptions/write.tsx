@@ -1,3 +1,4 @@
+import { Alert, AlertDescription } from "@senly/ui/alert";
 import {
 	AlertDialog,
 	AlertDialogClose,
@@ -385,10 +386,10 @@ export const SubscriptionPauseDialog = ({
 				</RadioGroup>
 			</div>
 			{warning === null ? null : (
-				<p id={warningId} className="price-sheet__notice">
-					<TriangleAlert size={13} aria-hidden="true" />
-					{warning}
-				</p>
+				<Alert id={warningId} variant="warning" role="note">
+					<TriangleAlert aria-hidden="true" />
+					<AlertDescription>{warning}</AlertDescription>
+				</Alert>
 			)}
 		</ActionDialog>
 	);

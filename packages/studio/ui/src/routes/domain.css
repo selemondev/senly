@@ -300,6 +300,17 @@
 	text-align: center;
 }
 
+.domain-empty__icon {
+	display: inline-flex;
+	margin-bottom: 2px;
+	color: var(--senly-color-muted-foreground);
+}
+
+.domain-empty__icon > svg {
+	width: 1.25rem;
+	height: 1.25rem;
+}
+
 .domain-empty__title {
 	margin: 0;
 	font-weight: 500;
@@ -952,7 +963,7 @@
 .domain-live {
 	display: inline-flex;
 	align-items: center;
-	gap: 0.4rem;
+	gap: 6px;
 }
 
 .domain-live--status {

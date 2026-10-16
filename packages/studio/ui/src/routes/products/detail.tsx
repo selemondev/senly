@@ -732,7 +732,7 @@ export const ProductDetailPage = (): ReactElement => {
 				{
 					id: "create-price",
 					label: "Create price",
-					icon: <Plus size={13} aria-hidden="true" data-icon="inline-start" />,
+					icon: <Plus aria-hidden="true" data-icon="inline-start" />,
 					disabledReason: readOnly,
 					onSelect: createPrice,
 				},
@@ -762,13 +762,7 @@ export const ProductDetailPage = (): ReactElement => {
 								id: "edit",
 								label: "Edit",
 								name: "Edit product",
-								icon: (
-									<Pencil
-										size={13}
-										aria-hidden="true"
-										data-icon="inline-start"
-									/>
-								),
+								icon: <Pencil aria-hidden="true" data-icon="inline-start" />,
 								disabledReason: readOnly,
 								onSelect: () => setEditing(true),
 							},
@@ -965,13 +959,7 @@ export const ProductDetailPage = (): ReactElement => {
 								{
 									id: "attach-benefit",
 									label: "Attach benefit",
-									icon: (
-										<Plus
-											size={13}
-											aria-hidden="true"
-											data-icon="inline-start"
-										/>
-									),
+									icon: <Plus aria-hidden="true" data-icon="inline-start" />,
 									disabledReason: readOnly,
 									onSelect: () => setAttachingBenefit(true),
 								},

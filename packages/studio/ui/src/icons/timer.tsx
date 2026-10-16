@@ -8,7 +8,7 @@ export interface TimerIconHandle {
 	stopAnimation: () => void;
 }
 
-interface TimerIconProps extends HTMLAttributes<HTMLDivElement> {
+interface TimerIconProps extends HTMLAttributes<HTMLSpanElement> {
 	size?: number;
 }
 
@@ -64,7 +64,7 @@ const TimerIcon = forwardRef<TimerIconHandle, TimerIconProps>(
 		});
 
 		const handleMouseEnter = useCallback(
-			(e: React.MouseEvent<HTMLDivElement>) => {
+			(e: React.MouseEvent<HTMLSpanElement>) => {
 				if (isControlledRef.current) {
 					onMouseEnter?.(e);
 				} else {
@@ -75,7 +75,7 @@ const TimerIcon = forwardRef<TimerIconHandle, TimerIconProps>(
 		);
 
 		const handleMouseLeave = useCallback(
-			(e: React.MouseEvent<HTMLDivElement>) => {
+			(e: React.MouseEvent<HTMLSpanElement>) => {
 				if (isControlledRef.current) {
 					onMouseLeave?.(e);
 				} else {
@@ -86,7 +86,7 @@ const TimerIcon = forwardRef<TimerIconHandle, TimerIconProps>(
 		);
 
 		return (
-			<div
+			<span
 				className={className}
 				onMouseEnter={handleMouseEnter}
 				onMouseLeave={handleMouseLeave}
@@ -122,7 +122,7 @@ const TimerIcon = forwardRef<TimerIconHandle, TimerIconProps>(
 					/>
 					<circle cx="12" cy="14" r="8" />
 				</svg>
-			</div>
+			</span>
 		);
 	},
 );
