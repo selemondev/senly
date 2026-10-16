@@ -536,6 +536,8 @@
 
 .db-structure__arrow {
 	flex: none;
+	width: var(--senly-icon-size-xs);
+	height: var(--senly-icon-size-xs);
 	color: var(--senly-color-muted-foreground);
 }
 
