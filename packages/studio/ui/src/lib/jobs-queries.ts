@@ -11,6 +11,7 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 
 import type {
 	ActivityQuery,
@@ -37,6 +38,7 @@ import type { JobsClient } from "./jobs-client";
 import { createJobsClient, JobsLaneError } from "./jobs-client";
 import { isStaleJobWrite } from "./jobs-errors";
 import { retryTransportOnly } from "./queries";
+import type { MutationSurface } from "./queries";
 
 export const jobsKeys = {
 	all: (clientId: string): unknown[] => ["jobs", clientId],
@@ -223,13 +225,22 @@ export const useJobLogs = (
 
 const useJobsWrite = <TData, TVariables>(
 	write: (client: JobsClient, variables: TVariables) => Promise<TData>,
+	surface: MutationSurface = "toast",
 ): UseMutationResult<TData, Error, TVariables> => {
 	const client = useJobsClient();
 	const queryClient = useQueryClient();
+	const shown = useRef(false);
+	useEffect(() => {
+		shown.current = true;
+		return () => {
+			shown.current = false;
+		};
+	}, []);
 	const refresh = () =>
 		queryClient.invalidateQueries({ queryKey: jobsKeys.all(client.id) });
 	return useMutation({
 		mutationFn: (variables: TVariables) => write(client, variables),
+		meta: { surface, shown },
 		onSuccess: refresh,
 		onError: (error) => {
 			if (isStaleJobWrite(error)) void refresh();
@@ -275,11 +286,13 @@ export const useCleanQueue = (): UseMutationResult<
 		client.cleanQueue(queue, input),
 	);
 
-export const useEnqueueJob = (): UseMutationResult<
-	JobRef,
-	Error,
-	EnqueueInput
-> => useJobsWrite((client, input: EnqueueInput) => client.enqueueJob(input));
+export const useEnqueueJob = (
+	surface: MutationSurface,
+): UseMutationResult<JobRef, Error, EnqueueInput> =>
+	useJobsWrite(
+		(client, input: EnqueueInput) => client.enqueueJob(input),
+		surface,
+	);
 
 export type RunSchedulerVariables = { queue: string; key: string };
 

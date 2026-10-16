@@ -39,6 +39,8 @@ import type { ChangeEvent, ReactElement, RefObject } from "react";
 
 import { meterAggregationSchema } from "../../../../src/lanes/domain/contract";
 import type { MeterSummary } from "../../../../src/lanes/domain/contract";
+import { SheetError } from "../../components/sheet-error";
+import { useResetOnOpen } from "../../components/use-reset-on-open";
 import { useCreateMeter, useUpdateMeter } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 import { DiscardGuard } from "../customers/write";
@@ -139,16 +141,17 @@ export const MeterRenameSheet = ({
 }): ReactElement => {
 	const { returnFocus } = useReturnFocus(open, landing);
 	const client = useDomainClient();
-	const update = useUpdateMeter(client, meter.id);
+	const update = useUpdateMeter(client, meter.id, open ? "inline" : "toast");
 	const [name, setName] = useState(meter.name);
 	const [error, setError] = useState<string | undefined>(undefined);
 	const [discarding, setDiscarding] = useState(false);
 	const [seeded, setSeeded] = useState(open);
 	const body = useRef<HTMLDivElement>(null);
+	useResetOnOpen(open, update);
 
 	if (seeded !== open) {
 		setSeeded(open);
-		if (open) {
+		if (open && !update.isPending) {
 			setName(meter.name);
 			setError(undefined);
 		}
@@ -176,8 +179,8 @@ export const MeterRenameSheet = ({
 	};
 
 	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
+		if (next || update.isPending) {
+			onOpenChange(next);
 			return;
 		}
 		if (name.trim() !== meter.name) {
@@ -219,6 +222,7 @@ export const MeterRenameSheet = ({
 							onChange={setName}
 						/>
 					</div>
+					<SheetError error={update.error} />
 				</div>
 				<SheetFooter>
 					<SheetClose render={<Button variant="outline" size="sm" />}>
@@ -264,7 +268,7 @@ export const MeterActiveDialog = ({
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
 	const client = useDomainClient();
-	const update = useUpdateMeter(client, meter.id);
+	const update = useUpdateMeter(client, meter.id, "toast");
 	const { moved, returnFocus } = useReturnFocus(open, landing);
 	const [retiring, setRetiring] = useState(meter.active);
 	useLayoutEffect(() => {
@@ -335,11 +339,12 @@ export const MeterCreateSheet = ({
 }): ReactElement => {
 	const client = useDomainClient();
 	const navigate = useNavigate();
-	const create = useCreateMeter(client);
+	const create = useCreateMeter(client, open ? "inline" : "toast");
 	const [values, setValues] = useState<MeterFormValues>(emptyMeterForm);
 	const [errors, setErrors] = useState<MeterFormErrors>({});
 	const [discarding, setDiscarding] = useState(false);
 	const body = useRef<HTMLDivElement>(null);
+	useResetOnOpen(open, create);
 
 	const submit = (): void => {
 		if (create.isPending) return;
@@ -368,8 +373,8 @@ export const MeterCreateSheet = ({
 	};
 
 	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
+		if (next || create.isPending) {
+			onOpenChange(next);
 			return;
 		}
 		if (meterCreateDirty(values)) {
@@ -472,6 +477,7 @@ export const MeterCreateSheet = ({
 							/>
 						)}
 					</div>
+					<SheetError error={create.error} />
 				</div>
 				<SheetFooter>
 					<SheetClose render={<Button variant="outline" size="sm" />}>

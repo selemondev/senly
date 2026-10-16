@@ -41,7 +41,10 @@ import {
 	CustomerSelect,
 	LinePricePicker,
 } from "../../components/catalog-pickers";
-import { isStaleInvoiceWrite } from "../../lib/domain-errors";
+import { SheetError } from "../../components/sheet-error";
+import { useCurrent } from "../../components/use-current";
+import { useResetOnOpen } from "../../components/use-reset-on-open";
+import { isStaleInvoiceWrite, toastDomainError } from "../../lib/domain-errors";
 import { keepNumberText } from "../../lib/number-text";
 import {
 	useCreateInvoice,
@@ -213,9 +216,11 @@ const MethodFields = ({
 );
 
 const closeIfStale =
-	(onOpenChange: (open: boolean) => void) =>
+	(shown: RefObject<boolean>, onOpenChange: (open: boolean) => void) =>
 	(error: Error): void => {
-		if (isStaleInvoiceWrite(error)) onOpenChange(false);
+		if (!shown.current || !isStaleInvoiceWrite(error)) return;
+		toastDomainError(error);
+		onOpenChange(false);
 	};
 
 export const InvoiceCreateSheet = ({
@@ -227,11 +232,12 @@ export const InvoiceCreateSheet = ({
 }): ReactElement => {
 	const client = useDomainClient();
 	const navigate = useNavigate();
-	const create = useCreateInvoice(client);
+	const create = useCreateInvoice(client, open ? "inline" : "toast");
 	const [values, setValues] = useState<InvoiceFormValues>(emptyInvoiceForm);
 	const [errors, setErrors] = useState<InvoiceFormErrors>({});
 	const [discarding, setDiscarding] = useState(false);
 	const body = useRef<HTMLDivElement>(null);
+	useResetOnOpen(open, create);
 
 	const change = (patch: Partial<InvoiceFormValues>): void =>
 		setValues((current) => ({ ...current, ...patch }));
@@ -263,8 +269,8 @@ export const InvoiceCreateSheet = ({
 	};
 
 	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
+		if (next || create.isPending) {
+			onOpenChange(next);
 			return;
 		}
 		if (invoiceCreateDirty(values)) {
@@ -320,6 +326,7 @@ export const InvoiceCreateSheet = ({
 							/>
 						</div>
 					</div>
+					<SheetError error={create.error} />
 				</div>
 				<SheetFooter>
 					<SheetClose render={<Button variant="outline" size="sm" />}>
@@ -356,16 +363,22 @@ export const InvoiceEditSheet = ({
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
 	const client = useDomainClient();
-	const update = useUpdateInvoice(client, invoice.id);
+	const update = useUpdateInvoice(
+		client,
+		invoice.id,
+		open ? "inline" : "toast",
+	);
 	const [form, setForm] = useState<EditForm>(() => editFormFor(invoice));
 	const [errors, setErrors] = useState<InvoiceFormErrors>({});
 	const [discarding, setDiscarding] = useState(false);
 	const [seeded, setSeeded] = useState(open);
 	const body = useRef<HTMLDivElement>(null);
+	useResetOnOpen(open, update);
+	const shown = useCurrent(open);
 
 	if (seeded !== open) {
 		setSeeded(open);
-		if (open) {
+		if (open && !update.isPending) {
 			setForm(editFormFor(invoice));
 			setErrors({});
 		}
@@ -395,7 +408,7 @@ export const InvoiceEditSheet = ({
 				toast({ title: "Invoice updated", description: saved.number });
 				onOpenChange(false);
 			},
-			onError: closeIfStale(onOpenChange),
+			onError: closeIfStale(shown, onOpenChange),
 		});
 	};
 
@@ -407,8 +420,8 @@ export const InvoiceEditSheet = ({
 	};
 
 	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
+		if (next || update.isPending) {
+			onOpenChange(next);
 			return;
 		}
 		if (invoiceEditDirty(form.shown, form.values)) {
@@ -444,6 +457,7 @@ export const InvoiceEditSheet = ({
 							/>
 						</div>
 					</div>
+					<SheetError error={update.error} />
 				</div>
 				<SheetFooter>
 					<SheetClose render={<Button variant="outline" size="sm" />}>
@@ -516,20 +530,41 @@ export const InvoiceLineSheet = ({
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
 	const client = useDomainClient();
-	const create = useCreateInvoiceLine(client, invoice.id);
-	const update = useUpdateInvoiceLine(client, invoice.id);
+	const lineId = line?.id ?? null;
+	const [saving, setSaving] = useState<{
+		lineId: string | null;
+		form: LineForm;
+	} | null>(null);
+	const ownsSave = (saving?.lineId ?? null) === lineId;
+	const inline = open && ownsSave;
+	const create = useCreateInvoiceLine(
+		client,
+		invoice.id,
+		inline ? "inline" : "toast",
+	);
+	const update = useUpdateInvoiceLine(
+		client,
+		invoice.id,
+		inline ? "inline" : "toast",
+	);
 	const pending = create.isPending || update.isPending;
 	const [form, setForm] = useState<LineForm>(() => lineFormFor(line));
 	const [errors, setErrors] = useState<LineFormErrors>({});
 	const [discarding, setDiscarding] = useState(false);
-	const lineId = line?.id ?? null;
 	const [seeded, setSeeded] = useState({ open, lineId });
 	const body = useRef<HTMLDivElement>(null);
+	useResetOnOpen(open, create);
+	useResetOnOpen(open, update);
+	const shown = useCurrent(inline);
 
 	if (seeded.open !== open || seeded.lineId !== lineId) {
 		setSeeded({ open, lineId });
 		if (open) {
-			setForm(lineFormFor(line));
+			setForm(
+				pending && saving !== null && ownsSave
+					? saving.form
+					: lineFormFor(line),
+			);
 			setErrors({});
 		}
 	}
@@ -554,12 +589,13 @@ export const InvoiceLineSheet = ({
 				return;
 			}
 			setErrors({});
+			setSaving({ lineId: null, form });
 			create.mutate(verdict.input, {
 				onSuccess: (saved) => {
 					toast({ title: "Line added", description: saved.description });
-					onOpenChange(false);
+					if (shown.current) onOpenChange(false);
 				},
-				onError: closeIfStale(onOpenChange),
+				onError: closeIfStale(shown, onOpenChange),
 			});
 			return;
 		}
@@ -573,14 +609,15 @@ export const InvoiceLineSheet = ({
 			return;
 		}
 		setErrors({});
+		setSaving({ lineId: line.id, form });
 		update.mutate(
 			{ lineId: line.id, patch: verdict.input },
 			{
 				onSuccess: (saved) => {
 					toast({ title: "Line updated", description: saved.description });
-					onOpenChange(false);
+					if (shown.current) onOpenChange(false);
 				},
-				onError: closeIfStale(onOpenChange),
+				onError: closeIfStale(shown, onOpenChange),
 			},
 		);
 	};
@@ -593,8 +630,8 @@ export const InvoiceLineSheet = ({
 	};
 
 	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
+		if (next || pending) {
+			onOpenChange(next);
 			return;
 		}
 		if (lineFormDirty(form.shown, form.values)) {
@@ -674,6 +711,9 @@ export const InvoiceLineSheet = ({
 							/>
 						</div>
 					</div>
+					<SheetError
+						error={ownsSave ? (create.error ?? update.error) : null}
+					/>
 				</div>
 				<SheetFooter>
 					<SheetClose render={<Button variant="outline" size="sm" />}>
@@ -833,7 +873,9 @@ export const InvoiceLineRemoveDialog = ({
 				toast({ title: "Line removed", description: line.description });
 				onOpenChange(false);
 			},
-			onError: closeIfStale(onOpenChange),
+			onError: (error) => {
+				if (isStaleInvoiceWrite(error)) onOpenChange(false);
+			},
 		});
 	};
 

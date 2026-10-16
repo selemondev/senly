@@ -27,10 +27,12 @@ import {
 import { toast } from "@senly/ui/toast";
 import { useNavigate } from "@tanstack/react-router";
 import { LoaderCircle, Plus, X } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent, ReactElement, RefObject } from "react";
 
 import type { CustomerSummary } from "../../../../src/lanes/domain/contract";
+import { SheetError } from "../../components/sheet-error";
+import { useResetOnOpen } from "../../components/use-reset-on-open";
 import {
 	useCreateCustomer,
 	useDeleteCustomer,
@@ -309,6 +311,7 @@ const CustomerSheetBody = ({
 	bodyRef,
 	values,
 	errors,
+	failure,
 	disabled,
 	onChange,
 	onMetadata,
@@ -316,6 +319,7 @@ const CustomerSheetBody = ({
 	bodyRef: RefObject<HTMLDivElement | null>;
 	values: CustomerFormValues;
 	errors: CustomerFormErrors;
+	failure: Error | null;
 	disabled: boolean;
 	onChange: (field: CustomerTextField, value: string) => void;
 	onMetadata: (rows: MetadataRow[]) => void;
@@ -389,6 +393,7 @@ const CustomerSheetBody = ({
 				onMetadata={onMetadata}
 			/>
 		</div>
+		<SheetError error={failure} />
 	</div>
 );
 
@@ -431,11 +436,12 @@ export const CustomerCreateDialog = ({
 }): ReactElement => {
 	const client = useDomainClient();
 	const navigate = useNavigate();
-	const create = useCreateCustomer(client);
+	const create = useCreateCustomer(client, open ? "inline" : "toast");
 	const [values, setValues] = useState<CustomerFormValues>(EMPTY_CUSTOMER_FORM);
 	const [errors, setErrors] = useState<CustomerFormErrors>({});
 	const [discarding, setDiscarding] = useState(false);
 	const [body, focusInvalid] = useInvalidFocus(FIELD_ORDER);
+	useResetOnOpen(open, create);
 
 	const submit = (): void => {
 		const verdict = validateCustomerCreate(values);
@@ -466,8 +472,8 @@ export const CustomerCreateDialog = ({
 	};
 
 	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
+		if (next || create.isPending) {
+			onOpenChange(next);
 			return;
 		}
 		if (createFormDirty(values)) {
@@ -490,6 +496,7 @@ export const CustomerCreateDialog = ({
 					bodyRef={body}
 					values={values}
 					errors={errors}
+					failure={create.error}
 					disabled={create.isPending}
 					onChange={(field, value) =>
 						setValues((current) => ({ ...current, [field]: value }))
@@ -538,7 +545,11 @@ export const CustomerEditDialog = ({
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
 	const client = useDomainClient();
-	const update = useUpdateCustomer(client, customer.id);
+	const update = useUpdateCustomer(
+		client,
+		customer.id,
+		open ? "inline" : "toast",
+	);
 	const [form, setForm] = useState<CustomerEditForm>(() =>
 		customerEditForm(customer),
 	);
@@ -546,10 +557,11 @@ export const CustomerEditDialog = ({
 	const [discarding, setDiscarding] = useState(false);
 	const [seeded, setSeeded] = useState(open);
 	const [body, focusInvalid] = useInvalidFocus(FIELD_ORDER);
+	useResetOnOpen(open, update);
 
 	if (seeded !== open) {
 		setSeeded(open);
-		if (open) {
+		if (open && !update.isPending) {
 			setForm(customerEditForm(customer));
 			setErrors({});
 		}
@@ -583,8 +595,8 @@ export const CustomerEditDialog = ({
 	};
 
 	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
+		if (next || update.isPending) {
+			onOpenChange(next);
 			return;
 		}
 		if (editFormDirty(form)) {
@@ -607,6 +619,7 @@ export const CustomerEditDialog = ({
 					bodyRef={body}
 					values={form.values}
 					errors={errors}
+					failure={update.error}
 					disabled={update.isPending}
 					onChange={(field, value) =>
 						setForm((current) => editCustomerField(current, field, value))
@@ -669,11 +682,23 @@ export const ConfirmDeleteDialog = ({
 }): ReactElement => {
 	const formId = useId();
 	const [typed, setTyped] = useState("");
+	const [attempted, setAttempted] = useState(false);
+	const clear = useCallback((): void => {
+		setTyped("");
+		setAttempted(false);
+	}, []);
+	useResetOnOpen(open, { isPending: pending, reset: clear });
 	const confirmed = confirmationMatches(typed, target);
+	const mismatch = attempted && !confirmed;
 
 	const submit = (event: FormEvent<HTMLFormElement>): void => {
 		event.preventDefault();
-		if (confirmed && !pending) onDelete();
+		if (pending) return;
+		if (!confirmed) {
+			setAttempted(true);
+			return;
+		}
+		onDelete();
 	};
 
 	return (
@@ -684,7 +709,7 @@ export const ConfirmDeleteDialog = ({
 					<AlertDialogDescription>{description}</AlertDialogDescription>
 				</AlertDialogHeader>
 				<form id={formId} onSubmit={submit}>
-					<Field name="confirmation">
+					<Field name="confirmation" invalid={mismatch}>
 						<FieldLabel>{`Type ${target} to confirm`}</FieldLabel>
 						<FieldControl
 							value={typed}
@@ -696,6 +721,7 @@ export const ConfirmDeleteDialog = ({
 								setTyped(event.target.value)
 							}
 						/>
+						<FieldError match={mismatch}>{`Type ${target} exactly`}</FieldError>
 					</Field>
 				</form>
 				<AlertDialogFooter>

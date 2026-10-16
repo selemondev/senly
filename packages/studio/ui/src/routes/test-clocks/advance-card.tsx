@@ -53,7 +53,7 @@ export const AdvanceCard = ({
 	clock: TestClockSummary;
 	readOnly: boolean;
 }): ReactElement => {
-	const advance = useAdvanceTestClock(client, clock.id);
+	const advance = useAdvanceTestClock(client, clock.id, "inline");
 	const [to, setTo] = useState(() => defaultAdvanceInput(clock.frozenTime));
 	const [toError, setToError] = useState<string | null>(null);
 	const toId = useId();

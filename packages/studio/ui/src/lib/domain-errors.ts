@@ -1,5 +1,8 @@
+import { toast } from "@senly/ui/toast";
+
 import type { DomainErrorCode } from "../../../src/lanes/domain/contract";
 import { ConnectorError } from "./connector";
+import type { ConnectorFailureKind } from "./connector";
 import { DomainLaneError } from "./domain-client";
 import { JobsLaneError } from "./jobs-client";
 import { explainJobsError } from "./jobs-errors";
@@ -153,7 +156,10 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 	},
 };
 
-const CONNECTOR_COPY: Record<string, LaneCopy> = {
+export const RECONNECT_INSTRUCTION =
+	"Start the connector in the project, then open the pairing link it prints.";
+
+export const CONNECTOR_COPY: Record<ConnectorFailureKind, LaneCopy> = {
 	unreachable: {
 		title: "The connector stopped answering",
 		body: "Nothing is listening where the pairing points. Restart the app with SENLY_STUDIO=1 and open the pairing link it prints.",
@@ -186,15 +192,16 @@ export const explainDomainError = (error: Error): LaneCopy => {
 			: copy;
 	}
 	if (error instanceof JobsLaneError) return explainJobsError(error);
-	if (error instanceof ConnectorError) {
-		return (
-			CONNECTOR_COPY[error.kind] ?? {
-				title: "The connector failed",
-				body: error.message,
-			}
-		);
-	}
-	return { title: "Something went wrong", body: error.message };
+	if (error instanceof ConnectorError) return CONNECTOR_COPY[error.kind];
+	return {
+		title: "Studio couldn't finish the request",
+		body: `Check the connector's terminal output, then try again. (${error.message})`,
+	};
+};
+
+export const toastDomainError = (error: Error): void => {
+	const copy = explainDomainError(error);
+	toast.error({ title: copy.title, description: copy.body });
 };
 
 const STALE_INVOICE_CODES: Partial<Record<DomainErrorCode, true>> = {
