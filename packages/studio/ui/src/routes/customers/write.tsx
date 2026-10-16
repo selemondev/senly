@@ -26,7 +26,7 @@ import {
 } from "@senly/ui/sheet";
 import { toast } from "@senly/ui/toast";
 import { useNavigate } from "@tanstack/react-router";
-import { LoaderCircle, Plus, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { useCallback, useId, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent, ReactElement, RefObject } from "react";
 
@@ -509,19 +509,7 @@ export const CustomerCreateDialog = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<Button
-						size="sm"
-						disabled={create.isPending}
-						aria-busy={create.isPending}
-						onClick={submit}
-					>
-						{create.isPending ? (
-							<LoaderCircle
-								className="domain-spin"
-								aria-hidden="true"
-								data-icon="inline-start"
-							/>
-						) : null}
+					<Button size="sm" pending={create.isPending} onClick={submit}>
 						Create customer
 					</Button>
 				</SheetFooter>
@@ -638,19 +626,7 @@ export const CustomerEditDialog = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<Button
-						size="sm"
-						disabled={update.isPending}
-						aria-busy={update.isPending}
-						onClick={submit}
-					>
-						{update.isPending ? (
-							<LoaderCircle
-								className="domain-spin"
-								aria-hidden="true"
-								data-icon="inline-start"
-							/>
-						) : null}
+					<Button size="sm" pending={update.isPending} onClick={submit}>
 						Save customer
 					</Button>
 				</SheetFooter>
@@ -736,16 +712,8 @@ export const ConfirmDeleteDialog = ({
 						form={formId}
 						variant="destructive"
 						size="sm"
-						disabled={!confirmed || pending}
-						aria-busy={pending}
+						pending={pending}
 					>
-						{pending ? (
-							<LoaderCircle
-								className="domain-spin"
-								aria-hidden="true"
-								data-icon="inline-start"
-							/>
-						) : null}
 						{action}
 					</Button>
 				</AlertDialogFooter>

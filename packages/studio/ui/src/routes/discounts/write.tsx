@@ -64,7 +64,6 @@ import {
 	MetadataEditor,
 	useInvalidFocus,
 } from "../customers/write";
-import { SubmitButton } from "../prices/write";
 import {
 	createFormDirty,
 	deleteConfirmationTarget,
@@ -705,9 +704,9 @@ export const DiscountCreateSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={create.isPending} onClick={submit}>
+					<Button size="sm" pending={create.isPending} onClick={submit}>
 						Create discount
-					</SubmitButton>
+					</Button>
 				</SheetFooter>
 				<DiscardGuard
 					open={discarding}
@@ -856,9 +855,9 @@ export const DiscountEditSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={update.isPending} onClick={submit}>
+					<Button size="sm" pending={update.isPending} onClick={submit}>
 						Save discount
-					</SubmitButton>
+					</Button>
 				</SheetFooter>
 				<DiscardGuard
 					open={discarding}

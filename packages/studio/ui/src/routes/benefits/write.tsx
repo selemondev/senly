@@ -49,7 +49,6 @@ import {
 	MetadataEditor,
 	useInvalidFocus,
 } from "../customers/write";
-import { SubmitButton } from "../prices/write";
 import {
 	BENEFIT_FIELDS,
 	BENEFIT_TYPE_HINTS,
@@ -549,9 +548,9 @@ export const BenefitCreateSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={pending} onClick={submit}>
+					<Button size="sm" pending={pending} onClick={submit}>
 						Create benefit
-					</SubmitButton>
+					</Button>
 				</SheetFooter>
 				<DiscardGuard
 					open={discarding}
@@ -715,9 +714,9 @@ export const BenefitEditSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={pending} onClick={submit}>
+					<Button size="sm" pending={pending} onClick={submit}>
 						Save benefit
-					</SubmitButton>
+					</Button>
 				</SheetFooter>
 				<DiscardGuard
 					open={discarding}
@@ -839,9 +838,9 @@ export const BenefitAttachProductSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={pending} onClick={submit}>
+					<Button size="sm" pending={pending} onClick={submit}>
 						Attach benefit
-					</SubmitButton>
+					</Button>
 				</SheetFooter>
 				<DiscardGuard
 					open={discarding}

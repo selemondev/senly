@@ -145,10 +145,10 @@ const RetryDeliveryDialog = ({
 					<Button
 						variant="default"
 						size="sm"
-						disabled={retry.isPending}
+						pending={retry.isPending}
 						onClick={submit}
 					>
-						{retry.isPending ? "Retrying…" : "Retry delivery"}
+						Retry delivery
 					</Button>
 				</AlertDialogFooter>
 			</AlertDialogContent>

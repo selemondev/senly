@@ -3,7 +3,7 @@ import { Card } from "@senly/ui/card";
 import { toast } from "@senly/ui/toast";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { Pencil } from "lucide-react";
+import { Pencil, Power, PowerOff } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
@@ -331,6 +331,11 @@ export const DiscountDetailPage = (): ReactElement => {
 								id: "active",
 								label: toggle,
 								name: `${toggle} ${discount.code}`,
+								icon: discount.active ? (
+									<PowerOff aria-hidden="true" data-icon="inline-start" />
+								) : (
+									<Power aria-hidden="true" data-icon="inline-start" />
+								),
 								disabledReason: readOnly,
 								pending: update.isPending,
 								onSelect: () =>

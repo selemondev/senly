@@ -14,16 +14,8 @@ import { toast } from "@senly/ui/toast";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link, useLocation } from "@tanstack/react-router";
-import {
-	Archive,
-	Copy,
-	LoaderCircle,
-	Pencil,
-	Plus,
-	TriangleAlert,
-	Unlink,
-} from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Archive, CopyPlus, Pencil, Plus, Unlink } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import type {
@@ -83,7 +75,6 @@ import {
 	PartialPriceAlert,
 	PriceArchiveDialog,
 	PriceCreateSheet,
-	SubmitButton,
 } from "../prices/write";
 import type { PartialPrice } from "../prices/write";
 import { initialProductsSearch } from "./search";
@@ -224,18 +215,14 @@ const benefitColumns = ({
 					<Button
 						variant="ghost"
 						size="icon-sm"
+						pending={detaching}
 						disabled={readOnly || detachingId !== null}
 						focusableWhenDisabled
-						aria-busy={detaching}
 						aria-label={label}
 						title={label}
 						onClick={() => onDetach(benefit)}
 					>
-						{detaching ? (
-							<LoaderCircle className="domain-spin" aria-hidden="true" />
-						) : (
-							<Unlink aria-hidden="true" />
-						)}
+						<Unlink aria-hidden="true" />
 					</Button>
 				</span>
 			);
@@ -348,9 +335,9 @@ const ProductBenefitAttachSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={pending} onClick={submit}>
+					<Button size="sm" pending={pending} onClick={submit}>
 						Attach benefit
-					</SubmitButton>
+					</Button>
 				</SheetFooter>
 				<DiscardGuard
 					open={discarding}
@@ -459,17 +446,13 @@ const priceActionsColumn = ({
 				<Button
 					variant="ghost"
 					size="icon-sm"
-					disabled={readOnly || reading}
-					aria-busy={reading}
+					pending={reading}
+					disabled={readOnly}
 					aria-label={label("Duplicate")}
 					title={label("Duplicate")}
 					onClick={() => onDuplicate(price)}
 				>
-					{reading ? (
-						<LoaderCircle className="domain-spin" aria-hidden="true" />
-					) : (
-						<Copy aria-hidden="true" />
-					)}
+					<CopyPlus aria-hidden="true" />
 				</Button>
 				{price.archivedAt === null ? (
 					<Button

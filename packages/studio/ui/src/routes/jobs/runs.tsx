@@ -27,7 +27,7 @@ import {
 } from "@senly/ui/table";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { LoaderCircle, RefreshCw, Search, X } from "lucide-react";
+import { RefreshCw, Search, X } from "lucide-react";
 import type { MouseEvent, ReactElement, ReactNode, RefObject } from "react";
 import { lazy, Suspense, useId, useMemo, useRef, useState } from "react";
 
@@ -560,19 +560,11 @@ export const JobRunsPage = (): ReactElement => {
 			<Button
 				variant="outline"
 				size="sm"
-				disabled={runs.isFetchingNextPage}
-				aria-busy={runs.isFetchingNextPage}
+				pending={runs.isFetchingNextPage}
 				onClick={() => {
 					void runs.fetchNextPage();
 				}}
 			>
-				{runs.isFetchingNextPage ? (
-					<LoaderCircle
-						className="domain-spin"
-						aria-hidden="true"
-						data-icon="inline-start"
-					/>
-				) : null}
 				{rows.length === 0 ? "Search older runs" : "Load more runs"}
 			</Button>
 		) : null;

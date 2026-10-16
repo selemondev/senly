@@ -3,9 +3,10 @@ import { Button } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
 import { DateTimePicker } from "@senly/ui/date-time-picker";
 import { Field, FieldError, FieldLabel } from "@senly/ui/field";
+import { toast } from "@senly/ui/toast";
 import { Link } from "@tanstack/react-router";
-import { LoaderCircle, TriangleAlert } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { TriangleAlert } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, ReactElement } from "react";
 
 import type {
@@ -30,6 +31,7 @@ import {
 	localInputValue,
 	parseAdvanceTo,
 } from "./advance";
+import type { AdvanceStep } from "./advance";
 
 export const ADVANCING_REASON = "the clock is advancing";
 
@@ -44,6 +46,17 @@ const statusLine = (clock: TestClockSummary): string => {
 	}
 };
 
+type AdvanceTrigger = AdvanceStep | "to";
+
+const settledAdvance = (
+	clock: TestClockSummary,
+	from: string,
+): "advanced" | "failed" | null => {
+	if (clock.status === "FAILED") return "failed";
+	if (clock.status === "READY" && clock.frozenTime !== from) return "advanced";
+	return null;
+};
+
 export const AdvanceCard = ({
 	client,
 	clock,
@@ -54,6 +67,7 @@ export const AdvanceCard = ({
 	readOnly: boolean;
 }): ReactElement => {
 	const advance = useAdvanceTestClock(client, clock.id, "inline");
+	const [trigger, setTrigger] = useState<AdvanceTrigger>("to");
 	const [to, setTo] = useState(() => defaultAdvanceInput(clock.frozenTime));
 	const [toError, setToError] = useState<string | null>(null);
 	const toId = useId();
@@ -65,12 +79,41 @@ export const AdvanceCard = ({
 			? ADVANCING_REASON
 			: null;
 	const blocked = reason !== null || advance.isPending;
+	const running = advance.isPending || advancing ? trigger : null;
+	const advancedFrom = useRef<string | null>(null);
 
 	useEffect(() => {
 		if (advancing) return;
 		setTo(defaultAdvanceInput(clock.frozenTime));
 		setToError(null);
 	}, [advancing, clock.frozenTime]);
+
+	useEffect(() => {
+		const from = advancedFrom.current;
+		if (from === null) return;
+		const settled = settledAdvance(clock, from);
+		if (settled === null) return;
+		advancedFrom.current = null;
+		if (settled === "advanced") {
+			toast.success({
+				title: "Test clock advanced",
+				description: `${clock.name} · ${formatDateTime(clock.frozenTime)}`,
+			});
+		}
+	}, [clock]);
+
+	const run = (next: AdvanceTrigger, target: string): void => {
+		setTrigger(next);
+		advancedFrom.current = clock.frozenTime;
+		advance.mutate(
+			{ to: target },
+			{
+				onError: () => {
+					advancedFrom.current = null;
+				},
+			},
+		);
+	};
 
 	const submit = (event: FormEvent<HTMLFormElement>): void => {
 		event.preventDefault();
@@ -81,7 +124,7 @@ export const AdvanceCard = ({
 			return;
 		}
 		setToError(null);
-		advance.mutate({ to: parsed.to });
+		run("to", parsed.to);
 	};
 
 	return (
@@ -102,15 +145,14 @@ export const AdvanceCard = ({
 								key={step}
 								variant="outline"
 								disabled={blocked}
+								pending={running === step}
 								focusableWhenDisabled
 								aria-label={
 									reason === null
 										? `Advance ${label}`
 										: disabledActionLabel(`Advance ${label}`, reason)
 								}
-								onClick={() =>
-									advance.mutate({ to: advanceTarget(clock.frozenTime, step) })
-								}
+								onClick={() => run(step, advanceTarget(clock.frozenTime, step))}
 							>
 								{label}
 							</Button>
@@ -140,21 +182,14 @@ export const AdvanceCard = ({
 						<Button
 							type="submit"
 							disabled={blocked}
+							pending={running === "to"}
 							focusableWhenDisabled
-							aria-busy={advance.isPending}
 							aria-label={
 								reason === null
 									? undefined
 									: disabledActionLabel("Advance clock", reason)
 							}
 						>
-							{advance.isPending || advancing ? (
-								<LoaderCircle
-									className="domain-spin"
-									aria-hidden="true"
-									data-icon="inline-start"
-								/>
-							) : null}
 							Advance clock
 						</Button>
 					</form>
