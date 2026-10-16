@@ -173,6 +173,7 @@ export type HistoryStore = {
 	list(): HistoryEntry[];
 	record(entry: HistoryEntry): HistoryEntry[];
 	remove(id: string): HistoryEntry[];
+	restore(entry: HistoryEntry): HistoryEntry[];
 	clear(): HistoryEntry[];
 	persisted(): boolean;
 };
@@ -235,6 +236,17 @@ export const createHistoryStore = (input: {
 		list: () => entries,
 		record: (entry) => commit(recordEntry(entries, entry)),
 		remove: (id) => commit(entries.filter((entry) => entry.id !== id)),
+		restore: (entry) => {
+			if (entries.some((row) => row.id === entry.id)) return entries;
+			const at = entries.findIndex((row) => row.at < entry.at);
+			return commit(
+				capHistory(
+					at === -1
+						? [...entries, entry]
+						: [...entries.slice(0, at), entry, ...entries.slice(at)],
+				),
+			);
+		},
 		clear: () => commit([]),
 		persisted: () => persisted,
 	};
