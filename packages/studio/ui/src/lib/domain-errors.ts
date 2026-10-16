@@ -184,6 +184,11 @@ const API_MESSAGE_CODES: Partial<Record<DomainErrorCode, true>> = {
 	test_clocks_disabled: true,
 };
 
+export const UNEXPLAINED_FAILURE_COPY: LaneCopy = {
+	title: "Studio couldn't finish the request",
+	body: "Check the connector's terminal output, then try again.",
+};
+
 export const explainDomainError = (error: Error): LaneCopy => {
 	if (error instanceof DomainLaneError) {
 		const copy = LANE_COPY[error.code];
@@ -194,8 +199,8 @@ export const explainDomainError = (error: Error): LaneCopy => {
 	if (error instanceof JobsLaneError) return explainJobsError(error);
 	if (error instanceof ConnectorError) return CONNECTOR_COPY[error.kind];
 	return {
-		title: "Studio couldn't finish the request",
-		body: `Check the connector's terminal output, then try again. (${error.message})`,
+		title: UNEXPLAINED_FAILURE_COPY.title,
+		body: `${UNEXPLAINED_FAILURE_COPY.body} (${error.message})`,
 	};
 };
 
