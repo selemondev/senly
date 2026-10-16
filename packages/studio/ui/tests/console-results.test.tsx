@@ -75,7 +75,7 @@ describe("QueryResults, when the run failed before the lane answered", () => {
 		expect(markup).not.toContain(IDLE);
 	});
 
-	it("says the pairing token is stale", () => {
+	it("says the pairing expired", () => {
 		const markup = surface(
 			new ConnectorError(
 				"unauthorized",
@@ -84,7 +84,7 @@ describe("QueryResults, when the run failed before the lane answered", () => {
 			),
 		);
 
-		expect(markup).toContain("The pairing token is stale");
+		expect(markup).toContain("This pairing expired");
 		expect(markup).not.toContain(IDLE);
 	});
 
@@ -97,7 +97,7 @@ describe("QueryResults, when the run failed before the lane answered", () => {
 			),
 		);
 
-		expect(markup).toContain("This origin is not allowed");
+		expect(markup).toContain("Origin not allowed");
 		expect(markup).not.toContain(IDLE);
 	});
 
