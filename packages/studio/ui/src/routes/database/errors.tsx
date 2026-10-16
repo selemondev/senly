@@ -119,7 +119,7 @@ const CONSOLE_COPY: Partial<Record<DatabaseErrorCode, LaneCopy>> = {
 	},
 };
 
-const explain = (error: Error): LaneCopy => {
+export const explainDatabaseError = (error: Error): LaneCopy => {
 	if (error instanceof ConsoleLaneError)
 		return CONSOLE_COPY[error.code] ?? LANE_COPY[error.code];
 	if (error instanceof DatabaseLaneError) return LANE_COPY[error.code];
@@ -145,7 +145,7 @@ export const DatabaseErrorPanel = ({
 	actions?: ReactNode;
 	children?: ReactNode;
 }): ReactElement => {
-	const copy = explain(error);
+	const copy = explainDatabaseError(error);
 	const code = error instanceof DatabaseLaneError ? error.code : null;
 
 	return (

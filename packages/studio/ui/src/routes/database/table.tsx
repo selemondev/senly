@@ -166,7 +166,7 @@ export const DatabaseTablePage = (): ReactElement => {
 				view={search.view}
 				onViewChange={(view) => setSearch({ view })}
 				columns={columnNames}
-				filterColumns={meta?.columns ?? []}
+				filterColumns={meta?.columns ?? null}
 				filters={query.filters}
 				onFiltersChange={(next: RowFilter[]) =>
 					setSearch({ filter: next.map(encodeFilter), offset: 0 })
@@ -188,7 +188,13 @@ export const DatabaseTablePage = (): ReactElement => {
 				rangeEnd={query.offset + pageRows.length}
 				total={exact ?? null}
 				counting={count.isFetching}
-				onCount={() => setCountFor(countKey)}
+				countError={
+					countFor === countKey && !count.isFetching ? count.error : null
+				}
+				onCount={() => {
+					if (countFor === countKey) void count.refetch();
+					else setCountFor(countKey);
+				}}
 				canPrevious={query.offset > 0}
 				canNext={
 					exact === undefined

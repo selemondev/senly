@@ -44,7 +44,7 @@ const OPERATOR_LABELS: Record<FilterOperator, string> = {
 const OPERATORS = filterOperatorSchema.options;
 
 type FilterProps = {
-	columns: ColumnMeta[];
+	columns: ColumnMeta[] | null;
 	filters: RowFilter[];
 	onChange: (next: RowFilter[]) => void;
 };
@@ -56,12 +56,13 @@ export const FilterPopover = ({
 }: FilterProps): ReactElement => {
 	const [open, setOpen] = useState(false);
 	const [chosenColumn, setChosenColumn] = useState<string | null>(null);
-	const column = chosenColumn ?? columns[0]?.name ?? "";
+	const column = chosenColumn ?? columns?.[0]?.name ?? "";
 	const [operator, setOperator] = useState<FilterOperator>("eq");
 	const [value, setValue] = useState("");
 	const [attempted, setAttempted] = useState(false);
 
 	const unary = UNARY_OPERATORS.includes(operator);
+	const missingColumn = column === "";
 	const missingValue = !unary && value === "";
 
 	return (
@@ -87,7 +88,7 @@ export const FilterPopover = ({
 					className="db-filters__form"
 					onSubmit={(event) => {
 						event.preventDefault();
-						if (missingValue) {
+						if (missingColumn || missingValue) {
 							setAttempted(true);
 							return;
 						}
@@ -100,23 +101,35 @@ export const FilterPopover = ({
 						setOpen(false);
 					}}
 				>
-					<Field className="db-filters__field">
+					<Field
+						className="db-filters__field"
+						invalid={attempted && missingColumn}
+					>
 						<FieldLabel>Column</FieldLabel>
 						<Select
 							value={column}
 							onValueChange={(next: unknown) => setChosenColumn(String(next))}
 						>
-							<SelectTrigger className="db-filters__control" translate="no">
+							<SelectTrigger
+								className="db-filters__control"
+								translate="no"
+								aria-invalid={attempted && missingColumn ? true : undefined}
+							>
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent>
-								{columns.map((meta) => (
+								{(columns ?? []).map((meta) => (
 									<SelectItem key={meta.name} value={meta.name} translate="no">
 										{meta.name}
 									</SelectItem>
 								))}
 							</SelectContent>
 						</Select>
+						{attempted && missingColumn ? (
+							<FieldError match>
+								This table has no columns to filter on.
+							</FieldError>
+						) : null}
 					</Field>
 
 					<Field className="db-filters__field">
@@ -166,7 +179,7 @@ export const FilterPopover = ({
 						</Field>
 					)}
 
-					<Button type="submit" size="sm" disabled={column === ""}>
+					<Button type="submit" size="sm" pending={columns === null}>
 						Add filter
 					</Button>
 				</form>
