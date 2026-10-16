@@ -376,6 +376,17 @@
 	color: var(--senly-color-muted-foreground);
 }
 
+.db-toolbar__count-error {
+	flex-basis: 100%;
+	min-width: 0;
+	margin: 0;
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	text-align: end;
+	text-wrap: pretty;
+	color: var(--senly-color-destructive-subtle-foreground);
+}
+
 .db-toolbar__limit {
 	flex: none;
 	width: auto;
