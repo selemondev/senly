@@ -1,4 +1,3 @@
-import { Alert, AlertDescription } from "@senly/ui/alert";
 import { Button } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
 import { Field as FormField, FieldError, FieldLabel } from "@senly/ui/field";
@@ -703,13 +702,13 @@ export const ProductDetailPage = (): ReactElement => {
 			: { partial: landing.pricePartial, makeDefault: true };
 	const shownPartial = partial ?? landingPartial;
 
-	const settleLanding = (key: "priceError" | "pricePartial"): void => {
-		if (landing[key] === undefined) return;
+	const settleLanding = (): void => {
+		if (landing.pricePartial === undefined) return;
 		void navigate({
 			to: "/products/$id",
 			params: { id },
 			replace: true,
-			state: (previous) => ({ ...previous, [key]: undefined }),
+			state: (previous) => ({ ...previous, pricePartial: undefined }),
 		});
 	};
 
@@ -803,18 +802,6 @@ export const ProductDetailPage = (): ReactElement => {
 				}
 			/>
 
-			{landing.priceError === undefined ? null : (
-				<Alert variant="warning" className="price-partial">
-					<TriangleAlert aria-hidden="true" />
-					<AlertDescription className="price-partial__body">
-						<p className="price-partial__message">
-							{`Product created. Its price wasn't: ${landing.priceError}`}
-						</p>
-						<div className="price-partial__actions">{createPriceButton}</div>
-					</AlertDescription>
-				</Alert>
-			)}
-
 			{shownPartial === null ? null : (
 				<PartialPriceAlert
 					key={shownPartial.partial.priceId}
@@ -822,7 +809,7 @@ export const ProductDetailPage = (): ReactElement => {
 					makeDefault={shownPartial.makeDefault}
 					productId={product.id}
 					onResolved={() => {
-						if (partial === null) settleLanding("pricePartial");
+						if (partial === null) settleLanding();
 						else setPartial(null);
 					}}
 				/>
@@ -1042,7 +1029,6 @@ export const ProductDetailPage = (): ReactElement => {
 				open={adding}
 				onOpenChange={setAdding}
 				onCreated={(result, makeDefault) => {
-					settleLanding("priceError");
 					if ("partial" in result) {
 						setPartial({ partial: result.partial, makeDefault });
 					}

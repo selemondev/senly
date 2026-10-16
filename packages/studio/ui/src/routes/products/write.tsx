@@ -41,7 +41,6 @@ import {
 import { Textarea } from "@senly/ui/textarea";
 import { toast } from "@senly/ui/toast";
 import { useNavigate } from "@tanstack/react-router";
-import type { HistoryState } from "@tanstack/react-router";
 import { LoaderCircle, Plus, X } from "lucide-react";
 import { useId, useState } from "react";
 import type { ChangeEvent, ReactElement, ReactNode, RefObject } from "react";
@@ -90,7 +89,6 @@ import type { ProductFormErrors, ProductFormValues } from "./write-form";
 
 declare module "@tanstack/react-router" {
 	interface HistoryState {
-		priceError?: string;
 		pricePartial?: PartialPrice;
 	}
 }
@@ -466,18 +464,19 @@ export const ProductCreateDialog = ({
 		setPriceErrors({});
 	};
 
-	const land = (
-		product: ProductSummary,
-		state: Pick<HistoryState, "priceError" | "pricePartial">,
-	): void => {
-		toast({ title: "Product created", description: product.name });
+	const land = (product: ProductSummary, pricePartial?: PartialPrice): void => {
 		reset();
 		onOpenChange(false);
 		void navigate({
 			to: "/products/$id",
 			params: { id: product.id },
-			state,
+			state: pricePartial === undefined ? {} : { pricePartial },
 		});
+	};
+
+	const landCreated = (product: ProductSummary): void => {
+		toast.success({ title: "Product created", description: product.name });
+		land(product);
 	};
 
 	const submit = (): void => {
@@ -493,7 +492,7 @@ export const ProductCreateDialog = ({
 		setPriceErrors({});
 		if (plan.kind === "single") {
 			create.mutate(plan.input, {
-				onSuccess: (product) => land(product, {}),
+				onSuccess: landCreated,
 			});
 			return;
 		}
@@ -502,13 +501,17 @@ export const ProductCreateDialog = ({
 				createPrice.mutate(
 					{ ...plan.price, product_id: product.id },
 					{
-						onSuccess: (result) =>
-							land(
-								product,
-								"partial" in result ? { pricePartial: result.partial } : {},
-							),
-						onError: (error) =>
-							land(product, { priceError: firstPriceFailure(error) }),
+						onSuccess: (result) => {
+							if ("partial" in result) land(product, result.partial);
+							else landCreated(product);
+						},
+						onError: (error) => {
+							toast.warning({
+								title: "Product created without its price",
+								description: firstPriceFailure(error),
+							});
+							land(product);
+						},
 					},
 				);
 			},
