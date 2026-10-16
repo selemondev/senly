@@ -61,7 +61,37 @@
 }
 
 :where(.senly-sidebar__group[data-pinned]) {
+	position: sticky;
+	bottom: 0;
 	margin-top: auto;
+	background-color: var(--senly-color-card);
+}
+
+:where(.senly-sidebar__group[data-pinned])::after {
+	content: "";
+	position: absolute;
+	inset-inline: 0;
+	top: 100%;
+	height: 0.5rem;
+	background-color: inherit;
+}
+
+:where(
+	.senly-sidebar__group[data-pinned] ~ .senly-sidebar__group[data-pinned]
+) {
+	margin-top: 0;
+}
+
+:where(
+	.senly-sidebar__group[data-pinned]:has(~ .senly-sidebar__group[data-pinned])
+) {
+	position: static;
+}
+
+:where(
+	.senly-sidebar__group[data-pinned]:has(~ .senly-sidebar__group[data-pinned])
+)::after {
+	content: none;
 }
 
 :where(.senly-sidebar__content[data-density="compact"]) {
