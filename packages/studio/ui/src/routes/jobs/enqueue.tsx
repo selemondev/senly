@@ -341,7 +341,7 @@ const EnqueueForm = ({
 					input.delayMs === undefined
 						? undefined
 						: new Date(now.getTime() + input.delayMs).toISOString();
-				toast({
+				toast.success({
 					title: runAt === undefined ? "Job enqueued" : "Job scheduled",
 					description:
 						runAt === undefined

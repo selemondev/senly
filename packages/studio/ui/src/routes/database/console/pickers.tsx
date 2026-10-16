@@ -2,6 +2,7 @@ import { Button } from "@senly/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@senly/ui/dialog";
 import { Input } from "@senly/ui/input";
 import { Label } from "@senly/ui/label";
+import { toast } from "@senly/ui/toast";
 import { formatForDisplay } from "@tanstack/react-hotkeys";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import type { UseMutationResult } from "@tanstack/react-query";
@@ -322,8 +323,15 @@ export const ConsolePickers = ({
 			}
 			setSaveNote(null);
 			setOpen(null);
+			const saved = result.saved;
+			if (saved === null) return;
+			const existed = queries.some((query) => query.id === saved.id);
+			toast.success({
+				title: existed ? "Saved query updated" : "Query saved",
+				description: saved.name,
+			});
 		},
-		[savedStore, sql],
+		[savedStore, sql, queries],
 	);
 
 	const actions = useMemo<StudioAction[]>(

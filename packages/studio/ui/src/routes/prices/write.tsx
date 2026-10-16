@@ -59,6 +59,7 @@ import { keepNumberText } from "../../lib/number-text";
 import {
 	useArchivePrice,
 	useCreatePrice,
+	usePrice,
 	useUpdatePrice,
 	useUpdateProduct,
 } from "../../lib/queries";
@@ -102,6 +103,9 @@ export type PartialPrice = Extract<
 	PriceCreateResult,
 	{ partial: unknown }
 >["partial"];
+
+const priceLine = (price: PriceSummary): string =>
+	`${formatPriceAmount(price)} · ${formatBilling(price)}`;
 
 type Patch = (patch: Partial<PriceFormValues>) => void;
 
@@ -786,9 +790,9 @@ export const PriceCreateSheet = ({
 		create.mutate(verdict.input, {
 			onSuccess: (result) => {
 				if ("price" in result) {
-					toast({
+					toast.success({
 						title: "Price created",
-						description: `${formatPriceAmount(result.price)} · ${formatBilling(result.price)}`,
+						description: priceLine(result.price),
 					});
 				}
 				if (shown.current) onOpenChange(false);
@@ -942,9 +946,9 @@ export const PriceEditSheet = ({
 		setErrors({});
 		update.mutate(parsed.data, {
 			onSuccess: (saved) => {
-				toast({
+				toast.success({
 					title: "Price updated",
-					description: `${formatPriceAmount(saved)} · ${formatBilling(saved)}`,
+					description: priceLine(saved),
 				});
 				onOpenChange(false);
 			},
@@ -1015,7 +1019,7 @@ export const PriceEditSheet = ({
 						Cancel
 					</SheetClose>
 					<SubmitButton pending={update.isPending} onClick={submit}>
-						Save changes
+						Save price
 					</SubmitButton>
 				</SheetFooter>
 				<DiscardGuard
@@ -1043,9 +1047,9 @@ export const PriceArchiveDialog = ({
 	const submit = (): void => {
 		archive.mutate(undefined, {
 			onSuccess: () => {
-				toast({
+				toast.success({
 					title: "Price archived",
-					description: `${formatPriceAmount(price)} · ${formatBilling(price)}`,
+					description: priceLine(price),
 				});
 				onOpenChange(false);
 			},
@@ -1102,6 +1106,7 @@ export const PartialPriceAlert = ({
 	const client = useDomainClient();
 	const { handshake } = useConnection();
 	const activate = useUpdatePrice(client, partial.priceId, "toast");
+	const created = usePrice(client, partial.priceId);
 	const setDefault = useUpdateProduct(client, productId, "toast");
 	const [activated, setActivated] = useState(false);
 	const activating = partial.failedStep === "activate" && !activated;
@@ -1113,8 +1118,11 @@ export const PartialPriceAlert = ({
 			activate.mutate(
 				{ active: true },
 				{
-					onSuccess: () => {
-						toast({ title: "Price activated" });
+					onSuccess: (saved) => {
+						toast.success({
+							title: "Price activated",
+							description: priceLine(saved),
+						});
 						if (makeDefault) setActivated(true);
 						else onResolved();
 					},
@@ -1126,7 +1134,13 @@ export const PartialPriceAlert = ({
 			{ default_price: partial.priceId },
 			{
 				onSuccess: () => {
-					toast({ title: "Default price updated" });
+					toast.success({
+						title: "Default price updated",
+						description:
+							created.data === undefined
+								? undefined
+								: priceLine(created.data.price),
+					});
 					onResolved();
 				},
 			},

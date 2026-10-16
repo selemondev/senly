@@ -40,7 +40,7 @@ const statusLine = (clock: TestClockSummary): string => {
 		case "FAILED":
 			return "The last advance stopped at an event that failed. Fix the cause, then advance again to resume.";
 		case "READY":
-			return "Advancing runs every renewal, invoice, payment and expiry that falls due up to the time you choose.";
+			return "Advancing runs every renewal, invoice, payment and expiry that falls due up to the chosen time.";
 	}
 };
 

@@ -338,7 +338,7 @@ export const DiscountDetailPage = (): ReactElement => {
 										{ active: !discount.active },
 										{
 											onSuccess: () =>
-												toast({
+												toast.success({
 													title: discount.active
 														? "Discount deactivated"
 														: "Discount activated",

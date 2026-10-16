@@ -245,7 +245,7 @@ export const UsageEventRecordSheet = ({
 		setErrors({});
 		create.mutate(verdict.input, {
 			onSuccess: (event) => {
-				toast({ title: "Usage event recorded", description: event.id });
+				toast.success({ title: "Usage event recorded", description: event.id });
 				setValues(emptyUsageEventForm());
 				onOpenChange(false);
 			},

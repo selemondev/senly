@@ -223,7 +223,7 @@ export const PaymentMethodDetailPage = (): ReactElement => {
 	const runMakeDefault = useCallback((): void => {
 		setDefault(id, {
 			onSuccess: () =>
-				toast({
+				toast.success({
 					title: "Default payment method changed",
 					description: phoneNumber,
 				}),
