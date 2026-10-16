@@ -184,9 +184,16 @@ function ToastDeck() {
 		let lift = 0;
 		const measure = () => {
 			frame = 0;
-			const gap = Number.parseFloat(getComputedStyle(deck).bottom);
-			const bottom = document.documentElement.clientHeight - gap;
-			const { left, right } = deck.getBoundingClientRect();
+			// A top-placed deck reports its used `bottom`, never `auto`, so clearance is the default 1rem inset.
+			const gap = Number.parseFloat(
+				getComputedStyle(document.documentElement).fontSize,
+			);
+			const shift =
+				Number.parseFloat(
+					getComputedStyle(deck).translate.split(" ")[1] ?? "",
+				) || 0;
+			const { left, right, bottom: shown } = deck.getBoundingClientRect();
+			const bottom = shown - shift;
 			const obstacles = Array.from(
 				document.querySelectorAll("[data-senly-toast-avoid]"),
 			)

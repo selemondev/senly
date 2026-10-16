@@ -38,4 +38,24 @@ describe("toastLift", () => {
 		const hidden = { left: 100, right: 100, top: 800, bottom: 800 };
 		expect(toastLift(deck, [hidden], gap)).toBe(0);
 	});
+
+	it.each([Number.NaN, Number.POSITIVE_INFINITY])(
+		"keeps the deck at rest when the gap is %s",
+		(badGap) => {
+			const footer = { left: 0, right: 390, top: 776, bottom: 820 };
+			expect(toastLift(deck, [footer], badGap)).toBe(0);
+		},
+	);
+
+	it("skips an obstacle with a non-finite edge and still clears the rest", () => {
+		const runaway = {
+			left: 0,
+			right: 390,
+			top: Number.NEGATIVE_INFINITY,
+			bottom: 820,
+		};
+		const footer = { left: 0, right: 390, top: 776, bottom: 820 };
+		const lift = toastLift(deck, [runaway, footer], gap);
+		expect(deck.bottom - lift).toBe(footer.top - gap);
+	});
 });
