@@ -28,6 +28,7 @@ import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useCustomerList, useDomainOverview } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
+import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
 import { SubscriptionStatusBadge } from "../subscriptions/detail";
 import { useListHotkeys } from "../use-list-hotkeys";
@@ -165,6 +166,7 @@ export const CustomersListPage = (): ReactElement => {
 
 	const query = useMemo(() => customerQueryFromSearch(search), [search]);
 	const list = useCustomerList(client, query);
+	const { refresh, refreshing } = useRefresh(list.refetch);
 	const overview = useDomainOverview(client);
 	const total = overview.data?.counters.customers;
 
@@ -259,12 +261,9 @@ export const CustomersListPage = (): ReactElement => {
 					<Button
 						variant="ghost"
 						size="icon"
-						className="domain-list__refresh"
-						aria-label="Refresh"
-						data-busy={list.isFetching}
-						onClick={() => {
-							void list.refetch();
-						}}
+						aria-label="Refresh customers"
+						pending={refreshing}
+						onClick={refresh}
 					>
 						<RefreshCw size={14} aria-hidden="true" />
 					</Button>

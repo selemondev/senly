@@ -42,6 +42,7 @@ import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useCheckoutSessionList } from "../../lib/queries";
 import { useNow } from "../../lib/use-now";
+import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 
@@ -186,6 +187,7 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 
 	const query = useMemo(() => checkoutSessionQueryFromSearch(search), [search]);
 	const list = useCheckoutSessionList(client, query);
+	const { refresh, refreshing } = useRefresh(list.refetch);
 
 	const setSearch = (patch: Partial<CheckoutSessionsSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
@@ -294,12 +296,9 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 						<Button
 							variant="ghost"
 							size="icon"
-							className="domain-list__refresh"
-							aria-label="Refresh"
-							data-busy={list.isFetching}
-							onClick={() => {
-								void list.refetch();
-							}}
+							aria-label="Refresh checkout sessions"
+							pending={refreshing}
+							onClick={refresh}
 						>
 							<RefreshCw size={14} aria-hidden="true" />
 						</Button>

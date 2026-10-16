@@ -43,6 +43,7 @@ import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useInvoiceList } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
+import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 
@@ -166,6 +167,7 @@ export const InvoicesListPage = (): ReactElement => {
 
 	const query = useMemo(() => invoiceQueryFromSearch(search), [search]);
 	const list = useInvoiceList(client, query);
+	const { refresh, refreshing } = useRefresh(list.refetch);
 
 	const setSearch = (patch: Partial<InvoicesSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
@@ -321,12 +323,9 @@ export const InvoicesListPage = (): ReactElement => {
 						<Button
 							variant="ghost"
 							size="icon"
-							className="domain-list__refresh"
-							aria-label="Refresh"
-							data-busy={list.isFetching}
-							onClick={() => {
-								void list.refetch();
-							}}
+							aria-label="Refresh invoices"
+							pending={refreshing}
+							onClick={refresh}
 						>
 							<RefreshCw size={14} aria-hidden="true" />
 						</Button>

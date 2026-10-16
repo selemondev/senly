@@ -28,6 +28,7 @@ import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { studioQueryKeys, useEventList, useEventTail } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
+import { useRefresh } from "../../lib/use-refresh";
 import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
@@ -141,6 +142,7 @@ export const EventsListPage = (): ReactElement => {
 
 	const query = useMemo(() => eventQueryFromSearch(search), [search]);
 	const list = useEventList(client, query);
+	const { refresh, refreshing } = useRefresh(list.refetch);
 
 	const streamType = (search.type ?? "").trim();
 	const streamQuery = useMemo(
@@ -258,12 +260,9 @@ export const EventsListPage = (): ReactElement => {
 						<Button
 							variant="ghost"
 							size="icon"
-							className="domain-list__refresh"
-							aria-label="Refresh"
-							data-busy={list.isFetching}
-							onClick={() => {
-								void list.refetch();
-							}}
+							aria-label="Refresh events"
+							pending={refreshing}
+							onClick={refresh}
 						>
 							<RefreshCw size={14} aria-hidden="true" />
 						</Button>

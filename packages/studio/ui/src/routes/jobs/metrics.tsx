@@ -16,6 +16,7 @@ import { DomainEmpty } from "../../components/domain-list-table";
 import { RelatedCard } from "../../components/related-cards";
 import { TimeCell } from "../../components/time-cell";
 import { useJobsMetrics } from "../../lib/jobs-queries";
+import { useRefresh } from "../../lib/use-refresh";
 import { DomainErrorPanel } from "../customers/errors";
 import { formatDurationMs, queueLabel } from "./format";
 import {
@@ -373,6 +374,7 @@ const FAILING_COLUMNS: ReadonlyArray<DomainColumn<FailingRow>> = [
 
 export const JobMetricsPage = (): ReactElement => {
 	const metrics = useJobsMetrics();
+	const { refresh, refreshing } = useRefresh(metrics.refetch);
 	const data = metrics.data;
 	const finished =
 		data === undefined ? null : data.summary.completed + data.summary.failed;
@@ -398,12 +400,9 @@ export const JobMetricsPage = (): ReactElement => {
 					<Button
 						variant="ghost"
 						size="icon"
-						className="domain-list__refresh"
 						aria-label="Refresh metrics"
-						data-busy={metrics.isFetching}
-						onClick={() => {
-							void metrics.refetch();
-						}}
+						pending={refreshing}
+						onClick={refresh}
 					>
 						<RefreshCw size={14} aria-hidden="true" />
 					</Button>
