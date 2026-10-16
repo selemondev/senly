@@ -1,4 +1,5 @@
 import { Button } from "@senly/ui/button";
+import { useCopy } from "@senly/ui/copy-button";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -17,7 +18,11 @@ import type { StatementResult } from "../../../../../src/lanes/database/contract
 import { download } from "../../../lib/download";
 import { exportFilename, exportMimeType, serializeExport } from "./export";
 import type { ExportFormat, ExportSource } from "./export";
-import { exportScopeLabel, resultUnit } from "./results-view";
+import {
+	exportedCountLabel,
+	exportScopeLabel,
+	resultUnit,
+} from "./results-view";
 
 import "./export-menu.css";
 
@@ -51,6 +56,7 @@ export const ConsoleExportMenu = ({
 	disabled: boolean;
 }): ReactElement => {
 	const [open, setOpen] = useState(false);
+	const copy = useCopy();
 
 	useHotkey(EXPORT_HOTKEY, () => setOpen(true), { enabled: !disabled });
 
@@ -62,6 +68,10 @@ export const ConsoleExportMenu = ({
 		);
 	};
 
+	const count = source.rows.length;
+	const unit = resultUnit(statement);
+	const scope = exportedCountLabel(statement, count);
+
 	return (
 		<DropdownMenu open={open} onOpenChange={setOpen}>
 			<DropdownMenuTrigger
@@ -69,14 +79,14 @@ export const ConsoleExportMenu = ({
 					<Button variant="ghost" size="xs" className="db-export__trigger" />
 				}
 				disabled={disabled}
-				title={`Export these ${resultUnit(statement)} (⌘E)`}
+				title={`Export these ${unit} (⌘E)`}
 			>
 				<Download size={12} aria-hidden="true" data-icon="inline-start" />
 				Export
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="db-export__menu">
 				<DropdownMenuLabel>
-					{exportScopeLabel(statement, source.rows.length)}
+					{exportScopeLabel(statement, count)}
 				</DropdownMenuLabel>
 				{FORMATS.map((item) => (
 					<DropdownMenuItem
@@ -93,11 +103,12 @@ export const ConsoleExportMenu = ({
 					<DropdownMenuItem
 						key={`copy-${item.format}`}
 						title={item.note}
-						onClick={() => {
-							void navigator.clipboard?.writeText(
-								serializeExport(source, item.format),
-							);
-						}}
+						onClick={() =>
+							copy({
+								text: serializeExport(source, item.format),
+								subject: `${scope} as ${item.label}`,
+							})
+						}
 					>
 						<Copy size={14} aria-hidden="true" />
 						Copy {item.label}
