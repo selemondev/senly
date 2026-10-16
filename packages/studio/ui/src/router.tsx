@@ -2,10 +2,10 @@ import {
 	createHashHistory,
 	createRoute,
 	createRouter,
-	lazyRouteComponent,
 	redirect,
 } from "@tanstack/react-router";
 
+import { lazyRoute } from "./lib/route-chunks";
 import { rootRoute } from "./router-root";
 import { benefitGrantsSearchSchema } from "./routes/benefit-grants/search";
 import { benefitsSearchSchema } from "./routes/benefits/search";
@@ -36,6 +36,7 @@ import {
 	webhooksSearchSchema,
 } from "./routes/webhooks/search";
 import { NotFoundPage } from "./shell/not-found";
+import { RouteError } from "./shell/route-error";
 
 const indexRoute = createRoute({
 	getParentRoute: () => rootRoute,
@@ -51,7 +52,7 @@ const indexRoute = createRoute({
 const databaseRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/database",
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-database.lazy"),
 		"DatabaseLayout",
 	),
@@ -60,7 +61,7 @@ const databaseRoute = createRoute({
 const databaseIndexRoute = createRoute({
 	getParentRoute: () => databaseRoute,
 	path: "/",
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-database.lazy"),
 		"DatabaseIndexPage",
 	),
@@ -71,7 +72,7 @@ const databaseConsoleRoute = createRoute({
 	path: "console",
 	validateSearch: (input: Record<string, unknown>) =>
 		consoleSearchSchema.parse(input),
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-database.lazy"),
 		"SqlConsolePage",
 	),
@@ -82,7 +83,7 @@ const databaseTableRoute = createRoute({
 	path: "$table",
 	validateSearch: (input: Record<string, unknown>) =>
 		tableSearchSchema.parse(input),
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-database.lazy"),
 		"DatabaseTablePage",
 	),
@@ -98,7 +99,7 @@ const customersListRoute = createRoute({
 	path: "/",
 	validateSearch: (input: Record<string, unknown>) =>
 		customersSearchSchema.parse(input),
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"CustomersListPage",
 	),
@@ -107,7 +108,7 @@ const customersListRoute = createRoute({
 const customerDetailRoute = createRoute({
 	getParentRoute: () => customersRoute,
 	path: "$id",
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"CustomerDetailPage",
 	),
@@ -123,7 +124,7 @@ const productsListRoute = createRoute({
 	path: "/",
 	validateSearch: (input: Record<string, unknown>) =>
 		productsSearchSchema.parse(input),
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"ProductsListPage",
 	),
@@ -132,7 +133,7 @@ const productsListRoute = createRoute({
 const productDetailRoute = createRoute({
 	getParentRoute: () => productsRoute,
 	path: "$id",
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"ProductDetailPage",
 	),
@@ -148,19 +149,13 @@ const pricesListRoute = createRoute({
 	path: "/",
 	validateSearch: (input: Record<string, unknown>) =>
 		pricesSearchSchema.parse(input),
-	component: lazyRouteComponent(
-		() => import("./router-domain.lazy"),
-		"PricesListPage",
-	),
+	component: lazyRoute(() => import("./router-domain.lazy"), "PricesListPage"),
 });
 
 const priceDetailRoute = createRoute({
 	getParentRoute: () => pricesRoute,
 	path: "$id",
-	component: lazyRouteComponent(
-		() => import("./router-domain.lazy"),
-		"PriceDetailPage",
-	),
+	component: lazyRoute(() => import("./router-domain.lazy"), "PriceDetailPage"),
 });
 
 const discountsRoute = createRoute({
@@ -173,7 +168,7 @@ const discountsListRoute = createRoute({
 	path: "/",
 	validateSearch: (input: Record<string, unknown>) =>
 		discountsSearchSchema.parse(input),
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"DiscountsListPage",
 	),
@@ -182,7 +177,7 @@ const discountsListRoute = createRoute({
 const discountDetailRoute = createRoute({
 	getParentRoute: () => discountsRoute,
 	path: "$id",
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"DiscountDetailPage",
 	),
@@ -198,7 +193,7 @@ const invoicesListRoute = createRoute({
 	path: "/",
 	validateSearch: (input: Record<string, unknown>) =>
 		invoicesSearchSchema.parse(input),
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"InvoicesListPage",
 	),
@@ -207,7 +202,7 @@ const invoicesListRoute = createRoute({
 const invoiceDetailRoute = createRoute({
 	getParentRoute: () => invoicesRoute,
 	path: "$id",
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"InvoiceDetailPage",
 	),
@@ -223,7 +218,7 @@ const subscriptionsListRoute = createRoute({
 	path: "/",
 	validateSearch: (input: Record<string, unknown>) =>
 		subscriptionsSearchSchema.parse(input),
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"SubscriptionsListPage",
 	),
@@ -232,7 +227,7 @@ const subscriptionsListRoute = createRoute({
 const subscriptionDetailRoute = createRoute({
 	getParentRoute: () => subscriptionsRoute,
 	path: "$id",
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"SubscriptionDetailPage",
 	),
@@ -248,7 +243,7 @@ const checkoutSessionsListRoute = createRoute({
 	path: "/",
 	validateSearch: (input: Record<string, unknown>) =>
 		checkoutSessionsSearchSchema.parse(input),
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"CheckoutSessionsListPage",
 	),
@@ -257,7 +252,7 @@ const checkoutSessionsListRoute = createRoute({
 const checkoutSessionDetailRoute = createRoute({
 	getParentRoute: () => checkoutSessionsRoute,
 	path: "$id",
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"CheckoutSessionDetailPage",
 	),
@@ -273,19 +268,13 @@ const metersListRoute = createRoute({
 	path: "/",
 	validateSearch: (input: Record<string, unknown>) =>
 		metersSearchSchema.parse(input),
-	component: lazyRouteComponent(
-		() => import("./router-domain.lazy"),
-		"MetersListPage",
-	),
+	component: lazyRoute(() => import("./router-domain.lazy"), "MetersListPage"),
 });
 
 const meterDetailRoute = createRoute({
 	getParentRoute: () => metersRoute,
 	path: "$id",
-	component: lazyRouteComponent(
-		() => import("./router-domain.lazy"),
-		"MeterDetailPage",
-	),
+	component: lazyRoute(() => import("./router-domain.lazy"), "MeterDetailPage"),
 });
 
 const usageEventsRoute = createRoute({
@@ -293,7 +282,7 @@ const usageEventsRoute = createRoute({
 	path: "/usage-events",
 	validateSearch: (input: Record<string, unknown>) =>
 		usageEventsSearchSchema.parse(input),
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"UsageEventsListPage",
 	),
@@ -309,7 +298,7 @@ const benefitsListRoute = createRoute({
 	path: "/",
 	validateSearch: (input: Record<string, unknown>) =>
 		benefitsSearchSchema.parse(input),
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"BenefitsListPage",
 	),
@@ -318,7 +307,7 @@ const benefitsListRoute = createRoute({
 const benefitDetailRoute = createRoute({
 	getParentRoute: () => benefitsRoute,
 	path: "$id",
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"BenefitDetailPage",
 	),
@@ -334,7 +323,7 @@ const benefitGrantsListRoute = createRoute({
 	path: "/",
 	validateSearch: (input: Record<string, unknown>) =>
 		benefitGrantsSearchSchema.parse(input),
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"BenefitGrantsListPage",
 	),
@@ -343,7 +332,7 @@ const benefitGrantsListRoute = createRoute({
 const benefitGrantDetailRoute = createRoute({
 	getParentRoute: () => benefitGrantsRoute,
 	path: "$id",
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"BenefitGrantDetailPage",
 	),
@@ -359,7 +348,7 @@ const paymentIntentsListRoute = createRoute({
 	path: "/",
 	validateSearch: (input: Record<string, unknown>) =>
 		paymentIntentsSearchSchema.parse(input),
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"PaymentIntentsListPage",
 	),
@@ -368,7 +357,7 @@ const paymentIntentsListRoute = createRoute({
 const paymentIntentDetailRoute = createRoute({
 	getParentRoute: () => paymentIntentsRoute,
 	path: "$id",
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"PaymentIntentDetailPage",
 	),
@@ -384,7 +373,7 @@ const transactionsListRoute = createRoute({
 	path: "/",
 	validateSearch: (input: Record<string, unknown>) =>
 		transactionsSearchSchema.parse(input),
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"TransactionsListPage",
 	),
@@ -393,7 +382,7 @@ const transactionsListRoute = createRoute({
 const transactionDetailRoute = createRoute({
 	getParentRoute: () => transactionsRoute,
 	path: "$id",
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"TransactionDetailPage",
 	),
@@ -409,7 +398,7 @@ const receiptsListRoute = createRoute({
 	path: "/",
 	validateSearch: (input: Record<string, unknown>) =>
 		receiptsSearchSchema.parse(input),
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"ReceiptsListPage",
 	),
@@ -418,7 +407,7 @@ const receiptsListRoute = createRoute({
 const receiptDetailRoute = createRoute({
 	getParentRoute: () => receiptsRoute,
 	path: "$id",
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"ReceiptDetailPage",
 	),
@@ -434,7 +423,7 @@ const paymentMethodsListRoute = createRoute({
 	path: "/",
 	validateSearch: (input: Record<string, unknown>) =>
 		paymentMethodsSearchSchema.parse(input),
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"PaymentMethodsListPage",
 	),
@@ -443,7 +432,7 @@ const paymentMethodsListRoute = createRoute({
 const paymentMethodDetailRoute = createRoute({
 	getParentRoute: () => paymentMethodsRoute,
 	path: "$id",
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"PaymentMethodDetailPage",
 	),
@@ -459,19 +448,13 @@ const eventsListRoute = createRoute({
 	path: "/",
 	validateSearch: (input: Record<string, unknown>) =>
 		eventsSearchSchema.parse(input),
-	component: lazyRouteComponent(
-		() => import("./router-domain.lazy"),
-		"EventsListPage",
-	),
+	component: lazyRoute(() => import("./router-domain.lazy"), "EventsListPage"),
 });
 
 const eventDetailRoute = createRoute({
 	getParentRoute: () => eventsRoute,
 	path: "$id",
-	component: lazyRouteComponent(
-		() => import("./router-domain.lazy"),
-		"EventDetailPage",
-	),
+	component: lazyRoute(() => import("./router-domain.lazy"), "EventDetailPage"),
 });
 
 const webhooksRoute = createRoute({
@@ -484,7 +467,7 @@ const webhooksListRoute = createRoute({
 	path: "/",
 	validateSearch: (input: Record<string, unknown>) =>
 		webhooksSearchSchema.parse(input),
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"WebhooksListPage",
 	),
@@ -495,7 +478,7 @@ const webhookDetailRoute = createRoute({
 	path: "$id",
 	validateSearch: (input: Record<string, unknown>) =>
 		endpointDeliveriesSearchSchema.parse(input),
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"WebhookEndpointDetailPage",
 	),
@@ -509,7 +492,7 @@ const webhookDeliveriesRoute = createRoute({
 const webhookDeliveryDetailRoute = createRoute({
 	getParentRoute: () => webhookDeliveriesRoute,
 	path: "$id",
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"WebhookDeliveryDetailPage",
 	),
@@ -520,10 +503,7 @@ const logsRoute = createRoute({
 	path: "/logs",
 	validateSearch: (input: Record<string, unknown>) =>
 		logsSearchSchema.parse(input),
-	component: lazyRouteComponent(
-		() => import("./routes/logs/index"),
-		"LogsPage",
-	),
+	component: lazyRoute(() => import("./routes/logs/index"), "LogsPage"),
 });
 
 const testClocksRoute = createRoute({
@@ -534,7 +514,7 @@ const testClocksRoute = createRoute({
 const testClocksListRoute = createRoute({
 	getParentRoute: () => testClocksRoute,
 	path: "/",
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"TestClocksListPage",
 	),
@@ -543,7 +523,7 @@ const testClocksListRoute = createRoute({
 const testClockDetailRoute = createRoute({
 	getParentRoute: () => testClocksRoute,
 	path: "$id",
-	component: lazyRouteComponent(
+	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"TestClockDetailPage",
 	),
@@ -552,19 +532,13 @@ const testClockDetailRoute = createRoute({
 const jobsRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/jobs",
-	component: lazyRouteComponent(
-		() => import("./router-jobs.lazy"),
-		"JobsLayout",
-	),
+	component: lazyRoute(() => import("./router-jobs.lazy"), "JobsLayout"),
 });
 
 const jobsOverviewRoute = createRoute({
 	getParentRoute: () => jobsRoute,
 	path: "/",
-	component: lazyRouteComponent(
-		() => import("./router-jobs.lazy"),
-		"JobsOverviewPage",
-	),
+	component: lazyRoute(() => import("./router-jobs.lazy"), "JobsOverviewPage"),
 });
 
 const jobRunsRoute = createRoute({
@@ -572,10 +546,7 @@ const jobRunsRoute = createRoute({
 	path: "runs",
 	validateSearch: (input: Record<string, unknown>) =>
 		jobRunsSearchSchema.parse(input),
-	component: lazyRouteComponent(
-		() => import("./router-jobs.lazy"),
-		"JobRunsPage",
-	),
+	component: lazyRoute(() => import("./router-jobs.lazy"), "JobRunsPage"),
 });
 
 const jobDetailRoute = createRoute({
@@ -583,28 +554,19 @@ const jobDetailRoute = createRoute({
 	path: "runs/$queue/$id",
 	validateSearch: (input: Record<string, unknown>) =>
 		jobDetailSearchSchema.parse(input),
-	component: lazyRouteComponent(
-		() => import("./router-jobs.lazy"),
-		"JobDetailPage",
-	),
+	component: lazyRoute(() => import("./router-jobs.lazy"), "JobDetailPage"),
 });
 
 const jobErrorsRoute = createRoute({
 	getParentRoute: () => jobsRoute,
 	path: "errors",
-	component: lazyRouteComponent(
-		() => import("./router-jobs.lazy"),
-		"JobErrorsPage",
-	),
+	component: lazyRoute(() => import("./router-jobs.lazy"), "JobErrorsPage"),
 });
 
 const jobMetricsRoute = createRoute({
 	getParentRoute: () => jobsRoute,
 	path: "metrics",
-	component: lazyRouteComponent(
-		() => import("./router-jobs.lazy"),
-		"JobMetricsPage",
-	),
+	component: lazyRoute(() => import("./router-jobs.lazy"), "JobMetricsPage"),
 });
 
 const jobSchedulersRoute = createRoute({
@@ -612,10 +574,7 @@ const jobSchedulersRoute = createRoute({
 	path: "schedulers",
 	validateSearch: (input: Record<string, unknown>) =>
 		jobSchedulersSearchSchema.parse(input),
-	component: lazyRouteComponent(
-		() => import("./router-jobs.lazy"),
-		"JobSchedulersPage",
-	),
+	component: lazyRoute(() => import("./router-jobs.lazy"), "JobSchedulersPage"),
 });
 
 const routeTree = rootRoute.addChildren([
@@ -711,6 +670,7 @@ export const createStudioRouter = () =>
 		parseSearch: parseStudioSearch,
 		stringifySearch: stringifyStudioSearch,
 		defaultNotFoundComponent: NotFoundPage,
+		defaultErrorComponent: RouteError,
 		defaultPreload: "intent",
 	});
 
