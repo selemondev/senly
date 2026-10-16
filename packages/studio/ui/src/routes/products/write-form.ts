@@ -289,7 +289,7 @@ export const productCreatePlan = (
 
 export const firstPriceFailure = (error: Error): string => {
 	if (!(error instanceof DomainLaneError)) {
-		return "The connector did not confirm the price. If it isn't in the prices list below, add it again.";
+		return "The connector did not confirm the price. If the Prices card doesn't list it, create it again.";
 	}
 	if (
 		error.message.endsWith(TIERS_REFUSED_ARCHIVED) ||
