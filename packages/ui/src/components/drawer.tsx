@@ -73,6 +73,7 @@ function DrawerFooter({
 	return (
 		<div
 			data-slot="drawer-footer"
+			data-senly-toast-avoid=""
 			className={cn("senly-drawer__footer", className)}
 			{...props}
 		/>
