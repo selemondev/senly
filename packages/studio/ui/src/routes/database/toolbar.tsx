@@ -35,12 +35,24 @@ import type {
 	RowFilter,
 } from "../../../../src/lanes/database/contract";
 import type { DataGridSort } from "../../components/data-grid";
+import { ConnectorError } from "../../lib/connector";
+import { DatabaseLaneError } from "../../lib/database-client";
+import { explainDatabaseError } from "./errors";
 import { FilterPopover } from "./filter-bar";
 import { LeftPanelContext } from "./panel";
 import { PAGE_SIZES } from "./search";
 import type { TableView } from "./search";
 
 const COUNT = new Intl.NumberFormat();
+
+const countFailureText = (error: Error): string => {
+	const copy = explainDatabaseError(error);
+	const retryHelps =
+		(error instanceof ConnectorError && error.kind === "unreachable") ||
+		(error instanceof DatabaseLaneError && error.code === "timeout");
+	const fix = retryHelps ? "Press Count to try again." : copy.body;
+	return `Couldn't count rows. ${copy.title}. ${fix}`;
+};
 
 const VIEWS: { value: TableView; label: string }[] = [
 	{ value: "data", label: "Data" },
@@ -51,7 +63,7 @@ export type ExplorerToolbarProps = {
 	view: TableView;
 	onViewChange: (next: TableView) => void;
 	columns: string[];
-	filterColumns: ColumnMeta[];
+	filterColumns: ColumnMeta[] | null;
 	filters: RowFilter[];
 	onFiltersChange: (next: RowFilter[]) => void;
 	sort: DataGridSort | null;
@@ -65,6 +77,7 @@ export type ExplorerToolbarProps = {
 	rangeEnd: number;
 	total: number | null;
 	counting: boolean;
+	countError: Error | null;
 	onCount: () => void;
 	canPrevious: boolean;
 	canNext: boolean;
@@ -242,6 +255,7 @@ export const ExplorerToolbar = ({
 	rangeEnd,
 	total,
 	counting,
+	countError,
 	onCount,
 	canPrevious,
 	canNext,
@@ -251,6 +265,8 @@ export const ExplorerToolbar = ({
 	onRefresh,
 }: ExplorerToolbarProps): ReactElement => {
 	const panel = useContext(LeftPanelContext);
+	const countFailure =
+		countError === null ? null : countFailureText(countError);
 
 	return (
 		<div className="db-toolbar db-toolbar--wrap">
@@ -402,6 +418,12 @@ export const ExplorerToolbar = ({
 					<RefreshCw aria-hidden="true" />
 				</Button>
 			</div>
+
+			{view === "data" && countFailure !== null ? (
+				<p className="db-toolbar__count-error" role="alert">
+					{countFailure}
+				</p>
+			) : null}
 		</div>
 	);
 };
