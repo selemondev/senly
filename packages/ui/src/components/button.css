@@ -28,8 +28,12 @@
 	user-select: none;
 	-webkit-tap-highlight-color: transparent;
 	transition-property:
-		color, background-color, border-color, box-shadow, translate,
-		padding-inline-start;
+		color,
+		background-color,
+		border-color,
+		box-shadow,
+		translate,
+		-webkit-text-fill-color;
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
 		--senly-ease-control,
@@ -249,21 +253,6 @@
 	opacity: 0.5;
 }
 
-:where(.senly-button) {
-	--senly-button-spinner-size: var(--senly-icon-size-md, 1rem);
-	--senly-button-spinner-gap: var(--senly-icon-gap-md, 0.375rem);
-}
-
-:where(.senly-button--size-xs) {
-	--senly-button-spinner-size: var(--senly-icon-size-xs, 0.75rem);
-	--senly-button-spinner-gap: var(--senly-icon-gap-xs, 0.25rem);
-}
-
-:where(.senly-button--size-sm) {
-	--senly-button-spinner-size: var(--senly-icon-size-sm, 0.875rem);
-	--senly-button-spinner-gap: var(--senly-icon-gap-sm, 0.375rem);
-}
-
 :where(.senly-button [data-slot="button-spinner"]) {
 	position: absolute;
 	inset-block: 0;
@@ -286,11 +275,32 @@
 }
 
 :where(
+	.senly-button:not([class*="--size-icon"]):not(
+			:has(
+				[data-icon="inline-start"],
+				> svg:first-child:not([data-icon="inline-end"])
+			)
+		)
+		[data-slot="button-spinner"]
+) {
+	inset-inline: 0;
+	justify-content: center;
+	translate: none;
+}
+
+:where(
 	.senly-button [data-slot="button-spinner"],
 	.senly-button[class*="--size-icon"] > :not([data-slot="button-spinner"]),
 	.senly-button:not([class*="--size-icon"])
 		> svg:first-child:not([data-icon="inline-end"]),
-	.senly-button:not([class*="--size-icon"]) [data-icon="inline-start"]
+	.senly-button:not([class*="--size-icon"]) [data-icon="inline-start"],
+	.senly-button:not([class*="--size-icon"]):not(
+			:has(
+				[data-icon="inline-start"],
+				> svg:first-child:not([data-icon="inline-end"])
+			)
+		)
+		> :not([data-slot="button-spinner"])
 ) {
 	transition-property: opacity, scale, filter;
 	transition-duration: var(--senly-duration-control, 150ms);
@@ -311,7 +321,14 @@
 	.senly-button[data-pending]:not([class*="--size-icon"])
 		> svg:first-child:not([data-icon="inline-end"]),
 	.senly-button[data-pending]:not([class*="--size-icon"])
-		[data-icon="inline-start"]
+		[data-icon="inline-start"],
+	.senly-button[data-pending]:not([class*="--size-icon"]):not(
+			:has(
+				[data-icon="inline-start"],
+				> svg:first-child:not([data-icon="inline-end"])
+			)
+		)
+		> :not([data-slot="button-spinner"])
 ) {
 	transition-duration: var(--senly-duration-swap, 300ms);
 	transition-timing-function: var(--senly-ease-swap, ease-out);
@@ -344,11 +361,20 @@
 				> svg:first-child:not([data-icon="inline-end"])
 			)
 		)
+		> :not([data-slot="button-spinner"])
 ) {
-	padding-inline-start: calc(
-		var(--senly-button-padding-inline) - 2px +
-			var(--senly-button-spinner-size) + var(--senly-button-spinner-gap)
-	);
+	opacity: 0;
+}
+
+:where(
+	.senly-button[data-pending]:not([class*="--size-icon"]):not(
+			:has(
+				[data-icon="inline-start"],
+				> svg:first-child:not([data-icon="inline-end"])
+			)
+		)
+) {
+	-webkit-text-fill-color: transparent;
 	transition-duration:
 		var(--senly-duration-control, 150ms), var(--senly-duration-control, 150ms),
 		var(--senly-duration-control, 150ms), var(--senly-duration-control, 150ms),
@@ -374,7 +400,14 @@
 
 @media (prefers-reduced-motion: reduce) {
 	:where(.senly-button) {
-		transition-duration: 0.01ms;
+		transition-duration:
+			0.01ms, 0.01ms, 0.01ms, 0.01ms, 0.01ms,
+			var(--senly-duration-control, 150ms);
+	}
+
+	:where(.senly-button[data-pending]) {
+		transition-duration:
+			0.01ms, 0.01ms, 0.01ms, 0.01ms, 0.01ms, var(--senly-duration-swap, 300ms);
 	}
 
 	:where(.senly-button:active) {
