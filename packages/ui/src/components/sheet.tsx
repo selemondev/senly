@@ -4,6 +4,7 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import type { ComponentPropsWithoutRef } from "react";
 import { forwardRef } from "react";
 
+import { TOAST_AVOID_ATTRIBUTE } from "../lib/toast-lift";
 import { cn } from "../lib/utils";
 import { XIcon } from "./icons";
 
@@ -86,7 +87,7 @@ function SheetFooter({ className, ...props }: ComponentPropsWithoutRef<"div">) {
 	return (
 		<div
 			data-slot="sheet-footer"
-			data-senly-toast-avoid=""
+			{...{ [TOAST_AVOID_ATTRIBUTE]: "" }}
 			className={cn("senly-sheet__footer", className)}
 			{...props}
 		/>

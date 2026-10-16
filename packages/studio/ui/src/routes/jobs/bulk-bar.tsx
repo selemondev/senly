@@ -8,7 +8,7 @@ import {
 	AlertDialogTitle,
 } from "@senly/ui/alert-dialog";
 import { Button } from "@senly/ui/button";
-import { toast } from "@senly/ui/toast";
+import { TOAST_AVOID_ATTRIBUTE, toast } from "@senly/ui/toast";
 import { Play, RotateCcw, Trash2, X } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import { useState } from "react";
@@ -199,7 +199,7 @@ export const JobsBulkBar = ({
 		<section
 			className="job-bulk-bar"
 			aria-label="Selected jobs"
-			data-senly-toast-avoid=""
+			{...{ [TOAST_AVOID_ATTRIBUTE]: "" }}
 		>
 			<span className="job-bulk-bar__count">
 				{`${COUNT.format(jobs.length)} selected`}
