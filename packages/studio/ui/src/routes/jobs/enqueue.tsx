@@ -344,8 +344,8 @@ const EnqueueForm = ({
 						runAt === undefined
 							? `${input.name} · ${ref.id}`
 							: `${input.name} runs ${formatRelativeTime(runAt, now)}`,
-					actionProps: {
-						children: "Open job",
+					action: {
+						label: "Open job",
 						onClick: () => {
 							void navigate({
 								to: "/jobs/runs/$queue/$id",
