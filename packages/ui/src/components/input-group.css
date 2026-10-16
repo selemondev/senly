@@ -126,7 +126,7 @@
 	align-self: stretch;
 	align-items: center;
 	justify-content: center;
-	gap: 0.5rem;
+	gap: var(--senly-icon-gap-row, 0.5rem);
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 	white-space: nowrap;
 	cursor: text;
@@ -146,8 +146,8 @@
 	.senly-input-group__addon > svg:not([class*="size-"]),
 	.senly-input-group__text > svg:not([class*="size-"])
 ) {
-	width: 1rem;
-	height: 1rem;
+	width: var(--senly-icon-size-md, 1rem);
+	height: var(--senly-icon-size-md, 1rem);
 }
 
 :where(.senly-input-group__addon--inline-start) {
@@ -185,7 +185,7 @@
 :where(.senly-input-group__text) {
 	display: flex;
 	align-items: center;
-	gap: 0.5rem;
+	gap: var(--senly-icon-gap-row, 0.5rem);
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 	white-space: nowrap;
 }

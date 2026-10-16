@@ -20,7 +20,7 @@
 	box-sizing: border-box;
 	display: inline-flex;
 	align-items: center;
-	gap: 0.25rem;
+	gap: var(--senly-icon-gap-xs, 0.25rem);
 	height: 2rem;
 	border: none;
 	border-radius: var(--senly-radius-control, 0.375rem);
@@ -54,8 +54,8 @@
 }
 
 :where(.senly-nav-menu__icon) {
-	width: 1rem;
-	height: 1rem;
+	width: var(--senly-icon-size-md, 1rem);
+	height: var(--senly-icon-size-md, 1rem);
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 	transition: transform var(--senly-duration-control, 150ms)
 		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
