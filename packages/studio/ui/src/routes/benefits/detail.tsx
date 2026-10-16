@@ -38,8 +38,10 @@ import {
 	physicalId,
 	READ_ONLY_REASON,
 } from "../../lib/detail-copy";
+import { explainDomainError } from "../../lib/domain-errors";
 import { shortId } from "../../lib/domain-format";
 import {
+	useAttachBenefitProduct,
 	useBenefit,
 	useDetachBenefitProduct,
 	useSetBenefitActive,
@@ -321,6 +323,7 @@ export const BenefitDetailPage = (): ReactElement => {
 	const detail = useBenefit(client, id, !deleted);
 	const setActive = useSetBenefitActive(client, id);
 	const detach = useDetachBenefitProduct(client);
+	const attach = useAttachBenefitProduct(client, "caller");
 	const [editing, setEditing] = useState(false);
 	const [attaching, setAttaching] = useState(false);
 	const [removing, setRemoving] = useState(false);
@@ -335,6 +338,7 @@ export const BenefitDetailPage = (): ReactElement => {
 
 	const { mutate: changeActive } = setActive;
 	const { mutate: detachProduct } = detach;
+	const { mutateAsync: attachProduct } = attach;
 
 	const runSetActive = useCallback(
 		(active: boolean): void => {
@@ -351,18 +355,32 @@ export const BenefitDetailPage = (): ReactElement => {
 
 	const runDetach = useCallback(
 		(product: AttachedProduct): void => {
-			detachProduct(
-				{ benefitId: id, productId: product.id },
-				{
-					onSuccess: () =>
-						toast({
-							title: "Benefit detached",
-							description: `${name} · ${product.name}`,
-						}),
-				},
-			);
+			const link = { benefitId: id, productId: product.id };
+			const pair = `${name} · ${product.name}`;
+			detachProduct(link, {
+				onSuccess: () =>
+					toast.success({
+						title: "Benefit detached",
+						description: pair,
+						action: {
+							label: "Undo",
+							onClick: () =>
+								void toast.promise(attachProduct(link), {
+									loading: { title: "Reattaching benefit", description: pair },
+									success: { title: "Benefit reattached", description: pair },
+									error: (error) => ({
+										title: "Couldn't reattach benefit",
+										description:
+											error instanceof Error
+												? explainDomainError(error).body
+												: undefined,
+									}),
+								}),
+						},
+					}),
+			});
 		},
-		[detachProduct, id, name],
+		[detachProduct, attachProduct, id, name],
 	);
 
 	const actions = useMemo<StudioAction[]>(() => {

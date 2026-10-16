@@ -36,7 +36,6 @@ import { TimeCell } from "../../components/time-cell";
 import { physicalId, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { formatMoney, shortId } from "../../lib/domain-format";
 import {
-	useDetachPaymentMethod,
 	useMakeDefaultPaymentMethod,
 	usePaymentMethod,
 } from "../../lib/queries";
@@ -58,6 +57,7 @@ import {
 import {
 	PaymentMethodAttachSheet,
 	PaymentMethodDeleteDialog,
+	PaymentMethodDetachDialog,
 	PaymentMethodMetadataSheet,
 } from "./write";
 
@@ -202,9 +202,9 @@ export const PaymentMethodDetailPage = (): ReactElement => {
 	const [deleted, setDeleted] = useState(false);
 	const detail = usePaymentMethod(client, id, !deleted);
 	const makeDefault = useMakeDefaultPaymentMethod(client);
-	const detach = useDetachPaymentMethod(client, id);
 	const [editing, setEditing] = useState(false);
 	const [attaching, setAttaching] = useState(false);
+	const [detaching, setDetaching] = useState(false);
 	const [removing, setRemoving] = useState(false);
 	const heading = useRef<HTMLHeadingElement>(null);
 
@@ -218,7 +218,6 @@ export const PaymentMethodDetailPage = (): ReactElement => {
 		(detail.data?.subscriptions.some((s) => s.status === "ACTIVE") ?? false);
 
 	const { mutate: setDefault } = makeDefault;
-	const { mutate: detachMethod } = detach;
 
 	const runMakeDefault = useCallback((): void => {
 		setDefault(id, {
@@ -229,13 +228,6 @@ export const PaymentMethodDetailPage = (): ReactElement => {
 				}),
 		});
 	}, [setDefault, id, phoneNumber]);
-
-	const runDetach = useCallback((): void => {
-		detachMethod(undefined, {
-			onSuccess: () =>
-				toast({ title: "Payment method detached", description: phoneNumber }),
-		});
-	}, [detachMethod, phoneNumber]);
 
 	const actions = useMemo<StudioAction[]>(() => {
 		if (state === undefined) return [];
@@ -262,10 +254,10 @@ export const PaymentMethodDetailPage = (): ReactElement => {
 		if (writable && attached && !chargedByActive) {
 			found.push({
 				id: "payment-method.detach",
-				label: "Detach payment method",
+				label: "Detach payment method…",
 				group: "This page",
 				keywords: ["remove", "unlink", "customer"],
-				run: runDetach,
+				run: () => setDetaching(true),
 			});
 		}
 		if (writable && state === "detached") {
@@ -306,7 +298,6 @@ export const PaymentMethodDetailPage = (): ReactElement => {
 		attached,
 		chargedByActive,
 		runMakeDefault,
-		runDetach,
 		navigate,
 		id,
 	]);
@@ -381,8 +372,7 @@ export const PaymentMethodDetailPage = (): ReactElement => {
 			label: "Detach",
 			name: `Detach ${paymentMethod.phoneNumber}`,
 			disabledReason: readOnly ?? (chargedByActive ? CHARGED_BY_ACTIVE : null),
-			pending: detach.isPending,
-			onSelect: runDetach,
+			onSelect: () => setDetaching(true),
 		});
 	}
 	if (paymentMethod.state === "detached") {
@@ -538,6 +528,12 @@ export const PaymentMethodDetailPage = (): ReactElement => {
 				paymentMethod={paymentMethod}
 				open={attaching}
 				onOpenChange={setAttaching}
+			/>
+			<PaymentMethodDetachDialog
+				paymentMethod={paymentMethod}
+				landing={heading}
+				open={detaching}
+				onOpenChange={setDetaching}
 			/>
 			<PaymentMethodDeleteDialog
 				paymentMethod={paymentMethod}
