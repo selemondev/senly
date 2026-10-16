@@ -27,7 +27,7 @@ import {
 } from "@senly/ui/sheet";
 import { toast } from "@senly/ui/toast";
 import { useNavigate } from "@tanstack/react-router";
-import { LoaderCircle, Plus, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import {
 	useCallback,
 	useEffect,
@@ -53,7 +53,6 @@ import {
 import { useDomainClient } from "../customers/client";
 import { DiscardGuard } from "../customers/write";
 import { focusFirstInvalid, NumberField } from "../invoices/write";
-import { SubmitButton } from "../prices/write";
 import {
 	checkoutCreateDirty,
 	emptyCheckoutForm,
@@ -396,9 +395,9 @@ export const CheckoutSessionCreateSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={pending} onClick={submit}>
+					<Button size="sm" pending={pending} onClick={submit}>
 						Create session
-					</SubmitButton>
+					</Button>
 				</SheetFooter>
 				<DiscardGuard
 					open={discarding}
@@ -466,17 +465,9 @@ export const CheckoutSessionExpireDialog = ({
 					<Button
 						variant="destructive"
 						size="sm"
-						disabled={expire.isPending}
-						aria-busy={expire.isPending}
+						pending={expire.isPending}
 						onClick={submit}
 					>
-						{expire.isPending ? (
-							<LoaderCircle
-								className="domain-spin"
-								aria-hidden="true"
-								data-icon="inline-start"
-							/>
-						) : null}
 						Expire session
 					</Button>
 				</AlertDialogFooter>

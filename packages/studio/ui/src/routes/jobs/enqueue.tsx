@@ -28,7 +28,7 @@ import { Textarea } from "@senly/ui/textarea";
 import { toast } from "@senly/ui/toast";
 import { formatForDisplay } from "@tanstack/react-hotkeys";
 import { useNavigate } from "@tanstack/react-router";
-import { LoaderCircle, Lock } from "lucide-react";
+import { Lock } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement } from "react";
 
@@ -569,9 +569,9 @@ const EnqueueForm = ({
 				</SheetClose>
 				<Button
 					size="sm"
-					disabled={readOnly || enqueue.isPending}
+					pending={enqueue.isPending}
+					disabled={readOnly}
 					focusableWhenDisabled
-					aria-busy={enqueue.isPending}
 					aria-keyshortcuts="Meta+Enter Control+Enter"
 					aria-label={
 						readOnly
@@ -581,13 +581,6 @@ const EnqueueForm = ({
 					title={`Enqueue job (${formatForDisplay(SUBMIT_HOTKEY)})`}
 					onClick={submit}
 				>
-					{enqueue.isPending ? (
-						<LoaderCircle
-							className="domain-spin"
-							aria-hidden="true"
-							data-icon="inline-start"
-						/>
-					) : null}
 					Enqueue job
 				</Button>
 			</SheetFooter>

@@ -28,7 +28,6 @@ import {
 import { Textarea } from "@senly/ui/textarea";
 import { toast } from "@senly/ui/toast";
 import { useNavigate } from "@tanstack/react-router";
-import { LoaderCircle } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement, RefObject } from "react";
 
@@ -60,7 +59,6 @@ import {
 } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 import { DiscardGuard } from "../customers/write";
-import { SubmitButton } from "../prices/write";
 import {
 	COLLECTION_METHOD_LABELS,
 	emptyInvoiceForm,
@@ -335,9 +333,9 @@ export const InvoiceCreateSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={create.isPending} onClick={submit}>
+					<Button size="sm" pending={create.isPending} onClick={submit}>
 						Create invoice
-					</SubmitButton>
+					</Button>
 				</SheetFooter>
 				<DiscardGuard
 					open={discarding}
@@ -466,9 +464,9 @@ export const InvoiceEditSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={update.isPending} onClick={submit}>
+					<Button size="sm" pending={update.isPending} onClick={submit}>
 						Save invoice
-					</SubmitButton>
+					</Button>
 				</SheetFooter>
 				<DiscardGuard
 					open={discarding}
@@ -728,9 +726,9 @@ export const InvoiceLineSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={pending} onClick={submit}>
+					<Button size="sm" pending={pending} onClick={submit}>
 						{line === null ? "Add line" : "Save line"}
-					</SubmitButton>
+					</Button>
 				</SheetFooter>
 				<DiscardGuard
 					open={discarding}
@@ -843,17 +841,9 @@ export const InvoiceFinalActionDialog = ({
 					<Button
 						variant={copy.variant}
 						size="sm"
-						disabled={mutation.isPending}
-						aria-busy={mutation.isPending}
+						pending={mutation.isPending}
 						onClick={submit}
 					>
-						{mutation.isPending ? (
-							<LoaderCircle
-								className="domain-spin"
-								aria-hidden="true"
-								data-icon="inline-start"
-							/>
-						) : null}
 						{copy.button}
 					</Button>
 				</AlertDialogFooter>
@@ -904,17 +894,9 @@ export const InvoiceLineRemoveDialog = ({
 					<Button
 						variant="destructive"
 						size="sm"
-						disabled={remove.isPending}
-						aria-busy={remove.isPending}
+						pending={remove.isPending}
 						onClick={submit}
 					>
-						{remove.isPending ? (
-							<LoaderCircle
-								className="domain-spin"
-								aria-hidden="true"
-								data-icon="inline-start"
-							/>
-						) : null}
 						Remove line
 					</Button>
 				</AlertDialogFooter>

@@ -2,7 +2,7 @@ import { Card } from "@senly/ui/card";
 import { toast } from "@senly/ui/toast";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { Pencil } from "lucide-react";
+import { Pencil, Star } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
@@ -369,6 +369,7 @@ export const PaymentMethodDetailPage = (): ReactElement => {
 			id: "make-default",
 			label: "Make default",
 			name: `Make ${paymentMethod.phoneNumber} the default payment method`,
+			icon: <Star aria-hidden="true" data-icon="inline-start" />,
 			disabledReason: readOnly,
 			pending: makeDefault.isPending,
 			onSelect: runMakeDefault,

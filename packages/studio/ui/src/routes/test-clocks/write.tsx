@@ -12,7 +12,6 @@ import {
 } from "@senly/ui/sheet";
 import { toast } from "@senly/ui/toast";
 import { useNavigate } from "@tanstack/react-router";
-import { LoaderCircle } from "lucide-react";
 import { useId, useState } from "react";
 import type { ChangeEvent, FormEvent, ReactElement } from "react";
 
@@ -129,16 +128,8 @@ export const TestClockCreateSheet = ({
 						type="submit"
 						form={formId}
 						size="sm"
-						disabled={create.isPending}
-						aria-busy={create.isPending}
+						pending={create.isPending}
 					>
-						{create.isPending ? (
-							<LoaderCircle
-								className="domain-spin"
-								aria-hidden="true"
-								data-icon="inline-start"
-							/>
-						) : null}
 						Create test clock
 					</Button>
 				</SheetFooter>

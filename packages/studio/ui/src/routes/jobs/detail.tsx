@@ -24,7 +24,6 @@ import {
 	CircleAlert,
 	CopyPlus,
 	Download,
-	LoaderCircle,
 	Play,
 	RotateCw,
 } from "lucide-react";
@@ -425,17 +424,9 @@ const RemoveJobDialog = ({
 				<Button
 					variant="destructive"
 					size="sm"
-					disabled={pending}
-					aria-busy={pending}
+					pending={pending}
 					onClick={onRemove}
 				>
-					{pending ? (
-						<LoaderCircle
-							className="domain-spin"
-							aria-hidden="true"
-							data-icon="inline-start"
-						/>
-					) : null}
 					Remove job
 				</Button>
 			</AlertDialogFooter>

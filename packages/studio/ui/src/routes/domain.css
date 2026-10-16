@@ -943,18 +943,6 @@
 	font-size: var(--senly-text-base);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-	.domain-spin {
-		animation: domain-spin 0.8s linear infinite;
-	}
-}
-
-@keyframes domain-spin {
-	to {
-		rotate: 360deg;
-	}
-}
-
 .domain-live-control {
 	display: inline-flex;
 	align-items: center;

@@ -17,7 +17,7 @@ import {
 	SelectValue,
 } from "@senly/ui/select";
 import { toast } from "@senly/ui/toast";
-import { LoaderCircle, Pause, Play } from "lucide-react";
+import { Pause, Play } from "lucide-react";
 import { useId, useState } from "react";
 import type { FormEvent, ReactElement } from "react";
 import * as z from "zod";
@@ -164,16 +164,8 @@ const CleanQueueDialog = ({
 						form={formId}
 						variant="destructive"
 						size="sm"
-						disabled={clean.isPending}
-						aria-busy={clean.isPending}
+						pending={clean.isPending}
 					>
-						{clean.isPending ? (
-							<LoaderCircle
-								className="domain-spin"
-								aria-hidden="true"
-								data-icon="inline-start"
-							/>
-						) : null}
 						{`Clean ${state} jobs`}
 					</Button>
 				</AlertDialogFooter>

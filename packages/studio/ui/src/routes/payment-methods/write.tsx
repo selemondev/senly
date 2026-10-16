@@ -50,7 +50,6 @@ import {
 import type { MetadataErrors } from "../customers/write";
 import { metadataPatch, metadataRows } from "../customers/write-form";
 import type { MetadataRow } from "../customers/write-form";
-import { SubmitButton } from "../prices/write";
 
 const PICK_CUSTOMER = "Pick a customer.";
 
@@ -286,9 +285,9 @@ export const PaymentMethodCreateSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={pending} onClick={submit}>
+					<Button size="sm" pending={pending} onClick={submit}>
 						Add payment method
-					</SubmitButton>
+					</Button>
 				</SheetFooter>
 				<DiscardGuard
 					open={discarding}
@@ -398,9 +397,9 @@ export const PaymentMethodAttachSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={pending} onClick={submit}>
+					<Button size="sm" pending={pending} onClick={submit}>
 						Attach payment method
-					</SubmitButton>
+					</Button>
 				</SheetFooter>
 				<DiscardGuard
 					open={discarding}
@@ -534,9 +533,9 @@ export const PaymentMethodMetadataSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={update.isPending} onClick={submit}>
+					<Button size="sm" pending={update.isPending} onClick={submit}>
 						Save payment method
-					</SubmitButton>
+					</Button>
 				</SheetFooter>
 				<DiscardGuard
 					open={discarding}

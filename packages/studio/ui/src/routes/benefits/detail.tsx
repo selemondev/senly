@@ -3,7 +3,7 @@ import { Card } from "@senly/ui/card";
 import { toast } from "@senly/ui/toast";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { LoaderCircle, Pencil } from "lucide-react";
+import { Pencil, Power, PowerOff, Unlink } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
@@ -193,18 +193,12 @@ const detachColumn = ({
 					variant="ghost"
 					size="sm"
 					disabled={readOnly !== null || pendingId !== null}
-					aria-busy={pending}
+					pending={pending}
 					aria-label={label}
 					title={readOnly === null ? undefined : label}
 					onClick={() => onDetach(product)}
 				>
-					{pending ? (
-						<LoaderCircle
-							className="domain-spin"
-							aria-hidden="true"
-							data-icon="inline-start"
-						/>
-					) : null}
+					<Unlink aria-hidden="true" data-icon="inline-start" />
 					Detach
 				</Button>
 			</span>
@@ -485,6 +479,7 @@ export const BenefitDetailPage = (): ReactElement => {
 						id: "deactivate",
 						label: "Deactivate",
 						name: `Deactivate ${current.name}`,
+						icon: <PowerOff aria-hidden="true" data-icon="inline-start" />,
 						disabledReason: readOnly,
 						pending: setActive.isPending,
 						onSelect: () => runSetActive(false),
@@ -493,6 +488,7 @@ export const BenefitDetailPage = (): ReactElement => {
 						id: "activate",
 						label: "Activate",
 						name: `Activate ${current.name}`,
+						icon: <Power aria-hidden="true" data-icon="inline-start" />,
 						disabledReason: readOnly,
 						pending: setActive.isPending,
 						onSelect: () => runSetActive(true),
