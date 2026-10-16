@@ -70,7 +70,7 @@ export type ExplorerToolbarProps = {
 	canNext: boolean;
 	onPrevious: () => void;
 	onNext: () => void;
-	isFetching: boolean;
+	refreshing: boolean;
 	onRefresh: () => void;
 };
 
@@ -247,7 +247,7 @@ export const ExplorerToolbar = ({
 	canNext,
 	onPrevious,
 	onNext,
-	isFetching,
+	refreshing,
 	onRefresh,
 }: ExplorerToolbarProps): ReactElement => {
 	const panel = useContext(LeftPanelContext);
@@ -396,8 +396,7 @@ export const ExplorerToolbar = ({
 					className="db-toolbar__icon"
 					aria-label={view === "data" ? "Refresh rows" : "Refresh structure"}
 					title={view === "data" ? "Refresh rows" : "Refresh structure"}
-					data-busy={isFetching}
-					disabled={isFetching}
+					pending={refreshing}
 					onClick={onRefresh}
 				>
 					<RefreshCw aria-hidden="true" />

@@ -57,6 +57,7 @@ import {
 	useJobsOverview,
 } from "../../lib/jobs-queries";
 import { useSearchTerm } from "../../lib/search-term";
+import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
 import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
@@ -498,7 +499,9 @@ export const JobRunsPage = (): ReactElement => {
 		([key, job]) => latest.get(key) ?? job,
 	);
 
-	const [refreshing, setRefreshing] = useState(false);
+	const { refresh, refreshing } = useRefresh(() =>
+		Promise.all([runs.refetch(), activity.refetch()]),
+	);
 	const rowsRef = useListHotkeys({
 		resource: "job_runs",
 		search: { ref: searchInput, label: "Search runs" },
@@ -761,15 +764,9 @@ export const JobRunsPage = (): ReactElement => {
 					<Button
 						variant="ghost"
 						size="icon"
-						className="domain-list__refresh"
-						aria-label="Refresh"
-						data-busy={refreshing}
-						onClick={() => {
-							setRefreshing(true);
-							void Promise.all([runs.refetch(), activity.refetch()]).finally(
-								() => setRefreshing(false),
-							);
-						}}
+						aria-label="Refresh runs"
+						pending={refreshing}
+						onClick={refresh}
 					>
 						<RefreshCw size={14} aria-hidden="true" />
 					</Button>

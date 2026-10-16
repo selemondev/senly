@@ -16,6 +16,7 @@ import {
 	useTableRowCount,
 	useTableRows,
 } from "../../lib/queries";
+import { useRefresh } from "../../lib/use-refresh";
 import { useDatabaseClient } from "./client";
 
 import "./database.css";
@@ -73,6 +74,10 @@ export const DatabaseTablePage = (): ReactElement => {
 			(candidate) =>
 				candidate.name === table && candidate.schema === search.schema,
 		) ?? null;
+	const { refresh, refreshing } = useRefresh(async () => {
+		if (search.view === "structure") await snapshot.refetch();
+		else await rows.refetch();
+	});
 
 	const setSearch = (patch: Partial<TableSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
@@ -194,11 +199,8 @@ export const DatabaseTablePage = (): ReactElement => {
 					setSearch({ offset: Math.max(0, query.offset - query.limit) })
 				}
 				onNext={() => setSearch({ offset: query.offset + query.limit })}
-				isFetching={structure ? snapshot.isFetching : rows.isFetching}
-				onRefresh={() => {
-					if (structure) void snapshot.refetch();
-					else void rows.refetch();
-				}}
+				refreshing={refreshing}
+				onRefresh={refresh}
 			/>
 
 			{structure ? (
