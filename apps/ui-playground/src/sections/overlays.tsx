@@ -143,6 +143,7 @@ import {
 	SidebarTrigger,
 } from "@senly/ui/sidebar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senly/ui/tabs";
+import { toast } from "@senly/ui/toast";
 import {
 	Toolbar,
 	ToolbarButton,
@@ -155,6 +156,16 @@ import type { JSX } from "react";
 import { Panel, Row, Section, Stack } from "../harness";
 
 const SHEET_SIDES: readonly SheetSide[] = ["top", "right", "bottom", "left"];
+
+const COMPACT_NAV = [
+	"Customers",
+	"Products",
+	"Invoices",
+	"Subscriptions",
+	"Webhooks",
+	"Logs",
+	"Jobs",
+] as const;
 
 const SCROLL_ITEMS = Array.from(
 	{ length: 40 },
@@ -319,6 +330,36 @@ function SheetSection() {
 							</SheetContent>
 						</Sheet>
 					))}
+				</Row>
+			</Panel>
+			<Panel label="Footer lifts a toast">
+				<Row>
+					<Sheet>
+						<SheetTrigger render={<Button variant="outline" />}>
+							Edit webhook endpoint
+						</SheetTrigger>
+						<SheetContent side="right">
+							<SheetHeader>
+								<SheetTitle>Webhook endpoint</SheetTitle>
+								<SheetDescription>
+									Saving shows a toast above the footer, clear of the buttons.
+								</SheetDescription>
+							</SheetHeader>
+							<p>https://acme.dev/hooks/senly</p>
+							<SheetFooter>
+								<SheetClose render={<Button variant="ghost" />}>
+									Cancel
+								</SheetClose>
+								<Button
+									onClick={() =>
+										toast.success({ title: "Saved webhook endpoint" })
+									}
+								>
+									Save endpoint
+								</Button>
+							</SheetFooter>
+						</SheetContent>
+					</Sheet>
 				</Row>
 			</Panel>
 		</Section>
@@ -1039,6 +1080,43 @@ function SidebarSection() {
 								</SidebarGroup>
 							</SidebarContent>
 						</Sidebar>
+					</SidebarProvider>
+				</div>
+			</Panel>
+			<Panel label="Compact density with a pinned group">
+				<div style={{ height: "14rem", display: "flex" }}>
+					<SidebarProvider>
+						<Sidebar>
+							<SidebarContent density="compact">
+								<SidebarGroup>
+									<SidebarGroupLabel>Billing</SidebarGroupLabel>
+									<SidebarMenu>
+										{COMPACT_NAV.map((item, index) => (
+											<SidebarMenuItem key={item}>
+												<SidebarMenuButton isActive={index === 0}>
+													{item}
+												</SidebarMenuButton>
+											</SidebarMenuItem>
+										))}
+									</SidebarMenu>
+								</SidebarGroup>
+								<SidebarGroup pinned>
+									<SidebarMenu>
+										<SidebarMenuItem>
+											<SidebarMenuButton>API Reference</SidebarMenuButton>
+										</SidebarMenuItem>
+									</SidebarMenu>
+								</SidebarGroup>
+							</SidebarContent>
+						</Sidebar>
+						<SidebarInset>
+							<div style={{ padding: "0.75rem" }}>
+								<p>
+									The list scrolls. API Reference stays at the bottom of the
+									sidebar.
+								</p>
+							</div>
+						</SidebarInset>
 					</SidebarProvider>
 				</div>
 			</Panel>
