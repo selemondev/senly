@@ -462,7 +462,7 @@ const RunSchedulerDialog = ({
 					toast({
 						title: `${name} enqueued`,
 						description: ref.id,
-						actionProps: { children: "Open job", onClick: () => openJob(ref) },
+						action: { label: "Open job", onClick: () => openJob(ref) },
 					});
 					onOpenChange(false);
 				},
@@ -568,8 +568,8 @@ export const JobSchedulersPage = (): ReactElement => {
 				toast({
 					title: `${job.name} queued to run now`,
 					description: job.id,
-					actionProps: {
-						children: "Open job",
+					action: {
+						label: "Open job",
 						onClick: () => openJob({ queue: job.queue, id: job.id }),
 					},
 				});
