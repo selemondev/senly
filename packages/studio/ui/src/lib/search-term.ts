@@ -2,7 +2,7 @@ import { useDebouncer } from "@tanstack/react-pacer";
 import type { Debouncer } from "@tanstack/react-pacer";
 import { useEffect, useRef, useState } from "react";
 
-export const SEARCH_WAIT_MS = 250;
+export const SEARCH_WAIT_MS = 150;
 
 export type TermDebouncer = Pick<
 	Debouncer<(term: string) => void>,
