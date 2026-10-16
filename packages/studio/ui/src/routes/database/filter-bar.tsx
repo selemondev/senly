@@ -28,6 +28,8 @@ import type {
 	RowFilter,
 } from "../../../../src/lanes/database/contract";
 
+import "../domain.css";
+
 const OPERATOR_LABELS: Record<FilterOperator, string> = {
 	eq: "=",
 	ne: "≠",
@@ -194,33 +196,30 @@ export const FilterChips = ({
 }: Omit<FilterProps, "columns">): ReactElement => (
 	<div className="db-filters">
 		{filters.map((filter, index) => (
-			<span
+			<div
 				key={`${index}:${filter.column}:${filter.operator}:${filter.value ?? ""}`}
-				className="db-filters__chip"
+				className="domain-chip-group domain-chip-group--filter"
 			>
-				<span
-					className="db-filters__chip-column"
-					title={filter.column}
-					translate="no"
+				<Badge
+					variant="outline"
+					className="domain-chip"
+					title={describeFilter(filter)}
 				>
-					{filter.column}
-				</span>
-				<span className="db-filters__chip-operator">
-					{OPERATOR_LABELS[filter.operator]}
-				</span>
-				{UNARY_OPERATORS.includes(filter.operator) ? null : (
-					<span
-						className="db-filters__chip-value"
-						title={filter.value}
-						translate="no"
-					>
-						{filter.value}
+					<span className="db-filters__chip-column" translate="no">
+						{filter.column}
 					</span>
-				)}
+					<span className="db-filters__chip-operator">
+						{OPERATOR_LABELS[filter.operator]}
+					</span>
+					{UNARY_OPERATORS.includes(filter.operator) ? null : (
+						<span className="db-filters__chip-value" translate="no">
+							{filter.value}
+						</span>
+					)}
+				</Badge>
 				<Button
 					variant="ghost"
 					size="icon-xs"
-					className="db-filters__chip-remove"
 					aria-label={`Remove filter on ${filter.column}`}
 					onClick={() =>
 						onChange(filters.filter((_, position) => position !== index))
@@ -228,7 +227,7 @@ export const FilterChips = ({
 				>
 					<X aria-hidden="true" />
 				</Button>
-			</span>
+			</div>
 		))}
 
 		<Button variant="ghost" size="xs" onClick={() => onChange([])}>
