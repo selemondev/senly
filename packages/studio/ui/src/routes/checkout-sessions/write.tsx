@@ -207,11 +207,11 @@ export const CheckoutSessionCreateSheet = ({
 				toast({
 					title: "Checkout session created",
 					description: session.id,
-					actionProps:
+					action:
 						linkUrl === null
 							? undefined
 							: {
-									children: "Copy link",
+									label: "Copy link",
 									onClick: () => void copyLink(linkUrl),
 								},
 				});

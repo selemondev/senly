@@ -359,7 +359,7 @@ export function SurfacesSections() {
 
 			<Section
 				title="Toast"
-				description="Transient notifications stacked in a fixed viewport; fire them from the buttons."
+				description="Typed notifications stacked in a deck; hover or focus the deck to expand it."
 			>
 				<Panel>
 					<Row>
@@ -377,26 +377,104 @@ export function SurfacesSections() {
 						<Button
 							variant="outline"
 							onClick={() =>
-								toast({
-									title: "Scheduled",
-									description: "Meeting set for Friday at 10:00.",
-									timeout: 8000,
+								toast.success({
+									title: "Customer created",
+									description: "Ada Lovelace",
 								})
 							}
 						>
-							Long-lived toast
+							Show success
 						</Button>
 						<Button
-							variant="destructive"
+							variant="outline"
 							onClick={() =>
-								toast({
+								toast.error({
 									title: "Upload failed",
-									description: "The file exceeds the 10 MB limit.",
-									type: "error",
+									description:
+										"The file exceeds the 10 MB limit. Choose a smaller file, then try again.",
 								})
 							}
 						>
-							Error toast
+							Show error
+						</Button>
+						<Button
+							variant="outline"
+							onClick={() =>
+								toast.warning({
+									title: "2 of 5 jobs retried",
+									description: "3 jobs failed. First: lock timeout",
+								})
+							}
+						>
+							Show warning
+						</Button>
+						<Button
+							variant="outline"
+							onClick={() => toast.info({ title: "Test clock advancing" })}
+						>
+							Show info
+						</Button>
+						<Button
+							variant="outline"
+							onClick={() => {
+								const id = toast.loading({ title: "Retrying 3 jobs" });
+								setTimeout(
+									() => toast.update(id, { description: "2 of 3" }),
+									1500,
+								);
+								setTimeout(
+									() =>
+										toast.update(id, {
+											type: "success",
+											title: "3 jobs retried",
+											description: null,
+										}),
+									3000,
+								);
+							}}
+						>
+							Show loading
+						</Button>
+						<Button
+							variant="outline"
+							onClick={() =>
+								void toast.promise(
+									new Promise<string>((_, reject) => {
+										setTimeout(
+											() => reject(new Error("Connector timed out")),
+											3000,
+										);
+									}),
+									{
+										loading: { title: "Advancing test clock" },
+										success: (frozenTime) => ({
+											title: "Test clock advanced",
+											description: frozenTime,
+										}),
+										error: (error) => ({
+											title: "Couldn't advance the test clock",
+											description: `${error instanceof Error ? error.message : "Unknown error"}. Check the connector output, then try again.`,
+										}),
+									},
+								)
+							}
+						>
+							Run failing promise
+						</Button>
+						<Button
+							variant="outline"
+							onClick={() =>
+								toast.success({
+									title: "Job enqueued",
+									description: "job_01JA7Z3K9QWERTYUIOPASDFGHJ",
+									action: {
+										label: "Open job",
+										onClick: () => toast.info({ title: "Opened job" }),
+									},
+								})
+							}
+						>
+							Show action
 						</Button>
 					</Row>
 				</Panel>
