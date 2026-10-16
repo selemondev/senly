@@ -31,6 +31,7 @@ import type {
 	DetailAction,
 	DetailActionsSize,
 	DetailMenuItem,
+	MenuMutation,
 } from "../../components/detail-actions";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
 import {
@@ -191,26 +192,34 @@ export const QueueActionsMenu = ({
 	size?: DetailActionsSize;
 }): ReactElement => {
 	const { handshake } = useConnection();
-	const pause = usePauseQueue();
-	const resume = useResumeQueue();
+	const pause = usePauseQueue(compact ? "caller" : "toast");
+	const resume = useResumeQueue(compact ? "caller" : "toast");
 	const [cleaning, setCleaning] = useState<CleanState | null>(null);
 	const [lastCleaned, setLastCleaned] = useState<CleanState>("completed");
 	const [openings, setOpenings] = useState(0);
 	const label = queueLabel(queue.name, queue.key);
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
 	const toggling = pause.isPending || resume.isPending;
+	const write = queue.paused ? resume : pause;
 
 	const toggle = (): void => {
-		if (toggling) return;
-		if (queue.paused) {
-			resume.mutate(queue.name, {
-				onSuccess: () => toast({ title: "Queue resumed", description: label }),
-			});
-		} else {
-			pause.mutate(queue.name, {
-				onSuccess: () => toast({ title: "Queue paused", description: label }),
-			});
-		}
+		if (!toggling) write.mutate(queue.name);
+	};
+
+	const toggleMutation: MenuMutation = {
+		run: async () => {
+			await write.mutateAsync(queue.name);
+		},
+		pending: toggling,
+		loading: {
+			title: queue.paused ? "Resuming queue" : "Pausing queue",
+			description: label,
+		},
+		success: {
+			title: queue.paused ? "Queue resumed" : "Queue paused",
+			description: label,
+		},
+		failure: queue.paused ? "Couldn't resume queue" : "Couldn't pause queue",
 	};
 
 	const toggleLabel = queue.paused ? "Resume queue" : "Pause queue";
@@ -248,7 +257,7 @@ export const QueueActionsMenu = ({
 					id: "toggle",
 					label: toggleLabel,
 					disabledReason: readOnly,
-					onSelect: toggle,
+					mutation: toggleMutation,
 				},
 				...cleanItems,
 			]

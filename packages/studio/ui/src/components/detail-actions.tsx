@@ -6,6 +6,8 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@senly/ui/dropdown-menu";
+import { toast } from "@senly/ui/toast";
+import type { ToastContent } from "@senly/ui/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@senly/ui/tooltip";
 import { Ellipsis, LoaderCircle } from "lucide-react";
 import { Fragment } from "react";
@@ -16,6 +18,7 @@ import {
 	orderMenuItems,
 	reasonSentence,
 } from "../lib/detail-copy";
+import { explainDomainError } from "../lib/domain-errors";
 
 export type DetailAction = {
 	id: string;
@@ -27,14 +30,39 @@ export type DetailAction = {
 	pending?: boolean;
 };
 
-export type DetailMenuItem = {
+export type MenuMutation = {
+	run: () => Promise<void>;
+	pending: boolean;
+	loading: ToastContent;
+	success: ToastContent;
+	failure: string;
+};
+
+export const runMenuMutation = (mutation: MenuMutation): void => {
+	void toast.promise(mutation.run(), {
+		loading: mutation.loading,
+		success: mutation.success,
+		error: (error) => ({
+			title: mutation.failure,
+			description:
+				error instanceof Error ? explainDomainError(error).body : undefined,
+		}),
+	});
+};
+
+type MenuItemBase = {
 	id: string;
 	label: string;
-	onSelect?: () => void;
-	render?: ReactElement;
 	disabledReason?: string | null;
 	destructive?: boolean;
 };
+
+export type DetailMenuItem = MenuItemBase &
+	(
+		| { onSelect: () => void; render?: never; mutation?: never }
+		| { render: ReactElement; onSelect?: never; mutation?: never }
+		| { mutation: MenuMutation; onSelect?: never; render?: never }
+	);
 
 const ActionButton = ({
 	action,
@@ -84,6 +112,14 @@ const ActionButton = ({
 	);
 };
 
+const selectHandler = (item: DetailMenuItem): (() => void) | undefined => {
+	const { mutation } = item;
+	if (mutation === undefined) return item.onSelect;
+	return () => {
+		if (!mutation.pending) runMenuMutation(mutation);
+	};
+};
+
 const MenuEntry = ({ item }: { item: DetailMenuItem }): ReactElement => {
 	const reason = item.disabledReason ?? null;
 	return (
@@ -91,7 +127,7 @@ const MenuEntry = ({ item }: { item: DetailMenuItem }): ReactElement => {
 			variant={item.destructive === true ? "destructive" : "default"}
 			disabled={reason !== null}
 			render={item.render}
-			onClick={reason === null ? item.onSelect : undefined}
+			onClick={reason === null ? selectHandler(item) : undefined}
 			aria-label={
 				reason === null ? undefined : disabledActionLabel(item.label, reason)
 			}
