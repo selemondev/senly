@@ -371,9 +371,7 @@ body {
 
 .studio-report__actions {
 	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	justify-content: space-between;
+	flex-direction: column;
 	gap: 12px;
 }
 
@@ -383,11 +381,22 @@ body {
 	line-height: var(--senly-leading-sm);
 }
 
+.studio-report__note a {
+	color: var(--senly-color-foreground);
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+
+.studio-report__note a:focus-visible {
+	outline: 2px solid var(--senly-color-ring);
+	outline-offset: 2px;
+	border-radius: var(--senly-radius-small);
+}
+
 .studio-report__buttons {
 	display: flex;
-	flex: none;
 	gap: 8px;
-	margin-left: auto;
+	align-self: flex-end;
 }
 
 .studio-personalization {
