@@ -172,7 +172,7 @@ export const MeterRenameSheet = ({
 		}
 		update.mutate(verdict.input, {
 			onSuccess: (next) => {
-				toast({ title: "Meter renamed", description: next.name });
+				toast.success({ title: "Meter renamed", description: next.name });
 				onOpenChange(false);
 			},
 		});
@@ -280,7 +280,7 @@ export const MeterActiveDialog = ({
 			{ active: !retiring },
 			{
 				onSuccess: (next) => {
-					toast({
+					toast.success({
 						title: next.active ? "Meter reactivated" : "Meter retired",
 						description: next.name,
 					});
@@ -357,7 +357,7 @@ export const MeterCreateSheet = ({
 		setErrors({});
 		create.mutate(verdict.input, {
 			onSuccess: (meter) => {
-				toast({ title: "Meter created", description: meter.name });
+				toast.success({ title: "Meter created", description: meter.name });
 				setValues(emptyMeterForm());
 				onOpenChange(false);
 				void navigate({ to: "/meters/$id", params: { id: meter.id } });

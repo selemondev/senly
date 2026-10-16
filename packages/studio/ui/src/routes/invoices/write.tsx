@@ -253,7 +253,10 @@ export const InvoiceCreateSheet = ({
 		setErrors({});
 		create.mutate(verdict.input, {
 			onSuccess: (invoice) => {
-				toast({ title: "Draft invoice created", description: invoice.number });
+				toast.success({
+					title: "Draft invoice created",
+					description: invoice.number,
+				});
 				setValues(emptyInvoiceForm());
 				onOpenChange(false);
 				void navigate({ to: "/invoices/$id", params: { id: invoice.id } });
@@ -405,7 +408,7 @@ export const InvoiceEditSheet = ({
 		setErrors({});
 		update.mutate(verdict.input, {
 			onSuccess: (saved) => {
-				toast({ title: "Invoice updated", description: saved.number });
+				toast.success({ title: "Invoice updated", description: saved.number });
 				onOpenChange(false);
 			},
 			onError: closeIfStale(shown, onOpenChange),
@@ -464,7 +467,7 @@ export const InvoiceEditSheet = ({
 						Cancel
 					</SheetClose>
 					<SubmitButton pending={update.isPending} onClick={submit}>
-						Save changes
+						Save invoice
 					</SubmitButton>
 				</SheetFooter>
 				<DiscardGuard
@@ -592,7 +595,10 @@ export const InvoiceLineSheet = ({
 			setSaving({ lineId: null, form });
 			create.mutate(verdict.input, {
 				onSuccess: (saved) => {
-					toast({ title: "Line added", description: saved.description });
+					toast.success({
+						title: "Line added",
+						description: saved.description,
+					});
 					if (shown.current) onOpenChange(false);
 				},
 				onError: closeIfStale(shown, onOpenChange),
@@ -614,7 +620,10 @@ export const InvoiceLineSheet = ({
 			{ lineId: line.id, patch: verdict.input },
 			{
 				onSuccess: (saved) => {
-					toast({ title: "Line updated", description: saved.description });
+					toast.success({
+						title: "Line updated",
+						description: saved.description,
+					});
 					if (shown.current) onOpenChange(false);
 				},
 				onError: closeIfStale(shown, onOpenChange),
@@ -803,7 +812,7 @@ export const InvoiceFinalActionDialog = ({
 	const submit = (): void => {
 		mutation.mutate(undefined, {
 			onSuccess: () => {
-				toast({ title: copy.done, description: invoice.number });
+				toast.success({ title: copy.done, description: invoice.number });
 				moved.current = true;
 				onOpenChange(false);
 			},
@@ -870,7 +879,7 @@ export const InvoiceLineRemoveDialog = ({
 	const submit = (): void => {
 		remove.mutate(line.id, {
 			onSuccess: () => {
-				toast({ title: "Line removed", description: line.description });
+				toast.success({ title: "Line removed", description: line.description });
 				onOpenChange(false);
 			},
 			onError: (error) => {

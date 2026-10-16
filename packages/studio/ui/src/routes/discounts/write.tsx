@@ -642,7 +642,10 @@ export const DiscountCreateSheet = ({
 		setErrors({});
 		create.mutate(verdict.input, {
 			onSuccess: (discount) => {
-				toast({ title: "Discount created", description: discount.code });
+				toast.success({
+					title: "Discount created",
+					description: discount.code,
+				});
 				setValues(emptyDiscountForm());
 				onOpenChange(false);
 				void navigate({ to: "/discounts/$id", params: { id: discount.id } });
@@ -774,7 +777,7 @@ export const DiscountEditSheet = ({
 		setErrors({});
 		update.mutate(verdict.input, {
 			onSuccess: (saved) => {
-				toast({ title: "Discount updated", description: saved.code });
+				toast.success({ title: "Discount updated", description: saved.code });
 				onOpenChange(false);
 			},
 		});
@@ -854,7 +857,7 @@ export const DiscountEditSheet = ({
 						Cancel
 					</SheetClose>
 					<SubmitButton pending={update.isPending} onClick={submit}>
-						Save changes
+						Save discount
 					</SubmitButton>
 				</SheetFooter>
 				<DiscardGuard
@@ -884,7 +887,10 @@ export const DiscountDeleteDialog = ({
 	const submit = (): void => {
 		remove.mutate(discount.id, {
 			onSuccess: () => {
-				toast({ title: "Discount deleted", description: discount.code });
+				toast.success({
+					title: "Discount deleted",
+					description: discount.code,
+				});
 				onOpenChange(false);
 				onDeleted();
 			},

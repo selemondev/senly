@@ -62,7 +62,7 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 			to="/webhooks"
 			search={{ ...initialWebhooksSearch, view: "endpoints" }}
 		>
-			Webhook endpoints
+			Webhooks
 		</DetailBackLink>
 	);
 
@@ -70,7 +70,7 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 		return (
 			<DetailError
 				back={back}
-				section="Webhook endpoints"
+				section="Webhooks"
 				error={detail.error}
 				onRetry={() => void detail.refetch()}
 			/>
@@ -114,7 +114,7 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 	const host = hostOf(endpoint.url);
 
 	return (
-		<DetailPage title={host} section="Webhook endpoints">
+		<DetailPage title={host} section="Webhooks">
 			<DetailHeader
 				back={back}
 				headingRef={heading}

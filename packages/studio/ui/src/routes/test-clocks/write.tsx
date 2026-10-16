@@ -63,7 +63,10 @@ export const TestClockCreateSheet = ({
 			{ name: trimmed, frozenTime: new Date(startMs).toISOString() },
 			{
 				onSuccess: (clock) => {
-					toast({ title: "Test clock created", description: clock.name });
+					toast.success({
+						title: "Test clock created",
+						description: clock.name,
+					});
 					setName("");
 					onOpenChange(false);
 					void navigate({ to: "/test-clocks/$id", params: { id: clock.id } });
@@ -79,7 +82,7 @@ export const TestClockCreateSheet = ({
 					<SheetTitle>Create test clock</SheetTitle>
 					<SheetDescription>
 						Customers created on this clock bill at its time, which moves only
-						when you advance it.
+						when the clock advances.
 					</SheetDescription>
 				</SheetHeader>
 				<form id={formId} className="customer-sheet__body" onSubmit={submit}>
@@ -170,7 +173,10 @@ export const TestClockDeleteDialog = ({
 			onDelete={() => {
 				remove.mutate(clock.id, {
 					onSuccess: () => {
-						toast({ title: "Test clock deleted", description: clock.name });
+						toast.success({
+							title: "Test clock deleted",
+							description: clock.name,
+						});
 						onOpenChange(false);
 						onDeleted();
 					},

@@ -346,7 +346,7 @@ export const BenefitDetailPage = (): ReactElement => {
 		(active: boolean): void => {
 			changeActive(active, {
 				onSuccess: () =>
-					toast({
+					toast.success({
 						title: active ? "Benefit activated" : "Benefit deactivated",
 						description: name,
 					}),

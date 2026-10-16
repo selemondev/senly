@@ -211,7 +211,7 @@ export const PaymentMethodCreateSheet = ({
 		create.mutate(verdict.input, {
 			onSuccess: (detail) => {
 				const { paymentMethod } = detail;
-				toast({
+				toast.success({
 					title: "Payment method added",
 					description: paymentMethod.phoneNumber,
 				});
@@ -341,7 +341,7 @@ export const PaymentMethodAttachSheet = ({
 			{
 				onSuccess: (detail) => {
 					const { phoneNumber, customerName } = detail.paymentMethod;
-					toast({
+					toast.success({
 						title: "Payment method attached",
 						description:
 							customerName === null
@@ -479,8 +479,8 @@ export const PaymentMethodMetadataSheet = ({
 		setErrors({});
 		update.mutate(parsed.data, {
 			onSuccess: (detail) => {
-				toast({
-					title: "Metadata saved",
+				toast.success({
+					title: "Payment method updated",
 					description: detail.paymentMethod.phoneNumber,
 				});
 				onOpenChange(false);
@@ -535,7 +535,7 @@ export const PaymentMethodMetadataSheet = ({
 						Cancel
 					</SheetClose>
 					<SubmitButton pending={update.isPending} onClick={submit}>
-						Save metadata
+						Save payment method
 					</SubmitButton>
 				</SheetFooter>
 				<DiscardGuard
@@ -565,7 +565,7 @@ export const PaymentMethodDeleteDialog = ({
 	const submit = (): void => {
 		remove.mutate(paymentMethod.id, {
 			onSuccess: () => {
-				toast({
+				toast.success({
 					title: "Payment method deleted",
 					description: paymentMethod.phoneNumber,
 				});

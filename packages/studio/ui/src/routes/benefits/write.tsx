@@ -415,7 +415,10 @@ export const BenefitCreateSheet = ({
 		setErrors({});
 		create.mutate(verdict.input, {
 			onSuccess: (detail) => {
-				toast({ title: "Benefit created", description: detail.benefit.name });
+				toast.success({
+					title: "Benefit created",
+					description: detail.benefit.name,
+				});
 				setValues(emptyBenefitForm());
 				onOpenChange(false);
 				void navigate({
@@ -616,7 +619,10 @@ export const BenefitEditSheet = ({
 		}
 		update.mutate(verdict.input, {
 			onSuccess: (detail) => {
-				toast({ title: "Benefit saved", description: detail.benefit.name });
+				toast.success({
+					title: "Benefit updated",
+					description: detail.benefit.name,
+				});
 				onOpenChange(false);
 			},
 		});
@@ -764,7 +770,7 @@ export const BenefitAttachProductSheet = ({
 			{
 				onSuccess: (detail) => {
 					const product = detail.products.find((row) => row.id === productId);
-					toast({
+					toast.success({
 						title: "Benefit attached",
 						description:
 							product === undefined
@@ -864,7 +870,7 @@ export const BenefitDeleteDialog = ({
 	const submit = (): void => {
 		remove.mutate(benefit.id, {
 			onSuccess: () => {
-				toast({ title: "Benefit deleted", description: benefit.name });
+				toast.success({ title: "Benefit deleted", description: benefit.name });
 				onOpenChange(false);
 				onDeleted();
 			},

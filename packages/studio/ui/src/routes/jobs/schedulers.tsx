@@ -459,7 +459,7 @@ const RunSchedulerDialog = ({
 			{ queue: scheduler.queue, key: scheduler.key },
 			{
 				onSuccess: (ref) => {
-					toast({
+					toast.success({
 						title: `${name} enqueued`,
 						description: ref.id,
 						action: { label: "Open job", onClick: () => openJob(ref) },
@@ -565,8 +565,8 @@ export const JobSchedulersPage = (): ReactElement => {
 		promote
 			.mutateAsync({ queue: job.queue, id: job.id })
 			.then(() => {
-				toast({
-					title: `${job.name} queued to run now`,
+				toast.success({
+					title: `${job.name} set to run now`,
 					description: job.id,
 					action: {
 						label: "Open job",

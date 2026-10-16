@@ -554,8 +554,8 @@ export const JobDetailPage = (): ReactElement => {
 					if (retrying) return;
 					retryJob(ref, {
 						onSuccess: (next) =>
-							toast({
-								title: "Job re-queued",
+							toast.success({
+								title: "Job retried",
 								description: `${next.name} is ${jobStateLabel(next.state).toLowerCase()}.`,
 							}),
 					});
@@ -573,8 +573,8 @@ export const JobDetailPage = (): ReactElement => {
 					if (promoting) return;
 					promoteJob(ref, {
 						onSuccess: (next) =>
-							toast({
-								title: "Job queued to run now",
+							toast.success({
+								title: "Job set to run now",
 								description: `${next.name} is ${jobStateLabel(next.state).toLowerCase()}.`,
 							}),
 					});
@@ -952,7 +952,7 @@ export const JobDetailPage = (): ReactElement => {
 						{ queue: job.queue, id: job.id },
 						{
 							onSuccess: () => {
-								toast({ title: "Job removed", description: job.name });
+								toast.success({ title: "Job removed", description: job.name });
 								setRemoving(false);
 								setRemoved(true);
 								void navigate({
