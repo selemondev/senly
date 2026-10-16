@@ -2,7 +2,9 @@
 
 import { Toast as ToastPrimitive } from "@base-ui/react/toast";
 import type { ReactElement, ReactNode, SVGProps } from "react";
+import { useEffect, useRef } from "react";
 
+import { toastLift } from "../lib/toast-lift";
 import {
 	dismissToast,
 	manager,
@@ -168,6 +170,85 @@ function ToastList() {
 	});
 }
 
+const LIFT_TRIGGERS = ["resize", "scroll", "transitionend", "animationend"];
+
+function ToastDeck() {
+	const showing = ToastPrimitive.useToastManager().toasts.length > 0;
+	const viewport = useRef<HTMLDivElement>(null);
+
+	useEffect(() => {
+		const deck = viewport.current;
+		if (!showing || deck === null) return;
+		let frame = 0;
+		let layout = "";
+		let lift = 0;
+		const measure = () => {
+			frame = 0;
+			const gap = Number.parseFloat(getComputedStyle(deck).bottom);
+			const bottom = document.documentElement.clientHeight - gap;
+			const { left, right } = deck.getBoundingClientRect();
+			const obstacles = Array.from(
+				document.querySelectorAll("[data-senly-toast-avoid]"),
+			)
+				.filter(
+					(node) => node.closest('[aria-hidden="true"], [inert]') === null,
+				)
+				.map((node) => node.getBoundingClientRect());
+			const boxes = obstacles
+				.map((box) => `${box.left},${box.top},${box.right},${box.bottom}`)
+				.join(";");
+			if (boxes !== layout) {
+				layout = boxes;
+				schedule();
+			}
+			const next = toastLift(
+				{ left, right, bottom, top: bottom - deck.offsetHeight },
+				obstacles,
+				gap,
+			);
+			deck.toggleAttribute("data-rising", next > lift);
+			lift = next;
+			deck.style.setProperty("--senly-toast-lift", `${lift}px`);
+		};
+		const schedule = () => {
+			if (frame === 0) frame = requestAnimationFrame(measure);
+		};
+		const mutations = new MutationObserver(schedule);
+		mutations.observe(document.body, {
+			subtree: true,
+			childList: true,
+			characterData: true,
+			attributeFilter: ["data-senly-toast-avoid"],
+		});
+		const resizes = new ResizeObserver(schedule);
+		resizes.observe(deck);
+		for (const type of LIFT_TRIGGERS) {
+			window.addEventListener(type, schedule, { capture: true, passive: true });
+		}
+		measure();
+		return () => {
+			cancelAnimationFrame(frame);
+			mutations.disconnect();
+			resizes.disconnect();
+			for (const type of LIFT_TRIGGERS) {
+				window.removeEventListener(type, schedule, { capture: true });
+			}
+			deck.style.removeProperty("--senly-toast-lift");
+			deck.removeAttribute("data-rising");
+		};
+	}, [showing]);
+
+	return (
+		<ToastPrimitive.Viewport
+			ref={viewport}
+			data-slot="toaster"
+			className="senly-toast__viewport"
+		>
+			<ToastList />
+		</ToastPrimitive.Viewport>
+	);
+}
+
 interface ToasterProps {
 	children?: ReactNode;
 	limit?: number;
@@ -177,12 +258,7 @@ function Toaster({ children, limit = 3 }: ToasterProps) {
 	return (
 		<ToastPrimitive.Provider toastManager={manager} limit={limit}>
 			<ToastPrimitive.Portal>
-				<ToastPrimitive.Viewport
-					data-slot="toaster"
-					className="senly-toast__viewport"
-				>
-					<ToastList />
-				</ToastPrimitive.Viewport>
+				<ToastDeck />
 			</ToastPrimitive.Portal>
 			{children}
 		</ToastPrimitive.Provider>

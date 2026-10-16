@@ -7,6 +7,7 @@
 	height: var(--toast-frontmost-height, auto);
 	margin: 0;
 	padding: 0;
+	translate: 0 calc(var(--senly-toast-lift, 0px) * -1);
 }
 
 :where(.senly-toast) {
@@ -243,6 +244,16 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+	:where(.senly-toast__viewport) {
+		transition-property: translate;
+		transition-duration: var(--senly-duration-surface);
+		transition-timing-function: var(--senly-ease-surface);
+	}
+
+	:where(.senly-toast__viewport[data-rising]) {
+		transition-duration: 0s;
+	}
+
 	:where(.senly-toast[data-type="loading"] .senly-toast__icon) {
 		animation: senly-spin 1s linear infinite;
 	}
