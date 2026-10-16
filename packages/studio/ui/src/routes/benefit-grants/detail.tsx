@@ -332,7 +332,7 @@ export const BenefitGrantDetailPage = (): ReactElement => {
 					<CreatedStamp key="created" iso={grant.createdAt} />,
 				]}
 				id={grant.id}
-				idLabel="Copy grant id"
+				idSubject="grant ID"
 				actions={
 					<DetailActions
 						menuLabel="More grant actions"

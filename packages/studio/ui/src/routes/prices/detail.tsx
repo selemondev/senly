@@ -284,7 +284,7 @@ export const PriceDetailPage = (): ReactElement => {
 					),
 				]}
 				id={price.id}
-				idLabel="Copy price id"
+				idSubject="price ID"
 				actions={
 					<DetailActions
 						menuLabel="More price actions"

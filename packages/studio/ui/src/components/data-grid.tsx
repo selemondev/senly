@@ -1,4 +1,5 @@
 import { Badge } from "@senly/ui/badge";
+import { useCopy } from "@senly/ui/copy-button";
 import {
 	columnResizingFeature,
 	columnSizingFeature,
@@ -136,6 +137,7 @@ export const DataGrid = ({
 	const [pinnedSizing, setPinnedSizing] = useState<ColumnSizingState>({});
 	const [viewportWidth, setViewportWidth] = useState(0);
 	const [active, setActive] = useState({ row: 0, column: 0 });
+	const copy = useCopy();
 
 	useEffect(() => {
 		const element = scrollRef.current;
@@ -393,11 +395,13 @@ export const DataGrid = ({
 
 		if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "c") {
 			const row = rows[activeRow];
-			if (row === undefined) return;
+			const column = columns[activeColumn];
+			if (row === undefined || column === undefined) return;
 			event.preventDefault();
-			void navigator.clipboard?.writeText(
-				cellToClipboardText(row[activeColumn] ?? null),
-			);
+			copy({
+				text: cellToClipboardText(row[activeColumn] ?? null),
+				subject: `${column.header} from row ${rowOffset + activeRow + 1}`,
+			});
 		}
 	};
 

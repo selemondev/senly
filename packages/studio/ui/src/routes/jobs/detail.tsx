@@ -11,6 +11,7 @@ import {
 import { Badge } from "@senly/ui/badge";
 import { Button, buttonVariants } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
+import { CopyButton } from "@senly/ui/copy-button";
 import { Progress } from "@senly/ui/progress";
 import { Skeleton } from "@senly/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senly/ui/tabs";
@@ -73,7 +74,6 @@ import { initialJobRunsSearch, JOB_DETAIL_TABS } from "./search";
 import type { JobDetailTab } from "./search";
 import {
 	attemptHistory,
-	CopyStackButton,
 	EditorSelect,
 	errorHeadline,
 	StackTrace,
@@ -168,6 +168,7 @@ const ErrorPanel = ({
 		);
 	}
 	const headline = errorHeadline(latest, job.failedReason);
+	const copySubject = latest === null ? "error message" : "stack trace";
 	return (
 		<Card className="domain-card">
 			<div className="jobs-panel__head">
@@ -178,10 +179,13 @@ const ErrorPanel = ({
 					{latest === null ? null : (
 						<EditorSelect editor={editor} onChange={onEditor} />
 					)}
-					<CopyStackButton
-						text={latest ?? headline.message}
-						noun={latest === null ? "error message" : "stack trace"}
-					/>
+					<CopyButton
+						value={latest ?? headline.message}
+						subject={copySubject}
+						aria-label={`Copy ${copySubject}`}
+					>
+						Copy
+					</CopyButton>
 				</div>
 			</div>
 			<Alert variant="destructive" role="note">
@@ -286,10 +290,13 @@ const AttemptsPanel = ({
 														{errorName}
 													</code>
 												)}
-												<CopyStackButton
-													text={attempt.stack}
-													noun={`attempt ${String(attempt.number)} stack trace`}
-												/>
+												<CopyButton
+													value={attempt.stack}
+													subject={`attempt ${String(attempt.number)} stack trace`}
+													aria-label={`Copy attempt ${String(attempt.number)} stack trace`}
+												>
+													Copy
+												</CopyButton>
 											</div>
 											<StackTrace
 												stack={attempt.stack}
@@ -346,7 +353,13 @@ const LogsPanel = ({
 						/>
 					) : null}
 					{lines.length === 0 ? null : (
-						<CopyStackButton text={lines.join("\n")} noun="log lines" />
+						<CopyButton
+							value={() => lines.join("\n")}
+							subject="log lines"
+							aria-label="Copy log lines"
+						>
+							Copy
+						</CopyButton>
 					)}
 				</div>
 			</div>
@@ -652,7 +665,7 @@ export const JobDetailPage = (): ReactElement => {
 					<CreatedStamp key="created" iso={job.createdAt} />,
 				]}
 				id={job.id}
-				idLabel="Copy job id"
+				idSubject="job ID"
 				actions={
 					<DetailActions
 						menuLabel="More job actions"

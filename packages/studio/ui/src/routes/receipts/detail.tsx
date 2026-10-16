@@ -156,7 +156,7 @@ export const ReceiptDetailPage = (): ReactElement => {
 					<CreatedStamp key="created" iso={receipt.createdAt} />,
 				]}
 				id={receipt.id}
-				idLabel="Copy receipt id"
+				idSubject="receipt ID"
 				actions={
 					<DetailActions
 						menuLabel="More receipt actions"

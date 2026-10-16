@@ -416,7 +416,7 @@ export const CustomerDetailPage = (): ReactElement => {
 							]),
 				]}
 				id={customer.id}
-				idLabel="Copy customer id"
+				idSubject="customer ID"
 				actions={
 					<DetailActions
 						menuLabel="More customer actions"

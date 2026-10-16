@@ -355,7 +355,7 @@ export const MeterDetailPage = (): ReactElement => {
 					<CreatedStamp key="created" iso={meter.createdAt} />,
 				]}
 				id={meter.id}
-				idLabel="Copy meter id"
+				idSubject="meter ID"
 				actions={
 					<DetailActions
 						menuLabel="More meter actions"

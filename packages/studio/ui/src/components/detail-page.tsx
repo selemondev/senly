@@ -1,4 +1,5 @@
 import { Card } from "@senly/ui/card";
+import { CopyButton } from "@senly/ui/copy-button";
 import { Skeleton } from "@senly/ui/skeleton";
 import { createLink } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
@@ -12,7 +13,6 @@ import type {
 
 import { detailDocumentTitle } from "../lib/detail-copy";
 import { useBackToList } from "../routes/customers/back-to-list";
-import { IdChip } from "../routes/customers/copy";
 import { DomainErrorPanel, isRecordNotFound } from "../routes/customers/errors";
 import { FieldGrid } from "./detail-fields";
 import { TimeCell } from "./time-cell";
@@ -75,6 +75,30 @@ export const CreatedStamp = ({ iso }: { iso: string }): ReactElement => (
 	</DetailStamp>
 );
 
+const IdChip = ({
+	id,
+	subject,
+}: {
+	id: string;
+	subject: string;
+}): ReactElement => (
+	<span className="domain-chip-group">
+		<CopyButton
+			value={id}
+			subject={subject}
+			variant="secondary"
+			iconPlacement="end"
+			className="domain-idchip"
+			title={id}
+			aria-label={`Copy ${subject} ${id}`}
+		>
+			<code className="domain-idchip__value" translate="no">
+				{id}
+			</code>
+		</CopyButton>
+	</span>
+);
+
 export type DetailHeaderProps = {
 	back: ReactNode;
 	title: ReactNode;
@@ -84,7 +108,7 @@ export type DetailHeaderProps = {
 	actions?: ReactNode;
 	meta?: ReadonlyArray<ReactNode>;
 	id: string;
-	idLabel: string;
+	idSubject: string;
 	headingRef: RefObject<HTMLHeadingElement | null>;
 };
 
@@ -97,7 +121,7 @@ export const DetailHeader = ({
 	actions,
 	meta = [],
 	id,
-	idLabel,
+	idSubject,
 	headingRef,
 }: DetailHeaderProps): ReactElement => {
 	useEffect(() => {
@@ -131,7 +155,7 @@ export const DetailHeader = ({
 					{meta.filter(
 						(item) => item !== null && item !== undefined && item !== false,
 					)}
-					<IdChip id={id} label={idLabel} />
+					<IdChip id={id} subject={idSubject} />
 				</div>
 			</div>
 		</div>

@@ -246,7 +246,7 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 					),
 				]}
 				id={delivery.id}
-				idLabel="Copy delivery id"
+				idSubject="delivery ID"
 				actions={
 					<DetailActions
 						menuLabel="More delivery actions"

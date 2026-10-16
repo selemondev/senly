@@ -736,7 +736,7 @@ export const ProductDetailPage = (): ReactElement => {
 				}
 				meta={[<CreatedStamp key="created" iso={product.createdAt} />]}
 				id={product.id}
-				idLabel="Copy product id"
+				idSubject="product ID"
 				actions={
 					<DetailActions
 						menuLabel="More product actions"

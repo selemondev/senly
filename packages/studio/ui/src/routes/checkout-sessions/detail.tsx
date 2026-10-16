@@ -1,5 +1,5 @@
-import { Button } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
+import { CopyButton } from "@senly/ui/copy-button";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
@@ -36,7 +36,6 @@ import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
-import { CopyIcon, useCopy } from "../customers/copy";
 import { initialEventsSearch } from "../events/search";
 import { initialCheckoutSessionsSearch } from "./search";
 import { CheckoutSessionExpireDialog } from "./write";
@@ -84,7 +83,6 @@ const CheckoutLinkValue = ({
 	linkUrl: string | null;
 	open: boolean;
 }): ReactElement => {
-	const [copied, copy] = useCopy();
 	if (linkUrl === null) {
 		return (
 			<span className="domain-field__value--empty">No shareable link</span>
@@ -108,18 +106,9 @@ const CheckoutLinkValue = ({
 			<span className="domain-field__value--mono" translate="no">
 				{linkUrl}
 			</span>
-			<Button
-				variant="ghost"
-				size="xs"
-				aria-label="Copy checkout link"
-				onClick={() => copy(linkUrl)}
-			>
-				<CopyIcon copied={copied} placement="inline-start" />
-				Copy
-			</Button>
-			<span className="studio-visually-hidden" role="status">
-				{copied ? "Copied checkout link" : ""}
-			</span>
+			<CopyButton value={linkUrl} subject="checkout link">
+				Copy link
+			</CopyButton>
 		</span>
 	);
 };
@@ -258,7 +247,7 @@ export const CheckoutSessionDetailPage = (): ReactElement => {
 					<CreatedStamp key="created" iso={session.createdAt} />,
 				]}
 				id={session.id}
-				idLabel="Copy session id"
+				idSubject="session ID"
 				actions={
 					<DetailActions
 						menuLabel="More checkout session actions"
