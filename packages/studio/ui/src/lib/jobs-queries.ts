@@ -261,7 +261,8 @@ export const useBulkJobs = (): UseMutationResult<
 	BulkResult,
 	Error,
 	BulkInput
-> => useJobsWrite((client, input: BulkInput) => client.bulkJobs(input));
+> =>
+	useJobsWrite((client, input: BulkInput) => client.bulkJobs(input), "caller");
 
 export const usePauseQueue = (): UseMutationResult<
 	QueueSummary,
