@@ -27,7 +27,7 @@ import {
 	SidebarProvider,
 	SidebarTrigger,
 } from "@senly/ui/sidebar";
-import { Toaster } from "@senly/ui/toast";
+import { toast, Toaster } from "@senly/ui/toast";
 import { formatForDisplay } from "@tanstack/react-hotkeys";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import {
@@ -47,6 +47,7 @@ import {
 	Sun,
 } from "lucide-react";
 import {
+	useCallback,
 	useEffect,
 	useLayoutEffect,
 	useMemo,
@@ -55,9 +56,11 @@ import {
 	useSyncExternalStore,
 } from "react";
 import type { ReactElement, ReactNode, RefObject } from "react";
+import { flushSync } from "react-dom";
 
 import type { Handshake } from "../lib/connector";
 import { createDomainClient } from "../lib/domain-client";
+import { explainDomainError, toastDomainError } from "../lib/domain-errors";
 import { useJobsAvailable } from "../lib/jobs-queries";
 import { RAIL_OPEN_KEY, usePersistedFlag } from "../lib/persisted-flag";
 import { useHandshake, useTestClocksEnabled } from "../lib/queries";
@@ -198,22 +201,27 @@ export const RootLayout = () => {
 	const { session, unpair } = useSession();
 	const { theme, toggleTheme, selectTheme } = useTheme();
 
-	if (session === null) {
-		return (
-			<BareFrame theme={theme} onToggleTheme={toggleTheme}>
-				<NotPairedState />
-			</BareFrame>
-		);
-	}
-
 	return (
-		<ConnectedShell
-			session={session}
-			onUnpair={unpair}
-			theme={theme}
-			onToggleTheme={toggleTheme}
-			onSelectTheme={selectTheme}
-		/>
+		<>
+			{session === null ? (
+				<BareFrame theme={theme} onToggleTheme={toggleTheme}>
+					<NotPairedState />
+				</BareFrame>
+			) : (
+				<ConnectedShell
+					key={session.client.id}
+					session={session}
+					onUnpair={() => {
+						flushSync(unpair);
+						document.getElementById("main")?.focus();
+					}}
+					theme={theme}
+					onToggleTheme={toggleTheme}
+					onSelectTheme={selectTheme}
+				/>
+			)}
+			<Toaster />
+		</>
 	);
 };
 
@@ -251,7 +259,6 @@ const BareFrame = ({
 		<main id="main" tabIndex={-1} className="studio-bare__main">
 			{children}
 		</main>
-		<Toaster />
 	</div>
 );
 
@@ -277,17 +284,24 @@ const ThemeButton = ({
 const SettingRow = ({
 	label,
 	description,
+	live = false,
 	control,
 }: {
 	label: string;
 	description?: string;
+	live?: boolean;
 	control: ReactNode;
 }) => (
 	<div className="studio-setting">
 		<span className="studio-setting__text">
 			<span className="studio-setting__label">{label}</span>
 			{description === undefined ? null : (
-				<span className="studio-setting__description">{description}</span>
+				<span
+					className="studio-setting__description"
+					role={live ? "status" : undefined}
+				>
+					{description}
+				</span>
 			)}
 		</span>
 		{control}
@@ -322,22 +336,42 @@ const SettingLinkRow = ({
 	</button>
 );
 
+type ConnectionCheck = { error: Error | null; at: Date };
+
+const checkCopy = (check: ConnectionCheck | null): string => {
+	if (check === null) return "Checks that the connector answers";
+	const time = check.at.toLocaleTimeString();
+	if (check.error === null) return `Connected · checked at ${time}`;
+	const copy = explainDomainError(check.error);
+	return `${copy.title} · checked at ${time}. ${copy.body}`;
+};
+
 const SettingsMenu = ({
 	gearRef,
 	handshake,
 	onOpenPersonalization,
 	onOpenReport,
-	onRefresh,
+	onCheckConnection,
 	onUnpair,
 }: {
 	handshake: Handshake;
 	onOpenPersonalization: () => void;
 	onOpenReport: () => void;
-	onRefresh: () => void;
+	onCheckConnection: () => Promise<Error | null>;
 	onUnpair: () => void;
 	gearRef: RefObject<HTMLButtonElement | null>;
 }) => {
 	const [open, setOpen] = useState(false);
+	const [checking, setChecking] = useState(false);
+	const [lastCheck, setLastCheck] = useState<ConnectionCheck | null>(null);
+
+	const check = async () => {
+		setChecking(true);
+		const error = await onCheckConnection();
+		setChecking(false);
+		setLastCheck({ error, at: new Date() });
+	};
+
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
 			<PopoverTrigger
@@ -383,16 +417,24 @@ const SettingsMenu = ({
 
 						<SettingRow
 							label="Connection status"
-							description="Re-read the connector handshake"
+							description={checkCopy(lastCheck)}
+							live
 							control={
-								<Button variant="outline" size="xs" onClick={onRefresh}>
-									Refresh
+								<Button
+									variant="outline"
+									size="xs"
+									pending={checking}
+									onClick={() => {
+										void check();
+									}}
+								>
+									Check connection
 								</Button>
 							}
 						/>
 						<SettingRow
 							label="Pairing"
-							description="Drop this token and disconnect"
+							description="Disconnects Studio from this connector"
 							control={
 								<Button
 									variant="outline"
@@ -402,7 +444,7 @@ const SettingsMenu = ({
 										onUnpair();
 									}}
 								>
-									Forget
+									Forget pairing
 								</Button>
 							}
 						/>
@@ -426,12 +468,9 @@ const ConnectedShell = ({
 	onToggleTheme: () => void;
 	onSelectTheme: (next: Theme) => void;
 }) => {
-	const {
-		data: handshake,
-		error,
-		isPending,
-		refetch,
-	} = useHandshake(session.client);
+	const { data: handshake, error, refetch } = useHandshake(session.client);
+	const [lastError, setLastError] = useState<Error | null>(null);
+	if (error !== null && error !== lastError) setLastError(error);
 	const testClocksOn = useTestClocksEnabled(
 		createDomainClient(session.client, session.pairing),
 		handshake,
@@ -462,11 +501,13 @@ const ConnectedShell = ({
 	const unpairReturn = useRef<HTMLElement | "settings" | null>(null);
 	const firstPath = useRef(true);
 
+	const connected = handshake !== undefined;
 	useLayoutEffect(() => {
+		if (!connected) return;
 		document.title = pageTitle(location.pathname, {
 			notFound: isUnmatched(router, location.pathname),
 		});
-	}, [location.pathname, router]);
+	}, [connected, location.pathname, router]);
 
 	useEffect(() => {
 		if (firstPath.current) {
@@ -488,6 +529,15 @@ const ConnectedShell = ({
 	const referenceHref =
 		SAME_ORIGIN_REFERENCE_URL ??
 		`${session.client.target}/reference/#token=${session.pairing.token}&port=${session.pairing.port}`;
+
+	const requestUnpair = useCallback(() => {
+		const focused = document.activeElement;
+		unpairReturn.current =
+			focused instanceof HTMLElement && focused !== document.body
+				? focused
+				: null;
+		setConfirmingUnpair(true);
+	}, []);
 
 	const actions = useMemo<StudioAction[]>(() => {
 		const list: StudioAction[] = [
@@ -516,11 +566,20 @@ const ConnectedShell = ({
 			list.push(
 				{
 					id: "connector.refresh",
-					label: "Refresh connector status",
+					label: "Check connection",
 					group: "Studio",
-					keywords: ["reload", "handshake"],
+					keywords: ["refresh", "reload", "status"],
 					run: () => {
-						void refetch();
+						void refetch().then((result) => {
+							if (result.error !== null) {
+								toastDomainError(result.error);
+								return;
+							}
+							toast.success({
+								title: `Connected to ${result.data?.appName ?? "the connector"}`,
+								description: session.client.target,
+							});
+						});
 					},
 				},
 				{
@@ -528,14 +587,7 @@ const ConnectedShell = ({
 					label: "Forget pairing…",
 					group: "Studio",
 					keywords: ["token", "re-pair", "sign out"],
-					run: () => {
-						const focused = document.activeElement;
-						unpairReturn.current =
-							focused instanceof HTMLElement && focused !== document.body
-								? focused
-								: null;
-						setConfirmingUnpair(true);
-					},
+					run: requestUnpair,
 				},
 			);
 		}
@@ -556,26 +608,58 @@ const ConnectedShell = ({
 			});
 		}
 		return list;
-	}, [theme, onToggleTheme, refetch, navigate, testClocksOn, jobsOn]);
+	}, [
+		theme,
+		onToggleTheme,
+		refetch,
+		requestUnpair,
+		session.client.target,
+		navigate,
+		testClocksOn,
+		jobsOn,
+	]);
 
 	useRegisterActions(actions);
 
+	const forgetPairing = (
+		<ForgetPairingDialog
+			open={confirmingUnpair}
+			onOpenChange={setConfirmingUnpair}
+			onConfirm={onUnpair}
+			finalFocus={() => {
+				const target =
+					unpairReturn.current === "settings"
+						? compact
+							? triggerRef.current
+							: gearRef.current
+						: unpairReturn.current;
+				unpairReturn.current = null;
+				if (target?.isConnected !== true) return true;
+				target.focus({ preventScroll: true });
+				return false;
+			}}
+		/>
+	);
+
 	if (handshake === undefined) {
 		return (
-			<BareFrame theme={theme} onToggleTheme={onToggleTheme}>
-				{isPending ? (
-					<ConnectorLoading />
-				) : (
-					<ConnectorErrorState
-						error={error ?? new Error("The connector did not answer.")}
-						baseUrl={session.client.target}
-						onRetry={() => {
-							void refetch();
-						}}
-						onUnpair={onUnpair}
-					/>
-				)}
-			</BareFrame>
+			<>
+				<BareFrame theme={theme} onToggleTheme={onToggleTheme}>
+					{lastError === null ? (
+						<ConnectorLoading />
+					) : (
+						<ConnectorErrorState
+							error={lastError}
+							baseUrl={session.client.target}
+							onRetry={async () => {
+								await refetch();
+							}}
+							onUnpair={requestUnpair}
+						/>
+					)}
+				</BareFrame>
+				{forgetPairing}
+			</>
 		);
 	}
 
@@ -667,9 +751,7 @@ const ConnectedShell = ({
 						setDrawerOpen(false);
 						setReportOpen(true);
 					}}
-					onRefresh={() => {
-						void refetch();
-					}}
+					onCheckConnection={async () => (await refetch()).error}
 					onUnpair={() => {
 						if (compact) drawerExit.current = "dialog";
 						unpairReturn.current = "settings";
@@ -750,26 +832,9 @@ const ConnectedShell = ({
 				target={session.client.target}
 				finalFocus={compact ? triggerRef : gearRef}
 			/>
-			<ForgetPairingDialog
-				open={confirmingUnpair}
-				onOpenChange={setConfirmingUnpair}
-				onConfirm={onUnpair}
-				finalFocus={() => {
-					const target =
-						unpairReturn.current === "settings"
-							? compact
-								? triggerRef.current
-								: gearRef.current
-							: unpairReturn.current;
-					unpairReturn.current = null;
-					if (target?.isConnected !== true) return true;
-					target.focus({ preventScroll: true });
-					return false;
-				}}
-			/>
+			{forgetPairing}
 			<CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
 			<ActionHotkeys />
-			<Toaster />
 		</ConnectionContext.Provider>
 	);
 };

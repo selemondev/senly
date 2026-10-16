@@ -162,15 +162,15 @@ export const RECONNECT_INSTRUCTION =
 export const CONNECTOR_COPY: Record<ConnectorFailureKind, LaneCopy> = {
 	unreachable: {
 		title: "The connector stopped answering",
-		body: "Nothing is listening where the pairing points. Restart the app with SENLY_STUDIO=1 and open the pairing link it prints.",
+		body: RECONNECT_INSTRUCTION,
 	},
 	unauthorized: {
-		title: "The pairing token is stale",
-		body: "The connector rotates its token every run. Open the pairing link the current run printed.",
+		title: "This pairing expired",
+		body: "The connector prints a new pairing link on every run. Open the link from the current run.",
 	},
 	forbidden: {
-		title: "This origin is not allowed",
-		body: "The connector refused this page's origin. Open Studio from the URL the connector printed.",
+		title: "Origin not allowed",
+		body: "The connector refused this page's address. Open Studio from the URL the connector printed.",
 	},
 	protocol: {
 		title: "Unexpected connector response",

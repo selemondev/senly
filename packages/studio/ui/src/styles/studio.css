@@ -100,16 +100,6 @@ body {
 	font-size: var(--senly-text-sm);
 }
 
-.studio-state__command {
-	margin: 0;
-	padding: 10px 12px;
-	border: 1px solid var(--senly-color-border);
-	border-radius: var(--senly-radius-control);
-	background: var(--senly-color-raised);
-	font-family: var(--senly-font-mono);
-	overflow-x: auto;
-}
-
 .studio-state__actions {
 	display: flex;
 	flex-wrap: wrap;
