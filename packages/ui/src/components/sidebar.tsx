@@ -133,9 +133,45 @@ function makeDiv(slot: string, base: string) {
 }
 
 const SidebarHeader = makeDiv("sidebar-header", "senly-sidebar__header");
-const SidebarContent = makeDiv("sidebar-content", "senly-sidebar__content");
+
+type SidebarContentProps = ComponentPropsWithoutRef<"div"> & {
+	density?: "default" | "compact";
+};
+
+const SidebarContent = forwardRef<HTMLDivElement, SidebarContentProps>(
+	function SidebarContent({ className, density = "default", ...props }, ref) {
+		return (
+			<div
+				ref={ref}
+				data-slot="sidebar-content"
+				data-density={density === "compact" ? "compact" : undefined}
+				className={cn("senly-sidebar__content", className)}
+				{...props}
+			/>
+		);
+	},
+);
+
 const SidebarFooter = makeDiv("sidebar-footer", "senly-sidebar__footer");
-const SidebarGroup = makeDiv("sidebar-group", "senly-sidebar__group");
+
+type SidebarGroupProps = ComponentPropsWithoutRef<"div"> & {
+	pinned?: boolean;
+};
+
+const SidebarGroup = forwardRef<HTMLDivElement, SidebarGroupProps>(
+	function SidebarGroup({ className, pinned = false, ...props }, ref) {
+		return (
+			<div
+				ref={ref}
+				data-slot="sidebar-group"
+				data-pinned={pinned ? "" : undefined}
+				className={cn("senly-sidebar__group", className)}
+				{...props}
+			/>
+		);
+	},
+);
+
 const SidebarGroupLabel = makeDiv(
 	"sidebar-group-label",
 	"senly-sidebar__group-label",
@@ -198,7 +234,12 @@ const SidebarMenuButton = forwardRef<HTMLElement, SidebarMenuButtonProps>(
 	},
 );
 
-export type { SidebarProps, SidebarProviderProps };
+export type {
+	SidebarContentProps,
+	SidebarGroupProps,
+	SidebarProps,
+	SidebarProviderProps,
+};
 export {
 	Sidebar,
 	SidebarContent,
