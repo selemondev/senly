@@ -587,7 +587,7 @@ const ConnectedShell = ({
 				</span>
 				<span className="studio-sidebar__product">Senly Studio</span>
 			</SidebarHeader>
-			<SidebarContent>
+			<SidebarContent density="compact">
 				{NAV_GROUPS.map((group) => {
 					const rows = (
 						<SidebarMenu>
@@ -618,14 +618,14 @@ const ConnectedShell = ({
 
 					if (group.label === undefined) {
 						return (
-							<SidebarGroup key={group.id} className="studio-nav-group--top">
+							<SidebarGroup key={group.id} pinned>
 								{rows}
 							</SidebarGroup>
 						);
 					}
 
 					return (
-						<SidebarGroup key={group.id} className="studio-nav-group">
+						<SidebarGroup key={group.id}>
 							<Collapsible
 								open={isSectionOpen(group, sections, location.pathname)}
 								onOpenChange={(next: boolean) => {
