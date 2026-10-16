@@ -5,6 +5,7 @@ import type { ComponentPropsWithoutRef } from "react";
 import { forwardRef } from "react";
 
 import { cn } from "../lib/utils";
+import { CheckIcon } from "./icons";
 
 function ChevronIcon() {
 	return (
@@ -13,20 +14,6 @@ function ChevronIcon() {
 				d="m4 6 4 4 4-4"
 				stroke="currentColor"
 				strokeWidth="1.5"
-				strokeLinecap="round"
-				strokeLinejoin="round"
-			/>
-		</svg>
-	);
-}
-
-function CheckIcon() {
-	return (
-		<svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-			<path
-				d="M13 4.5 6.5 11 3.5 8"
-				stroke="currentColor"
-				strokeWidth="2"
 				strokeLinecap="round"
 				strokeLinejoin="round"
 			/>
