@@ -127,7 +127,7 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 				}
 				meta={[<CreatedStamp key="created" iso={endpoint.createdAt} />]}
 				id={endpoint.id}
-				idLabel="Copy webhook endpoint id"
+				idSubject="webhook endpoint ID"
 			/>
 			<Card className="domain-card">
 				<h2 className="domain-card__title">Details</h2>

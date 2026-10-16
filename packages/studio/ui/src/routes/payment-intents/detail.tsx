@@ -158,7 +158,7 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 					<CreatedStamp key="created" iso={intent.createdAt} />,
 				]}
 				id={intent.id}
-				idLabel="Copy payment intent id"
+				idSubject="payment intent ID"
 			/>
 
 			<Card className="domain-card">

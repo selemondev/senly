@@ -440,7 +440,7 @@ export const PaymentMethodDetailPage = (): ReactElement => {
 					<CreatedStamp key="created" iso={paymentMethod.createdAt} />,
 				]}
 				id={paymentMethod.id}
-				idLabel="Copy payment method id"
+				idSubject="payment method ID"
 				actions={
 					<DetailActions
 						menuLabel="More payment method actions"

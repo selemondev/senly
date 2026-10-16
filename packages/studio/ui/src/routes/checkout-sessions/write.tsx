@@ -8,6 +8,7 @@ import {
 	AlertDialogTitle,
 } from "@senly/ui/alert-dialog";
 import { Button } from "@senly/ui/button";
+import { useCopy } from "@senly/ui/copy-button";
 import {
 	Field,
 	FieldControl,
@@ -50,7 +51,6 @@ import {
 	useExpireCheckoutSession,
 } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
-import { writeClipboard } from "../customers/copy";
 import { DiscardGuard } from "../customers/write";
 import { focusFirstInvalid, NumberField } from "../invoices/write";
 import { SubmitButton } from "../prices/write";
@@ -119,17 +119,6 @@ const invalidBoxes = (
 	["linkBaseUrl", errors.linkBaseUrl],
 ];
 
-const copyLink = async (linkUrl: string): Promise<void> => {
-	if (await writeClipboard(linkUrl)) {
-		toast({ title: "Link copied" });
-		return;
-	}
-	toast({
-		title: "Couldn't copy the link",
-		description: "Open the session and use Copy beside the link.",
-	});
-};
-
 export const CheckoutSessionCreateSheet = ({
 	open,
 	onOpenChange,
@@ -140,6 +129,7 @@ export const CheckoutSessionCreateSheet = ({
 	const client = useDomainClient();
 	const navigate = useNavigate();
 	const create = useCreateCheckoutSession(client, open ? "inline" : "toast");
+	const copy = useCopy();
 	const [values, setValues] = useState<CheckoutFormValues>(emptyCheckoutForm);
 	const [errors, setErrors] = useState<CheckoutFormErrors>({});
 	const [discarding, setDiscarding] = useState(false);
@@ -224,7 +214,8 @@ export const CheckoutSessionCreateSheet = ({
 							? undefined
 							: {
 									label: "Copy link",
-									onClick: () => void copyLink(linkUrl),
+									onClick: () =>
+										copy({ text: linkUrl, subject: "checkout link" }),
 								},
 				});
 				setValues(emptyCheckoutForm());

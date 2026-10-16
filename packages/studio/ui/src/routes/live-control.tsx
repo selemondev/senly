@@ -29,7 +29,7 @@ export const LiveControl = ({
 			<AnimatePresence mode="popLayout" initial={false}>
 				<motion.span
 					key={live ? "pause" : "play"}
-					className="domain-copy-icon"
+					className="domain-swap-icon"
 					data-icon="inline-start"
 					initial={{ opacity: 0, scale: 0.25, filter: "blur(4px)" }}
 					animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
