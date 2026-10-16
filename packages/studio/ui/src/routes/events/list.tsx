@@ -188,11 +188,16 @@ export const EventsListPage = (): ReactElement => {
 		clearObjectFilter();
 	};
 
+	const closeNewEvents = (): void => {
+		tail.clear();
+		typeInput.current?.focus();
+	};
+
 	const refreshList = (): void => {
 		void queryClient.invalidateQueries({
 			queryKey: studioQueryKeys.domain.events(client.id, query),
 		});
-		tail.clear();
+		closeNewEvents();
 	};
 
 	const rows = list.data?.data ?? [];
@@ -301,8 +306,8 @@ export const EventsListPage = (): ReactElement => {
 					<Button variant="outline" size="sm" onClick={refreshList}>
 						Show new events
 					</Button>
-					<Button variant="ghost" size="sm" onClick={tail.clear}>
-						Clear
+					<Button variant="ghost" size="sm" onClick={closeNewEvents}>
+						Dismiss new events
 					</Button>
 				</div>
 			)}
