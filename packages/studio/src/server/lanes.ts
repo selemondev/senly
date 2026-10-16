@@ -11,7 +11,12 @@ import type { SystemRoute } from "../lanes/system";
 import { StudioInstanceError } from "./instance-error";
 
 export type StudioInstance = {
-	options: { appName?: string; version?: string; database?: unknown };
+	options: {
+		appName?: string;
+		version?: string;
+		database?: unknown;
+		testClocks?: boolean;
+	};
 	$schema?: {
 		schemaVersion?: string;
 		tables?: ReadonlyArray<{ name: string }>;
@@ -38,6 +43,10 @@ export const resolveApiVersion = (instance: StudioInstance): string => {
 	}
 	return version;
 };
+
+export const testClocksEnabled = (instance: StudioInstance): boolean =>
+	instance.options.testClocks === true &&
+	instance.$api?.testClocks !== undefined;
 
 export const createStudioLanes = (input: {
 	instance: StudioInstance;

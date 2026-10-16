@@ -27,6 +27,7 @@ const bootConnector = async (
 		appName,
 		nodeEnv: "development",
 		readOnly,
+		testClocks: false,
 	});
 	const server = await bootOnFreePort((port) =>
 		startStudioConnector({
@@ -68,6 +69,7 @@ describe("studio connector", () => {
 		const info = (await granted.json()) as Record<string, unknown>;
 		expect(info.protocolVersion).toBe("1.0");
 		expect(info.apiVersion).toBe("2026-08-27");
+		expect(info.testClocks).toBe(false);
 	});
 
 	it("answers hosted-origin preflights with private-network access", async () => {
