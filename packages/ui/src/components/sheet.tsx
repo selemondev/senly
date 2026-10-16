@@ -86,6 +86,7 @@ function SheetFooter({ className, ...props }: ComponentPropsWithoutRef<"div">) {
 	return (
 		<div
 			data-slot="sheet-footer"
+			data-senly-toast-avoid=""
 			className={cn("senly-sheet__footer", className)}
 			{...props}
 		/>

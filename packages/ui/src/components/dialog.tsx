@@ -90,6 +90,7 @@ function DialogFooter({
 	return (
 		<div
 			data-slot="dialog-footer"
+			data-senly-toast-avoid=""
 			className={cn("senly-dialog__footer", className)}
 			{...props}
 		/>

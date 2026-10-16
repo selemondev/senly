@@ -152,7 +152,20 @@ const SidebarContent = forwardRef<HTMLDivElement, SidebarContentProps>(
 	},
 );
 
-const SidebarFooter = makeDiv("sidebar-footer", "senly-sidebar__footer");
+const SidebarFooter = forwardRef<
+	HTMLDivElement,
+	ComponentPropsWithoutRef<"div">
+>(function SidebarFooter({ className, ...props }, ref) {
+	return (
+		<div
+			ref={ref}
+			data-slot="sidebar-footer"
+			data-senly-toast-avoid=""
+			className={cn("senly-sidebar__footer", className)}
+			{...props}
+		/>
+	);
+});
 
 type SidebarGroupProps = ComponentPropsWithoutRef<"div"> & {
 	pinned?: boolean;
