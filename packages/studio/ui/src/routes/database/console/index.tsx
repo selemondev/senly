@@ -1,6 +1,7 @@
 import { Button } from "@senly/ui/button";
+import { CopyButton } from "@senly/ui/copy-button";
 import { getRouteApi } from "@tanstack/react-router";
-import { Link2, Play } from "lucide-react";
+import { LoaderCircle, Play } from "lucide-react";
 import {
 	lazy,
 	Suspense,
@@ -47,6 +48,10 @@ const DRAG_STEP = 24;
 const MIN_RESULTS_HEIGHT = 160;
 
 const NOTICE_MS = 4_000;
+
+const EMPTY_RUN_NOTICE = "Write a query to run.";
+
+const EMPTY_LINK_NOTICE = "Write a query to copy its link.";
 
 const ELAPSED_TICK_MS = 100;
 
@@ -151,12 +156,23 @@ export const SqlConsolePage = (): ReactElement => {
 		if (!runner.isPending) pendingRef.current = false;
 	}, [runner.isPending]);
 
+	const focusEditor = useCallback((): void => {
+		editorFocusTarget()?.focus();
+	}, [editorFocusTarget]);
+
+	const resetCancel = canceller.reset;
+
 	const run = useCallback(
 		(text: string, confirmationToken?: string): void => {
 			if (pendingRef.current) return;
 			const trimmed = text.trim();
-			if (trimmed === "") return;
+			if (trimmed === "") {
+				focusEditor();
+				setNotice(EMPTY_RUN_NOTICE);
+				return;
+			}
 			pendingRef.current = true;
+			resetCancel();
 			const runId = crypto.randomUUID();
 			runIdRef.current = runId;
 			runMutate(
@@ -165,30 +181,26 @@ export const SqlConsolePage = (): ReactElement => {
 					: { sql: trimmed, runId, confirmationToken },
 			);
 		},
-		[runMutate],
+		[runMutate, resetCancel, focusEditor],
 	);
 
+	const cancelPending = canceller.isPending;
 	const cancel = useCallback((): void => {
-		if (runIdRef.current === "") return;
+		if (runIdRef.current === "" || cancelPending) return;
 		cancelMutate(runIdRef.current);
-	}, [cancelMutate]);
+	}, [cancelMutate, cancelPending]);
 
-	const share = useCallback((): void => {
-		const target = shareableSearch(sql);
-		if (target.sql === undefined) {
-			void navigator.clipboard.writeText(sql).then(
-				() => setNotice("Too long for a link — the SQL is on your clipboard."),
-				() => setNotice("The browser refused the clipboard."),
-			);
-			return;
-		}
+	const shareTarget = shareableSearch(sql).sql;
+	const shareLink = (): string => {
+		if (shareTarget === undefined) return sql;
 		const url = new URL(window.location.href);
-		url.search = new URLSearchParams({ sql: target.sql }).toString();
-		void navigator.clipboard.writeText(url.toString()).then(
-			() => setNotice("Link copied."),
-			() => setNotice("The browser refused the clipboard."),
-		);
-	}, [sql]);
+		url.search = new URLSearchParams({ sql: shareTarget }).toString();
+		return url.toString();
+	};
+	const sqlEmpty = sql.trim() === "";
+	const linkable = sqlEmpty || shareTarget !== undefined;
+	const canceling = canceller.isPending || canceller.data?.cancelled === true;
+	if (notice !== "" && !sqlEmpty) setNotice("");
 
 	useEffect(() => {
 		if (notice === "") return;
@@ -292,7 +304,7 @@ export const SqlConsolePage = (): ReactElement => {
 							aria-busy="true"
 							title="Stop this run · Esc"
 						>
-							<span
+							<LoaderCircle
 								className="sql-console__spinner"
 								aria-hidden="true"
 								data-icon="inline-start"
@@ -304,7 +316,6 @@ export const SqlConsolePage = (): ReactElement => {
 							size="sm"
 							title="Run this query · Mod+Enter"
 							onClick={() => run(sql)}
-							disabled={sql.trim() === ""}
 						>
 							<Play size={14} aria-hidden="true" data-icon="inline-start" />
 							Run
@@ -312,24 +323,43 @@ export const SqlConsolePage = (): ReactElement => {
 					)}
 				</div>
 				<ConsolePickers sql={sql} onLoad={setSql} runner={runner} />
-				<Button
+				<CopyButton
 					size="sm"
-					variant="ghost"
-					onClick={share}
-					disabled={sql.trim() === ""}
+					value={shareLink}
+					subject={linkable ? "query link" : "SQL"}
+					title={
+						linkable
+							? undefined
+							: "Too long to share as a link · copies the SQL"
+					}
+					onClick={(event) => {
+						if (!sqlEmpty) return;
+						event.preventDefault();
+						focusEditor();
+						setNotice(EMPTY_LINK_NOTICE);
+					}}
 				>
-					<Link2 size={14} aria-hidden="true" data-icon="inline-start" />
-					Copy link
-				</Button>
-				<span className="sql-console__notice">
-					{showPending ? (
-						<span className="sql-console__elapsed" aria-hidden="true">
-							Running… {elapsedLabel(elapsedMs)}
-						</span>
-					) : (
-						notice
-					)}
-				</span>
+					{linkable ? "Copy link" : "Copy SQL"}
+				</CopyButton>
+				{showPending && canceller.error !== null ? (
+					<span
+						className="sql-console__notice sql-console__notice--error"
+						role="alert"
+					>
+						Couldn't cancel the query. Press Esc or Cancel to try again.
+					</span>
+				) : (
+					<span className="sql-console__notice">
+						{showPending ? (
+							<span className="sql-console__elapsed" aria-hidden="true">
+								{canceling ? "Canceling…" : "Running…"}{" "}
+								{elapsedLabel(elapsedMs)}
+							</span>
+						) : (
+							notice
+						)}
+					</span>
+				)}
 			</header>
 
 			<section className="sql-console__editor" ref={editorRef}>
