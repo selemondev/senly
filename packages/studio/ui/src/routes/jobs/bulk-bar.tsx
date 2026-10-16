@@ -196,7 +196,11 @@ export const JobsBulkBar = ({
 	};
 
 	return (
-		<section className="job-bulk-bar" aria-label="Selected jobs">
+		<section
+			className="job-bulk-bar"
+			aria-label="Selected jobs"
+			data-senly-toast-avoid=""
+		>
 			<span className="job-bulk-bar__count">
 				{`${COUNT.format(jobs.length)} selected`}
 			</span>
