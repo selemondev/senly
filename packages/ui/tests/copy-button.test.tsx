@@ -22,4 +22,17 @@ describe("CopyButton", () => {
 
 		expect(markup).not.toContain("aria-label");
 	});
+
+	it.each([false, null, undefined, ""])(
+		"names the button after its subject when children is %j",
+		(children) => {
+			const markup = renderToStaticMarkup(
+				<CopyButton value="cus_1" subject="customer ID">
+					{children}
+				</CopyButton>,
+			);
+
+			expect(markup).toContain('aria-label="Copy customer ID"');
+		},
+	);
 });
