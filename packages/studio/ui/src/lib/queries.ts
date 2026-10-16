@@ -758,16 +758,8 @@ export const useArchiveProduct = (
 export const useUnarchiveProduct = (
 	client: DomainClient,
 	id: string,
-): UseMutationResult<ProductSummary, Error, void> => {
-	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: () => client.unarchiveProduct(id),
-		onSuccess: () =>
-			queryClient.invalidateQueries({
-				queryKey: studioQueryKeys.domain.all(client.id),
-			}),
-	});
-};
+): UseMutationResult<ProductSummary, Error, void> =>
+	useDomainWrite(client, "caller", () => client.unarchiveProduct(id));
 
 export const useDeleteProduct = (
 	client: DomainClient,
