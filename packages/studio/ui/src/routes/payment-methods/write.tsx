@@ -1,3 +1,12 @@
+import {
+	AlertDialog,
+	AlertDialogClose,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+} from "@senly/ui/alert-dialog";
 import { Button } from "@senly/ui/button";
 import { Field, FieldControl, FieldError, FieldLabel } from "@senly/ui/field";
 import {
@@ -18,7 +27,7 @@ import {
 import { toast } from "@senly/ui/toast";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import type { ChangeEvent, ReactElement } from "react";
+import type { ChangeEvent, ReactElement, RefObject } from "react";
 
 import {
 	paymentMethodCreateInputSchema,
@@ -36,6 +45,7 @@ import {
 	useAttachPaymentMethod,
 	useCreatePaymentMethod,
 	useDeletePaymentMethod,
+	useDetachPaymentMethod,
 	useUpdatePaymentMethod,
 } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
@@ -585,5 +595,81 @@ export const PaymentMethodDeleteDialog = ({
 			pending={remove.isPending}
 			onDelete={submit}
 		/>
+	);
+};
+
+export const PaymentMethodDetachDialog = ({
+	paymentMethod,
+	landing,
+	open,
+	onOpenChange,
+}: {
+	paymentMethod: PaymentMethodSummary;
+	landing: RefObject<HTMLElement | null>;
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+}): ReactElement => {
+	const client = useDomainClient();
+	const detach = useDetachPaymentMethod(client, paymentMethod.id);
+	const moved = useRef(false);
+	const cancel = useRef<HTMLButtonElement>(null);
+
+	useEffect(() => {
+		if (open) moved.current = false;
+	}, [open]);
+
+	const { phoneNumber, customerName, state } = paymentMethod;
+	const from = customerName === null ? "its customer" : customerName;
+	const unlinked = `${phoneNumber} is unlinked from ${from} and can be attached again later.`;
+
+	const submit = (): void => {
+		detach.mutate(undefined, {
+			onSuccess: () => {
+				toast.success({
+					title: "Payment method detached",
+					description:
+						customerName === null
+							? phoneNumber
+							: `${phoneNumber} · ${customerName}`,
+				});
+				moved.current = true;
+				onOpenChange(false);
+			},
+		});
+	};
+
+	return (
+		<AlertDialog open={open} onOpenChange={onOpenChange}>
+			<AlertDialogContent
+				className="domain-write"
+				initialFocus={cancel}
+				finalFocus={() => (moved.current ? landing.current : true)}
+			>
+				<AlertDialogHeader>
+					<AlertDialogTitle>Detach this payment method?</AlertDialogTitle>
+					<AlertDialogDescription>
+						{state === "default"
+							? `${unlinked} The customer is left with no default payment method.`
+							: unlinked}
+					</AlertDialogDescription>
+				</AlertDialogHeader>
+				<AlertDialogFooter>
+					<AlertDialogClose
+						ref={cancel}
+						render={<Button variant="outline" size="sm" />}
+					>
+						Cancel
+					</AlertDialogClose>
+					<Button
+						variant="destructive"
+						size="sm"
+						pending={detach.isPending}
+						onClick={submit}
+					>
+						Detach payment method
+					</Button>
+				</AlertDialogFooter>
+			</AlertDialogContent>
+		</AlertDialog>
 	);
 };
