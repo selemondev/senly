@@ -260,11 +260,11 @@ export const SubscriptionsListPage = (): ReactElement => {
 						{search.customer === undefined ? null : (
 							<Button
 								variant="ghost"
-								size="icon"
+								size="icon-xs"
 								aria-label="Clear customer filter"
 								onClick={() => setSearch({ customer: undefined, ...firstPage })}
 							>
-								<X size={14} aria-hidden="true" />
+								<X aria-hidden="true" />
 							</Button>
 						)}
 						<Button
@@ -274,7 +274,7 @@ export const SubscriptionsListPage = (): ReactElement => {
 							pending={refreshing}
 							onClick={refresh}
 						>
-							<RefreshCw size={14} aria-hidden="true" />
+							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
 				</div>

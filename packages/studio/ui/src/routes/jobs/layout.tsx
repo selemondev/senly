@@ -131,7 +131,6 @@ export const JobsLayout = (): ReactElement => {
 								onClick={() => openSheet()}
 							>
 								<Plus
-									size={14}
 									aria-hidden="true"
 									data-icon={form === "icon" ? undefined : "inline-start"}
 								/>

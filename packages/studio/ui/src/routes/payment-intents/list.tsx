@@ -226,7 +226,7 @@ export const PaymentIntentsListPage = (): ReactElement => {
 							pending={refreshing}
 							onClick={refresh}
 						>
-							<RefreshCw size={14} aria-hidden="true" />
+							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
 				</div>
@@ -249,7 +249,7 @@ export const PaymentIntentsListPage = (): ReactElement => {
 						aria-label="Clear customer filter"
 						onClick={() => setSearch({ customer: undefined, ...firstPage })}
 					>
-						<X size={13} aria-hidden="true" />
+						<X aria-hidden="true" />
 					</Button>
 				</div>
 			)}

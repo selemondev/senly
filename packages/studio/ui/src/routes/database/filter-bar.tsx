@@ -74,7 +74,6 @@ export const FilterPopover = ({
 					<Button
 						variant={filters.length === 0 ? "outline" : "secondary"}
 						size="sm"
-						className="db-toolbar__button"
 					/>
 				}
 			>

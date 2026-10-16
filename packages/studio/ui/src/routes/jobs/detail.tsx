@@ -666,11 +666,7 @@ export const JobDetailPage = (): ReactElement => {
 										id: "retry",
 										label: "Retry job",
 										icon: (
-											<RotateCw
-												size={14}
-												aria-hidden="true"
-												data-icon="inline-start"
-											/>
+											<RotateCw aria-hidden="true" data-icon="inline-start" />
 										),
 										disabledReason: writeReason,
 										pending: retry.isPending,
@@ -682,11 +678,7 @@ export const JobDetailPage = (): ReactElement => {
 											label: "Run now",
 											name: "Run job now",
 											icon: (
-												<Play
-													size={14}
-													aria-hidden="true"
-													data-icon="inline-start"
-												/>
+												<Play aria-hidden="true" data-icon="inline-start" />
 											),
 											disabledReason: writeReason,
 											pending: promote.isPending,
@@ -698,13 +690,7 @@ export const JobDetailPage = (): ReactElement => {
 							{
 								id: "clone",
 								label: "Clone job",
-								icon: (
-									<CopyPlus
-										size={14}
-										aria-hidden="true"
-										data-icon="inline-start"
-									/>
-								),
+								icon: <CopyPlus aria-hidden="true" data-icon="inline-start" />,
 								disabledReason: writeReason,
 								onSelect: () => runAction("job.clone"),
 							},
@@ -712,13 +698,7 @@ export const JobDetailPage = (): ReactElement => {
 								id: "export",
 								label: "Export JSON",
 								name: "Export job as JSON",
-								icon: (
-									<Download
-										size={14}
-										aria-hidden="true"
-										data-icon="inline-start"
-									/>
-								),
+								icon: <Download aria-hidden="true" data-icon="inline-start" />,
 								onSelect: () => runAction("job.export"),
 							},
 						]}

@@ -232,7 +232,7 @@ export const InvoicesListPage = (): ReactElement => {
 						}
 						onClick={() => setCreating(true)}
 					>
-						<Plus size={14} aria-hidden="true" data-icon="inline-start" />
+						<Plus aria-hidden="true" data-icon="inline-start" />
 						Create invoice
 					</Button>
 				</div>
@@ -313,11 +313,11 @@ export const InvoicesListPage = (): ReactElement => {
 						{search.customer === undefined ? null : (
 							<Button
 								variant="ghost"
-								size="icon"
+								size="icon-xs"
 								aria-label="Clear customer filter"
 								onClick={() => setSearch({ customer: undefined, ...firstPage })}
 							>
-								<X size={14} aria-hidden="true" />
+								<X aria-hidden="true" />
 							</Button>
 						)}
 						<Button
@@ -327,7 +327,7 @@ export const InvoicesListPage = (): ReactElement => {
 							pending={refreshing}
 							onClick={refresh}
 						>
-							<RefreshCw size={14} aria-hidden="true" />
+							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
 				</div>

@@ -81,7 +81,7 @@ const TableRow = ({
 			data-active={active}
 			title={table.name}
 		>
-			<Table2 size={13} aria-hidden="true" className="db-tables__icon" />
+			<Table2 size={16} aria-hidden="true" className="db-tables__icon" />
 			<span className="db-tables__name" translate="no">
 				{table.name}
 			</span>
@@ -290,7 +290,6 @@ export const DatabaseLayout = (): ReactElement => {
 							<Button
 								variant={scope === "all" ? "ghost" : "secondary"}
 								size="icon-sm"
-								className="db-tables__action"
 								title="Filter tables"
 								aria-label="Filter tables"
 							/>
@@ -316,7 +315,6 @@ export const DatabaseLayout = (): ReactElement => {
 				<Button
 					variant="ghost"
 					size="icon-sm"
-					className="db-tables__action"
 					title="Refresh schema"
 					aria-label="Refresh schema"
 					pending={refreshing}

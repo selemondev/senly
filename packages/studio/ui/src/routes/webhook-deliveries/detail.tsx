@@ -257,11 +257,7 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 											id: "retry",
 											label: "Retry delivery",
 											icon: (
-												<RotateCw
-													size={14}
-													aria-hidden="true"
-													data-icon="inline-start"
-												/>
+												<RotateCw aria-hidden="true" data-icon="inline-start" />
 											),
 											disabledReason: readOnly,
 											pending: retry.isPending,

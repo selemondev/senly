@@ -8,7 +8,7 @@ export interface WebhookIconHandle {
 	stopAnimation: () => void;
 }
 
-interface WebhookIconProps extends HTMLAttributes<HTMLDivElement> {
+interface WebhookIconProps extends HTMLAttributes<HTMLSpanElement> {
 	size?: number;
 }
 
@@ -47,7 +47,7 @@ const WebhookIcon = forwardRef<WebhookIconHandle, WebhookIconProps>(
 		});
 
 		const handleMouseEnter = useCallback(
-			(e: React.MouseEvent<HTMLDivElement>) => {
+			(e: React.MouseEvent<HTMLSpanElement>) => {
 				if (isControlledRef.current) {
 					onMouseEnter?.(e);
 				} else {
@@ -58,7 +58,7 @@ const WebhookIcon = forwardRef<WebhookIconHandle, WebhookIconProps>(
 		);
 
 		const handleMouseLeave = useCallback(
-			(e: React.MouseEvent<HTMLDivElement>) => {
+			(e: React.MouseEvent<HTMLSpanElement>) => {
 				if (isControlledRef.current) {
 					onMouseLeave?.(e);
 				} else {
@@ -69,7 +69,7 @@ const WebhookIcon = forwardRef<WebhookIconHandle, WebhookIconProps>(
 		);
 
 		return (
-			<div
+			<span
 				className={className}
 				onMouseEnter={handleMouseEnter}
 				onMouseLeave={handleMouseLeave}
@@ -102,7 +102,7 @@ const WebhookIcon = forwardRef<WebhookIconHandle, WebhookIconProps>(
 						variants={VARIANTS}
 					/>
 				</svg>
-			</div>
+			</span>
 		);
 	},
 );

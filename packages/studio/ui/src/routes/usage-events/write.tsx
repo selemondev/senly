@@ -129,7 +129,7 @@ const PropertiesEditor = ({
 						disabled={disabled}
 						onClick={() => onProperties(removeMetadataRow(rows, row.id))}
 					>
-						<X size={13} aria-hidden="true" />
+						<X aria-hidden="true" />
 					</Button>
 				</div>
 			);
@@ -143,7 +143,7 @@ const PropertiesEditor = ({
 			aria-describedby={countedError === undefined ? undefined : countedErrorId}
 			onClick={() => onProperties(addMetadataRow(rows))}
 		>
-			<Plus size={13} aria-hidden="true" data-icon="inline-start" />
+			<Plus aria-hidden="true" data-icon="inline-start" />
 			Add property
 		</Button>
 		{countedError === undefined ? null : (

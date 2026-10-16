@@ -562,7 +562,7 @@ export const InvoiceDetailPage = (): ReactElement => {
 							}
 							onClick={() => setLineSheet({ open: true, line: null })}
 						>
-							<Plus size={13} aria-hidden="true" data-icon="inline-start" />
+							<Plus aria-hidden="true" data-icon="inline-start" />
 							Add line
 						</Button>
 					) : undefined

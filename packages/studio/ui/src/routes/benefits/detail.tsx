@@ -488,7 +488,7 @@ export const BenefitDetailPage = (): ReactElement => {
 				id: "edit",
 				label: "Edit",
 				name: "Edit benefit",
-				icon: <Pencil size={13} aria-hidden="true" data-icon="inline-start" />,
+				icon: <Pencil aria-hidden="true" data-icon="inline-start" />,
 				disabledReason: readOnly,
 				onSelect: () => setEditing(true),
 			},
