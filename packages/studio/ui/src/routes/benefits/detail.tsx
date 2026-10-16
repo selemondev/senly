@@ -570,7 +570,7 @@ export const BenefitDetailPage = (): ReactElement => {
 					<CreatedStamp key="created" iso={current.createdAt} />,
 				]}
 				id={current.id}
-				idLabel="Copy benefit id"
+				idSubject="benefit ID"
 				actions={
 					<DetailActions
 						menuLabel="More benefit actions"

@@ -308,7 +308,7 @@ export const DiscountDetailPage = (): ReactElement => {
 					<CreatedStamp key="created" iso={discount.createdAt} />,
 				]}
 				id={discount.id}
-				idLabel="Copy discount id"
+				idSubject="discount ID"
 				actions={
 					<DetailActions
 						menuLabel="More discount actions"
