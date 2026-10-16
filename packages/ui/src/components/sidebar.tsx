@@ -5,6 +5,7 @@ import { useRender } from "@base-ui/react/use-render";
 import type { ComponentPropsWithoutRef, MouseEvent } from "react";
 import { createContext, forwardRef, useContext, useState } from "react";
 
+import { TOAST_AVOID_ATTRIBUTE } from "../lib/toast-lift";
 import { cn } from "../lib/utils";
 
 interface SidebarContextValue {
@@ -160,7 +161,7 @@ const SidebarFooter = forwardRef<
 		<div
 			ref={ref}
 			data-slot="sidebar-footer"
-			data-senly-toast-avoid=""
+			{...{ [TOAST_AVOID_ATTRIBUTE]: "" }}
 			className={cn("senly-sidebar__footer", className)}
 			{...props}
 		/>

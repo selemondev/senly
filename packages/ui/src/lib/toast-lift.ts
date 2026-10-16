@@ -39,5 +39,7 @@ function toastLift(
 	return lift;
 }
 
+const TOAST_AVOID_ATTRIBUTE = "data-senly-toast-avoid";
+
 export type { Edges };
-export { toastLift };
+export { TOAST_AVOID_ATTRIBUTE, toastLift };

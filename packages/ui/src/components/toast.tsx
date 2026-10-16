@@ -4,7 +4,7 @@ import { Toast as ToastPrimitive } from "@base-ui/react/toast";
 import type { ReactElement, ReactNode, SVGProps } from "react";
 import { useEffect, useRef } from "react";
 
-import { toastLift } from "../lib/toast-lift";
+import { TOAST_AVOID_ATTRIBUTE, toastLift } from "../lib/toast-lift";
 import {
 	dismissToast,
 	manager,
@@ -195,7 +195,7 @@ function ToastDeck() {
 			const { left, right, bottom: shown } = deck.getBoundingClientRect();
 			const bottom = shown - shift;
 			const obstacles = Array.from(
-				document.querySelectorAll("[data-senly-toast-avoid]"),
+				document.querySelectorAll(`[${TOAST_AVOID_ATTRIBUTE}]`),
 			)
 				.filter(
 					(node) => node.closest('[aria-hidden="true"], [inert]') === null,
@@ -225,7 +225,7 @@ function ToastDeck() {
 			subtree: true,
 			childList: true,
 			characterData: true,
-			attributeFilter: ["data-senly-toast-avoid"],
+			attributeFilter: [TOAST_AVOID_ATTRIBUTE],
 		});
 		const resizes = new ResizeObserver(schedule);
 		resizes.observe(deck);
@@ -285,4 +285,4 @@ export type {
 	ToastPromiseSteps,
 	ToastType,
 };
-export { Toaster, toast };
+export { TOAST_AVOID_ATTRIBUTE, Toaster, toast };

@@ -4,6 +4,7 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import type { ComponentPropsWithoutRef } from "react";
 import { forwardRef } from "react";
 
+import { TOAST_AVOID_ATTRIBUTE } from "../lib/toast-lift";
 import { cn } from "../lib/utils";
 import { XIcon } from "./icons";
 
@@ -90,7 +91,7 @@ function DialogFooter({
 	return (
 		<div
 			data-slot="dialog-footer"
-			data-senly-toast-avoid=""
+			{...{ [TOAST_AVOID_ATTRIBUTE]: "" }}
 			className={cn("senly-dialog__footer", className)}
 			{...props}
 		/>
