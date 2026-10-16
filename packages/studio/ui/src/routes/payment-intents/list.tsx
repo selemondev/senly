@@ -33,6 +33,7 @@ import {
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { usePaymentIntentList } from "../../lib/queries";
+import { useRefresh } from "../../lib/use-refresh";
 import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
@@ -151,6 +152,7 @@ export const PaymentIntentsListPage = (): ReactElement => {
 
 	const query = useMemo(() => paymentIntentQueryFromSearch(search), [search]);
 	const list = usePaymentIntentList(client, query);
+	const { refresh, refreshing } = useRefresh(list.refetch);
 	const customerLabel = useCustomerLabel(search.customer);
 
 	const setSearch = (patch: Partial<PaymentIntentsSearch>): void => {
@@ -220,12 +222,9 @@ export const PaymentIntentsListPage = (): ReactElement => {
 						<Button
 							variant="ghost"
 							size="icon"
-							className="domain-list__refresh"
-							aria-label="Refresh"
-							data-busy={list.isFetching}
-							onClick={() => {
-								void list.refetch();
-							}}
+							aria-label="Refresh payment intents"
+							pending={refreshing}
+							onClick={refresh}
 						>
 							<RefreshCw size={14} aria-hidden="true" />
 						</Button>

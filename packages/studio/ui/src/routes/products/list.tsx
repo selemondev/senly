@@ -39,6 +39,7 @@ import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useDomainOverview, useProductList } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
+import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 
@@ -181,6 +182,7 @@ export const ProductsListPage = (): ReactElement => {
 
 	const query = useMemo(() => productQueryFromSearch(search), [search]);
 	const list = useProductList(client, query);
+	const { refresh, refreshing } = useRefresh(list.refetch);
 	const overview = useDomainOverview(client);
 	const total = overview.data?.counters.products;
 
@@ -317,12 +319,9 @@ export const ProductsListPage = (): ReactElement => {
 						<Button
 							variant="ghost"
 							size="icon"
-							className="domain-list__refresh"
-							aria-label="Refresh"
-							data-busy={list.isFetching}
-							onClick={() => {
-								void list.refetch();
-							}}
+							aria-label="Refresh products"
+							pending={refreshing}
+							onClick={refresh}
 						>
 							<RefreshCw size={14} aria-hidden="true" />
 						</Button>

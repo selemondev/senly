@@ -38,6 +38,7 @@ import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useBenefitList } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
+import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 import { DomainErrorPanel } from "../customers/errors";
@@ -159,6 +160,7 @@ export const BenefitsListPage = (): ReactElement => {
 
 	const query = useMemo(() => benefitQueryFromSearch(search), [search]);
 	const list = useBenefitList(client, query);
+	const { refresh, refreshing } = useRefresh(list.refetch);
 
 	const setSearch = (patch: Partial<BenefitsSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
@@ -321,12 +323,9 @@ export const BenefitsListPage = (): ReactElement => {
 						<Button
 							variant="ghost"
 							size="icon"
-							className="domain-list__refresh"
-							aria-label="Refresh"
-							data-busy={list.isFetching}
-							onClick={() => {
-								void list.refetch();
-							}}
+							aria-label="Refresh benefits"
+							pending={refreshing}
+							onClick={refresh}
 						>
 							<RefreshCw size={14} aria-hidden="true" />
 						</Button>

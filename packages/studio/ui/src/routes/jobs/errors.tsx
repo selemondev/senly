@@ -12,6 +12,7 @@ import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { listTimeTitle } from "../../lib/domain-format";
 import { useJobErrors } from "../../lib/jobs-queries";
+import { useRefresh } from "../../lib/use-refresh";
 import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
 import { queueLabel } from "./format";
@@ -186,6 +187,7 @@ const COLUMNS: ReadonlyArray<DomainColumn<ErrorRow>> = [
 
 export const JobErrorsPage = (): ReactElement => {
 	const errors = useJobErrors();
+	const { refresh, refreshing } = useRefresh(errors.refetch);
 	const data = errors.data;
 	const rows: ErrorRow[] =
 		data?.groups.map((group) => ({
@@ -213,12 +215,9 @@ export const JobErrorsPage = (): ReactElement => {
 				<Button
 					variant="ghost"
 					size="icon"
-					className="domain-list__refresh"
 					aria-label="Refresh error groups"
-					data-busy={errors.isFetching}
-					onClick={() => {
-						void errors.refetch();
-					}}
+					pending={refreshing}
+					onClick={refresh}
 				>
 					<RefreshCw size={14} aria-hidden="true" />
 				</Button>

@@ -35,6 +35,7 @@ import {
 	useEventTail,
 	useWebhookEndpointList,
 } from "../../lib/queries";
+import { useRefresh } from "../../lib/use-refresh";
 import { useDomainClient } from "../customers/client";
 import { DomainErrorPanel } from "../customers/errors";
 import { LiveControl } from "../live-control";
@@ -67,6 +68,7 @@ export const WebhookDeliveries = ({
 		[search, minute],
 	);
 	const list = useDeliveryList(client, query);
+	const { refresh, refreshing } = useRefresh(list.refetch);
 	const endpoints = useWebhookEndpointList(client, {
 		limit: DOMAIN_LIST_LIMIT_MAX,
 	});
@@ -245,10 +247,9 @@ export const WebhookDeliveries = ({
 						<Button
 							variant="ghost"
 							size="icon"
-							className="domain-list__refresh"
-							aria-label="Refresh"
-							data-busy={list.isFetching}
-							onClick={refetch}
+							aria-label="Refresh webhook deliveries"
+							pending={refreshing}
+							onClick={refresh}
 						>
 							<RefreshCw size={14} aria-hidden="true" />
 						</Button>

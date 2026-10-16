@@ -33,6 +33,7 @@ import {
 	usePersistedFlag,
 } from "../../lib/persisted-flag";
 import { useSchemaSnapshot } from "../../lib/queries";
+import { useRefresh } from "../../lib/use-refresh";
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
 import { useDatabaseClient } from "./client";
@@ -153,6 +154,7 @@ const useCompact = (target: RefObject<HTMLDivElement | null>): boolean => {
 export const DatabaseLayout = (): ReactElement => {
 	const client = useDatabaseClient();
 	const snapshot = useSchemaSnapshot(client);
+	const { refresh, refreshing } = useRefresh(snapshot.refetch);
 	const location = useLocation();
 	const navigate = useNavigate();
 	const urlSchema = useSearch({ strict: false }).schema;
@@ -317,10 +319,8 @@ export const DatabaseLayout = (): ReactElement => {
 					className="db-tables__action"
 					title="Refresh schema"
 					aria-label="Refresh schema"
-					disabled={snapshot.isFetching}
-					onClick={() => {
-						void snapshot.refetch();
-					}}
+					pending={refreshing}
+					onClick={refresh}
 				>
 					<RefreshCw aria-hidden="true" />
 				</Button>
