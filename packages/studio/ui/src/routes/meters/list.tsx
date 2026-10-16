@@ -221,7 +221,7 @@ export const MetersListPage = (): ReactElement => {
 						}
 						onClick={() => setCreating(true)}
 					>
-						<Plus size={14} aria-hidden="true" data-icon="inline-start" />
+						<Plus aria-hidden="true" data-icon="inline-start" />
 						Create meter
 					</Button>
 				</div>
@@ -270,7 +270,7 @@ export const MetersListPage = (): ReactElement => {
 							pending={refreshing}
 							onClick={refresh}
 						>
-							<RefreshCw size={14} aria-hidden="true" />
+							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
 				</div>

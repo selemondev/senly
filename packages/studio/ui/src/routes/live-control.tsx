@@ -36,11 +36,7 @@ export const LiveControl = ({
 					exit={{ opacity: 0, scale: 0.25, filter: "blur(4px)" }}
 					transition={{ type: "spring", duration: 0.3, bounce: 0 }}
 				>
-					{live ? (
-						<Pause size={14} aria-hidden="true" />
-					) : (
-						<Play size={14} aria-hidden="true" />
-					)}
+					{live ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
 				</motion.span>
 			</AnimatePresence>
 			{live ? `Pause live ${subject}` : `Watch live ${subject}`}

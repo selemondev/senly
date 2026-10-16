@@ -333,7 +333,7 @@ const TierEditor = ({
 						focusableWhenDisabled
 						onClick={() => onTiers(removeTier(tiers, index))}
 					>
-						<X size={13} aria-hidden="true" />
+						<X aria-hidden="true" />
 					</Button>
 				</div>
 			);
@@ -346,7 +346,7 @@ const TierEditor = ({
 			disabled={disabled}
 			onClick={() => onTiers(addTier(tiers))}
 		>
-			<Plus size={13} aria-hidden="true" data-icon="inline-start" />
+			<Plus aria-hidden="true" data-icon="inline-start" />
 			Add tier
 		</Button>
 		{errors.tiers === undefined ? null : (

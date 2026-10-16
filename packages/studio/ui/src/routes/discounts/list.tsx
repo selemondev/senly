@@ -226,7 +226,7 @@ export const DiscountsListPage = (): ReactElement => {
 						}
 						onClick={() => setCreating(true)}
 					>
-						<Plus size={14} aria-hidden="true" data-icon="inline-start" />
+						<Plus aria-hidden="true" data-icon="inline-start" />
 						Create discount
 					</Button>
 				</div>
@@ -297,7 +297,7 @@ export const DiscountsListPage = (): ReactElement => {
 							pending={refreshing}
 							onClick={refresh}
 						>
-							<RefreshCw size={14} aria-hidden="true" />
+							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
 				</div>

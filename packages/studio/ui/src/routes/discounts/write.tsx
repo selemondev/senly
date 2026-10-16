@@ -197,7 +197,7 @@ const CodeField = ({
 			/>
 			<InputGroupAddon align="inline-end">
 				<InputGroupButton disabled={disabled} onClick={onGenerate}>
-					<Shuffle aria-hidden="true" />
+					<Shuffle aria-hidden="true" data-icon="inline-start" />
 					Generate
 				</InputGroupButton>
 			</InputGroupAddon>

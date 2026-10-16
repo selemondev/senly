@@ -75,13 +75,11 @@ export const ConsoleExportMenu = ({
 	return (
 		<DropdownMenu open={open} onOpenChange={setOpen}>
 			<DropdownMenuTrigger
-				render={
-					<Button variant="ghost" size="xs" className="db-export__trigger" />
-				}
+				render={<Button variant="ghost" size="xs" />}
 				disabled={disabled}
 				title={`Export these ${unit} (⌘E)`}
 			>
-				<Download size={12} aria-hidden="true" data-icon="inline-start" />
+				<Download aria-hidden="true" data-icon="inline-start" />
 				Export
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="db-export__menu">
@@ -94,7 +92,7 @@ export const ConsoleExportMenu = ({
 						title={item.note}
 						onClick={() => save(item.format)}
 					>
-						<Download size={14} aria-hidden="true" />
+						<Download aria-hidden="true" />
 						Download {item.label}
 					</DropdownMenuItem>
 				))}
@@ -110,7 +108,7 @@ export const ConsoleExportMenu = ({
 							})
 						}
 					>
-						<Copy size={14} aria-hidden="true" />
+						<Copy aria-hidden="true" />
 						Copy {item.label}
 					</DropdownMenuItem>
 				))}
@@ -120,7 +118,7 @@ export const ConsoleExportMenu = ({
 					className="db-export__reason"
 					title="A console result has no single source table — a join has two, an expression none — and the wire contract carries no per-column table identity, so an INSERT would have to invent a table name. Export from a table page, which has one."
 				>
-					<FileCode2 size={14} aria-hidden="true" />
+					<FileCode2 aria-hidden="true" />
 					INSERT statements — needs a target table
 				</DropdownMenuItem>
 			</DropdownMenuContent>

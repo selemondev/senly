@@ -317,7 +317,7 @@ export const SqlConsolePage = (): ReactElement => {
 							title="Run this query · Mod+Enter"
 							onClick={() => run(sql)}
 						>
-							<Play size={14} aria-hidden="true" data-icon="inline-start" />
+							<Play aria-hidden="true" data-icon="inline-start" />
 							Run
 						</Button>
 					)}

@@ -247,11 +247,7 @@ export const ProductsListPage = (): ReactElement => {
 						}
 						onClick={() => setCreating(true)}
 					>
-						<PackagePlus
-							size={14}
-							aria-hidden="true"
-							data-icon="inline-start"
-						/>
+						<PackagePlus aria-hidden="true" data-icon="inline-start" />
 						Create product
 					</Button>
 				</div>
@@ -323,7 +319,7 @@ export const ProductsListPage = (): ReactElement => {
 							pending={refreshing}
 							onClick={refresh}
 						>
-							<RefreshCw size={14} aria-hidden="true" />
+							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
 				</div>

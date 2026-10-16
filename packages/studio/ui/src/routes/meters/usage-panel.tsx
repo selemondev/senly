@@ -318,7 +318,7 @@ export const MeterUsagePanel = ({
 						</p>
 						{onRecord === null ? null : (
 							<Button variant="outline" size="sm" onClick={onRecord}>
-								<Plus size={13} aria-hidden="true" data-icon="inline-start" />
+								<Plus aria-hidden="true" data-icon="inline-start" />
 								Record usage
 							</Button>
 						)}
@@ -377,11 +377,11 @@ export const MeterUsagePanel = ({
 						{picked === null ? null : (
 							<Button
 								variant="ghost"
-								size="icon"
+								size="icon-xs"
 								aria-label="Clear customer filter"
 								onClick={clearCustomer}
 							>
-								<X size={14} aria-hidden="true" />
+								<X aria-hidden="true" />
 							</Button>
 						)}
 					</div>

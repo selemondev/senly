@@ -1,4 +1,3 @@
-import { Badge } from "@senly/ui/badge";
 import { Card } from "@senly/ui/card";
 import { toast } from "@senly/ui/toast";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
@@ -35,6 +34,7 @@ import type { SkeletonCard } from "../../components/detail-page";
 import type { DomainColumn } from "../../components/domain-columns";
 import { JsonCard } from "../../components/json-card";
 import { RelatedCard, TimelineCard } from "../../components/related-cards";
+import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { physicalId, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { formatMoney, shortId } from "../../lib/domain-format";
@@ -79,13 +79,9 @@ export const DiscountStateBadge = ({
 }: {
 	state: DiscountState;
 }): ReactElement => (
-	<Badge
-		variant="secondary"
-		className="domain-status"
-		data-tone={DISCOUNT_STATES[state].tone}
-	>
+	<StatusBadge tone={DISCOUNT_STATES[state].tone}>
 		{DISCOUNT_STATES[state].label}
-	</Badge>
+	</StatusBadge>
 );
 
 export const redemptionsLabel = (
@@ -317,13 +313,7 @@ export const DiscountDetailPage = (): ReactElement => {
 								id: "edit",
 								label: "Edit",
 								name: "Edit discount",
-								icon: (
-									<Pencil
-										size={13}
-										aria-hidden="true"
-										data-icon="inline-start"
-									/>
-								),
+								icon: <Pencil aria-hidden="true" data-icon="inline-start" />,
 								disabledReason: readOnly,
 								onSelect: () => setEditing(true),
 							},

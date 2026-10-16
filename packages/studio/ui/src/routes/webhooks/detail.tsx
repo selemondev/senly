@@ -201,7 +201,7 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 											})
 										}
 									>
-										<ChevronLeft size={14} aria-hidden="true" />
+										<ChevronLeft aria-hidden="true" />
 									</Button>
 									<Button
 										variant="outline"
@@ -216,7 +216,7 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 											})
 										}
 									>
-										<ChevronRight size={14} aria-hidden="true" />
+										<ChevronRight aria-hidden="true" />
 									</Button>
 								</div>
 							</div>

@@ -106,7 +106,6 @@ const SortPopover = ({
 					<Button
 						variant={sort === null ? "outline" : "secondary"}
 						size="sm"
-						className="db-toolbar__button"
 						disabled={columns.length === 0}
 					/>
 				}
@@ -193,7 +192,6 @@ const ColumnsPopover = ({
 					<Button
 						variant={hiddenCount === 0 ? "outline" : "secondary"}
 						size="sm"
-						className="db-toolbar__button"
 						disabled={columns.length === 0}
 					/>
 				}
@@ -274,7 +272,6 @@ export const ExplorerToolbar = ({
 				<Button
 					variant="ghost"
 					size="icon-sm"
-					className="db-toolbar__icon"
 					aria-label={panel.collapsed ? "Show table list" : "Hide table list"}
 					title={panel.collapsed ? "Show table list" : "Hide table list"}
 					onClick={panel.toggle}
@@ -369,7 +366,6 @@ export const ExplorerToolbar = ({
 							<Button
 								variant="ghost"
 								size="xs"
-								className="db-toolbar__count"
 								title="Count every matching row"
 								pending={counting}
 								onClick={onCount}
@@ -382,7 +378,6 @@ export const ExplorerToolbar = ({
 						<Button
 							variant="ghost"
 							size="icon-sm"
-							className="db-toolbar__icon"
 							aria-label="Previous page"
 							title="Previous page"
 							disabled={!canPrevious}
@@ -394,7 +389,6 @@ export const ExplorerToolbar = ({
 						<Button
 							variant="ghost"
 							size="icon-sm"
-							className="db-toolbar__icon"
 							aria-label="Next page"
 							title="Next page"
 							disabled={!canNext}
@@ -409,7 +403,6 @@ export const ExplorerToolbar = ({
 				<Button
 					variant="ghost"
 					size="icon-sm"
-					className="db-toolbar__icon"
 					aria-label={view === "data" ? "Refresh rows" : "Refresh structure"}
 					title={view === "data" ? "Refresh rows" : "Refresh structure"}
 					pending={refreshing}

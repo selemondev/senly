@@ -1,3 +1,4 @@
+import { Alert, AlertDescription } from "@senly/ui/alert";
 import { Card } from "@senly/ui/card";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { TriangleAlert } from "lucide-react";
@@ -304,10 +305,12 @@ export const ReceiptDetailPage = (): ReactElement => {
 			<Card className="domain-card">
 				<h2 className="domain-card__title">Matched to</h2>
 				{receipt.match === "unmatched" ? (
-					<p className="receipt-note">
-						<TriangleAlert size={13} aria-hidden="true" />
-						No invoice or payment intent claims this receipt.
-					</p>
+					<Alert variant="warning" role="note">
+						<TriangleAlert aria-hidden="true" />
+						<AlertDescription>
+							No invoice or payment intent claims this receipt.
+						</AlertDescription>
+					</Alert>
 				) : null}
 				<FieldGrid>
 					<Field

@@ -301,13 +301,13 @@ export const CheckoutSessionCreateSheet = ({
 										</span>
 										<Button
 											variant="ghost"
-											size="icon-sm"
+											size="icon"
 											aria-label={`Remove line item ${index + 1}`}
 											data-line-remove
 											disabled={pending || onlyLine}
 											onClick={() => removeLine(line.id, index)}
 										>
-											<X size={13} aria-hidden="true" />
+											<X aria-hidden="true" />
 										</Button>
 									</div>
 									<Field
@@ -348,7 +348,7 @@ export const CheckoutSessionCreateSheet = ({
 							disabled={pending}
 							onClick={() => change(withLineAdded)}
 						>
-							<Plus size={13} aria-hidden="true" data-icon="inline-start" />
+							<Plus aria-hidden="true" data-icon="inline-start" />
 							Add line item
 						</Button>
 					</div>

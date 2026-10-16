@@ -238,7 +238,7 @@
 @container jobs-overview (width < 30rem) {
 	.jobs-attention__row:not(.jobs-attention__row--only) .jobs-attention__icon {
 		align-self: start;
-		margin-top: 1px;
+		margin-top: calc((1lh - 1rem) / 2);
 	}
 
 	.jobs-attention__body {

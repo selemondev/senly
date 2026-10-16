@@ -46,6 +46,7 @@ import {
 	Settings,
 	Sun,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import {
 	useCallback,
 	useEffect,
@@ -178,17 +179,12 @@ const NavRow = ({
 				onBlur={stop}
 				onClick={onActivate}
 			>
-				<Icon
-					ref={icon}
-					size={15}
-					aria-hidden="true"
-					className="studio-nav__icon"
-				/>
+				<Icon ref={icon} aria-hidden="true" className="studio-nav__icon" />
 				<span className="studio-nav__label">{item.label}</span>
 				{item.external === true ? (
 					<ArrowUpRight
-						size={12}
 						aria-hidden="true"
+						data-icon="inline-end"
 						className="studio-nav__external"
 					/>
 				) : null}
@@ -277,7 +273,22 @@ const ThemeButton = ({
 			theme === "dark" ? "Switch to light theme" : "Switch to dark theme"
 		}
 	>
-		{theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
+		<AnimatePresence mode="popLayout" initial={false}>
+			<motion.span
+				key={theme}
+				className="studio-swap-icon"
+				initial={{ opacity: 0, scale: 0.25, filter: "blur(4px)" }}
+				animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
+				exit={{ opacity: 0, scale: 0.25, filter: "blur(4px)" }}
+				transition={{ type: "spring", duration: 0.3, bounce: 0 }}
+			>
+				{theme === "dark" ? (
+					<Sun aria-hidden="true" />
+				) : (
+					<Moon aria-hidden="true" />
+				)}
+			</motion.span>
+		</AnimatePresence>
 	</Button>
 );
 
@@ -377,8 +388,8 @@ const SettingsMenu = ({
 			<PopoverTrigger
 				ref={gearRef}
 				render={
-					<Button variant="ghost" size="icon-sm" aria-label="Settings">
-						<Settings size={15} aria-hidden="true" />
+					<Button variant="ghost" size="icon" aria-label="Settings">
+						<Settings aria-hidden="true" />
 					</Button>
 				}
 			/>
@@ -726,7 +737,7 @@ const ConnectedShell = ({
 								>
 									{group.label}
 									<ChevronDown
-										size={13}
+										size={14}
 										aria-hidden="true"
 										className="studio-nav__disclosure"
 									/>
@@ -801,7 +812,7 @@ const ConnectedShell = ({
 							aria-expanded={compact ? drawerOpen : railOpen}
 						/>
 						<Button variant="outline" onClick={() => setPaletteOpen(true)}>
-							<Search size={14} aria-hidden="true" data-icon="inline-start" />
+							<Search aria-hidden="true" data-icon="inline-start" />
 							<span>Search actions</span>
 							<Kbd className="studio-shortcut">
 								{formatForDisplay(PALETTE_HOTKEY)}

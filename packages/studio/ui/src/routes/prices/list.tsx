@@ -161,14 +161,14 @@ const ProductPicker = ({
 			{value === undefined ? null : (
 				<Button
 					variant="ghost"
-					size="icon"
+					size="icon-xs"
 					aria-label="Clear product filter"
 					onClick={() => {
 						box.clear();
 						onValueChange(undefined);
 					}}
 				>
-					<X size={14} aria-hidden="true" />
+					<X aria-hidden="true" />
 				</Button>
 			)}
 		</div>
@@ -447,7 +447,7 @@ export const PricesListPage = (): ReactElement => {
 							pending={refreshing}
 							onClick={refresh}
 						>
-							<RefreshCw size={14} aria-hidden="true" />
+							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
 				</div>

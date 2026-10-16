@@ -237,7 +237,7 @@ const FeaturesEditor = ({
 						disabled={disabled}
 						onClick={() => onChange(features.filter((_, at) => at !== index))}
 					>
-						<X size={13} aria-hidden="true" />
+						<X aria-hidden="true" />
 					</Button>
 				</div>
 			);
@@ -249,7 +249,7 @@ const FeaturesEditor = ({
 			disabled={disabled}
 			onClick={() => onChange([...features, ""])}
 		>
-			<Plus size={13} aria-hidden="true" data-icon="inline-start" />
+			<Plus aria-hidden="true" data-icon="inline-start" />
 			Add feature
 		</Button>
 		{error === undefined ? null : (

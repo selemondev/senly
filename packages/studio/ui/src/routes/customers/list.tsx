@@ -221,7 +221,7 @@ export const CustomersListPage = (): ReactElement => {
 						}
 						onClick={() => setCreating(true)}
 					>
-						<UserPlus size={14} aria-hidden="true" data-icon="inline-start" />
+						<UserPlus aria-hidden="true" data-icon="inline-start" />
 						Create customer
 					</Button>
 				</div>
@@ -265,7 +265,7 @@ export const CustomersListPage = (): ReactElement => {
 						pending={refreshing}
 						onClick={refresh}
 					>
-						<RefreshCw size={14} aria-hidden="true" />
+						<RefreshCw aria-hidden="true" />
 					</Button>
 				</div>
 			</div>

@@ -1,4 +1,3 @@
-import { Badge } from "@senly/ui/badge";
 import { Card } from "@senly/ui/card";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
@@ -65,13 +64,9 @@ export const MeterStatusBadge = ({
 }: {
 	active: boolean;
 }): ReactElement => (
-	<Badge
-		variant="secondary"
-		className="domain-status"
-		data-tone={active ? "positive" : "neutral"}
-	>
+	<StatusBadge tone={active ? "positive" : "neutral"}>
 		{active ? "Active" : "Inactive"}
-	</Badge>
+	</StatusBadge>
 );
 
 const MeterFields = ({ detail }: { detail: MeterDetail }): ReactElement => {
@@ -364,9 +359,7 @@ export const MeterDetailPage = (): ReactElement => {
 								id: "record",
 								label: "Record usage",
 								name: "Record usage for this meter",
-								icon: (
-									<Plus size={13} aria-hidden="true" data-icon="inline-start" />
-								),
+								icon: <Plus aria-hidden="true" data-icon="inline-start" />,
 								disabledReason: recordReason,
 								onSelect: () => setRecording(true),
 							},
@@ -374,13 +367,7 @@ export const MeterDetailPage = (): ReactElement => {
 								id: "rename",
 								label: "Rename",
 								name: "Rename meter",
-								icon: (
-									<Pencil
-										size={13}
-										aria-hidden="true"
-										data-icon="inline-start"
-									/>
-								),
+								icon: <Pencil aria-hidden="true" data-icon="inline-start" />,
 								disabledReason: readOnly,
 								onSelect: () => setRenaming(true),
 							},
