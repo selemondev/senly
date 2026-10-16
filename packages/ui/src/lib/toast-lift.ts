@@ -10,11 +10,18 @@ function toastLift(
 	obstacles: readonly Edges[],
 	gap: number,
 ): number {
+	if (
+		![gap, deck.top, deck.right, deck.bottom, deck.left].every(Number.isFinite)
+	)
+		return 0;
+	const solid = obstacles.filter((box) =>
+		[box.top, box.right, box.bottom, box.left].every(Number.isFinite),
+	);
 	let lift = 0;
 	let raised = true;
 	while (raised) {
 		raised = false;
-		for (const box of obstacles) {
+		for (const box of solid) {
 			if (
 				box.right <= box.left ||
 				box.bottom <= box.top ||
