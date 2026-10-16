@@ -123,6 +123,7 @@ const handshake = () =>
 		appName: "system-routes-test",
 		nodeEnv: "development",
 		readOnly: false,
+		testClocks: false,
 	});
 
 const bootSystem = async (

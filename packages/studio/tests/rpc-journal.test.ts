@@ -109,6 +109,7 @@ const bootJournalled = async (
 				appName: "journal-test",
 				nodeEnv: "development",
 				readOnly: false,
+				testClocks: false,
 			}),
 			domain: ROUTES,
 			journal,

@@ -11,6 +11,7 @@ export const handshakeSchema = z.object({
 	appName: z.string(),
 	environment: z.enum(["development", "test", "production"]),
 	readOnly: z.boolean(),
+	testClocks: z.boolean().optional(),
 });
 
 export type Handshake = z.infer<typeof handshakeSchema>;

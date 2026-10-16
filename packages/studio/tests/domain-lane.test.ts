@@ -1421,6 +1421,7 @@ describe.skipIf(writeSkip !== null)(
 						appName: "studio-writes-test",
 						nodeEnv: "development",
 						readOnly: false,
+						testClocks: false,
 					}),
 					domain: domainRoutes(lane),
 				}),
