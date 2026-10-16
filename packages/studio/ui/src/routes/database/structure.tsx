@@ -185,7 +185,6 @@ export const StructureView = ({ meta }: { meta: TableMeta }): ReactElement => (
 											{key.columns.join(", ")}
 										</span>
 										<ArrowRight
-											size={12}
 											aria-hidden="true"
 											className="db-structure__arrow"
 										/>
