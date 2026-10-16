@@ -107,7 +107,11 @@ export function CopyButton({
 	onClick,
 }: CopyButtonProps): ReactElement {
 	const { copied, copy } = useInlineCopy();
-	const labelled = children !== undefined;
+	const labelled =
+		children != null &&
+		children !== false &&
+		children !== true &&
+		children !== "";
 	const icon = (
 		<span
 			className="senly-copy-swap"
