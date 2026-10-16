@@ -17,6 +17,8 @@ import { useId, useState } from "react";
 import type { ChangeEvent, FormEvent, ReactElement } from "react";
 
 import type { TestClockSummary } from "../../../../src/lanes/domain/contract";
+import { SheetError } from "../../components/sheet-error";
+import { useResetOnOpen } from "../../components/use-reset-on-open";
 import { useCreateTestClock, useDeleteTestClock } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 import { ConfirmDeleteDialog } from "../customers/write";
@@ -37,7 +39,7 @@ export const TestClockCreateSheet = ({
 }): ReactElement => {
 	const client = useDomainClient();
 	const navigate = useNavigate();
-	const create = useCreateTestClock(client);
+	const create = useCreateTestClock(client, open ? "inline" : "toast");
 	const formId = useId();
 	const startId = useId();
 	const startErrorId = useId();
@@ -46,6 +48,7 @@ export const TestClockCreateSheet = ({
 		localInputValue(new Date().toISOString()),
 	);
 	const [errors, setErrors] = useState<CreateErrors>({});
+	useResetOnOpen(open, create);
 
 	const submit = (event: FormEvent<HTMLFormElement>): void => {
 		event.preventDefault();
@@ -113,6 +116,7 @@ export const TestClockCreateSheet = ({
 							{errors.frozenTime}
 						</FieldError>
 					</Field>
+					<SheetError error={create.error} />
 				</form>
 				<SheetFooter>
 					<SheetClose render={<Button variant="outline" size="sm" />}>

@@ -33,6 +33,7 @@ import { useId, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement } from "react";
 
 import type { EnqueueInput } from "../../../../src/lanes/jobs/contract";
+import { SheetError } from "../../components/sheet-error";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { formatRelativeTime } from "../../lib/domain-format";
 import { useEnqueueJob, useJobsOverview } from "../../lib/jobs-queries";
@@ -227,16 +228,18 @@ const selectedTemplate = (
 
 const EnqueueForm = ({
 	draft,
+	open,
 	onOpenChange,
 }: {
 	draft: JobDraft | undefined;
+	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
 	const { handshake } = useConnection();
 	const readOnly = handshake.readOnly;
 	const navigate = useNavigate();
 	const overview = useJobsOverview();
-	const enqueue = useEnqueueJob();
+	const enqueue = useEnqueueJob(open ? "inline" : "toast");
 	const [values, setValues] = useState<EnqueueValues>(() =>
 		enqueueFormFor(draft),
 	);
@@ -551,6 +554,7 @@ const EnqueueForm = ({
 						/>
 					</div>
 				</div>
+				<SheetError error={enqueue.error} />
 			</div>
 			<SheetFooter>
 				<span
@@ -602,7 +606,7 @@ export const EnqueueJobSheet = ({
 }): ReactElement => (
 	<Sheet open={open} onOpenChange={onOpenChange}>
 		<SheetContent side="right" className="customer-sheet">
-			<EnqueueForm draft={draft} onOpenChange={onOpenChange} />
+			<EnqueueForm draft={draft} open={open} onOpenChange={onOpenChange} />
 		</SheetContent>
 	</Sheet>
 );

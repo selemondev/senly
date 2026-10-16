@@ -27,7 +27,14 @@ import {
 import { toast } from "@senly/ui/toast";
 import { useNavigate } from "@tanstack/react-router";
 import { LoaderCircle, Plus, X } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+	useCallback,
+	useEffect,
+	useId,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import type { ChangeEvent, ReactElement, RefObject } from "react";
 
 import type { CheckoutSessionSummary } from "../../../../src/lanes/domain/contract";
@@ -35,6 +42,8 @@ import {
 	CustomerSelect,
 	LinePricePicker,
 } from "../../components/catalog-pickers";
+import { SheetError } from "../../components/sheet-error";
+import { useResetOnOpen } from "../../components/use-reset-on-open";
 import { isStaleCheckoutSessionWrite } from "../../lib/domain-errors";
 import {
 	useCreateCheckoutSession,
@@ -130,7 +139,7 @@ export const CheckoutSessionCreateSheet = ({
 }): ReactElement => {
 	const client = useDomainClient();
 	const navigate = useNavigate();
-	const create = useCreateCheckoutSession(client);
+	const create = useCreateCheckoutSession(client, open ? "inline" : "toast");
 	const [values, setValues] = useState<CheckoutFormValues>(emptyCheckoutForm);
 	const [errors, setErrors] = useState<CheckoutFormErrors>({});
 	const [discarding, setDiscarding] = useState(false);
@@ -154,9 +163,12 @@ export const CheckoutSessionCreateSheet = ({
 	const [idempotencyKey, setIdempotencyKey] = useState(() =>
 		crypto.randomUUID(),
 	);
-	useEffect(() => {
-		if (open) setIdempotencyKey(crypto.randomUUID());
-	}, [open]);
+	const { reset } = create;
+	const restart = useCallback((): void => {
+		setIdempotencyKey(crypto.randomUUID());
+		reset();
+	}, [reset]);
+	useResetOnOpen(open, { isPending: create.isPending, reset: restart });
 	const change = (
 		next: (current: CheckoutFormValues) => CheckoutFormValues,
 	): void => {
@@ -233,8 +245,8 @@ export const CheckoutSessionCreateSheet = ({
 	};
 
 	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
+		if (next || create.isPending) {
+			onOpenChange(next);
 			return;
 		}
 		if (checkoutCreateDirty(values)) {
@@ -387,6 +399,7 @@ export const CheckoutSessionCreateSheet = ({
 							/>
 						</div>
 					</div>
+					<SheetError error={create.error} />
 				</div>
 				<SheetFooter>
 					<SheetClose render={<Button variant="outline" size="sm" />}>
