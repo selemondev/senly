@@ -20,7 +20,7 @@ const Flags = ({
 	<span className="db-structure__flags">
 		{column.isPrimaryKey ? (
 			<Badge variant="secondary">
-				<KeyRound aria-hidden="true" />
+				<KeyRound data-icon="inline-start" aria-hidden="true" />
 				pk
 			</Badge>
 		) : null}

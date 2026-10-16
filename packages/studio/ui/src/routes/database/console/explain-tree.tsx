@@ -175,7 +175,11 @@ export const ExplainTree = ({
 										className="db-explain__misestimate"
 										title={`The planner expected ${formatPlanRows(row.rowsPlanned)} rows here; ${formatPlanRows(row.rowsActual)} came back.`}
 									>
-										<TriangleAlert size={11} aria-hidden="true" />
+										<TriangleAlert
+											size={11}
+											data-icon="inline-start"
+											aria-hidden="true"
+										/>
 										{misestimate}
 									</Badge>
 								)}
