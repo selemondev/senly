@@ -51,6 +51,7 @@ import {
 	physicalId,
 	READ_ONLY_REASON,
 } from "../../lib/detail-copy";
+import { explainDomainError } from "../../lib/domain-errors";
 import { formatMoney, shortId, statusTone } from "../../lib/domain-format";
 import {
 	studioQueryKeys,
@@ -486,6 +487,7 @@ export const ProductDetailPage = (): ReactElement => {
 	const [showArchived, setShowArchived] = useState(false);
 	const [attachingBenefit, setAttachingBenefit] = useState(false);
 	const detach = useDetachBenefitProduct(client);
+	const reattach = useAttachBenefitProduct(client, "caller");
 	const benefitActions = useRef<HTMLDivElement>(null);
 	const queryClient = useQueryClient();
 	const landing = useLocation({ select: (location) => location.state });
@@ -622,29 +624,52 @@ export const ProductDetailPage = (): ReactElement => {
 		? (detach.variables?.benefitId ?? null)
 		: null;
 	const { mutate: detachBenefit } = detach;
+	const { mutateAsync: reattachBenefit } = reattach;
+	const productName = detail.data?.product.name ?? "";
 	const benefitTableColumns = useMemo(
 		() =>
 			benefitColumns({
 				readOnly: handshake.readOnly,
 				detachingId,
 				onDetach: (benefit) => {
-					detachBenefit(
-						{ benefitId: benefit.id, productId: id },
-						{
-							onSuccess: () => {
-								toast({
-									title: "Benefit detached",
-									description: benefit.name,
-								});
-								benefitActions.current
-									?.querySelector<HTMLButtonElement>("button")
-									?.focus();
-							},
+					const link = { benefitId: benefit.id, productId: id };
+					const description = `${benefit.name} · ${productName}`;
+					detachBenefit(link, {
+						onSuccess: () => {
+							toast.success({
+								title: "Benefit detached",
+								description,
+								action: {
+									label: "Undo",
+									onClick: () =>
+										void toast.promise(reattachBenefit(link), {
+											loading: { title: "Reattaching benefit", description },
+											success: { title: "Benefit reattached", description },
+											error: (error) => ({
+												title: "Couldn't reattach benefit",
+												description:
+													error instanceof Error
+														? explainDomainError(error).body
+														: undefined,
+											}),
+										}),
+								},
+							});
+							benefitActions.current
+								?.querySelector<HTMLButtonElement>("button")
+								?.focus();
 						},
-					);
+					});
 				},
 			}),
-		[handshake.readOnly, detachingId, detachBenefit, id],
+		[
+			handshake.readOnly,
+			detachingId,
+			detachBenefit,
+			reattachBenefit,
+			id,
+			productName,
+		],
 	);
 
 	const back = (
