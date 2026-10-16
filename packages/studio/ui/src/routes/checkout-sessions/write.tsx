@@ -206,7 +206,7 @@ export const CheckoutSessionCreateSheet = ({
 		create.mutate(verdict.input, {
 			onSuccess: (session: CheckoutSessionSummary) => {
 				const { linkUrl } = session;
-				toast({
+				toast.success({
 					title: "Checkout session created",
 					description: session.id,
 					action:
@@ -432,7 +432,10 @@ export const CheckoutSessionExpireDialog = ({
 	const submit = (): void => {
 		expire.mutate(undefined, {
 			onSuccess: () => {
-				toast({ title: "Checkout session expired", description: session.id });
+				toast.success({
+					title: "Checkout session expired",
+					description: session.id,
+				});
 				moved.current = true;
 				onOpenChange(false);
 			},

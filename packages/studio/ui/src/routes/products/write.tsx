@@ -672,7 +672,7 @@ export const ProductEditDialog = ({
 		setErrors({});
 		update.mutate(verdict.input, {
 			onSuccess: (saved) => {
-				toast({ title: "Product updated", description: saved.name });
+				toast.success({ title: "Product updated", description: saved.name });
 				onOpenChange(false);
 			},
 		});
@@ -766,7 +766,7 @@ export const ProductEditDialog = ({
 						Cancel
 					</SheetClose>
 					<SubmitButton pending={update.isPending} onClick={submit}>
-						Save changes
+						Save product
 					</SubmitButton>
 				</SheetFooter>
 				<DiscardGuard
@@ -796,7 +796,7 @@ export const ProductArchiveDialog = ({
 	const submit = (): void => {
 		archive.mutate(undefined, {
 			onSuccess: () => {
-				toast({ title: "Product archived", description: product.name });
+				toast.success({ title: "Product archived", description: product.name });
 				onOpenChange(false);
 			},
 		});
@@ -858,7 +858,7 @@ export const ProductDeleteDialog = ({
 	const submit = (): void => {
 		remove.mutate(product.id, {
 			onSuccess: () => {
-				toast({ title: "Product deleted", description: product.name });
+				toast.success({ title: "Product deleted", description: product.name });
 				onOpenChange(false);
 				onDeleted();
 			},

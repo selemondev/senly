@@ -115,8 +115,8 @@ const RetryDeliveryDialog = ({
 		retry.mutate(deliveryId, {
 			onSuccess: (summary) => {
 				const status = `Status ${deliveryStatusLabel(summary.status)}`;
-				toast({
-					title: "Delivery re-queued",
+				toast.success({
+					title: "Delivery retried",
 					description:
 						summary.nextRetryAt === null
 							? status

@@ -77,7 +77,7 @@ const ActionDialog = ({
 						ref={closeRef}
 						render={<Button variant="outline" size="sm" />}
 					>
-						Close
+						Cancel
 					</AlertDialogClose>
 					<Button
 						variant={destructive ? "destructive" : "default"}
@@ -177,12 +177,12 @@ export const SubscriptionCancelDialog = ({
 			{
 				onSuccess: (result) => {
 					if (!now) {
-						toast({
+						toast.success({
 							title: "Subscription set to cancel at period end",
 							description: subscription.id,
 						});
 					} else {
-						toast({
+						toast.success({
 							title: "Subscription canceled",
 							description:
 								result.credit === null
@@ -268,7 +268,7 @@ export const SubscriptionKeepDialog = ({
 	const submit = (): void => {
 		keep.mutate(undefined, {
 			onSuccess: () => {
-				toast({
+				toast.success({
 					title: "Scheduled cancel removed",
 					description: subscription.id,
 				});
@@ -342,7 +342,10 @@ export const SubscriptionPauseDialog = ({
 			{ invoices },
 			{
 				onSuccess: () => {
-					toast({ title: "Subscription paused", description: subscription.id });
+					toast.success({
+						title: "Subscription paused",
+						description: subscription.id,
+					});
 					landed();
 				},
 				onError: failed,
@@ -420,7 +423,7 @@ export const SubscriptionResumeDialog = ({
 			{ billRestOfPeriod },
 			{
 				onSuccess: () => {
-					toast({
+					toast.success({
 						title: "Subscription resumed",
 						description: subscription.id,
 					});

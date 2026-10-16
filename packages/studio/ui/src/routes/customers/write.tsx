@@ -411,7 +411,7 @@ export const DiscardGuard = ({
 			<AlertDialogHeader>
 				<AlertDialogTitle>Discard your changes?</AlertDialogTitle>
 				<AlertDialogDescription>
-					This form has changes that were never sent. Closing it now throws them
+					This form has changes that are not saved. Closing it now throws them
 					away.
 				</AlertDialogDescription>
 			</AlertDialogHeader>
@@ -453,7 +453,7 @@ export const CustomerCreateDialog = ({
 		setErrors({});
 		create.mutate(verdict.input, {
 			onSuccess: (customer) => {
-				toast({
+				toast.success({
 					title: "Customer created",
 					description: customerName(customer),
 				});
@@ -581,7 +581,10 @@ export const CustomerEditDialog = ({
 		setErrors({});
 		update.mutate(verdict.input, {
 			onSuccess: (saved) => {
-				toast({ title: "Customer updated", description: customerName(saved) });
+				toast.success({
+					title: "Customer updated",
+					description: customerName(saved),
+				});
 				onOpenChange(false);
 			},
 		});
@@ -648,7 +651,7 @@ export const CustomerEditDialog = ({
 								data-icon="inline-start"
 							/>
 						) : null}
-						Save changes
+						Save customer
 					</Button>
 				</SheetFooter>
 				<DiscardGuard
@@ -768,7 +771,7 @@ export const CustomerDeleteDialog = ({
 	const submit = (): void => {
 		remove.mutate(customer.id, {
 			onSuccess: () => {
-				toast({
+				toast.success({
 					title: "Customer deleted",
 					description: customerName(customer),
 				});

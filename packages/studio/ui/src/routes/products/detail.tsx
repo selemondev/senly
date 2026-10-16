@@ -280,7 +280,7 @@ const ProductBenefitAttachSheet = ({
 			{ benefitId, productId: product.id },
 			{
 				onSuccess: (detail) => {
-					toast({
+					toast.success({
 						title: "Benefit attached",
 						description: `${detail.benefit.name} · ${product.name}`,
 					});

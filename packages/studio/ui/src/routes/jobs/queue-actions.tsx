@@ -72,8 +72,8 @@ const GRACE_KEPT: Record<Exclude<Grace, "0">, string> = {
 
 const cleanedToastTitle = (removed: number, state: CleanState): string =>
 	removed === 1
-		? `Removed 1 ${state} job`
-		: `Removed ${COUNT.format(removed)} ${state} jobs`;
+		? `1 ${state} job removed`
+		: `${COUNT.format(removed)} ${state} jobs removed`;
 
 const CleanQueueDialog = ({
 	queue,
@@ -98,10 +98,17 @@ const CleanQueueDialog = ({
 			{ queue: queue.name, state, graceMs: Number(grace) },
 			{
 				onSuccess: (result) => {
-					toast({
-						title: cleanedToastTitle(result.removed, state),
-						description: label,
-					});
+					if (result.removed === 0) {
+						toast.info({
+							title: `No ${state} jobs to remove`,
+							description: label,
+						});
+					} else {
+						toast.success({
+							title: cleanedToastTitle(result.removed, state),
+							description: label,
+						});
+					}
 					onOpenChange(false);
 				},
 			},
