@@ -367,12 +367,12 @@ export function SurfacesSections() {
 							variant="outline"
 							onClick={() =>
 								toast({
-									title: "Saved",
-									description: "Your changes have been saved.",
+									title: "Draft restored",
+									description: "Invoice INV-0042",
 								})
 							}
 						>
-							Show toast
+							Show neutral
 						</Button>
 						<Button
 							variant="outline"
