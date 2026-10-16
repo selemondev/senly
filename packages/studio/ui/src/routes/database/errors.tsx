@@ -6,7 +6,10 @@ import type { ReactElement, ReactNode } from "react";
 import type { DatabaseErrorCode } from "../../../../src/lanes/database/contract";
 import { ConnectorError } from "../../lib/connector";
 import { DatabaseLaneError } from "../../lib/database-client";
-import { explainDomainError } from "../../lib/domain-errors";
+import {
+	explainDomainError,
+	UNEXPLAINED_FAILURE_COPY,
+} from "../../lib/domain-errors";
 import type { LaneCopy } from "../../lib/domain-errors";
 
 const LANE_COPY: Record<DatabaseErrorCode, LaneCopy> = {
@@ -105,7 +108,7 @@ export const explainDatabaseError = (error: Error): LaneCopy => {
 		return CONSOLE_COPY[error.code] ?? LANE_COPY[error.code];
 	if (error instanceof DatabaseLaneError) return LANE_COPY[error.code];
 	if (error instanceof ConnectorError) return explainDomainError(error);
-	return { title: "Something went wrong", body: error.message };
+	return UNEXPLAINED_FAILURE_COPY;
 };
 
 export const DatabaseErrorPanel = ({

@@ -110,11 +110,14 @@ describe("QueryResults, when the run failed before the lane answered", () => {
 		expect(markup).not.toContain(IDLE);
 	});
 
-	it("still shows an error the client did not classify", () => {
+	it("explains an error the client did not classify and keeps its message", () => {
 		const markup = surface(new SyntaxError("Unexpected end of JSON input"));
 
-		expect(markup).toContain("Something went wrong");
-		expect(markup).toContain("Unexpected end of JSON input");
+		expect(markup).toContain("Studio couldn&#x27;t finish the request");
+		expect(markup).toContain(
+			"Check the connector&#x27;s terminal output, then try again.",
+		);
+		expect(markup.split("Unexpected end of JSON input")).toHaveLength(2);
 		expect(markup).not.toContain(IDLE);
 	});
 
