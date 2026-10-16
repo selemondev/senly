@@ -37,7 +37,7 @@ import { Switch } from "@senly/ui/switch";
 import { toast } from "@senly/ui/toast";
 import { ToggleGroup, ToggleGroupItem } from "@senly/ui/toggle-group";
 import { Link } from "@tanstack/react-router";
-import { LoaderCircle, Plus, TriangleAlert, X } from "lucide-react";
+import { Plus, TriangleAlert, X } from "lucide-react";
 import { useCallback, useId, useState } from "react";
 import type { ChangeEvent, ReactElement } from "react";
 
@@ -700,27 +700,6 @@ export const PriceFormFields = ({
 	);
 };
 
-export const SubmitButton = ({
-	pending,
-	onClick,
-	children,
-}: {
-	pending: boolean;
-	onClick: () => void;
-	children: string;
-}): ReactElement => (
-	<Button size="sm" disabled={pending} aria-busy={pending} onClick={onClick}>
-		{pending ? (
-			<LoaderCircle
-				className="domain-spin"
-				aria-hidden="true"
-				data-icon="inline-start"
-			/>
-		) : null}
-		{children}
-	</Button>
-);
-
 type CreateForm = { shown: PriceFormValues; values: PriceFormValues };
 
 const createFormFor = (prefill: PriceFormValues | undefined): CreateForm => {
@@ -858,9 +837,9 @@ export const PriceCreateSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={create.isPending} onClick={submit}>
+					<Button size="sm" pending={create.isPending} onClick={submit}>
 						Create price
-					</SubmitButton>
+					</Button>
 				</SheetFooter>
 				<DiscardGuard
 					open={discarding}
@@ -1018,9 +997,9 @@ export const PriceEditSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={update.isPending} onClick={submit}>
+					<Button size="sm" pending={update.isPending} onClick={submit}>
 						Save price
-					</SubmitButton>
+					</Button>
 				</SheetFooter>
 				<DiscardGuard
 					open={discarding}
@@ -1073,17 +1052,9 @@ export const PriceArchiveDialog = ({
 					<Button
 						variant="default"
 						size="sm"
-						disabled={archive.isPending}
-						aria-busy={archive.isPending}
+						pending={archive.isPending}
 						onClick={submit}
 					>
-						{archive.isPending ? (
-							<LoaderCircle
-								className="domain-spin"
-								aria-hidden="true"
-								data-icon="inline-start"
-							/>
-						) : null}
 						Archive price
 					</Button>
 				</AlertDialogFooter>
@@ -1165,8 +1136,8 @@ export const PartialPriceAlert = ({
 					<Button
 						variant="outline"
 						size="sm"
-						disabled={handshake.readOnly || pending}
-						aria-busy={pending}
+						pending={pending}
+						disabled={handshake.readOnly}
 						aria-label={
 							handshake.readOnly
 								? disabledActionLabel(action, READ_ONLY_REASON)
@@ -1174,13 +1145,6 @@ export const PartialPriceAlert = ({
 						}
 						onClick={finish}
 					>
-						{pending ? (
-							<LoaderCircle
-								className="domain-spin"
-								aria-hidden="true"
-								data-icon="inline-start"
-							/>
-						) : null}
 						{action}
 					</Button>
 					<Link

@@ -9,7 +9,7 @@ import {
 } from "@senly/ui/alert-dialog";
 import { Button } from "@senly/ui/button";
 import { toast } from "@senly/ui/toast";
-import { LoaderCircle, Play, RotateCcw, Trash2, X } from "lucide-react";
+import { Play, RotateCcw, Trash2, X } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import { useState } from "react";
 
@@ -125,9 +125,9 @@ const ActionButton = ({
 		<Button
 			variant={destructive ? "destructive" : "outline"}
 			size="sm"
+			pending={pending}
 			disabled={disabledReason !== null || busy}
 			focusableWhenDisabled
-			aria-busy={pending}
 			aria-label={
 				disabledReason === null
 					? undefined
@@ -135,15 +135,7 @@ const ActionButton = ({
 			}
 			onClick={onClick}
 		>
-			{pending ? (
-				<LoaderCircle
-					className="domain-spin"
-					aria-hidden="true"
-					data-icon="inline-start"
-				/>
-			) : (
-				icon
-			)}
+			{icon}
 			{text}
 		</Button>
 	);
@@ -276,17 +268,10 @@ export const JobsBulkBar = ({
 						<Button
 							variant="destructive"
 							size="sm"
+							pending={running === "remove"}
 							disabled={busy}
-							aria-busy={running === "remove"}
 							onClick={() => void run("remove", jobs)}
 						>
-							{running === "remove" ? (
-								<LoaderCircle
-									className="domain-spin"
-									aria-hidden="true"
-									data-icon="inline-start"
-								/>
-							) : null}
 							{removeLabel}
 						</Button>
 					</AlertDialogFooter>

@@ -11,7 +11,7 @@ import { Button } from "@senly/ui/button";
 import { Checkbox } from "@senly/ui/checkbox";
 import { RadioGroup, RadioGroupItem } from "@senly/ui/radio-group";
 import { toast } from "@senly/ui/toast";
-import { LoaderCircle, TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactElement, ReactNode, RefObject } from "react";
 
@@ -82,18 +82,9 @@ const ActionDialog = ({
 					<Button
 						variant={destructive ? "destructive" : "default"}
 						size="sm"
-						disabled={mutation.isPending}
-						focusableWhenDisabled
-						aria-busy={mutation.isPending}
+						pending={mutation.isPending}
 						onClick={onConfirm}
 					>
-						{mutation.isPending ? (
-							<LoaderCircle
-								className="domain-spin"
-								aria-hidden="true"
-								data-icon="inline-start"
-							/>
-						) : null}
 						{confirm}
 					</Button>
 				</AlertDialogFooter>

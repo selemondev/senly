@@ -355,11 +355,11 @@ export const ExplorerToolbar = ({
 								size="xs"
 								className="db-toolbar__count"
 								title="Count every matching row"
-								disabled={counting}
+								pending={counting}
 								onClick={onCount}
 							>
 								<Sigma aria-hidden="true" data-icon="inline-start" />
-								{counting ? "Counting…" : "Count"}
+								Count
 							</Button>
 						) : null}
 

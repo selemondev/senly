@@ -41,7 +41,7 @@ import {
 import { Textarea } from "@senly/ui/textarea";
 import { toast } from "@senly/ui/toast";
 import { useNavigate } from "@tanstack/react-router";
-import { LoaderCircle, Plus, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { useId, useState } from "react";
 import type { ChangeEvent, ReactElement, ReactNode, RefObject } from "react";
 
@@ -68,11 +68,7 @@ import {
 } from "../customers/write";
 import { emptyPriceForm } from "../prices/price-form";
 import type { PriceFormErrors, PriceFormValues } from "../prices/price-form";
-import {
-	PriceFormFields,
-	priceFieldOrder,
-	SubmitButton,
-} from "../prices/write";
+import { PriceFormFields, priceFieldOrder } from "../prices/write";
 import type { PartialPrice } from "../prices/write";
 import {
 	createFormDirty,
@@ -599,9 +595,9 @@ export const ProductCreateDialog = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={pending} onClick={submit}>
+					<Button size="sm" pending={pending} onClick={submit}>
 						Create product
-					</SubmitButton>
+					</Button>
 				</SheetFooter>
 				<DiscardGuard
 					open={discarding}
@@ -768,9 +764,9 @@ export const ProductEditDialog = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={update.isPending} onClick={submit}>
+					<Button size="sm" pending={update.isPending} onClick={submit}>
 						Save product
-					</SubmitButton>
+					</Button>
 				</SheetFooter>
 				<DiscardGuard
 					open={discarding}
@@ -825,17 +821,9 @@ export const ProductArchiveDialog = ({
 					<Button
 						variant="default"
 						size="sm"
-						disabled={archive.isPending}
-						aria-busy={archive.isPending}
+						pending={archive.isPending}
 						onClick={submit}
 					>
-						{archive.isPending ? (
-							<LoaderCircle
-								className="domain-spin"
-								aria-hidden="true"
-								data-icon="inline-start"
-							/>
-						) : null}
 						Archive product
 					</Button>
 				</AlertDialogFooter>

@@ -33,7 +33,6 @@ import {
 } from "@senly/ui/sheet";
 import { toast } from "@senly/ui/toast";
 import { useNavigate } from "@tanstack/react-router";
-import { LoaderCircle } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement, RefObject } from "react";
 
@@ -45,7 +44,6 @@ import { useCreateMeter, useUpdateMeter } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 import { DiscardGuard } from "../customers/write";
 import { focusFirstInvalid } from "../invoices/write";
-import { SubmitButton } from "../prices/write";
 import {
 	AGGREGATION_LABELS,
 	emptyMeterForm,
@@ -228,9 +226,9 @@ export const MeterRenameSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={pending} onClick={submit}>
+					<Button size="sm" pending={pending} onClick={submit}>
 						Rename meter
-					</SubmitButton>
+					</Button>
 				</SheetFooter>
 				<DiscardGuard
 					open={discarding}
@@ -311,17 +309,9 @@ export const MeterActiveDialog = ({
 					<Button
 						variant="default"
 						size="sm"
-						disabled={update.isPending}
-						aria-busy={update.isPending}
+						pending={update.isPending}
 						onClick={submit}
 					>
-						{update.isPending ? (
-							<LoaderCircle
-								className="domain-spin"
-								aria-hidden="true"
-								data-icon="inline-start"
-							/>
-						) : null}
 						{retiring ? "Retire meter" : "Reactivate meter"}
 					</Button>
 				</AlertDialogFooter>
@@ -483,9 +473,9 @@ export const MeterCreateSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={pending} onClick={submit}>
+					<Button size="sm" pending={pending} onClick={submit}>
 						Create meter
-					</SubmitButton>
+					</Button>
 				</SheetFooter>
 				<DiscardGuard
 					open={discarding}

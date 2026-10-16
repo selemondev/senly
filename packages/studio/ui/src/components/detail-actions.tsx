@@ -9,7 +9,7 @@ import {
 import { toast } from "@senly/ui/toast";
 import type { ToastContent } from "@senly/ui/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@senly/ui/tooltip";
-import { Ellipsis, LoaderCircle } from "lucide-react";
+import { Ellipsis } from "lucide-react";
 import { Fragment } from "react";
 import type { ReactElement, ReactNode } from "react";
 
@@ -74,14 +74,13 @@ const ActionButton = ({
 	size: DetailActionsSize;
 }): ReactElement => {
 	const reason = action.disabledReason ?? null;
-	const pending = action.pending === true;
 	const button = (
 		<Button
 			variant={variant}
 			size={size}
-			disabled={reason !== null || pending}
+			pending={action.pending === true}
+			disabled={reason !== null}
 			focusableWhenDisabled
-			aria-busy={pending}
 			aria-label={
 				reason === null
 					? action.name
@@ -89,15 +88,7 @@ const ActionButton = ({
 			}
 			onClick={action.onSelect}
 		>
-			{pending ? (
-				<LoaderCircle
-					className="domain-spin"
-					aria-hidden="true"
-					data-icon="inline-start"
-				/>
-			) : (
-				action.icon
-			)}
+			{action.icon}
 			{action.label}
 		</Button>
 	);

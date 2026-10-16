@@ -42,7 +42,6 @@ import {
 } from "../customers/write-form";
 import type { MetadataRow } from "../customers/write-form";
 import { focusFirstInvalid } from "../invoices/write";
-import { SubmitButton } from "../prices/write";
 import {
 	emptyUsageEventForm,
 	usageEventDirty,
@@ -380,9 +379,9 @@ export const UsageEventRecordSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={pending} onClick={submit}>
+					<Button size="sm" pending={pending} onClick={submit}>
 						Record event
-					</SubmitButton>
+					</Button>
 				</SheetFooter>
 				<DiscardGuard
 					open={discarding}
