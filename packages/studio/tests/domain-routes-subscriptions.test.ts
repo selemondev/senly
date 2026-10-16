@@ -426,6 +426,7 @@ describe("studio domain subscription actions on a read-only connector", () => {
 					appName: "studio-subscriptions-read-only-test",
 					nodeEnv: "development",
 					readOnly: true,
+					testClocks: false,
 				}),
 				domain: domainRoutes(lane),
 				journal: createRpcJournal({ root }),

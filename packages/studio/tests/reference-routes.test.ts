@@ -75,6 +75,7 @@ const boot = async (options: {
 				appName: "reference-routes-test",
 				nodeEnv: "development",
 				readOnly: true,
+				testClocks: false,
 			}),
 			reference: options.reference,
 			referenceAssets: options.referenceAssets,

@@ -434,7 +434,7 @@ const ConnectedShell = ({
 	} = useHandshake(session.client);
 	const testClocksOn = useTestClocksEnabled(
 		createDomainClient(session.client, session.pairing),
-		handshake !== undefined,
+		handshake,
 	);
 	const jobsOn = useJobsAvailable() !== false;
 	const [paletteOpen, setPaletteOpen] = useState(false);

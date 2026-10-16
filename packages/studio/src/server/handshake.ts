@@ -7,6 +7,7 @@ export type HandshakeInfo = {
 	appName: string;
 	environment: StudioEnvironment;
 	readOnly: boolean;
+	testClocks: boolean;
 };
 
 export const PROTOCOL_VERSION = "1.0" as const;
@@ -27,6 +28,7 @@ export const buildHandshake = (input: {
 	appName: string;
 	nodeEnv: string | undefined;
 	readOnly: boolean;
+	testClocks: boolean;
 }): HandshakeInfo => {
 	const resolved = resolveEnvironment(input.nodeEnv);
 	return {
@@ -36,5 +38,6 @@ export const buildHandshake = (input: {
 		appName: input.appName,
 		environment: resolved === "unknown" ? "production" : resolved,
 		readOnly: input.readOnly,
+		testClocks: input.testClocks,
 	};
 };

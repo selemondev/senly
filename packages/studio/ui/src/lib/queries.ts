@@ -1160,16 +1160,18 @@ export const useTestClockList = (
 
 export const useTestClocksEnabled = (
 	client: DomainClient,
-	enabled: boolean,
+	handshake: Handshake | undefined,
 ): boolean => {
 	const query = { limit: 1 };
+	const reported = handshake?.testClocks;
 	const probe = useQuery({
 		queryKey: studioQueryKeys.domain.testClocks(client.id, query),
 		queryFn: ({ signal }) => client.listTestClocks(query, signal),
-		enabled,
+		enabled: handshake !== undefined && reported === undefined,
 		staleTime: 60_000,
 		retry: retryTransportOnly,
 	});
+	if (reported !== undefined) return reported;
 	return probe.data !== undefined && probe.error === null;
 };
 
