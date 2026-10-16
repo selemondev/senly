@@ -264,17 +264,15 @@ export const useBulkJobs = (): UseMutationResult<
 > =>
 	useJobsWrite((client, input: BulkInput) => client.bulkJobs(input), "caller");
 
-export const usePauseQueue = (): UseMutationResult<
-	QueueSummary,
-	Error,
-	string
-> => useJobsWrite((client, queue: string) => client.pauseQueue(queue));
+export const usePauseQueue = (
+	surface: MutationSurface = "toast",
+): UseMutationResult<QueueSummary, Error, string> =>
+	useJobsWrite((client, queue: string) => client.pauseQueue(queue), surface);
 
-export const useResumeQueue = (): UseMutationResult<
-	QueueSummary,
-	Error,
-	string
-> => useJobsWrite((client, queue: string) => client.resumeQueue(queue));
+export const useResumeQueue = (
+	surface: MutationSurface = "toast",
+): UseMutationResult<QueueSummary, Error, string> =>
+	useJobsWrite((client, queue: string) => client.resumeQueue(queue), surface);
 
 export type CleanQueueVariables = { queue: string } & CleanInput;
 

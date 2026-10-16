@@ -33,7 +33,11 @@ import type {
 	PricingModel,
 	ProductDetail,
 } from "../../../../src/lanes/domain/contract";
-import { DetailActions } from "../../components/detail-actions";
+import {
+	DetailActions,
+	runMenuMutation,
+} from "../../components/detail-actions";
+import type { MenuMutation } from "../../components/detail-actions";
 import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
 import {
 	CreatedStamp,
@@ -523,18 +527,24 @@ export const ProductDetailPage = (): ReactElement => {
 		detail.error === null && !handshake.readOnly ? detail.data : undefined;
 	const writable = loaded !== undefined;
 	const archivable = loaded?.product.active === true;
-	const unarchivable = loaded?.product.active === false && !unarchive.isPending;
-	const { mutate: unarchiveProduct } = unarchive;
-	const restore = useCallback((): void => {
-		unarchiveProduct(undefined, {
-			onSuccess: () => {
-				toast({
-					title: "Product unarchived",
-					description: "Its prices stay inactive until you activate them.",
-				});
+	const { mutateAsync: unarchiveProduct, isPending: unarchiving } = unarchive;
+	const unarchiveName = detail.data?.product.name;
+	const unarchivable = loaded?.product.active === false && !unarchiving;
+	const restore = useMemo<MenuMutation>(
+		() => ({
+			run: async () => {
+				await unarchiveProduct();
 			},
-		});
-	}, [unarchiveProduct]);
+			pending: unarchiving,
+			loading: { title: "Unarchiving product", description: unarchiveName },
+			success: {
+				title: "Product unarchived",
+				description: "Its prices stay inactive until each one is activated.",
+			},
+			failure: "Couldn't unarchive product",
+		}),
+		[unarchiveProduct, unarchiving, unarchiveName],
+	);
 	const deletable =
 		loaded !== undefined && loaded.prices.every((price) => !price.active);
 	const actions = useMemo<StudioAction[]>(() => {
@@ -575,7 +585,7 @@ export const ProductDetailPage = (): ReactElement => {
 				label: "Unarchive product",
 				group: "This page",
 				keywords: ["restore", "reactivate"],
-				run: restore,
+				run: () => runMenuMutation(restore),
 			});
 		}
 		if (deletable) {
@@ -764,9 +774,7 @@ export const ProductDetailPage = (): ReactElement => {
 											id: "unarchive",
 											label: "Unarchive product",
 											disabledReason: readOnly,
-											onSelect: () => {
-												if (!unarchive.isPending) restore();
-											},
+											mutation: restore,
 										},
 									]),
 							...(product.active
