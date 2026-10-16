@@ -5,6 +5,7 @@ import type { ComponentPropsWithoutRef } from "react";
 import { forwardRef } from "react";
 
 import { cn } from "../lib/utils";
+import { XIcon } from "./icons";
 
 type SheetSide = "top" | "right" | "bottom" | "left";
 
@@ -29,19 +30,6 @@ const SheetClose = forwardRef<
 >(function SheetClose(props, ref) {
 	return <DialogPrimitive.Close ref={ref} data-slot="sheet-close" {...props} />;
 });
-
-function XIcon() {
-	return (
-		<svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-			<path
-				d="M12 4 4 12M4 4l8 8"
-				stroke="currentColor"
-				strokeWidth="1.5"
-				strokeLinecap="round"
-			/>
-		</svg>
-	);
-}
 
 type SheetContentProps = ComponentPropsWithoutRef<
 	typeof DialogPrimitive.Popup
