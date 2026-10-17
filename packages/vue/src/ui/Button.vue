@@ -58,5 +58,18 @@ function guardDisabled(event: Event) {
 		@keydown="guardDisabled"
 	>
 		<slot />
+		<span v-if="!asChild" data-slot="button-spinner" aria-hidden="true">
+			<svg
+				viewBox="0 0 16 16"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="1.5"
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				aria-hidden="true"
+			>
+				<path d="M8 2a6 6 0 1 0 6 6" />
+			</svg>
+		</span>
 	</Primitive>
 </template>
