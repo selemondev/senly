@@ -28,7 +28,6 @@ import type {
 	ProductList,
 	ProductListQueryInput,
 } from "../src/lanes/domain/contract";
-import { StudioDomainError } from "../src/lanes/domain/errors";
 import {
 	readDiscountDetail,
 	readDiscounts,
@@ -39,6 +38,7 @@ import {
 	readProducts,
 } from "../src/lanes/domain/read";
 import type { DomainContext } from "../src/lanes/domain/read";
+import { rejection } from "./support/rejection";
 
 const skip = integrationUnavailableReason() ?? redisUnavailableReason();
 
@@ -46,18 +46,6 @@ type Callable = (context: {
 	body?: unknown;
 	params?: Record<string, string>;
 }) => Promise<{ id: string }>;
-
-const rejection = async (
-	run: () => Promise<unknown>,
-): Promise<StudioDomainError> => {
-	try {
-		await run();
-	} catch (error) {
-		if (error instanceof StudioDomainError) return error;
-		throw error;
-	}
-	throw new Error("expected the read to reject, but it resolved");
-};
 
 describe.skipIf(skip !== null)(
 	"studio domain reads catalog (real PostgreSQL + Redis)",

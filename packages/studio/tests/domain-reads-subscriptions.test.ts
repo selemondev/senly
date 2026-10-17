@@ -22,7 +22,6 @@ import type {
 	SubscriptionList,
 	SubscriptionListQueryInput,
 } from "../src/lanes/domain/contract";
-import { StudioDomainError } from "../src/lanes/domain/errors";
 import {
 	readCustomers,
 	readSubscriptionDetail,
@@ -30,6 +29,7 @@ import {
 	readSubscriptionSummary,
 } from "../src/lanes/domain/read";
 import type { DomainContext } from "../src/lanes/domain/read";
+import { rejection } from "./support/rejection";
 
 const skip = integrationUnavailableReason() ?? redisUnavailableReason();
 
@@ -39,18 +39,6 @@ type Callable = (context: {
 	body?: unknown;
 	params?: Record<string, string>;
 }) => Promise<unknown>;
-
-const rejection = async (
-	run: () => Promise<unknown>,
-): Promise<StudioDomainError> => {
-	try {
-		await run();
-	} catch (error) {
-		if (error instanceof StudioDomainError) return error;
-		throw error;
-	}
-	throw new Error("expected the read to reject, but it resolved");
-};
 
 const rowId = (publicId: string) => publicId.replace(/^[a-z]+_/, "");
 

@@ -17,10 +17,7 @@ import type {
 	BenefitListQueryInput,
 	BenefitSummary,
 } from "../src/lanes/domain/contract";
-import {
-	DOMAIN_ERROR_STATUS,
-	StudioDomainError,
-} from "../src/lanes/domain/errors";
+import { DOMAIN_ERROR_STATUS } from "../src/lanes/domain/errors";
 import {
 	readBenefitDetail,
 	readBenefitGrantDetail,
@@ -29,6 +26,7 @@ import {
 	readCustomerDetail,
 	readProductDetail,
 } from "../src/lanes/domain/read";
+import { rejection } from "./support/rejection";
 
 const skip = integrationUnavailableReason();
 
@@ -138,18 +136,6 @@ const EVENT_B2_CREATED = uuid("e003");
 const EVENT_G7_GRANTED = uuid("e004");
 const EVENT_G7_SLACK_FAILED = uuid("e005");
 const EVENT_G5_GRANTED = uuid("e006");
-
-const rejection = async (
-	run: () => Promise<unknown>,
-): Promise<StudioDomainError> => {
-	try {
-		await run();
-	} catch (error) {
-		if (error instanceof StudioDomainError) return error;
-		throw error;
-	}
-	throw new Error("expected the read to reject, but it resolved");
-};
 
 describe.skipIf(skip !== null)(
 	"studio domain benefit reads (real PostgreSQL)",
