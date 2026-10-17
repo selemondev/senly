@@ -57,7 +57,7 @@ export const pendingDeliveryCount = async (
 	testClockId: string,
 ): Promise<number> => {
 	const key = deliveriesKey(queues, testClockId);
-	const client = await queues.payment.client;
+	const client = await queues.payment.getBackend().client;
 	const nowMs = realClock.now().getTime();
 	const expired: string[] = [];
 	let live = 0;
@@ -87,7 +87,7 @@ export const scheduleDelivery = async (input: {
 }): Promise<void> => {
 	const key = deliveriesKey(input.queues, input.testClockId);
 	const member = randomUUID();
-	const client = await input.queues.payment.client;
+	const client = await input.queues.payment.getBackend().client;
 	// Recorded before the Daraja call returns, so the job that made the call is still active until
 	// a drain can see the callback it started.
 	await client.hset(key, {
