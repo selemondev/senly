@@ -5,11 +5,7 @@
 import { Pool } from "pg";
 
 import type { Container } from "@/harness/oracle/docker";
-import {
-	freePort,
-	POSTGRES_IMAGE,
-	startContainer,
-} from "@/harness/oracle/docker";
+import { POSTGRES_IMAGE, startContainer } from "@/harness/oracle/docker";
 import type { Observed, ObservedTable } from "@/harness/oracle/observed";
 import { canonicalType, sortKeyLists } from "@/harness/oracle/observed";
 
@@ -24,10 +20,8 @@ export interface PostgresOracle {
 const SCHEMA = "harness";
 
 export const startPostgres = async (): Promise<PostgresOracle> => {
-	const port = await freePort();
 	const container = await startContainer({
 		image: POSTGRES_IMAGE,
-		port,
 		containerPort: 5432,
 		env: {
 			POSTGRES_PASSWORD: "harness",
@@ -47,7 +41,10 @@ export const startPostgres = async (): Promise<PostgresOracle> => {
 		},
 	});
 
-	const pool = new Pool({ connectionString: connectionString(port), max: 4 });
+	const pool = new Pool({
+		connectionString: connectionString(container.port),
+		max: 4,
+	});
 	const reset = async (): Promise<void> => {
 		await pool.query(`drop schema if exists ${SCHEMA} cascade`);
 		await pool.query(`create schema ${SCHEMA}`);

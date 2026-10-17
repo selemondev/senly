@@ -1,7 +1,7 @@
 import {
 	DefaultResultDisplay,
 	type ResultDisplayProps,
-} from "fumadocs-openapi/playground/client";
+} from "fumadocs-openapi/ui/playground/client";
 import { buttonVariants } from "fumadocs-ui/components/ui/button";
 import { CircleCheck, CircleX, SignpostIcon } from "lucide-react";
 import { useSyncExternalStore } from "react";

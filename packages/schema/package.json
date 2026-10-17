@@ -68,7 +68,7 @@
     "build:js": "bun build ./src/index.ts ./src/engine/index.ts --outdir ./dist --target browser --format esm --splitting --sourcemap=linked --packages external",
     "build:types": "tsc --project tsconfig.build.json && rm -rf dist/internal",
     "bench": "vitest bench --config ../../vitest.config.ts --run --no-file-parallelism --maxWorkers=1 bench",
-    "bench:json": "vitest bench --config ../../vitest.config.ts --run --no-file-parallelism --maxWorkers=1 --outputJson benchmark-results/schema-core.json bench",
+    "bench:json": "vitest bench --config ../../vitest.config.ts --run --no-file-parallelism --maxWorkers=1 --reporter=default --reporter=json --outputFile.json=benchmark-results/schema-core.json bench",
     "bench:analyze": "bun bench/analyze-scaling.ts benchmark-results/schema-core.json",
     "bench:scaling": "bun run bench:json && bun run bench:analyze",
     "profile:build": "bun build ./bench/profile-1600.ts --outdir ./benchmark-results --target node --format esm --sourcemap=linked --packages external",
@@ -83,12 +83,12 @@
     "prepack": "bun run build"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.5.8",
+    "@electric-sql/pglite": "^0.5.10",
     "@types/bun": "^1.4.3",
-    "@types/pg": "^8.11.10",
-    "mysql2": "^3.23.2",
-    "pg": "^8.21.0",
+    "@types/pg": "^8.23.1",
+    "mysql2": "^3.24.6",
+    "pg": "^8.23.1",
     "typescript": "7.0.2",
-    "vitest": "^4.1.11"
+    "vitest": "^5.0.5"
   }
 }

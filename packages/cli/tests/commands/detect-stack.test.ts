@@ -77,11 +77,11 @@ describe("detectRedis", () => {
 	});
 
 	it("reads ioredis as ioredis", () => {
-		expect(detectRedis({ ioredis: "^5.0.0" })).toBe("ioredis");
+		expect(detectRedis({ ioredis: "^6.0.0" })).toBe("ioredis");
 	});
 
-	it("reads an Upstash setup, which also installs ioredis, as upstash", () => {
-		expect(detectRedis({ ioredis: "^5.0.0", "@upstash/redis": "^1.0.0" })).toBe(
+	it("reads an app with both @upstash/redis and ioredis as upstash", () => {
+		expect(detectRedis({ ioredis: "^6.0.0", "@upstash/redis": "^1.0.0" })).toBe(
 			"upstash",
 		);
 	});

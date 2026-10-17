@@ -6,7 +6,6 @@
 @source ".";
 @source "../node_modules/fumadocs-ui/dist";
 @source "../node_modules/fumadocs-openapi/dist";
-@source "../node_modules/@fumadocs/api-docs/dist";
 
 :root {
 	--senly-status-2xx: oklch(50% 0.13 149.579);
