@@ -138,7 +138,7 @@
     "@types/nodemailer": "^8.0.2",
     "inboundemail": "^0.20.0",
     "mailersend": "^3.4.1",
-    "nodemailer": "^9.1.1",
+    "nodemailer": "^10.1.2",
     "postmark": "^5.1.0",
     "resend": "^6.34.1",
     "typescript": "7.0.2",
@@ -149,7 +149,7 @@
     "@sendgrid/mail": "^8.1.6",
     "inboundemail": "^0.20.0",
     "mailersend": "^3.4.1",
-    "nodemailer": "^9.0.6",
+    "nodemailer": "^9.0.6 || ^10.0.0",
     "postmark": "^5.1.0",
     "resend": "^6.32.1"
   },

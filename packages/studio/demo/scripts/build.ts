@@ -2,7 +2,7 @@ import { rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 import { build } from "vite";
-import type { Rollup } from "vite";
+import type { Rolldown } from "vite";
 
 const packageDir = fileURLToPath(new URL("..", import.meta.url));
 const config = (name: string): string => `${packageDir}vite.${name}.config.ts`;
@@ -17,9 +17,9 @@ const timed = async <T>(label: string, run: () => Promise<T>): Promise<T> => {
 };
 
 type BuildOutput =
-	| Rollup.RollupOutput
-	| Rollup.RollupOutput[]
-	| Rollup.RollupWatcher;
+	| Rolldown.RolldownOutput
+	| Rolldown.RolldownOutput[]
+	| Rolldown.RolldownWatcher;
 
 const entryFileName = (output: BuildOutput): string => {
 	if (!Array.isArray(output) && !("output" in output))

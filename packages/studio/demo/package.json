@@ -16,17 +16,17 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.8",
-    "@noble/hashes": "^1.8.0",
+    "@noble/hashes": "^2.4.0",
     "@senly/studio": "workspace:*",
     "@tailwindcss/vite": "^4.3.3",
     "@types/node": "^26.6.5",
     "@types/pg": "^8.23.1",
-    "@vitejs/plugin-react": "^4.7.0",
+    "@vitejs/plugin-react": "^6.1.2",
     "buffer": "^6.0.3",
     "events": "^3.3.0",
     "pg": "^8.23.1",
     "tailwindcss": "^4.3.3",
     "typescript": "7.0.2",
-    "vite": "^6.4.4"
+    "vite": "^8.3.4"
   }
 }
