@@ -8,7 +8,6 @@ import {
 	normalizeRegisterableHotkey,
 	parseHotkey,
 	useHotkey,
-	useHotkeySequence,
 } from "@tanstack/react-hotkeys";
 import type { HotkeySequence, RawHotkey } from "@tanstack/react-hotkeys";
 import {
@@ -252,7 +251,7 @@ const ActionHotkey = ({
 };
 
 const ActionSequence = ({ action }: { action: SequenceBinding }) => {
-	useHotkeySequence(action.sequence, (event) => {
+	useHotkey(action.sequence, (event) => {
 		if (belongsToOverlay(event)) return;
 		action.run();
 	});

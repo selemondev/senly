@@ -59,13 +59,17 @@ export const nodeBuiltinStubs = (): Plugin => ({
 	},
 	load(id) {
 		if (!id.startsWith(STUB_PREFIX)) return null;
-		const name = JSON.stringify(id.slice(STUB_PREFIX.length));
-		return {
-			code: `const unavailable = (key) => function () { throw new Error("node:" + ${name} + " " + String(key) + " is unavailable in the browser demo"); };
+		const moduleName = id.slice(STUB_PREFIX.length);
+		const name = JSON.stringify(moduleName);
+		const exportNames = BUILTINS.has(moduleName)
+			? Object.keys(require(`node:${moduleName}`)).filter(
+					(key) => key !== "default" && /^[A-Za-z_$][\w$]*$/.test(key),
+				)
+			: [];
+		return `const unavailable = (key) => function () { throw new Error("node:" + ${name} + " " + String(key) + " is unavailable in the browser demo"); };
 const stub = new Proxy({}, { get: (target, key) => key === "__esModule" ? undefined : (target[key] ??= unavailable(key)) });
-export default stub;`,
-			syntheticNamedExports: "default",
-		};
+export default stub;
+${exportNames.map((key) => `export const ${key} = stub.${key};`).join("\n")}`;
 	},
 });
 
