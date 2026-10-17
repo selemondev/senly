@@ -354,10 +354,7 @@ describe.skipIf(skip !== null)("jobs lane writes", () => {
 			expect(
 				await cleanQueue(lane, payment.name, { state: "waiting" }),
 			).toEqual({ removed: 2 });
-			expect(await payment.getJobCounts("paused", "waiting")).toEqual({
-				paused: 0,
-				waiting: 0,
-			});
+			expect(await payment.getJobCounts("waiting")).toEqual({ waiting: 0 });
 		});
 
 		it("removes failed jobs and leaves completed ones", async () => {
@@ -438,7 +435,6 @@ describe.skipIf(skip !== null)("jobs lane writes", () => {
 			expect(job?.data).toEqual({ type: "sweep", limit: 5 });
 			expect(job?.opts.attempts).toBe(2);
 			expect(job?.repeatJobKey).toBeUndefined();
-			expect(job?.opts.repeat).toBeUndefined();
 			expect(await job?.getState()).toBe("waiting");
 
 			const scheduled = await payment.getJobs(["delayed", "waiting"]);

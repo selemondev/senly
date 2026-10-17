@@ -122,11 +122,13 @@ const fakeQueue = (
 		inFlight,
 		getJobsCalls: 0,
 		toKey: (type) => `bull:${name}:${type}`,
-		get client() {
-			if (options.client === "rejects")
-				return Promise.reject(new Error("client unavailable"));
-			return Promise.resolve(options.client === "without-zset" ? {} : redis);
-		},
+		getBackend: () => ({
+			get client() {
+				if (options.client === "rejects")
+					return Promise.reject(new Error("client unavailable"));
+				return Promise.resolve(options.client === "without-zset" ? {} : redis);
+			},
+		}),
 		getJob: async (id) => {
 			inFlight.current += 1;
 			inFlight.max = Math.max(inFlight.max, inFlight.current);

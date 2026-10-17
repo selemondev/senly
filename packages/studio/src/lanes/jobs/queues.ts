@@ -34,7 +34,7 @@ const servableQueueSchema = z.object({
 const isQueueLike = (value: unknown): value is QueueLike =>
 	typeof value === "object" &&
 	value !== null &&
-	"client" in value &&
+	"getBackend" in value &&
 	servableQueueSchema.safeParse(value).success;
 
 const pluginQueues = async (
