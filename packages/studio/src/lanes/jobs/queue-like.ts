@@ -48,7 +48,7 @@ export const isRedisLike = (client: unknown): client is RedisLike =>
 export interface QueueLike {
 	name: string;
 	toKey(type: string): string;
-	readonly client: Promise<unknown>;
+	getBackend(): { readonly client: Promise<unknown> };
 	getJobCounts(...types: string[]): Promise<Record<string, number>>;
 	isPaused(): Promise<boolean>;
 	getWorkersCount(): Promise<number>;

@@ -185,9 +185,11 @@ describe("createJobsLane", () => {
 			Promise.reject(new Error("connect ECONNREFUSED 127.0.0.1:6379"));
 		const queue: QueueLike = {
 			name: QUEUE,
-			get client() {
-				return down();
-			},
+			getBackend: () => ({
+				get client() {
+					return down();
+				},
+			}),
 			toKey: (type) => `bull:${QUEUE}:${type}`,
 			getJob: down,
 			getJobs: down,
@@ -241,9 +243,11 @@ describe("createJobsLane", () => {
 		};
 		const queue: QueueLike = {
 			name: QUEUE,
-			get client() {
-				return unused();
-			},
+			getBackend: () => ({
+				get client() {
+					return unused();
+				},
+			}),
 			toKey: (type) => `bull:${QUEUE}:${type}`,
 			getJob: () => Promise.resolve(removed ? undefined : job),
 			getJobs: unused,
