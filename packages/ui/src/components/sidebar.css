@@ -94,6 +94,10 @@
 	content: none;
 }
 
+:where(.senly-sidebar__content:has(> .senly-sidebar__group[data-pinned])) {
+	scroll-padding-bottom: calc(0.5rem + 0.25rem * 2 + 2rem);
+}
+
 :where(.senly-sidebar__content[data-density="compact"]) {
 	gap: 0;
 	padding: 0.5rem 0.25rem;
@@ -122,6 +126,22 @@
 	display: block;
 	margin: 0.5rem 0;
 	border-top: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
+}
+
+:where(
+	.senly-sidebar__content[data-density="compact"]:has(
+			> .senly-sidebar__group[data-pinned]
+		)
+) {
+	scroll-padding-bottom: calc(0.5rem + 2rem);
+}
+
+:where(
+	.senly-sidebar__content[data-density="compact"]:has(
+			> .senly-sidebar__group + .senly-sidebar__group[data-pinned]
+		)
+) {
+	scroll-padding-bottom: calc(0.5rem + 0.5rem * 2 + 1px + 0.125rem + 2rem);
 }
 
 :where(.senly-sidebar__group-label) {
