@@ -1,9 +1,9 @@
 import { Buffer } from "node:buffer";
 
-import { hkdf } from "@noble/hashes/hkdf";
-import { hmac } from "@noble/hashes/hmac";
-import { md5, sha1 } from "@noble/hashes/legacy";
-import { sha256, sha512 } from "@noble/hashes/sha2";
+import { hkdf } from "@noble/hashes/hkdf.js";
+import { hmac } from "@noble/hashes/hmac.js";
+import { md5, sha1 } from "@noble/hashes/legacy.js";
+import { sha256, sha512 } from "@noble/hashes/sha2.js";
 
 type Encoding = "utf8" | "hex" | "base64" | "base64url" | "latin1" | "binary";
 
