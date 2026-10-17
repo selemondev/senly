@@ -173,8 +173,8 @@ export const CONNECTOR_COPY: Record<ConnectorFailureKind, LaneCopy> = {
 		body: "The connector refused this page's address. Open Studio from the URL the connector printed.",
 	},
 	protocol: {
-		title: "Unexpected connector response",
-		body: "The connector answered with something Studio does not understand. It is likely a version mismatch between the app's Senly and this Studio build.",
+		title: "Studio cannot read the connector's response",
+		body: "Studio and the connector are likely different versions. Update @senly/studio in the project, restart the connector, then open the pairing link it prints.",
 	},
 };
 

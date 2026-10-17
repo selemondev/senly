@@ -101,12 +101,17 @@ describe("QueryResults, when the run failed before the lane answered", () => {
 		expect(markup).not.toContain(IDLE);
 	});
 
-	it("says the answer was not one this build understands", () => {
+	it("says Studio cannot read the answer and how to fix it", () => {
 		const markup = surface(
 			new ConnectorError("protocol", "Connector returned 502 for /query."),
 		);
 
-		expect(markup).toContain("Unexpected connector response");
+		expect(markup).toContain(
+			"Studio cannot read the connector&#x27;s response",
+		);
+		expect(markup).toContain(
+			"Update @senly/studio in the project, restart the connector, then open the pairing link it prints.",
+		);
 		expect(markup).not.toContain(IDLE);
 	});
 

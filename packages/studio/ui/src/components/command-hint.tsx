@@ -7,13 +7,20 @@ import {
 	RUNNERS,
 	usePackageManager,
 } from "../lib/package-manager";
+import type { PackageManager } from "../lib/package-manager";
 import { PackageManagerLogo } from "./package-manager-logo";
 
 import "./command-hint.css";
 
-export const CommandHint = ({ args }: { args: string }) => {
+export const CommandHint = ({
+	args,
+	prefixes = RUNNERS,
+}: {
+	args: string;
+	prefixes?: Record<PackageManager, string>;
+}) => {
 	const [manager, setManager] = usePackageManager();
-	const command = `${RUNNERS[manager]} ${args}`;
+	const command = `${prefixes[manager]} ${args}`;
 	const space = command.indexOf(" ");
 
 	return (

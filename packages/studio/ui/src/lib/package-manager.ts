@@ -12,6 +12,13 @@ export const RUNNERS: Record<PackageManager, string> = {
 	bun: "bunx",
 };
 
+export const DEV_INSTALLERS: Record<PackageManager, string> = {
+	npm: "npm install -D",
+	pnpm: "pnpm add -D",
+	yarn: "yarn add -D",
+	bun: "bun add -d",
+};
+
 export const isPackageManager = (value: unknown): value is PackageManager =>
 	PACKAGE_MANAGERS.some((manager) => manager === value);
 
