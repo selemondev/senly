@@ -225,10 +225,9 @@ describe("billing file", () => {
 			[
 				'import { upstashAdapter } from "@senly/redis/upstash-adapter";',
 				'import { Redis } from "@upstash/redis";',
-				'import { Redis as IORedis } from "ioredis";',
 				'import { Pool } from "pg";',
 			],
-			["@senly/redis", "@upstash/redis", "ioredis", "pg"],
+			["@senly/redis", "@upstash/redis", "pg"],
 		],
 		[
 			"mysql",
@@ -236,10 +235,9 @@ describe("billing file", () => {
 			[
 				'import { upstashAdapter } from "@senly/redis/upstash-adapter";',
 				'import { Redis } from "@upstash/redis";',
-				'import { Redis as IORedis } from "ioredis";',
 				'import { createPool } from "mysql2/promise";',
 			],
-			["@senly/redis", "@upstash/redis", "ioredis", "mysql2"],
+			["@senly/redis", "@upstash/redis", "mysql2"],
 		],
 	])("%s with %s imports what it uses", (database, redis, imports, deps) => {
 		const file = billing({ database, redis });
@@ -259,12 +257,12 @@ describe("billing file", () => {
 		);
 	});
 
-	it("gives Upstash a REST client and BullMQ a lazy TCP connection", () => {
+	it("gives Upstash a REST client and BullMQ the TCP URL", () => {
 		const content = billing({ redis: "upstash" })?.content;
 		expect(content).toContain("url: process.env.UPSTASH_REDIS_REST_URL!,");
 		expect(content).toContain("token: process.env.UPSTASH_REDIS_REST_TOKEN!,");
-		expect(content).toMatch(
-			/queueConnection: new IORedis\(process\.env\.REDIS_URL!, \{\s*maxRetriesPerRequest: null,\s*lazyConnect: true,\s*\}\)/,
+		expect(content).toContain(
+			"  queueConnection: { url: process.env.REDIS_URL! },",
 		);
 	});
 

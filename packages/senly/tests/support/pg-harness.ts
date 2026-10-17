@@ -6,8 +6,6 @@
  * Regenerate `schema.pg.sql` with `generateSQL({ dialect: "postgres" })` over
  * `compileSenlySchemaAtVersion("2026-08-27")` whenever the schema registry changes.
  */
-import { execFileSync, spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,6 +19,8 @@ import * as schema from "@/core/generated/drizzle/pg/schema";
 import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
+
+import { isDockerAvailable, startTestContainer } from "./docker-container";
 
 const POSTGRES_IMAGE = "postgres:16-alpine";
 const READY_TIMEOUT_MS = 60_000;
@@ -38,18 +38,7 @@ export interface TestDatabase {
 const here = dirname(fileURLToPath(import.meta.url));
 const SCHEMA_SQL_PATH = join(here, "schema.pg.sql");
 
-const docker = (args: string[]): string =>
-	execFileSync("docker", args, { encoding: "utf8" }).trim();
-
-const isDockerAvailable = (): boolean => {
-	const result = spawnSync("docker", ["info"], { stdio: "ignore" });
-	return result.status === 0;
-};
-
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-const randomPort = (): number =>
-	20_000 + (randomBytes(2).readUInt16BE(0) % 20_000);
 
 const waitForReady = async (connectionString: string): Promise<void> => {
 	const deadline = Date.now() + READY_TIMEOUT_MS;
@@ -82,30 +71,17 @@ export const createTestDatabase = async (): Promise<TestDatabase> => {
 		throw new Error("Docker is not available; cannot start a test database.");
 	}
 
-	const containerName = `senly-test-pg-${process.pid}-${randomBytes(4).toString("hex")}`;
 	const password = "senly";
 	const database = "senly_test";
-	const port = randomPort();
+	const container = startTestContainer({
+		prefix: "senly-test-pg",
+		image: POSTGRES_IMAGE,
+		containerPort: 5432,
+		env: { POSTGRES_PASSWORD: password, POSTGRES_DB: database },
+	});
 
-	docker([
-		"run",
-		"-d",
-		"--name",
-		containerName,
-		"-e",
-		`POSTGRES_PASSWORD=${password}`,
-		"-e",
-		`POSTGRES_DB=${database}`,
-		"-p",
-		`127.0.0.1:${port}:5432`,
-		POSTGRES_IMAGE,
-	]);
-
-	const connectionString = `postgres://postgres:${password}@127.0.0.1:${port}/${database}`;
-
-	const removeContainer = () => {
-		spawnSync("docker", ["rm", "-f", containerName], { stdio: "ignore" });
-	};
+	const connectionString = `postgres://postgres:${password}@${container.host}:${container.port}/${database}`;
+	const removeContainer = container.remove;
 
 	try {
 		await waitForReady(connectionString);

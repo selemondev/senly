@@ -8,3 +8,9 @@ declare const __DEMO_ASSET_BYTES__: {
 };
 
 declare const __DEMO_WORKER_URL__: string;
+
+declare module "@demo/pg-types" {
+	import type { types as pgTypes } from "pg";
+	const types: typeof pgTypes;
+	export default types;
+}
