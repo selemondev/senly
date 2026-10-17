@@ -83,12 +83,12 @@
     "prepack": "bun run build"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.5.8",
+    "@electric-sql/pglite": "^0.5.10",
     "@types/bun": "^1.4.3",
-    "@types/pg": "^8.11.10",
-    "mysql2": "^3.24.5",
+    "@types/pg": "^8.23.1",
+    "mysql2": "^3.24.6",
     "pg": "^8.23.1",
     "typescript": "7.0.2",
-    "vitest": "^5.0.3"
+    "vitest": "^5.0.5"
   }
 }
