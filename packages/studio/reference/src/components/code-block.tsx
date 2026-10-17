@@ -1,4 +1,4 @@
-import { useRenderContext } from "fumadocs-openapi/ui";
+import { useRenderContext } from "fumadocs-openapi";
 import type { CodeBlockProps } from "fumadocs-ui/components/codeblock";
 import { DynamicCodeBlock } from "fumadocs-ui/components/dynamic-codeblock.core";
 import { type ComponentProps, createContext, use } from "react";

@@ -29,7 +29,6 @@ export default defineConfig({
 		// they run as their own projects and the root project skips them.
 		projects: [
 			{
-				extends: true,
 				test: {
 					name: "root",
 					exclude: [

@@ -15,13 +15,13 @@
   "dependencies": {
     "@senly/core": "workspace:*",
     "@senly/redis": "workspace:*",
-    "bullmq": "^5.76.10",
-    "ioredis": "^5.10.1",
-    "pg": "^8.21.0"
+    "bullmq": "^5.81.5",
+    "ioredis": "^6.0.0",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
-    "@types/node": "^26.4.0",
-    "@types/pg": "^8.20.0",
+    "@types/node": "^26.6.5",
+    "@types/pg": "^8.23.1",
     "typescript": "7.0.2"
   }
 }

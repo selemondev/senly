@@ -54,11 +54,11 @@
   "dependencies": {
     "@senly/errors": "workspace:*",
     "@senly/shared": "workspace:*",
-    "xstate": "^5.31.1"
+    "xstate": "^5.33.2"
   },
   "devDependencies": {
     "@types/bun": "^1.4.3",
     "typescript": "7.0.2",
-    "vitest": "^4.1.11"
+    "vitest": "^5.0.5"
   }
 }

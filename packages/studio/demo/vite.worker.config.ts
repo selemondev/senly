@@ -26,7 +26,7 @@ export default defineConfig({
 		target: "es2022",
 		modulePreload: false,
 		reportCompressedSize: false,
-		rollupOptions: {
+		rolldownOptions: {
 			input: { worker: "src/worker/main.ts" },
 			output: {
 				format: "es",

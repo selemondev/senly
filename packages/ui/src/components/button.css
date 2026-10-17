@@ -28,11 +28,7 @@
 	user-select: none;
 	-webkit-tap-highlight-color: transparent;
 	transition-property:
-		color,
-		background-color,
-		border-color,
-		box-shadow,
-		translate,
+		color, background-color, border-color, box-shadow, translate,
 		-webkit-text-fill-color;
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(

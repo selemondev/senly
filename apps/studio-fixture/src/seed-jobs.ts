@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import {
+	type ConnectionOptions,
 	type Job,
 	type JobsOptions,
 	Queue,
@@ -1320,7 +1321,7 @@ const planSubscriptions = (rows: SubscriptionRow[], invoices: InvoiceRow[]) => {
 	}
 };
 
-const openQueue = (key: QueueKey, connection: Redis) =>
+const openQueue = (key: QueueKey, connection: ConnectionOptions) =>
 	new Queue(QUEUES[key].name, {
 		connection,
 		defaultJobOptions: {
@@ -1330,7 +1331,9 @@ const openQueue = (key: QueueKey, connection: Redis) =>
 		},
 	});
 
-const openQueues = (connection: Redis): Record<QueueKey, Queue> => ({
+const openQueues = (
+	connection: ConnectionOptions,
+): Record<QueueKey, Queue> => ({
 	webhook: openQueue("webhook", connection),
 	payment: openQueue("payment", connection),
 	invoice: openQueue("invoice", connection),
@@ -1350,7 +1353,7 @@ const addInChunks = async (
 /** Runs the history through one throwaway worker per queue, retrying instantly so the seed settles in seconds. */
 const runHistory = async (
 	queues: Record<QueueKey, Queue>,
-	connection: Redis,
+	connection: ConnectionOptions,
 ) => {
 	const byId = new Map(history.map((job) => [job.jobId, job]));
 	if (byId.size !== history.length)
@@ -1533,9 +1536,10 @@ const printSummary = async (queues: Record<QueueKey, Queue>) => {
 };
 
 const main = async () => {
-	const connection = new Redis(process.env.REDIS_URL ?? REDIS_URL, {
-		maxRetriesPerRequest: null,
-	});
+	const url = process.env.REDIS_URL ?? REDIS_URL;
+	// BullMQ ships its own ioredis major, so it opens its own connections from the URL.
+	const connection: ConnectionOptions = { url };
+	const redis = new Redis(url);
 	const rows = await readRows();
 	planWebhooks(rows.deliveries);
 	planPayments(rows.paymentIntents, rows.refunds);
@@ -1549,15 +1553,15 @@ const main = async () => {
 			await queues[key].resume();
 		}
 		await runHistory(queues, connection);
-		await backdate(queues, connection);
-		await addLive(queues, connection);
+		await backdate(queues, redis);
+		await addLive(queues, redis);
 		await registerSchedulers(queues);
 		// The fixture configures no email adapter, so Senly would start no email worker either.
 		await queues.email.pause();
 		await printSummary(queues);
 	} finally {
 		await Promise.all(QUEUE_KEYS.map((key) => queues[key].close()));
-		await connection.quit();
+		await redis.quit();
 		await pool.end();
 	}
 };
