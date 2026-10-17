@@ -14,7 +14,6 @@ import {
 	transactionListQuerySchema,
 	webhookEndpointListQuerySchema,
 } from "../src/lanes/domain/contract";
-import { StudioDomainError } from "../src/lanes/domain/errors";
 import {
 	readCustomerDetail,
 	readEventDetail,
@@ -28,6 +27,7 @@ import {
 	readWebhookEndpointDetail,
 	readWebhookEndpoints,
 } from "../src/lanes/domain/read";
+import { rejection } from "./support/rejection";
 
 const skip = integrationUnavailableReason();
 
@@ -67,18 +67,6 @@ const WE_INACTIVE = uuid("5001");
 const WE_DELETED = uuid("5002");
 
 const WHD = [uuid("6000"), uuid("6001"), uuid("6002")];
-
-const rejection = async (
-	run: () => Promise<unknown>,
-): Promise<StudioDomainError> => {
-	try {
-		await run();
-	} catch (error) {
-		if (error instanceof StudioDomainError) return error;
-		throw error;
-	}
-	throw new Error("expected the read to reject, but it resolved");
-};
 
 describe.skipIf(skip !== null)(
 	"studio domain reads phase 3 (real PostgreSQL)",

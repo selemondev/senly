@@ -19,9 +19,9 @@ import type {
 	InvoiceList,
 	InvoiceListQueryInput,
 } from "../src/lanes/domain/contract";
-import { StudioDomainError } from "../src/lanes/domain/errors";
 import { readInvoiceDetail, readInvoices } from "../src/lanes/domain/read";
 import type { DomainContext } from "../src/lanes/domain/read";
+import { rejection } from "./support/rejection";
 
 const skip = integrationUnavailableReason() ?? redisUnavailableReason();
 
@@ -34,18 +34,6 @@ type Callable = (context: {
 }) => Promise<unknown>;
 
 type Created = { id: string; number: string };
-
-const rejection = async (
-	run: () => Promise<unknown>,
-): Promise<StudioDomainError> => {
-	try {
-		await run();
-	} catch (error) {
-		if (error instanceof StudioDomainError) return error;
-		throw error;
-	}
-	throw new Error("expected the read to reject, but it resolved");
-};
 
 const rowId = (publicId: string) => publicId.replace(/^[a-z]+_/, "");
 

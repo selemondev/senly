@@ -12,16 +12,14 @@ import type {
 	ReceiptListQueryInput,
 	ReceiptSummary,
 } from "../src/lanes/domain/contract";
-import {
-	DOMAIN_ERROR_STATUS,
-	StudioDomainError,
-} from "../src/lanes/domain/errors";
+import { DOMAIN_ERROR_STATUS } from "../src/lanes/domain/errors";
 import {
 	readPaymentIntentDetail,
 	readReceiptDetail,
 	readReceipts,
 	readTransactionDetail,
 } from "../src/lanes/domain/read";
+import { rejection } from "./support/rejection";
 
 const skip = integrationUnavailableReason();
 
@@ -152,18 +150,6 @@ const payloadOf = (receipt: SeedReceipt) => ({
 
 const newestFirst = (ids: string[]): string[] => [...ids].reverse();
 const ALL_IDS = RECEIPTS.map((receipt) => receipt.id);
-
-const rejection = async (
-	run: () => Promise<unknown>,
-): Promise<StudioDomainError> => {
-	try {
-		await run();
-	} catch (error) {
-		if (error instanceof StudioDomainError) return error;
-		throw error;
-	}
-	throw new Error("expected the read to reject, but it resolved");
-};
 
 describe.skipIf(skip !== null)(
 	"studio domain receipt reads (real PostgreSQL)",

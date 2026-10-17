@@ -33,6 +33,7 @@ import type {
 	DomainWriteCallable,
 	DomainWriteCallables,
 } from "../src/lanes/domain/write";
+import { rejection } from "./support/rejection";
 
 const INVOICE_ID = "in_0199a0a0-0000-7000-8000-000000000010";
 const OTHER_INVOICE_ID = "in_0199a0a0-0000-7000-8000-000000000011";
@@ -94,18 +95,6 @@ const apiError = (
 		name: "ENDPOINT_ERROR",
 		cause: Object.assign(new Error(message), { statusCode, errorCode }),
 	});
-
-const rejection = async (
-	pending: Promise<unknown>,
-): Promise<StudioDomainError> => {
-	try {
-		await pending;
-	} catch (error) {
-		if (error instanceof StudioDomainError) return error;
-		throw error;
-	}
-	throw new Error("expected the write to reject, but it resolved");
-};
 
 const refuse: DomainWriteCallable = async () => {
 	throw new Error("not under test here");
@@ -201,7 +190,7 @@ describe("invoice writes without an instance", () => {
 		const { api, calls } = invoiceApi({});
 		const { nameOf, asked } = names();
 
-		const error = await rejection(
+		const error = await rejection(() =>
 			createInvoice(
 				api,
 				{ customer_id: CUSTOMER_ID, collection_method: "SEND_INVOICE" },
@@ -241,7 +230,7 @@ describe("invoice writes without an instance", () => {
 			},
 		});
 
-		const error = await rejection(
+		const error = await rejection(() =>
 			createInvoice(api, { customer_id: CUSTOMER_ID }, names().nameOf),
 		);
 
@@ -253,17 +242,18 @@ describe("invoice writes without an instance", () => {
 		const { api, calls } = invoiceApi({});
 		const { nameOf } = names();
 
-		for (const pending of [
-			updateInvoice(api, "in_nope", { description: "x" }, nameOf),
-			finalizeInvoice(api, "in_nope", nameOf),
-			voidInvoice(api, "in_nope", nameOf),
-			markInvoiceUncollectible(api, "in_nope", nameOf),
-			createInvoiceLine(api, "in_nope", {
-				description: "Setup",
-				unit_amount: 1,
-			}),
+		for (const write of [
+			() => updateInvoice(api, "in_nope", { description: "x" }, nameOf),
+			() => finalizeInvoice(api, "in_nope", nameOf),
+			() => voidInvoice(api, "in_nope", nameOf),
+			() => markInvoiceUncollectible(api, "in_nope", nameOf),
+			() =>
+				createInvoiceLine(api, "in_nope", {
+					description: "Setup",
+					unit_amount: 1,
+				}),
 		]) {
-			expect((await rejection(pending)).code).toBe("unknown_invoice");
+			expect((await rejection(write)).code).toBe("unknown_invoice");
 		}
 		expect(calls).toEqual([]);
 	});
@@ -276,7 +266,7 @@ describe("invoice writes without an instance", () => {
 			},
 		});
 
-		const error = await rejection(
+		const error = await rejection(() =>
 			finalizeInvoice(api, INVOICE_ID, names().nameOf),
 		);
 
@@ -329,7 +319,7 @@ describe("invoice writes without an instance", () => {
 		const input = { description: "Setup", unit_amount: 1 };
 		expect(
 			(
-				await rejection(
+				await rejection(() =>
 					createInvoiceLine(missingInvoice.api, INVOICE_ID, input),
 				)
 			).code,
@@ -341,8 +331,11 @@ describe("invoice writes without an instance", () => {
 			},
 		});
 		expect(
-			(await rejection(createInvoiceLine(missingPrice.api, INVOICE_ID, input)))
-				.code,
+			(
+				await rejection(() =>
+					createInvoiceLine(missingPrice.api, INVOICE_ID, input),
+				)
+			).code,
 		).toBe("invalid_input");
 	});
 
@@ -354,11 +347,11 @@ describe("invoice writes without an instance", () => {
 			}),
 		});
 
-		for (const pending of [
-			updateInvoiceLine(api, INVOICE_ID, LINE_ID, { quantity: 2 }),
-			deleteInvoiceLine(api, INVOICE_ID, LINE_ID),
+		for (const write of [
+			() => updateInvoiceLine(api, INVOICE_ID, LINE_ID, { quantity: 2 }),
+			() => deleteInvoiceLine(api, INVOICE_ID, LINE_ID),
 		]) {
-			expect((await rejection(pending)).code).toBe("unknown_invoice_line");
+			expect((await rejection(write)).code).toBe("unknown_invoice_line");
 		}
 		expect(ops()).toEqual(["invoiceItems.retrieve", "invoiceItems.retrieve"]);
 	});
@@ -375,11 +368,13 @@ describe("invoice writes without an instance", () => {
 		});
 
 		expect(
-			(await rejection(deleteInvoiceLine(gone.api, INVOICE_ID, "il_x"))).code,
+			(await rejection(() => deleteInvoiceLine(gone.api, INVOICE_ID, "il_x")))
+				.code,
 		).toBe("unknown_invoice_line");
 		expect(gone.calls).toEqual([]);
 		expect(
-			(await rejection(deleteInvoiceLine(gone.api, INVOICE_ID, "il_9"))).code,
+			(await rejection(() => deleteInvoiceLine(gone.api, INVOICE_ID, "il_9")))
+				.code,
 		).toBe("unknown_invoice_line");
 	});
 
@@ -390,14 +385,16 @@ describe("invoice writes without an instance", () => {
 			"invoiceItems.create": notOne,
 		});
 
-		for (const pending of [
-			updateInvoice(api, INVOICE_ID, { description: "x" }, names().nameOf),
-			createInvoiceLine(api, INVOICE_ID, {
-				description: "Setup",
-				unit_amount: 1,
-			}),
+		for (const write of [
+			() =>
+				updateInvoice(api, INVOICE_ID, { description: "x" }, names().nameOf),
+			() =>
+				createInvoiceLine(api, INVOICE_ID, {
+					description: "Setup",
+					unit_amount: 1,
+				}),
 		]) {
-			expect((await rejection(pending)).code).toBe("write_failed");
+			expect((await rejection(write)).code).toBe("write_failed");
 		}
 	});
 
@@ -604,7 +601,7 @@ describe.skipIf(writeSkip !== null)(
 			const created = await draft();
 			const missing = "price_00000000-0000-4000-8000-000000000000";
 
-			const error = await rejection(
+			const error = await rejection(() =>
 				createInvoiceLine(senly.$api, created.id, {
 					description: "Ghost",
 					unit_amount: 100,
@@ -619,7 +616,8 @@ describe.skipIf(writeSkip !== null)(
 		it("guards every draft-only write once the invoice is finalized", async () => {
 			const created = await draft();
 			expect(
-				(await rejection(finalizeInvoice(senly.$api, created.id, nameOf))).code,
+				(await rejection(() => finalizeInvoice(senly.$api, created.id, nameOf)))
+					.code,
 			).toBe("invoice_has_no_lines");
 
 			const line = await createInvoiceLine(senly.$api, created.id, {
@@ -647,7 +645,7 @@ describe.skipIf(writeSkip !== null)(
 					updateInvoiceLine(senly.$api, created.id, line.id, { quantity: 3 }),
 				() => deleteInvoiceLine(senly.$api, created.id, line.id),
 			]) {
-				expect((await rejection(write())).code).toBe("invoice_not_draft");
+				expect((await rejection(write)).code).toBe("invoice_not_draft");
 			}
 			expect(await totals(created.id)).toEqual({
 				subtotal: 7_500,
@@ -657,7 +655,8 @@ describe.skipIf(writeSkip !== null)(
 			});
 
 			expect(
-				(await rejection(finalizeInvoice(senly.$api, created.id, nameOf))).code,
+				(await rejection(() => finalizeInvoice(senly.$api, created.id, nameOf)))
+					.code,
 			).toBe("invoice_status_changed");
 		});
 
@@ -673,7 +672,8 @@ describe.skipIf(writeSkip !== null)(
 				await markInvoiceUncollectible(senly.$api, created.id, nameOf),
 			).toMatchObject({ status: "UNCOLLECTIBLE" });
 			expect(
-				(await rejection(voidInvoice(senly.$api, created.id, nameOf))).code,
+				(await rejection(() => voidInvoice(senly.$api, created.id, nameOf)))
+					.code,
 			).toBe("invoice_status_changed");
 
 			const events = await kit.pool.query<{ type: string }>(
@@ -694,7 +694,7 @@ describe.skipIf(writeSkip !== null)(
 
 			expect(
 				(
-					await rejection(
+					await rejection(() =>
 						markInvoiceUncollectible(senly.$api, created.id, nameOf),
 					)
 				).code,
@@ -734,7 +734,7 @@ describe.skipIf(writeSkip !== null)(
 				() => updateInvoiceLine(senly.$api, other.id, line.id, { quantity: 5 }),
 				() => deleteInvoiceLine(senly.$api, other.id, line.id),
 			]) {
-				expect((await rejection(write())).code).toBe("unknown_invoice_line");
+				expect((await rejection(write)).code).toBe("unknown_invoice_line");
 			}
 			const rows = await kit.pool.query<{ quantity: number }>(
 				`select quantity from invoice_line_items where invoice_id = $1`,
@@ -767,7 +767,7 @@ describe.skipIf(writeSkip !== null)(
 						}),
 				],
 			] as const) {
-				expect((await rejection(write())).code, name).toBe("unknown_invoice");
+				expect((await rejection(write)).code, name).toBe("unknown_invoice");
 			}
 		});
 	},
