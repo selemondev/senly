@@ -3,7 +3,7 @@ import { Card } from "@senly/ui/card";
 import { toast } from "@senly/ui/toast";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { LoaderCircle, Pencil } from "lucide-react";
+import { Pencil, Power, PowerOff, Unlink } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
@@ -38,8 +38,10 @@ import {
 	physicalId,
 	READ_ONLY_REASON,
 } from "../../lib/detail-copy";
+import { explainDomainError } from "../../lib/domain-errors";
 import { shortId } from "../../lib/domain-format";
 import {
+	useAttachBenefitProduct,
 	useBenefit,
 	useDetachBenefitProduct,
 	useSetBenefitActive,
@@ -193,18 +195,12 @@ const detachColumn = ({
 					variant="ghost"
 					size="sm"
 					disabled={readOnly !== null || pendingId !== null}
-					aria-busy={pending}
+					pending={pending}
 					aria-label={label}
 					title={readOnly === null ? undefined : label}
 					onClick={() => onDetach(product)}
 				>
-					{pending ? (
-						<LoaderCircle
-							className="domain-spin"
-							aria-hidden="true"
-							data-icon="inline-start"
-						/>
-					) : null}
+					<Unlink aria-hidden="true" data-icon="inline-start" />
 					Detach
 				</Button>
 			</span>
@@ -327,6 +323,7 @@ export const BenefitDetailPage = (): ReactElement => {
 	const detail = useBenefit(client, id, !deleted);
 	const setActive = useSetBenefitActive(client, id);
 	const detach = useDetachBenefitProduct(client);
+	const attach = useAttachBenefitProduct(client, "caller");
 	const [editing, setEditing] = useState(false);
 	const [attaching, setAttaching] = useState(false);
 	const [removing, setRemoving] = useState(false);
@@ -341,12 +338,13 @@ export const BenefitDetailPage = (): ReactElement => {
 
 	const { mutate: changeActive } = setActive;
 	const { mutate: detachProduct } = detach;
+	const { mutateAsync: attachProduct } = attach;
 
 	const runSetActive = useCallback(
 		(active: boolean): void => {
 			changeActive(active, {
 				onSuccess: () =>
-					toast({
+					toast.success({
 						title: active ? "Benefit activated" : "Benefit deactivated",
 						description: name,
 					}),
@@ -357,18 +355,32 @@ export const BenefitDetailPage = (): ReactElement => {
 
 	const runDetach = useCallback(
 		(product: AttachedProduct): void => {
-			detachProduct(
-				{ benefitId: id, productId: product.id },
-				{
-					onSuccess: () =>
-						toast({
-							title: "Benefit detached",
-							description: `${name} · ${product.name}`,
-						}),
-				},
-			);
+			const link = { benefitId: id, productId: product.id };
+			const pair = `${name} · ${product.name}`;
+			detachProduct(link, {
+				onSuccess: () =>
+					toast.success({
+						title: "Benefit detached",
+						description: pair,
+						action: {
+							label: "Undo",
+							onClick: () =>
+								void toast.promise(attachProduct(link), {
+									loading: { title: "Reattaching benefit", description: pair },
+									success: { title: "Benefit reattached", description: pair },
+									error: (error) => ({
+										title: "Couldn't reattach benefit",
+										description:
+											error instanceof Error
+												? explainDomainError(error).body
+												: undefined,
+									}),
+								}),
+						},
+					}),
+			});
 		},
-		[detachProduct, id, name],
+		[detachProduct, attachProduct, id, name],
 	);
 
 	const actions = useMemo<StudioAction[]>(() => {
@@ -476,7 +488,7 @@ export const BenefitDetailPage = (): ReactElement => {
 				id: "edit",
 				label: "Edit",
 				name: "Edit benefit",
-				icon: <Pencil size={13} aria-hidden="true" data-icon="inline-start" />,
+				icon: <Pencil aria-hidden="true" data-icon="inline-start" />,
 				disabledReason: readOnly,
 				onSelect: () => setEditing(true),
 			},
@@ -485,6 +497,7 @@ export const BenefitDetailPage = (): ReactElement => {
 						id: "deactivate",
 						label: "Deactivate",
 						name: `Deactivate ${current.name}`,
+						icon: <PowerOff aria-hidden="true" data-icon="inline-start" />,
 						disabledReason: readOnly,
 						pending: setActive.isPending,
 						onSelect: () => runSetActive(false),
@@ -493,6 +506,7 @@ export const BenefitDetailPage = (): ReactElement => {
 						id: "activate",
 						label: "Activate",
 						name: `Activate ${current.name}`,
+						icon: <Power aria-hidden="true" data-icon="inline-start" />,
 						disabledReason: readOnly,
 						pending: setActive.isPending,
 						onSelect: () => runSetActive(true),
@@ -570,7 +584,7 @@ export const BenefitDetailPage = (): ReactElement => {
 					<CreatedStamp key="created" iso={current.createdAt} />,
 				]}
 				id={current.id}
-				idLabel="Copy benefit id"
+				idSubject="benefit ID"
 				actions={
 					<DetailActions
 						menuLabel="More benefit actions"

@@ -6,7 +6,7 @@ export interface ReceiptIconHandle {
 	stopAnimation: () => void;
 }
 
-interface ReceiptIconProps extends HTMLAttributes<HTMLDivElement> {
+interface ReceiptIconProps extends HTMLAttributes<HTMLSpanElement> {
 	size?: number;
 }
 
@@ -66,7 +66,7 @@ const ReceiptIcon = forwardRef<ReceiptIconHandle, ReceiptIconProps>(
 		});
 
 		const handleMouseEnter = useCallback(
-			(e: React.MouseEvent<HTMLDivElement>) => {
+			(e: React.MouseEvent<HTMLSpanElement>) => {
 				if (isControlledRef.current) {
 					onMouseEnter?.(e);
 				} else {
@@ -77,7 +77,7 @@ const ReceiptIcon = forwardRef<ReceiptIconHandle, ReceiptIconProps>(
 		);
 
 		const handleMouseLeave = useCallback(
-			(e: React.MouseEvent<HTMLDivElement>) => {
+			(e: React.MouseEvent<HTMLSpanElement>) => {
 				if (isControlledRef.current) {
 					onMouseLeave?.(e);
 				} else {
@@ -88,7 +88,7 @@ const ReceiptIcon = forwardRef<ReceiptIconHandle, ReceiptIconProps>(
 		);
 
 		return (
-			<div
+			<span
 				className={className}
 				onMouseEnter={handleMouseEnter}
 				onMouseLeave={handleMouseLeave}
@@ -119,7 +119,7 @@ const ReceiptIcon = forwardRef<ReceiptIconHandle, ReceiptIconProps>(
 					/>
 					<path d="M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z" />
 				</motion.svg>
-			</div>
+			</span>
 		);
 	},
 );

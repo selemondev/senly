@@ -201,6 +201,45 @@ describe("launchStudio", () => {
 		}
 	});
 
+	it("reports test clocks only when the app turned them on", async () => {
+		const served = async (options: string, port: number) => {
+			const dir = await makeDir();
+			await writeFile(
+				join(dir, "app.ts"),
+				`export const senly = { options: { appName: "clock-test", version: "2026-08-27", database: {}${options} }, $api: { testClocks: {} }, handler: () => {} };\n`,
+			);
+			const priorStudioEnv = process.env.SENLY_STUDIO;
+			const session = await launchStudio({
+				flags: parseStudioFlags(["app.ts"]),
+				cwd: dir,
+				env: {},
+				pickPort: async () => port,
+				openBrowser: async () => {},
+			});
+			try {
+				const token = new URLSearchParams(
+					session.pairingUrl.slice(session.pairingUrl.indexOf("#") + 1),
+				).get("token");
+				const response = await fetch(`${session.url}/api/studio/handshake`, {
+					headers: { "x-studio-token": token ?? "" },
+				});
+				return await response.json();
+			} finally {
+				await session.stop();
+				if (priorStudioEnv === undefined) {
+					delete process.env.SENLY_STUDIO;
+				} else {
+					process.env.SENLY_STUDIO = priorStudioEnv;
+				}
+			}
+		};
+
+		expect(await served("", 24986)).toMatchObject({ testClocks: false });
+		expect(await served(", testClocks: true", 24987)).toMatchObject({
+			testClocks: true,
+		});
+	});
+
 	it("journals the rpcs a launched connector answers", async () => {
 		const dir = await makeDir();
 		await writeFile(

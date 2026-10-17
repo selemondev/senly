@@ -38,6 +38,7 @@ import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useDiscountList, useDomainOverview } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
+import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 
@@ -159,6 +160,7 @@ export const DiscountsListPage = (): ReactElement => {
 
 	const query = useMemo(() => discountQueryFromSearch(search), [search]);
 	const list = useDiscountList(client, query);
+	const { refresh, refreshing } = useRefresh(list.refetch);
 	const overview = useDomainOverview(client);
 	const total = overview.data?.counters.discounts;
 
@@ -224,7 +226,7 @@ export const DiscountsListPage = (): ReactElement => {
 						}
 						onClick={() => setCreating(true)}
 					>
-						<Plus size={14} aria-hidden="true" data-icon="inline-start" />
+						<Plus aria-hidden="true" data-icon="inline-start" />
 						Create discount
 					</Button>
 				</div>
@@ -291,14 +293,11 @@ export const DiscountsListPage = (): ReactElement => {
 						<Button
 							variant="ghost"
 							size="icon"
-							className="domain-list__refresh"
-							aria-label="Refresh"
-							data-busy={list.isFetching}
-							onClick={() => {
-								void list.refetch();
-							}}
+							aria-label="Refresh discounts"
+							pending={refreshing}
+							onClick={refresh}
 						>
-							<RefreshCw size={14} aria-hidden="true" />
+							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
 				</div>

@@ -448,6 +448,45 @@ export const useTableRowCount = (
 		retry: retryTransportOnly,
 	});
 
+export type MutationSurface = "inline" | "toast" | "caller";
+
+declare module "@tanstack/react-query" {
+	interface Register {
+		mutationMeta: {
+			surface?: MutationSurface;
+			shown?: { current: boolean };
+		};
+	}
+}
+
+const useDomainWrite = <TData, TVariables>(
+	client: DomainClient,
+	surface: MutationSurface,
+	mutationFn: (variables: TVariables) => Promise<TData>,
+	isStale: (error: Error) => boolean = () => false,
+): UseMutationResult<TData, Error, TVariables> => {
+	const queryClient = useQueryClient();
+	const shown = useRef(false);
+	useEffect(() => {
+		shown.current = true;
+		return () => {
+			shown.current = false;
+		};
+	}, []);
+	const refresh = () =>
+		queryClient.invalidateQueries({
+			queryKey: studioQueryKeys.domain.all(client.id),
+		});
+	return useMutation({
+		mutationFn,
+		meta: { surface, shown },
+		onSuccess: refresh,
+		onError: (error) => {
+			if (isStale(error)) void refresh();
+		},
+	});
+};
+
 export const useRunQuery = (
 	client: DatabaseClient,
 ): UseMutationResult<QueryResult, Error, QueryRequest> =>
@@ -503,44 +542,25 @@ export const useCustomer = (
 
 export const useCreateCustomer = (
 	client: DomainClient,
-): UseMutationResult<CustomerSummary, Error, CustomerCreateInput> => {
-	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: (input: CustomerCreateInput) => client.createCustomer(input),
-		onSuccess: () =>
-			queryClient.invalidateQueries({
-				queryKey: studioQueryKeys.domain.all(client.id),
-			}),
-	});
-};
+	surface: MutationSurface,
+): UseMutationResult<CustomerSummary, Error, CustomerCreateInput> =>
+	useDomainWrite(client, surface, (input: CustomerCreateInput) =>
+		client.createCustomer(input),
+	);
 
 export const useUpdateCustomer = (
 	client: DomainClient,
 	id: string,
-): UseMutationResult<CustomerSummary, Error, CustomerUpdateInput> => {
-	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: (input: CustomerUpdateInput) =>
-			client.updateCustomer(id, input),
-		onSuccess: () =>
-			queryClient.invalidateQueries({
-				queryKey: studioQueryKeys.domain.all(client.id),
-			}),
-	});
-};
+	surface: MutationSurface,
+): UseMutationResult<CustomerSummary, Error, CustomerUpdateInput> =>
+	useDomainWrite(client, surface, (input: CustomerUpdateInput) =>
+		client.updateCustomer(id, input),
+	);
 
 export const useDeleteCustomer = (
 	client: DomainClient,
-): UseMutationResult<CustomerDeleted, Error, string> => {
-	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: (id: string) => client.deleteCustomer(id),
-		onSuccess: () =>
-			queryClient.invalidateQueries({
-				queryKey: studioQueryKeys.domain.all(client.id),
-			}),
-	});
-};
+): UseMutationResult<CustomerDeleted, Error, string> =>
+	useDomainWrite(client, "toast", (id: string) => client.deleteCustomer(id));
 
 export const usePaymentIntentList = (
 	client: DomainClient,
@@ -682,16 +702,10 @@ export const useDelivery = (
 
 export const useRetryDelivery = (
 	client: DomainClient,
-): UseMutationResult<DeliverySummary, Error, string> => {
-	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: (id: string) => client.retryWebhookDelivery(id),
-		onSuccess: () =>
-			queryClient.invalidateQueries({
-				queryKey: studioQueryKeys.domain.all(client.id),
-			}),
-	});
-};
+): UseMutationResult<DeliverySummary, Error, string> =>
+	useDomainWrite(client, "toast", (id: string) =>
+		client.retryWebhookDelivery(id),
+	);
 
 export const useProductList = (
 	client: DomainClient,
@@ -720,71 +734,37 @@ export const useProduct = (
 
 export const useCreateProduct = (
 	client: DomainClient,
-): UseMutationResult<ProductSummary, Error, ProductCreateInput> => {
-	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: (input: ProductCreateInput) => client.createProduct(input),
-		onSuccess: () =>
-			queryClient.invalidateQueries({
-				queryKey: studioQueryKeys.domain.all(client.id),
-			}),
-	});
-};
+	surface: MutationSurface,
+): UseMutationResult<ProductSummary, Error, ProductCreateInput> =>
+	useDomainWrite(client, surface, (input: ProductCreateInput) =>
+		client.createProduct(input),
+	);
 
 export const useUpdateProduct = (
 	client: DomainClient,
 	id: string,
-): UseMutationResult<ProductSummary, Error, ProductUpdateInput> => {
-	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: (patch: ProductUpdateInput) => client.updateProduct(id, patch),
-		onSuccess: () =>
-			queryClient.invalidateQueries({
-				queryKey: studioQueryKeys.domain.all(client.id),
-			}),
-	});
-};
+	surface: MutationSurface,
+): UseMutationResult<ProductSummary, Error, ProductUpdateInput> =>
+	useDomainWrite(client, surface, (patch: ProductUpdateInput) =>
+		client.updateProduct(id, patch),
+	);
 
 export const useArchiveProduct = (
 	client: DomainClient,
 	id: string,
-): UseMutationResult<ProductSummary, Error, void> => {
-	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: () => client.archiveProduct(id),
-		onSuccess: () =>
-			queryClient.invalidateQueries({
-				queryKey: studioQueryKeys.domain.all(client.id),
-			}),
-	});
-};
+): UseMutationResult<ProductSummary, Error, void> =>
+	useDomainWrite(client, "toast", () => client.archiveProduct(id));
 
 export const useUnarchiveProduct = (
 	client: DomainClient,
 	id: string,
-): UseMutationResult<ProductSummary, Error, void> => {
-	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: () => client.unarchiveProduct(id),
-		onSuccess: () =>
-			queryClient.invalidateQueries({
-				queryKey: studioQueryKeys.domain.all(client.id),
-			}),
-	});
-};
+): UseMutationResult<ProductSummary, Error, void> =>
+	useDomainWrite(client, "caller", () => client.unarchiveProduct(id));
 
 export const useDeleteProduct = (
 	client: DomainClient,
-): UseMutationResult<ProductDeleted, Error, string> => {
-	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: (id: string) => client.deleteProduct(id),
-		onSuccess: () =>
-			queryClient.invalidateQueries({
-				queryKey: studioQueryKeys.domain.all(client.id),
-			}),
-	});
-};
+): UseMutationResult<ProductDeleted, Error, string> =>
+	useDomainWrite(client, "toast", (id: string) => client.deleteProduct(id));
 
 export const usePriceList = (
 	client: DomainClient,
@@ -823,45 +803,29 @@ export const useMeterList = (
 
 export const useCreatePrice = (
 	client: DomainClient,
-): UseMutationResult<PriceCreateResult, Error, PriceCreateInputDraft> => {
-	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: (input: PriceCreateInputDraft) => client.createPrice(input),
-		meta: { surface: "inline" },
-		onSettled: () =>
-			queryClient.invalidateQueries({
-				queryKey: studioQueryKeys.domain.all(client.id),
-			}),
-	});
-};
+	surface: MutationSurface,
+): UseMutationResult<PriceCreateResult, Error, PriceCreateInputDraft> =>
+	useDomainWrite(
+		client,
+		surface,
+		(input: PriceCreateInputDraft) => client.createPrice(input),
+		() => true,
+	);
 
 export const useUpdatePrice = (
 	client: DomainClient,
 	id: string,
-): UseMutationResult<PriceSummary, Error, PriceUpdateInput> => {
-	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: (patch: PriceUpdateInput) => client.updatePrice(id, patch),
-		onSuccess: () =>
-			queryClient.invalidateQueries({
-				queryKey: studioQueryKeys.domain.all(client.id),
-			}),
-	});
-};
+	surface: MutationSurface,
+): UseMutationResult<PriceSummary, Error, PriceUpdateInput> =>
+	useDomainWrite(client, surface, (patch: PriceUpdateInput) =>
+		client.updatePrice(id, patch),
+	);
 
 export const useArchivePrice = (
 	client: DomainClient,
 	id: string,
-): UseMutationResult<PriceArchived, Error, void> => {
-	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: () => client.archivePrice(id),
-		onSuccess: () =>
-			queryClient.invalidateQueries({
-				queryKey: studioQueryKeys.domain.all(client.id),
-			}),
-	});
-};
+): UseMutationResult<PriceArchived, Error, void> =>
+	useDomainWrite(client, "toast", () => client.archivePrice(id));
 
 export const useDiscountList = (
 	client: DomainClient,
@@ -890,67 +854,25 @@ export const useDiscount = (
 
 export const useCreateDiscount = (
 	client: DomainClient,
-): UseMutationResult<DiscountSummary, Error, DiscountCreateInputDraft> => {
-	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: (input: DiscountCreateInputDraft) =>
-			client.createDiscount(input),
-		meta: { surface: "inline" },
-		onSuccess: () =>
-			queryClient.invalidateQueries({
-				queryKey: studioQueryKeys.domain.all(client.id),
-			}),
-	});
-};
+	surface: MutationSurface,
+): UseMutationResult<DiscountSummary, Error, DiscountCreateInputDraft> =>
+	useDomainWrite(client, surface, (input: DiscountCreateInputDraft) =>
+		client.createDiscount(input),
+	);
 
 export const useUpdateDiscount = (
 	client: DomainClient,
 	id: string,
-): UseMutationResult<DiscountSummary, Error, DiscountUpdateInput> => {
-	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: (patch: DiscountUpdateInput) =>
-			client.updateDiscount(id, patch),
-		onSuccess: () =>
-			queryClient.invalidateQueries({
-				queryKey: studioQueryKeys.domain.all(client.id),
-			}),
-	});
-};
+	surface: MutationSurface,
+): UseMutationResult<DiscountSummary, Error, DiscountUpdateInput> =>
+	useDomainWrite(client, surface, (patch: DiscountUpdateInput) =>
+		client.updateDiscount(id, patch),
+	);
 
 export const useDeleteDiscount = (
 	client: DomainClient,
-): UseMutationResult<DiscountDeleted, Error, string> => {
-	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: (id: string) => client.deleteDiscount(id),
-		onSuccess: () =>
-			queryClient.invalidateQueries({
-				queryKey: studioQueryKeys.domain.all(client.id),
-			}),
-	});
-};
-
-const useDomainWrite = <TData, TVariables>(
-	client: DomainClient,
-	isStale: (error: Error) => boolean,
-	mutationFn: (variables: TVariables) => Promise<TData>,
-	surface?: "inline",
-): UseMutationResult<TData, Error, TVariables> => {
-	const queryClient = useQueryClient();
-	const refresh = () =>
-		queryClient.invalidateQueries({
-			queryKey: studioQueryKeys.domain.all(client.id),
-		});
-	return useMutation({
-		mutationFn,
-		meta: surface === undefined ? undefined : { surface },
-		onSuccess: refresh,
-		onError: (error) => {
-			if (isStale(error)) void refresh();
-		},
-	});
-};
+): UseMutationResult<DiscountDeleted, Error, string> =>
+	useDomainWrite(client, "toast", (id: string) => client.deleteDiscount(id));
 
 export const usePaymentMethodList = (
 	client: DomainClient,
@@ -979,62 +901,68 @@ export const usePaymentMethod = (
 
 export const useCreatePaymentMethod = (
 	client: DomainClient,
+	surface: MutationSurface,
 ): UseMutationResult<PaymentMethodDetail, Error, PaymentMethodCreateInput> =>
-	useDomainWrite<PaymentMethodDetail, PaymentMethodCreateInput>(
+	useDomainWrite(
 		client,
+		surface,
+		(input: PaymentMethodCreateInput) => client.createPaymentMethod(input),
 		isStalePaymentMethodWrite,
-		(input) => client.createPaymentMethod(input),
-		"inline",
 	);
 
 export const useUpdatePaymentMethod = (
 	client: DomainClient,
 	id: string,
+	surface: MutationSurface,
 ): UseMutationResult<PaymentMethodDetail, Error, PaymentMethodUpdateInput> =>
-	useDomainWrite<PaymentMethodDetail, PaymentMethodUpdateInput>(
+	useDomainWrite(
 		client,
+		surface,
+		(patch: PaymentMethodUpdateInput) => client.updatePaymentMethod(id, patch),
 		isStalePaymentMethodWrite,
-		(patch) => client.updatePaymentMethod(id, patch),
-		"inline",
 	);
 
 export const useAttachPaymentMethod = (
 	client: DomainClient,
 	id: string,
+	surface: MutationSurface,
 ): UseMutationResult<PaymentMethodDetail, Error, PaymentMethodAttachInput> =>
-	useDomainWrite<PaymentMethodDetail, PaymentMethodAttachInput>(
+	useDomainWrite(
 		client,
+		surface,
+		(input: PaymentMethodAttachInput) => client.attachPaymentMethod(id, input),
 		isStalePaymentMethodWrite,
-		(input) => client.attachPaymentMethod(id, input),
-		"inline",
 	);
 
 export const useDetachPaymentMethod = (
 	client: DomainClient,
 	id: string,
 ): UseMutationResult<PaymentMethodDetail, Error, void> =>
-	useDomainWrite<PaymentMethodDetail, void>(
+	useDomainWrite(
 		client,
-		isStalePaymentMethodWrite,
+		"toast",
 		() => client.detachPaymentMethod(id),
+		isStalePaymentMethodWrite,
 	);
 
 export const useDeletePaymentMethod = (
 	client: DomainClient,
 ): UseMutationResult<PaymentMethodDeleted, Error, string> =>
-	useDomainWrite<PaymentMethodDeleted, string>(
+	useDomainWrite(
 		client,
+		"toast",
+		(id: string) => client.deletePaymentMethod(id),
 		isStalePaymentMethodWrite,
-		(id) => client.deletePaymentMethod(id),
 	);
 
 export const useMakeDefaultPaymentMethod = (
 	client: DomainClient,
 ): UseMutationResult<PaymentMethodDetail, Error, string> =>
-	useDomainWrite<PaymentMethodDetail, string>(
+	useDomainWrite(
 		client,
+		"toast",
+		(id: string) => client.makeDefaultPaymentMethod(id),
 		isStalePaymentMethodWrite,
-		(id) => client.makeDefaultPaymentMethod(id),
 	);
 
 export const useBenefitList = (
@@ -1087,63 +1015,71 @@ export const useBenefitGrant = (
 
 export const useCreateBenefit = (
 	client: DomainClient,
+	surface: MutationSurface,
 ): UseMutationResult<BenefitDetail, Error, BenefitCreateInput> =>
-	useDomainWrite<BenefitDetail, BenefitCreateInput>(
+	useDomainWrite(
 		client,
+		surface,
+		(input: BenefitCreateInput) => client.createBenefit(input),
 		isStaleBenefitWrite,
-		(input) => client.createBenefit(input),
-		"inline",
 	);
 
 export const useUpdateBenefit = (
 	client: DomainClient,
 	id: string,
+	surface: MutationSurface,
 ): UseMutationResult<BenefitDetail, Error, BenefitUpdateInput> =>
-	useDomainWrite<BenefitDetail, BenefitUpdateInput>(
+	useDomainWrite(
 		client,
+		surface,
+		(patch: BenefitUpdateInput) => client.updateBenefit(id, patch),
 		isStaleBenefitWrite,
-		(patch) => client.updateBenefit(id, patch),
-		"inline",
 	);
 
 export const useSetBenefitActive = (
 	client: DomainClient,
 	id: string,
 ): UseMutationResult<BenefitDetail, Error, boolean> =>
-	useDomainWrite<BenefitDetail, boolean>(
+	useDomainWrite(
 		client,
+		"toast",
+		(active: boolean) => client.updateBenefit(id, { active }),
 		isStaleBenefitWrite,
-		(active) => client.updateBenefit(id, { active }),
 	);
 
 export const useDeleteBenefit = (
 	client: DomainClient,
 ): UseMutationResult<BenefitDeleted, Error, string> =>
-	useDomainWrite<BenefitDeleted, string>(client, isStaleBenefitWrite, (id) =>
-		client.deleteBenefit(id),
+	useDomainWrite(
+		client,
+		"toast",
+		(id: string) => client.deleteBenefit(id),
+		isStaleBenefitWrite,
 	);
 
 export type BenefitProductLink = { benefitId: string; productId: string };
 
 export const useAttachBenefitProduct = (
 	client: DomainClient,
+	surface: MutationSurface,
 ): UseMutationResult<BenefitDetail, Error, BenefitProductLink> =>
-	useDomainWrite<BenefitDetail, BenefitProductLink>(
+	useDomainWrite(
 		client,
-		isStaleBenefitWrite,
-		({ benefitId, productId }) =>
+		surface,
+		({ benefitId, productId }: BenefitProductLink) =>
 			client.attachBenefitProduct(benefitId, { productId }),
-		"inline",
+		isStaleBenefitWrite,
 	);
 
 export const useDetachBenefitProduct = (
 	client: DomainClient,
 ): UseMutationResult<BenefitDetail, Error, BenefitProductLink> =>
-	useDomainWrite<BenefitDetail, BenefitProductLink>(
+	useDomainWrite(
 		client,
-		isStaleBenefitWrite,
-		({ benefitId, productId }) =>
+		"toast",
+		({ benefitId, productId }: BenefitProductLink) =>
 			client.detachBenefitProduct(benefitId, productId),
+		isStaleBenefitWrite,
 	);
 
 export const useTestClockList = (
@@ -1160,16 +1096,18 @@ export const useTestClockList = (
 
 export const useTestClocksEnabled = (
 	client: DomainClient,
-	enabled: boolean,
+	handshake: Handshake | undefined,
 ): boolean => {
 	const query = { limit: 1 };
+	const reported = handshake?.testClocks;
 	const probe = useQuery({
 		queryKey: studioQueryKeys.domain.testClocks(client.id, query),
 		queryFn: ({ signal }) => client.listTestClocks(query, signal),
-		enabled,
+		enabled: handshake !== undefined && reported === undefined,
 		staleTime: 60_000,
 		retry: retryTransportOnly,
 	});
+	if (reported !== undefined) return reported;
 	return probe.data !== undefined && probe.error === null;
 };
 
@@ -1206,54 +1144,29 @@ export const useTestClock = (
 
 export const useCreateTestClock = (
 	client: DomainClient,
-): UseMutationResult<TestClockSummary, Error, TestClockCreateInput> => {
-	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: (input: TestClockCreateInput) => client.createTestClock(input),
-		onSuccess: () =>
-			queryClient.invalidateQueries({
-				queryKey: studioQueryKeys.domain.all(client.id),
-			}),
-	});
-};
+	surface: MutationSurface,
+): UseMutationResult<TestClockSummary, Error, TestClockCreateInput> =>
+	useDomainWrite(client, surface, (input: TestClockCreateInput) =>
+		client.createTestClock(input),
+	);
 
 export const useAdvanceTestClock = (
 	client: DomainClient,
 	id: string,
-): UseMutationResult<TestClockSummary, Error, TestClockAdvanceInput> => {
-	const queryClient = useQueryClient();
-	const refresh = () =>
-		queryClient.invalidateQueries({
-			queryKey: studioQueryKeys.domain.all(client.id),
-		});
-	return useMutation({
-		mutationFn: (input: TestClockAdvanceInput) =>
-			client.advanceTestClock(id, input),
-		meta: { surface: "inline" },
-		onSuccess: refresh,
-		onError: (error) => {
-			if (
-				error instanceof DomainLaneError &&
-				error.code === "test_clock_advancing"
-			) {
-				void refresh();
-			}
-		},
-	});
-};
+	surface: MutationSurface,
+): UseMutationResult<TestClockSummary, Error, TestClockAdvanceInput> =>
+	useDomainWrite(
+		client,
+		surface,
+		(input: TestClockAdvanceInput) => client.advanceTestClock(id, input),
+		(error) =>
+			error instanceof DomainLaneError && error.code === "test_clock_advancing",
+	);
 
 export const useDeleteTestClock = (
 	client: DomainClient,
-): UseMutationResult<TestClockDeleted, Error, string> => {
-	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: (id: string) => client.deleteTestClock(id),
-		onSuccess: () =>
-			queryClient.invalidateQueries({
-				queryKey: studioQueryKeys.domain.all(client.id),
-			}),
-	});
-};
+): UseMutationResult<TestClockDeleted, Error, string> =>
+	useDomainWrite(client, "toast", (id: string) => client.deleteTestClock(id));
 
 export const useInvoiceList = (
 	client: DomainClient,
@@ -1280,55 +1193,71 @@ export const useInvoice = (
 
 export const useCreateInvoice = (
 	client: DomainClient,
+	surface: MutationSurface,
 ): UseMutationResult<InvoiceSummary, Error, InvoiceCreateInputDraft> =>
-	useDomainWrite<InvoiceSummary, InvoiceCreateInputDraft>(
+	useDomainWrite(
 		client,
+		surface,
+		(input: InvoiceCreateInputDraft) => client.createInvoice(input),
 		isStaleInvoiceWrite,
-		(input) => client.createInvoice(input),
 	);
 
 export const useUpdateInvoice = (
 	client: DomainClient,
 	id: string,
+	surface: MutationSurface,
 ): UseMutationResult<InvoiceSummary, Error, InvoiceUpdateInput> =>
-	useDomainWrite<InvoiceSummary, InvoiceUpdateInput>(
+	useDomainWrite(
 		client,
+		surface,
+		(patch: InvoiceUpdateInput) => client.updateInvoice(id, patch),
 		isStaleInvoiceWrite,
-		(patch) => client.updateInvoice(id, patch),
 	);
 
 export const useFinalizeInvoice = (
 	client: DomainClient,
 	id: string,
 ): UseMutationResult<InvoiceSummary, Error, void> =>
-	useDomainWrite<InvoiceSummary, void>(client, isStaleInvoiceWrite, () =>
-		client.finalizeInvoice(id),
+	useDomainWrite(
+		client,
+		"toast",
+		() => client.finalizeInvoice(id),
+		isStaleInvoiceWrite,
 	);
 
 export const useVoidInvoice = (
 	client: DomainClient,
 	id: string,
 ): UseMutationResult<InvoiceSummary, Error, void> =>
-	useDomainWrite<InvoiceSummary, void>(client, isStaleInvoiceWrite, () =>
-		client.voidInvoice(id),
+	useDomainWrite(
+		client,
+		"toast",
+		() => client.voidInvoice(id),
+		isStaleInvoiceWrite,
 	);
 
 export const useMarkInvoiceUncollectible = (
 	client: DomainClient,
 	id: string,
 ): UseMutationResult<InvoiceSummary, Error, void> =>
-	useDomainWrite<InvoiceSummary, void>(client, isStaleInvoiceWrite, () =>
-		client.markInvoiceUncollectible(id),
+	useDomainWrite(
+		client,
+		"toast",
+		() => client.markInvoiceUncollectible(id),
+		isStaleInvoiceWrite,
 	);
 
 export const useCreateInvoiceLine = (
 	client: DomainClient,
 	invoiceId: string,
+	surface: MutationSurface,
 ): UseMutationResult<InvoiceLine, Error, InvoiceLineCreateInputDraft> =>
-	useDomainWrite<InvoiceLine, InvoiceLineCreateInputDraft>(
+	useDomainWrite(
 		client,
+		surface,
+		(input: InvoiceLineCreateInputDraft) =>
+			client.createInvoiceLine(invoiceId, input),
 		isStaleInvoiceWrite,
-		(input) => client.createInvoiceLine(invoiceId, input),
 	);
 
 type LinePatch = { lineId: string; patch: InvoiceLineUpdateInput };
@@ -1336,21 +1265,25 @@ type LinePatch = { lineId: string; patch: InvoiceLineUpdateInput };
 export const useUpdateInvoiceLine = (
 	client: DomainClient,
 	invoiceId: string,
+	surface: MutationSurface,
 ): UseMutationResult<InvoiceLine, Error, LinePatch> =>
-	useDomainWrite<InvoiceLine, LinePatch>(
+	useDomainWrite(
 		client,
+		surface,
+		({ lineId, patch }: LinePatch) =>
+			client.updateInvoiceLine(invoiceId, lineId, patch),
 		isStaleInvoiceWrite,
-		({ lineId, patch }) => client.updateInvoiceLine(invoiceId, lineId, patch),
 	);
 
 export const useDeleteInvoiceLine = (
 	client: DomainClient,
 	invoiceId: string,
 ): UseMutationResult<InvoiceLineDeleted, Error, string> =>
-	useDomainWrite<InvoiceLineDeleted, string>(
+	useDomainWrite(
 		client,
+		"toast",
+		(lineId: string) => client.deleteInvoiceLine(invoiceId, lineId),
 		isStaleInvoiceWrite,
-		(lineId) => client.deleteInvoiceLine(invoiceId, lineId),
 	);
 
 export const useSubscriptionList = (
@@ -1384,40 +1317,44 @@ export const useCancelSubscription = (
 	Error,
 	SubscriptionCancelInput
 > =>
-	useDomainWrite<SubscriptionCancelResult, SubscriptionCancelInput>(
+	useDomainWrite(
 		client,
+		"toast",
+		(input: SubscriptionCancelInput) => client.cancelSubscription(id, input),
 		isStaleSubscriptionWrite,
-		(input) => client.cancelSubscription(id, input),
 	);
 
 export const useKeepSubscription = (
 	client: DomainClient,
 	id: string,
 ): UseMutationResult<SubscriptionSummary, Error, void> =>
-	useDomainWrite<SubscriptionSummary, void>(
+	useDomainWrite(
 		client,
-		isStaleSubscriptionWrite,
+		"toast",
 		() => client.keepSubscription(id),
+		isStaleSubscriptionWrite,
 	);
 
 export const usePauseSubscription = (
 	client: DomainClient,
 	id: string,
 ): UseMutationResult<SubscriptionSummary, Error, SubscriptionPauseInput> =>
-	useDomainWrite<SubscriptionSummary, SubscriptionPauseInput>(
+	useDomainWrite(
 		client,
+		"toast",
+		(input: SubscriptionPauseInput) => client.pauseSubscription(id, input),
 		isStaleSubscriptionWrite,
-		(input) => client.pauseSubscription(id, input),
 	);
 
 export const useResumeSubscription = (
 	client: DomainClient,
 	id: string,
 ): UseMutationResult<SubscriptionSummary, Error, SubscriptionResumeInput> =>
-	useDomainWrite<SubscriptionSummary, SubscriptionResumeInput>(
+	useDomainWrite(
 		client,
+		"toast",
+		(input: SubscriptionResumeInput) => client.resumeSubscription(id, input),
 		isStaleSubscriptionWrite,
-		(input) => client.resumeSubscription(id, input),
 	);
 
 export const useCheckoutSessionList = (
@@ -1445,25 +1382,28 @@ export const useCheckoutSession = (
 
 export const useCreateCheckoutSession = (
 	client: DomainClient,
+	surface: MutationSurface,
 ): UseMutationResult<
 	CheckoutSessionSummary,
 	Error,
 	CheckoutSessionCreateInput
 > =>
-	useDomainWrite<CheckoutSessionSummary, CheckoutSessionCreateInput>(
+	useDomainWrite(
 		client,
+		surface,
+		(input: CheckoutSessionCreateInput) => client.createCheckoutSession(input),
 		isStaleCheckoutSessionWrite,
-		(input) => client.createCheckoutSession(input),
 	);
 
 export const useExpireCheckoutSession = (
 	client: DomainClient,
 	id: string,
 ): UseMutationResult<CheckoutSessionSummary, Error, void> =>
-	useDomainWrite<CheckoutSessionSummary, void>(
+	useDomainWrite(
 		client,
-		isStaleCheckoutSessionWrite,
+		"toast",
 		() => client.expireCheckoutSession(id),
+		isStaleCheckoutSessionWrite,
 	);
 
 export const useMeter = (
@@ -1506,44 +1446,28 @@ export const useUsageEventList = (
 
 export const useCreateMeter = (
 	client: DomainClient,
-): UseMutationResult<MeterSummary, Error, MeterCreateInput> => {
-	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: (input: MeterCreateInput) => client.createMeter(input),
-		onSuccess: () =>
-			queryClient.invalidateQueries({
-				queryKey: studioQueryKeys.domain.all(client.id),
-			}),
-	});
-};
+	surface: MutationSurface,
+): UseMutationResult<MeterSummary, Error, MeterCreateInput> =>
+	useDomainWrite(client, surface, (input: MeterCreateInput) =>
+		client.createMeter(input),
+	);
 
 export const useUpdateMeter = (
 	client: DomainClient,
 	id: string,
-): UseMutationResult<MeterSummary, Error, MeterUpdateInput> => {
-	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: (input: MeterUpdateInput) => client.updateMeter(id, input),
-		onSuccess: () =>
-			queryClient.invalidateQueries({
-				queryKey: studioQueryKeys.domain.all(client.id),
-			}),
-	});
-};
+	surface: MutationSurface,
+): UseMutationResult<MeterSummary, Error, MeterUpdateInput> =>
+	useDomainWrite(client, surface, (input: MeterUpdateInput) =>
+		client.updateMeter(id, input),
+	);
 
 export const useCreateUsageEvent = (
 	client: DomainClient,
-): UseMutationResult<UsageEventSummary, Error, UsageEventCreateInput> => {
-	const queryClient = useQueryClient();
-	return useMutation({
-		mutationFn: (input: UsageEventCreateInput) =>
-			client.createUsageEvent(input),
-		onSuccess: () =>
-			queryClient.invalidateQueries({
-				queryKey: studioQueryKeys.domain.all(client.id),
-			}),
-	});
-};
+	surface: MutationSurface,
+): UseMutationResult<UsageEventSummary, Error, UsageEventCreateInput> =>
+	useDomainWrite(client, surface, (input: UsageEventCreateInput) =>
+		client.createUsageEvent(input),
+	);
 
 export type StreamState = "connecting" | "open" | "reconnecting";
 

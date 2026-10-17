@@ -42,6 +42,7 @@ const boot = async (options: {
 				appName: APP_NAME,
 				nodeEnv: "development",
 				readOnly: true,
+				testClocks: false,
 			}),
 			shellRoot: options.shellRoot,
 			referenceAssets:

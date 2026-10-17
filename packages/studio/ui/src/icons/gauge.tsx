@@ -8,7 +8,7 @@ export interface GaugeIconHandle {
 	stopAnimation: () => void;
 }
 
-interface GaugeIconProps extends HTMLAttributes<HTMLDivElement> {
+interface GaugeIconProps extends HTMLAttributes<HTMLSpanElement> {
 	size?: number;
 }
 
@@ -34,7 +34,7 @@ const GaugeIcon = forwardRef<GaugeIconHandle, GaugeIconProps>(
 		});
 
 		const handleMouseEnter = useCallback(
-			(e: React.MouseEvent<HTMLDivElement>) => {
+			(e: React.MouseEvent<HTMLSpanElement>) => {
 				if (isControlledRef.current) {
 					onMouseEnter?.(e);
 				} else {
@@ -45,7 +45,7 @@ const GaugeIcon = forwardRef<GaugeIconHandle, GaugeIconProps>(
 		);
 
 		const handleMouseLeave = useCallback(
-			(e: React.MouseEvent<HTMLDivElement>) => {
+			(e: React.MouseEvent<HTMLSpanElement>) => {
 				if (isControlledRef.current) {
 					onMouseLeave?.(e);
 				} else {
@@ -56,7 +56,7 @@ const GaugeIcon = forwardRef<GaugeIconHandle, GaugeIconProps>(
 		);
 
 		return (
-			<div
+			<span
 				className={className}
 				onMouseEnter={handleMouseEnter}
 				onMouseLeave={handleMouseLeave}
@@ -88,7 +88,7 @@ const GaugeIcon = forwardRef<GaugeIconHandle, GaugeIconProps>(
 					/>
 					<path d="M3.34 19a10 10 0 1 1 17.32 0" />
 				</svg>
-			</div>
+			</span>
 		);
 	},
 );

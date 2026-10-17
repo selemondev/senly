@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
 	Sidebar,
 	SidebarContent,
+	SidebarGroup,
 	SidebarMenu,
 	SidebarMenuButton,
 	SidebarMenuItem,
@@ -50,5 +51,25 @@ describe("Sidebar", () => {
 				</SidebarProvider>,
 			).match(/<aside[^>]*>/)?.[0] ?? "";
 		expect(/\sinert[\s=>]/.test(aside)).toBe(inert);
+	});
+
+	it.each([
+		[undefined, false],
+		["default", false],
+		["compact", true],
+	] as const)(
+		"with density=%s marks compact content %s",
+		(density, compact) => {
+			const markup = renderToStaticMarkup(<SidebarContent density={density} />);
+			expect(markup.includes('data-density="compact"')).toBe(compact);
+		},
+	);
+
+	it.each([
+		[false, false],
+		[true, true],
+	])("with pinned=%s marks the group pinned %s", (pinned, marked) => {
+		const markup = renderToStaticMarkup(<SidebarGroup pinned={pinned} />);
+		expect(markup.includes("data-pinned")).toBe(marked);
 	});
 });

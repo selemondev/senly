@@ -103,7 +103,7 @@ export const EventDetailPage = (): ReactElement => {
 				}
 				meta={[<CreatedStamp key="created" iso={event.createdAt} />]}
 				id={event.id}
-				idLabel="Copy event id"
+				idSubject="event ID"
 			/>
 			<Card className="domain-card">
 				<h2 className="domain-card__title">Details</h2>

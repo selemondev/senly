@@ -4,7 +4,7 @@ import { Skeleton } from "@senly/ui/skeleton";
 import { Link } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
-import { lazy, Suspense } from "react";
+import { lazy, memo, Suspense } from "react";
 
 import type {
 	HourlyBucket,
@@ -16,6 +16,7 @@ import { DomainEmpty } from "../../components/domain-list-table";
 import { RelatedCard } from "../../components/related-cards";
 import { TimeCell } from "../../components/time-cell";
 import { useJobsMetrics } from "../../lib/jobs-queries";
+import { useRefresh } from "../../lib/use-refresh";
 import { DomainErrorPanel } from "../customers/errors";
 import { formatDurationMs, queueLabel } from "./format";
 import {
@@ -139,36 +140,48 @@ const Summary = ({
 	);
 };
 
-const ChartCard = ({
-	title,
-	label,
-	buckets,
-	meta,
-	wide = false,
-	chart,
-}: {
-	title: string;
-	label: string;
-	buckets: readonly HourlyBucket[] | undefined;
-	meta: string;
-	wide?: boolean;
-	chart: (buckets: readonly HourlyBucket[]) => ReactNode;
-}): ReactElement => (
-	<Card className="domain-card jobs-insights__card" data-wide={wide}>
-		<div className="jobs-insights__card-head">
-			<h3 className="domain-card__title">{title}</h3>
-			<p className="jobs-insights__window">{meta}</p>
-		</div>
-		{buckets === undefined ? (
-			<Skeleton className="jobs-insights__plot" />
-		) : (
-			<Suspense fallback={<Skeleton className="jobs-insights__plot" />}>
-				<figure aria-label={label} className="jobs-insights__plot">
-					{chart(buckets)}
-				</figure>
-			</Suspense>
-		)}
-	</Card>
+const ChartCard = memo(
+	({
+		title,
+		label,
+		buckets,
+		meta,
+		wide = false,
+		chart,
+	}: {
+		title: string;
+		label: string;
+		buckets: readonly HourlyBucket[] | undefined;
+		meta: string;
+		wide?: boolean;
+		chart: (buckets: readonly HourlyBucket[]) => ReactNode;
+	}): ReactElement => (
+		<Card className="domain-card jobs-insights__card" data-wide={wide}>
+			<div className="jobs-insights__card-head">
+				<h3 className="domain-card__title">{title}</h3>
+				<p className="jobs-insights__window">{meta}</p>
+			</div>
+			{buckets === undefined ? (
+				<Skeleton className="jobs-insights__plot" />
+			) : (
+				<Suspense fallback={<Skeleton className="jobs-insights__plot" />}>
+					<figure aria-label={label} className="jobs-insights__plot">
+						{chart(buckets)}
+					</figure>
+				</Suspense>
+			)}
+		</Card>
+	),
+);
+
+const throughputChart = (buckets: readonly HourlyBucket[]): ReactNode => (
+	<FinishedJobsChart hours={buckets} />
+);
+const runTimeChart = (buckets: readonly HourlyBucket[]): ReactNode => (
+	<DurationChart buckets={buckets} series="run" />
+);
+const waitTimeChart = (buckets: readonly HourlyBucket[]): ReactNode => (
+	<DurationChart buckets={buckets} series="wait" />
 );
 
 const Figure = ({
@@ -373,6 +386,7 @@ const FAILING_COLUMNS: ReadonlyArray<DomainColumn<FailingRow>> = [
 
 export const JobMetricsPage = (): ReactElement => {
 	const metrics = useJobsMetrics();
+	const { refresh, refreshing } = useRefresh(metrics.refetch);
 	const data = metrics.data;
 	const finished =
 		data === undefined ? null : data.summary.completed + data.summary.failed;
@@ -398,14 +412,11 @@ export const JobMetricsPage = (): ReactElement => {
 					<Button
 						variant="ghost"
 						size="icon"
-						className="domain-list__refresh"
 						aria-label="Refresh metrics"
-						data-busy={metrics.isFetching}
-						onClick={() => {
-							void metrics.refetch();
-						}}
+						pending={refreshing}
+						onClick={refresh}
 					>
-						<RefreshCw size={14} aria-hidden="true" />
+						<RefreshCw aria-hidden="true" />
 					</Button>
 				</div>
 
@@ -442,25 +453,21 @@ export const JobMetricsPage = (): ReactElement => {
 							meta="Jobs per hour, all queues"
 							buckets={data?.buckets}
 							wide
-							chart={(buckets) => <FinishedJobsChart hours={buckets} />}
+							chart={throughputChart}
 						/>
 						<ChartCard
 							title="Run time"
 							label="Average and p95 run time per hour"
 							meta="Seconds per hour, all queues"
 							buckets={data?.buckets}
-							chart={(buckets) => (
-								<DurationChart buckets={buckets} series="run" />
-							)}
+							chart={runTimeChart}
 						/>
 						<ChartCard
 							title="Wait time"
 							label="Average wait before a run starts, per hour"
 							meta="Seconds per hour, all queues"
 							buckets={data?.buckets}
-							chart={(buckets) => (
-								<DurationChart buckets={buckets} series="wait" />
-							)}
+							chart={waitTimeChart}
 						/>
 					</div>
 					{data === undefined ? (

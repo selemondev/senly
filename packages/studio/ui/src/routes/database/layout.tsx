@@ -33,6 +33,7 @@ import {
 	usePersistedFlag,
 } from "../../lib/persisted-flag";
 import { useSchemaSnapshot } from "../../lib/queries";
+import { useRefresh } from "../../lib/use-refresh";
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
 import { useDatabaseClient } from "./client";
@@ -80,7 +81,7 @@ const TableRow = ({
 			data-active={active}
 			title={table.name}
 		>
-			<Table2 size={13} aria-hidden="true" className="db-tables__icon" />
+			<Table2 size={16} aria-hidden="true" className="db-tables__icon" />
 			<span className="db-tables__name" translate="no">
 				{table.name}
 			</span>
@@ -153,6 +154,7 @@ const useCompact = (target: RefObject<HTMLDivElement | null>): boolean => {
 export const DatabaseLayout = (): ReactElement => {
 	const client = useDatabaseClient();
 	const snapshot = useSchemaSnapshot(client);
+	const { refresh, refreshing } = useRefresh(snapshot.refetch);
 	const location = useLocation();
 	const navigate = useNavigate();
 	const urlSchema = useSearch({ strict: false }).schema;
@@ -288,7 +290,6 @@ export const DatabaseLayout = (): ReactElement => {
 							<Button
 								variant={scope === "all" ? "ghost" : "secondary"}
 								size="icon-sm"
-								className="db-tables__action"
 								title="Filter tables"
 								aria-label="Filter tables"
 							/>
@@ -314,13 +315,10 @@ export const DatabaseLayout = (): ReactElement => {
 				<Button
 					variant="ghost"
 					size="icon-sm"
-					className="db-tables__action"
 					title="Refresh schema"
 					aria-label="Refresh schema"
-					disabled={snapshot.isFetching}
-					onClick={() => {
-						void snapshot.refetch();
-					}}
+					pending={refreshing}
+					onClick={refresh}
 				>
 					<RefreshCw aria-hidden="true" />
 				</Button>

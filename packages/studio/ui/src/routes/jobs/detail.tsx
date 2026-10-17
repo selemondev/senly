@@ -11,6 +11,7 @@ import {
 import { Badge } from "@senly/ui/badge";
 import { Button, buttonVariants } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
+import { CopyButton } from "@senly/ui/copy-button";
 import { Progress } from "@senly/ui/progress";
 import { Skeleton } from "@senly/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senly/ui/tabs";
@@ -23,7 +24,6 @@ import {
 	CircleAlert,
 	CopyPlus,
 	Download,
-	LoaderCircle,
 	Play,
 	RotateCw,
 } from "lucide-react";
@@ -73,7 +73,6 @@ import { initialJobRunsSearch, JOB_DETAIL_TABS } from "./search";
 import type { JobDetailTab } from "./search";
 import {
 	attemptHistory,
-	CopyStackButton,
 	EditorSelect,
 	errorHeadline,
 	StackTrace,
@@ -168,6 +167,7 @@ const ErrorPanel = ({
 		);
 	}
 	const headline = errorHeadline(latest, job.failedReason);
+	const copySubject = latest === null ? "error message" : "stack trace";
 	return (
 		<Card className="domain-card">
 			<div className="jobs-panel__head">
@@ -178,10 +178,13 @@ const ErrorPanel = ({
 					{latest === null ? null : (
 						<EditorSelect editor={editor} onChange={onEditor} />
 					)}
-					<CopyStackButton
-						text={latest ?? headline.message}
-						noun={latest === null ? "error message" : "stack trace"}
-					/>
+					<CopyButton
+						value={latest ?? headline.message}
+						subject={copySubject}
+						aria-label={`Copy ${copySubject}`}
+					>
+						Copy
+					</CopyButton>
 				</div>
 			</div>
 			<Alert variant="destructive" role="note">
@@ -286,10 +289,13 @@ const AttemptsPanel = ({
 														{errorName}
 													</code>
 												)}
-												<CopyStackButton
-													text={attempt.stack}
-													noun={`attempt ${String(attempt.number)} stack trace`}
-												/>
+												<CopyButton
+													value={attempt.stack}
+													subject={`attempt ${String(attempt.number)} stack trace`}
+													aria-label={`Copy attempt ${String(attempt.number)} stack trace`}
+												>
+													Copy
+												</CopyButton>
 											</div>
 											<StackTrace
 												stack={attempt.stack}
@@ -346,7 +352,13 @@ const LogsPanel = ({
 						/>
 					) : null}
 					{lines.length === 0 ? null : (
-						<CopyStackButton text={lines.join("\n")} noun="log lines" />
+						<CopyButton
+							value={() => lines.join("\n")}
+							subject="log lines"
+							aria-label="Copy log lines"
+						>
+							Copy
+						</CopyButton>
 					)}
 				</div>
 			</div>
@@ -412,17 +424,9 @@ const RemoveJobDialog = ({
 				<Button
 					variant="destructive"
 					size="sm"
-					disabled={pending}
-					aria-busy={pending}
+					pending={pending}
 					onClick={onRemove}
 				>
-					{pending ? (
-						<LoaderCircle
-							className="domain-spin"
-							aria-hidden="true"
-							data-icon="inline-start"
-						/>
-					) : null}
 					Remove job
 				</Button>
 			</AlertDialogFooter>
@@ -541,8 +545,8 @@ export const JobDetailPage = (): ReactElement => {
 					if (retrying) return;
 					retryJob(ref, {
 						onSuccess: (next) =>
-							toast({
-								title: "Job re-queued",
+							toast.success({
+								title: "Job retried",
 								description: `${next.name} is ${jobStateLabel(next.state).toLowerCase()}.`,
 							}),
 					});
@@ -560,8 +564,8 @@ export const JobDetailPage = (): ReactElement => {
 					if (promoting) return;
 					promoteJob(ref, {
 						onSuccess: (next) =>
-							toast({
-								title: "Job queued to run now",
+							toast.success({
+								title: "Job set to run now",
 								description: `${next.name} is ${jobStateLabel(next.state).toLowerCase()}.`,
 							}),
 					});
@@ -652,7 +656,7 @@ export const JobDetailPage = (): ReactElement => {
 					<CreatedStamp key="created" iso={job.createdAt} />,
 				]}
 				id={job.id}
-				idLabel="Copy job id"
+				idSubject="job ID"
 				actions={
 					<DetailActions
 						menuLabel="More job actions"
@@ -662,11 +666,7 @@ export const JobDetailPage = (): ReactElement => {
 										id: "retry",
 										label: "Retry job",
 										icon: (
-											<RotateCw
-												size={14}
-												aria-hidden="true"
-												data-icon="inline-start"
-											/>
+											<RotateCw aria-hidden="true" data-icon="inline-start" />
 										),
 										disabledReason: writeReason,
 										pending: retry.isPending,
@@ -678,11 +678,7 @@ export const JobDetailPage = (): ReactElement => {
 											label: "Run now",
 											name: "Run job now",
 											icon: (
-												<Play
-													size={14}
-													aria-hidden="true"
-													data-icon="inline-start"
-												/>
+												<Play aria-hidden="true" data-icon="inline-start" />
 											),
 											disabledReason: writeReason,
 											pending: promote.isPending,
@@ -694,13 +690,7 @@ export const JobDetailPage = (): ReactElement => {
 							{
 								id: "clone",
 								label: "Clone job",
-								icon: (
-									<CopyPlus
-										size={14}
-										aria-hidden="true"
-										data-icon="inline-start"
-									/>
-								),
+								icon: <CopyPlus aria-hidden="true" data-icon="inline-start" />,
 								disabledReason: writeReason,
 								onSelect: () => runAction("job.clone"),
 							},
@@ -708,13 +698,7 @@ export const JobDetailPage = (): ReactElement => {
 								id: "export",
 								label: "Export JSON",
 								name: "Export job as JSON",
-								icon: (
-									<Download
-										size={14}
-										aria-hidden="true"
-										data-icon="inline-start"
-									/>
-								),
+								icon: <Download aria-hidden="true" data-icon="inline-start" />,
 								onSelect: () => runAction("job.export"),
 							},
 						]}
@@ -939,7 +923,7 @@ export const JobDetailPage = (): ReactElement => {
 						{ queue: job.queue, id: job.id },
 						{
 							onSuccess: () => {
-								toast({ title: "Job removed", description: job.name });
+								toast.success({ title: "Job removed", description: job.name });
 								setRemoving(false);
 								setRemoved(true);
 								void navigate({

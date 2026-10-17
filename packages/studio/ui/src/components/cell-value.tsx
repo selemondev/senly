@@ -1,13 +1,13 @@
 import { Button } from "@senly/ui/button";
+import { CopyButton } from "@senly/ui/copy-button";
 import {
 	Popover,
 	PopoverClose,
 	PopoverContent,
 	PopoverTrigger,
 } from "@senly/ui/popover";
-import { Check, Copy, X } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
-import { useRef, useState } from "react";
+import { X } from "lucide-react";
+import { useRef } from "react";
 import type { MouseEvent, ReactElement } from "react";
 
 import type { CellValue } from "../../../src/lanes/database/contract";
@@ -42,7 +42,6 @@ const StructuredCell = ({
 	value: CellValue[] | { [key: string]: CellValue };
 	blockClass: string;
 }): ReactElement => {
-	const [copied, setCopied] = useState(false);
 	const triggerRef = useRef<HTMLButtonElement>(null);
 	const popupRef = useRef<HTMLDivElement>(null);
 	const compact = JSON.stringify(value);
@@ -54,12 +53,7 @@ const StructuredCell = ({
 			: compact;
 
 	return (
-		<Popover
-			modal={grid ? "trap-focus" : false}
-			onOpenChange={(open) => {
-				if (!open) setCopied(false);
-			}}
-		>
+		<Popover modal={grid ? "trap-focus" : false}>
 			<PopoverTrigger
 				ref={triggerRef}
 				className={`senly-cell senly-cell--json${blockClass}`}
@@ -91,41 +85,13 @@ const StructuredCell = ({
 						{Array.isArray(value) ? `array · ${value.length}` : "object"}
 					</span>
 					<div className="senly-cell-popover__actions">
-						<Button
-							variant="ghost"
-							size="xs"
-							onClick={() => {
-								void navigator.clipboard?.writeText(pretty).then(
-									() => setCopied(true),
-									() => setCopied(false),
-								);
-							}}
+						<CopyButton
+							value={pretty}
+							subject="JSON value"
+							aria-label="Copy JSON value"
 						>
-							<AnimatePresence mode="popLayout" initial={false}>
-								<motion.span
-									key={copied ? "copied" : "copy"}
-									className="senly-cell-popover__icon-slot"
-									data-icon="inline-start"
-									initial={{ opacity: 0, scale: 0.25, filter: "blur(4px)" }}
-									animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
-									exit={{ opacity: 0, scale: 0.25, filter: "blur(4px)" }}
-									transition={{ type: "spring", duration: 0.3, bounce: 0 }}
-								>
-									{copied ? (
-										<Check
-											className="senly-cell-popover__icon"
-											aria-hidden="true"
-										/>
-									) : (
-										<Copy
-											className="senly-cell-popover__icon"
-											aria-hidden="true"
-										/>
-									)}
-								</motion.span>
-							</AnimatePresence>
-							{copied ? "Copied" : "Copy"}
-						</Button>
+							Copy
+						</CopyButton>
 						{grid ? (
 							<PopoverClose
 								render={<Button variant="ghost" size="icon-xs" />}

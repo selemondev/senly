@@ -1,3 +1,12 @@
+import {
+	AlertDialog,
+	AlertDialogClose,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+} from "@senly/ui/alert-dialog";
 import { Button } from "@senly/ui/button";
 import { Field, FieldControl, FieldError, FieldLabel } from "@senly/ui/field";
 import {
@@ -18,7 +27,7 @@ import {
 import { toast } from "@senly/ui/toast";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import type { ChangeEvent, ReactElement } from "react";
+import type { ChangeEvent, ReactElement, RefObject } from "react";
 
 import {
 	paymentMethodCreateInputSchema,
@@ -29,15 +38,17 @@ import type {
 	PaymentMethodSummary,
 } from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
+import { SheetError } from "../../components/sheet-error";
+import { useResetOnOpen } from "../../components/use-reset-on-open";
 import { DomainLaneError } from "../../lib/domain-client";
 import {
 	useAttachPaymentMethod,
 	useCreatePaymentMethod,
 	useDeletePaymentMethod,
+	useDetachPaymentMethod,
 	useUpdatePaymentMethod,
 } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
-import { DomainErrorPanel } from "../customers/errors";
 import {
 	ConfirmDeleteDialog,
 	DiscardGuard,
@@ -49,7 +60,6 @@ import {
 import type { MetadataErrors } from "../customers/write";
 import { metadataPatch, metadataRows } from "../customers/write-form";
 import type { MetadataRow } from "../customers/write-form";
-import { SubmitButton } from "../prices/write";
 
 const PICK_CUSTOMER = "Pick a customer.";
 
@@ -173,7 +183,7 @@ export const PaymentMethodCreateSheet = ({
 }): ReactElement => {
 	const client = useDomainClient();
 	const navigate = useNavigate();
-	const create = useCreatePaymentMethod(client);
+	const create = useCreatePaymentMethod(client, open ? "inline" : "toast");
 	const fresh = (): CreateValues => ({
 		customerId: customerId ?? null,
 		phoneNumber: "",
@@ -183,10 +193,7 @@ export const PaymentMethodCreateSheet = ({
 	const [discarding, setDiscarding] = useState(false);
 	const body = useRef<HTMLDivElement>(null);
 	const { reset } = create;
-
-	useEffect(() => {
-		if (open) reset();
-	}, [open, reset]);
+	useResetOnOpen(open, create);
 
 	const [seededCustomer, setSeededCustomer] = useState(customerId);
 	if (seededCustomer !== customerId) {
@@ -213,7 +220,7 @@ export const PaymentMethodCreateSheet = ({
 		create.mutate(verdict.input, {
 			onSuccess: (detail) => {
 				const { paymentMethod } = detail;
-				toast({
+				toast.success({
 					title: "Payment method added",
 					description: paymentMethod.phoneNumber,
 				});
@@ -239,8 +246,8 @@ export const PaymentMethodCreateSheet = ({
 	};
 
 	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
+		if (next || pending) {
+			onOpenChange(next);
 			return;
 		}
 		if (dirty) {
@@ -280,17 +287,17 @@ export const PaymentMethodCreateSheet = ({
 							}}
 						/>
 					</div>
-					{create.error === null || phoneRefusal !== undefined ? null : (
-						<DomainErrorPanel error={create.error} showBack={false} />
-					)}
+					<SheetError
+						error={phoneRefusal === undefined ? create.error : null}
+					/>
 				</div>
 				<SheetFooter>
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={pending} onClick={submit}>
+					<Button size="sm" pending={pending} onClick={submit}>
 						Add payment method
-					</SubmitButton>
+					</Button>
 				</SheetFooter>
 				<DiscardGuard
 					open={discarding}
@@ -312,16 +319,16 @@ export const PaymentMethodAttachSheet = ({
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
 	const client = useDomainClient();
-	const attach = useAttachPaymentMethod(client, paymentMethod.id);
+	const attach = useAttachPaymentMethod(
+		client,
+		paymentMethod.id,
+		open ? "inline" : "toast",
+	);
 	const [customerId, setCustomerId] = useState<string | null>(null);
 	const [error, setError] = useState<string | undefined>(undefined);
 	const [discarding, setDiscarding] = useState(false);
 	const body = useRef<HTMLDivElement>(null);
-	const { reset } = attach;
-
-	useEffect(() => {
-		if (open) reset();
-	}, [open, reset]);
+	useResetOnOpen(open, attach);
 
 	const pending = attach.isPending;
 
@@ -343,7 +350,7 @@ export const PaymentMethodAttachSheet = ({
 			{
 				onSuccess: (detail) => {
 					const { phoneNumber, customerName } = detail.paymentMethod;
-					toast({
+					toast.success({
 						title: "Payment method attached",
 						description:
 							customerName === null
@@ -364,8 +371,8 @@ export const PaymentMethodAttachSheet = ({
 	};
 
 	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
+		if (next || pending) {
+			onOpenChange(next);
 			return;
 		}
 		if (customerId !== null) {
@@ -394,17 +401,15 @@ export const PaymentMethodAttachSheet = ({
 							onChange={setCustomerId}
 						/>
 					</div>
-					{attach.error === null ? null : (
-						<DomainErrorPanel error={attach.error} showBack={false} />
-					)}
+					<SheetError error={attach.error} />
 				</div>
 				<SheetFooter>
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={pending} onClick={submit}>
+					<Button size="sm" pending={pending} onClick={submit}>
 						Attach payment method
-					</SubmitButton>
+					</Button>
 				</SheetFooter>
 				<DiscardGuard
 					open={discarding}
@@ -433,7 +438,11 @@ export const PaymentMethodMetadataSheet = ({
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
 	const client = useDomainClient();
-	const update = useUpdatePaymentMethod(client, paymentMethod.id);
+	const update = useUpdatePaymentMethod(
+		client,
+		paymentMethod.id,
+		open ? "inline" : "toast",
+	);
 	const [form, setForm] = useState<MetadataForm>(() =>
 		metadataFormFor(paymentMethod.metadata),
 	);
@@ -441,15 +450,11 @@ export const PaymentMethodMetadataSheet = ({
 	const [discarding, setDiscarding] = useState(false);
 	const [seeded, setSeeded] = useState(open);
 	const [body, focusInvalid] = useInvalidFocus([]);
-	const { reset } = update;
-
-	useEffect(() => {
-		if (open) reset();
-	}, [open, reset]);
+	useResetOnOpen(open, update);
 
 	if (seeded !== open) {
 		setSeeded(open);
-		if (open) {
+		if (open && !update.isPending) {
 			setForm(metadataFormFor(paymentMethod.metadata));
 			setErrors({});
 		}
@@ -483,8 +488,8 @@ export const PaymentMethodMetadataSheet = ({
 		setErrors({});
 		update.mutate(parsed.data, {
 			onSuccess: (detail) => {
-				toast({
-					title: "Metadata saved",
+				toast.success({
+					title: "Payment method updated",
 					description: detail.paymentMethod.phoneNumber,
 				});
 				onOpenChange(false);
@@ -500,8 +505,8 @@ export const PaymentMethodMetadataSheet = ({
 	};
 
 	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
+		if (next || update.isPending) {
+			onOpenChange(next);
 			return;
 		}
 		if (patch.state !== "unchanged") {
@@ -532,17 +537,15 @@ export const PaymentMethodMetadataSheet = ({
 							}
 						/>
 					</div>
-					{update.error === null ? null : (
-						<DomainErrorPanel error={update.error} showBack={false} />
-					)}
+					<SheetError error={update.error} />
 				</div>
 				<SheetFooter>
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={update.isPending} onClick={submit}>
-						Save metadata
-					</SubmitButton>
+					<Button size="sm" pending={update.isPending} onClick={submit}>
+						Save payment method
+					</Button>
 				</SheetFooter>
 				<DiscardGuard
 					open={discarding}
@@ -571,7 +574,7 @@ export const PaymentMethodDeleteDialog = ({
 	const submit = (): void => {
 		remove.mutate(paymentMethod.id, {
 			onSuccess: () => {
-				toast({
+				toast.success({
 					title: "Payment method deleted",
 					description: paymentMethod.phoneNumber,
 				});
@@ -592,5 +595,81 @@ export const PaymentMethodDeleteDialog = ({
 			pending={remove.isPending}
 			onDelete={submit}
 		/>
+	);
+};
+
+export const PaymentMethodDetachDialog = ({
+	paymentMethod,
+	landing,
+	open,
+	onOpenChange,
+}: {
+	paymentMethod: PaymentMethodSummary;
+	landing: RefObject<HTMLElement | null>;
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+}): ReactElement => {
+	const client = useDomainClient();
+	const detach = useDetachPaymentMethod(client, paymentMethod.id);
+	const moved = useRef(false);
+	const cancel = useRef<HTMLButtonElement>(null);
+
+	useEffect(() => {
+		if (open) moved.current = false;
+	}, [open]);
+
+	const { phoneNumber, customerName, state } = paymentMethod;
+	const from = customerName === null ? "its customer" : customerName;
+	const unlinked = `${phoneNumber} is unlinked from ${from} and can be attached again later.`;
+
+	const submit = (): void => {
+		detach.mutate(undefined, {
+			onSuccess: () => {
+				toast.success({
+					title: "Payment method detached",
+					description:
+						customerName === null
+							? phoneNumber
+							: `${phoneNumber} · ${customerName}`,
+				});
+				moved.current = true;
+				onOpenChange(false);
+			},
+		});
+	};
+
+	return (
+		<AlertDialog open={open} onOpenChange={onOpenChange}>
+			<AlertDialogContent
+				className="domain-write"
+				initialFocus={cancel}
+				finalFocus={() => (moved.current ? landing.current : true)}
+			>
+				<AlertDialogHeader>
+					<AlertDialogTitle>Detach this payment method?</AlertDialogTitle>
+					<AlertDialogDescription>
+						{state === "default"
+							? `${unlinked} The customer is left with no default payment method.`
+							: unlinked}
+					</AlertDialogDescription>
+				</AlertDialogHeader>
+				<AlertDialogFooter>
+					<AlertDialogClose
+						ref={cancel}
+						render={<Button variant="outline" size="sm" />}
+					>
+						Cancel
+					</AlertDialogClose>
+					<Button
+						variant="destructive"
+						size="sm"
+						pending={detach.isPending}
+						onClick={submit}
+					>
+						Detach payment method
+					</Button>
+				</AlertDialogFooter>
+			</AlertDialogContent>
+		</AlertDialog>
 	);
 };

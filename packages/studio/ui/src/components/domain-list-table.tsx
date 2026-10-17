@@ -33,15 +33,22 @@ const followRowLink = (event: MouseEvent<HTMLTableRowElement>): void => {
 };
 
 export const DomainEmpty = ({
+	icon,
 	title,
 	body,
 	action,
 }: {
+	icon?: ReactNode;
 	title: string;
 	body: string;
 	action?: ReactNode;
 }): ReactElement => (
 	<div className="domain-empty">
+		{icon === undefined ? null : (
+			<span className="domain-empty__icon" aria-hidden="true">
+				{icon}
+			</span>
+		)}
 		<p className="domain-empty__title">{title}</p>
 		<p className="domain-empty__body">{body}</p>
 		{action ?? null}
