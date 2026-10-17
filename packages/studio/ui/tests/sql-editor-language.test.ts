@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { CompletionContext } from "@codemirror/autocomplete";
 import type { CompletionSource } from "@codemirror/autocomplete";
 import { PostgreSQL, schemaCompletionSource } from "@codemirror/lang-sql";
+import { ensureSyntaxTree } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 
@@ -68,8 +69,13 @@ const SNAPSHOT: SchemaSnapshot = {
 	],
 };
 
-const stateFor = (doc: string): EditorState =>
-	EditorState.create({ doc, extensions: [sqlLanguage] });
+const stateFor = (doc: string): EditorState => {
+	const created = EditorState.create({ doc, extensions: [sqlLanguage] });
+	if (ensureSyntaxTree(created, doc.length, 5_000) === null) {
+		throw new Error(`could not finish parsing ${JSON.stringify(doc)}`);
+	}
+	return created.update({}).state;
+};
 
 const offered = (
 	source: CompletionSource,
