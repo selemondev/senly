@@ -24,7 +24,7 @@ import type {
 	StatementResult,
 	WritePreview,
 } from "../../../src/lanes/database/contract";
-import { ConnectorError } from "./connector";
+import { ConnectorError, readConnectorBody } from "./connector";
 import type { ConnectorClient } from "./connector";
 import type { Pairing } from "./pairing";
 
@@ -150,15 +150,7 @@ export const createDatabaseClient = (
 			);
 		}
 		if (!response.ok) return laneError(response, path);
-
-		const parsed = schema.safeParse(await response.json());
-		if (!parsed.success) {
-			throw new ConnectorError(
-				"protocol",
-				`The connector's ${path} response did not match what Studio expects.`,
-			);
-		}
-		return parsed.data;
+		return readConnectorBody(response, schema, path, client.target);
 	};
 
 	const post = async <T>(
@@ -208,15 +200,7 @@ export const createDatabaseClient = (
 			);
 		}
 		if (!response.ok) return laneError(response, path);
-
-		const parsed = schema.safeParse(await response.json());
-		if (!parsed.success) {
-			throw new ConnectorError(
-				"protocol",
-				`The connector's ${path} response did not match what Studio expects.`,
-			);
-		}
-		return parsed.data;
+		return readConnectorBody(response, schema, path, client.target);
 	};
 
 	return {
