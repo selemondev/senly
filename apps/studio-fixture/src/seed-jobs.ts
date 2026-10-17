@@ -1509,7 +1509,6 @@ const printSummary = async (queues: Record<QueueKey, Queue>) => {
 		"delayed",
 		"prioritized",
 		"wait",
-		"paused",
 	] as const;
 	console.log(`seeded jobs (history up to ${new Date(anchor).toISOString()})`);
 	console.log(
@@ -1537,7 +1536,6 @@ const printSummary = async (queues: Record<QueueKey, Queue>) => {
 
 const main = async () => {
 	const url = process.env.REDIS_URL ?? REDIS_URL;
-	// BullMQ ships its own ioredis major, so it opens its own connections from the URL.
 	const connection: ConnectionOptions = { url };
 	const redis = new Redis(url);
 	const rows = await readRows();

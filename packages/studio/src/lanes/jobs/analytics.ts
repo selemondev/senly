@@ -174,7 +174,7 @@ const readSortedSet = async (
 	withScores: boolean,
 ): Promise<string[] | null> => {
 	try {
-		const redis = await queue.client;
+		const redis = await queue.getBackend().client;
 		if (!isRedisLike(redis)) return null;
 		return await redis.zrevrangebyscore(
 			queue.toKey(state),
@@ -246,7 +246,7 @@ const countExact = async (
 	window: Window,
 ): Promise<HourlyCount[] | null> => {
 	try {
-		const redis = await queue.client;
+		const redis = await queue.getBackend().client;
 		if (!isCountingRedis(redis)) return null;
 		const pipeline = redis.pipeline();
 		for (const state of FINISHED_STATES) {
