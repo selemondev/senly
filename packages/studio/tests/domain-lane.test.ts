@@ -39,14 +39,11 @@ import type {
 	CustomerSummary,
 } from "../src/lanes/domain/contract";
 import { customerListQuerySchema } from "../src/lanes/domain/contract";
-import {
-	DOMAIN_ERROR_STATUS,
-	StudioDomainError,
-	toDomainError,
-} from "../src/lanes/domain/errors";
+import { DOMAIN_ERROR_STATUS, toDomainError } from "../src/lanes/domain/errors";
 import { buildHandshake, startStudioConnector } from "../src/server/connector";
 import { generatePairingToken } from "../src/server/security";
 import { bootOnFreePort } from "./support/free-port";
+import { rejection } from "./support/rejection";
 
 const skip = integrationUnavailableReason();
 
@@ -105,18 +102,6 @@ const CUSTOMERS = [
 		phone_number: "+254700000006",
 	},
 ];
-
-const rejection = async (
-	run: () => Promise<unknown>,
-): Promise<StudioDomainError> => {
-	try {
-		await run();
-	} catch (error) {
-		if (error instanceof StudioDomainError) return error;
-		throw error;
-	}
-	throw new Error("expected the lane to reject, but it resolved");
-};
 
 const routeFor = (routes: DomainRoute[], path: string, query = "") => {
 	const url = new URL(
@@ -1421,6 +1406,7 @@ describe.skipIf(writeSkip !== null)(
 						appName: "studio-writes-test",
 						nodeEnv: "development",
 						readOnly: false,
+						testClocks: false,
 					}),
 					domain: domainRoutes(lane),
 				}),

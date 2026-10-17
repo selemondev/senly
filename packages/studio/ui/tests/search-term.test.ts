@@ -37,10 +37,10 @@ describe("search term", () => {
 		vi.useRealTimers();
 	});
 
-	it("applies a term once typing has paused for 250 ms", () => {
+	it("applies a term once typing has paused for 150 ms", () => {
 		const { actions, applied } = box();
 		actions.change("a");
-		vi.advanceTimersByTime(249);
+		vi.advanceTimersByTime(149);
 		expect(applied).toEqual([]);
 		vi.advanceTimersByTime(1);
 		expect(applied).toEqual(["a"]);

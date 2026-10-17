@@ -23,6 +23,7 @@ import { formatListDate, shortId } from "../../lib/domain-format";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useMeterList, useUsageEventList } from "../../lib/queries";
+import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 
@@ -226,6 +227,7 @@ export const UsageEventsListPage = (): ReactElement => {
 
 	const query = useMemo(() => usageEventQueryFromSearch(search), [search]);
 	const list = useUsageEventList(client, query);
+	const { refresh, refreshing } = useRefresh(list.refetch);
 	const meters = useMeterList(client, ALL_METERS).data?.data;
 	const columns = useMemo(
 		() =>
@@ -310,7 +312,7 @@ export const UsageEventsListPage = (): ReactElement => {
 						}
 						onClick={() => setRecording(true)}
 					>
-						<Plus size={14} aria-hidden="true" data-icon="inline-start" />
+						<Plus aria-hidden="true" data-icon="inline-start" />
 						Record usage
 					</Button>
 				</div>
@@ -332,11 +334,11 @@ export const UsageEventsListPage = (): ReactElement => {
 						{search.customer === undefined ? null : (
 							<Button
 								variant="ghost"
-								size="icon"
+								size="icon-xs"
 								aria-label="Clear customer filter"
 								onClick={() => setSearch({ customer: undefined, ...firstPage })}
 							>
-								<X size={14} aria-hidden="true" />
+								<X aria-hidden="true" />
 							</Button>
 						)}
 					</div>
@@ -363,14 +365,11 @@ export const UsageEventsListPage = (): ReactElement => {
 						<Button
 							variant="ghost"
 							size="icon"
-							className="domain-list__refresh"
-							aria-label="Refresh"
-							data-busy={list.isFetching}
-							onClick={() => {
-								void list.refetch();
-							}}
+							aria-label="Refresh usage events"
+							pending={refreshing}
+							onClick={refresh}
 						>
-							<RefreshCw size={14} aria-hidden="true" />
+							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
 				</div>

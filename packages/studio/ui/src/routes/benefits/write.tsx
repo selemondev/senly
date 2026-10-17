@@ -25,13 +25,15 @@ import {
 import { Textarea } from "@senly/ui/textarea";
 import { toast } from "@senly/ui/toast";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement } from "react";
 
 import { benefitTypeSchema } from "../../../../src/lanes/domain/contract";
 import type { BenefitDetail } from "../../../../src/lanes/domain/contract";
 import { ProductPicker } from "../../components/catalog-pickers";
 import { ACTIVE_METERS, MeterPicker } from "../../components/meter-picker";
+import { SheetError } from "../../components/sheet-error";
+import { useResetOnOpen } from "../../components/use-reset-on-open";
 import { keepNumberText } from "../../lib/number-text";
 import {
 	useAttachBenefitProduct,
@@ -41,14 +43,12 @@ import {
 	useUpdateBenefit,
 } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
-import { DomainErrorPanel } from "../customers/errors";
 import {
 	ConfirmDeleteDialog,
 	DiscardGuard,
 	MetadataEditor,
 	useInvalidFocus,
 } from "../customers/write";
-import { SubmitButton } from "../prices/write";
 import {
 	BENEFIT_FIELDS,
 	BENEFIT_TYPE_HINTS,
@@ -389,16 +389,13 @@ export const BenefitCreateSheet = ({
 }): ReactElement => {
 	const client = useDomainClient();
 	const navigate = useNavigate();
-	const create = useCreateBenefit(client);
+	const create = useCreateBenefit(client, open ? "inline" : "toast");
 	const [values, setValues] = useState<BenefitFormValues>(emptyBenefitForm);
 	const [errors, setErrors] = useState<BenefitFormErrors>({});
 	const [discarding, setDiscarding] = useState(false);
 	const [body, focusInvalid] = useInvalidFocus(FIELD_ORDER);
 	const { reset } = create;
-
-	useEffect(() => {
-		if (open) reset();
-	}, [open, reset]);
+	useResetOnOpen(open, create);
 
 	const pending = create.isPending;
 	const slugRefusal = benefitSlugRefusal(create.error);
@@ -417,7 +414,10 @@ export const BenefitCreateSheet = ({
 		setErrors({});
 		create.mutate(verdict.input, {
 			onSuccess: (detail) => {
-				toast({ title: "Benefit created", description: detail.benefit.name });
+				toast.success({
+					title: "Benefit created",
+					description: detail.benefit.name,
+				});
 				setValues(emptyBenefitForm());
 				onOpenChange(false);
 				void navigate({
@@ -436,8 +436,8 @@ export const BenefitCreateSheet = ({
 	};
 
 	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
+		if (next || pending) {
+			onOpenChange(next);
 			return;
 		}
 		if (createFormDirty(values)) {
@@ -542,17 +542,15 @@ export const BenefitCreateSheet = ({
 						onChange={change}
 					/>
 					<FormError message={errors.form} />
-					{create.error === null || slugRefusal !== undefined ? null : (
-						<DomainErrorPanel error={create.error} showBack={false} />
-					)}
+					<SheetError error={slugRefusal === undefined ? create.error : null} />
 				</div>
 				<SheetFooter>
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={pending} onClick={submit}>
+					<Button size="sm" pending={pending} onClick={submit}>
 						Create benefit
-					</SubmitButton>
+					</Button>
 				</SheetFooter>
 				<DiscardGuard
 					open={discarding}
@@ -574,7 +572,11 @@ export const BenefitEditSheet = ({
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
 	const client = useDomainClient();
-	const update = useUpdateBenefit(client, benefit.id);
+	const update = useUpdateBenefit(
+		client,
+		benefit.id,
+		open ? "inline" : "toast",
+	);
 	const [form, setForm] = useState<BenefitEditForm>(() =>
 		benefitEditForm(benefit),
 	);
@@ -582,15 +584,11 @@ export const BenefitEditSheet = ({
 	const [discarding, setDiscarding] = useState(false);
 	const [seeded, setSeeded] = useState(open);
 	const [body, focusInvalid] = useInvalidFocus(FIELD_ORDER);
-	const { reset } = update;
-
-	useEffect(() => {
-		if (open) reset();
-	}, [open, reset]);
+	useResetOnOpen(open, update);
 
 	if (seeded !== open) {
 		setSeeded(open);
-		if (open) {
+		if (open && !update.isPending) {
 			setForm(benefitEditForm(benefit));
 			setErrors({});
 		}
@@ -620,7 +618,10 @@ export const BenefitEditSheet = ({
 		}
 		update.mutate(verdict.input, {
 			onSuccess: (detail) => {
-				toast({ title: "Benefit saved", description: detail.benefit.name });
+				toast.success({
+					title: "Benefit updated",
+					description: detail.benefit.name,
+				});
 				onOpenChange(false);
 			},
 		});
@@ -634,8 +635,8 @@ export const BenefitEditSheet = ({
 	};
 
 	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
+		if (next || pending) {
+			onOpenChange(next);
 			return;
 		}
 		if (editFormDirty(form)) {
@@ -707,17 +708,15 @@ export const BenefitEditSheet = ({
 						onChange={change}
 					/>
 					<FormError message={errors.form} />
-					{update.error === null ? null : (
-						<DomainErrorPanel error={update.error} showBack={false} />
-					)}
+					<SheetError error={update.error} />
 				</div>
 				<SheetFooter>
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={pending} onClick={submit}>
+					<Button size="sm" pending={pending} onClick={submit}>
 						Save benefit
-					</SubmitButton>
+					</Button>
 				</SheetFooter>
 				<DiscardGuard
 					open={discarding}
@@ -743,16 +742,12 @@ export const BenefitAttachProductSheet = ({
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
 	const client = useDomainClient();
-	const attach = useAttachBenefitProduct(client);
+	const attach = useAttachBenefitProduct(client, open ? "inline" : "toast");
 	const [productId, setProductId] = useState<string | null>(null);
 	const [error, setError] = useState<string | undefined>(undefined);
 	const [discarding, setDiscarding] = useState(false);
 	const body = useRef<HTMLDivElement>(null);
-	const { reset } = attach;
-
-	useEffect(() => {
-		if (open) reset();
-	}, [open, reset]);
+	useResetOnOpen(open, attach);
 
 	const pending = attach.isPending;
 
@@ -774,7 +769,7 @@ export const BenefitAttachProductSheet = ({
 			{
 				onSuccess: (detail) => {
 					const product = detail.products.find((row) => row.id === productId);
-					toast({
+					toast.success({
 						title: "Benefit attached",
 						description:
 							product === undefined
@@ -795,8 +790,8 @@ export const BenefitAttachProductSheet = ({
 	};
 
 	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
+		if (next || pending) {
+			onOpenChange(next);
 			return;
 		}
 		if (productId !== null) {
@@ -837,17 +832,15 @@ export const BenefitAttachProductSheet = ({
 							<FieldError match={error !== undefined}>{error}</FieldError>
 						</Field>
 					</div>
-					{attach.error === null ? null : (
-						<DomainErrorPanel error={attach.error} showBack={false} />
-					)}
+					<SheetError error={attach.error} />
 				</div>
 				<SheetFooter>
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={pending} onClick={submit}>
+					<Button size="sm" pending={pending} onClick={submit}>
 						Attach benefit
-					</SubmitButton>
+					</Button>
 				</SheetFooter>
 				<DiscardGuard
 					open={discarding}
@@ -876,7 +869,7 @@ export const BenefitDeleteDialog = ({
 	const submit = (): void => {
 		remove.mutate(benefit.id, {
 			onSuccess: () => {
-				toast({ title: "Benefit deleted", description: benefit.name });
+				toast.success({ title: "Benefit deleted", description: benefit.name });
 				onOpenChange(false);
 				onDeleted();
 			},

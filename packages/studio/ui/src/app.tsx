@@ -1,4 +1,3 @@
-import { toast } from "@senly/ui/toast";
 import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import {
 	MutationCache,
@@ -9,7 +8,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { MotionConfig } from "motion/react";
 import { useMemo } from "react";
 
-import { explainDomainError } from "./lib/domain-errors";
+import { toastDomainError } from "./lib/domain-errors";
 import { createStudioRouter } from "./router";
 import { ActionRegistryProvider } from "./shell/action-registry";
 import { SessionProvider } from "./shell/session";
@@ -17,9 +16,10 @@ import { SessionProvider } from "./shell/session";
 const queryClient = new QueryClient({
 	mutationCache: new MutationCache({
 		onError: (error, _variables, _context, mutation) => {
-			if (mutation.meta?.surface === "inline") return;
-			const copy = explainDomainError(error);
-			toast({ title: copy.title, description: copy.body });
+			const { surface, shown } = mutation.meta ?? {};
+			if (surface === "caller") return;
+			if (surface === "inline" && shown?.current !== false) return;
+			toastDomainError(error);
 		},
 	}),
 	defaultOptions: {

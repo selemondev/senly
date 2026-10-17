@@ -1,4 +1,3 @@
-import { Button } from "@senly/ui/button";
 import {
 	Select,
 	SelectContent,
@@ -10,7 +9,6 @@ import { useEffect, useState } from "react";
 import type { ReactElement } from "react";
 
 import type { JobState } from "../../../../src/lanes/jobs/contract";
-import { CopyIcon, useCopy } from "../customers/copy";
 
 const EDITORS = [
 	{ id: "vscode", label: "VS Code" },
@@ -243,32 +241,6 @@ export const EditorSelect = ({
 		</SelectContent>
 	</Select>
 );
-
-export const CopyStackButton = ({
-	text,
-	noun,
-}: {
-	text: string;
-	noun: string;
-}): ReactElement => {
-	const [copied, copy] = useCopy();
-	return (
-		<>
-			<Button
-				variant="ghost"
-				size="sm"
-				aria-label={`Copy ${noun}`}
-				onClick={() => copy(text)}
-			>
-				<CopyIcon copied={copied} placement="inline-start" />
-				Copy
-			</Button>
-			<span className="studio-visually-hidden" role="status">
-				{copied ? `Copied ${noun}` : ""}
-			</span>
-		</>
-	);
-};
 
 const frameLocation = (frame: StackFrame): string => {
 	if (frame.line === null) return frame.location;

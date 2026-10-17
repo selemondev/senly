@@ -6,6 +6,7 @@ import { cva } from "class-variance-authority";
 import { forwardRef } from "react";
 
 import { cn } from "../lib/utils";
+import { SpinnerIcon } from "./icons";
 
 const buttonVariants = cva("senly-button", {
 	variants: {
@@ -34,7 +35,10 @@ const buttonVariants = cva("senly-button", {
 	},
 });
 
-type ButtonProps = ButtonPrimitive.Props & VariantProps<typeof buttonVariants>;
+type ButtonProps = ButtonPrimitive.Props &
+	VariantProps<typeof buttonVariants> & {
+		pending?: boolean;
+	};
 
 const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
 	{
@@ -42,6 +46,10 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
 		variant = "default",
 		size = "default",
 		type = "button",
+		pending = false,
+		disabled,
+		focusableWhenDisabled,
+		children,
 		...props
 	},
 	ref,
@@ -55,7 +63,16 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
 			data-size={size}
 			className={cn(buttonVariants({ variant, size, className }))}
 			{...props}
-		/>
+			disabled={disabled || pending}
+			focusableWhenDisabled={pending || focusableWhenDisabled}
+			aria-busy={pending || props["aria-busy"]}
+			data-pending={pending || undefined}
+		>
+			{children}
+			<span data-slot="button-spinner" aria-hidden="true">
+				<SpinnerIcon />
+			</span>
+		</ButtonPrimitive>
 	);
 });
 

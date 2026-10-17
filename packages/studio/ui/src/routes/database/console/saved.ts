@@ -104,6 +104,7 @@ export type SavedStore = {
 		at: number;
 	}): SaveResult;
 	remove(id: string): SavedQuery[];
+	restore(query: SavedQuery): SavedQuery[];
 };
 
 export const createSavedStore = (input: {
@@ -125,6 +126,16 @@ export const createSavedStore = (input: {
 		},
 		remove: (id) => {
 			list = list.filter((row) => row.id !== id);
+			writeStored(input.storage, key, JSON.stringify(list));
+			return list;
+		},
+		restore: (query) => {
+			const needle = query.name.toLowerCase();
+			const taken = list.some(
+				(row) => row.id === query.id || row.name.toLowerCase() === needle,
+			);
+			if (taken) return list;
+			list = [query, ...list].sort(byNewest);
 			writeStored(input.storage, key, JSON.stringify(list));
 			return list;
 		},

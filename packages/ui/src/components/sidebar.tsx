@@ -5,6 +5,7 @@ import { useRender } from "@base-ui/react/use-render";
 import type { ComponentPropsWithoutRef, MouseEvent } from "react";
 import { createContext, forwardRef, useContext, useState } from "react";
 
+import { TOAST_AVOID_ATTRIBUTE } from "../lib/toast-lift";
 import { cn } from "../lib/utils";
 
 interface SidebarContextValue {
@@ -133,9 +134,58 @@ function makeDiv(slot: string, base: string) {
 }
 
 const SidebarHeader = makeDiv("sidebar-header", "senly-sidebar__header");
-const SidebarContent = makeDiv("sidebar-content", "senly-sidebar__content");
-const SidebarFooter = makeDiv("sidebar-footer", "senly-sidebar__footer");
-const SidebarGroup = makeDiv("sidebar-group", "senly-sidebar__group");
+
+type SidebarContentProps = ComponentPropsWithoutRef<"div"> & {
+	density?: "default" | "compact";
+};
+
+const SidebarContent = forwardRef<HTMLDivElement, SidebarContentProps>(
+	function SidebarContent({ className, density = "default", ...props }, ref) {
+		return (
+			<div
+				ref={ref}
+				data-slot="sidebar-content"
+				data-density={density === "compact" ? "compact" : undefined}
+				className={cn("senly-sidebar__content", className)}
+				{...props}
+			/>
+		);
+	},
+);
+
+const SidebarFooter = forwardRef<
+	HTMLDivElement,
+	ComponentPropsWithoutRef<"div">
+>(function SidebarFooter({ className, ...props }, ref) {
+	return (
+		<div
+			ref={ref}
+			data-slot="sidebar-footer"
+			{...{ [TOAST_AVOID_ATTRIBUTE]: "" }}
+			className={cn("senly-sidebar__footer", className)}
+			{...props}
+		/>
+	);
+});
+
+type SidebarGroupProps = ComponentPropsWithoutRef<"div"> & {
+	pinned?: boolean;
+};
+
+const SidebarGroup = forwardRef<HTMLDivElement, SidebarGroupProps>(
+	function SidebarGroup({ className, pinned = false, ...props }, ref) {
+		return (
+			<div
+				ref={ref}
+				data-slot="sidebar-group"
+				data-pinned={pinned ? "" : undefined}
+				className={cn("senly-sidebar__group", className)}
+				{...props}
+			/>
+		);
+	},
+);
+
 const SidebarGroupLabel = makeDiv(
 	"sidebar-group-label",
 	"senly-sidebar__group-label",
@@ -198,7 +248,12 @@ const SidebarMenuButton = forwardRef<HTMLElement, SidebarMenuButtonProps>(
 	},
 );
 
-export type { SidebarProps, SidebarProviderProps };
+export type {
+	SidebarContentProps,
+	SidebarGroupProps,
+	SidebarProps,
+	SidebarProviderProps,
+};
 export {
 	Sidebar,
 	SidebarContent,

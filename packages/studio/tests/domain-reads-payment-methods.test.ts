@@ -12,15 +12,13 @@ import type {
 	PaymentMethodListQueryInput,
 	PaymentMethodSummary,
 } from "../src/lanes/domain/contract";
-import {
-	DOMAIN_ERROR_STATUS,
-	StudioDomainError,
-} from "../src/lanes/domain/errors";
+import { DOMAIN_ERROR_STATUS } from "../src/lanes/domain/errors";
 import {
 	readCustomerDetail,
 	readPaymentMethodDetail,
 	readPaymentMethods,
 } from "../src/lanes/domain/read";
+import { rejection } from "./support/rejection";
 
 const skip = integrationUnavailableReason();
 
@@ -108,18 +106,6 @@ const INVOICE_PAID = uuid("c003");
 const EVENT_CREATED = uuid("e001");
 const EVENT_UPDATED = uuid("e002");
 const EVENT_OTHER = uuid("e003");
-
-const rejection = async (
-	run: () => Promise<unknown>,
-): Promise<StudioDomainError> => {
-	try {
-		await run();
-	} catch (error) {
-		if (error instanceof StudioDomainError) return error;
-		throw error;
-	}
-	throw new Error("expected the read to reject, but it resolved");
-};
 
 describe.skipIf(skip !== null)(
 	"studio domain payment method reads (real PostgreSQL)",

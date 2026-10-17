@@ -8,6 +8,7 @@ import {
 	AlertDialogTitle,
 } from "@senly/ui/alert-dialog";
 import { Button } from "@senly/ui/button";
+import { useCopy } from "@senly/ui/copy-button";
 import {
 	Field,
 	FieldControl,
@@ -26,8 +27,15 @@ import {
 } from "@senly/ui/sheet";
 import { toast } from "@senly/ui/toast";
 import { useNavigate } from "@tanstack/react-router";
-import { LoaderCircle, Plus, X } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Plus, X } from "lucide-react";
+import {
+	useCallback,
+	useEffect,
+	useId,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import type { ChangeEvent, ReactElement, RefObject } from "react";
 
 import type { CheckoutSessionSummary } from "../../../../src/lanes/domain/contract";
@@ -35,16 +43,16 @@ import {
 	CustomerSelect,
 	LinePricePicker,
 } from "../../components/catalog-pickers";
+import { SheetError } from "../../components/sheet-error";
+import { useResetOnOpen } from "../../components/use-reset-on-open";
 import { isStaleCheckoutSessionWrite } from "../../lib/domain-errors";
 import {
 	useCreateCheckoutSession,
 	useExpireCheckoutSession,
 } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
-import { writeClipboard } from "../customers/copy";
 import { DiscardGuard } from "../customers/write";
 import { focusFirstInvalid, NumberField } from "../invoices/write";
-import { SubmitButton } from "../prices/write";
 import {
 	checkoutCreateDirty,
 	emptyCheckoutForm,
@@ -110,17 +118,6 @@ const invalidBoxes = (
 	["linkBaseUrl", errors.linkBaseUrl],
 ];
 
-const copyLink = async (linkUrl: string): Promise<void> => {
-	if (await writeClipboard(linkUrl)) {
-		toast({ title: "Link copied" });
-		return;
-	}
-	toast({
-		title: "Couldn't copy the link",
-		description: "Open the session and use Copy beside the link.",
-	});
-};
-
 export const CheckoutSessionCreateSheet = ({
 	open,
 	onOpenChange,
@@ -130,7 +127,8 @@ export const CheckoutSessionCreateSheet = ({
 }): ReactElement => {
 	const client = useDomainClient();
 	const navigate = useNavigate();
-	const create = useCreateCheckoutSession(client);
+	const create = useCreateCheckoutSession(client, open ? "inline" : "toast");
+	const copy = useCopy();
 	const [values, setValues] = useState<CheckoutFormValues>(emptyCheckoutForm);
 	const [errors, setErrors] = useState<CheckoutFormErrors>({});
 	const [discarding, setDiscarding] = useState(false);
@@ -154,9 +152,12 @@ export const CheckoutSessionCreateSheet = ({
 	const [idempotencyKey, setIdempotencyKey] = useState(() =>
 		crypto.randomUUID(),
 	);
-	useEffect(() => {
-		if (open) setIdempotencyKey(crypto.randomUUID());
-	}, [open]);
+	const { reset } = create;
+	const restart = useCallback((): void => {
+		setIdempotencyKey(crypto.randomUUID());
+		reset();
+	}, [reset]);
+	useResetOnOpen(open, { isPending: create.isPending, reset: restart });
 	const change = (
 		next: (current: CheckoutFormValues) => CheckoutFormValues,
 	): void => {
@@ -204,15 +205,16 @@ export const CheckoutSessionCreateSheet = ({
 		create.mutate(verdict.input, {
 			onSuccess: (session: CheckoutSessionSummary) => {
 				const { linkUrl } = session;
-				toast({
+				toast.success({
 					title: "Checkout session created",
 					description: session.id,
-					actionProps:
+					action:
 						linkUrl === null
 							? undefined
 							: {
-									children: "Copy link",
-									onClick: () => void copyLink(linkUrl),
+									label: "Copy link",
+									onClick: () =>
+										copy({ text: linkUrl, subject: "checkout link" }),
 								},
 				});
 				setValues(emptyCheckoutForm());
@@ -233,8 +235,8 @@ export const CheckoutSessionCreateSheet = ({
 	};
 
 	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
+		if (next || create.isPending) {
+			onOpenChange(next);
 			return;
 		}
 		if (checkoutCreateDirty(values)) {
@@ -299,13 +301,13 @@ export const CheckoutSessionCreateSheet = ({
 										</span>
 										<Button
 											variant="ghost"
-											size="icon-sm"
+											size="icon"
 											aria-label={`Remove line item ${index + 1}`}
 											data-line-remove
 											disabled={pending || onlyLine}
 											onClick={() => removeLine(line.id, index)}
 										>
-											<X size={13} aria-hidden="true" />
+											<X aria-hidden="true" />
 										</Button>
 									</div>
 									<Field
@@ -346,7 +348,7 @@ export const CheckoutSessionCreateSheet = ({
 							disabled={pending}
 							onClick={() => change(withLineAdded)}
 						>
-							<Plus size={13} aria-hidden="true" data-icon="inline-start" />
+							<Plus aria-hidden="true" data-icon="inline-start" />
 							Add line item
 						</Button>
 					</div>
@@ -387,14 +389,15 @@ export const CheckoutSessionCreateSheet = ({
 							/>
 						</div>
 					</div>
+					<SheetError error={create.error} />
 				</div>
 				<SheetFooter>
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={pending} onClick={submit}>
+					<Button size="sm" pending={pending} onClick={submit}>
 						Create session
-					</SubmitButton>
+					</Button>
 				</SheetFooter>
 				<DiscardGuard
 					open={discarding}
@@ -428,7 +431,10 @@ export const CheckoutSessionExpireDialog = ({
 	const submit = (): void => {
 		expire.mutate(undefined, {
 			onSuccess: () => {
-				toast({ title: "Checkout session expired", description: session.id });
+				toast.success({
+					title: "Checkout session expired",
+					description: session.id,
+				});
 				moved.current = true;
 				onOpenChange(false);
 			},
@@ -459,17 +465,9 @@ export const CheckoutSessionExpireDialog = ({
 					<Button
 						variant="destructive"
 						size="sm"
-						disabled={expire.isPending}
-						aria-busy={expire.isPending}
+						pending={expire.isPending}
 						onClick={submit}
 					>
-						{expire.isPending ? (
-							<LoaderCircle
-								className="domain-spin"
-								aria-hidden="true"
-								data-icon="inline-start"
-							/>
-						) : null}
 						Expire session
 					</Button>
 				</AlertDialogFooter>
