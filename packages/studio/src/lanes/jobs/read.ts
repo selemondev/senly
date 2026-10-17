@@ -84,6 +84,10 @@ export const summarizeQueue = async (
 	]);
 	const counts = emptyCounts();
 	for (const state of JOB_LIST_STATES) counts[state] = raw[state] ?? 0;
+	if (paused) {
+		counts.paused += counts.waiting;
+		counts.waiting = 0;
+	}
 	return { name: queue.name, key: jobsQueue.key, counts, paused, workers };
 };
 
@@ -269,7 +273,7 @@ const newestFinishedIds = async (
 	state: "completed" | "failed",
 ): Promise<string[]> => {
 	try {
-		const redis = await queue.client;
+		const redis = await queue.getBackend().client;
 		if (!isRedisLike(redis)) return [];
 		return await redis.zrevrangebyscore(
 			queue.toKey(state),
@@ -736,7 +740,7 @@ export const listRuns = async (
 
 	const streams: Stream[] = [];
 	for (const jobsQueue of scope) {
-		const redis = await jobsQueue.queue.client;
+		const redis = await jobsQueue.queue.getBackend().client;
 		if (!isPagingRedis(redis)) {
 			throw new StudioJobsError(
 				"jobs_unavailable",
