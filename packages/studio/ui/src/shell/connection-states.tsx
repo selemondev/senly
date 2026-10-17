@@ -4,7 +4,12 @@ import { useLayoutEffect, useState } from "react";
 
 import { CommandHint } from "../components/command-hint";
 import { ConnectorError } from "../lib/connector";
-import { CONNECTOR_COPY, RECONNECT_INSTRUCTION } from "../lib/domain-errors";
+import {
+	CONNECTOR_COPY,
+	RECONNECT_INSTRUCTION,
+	UNEXPLAINED_FAILURE_COPY,
+} from "../lib/domain-errors";
+import { DEV_INSTALLERS } from "../lib/package-manager";
 
 export const STUDIO_ARGS = "@senly/studio ./src/senly.ts";
 
@@ -83,8 +88,8 @@ export const ConnectorErrorState = ({
 	onUnpair: () => void;
 	baseUrl: string;
 }) => {
-	const kind = error instanceof ConnectorError ? error.kind : "protocol";
-	const copy = CONNECTOR_COPY[kind];
+	const kind = error instanceof ConnectorError ? error.kind : null;
+	const copy = kind === null ? UNEXPLAINED_FAILURE_COPY : CONNECTOR_COPY[kind];
 	const heading =
 		kind === "unreachable" ? `No connector at ${baseUrl}` : copy.title;
 	useLayoutEffect(() => {
@@ -128,7 +133,11 @@ export const ConnectorErrorState = ({
 	return (
 		<div className="studio-state">
 			<h1 className="studio-state__title">{heading}</h1>
-			<p className="studio-state__body">{error.message}</p>
+			<p className="studio-state__body">{copy.body}</p>
+			{kind === "protocol" && (
+				<CommandHint args="@senly/studio@latest" prefixes={DEV_INSTALLERS} />
+			)}
+			<p className="studio-state__hint">{error.message}</p>
 			<RetryActions onRetry={onRetry} onUnpair={onUnpair} />
 		</div>
 	);
