@@ -169,7 +169,7 @@ export const TransactionDetailPage = (): ReactElement => {
 					<CreatedStamp key="created" iso={transaction.createdAt} />,
 				]}
 				id={transaction.id}
-				idLabel="Copy transaction id"
+				idSubject="transaction ID"
 			/>
 
 			<Card className="domain-card">

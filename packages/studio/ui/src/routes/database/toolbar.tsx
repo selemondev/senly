@@ -35,12 +35,24 @@ import type {
 	RowFilter,
 } from "../../../../src/lanes/database/contract";
 import type { DataGridSort } from "../../components/data-grid";
+import { ConnectorError } from "../../lib/connector";
+import { DatabaseLaneError } from "../../lib/database-client";
+import { explainDatabaseError } from "./errors";
 import { FilterPopover } from "./filter-bar";
 import { LeftPanelContext } from "./panel";
 import { PAGE_SIZES } from "./search";
 import type { TableView } from "./search";
 
 const COUNT = new Intl.NumberFormat();
+
+const countFailureText = (error: Error): string => {
+	const copy = explainDatabaseError(error);
+	const retryHelps =
+		(error instanceof ConnectorError && error.kind === "unreachable") ||
+		(error instanceof DatabaseLaneError && error.code === "timeout");
+	const fix = retryHelps ? "Press Count to try again." : copy.body;
+	return `Couldn't count rows. ${copy.title}. ${fix}`;
+};
 
 const VIEWS: { value: TableView; label: string }[] = [
 	{ value: "data", label: "Data" },
@@ -51,7 +63,7 @@ export type ExplorerToolbarProps = {
 	view: TableView;
 	onViewChange: (next: TableView) => void;
 	columns: string[];
-	filterColumns: ColumnMeta[];
+	filterColumns: ColumnMeta[] | null;
 	filters: RowFilter[];
 	onFiltersChange: (next: RowFilter[]) => void;
 	sort: DataGridSort | null;
@@ -65,12 +77,13 @@ export type ExplorerToolbarProps = {
 	rangeEnd: number;
 	total: number | null;
 	counting: boolean;
+	countError: Error | null;
 	onCount: () => void;
 	canPrevious: boolean;
 	canNext: boolean;
 	onPrevious: () => void;
 	onNext: () => void;
-	isFetching: boolean;
+	refreshing: boolean;
 	onRefresh: () => void;
 };
 
@@ -93,7 +106,6 @@ const SortPopover = ({
 					<Button
 						variant={sort === null ? "outline" : "secondary"}
 						size="sm"
-						className="db-toolbar__button"
 						disabled={columns.length === 0}
 					/>
 				}
@@ -180,7 +192,6 @@ const ColumnsPopover = ({
 					<Button
 						variant={hiddenCount === 0 ? "outline" : "secondary"}
 						size="sm"
-						className="db-toolbar__button"
 						disabled={columns.length === 0}
 					/>
 				}
@@ -242,15 +253,18 @@ export const ExplorerToolbar = ({
 	rangeEnd,
 	total,
 	counting,
+	countError,
 	onCount,
 	canPrevious,
 	canNext,
 	onPrevious,
 	onNext,
-	isFetching,
+	refreshing,
 	onRefresh,
 }: ExplorerToolbarProps): ReactElement => {
 	const panel = useContext(LeftPanelContext);
+	const countFailure =
+		countError === null ? null : countFailureText(countError);
 
 	return (
 		<div className="db-toolbar db-toolbar--wrap">
@@ -258,7 +272,6 @@ export const ExplorerToolbar = ({
 				<Button
 					variant="ghost"
 					size="icon-sm"
-					className="db-toolbar__icon"
 					aria-label={panel.collapsed ? "Show table list" : "Hide table list"}
 					title={panel.collapsed ? "Show table list" : "Hide table list"}
 					onClick={panel.toggle}
@@ -353,20 +366,18 @@ export const ExplorerToolbar = ({
 							<Button
 								variant="ghost"
 								size="xs"
-								className="db-toolbar__count"
 								title="Count every matching row"
-								disabled={counting}
+								pending={counting}
 								onClick={onCount}
 							>
 								<Sigma aria-hidden="true" data-icon="inline-start" />
-								{counting ? "Counting…" : "Count"}
+								Count
 							</Button>
 						) : null}
 
 						<Button
 							variant="ghost"
 							size="icon-sm"
-							className="db-toolbar__icon"
 							aria-label="Previous page"
 							title="Previous page"
 							disabled={!canPrevious}
@@ -378,7 +389,6 @@ export const ExplorerToolbar = ({
 						<Button
 							variant="ghost"
 							size="icon-sm"
-							className="db-toolbar__icon"
 							aria-label="Next page"
 							title="Next page"
 							disabled={!canNext}
@@ -393,16 +403,20 @@ export const ExplorerToolbar = ({
 				<Button
 					variant="ghost"
 					size="icon-sm"
-					className="db-toolbar__icon"
 					aria-label={view === "data" ? "Refresh rows" : "Refresh structure"}
 					title={view === "data" ? "Refresh rows" : "Refresh structure"}
-					data-busy={isFetching}
-					disabled={isFetching}
+					pending={refreshing}
 					onClick={onRefresh}
 				>
 					<RefreshCw aria-hidden="true" />
 				</Button>
 			</div>
+
+			{view === "data" && countFailure !== null ? (
+				<p className="db-toolbar__count-error" role="alert">
+					{countFailure}
+				</p>
+			) : null}
 		</div>
 	);
 };

@@ -1,5 +1,8 @@
+import { toast } from "@senly/ui/toast";
+
 import type { DomainErrorCode } from "../../../src/lanes/domain/contract";
 import { ConnectorError } from "./connector";
+import type { ConnectorFailureKind } from "./connector";
 import { DomainLaneError } from "./domain-client";
 import { JobsLaneError } from "./jobs-client";
 import { explainJobsError } from "./jobs-errors";
@@ -153,22 +156,25 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 	},
 };
 
-const CONNECTOR_COPY: Record<string, LaneCopy> = {
+export const RECONNECT_INSTRUCTION =
+	"Start the connector in the project, then open the pairing link it prints.";
+
+export const CONNECTOR_COPY: Record<ConnectorFailureKind, LaneCopy> = {
 	unreachable: {
 		title: "The connector stopped answering",
-		body: "Nothing is listening where the pairing points. Restart the app with SENLY_STUDIO=1 and open the pairing link it prints.",
+		body: RECONNECT_INSTRUCTION,
 	},
 	unauthorized: {
-		title: "The pairing token is stale",
-		body: "The connector rotates its token every run. Open the pairing link the current run printed.",
+		title: "This pairing expired",
+		body: "The connector prints a new pairing link on every run. Open the link from the current run.",
 	},
 	forbidden: {
-		title: "This origin is not allowed",
-		body: "The connector refused this page's origin. Open Studio from the URL the connector printed.",
+		title: "Origin not allowed",
+		body: "The connector refused this page's address. Open Studio from the URL the connector printed.",
 	},
 	protocol: {
-		title: "Unexpected connector response",
-		body: "The connector answered with something Studio does not understand. It is likely a version mismatch between the app's Senly and this Studio build.",
+		title: "Studio cannot read the connector's response",
+		body: "Studio and the connector are likely different versions. Update @senly/studio in the project, restart the connector, then open the pairing link it prints.",
 	},
 };
 
@@ -176,6 +182,11 @@ const API_MESSAGE_CODES: Partial<Record<DomainErrorCode, true>> = {
 	invalid_input: true,
 	test_clock_advancing: true,
 	test_clocks_disabled: true,
+};
+
+export const UNEXPLAINED_FAILURE_COPY: LaneCopy = {
+	title: "Studio couldn't finish the request",
+	body: "Check the connector's terminal output, then try again.",
 };
 
 export const explainDomainError = (error: Error): LaneCopy => {
@@ -186,15 +197,16 @@ export const explainDomainError = (error: Error): LaneCopy => {
 			: copy;
 	}
 	if (error instanceof JobsLaneError) return explainJobsError(error);
-	if (error instanceof ConnectorError) {
-		return (
-			CONNECTOR_COPY[error.kind] ?? {
-				title: "The connector failed",
-				body: error.message,
-			}
-		);
-	}
-	return { title: "Something went wrong", body: error.message };
+	if (error instanceof ConnectorError) return CONNECTOR_COPY[error.kind];
+	return {
+		title: UNEXPLAINED_FAILURE_COPY.title,
+		body: `${UNEXPLAINED_FAILURE_COPY.body} (${error.message})`,
+	};
+};
+
+export const toastDomainError = (error: Error): void => {
+	const copy = explainDomainError(error);
+	toast.error({ title: copy.title, description: copy.body });
 };
 
 const STALE_INVOICE_CODES: Partial<Record<DomainErrorCode, true>> = {

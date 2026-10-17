@@ -1,5 +1,9 @@
 import { buildHandshake } from "./server/handshake";
-import { createStudioLanes, resolveApiVersion } from "./server/lanes";
+import {
+	createStudioLanes,
+	resolveApiVersion,
+	testClocksEnabled,
+} from "./server/lanes";
 import type { StudioInstance } from "./server/lanes";
 import { handleStudioRequest } from "./server/router";
 import type { StudioRouterContext } from "./server/router";
@@ -53,6 +57,7 @@ export const createStudioHandler = (
 			appName,
 			nodeEnv: "development",
 			readOnly,
+			testClocks: testClocksEnabled(instance),
 		}),
 		database: lanes.database,
 		domain: lanes.domain,

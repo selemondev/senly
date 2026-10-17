@@ -39,6 +39,7 @@ import type {
 	DomainWriteCallables,
 	PaymentMethodDetailOf,
 } from "../src/lanes/domain/write";
+import { rejection } from "./support/rejection";
 
 const PM_ID = "pm_0199a0a0-0000-7000-8000-000000000040";
 const CUSTOMER_ID = "cus_0199a0a0-0000-7000-8000-000000000041";
@@ -82,18 +83,6 @@ const apiError = (
 		name: "ENDPOINT_ERROR",
 		cause: Object.assign(new Error(message), { statusCode, errorCode }),
 	});
-
-const rejection = async (
-	pending: Promise<unknown>,
-): Promise<StudioDomainError> => {
-	try {
-		await pending;
-	} catch (error) {
-		if (error instanceof StudioDomainError) return error;
-		throw error;
-	}
-	throw new Error("expected the write to reject, but it resolved");
-};
 
 const refuse: DomainWriteCallable = async () => {
 	throw new Error("not under test here");
@@ -256,30 +245,33 @@ describe("payment method writes without an instance", () => {
 	it("refuses a malformed id or payload before any callable", async () => {
 		const { api, detailOf, calls } = paymentMethodApi(refuse);
 
-		for (const pending of [
-			updatePaymentMethod(api, "pm_zzz", { metadata: {} }, detailOf),
-			attachPaymentMethod(
-				api,
-				CUSTOMER_ID,
-				{ customer_id: CUSTOMER_ID },
-				detailOf,
-			),
-			detachPaymentMethod(api, "pm_zzz", detailOf),
-			deletePaymentMethod(api, "nope"),
+		for (const write of [
+			() => updatePaymentMethod(api, "pm_zzz", { metadata: {} }, detailOf),
+			() =>
+				attachPaymentMethod(
+					api,
+					CUSTOMER_ID,
+					{ customer_id: CUSTOMER_ID },
+					detailOf,
+				),
+			() => detachPaymentMethod(api, "pm_zzz", detailOf),
+			() => deletePaymentMethod(api, "nope"),
 		]) {
-			expect((await rejection(pending)).code).toBe("unknown_payment_method");
+			expect((await rejection(write)).code).toBe("unknown_payment_method");
 		}
 
-		for (const pending of [
-			createPaymentMethod(
-				api,
-				{ customer_id: CUSTOMER_ID, phone_number: "0712345678" },
-				detailOf,
-			),
-			createPaymentMethod(api, { phone_number: "+254712345678" }, detailOf),
-			attachPaymentMethod(api, PM_ID, {}, detailOf),
+		for (const write of [
+			() =>
+				createPaymentMethod(
+					api,
+					{ customer_id: CUSTOMER_ID, phone_number: "0712345678" },
+					detailOf,
+				),
+			() =>
+				createPaymentMethod(api, { phone_number: "+254712345678" }, detailOf),
+			() => attachPaymentMethod(api, PM_ID, {}, detailOf),
 		]) {
-			expect((await rejection(pending)).code).toBe("invalid_input");
+			expect((await rejection(write)).code).toBe("invalid_input");
 		}
 		expect(calls).toEqual([]);
 	});
@@ -394,7 +386,7 @@ describe("payment method writes without an instance", () => {
 			const { api, detailOf, calls } = paymentMethodApi(async () => {
 				throw apiError(status, sdkCode, sentence);
 			});
-			const error = await rejection(Promise.resolve(write(api, detailOf)));
+			const error = await rejection(async () => write(api, detailOf));
 			expect([sdkCode, error.code, error.message]).toEqual([
 				sdkCode,
 				code,
@@ -410,16 +402,17 @@ describe("payment method writes without an instance", () => {
 			data: [],
 		}));
 
-		for (const pending of [
-			createPaymentMethod(
-				api,
-				{ customer_id: CUSTOMER_ID, phone_number: "+254712345678" },
-				detailOf,
-			),
-			detachPaymentMethod(api, PM_ID, detailOf),
-			deletePaymentMethod(api, PM_ID),
+		for (const write of [
+			() =>
+				createPaymentMethod(
+					api,
+					{ customer_id: CUSTOMER_ID, phone_number: "+254712345678" },
+					detailOf,
+				),
+			() => detachPaymentMethod(api, PM_ID, detailOf),
+			() => deletePaymentMethod(api, PM_ID),
 		]) {
-			expect((await rejection(pending)).code).toBe("write_failed");
+			expect((await rejection(write)).code).toBe("write_failed");
 		}
 	});
 
@@ -599,7 +592,7 @@ describe("making a payment method the default without an instance", () => {
 
 		for (const [label, id, read, code, message] of cases) {
 			const { api, detailOf, calls } = paymentMethodApi(refuse, read);
-			const error = await rejection(
+			const error = await rejection(() =>
 				makeDefaultPaymentMethod(api, id, detailOf),
 			);
 			expect(error.code, label).toBe(code);
@@ -620,7 +613,7 @@ describe("making a payment method the default without an instance", () => {
 		);
 		expect(
 			(
-				await rejection(
+				await rejection(() =>
 					makeDefaultPaymentMethod(raced.api, PM_ID, raced.detailOf),
 				)
 			).code,
@@ -638,7 +631,7 @@ describe("making a payment method the default without an instance", () => {
 		);
 		expect(
 			(
-				await rejection(
+				await rejection(() =>
 					makeDefaultPaymentMethod(gone.api, PM_ID, gone.detailOf),
 				)
 			).code,
@@ -778,7 +771,7 @@ describe.skipIf(writeSkip !== null)(
 		});
 
 		it("refuses a duplicate number and an unknown customer without adding a method", async () => {
-			const duplicate = await rejection(
+			const duplicate = await rejection(() =>
 				createPaymentMethod(
 					senly.$api,
 					{ customer_id: ada, phone_number: "+254712345678" },
@@ -790,7 +783,7 @@ describe.skipIf(writeSkip !== null)(
 				ALREADY_EXISTS,
 			]);
 
-			const stranger = await rejection(
+			const stranger = await rejection(() =>
 				createPaymentMethod(
 					senly.$api,
 					{
@@ -842,7 +835,7 @@ describe.skipIf(writeSkip !== null)(
 				[`sub_${subscriptionId}`, "ACTIVE"],
 			]);
 
-			const refused = await rejection(
+			const refused = await rejection(() =>
 				detachPaymentMethod(senly.$api, personal, detailOf),
 			);
 			expect([refused.code, refused.message]).toEqual([
@@ -870,7 +863,7 @@ describe.skipIf(writeSkip !== null)(
 			const promoted = await readPaymentMethodDetail(ctx, work);
 			expect(promoted.paymentMethod.state).toBe("default");
 
-			const again = await rejection(
+			const again = await rejection(() =>
 				detachPaymentMethod(senly.$api, personal, detailOf),
 			);
 			expect([again.code, again.message]).toEqual([
@@ -893,7 +886,7 @@ describe.skipIf(writeSkip !== null)(
 			});
 			expect(eventTypes(attached)[0]).toBe("payment_method.attached");
 
-			const taken = await rejection(
+			const taken = await rejection(() =>
 				attachPaymentMethod(
 					senly.$api,
 					personal,
@@ -913,7 +906,7 @@ describe.skipIf(writeSkip !== null)(
 			);
 			spare = created.paymentMethod.id;
 			await detachPaymentMethod(senly.$api, spare, detailOf);
-			const stranger = await rejection(
+			const stranger = await rejection(() =>
 				attachPaymentMethod(
 					senly.$api,
 					spare,
@@ -928,7 +921,9 @@ describe.skipIf(writeSkip !== null)(
 		});
 
 		it("refuses to delete an attached method, then deletes a detached one", async () => {
-			const refused = await rejection(deletePaymentMethod(senly.$api, work));
+			const refused = await rejection(() =>
+				deletePaymentMethod(senly.$api, work),
+			);
 			expect([refused.code, refused.message]).toEqual([
 				"invalid_input",
 				DETACH_BEFORE_DELETE,
@@ -952,7 +947,9 @@ describe.skipIf(writeSkip !== null)(
 			});
 			expect(deleted.data.map((row) => row.id)).toEqual([spare]);
 
-			const again = await rejection(deletePaymentMethod(senly.$api, spare));
+			const again = await rejection(() =>
+				deletePaymentMethod(senly.$api, spare),
+			);
 			expect(again.code).toBe("unknown_payment_method");
 		});
 
@@ -978,7 +975,7 @@ describe.skipIf(writeSkip !== null)(
 
 			const detached = await detachPaymentMethod(senly.$api, fresh, detailOf);
 			expect(detached.paymentMethod.state).toBe("detached");
-			const refused = await rejection(
+			const refused = await rejection(() =>
 				makeDefaultPaymentMethod(senly.$api, fresh, detailOf),
 			);
 			expect([refused.code, refused.message]).toEqual([
@@ -1000,7 +997,7 @@ describe.skipIf(writeSkip !== null)(
 			).toHaveLength(2);
 
 			for (const id of [spare, "pm_0199a0a0-0000-7000-8000-00000000beef"]) {
-				const missing = await rejection(
+				const missing = await rejection(() =>
 					makeDefaultPaymentMethod(senly.$api, id, detailOf),
 				);
 				expect(missing.code, id).toBe("unknown_payment_method");
@@ -1009,7 +1006,7 @@ describe.skipIf(writeSkip !== null)(
 
 		it("names a method that does not exist unknown_payment_method", async () => {
 			const missing = "pm_0199a0a0-0000-7000-8000-00000000beef";
-			const error = await rejection(
+			const error = await rejection(() =>
 				updatePaymentMethod(
 					senly.$api,
 					missing,

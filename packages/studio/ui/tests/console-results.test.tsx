@@ -75,7 +75,7 @@ describe("QueryResults, when the run failed before the lane answered", () => {
 		expect(markup).not.toContain(IDLE);
 	});
 
-	it("says the pairing token is stale", () => {
+	it("says the pairing expired", () => {
 		const markup = surface(
 			new ConnectorError(
 				"unauthorized",
@@ -84,7 +84,7 @@ describe("QueryResults, when the run failed before the lane answered", () => {
 			),
 		);
 
-		expect(markup).toContain("The pairing token is stale");
+		expect(markup).toContain("This pairing expired");
 		expect(markup).not.toContain(IDLE);
 	});
 
@@ -97,24 +97,32 @@ describe("QueryResults, when the run failed before the lane answered", () => {
 			),
 		);
 
-		expect(markup).toContain("This origin is not allowed");
+		expect(markup).toContain("Origin not allowed");
 		expect(markup).not.toContain(IDLE);
 	});
 
-	it("says the answer was not one this build understands", () => {
+	it("says Studio cannot read the answer and how to fix it", () => {
 		const markup = surface(
 			new ConnectorError("protocol", "Connector returned 502 for /query."),
 		);
 
-		expect(markup).toContain("Unexpected connector response");
+		expect(markup).toContain(
+			"Studio cannot read the connector&#x27;s response",
+		);
+		expect(markup).toContain(
+			"Update @senly/studio in the project, restart the connector, then open the pairing link it prints.",
+		);
 		expect(markup).not.toContain(IDLE);
 	});
 
-	it("still shows an error the client did not classify", () => {
+	it("explains an error the client did not classify and keeps its message", () => {
 		const markup = surface(new SyntaxError("Unexpected end of JSON input"));
 
-		expect(markup).toContain("Something went wrong");
-		expect(markup).toContain("Unexpected end of JSON input");
+		expect(markup).toContain("Studio couldn&#x27;t finish the request");
+		expect(markup).toContain(
+			"Check the connector&#x27;s terminal output, then try again.",
+		);
+		expect(markup.split("Unexpected end of JSON input")).toHaveLength(2);
 		expect(markup).not.toContain(IDLE);
 	});
 

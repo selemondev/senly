@@ -85,6 +85,16 @@ describe("capturePairing", () => {
 		expect(storage.getItem("senly-studio.pairing")).toBeNull();
 	});
 
+	it("discards a stored session that is not JSON", () => {
+		const storage = fakeStorage();
+		storage.setItem("senly-studio.pairing", "{not json");
+
+		const { pairing } = capture("", storage);
+
+		expect(pairing).toBeNull();
+		expect(storage.getItem("senly-studio.pairing")).toBeNull();
+	});
+
 	it("clears the stored session on unpair", () => {
 		const storage = fakeStorage();
 		capture(`#token=${TOKEN_A}&port=4983`, storage);

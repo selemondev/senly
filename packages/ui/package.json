@@ -198,6 +198,15 @@
       "import": "./dist/context-menu.js",
       "default": "./dist/context-menu.js"
     },
+    "./copy-button": {
+      "dev-source": {
+        "types": "./src/components/copy-button.tsx",
+        "default": "./src/copy-button.ts"
+      },
+      "types": "./dist/components/copy-button.d.ts",
+      "import": "./dist/copy-button.js",
+      "default": "./dist/copy-button.js"
+    },
     "./date-picker": {
       "dev-source": {
         "types": "./src/components/date-picker.tsx",

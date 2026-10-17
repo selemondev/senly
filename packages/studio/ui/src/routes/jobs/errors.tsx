@@ -7,11 +7,15 @@ import type { ReactElement, ReactNode } from "react";
 import type { JobErrorGroup } from "../../../../src/lanes/jobs/contract";
 import { JOBS_SAMPLE_CAP } from "../../../../src/lanes/jobs/contract";
 import type { DomainColumn } from "../../components/domain-columns";
-import { DomainListTable } from "../../components/domain-list-table";
+import {
+	DomainEmpty,
+	DomainListTable,
+} from "../../components/domain-list-table";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { listTimeTitle } from "../../lib/domain-format";
 import { useJobErrors } from "../../lib/jobs-queries";
+import { useRefresh } from "../../lib/use-refresh";
 import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
 import { queueLabel } from "./format";
@@ -186,6 +190,7 @@ const COLUMNS: ReadonlyArray<DomainColumn<ErrorRow>> = [
 
 export const JobErrorsPage = (): ReactElement => {
 	const errors = useJobErrors();
+	const { refresh, refreshing } = useRefresh(errors.refetch);
 	const data = errors.data;
 	const rows: ErrorRow[] =
 		data?.groups.map((group) => ({
@@ -213,14 +218,11 @@ export const JobErrorsPage = (): ReactElement => {
 				<Button
 					variant="ghost"
 					size="icon"
-					className="domain-list__refresh"
 					aria-label="Refresh error groups"
-					data-busy={errors.isFetching}
-					onClick={() => {
-						void errors.refetch();
-					}}
+					pending={refreshing}
+					onClick={refresh}
 				>
-					<RefreshCw size={14} aria-hidden="true" />
+					<RefreshCw aria-hidden="true" />
 				</Button>
 			</div>
 
@@ -248,19 +250,11 @@ export const JobErrorsPage = (): ReactElement => {
 					limit={8}
 					rowsRef={rowsRef}
 					empty={
-						<div className="domain-empty">
-							<CircleCheck
-								className="jobs-insights__healthy"
-								size={20}
-								aria-hidden="true"
-							/>
-							<p className="domain-empty__title">
-								No failures in the last 24 hours
-							</p>
-							<p className="domain-empty__body">
-								Failed jobs appear here, grouped by error class and message.
-							</p>
-						</div>
+						<DomainEmpty
+							icon={<CircleCheck className="jobs-insights__healthy" />}
+							title="No failures in the last 24 hours"
+							body="Failed jobs appear here, grouped by error class and message."
+						/>
 					}
 				/>
 			)}

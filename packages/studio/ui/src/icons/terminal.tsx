@@ -8,7 +8,7 @@ export interface TerminalIconHandle {
 	stopAnimation: () => void;
 }
 
-interface TerminalIconProps extends HTMLAttributes<HTMLDivElement> {
+interface TerminalIconProps extends HTMLAttributes<HTMLSpanElement> {
 	size?: number;
 }
 
@@ -39,7 +39,7 @@ const TerminalIcon = forwardRef<TerminalIconHandle, TerminalIconProps>(
 		});
 
 		const handleMouseEnter = useCallback(
-			(e: React.MouseEvent<HTMLDivElement>) => {
+			(e: React.MouseEvent<HTMLSpanElement>) => {
 				if (isControlledRef.current) {
 					onMouseEnter?.(e);
 				} else {
@@ -50,7 +50,7 @@ const TerminalIcon = forwardRef<TerminalIconHandle, TerminalIconProps>(
 		);
 
 		const handleMouseLeave = useCallback(
-			(e: React.MouseEvent<HTMLDivElement>) => {
+			(e: React.MouseEvent<HTMLSpanElement>) => {
 				if (isControlledRef.current) {
 					onMouseLeave?.(e);
 				} else {
@@ -61,7 +61,7 @@ const TerminalIcon = forwardRef<TerminalIconHandle, TerminalIconProps>(
 		);
 
 		return (
-			<div
+			<span
 				className={className}
 				onMouseEnter={handleMouseEnter}
 				onMouseLeave={handleMouseLeave}
@@ -89,7 +89,7 @@ const TerminalIcon = forwardRef<TerminalIconHandle, TerminalIconProps>(
 						y2="19"
 					/>
 				</svg>
-			</div>
+			</span>
 		);
 	},
 );

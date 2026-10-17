@@ -137,10 +137,6 @@
 	overflow: hidden;
 }
 
-.db-explain__misestimate > svg {
-	flex: none;
-}
-
 .db-explain__estimate,
 .db-explain__cost {
 	font-family: var(--senly-font-mono);

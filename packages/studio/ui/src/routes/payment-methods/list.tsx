@@ -37,6 +37,7 @@ import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { usePaymentMethodList } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
+import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 import { DomainErrorPanel } from "../customers/errors";
@@ -151,6 +152,7 @@ export const PaymentMethodsListPage = (): ReactElement => {
 
 	const query = useMemo(() => paymentMethodQueryFromSearch(search), [search]);
 	const list = usePaymentMethodList(client, query);
+	const { refresh, refreshing } = useRefresh(list.refetch);
 
 	const setSearch = (patch: Partial<PaymentMethodsSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
@@ -215,7 +217,7 @@ export const PaymentMethodsListPage = (): ReactElement => {
 						}
 						onClick={() => setCreating(true)}
 					>
-						<Plus size={14} aria-hidden="true" data-icon="inline-start" />
+						<Plus aria-hidden="true" data-icon="inline-start" />
 						{CREATE_LABEL}
 					</Button>
 				</div>
@@ -298,24 +300,21 @@ export const PaymentMethodsListPage = (): ReactElement => {
 						{search.customer === undefined ? null : (
 							<Button
 								variant="ghost"
-								size="icon"
+								size="icon-xs"
 								aria-label="Clear customer filter"
 								onClick={() => setSearch({ customer: undefined, ...firstPage })}
 							>
-								<X size={14} aria-hidden="true" />
+								<X aria-hidden="true" />
 							</Button>
 						)}
 						<Button
 							variant="ghost"
 							size="icon"
-							className="domain-list__refresh"
-							aria-label="Refresh"
-							data-busy={list.isFetching}
-							onClick={() => {
-								void list.refetch();
-							}}
+							aria-label="Refresh payment methods"
+							pending={refreshing}
+							onClick={refresh}
 						>
-							<RefreshCw size={14} aria-hidden="true" />
+							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
 				</div>

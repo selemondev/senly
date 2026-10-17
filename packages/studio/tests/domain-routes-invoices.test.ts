@@ -433,6 +433,7 @@ describe("studio domain invoice writes on a read-only connector", () => {
 					appName: "studio-invoices-read-only-test",
 					nodeEnv: "development",
 					readOnly: true,
+					testClocks: false,
 				}),
 				domain: domainRoutes(lane),
 				journal: createRpcJournal({ root }),

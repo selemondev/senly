@@ -12,13 +12,7 @@ import { Button } from "@senly/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@senly/ui/tabs";
 import { toast } from "@senly/ui/toast";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
-import {
-	CalendarClock,
-	ClockAlert,
-	LoaderCircle,
-	Play,
-	Repeat,
-} from "lucide-react";
+import { CalendarClock, ClockAlert, Play, Repeat } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ReactElement } from "react";
 
@@ -98,7 +92,7 @@ const ScheduleCell = ({
 		return (
 			<span className="schedulers__schedule">
 				<Badge variant="outline" translate="no">
-					<CalendarClock aria-hidden="true" />
+					<CalendarClock data-icon="inline-start" aria-hidden="true" />
 					<span className="schedulers__pattern">{scheduler.pattern}</span>
 				</Badge>
 				{scheduler.tz === null ? null : (
@@ -112,7 +106,7 @@ const ScheduleCell = ({
 	}
 	return (
 		<Badge variant="outline">
-			<Repeat aria-hidden="true" />
+			<Repeat data-icon="inline-start" aria-hidden="true" />
 			{formatEvery(scheduler.every)}
 		</Badge>
 	);
@@ -215,20 +209,11 @@ const RunNowButton = ({
 	pending: boolean;
 	onClick: () => void;
 }): ReactElement => {
-	const icon = pending ? (
-		<LoaderCircle
-			className="domain-spin"
-			aria-hidden="true"
-			data-icon="inline-start"
-		/>
-	) : (
-		<Play aria-hidden="true" data-icon="inline-start" />
-	);
 	const shared = {
 		variant: "outline",
-		disabled: readOnly || pending,
+		pending,
+		disabled: readOnly,
 		focusableWhenDisabled: true,
-		"aria-busy": pending,
 		"aria-label": readOnly
 			? disabledActionLabel(label, READ_ONLY_REASON)
 			: label,
@@ -237,7 +222,7 @@ const RunNowButton = ({
 	return (
 		<div className="schedulers__run">
 			<Button {...shared} size="xs" className="schedulers__run-full">
-				{icon}
+				<Play aria-hidden="true" data-icon="inline-start" />
 				Run now
 			</Button>
 			<Button
@@ -246,7 +231,7 @@ const RunNowButton = ({
 				className="schedulers__run-icon"
 				title={label}
 			>
-				{icon}
+				<Play aria-hidden="true" />
 			</Button>
 		</div>
 	);
@@ -459,10 +444,10 @@ const RunSchedulerDialog = ({
 			{ queue: scheduler.queue, key: scheduler.key },
 			{
 				onSuccess: (ref) => {
-					toast({
+					toast.success({
 						title: `${name} enqueued`,
 						description: ref.id,
-						actionProps: { children: "Open job", onClick: () => openJob(ref) },
+						action: { label: "Open job", onClick: () => openJob(ref) },
 					});
 					onOpenChange(false);
 				},
@@ -485,19 +470,7 @@ const RunSchedulerDialog = ({
 					<AlertDialogClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</AlertDialogClose>
-					<Button
-						size="sm"
-						disabled={run.isPending}
-						aria-busy={run.isPending}
-						onClick={submit}
-					>
-						{run.isPending ? (
-							<LoaderCircle
-								className="domain-spin"
-								aria-hidden="true"
-								data-icon="inline-start"
-							/>
-						) : null}
+					<Button size="sm" pending={run.isPending} onClick={submit}>
 						Run now
 					</Button>
 				</AlertDialogFooter>
@@ -565,11 +538,11 @@ export const JobSchedulersPage = (): ReactElement => {
 		promote
 			.mutateAsync({ queue: job.queue, id: job.id })
 			.then(() => {
-				toast({
-					title: `${job.name} queued to run now`,
+				toast.success({
+					title: `${job.name} set to run now`,
 					description: job.id,
-					actionProps: {
-						children: "Open job",
+					action: {
+						label: "Open job",
 						onClick: () => openJob({ queue: job.queue, id: job.id }),
 					},
 				});

@@ -45,8 +45,17 @@ export const ReportIssueDialog = ({
 	const [title, setTitle] = useState("");
 	const [description, setDescription] = useState("");
 	const [titleMissing, setTitleMissing] = useState(false);
+	const [blockedUrl, setBlockedUrl] = useState<string | null>(null);
 
 	const report = diagnostics(handshake, target);
+
+	const finish = () => {
+		onOpenChange(false);
+		setTitle("");
+		setDescription("");
+		setBlockedUrl(null);
+		toast.success({ title: "Issue draft opened on GitHub" });
+	};
 
 	const submit = () => {
 		if (title.trim().length === 0) {
@@ -54,11 +63,14 @@ export const ReportIssueDialog = ({
 			return;
 		}
 		const body = `${description.trim()}\n\n---\n\n**Diagnostics**\n\n${report}\n`;
-		window.open(issueUrl(title.trim(), body), "_blank", "noopener");
-		onOpenChange(false);
-		setTitle("");
-		setDescription("");
-		toast({ title: "Issue draft opened on GitHub" });
+		const url = issueUrl(title.trim(), body);
+		const draft = window.open(url, "_blank");
+		if (draft === null) {
+			setBlockedUrl(url);
+			return;
+		}
+		draft.opener = null;
+		finish();
 	};
 
 	return (
@@ -77,6 +89,7 @@ export const ReportIssueDialog = ({
 						aria-describedby={titleMissing ? "report-title-error" : undefined}
 						onChange={(event) => {
 							setTitle(event.target.value);
+							setBlockedUrl(null);
 							if (event.target.value.trim().length > 0) setTitleMissing(false);
 						}}
 						onKeyDown={(event) => {
@@ -99,7 +112,10 @@ export const ReportIssueDialog = ({
 						placeholder={
 							"What you did\nWhat you expected\nWhat happened instead"
 						}
-						onChange={(event) => setDescription(event.target.value)}
+						onChange={(event) => {
+							setDescription(event.target.value);
+							setBlockedUrl(null);
+						}}
 						onKeyDown={(event) => {
 							if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
 								submit();
@@ -114,7 +130,23 @@ export const ReportIssueDialog = ({
 				</details>
 
 				<footer className="studio-report__actions">
-					<span className="studio-report__note">Opens a draft on GitHub.</span>
+					<span className="studio-report__note" role="status">
+						{blockedUrl === null ? (
+							"Opens a draft on GitHub."
+						) : (
+							<>
+								The browser blocked the new tab.{" "}
+								<a
+									href={blockedUrl}
+									target="_blank"
+									rel="noopener noreferrer"
+									onClick={finish}
+								>
+									Open the draft
+								</a>
+							</>
+						)}
+					</span>
 					<span className="studio-report__buttons">
 						<Button
 							variant="outline"

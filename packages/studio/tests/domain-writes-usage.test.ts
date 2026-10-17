@@ -15,7 +15,6 @@ import {
 } from "@/test-support/redis-harness";
 
 import type { MeterSummary } from "../src/lanes/domain/contract";
-import { StudioDomainError } from "../src/lanes/domain/errors";
 import {
 	readMeterDetail,
 	readMeters,
@@ -34,6 +33,7 @@ import type {
 	DomainWriteCallables,
 	UsageCustomerOf,
 } from "../src/lanes/domain/write";
+import { rejection } from "./support/rejection";
 
 const METER_ID = "mtr_0199a0a0-0000-7000-8000-000000000050";
 const CUSTOMER_ID = "cus_0199a0a0-0000-7000-8000-000000000051";
@@ -82,18 +82,6 @@ const RECORD = {
 	properties: { quantity: 3 },
 	timestamp: "2026-09-29T10:00:00.000Z",
 	idempotencyKey: "studio-9c1d",
-};
-
-const rejection = async (
-	pending: Promise<unknown>,
-): Promise<StudioDomainError> => {
-	try {
-		await pending;
-	} catch (error) {
-		if (error instanceof StudioDomainError) return error;
-		throw error;
-	}
-	throw new Error("expected the write to reject, but it resolved");
 };
 
 const refuse: DomainWriteCallable = async () => {
@@ -300,11 +288,11 @@ describe("meter and usage event writes", () => {
 			},
 		});
 		expect(
-			(await rejection(meterUsage(broken.api, METER_ID, query))).code,
+			(await rejection(() => meterUsage(broken.api, METER_ID, query))).code,
 		).toBe("domain_unavailable");
 		const garbled = meterApi({ "meters.usage": async () => ({ nope: 1 }) });
 		expect(
-			(await rejection(meterUsage(garbled.api, METER_ID, query))).code,
+			(await rejection(() => meterUsage(garbled.api, METER_ID, query))).code,
 		).toBe("domain_unavailable");
 		vi.restoreAllMocks();
 	});
@@ -348,7 +336,7 @@ describe("meter and usage event writes", () => {
 		const bare = meterApi({}, { name: "Grace Hopper", externalId: null });
 		expect(
 			(
-				await rejection(
+				await rejection(() =>
 					createUsageEvent(bare.api, RECORD, bare.customerOf, NOW),
 				)
 			).code,
@@ -358,7 +346,7 @@ describe("meter and usage event writes", () => {
 		const gone = meterApi({}, null);
 		expect(
 			(
-				await rejection(
+				await rejection(() =>
 					createUsageEvent(gone.api, RECORD, gone.customerOf, NOW),
 				)
 			).code,
@@ -415,7 +403,7 @@ describe("meter and usage event writes", () => {
 			],
 		];
 		for (const [label, run, code] of refused) {
-			expect((await rejection(run())).code, label).toBe(code);
+			expect((await rejection(run)).code, label).toBe(code);
 		}
 		expect(calls).toEqual([]);
 	});
@@ -525,7 +513,9 @@ describe.skipIf(writeSkip !== null)(
 			);
 			expect(stored.rows[0]?.active).toBe(true);
 
-			const duplicate = await rejection(createMeter(senly.$api, SUM_METER));
+			const duplicate = await rejection(() =>
+				createMeter(senly.$api, SUM_METER),
+			);
 			expect(duplicate.code).toBe("invalid_input");
 			expect(duplicate.message).toContain("slug");
 			expect(
@@ -610,7 +600,7 @@ describe.skipIf(writeSkip !== null)(
 		it("refuses Grace, who has no external id, without a row", async () => {
 			expect(
 				(
-					await rejection(
+					await rejection(() =>
 						createUsageEvent(
 							senly.$api,
 							RECORD("k2", grace),
@@ -645,7 +635,7 @@ describe.skipIf(writeSkip !== null)(
 
 			expect(
 				(
-					await rejection(
+					await rejection(() =>
 						createUsageEvent(senly.$api, RECORD("k3"), customerOf, new Date()),
 					)
 				).code,
@@ -654,7 +644,7 @@ describe.skipIf(writeSkip !== null)(
 
 			expect(
 				(
-					await rejection(
+					await rejection(() =>
 						updateMeter(
 							senly.$api,
 							"mtr_00000000-0000-4000-8000-000000000000",

@@ -416,7 +416,7 @@ export const CustomerDetailPage = (): ReactElement => {
 							]),
 				]}
 				id={customer.id}
-				idLabel="Copy customer id"
+				idSubject="customer ID"
 				actions={
 					<DetailActions
 						menuLabel="More customer actions"
@@ -425,13 +425,7 @@ export const CustomerDetailPage = (): ReactElement => {
 								id: "edit",
 								label: "Edit",
 								name: "Edit customer",
-								icon: (
-									<Pencil
-										size={13}
-										aria-hidden="true"
-										data-icon="inline-start"
-									/>
-								),
+								icon: <Pencil aria-hidden="true" data-icon="inline-start" />,
 								disabledReason: readOnly,
 								onSelect: () => setEditing(true),
 							},
@@ -539,9 +533,7 @@ export const CustomerDetailPage = (): ReactElement => {
 							{
 								id: "add-payment-method",
 								label: "Add payment method",
-								icon: (
-									<Plus size={13} aria-hidden="true" data-icon="inline-start" />
-								),
+								icon: <Plus aria-hidden="true" data-icon="inline-start" />,
 								disabledReason: readOnly,
 								onSelect: () => setAddingMethod(true),
 							},

@@ -17,9 +17,9 @@ test("a paired session lists seeded events", async ({ app, screen }) => {
 	await app.open(`/${pairingFragment()}`);
 	await screen.getByRole("link", "Events").tap();
 	await expect(screen.getByRole("heading", "Events")).toBeVisible();
-	await expect(
-		screen.getByRole("textbox", "Filter events by type"),
-	).toBeVisible();
+	const typeFilter = screen.getByRole("textbox", "Filter events by type");
+	await typeFilter.fill("payment_intent.failed");
+	await typeFilter.press("Enter");
 	await expect(screen.getByText("payment_intent.failed").first()).toBeVisible({
 		timeout: 15_000,
 	});

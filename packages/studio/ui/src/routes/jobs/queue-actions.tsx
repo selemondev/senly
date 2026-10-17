@@ -17,7 +17,7 @@ import {
 	SelectValue,
 } from "@senly/ui/select";
 import { toast } from "@senly/ui/toast";
-import { LoaderCircle, Pause, Play } from "lucide-react";
+import { Pause, Play } from "lucide-react";
 import { useId, useState } from "react";
 import type { FormEvent, ReactElement } from "react";
 import * as z from "zod";
@@ -31,6 +31,7 @@ import type {
 	DetailAction,
 	DetailActionsSize,
 	DetailMenuItem,
+	MenuMutation,
 } from "../../components/detail-actions";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
 import {
@@ -72,8 +73,8 @@ const GRACE_KEPT: Record<Exclude<Grace, "0">, string> = {
 
 const cleanedToastTitle = (removed: number, state: CleanState): string =>
 	removed === 1
-		? `Removed 1 ${state} job`
-		: `Removed ${COUNT.format(removed)} ${state} jobs`;
+		? `1 ${state} job removed`
+		: `${COUNT.format(removed)} ${state} jobs removed`;
 
 const CleanQueueDialog = ({
 	queue,
@@ -98,10 +99,17 @@ const CleanQueueDialog = ({
 			{ queue: queue.name, state, graceMs: Number(grace) },
 			{
 				onSuccess: (result) => {
-					toast({
-						title: cleanedToastTitle(result.removed, state),
-						description: label,
-					});
+					if (result.removed === 0) {
+						toast.info({
+							title: `No ${state} jobs to remove`,
+							description: label,
+						});
+					} else {
+						toast.success({
+							title: cleanedToastTitle(result.removed, state),
+							description: label,
+						});
+					}
 					onOpenChange(false);
 				},
 			},
@@ -156,16 +164,8 @@ const CleanQueueDialog = ({
 						form={formId}
 						variant="destructive"
 						size="sm"
-						disabled={clean.isPending}
-						aria-busy={clean.isPending}
+						pending={clean.isPending}
 					>
-						{clean.isPending ? (
-							<LoaderCircle
-								className="domain-spin"
-								aria-hidden="true"
-								data-icon="inline-start"
-							/>
-						) : null}
 						{`Clean ${state} jobs`}
 					</Button>
 				</AlertDialogFooter>
@@ -184,26 +184,34 @@ export const QueueActionsMenu = ({
 	size?: DetailActionsSize;
 }): ReactElement => {
 	const { handshake } = useConnection();
-	const pause = usePauseQueue();
-	const resume = useResumeQueue();
+	const pause = usePauseQueue(compact ? "caller" : "toast");
+	const resume = useResumeQueue(compact ? "caller" : "toast");
 	const [cleaning, setCleaning] = useState<CleanState | null>(null);
 	const [lastCleaned, setLastCleaned] = useState<CleanState>("completed");
 	const [openings, setOpenings] = useState(0);
 	const label = queueLabel(queue.name, queue.key);
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
 	const toggling = pause.isPending || resume.isPending;
+	const write = queue.paused ? resume : pause;
 
 	const toggle = (): void => {
-		if (toggling) return;
-		if (queue.paused) {
-			resume.mutate(queue.name, {
-				onSuccess: () => toast({ title: "Queue resumed", description: label }),
-			});
-		} else {
-			pause.mutate(queue.name, {
-				onSuccess: () => toast({ title: "Queue paused", description: label }),
-			});
-		}
+		if (!toggling) write.mutate(queue.name);
+	};
+
+	const toggleMutation: MenuMutation = {
+		run: async () => {
+			await write.mutateAsync(queue.name);
+		},
+		pending: toggling,
+		loading: {
+			title: queue.paused ? "Resuming queue" : "Pausing queue",
+			description: label,
+		},
+		success: {
+			title: queue.paused ? "Queue resumed" : "Queue paused",
+			description: label,
+		},
+		failure: queue.paused ? "Couldn't resume queue" : "Couldn't pause queue",
 	};
 
 	const toggleLabel = queue.paused ? "Resume queue" : "Pause queue";
@@ -241,7 +249,7 @@ export const QueueActionsMenu = ({
 					id: "toggle",
 					label: toggleLabel,
 					disabledReason: readOnly,
-					onSelect: toggle,
+					mutation: toggleMutation,
 				},
 				...cleanItems,
 			]
