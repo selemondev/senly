@@ -30,6 +30,7 @@ describe("buildHandshake", () => {
 			appName: "handshake-test",
 			nodeEnv: "staging",
 			readOnly: true,
+			testClocks: false,
 		});
 		expect(handshake.environment).toBe("production");
 	});
@@ -42,6 +43,7 @@ describe("buildHandshake", () => {
 				appName: "handshake-test",
 				nodeEnv,
 				readOnly: false,
+				testClocks: false,
 			}).environment;
 		expect(of("development")).toBe("development");
 		expect(of("test")).toBe("test");

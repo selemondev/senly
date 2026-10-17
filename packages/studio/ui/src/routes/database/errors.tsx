@@ -6,8 +6,11 @@ import type { ReactElement, ReactNode } from "react";
 import type { DatabaseErrorCode } from "../../../../src/lanes/database/contract";
 import { ConnectorError } from "../../lib/connector";
 import { DatabaseLaneError } from "../../lib/database-client";
-
-type LaneCopy = { title: string; body: string };
+import {
+	explainDomainError,
+	UNEXPLAINED_FAILURE_COPY,
+} from "../../lib/domain-errors";
+import type { LaneCopy } from "../../lib/domain-errors";
 
 const LANE_COPY: Record<DatabaseErrorCode, LaneCopy> = {
 	no_sql_access: {
@@ -74,25 +77,6 @@ const READABLE_DRIVERS = [
 	'database: { dialect: new PostgresDialect({ pool }), type: "postgres" }',
 ];
 
-const CONNECTOR_COPY: Record<string, LaneCopy> = {
-	unreachable: {
-		title: "The connector stopped answering",
-		body: "Nothing is listening where the pairing points. Restart the app with SENLY_STUDIO=1 and open the pairing link it prints.",
-	},
-	unauthorized: {
-		title: "The pairing token is stale",
-		body: "The connector rotates its token every run. Open the pairing link the current run printed.",
-	},
-	forbidden: {
-		title: "This origin is not allowed",
-		body: "The connector refused this page's origin. Open Studio from the URL the connector printed.",
-	},
-	protocol: {
-		title: "Unexpected connector response",
-		body: "The connector answered with something Studio does not understand. It is likely a version mismatch between the app's Senly and this Studio build.",
-	},
-};
-
 export class ConsoleLaneError extends DatabaseLaneError {}
 
 export const consoleRunError = (error: Error | null): Error | null => {
@@ -119,19 +103,12 @@ const CONSOLE_COPY: Partial<Record<DatabaseErrorCode, LaneCopy>> = {
 	},
 };
 
-const explain = (error: Error): LaneCopy => {
+export const explainDatabaseError = (error: Error): LaneCopy => {
 	if (error instanceof ConsoleLaneError)
 		return CONSOLE_COPY[error.code] ?? LANE_COPY[error.code];
 	if (error instanceof DatabaseLaneError) return LANE_COPY[error.code];
-	if (error instanceof ConnectorError) {
-		return (
-			CONNECTOR_COPY[error.kind] ?? {
-				title: "The connector failed",
-				body: error.message,
-			}
-		);
-	}
-	return { title: "Something went wrong", body: error.message };
+	if (error instanceof ConnectorError) return explainDomainError(error);
+	return UNEXPLAINED_FAILURE_COPY;
 };
 
 export const DatabaseErrorPanel = ({
@@ -145,7 +122,7 @@ export const DatabaseErrorPanel = ({
 	actions?: ReactNode;
 	children?: ReactNode;
 }): ReactElement => {
-	const copy = explain(error);
+	const copy = explainDatabaseError(error);
 	const code = error instanceof DatabaseLaneError ? error.code : null;
 
 	return (

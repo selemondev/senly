@@ -26,8 +26,22 @@
 	font-size: var(--senly-text-sm);
 }
 
+.sql-console__notice--error {
+	color: var(--senly-color-destructive-subtle-foreground);
+}
+
 .sql-console__notice:empty {
 	display: none;
+}
+
+@container sql-console (max-width: 48rem) {
+	.sql-console__notice,
+	.sql-console__notice:empty {
+		display: block;
+		flex-basis: 100%;
+		min-height: 1lh;
+		margin-left: 0;
+	}
 }
 
 .sql-console__action {
@@ -42,12 +56,6 @@
 }
 
 .sql-console__spinner {
-	flex: none;
-	width: 12px;
-	height: 12px;
-	border: 2px solid currentcolor;
-	border-radius: 50%;
-	border-inline-end-color: transparent;
 	animation: sql-console-spin 700ms linear infinite;
 }
 

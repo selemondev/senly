@@ -120,7 +120,7 @@ export const TestClockDetailPage = (): ReactElement => {
 					<CreatedStamp key="created" iso={clock.createdAt} />,
 				]}
 				id={clock.id}
-				idLabel="Copy test clock id"
+				idSubject="test clock ID"
 				actions={
 					<DetailActions
 						menuLabel="More test clock actions"

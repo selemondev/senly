@@ -36,6 +36,7 @@ import {
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useBenefit, useBenefitGrantList } from "../../lib/queries";
+import { useRefresh } from "../../lib/use-refresh";
 import { BenefitPicker } from "../benefits/benefit-picker";
 import {
 	BENEFIT_DELIVERY_LABELS,
@@ -184,6 +185,7 @@ export const BenefitGrantsListPage = (): ReactElement => {
 
 	const query = useMemo(() => benefitGrantQueryFromSearch(search), [search]);
 	const list = useBenefitGrantList(client, query);
+	const { refresh, refreshing } = useRefresh(list.refetch);
 
 	const setSearch = (patch: Partial<BenefitGrantsSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
@@ -317,11 +319,11 @@ export const BenefitGrantsListPage = (): ReactElement => {
 						{search.benefit === undefined ? null : (
 							<Button
 								variant="ghost"
-								size="icon"
+								size="icon-xs"
 								aria-label="Clear benefit filter"
 								onClick={() => setSearch({ benefit: undefined, ...firstPage })}
 							>
-								<X size={14} aria-hidden="true" />
+								<X aria-hidden="true" />
 							</Button>
 						)}
 					</div>
@@ -341,24 +343,21 @@ export const BenefitGrantsListPage = (): ReactElement => {
 						{search.customer === undefined ? null : (
 							<Button
 								variant="ghost"
-								size="icon"
+								size="icon-xs"
 								aria-label="Clear customer filter"
 								onClick={() => setSearch({ customer: undefined, ...firstPage })}
 							>
-								<X size={14} aria-hidden="true" />
+								<X aria-hidden="true" />
 							</Button>
 						)}
 						<Button
 							variant="ghost"
 							size="icon"
-							className="domain-list__refresh"
-							aria-label="Refresh"
-							data-busy={list.isFetching}
-							onClick={() => {
-								void list.refetch();
-							}}
+							aria-label="Refresh benefit grants"
+							pending={refreshing}
+							onClick={refresh}
 						>
-							<RefreshCw size={14} aria-hidden="true" />
+							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
 				</div>

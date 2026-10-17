@@ -154,9 +154,9 @@ export const ExplainTree = ({
 											}}
 										>
 											{row.collapsed ? (
-												<ChevronRight size={13} aria-hidden="true" />
+												<ChevronRight aria-hidden="true" />
 											) : (
-												<ChevronDown size={13} aria-hidden="true" />
+												<ChevronDown aria-hidden="true" />
 											)}
 										</Button>
 									)}
@@ -175,7 +175,10 @@ export const ExplainTree = ({
 										className="db-explain__misestimate"
 										title={`The planner expected ${formatPlanRows(row.rowsPlanned)} rows here; ${formatPlanRows(row.rowsActual)} came back.`}
 									>
-										<TriangleAlert size={11} aria-hidden="true" />
+										<TriangleAlert
+											data-icon="inline-start"
+											aria-hidden="true"
+										/>
 										{misestimate}
 									</Badge>
 								)}

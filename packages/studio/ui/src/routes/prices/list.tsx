@@ -47,6 +47,7 @@ import {
 	useProductList,
 } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
+import { useRefresh } from "../../lib/use-refresh";
 import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
@@ -160,14 +161,14 @@ const ProductPicker = ({
 			{value === undefined ? null : (
 				<Button
 					variant="ghost"
-					size="icon"
+					size="icon-xs"
 					aria-label="Clear product filter"
 					onClick={() => {
 						box.clear();
 						onValueChange(undefined);
 					}}
 				>
-					<X size={14} aria-hidden="true" />
+					<X aria-hidden="true" />
 				</Button>
 			)}
 		</div>
@@ -286,6 +287,7 @@ export const PricesListPage = (): ReactElement => {
 
 	const query = useMemo(() => priceQueryFromSearch(search), [search]);
 	const list = usePriceList(client, query);
+	const { refresh, refreshing } = useRefresh(list.refetch);
 	const overview = useDomainOverview(client);
 	const total = overview.data?.counters.prices;
 	const chosenProduct = useProduct(
@@ -441,14 +443,11 @@ export const PricesListPage = (): ReactElement => {
 						<Button
 							variant="ghost"
 							size="icon"
-							className="domain-list__refresh"
-							aria-label="Refresh"
-							data-busy={list.isFetching}
-							onClick={() => {
-								void list.refetch();
-							}}
+							aria-label="Refresh prices"
+							pending={refreshing}
+							onClick={refresh}
 						>
-							<RefreshCw size={14} aria-hidden="true" />
+							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
 				</div>

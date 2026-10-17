@@ -401,7 +401,7 @@ export const SubscriptionDetailPage = (): ReactElement => {
 					<CreatedStamp key="created" iso={subscription.createdAt} />,
 				]}
 				id={subscription.id}
-				idLabel="Copy subscription id"
+				idSubject="subscription ID"
 				actions={
 					<DetailActions
 						menuLabel="More subscription actions"

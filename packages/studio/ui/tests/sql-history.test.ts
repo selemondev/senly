@@ -271,6 +271,29 @@ describe("query history storage", () => {
 		expect(createHistoryStore({ storage, scope: SCOPE }).list()).toEqual([]);
 	});
 
+	it("restores a removed entry at its place by time", () => {
+		const storage = fakeStorage();
+		const store = createHistoryStore({ storage, scope: SCOPE });
+		store.record(entry({ id: "a", sql: "select 1", at: 1 }));
+		store.record(entry({ id: "b", sql: "select 2", at: 2 }));
+		store.record(entry({ id: "c", sql: "select 3", at: 3 }));
+		const removed = store.list()[1];
+		if (removed === undefined) throw new Error("fixture missing");
+		store.remove("b");
+
+		expect(store.restore(removed).map((row) => row.id)).toEqual([
+			"c",
+			"b",
+			"a",
+		]);
+		expect(store.restore(removed)).toHaveLength(3);
+		expect(
+			createHistoryStore({ storage, scope: SCOPE })
+				.list()
+				.map((row) => row.id),
+		).toEqual(["c", "b", "a"]);
+	});
+
 	it("keeps the newest when the stored payload is over the caps", () => {
 		const overflowing = [
 			entry({ id: "newest", sql: "select 0" }),

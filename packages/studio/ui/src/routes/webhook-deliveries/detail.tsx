@@ -115,8 +115,8 @@ const RetryDeliveryDialog = ({
 		retry.mutate(deliveryId, {
 			onSuccess: (summary) => {
 				const status = `Status ${deliveryStatusLabel(summary.status)}`;
-				toast({
-					title: "Delivery re-queued",
+				toast.success({
+					title: "Delivery retried",
 					description:
 						summary.nextRetryAt === null
 							? status
@@ -145,10 +145,10 @@ const RetryDeliveryDialog = ({
 					<Button
 						variant="default"
 						size="sm"
-						disabled={retry.isPending}
+						pending={retry.isPending}
 						onClick={submit}
 					>
-						{retry.isPending ? "Retrying…" : "Retry delivery"}
+						Retry delivery
 					</Button>
 				</AlertDialogFooter>
 			</AlertDialogContent>
@@ -246,7 +246,7 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 					),
 				]}
 				id={delivery.id}
-				idLabel="Copy delivery id"
+				idSubject="delivery ID"
 				actions={
 					<DetailActions
 						menuLabel="More delivery actions"
@@ -257,11 +257,7 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 											id: "retry",
 											label: "Retry delivery",
 											icon: (
-												<RotateCw
-													size={14}
-													aria-hidden="true"
-													data-icon="inline-start"
-												/>
+												<RotateCw aria-hidden="true" data-icon="inline-start" />
 											),
 											disabledReason: readOnly,
 											pending: retry.isPending,

@@ -30,6 +30,7 @@ import {
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useWebhookEndpointList } from "../../lib/queries";
+import { useRefresh } from "../../lib/use-refresh";
 import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
@@ -142,6 +143,7 @@ const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 	const client = useDomainClient();
 	const query = useMemo(() => webhookEndpointQueryFromSearch(search), [search]);
 	const list = useWebhookEndpointList(client, query);
+	const { refresh, refreshing } = useRefresh(list.refetch);
 	const setSearch = (patch: Partial<WebhooksSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
@@ -207,14 +209,11 @@ const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 						<Button
 							variant="ghost"
 							size="icon"
-							className="domain-list__refresh"
-							aria-label="Refresh"
-							data-busy={list.isFetching}
-							onClick={() => {
-								void list.refetch();
-							}}
+							aria-label="Refresh webhook endpoints"
+							pending={refreshing}
+							onClick={refresh}
 						>
-							<RefreshCw size={14} aria-hidden="true" />
+							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
 				</div>

@@ -1,9 +1,8 @@
-import { Badge } from "@senly/ui/badge";
 import { Card } from "@senly/ui/card";
 import { toast } from "@senly/ui/toast";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { Pencil } from "lucide-react";
+import { Pencil, Power, PowerOff } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
@@ -35,6 +34,7 @@ import type { SkeletonCard } from "../../components/detail-page";
 import type { DomainColumn } from "../../components/domain-columns";
 import { JsonCard } from "../../components/json-card";
 import { RelatedCard, TimelineCard } from "../../components/related-cards";
+import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { physicalId, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { formatMoney, shortId } from "../../lib/domain-format";
@@ -79,13 +79,9 @@ export const DiscountStateBadge = ({
 }: {
 	state: DiscountState;
 }): ReactElement => (
-	<Badge
-		variant="secondary"
-		className="domain-status"
-		data-tone={DISCOUNT_STATES[state].tone}
-	>
+	<StatusBadge tone={DISCOUNT_STATES[state].tone}>
 		{DISCOUNT_STATES[state].label}
-	</Badge>
+	</StatusBadge>
 );
 
 export const redemptionsLabel = (
@@ -238,7 +234,7 @@ export const DiscountDetailPage = (): ReactElement => {
 	const { handshake } = useConnection();
 	const [deleted, setDeleted] = useState(false);
 	const detail = useDiscount(client, id, !deleted);
-	const update = useUpdateDiscount(client, id);
+	const update = useUpdateDiscount(client, id, "toast");
 	const [editing, setEditing] = useState(false);
 	const [removing, setRemoving] = useState(false);
 	const heading = useRef<HTMLHeadingElement>(null);
@@ -308,7 +304,7 @@ export const DiscountDetailPage = (): ReactElement => {
 					<CreatedStamp key="created" iso={discount.createdAt} />,
 				]}
 				id={discount.id}
-				idLabel="Copy discount id"
+				idSubject="discount ID"
 				actions={
 					<DetailActions
 						menuLabel="More discount actions"
@@ -317,13 +313,7 @@ export const DiscountDetailPage = (): ReactElement => {
 								id: "edit",
 								label: "Edit",
 								name: "Edit discount",
-								icon: (
-									<Pencil
-										size={13}
-										aria-hidden="true"
-										data-icon="inline-start"
-									/>
-								),
+								icon: <Pencil aria-hidden="true" data-icon="inline-start" />,
 								disabledReason: readOnly,
 								onSelect: () => setEditing(true),
 							},
@@ -331,6 +321,11 @@ export const DiscountDetailPage = (): ReactElement => {
 								id: "active",
 								label: toggle,
 								name: `${toggle} ${discount.code}`,
+								icon: discount.active ? (
+									<PowerOff aria-hidden="true" data-icon="inline-start" />
+								) : (
+									<Power aria-hidden="true" data-icon="inline-start" />
+								),
 								disabledReason: readOnly,
 								pending: update.isPending,
 								onSelect: () =>
@@ -338,7 +333,7 @@ export const DiscountDetailPage = (): ReactElement => {
 										{ active: !discount.active },
 										{
 											onSuccess: () =>
-												toast({
+												toast.success({
 													title: discount.active
 														? "Discount deactivated"
 														: "Discount activated",

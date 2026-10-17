@@ -245,6 +245,34 @@ describe("saved queries", () => {
 		expect(createSavedStore({ storage, scope: SCOPE }).list()).toHaveLength(1);
 	});
 
+	it("restores a removed query in its place and after a reload", () => {
+		const storage = fakeStorage();
+		const store = createSavedStore({ storage, scope: SCOPE });
+		store.save({ id: "a", name: "A", sql: "select 1", at: 1 });
+		store.save({ id: "b", name: "B", sql: "select 2", at: 2 });
+		const removed = store.list().find((row) => row.id === "a");
+		if (removed === undefined) throw new Error("fixture missing");
+		store.remove("a");
+
+		expect(store.restore(removed).map((row) => row.id)).toEqual(["b", "a"]);
+		expect(
+			createSavedStore({ storage, scope: SCOPE })
+				.list()
+				.map((row) => row.id),
+		).toEqual(["b", "a"]);
+	});
+
+	it("does not restore a query whose name was taken since", () => {
+		const store = createSavedStore({ storage: fakeStorage(), scope: SCOPE });
+		store.save({ id: "a", name: "A", sql: "select 1", at: 1 });
+		const removed = store.list()[0];
+		if (removed === undefined) throw new Error("fixture missing");
+		store.remove("a");
+		store.save({ id: "c", name: "a", sql: "select 3", at: 3 });
+
+		expect(store.restore(removed).map((row) => row.id)).toEqual(["c"]);
+	});
+
 	it("orders the list by most recently updated", () => {
 		const store = createSavedStore({ storage: fakeStorage(), scope: SCOPE });
 		store.save({ id: "a", name: "A", sql: "select 1", at: 10 });

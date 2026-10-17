@@ -1,3 +1,4 @@
+import { Alert, AlertDescription } from "@senly/ui/alert";
 import {
 	AlertDialog,
 	AlertDialogClose,
@@ -11,7 +12,7 @@ import { Button } from "@senly/ui/button";
 import { Checkbox } from "@senly/ui/checkbox";
 import { RadioGroup, RadioGroupItem } from "@senly/ui/radio-group";
 import { toast } from "@senly/ui/toast";
-import { LoaderCircle, TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactElement, ReactNode, RefObject } from "react";
 
@@ -77,23 +78,14 @@ const ActionDialog = ({
 						ref={closeRef}
 						render={<Button variant="outline" size="sm" />}
 					>
-						Close
+						Cancel
 					</AlertDialogClose>
 					<Button
 						variant={destructive ? "destructive" : "default"}
 						size="sm"
-						disabled={mutation.isPending}
-						focusableWhenDisabled
-						aria-busy={mutation.isPending}
+						pending={mutation.isPending}
 						onClick={onConfirm}
 					>
-						{mutation.isPending ? (
-							<LoaderCircle
-								className="domain-spin"
-								aria-hidden="true"
-								data-icon="inline-start"
-							/>
-						) : null}
 						{confirm}
 					</Button>
 				</AlertDialogFooter>
@@ -177,12 +169,12 @@ export const SubscriptionCancelDialog = ({
 			{
 				onSuccess: (result) => {
 					if (!now) {
-						toast({
+						toast.success({
 							title: "Subscription set to cancel at period end",
 							description: subscription.id,
 						});
 					} else {
-						toast({
+						toast.success({
 							title: "Subscription canceled",
 							description:
 								result.credit === null
@@ -268,7 +260,7 @@ export const SubscriptionKeepDialog = ({
 	const submit = (): void => {
 		keep.mutate(undefined, {
 			onSuccess: () => {
-				toast({
+				toast.success({
 					title: "Scheduled cancel removed",
 					description: subscription.id,
 				});
@@ -342,7 +334,10 @@ export const SubscriptionPauseDialog = ({
 			{ invoices },
 			{
 				onSuccess: () => {
-					toast({ title: "Subscription paused", description: subscription.id });
+					toast.success({
+						title: "Subscription paused",
+						description: subscription.id,
+					});
 					landed();
 				},
 				onError: failed,
@@ -391,10 +386,10 @@ export const SubscriptionPauseDialog = ({
 				</RadioGroup>
 			</div>
 			{warning === null ? null : (
-				<p id={warningId} className="price-sheet__notice">
-					<TriangleAlert size={13} aria-hidden="true" />
-					{warning}
-				</p>
+				<Alert id={warningId} variant="warning" role="note">
+					<TriangleAlert aria-hidden="true" />
+					<AlertDescription>{warning}</AlertDescription>
+				</Alert>
 			)}
 		</ActionDialog>
 	);
@@ -420,7 +415,7 @@ export const SubscriptionResumeDialog = ({
 			{ billRestOfPeriod },
 			{
 				onSuccess: () => {
-					toast({
+					toast.success({
 						title: "Subscription resumed",
 						description: subscription.id,
 					});

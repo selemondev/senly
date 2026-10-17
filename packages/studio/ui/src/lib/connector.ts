@@ -11,6 +11,7 @@ export const handshakeSchema = z.object({
 	appName: z.string(),
 	environment: z.enum(["development", "test", "production"]),
 	readOnly: z.boolean(),
+	testClocks: z.boolean().optional(),
 });
 
 export type Handshake = z.infer<typeof handshakeSchema>;
@@ -41,6 +42,33 @@ export const connectorBaseUrl = (port: number): string =>
 
 export const connectorTarget = (port: number): string =>
 	`http://127.0.0.1:${port}`;
+
+export const readConnectorBody = async <T>(
+	response: Response,
+	schema: z.ZodType<T>,
+	path: string,
+	target: string,
+): Promise<T> => {
+	let body: unknown;
+	try {
+		body = await response.json();
+	} catch (error) {
+		if (error instanceof DOMException && error.name === "AbortError")
+			throw error;
+		throw new ConnectorError(
+			"unreachable",
+			`The response to ${path} from ${target} was not valid JSON.`,
+		);
+	}
+	const parsed = schema.safeParse(body);
+	if (!parsed.success) {
+		throw new ConnectorError(
+			"protocol",
+			`The connector's ${path} response did not match protocol ${PROTOCOL_VERSION}.`,
+		);
+	}
+	return parsed.data;
+};
 
 export type ConnectorClient = {
 	id: string;
@@ -97,19 +125,12 @@ export const createConnectorClient = (pairing: Pairing): ConnectorClient => {
 		}
 		if (!response.ok) {
 			throw new ConnectorError(
-				"protocol",
-				`Connector returned ${response.status} for ${path}.`,
+				"unreachable",
+				`${target} answered ${response.status} for ${path}, so it is not a Senly connector.`,
 				response.status,
 			);
 		}
-		const parsed = schema.safeParse(await response.json());
-		if (!parsed.success) {
-			throw new ConnectorError(
-				"protocol",
-				`The connector's ${path} response did not match protocol ${PROTOCOL_VERSION}.`,
-			);
-		}
-		return parsed.data;
+		return readConnectorBody(response, schema, path, target);
 	};
 
 	return {

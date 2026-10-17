@@ -1,10 +1,10 @@
 import { Button } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
+import { CopyButton } from "@senly/ui/copy-button";
 import { useState } from "react";
 import type { ReactElement } from "react";
 
 import { jsonCollapses, jsonLineCount, jsonText } from "../lib/detail-copy";
-import { CopyIcon, useCopy } from "../routes/customers/copy";
 import { JsonCode } from "./json-code";
 
 export type JsonSection = { label: string; value: unknown };
@@ -19,7 +19,6 @@ const JsonBlock = ({
 	asCardTitle: boolean;
 }): ReactElement => {
 	const [expanded, setExpanded] = useState(false);
-	const [copied, copy] = useCopy();
 	const lines = jsonLineCount(text);
 	const collapsible = jsonCollapses(lines);
 	const noun = label.toLowerCase();
@@ -49,18 +48,9 @@ const JsonBlock = ({
 							{expanded ? "Show fewer lines" : `Show all ${lines} lines`}
 						</Button>
 					) : null}
-					<Button
-						variant="ghost"
-						size="xs"
-						aria-label={`Copy ${noun}`}
-						onClick={() => copy(text)}
-					>
-						<CopyIcon copied={copied} placement="inline-start" />
+					<CopyButton value={text} subject={noun} aria-label={`Copy ${noun}`}>
 						Copy
-					</Button>
-					<span className="studio-visually-hidden" role="status">
-						{copied ? `Copied ${noun}` : ""}
-					</span>
+					</CopyButton>
 				</div>
 			</div>
 			<pre className="domain-json" data-collapsed={collapsible && !expanded}>

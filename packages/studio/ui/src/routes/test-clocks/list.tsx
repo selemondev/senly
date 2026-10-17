@@ -21,6 +21,7 @@ import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { DomainLaneError } from "../../lib/domain-client";
 import type { StatusTone } from "../../lib/domain-format";
 import { useTestClockList } from "../../lib/queries";
+import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 
@@ -107,6 +108,7 @@ export const TestClocksListPage = (): ReactElement => {
 	const { handshake } = useConnection();
 	const [creating, setCreating] = useState(false);
 	const list = useTestClockList(client, QUERY);
+	const { refresh, refreshing } = useRefresh(list.refetch);
 	const rows = list.data?.data ?? [];
 	const off =
 		list.error instanceof DomainLaneError &&
@@ -144,7 +146,7 @@ export const TestClocksListPage = (): ReactElement => {
 						}
 						onClick={() => setCreating(true)}
 					>
-						<Plus size={14} aria-hidden="true" data-icon="inline-start" />
+						<Plus aria-hidden="true" data-icon="inline-start" />
 						Create test clock
 					</Button>
 				</div>
@@ -155,14 +157,11 @@ export const TestClocksListPage = (): ReactElement => {
 							<Button
 								variant="ghost"
 								size="icon"
-								className="domain-list__refresh"
-								aria-label="Refresh"
-								data-busy={list.isFetching}
-								onClick={() => {
-									void list.refetch();
-								}}
+								aria-label="Refresh test clocks"
+								pending={refreshing}
+								onClick={refresh}
 							>
-								<RefreshCw size={14} aria-hidden="true" />
+								<RefreshCw aria-hidden="true" />
 							</Button>
 						</div>
 					</div>

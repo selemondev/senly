@@ -26,11 +26,13 @@ import {
 } from "@senly/ui/sheet";
 import { toast } from "@senly/ui/toast";
 import { useNavigate } from "@tanstack/react-router";
-import { LoaderCircle, Plus, X } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { Plus, X } from "lucide-react";
+import { useCallback, useId, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent, ReactElement, RefObject } from "react";
 
 import type { CustomerSummary } from "../../../../src/lanes/domain/contract";
+import { SheetError } from "../../components/sheet-error";
+import { useResetOnOpen } from "../../components/use-reset-on-open";
 import {
 	useCreateCustomer,
 	useDeleteCustomer,
@@ -236,7 +238,7 @@ export const MetadataEditor = ({
 							disabled={disabled}
 							onClick={() => onMetadata(removeMetadataRow(rows, row.id))}
 						>
-							<X size={13} aria-hidden="true" />
+							<X aria-hidden="true" />
 						</Button>
 					</div>
 				);
@@ -248,7 +250,7 @@ export const MetadataEditor = ({
 				disabled={disabled}
 				onClick={() => onMetadata(addMetadataRow(rows))}
 			>
-				<Plus size={13} aria-hidden="true" data-icon="inline-start" />
+				<Plus aria-hidden="true" data-icon="inline-start" />
 				Add metadata
 			</Button>
 		</div>
@@ -309,6 +311,7 @@ const CustomerSheetBody = ({
 	bodyRef,
 	values,
 	errors,
+	failure,
 	disabled,
 	onChange,
 	onMetadata,
@@ -316,6 +319,7 @@ const CustomerSheetBody = ({
 	bodyRef: RefObject<HTMLDivElement | null>;
 	values: CustomerFormValues;
 	errors: CustomerFormErrors;
+	failure: Error | null;
 	disabled: boolean;
 	onChange: (field: CustomerTextField, value: string) => void;
 	onMetadata: (rows: MetadataRow[]) => void;
@@ -389,6 +393,7 @@ const CustomerSheetBody = ({
 				onMetadata={onMetadata}
 			/>
 		</div>
+		<SheetError error={failure} />
 	</div>
 );
 
@@ -406,7 +411,7 @@ export const DiscardGuard = ({
 			<AlertDialogHeader>
 				<AlertDialogTitle>Discard your changes?</AlertDialogTitle>
 				<AlertDialogDescription>
-					This form has changes that were never sent. Closing it now throws them
+					This form has changes that are not saved. Closing it now throws them
 					away.
 				</AlertDialogDescription>
 			</AlertDialogHeader>
@@ -431,11 +436,12 @@ export const CustomerCreateDialog = ({
 }): ReactElement => {
 	const client = useDomainClient();
 	const navigate = useNavigate();
-	const create = useCreateCustomer(client);
+	const create = useCreateCustomer(client, open ? "inline" : "toast");
 	const [values, setValues] = useState<CustomerFormValues>(EMPTY_CUSTOMER_FORM);
 	const [errors, setErrors] = useState<CustomerFormErrors>({});
 	const [discarding, setDiscarding] = useState(false);
 	const [body, focusInvalid] = useInvalidFocus(FIELD_ORDER);
+	useResetOnOpen(open, create);
 
 	const submit = (): void => {
 		const verdict = validateCustomerCreate(values);
@@ -447,7 +453,7 @@ export const CustomerCreateDialog = ({
 		setErrors({});
 		create.mutate(verdict.input, {
 			onSuccess: (customer) => {
-				toast({
+				toast.success({
 					title: "Customer created",
 					description: customerName(customer),
 				});
@@ -466,8 +472,8 @@ export const CustomerCreateDialog = ({
 	};
 
 	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
+		if (next || create.isPending) {
+			onOpenChange(next);
 			return;
 		}
 		if (createFormDirty(values)) {
@@ -490,6 +496,7 @@ export const CustomerCreateDialog = ({
 					bodyRef={body}
 					values={values}
 					errors={errors}
+					failure={create.error}
 					disabled={create.isPending}
 					onChange={(field, value) =>
 						setValues((current) => ({ ...current, [field]: value }))
@@ -502,19 +509,7 @@ export const CustomerCreateDialog = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<Button
-						size="sm"
-						disabled={create.isPending}
-						aria-busy={create.isPending}
-						onClick={submit}
-					>
-						{create.isPending ? (
-							<LoaderCircle
-								className="domain-spin"
-								aria-hidden="true"
-								data-icon="inline-start"
-							/>
-						) : null}
+					<Button size="sm" pending={create.isPending} onClick={submit}>
 						Create customer
 					</Button>
 				</SheetFooter>
@@ -538,7 +533,11 @@ export const CustomerEditDialog = ({
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
 	const client = useDomainClient();
-	const update = useUpdateCustomer(client, customer.id);
+	const update = useUpdateCustomer(
+		client,
+		customer.id,
+		open ? "inline" : "toast",
+	);
 	const [form, setForm] = useState<CustomerEditForm>(() =>
 		customerEditForm(customer),
 	);
@@ -546,10 +545,11 @@ export const CustomerEditDialog = ({
 	const [discarding, setDiscarding] = useState(false);
 	const [seeded, setSeeded] = useState(open);
 	const [body, focusInvalid] = useInvalidFocus(FIELD_ORDER);
+	useResetOnOpen(open, update);
 
 	if (seeded !== open) {
 		setSeeded(open);
-		if (open) {
+		if (open && !update.isPending) {
 			setForm(customerEditForm(customer));
 			setErrors({});
 		}
@@ -569,7 +569,10 @@ export const CustomerEditDialog = ({
 		setErrors({});
 		update.mutate(verdict.input, {
 			onSuccess: (saved) => {
-				toast({ title: "Customer updated", description: customerName(saved) });
+				toast.success({
+					title: "Customer updated",
+					description: customerName(saved),
+				});
 				onOpenChange(false);
 			},
 		});
@@ -583,8 +586,8 @@ export const CustomerEditDialog = ({
 	};
 
 	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
+		if (next || update.isPending) {
+			onOpenChange(next);
 			return;
 		}
 		if (editFormDirty(form)) {
@@ -607,6 +610,7 @@ export const CustomerEditDialog = ({
 					bodyRef={body}
 					values={form.values}
 					errors={errors}
+					failure={update.error}
 					disabled={update.isPending}
 					onChange={(field, value) =>
 						setForm((current) => editCustomerField(current, field, value))
@@ -622,20 +626,8 @@ export const CustomerEditDialog = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<Button
-						size="sm"
-						disabled={update.isPending}
-						aria-busy={update.isPending}
-						onClick={submit}
-					>
-						{update.isPending ? (
-							<LoaderCircle
-								className="domain-spin"
-								aria-hidden="true"
-								data-icon="inline-start"
-							/>
-						) : null}
-						Save changes
+					<Button size="sm" pending={update.isPending} onClick={submit}>
+						Save customer
 					</Button>
 				</SheetFooter>
 				<DiscardGuard
@@ -669,11 +661,23 @@ export const ConfirmDeleteDialog = ({
 }): ReactElement => {
 	const formId = useId();
 	const [typed, setTyped] = useState("");
+	const [attempted, setAttempted] = useState(false);
+	const clear = useCallback((): void => {
+		setTyped("");
+		setAttempted(false);
+	}, []);
+	useResetOnOpen(open, { isPending: pending, reset: clear });
 	const confirmed = confirmationMatches(typed, target);
+	const mismatch = attempted && !confirmed;
 
 	const submit = (event: FormEvent<HTMLFormElement>): void => {
 		event.preventDefault();
-		if (confirmed && !pending) onDelete();
+		if (pending) return;
+		if (!confirmed) {
+			setAttempted(true);
+			return;
+		}
+		onDelete();
 	};
 
 	return (
@@ -684,7 +688,7 @@ export const ConfirmDeleteDialog = ({
 					<AlertDialogDescription>{description}</AlertDialogDescription>
 				</AlertDialogHeader>
 				<form id={formId} onSubmit={submit}>
-					<Field name="confirmation">
+					<Field name="confirmation" invalid={mismatch}>
 						<FieldLabel>{`Type ${target} to confirm`}</FieldLabel>
 						<FieldControl
 							value={typed}
@@ -696,6 +700,7 @@ export const ConfirmDeleteDialog = ({
 								setTyped(event.target.value)
 							}
 						/>
+						<FieldError match={mismatch}>{`Type ${target} exactly`}</FieldError>
 					</Field>
 				</form>
 				<AlertDialogFooter>
@@ -707,16 +712,8 @@ export const ConfirmDeleteDialog = ({
 						form={formId}
 						variant="destructive"
 						size="sm"
-						disabled={!confirmed || pending}
-						aria-busy={pending}
+						pending={pending}
 					>
-						{pending ? (
-							<LoaderCircle
-								className="domain-spin"
-								aria-hidden="true"
-								data-icon="inline-start"
-							/>
-						) : null}
 						{action}
 					</Button>
 				</AlertDialogFooter>
@@ -742,7 +739,7 @@ export const CustomerDeleteDialog = ({
 	const submit = (): void => {
 		remove.mutate(customer.id, {
 			onSuccess: () => {
-				toast({
+				toast.success({
 					title: "Customer deleted",
 					description: customerName(customer),
 				});
