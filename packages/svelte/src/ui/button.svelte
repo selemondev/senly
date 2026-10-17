@@ -2,6 +2,7 @@
 	import type { HTMLButtonAttributes } from "svelte/elements";
 
 	import type { ButtonSize, ButtonVariant } from "./variants.js";
+	import Icon from "./icon.svelte";
 	import { buttonVariants } from "./variants.js";
 
 	type Props = HTMLButtonAttributes & {
@@ -75,5 +76,7 @@
 	onkeydown={blockKeyDown}
 	{...rest}
 >
-	{@render children?.()}
+	{@render children?.()}<span data-slot="button-spinner" aria-hidden="true"
+		><Icon name="spinner" /></span
+	>
 </button>
