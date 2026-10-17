@@ -29,6 +29,7 @@ import type {
 	DomainWriteCallables,
 	SubscriptionSummaryOf,
 } from "../src/lanes/domain/write";
+import { rejection } from "./support/rejection";
 
 const SUBSCRIPTION_ID = "sub_0199a0a0-0000-7000-8000-000000000020";
 const INVOICE_ID = "in_0199a0a0-0000-7000-8000-000000000021";
@@ -59,18 +60,6 @@ const apiError = (
 		name: "ENDPOINT_ERROR",
 		cause: Object.assign(new Error(message), { statusCode, errorCode }),
 	});
-
-const rejection = async (
-	pending: Promise<unknown>,
-): Promise<StudioDomainError> => {
-	try {
-		await pending;
-	} catch (error) {
-		if (error instanceof StudioDomainError) return error;
-		throw error;
-	}
-	throw new Error("expected the write to reject, but it resolved");
-};
 
 const refuse: DomainWriteCallable = async () => {
 	throw new Error("not under test here");
@@ -372,29 +361,32 @@ describe("subscription writes without an instance", () => {
 	it("refuses a bad body before any callable", async () => {
 		const { api, summaryOf, calls } = subscriptionApi({});
 
-		for (const pending of [
-			cancelSubscription(
-				api,
-				SUBSCRIPTION_ID,
-				{ atPeriodEnd: true },
-				summaryOf,
-			),
-			cancelSubscription(
-				api,
-				SUBSCRIPTION_ID,
-				{ atPeriodEnd: "yes", prorate: false },
-				summaryOf,
-			),
-			pauseSubscription(
-				api,
-				SUBSCRIPTION_ID,
-				{ invoices: "delete" },
-				summaryOf,
-			),
-			pauseSubscription(api, SUBSCRIPTION_ID, undefined, summaryOf),
-			resumeSubscription(api, SUBSCRIPTION_ID, {}, summaryOf),
+		for (const write of [
+			() =>
+				cancelSubscription(
+					api,
+					SUBSCRIPTION_ID,
+					{ atPeriodEnd: true },
+					summaryOf,
+				),
+			() =>
+				cancelSubscription(
+					api,
+					SUBSCRIPTION_ID,
+					{ atPeriodEnd: "yes", prorate: false },
+					summaryOf,
+				),
+			() =>
+				pauseSubscription(
+					api,
+					SUBSCRIPTION_ID,
+					{ invoices: "delete" },
+					summaryOf,
+				),
+			() => pauseSubscription(api, SUBSCRIPTION_ID, undefined, summaryOf),
+			() => resumeSubscription(api, SUBSCRIPTION_ID, {}, summaryOf),
 		]) {
-			expect((await rejection(pending)).code).toBe("invalid_input");
+			expect((await rejection(write)).code).toBe("invalid_input");
 		}
 		expect(calls).toEqual([]);
 	});
@@ -402,23 +394,26 @@ describe("subscription writes without an instance", () => {
 	it("refuses a malformed subscription id before any callable", async () => {
 		const { api, summaryOf, calls } = subscriptionApi({});
 
-		for (const pending of [
-			cancelSubscription(
-				api,
-				"sub_nope",
-				{ atPeriodEnd: true, prorate: false },
-				summaryOf,
-			),
-			keepSubscription(api, "sub_nope", summaryOf),
-			pauseSubscription(api, "sub_nope", { invoices: "draft" }, summaryOf),
-			resumeSubscription(
-				api,
-				"sub_nope",
-				{ billRestOfPeriod: false },
-				summaryOf,
-			),
+		for (const write of [
+			() =>
+				cancelSubscription(
+					api,
+					"sub_nope",
+					{ atPeriodEnd: true, prorate: false },
+					summaryOf,
+				),
+			() => keepSubscription(api, "sub_nope", summaryOf),
+			() =>
+				pauseSubscription(api, "sub_nope", { invoices: "draft" }, summaryOf),
+			() =>
+				resumeSubscription(
+					api,
+					"sub_nope",
+					{ billRestOfPeriod: false },
+					summaryOf,
+				),
 		]) {
-			expect((await rejection(pending)).code).toBe("unknown_subscription");
+			expect((await rejection(write)).code).toBe("unknown_subscription");
 		}
 		expect(calls).toEqual([]);
 	});
@@ -510,7 +505,7 @@ describe("subscription writes without an instance", () => {
 				},
 			});
 
-			const error = await rejection(run(api, summaryOf));
+			const error = await rejection(() => run(api, summaryOf));
 
 			expect(error.code, `${step} ${refusal[1]}`).toBe(code);
 			expect(error.message).toBe(sentence);
@@ -525,16 +520,23 @@ describe("subscription writes without an instance", () => {
 			"subscriptions.pause": notOne,
 		});
 
-		for (const pending of [
-			cancelSubscription(
-				api,
-				SUBSCRIPTION_ID,
-				{ atPeriodEnd: true, prorate: false },
-				summaryOf,
-			),
-			pauseSubscription(api, SUBSCRIPTION_ID, { invoices: "draft" }, summaryOf),
+		for (const write of [
+			() =>
+				cancelSubscription(
+					api,
+					SUBSCRIPTION_ID,
+					{ atPeriodEnd: true, prorate: false },
+					summaryOf,
+				),
+			() =>
+				pauseSubscription(
+					api,
+					SUBSCRIPTION_ID,
+					{ invoices: "draft" },
+					summaryOf,
+				),
 		]) {
-			expect((await rejection(pending)).code).toBe("write_failed");
+			expect((await rejection(write)).code).toBe("write_failed");
 		}
 		expect(ops()).not.toContain("summary");
 	});
@@ -643,7 +645,7 @@ describe("subscription writes without an instance", () => {
 		});
 
 		try {
-			const error = await rejection(
+			const error = await rejection(() =>
 				cancelSubscription(
 					api,
 					SUBSCRIPTION_ID,
@@ -1045,7 +1047,7 @@ describe.skipIf(writeSkip !== null)(
 				],
 			];
 			for (const [index, [run, code]] of cases.entries()) {
-				const error = await rejection(run());
+				const error = await rejection(run);
 				expect(error.code, `case ${index}: ${error.message}`).toBe(code);
 			}
 			expect((await row(pastDue))?.cancel_at_period_end).toBe(false);
