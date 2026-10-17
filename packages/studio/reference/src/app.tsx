@@ -9,7 +9,7 @@ import {
 	useState,
 } from "react";
 
-import { FailureScreen, STUDIO_COMMAND } from "./components/failure-screen.tsx";
+import { FailureScreen, StudioCommand } from "./components/failure-screen.tsx";
 import { RenderErrorBoundary } from "./components/render-error.tsx";
 import { Sidebar } from "./components/sidebar.tsx";
 import { StateScreen } from "./components/state-screen.tsx";
@@ -61,9 +61,7 @@ export const App = () => {
 						Run Senly Studio in your Senly project, then open the API reference
 						link it prints:
 					</p>
-					<pre className="overflow-x-auto rounded-lg bg-fd-muted p-3 font-mono text-xs">
-						{STUDIO_COMMAND}
-					</pre>
+					<StudioCommand />
 				</StateScreen>
 			) : (
 				<Reference pairing={pairing} onForgetToken={forgetToken} />

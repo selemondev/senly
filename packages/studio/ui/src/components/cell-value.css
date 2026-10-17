@@ -107,15 +107,6 @@
 	font-size: var(--senly-text-sm);
 }
 
-.senly-cell-popover__icon-slot {
-	display: inline-flex;
-}
-
-.senly-cell-popover__icon {
-	width: 12px;
-	height: 12px;
-}
-
 .senly-cell-popover__body {
 	max-height: 320px;
 	margin: 0;

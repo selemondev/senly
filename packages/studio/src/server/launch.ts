@@ -5,7 +5,11 @@ import { resolveEnvironment } from "./handshake";
 import type { StudioEnvironment } from "./handshake";
 import { resolveInstance } from "./instance";
 import { createRpcJournal } from "./journal";
-import { createStudioLanes, resolveApiVersion } from "./lanes";
+import {
+	createStudioLanes,
+	resolveApiVersion,
+	testClocksEnabled,
+} from "./lanes";
 import type { StudioInstance } from "./lanes";
 import { generatePairingToken } from "./security";
 
@@ -117,6 +121,7 @@ export const launchStudio = async (input: {
 		appName: instance.options.appName ?? "Senly",
 		nodeEnv: input.env.NODE_ENV,
 		readOnly,
+		testClocks: testClocksEnabled(instance),
 	});
 
 	const lanes = createStudioLanes({

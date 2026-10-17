@@ -31,6 +31,7 @@ import {
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useMeterList } from "../../lib/queries";
+import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 
@@ -157,6 +158,7 @@ export const MetersListPage = (): ReactElement => {
 
 	const query = useMemo(() => meterQueryFromSearch(search), [search]);
 	const list = useMeterList(client, query);
+	const { refresh, refreshing } = useRefresh(list.refetch);
 
 	const setSearch = (patch: Partial<MetersSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
@@ -219,7 +221,7 @@ export const MetersListPage = (): ReactElement => {
 						}
 						onClick={() => setCreating(true)}
 					>
-						<Plus size={14} aria-hidden="true" data-icon="inline-start" />
+						<Plus aria-hidden="true" data-icon="inline-start" />
 						Create meter
 					</Button>
 				</div>
@@ -264,14 +266,11 @@ export const MetersListPage = (): ReactElement => {
 						<Button
 							variant="ghost"
 							size="icon"
-							className="domain-list__refresh"
-							aria-label="Refresh"
-							data-busy={list.isFetching}
-							onClick={() => {
-								void list.refetch();
-							}}
+							aria-label="Refresh meters"
+							pending={refreshing}
+							onClick={refresh}
 						>
-							<RefreshCw size={14} aria-hidden="true" />
+							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
 				</div>

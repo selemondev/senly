@@ -8,8 +8,8 @@ import {
 	AlertDialogTitle,
 } from "@senly/ui/alert-dialog";
 import { Button } from "@senly/ui/button";
-import { toast } from "@senly/ui/toast";
-import { LoaderCircle, Play, RotateCcw, Trash2, X } from "lucide-react";
+import { TOAST_AVOID_ATTRIBUTE, toast } from "@senly/ui/toast";
+import { Play, RotateCcw, Trash2, X } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import { useState } from "react";
 
@@ -20,6 +20,7 @@ import type {
 } from "../../../../src/lanes/jobs/contract";
 import { JOBS_BULK_MAX } from "../../../../src/lanes/jobs/contract";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
+import { explainDomainError } from "../../lib/domain-errors";
 import { useBulkJobs } from "../../lib/jobs-queries";
 
 import "./runs.css";
@@ -28,28 +29,74 @@ export type BulkJob = Pick<RunRow, "queue" | "id" | "state">;
 
 const COUNT = new Intl.NumberFormat();
 
-const DONE: Record<BulkAction, (count: number) => string> = {
-	retry: (count) =>
-		count === 1 ? "1 job retried" : `${COUNT.format(count)} jobs retried`,
-	promote: (count) =>
-		count === 1
-			? "1 job set to run now"
-			: `${COUNT.format(count)} jobs set to run now`,
-	remove: (count) =>
-		count === 1 ? "1 job removed" : `${COUNT.format(count)} jobs removed`,
+const jobCount = (count: number): string =>
+	count === 1 ? "1 job" : `${COUNT.format(count)} jobs`;
+
+type BulkCopy = {
+	done: (jobs: string) => string;
+	failed: (jobs: string) => string;
 };
 
-type BulkToast = { title: string; description?: string };
+const COPY: Record<BulkAction, BulkCopy> = {
+	retry: {
+		done: (jobs) => `${jobs} retried`,
+		failed: (jobs) => `Couldn't retry ${jobs}`,
+	},
+	promote: {
+		done: (jobs) => `${jobs} set to run now`,
+		failed: (jobs) => `Couldn't set ${jobs} to run now`,
+	},
+	remove: {
+		done: (jobs) => `${jobs} removed`,
+		failed: (jobs) => `Couldn't remove ${jobs}`,
+	},
+};
 
-const bulkResultToast = (action: BulkAction, result: BulkResult): BulkToast => {
-	const [first] = result.failed;
-	if (first === undefined) return { title: DONE[action](result.succeeded) };
-	const failed = result.failed.length;
-	const reason =
-		failed === 1
-			? `1 job failed: ${first.message}`
-			: `${COUNT.format(failed)} jobs failed. First: ${first.message}`;
-	return { title: DONE[action](result.succeeded), description: reason };
+const REFRESH_HINT = "Refresh runs to see each job's current state.";
+
+type BulkRun = {
+	action: BulkAction;
+	total: number;
+	succeeded: number;
+	failed: BulkResult["failed"];
+	error: Error | null;
+};
+
+const failureText = (run: BulkRun): string => {
+	const [first] = run.failed;
+	if (first === undefined) {
+		return run.error === null ? "" : explainDomainError(run.error).body;
+	}
+	const detail =
+		run.succeeded === 0 && run.failed.length === run.total
+			? run.failed.length === 1
+				? first.message
+				: `First failure: ${first.message}`
+			: run.failed.length === 1
+				? `1 job failed: ${first.message}`
+				: `${COUNT.format(run.failed.length)} jobs failed. First failure: ${first.message}`;
+	return `${detail} ${REFRESH_HINT}`;
+};
+
+const announceBulkRun = (run: BulkRun): void => {
+	const copy = COPY[run.action];
+	if (run.succeeded === run.total) {
+		toast.success({ title: copy.done(jobCount(run.total)) });
+		return;
+	}
+	if (run.succeeded === 0) {
+		toast.error({
+			title: copy.failed(jobCount(run.total)),
+			description: failureText(run),
+		});
+		return;
+	}
+	toast.warning({
+		title: copy.done(
+			`${COUNT.format(run.succeeded)} of ${jobCount(run.total)}`,
+		),
+		description: failureText(run),
+	});
 };
 
 const ActionButton = ({
@@ -78,9 +125,9 @@ const ActionButton = ({
 		<Button
 			variant={destructive ? "destructive" : "outline"}
 			size="sm"
+			pending={pending}
 			disabled={disabledReason !== null || busy}
 			focusableWhenDisabled
-			aria-busy={pending}
 			aria-label={
 				disabledReason === null
 					? undefined
@@ -88,15 +135,7 @@ const ActionButton = ({
 			}
 			onClick={onClick}
 		>
-			{pending ? (
-				<LoaderCircle
-					className="domain-spin"
-					aria-hidden="true"
-					data-icon="inline-start"
-				/>
-			) : (
-				icon
-			)}
+			{icon}
 			{text}
 		</Button>
 	);
@@ -128,7 +167,13 @@ export const JobsBulkBar = ({
 		targets: ReadonlyArray<BulkJob>,
 	): Promise<void> => {
 		setRunning(action);
-		const total: BulkResult = { succeeded: 0, failed: [] };
+		const outcome: BulkRun = {
+			action,
+			total: targets.length,
+			succeeded: 0,
+			failed: [],
+			error: null,
+		};
 		try {
 			for (let at = 0; at < targets.length; at += JOBS_BULK_MAX) {
 				const result = await bulk.mutateAsync({
@@ -137,23 +182,25 @@ export const JobsBulkBar = ({
 						.slice(at, at + JOBS_BULK_MAX)
 						.map(({ queue, id }) => ({ queue, id })),
 				});
-				total.succeeded += result.succeeded;
-				total.failed.push(...result.failed);
+				outcome.succeeded += result.succeeded;
+				outcome.failed.push(...result.failed);
 			}
-		} catch {
-			if (total.succeeded === 0 && total.failed.length === 0) {
-				setRunning(null);
-				return;
-			}
+		} catch (error) {
+			outcome.error = error instanceof Error ? error : new Error(String(error));
 		}
 		setRunning(null);
+		announceBulkRun(outcome);
+		if (outcome.succeeded === 0) return;
 		setConfirming(false);
-		toast(bulkResultToast(action, total));
 		onClear();
 	};
 
 	return (
-		<section className="job-bulk-bar" aria-label="Selected jobs">
+		<section
+			className="job-bulk-bar"
+			aria-label="Selected jobs"
+			{...{ [TOAST_AVOID_ATTRIBUTE]: "" }}
+		>
 			<span className="job-bulk-bar__count">
 				{`${COUNT.format(jobs.length)} selected`}
 			</span>
@@ -225,17 +272,10 @@ export const JobsBulkBar = ({
 						<Button
 							variant="destructive"
 							size="sm"
+							pending={running === "remove"}
 							disabled={busy}
-							aria-busy={running === "remove"}
 							onClick={() => void run("remove", jobs)}
 						>
-							{running === "remove" ? (
-								<LoaderCircle
-									className="domain-spin"
-									aria-hidden="true"
-									data-icon="inline-start"
-								/>
-							) : null}
 							{removeLabel}
 						</Button>
 					</AlertDialogFooter>

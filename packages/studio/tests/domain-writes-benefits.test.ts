@@ -15,10 +15,7 @@ import {
 } from "@/test-support/redis-harness";
 
 import type { BenefitDetail } from "../src/lanes/domain/contract";
-import {
-	BENEFIT_REFUSALS,
-	StudioDomainError,
-} from "../src/lanes/domain/errors";
+import { BENEFIT_REFUSALS } from "../src/lanes/domain/errors";
 import { readBenefitDetail } from "../src/lanes/domain/read";
 import type { DomainContext } from "../src/lanes/domain/read";
 import {
@@ -34,6 +31,7 @@ import type {
 	DomainWriteCallable,
 	DomainWriteCallables,
 } from "../src/lanes/domain/write";
+import { rejection } from "./support/rejection";
 
 const BEN_ID = "ben_0199a0a0-0000-7000-8000-000000000050";
 const PROD_ID = "prod_0199a0a0-0000-7000-8000-000000000051";
@@ -91,18 +89,6 @@ const apiError = (
 		name: "ENDPOINT_ERROR",
 		cause: Object.assign(new Error(message), { statusCode, errorCode }),
 	});
-
-const rejection = async (
-	pending: Promise<unknown>,
-): Promise<StudioDomainError> => {
-	try {
-		await pending;
-	} catch (error) {
-		if (error instanceof StudioDomainError) return error;
-		throw error;
-	}
-	throw new Error("expected the write to reject, but it resolved");
-};
 
 const refuse: DomainWriteCallable = async () => {
 	throw new Error("not under test here");
@@ -263,30 +249,33 @@ describe("benefit writes without an instance", () => {
 	it("refuses a malformed id or payload before any callable", async () => {
 		const { api, detailOf, calls } = benefitApi(refuse);
 
-		for (const pending of [
-			updateBenefit(api, "ben_zzz", { active: false }, detailOf),
-			updateBenefit(api, PROD_ID, { active: false }, detailOf),
-			deleteBenefit(api, "nope"),
-			attachBenefitProduct(api, "ben_zzz", { productId: PROD_ID }, detailOf),
-			detachBenefitProduct(api, "ben_zzz", PROD_ID, detailOf),
+		for (const write of [
+			() => updateBenefit(api, "ben_zzz", { active: false }, detailOf),
+			() => updateBenefit(api, PROD_ID, { active: false }, detailOf),
+			() => deleteBenefit(api, "nope"),
+			() =>
+				attachBenefitProduct(api, "ben_zzz", { productId: PROD_ID }, detailOf),
+			() => detachBenefitProduct(api, "ben_zzz", PROD_ID, detailOf),
 		]) {
-			expect((await rejection(pending)).code).toBe("unknown_benefit");
+			expect((await rejection(write)).code).toBe("unknown_benefit");
 		}
 
-		for (const pending of [
-			createBenefit(api, { ...creditsInput, slug: "API Credits" }, detailOf),
-			createBenefit(api, { ...creditsInput, type: "PHYSICAL" }, detailOf),
-			createBenefit(
-				api,
-				{ ...creditsInput, properties: { meter_slug: "api-calls" } },
-				detailOf,
-			),
-			updateBenefit(api, BEN_ID, {}, detailOf),
-			attachBenefitProduct(api, BEN_ID, {}, detailOf),
-			attachBenefitProduct(api, BEN_ID, { productId: BEN_ID }, detailOf),
-			detachBenefitProduct(api, BEN_ID, "prod_zzz", detailOf),
+		for (const write of [
+			() =>
+				createBenefit(api, { ...creditsInput, slug: "API Credits" }, detailOf),
+			() => createBenefit(api, { ...creditsInput, type: "PHYSICAL" }, detailOf),
+			() =>
+				createBenefit(
+					api,
+					{ ...creditsInput, properties: { meter_slug: "api-calls" } },
+					detailOf,
+				),
+			() => updateBenefit(api, BEN_ID, {}, detailOf),
+			() => attachBenefitProduct(api, BEN_ID, {}, detailOf),
+			() => attachBenefitProduct(api, BEN_ID, { productId: BEN_ID }, detailOf),
+			() => detachBenefitProduct(api, BEN_ID, "prod_zzz", detailOf),
 		]) {
-			expect((await rejection(pending)).code).toBe("invalid_input");
+			expect((await rejection(write)).code).toBe("invalid_input");
 		}
 		expect(calls).toEqual([]);
 	});
@@ -403,7 +392,7 @@ describe("benefit writes without an instance", () => {
 			const { api, detailOf, calls } = benefitApi(async () => {
 				throw apiError(status, sdkCode, sentence);
 			});
-			const error = await rejection(Promise.resolve(write(api, detailOf)));
+			const error = await rejection(async () => write(api, detailOf));
 			expect([sdkCode, error.code, error.message]).toEqual([
 				sdkCode,
 				code,
@@ -419,12 +408,12 @@ describe("benefit writes without an instance", () => {
 			data: [],
 		}));
 
-		for (const pending of [
-			createBenefit(api, creditsInput, detailOf),
-			updateBenefit(api, BEN_ID, { active: false }, detailOf),
-			deleteBenefit(api, BEN_ID),
+		for (const write of [
+			() => createBenefit(api, creditsInput, detailOf),
+			() => updateBenefit(api, BEN_ID, { active: false }, detailOf),
+			() => deleteBenefit(api, BEN_ID),
 		]) {
-			expect((await rejection(pending)).code).toBe("write_failed");
+			expect((await rejection(write)).code).toBe("write_failed");
 		}
 		expect(calls.some((call) => call.op === "detail")).toBe(false);
 	});
@@ -619,7 +608,7 @@ describe.skipIf(writeSkip !== null)(
 		});
 
 		it("refuses a taken slug without adding a benefit", async () => {
-			const taken = await rejection(
+			const taken = await rejection(() =>
 				createBenefit(
 					senly.$api,
 					{
@@ -680,7 +669,7 @@ describe.skipIf(writeSkip !== null)(
 				[{ properties: { flag: "beta" } }, BAD_PROPERTIES],
 			];
 			for (const [patch, message] of cases) {
-				const refused = await rejection(
+				const refused = await rejection(() =>
 					updateBenefit(senly.$api, credits, patch, detailOf),
 				);
 				expect([refused.code, refused.message], JSON.stringify(patch)).toEqual([
@@ -709,7 +698,7 @@ describe.skipIf(writeSkip !== null)(
 				{ id: product.id, name: "Reader", active: true },
 			]);
 
-			const again = await rejection(
+			const again = await rejection(() =>
 				attachBenefitProduct(
 					senly.$api,
 					flag,
@@ -722,7 +711,7 @@ describe.skipIf(writeSkip !== null)(
 				ALREADY_ATTACHED,
 			]);
 
-			const stranger = await rejection(
+			const stranger = await rejection(() =>
 				attachBenefitProduct(
 					senly.$api,
 					flag,
@@ -744,7 +733,7 @@ describe.skipIf(writeSkip !== null)(
 			expect(detached.benefit.productCount).toBe(0);
 			expect(detached.products).toEqual([]);
 
-			const gone = await rejection(
+			const gone = await rejection(() =>
 				detachBenefitProduct(senly.$api, flag, product.id, detailOf),
 			);
 			expect([gone.code, gone.message]).toEqual([
@@ -767,7 +756,7 @@ describe.skipIf(writeSkip !== null)(
 			expect(held.benefit.grantedCount).toBe(1);
 			expect(held.grantCounts.GRANTED).toBe(1);
 
-			const refused = await rejection(deleteBenefit(senly.$api, credits));
+			const refused = await rejection(() => deleteBenefit(senly.$api, credits));
 			expect([refused.code, refused.message]).toEqual(["invalid_input", HELD]);
 			expect((await readBenefitDetail(ctx, credits)).benefit.state).toBe(
 				"active",
@@ -789,9 +778,9 @@ describe.skipIf(writeSkip !== null)(
 			expect(removed.grantCounts.REVOKED).toBe(1);
 			expect(eventTypes(removed)[0]).toBe("benefit.deleted");
 
-			const again = await rejection(deleteBenefit(senly.$api, credits));
+			const again = await rejection(() => deleteBenefit(senly.$api, credits));
 			expect(again.code).toBe("unknown_benefit");
-			const edit = await rejection(
+			const edit = await rejection(() =>
 				updateBenefit(senly.$api, credits, { active: false }, detailOf),
 			);
 			expect(edit.code).toBe("unknown_benefit");
@@ -803,7 +792,7 @@ describe.skipIf(writeSkip !== null)(
 				() => updateBenefit(senly.$api, missing, { active: false }, detailOf),
 				() => deleteBenefit(senly.$api, missing),
 			]) {
-				expect((await rejection(write())).code).toBe("unknown_benefit");
+				expect((await rejection(write)).code).toBe("unknown_benefit");
 			}
 		});
 	},

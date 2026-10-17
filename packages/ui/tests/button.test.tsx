@@ -29,4 +29,14 @@ describe("Button", () => {
 		expect(markup).toContain("senly-button--destructive");
 		expect(markup).toContain('disabled=""');
 	});
+
+	it("marks a pending button busy while keeping it focusable", () => {
+		const markup = renderToStaticMarkup(<Button pending>Save</Button>);
+
+		expect(markup).toContain('aria-busy="true"');
+		expect(markup).toContain('aria-disabled="true"');
+		expect(markup).toContain("data-pending");
+		expect(markup).not.toContain(' disabled=""');
+		expect(markup).not.toContain('tabindex="-1"');
+	});
 });

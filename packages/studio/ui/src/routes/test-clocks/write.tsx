@@ -12,11 +12,12 @@ import {
 } from "@senly/ui/sheet";
 import { toast } from "@senly/ui/toast";
 import { useNavigate } from "@tanstack/react-router";
-import { LoaderCircle } from "lucide-react";
 import { useId, useState } from "react";
 import type { ChangeEvent, FormEvent, ReactElement } from "react";
 
 import type { TestClockSummary } from "../../../../src/lanes/domain/contract";
+import { SheetError } from "../../components/sheet-error";
+import { useResetOnOpen } from "../../components/use-reset-on-open";
 import { useCreateTestClock, useDeleteTestClock } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 import { ConfirmDeleteDialog } from "../customers/write";
@@ -37,7 +38,7 @@ export const TestClockCreateSheet = ({
 }): ReactElement => {
 	const client = useDomainClient();
 	const navigate = useNavigate();
-	const create = useCreateTestClock(client);
+	const create = useCreateTestClock(client, open ? "inline" : "toast");
 	const formId = useId();
 	const startId = useId();
 	const startErrorId = useId();
@@ -46,6 +47,7 @@ export const TestClockCreateSheet = ({
 		localInputValue(new Date().toISOString()),
 	);
 	const [errors, setErrors] = useState<CreateErrors>({});
+	useResetOnOpen(open, create);
 
 	const submit = (event: FormEvent<HTMLFormElement>): void => {
 		event.preventDefault();
@@ -60,7 +62,10 @@ export const TestClockCreateSheet = ({
 			{ name: trimmed, frozenTime: new Date(startMs).toISOString() },
 			{
 				onSuccess: (clock) => {
-					toast({ title: "Test clock created", description: clock.name });
+					toast.success({
+						title: "Test clock created",
+						description: clock.name,
+					});
 					setName("");
 					onOpenChange(false);
 					void navigate({ to: "/test-clocks/$id", params: { id: clock.id } });
@@ -76,7 +81,7 @@ export const TestClockCreateSheet = ({
 					<SheetTitle>Create test clock</SheetTitle>
 					<SheetDescription>
 						Customers created on this clock bill at its time, which moves only
-						when you advance it.
+						when the clock advances.
 					</SheetDescription>
 				</SheetHeader>
 				<form id={formId} className="customer-sheet__body" onSubmit={submit}>
@@ -113,6 +118,7 @@ export const TestClockCreateSheet = ({
 							{errors.frozenTime}
 						</FieldError>
 					</Field>
+					<SheetError error={create.error} />
 				</form>
 				<SheetFooter>
 					<SheetClose render={<Button variant="outline" size="sm" />}>
@@ -122,16 +128,8 @@ export const TestClockCreateSheet = ({
 						type="submit"
 						form={formId}
 						size="sm"
-						disabled={create.isPending}
-						aria-busy={create.isPending}
+						pending={create.isPending}
 					>
-						{create.isPending ? (
-							<LoaderCircle
-								className="domain-spin"
-								aria-hidden="true"
-								data-icon="inline-start"
-							/>
-						) : null}
 						Create test clock
 					</Button>
 				</SheetFooter>
@@ -166,7 +164,10 @@ export const TestClockDeleteDialog = ({
 			onDelete={() => {
 				remove.mutate(clock.id, {
 					onSuccess: () => {
-						toast({ title: "Test clock deleted", description: clock.name });
+						toast.success({
+							title: "Test clock deleted",
+							description: clock.name,
+						});
 						onOpenChange(false);
 						onDeleted();
 					},

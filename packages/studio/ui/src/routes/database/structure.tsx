@@ -20,7 +20,7 @@ const Flags = ({
 	<span className="db-structure__flags">
 		{column.isPrimaryKey ? (
 			<Badge variant="secondary">
-				<KeyRound aria-hidden="true" />
+				<KeyRound data-icon="inline-start" aria-hidden="true" />
 				pk
 			</Badge>
 		) : null}
@@ -185,7 +185,6 @@ export const StructureView = ({ meta }: { meta: TableMeta }): ReactElement => (
 											{key.columns.join(", ")}
 										</span>
 										<ArrowRight
-											size={12}
 											aria-hidden="true"
 											className="db-structure__arrow"
 										/>

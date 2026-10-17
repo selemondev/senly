@@ -62,7 +62,7 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 			to="/webhooks"
 			search={{ ...initialWebhooksSearch, view: "endpoints" }}
 		>
-			Webhook endpoints
+			Webhooks
 		</DetailBackLink>
 	);
 
@@ -70,7 +70,7 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 		return (
 			<DetailError
 				back={back}
-				section="Webhook endpoints"
+				section="Webhooks"
 				error={detail.error}
 				onRetry={() => void detail.refetch()}
 			/>
@@ -114,7 +114,7 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 	const host = hostOf(endpoint.url);
 
 	return (
-		<DetailPage title={host} section="Webhook endpoints">
+		<DetailPage title={host} section="Webhooks">
 			<DetailHeader
 				back={back}
 				headingRef={heading}
@@ -127,7 +127,7 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 				}
 				meta={[<CreatedStamp key="created" iso={endpoint.createdAt} />]}
 				id={endpoint.id}
-				idLabel="Copy webhook endpoint id"
+				idSubject="webhook endpoint ID"
 			/>
 			<Card className="domain-card">
 				<h2 className="domain-card__title">Details</h2>
@@ -201,7 +201,7 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 											})
 										}
 									>
-										<ChevronLeft size={14} aria-hidden="true" />
+										<ChevronLeft aria-hidden="true" />
 									</Button>
 									<Button
 										variant="outline"
@@ -216,7 +216,7 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 											})
 										}
 									>
-										<ChevronRight size={14} aria-hidden="true" />
+										<ChevronRight aria-hidden="true" />
 									</Button>
 								</div>
 							</div>

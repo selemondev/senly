@@ -188,13 +188,22 @@ export const rowCountLabel = (statement: StatementResult): string => {
 	return `${COUNT.format(statement.rowCount)} rows`;
 };
 
+export const exportedCountLabel = (
+	statement: StatementResult,
+	count: number,
+): string => {
+	if (isPlanText(statement)) {
+		return count === 1 ? "1 plan line" : `${COUNT.format(count)} plan lines`;
+	}
+	return count === 1 ? "1 row" : `${COUNT.format(count)} rows`;
+};
+
 export const exportScopeLabel = (
 	statement: StatementResult,
 	exported: number,
 ): string => {
-	const count = COUNT.format(exported);
-	if (!statement.truncated) return `Export ${count} rows`;
-	const scope = `Export ${count} ${resultUnit(statement)}`;
+	const scope = `Export ${exportedCountLabel(statement, exported)}`;
+	if (!statement.truncated) return scope;
 	if (statement.truncatedBy === "rows") return `${scope} (capped)`;
 	if (statement.truncatedBy === "bytes")
 		return `${scope} (${BYTE_BUDGET} budget)`;

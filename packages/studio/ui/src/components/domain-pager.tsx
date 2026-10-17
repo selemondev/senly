@@ -75,7 +75,7 @@ export const DomainPager = ({
 						if (pager.previous !== null) onPage(pager.previous);
 					}}
 				>
-					<ChevronLeft size={14} aria-hidden="true" />
+					<ChevronLeft aria-hidden="true" />
 				</Button>
 				<Button
 					variant="outline"
@@ -87,7 +87,7 @@ export const DomainPager = ({
 						if (pager.next !== null) onPage(pager.next);
 					}}
 				>
-					<ChevronRight size={14} aria-hidden="true" />
+					<ChevronRight aria-hidden="true" />
 				</Button>
 			</div>
 		</div>

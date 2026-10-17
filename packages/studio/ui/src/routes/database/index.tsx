@@ -7,10 +7,11 @@ import type { ReactElement } from "react";
 
 import { useSchemaSnapshot } from "../../lib/queries";
 import { useDatabaseClient } from "./client";
-
-import "./database.css";
 import { LeftPanelContext } from "./panel";
 import { initialTableSearch } from "./search";
+
+import "../domain.css";
+import "./database.css";
 
 const SUGGESTION_LIMIT = 6;
 
@@ -25,7 +26,9 @@ export const DatabaseIndexPage = (): ReactElement => {
 
 	return (
 		<div className="db-blank">
-			<Table2 size={22} aria-hidden="true" className="db-blank__icon" />
+			<span className="domain-empty__icon" aria-hidden="true">
+				<Table2 />
+			</span>
 			<h1 className="db-blank__title" tabIndex={-1}>
 				Pick a table
 			</h1>

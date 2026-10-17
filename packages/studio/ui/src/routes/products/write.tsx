@@ -41,8 +41,7 @@ import {
 import { Textarea } from "@senly/ui/textarea";
 import { toast } from "@senly/ui/toast";
 import { useNavigate } from "@tanstack/react-router";
-import type { HistoryState } from "@tanstack/react-router";
-import { LoaderCircle, Plus, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { useId, useState } from "react";
 import type { ChangeEvent, ReactElement, ReactNode, RefObject } from "react";
 
@@ -50,6 +49,8 @@ import type {
 	ProductFull,
 	ProductSummary,
 } from "../../../../src/lanes/domain/contract";
+import { SheetError } from "../../components/sheet-error";
+import { useResetOnOpen } from "../../components/use-reset-on-open";
 import { keepNumberText } from "../../lib/number-text";
 import {
 	useArchiveProduct,
@@ -67,11 +68,7 @@ import {
 } from "../customers/write";
 import { emptyPriceForm } from "../prices/price-form";
 import type { PriceFormErrors, PriceFormValues } from "../prices/price-form";
-import {
-	PriceFormFields,
-	priceFieldOrder,
-	SubmitButton,
-} from "../prices/write";
+import { PriceFormFields, priceFieldOrder } from "../prices/write";
 import type { PartialPrice } from "../prices/write";
 import {
 	createFormDirty,
@@ -88,7 +85,6 @@ import type { ProductFormErrors, ProductFormValues } from "./write-form";
 
 declare module "@tanstack/react-router" {
 	interface HistoryState {
-		priceError?: string;
 		pricePartial?: PartialPrice;
 	}
 }
@@ -241,7 +237,7 @@ const FeaturesEditor = ({
 						disabled={disabled}
 						onClick={() => onChange(features.filter((_, at) => at !== index))}
 					>
-						<X size={13} aria-hidden="true" />
+						<X aria-hidden="true" />
 					</Button>
 				</div>
 			);
@@ -253,7 +249,7 @@ const FeaturesEditor = ({
 			disabled={disabled}
 			onClick={() => onChange([...features, ""])}
 		>
-			<Plus size={13} aria-hidden="true" data-icon="inline-start" />
+			<Plus aria-hidden="true" data-icon="inline-start" />
 			Add feature
 		</Button>
 		{error === undefined ? null : (
@@ -268,6 +264,7 @@ const ProductSheetBody = ({
 	bodyRef,
 	values,
 	errors,
+	failure,
 	disabled,
 	taxLocked,
 	pricing,
@@ -277,6 +274,7 @@ const ProductSheetBody = ({
 	bodyRef: RefObject<HTMLDivElement | null>;
 	values: ProductFormValues;
 	errors: ProductFormErrors;
+	failure: Error | null;
 	disabled: boolean;
 	taxLocked: boolean;
 	pricing?: ReactNode;
@@ -425,6 +423,7 @@ const ProductSheetBody = ({
 					onMetadata={(metadata) => onChange({ metadata })}
 				/>
 			</div>
+			<SheetError error={failure} />
 		</div>
 	);
 };
@@ -440,8 +439,8 @@ export const ProductCreateDialog = ({
 }): ReactElement => {
 	const client = useDomainClient();
 	const navigate = useNavigate();
-	const create = useCreateProduct(client);
-	const createPrice = useCreatePrice(client);
+	const create = useCreateProduct(client, open ? "inline" : "toast");
+	const createPrice = useCreatePrice(client, "inline");
 	const [values, setValues] = useState<ProductFormValues>(emptyProductForm);
 	const [price, setPrice] = useState<PriceFormValues | null>(null);
 	const [errors, setErrors] = useState<ProductFormErrors>({});
@@ -452,6 +451,7 @@ export const ProductCreateDialog = ({
 		...(price === null ? [] : priceFieldOrder(price.tiers)),
 	]);
 	const pending = create.isPending || createPrice.isPending;
+	useResetOnOpen(open, { isPending: pending, reset: create.reset });
 
 	const reset = (): void => {
 		setValues(emptyProductForm());
@@ -460,18 +460,19 @@ export const ProductCreateDialog = ({
 		setPriceErrors({});
 	};
 
-	const land = (
-		product: ProductSummary,
-		state: Pick<HistoryState, "priceError" | "pricePartial">,
-	): void => {
-		toast({ title: "Product created", description: product.name });
+	const land = (product: ProductSummary, pricePartial?: PartialPrice): void => {
 		reset();
 		onOpenChange(false);
 		void navigate({
 			to: "/products/$id",
 			params: { id: product.id },
-			state,
+			state: pricePartial === undefined ? {} : { pricePartial },
 		});
+	};
+
+	const landCreated = (product: ProductSummary): void => {
+		toast.success({ title: "Product created", description: product.name });
+		land(product);
 	};
 
 	const submit = (): void => {
@@ -487,7 +488,7 @@ export const ProductCreateDialog = ({
 		setPriceErrors({});
 		if (plan.kind === "single") {
 			create.mutate(plan.input, {
-				onSuccess: (product) => land(product, {}),
+				onSuccess: landCreated,
 			});
 			return;
 		}
@@ -496,13 +497,17 @@ export const ProductCreateDialog = ({
 				createPrice.mutate(
 					{ ...plan.price, product_id: product.id },
 					{
-						onSuccess: (result) =>
-							land(
-								product,
-								"partial" in result ? { pricePartial: result.partial } : {},
-							),
-						onError: (error) =>
-							land(product, { priceError: firstPriceFailure(error) }),
+						onSuccess: (result) => {
+							if ("partial" in result) land(product, result.partial);
+							else landCreated(product);
+						},
+						onError: (error) => {
+							toast.warning({
+								title: "Product created without its price",
+								description: firstPriceFailure(error),
+							});
+							land(product);
+						},
 					},
 				);
 			},
@@ -516,8 +521,8 @@ export const ProductCreateDialog = ({
 	};
 
 	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
+		if (next || pending) {
+			onOpenChange(next);
 			return;
 		}
 		if (
@@ -577,6 +582,7 @@ export const ProductCreateDialog = ({
 					bodyRef={body}
 					values={values}
 					errors={errors}
+					failure={create.error}
 					disabled={pending}
 					taxLocked={false}
 					pricing={pricing}
@@ -589,9 +595,9 @@ export const ProductCreateDialog = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={pending} onClick={submit}>
+					<Button size="sm" pending={pending} onClick={submit}>
 						Create product
-					</SubmitButton>
+					</Button>
 				</SheetFooter>
 				<DiscardGuard
 					open={discarding}
@@ -622,7 +628,11 @@ export const ProductEditDialog = ({
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
 	const client = useDomainClient();
-	const update = useUpdateProduct(client, product.id);
+	const update = useUpdateProduct(
+		client,
+		product.id,
+		open ? "inline" : "toast",
+	);
 	const defaultPriceId = product.defaultPrice?.id ?? null;
 	const [form, setForm] = useState<EditForm>(() => editFormFor(product));
 	const [chosenDefault, setChosenDefault] = useState(defaultPriceId);
@@ -630,10 +640,11 @@ export const ProductEditDialog = ({
 	const [discarding, setDiscarding] = useState(false);
 	const [seeded, setSeeded] = useState(open);
 	const [body, focusInvalid] = useInvalidFocus(FIELD_ORDER);
+	useResetOnOpen(open, update);
 
 	if (seeded !== open) {
 		setSeeded(open);
-		if (open) {
+		if (open && !update.isPending) {
 			setForm(editFormFor(product));
 			setChosenDefault(defaultPriceId);
 			setErrors({});
@@ -660,7 +671,7 @@ export const ProductEditDialog = ({
 		setErrors({});
 		update.mutate(verdict.input, {
 			onSuccess: (saved) => {
-				toast({ title: "Product updated", description: saved.name });
+				toast.success({ title: "Product updated", description: saved.name });
 				onOpenChange(false);
 			},
 		});
@@ -675,8 +686,8 @@ export const ProductEditDialog = ({
 	};
 
 	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
+		if (next || update.isPending) {
+			onOpenChange(next);
 			return;
 		}
 		if (editFormDirty(form.shown, form.values, defaultPriceId, chosenDefault)) {
@@ -737,6 +748,7 @@ export const ProductEditDialog = ({
 					bodyRef={body}
 					values={form.values}
 					errors={errors}
+					failure={update.error}
 					disabled={update.isPending}
 					taxLocked
 					pricing={pricing}
@@ -752,9 +764,9 @@ export const ProductEditDialog = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={update.isPending} onClick={submit}>
-						Save changes
-					</SubmitButton>
+					<Button size="sm" pending={update.isPending} onClick={submit}>
+						Save product
+					</Button>
 				</SheetFooter>
 				<DiscardGuard
 					open={discarding}
@@ -783,7 +795,7 @@ export const ProductArchiveDialog = ({
 	const submit = (): void => {
 		archive.mutate(undefined, {
 			onSuccess: () => {
-				toast({ title: "Product archived", description: product.name });
+				toast.success({ title: "Product archived", description: product.name });
 				onOpenChange(false);
 			},
 		});
@@ -809,17 +821,9 @@ export const ProductArchiveDialog = ({
 					<Button
 						variant="default"
 						size="sm"
-						disabled={archive.isPending}
-						aria-busy={archive.isPending}
+						pending={archive.isPending}
 						onClick={submit}
 					>
-						{archive.isPending ? (
-							<LoaderCircle
-								className="domain-spin"
-								aria-hidden="true"
-								data-icon="inline-start"
-							/>
-						) : null}
 						Archive product
 					</Button>
 				</AlertDialogFooter>
@@ -845,7 +849,7 @@ export const ProductDeleteDialog = ({
 	const submit = (): void => {
 		remove.mutate(product.id, {
 			onSuccess: () => {
-				toast({ title: "Product deleted", description: product.name });
+				toast.success({ title: "Product deleted", description: product.name });
 				onOpenChange(false);
 				onDeleted();
 			},

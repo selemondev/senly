@@ -28,6 +28,7 @@ import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { studioQueryKeys, useEventList, useEventTail } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
+import { useRefresh } from "../../lib/use-refresh";
 import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
@@ -141,6 +142,7 @@ export const EventsListPage = (): ReactElement => {
 
 	const query = useMemo(() => eventQueryFromSearch(search), [search]);
 	const list = useEventList(client, query);
+	const { refresh, refreshing } = useRefresh(list.refetch);
 
 	const streamType = (search.type ?? "").trim();
 	const streamQuery = useMemo(
@@ -186,11 +188,16 @@ export const EventsListPage = (): ReactElement => {
 		clearObjectFilter();
 	};
 
+	const closeNewEvents = (): void => {
+		tail.clear();
+		typeInput.current?.focus();
+	};
+
 	const refreshList = (): void => {
 		void queryClient.invalidateQueries({
 			queryKey: studioQueryKeys.domain.events(client.id, query),
 		});
-		tail.clear();
+		closeNewEvents();
 	};
 
 	const rows = list.data?.data ?? [];
@@ -258,14 +265,11 @@ export const EventsListPage = (): ReactElement => {
 						<Button
 							variant="ghost"
 							size="icon"
-							className="domain-list__refresh"
-							aria-label="Refresh"
-							data-busy={list.isFetching}
-							onClick={() => {
-								void list.refetch();
-							}}
+							aria-label="Refresh events"
+							pending={refreshing}
+							onClick={refresh}
 						>
-							<RefreshCw size={14} aria-hidden="true" />
+							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
 				</div>
@@ -288,7 +292,7 @@ export const EventsListPage = (): ReactElement => {
 						aria-label="Clear object filter"
 						onClick={clearObjectFilter}
 					>
-						<X size={13} aria-hidden="true" />
+						<X aria-hidden="true" />
 					</Button>
 				</div>
 			)}
@@ -302,8 +306,8 @@ export const EventsListPage = (): ReactElement => {
 					<Button variant="outline" size="sm" onClick={refreshList}>
 						Show new events
 					</Button>
-					<Button variant="ghost" size="sm" onClick={tail.clear}>
-						Clear
+					<Button variant="ghost" size="sm" onClick={closeNewEvents}>
+						Dismiss new events
 					</Button>
 				</div>
 			)}

@@ -449,7 +449,7 @@ export const InvoiceDetailPage = (): ReactElement => {
 					<CreatedStamp key="created" iso={invoice.createdAt} />,
 				]}
 				id={invoice.id}
-				idLabel="Copy invoice id"
+				idSubject="invoice ID"
 				actions={
 					<DetailActions
 						menuLabel="More invoice actions"
@@ -562,7 +562,7 @@ export const InvoiceDetailPage = (): ReactElement => {
 							}
 							onClick={() => setLineSheet({ open: true, line: null })}
 						>
-							<Plus size={13} aria-hidden="true" data-icon="inline-start" />
+							<Plus aria-hidden="true" data-icon="inline-start" />
 							Add line
 						</Button>
 					) : undefined

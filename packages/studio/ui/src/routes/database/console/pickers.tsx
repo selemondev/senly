@@ -2,6 +2,7 @@ import { Button } from "@senly/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@senly/ui/dialog";
 import { Input } from "@senly/ui/input";
 import { Label } from "@senly/ui/label";
+import { toast } from "@senly/ui/toast";
 import { formatForDisplay } from "@tanstack/react-hotkeys";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import type { UseMutationResult } from "@tanstack/react-query";
@@ -322,8 +323,49 @@ export const ConsolePickers = ({
 			}
 			setSaveNote(null);
 			setOpen(null);
+			const saved = result.saved;
+			if (saved === null) return;
+			const existed = queries.some((query) => query.id === saved.id);
+			toast.success({
+				title: existed ? "Saved query updated" : "Query saved",
+				description: saved.name,
+			});
 		},
-		[savedStore, sql],
+		[savedStore, sql, queries],
+	);
+
+	const removeEntry = useCallback(
+		(id: string) => {
+			const removed = entries.find((entry) => entry.id === id);
+			if (removed === undefined) return;
+			setEntries(historyStore.remove(id));
+			toast.success({
+				title: "Query removed from history",
+				description: queryLabel(removed.sql),
+				action: {
+					label: "Undo",
+					onClick: () => setEntries(historyStore.restore(removed)),
+				},
+			});
+		},
+		[entries, historyStore],
+	);
+
+	const removeQuery = useCallback(
+		(id: string) => {
+			const removed = queries.find((query) => query.id === id);
+			if (removed === undefined) return;
+			setQueries(savedStore.remove(id));
+			toast.success({
+				title: "Saved query removed",
+				description: removed.name,
+				action: {
+					label: "Undo",
+					onClick: () => setQueries(savedStore.restore(removed)),
+				},
+			});
+		},
+		[queries, savedStore],
 	);
 
 	const actions = useMemo<StudioAction[]>(
@@ -402,7 +444,7 @@ export const ConsolePickers = ({
 				}
 				onOpenChange={(next) => setOpen(next ? "history" : null)}
 				onChoose={(row) => onLoad(row.sql)}
-				onRemove={(row) => setEntries(historyStore.remove(row.id))}
+				onRemove={(row) => removeEntry(row.id)}
 			/>
 			<PickerDialog
 				open={open === "saved"}
@@ -413,7 +455,7 @@ export const ConsolePickers = ({
 				note={null}
 				onOpenChange={(next) => setOpen(next ? "saved" : null)}
 				onChoose={(row) => onLoad(row.sql)}
-				onRemove={(row) => setQueries(savedStore.remove(row.id))}
+				onRemove={(row) => removeQuery(row.id)}
 			/>
 			<SaveDialog
 				open={open === "save"}
