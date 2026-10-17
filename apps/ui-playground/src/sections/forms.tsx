@@ -9,6 +9,7 @@ import {
 	ComboboxItem,
 	ComboboxList,
 } from "@senly/ui/combobox";
+import { CopyButton } from "@senly/ui/copy-button";
 import { DatePicker } from "@senly/ui/date-picker";
 import type { DateRange } from "@senly/ui/date-range-picker";
 import { DateRangePicker } from "@senly/ui/date-range-picker";
@@ -169,6 +170,64 @@ function ButtonSection() {
 						Delete
 					</Button>
 					<Button variant="link">Learn more</Button>
+				</Row>
+			</Panel>
+
+			<Panel label="Pending">
+				<Row>
+					<Button pending>Save customer</Button>
+					<Button variant="outline" pending>
+						Retry delivery
+					</Button>
+					<Button size="sm" pending>
+						Run query
+					</Button>
+				</Row>
+			</Panel>
+		</Section>
+	);
+}
+
+function CopyButtonSection() {
+	return (
+		<Section
+			title="Copy button"
+			description="Copies a value, swaps its icon to a check and announces the copy."
+		>
+			<Panel label="Icon only">
+				<Row>
+					<CopyButton value="cus_1a2b3c" subject="customer ID" />
+					<CopyButton value="cus_1a2b3c" subject="customer ID" size="sm" />
+					<CopyButton
+						value="whsec_9f8e7d"
+						subject="signing secret"
+						variant="outline"
+						size="sm"
+					/>
+				</Row>
+			</Panel>
+			<Panel label="Labelled">
+				<Row>
+					<CopyButton value="cus_1a2b3c" subject="customer ID">
+						Copy ID
+					</CopyButton>
+					<CopyButton
+						value="SELECT * FROM customers;"
+						subject="query"
+						variant="secondary"
+						size="sm"
+					>
+						Copy query
+					</CopyButton>
+					<CopyButton
+						value="https://api.senly.dev/v1/customers"
+						subject="endpoint URL"
+						variant="outline"
+						size="sm"
+						iconPlacement="end"
+					>
+						Copy URL
+					</CopyButton>
 				</Row>
 			</Panel>
 		</Section>
@@ -694,6 +753,7 @@ export function FormsSections(): JSX.Element {
 	return (
 		<>
 			<ButtonSection />
+			<CopyButtonSection />
 			<InputSection />
 			<LabelSection />
 			<TextareaSection />

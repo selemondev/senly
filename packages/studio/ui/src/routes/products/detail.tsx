@@ -1,4 +1,3 @@
-import { Alert, AlertDescription } from "@senly/ui/alert";
 import { Button } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
 import { Field as FormField, FieldError, FieldLabel } from "@senly/ui/field";
@@ -15,16 +14,8 @@ import { toast } from "@senly/ui/toast";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link, useLocation } from "@tanstack/react-router";
-import {
-	Archive,
-	Copy,
-	LoaderCircle,
-	Pencil,
-	Plus,
-	TriangleAlert,
-	Unlink,
-} from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Archive, CopyPlus, Pencil, Plus, Unlink } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import type {
@@ -33,7 +24,11 @@ import type {
 	PricingModel,
 	ProductDetail,
 } from "../../../../src/lanes/domain/contract";
-import { DetailActions } from "../../components/detail-actions";
+import {
+	DetailActions,
+	runMenuMutation,
+} from "../../components/detail-actions";
+import type { MenuMutation } from "../../components/detail-actions";
 import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
 import {
 	CreatedStamp,
@@ -47,13 +42,16 @@ import type { SkeletonCard } from "../../components/detail-page";
 import type { DomainColumn } from "../../components/domain-columns";
 import { JsonCard } from "../../components/json-card";
 import { RelatedCard, TimelineCard } from "../../components/related-cards";
+import { SheetError } from "../../components/sheet-error";
 import { StatusBadge, StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
+import { useResetOnOpen } from "../../components/use-reset-on-open";
 import {
 	disabledActionLabel,
 	physicalId,
 	READ_ONLY_REASON,
 } from "../../lib/detail-copy";
+import { explainDomainError } from "../../lib/domain-errors";
 import { formatMoney, shortId, statusTone } from "../../lib/domain-format";
 import {
 	studioQueryKeys,
@@ -68,7 +66,6 @@ import { useConnection } from "../../shell/connection";
 import { BenefitPicker } from "../benefits/benefit-picker";
 import { BenefitStateBadge, benefitTypeLabel } from "../benefits/state";
 import { useDomainClient } from "../customers/client";
-import { DomainErrorPanel } from "../customers/errors";
 import { DiscardGuard } from "../customers/write";
 import { initialEventsSearch } from "../events/search";
 
@@ -79,7 +76,6 @@ import {
 	PartialPriceAlert,
 	PriceArchiveDialog,
 	PriceCreateSheet,
-	SubmitButton,
 } from "../prices/write";
 import type { PartialPrice } from "../prices/write";
 import { initialProductsSearch } from "./search";
@@ -220,18 +216,14 @@ const benefitColumns = ({
 					<Button
 						variant="ghost"
 						size="icon-sm"
+						pending={detaching}
 						disabled={readOnly || detachingId !== null}
 						focusableWhenDisabled
-						aria-busy={detaching}
 						aria-label={label}
 						title={label}
 						onClick={() => onDetach(benefit)}
 					>
-						{detaching ? (
-							<LoaderCircle className="domain-spin" aria-hidden="true" />
-						) : (
-							<Unlink aria-hidden="true" />
-						)}
+						<Unlink aria-hidden="true" />
 					</Button>
 				</span>
 			);
@@ -253,16 +245,12 @@ const ProductBenefitAttachSheet = ({
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
 	const client = useDomainClient();
-	const attach = useAttachBenefitProduct(client);
+	const attach = useAttachBenefitProduct(client, open ? "inline" : "toast");
 	const [benefitId, setBenefitId] = useState<string | null>(null);
 	const [error, setError] = useState<string | undefined>(undefined);
 	const [discarding, setDiscarding] = useState(false);
 	const body = useRef<HTMLDivElement>(null);
-	const { reset } = attach;
-
-	useEffect(() => {
-		if (open) reset();
-	}, [open, reset]);
+	useResetOnOpen(open, attach);
 
 	const pending = attach.isPending;
 
@@ -283,7 +271,7 @@ const ProductBenefitAttachSheet = ({
 			{ benefitId, productId: product.id },
 			{
 				onSuccess: (detail) => {
-					toast({
+					toast.success({
 						title: "Benefit attached",
 						description: `${detail.benefit.name} · ${product.name}`,
 					});
@@ -301,8 +289,8 @@ const ProductBenefitAttachSheet = ({
 	};
 
 	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
+		if (next || pending) {
+			onOpenChange(next);
 			return;
 		}
 		if (benefitId !== null) {
@@ -342,17 +330,15 @@ const ProductBenefitAttachSheet = ({
 							<FieldError match={error !== undefined}>{error}</FieldError>
 						</FormField>
 					</div>
-					{attach.error === null ? null : (
-						<DomainErrorPanel error={attach.error} showBack={false} />
-					)}
+					<SheetError error={attach.error} />
 				</div>
 				<SheetFooter>
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={pending} onClick={submit}>
+					<Button size="sm" pending={pending} onClick={submit}>
 						Attach benefit
-					</SubmitButton>
+					</Button>
 				</SheetFooter>
 				<DiscardGuard
 					open={discarding}
@@ -461,17 +447,13 @@ const priceActionsColumn = ({
 				<Button
 					variant="ghost"
 					size="icon-sm"
-					disabled={readOnly || reading}
-					aria-busy={reading}
+					pending={reading}
+					disabled={readOnly}
 					aria-label={label("Duplicate")}
 					title={label("Duplicate")}
 					onClick={() => onDuplicate(price)}
 				>
-					{reading ? (
-						<LoaderCircle className="domain-spin" aria-hidden="true" />
-					) : (
-						<Copy aria-hidden="true" />
-					)}
+					<CopyPlus aria-hidden="true" />
 				</Button>
 				{price.archivedAt === null ? (
 					<Button
@@ -505,6 +487,7 @@ export const ProductDetailPage = (): ReactElement => {
 	const [showArchived, setShowArchived] = useState(false);
 	const [attachingBenefit, setAttachingBenefit] = useState(false);
 	const detach = useDetachBenefitProduct(client);
+	const reattach = useAttachBenefitProduct(client, "caller");
 	const benefitActions = useRef<HTMLDivElement>(null);
 	const queryClient = useQueryClient();
 	const landing = useLocation({ select: (location) => location.state });
@@ -528,18 +511,24 @@ export const ProductDetailPage = (): ReactElement => {
 		detail.error === null && !handshake.readOnly ? detail.data : undefined;
 	const writable = loaded !== undefined;
 	const archivable = loaded?.product.active === true;
-	const unarchivable = loaded?.product.active === false && !unarchive.isPending;
-	const { mutate: unarchiveProduct } = unarchive;
-	const restore = useCallback((): void => {
-		unarchiveProduct(undefined, {
-			onSuccess: () => {
-				toast({
-					title: "Product unarchived",
-					description: "Its prices stay inactive until you activate them.",
-				});
+	const { mutateAsync: unarchiveProduct, isPending: unarchiving } = unarchive;
+	const unarchiveName = detail.data?.product.name;
+	const unarchivable = loaded?.product.active === false && !unarchiving;
+	const restore = useMemo<MenuMutation>(
+		() => ({
+			run: async () => {
+				await unarchiveProduct();
 			},
-		});
-	}, [unarchiveProduct]);
+			pending: unarchiving,
+			loading: { title: "Unarchiving product", description: unarchiveName },
+			success: {
+				title: "Product unarchived",
+				description: "Its prices stay inactive until each one is activated.",
+			},
+			failure: "Couldn't unarchive product",
+		}),
+		[unarchiveProduct, unarchiving, unarchiveName],
+	);
 	const deletable =
 		loaded !== undefined && loaded.prices.every((price) => !price.active);
 	const actions = useMemo<StudioAction[]>(() => {
@@ -580,7 +569,7 @@ export const ProductDetailPage = (): ReactElement => {
 				label: "Unarchive product",
 				group: "This page",
 				keywords: ["restore", "reactivate"],
-				run: restore,
+				run: () => runMenuMutation(restore),
 			});
 		}
 		if (deletable) {
@@ -635,29 +624,52 @@ export const ProductDetailPage = (): ReactElement => {
 		? (detach.variables?.benefitId ?? null)
 		: null;
 	const { mutate: detachBenefit } = detach;
+	const { mutateAsync: reattachBenefit } = reattach;
+	const productName = detail.data?.product.name ?? "";
 	const benefitTableColumns = useMemo(
 		() =>
 			benefitColumns({
 				readOnly: handshake.readOnly,
 				detachingId,
 				onDetach: (benefit) => {
-					detachBenefit(
-						{ benefitId: benefit.id, productId: id },
-						{
-							onSuccess: () => {
-								toast({
-									title: "Benefit detached",
-									description: benefit.name,
-								});
-								benefitActions.current
-									?.querySelector<HTMLButtonElement>("button")
-									?.focus();
-							},
+					const link = { benefitId: benefit.id, productId: id };
+					const description = `${benefit.name} · ${productName}`;
+					detachBenefit(link, {
+						onSuccess: () => {
+							toast.success({
+								title: "Benefit detached",
+								description,
+								action: {
+									label: "Undo",
+									onClick: () =>
+										void toast.promise(reattachBenefit(link), {
+											loading: { title: "Reattaching benefit", description },
+											success: { title: "Benefit reattached", description },
+											error: (error) => ({
+												title: "Couldn't reattach benefit",
+												description:
+													error instanceof Error
+														? explainDomainError(error).body
+														: undefined,
+											}),
+										}),
+								},
+							});
+							benefitActions.current
+								?.querySelector<HTMLButtonElement>("button")
+								?.focus();
 						},
-					);
+					});
 				},
 			}),
-		[handshake.readOnly, detachingId, detachBenefit, id],
+		[
+			handshake.readOnly,
+			detachingId,
+			detachBenefit,
+			reattachBenefit,
+			id,
+			productName,
+		],
 	);
 
 	const back = (
@@ -698,13 +710,13 @@ export const ProductDetailPage = (): ReactElement => {
 			: { partial: landing.pricePartial, makeDefault: true };
 	const shownPartial = partial ?? landingPartial;
 
-	const settleLanding = (key: "priceError" | "pricePartial"): void => {
-		if (landing[key] === undefined) return;
+	const settleLanding = (): void => {
+		if (landing.pricePartial === undefined) return;
 		void navigate({
 			to: "/products/$id",
 			params: { id },
 			replace: true,
-			state: (previous) => ({ ...previous, [key]: undefined }),
+			state: (previous) => ({ ...previous, pricePartial: undefined }),
 		});
 	};
 
@@ -720,7 +732,7 @@ export const ProductDetailPage = (): ReactElement => {
 				{
 					id: "create-price",
 					label: "Create price",
-					icon: <Plus size={13} aria-hidden="true" data-icon="inline-start" />,
+					icon: <Plus aria-hidden="true" data-icon="inline-start" />,
 					disabledReason: readOnly,
 					onSelect: createPrice,
 				},
@@ -741,7 +753,7 @@ export const ProductDetailPage = (): ReactElement => {
 				}
 				meta={[<CreatedStamp key="created" iso={product.createdAt} />]}
 				id={product.id}
-				idLabel="Copy product id"
+				idSubject="product ID"
 				actions={
 					<DetailActions
 						menuLabel="More product actions"
@@ -750,13 +762,7 @@ export const ProductDetailPage = (): ReactElement => {
 								id: "edit",
 								label: "Edit",
 								name: "Edit product",
-								icon: (
-									<Pencil
-										size={13}
-										aria-hidden="true"
-										data-icon="inline-start"
-									/>
-								),
+								icon: <Pencil aria-hidden="true" data-icon="inline-start" />,
 								disabledReason: readOnly,
 								onSelect: () => setEditing(true),
 							},
@@ -769,9 +775,7 @@ export const ProductDetailPage = (): ReactElement => {
 											id: "unarchive",
 											label: "Unarchive product",
 											disabledReason: readOnly,
-											onSelect: () => {
-												if (!unarchive.isPending) restore();
-											},
+											mutation: restore,
 										},
 									]),
 							...(product.active
@@ -800,18 +804,6 @@ export const ProductDetailPage = (): ReactElement => {
 				}
 			/>
 
-			{landing.priceError === undefined ? null : (
-				<Alert variant="warning" className="price-partial">
-					<TriangleAlert aria-hidden="true" />
-					<AlertDescription className="price-partial__body">
-						<p className="price-partial__message">
-							{`Product created. Its price wasn't: ${landing.priceError}`}
-						</p>
-						<div className="price-partial__actions">{createPriceButton}</div>
-					</AlertDescription>
-				</Alert>
-			)}
-
 			{shownPartial === null ? null : (
 				<PartialPriceAlert
 					key={shownPartial.partial.priceId}
@@ -819,7 +811,7 @@ export const ProductDetailPage = (): ReactElement => {
 					makeDefault={shownPartial.makeDefault}
 					productId={product.id}
 					onResolved={() => {
-						if (partial === null) settleLanding("pricePartial");
+						if (partial === null) settleLanding();
 						else setPartial(null);
 					}}
 				/>
@@ -967,13 +959,7 @@ export const ProductDetailPage = (): ReactElement => {
 								{
 									id: "attach-benefit",
 									label: "Attach benefit",
-									icon: (
-										<Plus
-											size={13}
-											aria-hidden="true"
-											data-icon="inline-start"
-										/>
-									),
+									icon: <Plus aria-hidden="true" data-icon="inline-start" />,
 									disabledReason: readOnly,
 									onSelect: () => setAttachingBenefit(true),
 								},
@@ -1039,7 +1025,6 @@ export const ProductDetailPage = (): ReactElement => {
 				open={adding}
 				onOpenChange={setAdding}
 				onCreated={(result, makeDefault) => {
-					settleLanding("priceError");
 					if ("partial" in result) {
 						setPartial({ partial: result.partial, makeDefault });
 					}

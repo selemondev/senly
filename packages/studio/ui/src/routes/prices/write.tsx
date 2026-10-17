@@ -37,7 +37,7 @@ import { Switch } from "@senly/ui/switch";
 import { toast } from "@senly/ui/toast";
 import { ToggleGroup, ToggleGroupItem } from "@senly/ui/toggle-group";
 import { Link } from "@tanstack/react-router";
-import { LoaderCircle, Plus, TriangleAlert, X } from "lucide-react";
+import { Plus, TriangleAlert, X } from "lucide-react";
 import { useCallback, useId, useState } from "react";
 import type { ChangeEvent, ReactElement } from "react";
 
@@ -51,12 +51,15 @@ import type {
 	PricingModel,
 } from "../../../../src/lanes/domain/contract";
 import { MeterPicker } from "../../components/meter-picker";
+import { SheetError } from "../../components/sheet-error";
+import { useCurrent } from "../../components/use-current";
+import { useResetOnOpen } from "../../components/use-reset-on-open";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
-import { explainDomainError } from "../../lib/domain-errors";
 import { keepNumberText } from "../../lib/number-text";
 import {
 	useArchivePrice,
 	useCreatePrice,
+	usePrice,
 	useUpdatePrice,
 	useUpdateProduct,
 } from "../../lib/queries";
@@ -100,6 +103,9 @@ export type PartialPrice = Extract<
 	PriceCreateResult,
 	{ partial: unknown }
 >["partial"];
+
+const priceLine = (price: PriceSummary): string =>
+	`${formatPriceAmount(price)} · ${formatBilling(price)}`;
 
 type Patch = (patch: Partial<PriceFormValues>) => void;
 
@@ -327,7 +333,7 @@ const TierEditor = ({
 						focusableWhenDisabled
 						onClick={() => onTiers(removeTier(tiers, index))}
 					>
-						<X size={13} aria-hidden="true" />
+						<X aria-hidden="true" />
 					</Button>
 				</div>
 			);
@@ -340,7 +346,7 @@ const TierEditor = ({
 			disabled={disabled}
 			onClick={() => onTiers(addTier(tiers))}
 		>
-			<Plus size={13} aria-hidden="true" data-icon="inline-start" />
+			<Plus aria-hidden="true" data-icon="inline-start" />
 			Add tier
 		</Button>
 		{errors.tiers === undefined ? null : (
@@ -694,27 +700,6 @@ export const PriceFormFields = ({
 	);
 };
 
-export const SubmitButton = ({
-	pending,
-	onClick,
-	children,
-}: {
-	pending: boolean;
-	onClick: () => void;
-	children: string;
-}): ReactElement => (
-	<Button size="sm" disabled={pending} aria-busy={pending} onClick={onClick}>
-		{pending ? (
-			<LoaderCircle
-				className="domain-spin"
-				aria-hidden="true"
-				data-icon="inline-start"
-			/>
-		) : null}
-		{children}
-	</Button>
-);
-
 type CreateForm = { shown: PriceFormValues; values: PriceFormValues };
 
 const createFormFor = (prefill: PriceFormValues | undefined): CreateForm => {
@@ -736,31 +721,43 @@ export const PriceCreateSheet = ({
 	onCreated: (result: PriceCreateResult, makeDefault: boolean) => void;
 }): ReactElement => {
 	const client = useDomainClient();
-	const create = useCreatePrice(client);
+	const source = prefill === undefined ? null : JSON.stringify(prefill);
+	const [saving, setSaving] = useState<{
+		source: string | null;
+		form: CreateForm;
+	} | null>(null);
+	const ownsSave = (saving?.source ?? null) === source;
+	const inline = open && ownsSave;
+	const create = useCreatePrice(client, inline ? "inline" : "toast");
 	const [form, setForm] = useState<CreateForm>(() => createFormFor(prefill));
 	const [errors, setErrors] = useState<PriceFormErrors>({});
 	const [discarding, setDiscarding] = useState(false);
-	const [failure, setFailure] = useState<string | null>(null);
-	const [seeded, setSeeded] = useState(open);
+	const failure = ownsSave ? create.error : null;
+	const refusal = failure === null ? null : priceCreateFailure(failure);
+	const [seeded, setSeeded] = useState({ open, source });
 	const [body, focusInvalid] = useInvalidFocus(
 		priceFieldOrder(form.values.tiers),
 	);
+	useResetOnOpen(open, create);
+	const shown = useCurrent(inline);
 	const revealFailure = useCallback((node: HTMLDivElement | null) => {
 		node?.scrollIntoView({ block: "nearest" });
 	}, []);
 
-	if (seeded !== open) {
-		setSeeded(open);
+	if (seeded.open !== open || seeded.source !== source) {
+		setSeeded({ open, source });
 		if (open) {
-			setForm(createFormFor(prefill));
+			setForm(
+				create.isPending && saving !== null && ownsSave
+					? saving.form
+					: createFormFor(prefill),
+			);
 			setErrors({});
-			setFailure(null);
 		}
 	}
 
 	const submit = (): void => {
 		if (create.isPending) return;
-		setFailure(null);
 		const verdict = validatePriceCreate(form.values, productId);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
@@ -768,25 +765,17 @@ export const PriceCreateSheet = ({
 			return;
 		}
 		setErrors({});
+		setSaving({ source, form });
 		create.mutate(verdict.input, {
 			onSuccess: (result) => {
 				if ("price" in result) {
-					toast({
+					toast.success({
 						title: "Price created",
-						description: `${formatPriceAmount(result.price)} · ${formatBilling(result.price)}`,
+						description: priceLine(result.price),
 					});
 				}
-				onOpenChange(false);
+				if (shown.current) onOpenChange(false);
 				onCreated(result, verdict.input.makeDefault === true);
-			},
-			onError: (error) => {
-				const refusal = priceCreateFailure(error);
-				if (refusal !== null) {
-					setFailure(refusal);
-					return;
-				}
-				const copy = explainDomainError(error);
-				toast({ title: copy.title, description: copy.body });
 			},
 		});
 	};
@@ -795,13 +784,12 @@ export const PriceCreateSheet = ({
 		setDiscarding(false);
 		setForm(createFormFor(prefill));
 		setErrors({});
-		setFailure(null);
 		onOpenChange(false);
 	};
 
 	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
+		if (next || create.isPending) {
+			onOpenChange(next);
 			return;
 		}
 		if (JSON.stringify(form.values) !== JSON.stringify(form.shown)) {
@@ -836,10 +824,12 @@ export const PriceCreateSheet = ({
 							}))
 						}
 					/>
-					{failure === null ? null : (
+					{refusal === null ? (
+						<SheetError error={failure} />
+					) : (
 						<Alert variant="destructive" ref={revealFailure}>
 							<TriangleAlert aria-hidden="true" />
-							<AlertDescription>{failure}</AlertDescription>
+							<AlertDescription>{refusal}</AlertDescription>
 						</Alert>
 					)}
 				</div>
@@ -847,9 +837,9 @@ export const PriceCreateSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={create.isPending} onClick={submit}>
+					<Button size="sm" pending={create.isPending} onClick={submit}>
 						Create price
-					</SubmitButton>
+					</Button>
 				</SheetFooter>
 				<DiscardGuard
 					open={discarding}
@@ -885,16 +875,17 @@ export const PriceEditSheet = ({
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
 	const client = useDomainClient();
-	const update = useUpdatePrice(client, price.id);
+	const update = useUpdatePrice(client, price.id, open ? "inline" : "toast");
 	const [form, setForm] = useState<EditForm>(() => editFormFor(price));
 	const [errors, setErrors] = useState<MetadataErrors>({});
 	const [discarding, setDiscarding] = useState(false);
 	const [seeded, setSeeded] = useState(open);
 	const [body, focusInvalid] = useInvalidFocus([]);
+	useResetOnOpen(open, update);
 
 	if (seeded !== open) {
 		setSeeded(open);
-		if (open) {
+		if (open && !update.isPending) {
 			setForm(editFormFor(price));
 			setErrors({});
 		}
@@ -934,9 +925,9 @@ export const PriceEditSheet = ({
 		setErrors({});
 		update.mutate(parsed.data, {
 			onSuccess: (saved) => {
-				toast({
+				toast.success({
 					title: "Price updated",
-					description: `${formatPriceAmount(saved)} · ${formatBilling(saved)}`,
+					description: priceLine(saved),
 				});
 				onOpenChange(false);
 			},
@@ -951,8 +942,8 @@ export const PriceEditSheet = ({
 	};
 
 	const close = (next: boolean): void => {
-		if (next) {
-			onOpenChange(true);
+		if (next || update.isPending) {
+			onOpenChange(next);
 			return;
 		}
 		if (changed) {
@@ -1000,14 +991,15 @@ export const PriceEditSheet = ({
 							}
 						/>
 					</div>
+					<SheetError error={update.error} />
 				</div>
 				<SheetFooter>
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<SubmitButton pending={update.isPending} onClick={submit}>
-						Save changes
-					</SubmitButton>
+					<Button size="sm" pending={update.isPending} onClick={submit}>
+						Save price
+					</Button>
 				</SheetFooter>
 				<DiscardGuard
 					open={discarding}
@@ -1034,9 +1026,9 @@ export const PriceArchiveDialog = ({
 	const submit = (): void => {
 		archive.mutate(undefined, {
 			onSuccess: () => {
-				toast({
+				toast.success({
 					title: "Price archived",
-					description: `${formatPriceAmount(price)} · ${formatBilling(price)}`,
+					description: priceLine(price),
 				});
 				onOpenChange(false);
 			},
@@ -1060,17 +1052,9 @@ export const PriceArchiveDialog = ({
 					<Button
 						variant="default"
 						size="sm"
-						disabled={archive.isPending}
-						aria-busy={archive.isPending}
+						pending={archive.isPending}
 						onClick={submit}
 					>
-						{archive.isPending ? (
-							<LoaderCircle
-								className="domain-spin"
-								aria-hidden="true"
-								data-icon="inline-start"
-							/>
-						) : null}
 						Archive price
 					</Button>
 				</AlertDialogFooter>
@@ -1092,8 +1076,9 @@ export const PartialPriceAlert = ({
 }): ReactElement => {
 	const client = useDomainClient();
 	const { handshake } = useConnection();
-	const activate = useUpdatePrice(client, partial.priceId);
-	const setDefault = useUpdateProduct(client, productId);
+	const activate = useUpdatePrice(client, partial.priceId, "toast");
+	const created = usePrice(client, partial.priceId);
+	const setDefault = useUpdateProduct(client, productId, "toast");
 	const [activated, setActivated] = useState(false);
 	const activating = partial.failedStep === "activate" && !activated;
 	const pending = activating ? activate.isPending : setDefault.isPending;
@@ -1104,8 +1089,11 @@ export const PartialPriceAlert = ({
 			activate.mutate(
 				{ active: true },
 				{
-					onSuccess: () => {
-						toast({ title: "Price activated" });
+					onSuccess: (saved) => {
+						toast.success({
+							title: "Price activated",
+							description: priceLine(saved),
+						});
 						if (makeDefault) setActivated(true);
 						else onResolved();
 					},
@@ -1117,7 +1105,13 @@ export const PartialPriceAlert = ({
 			{ default_price: partial.priceId },
 			{
 				onSuccess: () => {
-					toast({ title: "Default price updated" });
+					toast.success({
+						title: "Default price updated",
+						description:
+							created.data === undefined
+								? undefined
+								: priceLine(created.data.price),
+					});
 					onResolved();
 				},
 			},
@@ -1142,8 +1136,8 @@ export const PartialPriceAlert = ({
 					<Button
 						variant="outline"
 						size="sm"
-						disabled={handshake.readOnly || pending}
-						aria-busy={pending}
+						pending={pending}
+						disabled={handshake.readOnly}
 						aria-label={
 							handshake.readOnly
 								? disabledActionLabel(action, READ_ONLY_REASON)
@@ -1151,13 +1145,6 @@ export const PartialPriceAlert = ({
 						}
 						onClick={finish}
 					>
-						{pending ? (
-							<LoaderCircle
-								className="domain-spin"
-								aria-hidden="true"
-								data-icon="inline-start"
-							/>
-						) : null}
 						{action}
 					</Button>
 					<Link

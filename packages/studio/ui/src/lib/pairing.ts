@@ -21,12 +21,12 @@ const readHashPairing = (hash: string): Pairing | null => {
 const readStoredPairing = (storage: Storage): Pairing | null => {
 	const raw = storage.getItem(STORAGE_KEY);
 	if (raw === null) return null;
-	const parsed = pairingSchema.safeParse(JSON.parse(raw));
-	if (!parsed.success) {
-		storage.removeItem(STORAGE_KEY);
-		return null;
-	}
-	return parsed.data;
+	try {
+		const parsed = pairingSchema.safeParse(JSON.parse(raw));
+		if (parsed.success) return parsed.data;
+	} catch {}
+	storage.removeItem(STORAGE_KEY);
+	return null;
 };
 
 export const capturePairing = (input: {

@@ -247,6 +247,15 @@ describe("exportScopeLabel", () => {
 		);
 	});
 
+	it("names one row or one plan line in the singular", () => {
+		expect(exportScopeLabel(statement({ rowCount: 1 }), 1)).toBe(
+			"Export 1 row",
+		);
+		expect(exportScopeLabel(planText({ rowCount: 1 }), 1)).toBe(
+			"Export 1 plan line",
+		);
+	});
+
 	it("calls the row cap capped, which is what it is", () => {
 		expect(
 			exportScopeLabel(

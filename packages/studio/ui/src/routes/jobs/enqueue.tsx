@@ -28,11 +28,12 @@ import { Textarea } from "@senly/ui/textarea";
 import { toast } from "@senly/ui/toast";
 import { formatForDisplay } from "@tanstack/react-hotkeys";
 import { useNavigate } from "@tanstack/react-router";
-import { LoaderCircle, Lock } from "lucide-react";
+import { Lock } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement } from "react";
 
 import type { EnqueueInput } from "../../../../src/lanes/jobs/contract";
+import { SheetError } from "../../components/sheet-error";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { formatRelativeTime } from "../../lib/domain-format";
 import { useEnqueueJob, useJobsOverview } from "../../lib/jobs-queries";
@@ -227,16 +228,18 @@ const selectedTemplate = (
 
 const EnqueueForm = ({
 	draft,
+	open,
 	onOpenChange,
 }: {
 	draft: JobDraft | undefined;
+	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
 	const { handshake } = useConnection();
 	const readOnly = handshake.readOnly;
 	const navigate = useNavigate();
 	const overview = useJobsOverview();
-	const enqueue = useEnqueueJob();
+	const enqueue = useEnqueueJob(open ? "inline" : "toast");
 	const [values, setValues] = useState<EnqueueValues>(() =>
 		enqueueFormFor(draft),
 	);
@@ -338,14 +341,14 @@ const EnqueueForm = ({
 					input.delayMs === undefined
 						? undefined
 						: new Date(now.getTime() + input.delayMs).toISOString();
-				toast({
+				toast.success({
 					title: runAt === undefined ? "Job enqueued" : "Job scheduled",
 					description:
 						runAt === undefined
 							? `${input.name} · ${ref.id}`
 							: `${input.name} runs ${formatRelativeTime(runAt, now)}`,
-					actionProps: {
-						children: "Open job",
+					action: {
+						label: "Open job",
 						onClick: () => {
 							void navigate({
 								to: "/jobs/runs/$queue/$id",
@@ -551,6 +554,7 @@ const EnqueueForm = ({
 						/>
 					</div>
 				</div>
+				<SheetError error={enqueue.error} />
 			</div>
 			<SheetFooter>
 				<span
@@ -565,9 +569,9 @@ const EnqueueForm = ({
 				</SheetClose>
 				<Button
 					size="sm"
-					disabled={readOnly || enqueue.isPending}
+					pending={enqueue.isPending}
+					disabled={readOnly}
 					focusableWhenDisabled
-					aria-busy={enqueue.isPending}
 					aria-keyshortcuts="Meta+Enter Control+Enter"
 					aria-label={
 						readOnly
@@ -577,13 +581,6 @@ const EnqueueForm = ({
 					title={`Enqueue job (${formatForDisplay(SUBMIT_HOTKEY)})`}
 					onClick={submit}
 				>
-					{enqueue.isPending ? (
-						<LoaderCircle
-							className="domain-spin"
-							aria-hidden="true"
-							data-icon="inline-start"
-						/>
-					) : null}
 					Enqueue job
 				</Button>
 			</SheetFooter>
@@ -602,7 +599,7 @@ export const EnqueueJobSheet = ({
 }): ReactElement => (
 	<Sheet open={open} onOpenChange={onOpenChange}>
 		<SheetContent side="right" className="customer-sheet">
-			<EnqueueForm draft={draft} onOpenChange={onOpenChange} />
+			<EnqueueForm draft={draft} open={open} onOpenChange={onOpenChange} />
 		</SheetContent>
 	</Sheet>
 );

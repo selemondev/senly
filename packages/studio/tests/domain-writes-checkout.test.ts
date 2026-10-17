@@ -15,7 +15,6 @@ import {
 } from "@/test-support/redis-harness";
 
 import type { CheckoutSessionSummary } from "../src/lanes/domain/contract";
-import { StudioDomainError } from "../src/lanes/domain/errors";
 import {
 	readCheckoutSessionDetail,
 	readCheckoutSessionSummary,
@@ -30,6 +29,7 @@ import type {
 	DomainWriteCallable,
 	DomainWriteCallables,
 } from "../src/lanes/domain/write";
+import { rejection } from "./support/rejection";
 
 const SESSION_ID = "cs_0199a0a0-0000-7000-8000-000000000030";
 const CUSTOMER_ID = "cus_0199a0a0-0000-7000-8000-000000000031";
@@ -60,18 +60,6 @@ const summary: CheckoutSessionSummary = {
 	expiresAt: "2023-11-15T00:13:20.000Z",
 	completedAt: null,
 	createdAt: "2023-11-14T22:13:20.000Z",
-};
-
-const rejection = async (
-	pending: Promise<unknown>,
-): Promise<StudioDomainError> => {
-	try {
-		await pending;
-	} catch (error) {
-		if (error instanceof StudioDomainError) return error;
-		throw error;
-	}
-	throw new Error("expected the write to reject, but it resolved");
 };
 
 const refuse: DomainWriteCallable = async () => {
@@ -209,13 +197,14 @@ describe("checkout session writes", () => {
 		const { api, summaryOf, calls } = checkoutApi({});
 		expect(
 			(
-				await rejection(
+				await rejection(() =>
 					createCheckoutSession(api, { ...BODY, lineItems: [] }, summaryOf),
 				)
 			).code,
 		).toBe("invalid_input");
 		expect(
-			(await rejection(expireCheckoutSession(api, "cs_nope", summaryOf))).code,
+			(await rejection(() => expireCheckoutSession(api, "cs_nope", summaryOf)))
+				.code,
 		).toBe("unknown_checkout_session");
 		expect(calls).toEqual([]);
 	});
@@ -388,14 +377,14 @@ describe.skipIf(writeSkip !== null)(
 				"checkout_session.expired",
 			]);
 
-			const again = await rejection(
+			const again = await rejection(() =>
 				expireCheckoutSession(senly.$api, sessionId, summaryOf),
 			);
 			expect(again.code).toBe("checkout_session_not_open");
 		});
 
 		it("refuses a recurring price in payment mode without making a session", async () => {
-			const refused = await rejection(
+			const refused = await rejection(() =>
 				createCheckoutSession(
 					senly.$api,
 					createBody(recurringPriceId, "k2"),

@@ -51,6 +51,14 @@
 	--senly-radius-large: 0.5rem;
 	--senly-radius-surface: 0.75rem;
 
+	--senly-icon-size-xs: 0.75rem;
+	--senly-icon-size-sm: 0.875rem;
+	--senly-icon-size-md: 1rem;
+	--senly-icon-gap-xs: 0.25rem;
+	--senly-icon-gap-sm: 0.375rem;
+	--senly-icon-gap-md: 0.375rem;
+	--senly-icon-gap-row: 0.5rem;
+
 	--senly-font-sans:
 		"Inter Variable", Inter, ui-sans-serif, system-ui, -apple-system,
 		"Segoe UI", sans-serif;
@@ -72,8 +80,23 @@
 
 	--senly-duration-control: 150ms;
 	--senly-duration-surface: 200ms;
+	--senly-duration-swap: 300ms;
 	--senly-ease-control: cubic-bezier(0.33, 1, 0.68, 1);
 	--senly-ease-surface: cubic-bezier(0.4, 0.36, 0, 1);
+	--senly-ease-swap: linear(
+		0,
+		0.079 5%,
+		0.236 10%,
+		0.403 15%,
+		0.551 20%,
+		0.671 25%,
+		0.764 30%,
+		0.883 40%,
+		0.944 50%,
+		0.974 60%,
+		0.992 75%,
+		1
+	);
 
 	--senly-shadow-hairline: 0 0 0 1px rgb(19 19 22 / 8%);
 	--senly-shadow-card: 0 0 0 1px rgb(19 19 22 / 8%);

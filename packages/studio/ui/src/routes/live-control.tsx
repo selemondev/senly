@@ -29,18 +29,14 @@ export const LiveControl = ({
 			<AnimatePresence mode="popLayout" initial={false}>
 				<motion.span
 					key={live ? "pause" : "play"}
-					className="domain-copy-icon"
+					className="domain-swap-icon"
 					data-icon="inline-start"
 					initial={{ opacity: 0, scale: 0.25, filter: "blur(4px)" }}
 					animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
 					exit={{ opacity: 0, scale: 0.25, filter: "blur(4px)" }}
 					transition={{ type: "spring", duration: 0.3, bounce: 0 }}
 				>
-					{live ? (
-						<Pause size={14} aria-hidden="true" />
-					) : (
-						<Play size={14} aria-hidden="true" />
-					)}
+					{live ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
 				</motion.span>
 			</AnimatePresence>
 			{live ? `Pause live ${subject}` : `Watch live ${subject}`}

@@ -38,6 +38,7 @@ import {
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useTransactionList } from "../../lib/queries";
+import { useRefresh } from "../../lib/use-refresh";
 import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
@@ -165,6 +166,7 @@ export const TransactionsListPage = (): ReactElement => {
 
 	const query = useMemo(() => transactionQueryFromSearch(search), [search]);
 	const list = useTransactionList(client, query);
+	const { refresh, refreshing } = useRefresh(list.refetch);
 	const customerLabel = useCustomerLabel(search.customer);
 
 	const setSearch = (patch: Partial<TransactionsSearch>): void => {
@@ -275,14 +277,11 @@ export const TransactionsListPage = (): ReactElement => {
 						<Button
 							variant="ghost"
 							size="icon"
-							className="domain-list__refresh"
-							aria-label="Refresh"
-							data-busy={list.isFetching}
-							onClick={() => {
-								void list.refetch();
-							}}
+							aria-label="Refresh transactions"
+							pending={refreshing}
+							onClick={refresh}
 						>
-							<RefreshCw size={14} aria-hidden="true" />
+							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
 				</div>
@@ -305,7 +304,7 @@ export const TransactionsListPage = (): ReactElement => {
 						aria-label="Clear customer filter"
 						onClick={() => setSearch({ customer: undefined, ...firstPage })}
 					>
-						<X size={13} aria-hidden="true" />
+						<X aria-hidden="true" />
 					</Button>
 				</div>
 			)}

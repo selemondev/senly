@@ -2,7 +2,7 @@ import { Card } from "@senly/ui/card";
 import { toast } from "@senly/ui/toast";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { Pencil } from "lucide-react";
+import { Pencil, Star } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
@@ -36,7 +36,6 @@ import { TimeCell } from "../../components/time-cell";
 import { physicalId, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { formatMoney, shortId } from "../../lib/domain-format";
 import {
-	useDetachPaymentMethod,
 	useMakeDefaultPaymentMethod,
 	usePaymentMethod,
 } from "../../lib/queries";
@@ -58,6 +57,7 @@ import {
 import {
 	PaymentMethodAttachSheet,
 	PaymentMethodDeleteDialog,
+	PaymentMethodDetachDialog,
 	PaymentMethodMetadataSheet,
 } from "./write";
 
@@ -202,9 +202,9 @@ export const PaymentMethodDetailPage = (): ReactElement => {
 	const [deleted, setDeleted] = useState(false);
 	const detail = usePaymentMethod(client, id, !deleted);
 	const makeDefault = useMakeDefaultPaymentMethod(client);
-	const detach = useDetachPaymentMethod(client, id);
 	const [editing, setEditing] = useState(false);
 	const [attaching, setAttaching] = useState(false);
+	const [detaching, setDetaching] = useState(false);
 	const [removing, setRemoving] = useState(false);
 	const heading = useRef<HTMLHeadingElement>(null);
 
@@ -218,24 +218,16 @@ export const PaymentMethodDetailPage = (): ReactElement => {
 		(detail.data?.subscriptions.some((s) => s.status === "ACTIVE") ?? false);
 
 	const { mutate: setDefault } = makeDefault;
-	const { mutate: detachMethod } = detach;
 
 	const runMakeDefault = useCallback((): void => {
 		setDefault(id, {
 			onSuccess: () =>
-				toast({
+				toast.success({
 					title: "Default payment method changed",
 					description: phoneNumber,
 				}),
 		});
 	}, [setDefault, id, phoneNumber]);
-
-	const runDetach = useCallback((): void => {
-		detachMethod(undefined, {
-			onSuccess: () =>
-				toast({ title: "Payment method detached", description: phoneNumber }),
-		});
-	}, [detachMethod, phoneNumber]);
 
 	const actions = useMemo<StudioAction[]>(() => {
 		if (state === undefined) return [];
@@ -262,10 +254,10 @@ export const PaymentMethodDetailPage = (): ReactElement => {
 		if (writable && attached && !chargedByActive) {
 			found.push({
 				id: "payment-method.detach",
-				label: "Detach payment method",
+				label: "Detach payment method…",
 				group: "This page",
 				keywords: ["remove", "unlink", "customer"],
-				run: runDetach,
+				run: () => setDetaching(true),
 			});
 		}
 		if (writable && state === "detached") {
@@ -306,7 +298,6 @@ export const PaymentMethodDetailPage = (): ReactElement => {
 		attached,
 		chargedByActive,
 		runMakeDefault,
-		runDetach,
 		navigate,
 		id,
 	]);
@@ -359,7 +350,7 @@ export const PaymentMethodDetailPage = (): ReactElement => {
 			id: "edit-metadata",
 			label: "Edit metadata",
 			name: "Edit payment method metadata",
-			icon: <Pencil size={13} aria-hidden="true" data-icon="inline-start" />,
+			icon: <Pencil aria-hidden="true" data-icon="inline-start" />,
 			disabledReason: readOnly,
 			onSelect: () => setEditing(true),
 		});
@@ -369,6 +360,7 @@ export const PaymentMethodDetailPage = (): ReactElement => {
 			id: "make-default",
 			label: "Make default",
 			name: `Make ${paymentMethod.phoneNumber} the default payment method`,
+			icon: <Star aria-hidden="true" data-icon="inline-start" />,
 			disabledReason: readOnly,
 			pending: makeDefault.isPending,
 			onSelect: runMakeDefault,
@@ -380,8 +372,7 @@ export const PaymentMethodDetailPage = (): ReactElement => {
 			label: "Detach",
 			name: `Detach ${paymentMethod.phoneNumber}`,
 			disabledReason: readOnly ?? (chargedByActive ? CHARGED_BY_ACTIVE : null),
-			pending: detach.isPending,
-			onSelect: runDetach,
+			onSelect: () => setDetaching(true),
 		});
 	}
 	if (paymentMethod.state === "detached") {
@@ -440,7 +431,7 @@ export const PaymentMethodDetailPage = (): ReactElement => {
 					<CreatedStamp key="created" iso={paymentMethod.createdAt} />,
 				]}
 				id={paymentMethod.id}
-				idLabel="Copy payment method id"
+				idSubject="payment method ID"
 				actions={
 					<DetailActions
 						menuLabel="More payment method actions"
@@ -537,6 +528,12 @@ export const PaymentMethodDetailPage = (): ReactElement => {
 				paymentMethod={paymentMethod}
 				open={attaching}
 				onOpenChange={setAttaching}
+			/>
+			<PaymentMethodDetachDialog
+				paymentMethod={paymentMethod}
+				landing={heading}
+				open={detaching}
+				onOpenChange={setDetaching}
 			/>
 			<PaymentMethodDeleteDialog
 				paymentMethod={paymentMethod}

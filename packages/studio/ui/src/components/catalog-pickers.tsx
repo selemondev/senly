@@ -156,7 +156,7 @@ const ChosenChips = ({
 								returnFocus.current?.focus();
 							}}
 						>
-							<X size={13} aria-hidden="true" />
+							<X aria-hidden="true" />
 						</Button>
 					</li>
 				);

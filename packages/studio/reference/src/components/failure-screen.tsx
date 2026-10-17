@@ -1,10 +1,51 @@
+import {
+	CodeBlockTab,
+	CodeBlockTabs,
+	CodeBlockTabsList,
+	CodeBlockTabsTrigger,
+} from "fumadocs-ui/components/codeblock";
+import { DynamicCodeBlock } from "fumadocs-ui/components/dynamic-codeblock";
 import { buttonVariants } from "fumadocs-ui/components/ui/button";
 import type { ReactNode } from "react";
 
+import { PackageManagerLogo } from "../../../ui/src/components/package-manager-logo.tsx";
+import {
+	isPackageManager,
+	PACKAGE_MANAGERS,
+	RUNNERS,
+	usePackageManager,
+} from "../../../ui/src/lib/package-manager.ts";
 import { ConnectorError } from "../lib/connector.ts";
 import { StateScreen } from "./state-screen.tsx";
 
-export const STUDIO_COMMAND = "bunx @senly/studio ./src/senly.ts";
+export const StudioCommand = () => {
+	const [manager, setManager] = usePackageManager();
+	return (
+		<CodeBlockTabs
+			className="my-0"
+			value={manager}
+			onValueChange={(next) => {
+				if (isPackageManager(next)) setManager(next);
+			}}
+		>
+			<CodeBlockTabsList aria-label="Package manager">
+				{PACKAGE_MANAGERS.map((item) => (
+					<CodeBlockTabsTrigger key={item} value={item}>
+						<PackageManagerLogo manager={item} />
+						{item}
+					</CodeBlockTabsTrigger>
+				))}
+			</CodeBlockTabsList>
+			<CodeBlockTab value={manager}>
+				<DynamicCodeBlock
+					lang="bash"
+					code={`${RUNNERS[manager]} @senly/studio ./src/senly.ts`}
+					codeblock={{ translate: "no" }}
+				/>
+			</CodeBlockTab>
+		</CodeBlockTabs>
+	);
+};
 
 export const FailureScreen = (props: {
 	error: unknown;
@@ -40,9 +81,7 @@ export const FailureScreen = (props: {
 					Run Senly Studio in your Senly project, then open the API reference
 					link it prints:
 				</p>
-				<pre className="overflow-x-auto rounded-lg bg-fd-muted p-3 font-mono text-xs">
-					{STUDIO_COMMAND}
-				</pre>
+				<StudioCommand />
 			</StateScreen>
 		);
 	}

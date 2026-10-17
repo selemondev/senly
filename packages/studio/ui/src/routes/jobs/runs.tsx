@@ -27,7 +27,7 @@ import {
 } from "@senly/ui/table";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { LoaderCircle, RefreshCw, Search, X } from "lucide-react";
+import { RefreshCw, Search, X } from "lucide-react";
 import type { MouseEvent, ReactElement, ReactNode, RefObject } from "react";
 import { lazy, Suspense, useId, useMemo, useRef, useState } from "react";
 
@@ -57,6 +57,7 @@ import {
 	useJobsOverview,
 } from "../../lib/jobs-queries";
 import { useSearchTerm } from "../../lib/search-term";
+import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
 import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
@@ -498,7 +499,9 @@ export const JobRunsPage = (): ReactElement => {
 		([key, job]) => latest.get(key) ?? job,
 	);
 
-	const [refreshing, setRefreshing] = useState(false);
+	const { refresh, refreshing } = useRefresh(() =>
+		Promise.all([runs.refetch(), activity.refetch()]),
+	);
 	const rowsRef = useListHotkeys({
 		resource: "job_runs",
 		search: { ref: searchInput, label: "Search runs" },
@@ -557,19 +560,11 @@ export const JobRunsPage = (): ReactElement => {
 			<Button
 				variant="outline"
 				size="sm"
-				disabled={runs.isFetchingNextPage}
-				aria-busy={runs.isFetchingNextPage}
+				pending={runs.isFetchingNextPage}
 				onClick={() => {
 					void runs.fetchNextPage();
 				}}
 			>
-				{runs.isFetchingNextPage ? (
-					<LoaderCircle
-						className="domain-spin"
-						aria-hidden="true"
-						data-icon="inline-start"
-					/>
-				) : null}
 				{rows.length === 0 ? "Search older runs" : "Load more runs"}
 			</Button>
 		) : null;
@@ -761,17 +756,11 @@ export const JobRunsPage = (): ReactElement => {
 					<Button
 						variant="ghost"
 						size="icon"
-						className="domain-list__refresh"
-						aria-label="Refresh"
-						data-busy={refreshing}
-						onClick={() => {
-							setRefreshing(true);
-							void Promise.all([runs.refetch(), activity.refetch()]).finally(
-								() => setRefreshing(false),
-							);
-						}}
+						aria-label="Refresh runs"
+						pending={refreshing}
+						onClick={refresh}
 					>
-						<RefreshCw size={14} aria-hidden="true" />
+						<RefreshCw aria-hidden="true" />
 					</Button>
 				</div>
 				{queueSummary === undefined ? null : (
@@ -814,7 +803,7 @@ export const JobRunsPage = (): ReactElement => {
 									searchInput.current?.focus();
 								}}
 							>
-								<X size={13} aria-hidden="true" />
+								<X aria-hidden="true" />
 							</Button>
 						</div>
 					))}

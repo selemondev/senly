@@ -14,7 +14,6 @@ import {
 	redisUnavailableReason,
 } from "@/test-support/redis-harness";
 
-import { StudioDomainError } from "../src/lanes/domain/errors";
 import {
 	archivePrice,
 	createDiscount,
@@ -31,6 +30,7 @@ import type {
 	DomainWriteCallable,
 	DomainWriteCallables,
 } from "../src/lanes/domain/write";
+import { rejection } from "./support/rejection";
 
 const PRODUCT_ID = "prod_0199a0a0-0000-7000-8000-000000000001";
 const PRICE_ID = "price_0199a0a0-0000-7000-8000-000000000002";
@@ -345,26 +345,11 @@ const bodyOf = (calls: PriceCall[], op: PriceStep): unknown => {
 	return call.context.body;
 };
 
-const rejection = async (
-	pending: Promise<unknown>,
-): Promise<StudioDomainError> => {
-	const error = await pending.then(
-		() => {
-			throw new Error("expected the write to reject");
-		},
-		(cause: unknown) => cause,
-	);
-	if (!(error instanceof StudioDomainError)) {
-		throw new Error(`expected a StudioDomainError, got ${String(error)}`);
-	}
-	return error;
-};
-
 describe("catalog product writes without an instance", () => {
 	it("refuses a nameless product before the callable runs", async () => {
 		const { api, calls } = recorder(async () => sdkProduct);
 
-		const error = await rejection(createProduct(api, { name: "" }));
+		const error = await rejection(() => createProduct(api, { name: "" }));
 
 		expect(error.code).toBe("invalid_input");
 		expect(error.message).toMatch(/^name: /);
@@ -412,12 +397,12 @@ describe("catalog product writes without an instance", () => {
 			throw apiError(404, sentence);
 		});
 
-		for (const pending of [
-			updateProduct(api, PRODUCT_ID, { name: "Pro plan" }),
-			setProductActive(api, PRODUCT_ID, true),
-			deleteProduct(api, PRODUCT_ID),
+		for (const write of [
+			() => updateProduct(api, PRODUCT_ID, { name: "Pro plan" }),
+			() => setProductActive(api, PRODUCT_ID, true),
+			() => deleteProduct(api, PRODUCT_ID),
 		]) {
-			const error = await rejection(pending);
+			const error = await rejection(write);
 			expect(error.code).toBe("unknown_product");
 			expect(error.message).toBe(sentence);
 		}
@@ -429,7 +414,9 @@ describe("catalog product writes without an instance", () => {
 			throw apiError(404, sentence);
 		});
 
-		const error = await rejection(createProduct(api, { name: "Pro plan" }));
+		const error = await rejection(() =>
+			createProduct(api, { name: "Pro plan" }),
+		);
 
 		expect(error.code).toBe("invalid_input");
 		expect(error.message).toBe(sentence);
@@ -440,7 +427,9 @@ describe("catalog product writes without an instance", () => {
 			throw new Error("Meter mtr_x not found");
 		});
 
-		const error = await rejection(createProduct(api, { name: "Pro plan" }));
+		const error = await rejection(() =>
+			createProduct(api, { name: "Pro plan" }),
+		);
 
 		expect(error.code).toBe("invalid_input");
 		expect(error.message).toBe("Meter mtr_x not found");
@@ -449,12 +438,12 @@ describe("catalog product writes without an instance", () => {
 	it("refuses to put an answer that is not a product on the wire", async () => {
 		const { api } = recorder(async () => ({ object: "list", data: [] }));
 
-		for (const pending of [
-			createProduct(api, { name: "Pro plan" }),
-			updateProduct(api, PRODUCT_ID, { name: "Pro plan" }),
-			deleteProduct(api, PRODUCT_ID),
+		for (const write of [
+			() => createProduct(api, { name: "Pro plan" }),
+			() => updateProduct(api, PRODUCT_ID, { name: "Pro plan" }),
+			() => deleteProduct(api, PRODUCT_ID),
 		]) {
-			expect((await rejection(pending)).code).toBe("write_failed");
+			expect((await rejection(write)).code).toBe("write_failed");
 		}
 	});
 });
@@ -540,7 +529,7 @@ describe("catalog price writes without an instance", () => {
 			}),
 		});
 
-		const error = await rejection(createPrice(api, graduatedInput));
+		const error = await rejection(() => createPrice(api, graduatedInput));
 
 		expect(ops()).toEqual([
 			"prices.create",
@@ -565,7 +554,7 @@ describe("catalog price writes without an instance", () => {
 			},
 		});
 
-		const error = await rejection(createPrice(api, graduatedInput));
+		const error = await rejection(() => createPrice(api, graduatedInput));
 
 		expect(error.code).toBe("invalid_input");
 		expect(error.message).toBe(
@@ -654,11 +643,11 @@ describe("catalog price writes without an instance", () => {
 			"prices.archive": missing,
 		});
 
-		for (const pending of [
-			updatePrice(api, PRICE_ID, { active: false }, null),
-			archivePrice(api, PRICE_ID),
+		for (const write of [
+			() => updatePrice(api, PRICE_ID, { active: false }, null),
+			() => archivePrice(api, PRICE_ID),
 		]) {
-			const error = await rejection(pending);
+			const error = await rejection(write);
 			expect(error.code).toBe("unknown_price");
 			expect(error.message).toBe(sentence);
 		}
@@ -700,7 +689,7 @@ describe("catalog discount writes without an instance", () => {
 	it("refuses a percentage over 100 before the callable runs", async () => {
 		const { api, calls } = discountRecorder(async () => sdkDiscount);
 
-		const error = await rejection(
+		const error = await rejection(() =>
 			createDiscount(api, { ...discountInput, value: 150 }, NOW),
 		);
 
@@ -715,7 +704,9 @@ describe("catalog discount writes without an instance", () => {
 			throw apiError(409, sentence);
 		});
 
-		const error = await rejection(createDiscount(api, discountInput, NOW));
+		const error = await rejection(() =>
+			createDiscount(api, discountInput, NOW),
+		);
 
 		expect(error.code).toBe("invalid_input");
 		expect(error.message).toBe(sentence);
@@ -727,7 +718,9 @@ describe("catalog discount writes without an instance", () => {
 			throw apiError(404, sentence);
 		});
 
-		const error = await rejection(createDiscount(api, discountInput, NOW));
+		const error = await rejection(() =>
+			createDiscount(api, discountInput, NOW),
+		);
 
 		expect(error.code).toBe("invalid_input");
 		expect(error.message).toBe(sentence);
@@ -775,7 +768,7 @@ describe("catalog discount writes without an instance", () => {
 	it("refuses an update that changes nothing the api lets change", async () => {
 		const { api, calls } = discountRecorder(async () => sdkDiscount);
 
-		const error = await rejection(
+		const error = await rejection(() =>
 			updateDiscount(api, DISCOUNT_ID, { code: "LAUNCH50" }, NOW),
 		);
 
@@ -805,11 +798,11 @@ describe("catalog discount writes without an instance", () => {
 			throw apiError(404, sentence);
 		});
 
-		for (const pending of [
-			updateDiscount(api, DISCOUNT_ID, { active: false }, NOW),
-			deleteDiscount(api, DISCOUNT_ID),
+		for (const write of [
+			() => updateDiscount(api, DISCOUNT_ID, { active: false }, NOW),
+			() => deleteDiscount(api, DISCOUNT_ID),
 		]) {
-			const error = await rejection(pending);
+			const error = await rejection(write);
 			expect(error.code).toBe("unknown_discount");
 			expect(error.message).toBe(sentence);
 		}
@@ -821,12 +814,12 @@ describe("catalog discount writes without an instance", () => {
 			data: [],
 		}));
 
-		for (const pending of [
-			createDiscount(api, discountInput, NOW),
-			updateDiscount(api, DISCOUNT_ID, { active: false }, NOW),
-			deleteDiscount(api, DISCOUNT_ID),
+		for (const write of [
+			() => createDiscount(api, discountInput, NOW),
+			() => updateDiscount(api, DISCOUNT_ID, { active: false }, NOW),
+			() => deleteDiscount(api, DISCOUNT_ID),
 		]) {
-			expect((await rejection(pending)).code).toBe("write_failed");
+			expect((await rejection(write)).code).toBe("write_failed");
 		}
 	});
 });
@@ -932,7 +925,9 @@ describe.skipIf(writeSkip !== null)(
 			const priceId = created.defaultPrice?.id;
 			if (priceId === undefined) throw new Error("expected a default price");
 
-			const refused = await rejection(deleteProduct(senly.$api, created.id));
+			const refused = await rejection(() =>
+				deleteProduct(senly.$api, created.id),
+			);
 			expect(refused.code).toBe("invalid_input");
 			expect(refused.message).toBe(
 				"Cannot delete a product with active prices. Deactivate all prices first.",
@@ -994,7 +989,7 @@ describe.skipIf(writeSkip !== null)(
 		it("archives the price when the api refuses its tier table", async () => {
 			const product = await createProduct(senly.$api, { name: "Refused" });
 
-			const error = await rejection(
+			const error = await rejection(() =>
 				createPrice(senly.$api, {
 					product_id: product.id,
 					currency: "KES",
@@ -1043,7 +1038,9 @@ describe.skipIf(writeSkip !== null)(
 			);
 			expect(row.rows).toEqual([{ archived_at: expect.any(Date) }]);
 
-			const again = await rejection(archivePrice(senly.$api, result.price.id));
+			const again = await rejection(() =>
+				archivePrice(senly.$api, result.price.id),
+			);
 			expect(again.code).toBe("invalid_input");
 			expect(again.message).toBe(
 				`Price '${result.price.id}' is already archived`,
@@ -1095,7 +1092,7 @@ describe.skipIf(writeSkip !== null)(
 			};
 			await createDiscount(senly.$api, draft, new Date());
 
-			const taken = await rejection(
+			const taken = await rejection(() =>
 				createDiscount(senly.$api, draft, new Date()),
 			);
 			expect(taken.code).toBe("invalid_input");
@@ -1103,7 +1100,7 @@ describe.skipIf(writeSkip !== null)(
 				"A discount with code 'D3TAKEN' already exists",
 			);
 
-			const missing = await rejection(
+			const missing = await rejection(() =>
 				createDiscount(
 					senly.$api,
 					{ ...draft, code: "D3MISSING", product_ids: [PRODUCT_ID] },
@@ -1150,7 +1147,9 @@ describe.skipIf(writeSkip !== null)(
 			);
 			expect(targets.rows).toEqual([]);
 
-			const again = await rejection(deleteDiscount(senly.$api, created.id));
+			const again = await rejection(() =>
+				deleteDiscount(senly.$api, created.id),
+			);
 			expect(again.code).toBe("unknown_discount");
 			expect(again.message).toBe(`No discount found with id: '${created.id}'`);
 		});

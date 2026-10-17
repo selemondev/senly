@@ -8,7 +8,7 @@ export interface TicketIconHandle {
 	stopAnimation: () => void;
 }
 
-interface TicketIconProps extends HTMLAttributes<HTMLDivElement> {
+interface TicketIconProps extends HTMLAttributes<HTMLSpanElement> {
 	size?: number;
 }
 
@@ -43,7 +43,7 @@ const TicketIcon = forwardRef<TicketIconHandle, TicketIconProps>(
 		});
 
 		const handleMouseEnter = useCallback(
-			(e: React.MouseEvent<HTMLDivElement>) => {
+			(e: React.MouseEvent<HTMLSpanElement>) => {
 				if (isControlledRef.current) {
 					onMouseEnter?.(e);
 				} else {
@@ -54,7 +54,7 @@ const TicketIcon = forwardRef<TicketIconHandle, TicketIconProps>(
 		);
 
 		const handleMouseLeave = useCallback(
-			(e: React.MouseEvent<HTMLDivElement>) => {
+			(e: React.MouseEvent<HTMLSpanElement>) => {
 				if (isControlledRef.current) {
 					onMouseLeave?.(e);
 				} else {
@@ -65,7 +65,7 @@ const TicketIcon = forwardRef<TicketIconHandle, TicketIconProps>(
 		);
 
 		return (
-			<div
+			<span
 				className={className}
 				onMouseEnter={handleMouseEnter}
 				onMouseLeave={handleMouseLeave}
@@ -103,7 +103,7 @@ const TicketIcon = forwardRef<TicketIconHandle, TicketIconProps>(
 						variants={RIGHT_VARIANTS}
 					/>
 				</svg>
-			</div>
+			</span>
 		);
 	},
 );

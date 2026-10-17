@@ -33,12 +33,10 @@ import {
 	webhookEndpointIdSchema,
 } from "../src/lanes/domain/contract";
 import type { WebhookEndpointSummary } from "../src/lanes/domain/contract";
-import {
-	DOMAIN_ERROR_STATUS,
-	StudioDomainError,
-} from "../src/lanes/domain/errors";
+import { DOMAIN_ERROR_STATUS } from "../src/lanes/domain/errors";
 import { retryWebhookDelivery } from "../src/lanes/domain/write";
 import type { DomainWriteCallable } from "../src/lanes/domain/write";
+import { rejection } from "./support/rejection";
 
 const INTENT_ID = "pi_01234567-89ab-cdef-0123-456789abcdef";
 const EVENT_ID = "evt_01234567-89ab-cdef-0123-456789abcdef";
@@ -49,17 +47,6 @@ const RECEIPT_ID = "01234567-89ab-cdef-0123-456789abcdef";
 const PAYMENT_METHOD_ID = "pm_01234567-89ab-cdef-0123-456789abcdef";
 const BENEFIT_ID = "ben_01234567-89ab-cdef-0123-456789abcdef";
 const GRANT_ID = "bgr_01234567-89ab-cdef-0123-456789abcdef";
-
-const rejection = async (
-	run: () => Promise<unknown>,
-): Promise<StudioDomainError> => {
-	const failure = await run().then(
-		() => null,
-		(error: unknown) => error,
-	);
-	expect(failure).toBeInstanceOf(StudioDomainError);
-	return failure as StudioDomainError;
-};
 
 const payloadContractKey: keyof WebhookEndpointSummary = "eventShape";
 describe("phase 3 id shapes", () => {

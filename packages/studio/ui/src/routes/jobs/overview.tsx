@@ -420,7 +420,7 @@ const AttentionRow = ({ group }: { group: AttentionGroup }): ReactElement => {
 					})}
 				>
 					{action.label}
-					<ArrowRight aria-hidden="true" />
+					<ArrowRight data-icon="inline-end" aria-hidden="true" />
 				</Link>
 			)}
 		</li>

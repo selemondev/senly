@@ -1,12 +1,13 @@
 :where(.senly-badge) {
+	--senly-badge-padding-inline: 0.5rem;
 	box-sizing: border-box;
 	display: inline-flex;
 	align-items: center;
-	gap: 0.25rem;
+	gap: var(--senly-icon-gap-xs, 0.25rem);
 	height: 1.25rem;
 	border: 1px solid transparent;
 	border-radius: var(--senly-radius-small, 0.25rem);
-	padding: 0 0.5rem;
+	padding: 0 var(--senly-badge-padding-inline);
 	color: var(--senly-color-foreground, #131316);
 	font-family: var(--senly-font-sans, "Inter Variable", Inter, sans-serif);
 	font-feature-settings: var(--senly-font-features, "cv01", "ss03", "cv11");
@@ -18,9 +19,18 @@
 }
 
 :where(.senly-badge > svg) {
-	width: 0.75rem;
-	height: 0.75rem;
+	flex-shrink: 0;
+	width: var(--senly-icon-size-xs, 0.75rem);
+	height: var(--senly-icon-size-xs, 0.75rem);
 	pointer-events: none;
+}
+
+:where(.senly-badge:has(> [data-icon="inline-start"])) {
+	padding-inline-start: calc(var(--senly-badge-padding-inline) - 2px);
+}
+
+:where(.senly-badge:has(> [data-icon="inline-end"])) {
+	padding-inline-end: calc(var(--senly-badge-padding-inline) - 2px);
 }
 
 :where(.senly-badge--default) {

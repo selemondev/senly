@@ -6,6 +6,7 @@ import { useCallback, useId, useMemo, useRef, useState } from "react";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
 import { Calendar } from "./calendar";
+import { XIcon } from "./icons";
 import { Input } from "./input";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 
@@ -95,19 +96,6 @@ function CalendarGlyph() {
 			/>
 			<path
 				d="M2.5 6.5h11M5.5 2v3M10.5 2v3"
-				stroke="currentColor"
-				strokeWidth="1.5"
-				strokeLinecap="round"
-			/>
-		</svg>
-	);
-}
-
-function ClearGlyph() {
-	return (
-		<svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-			<path
-				d="m4.5 4.5 7 7m0-7-7 7"
 				stroke="currentColor"
 				strokeWidth="1.5"
 				strokeLinecap="round"
@@ -383,7 +371,7 @@ function DateTimePicker({
 						triggerRef.current?.focus();
 					}}
 				>
-					<ClearGlyph />
+					<XIcon />
 				</Button>
 			) : null}
 		</div>

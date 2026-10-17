@@ -8,7 +8,6 @@ import {
 } from "../src/lanes/domain";
 import { TEST_CLOCK_TIMELINE_LIMIT } from "../src/lanes/domain/contract";
 import type { TestClockSummary } from "../src/lanes/domain/contract";
-import { StudioDomainError } from "../src/lanes/domain/errors";
 import type { DomainContext } from "../src/lanes/domain/read";
 import {
 	advanceTestClock,
@@ -19,6 +18,7 @@ import type {
 	DomainWriteCallable,
 	DomainWriteCallables,
 } from "../src/lanes/domain/write";
+import { rejection } from "./support/rejection";
 
 const CLOCK_UUID = "0199a0a0-0000-7000-8000-000000000070";
 const CLOCK_ID = `clock_${CLOCK_UUID}`;
@@ -49,18 +49,6 @@ const CLOCK_SUMMARY: TestClockSummary = {
 	advanceTarget: null,
 	failure: null,
 	createdAt: new Date(1_790_000_000 * 1000).toISOString(),
-};
-
-const rejection = async (
-	pending: Promise<unknown>,
-): Promise<StudioDomainError> => {
-	try {
-		await pending;
-	} catch (error) {
-		if (error instanceof StudioDomainError) return error;
-		throw error;
-	}
-	throw new Error("expected the call to reject, but it resolved");
 };
 
 const refusal = (
@@ -173,7 +161,7 @@ describe("test clock writes", () => {
 
 	it("refuses a nameless clock before reaching the api", async () => {
 		const { api, calls } = clockApi({});
-		const error = await rejection(
+		const error = await rejection(() =>
 			createTestClock(api, { name: " ", frozenTime: "2026-01-01T00:00:00Z" }),
 		);
 		expect(error.code).toBe("invalid_input");
@@ -256,7 +244,7 @@ describe("test clock writes", () => {
 					throw cause;
 				},
 			});
-			const error = await rejection(
+			const error = await rejection(() =>
 				advanceTestClock(api, CLOCK_ID, { to: "2026-02-01T00:00:00Z" }),
 			);
 			expect([error.code, error.message]).toEqual([code, cause.message]);
@@ -291,7 +279,7 @@ describe("test clock writes", () => {
 				});
 			},
 		});
-		const error = await rejection(
+		const error = await rejection(() =>
 			advanceTestClock(api, CLOCK_ID, { to: "2034-01-01T00:00:00Z" }),
 		);
 		expect([error.code, error.message]).toEqual([
@@ -323,14 +311,14 @@ describe("test clock writes", () => {
 				);
 			},
 		});
-		expect((await rejection(deleteTestClock(missing.api, CLOCK_ID))).code).toBe(
-			"unknown_test_clock",
-		);
+		expect(
+			(await rejection(() => deleteTestClock(missing.api, CLOCK_ID))).code,
+		).toBe("unknown_test_clock");
 	});
 
 	it("reports test clocks off when the app's core has none", async () => {
 		const { api } = clockApi({}, { testClocks: false });
-		const error = await rejection(
+		const error = await rejection(() =>
 			createTestClock(api, {
 				name: "Renewals",
 				frozenTime: "2026-01-01T00:00:00Z",
