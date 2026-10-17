@@ -27,7 +27,9 @@ const scriptedDeps = (polls: { runnable?: Job[]; delayed?: Job[] }[]) => {
 	};
 	const payment = {
 		qualifiedName: "bull:test-payment",
-		client: Promise.resolve({ hgetall: async () => ({}) }),
+		getBackend: () => ({
+			client: Promise.resolve({ hgetall: async () => ({}) }),
+		}),
 		getJobs: async () => {
 			poll += 1;
 			return current().runnable ?? [];
