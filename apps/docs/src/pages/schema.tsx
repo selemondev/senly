@@ -59,6 +59,7 @@ export default async function SchemaPage() {
 					label: "Read the migrate reference",
 					href: "/docs/cli#migrate",
 				}}
+				reverse
 			/>
 			<Band tone="inverse" notch="both">
 				<FeatureSection
@@ -89,6 +90,7 @@ export default async function SchemaPage() {
 					"Rejects duplicate plugin names and dependency cycles.",
 				]}
 				media={media.plugins}
+				reverse
 			/>
 			<Band tone="inverse" notch="both">
 				<FeatureSection
