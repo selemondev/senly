@@ -353,7 +353,7 @@ Call `simulatePaybill` with the number of an open invoice on the clock: the invo
 
 ### Refund
 
-Create a refund with `billing.refunds.create({ payment_intent_id })` for a full refund, or add `amount` for a partial one. A full refund of a subscription payment revokes its benefits. Queue a `refund` outcome to test a failed reversal.
+Create a refund with `billing.refunds.create({ payment_intent_id })` for a full refund, or add `amount` for a partial one. A full refund revokes the benefits of a one-time payment; subscription benefits stay until the subscription ends. Queue a `refund` outcome to test a failed reversal.
 
 ### Agent orders
 

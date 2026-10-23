@@ -158,8 +158,6 @@ export const retrieveBenefitPortal = (rateLimiter: RateLimiters) =>
 						grant.benefit_id,
 					);
 
-					// The versioned BenefitResponse zod enum lists only the original four
-					// types; the DB enum carries FILE_DOWNLOADS, so compare as strings.
 					const benefitType = benefit?.type as string | undefined;
 					const files =
 						benefitType === BenefitType.FILE_DOWNLOADS

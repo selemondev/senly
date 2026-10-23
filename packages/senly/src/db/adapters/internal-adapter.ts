@@ -8097,6 +8097,17 @@ export const createInternalAdapter = (
 			]);
 		},
 
+		revokePendingGrantsForBenefit: async (benefitId) => {
+			return updateMany(
+				"benefit_grants",
+				[
+					{ field: "benefit_id", value: benefitId },
+					{ field: "status", value: "PENDING" },
+				],
+				{ status: "REVOKED", revoked_at: now() },
+			);
+		},
+
 		listBenefits: async (limit, starting_after, ending_before, where) => {
 			const filters: Where[] = [{ field: "deleted", value: false }];
 			if (where?.type) filters.push({ field: "type", value: where.type });
