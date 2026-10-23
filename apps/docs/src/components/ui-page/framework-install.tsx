@@ -68,13 +68,13 @@ function Setup({
 			{...(variant === undefined
 				? {}
 				: FRAMEWORK_CHOICE.variant(variant, DEFAULT_FRAMEWORK))}
-			className="flex w-full flex-col items-center"
+			className="contents"
 		>
 			<div
 				role="tablist"
 				aria-label="Framework"
 				onKeyDown={onKeyDown}
-				className="mt-8 flex max-w-full items-stretch gap-1"
+				className="mt-8 -ml-3 flex max-w-full items-stretch gap-1 lg:col-start-1 lg:row-start-3"
 			>
 				{FRAMEWORKS.map((item, index) => {
 					const selected = index === current;
@@ -115,17 +115,17 @@ function Setup({
 				id={`${baseId}-panel`}
 				role="tabpanel"
 				aria-labelledby={`${baseId}-tab-${framework}`}
-				className="mt-3 flex max-w-full min-w-0"
+				className="mt-3 flex min-w-0 lg:col-start-1 lg:row-start-4"
 			>
 				<InstallTabsView commands={setup.commands} surface="band" />
 			</div>
-			<div className="mt-8">{action}</div>
+			<div className="mt-8 lg:col-start-1 lg:row-start-5">{action}</div>
 			<CodeWindowView
 				id={`${baseId}-code`}
 				files={[setup.file]}
 				contentKey={framework}
 				label={`${FRAMEWORK_LABELS[framework]} checkout example`}
-				className="mt-10 w-full max-w-3xl min-w-0 text-left"
+				className="mt-10 min-w-0 text-left lg:col-start-2 lg:row-[1/-1] lg:mt-0"
 			/>
 		</div>
 	);

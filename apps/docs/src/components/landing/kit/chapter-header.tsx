@@ -1,11 +1,14 @@
 import type { ReactNode } from "react";
 
+import { cn } from "./cn";
+
 interface ChapterHeaderBaseProps {
 	id?: string;
 	label: string;
 	title: string;
 	continuation?: string;
 	lede?: string;
+	align?: "center" | "left";
 }
 
 export type ChapterHeaderProps = ChapterHeaderBaseProps &
@@ -20,12 +23,19 @@ export function ChapterHeader({
 	title,
 	continuation,
 	lede,
+	align = "center",
 	action,
 	actionSlot,
 }: ChapterHeaderProps) {
 	const external = action ? /^https?:/.test(action.href) : false;
+	const center = align === "center";
 	return (
-		<header className="mx-auto flex flex-col items-center gap-4 text-center">
+		<header
+			className={cn(
+				"flex flex-col gap-4",
+				center ? "mx-auto items-center text-center" : "items-start",
+			)}
+		>
 			<p className="text-sm font-medium text-brand-text">{label}</p>
 			<h2
 				id={id ? `${id}-title` : undefined}
@@ -37,7 +47,12 @@ export function ChapterHeader({
 				) : null}
 			</h2>
 			{lede ? (
-				<p className="mx-auto max-w-xl text-base text-pretty text-fd-muted-foreground md:text-lg">
+				<p
+					className={cn(
+						"max-w-xl text-base text-pretty text-fd-muted-foreground md:text-lg",
+						center && "mx-auto",
+					)}
+				>
 					{lede}
 				</p>
 			) : null}
