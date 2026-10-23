@@ -13,3 +13,12 @@ export { createSenly, createSenlyEndpoint } from "./init";
 export { DEFAULT_VERSION } from "./utils/version";
 export type { SenlyOptions } from "./types/init";
 export * from "./plugins";
+export {
+	type BrowserCustomerState,
+	type CustomerState,
+	type CustomerStateBenefit,
+	type CustomerStateGrant,
+	check,
+	checkFlag,
+	toBrowserState,
+} from "@senly/shared";
