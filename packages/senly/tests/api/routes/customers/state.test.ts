@@ -1,0 +1,212 @@
+import { ApiError, EndpointError } from "@senly/errors";
+import { describe, expect, test } from "vitest";
+
+import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import {
+	retrieveCustomerState,
+	retrieveCustomerStateByExternalId,
+} from "@/core/api/routes/customers/index";
+import type {
+	BenefitGrantResponse,
+	BenefitResponse,
+	CustomerResponse,
+} from "@/core/schemas";
+import type { PaymentContext } from "@/core/types/context";
+import type { RateLimiters } from "@/core/types/redis";
+
+const CUSTOMER_ID = "cus_01923f3a-7c2e-7000-8000-000000000001";
+const BENEFIT_ID = "ben_01923f3a-7c2e-7000-8000-000000000002";
+const GRANT_ID = "bgr_01923f3a-7c2e-7000-8000-000000000003";
+const PAYMENT_INTENT_ID = "pi_01923f3a-7c2e-7000-8000-000000000004";
+
+const passthrough = createPaymentMiddleware(async () => ({}));
+const rateLimiters = {
+	read: passthrough,
+	create: passthrough,
+	update: passthrough,
+	delete: passthrough,
+} as unknown as RateLimiters;
+
+const customer: CustomerResponse = {
+	id: CUSTOMER_ID,
+	object: "customer",
+	phone_number: null,
+	first_name: "Ada",
+	last_name: null,
+	email: "customer@example.com",
+	external_id: "auth0|123",
+	default_payment_method: null,
+	test_clock_id: null,
+	deleted: false,
+	deleted_at: null,
+	metadata: {},
+	created_at: 1_700_000_000,
+	updated_at: null,
+};
+
+const benefit: BenefitResponse = {
+	id: BENEFIT_ID,
+	object: "benefit",
+	type: "CUSTOM",
+	name: "Priority support",
+	slug: "priority-support",
+	description: null,
+	properties: {},
+	active: true,
+	metadata: null,
+	created_at: 1_700_000_000,
+	updated_at: null,
+};
+
+const grant: BenefitGrantResponse = {
+	id: GRANT_ID,
+	object: "benefit_grant",
+	benefit_id: BENEFIT_ID,
+	customer_id: CUSTOMER_ID,
+	subscription_id: null,
+	payment_intent_id: PAYMENT_INTENT_ID,
+	status: "GRANTED",
+	granted_at: 1_700_000_100,
+	revoked_at: null,
+	properties: { note: "Support" },
+	error: null,
+	metadata: null,
+	created_at: 1_700_000_100,
+	updated_at: null,
+};
+
+const buildContext = (
+	internalAdapter: Partial<PaymentContext["internalAdapter"]>,
+) =>
+	({
+		options: { version: "2026-08-27" },
+		version: "2026-08-27",
+		appName: "test",
+		baseURL: "https://merchant.example.com",
+		internalAdapter: {
+			findCustomerStateVersion: async (id: string) =>
+				id === CUSTOMER_ID ? 7 : null,
+			findCustomerById: async (id: string) =>
+				id === CUSTOMER_ID ? customer : null,
+			findGrantedBenefitGrantsByCustomer: async () => [grant],
+			findBenefitsByIds: async () => [benefit],
+			findSubscriptionPeriodsByIds: async () => [],
+			findLicenseKeysByGrants: async () => [],
+			findBenefitFilesByBenefits: async () => [],
+			findBenefitFulfillmentsByGrants: async () => [],
+			findBenefitOauthLinkProviders: async () => [],
+			findMetersBySlugs: async () => [],
+			findMeterCreditBalances: async () => [],
+			...internalAdapter,
+		},
+		runtimeEvents: { emit: <T>(value: T) => value },
+	}) as unknown as PaymentContext;
+
+const expectApiError = async (
+	operation: () => Promise<unknown>,
+): Promise<ApiError> => {
+	try {
+		await operation();
+	} catch (error) {
+		const cause = error instanceof EndpointError ? error.cause : error;
+		expect(cause).toBeInstanceOf(ApiError);
+		return cause as ApiError;
+	}
+	throw new Error("expected the endpoint to throw");
+};
+
+const expectedBenefits = [
+	{
+		benefit_id: BENEFIT_ID,
+		slug: "priority-support",
+		name: "Priority support",
+		type: "CUSTOM",
+		grants: [
+			{
+				id: GRANT_ID,
+				granted_at: 1_700_000_100,
+				properties: { note: "Support" },
+				source: { kind: "payment", payment_intent_id: PAYMENT_INTENT_ID },
+			},
+		],
+	},
+];
+
+describe("GET /customers/:id/state", () => {
+	test("returns the state", async () => {
+		const response = (await retrieveCustomerState(rateLimiters)({
+			params: { id: CUSTOMER_ID },
+			context: buildContext({}),
+			asResponse: true,
+		})) as Response;
+
+		expect(response.status).toBe(200);
+		const body = (await response.json()) as Record<string, unknown>;
+		expect(body).toMatchObject({
+			object: "customer_state",
+			customer_id: CUSTOMER_ID,
+			version: 7,
+			benefits: expectedBenefits,
+		});
+		expect(typeof body.generated_at).toBe("number");
+	});
+
+	test("404 for an unknown id", async () => {
+		const error = await expectApiError(() =>
+			retrieveCustomerState(rateLimiters)({
+				params: { id: "cus_01923f3a-7c2e-7000-8000-0000000000ff" },
+				context: buildContext({}),
+				asResponse: true,
+			}),
+		);
+
+		expect(Number(error.statusCode)).toBe(404);
+		expect(error.errorCode).toBe("CUSTOMER_NOT_FOUND");
+	});
+});
+
+describe("GET /customers/external/:external_id/state", () => {
+	const lookups = (received: string[]) =>
+		buildContext({
+			findCustomerByExternalId: async (externalId: string) => {
+				received.push(externalId);
+				return customer;
+			},
+		});
+
+	test("decodes a percent-encoded external id", async () => {
+		const received: string[] = [];
+		const response = (await retrieveCustomerStateByExternalId(rateLimiters)({
+			params: { external_id: "auth0%7C123" },
+			context: lookups(received),
+			asResponse: true,
+		})) as Response;
+
+		expect(response.status).toBe(200);
+		expect(received).toEqual(["auth0|123"]);
+	});
+
+	test("keeps a raw external id that is not valid percent-encoding", async () => {
+		const received: string[] = [];
+		await retrieveCustomerStateByExternalId(rateLimiters)({
+			params: { external_id: "100%" },
+			context: lookups(received),
+			asResponse: true,
+		});
+
+		expect(received).toEqual(["100%"]);
+	});
+
+	test("404 for an unknown external id", async () => {
+		const error = await expectApiError(() =>
+			retrieveCustomerStateByExternalId(rateLimiters)({
+				params: { external_id: "missing" },
+				context: buildContext({ findCustomerByExternalId: async () => null }),
+				asResponse: true,
+			}),
+		);
+
+		expect(Number(error.statusCode)).toBe(404);
+		expect(error.errorCode).toBe("CUSTOMER_NOT_FOUND");
+	});
+});

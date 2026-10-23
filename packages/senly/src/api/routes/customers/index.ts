@@ -38,6 +38,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { buildCustomerState } from "@/core/benefits/customer-state";
 import { realClock } from "@/core/context/clock";
 import {
 	isUniqueConstraintViolation,
@@ -243,6 +244,76 @@ const customerExample = {
 	},
 	created_at: 1756290000,
 	updated_at: null,
+};
+
+const customerStateExample = {
+	object: "customer_state",
+	customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+	version: 4,
+	generated_at: 1756290600,
+	benefits: [
+		{
+			benefit_id: "ben_01923f3a-7c2e-7000-8000-000000000010",
+			slug: "api-credits",
+			name: "API credits",
+			type: "CREDITS",
+			meter_slug: "api-calls",
+			units: 1000,
+			available: 640,
+			grants: [
+				{
+					id: "bgr_01923f3a-7c2e-7000-8000-000000000020",
+					granted_at: 1756290000,
+					properties: { meter_slug: "api-calls", units: 1000 },
+					source: {
+						kind: "subscription",
+						subscription_id: "sub_01923f3a-7c2e-7000-8000-000000000030",
+						status: "ACTIVE",
+						current_period_end: 1758968400,
+						cancel_at_period_end: false,
+					},
+				},
+			],
+		},
+	],
+};
+
+const customerStateDescription =
+	"Returns the benefits a customer holds through live grants, with the source of each grant. `allowed` from `check` and `checkFlag` means the customer holds a live grant. The server decides access with a fresh `state()`. On `customer.state_changed` or `benefit.updated`, apps refetch the state and keep it when its `version` is higher than the one held.";
+
+const customerStateResponses = {
+	"200": {
+		description: "Customer state retrieved successfully",
+		headers: { ...commonHeaders },
+		content: {
+			"application/json": {
+				schema: { $ref: "#/components/schemas/CustomerState" },
+				example: customerStateExample,
+			},
+		},
+	},
+	"404": {
+		description: "Customer not found",
+		headers: { ...commonHeaders },
+		content: {
+			"application/json": {
+				schema: errorSchema("invalid_request_error", ["CUSTOMER_NOT_FOUND"]),
+			},
+		},
+	},
+	"429": rateLimitResponse,
+	"500": internalErrorResponse,
+	"503": serviceUnavailableResponse,
+};
+
+// HTTP requests deliver path params percent-encoded; in-process SDK calls pass them raw, where a literal `%` throws.
+const decodePathParam = (value: string): string => {
+	try {
+		return decodeURIComponent(value);
+	} catch (error) {
+		if (error instanceof URIError) return value;
+		throw error;
+	}
 };
 
 export const createCustomer = (rateLimiter: RateLimiters) =>
@@ -623,6 +694,103 @@ export const retrieveCustomer = (rateLimiter: RateLimiters) =>
 				});
 				throw error;
 			}
+		},
+	);
+
+export const retrieveCustomerState = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/customers/:id/state",
+		{
+			method: "GET",
+			operationId: "retrieveCustomerState",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			metadata: {
+				$Infer: {
+					body: {},
+				},
+				openapi: openapi({
+					summary: "Retrieve a customer's state",
+					tags: ["Customers"],
+					description: customerStateDescription,
+					parameters: [
+						{
+							name: "id",
+							in: "path",
+							required: true,
+							schema: {
+								type: "string",
+							},
+							description: "The customer's identifier",
+						},
+					],
+					responses: customerStateResponses,
+				}),
+			},
+		},
+		async (ctx) => {
+			const { id } = ctx.params;
+			const state = await buildCustomerState(ctx.context.internalAdapter, id);
+
+			if (!state) {
+				throw new ApiError(
+					`No customer found with id: '${id}'`,
+					"CUSTOMER_NOT_FOUND",
+					404,
+				);
+			}
+
+			return ctx.json(state, { status: 200 });
+		},
+	);
+
+export const retrieveCustomerStateByExternalId = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/customers/external/:external_id/state",
+		{
+			method: "GET",
+			operationId: "retrieveCustomerStateByExternalId",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			metadata: {
+				$Infer: {
+					body: {},
+				},
+				openapi: openapi({
+					summary: "Retrieve a customer's state by external id",
+					tags: ["Customers"],
+					description: customerStateDescription,
+					parameters: [
+						{
+							name: "external_id",
+							in: "path",
+							required: true,
+							schema: {
+								type: "string",
+							},
+							description:
+								"The customer's identifier in an external system, percent-encoded",
+						},
+					],
+					responses: customerStateResponses,
+				}),
+			},
+		},
+		async (ctx) => {
+			const externalId = decodePathParam(ctx.params.external_id);
+			const customer =
+				await ctx.context.internalAdapter.findCustomerByExternalId(externalId);
+			const state = customer
+				? await buildCustomerState(ctx.context.internalAdapter, customer.id)
+				: null;
+
+			if (!state) {
+				throw new ApiError(
+					`No customer found with external_id: '${externalId}'`,
+					"CUSTOMER_NOT_FOUND",
+					404,
+				);
+			}
+
+			return ctx.json(state, { status: 200 });
 		},
 	);
 
