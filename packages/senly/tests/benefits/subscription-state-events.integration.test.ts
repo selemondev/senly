@@ -5,11 +5,13 @@ import {
 	CollectionMethod,
 	Currency,
 	EventsEnum,
+	Model,
 	PaymentIntentStatus,
 	PaymentProviders,
 	Price,
 	Product,
 	SubscriptionStatus,
+	UsageAggregation,
 } from "@senly/shared";
 import type { Job } from "bullmq";
 import {
@@ -42,7 +44,11 @@ import {
 	handleSubscriptionResume,
 	handleSubscriptionTrialEnd,
 } from "@/core/queue/workers/worker";
-import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
+import {
+	meterCreateSchema,
+	priceCreateSchema,
+	productCreateRequestSchema,
+} from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type {
 	InternalQueues,
@@ -330,6 +336,13 @@ describe.skipIf(skip !== null)(
 			return rows.map((row) => row.version);
 		};
 
+		const deadlocks = async () => {
+			const { rows } = await kit.pool.query<{ deadlocks: string }>(
+				"select deadlocks from pg_stat_database where datname = current_database()",
+			);
+			return Number(rows[0]?.deadlocks ?? 0);
+		};
+
 		const expectOneStateEventWith = async (
 			eventType: string,
 			objectId: string,
@@ -441,6 +454,136 @@ describe.skipIf(skip !== null)(
 				);
 				expect(await stateVersions(customer.id)).toEqual([1, 2]);
 			});
+
+			test("an immediate cancel and a credits grant for one customer and meter at the same time do not deadlock", async () => {
+				const deadlocksBefore = await deadlocks();
+
+				for (let iteration = 0; iteration < 10; iteration++) {
+					seq += 1;
+					const key = `${Date.now()}_${seq}`;
+					const meter = await kit.internalAdapter.createMeter(
+						meterCreateSchema.parse({
+							name: `Calls ${key}`,
+							slug: `calls_${key}`,
+							event_name: `calls.${key}`,
+							aggregation: UsageAggregation.SUM,
+							aggregation_property: "quantity",
+							active: true,
+						}),
+					);
+					const product = await kit.internalAdapter.createProduct(
+						productCreateRequestSchema.parse({
+							name: `Metered plan ${key}`,
+							type: Product.SERVICE,
+						}),
+					);
+					const price = await kit.internalAdapter.createPrice(
+						priceCreateSchema.parse({
+							product_id: product.id,
+							meter_id: meter.id,
+							unit_amount: 100,
+							currency: Currency.KES,
+							type: Price.METERED,
+							pricing_model: Model.PER_UNIT,
+							usage_aggregation: UsageAggregation.SUM,
+							billing_interval: "MONTH",
+							billing_interval_count: 1,
+						}),
+					);
+					const externalId = `ext-${key}`;
+					const customer = await kit.internalAdapter.createCustomer({
+						email: `state-credits-${key}@example.com`,
+						first_name: "Wambui",
+						phone_number: `+2547${String(seq).padStart(8, "0")}`,
+						external_id: externalId,
+					});
+					const subscription = await kit.internalAdapter.createSubscription({
+						customer_id: customer.id,
+						items: [{ price_id: price.id, quantity: 1 }],
+						collection_method: CollectionMethod.SEND_INVOICE,
+						days_until_due: 7,
+						cancel_at_period_end: false,
+					});
+					await kit.pool.query(
+						`update subscriptions
+						   set status = 'ACTIVE', current_period_start = $2, current_period_end = $3
+						 where id = $1`,
+						[
+							stripPrefix(subscription.id),
+							new Date(Date.now() - 10 * DAY_MS),
+							new Date(Date.now() + 20 * DAY_MS),
+						],
+					);
+					await kit.internalAdapter.createUsageEvent({
+						external_customer_id: externalId,
+						event_name: meter.event_name,
+						properties: { quantity: 7 },
+						idempotency_key: `usage-${key}`,
+						timestamp: new Date(Date.now() - DAY_MS),
+					});
+					await kit.internalAdapter.insertCustomerMeterCredit({
+						customer_id: customer.id,
+						meter_id: meter.id,
+						amount: 100,
+					});
+					const benefit = await kit.internalAdapter.createBenefit({
+						type: BenefitType.CREDITS,
+						name: `100 credits ${key}`,
+						slug: `state-credits-${key}`,
+						properties: { meter_slug: meter.slug, units: 100 },
+					});
+					const intent = await kit.internalAdapter.createPaymentIntent({
+						amount: AMOUNT,
+						currency: Currency.KES,
+						phone_number: customer.phone_number ?? "+254700000000",
+						customer_id: customer.id,
+						provider: PaymentProviders.DARAJA,
+					});
+					await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
+						intent.id,
+						[PaymentIntentStatus.REQUIRES_CONFIRMATION],
+						{ status: PaymentIntentStatus.SUCCEEDED, completed_at: new Date() },
+					);
+
+					const [canceled] = await Promise.all([
+						invoke(cancelSubscription(rateLimiters), {
+							method: "POST",
+							params: { id: subscription.id },
+							body: { cancel_at_period_end: false, prorate: false },
+						}),
+						grantBenefitsForPurchase(context, {
+							customerId: customer.id,
+							benefitIds: [benefit.id],
+							paymentIntentId: intent.id,
+						}),
+					]);
+
+					expect(canceled.status).toBe(200);
+					expect(await subscriptionStatus(stripPrefix(subscription.id))).toBe(
+						SubscriptionStatus.CANCELED,
+					);
+					const grants = await kit.pool.query<{ status: string }>(
+						"select status from benefit_grants where customer_id = $1",
+						[stripPrefix(customer.id)],
+					);
+					expect(grants.rows.map((row) => row.status)).toEqual([
+						BenefitGrantStatus.GRANTED,
+					]);
+					const consumed = await kit.pool.query<{ amount: number }>(
+						"select amount from customer_meter_credit_consumptions where customer_id = $1",
+						[stripPrefix(customer.id)],
+					);
+					expect(consumed.rows.map((row) => Number(row.amount))).toEqual([7]);
+					const balance = await kit.pool.query<{ available: number }>(
+						"select available from customer_meter_credit_balances where customer_id = $1 and meter_id = $2",
+						[stripPrefix(customer.id), stripPrefix(meter.id)],
+					);
+					expect(Number(balance.rows[0]?.available)).toBe(193);
+					expect(await stateVersions(customer.id)).toEqual([1, 2]);
+				}
+
+				expect(await deadlocks()).toBe(deadlocksBefore);
+			}, 120_000);
 		});
 
 		describe("subscription jobs", () => {
@@ -711,12 +854,6 @@ describe.skipIf(skip !== null)(
 			});
 
 			test("a payment failure and a grant for one customer at the same time do not deadlock", async () => {
-				const deadlocks = async () => {
-					const { rows } = await kit.pool.query<{ deadlocks: string }>(
-						"select deadlocks from pg_stat_database where datname = current_database()",
-					);
-					return Number(rows[0]?.deadlocks ?? 0);
-				};
 				const deadlocksBefore = await deadlocks();
 
 				for (let iteration = 0; iteration < 10; iteration++) {

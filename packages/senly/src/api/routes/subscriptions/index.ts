@@ -1869,6 +1869,9 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 							ctx.context.internalAdapter,
 							{
 								execute: async () => {
+									// Customer bump before the balance lock the closing invoice takes, as in the grant path.
+									await ctx.context.internalAdapter.lockSubscription(id);
+									await emitSubscriptionStateChanged(ctx, existing.customer_id);
 									const canceled =
 										await ctx.context.internalAdapter.cancelSubscription(id, {
 											cancel_at_period_end,
@@ -1905,10 +1908,6 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 												},
 											);
 									}
-									await emitSubscriptionStateChanged(
-										ctx,
-										subscription.customer_id,
-									);
 									return subscription;
 								},
 
@@ -2430,6 +2429,9 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 							ctx.context.internalAdapter,
 							{
 								execute: async () => {
+									// Customer bump before the balance lock a restarted period's invoice takes, as in the grant path.
+									await ctx.context.internalAdapter.lockSubscription(id);
+									await emitSubscriptionStateChanged(ctx, existing.customer_id);
 									const outcome = await resumeSubscriptionInTransaction(
 										ctx.context.internalAdapter,
 										id,
@@ -2455,10 +2457,6 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 										);
 									}
 
-									await emitSubscriptionStateChanged(
-										ctx,
-										outcome.subscription.customer_id,
-									);
 									return outcome;
 								},
 								event: ({ subscription }) => ({

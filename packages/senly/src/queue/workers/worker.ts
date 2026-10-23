@@ -203,6 +203,32 @@ const emitJobStateChanged = (
 		customerId,
 	);
 
+// Cancel and resume can write an invoice that spends meter credits; the grant path takes subscription, then customer, then balance.
+const lockSubscriptionAndEmitStateChanged = async (
+	internalAdapter: InternalAdapter,
+	apiVersion: ApiVersion,
+	job: Job<SubscriptionJobData>,
+	subscription: SubscriptionResponse,
+) => {
+	await internalAdapter.lockSubscription(subscription.id);
+	await emitJobStateChanged(
+		internalAdapter,
+		apiVersion,
+		job,
+		subscription.customer_id,
+	);
+};
+
+// Thrown inside the transaction when the update loses, so the state bump taken before it rolls back.
+class LostSubscriptionUpdate extends Error {}
+
+const unlessLostSubscriptionUpdate = (error: unknown) => {
+	if (error instanceof LostSubscriptionUpdate) {
+		return { result: null, event: null };
+	}
+	throw error;
+};
+
 const reschedulePaymentStatusCheck = async (
 	queues: InternalQueues,
 	data: PaymentStatusCheckJobData,
@@ -3116,6 +3142,12 @@ const endScheduledCancellation = async (options: {
 		{
 			// prorate is off, so the answer never carries a credit.
 			execute: async () => {
+				await lockSubscriptionAndEmitStateChanged(
+					internalAdapter,
+					options.apiVersion,
+					job,
+					subscription,
+				);
 				const canceled = await internalAdapter.cancelSubscription(
 					subscriptionId,
 					{
@@ -3124,33 +3156,24 @@ const endScheduledCancellation = async (options: {
 						keep_unplaced_credit: true,
 					},
 				);
-				if (!canceled) return null;
+				if (!canceled) throw new LostSubscriptionUpdate();
 				const { proration_credit: _prorationCredit, ...sub } = canceled;
-				await emitJobStateChanged(
-					internalAdapter,
-					options.apiVersion,
-					job,
-					sub.customer_id,
-				);
 				return sub;
 			},
-			event: (sub) =>
-				sub
-					? {
-							type: EventsEnum.SUBSCRIPTION_CANCELED,
-							data: { subscription: sub },
-							object_type: "subscription",
-							object_id: subscriptionId,
-							api_version: options.apiVersion,
-							request_id: `job:${job.id}`,
-							idempotency_key: generateEventIdempotencyKey(
-								EventsEnum.SUBSCRIPTION_CANCELED,
-								subscriptionId,
-							),
-						}
-					: null,
+			event: (sub) => ({
+				type: EventsEnum.SUBSCRIPTION_CANCELED,
+				data: { subscription: sub },
+				object_type: "subscription",
+				object_id: subscriptionId,
+				api_version: options.apiVersion,
+				request_id: `job:${job.id}`,
+				idempotency_key: generateEventIdempotencyKey(
+					EventsEnum.SUBSCRIPTION_CANCELED,
+					subscriptionId,
+				),
+			}),
 		},
-	);
+	).catch(unlessLostSubscriptionUpdate);
 
 	const canceledSubscription = subscriptionCanceled.result;
 	if (!canceledSubscription) return;
@@ -3739,6 +3762,12 @@ const cancelSubscriptionJob = async (
 		{
 			// prorate is off, so the answer never carries a credit.
 			execute: async () => {
+				await lockSubscriptionAndEmitStateChanged(
+					internalAdapter,
+					apiVersion,
+					job,
+					subscription,
+				);
 				const canceled = await internalAdapter.cancelSubscription(
 					data.subscription_id,
 					{
@@ -3747,7 +3776,7 @@ const cancelSubscriptionJob = async (
 						keep_unplaced_credit: true,
 					},
 				);
-				if (!canceled) return null;
+				if (!canceled) throw new LostSubscriptionUpdate();
 				const { proration_credit: _prorationCredit, ...sub } = canceled;
 				// An incomplete subscription was never paid, so ending it voids the invoice it waited on.
 				if (subscription.status === SubscriptionStatus.INCOMPLETE) {
@@ -3764,31 +3793,22 @@ const cancelSubscriptionJob = async (
 						},
 					);
 				}
-				await emitJobStateChanged(
-					internalAdapter,
-					apiVersion,
-					job,
-					sub.customer_id,
-				);
 				return sub;
 			},
-			event: (sub) =>
-				sub
-					? {
-							type: EventsEnum.SUBSCRIPTION_CANCELED,
-							data: { subscription: sub },
-							object_type: "subscription",
-							object_id: data.subscription_id,
-							api_version: apiVersion,
-							request_id: requestId,
-							idempotency_key: generateEventIdempotencyKey(
-								EventsEnum.SUBSCRIPTION_CANCELED,
-								data.subscription_id,
-							),
-						}
-					: null,
+			event: (sub) => ({
+				type: EventsEnum.SUBSCRIPTION_CANCELED,
+				data: { subscription: sub },
+				object_type: "subscription",
+				object_id: data.subscription_id,
+				api_version: apiVersion,
+				request_id: requestId,
+				idempotency_key: generateEventIdempotencyKey(
+					EventsEnum.SUBSCRIPTION_CANCELED,
+					data.subscription_id,
+				),
+			}),
 		},
-	);
+	).catch(unlessLostSubscriptionUpdate);
 
 	const canceledSubscription = subscriptionCanceled.result;
 	if (!canceledSubscription) {
@@ -3998,6 +4018,12 @@ const resumePausedSubscription = async (
 		internalAdapter,
 		{
 			execute: async () => {
+				await lockSubscriptionAndEmitStateChanged(
+					internalAdapter,
+					apiVersion,
+					job,
+					subscription,
+				);
 				const outcome = await resumeSubscriptionInTransaction(
 					internalAdapter,
 					data.subscription_id,
@@ -4011,33 +4037,23 @@ const resumePausedSubscription = async (
 						},
 					},
 				);
-				if (outcome) {
-					await emitJobStateChanged(
-						internalAdapter,
-						apiVersion,
-						job,
-						outcome.subscription.customer_id,
-					);
-				}
+				if (!outcome) throw new LostSubscriptionUpdate();
 				return outcome;
 			},
-			event: (resumed) =>
-				resumed
-					? {
-							type: EventsEnum.SUBSCRIPTION_RESUMED,
-							data: { subscription: resumed.subscription },
-							object_type: "subscription",
-							object_id: data.subscription_id,
-							api_version: apiVersion,
-							request_id: `job:${job.id}`,
-							idempotency_key: generateEventIdempotencyKey(
-								EventsEnum.SUBSCRIPTION_RESUMED,
-								data.subscription_id,
-							),
-						}
-					: null,
+			event: (resumed) => ({
+				type: EventsEnum.SUBSCRIPTION_RESUMED,
+				data: { subscription: resumed.subscription },
+				object_type: "subscription",
+				object_id: data.subscription_id,
+				api_version: apiVersion,
+				request_id: `job:${job.id}`,
+				idempotency_key: generateEventIdempotencyKey(
+					EventsEnum.SUBSCRIPTION_RESUMED,
+					data.subscription_id,
+				),
+			}),
 		},
-	);
+	).catch(unlessLostSubscriptionUpdate);
 
 	const resumed = subscriptionResumed.result;
 	if (!resumed) return;
