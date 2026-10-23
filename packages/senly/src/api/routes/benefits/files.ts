@@ -1,29 +1,72 @@
 // Every endpoint returns 501 without a StorageAdapter, rather than accept an upload it could never serve.
 
 import { ApiError } from "@senly/errors";
-import { BenefitType } from "@senly/shared";
+import {
+	AuditAction,
+	AuditActor,
+	BenefitType,
+	EventsEnum,
+} from "@senly/shared";
 import { randomUUID } from "uncrypto";
 
 import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
+import { emitEvent } from "@/core/api/utils/emit-events";
+import { buildEventData } from "@/core/api/utils/event-schema";
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { openapi } from "@/core/api/utils/openapi";
 import {
 	internalErrorResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
 } from "@/core/api/utils/openapi-responses";
+import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { realClock } from "@/core/context/clock";
+import type { CreateEventInput } from "@/core/db/adapters/internal-adapter";
 import type { BenefitResponse } from "@/core/schemas";
-import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import type { StorageAdapter } from "@/core/types/storage";
 
 import { createPaymentEndpoint } from "../..";
+import {
+	type BenefitRouteContext,
+	auditContext,
+	requestMeta,
+} from "./route-context";
 
-type FileRouteContext = {
-	context: PaymentContext & { requestId?: string };
-	request?: Request;
-};
+const benefitUpdatedEvent = (
+	ctx: BenefitRouteContext,
+	benefit: BenefitResponse,
+): CreateEventInput<EventsEnum.BENEFIT_UPDATED> => ({
+	type: EventsEnum.BENEFIT_UPDATED,
+	data: { benefit },
+	object_type: "benefit",
+	object_id: benefit.id,
+	api_version: ctx.context.version,
+	request_id: ctx.context.requestId,
+	idempotency_key: generateEventIdempotencyKey(
+		EventsEnum.BENEFIT_UPDATED,
+		benefit.id,
+	),
+});
+
+const emitBenefitUpdated = (
+	ctx: BenefitRouteContext,
+	benefit: BenefitResponse,
+	route: string,
+	startedAt: number,
+	statusCode: number,
+) =>
+	emitEvent(ctx.context, {
+		type: "benefit.updated",
+		data: buildEventData({
+			domain: "benefit",
+			action: "updated",
+			resource: benefit,
+			request: requestMeta(ctx, route, startedAt, statusCode),
+		}),
+	});
 
 // `request.formData()` buffers the whole body in memory, so this caps memory per upload.
 const MAX_BENEFIT_FILE_BYTES = 500 * 1024 * 1024;
@@ -39,7 +82,7 @@ const sanitizeFilename = (raw: string): string => {
 };
 
 // Without `createSenly({ storage })` an upload would silently drop the bytes, so fail loud.
-const requireStorage = (ctx: FileRouteContext): StorageAdapter => {
+const requireStorage = (ctx: BenefitRouteContext): StorageAdapter => {
 	const storage = ctx.context.storage;
 	if (!storage) {
 		throw new ApiError(
@@ -52,7 +95,7 @@ const requireStorage = (ctx: FileRouteContext): StorageAdapter => {
 };
 
 const requireFileDownloadsBenefit = async (
-	ctx: FileRouteContext,
+	ctx: BenefitRouteContext,
 	benefitId: string,
 ): Promise<BenefitResponse> => {
 	const benefit = await ctx.context.internalAdapter.findBenefitById(benefitId);
@@ -63,7 +106,6 @@ const requireFileDownloadsBenefit = async (
 			404,
 		);
 	}
-	// The versioned zod enum lacks FILE_DOWNLOADS but the DB enum has it, so compare as strings.
 	if ((benefit.type as string) !== BenefitType.FILE_DOWNLOADS) {
 		throw new ApiError(
 			`Benefit ${benefitId} is not a FILE_DOWNLOADS benefit; files can only be attached to downloadable benefits`,
@@ -119,9 +161,10 @@ export const uploadBenefitFile = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
+			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 			const storage = requireStorage(ctx);
-			await requireFileDownloadsBenefit(ctx, id);
+			const benefit = await requireFileDownloadsBenefit(ctx, id);
 
 			// Multipart is not a JSON body, so it is parsed from the raw request here.
 			const request = ctx.request;
@@ -196,13 +239,33 @@ export const uploadBenefitFile = (rateLimiter: RateLimiters) =>
 				contentLength: body.byteLength,
 			});
 
-			const record = await ctx.context.internalAdapter.createBenefitFile({
-				benefit_id: id,
-				storage_key: storageKey,
-				filename: displayName,
-				size: body.byteLength,
-				content_type: contentType ?? null,
-			});
+			const { result: record } = await atomicStateChange(
+				ctx.context.adapter,
+				ctx.context.internalAdapter,
+				{
+					execute: () =>
+						ctx.context.internalAdapter.createBenefitFile({
+							benefit_id: id,
+							storage_key: storageKey,
+							filename: displayName,
+							size: body.byteLength,
+							content_type: contentType ?? null,
+						}),
+					event: () => benefitUpdatedEvent(ctx, benefit),
+					afterEvent: async ({ result: created, event }) => {
+						await ctx.context.internalAdapter.createAuditLog({
+							action: AuditAction.CREATE,
+							actor_type: AuditActor.API,
+							object_type: "benefit_file",
+							object_id: created.id,
+							changes: { after: created },
+							...auditContext(ctx, event.api_version),
+						});
+					},
+				},
+			);
+
+			emitBenefitUpdated(ctx, benefit, "/benefits/:id/files", startedAt, 201);
 
 			return ctx.json(record, { status: 201 });
 		},
@@ -271,6 +334,7 @@ export const deleteBenefitFile = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
+			const startedAt = realClock.now().getTime();
 			const { id, fileId } = ctx.params;
 			const storage = requireStorage(ctx);
 
@@ -301,7 +365,42 @@ export const deleteBenefitFile = (rateLimiter: RateLimiters) =>
 				);
 			}
 
-			await ctx.context.internalAdapter.deleteBenefitFile(fileId);
+			const { result } = await atomicStateChange(
+				ctx.context.adapter,
+				ctx.context.internalAdapter,
+				{
+					execute: async () => {
+						const removed =
+							await ctx.context.internalAdapter.deleteBenefitFile(fileId);
+						const benefit = removed
+							? await ctx.context.internalAdapter.findBenefitById(id)
+							: null;
+						return { benefit };
+					},
+					event: ({ benefit }) =>
+						benefit ? benefitUpdatedEvent(ctx, benefit) : null,
+					afterEvent: async ({ event }) => {
+						await ctx.context.internalAdapter.createAuditLog({
+							action: AuditAction.DELETE,
+							actor_type: AuditActor.API,
+							object_type: "benefit_file",
+							object_id: file.id,
+							changes: { before: file },
+							...auditContext(ctx, event.api_version),
+						});
+					},
+				},
+			);
+
+			if (result.benefit) {
+				emitBenefitUpdated(
+					ctx,
+					result.benefit,
+					"/benefits/:id/files/:fileId",
+					startedAt,
+					200,
+				);
+			}
 
 			return ctx.json(
 				{ id: fileId, object: "benefit_file", deleted: true },
