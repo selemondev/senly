@@ -131,19 +131,20 @@ const runGrantAction = async (
 					latest && latest.created_at >= key.created_at ? latest : key,
 				null,
 			);
+			if (newest && newest.status !== LicenseKeyStatus.REVOKED) return;
 			if (newest) {
 				const reactivated =
-					await ctx.internalAdapter.updateLicenseKeyStatusIfCurrent(
+					await ctx.internalAdapter.reactivateLicenseKeyRevokedByGrant(
 						newest.id,
-						[LicenseKeyStatus.REVOKED],
-						LicenseKeyStatus.GRANTED,
 					);
-				if (reactivated && expiresAt) {
-					await ctx.internalAdapter.updateLicenseKey(newest.id, {
-						expires_at: Math.floor(expiresAt.getTime() / 1000),
-					});
+				if (reactivated) {
+					if (expiresAt) {
+						await ctx.internalAdapter.updateLicenseKey(newest.id, {
+							expires_at: Math.floor(expiresAt.getTime() / 1000),
+						});
+					}
+					return;
 				}
-				return;
 			}
 			const prefix =
 				(properties.prefix as string | undefined) ?? DEFAULT_LICENSE_KEY_PREFIX;
@@ -465,11 +466,7 @@ const revokeGrants = async (
 							revoked.id,
 						);
 						for (const key of keys) {
-							await ctx.internalAdapter.updateLicenseKeyStatusIfCurrent(
-								key.id,
-								[LicenseKeyStatus.GRANTED],
-								LicenseKeyStatus.REVOKED,
-							);
+							await ctx.internalAdapter.revokeLicenseKeyForGrant(key.id);
 						}
 						const fulfillments =
 							await ctx.internalAdapter.findBenefitFulfillmentsByGrant(
