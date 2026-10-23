@@ -306,7 +306,7 @@ const customerStateResponses = {
 	"503": serviceUnavailableResponse,
 };
 
-// HTTP requests deliver path params percent-encoded; in-process SDK calls pass them raw, where a literal `%` throws.
+// HTTP requests deliver path params percent-encoded; in-process SDK calls pass them raw and carry no `ctx.request`.
 const decodePathParam = (value: string): string => {
 	try {
 		return decodeURIComponent(value);
@@ -775,7 +775,9 @@ export const retrieveCustomerStateByExternalId = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const externalId = decodePathParam(ctx.params.external_id);
+			const externalId = ctx.request
+				? decodePathParam(ctx.params.external_id)
+				: ctx.params.external_id;
 			const customer =
 				await ctx.context.internalAdapter.findCustomerByExternalId(externalId);
 			const state = customer

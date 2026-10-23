@@ -174,10 +174,16 @@ describe("GET /customers/external/:external_id/state", () => {
 			},
 		});
 
-	test("decodes a percent-encoded external id", async () => {
+	const httpRequest = (encodedExternalId: string) =>
+		new Request(
+			`https://merchant.example.com/api/billing/customers/external/${encodedExternalId}/state`,
+		);
+
+	test("decodes a percent-encoded external id from an HTTP request", async () => {
 		const received: string[] = [];
 		const response = (await retrieveCustomerStateByExternalId(rateLimiters)({
 			params: { external_id: "auth0%7C123" },
+			request: httpRequest("auth0%7C123"),
 			context: lookups(received),
 			asResponse: true,
 		})) as Response;
@@ -186,15 +192,27 @@ describe("GET /customers/external/:external_id/state", () => {
 		expect(received).toEqual(["auth0|123"]);
 	});
 
-	test("keeps a raw external id that is not valid percent-encoding", async () => {
+	test("keeps an HTTP external id that is not valid percent-encoding", async () => {
 		const received: string[] = [];
 		await retrieveCustomerStateByExternalId(rateLimiters)({
 			params: { external_id: "100%" },
+			request: httpRequest("100%"),
 			context: lookups(received),
 			asResponse: true,
 		});
 
 		expect(received).toEqual(["100%"]);
+	});
+
+	test("keeps an in-process external id raw", async () => {
+		const received: string[] = [];
+		await retrieveCustomerStateByExternalId(rateLimiters)({
+			params: { external_id: "a%20b" },
+			context: lookups(received),
+			asResponse: true,
+		});
+
+		expect(received).toEqual(["a%20b"]);
 	});
 
 	test("404 for an unknown external id", async () => {
