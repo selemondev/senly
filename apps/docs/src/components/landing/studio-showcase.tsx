@@ -1,7 +1,5 @@
 "use client";
 
-import type { ReactNode } from "react";
-
 import { type Shot, SHOTS } from "@/components/studio/shots";
 import { ShotImage, StudioWindow } from "@/components/studio/window";
 
@@ -88,10 +86,9 @@ const SHOWCASE_VIEWS: readonly ShowcaseView[] = VIEWS.map(
 		),
 	}),
 );
-export function StudioShowcase({ header }: { header: ReactNode }) {
+export function StudioShowcase() {
 	return (
 		<Showcase
-			header={header}
 			views={SHOWCASE_VIEWS}
 			stageClassName="h-[17rem] [mask-composite:intersect] [mask-image:linear-gradient(to_right,transparent,#000_4%,#000_96%,transparent),linear-gradient(to_bottom,transparent,#000_8%,#000_92%,transparent)] sm:h-[28rem] lg:h-auto lg:min-h-[36rem] lg:[mask-image:linear-gradient(to_right,transparent,#000_5%,#000_95%,transparent),linear-gradient(to_bottom,transparent,#000_10%,#000_90%,transparent)]"
 			cardClassName="w-[min(40rem,90%)] lg:w-[min(46rem,90%)]"
