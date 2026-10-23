@@ -83,6 +83,8 @@ import {
 	deleteCustomer,
 	listCustomers,
 	retrieveCustomer,
+	retrieveCustomerState,
+	retrieveCustomerStateByExternalId,
 	updateCustomer,
 } from "./routes/customers";
 import {
@@ -539,6 +541,8 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			update: updateCustomer(rateLimiters),
 			delete: deleteCustomer(rateLimiters),
 			list: listCustomers(rateLimiters),
+			state: retrieveCustomerState(rateLimiters),
+			stateByExternalId: retrieveCustomerStateByExternalId(rateLimiters),
 		},
 		checkout: {
 			sessions: {
