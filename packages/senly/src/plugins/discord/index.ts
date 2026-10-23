@@ -13,6 +13,8 @@ import * as z from "zod";
 import { verifyBenefitPortalToken } from "@/core/benefits/benefit-portal-token";
 import { recordFulfillmentTransition } from "@/core/benefits/fulfillment-events";
 import { signOAuthState, verifyOAuthState } from "@/core/benefits/oauth-state";
+import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
+import { runWithTransaction } from "@/core/context";
 import { realClock } from "@/core/context/clock";
 import { createSenlyEndpoint } from "@/core/init";
 import type { SenlyPluginContext } from "@/core/plugins";
@@ -173,17 +175,22 @@ export const discord = (options: DiscordPluginOptions) => {
 							? sealSecret(tokens.refresh_token, secret)
 							: null;
 
-						await ctx.internalAdapter.upsertBenefitOauthLink({
-							customer_id: customerId,
-							provider: PROVIDER,
-							external_id: user.id,
-							external_username: user.username,
-							access_token: sealedAccess,
-							refresh_token: sealedRefresh,
-							scopes: tokens.scope ?? SCOPES,
-							expires_at: tokens.expires_in
-								? new Date(realClock.now().getTime() + tokens.expires_in * 1000)
-								: null,
+						await runWithTransaction(ctx.adapter, async () => {
+							await emitCustomerStateChanged(ctx, customerId);
+							await ctx.internalAdapter.upsertBenefitOauthLink({
+								customer_id: customerId,
+								provider: PROVIDER,
+								external_id: user.id,
+								external_username: user.username,
+								access_token: sealedAccess,
+								refresh_token: sealedRefresh,
+								scopes: tokens.scope ?? SCOPES,
+								expires_at: tokens.expires_in
+									? new Date(
+											realClock.now().getTime() + tokens.expires_in * 1000,
+										)
+									: null,
+							});
 						});
 
 						await enqueuePendingDeliveries(ctx, customerId);
