@@ -1,12 +1,12 @@
 import { ApiError } from "@senly/errors";
 import { createMiddleware } from "better-call";
 
-import type { PaymentContext } from "@/core/types/context";
+import type { PaymentRequestContext } from "@/core/types/context";
 import { getHost, getOrigin, getProtocol } from "@/core/utils/url";
 import { wildcardMatch } from "@/core/utils/wildcard";
 export const optionsMiddleware = createMiddleware(async () => {
 	// Only carries the context type; the instance supplies the value.
-	return {} as PaymentContext;
+	return {} as PaymentRequestContext;
 });
 
 const INTERNAL_ORIGIN_BYPASS_PATHS = new Set(["/payment_intents/callback"]);
@@ -64,14 +64,14 @@ const isTrustedOrigin = (origin: string, trustedOrigins: string[]): boolean => {
 export const createPaymentMiddleware = createMiddleware.create({
 	use: [
 		optionsMiddleware,
-		createMiddleware(async (ctx) => {
+		createMiddleware({ use: [optionsMiddleware] }, async (ctx) => {
 			if (shouldBypassOriginCheck(ctx.path)) {
-				return {};
+				return;
 			}
 
 			const requestOrigin = getRequestOrigin(ctx.request);
 			if (!requestOrigin) {
-				return {};
+				return;
 			}
 
 			const trustedOrigins = [
@@ -82,7 +82,7 @@ export const createPaymentMiddleware = createMiddleware.create({
 			].filter((origin): origin is string => Boolean(origin));
 
 			if (trustedOrigins.length === 0) {
-				return {};
+				return;
 			}
 
 			if (!isTrustedOrigin(requestOrigin, trustedOrigins)) {
@@ -92,8 +92,6 @@ export const createPaymentMiddleware = createMiddleware.create({
 					403,
 				);
 			}
-
-			return {};
 		}),
 		// Only carries the post-hook context type.
 		createMiddleware(async () => {
