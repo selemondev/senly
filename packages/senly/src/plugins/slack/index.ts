@@ -189,8 +189,11 @@ export const slack = (options: SlackPluginOptions) => {
 								},
 								event: { kind: "failed", extra: { error: { message } } },
 							});
-						} catch {
-							// A failed write leaves the status as it was; the delivery error below still propagates.
+						} catch (writeError) {
+							jobCtx.logger.error(
+								"slack deliver: recording FAILED did not commit",
+								{ error: writeError },
+							);
 						}
 						// Rethrow so BullMQ retries the transient case with backoff.
 						throw error;

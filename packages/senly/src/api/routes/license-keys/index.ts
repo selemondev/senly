@@ -313,7 +313,7 @@ export const updateLicenseKey = (rateLimiter: RateLimiters) =>
 							headers: { ...commonHeaders },
 						},
 						"409": {
-							description: "License key revoked (immutable) or lost race",
+							description: "License key revoked (immutable)",
 							headers: { ...commonHeaders },
 						},
 						"429": rateLimitResponse,
@@ -382,9 +382,9 @@ export const updateLicenseKey = (rateLimiter: RateLimiters) =>
 								);
 							if (!moved) {
 								throw new ApiError(
-									`License key ${id} was modified concurrently; retry`,
-									"LICENSE_KEY_STATUS_CONFLICT",
-									409,
+									`License key ${id} not found`,
+									"LICENSE_KEY_NOT_FOUND",
+									404,
 								);
 							}
 							previous.status = existing.status;
