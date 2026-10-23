@@ -169,6 +169,20 @@ export const getAdapterOperations = (
 		});
 	};
 
+	const increment = async <M extends ModelName>(
+		model: M,
+		where: Where[],
+		field: string,
+		by: number,
+	): Promise<number | null> => {
+		return (await getCtx()).increment({
+			model,
+			where: getRequiredWhere(where),
+			field,
+			by,
+		});
+	};
+
 	const transaction = async <R>(
 		fn: (trx: DBTransactionAdapter) => Promise<R>,
 	): Promise<R> => {
@@ -191,6 +205,7 @@ export const getAdapterOperations = (
 		removeMany,
 		countBy,
 		sumBy,
+		increment,
 		transaction,
 	};
 };
