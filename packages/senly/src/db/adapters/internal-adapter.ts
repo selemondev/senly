@@ -258,6 +258,7 @@ type EventDataMap = {
 		customer: CustomerResponse;
 		previous_attributes: UnknownRecord;
 	};
+	[EventsEnum.CUSTOMER_STATE_CHANGED]: { customer_id: string; version: number };
 	[EventsEnum.CUSTOMER_DELETED]: {
 		customer: { id: string; object: "customer"; deleted: true };
 	};
@@ -345,6 +346,10 @@ type EventDataMap = {
 	[EventsEnum.BENEFIT_FULFILLMENT_FAILED]: {
 		benefit_fulfillment: BenefitFulfillmentResponse;
 		error?: { message: string };
+	};
+	[EventsEnum.LICENSE_KEY_UPDATED]: {
+		license_key: LicenseKeyResponse;
+		previous_attributes: Partial<LicenseKeyResponse>;
 	};
 
 	[EventsEnum.TRANSACTION_CREATED]: { transaction: TransactionResponse };
