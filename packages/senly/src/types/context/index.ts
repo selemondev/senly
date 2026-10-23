@@ -1898,6 +1898,10 @@ export type PaymentContext<Options extends SenlyOptions = SenlyOptions> =
 		queueConnection?: ConnectionOptions;
 	};
 
+/** `requestId` is present once `requestIdMiddleware` has run for the request. */
+export type PaymentRequestContext<Options extends SenlyOptions = SenlyOptions> =
+	PaymentContext<Options> & { requestId?: string };
+
 export type PaymentEndpointContext = Partial<
 	InputContext<string, EndpointOptions> &
 		EndpointContext<string, EndpointOptions>
@@ -1908,5 +1912,5 @@ export type PaymentEndpointContext = Partial<
 export type GenericEndpointContext<
 	Options extends SenlyOptions = SenlyOptions,
 > = EndpointContext<string, EndpointOptions> & {
-	context: PaymentContext<Options>;
+	context: PaymentRequestContext<Options>;
 };
