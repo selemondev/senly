@@ -7,6 +7,7 @@ import {
 	boolean,
 	foreignKey,
 	index,
+	integer,
 	jsonb,
 	pgTable,
 	text,
@@ -36,6 +37,7 @@ export const customerSchema: any = pgTable(
 			mode: "date",
 		}),
 		testClockId: uuid("test_clock_id"),
+		stateVersion: integer("state_version").notNull().default(0),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,

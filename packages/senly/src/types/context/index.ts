@@ -381,6 +381,12 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	createCustomer(customer: CustomerCreate): Promise<CustomerResponse>;
 	findCustomerById(customer_id: string): Promise<CustomerResponse | null>;
 	findCustomerByEmail(email: string): Promise<CustomerResponse | null>;
+	findCustomerByExternalId(
+		external_id: string,
+	): Promise<CustomerResponse | null>;
+	/** Increments the live customer's private state version and returns the new value; throws CUSTOMER_NOT_FOUND. */
+	bumpCustomerStateVersion(customer_id: string): Promise<number>;
+	findCustomerStateVersion(customer_id: string): Promise<number | null>;
 	findCustomerByPhone(phone_number: string): Promise<CustomerResponse | null>;
 	updateCustomer(
 		customer_id: string,

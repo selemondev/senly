@@ -1955,6 +1955,7 @@ export const createInternalAdapter = (
 		updateMany,
 		removeMany,
 		findOne,
+		increment,
 	} = getAdapterOperations(adapter);
 	const cursorPage = createCursorPager({ findMany });
 	const keysetPage = createKeysetPager({ findMany, findOne });
@@ -3480,6 +3481,43 @@ export const createInternalAdapter = (
 					{ field: "deleted", value: false },
 				]),
 			);
+		},
+
+		findCustomerByExternalId: async (externalId: string) => {
+			return mapCustomerResponse(
+				await findOne("customers", [
+					{ field: "external_id", value: externalId },
+					{ field: "deleted", value: false },
+				]),
+			);
+		},
+
+		bumpCustomerStateVersion: async (customerId: string) => {
+			const version = await increment(
+				"customers",
+				[
+					{ field: "id", value: customerId },
+					{ field: "deleted", value: false },
+				],
+				"state_version",
+				1,
+			);
+			if (version === null) {
+				throw new ApiError(
+					`No customer found with id: '${customerId}'`,
+					"CUSTOMER_NOT_FOUND",
+					404,
+				);
+			}
+			return version;
+		},
+
+		findCustomerStateVersion: async (customerId: string) => {
+			const row = await findOne("customers", [
+				{ field: "id", value: customerId },
+				{ field: "deleted", value: false },
+			]);
+			return row ? row.state_version : null;
 		},
 
 		findCustomerByPhone: async (phoneNumber: string) => {
