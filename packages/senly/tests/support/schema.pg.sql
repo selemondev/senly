@@ -94,6 +94,7 @@ create table "customers" (
   "deleted" boolean not null default false,
   "deleted_at" timestamp(6) with time zone,
   "test_clock_id" uuid,
+  "state_version" integer not null default 0,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null,
   constraint "senly_domain_4327a31b" check ("deleted_at" is null or (isfinite("deleted_at") and "deleted_at" >= '1000-01-01 00:00:00.000000+00' and "deleted_at" <= '9999-12-31 23:59:59.499999+00')),
