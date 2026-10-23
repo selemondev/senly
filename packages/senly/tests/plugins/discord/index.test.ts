@@ -107,7 +107,7 @@ const buildCtx = (
 			return { id, ...patch };
 		},
 		upsertBenefitOauthLink: async (input: Record<string, unknown>) => {
-			upserts.push(input);
+			tx.write("upsert:link", () => upserts.push(input));
 			return { id: "bol_0001", ...input };
 		},
 		createBenefitFulfillment: async (input: unknown) => {
@@ -354,6 +354,46 @@ describe("discord oauthCallback", () => {
 		expect(res.status).toBe(302);
 		expect(upserts).toHaveLength(1);
 		expect(enqueued.filter((j) => j.name === "deliver")).toHaveLength(0);
+	});
+
+	it("commits the link and one customer.state_changed in one transaction", async () => {
+		const { client } = makeFakeClient();
+		const { ctx, commits, events } = buildCtx({
+			findBenefitFulfillmentsByCustomer: async () => [],
+		});
+		const plugin = discord({
+			clientId: "client-123",
+			clientSecret: "secret-abc",
+			botToken: "bot-token",
+			client,
+		});
+		const portalToken = signBenefitPortalToken(CUSTOMER_ID, SECRET);
+		const state = signOAuthState(
+			{
+				portalToken,
+				provider: "DISCORD",
+				nowSeconds: Math.floor(Date.now() / 1000),
+			},
+			SECRET,
+		);
+		const endpointTree = plugin.endpoints?.(ctx);
+		if (!endpointTree) throw new Error("missing Discord endpoints");
+		const res = (await endpointTree.oauthCallback({
+			query: { code: "auth-code", state },
+			context: { options: { version: "2026-08-27" } },
+			asResponse: true,
+		})) as Response;
+
+		expect(res.status).toBe(302);
+		expect(commits).toEqual([
+			[`bump:${CUSTOMER_ID}`, "event:customer.state_changed", "upsert:link"],
+		]);
+		expect(events).toEqual([
+			expect.objectContaining({
+				type: "customer.state_changed",
+				data: { customer_id: CUSTOMER_ID, version: 1 },
+			}),
+		]);
 	});
 
 	it("rejects a tampered/forged state with 400 and never upserts", async () => {
