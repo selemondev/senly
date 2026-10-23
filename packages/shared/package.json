@@ -24,6 +24,7 @@
     "dist",
     "src/index.ts",
     "src/constants.ts",
+    "src/customer-state.ts",
     "LICENSE"
   ],
   "type": "module",
