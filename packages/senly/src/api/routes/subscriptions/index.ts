@@ -203,6 +203,19 @@ const getSubscriptionAuditContext = (
 	};
 };
 
+const emitSubscriptionStateChanged = (
+	ctx: SubscriptionRouteContext,
+	customerId: string,
+) =>
+	emitCustomerStateChanged(
+		{
+			internalAdapter: ctx.context.internalAdapter,
+			version: ctx.context.version,
+			requestId: ctx.context.requestId,
+		},
+		customerId,
+	);
+
 const emitSubscriptionFailure = (
 	ctx: SubscriptionRouteContext,
 	options: {
@@ -897,18 +910,24 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 							ctx.context.adapter,
 							ctx.context.internalAdapter,
 							{
-								execute: () => {
-									return ctx.context.internalAdapter.createSubscription({
-										customer_id,
-										items,
-										payment_method_id: effectivePaymentMethodId,
-										discount_id,
-										trial_period_days,
-										cancel_at_period_end,
-										collection_method,
-										days_until_due,
-										metadata,
-									});
+								execute: async () => {
+									const subscription =
+										await ctx.context.internalAdapter.createSubscription({
+											customer_id,
+											items,
+											payment_method_id: effectivePaymentMethodId,
+											discount_id,
+											trial_period_days,
+											cancel_at_period_end,
+											collection_method,
+											days_until_due,
+											metadata,
+										});
+									await emitSubscriptionStateChanged(
+										ctx,
+										subscription.customer_id,
+									);
+									return subscription;
 								},
 								event: (subscription) => ({
 									type: EventsEnum.SUBSCRIPTION_CREATED,
@@ -1543,17 +1562,23 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 							ctx.context.adapter,
 							ctx.context.internalAdapter,
 							{
-								execute: () => {
-									return ctx.context.internalAdapter.updateSubscription(id, {
-										items,
-										payment_method_id: effectivePaymentMethodId,
-										discount_id,
-										cancel_at_period_end,
-										collection_method,
-										days_until_due,
-										proration_behavior,
-										metadata,
-									});
+								execute: async () => {
+									const subscription =
+										await ctx.context.internalAdapter.updateSubscription(id, {
+											items,
+											payment_method_id: effectivePaymentMethodId,
+											discount_id,
+											cancel_at_period_end,
+											collection_method,
+											days_until_due,
+											proration_behavior,
+											metadata,
+										});
+									await emitSubscriptionStateChanged(
+										ctx,
+										subscription.customer_id,
+									);
+									return subscription;
 								},
 								event: (subscription) => ({
 									type: EventsEnum.SUBSCRIPTION_UPDATED,
@@ -1868,6 +1893,10 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 												},
 											);
 									}
+									await emitSubscriptionStateChanged(
+										ctx,
+										subscription.customer_id,
+									);
 									return subscription;
 								},
 
@@ -2141,6 +2170,10 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 										);
 									}
 
+									await emitSubscriptionStateChanged(
+										ctx,
+										subscription.customer_id,
+									);
 									return subscription;
 								},
 								event: (subscription) => ({
@@ -2410,6 +2443,10 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 										);
 									}
 
+									await emitSubscriptionStateChanged(
+										ctx,
+										outcome.subscription.customer_id,
+									);
 									return outcome;
 								},
 								event: ({ subscription }) => ({
