@@ -4,7 +4,7 @@ import { ApiError } from "@senly/errors";
 import { ENV } from "@senly/std-env";
 
 import { realClock } from "@/core/context/clock";
-import { $fetch } from "@/core/utils/fetch";
+import { $tokenFetch } from "@/core/utils/fetch";
 
 import type { TokenConfig, TokenData } from "./types";
 export const BASE_URLS = {
@@ -36,7 +36,7 @@ const fetchToken = async (): Promise<string> => {
 
 	const RETRY_STATUS_CODES = new Set([408, 409, 425, 429, 500, 502, 503, 504]);
 
-	const { data } = await $fetch<TokenData>("/oauth/v1/generate", {
+	const { data } = await $tokenFetch<TokenData>("/oauth/v1/generate", {
 		method: "GET",
 		headers: { Authorization: `Basic ${credentials}` },
 		query: { grant_type: "client_credentials" },
@@ -78,17 +78,17 @@ export const getToken = async (): Promise<string> => {
 
 	if (pendingFetch !== null) return pendingFetch;
 
-	pendingFetch = fetchToken().then((accessToken) => {
-		token = {
-			access_token: accessToken,
-			expiresAt: realClock.now().getTime() + config.ttl,
-		};
-		return accessToken;
-	});
+	pendingFetch = fetchToken()
+		.then((accessToken) => {
+			token = {
+				access_token: accessToken,
+				expiresAt: realClock.now().getTime() + config.ttl,
+			};
+			return accessToken;
+		})
+		.finally(() => {
+			pendingFetch = null;
+		});
 
-	try {
-		return pendingFetch;
-	} finally {
-		pendingFetch = null;
-	}
+	return pendingFetch;
 };
