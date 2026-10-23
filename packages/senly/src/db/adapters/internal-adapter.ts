@@ -348,8 +348,8 @@ type EventDataMap = {
 		error?: { message: string };
 	};
 	[EventsEnum.LICENSE_KEY_UPDATED]: {
-		license_key: LicenseKeyResponse;
-		previous_attributes: Partial<LicenseKeyResponse>;
+		license_key: Omit<LicenseKeyResponse, "key">;
+		previous_attributes: Partial<Omit<LicenseKeyResponse, "key">>;
 	};
 
 	[EventsEnum.TRANSACTION_CREATED]: { transaction: TransactionResponse };
