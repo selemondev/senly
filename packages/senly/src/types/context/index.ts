@@ -1025,6 +1025,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	): Promise<boolean>;
 	listProductBenefits(product_id: string): Promise<ProductBenefitListResponse>;
 	findBenefitsForProducts(product_ids: string[]): Promise<BenefitResponse[]>;
+	/** Live benefit ids linked to the products of the subscription's current items, active or not. */
+	findCarriedBenefitIds(subscription_id: string): Promise<string[]>;
+	/** Takes a share lock on the benefit row; false when the benefit is deleted or missing. */
+	shareLockLiveBenefit(benefit_id: string): Promise<boolean>;
 
 	findBenefitGrantById(grant_id: string): Promise<BenefitGrantResponse | null>;
 	findBenefitGrantByScope(
@@ -1249,6 +1253,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		invoice_id: string,
 		requested: number,
 	): Promise<number>;
+	findMeterCreditByGrant(
+		benefit_grant_id: string,
+	): Promise<{ id: string } | null>;
 	insertCustomerMeterCredit(input: {
 		customer_id: string;
 		meter_id: string;

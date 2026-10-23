@@ -8216,6 +8216,52 @@ export const createInternalAdapter = (
 			return benefits;
 		},
 
+		// Unlike findBenefitsForProducts, inactive benefits count: an inactive benefit stays carried.
+		findCarriedBenefitIds: async (subscriptionId) => {
+			const items = await findMany("subscription_items", [
+				{ field: "subscription_id", value: subscriptionId },
+			]);
+			if (items.length === 0) return [];
+			const prices = await findMany("prices", [
+				{
+					field: "id",
+					value: [...new Set(items.map((item) => item.price_id))],
+					operator: "in",
+				},
+			]);
+			if (prices.length === 0) return [];
+			const links = await findMany("product_benefits", [
+				{
+					field: "product_id",
+					value: [...new Set(prices.map((price) => price.product_id))],
+					operator: "in",
+				},
+			]);
+			if (links.length === 0) return [];
+			const benefits = await findMany("benefits", [
+				{
+					field: "id",
+					value: [...new Set(links.map((link) => link.benefit_id))],
+					operator: "in",
+				},
+				{ field: "deleted", value: false },
+			]);
+			return benefits.map((benefit) => addPrefix("benefits", benefit.id));
+		},
+
+		// A share lock lets grants of one benefit run in parallel while blocking the delete's exclusive row lock.
+		shareLockLiveBenefit: async (benefitId) => {
+			const rows = await findMany(
+				"benefits",
+				[
+					{ field: "id", value: benefitId },
+					{ field: "deleted", value: false },
+				],
+				{ limit: 1, lock: "share" },
+			);
+			return rows.length > 0;
+		},
+
 		findBenefitGrantById: async (grantId) => {
 			const result = await findOne("benefit_grants", [
 				{ field: "id", value: grantId },
@@ -9088,6 +9134,15 @@ export const createInternalAdapter = (
 					requested,
 				),
 			);
+		},
+
+		findMeterCreditByGrant: async (benefitGrantId) => {
+			const result = await findOne("customer_meter_credits", [
+				{ field: "benefit_grant_id", value: benefitGrantId },
+			]);
+			return result
+				? { id: addPrefix("customer_meter_credits", result.id) }
+				: null;
 		},
 
 		insertCustomerMeterCredit: async (input) => {
