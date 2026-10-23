@@ -374,6 +374,41 @@ describe.skipIf(skip !== null)(
 			expect(keys[1]?.status).toBe(LicenseKeyStatus.GRANTED);
 		}, 30_000);
 
+		test("regrant reactivates the later key when two keys share a creation second", async () => {
+			const { customer, subscription, scope } = await grantPlan();
+			const revokeScope = () =>
+				revokeBenefitsForScope(context, {
+					customerId: customer.id,
+					subscriptionId: subscription.id,
+				});
+			await grantBenefitsForPurchase(context, scope);
+			const [first] = await licenseKeys(customer.id);
+			if (!first) throw new Error("no license key was issued");
+			await kit.internalAdapter.updateLicenseKeyStatusIfCurrent(
+				addPrefix("license_keys", first.id),
+				[LicenseKeyStatus.GRANTED],
+				LicenseKeyStatus.REVOKED,
+			);
+			await revokeScope();
+			await grantBenefitsForPurchase(context, scope);
+			const second = (await licenseKeys(customer.id)).find(
+				(key) => key.id !== first.id,
+			);
+			if (!second) throw new Error("no second license key was issued");
+			await revokeScope();
+			await kit.pool.query(
+				"update license_keys set created_at = date_trunc('second', now()) where customer_id = $1",
+				[stripPrefix(customer.id)],
+			);
+
+			await grantBenefitsForPurchase(context, scope);
+
+			expect(await licenseKeys(customer.id)).toEqual([
+				{ id: first.id, status: LicenseKeyStatus.REVOKED },
+				{ id: second.id, status: LicenseKeyStatus.GRANTED },
+			]);
+		}, 30_000);
+
 		test("regrant after the key expired reactivates the same key with a future expiry", async () => {
 			const customer = await seedCustomer();
 			const license = await seedLicenseBenefit({ expires_days: 30 });

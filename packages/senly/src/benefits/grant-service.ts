@@ -126,9 +126,14 @@ const runGrantAction = async (
 				? new Date(now().getTime() + expiresDays * 24 * 60 * 60 * 1000)
 				: null;
 			const issued = await ctx.internalAdapter.findLicenseKeysByGrant(grant.id);
+			// created_at has one-second precision; uuid v7 ids order a same-second tie by creation.
 			const newest = issued.reduce<(typeof issued)[number] | null>(
 				(latest, key) =>
-					latest && latest.created_at >= key.created_at ? latest : key,
+					latest &&
+					(latest.created_at > key.created_at ||
+						(latest.created_at === key.created_at && latest.id > key.id))
+						? latest
+						: key,
 				null,
 			);
 			if (newest && newest.status !== LicenseKeyStatus.REVOKED) return;
