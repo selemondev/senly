@@ -6810,20 +6810,22 @@ export const createInternalAdapter = (
 				return subscriptionItemBasicResponse(result);
 			}),
 
-		deleteSubscriptionItem: async (itemId: string) => {
-			const existing = await findOne("subscription_items", [
-				{ field: "id", value: itemId },
-			]);
-			if (!existing) {
-				throw new Error(`Subscription item ${itemId} not found`);
-			}
-			await remove("subscription_items", [{ field: "id", value: itemId }]);
-			return {
-				id: addPrefix("subscription_items", itemId),
-				object: "subscription_item" as const,
-				deleted: true as const,
-			};
-		},
+		deleteSubscriptionItem: async (itemId: string) =>
+			runWithTransaction(adapter, async () => {
+				const existing = await findOne("subscription_items", [
+					{ field: "id", value: itemId },
+				]);
+				if (!existing) {
+					throw new Error(`Subscription item ${itemId} not found`);
+				}
+				await lockSubscription(existing.subscription_id);
+				await remove("subscription_items", [{ field: "id", value: itemId }]);
+				return {
+					id: addPrefix("subscription_items", itemId),
+					object: "subscription_item" as const,
+					deleted: true as const,
+				};
+			}),
 		listSubscriptionItems: async (
 			limit,
 			starting_after,

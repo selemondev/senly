@@ -39,6 +39,8 @@ import {
 	grantBenefitsForPurchase,
 	revokeBenefitsForScope,
 } from "@/core/benefits/grant-service";
+import { syncSubscriptionBenefits } from "@/core/benefits/plan-change";
+import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { nowUnix, realClock, runWithClock } from "@/core/context/clock";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import type { VoidedInvoice } from "@/core/invoices/void-invoice";
@@ -1635,6 +1637,13 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 								});
 							},
 						});
+
+						if (items !== undefined) {
+							await syncSubscriptionBenefits(ctx.context, {
+								customerId: subscription.customer_id,
+								subscriptionId: subscription.id,
+							});
+						}
 
 						return ctx.json(subscription, { status: 200 });
 					},
