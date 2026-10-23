@@ -1,6 +1,6 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["src/index.ts"],
+  "include": ["src/index.ts", "src/constants.ts", "src/customer-state.ts"],
   "compilerOptions": {
     "composite": false,
     "incremental": true,

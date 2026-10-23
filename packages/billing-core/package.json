@@ -78,6 +78,9 @@
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
     "test": "vitest run --config ../../vitest.config.ts tests"
   },
+  "dependencies": {
+    "@senly/shared": "workspace:*"
+  },
   "devDependencies": {
     "@types/bun": "^1.4.3",
     "typescript": "7.0.2",
