@@ -179,6 +179,18 @@ describe.skipIf(skip !== null)(
 			).toBe(0);
 		});
 
+		test("skips a deleted customer without throwing", async () => {
+			const customer = await seedCustomer();
+			await kit.internalAdapter.deleteCustomer(customer.id);
+
+			const version = await runWithTransaction(kit.adapter, () =>
+				emitCustomerStateChanged(emitCtx(), customer.id),
+			);
+
+			expect(version).toBeNull();
+			expect(await stateEvents(customer.id)).toHaveLength(0);
+		});
+
 		test("concurrent emitters get strictly increasing versions", async () => {
 			const customer = await seedCustomer();
 			const ITERATIONS = 50;
@@ -193,11 +205,11 @@ describe.skipIf(skip !== null)(
 			const emitter = async () => {
 				const versions: number[] = [];
 				for (let i = 0; i < ITERATIONS; i++) {
-					versions.push(
-						await runWithTransaction(kit.adapter, () =>
-							emitCustomerStateChanged(emitCtx(), customer.id),
-						),
+					const version = await runWithTransaction(kit.adapter, () =>
+						emitCustomerStateChanged(emitCtx(), customer.id),
 					);
+					if (version === null) throw new Error("customer was not found");
+					versions.push(version);
 				}
 				return versions;
 			};
