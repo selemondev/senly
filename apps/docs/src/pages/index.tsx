@@ -35,8 +35,8 @@ export default function HomePage() {
 			<ComponentsShowcase />
 			<Band tone="inverse" notch="both">
 				<Platform />
-				<Compare />
 			</Band>
+			<Compare />
 			<Studio />
 			<Band tone="inverse" notch="both">
 				<Frameworks />
