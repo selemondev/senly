@@ -368,8 +368,11 @@ export const discord = (options: DiscordPluginOptions) => {
 								},
 								event: { kind: "failed", extra: { error: { message } } },
 							});
-						} catch {
-							// A failed write leaves the status as it was; the delivery error below still propagates.
+						} catch (writeError) {
+							jobCtx.logger.error(
+								"discord deliver: recording FAILED did not commit",
+								{ error: writeError },
+							);
 						}
 						// Rethrow so BullMQ retries with backoff.
 						throw error;
