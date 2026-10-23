@@ -539,21 +539,17 @@ function CliTerminal({
 }
 
 export function CliShowcase({
-	header,
 	views,
 	commands,
 	colors,
 }: {
-	header: ReactNode;
 	views: readonly (ShowcaseItem & { id: TranscriptId })[];
 	commands: Commands;
 	colors: TerminalColors;
 }) {
 	return (
 		<Showcase
-			header={header}
 			views={views}
-			stageClassName="lg:mt-52 lg:self-start"
 			stage={(index, playing, replay) => (
 				<CliTerminal
 					id={views[index]?.id ?? "init"}

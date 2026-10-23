@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 
-import { cn } from "@/components/landing/kit/cn";
 import { Section } from "@/components/landing/kit/section";
 import type { Shot } from "@/components/studio/shots";
 import { ArrowLink, ShotImage, StudioWindow } from "@/components/studio/window";
@@ -21,7 +20,6 @@ export type FeatureSectionProps = {
 	lede: string;
 	points: readonly string[];
 	link?: { label: string; href: string };
-	reverse?: boolean;
 } & (
 	| {
 			shots: FeatureShots;
@@ -42,7 +40,6 @@ export function FeatureSection({
 	shots,
 	media,
 	link,
-	reverse,
 }: FeatureSectionProps) {
 	return (
 		<Section
@@ -52,23 +49,10 @@ export function FeatureSection({
 			title={title}
 			lede={lede}
 			compose={(header) => (
-				<div
-					className={cn(
-						"grid gap-10 lg:items-center lg:gap-14",
-						reverse
-							? "lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]"
-							: "lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]",
-					)}
-				>
-					{/* The shared header is 48px from lg, which breaks titles into 4-5 lines in this column below xl. */}
-					<div
-						className={cn(
-							"flex min-w-0 flex-col gap-6 lg:[&_h2]:text-4xl xl:[&_h2]:text-5xl",
-							reverse && "lg:order-2",
-						)}
-					>
+				<>
+					<div className="flex flex-col items-center gap-6">
 						{header}
-						<ul className="flex flex-col gap-2.5 text-sm text-fd-muted-foreground md:text-base">
+						<ul className="flex w-fit max-w-full flex-col gap-2.5 text-sm text-fd-muted-foreground md:text-base">
 							{points.map((point) => (
 								<li key={point} className="flex items-start gap-2.5">
 									<span
@@ -80,15 +64,15 @@ export function FeatureSection({
 							))}
 						</ul>
 						{link ? (
-							<ArrowLink href={link.href} className="-my-1 self-start">
+							<ArrowLink href={link.href} className="-my-1">
 								{link.label}
 							</ArrowLink>
 						) : null}
 					</div>
-					<div className={cn("min-w-0", reverse && "lg:order-1")}>
+					<div className="w-full min-w-0">
 						{shots === undefined ? media : <ShotStack shots={shots} />}
 					</div>
-				</div>
+				</>
 			)}
 		/>
 	);

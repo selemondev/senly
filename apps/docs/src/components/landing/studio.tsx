@@ -15,14 +15,15 @@ export async function Studio() {
 			title="Customers, webhooks and SQL"
 			lede="Studio lists customers and invoices, streams new events, retries failed webhook deliveries and runs SQL."
 			actionSlot={
-				<div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+				<div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
 					<CommandChip run={commands} />
 					<ArrowLink href="/studio" className="-my-1">
 						Explore Studio
 					</ArrowLink>
 				</div>
 			}
-			compose={(header) => <StudioShowcase header={header} />}
-		/>
+		>
+			<StudioShowcase />
+		</Section>
 	);
 }

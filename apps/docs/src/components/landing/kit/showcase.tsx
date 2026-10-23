@@ -31,7 +31,6 @@ export interface ShowcaseView extends ShowcaseItem {
 }
 
 interface ShowcaseBaseProps {
-	header: ReactNode;
 	rowMs?: number;
 	stageClassName?: string;
 	columnsClassName?: string;
@@ -91,7 +90,6 @@ function PanelBody({ item, hidden }: { item: ShowcaseItem; hidden: boolean }) {
 
 export function Showcase(props: ShowcaseProps) {
 	const {
-		header,
 		views,
 		rowMs = 6000,
 		stageClassName,
@@ -185,113 +183,107 @@ export function Showcase(props: ShowcaseProps) {
 			onFocus={() => setFocused(true)}
 			onBlur={onBlur}
 			className={cn(
-				"grid gap-10 [overflow-anchor:none] lg:gap-12",
+				"grid gap-10 [overflow-anchor:none] lg:items-center lg:gap-12",
 				columnsClassName,
 			)}
 		>
-			<div className="flex min-w-0 flex-col">
-				{header}
-				<div
-					onKeyDown={onKeyDown}
-					className="mt-10 border-t border-fd-border md:mt-12"
-				>
-					{views.map((item, itemIndex) => {
-						const open = itemIndex === index;
-						const replays = open && replayable;
-						const buttonId = `${baseId}-${item.id}-button`;
-						const panelId = `${baseId}-${item.id}-panel`;
-						return (
-							<div key={item.id} className="relative border-b border-fd-border">
-								<h3>
-									<button
-										ref={(node) => {
-											buttonRefs.current[itemIndex] = node;
-										}}
-										id={buttonId}
-										type="button"
-										aria-expanded={open}
-										aria-controls={panelId}
-										aria-disabled={(open && !replayable) || undefined}
-										onClick={() => select(itemIndex)}
-										className="group flex min-h-14 w-full items-center gap-4 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-brand"
-									>
-										<span
-											aria-hidden="true"
-											className={cn(
-												"size-3 shrink-0 rounded-full border transition-colors motion-reduce:transition-none",
-												open
-													? "border-brand bg-brand"
-													: "border-fd-muted-foreground/60",
-											)}
-										/>
-										<span
-											className={cn(
-												"flex-1 font-mono text-xs font-medium tracking-[0.12em] uppercase transition-colors motion-reduce:transition-none",
-												open
-													? "text-fd-foreground"
-													: "text-fd-muted-foreground group-hover:text-fd-foreground",
-											)}
-										>
-											{item.label}
-											{replays ? (
-												<span className="sr-only"> (replay)</span>
-											) : null}
-										</span>
-										<svg
-											aria-hidden="true"
-											viewBox="0 0 16 16"
-											className={cn(
-												"size-4 shrink-0 text-fd-muted-foreground transition-transform motion-reduce:transition-none",
-												open && "rotate-180",
-											)}
-											fill="none"
-											stroke="currentColor"
-											strokeWidth="1.5"
-											strokeLinecap="round"
-											strokeLinejoin="round"
-										>
-											<path d="M4.5 6.5 8 10l3.5-3.5" />
-										</svg>
-									</button>
-								</h3>
-								<div
-									id={panelId}
-									role="region"
-									aria-labelledby={buttonId}
-									inert={!open}
-									className={cn(
-										"grid transition-[grid-template-rows] duration-300 ease-out motion-reduce:transition-none",
-										open ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
-									)}
+			<div onKeyDown={onKeyDown} className="min-w-0 border-t border-fd-border">
+				{views.map((item, itemIndex) => {
+					const open = itemIndex === index;
+					const replays = open && replayable;
+					const buttonId = `${baseId}-${item.id}-button`;
+					const panelId = `${baseId}-${item.id}-panel`;
+					return (
+						<div key={item.id} className="relative border-b border-fd-border">
+							<h3>
+								<button
+									ref={(node) => {
+										buttonRefs.current[itemIndex] = node;
+									}}
+									id={buttonId}
+									type="button"
+									aria-expanded={open}
+									aria-controls={panelId}
+									aria-disabled={(open && !replayable) || undefined}
+									onClick={() => select(itemIndex)}
+									className="group flex min-h-14 w-full items-center gap-4 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-brand"
 								>
-									<div className="min-h-0 overflow-hidden">
-										<div className="grid pb-5 pl-7">
-											{views.map((other) => (
-												<PanelBody
-													key={other.id}
-													item={other}
-													hidden={other.id !== item.id}
-												/>
-											))}
-										</div>
-									</div>
-								</div>
-								{open && autoplay ? (
 									<span
 										aria-hidden="true"
-										className="absolute inset-x-0 -bottom-px h-0.5 overflow-hidden"
+										className={cn(
+											"size-3 shrink-0 rounded-full border transition-colors motion-reduce:transition-none",
+											open
+												? "border-brand bg-brand"
+												: "border-fd-muted-foreground/60",
+										)}
+									/>
+									<span
+										className={cn(
+											"flex-1 font-mono text-xs font-medium tracking-[0.12em] uppercase transition-colors motion-reduce:transition-none",
+											open
+												? "text-fd-foreground"
+												: "text-fd-muted-foreground group-hover:text-fd-foreground",
+										)}
 									>
-										<span
-											ref={barRef}
-											className="absolute inset-0 origin-left bg-brand"
-											style={{ transform: "scaleX(0)" }}
-										/>
+										{item.label}
+										{replays ? (
+											<span className="sr-only"> (replay)</span>
+										) : null}
 									</span>
-								) : null}
+									<svg
+										aria-hidden="true"
+										viewBox="0 0 16 16"
+										className={cn(
+											"size-4 shrink-0 text-fd-muted-foreground transition-transform motion-reduce:transition-none",
+											open && "rotate-180",
+										)}
+										fill="none"
+										stroke="currentColor"
+										strokeWidth="1.5"
+										strokeLinecap="round"
+										strokeLinejoin="round"
+									>
+										<path d="M4.5 6.5 8 10l3.5-3.5" />
+									</svg>
+								</button>
+							</h3>
+							<div
+								id={panelId}
+								role="region"
+								aria-labelledby={buttonId}
+								inert={!open}
+								className={cn(
+									"grid transition-[grid-template-rows] duration-300 ease-out motion-reduce:transition-none",
+									open ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
+								)}
+							>
+								<div className="min-h-0 overflow-hidden">
+									<div className="grid pb-5 pl-7">
+										{views.map((other) => (
+											<PanelBody
+												key={other.id}
+												item={other}
+												hidden={other.id !== item.id}
+											/>
+										))}
+									</div>
+								</div>
 							</div>
-						);
-					})}
-				</div>
+							{open && autoplay ? (
+								<span
+									aria-hidden="true"
+									className="absolute inset-x-0 -bottom-px h-0.5 overflow-hidden"
+								>
+									<span
+										ref={barRef}
+										className="absolute inset-0 origin-left bg-brand"
+										style={{ transform: "scaleX(0)" }}
+									/>
+								</span>
+							) : null}
+						</div>
+					);
+				})}
 			</div>
 
 			<div

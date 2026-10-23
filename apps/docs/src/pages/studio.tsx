@@ -67,7 +67,6 @@ export default function StudioPage() {
 					label: "Open Webhooks in the live Studio",
 					href: demoRoute("/webhooks"),
 				}}
-				reverse
 			/>
 			<Band tone="inverse" notch="both">
 				<FeatureSection
@@ -102,7 +101,6 @@ export default function StudioPage() {
 					label: "Open Usage in the live Studio",
 					href: demoRoute("/meters"),
 				}}
-				reverse
 			/>
 			<Band tone="inverse" notch="both">
 				<FeatureSection
