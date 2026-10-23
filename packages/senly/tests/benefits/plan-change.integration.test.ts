@@ -326,6 +326,19 @@ describe.skipIf(skip !== null)("plan changes (real PostgreSQL)", () => {
 		expect(await grantEventCount()).toBe(eventsBefore);
 	}, 30_000);
 
+	test("quantity-only change does not grant an inactive benefit the plan carries", async () => {
+		const flag = await seedFlag();
+		await kit.internalAdapter.updateBenefit(flag.id, { active: false });
+		const pro = await seedPlan([flag.id]);
+		const { customerId, subscriptionId } = await subscribe([pro]);
+		const eventsBefore = await grantEventCount();
+
+		await switchPlan(subscriptionId, [pro], 4);
+
+		expect(await grants(customerId)).toEqual([]);
+		expect(await grantEventCount()).toBe(eventsBefore);
+	}, 30_000);
+
 	test("A to B to A leaves one credit row and one license key", async () => {
 		const credits = await seedCredits();
 		const license = await seedBenefit(BenefitType.LICENSE_KEYS);
