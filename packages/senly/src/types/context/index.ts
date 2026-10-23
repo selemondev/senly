@@ -1173,6 +1173,14 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		current_statuses: LicenseKeyStatus[],
 		status: LicenseKeyStatus,
 	): Promise<LicenseKeyResponse | null>;
+	// Marks the key as revoked by its grant, the only state a regrant may reactivate.
+	revokeLicenseKeyForGrant(
+		license_key_id: string,
+	): Promise<LicenseKeyResponse | null>;
+	// Null when the key is not REVOKED by its grant, e.g. a merchant revoked it.
+	reactivateLicenseKeyRevokedByGrant(
+		license_key_id: string,
+	): Promise<LicenseKeyResponse | null>;
 	updateLicenseKey(
 		license_key_id: string,
 		input: {

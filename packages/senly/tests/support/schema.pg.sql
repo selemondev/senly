@@ -1223,6 +1223,7 @@ create table "license_keys" (
   "last_validated_at" timestamp(6) with time zone,
   "expires_at" timestamp(6) with time zone,
   "metadata" jsonb,
+  "revoked_by_grant" boolean not null default false,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null,
   constraint "license_keys_limit_activations_check" check (("limit_activations" is null) OR ("limit_activations" > 0)),

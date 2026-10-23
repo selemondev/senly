@@ -29,6 +29,7 @@ export const licenseKeySchema = defineTable(
 		lastValidatedAt: column.timestamptz("last_validated_at"),
 		expiresAt: column.timestamptz("expires_at"),
 		metadata: column.json("metadata"),
+		revokedByGrant: column.boolean("revoked_by_grant").default(false).notNull(),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
 	},
