@@ -30,6 +30,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { syncSubscriptionBenefits } from "@/core/benefits/plan-change";
 import { realClock, runWithClock } from "@/core/context/clock";
 import { violatesConstraint } from "@/core/idempotency";
 import type {
@@ -463,6 +464,11 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 							},
 						});
 
+						await syncSubscriptionBenefits(ctx.context, {
+							customerId: subscription.customer_id,
+							subscriptionId: subscription.id,
+						});
+
 						return ctx.json(result, { status: 201 });
 					},
 				);
@@ -857,6 +863,13 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 							},
 						});
 
+						if (nextPrice) {
+							await syncSubscriptionBenefits(ctx.context, {
+								customerId: subscription.customer_id,
+								subscriptionId: subscription.id,
+							});
+						}
+
 						return ctx.json(result, { status: 200 });
 					},
 				);
@@ -1075,6 +1088,11 @@ export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
 									}),
 								});
 							},
+						});
+
+						await syncSubscriptionBenefits(ctx.context, {
+							customerId: subscription.customer_id,
+							subscriptionId: subscription.id,
 						});
 
 						return ctx.json(result, { status: 200 });
