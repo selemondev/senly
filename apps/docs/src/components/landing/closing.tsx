@@ -36,6 +36,7 @@ export function Closing() {
 						revenue.
 					</p>
 				</div>
+				<InstallTabs kind="run" surface="band" />
 				<div className="flex flex-wrap items-center justify-center gap-3">
 					<a
 						href="/docs"
@@ -53,20 +54,17 @@ export function Closing() {
 						<span className="sr-only"> (opens in a new tab)</span>
 					</a>
 				</div>
-				<div className="flex w-full flex-col items-center gap-5">
-					<InstallTabs kind="run" surface="band" />
-					<ul className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 font-mono text-xs text-fd-muted-foreground">
-						{PROOF.map((item) => (
-							<li key={item} className="flex items-center gap-2">
-								<span
-									aria-hidden="true"
-									className="size-1 rounded-full bg-brand"
-								/>
-								{item}
-							</li>
-						))}
-					</ul>
-				</div>
+				<ul className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 font-mono text-xs text-fd-muted-foreground">
+					{PROOF.map((item) => (
+						<li key={item} className="flex items-center gap-2">
+							<span
+								aria-hidden="true"
+								className="size-1 rounded-full bg-brand"
+							/>
+							{item}
+						</li>
+					))}
+				</ul>
 			</div>
 		</section>
 	);
