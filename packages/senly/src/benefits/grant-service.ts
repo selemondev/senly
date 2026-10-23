@@ -15,6 +15,7 @@ import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-ide
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { runWithTransaction } from "@/core/context";
 import { now } from "@/core/context/clock";
+import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { dispatchPluginLifecycleHook } from "@/core/plugins/runtime";
 import { enqueueEmail } from "@/core/queue/queues/jobs";
@@ -28,6 +29,7 @@ import {
 	generateLicenseKey,
 	maskLicenseKey,
 } from "./license-key";
+import { emitCustomerStateChanged } from "./state-changed";
 
 type GrantContext = PaymentContext & { requestId?: string };
 
@@ -90,6 +92,7 @@ const runGrantAction = async (
 
 	switch (benefit.type) {
 		case BenefitType.CREDITS: {
+			if (await ctx.internalAdapter.findMeterCreditByGrant(grant.id)) return;
 			const meterSlug = properties.meter_slug as string | undefined;
 			const units = properties.units as number | undefined;
 			if (!meterSlug || typeof units !== "number") {
@@ -118,6 +121,20 @@ const runGrantAction = async (
 			return;
 		}
 		case BenefitType.LICENSE_KEYS: {
+			const issued = await ctx.internalAdapter.findLicenseKeysByGrant(grant.id);
+			const newest = issued.reduce<(typeof issued)[number] | null>(
+				(latest, key) =>
+					latest && latest.created_at >= key.created_at ? latest : key,
+				null,
+			);
+			if (newest) {
+				await ctx.internalAdapter.updateLicenseKeyStatusIfCurrent(
+					newest.id,
+					[LicenseKeyStatus.REVOKED],
+					LicenseKeyStatus.GRANTED,
+				);
+				return;
+			}
 			const prefix =
 				(properties.prefix as string | undefined) ?? DEFAULT_LICENSE_KEY_PREFIX;
 			const limitActivations =
@@ -214,6 +231,16 @@ const findOrCreatePendingGrant = async (
 	}
 };
 
+const revokePendingGrant = (
+	ctx: GrantContext,
+	grant: BenefitGrantResponse,
+): Promise<BenefitGrantResponse | null> =>
+	ctx.internalAdapter.updateBenefitGrantStatusIfCurrent(
+		grant.id,
+		[BenefitGrantStatus.PENDING],
+		{ status: BenefitGrantStatus.REVOKED, revoked_at: now() },
+	);
+
 const fireBenefitGrantedHook = async (
 	ctx: GrantContext,
 	benefit: BenefitResponse,
@@ -290,14 +317,23 @@ export const grantBenefitsForPurchase = async (
 				{
 					execute: async () => {
 						if (!(await purchaseStillEntitles(ctx, input))) {
-							await ctx.internalAdapter.updateBenefitGrantStatusIfCurrent(
-								pending.id,
-								[BenefitGrantStatus.PENDING],
-								{
-									status: BenefitGrantStatus.REVOKED,
-									revoked_at: now(),
-								},
-							);
+							await revokePendingGrant(ctx, pending);
+							return null;
+						}
+						await emitCustomerStateChanged(ctx, pending.customer_id);
+						if (!(await ctx.internalAdapter.shareLockLiveBenefit(benefit.id))) {
+							await revokePendingGrant(ctx, pending);
+							return null;
+						}
+						if (
+							input.subscriptionId &&
+							!(
+								await ctx.internalAdapter.findCarriedBenefitIds(
+									input.subscriptionId,
+								)
+							).includes(benefit.id)
+						) {
+							await revokePendingGrant(ctx, pending);
 							return null;
 						}
 						const granted =
@@ -396,6 +432,7 @@ export const retryBenefitsForPayment = async (
 const revokeGrants = async (
 	ctx: GrantContext,
 	grants: BenefitGrantResponse[],
+	stillRevocable?: (grant: BenefitGrantResponse) => Promise<boolean>,
 ): Promise<void> => {
 	for (const grant of grants) {
 		try {
@@ -406,6 +443,8 @@ const revokeGrants = async (
 				ctx.internalAdapter,
 				{
 					execute: async () => {
+						if (stillRevocable && !(await stillRevocable(grant))) return null;
+						await emitCustomerStateChanged(ctx, grant.customer_id);
 						const revoked =
 							await ctx.internalAdapter.updateBenefitGrantStatusIfCurrent(
 								grant.id,
@@ -492,6 +531,28 @@ export const revokeBenefitsForScope = async (
 		input.subscriptionId,
 	);
 	await revokeGrants(ctx, grants);
+};
+
+// Each revoke re-reads the carried set under the subscription lock, so an overlapping change back to the old plan keeps the grant.
+export const revokeBenefitsForSubscriptionBenefits = async (
+	ctx: GrantContext,
+	input: { customerId: string; subscriptionId: string; benefitIds: string[] },
+): Promise<void> => {
+	const targets = new Set(input.benefitIds.map(stripPrefix));
+	const grants = (
+		await ctx.internalAdapter.findGrantedBenefitGrantsForScope(
+			input.customerId,
+			input.subscriptionId,
+		)
+	).filter((grant) => targets.has(stripPrefix(grant.benefit_id)));
+	await revokeGrants(ctx, grants, async (grant) => {
+		await ctx.internalAdapter.lockSubscription(input.subscriptionId);
+		const carried = await ctx.internalAdapter.findCarriedBenefitIds(
+			input.subscriptionId,
+		);
+		const benefitId = stripPrefix(grant.benefit_id);
+		return !carried.some((id) => stripPrefix(id) === benefitId);
+	});
 };
 
 export const revokeBenefitsForRefundedPayment = async (

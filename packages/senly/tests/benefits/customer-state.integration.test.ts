@@ -122,7 +122,7 @@ describe.skipIf(skip !== null)("buildCustomerState (real PostgreSQL)", () => {
 		);
 	};
 
-	const seedSubscription = async (customerId: string) => {
+	const seedSubscription = async (customerId: string, benefitIds: string[]) => {
 		seq += 1;
 		const product = await kit.internalAdapter.createProduct(
 			productCreateRequestSchema.parse({
@@ -130,6 +130,9 @@ describe.skipIf(skip !== null)("buildCustomerState (real PostgreSQL)", () => {
 				type: Product.SERVICE,
 			}),
 		);
+		for (const benefitId of benefitIds) {
+			await kit.internalAdapter.attachProductBenefit(product.id, benefitId);
+		}
 		const price = await kit.internalAdapter.createPrice(
 			priceCreateSchema.parse({
 				product_id: product.id,
@@ -397,7 +400,7 @@ describe.skipIf(skip !== null)("buildCustomerState (real PostgreSQL)", () => {
 	test("a subscription grant carries the subscription's status and period", async () => {
 		const customer = await seedCustomer();
 		const benefit = await seedBenefit(BenefitType.CUSTOM);
-		const subscription = await seedSubscription(customer.id);
+		const subscription = await seedSubscription(customer.id, [benefit.id]);
 		await grantBenefitsForPurchase(context, {
 			customerId: customer.id,
 			benefitIds: [benefit.id],
@@ -418,7 +421,7 @@ describe.skipIf(skip !== null)("buildCustomerState (real PostgreSQL)", () => {
 	test("excludes a GRANTED grant on a CANCELED subscription", async () => {
 		const customer = await seedCustomer();
 		const benefit = await seedBenefit(BenefitType.CUSTOM);
-		const subscription = await seedSubscription(customer.id);
+		const subscription = await seedSubscription(customer.id, [benefit.id]);
 		await grantBenefitsForPurchase(context, {
 			customerId: customer.id,
 			benefitIds: [benefit.id],
@@ -602,7 +605,6 @@ describe.skipIf(skip !== null)("buildCustomerState (real PostgreSQL)", () => {
 	test("the result parses with customerStateSchema", async () => {
 		const customer = await seedCustomer();
 		const meter = await seedMeter();
-		const subscription = await seedSubscription(customer.id);
 		const benefits = await Promise.all([
 			seedBenefit(BenefitType.CUSTOM),
 			seedBenefit(BenefitType.FEATURE_FLAG, { flag: "beta" }),
@@ -611,6 +613,10 @@ describe.skipIf(skip !== null)("buildCustomerState (real PostgreSQL)", () => {
 			seedBenefit(BenefitType.FILE_DOWNLOADS),
 			seedBenefit(BenefitType.DISCORD, { guild_id: "42" }),
 		]);
+		const subscription = await seedSubscription(
+			customer.id,
+			benefits.map((benefit) => benefit.id),
+		);
 		await grantBenefitsForPurchase(context, {
 			customerId: customer.id,
 			benefitIds: benefits.map((benefit) => benefit.id),
