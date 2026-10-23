@@ -147,6 +147,7 @@ export {
 	customerRetrieveSchema,
 	customerUpdateSchema,
 } from "./customer.schema";
+export { customerStateSchema } from "./customer-state.schema";
 export {
 	type DiscountCreateRequest,
 	type DiscountDeleteRequest,
