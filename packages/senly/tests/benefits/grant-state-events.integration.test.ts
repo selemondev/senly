@@ -23,7 +23,7 @@ import {
 	grantBenefitsForPurchase,
 	revokeBenefitsForScope,
 } from "@/core/benefits/grant-service";
-import { stripPrefix } from "@/core/db/utils";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
 import {
 	meterCreateSchema,
 	priceCreateSchema,
@@ -346,6 +346,32 @@ describe.skipIf(skip !== null)(
 			expect(await licenseKeys(customer.id)).toEqual([
 				{ id: keysBefore[0]?.id, status: LicenseKeyStatus.GRANTED },
 			]);
+		}, 30_000);
+
+		test("regrant after a merchant revoked the key issues a new key", async () => {
+			const { customer, subscription, scope } = await grantPlan();
+			await grantBenefitsForPurchase(context, scope);
+			const [issued] = await licenseKeys(customer.id);
+			if (!issued) throw new Error("no license key was issued");
+			await kit.internalAdapter.updateLicenseKeyStatusIfCurrent(
+				addPrefix("license_keys", issued.id),
+				[LicenseKeyStatus.GRANTED],
+				LicenseKeyStatus.REVOKED,
+			);
+			await revokeBenefitsForScope(context, {
+				customerId: customer.id,
+				subscriptionId: subscription.id,
+			});
+
+			await grantBenefitsForPurchase(context, scope);
+
+			const keys = await licenseKeys(customer.id);
+			expect(keys).toHaveLength(2);
+			expect(keys[0]).toEqual({
+				id: issued.id,
+				status: LicenseKeyStatus.REVOKED,
+			});
+			expect(keys[1]?.status).toBe(LicenseKeyStatus.GRANTED);
 		}, 30_000);
 
 		test("regrant after the key expired reactivates the same key with a future expiry", async () => {

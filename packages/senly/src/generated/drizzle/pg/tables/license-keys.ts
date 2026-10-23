@@ -4,6 +4,7 @@
 
 import { sql } from "drizzle-orm";
 import {
+	boolean,
 	check,
 	foreignKey,
 	index,
@@ -48,6 +49,7 @@ export const licenseKeySchema: any = pgTable(
 			mode: "date",
 		}),
 		metadata: jsonb("metadata"),
+		revokedByGrant: boolean("revoked_by_grant").notNull().default(false),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,

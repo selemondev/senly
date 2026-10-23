@@ -8646,6 +8646,31 @@ export const createInternalAdapter = (
 			return result ? licenseKeyResponse(result) : null;
 		},
 
+		revokeLicenseKeyForGrant: async (licenseKeyId) => {
+			const result = await update(
+				"license_keys",
+				[
+					{ field: "id", value: licenseKeyId },
+					{ field: "status", value: "GRANTED" },
+				],
+				{ status: "REVOKED", revoked_by_grant: true },
+			);
+			return result ? licenseKeyResponse(result) : null;
+		},
+
+		reactivateLicenseKeyRevokedByGrant: async (licenseKeyId) => {
+			const result = await update(
+				"license_keys",
+				[
+					{ field: "id", value: licenseKeyId },
+					{ field: "status", value: "REVOKED" },
+					{ field: "revoked_by_grant", value: true },
+				],
+				{ status: "GRANTED", revoked_by_grant: false },
+			);
+			return result ? licenseKeyResponse(result) : null;
+		},
+
 		// `expires_at` arrives as unix seconds and is stored as a Date; `null` clears a limit or expiry.
 		updateLicenseKey: async (licenseKeyId, input) => {
 			const data: Record<string, unknown> = {};
