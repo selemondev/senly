@@ -125,19 +125,25 @@ export const drizzleAdapter = (
 				);
 			};
 
-			const getColumn = (
+			const getColumnEntry = (
 				schemaModel: SchemaModel,
 				model: string,
 				field: string,
-			): Column => {
+			): readonly [string, Column] => {
 				const entry = findColumnEntry(schemaModel, field);
 				if (!entry) {
 					throw new SenlyError(
 						`The field "${field}" does not exist in the schema for the model "${model}". Please update your schema.`,
 					);
 				}
-				return entry[1];
+				return entry;
 			};
+
+			const getColumn = (
+				schemaModel: SchemaModel,
+				model: string,
+				field: string,
+			): Column => getColumnEntry(schemaModel, model, field)[1];
 
 			const toSchemaValues = (
 				schemaModel: SchemaModel,
@@ -475,6 +481,27 @@ export const drizzleAdapter = (
 						key: r.key as string | number,
 						sum: r.sum as number | string | bigint | null,
 					}));
+				},
+
+				async increment({ model, where, field, by }) {
+					const schemaModel = getSchema(model);
+					const clause = convertWhereClause(where, model);
+					const [propertyName, column] = getColumnEntry(
+						schemaModel,
+						model,
+						field,
+					);
+					const values: DrizzleRow = {
+						[propertyName]: sql`${column} + ${by}`,
+					};
+					// Drizzle stamps every `$onUpdate` column missing from `.set()`, so each is set to itself.
+					for (const [key, other] of Object.entries(schemaModel)) {
+						if (key !== propertyName && other?.onUpdateFn) {
+							values[key] = sql`${other}`;
+						}
+					}
+					const row = await updateReturning(model, clause, values);
+					return row ? Number(row[column.name]) : null;
 				},
 
 				options: { ...config },

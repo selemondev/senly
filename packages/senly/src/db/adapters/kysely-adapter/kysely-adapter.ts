@@ -380,6 +380,21 @@ export const kyselyAdapter = (
 					}));
 				},
 
+				async increment({ model, where, field, by }) {
+					const column = getFieldName({ model, field });
+					const query = applyWhereToUpdate(
+						// Widen to `string`: a union `model` makes Kysely check `.set()` against every table and hit TS2589.
+						(db.updateTable(model as string) as AnyUpdateBuilder).set((eb) => ({
+							[column]: eb(column, "+", by),
+						})),
+						model,
+						where,
+						getFieldName,
+					);
+					const res = await query.returning(column).executeTakeFirst();
+					return res ? Number(res[column]) : null;
+				},
+
 				async delete({ model, where }) {
 					const query = applyWhereToDelete(
 						db.deleteFrom(model),

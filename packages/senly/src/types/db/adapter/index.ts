@@ -101,6 +101,14 @@ export type DBAdapter<Options extends SenlyOptions = SenlyOptions> = {
 		field: string;
 	}) => Promise<Array<{ key: string | number; sum: number }>>;
 
+	/** Adds `by` to `field` in one statement and returns the new value, or `null` when no row matched; no other column is written. */
+	increment: <M extends ModelName>(data: {
+		model: M;
+		where: Where[];
+		field: string;
+		by: number;
+	}) => Promise<number | null>;
+
 	transaction: <R>(
 		callback: (trx: DBTransactionAdapter<Options>) => Promise<R>,
 	) => Promise<R>;
