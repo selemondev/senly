@@ -6,10 +6,24 @@ const BASE_URL = "https://sandbox.safaricom.co.ke";
 const MAX_GET_TOKEN_CALLS = 5;
 
 type Recorded = { url: string; authorization: string | null };
+type OauthReply =
+	| "token"
+	| "missing-token"
+	| "network-error"
+	| "hang"
+	| 401
+	| 503;
 
 const originalEnvironment = { ...process.env };
 let requests: Recorded[] = [];
-let oauthUnavailable = false;
+let oauthReplies: OauthReply[] = [];
+let oauthFallback: OauthReply = "token";
+
+const jsonResponse = (body: Record<string, string | boolean>) =>
+	new Response(JSON.stringify(body), {
+		status: 200,
+		headers: { "Content-Type": "application/json" },
+	});
 
 const stubFetch = () => {
 	vi.stubGlobal(
@@ -20,17 +34,24 @@ const stubFetch = () => {
 				url: request.url,
 				authorization: request.headers.get("authorization"),
 			});
-			const isOauth = request.url.includes("/oauth/v1/generate");
-			if (isOauth && oauthUnavailable) {
-				return new Response("Service Unavailable", { status: 503 });
+			if (!request.url.includes("/oauth/v1/generate")) {
+				return jsonResponse({ ok: true });
 			}
-			const body = isOauth
-				? { access_token: "tok", expires_in: "3599" }
-				: { ok: true };
-			return new Response(JSON.stringify(body), {
-				status: 200,
-				headers: { "Content-Type": "application/json" },
-			});
+			const reply = oauthReplies.shift() ?? oauthFallback;
+			if (reply === "network-error") throw new TypeError("fetch failed");
+			if (reply === "hang") {
+				const hung = Promise.withResolvers<Response>();
+				init?.signal?.addEventListener("abort", () =>
+					hung.reject(init.signal?.reason),
+				);
+				return hung.promise;
+			}
+			if (reply === "missing-token")
+				return jsonResponse({ expires_in: "3599" });
+			if (reply === "token") {
+				return jsonResponse({ access_token: "tok", expires_in: "3599" });
+			}
+			return new Response("upstream error", { status: reply });
 		}),
 	);
 };
@@ -67,7 +88,8 @@ beforeEach(() => {
 afterEach(() => {
 	vi.useRealTimers();
 	vi.unstubAllGlobals();
-	oauthUnavailable = false;
+	oauthReplies = [];
+	oauthFallback = "token";
 	for (const key of Object.keys(process.env)) {
 		if (!(key in originalEnvironment)) delete process.env[key];
 	}
@@ -131,26 +153,142 @@ describe("Daraja access token", () => {
 	);
 
 	it(
-		"requests a new token after a failed token request",
+		"requests a new token once the 30-second failure cooldown ends",
 		{
 			timeout: 2000,
 		},
 		async () => {
 			const { getToken } = await loadModules();
 			vi.useFakeTimers();
-			oauthUnavailable = true;
+			oauthFallback = 503;
 
 			const failed = expect(getToken()).rejects.toThrow(
 				/ACCESS TOKEN FETCH REQUEST FAILURE/,
 			);
 			await vi.runAllTimersAsync();
 			await failed;
-			const failedAttempts = oauthRequests().length;
-			expect(failedAttempts).toBeGreaterThanOrEqual(1);
+			expect(oauthRequests()).toHaveLength(4);
 
-			oauthUnavailable = false;
+			oauthFallback = "token";
+			await vi.advanceTimersByTimeAsync(30_000);
 			await expect(getToken()).resolves.toBe("tok");
-			expect(oauthRequests()).toHaveLength(failedAttempts + 1);
+			expect(oauthRequests()).toHaveLength(5);
+		},
+	);
+
+	it(
+		"rejects without a request during the failure cooldown",
+		{
+			timeout: 2000,
+		},
+		async () => {
+			const { getToken } = await loadModules();
+			vi.useFakeTimers();
+			oauthFallback = 503;
+
+			const failed = expect(getToken()).rejects.toThrow(
+				/ACCESS TOKEN FETCH REQUEST FAILURE/,
+			);
+			await vi.runAllTimersAsync();
+			await failed;
+
+			oauthFallback = "token";
+			await vi.advanceTimersByTimeAsync(29_999);
+			await expect(getToken()).rejects.toMatchObject({
+				errorCode: "[TOKEN_FETCH_FAILURE]",
+			});
+			expect(oauthRequests()).toHaveLength(4);
+		},
+	);
+
+	it(
+		"aborts a request after 5 seconds and retries it",
+		{
+			timeout: 2000,
+		},
+		async () => {
+			const { getToken } = await loadModules();
+			vi.useFakeTimers();
+			oauthReplies = ["hang"];
+
+			const token = getToken();
+			await vi.advanceTimersByTimeAsync(4999);
+			expect(oauthRequests()).toHaveLength(1);
+			await vi.advanceTimersByTimeAsync(1);
+			await vi.advanceTimersByTimeAsync(1000);
+
+			expect(oauthRequests()).toHaveLength(2);
+			await expect(token).resolves.toBe("tok");
+		},
+	);
+
+	it.each<{ replies: OauthReply[]; requestCount: number }>([
+		{ replies: [503, 503], requestCount: 3 },
+		{ replies: ["network-error"], requestCount: 2 },
+		{ replies: ["missing-token"], requestCount: 2 },
+	])(
+		"retries after $replies and resolves on request $requestCount",
+		{ timeout: 2000 },
+		async ({ replies, requestCount }) => {
+			const { getToken } = await loadModules();
+			vi.useFakeTimers();
+			oauthReplies = [...replies];
+
+			const token = getToken();
+			await vi.runAllTimersAsync();
+
+			await expect(token).resolves.toBe("tok");
+			expect(oauthRequests()).toHaveLength(requestCount);
+		},
+	);
+
+	it(
+		"does not retry a 401",
+		{
+			timeout: 2000,
+		},
+		async () => {
+			const { getToken } = await loadModules();
+			vi.useFakeTimers();
+			oauthFallback = 401;
+
+			const failed = expect(getToken()).rejects.toMatchObject({
+				errorCode: "[TOKEN_FETCH_FAILURE]",
+			});
+			await vi.runAllTimersAsync();
+			await failed;
+			expect(oauthRequests()).toHaveLength(1);
+		},
+	);
+
+	it(
+		"rejects after 4 requests spaced 1, 2 and 4 seconds apart",
+		{
+			timeout: 2000,
+		},
+		async () => {
+			const { getToken } = await loadModules();
+			vi.useFakeTimers();
+			oauthFallback = 503;
+
+			const failed = expect(getToken()).rejects.toThrow(
+				/ACCESS TOKEN FETCH REQUEST FAILURE/,
+			);
+			await vi.advanceTimersByTimeAsync(0);
+			expect(oauthRequests()).toHaveLength(1);
+			for (const [requestCount, delay] of [
+				[2, 1000],
+				[3, 2000],
+				[4, 4000],
+			] as const) {
+				await vi.advanceTimersByTimeAsync(delay - 1);
+				expect(oauthRequests()).toHaveLength(requestCount - 1);
+				await vi.advanceTimersByTimeAsync(1);
+				expect(oauthRequests()).toHaveLength(requestCount);
+			}
+			await failed;
+			await vi.runAllTimersAsync();
+			expect(oauthRequests()).toHaveLength(4);
 		},
 	);
 });
