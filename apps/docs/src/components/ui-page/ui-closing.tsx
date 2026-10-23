@@ -31,8 +31,8 @@ export async function UiClosing() {
 			aria-labelledby={`${UI_CLOSING.id}-title`}
 			className="scroll-mt-16 py-14 sm:py-20"
 		>
-			<div className="mx-auto flex w-full max-w-7xl flex-col items-center text-center">
-				<div className="flex flex-col items-center gap-3">
+			<div className="mx-auto grid w-full max-w-7xl lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:grid-rows-[1fr_auto_auto_auto_auto_1fr] lg:gap-x-16">
+				<div className="flex flex-col gap-3 lg:col-start-1 lg:row-start-2">
 					<p className="text-sm font-medium text-brand-text">
 						{UI_CLOSING.label}
 					</p>
