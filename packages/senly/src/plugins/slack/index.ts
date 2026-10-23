@@ -7,7 +7,7 @@ import {
 	BenefitType,
 } from "@senly/shared";
 
-import { emitBenefitFulfillmentEvent } from "@/core/benefits/fulfillment-events";
+import { recordFulfillmentTransition } from "@/core/benefits/fulfillment-events";
 import { defineSenlyJob, defineSenlyPlugin } from "@/core/plugins";
 import { benefitDeliveryJobId } from "@/core/plugins/job-ids";
 
@@ -125,29 +125,21 @@ export const slack = (options: SlackPluginOptions) => {
 							"slack deliver: customer has no email, marking FAILED",
 							{ customerId: payload.customerId },
 						);
-						const failedNoEmail =
-							await jobCtx.internalAdapter.updateBenefitFulfillmentStatusIfCurrent(
-								fulfillment.id,
-								[BenefitFulfillmentStatus.PENDING],
-								{
-									status: BenefitFulfillmentStatus.FAILED,
-									last_error: "customer has no email",
-									attempts: (fulfillment.attempts ?? 0) + 1,
-								},
-							);
-						// Emit only on a winning CAS; a permanent no-email failure is still a `fulfillment.failed` webhook event.
-						if (failedNoEmail) {
-							try {
-								await emitBenefitFulfillmentEvent(
-									jobCtx,
-									failedNoEmail,
-									"failed",
-									{ error: { message: "customer has no email" } },
-								);
-							} catch {
-								// Best-effort: the return must still happen.
-							}
-						}
+						// A failed write leaves the fulfillment PENDING and rethrows, so BullMQ retries the write.
+						await recordFulfillmentTransition(jobCtx, {
+							customerId: grant.customer_id,
+							fulfillmentId: fulfillment.id,
+							from: [BenefitFulfillmentStatus.PENDING],
+							patch: {
+								status: BenefitFulfillmentStatus.FAILED,
+								last_error: "customer has no email",
+								attempts: (fulfillment.attempts ?? 0) + 1,
+							},
+							event: {
+								kind: "failed",
+								extra: { error: { message: "customer has no email" } },
+							},
+						});
 						return;
 					}
 
@@ -169,44 +161,36 @@ export const slack = (options: SlackPluginOptions) => {
 							fulfillment.status as BenefitFulfillmentStatus,
 							{ type: "DELIVER_SUCCEEDED" },
 						);
-						const delivered =
-							await jobCtx.internalAdapter.updateBenefitFulfillmentStatusIfCurrent(
-								fulfillment.id,
-								[
-									BenefitFulfillmentStatus.PENDING,
-									BenefitFulfillmentStatus.FAILED,
-								],
-								{
-									status: BenefitFulfillmentStatus.DELIVERED,
-									external_ref: inviteId,
-								},
-							);
-						// Emit only when this run won the CAS, so a lost race never re-emits.
-						if (delivered) {
-							await emitBenefitFulfillmentEvent(jobCtx, delivered, "delivered");
-						}
+						await recordFulfillmentTransition(jobCtx, {
+							customerId: grant.customer_id,
+							fulfillmentId: fulfillment.id,
+							from: [
+								BenefitFulfillmentStatus.PENDING,
+								BenefitFulfillmentStatus.FAILED,
+							],
+							patch: {
+								status: BenefitFulfillmentStatus.DELIVERED,
+								external_ref: inviteId,
+							},
+							event: { kind: "delivered" },
+						});
 					} catch (error) {
 						const message =
 							error instanceof Error ? error.message : String(error);
-						const failed =
-							await jobCtx.internalAdapter.updateBenefitFulfillmentStatusIfCurrent(
-								fulfillment.id,
-								[BenefitFulfillmentStatus.PENDING],
-								{
+						try {
+							await recordFulfillmentTransition(jobCtx, {
+								customerId: grant.customer_id,
+								fulfillmentId: fulfillment.id,
+								from: [BenefitFulfillmentStatus.PENDING],
+								patch: {
 									status: BenefitFulfillmentStatus.FAILED,
 									last_error: message,
 									attempts: (fulfillment.attempts ?? 0) + 1,
 								},
-							);
-						// Emit only on a winning CAS, best-effort, so it never masks the delivery error rethrown below.
-						if (failed) {
-							try {
-								await emitBenefitFulfillmentEvent(jobCtx, failed, "failed", {
-									error: { message },
-								});
-							} catch {
-								// Best-effort: the original error still propagates.
-							}
+								event: { kind: "failed", extra: { error: { message } } },
+							});
+						} catch {
+							// A failed write leaves the status as it was; the delivery error below still propagates.
 						}
 						// Rethrow so BullMQ retries the transient case with backoff.
 						throw error;
