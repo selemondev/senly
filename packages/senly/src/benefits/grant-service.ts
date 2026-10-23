@@ -121,6 +121,10 @@ const runGrantAction = async (
 			return;
 		}
 		case BenefitType.LICENSE_KEYS: {
+			const expiresDays = properties.expires_days as number | undefined;
+			const expiresAt = expiresDays
+				? new Date(now().getTime() + expiresDays * 24 * 60 * 60 * 1000)
+				: null;
 			const issued = await ctx.internalAdapter.findLicenseKeysByGrant(grant.id);
 			const newest = issued.reduce<(typeof issued)[number] | null>(
 				(latest, key) =>
@@ -128,21 +132,23 @@ const runGrantAction = async (
 				null,
 			);
 			if (newest) {
-				await ctx.internalAdapter.updateLicenseKeyStatusIfCurrent(
-					newest.id,
-					[LicenseKeyStatus.REVOKED],
-					LicenseKeyStatus.GRANTED,
-				);
+				const reactivated =
+					await ctx.internalAdapter.updateLicenseKeyStatusIfCurrent(
+						newest.id,
+						[LicenseKeyStatus.REVOKED],
+						LicenseKeyStatus.GRANTED,
+					);
+				if (reactivated && expiresAt) {
+					await ctx.internalAdapter.updateLicenseKey(newest.id, {
+						expires_at: Math.floor(expiresAt.getTime() / 1000),
+					});
+				}
 				return;
 			}
 			const prefix =
 				(properties.prefix as string | undefined) ?? DEFAULT_LICENSE_KEY_PREFIX;
 			const limitActivations =
 				(properties.limit_activations as number | undefined) ?? null;
-			const expiresDays = properties.expires_days as number | undefined;
-			const expiresAt = expiresDays
-				? new Date(now().getTime() + expiresDays * 24 * 60 * 60 * 1000)
-				: null;
 			const key = generateLicenseKey(prefix);
 			await ctx.internalAdapter.createLicenseKey({
 				benefit_grant_id: grant.id,
@@ -516,8 +522,14 @@ const revokeGrants = async (
 					subscriptionId: result.subscription_id,
 				});
 			}
-		} catch {
+		} catch (error) {
 			// A single grant failing to revoke should not block the rest.
+			ctx.logger.error(
+				error instanceof Error ? error : new Error(String(error)),
+				{
+					details: { operation: "benefit_revoke_failed", grantId: grant.id },
+				},
+			);
 		}
 	}
 };

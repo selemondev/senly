@@ -93,13 +93,13 @@ describe.skipIf(skip !== null)(
 			});
 		};
 
-		const seedLicenseBenefit = () => {
+		const seedLicenseBenefit = (properties: Record<string, unknown> = {}) => {
 			seq += 1;
 			return kit.internalAdapter.createBenefit({
 				type: BenefitType.LICENSE_KEYS,
 				name: `State license ${seq}`,
 				slug: `state-license-${Date.now()}-${seq}`,
-				properties: {},
+				properties,
 			});
 		};
 
@@ -346,6 +346,44 @@ describe.skipIf(skip !== null)(
 			expect(await licenseKeys(customer.id)).toEqual([
 				{ id: keysBefore[0]?.id, status: LicenseKeyStatus.GRANTED },
 			]);
+		}, 30_000);
+
+		test("regrant after the key expired reactivates the same key with a future expiry", async () => {
+			const customer = await seedCustomer();
+			const license = await seedLicenseBenefit({ expires_days: 30 });
+			const subscription = await seedSubscription(customer.id, [license.id]);
+			const scope = {
+				customerId: customer.id,
+				benefitIds: [license.id],
+				subscriptionId: subscription.id,
+			};
+			await grantBenefitsForPurchase(context, scope);
+			const [issued] = await licenseKeys(customer.id);
+			await kit.pool.query(
+				"update license_keys set expires_at = $2 where id = $1",
+				[issued?.id, new Date(Date.now() - 24 * 60 * 60 * 1000)],
+			);
+			await revokeBenefitsForScope(context, {
+				customerId: customer.id,
+				subscriptionId: subscription.id,
+			});
+
+			await grantBenefitsForPurchase(context, scope);
+
+			const { rows } = await kit.pool.query<{
+				id: string;
+				status: string;
+				expires_at: Date;
+			}>(
+				"select id, status, expires_at from license_keys where customer_id = $1",
+				[stripPrefix(customer.id)],
+			);
+			expect(rows).toHaveLength(1);
+			expect(rows[0]?.id).toBe(issued?.id);
+			expect(rows[0]?.status).toBe(LicenseKeyStatus.GRANTED);
+			expect(new Date(rows[0]?.expires_at ?? 0).getTime()).toBeGreaterThan(
+				Date.now() + 29 * 24 * 60 * 60 * 1000,
+			);
 		}, 30_000);
 
 		test("a grant does not wait on another grant of the same benefit", async () => {
