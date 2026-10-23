@@ -34,13 +34,14 @@ import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
-import { emitBenefitFulfillmentEvent } from "@/core/benefits/fulfillment-events";
+import { recordFulfillmentTransition } from "@/core/benefits/fulfillment-events";
 import {
 	grantBenefitsForPurchase,
 	retryBenefitsForPayment,
 	revokeBenefitsForRefundedPayment,
 	revokeBenefitsForScope,
 } from "@/core/benefits/grant-service";
+import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { queueAfterTransactionHook, runWithTransaction } from "@/core/context";
 import { now, realClock, runWithClock } from "@/core/context/clock";
@@ -190,6 +191,17 @@ const getPaymentStatusRetryDelay = (attempt: number) =>
 	STK_STATUS_RETRY_DELAYS_MS[
 		Math.min(Math.max(attempt - 1, 0), STK_STATUS_RETRY_DELAYS_MS.length - 1)
 	];
+
+const emitJobStateChanged = (
+	internalAdapter: InternalAdapter,
+	apiVersion: ApiVersion,
+	job: Job<SubscriptionJobData>,
+	customerId: string,
+) =>
+	emitCustomerStateChanged(
+		{ internalAdapter, version: apiVersion, requestId: `job:${job.id}` },
+		customerId,
+	);
 
 const reschedulePaymentStatusCheck = async (
 	queues: InternalQueues,
@@ -2944,12 +2956,13 @@ export const handleBenefitFulfillmentSweep = async (
 	context: PaymentContext,
 	internalAdapter: InternalAdapter,
 	_queues: InternalQueues,
-	_adapter: DBAdapter,
+	adapter: DBAdapter,
 	_apiVersion: ApiVersion,
 ) => {
 	const nowMs = realClock.now().getTime();
 	const staleBefore = new Date(nowMs - FULFILLMENT_STALE_MS);
 	const giveUpBeforeMs = nowMs - MAX_FULFILLMENT_PENDING_MS;
+	const fulfillmentContext = { ...context, internalAdapter, adapter };
 
 	const batch = await internalAdapter.findStalePendingBenefitFulfillments(
 		staleBefore,
@@ -2967,15 +2980,16 @@ export const handleBenefitFulfillmentSweep = async (
 			// Nothing to re-drive against; leave the row for a human.
 			if (!grant) continue;
 			if (grant.status !== BenefitGrantStatus.GRANTED) {
-				await internalAdapter.updateBenefitFulfillmentStatusIfCurrent(
-					fulfillment.id,
-					[BenefitFulfillmentStatus.PENDING],
-					{
+				await recordFulfillmentTransition(fulfillmentContext, {
+					customerId: grant.customer_id,
+					fulfillmentId: fulfillment.id,
+					from: [BenefitFulfillmentStatus.PENDING],
+					patch: {
 						status: BenefitFulfillmentStatus.FAILED,
 						last_error: `benefit grant is ${grant.status}`,
 						attempts: MAX_FULFILLMENT_ATTEMPTS,
 					},
-				);
+				});
 				continue;
 			}
 			const benefit = await internalAdapter.findBenefitById(grant.benefit_id);
@@ -2985,21 +2999,19 @@ export const handleBenefitFulfillmentSweep = async (
 			const pendingTooLong = fulfillment.created_at * 1000 < giveUpBeforeMs;
 			if (fulfillment.attempts >= MAX_FULFILLMENT_ATTEMPTS || pendingTooLong) {
 				// CAS so a delivery that just succeeded concurrently is never clobbered.
-				const terminal =
-					await internalAdapter.updateBenefitFulfillmentStatusIfCurrent(
-						fulfillment.id,
-						[BenefitFulfillmentStatus.PENDING],
-						{
-							status: BenefitFulfillmentStatus.FAILED,
-							last_error: pendingTooLong
-								? "delivery never completed (pending too long)"
-								: "exceeded max delivery attempts",
-						},
-					);
-				if (terminal) {
-					await emitBenefitFulfillmentEvent(context, terminal, "failed");
-					failed += 1;
-				}
+				const terminal = await recordFulfillmentTransition(fulfillmentContext, {
+					customerId: grant.customer_id,
+					fulfillmentId: fulfillment.id,
+					from: [BenefitFulfillmentStatus.PENDING],
+					patch: {
+						status: BenefitFulfillmentStatus.FAILED,
+						last_error: pendingTooLong
+							? "delivery never completed (pending too long)"
+							: "exceeded max delivery attempts",
+					},
+					event: { kind: "failed" },
+				});
+				if (terminal) failed += 1;
 				continue;
 			}
 
@@ -3036,27 +3048,28 @@ export const handleBenefitFulfillmentSweep = async (
 			);
 			if (!grant) continue;
 			if (grant.status !== BenefitGrantStatus.GRANTED) {
-				await internalAdapter.updateBenefitFulfillmentStatusIfCurrent(
-					fulfillment.id,
-					[BenefitFulfillmentStatus.FAILED],
-					{
+				await recordFulfillmentTransition(fulfillmentContext, {
+					customerId: grant.customer_id,
+					fulfillmentId: fulfillment.id,
+					from: [BenefitFulfillmentStatus.FAILED],
+					patch: {
 						status: BenefitFulfillmentStatus.FAILED,
 						last_error: `benefit grant is ${grant.status}`,
 						attempts: MAX_FULFILLMENT_ATTEMPTS,
 					},
-				);
+				});
 				continue;
 			}
 			const benefit = await internalAdapter.findBenefitById(grant.benefit_id);
 			if (!benefit) continue;
 
 			// Reset to PENDING so a repeat failure increments attempts.
-			const reset =
-				await internalAdapter.updateBenefitFulfillmentStatusIfCurrent(
-					fulfillment.id,
-					[BenefitFulfillmentStatus.FAILED],
-					{ status: BenefitFulfillmentStatus.PENDING, last_error: null },
-				);
+			const reset = await recordFulfillmentTransition(fulfillmentContext, {
+				customerId: grant.customer_id,
+				fulfillmentId: fulfillment.id,
+				from: [BenefitFulfillmentStatus.FAILED],
+				patch: { status: BenefitFulfillmentStatus.PENDING, last_error: null },
+			});
 			if (!reset) continue;
 
 			await reDriveBenefitDelivery(context, grant, benefit);
@@ -3113,6 +3126,12 @@ const endScheduledCancellation = async (options: {
 				);
 				if (!canceled) return null;
 				const { proration_credit: _prorationCredit, ...sub } = canceled;
+				await emitJobStateChanged(
+					internalAdapter,
+					options.apiVersion,
+					job,
+					sub.customer_id,
+				);
 				return sub;
 			},
 			event: (sub) =>
@@ -3238,6 +3257,12 @@ const renewSubscription = async (
 			);
 			if (!period) return null;
 			renewedPeriodEnd = period.current_period_end;
+			await emitJobStateChanged(
+				internalAdapter,
+				apiVersion,
+				job,
+				subscription.customer_id,
+			);
 			return internalAdapter.createRenewalInvoice(data.subscription_id, {
 				start: new Date(subscription.current_period_start * 1000),
 				end: new Date(subscription.current_period_end * 1000),
@@ -3371,6 +3396,12 @@ const endSubscriptionTrial = async (
 			);
 			if (!period) return null;
 			trialPeriodEnd = period.current_period_end;
+			await emitJobStateChanged(
+				internalAdapter,
+				apiVersion,
+				job,
+				subscription.customer_id,
+			);
 			activatedSubscription = await internalAdapter.findSubscriptionById(
 				data.subscription_id,
 			);
@@ -3543,14 +3574,24 @@ const retrySubscriptionPayment = async (
 			adapter,
 			internalAdapter,
 			{
-				execute: () =>
-					internalAdapter.updateSubscriptionStatus(
+				execute: async () => {
+					const unpaid = await internalAdapter.updateSubscriptionStatus(
 						data.subscription_id,
 						{
 							status: SubscriptionStatus.UNPAID,
 						},
 						[SubscriptionStatus.PAST_DUE],
-					),
+					);
+					if (unpaid) {
+						await emitJobStateChanged(
+							internalAdapter,
+							apiVersion,
+							job,
+							unpaid.customer_id,
+						);
+					}
+					return unpaid;
+				},
 				event: (sub) =>
 					sub
 						? {
@@ -3723,6 +3764,12 @@ const cancelSubscriptionJob = async (
 						},
 					);
 				}
+				await emitJobStateChanged(
+					internalAdapter,
+					apiVersion,
+					job,
+					sub.customer_id,
+				);
 				return sub;
 			},
 			event: (sub) =>
@@ -3832,7 +3879,20 @@ export const handleSubscriptionPause = async (
 	if (subscription.status !== "ACTIVE") return;
 
 	const subscriptionPaused = await atomicStateChange(adapter, internalAdapter, {
-		execute: () => internalAdapter.pauseSubscription(data.subscription_id),
+		execute: async () => {
+			const paused = await internalAdapter.pauseSubscription(
+				data.subscription_id,
+			);
+			if (paused) {
+				await emitJobStateChanged(
+					internalAdapter,
+					apiVersion,
+					job,
+					paused.customer_id,
+				);
+			}
+			return paused;
+		},
 		event: (sub) =>
 			sub
 				? {
@@ -3937,8 +3997,8 @@ const resumePausedSubscription = async (
 		adapter,
 		internalAdapter,
 		{
-			execute: () =>
-				resumeSubscriptionInTransaction(
+			execute: async () => {
+				const outcome = await resumeSubscriptionInTransaction(
 					internalAdapter,
 					data.subscription_id,
 					ProrationBehavior.NONE,
@@ -3950,7 +4010,17 @@ const resumePausedSubscription = async (
 							...getWorkerAuditMetadata(`job:${job.id}`),
 						},
 					},
-				),
+				);
+				if (outcome) {
+					await emitJobStateChanged(
+						internalAdapter,
+						apiVersion,
+						job,
+						outcome.subscription.customer_id,
+					);
+				}
+				return outcome;
+			},
 			event: (resumed) =>
 				resumed
 					? {
