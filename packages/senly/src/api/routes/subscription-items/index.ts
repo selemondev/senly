@@ -464,10 +464,22 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 							},
 						});
 
-						await syncSubscriptionBenefits(ctx.context, {
-							customerId: subscription.customer_id,
-							subscriptionId: subscription.id,
-						});
+						try {
+							await syncSubscriptionBenefits(ctx.context, {
+								customerId: subscription.customer_id,
+								subscriptionId: subscription.id,
+							});
+						} catch (error) {
+							ctx.context.logger.error(
+								error instanceof Error ? error : new Error(String(error)),
+								{
+									details: {
+										operation: "benefit_sync_after_plan_change_failed",
+										subscriptionId: subscription.id,
+									},
+								},
+							);
+						}
 
 						return ctx.json(result, { status: 201 });
 					},
@@ -864,10 +876,22 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 						});
 
 						if (nextPrice) {
-							await syncSubscriptionBenefits(ctx.context, {
-								customerId: subscription.customer_id,
-								subscriptionId: subscription.id,
-							});
+							try {
+								await syncSubscriptionBenefits(ctx.context, {
+									customerId: subscription.customer_id,
+									subscriptionId: subscription.id,
+								});
+							} catch (error) {
+								ctx.context.logger.error(
+									error instanceof Error ? error : new Error(String(error)),
+									{
+										details: {
+											operation: "benefit_sync_after_plan_change_failed",
+											subscriptionId: subscription.id,
+										},
+									},
+								);
+							}
 						}
 
 						return ctx.json(result, { status: 200 });
@@ -1090,10 +1114,22 @@ export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
 							},
 						});
 
-						await syncSubscriptionBenefits(ctx.context, {
-							customerId: subscription.customer_id,
-							subscriptionId: subscription.id,
-						});
+						try {
+							await syncSubscriptionBenefits(ctx.context, {
+								customerId: subscription.customer_id,
+								subscriptionId: subscription.id,
+							});
+						} catch (error) {
+							ctx.context.logger.error(
+								error instanceof Error ? error : new Error(String(error)),
+								{
+									details: {
+										operation: "benefit_sync_after_plan_change_failed",
+										subscriptionId: subscription.id,
+									},
+								},
+							);
+						}
 
 						return ctx.json(result, { status: 200 });
 					},
