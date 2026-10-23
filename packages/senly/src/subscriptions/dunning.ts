@@ -13,6 +13,7 @@ import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { grantBenefitsForPurchase } from "@/core/benefits/grant-service";
+import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { stripPrefix } from "@/core/db/utils";
 import {
 	DUNNING_MAX_ATTEMPTS,
@@ -132,6 +133,14 @@ export const recordInvoicePaymentFailure = async (
 						options,
 					),
 				};
+				await emitCustomerStateChanged(
+					{
+						internalAdapter,
+						version: options.apiVersion,
+						requestId: options.requestId,
+					},
+					after.customer_id,
+				);
 				dunningSubscriptionId = after.id;
 			}
 		} else if (before?.status === SubscriptionStatus.PAST_DUE) {
@@ -294,6 +303,14 @@ export const restoreSubscriptionAfterPayment = async (
 		[before.status],
 	);
 	if (!after) return null;
+	await emitCustomerStateChanged(
+		{
+			internalAdapter,
+			version: options.apiVersion,
+			requestId: options.requestId,
+		},
+		after.customer_id,
+	);
 	return {
 		before,
 		after,
