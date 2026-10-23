@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+
 import { rehypeCodeDefaultOptions } from "fumadocs-core/mdx-plugins";
 import { findPath, type Root } from "fumadocs-core/page-tree";
 import { applyMdxPreset } from "fumadocs-mdx/config";
@@ -35,10 +37,11 @@ import { GITHUB_URL } from "./src/lib/site";
 const SITE_NAME = "Senly";
 const DOCS_FOLDER = "docs";
 
-// Twoslash places each code block in `.twoslash/<n>/`, so `./db` and `@/billing` point back at the
-// real snippet files and every block is checked against the published types.
+// `./db` and `@/billing` in code blocks resolve to the real snippet files by absolute path, since
+// the block folder under `.twoslash/` and the base of `paths` move between Twoslash releases.
+const SNIPPETS_DIR = resolve("snippets").replaceAll("\\", "/");
 const snippetModule = (name: string) =>
-	`export * from "../../snippets/${name}";`;
+	`export * from "${SNIPPETS_DIR}/${name}";`;
 
 function withSiteName(node: ReactNode): ReactNode {
 	if (!isValidElement<{ children?: ReactNode }>(node)) return node;
@@ -107,7 +110,7 @@ const docs = defineDocs({
 						twoslashOptions: {
 							compilerOptions: {
 								types: ["node"],
-								paths: { "@/*": ["../snippets/*"] },
+								paths: { "@/*": [`${SNIPPETS_DIR}/*`] },
 							},
 							extraFiles: {
 								"db.ts": snippetModule("db"),
