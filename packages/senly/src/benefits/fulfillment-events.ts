@@ -75,9 +75,8 @@ interface FulfillmentTransitionInput {
 }
 
 /**
- * Commits the fulfillment CAS, its fulfillment event and `customer.state_changed` together.
- * Returns null, writing nothing, when another writer moved the fulfillment first. Opens its own
- * transaction, so it rejects a caller that is already inside one.
+ * Returns null, writing nothing, when another writer moved the fulfillment first.
+ * Opens its own transaction, so it rejects a caller that is already inside one.
  */
 export const recordFulfillmentTransition = async (
 	ctx: FulfillmentEventContext,
