@@ -16,20 +16,16 @@ export function Hero() {
 			className="relative isolate -mx-4 -mt-6 overflow-hidden pb-12 sm:pb-20"
 		>
 			<HeroBackdrop />
-			<div className="@container relative isolate overflow-hidden px-5 pt-16 pb-12 sm:px-10 sm:pt-24 sm:pb-16 lg:pt-28">
+			<div className="relative isolate overflow-hidden px-5 pt-16 pb-12 sm:px-10 sm:pt-24 sm:pb-16 lg:pt-28">
 				<div className="mx-auto flex flex-col items-center gap-8 text-center">
 					<div className="relative flex flex-col items-center gap-5">
 						<HeroCorners />
 						<h1
 							id="hero-title"
-							className="font-display text-[2.375rem] leading-[1.05] font-semibold tracking-[-0.035em] text-balance text-fd-foreground sm:text-[3.5rem] lg:text-[4rem] xl:text-[4.5rem]"
+							className="font-display text-[clamp(1.75rem,9vw,2.375rem)] leading-[1.05] font-semibold tracking-[-0.035em] text-balance text-fd-foreground sm:text-[3.5rem] lg:text-[4rem] xl:text-[4.5rem]"
 						>
-							<span className="sm:max-lg:block lg:max-xl:@max-[69rem]:block xl:@max-[78rem]:block">
-								Billing infrastructure
-							</span>{" "}
-							<span className="sm:max-lg:block lg:max-xl:@max-[69rem]:block xl:@max-[78rem]:block">
-								for mobile money
-							</span>
+							<span className="block">Billing infrastructure</span>{" "}
+							<span className="block">for mobile money</span>
 						</h1>
 						<p className="max-w-[36rem] text-base leading-relaxed text-pretty text-fd-muted-foreground sm:text-lg">
 							Checkout, subscriptions and invoices for your TypeScript app, with
