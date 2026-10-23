@@ -18,7 +18,7 @@ import { realClock } from "../context/clock";
 import { runWithEndpointContext } from "../context/endpoint-context";
 import { isSenlyPluginError } from "../plugins/runtime";
 import { createRateLimiters } from "../redis/rate-limit";
-import type { PaymentContext } from "../types/context";
+import type { PaymentContext, PaymentRequestContext } from "../types/context";
 import type { Awaitable } from "../types/helper";
 import type { SenlyOptions } from "../types/init";
 import type { RateLimiters } from "../types/redis";
@@ -231,7 +231,9 @@ import {
 	updateWebhookEndpoint,
 } from "./routes/webhooks";
 
-const use = [optionsMiddleware];
+const createEndpointWithOptions = createEndpoint.create({
+	use: [optionsMiddleware],
+});
 
 const isRecord = (value: unknown): value is Record<string, unknown> => {
 	return typeof value === "object" && value !== null;
@@ -908,7 +910,9 @@ type EndpointHandler<
 	Path extends string,
 	Options extends EndpointOptions,
 	R,
-> = (context: EndpointContext<Path, Options, PaymentContext>) => Promise<R>;
+> = (
+	context: EndpointContext<Path, Options, PaymentRequestContext>,
+) => Promise<R>;
 
 export function createPaymentEndpoint<
 	Path extends string,
@@ -922,36 +926,13 @@ export function createPaymentEndpoint<
 
 export function createPaymentEndpoint<
 	Path extends string,
-	Options extends EndpointOptions,
-	R,
->(
-	options: Options,
-	handler: EndpointHandler<Path, Options, R>,
-): StrictEndpoint<Path, Options, R>;
-
-export function createPaymentEndpoint<
-	Path extends string,
 	Opts extends EndpointOptions,
 	R,
->(
-	pathOrOptions: Path | Opts,
-	handlerOrOptions: EndpointHandler<Path, Opts, R> | Opts,
-	handlerOrNever?: EndpointHandler<Path, Opts, R>,
-) {
-	const path: Path | undefined =
-		typeof pathOrOptions === "string" ? pathOrOptions : undefined;
-	const options: Opts =
-		typeof handlerOrOptions === "object"
-			? handlerOrOptions
-			: (pathOrOptions as Opts);
+>(path: Path, options: Opts, handler: EndpointHandler<Path, Opts, R>) {
 	const runtimeOptions = buildRuntimeEndpointOptions(options);
 	const versioned = hasVersionedInputs(options);
-	const handler: EndpointHandler<Path, Opts, R> =
-		typeof handlerOrOptions === "function"
-			? handlerOrOptions
-			: (handlerOrNever as EndpointHandler<Path, Opts, R>);
 	const runHandler = async (
-		ctx: EndpointContext<Path, Opts, PaymentContext>,
+		ctx: EndpointContext<Path, Opts, PaymentRequestContext>,
 	) => {
 		if (versioned) {
 			// Middleware returns merge into `ctx.context`, not `ctx.body`/`ctx.query`, so parse again.
@@ -1002,24 +983,7 @@ export function createPaymentEndpoint<
 		}
 	};
 
-	if (path) {
-		return createEndpoint(
-			path,
-			{
-				...runtimeOptions,
-				use: [...(runtimeOptions?.use || []), ...use],
-			},
-			runHandler,
-		);
-	}
-
-	return createEndpoint(
-		{
-			...runtimeOptions,
-			use: [...(runtimeOptions?.use || []), ...use],
-		},
-		runHandler,
-	);
+	return createEndpointWithOptions(path, runtimeOptions, runHandler);
 }
 
 export type PaymentEndpoint<
