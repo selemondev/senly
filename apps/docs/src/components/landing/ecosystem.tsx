@@ -73,7 +73,6 @@ export function Ecosystem() {
 							label: "Add sign-in",
 							href: "/docs/manual-setup#add-sign-in",
 						}}
-						align="center"
 					/>
 					<TileGrid label="Plugins" tiles={PLUGINS} />
 				</div>
@@ -84,7 +83,6 @@ export function Ecosystem() {
 						title="Keep your email provider"
 						lede="Invoices, reminders and payment notices go out through any of these six."
 						action={{ label: "Read the quickstart", href: "/docs" }}
-						align="center"
 					/>
 					<TileGrid label="Email providers" tiles={EMAIL_PROVIDERS} />
 				</div>

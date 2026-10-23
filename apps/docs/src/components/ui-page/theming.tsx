@@ -11,7 +11,7 @@ export function UiTheming() {
 			className="scroll-mt-16 py-10 md:py-14"
 		>
 			<div className="mx-auto flex w-full max-w-7xl flex-col gap-8">
-				<div className="flex flex-col gap-3">
+				<div className="flex flex-col items-center gap-3 text-center">
 					<p className="text-sm font-medium text-brand-text">
 						{UI_THEMING.label}
 					</p>

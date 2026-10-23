@@ -56,7 +56,6 @@ export default async function CliPage() {
 					label: "Explore Schema migrations",
 					href: "/schema#migrations",
 				}}
-				reverse
 			/>
 			<Band tone="inverse" notch="both">
 				<FeatureSection
@@ -91,7 +90,6 @@ export default async function CliPage() {
 					label: "Read the trigger reference",
 					href: "/docs/cli#trigger",
 				}}
-				reverse
 			/>
 			<Band tone="inverse" notch="both">
 				<FeatureSection
@@ -123,7 +121,6 @@ export default async function CliPage() {
 					label: "Read about JSON output",
 					href: "/docs/cli#json-output",
 				}}
-				reverse
 			/>
 			<CliClosing />
 		</CliLayout>

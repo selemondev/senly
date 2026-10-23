@@ -17,14 +17,14 @@ export function ScreenSection({
 			className="scroll-mt-16 py-10 md:py-14"
 		>
 			<div className="mx-auto flex w-full max-w-7xl flex-col gap-8">
-				<div className="flex flex-col gap-3">
+				<div className="flex flex-col items-center gap-3 text-center">
 					<h2
 						id={`${copy.id}-title`}
 						className="font-display text-3xl font-semibold tracking-tight text-balance text-fd-foreground sm:text-4xl"
 					>
 						{copy.title}
 					</h2>
-					<p className="max-w-xl text-base text-pretty text-fd-muted-foreground">
+					<p className="mx-auto max-w-xl text-base text-pretty text-fd-muted-foreground">
 						{copy.lede}
 					</p>
 				</div>

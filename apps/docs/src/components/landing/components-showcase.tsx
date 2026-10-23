@@ -666,15 +666,13 @@ export function ComponentsShowcase() {
 			title="Add ready-made billing screens"
 			lede="Seven billing screens for checkout, pricing, invoices and usage, in React, Vue and Svelte. Each one matches your brand, in light and dark mode."
 			action={{ label: "Read the quickstart", href: "/docs" }}
-			compose={(header) => (
-				<Showcase
-					header={header}
-					views={VIEWS}
-					stageClassName="px-1 py-6 lg:min-h-[40rem] lg:py-20 lg:[mask-composite:intersect] lg:[mask-image:linear-gradient(to_right,transparent,#000_6%,#000_94%,transparent),linear-gradient(to_bottom,transparent,#000_4rem,#000_calc(100%_-_4rem),transparent)]"
-					neighbourClassName="max-lg:hidden"
-					columnsClassName="lg:grid-cols-[minmax(0,28fr)_minmax(0,72fr)]"
-				/>
-			)}
-		/>
+		>
+			<Showcase
+				views={VIEWS}
+				stageClassName="px-1 py-6 lg:min-h-[40rem] lg:py-20 lg:[mask-composite:intersect] lg:[mask-image:linear-gradient(to_right,transparent,#000_6%,#000_94%,transparent),linear-gradient(to_bottom,transparent,#000_4rem,#000_calc(100%_-_4rem),transparent)]"
+				neighbourClassName="max-lg:hidden"
+				columnsClassName="lg:grid-cols-[minmax(0,28fr)_minmax(0,72fr)]"
+			/>
+		</Section>
 	);
 }
