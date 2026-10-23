@@ -11,7 +11,14 @@ import {
 
 const skip = testClockUnavailable();
 
-const EXTERNAL_IDS = ["auth0|123", "a@b.com", "a/b", "with space", "100%"];
+const EXTERNAL_IDS = [
+	"auth0|123",
+	"a@b.com",
+	"a/b",
+	"with space",
+	"100%",
+	"a%20b",
+];
 
 type StateBody = { object: string; customer_id: string };
 
