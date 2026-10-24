@@ -18,6 +18,7 @@ const originalEnvironment = { ...process.env };
 let requests: Recorded[] = [];
 let oauthReplies: OauthReply[] = [];
 let oauthFallback: OauthReply = "token";
+let issuedToken = "tok";
 
 const jsonResponse = (body: Record<string, string | boolean>) =>
 	new Response(JSON.stringify(body), {
@@ -49,7 +50,7 @@ const stubFetch = () => {
 			if (reply === "missing-token")
 				return jsonResponse({ expires_in: "3599" });
 			if (reply === "token") {
-				return jsonResponse({ access_token: "tok", expires_in: "3599" });
+				return jsonResponse({ access_token: issuedToken, expires_in: "3599" });
 			}
 			return new Response("upstream error", { status: reply });
 		}),
@@ -90,6 +91,7 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 	oauthReplies = [];
 	oauthFallback = "token";
+	issuedToken = "tok";
 	for (const key of Object.keys(process.env)) {
 		if (!(key in originalEnvironment)) delete process.env[key];
 	}
@@ -289,6 +291,135 @@ describe("Daraja access token", () => {
 			await failed;
 			await vi.runAllTimersAsync();
 			expect(oauthRequests()).toHaveLength(4);
+		},
+	);
+});
+
+describe("Daraja access token refresh failure", () => {
+	const TOKEN_TTL = 60 * 60 * 1000;
+	const REFRESH_WINDOW_START = 50 * 60 * 1000;
+
+	const tokenInRefreshWindow = async () => {
+		const { getToken } = await loadModules();
+		vi.useFakeTimers();
+		issuedToken = "tok1";
+		await expect(getToken()).resolves.toBe("tok1");
+		await vi.advanceTimersByTimeAsync(REFRESH_WINDOW_START + 60_000);
+		oauthFallback = 503;
+		return getToken;
+	};
+
+	const settle = async (pending: Promise<string>) => {
+		const outcome = pending.then(
+			(value) => ({ value }),
+			(error: Error) => ({ error }),
+		);
+		await vi.runAllTimersAsync();
+		return outcome;
+	};
+
+	const refreshFailedWithCachedToken = async () => {
+		const getToken = await tokenInRefreshWindow();
+		await expect(settle(getToken())).resolves.toEqual({ value: "tok1" });
+		return getToken;
+	};
+
+	it(
+		"keeps the valid cached token when the refresh fails",
+		{
+			timeout: 2000,
+		},
+		async () => {
+			const getToken = await tokenInRefreshWindow();
+
+			await expect(settle(getToken())).resolves.toEqual({ value: "tok1" });
+			expect(oauthRequests()).toHaveLength(5);
+		},
+	);
+
+	it(
+		"gives concurrent callers the cached token when the refresh fails",
+		{
+			timeout: 2000,
+		},
+		async () => {
+			const getToken = await tokenInRefreshWindow();
+
+			const both = settle(Promise.all([getToken(), getToken()]).then(String));
+
+			await expect(both).resolves.toEqual({ value: "tok1,tok1" });
+			expect(oauthRequests()).toHaveLength(5);
+		},
+	);
+
+	it(
+		"returns the cached token without a request during the cooldown",
+		{
+			timeout: 2000,
+		},
+		async () => {
+			const getToken = await refreshFailedWithCachedToken();
+
+			await vi.advanceTimersByTimeAsync(29_000);
+
+			await expect(getToken()).resolves.toBe("tok1");
+			expect(oauthRequests()).toHaveLength(5);
+		},
+	);
+
+	it(
+		"rejects once the cached token has expired and the refresh fails",
+		{
+			timeout: 2000,
+		},
+		async () => {
+			const getToken = await refreshFailedWithCachedToken();
+
+			await vi.advanceTimersByTimeAsync(TOKEN_TTL - REFRESH_WINDOW_START);
+
+			const outcome = await settle(getToken());
+			expect(outcome).toMatchObject({
+				error: { errorCode: "[TOKEN_FETCH_FAILURE]" },
+			});
+			expect(oauthRequests()).toHaveLength(9);
+		},
+	);
+
+	it(
+		"rejects when the refresh fails in the cached token's last minute",
+		{
+			timeout: 2000,
+		},
+		async () => {
+			const { getToken } = await loadModules();
+			vi.useFakeTimers();
+			issuedToken = "tok1";
+			await expect(getToken()).resolves.toBe("tok1");
+			await vi.advanceTimersByTimeAsync(TOKEN_TTL - 30_000);
+			oauthFallback = 503;
+
+			const outcome = await settle(getToken());
+			expect(outcome).toMatchObject({
+				error: { errorCode: "[TOKEN_FETCH_FAILURE]" },
+			});
+			expect(oauthRequests()).toHaveLength(5);
+		},
+	);
+
+	it(
+		"replaces the cached token once the endpoint recovers",
+		{
+			timeout: 2000,
+		},
+		async () => {
+			const getToken = await refreshFailedWithCachedToken();
+
+			await vi.advanceTimersByTimeAsync(30_000);
+			oauthFallback = "token";
+			issuedToken = "tok2";
+
+			await expect(getToken()).resolves.toBe("tok2");
+			expect(oauthRequests()).toHaveLength(6);
 		},
 	);
 });
