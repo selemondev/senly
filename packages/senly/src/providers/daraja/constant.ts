@@ -25,6 +25,8 @@ const MAX_RETRY_DELAY = 10000;
 // Status polls call getToken per candidate; without a cooldown each one would wait out the
 // full retry budget during an OAuth outage and back up the payment queue.
 const FAILURE_COOLDOWN = 30 * 1000;
+// Daraja counts expires_in from when it issued the token, before the response arrived here.
+const EXPIRY_MARGIN = 60 * 1000;
 
 let token: TokenData | null = null;
 let pendingFetch: Promise<string> | null = null;
@@ -35,6 +37,11 @@ const isStale = (cached: TokenData): boolean => {
 		realClock.now().getTime() >= cached.expiresAt - config.refreshThreshold
 	);
 };
+
+const unexpiredToken = (): string | null =>
+	token !== null && realClock.now().getTime() < token.expiresAt - EXPIRY_MARGIN
+		? token.access_token
+		: null;
 
 type TokenAttempt =
 	| { accessToken: string }
@@ -99,6 +106,8 @@ export const getToken = async (): Promise<string> => {
 		lastFailure !== null &&
 		realClock.now().getTime() - lastFailure.at < FAILURE_COOLDOWN
 	) {
+		const cached = unexpiredToken();
+		if (cached !== null) return cached;
 		throw lastFailure.error;
 	}
 
@@ -114,6 +123,8 @@ export const getToken = async (): Promise<string> => {
 			},
 			(error: ApiError) => {
 				lastFailure = { error, at: realClock.now().getTime() };
+				const cached = unexpiredToken();
+				if (cached !== null) return cached;
 				throw error;
 			},
 		)
