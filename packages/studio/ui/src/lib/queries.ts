@@ -53,6 +53,7 @@ import type {
 	EventDetail,
 	EventList,
 	EventListQueryInput,
+	GithubRepositoryList,
 	InvoiceCreateInputDraft,
 	InvoiceDetail,
 	InvoiceLine,
@@ -243,6 +244,11 @@ export const studioQueryKeys = {
 			clientId,
 			"benefit",
 			id,
+		],
+		githubRepositories: (clientId: string): unknown[] => [
+			"domain",
+			clientId,
+			"github-repositories",
 		],
 		benefitGrants: (
 			clientId: string,
@@ -987,6 +993,17 @@ export const useBenefit = (
 		queryFn: ({ signal }) => client.getBenefit(id, signal),
 		enabled,
 		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useGithubRepositories = (
+	client: DomainClient,
+): UseQueryResult<GithubRepositoryList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.githubRepositories(client.id),
+		queryFn: ({ signal }) => client.listGithubRepositories(signal),
+		staleTime: 60_000,
+		refetchOnWindowFocus: false,
 		retry: retryTransportOnly,
 	});
 
