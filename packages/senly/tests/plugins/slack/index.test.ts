@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { SenlyPluginContext } from "@/core/plugins";
 import { slack } from "@/core/plugins/slack";
 import type { SlackClient } from "@/core/plugins/slack/types";
+import { createStagedTransaction } from "@/test-support/staged-transaction";
 
 const CUSTOMER_ID = "cus_01923f3a7c2e70008000000000000001";
 const BENEFIT_ID = "ben_slack_0001";
@@ -39,14 +40,20 @@ type CtxParts = {
 	updates: AdapterUpdate[];
 	created: unknown[];
 	events: Record<string, unknown>[];
+	commits: string[][];
 };
 
-const buildCtx = (adapterOverrides: Record<string, unknown> = {}): CtxParts => {
+const buildCtx = (
+	adapterOverrides: Record<string, unknown> = {},
+	{ failEventType }: { failEventType?: string } = {},
+): CtxParts => {
 	const enqueued: EnqueuedJob[] = [];
 	const updates: AdapterUpdate[] = [];
 	const created: unknown[] = [];
 	// emitBenefitFulfillmentEvent writes its durable event rows through internalAdapter.createEvent.
 	const events: Record<string, unknown>[] = [];
+	const tx = createStagedTransaction();
+	let stateVersion = 0;
 
 	const internalAdapter = {
 		updateBenefitFulfillmentStatusIfCurrent: async (
@@ -54,7 +61,9 @@ const buildCtx = (adapterOverrides: Record<string, unknown> = {}): CtxParts => {
 			currentStatuses: string[],
 			patch: Record<string, unknown>,
 		) => {
-			updates.push({ id, currentStatuses, patch });
+			tx.write(`status:${patch.status}`, () =>
+				updates.push({ id, currentStatuses, patch }),
+			);
 			return { id, ...patch };
 		},
 		createBenefitFulfillment: async (input: unknown) => {
@@ -62,8 +71,16 @@ const buildCtx = (adapterOverrides: Record<string, unknown> = {}): CtxParts => {
 			return { id: FULFILLMENT_ID, ...(input as object) };
 		},
 		createEvent: async (input: Record<string, unknown>) => {
-			events.push(input);
+			if (input.type === failEventType) {
+				throw new Error(`forced ${input.type} failure`);
+			}
+			tx.write(`event:${input.type}`, () => events.push(input));
 			return { id: "evt_slack_0001", ...input };
+		},
+		bumpCustomerStateVersion: async (customerId: string) => {
+			tx.write(`bump:${customerId}`, () => {});
+			stateVersion += 1;
+			return stateVersion;
 		},
 		findBenefitGrantById: async (id: string) => ({
 			id,
@@ -81,6 +98,7 @@ const buildCtx = (adapterOverrides: Record<string, unknown> = {}): CtxParts => {
 		baseURL: "https://host/api/billing",
 		version: "2026-08-27",
 		options: { secret: "s", version: "2026-08-27" },
+		adapter: tx.adapter,
 		internalAdapter,
 		// emitBenefitFulfillmentEvent publishes after the durable write, so a no-op emit is enough.
 		runtimeEvents: { emit: (event: unknown) => event },
@@ -98,7 +116,7 @@ const buildCtx = (adapterOverrides: Record<string, unknown> = {}): CtxParts => {
 		},
 	} as unknown as SenlyPluginContext;
 
-	return { ctx, enqueued, updates, created, events };
+	return { ctx, enqueued, updates, created, events, commits: tx.commits };
 };
 
 const slackBenefit = (props: Record<string, unknown>) => ({
@@ -368,6 +386,135 @@ describe("slack deliver job", () => {
 
 		expect(calls.inviteToChannel).toHaveLength(0);
 		expect(updates).toHaveLength(0);
+	});
+});
+
+describe("slack deliver job transactions", () => {
+	const deliverWith = ({
+		client: clientOverrides = {},
+		email = "ada@example.com",
+		failEventType,
+	}: {
+		client?: Partial<SlackClient>;
+		email?: string;
+		failEventType?: string;
+	} = {}) => {
+		const { client } = makeFakeClient(clientOverrides);
+		const parts = buildCtx(
+			{
+				findBenefitById: async () => slackBenefit({ channel_id: "C0AABBCC" }),
+				findBenefitFulfillmentByGrantAndProvider: async () => ({
+					id: FULFILLMENT_ID,
+					benefit_grant_id: GRANT_ID,
+					provider: "SLACK_CONNECT",
+					status: "PENDING",
+					attempts: 0,
+				}),
+				findCustomerById: async () => ({ id: CUSTOMER_ID, email }),
+			},
+			{ failEventType },
+		);
+		const plugin = slack({ botToken: "xoxb", client });
+		const run = async () =>
+			plugin.jobs?.().deliver.handler(
+				{
+					benefitGrantId: GRANT_ID,
+					benefitId: BENEFIT_ID,
+					customerId: CUSTOMER_ID,
+				},
+				parts.ctx,
+			);
+		return { ...parts, run };
+	};
+
+	const apiDown = {
+		inviteToChannel: async (): Promise<never> => {
+			throw new Error("slack api: channel_not_found");
+		},
+	};
+
+	const failedCommit = [
+		`bump:${CUSTOMER_ID}`,
+		"event:customer.state_changed",
+		"status:FAILED",
+		"event:benefit_fulfillment.failed",
+	];
+
+	it("commits the DELIVERED CAS, its event and one customer.state_changed in one transaction", async () => {
+		const { run, commits, events } = deliverWith();
+
+		await run();
+
+		expect(commits).toEqual([
+			[
+				`bump:${CUSTOMER_ID}`,
+				"event:customer.state_changed",
+				"status:DELIVERED",
+				"event:benefit_fulfillment.delivered",
+			],
+		]);
+		expect(
+			events.find((e) => e.type === "customer.state_changed"),
+		).toMatchObject({
+			object_type: "customer",
+			object_id: CUSTOMER_ID,
+			data: { customer_id: CUSTOMER_ID, version: 1 },
+		});
+	});
+
+	it("commits the FAILED CAS, its event and one customer.state_changed in one transaction", async () => {
+		const { run, commits } = deliverWith({ client: apiDown });
+
+		await expect(run()).rejects.toThrow("slack api: channel_not_found");
+
+		expect(commits).toEqual([failedCommit]);
+	});
+
+	it("commits the no-email FAILED CAS, its event and one customer.state_changed in one transaction", async () => {
+		const { run, commits } = deliverWith({ email: "" });
+
+		await run();
+
+		expect(commits).toEqual([failedCommit]);
+	});
+
+	it("rolls back the DELIVERED CAS when the event write after it fails", async () => {
+		const { run, commits, updates } = deliverWith({
+			failEventType: "benefit_fulfillment.delivered",
+		});
+
+		await expect(run()).rejects.toThrow(
+			"forced benefit_fulfillment.delivered failure",
+		);
+
+		expect(updates.find((u) => u.patch.status === "DELIVERED")).toBeUndefined();
+		expect(commits).toEqual([failedCommit]);
+	});
+
+	it("rolls back the FAILED CAS when the event write after it fails and rethrows the delivery error", async () => {
+		const { run, commits, updates } = deliverWith({
+			client: apiDown,
+			failEventType: "benefit_fulfillment.failed",
+		});
+
+		await expect(run()).rejects.toThrow("slack api: channel_not_found");
+
+		expect(commits).toEqual([]);
+		expect(updates).toEqual([]);
+	});
+
+	it("leaves a no-email fulfillment PENDING and rethrows when the event write fails", async () => {
+		const { run, commits, updates } = deliverWith({
+			email: "",
+			failEventType: "benefit_fulfillment.failed",
+		});
+
+		await expect(run()).rejects.toThrow(
+			"forced benefit_fulfillment.failed failure",
+		);
+
+		expect(commits).toEqual([]);
+		expect(updates).toEqual([]);
 	});
 });
 

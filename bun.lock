@@ -133,6 +133,9 @@
     "packages/billing-core": {
       "name": "@senly/billing-core",
       "version": "0.0.0",
+      "dependencies": {
+        "@senly/shared": "workspace:*",
+      },
       "devDependencies": {
         "@types/bun": "^1.4.3",
         "typescript": "7.0.2",

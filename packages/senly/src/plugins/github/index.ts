@@ -11,8 +11,10 @@ import {
 import * as z from "zod";
 
 import { verifyBenefitPortalToken } from "@/core/benefits/benefit-portal-token";
-import { emitBenefitFulfillmentEvent } from "@/core/benefits/fulfillment-events";
+import { recordFulfillmentTransition } from "@/core/benefits/fulfillment-events";
 import { signOAuthState, verifyOAuthState } from "@/core/benefits/oauth-state";
+import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
+import { runWithTransaction } from "@/core/context";
 import { realClock } from "@/core/context/clock";
 import { createSenlyEndpoint } from "@/core/init";
 import type { SenlyPluginContext } from "@/core/plugins";
@@ -169,15 +171,18 @@ export const github = (options: GithubPluginOptions) => {
 						// Seal the token so a dump of `benefit_oauth_links` never yields a usable one; GitHub OAuth apps issue no refresh token.
 						const sealedAccess = sealSecret(tokens.access_token, secret);
 
-						await ctx.internalAdapter.upsertBenefitOauthLink({
-							customer_id: customerId,
-							provider: PROVIDER,
-							external_id: String(user.id),
-							external_username: user.login,
-							access_token: sealedAccess,
-							refresh_token: null,
-							scopes: tokens.scope ?? SCOPES,
-							expires_at: null,
+						await runWithTransaction(ctx.adapter, async () => {
+							await emitCustomerStateChanged(ctx, customerId);
+							await ctx.internalAdapter.upsertBenefitOauthLink({
+								customer_id: customerId,
+								provider: PROVIDER,
+								external_id: String(user.id),
+								external_username: user.login,
+								access_token: sealedAccess,
+								refresh_token: null,
+								scopes: tokens.scope ?? SCOPES,
+								expires_at: null,
+							});
 						});
 
 						await enqueuePendingDeliveries(ctx, customerId);
@@ -328,44 +333,39 @@ export const github = (options: GithubPluginOptions) => {
 							fulfillment.status as BenefitFulfillmentStatus,
 							{ type: "DELIVER_SUCCEEDED" },
 						);
-						const delivered =
-							await jobCtx.internalAdapter.updateBenefitFulfillmentStatusIfCurrent(
-								fulfillment.id,
-								[
-									BenefitFulfillmentStatus.PENDING,
-									BenefitFulfillmentStatus.FAILED,
-								],
-								{
-									status: BenefitFulfillmentStatus.DELIVERED,
-									external_ref: username,
-								},
-							);
-						// Emit only when this run won the CAS, so a lost race never re-emits.
-						if (delivered) {
-							await emitBenefitFulfillmentEvent(jobCtx, delivered, "delivered");
-						}
+						await recordFulfillmentTransition(jobCtx, {
+							customerId: grant.customer_id,
+							fulfillmentId: fulfillment.id,
+							from: [
+								BenefitFulfillmentStatus.PENDING,
+								BenefitFulfillmentStatus.FAILED,
+							],
+							patch: {
+								status: BenefitFulfillmentStatus.DELIVERED,
+								external_ref: username,
+							},
+							event: { kind: "delivered" },
+						});
 					} catch (error) {
 						const message =
 							error instanceof Error ? error.message : String(error);
-						const failed =
-							await jobCtx.internalAdapter.updateBenefitFulfillmentStatusIfCurrent(
-								fulfillment.id,
-								[BenefitFulfillmentStatus.PENDING],
-								{
+						try {
+							await recordFulfillmentTransition(jobCtx, {
+								customerId: grant.customer_id,
+								fulfillmentId: fulfillment.id,
+								from: [BenefitFulfillmentStatus.PENDING],
+								patch: {
 									status: BenefitFulfillmentStatus.FAILED,
 									last_error: message,
 									attempts: (fulfillment.attempts ?? 0) + 1,
 								},
+								event: { kind: "failed", extra: { error: { message } } },
+							});
+						} catch (writeError) {
+							jobCtx.logger.error(
+								"github deliver: recording FAILED did not commit",
+								{ error: writeError },
 							);
-						// Emit only on a winning CAS, best-effort, so it never masks the delivery error rethrown below.
-						if (failed) {
-							try {
-								await emitBenefitFulfillmentEvent(jobCtx, failed, "failed", {
-									error: { message },
-								});
-							} catch {
-								// Best-effort: the original error still propagates.
-							}
 						}
 						// Rethrow so BullMQ retries with backoff.
 						throw error;

@@ -102,6 +102,7 @@ const buildInternalAdapter = (
 			});
 			return { id: "evt_0001", type: event.type };
 		},
+		bumpCustomerStateVersion: async () => 1,
 		...overrides,
 	}) as unknown as PaymentContext["internalAdapter"];
 
@@ -134,7 +135,9 @@ const buildContext = (
 	}) as unknown as PaymentContext;
 
 const noopQueues = {} as unknown as InternalQueues;
-const noopAdapter = {} as unknown as DBAdapter;
+const noopAdapter = {
+	transaction: <R>(fn: (trx: unknown) => Promise<R>) => fn({}),
+} as unknown as DBAdapter;
 const API_VERSION = "2026-08-27" as ApiVersion;
 
 describe("handleBenefitFulfillmentSweep", () => {
@@ -172,7 +175,7 @@ describe("handleBenefitFulfillmentSweep", () => {
 		expect(spies.createdEvents).toHaveLength(0);
 	});
 
-	it("terminal-fails a fulfillment at the attempt cap and emits benefit_fulfillment.failed", async () => {
+	it("terminal-fails a fulfillment at the attempt cap and emits benefit_fulfillment.failed and customer.state_changed", async () => {
 		const spies = {
 			casCalls: [] as Array<{ id: string; current: string[]; patch: unknown }>,
 			createdEvents: [] as Array<{ type: string; object_id?: string }>,
@@ -202,6 +205,7 @@ describe("handleBenefitFulfillmentSweep", () => {
 			last_error: "exceeded max delivery attempts",
 		});
 		expect(spies.createdEvents).toEqual([
+			{ type: "customer.state_changed", object_id: CUSTOMER_ID },
 			{ type: "benefit_fulfillment.failed", object_id: "bfl_0001" },
 		]);
 		expect(hookCalls).toHaveLength(0);
@@ -277,7 +281,9 @@ describe("handleBenefitFulfillmentSweep", () => {
 			last_error: null,
 		});
 		expect(hookCalls).toHaveLength(1);
-		expect(spies.createdEvents).toHaveLength(0);
+		expect(spies.createdEvents).toEqual([
+			{ type: "customer.state_changed", object_id: CUSTOMER_ID },
+		]);
 	});
 
 	it("isolates a per-row failure so the rest of the batch still processes", async () => {
@@ -362,7 +368,9 @@ describe("handleBenefitFulfillmentSweep", () => {
 			},
 		]);
 		expect(hookCalls).toHaveLength(0);
-		expect(spies.createdEvents).toHaveLength(0);
+		expect(spies.createdEvents).toEqual([
+			{ type: "customer.state_changed", object_id: CUSTOMER_ID },
+		]);
 	});
 
 	it("terminal-fails a stale FAILED fulfillment whose grant was revoked instead of retrying it", async () => {
@@ -413,6 +421,8 @@ describe("handleBenefitFulfillmentSweep", () => {
 			},
 		]);
 		expect(hookCalls).toHaveLength(0);
-		expect(spies.createdEvents).toHaveLength(0);
+		expect(spies.createdEvents).toEqual([
+			{ type: "customer.state_changed", object_id: CUSTOMER_ID },
+		]);
 	});
 });

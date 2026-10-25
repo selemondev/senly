@@ -381,6 +381,12 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	createCustomer(customer: CustomerCreate): Promise<CustomerResponse>;
 	findCustomerById(customer_id: string): Promise<CustomerResponse | null>;
 	findCustomerByEmail(email: string): Promise<CustomerResponse | null>;
+	findCustomerByExternalId(
+		external_id: string,
+	): Promise<CustomerResponse | null>;
+	/** Increments the live customer's private state version and returns the new value; throws CUSTOMER_NOT_FOUND. */
+	bumpCustomerStateVersion(customer_id: string): Promise<number>;
+	findCustomerStateVersion(customer_id: string): Promise<number | null>;
 	findCustomerByPhone(phone_number: string): Promise<CustomerResponse | null>;
 	updateCustomer(
 		customer_id: string,
@@ -969,6 +975,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		metadata?: Metadata | null;
 	}): Promise<BenefitResponse>;
 	findBenefitById(benefit_id: string): Promise<BenefitResponse | null>;
+	findBenefitsByIds(benefit_ids: string[]): Promise<BenefitResponse[]>;
 	updateBenefit(
 		benefit_id: string,
 		data: {
@@ -981,6 +988,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	): Promise<BenefitResponse>;
 	softDeleteBenefit(benefit_id: string): Promise<BenefitResponse | null>;
 	countGrantedGrantsForBenefit(benefit_id: string): Promise<number>;
+	revokePendingGrantsForBenefit(benefit_id: string): Promise<number>;
 	listBenefits(
 		limit?: number,
 		starting_after?: string,
@@ -1017,6 +1025,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	): Promise<boolean>;
 	listProductBenefits(product_id: string): Promise<ProductBenefitListResponse>;
 	findBenefitsForProducts(product_ids: string[]): Promise<BenefitResponse[]>;
+	/** Live benefit ids linked to the products of the subscription's current items, active or not. */
+	findCarriedBenefitIds(subscription_id: string): Promise<string[]>;
+	/** Takes a share lock on the benefit row; false when the benefit is deleted or missing. */
+	shareLockLiveBenefit(benefit_id: string): Promise<boolean>;
 
 	findBenefitGrantById(grant_id: string): Promise<BenefitGrantResponse | null>;
 	findBenefitGrantByScope(
@@ -1071,6 +1083,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	findBenefitFulfillmentsByCustomer(
 		customer_id: string,
 	): Promise<BenefitFulfillmentResponse[]>;
+	findBenefitFulfillmentsByGrants(
+		benefit_grant_ids: string[],
+	): Promise<BenefitFulfillmentResponse[]>;
 	findStalePendingBenefitFulfillments(
 		stale_before: Date,
 		limit: number,
@@ -1110,6 +1125,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		customer_id: string,
 		provider: BenefitOauthProvider,
 	): Promise<BenefitOauthLinkResponse | null>;
+	findBenefitOauthLinkProviders(
+		customer_id: string,
+	): Promise<BenefitOauthProvider[]>;
 
 	createBenefitFile(input: {
 		benefit_id: string;
@@ -1121,6 +1139,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		metadata?: Metadata | null;
 	}): Promise<BenefitFileResponse>;
 	findBenefitFilesByBenefit(benefit_id: string): Promise<BenefitFileResponse[]>;
+	findBenefitFilesByBenefits(
+		benefit_ids: string[],
+	): Promise<BenefitFileResponse[]>;
 	findBenefitFileById(
 		benefit_file_id: string,
 	): Promise<BenefitFileResponse | null>;
@@ -1144,10 +1165,21 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	findLicenseKeysByGrant(
 		benefit_grant_id: string,
 	): Promise<LicenseKeyResponse[]>;
+	findLicenseKeysByGrants(
+		benefit_grant_ids: string[],
+	): Promise<LicenseKeyResponse[]>;
 	updateLicenseKeyStatusIfCurrent(
 		license_key_id: string,
 		current_statuses: LicenseKeyStatus[],
 		status: LicenseKeyStatus,
+	): Promise<LicenseKeyResponse | null>;
+	// Marks the key as revoked by its grant, the only state a regrant may reactivate.
+	revokeLicenseKeyForGrant(
+		license_key_id: string,
+	): Promise<LicenseKeyResponse | null>;
+	// Null when the key is not REVOKED by its grant, e.g. a merchant revoked it.
+	reactivateLicenseKeyRevokedByGrant(
+		license_key_id: string,
 	): Promise<LicenseKeyResponse | null>;
 	updateLicenseKey(
 		license_key_id: string,
@@ -1191,6 +1223,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	createMeter(input: MeterCreate): Promise<MeterResponse>;
 	findMeterById(meter_id: string): Promise<MeterResponse | null>;
 	findMeterBySlug(slug: string): Promise<MeterResponse | null>;
+	findMetersBySlugs(slugs: string[]): Promise<MeterResponse[]>;
 	updateMeter(meter_id: string, input: MeterUpdate): Promise<MeterResponse>;
 	listMeters(
 		limit?: number,
@@ -1218,12 +1251,19 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		period_start: Date,
 		period_end: Date,
 	): Promise<MeterUsageResponse>;
+	findMeterCreditBalances(
+		customer_id: string,
+		meter_ids: string[],
+	): Promise<{ meter_id: string; available: number }[]>;
 	consumeMeterCredits(
 		customer_id: string,
 		meter_id: string,
 		invoice_id: string,
 		requested: number,
 	): Promise<number>;
+	findMeterCreditByGrant(
+		benefit_grant_id: string,
+	): Promise<{ id: string } | null>;
 	insertCustomerMeterCredit(input: {
 		customer_id: string;
 		meter_id: string;
@@ -1325,6 +1365,14 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		customer_id: string,
 		status?: SubscriptionStatus,
 	): Promise<SubscriptionResponse[]>;
+	findSubscriptionPeriodsByIds(subscription_ids: string[]): Promise<
+		{
+			id: string;
+			status: SubscriptionStatus;
+			current_period_end: number;
+			cancel_at_period_end: boolean;
+		}[]
+	>;
 	findSubscriptionsByPaymentMethod(
 		payment_method_id: string,
 		status?: SubscriptionStatus,
