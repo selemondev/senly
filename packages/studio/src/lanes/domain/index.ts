@@ -59,6 +59,7 @@ import type {
 	CheckoutSessionSummary,
 	CustomerDeleted,
 	CustomerDetail,
+	CustomerState,
 	CustomerList,
 	CustomerListQueryInput,
 	CustomerSummary,
@@ -190,6 +191,7 @@ import {
 	createDiscount,
 	advanceTestClock,
 	createCustomer,
+	customerState,
 	createInvoice,
 	createPaymentMethod,
 	createTestClock,
@@ -281,6 +283,7 @@ export type DomainLane = {
 	overview(): Promise<DomainOverview>;
 	listCustomers(query: CustomerListQueryInput): Promise<CustomerList>;
 	getCustomer(customerId: string): Promise<CustomerDetail>;
+	getCustomerState(customerId: string): Promise<CustomerState>;
 	createCustomer(input: unknown): Promise<CustomerSummary>;
 	updateCustomer(customerId: string, input: unknown): Promise<CustomerSummary>;
 	deleteCustomer(customerId: string): Promise<CustomerDeleted>;
@@ -544,6 +547,8 @@ export const createDomainLane = (input: {
 		},
 		getCustomer: (customerId) =>
 			run((ctx) => readCustomerDetail(ctx, customerId, customerClockOf)),
+		getCustomerState: async (customerId) =>
+			customerState(callables(), customerId),
 		createCustomer: async (payload) => createCustomer(callables(), payload),
 		updateCustomer: async (customerId, payload) =>
 			updateCustomer(callables(), customerId, payload),
@@ -940,6 +945,7 @@ const ID_SEGMENT = ":id";
 
 const CUSTOMERS_PATH = `${DOMAIN_LANE_BASE}/customers`;
 const CUSTOMER_DETAIL_PATH = `${CUSTOMERS_PATH}/${ID_SEGMENT}`;
+const CUSTOMER_STATE_PATH = `${CUSTOMER_DETAIL_PATH}/state`;
 
 const PAYMENT_INTENTS_PATH = `${DOMAIN_LANE_BASE}/payment-intents`;
 const PAYMENT_INTENT_DETAIL_PATH = `${PAYMENT_INTENTS_PATH}/${ID_SEGMENT}`;
@@ -1087,6 +1093,19 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		path: CUSTOMER_DETAIL_PATH,
 		handle: (url) =>
 			byId(CUSTOMERS_PATH, url, "customer", (id) => lane.getCustomer(id)),
+	},
+	{
+		method: "GET",
+		op: "customers.state",
+		path: CUSTOMER_STATE_PATH,
+		handle: (url) =>
+			byId(
+				CUSTOMERS_PATH,
+				url,
+				"customer",
+				(id) => lane.getCustomerState(id),
+				"state",
+			),
 	},
 	{
 		method: "POST",
