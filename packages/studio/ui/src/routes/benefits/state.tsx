@@ -107,3 +107,23 @@ export const BenefitTypeBadge = ({
 }): ReactElement => (
 	<StatusBadge tone="neutral">{BENEFIT_TYPE_LABELS[type]}</StatusBadge>
 );
+
+const LICENSE_KEY_STATUS: Record<string, { label: string; tone: StatusTone }> =
+	{
+		GRANTED: { label: "Granted", tone: "positive" },
+		REVOKED: { label: "Revoked", tone: "neutral" },
+		DISABLED: { label: "Disabled", tone: "neutral" },
+	};
+
+export const LicenseKeyStatusBadge = ({
+	status,
+}: {
+	status: string;
+}): ReactElement => {
+	const known = LICENSE_KEY_STATUS[status];
+	return (
+		<StatusBadge tone={known?.tone ?? "neutral"}>
+			{known?.label ?? status}
+		</StatusBadge>
+	);
+};

@@ -9,6 +9,7 @@ import {
 	checkoutSessionCreateInputSchema,
 	checkoutSessionIdSchema,
 	customerCreateInputSchema,
+	customerIdSchema,
 	customerUpdateInputSchema,
 	discountCreateInputSchema,
 	discountUpdateInputSchema,
@@ -45,6 +46,9 @@ import type {
 	BenefitDetail,
 	CheckoutSessionSummary,
 	CustomerDeleted,
+	CustomerState,
+	CustomerStateBenefit,
+	CustomerStateGrant,
 	CustomerSummary,
 	DeliveryStatus,
 	DeliverySummary,
@@ -124,6 +128,7 @@ export type DomainWriteCallables = {
 		create: DomainWriteCallable;
 		update: DomainWriteCallable;
 		delete: DomainWriteCallable;
+		state?: DomainWriteCallable;
 	};
 	webhookDeliveries: {
 		replay: DomainWriteCallable;
@@ -309,6 +314,197 @@ const isoFromUnix = (seconds: number): string =>
 
 const isoFromUnixOrNull = (seconds: number | null): string | null =>
 	seconds === null ? null : isoFromUnix(seconds);
+
+const sdkCustomerStateGrantSchema = z.object({
+	id: z.string(),
+	granted_at: z.number().int(),
+	source: z.discriminatedUnion("kind", [
+		z.object({
+			kind: z.literal("subscription"),
+			subscription_id: z.string(),
+			status: z.enum(["ACTIVE", "TRIALING", "PAST_DUE", "PAUSED"]),
+			current_period_end: z.number().int(),
+			cancel_at_period_end: z.boolean(),
+		}),
+		z.object({
+			kind: z.literal("payment"),
+			payment_intent_id: z.string(),
+		}),
+	]),
+});
+
+const sdkCustomerStateBase = {
+	benefit_id: z.string(),
+	slug: z.string(),
+	name: z.string(),
+	grants: z.array(sdkCustomerStateGrantSchema),
+};
+
+const sdkCustomerStateSchema = z.object({
+	object: z.literal("customer_state"),
+	customer_id: z.string(),
+	version: z.number().int(),
+	generated_at: z.number().int(),
+	benefits: z.array(
+		z.discriminatedUnion("type", [
+			z.object({ ...sdkCustomerStateBase, type: z.literal("CUSTOM") }),
+			z.object({
+				...sdkCustomerStateBase,
+				type: z.literal("FEATURE_FLAG"),
+				flag: z.string(),
+			}),
+			z.object({
+				...sdkCustomerStateBase,
+				type: z.literal("CREDITS"),
+				meter_slug: z.string(),
+				units: z.number().int(),
+				available: z.number().int(),
+			}),
+			z.object({
+				...sdkCustomerStateBase,
+				type: z.literal("LICENSE_KEYS"),
+				license_keys: z.array(
+					z.object({
+						id: z.string(),
+						grant_id: z.string(),
+						display_key: z.string(),
+						status: z.enum(["GRANTED", "REVOKED", "DISABLED"]),
+						expires_at: z.number().int().nullable(),
+					}),
+				),
+			}),
+			z.object({
+				...sdkCustomerStateBase,
+				type: z.literal("FILE_DOWNLOADS"),
+				files: z.array(
+					z.object({
+						id: z.string(),
+						filename: z.string(),
+						size: z.number().int(),
+					}),
+				),
+			}),
+			z.object({
+				...sdkCustomerStateBase,
+				type: z.enum(["DISCORD", "GITHUB_REPOSITORY", "SLACK_CONNECT"]),
+				fulfillments: z.array(
+					z.object({
+						grant_id: z.string(),
+						status: z.enum(["PENDING", "DELIVERED", "FAILED"]),
+						linked: z.boolean(),
+					}),
+				),
+			}),
+		]),
+	),
+});
+
+type SdkCustomerState = z.infer<typeof sdkCustomerStateSchema>;
+type SdkCustomerStateBenefit = SdkCustomerState["benefits"][number];
+
+const toCustomerStateGrant = (
+	grant: z.infer<typeof sdkCustomerStateGrantSchema>,
+): CustomerStateGrant => ({
+	id: grant.id,
+	grantedAt: isoFromUnix(grant.granted_at),
+	source:
+		grant.source.kind === "subscription"
+			? {
+					kind: "subscription",
+					subscriptionId: grant.source.subscription_id,
+					status: grant.source.status,
+					currentPeriodEnd: isoFromUnix(grant.source.current_period_end),
+					cancelAtPeriodEnd: grant.source.cancel_at_period_end,
+				}
+			: { kind: "payment", paymentIntentId: grant.source.payment_intent_id },
+});
+
+const toCustomerStateBenefit = (
+	benefit: SdkCustomerStateBenefit,
+): CustomerStateBenefit => {
+	const base = {
+		benefitId: benefit.benefit_id,
+		slug: benefit.slug,
+		name: benefit.name,
+		grants: benefit.grants.map(toCustomerStateGrant),
+	};
+	switch (benefit.type) {
+		case "CUSTOM":
+			return { ...base, type: "CUSTOM" };
+		case "FEATURE_FLAG":
+			return { ...base, type: "FEATURE_FLAG", flag: benefit.flag };
+		case "CREDITS":
+			return {
+				...base,
+				type: "CREDITS",
+				meterSlug: benefit.meter_slug,
+				units: benefit.units,
+				available: benefit.available,
+			};
+		case "LICENSE_KEYS":
+			return {
+				...base,
+				type: "LICENSE_KEYS",
+				licenseKeys: benefit.license_keys.map((key) => ({
+					id: key.id,
+					grantId: key.grant_id,
+					displayKey: key.display_key,
+					status: key.status,
+					expiresAt: isoFromUnixOrNull(key.expires_at),
+				})),
+			};
+		case "FILE_DOWNLOADS":
+			return { ...base, type: "FILE_DOWNLOADS", files: benefit.files };
+		default:
+			return {
+				...base,
+				type: benefit.type,
+				deliveries: benefit.fulfillments.map((fulfillment) => ({
+					grantId: fulfillment.grant_id,
+					status: fulfillment.status,
+					linked: fulfillment.linked,
+				})),
+			};
+	}
+};
+
+export const customerState = async (
+	api: DomainWriteCallables,
+	customerId: string,
+): Promise<CustomerState> => {
+	if (!customerIdSchema.safeParse(customerId).success) {
+		throw new StudioDomainError(
+			"unknown_customer",
+			`"${customerId}" is not a customer id.`,
+		);
+	}
+	const customers = api.customers;
+	if (customers.state === undefined) {
+		throw new StudioDomainError(
+			"customer_state_unavailable",
+			"This app's @senly/core is too old to show current benefits. Upgrade @senly/core.",
+		);
+	}
+	let raw: unknown;
+	try {
+		raw = await customers.state({ params: { id: customerId } });
+	} catch (error) {
+		throw toDomainError(error, "domain_unavailable");
+	}
+	const answer = sdkCustomerStateSchema.safeParse(raw);
+	if (!answer.success) {
+		throw new StudioDomainError(
+			"domain_unavailable",
+			"the instance answered a customer state read with something that is not a customer state.",
+		);
+	}
+	return {
+		customerId: answer.data.customer_id,
+		version: answer.data.version,
+		generatedAt: isoFromUnix(answer.data.generated_at),
+		benefits: answer.data.benefits.map(toCustomerStateBenefit),
+	};
+};
 
 type SdkDelivery = {
 	id: string;

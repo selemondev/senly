@@ -1,0 +1,133 @@
+import type {
+	BenefitFulfillmentStatus,
+	CustomerStateBenefit,
+	CustomerStateGrant,
+} from "../../../../src/lanes/domain/contract";
+import { DomainLaneError } from "../../lib/domain-client";
+import { explainDomainError } from "../../lib/domain-errors";
+import { formatSize } from "../../lib/domain-format";
+
+const COUNT = new Intl.NumberFormat("en-US");
+
+export type LicenseKeyView = {
+	id: string;
+	displayKey: string;
+	status: string;
+	expiresAt: string | null;
+};
+
+export type DeliveryView = {
+	grantId: string;
+	status: BenefitFulfillmentStatus;
+	linked: string;
+};
+
+export type AccessView =
+	| { kind: "credits"; balance: string; meterSlug: string }
+	| { kind: "keys"; keys: LicenseKeyView[] }
+	| { kind: "files"; count: string; size: string }
+	| { kind: "deliveries"; deliveries: DeliveryView[] }
+	| { kind: "flag"; flag: string }
+	| { kind: "none" };
+
+export const creditsBalance = (available: number): string =>
+	`${COUNT.format(available)} left`;
+
+export const fileCountLabel = (count: number): string =>
+	count === 1 ? "1 file" : `${COUNT.format(count)} files`;
+
+export const accountLinkLabel = (linked: boolean): string =>
+	linked ? "Account linked" : "Account not linked";
+
+export const accessView = (benefit: CustomerStateBenefit): AccessView => {
+	switch (benefit.type) {
+		case "CREDITS":
+			return {
+				kind: "credits",
+				balance: creditsBalance(benefit.available),
+				meterSlug: benefit.meterSlug,
+			};
+		case "LICENSE_KEYS":
+			return {
+				kind: "keys",
+				keys: benefit.licenseKeys.map((key) => ({
+					id: key.id,
+					displayKey: key.displayKey,
+					status: key.status,
+					expiresAt: key.expiresAt,
+				})),
+			};
+		case "FILE_DOWNLOADS":
+			return {
+				kind: "files",
+				count: fileCountLabel(benefit.files.length),
+				size: formatSize(
+					benefit.files.reduce((total, file) => total + file.size, 0),
+				),
+			};
+		case "DISCORD":
+		case "GITHUB_REPOSITORY":
+		case "SLACK_CONNECT":
+			return {
+				kind: "deliveries",
+				deliveries: benefit.deliveries.map((delivery) => ({
+					grantId: delivery.grantId,
+					status: delivery.status,
+					linked: accountLinkLabel(delivery.linked),
+				})),
+			};
+		case "FEATURE_FLAG":
+			return { kind: "flag", flag: benefit.flag };
+		case "CUSTOM":
+			return { kind: "none" };
+	}
+};
+
+const instant = (iso: string): number => {
+	const at = Date.parse(iso);
+	return Number.isNaN(at) ? Number.NEGATIVE_INFINITY : at;
+};
+
+export const newestGrant = (
+	grants: ReadonlyArray<CustomerStateGrant>,
+): CustomerStateGrant | null =>
+	grants.reduce<CustomerStateGrant | null>(
+		(newest, grant) =>
+			newest === null || instant(grant.grantedAt) > instant(newest.grantedAt)
+				? grant
+				: newest,
+		null,
+	);
+
+export const otherGrantsLabel = (total: number): string | null => {
+	const others = total - 1;
+	if (others <= 0) return null;
+	return others === 1
+		? "+1 more grant"
+		: `+${COUNT.format(others)} more grants`;
+};
+
+export type SourceView =
+	| {
+			kind: "subscription";
+			id: string;
+			periodLabel: "Renews" | "Ends";
+			periodEnd: string;
+	  }
+	| { kind: "payment"; id: string };
+
+export const sourceView = (grant: CustomerStateGrant): SourceView =>
+	grant.source.kind === "subscription"
+		? {
+				kind: "subscription",
+				id: grant.source.subscriptionId,
+				periodLabel: grant.source.cancelAtPeriodEnd ? "Ends" : "Renews",
+				periodEnd: grant.source.currentPeriodEnd,
+			}
+		: { kind: "payment", id: grant.source.paymentIntentId };
+
+export const stateUnavailableNote = (error: Error): string | null =>
+	error instanceof DomainLaneError &&
+	error.code === "customer_state_unavailable"
+		? explainDomainError(error).body
+		: null;
