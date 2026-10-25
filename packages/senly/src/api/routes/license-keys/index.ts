@@ -1,19 +1,22 @@
 import { ApiError } from "@senly/errors";
-import { LicenseKeyStatus } from "@senly/shared";
+import { EventsEnum, LicenseKeyStatus } from "@senly/shared";
 
 import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { openapi } from "@/core/api/utils/openapi";
 import {
 	internalErrorResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
 } from "@/core/api/utils/openapi-responses";
+import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { runWithTransaction } from "@/core/context";
 import { nowUnix, runWithClock } from "@/core/context/clock";
 import type {
 	LicenseKeyListRequest,
+	LicenseKeyResponse,
 	LicenseKeyUpdateRequest,
 	LicenseKeyValidateRequest,
 	LicenseKeyValidateResponse,
@@ -276,6 +279,9 @@ const statusTransitionSources: Record<LicenseKeyStatus, LicenseKeyStatus[]> = {
 	],
 };
 
+// Thrown to roll back the state_version bump when a PATCH changes nothing.
+class UnchangedLicenseKey extends Error {}
+
 export const updateLicenseKey = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
 		"/license_keys/:id",
@@ -307,7 +313,7 @@ export const updateLicenseKey = (rateLimiter: RateLimiters) =>
 							headers: { ...commonHeaders },
 						},
 						"409": {
-							description: "License key revoked (immutable) or lost race",
+							description: "License key revoked (immutable)",
 							headers: { ...commonHeaders },
 						},
 						"429": rateLimitResponse,
@@ -320,9 +326,10 @@ export const updateLicenseKey = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			const { id } = ctx.params;
 			const { status, limit_activations, limit_usage, expires_at } = ctx.body;
+			const { internalAdapter } = ctx.context;
 
-			const existing = await ctx.context.internalAdapter.findLicenseKeyById(id);
-			if (!existing) {
+			const found = await internalAdapter.findLicenseKeyById(id);
+			if (!found) {
 				throw new ApiError(
 					`License key ${id} not found`,
 					"LICENSE_KEY_NOT_FOUND",
@@ -330,62 +337,128 @@ export const updateLicenseKey = (rateLimiter: RateLimiters) =>
 				);
 			}
 
-			if (existing.status === LicenseKeyStatus.REVOKED) {
-				throw new ApiError(
-					`License key ${id} is revoked and can no longer be modified`,
-					"LICENSE_KEY_REVOKED_IMMUTABLE",
-					409,
+			try {
+				const result = await runWithTransaction(
+					ctx.context.adapter,
+					async () => {
+						// The state_version bump precedes the key row lock, matching the grant revoke path's lock order.
+						await emitCustomerStateChanged(ctx.context, found.customer_id);
+
+						const existing = await internalAdapter.lockLicenseKey(id);
+						if (!existing) {
+							throw new ApiError(
+								`License key ${id} not found`,
+								"LICENSE_KEY_NOT_FOUND",
+								404,
+							);
+						}
+
+						if (existing.status === LicenseKeyStatus.REVOKED) {
+							throw new ApiError(
+								`License key ${id} is revoked and can no longer be modified`,
+								"LICENSE_KEY_REVOKED_IMMUTABLE",
+								409,
+							);
+						}
+
+						let current = existing;
+						const previous: Partial<Omit<LicenseKeyResponse, "key">> = {};
+
+						if (status !== undefined && status !== existing.status) {
+							const sources =
+								statusTransitionSources[status as LicenseKeyStatus];
+							if (!sources.includes(existing.status as LicenseKeyStatus)) {
+								throw new ApiError(
+									`Cannot change license key status from ${existing.status} to ${status}`,
+									"LICENSE_KEY_INVALID_STATUS_TRANSITION",
+									400,
+								);
+							}
+							const moved =
+								await internalAdapter.updateLicenseKeyStatusIfCurrent(
+									id,
+									[existing.status as LicenseKeyStatus],
+									status as LicenseKeyStatus,
+								);
+							if (!moved) {
+								throw new ApiError(
+									`License key ${id} not found`,
+									"LICENSE_KEY_NOT_FOUND",
+									404,
+								);
+							}
+							previous.status = existing.status;
+							current = moved;
+						}
+
+						const limits: Parameters<
+							typeof internalAdapter.updateLicenseKey
+						>[1] = {};
+						if (
+							limit_activations !== undefined &&
+							limit_activations !== existing.limit_activations
+						) {
+							limits.limit_activations = limit_activations;
+							previous.limit_activations = existing.limit_activations;
+						}
+						if (
+							limit_usage !== undefined &&
+							limit_usage !== existing.limit_usage
+						) {
+							limits.limit_usage = limit_usage;
+							previous.limit_usage = existing.limit_usage;
+						}
+						if (
+							expires_at !== undefined &&
+							expires_at !== existing.expires_at
+						) {
+							limits.expires_at = expires_at;
+							previous.expires_at = existing.expires_at;
+						}
+						if (Object.keys(limits).length > 0) {
+							const updated = await internalAdapter.updateLicenseKey(
+								id,
+								limits,
+							);
+							if (!updated) {
+								throw new ApiError(
+									`License key ${id} not found`,
+									"LICENSE_KEY_NOT_FOUND",
+									404,
+								);
+							}
+							current = updated;
+						}
+
+						if (Object.keys(previous).length === 0) {
+							throw new UnchangedLicenseKey();
+						}
+
+						// Webhooks never carry the raw key.
+						const { key: _key, ...licenseKey } = current;
+						await internalAdapter.createEvent({
+							type: EventsEnum.LICENSE_KEY_UPDATED,
+							data: { license_key: licenseKey, previous_attributes: previous },
+							object_type: "license_key",
+							object_id: current.id,
+							api_version: ctx.context.version,
+							request_id: ctx.context.requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.LICENSE_KEY_UPDATED,
+								current.id,
+							),
+						});
+						return current;
+					},
 				);
-			}
-
-			let current = existing;
-
-			if (status !== undefined && status !== existing.status) {
-				const sources = statusTransitionSources[status as LicenseKeyStatus];
-				if (!sources.includes(existing.status as LicenseKeyStatus)) {
-					throw new ApiError(
-						`Cannot change license key status from ${existing.status} to ${status}`,
-						"LICENSE_KEY_INVALID_STATUS_TRANSITION",
-						400,
-					);
+				return ctx.json(result, { status: 200 });
+			} catch (error) {
+				if (error instanceof UnchangedLicenseKey) {
+					const unchanged = await internalAdapter.findLicenseKeyById(id);
+					return ctx.json(unchanged ?? found, { status: 200 });
 				}
-				const moved =
-					await ctx.context.internalAdapter.updateLicenseKeyStatusIfCurrent(
-						id,
-						[existing.status as LicenseKeyStatus],
-						status as LicenseKeyStatus,
-					);
-				if (!moved) {
-					throw new ApiError(
-						`License key ${id} was modified concurrently; retry`,
-						"LICENSE_KEY_STATUS_CONFLICT",
-						409,
-					);
-				}
-				current = moved;
+				throw error;
 			}
-
-			if (
-				limit_activations !== undefined ||
-				limit_usage !== undefined ||
-				expires_at !== undefined
-			) {
-				const updated = await ctx.context.internalAdapter.updateLicenseKey(id, {
-					...(limit_activations !== undefined && { limit_activations }),
-					...(limit_usage !== undefined && { limit_usage }),
-					...(expires_at !== undefined && { expires_at }),
-				});
-				if (!updated) {
-					throw new ApiError(
-						`License key ${id} not found`,
-						"LICENSE_KEY_NOT_FOUND",
-						404,
-					);
-				}
-				current = updated;
-			}
-
-			return ctx.json(current, { status: 200 });
 		},
 	);
 

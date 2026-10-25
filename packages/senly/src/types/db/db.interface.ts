@@ -105,6 +105,13 @@ export interface CustomAdapter {
 		Array<{ key: string | number; sum: number | string | bigint | null }>
 	>;
 
+	increment: <M extends ModelName>(data: {
+		model: M;
+		where: RequiredWhere[];
+		field: string;
+		by: number;
+	}) => Promise<number | null>;
+
 	options?: Record<string, unknown>;
 }
 
@@ -157,7 +164,8 @@ export type AdapterFactoryCustomizeAdapterCreator = (config: {
 			| "deleteMany"
 			| "count"
 			| "countBy"
-			| "sumBy";
+			| "sumBy"
+			| "increment";
 	}) => W extends undefined ? undefined : RequiredWhere[];
 }) => CustomAdapter;
 

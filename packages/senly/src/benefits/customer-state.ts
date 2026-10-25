@@ -1,0 +1,294 @@
+import type {
+	CustomerState,
+	CustomerStateBenefit,
+	CustomerStateGrant,
+} from "@senly/shared";
+
+import type { BenefitGrantResponse, BenefitResponse } from "@/core/schemas";
+import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
+import type { InternalAdapter } from "@/core/types/context";
+
+type SubscriptionSource = Extract<
+	CustomerStateGrant["source"],
+	{ kind: "subscription" }
+>;
+type LiveSubscriptionStatus = SubscriptionSource["status"];
+
+// The same set as GRANTABLE_SUBSCRIPTION_STATUSES in grant-service; a GRANTED grant on any other status is a leftover.
+const LIVE_SUBSCRIPTION_STATUSES: readonly string[] = [
+	"ACTIVE",
+	"TRIALING",
+	"PAST_DUE",
+	"PAUSED",
+];
+
+const isLiveSubscriptionStatus = (
+	status: string,
+): status is LiveSubscriptionStatus =>
+	LIVE_SUBSCRIPTION_STATUSES.includes(status);
+
+type LiveGrant = {
+	grant: BenefitGrantResponse;
+	benefit: BenefitResponse;
+	state: CustomerStateGrant;
+};
+
+const stringProperty = (
+	properties: Record<string, unknown>,
+	key: string,
+): string | null => {
+	const value = properties[key];
+	return typeof value === "string" ? value : null;
+};
+
+// Largest granted_at, first on a tie: the same pick as toBrowserState.
+const newestGrant = (grants: LiveGrant[]): LiveGrant => {
+	let newest = grants[0] as LiveGrant;
+	for (const grant of grants) {
+		if (grant.state.granted_at > newest.state.granted_at) newest = grant;
+	}
+	return newest;
+};
+
+const groupBy = <T>(items: T[], key: (item: T) => string): Map<string, T[]> => {
+	const groups = new Map<string, T[]>();
+	for (const item of items) {
+		const group = groups.get(key(item));
+		if (group) group.push(item);
+		else groups.set(key(item), [item]);
+	}
+	return groups;
+};
+
+const byCreatedThenId = (
+	a: { created_at: number; id: string },
+	b: { created_at: number; id: string },
+) => a.created_at - b.created_at || a.id.localeCompare(b.id);
+
+/**
+ * Builds what a customer currently gets from live grants; `null` for an unknown or deleted customer.
+ * The version is read before the grants, so a concurrent change can only pair new rows with an older version.
+ */
+export const buildCustomerState = async (
+	internalAdapter: InternalAdapter,
+	customerId: string,
+): Promise<CustomerState | null> => {
+	const version = await internalAdapter.findCustomerStateVersion(customerId);
+	if (version === null) return null;
+	const customer = await internalAdapter.findCustomerById(customerId);
+	if (!customer) return null;
+	const clock = await resolveRowClock(
+		internalAdapter,
+		customer.test_clock_id ?? null,
+	);
+
+	const granted = await internalAdapter.findGrantedBenefitGrantsByCustomer(
+		customer.id,
+	);
+	const benefits = await internalAdapter.findBenefitsByIds([
+		...new Set(granted.map((grant) => grant.benefit_id)),
+	]);
+	const subscriptions = await internalAdapter.findSubscriptionPeriodsByIds([
+		...new Set(
+			granted.flatMap((grant) =>
+				grant.subscription_id ? [grant.subscription_id] : [],
+			),
+		),
+	]);
+	const benefitById = new Map(benefits.map((benefit) => [benefit.id, benefit]));
+	const subscriptionById = new Map(
+		subscriptions.map((subscription) => [subscription.id, subscription]),
+	);
+
+	const live: LiveGrant[] = [];
+	for (const grant of granted) {
+		const benefit = benefitById.get(grant.benefit_id);
+		if (!benefit) continue;
+		let source: CustomerStateGrant["source"];
+		if (grant.subscription_id) {
+			const subscription = subscriptionById.get(grant.subscription_id);
+			if (!subscription || !isLiveSubscriptionStatus(subscription.status))
+				continue;
+			source = {
+				kind: "subscription",
+				subscription_id: subscription.id,
+				status: subscription.status,
+				current_period_end: subscription.current_period_end,
+				cancel_at_period_end: subscription.cancel_at_period_end,
+			};
+		} else if (grant.payment_intent_id) {
+			source = { kind: "payment", payment_intent_id: grant.payment_intent_id };
+		} else {
+			continue;
+		}
+		live.push({
+			grant,
+			benefit,
+			state: {
+				id: grant.id,
+				granted_at: grant.granted_at ?? grant.created_at,
+				properties: grant.properties,
+				source,
+			},
+		});
+	}
+	live.sort(
+		(a, b) =>
+			a.state.granted_at - b.state.granted_at ||
+			a.grant.id.localeCompare(b.grant.id),
+	);
+
+	const liveOfType = (...types: BenefitResponse["type"][]) =>
+		live.filter((entry) => types.includes(entry.benefit.type));
+	const keyGrants = liveOfType("LICENSE_KEYS");
+	const fileGrants = liveOfType("FILE_DOWNLOADS");
+	const deliveryGrants = liveOfType(
+		"DISCORD",
+		"GITHUB_REPOSITORY",
+		"SLACK_CONNECT",
+	);
+	const creditGrants = liveOfType("CREDITS");
+
+	const licenseKeys = await internalAdapter.findLicenseKeysByGrants(
+		keyGrants.map((entry) => entry.grant.id),
+	);
+	const files = await internalAdapter.findBenefitFilesByBenefits([
+		...new Set(fileGrants.map((entry) => entry.benefit.id)),
+	]);
+	const fulfillments = await internalAdapter.findBenefitFulfillmentsByGrants(
+		deliveryGrants.map((entry) => entry.grant.id),
+	);
+	const linkedProviders: ReadonlySet<string> = new Set(
+		deliveryGrants.some((entry) => entry.benefit.type !== "SLACK_CONNECT")
+			? await internalAdapter.findBenefitOauthLinkProviders(customer.id)
+			: [],
+	);
+
+	const grantsByBenefit = groupBy(live, (entry) => entry.benefit.id);
+	const meterSlugByBenefit = new Map<string, string>();
+	for (const [benefitId, grants] of groupBy(
+		creditGrants,
+		(entry) => entry.benefit.id,
+	)) {
+		const newest = newestGrant(grants);
+		meterSlugByBenefit.set(
+			benefitId,
+			stringProperty(newest.grant.properties, "meter_slug") ??
+				stringProperty(newest.benefit.properties, "meter_slug") ??
+				"",
+		);
+	}
+	const meters = await internalAdapter.findMetersBySlugs([
+		...new Set([...meterSlugByBenefit.values()].filter(Boolean)),
+	]);
+	const balances = await internalAdapter.findMeterCreditBalances(
+		customer.id,
+		meters.map((meter) => meter.id),
+	);
+	const meterIdBySlug = new Map(meters.map((meter) => [meter.slug, meter.id]));
+	const availableByMeterId = new Map(
+		balances.map((balance) => [balance.meter_id, balance.available]),
+	);
+
+	const keysByGrant = groupBy(
+		[...licenseKeys].sort(byCreatedThenId),
+		(key) => key.benefit_grant_id,
+	);
+	const filesByBenefit = groupBy(
+		[...files].sort(byCreatedThenId),
+		(file) => file.benefit_id,
+	);
+	const fulfillmentByGrant = new Map(
+		fulfillments.map((fulfillment) => [
+			`${fulfillment.benefit_grant_id}:${fulfillment.provider}`,
+			fulfillment,
+		]),
+	);
+
+	const entries: CustomerStateBenefit[] = [];
+	for (const grants of grantsByBenefit.values()) {
+		const benefit = (grants[0] as LiveGrant).benefit;
+		const base = {
+			benefit_id: benefit.id,
+			slug: benefit.slug,
+			name: benefit.name,
+			grants: grants.map((entry) => entry.state),
+		};
+		switch (benefit.type) {
+			case "CUSTOM":
+				entries.push({ ...base, type: "CUSTOM" });
+				break;
+			case "FEATURE_FLAG":
+				entries.push({
+					...base,
+					type: "FEATURE_FLAG",
+					flag: stringProperty(benefit.properties, "flag") ?? "",
+				});
+				break;
+			case "CREDITS": {
+				const units = newestGrant(grants).grant.properties.units;
+				const meterSlug = meterSlugByBenefit.get(benefit.id) ?? "";
+				const meterId = meterIdBySlug.get(meterSlug);
+				entries.push({
+					...base,
+					type: "CREDITS",
+					meter_slug: meterSlug,
+					units: typeof units === "number" ? units : 0,
+					available: meterId ? (availableByMeterId.get(meterId) ?? 0) : 0,
+				});
+				break;
+			}
+			case "LICENSE_KEYS":
+				entries.push({
+					...base,
+					type: "LICENSE_KEYS",
+					license_keys: grants.flatMap((entry) =>
+						(keysByGrant.get(entry.grant.id) ?? []).map((key) => ({
+							id: key.id,
+							grant_id: entry.grant.id,
+							display_key: key.display_key,
+							status: key.status,
+							expires_at: key.expires_at,
+						})),
+					),
+				});
+				break;
+			case "FILE_DOWNLOADS":
+				entries.push({
+					...base,
+					type: "FILE_DOWNLOADS",
+					files: (filesByBenefit.get(benefit.id) ?? []).map((file) => ({
+						id: file.id,
+						filename: file.filename,
+						size: file.size,
+					})),
+				});
+				break;
+			case "DISCORD":
+			case "GITHUB_REPOSITORY":
+			case "SLACK_CONNECT": {
+				const type = benefit.type;
+				entries.push({
+					...base,
+					type,
+					fulfillments: grants.map((entry) => ({
+						grant_id: entry.grant.id,
+						status:
+							fulfillmentByGrant.get(`${entry.grant.id}:${type}`)?.status ??
+							"PENDING",
+						linked: type === "SLACK_CONNECT" || linkedProviders.has(type),
+					})),
+				});
+				break;
+			}
+		}
+	}
+
+	return {
+		object: "customer_state",
+		customer_id: customer.id,
+		version,
+		generated_at: Math.floor(clock.now().getTime() / 1000),
+		benefits: entries,
+	};
+};

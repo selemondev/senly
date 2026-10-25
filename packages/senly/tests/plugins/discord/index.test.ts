@@ -7,6 +7,7 @@ import type { SenlyPluginContext } from "@/core/plugins";
 import { discord } from "@/core/plugins/discord";
 import type { DiscordClient } from "@/core/plugins/discord/types";
 import { isSealed, openSecret, sealSecret } from "@/core/security/secret-box";
+import { createStagedTransaction } from "@/test-support/staged-transaction";
 
 const SECRET = "instance-secret-with-plenty-of-entropy-0123456789";
 const CUSTOMER_ID = "cus_01923f3a7c2e70008000000000000001";
@@ -78,15 +79,21 @@ type CtxParts = {
 	upserts: Record<string, unknown>[];
 	created: unknown[];
 	events: Record<string, unknown>[];
+	commits: string[][];
 };
 
-const buildCtx = (adapterOverrides: Record<string, unknown> = {}): CtxParts => {
+const buildCtx = (
+	adapterOverrides: Record<string, unknown> = {},
+	{ failEventType }: { failEventType?: string } = {},
+): CtxParts => {
 	const enqueued: EnqueuedJob[] = [];
 	const updates: AdapterUpdate[] = [];
 	const upserts: Record<string, unknown>[] = [];
 	const created: unknown[] = [];
 	// emitBenefitFulfillmentEvent writes its durable event rows through internalAdapter.createEvent.
 	const events: Record<string, unknown>[] = [];
+	const tx = createStagedTransaction();
+	let stateVersion = 0;
 
 	const internalAdapter = {
 		updateBenefitFulfillmentStatusIfCurrent: async (
@@ -94,11 +101,13 @@ const buildCtx = (adapterOverrides: Record<string, unknown> = {}): CtxParts => {
 			currentStatuses: string[],
 			patch: Record<string, unknown>,
 		) => {
-			updates.push({ id, currentStatuses, patch });
+			tx.write(`status:${patch.status}`, () =>
+				updates.push({ id, currentStatuses, patch }),
+			);
 			return { id, ...patch };
 		},
 		upsertBenefitOauthLink: async (input: Record<string, unknown>) => {
-			upserts.push(input);
+			tx.write("upsert:link", () => upserts.push(input));
 			return { id: "bol_0001", ...input };
 		},
 		createBenefitFulfillment: async (input: unknown) => {
@@ -106,8 +115,16 @@ const buildCtx = (adapterOverrides: Record<string, unknown> = {}): CtxParts => {
 			return { id: FULFILLMENT_ID, ...(input as object) };
 		},
 		createEvent: async (input: Record<string, unknown>) => {
-			events.push(input);
+			if (input.type === failEventType) {
+				throw new Error(`forced ${input.type} failure`);
+			}
+			tx.write(`event:${input.type}`, () => events.push(input));
 			return { id: "evt_discord_0001", ...input };
+		},
+		bumpCustomerStateVersion: async (customerId: string) => {
+			tx.write(`bump:${customerId}`, () => {});
+			stateVersion += 1;
+			return stateVersion;
 		},
 		findBenefitGrantById: async (id: string) => ({
 			id,
@@ -125,6 +142,7 @@ const buildCtx = (adapterOverrides: Record<string, unknown> = {}): CtxParts => {
 		baseURL: "https://host/api/billing",
 		version: "2026-08-27",
 		options: { secret: SECRET, version: "2026-08-27" },
+		adapter: tx.adapter,
 		internalAdapter,
 		// emitBenefitFulfillmentEvent publishes after the durable write, so a no-op emit is enough.
 		runtimeEvents: { emit: (event: unknown) => event },
@@ -143,7 +161,15 @@ const buildCtx = (adapterOverrides: Record<string, unknown> = {}): CtxParts => {
 		},
 	} as unknown as SenlyPluginContext;
 
-	return { ctx, enqueued, updates, upserts, created, events };
+	return {
+		ctx,
+		enqueued,
+		updates,
+		upserts,
+		created,
+		events,
+		commits: tx.commits,
+	};
 };
 
 const discordBenefit = (props: Record<string, unknown>) => ({
@@ -328,6 +354,46 @@ describe("discord oauthCallback", () => {
 		expect(res.status).toBe(302);
 		expect(upserts).toHaveLength(1);
 		expect(enqueued.filter((j) => j.name === "deliver")).toHaveLength(0);
+	});
+
+	it("commits the link and one customer.state_changed in one transaction", async () => {
+		const { client } = makeFakeClient();
+		const { ctx, commits, events } = buildCtx({
+			findBenefitFulfillmentsByCustomer: async () => [],
+		});
+		const plugin = discord({
+			clientId: "client-123",
+			clientSecret: "secret-abc",
+			botToken: "bot-token",
+			client,
+		});
+		const portalToken = signBenefitPortalToken(CUSTOMER_ID, SECRET);
+		const state = signOAuthState(
+			{
+				portalToken,
+				provider: "DISCORD",
+				nowSeconds: Math.floor(Date.now() / 1000),
+			},
+			SECRET,
+		);
+		const endpointTree = plugin.endpoints?.(ctx);
+		if (!endpointTree) throw new Error("missing Discord endpoints");
+		const res = (await endpointTree.oauthCallback({
+			query: { code: "auth-code", state },
+			context: { options: { version: "2026-08-27" } },
+			asResponse: true,
+		})) as Response;
+
+		expect(res.status).toBe(302);
+		expect(commits).toEqual([
+			[`bump:${CUSTOMER_ID}`, "event:customer.state_changed", "upsert:link"],
+		]);
+		expect(events).toEqual([
+			expect.objectContaining({
+				type: "customer.state_changed",
+				data: { customer_id: CUSTOMER_ID, version: 1 },
+			}),
+		]);
 	});
 
 	it("rejects a tampered/forged state with 400 and never upserts", async () => {
@@ -607,6 +673,148 @@ describe("discord deliver job", () => {
 
 		expect(calls.addGuildMember).toHaveLength(0);
 		expect(updates).toHaveLength(0);
+	});
+});
+
+describe("discord deliver job transactions", () => {
+	const linkedDeliver = (
+		clientOverrides: Partial<DiscordClient> = {},
+		adapterOverrides: Record<string, unknown> = {},
+		failEventType?: string,
+	) => {
+		const { client } = makeFakeClient(clientOverrides);
+		const parts = buildCtx(
+			{
+				findBenefitById: async () =>
+					discordBenefit({ guild_id: "guild-1", role_id: "role-1" }),
+				findBenefitFulfillmentByGrantAndProvider: async () => ({
+					id: FULFILLMENT_ID,
+					benefit_grant_id: GRANT_ID,
+					provider: "DISCORD",
+					status: "PENDING",
+					attempts: 0,
+				}),
+				findBenefitOauthLink: async () => ({
+					id: "bol_0001",
+					customer_id: CUSTOMER_ID,
+					provider: "DISCORD",
+					external_id: DISCORD_USER_ID,
+					access_token: sealSecret("user-access-token", SECRET),
+				}),
+				...adapterOverrides,
+			},
+			{ failEventType },
+		);
+		const plugin = discord({
+			clientId: "c",
+			clientSecret: "s",
+			botToken: "b",
+			client,
+		});
+		const run = async () =>
+			plugin.jobs?.().deliver.handler(
+				{
+					benefitGrantId: GRANT_ID,
+					benefitId: BENEFIT_ID,
+					customerId: CUSTOMER_ID,
+				},
+				parts.ctx,
+			);
+		return { ...parts, run };
+	};
+
+	const apiDown = {
+		addGuildMember: async (): Promise<never> => {
+			throw new Error("discord api 500");
+		},
+	};
+
+	it("commits the DELIVERED CAS, its event and one customer.state_changed in one transaction", async () => {
+		const { run, commits, events } = linkedDeliver();
+
+		await run();
+
+		expect(commits).toEqual([
+			[
+				`bump:${CUSTOMER_ID}`,
+				"event:customer.state_changed",
+				"status:DELIVERED",
+				"event:benefit_fulfillment.delivered",
+			],
+		]);
+		expect(
+			events.find((e) => e.type === "customer.state_changed"),
+		).toMatchObject({
+			object_type: "customer",
+			object_id: CUSTOMER_ID,
+			data: { customer_id: CUSTOMER_ID, version: 1 },
+		});
+	});
+
+	it("commits the FAILED CAS, its event and one customer.state_changed in one transaction", async () => {
+		const { run, commits } = linkedDeliver(apiDown);
+
+		await expect(run()).rejects.toThrow("discord api 500");
+
+		expect(commits).toEqual([
+			[
+				`bump:${CUSTOMER_ID}`,
+				"event:customer.state_changed",
+				"status:FAILED",
+				"event:benefit_fulfillment.failed",
+			],
+		]);
+	});
+
+	it("rolls back the DELIVERED CAS when the event write after it fails", async () => {
+		const { run, commits, updates } = linkedDeliver(
+			{},
+			{},
+			"benefit_fulfillment.delivered",
+		);
+
+		await expect(run()).rejects.toThrow(
+			"forced benefit_fulfillment.delivered failure",
+		);
+
+		expect(updates.find((u) => u.patch.status === "DELIVERED")).toBeUndefined();
+		expect(commits).toEqual([
+			[
+				`bump:${CUSTOMER_ID}`,
+				"event:customer.state_changed",
+				"status:FAILED",
+				"event:benefit_fulfillment.failed",
+			],
+		]);
+		expect(updates[0]?.patch.last_error).toBe(
+			"forced benefit_fulfillment.delivered failure",
+		);
+	});
+
+	it("rolls back the FAILED CAS when the event write after it fails and rethrows the delivery error", async () => {
+		const { run, commits, updates, events } = linkedDeliver(
+			apiDown,
+			{},
+			"benefit_fulfillment.failed",
+		);
+
+		await expect(run()).rejects.toThrow("discord api 500");
+
+		expect(commits).toEqual([]);
+		expect(updates).toEqual([]);
+		expect(events).toEqual([]);
+	});
+
+	it("writes no event and no state change when another run moved the fulfillment first", async () => {
+		const { run, commits, events } = linkedDeliver(
+			{},
+			{ updateBenefitFulfillmentStatusIfCurrent: async () => null },
+		);
+
+		await run();
+
+		expect(commits).toEqual([]);
+		expect(events).toEqual([]);
 	});
 });
 

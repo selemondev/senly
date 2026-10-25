@@ -30,6 +30,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { syncSubscriptionBenefits } from "@/core/benefits/plan-change";
 import { realClock, runWithClock } from "@/core/context/clock";
 import { violatesConstraint } from "@/core/idempotency";
 import type {
@@ -463,6 +464,23 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 							},
 						});
 
+						try {
+							await syncSubscriptionBenefits(ctx.context, {
+								customerId: subscription.customer_id,
+								subscriptionId: subscription.id,
+							});
+						} catch (error) {
+							ctx.context.logger.error(
+								error instanceof Error ? error : new Error(String(error)),
+								{
+									details: {
+										operation: "benefit_sync_after_plan_change_failed",
+										subscriptionId: subscription.id,
+									},
+								},
+							);
+						}
+
 						return ctx.json(result, { status: 201 });
 					},
 				);
@@ -857,6 +875,25 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 							},
 						});
 
+						if (nextPrice) {
+							try {
+								await syncSubscriptionBenefits(ctx.context, {
+									customerId: subscription.customer_id,
+									subscriptionId: subscription.id,
+								});
+							} catch (error) {
+								ctx.context.logger.error(
+									error instanceof Error ? error : new Error(String(error)),
+									{
+										details: {
+											operation: "benefit_sync_after_plan_change_failed",
+											subscriptionId: subscription.id,
+										},
+									},
+								);
+							}
+						}
+
 						return ctx.json(result, { status: 200 });
 					},
 				);
@@ -1076,6 +1113,23 @@ export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
 								});
 							},
 						});
+
+						try {
+							await syncSubscriptionBenefits(ctx.context, {
+								customerId: subscription.customer_id,
+								subscriptionId: subscription.id,
+							});
+						} catch (error) {
+							ctx.context.logger.error(
+								error instanceof Error ? error : new Error(String(error)),
+								{
+									details: {
+										operation: "benefit_sync_after_plan_change_failed",
+										subscriptionId: subscription.id,
+									},
+								},
+							);
+						}
 
 						return ctx.json(result, { status: 200 });
 					},

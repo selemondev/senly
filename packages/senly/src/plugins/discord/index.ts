@@ -11,8 +11,10 @@ import {
 import * as z from "zod";
 
 import { verifyBenefitPortalToken } from "@/core/benefits/benefit-portal-token";
-import { emitBenefitFulfillmentEvent } from "@/core/benefits/fulfillment-events";
+import { recordFulfillmentTransition } from "@/core/benefits/fulfillment-events";
 import { signOAuthState, verifyOAuthState } from "@/core/benefits/oauth-state";
+import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
+import { runWithTransaction } from "@/core/context";
 import { realClock } from "@/core/context/clock";
 import { createSenlyEndpoint } from "@/core/init";
 import type { SenlyPluginContext } from "@/core/plugins";
@@ -173,17 +175,22 @@ export const discord = (options: DiscordPluginOptions) => {
 							? sealSecret(tokens.refresh_token, secret)
 							: null;
 
-						await ctx.internalAdapter.upsertBenefitOauthLink({
-							customer_id: customerId,
-							provider: PROVIDER,
-							external_id: user.id,
-							external_username: user.username,
-							access_token: sealedAccess,
-							refresh_token: sealedRefresh,
-							scopes: tokens.scope ?? SCOPES,
-							expires_at: tokens.expires_in
-								? new Date(realClock.now().getTime() + tokens.expires_in * 1000)
-								: null,
+						await runWithTransaction(ctx.adapter, async () => {
+							await emitCustomerStateChanged(ctx, customerId);
+							await ctx.internalAdapter.upsertBenefitOauthLink({
+								customer_id: customerId,
+								provider: PROVIDER,
+								external_id: user.id,
+								external_username: user.username,
+								access_token: sealedAccess,
+								refresh_token: sealedRefresh,
+								scopes: tokens.scope ?? SCOPES,
+								expires_at: tokens.expires_in
+									? new Date(
+											realClock.now().getTime() + tokens.expires_in * 1000,
+										)
+									: null,
+							});
 						});
 
 						await enqueuePendingDeliveries(ctx, customerId);
@@ -340,44 +347,39 @@ export const discord = (options: DiscordPluginOptions) => {
 							fulfillment.status as BenefitFulfillmentStatus,
 							{ type: "DELIVER_SUCCEEDED" },
 						);
-						const delivered =
-							await jobCtx.internalAdapter.updateBenefitFulfillmentStatusIfCurrent(
-								fulfillment.id,
-								[
-									BenefitFulfillmentStatus.PENDING,
-									BenefitFulfillmentStatus.FAILED,
-								],
-								{
-									status: BenefitFulfillmentStatus.DELIVERED,
-									external_ref: link.external_id,
-								},
-							);
-						// Emit only when this run won the CAS, so a lost race never re-emits.
-						if (delivered) {
-							await emitBenefitFulfillmentEvent(jobCtx, delivered, "delivered");
-						}
+						await recordFulfillmentTransition(jobCtx, {
+							customerId: grant.customer_id,
+							fulfillmentId: fulfillment.id,
+							from: [
+								BenefitFulfillmentStatus.PENDING,
+								BenefitFulfillmentStatus.FAILED,
+							],
+							patch: {
+								status: BenefitFulfillmentStatus.DELIVERED,
+								external_ref: link.external_id,
+							},
+							event: { kind: "delivered" },
+						});
 					} catch (error) {
 						const message =
 							error instanceof Error ? error.message : String(error);
-						const failed =
-							await jobCtx.internalAdapter.updateBenefitFulfillmentStatusIfCurrent(
-								fulfillment.id,
-								[BenefitFulfillmentStatus.PENDING],
-								{
+						try {
+							await recordFulfillmentTransition(jobCtx, {
+								customerId: grant.customer_id,
+								fulfillmentId: fulfillment.id,
+								from: [BenefitFulfillmentStatus.PENDING],
+								patch: {
 									status: BenefitFulfillmentStatus.FAILED,
 									last_error: message,
 									attempts: (fulfillment.attempts ?? 0) + 1,
 								},
+								event: { kind: "failed", extra: { error: { message } } },
+							});
+						} catch (writeError) {
+							jobCtx.logger.error(
+								"discord deliver: recording FAILED did not commit",
+								{ error: writeError },
 							);
-						// Emit only on a winning CAS, best-effort, so it never masks the delivery error rethrown below.
-						if (failed) {
-							try {
-								await emitBenefitFulfillmentEvent(jobCtx, failed, "failed", {
-									error: { message },
-								});
-							} catch {
-								// Best-effort: the original error still propagates.
-							}
 						}
 						// Rethrow so BullMQ retries with backoff.
 						throw error;
