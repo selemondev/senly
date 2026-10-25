@@ -134,6 +134,14 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "Test clocks are turned off",
 		body: "Set `testClocks: true` in createSenly to use them.",
 	},
+	github_not_configured: {
+		title: "GitHub is not set up",
+		body: "Add the github plugin to createSenly to pick a repository.",
+	},
+	github_repositories_unavailable: {
+		title: "GitHub did not list the repositories",
+		body: "Check the github plugin's credential in createSenly, then try again.",
+	},
 	customer_state_unavailable: {
 		title: "Current benefits are unavailable",
 		body: "Upgrade @senly/core to see current benefits.",
@@ -186,6 +194,7 @@ const API_MESSAGE_CODES: Partial<Record<DomainErrorCode, true>> = {
 	invalid_input: true,
 	test_clock_advancing: true,
 	test_clocks_disabled: true,
+	github_repositories_unavailable: true,
 	customer_state_unavailable: true,
 };
 

@@ -52,6 +52,7 @@ import type {
 	BenefitGrantList,
 	BenefitGrantListQueryInput,
 	BenefitList,
+	GithubRepositoryList,
 	BenefitListQueryInput,
 	CheckoutSessionDetail,
 	CheckoutSessionList,
@@ -141,6 +142,7 @@ import {
 	readBenefitGrantDetail,
 	readBenefitGrants,
 	readBenefits,
+	readGithubRepositories,
 	readCheckoutSessionDetail,
 	readCheckoutSessions,
 	readCheckoutSessionSummary,
@@ -315,6 +317,7 @@ export type DomainLane = {
 	deletePaymentMethod(paymentMethodId: string): Promise<PaymentMethodDeleted>;
 	listBenefits(query: BenefitListQueryInput): Promise<BenefitList>;
 	getBenefit(benefitId: string): Promise<BenefitDetail>;
+	listGithubRepositories(): Promise<GithubRepositoryList>;
 	createBenefit(input: unknown): Promise<BenefitDetail>;
 	updateBenefit(benefitId: string, input: unknown): Promise<BenefitDetail>;
 	deleteBenefit(benefitId: string): Promise<BenefitDeleted>;
@@ -641,6 +644,7 @@ export const createDomainLane = (input: {
 			return run((ctx) => readBenefits(ctx, parsed.data));
 		},
 		getBenefit: benefitDetailOf,
+		listGithubRepositories: () => run((ctx) => readGithubRepositories(ctx)),
 		createBenefit: async (payload) =>
 			createBenefit(callables(), payload, benefitDetailOf),
 		updateBenefit: async (benefitId, payload) =>
@@ -960,6 +964,7 @@ const PAYMENT_METHOD_DETACH_PATH = `${PAYMENT_METHOD_DETAIL_PATH}/detach`;
 const PAYMENT_METHOD_DEFAULT_PATH = `${PAYMENT_METHOD_DETAIL_PATH}/default`;
 const BENEFITS_PATH = `${DOMAIN_LANE_BASE}/benefits`;
 const BENEFIT_DETAIL_PATH = `${BENEFITS_PATH}/${ID_SEGMENT}`;
+const GITHUB_REPOSITORIES_PATH = `${BENEFITS_PATH}/github-repositories`;
 const BENEFIT_PRODUCTS_PATH = `${BENEFIT_DETAIL_PATH}/products`;
 const BENEFIT_PRODUCT_DETAIL_PATH = `${BENEFIT_PRODUCTS_PATH}/${ID_SEGMENT}`;
 const BENEFIT_GRANTS_PATH = `${DOMAIN_LANE_BASE}/benefit-grants`;
@@ -1285,6 +1290,12 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 				"the benefit query could not be parsed.",
 				(query) => lane.listBenefits(query),
 			),
+	},
+	{
+		method: "GET",
+		op: "benefits.github_repositories",
+		path: GITHUB_REPOSITORIES_PATH,
+		handle: () => answer(() => lane.listGithubRepositories()),
 	},
 	{
 		method: "GET",

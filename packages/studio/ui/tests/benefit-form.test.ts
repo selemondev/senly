@@ -282,8 +282,8 @@ describe("validateBenefitCreate: SDK refusals", () => {
 			units: "Enter how many units each customer gets",
 		});
 		expect(errorsOf(named("GITHUB_REPOSITORY"))).toEqual({
-			owner: "Enter the repository owner",
-			repository: "Enter the repository name",
+			owner: "Choose a repository",
+			repository: "Choose a repository",
 		});
 		expect(errorsOf(named("DISCORD")).guildId).toBe(
 			"Enter the Discord server ID",
