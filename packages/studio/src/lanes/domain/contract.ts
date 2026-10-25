@@ -72,6 +72,7 @@ export const domainErrorCodeSchema = z.enum([
 	"test_clocks_disabled",
 	"github_not_configured",
 	"github_repositories_unavailable",
+	"customer_state_unavailable",
 	"domain_unavailable",
 	"invalid_query",
 	"read_only",
@@ -537,6 +538,92 @@ export const benefitGrantListSchema = z.object({
 	hasMore: z.boolean(),
 });
 export type BenefitGrantList = z.infer<typeof benefitGrantListSchema>;
+
+const customerStateGrantSchema = z.object({
+	id: z.string(),
+	grantedAt: z.string(),
+	source: z.discriminatedUnion("kind", [
+		z.object({
+			kind: z.literal("subscription"),
+			subscriptionId: z.string(),
+			status: z.enum(["ACTIVE", "TRIALING", "PAST_DUE", "PAUSED"]),
+			currentPeriodEnd: z.string(),
+			cancelAtPeriodEnd: z.boolean(),
+		}),
+		z.object({
+			kind: z.literal("payment"),
+			paymentIntentId: z.string(),
+		}),
+	]),
+});
+export type CustomerStateGrant = z.infer<typeof customerStateGrantSchema>;
+
+const customerStateBenefitBase = {
+	benefitId: z.string(),
+	slug: z.string(),
+	name: z.string(),
+	grants: z.array(customerStateGrantSchema),
+};
+
+export const customerStateBenefitSchema = z.discriminatedUnion("type", [
+	z.object({ ...customerStateBenefitBase, type: z.literal("CUSTOM") }),
+	z.object({
+		...customerStateBenefitBase,
+		type: z.literal("FEATURE_FLAG"),
+		flag: z.string(),
+	}),
+	z.object({
+		...customerStateBenefitBase,
+		type: z.literal("CREDITS"),
+		meterSlug: z.string(),
+		units: z.number().int(),
+		available: z.number().int(),
+	}),
+	z.object({
+		...customerStateBenefitBase,
+		type: z.literal("LICENSE_KEYS"),
+		licenseKeys: z.array(
+			z.object({
+				id: z.string(),
+				grantId: z.string(),
+				displayKey: z.string(),
+				status: z.enum(["GRANTED", "REVOKED", "DISABLED"]),
+				expiresAt: z.string().nullable(),
+			}),
+		),
+	}),
+	z.object({
+		...customerStateBenefitBase,
+		type: z.literal("FILE_DOWNLOADS"),
+		files: z.array(
+			z.object({
+				id: z.string(),
+				filename: z.string(),
+				size: z.number().int(),
+			}),
+		),
+	}),
+	z.object({
+		...customerStateBenefitBase,
+		type: z.enum(["DISCORD", "GITHUB_REPOSITORY", "SLACK_CONNECT"]),
+		deliveries: z.array(
+			z.object({
+				grantId: z.string(),
+				status: benefitFulfillmentStatusSchema,
+				linked: z.boolean(),
+			}),
+		),
+	}),
+]);
+export type CustomerStateBenefit = z.infer<typeof customerStateBenefitSchema>;
+
+export const customerStateSchema = z.object({
+	customerId: z.string(),
+	version: z.number().int(),
+	generatedAt: z.string(),
+	benefits: z.array(customerStateBenefitSchema),
+});
+export type CustomerState = z.infer<typeof customerStateSchema>;
 
 export const benefitDetailSchema = z.object({
 	benefit: benefitSummarySchema.extend({
@@ -2755,6 +2842,7 @@ export const domainOpSchema = z.enum([
 	"customers.create",
 	"customers.update",
 	"customers.delete",
+	"customers.state",
 	"payment_intents.list",
 	"payment_intents.get",
 	"transactions.list",

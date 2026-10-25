@@ -142,6 +142,10 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "GitHub did not list the repositories",
 		body: "Check the github plugin's credential in createSenly, then try again.",
 	},
+	customer_state_unavailable: {
+		title: "Current benefits are unavailable",
+		body: "Upgrade @senly/core to see current benefits.",
+	},
 	domain_unavailable: {
 		title: "Studio cannot read this instance",
 		body: "The connector reached the app but could not read its Senly context. Check that the instance finished booting, then try again.",
@@ -191,6 +195,7 @@ const API_MESSAGE_CODES: Partial<Record<DomainErrorCode, true>> = {
 	test_clock_advancing: true,
 	test_clocks_disabled: true,
 	github_repositories_unavailable: true,
+	customer_state_unavailable: true,
 };
 
 export const UNEXPLAINED_FAILURE_COPY: LaneCopy = {
