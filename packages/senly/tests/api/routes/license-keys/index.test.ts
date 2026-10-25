@@ -186,6 +186,11 @@ const statefulAdapter = (initial: LicenseRow) => {
 			activations.splice(idx, 1);
 			return true;
 		},
+		bumpCustomerStateVersion: async () => 1,
+		createEvent: (async (input: Record<string, unknown>) => ({
+			id: "evt_0001",
+			...input,
+		})) as unknown as PaymentContext["internalAdapter"]["createEvent"],
 	};
 };
 

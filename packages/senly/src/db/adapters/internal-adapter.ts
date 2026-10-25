@@ -258,6 +258,7 @@ type EventDataMap = {
 		customer: CustomerResponse;
 		previous_attributes: UnknownRecord;
 	};
+	[EventsEnum.CUSTOMER_STATE_CHANGED]: { customer_id: string; version: number };
 	[EventsEnum.CUSTOMER_DELETED]: {
 		customer: { id: string; object: "customer"; deleted: true };
 	};
@@ -345,6 +346,10 @@ type EventDataMap = {
 	[EventsEnum.BENEFIT_FULFILLMENT_FAILED]: {
 		benefit_fulfillment: BenefitFulfillmentResponse;
 		error?: { message: string };
+	};
+	[EventsEnum.LICENSE_KEY_UPDATED]: {
+		license_key: Omit<LicenseKeyResponse, "key">;
+		previous_attributes: Partial<Omit<LicenseKeyResponse, "key">>;
 	};
 
 	[EventsEnum.TRANSACTION_CREATED]: { transaction: TransactionResponse };
@@ -1955,6 +1960,7 @@ export const createInternalAdapter = (
 		updateMany,
 		removeMany,
 		findOne,
+		increment,
 	} = getAdapterOperations(adapter);
 	const cursorPage = createCursorPager({ findMany });
 	const keysetPage = createKeysetPager({ findMany, findOne });
@@ -3480,6 +3486,43 @@ export const createInternalAdapter = (
 					{ field: "deleted", value: false },
 				]),
 			);
+		},
+
+		findCustomerByExternalId: async (externalId: string) => {
+			return mapCustomerResponse(
+				await findOne("customers", [
+					{ field: "external_id", value: externalId },
+					{ field: "deleted", value: false },
+				]),
+			);
+		},
+
+		bumpCustomerStateVersion: async (customerId: string) => {
+			const version = await increment(
+				"customers",
+				[
+					{ field: "id", value: customerId },
+					{ field: "deleted", value: false },
+				],
+				"state_version",
+				1,
+			);
+			if (version === null) {
+				throw new ApiError(
+					`No customer found with id: '${customerId}'`,
+					"CUSTOMER_NOT_FOUND",
+					404,
+				);
+			}
+			return version;
+		},
+
+		findCustomerStateVersion: async (customerId: string) => {
+			const row = await findOne("customers", [
+				{ field: "id", value: customerId },
+				{ field: "deleted", value: false },
+			]);
+			return row ? row.state_version : null;
 		},
 
 		findCustomerByPhone: async (phoneNumber: string) => {
@@ -6261,6 +6304,21 @@ export const createInternalAdapter = (
 			});
 		},
 
+		findSubscriptionPeriodsByIds: async (subscriptionIds) => {
+			if (subscriptionIds.length === 0) return [];
+			const subscriptions = await findMany("subscriptions", [
+				{ field: "id", value: subscriptionIds, operator: "in" },
+			]);
+			return subscriptions.map((subscription) => ({
+				id: addPrefix("subscriptions", subscription.id),
+				status: subscription.status as SubscriptionStatus,
+				current_period_end: Math.floor(
+					subscription.current_period_end.getTime() / 1000,
+				),
+				cancel_at_period_end: subscription.cancel_at_period_end,
+			}));
+		},
+
 		findSubscriptionsByPaymentMethod: async (paymentMethodId, status) => {
 			const filters: Where[] = [
 				{ field: "payment_method_id", value: paymentMethodId },
@@ -6752,20 +6810,22 @@ export const createInternalAdapter = (
 				return subscriptionItemBasicResponse(result);
 			}),
 
-		deleteSubscriptionItem: async (itemId: string) => {
-			const existing = await findOne("subscription_items", [
-				{ field: "id", value: itemId },
-			]);
-			if (!existing) {
-				throw new Error(`Subscription item ${itemId} not found`);
-			}
-			await remove("subscription_items", [{ field: "id", value: itemId }]);
-			return {
-				id: addPrefix("subscription_items", itemId),
-				object: "subscription_item" as const,
-				deleted: true as const,
-			};
-		},
+		deleteSubscriptionItem: async (itemId: string) =>
+			runWithTransaction(adapter, async () => {
+				const existing = await findOne("subscription_items", [
+					{ field: "id", value: itemId },
+				]);
+				if (!existing) {
+					throw new Error(`Subscription item ${itemId} not found`);
+				}
+				await lockSubscription(existing.subscription_id);
+				await remove("subscription_items", [{ field: "id", value: itemId }]);
+				return {
+					id: addPrefix("subscription_items", itemId),
+					object: "subscription_item" as const,
+					deleted: true as const,
+				};
+			}),
 		listSubscriptionItems: async (
 			limit,
 			starting_after,
@@ -7998,6 +8058,15 @@ export const createInternalAdapter = (
 			return result ? benefitResponse(result) : null;
 		},
 
+		findBenefitsByIds: async (benefitIds) => {
+			if (benefitIds.length === 0) return [];
+			const results = await findMany("benefits", [
+				{ field: "id", value: benefitIds, operator: "in" },
+				{ field: "deleted", value: false },
+			]);
+			return results.map(benefitResponse);
+		},
+
 		updateBenefit: async (benefitId, data) => {
 			const result = await update(
 				"benefits",
@@ -8028,6 +8097,17 @@ export const createInternalAdapter = (
 				{ field: "benefit_id", value: benefitId },
 				{ field: "status", value: "GRANTED" },
 			]);
+		},
+
+		revokePendingGrantsForBenefit: async (benefitId) => {
+			return updateMany(
+				"benefit_grants",
+				[
+					{ field: "benefit_id", value: benefitId },
+					{ field: "status", value: "PENDING" },
+				],
+				{ status: "REVOKED", revoked_at: now() },
+			);
 		},
 
 		listBenefits: async (limit, starting_after, ending_before, where) => {
@@ -8136,6 +8216,52 @@ export const createInternalAdapter = (
 				if (benefit) benefits.push(benefitResponse(benefit));
 			}
 			return benefits;
+		},
+
+		// Unlike findBenefitsForProducts, inactive benefits count: an inactive benefit stays carried.
+		findCarriedBenefitIds: async (subscriptionId) => {
+			const items = await findMany("subscription_items", [
+				{ field: "subscription_id", value: subscriptionId },
+			]);
+			if (items.length === 0) return [];
+			const prices = await findMany("prices", [
+				{
+					field: "id",
+					value: [...new Set(items.map((item) => item.price_id))],
+					operator: "in",
+				},
+			]);
+			if (prices.length === 0) return [];
+			const links = await findMany("product_benefits", [
+				{
+					field: "product_id",
+					value: [...new Set(prices.map((price) => price.product_id))],
+					operator: "in",
+				},
+			]);
+			if (links.length === 0) return [];
+			const benefits = await findMany("benefits", [
+				{
+					field: "id",
+					value: [...new Set(links.map((link) => link.benefit_id))],
+					operator: "in",
+				},
+				{ field: "deleted", value: false },
+			]);
+			return benefits.map((benefit) => addPrefix("benefits", benefit.id));
+		},
+
+		// A share lock lets grants of one benefit run in parallel while blocking the delete's exclusive row lock.
+		shareLockLiveBenefit: async (benefitId) => {
+			const rows = await findMany(
+				"benefits",
+				[
+					{ field: "id", value: benefitId },
+					{ field: "deleted", value: false },
+				],
+				{ limit: 1, lock: "share" },
+			);
+			return rows.length > 0;
 		},
 
 		findBenefitGrantById: async (grantId) => {
@@ -8270,6 +8396,14 @@ export const createInternalAdapter = (
 			return results.map(benefitFulfillmentResponse);
 		},
 
+		findBenefitFulfillmentsByGrants: async (grantIds) => {
+			if (grantIds.length === 0) return [];
+			const results = await findMany("benefit_fulfillments", [
+				{ field: "benefit_grant_id", value: grantIds, operator: "in" },
+			]);
+			return results.map(benefitFulfillmentResponse);
+		},
+
 		// Bounded and oldest first so a backlog drains deterministically across runs.
 		findStalePendingBenefitFulfillments: async (staleBefore, limit) => {
 			const results = await findMany(
@@ -8387,6 +8521,13 @@ export const createInternalAdapter = (
 			return result ? benefitOauthLinkResponse(result) : null;
 		},
 
+		findBenefitOauthLinkProviders: async (customerId) => {
+			const results = await findMany("benefit_oauth_links", [
+				{ field: "customer_id", value: customerId },
+			]);
+			return results.map((link) => link.provider);
+		},
+
 		createBenefitFile: async (input) => {
 			const timestamps = createTimestampPair();
 			const result = await create("benefit_files", {
@@ -8405,6 +8546,14 @@ export const createInternalAdapter = (
 		findBenefitFilesByBenefit: async (benefitId) => {
 			const results = await findMany("benefit_files", [
 				{ field: "benefit_id", value: benefitId },
+			]);
+			return results.map(benefitFileResponse);
+		},
+
+		findBenefitFilesByBenefits: async (benefitIds) => {
+			if (benefitIds.length === 0) return [];
+			const results = await findMany("benefit_files", [
+				{ field: "benefit_id", value: benefitIds, operator: "in" },
 			]);
 			return results.map(benefitFileResponse);
 		},
@@ -8473,6 +8622,14 @@ export const createInternalAdapter = (
 			return results.map(licenseKeyResponse);
 		},
 
+		findLicenseKeysByGrants: async (grantIds) => {
+			if (grantIds.length === 0) return [];
+			const results = await findMany("license_keys", [
+				{ field: "benefit_grant_id", value: grantIds, operator: "in" },
+			]);
+			return results.map(licenseKeyResponse);
+		},
+
 		updateLicenseKeyStatusIfCurrent: async (
 			licenseKeyId,
 			currentStatuses,
@@ -8485,6 +8642,31 @@ export const createInternalAdapter = (
 					{ field: "status", value: currentStatuses, operator: "in" },
 				],
 				{ status },
+			);
+			return result ? licenseKeyResponse(result) : null;
+		},
+
+		revokeLicenseKeyForGrant: async (licenseKeyId) => {
+			const result = await update(
+				"license_keys",
+				[
+					{ field: "id", value: licenseKeyId },
+					{ field: "status", value: "GRANTED" },
+				],
+				{ status: "REVOKED", revoked_by_grant: true },
+			);
+			return result ? licenseKeyResponse(result) : null;
+		},
+
+		reactivateLicenseKeyRevokedByGrant: async (licenseKeyId) => {
+			const result = await update(
+				"license_keys",
+				[
+					{ field: "id", value: licenseKeyId },
+					{ field: "status", value: "REVOKED" },
+					{ field: "revoked_by_grant", value: true },
+				],
+				{ status: "GRANTED", revoked_by_grant: false },
 			);
 			return result ? licenseKeyResponse(result) : null;
 		},
@@ -8656,6 +8838,14 @@ export const createInternalAdapter = (
 		findMeterBySlug: async (slug: string) => {
 			const result = await findOne("meters", [{ field: "slug", value: slug }]);
 			return result ? meterResponse(result) : null;
+		},
+
+		findMetersBySlugs: async (slugs: string[]) => {
+			if (slugs.length === 0) return [];
+			const results = await findMany("meters", [
+				{ field: "slug", value: slugs, operator: "in" },
+			]);
+			return results.map(meterResponse);
 		},
 
 		updateMeter: async (meterId: string, input: MeterUpdate) => {
@@ -8950,6 +9140,18 @@ export const createInternalAdapter = (
 			};
 		},
 
+		findMeterCreditBalances: async (customerId, meterIds) => {
+			if (meterIds.length === 0) return [];
+			const balances = await findMany("customer_meter_credit_balances", [
+				{ field: "customer_id", value: customerId },
+				{ field: "meter_id", value: meterIds, operator: "in" },
+			]);
+			return balances.map((balance) => ({
+				meter_id: addPrefix("meters", balance.meter_id),
+				available: balance.available,
+			}));
+		},
+
 		consumeMeterCredits: async (customerId, meterId, invoiceId, requested) => {
 			return runWithTransaction(adapter, () =>
 				consumeMeterCreditsForInvoice(
@@ -8959,6 +9161,15 @@ export const createInternalAdapter = (
 					requested,
 				),
 			);
+		},
+
+		findMeterCreditByGrant: async (benefitGrantId) => {
+			const result = await findOne("customer_meter_credits", [
+				{ field: "benefit_grant_id", value: benefitGrantId },
+			]);
+			return result
+				? { id: addPrefix("customer_meter_credits", result.id) }
+				: null;
 		},
 
 		insertCustomerMeterCredit: async (input) => {

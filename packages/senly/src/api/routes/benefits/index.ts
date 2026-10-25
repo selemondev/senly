@@ -24,7 +24,6 @@ import {
 	rateLimitResponse,
 	serviceUnavailableResponse,
 } from "@/core/api/utils/openapi-responses";
-import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { realClock } from "@/core/context/clock";
 import { violatesConstraint } from "@/core/idempotency";
@@ -42,40 +41,8 @@ import {
 	benefitUpdateSchema,
 	productBenefitAttachSchema,
 } from "@/core/schemas";
-import type { PaymentContext } from "@/core/types/context";
 
-type BenefitRouteContext = {
-	context: PaymentContext & { requestId?: string };
-	request?: Request;
-};
-
-const requestMeta = (
-	ctx: BenefitRouteContext,
-	route: string,
-	startedAt: number,
-	statusCode: number,
-) => ({
-	requestId: ctx.context.requestId ?? null,
-	method: ctx.request?.method ?? null,
-	route,
-	statusCode,
-	durationMs: getDurationMs(startedAt),
-	userAgent: ctx.request?.headers.get("user-agent") ?? null,
-	forwardedFor: ctx.request?.headers.get("x-forwarded-for") ?? null,
-	realIp: ctx.request?.headers.get("x-real-ip") ?? null,
-});
-
-const auditContext = (ctx: BenefitRouteContext, apiVersion: string) => ({
-	api_version: apiVersion,
-	ip_address:
-		ctx.request?.headers.get("x-forwarded-for") ??
-		ctx.request?.headers.get("x-real-ip") ??
-		undefined,
-	user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
-	...(ctx.context.requestId
-		? { metadata: { request_id: ctx.context.requestId } }
-		: {}),
-});
+import { auditContext, requestMeta } from "./route-context";
 
 const isSlugConflict = (cause: unknown): boolean =>
 	violatesConstraint(cause, "benefits_slug_idx");
@@ -87,7 +54,16 @@ const benefitResponseOpenApiSchema = {
 		object: { type: "string", enum: ["benefit"] },
 		type: {
 			type: "string",
-			enum: ["CUSTOM", "CREDITS", "LICENSE_KEYS", "FEATURE_FLAG"],
+			enum: [
+				"CUSTOM",
+				"CREDITS",
+				"LICENSE_KEYS",
+				"FEATURE_FLAG",
+				"FILE_DOWNLOADS",
+				"DISCORD",
+				"GITHUB_REPOSITORY",
+				"SLACK_CONNECT",
+			],
 		},
 		name: { type: "string" },
 		slug: { type: "string" },
@@ -109,7 +85,8 @@ export const createBenefit = (rateLimiter: RateLimiters) =>
 					tags: ["Benefits"],
 					description:
 						"Create a benefit. `properties` are validated against the benefit " +
-						"`type` (CUSTOM, CREDITS, LICENSE_KEYS, FEATURE_FLAG).",
+						"`type` (CUSTOM, CREDITS, LICENSE_KEYS, FEATURE_FLAG, FILE_DOWNLOADS, " +
+						"DISCORD, GITHUB_REPOSITORY, SLACK_CONNECT).",
 					responses: {
 						"201": {
 							description: "Benefit created",
@@ -407,7 +384,7 @@ export const deleteBenefit = (rateLimiter: RateLimiters) =>
 					summary: "Delete a benefit",
 					tags: ["Benefits"],
 					description:
-						"Soft-delete a benefit. Rejected if it has any GRANTED grants.",
+						"Soft-delete a benefit. Rejected while any grant is GRANTED; pending grants are revoked.",
 					responses: {
 						"200": {
 							description: "Benefit deleted",
@@ -429,21 +406,12 @@ export const deleteBenefit = (rateLimiter: RateLimiters) =>
 				throw new ApiError(`Benefit ${id} not found`, "BENEFIT_NOT_FOUND", 404);
 			}
 
-			const grantedCount =
-				await ctx.context.internalAdapter.countGrantedGrantsForBenefit(id);
-			if (grantedCount > 0) {
-				throw new ApiError(
-					`Benefit ${id} has ${grantedCount} active grant(s) and cannot be deleted`,
-					"BENEFIT_HAS_ACTIVE_GRANTS",
-					409,
-				);
-			}
-
 			const { result } = await atomicStateChange(
 				ctx.context.adapter,
 				ctx.context.internalAdapter,
 				{
 					execute: async () => {
+						// Lock the row before counting: a grant flip holds a share lock on it, and MySQL's snapshot starts at the first plain read.
 						const deleted =
 							await ctx.context.internalAdapter.softDeleteBenefit(id);
 						if (!deleted) {
@@ -453,6 +421,18 @@ export const deleteBenefit = (rateLimiter: RateLimiters) =>
 								404,
 							);
 						}
+						const grantedCount =
+							await ctx.context.internalAdapter.countGrantedGrantsForBenefit(
+								id,
+							);
+						if (grantedCount > 0) {
+							throw new ApiError(
+								`Benefit ${id} has ${grantedCount} active grant(s) and cannot be deleted`,
+								"BENEFIT_HAS_ACTIVE_GRANTS",
+								409,
+							);
+						}
+						await ctx.context.internalAdapter.revokePendingGrantsForBenefit(id);
 						return deleted;
 					},
 					event: (benefit) => ({

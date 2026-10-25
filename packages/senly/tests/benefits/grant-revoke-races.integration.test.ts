@@ -25,6 +25,7 @@ import {
 import {
 	grantBenefitsForPurchase,
 	revokeBenefitsForScope,
+	revokeBenefitsForSubscriptionBenefits,
 } from "@/core/benefits/grant-service";
 import { runWithTransaction } from "@/core/context";
 import { stripPrefix } from "@/core/db/utils";
@@ -150,7 +151,7 @@ describe.skipIf(skip !== null)(
 			});
 		};
 
-		const seedSubscription = async (customerId: string) => {
+		const seedPlanPrice = async (benefitIds: string[]) => {
 			seq += 1;
 			const product = await kit.internalAdapter.createProduct(
 				productCreateRequestSchema.parse({
@@ -158,7 +159,10 @@ describe.skipIf(skip !== null)(
 					type: Product.SERVICE,
 				}),
 			);
-			const price = await kit.internalAdapter.createPrice(
+			for (const benefitId of benefitIds) {
+				await kit.internalAdapter.attachProductBenefit(product.id, benefitId);
+			}
+			return kit.internalAdapter.createPrice(
 				priceCreateSchema.parse({
 					product_id: product.id,
 					unit_amount: AMOUNT,
@@ -168,6 +172,13 @@ describe.skipIf(skip !== null)(
 					billing_interval_count: 1,
 				}),
 			);
+		};
+
+		const seedSubscription = async (
+			customerId: string,
+			benefitIds: string[],
+		) => {
+			const price = await seedPlanPrice(benefitIds);
 			const subscription = await kit.internalAdapter.createSubscription({
 				customer_id: customerId,
 				items: [{ price_id: price.id, quantity: 1 }],
@@ -176,8 +187,14 @@ describe.skipIf(skip !== null)(
 				cancel_at_period_end: false,
 			});
 			await setSubscriptionStatus(subscription.id, SubscriptionStatus.ACTIVE);
-			return subscription;
+			return { subscription, price };
 		};
+
+		const switchSubscriptionPrice = (subscriptionId: string, priceId: string) =>
+			kit.pool.query(
+				"update subscription_items set price_id = $2 where subscription_id = $1",
+				[stripPrefix(subscriptionId), stripPrefix(priceId)],
+			);
 
 		const setSubscriptionStatus = (
 			subscriptionId: string,
@@ -297,7 +314,9 @@ describe.skipIf(skip !== null)(
 		test("a subscription grant that lands after the cancel grants nothing", async () => {
 			const customer = await seedCustomer();
 			const license = await seedLicenseBenefit();
-			const subscription = await seedSubscription(customer.id);
+			const { subscription } = await seedSubscription(customer.id, [
+				license.id,
+			]);
 			await setSubscriptionStatus(subscription.id, SubscriptionStatus.CANCELED);
 			await revokeBenefitsForScope(context, {
 				customerId: customer.id,
@@ -325,7 +344,9 @@ describe.skipIf(skip !== null)(
 				slug: `race-discord-${Date.now()}-${seq}`,
 				properties: { guild_id: "guild_1", role_id: "role_1" },
 			});
-			const subscription = await seedSubscription(customer.id);
+			const { subscription } = await seedSubscription(customer.id, [
+				discord.id,
+			]);
 			const scope = {
 				customerId: customer.id,
 				benefitIds: [discord.id],
@@ -418,7 +439,9 @@ describe.skipIf(skip !== null)(
 			for (let round = 0; round < 15; round += 1) {
 				const customer = await seedCustomer();
 				const license = await seedLicenseBenefit();
-				const subscription = await seedSubscription(customer.id);
+				const { subscription } = await seedSubscription(customer.id, [
+					license.id,
+				]);
 
 				await Promise.all([
 					grantBenefitsForPurchase(context, {
@@ -441,5 +464,70 @@ describe.skipIf(skip !== null)(
 				expect(await liveLicenseKeys(customer.id)).toBe(0);
 			}
 		}, 60_000);
+
+		const grantMovedOffPlan = async () => {
+			const customer = await seedCustomer();
+			const license = await seedLicenseBenefit();
+			const { subscription, price } = await seedSubscription(customer.id, [
+				license.id,
+			]);
+			await grantBenefitsForPurchase(context, {
+				customerId: customer.id,
+				benefitIds: [license.id],
+				subscriptionId: subscription.id,
+			});
+			const otherPlan = await seedPlanPrice([]);
+			await switchSubscriptionPrice(subscription.id, otherPlan.id);
+			return { customer, license, subscription, price };
+		};
+
+		test("a scoped revoke revokes a benefit the subscription no longer carries", async () => {
+			const { customer, license, subscription } = await grantMovedOffPlan();
+
+			await revokeBenefitsForSubscriptionBenefits(context, {
+				customerId: customer.id,
+				subscriptionId: subscription.id,
+				benefitIds: [license.id],
+			});
+
+			expect({
+				statuses: await grantStatuses(customer.id),
+				liveKeys: await liveLicenseKeys(customer.id),
+			}).toEqual({ statuses: [BenefitGrantStatus.REVOKED], liveKeys: 0 });
+		}, 30_000);
+
+		test("a scoped revoke skips a benefit the subscription carries again", async () => {
+			const { customer, license, subscription, price } =
+				await grantMovedOffPlan();
+			const switchBackFirst: PaymentContext = {
+				...context,
+				internalAdapter: {
+					...kit.internalAdapter,
+					findGrantedBenefitGrantsForScope: async (
+						customerId,
+						subscriptionId,
+					) => {
+						const grants =
+							await kit.internalAdapter.findGrantedBenefitGrantsForScope(
+								customerId,
+								subscriptionId,
+							);
+						await switchSubscriptionPrice(subscriptionId, price.id);
+						return grants;
+					},
+				},
+			};
+
+			await revokeBenefitsForSubscriptionBenefits(switchBackFirst, {
+				customerId: customer.id,
+				subscriptionId: subscription.id,
+				benefitIds: [license.id],
+			});
+
+			expect({
+				statuses: await grantStatuses(customer.id),
+				liveKeys: await liveLicenseKeys(customer.id),
+			}).toEqual({ statuses: [BenefitGrantStatus.GRANTED], liveKeys: 1 });
+		}, 30_000);
 	},
 );

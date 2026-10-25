@@ -39,6 +39,8 @@ import {
 	grantBenefitsForPurchase,
 	revokeBenefitsForScope,
 } from "@/core/benefits/grant-service";
+import { syncSubscriptionBenefits } from "@/core/benefits/plan-change";
+import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { nowUnix, realClock, runWithClock } from "@/core/context/clock";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import type { VoidedInvoice } from "@/core/invoices/void-invoice";
@@ -200,6 +202,19 @@ const getSubscriptionAuditContext = (
 			: {}),
 	};
 };
+
+const emitSubscriptionStateChanged = (
+	ctx: SubscriptionRouteContext,
+	customerId: string,
+) =>
+	emitCustomerStateChanged(
+		{
+			internalAdapter: ctx.context.internalAdapter,
+			version: ctx.context.version,
+			requestId: ctx.context.requestId,
+		},
+		customerId,
+	);
 
 const emitSubscriptionFailure = (
 	ctx: SubscriptionRouteContext,
@@ -895,18 +910,24 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 							ctx.context.adapter,
 							ctx.context.internalAdapter,
 							{
-								execute: () => {
-									return ctx.context.internalAdapter.createSubscription({
-										customer_id,
-										items,
-										payment_method_id: effectivePaymentMethodId,
-										discount_id,
-										trial_period_days,
-										cancel_at_period_end,
-										collection_method,
-										days_until_due,
-										metadata,
-									});
+								execute: async () => {
+									const subscription =
+										await ctx.context.internalAdapter.createSubscription({
+											customer_id,
+											items,
+											payment_method_id: effectivePaymentMethodId,
+											discount_id,
+											trial_period_days,
+											cancel_at_period_end,
+											collection_method,
+											days_until_due,
+											metadata,
+										});
+									await emitSubscriptionStateChanged(
+										ctx,
+										subscription.customer_id,
+									);
+									return subscription;
 								},
 								event: (subscription) => ({
 									type: EventsEnum.SUBSCRIPTION_CREATED,
@@ -1541,17 +1562,23 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 							ctx.context.adapter,
 							ctx.context.internalAdapter,
 							{
-								execute: () => {
-									return ctx.context.internalAdapter.updateSubscription(id, {
-										items,
-										payment_method_id: effectivePaymentMethodId,
-										discount_id,
-										cancel_at_period_end,
-										collection_method,
-										days_until_due,
-										proration_behavior,
-										metadata,
-									});
+								execute: async () => {
+									const subscription =
+										await ctx.context.internalAdapter.updateSubscription(id, {
+											items,
+											payment_method_id: effectivePaymentMethodId,
+											discount_id,
+											cancel_at_period_end,
+											collection_method,
+											days_until_due,
+											proration_behavior,
+											metadata,
+										});
+									await emitSubscriptionStateChanged(
+										ctx,
+										subscription.customer_id,
+									);
+									return subscription;
 								},
 								event: (subscription) => ({
 									type: EventsEnum.SUBSCRIPTION_UPDATED,
@@ -1635,6 +1662,25 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 								});
 							},
 						});
+
+						if (items !== undefined) {
+							try {
+								await syncSubscriptionBenefits(ctx.context, {
+									customerId: subscription.customer_id,
+									subscriptionId: subscription.id,
+								});
+							} catch (error) {
+								ctx.context.logger.error(
+									error instanceof Error ? error : new Error(String(error)),
+									{
+										details: {
+											operation: "benefit_sync_after_plan_change_failed",
+											subscriptionId: subscription.id,
+										},
+									},
+								);
+							}
+						}
 
 						return ctx.json(subscription, { status: 200 });
 					},
@@ -1823,6 +1869,9 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 							ctx.context.internalAdapter,
 							{
 								execute: async () => {
+									// Customer bump before the balance lock the closing invoice takes, as in the grant path.
+									await ctx.context.internalAdapter.lockSubscription(id);
+									await emitSubscriptionStateChanged(ctx, existing.customer_id);
 									const canceled =
 										await ctx.context.internalAdapter.cancelSubscription(id, {
 											cancel_at_period_end,
@@ -2132,6 +2181,10 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 										);
 									}
 
+									await emitSubscriptionStateChanged(
+										ctx,
+										subscription.customer_id,
+									);
 									return subscription;
 								},
 								event: (subscription) => ({
@@ -2376,6 +2429,9 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 							ctx.context.internalAdapter,
 							{
 								execute: async () => {
+									// Customer bump before the balance lock a restarted period's invoice takes, as in the grant path.
+									await ctx.context.internalAdapter.lockSubscription(id);
+									await emitSubscriptionStateChanged(ctx, existing.customer_id);
 									const outcome = await resumeSubscriptionInTransaction(
 										ctx.context.internalAdapter,
 										id,

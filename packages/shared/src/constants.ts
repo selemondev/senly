@@ -131,6 +131,7 @@ export enum InvoiceStatus {
 export enum EventsEnum {
 	CUSTOMER_CREATED = "customer.created",
 	CUSTOMER_UPDATED = "customer.updated",
+	CUSTOMER_STATE_CHANGED = "customer.state_changed",
 	CUSTOMER_DELETED = "customer.deleted",
 
 	DISCOUNT_CREATED = "discount.created",
@@ -247,6 +248,8 @@ export enum EventsEnum {
 
 	BENEFIT_FULFILLMENT_DELIVERED = "benefit_fulfillment.delivered",
 	BENEFIT_FULFILLMENT_FAILED = "benefit_fulfillment.failed",
+
+	LICENSE_KEY_UPDATED = "license_key.updated",
 }
 
 export enum WebHookStatus {

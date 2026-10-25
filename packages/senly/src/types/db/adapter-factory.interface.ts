@@ -162,6 +162,15 @@ export const createAdapterFactory =
 				});
 				return groups.map(({ key, sum }) => ({ key, sum: sumToNumber(sum) }));
 			},
+
+			increment: async ({ model, where, field, by }) => {
+				return adapterInstance.increment({
+					model,
+					where: normalizeWhere(where),
+					field,
+					by,
+				});
+			},
 		};
 
 		return adapter;

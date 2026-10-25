@@ -15,3 +15,12 @@ export * from "./usage-events";
 export * from "./usage-meters";
 export * from "./usage-summary";
 export * from "./validation";
+export {
+	type BrowserCustomerState,
+	type CustomerState,
+	type CustomerStateBenefit,
+	type CustomerStateGrant,
+	check,
+	checkFlag,
+	toBrowserState,
+} from "@senly/shared";
