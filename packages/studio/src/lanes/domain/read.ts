@@ -135,8 +135,9 @@ import type {
 	WebhookEndpointList,
 	WebhookEndpointListQuery,
 	WebhookEndpointSummary,
+	GithubRepositoryList,
 } from "./contract";
-import { StudioDomainError } from "./errors";
+import { StudioDomainError, toGithubRepositoriesDomainError } from "./errors";
 
 export type CountableModel =
 	| "customers"
@@ -987,6 +988,7 @@ export type DomainContext = {
 			where?: UsageEventFilter,
 		): Promise<SdkList<SdkUsageEvent>>;
 	};
+	pluginEndpoints?: { get(namespace: string): unknown };
 };
 
 const STATUS = {
@@ -4901,6 +4903,58 @@ export const readTestClockRecords = async (
 			successfulDeliveries: row.successful_deliveries,
 			failedDeliveries: row.failed_deliveries,
 			createdAt: row.created_at.toISOString(),
+		})),
+	};
+};
+
+const GITHUB_NOT_CONFIGURED =
+	"Add the github plugin to createSenly to pick a repository.";
+
+const githubRepositoriesAnswerSchema = z.object({
+	data: z.array(
+		z.object({
+			owner: z.string(),
+			name: z.string(),
+			private: z.boolean(),
+			owner_type: z.enum(["Organization", "User"]),
+			paid_plan: z.boolean().nullable(),
+		}),
+	),
+});
+
+export const readGithubRepositories = async (
+	ctx: DomainContext,
+): Promise<GithubRepositoryList> => {
+	const endpoints = ctx.pluginEndpoints?.get("github");
+	const list =
+		typeof endpoints === "object" &&
+		endpoints !== null &&
+		"listRepositories" in endpoints
+			? endpoints.listRepositories
+			: undefined;
+	if (typeof list !== "function") {
+		throw new StudioDomainError("github_not_configured", GITHUB_NOT_CONFIGURED);
+	}
+	let answer: unknown;
+	try {
+		answer = await list();
+	} catch (error) {
+		throw toGithubRepositoriesDomainError(error);
+	}
+	const parsed = githubRepositoriesAnswerSchema.safeParse(answer);
+	if (!parsed.success) {
+		throw new StudioDomainError(
+			"domain_unavailable",
+			"the github plugin listed repositories in a shape this studio does not read; update @senly/core and @senly/studio to the same release.",
+		);
+	}
+	return {
+		data: parsed.data.data.map((repository) => ({
+			owner: repository.owner,
+			name: repository.name,
+			private: repository.private,
+			ownerType: repository.owner_type,
+			paidPlan: repository.paid_plan,
 		})),
 	};
 };
