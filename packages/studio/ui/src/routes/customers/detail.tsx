@@ -59,6 +59,7 @@ import { periodEnd } from "../subscriptions/format";
 import { initialSubscriptionsSearch } from "../subscriptions/search";
 import { initialTransactionsSearch } from "../transactions/search";
 import { useDomainClient } from "./client";
+import { CurrentBenefitsCard } from "./current-benefits";
 
 import "../domain.css";
 import { customerName } from "./format";
@@ -76,6 +77,7 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "table", title: "Invoices", rows: 3 },
 	{ kind: "table", title: "Payment intents", rows: 3 },
 	{ kind: "table", title: "Transactions", rows: 3 },
+	{ kind: "table", title: "Current benefits", rows: 2 },
 	{ kind: "table", title: "Benefit grants", rows: 2 },
 	{ kind: "table", title: "Timeline", rows: 3 },
 	{ kind: "json", title: "Metadata" },
@@ -605,6 +607,11 @@ export const CustomerDetailPage = (): ReactElement => {
 						View all
 					</Link>
 				}
+			/>
+			<CurrentBenefitsCard
+				client={client}
+				customerId={customer.id}
+				enabled={!deleted}
 			/>
 			<RelatedCard
 				title="Benefit grants"

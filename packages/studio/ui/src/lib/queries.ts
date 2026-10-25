@@ -37,6 +37,7 @@ import type {
 	CustomerDetail,
 	CustomerList,
 	CustomerListQueryInput,
+	CustomerState,
 	CustomerSummary,
 	CustomerUpdateInput,
 	DeliveryList,
@@ -188,6 +189,12 @@ export const studioQueryKeys = {
 			"domain",
 			clientId,
 			"customer",
+			id,
+		],
+		customerState: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"customerState",
 			id,
 		],
 		paymentIntents: (
@@ -537,6 +544,20 @@ export const useCustomer = (
 		queryFn: ({ signal }) => client.fetchCustomer(id, signal),
 		enabled,
 		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useCustomerState = (
+	client: DomainClient,
+	id: string,
+	enabled = true,
+): UseQueryResult<CustomerState, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.customerState(client.id, id),
+		queryFn: ({ signal }) => client.fetchCustomerState(id, signal),
+		enabled,
+		staleTime: 5_000,
+		refetchInterval: 30_000,
 		retry: retryTransportOnly,
 	});
 
