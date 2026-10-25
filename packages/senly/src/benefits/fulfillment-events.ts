@@ -26,6 +26,9 @@ export interface FulfillmentEventContext {
 	requestId?: string;
 }
 
+/** Attempts at which the fulfillment sweep stops retrying a FAILED row. */
+export const MAX_FULFILLMENT_ATTEMPTS = 10;
+
 const EVENT_TYPE_BY_KIND = {
 	delivered: EventsEnum.BENEFIT_FULFILLMENT_DELIVERED,
 	failed: EventsEnum.BENEFIT_FULFILLMENT_FAILED,
