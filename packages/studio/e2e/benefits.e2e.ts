@@ -14,6 +14,7 @@ const GRANT_STATUS = 2;
 const INACTIVE_BENEFIT = "Quarterly account review";
 const DELETED_BENEFIT = "Legacy reports";
 const HELD_BENEFIT = "API call credits";
+const STATE_CUSTOMER = "cus_019a65b2-ad80-7016-a982-539c47f6ab76";
 
 const SEEDED_FAILURES: Record<string, string> = {
 	"API call credits": "canceling statement due to lock timeout",
@@ -372,5 +373,48 @@ describe("benefits", { tags: ["benefits"] }, () => {
 			),
 		);
 		expect(overflow).toBeLessThanOrEqual(0);
+	});
+
+	test("a customer page lists Current benefits above Benefit grants, with credits left and linked accounts", async ({
+		app,
+		screen,
+		browser,
+	}) => {
+		await app.open(`/customers/${STATE_CUSTOMER}${pairingFragment()}`);
+		const title = screen.getByRole("heading", /^Current benefits/, {
+			level: 2,
+		});
+		await expect(title).toBeVisible({ timeout: 15_000 });
+		await expect(
+			screen.getByRole("table", "Current benefits").getByRole("columnheader"),
+		).toHaveText(["Benefit", "Type", "Access", "Source", "Granted"]);
+
+		const rows = bodyRows(screen, "Current benefits");
+		const credits = rows.filter({
+			has: screen.getByRole("link", HELD_BENEFIT),
+		});
+		await expect(credits.getByRole("cell").nth(1)).toHaveText("Credits");
+		await expect(credits.getByRole("cell").nth(2)).toContainText(/^5,000 left/);
+		await expect(credits.getByRole("cell").nth(3)).toContainText(/^sub_/);
+		await expect(
+			rows
+				.filter({ has: screen.getByRole("link", "Developer community") })
+				.getByRole("cell")
+				.nth(2),
+		).toContainText("Account linked");
+
+		const [benefitsTop, grantsTop] = await Promise.all(
+			[/^Current benefits/, /^Benefit grants/].map(async (name) =>
+				Number(
+					await browser.evaluate((pattern: string) => {
+						const heading = [...document.querySelectorAll("h2")].find((h) =>
+							new RegExp(pattern).test(h.textContent ?? ""),
+						);
+						return heading?.getBoundingClientRect().top ?? Number.NaN;
+					}, name.source),
+				),
+			),
+		);
+		expect(benefitsTop).toBeLessThan(grantsTop);
 	});
 });
