@@ -1,11 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { generateKeyPairSync } from "node:crypto";
+
+import { ApiError, EndpointError } from "@senly/errors";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { signBenefitPortalToken } from "@/core/benefits/benefit-portal-token";
 import { signOAuthState } from "@/core/benefits/oauth-state";
 import type { SenlyPluginContext } from "@/core/plugins";
 import { github } from "@/core/plugins/github";
-import type { GithubClient } from "@/core/plugins/github/types";
+import type { GithubClient, GithubFetch } from "@/core/plugins/github/types";
 import { isSealed, openSecret, sealSecret } from "@/core/security/secret-box";
 import { createStagedTransaction } from "@/test-support/staged-transaction";
 
@@ -24,6 +27,8 @@ type ClientCalls = {
 	getCurrentUser: unknown[];
 	addCollaborator: unknown[];
 	removeCollaborator: unknown[];
+	listInvitations: unknown[];
+	deleteInvitation: unknown[];
 };
 
 const makeFakeClient = (
@@ -34,6 +39,8 @@ const makeFakeClient = (
 		getCurrentUser: [],
 		addCollaborator: [],
 		removeCollaborator: [],
+		listInvitations: [],
+		deleteInvitation: [],
 	};
 	const client: GithubClient = {
 		exchangeCode: async (input) => {
@@ -50,10 +57,17 @@ const makeFakeClient = (
 		},
 		addCollaborator: async (input) => {
 			calls.addCollaborator.push(input);
-			return { invited: true };
+			return { invited: true, invitationId: 99 };
 		},
 		removeCollaborator: async (input) => {
 			calls.removeCollaborator.push(input);
+		},
+		listInvitations: async (input) => {
+			calls.listInvitations.push(input);
+			return [];
+		},
+		deleteInvitation: async (input) => {
+			calls.deleteInvitation.push(input);
 		},
 		...overrides,
 	};
@@ -127,6 +141,7 @@ const buildCtx = (
 			customer_id: CUSTOMER_ID,
 			status: "GRANTED",
 		}),
+		findBenefitFulfillmentByGrantAndProvider: async () => null,
 		...adapterOverrides,
 	} as unknown as SenlyPluginContext["internalAdapter"];
 
@@ -888,5 +903,880 @@ describe("github onBenefitGranted hook", () => {
 
 		expect(created).toHaveLength(0);
 		expect(enqueued).toHaveLength(0);
+	});
+});
+
+const PAYLOAD = {
+	benefitGrantId: GRANT_ID,
+	benefitId: BENEFIT_ID,
+	customerId: CUSTOMER_ID,
+};
+const DAY_MS = 24 * 60 * 60 * 1000;
+const LINK = {
+	id: "bol_0001",
+	customer_id: CUSTOMER_ID,
+	provider: "GITHUB_REPOSITORY",
+	external_id: String(GITHUB_USER_ID),
+	external_username: GITHUB_LOGIN,
+};
+
+const fulfillmentRow = (overrides: Record<string, unknown> = {}) => ({
+	id: FULFILLMENT_ID,
+	benefit_grant_id: GRANT_ID,
+	provider: "GITHUB_REPOSITORY",
+	status: "PENDING",
+	attempts: 0,
+	metadata: null,
+	...overrides,
+});
+
+const storedMetadata = (overrides: Record<string, unknown> = {}) => ({
+	owner: "acme",
+	repository: "widgets",
+	permission: "push",
+	login: GITHUB_LOGIN,
+	invited: true,
+	invitation_id: 99,
+	invited_at: new Date().toISOString(),
+	preexisting: false,
+	...overrides,
+});
+
+type JobName = "deliver" | "revoke";
+const runJob = (
+	plugin: ReturnType<typeof github>,
+	name: JobName,
+	ctx: SenlyPluginContext,
+) => plugin.jobs?.(ctx)[name].handler(PAYLOAD as never, ctx);
+
+const jsonResponse = (status: number, body?: unknown) =>
+	new Response(body === undefined ? null : JSON.stringify(body), { status });
+
+type ApiCall = { method: string; path: string; authorization: string };
+const stubGithubApi = (routes: Record<string, () => Response>): ApiCall[] => {
+	const calls: ApiCall[] = [];
+	vi.stubGlobal(
+		"fetch",
+		async (
+			url: string,
+			init?: { method?: string; headers?: Record<string, string> },
+		) => {
+			const method = init?.method ?? "GET";
+			const path = new URL(url).pathname;
+			calls.push({
+				method,
+				path,
+				authorization: init?.headers?.Authorization ?? "",
+			});
+			const route = routes[`${method} ${path}`];
+			return route ? route() : jsonResponse(404, { message: "Not Found" });
+		},
+	);
+	return calls;
+};
+
+const rejection = (promise: Promise<unknown> | undefined) =>
+	Promise.resolve(promise).then(
+		() => {
+			throw new Error("expected a rejection");
+		},
+		(thrown: unknown) =>
+			thrown instanceof EndpointError ? thrown.cause : thrown,
+	);
+
+const apiRepository = (
+	owner: string,
+	name: string,
+	ownerType: "Organization" | "User",
+	admin = true,
+) => ({
+	name,
+	private: true,
+	owner: { login: owner, type: ownerType },
+	permissions: { admin },
+});
+
+const appPrivateKey = () =>
+	generateKeyPairSync("rsa", {
+		modulusLength: 2048,
+		privateKeyEncoding: { type: "pkcs8", format: "pem" },
+		publicKeyEncoding: { type: "spki", format: "pem" },
+	}).privateKey;
+
+afterEach(() => {
+	vi.unstubAllGlobals();
+});
+
+describe("github options", () => {
+	it("init rejects both token and app", () => {
+		const { ctx } = buildCtx();
+		const plugin = github({
+			clientId: "c",
+			clientSecret: "s",
+			token: "t",
+			app: { id: "1", privateKey: appPrivateKey() },
+		});
+		expect(() => plugin.init?.(ctx)).toThrow(/exactly one of `token`/);
+	});
+
+	it("init rejects neither token nor app", () => {
+		const { ctx } = buildCtx();
+		const plugin = github({ clientId: "c", clientSecret: "s" });
+		expect(() => plugin.init?.(ctx)).toThrow(/exactly one of `token`/);
+	});
+
+	it("init accepts a token alone or an app alone", () => {
+		const { ctx } = buildCtx();
+		expect(() =>
+			github({ clientId: "c", clientSecret: "s", token: "t" }).init?.(ctx),
+		).not.toThrow();
+		expect(() =>
+			github({
+				clientId: "c",
+				clientSecret: "s",
+				app: { id: "1", privateKey: appPrivateKey() },
+			}).init?.(ctx),
+		).not.toThrow();
+	});
+});
+
+describe("github deliver job metadata and invitations", () => {
+	const deliverWith = (
+		clientOverrides: Partial<GithubClient> = {},
+		adapterOverrides: Record<string, unknown> = {},
+	) => {
+		const { client, calls } = makeFakeClient(clientOverrides);
+		const parts = buildCtx({
+			findBenefitById: async () =>
+				githubBenefit({
+					owner: "acme",
+					repository: "widgets",
+					permission: "push",
+				}),
+			findBenefitFulfillmentByGrantAndProvider: async () => fulfillmentRow(),
+			findBenefitOauthLink: async () => LINK,
+			...adapterOverrides,
+		});
+		const plugin = github({
+			clientId: "c",
+			clientSecret: "s",
+			token: "merchant-token",
+			client,
+		});
+		return { ...parts, calls, run: () => runJob(plugin, "deliver", parts.ctx) };
+	};
+
+	it("records the repository, login and invitation on the DELIVERED fulfillment", async () => {
+		const { run, updates } = deliverWith();
+
+		await run();
+
+		const delivered = updates.find((u) => u.patch.status === "DELIVERED");
+		expect(delivered?.patch.metadata).toEqual({
+			owner: "acme",
+			repository: "widgets",
+			permission: "push",
+			login: GITHUB_LOGIN,
+			invited: true,
+			invitation_id: 99,
+			invited_at: expect.any(String),
+			preexisting: false,
+		});
+		const invitedAt = Date.parse(
+			(delivered?.patch.metadata as { invited_at: string }).invited_at,
+		);
+		expect(Math.abs(Date.now() - invitedAt)).toBeLessThan(60_000);
+	});
+
+	it("records preexisting access when GitHub answers 204", async () => {
+		const { run, updates } = deliverWith({
+			addCollaborator: async () => ({ invited: false, invitationId: null }),
+		});
+
+		await run();
+
+		expect(
+			updates.find((u) => u.patch.status === "DELIVERED")?.patch.metadata,
+		).toMatchObject({
+			invited: false,
+			invitation_id: null,
+			invited_at: null,
+			preexisting: true,
+		});
+	});
+
+	it("does not mark access preexisting when an earlier Senly invitation was accepted", async () => {
+		const { run, updates } = deliverWith(
+			{ addCollaborator: async () => ({ invited: false, invitationId: null }) },
+			{
+				findBenefitFulfillmentByGrantAndProvider: async () =>
+					fulfillmentRow({ status: "FAILED", metadata: storedMetadata() }),
+			},
+		);
+
+		await run();
+
+		expect(
+			updates.find((u) => u.patch.status === "DELIVERED")?.patch.metadata,
+		).toMatchObject({ preexisting: false });
+	});
+
+	it("deletes the login's expired invitation before inviting again", async () => {
+		const order: string[] = [];
+		const { run, calls } = deliverWith({
+			listInvitations: async () => [
+				{ id: 5, login: "ADA", expired: true, createdAt: "2026-01-01" },
+				{ id: 6, login: "bob", expired: true, createdAt: "2026-01-01" },
+				{ id: 7, login: "ada", expired: false, createdAt: "2026-01-01" },
+			],
+			deleteInvitation: async (input) => {
+				calls.deleteInvitation.push(input);
+				order.push(`delete:${input.invitationId}`);
+			},
+			addCollaborator: async () => {
+				order.push("invite");
+				return { invited: true, invitationId: 8 };
+			},
+		});
+
+		await run();
+
+		expect(order).toEqual(["delete:5", "invite"]);
+		expect(calls.deleteInvitation[0]).toMatchObject({
+			owner: "acme",
+			repo: "widgets",
+			invitationId: 5,
+			token: "merchant-token",
+		});
+	});
+
+	it("refreshes only last_error when a retry fails again on a FAILED fulfillment", async () => {
+		const writes: Record<string, unknown>[] = [];
+		const { run, events } = deliverWith(
+			{
+				addCollaborator: async () => {
+					throw new Error("github api 502");
+				},
+			},
+			{
+				findBenefitFulfillmentByGrantAndProvider: async () =>
+					fulfillmentRow({ status: "FAILED", attempts: 1 }),
+				updateBenefitFulfillmentStatusIfCurrent: async (
+					id: string,
+					currentStatuses: string[],
+					patch: Record<string, unknown>,
+				) => {
+					if (!currentStatuses.includes("FAILED")) return null;
+					writes.push(patch);
+					return { id, ...patch };
+				},
+			},
+		);
+
+		await expect(run()).rejects.toThrow("github api 502");
+
+		expect(writes).toEqual([
+			{ status: "FAILED", last_error: "github api 502" },
+		]);
+		expect(
+			events.filter((e) => e.type === "benefit_fulfillment.failed"),
+		).toEqual([]);
+	});
+
+	it("counts one attempt and emits one failed event on the PENDING to FAILED transition", async () => {
+		const { run, updates, events } = deliverWith({
+			addCollaborator: async () => {
+				throw new Error("github api 502");
+			},
+		});
+
+		await expect(run()).rejects.toThrow("github api 502");
+
+		expect(updates).toEqual([
+			{
+				id: FULFILLMENT_ID,
+				currentStatuses: ["PENDING"],
+				patch: { status: "FAILED", last_error: "github api 502", attempts: 1 },
+			},
+		]);
+		expect(
+			events.filter((e) => e.type === "benefit_fulfillment.failed"),
+		).toHaveLength(1);
+	});
+
+	it("keeps the invite result on FAILED when only the DELIVERED write failed, so a 204 retry is not preexisting", async () => {
+		const { client } = makeFakeClient();
+		const first = buildCtx(
+			{
+				findBenefitById: async () =>
+					githubBenefit({
+						owner: "acme",
+						repository: "widgets",
+						permission: "push",
+					}),
+				findBenefitFulfillmentByGrantAndProvider: async () => fulfillmentRow(),
+				findBenefitOauthLink: async () => LINK,
+			},
+			{ failEventType: "benefit_fulfillment.delivered" },
+		);
+		const plugin = github({
+			clientId: "c",
+			clientSecret: "s",
+			token: "merchant-token",
+			client,
+		});
+
+		await expect(runJob(plugin, "deliver", first.ctx)).rejects.toThrow(
+			"forced benefit_fulfillment.delivered failure",
+		);
+
+		const failed = first.updates.find((u) => u.patch.status === "FAILED");
+		expect(failed?.patch.metadata).toEqual({
+			owner: "acme",
+			repository: "widgets",
+			permission: "push",
+			login: GITHUB_LOGIN,
+			invited: true,
+			invitation_id: 99,
+			invited_at: expect.any(String),
+			preexisting: false,
+		});
+
+		const { client: acceptedClient } = makeFakeClient({
+			addCollaborator: async () => ({ invited: false, invitationId: null }),
+		});
+		const retry = buildCtx({
+			findBenefitById: async () =>
+				githubBenefit({
+					owner: "acme",
+					repository: "widgets",
+					permission: "push",
+				}),
+			findBenefitFulfillmentByGrantAndProvider: async () =>
+				fulfillmentRow({
+					status: "FAILED",
+					attempts: 1,
+					metadata: failed?.patch.metadata,
+				}),
+			findBenefitOauthLink: async () => LINK,
+		});
+		await runJob(
+			github({
+				clientId: "c",
+				clientSecret: "s",
+				token: "merchant-token",
+				client: acceptedClient,
+			}),
+			"deliver",
+			retry.ctx,
+		);
+
+		expect(
+			retry.updates.find((u) => u.patch.status === "DELIVERED")?.patch.metadata,
+		).toMatchObject({ invited: false, preexisting: false });
+	});
+
+	it("re-sends an expired invitation on a DELIVERED fulfillment to the stored repository", async () => {
+		const { run, calls, updates, events } = deliverWith(
+			{
+				listInvitations: async () => [
+					{ id: 99, login: GITHUB_LOGIN, expired: true, createdAt: "x" },
+				],
+				addCollaborator: async (input) => {
+					calls.addCollaborator.push(input);
+					return { invited: true, invitationId: 123 };
+				},
+			},
+			{
+				findBenefitById: async () =>
+					githubBenefit({ owner: "acme", repository: "gadgets" }),
+				findBenefitFulfillmentByGrantAndProvider: async () =>
+					fulfillmentRow({
+						status: "DELIVERED",
+						metadata: storedMetadata({
+							invited_at: new Date(Date.now() - 8 * DAY_MS).toISOString(),
+						}),
+					}),
+			},
+		);
+
+		await run();
+
+		expect(calls.deleteInvitation).toEqual([
+			expect.objectContaining({ repo: "widgets", invitationId: 99 }),
+		]);
+		expect(calls.addCollaborator).toEqual([
+			expect.objectContaining({
+				owner: "acme",
+				repo: "widgets",
+				permission: "push",
+			}),
+		]);
+		expect(updates).toHaveLength(1);
+		expect(updates[0]?.currentStatuses).toEqual(["DELIVERED"]);
+		expect(updates[0]?.patch).toMatchObject({
+			status: "DELIVERED",
+			metadata: { invitation_id: 123, repository: "widgets" },
+		});
+		expect(
+			events.filter((e) => e.type === "benefit_fulfillment.delivered"),
+		).toHaveLength(0);
+	});
+
+	it("invites again on resend when an earlier attempt already deleted the expired invitation", async () => {
+		const { run, calls, updates } = deliverWith(
+			{},
+			{
+				findBenefitFulfillmentByGrantAndProvider: async () =>
+					fulfillmentRow({
+						status: "DELIVERED",
+						metadata: storedMetadata({
+							invited_at: new Date(Date.now() - 8 * DAY_MS).toISOString(),
+						}),
+					}),
+			},
+		);
+
+		await run();
+
+		expect(calls.listInvitations).toHaveLength(1);
+		expect(calls.addCollaborator).toEqual([
+			expect.objectContaining({ owner: "acme", repo: "widgets" }),
+		]);
+		expect(updates[0]?.currentStatuses).toEqual(["DELIVERED"]);
+	});
+
+	it("leaves a DELIVERED fulfillment alone while a live invitation waits for the customer", async () => {
+		const { run, calls, updates } = deliverWith(
+			{
+				listInvitations: async () => [
+					{ id: 100, login: GITHUB_LOGIN, expired: false, createdAt: "x" },
+				],
+			},
+			{
+				findBenefitFulfillmentByGrantAndProvider: async () =>
+					fulfillmentRow({
+						status: "DELIVERED",
+						metadata: storedMetadata({
+							invited_at: new Date(Date.now() - 8 * DAY_MS).toISOString(),
+						}),
+					}),
+			},
+		);
+
+		await run();
+
+		expect(calls.addCollaborator).toHaveLength(0);
+		expect(updates).toHaveLength(0);
+	});
+
+	it("sends client and credential calls to apiBase through fetchImpl", async () => {
+		const urls: string[] = [];
+		const fetchImpl: GithubFetch = async (url, init) => {
+			urls.push(`${init?.method ?? "GET"} ${url}`);
+			const status = url.endsWith("/invitations?per_page=100") ? 200 : 201;
+			const body = status === 200 ? [] : { id: 5 };
+			return {
+				status,
+				ok: true,
+				text: async () => JSON.stringify(body),
+				json: async () => body,
+			};
+		};
+		const { ctx } = buildCtx({
+			findBenefitById: async () =>
+				githubBenefit({ owner: "acme", repository: "widgets" }),
+			findBenefitFulfillmentByGrantAndProvider: async () => fulfillmentRow(),
+			findBenefitOauthLink: async () => LINK,
+		});
+		const plugin = github({
+			clientId: "c",
+			clientSecret: "s",
+			token: "merchant-token",
+			apiBase: "https://ghe.example/api/v3",
+			fetchImpl,
+		});
+
+		await runJob(plugin, "deliver", ctx);
+		await expect(
+			rejection(
+				plugin.validateBenefit?.(
+					{
+						type: "GITHUB_REPOSITORY",
+						properties: { owner: "acme", repository: "widgets" },
+					},
+					ctx,
+				),
+			),
+		).resolves.toBeDefined();
+
+		expect(urls).toEqual([
+			"GET https://ghe.example/api/v3/repos/acme/widgets/invitations?per_page=100",
+			"PUT https://ghe.example/api/v3/repos/acme/widgets/collaborators/ada",
+			"GET https://ghe.example/api/v3/repos/acme/widgets",
+		]);
+	});
+
+	it("invites with a GitHub App installation token", async () => {
+		const apiCalls = stubGithubApi({
+			"GET /repos/acme/widgets/installation": () =>
+				jsonResponse(200, { id: 7, permissions: { administration: "write" } }),
+			"POST /app/installations/7/access_tokens": () =>
+				jsonResponse(201, {
+					token: "ghs_installation",
+					expires_at: new Date(Date.now() + 60 * 60_000).toISOString(),
+				}),
+		});
+		const { client, calls } = makeFakeClient();
+		const { ctx } = buildCtx({
+			findBenefitById: async () =>
+				githubBenefit({ owner: "acme", repository: "widgets" }),
+			findBenefitFulfillmentByGrantAndProvider: async () => fulfillmentRow(),
+			findBenefitOauthLink: async () => LINK,
+		});
+		const plugin = github({
+			clientId: "c",
+			clientSecret: "s",
+			app: { id: "12345", privateKey: appPrivateKey() },
+			client,
+		});
+
+		await runJob(plugin, "deliver", ctx);
+
+		expect(calls.listInvitations[0]).toMatchObject({
+			token: "ghs_installation",
+		});
+		expect(calls.addCollaborator[0]).toMatchObject({
+			token: "ghs_installation",
+		});
+		expect(apiCalls.map((c) => `${c.method} ${c.path}`)).toEqual([
+			"GET /repos/acme/widgets/installation",
+			"POST /app/installations/7/access_tokens",
+		]);
+	});
+});
+
+describe("github reconnect", () => {
+	it("re-enqueues delivery for a DELIVERED fulfillment whose invitation is older than 7 days", async () => {
+		const { client } = makeFakeClient();
+		const { ctx, enqueued } = buildCtx({
+			findBenefitFulfillmentsByCustomer: async () => [
+				fulfillmentRow({
+					benefit_grant_id: "bgr_stale",
+					status: "DELIVERED",
+					metadata: storedMetadata({
+						invited_at: new Date(Date.now() - 8 * DAY_MS).toISOString(),
+					}),
+				}),
+				fulfillmentRow({
+					benefit_grant_id: "bgr_fresh",
+					status: "DELIVERED",
+					metadata: storedMetadata(),
+				}),
+				fulfillmentRow({
+					benefit_grant_id: "bgr_accepted",
+					status: "DELIVERED",
+					metadata: storedMetadata({
+						invited: false,
+						invitation_id: null,
+						invited_at: null,
+						preexisting: true,
+					}),
+				}),
+			],
+		});
+		const plugin = github({
+			clientId: "c",
+			clientSecret: "s",
+			token: "t",
+			client,
+		});
+		const portalToken = signBenefitPortalToken(CUSTOMER_ID, SECRET);
+		const state = signOAuthState(
+			{
+				portalToken,
+				provider: "GITHUB_REPOSITORY",
+				nowSeconds: Math.floor(Date.now() / 1000),
+			},
+			SECRET,
+		);
+		const endpointTree = plugin.endpoints?.(ctx);
+		if (!endpointTree) throw new Error("missing GitHub endpoints");
+
+		await endpointTree.oauthCallback({
+			query: { code: "auth-code", state },
+			context: { options: { version: "2026-08-27" } },
+			asResponse: true,
+		});
+
+		expect(
+			enqueued
+				.filter((j) => j.name === "deliver")
+				.map((j) => (j.payload as { benefitGrantId: string }).benefitGrantId),
+		).toEqual(["bgr_stale"]);
+	});
+});
+
+describe("github revoke job from delivery metadata", () => {
+	const revokeWith = (
+		clientOverrides: Partial<GithubClient> = {},
+		adapterOverrides: Record<string, unknown> = {},
+	) => {
+		const { client, calls } = makeFakeClient(clientOverrides);
+		const parts = buildCtx({
+			findBenefitById: async () =>
+				githubBenefit({ owner: "acme", repository: "gadgets" }),
+			findBenefitOauthLink: async () => null,
+			findBenefitFulfillmentByGrantAndProvider: async () =>
+				fulfillmentRow({ metadata: storedMetadata({ invited: false }) }),
+			...adapterOverrides,
+		});
+		const plugin = github({
+			clientId: "c",
+			clientSecret: "s",
+			token: "merchant-token",
+			client,
+		});
+		return {
+			...parts,
+			calls,
+			plugin,
+			run: () => runJob(plugin, "revoke", parts.ctx),
+		};
+	};
+
+	it("removes the collaborator from the delivered repository, not the benefit's current one", async () => {
+		const { run, calls } = revokeWith();
+
+		await run();
+
+		expect(calls.removeCollaborator).toEqual([
+			{
+				owner: "acme",
+				repo: "widgets",
+				username: GITHUB_LOGIN,
+				token: "merchant-token",
+			},
+		]);
+	});
+
+	it("cancels a pending invitation instead of removing a collaborator", async () => {
+		const { run, calls } = revokeWith(
+			{
+				listInvitations: async () => [
+					{ id: 99, login: GITHUB_LOGIN, expired: false, createdAt: "x" },
+				],
+			},
+			{
+				findBenefitFulfillmentByGrantAndProvider: async () =>
+					fulfillmentRow({ metadata: storedMetadata() }),
+			},
+		);
+
+		await run();
+
+		expect(calls.deleteInvitation).toEqual([
+			{
+				owner: "acme",
+				repo: "widgets",
+				invitationId: 99,
+				token: "merchant-token",
+			},
+		]);
+		expect(calls.removeCollaborator).toHaveLength(0);
+	});
+
+	it("leaves access the customer had before the benefit", async () => {
+		const { run, calls } = revokeWith(
+			{},
+			{
+				findBenefitOauthLink: async () => LINK,
+				findBenefitFulfillmentByGrantAndProvider: async () =>
+					fulfillmentRow({
+						metadata: storedMetadata({
+							invited: false,
+							invitation_id: null,
+							invited_at: null,
+							preexisting: true,
+						}),
+					}),
+			},
+		);
+
+		await run();
+
+		expect(calls.listInvitations).toHaveLength(0);
+		expect(calls.removeCollaborator).toHaveLength(0);
+		expect(calls.deleteInvitation).toHaveLength(0);
+	});
+
+	it("rethrows a GitHub error and records it as last_error on a row the sweep no longer retries", async () => {
+		const { run, updates, events } = revokeWith(
+			{
+				removeCollaborator: async () => {
+					throw new Error("github api 500");
+				},
+			},
+			{
+				findBenefitFulfillmentByGrantAndProvider: async () =>
+					fulfillmentRow({
+						attempts: 2,
+						metadata: storedMetadata({ invited: false }),
+					}),
+			},
+		);
+
+		await expect(run()).rejects.toThrow("github api 500");
+
+		expect(updates).toEqual([
+			{
+				id: FULFILLMENT_ID,
+				currentStatuses: ["PENDING", "FAILED"],
+				patch: {
+					status: "FAILED",
+					last_error: "Revoke failed: github api 500",
+					attempts: 10,
+				},
+			},
+		]);
+		expect(
+			events.filter((e) => String(e.type).startsWith("benefit_fulfillment.")),
+		).toHaveLength(0);
+	});
+
+	it("retries with exponential backoff", () => {
+		const { plugin } = revokeWith();
+		expect(plugin.jobs?.(buildCtx().ctx).revoke.options).toMatchObject({
+			attempts: 5,
+			backoff: { type: "exponential", delay: 5_000 },
+		});
+	});
+});
+
+describe("github listRepositories endpoint", () => {
+	const listWith = () => {
+		const { ctx } = buildCtx();
+		const plugin = github({
+			clientId: "c",
+			clientSecret: "s",
+			token: "merchant-token",
+		});
+		const endpointTree = plugin.endpoints?.(ctx);
+		if (!endpointTree) throw new Error("missing GitHub endpoints");
+		return endpointTree.listRepositories({
+			context: { options: { version: "2026-08-27" } },
+		} as never);
+	};
+
+	it("lists the administrable repositories with owner type and paid plan", async () => {
+		stubGithubApi({
+			"GET /user/repos": () =>
+				jsonResponse(200, [
+					apiRepository("ada", "dotfiles", "User"),
+					apiRepository("acme", "widgets", "Organization"),
+					apiRepository("acme", "readonly", "Organization", false),
+				]),
+			"GET /orgs/acme": () => jsonResponse(200, { plan: { name: "team" } }),
+		});
+
+		await expect(listWith()).resolves.toEqual({
+			object: "list",
+			data: [
+				{
+					owner: "acme",
+					name: "widgets",
+					private: true,
+					owner_type: "Organization",
+					paid_plan: true,
+				},
+				{
+					owner: "ada",
+					name: "dotfiles",
+					private: true,
+					owner_type: "User",
+					paid_plan: null,
+				},
+			],
+		});
+	});
+
+	it("throws GITHUB_REPOSITORIES_UNAVAILABLE with GitHub's status and no token", async () => {
+		stubGithubApi({
+			"GET /user/repos": () =>
+				jsonResponse(401, { message: "Bad credentials" }),
+		});
+
+		const error = await rejection(listWith());
+
+		expect(error).toBeInstanceOf(ApiError);
+		expect(error).toMatchObject({
+			errorCode: "GITHUB_REPOSITORIES_UNAVAILABLE",
+			statusCode: 502,
+		});
+		expect((error as ApiError).message).toContain("401");
+		expect((error as ApiError).message).not.toContain("merchant-token");
+	});
+});
+
+describe("github validateBenefit", () => {
+	const validate = (type: string, properties: Record<string, unknown>) => {
+		const { ctx } = buildCtx();
+		const plugin = github({
+			clientId: "c",
+			clientSecret: "s",
+			token: "merchant-token",
+		});
+		return plugin.validateBenefit?.({ type, properties }, ctx);
+	};
+
+	it("rejects a repository owned by a personal account", async () => {
+		stubGithubApi({
+			"GET /repos/ada/dotfiles": () =>
+				jsonResponse(200, apiRepository("ada", "dotfiles", "User")),
+		});
+
+		const error = await rejection(
+			validate("GITHUB_REPOSITORY", { owner: "ada", repository: "dotfiles" }),
+		);
+
+		expect(error).toMatchObject({
+			errorCode: "BENEFIT_INVALID_PROPERTIES",
+			statusCode: 422,
+		});
+		expect((error as ApiError).message).toContain("personal account");
+	});
+
+	it("rejects a repository the credential cannot administer", async () => {
+		stubGithubApi({});
+
+		const error = await rejection(
+			validate("GITHUB_REPOSITORY", { owner: "acme", repository: "secret" }),
+		);
+
+		expect(error).toMatchObject({
+			errorCode: "BENEFIT_INVALID_PROPERTIES",
+			statusCode: 422,
+		});
+		expect((error as ApiError).message).toContain("acme/secret");
+	});
+
+	it("accepts an administrable organization repository", async () => {
+		stubGithubApi({
+			"GET /repos/acme/widgets": () =>
+				jsonResponse(200, apiRepository("acme", "widgets", "Organization")),
+			"GET /orgs/acme": () => jsonResponse(200, { plan: { name: "free" } }),
+		});
+
+		await expect(
+			validate("GITHUB_REPOSITORY", { owner: "acme", repository: "widgets" }),
+		).resolves.toBeUndefined();
+	});
+
+	it("ignores other benefit types", async () => {
+		const apiCalls = stubGithubApi({});
+
+		await validate("CUSTOM", {});
+
+		expect(apiCalls).toHaveLength(0);
 	});
 });

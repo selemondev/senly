@@ -39,6 +39,8 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	unknown_test_clock: 404,
 	test_clock_advancing: 409,
 	test_clocks_disabled: 404,
+	github_not_configured: 404,
+	github_repositories_unavailable: 502,
 	customer_state_unavailable: 404,
 	domain_unavailable: 501,
 	invalid_query: 400,
@@ -373,4 +375,37 @@ export const toTestClockDomainError = (
 				translated.code,
 				`${translated.message} The latest allowed time is ${new Date(latest * 1000).toISOString()}.`,
 			);
+};
+
+const GITHUB_REPOSITORIES_UNAVAILABLE = "GITHUB_REPOSITORIES_UNAVAILABLE";
+
+const githubRefusal = (cause: unknown): string | null => {
+	let current: unknown = cause;
+	for (let depth = 0; depth < 4; depth += 1) {
+		if (current === null || typeof current !== "object") return null;
+		const candidate = current as {
+			errorCode?: unknown;
+			code?: unknown;
+			message?: unknown;
+			cause?: unknown;
+		};
+		if (
+			(candidate.errorCode === GITHUB_REPOSITORIES_UNAVAILABLE ||
+				candidate.code === GITHUB_REPOSITORIES_UNAVAILABLE) &&
+			typeof candidate.message === "string"
+		) {
+			return candidate.message;
+		}
+		current = candidate.cause;
+	}
+	return null;
+};
+
+export const toGithubRepositoriesDomainError = (
+	cause: unknown,
+): StudioDomainError => {
+	const message = githubRefusal(cause);
+	return message === null
+		? toDomainError(cause)
+		: new StudioDomainError("github_repositories_unavailable", message);
 };

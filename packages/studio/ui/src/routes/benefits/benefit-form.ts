@@ -228,8 +228,8 @@ const REQUIRED: Partial<Record<TextField, string>> = {
 	units: "Enter how many units each customer gets",
 	flag: "Enter the flag the app checks",
 	guildId: "Enter the Discord server ID",
-	owner: "Enter the repository owner",
-	repository: "Enter the repository name",
+	owner: "Choose a repository",
+	repository: "Choose a repository",
 	channelId: "Enter the Slack channel ID",
 };
 

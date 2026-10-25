@@ -43,6 +43,7 @@ import {
 	encodeTransactionListQuery,
 	encodeUsageEventListQuery,
 	encodeWebhookEndpointListQuery,
+	githubRepositoryListSchema,
 	eventDetailSchema,
 	eventListSchema,
 	invoiceDetailSchema,
@@ -125,6 +126,7 @@ import type {
 	EventDetail,
 	EventList,
 	EventListQueryInput,
+	GithubRepositoryList,
 	InvoiceCreateInputDraft,
 	InvoiceDetail,
 	InvoiceLine,
@@ -290,6 +292,7 @@ export type DomainClient = {
 		signal?: AbortSignal,
 	): Promise<BenefitList>;
 	getBenefit(id: string, signal?: AbortSignal): Promise<BenefitDetail>;
+	listGithubRepositories(signal?: AbortSignal): Promise<GithubRepositoryList>;
 	createBenefit(
 		input: BenefitCreateInput,
 		signal?: AbortSignal,
@@ -754,6 +757,12 @@ export const createDomainClient = (
 		},
 		getBenefit: (id, signal) =>
 			request(benefitPath(id), benefitDetailSchema, signal),
+		listGithubRepositories: (signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/benefits/github-repositories`,
+				githubRepositoryListSchema,
+				signal,
+			),
 		createBenefit: (input, signal) =>
 			request(`${DOMAIN_LANE_BASE}/benefits`, benefitDetailSchema, signal, {
 				method: "POST",
