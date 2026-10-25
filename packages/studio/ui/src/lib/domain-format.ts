@@ -128,6 +128,23 @@ export const formatDuration = (ms: number | null): string => {
 		: `${SECONDS.format(ms / 1_000)} s`;
 };
 
+const BYTE_UNITS = ["byte", "kilobyte", "megabyte", "gigabyte"] as const;
+
+export const formatSize = (bytes: number): string => {
+	let size = bytes;
+	let unit = 0;
+	while (size >= 1024 && unit < BYTE_UNITS.length - 1) {
+		size /= 1024;
+		unit += 1;
+	}
+	return new Intl.NumberFormat("en-US", {
+		style: "unit",
+		unit: BYTE_UNITS[unit],
+		unitDisplay: "short",
+		maximumFractionDigits: unit === 0 ? 0 : 1,
+	}).format(size);
+};
+
 export const isPastDue = (dueDate: string | null, now: Date): boolean => {
 	if (dueDate === null) return false;
 	const at = parseInstant(dueDate);
