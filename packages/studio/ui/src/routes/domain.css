@@ -905,6 +905,52 @@
 	align-self: flex-start;
 }
 
+.customer-benefits__name {
+	display: block;
+	min-width: 6rem;
+	max-width: 16rem;
+	overflow-wrap: anywhere;
+	text-wrap: pretty;
+	line-height: 1.4;
+}
+
+.customer-benefits__access {
+	min-width: 12rem;
+}
+
+.customer-benefits__stack {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 2px;
+	min-width: 0;
+	line-height: 1.4;
+}
+
+.customer-benefits__list {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.customer-benefits__item {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 8px;
+	min-width: 0;
+	line-height: 1.4;
+}
+
+.customer-benefits__key {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
 .product-sheet__feature-row {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) 2rem;
