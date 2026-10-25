@@ -225,6 +225,13 @@ export type SenlyPlugin<
 	middlewares?: SenlyPluginMiddlewareMount[] | undefined;
 	jobs?: ((ctx: SenlyPluginContext) => SenlyPluginJobMap) | undefined;
 	hooks?: SenlyPluginHooks | undefined;
+	/** Runs before a benefit create or properties update is written; a throw rejects the request. */
+	validateBenefit?:
+		| ((
+				input: { type: string; properties: Record<string, unknown> },
+				ctx: SenlyPluginContext,
+		  ) => void | Promise<void>)
+		| undefined;
 	init?: ((ctx: SenlyPluginContext) => void | Promise<void>) | undefined;
 };
 
