@@ -1025,6 +1025,7 @@ describe("domain lane writes without an instance", () => {
 			`POST ${DOMAIN_LANE_BASE}/payment-methods/:id/default payment_methods.make_default`,
 			`DELETE ${DOMAIN_LANE_BASE}/payment-methods/:id payment_methods.delete`,
 			`GET ${DOMAIN_LANE_BASE}/benefits benefits.list`,
+			`GET ${DOMAIN_LANE_BASE}/benefits/github-repositories benefits.github_repositories`,
 			`GET ${DOMAIN_LANE_BASE}/benefits/:id benefits.get`,
 			`POST ${DOMAIN_LANE_BASE}/benefits benefits.create`,
 			`PUT ${DOMAIN_LANE_BASE}/benefits/:id benefits.update`,

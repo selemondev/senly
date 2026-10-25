@@ -31,6 +31,11 @@ import type { ChangeEvent, ReactElement } from "react";
 import { benefitTypeSchema } from "../../../../src/lanes/domain/contract";
 import type { BenefitDetail } from "../../../../src/lanes/domain/contract";
 import { ProductPicker } from "../../components/catalog-pickers";
+import {
+	GithubRepositoryPicker,
+	repositoryFieldState,
+	splitRepositoryKey,
+} from "../../components/github-repository-picker";
 import { ACTIVE_METERS, MeterPicker } from "../../components/meter-picker";
 import { SheetError } from "../../components/sheet-error";
 import { useResetOnOpen } from "../../components/use-reset-on-open";
@@ -39,6 +44,7 @@ import {
 	useAttachBenefitProduct,
 	useCreateBenefit,
 	useDeleteBenefit,
+	useGithubRepositories,
 	useMeterList,
 	useUpdateBenefit,
 } from "../../lib/queries";
@@ -89,7 +95,6 @@ const FIELD_ORDER: readonly string[] = [
 	"flag",
 	"guildId",
 	"roleId",
-	"owner",
 	"repository",
 	"permission",
 	"channelId",
@@ -236,6 +241,54 @@ const CreditsMeterField = ({
 	);
 };
 
+const GithubRepositoryField = ({
+	owner,
+	repository,
+	error,
+	disabled,
+	onChange,
+}: {
+	owner: string;
+	repository: string;
+	error: string | undefined;
+	disabled: boolean;
+	onChange: (patch: { owner: string; repository: string }) => void;
+}): ReactElement => {
+	const client = useDomainClient();
+	const repositories = useGithubRepositories(client);
+	const { value, note, seat } = repositoryFieldState({
+		owner,
+		repository,
+		rows: repositories.data?.data,
+		failed: repositories.error !== null,
+	});
+	return (
+		<Field name="repository" invalid={error !== undefined}>
+			<FieldLabel>{BENEFIT_FIELDS.repository.label}</FieldLabel>
+			<GithubRepositoryPicker
+				name="repository"
+				value={value}
+				invalid={error !== undefined}
+				disabled={disabled}
+				onValueChange={(key) => onChange(splitRepositoryKey(key))}
+			/>
+			{note?.kind === "unlisted" ? (
+				<FieldDescription>
+					Uses <span translate="no">{note.key}</span>, a repository the GitHub
+					credential can no longer administer.
+				</FieldDescription>
+			) : null}
+			{note?.kind === "stored" ? (
+				<FieldDescription>
+					Uses <span translate="no">{note.key}</span>.
+				</FieldDescription>
+			) : null}
+			{seat === null ? null : <FieldDescription>{seat}</FieldDescription>}
+			<FieldError match={error !== undefined}>{error}</FieldError>
+		</Field>
+	);
+};
+
 const PropertyFields = ({
 	values,
 	errors,
@@ -309,8 +362,15 @@ const PropertyFields = ({
 				{visible.has("roleId")
 					? box("roleId", { mono: true, placeholder: "None" })
 					: null}
-				{visible.has("owner") ? box("owner", { mono: true }) : null}
-				{visible.has("repository") ? box("repository", { mono: true }) : null}
+				{visible.has("repository") ? (
+					<GithubRepositoryField
+						owner={values.owner}
+						repository={values.repository}
+						error={errors.repository ?? errors.owner}
+						disabled={disabled}
+						onChange={onChange}
+					/>
+				) : null}
 				{visible.has("permission") ? (
 					<Field name="permission" invalid={errors.permission !== undefined}>
 						<FieldLabel>{BENEFIT_FIELDS.permission.label}</FieldLabel>

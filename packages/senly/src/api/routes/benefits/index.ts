@@ -27,6 +27,7 @@ import {
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { realClock } from "@/core/context/clock";
 import { violatesConstraint } from "@/core/idempotency";
+import { dispatchPluginValidateBenefit } from "@/core/plugins/run";
 import type {
 	BenefitCreateRequest,
 	BenefitListRequest,
@@ -105,6 +106,11 @@ export const createBenefit = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			const startedAt = realClock.now().getTime();
 			const { type, name, slug, description, properties, metadata } = ctx.body;
+
+			await dispatchPluginValidateBenefit(ctx.context.plugins, {
+				type,
+				properties: properties as Record<string, unknown>,
+			});
 
 			try {
 				const { result } = await atomicStateChange(
@@ -317,6 +323,10 @@ export const updateBenefit = (rateLimiter: RateLimiters) =>
 					);
 				}
 				validatedProperties = parsed.data as Record<string, unknown>;
+				await dispatchPluginValidateBenefit(ctx.context.plugins, {
+					type: existing.type,
+					properties: validatedProperties,
+				});
 			}
 
 			const { result } = await atomicStateChange(

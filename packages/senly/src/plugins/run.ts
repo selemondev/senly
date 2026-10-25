@@ -75,3 +75,13 @@ export const dispatchPluginLifecycleHook = async <
 		}
 	}
 };
+
+/** Runs before the write, so a plugin's error rejects the benefit change; nothing is caught. */
+export const dispatchPluginValidateBenefit = async (
+	plugins: readonly ResolvedSenlyPlugin[] | undefined,
+	input: { type: string; properties: Record<string, unknown> },
+): Promise<void> => {
+	for (const resolved of plugins ?? []) {
+		await resolved.plugin.validateBenefit?.(input, resolved.pluginContext);
+	}
+};

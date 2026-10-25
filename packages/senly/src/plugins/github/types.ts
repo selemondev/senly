@@ -13,6 +13,7 @@ export type GithubFetch = (
 	ok: boolean;
 	text: () => Promise<string>;
 	json: () => Promise<unknown>;
+	headers?: { get(name: string): string | null };
 }>;
 
 export type CreateGithubClientConfig = {
@@ -35,8 +36,17 @@ export type GithubUser = {
 	login: string;
 };
 
+/** `invitationId` is set on 201 (an invitation was sent); 204 means the user already had access. */
 export type AddCollaboratorResult = {
 	invited: boolean;
+	invitationId: number | null;
+};
+
+export type GithubInvitation = {
+	id: number;
+	login: string | null;
+	expired: boolean;
+	createdAt: string;
 };
 
 export type GithubClient = {
@@ -60,14 +70,36 @@ export type GithubClient = {
 		username: string;
 		token: string;
 	}): Promise<void>;
+	/** Every pending invitation on the repository, including expired ones. */
+	listInvitations(input: {
+		owner: string;
+		repo: string;
+		token: string;
+	}): Promise<GithubInvitation[]>;
+	deleteInvitation(input: {
+		owner: string;
+		repo: string;
+		invitationId: number;
+		token: string;
+	}): Promise<void>;
 };
 
+/** Set exactly one of `token` or `app`. */
 export type GithubPluginOptions = {
 	clientId: string;
 	/** OAuth2 client secret. Used only server-side, never logged. */
 	clientSecret: string;
-	/** The merchant's GitHub token (PAT or installation token) with repo-admin rights, used to invite collaborators. Never stored or logged. */
-	token: string;
+	/** A personal access token with admin rights on the benefit repositories. Never stored or logged. */
+	token?: string;
+	/** A GitHub App installed on the benefit repositories with Administration write permission. */
+	app?: { id: string; privateKey: string };
+	/** GitHub API base for the client and the credentials (GitHub Enterprise Server, tests). */
+	apiBase?: string;
+	fetchImpl?: GithubFetch;
+	/**
+	 * Replaces the built-in client. It must implement `exchangeCode`, `getCurrentUser`, `addCollaborator`, `removeCollaborator`,
+	 * `listInvitations` (every pending invitation on a repository, expired ones included) and `deleteInvitation` (cancels one by id).
+	 */
 	client?: GithubClient;
 };
 

@@ -70,6 +70,8 @@ export const domainErrorCodeSchema = z.enum([
 	"unknown_test_clock",
 	"test_clock_advancing",
 	"test_clocks_disabled",
+	"github_not_configured",
+	"github_repositories_unavailable",
 	"customer_state_unavailable",
 	"domain_unavailable",
 	"invalid_query",
@@ -837,6 +839,21 @@ export const benefitDeletedSchema = z.object({
 	deleted: z.literal(true),
 });
 export type BenefitDeleted = z.infer<typeof benefitDeletedSchema>;
+
+export const githubRepositorySchema = z.object({
+	owner: z.string(),
+	name: z.string(),
+	private: z.boolean(),
+	ownerType: z.enum(["Organization", "User"]),
+	paidPlan: z.boolean().nullable(),
+});
+export type GithubRepository = z.infer<typeof githubRepositorySchema>;
+
+export const githubRepositoryListSchema = z.object({
+	data: z.array(githubRepositorySchema),
+});
+export type GithubRepositoryList = z.infer<typeof githubRepositoryListSchema>;
+
 export const customerDeletedSchema = z.object({
 	id: z.string(),
 	deleted: z.literal(true),
@@ -2847,6 +2864,7 @@ export const domainOpSchema = z.enum([
 	"benefits.delete",
 	"benefits.attach_product",
 	"benefits.detach_product",
+	"benefits.github_repositories",
 	"benefit_grants.list",
 	"benefit_grants.get",
 	"events.list",
