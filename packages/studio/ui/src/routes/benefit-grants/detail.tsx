@@ -29,7 +29,6 @@ import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { physicalId } from "../../lib/detail-copy";
 import { shortId } from "../../lib/domain-format";
-import type { StatusTone } from "../../lib/domain-format";
 import { useBenefitGrant } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
@@ -39,6 +38,7 @@ import {
 	BenefitDeliveryBadge,
 	BenefitGrantStatusBadge,
 	benefitTypeLabel,
+	LicenseKeyStatusBadge,
 } from "../benefits/state";
 import { useDomainClient } from "../customers/client";
 import { encodeFilter, initialTableSearch } from "../database/search";
@@ -107,13 +107,6 @@ const failedDeliveryNote = (row: Fulfillment): string => {
 		: `${sentence}: ${row.lastError}`;
 };
 
-const LICENSE_KEY_STATUS: Record<string, { label: string; tone: StatusTone }> =
-	{
-		GRANTED: { label: "Granted", tone: "positive" },
-		REVOKED: { label: "Revoked", tone: "neutral" },
-		DISABLED: { label: "Disabled", tone: "neutral" },
-	};
-
 const FULFILLMENT_COLUMNS: ReadonlyArray<DomainColumn<Fulfillment>> = [
 	idColumn((row) => row.id),
 	{
@@ -173,14 +166,7 @@ const LICENSE_KEY_COLUMNS: ReadonlyArray<DomainColumn<LicenseKey>> = [
 		header: "Status",
 		kind: "status",
 		priority: 1,
-		cell: (row) => {
-			const known = LICENSE_KEY_STATUS[row.status];
-			return (
-				<StatusBadge tone={known?.tone ?? "neutral"}>
-					{known?.label ?? row.status}
-				</StatusBadge>
-			);
-		},
+		cell: (row) => <LicenseKeyStatusBadge status={row.status} />,
 	},
 	{
 		id: "expires",

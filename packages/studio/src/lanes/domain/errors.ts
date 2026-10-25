@@ -39,6 +39,7 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	unknown_test_clock: 404,
 	test_clock_advancing: 409,
 	test_clocks_disabled: 404,
+	customer_state_unavailable: 404,
 	domain_unavailable: 501,
 	invalid_query: 400,
 	read_only: 403,
