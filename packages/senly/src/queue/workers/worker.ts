@@ -34,7 +34,10 @@ import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
-import { recordFulfillmentTransition } from "@/core/benefits/fulfillment-events";
+import {
+	MAX_FULFILLMENT_ATTEMPTS,
+	recordFulfillmentTransition,
+} from "@/core/benefits/fulfillment-events";
 import {
 	grantBenefitsForPurchase,
 	retryBenefitsForPayment,
@@ -2959,7 +2962,6 @@ const FULFILLMENT_SWEEP_BATCH_LIMIT = 100;
 // Well past the delivery job's own retry window, so an in-flight attempt is never raced.
 const FULFILLMENT_STALE_MS = 15 * 60_000;
 // PENDING rows never accumulate attempts and an unconnected OAuth benefit stays PENDING, so give up by age.
-const MAX_FULFILLMENT_ATTEMPTS = 10;
 const MAX_FULFILLMENT_PENDING_MS = 30 * 24 * 60 * 60_000;
 
 // Core cannot enqueue onto a plugin queue, so the grant hook makes the plugin re-enqueue its own job.
