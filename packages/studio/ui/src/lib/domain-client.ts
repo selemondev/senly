@@ -12,6 +12,7 @@ import {
 	customerDeletedSchema,
 	customerDetailSchema,
 	customerListSchema,
+	customerStateSchema,
 	customerSummarySchema,
 	deliveryListSchema,
 	deliverySummarySchema,
@@ -106,6 +107,7 @@ import type {
 	CustomerDetail,
 	CustomerList,
 	CustomerListQueryInput,
+	CustomerState,
 	CustomerSummary,
 	CustomerUpdateInput,
 	DeliveryList,
@@ -220,6 +222,7 @@ export type DomainClient = {
 		signal?: AbortSignal,
 	): Promise<CustomerList>;
 	fetchCustomer(id: string, signal?: AbortSignal): Promise<CustomerDetail>;
+	fetchCustomerState(id: string, signal?: AbortSignal): Promise<CustomerState>;
 	createCustomer(
 		input: CustomerCreateInput,
 		signal?: AbortSignal,
@@ -625,6 +628,12 @@ export const createDomainClient = (
 			request(
 				`${DOMAIN_LANE_BASE}/customers/${encodeURIComponent(id)}`,
 				customerDetailSchema,
+				signal,
+			),
+		fetchCustomerState: (id, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/customers/${encodeURIComponent(id)}/state`,
+				customerStateSchema,
 				signal,
 			),
 		createCustomer: (input, signal) =>

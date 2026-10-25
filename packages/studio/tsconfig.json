@@ -28,6 +28,7 @@
     "./tests/domain-writes-usage.test.ts",
     "./tests/domain-writes-payment-methods.test.ts",
     "./tests/domain-writes-benefits.test.ts",
+    "./tests/domain-customer-state.test.ts",
     "./tests/jobs-lane-redis.test.ts",
     "./tests/fixture-checkout-sessions.test.ts",
     "./tests/fixture-event-deliveries.test.ts",

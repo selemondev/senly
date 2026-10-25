@@ -39,7 +39,7 @@ import {
 	READ_ONLY_REASON,
 } from "../../lib/detail-copy";
 import { explainDomainError } from "../../lib/domain-errors";
-import { shortId } from "../../lib/domain-format";
+import { formatSize, shortId } from "../../lib/domain-format";
 import {
 	useAttachBenefitProduct,
 	useBenefit,
@@ -105,23 +105,6 @@ const databaseSearch = (id: string): TableSearch => ({
 const muted = <span className="domain-cell--muted">—</span>;
 
 const COUNT = new Intl.NumberFormat("en-US");
-
-const BYTE_UNITS = ["byte", "kilobyte", "megabyte", "gigabyte"] as const;
-
-const formatSize = (bytes: number): string => {
-	let size = bytes;
-	let unit = 0;
-	while (size >= 1024 && unit < BYTE_UNITS.length - 1) {
-		size /= 1024;
-		unit += 1;
-	}
-	return new Intl.NumberFormat("en-US", {
-		style: "unit",
-		unit: BYTE_UNITS[unit],
-		unitDisplay: "short",
-		maximumFractionDigits: unit === 0 ? 0 : 1,
-	}).format(size);
-};
 
 const fileTypeLabel = (file: BenefitFile): string | null => {
 	const dot = file.filename.lastIndexOf(".");
