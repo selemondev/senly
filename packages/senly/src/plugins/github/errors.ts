@@ -22,4 +22,15 @@ export const githubErrors = defineSenlyErrors("github", {
 		message: "A GitHub API call failed.",
 		statusCode: 502,
 	},
+	repositoryUnavailable: {
+		code: "GITHUB_REPOSITORY_UNAVAILABLE",
+		message:
+			"The GitHub credential cannot administer this repository, or the repository does not exist.",
+		statusCode: 422,
+	},
+	rateLimited: {
+		code: "GITHUB_RATE_LIMITED",
+		message: "GitHub rate limited the request.",
+		statusCode: 503,
+	},
 });
