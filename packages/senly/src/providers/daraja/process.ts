@@ -42,14 +42,20 @@ import type {
 } from "./types";
 import { normalizeShortCode } from "./utils";
 
+export type StkCallbackRejection =
+	| "unknown_checkout_request"
+	| "merchant_request_mismatch";
+
+type ProcessStkCallbackResult = {
+	received: true;
+	matched: boolean;
+	payment_intent_id?: string;
+	callback: ParsedSTKCallback;
+	rejection?: StkCallbackRejection;
+};
+
 export type ProcessDarajaCallbackResult =
-	| {
-			kind: "stk";
-			received: true;
-			matched: boolean;
-			payment_intent_id?: string;
-			callback: ParsedSTKCallback;
-	  }
+	| ({ kind: "stk" } & ProcessStkCallbackResult)
 	| {
 			kind: "transaction_status";
 			received: true;
@@ -196,17 +202,52 @@ export { buildC2BValidationResponse };
 
 // STRUCTURAL: takes the raw body from the shared callback route; the STK decoder types it.
 export const processStkCallback = async (
-	context: DarajaProcessingContext,
+	context: DarajaProcessingContext & Partial<Pick<PaymentContext, "logger">>,
 	body: unknown,
-) => {
+): Promise<ProcessStkCallbackResult> => {
 	const callback = parseStkCallbackBody(body);
 	const paymentIntent =
 		await context.internalAdapter.findPaymentIntentByProviderTransactionId(
 			callback.checkout_request_id,
 		);
 
-	if (!paymentIntent || !context.internalQueues) {
-		return { received: true as const, matched: false, callback };
+	if (!paymentIntent) {
+		return {
+			received: true,
+			matched: false,
+			callback,
+			rejection: "unknown_checkout_request",
+		};
+	}
+
+	// Callbacks are unsigned, so the MerchantRequestID the push returned must match as well.
+	const storedMerchantRequestId = (
+		paymentIntent.provider_metadata as Record<string, unknown> | null
+	)?.merchant_request_id;
+	if (
+		typeof storedMerchantRequestId !== "string" ||
+		storedMerchantRequestId !== callback.merchant_request_id
+	) {
+		context.logger?.warn(
+			"Ignoring STK callback: MerchantRequestID does not match the STK push",
+			{
+				payment: { paymentIntentId: paymentIntent.id },
+				provider: {
+					provider: PaymentProviders.DARAJA,
+					providerTransactionId: callback.checkout_request_id,
+				},
+			},
+		);
+		return {
+			received: true,
+			matched: false,
+			callback,
+			rejection: "merchant_request_mismatch",
+		};
+	}
+
+	if (!context.internalQueues) {
+		return { received: true, matched: false, callback };
 	}
 
 	const rawCallback = {
@@ -230,10 +271,11 @@ export const processStkCallback = async (
 		result_code: callback.result_code,
 		result_description: callback.result_desc,
 		raw_callback: rawCallback,
+		verify_with_provider: true,
 	});
 
 	return {
-		received: true as const,
+		received: true,
 		matched: true,
 		payment_intent_id: paymentIntent.id,
 		callback,
