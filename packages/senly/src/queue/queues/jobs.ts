@@ -6,6 +6,7 @@ import type { JobsOptions } from "bullmq";
 import { currentClock, now, realClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import type {
+	C2BConfirmationVerificationJobData,
 	EmailJobData,
 	InternalQueues,
 	InvoiceAutoChargeJobData,
@@ -116,6 +117,22 @@ export const enqueueRefundResult = async (
 		// jobId dedupe only reduces duplicate work; provider_event_records and guarded CAS stop replays.
 		jobId: `refund-result-${data.provider_event_id}`,
 		priority: 1,
+		...opts,
+	});
+};
+
+export const enqueueC2BConfirmationVerification = async (
+	queues: InternalQueues,
+	data: C2BConfirmationVerificationJobData,
+	opts?: JobsOptions,
+) => {
+	const jobData: PaymentJobData = {
+		type: "c2b_confirmation_verification",
+		data,
+	};
+	return queues.payment.add("payment:c2b_verify:DARAJA", jobData, {
+		// One job per TransID and attempt; BullMQ rejects a custom id with one colon.
+		jobId: `c2b-verify-${data.transaction_id}-${data.attempt}`,
 		...opts,
 	});
 };

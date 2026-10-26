@@ -490,8 +490,33 @@ export const processC2BValidation = async (
 export const processC2BConfirmation = async (
 	context: DarajaProcessingContext,
 	body: unknown,
+	options?: { verifyWithPull?: boolean },
 ) => {
 	const callback = parseC2BCallbackBody(body);
+
+	if (callback.business_short_code !== normalizeShortCode()) {
+		return {
+			received: true as const,
+			callback,
+			handled: true,
+			matched: false,
+			duplicate: false,
+			rejection: "short_code_mismatch" as const,
+		};
+	}
+
+	// An unsigned payload must not reach the invoice lookup; Pull supplies the trusted copy.
+	if (options?.verifyWithPull) {
+		return {
+			received: true as const,
+			callback,
+			handled: true,
+			matched: false,
+			duplicate: false,
+			pending_verification: true as const,
+		};
+	}
+
 	const existingReceipt =
 		await context.internalAdapter.findPaymentReceiptByProviderTransactionId(
 			PaymentProviders.DARAJA,

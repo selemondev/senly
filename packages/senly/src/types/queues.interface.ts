@@ -80,6 +80,19 @@ export interface RefundResultJobData {
 	raw_callback: Record<string, unknown>;
 }
 
+/** The unsigned C2B confirmation's claims, settled only once Pull lists the same TransID. */
+export interface C2BConfirmationVerificationJobData {
+	transaction_id: string;
+	/** Daraja `TransTime`, `YYYYMMDDHHmmss` in Nairobi time. */
+	transaction_time: string;
+	/** Minor units. */
+	amount: number;
+	business_short_code: string;
+	bill_ref_number: string;
+	/** 0 for the first check; each retry adds one. */
+	attempt: number;
+}
+
 export type PaymentJobData =
 	| { type: "payment_initiation"; data: PaymentInitiationJobData }
 	| { type: "callback"; data: PaymentCallbackJobData }
@@ -90,7 +103,11 @@ export type PaymentJobData =
 	| { type: "ledger_conservation_check" }
 	| { type: "checkout_session_expiry_sweep" }
 	| { type: "refund_initiation"; data: RefundInitiationJobData }
-	| { type: "refund_result"; data: RefundResultJobData };
+	| { type: "refund_result"; data: RefundResultJobData }
+	| {
+			type: "c2b_confirmation_verification";
+			data: C2BConfirmationVerificationJobData;
+	  };
 
 export interface InvoiceFinalizeJobData {
 	invoice_id: string;

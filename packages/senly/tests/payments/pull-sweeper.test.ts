@@ -1,7 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { PulledRecoveryOutcome } from "@/core/payments/pull-sweeper";
-import { sweepPulledTransactions } from "@/core/payments/pull-sweeper";
+import {
+	sweepPulledTransactions,
+	verifyC2BConfirmation,
+} from "@/core/payments/pull-sweeper";
 import type {
 	ParsedPullTransaction,
 	ParsedPullTransactions,
@@ -175,4 +178,95 @@ describe("sweepPulledTransactions", () => {
 		expect(calls).toBe(3);
 		expect(summary.pages).toBe(3);
 	});
+});
+
+describe("verifyC2BConfirmation", () => {
+	// 13:00:00 in Nairobi is 10:00:00 UTC.
+	const job = {
+		transaction_id: "LIVE1",
+		transaction_time: "20260705130000",
+		amount: 1500,
+		business_short_code: "600000",
+		bill_ref_number: "INV-001",
+		attempt: 0,
+	};
+	const nowMs = Date.parse("2026-07-05T10:01:00Z");
+	const deps = (pages: ParsedPullTransactions[]) => ({
+		nowMs,
+		pullPage: vi.fn(
+			async (
+				_window: { start_date: string; end_date: string },
+				_offset: number,
+			) => pages.shift() ?? page([], { empty: true }),
+		),
+		recover: vi.fn(async (): Promise<PulledRecoveryOutcome> => "recovered"),
+		reschedule: vi.fn(async () => {}),
+		logger: { warn: vi.fn() },
+	});
+
+	it("settles from the Pull row with the same TransID, paging a window around TransTime", async () => {
+		const d = deps([page(["a", "b"]), page(["LIVE1"])]);
+
+		expect(await verifyC2BConfirmation(job, d)).toBe("recovered");
+		expect(d.pullPage.mock.calls).toEqual([
+			[
+				{ start_date: "2026-07-05 12:50:00", end_date: "2026-07-05 13:01:00" },
+				0,
+			],
+			[
+				{ start_date: "2026-07-05 12:50:00", end_date: "2026-07-05 13:01:00" },
+				2,
+			],
+		]);
+		expect(d.recover).toHaveBeenCalledOnce();
+		expect(d.recover).toHaveBeenCalledWith(tx("LIVE1"));
+		expect(d.reschedule).not.toHaveBeenCalled();
+	});
+
+	it("reschedules with the next delay while Pull does not list the TransID", async () => {
+		const d = deps([page(["other"])]);
+
+		expect(await verifyC2BConfirmation(job, d)).toBe("rescheduled");
+		expect(d.recover).not.toHaveBeenCalled();
+		expect(d.reschedule).toHaveBeenCalledWith({ ...job, attempt: 1 }, 30_000);
+	});
+
+	it("retries a failed Pull on the same schedule", async () => {
+		const d = deps([]);
+		d.pullPage.mockRejectedValueOnce(new Error("503"));
+
+		expect(await verifyC2BConfirmation({ ...job, attempt: 1 }, d)).toBe(
+			"rescheduled",
+		);
+		expect(d.reschedule).toHaveBeenCalledWith({ ...job, attempt: 2 }, 120_000);
+	});
+
+	it("stops after the last retry without settling", async () => {
+		const d = deps([]);
+
+		expect(await verifyC2BConfirmation({ ...job, attempt: 3 }, d)).toBe(
+			"not_found",
+		);
+		expect(d.reschedule).not.toHaveBeenCalled();
+		expect(d.recover).not.toHaveBeenCalled();
+		expect(d.logger.warn).toHaveBeenCalledOnce();
+	});
+
+	it.each([
+		["amount", { amount: 250_000 }],
+		["bill reference", { bill_ref_number: "INV-999" }],
+	])(
+		"warns and settles from the Pull row when the confirmation's %s disagrees",
+		async (_field, claim) => {
+			const d = deps([page(["LIVE1"])]);
+
+			expect(await verifyC2BConfirmation({ ...job, ...claim }, d)).toBe(
+				"recovered",
+			);
+			expect(d.logger.warn).toHaveBeenCalledOnce();
+			expect(d.recover).toHaveBeenCalledOnce();
+			expect(d.recover).toHaveBeenCalledWith(tx("LIVE1"));
+			expect(d.reschedule).not.toHaveBeenCalled();
+		},
+	);
 });

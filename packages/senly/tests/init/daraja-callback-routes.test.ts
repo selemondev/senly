@@ -71,6 +71,7 @@ const startSenly = (
 	calls: AdapterCall[],
 	answers: Record<string, unknown> = {},
 	overrides: Partial<SenlyOptions> = {},
+	contextExtras: Partial<PaymentContext> = {},
 ) => {
 	const options = {
 		database: {},
@@ -97,6 +98,7 @@ const startSenly = (
 		adapter: {},
 		internalAdapter,
 		runtimeEvents: { emit: <T>(event: T) => event },
+		...contextExtras,
 	} as unknown as PaymentContext;
 	return initSenly(options, async () => context);
 };
@@ -220,6 +222,62 @@ describe("Daraja callback routes over HTTP", () => {
 		expect(
 			lookedUp(calls, "findPaymentReceiptByProviderTransactionId"),
 		).toEqual([["DARAJA", "RKTQDM7W6S"]]);
+	});
+
+	test("settles nothing from a C2B confirmation for another shortcode", async () => {
+		const calls: AdapterCall[] = [];
+		const senly = startSenly(calls, {
+			findInvoiceByNumber: { status: InvoiceStatus.OPEN, amount_due: 1000 },
+		});
+
+		const response = await post(
+			senly,
+			resolveC2BUrls(BASE_URL).confirmation_url,
+			{ ...C2B_PAYMENT, BusinessShortCode: "999999" },
+		);
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({
+			ResultCode: 0,
+			ResultDesc: "Accepted",
+		});
+		expect(calls).toEqual([]);
+	});
+
+	test("with Pull configured, queues a C2B confirmation for verification instead of settling it", async () => {
+		vi.stubEnv("DARAJA_PULL_NOMINATED_NUMBER", "254700000000");
+		const calls: AdapterCall[] = [];
+		const add = vi.fn(async () => ({}));
+		const senly = startSenly(
+			calls,
+			{ findInvoiceByNumber: { status: InvoiceStatus.OPEN, amount_due: 1000 } },
+			{},
+			{ internalQueues: { payment: { add } } as never },
+		);
+
+		const response = await post(
+			senly,
+			resolveC2BUrls(BASE_URL).confirmation_url,
+			C2B_PAYMENT,
+		);
+
+		expect(response.status).toBe(200);
+		expect(calls).toEqual([]);
+		expect(add).toHaveBeenCalledWith(
+			"payment:c2b_verify:DARAJA",
+			{
+				type: "c2b_confirmation_verification",
+				data: {
+					transaction_id: "RKTQDM7W6S",
+					transaction_time: "20191122063845",
+					amount: 1000,
+					business_short_code: SHORT_CODE,
+					bill_ref_number: "INV-0008",
+					attempt: 0,
+				},
+			},
+			{ jobId: "c2b-verify-RKTQDM7W6S-0" },
+		);
 	});
 
 	test.each([
