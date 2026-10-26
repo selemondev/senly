@@ -31,6 +31,7 @@ import {
 	buildDarajaStkEventFingerprint,
 	DARAJA_PROVIDER_ACCOUNT_ID,
 } from "./idempotency";
+import { findIssuedTransactionStatusQuery } from "./status-query";
 import { formatDarajaTimestamp } from "./time";
 import type {
 	C2BCallbackBody,
@@ -63,6 +64,7 @@ export type ProcessDarajaCallbackResult =
 			duplicate?: boolean;
 			transaction_id?: string;
 			result: ParsedTransactionStatusResult;
+			rejection?: TransactionStatusResultRejection;
 	  }
 	| {
 			kind: "reversal";
@@ -282,12 +284,43 @@ export const processStkCallback = async (
 	};
 };
 
+export type TransactionStatusResultRejection =
+	"unknown_originator_conversation";
+
 // STRUCTURAL: takes the raw body from the shared callback route; the transaction-status decoder types it.
 export const processTransactionStatusResult = async (
-	context: DarajaProcessingContext,
+	context: DarajaProcessingContext &
+		Pick<PaymentContext, "options"> &
+		Partial<Pick<PaymentContext, "logger">>,
 	body: unknown,
 ) => {
 	const result = parseTransactionStatusResultBody(body);
+
+	// Results are unsigned and the receipt number is known to the payer, so only answers to Senly's own queries count.
+	const issuedQuery = result.originator_conversation_id
+		? await findIssuedTransactionStatusQuery(
+				context.options.redis,
+				result.originator_conversation_id,
+			)
+		: null;
+	if (!issuedQuery) {
+		context.logger?.warn(
+			"Ignoring Daraja transaction status Result: Senly issued no query with this OriginatorConversationID",
+			{
+				provider: {
+					provider: PaymentProviders.DARAJA,
+					providerTransactionId: result.originator_conversation_id,
+				},
+			},
+		);
+		return {
+			received: true as const,
+			matched: false,
+			result,
+			rejection: "unknown_originator_conversation" as const,
+		};
+	}
+
 	const providerReference = result.receipt_no ?? result.transaction_id;
 
 	if (!providerReference) {
@@ -366,10 +399,11 @@ export const processTransactionStatusResult = async (
 };
 
 // Reversal results share the `Result` callback with transaction-status results, so they are matched by
-// OriginatorConversationID against the refund's `provider_reference`; unmatched ones fall through.
+// OriginatorConversationID against the refund's `provider_reference`, plus the ConversationID stored from the
+// reversal acknowledgement; unmatched ones fall through.
 // STRUCTURAL: the raw `Result` body is indistinguishable from a status result until correlation succeeds.
 export const processReversalResult = async (
-	context: DarajaProcessingContext,
+	context: DarajaProcessingContext & Partial<Pick<PaymentContext, "logger">>,
 	body: unknown,
 ) => {
 	const result = parseTransactionStatusResultBody(body);
@@ -383,6 +417,26 @@ export const processReversalResult = async (
 		await context.internalAdapter.findRefundByProviderReference(originatorId);
 
 	if (!refund) {
+		return { received: true as const, matched: false, result };
+	}
+
+	const storedConversationId = (
+		refund.provider_metadata as Record<string, unknown> | null
+	)?.conversation_id;
+	if (
+		typeof storedConversationId === "string" &&
+		storedConversationId &&
+		storedConversationId !== result.conversation_id
+	) {
+		context.logger?.warn(
+			"Ignoring Daraja reversal Result: ConversationID does not match the reversal request",
+			{
+				provider: {
+					provider: PaymentProviders.DARAJA,
+					providerTransactionId: originatorId,
+				},
+			},
+		);
 		return { received: true as const, matched: false, result };
 	}
 
@@ -515,7 +569,9 @@ export const processC2BConfirmation = async (
 
 // STRUCTURAL: the router peeks at the raw body's envelope key to choose a decoder.
 export const processDarajaCallback = async (
-	context: DarajaProcessingContext,
+	context: DarajaProcessingContext &
+		Pick<PaymentContext, "options"> &
+		Partial<Pick<PaymentContext, "logger">>,
 	body: unknown,
 ): Promise<ProcessDarajaCallbackResult> => {
 	const payload = body as Record<string, unknown> | null | undefined;

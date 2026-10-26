@@ -26,6 +26,7 @@ import {
 	reconcileStaleRefund,
 	selectStaleRefunds,
 } from "@/core/payments/status-sweeper";
+import { issueTransactionStatusQuery } from "@/core/providers/daraja/status-query";
 import type { DarajaClient } from "@/core/providers/daraja/types";
 import {
 	failDeadTestClockAdvance,
@@ -746,11 +747,11 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 												"Refund has no reversal reference (OriginatorConversationID) to query",
 											);
 										}
-										await darajaClientFor(
-											refund.test_clock_id,
-										).transactionStatusQuery({
-											original_conversation_id: refund.provider_reference,
-										});
+										await issueTransactionStatusQuery(
+											darajaClientFor(refund.test_clock_id),
+											deps.context.options.redis,
+											{ original_conversation_id: refund.provider_reference },
+										);
 									},
 									markReconciliationPending: async (statusQueried) => {
 										await internalAdapter.updateRefund(refund.id, {

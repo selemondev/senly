@@ -2,6 +2,7 @@ import { InvoiceStatus } from "@senly/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { initSenly } from "@/core/init/base";
+import { issuedTransactionStatusQueryKey } from "@/core/providers/daraja/status-query";
 import {
 	resolveC2BUrls,
 	resolveCallbackUrl,
@@ -11,6 +12,7 @@ import {
 import type { PaymentContext } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
+import type { RedisClient } from "@/core/types/redis";
 
 const BASE_URL = "https://acme.test/api/billing";
 const SAFARICOM_IP = "196.201.214.200";
@@ -111,6 +113,30 @@ const post = (senly: Payment, url: string, body: unknown, ip = SAFARICOM_IP) =>
 const lookedUp = (calls: AdapterCall[], method: string) =>
 	calls.flatMap((call) => (call.method === method ? [call.args] : []));
 
+// SAFETY: the callback paths under test call only get, set and consume on the Redis client.
+const createMemoryRedis = () => {
+	const values = new Map<string, unknown>();
+	const counts = new Map<string, number>();
+	return {
+		async get<T>(key: string) {
+			return (values.get(key) ?? null) as T | null;
+		},
+		async set<T>(key: string, value: T) {
+			values.set(key, value);
+		},
+		async consume(key: string, maxRequests: number, windowSeconds: number) {
+			const count = (counts.get(key) ?? 0) + 1;
+			counts.set(key, count);
+			return {
+				admitted: count <= maxRequests,
+				count: Math.min(count, maxRequests),
+				remaining: Math.max(0, maxRequests - count),
+				reset: Date.now() + windowSeconds * 1000,
+			};
+		},
+	} as unknown as RedisClient;
+};
+
 describe("Daraja callback routes over HTTP", () => {
 	const savedStudio = process.env.SENLY_STUDIO;
 
@@ -203,12 +229,19 @@ describe("Daraja callback routes over HTTP", () => {
 		"delivers %s results to the shared callback handler",
 		async (_kind, url) => {
 			const calls: AdapterCall[] = [];
-			const senly = startSenly(calls);
+			const redis = createMemoryRedis();
+			await redis.set(
+				issuedTransactionStatusQueryKey(RESULT.Result.OriginatorConversationID),
+				{ original_conversation_id: null },
+			);
+			const senly = startSenly(calls, {}, { redis });
 
 			const response = await post(senly, url, RESULT);
 
 			expect(response.status).toBe(200);
-			expect(calls.length).toBeGreaterThan(0);
+			expect(lookedUp(calls, "findTransactionByProviderReference")).toEqual([
+				["NLJ41HAY6Q"],
+			]);
 		},
 	);
 
