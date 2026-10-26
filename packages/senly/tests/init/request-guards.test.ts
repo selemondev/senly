@@ -1,0 +1,179 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+
+import { initSenly } from "@/core/init/base";
+import type { PaymentContext } from "@/core/types/context";
+import type { SenlyOptions } from "@/core/types/init";
+import type { RedisClient } from "@/core/types/redis";
+
+const neverInit = () => new Promise<never>(() => {});
+
+// SAFETY: these routes read only through internalAdapter and the Redis consume/get/set calls.
+const startSenly = (
+	options: Partial<SenlyOptions>,
+	context: Partial<PaymentContext>,
+) => {
+	const calls: string[] = [];
+	const counts = new Map<string, number>();
+	const redis = {
+		async get() {
+			calls.push("redis.get");
+			return null;
+		},
+		async set() {
+			calls.push("redis.set");
+		},
+		async consume(key: string, maxRequests: number) {
+			calls.push("redis.consume");
+			const count = (counts.get(key) ?? 0) + 1;
+			counts.set(key, count);
+			return {
+				admitted: count <= maxRequests,
+				count,
+				remaining: Math.max(0, maxRequests - count),
+				reset: Date.now() + 60_000,
+			};
+		},
+	} as unknown as RedisClient;
+	const fullOptions = {
+		database: {},
+		redis,
+		secret: "whsec_test",
+		trustedIpHeaders: ["x-real-ip"],
+		...options,
+	} as unknown as SenlyOptions;
+	const internalAdapter = new Proxy(
+		{},
+		{
+			get: (_target, method) => async () => {
+				calls.push(String(method));
+				return null;
+			},
+		},
+	);
+	const ctx = {
+		options: { ...fullOptions },
+		pluginNamespaces: {},
+		adapter: {},
+		internalAdapter,
+		runtimeEvents: { emit: <T>(event: T) => event },
+		...context,
+	} as unknown as PaymentContext;
+	return {
+		senly: initSenly(fullOptions, async () => ctx),
+		ctx,
+		calls,
+	};
+};
+
+describe("callback base URL outside development and test", () => {
+	const savedStudio = process.env.SENLY_STUDIO;
+
+	beforeEach(() => {
+		delete process.env.SENLY_STUDIO;
+		vi.stubEnv("DARAJA_CONSUMER_KEY", "key");
+		vi.stubEnv("DARAJA_CONSUMER_SECRET", "secret");
+		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
+		vi.stubEnv("DARAJA_PASS_KEY", "pass");
+		vi.stubEnv("SENLY_WEBHOOK_SECRET", undefined);
+		// Vitest sets TEST=true, which isTest() also reads.
+		for (const name of [
+			"TEST",
+			"SENLY_URL",
+			"NEXT_PUBLIC_SENLY_URL",
+			"PUBLIC_SENLY_URL",
+			"NUXT_PUBLIC_SENLY_URL",
+			"BASE_URL",
+		]) {
+			vi.stubEnv(name, undefined);
+		}
+	});
+
+	afterEach(() => {
+		vi.unstubAllEnvs();
+		if (savedStudio === undefined) delete process.env.SENLY_STUDIO;
+		else process.env.SENLY_STUDIO = savedStudio;
+	});
+
+	const options = {
+		database: {},
+		redis: {},
+		secret: "whsec_test",
+	} as unknown as SenlyOptions;
+
+	test.each(["staging", undefined])(
+		"refuses to start with NODE_ENV=%s and no baseURL or SENLY_URL",
+		(nodeEnv) => {
+			vi.stubEnv("NODE_ENV", nodeEnv);
+			expect(() => initSenly(options, neverInit)).toThrow(
+				"Set baseURL in createSenly options or the SENLY_URL environment variable",
+			);
+		},
+	);
+
+	test("refuses to start with NODE_ENV=staging and TEST=1 and no baseURL", () => {
+		vi.stubEnv("NODE_ENV", "staging");
+		vi.stubEnv("TEST", "1");
+		expect(() => initSenly(options, neverInit)).toThrow(
+			"Set baseURL in createSenly options or the SENLY_URL environment variable",
+		);
+	});
+
+	test("starts with NODE_ENV=staging when baseURL or SENLY_URL is set", () => {
+		vi.stubEnv("NODE_ENV", "staging");
+		expect(() =>
+			initSenly({ ...options, baseURL: "https://acme.test" }, neverInit),
+		).not.toThrow();
+		vi.stubEnv("SENLY_URL", "https://acme.test");
+		expect(() => initSenly(options, neverInit)).not.toThrow();
+	});
+
+	test.each(["development", "test"])(
+		"starts with NODE_ENV=%s and no baseURL",
+		(nodeEnv) => {
+			vi.stubEnv("NODE_ENV", nodeEnv);
+			expect(() => initSenly(options, neverInit)).not.toThrow();
+		},
+	);
+
+	test("never takes the callback base URL from a spoofed Host outside development and test", async () => {
+		vi.stubEnv("NODE_ENV", "test");
+		const { senly, ctx } = startSenly(
+			{ baseURL: undefined },
+			{ baseURL: "", options: { baseURL: undefined } as SenlyOptions },
+		);
+		vi.stubEnv("NODE_ENV", "staging");
+		vi.stubEnv("TEST", "1");
+
+		await expect(
+			senly.handler(
+				new Request(
+					"https://attacker.example/api/billing/payment_intents/callback",
+					{
+						method: "POST",
+						headers: { "content-type": "application/json" },
+						body: "{}",
+					},
+				),
+			),
+		).rejects.toThrow("Set baseURL in createSenly options or the SENLY_URL");
+		expect(ctx.baseURL).toBe("");
+		expect(ctx.options.baseURL).toBeUndefined();
+	});
+
+	test("derives the base URL from the request with NODE_ENV=test", async () => {
+		vi.stubEnv("NODE_ENV", "test");
+		const { senly, ctx } = startSenly(
+			{ baseURL: undefined },
+			{
+				baseURL: "",
+				options: {
+					baseURL: undefined,
+					basePath: "/api/billing",
+				} as SenlyOptions,
+			},
+		);
+
+		await senly.handler(new Request("http://localhost:3000/api/billing/ok"));
+		expect(ctx.baseURL).toBe("http://localhost:3000/api/billing");
+	});
+});

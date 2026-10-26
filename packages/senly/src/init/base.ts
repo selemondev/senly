@@ -8,7 +8,7 @@ import {
 } from "@senly/errors";
 import { SENLY_BASE_ERROR_CODES } from "@senly/errors/base-error-codes";
 import { buildSchema } from "@senly/schema/engine";
-import { env, isProductionEnv } from "@senly/std-env";
+import { env, isDevelopment, isProductionEnv } from "@senly/std-env";
 
 import { SENLY_SCHEMA_VERSION } from "@/core/db/schema";
 import { resolveSenlyTablesAtVersion } from "@/core/schema-registry";
@@ -221,6 +221,16 @@ const createAdvanceAndWait =
 const isSchemaIntrospectionRun = (): boolean =>
 	process.env.SENLY_INTROSPECT === "1";
 
+// Daraja CallBackURL and ResultURL are built from the base URL, so a request's Host header may only supply it in development and test.
+// `isTest()` is skipped because any truthy TEST variable turns it on.
+const mayDeriveBaseURLFromRequest = (): boolean =>
+	isDevelopment() || env.NODE_ENV === "test";
+
+const baseURLRequiredError = () =>
+	new SenlyError(
+		`Set baseURL in createSenly options or the SENLY_URL environment variable. Only NODE_ENV=development or NODE_ENV=test derives it from the request (NODE_ENV is "${env.NODE_ENV ?? "unset"}").`,
+	);
+
 export const initSenly = <Options extends SenlyOptions>(
 	options: Options,
 	initFn: (options: Options) => Promise<PaymentContext<Options>>,
@@ -278,6 +288,13 @@ export const initSenly = <Options extends SenlyOptions>(
 			);
 		}
 
+		if (
+			!mayDeriveBaseURLFromRequest() &&
+			!getBaseURL(options.baseURL, options.basePath)
+		) {
+			throw baseURLRequiredError();
+		}
+
 		// There is no in-process auth, so warn when production has no trusted origins to stop CSRF.
 		const configuredOrigins = [
 			...(options.baseURL ? [getOrigin(options.baseURL)] : []),
@@ -332,6 +349,7 @@ export const initSenly = <Options extends SenlyOptions>(
 			const ctx = await senlyContext;
 			const basePath = ctx.options.basePath || "/api/billing";
 			if (!ctx.options.baseURL) {
+				if (!mayDeriveBaseURLFromRequest()) throw baseURLRequiredError();
 				const baseURL = getBaseURL(undefined, basePath, request, undefined);
 				if (baseURL) {
 					ctx.baseURL = baseURL;
