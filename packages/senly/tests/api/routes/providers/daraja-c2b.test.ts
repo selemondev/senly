@@ -5,7 +5,7 @@ import {
 	PaymentIntentStatus,
 	PaymentProviders,
 } from "@senly/shared";
-import { describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import {
 	confirmMatchedDarajaC2BPayment,
@@ -439,6 +439,14 @@ describe("Daraja C2B confirmation under concurrency", () => {
 });
 
 describe("Pull Transactions recovery convergence", () => {
+	beforeEach(() => {
+		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "123456");
+	});
+
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
 	const pullRow: ParsedPullTransaction = {
 		transaction_id: "C2B_TX_PULL",
 		trx_date: "2026-05-15T12:00:00Z",
@@ -475,5 +483,56 @@ describe("Pull Transactions recovery convergence", () => {
 		const delayed = await processC2BConfirmation(ctx.context, { ...pullBody });
 		expect(delayed.duplicate).toBe(true);
 		expect(internalAdapter.receipts.size).toBe(1);
+	});
+});
+
+describe("Daraja C2B confirmation trust", () => {
+	const pullRow: ParsedPullTransaction = {
+		transaction_id: "C2B_TX_LIVE",
+		trx_date: "2026-05-15T12:00:00Z",
+		transaction_at: Date.parse("2026-05-15T12:00:00Z"),
+		msisdn: "254700000000",
+		transaction_type: "c2b-pay-bill-debit",
+		bill_ref_number: "INV-001",
+		amount: 1500,
+	};
+
+	beforeEach(() => {
+		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "123456");
+	});
+
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
+	test("refuses a confirmation for another shortcode before any lookup", async () => {
+		const internalAdapter = new FakeInternalAdapter();
+		const lookup = vi.spyOn(internalAdapter, "findInvoiceByNumber");
+
+		const result = await processC2BConfirmation(
+			{ internalAdapter } as never,
+			buildC2BConfirmationFromPull(pullRow, { shortCode: "654321" }),
+		);
+
+		expect(result.rejection).toBe("short_code_mismatch");
+		expect(result.matched).toBe(false);
+		expect(result.invoice_id).toBeUndefined();
+		expect(lookup).not.toHaveBeenCalled();
+	});
+
+	test("holds a confirmation that must be verified with Pull without matching its invoice", async () => {
+		const internalAdapter = new FakeInternalAdapter();
+		const lookup = vi.spyOn(internalAdapter, "findInvoiceByNumber");
+
+		const result = await processC2BConfirmation(
+			{ internalAdapter } as never,
+			buildC2BConfirmationFromPull(pullRow, { shortCode: "123456" }),
+			{ verifyWithPull: true },
+		);
+
+		expect(result.pending_verification).toBe(true);
+		expect(result.matched).toBe(false);
+		expect(result.invoice_id).toBeUndefined();
+		expect(lookup).not.toHaveBeenCalled();
 	});
 });

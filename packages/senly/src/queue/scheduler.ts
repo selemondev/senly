@@ -1,3 +1,4 @@
+import { isDarajaPullConfigured } from "../providers/daraja/utils";
 import type { InternalQueues } from "../types/queues.interface";
 import { enqueueWebhookReconciliation } from "./queues/jobs";
 export const registerScheduledJobs = async (
@@ -125,7 +126,7 @@ export const registerScheduledJobs = async (
 		},
 	);
 
-	if (process.env.DARAJA_PULL_NOMINATED_NUMBER?.trim()) {
+	if (isDarajaPullConfigured()) {
 		await queues.payment.upsertJobScheduler(
 			"pull-recovery-sweep",
 			{

@@ -1,14 +1,9 @@
-import { lookup } from "node:dns/promises";
-
 import type { EmailAdapter } from "@senly/email";
 import { createProviderError, WebhookDeliveryError } from "@senly/errors";
 import { createWorkerLog, flushRuntimeLogs } from "@senly/logger";
 import type { RefundStatus, WebHookTrigger } from "@senly/shared";
 import { EventsEnum, PaymentIntentStatus, WebHookStatus } from "@senly/shared";
-import {
-	validateWebhookDestinationUrl,
-	webhookDeliveryHeaders,
-} from "@senly/webhooks";
+import { webhookDeliveryHeaders } from "@senly/webhooks";
 import type { ConnectionOptions, Job } from "bullmq";
 import { UnrecoverableError, Worker } from "bullmq";
 
@@ -21,12 +16,18 @@ import { getWebhookCircuitBreaker } from "@/core/circuit-breaker/webhook-circuit
 import { now, realClock } from "@/core/context/clock";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
-import { sweepPulledTransactions } from "@/core/payments/pull-sweeper";
+import {
+	formatPullWindowDate,
+	sweepPulledTransactions,
+	verifyC2BConfirmation,
+} from "@/core/payments/pull-sweeper";
 import {
 	reconcileStaleRefund,
 	selectStaleRefunds,
 } from "@/core/payments/status-sweeper";
+import { issueTransactionStatusQuery } from "@/core/providers/daraja/status-query";
 import type { DarajaClient } from "@/core/providers/daraja/types";
+import { isDarajaPullConfigured } from "@/core/providers/daraja/utils";
 import {
 	failDeadTestClockAdvance,
 	runTestClockAdvance,
@@ -59,11 +60,17 @@ import {
 	QUEUE_IDS,
 } from "../constant";
 import {
+	enqueueC2BConfirmationVerification,
 	enqueueInvoiceFinalize,
 	enqueueSubscriptionRenewal,
 	enqueueSubscriptionTrialEnd,
 	enqueueWebhookDelivery,
 } from "../queues/jobs";
+import {
+	postWebhook,
+	validateWebhookDestination,
+	webhookFailureMessage,
+} from "./webhook-request";
 import {
 	enqueueDueSubscriptionDunning,
 	enqueueDueSubscriptionResumes,
@@ -86,11 +93,6 @@ import {
 	handleSubscriptionTrialEnd,
 	markRefundInitiationFailed,
 } from "./worker";
-
-const resolveWebhookHostname = async (hostname: string) =>
-	(await lookup(hostname, { all: true, verbatim: true })).map(
-		(record) => record.address,
-	);
 
 export interface WorkerDependencies {
 	context: PaymentContext;
@@ -424,19 +426,11 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			const start = realClock.now().getTime();
 
 			try {
-				await validateWebhookDestinationUrl(url, {
-					resolveHostname: resolveWebhookHostname,
-				});
+				await validateWebhookDestination(url);
 
-				const response = (await breaker.fire(async () => {
-					const res = await fetch(url, {
-						method: "POST",
-						headers,
-						body,
-						signal: AbortSignal.timeout(10_000),
-					});
-					return res;
-				})) as Response;
+				const response = (await breaker.fire(() =>
+					postWebhook(url, { headers, body }),
+				)) as Response;
 
 				const responseTime = realClock.now().getTime() - start;
 				const responseBody = await response.text().catch(() => "");
@@ -484,7 +478,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					return;
 				}
 
-				const error = `HTTP ${response.status}: ${responseSummary}`;
+				const error = webhookFailureMessage(response, responseSummary);
 
 				await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
 					delivery_id,
@@ -625,6 +619,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						internalAdapter,
 						adapter,
 						apiVersion,
+						{ queues, breakers, darajaClientFor },
 					);
 				case "refund_initiation":
 					return handleRefundInitiation(
@@ -745,11 +740,11 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 												"Refund has no reversal reference (OriginatorConversationID) to query",
 											);
 										}
-										await darajaClientFor(
-											refund.test_clock_id,
-										).transactionStatusQuery({
-											original_conversation_id: refund.provider_reference,
-										});
+										await issueTransactionStatusQuery(
+											darajaClientFor(refund.test_clock_id),
+											deps.context.options.redis,
+											{ original_conversation_id: refund.provider_reference },
+										);
 									},
 									markReconciliationPending: async (statusQueried) => {
 										await internalAdapter.updateRefund(refund.id, {
@@ -799,9 +794,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				}
 				case "pull_recovery_sweep": {
 					// TransID receipt dedup makes re-sweeping safe.
-					const nominatedNumber =
-						process.env.DARAJA_PULL_NOMINATED_NUMBER?.trim();
-					if (!nominatedNumber) {
+					if (!isDarajaPullConfigured()) {
 						return { skipped: "pull_not_configured" as const };
 					}
 
@@ -809,19 +802,8 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						48,
 						Math.max(1, Number(process.env.DARAJA_PULL_LOOKBACK_HOURS) || 2),
 					);
-					const endAt = realClock.now();
-					const startAt = new Date(
-						endAt.getTime() - lookbackHours * 60 * 60_000,
-					);
-					const pad = (n: number) => String(n).padStart(2, "0");
-					// Daraja reads the Pull window as EAT (UTC+3), so format in EAT whatever the host timezone.
-					const fmt = (d: Date) => {
-						const eat = new Date(d.getTime() + 3 * 60 * 60_000);
-						return (
-							`${eat.getUTCFullYear()}-${pad(eat.getUTCMonth() + 1)}-${pad(eat.getUTCDate())} ` +
-							`${pad(eat.getUTCHours())}:${pad(eat.getUTCMinutes())}:${pad(eat.getUTCSeconds())}`
-						);
-					};
+					const endAt = realClock.now().getTime();
+					const startAt = endAt - lookbackHours * 60 * 60_000;
 					const recoveryCtx = {
 						context: deps.context,
 					} as GenericEndpointContext;
@@ -831,12 +813,33 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						pullPage: (offset) =>
 							darajaClient
 								.pullTransactions({
-									start_date: fmt(startAt),
-									end_date: fmt(endAt),
+									start_date: formatPullWindowDate(startAt),
+									end_date: formatPullWindowDate(endAt),
 									offset,
 								})
 								.then(darajaClient.parsePullTransactions),
 						recover: (tx) => recoverPulledC2BTransaction(recoveryCtx, tx),
+					});
+				}
+				case "c2b_confirmation_verification": {
+					const verification = job.data.data;
+					const recoveryCtx = {
+						context: deps.context,
+					} as GenericEndpointContext;
+					return verifyC2BConfirmation(verification, {
+						nowMs: realClock.now().getTime(),
+						logger: deps.context.logger,
+						pullPage: (window, offset) =>
+							darajaClient
+								.pullTransactions({
+									short_code: verification.business_short_code,
+									...window,
+									offset,
+								})
+								.then(darajaClient.parsePullTransactions),
+						recover: (tx) => recoverPulledC2BTransaction(recoveryCtx, tx),
+						reschedule: (data, delay) =>
+							enqueueC2BConfirmationVerification(queues, data, { delay }),
 					});
 				}
 			}

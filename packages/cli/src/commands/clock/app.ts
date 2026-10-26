@@ -47,7 +47,7 @@ export const idArg = {
 	required: true,
 } as const;
 
-/** Loads the billing config and finds the dev app, refusing in production. `rerun` is the command as typed. */
+/** Loads the billing config and finds the dev app, refusing outside development. `rerun` is the command as typed. */
 export const connect = async (
 	args: { cwd?: string; config?: string; url?: string },
 	rerun: string,
@@ -57,11 +57,13 @@ export const connect = async (
 		config: args.config,
 	});
 	// Checked after the config load, which reads NODE_ENV from .env when the shell doesn't set it.
-	if (process.env.NODE_ENV === "production") {
+	// Unset is allowed: dev servers such as `next dev` set NODE_ENV inside the app process only.
+	const nodeEnv = process.env.NODE_ENV;
+	if (nodeEnv && nodeEnv !== "development" && nodeEnv !== "dev") {
 		throw new CliError({
 			code: "PRODUCTION",
 			message: "clock only runs in development",
-			why: "NODE_ENV is production, and Senly refuses test clocks in production.",
+			why: `NODE_ENV is ${nodeEnv}, and Senly runs test clocks only when NODE_ENV is development.`,
 			fix: `NODE_ENV=development ${rerun}`,
 			exit: EXIT.refused,
 		});
