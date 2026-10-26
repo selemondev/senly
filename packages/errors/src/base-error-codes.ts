@@ -77,9 +77,9 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	EVENTS_REQUIRED: "At least one event type is required",
 	EVENT_NOT_FOUND: "Event not found",
 	TEST_CLOCKS_DISABLED:
-		"Test clocks are turned off. Set testClocks: true in createSenly to use them.",
+		"Test clocks are turned off. Set testClocks: true in createSenly and run the app with NODE_ENV=development to use them.",
 	TEST_CLOCKS_NOT_ALLOWED_IN_PRODUCTION:
-		"Test clocks can't run when NODE_ENV is production. Remove testClocks: true from the production config.",
+		"Test clocks need NODE_ENV=development. Set NODE_ENV=development or remove testClocks: true from this config.",
 	TEST_CLOCK_NOT_FOUND:
 		"No test clock with this id. List clocks to find the right one.",
 	TEST_CLOCK_TIME_BACKWARDS:

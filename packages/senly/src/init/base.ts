@@ -279,9 +279,9 @@ export const initSenly = <Options extends SenlyOptions>(
 	options: Options,
 	initFn: (options: Options) => Promise<PaymentContext<Options>>,
 ): Payment<Options> => {
-	// Checked before init so a production process never connects anything with test clocks on.
-	if (options.testClocks && isProductionEnv()) {
-		throw new TestClocksNotAllowedInProductionError("production");
+	// Outside development Daraja calls the live API, so a test clock would fake payments next to real money.
+	if (options.testClocks && !isDevelopment()) {
+		throw new TestClocksNotAllowedInProductionError(env.NODE_ENV ?? "unset");
 	}
 
 	const logger = createServiceAppLogger(options);
