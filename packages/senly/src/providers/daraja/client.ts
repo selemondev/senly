@@ -2,6 +2,7 @@ import { ApiError, createProviderError } from "@senly/errors";
 import { PaymentProviders } from "@senly/shared";
 import { ENV } from "@senly/std-env";
 import type { Status } from "better-call";
+import type * as z from "zod";
 
 import { realClock } from "@/core/context/clock";
 import { minorUnitsToShillings } from "@/core/payments/money-scale";
@@ -9,19 +10,26 @@ import { $fetch as defaultFetch } from "@/core/utils/fetch";
 
 import {
 	buildC2BValidationResponse,
+	c2bAckResponseSchema,
 	c2bRegisterUrlsRequestSchema,
 	c2bSimulateRequestSchema,
+	conversationAckResponseSchema,
 	parseC2BCallbackBody,
 	parsePullTransactionsResponse,
 	parseStkCallbackBody,
 	parseTransactionStatusResultBody,
 	pullRegisterUrlsRequestSchema,
+	pullRegisterUrlsResponseSchema,
 	pullTransactionsRequestSchema,
+	pullTransactionsResponseSchema,
 	reversalRequestSchema,
 	stkPushRequestSchema,
+	stkPushResponseSchema,
 	stkQueryRequestSchema,
+	stkQueryResponseSchema,
 	transactionStatusQueryRequestSchema,
 } from "./contracts";
+import { DARAJA_INVALID_RESPONSE_CODE } from "./initiation-outcome";
 import { resolveSecurityCredential } from "./security-credential";
 import { formatDarajaTimestamp } from "./time";
 import type {
@@ -64,6 +72,7 @@ export const DarajaProviderError = (
 		{ type: error.type, details: error.details },
 	);
 };
+
 export const createDarajaClient = (config?: {
 	baseURL?: string;
 	/** Read per request, ahead of `baseURL`: the handler may infer it from the first request. */
@@ -76,6 +85,41 @@ export const createDarajaClient = (config?: {
 }) => {
 	const $fetch = config?.fetch ?? defaultFetch;
 	const baseURL = () => config?.getBaseURL?.() ?? config?.baseURL;
+	const post = async <Schema extends z.ZodType>(
+		path: string,
+		payload: unknown,
+		schema: Schema,
+	): Promise<z.output<Schema>> => {
+		const response = await $fetch(path, {
+			method: "POST",
+			body: JSON.stringify(payload),
+		});
+		if (response.error) {
+			DarajaProviderError(
+				response.error.status ?? "500.003.1001",
+				response.error.status,
+			);
+		}
+		const parsed = schema.safeParse(response.data);
+		if (!parsed.success) {
+			throw new ApiError(
+				`Daraja sent an unreadable response to ${path}.`,
+				DARAJA_INVALID_RESPONSE_CODE,
+				502,
+				{
+					type: "PROVIDER_ERROR",
+					details: {
+						path,
+						issues: parsed.error.issues.map(
+							(issue) => `${issue.path.join(".") || "body"}: ${issue.message}`,
+						),
+					},
+				},
+			);
+		}
+		return parsed.data;
+	};
+
 	const stkPush = async (request: STKPushRequest): Promise<STKPushResponse> => {
 		const input = stkPushRequestSchema.parse(request);
 		const timestamp = formatDarajaTimestamp(realClock.now().getTime());
@@ -104,15 +148,15 @@ export const createDarajaClient = (config?: {
 			TransactionDesc: (input.transaction_desc ?? "Payment").slice(0, 13),
 		};
 
-		const response = await $fetch(`/mpesa/stkpush/v1/processrequest`, {
-			method: "POST",
-			body: JSON.stringify(payload),
-		});
-		if (!response.data || response.error?.status) {
-			DarajaProviderError(response.error!.status, response.error?.status);
+		const ack = await post(
+			"/mpesa/stkpush/v1/processrequest",
+			payload,
+			stkPushResponseSchema,
+		);
+		if (ack.ResponseCode !== "0") {
+			DarajaProviderError(ack.ResponseCode);
 		}
-
-		return response.data as STKPushResponse;
+		return ack;
 	};
 
 	const stkQuery = async (
@@ -129,16 +173,11 @@ export const createDarajaClient = (config?: {
 			CheckoutRequestID: input.checkout_request_id,
 		};
 
-		const response = await $fetch(`/mpesa/stkpushquery/v1/query`, {
-			method: "POST",
-			body: JSON.stringify(payload),
-		});
-
-		if (!response.data || response.error?.status) {
-			DarajaProviderError(response.error!.status, response.error?.status);
-		}
-
-		return response.data as STKQueryResponse;
+		return post(
+			"/mpesa/stkpushquery/v1/query",
+			payload,
+			stkQueryResponseSchema,
+		);
 	};
 
 	const registerC2BUrls = async (
@@ -156,19 +195,7 @@ export const createDarajaClient = (config?: {
 			ValidationURL: urls.validation_url,
 		};
 
-		const response = await $fetch(`/mpesa/c2b/v2/registerurl`, {
-			method: "POST",
-			body: JSON.stringify(payload),
-		});
-
-		if (!response.data || response.error?.status) {
-			DarajaProviderError(
-				response.error?.status ?? "500.003.1001",
-				response.error?.status,
-			);
-		}
-
-		return response.data as C2BRegisterUrlsResponse;
+		return post("/mpesa/c2b/v2/registerurl", payload, c2bAckResponseSchema);
 	};
 
 	const simulateC2B = async (
@@ -183,19 +210,7 @@ export const createDarajaClient = (config?: {
 			BillRefNumber: input.bill_ref_number ?? "",
 		};
 
-		const response = await $fetch(`/mpesa/c2b/v2/simulate`, {
-			method: "POST",
-			body: JSON.stringify(payload),
-		});
-
-		if (!response.data || response.error?.status) {
-			DarajaProviderError(
-				response.error?.status ?? "500.003.1001",
-				response.error?.status,
-			);
-		}
-
-		return response.data as C2BSimulateResponse;
+		return post("/mpesa/c2b/v2/simulate", payload, c2bAckResponseSchema);
 	};
 
 	/** One-time registration for a live C2B shortcode. */
@@ -210,19 +225,11 @@ export const createDarajaClient = (config?: {
 			CallBackURL: input.callback_url,
 		};
 
-		const response = await $fetch(`/pulltransactions/v1/register`, {
-			method: "POST",
-			body: JSON.stringify(payload),
-		});
-
-		if (!response.data || response.error?.status) {
-			DarajaProviderError(
-				response.error?.status ?? "500.003.1001",
-				response.error?.status,
-			);
-		}
-
-		return response.data as PullRegisterUrlsResponse;
+		return post(
+			"/pulltransactions/v1/register",
+			payload,
+			pullRegisterUrlsResponseSchema,
+		);
 	};
 
 	/** Daraja caps the window at 48h; page by row `offset` until a short page or ResponseCode 1001. */
@@ -237,19 +244,11 @@ export const createDarajaClient = (config?: {
 			OffSetValue: String(input.offset ?? 0),
 		};
 
-		const response = await $fetch(`/pulltransactions/v1/query`, {
-			method: "POST",
-			body: JSON.stringify(payload),
-		});
-
-		if (!response.data || response.error?.status) {
-			DarajaProviderError(
-				response.error?.status ?? "500.003.1001",
-				response.error?.status,
-			);
-		}
-
-		return response.data as PullTransactionsResponse;
+		return post(
+			"/pulltransactions/v1/query",
+			payload,
+			pullTransactionsResponseSchema,
+		);
 	};
 
 	const transactionStatusQuery = async (
@@ -289,19 +288,11 @@ export const createDarajaClient = (config?: {
 			);
 		}
 
-		const response = await $fetch(`/mpesa/transactionstatus/v1/query`, {
-			method: "POST",
-			body: JSON.stringify(payload),
-		});
-
-		if (!response.data || response.error?.status) {
-			DarajaProviderError(
-				response.error?.status ?? "500.003.1001",
-				response.error?.status,
-			);
-		}
-
-		return response.data as TransactionStatusQueryResponse;
+		return post(
+			"/mpesa/transactionstatus/v1/query",
+			payload,
+			conversationAckResponseSchema,
+		);
 	};
 
 	/** Returns only an acknowledgement; the outcome arrives later at ResultURL, matched by the conversation ids. */
@@ -341,19 +332,11 @@ export const createDarajaClient = (config?: {
 			);
 		}
 
-		const response = await $fetch(`/mpesa/reversal/v1/request`, {
-			method: "POST",
-			body: JSON.stringify(payload),
-		});
-
-		if (!response.data || response.error?.status) {
-			DarajaProviderError(
-				response.error?.status ?? "500.003.1001",
-				response.error?.status,
-			);
-		}
-
-		return response.data as ReversalResponse;
+		return post(
+			"/mpesa/reversal/v1/request",
+			payload,
+			conversationAckResponseSchema,
+		);
 	};
 
 	return {
