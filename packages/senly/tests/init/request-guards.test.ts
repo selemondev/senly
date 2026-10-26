@@ -5,6 +5,9 @@ import type { PaymentContext } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { RedisClient } from "@/core/types/redis";
 
+const CALLBACK_URL = "https://acme.test/api/billing/payment_intents/callback";
+const ONE_MB = 1024 * 1024;
+
 const neverInit = () => new Promise<never>(() => {});
 
 // SAFETY: these routes read only through internalAdapter and the Redis consume/get/set calls.
@@ -64,6 +67,37 @@ const startSenly = (
 		calls,
 	};
 };
+
+const streamOf = (bytes: number, onPull?: () => void) => {
+	let sent = 0;
+	return new ReadableStream<Uint8Array>({
+		pull(controller) {
+			onPull?.();
+			if (sent >= bytes) {
+				controller.close();
+				return;
+			}
+			const size = Math.min(64 * 1024, bytes - sent);
+			controller.enqueue(new Uint8Array(size).fill(0x20));
+			sent += size;
+		},
+	});
+};
+
+const callbackRequest = (
+	body: BodyInit,
+	headers: Record<string, string> = {},
+) =>
+	new Request(CALLBACK_URL, {
+		method: "POST",
+		headers: {
+			"content-type": "application/json",
+			"x-real-ip": "203.0.113.7",
+			...headers,
+		},
+		body,
+		duplex: "half",
+	} as RequestInit);
 
 describe("callback base URL outside development and test", () => {
 	const savedStudio = process.env.SENLY_STUDIO;
@@ -175,5 +209,98 @@ describe("callback base URL outside development and test", () => {
 
 		await senly.handler(new Request("http://localhost:3000/api/billing/ok"));
 		expect(ctx.baseURL).toBe("http://localhost:3000/api/billing");
+	});
+});
+
+describe("request body cap", () => {
+	const savedStudio = process.env.SENLY_STUDIO;
+
+	beforeEach(() => {
+		// Skips boot-time environment validation, which this handler test does not exercise.
+		process.env.SENLY_STUDIO = "1";
+	});
+
+	afterEach(() => {
+		vi.unstubAllEnvs();
+		if (savedStudio === undefined) delete process.env.SENLY_STUDIO;
+		else process.env.SENLY_STUDIO = savedStudio;
+	});
+
+	const start = () =>
+		startSenly(
+			{},
+			{
+				baseURL: "https://acme.test/api/billing",
+				options: {
+					baseURL: "https://acme.test",
+					basePath: "/api/billing",
+					trustedIpHeaders: ["x-real-ip"],
+				} as SenlyOptions,
+			},
+		);
+
+	const expectTooLarge = async (response: Response) => {
+		expect(response.status).toBe(413);
+		expect(await response.json()).toMatchObject({
+			error: {
+				type: "api_error",
+				code: "REQUEST_BODY_TOO_LARGE",
+				status: 413,
+			},
+		});
+	};
+
+	test("answers 413 from Content-Length without reading the body", async () => {
+		const { senly, ctx, calls } = start();
+		let pulls = 0;
+		const response = await senly.handler(
+			callbackRequest(
+				streamOf(2 * ONE_MB, () => {
+					pulls += 1;
+				}),
+				{ "content-length": String(2 * ONE_MB) },
+			),
+		);
+
+		await expectTooLarge(response);
+		expect(pulls).toBeLessThanOrEqual(1);
+		expect(calls).toEqual([]);
+		expect(ctx.options.baseURL).toBe("https://acme.test");
+	});
+
+	test("answers 413 when a chunked body passes 1 MB", async () => {
+		const { senly, calls } = start();
+		const response = await senly.handler(callbackRequest(streamOf(ONE_MB + 1)));
+
+		await expectTooLarge(response);
+		expect(calls).toEqual([]);
+	});
+
+	test("answers 413 when Content-Length understates the body", async () => {
+		const { senly, calls } = start();
+		const response = await senly.handler(
+			callbackRequest(streamOf(ONE_MB + 1), { "content-length": "2" }),
+		);
+
+		await expectTooLarge(response);
+		expect(calls).toEqual([]);
+	});
+
+	test("passes a body of exactly 1 MB to the route", async () => {
+		const { senly } = start();
+		const padded = `{"a":"${" ".repeat(ONE_MB - 8)}"}`;
+		expect(new TextEncoder().encode(padded).byteLength).toBe(ONE_MB);
+
+		const response = await senly.handler(callbackRequest(padded));
+
+		expect(response.status).toBe(403);
+	});
+
+	test("hands a buffered chunked body to the JSON parser", async () => {
+		const { senly } = start();
+		const response = await senly.handler(callbackRequest(streamOf(10)));
+
+		expect(response.status).toBe(400);
+		expect(JSON.stringify(await response.json())).toContain("Invalid JSON");
 	});
 });

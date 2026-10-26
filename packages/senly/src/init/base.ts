@@ -15,9 +15,11 @@ import { resolveSenlyTablesAtVersion } from "@/core/schema-registry";
 
 import { getEndpoints, router } from "../api";
 import { runWithAdapter } from "../context";
+import { realClock } from "../context/clock";
 import { pluginIdToNamespace } from "../plugins/runtime";
 import { pluginSchemasToSchemaPlugins } from "../plugins/schema-bridge";
 import type { SenlyWrappedEndpoint } from "../plugins/types";
+import { isSimulatorRequest } from "../providers/daraja/simulator/deliver";
 import { createRateLimiters } from "../redis/rate-limit";
 import { createServiceAppLogger } from "../runtime/logging";
 import type { PaymentContext, TestClockResponse } from "../types/context";
@@ -231,6 +233,48 @@ const baseURLRequiredError = () =>
 		`Set baseURL in createSenly options or the SENLY_URL environment variable. Only NODE_ENV=development or NODE_ENV=test derives it from the request (NODE_ENV is "${env.NODE_ENV ?? "unset"}").`,
 	);
 
+const MAX_REQUEST_BODY_BYTES = 1024 * 1024;
+// The benefit file route reads multipart itself and caps it by Content-Length.
+const BENEFIT_FILE_UPLOAD_PATH = /\/benefits\/[^/]+\/files$/;
+
+/** better-call parses the whole body before route code runs; null when the body is over the cap. */
+const boundRequestBody = async (request: Request): Promise<Request | null> => {
+	if (!request.body || isSimulatorRequest(request)) return request;
+	if (
+		request.method === "POST" &&
+		BENEFIT_FILE_UPLOAD_PATH.test(new URL(request.url).pathname) &&
+		request.headers
+			.get("content-type")
+			?.toLowerCase()
+			.startsWith("multipart/form-data")
+	) {
+		return request;
+	}
+	if (Number(request.headers.get("content-length")) > MAX_REQUEST_BODY_BYTES) {
+		return null;
+	}
+
+	const reader = request.body.getReader();
+	const chunks: Uint8Array[] = [];
+	let size = 0;
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		size += value.byteLength;
+		if (size > MAX_REQUEST_BODY_BYTES) {
+			await reader.cancel();
+			return null;
+		}
+		chunks.push(value);
+	}
+	return new Request(request.url, {
+		method: request.method,
+		headers: request.headers,
+		body: Buffer.concat(chunks),
+		signal: request.signal,
+	});
+};
+
 export const initSenly = <Options extends SenlyOptions>(
 	options: Options,
 	initFn: (options: Options) => Promise<PaymentContext<Options>>,
@@ -360,10 +404,25 @@ export const initSenly = <Options extends SenlyOptions>(
 					);
 				}
 			}
+			const boundedRequest = await boundRequestBody(request);
+			if (!boundedRequest) {
+				return Response.json(
+					{
+						error: {
+							type: "api_error",
+							code: "REQUEST_BODY_TOO_LARGE",
+							status: 413,
+							message: "Request body is larger than 1 MB.",
+							timestamp: realClock.now().getTime(),
+						},
+					},
+					{ status: 413 },
+				);
+			}
 			// better-call writes middleware returns onto the context it is given, and the
 			// router gives every request that same object, so each request gets a copy.
 			const { handler } = router({ ...ctx });
-			return runWithAdapter(ctx.adapter, () => handler(request));
+			return runWithAdapter(ctx.adapter, () => handler(boundedRequest));
 		},
 		options,
 		$context: senlyContext,
