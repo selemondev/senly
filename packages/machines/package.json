@@ -54,7 +54,7 @@
   "dependencies": {
     "@senly/errors": "workspace:*",
     "@senly/shared": "workspace:*",
-    "xstate": "^5.33.2"
+    "xstate": "^5.33.3"
   },
   "devDependencies": {
     "@types/bun": "^1.4.3",
