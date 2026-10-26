@@ -46,6 +46,11 @@ import {
 } from "@/core/idempotency";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import {
+	assertDarajaCallbackSourceNotBlocked,
+	isRejectedDarajaCallback,
+	recordDarajaCallbackFailure,
+} from "@/core/providers/daraja/callback-failure-limit";
+import {
 	checkStkCallbackToken,
 	extractStkCheckoutRequestId,
 	getCallbackTokenSecret,
@@ -1858,8 +1863,7 @@ export const cancelPaymentIntent = (rateLimiter: RateLimiters) =>
 		},
 	);
 
-// No rate limiter: Safaricom sends every callback from a few allowlisted IPs, so a limit
-// would drop payment results in a burst, and the IP allowlist rejects everyone else.
+// Rejected callbacks from sources outside the Safaricom allowlist count toward a limit; allowlisted IPs are never throttled.
 export const receiveDarajaCallback = () =>
 	createPaymentEndpoint(
 		"/payment_intents/callback",
@@ -1883,6 +1887,7 @@ export const receiveDarajaCallback = () =>
 							description: "Invalid callback payload",
 							headers: { ...commonHeaders },
 						},
+						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
 					},
@@ -1891,10 +1896,15 @@ export const receiveDarajaCallback = () =>
 		},
 		async (ctx) => {
 			const startedAt = realClock.now().getTime();
+			const clientIp = getCallbackSourceIp(ctx.request, {
+				trustedIpHeaders: ctx.context.options.trustedIpHeaders,
+			});
 			try {
-				const clientIp = getCallbackSourceIp(ctx.request, {
-					trustedIpHeaders: ctx.context.options.trustedIpHeaders,
-				});
+				await assertDarajaCallbackSourceNotBlocked(
+					ctx.context,
+					ctx.request,
+					clientIp,
+				);
 				if (!clientIp) {
 					throw new ApiError(
 						"Could not determine callback source IP",
@@ -1998,6 +2008,9 @@ export const receiveDarajaCallback = () =>
 					{ status: 200 },
 				);
 			} catch (error) {
+				if (isRejectedDarajaCallback(error)) {
+					await recordDarajaCallbackFailure(ctx.context, ctx.request, clientIp);
+				}
 				emitEvent(ctx.context, {
 					type: `${PaymentProviders.DARAJA.toLowerCase()}.callback.failed`,
 					data: buildEventData({
