@@ -21,13 +21,18 @@ import { getWebhookCircuitBreaker } from "@/core/circuit-breaker/webhook-circuit
 import { now, realClock } from "@/core/context/clock";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
-import { sweepPulledTransactions } from "@/core/payments/pull-sweeper";
+import {
+	formatPullWindowDate,
+	sweepPulledTransactions,
+	verifyC2BConfirmation,
+} from "@/core/payments/pull-sweeper";
 import {
 	reconcileStaleRefund,
 	selectStaleRefunds,
 } from "@/core/payments/status-sweeper";
 import { issueTransactionStatusQuery } from "@/core/providers/daraja/status-query";
 import type { DarajaClient } from "@/core/providers/daraja/types";
+import { isDarajaPullConfigured } from "@/core/providers/daraja/utils";
 import {
 	failDeadTestClockAdvance,
 	runTestClockAdvance,
@@ -60,6 +65,7 @@ import {
 	QUEUE_IDS,
 } from "../constant";
 import {
+	enqueueC2BConfirmationVerification,
 	enqueueInvoiceFinalize,
 	enqueueSubscriptionRenewal,
 	enqueueSubscriptionTrialEnd,
@@ -801,9 +807,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				}
 				case "pull_recovery_sweep": {
 					// TransID receipt dedup makes re-sweeping safe.
-					const nominatedNumber =
-						process.env.DARAJA_PULL_NOMINATED_NUMBER?.trim();
-					if (!nominatedNumber) {
+					if (!isDarajaPullConfigured()) {
 						return { skipped: "pull_not_configured" as const };
 					}
 
@@ -811,19 +815,8 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						48,
 						Math.max(1, Number(process.env.DARAJA_PULL_LOOKBACK_HOURS) || 2),
 					);
-					const endAt = realClock.now();
-					const startAt = new Date(
-						endAt.getTime() - lookbackHours * 60 * 60_000,
-					);
-					const pad = (n: number) => String(n).padStart(2, "0");
-					// Daraja reads the Pull window as EAT (UTC+3), so format in EAT whatever the host timezone.
-					const fmt = (d: Date) => {
-						const eat = new Date(d.getTime() + 3 * 60 * 60_000);
-						return (
-							`${eat.getUTCFullYear()}-${pad(eat.getUTCMonth() + 1)}-${pad(eat.getUTCDate())} ` +
-							`${pad(eat.getUTCHours())}:${pad(eat.getUTCMinutes())}:${pad(eat.getUTCSeconds())}`
-						);
-					};
+					const endAt = realClock.now().getTime();
+					const startAt = endAt - lookbackHours * 60 * 60_000;
 					const recoveryCtx = {
 						context: deps.context,
 					} as GenericEndpointContext;
@@ -833,12 +826,33 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						pullPage: (offset) =>
 							darajaClient
 								.pullTransactions({
-									start_date: fmt(startAt),
-									end_date: fmt(endAt),
+									start_date: formatPullWindowDate(startAt),
+									end_date: formatPullWindowDate(endAt),
 									offset,
 								})
 								.then(darajaClient.parsePullTransactions),
 						recover: (tx) => recoverPulledC2BTransaction(recoveryCtx, tx),
+					});
+				}
+				case "c2b_confirmation_verification": {
+					const verification = job.data.data;
+					const recoveryCtx = {
+						context: deps.context,
+					} as GenericEndpointContext;
+					return verifyC2BConfirmation(verification, {
+						nowMs: realClock.now().getTime(),
+						logger: deps.context.logger,
+						pullPage: (window, offset) =>
+							darajaClient
+								.pullTransactions({
+									short_code: verification.business_short_code,
+									...window,
+									offset,
+								})
+								.then(darajaClient.parsePullTransactions),
+						recover: (tx) => recoverPulledC2BTransaction(recoveryCtx, tx),
+						reschedule: (data, delay) =>
+							enqueueC2BConfirmationVerification(queues, data, { delay }),
 					});
 				}
 			}
