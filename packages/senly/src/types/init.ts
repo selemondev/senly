@@ -18,7 +18,7 @@ export type SenlyOptions = {
 
 	/**
 	 * Headers trusted for the client IP; M-Pesa callbacks are refused unless one resolves to a Safaricom address, and rate limits count per IP.
-	 * @default ["cf-connecting-ip", "x-senly-client-ip"] in development, [] in production
+	 * @default ["cf-connecting-ip"] in development with the tunnel plugin, [] otherwise
 	 */
 	trustedIpHeaders?: string[] | undefined;
 
