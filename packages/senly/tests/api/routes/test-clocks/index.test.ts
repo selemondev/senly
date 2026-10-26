@@ -19,6 +19,7 @@ import {
 	simulateTestClockPaybill,
 } from "@/core/api/routes/test-clocks/index";
 import { createSenly } from "@/core/init";
+import { initSenly } from "@/core/init/base";
 import type { PaymentContext, TestClockResponse } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { RateLimiters } from "@/core/types/redis";
@@ -170,12 +171,31 @@ describe("createSenly with testClocks", () => {
 		process.env.NODE_ENV = savedNodeEnv;
 	});
 
-	test("throws TEST_CLOCKS_NOT_ALLOWED_IN_PRODUCTION when NODE_ENV is production", () => {
-		process.env.NODE_ENV = "production";
-		// SAFETY: the guard runs before any option is used, so no connection is needed.
-		const options = { testClocks: true } as unknown as SenlyOptions;
-		expect(() => createSenly(options)).toThrow(
-			TestClocksNotAllowedInProductionError,
-		);
-	});
+	// SAFETY: the guard runs before any option is used, so no connection is needed.
+	const options = { testClocks: true } as unknown as SenlyOptions;
+	const neverInit = () => new Promise<never>(() => {});
+
+	test.each(["production", "test", "staging", undefined])(
+		"throws TEST_CLOCKS_NOT_ALLOWED_IN_PRODUCTION when NODE_ENV is %s",
+		(nodeEnv) => {
+			if (nodeEnv === undefined) delete process.env.NODE_ENV;
+			else process.env.NODE_ENV = nodeEnv;
+			expect(() => createSenly(options)).toThrow(
+				TestClocksNotAllowedInProductionError,
+			);
+			expect(() => createSenly(options)).toThrow(
+				"Test clocks need NODE_ENV=development",
+			);
+		},
+	);
+
+	test.each(["development", "dev"])(
+		"lets test clocks start when NODE_ENV is %s",
+		(nodeEnv) => {
+			process.env.NODE_ENV = nodeEnv;
+			expect(() => initSenly(options, neverInit)).toThrow(
+				"Database is required",
+			);
+		},
+	);
 });

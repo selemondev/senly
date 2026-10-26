@@ -9,6 +9,7 @@ import {
 	AuditAction,
 	AuditActor,
 	EventsEnum,
+	InvoiceStatus,
 	PaymentIntentStatus,
 	PaymentProviders,
 } from "@senly/shared";
@@ -45,6 +46,11 @@ import {
 	violatesConstraint,
 } from "@/core/idempotency";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
+import {
+	assertDarajaCallbackSourceNotBlocked,
+	isRejectedDarajaCallback,
+	recordDarajaCallbackFailure,
+} from "@/core/providers/daraja/callback-failure-limit";
 import {
 	checkStkCallbackToken,
 	extractStkCheckoutRequestId,
@@ -335,6 +341,38 @@ const getPaymentIntentAuditContext = (
 	};
 };
 
+const assertInvoiceAcceptsPayment = (
+	invoice: {
+		id: string;
+		customer_id: string;
+		status: string;
+		amount_due: number;
+	},
+	payment: { customerId: string; amount: number },
+) => {
+	if (stripPrefix(invoice.customer_id) !== stripPrefix(payment.customerId)) {
+		throw new ApiError(
+			`Invoice ${invoice.id} belongs to customer ${invoice.customer_id}; set customer_id to ${invoice.customer_id}`,
+			"INVOICE_CUSTOMER_MISMATCH",
+			400,
+		);
+	}
+	if (invoice.status !== InvoiceStatus.OPEN) {
+		throw new ApiError(
+			`Invoice ${invoice.id} is ${invoice.status}; only ${InvoiceStatus.OPEN} invoices accept payments`,
+			"INVOICE_NOT_OPEN",
+			409,
+		);
+	}
+	if (payment.amount > invoice.amount_due) {
+		throw new ApiError(
+			`Amount ${payment.amount} exceeds the ${invoice.amount_due} due on invoice ${invoice.id}; set amount to at most ${invoice.amount_due}`,
+			"PAYMENT_AMOUNT_EXCEEDS_INVOICE_BALANCE",
+			400,
+		);
+	}
+};
+
 const recoverPaymentIntentInitiationFailure = async (
 	ctx: PaymentIntentRouteContext,
 	paymentIntentId: string,
@@ -491,13 +529,16 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": {
-							description: "Invalid request body",
+							description:
+								"Invalid request body, or the amount or customer does not match the linked invoice",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"INVALID_JSON",
 										"INVALID_FIELD_TYPE",
+										"INVOICE_CUSTOMER_MISMATCH",
+										"PAYMENT_AMOUNT_EXCEEDS_INVOICE_BALANCE",
 									]),
 								},
 							},
@@ -511,6 +552,17 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 										"CUSTOMER_NOT_FOUND",
 										"INVOICE_NOT_FOUND",
 										"SUBSCRIPTION_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description: "The linked invoice is not open",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"INVOICE_NOT_OPEN",
 									]),
 								},
 							},
@@ -583,16 +635,15 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 					}
 				}
 
-				if (invoice_id) {
-					const invoice =
-						await ctx.context.internalAdapter.findInvoiceById(invoice_id);
-					if (!invoice) {
-						throw new ApiError(
-							`Invoice ${invoice_id} not found`,
-							"INVOICE_NOT_FOUND",
-							404,
-						);
-					}
+				const invoice = invoice_id
+					? await ctx.context.internalAdapter.findInvoiceById(invoice_id)
+					: null;
+				if (invoice_id && !invoice) {
+					throw new ApiError(
+						`Invoice ${invoice_id} not found`,
+						"INVOICE_NOT_FOUND",
+						404,
+					);
 				}
 
 				idempotencyKey =
@@ -631,6 +682,14 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 				acquiredIdempotencyRecordId = idempotency.recordId;
 				acquiredIdempotencyRequestHash = requestHash;
 				acquiredIdempotencyLockToken = idempotency.lockToken;
+
+				// After the replay check, so a retry of a create that already paid the invoice still replays.
+				if (invoice) {
+					assertInvoiceAcceptsPayment(invoice, {
+						customerId: customer_id,
+						amount,
+					});
+				}
 
 				const { result, event } = await atomicStateChange(
 					ctx.context.adapter,
@@ -960,7 +1019,7 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 						},
 						"400": {
 							description:
-								"Invalid request body or payment intent cannot be updated in its current status",
+								"Invalid request body, payment intent cannot be updated in its current status, or the amount exceeds the linked invoice's balance",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -972,17 +1031,31 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 										"PAYMENT_INTENT_ALREADY_CANCELED",
 										"PAYMENT_INTENT_ALREADY_PROCESSING",
 										"NO_FIELDS_PROVIDED",
+										"INVOICE_CUSTOMER_MISMATCH",
+										"PAYMENT_AMOUNT_EXCEEDS_INVOICE_BALANCE",
 									]),
 								},
 							},
 						},
 						"404": {
-							description: "Payment intent not found",
+							description: "Payment intent or its linked invoice not found",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"PAYMENT_INTENT_NOT_FOUND",
+										"INVOICE_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description: "The linked invoice is not open",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"INVOICE_NOT_OPEN",
 									]),
 								},
 							},
@@ -1026,6 +1099,23 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 				transitionPaymentIntent(existing.status as PaymentIntentStatus, {
 					type: "UPDATE",
 				});
+
+				if (amount !== undefined && existing.invoice_id) {
+					const invoice = await ctx.context.internalAdapter.findInvoiceById(
+						existing.invoice_id,
+					);
+					if (!invoice) {
+						throw new ApiError(
+							`Invoice ${existing.invoice_id} not found`,
+							"INVOICE_NOT_FOUND",
+							404,
+						);
+					}
+					assertInvoiceAcceptsPayment(invoice, {
+						customerId: existing.customer_id,
+						amount,
+					});
+				}
 
 				const updateData: {
 					amount?: number;
@@ -1390,7 +1480,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 						},
 						"400": {
 							description:
-								"Payment intent cannot be confirmed in its current status",
+								"Payment intent cannot be confirmed in its current status, or its amount or customer does not match the linked invoice",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -1400,17 +1490,33 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 										"PAYMENT_INTENT_ALREADY_CANCELED",
 										"INVALID_PHONE_NUMBER",
 										"PAYMENT_PROVIDER_NOT_SUPPORTED",
+										"INVOICE_CUSTOMER_MISMATCH",
+										"PAYMENT_AMOUNT_EXCEEDS_INVOICE_BALANCE",
 									]),
 								},
 							},
 						},
 						"404": {
-							description: "Payment intent not found",
+							description: "Payment intent or its linked invoice not found",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"PAYMENT_INTENT_NOT_FOUND",
+										"INVOICE_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description:
+								"Payment intent was confirmed concurrently, or the linked invoice is not open",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"PAYMENT_INTENT_ALREADY_PROCESSING",
+										"INVOICE_NOT_OPEN",
 									]),
 								},
 							},
@@ -1490,6 +1596,23 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 					ctx.context.internalAdapter,
 					{
 						execute: async () => {
+							if (existing.invoice_id) {
+								const invoice =
+									await ctx.context.internalAdapter.findInvoiceById(
+										existing.invoice_id,
+									);
+								if (!invoice) {
+									throw new ApiError(
+										`Invoice ${existing.invoice_id} not found`,
+										"INVOICE_NOT_FOUND",
+										404,
+									);
+								}
+								assertInvoiceAcceptsPayment(invoice, {
+									customerId: existing.customer_id,
+									amount: existing.amount,
+								});
+							}
 							if (phone_number) {
 								await ctx.context.internalAdapter.updatePaymentIntent(id, {
 									phone_number,
@@ -1858,8 +1981,7 @@ export const cancelPaymentIntent = (rateLimiter: RateLimiters) =>
 		},
 	);
 
-// No rate limiter: Safaricom sends every callback from a few allowlisted IPs, so a limit
-// would drop payment results in a burst, and the IP allowlist rejects everyone else.
+// Rejected callbacks from sources outside the Safaricom allowlist count toward a limit; allowlisted IPs are never throttled.
 export const receiveDarajaCallback = () =>
 	createPaymentEndpoint(
 		"/payment_intents/callback",
@@ -1883,6 +2005,7 @@ export const receiveDarajaCallback = () =>
 							description: "Invalid callback payload",
 							headers: { ...commonHeaders },
 						},
+						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
 					},
@@ -1891,13 +2014,16 @@ export const receiveDarajaCallback = () =>
 		},
 		async (ctx) => {
 			const startedAt = realClock.now().getTime();
+			const clientIp = getCallbackSourceIp(ctx.request, ctx.context.options);
 			try {
-				const clientIp = getCallbackSourceIp(ctx.request, {
-					trustedIpHeaders: ctx.context.options.trustedIpHeaders,
-				});
+				await assertDarajaCallbackSourceNotBlocked(
+					ctx.context,
+					ctx.request,
+					clientIp,
+				);
 				if (!clientIp) {
 					throw new ApiError(
-						"Could not determine callback source IP",
+						"Could not determine the callback source IP. Set trustedIpHeaders in createSenly to the header the proxy or tunnel writes the client IP to.",
 						"DARAJA_CALLBACK_SOURCE_IP_MISSING",
 						403,
 					);
@@ -1998,6 +2124,9 @@ export const receiveDarajaCallback = () =>
 					{ status: 200 },
 				);
 			} catch (error) {
+				if (isRejectedDarajaCallback(error)) {
+					await recordDarajaCallbackFailure(ctx.context, ctx.request, clientIp);
+				}
 				emitEvent(ctx.context, {
 					type: `${PaymentProviders.DARAJA.toLowerCase()}.callback.failed`,
 					data: buildEventData({

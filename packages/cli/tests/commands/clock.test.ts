@@ -28,6 +28,7 @@ const savedNodeEnv = process.env.NODE_ENV;
 beforeEach(async () => {
 	stdout = [];
 	stderr = [];
+	process.env.NODE_ENV = "development";
 	project = await makeProject({ basePath: "/api/billing", secret: "s3cret" });
 	vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
 		stdout.push(String(chunk));
@@ -147,19 +148,22 @@ describe("clock create", () => {
 				message:
 					"Test clocks are turned off. Set `testClocks: true` in `createSenly` to use them.",
 				why: "testClocks is not set in createSenly.",
-				fix: "Add testClocks: true to createSenly, then restart the app.",
+				fix: "Add testClocks: true to createSenly, then restart the app with NODE_ENV=development.",
 			},
 		});
 	});
 
-	it("refuses in production without calling the app", async () => {
-		app = await clockApp(() => [201, clock()]);
-		process.env.NODE_ENV = "production";
+	it.each(["production", "test", "staging"])(
+		"refuses with NODE_ENV=%s without calling the app",
+		async (nodeEnv) => {
+			app = await clockApp(() => [201, clock()]);
+			process.env.NODE_ENV = nodeEnv;
 
-		expect(await run("create", "--url", app.url)).toBe(3);
-		expect(err()).toContain("clock only runs in development");
-		expect(app.requests).toEqual([]);
-	});
+			expect(await run("create", "--url", app.url)).toBe(3);
+			expect(err()).toContain("clock only runs in development");
+			expect(app.requests).toEqual([]);
+		},
+	);
 });
 
 describe("clock advance", () => {

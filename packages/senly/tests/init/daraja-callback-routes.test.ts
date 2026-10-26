@@ -2,6 +2,7 @@ import { InvoiceStatus } from "@senly/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { initSenly } from "@/core/init/base";
+import { issuedTransactionStatusQueryKey } from "@/core/providers/daraja/status-query";
 import {
 	resolveC2BUrls,
 	resolveCallbackUrl,
@@ -11,6 +12,7 @@ import {
 import type { PaymentContext } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
+import type { RedisClient } from "@/core/types/redis";
 
 const BASE_URL = "https://acme.test/api/billing";
 const SAFARICOM_IP = "196.201.214.200";
@@ -69,6 +71,7 @@ const startSenly = (
 	calls: AdapterCall[],
 	answers: Record<string, unknown> = {},
 	overrides: Partial<SenlyOptions> = {},
+	contextExtras: Partial<PaymentContext> = {},
 ) => {
 	const options = {
 		database: {},
@@ -95,6 +98,7 @@ const startSenly = (
 		adapter: {},
 		internalAdapter,
 		runtimeEvents: { emit: <T>(event: T) => event },
+		...contextExtras,
 	} as unknown as PaymentContext;
 	return initSenly(options, async () => context);
 };
@@ -110,6 +114,30 @@ const post = (senly: Payment, url: string, body: unknown, ip = SAFARICOM_IP) =>
 
 const lookedUp = (calls: AdapterCall[], method: string) =>
 	calls.flatMap((call) => (call.method === method ? [call.args] : []));
+
+// SAFETY: the callback paths under test call only get, set and consume on the Redis client.
+const createMemoryRedis = () => {
+	const values = new Map<string, unknown>();
+	const counts = new Map<string, number>();
+	return {
+		async get<T>(key: string) {
+			return (values.get(key) ?? null) as T | null;
+		},
+		async set<T>(key: string, value: T) {
+			values.set(key, value);
+		},
+		async consume(key: string, maxRequests: number, windowSeconds: number) {
+			const count = (counts.get(key) ?? 0) + 1;
+			counts.set(key, count);
+			return {
+				admitted: count <= maxRequests,
+				count: Math.min(count, maxRequests),
+				remaining: Math.max(0, maxRequests - count),
+				reset: Date.now() + windowSeconds * 1000,
+			};
+		},
+	} as unknown as RedisClient;
+};
 
 describe("Daraja callback routes over HTTP", () => {
 	const savedStudio = process.env.SENLY_STUDIO;
@@ -196,6 +224,62 @@ describe("Daraja callback routes over HTTP", () => {
 		).toEqual([["DARAJA", "RKTQDM7W6S"]]);
 	});
 
+	test("settles nothing from a C2B confirmation for another shortcode", async () => {
+		const calls: AdapterCall[] = [];
+		const senly = startSenly(calls, {
+			findInvoiceByNumber: { status: InvoiceStatus.OPEN, amount_due: 1000 },
+		});
+
+		const response = await post(
+			senly,
+			resolveC2BUrls(BASE_URL).confirmation_url,
+			{ ...C2B_PAYMENT, BusinessShortCode: "999999" },
+		);
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({
+			ResultCode: 0,
+			ResultDesc: "Accepted",
+		});
+		expect(calls).toEqual([]);
+	});
+
+	test("with Pull configured, queues a C2B confirmation for verification instead of settling it", async () => {
+		vi.stubEnv("DARAJA_PULL_NOMINATED_NUMBER", "254700000000");
+		const calls: AdapterCall[] = [];
+		const add = vi.fn(async () => ({}));
+		const senly = startSenly(
+			calls,
+			{ findInvoiceByNumber: { status: InvoiceStatus.OPEN, amount_due: 1000 } },
+			{},
+			{ internalQueues: { payment: { add } } as never },
+		);
+
+		const response = await post(
+			senly,
+			resolveC2BUrls(BASE_URL).confirmation_url,
+			C2B_PAYMENT,
+		);
+
+		expect(response.status).toBe(200);
+		expect(calls).toEqual([]);
+		expect(add).toHaveBeenCalledWith(
+			"payment:c2b_verify:DARAJA",
+			{
+				type: "c2b_confirmation_verification",
+				data: {
+					transaction_id: "RKTQDM7W6S",
+					transaction_time: "20191122063845",
+					amount: 1000,
+					business_short_code: SHORT_CODE,
+					bill_ref_number: "INV-0008",
+					attempt: 0,
+				},
+			},
+			{ jobId: "c2b-verify-RKTQDM7W6S-0" },
+		);
+	});
+
 	test.each([
 		["reversal", resolveReversalUrls(BASE_URL).result_url],
 		["transaction-status", resolveTransactionStatusUrls(BASE_URL).result_url],
@@ -203,12 +287,19 @@ describe("Daraja callback routes over HTTP", () => {
 		"delivers %s results to the shared callback handler",
 		async (_kind, url) => {
 			const calls: AdapterCall[] = [];
-			const senly = startSenly(calls);
+			const redis = createMemoryRedis();
+			await redis.set(
+				issuedTransactionStatusQueryKey(RESULT.Result.OriginatorConversationID),
+				{ original_conversation_id: null },
+			);
+			const senly = startSenly(calls, {}, { redis });
 
 			const response = await post(senly, url, RESULT);
 
 			expect(response.status).toBe(200);
-			expect(calls.length).toBeGreaterThan(0);
+			expect(lookedUp(calls, "findTransactionByProviderReference")).toEqual([
+				["NLJ41HAY6Q"],
+			]);
 		},
 	);
 
@@ -278,5 +369,54 @@ describe("Daraja callback routes over HTTP", () => {
 		);
 		expect(typeof senly.providers.daraja.c2b.validation).toBe("function");
 		expect(typeof senly.providers.daraja.c2b.confirmation).toBe("function");
+	});
+
+	test("answers 429 to a source after ten rejected callbacks, before any lookup", async () => {
+		const calls: AdapterCall[] = [];
+		const senly = startSenly(calls, {}, { redis: createMemoryRedis() });
+		const urls = [
+			resolveCallbackUrl(BASE_URL),
+			resolveC2BUrls(BASE_URL).validation_url,
+			resolveC2BUrls(BASE_URL).confirmation_url,
+		];
+
+		const forged = [...urls, ...urls, ...urls, ...urls].slice(0, 11);
+		for (const url of forged) {
+			const response = await post(senly, url, C2B_PAYMENT, "203.0.113.7");
+			expect(response.status).toBe(403);
+		}
+		for (const url of urls) {
+			const response = await post(senly, url, C2B_PAYMENT, "203.0.113.7");
+			expect(response.status).toBe(429);
+			expect(response.headers.get("retry-after")).toBe("600");
+			expect(JSON.stringify(await response.json())).toContain(
+				"DARAJA_CALLBACK_RATE_LIMITED",
+			);
+		}
+
+		const genuine = await post(
+			senly,
+			resolveCallbackUrl(BASE_URL),
+			STK_CALLBACK,
+		);
+		expect(genuine.status).toBe(200);
+		expect(lookedUp(calls, "findPaymentIntentByProviderTransactionId")).toEqual(
+			[["ws_CO_191220191020363925"]],
+		);
+	});
+
+	test("never throttles a Safaricom IP, even for STK callbacks that match no intent", async () => {
+		const calls: AdapterCall[] = [];
+		const senly = startSenly(calls, {}, { redis: createMemoryRedis() });
+		const url = resolveCallbackUrl(BASE_URL);
+
+		for (let i = 0; i < 15; i += 1) {
+			const response = await post(senly, url, STK_CALLBACK);
+			expect(response.status).toBe(200);
+			expect(await response.json()).toMatchObject({ ResultCode: 0 });
+		}
+		expect(
+			lookedUp(calls, "findPaymentIntentByProviderTransactionId"),
+		).toHaveLength(15);
 	});
 });

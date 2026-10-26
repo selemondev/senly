@@ -1,0 +1,160 @@
+import { ApiError } from "@senly/errors";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { createDarajaClient } from "@/core/providers/daraja/client";
+import {
+	classifyProviderInitiationFailure,
+	DARAJA_INVALID_RESPONSE_CODE,
+} from "@/core/providers/daraja/initiation-outcome";
+import type { $fetch } from "@/core/utils/fetch";
+
+const fetchMock = vi.fn();
+// SAFETY: the client only calls `$fetch(path, { method, body })` and reads `data`/`error`.
+const fetch = fetchMock as unknown as typeof $fetch;
+
+const client = () =>
+	createDarajaClient({ baseURL: "https://acme.test/api/billing", fetch });
+
+const stkPush = () =>
+	client().stkPush({
+		amount: 100,
+		phone_number: "0712345678",
+		account_reference: "INV-1",
+	});
+
+const rejection = async (call: () => Promise<unknown>) => {
+	const error = await call().then(
+		() => {
+			throw new Error("expected the call to reject");
+		},
+		(cause: unknown) => cause,
+	);
+	expect(error).toBeInstanceOf(ApiError);
+	return error as ApiError;
+};
+
+beforeEach(() => {
+	vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
+	vi.stubEnv("DARAJA_PASS_KEY", "pass-key");
+	vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
+	vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "precomputed-credential");
+});
+
+afterEach(() => {
+	vi.unstubAllEnvs();
+	fetchMock.mockReset();
+});
+
+describe("Daraja STK push acknowledgement", () => {
+	it.each([
+		["an HTML maintenance page", "<html><body>Maintenance</body></html>"],
+		["an empty body", ""],
+		[
+			"a JSON body without CheckoutRequestID",
+			{ ResponseCode: "0", MerchantRequestID: "mr_1" },
+		],
+		[
+			"a blank CheckoutRequestID",
+			{ ResponseCode: "0", MerchantRequestID: "mr_1", CheckoutRequestID: "  " },
+		],
+		[
+			"a JSON body without ResponseCode",
+			{ MerchantRequestID: "mr_1", CheckoutRequestID: "ws_CO_1" },
+		],
+	])("rejects %s on a 200 as an ambiguous outcome", async (_, data) => {
+		fetchMock.mockResolvedValue({ data, error: null });
+
+		const error = await rejection(stkPush);
+
+		expect(error.errorCode).toBe(DARAJA_INVALID_RESPONSE_CODE);
+		expect(error.statusCode).toBe(502);
+		expect(classifyProviderInitiationFailure(error)).toEqual({
+			kind: "ambiguous_transport_failure",
+		});
+	});
+
+	it("treats a non-zero ResponseCode on a 200 as a definitive rejection", async () => {
+		fetchMock.mockResolvedValue({
+			data: { ResponseCode: "1", ResponseDescription: "Rejected" },
+			error: null,
+		});
+
+		const error = await rejection(stkPush);
+
+		expect(error.errorCode).not.toBe(DARAJA_INVALID_RESPONSE_CODE);
+		expect(classifyProviderInitiationFailure(error)).toEqual({
+			kind: "definitive_rejection",
+		});
+	});
+
+	it("returns the ids of an accepted push", async () => {
+		fetchMock.mockResolvedValue({
+			data: {
+				MerchantRequestID: "mr_1",
+				CheckoutRequestID: "ws_CO_1",
+				ResponseCode: 0,
+				ResponseDescription: "Success. Request accepted for processing",
+				CustomerMessage: "Success. Request accepted for processing",
+			},
+			error: null,
+		});
+
+		await expect(stkPush()).resolves.toMatchObject({
+			ResponseCode: "0",
+			MerchantRequestID: "mr_1",
+			CheckoutRequestID: "ws_CO_1",
+		});
+	});
+});
+
+describe("Daraja acknowledgements for other calls", () => {
+	it("rejects an accepted reversal ack without OriginatorConversationID", async () => {
+		fetchMock.mockResolvedValue({
+			data: { ResponseCode: "0", ConversationID: "AG_1" },
+			error: null,
+		});
+
+		const error = await rejection(() =>
+			client().reversalRequest({ transaction_id: "OEI2AK4Q16", amount: 10000 }),
+		);
+
+		expect(error.errorCode).toBe(DARAJA_INVALID_RESPONSE_CODE);
+	});
+
+	it("rejects an HTML 200 from the STK query", async () => {
+		fetchMock.mockResolvedValue({ data: "<html></html>", error: null });
+
+		const error = await rejection(() =>
+			client().stkQuery({ checkout_request_id: "ws_CO_1" }),
+		);
+
+		expect(error.errorCode).toBe(DARAJA_INVALID_RESPONSE_CODE);
+	});
+
+	it("rejects an accepted STK query without ResultCode", async () => {
+		fetchMock.mockResolvedValue({
+			data: { ResponseCode: "0", CheckoutRequestID: "ws_CO_1" },
+			error: null,
+		});
+
+		const error = await rejection(() =>
+			client().stkQuery({ checkout_request_id: "ws_CO_1" }),
+		);
+
+		expect(error.errorCode).toBe(DARAJA_INVALID_RESPONSE_CODE);
+	});
+
+	it("still maps an HTTP error to the Daraja error registry", async () => {
+		fetchMock.mockResolvedValue({
+			data: null,
+			error: { status: 500, statusText: "Internal Server Error" },
+		});
+
+		const error = await rejection(() =>
+			client().transactionStatusQuery({ transaction_id: "OEI2AK4Q16" }),
+		);
+
+		expect(error.errorCode).not.toBe(DARAJA_INVALID_RESPONSE_CODE);
+		expect(error.statusCode).toBe(500);
+	});
+});

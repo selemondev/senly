@@ -149,7 +149,7 @@ export type TestClockOutcomeName = (typeof TEST_CLOCK_OUTCOMES)[number];
 export class TestClocksDisabledError extends ApiError {
 	constructor() {
 		super(
-			"Test clocks are turned off. Set testClocks: true in createSenly to use them.",
+			"Test clocks are turned off. Set testClocks: true in createSenly and run the app with NODE_ENV=development to use them.",
 			"TEST_CLOCKS_DISABLED",
 			404 as Status,
 			{},
@@ -162,7 +162,7 @@ export class TestClocksDisabledError extends ApiError {
 export class TestClocksNotAllowedInProductionError extends ApiError {
 	constructor(nodeEnv: string) {
 		super(
-			"Test clocks can't run when NODE_ENV is production. Remove testClocks: true from the production config.",
+			"Test clocks need NODE_ENV=development. Set NODE_ENV=development or remove testClocks: true from this config.",
 			"TEST_CLOCKS_NOT_ALLOWED_IN_PRODUCTION",
 			500 as Status,
 			{ node_env: nodeEnv },
