@@ -10,7 +10,11 @@ import {
 	PaymentProviders,
 } from "@senly/shared";
 
-import { commonHeaders } from "@/core/api/constant";
+import {
+	commonHeaders,
+	rateLimitHeaders,
+	retryHeaders,
+} from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
@@ -18,6 +22,7 @@ import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { openapi } from "@/core/api/utils/openapi";
 import {
+	errorSchema,
 	internalErrorResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
@@ -26,6 +31,10 @@ import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { violatesConstraint } from "@/core/idempotency";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
+import {
+	consumeStkPromptAllowance,
+	PAYMENT_PROMPT_LIMIT_EXCEEDED,
+} from "@/core/payments/stk-prompt-limit";
 import { normalizePhoneNumber } from "@/core/providers/daraja/utils";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
@@ -86,6 +95,19 @@ const notFoundTokenResponse = {
 		},
 	},
 } as const;
+
+const paymentPromptLimitResponse = {
+	description: "Rate limit or payment prompt limit exceeded",
+	headers: { ...commonHeaders, ...rateLimitHeaders, ...retryHeaders },
+	content: {
+		"application/json": {
+			schema: errorSchema("rate_limit_error", [
+				"RATE_LIMIT_EXCEEDED",
+				PAYMENT_PROMPT_LIMIT_EXCEEDED,
+			]),
+		},
+	},
+};
 
 // A non-OPEN invoice is a 410, not a 404, so the page can tell an expired link from a wrong one.
 const requireOpenInvoiceByToken = async (
@@ -371,7 +393,7 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 						},
 						"404": notFoundTokenResponse,
 						"410": notFoundTokenResponse,
-						"429": rateLimitResponse,
+						"429": paymentPromptLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
 					},
@@ -426,6 +448,11 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 			) {
 				return pendingResponse();
 			}
+
+			await consumeStkPromptAllowance(ctx.context, {
+				invoiceId: invoice.id,
+				phoneNumber,
+			});
 
 			let createdPaymentIntent: Awaited<
 				ReturnType<typeof ctx.context.internalAdapter.createPaymentIntent>

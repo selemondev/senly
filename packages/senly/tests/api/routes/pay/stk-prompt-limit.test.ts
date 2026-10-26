@@ -1,0 +1,288 @@
+import { createHash } from "node:crypto";
+
+import { ApiError, EndpointError } from "@senly/errors";
+import { Currency, InvoiceStatus, PaymentIntentStatus } from "@senly/shared";
+import { beforeEach, describe, expect, test } from "vitest";
+
+import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import {
+	initiatePaymentByToken,
+	retrievePaymentByToken,
+	retrievePaymentStatusByToken,
+} from "@/core/api/routes/pay";
+import {
+	PAYMENT_PROMPT_LIMIT_EXCEEDED,
+	STK_PROMPT_LIMITS,
+} from "@/core/payments/stk-prompt-limit";
+import type { PaymentContext } from "@/core/types/context";
+import type { RateLimiters, RedisClient } from "@/core/types/redis";
+
+type InitiationJob = {
+	type: string;
+	data: { payment_intent_id: string; phone_number: string };
+};
+
+// Every STK prompt leaves the route as a payment initiation job on this queue.
+const initiated: InitiationJob["data"][] = [];
+const paymentQueue = {
+	async add(_name: string, job: InitiationJob) {
+		if (job.type === "payment_initiation") initiated.push(job.data);
+	},
+};
+
+const passthrough = createPaymentMiddleware(async () => ({}));
+const rateLimiters = {
+	read: passthrough,
+	create: passthrough,
+	update: passthrough,
+	delete: passthrough,
+	billing: passthrough,
+} as unknown as RateLimiters;
+
+type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+
+const createMemoryRedis = () => {
+	const hits = new Map<string, number[]>();
+	const client = {
+		hits,
+		consumeCalls: 0,
+		failing: false,
+		async consume(key: string, maxRequests: number, windowSeconds: number) {
+			client.consumeCalls += 1;
+			if (client.failing) throw new Error("ECONNREFUSED");
+			const windowStart = Date.now() - windowSeconds * 1000;
+			const inWindow = (hits.get(key) ?? []).filter((at) => at > windowStart);
+			const admitted = inWindow.length < maxRequests;
+			if (admitted) inWindow.push(Date.now());
+			hits.set(key, inWindow);
+			return {
+				admitted,
+				count: inWindow.length,
+				remaining: Math.max(0, maxRequests - inWindow.length),
+				reset: (inWindow[0] ?? Date.now()) + windowSeconds * 1000,
+			};
+		},
+	};
+	return client;
+};
+
+class FakeInternalAdapter {
+	invoices = new Map<string, Record<string, unknown>>();
+	paymentIntents = new Map<string, Record<string, unknown>>();
+	seq = 0;
+
+	addInvoice(token: string) {
+		const id = `inv_${token}`;
+		this.invoices.set(token, {
+			id,
+			number: `INV-${token}`,
+			customer_id: "cus_1",
+			status: InvoiceStatus.OPEN,
+			amount_due: 1500,
+			currency: Currency.KES,
+			description: "Invoice payment",
+			subscription_id: null,
+			payment_intent_id: null,
+		});
+	}
+
+	async findInvoiceByPaymentToken(token: string) {
+		return this.invoices.get(token) ?? null;
+	}
+
+	async findPaymentIntentById(id: string) {
+		return this.paymentIntents.get(id) ?? null;
+	}
+
+	async createPaymentIntent(input: Record<string, unknown>) {
+		const intent = {
+			id: `pi_${++this.seq}`,
+			status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+			provider: "daraja",
+			...input,
+		};
+		this.paymentIntents.set(intent.id, intent);
+		return intent;
+	}
+
+	async updateInvoice(id: string, data: Record<string, unknown>) {
+		for (const [token, invoice] of this.invoices) {
+			if (invoice.id === id) this.invoices.set(token, { ...invoice, ...data });
+		}
+	}
+
+	async confirmPaymentIntent(id: string) {
+		const intent = this.paymentIntents.get(id);
+		if (!intent) return null;
+		const confirmed = { ...intent, status: PaymentIntentStatus.PROCESSING };
+		this.paymentIntents.set(id, confirmed);
+		return confirmed;
+	}
+
+	async createEvent(input: Record<string, unknown>) {
+		return { id: `evt_${++this.seq}`, ...input };
+	}
+
+	async createAuditLog() {}
+
+	cancelLatestIntent() {
+		const latest = [...this.paymentIntents.values()].at(-1);
+		if (latest) {
+			this.paymentIntents.set(latest.id as string, {
+				...latest,
+				status: PaymentIntentStatus.CANCELED,
+			});
+		}
+	}
+}
+
+let redis: ReturnType<typeof createMemoryRedis>;
+let internalAdapter: FakeInternalAdapter;
+let context: PaymentContext;
+
+beforeEach(() => {
+	initiated.length = 0;
+	redis = createMemoryRedis();
+	internalAdapter = new FakeInternalAdapter();
+	internalAdapter.addInvoice("tokenA");
+	internalAdapter.addInvoice("tokenB");
+	context = {
+		options: { version: "2026-08-27", redis: redis as unknown as RedisClient },
+		version: "2026-08-27",
+		appName: "test",
+		baseURL: "https://merchant.example.com",
+		adapter: {
+			transaction: async <T>(fn: (trx: unknown) => Promise<T>) => fn({}),
+		},
+		internalAdapter,
+		internalQueues: { payment: paymentQueue },
+		runtimeEvents: { emit: <T>(value: T) => value },
+		secret: "whsec_test",
+		requestId: "pay-prompt-limit-test",
+		plugins: [],
+		pluginEvents: {},
+		logger: {
+			logWarning: () => {},
+			debug: () => {},
+			info: () => {},
+			warn: () => {},
+			error: () => {},
+		},
+	} as unknown as PaymentContext;
+});
+
+const pay = (token: string, phone: string) =>
+	(initiatePaymentByToken(rateLimiters) as unknown as DirectEndpoint)({
+		method: "POST",
+		params: { token },
+		body: { phone_number: phone },
+		context,
+		request: new Request(`https://merchant.example.com/pay/${token}`, {
+			method: "POST",
+		}),
+		asResponse: true,
+	}).then(
+		(response) => ({ status: (response as Response).status, error: null }),
+		(error: unknown) => {
+			const cause = error instanceof EndpointError ? error.cause : error;
+			if (!(cause instanceof ApiError)) throw cause;
+			return { status: cause.statusCode as number, error: cause };
+		},
+	);
+
+// A cancel on the phone frees the invoice for the next prompt.
+const payThenCancel = async (token: string, phone: string) => {
+	const result = await pay(token, phone);
+	internalAdapter.cancelLatestIntent();
+	return result;
+};
+
+const expectPromptLimit = (result: Awaited<ReturnType<typeof pay>>) => {
+	expect(result.status).toBe(429);
+	expect(result.error?.errorCode).toBe(PAYMENT_PROMPT_LIMIT_EXCEEDED);
+	const retryAfter = Number(result.error?.headers?.["Retry-After"]);
+	expect(retryAfter).toBeGreaterThan(0);
+	expect(retryAfter).toBeLessThanOrEqual(3600);
+	expect(result.error?.message).toMatch(
+		/^Too many payment requests for now\. Try again in \d+ minutes?\.$/,
+	);
+	expect(result.error?.message).not.toMatch(/phone|number|link/i);
+};
+
+describe("STK prompt limits on /pay/:token", () => {
+	test("the 6th prompt on one payment link within an hour gets 429 with Retry-After", async () => {
+		const phones = ["0711000001", "0711000002", "0711000003"];
+		for (
+			let attempt = 0;
+			attempt < STK_PROMPT_LIMITS.perPaymentLink.maxPrompts;
+			attempt++
+		) {
+			const result = await payThenCancel(
+				"tokenA",
+				phones[attempt % 3] as string,
+			);
+			expect(result.status).toBe(202);
+		}
+		expect(initiated).toHaveLength(5);
+
+		expectPromptLimit(await pay("tokenA", "0711000004"));
+		expect(initiated).toHaveLength(5);
+	});
+
+	test("the 4th prompt to one phone across two payment links gets 429", async () => {
+		expect((await payThenCancel("tokenA", "0722000001")).status).toBe(202);
+		expect((await payThenCancel("tokenA", "+254722000001")).status).toBe(202);
+		expect((await payThenCancel("tokenB", "254722000001")).status).toBe(202);
+
+		expect(redis.hits.get("stk_prompts:invoice:inv_tokenB")).toHaveLength(1);
+		expectPromptLimit(await pay("tokenB", "722000001"));
+		expect(initiated).toHaveLength(3);
+		expect(redis.hits.get("stk_prompts:invoice:inv_tokenB")).toHaveLength(1);
+
+		expect((await pay("tokenB", "0722000002")).status).toBe(202);
+		expect(initiated).toHaveLength(4);
+		const keys = [...redis.hits.keys()].join();
+		expect(keys).not.toMatch(/722000001/);
+		expect(keys).not.toContain(
+			createHash("sha256").update("254722000001").digest("hex"),
+		);
+	});
+
+	test("a replay while a prompt is in flight does not spend the budget", async () => {
+		expect((await pay("tokenA", "0733000001")).status).toBe(202);
+		for (let replay = 0; replay < 10; replay++) {
+			expect((await pay("tokenA", "0733000001")).status).toBe(202);
+		}
+		expect(initiated).toHaveLength(1);
+		expect(redis.consumeCalls).toBe(2);
+	});
+
+	test("status and page reads never consume the prompt budget", async () => {
+		const read = (endpoint: unknown, path: string) =>
+			(endpoint as DirectEndpoint)({
+				method: "GET",
+				params: { token: "tokenA" },
+				context,
+				request: new Request(`https://merchant.example.com${path}`),
+				asResponse: true,
+			});
+		for (let poll = 0; poll < 20; poll++) {
+			await read(
+				retrievePaymentStatusByToken(rateLimiters),
+				"/pay/tokenA/status",
+			);
+			await read(retrievePaymentByToken(rateLimiters), "/pay/tokenA");
+		}
+		expect(redis.consumeCalls).toBe(0);
+	});
+
+	test("a Redis error yields 503 and no prompt", async () => {
+		redis.failing = true;
+		const result = await pay("tokenA", "0744000001");
+
+		expect(result.status).toBe(503);
+		expect(result.error?.errorCode).toBe("SERVICE_UNAVAILABLE");
+		expect(initiated).toHaveLength(0);
+		expect(internalAdapter.paymentIntents.size).toBe(0);
+	});
+});
