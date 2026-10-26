@@ -101,7 +101,11 @@ import {
 	outcomeUnknownResolution,
 	PROVIDER_OUTCOME_UNKNOWN_CODE,
 } from "@/core/providers/daraja/initiation-outcome";
-import type { DarajaClient } from "@/core/providers/daraja/types";
+import type {
+	DarajaClient,
+	STKQueryResponse,
+} from "@/core/providers/daraja/types";
+import { normalizePhoneNumber } from "@/core/providers/daraja/utils";
 import {
 	hashProviderPayload,
 	serializeProviderPayload,
@@ -663,12 +667,20 @@ export const resolveRefundTaxPortion = async (
 	});
 };
 
+/** Daraja access the payment worker needs to confirm an unsigned STK callback before settling it. */
+export type StkCallbackVerifier = {
+	queues: InternalQueues;
+	breakers: ProviderCircuitBreakers;
+	darajaClientFor: (testClockId: string | null) => DarajaClient;
+};
+
 export const handlePaymentCallbackDurable = async (
 	data: PaymentCallbackJobData,
 	context: PaymentContext,
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 	apiVersion: ApiVersion,
+	verifier?: StkCallbackVerifier,
 ) => {
 	const paymentIntent = await internalAdapter.findPaymentIntentById(
 		data.payment_intent_id,
@@ -684,8 +696,158 @@ export const handlePaymentCallbackDurable = async (
 			adapter,
 			apiVersion,
 			paymentIntent,
+			verifier,
 		),
 	);
+};
+
+// A masked PhoneNumber (e.g. 2547******12) does not normalize and cannot be compared.
+const normalizeComparablePhone = (phoneNumber: string | null | undefined) => {
+	if (!phoneNumber) return null;
+	try {
+		return normalizePhoneNumber(phoneNumber);
+	} catch {
+		return null;
+	}
+};
+
+// Waits before each re-query of an unconfirmed callback; past the last one the status checks settle without its receipt.
+const STK_CALLBACK_VERIFY_DELAYS_MS = [
+	30_000,
+	2 * 60_000,
+	5 * 60_000,
+	15 * 60_000,
+] as const;
+
+const rescheduleStkCallbackVerification = async (
+	data: PaymentCallbackJobData,
+	context: PaymentContext,
+	queues: InternalQueues,
+	reason: string,
+) => {
+	const attempt = data.verification_attempt ?? 0;
+	const delay = STK_CALLBACK_VERIFY_DELAYS_MS[attempt];
+	const fields = {
+		payment: { paymentIntentId: data.payment_intent_id },
+		provider: {
+			provider: data.provider,
+			providerEventId: data.provider_event_id,
+			providerTransactionId: data.provider_transaction_id,
+		},
+		details: { reason, verificationAttempt: attempt },
+	};
+	if (delay === undefined) {
+		context.logger.warn(
+			"Dropping STK callback: Daraja never confirmed it with an STK query",
+			fields,
+		);
+		return;
+	}
+	// The running job still holds `cb-<event id>`, so each retry needs its own id.
+	await enqueuePaymentCallback(
+		queues,
+		{ ...data, verification_attempt: attempt + 1 },
+		{ jobId: `cb-${data.provider_event_id}-v${attempt + 1}`, delay },
+	);
+};
+
+/**
+ * Asks Daraja for the STK outcome. Returns true when the callback may settle. Returns false when
+ * Daraja contradicts it (Daraja's result is queued instead) or is inconclusive (the callback is re-queued).
+ */
+const confirmStkCallbackWithDaraja = async (
+	data: PaymentCallbackJobData,
+	context: PaymentContext,
+	paymentIntent: PaymentIntentResponse,
+	verifier: StkCallbackVerifier,
+): Promise<boolean> => {
+	const success = data.result_code === 0;
+	// Nothing to confirm when the callback cannot move the intent; settlement records it as ignored.
+	if (
+		paymentIntent.status === PaymentIntentStatus.SUCCEEDED ||
+		(!success &&
+			(paymentIntent.status === PaymentIntentStatus.FAILED ||
+				paymentIntent.status === PaymentIntentStatus.CANCELED))
+	) {
+		return true;
+	}
+
+	const darajaClient = resolveRowDarajaClient(
+		verifier.darajaClientFor,
+		paymentIntent.test_clock_id,
+	);
+	let queryResult: STKQueryResponse;
+	try {
+		queryResult = await fireDaraja(
+			verifier.breakers,
+			paymentIntent.test_clock_id,
+			() =>
+				darajaClient.stkQuery({
+					checkout_request_id: data.provider_transaction_id,
+				}),
+		);
+	} catch (error) {
+		await rescheduleStkCallbackVerification(
+			data,
+			context,
+			verifier.queues,
+			error instanceof Error ? error.message : String(error),
+		);
+		return false;
+	}
+
+	if (queryResult.ResponseCode !== "0") {
+		await rescheduleStkCallbackVerification(
+			data,
+			context,
+			verifier.queues,
+			`STK query not accepted (${queryResult.ResponseCode}): ${queryResult.ResponseDescription}`,
+		);
+		return false;
+	}
+
+	const resultCode = queryResult.ResultCode;
+	const darajaSucceeded = resultCode === "0";
+	if (!darajaSucceeded && !TERMINAL_DARAJA_QUERY_RESULT_CODES.has(resultCode)) {
+		await rescheduleStkCallbackVerification(
+			data,
+			context,
+			verifier.queues,
+			`STK query not final (${resultCode}): ${queryResult.ResultDesc}`,
+		);
+		return false;
+	}
+
+	if (darajaSucceeded === success) return true;
+
+	context.logger.warn(
+		success
+			? `STK callback claims success but Daraja reports ${resultCode}`
+			: "STK callback claims failure but Daraja reports success",
+		{
+			payment: { paymentIntentId: paymentIntent.id },
+			provider: {
+				provider: data.provider,
+				providerEventId: data.provider_event_id,
+				providerTransactionId: data.provider_transaction_id,
+			},
+		},
+	);
+	await enqueueProviderPaymentResult(verifier.queues, {
+		provider: data.provider,
+		provider_account_id: data.provider_account_id,
+		payment_intent_id: data.payment_intent_id,
+		provider_transaction_id: data.provider_transaction_id,
+		result_code: darajaSucceeded
+			? 0
+			: Number.isNaN(Number(resultCode))
+				? -1
+				: Number(resultCode),
+		result_description: queryResult.ResultDesc,
+		amount: quantizeToShillingMinorUnits(paymentIntent.amount),
+		raw_callback: queryResult as unknown as Record<string, unknown>,
+	});
+	return false;
 };
 
 const settlePaymentCallback = async (
@@ -695,8 +857,14 @@ const settlePaymentCallback = async (
 	adapter: DBAdapter,
 	apiVersion: ApiVersion,
 	paymentIntent: PaymentIntentResponse,
+	verifier?: StkCallbackVerifier,
 ) => {
 	const success = data.result_code === 0;
+	// Status-query results carry no merchant_request_id; keep the push's so a late callback still matches.
+	const merchantRequestId =
+		data.merchant_request_id ??
+		((paymentIntent.provider_metadata as Record<string, unknown> | null)
+			?.merchant_request_id as string | undefined);
 
 	// M-Pesa callbacks are not signed, so a success with a missing or wrong amount is left for the status sweep.
 	if (
@@ -714,6 +882,36 @@ const settlePaymentCallback = async (
 			},
 		);
 		return;
+	}
+
+	if (success) {
+		const reportedPhone = normalizeComparablePhone(data.phone_number);
+		const expectedPhone = normalizeComparablePhone(paymentIntent.phone_number);
+		if (reportedPhone && expectedPhone && reportedPhone !== expectedPhone) {
+			context.logger.warn(
+				"Refusing to settle STK callback: reported phone number does not match the payment intent",
+				{ payment: { paymentIntentId: paymentIntent.id } },
+			);
+			return;
+		}
+	}
+
+	if (data.verify_with_provider) {
+		if (!verifier) {
+			throw new Error(
+				`STK callback for ${data.payment_intent_id} needs Daraja verification but the worker has no Daraja client`,
+			);
+		}
+		if (
+			!(await confirmStkCallbackWithDaraja(
+				data,
+				context,
+				paymentIntent,
+				verifier,
+			))
+		) {
+			return;
+		}
 	}
 
 	if (success) {
@@ -748,7 +946,7 @@ const settlePaymentCallback = async (
 									provider_transaction_id: data.provider_transaction_id,
 									provider_metadata: {
 										...data.raw_callback,
-										merchant_request_id: data.merchant_request_id,
+										merchant_request_id: merchantRequestId,
 										checkout_request_id: data.provider_transaction_id,
 										provider_receipt_number: data.provider_receipt_number,
 									},
@@ -1291,7 +1489,7 @@ const settlePaymentCallback = async (
 									status: PaymentIntentStatus.FAILED,
 									provider_metadata: {
 										...data.raw_callback,
-										merchant_request_id: data.merchant_request_id,
+										merchant_request_id: merchantRequestId,
 										checkout_request_id: data.provider_transaction_id,
 										provider_receipt_number: data.provider_receipt_number,
 									},
@@ -1435,6 +1633,7 @@ export const handlePaymentCallback = async (
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 	apiVersion: ApiVersion,
+	verifier: StkCallbackVerifier,
 ) =>
 	withDuplicateWorkGuard(
 		{
@@ -1471,6 +1670,7 @@ export const handlePaymentCallback = async (
 				internalAdapter,
 				adapter,
 				apiVersion,
+				verifier,
 			),
 	);
 
