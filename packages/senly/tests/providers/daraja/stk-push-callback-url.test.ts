@@ -34,7 +34,13 @@ beforeEach(() => {
 	vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 	vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "precomputed-credential");
 	fetchMock.mockResolvedValue({
-		data: { CheckoutRequestID: "ws_CO_1", ResponseCode: "0" },
+		data: {
+			ResponseCode: "0",
+			MerchantRequestID: "mr_1",
+			CheckoutRequestID: "ws_CO_1",
+			OriginatorConversationID: "oc_1",
+			ConversationID: "AG_1",
+		},
 	});
 });
 
