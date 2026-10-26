@@ -41,8 +41,13 @@ import {
 	processC2BConfirmation,
 	processC2BValidation,
 } from "@/core/providers/daraja/process";
+import { isSimulatorRequest } from "@/core/providers/daraja/simulator/deliver";
 import type { ParsedPullTransaction } from "@/core/providers/daraja/types";
-import { isAllowedDarajaCallbackIp } from "@/core/providers/daraja/utils";
+import {
+	isAllowedDarajaCallbackIp,
+	isDarajaPullConfigured,
+} from "@/core/providers/daraja/utils";
+import { enqueueC2BConfirmationVerification } from "@/core/queue/queues/jobs";
 import type {
 	InvoiceResponse,
 	PaymentIntentResponse,
@@ -944,7 +949,12 @@ export const receiveDarajaC2BConfirmation = () =>
 					}),
 				});
 
-				const result = await processC2BConfirmation(ctx.context, ctx.body);
+				const verifyWithPull =
+					isDarajaPullConfigured() &&
+					!(ctx.request && isSimulatorRequest(ctx.request));
+				const result = await processC2BConfirmation(ctx.context, ctx.body, {
+					verifyWithPull,
+				});
 				providerLog.set({
 					provider: {
 						providerTransactionId: result.callback.transaction_id,
@@ -962,10 +972,39 @@ export const receiveDarajaC2BConfirmation = () =>
 						matched: result.matched,
 						duplicate: result.duplicate,
 						handled: result.handled,
+						rejection: result.rejection ?? null,
+						pending_verification: result.pending_verification ?? false,
 					},
 				});
 
-				if (result.matched && result.invoice_id) {
+				if (result.rejection) {
+					providerLog.warn(
+						"Daraja C2B confirmation names a different BusinessShortCode; settled nothing",
+						{
+							details: {
+								business_short_code: result.callback.business_short_code,
+							},
+						},
+					);
+				} else if (result.pending_verification) {
+					if (ctx.context.internalQueues) {
+						await enqueueC2BConfirmationVerification(
+							ctx.context.internalQueues,
+							{
+								transaction_id: result.callback.transaction_id,
+								transaction_time: result.callback.transaction_time,
+								amount: result.callback.transaction_amount,
+								business_short_code: result.callback.business_short_code,
+								bill_ref_number: result.callback.bill_ref_number,
+								attempt: 0,
+							},
+						);
+					} else {
+						providerLog.warn(
+							"Daraja C2B confirmation awaits Pull verification but no queue is configured; only the Pull sweep can settle it",
+						);
+					}
+				} else if (result.matched && result.invoice_id) {
 					const invoice = await ctx.context.internalAdapter.findInvoiceById(
 						result.invoice_id,
 					);
