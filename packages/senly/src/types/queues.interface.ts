@@ -46,6 +46,10 @@ export interface PaymentCallbackJobData {
 	result_code: number;
 	result_description: string;
 	raw_callback: Record<string, unknown>;
+	/** Set for unsigned HTTP callbacks: the worker confirms the outcome with an STK Push Query before settling. */
+	verify_with_provider?: boolean;
+	/** How many times the STK query left this callback unconfirmed and it was re-queued. */
+	verification_attempt?: number;
 }
 
 export interface PaymentStatusCheckJobData {

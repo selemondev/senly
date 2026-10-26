@@ -625,6 +625,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						internalAdapter,
 						adapter,
 						apiVersion,
+						{ queues, breakers, darajaClientFor },
 					);
 				case "refund_initiation":
 					return handleRefundInitiation(
