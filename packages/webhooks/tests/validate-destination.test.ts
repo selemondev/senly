@@ -66,6 +66,85 @@ describe("validateWebhookDestinationUrl URL policy", () => {
 		},
 	);
 
+	it.each([
+		"https://0.1.2.3",
+		"https://100.64.0.1",
+		"https://100.127.255.255",
+		"https://127.8.9.10",
+		"https://172.31.255.255",
+		"https://192.0.0.8",
+		"https://192.0.2.1",
+		"https://192.88.99.1",
+		"https://198.18.0.1",
+		"https://198.19.255.255",
+		"https://198.51.100.7",
+		"https://203.0.113.9",
+		"https://224.0.0.1",
+		"https://239.255.255.250",
+		"https://240.0.0.1",
+		"https://255.255.255.255",
+	])("rejects special-purpose IPv4 literal %s", async (url) => {
+		await expect(validateWebhookDestinationUrl(url)).rejects.toMatchObject({
+			name: "WebhookDeliveryError",
+			message: expect.stringContaining("blocked private IPv4 address"),
+			retryable: false,
+		});
+	});
+
+	it.each([
+		"https://[::7f00:1]",
+		"https://[::ffff:169.254.169.254]",
+		"https://[::ffff:0:a00:1]",
+		"https://[64:ff9b::a9fe:a9fe]",
+		"https://[64:ff9b:1::1]",
+		"https://[100::1]",
+		"https://[2001::1]",
+		"https://[2001:1ff::1]",
+		"https://[2001:db8::1]",
+		"https://[2002:a9fe:a9fe::1]",
+		"https://[3fff::1]",
+		"https://[fec0::1]",
+		"https://[ff02::1]",
+	])("rejects special-purpose IPv6 literal %s", async (url) => {
+		await expect(validateWebhookDestinationUrl(url)).rejects.toMatchObject({
+			name: "WebhookDeliveryError",
+			message: expect.stringContaining("blocked private IPv6 address"),
+			retryable: false,
+		});
+	});
+
+	it.each([
+		"https://100.63.255.255",
+		"https://100.128.0.1",
+		"https://198.17.255.255",
+		"https://198.20.0.1",
+		"https://223.255.255.254",
+		"https://[2001:200::1]",
+		"https://[64:ff9c::1]",
+	])("accepts public address %s next to a blocked range", async (url) => {
+		await expect(validateWebhookDestinationUrl(url)).resolves.toBeUndefined();
+	});
+
+	it.each([
+		["https://[64:ff9b::a9fe:a9fe]", "169.254.169.254"],
+		["https://[::ffff:127.0.0.1]", "127.0.0.1"],
+		["https://[::ffff:0:a00:1]", "10.0.0.1"],
+	])("rejects %s, which embeds blocked IPv4 %s", async (url) => {
+		await expect(validateWebhookDestinationUrl(url)).rejects.toMatchObject({
+			name: "WebhookDeliveryError",
+			message: expect.stringContaining("blocked private IPv6 address"),
+			retryable: false,
+		});
+	});
+
+	it.each([
+		["https://[64:ff9b::808:808]", "8.8.8.8"],
+		["https://[::ffff:8.8.8.8]", "8.8.8.8"],
+		["https://[::ffff:0:808:808]", "8.8.8.8"],
+	])("accepts %s, which embeds public IPv4 %s", async (url) => {
+		await expect(validateWebhookDestinationUrl(url)).resolves.toBeUndefined();
+	});
+
 	it("requires a resolver for non-literal hostnames", async () => {
 		await expect(
 			validateWebhookDestinationUrl("https://example.com/hooks"),

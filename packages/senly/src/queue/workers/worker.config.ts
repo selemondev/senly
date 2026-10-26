@@ -1,14 +1,9 @@
-import { lookup } from "node:dns/promises";
-
 import type { EmailAdapter } from "@senly/email";
 import { createProviderError, WebhookDeliveryError } from "@senly/errors";
 import { createWorkerLog, flushRuntimeLogs } from "@senly/logger";
 import type { RefundStatus, WebHookTrigger } from "@senly/shared";
 import { EventsEnum, PaymentIntentStatus, WebHookStatus } from "@senly/shared";
-import {
-	validateWebhookDestinationUrl,
-	webhookDeliveryHeaders,
-} from "@senly/webhooks";
+import { webhookDeliveryHeaders } from "@senly/webhooks";
 import type { ConnectionOptions, Job } from "bullmq";
 import { UnrecoverableError, Worker } from "bullmq";
 
@@ -72,6 +67,11 @@ import {
 	enqueueWebhookDelivery,
 } from "../queues/jobs";
 import {
+	postWebhook,
+	validateWebhookDestination,
+	webhookFailureMessage,
+} from "./webhook-request";
+import {
 	enqueueDueSubscriptionDunning,
 	enqueueDueSubscriptionResumes,
 	handleBenefitFulfillmentSweep,
@@ -93,11 +93,6 @@ import {
 	handleSubscriptionTrialEnd,
 	markRefundInitiationFailed,
 } from "./worker";
-
-const resolveWebhookHostname = async (hostname: string) =>
-	(await lookup(hostname, { all: true, verbatim: true })).map(
-		(record) => record.address,
-	);
 
 export interface WorkerDependencies {
 	context: PaymentContext;
@@ -431,19 +426,11 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			const start = realClock.now().getTime();
 
 			try {
-				await validateWebhookDestinationUrl(url, {
-					resolveHostname: resolveWebhookHostname,
-				});
+				await validateWebhookDestination(url);
 
-				const response = (await breaker.fire(async () => {
-					const res = await fetch(url, {
-						method: "POST",
-						headers,
-						body,
-						signal: AbortSignal.timeout(10_000),
-					});
-					return res;
-				})) as Response;
+				const response = (await breaker.fire(() =>
+					postWebhook(url, { headers, body }),
+				)) as Response;
 
 				const responseTime = realClock.now().getTime() - start;
 				const responseBody = await response.text().catch(() => "");
@@ -491,7 +478,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					return;
 				}
 
-				const error = `HTTP ${response.status}: ${responseSummary}`;
+				const error = webhookFailureMessage(response, responseSummary);
 
 				await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
 					delivery_id,

@@ -36,36 +36,107 @@ const getIpFamily = (address: string) => {
 	return 0;
 };
 
-const isIPv4Private = (address: string) => {
-	const [a, b] = address.split(".").map(Number);
-	if (a === undefined || b === undefined) return false;
+const parseIPv4 = (address: string) =>
+	address
+		.split(".")
+		.reduce((value, octet) => (value << 8n) | BigInt(octet), 0n);
 
-	return (
-		a === 10 ||
-		a === 127 ||
-		a === 0 ||
-		(a === 169 && b === 254) ||
-		(a === 172 && b >= 16 && b <= 31) ||
-		(a === 192 && b === 168)
+const parseIPv6 = (normalized: string) => {
+	const [head = "", tail] = normalized.split("::");
+	const headHextets = head ? head.split(":") : [];
+	const tailHextets = tail ? tail.split(":") : [];
+	const hextets =
+		tail === undefined
+			? headHextets
+			: [
+					...headHextets,
+					...Array<string>(8 - headHextets.length - tailHextets.length).fill(
+						"0",
+					),
+					...tailHextets,
+				];
+	return hextets.reduce(
+		(value, hextet) => (value << 16n) | BigInt(Number.parseInt(hextet, 16)),
+		0n,
 	);
 };
+
+type Cidr = readonly [base: bigint, prefixLength: number];
+
+const ipv4Cidr = (base: string, prefixLength: number): Cidr => [
+	parseIPv4(base),
+	prefixLength,
+];
+
+const ipv6Cidr = (base: string, prefixLength: number): Cidr => [
+	parseIPv6(base),
+	prefixLength,
+];
+
+// IANA special-purpose registries plus multicast and reserved space; nothing here is a public webhook host.
+const BLOCKED_IPV4_RANGES: readonly Cidr[] = [
+	ipv4Cidr("0.0.0.0", 8),
+	ipv4Cidr("10.0.0.0", 8),
+	ipv4Cidr("100.64.0.0", 10),
+	ipv4Cidr("127.0.0.0", 8),
+	ipv4Cidr("169.254.0.0", 16),
+	ipv4Cidr("172.16.0.0", 12),
+	ipv4Cidr("192.0.0.0", 24),
+	ipv4Cidr("192.0.2.0", 24),
+	ipv4Cidr("192.88.99.0", 24),
+	ipv4Cidr("192.168.0.0", 16),
+	ipv4Cidr("198.18.0.0", 15),
+	ipv4Cidr("198.51.100.0", 24),
+	ipv4Cidr("203.0.113.0", 24),
+	ipv4Cidr("224.0.0.0", 4),
+	ipv4Cidr("240.0.0.0", 4),
+];
+
+const IPV4_EMBEDDING_IPV6_RANGES: readonly Cidr[] = [
+	ipv6Cidr("::ffff:0:0", 96),
+	ipv6Cidr("::ffff:0:0:0", 96),
+	ipv6Cidr("64:ff9b::", 96),
+];
+
+const BLOCKED_IPV6_RANGES: readonly Cidr[] = [
+	ipv6Cidr("::", 96),
+	ipv6Cidr("64:ff9b:1::", 48),
+	ipv6Cidr("100::", 64),
+	ipv6Cidr("2001::", 23),
+	ipv6Cidr("2001:db8::", 32),
+	ipv6Cidr("2002::", 16),
+	ipv6Cidr("3fff::", 20),
+	ipv6Cidr("fc00::", 7),
+	ipv6Cidr("fe80::", 10),
+	ipv6Cidr("fec0::", 10),
+	ipv6Cidr("ff00::", 8),
+];
+
+const inRanges = (
+	value: bigint,
+	bits: number,
+	ranges: readonly Cidr[],
+): boolean =>
+	ranges.some(
+		([base, prefixLength]) =>
+			value >> BigInt(bits - prefixLength) ===
+			base >> BigInt(bits - prefixLength),
+	);
+
+const isIPv4Private = (address: string) =>
+	inRanges(parseIPv4(address), 32, BLOCKED_IPV4_RANGES);
 
 const isIPv6Private = (address: string) => {
 	const normalized = normalizeIpv6Address(address);
 	if (!normalized) return false;
-
-	const firstHextet = Number.parseInt(normalized.split(":", 1)[0] ?? "", 16);
-	return (
-		normalized === "::1" ||
-		normalized === "::" ||
-		normalized.startsWith("::ffff:") ||
-		normalized.startsWith("fc") ||
-		normalized.startsWith("fd") ||
-		(firstHextet & 0xffc0) === 0xfe80
-	);
+	const value = parseIPv6(normalized);
+	if (inRanges(value, 128, IPV4_EMBEDDING_IPV6_RANGES)) {
+		return inRanges(value & 0xffff_ffffn, 32, BLOCKED_IPV4_RANGES);
+	}
+	return inRanges(value, 128, BLOCKED_IPV6_RANGES);
 };
 
-const assertAllowedIp = (address: string) => {
+const assertAllowedIp = (address: string): void => {
 	const family = getIpFamily(address);
 	if (family === 0) {
 		throw new WebhookDeliveryError(
