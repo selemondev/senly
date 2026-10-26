@@ -1,6 +1,7 @@
 import { ApiError } from "@senly/errors";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
+import { createDarajaClient } from "@/core/providers/daraja/client";
 import {
 	classifyProviderInitiationFailure,
 	outcomeUnknownMessage,
@@ -12,6 +13,7 @@ import {
 	handleRefundInitiation,
 } from "@/core/queue/workers/worker";
 import type { InternalAdapter } from "@/core/types/context";
+import type { $fetch } from "@/core/utils/fetch";
 
 describe("classifyProviderInitiationFailure", () => {
 	test("an ApiError is a definitive provider rejection", () => {
@@ -116,6 +118,64 @@ describe("handlePaymentInitiation ambiguity", () => {
 				() => darajaClient as never,
 			),
 		).rejects.toBeInstanceOf(ApiError);
+	});
+
+	describe("with an unreadable STK push acknowledgement", () => {
+		afterEach(() => {
+			vi.unstubAllEnvs();
+		});
+
+		test.each([
+			["an HTML 200", "<html><body>Maintenance</body></html>"],
+			[
+				"JSON without CheckoutRequestID",
+				{ ResponseCode: "0", MerchantRequestID: "mr_1" },
+			],
+		])("%s stores no ids and schedules no status check", async (_, data) => {
+			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
+			vi.stubEnv("DARAJA_PASS_KEY", "pass-key");
+			const adapter = makeAdapter();
+			const queueAccess: PropertyKey[] = [];
+			const queues = new Proxy(
+				{},
+				{
+					get: (_target, key) => {
+						queueAccess.push(key);
+						return undefined;
+					},
+				},
+			);
+			// SAFETY: the client only calls `$fetch(path, { method, body })` and reads `data`/`error`.
+			const fetch = (async () => ({
+				data,
+				error: null,
+			})) as unknown as typeof $fetch;
+			const darajaClient = createDarajaClient({
+				baseURL: "https://acme.test/api/billing",
+				fetch,
+			});
+
+			await handlePaymentInitiation(
+				jobData as never,
+				adapter as unknown as InternalAdapter,
+				queues as never,
+				passThroughBreaker as never,
+				() => darajaClient,
+			);
+
+			expect(queueAccess).toEqual([]);
+			expect(adapter.updates).toHaveLength(1);
+			expect(adapter.updates[0]).not.toHaveProperty("provider_transaction_id");
+			expect(adapter.updates[0]!.provider_metadata).not.toHaveProperty(
+				"checkout_request_id",
+			);
+			expect(adapter.updates[0]!.last_error).toMatchObject({
+				code: PROVIDER_OUTCOME_UNKNOWN_CODE,
+			});
+			expect(adapter.updates[0]!.provider_metadata).toMatchObject({
+				initiation_outcome: "unknown",
+			});
+		});
 	});
 });
 
