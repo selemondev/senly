@@ -223,7 +223,7 @@ const c2bTransactionCreatedEventKey = (providerTransactionId: string) =>
 const assertDarajaCallbackIp = (clientIp: string | null): string => {
 	if (!clientIp) {
 		throw new ApiError(
-			"Could not determine callback source IP",
+			"Could not determine the callback source IP. Set trustedIpHeaders in createSenly to the header the proxy or tunnel writes the client IP to.",
 			"DARAJA_CALLBACK_SOURCE_IP_MISSING",
 			403,
 		);
@@ -749,9 +749,7 @@ export const receiveDarajaC2BValidation = () =>
 		},
 		async (ctx) => {
 			const startedAt = realClock.now().getTime();
-			const sourceIp = getCallbackSourceIp(ctx.request, {
-				trustedIpHeaders: ctx.context.options.trustedIpHeaders,
-			});
+			const sourceIp = getCallbackSourceIp(ctx.request, ctx.context.options);
 			try {
 				await assertDarajaCallbackSourceNotBlocked(
 					ctx.context,
@@ -919,9 +917,7 @@ export const receiveDarajaC2BConfirmation = () =>
 		},
 		async (ctx) => {
 			const startedAt = realClock.now().getTime();
-			const sourceIp = getCallbackSourceIp(ctx.request, {
-				trustedIpHeaders: ctx.context.options.trustedIpHeaders,
-			});
+			const sourceIp = getCallbackSourceIp(ctx.request, ctx.context.options);
 			try {
 				await assertDarajaCallbackSourceNotBlocked(
 					ctx.context,
