@@ -1,0 +1,382 @@
+import { ApiError, EndpointError } from "@senly/errors";
+import { CollectionMethod, Currency, InvoiceStatus } from "@senly/shared";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+
+import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import {
+	confirmPaymentIntent,
+	createPaymentIntent,
+	updatePaymentIntent,
+} from "@/core/api/routes/payment-intents/index";
+import { stripPrefix } from "@/core/db/utils";
+import type { InvoiceResponse } from "@/core/schemas";
+import type { PaymentContext } from "@/core/types/context";
+import type { RateLimiters } from "@/core/types/redis";
+import type { TestDatabase } from "@/test-support/pg-harness";
+import {
+	createTestDatabase,
+	integrationUnavailableReason,
+} from "@/test-support/pg-harness";
+
+const skip = integrationUnavailableReason();
+const passthrough = createPaymentMiddleware(async () => ({}));
+const rateLimiters = {
+	read: passthrough,
+	create: passthrough,
+	update: passthrough,
+	delete: passthrough,
+} as unknown as RateLimiters;
+
+const INVOICE_TOTAL = 100_000;
+
+type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+
+interface Outcome {
+	status: number;
+	code: string | null;
+	message: string | null;
+	body: Record<string, unknown> | null;
+}
+
+describe.skipIf(skip !== null)(
+	"payment intents linked to an invoice (real PostgreSQL)",
+	() => {
+		let kit: TestDatabase;
+		let context: PaymentContext;
+
+		beforeAll(async () => {
+			kit = await createTestDatabase();
+			context = {
+				options: { version: "2026-08-27" },
+				version: "2026-08-27",
+				appName: "test",
+				baseURL: "https://merchant.example.com",
+				tunnelURL: "",
+				adapter: kit.adapter,
+				internalAdapter: kit.internalAdapter,
+				runtimeEvents: { emit: <T>(value: T) => value },
+				requestId: "payment-intent-invoice-link-test",
+				plugins: [],
+				pluginEvents: {},
+				logger: {
+					debug: () => {},
+					info: () => {},
+					warn: () => {},
+					error: () => {},
+				},
+			} as unknown as PaymentContext;
+		}, 120_000);
+
+		afterAll(async () => {
+			await kit?.teardown();
+		});
+
+		const invoke = async (
+			endpoint: unknown,
+			input: Record<string, unknown>,
+		): Promise<Outcome> => {
+			try {
+				const response = (await (endpoint as DirectEndpoint)({
+					context,
+					...input,
+					request: new Request("https://merchant.example.com", {
+						method: "POST",
+						headers: { "idempotency-key": `key-${crypto.randomUUID()}` },
+					}),
+					asResponse: true,
+				})) as Response;
+				return {
+					status: response.status,
+					code: null,
+					message: null,
+					body: (await response.json()) as Record<string, unknown>,
+				};
+			} catch (error) {
+				const cause = error instanceof EndpointError ? error.cause : error;
+				if (cause instanceof ApiError) {
+					return {
+						status: Number(cause.statusCode),
+						code: cause.errorCode,
+						message: cause.message,
+						body: null,
+					};
+				}
+				throw error;
+			}
+		};
+
+		let seq = 0;
+		const seedCustomer = () => {
+			seq += 1;
+			return kit.internalAdapter.createCustomer({
+				email: `invoice-link-${Date.now()}-${seq}@example.com`,
+				first_name: "Wanjiku",
+				phone_number: `+2547${String(seq).padStart(8, "0")}`,
+			});
+		};
+
+		const seedInvoice = async (
+			customerId: string,
+			finalize = true,
+		): Promise<InvoiceResponse> => {
+			const draft = await kit.internalAdapter.createInvoice({
+				customer_id: customerId,
+				collection_method: CollectionMethod.SEND_INVOICE,
+				days_until_due: 7,
+			});
+			await kit.internalAdapter.createInvoiceItem({
+				invoice_id: draft.id,
+				description: "Consulting",
+				quantity: 1,
+				unit_amount: INVOICE_TOTAL,
+				currency: Currency.KES,
+			});
+			if (!finalize) return draft;
+			const open = await kit.internalAdapter.finalizeInvoice(draft.id);
+			if (!open) throw new Error("finalize returned nothing");
+			return open;
+		};
+
+		const create = (body: Record<string, unknown>) =>
+			invoke(createPaymentIntent(rateLimiters), {
+				method: "POST",
+				body: { phone_number: "+254712345678", ...body },
+			});
+
+		const intentsFor = async (invoiceId: string) =>
+			(
+				await kit.pool.query(
+					"select id from payment_intents where invoice_id = $1",
+					[stripPrefix(invoiceId)],
+				)
+			).rowCount;
+
+		test("rejects an amount above the invoice's amount due", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedInvoice(customer.id);
+
+			const outcome = await create({
+				amount: INVOICE_TOTAL + 1,
+				customer_id: customer.id,
+				invoice_id: invoice.id,
+			});
+
+			expect(outcome).toMatchObject({
+				status: 400,
+				code: "PAYMENT_AMOUNT_EXCEEDS_INVOICE_BALANCE",
+			});
+			expect(outcome.message).toContain(`at most ${INVOICE_TOTAL}`);
+			expect(await intentsFor(invoice.id)).toBe(0);
+		});
+
+		test("rejects another customer's invoice", async () => {
+			const owner = await seedCustomer();
+			const other = await seedCustomer();
+			const invoice = await seedInvoice(owner.id);
+
+			const outcome = await create({
+				amount: INVOICE_TOTAL,
+				customer_id: other.id,
+				invoice_id: invoice.id,
+			});
+
+			expect(outcome).toMatchObject({
+				status: 400,
+				code: "INVOICE_CUSTOMER_MISMATCH",
+			});
+			expect(outcome.message).toContain(owner.id);
+			expect(await intentsFor(invoice.id)).toBe(0);
+		});
+
+		test.each([
+			["DRAFT", InvoiceStatus.DRAFT],
+			["VOID", InvoiceStatus.VOID],
+			["PAID", InvoiceStatus.PAID],
+		])("rejects a %s invoice", async (_name, status) => {
+			const customer = await seedCustomer();
+			const invoice = await seedInvoice(
+				customer.id,
+				status !== InvoiceStatus.DRAFT,
+			);
+			if (status === InvoiceStatus.VOID) {
+				await kit.internalAdapter.voidInvoice(invoice.id);
+			}
+			if (status === InvoiceStatus.PAID) {
+				await kit.internalAdapter.payInvoiceIfCurrent(
+					invoice.id,
+					[InvoiceStatus.OPEN],
+					{ amount_paid: INVOICE_TOTAL },
+				);
+			}
+
+			const outcome = await create({
+				amount: 1,
+				customer_id: customer.id,
+				invoice_id: invoice.id,
+			});
+
+			expect(outcome).toMatchObject({ status: 409, code: "INVOICE_NOT_OPEN" });
+			expect(outcome.message).toContain(status);
+			expect(await intentsFor(invoice.id)).toBe(0);
+		});
+
+		test("accepts exactly the amount due", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedInvoice(customer.id);
+
+			const outcome = await create({
+				amount: INVOICE_TOTAL,
+				customer_id: customer.id,
+				invoice_id: invoice.id,
+			});
+
+			expect(outcome.status).toBe(201);
+			expect(outcome.body).toMatchObject({
+				amount: INVOICE_TOTAL,
+				invoice_id: invoice.id,
+			});
+		});
+
+		test("accepts a partial amount", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedInvoice(customer.id);
+
+			const outcome = await create({
+				amount: 40_000,
+				customer_id: customer.id,
+				invoice_id: invoice.id,
+			});
+
+			expect(outcome.status).toBe(201);
+		});
+
+		test("measures the balance from amount due after a partial payment", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedInvoice(customer.id);
+			await kit.internalAdapter.payInvoiceIfCurrent(
+				invoice.id,
+				[InvoiceStatus.OPEN],
+				{ amount_paid: 60_000 },
+			);
+
+			const over = await create({
+				amount: 40_001,
+				customer_id: customer.id,
+				invoice_id: invoice.id,
+			});
+			const exact = await create({
+				amount: 40_000,
+				customer_id: customer.id,
+				invoice_id: invoice.id,
+			});
+
+			expect(over).toMatchObject({
+				status: 400,
+				code: "PAYMENT_AMOUNT_EXCEEDS_INVOICE_BALANCE",
+			});
+			expect(exact.status).toBe(201);
+		});
+
+		test("rejects an update that raises the amount above the amount due", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedInvoice(customer.id);
+			const created = await create({
+				amount: 50_000,
+				customer_id: customer.id,
+				invoice_id: invoice.id,
+			});
+			const id = String(created.body?.id);
+			const update = (amount: number) =>
+				invoke(updatePaymentIntent(rateLimiters), {
+					method: "PUT",
+					params: { id },
+					body: { amount },
+				});
+
+			const over = await update(INVOICE_TOTAL + 1);
+			const exact = await update(INVOICE_TOTAL);
+
+			expect(over).toMatchObject({
+				status: 400,
+				code: "PAYMENT_AMOUNT_EXCEEDS_INVOICE_BALANCE",
+			});
+			expect(exact.status).toBe(200);
+			expect(exact.body).toMatchObject({ amount: INVOICE_TOTAL });
+		});
+
+		test("replays a completed create after its invoice is paid", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedInvoice(customer.id);
+			const key = `replay-${crypto.randomUUID()}`;
+			const send = () =>
+				(createPaymentIntent(rateLimiters) as unknown as DirectEndpoint)({
+					method: "POST",
+					body: {
+						amount: INVOICE_TOTAL,
+						phone_number: "+254712345678",
+						customer_id: customer.id,
+						invoice_id: invoice.id,
+					},
+					context,
+					request: new Request("https://merchant.example.com", {
+						method: "POST",
+						headers: { "idempotency-key": key },
+					}),
+					asResponse: true,
+				}) as Promise<Response>;
+
+			const first = await send();
+			await kit.internalAdapter.payInvoiceIfCurrent(
+				invoice.id,
+				[InvoiceStatus.OPEN],
+				{ amount_paid: INVOICE_TOTAL },
+			);
+			const retry = await send();
+
+			expect(first.status).toBe(201);
+			expect(retry.status).toBe(201);
+			const firstBody: unknown = await first.json();
+			const retryBody: unknown = await retry.json();
+			expect(retryBody).toEqual(firstBody);
+		});
+
+		test("refuses to confirm once the invoice is paid by another payment", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedInvoice(customer.id);
+			const created = await create({
+				amount: INVOICE_TOTAL,
+				customer_id: customer.id,
+				invoice_id: invoice.id,
+			});
+			const id = String(created.body?.id);
+			await kit.internalAdapter.payInvoiceIfCurrent(
+				invoice.id,
+				[InvoiceStatus.OPEN],
+				{ amount_paid: INVOICE_TOTAL },
+			);
+			const touchedQueues: string[] = [];
+			const recordingQueues = new Proxy(
+				{},
+				{
+					get: (_target, name) => {
+						touchedQueues.push(String(name));
+						return undefined;
+					},
+				},
+			);
+
+			const outcome = await invoke(confirmPaymentIntent(rateLimiters), {
+				method: "POST",
+				params: { id },
+				body: {},
+				context: { ...context, internalQueues: recordingQueues },
+			});
+
+			expect(outcome).toMatchObject({ status: 409, code: "INVOICE_NOT_OPEN" });
+			expect(outcome.message).toContain(InvoiceStatus.PAID);
+			expect(touchedQueues).toEqual([]);
+			const intent = await kit.internalAdapter.findPaymentIntentById(id);
+			expect(intent?.status).toBe(created.body?.status);
+		});
+	},
+);

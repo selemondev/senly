@@ -11,7 +11,7 @@ Customers on a clock live at the clock's time. Every other customer stays on rea
 
 ## Turn On Test Clocks
 
-Set `testClocks: true` where the Senly instance is created.
+Set `testClocks: true` where the Senly instance is created. Test clocks run only when `NODE_ENV` is `development`.
 
 ```ts title="src/billing.ts"
 import { createSenly } from "@senly/core";
@@ -20,15 +20,28 @@ export const billing = createSenly({
 	appName: "Acme",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
-	testClocks: process.env.NODE_ENV !== "production",
+	testClocks: process.env.NODE_ENV === "development",
 });
 ```
 
-<Callout type="warn" title="Production refuses test clocks">
-	When `testClocks` is `true` and `NODE_ENV` is `production`, `createSenly`
-	throws `TEST_CLOCKS_NOT_ALLOWED_IN_PRODUCTION` at startup. A clock fakes
-	payments and changes billing time, so it must never run next to real money.
+<Callout type="warn" title="Only development runs test clocks">
+	When `testClocks` is `true` and `NODE_ENV` is not `development`, `createSenly`
+	throws `TEST_CLOCKS_NOT_ALLOWED_IN_PRODUCTION` at startup. That covers `test`,
+	`staging`, `production` and an unset `NODE_ENV`. A clock fakes payments and
+	changes billing time, so it must never run next to real money.
 </Callout>
+
+Vitest sets `NODE_ENV` to `test`. A test suite that uses test clocks runs with `NODE_ENV=development`, for example through `test.env` in the Vitest config.
+
+```ts title="vitest.config.ts"
+import { defineConfig } from "vitest/config";
+
+export default defineConfig({
+	test: {
+		env: { NODE_ENV: "development" },
+	},
+});
+```
 
 With `testClocks` off, every test clock route and method fails with `TEST_CLOCKS_DISABLED` (404).
 
@@ -250,19 +263,19 @@ Errors use the standard Senly error body. `message` says what happened and what 
 }
 ```
 
-| Code                                    | Status  | Meaning                                                          | Fix                                                                         |
-| --------------------------------------- | ------- | ---------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `TEST_CLOCKS_DISABLED`                  | 404     | `testClocks` is not set.                                         | Add `testClocks: true` to `createSenly` and restart the app.                |
-| `TEST_CLOCKS_NOT_ALLOWED_IN_PRODUCTION` | Startup | `testClocks` is set while `NODE_ENV` is `production`.            | Remove `testClocks: true` from the production config.                       |
-| `TEST_CLOCK_NOT_FOUND`                  | 404     | No clock has this id.                                            | List clocks to find the right id.                                           |
-| `TEST_CLOCK_TIME_BACKWARDS`             | 400     | `to` is not after the clock's `frozen_time`.                     | Choose a later time. Clocks only move forward.                              |
-| `TEST_CLOCK_ADVANCING`                  | 409     | The clock is already advancing, or is being deleted mid-advance. | Wait for `test_clock.ready`, then try again.                                |
-| `TEST_CLOCK_ADVANCE_TOO_FAR`            | 400     | `to` is past the advance limit.                                  | Advance to `context.latest_allowed_to`, then advance again.                 |
-| `TEST_CLOCK_CUSTOMER_LIMIT`             | 400     | The clock already has 100 customers.                             | Create another clock.                                                       |
-| `TEST_CLOCK_CUSTOMER_IMMUTABLE`         | 400     | A customer update tried to change `test_clock_id`.               | Create a new customer on the other clock.                                   |
-| `INVALID_TEST_CLOCK_OUTCOME`            | 400     | A queued outcome is not one of the allowed names.                | Use a value from `context.allowed`.                                         |
-| `TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK`       | 400     | The paybill account belongs to a customer outside the clock.     | Use an account on this clock, or an unknown one to test a rejected payment. |
-| `TEST_CLOCK_ADVANCE_FAILED`             | 500     | An event failed during the advance. Thrown by `advanceAndWait`.  | Read `context.cause`, fix it, and advance again to resume.                  |
+| Code                                    | Status  | Meaning                                                          | Fix                                                                                      |
+| --------------------------------------- | ------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `TEST_CLOCKS_DISABLED`                  | 404     | `testClocks` is not set.                                         | Add `testClocks: true` to `createSenly` and restart the app with `NODE_ENV=development`. |
+| `TEST_CLOCKS_NOT_ALLOWED_IN_PRODUCTION` | Startup | `testClocks` is set while `NODE_ENV` is not `development`.       | Run the app with `NODE_ENV=development`, or remove `testClocks: true`.                   |
+| `TEST_CLOCK_NOT_FOUND`                  | 404     | No clock has this id.                                            | List clocks to find the right id.                                                        |
+| `TEST_CLOCK_TIME_BACKWARDS`             | 400     | `to` is not after the clock's `frozen_time`.                     | Choose a later time. Clocks only move forward.                                           |
+| `TEST_CLOCK_ADVANCING`                  | 409     | The clock is already advancing, or is being deleted mid-advance. | Wait for `test_clock.ready`, then try again.                                             |
+| `TEST_CLOCK_ADVANCE_TOO_FAR`            | 400     | `to` is past the advance limit.                                  | Advance to `context.latest_allowed_to`, then advance again.                              |
+| `TEST_CLOCK_CUSTOMER_LIMIT`             | 400     | The clock already has 100 customers.                             | Create another clock.                                                                    |
+| `TEST_CLOCK_CUSTOMER_IMMUTABLE`         | 400     | A customer update tried to change `test_clock_id`.               | Create a new customer on the other clock.                                                |
+| `INVALID_TEST_CLOCK_OUTCOME`            | 400     | A queued outcome is not one of the allowed names.                | Use a value from `context.allowed`.                                                      |
+| `TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK`       | 400     | The paybill account belongs to a customer outside the clock.     | Use an account on this clock, or an unknown one to test a rejected payment.              |
+| `TEST_CLOCK_ADVANCE_FAILED`             | 500     | An event failed during the advance. Thrown by `advanceAndWait`.  | Read `context.cause`, fix it, and advance again to resume.                               |
 
 A `FAILED` clock's `failure` and the `test_clock.failed` webhook carry the same `{ code, message, context }` as the thrown `TEST_CLOCK_ADVANCE_FAILED` error. The CLI reports each code with the same name, a reason, and a command that fixes it.
 

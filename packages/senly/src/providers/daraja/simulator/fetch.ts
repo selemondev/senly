@@ -3,10 +3,12 @@ import type { TestClockOutcomeName } from "@senly/errors";
 import { now } from "@/core/context/clock";
 import type { InternalAdapter } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
+import type { RedisClient } from "@/core/types/redis";
 import type { $fetch as defaultFetch } from "@/core/utils/fetch";
 
 import { c2bValidationResponseSchema } from "../contracts";
 import { buildC2BConfirmationFromPull } from "../process";
+import { findIssuedTransactionStatusQuery } from "../status-query";
 import { formatDarajaTimestamp } from "../time";
 import type {
 	ReversalResponse,
@@ -45,6 +47,7 @@ export type SimulatorDeps = {
 	internalAdapter: InternalAdapter;
 	deliver: SimulatorDeliver;
 	queues: InternalQueues;
+	redis: Pick<RedisClient, "get">;
 };
 
 const stkPush = async (
@@ -224,6 +227,7 @@ const transactionStatus = async (
 		deps.testClockId,
 		reference,
 	);
+	const originatorConversationId = crypto.randomUUID();
 	const conversationId = `AG_${crypto.randomUUID()}`;
 
 	if (outcome && outcome !== "no_response") {
@@ -233,16 +237,21 @@ const transactionStatus = async (
 			deliver: deps.deliver,
 			url: payload.ResultURL,
 			body: resultBody({
-				originatorConversationId: reference,
+				originatorConversationId,
 				conversationId,
 				outcome,
 				transactionStatus: outcome === "success" ? "Completed" : "Failed",
 			}),
+			ready: async () =>
+				(await findIssuedTransactionStatusQuery(
+					deps.redis,
+					originatorConversationId,
+				)) !== null,
 		});
 	}
 
 	return ok({
-		OriginatorConversationID: crypto.randomUUID(),
+		OriginatorConversationID: originatorConversationId,
 		ConversationID: conversationId,
 		ResponseCode: "0",
 		ResponseDescription: "Accept the service request successfully.",

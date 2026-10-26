@@ -1,7 +1,9 @@
+import { parseDarajaTimestamp } from "@/core/providers/daraja/time";
 import type {
 	ParsedPullTransaction,
 	ParsedPullTransactions,
 } from "@/core/providers/daraja/types";
+import type { C2BConfirmationVerificationJobData } from "@/core/types/queues.interface";
 
 // A discarded C2B confirmation still settles here; TransID dedup converges it with any later live callback.
 export type PulledRecoveryOutcome = "recovered" | "duplicate" | "unmatched";
@@ -90,4 +92,128 @@ export const sweepPulledTransactions = async (
 	}
 
 	return summary;
+};
+
+/** Daraja reads the Pull window as EAT (UTC+3), so format in EAT whatever the host timezone. */
+export const formatPullWindowDate = (epochMs: number): string => {
+	const eat = new Date(epochMs + 3 * 60 * 60_000);
+	const pad = (n: number) => String(n).padStart(2, "0");
+	return (
+		`${eat.getUTCFullYear()}-${pad(eat.getUTCMonth() + 1)}-${pad(eat.getUTCDate())} ` +
+		`${pad(eat.getUTCHours())}:${pad(eat.getUTCMinutes())}:${pad(eat.getUTCSeconds())}`
+	);
+};
+
+/** Waits before each re-check; after the last one the scheduled Pull sweep is the backstop. */
+export const C2B_VERIFICATION_RETRY_DELAYS_MS = [30_000, 120_000, 600_000];
+
+const C2B_VERIFICATION_WINDOW_MS = 10 * 60_000;
+const PULL_MAX_LOOKBACK_MS = 48 * 60 * 60_000;
+
+export type C2BVerificationOutcome =
+	| PulledRecoveryOutcome
+	| "rescheduled"
+	| "not_found";
+
+export interface VerifyC2BConfirmationDeps {
+	nowMs: number;
+	pullPage: (
+		window: { start_date: string; end_date: string },
+		offset: number,
+	) => Promise<ParsedPullTransactions>;
+	recover: (tx: ParsedPullTransaction) => Promise<PulledRecoveryOutcome>;
+	reschedule: (
+		data: C2BConfirmationVerificationJobData,
+		delayMs: number,
+	) => Promise<unknown>;
+	maxPages?: number;
+	logger?: {
+		warn: (message: string, fields?: Record<string, unknown>) => void;
+	};
+}
+
+/** Settles a live C2B confirmation only from the Pull row with the same TransID, never from its payload. */
+export const verifyC2BConfirmation = async (
+	job: C2BConfirmationVerificationJobData,
+	deps: VerifyC2BConfirmationDeps,
+): Promise<C2BVerificationOutcome> => {
+	const retry = async (
+		reason: string,
+		fields?: Record<string, unknown>,
+	): Promise<C2BVerificationOutcome> => {
+		const delayMs = C2B_VERIFICATION_RETRY_DELAYS_MS[job.attempt];
+		if (delayMs === undefined) {
+			deps.logger?.warn(
+				"C2B verification: gave up before Pull listed the confirmation; the Pull sweep may still settle it",
+				{
+					transactionId: job.transaction_id,
+					attempt: job.attempt,
+					reason,
+					...fields,
+				},
+			);
+			return "not_found";
+		}
+		await deps.reschedule({ ...job, attempt: job.attempt + 1 }, delayMs);
+		return "rescheduled";
+	};
+
+	const transactionMs = parseDarajaTimestamp(job.transaction_time) * 1000;
+	const startMs = Math.max(
+		transactionMs - C2B_VERIFICATION_WINDOW_MS,
+		deps.nowMs - PULL_MAX_LOOKBACK_MS,
+	);
+	const endMs = Math.min(
+		transactionMs + C2B_VERIFICATION_WINDOW_MS,
+		deps.nowMs,
+	);
+	if (startMs > endMs) {
+		return retry("outside_pull_window");
+	}
+
+	const window = {
+		start_date: formatPullWindowDate(startMs),
+		end_date: formatPullWindowDate(endMs),
+	};
+	let pulled: ParsedPullTransaction | undefined;
+	try {
+		const maxPages = deps.maxPages ?? 20;
+		let offset = 0;
+		for (let page = 0; page < maxPages && !pulled; page++) {
+			const result = await deps.pullPage(window, offset);
+			if (result.total_returned === 0) break;
+			pulled = result.transactions.find(
+				(tx) => tx.transaction_id === job.transaction_id,
+			);
+			offset += result.total_returned;
+		}
+	} catch (error) {
+		return retry("pull_failed", {
+			error: error instanceof Error ? error.message : String(error),
+		});
+	}
+
+	if (!pulled) {
+		return retry("not_listed");
+	}
+
+	if (
+		pulled.amount !== job.amount ||
+		(job.bill_ref_number !== "" &&
+			pulled.bill_ref_number !== job.bill_ref_number)
+	) {
+		// A forged payload can claim a genuine TransID first; the Pull row still settles on its own data.
+		deps.logger?.warn(
+			"C2B verification: the confirmation disagrees with Pull; settling from the Pull row",
+			{
+				transactionId: job.transaction_id,
+				confirmationAmount: job.amount,
+				pulledAmount: pulled.amount,
+				confirmationBillRef: job.bill_ref_number,
+				pulledBillRef: pulled.bill_ref_number,
+			},
+		);
+	}
+
+	return deps.recover(pulled);
 };

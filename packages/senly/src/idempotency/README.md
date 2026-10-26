@@ -28,6 +28,28 @@ require them.
 | Ambiguous provider initiation is never terminal   | A transport failure after the provider may have accepted the operation records `PROVIDER_OUTCOME_UNKNOWN` and leaves the resource non-terminal for reconciliation; it never marks it FAILED and never blindly re-sends.                                                                                                                                                                                                                                                                                    |
 | Reconciliation uses the same transition path      | `handlePaymentStatusCheck` converts terminal STK query results into the same payment callback job shape, so the worker applies the same provider-event and current-state guards.                                                                                                                                                                                                                                                                                                                           |
 
+## Callback Authenticity
+
+Daraja does not sign callbacks. Every inbound route checks the source IP against
+Safaricom's published list, and nothing settles from a payload alone:
+
+| Callback                  | Checks before any state change                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| STK result                | `processStkCallback` needs the CheckoutRequestID and the MerchantRequestID stored at push time to name the same intent. The job carries `verify_with_provider`, so the worker checks amount and phone, then asks Daraja's STK Push Query. It settles only when Daraja agrees and queues Daraja's own result when it disagrees. When Daraja has no answer yet, the job runs again after 30 s, 2 min, 5 min and 15 min, then drops the payload; status checks still settle the intent. |
+| C2B confirmation          | The BusinessShortCode must be the configured one. With Pull configured (`DARAJA_PULL_NOMINATED_NUMBER`), a live confirmation settles nothing itself: a job finds its TransID in Pull and settles from the Pull row. Without Pull the payload settles after the invoice number and exact amount match.                                                                                                                                                                                |
+| Reversal result           | The OriginatorConversationID must match the one Daraja returned when Senly requested the reversal, and so must the ConversationID when one was stored.                                                                                                                                                                                                                                                                                                                               |
+| Transaction status result | The OriginatorConversationID must belong to a status query Senly sent in the last 24 hours.                                                                                                                                                                                                                                                                                                                                                                                          |
+
+Requests from addresses outside Safaricom's list get `403` and count per source.
+More than 10 rejections in 10 minutes block the source: it gets `429` until the
+window frees a slot. Safaricom's addresses never count, so forged traffic cannot throttle
+genuine callbacks. An unmatched STK callback still answers `200` so its response
+reveals nothing.
+
+An STK callback's MpesaReceiptNumber is stored as sent: STK Push Query confirms
+the result, not the receipt. Set `DARAJA_CALLBACK_TOKEN_SECRET` so each STK
+callback must carry a token signed for its intent.
+
 ## Redis Coordination Boundary
 
 Redis coordination reduces duplicate in-flight work but is not treated as a

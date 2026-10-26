@@ -132,7 +132,7 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 	},
 	test_clocks_disabled: {
 		title: "Test clocks are turned off",
-		body: "Set `testClocks: true` in createSenly to use them.",
+		body: "Set `testClocks: true` in createSenly and run the app with NODE_ENV=development to use them.",
 	},
 	github_not_configured: {
 		title: "GitHub is not set up",

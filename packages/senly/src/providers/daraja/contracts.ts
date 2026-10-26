@@ -9,19 +9,26 @@ import { parseDarajaDateTime, parseDarajaTimestamp } from "./time";
 import type {
 	C2BCallbackBody,
 	C2BRegisterUrlsRequest,
+	C2BRegisterUrlsResponse,
 	C2BSimulateRequest,
+	C2BSimulateResponse,
 	C2BValidationResponseBody,
 	ParsedC2BCallback,
 	ParsedPullTransactions,
 	ParsedSTKCallback,
 	ParsedTransactionStatusResult,
 	PullRegisterUrlsRequest,
+	PullRegisterUrlsResponse,
 	PullTransactionsRequest,
 	ReversalRequest,
+	ReversalResponse,
 	STKCallbackBody,
 	STKPushRequest,
+	STKPushResponse,
 	STKQueryRequest,
+	STKQueryResponse,
 	TransactionStatusQueryRequest,
+	TransactionStatusQueryResponse,
 	TransactionStatusResultBody,
 	TransactionStatusTimeoutBody,
 } from "./types";
@@ -361,7 +368,7 @@ const pullTransactionRowSchema = z
 	})
 	.passthrough();
 
-const pullTransactionsResponseSchema = z
+export const pullTransactionsResponseSchema = z
 	.object({
 		ResponseRefID: coercedString().optional(),
 		ResponseCode: coercedString(),
@@ -371,6 +378,82 @@ const pullTransactionsResponseSchema = z
 		Response: z.unknown().optional(),
 	})
 	.passthrough();
+
+const responseCode = () => coercedString().pipe(z.string().min(1));
+const responseText = () => z.string().default("");
+const responseId = () => z.string().trim().default("");
+
+const requireWhenAccepted =
+	<K extends string>(...keys: K[]) =>
+	(
+		value: { ResponseCode: string } & Record<K, string>,
+		ctx: z.RefinementCtx,
+	) => {
+		if (value.ResponseCode !== "0") return;
+		for (const key of keys) {
+			if (!value[key]) {
+				ctx.addIssue({
+					code: "custom",
+					path: [key],
+					message: `${key} is required when ResponseCode is "0"`,
+				});
+			}
+		}
+	};
+
+export const stkPushResponseSchema = z
+	.object({
+		ResponseCode: responseCode(),
+		ResponseDescription: responseText(),
+		CustomerMessage: responseText(),
+		MerchantRequestID: responseId(),
+		CheckoutRequestID: responseId(),
+	})
+	.passthrough()
+	.superRefine(
+		requireWhenAccepted("MerchantRequestID", "CheckoutRequestID"),
+	) satisfies z.ZodType<STKPushResponse>;
+
+export const stkQueryResponseSchema = z
+	.object({
+		ResponseCode: responseCode(),
+		ResponseDescription: responseText(),
+		MerchantRequestID: responseId(),
+		CheckoutRequestID: responseId(),
+		ResultCode: coercedString().default(""),
+		ResultDesc: responseText(),
+	})
+	.passthrough()
+	.superRefine(
+		requireWhenAccepted("ResultCode"),
+	) satisfies z.ZodType<STKQueryResponse>;
+
+export const conversationAckResponseSchema = z
+	.object({
+		ResponseCode: responseCode(),
+		ResponseDescription: responseText(),
+		OriginatorConversationID: responseId(),
+		ConversationID: responseId(),
+	})
+	.passthrough()
+	.superRefine(
+		requireWhenAccepted("OriginatorConversationID", "ConversationID"),
+	) satisfies z.ZodType<TransactionStatusQueryResponse & ReversalResponse>;
+
+export const c2bAckResponseSchema = z
+	.object({
+		// Daraja misspells this field name in C2B acknowledgements.
+		OriginatorCoversationID: responseId(),
+		ResponseCode: responseCode(),
+		ResponseDescription: responseText(),
+	})
+	.passthrough() satisfies z.ZodType<
+	C2BRegisterUrlsResponse & C2BSimulateResponse
+>;
+
+export const pullRegisterUrlsResponseSchema = z
+	.object({ ResponseStatus: coercedString().optional() })
+	.passthrough() satisfies z.ZodType<PullRegisterUrlsResponse>;
 
 /** Drops unparseable rows instead of failing the page, so one bad row cannot abort a recovery sweep. */
 export const parsePullTransactionsResponse = (

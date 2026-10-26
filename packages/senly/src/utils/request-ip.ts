@@ -8,23 +8,24 @@ import {
 } from "@/core/providers/daraja/simulator/deliver";
 import type { SenlyOptions } from "@/core/types/init";
 
-const DEFAULT_DEVELOPMENT_TRUSTED_IP_HEADERS = [
-	"cf-connecting-ip",
-	"x-senly-client-ip",
-] as const;
-const DEFAULT_PRODUCTION_TRUSTED_IP_HEADERS: readonly string[] = [];
+type TrustedIpOptions = Pick<SenlyOptions, "trustedIpHeaders" | "plugins">;
+
+// Cloudflare overwrites cf-connecting-ip at its edge, so only a request that came through the dev tunnel carries a real one.
+const TUNNEL_TRUSTED_IP_HEADERS = ["cf-connecting-ip"] as const;
+const NO_TRUSTED_IP_HEADERS: readonly string[] = [];
 
 export const resolveTrustedIpHeaders = (
-	options?: Pick<SenlyOptions, "trustedIpHeaders">,
+	options?: TrustedIpOptions,
 ): readonly string[] =>
 	options?.trustedIpHeaders ??
-	(isDevelopment()
-		? DEFAULT_DEVELOPMENT_TRUSTED_IP_HEADERS
-		: DEFAULT_PRODUCTION_TRUSTED_IP_HEADERS);
+	(isDevelopment() &&
+	(options?.plugins ?? []).some((plugin) => plugin.id === "tunnel")
+		? TUNNEL_TRUSTED_IP_HEADERS
+		: NO_TRUSTED_IP_HEADERS);
 
 export const getTrustedRequestIp = (
 	headers: Headers,
-	options?: Pick<SenlyOptions, "trustedIpHeaders">,
+	options?: TrustedIpOptions,
 ): string | null => {
 	for (const headerName of resolveTrustedIpHeaders(options)) {
 		const normalizedHeaderName = headerName.trim().toLowerCase();
@@ -62,7 +63,7 @@ export const getTrustedRequestIp = (
 /** Source IP of a provider callback; only the in-process test clock simulator skips the header check. */
 export const getCallbackSourceIp = (
 	request: Request | undefined,
-	options?: Pick<SenlyOptions, "trustedIpHeaders">,
+	options?: TrustedIpOptions,
 ): string | null => {
 	if (!request) return null;
 	if (isSimulatorRequest(request)) return SIMULATOR_SOURCE_IP;

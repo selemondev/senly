@@ -163,6 +163,7 @@ export const init = async <Options extends SenlyOptions>(
 			internalAdapter: ctx.internalAdapter,
 			deliver: deliverSimulated,
 			queues: internalQueues,
+			redis: options.redis,
 			getBaseURL: () => ctx.baseURL,
 		});
 	};

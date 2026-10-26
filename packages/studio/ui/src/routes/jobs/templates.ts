@@ -166,6 +166,22 @@ export const PAYMENT_TEMPLATES = [
 		},
 	},
 	{
+		id: "c2b_confirmation_verification",
+		label: "Verify paybill payment",
+		name: `payment:c2b_verify:${DARAJA}`,
+		data: {
+			type: "c2b_confirmation_verification",
+			data: {
+				transaction_id: RECEIPT,
+				transaction_time: "20261013101523",
+				amount: 150_000,
+				business_short_code: "600000",
+				bill_ref_number: "INV-0042",
+				attempt: 0,
+			},
+		},
+	},
+	{
 		id: "status_poll",
 		label: "Poll stuck payments",
 		name: "poll-stuck-payments",

@@ -122,11 +122,31 @@ describe.skipIf(skip !== null)(
 			await Promise.all(
 				Object.values(queues).map((queue) => queue.obliterate({ force: true })),
 			);
+			darajaStkOutcome.clear();
 		});
 
 		afterEach(() => {
 			vi.restoreAllMocks();
 		});
+
+		// What the STK Push Query reports per CheckoutRequestID; unset means Daraja is still processing.
+		const darajaStkOutcome = new Map<string, string>();
+		const stkPhone = new Map<string, string>();
+		const stkQueryClient = () =>
+			({
+				stkQuery: async ({
+					checkout_request_id,
+				}: {
+					checkout_request_id: string;
+				}) => ({
+					ResponseCode: "0",
+					ResponseDescription: "accepted",
+					MerchantRequestID: `mr_${checkout_request_id}`,
+					CheckoutRequestID: checkout_request_id,
+					ResultCode: darajaStkOutcome.get(checkout_request_id) ?? "4999",
+					ResultDesc: "STK query result",
+				}),
+			}) as never;
 
 		let seq = 0;
 		const seedCustomer = async () => {
@@ -171,15 +191,23 @@ describe.skipIf(skip !== null)(
 				invoice_id: invoiceId,
 			});
 			const id = stripPrefix(intent.id);
+			const checkoutRequestId = `ws_CO_${id}`;
 			await kit.pool.query(
 				"update payment_intents set status = 'PROCESSING', provider_transaction_id = $2 where id = $1",
-				[id, `ws_CO_${id}`],
+				[id, checkoutRequestId],
 			);
+			await kit.internalAdapter.updatePaymentIntent(id, {
+				provider_metadata: {
+					merchant_request_id: `mr_${checkoutRequestId}`,
+					checkout_request_id: checkoutRequestId,
+				},
+			});
 			await kit.pool.query(
 				"update invoices set payment_intent_id = $2 where id = $1",
 				[invoiceId, id],
 			);
-			return { id, checkoutRequestId: `ws_CO_${id}` };
+			stkPhone.set(checkoutRequestId, intent.phone_number.replace("+", ""));
+			return { id, checkoutRequestId };
 		};
 
 		const stkBody = (
@@ -187,6 +215,7 @@ describe.skipIf(skip !== null)(
 			resultCode: number,
 			amountMinor: number,
 			receipt: string,
+			phone: string | number = Number(stkPhone.get(checkoutRequestId)),
 		) => ({
 			Body: {
 				stkCallback: {
@@ -200,7 +229,7 @@ describe.skipIf(skip !== null)(
 								{ Name: "Amount", Value: amountMinor / 100 },
 								{ Name: "MpesaReceiptNumber", Value: receipt },
 								{ Name: "TransactionDate", Value: 20261011120000 },
-								{ Name: "PhoneNumber", Value: 254700000001 },
+								{ Name: "PhoneNumber", Value: phone },
 							],
 						},
 					}),
@@ -215,6 +244,7 @@ describe.skipIf(skip !== null)(
 				kit.internalAdapter,
 				kit.adapter,
 				DEFAULT_VERSION,
+				{ queues, breakers, darajaClientFor: stkQueryClient },
 			);
 
 		const pendingCallbacks = async () => {
@@ -247,7 +277,12 @@ describe.skipIf(skip !== null)(
 			}
 		};
 
-		const deliverStk = async (body: unknown) => {
+		// An honest callback: Daraja's STK query agrees with what the callback reports.
+		const deliverStk = async (body: ReturnType<typeof stkBody>) => {
+			darajaStkOutcome.set(
+				body.Body.stkCallback.CheckoutRequestID,
+				String(body.Body.stkCallback.ResultCode),
+			);
 			await processStkCallback(context, body);
 			return drainCallbacks();
 		};
@@ -461,6 +496,153 @@ describe.skipIf(skip !== null)(
 			);
 			return rows[0]?.payment_intent_id;
 		};
+
+		test("an STK callback with a MerchantRequestID the push did not return is never queued", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedOpenInvoice(customer.id, 5_000);
+			const stk = await seedStkIntent(customer, invoice.id, 5_000);
+			darajaStkOutcome.set(stk.checkoutRequestId, "0");
+			const forged = stkBody(stk.checkoutRequestId, 0, 5_000, "QKFORGED01");
+			forged.Body.stkCallback.MerchantRequestID = "mr_guessed";
+
+			expect(await processStkCallback(context, forged)).toMatchObject({
+				matched: false,
+				rejection: "merchant_request_mismatch",
+			});
+			expect(
+				await processStkCallback(
+					context,
+					stkBody("ws_CO_unknown", 0, 5_000, "QKFORGED02", 254700000001),
+				),
+			).toMatchObject({
+				matched: false,
+				rejection: "unknown_checkout_request",
+			});
+			expect(await pendingCallbacks()).toEqual([]);
+			expect((await intentRow(stk.id)).status).toBe("PROCESSING");
+		});
+
+		test("an STK success callback settles only after the STK query reports ResultCode 0", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedOpenInvoice(customer.id, 5_000);
+			const stk = await seedStkIntent(customer, invoice.id, 5_000);
+			await processStkCallback(
+				context,
+				stkBody(stk.checkoutRequestId, 0, 5_000, "QKVERIFY01"),
+			);
+			const [callback] = await pendingCallbacks();
+			expect(callback?.data.verify_with_provider).toBe(true);
+			await callback!.job.remove();
+
+			await expect(
+				handlePaymentCallbackDurable(
+					callback!.data,
+					context,
+					kit.internalAdapter,
+					kit.adapter,
+					DEFAULT_VERSION,
+				),
+			).rejects.toThrow(/needs Daraja verification/);
+
+			await runCallbackJob(callback!.data);
+			expect((await intentRow(stk.id)).status).toBe("PROCESSING");
+			const retry = await queues.payment.getJob(
+				`cb-${callback!.data.provider_event_id}-v1`,
+			);
+			expect(retry?.opts.delay).toBe(30_000);
+			expect(retry?.data).toMatchObject({
+				type: "callback",
+				data: { verify_with_provider: true, verification_attempt: 1 },
+			});
+
+			darajaStkOutcome.set(stk.checkoutRequestId, "0");
+			expect(await drainCallbacks()).toBe(1);
+			expect((await intentRow(stk.id)).status).toBe("SUCCEEDED");
+			expect(await invoiceRow(invoice.id)).toMatchObject({
+				status: InvoiceStatus.PAID,
+				amount_paid: 5_000,
+			});
+		});
+
+		test("an STK callback Daraja never confirms is dropped after the last re-query", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedOpenInvoice(customer.id, 5_000);
+			const stk = await seedStkIntent(customer, invoice.id, 5_000);
+			await processStkCallback(
+				context,
+				stkBody(stk.checkoutRequestId, 0, 5_000, "QKVERIFY02"),
+			);
+			const [callback] = await pendingCallbacks();
+			await callback!.job.remove();
+
+			await runCallbackJob({ ...callback!.data, verification_attempt: 4 });
+
+			expect(await pendingCallbacks()).toEqual([]);
+			expect((await intentRow(stk.id)).status).toBe("PROCESSING");
+		});
+
+		test("an STK success callback that Daraja reports as cancelled fails the intent", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedOpenInvoice(customer.id, 7_000);
+			const stk = await seedStkIntent(customer, invoice.id, 7_000);
+			darajaStkOutcome.set(stk.checkoutRequestId, "1032");
+
+			await processStkCallback(
+				context,
+				stkBody(stk.checkoutRequestId, 0, 7_000, "QKFORGED03"),
+			);
+			expect(await drainCallbacks()).toBe(2);
+
+			expect((await intentRow(stk.id)).status).toBe("FAILED");
+			expect((await invoiceRow(invoice.id)).status).toBe(InvoiceStatus.OPEN);
+			expect(await capturedMinor()).toBe(0);
+		});
+
+		test("an STK failure callback that Daraja reports as paid settles from the query", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedOpenInvoice(customer.id, 6_000);
+			const stk = await seedStkIntent(customer, invoice.id, 6_000);
+			darajaStkOutcome.set(stk.checkoutRequestId, "0");
+
+			await processStkCallback(
+				context,
+				stkBody(stk.checkoutRequestId, 1032, 0, ""),
+			);
+			expect(await drainCallbacks()).toBe(2);
+
+			expect((await intentRow(stk.id)).status).toBe("SUCCEEDED");
+			expect((await invoiceRow(invoice.id)).status).toBe(InvoiceStatus.PAID);
+		});
+
+		test("an STK success callback from another phone is refused; a masked phone is not compared", async () => {
+			const customer = await seedCustomer();
+			const other = await seedOpenInvoice(customer.id, 3_000);
+			const otherStk = await seedStkIntent(customer, other.id, 3_000);
+			const masked = await seedOpenInvoice(customer.id, 3_000);
+			const maskedStk = await seedStkIntent(customer, masked.id, 3_000);
+
+			await deliverStk(
+				stkBody(
+					otherStk.checkoutRequestId,
+					0,
+					3_000,
+					"QKPHONE001",
+					254799999999,
+				),
+			);
+			await deliverStk(
+				stkBody(
+					maskedStk.checkoutRequestId,
+					0,
+					3_000,
+					"QKPHONE002",
+					"254708***678",
+				),
+			);
+
+			expect((await intentRow(otherStk.id)).status).toBe("PROCESSING");
+			expect((await intentRow(maskedStk.id)).status).toBe("SUCCEEDED");
+		});
 
 		test("an STK success confirmed only by the status query settles the payment", async () => {
 			const customer = await seedCustomer();
@@ -766,6 +948,12 @@ describe.skipIf(skip !== null)(
 					amount,
 					paid: random() < 0.6,
 				});
+			}
+			for (const intent of intents) {
+				darajaStkOutcome.set(
+					intent.checkoutRequestId,
+					intent.paid ? "0" : "1032",
+				);
 			}
 
 			await Promise.all(

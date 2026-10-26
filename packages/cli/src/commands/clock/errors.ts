@@ -47,7 +47,7 @@ const MAPPINGS: Record<
 > = {
 	TEST_CLOCKS_DISABLED: () => ({
 		why: "testClocks is not set in createSenly.",
-		fix: "Add testClocks: true to createSenly, then restart the app.",
+		fix: "Add testClocks: true to createSenly, then restart the app with NODE_ENV=development.",
 		exit: EXIT.refused,
 	}),
 	TEST_CLOCK_NOT_FOUND: (c) => ({

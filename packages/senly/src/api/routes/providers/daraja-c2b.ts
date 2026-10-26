@@ -19,6 +19,7 @@ import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-ide
 import { openapi } from "@/core/api/utils/openapi";
 import {
 	internalErrorResponse,
+	rateLimitResponse,
 	serviceUnavailableResponse,
 } from "@/core/api/utils/openapi-responses";
 import { getDurationMs } from "@/core/api/utils/request-timing";
@@ -35,14 +36,24 @@ import {
 } from "@/core/invoices/settle-invoice";
 import { postPaymentCapture } from "@/core/payments/capture";
 import type { PulledRecoveryOutcome } from "@/core/payments/pull-sweeper";
+import {
+	assertDarajaCallbackSourceNotBlocked,
+	isRejectedDarajaCallback,
+	recordDarajaCallbackFailure,
+} from "@/core/providers/daraja/callback-failure-limit";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import {
 	buildC2BConfirmationFromPull,
 	processC2BConfirmation,
 	processC2BValidation,
 } from "@/core/providers/daraja/process";
+import { isSimulatorRequest } from "@/core/providers/daraja/simulator/deliver";
 import type { ParsedPullTransaction } from "@/core/providers/daraja/types";
-import { isAllowedDarajaCallbackIp } from "@/core/providers/daraja/utils";
+import {
+	isAllowedDarajaCallbackIp,
+	isDarajaPullConfigured,
+} from "@/core/providers/daraja/utils";
+import { enqueueC2BConfirmationVerification } from "@/core/queue/queues/jobs";
 import type {
 	InvoiceResponse,
 	PaymentIntentResponse,
@@ -209,15 +220,10 @@ const c2bTransactionCreatedEventKey = (providerTransactionId: string) =>
 		`${PaymentProviders.DARAJA}:${providerTransactionId}`,
 	);
 
-const assertDarajaCallbackIp = (
-	request: Request | undefined,
-	trustedIpHeaders?: string[],
-) => {
-	const clientIp = getCallbackSourceIp(request, { trustedIpHeaders });
-
+const assertDarajaCallbackIp = (clientIp: string | null): string => {
 	if (!clientIp) {
 		throw new ApiError(
-			"Could not determine callback source IP",
+			"Could not determine the callback source IP. Set trustedIpHeaders in createSenly to the header the proxy or tunnel writes the client IP to.",
 			"DARAJA_CALLBACK_SOURCE_IP_MISSING",
 			403,
 		);
@@ -706,8 +712,7 @@ export const recoverPulledC2BTransaction = async (
 	return "unmatched";
 };
 
-// No rate limiter: Safaricom sends every callback from a few allowlisted IPs, so a limit
-// would drop payment notifications in a burst, and the IP allowlist rejects everyone else.
+// Rejected callbacks from sources outside the Safaricom allowlist count toward a limit; allowlisted IPs are never throttled.
 export const receiveDarajaC2BValidation = () =>
 	createPaymentEndpoint(
 		"/providers/daraja/c2b/validation",
@@ -735,6 +740,7 @@ export const receiveDarajaC2BValidation = () =>
 							description: "Forbidden callback source",
 							headers: { ...commonHeaders },
 						},
+						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
 					},
@@ -743,11 +749,14 @@ export const receiveDarajaC2BValidation = () =>
 		},
 		async (ctx) => {
 			const startedAt = realClock.now().getTime();
+			const sourceIp = getCallbackSourceIp(ctx.request, ctx.context.options);
 			try {
-				const clientIp = assertDarajaCallbackIp(
+				await assertDarajaCallbackSourceNotBlocked(
+					ctx.context,
 					ctx.request,
-					ctx.context.options.trustedIpHeaders,
+					sourceIp,
 				);
+				const clientIp = assertDarajaCallbackIp(sourceIp);
 				const providerLog = createProviderLog({
 					provider: {
 						provider: PaymentProviders.DARAJA,
@@ -828,6 +837,9 @@ export const receiveDarajaC2BValidation = () =>
 
 				return ctx.json(result.validation_response, { status: 200 });
 			} catch (error) {
+				if (isRejectedDarajaCallback(error)) {
+					await recordDarajaCallbackFailure(ctx.context, ctx.request, sourceIp);
+				}
 				const providerLog = createProviderLog({
 					provider: {
 						provider: PaymentProviders.DARAJA,
@@ -868,6 +880,7 @@ export const receiveDarajaC2BValidation = () =>
 		},
 	);
 
+// Rejected callbacks from sources outside the Safaricom allowlist count toward a limit; allowlisted IPs are never throttled.
 export const receiveDarajaC2BConfirmation = () =>
 	createPaymentEndpoint(
 		"/providers/daraja/c2b/confirmation",
@@ -895,6 +908,7 @@ export const receiveDarajaC2BConfirmation = () =>
 							description: "Forbidden callback source",
 							headers: { ...commonHeaders },
 						},
+						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
 					},
@@ -903,11 +917,14 @@ export const receiveDarajaC2BConfirmation = () =>
 		},
 		async (ctx) => {
 			const startedAt = realClock.now().getTime();
+			const sourceIp = getCallbackSourceIp(ctx.request, ctx.context.options);
 			try {
-				const clientIp = assertDarajaCallbackIp(
+				await assertDarajaCallbackSourceNotBlocked(
+					ctx.context,
 					ctx.request,
-					ctx.context.options.trustedIpHeaders,
+					sourceIp,
 				);
+				const clientIp = assertDarajaCallbackIp(sourceIp);
 				const providerLog = createProviderLog({
 					provider: {
 						provider: PaymentProviders.DARAJA,
@@ -944,7 +961,12 @@ export const receiveDarajaC2BConfirmation = () =>
 					}),
 				});
 
-				const result = await processC2BConfirmation(ctx.context, ctx.body);
+				const verifyWithPull =
+					isDarajaPullConfigured() &&
+					!(ctx.request && isSimulatorRequest(ctx.request));
+				const result = await processC2BConfirmation(ctx.context, ctx.body, {
+					verifyWithPull,
+				});
 				providerLog.set({
 					provider: {
 						providerTransactionId: result.callback.transaction_id,
@@ -962,10 +984,39 @@ export const receiveDarajaC2BConfirmation = () =>
 						matched: result.matched,
 						duplicate: result.duplicate,
 						handled: result.handled,
+						rejection: result.rejection ?? null,
+						pending_verification: result.pending_verification ?? false,
 					},
 				});
 
-				if (result.matched && result.invoice_id) {
+				if (result.rejection) {
+					providerLog.warn(
+						"Daraja C2B confirmation names a different BusinessShortCode; settled nothing",
+						{
+							details: {
+								business_short_code: result.callback.business_short_code,
+							},
+						},
+					);
+				} else if (result.pending_verification) {
+					if (ctx.context.internalQueues) {
+						await enqueueC2BConfirmationVerification(
+							ctx.context.internalQueues,
+							{
+								transaction_id: result.callback.transaction_id,
+								transaction_time: result.callback.transaction_time,
+								amount: result.callback.transaction_amount,
+								business_short_code: result.callback.business_short_code,
+								bill_ref_number: result.callback.bill_ref_number,
+								attempt: 0,
+							},
+						);
+					} else {
+						providerLog.warn(
+							"Daraja C2B confirmation awaits Pull verification but no queue is configured; only the Pull sweep can settle it",
+						);
+					}
+				} else if (result.matched && result.invoice_id) {
 					const invoice = await ctx.context.internalAdapter.findInvoiceById(
 						result.invoice_id,
 					);
@@ -1070,6 +1121,9 @@ export const receiveDarajaC2BConfirmation = () =>
 					{ status: 200 },
 				);
 			} catch (error) {
+				if (isRejectedDarajaCallback(error)) {
+					await recordDarajaCallbackFailure(ctx.context, ctx.request, sourceIp);
+				}
 				const providerLog = createProviderLog({
 					provider: {
 						provider: PaymentProviders.DARAJA,
