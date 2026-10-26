@@ -370,4 +370,53 @@ describe("Daraja callback routes over HTTP", () => {
 		expect(typeof senly.providers.daraja.c2b.validation).toBe("function");
 		expect(typeof senly.providers.daraja.c2b.confirmation).toBe("function");
 	});
+
+	test("answers 429 to a source after ten rejected callbacks, before any lookup", async () => {
+		const calls: AdapterCall[] = [];
+		const senly = startSenly(calls, {}, { redis: createMemoryRedis() });
+		const urls = [
+			resolveCallbackUrl(BASE_URL),
+			resolveC2BUrls(BASE_URL).validation_url,
+			resolveC2BUrls(BASE_URL).confirmation_url,
+		];
+
+		const forged = [...urls, ...urls, ...urls, ...urls].slice(0, 11);
+		for (const url of forged) {
+			const response = await post(senly, url, C2B_PAYMENT, "203.0.113.7");
+			expect(response.status).toBe(403);
+		}
+		for (const url of urls) {
+			const response = await post(senly, url, C2B_PAYMENT, "203.0.113.7");
+			expect(response.status).toBe(429);
+			expect(response.headers.get("retry-after")).toBe("600");
+			expect(JSON.stringify(await response.json())).toContain(
+				"DARAJA_CALLBACK_RATE_LIMITED",
+			);
+		}
+
+		const genuine = await post(
+			senly,
+			resolveCallbackUrl(BASE_URL),
+			STK_CALLBACK,
+		);
+		expect(genuine.status).toBe(200);
+		expect(lookedUp(calls, "findPaymentIntentByProviderTransactionId")).toEqual(
+			[["ws_CO_191220191020363925"]],
+		);
+	});
+
+	test("never throttles a Safaricom IP, even for STK callbacks that match no intent", async () => {
+		const calls: AdapterCall[] = [];
+		const senly = startSenly(calls, {}, { redis: createMemoryRedis() });
+		const url = resolveCallbackUrl(BASE_URL);
+
+		for (let i = 0; i < 15; i += 1) {
+			const response = await post(senly, url, STK_CALLBACK);
+			expect(response.status).toBe(200);
+			expect(await response.json()).toMatchObject({ ResultCode: 0 });
+		}
+		expect(
+			lookedUp(calls, "findPaymentIntentByProviderTransactionId"),
+		).toHaveLength(15);
+	});
 });
