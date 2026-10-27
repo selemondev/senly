@@ -2,7 +2,7 @@ import { ApiError, createProviderError } from "@senly/errors";
 import { PaymentProviders } from "@senly/shared";
 import { ENV } from "@senly/std-env";
 import type { Status } from "better-call";
-import type * as z from "zod";
+import * as z from "zod";
 
 import { realClock } from "@/core/context/clock";
 import { minorUnitsToShillings } from "@/core/payments/money-scale";
@@ -63,15 +63,26 @@ import {
 export const DarajaProviderError = (
 	rawCode: string | number,
 	status?: number,
+	providerMessage?: string,
 ): never => {
 	const { error } = createProviderError(PaymentProviders.DARAJA, rawCode);
 	throw new ApiError(
-		error.message,
+		providerMessage ?? error.message,
 		error.code,
 		(status ?? error.statusCode) as Status,
 		{ type: error.type, details: error.details },
 	);
 };
+
+const darajaErrorBodySchema = z.object({
+	errorCode: z.string().trim().min(1).optional().catch(undefined),
+	errorMessage: z.string().trim().min(1).optional().catch(undefined),
+});
+
+// Daraja sends 400.002.02 for any invalid field, such as the CallBackURL or the Amount.
+const INVALID_FIELD_CODE = "400.002.02";
+const INVALID_PAYLOAD_CODE = "400.002.05";
+const PHONE_FIELD = /phone|party\s?a/i;
 
 export const createDarajaClient = (config?: {
 	baseURL?: string;
@@ -95,9 +106,19 @@ export const createDarajaClient = (config?: {
 			body: JSON.stringify(payload),
 		});
 		if (response.error) {
+			const { errorCode, errorMessage } = darajaErrorBodySchema.parse(
+				response.error,
+			);
+			const invalidNonPhoneField =
+				errorCode === INVALID_FIELD_CODE &&
+				errorMessage !== undefined &&
+				!PHONE_FIELD.test(errorMessage);
 			DarajaProviderError(
-				response.error.status ?? "500.003.1001",
+				invalidNonPhoneField
+					? INVALID_PAYLOAD_CODE
+					: (errorCode ?? response.error.status ?? "500.003.1001"),
 				response.error.status,
+				errorMessage,
 			);
 		}
 		const parsed = schema.safeParse(response.data);
