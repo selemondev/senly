@@ -1,4 +1,4 @@
-import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -195,6 +195,44 @@ describe("tunnel plugin", () => {
 		const frame = new TextDecoder().decode(value);
 		expect(frame).toContain("event: tunnel.connected");
 		expect(frame).toContain('"url":"https://senly.myapp.dev"');
+	});
+
+	// `bun --hot` re-runs init in the same process; each run must not leave its connector behind.
+	it("stops the previous connector when init runs again in the same process", async () => {
+		setEnv();
+		const dir = join(
+			tmpdir(),
+			`senly-tunnel-reload-${process.pid}-${Math.random().toString(36).slice(2)}`,
+		);
+		await mkdir(dir, { recursive: true });
+		createdSandboxes.push(dir);
+		const binary = join(dir, "cloudflared-stub");
+		await writeFile(
+			binary,
+			`#!/bin/sh\necho $$ >> ${dir}/pids\ntrap "exit 0" TERM\necho "Registered tunnel connection" >&2\nwhile :; do sleep 0.1; done\n`,
+		);
+		await chmod(binary, 0o755);
+		process.env.SENLY_TUNNEL_CLOUDFLARED_PATH = binary;
+		mockGlobalCloudflare();
+
+		await cloudflare().init?.(makeCtx());
+		await cloudflare().init?.(makeCtx());
+
+		const [first, second] = (await readFile(join(dir, "pids"), "utf8"))
+			.trim()
+			.split("\n")
+			.map(Number);
+		const alive = (pid: number | undefined) => {
+			try {
+				process.kill(pid ?? -1, 0);
+				return true;
+			} catch {
+				return false;
+			}
+		};
+		expect(alive(first)).toBe(false);
+		expect(alive(second)).toBe(true);
+		process.kill(second ?? -1, "SIGTERM");
 	});
 
 	it("no-ops outside development", async () => {
