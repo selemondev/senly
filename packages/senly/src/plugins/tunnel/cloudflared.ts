@@ -107,6 +107,8 @@ export type Connector = {
 export type StartConnectorOptions = {
 	binary: string;
 	token: string;
+	/** Local app origin, such as `http://localhost:3000`, that the tunnel forwards every request to. */
+	origin: string;
 	logger?: CloudflaredLogger;
 	restart?: boolean;
 };
@@ -119,7 +121,15 @@ export const startConnector = (options: StartConnectorOptions): Connector => {
 	const spawnChild = (): ChildProcess =>
 		spawn(
 			options.binary,
-			["tunnel", "--no-autoupdate", "run", "--token", options.token],
+			[
+				"tunnel",
+				"--no-autoupdate",
+				"--url",
+				options.origin,
+				"run",
+				"--token",
+				options.token,
+			],
 			{ stdio: ["ignore", "ignore", "pipe"] },
 		);
 
