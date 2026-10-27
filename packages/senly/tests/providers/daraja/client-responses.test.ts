@@ -158,3 +158,45 @@ describe("Daraja acknowledgements for other calls", () => {
 		expect(error.statusCode).toBe(500);
 	});
 });
+
+// Daraja answers a rejected request with HTTP 400 and its own code and message in the JSON body.
+describe("Daraja error bodies", () => {
+	const rejectWith = (errorCode: string, errorMessage: string) =>
+		fetchMock.mockResolvedValue({
+			data: null,
+			error: {
+				status: 400,
+				statusText: "Bad Request",
+				requestId: "req_1",
+				errorCode,
+				errorMessage,
+			},
+		});
+
+	it("keeps Daraja's message and maps its code, not the HTTP status", async () => {
+		rejectWith("400.003.01", "Invalid Access Token");
+
+		const error = await rejection(stkPush);
+
+		expect(error.errorCode).toBe("invalid_access_token");
+		expect(error.message).toBe("Invalid Access Token");
+		expect(error.statusCode).toBe(400);
+	});
+
+	it("reports an invalid callback URL as a bad request, not a bad phone number", async () => {
+		rejectWith("400.002.02", "Bad Request - Invalid CallBackURL");
+
+		const error = await rejection(stkPush);
+
+		expect(error.errorCode).toBe("invalid_request_payload");
+		expect(error.message).toBe("Bad Request - Invalid CallBackURL");
+	});
+
+	it("reports an invalid phone number as a bad phone number", async () => {
+		rejectWith("400.002.02", "Bad Request - Invalid PhoneNumber");
+
+		const error = await rejection(stkPush);
+
+		expect(error.errorCode).toBe("invalid_phone_number");
+	});
+});
