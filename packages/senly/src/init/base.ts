@@ -390,7 +390,33 @@ export const initSenly = <Options extends SenlyOptions>(
 
 	return {
 		handler: async (request: Request) => {
-			const ctx = await senlyContext;
+			let ctx: Awaited<typeof senlyContext>;
+			try {
+				ctx = await senlyContext;
+			} catch (error) {
+				// Frameworks answer a thrown error with a bare 500; in development the cause is the fix.
+				logger.error(
+					error instanceof Error ? error : new Error(String(error)),
+					{
+						details: { operation: "startup" },
+					},
+				);
+				return Response.json(
+					{
+						error: {
+							type: "api_error",
+							code: "STARTUP_FAILED",
+							status: 500,
+							message:
+								isDevelopment() && error instanceof Error
+									? error.message
+									: "Billing failed to start. The server log has the cause.",
+							timestamp: realClock.now().getTime(),
+						},
+					},
+					{ status: 500 },
+				);
+			}
 			const basePath = ctx.options.basePath || "/api/billing";
 			if (!ctx.options.baseURL) {
 				if (!mayDeriveBaseURLFromRequest()) throw baseURLRequiredError();
