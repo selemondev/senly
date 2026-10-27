@@ -23,6 +23,18 @@ describe("resolveQueueConnection", () => {
 		});
 	});
 
+	// Two apps on one Redis split by db index must not share queues, or their workers take each other's jobs.
+	test("keeps the database index and ACL username of the app's client", () => {
+		const raw = {
+			options: { host: "127.0.0.1", port: 6379, db: 1, username: "billing" },
+		};
+
+		expect(resolveQueueConnection(raw)).toMatchObject({
+			db: 1,
+			username: "billing",
+		});
+	});
+
 	test("returns the explicit connection verbatim when provided", () => {
 		const explicit = { host: "10.0.0.1", port: 6380 };
 		expect(
