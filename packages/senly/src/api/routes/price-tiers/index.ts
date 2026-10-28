@@ -20,7 +20,7 @@ import type {
 import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
-import { openapi } from "@/core/api/utils/openapi";
+import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
@@ -65,11 +65,9 @@ const priceTierResponseOpenApiSchema: BetterCallOpenAPISchema = {
 			type: "string",
 			enum: ["price_tier"],
 		},
-		price_id: {
-			type: "string",
-			format: "uuid",
+		price_id: publicIdOpenApi("price", {
 			description: "The price this tier belongs to",
-		},
+		}),
 		up_to: {
 			type: "integer",
 			nullable: true,
@@ -107,7 +105,7 @@ const priceTierListResponseOpenApiSchema: BetterCallOpenAPISchema = {
 			type: "array",
 			items: priceTierResponseOpenApiSchema,
 		},
-		price_id: { type: "string", format: "uuid" },
+		price_id: publicIdOpenApi("price"),
 	},
 	required: ["object", "data", "price_id"],
 };
@@ -115,11 +113,9 @@ const priceTierListResponseOpenApiSchema: BetterCallOpenAPISchema = {
 const priceTierDeleteResponseOpenApiSchema: BetterCallOpenAPISchema = {
 	type: "object",
 	properties: {
-		price_id: {
-			type: "string",
-			format: "uuid",
+		price_id: publicIdOpenApi("price", {
 			description: "The price whose tiers were deleted",
-		},
+		}),
 		object: {
 			type: "string",
 			enum: ["price_tier"],

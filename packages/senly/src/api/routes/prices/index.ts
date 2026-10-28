@@ -26,7 +26,7 @@ import type {
 import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
-import { openapi } from "@/core/api/utils/openapi";
+import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
@@ -79,9 +79,9 @@ const toPriceModel = (value: string | undefined): Model | undefined =>
 const priceResponseOpenApiSchema: BetterCallOpenAPISchema = {
 	type: "object",
 	properties: {
-		id: { type: "string", format: "uuid" },
+		id: publicIdOpenApi("price"),
 		object: { type: "string", enum: ["price"] },
-		product_id: { type: "string", format: "uuid" },
+		product_id: publicIdOpenApi("prod"),
 		meter_id: { type: "string", nullable: true },
 		unit_amount: { type: "integer", nullable: true },
 		currency: { type: "string", enum: priceCurrencyEnum },
@@ -164,7 +164,7 @@ const priceListResponseOpenApiSchema: BetterCallOpenAPISchema = {
 const priceDeleteResponseOpenApiSchema: BetterCallOpenAPISchema = {
 	type: "object",
 	properties: {
-		id: { type: "string", format: "uuid" },
+		id: publicIdOpenApi("price"),
 		object: { type: "string", enum: ["price"] },
 		deleted: { type: "boolean", enum: [true] },
 	},
@@ -297,7 +297,7 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 								schema: {
 									type: "object",
 									properties: {
-										product_id: { type: "string", format: "uuid" },
+										product_id: publicIdOpenApi("prod"),
 										meter_id: {
 											type: "string",
 											description: "Meter ID required for METERED prices",
@@ -1033,21 +1033,21 @@ export const listPrices = (rateLimiter: RateLimiters) =>
 							name: "starting_after",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("price"),
 							description: startingAfterDescription,
 						},
 						{
 							name: "ending_before",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("price"),
 							description: endingBeforeDescription,
 						},
 						{
 							name: "product_id",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("prod"),
 						},
 						{
 							name: "active",

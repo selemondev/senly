@@ -25,7 +25,7 @@ import type {
 } from "@/core/api/utils/event-schema";
 import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import { openapi } from "@/core/api/utils/openapi";
+import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
@@ -575,22 +575,18 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 								schema: {
 									type: "object",
 									properties: {
-										customer_id: {
-											type: "string",
-											format: "uuid",
+										customer_id: publicIdOpenApi("cus", {
 											description: "The customer to subscribe.",
-										},
+										}),
 										items: {
 											type: "array",
 											minItems: 1,
 											items: {
 												type: "object",
 												properties: {
-													price_id: {
-														type: "string",
-														format: "uuid",
+													price_id: publicIdOpenApi("price", {
 														description: "A recurring price ID.",
-													},
+													}),
 													quantity: {
 														type: "integer",
 														minimum: 1,
@@ -607,17 +603,13 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 											},
 											description: "The subscription items (price + quantity).",
 										},
-										payment_method_id: {
-											type: "string",
-											format: "uuid",
+										payment_method_id: publicIdOpenApi("pm", {
 											description:
 												"The payment method to charge. Falls back to the customer's default.",
-										},
-										discount_id: {
-											type: "string",
-											format: "uuid",
+										}),
+										discount_id: publicIdOpenApi("di", {
 											description: "A discount to apply to this subscription.",
-										},
+										}),
 										trial_period_days: {
 											type: "integer",
 											minimum: 0,
@@ -1135,10 +1127,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 											items: {
 												type: "object",
 												properties: {
-													price_id: {
-														type: "string",
-														format: "uuid",
-													},
+													price_id: publicIdOpenApi("price"),
 													quantity: {
 														type: "integer",
 														minimum: 1,
@@ -1155,16 +1144,11 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 											},
 											description: "Replace the subscription's items entirely.",
 										},
-										payment_method_id: {
-											type: "string",
-											format: "uuid",
-										},
-										discount_id: {
-											type: "string",
-											format: "uuid",
+										payment_method_id: publicIdOpenApi("pm"),
+										discount_id: publicIdOpenApi("di", {
 											nullable: true,
 											description: "Pass null to remove the discount.",
-										},
+										}),
 										cancel_at_period_end: {
 											type: "boolean",
 										},
@@ -2563,25 +2547,23 @@ export const listSubscriptions = (rateLimiter: RateLimiters) =>
 							name: "starting_after",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("sub"),
 							description: startingAfterDescription,
 						},
 						{
 							name: "ending_before",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("sub"),
 							description: endingBeforeDescription,
 						},
 						{
 							name: "customer_id",
 							in: "query",
 							required: false,
-							schema: {
-								type: "string",
-								format: "uuid",
+							schema: publicIdOpenApi("cus", {
 								description: "Filter by customer.",
-							},
+							}),
 						},
 						{
 							name: "status",

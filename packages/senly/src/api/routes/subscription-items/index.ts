@@ -20,7 +20,7 @@ import type {
 } from "@/core/api/utils/event-schema";
 import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import { openapi } from "@/core/api/utils/openapi";
+import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
@@ -250,14 +250,8 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 								schema: {
 									type: "object",
 									properties: {
-										subscription_id: {
-											type: "string",
-											format: "uuid",
-										},
-										price_id: {
-											type: "string",
-											format: "uuid",
-										},
+										subscription_id: publicIdOpenApi("sub"),
+										price_id: publicIdOpenApi("price"),
 										quantity: {
 											type: "integer",
 											minimum: 1,
@@ -606,10 +600,7 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 								schema: {
 									type: "object",
 									properties: {
-										price_id: {
-											type: "string",
-											format: "uuid",
-										},
+										price_id: publicIdOpenApi("price"),
 										quantity: {
 											type: "integer",
 											minimum: 1,
@@ -1166,10 +1157,7 @@ export const listSubscriptionItems = (rateLimiter: RateLimiters) =>
 							name: "subscription_id",
 							in: "query",
 							required: true,
-							schema: {
-								type: "string",
-								format: "uuid",
-							},
+							schema: publicIdOpenApi("sub"),
 						},
 						{
 							name: "limit",
@@ -1186,21 +1174,21 @@ export const listSubscriptionItems = (rateLimiter: RateLimiters) =>
 							name: "starting_after",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("si"),
 							description: startingAfterDescription,
 						},
 						{
 							name: "ending_before",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("si"),
 							description: endingBeforeDescription,
 						},
 						{
 							name: "price_id",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("price"),
 						},
 					],
 					responses: {
