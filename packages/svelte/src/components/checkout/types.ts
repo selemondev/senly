@@ -119,6 +119,7 @@ export type CheckoutProps = {
 	lastNameRequiredMessage?: string;
 	requiredMessage?: string;
 	invalidMessage?: string;
+	kenyanPhoneMessage?: string;
 	terms?: RenderableNode;
 	footer?: RenderableNode;
 	contactHeading?: RenderableNode;

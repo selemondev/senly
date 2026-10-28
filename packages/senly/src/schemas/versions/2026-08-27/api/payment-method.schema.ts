@@ -1,4 +1,9 @@
-import { PaymentProviders, Providers } from "@senly/shared";
+import {
+	KENYAN_PHONE_MESSAGE,
+	KENYAN_PHONE_PATTERN,
+	PaymentProviders,
+	Providers,
+} from "@senly/shared";
 import * as z from "zod";
 
 import { metadataSchema } from "@/core/utils/metadata";
@@ -11,7 +16,7 @@ const CustomerIdSchema = publicIdSchema("cus");
 const PaymentMethodIdSchema = publicIdSchema("pm");
 const PhoneNumberSchema = z
 	.string()
-	.regex(/^\+254\d{9}$/, "Enter a Kenyan number as +254 followed by 9 digits");
+	.regex(KENYAN_PHONE_PATTERN, KENYAN_PHONE_MESSAGE);
 const MetadataSchema = metadataSchema;
 
 export const paymentMethodCreateRequestSchema = z.object({
