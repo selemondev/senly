@@ -10,6 +10,11 @@ const TimestampSchema = z.number().int();
 const ExternalSeatIdSchema = z.string().min(1).max(255);
 const SeatStatusSchema = z.enum(["ASSIGNED", "REVOKED"]);
 
+export const subscriptionSeatRetrieveSchema = z.object({
+	id: SubscriptionItemIdSchema,
+	seatId: SubscriptionSeatIdSchema,
+});
+
 export const subscriptionSeatAssignSchema = z.object({
 	external_seat_id: ExternalSeatIdSchema,
 	metadata: MetadataSchema.optional(),

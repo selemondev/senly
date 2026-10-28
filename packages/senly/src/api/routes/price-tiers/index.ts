@@ -36,7 +36,10 @@ import type {
 	PriceTierListResponse,
 	PriceTierResponse,
 } from "@/core/schemas";
-import { priceTierCreateRequestSchema } from "@/core/schemas";
+import {
+	priceTierCreateRequestSchema,
+	priceTierPriceRequestSchema,
+} from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
@@ -398,6 +401,7 @@ export const createPriceTiers = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "createPriceTiers",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			params: priceTierPriceRequestSchema,
 			body: priceTiersBodySchema,
 			metadata: {
 				$Infer: {
@@ -649,6 +653,7 @@ export const replacePriceTiers = (rateLimiter: RateLimiters) =>
 			method: "PUT",
 			operationId: "replacePriceTiers",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: priceTierPriceRequestSchema,
 			body: priceTiersBodySchema,
 			metadata: {
 				$Infer: {
@@ -875,6 +880,7 @@ export const listPriceTiers = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "listPriceTiers",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: priceTierPriceRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "List price tiers",
@@ -972,6 +978,7 @@ export const deletePriceTiers = (rateLimiter: RateLimiters) =>
 			method: "DELETE",
 			operationId: "deletePriceTiers",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
+			params: priceTierPriceRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Delete price tiers",

@@ -25,7 +25,7 @@ import {
 	payInvoice,
 	voidInvoice,
 } from "@/core/api/routes/invoices/index";
-import { stripPrefix } from "@/core/db/utils";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { paymentRegistry } from "@/core/payments/registry";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
@@ -109,7 +109,7 @@ describe.skipIf(skip !== null)(
 			try {
 				await (endpoint as DirectEndpoint)({
 					method: "POST",
-					params: { id },
+					params: { id: addPrefix("invoices", id) },
 					body,
 					context,
 					request: new Request("https://merchant.example.com", {

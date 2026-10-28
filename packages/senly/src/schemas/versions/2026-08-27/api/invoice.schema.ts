@@ -26,6 +26,10 @@ const CollectionMethodSchema = z.enum(
 	Object.values(CollectionMethod) as [string, ...string[]],
 );
 
+export const invoiceRetrieveRequestSchema = z.object({
+	id: InvoiceIdSchema,
+});
+
 export const invoiceCreateRequestSchema = z
 	.object({
 		customer_id: CustomerIdSchema,

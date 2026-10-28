@@ -37,7 +37,12 @@ type Operation = {
 	summary?: string;
 	description?: string;
 	tags?: string[];
-	parameters?: { name: string; in: string }[];
+	parameters?: {
+		name: string;
+		in: string;
+		required?: boolean;
+		schema?: { type?: string; format?: string; pattern?: string };
+	}[];
 	requestBody?: unknown;
 	responses?: Record<string, unknown>;
 };
@@ -168,6 +173,34 @@ describe("buildOpenApiDocument", () => {
 				).toContain(name);
 			}
 		}
+	});
+
+	test("documents each path param with the schema the endpoint validates", () => {
+		const parameters = (template: string, method: string) =>
+			pathItem(document, template)[method]?.parameters ?? [];
+
+		expect(
+			parameters("/payment_intents/{id}", "get").find(
+				(parameter) => parameter.in === "path" && parameter.name === "id",
+			),
+		).toMatchObject({
+			required: true,
+			schema: {
+				type: "string",
+				pattern:
+					"^pi_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+			},
+		});
+
+		const uuidFormatted = operations.flatMap(
+			({ template, method, operation }) =>
+				(operation.parameters ?? []).flatMap((parameter) =>
+					parameter.in === "path" && parameter.schema?.format === "uuid"
+						? [`${method.toUpperCase()} ${template} {${parameter.name}}`]
+						: [],
+				),
+		);
+		expect(uuidFormatted).toEqual([]);
 	});
 
 	test("leaves no rou3 syntax or wildcard in any path template", () => {

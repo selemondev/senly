@@ -398,8 +398,10 @@ const serializeApiError = (apiError: ApiError): Response => {
 	);
 };
 
+type InputLocation = "body" | "query" | "path";
+
 const toValidationMessage = (
-	location: "body" | "query",
+	location: InputLocation,
 	error: z.ZodError,
 ): string => {
 	return error.issues
@@ -414,7 +416,7 @@ const toValidationMessage = (
 };
 
 const parseVersionedInput = (
-	location: "body" | "query",
+	location: InputLocation,
 	schema: z.ZodTypeAny,
 	value: unknown,
 ) => {
@@ -918,9 +920,12 @@ type EndpointHandler<
 	context: EndpointContext<Path, Options, PaymentRequestContext>,
 ) => Promise<R>;
 
+/** better-call validates only body and query, so `params` is a Senly option `createPaymentEndpoint` enforces. */
+type PaymentEndpointOptions = EndpointOptions & { params?: z.ZodTypeAny };
+
 export function createPaymentEndpoint<
 	Path extends string,
-	Options extends EndpointOptions,
+	Options extends PaymentEndpointOptions,
 	R,
 >(
 	path: Path,
@@ -930,7 +935,7 @@ export function createPaymentEndpoint<
 
 export function createPaymentEndpoint<
 	Path extends string,
-	Opts extends EndpointOptions,
+	Opts extends PaymentEndpointOptions,
 	R,
 >(path: Path, options: Opts, handler: EndpointHandler<Path, Opts, R>) {
 	const runtimeOptions = buildRuntimeEndpointOptions(options);
@@ -951,6 +956,20 @@ export function createPaymentEndpoint<
 		}
 
 		try {
+			// Inside the try: better-call answers a bare APIError thrown here itself, skipping the router's onError envelope.
+			if (options.params) {
+				const paramsSchema = resolveSchemaValueForVersion(
+					ctx.context.options!.version!,
+					options.params,
+				);
+				const runtimeParams: { params: unknown } = ctx;
+				runtimeParams.params = parseVersionedInput(
+					"path",
+					paramsSchema as z.ZodTypeAny,
+					ctx.params,
+				);
+			}
+
 			const result = await runWithEndpointContext(
 				ctx as unknown as Parameters<typeof runWithEndpointContext>[0],
 				() => handler(ctx),

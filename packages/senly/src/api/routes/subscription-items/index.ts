@@ -44,6 +44,7 @@ import type {
 import {
 	subscriptionItemCreateSchema,
 	subscriptionItemListSchema,
+	subscriptionItemRetrieveSchema,
 	subscriptionItemUpdateSchema,
 } from "@/core/schemas";
 import { SUBSCRIPTION_PRORATION_UPDATE_PURPOSE } from "@/core/subscriptions/proration";
@@ -504,19 +505,12 @@ export const retrieveSubscriptionItem = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveSubscriptionItem",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: subscriptionItemRetrieveSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Retrieve a subscription item",
 					tags: ["Subscription Items"],
 					description: "Retrieve a subscription item by its ID.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Subscription item retrieved successfully",
@@ -595,6 +589,7 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 			method: "PUT",
 			operationId: "updateSubscriptionItem",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: subscriptionItemRetrieveSchema,
 			body: subscriptionItemUpdateSchema,
 			metadata: {
 				$Infer: {
@@ -605,14 +600,6 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 					tags: ["Subscription Items"],
 					description:
 						"Update an existing subscription item. Can modify the price, quantity, or metadata.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					requestBody: {
 						content: {
 							"application/json": {
@@ -918,20 +905,13 @@ export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
 			method: "DELETE",
 			operationId: "deleteSubscriptionItem",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
+			params: subscriptionItemRetrieveSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Delete a subscription item",
 					tags: ["Subscription Items"],
 					description:
 						"Remove an item from a subscription. The subscription must have at least one remaining item after deletion.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Subscription item deleted successfully",

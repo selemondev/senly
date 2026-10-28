@@ -12,6 +12,15 @@ const TimestampSchema = z.number().int();
 
 const LicenseKeyStatusSchema = z.enum(["GRANTED", "REVOKED", "DISABLED"]);
 
+export const licenseKeyRetrieveRequestSchema = z.object({
+	id: LicenseKeyIdSchema,
+});
+
+export const licenseKeyActivationRetrieveRequestSchema = z.object({
+	id: LicenseKeyIdSchema,
+	activationId: LicenseKeyActivationIdSchema,
+});
+
 export const licenseKeyValidateSchema = z.object({
 	key: z.string().min(1).max(255),
 	activation_label: z.string().min(1).max(255).optional(),
