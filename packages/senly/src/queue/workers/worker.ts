@@ -101,6 +101,7 @@ import {
 	outcomeUnknownResolution,
 	PROVIDER_OUTCOME_UNKNOWN_CODE,
 } from "@/core/providers/daraja/initiation-outcome";
+import { DARAJA_STK_FINAL_FAILURE_CODES } from "@/core/providers/daraja/stk-result-codes";
 import type {
 	DarajaClient,
 	STKQueryResponse,
@@ -176,23 +177,6 @@ const STK_STATUS_RETRY_DELAYS_MS = [30_000, 60_000, 120_000] as const;
 const STK_RECEIPT_RETRY_DELAY_MS = 15 * 60_000;
 // Pull Transactions only reaches 48 hours back, so a receipt not recorded by then never will be.
 const STK_RECEIPT_LOOKUP_WINDOW_SECONDS = 48 * 60 * 60;
-
-const TERMINAL_DARAJA_QUERY_RESULT_CODES = new Set([
-	"1",
-	"2",
-	"3",
-	"4",
-	"8",
-	"17",
-	"1019",
-	"1025",
-	"1032",
-	"1037",
-	"2001",
-	"2028",
-	"8006",
-	"SFC_IC0003",
-]);
 
 const getPaymentStatusRetryDelay = (attempt: number) =>
 	STK_STATUS_RETRY_DELAYS_MS[
@@ -808,7 +792,7 @@ const confirmStkCallbackWithDaraja = async (
 
 	const resultCode = queryResult.ResultCode;
 	const darajaSucceeded = resultCode === "0";
-	if (!darajaSucceeded && !TERMINAL_DARAJA_QUERY_RESULT_CODES.has(resultCode)) {
+	if (!darajaSucceeded && !DARAJA_STK_FINAL_FAILURE_CODES.has(resultCode)) {
 		await rescheduleStkCallbackVerification(
 			data,
 			context,
@@ -1762,7 +1746,7 @@ const checkPaymentStatus = async (
 			return;
 		}
 
-		if (TERMINAL_DARAJA_QUERY_RESULT_CODES.has(resultCode)) {
+		if (DARAJA_STK_FINAL_FAILURE_CODES.has(resultCode)) {
 			await enqueueProviderPaymentResult(queues, {
 				provider: data.provider,
 				provider_account_id: data.provider_account_id,

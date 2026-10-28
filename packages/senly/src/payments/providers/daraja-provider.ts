@@ -2,6 +2,7 @@ import { PaymentProviders, TransactionStatus } from "@senly/shared";
 
 import { createDarajaClient } from "@/core/providers/daraja/client";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
+import { DARAJA_STK_FINAL_FAILURE_CODES } from "@/core/providers/daraja/stk-result-codes";
 import type {
 	DarajaClient,
 	STKQueryResponse,
@@ -21,14 +22,6 @@ export const mapReversalResultCode = (
 	resultCode: number,
 ): "SUCCEEDED" | "FAILED" => (resultCode === 0 ? "SUCCEEDED" : "FAILED");
 
-const DARAJA_STK_FAILURE_CODES = new Set([
-	"1", // insufficient balance
-	"1019", // transaction expired
-	"1032", // request cancelled by user
-	"2001", // wrong PIN
-	"1037", // user could not be reached / DS timeout
-]);
-
 /** Only codes M-Pesa treats as definitive commit; ambiguous ones return `null` so the sweeper retries. */
 export const mapStkQueryResult = (
 	response: STKQueryResponse,
@@ -36,7 +29,7 @@ export const mapStkQueryResult = (
 	// ResponseCode reports the query call itself; a failed query says nothing about the transaction.
 	if (response.ResponseCode !== "0") return null;
 	if (response.ResultCode === "0") return TransactionStatus.COMPLETED;
-	if (DARAJA_STK_FAILURE_CODES.has(response.ResultCode)) {
+	if (DARAJA_STK_FINAL_FAILURE_CODES.has(response.ResultCode)) {
 		return TransactionStatus.FAILED;
 	}
 	return null;
