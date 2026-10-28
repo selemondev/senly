@@ -24,7 +24,7 @@ import type {
 import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
-import { openapi } from "@/core/api/utils/openapi";
+import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
@@ -70,9 +70,9 @@ const toPaymentMethodProvider = (
 const paymentMethodResponseOpenApiSchema: BetterCallOpenAPISchema = {
 	type: "object",
 	properties: {
-		id: { type: "string", format: "uuid" },
+		id: publicIdOpenApi("pm"),
 		object: { type: "string", enum: ["payment_method"] },
-		customer_id: { type: "string", format: "uuid", nullable: true },
+		customer_id: publicIdOpenApi("cus", { nullable: true }),
 		phone_number: { type: "string" },
 		provider: { type: "string", enum: paymentMethodProviderEnum },
 		is_default: { type: "boolean" },
@@ -110,7 +110,7 @@ const paymentMethodResponseOpenApiSchema: BetterCallOpenAPISchema = {
 const paymentMethodDeleteResponseOpenApiSchema: BetterCallOpenAPISchema = {
 	type: "object",
 	properties: {
-		id: { type: "string", format: "uuid" },
+		id: publicIdOpenApi("pm"),
 		object: { type: "string", enum: ["payment_method"] },
 		deleted: { type: "boolean", enum: [true] },
 	},
@@ -280,12 +280,10 @@ export const createPaymentMethod = (rateLimiter: RateLimiters) =>
 								schema: {
 									type: "object",
 									properties: {
-										customer_id: {
-											type: "string",
-											format: "uuid",
+										customer_id: publicIdOpenApi("cus", {
 											description:
 												"The customer to attach this payment method to.",
-										},
+										}),
 										phone_number: {
 											type: "string",
 											pattern: "^\\+254\\d{9}$",
@@ -774,12 +772,10 @@ export const attachPaymentMethod = (rateLimiter: RateLimiters) =>
 								schema: {
 									type: "object",
 									properties: {
-										customer_id: {
-											type: "string",
-											format: "uuid",
+										customer_id: publicIdOpenApi("cus", {
 											description:
 												"The customer to attach this payment method to.",
-										},
+										}),
 									},
 									required: ["customer_id"],
 								},
@@ -1376,21 +1372,21 @@ export const listPaymentMethods = (rateLimiter: RateLimiters) =>
 							name: "starting_after",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("pm"),
 							description: startingAfterDescription,
 						},
 						{
 							name: "ending_before",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("pm"),
 							description: endingBeforeDescription,
 						},
 						{
 							name: "customer_id",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("cus"),
 						},
 						{
 							name: "provider",

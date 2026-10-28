@@ -10,7 +10,7 @@ import {
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import type { SenlyStructuredEventData } from "@/core/api/utils/event-schema";
-import { openapi } from "@/core/api/utils/openapi";
+import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	internalErrorResponse,
 	rateLimitResponse,
@@ -183,14 +183,14 @@ export const listEvents = (rateLimiter: RateLimiters) =>
 							name: "starting_after",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("evt"),
 							description: startingAfterDescription,
 						},
 						{
 							name: "ending_before",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("evt"),
 							description: endingBeforeDescription,
 						},
 					],

@@ -203,6 +203,90 @@ describe("buildOpenApiDocument", () => {
 		expect(uuidFormatted).toEqual([]);
 	});
 
+	test("documents every id field with its prefixed public id pattern", () => {
+		const prefixedIdPattern = (prefix: string) =>
+			`^${prefix}_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`;
+		const idName = /^(id|.+_ids?|starting_after|ending_before)$/;
+		const isUuid = (schema: unknown): boolean =>
+			typeof schema === "object" &&
+			schema !== null &&
+			(("format" in schema && schema.format === "uuid") ||
+				("items" in schema && isUuid(schema.items)));
+
+		const uuidIds: string[] = [];
+		const walk = (node: unknown, at: string) => {
+			if (typeof node !== "object" || node === null) {
+				return;
+			}
+			if (
+				"name" in node &&
+				"in" in node &&
+				"schema" in node &&
+				typeof node.name === "string" &&
+				idName.test(node.name) &&
+				isUuid(node.schema)
+			) {
+				uuidIds.push(`${at} ${String(node.in)}:${node.name}`);
+			}
+			if (
+				"properties" in node &&
+				typeof node.properties === "object" &&
+				node.properties !== null
+			) {
+				for (const [name, schema] of Object.entries(node.properties)) {
+					if (idName.test(name) && isUuid(schema)) {
+						uuidIds.push(`${at}.${name}`);
+					}
+				}
+			}
+			for (const [key, value] of Object.entries(node)) {
+				walk(value, `${at}/${key}`);
+			}
+		};
+		walk(document, "#");
+
+		// customerCreateSchema takes a caller-chosen bare UUIDv7 as the new customer's id.
+		expect(uuidIds).toEqual([
+			"#/paths//customers/post/requestBody/content/application/json/schema.id",
+		]);
+
+		const listPaymentIntents = pathItem(document, "/payment_intents").get;
+		expect(
+			listPaymentIntents?.parameters?.find(
+				(parameter) => parameter.name === "customer_id",
+			)?.schema,
+		).toMatchObject({ type: "string", pattern: prefixedIdPattern("cus") });
+		expect(listPaymentIntents?.responses?.["200"]).toMatchObject({
+			content: {
+				"application/json": {
+					schema: {
+						properties: {
+							data: {
+								items: {
+									properties: {
+										customer_id: { pattern: prefixedIdPattern("cus") },
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		});
+		expect(pathItem(document, "/invoices").post?.requestBody).toMatchObject({
+			content: {
+				"application/json": {
+					schema: {
+						properties: {
+							customer_id: { pattern: prefixedIdPattern("cus") },
+							subscription_id: { pattern: prefixedIdPattern("sub") },
+						},
+					},
+				},
+			},
+		});
+	});
+
 	test("leaves no rou3 syntax or wildcard in any path template", () => {
 		for (const template of Object.keys(document.paths)) {
 			expect(template).not.toMatch(/[:*]/);

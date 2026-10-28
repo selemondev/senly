@@ -16,7 +16,7 @@ import type {
 } from "@/core/api/utils/event-schema";
 import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import { openapi } from "@/core/api/utils/openapi";
+import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
@@ -899,10 +899,7 @@ export const deleteProduct = (rateLimiter: RateLimiters) =>
 									schema: {
 										type: "object",
 										properties: {
-											id: {
-												type: "string",
-												format: "uuid",
-											},
+											id: publicIdOpenApi("prod"),
 											object: {
 												type: "string",
 												enum: ["product"],
@@ -1084,20 +1081,14 @@ export const listProducts = (rateLimiter: RateLimiters) =>
 							name: "starting_after",
 							in: "query",
 							required: false,
-							schema: {
-								type: "string",
-								format: "uuid",
-							},
+							schema: publicIdOpenApi("prod"),
 							description: startingAfterDescription,
 						},
 						{
 							name: "ending_before",
 							in: "query",
 							required: false,
-							schema: {
-								type: "string",
-								format: "uuid",
-							},
+							schema: publicIdOpenApi("prod"),
 							description: endingBeforeDescription,
 						},
 						{

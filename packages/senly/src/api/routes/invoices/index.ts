@@ -25,7 +25,7 @@ import type {
 } from "@/core/api/utils/event-schema";
 import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import { openapi } from "@/core/api/utils/openapi";
+import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	internalErrorResponse,
 	rateLimitResponse,
@@ -287,17 +287,13 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 								schema: {
 									type: "object",
 									properties: {
-										customer_id: {
-											type: "string",
-											format: "uuid",
+										customer_id: publicIdOpenApi("cus", {
 											description: "The customer this invoice is for.",
-										},
-										subscription_id: {
-											type: "string",
-											format: "uuid",
+										}),
+										subscription_id: publicIdOpenApi("sub", {
 											description:
 												"Optional subscription this invoice is associated with.",
-										},
+										}),
 										collection_method: {
 											type: "string",
 											enum: ["CHARGE_AUTOMATICALLY", "SEND_INVOICE"],
@@ -1287,12 +1283,10 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 								schema: {
 									type: "object",
 									properties: {
-										payment_method_id: {
-											type: "string",
-											format: "uuid",
+										payment_method_id: publicIdOpenApi("pm", {
 											description:
 												"Override the default payment method for this payment attempt.",
-										},
+										}),
 									},
 								},
 								example: {
@@ -2271,27 +2265,27 @@ export const listInvoices = (rateLimiter: RateLimiters) =>
 							name: "starting_after",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("in"),
 							description: startingAfterDescription,
 						},
 						{
 							name: "ending_before",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("in"),
 							description: endingBeforeDescription,
 						},
 						{
 							name: "customer_id",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("cus"),
 						},
 						{
 							name: "subscription_id",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("sub"),
 						},
 						{
 							name: "status",
