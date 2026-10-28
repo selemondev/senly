@@ -25,6 +25,7 @@
     "src/index.ts",
     "src/constants.ts",
     "src/customer-state.ts",
+    "src/phone.ts",
     "LICENSE"
   ],
   "type": "module",

@@ -21,6 +21,7 @@ const messages = {
 	lastNameRequiredMessage: "last required",
 	requiredMessage: "phone required",
 	invalidMessage: "phone invalid",
+	kenyanPhoneMessage: "kenyan phone invalid",
 };
 
 const validValues = {
@@ -33,7 +34,7 @@ const validValues = {
 describe("validateCheckoutFields", () => {
 	it("returns no errors for valid values with surrounding whitespace", () => {
 		expect(
-			validateCheckoutFields(validValues, messages, "mobile-money"),
+			validateCheckoutFields(validValues, messages, "mobile-money", null),
 		).toEqual(NO_CHECKOUT_FIELD_ERRORS);
 	});
 
@@ -43,6 +44,7 @@ describe("validateCheckoutFields", () => {
 				{ email: "  ", firstName: " ", lastName: "", phoneNumber: "   " },
 				messages,
 				"mobile-money",
+				null,
 			),
 		).toEqual({
 			email: "email required",
@@ -57,6 +59,7 @@ describe("validateCheckoutFields", () => {
 			{ ...validValues, email: "ada@example", phoneNumber: "07-12" },
 			messages,
 			"mobile-money",
+			null,
 		);
 		expect(errors.email).toBe("email invalid");
 		expect(errors.phone).toBe("phone invalid");
@@ -69,8 +72,36 @@ describe("validateCheckoutFields", () => {
 				{ ...validValues, phoneNumber: "+ +" },
 				messages,
 				"mobile-money",
+				null,
 			).phone,
 		).toBe("phone invalid");
+	});
+
+	it("holds M-Pesa numbers to the Kenyan rule the payment API applies", () => {
+		for (const phoneNumber of ["0712", "+15551234567"]) {
+			expect(
+				validateCheckoutFields(
+					{ ...validValues, phoneNumber },
+					messages,
+					"mobile-money",
+					"mpesa",
+				).phone,
+			).toBe("kenyan phone invalid");
+		}
+		expect(
+			validateCheckoutFields(validValues, messages, "mobile-money", "mpesa"),
+		).toEqual(NO_CHECKOUT_FIELD_ERRORS);
+	});
+
+	it("keeps the general phone rule for other networks", () => {
+		expect(
+			validateCheckoutFields(
+				{ ...validValues, phoneNumber: "+15551234567" },
+				messages,
+				"mobile-money",
+				"airtel-money",
+			).phone,
+		).toBeNull();
 	});
 });
 
@@ -111,6 +142,16 @@ describe("checkoutPayment", () => {
 			paymentMethod: "mobile-money",
 			network: null,
 		});
+	});
+
+	it("hands over an M-Pesa number as +254 followed by 9 digits", () => {
+		expect(
+			checkoutPayment(validValues, {
+				business: false,
+				paymentMethod: "mobile-money",
+				network: "mpesa",
+			}).phoneNumber,
+		).toBe("+254712345678");
 	});
 });
 

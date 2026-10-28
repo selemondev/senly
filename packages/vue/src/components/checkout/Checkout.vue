@@ -114,6 +114,7 @@ const props = withDefaults(defineProps<CheckoutProps>(), {
 	lastNameRequiredMessage: CHECKOUT_DEFAULTS.lastNameRequiredMessage,
 	requiredMessage: CHECKOUT_DEFAULTS.requiredMessage,
 	invalidMessage: CHECKOUT_DEFAULTS.invalidMessage,
+	kenyanPhoneMessage: CHECKOUT_DEFAULTS.kenyanPhoneMessage,
 	terms: undefined,
 	footer: undefined,
 	contactHeading: CHECKOUT_DEFAULTS.contactHeading,
@@ -172,6 +173,7 @@ const discountFormRef = ref<HTMLDivElement | null>(null);
 const discountBlockRef = ref<HTMLDivElement | null>(null);
 const discountPanelRef = ref<HTMLDivElement | null>(null);
 const successTitleRef = ref<HTMLHeadingElement | null>(null);
+const formRef = ref<HTMLFormElement | null>(null);
 
 const emailValue = useControllable(
 	() => props.email,
@@ -260,6 +262,12 @@ const discountCodeValue = useControllable(
 const shownDiscount = shallowRef(props.discount);
 const shownError = shallowRef<VNodeChild>(props.discountError);
 const failed = computed(() => props.status === "failed");
+// An invalid submit is a new attempt the host never hears about, so the form hides the last failure itself.
+const failureDismissed = ref(false);
+watch(failed, () => {
+	failureDismissed.value = false;
+});
+const showFailure = computed(() => failed.value && !failureDismissed.value);
 const failureText = computed(
 	() => props.error ?? CHECKOUT_DEFAULTS.failureMessage,
 );
@@ -457,11 +465,24 @@ function handleSubmit(event: Event) {
 			lastNameRequiredMessage: props.lastNameRequiredMessage,
 			requiredMessage: props.requiredMessage,
 			invalidMessage: props.invalidMessage,
+			kenyanPhoneMessage: props.kenyanPhoneMessage,
 		},
 		selectedMethod.value.kind,
+		selectedNetwork.value?.id ?? null,
 	);
+	const invalid = hasCheckoutFieldErrors(next);
 	errors.value = next;
-	if (hasCheckoutFieldErrors(next)) return;
+	failureDismissed.value = invalid;
+	if (invalid) {
+		void nextTick(() =>
+			formRef.value
+				?.querySelector<HTMLInputElement>(
+					'.senly-checkout__input[aria-invalid="true"]',
+				)
+				?.focus(),
+		);
+		return;
+	}
 	emit(
 		"pay",
 		checkoutPayment(values, {
@@ -471,6 +492,11 @@ function handleSubmit(event: Event) {
 		}),
 	);
 	paidWith.value = selectedNetwork.value?.label ?? selectedMethod.value.label;
+}
+
+function retry() {
+	errors.value = NO_CHECKOUT_FIELD_ERRORS;
+	props.onRetry?.();
 }
 
 function applyDiscount() {
@@ -878,6 +904,7 @@ function onPayBlur(event: FocusEvent) {
 			<div class="senly-checkout__main">
 				<div class="senly-checkout__pane">
 					<form
+						ref="formRef"
 						class="senly-checkout__form"
 						novalidate
 						:data-hidden="receipt ? '' : undefined"
@@ -1115,23 +1142,25 @@ function onPayBlur(event: FocusEvent) {
 							</p>
 							<!-- The failure sits above the terms so the mandate stays on screen during a retry; its row animates its height. -->
 							<p class="senly-checkout__sr-only" role="alert">
-								<RenderNode :node="failed ? failureText : null" />
+								<RenderNode :node="showFailure ? failureText : null" />
 							</p>
 							<div
 								class="senly-checkout__collapse"
-								:data-open="failed ? '' : undefined"
-								:inert="!failed"
+								:data-open="showFailure ? '' : undefined"
+								:inert="!showFailure"
 							>
 								<div class="senly-checkout__collapse-inner">
 									<p class="senly-checkout__failed">
 										<span aria-hidden="true">
-											<RenderNode :node="failed ? failureText : shownFailure" />
+											<RenderNode
+												:node="showFailure ? failureText : shownFailure"
+											/>
 										</span>
 										<button
 											v-if="onRetry"
 											type="button"
 											class="senly-checkout__retry"
-											@click="onRetry"
+											@click="retry"
 										>
 											<RenderNode :node="retryLabel" />
 										</button>

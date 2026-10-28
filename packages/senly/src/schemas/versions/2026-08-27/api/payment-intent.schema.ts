@@ -1,5 +1,7 @@
 import {
 	Currency,
+	KENYAN_PHONE_MESSAGE,
+	KENYAN_PHONE_PATTERN,
 	PaymentIntentStatus,
 	PaymentProviders,
 	Providers,
@@ -19,7 +21,7 @@ const InvoiceIdSchema = publicIdSchema("in");
 const TestClockIdSchema = publicIdSchema("clock");
 const PhoneNumberSchema = z
 	.string()
-	.regex(/^\+254\d{9}$/, "Enter a Kenyan number as +254 followed by 9 digits");
+	.regex(KENYAN_PHONE_PATTERN, KENYAN_PHONE_MESSAGE);
 const MetadataSchema = metadataSchema;
 const TimestampSchema = z.number().int();
 
