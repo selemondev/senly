@@ -53,6 +53,7 @@ import {
 	refundCreateRequestSchema,
 	refundListRequestSchema,
 	refundProcessRequestSchema,
+	refundRetrieveRequestSchema,
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
@@ -415,6 +416,7 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "processRefund",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			params: refundRetrieveRequestSchema,
 			body: refundProcessRequestSchema,
 			metadata: {
 				openapi: openapi({
@@ -573,6 +575,7 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "cancelRefund",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			params: refundRetrieveRequestSchema,
 			body: refundCancelRequestSchema,
 			metadata: {
 				$Infer: { body: {} as RefundCancelRequest },
@@ -710,6 +713,7 @@ export const retrieveRefund = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveRefund",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: refundRetrieveRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Retrieve a refund",

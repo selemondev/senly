@@ -60,6 +60,7 @@ import {
 	invoiceFinalizeRequestSchema,
 	invoiceListRequestSchema,
 	invoicePayRequestSchema,
+	invoiceRetrieveRequestSchema,
 	invoiceUpdateRequestSchema,
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
@@ -580,6 +581,7 @@ export const retrieveInvoice = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveInvoice",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: invoiceRetrieveRequestSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -588,14 +590,6 @@ export const retrieveInvoice = (rateLimiter: RateLimiters) =>
 					summary: "Retrieve an invoice",
 					tags: ["Invoices"],
 					description: "Retrieve an invoice by its ID, including line items.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Invoice retrieved successfully",
@@ -690,6 +684,7 @@ export const updateInvoice = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "updateInvoice",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: invoiceRetrieveRequestSchema,
 			body: invoiceUpdateRequestSchema,
 			metadata: {
 				$Infer: {
@@ -700,14 +695,6 @@ export const updateInvoice = (rateLimiter: RateLimiters) =>
 					tags: ["Invoices"],
 					description:
 						"Update an invoice. Only DRAFT invoices can be updated. Once finalized, an invoice is immutable.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					requestBody: {
 						content: {
 							"application/json": {
@@ -988,6 +975,7 @@ export const finalizeInvoice = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "finalizeInvoice",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: invoiceRetrieveRequestSchema,
 			body: invoiceFinalizeRequestSchema,
 			metadata: {
 				$Infer: {
@@ -998,14 +986,6 @@ export const finalizeInvoice = (rateLimiter: RateLimiters) =>
 					tags: ["Invoices"],
 					description:
 						"Finalize a draft invoice. This transitions it to OPEN, assigns an invoice number, calculates totals, and sets the due date. Once finalized, the invoice is immutable.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					requestBody: {
 						content: {
 							"application/json": {
@@ -1290,6 +1270,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "payInvoice",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: invoiceRetrieveRequestSchema,
 			body: invoicePayRequestSchema,
 			metadata: {
 				$Infer: {
@@ -1300,14 +1281,6 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 					tags: ["Invoices"],
 					description:
 						"Attempt to pay an open invoice. Triggers an STK push to the customer's payment method.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					requestBody: {
 						content: {
 							"application/json": {
@@ -1817,6 +1790,7 @@ export const voidInvoice = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "voidInvoice",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: invoiceRetrieveRequestSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -1826,14 +1800,6 @@ export const voidInvoice = (rateLimiter: RateLimiters) =>
 					tags: ["Invoices"],
 					description:
 						"Void an invoice. Only DRAFT and OPEN invoices can be voided. Voiding is permanent and cannot be undone.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Invoice voided successfully",
@@ -2050,6 +2016,7 @@ export const markUncollectible = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "markInvoiceUncollectible",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: invoiceRetrieveRequestSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -2059,14 +2026,6 @@ export const markUncollectible = (rateLimiter: RateLimiters) =>
 					tags: ["Invoices"],
 					description:
 						"Mark an open invoice as uncollectible. This is typically used after all payment retry attempts have been exhausted.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Invoice marked as uncollectible",

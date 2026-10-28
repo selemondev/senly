@@ -33,6 +33,7 @@ import type {
 import {
 	discountCreateRequestSchema,
 	discountListRequestSchema,
+	discountRetrieveRequestSchema,
 	discountUpdateRequestSchema,
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
@@ -711,6 +712,7 @@ export const retrieveDiscount = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveDiscount",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: discountRetrieveRequestSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -720,14 +722,6 @@ export const retrieveDiscount = (rateLimiter: RateLimiters) =>
 					tags: ["Discounts"],
 					description:
 						"Retrieve a discount by its ID, including its product, price, and customer associations.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Discount retrieved successfully",
@@ -911,6 +905,7 @@ export const updateDiscount = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "updateDiscount",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: discountRetrieveRequestSchema,
 			body: discountUpdateRequestSchema,
 			metadata: {
 				$Infer: {
@@ -921,14 +916,6 @@ export const updateDiscount = (rateLimiter: RateLimiters) =>
 					tags: ["Discounts"],
 					description:
 						"Update an existing discount. Only name, description, active status, and metadata can be modified.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					requestBody: {
 						content: {
 							"application/json": {
@@ -1219,6 +1206,7 @@ export const deleteDiscount = (rateLimiter: RateLimiters) =>
 			method: "DELETE",
 			operationId: "deleteDiscount",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
+			params: discountRetrieveRequestSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -1228,14 +1216,6 @@ export const deleteDiscount = (rateLimiter: RateLimiters) =>
 					tags: ["Discounts"],
 					description:
 						"Delete a discount. Existing redemptions are preserved for audit purposes but the discount can no longer be applied.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Discount deleted successfully",

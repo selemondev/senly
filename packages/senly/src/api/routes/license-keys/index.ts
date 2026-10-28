@@ -22,7 +22,9 @@ import type {
 	LicenseKeyValidateResponse,
 } from "@/core/schemas";
 import {
+	licenseKeyActivationRetrieveRequestSchema,
 	licenseKeyListSchema,
+	licenseKeyRetrieveRequestSchema,
 	licenseKeyUpdateSchema,
 	licenseKeyValidateSchema,
 } from "@/core/schemas";
@@ -198,6 +200,7 @@ export const retrieveLicenseKey = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveLicenseKey",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: licenseKeyRetrieveRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Retrieve a license key",
@@ -289,6 +292,7 @@ export const updateLicenseKey = (rateLimiter: RateLimiters) =>
 			method: "PATCH",
 			operationId: "updateLicenseKey",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: licenseKeyRetrieveRequestSchema,
 			body: licenseKeyUpdateSchema,
 			metadata: {
 				$Infer: { body: {} as LicenseKeyUpdateRequest },
@@ -469,6 +473,7 @@ export const listLicenseKeyActivations = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "listLicenseKeyActivations",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: licenseKeyRetrieveRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "List license key activations",
@@ -514,6 +519,7 @@ export const deactivateLicenseKeyActivation = (rateLimiter: RateLimiters) =>
 			method: "DELETE",
 			operationId: "deactivateLicenseKeyActivation",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: licenseKeyActivationRetrieveRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Deactivate a license key activation",

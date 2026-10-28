@@ -71,6 +71,7 @@ import {
 	paymentIntentConfirmRequestSchema,
 	paymentIntentCreateRequestSchema,
 	paymentIntentListRequestSchema,
+	paymentIntentRetrieveRequestSchema,
 	paymentIntentUpdateRequestSchema,
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
@@ -860,6 +861,7 @@ export const retrievePaymentIntent = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrievePaymentIntent",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: paymentIntentRetrieveRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Retrieve a payment intent",
@@ -952,6 +954,7 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 			method: "PUT",
 			operationId: "updatePaymentIntent",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: paymentIntentRetrieveRequestSchema,
 			body: paymentIntentUpdateRequestSchema,
 			metadata: {
 				$Infer: {
@@ -1428,6 +1431,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "confirmPaymentIntent",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			params: paymentIntentRetrieveRequestSchema,
 			body: paymentIntentConfirmRequestSchema,
 			metadata: {
 				$Infer: {
@@ -1760,6 +1764,7 @@ export const cancelPaymentIntent = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "cancelPaymentIntent",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			params: paymentIntentRetrieveRequestSchema,
 			body: paymentIntentCancelRequestSchema,
 			metadata: {
 				$Infer: {

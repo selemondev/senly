@@ -47,6 +47,7 @@ import {
 	paymentMethodAttachRequestSchema,
 	paymentMethodCreateRequestSchema,
 	paymentMethodListRequestSchema,
+	paymentMethodRetrieveRequestSchema,
 	paymentMethodUpdateRequestSchema,
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
@@ -484,6 +485,7 @@ export const retrievePaymentMethod = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrievePaymentMethod",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: paymentMethodRetrieveRequestSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -492,14 +494,6 @@ export const retrievePaymentMethod = (rateLimiter: RateLimiters) =>
 					summary: "Retrieve a payment method",
 					tags: ["Payment Methods"],
 					description: "Retrieve a payment method by its ID.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Payment method retrieved successfully",
@@ -576,6 +570,7 @@ export const updatePaymentMethod = (rateLimiter: RateLimiters) =>
 			method: "PUT",
 			operationId: "updatePaymentMethod",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: paymentMethodRetrieveRequestSchema,
 			body: paymentMethodUpdateRequestSchema,
 			metadata: {
 				$Infer: {
@@ -586,14 +581,6 @@ export const updatePaymentMethod = (rateLimiter: RateLimiters) =>
 					tags: ["Payment Methods"],
 					description:
 						"Update a payment method. Only metadata can be modified.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					requestBody: {
 						content: {
 							"application/json": {
@@ -768,6 +755,7 @@ export const attachPaymentMethod = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "attachPaymentMethod",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: paymentMethodRetrieveRequestSchema,
 			body: paymentMethodAttachRequestSchema,
 			metadata: {
 				$Infer: {
@@ -780,14 +768,6 @@ export const attachPaymentMethod = (rateLimiter: RateLimiters) =>
 						"Attach a payment method to a customer. " +
 						"This is intended for re-attaching a previously detached payment method. " +
 						"The payment method must first be detached from any existing customer.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					requestBody: {
 						content: {
 							"application/json": {
@@ -1010,6 +990,7 @@ export const detachPaymentMethod = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "detachPaymentMethod",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: paymentMethodRetrieveRequestSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -1019,14 +1000,6 @@ export const detachPaymentMethod = (rateLimiter: RateLimiters) =>
 					tags: ["Payment Methods"],
 					description:
 						"Detach a payment method from its customer. The payment method still exists but is no longer associated with any customer. Cannot detach if it's the default payment method on an active subscription.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Payment method detached successfully",
@@ -1205,6 +1178,7 @@ export const deletePaymentMethod = (rateLimiter: RateLimiters) =>
 			method: "DELETE",
 			operationId: "deletePaymentMethod",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
+			params: paymentMethodRetrieveRequestSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -1214,14 +1188,6 @@ export const deletePaymentMethod = (rateLimiter: RateLimiters) =>
 					tags: ["Payment Methods"],
 					description:
 						"Permanently delete a payment method. Must be detached first. Cannot delete if referenced by active subscriptions.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Payment method deleted successfully",

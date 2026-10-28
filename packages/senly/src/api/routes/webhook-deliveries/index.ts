@@ -10,7 +10,10 @@ import {
 } from "@/core/api/utils/openapi-responses";
 import { stripPrefix } from "@/core/db/utils";
 import type { WebhookDeliveryListRequest } from "@/core/schemas";
-import { webhookDeliveryListRequestSchema } from "@/core/schemas";
+import {
+	webhookDeliveryListRequestSchema,
+	webhookDeliveryRetrieveRequestSchema,
+} from "@/core/schemas";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
@@ -26,6 +29,7 @@ export const retrieveWebhookDelivery = (rateLimiter: RateLimiters) =>
 		{
 			...base("retrieveWebhookDelivery", "GET"),
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: webhookDeliveryRetrieveRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Retrieve a webhook delivery",
@@ -119,6 +123,7 @@ export const replayWebhookDelivery = (rateLimiter: RateLimiters) =>
 		{
 			...base("replayWebhookDelivery", "POST"),
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: webhookDeliveryRetrieveRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Replay a webhook delivery",
