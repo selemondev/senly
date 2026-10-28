@@ -26,6 +26,8 @@ export interface ClockFailure {
 	code: string;
 	message: string;
 	context: ClockErrorContext;
+	/** Where a VALIDATION_ERROR found the bad value: `body`, `query` or `path`. */
+	location?: string;
 }
 
 interface Mapped {
@@ -112,7 +114,11 @@ export const clockError = (
 	rerun: string,
 	known: ClockErrorContext = {},
 ): CliError | undefined => {
-	const mapping = MAPPINGS[failure.code];
+	// The only path param on clock routes is the clock id, and a malformed id names no clock.
+	const mapping =
+		failure.code === "VALIDATION_ERROR" && failure.location === "path"
+			? MAPPINGS.TEST_CLOCK_NOT_FOUND
+			: MAPPINGS[failure.code];
 	if (mapping === undefined) return undefined;
 	return new CliError({
 		code: failure.code,
@@ -141,7 +147,15 @@ const readFailure = (body: unknown): ClockFailure | undefined => {
 		error.context !== null
 			? (error.context as ClockErrorContext)
 			: {};
-	return { code: error.code, message: error.message, context };
+	const failure: ClockFailure = {
+		code: error.code,
+		message: error.message,
+		context,
+	};
+	if ("location" in error && typeof error.location === "string") {
+		failure.location = error.location;
+	}
+	return failure;
 };
 
 export const clockApiError = (
