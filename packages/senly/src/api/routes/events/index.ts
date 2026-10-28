@@ -20,7 +20,10 @@ import { createSseResponse } from "@/core/api/utils/sse";
 import { realClock } from "@/core/context/clock";
 import { serializeSseEvent } from "@/core/runtime/events";
 import type { EventListRequest, EventType } from "@/core/schemas";
-import { EventListRequestSchema } from "@/core/schemas";
+import {
+	EventListRequestSchema,
+	EventRetrieveRequestSchema,
+} from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
@@ -54,6 +57,7 @@ export const retrieveEvent = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveEvent",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: EventRetrieveRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Retrieve an event",

@@ -25,6 +25,10 @@ import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { realClock } from "@/core/context/clock";
 import type { CreateEventInput } from "@/core/db/adapters/internal-adapter";
 import type { BenefitResponse } from "@/core/schemas";
+import {
+	benefitFileRetrieveRequestSchema,
+	benefitRetrieveRequestSchema,
+} from "@/core/schemas";
 import type { RateLimiters } from "@/core/types/redis";
 import type { StorageAdapter } from "@/core/types/storage";
 
@@ -135,6 +139,7 @@ export const uploadBenefitFile = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "uploadBenefitFile",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			params: benefitRetrieveRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Upload a benefit file",
@@ -278,6 +283,7 @@ export const listBenefitFiles = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "listBenefitFiles",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: benefitRetrieveRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "List benefit files",
@@ -314,6 +320,7 @@ export const deleteBenefitFile = (rateLimiter: RateLimiters) =>
 			method: "DELETE",
 			operationId: "deleteBenefitFile",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
+			params: benefitFileRetrieveRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Delete a benefit file",

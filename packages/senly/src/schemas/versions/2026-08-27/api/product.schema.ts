@@ -10,13 +10,14 @@ import {
 import * as z from "zod";
 
 import { metadataSchema } from "@/core/utils/metadata";
+import { publicIdSchema } from "@/core/utils/public-id";
 
 import { priceResponseSchema } from "./price.schema";
 
 const MetadataSchema = metadataSchema;
-const SenlyProductIdSchema = z.string().regex(/^prod_[0-9a-f-]+$/i);
-const SenlyPriceIdSchema = z.string().regex(/^price_[0-9a-f-]+$/i);
-const SenlyMeterIdSchema = z.string().regex(/^mtr_[0-9a-f-]+$/i);
+const SenlyProductIdSchema = publicIdSchema("prod");
+const SenlyPriceIdSchema = publicIdSchema("price");
+const SenlyMeterIdSchema = publicIdSchema("mtr");
 const CurrencySchema = z.enum(Object.values(Currency) as [string, ...string[]]);
 const PriceTypeSchema = z.enum(Object.values(Price) as [string, ...string[]]);
 const PricingModelSchema = z.enum(

@@ -39,7 +39,9 @@ import type {
 } from "@/core/schemas";
 import {
 	CheckoutSessionCreateRequestSchema,
+	CheckoutSessionExpireRequestSchema,
 	CheckoutSessionListRequestSchema,
+	CheckoutSessionRetrieveRequestSchema,
 	checkoutSessionLineItemListRequestSchema,
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
@@ -601,6 +603,7 @@ export const retrieveCheckoutSession = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveCheckoutSession",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: CheckoutSessionRetrieveRequestSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -609,17 +612,6 @@ export const retrieveCheckoutSession = (rateLimiter: RateLimiters) =>
 					summary: "Retrieve a checkout session",
 					tags: ["Checkout Sessions"],
 					description: "Retrieve a checkout session by its ID.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: {
-								type: "string",
-								format: "uuid",
-							},
-						},
-					],
 					responses: {
 						"200": {
 							description: "Checkout session retrieved successfully",
@@ -973,6 +965,7 @@ export const expireCheckoutSession = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "expireCheckoutSession",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: CheckoutSessionExpireRequestSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -982,17 +975,6 @@ export const expireCheckoutSession = (rateLimiter: RateLimiters) =>
 					tags: ["Checkout Sessions"],
 					description:
 						"Manually expire an open checkout session. A session can only be expired if its status is 'open'.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: {
-								type: "string",
-								format: "uuid",
-							},
-						},
-					],
 					responses: {
 						"200": {
 							description: "Checkout session expired successfully",
@@ -1150,6 +1132,7 @@ export const listCheckoutSessionLineItems = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "listCheckoutSessionLineItems",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: CheckoutSessionRetrieveRequestSchema,
 			query: checkoutSessionLineItemListRequestSchema,
 			metadata: {
 				openapi: openapi({
@@ -1158,16 +1141,6 @@ export const listCheckoutSessionLineItems = (rateLimiter: RateLimiters) =>
 					description:
 						"List all line items associated with a checkout session.",
 					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: {
-								type: "string",
-								format: "uuid",
-								description: "The checkout session ID.",
-							},
-						},
 						{
 							name: "limit",
 							in: "query",

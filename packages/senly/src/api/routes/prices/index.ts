@@ -47,6 +47,7 @@ import type {
 import {
 	priceCreateSchema,
 	priceListSchema,
+	priceRetrieveSchema,
 	priceUpdateSchema,
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
@@ -543,6 +544,7 @@ export const retrievePrice = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrievePrice",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: priceRetrieveSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -551,14 +553,6 @@ export const retrievePrice = (rateLimiter: RateLimiters) =>
 					summary: "Retrieve a price",
 					tags: ["Prices"],
 					description: "Retrieve a price by its ID.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Price retrieved successfully",
@@ -634,6 +628,7 @@ export const updatePrice = (rateLimiter: RateLimiters) =>
 			method: "PUT",
 			operationId: "updatePrice",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: priceRetrieveSchema,
 			body: priceUpdateSchema,
 			metadata: {
 				$Infer: {
@@ -644,14 +639,6 @@ export const updatePrice = (rateLimiter: RateLimiters) =>
 					tags: ["Prices"],
 					description:
 						"Update an existing price. Only active status and metadata can be modified.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					requestBody: {
 						content: {
 							"application/json": {
@@ -867,6 +854,7 @@ export const archivePrice = (rateLimiter: RateLimiters) =>
 			method: "DELETE",
 			operationId: "archivePrice",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
+			params: priceRetrieveSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -876,14 +864,6 @@ export const archivePrice = (rateLimiter: RateLimiters) =>
 					tags: ["Prices"],
 					description:
 						"Archive a price. Archived prices can no longer be used for new subscriptions or purchases.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Price archived successfully",

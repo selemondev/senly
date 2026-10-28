@@ -27,6 +27,7 @@ import type {
 import {
 	webhookEndpointCreateRequestSchema,
 	webhookEndpointListRequestSchema,
+	webhookEndpointRetrieveRequestSchema,
 	webhookEndpointUpdateRequestSchema,
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
@@ -370,6 +371,7 @@ export const retrieveWebhookEndpoint = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveWebhookEndpoint",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: webhookEndpointRetrieveRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Retrieve a webhook endpoint",
@@ -472,6 +474,7 @@ export const updateWebhookEndpoint = (rateLimiter: RateLimiters) =>
 			method: "PUT",
 			operationId: "updateWebhookEndpoint",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: webhookEndpointRetrieveRequestSchema,
 			body: webhookEndpointUpdateRequestSchema,
 			metadata: {
 				$Infer: {
@@ -818,6 +821,7 @@ export const deleteWebhookEndpoint = (rateLimiter: RateLimiters) =>
 			method: "DELETE",
 			operationId: "deleteWebhookEndpoint",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
+			params: webhookEndpointRetrieveRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Delete a webhook endpoint",

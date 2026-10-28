@@ -17,7 +17,7 @@ const OTHER_CUSTOMER_ID = "cus_01923f3a7c2e70008000000000000099";
 const FILE_BENEFIT_ID = "ben_file_0001";
 const LICENSE_BENEFIT_ID = "ben_lic_0001";
 const GRANT_ID = "bgr_0001";
-const FILE_ID = "bfi_0001";
+const FILE_ID = "bfi_01923f3a-7c2e-7000-8000-000000000001";
 const STORAGE_KEY = "benefits/ben_file_0001/uuid/asset.zip";
 
 // The real limiters need Redis and these handlers don't exercise limiting, so every slot is a no-op.

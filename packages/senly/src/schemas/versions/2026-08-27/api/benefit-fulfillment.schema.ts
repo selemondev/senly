@@ -27,6 +27,16 @@ const BenefitFulfillmentStatusSchema = z.enum([
 // Slack uses email, not OAuth; mirrors the `benefit_oauth_provider` DB enum.
 const BenefitOauthProviderSchema = z.enum(["DISCORD", "GITHUB_REPOSITORY"]);
 
+export const benefitFileRetrieveRequestSchema = z.object({
+	id: BenefitIdSchema,
+	fileId: BenefitFileIdSchema,
+});
+
+export const benefitPortalFileRequestSchema = z.object({
+	token: z.string(),
+	fileId: BenefitFileIdSchema,
+});
+
 export const benefitFulfillmentResponseSchema = z.object({
 	id: BenefitFulfillmentIdSchema,
 	object: z.literal("benefit_fulfillment"),

@@ -64,6 +64,7 @@ import {
 	subscriptionListRequestSchema,
 	subscriptionPauseRequestSchema,
 	subscriptionResumeRequestSchema,
+	subscriptionRetrieveRequestSchema,
 	subscriptionUpdateRequestSchema,
 } from "@/core/schemas";
 import {
@@ -1024,6 +1025,7 @@ export const retrieveSubscription = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveSubscription",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: subscriptionRetrieveRequestSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -1032,14 +1034,6 @@ export const retrieveSubscription = (rateLimiter: RateLimiters) =>
 					summary: "Retrieve a subscription",
 					tags: ["Subscriptions"],
 					description: "Retrieve a subscription by its ID.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Subscription retrieved successfully",
@@ -1118,6 +1112,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 			method: "PUT",
 			operationId: "updateSubscription",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: subscriptionRetrieveRequestSchema,
 			body: subscriptionUpdateRequestSchema,
 			metadata: {
 				$Infer: {
@@ -1128,14 +1123,6 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 					tags: ["Subscriptions"],
 					description:
 						"Update an existing subscription. Can modify items, payment method, discount, collection method, and metadata. Proration behavior controls whether mid-cycle price changes are deferred to the next renewal or invoiced immediately.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					requestBody: {
 						content: {
 							"application/json": {
@@ -1707,6 +1694,7 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "cancelSubscription",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: subscriptionRetrieveRequestSchema,
 			body: subscriptionCancelRequestSchema,
 			metadata: {
 				$Infer: {
@@ -1717,14 +1705,6 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 					tags: ["Subscriptions"],
 					description:
 						"Cancel a subscription. By default, cancels at the end of the current billing period. Set cancel_at_period_end to false to cancel immediately.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					requestBody: {
 						content: {
 							"application/json": {
@@ -2016,6 +1996,7 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "pauseSubscription",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: subscriptionRetrieveRequestSchema,
 			body: subscriptionPauseRequestSchema,
 			metadata: {
 				$Infer: {
@@ -2026,14 +2007,6 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 					tags: ["Subscriptions"],
 					description:
 						"Pause an active subscription. Optionally schedule automatic resumption and control how pending draft/open invoices are handled.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					requestBody: {
 						content: {
 							"application/json": {
@@ -2311,6 +2284,7 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "resumeSubscription",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: subscriptionRetrieveRequestSchema,
 			body: subscriptionResumeRequestSchema,
 			metadata: {
 				$Infer: {
@@ -2321,14 +2295,6 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 					tags: ["Subscriptions"],
 					description:
 						"Resume a paused subscription. Only paused subscriptions can be resumed.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					requestBody: {
 						content: {
 							"application/json": {

@@ -304,7 +304,7 @@ describe.skipIf(skip !== null)(
 					(entry) => stripPrefix(entry.customer.id) === rows[0]?.customer_id,
 				)!;
 				await call(payInvoice(rateLimiters), {
-					params: { id: invoiceId },
+					params: { id: addPrefix("invoices", invoiceId) },
 					body: { payment_method_id: owner.methodId },
 				});
 			};
@@ -440,7 +440,7 @@ describe.skipIf(skip !== null)(
 						1.5,
 						() =>
 							call(finalizeInvoice(rateLimiters), {
-								params: { id: draft.id },
+								params: { id: addPrefix("invoices", draft.id) },
 								body: {},
 							}),
 					]);
@@ -452,7 +452,7 @@ describe.skipIf(skip !== null)(
 						0.2,
 						() =>
 							call(markUncollectible(rateLimiters), {
-								params: { id: invoice.id },
+								params: { id: addPrefix("invoices", invoice.id) },
 							}),
 					]);
 				}
@@ -461,7 +461,9 @@ describe.skipIf(skip !== null)(
 						"void",
 						0.3,
 						() =>
-							call(voidInvoice(rateLimiters), { params: { id: invoice.id } }),
+							call(voidInvoice(rateLimiters), {
+								params: { id: addPrefix("invoices", invoice.id) },
+							}),
 					]);
 				}
 				for (const intent of inFlight) {

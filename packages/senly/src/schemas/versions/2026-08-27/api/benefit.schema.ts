@@ -38,6 +38,15 @@ const SlugSchema = z
 		message: "slug must be lowercase alphanumerics separated by single hyphens",
 	});
 
+export const benefitRetrieveRequestSchema = z.object({
+	id: BenefitIdSchema,
+});
+
+export const productBenefitRequestSchema = z.object({
+	id: ProductIdSchema,
+	benefitId: BenefitIdSchema,
+});
+
 export const customBenefitPropertiesSchema = z
 	.object({ note: z.string().max(1000).optional() })
 	.strict();
