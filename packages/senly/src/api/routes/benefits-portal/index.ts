@@ -15,6 +15,7 @@ import {
 } from "@/core/api/utils/openapi-responses";
 import { verifyBenefitPortalToken } from "@/core/benefits/benefit-portal-token";
 import type { BenefitGrantResponse } from "@/core/schemas";
+import { benefitPortalFileRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import type { StorageAdapter } from "@/core/types/storage";
@@ -271,6 +272,7 @@ export const retrieveBenefitPortalFileDownload = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveBenefitPortalFileDownload",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: benefitPortalFileRequestSchema,
 			metadata: {
 				$Infer: { body: {} },
 				openapi: openapi({
@@ -280,20 +282,6 @@ export const retrieveBenefitPortalFileDownload = (rateLimiter: RateLimiters) =>
 						"Issue a short-lived signed download URL for a benefit file, after " +
 						"confirming the token-bearer customer is entitled to the file's " +
 						"benefit. This is the only place a benefit file becomes downloadable.",
-					parameters: [
-						{
-							name: "token",
-							in: "path",
-							required: true,
-							schema: { type: "string" },
-						},
-						{
-							name: "fileId",
-							in: "path",
-							required: true,
-							schema: { type: "string" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Signed download URL issued",

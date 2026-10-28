@@ -17,7 +17,7 @@ import type {
 import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
-import { openapi } from "@/core/api/utils/openapi";
+import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
@@ -36,8 +36,10 @@ import type {
 	SubscriptionSeatResponse,
 } from "@/core/schemas";
 import {
+	subscriptionItemRetrieveSchema,
 	subscriptionSeatAssignSchema,
 	subscriptionSeatListSchema,
+	subscriptionSeatRetrieveSchema,
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
@@ -208,6 +210,7 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "assignSubscriptionSeat",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			params: subscriptionItemRetrieveSchema,
 			body: subscriptionSeatAssignSchema,
 			metadata: {
 				$Infer: {
@@ -220,14 +223,6 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 						"Assign a seat to a subscription item. The number of ASSIGNED seats " +
 						"may not exceed the subscription item's quantity. Re-assigning an " +
 						"external_seat_id that was previously revoked creates a new seat row.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					requestBody: {
 						content: {
 							"application/json": {
@@ -472,6 +467,7 @@ export const revokeSubscriptionSeat = (rateLimiter: RateLimiters) =>
 			method: "DELETE",
 			operationId: "revokeSubscriptionSeat",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
+			params: subscriptionSeatRetrieveSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Revoke a subscription seat",
@@ -479,20 +475,6 @@ export const revokeSubscriptionSeat = (rateLimiter: RateLimiters) =>
 					description:
 						"Revoke a seat. Transitions the seat from ASSIGNED to REVOKED and " +
 						"frees capacity. Revoking an already-revoked seat returns a 409.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-						{
-							name: "seatId",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Seat revoked successfully",
@@ -665,6 +647,7 @@ export const listSubscriptionSeats = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "listSubscriptionSeats",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: subscriptionItemRetrieveSchema,
 			query: subscriptionSeatListSchema,
 			metadata: {
 				$Infer: {
@@ -676,12 +659,6 @@ export const listSubscriptionSeats = (rateLimiter: RateLimiters) =>
 					description:
 						"List seats for a subscription item, optionally filtered by status.",
 					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
 						{
 							name: "status",
 							in: "query",
@@ -703,14 +680,14 @@ export const listSubscriptionSeats = (rateLimiter: RateLimiters) =>
 							name: "starting_after",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("seat"),
 							description: startingAfterDescription,
 						},
 						{
 							name: "ending_before",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("seat"),
 							description: endingBeforeDescription,
 						},
 					],

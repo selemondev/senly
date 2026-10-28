@@ -26,7 +26,7 @@ import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
-import { openapi } from "@/core/api/utils/openapi";
+import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
@@ -71,6 +71,7 @@ import {
 	paymentIntentConfirmRequestSchema,
 	paymentIntentCreateRequestSchema,
 	paymentIntentListRequestSchema,
+	paymentIntentRetrieveRequestSchema,
 	paymentIntentUpdateRequestSchema,
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
@@ -84,11 +85,11 @@ import { createPaymentEndpoint } from "../..";
 const paymentIntentResponseOpenApiSchema: BetterCallOpenAPISchema = {
 	type: "object",
 	properties: {
-		id: { type: "string", format: "uuid" },
+		id: publicIdOpenApi("pi"),
 		object: { type: "string", enum: ["payment_intent"] },
 		amount: { type: "integer" },
 		currency: { type: "string", enum: ["KES"] },
-		customer_id: { type: "string", format: "uuid" },
+		customer_id: publicIdOpenApi("cus"),
 		phone_number: { type: "string" },
 		provider: { type: "string", enum: [PaymentProviders.DARAJA] },
 		status: {
@@ -106,8 +107,8 @@ const paymentIntentResponseOpenApiSchema: BetterCallOpenAPISchema = {
 		provider_metadata: { nullable: true },
 		idempotency_key: { type: "string", nullable: true },
 		description: { type: "string", nullable: true },
-		subscription_id: { type: "string", format: "uuid", nullable: true },
-		invoice_id: { type: "string", format: "uuid", nullable: true },
+		subscription_id: publicIdOpenApi("sub", { nullable: true }),
+		invoice_id: publicIdOpenApi("in", { nullable: true }),
 		last_error: {
 			type: "object",
 			nullable: true,
@@ -468,11 +469,9 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 											description:
 												"Kenyan phone number in E.164 format (e.g. +254712345678)",
 										},
-										customer_id: {
-											type: "string",
-											format: "uuid",
+										customer_id: publicIdOpenApi("cus", {
 											description: "ID of the customer making this payment",
-										},
+										}),
 										provider: {
 											type: "string",
 											enum: [PaymentProviders.DARAJA],
@@ -484,18 +483,14 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 											description:
 												"Arbitrary description for this payment intent",
 										},
-										subscription_id: {
-											type: "string",
-											format: "uuid",
+										subscription_id: publicIdOpenApi("sub", {
 											description:
 												"ID of the subscription this payment is for, if applicable",
-										},
-										invoice_id: {
-											type: "string",
-											format: "uuid",
+										}),
+										invoice_id: publicIdOpenApi("in", {
 											description:
 												"ID of the invoice this payment is for, if applicable",
-										},
+										}),
 										metadata: {
 											type: "object",
 											additionalProperties: { type: "string" },
@@ -860,6 +855,7 @@ export const retrievePaymentIntent = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrievePaymentIntent",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: paymentIntentRetrieveRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Retrieve a payment intent",
@@ -952,6 +948,7 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 			method: "PUT",
 			operationId: "updatePaymentIntent",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: paymentIntentRetrieveRequestSchema,
 			body: paymentIntentUpdateRequestSchema,
 			metadata: {
 				$Infer: {
@@ -1266,7 +1263,7 @@ export const listPaymentIntents = (rateLimiter: RateLimiters) =>
 							name: "customer_id",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("cus"),
 							description: "Filter by customer ID",
 						},
 						{
@@ -1302,14 +1299,14 @@ export const listPaymentIntents = (rateLimiter: RateLimiters) =>
 							name: "starting_after",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("pi"),
 							description: startingAfterDescription,
 						},
 						{
 							name: "ending_before",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("pi"),
 							description: endingBeforeDescription,
 						},
 					],
@@ -1428,6 +1425,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "confirmPaymentIntent",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			params: paymentIntentRetrieveRequestSchema,
 			body: paymentIntentConfirmRequestSchema,
 			metadata: {
 				$Infer: {
@@ -1760,6 +1758,7 @@ export const cancelPaymentIntent = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "cancelPaymentIntent",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			params: paymentIntentRetrieveRequestSchema,
 			body: paymentIntentCancelRequestSchema,
 			metadata: {
 				$Infer: {

@@ -606,4 +606,33 @@ describe("clock outcomes, paybill, list and delete", () => {
 			error: { code: "TEST_CLOCK_NOT_FOUND", fix: "npx @senly/cli clock list" },
 		});
 	});
+
+	it("maps a malformed clock id the API rejects to the missing-clock message", async () => {
+		app = await clockApp(() => [
+			400,
+			{
+				error: {
+					type: "invalid_request_error",
+					code: "VALIDATION_ERROR",
+					status: 400,
+					message:
+						"Invalid value for 'id': Expected a Senly ID with prefix 'clock_'",
+					param: "id",
+					location: "path",
+				},
+			},
+		]);
+
+		expect(await run("delete", "clock_gone", "--url", app.url, "--json")).toBe(
+			1,
+		);
+		expect(jsonOut()).toMatchObject({
+			ok: false,
+			error: {
+				code: "VALIDATION_ERROR",
+				why: "There is no test clock clock_gone, or it was deleted.",
+				fix: "npx @senly/cli clock list",
+			},
+		});
+	});
 });

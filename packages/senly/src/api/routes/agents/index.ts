@@ -65,17 +65,21 @@ import type {
 import {
 	agentAuthorizationPolicyCreateRequestSchema,
 	agentAuthorizationPolicyListRequestSchema,
+	agentAuthorizationPolicyRetrieveRequestSchema,
 	agentAuthorizationPolicyUpdateRequestSchema,
 	agentIdentityCreateRequestSchema,
 	agentIdentityListRequestSchema,
+	agentIdentityRetrieveRequestSchema,
 	agentIdentityUpdateRequestSchema,
 	agentOrderApproveRequestSchema,
 	agentOrderCreateCheckoutSessionRequestSchema,
 	agentOrderCreateRequestSchema,
 	agentOrderListRequestSchema,
 	agentOrderRejectRequestSchema,
+	agentOrderRetrieveRequestSchema,
 	agentQuoteCreateRequestSchema,
 	agentQuoteListRequestSchema,
+	agentQuoteRetrieveRequestSchema,
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { AgentOrderRecord, PaymentContext } from "@/core/types/context";
@@ -310,6 +314,7 @@ export const retrieveAgentIdentity = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveAgentIdentity",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: agentIdentityRetrieveRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Retrieve an agent identity",
@@ -349,6 +354,7 @@ export const updateAgentIdentity = (rateLimiter: RateLimiters) =>
 			method: "PATCH",
 			operationId: "updateAgentIdentity",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: agentIdentityRetrieveRequestSchema,
 			body: agentIdentityUpdateRequestSchema,
 			metadata: {
 				$Infer: { body: {} as AgentIdentityUpdateRequest },
@@ -570,6 +576,7 @@ export const retrieveAgentAuthorizationPolicy = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveAgentAuthorizationPolicy",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: agentAuthorizationPolicyRetrieveRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Retrieve an authorization policy",
@@ -610,6 +617,7 @@ export const updateAgentAuthorizationPolicy = (rateLimiter: RateLimiters) =>
 			method: "PATCH",
 			operationId: "updateAgentAuthorizationPolicy",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: agentAuthorizationPolicyRetrieveRequestSchema,
 			body: agentAuthorizationPolicyUpdateRequestSchema,
 			metadata: {
 				$Infer: { body: {} as AgentAuthorizationPolicyUpdateRequest },
@@ -910,6 +918,7 @@ export const retrieveAgentQuote = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveAgentQuote",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: agentQuoteRetrieveRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Retrieve an agent quote",
@@ -1325,6 +1334,7 @@ export const retrieveAgentOrder = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveAgentOrder",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: agentOrderRetrieveRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Retrieve an agent order",
@@ -1408,6 +1418,7 @@ export const approveAgentOrder = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "approveAgentOrder",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: agentOrderRetrieveRequestSchema,
 			body: agentOrderApproveRequestSchema,
 			metadata: {
 				$Infer: { body: {} as AgentOrderApproveRequest },
@@ -1708,6 +1719,7 @@ export const rejectAgentOrder = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "rejectAgentOrder",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: agentOrderRetrieveRequestSchema,
 			body: agentOrderRejectRequestSchema,
 			metadata: {
 				$Infer: { body: {} as AgentOrderRejectRequest },
@@ -1917,6 +1929,7 @@ export const listAgentOrderApprovals = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "listAgentOrderApprovals",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: agentOrderRetrieveRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "List agent order approvals",
@@ -1959,6 +1972,7 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "createAgentOrderCheckoutSession",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			params: agentOrderRetrieveRequestSchema,
 			body: agentOrderCreateCheckoutSessionRequestSchema,
 			metadata: {
 				$Infer: { body: {} as AgentOrderCreateCheckoutSessionRequest },

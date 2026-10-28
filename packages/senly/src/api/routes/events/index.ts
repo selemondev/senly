@@ -10,7 +10,7 @@ import {
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import type { SenlyStructuredEventData } from "@/core/api/utils/event-schema";
-import { openapi } from "@/core/api/utils/openapi";
+import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	internalErrorResponse,
 	rateLimitResponse,
@@ -20,7 +20,10 @@ import { createSseResponse } from "@/core/api/utils/sse";
 import { realClock } from "@/core/context/clock";
 import { serializeSseEvent } from "@/core/runtime/events";
 import type { EventListRequest, EventType } from "@/core/schemas";
-import { EventListRequestSchema } from "@/core/schemas";
+import {
+	EventListRequestSchema,
+	EventRetrieveRequestSchema,
+} from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
@@ -54,6 +57,7 @@ export const retrieveEvent = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveEvent",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: EventRetrieveRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Retrieve an event",
@@ -179,14 +183,14 @@ export const listEvents = (rateLimiter: RateLimiters) =>
 							name: "starting_after",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("evt"),
 							description: startingAfterDescription,
 						},
 						{
 							name: "ending_before",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("evt"),
 							description: endingBeforeDescription,
 						},
 					],

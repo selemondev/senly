@@ -81,10 +81,15 @@ export default defineCommand({
 			output,
 			`Paying ${amount} to account ${args.account}`,
 			() =>
-				clockRequest<PaybillResult>(app, clockPath(args.id, "paybill"), {
-					method: "POST",
-					body: { account: args.account, amount, phone: args.phone },
-				}),
+				clockRequest<PaybillResult>(
+					app,
+					clockPath(args.id, "paybill"),
+					{
+						method: "POST",
+						body: { account: args.account, amount, phone: args.phone },
+					},
+					{ test_clock_id: args.id },
+				),
 			(paid) => `Sent transaction ${paid.trans_id}`,
 		);
 		output.outro(

@@ -3705,14 +3705,13 @@ export const readDiscounts = async (
 
 const resolveTargets = async <T extends { id: string }>(
 	ids: string[],
-	prefix: string,
 	find: (ids: string[]) => Promise<T[]>,
 ): Promise<T[]> => {
 	const capped = ids.slice(0, DOMAIN_LIST_LIMIT_DEFAULT);
 	if (capped.length === 0) return [];
 	const byId = new Map((await find(capped)).map((row) => [row.id, row]));
 	return capped.flatMap((id) => {
-		const row = byId.get(`${prefix}${id}`);
+		const row = byId.get(id);
 		return row === undefined ? [] : [row];
 	});
 };
@@ -3727,13 +3726,11 @@ const readDiscountTargets = async (
 		ctx.internalAdapter.findDiscountCustomerIds(physicalId),
 	]);
 	const [products, prices, customers] = await Promise.all([
-		resolveTargets(productIds, PRODUCT_ID_PREFIX, (ids) =>
+		resolveTargets(productIds, (ids) =>
 			ctx.internalAdapter.findProductsByIds(ids),
 		),
-		resolveTargets(priceIds, PRICE_ID_PREFIX, (ids) =>
-			ctx.internalAdapter.findPricesByIds(ids),
-		),
-		resolveTargets(customerIds, CUSTOMER_ID_PREFIX, (ids) =>
+		resolveTargets(priceIds, (ids) => ctx.internalAdapter.findPricesByIds(ids)),
+		resolveTargets(customerIds, (ids) =>
 			ctx.internalAdapter.findCustomersByIds(ids),
 		),
 	]);

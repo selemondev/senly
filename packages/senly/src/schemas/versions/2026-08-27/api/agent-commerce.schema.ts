@@ -45,6 +45,22 @@ const CheckoutLinkConfigSchema = z.object({
 	path: z.string().min(1).optional(),
 });
 
+export const agentIdentityRetrieveRequestSchema = z.object({
+	id: AgentIdentityIdSchema,
+});
+
+export const agentAuthorizationPolicyRetrieveRequestSchema = z.object({
+	id: AgentAuthorizationPolicyIdSchema,
+});
+
+export const agentQuoteRetrieveRequestSchema = z.object({
+	id: AgentQuoteIdSchema,
+});
+
+export const agentOrderRetrieveRequestSchema = z.object({
+	id: AgentOrderIdSchema,
+});
+
 export const agentLineItemRequestSchema = z.object({
 	price_id: PriceIdSchema,
 	quantity: PositiveIntegerSchema,

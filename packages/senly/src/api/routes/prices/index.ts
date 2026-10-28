@@ -26,7 +26,7 @@ import type {
 import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
-import { openapi } from "@/core/api/utils/openapi";
+import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
@@ -47,6 +47,7 @@ import type {
 import {
 	priceCreateSchema,
 	priceListSchema,
+	priceRetrieveSchema,
 	priceUpdateSchema,
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
@@ -78,9 +79,9 @@ const toPriceModel = (value: string | undefined): Model | undefined =>
 const priceResponseOpenApiSchema: BetterCallOpenAPISchema = {
 	type: "object",
 	properties: {
-		id: { type: "string", format: "uuid" },
+		id: publicIdOpenApi("price"),
 		object: { type: "string", enum: ["price"] },
-		product_id: { type: "string", format: "uuid" },
+		product_id: publicIdOpenApi("prod"),
 		meter_id: { type: "string", nullable: true },
 		unit_amount: { type: "integer", nullable: true },
 		currency: { type: "string", enum: priceCurrencyEnum },
@@ -163,7 +164,7 @@ const priceListResponseOpenApiSchema: BetterCallOpenAPISchema = {
 const priceDeleteResponseOpenApiSchema: BetterCallOpenAPISchema = {
 	type: "object",
 	properties: {
-		id: { type: "string", format: "uuid" },
+		id: publicIdOpenApi("price"),
 		object: { type: "string", enum: ["price"] },
 		deleted: { type: "boolean", enum: [true] },
 	},
@@ -296,7 +297,7 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 								schema: {
 									type: "object",
 									properties: {
-										product_id: { type: "string", format: "uuid" },
+										product_id: publicIdOpenApi("prod"),
 										meter_id: {
 											type: "string",
 											description: "Meter ID required for METERED prices",
@@ -543,6 +544,7 @@ export const retrievePrice = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrievePrice",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: priceRetrieveSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -551,14 +553,6 @@ export const retrievePrice = (rateLimiter: RateLimiters) =>
 					summary: "Retrieve a price",
 					tags: ["Prices"],
 					description: "Retrieve a price by its ID.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Price retrieved successfully",
@@ -634,6 +628,7 @@ export const updatePrice = (rateLimiter: RateLimiters) =>
 			method: "PUT",
 			operationId: "updatePrice",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: priceRetrieveSchema,
 			body: priceUpdateSchema,
 			metadata: {
 				$Infer: {
@@ -644,14 +639,6 @@ export const updatePrice = (rateLimiter: RateLimiters) =>
 					tags: ["Prices"],
 					description:
 						"Update an existing price. Only active status and metadata can be modified.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					requestBody: {
 						content: {
 							"application/json": {
@@ -867,6 +854,7 @@ export const archivePrice = (rateLimiter: RateLimiters) =>
 			method: "DELETE",
 			operationId: "archivePrice",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
+			params: priceRetrieveSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -876,14 +864,6 @@ export const archivePrice = (rateLimiter: RateLimiters) =>
 					tags: ["Prices"],
 					description:
 						"Archive a price. Archived prices can no longer be used for new subscriptions or purchases.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Price archived successfully",
@@ -1053,21 +1033,21 @@ export const listPrices = (rateLimiter: RateLimiters) =>
 							name: "starting_after",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("price"),
 							description: startingAfterDescription,
 						},
 						{
 							name: "ending_before",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("price"),
 							description: endingBeforeDescription,
 						},
 						{
 							name: "product_id",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("prod"),
 						},
 						{
 							name: "active",

@@ -20,7 +20,7 @@ import type {
 } from "@/core/api/utils/event-schema";
 import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import { openapi } from "@/core/api/utils/openapi";
+import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
@@ -44,6 +44,7 @@ import type {
 import {
 	subscriptionItemCreateSchema,
 	subscriptionItemListSchema,
+	subscriptionItemRetrieveSchema,
 	subscriptionItemUpdateSchema,
 } from "@/core/schemas";
 import { SUBSCRIPTION_PRORATION_UPDATE_PURPOSE } from "@/core/subscriptions/proration";
@@ -249,14 +250,8 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 								schema: {
 									type: "object",
 									properties: {
-										subscription_id: {
-											type: "string",
-											format: "uuid",
-										},
-										price_id: {
-											type: "string",
-											format: "uuid",
-										},
+										subscription_id: publicIdOpenApi("sub"),
+										price_id: publicIdOpenApi("price"),
 										quantity: {
 											type: "integer",
 											minimum: 1,
@@ -504,19 +499,12 @@ export const retrieveSubscriptionItem = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveSubscriptionItem",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: subscriptionItemRetrieveSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Retrieve a subscription item",
 					tags: ["Subscription Items"],
 					description: "Retrieve a subscription item by its ID.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Subscription item retrieved successfully",
@@ -595,6 +583,7 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 			method: "PUT",
 			operationId: "updateSubscriptionItem",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: subscriptionItemRetrieveSchema,
 			body: subscriptionItemUpdateSchema,
 			metadata: {
 				$Infer: {
@@ -605,24 +594,13 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 					tags: ["Subscription Items"],
 					description:
 						"Update an existing subscription item. Can modify the price, quantity, or metadata.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					requestBody: {
 						content: {
 							"application/json": {
 								schema: {
 									type: "object",
 									properties: {
-										price_id: {
-											type: "string",
-											format: "uuid",
-										},
+										price_id: publicIdOpenApi("price"),
 										quantity: {
 											type: "integer",
 											minimum: 1,
@@ -918,20 +896,13 @@ export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
 			method: "DELETE",
 			operationId: "deleteSubscriptionItem",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
+			params: subscriptionItemRetrieveSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Delete a subscription item",
 					tags: ["Subscription Items"],
 					description:
 						"Remove an item from a subscription. The subscription must have at least one remaining item after deletion.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Subscription item deleted successfully",
@@ -1186,10 +1157,7 @@ export const listSubscriptionItems = (rateLimiter: RateLimiters) =>
 							name: "subscription_id",
 							in: "query",
 							required: true,
-							schema: {
-								type: "string",
-								format: "uuid",
-							},
+							schema: publicIdOpenApi("sub"),
 						},
 						{
 							name: "limit",
@@ -1206,21 +1174,21 @@ export const listSubscriptionItems = (rateLimiter: RateLimiters) =>
 							name: "starting_after",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("si"),
 							description: startingAfterDescription,
 						},
 						{
 							name: "ending_before",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("si"),
 							description: endingBeforeDescription,
 						},
 						{
 							name: "price_id",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("price"),
 						},
 					],
 					responses: {

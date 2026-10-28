@@ -6,7 +6,11 @@ import * as z from "zod";
 
 import type { PaymentContext } from "../../types/context";
 import type { SenlyOptions } from "../../types/init";
-import { getSchema, getSchemaNameForComponent } from "../../utils/schemas";
+import {
+	getSchema,
+	getSchemaNameForComponent,
+	getSchemaNameForValue,
+} from "../../utils/schemas";
 import type { ApiVersion } from "../../utils/version";
 import {
 	API_VERSIONS,
@@ -168,6 +172,8 @@ type DocumentedEndpoint = {
 	/** Registered schemas are erased to `z.any()` at runtime and arrive as `bodySchemaName` instead. */
 	body: unknown;
 	bodySchemaName: string | null;
+	/** The endpoint's `params` schema; path params are documented from it so the docs match validation. */
+	params: unknown;
 };
 
 // STRUCTURAL: `method` comes from the router's untyped runtime options, so it is normalized, not trusted.
@@ -248,6 +254,7 @@ const readEndpoint = (
 		body: options.body,
 		bodySchemaName:
 			typeof senly.bodySchemaName === "string" ? senly.bodySchemaName : null,
+		params: options.params,
 	};
 };
 
@@ -285,9 +292,18 @@ const readDeclaredPathParams = (parameters: unknown): string[] => {
 const buildParameters = (
 	openapi: JsonRecord,
 	pathParams: string[],
+	paramSchemas: Record<string, JsonRecord>,
 ): unknown[] | null => {
 	const declared = Array.isArray(openapi.parameters) ? openapi.parameters : [];
 	const declaredPathParams = readDeclaredPathParams(declared);
+	const documented = structuredClone(declared).map((parameter: unknown) => {
+		if (!isRecord(parameter) || parameter.in !== "path") return parameter;
+		const schema =
+			typeof parameter.name === "string"
+				? paramSchemas[parameter.name]
+				: undefined;
+		return schema ? { ...parameter, schema } : parameter;
+	});
 	const derived = pathParams.flatMap((name) =>
 		declaredPathParams.includes(name)
 			? []
@@ -296,16 +312,16 @@ const buildParameters = (
 						name,
 						in: "path",
 						required: true,
-						schema: { type: "string" },
+						schema: paramSchemas[name] ?? { type: "string" },
 					},
 				],
 	);
 
-	if (declared.length === 0 && derived.length === 0) {
+	if (documented.length === 0 && derived.length === 0) {
 		return null;
 	}
 
-	return [...structuredClone(declared), ...derived];
+	return [...documented, ...derived];
 };
 
 // Declared tags win; otherwise the first path segment becomes the tag so the sidebar can group it.
@@ -494,6 +510,29 @@ export const readVersionedSchema = (
 	}
 
 	return schema instanceof z.ZodType ? schema : null;
+};
+
+// Registered `params` schemas resolve per version, like request bodies.
+const buildPathParamSchemas = (
+	version: ApiVersion,
+	value: unknown,
+): Record<string, JsonRecord> => {
+	const schemaName = getSchemaNameForValue(value);
+	const schema = schemaName ? readVersionedSchema(version, schemaName) : value;
+	if (!(schema instanceof z.ZodObject)) {
+		return {};
+	}
+
+	const schemas: Record<string, JsonRecord> = {};
+	for (const [name, field] of Object.entries(schema.shape)) {
+		const converted = toJsonSchema(field, "input");
+		if (converted) {
+			const { $schema: _dialect, ...parameterSchema } = converted;
+			schemas[name] = parameterSchema;
+		}
+	}
+
+	return schemas;
 };
 
 // Returns `null` when the component has no registered schema; the dangling-`$ref` check reports it.
@@ -739,7 +778,11 @@ export const buildOpenApiDocument = async <Options extends SenlyOptions>(
 		const pathItem = paths[template] ?? {};
 		paths[template] = pathItem;
 
-		const parameters = buildParameters(endpoint.openapi, params);
+		const parameters = buildParameters(
+			endpoint.openapi,
+			params,
+			buildPathParamSchemas(version, endpoint.params),
+		);
 		const requestBody = buildRequestBody(version, endpoint);
 		const tags = readTags(endpoint.openapi, template);
 		for (const tag of tags) {
