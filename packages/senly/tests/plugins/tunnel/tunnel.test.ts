@@ -207,9 +207,10 @@ describe("tunnel plugin", () => {
 		await mkdir(dir, { recursive: true });
 		createdSandboxes.push(dir);
 		const binary = join(dir, "cloudflared-stub");
+		// Bounded loop: a failed assertion must not leave a stub running after the worker exits.
 		await writeFile(
 			binary,
-			`#!/bin/sh\necho $$ >> ${dir}/pids\ntrap "exit 0" TERM\necho "Registered tunnel connection" >&2\nwhile :; do sleep 0.1; done\n`,
+			`#!/bin/sh\necho $$ >> ${dir}/pids\ntrap "exit 0" TERM\necho "Registered tunnel connection" >&2\ni=0\nwhile [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done\n`,
 		);
 		await chmod(binary, 0o755);
 		process.env.SENLY_TUNNEL_CLOUDFLARED_PATH = binary;
@@ -230,9 +231,14 @@ describe("tunnel plugin", () => {
 				return false;
 			}
 		};
-		expect(alive(first)).toBe(false);
-		expect(alive(second)).toBe(true);
-		process.kill(second ?? -1, "SIGTERM");
+		try {
+			expect(alive(first)).toBe(false);
+			expect(alive(second)).toBe(true);
+		} finally {
+			for (const pid of [first, second]) {
+				if (alive(pid)) process.kill(pid ?? -1, "SIGTERM");
+			}
+		}
 	});
 
 	it("no-ops outside development", async () => {
