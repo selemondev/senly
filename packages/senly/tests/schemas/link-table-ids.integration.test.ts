@@ -190,6 +190,43 @@ describeIntegration.each(bindings)(
 			30_000,
 		);
 
+		it("returns a discount's linked ids with their public prefixes and unlinks them on delete", async () => {
+			const product = await createProduct("Scoped workshop");
+			const price = await createTieredPrice(product.id);
+			const customer = (await senly.$api.customers.create({
+				body: { email: "scoped@example.com", first_name: "Ada" },
+			})) as { id: string };
+			const discount = (await senly.$api.discounts.create({
+				body: {
+					code: "SCOPED10",
+					value: 10,
+					minimum_amount: 0,
+					maximum_discount_amount: 0,
+					product_ids: [product.id],
+					price_ids: [price.id],
+					customer_ids: [customer.id],
+				},
+			})) as { id: string };
+
+			const retrieved = await senly.$api.discounts.retrieve({
+				params: { id: discount.id },
+			});
+			expect(retrieved).toMatchObject({
+				product_ids: [product.id],
+				price_ids: [price.id],
+				customer_ids: [customer.id],
+			});
+
+			await senly.$api.discounts.delete({ params: { id: discount.id } });
+			for (const table of [
+				"discount_products",
+				"discount_prices",
+				"discount_customers",
+			]) {
+				expect(await idsIn(table)).toEqual([]);
+			}
+		}, 30_000);
+
 		it("attaches a benefit to a product through POST /products/:id/benefits", async () => {
 			const product = await createProduct("Benefit carrier");
 			const benefit = (await senly.$api.benefits.create({
