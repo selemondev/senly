@@ -25,7 +25,12 @@ export default defineCommand({
 			output,
 			`Deleting ${args.id}`,
 			() =>
-				clockRequest<Deleted>(app, clockPath(args.id), { method: "DELETE" }),
+				clockRequest<Deleted>(
+					app,
+					clockPath(args.id),
+					{ method: "DELETE" },
+					{ test_clock_id: args.id },
+				),
 			(result) => `Deleted ${result.id} and its customers`,
 		);
 		output.outro("Done");

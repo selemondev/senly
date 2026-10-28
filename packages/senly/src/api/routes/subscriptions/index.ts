@@ -25,7 +25,7 @@ import type {
 } from "@/core/api/utils/event-schema";
 import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import { openapi } from "@/core/api/utils/openapi";
+import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
@@ -64,6 +64,7 @@ import {
 	subscriptionListRequestSchema,
 	subscriptionPauseRequestSchema,
 	subscriptionResumeRequestSchema,
+	subscriptionRetrieveRequestSchema,
 	subscriptionUpdateRequestSchema,
 } from "@/core/schemas";
 import {
@@ -574,22 +575,18 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 								schema: {
 									type: "object",
 									properties: {
-										customer_id: {
-											type: "string",
-											format: "uuid",
+										customer_id: publicIdOpenApi("cus", {
 											description: "The customer to subscribe.",
-										},
+										}),
 										items: {
 											type: "array",
 											minItems: 1,
 											items: {
 												type: "object",
 												properties: {
-													price_id: {
-														type: "string",
-														format: "uuid",
+													price_id: publicIdOpenApi("price", {
 														description: "A recurring price ID.",
-													},
+													}),
 													quantity: {
 														type: "integer",
 														minimum: 1,
@@ -606,17 +603,13 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 											},
 											description: "The subscription items (price + quantity).",
 										},
-										payment_method_id: {
-											type: "string",
-											format: "uuid",
+										payment_method_id: publicIdOpenApi("pm", {
 											description:
 												"The payment method to charge. Falls back to the customer's default.",
-										},
-										discount_id: {
-											type: "string",
-											format: "uuid",
+										}),
+										discount_id: publicIdOpenApi("di", {
 											description: "A discount to apply to this subscription.",
-										},
+										}),
 										trial_period_days: {
 											type: "integer",
 											minimum: 0,
@@ -1024,6 +1017,7 @@ export const retrieveSubscription = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveSubscription",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: subscriptionRetrieveRequestSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -1032,14 +1026,6 @@ export const retrieveSubscription = (rateLimiter: RateLimiters) =>
 					summary: "Retrieve a subscription",
 					tags: ["Subscriptions"],
 					description: "Retrieve a subscription by its ID.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Subscription retrieved successfully",
@@ -1118,6 +1104,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 			method: "PUT",
 			operationId: "updateSubscription",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: subscriptionRetrieveRequestSchema,
 			body: subscriptionUpdateRequestSchema,
 			metadata: {
 				$Infer: {
@@ -1128,14 +1115,6 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 					tags: ["Subscriptions"],
 					description:
 						"Update an existing subscription. Can modify items, payment method, discount, collection method, and metadata. Proration behavior controls whether mid-cycle price changes are deferred to the next renewal or invoiced immediately.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					requestBody: {
 						content: {
 							"application/json": {
@@ -1148,10 +1127,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 											items: {
 												type: "object",
 												properties: {
-													price_id: {
-														type: "string",
-														format: "uuid",
-													},
+													price_id: publicIdOpenApi("price"),
 													quantity: {
 														type: "integer",
 														minimum: 1,
@@ -1168,16 +1144,11 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 											},
 											description: "Replace the subscription's items entirely.",
 										},
-										payment_method_id: {
-											type: "string",
-											format: "uuid",
-										},
-										discount_id: {
-											type: "string",
-											format: "uuid",
+										payment_method_id: publicIdOpenApi("pm"),
+										discount_id: publicIdOpenApi("di", {
 											nullable: true,
 											description: "Pass null to remove the discount.",
-										},
+										}),
 										cancel_at_period_end: {
 											type: "boolean",
 										},
@@ -1707,6 +1678,7 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "cancelSubscription",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: subscriptionRetrieveRequestSchema,
 			body: subscriptionCancelRequestSchema,
 			metadata: {
 				$Infer: {
@@ -1717,14 +1689,6 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 					tags: ["Subscriptions"],
 					description:
 						"Cancel a subscription. By default, cancels at the end of the current billing period. Set cancel_at_period_end to false to cancel immediately.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					requestBody: {
 						content: {
 							"application/json": {
@@ -2016,6 +1980,7 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "pauseSubscription",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: subscriptionRetrieveRequestSchema,
 			body: subscriptionPauseRequestSchema,
 			metadata: {
 				$Infer: {
@@ -2026,14 +1991,6 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 					tags: ["Subscriptions"],
 					description:
 						"Pause an active subscription. Optionally schedule automatic resumption and control how pending draft/open invoices are handled.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					requestBody: {
 						content: {
 							"application/json": {
@@ -2311,6 +2268,7 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "resumeSubscription",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: subscriptionRetrieveRequestSchema,
 			body: subscriptionResumeRequestSchema,
 			metadata: {
 				$Infer: {
@@ -2321,14 +2279,6 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 					tags: ["Subscriptions"],
 					description:
 						"Resume a paused subscription. Only paused subscriptions can be resumed.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					requestBody: {
 						content: {
 							"application/json": {
@@ -2597,25 +2547,23 @@ export const listSubscriptions = (rateLimiter: RateLimiters) =>
 							name: "starting_after",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("sub"),
 							description: startingAfterDescription,
 						},
 						{
 							name: "ending_before",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("sub"),
 							description: endingBeforeDescription,
 						},
 						{
 							name: "customer_id",
 							in: "query",
 							required: false,
-							schema: {
-								type: "string",
-								format: "uuid",
+							schema: publicIdOpenApi("cus", {
 								description: "Filter by customer.",
-							},
+							}),
 						},
 						{
 							name: "status",

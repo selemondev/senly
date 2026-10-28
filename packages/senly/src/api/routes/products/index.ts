@@ -16,7 +16,7 @@ import type {
 } from "@/core/api/utils/event-schema";
 import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import { openapi } from "@/core/api/utils/openapi";
+import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
@@ -38,6 +38,7 @@ import type {
 import {
 	productCreateRequestSchema,
 	productListRequestSchema,
+	productRetrieveRequestSchema,
 	productUpdateRequestSchema,
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
@@ -452,22 +453,12 @@ export const retrieveProduct = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveProduct",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: productRetrieveRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Retrieve a product",
 					tags: ["Products"],
 					description: "Retrieve a product by its ID.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: {
-								type: "string",
-								format: "uuid",
-							},
-						},
-					],
 					responses: {
 						"200": {
 							description: "Product retrieved successfully",
@@ -545,6 +536,7 @@ export const updateProduct = (rateLimiter: RateLimiters) =>
 			method: "PUT",
 			operationId: "updateProduct",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: productRetrieveRequestSchema,
 			body: productUpdateRequestSchema,
 			metadata: {
 				$Infer: {
@@ -555,17 +547,6 @@ export const updateProduct = (rateLimiter: RateLimiters) =>
 					tags: ["Products"],
 					description:
 						"Update an existing product. Only the provided fields will be updated.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: {
-								type: "string",
-								format: "uuid",
-							},
-						},
-					],
 					requestBody: {
 						content: {
 							"application/json": {
@@ -899,6 +880,7 @@ export const deleteProduct = (rateLimiter: RateLimiters) =>
 			method: "DELETE",
 			operationId: "deleteProduct",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
+			params: productRetrieveRequestSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -908,17 +890,6 @@ export const deleteProduct = (rateLimiter: RateLimiters) =>
 					tags: ["Products"],
 					description:
 						"Delete a product. A product can only be deleted if it has no active prices.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: {
-								type: "string",
-								format: "uuid",
-							},
-						},
-					],
 					responses: {
 						"200": {
 							description: "Product deleted successfully",
@@ -928,10 +899,7 @@ export const deleteProduct = (rateLimiter: RateLimiters) =>
 									schema: {
 										type: "object",
 										properties: {
-											id: {
-												type: "string",
-												format: "uuid",
-											},
+											id: publicIdOpenApi("prod"),
 											object: {
 												type: "string",
 												enum: ["product"],
@@ -1113,20 +1081,14 @@ export const listProducts = (rateLimiter: RateLimiters) =>
 							name: "starting_after",
 							in: "query",
 							required: false,
-							schema: {
-								type: "string",
-								format: "uuid",
-							},
+							schema: publicIdOpenApi("prod"),
 							description: startingAfterDescription,
 						},
 						{
 							name: "ending_before",
 							in: "query",
 							required: false,
-							schema: {
-								type: "string",
-								format: "uuid",
-							},
+							schema: publicIdOpenApi("prod"),
 							description: endingBeforeDescription,
 						},
 						{

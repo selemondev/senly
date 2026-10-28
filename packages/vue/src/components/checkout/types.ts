@@ -115,6 +115,7 @@ export interface CheckoutProps {
 	lastNameRequiredMessage?: string;
 	requiredMessage?: string;
 	invalidMessage?: string;
+	kenyanPhoneMessage?: string;
 	terms?: VNodeChild;
 	footer?: VNodeChild;
 	contactHeading?: VNodeChild;

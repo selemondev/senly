@@ -4890,7 +4890,7 @@ export const createInternalAdapter = (
 			const results = await findMany("discount_products", [
 				{ field: "discount_id", value: discountId },
 			]);
-			return results.map((r) => r?.product_id);
+			return results.map((r) => addPrefix("products", r.product_id));
 		},
 
 		addDiscountPrices: async (
@@ -4919,7 +4919,7 @@ export const createInternalAdapter = (
 				{ field: "discount_id", value: discountId },
 			]);
 
-			return results.map((record) => record.price_id);
+			return results.map((record) => addPrefix("prices", record.price_id));
 		},
 
 		addDiscountCustomers: async (
@@ -4948,7 +4948,9 @@ export const createInternalAdapter = (
 				{ field: "discount_id", value: discountId },
 			]);
 
-			return results.map((record) => record.customer_id as string);
+			return results.map((record) =>
+				addPrefix("customers", record.customer_id as string),
+			);
 		},
 
 		createDiscountRedemption: async (

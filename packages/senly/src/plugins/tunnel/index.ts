@@ -1,6 +1,7 @@
 import { createPaymentEndpoint } from "@/core/api";
 import { defineSenlyPlugin } from "@/core/plugins/types";
 
+import type { Connector } from "./cloudflared";
 import { resolveCloudflaredBinary, startConnector } from "./cloudflared";
 import { createTunnelEventsEndpoint } from "./events";
 import type { TunnelProvisionResult } from "./reconcile";
@@ -14,6 +15,22 @@ import {
 export type CloudflarePluginOptions = Record<string, never>;
 
 export type CloudflarePlugin = ReturnType<typeof cloudflare>;
+
+// `bun --hot` and other in-process reloads re-run init with fresh modules; only globalThis survives them.
+const CONNECTORS = Symbol.for("senly.tunnel.connectors");
+
+const runningConnectors = (): Map<string, Connector> => {
+	const scope = globalThis as typeof globalThis & {
+		[CONNECTORS]?: Map<string, Connector>;
+	};
+	if (scope[CONNECTORS]) return scope[CONNECTORS];
+	const connectors = new Map<string, Connector>();
+	scope[CONNECTORS] = connectors;
+	process.on("exit", () => {
+		for (const connector of connectors.values()) void connector.stop();
+	});
+	return connectors;
+};
 
 /** Dev-only Cloudflare tunnel that gives callbacks a public URL; a no-op in production, where callbacks use `ENV.SENLY_URL`. */
 export const cloudflare = (_options: CloudflarePluginOptions = {}) => {
@@ -65,17 +82,27 @@ export const cloudflare = (_options: CloudflarePluginOptions = {}) => {
 			}
 
 			status = { state: "connecting" };
+			if (!URL.canParse(ctx.baseURL)) {
+				throw new Error(
+					"Tunnel plugin needs the app's local URL to forward callbacks to. Set SENLY_URL or baseURL in createSenly, such as http://localhost:3000.",
+				);
+			}
+			const origin = new URL(ctx.baseURL).origin;
 			const config = resolveTunnelConfig(ctx.appName);
 			const provisioned: TunnelProvisionResult = await provisionTunnel({
 				config,
 			});
 
 			const binary = await resolveCloudflaredBinary();
+			const connectors = runningConnectors();
+			await connectors.get(provisioned.tunnelId)?.stop();
 			const connector = startConnector({
 				binary,
 				token: provisioned.connectorToken,
+				origin,
 				logger: ctx.logger,
 			});
+			connectors.set(provisioned.tunnelId, connector);
 
 			await connector.ready;
 
@@ -92,10 +119,6 @@ export const cloudflare = (_options: CloudflarePluginOptions = {}) => {
 				data: { url: provisioned.url },
 			});
 			ctx.logger.info(`Tunnel connected: ${provisioned.url}`);
-
-			process.on("exit", () => {
-				void connector.stop();
-			});
 		},
 	});
 };

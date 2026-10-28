@@ -20,7 +20,7 @@ import type {
 import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
-import { openapi } from "@/core/api/utils/openapi";
+import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
@@ -36,7 +36,10 @@ import type {
 	PriceTierListResponse,
 	PriceTierResponse,
 } from "@/core/schemas";
-import { priceTierCreateRequestSchema } from "@/core/schemas";
+import {
+	priceTierCreateRequestSchema,
+	priceTierPriceRequestSchema,
+} from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
@@ -62,11 +65,9 @@ const priceTierResponseOpenApiSchema: BetterCallOpenAPISchema = {
 			type: "string",
 			enum: ["price_tier"],
 		},
-		price_id: {
-			type: "string",
-			format: "uuid",
+		price_id: publicIdOpenApi("price", {
 			description: "The price this tier belongs to",
-		},
+		}),
 		up_to: {
 			type: "integer",
 			nullable: true,
@@ -104,7 +105,7 @@ const priceTierListResponseOpenApiSchema: BetterCallOpenAPISchema = {
 			type: "array",
 			items: priceTierResponseOpenApiSchema,
 		},
-		price_id: { type: "string", format: "uuid" },
+		price_id: publicIdOpenApi("price"),
 	},
 	required: ["object", "data", "price_id"],
 };
@@ -112,11 +113,9 @@ const priceTierListResponseOpenApiSchema: BetterCallOpenAPISchema = {
 const priceTierDeleteResponseOpenApiSchema: BetterCallOpenAPISchema = {
 	type: "object",
 	properties: {
-		price_id: {
-			type: "string",
-			format: "uuid",
+		price_id: publicIdOpenApi("price", {
 			description: "The price whose tiers were deleted",
-		},
+		}),
 		object: {
 			type: "string",
 			enum: ["price_tier"],
@@ -398,6 +397,7 @@ export const createPriceTiers = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "createPriceTiers",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			params: priceTierPriceRequestSchema,
 			body: priceTiersBodySchema,
 			metadata: {
 				$Infer: {
@@ -649,6 +649,7 @@ export const replacePriceTiers = (rateLimiter: RateLimiters) =>
 			method: "PUT",
 			operationId: "replacePriceTiers",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: priceTierPriceRequestSchema,
 			body: priceTiersBodySchema,
 			metadata: {
 				$Infer: {
@@ -875,6 +876,7 @@ export const listPriceTiers = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "listPriceTiers",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: priceTierPriceRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "List price tiers",
@@ -972,6 +974,7 @@ export const deletePriceTiers = (rateLimiter: RateLimiters) =>
 			method: "DELETE",
 			operationId: "deletePriceTiers",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
+			params: priceTierPriceRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Delete price tiers",

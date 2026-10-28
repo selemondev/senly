@@ -28,7 +28,7 @@ import {
 } from "@/core/api/routes/checkout-sessions/index";
 import { confirmPaymentIntent } from "@/core/api/routes/payment-intents/index";
 import { sweepExpiredCheckoutSessions } from "@/core/checkout/expire-session";
-import { stripPrefix } from "@/core/db/utils";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
 import type { CheckoutSessionResponse } from "@/core/schemas";
@@ -136,7 +136,7 @@ describe.skipIf(skip !== null)(
 
 		const expire = (id: string) =>
 			call(expireCheckoutSession(rateLimiters), {
-				params: { id },
+				params: { id: addPrefix("checkout_sessions", id) },
 			}) as Promise<CheckoutSessionResponse>;
 
 		let seq = 0;
@@ -400,7 +400,7 @@ describe.skipIf(skip !== null)(
 			await expire(sessionId);
 			expect(await intentStatus(intentId)).toBe(PaymentIntentStatus.CANCELED);
 			const confirmError = await call(confirmPaymentIntent(rateLimiters), {
-				params: { id: intentId },
+				params: { id: addPrefix("payment_intents", intentId) },
 				body: {},
 				headers: { "idempotency-key": randomUUID() },
 			}).then(() => null, apiErrorOf);

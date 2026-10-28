@@ -14,6 +14,8 @@ export const resolveQueueConnection = (
 					options?: {
 						host?: string;
 						port?: number;
+						db?: number;
+						username?: string;
 						password?: string;
 						tls?: unknown;
 					};
@@ -27,6 +29,8 @@ export const resolveQueueConnection = (
 	return {
 		host: options.host,
 		port: options.port,
+		db: options.db,
+		username: options.username,
 		password: options.password,
 		tls: options.tls ? {} : undefined,
 		maxRetriesPerRequest: null,

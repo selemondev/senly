@@ -10,8 +10,8 @@ import { memoryStorageAdapter } from "@/core/storage/memory-storage-adapter";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
-const FILE_BENEFIT_ID = "ben_file_0001";
-const OTHER_BENEFIT_ID = "ben_custom_0001";
+const FILE_BENEFIT_ID = "ben_01923f3a-7c2e-7000-8000-000000000001";
+const OTHER_BENEFIT_ID = "ben_01923f3a-7c2e-7000-8000-000000000002";
 
 const passthrough = createPaymentMiddleware(async () => ({}));
 const stubRateLimiters = {
@@ -29,7 +29,7 @@ type RecordedEvent = {
 };
 
 const STORED_FILE = {
-	id: "bfi_0001",
+	id: "bfi_01923f3a-7c2e-7000-8000-000000000001",
 	object: "benefit_file",
 	benefit_id: FILE_BENEFIT_ID,
 	storage_key: `benefits/${FILE_BENEFIT_ID}/k/asset.zip`,

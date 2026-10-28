@@ -563,7 +563,7 @@ export const validatePriceCreate = (
 	};
 };
 
-const UNSAVED_PRODUCT = "prod_0";
+const UNSAVED_PRODUCT = "prod_00000000-0000-4000-8000-000000000000";
 
 export const validatePriceDraft = (
 	values: PriceFormValues,

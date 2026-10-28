@@ -1,0 +1,140 @@
+// @vitest-environment happy-dom
+import { CHECKOUT_DEFAULTS } from "@senly/billing-core";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+	Checkout,
+	type CheckoutPaymentMethod,
+	type CheckoutProps,
+} from "../src/components/checkout";
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const MPESA: CheckoutPaymentMethod[] = [
+	{
+		id: "mobile-money",
+		kind: "mobile-money",
+		label: "Mobile money",
+		networks: [{ id: "mpesa", label: "M-Pesa" }],
+	},
+];
+
+let root: Root | null = null;
+
+function renderCheckout(props: Partial<CheckoutProps> = {}) {
+	const host = document.createElement("div");
+	document.body.append(host);
+	root = createRoot(host);
+	const base: CheckoutProps = {
+		merchant: { name: "Senly Hono" },
+		product: { name: "Pro" },
+		price: "KES 100",
+		total: "KES 100",
+		paymentMethods: MPESA,
+	};
+	const render = (next: Partial<CheckoutProps>) =>
+		act(() => root?.render(<Checkout {...base} {...next} />));
+	render(props);
+	const form = host.querySelector("form");
+	if (!form) throw new Error("checkout form not rendered");
+	const submit = () =>
+		act(() => {
+			form.dispatchEvent(
+				new Event("submit", { bubbles: true, cancelable: true }),
+			);
+		});
+	return { host, form, submit, rerender: render };
+}
+
+const filled = {
+	defaultEmail: "ada@example.com",
+	defaultFirstName: "Ada",
+	defaultLastName: "Lovelace",
+};
+
+afterEach(() => {
+	act(() => root?.unmount());
+	root = null;
+	document.body.innerHTML = "";
+});
+
+describe("Checkout phone rule for M-Pesa", () => {
+	it.each(["0712", "+15551234567"])(
+		"rejects %s with the Kenyan-number message on the phone field",
+		(phone) => {
+			const onPay = vi.fn();
+			const { host, submit } = renderCheckout({
+				...filled,
+				defaultPhoneNumber: phone,
+				onPay,
+			});
+			submit();
+			const input = host.querySelector<HTMLInputElement>(
+				'input[autocomplete="tel"]',
+			);
+			expect(input?.getAttribute("aria-invalid")).toBe("true");
+			const describedBy = input?.getAttribute("aria-describedby");
+			expect(
+				describedBy && document.getElementById(describedBy)?.textContent,
+			).toBe(CHECKOUT_DEFAULTS.kenyanPhoneMessage);
+			expect(onPay).not.toHaveBeenCalled();
+		},
+	);
+
+	it("pays with the number as +254 followed by 9 digits", () => {
+		const onPay = vi.fn();
+		const { submit } = renderCheckout({
+			...filled,
+			defaultPhoneNumber: "0712 345 678",
+			onPay,
+		});
+		submit();
+		expect(onPay).toHaveBeenCalledTimes(1);
+		expect(onPay.mock.calls[0]?.[0].phoneNumber).toBe("+254712345678");
+	});
+});
+
+describe("Checkout invalid submit", () => {
+	it("moves focus from Pay to the first invalid field", () => {
+		const { host, submit } = renderCheckout();
+		host.querySelector<HTMLButtonElement>('button[type="submit"]')?.focus();
+		submit();
+		const email = host.querySelector('input[type="email"]');
+		expect(email).not.toBeNull();
+		expect(document.activeElement).toBe(email);
+	});
+
+	it("hides the previous attempt's failure once a new submit shows field errors", () => {
+		const { host, submit } = renderCheckout({
+			status: "failed",
+			error: "Payment cancelled.",
+			onRetry: () => {},
+		});
+		expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+			"Payment cancelled.",
+		);
+		submit();
+		expect(host.querySelector(".senly-checkout__field-error")).not.toBeNull();
+		expect(host.querySelector('[role="alert"]')?.textContent).toBe("");
+		const failure = host.querySelector(".senly-checkout__failed");
+		expect(
+			failure?.closest(".senly-checkout__collapse")?.hasAttribute("data-open"),
+		).toBe(false);
+	});
+
+	it("clears field errors when the buyer chooses Try again", () => {
+		const onRetry = vi.fn();
+		const { host, submit, rerender } = renderCheckout({ onRetry });
+		submit();
+		expect(host.querySelector(".senly-checkout__field-error")).not.toBeNull();
+		rerender({ onRetry, status: "failed", error: "Payment cancelled." });
+		act(() => {
+			host.querySelector<HTMLButtonElement>(".senly-checkout__retry")?.click();
+		});
+		expect(onRetry).toHaveBeenCalledTimes(1);
+		expect(host.querySelector(".senly-checkout__field-error")).toBeNull();
+		expect(host.querySelector('[aria-invalid="true"]')).toBeNull();
+	});
+});

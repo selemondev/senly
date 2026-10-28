@@ -9,7 +9,7 @@ import {
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import { openapi } from "@/core/api/utils/openapi";
+import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
@@ -27,6 +27,7 @@ import type {
 import {
 	webhookEndpointCreateRequestSchema,
 	webhookEndpointListRequestSchema,
+	webhookEndpointRetrieveRequestSchema,
 	webhookEndpointUpdateRequestSchema,
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
@@ -168,7 +169,7 @@ export const createWebhookEndpoint = (rateLimiter: RateLimiters) =>
 									schema: {
 										type: "object",
 										properties: {
-											id: { type: "string", format: "uuid" },
+											id: publicIdOpenApi("we"),
 											object: { type: "string", enum: ["webhook_endpoint"] },
 											url: { type: "string", format: "uri" },
 											description: { type: "string", nullable: true },
@@ -370,6 +371,7 @@ export const retrieveWebhookEndpoint = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveWebhookEndpoint",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: webhookEndpointRetrieveRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Retrieve a webhook endpoint",
@@ -387,7 +389,7 @@ export const retrieveWebhookEndpoint = (rateLimiter: RateLimiters) =>
 									schema: {
 										type: "object",
 										properties: {
-											id: { type: "string", format: "uuid" },
+											id: publicIdOpenApi("we"),
 											object: { type: "string", enum: ["webhook_endpoint"] },
 											url: { type: "string", format: "uri" },
 											description: { type: "string", nullable: true },
@@ -472,6 +474,7 @@ export const updateWebhookEndpoint = (rateLimiter: RateLimiters) =>
 			method: "PUT",
 			operationId: "updateWebhookEndpoint",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: webhookEndpointRetrieveRequestSchema,
 			body: webhookEndpointUpdateRequestSchema,
 			metadata: {
 				$Infer: {
@@ -547,7 +550,7 @@ export const updateWebhookEndpoint = (rateLimiter: RateLimiters) =>
 									schema: {
 										type: "object",
 										properties: {
-											id: { type: "string", format: "uuid" },
+											id: publicIdOpenApi("we"),
 											object: { type: "string", enum: ["webhook_endpoint"] },
 											url: { type: "string", format: "uri" },
 											description: { type: "string", nullable: true },
@@ -818,6 +821,7 @@ export const deleteWebhookEndpoint = (rateLimiter: RateLimiters) =>
 			method: "DELETE",
 			operationId: "deleteWebhookEndpoint",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
+			params: webhookEndpointRetrieveRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Delete a webhook endpoint",
@@ -834,11 +838,9 @@ export const deleteWebhookEndpoint = (rateLimiter: RateLimiters) =>
 									schema: {
 										type: "object",
 										properties: {
-											id: {
-												type: "string",
-												format: "uuid",
+											id: publicIdOpenApi("we", {
 												description: "ID of the deleted webhook endpoint",
-											},
+											}),
 											object: {
 												type: "string",
 												enum: ["webhook_endpoint"],
@@ -985,14 +987,14 @@ export const listWebhookEndpoints = (rateLimiter: RateLimiters) =>
 							name: "starting_after",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("we"),
 							description: startingAfterDescription,
 						},
 						{
 							name: "ending_before",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("we"),
 							description: endingBeforeDescription,
 						},
 					],
@@ -1011,7 +1013,7 @@ export const listWebhookEndpoints = (rateLimiter: RateLimiters) =>
 												items: {
 													type: "object",
 													properties: {
-														id: { type: "string", format: "uuid" },
+														id: publicIdOpenApi("we"),
 														object: {
 															type: "string",
 															enum: ["webhook_endpoint"],
