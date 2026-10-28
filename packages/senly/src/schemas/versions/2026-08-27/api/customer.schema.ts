@@ -1,3 +1,4 @@
+import { KENYAN_PHONE_MESSAGE, KENYAN_PHONE_PATTERN } from "@senly/shared";
 import * as z from "zod";
 
 import { metadataSchema } from "@/core/utils/metadata";
@@ -12,7 +13,7 @@ const TestClockIdSchema = publicIdSchema("clock");
 
 const PhoneNumberSchema = z
 	.string()
-	.regex(/^\+254\d{9}$/, "Enter a Kenyan number as +254 followed by 9 digits");
+	.regex(KENYAN_PHONE_PATTERN, KENYAN_PHONE_MESSAGE);
 
 const ExternalIdSchema = z
 	.string()

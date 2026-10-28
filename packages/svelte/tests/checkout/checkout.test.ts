@@ -213,6 +213,7 @@ describe("Checkout behaviour", () => {
 		expect(onPay.mock.calls[0]![0]).toMatchObject({
 			firstName: "Ada",
 			lastName: "Lovelace",
+			phoneNumber: "+254712345678",
 			business: true,
 			paymentMethod: "mobile-money",
 			network: "mpesa",
@@ -436,6 +437,47 @@ describe("Checkout behaviour", () => {
 			failed.closest(".senly-checkout__collapse")?.hasAttribute("data-open"),
 		).toBe(false);
 		expect(failed.textContent).toContain("No funds");
+	});
+
+	it("moves focus from Pay to the first invalid field on an invalid submit", async () => {
+		render(Checkout, base);
+		const pay = screen.getByRole("button", { name: /^Pay/ });
+		pay.focus();
+		await fireEvent.submit(pay.closest("form")!);
+		await tick();
+		expect(document.activeElement).toBe(screen.getByLabelText("Email"));
+	});
+
+	it("hides the previous attempt's failure once a new submit shows field errors", async () => {
+		render(Checkout, {
+			...base,
+			status: "failed",
+			error: "Payment cancelled.",
+			onRetry: () => {},
+		});
+		const alert = document.querySelector('form [role="alert"]');
+		expect(alert?.textContent).toBe("Payment cancelled.");
+		await fireEvent.submit(document.querySelector("form")!);
+		expect(screen.getByText("Enter your email.")).toBeTruthy();
+		expect(alert?.textContent).toBe("");
+		expect(
+			document
+				.querySelector(".senly-checkout__failed")
+				?.closest(".senly-checkout__collapse")
+				?.hasAttribute("data-open"),
+		).toBe(false);
+	});
+
+	it("clears field errors when the buyer chooses Try again", async () => {
+		const onRetry = vi.fn();
+		const { rerender } = render(Checkout, { ...base, onRetry });
+		await fireEvent.submit(document.querySelector("form")!);
+		expect(screen.getByText("Enter your email.")).toBeTruthy();
+		await rerender({ status: "failed", error: "Payment cancelled." });
+		await fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+		expect(onRetry).toHaveBeenCalledTimes(1);
+		expect(document.querySelector(".senly-checkout__field-error")).toBeNull();
+		expect(document.querySelector('[aria-invalid="true"]')).toBeNull();
 	});
 });
 

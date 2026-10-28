@@ -139,6 +139,7 @@ export type CheckoutProps = {
 	lastNameRequiredMessage?: string;
 	requiredMessage?: string;
 	invalidMessage?: string;
+	kenyanPhoneMessage?: string;
 	terms?: ReactNode;
 	footer?: ReactNode;
 	contactHeading?: ReactNode;
@@ -391,6 +392,7 @@ export function Checkout({
 	lastNameRequiredMessage = CHECKOUT_DEFAULTS.lastNameRequiredMessage,
 	requiredMessage = CHECKOUT_DEFAULTS.requiredMessage,
 	invalidMessage = CHECKOUT_DEFAULTS.invalidMessage,
+	kenyanPhoneMessage = CHECKOUT_DEFAULTS.kenyanPhoneMessage,
 	terms,
 	footer,
 	contactHeading = CHECKOUT_DEFAULTS.contactHeading,
@@ -474,6 +476,12 @@ export function Checkout({
 	const [shownDiscount, setShownDiscount] = useState(discount);
 	const [shownError, setShownError] = useState(discountError);
 	const failed = status === "failed";
+	// An invalid submit is a new attempt the host never hears about, so the form hides the last failure itself.
+	const [failureDismissed, setFailureDismissed] = useState(false);
+	useEffect(() => {
+		setFailureDismissed(false);
+	}, [failed]);
+	const showFailure = failed && !failureDismissed;
 	const failureText = error ?? CHECKOUT_DEFAULTS.failureMessage;
 	// Keeps the last failure so its row can collapse on retry instead of snapping shut.
 	const [shownFailure, setShownFailure] = useState<ReactNode>(failureText);
@@ -583,6 +591,17 @@ export function Checkout({
 		return () => clearTimeout(timer);
 	}, [receipt]);
 	const payFocused = useRef(false);
+	const formRef = useRef<HTMLFormElement>(null);
+	const focusFirstError = useRef(false);
+	useLayoutEffect(() => {
+		if (!focusFirstError.current) return;
+		focusFirstError.current = false;
+		formRef.current
+			?.querySelector<HTMLInputElement>(
+				'.senly-checkout__input[aria-invalid="true"]',
+			)
+			?.focus();
+	}, [errors]);
 	const successTitleRef = useRef<HTMLHeadingElement>(null);
 	// The form goes inert as the receipt shows; a keyboard user on Pay lands on the receipt heading instead of <body>.
 	useLayoutEffect(() => {
@@ -630,11 +649,18 @@ export function Checkout({
 				lastNameRequiredMessage,
 				requiredMessage,
 				invalidMessage,
+				kenyanPhoneMessage,
 			},
 			selectedMethod.kind,
+			selectedNetwork?.id ?? null,
 		);
+		const invalid = hasCheckoutFieldErrors(next);
 		setErrors(next);
-		if (hasCheckoutFieldErrors(next)) return;
+		setFailureDismissed(invalid);
+		if (invalid) {
+			focusFirstError.current = true;
+			return;
+		}
 		onPay?.(
 			checkoutPayment(values, {
 				business,
@@ -1078,6 +1104,7 @@ export function Checkout({
 				<div className="senly-checkout__main">
 					<div className="senly-checkout__pane">
 						<form
+							ref={formRef}
 							className="senly-checkout__form"
 							noValidate
 							onSubmit={handleSubmit}
@@ -1265,23 +1292,26 @@ export function Checkout({
 								</p>
 								{/* The failure sits above the terms so the mandate stays on screen during a retry; its row animates its height. */}
 								<p className="senly-checkout__sr-only" role="alert">
-									{failed ? failureText : null}
+									{showFailure ? failureText : null}
 								</p>
 								<div
 									className="senly-checkout__collapse"
-									data-open={failed ? "" : undefined}
-									inert={!failed}
+									data-open={showFailure ? "" : undefined}
+									inert={!showFailure}
 								>
 									<div className="senly-checkout__collapse-inner">
 										<p className="senly-checkout__failed">
 											<span aria-hidden="true">
-												{failed ? failureText : shownFailure}
+												{showFailure ? failureText : shownFailure}
 											</span>
 											{onRetry ? (
 												<button
 													type="button"
 													className="senly-checkout__retry"
-													onClick={onRetry}
+													onClick={() => {
+														setErrors(NO_CHECKOUT_FIELD_ERRORS);
+														onRetry();
+													}}
 												>
 													{retryLabel}
 												</button>

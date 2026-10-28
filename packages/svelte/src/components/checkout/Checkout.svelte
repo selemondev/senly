@@ -131,6 +131,7 @@
 		lastNameRequiredMessage = CHECKOUT_DEFAULTS.lastNameRequiredMessage,
 		requiredMessage = CHECKOUT_DEFAULTS.requiredMessage,
 		invalidMessage = CHECKOUT_DEFAULTS.invalidMessage,
+		kenyanPhoneMessage = CHECKOUT_DEFAULTS.kenyanPhoneMessage,
 		terms,
 		footer,
 		contactHeading = CHECKOUT_DEFAULTS.contactHeading,
@@ -155,6 +156,7 @@
 	let discountForm = $state<HTMLDivElement>();
 	let discountBlock = $state<HTMLDivElement>();
 	let successTitleElement = $state<HTMLHeadingElement>();
+	let formElement = $state<HTMLFormElement>();
 
 	// Uncontrolled fields start from their default* prop; every change is written to the bindable so `bind:` works.
 	const initial = untrack(() => ({
@@ -232,6 +234,13 @@
 	let shownDiscount = $state(untrack(() => discount));
 	let shownError = $state(untrack(() => discountError));
 	const failed = $derived(status === "failed");
+	// An invalid submit is a new attempt the host never hears about, so the form hides the last failure itself.
+	let failureDismissed = $state(false);
+	$effect(() => {
+		void failed;
+		failureDismissed = false;
+	});
+	const showFailure = $derived(failed && !failureDismissed);
 	const failureText = $derived(error ?? CHECKOUT_DEFAULTS.failureMessage);
 	// Keeps the last failure so its row can collapse on retry instead of snapping shut.
 	let shownFailure = $state<RenderableNode>(untrack(() => failureText));
@@ -382,11 +391,22 @@
 				lastNameRequiredMessage,
 				requiredMessage,
 				invalidMessage,
+				kenyanPhoneMessage,
 			},
 			selectedMethod.kind,
+			selectedNetwork?.id ?? null,
 		);
+		const invalid = hasCheckoutFieldErrors(next);
 		errors = next;
-		if (hasCheckoutFieldErrors(next)) return;
+		failureDismissed = invalid;
+		if (invalid) {
+			void tick().then(() =>
+				formElement
+					?.querySelector<HTMLInputElement>('.senly-checkout__input[aria-invalid="true"]')
+					?.focus(),
+			);
+			return;
+		}
 		onPay?.(
 			checkoutPayment(values, {
 				business,
@@ -395,6 +415,11 @@
 			}),
 		);
 		paidWith = selectedNetwork?.label ?? selectedMethod.label;
+	}
+
+	function retry() {
+		errors = NO_CHECKOUT_FIELD_ERRORS;
+		onRetry?.();
 	}
 
 	function applyDiscount() {
@@ -773,6 +798,7 @@
 		><div class="senly-checkout__main"
 			><div class="senly-checkout__pane"
 				><form
+					bind:this={formElement}
 					class="senly-checkout__form"
 					novalidate
 					onsubmit={handleSubmit}
@@ -913,13 +939,13 @@
 						><!-- The failure sits above the terms so the mandate stays on screen during a retry; its row animates its height. --><p
 							class="senly-checkout__sr-only"
 							role="alert"
-							>{#if failed}<RenderNode node={failureText} />{/if}</p
-						><div class="senly-checkout__collapse" data-open={failed ? "" : undefined} inert={!failed}
+							>{#if showFailure}<RenderNode node={failureText} />{/if}</p
+						><div class="senly-checkout__collapse" data-open={showFailure ? "" : undefined} inert={!showFailure}
 							><div class="senly-checkout__collapse-inner"
 								><p class="senly-checkout__failed"
 									><span aria-hidden="true"
-										><RenderNode node={failed ? failureText : shownFailure} /></span
-									>{#if onRetry}<button type="button" class="senly-checkout__retry" onclick={onRetry}
+										><RenderNode node={showFailure ? failureText : shownFailure} /></span
+									>{#if onRetry}<button type="button" class="senly-checkout__retry" onclick={retry}
 											><RenderNode node={retryLabel} /></button
 										>{/if}</p
 								></div

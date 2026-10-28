@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { maskPhone, validateEmail, validatePhone } from "../src/validation";
+import {
+	maskPhone,
+	validateEmail,
+	validateKenyanPhone,
+	validatePhone,
+} from "../src/validation";
 
 describe("validateEmail", () => {
 	it("asks for a value when empty or whitespace", () => {
@@ -41,6 +46,31 @@ describe("validatePhone", () => {
 	it("accepts digits, spaces and a leading plus", () => {
 		expect(validatePhone("+254 712 345 678", "required", "invalid")).toBeNull();
 		expect(validatePhone("0712345678", "required", "invalid")).toBeNull();
+	});
+});
+
+describe("validateKenyanPhone", () => {
+	it("asks for a value when empty", () => {
+		expect(validateKenyanPhone(" ", "required", "invalid")).toBe("required");
+	});
+
+	it("rejects numbers that are not +254 followed by 9 digits", () => {
+		expect(validateKenyanPhone("0712", "required", "invalid")).toBe("invalid");
+		expect(validateKenyanPhone("+15551234567", "required", "invalid")).toBe(
+			"invalid",
+		);
+	});
+
+	it("accepts Kenyan numbers written with 0, 254 or +254", () => {
+		expect(
+			validateKenyanPhone("0712 345 678", "required", "invalid"),
+		).toBeNull();
+		expect(
+			validateKenyanPhone("254712345678", "required", "invalid"),
+		).toBeNull();
+		expect(
+			validateKenyanPhone("+254 712 345 678", "required", "invalid"),
+		).toBeNull();
 	});
 });
 

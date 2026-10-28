@@ -81,7 +81,7 @@ describe("Checkout", () => {
 					email: "ada@example.com",
 					firstName: "Ada",
 					lastName: "Lovelace",
-					phoneNumber: "0712 345 678",
+					phoneNumber: "+254712345678",
 					business: true,
 					paymentMethod: "mobile-money",
 					network: "mpesa",
@@ -292,5 +292,47 @@ describe("Checkout", () => {
 			CHECKOUT_DEFAULTS.subscribeLabel,
 		);
 		expect(wrapper.find(".senly-checkout__terms").text()).toContain("Acme");
+	});
+
+	it("moves focus from Pay to the first invalid field on an invalid submit", async () => {
+		const wrapper = render();
+		wrapper.find<HTMLButtonElement>(".senly-checkout__pay").element.focus();
+		await wrapper.find("form").trigger("submit");
+		await nextTick();
+		expect(document.activeElement).toBe(
+			wrapper.find('input[type="email"]').element,
+		);
+	});
+
+	it("hides the previous attempt's failure once a new submit shows field errors", async () => {
+		const wrapper = render({
+			status: "failed",
+			error: "Payment cancelled.",
+			onRetry: vi.fn(),
+		});
+		expect(wrapper.find('form [role="alert"]').text()).toBe(
+			"Payment cancelled.",
+		);
+		await wrapper.find("form").trigger("submit");
+		expect(wrapper.find(".senly-checkout__field-error").exists()).toBe(true);
+		expect(wrapper.find('form [role="alert"]').text()).toBe("");
+		expect(
+			wrapper
+				.find(".senly-checkout__failed")
+				.element.closest(".senly-checkout__collapse")
+				?.hasAttribute("data-open"),
+		).toBe(false);
+	});
+
+	it("clears field errors when the buyer chooses Try again", async () => {
+		const onRetry = vi.fn();
+		const wrapper = render({ onRetry });
+		await wrapper.find("form").trigger("submit");
+		expect(wrapper.find(".senly-checkout__field-error").exists()).toBe(true);
+		await wrapper.setProps({ status: "failed", error: "Payment cancelled." });
+		await wrapper.find(".senly-checkout__retry").trigger("click");
+		expect(onRetry).toHaveBeenCalledOnce();
+		expect(wrapper.find(".senly-checkout__field-error").exists()).toBe(false);
+		expect(wrapper.find('[aria-invalid="true"]').exists()).toBe(false);
 	});
 });
