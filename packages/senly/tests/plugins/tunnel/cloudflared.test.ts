@@ -72,7 +72,12 @@ describe("cloudflared connector", () => {
 		);
 		created.push(binary);
 
-		const connector = startConnector({ binary, token: "tok", restart: false });
+		const connector = startConnector({
+			binary,
+			token: "tok",
+			origin: "http://localhost:3000",
+			restart: false,
+		});
 
 		await connector.ready;
 		await connector.stop();
@@ -82,7 +87,12 @@ describe("cloudflared connector", () => {
 		const binary = await writeStub('#!/bin/sh\necho "boom" >&2\nexit 1\n');
 		created.push(binary);
 
-		const connector = startConnector({ binary, token: "tok", restart: false });
+		const connector = startConnector({
+			binary,
+			token: "tok",
+			origin: "http://localhost:3000",
+			restart: false,
+		});
 
 		await expect(connector.ready).rejects.toThrow(/exited before registering/);
 		await connector.stop();
@@ -100,6 +110,7 @@ describe("cloudflared connector", () => {
 		const connector = startConnector({
 			binary,
 			token: "tok",
+			origin: "http://localhost:3000",
 			logger: { info: () => {}, warn: () => {}, error: () => {} },
 		});
 		await connector.ready;
@@ -117,11 +128,39 @@ describe("cloudflared connector", () => {
 		);
 		created.push(binary);
 
-		const connector = startConnector({ binary, token: "tok", restart: false });
+		const connector = startConnector({
+			binary,
+			token: "tok",
+			origin: "http://localhost:3000",
+			restart: false,
+		});
 		await connector.ready;
 
 		const started = Date.now();
 		await connector.stop();
 		expect(Date.now() - started).toBeLessThan(2_000);
+	});
+
+	// Without --url the connector has no ingress rule, so the public hostname never reaches the app.
+	it("forwards tunnel traffic to the app origin", async () => {
+		const dir = sandbox();
+		mkdirSync(dir, { recursive: true });
+		const binary = await writeStub(
+			`#!/bin/sh\necho "$@" > ${dir}/args\necho "Registered tunnel connection" >&2\nsleep 30\n`,
+		);
+		created.push(dir);
+
+		const connector = startConnector({
+			binary,
+			token: "tok",
+			origin: "http://localhost:4000",
+			restart: false,
+		});
+		await connector.ready;
+		await connector.stop();
+
+		expect((await readFile(`${dir}/args`, "utf8")).trim()).toBe(
+			"tunnel --no-autoupdate --url http://localhost:4000 run --token tok",
+		);
 	});
 });

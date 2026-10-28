@@ -17,7 +17,7 @@ import type {
 import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
-import { openapi } from "@/core/api/utils/openapi";
+import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
@@ -33,7 +33,11 @@ import type {
 	UsageRecordCreateRequest,
 	UsageRecordListRequest,
 } from "@/core/schemas";
-import { usageRecordCreateSchema, usageRecordListSchema } from "@/core/schemas";
+import {
+	usageRecordCreateSchema,
+	usageRecordListSchema,
+	usageRecordRetrieveSchema,
+} from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
@@ -150,10 +154,10 @@ const isUsageRecordIdempotencyConflict = (cause: unknown): boolean =>
 const usageRecordResponseOpenApiSchema: BetterCallOpenAPISchema = {
 	type: "object",
 	properties: {
-		id: { type: "string", format: "uuid" },
+		id: publicIdOpenApi("mbur"),
 		object: { type: "string", enum: ["usage_record"] },
-		subscription_id: { type: "string", format: "uuid" },
-		subscription_item_id: { type: "string", format: "uuid" },
+		subscription_id: publicIdOpenApi("sub"),
+		subscription_item_id: publicIdOpenApi("si"),
 		quantity: { type: "integer" },
 		recorded_at: {
 			type: "integer",
@@ -216,11 +220,9 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 										"idempotency_key",
 									],
 									properties: {
-										subscription_item_id: {
-											type: "string",
-											format: "uuid",
+										subscription_item_id: publicIdOpenApi("si", {
 											description: "The subscription item to report usage for",
-										},
+										}),
 										quantity: {
 											type: "integer",
 											minimum: 1,
@@ -538,6 +540,7 @@ export const retrieveUsageRecord = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveUsageRecord",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: usageRecordRetrieveSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Retrieve a usage record",
@@ -636,14 +639,14 @@ export const listUsageRecords = (rateLimiter: RateLimiters) =>
 							name: "subscription_id",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("sub"),
 							description: "Filter by subscription ID",
 						},
 						{
 							name: "subscription_item_id",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("si"),
 							description: "Filter by subscription item ID",
 						},
 						{
@@ -678,14 +681,14 @@ export const listUsageRecords = (rateLimiter: RateLimiters) =>
 							name: "starting_after",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("mbur"),
 							description: startingAfterDescription,
 						},
 						{
 							name: "ending_before",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("mbur"),
 							description: endingBeforeDescription,
 						},
 					],

@@ -133,7 +133,7 @@ export const createCloudflareClient = (
 	const createTunnel = async (name: string): Promise<CloudflareTunnel> =>
 		request<CloudflareTunnel>(`/accounts/${options.accountId}/cfd_tunnel`, {
 			method: "POST",
-			json: { name, config_src: "token" },
+			json: { name, config_src: "local" },
 		});
 
 	const getTunnelToken = async (tunnelId: string): Promise<string> => {

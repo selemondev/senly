@@ -111,9 +111,12 @@ export default defineCommand({
 		if (target.kind === "absolute") {
 			to = target.to;
 		} else {
-			const current = await clockRequest<TestClock>(app, clockPath(args.id), {
-				method: "GET",
-			});
+			const current = await clockRequest<TestClock>(
+				app,
+				clockPath(args.id),
+				{ method: "GET" },
+				{ test_clock_id: args.id },
+			);
 			to =
 				target.unit === "m"
 					? addMonths(current.frozen_time, target.count)
@@ -124,10 +127,12 @@ export default defineCommand({
 			output,
 			`Advancing to ${iso(to)}`,
 			() =>
-				clockRequest<TestClock>(app, clockPath(args.id, "advance"), {
-					method: "POST",
-					body: { to },
-				}),
+				clockRequest<TestClock>(
+					app,
+					clockPath(args.id, "advance"),
+					{ method: "POST", body: { to } },
+					{ test_clock_id: args.id },
+				),
 			() => `Advancing to ${iso(to)}`,
 		);
 

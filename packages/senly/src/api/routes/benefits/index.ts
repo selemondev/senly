@@ -39,8 +39,11 @@ import {
 	benefitCreateSchema,
 	benefitListSchema,
 	benefitPropertiesSchemaFor,
+	benefitRetrieveRequestSchema,
 	benefitUpdateSchema,
 	productBenefitAttachSchema,
+	productBenefitRequestSchema,
+	productRetrieveRequestSchema,
 } from "@/core/schemas";
 
 import { auditContext, requestMeta } from "./route-context";
@@ -182,6 +185,7 @@ export const retrieveBenefit = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveBenefit",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: benefitRetrieveRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Retrieve a benefit",
@@ -257,6 +261,7 @@ export const updateBenefit = (rateLimiter: RateLimiters) =>
 			method: "PUT",
 			operationId: "updateBenefit",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: benefitRetrieveRequestSchema,
 			body: benefitUpdateSchema,
 			metadata: {
 				$Infer: { body: {} as BenefitUpdateRequest },
@@ -389,6 +394,7 @@ export const deleteBenefit = (rateLimiter: RateLimiters) =>
 			method: "DELETE",
 			operationId: "deleteBenefit",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
+			params: benefitRetrieveRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Delete a benefit",
@@ -500,6 +506,7 @@ export const attachProductBenefit = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "attachProductBenefit",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			params: productRetrieveRequestSchema,
 			body: productBenefitAttachSchema,
 			metadata: {
 				$Infer: { body: {} as ProductBenefitAttachRequest },
@@ -575,6 +582,7 @@ export const detachProductBenefit = (rateLimiter: RateLimiters) =>
 			method: "DELETE",
 			operationId: "detachProductBenefit",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
+			params: productBenefitRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Detach a benefit from a product",
@@ -624,6 +632,7 @@ export const listProductBenefits = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "listProductBenefits",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: productRetrieveRequestSchema,
 			metadata: {
 				openapi: openapi({
 					summary: "List product benefits",

@@ -57,7 +57,8 @@ describe("createCloudflareClient", () => {
 		expect(missing).toBeNull();
 	});
 
-	it("creates a tunnel with token config source", async () => {
+	// Cloudflare accepts only "local" or "cloudflare"; "local" keeps ingress on the connector's --url.
+	it("creates a locally configured tunnel", async () => {
 		const { client, requests } = clientWith((request) =>
 			request.path.includes("?name=")
 				? envelope([])
@@ -71,7 +72,7 @@ describe("createCloudflareClient", () => {
 		expect(createCall?.init?.method).toBe("POST");
 		expect(JSON.parse(String(createCall?.init?.body))).toEqual({
 			name: "senly-app",
-			config_src: "token",
+			config_src: "local",
 		});
 	});
 

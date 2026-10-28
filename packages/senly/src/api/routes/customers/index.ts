@@ -55,6 +55,7 @@ import type {
 import {
 	customerCreateSchema,
 	customerListSchema,
+	customerRetrieveSchema,
 	customerUpdateSchema,
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
@@ -605,6 +606,7 @@ export const retrieveCustomer = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveCustomer",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: customerRetrieveSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -618,9 +620,6 @@ export const retrieveCustomer = (rateLimiter: RateLimiters) =>
 							name: "id",
 							in: "path",
 							required: true,
-							schema: {
-								type: "string",
-							},
 							description: "The customer's identifier",
 						},
 					],
@@ -704,6 +703,7 @@ export const retrieveCustomerState = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveCustomerState",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: customerRetrieveSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -717,9 +717,6 @@ export const retrieveCustomerState = (rateLimiter: RateLimiters) =>
 							name: "id",
 							in: "path",
 							required: true,
-							schema: {
-								type: "string",
-							},
 							description: "The customer's identifier",
 						},
 					],
@@ -803,6 +800,7 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 			method: "PUT",
 			operationId: "updateCustomer",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: customerRetrieveSchema,
 			body: customerUpdateSchema,
 			metadata: {
 				$Infer: {
@@ -813,17 +811,6 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 					tags: ["Customers"],
 					description:
 						"Update an existing customer. Only the provided fields will be updated.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: {
-								type: "string",
-								description: "The identifier of the customer",
-							},
-						},
-					],
 					requestBody: {
 						content: {
 							"application/json": {
@@ -1139,6 +1126,7 @@ export const deleteCustomer = (rateLimiter: RateLimiters) =>
 			method: "DELETE",
 			operationId: "deleteCustomer",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
+			params: customerRetrieveSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -1148,17 +1136,6 @@ export const deleteCustomer = (rateLimiter: RateLimiters) =>
 					tags: ["Customers"],
 					description:
 						"Permanently delete a customer. This cannot be undone. Any active subscriptions on the customer must be canceled first.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: {
-								type: "string",
-								description: "The unique identifier of the customer",
-							},
-						},
-					],
 					responses: {
 						"200": {
 							description: "Customer deleted successfully",

@@ -7,6 +7,10 @@ const IntegerSchema = z.number().int();
 const PositiveIntegerSchema = IntegerSchema.positive();
 const NonNegativeIntegerSchema = IntegerSchema.min(0);
 
+export const priceTierPriceRequestSchema = z.object({
+	price_id: PriceIdSchema,
+});
+
 export const priceTierCreateRequestSchema = z.object({
 	up_to: PositiveIntegerSchema.nullable(),
 	unit_amount: NonNegativeIntegerSchema,

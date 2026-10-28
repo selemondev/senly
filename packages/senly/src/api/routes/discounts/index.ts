@@ -16,7 +16,7 @@ import type {
 } from "@/core/api/utils/event-schema";
 import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import { openapi } from "@/core/api/utils/openapi";
+import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	internalErrorResponse,
 	rateLimitResponse,
@@ -33,6 +33,7 @@ import type {
 import {
 	discountCreateRequestSchema,
 	discountListRequestSchema,
+	discountRetrieveRequestSchema,
 	discountUpdateRequestSchema,
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
@@ -270,19 +271,19 @@ export const createDiscount = (rateLimiter: RateLimiters) =>
 										},
 										product_ids: {
 											type: "array",
-											items: { type: "string", format: "uuid" },
+											items: publicIdOpenApi("prod"),
 											description:
 												"List of product IDs this discount applies to. Ignored if applies_to_all_products is true.",
 										},
 										price_ids: {
 											type: "array",
-											items: { type: "string", format: "uuid" },
+											items: publicIdOpenApi("price"),
 											description:
 												"List of price IDs this discount applies to. Ignored if applies_to_all_prices is true.",
 										},
 										customer_ids: {
 											type: "array",
-											items: { type: "string", format: "uuid" },
+											items: publicIdOpenApi("cus"),
 											description:
 												"List of customer IDs allowed to use this discount. Ignored if applies_to_all_customers is true.",
 										},
@@ -311,7 +312,7 @@ export const createDiscount = (rateLimiter: RateLimiters) =>
 									schema: {
 										type: "object",
 										properties: {
-											id: { type: "string", format: "uuid" },
+											id: publicIdOpenApi("di"),
 											object: { type: "string", enum: ["discount"] },
 											code: { type: "string" },
 											name: { type: "string", nullable: true },
@@ -711,6 +712,7 @@ export const retrieveDiscount = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveDiscount",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: discountRetrieveRequestSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -720,14 +722,6 @@ export const retrieveDiscount = (rateLimiter: RateLimiters) =>
 					tags: ["Discounts"],
 					description:
 						"Retrieve a discount by its ID, including its product, price, and customer associations.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Discount retrieved successfully",
@@ -737,7 +731,7 @@ export const retrieveDiscount = (rateLimiter: RateLimiters) =>
 									schema: {
 										type: "object",
 										properties: {
-											id: { type: "string", format: "uuid" },
+											id: publicIdOpenApi("di"),
 											object: { type: "string", enum: ["discount"] },
 											code: { type: "string" },
 											name: { type: "string", nullable: true },
@@ -766,15 +760,15 @@ export const retrieveDiscount = (rateLimiter: RateLimiters) =>
 											times_redeemed: { type: "integer" },
 											product_ids: {
 												type: "array",
-												items: { type: "string", format: "uuid" },
+												items: publicIdOpenApi("prod"),
 											},
 											price_ids: {
 												type: "array",
-												items: { type: "string", format: "uuid" },
+												items: publicIdOpenApi("price"),
 											},
 											customer_ids: {
 												type: "array",
-												items: { type: "string", format: "uuid" },
+												items: publicIdOpenApi("cus"),
 											},
 											metadata: {
 												type: "object",
@@ -911,6 +905,7 @@ export const updateDiscount = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "updateDiscount",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: discountRetrieveRequestSchema,
 			body: discountUpdateRequestSchema,
 			metadata: {
 				$Infer: {
@@ -921,14 +916,6 @@ export const updateDiscount = (rateLimiter: RateLimiters) =>
 					tags: ["Discounts"],
 					description:
 						"Update an existing discount. Only name, description, active status, and metadata can be modified.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					requestBody: {
 						content: {
 							"application/json": {
@@ -970,7 +957,7 @@ export const updateDiscount = (rateLimiter: RateLimiters) =>
 									schema: {
 										type: "object",
 										properties: {
-											id: { type: "string", format: "uuid" },
+											id: publicIdOpenApi("di"),
 											object: { type: "string", enum: ["discount"] },
 											code: { type: "string" },
 											name: { type: "string", nullable: true },
@@ -1219,6 +1206,7 @@ export const deleteDiscount = (rateLimiter: RateLimiters) =>
 			method: "DELETE",
 			operationId: "deleteDiscount",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
+			params: discountRetrieveRequestSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -1228,14 +1216,6 @@ export const deleteDiscount = (rateLimiter: RateLimiters) =>
 					tags: ["Discounts"],
 					description:
 						"Delete a discount. Existing redemptions are preserved for audit purposes but the discount can no longer be applied.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: { type: "string", format: "uuid" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Discount deleted successfully",
@@ -1245,7 +1225,7 @@ export const deleteDiscount = (rateLimiter: RateLimiters) =>
 									schema: {
 										type: "object",
 										properties: {
-											id: { type: "string", format: "uuid" },
+											id: publicIdOpenApi("di"),
 											object: { type: "string", enum: ["discount"] },
 											deleted: { type: "boolean", enum: [true] },
 										},
@@ -1444,14 +1424,14 @@ export const listDiscounts = (rateLimiter: RateLimiters) =>
 							name: "starting_after",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("di"),
 							description: startingAfterDescription,
 						},
 						{
 							name: "ending_before",
 							in: "query",
 							required: false,
-							schema: { type: "string", format: "uuid" },
+							schema: publicIdOpenApi("di"),
 							description: endingBeforeDescription,
 						},
 						{
@@ -1488,7 +1468,7 @@ export const listDiscounts = (rateLimiter: RateLimiters) =>
 												items: {
 													type: "object",
 													properties: {
-														id: { type: "string", format: "uuid" },
+														id: publicIdOpenApi("di"),
 														object: {
 															type: "string",
 															enum: ["discount"],

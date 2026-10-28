@@ -1,4 +1,12 @@
-import { maskPhone, validateEmail, validatePhone } from "./validation";
+import { KENYAN_PHONE_MESSAGE, toKenyanPhoneNumber } from "@senly/shared";
+
+import type { DefaultNetworkId } from "./networks";
+import {
+	maskPhone,
+	validateEmail,
+	validateKenyanPhone,
+	validatePhone,
+} from "./validation";
 
 export type CheckoutStatus = "idle" | "processing" | "succeeded" | "failed";
 
@@ -89,6 +97,7 @@ export type CheckoutFieldMessages = {
 	lastNameRequiredMessage: string;
 	requiredMessage: string;
 	invalidMessage: string;
+	kenyanPhoneMessage: string;
 };
 
 export type CheckoutPayPhase = "idle" | "pending" | "paid";
@@ -120,6 +129,7 @@ export const CHECKOUT_DEFAULTS = {
 	lastNameRequiredMessage: "Enter your last name.",
 	requiredMessage: "Enter your phone number.",
 	invalidMessage: "Use digits, spaces and + only.",
+	kenyanPhoneMessage: KENYAN_PHONE_MESSAGE,
 	contactHeading: "Contact information",
 	paymentHeading: "Payment method",
 	failureMessage: "The payment did not go through.",
@@ -166,10 +176,14 @@ export function selectCheckoutOption<Option extends { id: string }>(
 	return options.find((option) => option.id === id) ?? options[0];
 }
 
+/** Senly's payment API takes M-Pesa payments from Kenyan numbers only. */
+const MPESA_NETWORK: DefaultNetworkId = "mpesa";
+
 export function validateCheckoutFields(
 	values: CheckoutFieldValues,
 	messages: CheckoutFieldMessages,
 	kind: CheckoutPaymentMethodKind,
+	network: string | null,
 ): CheckoutFieldErrors {
 	return {
 		email: validateEmail(
@@ -182,13 +196,19 @@ export function validateCheckoutFields(
 			: messages.firstNameRequiredMessage,
 		lastName: values.lastName.trim() ? null : messages.lastNameRequiredMessage,
 		phone:
-			kind === "mobile-money"
-				? validatePhone(
-						values.phoneNumber,
-						messages.requiredMessage,
-						messages.invalidMessage,
-					)
-				: null,
+			kind !== "mobile-money"
+				? null
+				: network === MPESA_NETWORK
+					? validateKenyanPhone(
+							values.phoneNumber,
+							messages.requiredMessage,
+							messages.kenyanPhoneMessage,
+						)
+					: validatePhone(
+							values.phoneNumber,
+							messages.requiredMessage,
+							messages.invalidMessage,
+						),
 	};
 }
 
@@ -202,11 +222,15 @@ export function checkoutPayment(
 	values: CheckoutFieldValues,
 	choice: Pick<CheckoutPayment, "business" | "paymentMethod" | "network">,
 ): CheckoutPayment {
+	const kenyanPhone =
+		choice.network === MPESA_NETWORK
+			? toKenyanPhoneNumber(values.phoneNumber)
+			: null;
 	return {
 		email: values.email.trim(),
 		firstName: values.firstName.trim(),
 		lastName: values.lastName.trim(),
-		phoneNumber: values.phoneNumber.trim(),
+		phoneNumber: kenyanPhone ?? values.phoneNumber.trim(),
 		business: choice.business,
 		paymentMethod: choice.paymentMethod,
 		network: choice.network,

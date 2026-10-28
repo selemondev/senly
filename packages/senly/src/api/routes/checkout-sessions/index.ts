@@ -17,7 +17,7 @@ import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import { openapi } from "@/core/api/utils/openapi";
+import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	internalErrorResponse,
 	rateLimitResponse,
@@ -39,7 +39,9 @@ import type {
 } from "@/core/schemas";
 import {
 	CheckoutSessionCreateRequestSchema,
+	CheckoutSessionExpireRequestSchema,
 	CheckoutSessionListRequestSchema,
+	CheckoutSessionRetrieveRequestSchema,
 	checkoutSessionLineItemListRequestSchema,
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
@@ -146,11 +148,9 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 											description:
 												"The mode of the checkout session. 'PAYMENT' for one-time purchases, 'SUBSCRIPTION' for recurring billing.",
 										},
-										customer_id: {
-											type: "string",
-											format: "uuid",
+										customer_id: publicIdOpenApi("cus", {
 											description: "The ID of the customer for this session.",
-										},
+										}),
 										success_url: {
 											type: "string",
 											description:
@@ -169,11 +169,9 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 											items: {
 												type: "object",
 												properties: {
-													price_id: {
-														type: "string",
-														format: "uuid",
+													price_id: publicIdOpenApi("price", {
 														description: "The ID of the price to charge.",
-													},
+													}),
 													quantity: {
 														type: "integer",
 														minimum: 1,
@@ -184,12 +182,10 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 											},
 											description: "The line items the customer is purchasing.",
 										},
-										payment_method_id: {
-											type: "string",
-											format: "uuid",
+										payment_method_id: publicIdOpenApi("pm", {
 											description:
 												"Optional default payment method for the session.",
-										},
+										}),
 										metadata: {
 											type: "object",
 											additionalProperties: {
@@ -601,6 +597,7 @@ export const retrieveCheckoutSession = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveCheckoutSession",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: CheckoutSessionRetrieveRequestSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -609,17 +606,6 @@ export const retrieveCheckoutSession = (rateLimiter: RateLimiters) =>
 					summary: "Retrieve a checkout session",
 					tags: ["Checkout Sessions"],
 					description: "Retrieve a checkout session by its ID.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: {
-								type: "string",
-								format: "uuid",
-							},
-						},
-					],
 					responses: {
 						"200": {
 							description: "Checkout session retrieved successfully",
@@ -834,31 +820,23 @@ export const listCheckoutSessions = (rateLimiter: RateLimiters) =>
 							name: "starting_after",
 							in: "query",
 							required: false,
-							schema: {
-								type: "string",
-								format: "uuid",
-							},
+							schema: publicIdOpenApi("cs"),
 							description: startingAfterDescription,
 						},
 						{
 							name: "ending_before",
 							in: "query",
 							required: false,
-							schema: {
-								type: "string",
-								format: "uuid",
-							},
+							schema: publicIdOpenApi("cs"),
 							description: endingBeforeDescription,
 						},
 						{
 							name: "customer_id",
 							in: "query",
 							required: false,
-							schema: {
-								type: "string",
-								format: "uuid",
+							schema: publicIdOpenApi("cus", {
 								description: "Filter by customer ID.",
-							},
+							}),
 						},
 						{
 							name: "status",
@@ -973,6 +951,7 @@ export const expireCheckoutSession = (rateLimiter: RateLimiters) =>
 			method: "POST",
 			operationId: "expireCheckoutSession",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: CheckoutSessionExpireRequestSchema,
 			metadata: {
 				$Infer: {
 					body: {},
@@ -982,17 +961,6 @@ export const expireCheckoutSession = (rateLimiter: RateLimiters) =>
 					tags: ["Checkout Sessions"],
 					description:
 						"Manually expire an open checkout session. A session can only be expired if its status is 'open'.",
-					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: {
-								type: "string",
-								format: "uuid",
-							},
-						},
-					],
 					responses: {
 						"200": {
 							description: "Checkout session expired successfully",
@@ -1150,6 +1118,7 @@ export const listCheckoutSessionLineItems = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "listCheckoutSessionLineItems",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: CheckoutSessionRetrieveRequestSchema,
 			query: checkoutSessionLineItemListRequestSchema,
 			metadata: {
 				openapi: openapi({
@@ -1158,16 +1127,6 @@ export const listCheckoutSessionLineItems = (rateLimiter: RateLimiters) =>
 					description:
 						"List all line items associated with a checkout session.",
 					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							schema: {
-								type: "string",
-								format: "uuid",
-								description: "The checkout session ID.",
-							},
-						},
 						{
 							name: "limit",
 							in: "query",

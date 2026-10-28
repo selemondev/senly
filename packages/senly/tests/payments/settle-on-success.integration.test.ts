@@ -18,7 +18,7 @@ import {
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { payInvoice } from "@/core/api/routes/invoices/index";
-import { stripPrefix } from "@/core/db/utils";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
 	handleInvoiceAutoCharge,
@@ -501,7 +501,7 @@ describe.skipIf(skip !== null)(
 				) => Promise<Response>
 			)({
 				method: "POST",
-				params: { id: invoiceId },
+				params: { id: addPrefix("invoices", invoiceId) },
 				body: { payment_method_id: paymentMethod.id },
 				context,
 				request: new Request("https://merchant.example.com", {

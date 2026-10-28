@@ -115,7 +115,7 @@ The other methods are `list`, `retrieve`, `delete`, `queueOutcomes` and `simulat
 ### HTTP
 
 ```bash title="Terminal"
-curl -X POST http://localhost:3000/api/billing/test_clocks/clock_123/advance \
+curl -X POST http://localhost:3000/api/billing/test_clocks/clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70/advance \
   -H "content-type: application/json" \
   -d '{ "to": 1896134401 }'
 ```
@@ -135,19 +135,19 @@ curl -X POST http://localhost:3000/api/billing/test_clocks/clock_123/advance \
 `senly clock` runs against the dev server. `--to` takes a date or a time relative to the clock's current time, such as `12h`, `30d`, `2w` or `1m`. `--wait` returns once the clock is `READY` or `FAILED`, and gives up after `--timeout` seconds.
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli clock advance clock_123 --to 30d --wait
+npx @senly/cli clock advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senly/cli clock advance clock_123 --to 30d --wait
+pnpm dlx @senly/cli clock advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
 ```
 
 ```bash tab="yarn"
-yarn dlx @senly/cli clock advance clock_123 --to 30d --wait
+yarn dlx @senly/cli clock advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
 ```
 
 ```bash tab="bun"
-bunx @senly/cli clock advance clock_123 --to 30d --wait
+bunx @senly/cli clock advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
 ```
 
 | Subcommand | Arguments and flags                                                                       |
@@ -254,7 +254,7 @@ Errors use the standard Senly error body. `message` says what happened and what 
 		"status": 400,
 		"message": "This advance covers more than two billing periods. Advance to the latest allowed time, then advance again.",
 		"context": {
-			"test_clock_id": "clock_123",
+			"test_clock_id": "clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70",
 			"requested_to": 1901232000,
 			"latest_allowed_to": 1898553600,
 			"limit": "two_billing_periods"
@@ -307,7 +307,9 @@ Create a checkout session in `PAYMENT` mode for the customer and pay it. The pay
 ```ts title="tests/subscription.test.ts"
 const subscription = await billing.subscriptions.create({
 	customer_id: customer.id,
-	items: [{ price_id: "price_pro_month", quantity: 1 }],
+	items: [
+		{ price_id: "price_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d71", quantity: 1 },
+	],
 	trial_period_days: 14,
 });
 

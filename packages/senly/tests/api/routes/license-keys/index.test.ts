@@ -11,8 +11,9 @@ import {
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
-const KEY_ID = "lk_01923f3a7c2e70008000000000000001";
-const ACTIVATION_ID = "lka_01923f3a7c2e70008000000000000001";
+const KEY_ID = "lk_01923f3a-7c2e-7000-8000-000000000001";
+const ACTIVATION_ID = "lka_01923f3a-7c2e-7000-8000-000000000001";
+const MISSING_KEY_ID = "lk_01923f3a-7c2e-7000-8000-000000000404";
 
 const passthrough = createPaymentMiddleware(async () => ({}));
 const stubRateLimiters = {
@@ -279,7 +280,7 @@ describe("PATCH /license_keys/:id (management)", () => {
 		const endpoint = updateLicenseKey(stubRateLimiters);
 		const err = await expectApiError(() =>
 			endpoint({
-				params: { id: "lk_does_not_exist" },
+				params: { id: MISSING_KEY_ID },
 				body: { limit_usage: 10 },
 				context: buildContext(adapter),
 				asResponse: true,
@@ -396,7 +397,7 @@ describe("license-key activations endpoints", () => {
 		const endpoint = listLicenseKeyActivations(stubRateLimiters);
 		const err = await expectApiError(() =>
 			endpoint({
-				params: { id: "lk_missing" },
+				params: { id: MISSING_KEY_ID },
 
 				context: buildContext(adapter),
 				asResponse: true,
@@ -427,7 +428,10 @@ describe("license-key activations endpoints", () => {
 		const endpoint = deactivateLicenseKeyActivation(stubRateLimiters);
 		const err = await expectApiError(() =>
 			endpoint({
-				params: { id: KEY_ID, activationId: "lka_not_here" },
+				params: {
+					id: KEY_ID,
+					activationId: "lka_01923f3a-7c2e-7000-8000-000000000404",
+				},
 
 				context: buildContext(adapter),
 				asResponse: true,
