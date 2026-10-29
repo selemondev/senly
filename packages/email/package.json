@@ -132,13 +132,13 @@
     "prepack": "bun run build"
   },
   "devDependencies": {
-    "@aws-sdk/client-sesv2": "^3.1152.0",
+    "@aws-sdk/client-sesv2": "^3.1155.0",
     "@sendgrid/mail": "^8.1.6",
     "@types/bun": "^1.4.3",
     "@types/nodemailer": "^8.0.2",
     "inboundemail": "^0.20.0",
     "mailersend": "^3.4.1",
-    "nodemailer": "^10.1.2",
+    "nodemailer": "^10.2.1",
     "postmark": "^5.1.0",
     "resend": "^6.34.1",
     "typescript": "7.0.2",

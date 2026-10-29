@@ -134,7 +134,7 @@
   },
   "dependencies": {
     "@senly/std-env": "workspace:*",
-    "evlog": "^2.32.0"
+    "evlog": "^2.33.1"
   },
   "devDependencies": {
     "@types/bun": "^1.4.3",
