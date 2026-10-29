@@ -453,13 +453,6 @@ export function isPortalInvoiceOutstanding(
 	return status === "open" || status === "overdue";
 }
 
-/** The portal only offers Pay now on overdue invoices. */
-export function isPortalInvoicePayable(
-	status: CustomerPortalInvoiceStatus,
-): boolean {
-	return status === "overdue";
-}
-
 export function portalOpenInvoiceCount<Node>(
 	invoices: readonly CustomerPortalInvoice<Node>[],
 	summary: CustomerPortalInvoiceSummary<Node> | undefined,

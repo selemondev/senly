@@ -2,7 +2,7 @@
 import {
 	CUSTOMER_PORTAL_DEFAULTS,
 	type CustomerPortalLabels,
-	isPortalInvoicePayable,
+	isInvoicePayable,
 	portalInvoiceStatus,
 	portalPayInvoiceLabel,
 	portalViewInvoiceLabel,
@@ -117,7 +117,7 @@ const openFromRow = (event: MouseEvent, id: string) => {
 						</td>
 						<td class="senly-customer-portal__invoice-action">
 							<Button
-								v-if="isPortalInvoicePayable(invoice.status) && onPayInvoice"
+								v-if="isInvoicePayable(invoice.status) && onPayInvoice"
 								size="sm"
 								:aria-label="portalPayInvoiceLabel(labels, invoice.number)"
 								@click="onPayInvoice(invoice.id)"
