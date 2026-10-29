@@ -24,10 +24,10 @@ Then, from the **repo root**:
 bunx @senly/studio ./apps/studio-fixture/src/senly.ts
 ```
 
-Studio prints its local URL and a hosted-UI pairing URL:
+Studio opens and prints its local pairing URL, then a hosted-UI pairing URL:
 
 ```
-Senly Studio running at http://127.0.0.1:4984
+Senly Studio running at http://127.0.0.1:4984/#token=…&port=4984
 Hosted UI pairing: https://studio.senly.app/#token=…&port=4984
 ```
 
@@ -137,7 +137,8 @@ jobIds, payloads, return values and worker errors:
 - the 12 repeatable schedulers Senly registers, with their ids, intervals and
   job names.
 
-The email queue stays paused, because the fixture configures no email adapter.
+The email queue stays paused. The fixture configures a stand-in email adapter,
+because Senly creates `senly-email-delivery` only when an email adapter is set.
 The jobs are the same on every run (fixed PRNG seed); their times are relative
 to the current minute. Redis keeps no data across `down`, so run `seed:jobs`
 again after every `up`.

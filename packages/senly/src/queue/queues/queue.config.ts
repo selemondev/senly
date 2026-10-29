@@ -67,9 +67,15 @@ export const createQueues = (
 	const queueEntries: {
 		key: keyof InternalQueues;
 		id: keyof typeof QUEUE_IDS;
-	}[] = connectionConfig.testClocks
-		? [...QUEUES, { key: "testClock", id: "QUEUE_TEST_CLOCK" }]
-		: [...QUEUES];
+	}[] = [
+		...QUEUES,
+		...(connectionConfig.email
+			? [{ key: "email", id: "QUEUE_EMAIL" } as const]
+			: []),
+		...(connectionConfig.testClocks
+			? [{ key: "testClock", id: "QUEUE_TEST_CLOCK" } as const]
+			: []),
+	];
 
 	for (const { key, id } of queueEntries) {
 		const queueId = QUEUE_IDS[id];
