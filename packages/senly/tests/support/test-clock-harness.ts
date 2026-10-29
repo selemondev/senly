@@ -7,6 +7,7 @@ import { createSenly } from "@/core/init";
 import type { Violation } from "@/core/invariants";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { drainDeliveries } from "@/core/providers/daraja/simulator";
+import * as webhookRequest from "@/core/queue/workers/webhook-request";
 import { resetRedis } from "@/core/redis";
 import type { PaymentContext, TestClockResponse } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
@@ -108,18 +109,18 @@ export const createTestClockApp = async ({
 		if (value === undefined) delete process.env[key];
 		else process.env[key] = value;
 	}
-	const realFetch = globalThis.fetch;
+	const realPostWebhook = webhookRequest.postWebhook;
 	const webhookHits: WebhookHit[] = [];
-	const fetchSpy = vi
-		.spyOn(globalThis, "fetch")
-		.mockImplementation(async (input, init) => {
-			const url = input instanceof Request ? input.url : String(input);
-			if (!url.startsWith(WEBHOOK_URL)) return realFetch(input, init);
+	const webhookSpy = vi
+		.spyOn(webhookRequest, "postWebhook")
+		.mockImplementation(async (url, init) => {
+			if (!url.startsWith(WEBHOOK_URL)) return realPostWebhook(url, init);
 			// SAFETY: the webhook worker always sends a JSON event body.
-			const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+			const body = JSON.parse(init.body) as Record<string, unknown>;
 			webhookHits.push({ type: String(body.type), body });
 			return new Response("ok", { status: 200 });
 		});
+	const fetchSpy = vi.spyOn(globalThis, "fetch");
 	const database: TestDatabase = await createTestDatabase();
 	const redis: TestRedis = await createTestRedis();
 	const client = new Redis({
@@ -244,6 +245,7 @@ export const createTestClockApp = async ({
 		);
 
 	const teardown = async () => {
+		webhookSpy.mockRestore();
 		fetchSpy.mockRestore();
 		const queues = await senly.$queues;
 		await Promise.allSettled(
