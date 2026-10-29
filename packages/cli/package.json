@@ -45,6 +45,7 @@
     "@clack/prompts": "^1.8.1",
     "@senly/core": "workspace:*",
     "@senly/schema": "workspace:*",
+    "@senly/shared": "workspace:*",
     "citty": "^0.2.2",
     "jiti": "^2.7.0"
   },

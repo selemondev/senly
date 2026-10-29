@@ -1,11 +1,10 @@
-import { KENYAN_PHONE_MESSAGE, toKenyanPhoneNumber } from "@senly/shared";
+import { KENYAN_PHONE_MESSAGE } from "@senly/shared";
 
-import type { DefaultNetworkId } from "./networks";
 import {
 	maskPhone,
+	mobileMoneyPhoneNumber,
 	validateEmail,
-	validateKenyanPhone,
-	validatePhone,
+	validateMobileMoneyPhone,
 } from "./validation";
 
 export type CheckoutStatus = "idle" | "processing" | "succeeded" | "failed";
@@ -176,9 +175,6 @@ export function selectCheckoutOption<Option extends { id: string }>(
 	return options.find((option) => option.id === id) ?? options[0];
 }
 
-/** Senly's payment API takes M-Pesa payments from Kenyan numbers only. */
-const MPESA_NETWORK: DefaultNetworkId = "mpesa";
-
 export function validateCheckoutFields(
 	values: CheckoutFieldValues,
 	messages: CheckoutFieldMessages,
@@ -196,19 +192,15 @@ export function validateCheckoutFields(
 			: messages.firstNameRequiredMessage,
 		lastName: values.lastName.trim() ? null : messages.lastNameRequiredMessage,
 		phone:
-			kind !== "mobile-money"
-				? null
-				: network === MPESA_NETWORK
-					? validateKenyanPhone(
-							values.phoneNumber,
-							messages.requiredMessage,
-							messages.kenyanPhoneMessage,
-						)
-					: validatePhone(
-							values.phoneNumber,
-							messages.requiredMessage,
-							messages.invalidMessage,
-						),
+			kind === "mobile-money"
+				? validateMobileMoneyPhone(
+						values.phoneNumber,
+						network,
+						messages.requiredMessage,
+						messages.invalidMessage,
+						messages.kenyanPhoneMessage,
+					)
+				: null,
 	};
 }
 
@@ -222,15 +214,11 @@ export function checkoutPayment(
 	values: CheckoutFieldValues,
 	choice: Pick<CheckoutPayment, "business" | "paymentMethod" | "network">,
 ): CheckoutPayment {
-	const kenyanPhone =
-		choice.network === MPESA_NETWORK
-			? toKenyanPhoneNumber(values.phoneNumber)
-			: null;
 	return {
 		email: values.email.trim(),
 		firstName: values.firstName.trim(),
 		lastName: values.lastName.trim(),
-		phoneNumber: kenyanPhone ?? values.phoneNumber.trim(),
+		phoneNumber: mobileMoneyPhoneNumber(values.phoneNumber, choice.network),
 		business: choice.business,
 		paymentMethod: choice.paymentMethod,
 		network: choice.network,

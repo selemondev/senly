@@ -1,3 +1,4 @@
+import { KENYAN_PHONE_MESSAGE, toKenyanPhoneNumber } from "@senly/shared";
 import * as z from "zod";
 
 import { publicIdSchema } from "@/core/utils/public-id";
@@ -37,12 +38,14 @@ export const testClockPaybillSchema = z.object({
 	account: z.string().trim().min(1).max(20),
 	/** Minor units. */
 	amount: z.number().int().positive(),
-	phone: z
-		.string()
-		.regex(
-			/^\+?254\d{9}$/,
-			"Enter a Kenyan number as 254 followed by 9 digits",
-		),
+	phone: z.string().transform((value, ctx) => {
+		const phone = toKenyanPhoneNumber(value);
+		if (phone === null) {
+			ctx.addIssue({ code: "custom", message: KENYAN_PHONE_MESSAGE });
+			return z.NEVER;
+		}
+		return phone;
+	}),
 });
 
 const TestClockFailureSchema = z.object({
