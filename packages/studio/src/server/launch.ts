@@ -86,6 +86,7 @@ export const resolveReadOnly = (input: {
 
 export type StudioSession = {
 	url: string;
+	localPairingUrl: string;
 	pairingUrl: string;
 	devPairingUrl?: string;
 	handshake: HandshakeInfo;
@@ -142,16 +143,19 @@ export const launchStudio = async (input: {
 	});
 	const url = server.url;
 	const fragment = `#token=${token}&port=${port}`;
+	const localPairingUrl = `${url}/${fragment}`;
 	const pairingUrl = `https://studio.senly.app/${fragment}`;
 	const devPairingUrl =
 		input.flags.devUiPort === undefined
 			? undefined
 			: `http://localhost:${input.flags.devUiPort}/${fragment}`;
 
-	if (input.flags.open) await input.openBrowser(devPairingUrl ?? url);
+	if (input.flags.open)
+		await input.openBrowser(devPairingUrl ?? localPairingUrl);
 
 	return {
 		url,
+		localPairingUrl,
 		pairingUrl,
 		devPairingUrl,
 		handshake,
