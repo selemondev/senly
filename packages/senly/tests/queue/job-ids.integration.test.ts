@@ -32,6 +32,7 @@ describe.skipIf(skip !== null)("custom job ids (real Redis + BullMQ)", () => {
 			connection: redis.connection,
 			prefix,
 			testClocks: true,
+			email: true,
 		});
 		pluginQueue = new Queue(`${prefix}-plugin`, {
 			connection: redis.connection,

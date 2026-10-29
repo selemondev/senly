@@ -83,7 +83,7 @@ describe("PrepaidCredits", () => {
 		);
 	});
 
-	it("emits top-up with the amount, network and trimmed phone, and keeps them for the receipt", async () => {
+	it("emits top-up on M-Pesa with the number as +254 followed by 9 digits, and keeps it for the receipt", async () => {
 		vi.useFakeTimers();
 		const wrapper = render({
 			defaultAmount: 1000,
@@ -93,7 +93,7 @@ describe("PrepaidCredits", () => {
 		});
 		await wrapper.find("form").trigger("submit");
 		expect(wrapper.emitted("top-up")).toEqual([
-			[{ amount: 1000, network: "mpesa", phoneNumber: "0712345678" }],
+			[{ amount: 1000, network: "mpesa", phoneNumber: "+254712345678" }],
 		]);
 		await wrapper.setProps({ status: "processing" });
 		const kes1000 = new Intl.NumberFormat("en-KE", format).format(1000);
@@ -116,6 +116,34 @@ describe("PrepaidCredits", () => {
 		expect(wrapper.find("form").attributes("data-hidden")).toBe("");
 		await wrapper.find(".senly-prepaid-credits__done").trigger("click");
 		expect(wrapper.emitted("done")).toHaveLength(1);
+	});
+
+	it("rejects a non-Kenyan M-Pesa number with the Kenyan-number message", async () => {
+		const wrapper = render({
+			defaultAmount: 1000,
+			defaultPhoneNumber: "+15551234567",
+			defaultNetwork: "mpesa",
+		});
+		await wrapper.find("form").trigger("submit");
+		const phone = wrapper.get('input[type="tel"]');
+		expect(phone.attributes("aria-invalid")).toBe("true");
+		expect(
+			document.getElementById(phone.attributes("aria-describedby")!)
+				?.textContent,
+		).toBe(labels.phoneKenyan);
+		expect(wrapper.emitted("top-up")).toBeUndefined();
+	});
+
+	it("emits top-up on Airtel Money with the trimmed number as typed", async () => {
+		const wrapper = render({
+			defaultAmount: 1000,
+			defaultPhoneNumber: " 0712 345 678 ",
+			defaultNetwork: "airtel-money",
+		});
+		await wrapper.find("form").trigger("submit");
+		expect(wrapper.emitted("top-up")).toEqual([
+			[{ amount: 1000, network: "airtel-money", phoneNumber: "0712 345 678" }],
+		]);
 	});
 
 	it("retries by resending the last request, or through onRetry when bound", async () => {

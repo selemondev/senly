@@ -1554,7 +1554,7 @@ const main = async () => {
 		await backdate(queues, redis);
 		await addLive(queues, redis);
 		await registerSchedulers(queues);
-		// The fixture configures no email adapter, so Senly would start no email worker either.
+		// Gives Studio a paused queue to show; Studio starts no workers that would drain it.
 		await queues.email.pause();
 		await printSummary(queues);
 	} finally {

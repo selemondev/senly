@@ -79,6 +79,7 @@
         "typescript": "7.0.2",
         "vite": "^8.3.4",
         "vitest": "^5.0.5",
+        "wrangler": "^4.151.1",
       },
     },
     "apps/docs/snippets/ui": {
@@ -152,6 +153,7 @@
         "@clack/prompts": "^1.8.1",
         "@senly/core": "workspace:*",
         "@senly/schema": "workspace:*",
+        "@senly/shared": "workspace:*",
         "citty": "^0.2.2",
         "jiti": "^2.7.0",
       },

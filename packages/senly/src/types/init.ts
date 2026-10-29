@@ -27,7 +27,7 @@ export type SenlyOptions = {
 
 	/**
 	 * Sliding-window limits per client IP; calls without a `request` and provider callbacks are never limited.
-	 * @default enabled, 60-second windows of read 500, create 200, update 200, delete 100, billing 50
+	 * @default enabled, 60-second windows of read 500, create 200, update 200, delete 100
 	 */
 	rateLimit?: RateLimitOptions | undefined;
 
@@ -69,13 +69,6 @@ export type SenlyOptions = {
 
 	/** Your bucket for FILE_DOWNLOADS benefits, served through short-lived signed URLs; without it file downloads fail loudly. */
 	storage?: StorageAdapter | undefined;
-
-	telemetry?:
-		| {
-				enabled?: boolean;
-				debug?: boolean;
-		  }
-		| undefined;
 
 	tax?:
 		| {

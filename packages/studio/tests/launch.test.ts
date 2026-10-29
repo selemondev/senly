@@ -148,7 +148,10 @@ describe("launchStudio", () => {
 			expect(served.status).toBe(200);
 			const envelope = (await served.json()) as { appName?: string };
 			expect(envelope.appName).toBe("launch-test");
-			expect(openedUrls).toEqual([session.url]);
+			expect(session.localPairingUrl).toBe(
+				`${session.url}/#token=${token}&port=24983`,
+			);
+			expect(openedUrls).toEqual([session.localPairingUrl]);
 		} finally {
 			await session.stop();
 			if (priorStudioEnv === undefined) {

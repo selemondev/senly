@@ -72,11 +72,7 @@ export const resolveDevApp = (
 		"secret" in options && typeof options.secret === "string"
 			? options.secret
 			: undefined;
-	const secret =
-		configured ||
-		process.env.SENLY_WEBHOOK_SECRET ||
-		process.env.WEBHOOK_SECRET ||
-		undefined;
+	const secret = configured || process.env.SENLY_WEBHOOK_SECRET || undefined;
 
 	const rerun =
 		opts.url === undefined
