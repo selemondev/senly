@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import {
 	maskPhone,
+	mobileMoneyPhoneNumber,
 	validateEmail,
 	validateKenyanPhone,
+	validateMobileMoneyPhone,
 	validatePhone,
 } from "../src/validation";
 
@@ -71,6 +73,40 @@ describe("validateKenyanPhone", () => {
 		expect(
 			validateKenyanPhone("+254 712 345 678", "required", "invalid"),
 		).toBeNull();
+	});
+});
+
+describe("validateMobileMoneyPhone", () => {
+	const check = (value: string, network: string | null) =>
+		validateMobileMoneyPhone(value, network, "required", "invalid", "kenyan");
+
+	it("holds M-Pesa numbers to the Kenyan rule", () => {
+		expect(check("+15551234567", "mpesa")).toBe("kenyan");
+		expect(check("0712 345 678", "mpesa")).toBeNull();
+	});
+
+	it("holds other networks to digits, spaces and +", () => {
+		expect(check("+15551234567", "airtel-money")).toBeNull();
+		expect(check("0712-345-678", null)).toBe("invalid");
+	});
+
+	it("asks for a value when empty on any network", () => {
+		expect(check(" ", "mpesa")).toBe("required");
+		expect(check(" ", "airtel-money")).toBe("required");
+	});
+});
+
+describe("mobileMoneyPhoneNumber", () => {
+	it("hands over an M-Pesa number as +254 followed by 9 digits", () => {
+		expect(mobileMoneyPhoneNumber(" 0712 345 678 ", "mpesa")).toBe(
+			"+254712345678",
+		);
+	});
+
+	it("hands over other numbers trimmed", () => {
+		expect(mobileMoneyPhoneNumber(" 0712 345 678 ", "airtel-money")).toBe(
+			"0712 345 678",
+		);
 	});
 });
 

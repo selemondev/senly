@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 
+import { toKenyanPhoneNumber } from "@senly/shared";
 import { defineCommand } from "citty";
 
 import { discoverConfig } from "../core/config";
@@ -49,12 +50,6 @@ const OUTCOME_STEPS: Record<
 > = {
 	"payment.succeeded": "Enter your PIN to approve.",
 	"payment.failed": "Tap Cancel on the prompt.",
-};
-
-const normalizePhone = (raw: string): string | null => {
-	const digits = raw.replace(/[\s()-]/g, "");
-	const match = /^(?:0|\+?254)(\d{9})$/.exec(digits);
-	return match ? `+254${match[1]}` : null;
 };
 
 interface PaymentIntent {
@@ -164,7 +159,7 @@ export default defineCommand({
 					exit: EXIT.usage,
 				});
 			}
-			const normalized = normalizePhone(args.phone);
+			const normalized = toKenyanPhoneNumber(args.phone);
 			if (normalized === null) {
 				throw new CliError({
 					code: "INVALID_PHONE",

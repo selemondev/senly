@@ -127,10 +127,17 @@ describe("trigger", () => {
 		expect(app.requests).toEqual([]);
 	});
 
-	it("rejects a phone number it can't read", async () => {
-		expect(await run("payment.succeeded", "--phone", "12345")).toBe(2);
-		expect(err()).toContain("07XXXXXXXX");
-	});
+	it.each(["12345", "0712-345-678"])(
+		"rejects the phone number %s, which the API would not accept",
+		async (phone) => {
+			app = await paymentsApp({});
+			expect(
+				await run("payment.succeeded", "--url", app.url, "--phone", phone),
+			).toBe(2);
+			expect(err()).toContain("07XXXXXXXX");
+			expect(app.requests).toEqual([]);
+		},
+	);
 
 	it("refuses in production without calling the app", async () => {
 		app = await paymentsApp({});

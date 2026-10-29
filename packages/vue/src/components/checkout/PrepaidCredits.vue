@@ -15,7 +15,8 @@ import {
 	prepaidDaysLeftText,
 	prepaidLowBalanceThreshold,
 	prepaidSelectedAmount,
-	validatePhone,
+	mobileMoneyPhoneNumber,
+	validateMobileMoneyPhone,
 	validatePrepaidAmount,
 } from "@senly/billing-core";
 import type { AcceptableValue } from "reka-ui";
@@ -246,10 +247,12 @@ function handleSubmit(event: Event) {
 		labels.value,
 		formatMoney,
 	);
-	const nextPhoneError = validatePhone(
+	const nextPhoneError = validateMobileMoneyPhone(
 		phone.value,
+		selectedNetwork.value.id,
 		labels.value.phoneRequired,
 		labels.value.phoneInvalid,
+		labels.value.phoneKenyan,
 	);
 	amountError.value = nextAmountError;
 	phoneError.value = nextPhoneError;
@@ -263,7 +266,10 @@ function handleSubmit(event: Event) {
 		{
 			amount: amount.value,
 			network: selectedNetwork.value.id,
-			phoneNumber: phone.value.trim(),
+			phoneNumber: mobileMoneyPhoneNumber(
+				phone.value,
+				selectedNetwork.value.id,
+			),
 		},
 		selectedNetwork.value.label,
 	);
