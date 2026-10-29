@@ -63,6 +63,7 @@ describe.skipIf(skip !== null)(
 			queues = createQueues({
 				connection: redis.connection,
 				prefix: `test-sub-cancel-${Math.trunc(process.hrtime()[1]).toString(36)}`,
+				email: true,
 			});
 			context = {
 				options: { version: DEFAULT_VERSION },

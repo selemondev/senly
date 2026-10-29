@@ -270,6 +270,7 @@ export interface InternalQueues {
 	payment: Queue;
 	invoice: Queue;
 	subscription: Queue;
+	/** Present only with `email: true`. */
 	email?: Queue;
 	/** Present only with `testClocks: true`. */
 	testClock?: Queue;
@@ -280,6 +281,8 @@ export interface ConnectionConfig {
 	prefix?: string;
 	/** Also creates the test clock advance queue. */
 	testClocks?: boolean;
+	/** Also creates the email delivery queue; without it every email job is dropped. */
+	email?: boolean;
 }
 
 export interface QueueRetentionConfig {

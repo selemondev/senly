@@ -139,7 +139,11 @@ describe.skipIf(skip !== null)("jobs lane over real Redis", () => {
 
 	beforeAll(async () => {
 		redis = await createTestRedis();
-		queues = createQueues({ connection: redis.connection, prefix: "senly" });
+		queues = createQueues({
+			connection: redis.connection,
+			prefix: "senly",
+			email: true,
+		});
 
 		for (let index = 0; index < WEBHOOK_WAITING; index++) {
 			const job = await queues.webhook.add(
