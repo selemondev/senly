@@ -1,3 +1,5 @@
+import { KENYAN_PHONE_MESSAGE } from "@senly/shared";
+
 import { fill, plural } from "./template";
 import { WARNING_RATIO } from "./usage";
 import { maskPhone } from "./validation";
@@ -68,6 +70,8 @@ export type PrepaidCreditsLabels<Node = string> = {
 	amountMax: string;
 	phoneRequired: string;
 	phoneInvalid: string;
+	/** Shown for an M-Pesa number that is not Kenyan. */
+	phoneKenyan: string;
 	history: Node;
 	historyEmpty: Node;
 	historyDate: Node;
@@ -125,6 +129,7 @@ export const defaultPrepaidCreditsLabels: PrepaidCreditsLabels = {
 	amountMax: "Enter {max} or less.",
 	phoneRequired: "Enter your phone number.",
 	phoneInvalid: "Use digits, spaces and + only.",
+	phoneKenyan: KENYAN_PHONE_MESSAGE,
 	history: "Recent top-ups",
 	historyEmpty: "No top-ups yet.",
 	historyDate: "Date",

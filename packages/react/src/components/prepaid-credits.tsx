@@ -21,7 +21,8 @@ import {
 	prepaidDaysLeftText,
 	prepaidLowBalanceThreshold,
 	prepaidSelectedAmount,
-	validatePhone,
+	mobileMoneyPhoneNumber,
+	validateMobileMoneyPhone,
 	validatePrepaidAmount,
 } from "@senly/billing-core";
 import { cn } from "@senly/ui";
@@ -328,10 +329,12 @@ export function PrepaidCredits({
 			labels,
 			formatMoney,
 		);
-		const nextPhoneError = validatePhone(
+		const nextPhoneError = validateMobileMoneyPhone(
 			phone,
+			selectedNetwork.id,
 			labels.phoneRequired,
 			labels.phoneInvalid,
+			labels.phoneKenyan,
 		);
 		setAmountError(nextAmountError);
 		setPhoneError(nextPhoneError);
@@ -345,7 +348,7 @@ export function PrepaidCredits({
 			{
 				amount,
 				network: selectedNetwork.id,
-				phoneNumber: phone.trim(),
+				phoneNumber: mobileMoneyPhoneNumber(phone, selectedNetwork.id),
 			},
 			selectedNetwork.label,
 		);

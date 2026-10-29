@@ -73,7 +73,8 @@ const ipv6Cidr = (base: string, prefixLength: number): Cidr => [
 	prefixLength,
 ];
 
-// IANA special-purpose registries plus multicast and reserved space; nothing here is a public webhook host.
+// IANA special-purpose registries, multicast, reserved space and the Azure WireServer/metadata host;
+// nothing here is a public webhook host.
 const BLOCKED_IPV4_RANGES: readonly Cidr[] = [
 	ipv4Cidr("0.0.0.0", 8),
 	ipv4Cidr("10.0.0.0", 8),
@@ -85,6 +86,7 @@ const BLOCKED_IPV4_RANGES: readonly Cidr[] = [
 	ipv4Cidr("192.0.2.0", 24),
 	ipv4Cidr("192.88.99.0", 24),
 	ipv4Cidr("192.168.0.0", 16),
+	ipv4Cidr("168.63.129.16", 32),
 	ipv4Cidr("198.18.0.0", 15),
 	ipv4Cidr("198.51.100.0", 24),
 	ipv4Cidr("203.0.113.0", 24),
@@ -136,7 +138,8 @@ const isIPv6Private = (address: string) => {
 	return inRanges(value, 128, BLOCKED_IPV6_RANGES);
 };
 
-const assertAllowedIp = (address: string): void => {
+/** Throws a non-retryable `WebhookDeliveryError` unless `address` is a public IP address. */
+export const assertAllowedWebhookAddress = (address: string): void => {
 	const family = getIpFamily(address);
 	if (family === 0) {
 		throw new WebhookDeliveryError(
@@ -158,6 +161,34 @@ const assertAllowedIp = (address: string): void => {
 			false,
 		);
 	}
+};
+
+/** Resolves `hostname` and returns its addresses; rejects when any address is blocked. */
+export const resolveAllowedWebhookAddresses = async (
+	hostname: string,
+	resolveHostname: HostnameResolver,
+): Promise<readonly string[]> => {
+	let addresses: readonly string[];
+	try {
+		addresses = await resolveHostname(hostname);
+	} catch {
+		throw new WebhookDeliveryError(
+			`Failed to resolve webhook destination hostname: ${hostname}`,
+			true,
+		);
+	}
+
+	if (addresses.length === 0) {
+		throw new WebhookDeliveryError(
+			`Webhook destination hostname resolved to no addresses: ${hostname}`,
+			true,
+		);
+	}
+
+	for (const address of addresses) {
+		assertAllowedWebhookAddress(address);
+	}
+	return addresses;
 };
 
 export const validateWebhookDestinationUrl = async (
@@ -207,7 +238,7 @@ export const validateWebhookDestinationUrl = async (
 	}
 
 	if (getIpFamily(hostname) !== 0) {
-		assertAllowedIp(hostname);
+		assertAllowedWebhookAddress(hostname);
 		return;
 	}
 
@@ -218,24 +249,5 @@ export const validateWebhookDestinationUrl = async (
 		);
 	}
 
-	let addresses: readonly string[];
-	try {
-		addresses = await options.resolveHostname(hostname);
-	} catch {
-		throw new WebhookDeliveryError(
-			`Failed to resolve webhook destination hostname: ${hostname}`,
-			true,
-		);
-	}
-
-	if (addresses.length === 0) {
-		throw new WebhookDeliveryError(
-			`Webhook destination hostname resolved to no addresses: ${hostname}`,
-			true,
-		);
-	}
-
-	for (const address of addresses) {
-		assertAllowedIp(address);
-	}
+	await resolveAllowedWebhookAddresses(hostname, options.resolveHostname);
 };

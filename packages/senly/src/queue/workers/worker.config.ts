@@ -1,4 +1,5 @@
 import type { EmailAdapter } from "@senly/email";
+import { EmailDeliveryError } from "@senly/email";
 import { createProviderError, WebhookDeliveryError } from "@senly/errors";
 import { createWorkerLog, flushRuntimeLogs } from "@senly/logger";
 import type { RefundStatus, WebHookTrigger } from "@senly/shared";
@@ -946,12 +947,19 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					const { type, to, data } = job.data;
 					const { subject, html, text } = buildEmailContent(type, data);
 
-					return emailAdapter.send({
-						to,
-						subject,
-						html,
-						text,
-					});
+					try {
+						return await emailAdapter.send({
+							to,
+							subject,
+							html,
+							text,
+						});
+					} catch (error) {
+						if (error instanceof EmailDeliveryError && !error.retryable) {
+							throw new UnrecoverableError(error.message);
+						}
+						throw error;
+					}
 				},
 				workerOpts(connection, "email"),
 			)
@@ -1175,8 +1183,8 @@ const buildEmailContent = (
 			>["data"];
 			return {
 				subject: `Payment received — Invoice #${payload.invoice_number}`,
-				html: `<p>Thank you! We received your payment of ${payload.amount_paid}.</p>`,
-				text: `Thank you! We received your payment of ${payload.amount_paid}.`,
+				html: `<p>Thank you! We received your payment of ${formatKesMinorUnits(payload.amount_paid)}.</p>`,
+				text: `Thank you! We received your payment of ${formatKesMinorUnits(payload.amount_paid)}.`,
 			};
 		}
 		case "invoice.payment_failed": {

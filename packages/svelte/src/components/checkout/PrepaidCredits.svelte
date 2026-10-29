@@ -21,7 +21,8 @@
 		prepaidDaysLeftText,
 		prepaidLowBalanceThreshold,
 		prepaidSelectedAmount,
-		validatePhone,
+		mobileMoneyPhoneNumber,
+		validateMobileMoneyPhone,
 		validatePrepaidAmount,
 	} from "@senly/billing-core";
 	import { tick, untrack } from "svelte";
@@ -191,7 +192,13 @@
 			labels,
 			formatMoney,
 		);
-		const nextPhoneError = validatePhone(phoneNumber, labels.phoneRequired, labels.phoneInvalid);
+		const nextPhoneError = validateMobileMoneyPhone(
+			phoneNumber,
+			selectedNetwork.id,
+			labels.phoneRequired,
+			labels.phoneInvalid,
+			labels.phoneKenyan,
+		);
 		amountError = nextAmountError;
 		phoneError = nextPhoneError;
 		if (nextAmountError || nextPhoneError || amount === null) {
@@ -204,7 +211,7 @@
 			{
 				amount,
 				network: selectedNetwork.id,
-				phoneNumber: phoneNumber.trim(),
+				phoneNumber: mobileMoneyPhoneNumber(phoneNumber, selectedNetwork.id),
 			},
 			selectedNetwork.label,
 		);

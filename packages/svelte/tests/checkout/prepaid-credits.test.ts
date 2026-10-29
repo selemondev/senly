@@ -1,4 +1,7 @@
-import { PREPAID_RECEIPT_DELAY_MS } from "@senly/billing-core";
+import {
+	defaultPrepaidCreditsLabels,
+	PREPAID_RECEIPT_DELAY_MS,
+} from "@senly/billing-core";
 import {
 	PrepaidCredits as ReactPrepaidCredits,
 	type PrepaidCreditsProps as ReactPrepaidCreditsProps,
@@ -164,7 +167,7 @@ describe("PrepaidCredits behaviour", () => {
 		expect(phone.hasAttribute("aria-invalid")).toBe(false);
 	});
 
-	it("tops up with the amount, network and trimmed phone", async () => {
+	it("tops up on M-Pesa with the number as +254 followed by 9 digits", async () => {
 		const onTopUp = vi.fn();
 		const onPhoneNumberChange = vi.fn();
 		render(PrepaidCredits, {
@@ -182,6 +185,42 @@ describe("PrepaidCredits behaviour", () => {
 		expect(onTopUp).toHaveBeenCalledWith({
 			amount: 1000,
 			network: "mpesa",
+			phoneNumber: "+254712345678",
+		});
+	});
+
+	it("rejects a non-Kenyan M-Pesa number with the Kenyan-number message", async () => {
+		const onTopUp = vi.fn();
+		render(PrepaidCredits, {
+			...base,
+			defaultAmount: 1000,
+			defaultNetwork: "mpesa",
+			phoneNumber: "+15551234567",
+			onTopUp,
+		});
+		await fireEvent.click(submitButton());
+		const phone = screen.getByLabelText("Phone number");
+		expect(phone.getAttribute("aria-invalid")).toBe("true");
+		expect(
+			document.getElementById(phone.getAttribute("aria-describedby")!)
+				?.textContent,
+		).toBe(defaultPrepaidCreditsLabels.phoneKenyan);
+		expect(onTopUp).not.toHaveBeenCalled();
+	});
+
+	it("tops up on Airtel Money with the trimmed number as typed", async () => {
+		const onTopUp = vi.fn();
+		render(PrepaidCredits, {
+			...base,
+			defaultAmount: 1000,
+			defaultNetwork: "airtel-money",
+			phoneNumber: " 0712 345 678 ",
+			onTopUp,
+		});
+		await fireEvent.click(submitButton());
+		expect(onTopUp).toHaveBeenCalledWith({
+			amount: 1000,
+			network: "airtel-money",
 			phoneNumber: "0712 345 678",
 		});
 	});

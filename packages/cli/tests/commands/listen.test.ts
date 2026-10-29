@@ -45,6 +45,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
 	vi.restoreAllMocks();
+	vi.unstubAllEnvs();
 	await app?.close();
 	app = undefined;
 	await project.cleanup();
@@ -179,6 +180,19 @@ describe("listen", () => {
 
 		expect(await run("--url", app.url)).toBe(1);
 		expect(err()).toContain("SENLY_WEBHOOK_SECRET");
+		expect(app.requests.map((request) => request.path)).toEqual([
+			"/api/billing/tunnel/status",
+		]);
+	});
+
+	it("ignores WEBHOOK_SECRET, which the app never reads", async () => {
+		vi.stubEnv("WEBHOOK_SECRET", "another-service");
+		await project.cleanup();
+		project = await makeProject({ basePath: "/api/billing" });
+		app = await streamingApp([]);
+
+		expect(await run("--url", app.url)).toBe(1);
+		expect(err()).toContain("No instance secret found");
 		expect(app.requests.map((request) => request.path)).toEqual([
 			"/api/billing/tunnel/status",
 		]);

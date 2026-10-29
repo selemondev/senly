@@ -8,7 +8,6 @@ export const QUEUES = [
 	{ key: "payment", id: "QUEUE_PAYMENT" },
 	{ key: "invoice", id: "QUEUE_INVOICE" },
 	{ key: "subscription", id: "QUEUE_SUBSCRIPTION" },
-	{ key: "email", id: "QUEUE_EMAIL" },
 ] as const;
 
 export const QUEUE_IDS = {
@@ -16,8 +15,8 @@ export const QUEUE_IDS = {
 	QUEUE_PAYMENT: "payment-process",
 	QUEUE_INVOICE: "invoice-process",
 	QUEUE_SUBSCRIPTION: "subscription-process",
+	// Created only with `email: true` or `testClocks: true`, so these are not in QUEUES.
 	QUEUE_EMAIL: "email-delivery",
-	// Created only with `testClocks: true`, so it is not in QUEUES.
 	QUEUE_TEST_CLOCK: "test-clock-advance",
 } as const;
 

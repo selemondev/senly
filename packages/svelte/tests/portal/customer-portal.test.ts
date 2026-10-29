@@ -308,9 +308,10 @@ describe("CustomerPortal behaviour", () => {
 		).toBe("open");
 		expect(numbers()).toEqual(["INV-002", "INV-003"]);
 
-		expect(
-			screen.queryByRole("button", { name: "Pay now, invoice INV-002" }),
-		).toBeNull();
+		await fireEvent.click(
+			screen.getByRole("button", { name: "Pay now, invoice INV-002" }),
+		);
+		expect(onPayInvoice).toHaveBeenCalledWith("in_2");
 		await fireEvent.click(
 			screen.getByRole("button", { name: "Pay now, invoice INV-003" }),
 		);

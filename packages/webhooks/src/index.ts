@@ -13,7 +13,11 @@ export type {
 	HostnameResolver,
 	WebhookDestinationValidationOptions,
 } from "./validate-destination";
-export { validateWebhookDestinationUrl } from "./validate-destination";
+export {
+	assertAllowedWebhookAddress,
+	resolveAllowedWebhookAddresses,
+	validateWebhookDestinationUrl,
+} from "./validate-destination";
 
 export interface VerifyWebhookOptions {
 	secret: string;

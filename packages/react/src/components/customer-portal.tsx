@@ -24,7 +24,7 @@ import {
 	filterPortalInvoices,
 	formatNumber,
 	hasYearlyPricing,
-	isPortalInvoicePayable,
+	isInvoicePayable,
 	meterView,
 	portalActiveNavItem,
 	portalBillingRows,
@@ -276,7 +276,7 @@ function InvoiceTable({
 										{invoice.amount}
 									</td>
 									<td className="senly-customer-portal__invoice-action">
-										{isPortalInvoicePayable(invoice.status) && onPayInvoice ? (
+										{isInvoicePayable(invoice.status) && onPayInvoice ? (
 											<Button
 												size="sm"
 												aria-label={portalPayInvoiceLabel(
