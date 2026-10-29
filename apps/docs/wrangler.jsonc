@@ -1,0 +1,19 @@
+{
+	// Assets-only Worker: senly.app serves the static landing page and docs
+	// build and nothing else. No `main`: there is no server-side code to run.
+	"name": "senly-docs",
+	"compatibility_date": "2026-09-10",
+	"assets": {
+		// Produced by `fumapress build` (turbo -> @senly/docs#build).
+		"directory": "./dist/public",
+		// The build emits /404.html; unknown paths render it instead of a bare
+		// workers error page.
+		"not_found_handling": "404-page",
+	},
+	"routes": [
+		{
+			"pattern": "senly.app",
+			"custom_domain": true,
+		},
+	],
+}
