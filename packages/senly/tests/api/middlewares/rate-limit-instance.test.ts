@@ -420,13 +420,16 @@ describe("rate limit startup checks", () => {
 		).rejects.toThrow(`rateLimit.limits.read.${field}`);
 	});
 
-	it("rejects a limit for an unknown category instead of ignoring it", async () => {
-		const limits = { reads: { maxRequests: 10, windowSeconds: 60 } };
-		await expect(
-			createPaymentContext(
-				{} as never,
-				baseOptions({ rateLimit: { limits } as never }),
-			),
-		).rejects.toThrow("Unknown rateLimit.limits category 'reads'");
-	});
+	it.each(["reads", "billing"])(
+		"rejects a limit for the unknown category '%s' instead of ignoring it",
+		async (category) => {
+			const limits = { [category]: { maxRequests: 10, windowSeconds: 60 } };
+			await expect(
+				createPaymentContext(
+					{} as never,
+					baseOptions({ rateLimit: { limits } as never }),
+				),
+			).rejects.toThrow(`Unknown rateLimit.limits category '${category}'`);
+		},
+	);
 });

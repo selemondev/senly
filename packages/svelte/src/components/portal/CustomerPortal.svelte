@@ -90,7 +90,7 @@
 		filterPortalInvoices,
 		formatNumber,
 		hasYearlyPricing,
-		isPortalInvoicePayable,
+		isInvoicePayable,
 		meterView,
 		portalActiveNavItem,
 		portalBillingRows,
@@ -398,7 +398,7 @@
 									<RenderNode node={invoice.amount} />
 								</td>
 								<td class="senly-customer-portal__invoice-action">
-									{#if isPortalInvoicePayable(invoice.status) && onPayInvoice}
+									{#if isInvoicePayable(invoice.status) && onPayInvoice}
 										<Button
 											size="sm"
 											aria-label={portalPayInvoiceLabel(labels, invoice.number)}

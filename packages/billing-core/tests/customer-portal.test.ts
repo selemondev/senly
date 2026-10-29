@@ -8,7 +8,6 @@ import {
 	defaultCustomerPortalLabels as labels,
 	filterPortalInvoices,
 	isPortalInvoiceOutstanding,
-	isPortalInvoicePayable,
 	portalActiveNavItem,
 	portalBillingRows,
 	portalCheckoutPlanLabel,
@@ -287,11 +286,6 @@ describe("invoices", () => {
 		expect(isPortalInvoiceOutstanding("overdue")).toBe(true);
 		expect(isPortalInvoiceOutstanding("paid")).toBe(false);
 		expect(isPortalInvoiceOutstanding("void")).toBe(false);
-	});
-
-	it("offers payment on overdue invoices only", () => {
-		expect(isPortalInvoicePayable("overdue")).toBe(true);
-		expect(isPortalInvoicePayable("open")).toBe(false);
 	});
 
 	it("counts outstanding invoices unless the summary gives a count", () => {

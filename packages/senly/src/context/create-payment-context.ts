@@ -187,12 +187,10 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 	}
 	const baseURL = getBaseURL(options.baseURL, options.basePath);
 
-	const envSecret = env.SENLY_WEBHOOK_SECRET || env.WEBHOOK_SECRET;
-
 	options = {
 		...options,
 		version: options.version ?? DEFAULT_VERSION,
-		secret: options.secret ?? envSecret,
+		secret: options.secret ?? env.SENLY_WEBHOOK_SECRET,
 		baseURL: baseURL ? new URL(baseURL).origin : "",
 		basePath: options.basePath || "/api/billing",
 		trustedIpHeaders: normalizeTrustedIpHeaders(options.trustedIpHeaders),

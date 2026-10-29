@@ -19,7 +19,6 @@ const DEFAULT_LIMITS: Record<RateLimitCategory, RateLimitConfig> = {
 	create: { maxRequests: 200, windowSeconds: 60 },
 	update: { maxRequests: 200, windowSeconds: 60 },
 	delete: { maxRequests: 100, windowSeconds: 60 },
-	billing: { maxRequests: 50, windowSeconds: 60 },
 } as const;
 
 export const RATE_LIMIT_CATEGORIES: ReadonlySet<string> = new Set(

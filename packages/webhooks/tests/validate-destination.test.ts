@@ -82,6 +82,7 @@ describe("validateWebhookDestinationUrl URL policy", () => {
 		"https://224.0.0.1",
 		"https://239.255.255.250",
 		"https://240.0.0.1",
+		"https://168.63.129.16",
 		"https://255.255.255.255",
 	])("rejects special-purpose IPv4 literal %s", async (url) => {
 		await expect(validateWebhookDestinationUrl(url)).rejects.toMatchObject({
@@ -118,6 +119,8 @@ describe("validateWebhookDestinationUrl URL policy", () => {
 		"https://100.128.0.1",
 		"https://198.17.255.255",
 		"https://198.20.0.1",
+		"https://168.63.129.15",
+		"https://168.63.129.17",
 		"https://223.255.255.254",
 		"https://[2001:200::1]",
 		"https://[64:ff9c::1]",

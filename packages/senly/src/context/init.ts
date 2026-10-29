@@ -106,13 +106,23 @@ export const init = async <Options extends SenlyOptions>(
 		getToken,
 	});
 
-	const internalQueues = createQueues({
-		connection: queueConnection,
-		prefix: "senly",
-		testClocks: options.testClocks === true,
-	});
+	const internalQueues = createQueues(
+		{
+			connection: queueConnection,
+			prefix: "senly",
+			testClocks: options.testClocks === true,
+			email: options.email !== undefined,
+		},
+		options.queues,
+	);
 	ctx.internalQueues = internalQueues;
 	ctx.queueConnection = queueConnection;
+	if (!internalQueues.email) {
+		ctx.logger.logWarning(
+			"No email adapter is configured, so Senly sends no customer emails (invoices, reminders, trial and cancellation notices). Pass `email` to createSenly to send them.",
+			{ domain: "runtime", action: "email.disabled", outcome: "info" },
+		);
+	}
 
 	// Mirror the tunnel plugin's public URL onto the context so provider clients can
 	// use it without knowing about the plugin.
