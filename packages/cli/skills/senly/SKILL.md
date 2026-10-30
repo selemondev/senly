@@ -58,6 +58,8 @@ await billing.meterEvents.create({
 - `npx @senly/cli listen` streams payment events from the running dev app.
 - `npx @senly/cli trigger payment.cancelled` runs a test payment and cancels it. `payment.succeeded` and
   `payment.failed` also need `--phone 07XXXXXXXX`, the phone that gets the payment prompt.
+- `npx @senly/cli telemetry status` shows whether anonymous usage telemetry is on. `telemetry disable` turns it
+  off for the machine.
 - `bunx @senly/studio ./src/billing.ts` opens Studio to inspect the data.
 
 Docs: https://senly.app/docs

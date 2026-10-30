@@ -6,12 +6,6 @@ import { createOutput } from "../../src/core/output";
 let stdout: string[];
 let stderr: string[];
 
-class ExitCalled extends Error {
-	constructor(readonly code: number | undefined) {
-		super(`process.exit(${code})`);
-	}
-}
-
 beforeEach(() => {
 	stdout = [];
 	stderr = [];
@@ -22,11 +16,6 @@ beforeEach(() => {
 	vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
 		stderr.push(String(chunk));
 		return true;
-	});
-	vi.spyOn(process, "exit").mockImplementation((code) => {
-		throw new ExitCalled(
-			code === undefined || code === null ? undefined : Number(code),
-		);
 	});
 });
 
@@ -41,16 +30,6 @@ const error = new CliError({
 	fix: "npx @senly/cli init",
 	exit: 2,
 });
-
-const exitCodeOf = (fn: () => void): number | undefined => {
-	try {
-		fn();
-	} catch (thrown) {
-		if (thrown instanceof ExitCalled) return thrown.code;
-		throw thrown;
-	}
-	throw new Error("expected process.exit");
-};
 
 describe("createOutput json", () => {
 	it("writes exactly one result line to stdout", () => {
@@ -84,9 +63,8 @@ describe("createOutput json", () => {
 		expect(stderr).toEqual([]);
 	});
 
-	it("renders the error as json and exits with its code", () => {
-		const code = exitCodeOf(() => createOutput({ json: true }).fail(error));
-		expect(code).toBe(2);
+	it("renders the error as json", () => {
+		createOutput({ json: true }).printError(error);
 		expect(JSON.parse(stdout.join(""))).toEqual({
 			ok: false,
 			error: {
@@ -108,10 +86,7 @@ const lines = (chunks: string[]): string[] =>
 
 describe("createOutput human", () => {
 	it("renders errors as three lines on stderr", () => {
-		const code = exitCodeOf(() =>
-			createOutput({ json: false, color: false }).fail(error),
-		);
-		expect(code).toBe(2);
+		createOutput({ json: false, color: false }).printError(error);
 		expect(lines(stderr)).toEqual([
 			"No billing config found",
 			"Looked for src/billing.ts.",

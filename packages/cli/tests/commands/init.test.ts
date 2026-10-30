@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 
 import { PGlite } from "@electric-sql/pglite";
+import type { CliCommandProperties } from "@senly/telemetry";
 import { type CommandDef, defineCommand, renderUsage } from "citty";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -20,6 +21,7 @@ import init, {
 	type InitDeps,
 	type InitPrompts,
 } from "../../src/commands/init";
+import type { CliTelemetry } from "../../src/core/telemetry";
 import { main, runCli } from "../../src/main";
 
 class ExitCalled extends Error {
@@ -756,6 +758,83 @@ describe("init", () => {
 		const text = stripVTControlCharacters(printed());
 		expect(text).toContain("Skipped the migration until @senly/core");
 		expect(text).toContain("npx @senly/cli migrate");
+	});
+
+	it("records the stack it resolved, and a declined write as cancelled", async () => {
+		await app({ hono: "4.0.0" });
+		await mkdir(join(dir, "src"));
+		await put(".env", "DATABASE_URL=postgres://localhost:5432/app\n");
+		const sent: CliCommandProperties[] = [];
+		const telemetry: CliTelemetry = {
+			shouldShowNotice: async () => false,
+			markNoticeShown: async () => {},
+			send: async (properties) => {
+				sent.push(properties);
+			},
+		};
+		const prompts = answering([], () => false);
+		const streams = [process.stdin, process.stdout];
+		const saved = streams.map((stream) =>
+			Object.getOwnPropertyDescriptor(stream, "isTTY"),
+		);
+		for (const stream of streams) {
+			Object.defineProperty(stream, "isTTY", {
+				configurable: true,
+				value: true,
+			});
+		}
+		let code: number | undefined;
+		try {
+			await runCli(
+				defineCommand({ subCommands: { init: createInit({ prompts }) } }),
+				[
+					"init",
+					"--cwd",
+					dir,
+					"--package-manager",
+					"npm",
+					"--database",
+					"postgres",
+					"--redis",
+					"ioredis",
+					"--agents",
+					"claude",
+					"--no-install",
+				],
+				{ telemetry },
+			);
+		} catch (error) {
+			if (!(error instanceof ExitCalled)) throw error;
+			code = error.code;
+		} finally {
+			streams.forEach((stream, index) => {
+				const descriptor = saved[index];
+				if (descriptor) Object.defineProperty(stream, "isTTY", descriptor);
+				else Reflect.deleteProperty(stream, "isTTY");
+			});
+		}
+
+		expect(stripVTControlCharacters(printed())).toContain("Nothing written.");
+		expect(code).toBe(0);
+		expect(sent).toEqual([
+			expect.objectContaining({
+				command: "init",
+				flags: [
+					"cwd",
+					"package-manager",
+					"database",
+					"redis",
+					"agents",
+					"install",
+				],
+				framework: "hono",
+				packageManager: "npm",
+				database: "postgres",
+				redis: "ioredis",
+				agents: ["claude"],
+				outcome: "cancelled",
+			}),
+		]);
 	});
 
 	it("shows the framework lists in a scrolling window of 7", async () => {
