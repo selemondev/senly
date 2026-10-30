@@ -22,7 +22,6 @@ runs:
         key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
         restore-keys: bun-${{ runner.os }}-
 
-    # Keyed per job: parallel jobs run different turbo tasks, and only the first save of a key wins.
     - name: Cache turbo outputs
       if: inputs.turbo-cache == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -33,8 +32,6 @@ runs:
           turbo-${{ runner.os }}-${{ github.job }}-${{ hashFiles('bun.lock', 'turbo.json') }}-
           turbo-${{ runner.os }}-${{ github.job }}-
 
-    # Every run restores the previous cache and saves it back, so drop entries no run has written
-    # for a week to keep it from growing without bound.
     - name: Prune stale turbo outputs
       if: inputs.turbo-cache == 'true'
       shell: bash

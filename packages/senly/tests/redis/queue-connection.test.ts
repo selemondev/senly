@@ -42,7 +42,6 @@ describe("resolveQueueConnection", () => {
 	});
 
 	test("returns null for a REST-only adapter (no host/port)", () => {
-		// Upstash REST clients expose no top-level `options`.
 		expect(resolveQueueConnection({})).toBeNull();
 		expect(resolveQueueConnection({ options: {} })).toBeNull();
 		expect(resolveQueueConnection({ options: { host: "x" } })).toBeNull();
@@ -50,7 +49,6 @@ describe("resolveQueueConnection", () => {
 	});
 
 	test("never falls back to a default localhost connection", () => {
-		// An explicit connection must win; otherwise there is no connection at all.
 		expect(resolveQueueConnection(undefined as never)).toBeNull();
 		expect(resolveQueueConnection(null as never)).toBeNull();
 	});

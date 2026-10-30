@@ -1,6 +1,5 @@
 import { column, defineTable, foreignKey, index, unique } from "@senly/schema";
 
-/** Bridge table linking an auth subject to a customer; a real customer_id FK stops links from orphaning. */
 export const customerAuthLinksSchema = defineTable(
 	"customer_auth_links",
 	{
@@ -15,7 +14,6 @@ export const customerAuthLinksSchema = defineTable(
 		customerAuthLinkSubjectIdxUnique: unique("customer_auth_link_subject_idx")
 			.on(table.authProvider, table.authSubjectId)
 			.when(table.authProvider.isNotNull()),
-		// Reverse lookup (`findLinksByCustomer`) and the MySQL FK-index rule.
 		customerAuthLinkCustomerIdxIndex: index(
 			"customer_auth_link_customer_idx",
 		).on(table.customerId),

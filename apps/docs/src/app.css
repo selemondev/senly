@@ -18,7 +18,6 @@
 	--color-brand-deep: #c24300;
 }
 
-/* Components from @senly/ui and @senly/react use the site's fonts, not the system monospace. */
 :root,
 [data-senly-theme] {
 	--senly-font-sans: var(--font-sans);
@@ -28,7 +27,6 @@
 @theme inline {
 	--color-brand-text: var(--docs-brand-text);
 
-	/* Colours for the vendored AI Elements; the variables are set only inside the agent scene and its popovers (billing/scenes/agents.css). */
 	--color-foreground: var(--foreground);
 	--color-muted: var(--muted);
 	--color-muted-foreground: var(--muted-foreground);
@@ -38,7 +36,6 @@
 	--color-border: var(--border);
 }
 
-/* Custom properties inherit as values already resolved at :root, so an inverse band (and a light island inside one) re-declares this mapping to pick up its own senly tokens. */
 :root,
 [data-band="inverse"],
 [data-theme="light"] {
@@ -67,12 +64,6 @@
 	--color-fd-primary-foreground: #131316;
 }
 
-/*
- * Inverse band: the opposite theme's senly tokens, mirroring @senly/ui tokens.css. The package's
- * [data-senly-theme] hook can't be used because the page theme is only known to CSS (html.dark).
- * A `data-theme="light"` island takes the light set back wherever it sits, so product UI can stay
- * light beside dark code, including popovers it portals to the body.
- */
 .dark [data-band="inverse"],
 .dark [data-theme="light"],
 :root:not(.dark) [data-band="inverse"] [data-theme="light"] {
@@ -187,7 +178,6 @@
 	--senly-color-backdrop: rgb(0 0 0 / 60%);
 }
 
-/* `dark:` follows the band, not the page, so children style with the variant as usual. */
 @custom-variant dark {
 	&:where(.dark, .dark *):not(
 			:where(
@@ -207,12 +197,10 @@
 	}
 }
 
-/* The home layout's sticky header (#nd-nav: 3.5rem plus a 1px border) covers focused elements and anchor targets. Docs pages have their own header and heading scroll margins. */
 html:has(#nd-nav) {
 	scroll-padding-top: 4.5rem;
 }
 
-/* A thin thumb in the surface's own text colour, shown while the pointer is over the box or focus is inside it. Touch screens always show it, since they have no hover. */
 @utility scrollbar-subtle {
 	--scrollbar-thumb: color-mix(in oklab, currentColor 28%, transparent);
 	scrollbar-width: thin;
@@ -227,7 +215,6 @@ html:has(#nd-nav) {
 		scrollbar-color: var(--scrollbar-thumb) transparent;
 	}
 
-	/* Safari ignores scrollbar-color; Chromium ignores these once scrollbar-color is set. */
 	&::-webkit-scrollbar {
 		display: block;
 		width: 6px;
@@ -254,7 +241,6 @@ html:has(#nd-nav) {
 	}
 }
 
-/* Scrolls without a visible bar; pair it with an edge fade so clipped content still reads as scrollable. */
 @utility scrollbar-none {
 	scrollbar-width: none;
 
@@ -269,8 +255,6 @@ html:has(#nd-nav) {
 	backdrop-filter: none;
 }
 
-/* Fumadocs gives the search input no focus style. Outline the header row it fills, inside the
-   dialog's 1px border; the top corners follow the dialog's rounded-xl inner edge. */
 [role="dialog"] :has(> input[aria-controls="fd-search-list"]) {
 	border-top-left-radius: calc(0.75rem - 1px);
 	border-top-right-radius: calc(0.75rem - 1px);
@@ -380,7 +364,6 @@ html:has(#nd-nav) {
 		width: 3rem;
 		padding-right: 1.25rem;
 		text-align: right;
-		/* 5.3:1 on the code surface, 5.0:1 on highlighted rows. */
 		color: rgb(255 255 255 / 0.5);
 		user-select: none;
 	}
@@ -596,7 +579,6 @@ html:has(#nd-nav) {
 			width 240ms cubic-bezier(0.23, 1, 0.32, 1);
 	}
 
-	/* Fades the strip's clipped edge, so a tab past it reads as scrollable. */
 	.code-window__tabs[data-fade="end"] {
 		mask-image: linear-gradient(to right, #000 calc(100% - 2rem), transparent);
 	}
@@ -654,7 +636,6 @@ html:has(#nd-nav) {
 	}
 }
 
-/* Same treatment as vitest.dev's primary button: the hero texture drifts inside a 2px border. */
 .btn-ember {
 	position: relative;
 	isolation: isolate;
@@ -679,7 +660,6 @@ html:has(#nd-nav) {
 	border-radius: calc(0.5rem - 2px);
 	background: var(--color-fd-background);
 }
-/* On the light page the 2px ember border reads faintly; widen it and lift its saturation. */
 :root:not(.dark) .btn-ember::before {
 	filter: saturate(1.35) contrast(1.15);
 }
@@ -698,8 +678,6 @@ html:has(#nd-nav) {
 	}
 }
 
-/* Landing scroll areas still scroll by wheel, touch and keyboard but show no scrollbar by default; the page's own stays.
-   The base layer lets `scrollbar-subtle` and component styles bring a thin bar back where content needs one. */
 @layer base {
 	:where(#nd-home-layout) * {
 		scrollbar-width: none;
@@ -710,7 +688,6 @@ html:has(#nd-nav) {
 	}
 }
 
-/* @senly/react's scroll-fade lists set a thin bar unlayered; on landing pages their edge fades are the only affordance. */
 #nd-home-layout .senly-scroll-fade {
 	scrollbar-width: none;
 }

@@ -2,7 +2,6 @@ import { apiErrorMessage } from "../../core/dev-app";
 import { CliError, EXIT } from "../../core/errors";
 import { cli } from "../../core/runner";
 
-/** The `context` fields of the test clock API errors; each code sets its own subset. */
 export interface ClockErrorContext {
 	test_clock_id?: string;
 	frozen_time?: number;
@@ -12,7 +11,6 @@ export interface ClockErrorContext {
 	limit?: number | string;
 	customer_id?: string;
 	outcome?: string;
-	/** Not sent by the API; the outcomes command fills it from --kind. */
 	kind?: string;
 	allowed?: string[];
 	account?: string;
@@ -21,7 +19,6 @@ export interface ClockErrorContext {
 	cause?: { code: string; message: string };
 }
 
-/** An API error body's `error`, and the `failure` a FAILED clock stores: one shape for both. */
 export interface ClockFailure {
 	code: string;
 	message: string;
@@ -35,13 +32,11 @@ interface Mapped {
 	exit: 1 | 2 | 3;
 }
 
-/** Unix seconds from the API as an ISO date, the form `--to` accepts. */
 export const iso = (unix: number | null | undefined): string =>
 	typeof unix === "number" ? new Date(unix * 1000).toISOString() : "unknown";
 
 const id = (c: ClockErrorContext): string => c.test_clock_id ?? "<id>";
 
-/** `rerun` is the command that produced the error, so a fix can name it. */
 const MAPPINGS: Record<
 	string,
 	(c: ClockErrorContext, rerun: string) => Mapped
@@ -107,7 +102,6 @@ const MAPPINGS: Record<
 	}),
 };
 
-/** `known` holds what the command already knows, for codes whose API context leaves it out. */
 export const clockError = (
 	failure: ClockFailure,
 	rerun: string,

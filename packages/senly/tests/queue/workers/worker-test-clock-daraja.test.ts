@@ -201,7 +201,6 @@ describe("clocked rows and the shared Daraja circuit breaker", () => {
 	});
 });
 
-// The payment worker's failed listener fails the row; the handler only ends the job for good.
 describe("clocked rows in a process without test clocks", () => {
 	const refusal = {
 		message: new TestClocksDisabledError().message,

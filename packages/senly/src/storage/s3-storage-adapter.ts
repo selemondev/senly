@@ -17,11 +17,11 @@ const DEFAULT_EXPIRES_SECONDS = 300;
 export interface S3StorageConfig {
 	bucket: string;
 	region: string;
-	/** For S3-compatible providers such as R2, MinIO or B2; omit for AWS S3. */
+	/** Endpoint for S3-compatible providers such as R2, MinIO or B2; omit for AWS S3. */
 	endpoint?: string;
-	/** Required by MinIO and some self-hosted gateways. */
+	/** Path-style URLs, required by MinIO and some self-hosted gateways. */
 	forcePathStyle?: boolean;
-	/** Omit to let the AWS SDK resolve credentials from the ambient provider chain. */
+	/** Static credentials; omit to use the AWS SDK default credential chain. */
 	credentials?: {
 		accessKeyId: string;
 		secretAccessKey: string;
@@ -31,7 +31,7 @@ export interface S3StorageConfig {
 	client?: S3Client;
 }
 
-/** Downloads are short-lived presigned GET URLs, so files stream straight from the bucket. */
+/** Storage adapter for S3 and S3-compatible buckets, serving downloads through presigned GET URLs. */
 export const s3StorageAdapter = (config: S3StorageConfig): StorageAdapter => {
 	if (!config.bucket) {
 		throw new Error("s3StorageAdapter: `bucket` is required");
@@ -68,7 +68,6 @@ export const s3StorageAdapter = (config: S3StorageConfig): StorageAdapter => {
 			const command = new GetObjectCommand({
 				Bucket: config.bucket,
 				Key: fullKey(key),
-				// A friendly download filename instead of the opaque key.
 				ResponseContentDisposition: options?.downloadFilename
 					? `attachment; filename="${options.downloadFilename.replace(/"/g, "")}"`
 					: undefined,

@@ -1,15 +1,11 @@
 import type { ChartPoint } from "./types";
 
-/** Recharts rounds Rectangle path numbers to four decimals; curves are left unrounded, as d3 emits them. */
+/** Rounds a path number to four decimals. */
 export function round(value: number): number {
 	const rounded = Math.round(value * 10_000) / 10_000;
 	return Object.is(rounded, -0) ? 0 : rounded;
 }
 
-// A port of d3-shape's curveMonotoneX (Steffen 1990) writing to an unrounded
-// d3-path, as vendored by recharts 3.10.1 (victory-vendor), so area and line
-// paths match the React chart byte for byte. Coincident points, NaN state and
-// the `-0` divisions are d3's.
 class MonotoneX {
 	path = "";
 	private line = Number.NaN;
@@ -87,10 +83,7 @@ class MonotoneX {
 	}
 }
 
-/**
- * Stroke for one unbroken run of points. A lone point closes on itself
- * (`Mx,yZ`), which draws nothing, matching d3.
- */
+/** Monotone-curve stroke for one unbroken run of points. */
 export function monotoneLinePath(points: readonly ChartPoint[]): string {
 	const curve = new MonotoneX();
 	curve.lineStart();
@@ -99,7 +92,7 @@ export function monotoneLinePath(points: readonly ChartPoint[]): string {
 	return curve.path;
 }
 
-/** Fill for one unbroken run of points, closed back along a flat `baseline` the way d3's area draws it. */
+/** Monotone-curve fill for one unbroken run of points, closed along `baseline`. */
 export function monotoneAreaPath(
 	points: readonly ChartPoint[],
 	baseline: number,
@@ -125,7 +118,7 @@ export type CornerRadius = readonly [
 	bottomLeft: number,
 ];
 
-/** Recharts' Rectangle path for a non-negative box, radii clamped to half the shorter side. */
+/** Rounded-rectangle path for a non-negative box; radii clamp to half the shorter side. */
 export function roundedRectPath(
 	x: number,
 	y: number,

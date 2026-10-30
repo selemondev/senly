@@ -1,7 +1,5 @@
 import type { ReactNode } from "react";
 
-// Every section is built from these primitives so the light and dark panes render identical trees.
-
 export function Section({
 	title,
 	description,

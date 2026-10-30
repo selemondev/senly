@@ -117,7 +117,6 @@ describe.skipIf(skip !== null)(
 			const after = Date.now();
 
 			expect(rejected.admitted).toBe(false);
-			// reset = oldest member + window, so it sits in (before, before + window].
 			expect(rejected.reset).toBeGreaterThan(before);
 			expect(rejected.reset).toBeLessThanOrEqual(after + 60_000);
 

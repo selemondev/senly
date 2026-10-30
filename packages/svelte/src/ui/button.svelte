@@ -8,7 +8,7 @@
 	type Props = HTMLButtonAttributes & {
 		variant?: ButtonVariant;
 		size?: ButtonSize;
-		/** Keeps a disabled button in the tab order, marked with aria-disabled, as Base UI's prop does. */
+		/** Keeps a disabled button in the tab order, marked with `aria-disabled`. */
 		focusableWhenDisabled?: boolean;
 		ref?: HTMLButtonElement | null;
 	};

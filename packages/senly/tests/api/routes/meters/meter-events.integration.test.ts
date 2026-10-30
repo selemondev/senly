@@ -166,7 +166,6 @@ describe.skipIf(skip !== null)("meter events (real PostgreSQL)", () => {
 		expect(error.statusCode).toBe(400);
 	});
 
-	// Guards the placement of the checks: a replay answers before them.
 	test("a replay answers the stored event after its meter retires", async () => {
 		const eventName = `api.call.${randomUUID()}`;
 		const meter = await seedMeter(eventName, true);
@@ -276,8 +275,6 @@ describe.skipIf(skip !== null)("meter events (real PostgreSQL)", () => {
 		return (await response.json()) as MeterUsageResponse;
 	};
 
-	// A meter added to an event name with history must not fail on events
-	// recorded before its property was required.
 	test.each([
 		[UsageAggregation.SUM, 13],
 		[UsageAggregation.MAX, 7],

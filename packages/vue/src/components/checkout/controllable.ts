@@ -1,10 +1,6 @@
 import type { WritableComputedRef } from "vue";
 import { computed, nextTick, shallowRef } from "vue";
 
-/**
- * React's value/defaultValue/onChange contract: a passed prop is never changed locally, only reported
- * through `notify`; internal state, seeded from `initial`, is used only while the prop is undefined.
- */
 export function useControllable<T>(
 	prop: () => T | undefined,
 	initial: T,
@@ -26,10 +22,6 @@ export function useControllable<T>(
 	return value;
 }
 
-/**
- * Restores an input's DOM value after an edit the owner did not accept. Vue only patches `value`
- * when the bound value changes, so a controlled input would otherwise keep the rejected text.
- */
 export async function resyncInput(
 	input: HTMLInputElement,
 	current: () => string,

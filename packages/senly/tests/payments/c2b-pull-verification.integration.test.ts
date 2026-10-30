@@ -163,7 +163,6 @@ describe.skipIf(skip !== null)(
 			transactions: rows,
 		});
 
-		// Mirrors the confirmation route with Pull configured: hold the payload, queue its claims.
 		const receiveLive = async (claim: ParsedPullTransaction) => {
 			const result = await processC2BConfirmation(
 				context,

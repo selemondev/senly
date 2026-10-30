@@ -1,4 +1,3 @@
-// Refunds on a test clock: POST /refunds/:id/process reaches the simulator's reversal, whose callback settles the refund.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
@@ -45,10 +44,6 @@ describe.skipIf(unavailable !== null)(
 				)
 			).map((grant) => grant.status);
 
-		/**
-		 * One-time purchase with a benefit, paid by STK through the simulator. An agent order checkout
-		 * is the route that snapshots product benefits onto a one-time payment.
-		 */
 		const buyOneTime = async (name: string, phone: string) => {
 			const clock = await app.clock(name, new Date("2030-01-01T00:00:00Z"));
 			const customer = await app.customer(clock.id, phone);
@@ -125,10 +120,6 @@ describe.skipIf(unavailable !== null)(
 			return { clock, customer, intent };
 		};
 
-		/**
-		 * Creates and processes a refund, then waits for the reversal callback to settle it and for the
-		 * payment queue to go idle: benefits are revoked after the status change commits.
-		 */
 		const refund = async (paymentIntentId: string, amount?: number) => {
 			const pending = await created<Refund>("/refunds", {
 				payment_intent_id: paymentIntentId,

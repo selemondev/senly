@@ -1,8 +1,3 @@
-// Port of recharts' getNiceTickValues ("adaptive" mode, the YAxis default) so
-// Vue and Svelte label the value axis exactly like the React chart. Recharts
-// does the arithmetic with decimal.js; trimming to 12 significant digits after
-// each step removes the binary-float noise (1.1 / 0.1 = 11.000000000000002)
-// that would otherwise push a ceil() one step too far.
 const clean = (value: number) => Number(value.toPrecision(12));
 
 function digitCount(value: number) {
@@ -101,11 +96,7 @@ export interface VisibleTick<T extends TickCandidate> {
 	labelCoordinate: number;
 }
 
-/**
- * Recharts' default `preserveEnd` interval: walk from the last tick, keep it
- * (pulled inside `[start, end]` if it overflows), then keep each earlier tick
- * whose label fits with `minTickGap` to the one kept after it.
- */
+/** Ticks whose labels fit `minTickGap` apart, always keeping the last one. */
 export function preserveEndTicks<T extends TickCandidate>(
 	ticks: readonly T[],
 	options: {

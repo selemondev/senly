@@ -20,7 +20,6 @@ export type TunnelEventType =
 	| "payment.failed"
 	| "payment.cancelled";
 
-/** `at` is ISO 8601; `amount` is in minor units of `currency`; `url` is the tunnel's public URL on `tunnel.connected`. */
 export type TunnelEventData = {
 	id: string;
 	at: string;
@@ -79,7 +78,6 @@ const receiptNumber = (providerMetadata: unknown): string | undefined => {
 		: undefined;
 };
 
-// The lookup is one indexed query; a hung connection must not hold back every later frame on the stream.
 const CHECKOUT_LOOKUP_TIMEOUT_MS = 1_000;
 
 const findCheckoutSessionId = async (
@@ -95,7 +93,6 @@ const findCheckoutSessionId = async (
 		]);
 		return session?.id;
 	} catch {
-		// The session id is a convenience for matching a payment to its checkout; the event still streams without it.
 		return undefined;
 	} finally {
 		clearTimeout(timer);
@@ -116,7 +113,6 @@ const toPaymentData = async (
 	checkoutSessionId: intent.id
 		? await findCheckoutSessionId(intent.id, lookup)
 		: undefined,
-	// `created_at` is unix seconds, so this is the time from intent creation to its outcome.
 	latencyMs:
 		intent.created_at !== undefined
 			? Math.max(0, timestamp - intent.created_at * 1000)
@@ -154,12 +150,10 @@ const toFrame = ({ type, data }: TunnelEvent): string =>
 
 const BEARER_SCHEME = "bearer ";
 
-// Digests have equal length, so the comparison leaks neither the secret nor its length.
 const hasInstanceSecret = (
 	authorization: string | null | undefined,
 	secret: string | undefined,
 ): boolean => {
-	// RFC 7235: the auth scheme is case-insensitive.
 	if (
 		!secret ||
 		authorization?.slice(0, BEARER_SCHEME.length).toLowerCase() !==
@@ -226,7 +220,6 @@ export const createTunnelEventsEndpoint = (
 						);
 					}
 
-					// The checkout lookup is async; chaining keeps frames in emission order.
 					let pending = Promise.resolve();
 					return runtimeEvents.subscribe((event) => {
 						pending = pending
@@ -234,7 +227,6 @@ export const createTunnelEventsEndpoint = (
 							.then((message) => {
 								if (message) connection.send(toFrame(message));
 							})
-							// A frame that fails to map is dropped so later events still stream.
 							.catch(() => {});
 					});
 				},

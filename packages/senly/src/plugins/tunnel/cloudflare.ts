@@ -102,9 +102,7 @@ export const createCloudflareClient = (
 		let payload: CloudflareEnvelope<T> | null = null;
 		try {
 			payload = (await response.json()) as CloudflareEnvelope<T>;
-		} catch {
-			// A non-JSON body is handled by the status check below.
-		}
+		} catch {}
 
 		if (!response.ok || !payload?.success) {
 			throw new CloudflareApiError(
@@ -148,7 +146,6 @@ export const createCloudflareClient = (
 			`/zones?account.id=${options.accountId}&per_page=50`,
 		);
 
-	// The most specific zone wins when several are suffixes of the hostname.
 	const matchZone = (
 		zones: CloudflareZone[],
 		hostname: string,

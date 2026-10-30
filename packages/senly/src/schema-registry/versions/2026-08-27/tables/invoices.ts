@@ -106,8 +106,7 @@ export const invoiceSchema = defineTable(
 					table.status.ne("VOID"),
 				),
 			),
-		// CHECK arithmetic is not portable, so the invoice service enforces the total and amountDue
-		// identities; the database only enforces the stored-value shape below.
+		// CHECK arithmetic is not portable, so the invoice service enforces totals and the database only the stored-value shape.
 		invoicesSubtotalNonNegativeCheck: nonNegative(
 			"invoices_subtotal_non_negative_check",
 			table.subtotal,

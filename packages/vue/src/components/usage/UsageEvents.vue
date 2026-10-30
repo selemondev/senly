@@ -30,15 +30,15 @@ import AnimatedNumber from "../portal/AnimatedNumber.vue";
 export type UsageEventsProps = {
 	events: UsageEvent[];
 	meters: UsageEventMeter[];
-	/** Meter id to show, or `null` for every meter. Controlled (`v-model:meterFilter`) when set. */
+	/** Meter id to show, or `null` for every meter. Bound with `v-model:meterFilter`. */
 	meterFilter?: string | null;
 	defaultMeterFilter?: string | null;
 	searchable?: boolean;
-	/** Controlled query (`v-model:search`) when set. */
+	/** Search query, bound with `v-model:search`. */
 	search?: string;
 	defaultSearch?: string;
 	hasMore?: boolean;
-	/** Bound by `@load-more`; the footer button only shows when a listener exists, as in React. */
+	/** Bound by `@load-more`; the footer button shows only when bound. */
 	onLoadMore?: () => void;
 	loading?: boolean;
 	groupByDay?: boolean;
@@ -142,7 +142,6 @@ const filterStyle = computed(() => ({
 	),
 }));
 
-// reka-ui reserves "" for a cleared select, so "all" and meter ids get their own prefixes.
 const selectValue = (id: string | null) =>
 	id === null ? "all" : `meter:${id}`;
 
@@ -174,7 +173,6 @@ const showFooter = computed(
 );
 const columns = computed(() => (props.showEventIds ? 5 : 4));
 
-// The button unmounts once the last page lands; keep keyboard focus in the list instead of on <body>.
 watch(
 	showFooter,
 	(show) => {

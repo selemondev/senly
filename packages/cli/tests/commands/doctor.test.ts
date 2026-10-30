@@ -110,7 +110,6 @@ const billing = (options: string): Promise<void> =>
 		`export const billing = { $schema: {}, options: ${options} };\n`,
 	);
 
-// The fixture lives outside the repo, so it imports the schema builder by absolute path.
 const SCHEMA_ENTRY = createRequire(import.meta.url).resolve("@senly/schema");
 
 const run = async (...args: string[]): Promise<number> => {

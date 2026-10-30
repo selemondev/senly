@@ -1,4 +1,3 @@
-// Two queue sets on separate connections stand in for two Senly processes sharing one Redis.
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { drainDeliveries } from "@/core/providers/daraja/simulator";

@@ -13,7 +13,6 @@ type AtomicChangeInput<TResult, TPostCommit> = {
 	}) => Promise<TPostCommit>;
 };
 
-/** Commits the change, its event and `afterEvent` in one transaction; network side effects belong in `runPostCommitEffects`. */
 export const atomicStateChange = async <TResult, TAfterEvent = void>(
 	adapter: DBAdapter<SenlyOptions>,
 	internalAdapter: InternalAdapter,

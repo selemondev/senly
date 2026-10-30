@@ -19,7 +19,6 @@ describe.skipIf(skip !== null)(
 		let database: TestDatabase;
 		const warnings: string[] = [];
 
-		// The rejection path only reads the intent and logs a warning, so a capturing logger is enough.
 		const context = {
 			logger: {
 				warn: (message: string) => warnings.push(message),

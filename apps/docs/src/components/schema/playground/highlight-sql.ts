@@ -3,7 +3,6 @@ import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 
 let highlighter: Promise<HighlighterCore> | undefined;
 
-/** SQL in github-light; the server snapshot and the browser use this same setup, so both match. */
 export async function highlightSql(code: string): Promise<string> {
 	highlighter ??= createHighlighterCore({
 		themes: [import("shiki/themes/github-light.mjs")],

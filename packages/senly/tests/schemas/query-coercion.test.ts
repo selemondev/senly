@@ -1,4 +1,3 @@
-// Query strings are always strings, so every numeric query param must coerce (?limit=2 must validate).
 import { describe, expect, it } from "vitest";
 import type * as z from "zod";
 

@@ -1,5 +1,3 @@
-/** Contract tests for Senly's OpenAPI generator; each pins a bug better-call's built-in generator() had. */
-
 import { SenlyError } from "@senly/errors";
 import { describe, expect, test } from "vitest";
 import * as z from "zod";
@@ -303,7 +301,6 @@ describe("buildOpenApiDocument", () => {
 	});
 
 	test("lifts operationId from the endpoint's top-level options", () => {
-		// better-call only read operationId from metadata.openapi; this endpoint declares it at the top level.
 		expect(pathItem(document, "/customers/{id}").get?.operationId).toBe(
 			"retrieveCustomer",
 		);
@@ -339,14 +336,12 @@ describe("buildOpenApiDocument", () => {
 
 		expect(emitted?.summary).toBe(source.summary);
 		expect(emitted?.description).toBe(source.description);
-		// The reference playground renders the media-type examples as the pre-filled request body.
 		expect(emitted?.requestBody).toEqual(source.requestBody);
 		expect(emitted?.responses).toEqual(source.responses);
 		expect(JSON.stringify(emitted?.requestBody)).toContain('"example"');
 	});
 
 	test("synthesizes a request body from the schema the endpoint validates", () => {
-		// Neither endpoint hand-writes metadata.openapi.requestBody, so the body must come from its schema.
 		expect(pathItem(document, "/refunds").post?.requestBody).toEqual({
 			required: true,
 			content: {
@@ -364,7 +359,6 @@ describe("buildOpenApiDocument", () => {
 			},
 		});
 
-		// An unresolved $ref renders as an empty schema, so the component must hold the real schema.
 		expect(document.components.schemas.RefundCreateRequest).toMatchObject({
 			type: "object",
 			required: ["payment_intent_id"],
@@ -376,7 +370,6 @@ describe("buildOpenApiDocument", () => {
 	});
 
 	test("marks a body required only when the schema refuses an absent one", () => {
-		// refundProcessRequestSchema accepts undefined, so the body is optional.
 		expect(
 			pathItem(document, "/refunds/{id}/process").post?.requestBody,
 		).toEqual({
@@ -391,7 +384,6 @@ describe("buildOpenApiDocument", () => {
 	test("never overwrites a hand-written requestBody", () => {
 		const endpoint = routerEndpoint("createCheckoutSession");
 
-		// The body schema is registered, so synthesis would fire here without the hand-written body.
 		expect(endpoint.options.metadata?.senly?.bodySchemaName).toBe(
 			"CheckoutSessionCreateRequestSchema",
 		);
@@ -428,14 +420,12 @@ describe("buildOpenApiDocument", () => {
 		}
 
 		expect(missing).toEqual([]);
-		// Stops the check above from passing vacuously.
 		expect(covered).toBeGreaterThan(40);
 	});
 
 	test("reads the recorded schema name, never re-validating at the endpoint", () => {
 		const endpoint = routerEndpoint("createRefund");
 
-		// The version middleware validates bodies, so the endpoint keeps z.any() and the generator uses the recorded name.
 		expect(endpoint.options.body).toBeInstanceOf(z.ZodAny);
 		expect(endpoint.options.metadata?.senly?.bodySchemaName).toBe(
 			"refundCreateRequestSchema",
@@ -443,11 +433,9 @@ describe("buildOpenApiDocument", () => {
 	});
 
 	test("never documents a default it computed from the clock", () => {
-		// A default zod computes from the clock while converting would make builds differ.
 		const usageEvent = document.components.schemas.UsageEventCreate;
 
 		expect(usageEvent).toHaveProperty("properties.timestamp", {});
-		// The literal default next to it is a real constant and stays.
 		expect(usageEvent).toHaveProperty("properties.properties.default", {});
 	});
 
@@ -621,7 +609,6 @@ describe("buildOpenApiDocument", () => {
 					: [],
 		);
 
-		// Stops the checks below from passing vacuously if the routes are renamed.
 		expect(mounted).toContain("/payment_intents/callback");
 		expect(mounted).toContain("/providers/daraja/c2b/validation");
 		expect(mounted).toContain("/providers/daraja/c2b/confirmation");
@@ -640,7 +627,6 @@ describe("buildOpenApiDocument", () => {
 		const html = await response.text();
 
 		expect(response.status).toBe(200);
-		// Proves the page rendered a spec at all.
 		expect(html).toContain('"/checkout/sessions"');
 		expect(html).not.toContain('"/payment_intents/callback"');
 		expect(html).not.toContain('"/providers/daraja/c2b/validation"');
@@ -693,7 +679,6 @@ describe("listApiVersions", () => {
 	});
 
 	test("drops deprecated versions and lands current on the newest live one", () => {
-		// The real registry has no registration API, so a snapshot is the only way to reach the deprecated branch.
 		const { versions, current } = listApiVersions({
 			"2025-01-01": { deprecated: true },
 			"2026-08-27": { deprecated: false },

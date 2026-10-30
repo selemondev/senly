@@ -25,7 +25,6 @@ export const OUTCOME_RESULT_DESCRIPTIONS: Record<TestClockOutcomeName, string> =
 		wrong_pin: "The initiator information is invalid.",
 	};
 
-/** A queued outcome wins, then the customer's test phone number, then success. */
 export const decideOutcome = (input: {
 	queued: TestClockOutcomeName | null;
 	phone: string;

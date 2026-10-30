@@ -52,7 +52,6 @@ describePostgres("mutation-guard triggers (real Postgres)", () => {
 
 	beforeAll(async () => {
 		kit = await createTestDatabase();
-		// Guards come from the schema the server runs, rendered by the same generator the migration planner uses.
 		await kit.pool.query(
 			generateTriggers({ dialect: "postgres", schema: senlySchema }).sql.join(
 				"\n",
@@ -113,7 +112,6 @@ describePostgres("mutation-guard triggers (real Postgres)", () => {
 			{ table: "events", op: "DELETE", guard: "undeletable" },
 		);
 
-		// A live bookkeeping UPDATE must SUCCEED (undeletable ≠ immutable).
 		await kit.pool.query(
 			`update "events"
            set "delivery_count" = "delivery_count" + 1,

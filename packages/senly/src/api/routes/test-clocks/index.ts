@@ -107,7 +107,6 @@ const emitTestClockRuntimeEvent = (
 		}),
 	});
 
-// Approximate days only rank intervals; the limit itself uses calendar math in `latestAllowedAdvance`.
 const INTERVALS = {
 	DAY: { name: "day", days: 1 },
 	WEEK: { name: "week", days: 7 },
@@ -469,8 +468,6 @@ export const advanceTestClock = (r: RateLimiters) =>
 				},
 			);
 
-			// The job must see ADVANCING, so it is enqueued after the commit; a failed enqueue
-			// puts the clock back so it isn't stuck advancing with no job.
 			try {
 				await enqueueTestClockAdvance(queues, { test_clock_id: clock.id });
 			} catch (cause) {

@@ -11,8 +11,6 @@ import type { ChartRect } from "./types";
 
 const ACCURACY = 1e-4;
 
-// recharts 3.10.1 animation/easing.js `configBezier("ease")`, Newton steps and
-// early-exit test included, so frames land on the same values as the React chart.
 const EASE = [0.25, 0.1, 0.25, 1] as const;
 
 function bezierAxis(c1: number, c2: number, t: number): number {
@@ -27,7 +25,7 @@ function bezierSlope(c1: number, c2: number, t: number): number {
 	);
 }
 
-/** Recharts' `"ease"` timing, cubic-bezier(0.25, 0.1, 0.25, 1), for elapsed time 0..1. */
+/** Eased progress for elapsed time 0..1, using cubic-bezier(0.25, 0.1, 0.25, 1). */
 export function easeUsageChart(elapsed: number): number {
 	const [x1, y1, x2, y2] = EASE;
 	const time = elapsed > 1 ? 1 : elapsed;
@@ -67,7 +65,7 @@ export interface UsageChartFrameBar extends ChartRect {
 
 export interface UsageChartFrameBarSeries {
 	series: ResolvedChartSeries;
-	/** One entry per datum, zero-height ones included, so the next transition can start from this frame. */
+	/** One entry per datum, zero-height ones included. */
 	items: UsageChartFrameBar[];
 	/** The rectangles to draw: `items` without zero-size ones. */
 	bars: UsageChartFrameBar[];
@@ -79,7 +77,6 @@ export interface UsageChartFrame {
 	bars: UsageChartFrameBarSeries[];
 }
 
-// recharts' DataUtils.interpolate: rounded to four decimals.
 function lerp(from: number, to: number, t: number): number {
 	return round(from + t * (to - from));
 }
@@ -104,13 +101,10 @@ function areaPaths(points: readonly UsageChartFramePoint[], baseline: number) {
 	};
 }
 
-// recharts' Rectangle draws nothing for a zero width or height.
 function drawn(items: readonly UsageChartFrameBar[]): UsageChartFrameBar[] {
 	return items.filter((item) => item.width !== 0 && item.height !== 0);
 }
 
-// Recharts keeps zero-height segments as animation items, so a value that
-// grows from 0 rises from its stack position instead of entering.
 function finalBarItems(
 	geometry: UsageChartGeometry,
 ): UsageChartFrameBarSeries[] {
@@ -177,7 +171,6 @@ export function usageChartFrameOf(
 	};
 }
 
-// recharts matchByIndex: previous items stretch proportionally over the next ones.
 function alignByIndex<T>(
 	prev: readonly T[],
 	length: number,
@@ -186,7 +179,6 @@ function alignByIndex<T>(
 	return Array.from({ length }, (_, i) => prev[Math.floor(i * factor)]);
 }
 
-// recharts AreaRevealShape's HorizontalClipRect.
 function revealRect(
 	points: readonly UsageChartFramePoint[],
 	baseline: number,
@@ -208,12 +200,7 @@ function revealRect(
 	};
 }
 
-/**
- * The frame `progress` (already eased) of the way from `from` to `to`, as
- * recharts animates Area and Bar: series are matched by key and points by
- * index; a series `from` lacks enters (areas reveal left to right, bars grow
- * from the baseline). Progress 1 returns `to` exactly.
- */
+/** The frame `progress` (already eased) of the way from `from` to `to`; progress 1 returns `to`. */
 export function usageChartFrame(
 	from: UsageChartFrame | null,
 	to: UsageChartGeometry,

@@ -45,8 +45,6 @@ import {
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
-// Attributes @senly/ui's CSS or assistive technology reads; ids, inline styles and
-// library-private attributes (data-state, data-reka-*, data-base-ui-*) are not contracts.
 const CONTRACT = [
 	"class",
 	"role",
@@ -166,8 +164,6 @@ describe("DOM parity with @senly/ui (Base UI)", () => {
 		const vue = await renderVue(() =>
 			h(Switch, { "aria-label": "Alerts", ...vueProps }),
 		);
-		// Base UI renders a focusable <span role="switch">; reka-ui renders a native <button>,
-		// so focusability and disabling come from the element instead of these attributes.
 		const except = {
 			switch: ["type", "tabindex", "disabled", "aria-disabled"],
 		};
@@ -195,8 +191,6 @@ describe("DOM parity with @senly/ui (Base UI)", () => {
 				h(ToggleGroupItem, { value: "month", disabled: true }, () => "Month"),
 			]),
 		);
-		// reka-ui's roving focus makes the group the tab stop and forwards focus to the
-		// pressed item; Base UI puts tabindex="0" on the item itself. Keyboard order is the same.
 		const except = {
 			"toggle-group": ["tabindex"],
 			"toggle-group-item": ["tabindex", "data-orientation"],
@@ -251,19 +245,14 @@ describe("DOM parity with @senly/ui (Base UI)", () => {
 			),
 		);
 		const except = {
-			// Base UI adds a redundant tabindex="0" to the native <button> trigger.
 			"select-trigger": ["tabindex"],
-			// reka-ui moves DOM focus onto the highlighted option instead of roving tabindex.
 			"select-item": ["tabindex"],
-			// Base UI hides it with role="presentation", reka-ui with aria-hidden.
 			"select-separator": ["aria-hidden"],
 		};
 		const reactClosed = snapshot(document.body, except);
 		await act(async () =>
 			react.querySelector<HTMLElement>("[data-slot=select-trigger]")?.click(),
 		);
-		// reka-ui owns its positioner wrapper and copies the popup's z-index onto it, so
-		// the positioner class sits on the popup instead of a separate element.
 		const reactOpen = snapshot(document.body, except)
 			.filter((entry) => entry.key !== "senly-select__positioner")
 			.map((entry) =>

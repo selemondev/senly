@@ -12,8 +12,6 @@ import UsageSummary, {
 } from "../../src/components/usage/UsageSummary.svelte";
 import { domTree, renderReact, renderSvelte, styleOf } from "./parity";
 
-// The animated number is a framework-specific custom element (number-flow-react vs number-flow-svelte);
-// its tag is skipped in the tree and its class and rendered shadow digits are compared instead.
 const NUMBER_FLOW = "number-flow-react, number-flow-svelte";
 
 async function expectParity(props: UsageSummaryProps & ReactUsageSummaryProps) {

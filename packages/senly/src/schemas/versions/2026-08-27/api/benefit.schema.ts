@@ -77,10 +77,8 @@ export const featureFlagBenefitPropertiesSchema = z
 	.object({ flag: z.string().min(1).max(255) })
 	.strict();
 
-// Files live in benefit_files and are managed through the file API, so properties stay empty.
 export const fileDownloadsBenefitPropertiesSchema = z.object({}).strict();
 
-// Delivered by the opt-in discord plugin reacting to the grant lifecycle.
 export const discordBenefitPropertiesSchema = z
 	.object({
 		guild_id: z.string().min(1).max(64),
@@ -88,7 +86,6 @@ export const discordBenefitPropertiesSchema = z
 	})
 	.strict();
 
-// The opt-in github plugin invites with the merchant's token; the customer's OAuth only resolves their login.
 export const githubRepositoryBenefitPropertiesSchema = z
 	.object({
 		owner: z.string().min(1).max(100),
@@ -99,7 +96,6 @@ export const githubRepositoryBenefitPropertiesSchema = z
 	})
 	.strict();
 
-// No OAuth: the opt-in slack plugin invites the customer's email with the merchant's bot token.
 export const slackConnectBenefitPropertiesSchema = z
 	.object({
 		channel_id: z.string().min(1).max(64),
@@ -119,7 +115,6 @@ export const benefitPropertiesSchemas = {
 
 export type BenefitTypeName = keyof typeof benefitPropertiesSchemas;
 
-// For updates, where `type` comes from the stored row, so a discriminated union cannot be used.
 export const benefitPropertiesSchemaFor = (type: BenefitTypeName) =>
 	benefitPropertiesSchemas[type];
 
@@ -193,7 +188,6 @@ export const benefitCreateSchema = z.discriminatedUnion("type", [
 	}),
 ]);
 
-// Validated per type in the route against the stored type; only shape-checked here.
 export const benefitUpdateSchema = z
 	.object({
 		name: NameSchema.optional(),
@@ -201,8 +195,6 @@ export const benefitUpdateSchema = z
 		properties: z.record(z.string(), z.unknown()).optional(),
 		active: z.boolean().optional(),
 		metadata: MetadataSchema.optional(),
-		// Accepted only so the route can reject them with a clear immutability
-		// error; `type` and `slug` can never be changed after creation.
 		type: BenefitTypeSchema.optional(),
 		slug: z.string().optional(),
 	})

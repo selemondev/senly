@@ -1,6 +1,3 @@
-// Stripe-style cursors: `id` descending (uuidv7, so creation order); `starting_after` pages older, `ending_before` newer.
-// The sort key must be the cursor key or rows repeat and skip; other sorts use createKeysetPager.
-
 import type { AdapterOperations, ModelMap, ModelName } from "@/core/db/hooks";
 import type { Where } from "@/core/types/db/adapter";
 
@@ -28,7 +25,6 @@ export const createCursorPager =
 	async (model, filters, page) => {
 		const pageSize = page.limit ?? DEFAULT_PAGE_SIZE;
 		const where = [...filters];
-		// `ending_before` reads upward so the page holds the rows nearest the cursor, then flips back to newest first.
 		const backward = Boolean(page.endingBefore);
 		if (page.startingAfter) {
 			where.push({ field: "id", value: page.startingAfter, operator: "lt" });
@@ -47,7 +43,6 @@ export const createCursorPager =
 		};
 	};
 
-/** Sort on `field` then `id`, both in `direction`; findMany adds the `id` tiebreak so the order is total. */
 export interface KeysetSort<M extends ModelName> {
 	field: Extract<keyof ModelMap[M]["select"], string>;
 	direction: "asc" | "desc";
@@ -60,10 +55,6 @@ export type KeysetPager = <M extends ModelName>(
 	page: CursorPageRequest,
 ) => Promise<CursorPage<ModelMap[M]["select"]>>;
 
-/**
- * Stripe-style pages for a list sorted on a non-id key; `filters` must be AND-only because the keyset uses the one OR group.
- * Paged keys must be written by the app: a database `now()` keeps microseconds that compare unequal once read back.
- */
 export const createKeysetPager =
 	({
 		findMany,

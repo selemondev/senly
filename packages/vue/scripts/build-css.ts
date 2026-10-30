@@ -4,8 +4,6 @@ import type { BunPlugin } from "bun";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
-// Bun's CSS bundler ignores `conditions`, so workspace CSS is resolved here with the
-// runtime resolver, which honours `--conditions=dev-source` from the build:css script.
 const workspaceSource: BunPlugin = {
 	name: "workspace-source",
 	setup(build) {
@@ -15,13 +13,11 @@ const workspaceSource: BunPlugin = {
 	},
 };
 
-// @senly/ui is a devDependency only, so its CSS is inlined here and Vue consumers never install the React package.
 const css = await Bun.build({
 	entrypoints: [`${root}src/styles.css`],
 	outdir: `${root}dist`,
 	minify: true,
 	plugins: [workspaceSource],
-	// The font stays a bare specifier so the consumer's bundler resolves the woff2 files from node_modules.
 	external: ["@fontsource-variable/*"],
 });
 

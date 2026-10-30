@@ -12,19 +12,16 @@ const BenefitGrantIdSchema = publicIdSchema("bgr");
 const CustomerIdSchema = publicIdSchema("cus");
 const TimestampSchema = z.number().int();
 
-// Mirrors the `benefit_fulfillment_provider` DB enum.
 const BenefitFulfillmentProviderSchema = z.enum([
 	"DISCORD",
 	"GITHUB_REPOSITORY",
 	"SLACK_CONNECT",
 ]);
-// Mirrors the `benefit_fulfillment_status` DB enum and `BenefitFulfillmentStatus`.
 const BenefitFulfillmentStatusSchema = z.enum([
 	"PENDING",
 	"DELIVERED",
 	"FAILED",
 ]);
-// Slack uses email, not OAuth; mirrors the `benefit_oauth_provider` DB enum.
 const BenefitOauthProviderSchema = z.enum(["DISCORD", "GITHUB_REPOSITORY"]);
 
 export const benefitFileRetrieveRequestSchema = z.object({
@@ -58,7 +55,6 @@ export const benefitFileResponseSchema = z.object({
 	benefit_id: BenefitIdSchema,
 	storage_key: z.string(),
 	filename: z.string(),
-	// The BIGINT column is read with drizzle `mode: "number"`, so it is already a JS number.
 	size: z.number().int(),
 	content_type: z.string().nullable(),
 	checksum: z.string().nullable(),
@@ -66,7 +62,6 @@ export const benefitFileResponseSchema = z.object({
 	updated_at: TimestampSchema.nullable(),
 });
 
-// Internal only: it carries OAuth tokens. Use `benefitOauthLinkPublicResponseSchema` for anything customer-facing.
 export const benefitOauthLinkResponseSchema = z.object({
 	id: BenefitOauthLinkIdSchema,
 	object: z.literal("benefit_oauth_link"),
@@ -83,7 +78,6 @@ export const benefitOauthLinkResponseSchema = z.object({
 	updated_at: TimestampSchema.nullable(),
 });
 
-// Tokens are excluded so the portal can show the linked identity without leaking OAuth secrets.
 export const benefitOauthLinkPublicResponseSchema = z.object({
 	id: BenefitOauthLinkIdSchema,
 	object: z.literal("benefit_oauth_link"),

@@ -129,7 +129,6 @@ describe.skipIf(skip !== null)(
 			vi.restoreAllMocks();
 		});
 
-		// What the STK Push Query reports per CheckoutRequestID; unset means Daraja is still processing.
 		const darajaStkOutcome = new Map<string, string>();
 		const stkPhone = new Map<string, string>();
 		const stkQueryClient = () =>
@@ -277,7 +276,6 @@ describe.skipIf(skip !== null)(
 			}
 		};
 
-		// An honest callback: Daraja's STK query agrees with what the callback reports.
 		const deliverStk = async (body: ReturnType<typeof stkBody>) => {
 			darajaStkOutcome.set(
 				body.Body.stkCallback.CheckoutRequestID,

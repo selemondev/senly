@@ -115,7 +115,6 @@ export function UsageChart({
 
 	const handleRange = (next: string[]) => {
 		const value = next[0];
-		// Single-select toggle groups emit [] when the pressed item is clicked again.
 		if (value === undefined || value === activeRange) return;
 		if (range === undefined) setInternalRange(value);
 		onRangeChange?.(value);
@@ -220,7 +219,6 @@ export function UsageChart({
 				<ul className="senly-usage-chart__legend">
 					{series.map((item) => (
 						<li key={item.key} className="senly-usage-chart__legend-item">
-							{/* The --color-* variables live on the chart container, which this legend sits outside of. */}
 							<span
 								aria-hidden="true"
 								className="senly-usage-chart__swatch"

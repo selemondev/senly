@@ -160,7 +160,6 @@ const ensureSubscriptionSeatable = (subscription: SubscriptionResponse) => {
 	}
 };
 
-// `subscription_seats_assigned_idx` allows one ASSIGNED seat per item and external_seat_id.
 const isSeatAlreadyAssignedConflict = (cause: unknown): boolean =>
 	violatesConstraint(cause, "subscription_seats_assigned_idx");
 

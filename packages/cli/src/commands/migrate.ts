@@ -12,13 +12,8 @@ import {
 	withMigrationPlan,
 } from "./migration";
 
-// PostgreSQL can't use an enum label in the transaction that added it ("unsafe use of new value").
 const ADD_ENUM_LABEL = /^alter\s+type\b.*\badd\s+value\b/is;
 
-/**
- * PostgreSQL commits new enum labels first, then applies the rest in one transaction. MySQL commits each DDL statement on
- * its own, so it runs them in order. Either way the plan is recomputed from the live schema, so a re-run resumes.
- */
 export const applyPlan = async (
 	dialect: SqlDialect,
 	query: QueryFn,
@@ -34,8 +29,6 @@ export const applyPlan = async (
 		? statements.filter((statement) => !ADD_ENUM_LABEL.test(statement.sql))
 		: [];
 	let saved = 0;
-	// Every statement, including the session settings, `begin` and `commit`, fails the same way: a MIGRATION_FAILED
-	// that says how much is already in place.
 	const run = async (
 		sql: string,
 		table: string,
@@ -45,7 +38,6 @@ export const applyPlan = async (
 			await query(sql);
 		} catch (error) {
 			if (inTransaction) {
-				// The statement's error is the one to report; a failed rollback just means the connection is gone too.
 				await query("rollback").catch(() => undefined);
 			}
 			const cause = error instanceof Error ? error.message : String(error);

@@ -84,7 +84,6 @@
 
 	function selectRange(next: string[]) {
 		const value = next[0];
-		// Single-select toggle groups emit [] when the pressed item is clicked again.
 		if (value === undefined || value === range) return;
 		range = value;
 		onRangeChange?.(value);
@@ -125,7 +124,6 @@
 		<ul class="senly-usage-chart__legend">
 			{#each series as item (item.key)}
 				<li class="senly-usage-chart__legend-item">
-					<!-- The --color-* variables live on the chart container, which this legend sits outside of. -->
 					<span
 						aria-hidden="true"
 						class="senly-usage-chart__swatch"

@@ -49,7 +49,6 @@ const normalizeWhere = (where: Where[]): RequiredWhere[] => {
 	});
 };
 
-// Postgres and MySQL return integer sums as strings; throw past 2^53 rather than report a rounded total.
 const sumToNumber = (sum: number | string | bigint | null): number => {
 	if (sum === null) return 0;
 	const value = Number(sum);

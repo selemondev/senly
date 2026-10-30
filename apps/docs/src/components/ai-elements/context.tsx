@@ -166,7 +166,6 @@ export type ContextUsageProps = ComponentProps<"div"> & {
 	value: ReactNode;
 };
 
-/** One labelled usage row, standing in for the registry's Context{Input,Output}Usage rows. */
 export const ContextUsage = ({
 	label,
 	value,

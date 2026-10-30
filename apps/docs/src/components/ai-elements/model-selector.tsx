@@ -9,9 +9,7 @@ import {
 } from "@senly/ui/popover";
 import type { ComponentProps, ReactNode } from "react";
 
-// Adapted from the registry's dialog + cmdk version: a popover with a plain combobox input and
-// listbox, since @senly/ui has no command primitive. Logos are passed in rather than fetched
-// from models.dev, so nothing loads from a remote URL at runtime.
+// A popover replaces the registry's cmdk dialog (@senly/ui has no command primitive), and logos are passed in rather than fetched from models.dev.
 
 export type ModelSelectorProps = ComponentProps<typeof Popover>;
 

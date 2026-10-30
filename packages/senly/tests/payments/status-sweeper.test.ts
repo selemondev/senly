@@ -244,7 +244,6 @@ describe("reconcileStaleRefund", () => {
 				logger: { warn: () => {} },
 			},
 		);
-		// The refund is NOT failed by age: it's surfaced for reconciliation.
 		expect(marked).toBe(true);
 		expect(outcome).toEqual({ action: "status_query_failed" });
 	});

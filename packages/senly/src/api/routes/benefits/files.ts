@@ -1,5 +1,3 @@
-// Every endpoint returns 501 without a StorageAdapter, rather than accept an upload it could never serve.
-
 import { ApiError } from "@senly/errors";
 import {
 	AuditAction,
@@ -72,10 +70,8 @@ const emitBenefitUpdated = (
 		}),
 	});
 
-// `request.formData()` buffers the whole body in memory, so this caps memory per upload.
 const MAX_BENEFIT_FILE_BYTES = 500 * 1024 * 1024;
 
-// Strips directory parts and odd characters so a filename cannot inject path segments into the storage key.
 const sanitizeFilename = (raw: string): string => {
 	const base = (raw || "download").split(/[/\\]/).pop() ?? "download";
 	const cleaned = base
@@ -85,7 +81,6 @@ const sanitizeFilename = (raw: string): string => {
 	return cleaned.length > 0 ? cleaned : "download";
 };
 
-// Without `createSenly({ storage })` an upload would silently drop the bytes, so fail loud.
 const requireStorage = (ctx: BenefitRouteContext): StorageAdapter => {
 	const storage = ctx.context.storage;
 	if (!storage) {
@@ -171,7 +166,6 @@ export const uploadBenefitFile = (rateLimiter: RateLimiters) =>
 			const storage = requireStorage(ctx);
 			const benefit = await requireFileDownloadsBenefit(ctx, id);
 
-			// Multipart is not a JSON body, so it is parsed from the raw request here.
 			const request = ctx.request;
 			if (!request) {
 				throw new ApiError(
@@ -181,7 +175,6 @@ export const uploadBenefitFile = (rateLimiter: RateLimiters) =>
 				);
 			}
 
-			// `formData()` buffers the whole body, so Content-Length is required to bound memory before parsing.
 			const rawLength = request.headers.get("content-length");
 			const declaredLength =
 				rawLength === null ? Number.NaN : Number(rawLength);
@@ -220,7 +213,6 @@ export const uploadBenefitFile = (rateLimiter: RateLimiters) =>
 				);
 			}
 
-			// Content-Length may understate the real size.
 			if (file.size > MAX_BENEFIT_FILE_BYTES) {
 				throw new ApiError(
 					"File exceeds the maximum upload size.",
@@ -229,12 +221,10 @@ export const uploadBenefitFile = (rateLimiter: RateLimiters) =>
 				);
 			}
 
-			// Only the storage-key segment is sanitized; the original name is kept for display.
 			const displayName = (file.name || "download").slice(0, 255);
 			const keySegment = sanitizeFilename(file.name);
 			const contentType = file.type || undefined;
 			const body = new Uint8Array(await file.arrayBuffer());
-			// The UUID keeps keys unique when the same filename is uploaded twice.
 			const storageKey = `benefits/${id}/${randomUUID()}/${keySegment}`;
 
 			await storage.put({

@@ -21,13 +21,11 @@ import type {
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { Metadata } from "@/core/utils/metadata";
 
-// Not yet at the provider, so cancelling withdraws nothing the customer can still pay.
 export const CANCELABLE_PAYMENT_INTENT_STATUSES = [
 	PaymentIntentStatus.REQUIRES_CONFIRMATION,
 	PaymentIntentStatus.FAILED,
 ];
 
-// The STK push is on the phone, and the callback ignores a success after cancel, so the charge would go unrecorded.
 export const IN_FLIGHT_PAYMENT_INTENT_STATUSES = [
 	PaymentIntentStatus.PROCESSING,
 	PaymentIntentStatus.REQUIRES_ACTION,
@@ -188,7 +186,6 @@ const closeInvoiceInTransaction = async (
 			writer,
 			close.cancellationReason,
 		);
-		// It was confirmed or settled after the read above.
 		if (!canceled) throw paymentInProgress(before.id);
 		paymentIntents.push(canceled);
 	}
@@ -267,7 +264,6 @@ export const voidSubscriptionInvoicesInTransaction = async (
 	return voided;
 };
 
-/** Run after commit. */
 export const runVoidedInvoiceEffects = async (
 	context: PaymentContext & { requestId?: string },
 	voided: VoidedInvoice,

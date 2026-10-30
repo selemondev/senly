@@ -16,13 +16,11 @@
 		var(--senly-usage-alerts-panel)
 	);
 	--senly-usage-alerts-edge: var(--senly-color-input, rgb(19 19 22 / 12%));
-	/* The muted token equals the dark panel, so tracks and hovers mix from the foreground instead. */
 	--senly-usage-alerts-fill: color-mix(
 		in srgb,
 		var(--senly-color-foreground, #131316) 8%,
 		transparent
 	);
-	/* Muted text pulled toward the foreground so it keeps 4.5:1 on the tint in either theme. */
 	--senly-usage-alerts-tint-muted: color-mix(
 		in srgb,
 		var(--senly-color-muted-foreground, #5f5f6f) 72%,
@@ -55,7 +53,6 @@
 	-moz-osx-font-smoothing: grayscale;
 }
 
-/* Dark: the surface takes the popover tone and a faint white edge, as InvoiceList does. */
 :where(.dark, [data-senly-theme="dark"]) :where(.senly-usage-alerts) {
 	--senly-usage-alerts-panel: var(--senly-color-popover, #212126);
 	--senly-usage-alerts-shadow:
@@ -325,8 +322,6 @@
 	outline-offset: 2px;
 }
 
-/* The custom amount is a field, so focus recolours its edge instead of adding an offset ring.
- * box-shadow leaves the transition so the edge turns in the same frame as the outline. */
 :where(.senly-usage-alerts__custom:focus-within) {
 	box-shadow: inset 0 0 0 1px var(--senly-color-ring, #c94600);
 	outline: 1px solid var(--senly-color-ring, #c94600);
@@ -377,7 +372,6 @@
 	cursor: text;
 }
 
-/* Full pill height so the label, not just its text line, focuses the input. */
 :where(.senly-usage-alerts__custom-label) {
 	display: inline-flex;
 	align-items: center;
@@ -409,7 +403,6 @@
 	opacity: 1;
 }
 
-/* Cancels the pill gap so the value reads "85%" like the preset chips. */
 :where(.senly-usage-alerts__suffix) {
 	margin-inline-start: -0.25rem;
 }
@@ -431,7 +424,6 @@
 	gap: 0.25rem;
 }
 
-/* 24px hit area for the small switch; the negative margin keeps the row's layout unchanged. */
 :where(.senly-usage-alerts__cap-label) {
 	display: inline-flex;
 	align-items: center;
@@ -497,13 +489,11 @@
 
 @container senly-usage-alerts (min-width: 40rem) {
 	:where(.senly-usage-alerts__item) {
-		/* A fixed track keeps the chips aligned from row to row. */
 		grid-template-columns: minmax(12rem, 1fr) minmax(0, 25rem);
 		gap: 2.5rem;
 		padding-block: 1.125rem;
 	}
 
-	/* Centres the meter name on the first row of 28px chips beside it. */
 	:where(.senly-usage-alerts__meter) {
 		padding-top: calc((1.75rem - var(--senly-leading-base, 1.125rem)) / 2);
 	}

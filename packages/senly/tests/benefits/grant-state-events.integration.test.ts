@@ -479,7 +479,6 @@ describe.skipIf(skip !== null)(
 				benefitIds: [license.id],
 				subscriptionId: secondSubscription.id,
 			});
-			// A blocked row lock is a real database wait, so only a real clock can bound it.
 			const bound = Promise.withResolvers<"held">();
 			const timer = setTimeout(() => bound.resolve("held"), 5_000);
 			try {

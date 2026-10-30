@@ -1,5 +1,3 @@
-// The `payment_token` minted at finalize is the bearer capability; the pay-time phone is never saved.
-
 import { ApiError } from "@senly/errors";
 import {
 	AuditAction,
@@ -62,8 +60,6 @@ const requirePayQueues = (ctx: PayRouteContext): InternalQueues => {
 	return queues;
 };
 
-// Settlement lags the SUCCEEDED callback, so a SUCCEEDED intent can sit on an OPEN invoice;
-// only FAILED or CANCELED intents may be replaced without double-charging.
 const RETRYABLE_PRIOR_INTENT_STATUSES = new Set<string>([
 	PaymentIntentStatus.FAILED,
 	PaymentIntentStatus.CANCELED,
@@ -109,7 +105,6 @@ const paymentPromptLimitResponse = {
 	},
 };
 
-// A non-OPEN invoice is a 410, not a 404, so the page can tell an expired link from a wrong one.
 const requireOpenInvoiceByToken = async (
 	ctx: PayRouteContext,
 	token: string,
@@ -282,7 +277,6 @@ export const retrievePaymentStatusByToken = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			const { token } = ctx.params;
 
-			// Polling must keep working after settlement, so this route does not require an OPEN invoice.
 			const invoice =
 				await ctx.context.internalAdapter.findInvoiceByPaymentToken(token);
 
@@ -441,7 +435,6 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 					)
 				: null;
 
-			// A second STK push for an in-flight or SUCCEEDED intent would charge the customer twice.
 			if (
 				existingPaymentIntent &&
 				!RETRYABLE_PRIOR_INTENT_STATUSES.has(existingPaymentIntent.status)
@@ -503,7 +496,6 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 				);
 				createdPaymentIntent = result;
 			} catch (error) {
-				// A concurrent /pay already opened the one allowed intent, so report pending.
 				if (violatesConstraint(error, "payment_intent_open_invoice_idx")) {
 					return pendingResponse();
 				}

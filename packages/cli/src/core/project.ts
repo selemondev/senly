@@ -37,7 +37,6 @@ const LOCKFILES: [string, PackageManager][] = [
 	["package-lock.json", "npm"],
 ];
 
-// Full-stack frameworks come first: they often pull in a server library too, and their integration file is the one to write.
 const FRAMEWORK_DEPS: [FrameworkId, string[]][] = [
 	["next", ["next"]],
 	["nuxt", ["nuxt"]],
@@ -123,7 +122,6 @@ const managerOf = async (
 	cwd: string,
 	pkg: PackageJson,
 ): Promise<PackageManager | null> => {
-	// Walk up so a package inside a monorepo uses the workspace's lockfile.
 	for (let dir = cwd; ; dir = dirname(dir)) {
 		for (const [file, manager] of LOCKFILES) {
 			if (await exists(join(dir, file), "file")) return manager;

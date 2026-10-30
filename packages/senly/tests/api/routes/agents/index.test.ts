@@ -74,7 +74,6 @@ const invoke = async (
 		headers?: Record<string, string>;
 	},
 ): Promise<Response> => {
-	// The heterogeneous endpoint tree erases Better Call's endpoint type, so restore its call shape.
 	const direct = endpoint as DirectEndpoint;
 	return (await direct({
 		...input,
@@ -220,7 +219,6 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 		await kit?.teardown();
 	}, 30_000);
 
-	// Many real-Postgres round trips exceed Vitest's 5s default under a full workspace run.
 	test("requires human approval before provider-matched checkout", async () => {
 		await kit.reset();
 		emittedEvents.length = 0;
@@ -1189,7 +1187,6 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 			checkoutCase.order.id,
 		);
 		expect(expiredCheckoutOrder?.status).toBe(AgentOrderStatus.EXPIRED);
-		// Four deadline paths against a real database exceed the 5s default.
 	}, 30_000);
 
 	test("rejects a policy owned by another agent", async () => {

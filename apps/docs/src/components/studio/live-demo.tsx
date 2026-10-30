@@ -9,12 +9,9 @@ import { ArrowLink, StudioWindow } from "./window";
 
 const DEMO_SOURCE = "senly-studio-demo";
 const START_URL = demoRoute("/customers");
-// The demo posts progress while it boots; this long without a message means it stalled.
 const STALL_MS = 45_000;
 const STALL_MESSAGE = "The demo stopped responding.";
 const FALLBACK_ERROR = "The demo returned an error.";
-// The hero shot's CSS viewport. From lg up the frame renders Studio at this size and scales it to fit,
-// so its container queries match the shot and every column stays. Keep in step with the iframe classes.
 const DESKTOP_WIDTH = 1440;
 
 type DemoState =
@@ -126,19 +123,16 @@ export function LiveDemo() {
 		};
 	}, [started]);
 
-	// The Try button unmounts on click, so focus would otherwise fall back to <body>.
 	useEffect(() => {
 		if (loading) progressRef.current?.focus({ preventScroll: true });
 	}, [loading]);
 
-	// Only take focus that was on the progress card when it unmounted, never from elsewhere on the page.
 	useEffect(() => {
 		if ((!ready && !failed) || !cardHadFocus.current) return;
 		const target = ready ? frameRef.current : fallbackRef.current;
 		target?.focus({ preventScroll: true });
 	}, [ready, failed]);
 
-	// Layout effect so the first painted frame is already scaled.
 	useLayoutEffect(() => {
 		const stage = stageRef.current;
 		const frame = frameRef.current;
@@ -172,8 +166,7 @@ export function LiveDemo() {
 						started && "max-lg:aspect-auto max-lg:h-[min(70svh,40rem)]",
 					)}
 				>
-					{/* Stays opaque under the frame as it fades in: fading both at once lets the background show
-					    through mid-fade. */}
+					{/* Fading both at once would let the background show through mid-fade. */}
 					<div inert={ready || undefined} className="absolute inset-0">
 						<img
 							src={SHOTS.hero.src}

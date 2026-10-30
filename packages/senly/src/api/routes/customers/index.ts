@@ -307,7 +307,6 @@ const customerStateResponses = {
 	"503": serviceUnavailableResponse,
 };
 
-// HTTP requests deliver path params percent-encoded; in-process SDK calls pass them raw and carry no `ctx.request`.
 const decodePathParam = (value: string): string => {
 	try {
 		return decodeURIComponent(value);

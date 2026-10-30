@@ -99,7 +99,6 @@ const answer = <T>(
 	return value as Exclude<T, symbol>;
 };
 
-// clack echoes a submitted answer under its question, so an empty answer would leave a blank row there.
 const SKIPPED = "skipped";
 
 const optionalText = async (
@@ -110,7 +109,6 @@ const optionalText = async (
 	return value === SKIPPED ? "" : value;
 };
 
-/** The clack prompts init asks with, injectable so tests can answer them. */
 export interface InitPrompts {
 	confirm: typeof confirm;
 	multiselect: typeof multiselect;
@@ -127,7 +125,6 @@ const CLACK_PROMPTS: InitPrompts = {
 	text,
 };
 
-/** What init reaches outside the project through; tests pass fakes for any of them. */
 export interface InitDeps {
 	prompts: InitPrompts;
 	scaffoldApp: typeof scaffoldApp;
@@ -362,7 +359,6 @@ export const createInit = ({
 			if (await needsScaffold(base)) {
 				let framework: ScaffoldFramework;
 				if (chosen.framework === "remix") {
-					// Remix v2's docs send new projects to React Router, and a new app is detected as one anyway.
 					throw new CliError({
 						code: "FRAMEWORK_NOT_SCAFFOLDED",
 						message: "init doesn't create new Remix apps",
@@ -447,7 +443,6 @@ export const createInit = ({
 
 			const cwd = scaffolded?.dir ?? base;
 			const project = await detectProject(cwd);
-			// The new app's lockfile, when its create command wrote one, beats the answer that picked the manager.
 			const detectedPm =
 				scaffolded === null ? basePm : await detectPackageManager(cwd);
 			if (flaggedPm === undefined)
@@ -678,7 +673,6 @@ export const createInit = ({
 						}),
 						rerun(),
 					);
-					// Saved order first, so keeping the same picks leaves senly.json untouched.
 					agents = [
 						...defaults.filter((id) => picked.includes(id)),
 						...picked.filter((id) => !defaults.includes(id)),
@@ -714,7 +708,6 @@ export const createInit = ({
 					: { command: command.join(" "), ran: install.length > 0 };
 			const skippedInstall =
 				!args.install && command.length > 0 ? command.join(" ") : null;
-			// Discovery takes the first candidate that exists, so migrate needs --config for any other billing file.
 			let discovered: string | undefined;
 			for (const candidate of CANDIDATES) {
 				if (
@@ -760,7 +753,6 @@ export const createInit = ({
 				const skipped: Migrated = { report: null, next: [] };
 				if (!args.migrate || databaseUrl === "") return skipped;
 				if (!args.install) {
-					// The billing file imports these, so loading it before they're installed can only fail.
 					const from =
 						plan.billing === "" ? cwd : dirname(resolve(cwd, plan.billing));
 					const missing: string[] = [];
@@ -834,7 +826,6 @@ export const createInit = ({
 						},
 					);
 				} catch (error) {
-					// A billing file that still won't load leaves migrate for later; say why so the user can fix it.
 					if (
 						error instanceof CliError &&
 						(error.code === "CONFIG_LOAD_FAILED" ||

@@ -16,7 +16,6 @@ import "./ui-hero.css";
 
 const STEM = "@senly/";
 
-// The light shades keep 4.5:1 on the white chip.
 const HERO_PACKAGES: readonly InstallPackage[] = FRAMEWORKS.map(
 	(framework) => ({
 		name: FRAMEWORK_PACKAGES[framework],

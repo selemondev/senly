@@ -136,9 +136,6 @@ const handlers = {
 	onCancelSubscription: noop,
 };
 
-// Base UI's switch is a <span role="switch"> with a hidden input and an id on its <label>;
-// reka-ui's is a native <button> the label wraps. Usage meters and the chart have their own
-// parity tests in the usage group.
 const exceptions = {
 	opaque: ["[data-slot='switch']", ".senly-usage-meters", ".senly-usage-chart"],
 	skip: [".senly-customer-portal__annual > input"],

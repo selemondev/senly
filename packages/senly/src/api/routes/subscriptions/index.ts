@@ -984,7 +984,6 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 							},
 						});
 
-						// INCOMPLETE subscriptions grant benefits later, when they activate.
 						if (result.status === "ACTIVE" || result.status === "TRIALING") {
 							await grantBenefitsForPurchase(ctx.context, {
 								customerId: result.customer_id,
@@ -1466,7 +1465,6 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 					async () => {
 						const effectiveCollectionMethod =
 							collection_method ?? existing.collection_method;
-						// Only a change to how the subscription is paid needs a payment method resolved.
 						const changesPaymentTerms =
 							payment_method_id !== undefined ||
 							collection_method !== undefined ||
@@ -1824,7 +1822,6 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 							);
 						}
 
-						// The credit belongs to this response, not to the subscription the event and audit describe.
 						let prorationCredit: SubscriptionProrationCredit | null = null;
 						let voidedInvoices: VoidedInvoice[] = [];
 
@@ -1833,7 +1830,6 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 							ctx.context.internalAdapter,
 							{
 								execute: async () => {
-									// Customer bump before the balance lock the closing invoice takes, as in the grant path.
 									await ctx.context.internalAdapter.lockSubscription(id);
 									await emitSubscriptionStateChanged(ctx, existing.customer_id);
 									const canceled =
@@ -1853,7 +1849,6 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 									const { proration_credit, ...subscription } = canceled;
 									prorationCredit = proration_credit;
 
-									// An incomplete subscription was never paid, so ending it voids the invoice it waited on.
 									if (existing.status === SubscriptionStatus.INCOMPLETE) {
 										voidedInvoices =
 											await voidSubscriptionInvoicesInTransaction(
@@ -1944,7 +1939,6 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 							await runVoidedInvoiceEffects(ctx.context, voided);
 						}
 
-						// `cancel_at_period_end` keeps the subscription ACTIVE, so only a real cancel revokes benefits.
 						if (result.status === "CANCELED") {
 							await revokeBenefitsForScope(ctx.context, {
 								customerId: existing.customer_id,
@@ -2379,7 +2373,6 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 							ctx.context.internalAdapter,
 							{
 								execute: async () => {
-									// Customer bump before the balance lock a restarted period's invoice takes, as in the grant path.
 									await ctx.context.internalAdapter.lockSubscription(id);
 									await emitSubscriptionStateChanged(ctx, existing.customer_id);
 									const outcome = await resumeSubscriptionInTransaction(

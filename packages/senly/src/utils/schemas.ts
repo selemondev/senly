@@ -101,7 +101,6 @@ export const getSchemaNameForValue = (
 	return schemaExportNameByValue.get(value) ?? null;
 };
 
-/** Lets the OpenAPI generator resolve a component name through `getSchema(version, name)`. */
 export const getSchemaNameForComponent = (
 	componentName: string,
 ): RegisteredSchemaName | null =>

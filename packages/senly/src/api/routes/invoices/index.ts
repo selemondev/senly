@@ -1604,7 +1604,6 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 
 								paymentIntent = result;
 							} catch (error) {
-								// `payment_intent_open_invoice_idx` allows one open intent per invoice; a concurrent /pay won.
 								if (
 									violatesConstraint(error, "payment_intent_open_invoice_idx")
 								) {

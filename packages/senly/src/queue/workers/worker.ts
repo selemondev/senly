@@ -171,11 +171,9 @@ import {
 	scheduleSubscriptionRenewal,
 } from "../queues/jobs";
 
-// STK query only bridges the wait for the callback, so keep the window tight.
 const STK_STATUS_RETRY_DELAYS_MS = [30_000, 60_000, 120_000] as const;
 
 const STK_RECEIPT_RETRY_DELAY_MS = 15 * 60_000;
-// Pull Transactions only reaches 48 hours back, so a receipt not recorded by then never will be.
 const STK_RECEIPT_LOOKUP_WINDOW_SECONDS = 48 * 60 * 60;
 
 const getPaymentStatusRetryDelay = (attempt: number) =>
@@ -194,7 +192,6 @@ const emitJobStateChanged = (
 		customerId,
 	);
 
-// Cancel and resume can write an invoice that spends meter credits; the grant path takes subscription, then customer, then balance.
 const lockSubscriptionAndEmitStateChanged = async (
 	internalAdapter: InternalAdapter,
 	apiVersion: ApiVersion,
@@ -210,7 +207,6 @@ const lockSubscriptionAndEmitStateChanged = async (
 	);
 };
 
-// Thrown inside the transaction when the update loses, so the state bump taken before it rolls back.
 class LostSubscriptionUpdate extends Error {}
 
 const unlessLostSubscriptionUpdate = (error: unknown) => {
@@ -426,7 +422,6 @@ const requireCustomer = async (
 	return customer;
 };
 
-// While the subscription is PAUSED the job completes without work; resuming re-queues what was held.
 const isCollectionSuspended = async (
 	internalAdapter: InternalAdapter,
 	subscriptionId: string | null,
@@ -444,8 +439,6 @@ const runOnRowClock = async <T>(
 ): Promise<T> =>
 	runWithClock(await resolveRowClock(internalAdapter, testClockId), fn);
 
-// Retrying cannot turn test clocks on in this process, so the job fails for good; the payment
-// worker's failed listener then fails the row, keeping the refusal's code.
 const resolveRowDarajaClient = (
 	darajaClientFor: (testClockId: string | null) => DarajaClient,
 	testClockId: string | null,
@@ -460,8 +453,6 @@ const resolveRowDarajaClient = (
 	}
 };
 
-// Simulated calls skip the shared breaker: clocked failures must not open it for real
-// customers, and a real Daraja outage must not fail a clock advance.
 const fireDaraja = <T>(
 	breakers: ProviderCircuitBreakers,
 	testClockId: string | null,
@@ -511,7 +502,6 @@ const pushStk = async (
 		return;
 	}
 
-	// Opt-in callback token on top of the Safaricom IP allowlist.
 	const callbackSecret = getCallbackTokenSecret();
 	const callbackToken = callbackSecret
 		? signCallbackToken(data.payment_intent_id, callbackSecret)
@@ -558,7 +548,6 @@ const pushStk = async (
 			classifyProviderInitiationFailure(err).kind ===
 			"ambiguous_transport_failure"
 		) {
-			// The request may have reached Daraja, so re-sending could duplicate the prompt; a late callback still settles.
 			await internalAdapter.updatePaymentIntent(data.payment_intent_id, {
 				last_error: {
 					code: PROVIDER_OUTCOME_UNKNOWN_CODE,
@@ -596,8 +585,6 @@ const sumForAccount = (
 	account: LedgerAccount,
 ): number => sums.find((group) => group.key === account)?.sum ?? 0;
 
-// Race-free only because `refunds_in_flight_idx` allows one in-flight refund per intent;
-// without it this read-then-post can over-drain VAT_PAYABLE.
 export const resolveRefundTaxPortion = async (
 	refund: { id: string; amount: number; payment_intent_id: string },
 	internalAdapter: InternalAdapter,
@@ -651,7 +638,6 @@ export const resolveRefundTaxPortion = async (
 	});
 };
 
-/** Daraja access the payment worker needs to confirm an unsigned STK callback before settling it. */
 export type StkCallbackVerifier = {
 	queues: InternalQueues;
 	breakers: ProviderCircuitBreakers;
@@ -685,7 +671,6 @@ export const handlePaymentCallbackDurable = async (
 	);
 };
 
-// A masked PhoneNumber (e.g. 2547******12) does not normalize and cannot be compared.
 const normalizeComparablePhone = (phoneNumber: string | null | undefined) => {
 	if (!phoneNumber) return null;
 	try {
@@ -695,7 +680,6 @@ const normalizeComparablePhone = (phoneNumber: string | null | undefined) => {
 	}
 };
 
-// Waits before each re-query of an unconfirmed callback; past the last one the status checks settle without its receipt.
 const STK_CALLBACK_VERIFY_DELAYS_MS = [
 	30_000,
 	2 * 60_000,
@@ -727,7 +711,6 @@ const rescheduleStkCallbackVerification = async (
 		);
 		return;
 	}
-	// The running job still holds `cb-<event id>`, so each retry needs its own id.
 	await enqueuePaymentCallback(
 		queues,
 		{ ...data, verification_attempt: attempt + 1 },
@@ -735,10 +718,6 @@ const rescheduleStkCallbackVerification = async (
 	);
 };
 
-/**
- * Asks Daraja for the STK outcome. Returns true when the callback may settle. Returns false when
- * Daraja contradicts it (Daraja's result is queued instead) or is inconclusive (the callback is re-queued).
- */
 const confirmStkCallbackWithDaraja = async (
 	data: PaymentCallbackJobData,
 	context: PaymentContext,
@@ -746,7 +725,6 @@ const confirmStkCallbackWithDaraja = async (
 	verifier: StkCallbackVerifier,
 ): Promise<boolean> => {
 	const success = data.result_code === 0;
-	// Nothing to confirm when the callback cannot move the intent; settlement records it as ignored.
 	if (
 		paymentIntent.status === PaymentIntentStatus.SUCCEEDED ||
 		(!success &&
@@ -844,13 +822,11 @@ const settlePaymentCallback = async (
 	verifier?: StkCallbackVerifier,
 ) => {
 	const success = data.result_code === 0;
-	// Status-query results carry no merchant_request_id; keep the push's so a late callback still matches.
 	const merchantRequestId =
 		data.merchant_request_id ??
 		((paymentIntent.provider_metadata as Record<string, unknown> | null)
 			?.merchant_request_id as string | undefined);
 
-	// M-Pesa callbacks are not signed, so a success with a missing or wrong amount is left for the status sweep.
 	if (
 		success &&
 		!isCallbackAmountAcceptable(paymentIntent.amount, data.amount)
@@ -1096,7 +1072,6 @@ const settlePaymentCallback = async (
 			);
 		}
 
-		// Workflows such as agent orders inherit the terminal payment state from the session.
 		const checkoutSession =
 			await internalAdapter.findCheckoutSessionByPaymentIntentId(
 				data.payment_intent_id,
@@ -1430,8 +1405,6 @@ const settlePaymentCallback = async (
 						paymentIntentId: data.payment_intent_id,
 					});
 				} else {
-					// Pre-snapshot sessions can retry only grants already recorded for
-					// this payment. Catalog discovery here would grant later additions.
 					await retryBenefitsForPayment(context, {
 						customerId: completedCheckoutSession.customer_id,
 						paymentIntentId: data.payment_intent_id,
@@ -2186,7 +2159,6 @@ const reverseRefund = async (
 		return;
 	}
 
-	// The registry holds the real-time Daraja provider; a clocked refund must reach the simulator.
 	const clockedClient =
 		refund.test_clock_id && refund.provider === PaymentProviders.DARAJA
 			? resolveRowDarajaClient(darajaClientFor, refund.test_clock_id)
@@ -2220,7 +2192,6 @@ const reverseRefund = async (
 			return;
 		}
 
-		// Lets the async reversal Result be matched back through the queryable `provider_reference`.
 		await internalAdapter.updateRefund(data.refund_id, {
 			...(ack.originatorConversationId
 				? { provider_reference: ack.originatorConversationId }
@@ -2238,7 +2209,6 @@ const reverseRefund = async (
 			classifyProviderInitiationFailure(err).kind ===
 			"ambiguous_transport_failure"
 		) {
-			// The reversal may have been accepted with the acknowledgement lost; failing or re-sending could double-reverse.
 			await internalAdapter.updateRefund(data.refund_id, {
 				failure_reason:
 					"Reversal outcome unknown: acknowledgement not received.",
@@ -2358,7 +2328,6 @@ const applyRefundResult = async (
 							refund,
 							internalAdapter,
 						);
-						// Same transaction as the SUCCEEDED CAS, so it posts exactly once.
 						await postLedgerGroup(
 							adapter,
 							refundSettledPosting({
@@ -2613,7 +2582,6 @@ const finalizeDraftInvoice = async (
 			? buildInvoicePaymentUrl(context.baseURL, paymentToken)
 			: undefined;
 
-	// Without a pay link the invoice can never be collected, usually from a missing baseURL/SENLY_URL.
 	if (result.collection_method === "SEND_INVOICE" && !paymentLink) {
 		context.logger.warn(
 			"Finalized a SEND_INVOICE invoice without a payment link; customers cannot pay it over email. Ensure baseURL (SENLY_URL) is configured.",
@@ -2947,7 +2915,6 @@ export const handleInvoiceVoid = async (
 	});
 };
 
-// Per-run cap; the next scheduled run picks up the remainder.
 const DUNNING_SWEEP_BATCH_LIMIT = 100;
 const MS_PER_DAY = 86_400_000;
 
@@ -2957,7 +2924,6 @@ export type InvoiceDunningOutcome =
 	| "deferred"
 	| "skipped";
 
-/** Plans and applies one invoice's dunning step at the current clock time. */
 export const runInvoiceDunningAction = async (
 	context: PaymentContext,
 	invoice: InvoiceResponse,
@@ -2966,7 +2932,6 @@ export const runInvoiceDunningAction = async (
 	adapter: DBAdapter,
 	apiVersion: ApiVersion,
 ): Promise<InvoiceDunningOutcome> => {
-	// A concurrent settle or void may have moved the row, and due_date anchors the cadence.
 	if (
 		invoice.status !== "OPEN" ||
 		invoice.collection_method !== "SEND_INVOICE" ||
@@ -3015,7 +2980,6 @@ export const runInvoiceDunningAction = async (
 		if (paymentInFlight) return "deferred";
 
 		const result = marked.result;
-		// Lost the OPEN CAS to a concurrent settle or void, so there is nothing to emit.
 		if (!result) return "skipped";
 
 		await runWorkerResourceTransitionEffects({
@@ -3036,7 +3000,6 @@ export const runInvoiceDunningAction = async (
 	if (action.kind !== "remind") return "skipped";
 
 	if (!invoice.customer_email) {
-		// Still advance the marker so this stage is not re-evaluated every run.
 		await internalAdapter.updateInvoicePaymentAttempt(invoice.id, {
 			attempt_count: action.attemptCount,
 			next_payment_attempt: action.nextAttemptAt,
@@ -3049,7 +3012,6 @@ export const runInvoiceDunningAction = async (
 		token && context.baseURL
 			? buildInvoicePaymentUrl(context.baseURL, token)
 			: undefined;
-	// Do not advance the marker, so a later run retries once a baseURL exists.
 	if (!paymentLink) {
 		context.logger.warn(
 			"Skipping dunning reminder: no payment link (missing baseURL or payment token). The invoice cannot be collected over email until this is fixed.",
@@ -3086,7 +3048,6 @@ export const runInvoiceDunningAction = async (
 	return "reminded";
 };
 
-/** Re-runs never double-send: `attempt_count` and `next_payment_attempt` advance only after a reminder is enqueued. */
 export const handleInvoiceDunningSweep = async (
 	context: PaymentContext,
 	internalAdapter: InternalAdapter,
@@ -3095,10 +3056,8 @@ export const handleInvoiceDunningSweep = async (
 	apiVersion: ApiVersion,
 ) => {
 	const nowMs = now().getTime();
-	// Look past `now` to catch invoices entering their "upcoming" window before due_date.
 	const before = new Date(nowMs + DUNNING_SCAN_LEAD_DAYS * MS_PER_DAY);
 
-	// Oldest-due-first, so a backlog larger than one batch progresses across runs.
 	const batch = await internalAdapter.findInvoicesForDunning(
 		before,
 		DUNNING_SWEEP_BATCH_LIMIT,
@@ -3141,14 +3100,10 @@ export const handleInvoiceDunningSweep = async (
 	};
 };
 
-// Per-run cap; the next run picks up the remainder oldest-first.
 const FULFILLMENT_SWEEP_BATCH_LIMIT = 100;
-// Well past the delivery job's own retry window, so an in-flight attempt is never raced.
 const FULFILLMENT_STALE_MS = 15 * 60_000;
-// PENDING rows never accumulate attempts and an unconnected OAuth benefit stays PENDING, so give up by age.
 const MAX_FULFILLMENT_PENDING_MS = 30 * 24 * 60 * 60_000;
 
-// Core cannot enqueue onto a plugin queue, so the grant hook makes the plugin re-enqueue its own job.
 const reDriveBenefitDelivery = (
 	context: PaymentContext,
 	grant: BenefitGrantResponse,
@@ -3162,8 +3117,6 @@ const reDriveBenefitDelivery = (
 		subscriptionId: grant.subscription_id,
 	});
 
-// Recovers deliveries wedged in PENDING after a crashed plugin job: force-fails
-// rows past the give-up age and re-drives the rest via `onBenefitGranted`.
 export const handleBenefitFulfillmentSweep = async (
 	context: PaymentContext,
 	internalAdapter: InternalAdapter,
@@ -3189,7 +3142,6 @@ export const handleBenefitFulfillmentSweep = async (
 			const grant = await internalAdapter.findBenefitGrantById(
 				fulfillment.benefit_grant_id,
 			);
-			// Nothing to re-drive against; leave the row for a human.
 			if (!grant) continue;
 			if (grant.status !== BenefitGrantStatus.GRANTED) {
 				await recordFulfillmentTransition(fulfillmentContext, {
@@ -3207,10 +3159,8 @@ export const handleBenefitFulfillmentSweep = async (
 			const benefit = await internalAdapter.findBenefitById(grant.benefit_id);
 			if (!benefit) continue;
 
-			// created_at is unix SECONDS in responses (matches the rest of the API).
 			const pendingTooLong = fulfillment.created_at * 1000 < giveUpBeforeMs;
 			if (fulfillment.attempts >= MAX_FULFILLMENT_ATTEMPTS || pendingTooLong) {
-				// CAS so a delivery that just succeeded concurrently is never clobbered.
 				const terminal = await recordFulfillmentTransition(fulfillmentContext, {
 					customerId: grant.customer_id,
 					fulfillmentId: fulfillment.id,
@@ -3227,7 +3177,6 @@ export const handleBenefitFulfillmentSweep = async (
 				continue;
 			}
 
-			// Idempotent: the plugin dedupes the re-driven job on a stable jobId.
 			await reDriveBenefitDelivery(context, grant, benefit);
 			redriven += 1;
 		} catch (error) {
@@ -3243,7 +3192,6 @@ export const handleBenefitFulfillmentSweep = async (
 		}
 	}
 
-	// The recovery path for integrations with no customer reconnect (Slack Connect); each retry bumps attempts.
 	const failedBatch =
 		await internalAdapter.findStaleRetriableFailedBenefitFulfillments(
 			staleBefore,
@@ -3275,7 +3223,6 @@ export const handleBenefitFulfillmentSweep = async (
 			const benefit = await internalAdapter.findBenefitById(grant.benefit_id);
 			if (!benefit) continue;
 
-			// Reset to PENDING so a repeat failure increments attempts.
 			const reset = await recordFulfillmentTransition(fulfillmentContext, {
 				customerId: grant.customer_id,
 				fulfillmentId: fulfillment.id,
@@ -3307,8 +3254,6 @@ export const handleBenefitFulfillmentSweep = async (
 	};
 };
 
-// Ends a subscription whose scheduled cancel falls due at this period boundary,
-// instead of rolling it into a period the customer already cancelled.
 const endScheduledCancellation = async (options: {
 	context: PaymentContext;
 	job: Job<SubscriptionJobData>;
@@ -3326,7 +3271,6 @@ const endScheduledCancellation = async (options: {
 		options.adapter,
 		internalAdapter,
 		{
-			// prorate is off, so the answer never carries a credit.
 			execute: async () => {
 				await lockSubscriptionAndEmitStateChanged(
 					internalAdapter,
@@ -3433,8 +3377,6 @@ const renewSubscription = async (
 	>;
 
 	if (subscription.status !== "ACTIVE") return;
-	// A job queued for a period that has since moved (a resume after period end
-	// starts a new one) belongs to no period any more.
 	const jobPeriodEnd = Math.floor(Date.parse(data.period_end) / 1000);
 	if (subscription.current_period_end !== jobPeriodEnd) return;
 
@@ -3452,7 +3394,6 @@ const renewSubscription = async (
 		return;
 	}
 
-	// A replayed or concurrent renewal loses the CAS on current_period_end, so re-runs are no-ops.
 	let renewedPeriodEnd: number | null = null;
 
 	const invoiceCreated = await atomicStateChange(adapter, internalAdapter, {
@@ -3515,7 +3456,6 @@ const renewSubscription = async (
 		});
 	}
 
-	// Reschedule whenever the period advanced, even if the invoice deduped, so the renewal chain stays alive.
 	if (renewedPeriodEnd !== null) {
 		await scheduleSubscriptionRenewal(
 			queues,
@@ -3588,7 +3528,6 @@ const endSubscriptionTrial = async (
 		return;
 	}
 
-	// A replayed or concurrent trial-end job loses the CAS and returns without side effects.
 	let activatedSubscription: Awaited<
 		ReturnType<typeof internalAdapter.findSubscriptionById>
 	> = null;
@@ -3631,7 +3570,6 @@ const endSubscriptionTrial = async (
 						),
 					}
 				: null,
-		// In the same transaction so the status flip and both events commit with the invoice.
 		afterEvent: async ({ result }) => {
 			if (!result || !activatedSubscription) return null;
 			return internalAdapter.createEvent({
@@ -3689,7 +3627,6 @@ const endSubscriptionTrial = async (
 			before: subscription,
 		});
 
-		// Grants already GRANTED at subscription creation are skipped by the scoped uniques.
 		const productIds = [
 			...new Set(subscription.items.map((item) => item.price.product_id)),
 		];
@@ -3838,7 +3775,6 @@ const retrySubscriptionPayment = async (
 			before: subscription,
 		});
 
-		// Dunning exhausted -> UNPAID is terminal: revoke subscription benefits.
 		await revokeBenefitsForScope(context, {
 			customerId: subscription.customer_id,
 			subscriptionId: data.subscription_id,
@@ -3946,7 +3882,6 @@ const cancelSubscriptionJob = async (
 		adapter,
 		internalAdapter,
 		{
-			// prorate is off, so the answer never carries a credit.
 			execute: async () => {
 				await lockSubscriptionAndEmitStateChanged(
 					internalAdapter,
@@ -3964,7 +3899,6 @@ const cancelSubscriptionJob = async (
 				);
 				if (!canceled) throw new LostSubscriptionUpdate();
 				const { proration_credit: _prorationCredit, ...sub } = canceled;
-				// An incomplete subscription was never paid, so ending it voids the invoice it waited on.
 				if (subscription.status === SubscriptionStatus.INCOMPLETE) {
 					voidedInvoices = await voidSubscriptionInvoicesInTransaction(
 						internalAdapter,
@@ -4001,10 +3935,8 @@ const cancelSubscriptionJob = async (
 		const current = await internalAdapter.findSubscriptionById(
 			data.subscription_id,
 		);
-		// Another writer ended it first; there is nothing left to cancel.
 		if (!current || current.status === SubscriptionStatus.CANCELED) return;
 
-		// The cancel route answers this with a 400, so a retry would only repeat the refusal.
 		const refusal = new ApiError(
 			`Subscription '${data.subscription_id}' is '${current.status}' and cannot be canceled ${data.cancel_at_period_end ? "at period end" : "now"}`,
 			"INVALID_STATUS_TRANSITION",
@@ -4045,7 +3977,6 @@ const cancelSubscriptionJob = async (
 		await runVoidedInvoiceEffects(context, voided);
 	}
 
-	// cancel_at_period_end keeps the subscription ACTIVE, so only a real cancel revokes benefits.
 	if (canceledSubscription.status === "CANCELED") {
 		await revokeBenefitsForScope(context, {
 			customerId: subscription.customer_id,
@@ -4133,7 +4064,6 @@ export const handleSubscriptionPause = async (
 	});
 };
 
-/** The job id carries the resume date, so a later pause of the same subscription is not deduped against it. */
 export const enqueueDueSubscriptionResumes = async (
 	internalAdapter: InternalAdapter,
 	queues: InternalQueues,
@@ -4190,8 +4120,6 @@ const resumePausedSubscription = async (
 	const { data } = job.data as Extract<SubscriptionJobData, { type: "resume" }>;
 
 	if (subscription.status !== "PAUSED") return;
-	// Resume jobs come from the resume sweep; a pause that moved the date later
-	// since the job was queued wins.
 	if (
 		subscription.resumes_at === null ||
 		subscription.resumes_at > getCurrentUnixTimestamp()

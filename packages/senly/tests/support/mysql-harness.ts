@@ -14,7 +14,6 @@ const sleep = (ms: number): Promise<void> =>
 export const integrationUnavailableReason = (): string | null =>
 	isDockerAvailable() ? null : "Docker is not available";
 
-/** delimiter lines are client directives, so each $$-terminated trigger body is sent as one statement without the $$. */
 export const expandMysqlStatements = (
 	statements: readonly string[],
 ): string[] => {

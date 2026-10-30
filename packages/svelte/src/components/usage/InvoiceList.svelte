@@ -47,14 +47,12 @@
 	const headingId = $props.id();
 
 	function rowClick(id: string, event: MouseEvent) {
-		// The number button already handled its own click.
 		if (!(event.target instanceof Element) || event.target.closest("button") === null) {
 			onSelect?.(id);
 		}
 	}
 </script>
 
-<!-- Markup is written without whitespace between tags so textContent matches the React output. -->
 <div class={cn("senly-invoices", className)} data-interactive={onSelect ? "" : undefined}
 	><header class="senly-invoices__header"
 		><h2 id={headingId} class="senly-invoices__title">{copy.caption}</h2

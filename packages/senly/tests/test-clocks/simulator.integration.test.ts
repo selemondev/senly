@@ -1,4 +1,3 @@
-// A clocked customer pays through the real route, worker and callback route; only Safaricom is simulated.
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import {
 	CollectionMethod,
@@ -40,7 +39,6 @@ const ENV_OVERRIDES: Record<string, string | undefined> = {
 	DARAJA_PASS_KEY: "test-pass-key",
 };
 
-// The worker runs on real BullMQ queues, so the test waits for the committed row, not a timer.
 const waitFor = <T>(read: () => Promise<T>, done: (value: T) => boolean) =>
 	vi.waitFor(
 		async () => {

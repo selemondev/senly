@@ -18,7 +18,6 @@ const closePluginJobResources = async (
 	}
 };
 
-/** Runs each plugin's `init` in order; job workers start only after all of them, so persisted jobs never reach an uninitialized plugin. */
 export const runPlugins = async (
 	resolved: readonly ResolvedSenlyPlugin[],
 ): Promise<void> => {
@@ -49,7 +48,6 @@ export const runPlugins = async (
 	}
 };
 
-// Call only after the state change commits; one plugin's error is logged and never reaches the others or the caller.
 export const dispatchPluginLifecycleHook = async <
 	Name extends keyof NonNullable<SenlyAnyPlugin["hooks"]>,
 >(
@@ -76,7 +74,6 @@ export const dispatchPluginLifecycleHook = async <
 	}
 };
 
-/** Runs before the write, so a plugin's error rejects the benefit change; nothing is caught. */
 export const dispatchPluginValidateBenefit = async (
 	plugins: readonly ResolvedSenlyPlugin[] | undefined,
 	input: { type: string; properties: Record<string, unknown> },

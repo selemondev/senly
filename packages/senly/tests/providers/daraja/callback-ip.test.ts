@@ -3,8 +3,6 @@ import { describe, expect, it } from "vitest";
 import { isAllowedDarajaCallbackIp } from "@/core/providers/daraja/utils";
 import { getTrustedRequestIp } from "@/core/utils/request-ip";
 
-// Daraja callbacks are unsigned, so the Safaricom gateway IP allowlist is the main authenticity check.
-
 const OFFICIAL_GATEWAY_IPS = [
 	"196.201.214.200",
 	"196.201.214.206",
@@ -52,7 +50,6 @@ describe("Daraja callback IP allowlist (STK + C2B route guard)", () => {
 	});
 
 	it("resists x-forwarded-for spoofing by trusting only the rightmost hop", () => {
-		// The rightmost entry is the real proxy peer, so a prepended spoofed IP is ignored.
 		const ip = getTrustedRequestIp(
 			new Headers({ "x-forwarded-for": "196.201.214.200, 203.0.113.7" }),
 			{ trustedIpHeaders: ["x-forwarded-for"] },
