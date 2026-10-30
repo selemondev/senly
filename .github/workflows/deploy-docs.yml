@@ -33,8 +33,6 @@ jobs:
       - name: Set up workspace
         uses: ./.github/actions/setup
 
-      # turbo builds the workspace packages the docs import, including
-      # @senly/studio-demo, whose output the docs build copies into public/.
       - name: Build docs
         run: bunx turbo build --filter=@senly/docs
 

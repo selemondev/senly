@@ -141,7 +141,6 @@ describe("cloudflared connector", () => {
 		expect(Date.now() - started).toBeLessThan(2_000);
 	});
 
-	// Without --url the connector has no ingress rule, so the public hostname never reaches the app.
 	it("forwards tunnel traffic to the app origin", async () => {
 		const dir = sandbox();
 		mkdirSync(dir, { recursive: true });

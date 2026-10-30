@@ -22,7 +22,6 @@ export const senly = createSenly({
 	redis: ioRedisAdapter({
 		client: new Redis(process.env.REDIS_URL ?? REDIS_URL),
 	}),
-	// Creates the email queue Studio shows; Studio boots in studio mode, so no worker ever sends.
 	email: {
 		async send(params) {
 			return { provider: "studio-fixture", accepted: [params.to].flat() };

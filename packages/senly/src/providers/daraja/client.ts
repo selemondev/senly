@@ -79,7 +79,6 @@ const darajaErrorBodySchema = z.object({
 	errorMessage: z.string().trim().min(1).optional().catch(undefined),
 });
 
-// Daraja sends 400.002.02 for any invalid field, such as the CallBackURL or the Amount.
 const INVALID_FIELD_CODE = "400.002.02";
 const INVALID_PAYLOAD_CODE = "400.002.05";
 const PHONE_FIELD = /phone|party\s?a/i;
