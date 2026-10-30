@@ -17,6 +17,7 @@ import { sharedArgs } from "../core/flags";
 import { createOutput } from "../core/output";
 import { cli } from "../core/runner";
 import { createSseParser, type SseMessage } from "../core/sse";
+import { noteRun } from "../core/telemetry";
 
 /** The `data` of a `<basePath>/tunnel/events` frame. `at` is ISO 8601; `amount` is in minor units of `currency`. */
 interface TunnelEventData {
@@ -103,7 +104,10 @@ export default defineCommand({
 		output.info("Listening for payments. Press Ctrl+C to stop.");
 		if (output.json) output.result({ event: "listening", callbackUrl });
 		const controller = new AbortController();
-		const stop = (): void => controller.abort();
+		const stop = (): void => {
+			noteRun({ interrupted: true });
+			controller.abort();
+		};
 		process.once("SIGINT", stop);
 		try {
 			const response = await callApp(app, "/tunnel/events", {

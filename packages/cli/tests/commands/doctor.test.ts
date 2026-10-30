@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
 import type { QueryFn } from "@senly/schema/engine";
+import type { CliCommandProperties } from "@senly/telemetry";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Database } from "../../src/commands/database";
@@ -18,6 +19,7 @@ import {
 	runChecks,
 } from "../../src/commands/doctor";
 import { CliError } from "../../src/core/errors";
+import { type CliTelemetry, takeRunNote } from "../../src/core/telemetry";
 import { main, runCli } from "../../src/main";
 import { useNpxRunner } from "../npx-runner";
 
@@ -215,7 +217,6 @@ describe("doctor", () => {
 		const code = await run("--json");
 
 		expect(code).toBe(1);
-		// The mocked process.exit throws and runCli renders that as a second document; a real exit stops first.
 		const doc = JSON.parse(stdout[0] ?? "");
 		expect(doc.ok).toBe(true);
 		const checks: Check[] = doc.data.checks;
@@ -478,5 +479,57 @@ describe("doctor", () => {
 		const check = byId(await runChecks({ cwd: dir }), "tunnel");
 		expect(check.status).toBe("fail");
 		expect(check.message).toContain("SENLY_TUNNEL_CLOUDFLARE_TOKEN");
+	});
+
+	it("notes the database dialect it opened and the Redis client it found", async () => {
+		await put(
+			"package.json",
+			JSON.stringify({ dependencies: { "@upstash/redis": "^1.0.0" } }),
+		);
+		await billing(`{ database: {} }`);
+		takeRunNote();
+
+		await runChecks({
+			cwd: dir,
+			deps: { openDatabase: async () => emptyPostgres() },
+		});
+
+		expect(takeRunNote()).toEqual({ database: "postgres", redis: "upstash" });
+	});
+
+	it("records a failed check as a failed run and exits 1", async () => {
+		const sent: CliCommandProperties[] = [];
+		const telemetry: CliTelemetry = {
+			shouldShowNotice: async () => false,
+			markNoticeShown: async () => {},
+			send: async (properties) => {
+				sent.push(properties);
+			},
+		};
+		await put(
+			"package.json",
+			JSON.stringify({ dependencies: { ioredis: "^5.0.0" } }),
+		);
+		await billing(`{ baseURL: "${await closedPort()}" }`);
+
+		let code: number | undefined;
+		try {
+			await runCli(main, ["doctor", "--cwd", dir, "--json"], { telemetry });
+		} catch (error) {
+			if (!(error instanceof ExitCalled)) throw error;
+			code = error.code;
+		}
+
+		expect(code).toBe(1);
+		expect(stdout).toHaveLength(1);
+		expect(sent).toEqual([
+			expect.objectContaining({
+				command: "doctor",
+				flags: ["cwd", "json"],
+				redis: "ioredis",
+				outcome: "failure",
+				errorCode: null,
+			}),
+		]);
 	});
 });

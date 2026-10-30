@@ -1,3 +1,11 @@
 {
-  "pages": ["index", "manual-setup", "ui", "cli", "test-clocks"]
+  "pages": [
+    "index",
+    "manual-setup",
+    "ui",
+    "cli",
+    "test-clocks",
+    "logging-and-errors",
+    "telemetry"
+  ]
 }

@@ -84,6 +84,24 @@
       "import": "./dist/api/openapi/generate.js",
       "default": "./dist/api/openapi/generate.js"
     },
+    "./errors": {
+      "dev-source": {
+        "types": "./src/errors/index.ts",
+        "default": "./dist/errors/index.js"
+      },
+      "types": "./dist/errors/index.d.ts",
+      "import": "./dist/errors/index.js",
+      "default": "./dist/errors/index.js"
+    },
+    "./logger": {
+      "dev-source": {
+        "types": "./src/logger/index.ts",
+        "default": "./dist/logger/index.js"
+      },
+      "types": "./dist/logger/index.d.ts",
+      "import": "./dist/logger/index.js",
+      "default": "./dist/logger/index.js"
+    },
     "./package.json": "./package.json"
   },
   "publishConfig": {
@@ -93,7 +111,7 @@
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
     "build": "bun run clean && bun run build:js && bun run build:types",
     "build:js": "bun run build:js:node && bun run build:js:browser",
-    "build:js:node": "bun build ./src/index.ts ./src/plugins/builtin.ts ./src/redis/index.ts ./src/storage/index.ts ./src/api/openapi/generate.ts --outdir ./dist --root ./src --target node --format esm --sourcemap=linked --packages external",
+    "build:js:node": "bun build ./src/index.ts ./src/plugins/builtin.ts ./src/redis/index.ts ./src/storage/index.ts ./src/api/openapi/generate.ts ./src/errors/index.ts ./src/logger/index.ts --outdir ./dist --root ./src --target node --format esm --sourcemap=linked --packages external",
     "build:js:browser": "bun build ./src/schemas/index.ts --outdir ./dist --root ./src --target browser --format esm --sourcemap=linked --packages external",
     "build:types": "tsc --project tsconfig.build.json",
     "lint": "oxlint .",
@@ -117,6 +135,7 @@
     "@senly/schema": "workspace:*",
     "@senly/shared": "workspace:*",
     "@senly/std-env": "workspace:*",
+    "@senly/telemetry": "workspace:*",
     "@senly/webhooks": "workspace:*",
     "better-auth": "^1.7.10",
     "better-call": "1.4.4",

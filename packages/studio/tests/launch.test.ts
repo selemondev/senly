@@ -12,6 +12,7 @@ import {
 	StudioFlagError,
 } from "../src/server/launch";
 import { renderShellPage } from "../src/server/shell";
+import type { StudioLaunchRecord } from "../src/server/telemetry";
 
 const sandboxes: string[] = [];
 
@@ -166,6 +167,44 @@ describe("launchStudio", () => {
 			() => true,
 		);
 		expect(stopped).toBe(true);
+	});
+
+	it("records studio.launch with the session's settings and the app's telemetry option", async () => {
+		const dir = await makeDir();
+		await writeFile(
+			join(dir, "app.ts"),
+			'export const senly = { options: { appName: "telemetry-test", version: "2026-08-27", database: {}, telemetry: { enabled: false } }, handler: () => {} };\n',
+		);
+		const priorStudioEnv = process.env.SENLY_STUDIO;
+		const recorded: StudioLaunchRecord[] = [];
+		const session = await launchStudio({
+			flags: parseStudioFlags(["app.ts", "--read-only", "--dev-ui"]),
+			cwd: dir,
+			env: { NODE_ENV: "development" },
+			pickPort: async () => 24991,
+			openBrowser: async () => {},
+			recordLaunch: async (record) => {
+				recorded.push(record);
+			},
+		});
+		try {
+			expect(recorded).toHaveLength(1);
+			expect(recorded[0]?.cwd).toBe(dir);
+			expect(recorded[0]?.telemetry).toEqual({ enabled: false });
+			expect(recorded[0]?.properties()).toEqual({
+				readOnly: true,
+				devUi: true,
+				database: null,
+				sqlAccess: false,
+			});
+		} finally {
+			await session.stop();
+			if (priorStudioEnv === undefined) {
+				delete process.env.SENLY_STUDIO;
+			} else {
+				process.env.SENLY_STUDIO = priorStudioEnv;
+			}
+		}
 	});
 
 	it("defaults to read-only outside development", async () => {

@@ -8,6 +8,7 @@ import { CliError, EXIT } from "../../core/errors";
 import { sharedArgs } from "../../core/flags";
 import { createOutput } from "../../core/output";
 import { detectProject, runCommand } from "../../core/project";
+import { noteRun } from "../../core/telemetry";
 import { HEADLESS_AGENTS } from "../ai";
 import {
 	AGENT_IDS,
@@ -64,6 +65,7 @@ export default defineCommand({
 					required: true,
 				});
 				if (isCancel(picked)) {
+					noteRun({ outcome: "cancelled" });
 					output.outro("Nothing written.");
 					return;
 				}
@@ -80,6 +82,7 @@ export default defineCommand({
 				});
 			}
 		}
+		noteRun({ agents });
 
 		const changes = (
 			await planAgentFiles(
@@ -113,6 +116,7 @@ export default defineCommand({
 				message: `Write ${changes.length} ${changes.length === 1 ? "file" : "files"}?`,
 			});
 			if (isCancel(ok) || !ok) {
+				noteRun({ outcome: "cancelled" });
 				output.outro("Nothing written.");
 				return;
 			}
