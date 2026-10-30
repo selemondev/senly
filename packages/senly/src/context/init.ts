@@ -22,6 +22,7 @@ import { createWorkers } from "../queue/workers/worker.config";
 import { initializeRedis } from "../redis";
 import { resolveQueueConnection } from "../redis/queue-connection";
 import { createRateLimiters } from "../redis/rate-limit";
+import { recordCoreBoot } from "../telemetry/boot";
 import type { PaymentContext } from "../types/context";
 import type { SenlyOptions } from "../types/init";
 import { initFetch } from "../utils/fetch";
@@ -202,5 +203,6 @@ export const init = async <Options extends SenlyOptions>(
 		}
 	}
 
+	void recordCoreBoot(options, runtimeCtx);
 	return ctx as PaymentContext<Options>;
 };
