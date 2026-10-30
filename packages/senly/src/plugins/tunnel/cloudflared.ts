@@ -107,7 +107,6 @@ export type Connector = {
 export type StartConnectorOptions = {
 	binary: string;
 	token: string;
-	/** Local app origin, such as `http://localhost:3000`, that the tunnel forwards every request to. */
 	origin: string;
 	logger?: CloudflaredLogger;
 	restart?: boolean;

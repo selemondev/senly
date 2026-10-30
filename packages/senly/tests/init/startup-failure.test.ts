@@ -19,7 +19,6 @@ const failedStart = (baseURL: string) => {
 		} as unknown as SenlyOptions,
 		() => startup,
 	);
-	// `$queues` derives from the failed startup; only the handler is under test.
 	senly.$queues.catch(() => {});
 	return senly;
 };

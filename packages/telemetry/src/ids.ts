@@ -38,10 +38,6 @@ async function hmacSha256Hex(
 	);
 }
 
-/**
- * The stored anonymous id and project secret, created and persisted together the first time either
- * is needed; when they cannot be persisted they last for the process.
- */
 async function machineIdentity(): Promise<MachineIdentity> {
 	const stored = await readTelemetrySettings();
 	if (stored.anonymousId && stored.projectSecret) {
@@ -62,20 +58,17 @@ async function machineIdentity(): Promise<MachineIdentity> {
 	return processIdentity;
 }
 
-/** One random id per process. */
 export function getSessionId(): string {
 	sessionId ??= crypto.randomUUID();
 	return sessionId;
 }
 
-/** `SENLY_TELEMETRY_ID` when it is a uuid, else the machine's stored id (created on first use). */
 export async function resolveAnonymousId(): Promise<string> {
 	const override = ENV.SENLY_TELEMETRY_ID?.trim();
 	if (override && UUID_V4.test(override)) return override.toLowerCase();
 	return (await machineIdentity()).anonymousId;
 }
 
-/** The id `resolveAnonymousId` would use, or `null` when none exists yet; never creates one. */
 export async function readAnonymousId(): Promise<string | null> {
 	const override = ENV.SENLY_TELEMETRY_ID?.trim();
 	if (override && UUID_V4.test(override)) return override.toLowerCase();
@@ -104,7 +97,6 @@ function readFile({ fs }: Builtins, file: string): string | null {
 	}
 }
 
-/** Directory holding the repository's shared `config`, following `.git` files used by worktrees. */
 function gitConfigDir(builtins: Builtins, dotGit: string): string | null {
 	const { fs, path } = builtins;
 	const stat = fs.statSync(dotGit, { throwIfNoEntry: false });
@@ -135,7 +127,6 @@ function originUrl(config: string): string | null {
 	return null;
 }
 
-/** Reduces HTTPS, SSH and credentialed forms of one remote to the same `host/owner/repo` key. */
 function normaliseRemote(url: string): string {
 	let value = url.trim().toLowerCase();
 	const scheme = value.match(/^[a-z][a-z0-9+.-]*:\/\//)?.[0];
@@ -166,17 +157,11 @@ function packageNameKey(builtins: Builtins, start: string): string | null {
 		try {
 			const parsed = packageJsonSchema.safeParse(JSON.parse(source));
 			if (parsed.success) return `package:${parsed.data.name}`;
-		} catch {
-			// A malformed package.json is skipped like a missing one.
-		}
+		} catch {}
 	}
 	return null;
 }
 
-/**
- * HMAC-SHA256, keyed by the machine's project secret, of the origin remote, else of the nearest
- * package.json name; `null` when neither exists.
- */
 export async function resolveProjectId(cwd?: string): Promise<string | null> {
 	const builtins = await nodeBuiltins();
 	if (!builtins) return null;

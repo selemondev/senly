@@ -6,7 +6,6 @@ import { type NodeBuiltins, nodeBuiltins } from "./builtins.js";
 export type TelemetrySettings = {
 	enabled?: boolean;
 	anonymousId?: string;
-	/** 32 random bytes as hex; keys the project id hash so ids cannot be matched to known repositories. */
 	projectSecret?: string;
 	noticeShownAt?: string;
 };
@@ -38,7 +37,6 @@ function settingsPath({ os, path }: NodeBuiltins): string | null {
 	}
 }
 
-/** Absolute path of the settings file, or `null` where the runtime has no filesystem. */
 export async function getTelemetrySettingsPath(): Promise<string | null> {
 	const builtins = await nodeBuiltins();
 	return builtins ? settingsPath(builtins) : null;
@@ -55,14 +53,12 @@ function readSettings(builtins: NodeBuiltins, file: string): TelemetrySettings {
 	}
 }
 
-/** Stored settings; fields that are missing or malformed are left out. Never throws. */
 export async function readTelemetrySettings(): Promise<TelemetrySettings> {
 	const builtins = await nodeBuiltins();
 	const file = builtins && settingsPath(builtins);
 	return builtins && file ? readSettings(builtins, file) : {};
 }
 
-/** Merges `patch` into the stored settings. Returns whether the file was written. */
 export async function updateTelemetrySettings(
 	patch: TelemetrySettings,
 ): Promise<boolean> {

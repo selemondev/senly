@@ -476,7 +476,6 @@ export function Checkout({
 	const [shownDiscount, setShownDiscount] = useState(discount);
 	const [shownError, setShownError] = useState(discountError);
 	const failed = status === "failed";
-	// An invalid submit is a new attempt the host never hears about, so the form hides the last failure itself.
 	const [failureDismissed, setFailureDismissed] = useState(false);
 	useEffect(() => {
 		setFailureDismissed(false);

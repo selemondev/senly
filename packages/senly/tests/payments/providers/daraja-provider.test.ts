@@ -92,7 +92,6 @@ describe("Daraja provider queryStatus", () => {
 		vi.unstubAllEnvs();
 	});
 
-	// Daraja answers 500.001.1001 for pending, missing and already-settled CheckoutRequestIDs alike.
 	test("an HTTP 500.001.1001 query answer rejects instead of settling the intent", async () => {
 		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
 		vi.stubEnv("DARAJA_PASS_KEY", "passkey");

@@ -440,7 +440,6 @@ export class RuntimeLogger<T extends object = LogFields> {
 	private logger: RequestLogger<T>;
 	private timestamp: string | undefined;
 
-	/** `timestamp` replaces the emit time on the next event, for records logged earlier than they emit. */
 	constructor(logger: RequestLogger<T>, timestamp?: string) {
 		this.logger = logger;
 		this.timestamp = timestamp;
@@ -588,7 +587,6 @@ export const createWorkerLog = (fields: LogFieldInput) =>
 	createLogContext({ domain: "queue", ...fields });
 
 export interface AppLoggerOptions {
-	/** Records wait until this settles, then emit with the fields and time they were logged with. */
 	until?: Promise<unknown> | undefined;
 }
 

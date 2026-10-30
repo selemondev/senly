@@ -83,13 +83,11 @@ type RouterEndpoint = {
 	options: { method?: unknown; params?: z.ZodObject };
 };
 
-// Tokens and merchant-chosen external ids are not Senly ids, so no id schema applies.
 const NON_SENLY_ID_PARAMS: Record<string, true> = {
 	token: true,
 	external_id: true,
 };
 
-// Path segments that name a resource differently from its `PREFIXES` key.
 const RESOURCE_BY_SEGMENT: Record<string, keyof typeof PREFIXES> = {
 	sessions: "checkout_sessions",
 	identities: "agent_identities",

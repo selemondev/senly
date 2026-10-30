@@ -311,7 +311,6 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 	});
 
 	describe("mid-period proration", () => {
-		// Exact proration amounts need the proration to run at the period midpoint, not seconds after it.
 		const midpoint = new Date("2026-06-15T12:00:00.000Z");
 		const midPeriod = {
 			current_period_start: new Date(midpoint.getTime() - 15 * DAY_MS),

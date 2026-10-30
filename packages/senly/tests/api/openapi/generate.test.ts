@@ -245,7 +245,6 @@ describe("buildOpenApiDocument", () => {
 		};
 		walk(document, "#");
 
-		// customerCreateSchema takes a caller-chosen bare UUIDv7 as the new customer's id.
 		expect(uuidIds).toEqual([
 			"#/paths//customers/post/requestBody/content/application/json/schema.id",
 		]);

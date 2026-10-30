@@ -70,7 +70,6 @@ export type PrepaidCreditsLabels<Node = string> = {
 	amountMax: string;
 	phoneRequired: string;
 	phoneInvalid: string;
-	/** Shown for an M-Pesa number that is not Kenyan. */
 	phoneKenyan: string;
 	history: Node;
 	historyEmpty: Node;

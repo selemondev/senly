@@ -102,7 +102,6 @@ describe("telemetry settings store", () => {
 			writable: true,
 		});
 		try {
-			// A fresh module instance, so no built-ins were loaded before getBuiltinModule disappeared.
 			vi.resetModules();
 			const store = await import("../src/store.js");
 			expect(await store.updateTelemetrySettings({ enabled: false })).toBe(

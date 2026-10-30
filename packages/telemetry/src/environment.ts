@@ -4,7 +4,6 @@ import type { TelemetryEnvironment } from "./schema.js";
 
 type Runtime = TelemetryEnvironment["runtime"];
 
-/** Environment variables that CI providers set; any of them set to a value other than `0`/`false` means CI. */
 export const CI_ENV_VARS = [
 	"CI",
 	"CONTINUOUS_INTEGRATION",
@@ -37,7 +36,6 @@ const runtimeGlobals = () => globalThis as RuntimeGlobals;
 
 export function detectRuntime(): Runtime {
 	const g = runtimeGlobals();
-	// Workers with nodejs_compat also expose `process`, so the user agent is checked first.
 	if (g.navigator?.userAgent === "Cloudflare-Workers") return "workerd";
 	if (g.Bun) return "bun";
 	if (g.Deno) return "deno";

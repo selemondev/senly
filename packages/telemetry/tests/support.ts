@@ -15,7 +15,6 @@ const TELEMETRY_ENV_KEYS = [
 	"APPDATA",
 ] as const;
 
-/** Gives each test an empty config directory and an environment with no opt-out set. */
 export function useCleanTelemetryEnv(): { readonly dir: string } {
 	const state = { dir: "" };
 	beforeEach(() => {
