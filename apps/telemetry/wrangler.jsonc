@@ -1,0 +1,40 @@
+{
+	"name": "senly-telemetry",
+	"main": "./src/index.ts",
+	"compatibility_date": "2026-10-12",
+	"routes": [
+		{
+			"pattern": "telemetry.senly.app",
+			"custom_domain": true,
+		},
+	],
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "senly-telemetry",
+			// PLACEHOLDER: replace with the id printed by
+			// `bunx wrangler d1 create senly-telemetry` before the first deploy.
+			"database_id": "00000000-0000-0000-0000-000000000000",
+			"migrations_dir": "./migrations",
+		},
+	],
+	// 60 event POSTs per minute per client IP, counted per Cloudflare location.
+	"ratelimits": [
+		{
+			"name": "EVENTS_RATE_LIMITER",
+			"namespace_id": "1001",
+			"simple": {
+				"limit": 60,
+				"period": 60,
+			},
+		},
+	],
+	// Daily retention sweep: deletes events older than 400 days.
+	"triggers": {
+		"crons": ["17 3 * * *"],
+	},
+	// Request logs carry the client IP and headers, which the collector never keeps.
+	"observability": {
+		"enabled": false,
+	},
+}
