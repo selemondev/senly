@@ -21,8 +21,6 @@ concurrency:
 jobs:
   deploy:
     name: Deploy telemetry.senly.app
-    # `workflow_dispatch` can be aimed at any branch; the collector only ever
-    # ships from main.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -37,12 +35,9 @@ jobs:
       - name: Set up workspace
         uses: ./.github/actions/setup
 
-      # turbo builds @senly/telemetry first: the Worker bundles its schema from dist.
       - name: Type-check and test collector
         run: bunx turbo check-types test --filter=@senly/telemetry-collector
 
-      # Deploys only when the token secret exists; until it is set the tests
-      # still run on every push and the deploy step stays skipped.
       - name: Check deploy token
         id: token
         run: |
@@ -52,10 +47,6 @@ jobs:
             echo "::notice title=Telemetry deploy skipped::CLOUDFLARE_TELEMETRY_DEPLOY_TOKEN is not set."
           fi
 
-      # Migrations run before the deploy so the new Worker never queries a
-      # column that does not exist yet. `packageManager: bun` keeps the action
-      # on the workspace's wrangler instead of `npm i wrangler@4`, which fails
-      # on `workspace:` dependencies.
       - name: Apply D1 migrations and deploy
         if: steps.token.outputs.present == 'true'
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3

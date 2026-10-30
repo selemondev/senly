@@ -50,7 +50,6 @@ export const openapi = (schema: SenlyOpenAPI): BetterCallOpenAPI =>
 
 const EXAMPLE_UUID = "0198d6b2-4c1e-7a3f-9b2d-6e8f1a2c3d4e";
 
-/** A prefixed public id field, documented with the pattern `publicIdSchema` validates. */
 export const publicIdOpenApi = (
 	prefix: (typeof PREFIXES)[keyof typeof PREFIXES],
 	options: { description?: string; nullable?: boolean } = {},

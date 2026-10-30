@@ -33,7 +33,6 @@ const EMAIL_PROVIDERS = new Set([
 ]);
 
 declare global {
-	// On globalThis rather than in module scope so a `bun --hot` reload, which re-runs this module, still sends once.
 	var __senlyCoreBootSent: true | undefined;
 }
 
@@ -46,7 +45,6 @@ const hasKey = <K extends string>(
 const property = <K extends string>(value: unknown, key: K): unknown =>
 	hasKey(value, key) ? value[key] : undefined;
 
-// Kysely names its adapters PostgresAdapter and MysqlAdapter; third-party dialects (Neon, PGlite) reuse them.
 const kyselyDialect = (dialect: unknown): CoreBootProperties["database"] => {
 	const createAdapter = property(dialect, "createAdapter");
 	if (typeof createAdapter !== "function") return null;
@@ -57,7 +55,6 @@ const kyselyDialect = (dialect: unknown): CoreBootProperties["database"] => {
 	return null;
 };
 
-// Same order as getAdapter, which decides how each database form is opened.
 const describeDatabase = (
 	database: unknown,
 	adapter: BootContext["adapter"],
@@ -96,7 +93,6 @@ const describeDatabase = (
 	return { database: null, databaseDriver: "other" };
 };
 
-// The adapters wrap the client without naming it, so the raw client's shape tells them apart.
 const redisKind = (raw: unknown): CoreBootProperties["redis"] => {
 	if (
 		typeof property(raw, "status") === "string" &&
@@ -116,7 +112,6 @@ const emailProvider = (email: unknown): string | null => {
 		: "custom";
 };
 
-/** The `core.boot` properties: option shapes and built-in ids only, never values the app configured. */
 export const coreBootProperties = (
 	options: SenlyOptions,
 	context: BootContext,
@@ -141,10 +136,6 @@ export const coreBootProperties = (
 	},
 });
 
-/**
- * Records and sends `core.boot` once per process, only when NODE_ENV is development and never for schema introspection
- * or Studio runs. Callers must not await it on the startup path; it never rejects.
- */
 export const recordCoreBoot = async (
 	options: SenlyOptions,
 	context: BootContext,
@@ -169,7 +160,5 @@ export const recordCoreBoot = async (
 		});
 		client.record("core.boot", properties);
 		await client.flush();
-	} catch {
-		// Telemetry never affects the app.
-	}
+	} catch {}
 };

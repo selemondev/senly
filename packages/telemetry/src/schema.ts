@@ -4,7 +4,6 @@ export const TELEMETRY_SCHEMA_VERSION = 1;
 export const MAX_EVENTS_PER_BATCH = 20;
 export const MAX_BODY_BYTES = 16_384;
 
-// Free-text fields are constrained to short identifiers, so an email, URL, path or message cannot fit.
 const slug = z.string().regex(/^[a-z0-9-]{1,40}$/);
 const slugList = (max: number) => z.array(slug).max(max);
 const version = z.string().regex(/^[0-9A-Za-z.+-]{1,40}$/);

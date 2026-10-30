@@ -26,7 +26,6 @@ export interface ClockFailure {
 	code: string;
 	message: string;
 	context: ClockErrorContext;
-	/** Where a VALIDATION_ERROR found the bad value: `body`, `query` or `path`. */
 	location?: string;
 }
 
@@ -114,7 +113,6 @@ export const clockError = (
 	rerun: string,
 	known: ClockErrorContext = {},
 ): CliError | undefined => {
-	// The only path param on clock routes is the clock id, and a malformed id names no clock.
 	const mapping =
 		failure.code === "VALIDATION_ERROR" && failure.location === "path"
 			? MAPPINGS.TEST_CLOCK_NOT_FOUND

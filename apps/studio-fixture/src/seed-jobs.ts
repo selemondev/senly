@@ -1554,7 +1554,6 @@ const main = async () => {
 		await backdate(queues, redis);
 		await addLive(queues, redis);
 		await registerSchedulers(queues);
-		// Gives Studio a paused queue to show; Studio starts no workers that would drain it.
 		await queues.email.pause();
 		await printSummary(queues);
 	} finally {

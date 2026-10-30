@@ -197,7 +197,6 @@ describe("tunnel plugin", () => {
 		expect(frame).toContain('"url":"https://senly.myapp.dev"');
 	});
 
-	// `bun --hot` re-runs init in the same process; each run must not leave its connector behind.
 	it("stops the previous connector when init runs again in the same process", async () => {
 		setEnv();
 		const dir = join(
@@ -207,7 +206,6 @@ describe("tunnel plugin", () => {
 		await mkdir(dir, { recursive: true });
 		createdSandboxes.push(dir);
 		const binary = join(dir, "cloudflared-stub");
-		// Bounded loop: a failed assertion must not leave a stub running after the worker exits.
 		await writeFile(
 			binary,
 			`#!/bin/sh\necho $$ >> ${dir}/pids\ntrap "exit 0" TERM\necho "Registered tunnel connection" >&2\ni=0\nwhile [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done\n`,
