@@ -10,7 +10,16 @@ import {
 	Product,
 	SubscriptionStatus,
 } from "@senly/shared";
-import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	test,
+	vi,
+} from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import {
@@ -302,13 +311,30 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 	});
 
 	describe("mid-period proration", () => {
+		// Exact proration amounts need the proration to run at the period midpoint, not seconds after it.
+		const midpoint = new Date("2026-06-15T12:00:00.000Z");
 		const midPeriod = {
-			current_period_start: new Date(Date.now() - 15 * DAY_MS),
-			current_period_end: new Date(Date.now() + 15 * DAY_MS),
+			current_period_start: new Date(midpoint.getTime() - 15 * DAY_MS),
+			current_period_end: new Date(midpoint.getTime() + 15 * DAY_MS),
+		};
+
+		beforeEach(() => {
+			vi.useFakeTimers({ toFake: ["Date"] });
+			vi.setSystemTime(midPeriod.current_period_start);
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		const seedMidPeriodSubscription = async () => {
+			const seeded = await seedSubscription(midPeriod);
+			vi.setSystemTime(midpoint);
+			return seeded;
 		};
 
 		test("adding an item with ALWAYS_INVOICE invoices the rest of the period", async () => {
-			const { subscription } = await seedSubscription(midPeriod);
+			const { subscription } = await seedMidPeriodSubscription();
 			const price = await seedPrice();
 
 			await kit.internalAdapter.createSubscriptionItem(
@@ -328,7 +354,7 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 		});
 
 		test("raising quantity with CREATE_PRORATIONS defers the adjustment to renewal", async () => {
-			const { subscription, item } = await seedSubscription(midPeriod);
+			const { subscription, item } = await seedMidPeriodSubscription();
 
 			await kit.internalAdapter.updateSubscriptionItem(
 				item.id,
@@ -382,6 +408,7 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 				);
 			if (!item)
 				throw new Error(`subscription ${subscription.id} has no items`);
+			vi.setSystemTime(midpoint);
 			return { subscription, item };
 		};
 
