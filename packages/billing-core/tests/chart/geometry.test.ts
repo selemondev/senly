@@ -8,7 +8,6 @@ import {
 } from "../../src/chart/geometry";
 import type { UsageChartDatum, UsageChartSeries } from "../../src/chart/types";
 
-// 548 x 238 leaves a 500 x 200 plot at (48, 8) after the y-axis and x-axis bands.
 const size = { width: 548, height: 238, measureText: () => 10 };
 const calls = [{ key: "calls", label: "API calls" }];
 
@@ -62,7 +61,6 @@ describe("computeUsageChartGeometry layout", () => {
 			measureText: (text) => text.length * 7,
 		});
 		expect(g.yTicks.at(-1)?.label).toBe("2,000,000");
-		// 9 characters at 7px, plus the 6px tick, 8px margin and 4px inset.
 		expect(g.plot.x).toBe(81);
 		expect(g.plot.width).toBe(548 - 81);
 		expect(

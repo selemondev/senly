@@ -14,10 +14,6 @@ type RunStdio = [
 	"inherit" | "pipe",
 ];
 
-/**
- * The child's stdio for `run`. `inherit` hands over the terminal, stdin included, so interactive create commands can
- * prompt; `input` always pipes stdin.
- */
 export const runStdio = (opts: {
 	inherit?: boolean;
 	input?: string;
@@ -36,21 +32,17 @@ export const run = (
 		inherit?: boolean;
 		env?: NodeJS.ProcessEnv;
 		input?: string;
-		/** Defaults to true on Windows only. Node passes args to the shell unquoted, so never combine it with free text. */
 		shell?: boolean;
 	},
 ): Promise<RunResult> =>
-	// Executor form: Promise.withResolvers needs Node 22, and the CLI supports Node 20.
 	new Promise((resolvePromise, reject) => {
 		const child = spawn(cmd, args, {
 			cwd: opts.cwd,
 			env: opts.env ?? process.env,
 			stdio: runStdio(opts),
-			// npx, pnpm and friends are .cmd shims on Windows, which only start through a shell.
 			shell: opts.shell ?? process.platform === "win32",
 		});
 		if (opts.input !== undefined) {
-			// A child that exits without reading its input would otherwise surface EPIPE as an unhandled error.
 			child.stdin?.on("error", () => {});
 			child.stdin?.end(opts.input);
 		}

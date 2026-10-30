@@ -1,16 +1,13 @@
 export type ThemeMode = "light" | "dark";
 
-/** The radius tokens Checkout reads; its outer card radius is fixed in the library. */
 type Radii = { small: string; control: string; large: string };
 
 export type Preset = {
 	id: "orange" | "blue" | "green" | "violet";
 	name: string;
 	brand: string;
-	/** Button fill; darker than `brand` where white text on `brand` would fall under 4.5:1. */
 	primary: string;
 	radii: Radii;
-	/** A self-hosted variable face; the showcase imports every one it names. */
 	font: string;
 };
 
@@ -98,7 +95,6 @@ function oklabToHex([L, A, B]: Oklab): string {
 		.join("")}`;
 }
 
-/** `color-mix(in oklab, colour (100 - amount)%, black | white)`, resolved to hex. */
 function mix(colour: string, toward: "black" | "white", amount: number) {
 	const [l, a, b] = hexToOklab(colour);
 	const keep = 1 - amount / 100;
@@ -111,13 +107,8 @@ function luminance(hex: string) {
 	return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-/** The lightest dark-theme surface brand text sits on (`--senly-color-popover`). */
 const DARK_SURFACE = luminance("#212126");
 
-/**
- * Dark mode uses the brand as text (accent links, chips), so it lightens in 5% steps until it
- * reaches 4.5:1 on the dark surfaces.
- */
 function brandForDark(brand: string) {
 	for (let amount = 0; amount < 60; amount += 5) {
 		const lifted = mix(brand, "white", amount);
@@ -129,10 +120,6 @@ function brandForDark(brand: string) {
 
 export type ThemeVars = readonly (readonly [property: string, value: string])[];
 
-/**
- * The custom properties one preset sets in one mode, in declaration order. Colours mirror the token
- * sheet: rings and emphasis go darker on light surfaces and lighter on dark ones.
- */
 export function themeVars(preset: Preset, mode: ThemeMode): ThemeVars {
 	const { primary, radii } = preset;
 	const hover = mix(primary, "black", 12);

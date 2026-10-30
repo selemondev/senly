@@ -14,7 +14,6 @@ export interface EnvAnswers {
 	consumerSecret?: string;
 }
 
-// The payment provider's public sandbox till and its pass key, the same for every sandbox app.
 const SANDBOX_SHORT_CODE = "174379";
 const SANDBOX_PASS_KEY =
 	"bfb279f9aa9bdbcf158e97dd71a467cd2e0c893059b10f78e6b72ada1ed2c919";
@@ -30,7 +29,6 @@ export const databaseUrlPlaceholder = (database: DatabaseId): string =>
 		? "mysql://root@localhost:3306/app"
 		: "postgres://localhost:5432/app";
 
-// Upstash hands out its own URLs, so there is no local default to write.
 const redisKeys = (redis: RedisId): EnvKey[] =>
 	redis === "upstash"
 		? [
@@ -58,7 +56,6 @@ export const envKeys = (input: {
 	...(input.tunnel ? TUNNEL_KEYS.map((key) => ({ key, value: "" })) : []),
 ];
 
-// dotenv has no escapes inside quotes, so a value with a double quote goes in single quotes.
 const format = ({ key, value }: EnvKey): string => {
 	if (!/[\s#"'`]/.test(value)) return `${key}=${value}`;
 	return value.includes('"') ? `${key}='${value}'` : `${key}="${value}"`;
@@ -85,7 +82,6 @@ export const appendEnv = (
 	);
 	if (missing.length === 0) return { content, added: [], empty };
 
-	// A file init already added keys to keeps one header; the new keys follow it at the end.
 	const header = content.split(/\r?\n/).includes(HEADER) ? "" : `${HEADER}\n`;
 	const lead =
 		content === "" || (header === "" && content.endsWith("\n"))
@@ -100,7 +96,6 @@ export const appendEnv = (
 	};
 };
 
-/** The env file with every value replaced by `•••`, for previews that may end up in logs. Empty values stay empty. */
 export const maskEnv = (text: string): string =>
 	text.replace(
 		/^([ \t]*(?:export[ \t]+)?[\w.-]+[ \t]*=)[ \t]*\S.*$/gm,

@@ -81,6 +81,5 @@ const BENEFIT_PORTAL_PATH_PREFIX = "/benefits";
 export const buildBenefitPortalPath = (token: string): string =>
 	`${BENEFIT_PORTAL_PATH_PREFIX}/${token}`;
 
-// The portal is served at the site origin, not under the API mount in `baseUrl`, matching the OAuth return URL.
 export const buildBenefitPortalUrl = (baseUrl: string, token: string): string =>
 	`${new URL(normalizeCheckoutBaseUrl(baseUrl)).origin}${buildBenefitPortalPath(token)}`;

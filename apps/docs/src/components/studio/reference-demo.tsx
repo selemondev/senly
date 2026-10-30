@@ -21,11 +21,8 @@ import { DEMO_REFERENCE_URL, SHOTS } from "./shots";
 import { StudioWindow } from "./window";
 
 const DEMO_SOURCE = "senly-studio-demo";
-// The demo posts progress while it boots; this long without a message means it stalled.
 const STALL_MS = 45_000;
-/** Below this width the scaled Reference is too small to read, so the screenshot stays. */
 const MIN_STAGE_WIDTH = 480;
-/** Focus that lands this soon after a real key or pointer press was put there by the visitor. */
 const VISITOR_FOCUS_MS = 100;
 const FINE_POINTER = "(hover: hover) and (pointer: fine)";
 
@@ -69,7 +66,6 @@ export function ReferenceDemo() {
 	const ready = mounted && phase === "ready";
 	const playing = ready && onScreen && pageVisible && !hovering && !focused;
 
-	// Starts loading a screen ahead, so the Reference is usually ready by the time the window is in view.
 	useEffect(() => {
 		const stage = stageRef.current;
 		if (!stage) return;
@@ -135,10 +131,6 @@ export function ReferenceDemo() {
 		return () => controller.abort();
 	}, [playing, run]);
 
-	// Focus moving into the frame fires no focus event on it, only blur on this window, so focus is read
-	// from the active element whenever this window gains or loses focus. Only focus that follows a real
-	// press counts as the visitor's, since the Reference may move focus itself; presses inside the frame
-	// happen in its own document.
 	useEffect(() => {
 		const stage = stageRef.current;
 		const doc = ready ? frameRef.current?.contentDocument : null;
@@ -169,8 +161,6 @@ export function ReferenceDemo() {
 		};
 	}, [ready]);
 
-	// Letting go replays the script from the start, so the cursor never resumes mid-step, and only once
-	// both pointer and focus have left.
 	function hold(source: "pointer" | "focus", on: boolean) {
 		const current = held.current;
 		if (current[source] === on) return;

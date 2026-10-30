@@ -28,7 +28,6 @@ export interface ResumedSubscription {
 	renewalInvoiceEvent: EventResponse | null;
 }
 
-/** Restarting a period invoices it like renewal does, so the renewal job never bills the paused periods. */
 export const resumeSubscriptionInTransaction = async (
 	internalAdapter: InternalAdapter,
 	subscriptionId: string,
@@ -91,7 +90,6 @@ export const resumeSubscriptionInTransaction = async (
 	};
 };
 
-/** Run after commit, matching what the renewal job does for a period it opens. */
 export const startRestartedPeriod = async (
 	context: PaymentContext & { requestId?: string },
 	queues: InternalQueues,
@@ -130,7 +128,6 @@ export const startRestartedPeriod = async (
 	}
 };
 
-/** A collection job that ran while paused keeps its id for the retention window, so these ids are scoped to `resumeKey`. */
 export const requeueHeldCollection = async (
 	internalAdapter: InternalAdapter,
 	queues: InternalQueues,

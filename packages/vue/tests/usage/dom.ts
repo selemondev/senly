@@ -33,7 +33,6 @@ export async function renderVue(render: () => VNode): Promise<HTMLElement> {
 	return host;
 }
 
-/** Renders both trees and asserts their outlines match. */
 export async function expectSameDom(
 	react: ReactElement,
 	vue: () => VNode,
@@ -52,21 +51,12 @@ const ID_REFERENCES = [
 	"aria-controls",
 ];
 
-// Library-private attributes: neither the shared CSS nor assistive technology reads them.
 const PRIVATE = /^data-(reka|base-ui|state|v-)/;
 
 export type ParityOptions = {
-	/** Attributes to leave out, keyed by an element's first class (or tag). */
 	ignore?: Record<string, string[]>;
 };
 
-/**
- * The DOM as an indented outline: tags, every attribute (generated ids
- * numbered by first appearance in the output, inline styles sorted) and text,
- * with adjacent text nodes merged so React's split text and Vue's single node
- * compare equal. The number-flow custom element's tag suffix and shadow
- * content are framework-specific, so only its own attributes are compared.
- */
 export function outline(host: Element, options: ParityOptions = {}): string {
 	const present = new Set(
 		Array.from(host.querySelectorAll("[id]"), (node) => node.id),
@@ -89,13 +79,10 @@ export function outline(host: Element, options: ParityOptions = {}): string {
 			.toLowerCase()
 			.replace(/^number-flow-.*/, "number-flow");
 		const key = element.classList[0] ?? tag;
-		// The Vue/Svelte AnimatedNumber sets tabular-nums inline because consumers may lack Tailwind's `tabular-nums` class.
 		const skip = [
 			...(options.ignore?.[key] ?? []),
 			...(tag === "number-flow" ? ["style"] : []),
 		];
-		// React mirrors a controlled input's value into the attribute, Vue sets only the
-		// property; the property is what the user sees, so compare that.
 		const textInput =
 			element instanceof HTMLInputElement &&
 			!["checkbox", "radio"].includes(element.type);

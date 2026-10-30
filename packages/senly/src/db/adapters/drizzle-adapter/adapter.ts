@@ -39,7 +39,6 @@ import type { SenlyOptions } from "@/core/types/init";
 
 import type { SchemaIR } from "../../runtime/drizzle-ir";
 
-/** @deprecated Use {@link DatabaseConnection}. */
 export type DB = DatabaseConnection;
 
 type SchemaModel = Record<string, Column>;
@@ -47,13 +46,10 @@ type SchemaModel = Record<string, Column>;
 export interface DrizzleAdapterConfig {
 	schema?: Record<string, unknown>;
 	portableSchema?: SchemaIR | SchemaInput;
-	/** Detected from the connection when omitted; ignored when a prebuilt {@link DatabaseRuntime} is passed. */
 	provider?: "pg" | "mysql";
-	/** Accepted for configuration symmetry; transactions always come from the runtime. */
 	transaction?: boolean;
 }
 
-// Only a prebuilt runtime carries these members; raw Drizzle databases expose none of them.
 const isDatabaseRuntime = (
 	value: DatabaseConnection | DatabaseRuntime,
 ): value is DatabaseRuntime =>
@@ -232,7 +228,6 @@ export const drizzleAdapter = (
 				});
 			};
 
-			// Drizzle's `where` takes one condition, so the list compiles to a single clause; separate arguments would drop the OR group.
 			const convertWhereClause = (
 				where: Where[] | undefined,
 				model: string,
@@ -310,7 +305,6 @@ export const drizzleAdapter = (
 				clause: SQL | undefined,
 			): DrizzleQueryBuilder => (clause ? builder.where(clause) : builder);
 
-			// The one place a physical row is asserted to the caller's model type.
 			const asModel = <T>(value: unknown): T => value as T;
 
 			return {
@@ -364,7 +358,6 @@ export const drizzleAdapter = (
 					if (sortBy?.field) {
 						const sortColumn = getColumn(schemaModel, model, sortBy.field);
 						const idColumn = findColumnEntry(schemaModel, "id")?.[1];
-						// Ties on the sort field fall back to `id`, so every sorted page is deterministic.
 						builder =
 							idColumn && idColumn !== sortColumn
 								? builder.orderBy(sortFn(sortColumn), sortFn(idColumn))
@@ -417,7 +410,6 @@ export const drizzleAdapter = (
 				async deleteMany({ model, where }) {
 					const schemaModel = getSchema(model);
 					const clause = convertWhereClause(where, model);
-					// Delete returns a driver-specific result (pg `rowCount`, mysql `affectedRows`), not rows.
 					const raw: unknown = await db.delete(schemaModel).where(clause);
 					const res = runtime.supportsReturning ? raw : resultHeader(raw);
 
@@ -494,7 +486,6 @@ export const drizzleAdapter = (
 					const values: DrizzleRow = {
 						[propertyName]: sql`${column} + ${by}`,
 					};
-					// Drizzle stamps every `$onUpdate` column missing from `.set()`, so each is set to itself.
 					for (const [key, other] of Object.entries(schemaModel)) {
 						if (key !== propertyName && other?.onUpdateFn) {
 							values[key] = sql`${other}`;
@@ -542,7 +533,6 @@ export const drizzleAdapter = (
 		return adapter(options);
 	};
 
-	// Exposes the schema to Senly Studio; set as a property because the factory itself must stay callable.
 	(factory as unknown as { schema?: Record<string, unknown> }).schema =
 		config.schema;
 

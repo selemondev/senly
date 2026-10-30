@@ -4,10 +4,6 @@ import type { QueryResultRow } from "pg";
 
 import type { Queryable } from "./database";
 
-// Fills the tables `seed()` leaves empty: benefits, agent commerce, provider records, audit trail and the
-// rest. Foreign keys are read back from the rows `seed()` wrote, so this file does not depend on its counts.
-
-/** What `seed()` hands over, so ids minted here share its registry and clock layout. */
 export interface ExtraSeedContext {
 	pool: Queryable;
 	mintId: (family: number, index: number, createdAt: number) => string;
@@ -18,7 +14,6 @@ export interface ExtraSeedContext {
 	) => Promise<void>;
 }
 
-/** Tables `seedExtra` owns, in dependency order. */
 export const SEEDED_EXTRA_TABLES = [
 	"agent_identities",
 	"agent_authorization_policies",
@@ -47,7 +42,6 @@ export const SEEDED_EXTRA_TABLES = [
 	"audit_logs",
 ];
 
-// Same clock as seed.ts, so these rows sit inside the history it writes.
 const EPOCH = Date.UTC(2026, 0, 5, 9, 0, 0);
 const SECOND_MS = 1_000;
 const MINUTE_MS = 60_000;
@@ -57,7 +51,6 @@ const LIVE_EXPIRES_AT = Date.UTC(2099, 0, 5, 9, 0, 0);
 const API_VERSION = "2026-08-27";
 const PAYBILL_SHORT_CODE = "600984";
 
-// Families above seed.ts's range, so `mintId` never sees a collision.
 const AGENT_IDENTITY = 100;
 const AGENT_POLICY = 101;
 const AGENT_QUOTE = 102;
@@ -123,7 +116,6 @@ type JsonValue =
 
 type JsonObject = { readonly [key: string]: JsonValue };
 
-/** The core's idempotency hashes and provider payloads use sorted-key JSON. */
 const stableStringify = (value: JsonValue): string =>
 	JSON.stringify(value, (_key, item: JsonValue) =>
 		item instanceof Object && !Array.isArray(item)
@@ -133,13 +125,11 @@ const stableStringify = (value: JsonValue): string =>
 			: item,
 	) ?? "null";
 
-/** A v4-shaped UUID fixed by `seed`, for ids the core takes from `randomUUID()`. */
 const stableUuid = (seed: string) => {
 	const h = sha256(seed);
 	return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 };
 
-/** `YYYYMMDDHHmmss`, the timestamp Daraja sends. */
 const darajaTime = (ms: number) => iso(ms).slice(0, 19).replace(/[-T:]/g, "");
 
 const fromDarajaTime = (value: string) =>
@@ -458,7 +448,6 @@ const handleFor = (customer: CustomerRow) =>
 		.toLowerCase()
 		.replace(/[^a-z0-9]+/g, "-");
 
-/** Digits fixed by `seed`, for Discord snowflakes and GitHub numeric ids. */
 const digitsFor = (seed: string, length: number) => {
 	const h = sha256(seed);
 	let digits = "";
@@ -468,7 +457,6 @@ const digitsFor = (seed: string, length: number) => {
 	return `${(Number(digits[0]) % 9) + 1}${digits.slice(1)}`;
 };
 
-/** The AES-GCM envelope `sealSecret` writes: `sb1.<iv>.<tag>.<ciphertext>`, all base64url. */
 const sealed = (seed: string, length: number) =>
 	`sb1.${base64url(`${seed}:iv`, 16)}.${base64url(`${seed}:tag`, 22)}.${base64url(`${seed}:ct`, length)}`;
 
@@ -509,7 +497,6 @@ interface BenefitSpec {
 	properties: (core: Core) => BenefitProperties;
 	metadata: { team: string; replaced_by?: string };
 	deleted?: boolean;
-	/** Days after creation the benefit was switched off; its grants stay as they were. */
 	deactivatedAfterDays?: number;
 }
 
@@ -923,13 +910,11 @@ const GRANT_STATUS_BY_SUBSCRIPTION: Record<SubscriptionStatus, string> = {
 	INCOMPLETE: "PENDING",
 };
 
-/** The licence-key grant, counted in payment order, whose key insert failed. */
 const FAILED_LICENSE_GRANT = 2;
 
 const LICENSE_GRANT_FAILURE =
 	'duplicate key value violates unique constraint "license_keys_key_idx"';
 
-/** Subscription grants that did not end GRANTED: the `nth` granted grant of `slug`, counted in creation order. */
 const GRANT_OUTCOMES: {
 	slug: string;
 	nth: number;
@@ -1027,8 +1012,6 @@ const seedBenefitGrants = async (
 		}
 	}
 
-	// A paid checkout grants the benefits of the products on its lines, once per payment;
-	// a full refund revokes them.
 	const sessionProducts = new Map<string, Set<string>>();
 	for (const line of core.sessionLines) {
 		const price = core.priceById.get(line.price_id);
@@ -1349,7 +1332,6 @@ const seedMeterCredits = async (core: Core, grants: SeededGrant[]) => {
 		ledgers.set(grant.customer.id, ledger);
 	}
 
-	// Each finalized invoice after the grant drew down part of the balance, never below zero.
 	const consumptionRows: unknown[][] = [];
 	for (const ledger of ledgers.values()) {
 		for (const invoice of core.invoices) {
@@ -1443,7 +1425,6 @@ const RETRY_ERRORS: Record<FulfillmentProvider, string> = {
 	SLACK_CONNECT: "Slack API error: ratelimited",
 };
 
-/** Per provider, the `nth` delivery of a granted grant that ended FAILED. */
 const DELIVERY_FAILURES: Record<
 	FulfillmentProvider,
 	{ nth: number; error: string }
@@ -1457,8 +1438,6 @@ const DELIVERY_FAILURES: Record<
 };
 
 const DELIVERY_RUN_MS = 30 * SECOND_MS;
-// Core's fulfillment sweep: every 15 minutes it re-drives idle rows, until 10 attempts or
-// 30 days pending.
 const SWEEP_INTERVAL_MS = 15 * MINUTE_MS;
 const MAX_DELIVERY_ATTEMPTS = 10;
 const MAX_DELIVERY_PENDING_MS = 30 * DAY_MS;
@@ -1478,14 +1457,9 @@ interface SeededFulfillment extends FulfillmentState {
 	provider: FulfillmentProvider;
 	metadata: JsonObject;
 	createdAt: number;
-	/** Each delivered or failed event a plugin emitted, with the row as it stood then. */
 	history: { type: "delivered" | "failed"; state: FulfillmentState }[];
 }
 
-/**
- * Per provider, the newest recent granted grant whose delivery is still waiting: Discord and
- * GitHub on a customer with no linked account, Slack on its queued invite.
- */
 const awaitingDelivery = (grants: SeededGrant[]) => {
 	const awaiting = new Set<string>();
 	for (const provider of FULFILLMENT_PROVIDERS) {
@@ -1535,7 +1509,6 @@ const seedBenefitDelivery = async (
 		if (!isFulfillmentProvider(provider)) {
 			continue;
 		}
-		// Plugins create the delivery row in onBenefitGranted, so only grants that succeeded have one.
 		if (grant.status !== "GRANTED" && grant.status !== "REVOKED") {
 			continue;
 		}
@@ -1589,7 +1562,6 @@ const seedBenefitDelivery = async (
 				updatedAt: createdAt,
 			};
 		} else if (failed) {
-			// The first run fails, then each sweep re-drives the row until it has used every attempt.
 			const failedRun = (attempt: number): FulfillmentState => ({
 				status: "FAILED",
 				externalRef: null,
@@ -1636,7 +1608,6 @@ const seedBenefitDelivery = async (
 				updatedAt: deliveredAt,
 			};
 			history.push({ type: "delivered", state });
-			// Revoking puts the row back to PENDING; the next sweep fails it without an event.
 			if (grant.status === "REVOKED" && grant.revokedAt !== null) {
 				const sweptAt =
 					grant.revokedAt + SWEEP_INTERVAL_MS + (n % 15) * MINUTE_MS;
@@ -1799,11 +1770,9 @@ interface BenefitEvent {
 	objectType: "benefit" | "benefit_grant" | "benefit_fulfillment";
 	objectId: string;
 	data: JsonObject;
-	/** Benefit changes come through the API; grant and delivery events come from workers. */
 	fromApi: boolean;
 }
 
-/** The events core emits for benefits, grants and deliveries; `object_id` is the physical id, as core stores it. */
 const seedBenefitEvents = async (
 	benefits: SeededBenefit[],
 	grants: SeededGrant[],
@@ -1916,7 +1885,6 @@ const seedBenefitEvents = async (
 		event.objectType,
 		event.objectId,
 		API_VERSION,
-		// Core suffixes every benefit event key with a random nonce; a hash keeps reseeds identical.
 		`${event.type}:${event.objectId}:${sha256(`${event.type}:${event.objectId}:${event.at}`).slice(0, 16)}`,
 		0,
 		0,
@@ -2296,7 +2264,6 @@ const seedAgents = async (core: Core) => {
 	const priceFor = (product: Product) =>
 		product === "reader" ? reader : workshop;
 
-	// Completed orders reuse the core's paid one-off checkouts; the order created each of them.
 	const oneTimeSession = (session: CheckoutSessionRow) => {
 		const lines = core.sessionLines.filter(
 			(line) => line.session_id === session.id,
@@ -2344,7 +2311,6 @@ const seedAgents = async (core: Core) => {
 		}
 		if (session !== undefined) {
 			customer = core.customerById.get(session.customer_id);
-			// The order carries exactly what its checkout sells.
 			items = [];
 			for (const line of core.sessionLines) {
 				const price = core.priceById.get(line.price_id);
@@ -2654,7 +2620,6 @@ const seedDiscountRestrictions = async (core: Core) => {
 			}
 		}
 		if (!discount.applies_to_all_customers) {
-			// The customers allowed to use it are the ones who already redeemed it.
 			const seen = new Set<string>();
 			for (const redemption of core.redemptions) {
 				if (
@@ -2978,7 +2943,6 @@ const seedPaymentReceipts = async (core: Core) => {
 		const receipt = receipts[n];
 		balance += receipt.amount;
 		const msisdn = receipt.phone.replace(/^\+/, "");
-		// Safaricom masks some payers' numbers in C2B confirmations.
 		const masked = n % 6 === 4;
 		const payer = masked
 			? `${msisdn.slice(0, 6)}***${msisdn.slice(-3)}`
@@ -3708,10 +3672,6 @@ const seedAuditLogs = async () => {
 	);
 };
 
-/**
- * Seeds every table in `SEEDED_EXTRA_TABLES`. Call once after `seed()` has written its own tables and before
- * it runs `analyze`; the tables must already be truncated.
- */
 export const seedExtra = async (context: ExtraSeedContext): Promise<void> => {
 	ctx = context;
 	random = createRandom(RANDOM_SEED);
@@ -3737,7 +3697,6 @@ export const seedExtra = async (context: ExtraSeedContext): Promise<void> => {
 	await seedSessionEvents(core);
 	await seedAuditLogs();
 
-	// Fixed serial ids, so move each sequence past them before Studio inserts.
 	for (const table of [
 		"discount_prices",
 		"discount_customers",

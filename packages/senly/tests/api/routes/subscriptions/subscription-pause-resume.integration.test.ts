@@ -70,7 +70,6 @@ describe.skipIf(skip !== null)(
 			await kit?.teardown();
 		});
 
-		// The endpoint tree erases Better Call's endpoint type; direct calls restore only its call shape.
 		const invoke = async (
 			endpoint: unknown,
 			input: { params: Record<string, string>; body: Record<string, unknown> },
@@ -427,7 +426,6 @@ describe.skipIf(skip !== null)(
 					proration_behavior: "CREATE_PRORATIONS",
 				});
 
-				// Two thirds of 30,000, give or take the seconds the test takes.
 				expect(await pendingProration(subscription.id)).toBeGreaterThan(19_900);
 				expect(await pendingProration(subscription.id)).toBeLessThanOrEqual(
 					20_000,
@@ -461,7 +459,6 @@ describe.skipIf(skip !== null)(
 					proration_behavior: "CREATE_PRORATIONS",
 				});
 				const once = await pendingProration(subscription.id);
-				// A caller replacing the metadata must not re-open the period.
 				await kit.pool.query(
 					'update subscriptions set metadata = \'{"plan":"gold"}\' where id = $1',
 					[stripPrefix(subscription.id)],

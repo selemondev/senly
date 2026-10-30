@@ -1113,7 +1113,6 @@ export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
 					error,
 					itemId: ctx.params.id,
 				});
-				// Usage records restrict deletes, so an item with usage hits an FK violation; map it to a 409.
 				if (
 					violatesConstraint(
 						error,

@@ -109,7 +109,6 @@ describe("callback base URL outside development and test", () => {
 		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
 		vi.stubEnv("DARAJA_PASS_KEY", "pass");
 		vi.stubEnv("SENLY_WEBHOOK_SECRET", undefined);
-		// Vitest sets TEST=true, which isTest() also reads.
 		for (const name of [
 			"TEST",
 			"SENLY_URL",
@@ -216,7 +215,6 @@ describe("request body cap", () => {
 	const savedStudio = process.env.SENLY_STUDIO;
 
 	beforeEach(() => {
-		// Skips boot-time environment validation, which this handler test does not exercise.
 		process.env.SENLY_STUDIO = "1";
 	});
 

@@ -7,7 +7,6 @@ import type {
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type { InternalQueues } from "@/core/types/queues.interface";
 
-/** Routing is capability-driven, so the engine never branches on a provider name. */
 export enum ProviderCapability {
 	INITIATE_PUSH = "INITIATE_PUSH",
 	COLLECT_C2B = "COLLECT_C2B",
@@ -27,13 +26,11 @@ export interface ProviderStatusQuery {
 
 export interface ProviderReversalRequest {
 	providerTransactionId: string;
-	/** Minor units. */
 	amount: number;
 	remarks?: string;
 	occasion?: string;
 }
 
-/** The outcome arrives at the result callback, matched by `originatorConversationId`/`conversationId`. */
 export interface NormalizedReversalAck {
 	accepted: boolean;
 	originatorConversationId: string | null;
@@ -41,7 +38,6 @@ export interface NormalizedReversalAck {
 	raw: unknown;
 }
 
-/** `status === null` means the outcome is not yet known, so callers must not transition on it. */
 export interface NormalizedTransactionState {
 	status: TransactionStatus | null;
 	providerReference: string | null;
@@ -50,18 +46,14 @@ export interface NormalizedTransactionState {
 }
 
 export interface PaymentProvider {
-	/** Matches `payment_intents.payment_provider`. */
 	readonly id: ProviderId;
 	capabilities(): readonly ProviderCapability[];
 	supports(capability: ProviderCapability): boolean;
-	/** Only enqueues; no synchronous provider I/O happens here. */
 	initiate(
 		context: ProviderInitiationContext,
 		intent: PaymentIntentResponse,
 	): Promise<void>;
-	/** Present only with `QUERY_STATUS`; used for lost-callback recovery and reconciliation. */
 	queryStatus?(query: ProviderStatusQuery): Promise<NormalizedTransactionState>;
-	/** Present only with `REVERSE`; the terminal outcome arrives later via the result callback. */
 	reverse?(request: ProviderReversalRequest): Promise<NormalizedReversalAck>;
 }
 

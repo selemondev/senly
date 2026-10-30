@@ -1,5 +1,3 @@
-// Pure projections over plain rows, so checks cannot mutate money; amounts are integer minor units.
-
 export type InvariantSeverity = "CRITICAL" | "HIGH";
 
 export interface Violation {
@@ -56,7 +54,6 @@ export type MonotonicObjectType =
 	| "checkout_session"
 	| "subscription";
 
-/** Ordered by `seq` within an object. */
 export interface StatusTransition {
 	readonly objectType: MonotonicObjectType;
 	readonly objectId: string;
@@ -73,7 +70,6 @@ export interface BenefitGrantIssue {
 	readonly status: string;
 }
 
-/** Every slice is optional; a missing slice means nothing to check, never a violation. */
 export interface Snapshot {
 	readonly ledgerLegs?: readonly LedgerLeg[];
 	readonly invoices?: readonly InvoiceRow[];
@@ -90,7 +86,6 @@ export interface Invariant {
 	readonly check: (snapshot: Snapshot) => Violation[];
 }
 
-/** Mirrors the XState machines in @senly/machines. */
 export const TERMINAL_STATES: Readonly<
 	Record<MonotonicObjectType, ReadonlySet<string>>
 > = {
@@ -99,6 +94,4 @@ export const TERMINAL_STATES: Readonly<
 	refund: new Set(["SUCCEEDED", "CANCELED"]),
 	checkout_session: new Set(["COMPLETE", "EXPIRED"]),
 	subscription: new Set(["INCOMPLETE_EXPIRED", "CANCELED"]),
-	// benefit_grant intentionally omitted: it has no terminal state by design
-	// (REVOKED -> REGRANT -> PENDING is a legal cycle).
 };

@@ -88,32 +88,25 @@ export declare namespace StandardJSONSchemaV1 {
 	}
 
 	export interface Converter {
-		/** Converts the input type to JSON Schema. May throw if conversion is not supported. */
+		/** Converts the input type to JSON Schema. */
 		readonly input: (
 			options: StandardJSONSchemaV1.Options,
 		) => Record<string, unknown>;
-		/** Converts the output type to JSON Schema. May throw if conversion is not supported. */
+		/** Converts the output type to JSON Schema. */
 		readonly output: (
 			options: StandardJSONSchemaV1.Options,
 		) => Record<string, unknown>;
 	}
 
-	/**
-	 * The target version of the generated JSON Schema.
-	 *
-	 * It is *strongly recommended* that implementers support `"draft-2020-12"` and `"draft-07"`, as they are both in wide use. All other targets can be implemented on a best-effort basis. Libraries should throw if they don't support a specified target.
-	 *
-	 * The `"openapi-3.0"` target is intended as a standardized specifier for OpenAPI 3.0 which is a superset of JSON Schema `"draft-04"`.
-	 */
+	/** Target version of the generated JSON Schema. */
 	export type Target =
 		| "draft-2020-12"
 		| "draft-07"
 		| "openapi-3.0"
-		// Accepts any string for future targets while preserving autocomplete
 		| ({} & string);
 
 	export interface Options {
-		/** Specifies the target version of the generated JSON Schema. Support for all versions is on a best-effort basis. If a given version is not supported, the library should throw. */
+		/** Target version of the generated JSON Schema. */
 		readonly target: Target;
 
 		readonly libraryOptions?: Record<string, unknown> | undefined;

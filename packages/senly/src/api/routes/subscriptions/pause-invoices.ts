@@ -14,7 +14,6 @@ export interface UncollectibleInvoice {
 	event: EventResponse;
 }
 
-/** Writes the same event and audit rows as the mark-uncollectible route; call it inside the pause transaction. */
 export const markSubscriptionInvoicesUncollectibleInTransaction = async (
 	internalAdapter: InternalAdapter,
 	subscriptionId: string,
@@ -26,7 +25,6 @@ export const markSubscriptionInvoicesUncollectibleInTransaction = async (
 
 	for (const open of pending) {
 		if (open.status !== InvoiceStatus.OPEN) continue;
-		// A concurrent settle moved the invoice; nothing is left to mark.
 		const invoice = await internalAdapter.markUncollectible(open.id);
 		if (!invoice) continue;
 
@@ -62,7 +60,6 @@ export const markSubscriptionInvoicesUncollectibleInTransaction = async (
 	return marked;
 };
 
-/** Run after commit. */
 export const runUncollectibleInvoiceEffects = async (
 	context: PaymentContext & { requestId?: string },
 	marked: UncollectibleInvoice,

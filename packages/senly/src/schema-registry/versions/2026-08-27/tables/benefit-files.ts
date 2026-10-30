@@ -12,7 +12,6 @@ export const benefitFileSchema = defineTable(
 	{
 		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
 		benefitId: column.uuid("benefit_id").notNull(),
-		// Bounded to fit the portable unique-key ceilings (500 * 4B + 2 bytes).
 		storageKey: column.string("storage_key", { length: 500 }).notNull(),
 		filename: column.string("filename", { length: 512 }).notNull(),
 		size: column.bigint("size").notNull(),

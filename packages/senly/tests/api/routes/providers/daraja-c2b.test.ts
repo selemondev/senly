@@ -432,7 +432,6 @@ describe("Daraja C2B confirmation under concurrency", () => {
 			confirmMatchedDarajaC2BPayment(ctx, matchedResult(), "254700000000"),
 		).rejects.toThrow(/connection reset/);
 
-		// A transient error must surface for retry, not be misread as a duplicate and dropped.
 		expect(internalAdapter.receipts.size).toBe(0);
 		expect(internalAdapter.transactions.size).toBe(0);
 	});
@@ -454,14 +453,13 @@ describe("Pull Transactions recovery convergence", () => {
 		msisdn: "254700000000",
 		transaction_type: "c2b-pay-bill-debit",
 		bill_ref_number: "INV-001",
-		amount: 1500, // minor units == 15 shillings; invoice amount_due is 1500
+		amount: 1500,
 	};
 
 	test("a Pull-recovered capture and its delayed live callback converge to exactly one posting", async () => {
 		const internalAdapter = new FakeInternalAdapter();
 		const ctx = createContext(internalAdapter);
 
-		// 1) The 48h Pull sweep recovers a callback Safaricom discarded; it matches the open invoice exactly.
 		const pullBody = buildC2BConfirmationFromPull(pullRow, {
 			shortCode: "123456",
 		});
@@ -471,7 +469,6 @@ describe("Pull Transactions recovery convergence", () => {
 		expect(recovered.callback.transaction_id).toBe("C2B_TX_PULL");
 		expect(recovered.callback.transaction_amount).toBe(1500);
 
-		// Settlement keys the receipt by TransID, as the live confirmation route does.
 		await internalAdapter.createPaymentReceipt({
 			provider: PaymentProviders.DARAJA,
 			provider_transaction_id: recovered.callback.transaction_id,
@@ -479,7 +476,6 @@ describe("Pull Transactions recovery convergence", () => {
 		});
 		expect(internalAdapter.receipts.size).toBe(1);
 
-		// 2) The late live callback for the same transaction dedups on TransID to the existing receipt.
 		const delayed = await processC2BConfirmation(ctx.context, { ...pullBody });
 		expect(delayed.duplicate).toBe(true);
 		expect(internalAdapter.receipts.size).toBe(1);

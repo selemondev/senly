@@ -42,19 +42,15 @@ function tree(host: HTMLElement) {
 	const copy = document.createElement("div");
 	copy.append(...Array.from(host.childNodes, (node) => node.cloneNode(true)));
 	for (const label of copy.querySelectorAll(".senly-usage-alerts__cap-label")) {
-		// Base UI gives the label around its switch a generated id that nothing in this markup references.
 		label.removeAttribute("id");
-		// bits-ui leaves a whitespace text node after its switch; the label is inline-flex, so it never renders.
 		for (const node of Array.from(label.childNodes)) {
 			if (node.nodeType === Node.TEXT_NODE && !node.textContent?.trim())
 				node.remove();
 		}
 	}
-	// Base UI renders the switch as a span plus a hidden checkbox input; bits-ui renders a button.
 	const dom = domTree(copy, {
 		ignoreSelectors: [".senly-switch", 'input[type="checkbox"]'],
 	});
-	// domTree trims text per node, so the raw textContent also guards whitespace between elements.
 	return { dom, text: copy.textContent };
 }
 

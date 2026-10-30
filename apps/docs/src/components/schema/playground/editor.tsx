@@ -47,7 +47,6 @@ const errorLineField = StateField.define<DecorationSet>({
 	provide: (field) => EditorView.decorations.from(field),
 });
 
-// Matches the static snapshot (playground.css `.schema-playground__code`) so mounting moves nothing.
 const editorTheme = EditorView.theme({
 	"&": { height: "100%", backgroundColor: "transparent", color: "#24292e" },
 	"&.cm-focused": { outline: "none" },
@@ -104,7 +103,6 @@ export default function SchemaEditor({
 }: {
 	value: string;
 	onChange: (value: string) => void;
-	/** The latest error, or null. Each new error object marks its line again, even when the number repeats. */
 	error: { line?: number } | null;
 	label: string;
 }) {

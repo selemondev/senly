@@ -1,14 +1,11 @@
 import { applySchema, pool as fixturePool, type Queryable } from "./database";
 import { SEEDED_EXTRA_TABLES, seedExtra } from "./seed-extra";
 
-// Deterministic: a fixed clock, a fixed PRNG seed and UUIDs derived from each row's creation time and position; re-running truncates first, so rows are identical every run.
-
 const EPOCH = Date.UTC(2026, 0, 5, 9, 0, 0);
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 const API_VERSION = "2026-08-27";
 
-/** mulberry32, reseeded at the start of every `seed()` call. */
 const createRandom = (seed: number) => {
 	let state = seed >>> 0;
 	return () => {
@@ -27,7 +24,6 @@ let random: () => number;
 let pool: Queryable;
 let mintedIds: Map<string, string>;
 
-/** mulberry32's output mix, so a row's id suffix looks random but is fixed by its family and index. */
 const hash32 = (key: number) => {
 	let t = (key + 0x6d2b79f5) >>> 0;
 	t = Math.imul(t ^ (t >>> 15), t | 1);
@@ -38,11 +34,6 @@ const hash32 = (key: number) => {
 const hex = (value: number, width: number) =>
 	value.toString(16).padStart(width, "0");
 
-/**
- * A UUIDv7 in the layout the core's `uuidv7()` issues: the row's `created_at` as the 48-bit millisecond
- * prefix, so seeded rows sort by creation and every id minted at runtime sorts above them. `rand_a`
- * holds the index, keeping rows created in the same millisecond in position order.
- */
 const mintId = (family: number, index: number, createdAt: number) => {
 	if (index > 0xfff || !Number.isInteger(createdAt) || createdAt < 0) {
 		throw new Error(`fixture id ${family}:${index} cannot encode ${createdAt}`);
@@ -60,7 +51,7 @@ const mintId = (family: number, index: number, createdAt: number) => {
 	return id;
 };
 
-/** `family` tags the table and `index` the row, so a foreign key is recomputed from the row's position instead of threaded through; the row must already be minted. */
+/** A foreign key is recomputed from the row's family and index instead of threaded through. */
 const uuidFor = (family: number, index: number) => {
 	const id = mintedIds.get(`${family}:${index}`);
 	if (id === undefined) {
@@ -71,7 +62,6 @@ const uuidFor = (family: number, index: number) => {
 	return id;
 };
 
-/** Serial ids for the tables keyed by integers; `family` keeps each table's range apart. */
 const serialFor = (family: number, index: number) => family * 1_000_000 + index;
 
 const CUSTOMER = 1;
@@ -102,7 +92,6 @@ const LEDGER_GROUP = 25;
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
-/** Tables this script owns, in dependency order. */
 export const SEEDED_TABLES = [
 	"customers",
 	"payment_methods",
@@ -213,7 +202,6 @@ const EMAIL_DOMAINS = [
 	"jamiipay.test",
 ];
 
-/** The offset past index 19 keeps every first and last name pair unique across the 40 customers. */
 const customerLastName = (index: number) =>
 	LAST_NAMES[
 		(index * 7 + Math.floor(index / LAST_NAMES.length)) % LAST_NAMES.length
@@ -225,15 +213,12 @@ const customerEmail = (index: number) =>
 const customerPhone = (index: number) =>
 	`+2547${(10_000_000 + index * 137_021).toString()}`;
 
-/** The CRM id the usage API resolves a customer by. */
 const customerExternalId = (index: number) =>
 	`crm_${(4_000 + index).toString().padStart(6, "0")}`;
 
-/** Shared so a customer's later activity never predates the customer. */
 const customerCreatedAt = (index: number) =>
 	EPOCH - (39 - index) * 3 * DAY_MS - index * 7 * HOUR_MS;
 
-/** Every thirteenth customer is soft-deleted; nothing live may point at one. */
 const isDeletedCustomer = (i: number) => i % 13 === 12;
 
 const CUSTOMER_COUNT = 40;
@@ -309,7 +294,6 @@ const PRODUCT_NAMES = [
 	"Enterprise Plan",
 ];
 
-/** Hardware Reader is the one physical good and the only product with VAT. */
 const productTax = (index: number) =>
 	PRODUCT_NAMES[index] === "Hardware Reader" ? 16 : 0;
 
@@ -352,7 +336,6 @@ const seedProducts = async () => {
 				{ name: "M-Pesa STK push" },
 				{ name: i % 2 === 0 ? "Automated reconciliation" : "Webhook retries" },
 			]),
-			// Four flat numbers, as PackageDimensionsSchema validates on write and the product response returns.
 			physical
 				? JSON.stringify({ height: 4.5, length: 14, weight: 220, width: 8 })
 				: null,
@@ -386,7 +369,6 @@ type MeterSpec = {
 	updatedAt: number;
 };
 
-/** `meters_aggregation_property_check`: COUNT takes no `aggregation_property` and every other aggregation needs one. */
 const METER_SPECS: MeterSpec[] = [
 	{
 		name: "API calls",
@@ -465,7 +447,6 @@ const METER_SPECS: MeterSpec[] = [
 		createdAt: EPOCH - 140 * DAY_MS,
 		updatedAt: EPOCH - 138 * DAY_MS,
 	},
-	// The newest meter, so it lists first.
 	{
 		name: "Payout requests",
 		slug: "payout-requests",
@@ -647,7 +628,6 @@ const PRICE_SPECS = [
 		trial: null,
 		aggregation: null,
 	},
-	// `unit_amount` is NOT NULL, so tiered prices carry 0, as the SDK's `createPrice` writes for no amount.
 	{
 		product: 5,
 		amount: 0,
@@ -680,7 +660,6 @@ const PRICE_SPECS = [
 		divideBy: 10,
 		round: "UP",
 	},
-	// `price_meter_check` needs the meter, and the SDK refuses a usage aggregation other than the meter's own.
 	{
 		product: 5,
 		amount: 50,
@@ -773,7 +752,6 @@ const PRICE_SPECS = [
 	},
 ];
 
-/** A price is deleted by archiving it: one dropped from the catalogue, and the SMS price when its meter was retired. */
 const ARCHIVED_PRICE = 8;
 const SMS_PRICE = PRICE_SPECS.findIndex((spec) => spec.meter === SMS_METER);
 const GRADUATED_PRICE = PRICE_SPECS.findIndex(
@@ -781,7 +759,6 @@ const GRADUATED_PRICE = PRICE_SPECS.findIndex(
 );
 const VOLUME_PRICE = PRICE_SPECS.findIndex((spec) => spec.model === "VOLUME");
 
-/** Each price's last tier is open-ended (`up_to` null). */
 const PRICE_TIER_SPECS = [
 	{ price: GRADUATED_PRICE, upTo: 100, unit: 500 },
 	{ price: GRADUATED_PRICE, upTo: 1_000, unit: 300 },
@@ -790,7 +767,6 @@ const PRICE_TIER_SPECS = [
 	{ price: VOLUME_PRICE, upTo: null, unit: 700 },
 ];
 
-/** Shared so a price's tiers, subscription items and events never predate the price. */
 const priceCreatedAt = (index: number) =>
 	PRICE_SPECS[index].createdAt ?? EPOCH - (280 - index * 9) * DAY_MS;
 
@@ -851,7 +827,6 @@ const seedPrices = async () => {
 	}
 	await insertRows("prices", columns, rows);
 
-	// `products.default_price_id` and `prices.product_id` reference each other, so the default is linked once both exist.
 	for (let product = 0; product < PRODUCT_NAMES.length; product += 1) {
 		const priceIndex = PRICE_SPECS.findIndex(
 			(spec) => spec.product === product,
@@ -913,10 +888,6 @@ type DiscountSpec = {
 	deleted: boolean;
 };
 
-/**
- * A `0` `maximum_discount_amount` is the SDK's "no cap".
- * `starts_at`/`expires_at` sit on the fixed clock so SUMMER stays expired every run.
- */
 const DISCOUNT_SPECS: DiscountSpec[] = [
 	{
 		code: "WELCOME20",
@@ -1020,7 +991,6 @@ const DISCOUNT_SPECS: DiscountSpec[] = [
 		expiresAt: null,
 		deleted: true,
 	},
-	// Limited to its partner customers and plan prices; seed-extra writes those scope rows.
 	{
 		code: "PARTNER15",
 		name: "Partner rate",
@@ -1151,7 +1121,6 @@ type SubscriptionStatus =
 	| "INCOMPLETE"
 	| "UNPAID";
 
-/** The first ten cover every status once; the rest follow a typical book of mostly active plans. */
 const EARLY_SUBSCRIPTIONS: Array<{
 	status: SubscriptionStatus;
 	price: number;
@@ -1204,18 +1173,15 @@ type SubscriptionPlan = {
 	customer: number;
 	status: SubscriptionStatus;
 	price: number;
-	/** `metadata.seats`, which is also the plan item's quantity. */
 	seats: number;
 	sendInvoice: boolean;
 	createdAt: number;
-	/** The current period's number, counted from `createdAt`; a trial is period 0. */
 	period: number;
 	periodStart: number;
 	periodEnd: number;
 	partner: boolean;
 };
 
-/** One subscription per live customer, so every customer row shows a plan; subscriptions renew every 30 days from creation. */
 const SUBSCRIPTIONS: SubscriptionPlan[] = LIVE_CUSTOMERS.map((customer, s) => {
 	const early = s < EARLY_SUBSCRIPTIONS.length ? EARLY_SUBSCRIPTIONS[s] : null;
 	const status =
@@ -1271,7 +1237,6 @@ type UsageSample = {
 type UsageSpec = {
 	meter: number;
 	subscriptions: number[];
-	/** Events per customer on a weekday; `null` sends one snapshot a day. */
 	perDay: number | null;
 	properties: (sample: UsageSample) => Record<string, number | string>;
 };
@@ -1281,7 +1246,6 @@ const REPORT_FORMATS = ["csv", "pdf", "xlsx"];
 const BRANCHES = ["Westlands", "Mombasa Road", "Kisumu CBD"];
 const SMS_TEMPLATES = ["otp", "receipt", "payment-reminder"];
 
-/** Each meter's subscribers and the shape of what they send; the SDK meters a property only as a non-negative safe integer. */
 const USAGE_SPECS: UsageSpec[] = [
 	{
 		meter: API_CALLS_METER,
@@ -1445,7 +1409,6 @@ const seedSubscriptions = async () => {
 	}
 	await insertRows("subscriptions", columns, rows);
 
-	// A metered add-on joins a day after both its subscription and its price exist; the SDK copies the price's meter onto the item.
 	let addOn = SUBSCRIPTIONS.length;
 	for (const spec of USAGE_SPECS) {
 		const price = PRICE_SPECS.findIndex(
@@ -1497,7 +1460,6 @@ const seedSubscriptions = async () => {
 	);
 };
 
-/** A deterministic sample in [0, 1) keyed by a row's coordinates, independent of the PRNG's call order. */
 const unit = (key: number) => hash32(key) / 4_294_967_296;
 
 const USAGE_DAYS = 30;
@@ -1516,7 +1478,6 @@ const seedUsageEvents = async () => {
 		const meter = METER_SPECS[spec.meter];
 		for (let slot = 0; slot < spec.subscriptions.length; slot += 1) {
 			const customer = SUBSCRIPTIONS[spec.subscriptions[slot]].customer;
-			// Keeps events from different customers or meters off the same instant, so ids sort strictly by time.
 			const offset = (spec.meter * 7 + slot) * 1_000;
 			for (let day = 0; day < USAGE_DAYS; day += 1) {
 				const dayStart = USAGE_FROM + day * DAY_MS;
@@ -1561,7 +1522,6 @@ const seedUsageEvents = async () => {
 			}
 		}
 	}
-	// Ranked by time so the idempotency keys count up with the events.
 	const rows = events
 		.toSorted((a, b) => a.at - b.at)
 		.map((event, rank) => [
@@ -1607,7 +1567,6 @@ type SeededInvoiceLine = {
 	item: number | null;
 };
 
-/** VAT follows the SDK's rule, `floor((amount - discount_amount) * tax / 100)`, as the internal adapter's `lineTaxAmount` computes it. */
 const invoiceLine = (spec: InvoiceLineSpec): SeededInvoiceLine => {
 	if ("description" in spec) {
 		return {
@@ -1633,7 +1592,6 @@ const invoiceLine = (spec: InvoiceLineSpec): SeededInvoiceLine => {
 			: Math.floor((amount * DISCOUNT_SPECS[discount].value) / 100);
 	return {
 		price: spec.price,
-		// The SDK names subscription lines "Starter Plan (monthly)".
 		description:
 			price.interval === null
 				? name
@@ -1840,7 +1798,6 @@ const INVOICES: InvoicePlan[] = (() => {
 				paidAt = sub.sendInvoice
 					? createdAt + (1 + ((s + n) % 4)) * DAY_MS + 3 * HOUR_MS
 					: createdAt + HOUR_MS + 150_000;
-				// A cycle that opened minutes before the seed clock has not been collected yet.
 				if (paidAt > EPOCH - 5 * 60_000) {
 					status = "OPEN";
 					paidAt = null;
@@ -1886,7 +1843,6 @@ const INVOICES: InvoicePlan[] = (() => {
 			status: spec.status,
 			createdAt,
 			periodStart: createdAt,
-			// `invoices_period_range_check` needs a non-empty period, so a one-off bills the month it was raised in.
 			periodEnd: createdAt + SUBSCRIPTION_PERIOD_MS,
 			sendInvoice: true,
 			lines,
@@ -1925,7 +1881,6 @@ type SessionPlan = {
 	status: "OPEN" | "EXPIRED" | "COMPLETE";
 	mode: "PAYMENT" | "SUBSCRIPTION";
 	createdAt: number;
-	/** Expires a month after the seed runs; other OPEN sessions sit past their 24 hours. */
 	live: boolean;
 	link: boolean;
 	lines: CheckoutLine[];
@@ -1936,7 +1891,6 @@ type SessionPlan = {
 const reader = (quantity: number) => ({ price: READER_PRICE, quantity });
 const workshop = (quantity: number) => ({ price: WORKSHOP_PRICE, quantity });
 
-/** Sessions still open or expired; nothing sweeps OPEN sessions, so real data keeps some past their expiry. */
 const UNPAID_SESSIONS: Array<
 	Omit<SessionPlan, "createdAt" | "purchase"> & { hoursAgo: number }
 > = [
@@ -2050,7 +2004,6 @@ const PURCHASE_LINES: CheckoutLine[][] = [
 	[reader(3)],
 ];
 
-/** Paid checkout sessions over the last twelve days: every customer with no paid invoice bought hardware, so every customer has paid something, plus repeat buyers. */
 const SESSIONS: SessionPlan[] = (() => {
 	const paid = new Set<number>();
 	for (const invoice of INVOICES) {
@@ -2169,7 +2122,6 @@ for (let i = 0; i < INTENTS.length; i += 1) {
 	}
 }
 
-/** One intent's M-Pesa receipt, shared with its transaction's reference. */
 const receiptFor = (i: number) =>
 	`Q${(5_000_000 + i * 37).toString(36).toUpperCase()}`;
 
@@ -2178,7 +2130,6 @@ const checkoutRequestFor = (i: number) =>
 
 type CallbackFacts = { amount: number; phone: string; completedAt: number };
 
-/** `provider_metadata` as the worker writes it: the STK push ids once accepted, then the parsed callback with the raw body under `callback`. */
 const intentProviderMetadata = (
 	i: number,
 	status: IntentStatus,
@@ -2221,7 +2172,6 @@ const intentProviderMetadata = (
 	const transactionDate = iso(facts.completedAt)
 		.slice(0, 19)
 		.replace(/[-:T]/g, "");
-	// Daraja sends the MSISDN without the plus and the amount in whole shillings; the parser stores minor units.
 	const msisdn = facts.phone.slice(1);
 	return {
 		...ids,
@@ -2257,7 +2207,6 @@ const intentDescription = (intent: IntentPlan) =>
 		? `Payment for invoice ${invoiceNumber(intent.invoice)}`
 		: `Checkout order ${orderRef(intent.session ?? 0)}`;
 
-/** `invoice_id` is linked once the invoices exist, because invoices also point back at their paying intent. */
 const seedPaymentIntents = async () => {
 	const columns = [
 		"id",
@@ -2301,7 +2250,6 @@ const seedPaymentIntents = async () => {
 				? null
 				: uuidFor(SUBSCRIPTION, intent.subscription),
 			status === "REQUIRES_CONFIRMATION" ? null : checkoutRequestFor(i),
-			// SQL NULL, not JSON null: the worker leaves the column unset until the push is accepted.
 			providerMetadata === null ? null : JSON.stringify(providerMetadata),
 			`pi_idem_${i.toString().padStart(4, "0")}`,
 			intentDescription(intent),
@@ -2325,7 +2273,6 @@ const seedPaymentIntents = async () => {
 	await insertRows("payment_intents", columns, rows);
 };
 
-/** Customers that also saved a second line; each has a completed payment so the default stays the most recently used. */
 const SECOND_LINE_COUNT = 6;
 const DETACHED_METHOD_COUNT = 3;
 const DELETED_METHOD_COUNT = 2;
@@ -2338,10 +2285,6 @@ const secondLinePhone = (customer: number) =>
 const looseMethodPhone = (index: number) =>
 	`+2547${(30_000_000 + index * 73_331).toString()}`;
 
-/**
- * Every live customer saved the M-Pesa line they pay from; as `createPaymentMethod` does, the first method is the default and the customer row points at it.
- * A few customers also keep a second, non-default line, and a few methods were detached or detached and then deleted, so every method state has rows.
- */
 const seedPaymentMethods = async () => {
 	const lastPaid = new Map<number, number>();
 	for (const intent of INTENTS) {
@@ -2373,7 +2316,6 @@ const seedPaymentMethods = async () => {
 	const stride = Math.floor(payers.length / SECOND_LINE_COUNT);
 	for (let k = 0; k < SECOND_LINE_COUNT; k += 1) {
 		const customer = payers[k * stride + 1]!;
-		// A minute after the default, so the default still sorts first for the customer.
 		const createdAt = customerCreatedAt(customer) + 2 * HOUR_MS + 60_000;
 		const lastUsedAt = k % 2 === 0 ? createdAt : null;
 		rows.push([
@@ -2452,10 +2394,7 @@ const seedPaymentMethods = async () => {
 };
 
 const CHECKOUT_BASE_URL = "https://pay.acme.test";
-/**
- * The demo runs on the real clock, so an OPEN session that must still read as open expires a month
- * after the seed runs; a fixed date would put these rows past expiry once the calendar reached it.
- */
+/** A fixed date would put these OPEN sessions past expiry once the calendar reached it, so they expire a month after the seed runs. */
 const LIVE_EXPIRES_AT = Date.now() + 30 * DAY_MS;
 
 const seedCheckoutSessions = async () => {
@@ -2470,7 +2409,6 @@ const seedCheckoutSessions = async () => {
 			session.status === "COMPLETE" && intent !== null
 				? INTENTS[intent].createdAt + INTENT_COMPLETION_MS
 				: null;
-		// The SDK opens a session for 24 hours.
 		const expiresAt = session.live
 			? LIVE_EXPIRES_AT - (EPOCH - createdAt)
 			: createdAt + DAY_MS;
@@ -2589,7 +2527,6 @@ const seedInvoices = async () => {
 			lineRows.push([
 				serialFor(INVOICE_LINE, lineRows.length),
 				id,
-				// The SDK bills an item's line at the item's own price and quantity.
 				line.item === null ? null : uuidFor(SUBSCRIPTION_ITEM, line.item),
 				line.price === null ? null : uuidFor(PRICE, line.price),
 				line.discount === null ? null : uuidFor(DISCOUNT, line.discount),
@@ -2713,10 +2650,6 @@ const CHECKOUT_REDEMPTIONS = [
 	{ discount: LAUNCH_DISCOUNT, count: 100, base: 0 },
 ];
 
-/**
- * The SDK counts `discount_redemptions` for `times_redeemed`: one row per discounted invoice for WELCOME20, one per partner for
- * PARTNER15, and checkout redemptions spread over each code's live window, a customer reusing a code only as often as it allows.
- */
 const seedDiscountRedemptions = async () => {
 	const redemptions: Array<{
 		discount: number;
@@ -2806,7 +2739,6 @@ const TRANSACTION_STATUS_BY_INTENT = {
 
 const TRANSACTION_DELAY_MS = 150_000;
 
-/** Refund transactions take indices above every intent's. */
 const REFUND_TRANSACTION_BASE = 3_000;
 
 const REFUND_REASONS = ["REQUESTED_BY_CUSTOMER", "DUPLICATE", "OTHER"];
@@ -2840,7 +2772,6 @@ const REFUNDS: RefundPlan[] = (() => {
 	return plans;
 })();
 
-/** Requests that never reached M-Pesa have no transaction; every other intent has one, plus one REFUND per refund. */
 const seedTransactions = async () => {
 	const columns = [
 		"id",
@@ -2968,7 +2899,6 @@ const seedRefunds = async () => {
 	await insertRows("refunds", columns, rows);
 };
 
-/** One balanced DEBIT/CREDIT group per COMPLETED transaction, as `checkLedgerConservation` audits. */
 const seedLedgerEntries = async () => {
 	const columns = [
 		"id",
@@ -3039,7 +2969,6 @@ const seedLedgerEntries = async () => {
 	await insertRows("ledger_entries", columns, rows);
 };
 
-/** Every event type the seed emits; the primary endpoint listens to all of them. */
 const EMITTED_EVENT_TYPES = [
 	"customer.created",
 	"product.created",
@@ -3076,7 +3005,6 @@ const WEBHOOK_ENDPOINTS: Array<{
 	eventShape: "snapshot" | "thin";
 	active: boolean;
 	createdAt: number;
-	/** The last change; an inactive endpoint was deactivated then and got deliveries only before it. */
 	updatedAt: number;
 }> = [
 	{
@@ -3175,7 +3103,6 @@ type EventPlan = {
 	previous: EventFields | null;
 };
 
-/** Each event is what the SDK would have emitted when its object changed, timed to that change. */
 const planEvents = (): EventPlan[] => {
 	const plans: EventPlan[] = [];
 	const emit = (
@@ -3452,7 +3379,6 @@ type DeliveryStatus = "SUCCEEDED" | "FAILED" | "RETRYING" | "PENDING";
 const deliveryStatus = (rank: number, total: number): DeliveryStatus => {
 	if (rank === total - 1) return "PENDING";
 	if (rank % 29 === 13) return "FAILED";
-	// Only recent deliveries can still be waiting on a retry.
 	if (rank === total - 3 || rank === total - 8) return "RETRYING";
 	return "SUCCEEDED";
 };
@@ -3464,7 +3390,6 @@ const DELIVERY_ATTEMPTS: Record<DeliveryStatus, number> = {
 	PENDING: 0,
 };
 
-/** When the latest attempt ran, after the worker's backoff. */
 const LAST_ATTEMPT_AFTER_MS: Record<DeliveryStatus, number> = {
 	SUCCEEDED: 1_200,
 	FAILED: 8 * HOUR_MS,
@@ -3490,7 +3415,6 @@ const DELIVERY_RESPONSES: Record<
 	PENDING: { code: null, body: null, error: null },
 };
 
-/** Events and their deliveries together, because each event's counters are derived from its delivery rows the way the SDK's webhook worker writes them. */
 const seedEventsAndDeliveries = async () => {
 	const events = planEvents();
 	const queued: Array<{ event: number; endpoint: number; createdAt: number }> =
@@ -3661,7 +3585,6 @@ const seedEventsAndDeliveries = async () => {
 	);
 };
 
-/** Truncates the fixture tables and writes the deterministic rows; the schema must already be applied. */
 export const seed = async (client: Queryable): Promise<void> => {
 	pool = client;
 	random = createRandom(RANDOM_SEED);
@@ -3689,7 +3612,6 @@ export const seed = async (client: Queryable): Promise<void> => {
 	await seedTransactions();
 	await seedRefunds();
 	await seedLedgerEntries();
-	// Endpoints first: `webhook_endpoint.updated` events name one.
 	await seedWebhookEndpoints();
 	await seedEventsAndDeliveries();
 
@@ -3703,7 +3625,6 @@ export const seed = async (client: Queryable): Promise<void> => {
 
 	await seedExtra({ pool, mintId, insertRows });
 
-	// The seed writes fixed ids, so move each sequence past them or Studio's next insert would collide.
 	for (const table of [
 		"price_tiers",
 		"discount_products",
@@ -3715,7 +3636,6 @@ export const seed = async (client: Queryable): Promise<void> => {
 		);
 	}
 
-	// Studio's table list reads `pg_class.reltuples`, which stays -1 until the planner has seen the table.
 	await pool.query("analyze");
 };
 

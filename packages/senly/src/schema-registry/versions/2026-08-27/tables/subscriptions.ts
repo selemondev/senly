@@ -72,8 +72,6 @@ export const subscriptionSchema = defineTable(
 			.runtimeOnUpdateNow(),
 		pausedAt: column.timestamptz("paused_at"),
 		resumesAt: column.timestamptz("resumes_at"),
-		// Internal, never in API responses: the end of the period whose remainder a
-		// resume already added to the next invoice, so a later resume adds none.
 		resumeProratedPeriodEnd: column.timestamptz("resume_prorated_period_end"),
 		billingCycleAnchor: column.timestamptz("billing_cycle_anchor"),
 	},
@@ -81,8 +79,6 @@ export const subscriptionSchema = defineTable(
 		subscriptionsCustomerStatusIdxIndex: index(
 			"subscriptions_customer_status_idx",
 		).on(table.customerId, table.status),
-		// Plain index (partial predicates are not portable on non-unique keys);
-		// sweepers filter by status in the query itself.
 		subscriptionsResumesAtIdxIndex: index("subscriptions_resumes_at_idx").on(
 			table.resumesAt,
 			table.status,

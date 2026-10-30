@@ -1,4 +1,3 @@
-// Advances run on the real worker: renewals, trial ends and simulated M-PESA callbacks all go through BullMQ.
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import {
 	CollectionMethod,
@@ -171,7 +170,6 @@ describe.skipIf(unavailable !== null)(
 			options: { trialDays?: number; phone?: string } = {},
 		) => {
 			customers += 1;
-			// 254708000001 decides success in the simulator; other numbers succeed by default.
 			const phone =
 				options.phone ??
 				(customers === 1
@@ -200,7 +198,6 @@ describe.skipIf(unavailable !== null)(
 					cancel_at_period_end: false,
 				}),
 			);
-			// Seeded past the first payment: ACTIVE until Feb 1, or TRIALING until the trial ends.
 			const trialEnd = options.trialDays
 				? new Date(START.getTime() + options.trialDays * DAY_MS)
 				: null;
@@ -348,7 +345,6 @@ describe.skipIf(unavailable !== null)(
 			const subscription = await subscribe(clock, priceId);
 			await startAdvance(clock.id, MAR_1);
 
-			// The third read comes after the Feb 1 renewal ran.
 			let finds = 0;
 			const failing = directDeps({
 				findNextTestClockEvent: (...args) => {
@@ -406,7 +402,6 @@ describe.skipIf(unavailable !== null)(
 			await subscribe(clock, priceId);
 			await startAdvance(clock.id, MAR_1);
 
-			// The time move throws and so does the FAILED settle after it, so the job itself fails.
 			const moveTime = vi
 				.spyOn(context.internalAdapter, "setTestClockTime")
 				.mockRejectedValueOnce(new Error("database went away"));
@@ -463,8 +458,6 @@ describe.skipIf(unavailable !== null)(
 			});
 			await post(`/payment_intents/${intent.id}/confirm`, {});
 
-			// Nothing falls due within the minute, so only the drain before READY waits for the payment.
-			// Run in place rather than polled, so READY is observed the moment the advance settles.
 			await startAdvance(clock.id, new Date(START.getTime() + 60_000));
 			await runTestClockAdvance(directDeps(), clock.id);
 			expect(
@@ -483,7 +476,6 @@ describe.skipIf(unavailable !== null)(
 				phone: "+254708000002",
 			});
 
-			// Feb 1 renews both and fails one payment; the advance runs that dunning retry on Feb 2.
 			await startAdvance(clock.id, FEB_3);
 			await enqueueTestClockAdvance(queues, { test_clock_id: clock.id });
 			expect((await waitForSettled(clock.id)).status).toBe("READY");
@@ -528,7 +520,6 @@ describe.skipIf(unavailable !== null)(
 			const { clock, priceId } = await seedClock();
 			const subscription = await subscribe(clock, priceId);
 
-			// The renewal handler loads its subscription first, so this fails the first event's handler.
 			let crashes = 1;
 			await startAdvance(clock.id, MAR_1);
 			await runTestClockAdvance(
@@ -603,7 +594,6 @@ describe.skipIf(unavailable !== null)(
 				],
 			);
 
-			// A reminder with no payment link leaves the invoice as it was, so the same event comes back.
 			await startAdvance(clock.id, FEB_1);
 			await runTestClockAdvance(
 				directDeps({ findInvoicePaymentToken: () => Promise.resolve(null) }),

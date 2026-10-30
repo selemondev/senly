@@ -26,7 +26,6 @@ import {
 	themeVars,
 } from "./theme-palette";
 
-// Faces the presets name that the site doesn't load already (Inter and Geist come with app.css).
 import "@fontsource-variable/dm-sans";
 import "@fontsource-variable/ibm-plex-sans";
 
@@ -97,7 +96,6 @@ export function ThemeShowcase() {
 	const playing = onScreen && !reduced && !stopped;
 	const preset: Preset = PRESETS[index] ?? PRESETS[0];
 
-	// A mode switch lands at once: transitions are off for the frame the new tokens apply in.
 	useLayoutEffect(() => {
 		const node = pageRef.current;
 		if (!node) return;
@@ -107,8 +105,6 @@ export function ThemeShowcase() {
 		return () => cancelAnimationFrame(frame);
 	}, [mode]);
 
-	// Faces differ in width, so one preset can wrap a line the others don't. The window keeps the
-	// tallest height seen at the current width, so switching presets never moves the page.
 	useLayoutEffect(() => {
 		const page = pageRef.current;
 		const body = page?.parentElement;
@@ -145,8 +141,6 @@ export function ThemeShowcase() {
 		setIndex((value) => (value + 1) % PRESETS.length);
 	}
 
-	// React delivers pointer events from portals (the network dropdown) as if they came from inside
-	// the page, so only a pointer really over the page counts.
 	function onPagePointer(event: PointerEvent) {
 		const { target } = event;
 		if (!(target instanceof Node) || !pageRef.current?.contains(target)) return;
@@ -285,7 +279,6 @@ export function ThemeShowcase() {
 						})}
 					</div>
 				</div>
-				{/* Both views share one grid cell, so the window keeps the preview's height on either tab. */}
 				<div className="grid">
 					<div
 						ref={pageRef}

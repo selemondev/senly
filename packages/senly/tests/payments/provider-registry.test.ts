@@ -25,7 +25,6 @@ const fakeProvider = (
 	};
 };
 
-/** Captures the jobs enqueued onto the payment queue without touching Redis. */
 const captureQueues = () => {
 	const added: Array<{ name: string; data: unknown }> = [];
 	const queues = {

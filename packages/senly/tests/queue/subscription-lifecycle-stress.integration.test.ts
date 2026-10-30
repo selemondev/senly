@@ -386,9 +386,6 @@ describe.skipIf(skip !== null)(
 					new Date("2026-03-31T00:00:00.000Z"),
 				],
 			);
-			// The frozen clock gives the proration invoice the same created_at as the
-			// signup invoice; date the signup invoice to its period so ordering is not
-			// left to the random invoice number.
 			await app.database.pool.query(
 				"update invoices set status = 'PAID', amount_paid = total, amount_due = 0, period_start = $2, created_at = $2 where subscription_id = $1",
 				[subscriptionId, new Date("2026-03-01T00:00:00.000Z")],
@@ -450,9 +447,7 @@ describe.skipIf(skip !== null)(
 			expect(rows[0]?.gross).toBe(-(5_000 + 800 - 1_000) + 2_000);
 		});
 
-		// A second sweep or a broker redelivery hands the worker a renewal it may already have run; a
-		// distinct job id per delivery keeps BullMQ from collapsing them. A sweep enqueues at most 100;
-		// more would only queue behind the subscription worker's 20 jobs/s limiter.
+		// A sweep enqueues at most 100; more would only queue behind the subscription worker's 20 jobs/s limiter.
 		const redeliverRenewals = (
 			ids: string[],
 			periodEnd: Date,
@@ -490,7 +485,6 @@ describe.skipIf(skip !== null)(
 				);
 				ids.push(...created);
 			}
-			// Settled signup invoices keep the month's reminders out of the advance, so it times renewals only.
 			await app.database.pool.query(
 				"update invoices set status = 'PAID', amount_paid = total, amount_due = 0 where subscription_id = any($1::uuid[])",
 				[ids],

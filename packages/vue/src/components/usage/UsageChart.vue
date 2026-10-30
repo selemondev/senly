@@ -49,7 +49,7 @@ export type UsageChartProps = {
 	total?: VNodeChild | number;
 	totalLabel?: string;
 	ranges?: UsageChartRange[];
-	/** Controlled range (`v-model:range`); when set, picks only emit and never switch locally. */
+	/** Controlled range, bound with `v-model:range`. */
 	range?: string;
 	defaultRange?: string;
 	rangeLabel?: string;
@@ -86,7 +86,6 @@ const activeRange = computed(() => props.range ?? uncontrolledRange.value);
 
 function handleRange(next: string[] | undefined) {
 	const value = next?.[0];
-	// Single-select toggle groups emit [] when the pressed item is clicked again.
 	if (value === undefined || value === activeRange.value) return;
 	if (props.range === undefined) uncontrolledRange.value = value;
 	emit("update:range", value);
@@ -161,7 +160,6 @@ watch(
 			frame.value = usageChartFrameOf(next);
 			return;
 		}
-		// React mounts a different recharts chart per type, so a type switch replays the entrance.
 		const from =
 			previous && !previous.empty && previous.type === next.type
 				? frame.value
@@ -187,7 +185,6 @@ watch(reducedMotion, (reduced) => {
 });
 
 const hover = shallowRef<{ index: number; anchor: ChartPoint }>();
-// Recharts' accessibility layer keeps the keyboard index across blur and Enter; only `active` toggles.
 const keyboard = shallowRef<{ index: number | null; active: boolean }>({
 	index: null,
 	active: false,
@@ -247,13 +244,11 @@ function pointerMove(event: MouseEvent) {
 	const y = event.clientY - rect.top;
 	const index = geometry.value.indexAt(x, y);
 	hover.value = index === null ? undefined : { index, anchor: { x, y } };
-	// Hovering a day hands the tooltip to the mouse, so leaving the chart does not bring the keyboard one back.
 	if (index !== null && keyboard.value.active) {
 		keyboard.value = { ...keyboard.value, active: false };
 	}
 }
 
-// Recharts anchors keyboard tooltips at (offset.top + chart height) / 2, not the plot's middle.
 function keyboardAnchor(index: number): ChartPoint {
 	const plot = geometry.value?.plot ?? { x: 0, y: 0, width: 0, height: 0 };
 	return {
@@ -282,7 +277,6 @@ function keyboardMove(event: KeyboardEvent) {
 	keyboard.value = { index: next, active: true };
 }
 
-// Recharts throttles hover to the next frame, so a click's hover lands after its focus and hides the keyboard tooltip.
 let pointerPressed = false;
 function focusChart() {
 	if (keyboard.value.index === null && props.data.length > 0) {
@@ -342,7 +336,6 @@ onBeforeUnmount(() => {
 				:key="item.key"
 				class="senly-usage-chart__legend-item"
 			>
-				<!-- The series colour variables live on the chart container, which this legend sits outside of. -->
 				<span
 					aria-hidden="true"
 					class="senly-usage-chart__swatch"
@@ -469,7 +462,6 @@ onBeforeUnmount(() => {
 										</clipPath>
 									</template>
 								</defs>
-								<!-- Recharts paints the bar cursor under the bars but the line cursor and active dots over the areas, below the axes. -->
 								<path
 									v-if="cursor?.type === 'rect'"
 									class="recharts-rectangle recharts-tooltip-cursor"

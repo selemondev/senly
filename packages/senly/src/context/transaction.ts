@@ -15,7 +15,6 @@ const ensureAsyncStorage = async () => {
 		.adapterAsyncStorage as AsyncLocalStorage<HookContext>;
 };
 
-/** Internal; prefer `getCurrentAdapter`. */
 export const getCurrentDBAdapterAsyncLocalStorage = () => ensureAsyncStorage();
 
 export const getCurrentAdapter = async (
@@ -97,8 +96,6 @@ export const runWithTransaction = async <R>(
 		.then(async (als) => {
 			called = true;
 
-			// Already inside a transaction: the outer one controls commit/rollback and
-			// receives any hooks registered here.
 			const existingStore = als.getStore();
 			if (existingStore?.inTransaction) {
 				return fn();

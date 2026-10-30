@@ -8,7 +8,6 @@ export interface SseParser {
 	push(chunk: string): SseMessage[];
 }
 
-/** Incremental `text/event-stream` parser following the WHATWG event stream rules. */
 export const createSseParser = (): SseParser => {
 	let buffer = "";
 	let started = false;
@@ -17,7 +16,6 @@ export const createSseParser = (): SseParser => {
 	let id: string | undefined;
 
 	const dispatch = (messages: SseMessage[]): void => {
-		// A frame without data (only an event or id line) is not delivered.
 		if (data.length > 0) {
 			const message: SseMessage = {
 				event: event || "message",
@@ -41,7 +39,6 @@ export const createSseParser = (): SseParser => {
 			for (;;) {
 				const end = buffer.search(/\r\n|\r|\n/);
 				if (end === -1) break;
-				// A trailing CR may be the first half of a CRLF still in flight.
 				if (buffer[end] === "\r" && end === buffer.length - 1) break;
 				const line = buffer.slice(0, end);
 				buffer = buffer.slice(end + (buffer.startsWith("\r\n", end) ? 2 : 1));

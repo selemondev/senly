@@ -8,7 +8,6 @@ const CUSTOMER = {
 	last_name: "Kamau",
 };
 
-/** Average cursor speed in stage pixels per millisecond, so every move covers ground at the same pace. */
 const SPEED = 1.1;
 const MIN_MOVE_MS = 120;
 const PRESS_MS = 140;
@@ -17,10 +16,6 @@ const READ_MS = 2600;
 const EVENT_GAP_MS = 1400;
 const WAIT_MS = 8000;
 const SETTLED_FRAMES = 4;
-/**
- * Stage pixels a target may move in one frame and still be followed. Further means it jumped (an instant
- * scroll or reflow), and following it would make the cursor jump too, so the move starts over.
- */
 const JUMP_PX = 24;
 const EDGE = 24;
 
@@ -127,7 +122,6 @@ function bringIntoView(target: HTMLElement) {
 	});
 }
 
-/** The target's centre in the stage's coordinates: the frame is laid out at FRAME_WIDTH and scaled down. */
 function centreOf({ frame, stage }: ReferenceParts, target: HTMLElement) {
 	const area = stage.getBoundingClientRect();
 	const box = frame.getBoundingClientRect();
@@ -139,10 +133,6 @@ function centreOf({ frame, stage }: ReferenceParts, target: HTMLElement) {
 	};
 }
 
-/**
- * Waits until the target holds still: a scroll, a page still rendering or a section opening would otherwise
- * drag the cursor along mid-move. Gives up waiting after WAIT_MS and lets the move follow the target.
- */
 async function settle(scene: Scene, target: HTMLElement) {
 	const deadline = performance.now() + WAIT_MS;
 	let last = centreOf(scene.parts, target);
@@ -164,10 +154,6 @@ function showing(target: HTMLElement) {
 	return centre > box.top && centre < box.bottom;
 }
 
-/**
- * Moves the cursor onto the target, measuring it every frame so the cursor stays on it while the frame
- * scrolls or reflows. Resolves false when the target jumped, leaving the cursor where it was that frame.
- */
 async function glide(scene: Scene, target: HTMLElement) {
 	const { cursor } = scene.parts;
 	const { e: fromX, f: fromY } = new DOMMatrix(cursor.style.transform);
@@ -182,7 +168,6 @@ async function glide(scene: Scene, target: HTMLElement) {
 		if (Math.hypot(now.x - to.x, now.y - to.y) > JUMP_PX) return false;
 		to = now;
 		const progress = Math.min((time - start) / duration, 1);
-		// Quadratic ease-out, close to CSS `ease-out`: the cursor sets off at speed and slows onto the target.
 		const eased = 1 - (1 - progress) ** 2;
 		const x = fromX + (to.x - fromX) * eased;
 		const y = fromY + (to.y - fromY) * eased;
@@ -215,7 +200,6 @@ async function click(scene: Scene, target: HTMLElement) {
 	target.click();
 }
 
-/** React tracks input values itself, so typing goes through the frame's native setter plus an input event. */
 function setValue(scene: Scene, input: HTMLInputElement, value: string) {
 	Object.getOwnPropertyDescriptor(
 		scene.win.HTMLInputElement.prototype,
@@ -239,8 +223,7 @@ async function type(scene: Scene, field: string, text: string) {
 	}
 }
 
-// Replacing the location instead of following the link keeps the docs page's history free of the demo's
-// steps. The link's resolved href matters: a relative one would resolve against the docs page.
+// Replacing the location instead of following the link keeps the docs page's history free of the demo's steps.
 async function openOperation(scene: Scene, title: string) {
 	const link = await waitFor(
 		() => findOperation(scene.doc, title),
@@ -258,7 +241,6 @@ async function openOperation(scene: Scene, title: string) {
 }
 
 async function send(scene: Scene, form: HTMLFormElement, until: string) {
-	// A response left open from an earlier pass, or by the visitor, would hide the new one.
 	const stale = findButton(form, "Close");
 	if (stale) await click(scene, stale);
 	await click(
@@ -308,7 +290,6 @@ async function findCustomerIds(scene: Scene): Promise<string[]> {
 	);
 }
 
-/** Deletes the customer an earlier pass created, so creating it again succeeds. */
 async function removeCustomer(scene: Scene) {
 	for (const id of await findCustomerIds(scene)) {
 		await request(scene, "DELETE", `/customers/${id}`);
@@ -336,9 +317,6 @@ async function createCustomer(scene: Scene) {
 	await sleep(READ_MS, scene.signal);
 }
 
-// The stream shows the customer from the previous scene being updated and then deleted. Delete is a soft
-// delete, so the demo database keeps the row and its events. Its id is looked up before the stream opens,
-// since listing customers is an event of its own.
 async function streamEvents(scene: Scene) {
 	const form = await openOperation(scene, "Stream events");
 	let [id] = await findCustomerIds(scene);
@@ -371,8 +349,6 @@ export async function playReference(
 	if (!win || !doc) return;
 	const scene: Scene = { doc, win, parts, signal };
 	const { cursor, stage } = parts;
-	// The first pass starts from the middle; replays start where the last one left the cursor. It is placed
-	// before it shows, so it never jumps in view.
 	if (!cursor.style.transform)
 		cursor.style.transform = `translate(${stage.clientWidth / 2}px, ${stage.clientHeight / 2}px)`;
 	cursor.dataset.visible = "";

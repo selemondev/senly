@@ -12,10 +12,6 @@ import { confirmChange, withMigrationPlan } from "./migration";
 
 const DEFAULT_DIR = "senly/migrations";
 
-/**
- * The plan as a SQL file, run top to bottom on one connection. MySQL trigger bodies contain `;`, so statements like that
- * sit in a `delimiter $$` block, as `generateTriggers` writes them.
- */
 export const renderMigrationSQL = (
 	plan: MigrationPlan,
 	dialect: SqlDialect,
@@ -110,7 +106,6 @@ export default defineCommand({
 				}
 
 				const out = resolve(cwd, args.out ?? DEFAULT_DIR);
-				// UTC, so files sort in the order they were generated whichever machine wrote them.
 				const stamp = new Date().toISOString().replace(/\D/g, "").slice(0, 14);
 				const path = out.endsWith(".sql")
 					? out
@@ -119,7 +114,6 @@ export default defineCommand({
 				const content = renderMigrationSQL(plan, database.dialect);
 				const before = await readFile(path, "utf8").catch(() => null);
 
-				// Until the plan is applied, a re-run would plan the same SQL; point at the file already written instead.
 				const candidates = out.endsWith(".sql")
 					? [out]
 					: (await readdir(out).catch(() => []))

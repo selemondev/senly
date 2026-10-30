@@ -1,11 +1,3 @@
-/**
- * Disposable PostgreSQL harness: applies the generated schema and wires the real
- * `drizzleAdapter` → `createInternalAdapter` stack, so money-path tests exercise
- * true ACID behavior the in-memory fakes cannot model.
- *
- * Regenerate `schema.pg.sql` with `generateSQL({ dialect: "postgres" })` over
- * `compileSenlySchemaAtVersion("2026-08-27")` whenever the schema registry changes.
- */
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -91,9 +83,6 @@ export const createTestDatabase = async (): Promise<TestDatabase> => {
 		await pool.query(schemaSql);
 
 		const db = drizzle(pool, { schema });
-		// `drizzleAdapter(...)` returns an adapter *factory* `(options) => DBAdapter`
-		// (the same shape `getBaseAdapter` invokes); the drizzle query path reads
-		// almost nothing from `SenlyOptions`, so a minimal options object suffices.
 		const adapterFactory = drizzleAdapter(db, {
 			provider: "pg",
 			schema,

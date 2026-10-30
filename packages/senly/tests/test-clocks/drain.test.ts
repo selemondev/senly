@@ -17,7 +17,6 @@ const paymentJob = (attemptsMade: number) =>
 		delay: 1_000,
 	}) as unknown as Job;
 
-/** Each poll reads the payment queue's runnable and delayed jobs once; the last poll repeats. */
 const scriptedDeps = (polls: { runnable?: Job[]; delayed?: Job[] }[]) => {
 	let poll = -1;
 	const current = () => polls[Math.min(poll, polls.length - 1)]!;

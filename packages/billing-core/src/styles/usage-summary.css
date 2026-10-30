@@ -1,4 +1,3 @@
-/* One card strip of equal tiles, on the same surface as the invoice list and detail. */
 :where(.senly-usage-summary) {
 	--senly-usage-summary-panel: var(--senly-color-card, #ffffff);
 	--senly-usage-summary-shadow:
@@ -37,8 +36,7 @@
 	padding: 0;
 }
 
-/* No min-width: 0, so a tile whose amount needs more room takes it from its neighbours
- * instead of clipping the digits; notes break anywhere so they never force that width. */
+/* A tile whose amount needs more room takes it from its neighbours instead of clipping the digits. */
 :where(.senly-usage-summary__tile) {
 	display: flex;
 	flex: 1 1 0;
@@ -96,7 +94,6 @@
 	gap: 0 0.75rem;
 }
 
-/* Up or down reads as information, not a warning, so both keep the muted colour. */
 :where(.senly-usage-summary__compare) {
 	display: inline-flex;
 	align-items: center;

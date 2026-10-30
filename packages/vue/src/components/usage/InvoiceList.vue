@@ -16,7 +16,7 @@ export type InvoiceSummary = CoreInvoiceSummary<VNodeChild>;
 
 export type InvoiceListProps = {
 	invoices: InvoiceSummary[];
-	/** Bound by `@select`; rows only become interactive when a listener exists, as in React. */
+	/** Bound by `@select`; rows are interactive only when bound. */
 	onSelect?: (id: string) => void;
 	selectedId?: string;
 	emptyLabel?: VNodeChild;
@@ -32,7 +32,6 @@ const copy = computed(() => ({ ...defaultInvoiceListLabels, ...props.labels }));
 const headingId = useId();
 
 function rowClick(event: MouseEvent, id: string) {
-	// The number button already handled its own click.
 	if (
 		!(event.target instanceof Element) ||
 		event.target.closest("button") === null

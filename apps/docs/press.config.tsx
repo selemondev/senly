@@ -37,8 +37,6 @@ import { GITHUB_URL } from "./src/lib/site";
 const SITE_NAME = "Senly";
 const DOCS_FOLDER = "docs";
 
-// `./db` and `@/billing` in code blocks resolve to the real snippet files by absolute path, since
-// the block folder under `.twoslash/` and the base of `paths` move between Twoslash releases.
 const SNIPPETS_DIR = resolve("snippets").replaceAll("\\", "/");
 const snippetModule = (name: string) =>
 	`export * from "${SNIPPETS_DIR}/${name}";`;
@@ -59,8 +57,6 @@ interface MdastNode {
 	children?: MdastNode[];
 }
 
-// remark-include swaps an `<include>` for its code block with Object.assign, so the code node keeps
-// the element's children (the file path text) and remark-structure indexes that path for search.
 function remarkDropIncludePath() {
 	return (tree: MdastNode) => {
 		const strip = (node: MdastNode) => {
@@ -71,8 +67,6 @@ function remarkDropIncludePath() {
 	};
 }
 
-// The default trail lists the loader root ("Docs") and then the `docs` folder ("Docs"), which the
-// docs layout flattens into that root. Skip the folder so a result's trail matches the sidebar.
 function searchBreadcrumbs(tree: Root, url: string): string[] {
 	const path = findPath(
 		tree.children,
@@ -152,7 +146,6 @@ export default defineConfig({
 			url: "/",
 		},
 		links: [
-			// The desktop header uses Senly's own dropdowns; the mobile menu and docs sidebar list the same links.
 			...NAV_MENUS.map((menu) => ({
 				type: "custom" as const,
 				on: "nav" as const,
@@ -207,7 +200,6 @@ export default defineConfig({
 		],
 		themeSwitch: { enabled: false },
 	},
-	// The site is light only: the landing art and product screens are designed for one theme.
 	renderRoot: createRootLayout({
 		providerProps: {
 			theme: { defaultTheme: "light", forcedTheme: "light", hotKey: false },
@@ -287,7 +279,6 @@ export default defineConfig({
 				}
 			},
 		},
-		// The native renderer is not resolvable from the bundled server output under bun's isolated linker.
 		takumiPlugin({
 			options: { module: takumiWasm },
 			generate(page) {

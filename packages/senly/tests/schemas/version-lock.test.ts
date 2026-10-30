@@ -25,7 +25,6 @@ describe("schema-version immutability lock (F10 / invariant I8)", () => {
 	});
 
 	it("no frozen version's resolved schema has drifted", () => {
-		// A frozen version was edited: revert it and put the change in a new version.
 		expect(computeSchemaVersionLock()).toEqual(committed ?? {});
 	});
 

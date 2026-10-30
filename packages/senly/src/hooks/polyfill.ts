@@ -1,6 +1,5 @@
 import type { AsyncLocalStorage } from "node:async_hooks";
 
-// Fallback for runtimes without AsyncLocalStorage (e.g. Convex); it holds one context, so runs must not overlap.
 class AsyncLocalStoragePolyfill<T> {
 	#current: T | undefined = undefined;
 
@@ -25,7 +24,6 @@ class AsyncLocalStoragePolyfill<T> {
 
 const AsyncLocalStoragePromise: Promise<typeof AsyncLocalStorage | null> =
 	Promise.resolve().then(async () => {
-		// The polyfill has no isolation, so concurrent transactions would clobber each other.
 		try {
 			const mod = await import("node:async_hooks");
 			if (mod?.AsyncLocalStorage) {
@@ -41,7 +39,6 @@ const AsyncLocalStoragePromise: Promise<typeof AsyncLocalStorage | null> =
 				}
 			).AsyncLocalStorage;
 		}
-		// Interchangeable at runtime, but not nominally assignable to `typeof AsyncLocalStorage`.
 		return AsyncLocalStoragePolyfill as unknown as typeof AsyncLocalStorage;
 	});
 

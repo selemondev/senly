@@ -51,14 +51,11 @@ export const DEFAULT_WORKER_OPTIONS: Record<string, WorkerMechanicOpts> = {
 		concurrency: 10,
 		limiter: { max: 100, duration: 1000 },
 	},
-	// Own queue, so an advance never holds a subscription slot while it drains subscription jobs.
 	testClock: {
 		concurrency: 10,
 		limiter: { max: 50, duration: 1000 },
 	},
 };
-
-// Aggressive early for transient failures, plateauing at 18h for outages: about 72h in total.
 
 export const WEBHOOK_RETRY_SCHEDULE_SECONDS = [
 	0,
@@ -74,7 +71,6 @@ export const WEBHOOK_RETRY_SCHEDULE_SECONDS = [
 
 export const MAX_WEBHOOK_ATTEMPTS = WEBHOOK_RETRY_SCHEDULE_SECONDS.length;
 
-/** Adds ±25% jitter by default so deliveries do not all retry at once when an endpoint recovers. */
 export const getWebhookRetryDelay = (
 	attempt: number,
 	jitter = 0.25,
@@ -92,7 +88,6 @@ export const getWebhookRetryDelay = (
 export const DEFAULT_QUEUE_JOB_OPTIONS: Record<string, QueueMechanicOpts> = {
 	webhook: {
 		attempts: MAX_WEBHOOK_ATTEMPTS,
-		// BullMQ resolves "custom" through the webhook worker's settings.backoffStrategy.
 		backoffType: "custom",
 		backoffDelay: 0,
 		jitter: 0,
@@ -117,7 +112,6 @@ export const DEFAULT_QUEUE_JOB_OPTIONS: Record<string, QueueMechanicOpts> = {
 		backoffDelay: 30_000,
 		jitter: 0.5,
 	},
-	// A failed advance is recorded on the clock as FAILED and resumed by advancing again.
 	testClock: {
 		attempts: 1,
 		backoffDelay: 0,

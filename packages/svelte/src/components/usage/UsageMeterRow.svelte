@@ -17,11 +17,10 @@
 	const view = $derived(meterView(meter, formatNumber));
 </script>
 
-{#snippet usedNode()}<!-- A custom formatter can return any string, so only the default format rolls. -->{#if formatNumber === defaultFormatNumber}<AnimatedNumber
+{#snippet usedNode()}{#if formatNumber === defaultFormatNumber}<AnimatedNumber
 			value={meter.used}
 		/>{:else}{view.used}{/if}{/snippet}
 
-<!-- Markup is written without whitespace between tags so textContent matches the React output. -->
 <li class="senly-usage-meters__item" data-tone={view.tone}
 	><div class="senly-usage-meters__row"
 		><span id={labelId} class="senly-usage-meters__name">{meter.name}</span

@@ -121,8 +121,6 @@ export const init = async <Options extends SenlyOptions>(
 		);
 	}
 
-	// Mirror the tunnel plugin's public URL onto the context so provider clients can
-	// use it without knowing about the plugin.
 	ctx.runtimeEvents.subscribe((event) => {
 		if (event.type === "tunnel.connected") {
 			const url = (event.data as { url?: string } | null)?.url;
@@ -157,13 +155,10 @@ export const init = async <Options extends SenlyOptions>(
 		getBaseURL: () => ctx.baseURL,
 		getTunnelURL: () => ctx.tunnelURL,
 	});
-	// Refund reversals run through the provider registry; give it this client so
-	// their ResultURL follows `baseURL` instead of only `SENLY_URL`.
 	paymentRegistry.register(createDarajaProvider(darajaClient));
 	const deliverSimulated = deliverToSenly(runtimeCtx);
 	const darajaClientFor = (testClockId: string | null) => {
 		if (!testClockId) return darajaClient;
-		// A clocked row must never reach Safaricom, even in a process started without test clocks.
 		if (!options.testClocks) throw new TestClocksDisabledError();
 		return createSimulatedDarajaClient({
 			testClockId,
@@ -174,8 +169,6 @@ export const init = async <Options extends SenlyOptions>(
 			getBaseURL: () => ctx.baseURL,
 		});
 	};
-	// Studio connectors observe but never operate: workers and schedulers belong to
-	// the host app's process.
 	if (!isStudioRun()) {
 		createWorkers({
 			context: runtimeCtx,

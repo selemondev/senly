@@ -89,7 +89,6 @@
 	let customValue = $state(untrack(() => initialPrepaidCustomAmount(presets, defaultAmount)));
 	const amount = $derived(prepaidSelectedAmount(choice, customValue));
 
-	// Uncontrolled fields start from their default* prop; every change is written to the bindable so `bind:` works.
 	const initial = untrack(() => ({ network: defaultNetwork, phoneNumber: defaultPhoneNumber }));
 	const network = $derived(networkProp ?? initial.network);
 	const phoneNumber = $derived(phoneNumberProp ?? initial.phoneNumber);
@@ -115,7 +114,6 @@
 
 	let amountError = $state<string | null>(null);
 	let phoneError = $state<string | null>(null);
-	// What the receipt reports, taken at submit so later edits can't change it.
 	let submitted = $state<{
 		request: PrepaidCreditsTopUpRequest;
 		networkLabel: string;
@@ -142,7 +140,6 @@
 	let successTitleElement = $state<HTMLHeadingElement>();
 	let submitFocused = false;
 	let focusInReceipt = false;
-	// The form goes inert as the receipt shows, and back again on Done; keyboard focus follows the visible view.
 	$effect(() => {
 		const shown = receipt;
 		untrack(() => {
@@ -152,7 +149,6 @@
 			}
 			if (!shown && focusInReceipt) {
 				focusInReceipt = false;
-				// The form is still inert when this runs; its attribute clears in the same flush, after effects.
 				void tick().then(() => submitButton?.focus());
 			}
 		});
@@ -469,7 +465,7 @@
 									class="senly-prepaid-credits__retry"
 									onclick={retry}><RenderNode node={labels.retry} /></button
 								>{/if}</p
-						>{/if}<!-- The hint and the approval line share one cell, so the form keeps its height while processing. --><div
+						>{/if}<div
 						class="senly-prepaid-credits__message"
 						data-state={processing ? "approve" : "hint"}
 						><p class="senly-prepaid-credits__approve" aria-hidden="true">{approveText}</p

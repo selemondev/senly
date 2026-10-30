@@ -8,7 +8,6 @@ export {
 	ProviderRegistry,
 } from "./provider-registry";
 
-/** Process-wide; providers register once, at module load. */
 export const paymentRegistry = new ProviderRegistry().register(
 	createDarajaProvider(),
 );

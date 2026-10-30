@@ -1,5 +1,3 @@
-// Raw DB timestamps are Dates, but InvoiceResponse.due_date is unix seconds.
-
 import assert from "node:assert/strict";
 
 import {
@@ -141,8 +139,6 @@ describe.skipIf(skip !== null)(
 				days_until_due: 7,
 			});
 
-			// Backdate so the create-time due_date is already in the past: the invoice
-			// lingered 30d in DRAFT and its stamped due_date (created + 7d) is 23d ago.
 			await kit.pool.query(
 				`update invoices
            set created_at = now() - interval '30 days',
@@ -163,7 +159,6 @@ describe.skipIf(skip !== null)(
 				row.due_date.getTime() > afterFinalize,
 				`re-anchored due_date (${row.due_date.toISOString()}) must be in the FUTURE, not born-overdue`,
 			);
-			// Interval preserved: original was 7d (created+7d), so ~finalizedAt + 7d.
 			const expected = before + 7 * MS_PER_DAY;
 			assert.ok(
 				Math.abs(row.due_date.getTime() - expected) < 5 * 60 * 1000,
@@ -235,7 +230,6 @@ describe.skipIf(skip !== null)(
 			assert.equal(finalized.status, InvoiceStatus.OPEN);
 			assert.equal(finalized.amount_due, AMOUNT);
 
-			// Model the hosted /pay page creating a linked intent for exactly the due.
 			const intent = await kit.internalAdapter.createPaymentIntent({
 				amount: finalized.amount_due,
 				currency: Currency.KES,
@@ -268,7 +262,6 @@ describe.skipIf(skip !== null)(
 		it("returns only OPEN SEND_INVOICE due invoices, oldest-due first, bounded by limit", async () => {
 			const customer = await seedCustomer();
 
-			// Forces each invoice into an exact (status, method, due_date) shape so the scan's filters and ordering run.
 			const seedInvoice = async (opts: {
 				method: CollectionMethod;
 				status: InvoiceStatus;
@@ -326,7 +319,7 @@ describe.skipIf(skip !== null)(
 			await seedInvoice({
 				method: CollectionMethod.SEND_INVOICE,
 				status: InvoiceStatus.OPEN,
-				dueOffsetDays: 30, // beyond `before`
+				dueOffsetDays: 30,
 			});
 
 			const before = new Date(Date.now() + 1 * MS_PER_DAY);
@@ -349,7 +342,6 @@ describe.skipIf(skip !== null)(
 				(results[0]!.due_date ?? 0) <= (results[1]!.due_date ?? 0),
 				"results must be ordered oldest-due first",
 			);
-			// The limited slice must be the oldest-due pair, so the earliest-due rows never starve.
 			const returnedNumbers = results.map((r) => r.number);
 			assert.deepEqual(
 				returnedNumbers,
@@ -455,7 +447,6 @@ describe.skipIf(skip !== null)(
 				"a second non-terminal intent on one invoice must violate payment_intent_open_invoice_idx",
 			);
 
-			// The index is partial: once the first intent is terminal, a retry is allowed.
 			await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
 				first.id,
 				NON_TERMINAL_PI_STATUSES,
@@ -484,7 +475,6 @@ describe.skipIf(skip !== null)(
 			});
 			await setBalance(invoice.number, 10_000);
 			await kit.internalAdapter.finalizeInvoice(invoice.id);
-			// Put it exactly at its due date so planDunningAction selects "due".
 			await kit.pool.query(
 				`update invoices set due_date = now(), customer_email = $1 where number = $2`,
 				[`due-${Date.now()}@example.com`, invoice.number],

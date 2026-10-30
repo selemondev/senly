@@ -111,8 +111,6 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/* Recharts sizes axis labels with the page's body font; visible overflow keeps a label that
- * measured narrower than it renders from being cut at the plot edge. */
 :where(.senly-usage-chart__plot .recharts-surface) {
 	overflow: visible;
 }

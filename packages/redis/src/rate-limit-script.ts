@@ -1,7 +1,3 @@
-/**
- * Sliding-window log limit on KEYS[1]; ARGV is [now, windowMs, max, member] and only admitted requests are stored.
- * Returns [admitted (0|1), count, remaining, reset], where reset is the earliest epoch ms another request can pass.
- */
 export const RATE_LIMIT_CONSUME_SCRIPT = `
 local now = tonumber(ARGV[1])
 local windowMs = tonumber(ARGV[2])

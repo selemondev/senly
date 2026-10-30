@@ -14,7 +14,6 @@ import {
 
 export type SendGridClient = Pick<typeof sendgrid, "send" | "setApiKey">;
 
-// The export is a MailService instance, but its export-assignment type omits the constructor.
 const SendGridMailService = sendgrid.constructor as new () => SendGridClient;
 
 export interface SendGridAdapterOptions extends EmailAdapterOptions {

@@ -18,7 +18,6 @@ export const fixedClock = (testClockId: string, at: Date): Clock => {
 	return { testClockId, now: () => new Date(ms) };
 };
 
-// Imported statically, unlike the other scopes: `now()` is synchronous and cannot await the polyfill.
 const storage = (): AsyncLocalStorage<Clock> => {
 	const context = __getSenlyGlobal().context;
 	context.clockAsyncStorage ??= new AsyncLocalStorage<Clock>();

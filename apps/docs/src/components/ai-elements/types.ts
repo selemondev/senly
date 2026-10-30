@@ -1,4 +1,3 @@
-/** Tool part states, matching the AI SDK's `ToolUIPart["state"]` without depending on `ai`. */
 export type ToolState =
 	| "input-streaming"
 	| "input-available"

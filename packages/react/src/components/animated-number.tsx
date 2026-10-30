@@ -16,7 +16,7 @@ export type AnimatedNumberProps = {
 	className?: string;
 };
 
-/** A number that rolls its digits to each new value; the server renders the formatted string. */
+/** A number that rolls its digits to each new value. */
 export function AnimatedNumber({
 	value,
 	locales,

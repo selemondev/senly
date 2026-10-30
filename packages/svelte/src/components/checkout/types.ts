@@ -134,7 +134,7 @@ export type PrepaidCreditsLabels = CorePrepaidCreditsLabels<RenderableNode>;
 
 export type PrepaidCreditsProps = {
 	balance: number;
-	/** What the meter measures the balance against, e.g. average monthly spend. Hides the meter when unset. */
+	/** Amount the meter measures the balance against, e.g. average monthly spend. Unset hides the meter. */
 	baseline?: number;
 	dailyUsage?: number;
 	/** Balance at or below which the card turns amber. Defaults to 20% of `baseline`. */
@@ -156,7 +156,7 @@ export type PrepaidCreditsProps = {
 	onTopUp?: (request: PrepaidCreditsTopUpRequest) => void;
 	/** Called by the retry link after a failure; without it the last request is sent again. */
 	onRetry?: () => void;
-	/** Called from the success view; the host usually sets `status` back to "idle". */
+	/** Called from the success view. */
 	onDone?: () => void;
 	/** Failure message; defaults to `labels.failed`. */
 	error?: RenderableNode;

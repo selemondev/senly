@@ -27,7 +27,6 @@ const props = withDefaults(
 );
 
 const openFromRow = (event: MouseEvent, id: string) => {
-	// Buttons in the row handle their own clicks.
 	if (
 		!(event.target instanceof Element) ||
 		event.target.closest("button") === null

@@ -104,7 +104,6 @@ export const inspectBilling = async (input: {
 	const { project, framework } = input;
 	const { cwd } = project;
 	const pkg = await readManifest(join(cwd, "package.json"));
-	// Next.js serves a root app/ over src/app, so the layout follows whichever router folder is there.
 	const srcDir =
 		framework === "next"
 			? (await exists(join(cwd, "src/app"), "dir")) ||
@@ -201,7 +200,6 @@ const planAgentFile = (change: FileChange): PlannedFile => ({
 	manual: "",
 });
 
-/** Whether a `.gitignore` line ignores the root file `name`; negations and folder-only patterns never match. */
 const ignores = (line: string, name: string): boolean => {
 	const pattern = line
 		.trim()
@@ -266,8 +264,6 @@ export const planInit = async (input: {
 			input.tunnel,
 		);
 		files.push(planned);
-		// By what the file ends up importing, so a re-run still installs what an earlier --no-install run skipped, and a
-		// user's own billing file (say, on MySQL) doesn't pull in pg.
 		dependencies.push(
 			...file.dependencies.filter(
 				(name) =>

@@ -27,7 +27,6 @@ test.describe("light pane", () => {
 		await expect(screen.getByRole("heading", "Dialog")).toHaveCount(1);
 	});
 
-	// The trigger tap timed out in the first run; needs investigation before enabling.
 	test.skip("Edit profile dialog closes on Escape and returns focus to its trigger", async ({
 		screen,
 		browser,
@@ -65,7 +64,6 @@ test.describe("light pane", () => {
 		);
 	});
 
-	// The toast's Close button has no matching accessible name in the rendered tree yet.
 	test.skip("toast appears and can be dismissed", async ({ screen }) => {
 		await screen.getByRole("button", "Show toast").tap();
 		await expect(

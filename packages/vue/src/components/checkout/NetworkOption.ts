@@ -6,7 +6,6 @@ import type { CheckoutNetwork } from "./types";
 
 export interface NetworkOptionProps {
 	network: CheckoutNetwork;
-	/** BEM block the option's classes hang off, e.g. `senly-checkout`. */
 	block: string;
 }
 

@@ -3,7 +3,6 @@ import { relations } from "drizzle-orm";
 import type { SchemaIR } from "./drizzle-ir";
 import { toCamelIdentifier } from "./identifier";
 
-// A plain `Omit` on a union keeps only the members' shared keys.
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
 	? Omit<T, K>
 	: never;
@@ -45,7 +44,6 @@ const uniqueKey = (base: string, used: Set<string>): string => {
 	return candidate;
 };
 
-// A shared `relationName` pairs both sides and lets several foreign keys join the same two tables.
 const planRelations = (
 	ir: SchemaIR,
 	propsByTable: Map<string, Map<string, string>>,
@@ -169,7 +167,6 @@ export const generateRelationsSource = (
 	if (plan.size === 0) return "";
 
 	const blocks: string[] = [];
-	// Table declaration order keeps the output stable.
 	for (const table of Object.values(ir.tables)) {
 		const planned = plan.get(table.tableName);
 		if (!planned || planned.length === 0) continue;

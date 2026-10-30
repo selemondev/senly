@@ -1,6 +1,5 @@
 import type { InferInsert, InferSelect } from "@senly/schema";
 
-// A type-only import hovers as `any` in twoslash; the page hides this comment.
 // oxlint-disable-next-line typescript/consistent-type-imports
 import { invoices } from "./sample-schema";
 

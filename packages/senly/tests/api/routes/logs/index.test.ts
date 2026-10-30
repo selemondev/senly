@@ -55,7 +55,6 @@ describe("GET /logs/stream", () => {
 			),
 			asResponse: true,
 		} as never)) as Response;
-		// Replay is enqueued on connect; closing the stream lets the body end.
 		abort.abort();
 
 		const [connected, ...replayed] = await logFrames(response);
@@ -65,7 +64,6 @@ describe("GET /logs/stream", () => {
 			type: "customer.updated",
 			data: { domain: "customer" },
 		});
-		// The record is sent as logged: the facets stay nested.
 		expect(replayed[0]).not.toHaveProperty("domain");
 	});
 });

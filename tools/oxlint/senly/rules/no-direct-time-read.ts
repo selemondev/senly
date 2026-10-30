@@ -1,7 +1,6 @@
 import type { ESTree, Scope, SourceCode } from "@oxlint/plugins";
 import { defineRule } from "@oxlint/plugins";
 
-// oxlint has no `no-restricted-syntax`, so the selectors live in a rule.
 const isGlobalDate = (
 	sourceCode: SourceCode,
 	expression: ESTree.Node,

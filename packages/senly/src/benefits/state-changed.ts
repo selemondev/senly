@@ -30,8 +30,6 @@ const bumpStateVersion = async (
 	}
 };
 
-// The version bump and the event must commit or roll back with the change they describe.
-// A deleted customer has no state to signal; failing here would undo the change itself (e.g. a revoke).
 export const emitCustomerStateChanged = async (
 	ctx: CustomerStateChangedContext,
 	customerId: string,

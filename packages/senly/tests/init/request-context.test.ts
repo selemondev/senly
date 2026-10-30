@@ -11,7 +11,6 @@ describe("instance request handler", () => {
 	const savedStudio = process.env.SENLY_STUDIO;
 
 	beforeEach(() => {
-		// Skips boot-time environment validation, which this handler test does not exercise.
 		process.env.SENLY_STUDIO = "1";
 	});
 
@@ -21,8 +20,6 @@ describe("instance request handler", () => {
 	});
 
 	test("keeps concurrent requests on their own request id", async () => {
-		// Both requests are held after the request-id middleware until both have
-		// run it, so each handler runs after the other request assigned its id.
 		const gate = Promise.withResolvers<void>();
 		let arrived = 0;
 		const holdUntilBothArrive = createPaymentMiddleware(async () => {

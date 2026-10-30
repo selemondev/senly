@@ -11,7 +11,6 @@ import {
 } from "../../src/chart/transition";
 import type { UsageChartDatum } from "../../src/chart/types";
 
-// 548 x 238 leaves a 500 x 200 plot at (48, 8), so the baseline sits at y 208.
 const size = { width: 548, height: 238, measureText: () => 10 };
 const series = [
 	{ key: "calls", label: "API calls" },
@@ -67,7 +66,6 @@ describe("usageChartFrame", () => {
 		const frame = usageChartFrame(null, to, 0.25);
 		const calls = frame.areas[0]!;
 		expect(calls.linePath).toBe(to.areas[0]!.linePath);
-		// Points span x 48..548; the rect is as tall as the baseline plus the truncated 1.5px stroke.
 		expect(calls.reveal).toEqual({ x: 48, y: 0, width: 125, height: 209 });
 		expect(usageChartFrame(null, to, 1).areas[0]!.reveal).toBeNull();
 	});
@@ -77,7 +75,6 @@ describe("usageChartFrame", () => {
 		const frame = usageChartFrame(from, geometry(after), 0.5);
 		const points = frame.areas[0]!.points;
 		expect(frame.areas[0]!.reveal).toBeNull();
-		// calls goes 0 → 100 at Mar 1 (y 208 → 8) and 100 → 0 at Mar 3.
 		expect(points[0]).toEqual({ x: 48, y: 108 });
 		expect(points[2]).toEqual({ x: 548, y: 108 });
 	});
@@ -95,7 +92,6 @@ describe("usageChartFrame", () => {
 	it("stretches previous points over a longer series by index", () => {
 		const from = usageChartFrameOf(geometry(before.slice(0, 1)));
 		const frame = usageChartFrame(from, geometry(before), 0.5);
-		// One old point at x 298 (centred) is the start for all three new points.
 		expect(frame.areas[0]!.points.map((p) => p.x)).toEqual([173, 298, 423]);
 	});
 
@@ -112,7 +108,6 @@ describe("usageChartFrame", () => {
 	it("raises a segment that was zero from its stack position, not the baseline", () => {
 		const from = usageChartFrameOf(geometry(after, { type: "bar" }));
 		const to = geometry(before, { type: "bar" });
-		// sms at Mar 2 is 0 in `after`, so it starts as a zero-height item on top of calls.
 		const start = from.bars[1]!.items[1]!;
 		expect(start.height).toBe(0);
 		expect(start.y).toBe(from.bars[0]!.items[1]!.y);

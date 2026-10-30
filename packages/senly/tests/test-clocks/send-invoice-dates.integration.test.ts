@@ -1,4 +1,3 @@
-// A SEND_INVOICE monthly subscription on a clock frozen at 2030-01-01 dates every period and due date from the clock.
 import { BillingInterval, Currency, Price, Product } from "@senly/shared";
 import {
 	afterAll,
@@ -21,7 +20,6 @@ const unavailable = testClockUnavailable();
 const unix = (iso: string) => Date.parse(iso) / 1000;
 const DAY = 24 * 60 * 60;
 
-/** One calendar month after `unixStart`, clamped to the target month's last day like the product. */
 const oneMonthAfter = (unixStart: number): number => {
 	const start = new Date(unixStart * 1000);
 	const year = start.getUTCFullYear();
@@ -150,7 +148,6 @@ describe.skipIf(unavailable !== null).each(["adapter", "pool"] as const)(
 				current_period_end: unix("2030-03-01T00:00:00Z"),
 			});
 
-			// A send-invoice draft auto-finalizes at period end; its past due date moves to finalization plus the same 14 days.
 			const invoices = await invoicesFor(subscription.id);
 			expect(invoices).toHaveLength(2);
 			const [opening, renewal] = invoices;
@@ -174,7 +171,6 @@ describe.skipIf(unavailable !== null).each(["adapter", "pool"] as const)(
 		}, 240_000);
 
 		it("dates a real-time customer's subscription from the wall clock", async () => {
-			// A month-end start pins the clamping (Jan 31 renews on Feb 28) whatever day the suite runs.
 			vi.useFakeTimers({
 				toFake: ["Date"],
 				now: new Date("2031-01-31T10:00:00Z"),

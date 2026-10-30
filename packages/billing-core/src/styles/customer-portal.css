@@ -12,13 +12,11 @@
 		0 0 0 1px rgb(19 19 22 / 10%), 0 1px 2px -1px rgb(19 19 22 / 8%),
 		0 2px 4px rgb(19 19 22 / 6%);
 	--senly-portal-panel: var(--senly-color-card, #ffffff);
-	/* The sidebar takes the same brand tint as the checkout summary and the invoice band. */
 	--senly-portal-tint: color-mix(
 		in srgb,
 		var(--senly-color-brand, #ff5800) 6%,
 		var(--senly-portal-panel)
 	);
-	/* Muted text pulled toward the foreground so it keeps 4.5:1 on the tint in either theme. */
 	--senly-portal-tint-muted: color-mix(
 		in srgb,
 		var(--senly-color-muted-foreground, #5f5f6f) 72%,
@@ -40,7 +38,7 @@
 	position: relative;
 	container: senly-portal / inline-size;
 	width: 100%;
-	/* Fixed so switching sections never moves the page; taller sections scroll inside. Set --senly-portal-height to resize. */
+	/* Fixed so switching sections never moves the page; taller sections scroll inside. */
 	height: var(--senly-portal-height, 35rem);
 	overflow: hidden;
 	border-radius: var(--senly-radius-surface, 0.75rem);
@@ -273,7 +271,6 @@
 	overflow: hidden;
 }
 
-/* Only the content scrolls; the header stays put and the edges fade while more lies that way. One class of specificity so the size beats scroll-fade-list.css, which loads later. */
 :where(.senly-customer-portal) .senly-customer-portal__body {
 	--senly-scroll-fade-size: 2.5rem;
 	flex: 1;
@@ -354,7 +351,6 @@
 	flex-direction: column;
 	gap: 0;
 	padding: 0.25rem 1.5rem 1.5rem;
-	/* Switching sections is frequent, so the new panel only fades in. */
 	animation: senly-portal-fade 150ms var(--senly-portal-ease-out) both;
 }
 
@@ -480,7 +476,6 @@
 	flex-shrink: 0;
 }
 
-/* Remove and Cancel plan: quiet buttons in the danger tone. One class of specificity so they beat hold-to-confirm.css, which loads later. */
 :where(.senly-customer-portal) .senly-customer-portal__danger {
 	--senly-hold-ink: var(--senly-color-destructive-subtle-foreground, #c12633);
 }
@@ -526,7 +521,6 @@
 	}
 }
 
-/* Shared surface for the method list, billing details and invoice tables: rows span the card, so dividers do too. */
 :where(
 	.senly-customer-portal__methods,
 	.senly-customer-portal__details,
@@ -559,7 +553,6 @@
 	box-shadow: inset 0 1px 0 var(--senly-color-border, rgb(19 19 22 / 8%));
 }
 
-/* Wide enough for a lockup like M-Pesa's; a square mark like Airtel's sits centred. */
 :where(.senly-customer-portal__method-icon) {
 	display: inline-grid;
 	flex-shrink: 0;
@@ -577,7 +570,6 @@
 	height: 0.875rem;
 }
 
-/* Brand marks are drawn for a light ground, so the tile stays white in the dark theme too. */
 :where(.senly-customer-portal__method-icon[data-logo]) {
 	background-color: #ffffff;
 }
@@ -828,7 +820,6 @@
 		var(--senly-color-brand, #ff5800) 12%,
 		transparent
 	);
-	/* Pulled toward the foreground so it keeps 4.5:1 on its own tint in either theme. */
 	color: color-mix(
 		in srgb,
 		var(--senly-color-brand-emphasis, #c94600) 85%,
@@ -876,7 +867,6 @@
 	width: 100%;
 }
 
-/* One class of specificity so the portal's flat layout wins over the standalone card regardless of import order. */
 :where(.senly-customer-portal) .senly-customer-portal__usage {
 	overflow: visible;
 	margin-top: 0.25rem;
@@ -908,7 +898,6 @@
 	margin-top: 1rem;
 }
 
-/* One class of specificity so the portal's flat chart wins over the standalone card regardless of import order. */
 :where(.senly-customer-portal) .senly-customer-portal__chart {
 	gap: 0.75rem;
 	margin-top: 1.25rem;
@@ -960,7 +949,6 @@
 	white-space: nowrap;
 }
 
-/* Labels wrap and amounts stay whole: a rolling number cannot show an ellipsis. */
 :where(.senly-customer-portal__line > :first-child) {
 	min-width: 0;
 	white-space: normal;
@@ -1196,7 +1184,6 @@
 	grid-template-rows: 1fr;
 }
 
-/* Scrolls sideways when the plans outgrow a narrow pane, so feature names keep their column. */
 :where(.senly-customer-portal__compare-inner) {
 	min-height: 0;
 	overflow: auto hidden;
@@ -1302,7 +1289,6 @@
 	flex-wrap: wrap;
 }
 
-/* Each total draws its divider outside its top-left edge; the card clips the ones on its own edges, so rows can wrap. */
 :where(.senly-customer-portal__total) {
 	display: flex;
 	flex: 1 1 0;
@@ -1560,7 +1546,6 @@
 	background-color: rgb(255 255 255 / 4%);
 }
 
-/* One class of specificity so it beats @senly/ui/button's zero-specificity size rule whatever order the stylesheets load in. */
 :where(.senly-customer-portal) .senly-customer-portal__subscribe {
 	width: 100%;
 	height: 2.25rem;
@@ -1571,7 +1556,6 @@
 	transform: scale(0.97);
 }
 
-/* The status rules carry one class of specificity so they beat @senly/ui/badge whatever order the stylesheets load in. */
 :where(.senly-customer-portal) .senly-customer-portal__status {
 	gap: 0.375rem;
 	border-color: transparent;
@@ -1696,7 +1680,6 @@
 	initial-value: 2.5rem;
 }
 
-/* The fade shrinks to nothing at the scroll end; with no overflow the timeline is inactive. */
 @keyframes senly-portal-nav-fade {
 	from {
 		--senly-portal-nav-fade: 2.5rem;
@@ -1781,12 +1764,11 @@
 		row-gap: 0.5rem;
 	}
 
-	/* Counted at 8rem when the row wraps, so the actions drop to their own row before the name and badge get squeezed. */
 	:where(.senly-customer-portal__method-text) {
 		flex-basis: 8rem;
 	}
 
-	/* Icon only, so the header keeps one row; the button keeps its name through aria-label. */
+	/* Icon only, so the header keeps one row. */
 	:where(.senly-customer-portal__add-label) {
 		display: none;
 	}

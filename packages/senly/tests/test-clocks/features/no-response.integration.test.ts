@@ -1,5 +1,3 @@
-// A customer who never answers the STK prompt: no callback arrives, and the status check five minutes
-// of clock time later fails the payment.
 import {
 	CollectionMethod,
 	EventsEnum,
@@ -91,7 +89,6 @@ describe.skipIf(skip !== null)(
 			expect(pushed?.test_clock_id).toBe(clock.id);
 			expect(pushed?.status).not.toBe(PaymentIntentStatus.FAILED);
 
-			// Four minutes in, no callback came and the status check is not due yet.
 			await app.advance(clock.id, new Date(START.getTime() + 4 * MINUTE_MS));
 			expect((await intentOf())?.status).toBe(pushed?.status);
 			expect(await app.events(EventsEnum.PAYMENT_INTENT_FAILED)).toEqual([]);

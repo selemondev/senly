@@ -30,8 +30,7 @@
 		...rest
 	}: Props = $props();
 
-	// bits-ui's single mode renders radios with aria-checked; Base UI keeps toggle buttons with
-	// aria-pressed, so the group always runs bits-ui in multiple mode and enforces single here.
+	// Runs bits-ui in multiple mode to keep Base UI's aria-pressed toggle buttons, at the cost of enforcing single mode here.
 	function select(next: string[]) {
 		const resolved = multiple
 			? next

@@ -4,8 +4,6 @@ export const webHookEndpointSchema = defineTable(
 	"webhook_endpoints",
 	{
 		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
-		// Bounded to fit the portable unique-key ceilings (2600-byte shared
-		// B-tree entry / InnoDB 3072 bytes at utf8mb4): 600 chars * 4B + 2.
 		url: column.string("url", { length: 600 }).notNull(),
 		description: column.text("description"),
 		enabledEvents: column.json("enabled_events").notNull(),

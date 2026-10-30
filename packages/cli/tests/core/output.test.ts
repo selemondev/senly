@@ -190,7 +190,6 @@ describe("createOutput human framing", () => {
 		try {
 			const spin = createOutput({ json: false, color: true }).spinner();
 			spin.start("Checking your setup");
-			// An animated spinner hides the cursor and draws its label on a timer; a plain one prints it at once.
 			expect(stdout.join("")).toContain("Checking your setup");
 			spin.stop("Ran 8 checks");
 			expect(stdout.join("")).not.toContain("\u001b[?25l");

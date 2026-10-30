@@ -173,7 +173,6 @@ export function PortalDemo() {
 
 	return (
 		<CustomerPortal
-			// Matches the hero stage, so the card is the same size there and in its section.
 			className="w-full [--senly-portal-height:37.875rem]"
 			customer={{ name: "Ada Lovelace", email: "ada@acme.dev" }}
 			subscription={subscription}

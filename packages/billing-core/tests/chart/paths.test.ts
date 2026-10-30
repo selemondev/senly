@@ -24,7 +24,6 @@ describe("monotoneLinePath", () => {
 		).toBe("M0,10L30,40");
 	});
 
-	// Expected strings come from recharts 3.10.1's vendored d3-shape, which leaves coordinates unrounded.
 	it("matches d3's curveMonotoneX for three points", () => {
 		expect(
 			monotoneLinePath([

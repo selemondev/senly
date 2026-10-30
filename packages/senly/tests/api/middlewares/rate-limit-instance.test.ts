@@ -20,7 +20,6 @@ import { DEFAULT_VERSION } from "@/core/utils/version";
 const SAFARICOM_IP = "196.201.214.200";
 const CLIENT_A = "203.0.113.1";
 const CLIENT_B = "203.0.113.2";
-// A valid create body, so the customer route reaches its limiter.
 const CUSTOMER = { email: "customer@example.com" };
 
 type Consumed = { key: string; maxRequests: number; windowSeconds: number };
@@ -117,7 +116,6 @@ describe("instance rate limiting", () => {
 	let consumed: Consumed[];
 
 	beforeEach(() => {
-		// Skips boot-time environment validation, which these tests do not exercise.
 		process.env.SENLY_STUDIO = "1";
 		consumed = installCountingRedis();
 		warnings = [];

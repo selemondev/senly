@@ -76,7 +76,6 @@ describe("paymentCapturedPosting", () => {
 	});
 
 	it("books a whole-shilling over-collection as a customer credit (settlement difference)", () => {
-		// 1050 is collected at the ceil'd shilling (1100): clearing debits the cash that moved and the extra 50 is customer credit.
 		const group = paymentCapturedPosting({
 			amount: 1050,
 			tax: 0,

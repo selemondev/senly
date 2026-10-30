@@ -1,6 +1,3 @@
-// better-call's `generator()` shares module-level state, emits only GET and POST, collides
-// methods on one path and leaves rou3 `:id` syntax in the document, so Senly has its own.
-
 import { SenlyError } from "@senly/errors";
 import * as z from "zod";
 
@@ -73,24 +70,20 @@ const OPENAPI_METHODS: Record<string, true> = {
 	trace: true,
 };
 
-// OpenAPI has no wildcard operation, so a `"*"` endpoint is documented as these five methods.
 const WILDCARD_METHODS = ["get", "post", "put", "patch", "delete"] as const;
 
 const COMPONENT_REF_PREFIX = "#/components/schemas/";
 
-/** First path segments whose humanized tag name would be wrong. */
 const TAG_DISPLAY_NAMES: Record<string, string> = {
 	checkout: "Checkout Sessions",
 	invoice_line_items: "Invoice Items",
 };
 
-/** Export names of request schemas convert with zod's `input` view. */
 const REQUEST_SCHEMA_PATTERN =
 	/(?:Request|Create|Update|Retrieve|Delete|List|Query)Schema$/;
 
 const JSON_MEDIA_TYPE = "application/json";
 
-/** Methods with no body semantics, so an expanded wildcard endpoint never documents a GET body. */
 const BODYLESS_METHODS: Record<string, true> = {
 	get: true,
 	head: true,
@@ -169,7 +162,6 @@ type DocumentedEndpoint = {
 	methods: string[];
 	operationId: string | null;
 	openapi: JsonRecord;
-	/** Registered schemas are erased to `z.any()` at runtime and arrive as `bodySchemaName` instead. */
 	body: unknown;
 	bodySchemaName: string | null;
 	params: unknown;
@@ -246,8 +238,6 @@ const readEndpoint = (
 		key,
 		path,
 		methods,
-		// Senly declares `operationId` at the endpoint's TOP level; better-call
-		// only ever read it from `metadata.openapi`.
 		operationId: topLevelOperationId ?? metadataOperationId,
 		openapi,
 		body: options.body,
@@ -323,7 +313,6 @@ const buildParameters = (
 	return [...documented, ...derived];
 };
 
-// Declared tags win; otherwise the first path segment becomes the tag so the sidebar can group it.
 const readTags = (openapi: JsonRecord, template: string): string[] => {
 	const declared = Array.isArray(openapi.tags)
 		? openapi.tags.filter(
@@ -346,7 +335,6 @@ const readTags = (openapi: JsonRecord, template: string): string[] => {
 			.map((word) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`)
 			.join(" ");
 
-	// Never emit a `Default` bucket: an untaggable path stays untagged.
 	return derived.length > 0 ? [derived] : [];
 };
 
@@ -399,8 +387,6 @@ const rewriteRefs = (
 	return result;
 };
 
-// zod puts shared sub-schemas in a local `$defs` block whose refs dangle once inlined under
-// `components.schemas`, so each def is hoisted to its own component.
 const hoistDefs = (
 	componentName: string,
 	schema: JsonRecord,
@@ -439,7 +425,6 @@ const hoistDefs = (
 	return hoisted;
 };
 
-// zod writes a computed `default` after `override` runs, so `override` marks it for `dropComputedDefaults`.
 const COMPUTED_DEFAULT = "x-senly-computed-default";
 
 // STRUCTURAL: walks the untyped JSON Schema document to drop the marker and its computed default.
@@ -465,8 +450,6 @@ const dropComputedDefaults = (node: unknown): unknown => {
 	return result;
 };
 
-// zod calls function defaults while converting, so unstable or `Date` defaults are dropped
-// to keep generation time out of the document.
 const toJsonSchema = (
 	schema: z.ZodType,
 	io: "input" | "output",
@@ -496,7 +479,7 @@ const toJsonSchema = (
 	return isRecord(normalized) ? normalized : null;
 };
 
-/** Returns `null` instead of throwing for a deprecated version or missing export, so the document never 500s. */
+/** Returns the version's named schema, or `null` for a deprecated version or missing export. */
 export const readVersionedSchema = (
 	version: ApiVersion,
 	schemaName: RegisteredSchemaName,
@@ -533,7 +516,6 @@ const buildPathParamSchemas = (
 	return schemas;
 };
 
-// Returns `null` when the component has no registered schema; the dangling-`$ref` check reports it.
 const resolveComponent = (
 	version: ApiVersion,
 	componentName: string,
@@ -564,8 +546,6 @@ const componentNameFromRef = (ref: string): string | null =>
 		? ref.slice(COMPONENT_REF_PREFIX.length)
 		: null;
 
-// Returns `null` unless the component name resolves back to this export and converts with
-// `io: "input"`; otherwise the `$ref` would point at the response view.
 const componentNameForRequestSchema = (schemaName: string): string | null => {
 	if (!REQUEST_SCHEMA_PATTERN.test(schemaName)) {
 		return null;
@@ -577,7 +557,6 @@ const componentNameForRequestSchema = (schemaName: string): string | null => {
 		: null;
 };
 
-// Registered schemas are erased to `z.any()` at runtime, so they are resolved by export name.
 const buildRequestBody = (
 	version: ApiVersion,
 	endpoint: DocumentedEndpoint,
@@ -607,7 +586,6 @@ const buildRequestBody = (
 	}
 
 	const requestBody: JsonRecord = {};
-	// A schema that accepts `undefined` documents a body the caller may omit.
 	if (!schema.safeParse(undefined).success) {
 		requestBody.required = true;
 	}
@@ -616,7 +594,6 @@ const buildRequestBody = (
 	return requestBody;
 };
 
-// Follows refs transitively because a converted component can reference further components.
 const buildComponentSchemas = (
 	version: ApiVersion,
 	paths: Record<string, unknown>,
@@ -672,7 +649,7 @@ const buildComponentSchemas = (
 	return sorted;
 };
 
-/** Throws on any `$ref` without an emitted component, which would render as an empty schema in the reference UI. */
+/** Throws on any `$ref` without an emitted component. */
 export const assertNoDanglingRefs = (document: OpenApiDocument) => {
 	const refs = new Set<string>();
 	collectRefs(document.paths, refs);
@@ -744,7 +721,7 @@ const resolveServerUrl = <Options extends SenlyOptions>(
 
 type ApiVersionSummary = { deprecated: boolean };
 
-/** Excludes deprecated versions because `getSchema` refuses them; `registry` is injectable for tests. */
+/** Lists the API versions that are not deprecated. */
 export const listApiVersions = (
 	registry: Record<string, ApiVersionSummary> = API_VERSIONS,
 ): { versions: string[]; current: string } => {
@@ -790,8 +767,6 @@ export const buildOpenApiDocument = async <Options extends SenlyOptions>(
 		for (const method of endpoint.methods) {
 			const baseOperationId =
 				endpoint.operationId ?? slugifyOperationId(method, template);
-			// A single endpoint declaring several methods (an array, or
-			// better-call's `"*"`) needs one id per emitted operation.
 			const operationId =
 				endpoint.methods.length > 1
 					? `${baseOperationId}_${method}`
@@ -819,7 +794,6 @@ export const buildOpenApiDocument = async <Options extends SenlyOptions>(
 				operation.parameters = structuredClone(parameters);
 			}
 
-			// A hand-written body always wins over the synthesized one.
 			if (isRecord(endpoint.openapi.requestBody)) {
 				operation.requestBody = structuredClone(endpoint.openapi.requestBody);
 			} else if (requestBody && !BODYLESS_METHODS[method]) {

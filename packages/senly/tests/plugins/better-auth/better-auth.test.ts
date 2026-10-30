@@ -51,7 +51,6 @@ describe("betterAuth plugin manifest", () => {
 
 	it("infers the typed SDK namespace shape", () => {
 		type Namespaces = PluginNamespacesFromPlugins<[typeof plugin]>;
-		// rpc endpoints appear; server/http-scoped endpoints must not.
 		type Keys = keyof Namespaces["betterAuth"];
 		const rpcKeys: Keys[] = ["getSession", "getCustomer", "requireCustomer"];
 		expect(rpcKeys).toHaveLength(3);

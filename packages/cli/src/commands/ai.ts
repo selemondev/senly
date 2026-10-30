@@ -39,7 +39,6 @@ const isHeadless = (agent: AgentId): agent is HeadlessAgent =>
 const BINARIES: Record<HeadlessAgent, string> = {
 	claude: "claude",
 	codex: "codex",
-	// The installer links both `agent` and `cursor-agent`; `agent` is too generic a name to trust on a PATH.
 	cursor: "cursor-agent",
 	gemini: "gemini",
 	copilot: "copilot",
@@ -58,10 +57,6 @@ export interface AgentCommand {
 	args: string[];
 }
 
-/**
- * The headless invocation for `agent`, allowed to edit files in the project but nothing broader. Null for agents with no
- * command-line mode.
- */
 export function agentCommand(
 	agent: HeadlessAgent,
 	prompt: string,
@@ -91,7 +86,6 @@ export function agentCommand(
 				args: ["-p", prompt, "--approval-mode", "auto_edit"],
 			};
 		case "cursor":
-			// Without --force, print mode only proposes edits.
 			return { bin: BINARIES.cursor, args: ["-p", "--force", prompt] };
 		case "copilot":
 			return {
@@ -124,7 +118,6 @@ const findOnPath = async (
 	env: NodeJS.ProcessEnv,
 ): Promise<string | null> => {
 	const dirs = (env.PATH ?? env.Path ?? "").split(delimiter).filter(Boolean);
-	// npm puts an extensionless sh script next to each .cmd shim on Windows; Windows can't run it, so require an extension.
 	const exts =
 		process.platform === "win32"
 			? (env.PATHEXT ?? ".EXE;.CMD;.BAT").split(";").filter(Boolean)
@@ -174,23 +167,15 @@ export interface AgentLaunch {
 	input?: string;
 }
 
-// The prompt is free text (newlines, `|`, `&`, backticks), so it never goes through cmd.exe. Windows only runs .cmd and
-// .bat shims through it, so for those the prompt goes on stdin, which each of these CLIs documents reading.
 const STDIN_TASK = `"Do the task described in the input."`;
 const STDIN_ARGS: Record<HeadlessAgent, string[] | null> = {
-	// `cat file | claude -p "query"`: piped input plus the query.
 	claude: ["-p", STDIN_TASK, "--permission-mode", "acceptEdits"],
-	// `codex exec -` reads the whole prompt from stdin.
 	codex: ["exec", "--sandbox", "workspace-write", "-"],
-	// -p is appended to the stdin input.
 	gemini: ["-p", STDIN_TASK, "--approval-mode", "auto_edit"],
-	// A piped prompt runs non-interactively; -p would make it ignore stdin.
 	copilot: ["--allow-tool=write"],
-	// No documented stdin prompt.
 	cursor: null,
 };
 
-/** How to start `agent` from the binary at `path` without passing the prompt through a shell. */
 export const agentLaunch = (
 	installed: InstalledAgent,
 	prompt: string,
@@ -206,12 +191,10 @@ export const agentLaunch = (
 		throw new CliError({
 			code: "AGENT_SHIM_UNSUPPORTED",
 			message: `${AGENT_LABELS[agent]} can't be started safely from here on Windows`,
-			// Cursor's Windows installer only ships the .cmd shim, so reinstalling can't help.
 			why: `${path} is a script Windows only runs through cmd.exe, which would mangle the prompt, and ${BINARIES[agent]} can't read it from stdin. Run this from WSL, or hand the task to another agent.`,
 			fix: rerunWith(task, "claude", platform),
 		});
 	}
-	// cmd.exe gets the command line as one string, so the path is quoted for spaces; Windows paths can't contain `"`.
 	return { cmd: `"${path}"`, args, shell: true, input: prompt };
 };
 
@@ -238,7 +221,6 @@ export const pickAgent = async (opts: {
 	if (opts.interactive) {
 		return opts.select(candidates.length > 0 ? candidates : HEADLESS_AGENTS);
 	}
-	// A saved agent without a command line still gets its explanation from ensureInstalled.
 	const first = candidates[0] ?? opts.saved[0];
 	if (first !== undefined) return first;
 	throw new CliError({
@@ -257,10 +239,6 @@ const countTables = (schema: unknown): number => {
 	return Object.keys(schema).length;
 };
 
-/**
- * The facts about this project's billing setup an agent can't cheaply work out itself. A discovery error still yields a
- * summary: fixing a missing or broken billing file is a task an agent can do.
- */
 export const summarizeConfig = (
 	loaded: LoadedConfig | CliError,
 	cwd: string,
@@ -289,7 +267,6 @@ export const billingPathFor = async (
 		? findBillingPath(cwd, config)
 		: relative(cwd, loaded.path).split(sep).join("/");
 
-/** The task first, so the agent reads what to do before the reference material. */
 export const buildPrompt = (opts: {
 	task: string;
 	config: string;
@@ -323,11 +300,8 @@ export const typeCheckCommand = async (
 			if (typeof scripts === "object" && scripts !== null && name in scripts)
 				return { cmd: pm, args: ["run", name] };
 		}
-	} catch {
-		// No or unreadable package.json: fall back to tsc.
-	}
+	} catch {}
 	if (!(await exists(join(cwd, "tsconfig.json"), "file"))) return null;
-	// Walk up so a package inside a monorepo finds the hoisted tsc.
 	for (let dir = cwd; ; dir = dirname(dir)) {
 		const tsc = join(dir, "node_modules", ".bin", "tsc");
 		if (await exists(tsc)) return { cmd: tsc, args: ["--noEmit"] };
@@ -453,7 +427,6 @@ export default defineCommand({
 		const launch = agentLaunch(installed, prompt, process.platform, task);
 
 		output.step(`${AGENT_LABELS[agent]} is working`);
-		// --json keeps stdout for the result document, so the agent's output is captured instead of streamed.
 		const agentRun = await run(launch.cmd, launch.args, {
 			cwd,
 			inherit: !args.json,
@@ -465,7 +438,6 @@ export default defineCommand({
 
 		output.step("Checks");
 		const checks = await runChecks({ cwd, config: args.config });
-		// In --json, renderChecks prints its own result document; ours already carries the checks.
 		if (!output.json) renderChecks(checks, output);
 		const doctorOk = !checks.some((check) => check.status === "fail");
 
@@ -518,7 +490,6 @@ export default defineCommand({
 				]
 					.filter(Boolean)
 					.join(" "),
-				// Doctor failures are often setup (env vars, database) the agent can't fix, so point at the checks themselves.
 				fix:
 					doctorOk && typeCheck !== null
 						? [typeCheck.cmd, ...typeCheck.args].join(" ")
@@ -533,7 +504,6 @@ export default defineCommand({
 			changes,
 			checks,
 			typeCheck: typesOk,
-			// Empty unless --json, where the agent's output was captured rather than streamed.
 			output: agentRun.stdout,
 		});
 	},

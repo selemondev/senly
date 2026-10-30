@@ -15,7 +15,6 @@ export default defineConfig({
 			fileName: "index",
 		},
 		rollupOptions: {
-			// Every bare import stays external so the consumer's bundler dedupes vue and reka-ui.
 			external: (id) => !id.startsWith(".") && !id.startsWith("/"),
 		},
 	},
