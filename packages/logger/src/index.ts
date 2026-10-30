@@ -19,6 +19,7 @@ export interface Logger {
 }
 
 export type {
+	AppLoggerOptions,
 	DrainPipelineOptions,
 	LogDrain,
 	LogDrainErrorHandler,
