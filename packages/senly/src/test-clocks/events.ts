@@ -14,7 +14,6 @@ import type { DBAdapter } from "@/core/types/db/adapter";
 
 type SettledEvent = EventsEnum.TEST_CLOCK_READY | EventsEnum.TEST_CLOCK_FAILED;
 
-/** Leaves `ADVANCING` and records the matching webhook event in the same transaction; null when the CAS lost. */
 export const settleTestClock = async (
 	deps: {
 		context: PaymentContext;

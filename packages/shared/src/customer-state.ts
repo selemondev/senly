@@ -89,7 +89,7 @@ export type BrowserCustomerState = {
 
 type BrowserBenefit = BrowserCustomerState["benefits"][number];
 
-/** Finds the benefit with `slug`. `allowed` means the customer holds a live grant of it; the server still decides access with a fresh state. */
+/** Finds the benefit with `slug`; `allowed` is true when the customer holds a live grant of it. */
 export function check(
 	state: CustomerState,
 	slug: string,
@@ -98,7 +98,7 @@ export function check(
 	return { allowed: benefit !== null, benefit };
 }
 
-/** Finds the feature-flag benefits that carry `flag`. `allowed` means the customer holds a live grant of one; the server still decides access with a fresh state. */
+/** Finds the feature-flag benefits that carry `flag`; `allowed` is true when the customer holds a live grant of one. */
 export function checkFlag(
 	state: CustomerState,
 	flag: string,
@@ -109,7 +109,7 @@ export function checkFlag(
 	return { allowed: benefits.length > 0, benefits };
 }
 
-/** Returns the state without its ids and grant properties, for sending to the browser. */
+/** Returns the state without its ids and grant properties, for the browser. */
 export function toBrowserState(state: CustomerState): BrowserCustomerState {
 	return {
 		object: state.object,

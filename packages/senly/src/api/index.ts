@@ -475,7 +475,6 @@ const parseVersionedInput = (
 
 type VersionedInput = { body?: unknown; query?: unknown };
 
-/** Parses body and query with the version's schemas; a key is set only when a schema parsed it. */
 const parseVersionedInputs = (
 	options: EndpointOptions,
 	version: ApiVersion,
@@ -539,8 +538,6 @@ const buildRuntimeEndpointOptions = <Opts extends EndpointOptions>(
 		...options,
 		body: bodySchemaName ? z.any() : options.body,
 		query: getSchemaNameForValue(options.query) ? z.any() : options.query,
-		// `z.any()` hides the body from the OpenAPI generator, so record the export
-		// name (not the schema object) for it to resolve per version via `getSchema`.
 		metadata: bodySchemaName
 			? { ...options.metadata, senly: { bodySchemaName } }
 			: options.metadata,
@@ -816,7 +813,6 @@ export const getEndpoints = <O extends SenlyOptions>(
 	return { api: api as typeof endpoints, flat: flattenEndpoints(endpoints) };
 };
 
-/** The flat endpoint map `router()` mounts, so OpenAPI documents exactly the served routes. */
 export const getRouterEndpoints = <O extends SenlyOptions>(
 	ctx: PaymentContext<O>,
 ): Record<string, unknown> =>
@@ -831,9 +827,6 @@ const REFERENCE_PAGE = {
 	theme: "dark",
 };
 
-// better-call's built-in reference page documents every mounted route and has no hook
-// to filter them, so the router mounts this page over the routes not marked
-// `metadata.hideFromReference`.
 const createReferenceEndpoint = (flat: Record<string, unknown>) => {
 	const documented = Object.fromEntries(
 		Object.entries(flat).filter(([, endpoint]) => {
@@ -877,7 +870,6 @@ export const router = <O extends SenlyOptions>(ctx: PaymentContext<O>) => {
 				return serializeApiError(persistenceError);
 			}
 
-			// `createPaymentEndpoint` rethrows every handler error inside an EndpointError.
 			const error = thrown instanceof EndpointError ? thrown.cause : thrown;
 
 			if (error instanceof APIError) {
@@ -977,7 +969,6 @@ export function createPaymentEndpoint<
 		ctx: EndpointContext<Path, Opts, PaymentRequestContext>,
 	) => {
 		if (versioned) {
-			// Middleware returns merge into `ctx.context`, not `ctx.body`/`ctx.query`, so parse again.
 			const parsed = parseVersionedInputs(
 				options,
 				ctx.context.options!.version!,
@@ -1017,8 +1008,6 @@ export function createPaymentEndpoint<
 			);
 
 			if (responseSchema && "parse" in (responseSchema as object)) {
-				// `ctx.json()` returns better-call's `{ _flag: "json", body }` wrapper;
-				// validate the payload, not the envelope.
 				const resultRecord = result as { _flag?: string; body?: unknown };
 				const payload =
 					resultRecord._flag === "json" && "body" in resultRecord

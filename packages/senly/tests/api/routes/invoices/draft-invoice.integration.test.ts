@@ -91,7 +91,6 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 			params?: Record<string, string>;
 		},
 	): Promise<T> => {
-		// The endpoint tree erases Better Call's endpoint type; direct calls restore only its call shape.
 		const response = (await (endpoint as DirectEndpoint)({
 			...input,
 			context,
@@ -383,8 +382,6 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 		expect((await totalsOf(invoice.id)).total).toBe(0);
 	});
 
-	// No API sets discount_amount, and metered lines store an amount that is
-	// not quantity × unit_amount, so these rows are shaped in SQL.
 	const storeLineMoney = (
 		lineId: string,
 		money: { amount?: number; discount_amount?: number; tax_amount?: number },
@@ -479,8 +476,6 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 			quantity: 5,
 			unit_amount: 100,
 		});
-		// A metered line stores amount 0 whatever its quantity. Tax 7 matches no
-		// formula, so any re-tax on a rename would show.
 		await storeLineMoney(line.id, { amount: 0, tax_amount: 7 });
 
 		const renamed = await updateLine(line.id, {
@@ -706,8 +701,6 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 				[stripPrefix(invoice.id)],
 			);
 			const pending = updateLine(line.id, { quantity: 5 });
-			// The rival's change must land after the route started but before it
-			// holds the invoice lock, so wait until Postgres shows it blocked.
 			await vi.waitFor(
 				async () => {
 					const { rows } = await kit.pool.query<{ waiting: number }>(
@@ -724,8 +717,6 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 			await rival.query("commit");
 			await pending;
 		} catch (error) {
-			// Destroy the connection so an open transaction and its row lock do not
-			// go back into the pool.
 			rival.release(true);
 			throw error;
 		}

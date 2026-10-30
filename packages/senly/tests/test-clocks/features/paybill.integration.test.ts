@@ -1,4 +1,3 @@
-// Paybill payments on a test clock: the simulator posts C2B validation, then confirmation only if accepted.
 import { PaymentProviders } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -44,7 +43,6 @@ describe.skipIf(unavailable !== null)(
 		const getInvoice = async (id: string) =>
 			(await app.request<Invoice>("GET", `/invoices/${id}`)).json;
 
-		/** A clocked customer on a send-invoice subscription, with its first invoice OPEN and numbered. */
 		const openInvoiceOnClock = async (name: string, phone: string) => {
 			const clock = await app.clock(name, new Date("2030-01-01T00:00:00Z"));
 			const customer = await app.customer(clock.id, phone);
@@ -73,7 +71,6 @@ describe.skipIf(unavailable !== null)(
 				)
 			).json.data;
 			if (!draft) throw new Error("The subscription created no invoice");
-			// A send-invoice draft auto-finalizes only at period end, so the merchant finalizes it now.
 			const invoice = await created<Invoice>(
 				`/invoices/${draft.id}/finalize`,
 				{},
@@ -87,7 +84,6 @@ describe.skipIf(unavailable !== null)(
 			};
 		};
 
-		/** C2B validation results the instance answered, captured from its runtime events. */
 		const captureValidations = () => {
 			const seen: SenlyRuntimeEvent[] = [];
 			const stop = app.context.runtimeEvents.subscribe((event) => {

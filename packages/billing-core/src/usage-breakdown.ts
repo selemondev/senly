@@ -67,7 +67,6 @@ export function breakdownRow(item: UsageBreakdownItem): UsageBreakdownRow {
 	const per = item.per ?? 1;
 	return {
 		item,
-		// Pay-as-you-go meters have nothing to run out of, so they stay neutral.
 		tone:
 			item.included === undefined
 				? "default"
@@ -104,8 +103,6 @@ export function usageBreakdownFormats(
 	const byDigits = new Map<number, Intl.NumberFormat>();
 	return {
 		numbers: new Intl.NumberFormat(locales),
-		// Rates are often fractions of the money format's precision: keep cents unless the rate is
-		// whole, and add digits until a sub-cent price shows two significant ones instead of $0.
 		rates: {
 			format(value) {
 				const magnitude = Math.abs(value);

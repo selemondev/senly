@@ -6,12 +6,12 @@ export interface RedactionConfig {
 	redactValuePatterns?: boolean;
 	keys?: string[];
 	maxDepth?: number;
-	/** Replaces the default E.164 and Kenyan MSISDN patterns, so other countries' formats can be masked. */
+	/** Replaces the default E.164 and Kenyan MSISDN phone patterns. */
 	phonePatterns?: RegExp[];
 	patterns?: RegExp[];
 }
 
-/** Adds the `g` flag, without which String.replace masks only the first match. */
+/** Returns the pattern with the `g` flag added. */
 export const ensureGlobalRegExp = (pattern: RegExp): RegExp =>
 	pattern.global ? pattern : new RegExp(pattern.source, `${pattern.flags}g`);
 

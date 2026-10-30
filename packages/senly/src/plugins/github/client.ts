@@ -1,5 +1,3 @@
-// Plain fetch because GitHub needs a `User-Agent`, a different `Accept` for token exchange, and raw status codes.
-// Tokens are never logged; errors carry only GitHub's status and token-free body.
 import { githubErrors } from "./errors";
 import type {
 	AddCollaboratorResult,
@@ -16,7 +14,6 @@ const TOKEN_ENDPOINT = "https://github.com/login/oauth/access_token";
 const DEFAULT_USER_AGENT = "senly-github-plugin";
 const GITHUB_ACCEPT = "application/vnd.github+json";
 
-// Cap the body so nothing unbounded lands in a log.
 const summarizeError = (status: number, body: string): string =>
 	`github api ${status}: ${body.slice(0, 300)}`;
 
@@ -35,7 +32,6 @@ export const createGithubClient = (
 ): GithubClient => {
 	const apiBase = config.apiBase ?? DEFAULT_API_BASE;
 	const userAgent = config.userAgent ?? DEFAULT_USER_AGENT;
-	// The platform `Response` structurally satisfies the `GithubFetch` seam.
 	const doFetch: GithubFetch =
 		config.fetchImpl ?? (fetch as unknown as GithubFetch);
 
@@ -52,7 +48,6 @@ export const createGithubClient = (
 			redirect_uri: input.redirectUri,
 		});
 
-		// `Accept: application/json` makes GitHub return JSON instead of a form-encoded token grant.
 		const response = await doFetch(TOKEN_ENDPOINT, {
 			method: "POST",
 			headers: {
@@ -117,7 +112,6 @@ export const createGithubClient = (
 			{ method: "PUT", headers, body },
 		);
 
-		// 201 means invited (they must accept), 204 means already a collaborator; both succeed so delivery stays idempotent.
 		if (response.status === 201) {
 			const invitation = (await response.json()) as { id?: unknown } | null;
 			return {
@@ -151,7 +145,6 @@ export const createGithubClient = (
 			},
 		);
 
-		// GitHub also answers 204 when removing a non-collaborator.
 		if (response.status === 204) return;
 
 		const body = await response.text();

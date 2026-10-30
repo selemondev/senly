@@ -57,7 +57,6 @@ describe("money-scale (M-PESA minor-unit boundary)", () => {
 		});
 
 		it("rounds a sub-shilling amount up to the whole shilling M-PESA will collect", () => {
-			// KSh 116.58 (VAT-inclusive) is collected as KSh 117 = 11700 minor units.
 			expect(quantizeToShillingMinorUnits(11658)).toBe(11700);
 			expect(quantizeToShillingMinorUnits(116)).toBe(200);
 		});

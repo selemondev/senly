@@ -148,7 +148,6 @@ describe.skipIf(skip !== null)(
 
 			await expect(
 				runWithTransaction(database.adapter, async () => {
-					// A durable write that must not survive the stale completion.
 					await database.internalAdapter.createIdempotencyRecord({
 						scope: "other:scope",
 						key: "rolled_back",

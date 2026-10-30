@@ -1,5 +1,3 @@
-// Connection-level runtime only; CRUD logic lives in the adapters.
-
 export type {
 	CompiledDrizzleSchema,
 	Dialect,

@@ -1,6 +1,6 @@
 import type { Format } from "./vendor/number-flow/core/formatter";
 
-/** `Intl.NumberFormatOptions` without scientific or engineering notation, which cannot roll. */
+/** `Intl.NumberFormatOptions` without scientific or engineering notation. */
 export type AnimatedNumberFormat = Format;
 
 const defaultNumberFormat = new Intl.NumberFormat();

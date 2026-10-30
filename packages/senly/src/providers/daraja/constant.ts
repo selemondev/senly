@@ -22,10 +22,7 @@ const config: TokenConfig = {
 
 const RETRY_STATUS_CODES = new Set([408, 409, 425, 429, 500, 502, 503, 504]);
 const MAX_RETRY_DELAY = 10000;
-// Status polls call getToken per candidate; without a cooldown each one would wait out the
-// full retry budget during an OAuth outage and back up the payment queue.
 const FAILURE_COOLDOWN = 30 * 1000;
-// Daraja counts expires_in from when it issued the token, before the response arrived here.
 const EXPIRY_MARGIN = 60 * 1000;
 
 let token: TokenData | null = null;

@@ -2,7 +2,6 @@ import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
 const HERO = "One schema for PostgreSQL and MySQL";
-// The engine loads in a worker once the playground scrolls near.
 const ENGINE_TIMEOUT = 30_000;
 
 test("every Schema section renders", async ({ app, screen }) => {
@@ -33,7 +32,6 @@ test("typing a column into the playground adds it to the PostgreSQL output", asy
 	const postgres = browser.locator('[data-output="postgres"]');
 	await expect(postgres).not.toContainText('"phone"');
 
-	// The customers `name` column, the only starter line with `length: 120`.
 	await browser
 		.locator('[data-schema-playground] .cm-line:has-text("length: 120")')
 		.tap();

@@ -200,7 +200,6 @@ const getPaymentMethodErrorMeta = (cause: unknown): SenlyErrorEventMeta => {
 	};
 };
 
-// A concurrent request can slip past the SELECT pre-check, so its unique violation maps to the same 4xx.
 const mapPaymentMethodUniqueViolation = (cause: unknown): ApiError | null => {
 	if (violatesConstraint(cause, "payment_method_customer_phone_idx")) {
 		return new ApiError(

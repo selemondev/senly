@@ -17,7 +17,7 @@ export type SenlyOptions = {
 	basePath?: string | undefined;
 
 	/**
-	 * Headers trusted for the client IP; M-Pesa callbacks are refused unless one resolves to a Safaricom address, and rate limits count per IP.
+	 * Headers trusted for the client IP, used by M-Pesa callback checks and rate limits.
 	 * @default ["cf-connecting-ip"] in development with the tunnel plugin, [] otherwise
 	 */
 	trustedIpHeaders?: string[] | undefined;
@@ -26,16 +26,16 @@ export type SenlyOptions = {
 	trustedOrigins?: string[] | undefined;
 
 	/**
-	 * Sliding-window limits per client IP; calls without a `request` and provider callbacks are never limited.
+	 * Sliding-window rate limits per client IP.
 	 * @default enabled, 60-second windows of read 500, create 200, update 200, delete 100
 	 */
 	rateLimit?: RateLimitOptions | undefined;
 
 	version?: ApiVersion;
-	/** Signs webhooks; falls back to `SENLY_WEBHOOK_SECRET`, and setting both throws. Generate one with `openssl rand -hex 32`. */
+	/** Webhook signing secret; defaults to `SENLY_WEBHOOK_SECRET`. */
 	secret?: string | undefined;
 
-	/** Logger config; `drain` ships redacted records best-effort and never creates durable audit or payment records. */
+	/** Logger options, including a `drain` that receives redacted records. */
 	logger?: LoggerOptions | undefined;
 
 	plugins?: readonly SenlyAnyPlugin[] | undefined;
@@ -60,24 +60,24 @@ export type SenlyOptions = {
 		  )
 		| undefined;
 	redis: RedisClient;
-	/** BullMQ Redis connection; reused from an ioredis `redis`, required with REST-only adapters such as Upstash. */
+	/** BullMQ Redis connection; required with REST-only Redis adapters such as Upstash. */
 	queueConnection?: ConnectionOptions;
-	/** How long job data stays in Redis per queue; retries, concurrency and rate limits are managed internally. */
+	/** How long each queue keeps completed and failed job data in Redis. */
 	queues?: SenlyQueueOptions;
 
 	email?: EmailAdapter;
 
-	/** Your bucket for FILE_DOWNLOADS benefits, served through short-lived signed URLs; without it file downloads fail loudly. */
+	/** Bucket that stores FILE_DOWNLOADS benefit files. */
 	storage?: StorageAdapter | undefined;
 
 	tax?:
 		| {
-				/** VAT basis per your KRA registration; only `"cash"` is supported and init rejects `"accrual"`. @default "cash" */
+				/** VAT basis from the KRA registration; only `"cash"` is supported. @default "cash" */
 				vatBasis?: "cash" | "accrual";
 		  }
 		| undefined;
 
-	/** Turns on test clocks and the M-PESA simulator for clocked customers; startup throws when NODE_ENV is production. */
+	/** Enables test clocks and the M-PESA simulator; not allowed when NODE_ENV is production. */
 	testClocks?: boolean | undefined;
 
 	telemetry?: { enabled?: boolean; debug?: boolean } | undefined;

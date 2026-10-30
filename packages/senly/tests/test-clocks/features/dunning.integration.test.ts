@@ -1,4 +1,3 @@
-// Dunning on a test clock: renewal charges fail through the M-PESA simulator and retries run as clock events.
 import {
 	BenefitGrantStatus,
 	BenefitType,
@@ -92,7 +91,6 @@ describe.skipIf(skip !== null)(
 			return rows.map((row) => row.status);
 		};
 
-		// Subscribes through the API and pays the first invoice by STK push, as a customer would.
 		const subscribeAndPay = async (clockId: string, phone: string) => {
 			const priceId = await seedPlanWithBenefit();
 			const customer = await app.customer(clockId, phone);
@@ -179,7 +177,6 @@ describe.skipIf(skip !== null)(
 				{ kind: "payment", outcome: "insufficient_funds" },
 			]);
 
-			// The renewal charge fails; the first retry is due a day later.
 			await app.advance(clock.id, new Date("2030-02-01T00:00:01Z"));
 			expect((await getSubscription(subscription.id)).status).toBe(
 				SubscriptionStatus.PAST_DUE,
@@ -191,7 +188,6 @@ describe.skipIf(skip !== null)(
 				next_payment_attempt: new Date("2030-02-02T00:00:00Z"),
 			});
 
-			// Retry one fails; the next retry waits three days.
 			await app.advance(clock.id, new Date("2030-02-02T00:00:01Z"));
 			expect((await getSubscription(subscription.id)).status).toBe(
 				SubscriptionStatus.PAST_DUE,
@@ -202,7 +198,6 @@ describe.skipIf(skip !== null)(
 				next_payment_attempt: new Date("2030-02-05T00:00:00Z"),
 			});
 
-			// Retry two succeeds with the default outcome.
 			await app.advance(clock.id, new Date("2030-02-05T00:00:01Z"));
 			expect((await getSubscription(subscription.id)).status).toBe(
 				SubscriptionStatus.ACTIVE,
@@ -225,7 +220,6 @@ describe.skipIf(skip !== null)(
 
 		it("ends UNPAID with benefits revoked when all four attempts fail", async () => {
 			const clock = await app.clock("dunning exhausted", START);
-			// 254708000002 always declines with insufficient funds; the first payment is queued to succeed.
 			await queueOutcomes(clock.id, [{ kind: "payment", outcome: "success" }]);
 			const subscription = await subscribeAndPay(clock.id, "254708000002");
 
@@ -235,7 +229,6 @@ describe.skipIf(skip !== null)(
 			);
 			const invoice = await renewalInvoice(subscription.id);
 
-			// Retries run on days 1, 4 and 9 after the renewal; day 16 finds them exhausted.
 			await app.advance(clock.id, new Date("2030-02-16T00:00:00Z"));
 			expect((await getSubscription(subscription.id)).status).toBe(
 				SubscriptionStatus.PAST_DUE,

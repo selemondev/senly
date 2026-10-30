@@ -142,7 +142,6 @@ export function UsageEvents({
 		: usageEventsCountLabel(visible.length, formatters, copy);
 	const showFooter = onLoadMore !== undefined && (hasMore || loading);
 
-	// The button unmounts once the last page lands; keep keyboard focus in the list instead of on <body>.
 	useEffect(() => {
 		if (showFooter || !loadMoreFocused.current) return;
 		loadMoreFocused.current = false;

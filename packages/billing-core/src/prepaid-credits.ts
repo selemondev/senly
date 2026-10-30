@@ -210,7 +210,7 @@ export function validatePrepaidAmount(
 	return null;
 }
 
-/** Amber once 80% of the baseline is spent, the same share that turns a usage meter amber. */
+/** Balance below which the meter turns amber; defaults to 20% of the baseline. */
 export function prepaidLowBalanceThreshold(
 	lowBalanceThreshold: number | undefined,
 	baseline: number | undefined,
@@ -232,7 +232,7 @@ export function prepaidBalanceTone(
 	return "default";
 }
 
-/** Whole days the balance covers; null at zero, where the low-balance note says it all. */
+/** Whole days the balance covers; null at zero. */
 export function prepaidDaysLeft(
 	balance: number,
 	dailyUsage: number | undefined,

@@ -100,8 +100,6 @@ export const usageEventCreateSchema = z.object({
 	event_name: z.string().min(1).max(255),
 	properties: PropertiesSchema.default({}),
 	idempotency_key: z.string().min(1).max(255),
-	// No default here: zod parses before the route knows the customer, so the route fills a missing
-	// timestamp from the customer's clock.
 	timestamp: z.coerce.date().optional(),
 });
 

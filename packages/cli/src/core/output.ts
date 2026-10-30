@@ -41,10 +41,6 @@ const write = (stream: NodeJS.WriteStream, text: string): void => {
 	stream.once("drain", () => backedUp.delete(stream));
 };
 
-/**
- * Hands clack a stream that writes through `write`, so flushOutput sees its backpressure, and strips escapes when
- * colour is off (clack colours by its own detection).
- */
 const sink = (stream: NodeJS.WriteStream, color: boolean): Writable =>
 	// SAFETY: clack's log, intro, outro and note only call `write` and read `columns`.
 	({
@@ -53,16 +49,11 @@ const sink = (stream: NodeJS.WriteStream, color: boolean): Writable =>
 			write(stream, color ? text : stripVTControlCharacters(text));
 			return true;
 		},
-		// A pty that reports no size says 0; clack falls back to 80 columns only for a missing value.
 		get columns() {
 			return stream.columns || undefined;
 		},
 	}) as unknown as Writable;
 
-/**
- * One clack log block. Symbols are painted here rather than by clack so colour follows this stream's detection, not
- * clack's check of stdout.
- */
 const log = (
 	target: Writable,
 	p: Palette,
@@ -77,10 +68,6 @@ const log = (
 		spacing,
 	});
 
-/**
- * Resolves once everything Output wrote has reached the OS. Bun's stdio never blocks and its write callbacks fire before
- * the data is flushed, so "drain" is the only signal that process.exit won't cut the output short.
- */
 export const flushOutput = async (): Promise<void> => {
 	await Promise.all([...backedUp].map((stream) => once(stream, "drain")));
 };
@@ -103,10 +90,6 @@ const renderTable = (rows: string[][]): string => {
 		.join("\n");
 };
 
-/**
- * In json mode stdout carries exactly one JSON document (the result or the error), so progress lines are dropped and
- * warnings go to stderr. Human mode renders through clack.
- */
 export const createOutput = (opts: {
 	json: boolean;
 	color?: boolean;
@@ -162,8 +145,6 @@ export const createOutput = (opts: {
 		outro: (text) => clack.outro(text, { output: out }),
 		note: (body, title) => clack.note(body, title, { output: out }),
 		spinner: () => {
-			// clack's spinner redraws with cursor moves and puts stdin in raw mode, so it only runs on a terminal. It wraps
-			// each frame at the stream's raw width, so a pty that reports 0 columns gets plain lines too.
 			if (
 				color &&
 				process.stdout.isTTY &&

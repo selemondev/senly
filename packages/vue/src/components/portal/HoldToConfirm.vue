@@ -16,7 +16,7 @@ export type HoldToConfirmProps = {
 	durationMs?: number;
 	undoMs?: number;
 	undoLabel?: VNodeChild;
-	/** Read to assistive tech so people know to hold rather than click. */
+	/** Text read to assistive tech that tells people to hold rather than click. */
 	hint?: string;
 	pendingAnnouncement?: string;
 	disabled?: boolean;
@@ -77,7 +77,6 @@ const undo = () => {
 	machine.undo();
 };
 
-// Destroying before unmount keeps `emit` live, so a confirmed hold still counts if the surface goes away mid-window.
 onBeforeUnmount(() => machine.destroy());
 
 const onPointerDown = (event: PointerEvent) => {

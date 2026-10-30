@@ -14,7 +14,6 @@ type SubscriptionSource = Extract<
 >;
 type LiveSubscriptionStatus = SubscriptionSource["status"];
 
-// The same set as GRANTABLE_SUBSCRIPTION_STATUSES in grant-service; a GRANTED grant on any other status is a leftover.
 const LIVE_SUBSCRIPTION_STATUSES: readonly string[] = [
 	"ACTIVE",
 	"TRIALING",
@@ -41,7 +40,6 @@ const stringProperty = (
 	return typeof value === "string" ? value : null;
 };
 
-// Largest granted_at, first on a tie: the same pick as toBrowserState.
 const newestGrant = (grants: LiveGrant[]): LiveGrant => {
 	let newest = grants[0] as LiveGrant;
 	for (const grant of grants) {
@@ -65,10 +63,6 @@ const byCreatedThenId = (
 	b: { created_at: number; id: string },
 ) => a.created_at - b.created_at || a.id.localeCompare(b.id);
 
-/**
- * Builds what a customer currently gets from live grants; `null` for an unknown or deleted customer.
- * The version is read before the grants, so a concurrent change can only pair new rows with an older version.
- */
 export const buildCustomerState = async (
 	internalAdapter: InternalAdapter,
 	customerId: string,

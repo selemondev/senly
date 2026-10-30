@@ -1,4 +1,3 @@
-// The base release declares every table under `added`.
 import { defineTableVersionManifest } from "../../versioning.js";
 
 export default defineTableVersionManifest({

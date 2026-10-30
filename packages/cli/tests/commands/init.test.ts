@@ -49,7 +49,6 @@ beforeEach(async () => {
 	vi.spyOn(process, "exit").mockImplementation((code) => {
 		throw new ExitCalled(Number(code));
 	});
-	// The package manager that runs the tests would otherwise become init's default.
 	vi.stubEnv("npm_config_user_agent", undefined);
 	vi.stubEnv("npm_execpath", undefined);
 });
@@ -923,7 +922,6 @@ describe("init", () => {
 					skipInstall: true,
 				},
 			]);
-			// retry builds its line when called, so it carries the answers resolved after scaffolding.
 			expect(created[0]?.fixes?.retry("shop-app")).toBe(
 				'npx @senly/cli init --framework hono --name shop-app --package-manager npm --agents "" --database postgres --redis ioredis --no-install',
 			);
@@ -1078,7 +1076,6 @@ describe("init", () => {
 		});
 
 		afterEach(async () => {
-			// Loading the billing file copies the project's .env into process.env.
 			for (const key of Object.keys(process.env)) {
 				if (!envKeys.has(key)) delete process.env[key];
 			}

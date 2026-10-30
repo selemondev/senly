@@ -402,8 +402,6 @@ describe.skipIf(skip !== null)(
 				const subscription = await seedIncompleteSubscription();
 				const [invoice] = await invoicesOf(subscription.id);
 				if (!invoice) throw new Error("no first invoice");
-				// A second invoice.voided row for the same invoice breaks the event
-				// idempotency key, failing the void after the subscription write.
 				await kit.pool.query(
 					"insert into events (id, type, data, object_type, object_id, api_version, idempotency_key) values ($1, 'invoice.voided', '{}', 'invoice', $2, '2026-08-27', $3)",
 					[randomUUID(), invoice.id, `invoice.voided:${invoice.id}`],
@@ -495,8 +493,6 @@ describe.skipIf(skip !== null)(
 				}
 			};
 
-			// A held row lock queues the line write first and the credit second, so
-			// the line write commits after the credit started but before it writes.
 			const creditBehindLineWrite = async (
 				invoiceId: string,
 				credit: () => Promise<unknown>,

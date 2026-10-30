@@ -1,6 +1,5 @@
 import type { ConnectionOptions } from "bullmq";
 
-// Returns `null` so startup fails instead of BullMQ silently falling back to localhost.
 // STRUCTURAL: the raw client is whichever Redis surface the app configured; only ioredis has `options`.
 export const resolveQueueConnection = (
 	rawClient: unknown,

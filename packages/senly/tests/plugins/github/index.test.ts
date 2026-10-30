@@ -99,7 +99,6 @@ const buildCtx = (
 	const updates: AdapterUpdate[] = [];
 	const upserts: Record<string, unknown>[] = [];
 	const created: unknown[] = [];
-	// emitBenefitFulfillmentEvent writes its durable event rows through internalAdapter.createEvent.
 	const events: Record<string, unknown>[] = [];
 	const tx = createStagedTransaction();
 	let stateVersion = 0;
@@ -154,7 +153,6 @@ const buildCtx = (
 		options: { secret: SECRET, version: "2026-08-27" },
 		adapter: tx.adapter,
 		internalAdapter,
-		// emitBenefitFulfillmentEvent publishes after the durable write, so a no-op emit is enough.
 		runtimeEvents: { emit: (event: unknown) => event },
 		logger: {
 			set() {},

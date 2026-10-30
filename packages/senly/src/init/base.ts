@@ -64,7 +64,6 @@ interface WrappedEndpointTree {
 	[key: string]: WrappedEndpoint | WrappedEndpointTree;
 }
 
-// Path params ride in the same object as the body or query; split them out by the route's `:name` segments.
 const splitPathParams = (names: string[], data: unknown) => {
 	if (names.length === 0 || typeof data !== "object" || data === null) {
 		return { params: undefined, rest: data };
@@ -147,7 +146,6 @@ const createPluginNamespaceProxy = <Options extends SenlyOptions>(
 		const route = getNestedValue(namespaceTree, path);
 
 		if (typeof route !== "function") {
-			// The proxy is mounted for every plugin with endpoints, so tell "no SDK surface" apart from a typo.
 			if (!namespaceTree || Object.keys(namespaceTree).length === 0) {
 				throw new SenlyError(
 					`Plugin namespace '${namespace}' declares no rpc-scoped endpoints; '${namespace}.${path.join(".")}' is not callable from the SDK.`,
@@ -230,12 +228,9 @@ const createAdvanceAndWait =
 		}
 	};
 
-// `senly generate --instance` only reads `options`, so that subprocess must not connect to Redis or start workers.
 const isSchemaIntrospectionRun = (): boolean =>
 	process.env.SENLY_INTROSPECT === "1";
 
-// Daraja CallBackURL and ResultURL are built from the base URL, so a request's Host header may only supply it in development and test.
-// `isTest()` is skipped because any truthy TEST variable turns it on.
 const mayDeriveBaseURLFromRequest = (): boolean =>
 	isDevelopment() || env.NODE_ENV === "test";
 
@@ -245,10 +240,8 @@ const baseURLRequiredError = () =>
 	);
 
 const MAX_REQUEST_BODY_BYTES = 1024 * 1024;
-// The benefit file route reads multipart itself and caps it by Content-Length.
 const BENEFIT_FILE_UPLOAD_PATH = /\/benefits\/[^/]+\/files$/;
 
-/** better-call parses the whole body before route code runs; null when the body is over the cap. */
 const boundRequestBody = async (request: Request): Promise<Request | null> => {
 	if (!request.body || isSimulatorRequest(request)) return request;
 	if (
@@ -290,7 +283,6 @@ export const initSenly = <Options extends SenlyOptions>(
 	options: Options,
 	initFn: (options: Options) => Promise<PaymentContext<Options>>,
 ): Payment<Options> => {
-	// Outside development Daraja calls the live API, so a test clock would fake payments next to real money.
 	if (options.testClocks && !isDevelopment()) {
 		throw new TestClocksNotAllowedInProductionError(env.NODE_ENV ?? "unset");
 	}
@@ -325,14 +317,12 @@ export const initSenly = <Options extends SenlyOptions>(
 		);
 	}
 
-	// Accrual VAT needs the unimplemented finalization model, so reject it rather than mis-book tax.
 	if (options.tax?.vatBasis === "accrual") {
 		throw new SenlyError(
 			"tax.vatBasis 'accrual' is not supported: accrual VAT requires the finalization model. Use 'cash' (the default).",
 		);
 	}
 
-	// Skipped for introspection and local Studio runs, where money paths still fail loudly at use.
 	const isStudioRun = process.env.SENLY_STUDIO === "1";
 	if (!isSchemaIntrospectionRun() && !(isStudioRun && !isProductionEnv())) {
 		const environment = validateEnvironment(process.env, {
@@ -352,7 +342,6 @@ export const initSenly = <Options extends SenlyOptions>(
 			throw baseURLRequiredError();
 		}
 
-		// There is no in-process auth, so warn when production has no trusted origins to stop CSRF.
 		const configuredOrigins = [
 			...(options.baseURL ? [getOrigin(options.baseURL)] : []),
 			...(options.trustedOrigins ?? []),
@@ -393,7 +382,6 @@ export const initSenly = <Options extends SenlyOptions>(
 			]),
 	);
 
-	// Plugin tables compile here so `senly generate --instance` emits them without running plugin code.
 	const $schema = buildSchema({
 		schemaVersion: options.version ?? SENLY_SCHEMA_VERSION,
 		tables: resolveSenlyTablesAtVersion(options.version ?? SENLY_SCHEMA_VERSION)
@@ -457,8 +445,6 @@ export const initSenly = <Options extends SenlyOptions>(
 					{ status: 413 },
 				);
 			}
-			// better-call writes middleware returns onto the context it is given, and the
-			// router gives every request that same object, so each request gets a copy.
 			const { handler } = router({ ...ctx });
 			return runWithAdapter(ctx.adapter, () => handler(boundedRequest));
 		},
@@ -467,7 +453,6 @@ export const initSenly = <Options extends SenlyOptions>(
 		$ERROR_CODES: SENLY_BASE_ERROR_CODES,
 		$queues: senlyContext.then((ctx) => ctx.internalQueues),
 		$schema,
-		// The same tree the router serves, so `:id` routes stay addressable without a copy that could drift.
 		$api: api,
 		logger,
 		...wrappedApi,

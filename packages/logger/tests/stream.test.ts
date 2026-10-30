@@ -97,7 +97,6 @@ describe("default log stream", () => {
 });
 
 describe("normalizeLogRecord", () => {
-	// Mirrors what emitEvent logs: facets in the event payload, message in the request log.
 	const runtimeEvent = (overrides: Record<string, unknown> = {}) => ({
 		id: "log-1",
 		level: "info",

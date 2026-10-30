@@ -22,7 +22,6 @@ export const initRuntimeLogging = async (
 	});
 };
 
-/** The one place app loggers are built, so the instance and payment-context loggers stay identical. */
 export const createServiceAppLogger = (
 	options: {
 		appName?: string | undefined;

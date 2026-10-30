@@ -11,7 +11,6 @@ export interface PostgresRuntimeOptions {
 	portableSchema?: SchemaIR | SchemaInput;
 }
 
-/** Builds a runtime from a native `pg` pool; the driver loads lazily so apps without PostgreSQL don't pay for it. */
 export const createPostgresRuntime = async (
 	pool: Pool,
 	options: PostgresRuntimeOptions = {},

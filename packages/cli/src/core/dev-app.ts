@@ -24,7 +24,6 @@ export interface DevApp {
 	rerun: string;
 }
 
-// The same variables Senly reads when createSenly has no baseURL.
 export const URL_ENV = [
 	"SENLY_URL",
 	"NEXT_PUBLIC_SENLY_URL",
@@ -61,7 +60,6 @@ export const resolveDevApp = (
 			exit: EXIT.usage,
 		});
 	}
-	// Mirrors Senly: a URL that already has a path is the full API URL, otherwise the base path is appended.
 	const apiURL =
 		url.pathname === "/"
 			? `${url.origin}${loaded.basePath.replace(/\/+$/, "")}`
@@ -81,7 +79,6 @@ export const resolveDevApp = (
 	return { apiURL, origin: url.origin, secret, rerun };
 };
 
-/** What went wrong in a failed connection. Node reports localhost as an AggregateError with an empty message. */
 const connectionFailure = (error: unknown): string => {
 	if (error instanceof AggregateError) {
 		const reasons = [...new Set(error.errors.map(connectionFailure))].filter(
@@ -247,10 +244,6 @@ export const formatAmount = (amount: number, currency?: string): string => {
 	return `${currency} ${major}`;
 };
 
-/**
- * Runs `task` behind a spinner: `done` names the result on success. On failure the spinner clears and the error
- * propagates, so the error itself is the one failure line.
- */
 export const withSpinner = async <T>(
 	output: Output,
 	label: string,

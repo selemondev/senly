@@ -1,4 +1,3 @@
-// Reports every problem at once so a bad deployment stops at boot, not deep in a money operation.
 import * as z from "zod";
 
 const requiredSecret = z.string().trim().min(1, "must be set and non-empty");
@@ -43,7 +42,6 @@ export const validateEnvironment = (
 		}
 	}
 
-	// The initiator name and a security credential work as a pair; half a pair fails at the first refund.
 	const hasInitiator = Boolean(source.DARAJA_INITIATOR_NAME?.trim());
 	const hasCredential =
 		Boolean(source.DARAJA_SECURITY_CREDENTIAL?.trim()) ||
@@ -59,7 +57,6 @@ export const validateEnvironment = (
 		});
 	}
 
-	// Without a callback URL the first STK push throws, and Daraja silently drops callbacks to non-https URLs.
 	if (options?.production) {
 		const optionBase = options.baseURL?.trim();
 		const envBase = source.SENLY_URL?.trim();

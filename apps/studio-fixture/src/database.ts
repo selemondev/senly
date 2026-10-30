@@ -5,7 +5,6 @@ import { Pool, type QueryResultRow } from "pg";
 
 import { POSTGRES_URL } from "./containers";
 
-/** DDL the Senly test suite generates from the compiled schema: the same tables, enums, checks and keys a real deployment gets. */
 const SCHEMA_SQL_PATH = fileURLToPath(
 	new URL(
 		"../../../packages/senly/tests/support/schema.pg.sql",
@@ -18,7 +17,6 @@ export const pool = new Pool({
 	max: 10,
 });
 
-/** The slice of `pg.Pool` the schema and seed use, so an in-process Postgres such as PGlite can stand in. */
 export interface Queryable {
 	query<Row extends QueryResultRow = QueryResultRow>(
 		text: string,
@@ -26,7 +24,6 @@ export interface Queryable {
 	): Promise<{ rows: Row[] }>;
 }
 
-/** The DDL is not idempotent, so an existing `customers` table marks it applied; returns whether this call created it. */
 export const applySchema = async (
 	client: Queryable = pool,
 ): Promise<boolean> => {

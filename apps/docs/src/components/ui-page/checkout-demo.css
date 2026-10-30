@@ -1,4 +1,3 @@
-/* The library caps checkout at 50rem; the landing page shows it wider. */
 .ui-checkout-demo {
 	max-width: 72rem;
 }

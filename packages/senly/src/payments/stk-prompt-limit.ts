@@ -20,19 +20,14 @@ type PromptLimitContext = {
 	requestId?: string;
 };
 
-/**
- * Spends one STK prompt from the phone's and then the payment link's hourly budgets.
- * Throws 429 when either is spent and 503 when Redis fails, so no prompt goes out unmetered.
- */
+// Fails closed: a Redis error throws 503, so no prompt goes out unmetered.
 export const consumeStkPromptAllowance = async (
 	context: PromptLimitContext,
 	{ invoiceId, phoneNumber }: { invoiceId: string; phoneNumber: string },
 ): Promise<void> => {
-	// Keyed with the instance secret: a plain hash of a 254XXXXXXXXX number is reversible.
 	const phoneKey = createHmac("sha256", context.secret)
 		.update(phoneNumber)
 		.digest("hex");
-	// Phone first, so a refusal for the phone never spends the link's budget.
 	const buckets = [
 		{ key: `stk_prompts:phone:${phoneKey}`, ...STK_PROMPT_LIMITS.perPhone },
 		{

@@ -23,9 +23,9 @@ export interface LogDrainRecord {
 	event: WideEvent;
 }
 
-/** When set, `raw` is called instead and must reject on failure so the pipeline can retry. */
 export interface LogDrain {
 	(records: LogDrainRecord[]): void | Promise<void>;
+	/** Replaces the drain call when set; rejects on failure to trigger a retry. */
 	raw?: (records: LogDrainRecord[]) => void | Promise<void>;
 	flush?: () => void | Promise<void>;
 }
@@ -42,7 +42,7 @@ export interface PublicLogger {
 	set(fields: LogFieldInput): void;
 	info(message: string, fields?: LogFieldInput): void;
 	warn(message: string, fields?: LogFieldInput): void;
-	/** Also writes to the operator console, so it shows even when structured output is silent. */
+	/** Writes the warning to the operator console as well as the structured log. */
 	logWarning(message: string, fields?: LogFieldInput): void;
 	error(error: Error | string, fields?: LogFieldInput): void;
 	flush(): Promise<void>;
@@ -60,7 +60,7 @@ export interface DrainPipelineOptions {
 }
 
 export interface LoggerOptions {
-	/** Applies to external drains only; the internal stream receives every event. */
+	/** Sampling for external drains; the internal stream keeps every event. */
 	sampling?: SamplingConfig;
 	drain?: LogDrain;
 	drains?: Array<(event: WideEvent) => void | Promise<void>>;
@@ -342,7 +342,7 @@ const processEvent = async (
 	return normalized;
 };
 
-/** Delivers buffered log records to drains; call it during graceful shutdown (it also runs on beforeExit). */
+/** Delivers buffered log records to drains; call it during graceful shutdown. */
 export const flushRuntimeLogs = async () => {
 	await Promise.allSettled(pendingEmits);
 	await Promise.allSettled(config.wrappedDrains.map((drain) => drain.flush()));
@@ -370,8 +370,6 @@ const registerExitFlush = () => {
 		void flushRuntimeLogs();
 	});
 
-	// beforeExit never fires on signals, so flush and re-raise SIGTERM/SIGINT when the host has no handler.
-	// Hosts with their own shutdown must await senly.logger.flush() themselves.
 	for (const signal of ["SIGTERM", "SIGINT"] as const) {
 		if (process.listenerCount(signal) > 0) continue;
 		process.once(signal, () => {
@@ -447,7 +445,6 @@ export class RuntimeLogger<T extends object = LogFields> {
 
 	set(fields: LogFieldInput) {
 		this.rolloverAfterEmit();
-		// evlog's generic field type cannot express this runtime-validated boundary.
 		this.logger.set(redactFields(fields) as never);
 	}
 
@@ -478,7 +475,6 @@ export class RuntimeLogger<T extends object = LogFields> {
 		void this.flush();
 	}
 
-	/** Each terminal call emits one event; later calls keep stable context but drop the prior message, error and timing. */
 	private rolloverAfterEmit() {
 		if (!this.emitted) return;
 		const context = this.logger.getContext();

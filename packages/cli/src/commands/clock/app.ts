@@ -47,7 +47,6 @@ export const idArg = {
 	required: true,
 } as const;
 
-/** Loads the billing config and finds the dev app, refusing outside development. `rerun` is the command as typed. */
 export const connect = async (
 	args: { cwd?: string; config?: string; url?: string },
 	rerun: string,
@@ -56,8 +55,6 @@ export const connect = async (
 		cwd: resolve(args.cwd ?? process.cwd()),
 		config: args.config,
 	});
-	// Checked after the config load, which reads NODE_ENV from .env when the shell doesn't set it.
-	// Unset is allowed: dev servers such as `next dev` set NODE_ENV inside the app process only.
 	const nodeEnv = process.env.NODE_ENV;
 	if (nodeEnv && nodeEnv !== "development" && nodeEnv !== "dev") {
 		throw new CliError({
@@ -86,7 +83,6 @@ export const clockRequest = async <T>(
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}/;
 
-/** Unix seconds for an ISO date such as 2030-01-31 or 2030-01-31T09:00:00Z, or null when `raw` isn't one. */
 export const parseIsoDate = (raw: string): number | null => {
 	if (!ISO_DATE.test(raw)) return null;
 	const ms = Date.parse(raw);

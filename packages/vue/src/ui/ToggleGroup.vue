@@ -16,7 +16,6 @@ const props = withDefaults(defineProps<ToggleGroupProps<T>>(), {
 	orientation: "horizontal",
 });
 
-// Base UI's group value is always an array, so single mode is adapted to and from reka-ui's scalar.
 const model = defineModel<T[]>();
 const value = computed(() => model.value ?? props.defaultValue ?? []);
 

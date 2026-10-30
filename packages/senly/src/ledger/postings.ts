@@ -4,10 +4,8 @@ import { LedgerGroupInvalidError } from "./ledger-error";
 import type { LedgerGroup } from "./ledger-writer";
 
 interface CapturedPostingInput {
-	/** Gross amount that moved on the rail (whole-shilling minor units). */
 	amount: number;
 	tax?: number;
-	/** M-PESA collects a sub-shilling `amount` at the next whole shilling; the excess is the customer's money. */
 	settlementExcess?: number;
 	sourceId: string;
 	transactionId?: string;
@@ -49,7 +47,6 @@ const assertSettlementExcess = (
 	}
 };
 
-/** Splits the capture so tax is never booked as revenue; the MPESA_CLEARING debit equals the cash M-PESA moved. */
 export const paymentCapturedPosting = ({
 	amount,
 	tax = 0,
@@ -104,7 +101,6 @@ export const paymentCapturedPosting = ({
 	};
 };
 
-/** Un-books tax as well as revenue so a refund leaves no phantom VAT_PAYABLE. */
 export const refundSettledPosting = ({
 	amount,
 	tax = 0,
@@ -151,7 +147,6 @@ export const refundSettledPosting = ({
 	};
 };
 
-/** Granted credits are a deferred-revenue liability until consumed. */
 export const creditsGrantedPosting = ({
 	amount,
 	sourceId,

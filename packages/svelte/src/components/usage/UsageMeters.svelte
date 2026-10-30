@@ -49,7 +49,6 @@
 	const showFooter = $derived(showUpgrade || sharedReset !== undefined);
 </script>
 
-<!-- Markup is written without whitespace between tags so textContent matches the React output. -->
 <section aria-labelledby={headingId} class={cn("senly-usage-meters", className)}
 	><header class="senly-usage-meters__header"
 		><h2 id={headingId} class="senly-usage-meters__title"><RenderNode node={title} /></h2

@@ -37,7 +37,6 @@ const SCREENS: readonly { id: ScreenId; label: string; Demo: ComponentType }[] =
 
 const HOLD_MS = 1200;
 
-/** Focus that lands this soon after a real key or pointer press was put there by the visitor. */
 const VISITOR_FOCUS_MS = 100;
 
 export function HeroStage() {
@@ -89,7 +88,6 @@ export function HeroStage() {
 		return () => controller.abort();
 	}, [playing, active.id, run, count]);
 
-	// The cursor focuses fields itself, so only focus that follows a real press counts as the visitor's.
 	useEffect(() => {
 		const note = (event: Event) => {
 			if (event.isTrusted) lastInput.current = event.timeStamp;
@@ -101,8 +99,6 @@ export function HeroStage() {
 		};
 	}, []);
 
-	// Letting go replays the screen from the start, so the cursor never resumes mid-step, and only
-	// once both pointer and focus have left, so a demo holding the visitor's focus never remounts.
 	function hold(source: "pointer" | "focus", on: boolean) {
 		const current = held.current;
 		if (current[source] === on) return;
@@ -124,8 +120,6 @@ export function HeroStage() {
 		select(target);
 	}
 
-	// React delivers pointer events from portals (the network dropdown's page-wide layer) as if
-	// they came from inside the stage, so only a pointer really over the stage counts as hovering.
 	function onPointerEnter(event: PointerEvent) {
 		if (event.pointerType !== "mouse") return;
 		const { target } = event;
@@ -145,8 +139,6 @@ export function HeroStage() {
 			hold("focus", true);
 	}
 
-	// Focus moving into a portaled menu blurs the stage and refocuses it through React in the same
-	// task, so the stage only lets go if no focus has come back by the next one.
 	function onBlur() {
 		focusInside.current = false;
 		window.setTimeout(() => {
@@ -242,7 +234,6 @@ export function HeroStage() {
 								className="scrollbar-subtle h-full overflow-y-auto overscroll-contain rounded-xl focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand sm:[scrollbar-gutter:stable_both-edges]"
 							>
 								<div className="flex min-h-full items-center justify-center">
-									{/* A fresh key each time the screen opens restarts its demo for the cursor. */}
 									<screen.Demo key={open ? `${screen.id}-${run}` : screen.id} />
 								</div>
 							</div>

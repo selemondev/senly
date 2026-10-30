@@ -13,7 +13,6 @@ import {
 } from "@/core/ledger/postings";
 import type { DBAdapter } from "@/core/types/db/adapter";
 
-// Outside a transaction postLedgerGroup falls back to the adapter passed in, so this fake sees every row it inserts.
 const createRecordingAdapter = () => {
 	const rows: Array<Record<string, unknown>> = [];
 	const adapter = {

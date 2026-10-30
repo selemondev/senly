@@ -22,7 +22,6 @@ type InitiationJob = {
 	data: { payment_intent_id: string; phone_number: string };
 };
 
-// Every STK prompt leaves the route as a payment initiation job on this queue.
 const initiated: InitiationJob["data"][] = [];
 const paymentQueue = {
 	async add(_name: string, job: InitiationJob) {
@@ -189,7 +188,6 @@ const pay = (token: string, phone: string) =>
 		},
 	);
 
-// A cancel on the phone frees the invoice for the next prompt.
 const payThenCancel = async (token: string, phone: string) => {
 	const result = await pay(token, phone);
 	internalAdapter.cancelLatestIntent();

@@ -108,7 +108,6 @@ export const refundSchema = defineTable(
 			.columns(table.customerId)
 			.references((schema) => schema.customerSchema!.id!)
 			.onDelete("restrict"),
-		// A settled refund is money history: nothing legitimately mutates it afterwards.
 		refundsSucceededFreeze: freezeWhen(table.status, ["SUCCEEDED"]),
 		refundsTestClockIdxIndex: index("refunds_test_clock_idx").on(
 			table.testClockId,

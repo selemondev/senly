@@ -1,5 +1,3 @@
-// A predicate whose snapshot slice is absent returns no violations, so partial snapshots are safe.
-
 import type {
 	Invariant,
 	LedgerLeg,
@@ -115,7 +113,6 @@ export const oneToOneSettlement: Invariant = {
 	},
 };
 
-/** I3: nothing leaves a terminal state; benefit_grant has none by design. */
 export const terminalMonotonicity: Invariant = {
 	id: "I3_TERMINAL_MONOTONICITY",
 	severity: "CRITICAL",
@@ -167,7 +164,6 @@ export const terminalMonotonicity: Invariant = {
 	},
 };
 
-/** I4: a (scope, key) has at most one persisted effect; the reuse rules are enforced at write time. */
 export const idempotency: Invariant = {
 	id: "I4_IDEMPOTENCY",
 	severity: "CRITICAL",
@@ -310,7 +306,6 @@ export const benefitNonDoubleIssue: Invariant = {
 	},
 };
 
-// I10: VAT_PAYABLE is a liability, debited only by refunds or remittances, and never negative.
 const VAT_PAYABLE_ACCOUNT = "VAT_PAYABLE";
 const ALLOWED_VAT_DEBIT_SOURCE_TYPES: ReadonlySet<string> = new Set([
 	"refund",

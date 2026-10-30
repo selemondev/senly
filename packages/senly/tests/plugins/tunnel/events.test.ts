@@ -43,7 +43,6 @@ const makeApp = (
 	const plugin = cloudflare();
 	// SAFETY: the plugin's endpoint factory ignores its context; the route reads the request context instead.
 	const pluginCtx = { runtimeEvents } as unknown as SenlyPluginContext;
-	// The plugin reports a URL only after `init` provisions a real tunnel, so a connected tunnel uses the endpoint directly.
 	const tunnelEndpoints =
 		options.tunnelUrl === undefined
 			? (plugin.endpoints?.(pluginCtx) ?? {})

@@ -143,7 +143,6 @@ describe("Daraja callback routes over HTTP", () => {
 	const savedStudio = process.env.SENLY_STUDIO;
 
 	beforeEach(() => {
-		// Skips boot-time environment validation, which this handler test does not exercise.
 		process.env.SENLY_STUDIO = "1";
 		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", SHORT_CODE);
 	});
@@ -174,7 +173,6 @@ describe("Daraja callback routes over HTTP", () => {
 	test("accepts a C2B payment that pays an open invoice in full", async () => {
 		const calls: AdapterCall[] = [];
 		const senly = startSenly(calls, {
-			// KES 10 in minor units, matching the payment's TransAmount.
 			findInvoiceByNumber: { status: InvoiceStatus.OPEN, amount_due: 1000 },
 		});
 
@@ -321,7 +319,6 @@ describe("Daraja callback routes over HTTP", () => {
 
 	test("refuses callbacks in production when no trustedIpHeaders are configured", async () => {
 		vi.stubEnv("NODE_ENV", "production");
-		// Production boot validates the Daraja credentials and callback base URL.
 		vi.stubEnv("DARAJA_CONSUMER_KEY", "key");
 		vi.stubEnv("DARAJA_CONSUMER_SECRET", "secret");
 		vi.stubEnv("DARAJA_PASS_KEY", "pass");
@@ -345,8 +342,6 @@ describe("Daraja callback routes over HTTP", () => {
 	});
 
 	test("still accepts a callback forwarded in-process with its request", async () => {
-		// Merchants who receive the callback themselves forward it with the original
-		// request, whose headers carry the source IP the allowlist checks.
 		const calls: AdapterCall[] = [];
 		const senly = startSenly(calls);
 		const url = resolveCallbackUrl(BASE_URL);

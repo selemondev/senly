@@ -16,7 +16,6 @@ import type {
 	StatusTransition,
 } from "@/core/invariants/types";
 
-// A fully-valid snapshot exercising every slice at once. Each test perturbs one slice.
 const validLedger: LedgerLeg[] = [
 	{
 		entryGroupId: "grp_1",

@@ -16,7 +16,6 @@ export interface MySqlRuntimeOptions {
 	portableSchema?: SchemaIR | SchemaInput;
 }
 
-/** Builds a runtime from a native `mysql2` pool; the driver loads only when this runs. */
 export const createMySqlRuntime = async (
 	pool: MySqlPool,
 	options: MySqlRuntimeOptions = {},

@@ -105,7 +105,7 @@ export function parseUsageAlertCustom(
 	return n >= 1 && n <= 100 ? n : undefined;
 }
 
-/** An empty rule means the same as no rule, so it is dropped before comparing, emitting or saving. */
+/** Drops rules with no thresholds, custom threshold or hard cap. */
 export function withoutEmptyUsageAlertRules(
 	value: UsageAlertsValue,
 ): UsageAlertsValue {
@@ -122,7 +122,6 @@ export function withoutEmptyUsageAlertRules(
 	};
 }
 
-// Order-insensitive, so toggling a chip off and on again reads as clean.
 export function serializeUsageAlerts(value: UsageAlertsValue): string {
 	const rules = Object.entries(withoutEmptyUsageAlertRules(value).rules)
 		.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
@@ -135,7 +134,7 @@ export function serializeUsageAlerts(value: UsageAlertsValue): string {
 	return JSON.stringify([rules, [...value.channels].sort()]);
 }
 
-/** Meters without a positive limit are left out: thresholds need a limit to measure against. */
+/** Meters with a positive limit. */
 export function limitedUsageMeters(
 	meters: readonly UsageMeter[],
 ): UsageAlertMeter[] {

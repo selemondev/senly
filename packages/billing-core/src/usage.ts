@@ -8,9 +8,8 @@ export function usageRatio(used: number, limit: number): number {
 	return used / limit;
 }
 
-/** Rounded down, so a meter never reads 80% or 100% before it crosses that threshold. */
+/** Percent of the limit used, rounded down. */
 export function usagePercent(used: number, limit: number): number {
-	// Scale before dividing: 0.29 * 100 is 28.999…, which would floor to 28.
 	if (limit <= 0) return used > 0 ? 100 : 0;
 	return Math.floor((used * 100) / limit);
 }

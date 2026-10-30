@@ -90,7 +90,6 @@ const buildCtx = (
 	const updates: AdapterUpdate[] = [];
 	const upserts: Record<string, unknown>[] = [];
 	const created: unknown[] = [];
-	// emitBenefitFulfillmentEvent writes its durable event rows through internalAdapter.createEvent.
 	const events: Record<string, unknown>[] = [];
 	const tx = createStagedTransaction();
 	let stateVersion = 0;
@@ -144,7 +143,6 @@ const buildCtx = (
 		options: { secret: SECRET, version: "2026-08-27" },
 		adapter: tx.adapter,
 		internalAdapter,
-		// emitBenefitFulfillmentEvent publishes after the durable write, so a no-op emit is enough.
 		runtimeEvents: { emit: (event: unknown) => event },
 		logger: {
 			set() {},
@@ -258,7 +256,6 @@ describe("discord oauthCallback", () => {
 	it("re-enqueues a FAILED fulfillment on reconnect (the customer Retry path)", async () => {
 		const { client } = makeFakeClient();
 		const { ctx, enqueued } = buildCtx({
-			// Reconnecting must re-drive a FAILED delivery: the sweep scans PENDING only and BullMQ dropped the exhausted job.
 			findBenefitFulfillmentsByCustomer: async () => [
 				{
 					id: FULFILLMENT_ID,
@@ -422,7 +419,6 @@ describe("discord oauthCallback", () => {
 
 describe("discord deliver job", () => {
 	it("removes terminal jobs so the OAuth-connect / sweep re-enqueue is not deduped away", () => {
-		// Deliver re-enqueues with a stable jobId, so a retained completed run would swallow the re-add.
 		const plugin = discord({ clientId: "c", clientSecret: "s", botToken: "b" });
 		const jobs = plugin.jobs?.() as any;
 		expect(jobs.deliver.options?.removeOnComplete).toBe(true);

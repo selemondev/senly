@@ -198,7 +198,6 @@ export interface ParsedTransactionStatusResult {
 	result_parameters: Record<string, string | undefined>;
 	transaction_status?: string;
 	receipt_no?: string;
-	/** Minor units, converted from the provider's whole shillings. */
 	amount?: number;
 }
 
@@ -225,7 +224,6 @@ export interface ReversalResponse {
 
 export interface PullRegisterUrlsRequest {
 	short_code?: string;
-	/** Safaricom MSISDN on the shortcode KYC (Org portal). */
 	nominated_number: string;
 	callback_url: string;
 }
@@ -237,10 +235,8 @@ export interface PullRegisterUrlsResponse {
 
 export interface PullTransactionsRequest {
 	short_code?: string;
-	/** "YYYY-MM-DD HH:mm:ss"; Daraja caps the window at 48h of history. */
 	start_date: string;
 	end_date: string;
-	/** Offset pagination (row to start from), not a page number. */
 	offset?: number;
 }
 
@@ -255,15 +251,12 @@ export interface ParsedPullTransaction {
 	msisdn: string;
 	transaction_type: string;
 	bill_ref_number: string;
-	/** Minor units, converted from the provider's whole shillings. */
 	amount: number;
 }
 
 export interface ParsedPullTransactions {
 	response_code: string;
-	/** ResponseCode 1001 or a zero-row page: empty, not an error. */
 	empty: boolean;
-	/** Rows returned before malformed ones are dropped; pagination must use this or the sweep ends early. */
 	total_returned: number;
 	transactions: ParsedPullTransaction[];
 }

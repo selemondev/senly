@@ -13,8 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  # Never cancel a deploy in flight: a migration applied without the Worker
-  # that reads it is worse than a queued run.
+  # Never cancel a deploy in flight: a migration applied without the Worker that reads it is worse than a queued run.
   group: deploy-telemetry
   cancel-in-progress: false
 

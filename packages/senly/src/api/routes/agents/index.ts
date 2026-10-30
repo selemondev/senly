@@ -1156,7 +1156,6 @@ export const createAgentOrder = (rateLimiter: RateLimiters) =>
 						created: boolean;
 					}>(ctx.context.adapter, ctx.context.internalAdapter, {
 						execute: async () => {
-							// The quote-time check can be stale, and a revoked identity must not create a chargeable order.
 							await assertActiveAgentIdentity(
 								ctx.context,
 								stripPrefix(quote.agent_identity_id),
@@ -2275,7 +2274,6 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 									);
 								}
 
-								// Re-checked in the tx so revocation or a tighter policy stops checkout even after approval.
 								await assertActiveAgentIdentity(
 									ctx.context,
 									stripPrefix(order.agent_identity_id),

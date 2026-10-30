@@ -63,7 +63,6 @@ describe("stkPush CallBackURL in development", () => {
 	});
 
 	it("ignores a caller-supplied callback_url so Senly still receives the result", async () => {
-		// A variable, not a literal, so the removed key type-checks as it would from an untyped caller.
 		const request = {
 			amount: 100,
 			phone_number: "0712345678",

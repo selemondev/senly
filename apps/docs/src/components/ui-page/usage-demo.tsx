@@ -5,7 +5,6 @@ import { useState } from "react";
 
 import "./usage-demo.css";
 
-// `format` is a bound getter, so it can be passed around as a plain function.
 const formatNumber = new Intl.NumberFormat("en-KE").format;
 
 const RESETS_ON = "Nov 1";
@@ -108,7 +107,6 @@ export function UsageDemo() {
 					ranges={RANGES}
 					range={range}
 					onRangeChange={setRange}
-					// A preformatted string keeps the server and client on the same locale.
 					total={formatNumber(total)}
 					totalLabel="Total calls"
 					formatValue={formatNumber}

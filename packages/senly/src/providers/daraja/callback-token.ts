@@ -1,9 +1,6 @@
 import { Buffer } from "node:buffer";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-// Backs up the Safaricom IP allowlist. `intentId.HMAC` needs no storage and avoids Daraja-banned
-// substrings (mpesa/safaricom/sql/exe/cmd/query).
-
 const SEPARATOR = ".";
 
 const sign = (intentId: string, secret: string): string =>
@@ -24,7 +21,6 @@ export const verifyCallbackToken = (
 	const provided = token.slice(separatorIndex + 1);
 	const expected = sign(intentId, secret);
 
-	// Constant-time compare; lengths must match for timingSafeEqual.
 	if (provided.length !== expected.length) return null;
 	const matches = timingSafeEqual(
 		Buffer.from(provided, "utf8"),
@@ -33,8 +29,7 @@ export const verifyCallbackToken = (
 	return matches ? intentId : null;
 };
 
-// Read from `process.env` because the STK-push worker cannot reach `options`. Off by default because
-// only a live callback proves Daraja preserves the `?t=` query param.
+// Off by default: only a live callback proves Daraja preserves the `?t=` query param.
 export const getCallbackTokenSecret = (): string =>
 	process.env.DARAJA_CALLBACK_TOKEN_SECRET?.trim() ?? "";
 
@@ -48,7 +43,6 @@ const stkCallbackNode = (body: unknown): Record<string, unknown> | null => {
 	return stk as Record<string, unknown>;
 };
 
-/** Just enough to tell an STK result from the other results sharing the route. */
 export type StkCallbackBody = {
 	Body: { stkCallback: Record<string, unknown> };
 };
@@ -63,7 +57,6 @@ export const extractStkCheckoutRequestId = (body: unknown): string | null => {
 	return typeof id === "string" && id.length > 0 ? id : null;
 };
 
-/** Returns a rejection reason or null; only STK callbacks carry a token, so other results pass. */
 // STRUCTURAL: runs on the raw body of a route shared with result types that must pass through untouched.
 export const checkStkCallbackToken = (
 	body: unknown,

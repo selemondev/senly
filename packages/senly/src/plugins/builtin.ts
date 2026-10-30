@@ -1,4 +1,3 @@
-// Bind locally and export declarations: bun's bundler turns re-export-only entry files into empty stubs.
 import { betterAuth } from "./better-auth";
 import { discord } from "./discord";
 import { github } from "./github";

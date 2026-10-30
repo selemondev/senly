@@ -16,7 +16,6 @@ const DiscountIdRequestSchema = z.object({
 	id: DiscountIdSchema,
 });
 
-// `code`, `type` and `value` cannot be updated because changing them would break existing redemptions.
 export const discountCreateRequestSchema = z
 	.object({
 		code: z.string().min(1).max(50),

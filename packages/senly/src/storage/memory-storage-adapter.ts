@@ -8,7 +8,7 @@ import type {
 
 const DEFAULT_EXPIRES_SECONDS = 300;
 
-/** For tests and local development only: no persistence or access control. */
+/** In-memory storage for tests and local development; no persistence or access control. */
 export const memoryStorageAdapter = (): StorageAdapter & {
 	read(key: string): Uint8Array | undefined;
 	size(): number;

@@ -11,7 +11,7 @@ import {
 	tunnelPluginEnabled,
 } from "./reconcile";
 
-/** Empty on purpose: configuration comes from environment variables so instances match across machines. */
+/** Takes no options; configuration comes from environment variables. */
 export type CloudflarePluginOptions = Record<string, never>;
 
 export type CloudflarePlugin = ReturnType<typeof cloudflare>;
@@ -31,9 +31,8 @@ const runningConnectors = (): Map<string, Connector> => {
 	return connectors;
 };
 
-/** Dev-only Cloudflare tunnel that gives callbacks a public URL; a no-op in production, where callbacks use `ENV.SENLY_URL`. */
+/** Dev-only Cloudflare tunnel that gives callbacks a public URL; a no-op in production. */
 export const cloudflare = (_options: CloudflarePluginOptions = {}) => {
-	// Status lives in the closure so parallel instances never see each other's tunnel.
 	type TunnelStatus =
 		| { state: "disabled" }
 		| { state: "connecting" }
@@ -112,7 +111,6 @@ export const cloudflare = (_options: CloudflarePluginOptions = {}) => {
 				hostname: provisioned.hostname,
 			};
 
-			// Core copies `data.url` onto `ctx.tunnelURL`, which builds Daraja callback URLs in development.
 			ctx.runtimeEvents.emit({
 				type: "tunnel.connected",
 				data: { url: provisioned.url },

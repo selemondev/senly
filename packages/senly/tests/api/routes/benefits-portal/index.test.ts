@@ -20,7 +20,6 @@ const GRANT_ID = "bgr_0001";
 const FILE_ID = "bfi_01923f3a-7c2e-7000-8000-000000000001";
 const STORAGE_KEY = "benefits/ben_file_0001/uuid/asset.zip";
 
-// The real limiters need Redis and these handlers don't exercise limiting, so every slot is a no-op.
 const passthrough = createPaymentMiddleware(async () => ({}));
 const stubRateLimiters = {
 	read: passthrough,
@@ -128,7 +127,6 @@ const buildContext = (opts: {
 		storage: opts.storage,
 	}) as unknown as PaymentContext;
 
-// The endpoint wrapper rethrows ApiError inside an EndpointError.
 const expectApiError = async (
 	fn: () => Promise<unknown>,
 ): Promise<ApiError> => {

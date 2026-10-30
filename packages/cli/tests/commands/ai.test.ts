@@ -136,7 +136,6 @@ describe("agentLaunch", () => {
 			expect.objectContaining({
 				code: "AGENT_SHIM_UNSUPPORTED",
 				why: expect.stringContaining("WSL"),
-				// The fix line only shows on Windows, so it quotes for cmd.exe and PowerShell.
 				fix: `npx @senly/cli ai "add a plan" --agent claude`,
 			}),
 		);

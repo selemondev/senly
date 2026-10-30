@@ -52,7 +52,7 @@ export type PrepaidCreditsLabels = CorePrepaidCreditsLabels<ReactNode>;
 
 export type PrepaidCreditsProps = {
 	balance: number;
-	/** What the meter measures the balance against, e.g. average monthly spend. Hides the meter when unset. */
+	/** Amount the meter measures the balance against, e.g. average monthly spend. Unset hides the meter. */
 	baseline?: number;
 	dailyUsage?: number;
 	/** Balance at or below which the card turns amber. Defaults to 20% of `baseline`. */
@@ -74,7 +74,7 @@ export type PrepaidCreditsProps = {
 	onTopUp?: (request: PrepaidCreditsTopUpRequest) => void;
 	/** Called by the retry link after a failure; without it the last request is sent again. */
 	onRetry?: () => void;
-	/** Called from the success view; the host usually sets `status` back to "idle". */
+	/** Called from the success view. */
 	onDone?: () => void;
 	/** Failure message; defaults to `labels.failed`. */
 	error?: ReactNode;
@@ -253,7 +253,6 @@ export function PrepaidCredits({
 
 	const [amountError, setAmountError] = useState<string | null>(null);
 	const [phoneError, setPhoneError] = useState<string | null>(null);
-	// What the receipt reports, taken at submit so later edits can't change it.
 	const [submitted, setSubmitted] = useState<{
 		request: PrepaidCreditsTopUpRequest;
 		networkLabel: string;
@@ -283,7 +282,6 @@ export function PrepaidCredits({
 	const successTitleRef = useRef<HTMLHeadingElement>(null);
 	const submitFocused = useRef(false);
 	const focusInReceipt = useRef(false);
-	// The form goes inert as the receipt shows, and back again on Done; keyboard focus follows the visible view.
 	useLayoutEffect(() => {
 		if (receipt && submitFocused.current) {
 			submitFocused.current = false;
@@ -656,7 +654,6 @@ export function PrepaidCredits({
 									) : null}
 								</p>
 							) : null}
-							{/* The hint and the approval line share one cell, so the form keeps its height while processing. */}
 							<div
 								className="senly-prepaid-credits__message"
 								data-state={processing ? "approve" : "hint"}

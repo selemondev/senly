@@ -78,11 +78,9 @@ const purchaseStillEntitles = async (
 	return refunded < intent.amount;
 };
 
-// MySQL's duplicate-entry message omits the index name, so match with the driver-agnostic detector.
 const isUniqueViolation = (cause: unknown): boolean =>
 	isUniqueConstraintViolation(cause);
 
-// Call only from the transaction that won the PENDING -> GRANTED CAS, so the effect commits with the flip.
 const runGrantAction = async (
 	ctx: GrantContext,
 	benefit: BenefitResponse,
@@ -110,7 +108,6 @@ const runGrantAction = async (
 					404,
 				);
 			}
-			// Credits are meter units, not KES, so there is no ledger posting.
 			await ctx.internalAdapter.insertCustomerMeterCredit({
 				customer_id: grant.customer_id,
 				meter_id: meter.id,
@@ -126,7 +123,6 @@ const runGrantAction = async (
 				? new Date(now().getTime() + expiresDays * 24 * 60 * 60 * 1000)
 				: null;
 			const issued = await ctx.internalAdapter.findLicenseKeysByGrant(grant.id);
-			// created_at has one-second precision; uuid v7 ids order a same-second tie by creation.
 			const newest = issued.reduce<(typeof issued)[number] | null>(
 				(latest, key) =>
 					latest &&
@@ -166,7 +162,6 @@ const runGrantAction = async (
 			});
 			return;
 		}
-		// CUSTOM and FEATURE_FLAG have nothing to materialize; consumers read the grant lifecycle.
 		default:
 			return;
 	}
@@ -385,7 +380,6 @@ export const grantBenefitsForPurchase = async (
 				await fireBenefitGrantedHook(ctx, benefit, result);
 			}
 		} catch (error) {
-			// The transaction rolled back, so the grant is still PENDING; mark it FAILED for a later retry.
 			const message = error instanceof Error ? error.message : String(error);
 			const failed =
 				await ctx.internalAdapter.updateBenefitGrantStatusIfCurrent(
@@ -414,7 +408,6 @@ export const grantBenefitsForPurchase = async (
 		}
 	}
 
-	// Outside any DB transaction so email delivery is decoupled from grant correctness.
 	if (grantedSomethingNew) {
 		try {
 			await enqueueBenefitsReadyEmail(ctx, input.customerId);
@@ -440,7 +433,6 @@ export const retryBenefitsForPayment = async (
 	});
 };
 
-// Credits are not clawed back because customer_meter_credits is append-only; each revoke has its own transaction.
 const revokeGrants = async (
 	ctx: GrantContext,
 	grants: BenefitGrantResponse[],
@@ -512,7 +504,6 @@ const revokeGrants = async (
 					type: EventsEnum.BENEFIT_GRANT_REVOKED,
 					data: { benefit_grant: result },
 				});
-				// Revoke hooks key their reversal off benefitType.
 				const benefit = await ctx.internalAdapter.findBenefitById(
 					result.benefit_id,
 				);
@@ -525,7 +516,6 @@ const revokeGrants = async (
 				});
 			}
 		} catch (error) {
-			// A single grant failing to revoke should not block the rest.
 			ctx.logger.error(
 				error instanceof Error ? error : new Error(String(error)),
 				{
@@ -547,7 +537,6 @@ export const revokeBenefitsForScope = async (
 	await revokeGrants(ctx, grants);
 };
 
-// Each revoke re-reads the carried set under the subscription lock, so an overlapping change back to the old plan keeps the grant.
 export const revokeBenefitsForSubscriptionBenefits = async (
 	ctx: GrantContext,
 	input: { customerId: string; subscriptionId: string; benefitIds: string[] },

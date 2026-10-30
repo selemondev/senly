@@ -5,7 +5,7 @@ import CircuitBreaker from "opossum";
 export const createProviderCircuitBreakers = () => {
 	const darajaFn = new CircuitBreaker(async <T>(fn: () => Promise<T>) => fn(), {
 		name: "provider:daraja",
-		timeout: 30_000, // Daraja can be slow
+		timeout: 30_000,
 		errorThresholdPercentage: 50,
 		resetTimeout: 30_000,
 		rollingCountTimeout: 60_000,

@@ -14,12 +14,10 @@ import {
 export interface LedgerLeg {
 	account: LedgerAccount;
 	direction: LedgerDirection;
-	/** Positive integer in the smallest currency unit (KES minor units). */
 	amount: number;
 	currency?: Currency;
 }
 
-/** The legs must balance: sum(DEBIT) === sum(CREDIT). */
 export interface LedgerGroup {
 	entryGroupId?: string;
 	sourceType: string;
@@ -32,7 +30,6 @@ export interface LedgerGroup {
 const isPositiveInteger = (value: number): boolean =>
 	Number.isInteger(value) && value > 0;
 
-/** Runs inside the caller's transaction and writes nothing unless every check passes. */
 export const postLedgerGroup = async (
 	adapterOrTx: DBAdapter | DBTransactionAdapter,
 	group: LedgerGroup,

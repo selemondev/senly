@@ -105,8 +105,6 @@ describe("checkStkCallbackToken (STK-scoped, opt-in, per-intent bound)", () => {
 	});
 
 	it("rejects a valid token minted for a DIFFERENT intent (cross-intent replay)", () => {
-		// Token is signed for pi_123 but the body resolves to pi_999 — the exact
-		// replay this binding closes.
 		expect(checkStkCallbackToken(stkBody(), validToken, SECRET, "pi_999")).toBe(
 			"intent_mismatch",
 		);
@@ -119,7 +117,6 @@ describe("checkStkCallbackToken (STK-scoped, opt-in, per-intent bound)", () => {
 	});
 
 	it("does NOT scope non-STK results (reversal/status/c2b pass untouched)", () => {
-		// These share the route but never carry a token — must not be rejected.
 		expect(
 			checkStkCallbackToken(
 				{ Result: { ResultCode: 0 } },

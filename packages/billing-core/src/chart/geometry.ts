@@ -14,12 +14,12 @@ import type {
 	UsageChartType,
 } from "./types";
 
-/** The React chart's recharts settings, so every renderer lays out the same plot. */
+/** Plot layout settings shared by every usage chart renderer. */
 export const USAGE_CHART_LAYOUT = {
 	margin: { top: 8, right: 0, bottom: 0, left: 0 },
 	/** Narrowest value axis; it widens to fit its longest label. */
 	yAxisWidth: 48,
-	/** Room left of the longest value label, so it never touches the card edge. */
+	/** Room left of the longest value label. */
 	yAxisInset: 4,
 	xAxisHeight: 30,
 	tickSize: 6,
@@ -30,7 +30,7 @@ export const USAGE_CHART_LAYOUT = {
 	fontSize: 12,
 	lineHeight: 15,
 	barCategoryGap: 0.1,
-	/** A lone day or a short range would otherwise draw slabs as wide as the plot. */
+	/** Widest a bar may draw, in pixels. */
 	maxBarSize: 64,
 	barRadius: 3,
 	strokeWidth: 1.5,
@@ -40,10 +40,7 @@ export const USAGE_CHART_LAYOUT = {
 	yTickText: { textAnchor: "end", dy: "0.355em" },
 } as const;
 
-/**
- * Recharts' class names. The shared chart CSS targets them, so the Vue and
- * Svelte SVG uses them too.
- */
+/** Recharts class names that the shared chart CSS targets. */
 export const USAGE_CHART_SVG_CLASSES = {
 	surface: "recharts-surface",
 	grid: "recharts-cartesian-grid",
@@ -70,7 +67,7 @@ export interface UsageChartGeometryInput {
 	width: number;
 	height: number;
 	formatValue?: (value: number) => string;
-	/** Rendered width of an x-axis label; decides which labels fit. Defaults to an 11px estimate. */
+	/** Measures an x-axis label's width to decide which labels fit. Defaults to an 11px estimate. */
 	measureText?: (text: string) => number;
 }
 
@@ -104,7 +101,7 @@ export interface UsageChartAreaSeries {
 	areaPath: string;
 	/** One entry per datum; `null` where the value is missing. */
 	points: (UsageChartValuePoint | null)[];
-	/** A single datum draws no line, so it is marked with a dot, as recharts does. */
+	/** Dots for lone data points, which draw no line. */
 	dots: UsageChartActiveDot[];
 }
 
@@ -117,7 +114,7 @@ export interface UsageChartBar extends ChartRect {
 
 export interface UsageChartBarSeries {
 	series: ResolvedChartSeries;
-	/** Zero-height segments are left out, as recharts does. */
+	/** Bars to draw; zero-height segments are left out. */
 	bars: UsageChartBar[];
 }
 
@@ -175,8 +172,7 @@ export interface UsageChartGeometry {
 	tooltip(index: number): UsageChartTooltip | null;
 }
 
-// Usage cannot go below zero; a negative reading is treated as zero rather
-// than dragging the axis under the baseline.
+// A negative reading is treated as zero rather than dragging the axis under the baseline.
 function readValue(raw: number | string | undefined): number | null {
 	const value =
 		raw === undefined || String(raw).trim() === "" ? Number.NaN : Number(raw);
@@ -224,10 +220,7 @@ function axisWidth(
 	);
 }
 
-/**
- * Value-axis width for this data, the same number `computeUsageChartGeometry`
- * lays out with; the React chart passes it to recharts' YAxis.
- */
+/** Value-axis width for this data, as `computeUsageChartGeometry` lays it out. */
 export function usageChartYAxisWidth(
 	input: Omit<UsageChartGeometryInput, "width" | "height">,
 ): number {
@@ -290,8 +283,6 @@ export function computeUsageChartGeometry(
 		Math.max(dataMax, tickValues[tickValues.length - 1] ?? 0),
 	];
 	const span = domain[1] - domain[0];
-	// d3 scaleLinear's normalize-then-interpolateNumber arithmetic, so values
-	// carry the same float noise as recharts' and paths match byte for byte.
 	const yAt = (value: number) => {
 		if (span <= 0) return plotBottom;
 		const t = (value - domain[0]) / span;
@@ -390,7 +381,6 @@ export function computeUsageChartGeometry(
 				})
 			: [];
 
-	// recharts' getBarPositions: the bar shrinks to maxBarSize and stays centred in its band.
 	const gap = Math.min(bandwidth * layout.barCategoryGap, bandwidth);
 	const rawBarWidth = bandwidth - 2 * gap;
 	const fullBarWidth = rawBarWidth > 1 ? Math.round(rawBarWidth) : rawBarWidth;
@@ -509,10 +499,7 @@ export function computeUsageChartGeometry(
 	};
 }
 
-/**
- * Top-left corner for the tooltip box: `offset` px right of and below the
- * anchor, flipped to the other side when it would leave `bounds`.
- */
+/** Top-left corner for the tooltip box, flipped to stay inside `bounds`. */
 export function tooltipPosition(options: {
 	anchor: ChartPoint;
 	size: { width: number; height: number };

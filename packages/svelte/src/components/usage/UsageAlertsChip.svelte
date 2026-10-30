@@ -14,7 +14,6 @@
 	let { pressed, onToggle, tone, reached = false, reachedLabel, children }: Props = $props();
 </script>
 
-<!-- Tags close against the next one so no whitespace text lands between them, matching React's textContent. -->
 <button
 	type="button"
 	aria-pressed={pressed ? "true" : "false"}

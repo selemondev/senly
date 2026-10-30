@@ -1,7 +1,6 @@
 import type { EngineRequest, EngineResponse, WorkerMessage } from "./protocol";
 
 export interface SchemaEngine {
-	/** Settles only for the latest call; a superseded call's promise never settles. */
 	run(source: string): Promise<EngineResponse>;
 	dispose(): void;
 }
@@ -20,8 +19,6 @@ export type SpawnEngineWorker = (
 	handlers: EngineWorkerHandlers,
 ) => EngineWorker;
 
-// A schema file can loop forever, so every request the worker runs has a deadline; a worker still loading its
-// engine bundle gets the longer one.
 export const HANG_MS = 5000;
 export const LOAD_MS = 15_000;
 
@@ -47,16 +44,9 @@ interface Waiting {
 interface Running {
 	worker: EngineWorker;
 	ready: boolean;
-	/** The worker has answered a request, so a later hang may come from a callback that request left behind. */
 	answered: boolean;
 }
 
-/**
- * Runs schema files in a worker, one at a time. A newer call waits for the running one, and a request that misses
- * its deadline costs the worker: it is replaced and the newest call runs on the replacement. A request that hangs a
- * worker which had already answered earlier runs once more on the replacement, since an earlier run's leftover
- * callback may be what is looping.
- */
 export function createSchemaEngine(
 	spawn: SpawnEngineWorker = spawnBrowserWorker,
 ): SchemaEngine {
@@ -66,7 +56,6 @@ export function createSchemaEngine(
 		| { id: number; timer: ReturnType<typeof setTimeout> }
 		| undefined;
 	let disposed = false;
-	// Counts spawned workers; a replaced worker's late messages carry an old count and are ignored.
 	let generation = 0;
 	let current: Running | undefined = start();
 

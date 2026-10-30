@@ -93,7 +93,6 @@
 	const headingId = `${uid}-heading`;
 	const filterLabelId = `${uid}-filter-label`;
 	let heading = $state<HTMLHeadingElement | null>(null);
-	// Plain variable: focus tracking must not re-run the effect below, matching React's ref.
 	let loadMoreFocused = false;
 
 	const copy = $derived({ ...defaultUsageEventsLabels, ...labels });
@@ -131,7 +130,6 @@
 	const showFooter = $derived(onLoadMore !== undefined && (hasMore || loading));
 	const columns = $derived(showEventIds ? 5 : 4);
 
-	// The button unmounts once the last page lands; keep keyboard focus in the list instead of on <body>.
 	$effect(() => {
 		if (showFooter || !loadMoreFocused) return;
 		loadMoreFocused = false;

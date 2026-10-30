@@ -17,16 +17,13 @@ import type {
 import { ProviderCapability } from "../provider-registry";
 import { stkAccountReference } from "../stk-receipt";
 
-/** Daraja returns ResultCode 0 for a successful reversal and nonzero for any failure. */
 export const mapReversalResultCode = (
 	resultCode: number,
 ): "SUCCEEDED" | "FAILED" => (resultCode === 0 ? "SUCCEEDED" : "FAILED");
 
-/** Only codes M-Pesa treats as definitive commit; ambiguous ones return `null` so the sweeper retries. */
 export const mapStkQueryResult = (
 	response: STKQueryResponse,
 ): TransactionStatus | null => {
-	// ResponseCode reports the query call itself; a failed query says nothing about the transaction.
 	if (response.ResponseCode !== "0") return null;
 	if (response.ResultCode === "0") return TransactionStatus.COMPLETED;
 	if (DARAJA_STK_FINAL_FAILURE_CODES.has(response.ResultCode)) {
@@ -35,7 +32,6 @@ export const mapStkQueryResult = (
 	return null;
 };
 
-/** Pass the instance's client so reversal ResultURLs follow its `baseURL`; the default client only knows `SENLY_URL`. */
 export const createDarajaProvider = (
 	client: DarajaClient = createDarajaClient(),
 ): PaymentProvider => {

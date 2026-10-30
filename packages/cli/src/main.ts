@@ -20,7 +20,6 @@ import {
 	telemetryNotice,
 } from "./core/telemetry";
 
-// Lazy so `--help` and each command load only what they need. Listed in the order a new user runs them.
 const subCommands: SubCommandsDef = {
 	init: () => import("./commands/init").then((m) => m.default),
 	migrate: () => import("./commands/migrate").then((m) => m.default),
@@ -43,7 +42,6 @@ export const main = defineCommand({
 	subCommands,
 });
 
-// Mirrors citty's Resolvable<T>: a value, a promise, or a (lazy) function returning either.
 const resolveValue = async <T>(
 	value: T | Promise<T> | (() => T | Promise<T>),
 ): Promise<T> =>
@@ -77,7 +75,6 @@ const kebabCase = (name: string): string =>
 
 type FlagScan = {
 	flags: string[];
-	/** The first flag in `rawArgs` that `args` doesn't define, as typed. citty would otherwise ignore it. */
 	unknown: string | undefined;
 	cwd: string | undefined;
 };
@@ -120,7 +117,6 @@ const scanFlags = (args: ArgsDef, rawArgs: string[]): FlagScan => {
 			flags.add(known);
 		}
 		const last = names.at(-1) ?? "";
-		// A string flag's value is the next word, even one that starts with a dash.
 		const value =
 			equals !== -1
 				? body.slice(equals + 1)
@@ -142,9 +138,6 @@ export const runCli = async (
 	{ telemetry = defaultTelemetry }: { telemetry?: CliTelemetry } = {},
 ): Promise<void> => {
 	const startedAt = performance.now();
-	// Node writes to pipes asynchronously, so process.exit below would cut off queued output, e.g. a large `--json` result
-	// piped into jq. Blocking pipe writes finish before exit; tsc does the same. The handle is Node-internal; Bun has none
-	// and relies on flushOutput instead.
 	for (const stream of [process.stdout, process.stderr]) {
 		const handle = "_handle" in stream ? stream._handle : undefined;
 		if (
@@ -180,7 +173,6 @@ export const runCli = async (
 			return;
 		}
 		const { cmd, parent, path } = await resolveTarget(root, rawArgs);
-		// Commands without `run` only route to subcommands; citty reports anything unknown there.
 		const scan =
 			cmd.run === undefined
 				? undefined
@@ -209,7 +201,6 @@ export const runCli = async (
 		}
 		await runCommand(root, { rawArgs });
 	} catch (error) {
-		// citty throws a CLIError (not exported) for unknown commands and missing or invalid arguments.
 		if (error instanceof Error && error.name === "CLIError") {
 			const { cmd, parent, path } = await resolveTarget(root, rawArgs);
 			if (!json) await showUsage(cmd, parent);
@@ -225,8 +216,6 @@ export const runCli = async (
 		}
 		output.printError(failure);
 	}
-	// The user's billing file may open clients (Redis, a database pool) at module scope that keep the event loop alive, so a
-	// finished command exits instead of waiting on them, once its output is flushed. Long-running commands never get here.
 	await flushOutput();
 	const note = takeRunNote();
 	if (ran !== undefined && !noticeShown && note.interrupted !== true) {

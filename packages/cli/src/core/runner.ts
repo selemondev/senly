@@ -11,7 +11,6 @@ export const invokingRunner = (
 		env.npm_config_user_agent?.split(" ")[0]?.split("/") ?? [];
 	const fromAgent = RUNNERS.find((pm) => pm === name);
 	if (fromAgent !== undefined) {
-		// Yarn 1 has no dlx, and npx works wherever yarn 1 does.
 		return fromAgent === "yarn" && version?.startsWith("1.")
 			? "npm"
 			: fromAgent;
@@ -28,10 +27,6 @@ export const invokingRunner = (
 export const cli = (...words: string[]): string =>
 	runCommand(invokingRunner() ?? "npm", "@senly/cli", words).join(" ");
 
-/**
- * Quotes `arg` for the user's shell when it needs it: POSIX single quotes, or on Windows double quotes, which cmd.exe
- * and PowerShell both read (a literal `"` doubles).
- */
 export const quote = (
 	arg: string,
 	platform: NodeJS.Platform = process.platform,

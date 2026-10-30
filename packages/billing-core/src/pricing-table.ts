@@ -4,7 +4,7 @@ export type PricingPlan<Node = string> = {
 	id: string;
 	name: string;
 	description?: string;
-	/** Numbers are formatted and carry the "/ month" or "/ year" period; any other node (e.g. "Custom") renders as given, without one. */
+	/** Numbers render formatted with a "/ month" or "/ year" period; any other node renders as given. */
 	price: { monthly: Node | number; yearly?: Node | number };
 	features: string[];
 	badge?: string;
@@ -22,7 +22,7 @@ export const PRICING_TABLE_DEFAULTS = {
 	perYearLabel: "/ year",
 } as const;
 
-/** Column count for the grid: four plans get a 2×2 or 4-wide grid instead of leaving one orphan; more than four wrap in threes. */
+/** Column count for the pricing grid. */
 export function pricingColumns(planCount: number): number {
 	if (planCount === 4) return 4;
 	return Math.min(Math.max(planCount, 1), 3);
@@ -43,10 +43,7 @@ export type PlanPrice<Node> =
 			yearly: boolean;
 	  };
 
-/**
- * Numeric prices roll in one line between intervals; anything else
- * renders a static line per interval and cross-fades.
- */
+/** Numeric prices roll between intervals; other prices cross-fade. */
 export function planPrice<Node>(
 	plan: PricingPlan<Node>,
 	interval: PricingInterval,
@@ -68,7 +65,7 @@ export function planPrice<Node>(
 	return { kind: "node", monthly, yearlyAmount, yearly };
 }
 
-/** Only numeric amounts are billed per interval; text like "Custom" reads wrong with "/ month" after it. */
+/** Whether the amount shows a "/ month" or "/ year" period; only numbers do. */
 export function showsPricePeriod<Node>(amount: Node | number): boolean {
 	return typeof amount === "number";
 }

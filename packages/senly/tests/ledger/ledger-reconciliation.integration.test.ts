@@ -71,7 +71,6 @@ describe.skipIf(skip !== null)(
 				paymentCapturedPosting({ amount: 1500, sourceId: "pi_ok" }),
 			);
 
-			// Debits (1000) != credits (500), which the writer would reject; entry_group_id is a uuid column.
 			const badGroup = "00000000-0000-4000-8000-000000000001";
 			await kit.pool.query(
 				`insert into ledger_entries

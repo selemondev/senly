@@ -15,7 +15,6 @@ import { type ScaffoldFramework, scaffoldPlan } from "./scaffold-commands";
 export const needsScaffold = async (cwd: string): Promise<boolean> =>
 	!(await exists(join(cwd, "package.json"), "file"));
 
-/** An unscoped npm package name that also works as a folder name: lowercase, URL-safe, no leading dot or underscore. */
 export const isValidAppName = (name: string): boolean =>
 	name.length <= 214 &&
 	/^[a-z0-9~-][a-z0-9._~-]*$/.test(name) &&
@@ -75,7 +74,6 @@ app.listen(3000, () => {
 });
 `;
 
-// Elysia needs the Node adapter off Bun. init mounts billing on the first `new Elysia()`, the inner app here.
 const ELYSIA_NODE_ENTRY = `import { node } from "@elysiajs/node";
 import { Elysia } from "elysia";
 
@@ -136,11 +134,6 @@ const minimalApp = (
 	}
 };
 
-/**
- * Writes the smallest app init can build on. Node and Bun get an empty src/ rather than a server file: init's own
- * src/index.ts for them is already a complete server, and it can't merge billing into one that exists. Express and
- * Elysia get a server init can patch.
- */
 const writeMinimal = async (
 	dir: string,
 	name: string,
@@ -209,7 +202,6 @@ export const scaffoldApp = async (
 	if (bin === undefined) throw new Error(`No create command for ${framework}`);
 	const command = plan.argv.map((arg) => quote(arg)).join(" ");
 	output.info(`Running ${command}`);
-	// In json mode stdout carries one JSON document, so the scaffolder's output is captured instead of streamed.
 	const result = await (deps.run ?? run)(bin, args, {
 		cwd,
 		inherit: !output.json,

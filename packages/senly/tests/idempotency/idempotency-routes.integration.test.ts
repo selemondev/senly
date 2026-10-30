@@ -1,6 +1,3 @@
-// Duplicate requests that lose the idempotency insert race must never run the handler with another
-// request's record and lock token; otherwise a loser's failure write fences out the winner's commit.
-
 import { ApiError, EndpointError } from "@senly/errors";
 import {
 	CheckoutSessionMode,
@@ -67,7 +64,6 @@ interface Outcome {
 interface RouteUnderTest {
 	scope: string;
 	send: (body: Body, key: string) => Promise<Outcome>;
-	/** Rows the handler writes once per execution, so duplicates show up as a count above one. */
 	executions: () => Promise<number>;
 }
 
@@ -300,8 +296,6 @@ describe.skipIf(skip !== null)(
 			};
 		};
 
-		// Exactly one request runs the handler; same-body losers replay its response or get a
-		// retryable 409, other-body requests are key reuse, and the winner's record is committed.
 		const expectSingleExecution = async (
 			route: RouteUnderTest,
 			key: string,

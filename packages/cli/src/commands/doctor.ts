@@ -42,11 +42,9 @@ export interface DoctorDeps {
 	openDatabase?: typeof openDatabase;
 }
 
-// Always mounted by Senly's router, so a 404 here means the routes aren't.
 const ROUTE_PROBE = "/reference";
 const ROUTE_TIMEOUT_MS = 2000;
 const DATABASE_TIMEOUT_MS = 5000;
-// node:util's styleText, which the CLI and clack import, arrived in Node 20.12.
 const MIN_NODE = { major: 20, minor: 12 };
 const rerun = (): string => cli("doctor");
 
@@ -57,7 +55,6 @@ const PROVIDER_KEYS = [
 	"DARAJA_PASS_KEY",
 ];
 
-// The job queue connects over TCP, so Upstash needs REDIS_URL beside its REST keys.
 const REDIS_KEYS = {
 	upstash: ["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN", "REDIS_URL"],
 	ioredis: ["REDIS_URL"],
@@ -95,7 +92,6 @@ const describeError = (error: unknown): string => {
 	return error instanceof Error ? error.message : String(error);
 };
 
-/** Rejects with `message` once `ms` pass; the work itself isn't cancelled. */
 const within = async <T>(
 	work: Promise<T>,
 	ms: number,
@@ -105,7 +101,6 @@ const within = async <T>(
 	const timeout = sleep(ms, undefined, { signal: timer.signal }).then(() => {
 		throw new Error(message);
 	});
-	// The losing timer rejects with an AbortError nobody awaits.
 	timeout.catch(() => {});
 	try {
 		return await Promise.race([work, timeout]);
@@ -164,7 +159,6 @@ const checkProviders = (env: Env): Check => {
 			fix: `add ${absent.join(", ")} to .env with your sandbox keys`,
 		};
 	}
-	// Refunds and other money-out calls need the initiator name and a credential together.
 	const initiator = Boolean(env.DARAJA_INITIATOR_NAME?.trim());
 	const credential =
 		Boolean(env.DARAJA_SECURITY_CREDENTIAL?.trim()) ||
@@ -252,7 +246,6 @@ const checkDatabase = async (
 			`No answer within ${DATABASE_TIMEOUT_MS / 1000}s`,
 		);
 	} catch (error) {
-		// A hung connection can hang close() too, so don't wait for it.
 		database.close().catch(() => {});
 		return [
 			{
@@ -313,7 +306,6 @@ const checkRoute = async (config: LoadedConfig): Promise<Check> => {
 	try {
 		({ apiURL } = resolveDevApp(config, { url: undefined, rerun: rerun() }));
 	} catch (error) {
-		// Its fixes suggest --url, which doctor doesn't take.
 		const failure = toCliError(error);
 		return {
 			id: "route",
@@ -383,7 +375,6 @@ export const runChecks = async (opts: {
 		});
 	}
 
-	// .env files count even when the config didn't load; the shell wins, as in discoverConfig.
 	const env = { ...(await readEnvFiles(opts.cwd)), ...process.env };
 	checks.push(checkSecret(env, config));
 	const detectedRedis = detectRedis(await readDependencies(opts.cwd));

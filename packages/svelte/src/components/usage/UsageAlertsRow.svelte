@@ -66,7 +66,6 @@
 	}
 </script>
 
-<!-- Tags close against the next one so no whitespace text lands between them, matching React's textContent. -->
 <li class="senly-usage-alerts__item" data-tone={view.tone}
 	><div class="senly-usage-alerts__meter"
 		><div class="senly-usage-alerts__row"
@@ -102,7 +101,7 @@
 					data-tone={customReached ? usageAlertThresholdTone(rule.custom ?? 0) : undefined}
 					><label for={customId} aria-hidden="true" class="senly-usage-alerts__custom-label"
 						>{copy.custom}</label
-					><!-- defaultValue keeps the value attribute in step with the typed value, as React does for controlled inputs. --><input
+					><input
 						id={customId}
 						type="text"
 						inputmode="numeric"

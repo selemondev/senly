@@ -77,7 +77,6 @@ jobs:
   test:
     name: Test (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
-    # A whole serial run takes about 21 minutes; each of the four shards takes about 6.
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -92,8 +91,7 @@ jobs:
       - name: Set up workspace
         uses: ./.github/actions/setup
 
-      # Tests import packages through their `dist` entry points. Building them here from the
-      # turbo cache beats waiting on the build job and passing its output over as an artifact.
+      # Building from the turbo cache here beats waiting on the build job's artifact.
       - name: Build packages
         run: bunx turbo build --filter='./packages/*'
 
@@ -123,7 +121,6 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: bunx commitlint --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
 
-  # The one check for branch protection to require: job names above can change freely.
   ci:
     name: CI
     if: always()

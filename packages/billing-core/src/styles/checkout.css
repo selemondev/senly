@@ -1,4 +1,3 @@
-/* Labels, prices, buttons and rows stay on one line and truncate; names, receipt values and headings wrap. */
 :where(
 	.senly-checkout__merchant-name,
 	.senly-checkout__title,
@@ -35,12 +34,10 @@
 		var(--senly-color-brand, #ff5800) 6%,
 		var(--senly-checkout-panel)
 	);
-	/* Grey text on the tint, one step darker than the muted token so it keeps 4.5:1. */
 	--senly-checkout-summary-muted: #4a4a57;
 	--senly-checkout-field: var(--senly-color-background, #f7f7f8);
 	--senly-checkout-pill: var(--senly-color-muted, #f0f0f2);
 	--senly-checkout-pill-hover: var(--senly-color-raised, #e6e6ea);
-	/* The discount pill and the applied code chip: a brand tint with a brand edge so both stand out on the summary. */
 	--senly-checkout-accent: color-mix(
 		in srgb,
 		var(--senly-color-brand, #ff5800) 18%,
@@ -56,7 +53,6 @@
 		var(--senly-color-brand, #ff5800) 45%,
 		transparent
 	);
-	/* Brand emphasis pulled toward the foreground, so 12px text clears 4.5:1 on the accent. */
 	--senly-checkout-accent-text: color-mix(
 		in srgb,
 		var(--senly-color-brand-emphasis, #c94600) 72%,
@@ -105,7 +101,6 @@
 	--senly-checkout-field: var(--senly-color-card, #1b1b1f);
 	--senly-checkout-pill: var(--senly-color-raised, #2b2b34);
 	--senly-checkout-pill-hover: var(--senly-color-secondary-hover, #34343e);
-	/* Mixed toward the foreground: brand alone measures 4.31:1 on the dark accent. */
 	--senly-checkout-accent-text: color-mix(
 		in srgb,
 		var(--senly-color-brand, #ff6a1a) 72%,
@@ -203,8 +198,6 @@
 	font-weight: 500;
 }
 
-/* Columns. The root is the size container, so the padding scale is set one level down on the layout. */
-
 :where(.senly-checkout__layout) {
 	--senly-checkout-x: 1rem;
 	--senly-checkout-y: 1.5rem;
@@ -258,7 +251,6 @@
 	}
 }
 
-/* A size container so the price can scale to the column, which is narrowest just past the two-column switch. */
 :where(.senly-checkout__headline) {
 	container-type: inline-size;
 	display: flex;
@@ -267,7 +259,6 @@
 	min-width: 0;
 }
 
-/* The eyebrow over the price, "Subscribe to Acme Pro" in subscription mode, as on Stripe Checkout. */
 :where(.senly-checkout__title) {
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 	font-size: 0.875rem;
@@ -333,7 +324,6 @@
 	border-radius: var(--senly-radius-large, 0.5rem);
 }
 
-/* The hairline sits over the image so artwork with a light edge still reads as a tile. */
 :where(.senly-checkout__thumb)::after {
 	content: "";
 	position: absolute;
@@ -388,7 +378,6 @@
 	border-top: 1px dashed var(--senly-checkout-dash);
 }
 
-/* With thumbnails, totals line up with the item names, as Stripe indents them. */
 :where(.senly-checkout__summary[data-thumbs] .senly-checkout__totals) {
 	margin-left: 3.375rem;
 }
@@ -439,7 +428,6 @@
 	grid-template-rows: 1fr;
 }
 
-/* The 4px bleed keeps focus rings unclipped; the negative margin cancels it when the row is closed. */
 :where(.senly-checkout__collapse-inner) {
 	min-height: 0;
 	margin: -4px;
@@ -464,7 +452,6 @@
 		transform 340ms var(--senly-checkout-ease-out) 80ms;
 }
 
-/* Add, input and applied rows share one 32px height (the input's), so swapping them never moves the totals. */
 :where(.senly-checkout__discount-row) {
 	display: flex;
 	align-items: center;
@@ -474,8 +461,7 @@
 	min-height: 2rem;
 }
 
-/* The label sits beside the chip, so applying a code keeps the row's height; in a narrow column it drops below
- * the chip rather than truncating to a few letters. */
+/* In a narrow column the label drops below the chip rather than truncating to a few letters. */
 :where(.senly-checkout__discount-code) {
 	display: flex;
 	flex-wrap: wrap;
@@ -484,7 +470,6 @@
 	min-width: 0;
 }
 
-/* Top-aligned with 4px padding so a one-line row stays 32px and centred, and the amount stays on the chip's line. */
 :where(.senly-checkout__discount-row:has(> .senly-checkout__discount-code)) {
 	align-items: flex-start;
 	padding-block: 0.25rem;
@@ -500,7 +485,6 @@
 	white-space: nowrap;
 }
 
-/* While paying and on the receipt the summary is a record: discount controls fade out in place, with no height change. */
 :where(
 	.senly-checkout__discount[data-locked]
 		> .senly-checkout__collapse:not(:last-child)
@@ -590,7 +574,6 @@
 		filter 220ms var(--senly-checkout-ease-out);
 }
 
-/* Extends the 18px button to a 24px hit area. */
 :where(.senly-checkout__chip-remove)::before {
 	content: "";
 	position: absolute;
@@ -765,7 +748,6 @@
 	pointer-events: none;
 }
 
-/* Fieldsets with a floated legend, so the legend lays out as an ordinary flex child. */
 :where(.senly-checkout__section) {
 	display: flex;
 	flex-direction: column;
@@ -865,8 +847,6 @@
 	opacity: 1;
 }
 
-/* Focus recolours the edge and adds a 1px ring just inside it: one brand outline, no gap.
- * box-shadow leaves the transition so the edge turns in the same frame as the outline. */
 :where(.senly-checkout__input:focus) {
 	background-color: var(--senly-checkout-panel);
 	box-shadow: inset 0 0 0 1px var(--senly-color-ring, #c94600);
@@ -905,7 +885,6 @@
 	animation: senly-checkout-enter 180ms var(--senly-checkout-ease-out) both;
 }
 
-/* The label is the hit area: block padding makes it 24px, the negative margins cancel it in layout. */
 :where(.senly-checkout__check) {
 	display: inline-flex;
 	align-items: center;
@@ -978,8 +957,6 @@
 	box-shadow: inset 0 0 0 1.5px var(--senly-color-primary, #d14800);
 }
 
-/* The radio's own ring would sit inside the brand card edge, so the card edge carries keyboard focus instead.
- * box-shadow leaves the transition so the edge turns in the same frame as the outline. */
 :where(
 	.senly-checkout__method:has(.senly-checkout__method-radio:focus-visible)
 ) {
@@ -993,7 +970,6 @@
 	outline: none;
 }
 
-/* While a field or the network select inside is in use, the card border steps back so only one outline is orange. */
 :where(
 	.senly-checkout__method[data-selected]:has(
 			.senly-checkout__input:focus,
@@ -1087,7 +1063,7 @@
 	gap: 0.375rem;
 }
 
-/* The logos are decorative and the network select shows the choice, so they give way before the label truncates. */
+/* The logos give way before the label truncates. */
 @container senly-checkout-methods (max-width: 16rem) {
 	:where(.senly-checkout__method-logos) {
 		display: none;
@@ -1118,10 +1094,6 @@
 	padding: 0 0.875rem 0.875rem;
 }
 
-/*
- * Network select, drawn like the text inputs. The extra class in front outranks @senly/ui/select's
- * zero-specificity trigger rules whatever order the two stylesheets load in.
- */
 .senly-checkout :where(.senly-checkout__select) {
 	height: 2.25rem;
 	padding: 0 0.625rem 0 0.75rem;
@@ -1135,7 +1107,6 @@
 		background-color 150ms var(--senly-checkout-ease-out);
 }
 
-/* Focused or open, the select takes the same single brand edge as the text inputs, replacing @senly/ui's offset ring. */
 .senly-checkout
 	:where(
 		.senly-checkout__select:focus,
@@ -1159,7 +1130,6 @@
 	min-width: 0;
 }
 
-/* Shared by the trigger and the options; the popup renders in a portal, so these rules are not scoped to the card. */
 :where(.senly-checkout__network) {
 	display: flex;
 	align-items: center;
@@ -1180,7 +1150,6 @@
 	white-space: nowrap;
 }
 
-/* A plain class, so it outranks the zero-specificity item rule in @senly/ui/select. */
 .senly-checkout__select-item {
 	min-height: 2.25rem;
 }
@@ -1227,7 +1196,6 @@
 	cursor: default;
 }
 
-/* Labels slide sideways as they change, the way Stripe's button does. */
 :where(.senly-checkout__pay-label) {
 	grid-area: 1 / 1;
 	max-width: 100%;
@@ -1401,7 +1369,6 @@
 	transition: transform 160ms var(--senly-checkout-ease-out);
 }
 
-/* Extends the 18px text line to a 24px hit area; the focus ring keeps hugging the text, so the collapse never clips it. */
 :where(.senly-checkout__link, .senly-checkout__retry)::before {
 	content: "";
 	position: absolute;
@@ -1521,8 +1488,6 @@
 	outline-offset: 2px;
 }
 
-/* The checkbox is a field: focus recolours its edge and adds a 1px ring just inside it, no gap.
- * box-shadow leaves the transition so the edge turns in the same frame as the outline. */
 :where(.senly-checkout__check > input:focus-visible) {
 	box-shadow: inset 0 0 0 1px var(--senly-color-ring, #c94600);
 	outline: 1px solid var(--senly-color-ring, #c94600);
@@ -1530,7 +1495,6 @@
 	transition-property: background-color;
 }
 
-/* A brand edge vanishes on the brand fill, so focus grows the box by a 2px ring in the same colour. */
 :where(.senly-checkout__check > input:checked:focus-visible) {
 	box-shadow: none;
 	outline: 2px solid var(--senly-color-ring, #c94600);
@@ -1607,7 +1571,6 @@
 	text-wrap: balance;
 }
 
-/* Focus lands here programmatically when the receipt replaces the form; the heading is not a control. */
 :where(.senly-checkout__success-title:focus) {
 	outline: none;
 }
@@ -1645,7 +1608,6 @@
 
 :where(.senly-checkout__detail > dd) {
 	flex-shrink: 0;
-	/* min-width beats max-width, so an amount that cannot wrap keeps its width; text still caps at 60% and wraps. */
 	min-width: min-content;
 	max-width: 60%;
 	color: var(--senly-color-foreground, #131316);
@@ -1762,15 +1724,12 @@
 	}
 }
 
-/* Wide checkout proportions, after the base rules so they win at equal (zero) specificity. */
 @container senly-checkout (min-width: 600px) {
-	/* Scales down with the column so a seven-digit price still fits at 600px. */
 	:where(.senly-checkout__price-value) {
 		font-size: clamp(1.5rem, 11.5cqi, 2rem);
 		line-height: 2.5rem;
 	}
 
-	/* Stripe-like proportions: taller fields and a 44px pay button. */
 	:where(.senly-checkout__input:not(.senly-checkout__input--discount)) {
 		height: 2.5rem;
 	}

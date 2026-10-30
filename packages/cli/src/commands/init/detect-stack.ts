@@ -28,7 +28,6 @@ export const detectDatabase = (input: {
 	return databaseFromUrl(input.databaseUrl);
 };
 
-/** Guesses the app's Redis client. Upstash wins when both are installed. */
 export const detectRedis = (
 	dependencies: Record<string, string>,
 ): RedisId | null => {

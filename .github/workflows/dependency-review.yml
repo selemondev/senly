@@ -14,7 +14,6 @@ concurrency:
 jobs:
   dependency-review:
     name: Review dependency changes
-    # Dependency review needs GitHub Advanced Security on private repositories.
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     timeout-minutes: 10

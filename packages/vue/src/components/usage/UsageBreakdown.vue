@@ -20,7 +20,7 @@ import AnimatedNumber from "../portal/AnimatedNumber.vue";
 export type UsageBreakdownProps = {
 	items: UsageBreakdownItem[];
 	period?: VNodeChild;
-	/** Adds the plan's base price so the total reads like the coming invoice. */
+	/** Adds the plan's base price to the total. */
 	plan?: UsageBreakdownPlan;
 	format?: AnimatedNumberFormat;
 	locales?: string;
