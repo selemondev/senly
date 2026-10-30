@@ -20,7 +20,6 @@ const stkProviderMetadataSchema = z
 	})
 	.catch({});
 
-/** Daraja keeps only the first 12 characters of an STK AccountReference, which is what Pull reports back as the bill reference. */
 export const stkAccountReference = (
 	intent: Pick<PaymentIntentResponse, "id" | "invoice_id" | "subscription_id">,
 ) => (intent.invoice_id ?? intent.subscription_id ?? intent.id).slice(0, 12);
@@ -73,7 +72,6 @@ const claimPulledReceipt = async (
 				!receipt.normalized_payer_phone_number ||
 				receipt.normalized_payer_phone_number === phone),
 	);
-	// Two equally good matches mean the wrong customer could be refunded, so wait for a better signal.
 	const [match] = candidates;
 	if (!match || candidates.length > 1) return null;
 
@@ -93,10 +91,6 @@ const claimPulledReceipt = async (
 	});
 };
 
-/**
- * The M-PESA transaction id a reversal must name, or null while an STK payment's receipt is still unknown.
- * A status-query settlement carries only the CheckoutRequestID, which Daraja cannot reverse.
- */
 export const resolveReversalTransactionId = async (
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,

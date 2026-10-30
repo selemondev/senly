@@ -273,7 +273,6 @@ export type ResolvedSenlyPlugin = {
 	startJobWorker?: (() => Worker) | undefined;
 	jobWorker?: Worker | undefined;
 	plugin: SenlyAnyPlugin;
-	// Kept so post-commit lifecycle hooks (e.g. onBenefitGranted) can reach the plugin after init.
 	pluginContext: SenlyPluginContext;
 };
 
@@ -446,7 +445,6 @@ const buildPluginContext = <Options extends SenlyOptions>(
 	};
 };
 
-/** Builds plugin contexts and registries and checks endpoint collisions; no plugin `init` runs here. */
 export const linkPlugins = <Options extends SenlyOptions>(
 	ctx: PaymentContext<Options>,
 	graph: SenlyPluginGraph,
@@ -477,7 +475,6 @@ export const linkPlugins = <Options extends SenlyOptions>(
 		};
 	});
 
-	// Check the whole set for endpoint collisions before anything registers.
 	const signatures = new Map(coreEndpointSignatures);
 	const diagnostics: string[] = [];
 
@@ -544,7 +541,6 @@ export const linkPlugins = <Options extends SenlyOptions>(
 				jobQueue = new Queue(queueName, { connection });
 				entry.setJobQueue(jobQueue);
 
-				// Started only by the run phase, so persisted jobs never run against an uninitialized plugin.
 				startJobWorker = () => {
 					const worker = new Worker(
 						queueName,

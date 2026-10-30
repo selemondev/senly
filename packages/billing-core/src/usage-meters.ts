@@ -24,7 +24,7 @@ export const USAGE_METERS_DEFAULTS = {
 	emptyLabel: "No usage to show yet.",
 } as const;
 
-/** The reset date every meter shares, so it shows once in the footer instead of per meter. */
+/** The reset date every meter shares, or undefined when they differ. */
 export function sharedResetDate(
 	meters: readonly UsageMeter[],
 ): string | undefined {

@@ -24,7 +24,6 @@ const redisSetup = (
 	bang: string,
 ): { imports: string[]; lines: string[]; dependencies: string[] } => {
 	if (redis === "upstash") {
-		// The REST client can't run BullMQ, so BullMQ opens its own connection to Upstash's TCP URL.
 		return {
 			imports: [
 				'import { upstashAdapter } from "@senly/redis/upstash-adapter";',
@@ -56,10 +55,6 @@ const redisSetup = (
 	};
 };
 
-/**
- * The billing file every framework gets: the docs' frameworks snippet for the chosen database and Redis, except
- * Redis connects on first use, so CLI commands that import the file don't open a connection.
- */
 export const billingFile = (
 	ctx: TemplateContext,
 	defaultPath: string,
@@ -93,7 +88,6 @@ export const billingFile = (
 	};
 };
 
-/** A route file that exists only to mount billing, so an existing one with other content is left for the user. */
 export const mountFile = (
 	path: string,
 	content: string,
@@ -106,7 +100,6 @@ export const mountFile = (
 	manual: content,
 });
 
-/** The specifier `from` uses to import `to` (both project-relative). Bundled code drops the extension; plain Node ESM needs it. */
 export const importPath = (
 	from: string,
 	to: string,
@@ -120,7 +113,6 @@ export const importPath = (
 export const routeDir = (basePath: string): string =>
 	basePath.split("/").filter(Boolean).join("/");
 
-/** Nuxt and Nitro serve `server/api/x` at `/api/x` and `server/routes/x` at `/x`. */
 export const serverRouteDir = (basePath: string): string => {
 	const dir = routeDir(basePath);
 	if (dir === "api" || dir.startsWith("api/")) {

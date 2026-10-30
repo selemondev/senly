@@ -102,7 +102,6 @@ export interface WorkerDependencies {
 	adapter: DBAdapter;
 	internalAdapter: InternalAdapter;
 	darajaClient: DarajaClient;
-	/** Picks the Daraja client for a row's test clock; defaults to `darajaClient` for every row. */
 	darajaClientFor?: (testClockId: string | null) => DarajaClient;
 	breakers: ProviderCircuitBreakers;
 	queues: InternalQueues;
@@ -121,13 +120,10 @@ export interface WorkerInstances {
 }
 const SCHEDULED_CHECK_BATCH_LIMIT = 100;
 
-/** The status_poll sweep only catches intents the status_check chain abandoned. */
 const PAYMENT_STATUS_POLL_STALE_MS = 5 * 60_000;
 
-/** A reversal Result callback can legitimately take several minutes. */
 const REFUND_STATUS_SWEEP_STALE_MS = 30 * 60_000;
 
-/** Well above the 10s fetch timeout so a live delivery is never reclaimed. */
 const STALE_PROCESSING_WEBHOOK_MS = 10 * 60_000;
 
 export const getQueueName = (id: keyof typeof QUEUE_IDS, prefix?: string) =>
@@ -344,7 +340,6 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 
 				await Promise.all(pending.map(reEnqueue));
 
-				// Reclaims rows a crashed worker left PROCESSING; updated_at bumps on every write, so live claims are excluded.
 				const staleBefore = new Date(
 					realClock.now().getTime() - STALE_PROCESSING_WEBHOOK_MS,
 				);
@@ -379,8 +374,6 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				trigger,
 			} = job.data.data;
 
-			// Claim before any network work: a lost claim means the row is already
-			// delivered or held by another worker, so the endpoint must not fire again.
 			const claimed =
 				await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
 					delivery_id,
@@ -450,8 +443,6 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				if (success) {
 					const deliveredAt = getCurrentUnixTimestamp();
 
-					// Guarded by our PROCESSING claim so a terminal SUCCEEDED row is
-					// never overwritten by a racing writer.
 					const recorded =
 						await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
 							delivery_id,
@@ -502,7 +493,6 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				const retryable =
 					!(err instanceof WebhookDeliveryError) || err.retryable;
 
-				// HTTP errors were already recorded before the throw.
 				if (!errorMessage.startsWith("HTTP ")) {
 					await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
 						delivery_id,
@@ -548,7 +538,6 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		{
 			...workerOpts(connection, "webhook"),
 			settings: {
-				// BullMQ passes the 1-based number of the failed attempt, matching getWebhookRetryDelay's indexing.
 				backoffStrategy: (attemptsMade: number) =>
 					getWebhookRetryDelay(attemptsMade),
 			},
@@ -563,8 +552,6 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		const attempt = job.attemptsMade;
 
 		if (attempt < MAX_WEBHOOK_ATTEMPTS) {
-			// BullMQ already rescheduled the retry via backoffStrategy; this only records
-			// the approximate next attempt time for observability and the reconcile sweep.
 			const delay = getWebhookRetryDelay(attempt);
 
 			await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
@@ -667,7 +654,6 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						},
 					});
 				case "ledger_conservation_check": {
-					// Backs up the write-time guards; violations are alerted, never auto-corrected.
 					const violations = await checkLedgerConservation(adapter);
 					if (violations.length > 0) {
 						createWorkerLog({
@@ -715,7 +701,6 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					);
 					const staleIds = new Set(stale.map((r) => r.id));
 
-					// Never fail a PROCESSING refund by age: the reversal may have succeeded with only its Result lost.
 					let queried = 0;
 					let queryFailed = 0;
 					let errored = 0;
@@ -794,7 +779,6 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					};
 				}
 				case "pull_recovery_sweep": {
-					// TransID receipt dedup makes re-sweeping safe.
 					if (!isDarajaPullConfigured()) {
 						return { skipped: "pull_not_configured" as const };
 					}
@@ -859,13 +843,11 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 
 		const maxAttempts =
 			typeof job.opts.attempts === "number" ? job.opts.attempts : 1;
-		// BullMQ does not retry an UnrecoverableError, so this attempt is the last one.
 		const unrecoverable = err instanceof UnrecoverableError;
 		if (!unrecoverable && job.attemptsMade < maxAttempts) {
 			return;
 		}
 
-		// The guarded PROCESSING->FAILED CAS lets a late reversal Result that already settled it win.
 		if (job.data.type === "refund_initiation") {
 			const refundId = job.data.data.refund_id;
 			const refund = await internalAdapter.findRefundById(refundId);
@@ -894,13 +876,11 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				(err as { code?: string; errorCode?: string })?.errorCode ??
 				"unknown_error",
 		);
-		// A refusal such as TEST_CLOCKS_DISABLED carries Senly's own code, not a provider one.
 		const refusalCode =
 			unrecoverable && "errorCode" in err && typeof err.errorCode === "string"
 				? err.errorCode
 				: null;
 
-		// CAS from non-terminal statuses only, so a late success or cancel wins and no failed event fires.
 		await atomicStateChange(adapter, internalAdapter, {
 			execute: () =>
 				internalAdapter.updatePaymentIntentStatusIfCurrent(
@@ -964,7 +944,6 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				workerOpts(connection, "email"),
 			)
 		: undefined;
-	// Exists only when createQueues made the test clock queue, i.e. with `testClocks: true`.
 	const testClockWorker = queues.testClock
 		? new Worker<TestClockJobData>(
 				getQueueName("QUEUE_TEST_CLOCK", prefix),
@@ -973,10 +952,6 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				workerOpts(connection, "testClock"),
 			)
 		: undefined;
-	// The advance settles its own failures; this covers a job that died (a stall, a settle that
-	// threw), which would otherwise leave the clock ADVANCING for good. A job past maxStalledCount
-	// is not failed by the stall checker: BullMQ marks it (`defa`) and moves it back to wait, and
-	// the worker that picks it up fails it with an UnrecoverableError, which emits `failed` here.
 	testClockWorker?.on("failed", async (job, error) => {
 		if (!job) return;
 		try {
@@ -1065,7 +1040,6 @@ export const shutdownWorkers = async (
 	await flushRuntimeLogs();
 };
 
-// money-scale.ts is the Daraja boundary, not presentation, so emails format shillings here.
 const KES_MINOR_UNITS_PER_SHILLING = 100;
 const formatKesMinorUnits = (minorUnits: number): string =>
 	`KES ${new Intl.NumberFormat("en-KE", {
@@ -1073,7 +1047,6 @@ const formatKesMinorUnits = (minorUnits: number): string =>
 		maximumFractionDigits: 2,
 	}).format(minorUnits / KES_MINOR_UNITS_PER_SHILLING)}`;
 
-// due_date is unix seconds, matching the invoice DTO's toUnix().
 const formatDueDate = (dueDateUnixSeconds: number): string =>
 	new Intl.DateTimeFormat("en-KE", {
 		year: "numeric",

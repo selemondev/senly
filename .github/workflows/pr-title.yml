@@ -3,7 +3,6 @@ name: PR title
 on:
   pull_request:
     branches: [main, dev]
-    # synchronize re-runs the check so the result attaches to the new head commit.
     types: [opened, edited, synchronize, reopened]
 
 permissions:

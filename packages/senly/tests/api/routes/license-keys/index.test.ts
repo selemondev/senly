@@ -243,7 +243,6 @@ describe("PATCH /license_keys/:id (management)", () => {
 	});
 
 	it("treats a status equal to the current status as a no-op (returns 200)", async () => {
-		// With REVOKED terminal, every GRANTED/DISABLED move is legal, so the 400 guard is only defensive.
 		const adapter = statefulAdapter(makeLicense({ status: "GRANTED" }));
 		const endpoint = updateLicenseKey(stubRateLimiters);
 		const res = (await endpoint({

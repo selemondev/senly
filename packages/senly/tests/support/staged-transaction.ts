@@ -1,7 +1,3 @@
-/**
- * A DBAdapter stand-in for unit tests with a mocked internal adapter: writes recorded inside
- * `transaction` apply only when its callback resolves, and each commit lists its writes in order.
- */
 export const createStagedTransaction = () => {
 	let staged: { label: string; apply: () => void }[] | null = null;
 	const commits: string[][] = [];

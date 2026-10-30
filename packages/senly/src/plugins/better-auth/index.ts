@@ -61,7 +61,6 @@ const constantTimeEqual = (left: string, right: string): boolean => {
 	);
 };
 
-// Rejects every request when no secret is set, so auth-side cleanup stays opt-in.
 const verifyWebhookSignature =
 	(secret: string | undefined) => async (context: unknown) => {
 		const headers = (context as { headers?: Headers }).headers;
@@ -98,7 +97,6 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 		return session;
 	};
 
-	// Better Auth owns identity, so profile drift is fixed on the customer; past billing records keep their own copies.
 	const syncCustomerProfile = async (
 		ctx: SenlyPluginContext,
 		customer: { id: string; email: string; first_name: string },
@@ -275,7 +273,7 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 				},
 			),
 
-			/** server: the auth bridge other plugins reach via `ctx.endpoints.require("betterAuth")`; never HTTP-routed or in the SDK. */
+			/** Server-only auth bridge other plugins reach via `ctx.endpoints.require("betterAuth")`. */
 			resolveSubject: createSenlyEndpoint(
 				"/better-auth/internal/resolve-subject",
 				{
@@ -308,7 +306,7 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 				},
 			),
 
-			/** http: subject-updated webhook, so drift is fixed now rather than at the next session resolve. */
+			/** Subject-updated webhook that syncs profile changes to the linked customer. */
 			subjectUpdated: createSenlyEndpoint(
 				"/better-auth/webhooks/subject-updated",
 				{
@@ -411,7 +409,6 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 				options: { attempts: 3 },
 			}),
 
-			/** Operator-triggered: logs customers with more than one link for this provider, a sign of subject churn. */
 			auditLinks: defineSenlyJob({
 				handler: async (payload: { customer_id: string }) => {
 					const links = await findLinksByCustomer(

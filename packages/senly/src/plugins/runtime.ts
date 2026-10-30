@@ -32,7 +32,6 @@ export const resolveSenlyPlugins = async <
 	);
 	validatePluginGraph(graph, coreTableNames);
 
-	// Register declared events before link so `createEvent` accepts plugin event types during link and init.
 	const declaredPluginEvents: PaymentContext<Options>["pluginEvents"] = {};
 	for (const node of graph.nodes) {
 		declaredPluginEvents[node.plugin.id] = node.events;

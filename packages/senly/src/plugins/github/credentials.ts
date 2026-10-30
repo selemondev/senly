@@ -8,17 +8,13 @@ export type GithubRepository = {
 	name: string;
 	private: boolean;
 	ownerType: "Organization" | "User";
-	/** true when the owning organization is on a paid GitHub plan (outside collaborators on private repos take seats); null when unknown (personal owner, or plan not visible). */
 	paidPlan: boolean | null;
 };
 
 export type GithubCredentials = {
 	kind: "token" | "app";
-	/** A token that can administer owner/repo. Throws githubErrors.repositoryUnavailable when the credential cannot. */
 	tokenFor(input: { owner: string; repo: string }): Promise<string>;
-	/** Every repository the credential can administer (paginated fully, sorted owner/name). */
 	listRepositories(): Promise<GithubRepository[]>;
-	/** Resolves one repository the credential can administer, or throws githubErrors.repositoryUnavailable (not found, or no admin rights). */
 	checkRepository(input: {
 		owner: string;
 		repo: string;
@@ -57,7 +53,6 @@ const DEFAULT_API_BASE = "https://api.github.com";
 const DEFAULT_USER_AGENT = "senly-github-plugin";
 const GITHUB_ACCEPT = "application/vnd.github+json";
 const TOKEN_REFRESH_MARGIN_MS = 5 * 60 * 1000;
-// GitHub asks clients to wait at least a minute when a rate limit gives no reset time.
 const DEFAULT_RETRY_AFTER_SECONDS = 60;
 
 const summarizeError = (status: number, body: string): string =>
@@ -80,8 +75,6 @@ const readJson = async <T>(response: GithubResponse): Promise<T> =>
 const compareRepositories = (a: GithubRepository, b: GithubRepository) =>
 	a.owner.localeCompare(b.owner) || a.name.localeCompare(b.name);
 
-// Collaborator invites need the installation's Administration write permission; repository
-// payloads fetched with an installation token carry no per-repo `permissions.admin`.
 const canAdminister = (installation: ApiInstallation): boolean =>
 	installation.permissions?.administration === "write" &&
 	!installation.suspended_at;
@@ -242,7 +235,6 @@ export const createGithubCredentials = (
 	const appJwt = (): string => {
 		const issuedAt = Math.floor(now() / 1000);
 		const header = base64url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
-		// Backdated 60s for clock drift; GitHub rejects app JWTs that live longer than 10 minutes.
 		const payload = base64url(
 			JSON.stringify({
 				iat: issuedAt - 60,

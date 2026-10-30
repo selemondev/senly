@@ -20,7 +20,7 @@ const ExternalIdSchema = z
 	.min(1, "External ID cannot be empty")
 	.max(255, "External ID must be 255 characters or fewer");
 
-/** `id` is optional so Senly can generate the UUIDv7; `external_id` need not follow Senly's ID format. */
+/** `id` is optional; `external_id` need not follow Senly's ID format. */
 export const customerCreateSchema = z.object({
 	id: z.uuid({ version: "v7" }).optional(),
 	phone_number: PhoneNumberSchema.optional(),
@@ -37,7 +37,7 @@ export const customerRetrieveSchema = z.object({
 	id: CustomerIdSchema,
 });
 
-/** `external_id` can change when an application migrates identity providers. */
+/** `external_id` can be changed or cleared. */
 export const customerUpdateSchema = z
 	.object({
 		first_name: z.string().min(1).max(50).optional(),
@@ -47,7 +47,6 @@ export const customerUpdateSchema = z
 		default_payment_method: PaymentMethodIdSchema.optional(),
 		external_id: ExternalIdSchema.nullable().optional(),
 		metadata: MetadataSchema.optional(),
-		// Accepted only so the route can reject it with TEST_CLOCK_CUSTOMER_IMMUTABLE instead of stripping it silently.
 		test_clock_id: z.string().nullable().optional(),
 	})
 	.refine((data) => Object.values(data).some((value) => value !== undefined), {

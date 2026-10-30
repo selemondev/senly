@@ -5,7 +5,6 @@ export interface AutopilotStep {
 	action: "click" | "type" | "point";
 	text?: string;
 	unless?: string;
-	/** The target is an option of an open dropdown, which renders outside the panel. */
 	option?: boolean;
 	after: number;
 }
@@ -96,7 +95,6 @@ function findTarget(panel: HTMLElement, name: string, option = false) {
 	return null;
 }
 
-/** React tracks input values itself, so typing goes through the native setter plus an input event. */
 function setValue(input: HTMLInputElement, value: string) {
 	const setter = Object.getOwnPropertyDescriptor(
 		HTMLInputElement.prototype,
@@ -157,10 +155,7 @@ export async function runAutopilot(
 			await sleep(PRESS_MS, signal);
 			delete cursor.dataset.press;
 			if (signal.aborted) return;
-			// A mouse press on the panel first: checkout listens for pointerdown to forget that focus sat in
-			// the discount row, so applying or removing a code doesn't pull focus into the new row. Pressed
-			// on the panel, not the control, so menus that open on press don't toggle shut on the click
-			// that follows.
+			// Pressed on the panel, not the control, so menus that open on press don't toggle shut on the click that follows.
 			panel.dispatchEvent(
 				new PointerEvent("pointerdown", {
 					bubbles: true,
@@ -169,8 +164,6 @@ export async function runAutopilot(
 			);
 			target.click();
 		} else if (step.action === "type" && target instanceof HTMLInputElement) {
-			// A mouse press first, as a visitor's click would bring, so checkout's pointerdown listener
-			// sees whether the press landed inside the discount row.
 			target.dispatchEvent(
 				new PointerEvent("pointerdown", {
 					bubbles: true,

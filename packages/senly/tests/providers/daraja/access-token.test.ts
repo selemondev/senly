@@ -57,7 +57,6 @@ const stubFetch = () => {
 	);
 };
 
-// The token cache and in-flight guard live at module scope, so each test loads fresh modules.
 const loadModules = async () => {
 	const { getToken } = await import("@/core/providers/daraja/constant");
 	const { $fetch, initFetch } = await import("@/core/utils/fetch");

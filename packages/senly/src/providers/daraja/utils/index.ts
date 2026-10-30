@@ -83,7 +83,6 @@ const resolveDarajaPathUrl = (
 	);
 };
 
-/** In development the tunnel forwards to the local origin, so the base path moves onto the tunnel origin. */
 export const resolvePublicBaseUrl = (baseUrl?: string, tunnelURL?: string) => {
 	if (!isDevelopment() || !tunnelURL) {
 		return baseUrl;
@@ -127,7 +126,6 @@ export const resolveC2BUrls = (
 	};
 };
 
-/** Results and timeouts both go to the shared callback route, which handles both body shapes. */
 export const resolveTransactionStatusUrls = (
 	baseUrl?: string,
 	input?: {

@@ -26,7 +26,6 @@ export const benefitFulfillmentSchema = defineTable(
 			})
 			.default("PENDING")
 			.notNull(),
-		// Provider-side id of the delivered artifact, needed for idempotent revoke.
 		externalRef: column.text("external_ref"),
 		attempts: column.integer("attempts").default(0).notNull(),
 		lastError: column.text("last_error"),
@@ -42,7 +41,6 @@ export const benefitFulfillmentSchema = defineTable(
 		benefitFulfillmentsStatusIdxIndex: index(
 			"benefit_fulfillments_status_idx",
 		).on(table.status),
-		// One row per grant and provider, so creation on regrant is idempotent.
 		benefitFulfillmentsGrantProviderIdxUnique: unique(
 			"benefit_fulfillments_grant_provider_idx",
 		).on(table.benefitGrantId, table.provider),

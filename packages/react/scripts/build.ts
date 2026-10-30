@@ -3,7 +3,6 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
-// Bun picks the JSX runtime from NODE_ENV at startup; anything but production emits jsxDEV, which production React lacks.
 if (process.env.NODE_ENV !== "production") {
 	console.error(
 		"build: run with NODE_ENV=production (see the build:assets script).",
@@ -17,7 +16,6 @@ const fail = (label: string, logs: Bun.BuildOutput["logs"]) => {
 	process.exit(1);
 };
 
-// Node packages and CSS stay external so the consumer's bundler owns them.
 const js = await Bun.build({
 	entrypoints: [`${root}src/index.ts`],
 	outdir: `${root}dist`,
@@ -33,8 +31,7 @@ if (!js.success) fail("js", js.logs);
 
 const coreStyles = `${dirname(Bun.resolveSync("@senly/billing-core/package.json", root))}/src/styles.css`;
 
-// Bundle @senly/billing-core's CSS from source: re-minifying its already lowered dist output
-// duplicates the vendor-prefixed selector fallbacks.
+// Bundles billing-core CSS from source: re-minifying its lowered dist output duplicates the vendor-prefixed fallbacks.
 const css = await Bun.build({
 	entrypoints: [`${root}src/styles.css`],
 	outdir: `${root}dist`,

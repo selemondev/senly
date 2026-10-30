@@ -18,10 +18,6 @@ import UsageChartFixture from "./usage-chart-fixture.svelte";
 const WIDTH = 480;
 const HEIGHT = 208;
 
-// happy-dom has no layout. Both charts get the same measured plot size (recharts'
-// ResponsiveContainer reads it from a ResizeObserver and its wrapper's rect, Svelte's
-// bind:clientWidth from a ResizeObserver and clientWidth), and reduced motion so recharts
-// renders its final frame.
 class SizedResizeObserver implements ResizeObserver {
 	constructor(private callback: ResizeObserverCallback) {}
 	observe(target: Element) {
@@ -69,8 +65,6 @@ beforeAll(() => {
 			onchange: null,
 		}),
 	);
-	// Recharts measures tick labels through the DOM, which happy-dom sizes at 0; give the Svelte
-	// canvas measurer the same 0 so both drop and pull in labels identically.
 	Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
 		configurable: true,
 		value: () => ({ font: "", measureText: () => ({ width: 0 }) }),
@@ -103,17 +97,12 @@ const ranges = [
 	{ value: "30d", label: "30 days" },
 ];
 
-// Outside the plot the markup must match exactly. Inside the chart container recharts adds its
-// own wrappers (responsive container, zIndex layers, clip paths), so the SVG is compared below by
-// the elements the shared CSS and assistive technology read.
 const SHELL = {
 	ignoreSelectors: [
 		"number-flow-react",
 		"number-flow-svelte",
 		"[data-slot='chart'] > *",
 	],
-	// bits-ui's toggle group adds its own ids, item orientation and values; Base UI adds
-	// aria-disabled="false" to enabled items. None of them change semantics or styling.
 	ignoreAttributesOn: {
 		"[data-slot='toggle-group']": ["id"],
 		"[data-slot='toggle-group-item']": [
@@ -130,7 +119,6 @@ function plotSnapshot(host: HTMLElement) {
 		Array.from(host.querySelectorAll(selector), (element) =>
 			Object.fromEntries([
 				["text", element.textContent],
-				// Recharts wraps long path data with line breaks; SVG parses ", " and "," the same.
 				...names.map((name) => [
 					name,
 					element
@@ -198,7 +186,6 @@ function plotSnapshot(host: HTMLElement) {
 			"dy",
 		]),
 	};
-	// Gradient ids embed each framework's generated instance id.
 	return JSON.parse(
 		JSON.stringify(snapshot).replace(
 			/senly-usage-[^"#)]*?-(calls|errors)/g,
@@ -383,7 +370,6 @@ describe("UsageChart behaviour", () => {
 		expect(host.querySelectorAll(".recharts-active-dot circle")).toHaveLength(
 			2,
 		);
-		// Recharts paints the line cursor and active dots over the areas and under the axes.
 		const order = Array.from(
 			surface.children,
 			(node) => node.getAttribute("class") ?? "",
@@ -399,7 +385,6 @@ describe("UsageChart behaviour", () => {
 			".recharts-tooltip-wrapper",
 		);
 		expect(wrapper?.style.visibility).toBe("visible");
-		// The stubbed ResizeObserver sizes the tooltip as large as the chart, so it flips to the left and top.
 		expect(wrapper?.className).toBe(
 			"recharts-tooltip-wrapper recharts-tooltip-wrapper-left recharts-tooltip-wrapper-top",
 		);
@@ -434,7 +419,6 @@ describe("UsageChart behaviour", () => {
 		expect(cursor?.getAttribute("class")).toBe(
 			"recharts-rectangle recharts-tooltip-cursor",
 		);
-		// Recharts rounds its Rectangle path to four decimals.
 		expect(cursor?.getAttribute("d")).toMatch(
 			/^M [\d.]+,[\d.]+ h [\d.]+ v [\d.]+ h -[\d.]+ Z$/,
 		);
@@ -443,7 +427,6 @@ describe("UsageChart behaviour", () => {
 		expect(label()).toBe("Tue");
 		await fireEvent.keyDown(surface, { key: "Enter" });
 		expect(label()).toBeNull();
-		// Enter toggles the tooltip but keeps the day, like recharts.
 		await fireEvent.keyDown(surface, { key: "Enter" });
 		expect(label()).toBe("Tue");
 		await fireEvent.keyDown(surface, { key: "Home" });
@@ -452,13 +435,11 @@ describe("UsageChart behaviour", () => {
 		surface.blur();
 		await tick();
 		expect(label()).toBeNull();
-		// Refocusing does not reopen the tooltip; the next arrow resumes from the kept day.
 		surface.focus();
 		await tick();
 		expect(label()).toBeNull();
 		await fireEvent.keyDown(surface, { key: "ArrowRight" });
 		expect(label()).toBe("Wed");
-		// Hovering a day takes over from the keyboard; leaving the chart then hides the tooltip.
 		await fireEvent.pointerMove(surface, { clientX: 260, clientY: 100 });
 		await fireEvent.pointerLeave(surface);
 		expect(label()).toBeNull();
@@ -481,7 +462,6 @@ describe("UsageChart behaviour", () => {
 		await fireEvent.pointerUp(surface);
 		await tick();
 		expect(label()).toBeNull();
-		// The click still seeds the keyboard index, so the first arrow moves to the second day.
 		await fireEvent.keyDown(surface, { key: "ArrowRight" });
 		expect(label()).toBe("Tue");
 	});

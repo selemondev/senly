@@ -18,7 +18,6 @@ const parentStdin = (): string | null => {
 	}
 };
 
-// With the parent's stdin at /dev/null, "ignore" would hand the child the same file and prove nothing.
 const stdinIsDistinct =
 	process.platform !== "win32" &&
 	parentStdin() !== null &&

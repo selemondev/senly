@@ -1,4 +1,3 @@
-// A credits pack bought by STK tops up the meter balance; the renewal invoice spends it before billing usage.
 import {
 	BenefitType,
 	BillingInterval,
@@ -114,7 +113,6 @@ describe.skipIf(unavailable !== null)(
 			};
 			const balance = async () => (await meterUsage()).available_credits;
 
-			// Top up: a one-time pack whose benefit grants meter credits, bought through an agent order.
 			const pack = await created<{ id: string }>("/products", {
 				name: "100 API calls",
 				type: Product.SERVICE,
@@ -169,7 +167,6 @@ describe.skipIf(unavailable !== null)(
 			await created(`/payment_intents/${packIntentId}/confirm`, {});
 			await app.waitFor(balance, (available) => available === PACK_UNITS);
 
-			// Spend: a plan that bills metered calls per unit.
 			const plan = await created<{ id: string }>("/products", {
 				name: "API plan",
 				type: Product.SERVICE,
@@ -234,7 +231,6 @@ describe.skipIf(unavailable !== null)(
 				idempotency_key: crypto.randomUUID(),
 				properties: { calls: 150 },
 			});
-			// Credits are spent when the period is invoiced, not when usage arrives.
 			expect(await meterUsage()).toMatchObject({
 				measured_usage: 150,
 				available_credits: PACK_UNITS,

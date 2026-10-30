@@ -320,7 +320,6 @@ describe.skipIf(skip !== null)(
 			const events = await keyEvents(license.id);
 			expect(events).toHaveLength(limits.length);
 
-			// Serialized updates chain: each PATCH saw the value the previous one wrote.
 			const stored = await kit.internalAdapter.findLicenseKeyById(license.id);
 			const byValue = (a: number | null, b: number | null) =>
 				(a ?? 0) - (b ?? 0);

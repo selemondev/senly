@@ -74,7 +74,6 @@ describe("rate limiting for simulator callbacks", () => {
 	const savedStudio = process.env.SENLY_STUDIO;
 
 	beforeEach(() => {
-		// Skips boot-time environment validation, which this test does not exercise.
 		process.env.SENLY_STUDIO = "1";
 		installCountingRedis();
 	});

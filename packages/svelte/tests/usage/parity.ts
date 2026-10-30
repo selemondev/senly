@@ -45,13 +45,11 @@ const ID_REFERENCES = {
 	list: true,
 } satisfies Record<string, true>;
 
-// Library-private markers (bits-ui, Base UI) and generated ids are not part of the shared contract.
 const PRIVATE_ATTRIBUTE =
 	/^data-(state|bits-|base-ui|.*-(root|trigger|item|content|thumb)$)/;
 
 export interface TreeOptions {
 	ignoreAttributes?: string[];
-	/** Attributes to ignore only on elements matching the selector key. */
 	ignoreAttributesOn?: Record<string, string[]>;
 	ignoreSelectors?: string[];
 }

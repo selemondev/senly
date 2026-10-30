@@ -14,7 +14,6 @@ import type { BenefitFulfillmentResponse } from "@/core/schemas";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 
-// A plain interface so both a PaymentContext and a plugin context fit.
 export interface FulfillmentEventContext {
 	adapter: DBAdapter;
 	internalAdapter: InternalAdapter;
@@ -26,7 +25,6 @@ export interface FulfillmentEventContext {
 	requestId?: string;
 }
 
-/** Attempts at which the fulfillment sweep stops retrying a FAILED row. */
 export const MAX_FULFILLMENT_ATTEMPTS = 10;
 
 const EVENT_TYPE_BY_KIND = {
@@ -34,7 +32,6 @@ const EVENT_TYPE_BY_KIND = {
 	failed: EventsEnum.BENEFIT_FULFILLMENT_FAILED,
 } as const;
 
-/** Writes the fulfillment event row; call it in the transaction that ran the CAS. The runtime event fires after commit. */
 export const emitBenefitFulfillmentEvent = async (
 	ctx: FulfillmentEventContext,
 	fulfillment: BenefitFulfillmentResponse,
@@ -44,7 +41,6 @@ export const emitBenefitFulfillmentEvent = async (
 	const type = EVENT_TYPE_BY_KIND[kind];
 	const data = { benefit_fulfillment: fulfillment, ...extra };
 
-	// Keyed on `updated_at` so each transition emits once, even after revoke and regrant.
 	const transitionMarker = fulfillment.updated_at ?? fulfillment.created_at;
 	await ctx.internalAdapter.createEvent({
 		type,
@@ -67,7 +63,6 @@ export const emitBenefitFulfillmentEvent = async (
 class LostFulfillmentTransition extends Error {}
 
 interface FulfillmentTransitionInput {
-	/** Prefixed id of the grant's customer. */
 	customerId: string;
 	fulfillmentId: string;
 	from: BenefitFulfillmentStatus[];
@@ -77,10 +72,6 @@ interface FulfillmentTransitionInput {
 	event?: { kind: "delivered" | "failed"; extra?: Record<string, unknown> };
 }
 
-/**
- * Returns null, writing nothing, when another writer moved the fulfillment first.
- * Opens its own transaction, so it rejects a caller that is already inside one.
- */
 export const recordFulfillmentTransition = async (
 	ctx: FulfillmentEventContext,
 	input: FulfillmentTransitionInput,
@@ -94,7 +85,6 @@ export const recordFulfillmentTransition = async (
 
 	try {
 		return await runWithTransaction(ctx.adapter, async () => {
-			// The state_version bump comes before the fulfillment row, matching the revoke path's lock order.
 			await emitCustomerStateChanged(ctx, input.customerId);
 			const updated =
 				await ctx.internalAdapter.updateBenefitFulfillmentStatusIfCurrent(

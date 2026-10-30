@@ -45,8 +45,6 @@ const callbacks = {
 	onPayInvoice: () => {},
 };
 
-// Base UI's Switch renders a span plus a hidden checkbox; the shared Svelte Switch is a bits-ui button.
-// The chart plot (recharts vs the measured Svelte container) is covered by the usage chart's own tests.
 const ignoredMarkup = {
 	ignoreSelectors: [
 		".senly-switch",
@@ -113,7 +111,6 @@ describe("CustomerPortal parity", () => {
 		await expectParity({ customer, section: "usage" });
 	});
 
-	// The tree comparison drops whitespace-only text, which hid extra gaps around the "·" separator.
 	it("renders invoice dates without whitespace between the spans", async () => {
 		const root = await renderSvelte(CustomerPortal, {
 			customer,

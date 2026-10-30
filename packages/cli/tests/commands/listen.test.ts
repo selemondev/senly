@@ -102,7 +102,6 @@ describe("listen", () => {
 			"SENLY_TUNNEL_CLOUDFLARE_HOSTNAME",
 		])
 			expect(fix).toContain(key);
-		// init --tunnel only answers "Already set up" once the plugin is in the config.
 		expect(fix).not.toContain("init --tunnel");
 		expect(app.requests.map((request) => request.path)).toEqual([
 			"/api/billing/tunnel/status",
@@ -155,7 +154,6 @@ describe("listen", () => {
 		await app.close();
 		app = undefined;
 
-		// Node tries ::1 and 127.0.0.1 for localhost and reports both failures in one AggregateError with no message.
 		expect(await run("--url", `http://localhost:${port}`, "--json")).toBe(1);
 		const { error } = JSON.parse(out());
 		expect(error.code).toBe("APP_UNREACHABLE");

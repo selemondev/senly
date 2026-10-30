@@ -109,7 +109,6 @@ describe("composition through buildSchema", () => {
 	});
 
 	it("the shipped better-auth bridge resolves its FK against core customers", () => {
-		// Uses the real manifest table so the deferred customerSchema reference resolves through the real composition path.
 		const plugin = defineSenlyPlugin({
 			id: "better-auth",
 			version: "1.0.0",

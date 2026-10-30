@@ -99,7 +99,6 @@ export function createUsageEventFormatters(
 	format: Intl.NumberFormatOptions | undefined,
 ): UsageEventFormatters {
 	return {
-		// en-CA formats dates as YYYY-MM-DD, which makes a sortable day key in any zone.
 		dayKey: new Intl.DateTimeFormat("en-CA", {
 			timeZone,
 			year: "numeric",
@@ -175,7 +174,7 @@ export function filterUsageEvents(
 	return { visible, filtered: meter !== null || needle !== "" };
 }
 
-/** Names the active filters, so the empty state says what to clear. */
+/** Empty-state text naming the active filters. */
 export function usageEventsNoMatchesLabel(
 	filter: UsageEventsFilter,
 	meterName: (id: string) => string,

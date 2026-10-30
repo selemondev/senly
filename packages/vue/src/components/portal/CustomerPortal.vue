@@ -97,10 +97,10 @@ export type CustomerPortalProps = {
 	title?: VNodeChild;
 	description?: VNodeChild;
 	labels?: Partial<CustomerPortalLabels>;
-	/** Bound with `v-model:section`; a section prop without the listener stays fixed, as in React. */
+	/** Active section, bound with `v-model:section`. */
 	section?: CustomerPortalSection;
 	defaultSection?: CustomerPortalSection;
-	/** Bound with `v-model:checkout-plan-id`; `null` keeps the drawer closed. */
+	/** Plan shown in the checkout drawer, bound with `v-model:checkout-plan-id`; `null` closes the drawer. */
 	checkoutPlanId?: string | null;
 	format?: AnimatedNumberFormat;
 	locales?: string;
@@ -119,8 +119,7 @@ export type CustomerPortalProps = {
 	onPayInvoice?: (id: string) => void;
 };
 
-// Callbacks are props rather than emits because React renders some controls only when a handler is
-// bound (Pay now, View invoice, Make default, Remove, Edit); `@pay-invoice` still binds `onPayInvoice`.
+// Callbacks are props rather than emits so controls such as Pay now and Remove render only when a handler is bound.
 const props = withDefaults(defineProps<CustomerPortalProps>(), {
 	subscription: undefined,
 	paymentMethod: undefined,
@@ -247,7 +246,6 @@ watch(
 	},
 	{ immediate: true },
 );
-// The drawer keeps showing the last plan while it slides out.
 const drawerPlan = computed(() => checkoutPlan.value ?? lastPlan.value);
 const drawerOpen = computed(() => checkoutPlan.value !== undefined);
 const drawerPrice = computed(() =>

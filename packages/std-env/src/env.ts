@@ -56,10 +56,10 @@ const toBoolean = (val: boolean | string | undefined) => {
 
 const currentNodeEnv = () => env.NODE_ENV ?? "";
 
-/** `NODE_ENV` snapshotted at module load. Prefer the live functions below. */
+/** `NODE_ENV` as read at module load. */
 export const nodeENV = currentNodeEnv();
 
-/** Snapshotted at module load, so it misses env loaded later (e.g. by dotenv); prefer `isProductionEnv()`. */
+/** Whether `NODE_ENV` was `production` at module load; `isProductionEnv()` reads it live. */
 export const isProduction = nodeENV === "production";
 
 export const isProductionEnv = () => currentNodeEnv() === "production";

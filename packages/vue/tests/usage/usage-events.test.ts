@@ -119,8 +119,6 @@ describe("UsageEvents parity", () => {
 		const vue = await renderVue(() =>
 			h(UsageEvents, { ...base, meters: manyMeters }),
 		);
-		// The select trigger is a primitive with documented Base UI/reka differences
-		// (VueFoundation's parity suite); compare everything around it, then its text.
 		const trigger = (host: HTMLElement) =>
 			host.querySelector<HTMLElement>(".senly-usage-events__select")!;
 		expect(trigger(vue).textContent?.trim()).toBe(
@@ -132,7 +130,6 @@ describe("UsageEvents parity", () => {
 		for (const host of [react, vue]) {
 			trigger(host).replaceWith(document.createComment("select"));
 		}
-		// Base UI renders a hidden form input beside the trigger; reka-ui only does inside a form.
 		react.querySelector("input[aria-hidden='true']")?.remove();
 		expect(outline(vue)).toBe(outline(react));
 	});

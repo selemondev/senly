@@ -109,7 +109,6 @@ describe("ToggleGroup", () => {
 			},
 			{ attachTo: document.body },
 		);
-		// reka-ui attaches its roving-focus key listeners once the item elements resolve, a tick after mount.
 		await flushPromises();
 		return { value, items: wrapper.findAll("button") };
 	}

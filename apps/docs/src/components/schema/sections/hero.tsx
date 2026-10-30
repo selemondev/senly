@@ -83,7 +83,6 @@ export async function SchemaHero() {
 				</div>
 			</div>
 
-			{/* px-4 undoes the section's -mx-4, so the playground shares the max-w-7xl edges of the sections below. */}
 			<div id="playground" className="mx-auto max-w-[82rem] scroll-mt-16 px-4">
 				<SchemaPlayground />
 			</div>

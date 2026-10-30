@@ -115,7 +115,6 @@ describe("runCli", () => {
 	});
 
 	it("exits 2 naming an unknown flag, without running the command", async () => {
-		// refuse exits 3 when it runs.
 		expect(await exitOf(["refuse", "--bogus-flag", "--json"])).toBe(2);
 		expect(JSON.parse(stdout.join(""))).toMatchObject({
 			ok: false,
@@ -160,7 +159,6 @@ describe("runCli", () => {
 });
 
 describe("runCli in a real process", () => {
-	// spawn's own timeout kills a hung child so a test fails on the exit code instead of leaking a process.
 	const runFixture = async (
 		fixture: string,
 		arg: string,
@@ -188,8 +186,6 @@ describe("runCli in a real process", () => {
 		const cwd = await mkdtemp(join(tmpdir(), "senly-cli-open-handle-"));
 		try {
 			await mkdir(join(cwd, "src"));
-			// The interval stands in for a Redis or database client the user's billing file creates at module scope; it is
-			// never awaited, only kept open so a missing exit would hang the child.
 			await writeFile(
 				join(cwd, "src/billing.ts"),
 				"setInterval(() => {}, 1000);\nexport const billing = { $schema: {}, options: {} };\n",
@@ -223,9 +219,6 @@ describe("runCli in a real process", () => {
 		});
 	}, 30_000);
 
-	// The consumer sleeps before reading so the pipe fills and the CLI's writes back up, as with a slow `| jq`. A real
-	// delay is the point: only a reader that lags the writer exposes output lost at process.exit. Bun's fail path is
-	// not covered: Output.fail can't wait for a drain, and error documents are far below a pipe buffer.
 	it.each([
 		["node", "succeed", 0],
 		["node", "fail", 1],

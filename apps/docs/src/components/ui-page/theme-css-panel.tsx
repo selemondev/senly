@@ -6,7 +6,6 @@ import { type ThemeMode, type ThemeVars, themeCss } from "./theme-palette";
 
 type CopyState = "idle" | "copied" | "failed";
 
-/** github-dark's CSS scopes, the theme the site's code windows render with. */
 const TOKEN = {
 	plain: "text-[#e1e4e8]",
 	attribute: "text-[#b392f0]",
@@ -16,7 +15,6 @@ const TOKEN = {
 	value: "text-[#79b8ff]",
 };
 
-/** Numbers each line from a CSS counter in the gutter, so selection and copy skip the numbers. */
 const LINE =
 	"relative block [counter-increment:line] before:absolute before:-left-16 before:w-9 before:indent-0 before:text-right before:text-white/40 before:content-[counter(line)]";
 

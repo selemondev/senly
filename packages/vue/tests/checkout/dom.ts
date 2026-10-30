@@ -12,20 +12,14 @@ export type DomTree = {
 	children: Array<DomTree | string>;
 };
 
-/** Attributes no stylesheet or assistive technology reads: library-private state and inline geometry. */
 const PRIVATE_ATTRIBUTE = /^(data-reka-|data-base-ui-|data-state$|style$|dir$)/;
 
-/**
- * Select trigger attributes owned by the primitive, not the billing markup (see tests/parity.test.ts):
- * Base UI adds a redundant tabindex to the native button; reka-ui adds combobox aria-autocomplete/aria-required.
- */
 const SELECT_TRIGGER_ATTRIBUTES = [
 	"tabindex",
 	"aria-autocomplete",
 	"aria-required",
 ];
 
-/** Hidden form proxies the select libraries add for native form submission (Base UI an <input>, reka-ui a <select>). */
 function isFormProxy(element: Element) {
 	return (
 		(element.tagName === "INPUT" || element.tagName === "SELECT") &&
@@ -59,10 +53,6 @@ export async function renderVue(render: () => VNode): Promise<HTMLElement> {
 	return host;
 }
 
-/**
- * The rendered section's element tree with generated ids replaced by `ID`. Inputs report their live
- * `value`/`checked` state instead of attributes, since React mirrors them into attributes and Vue sets properties.
- */
 export function domTree(host: Element): DomTree {
 	const root = host.querySelector("section")!;
 	const base = (root.getAttribute("aria-labelledby") ?? "").replace(

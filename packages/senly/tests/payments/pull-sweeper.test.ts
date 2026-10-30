@@ -22,11 +22,7 @@ const tx = (id: string): ParsedPullTransaction => ({
 
 const page = (
 	ids: string[],
-	{
-		empty = false,
-		// Raw rows before parsing; defaults to the surviving count, so pass more to simulate a lossy full page.
-		rawCount,
-	}: { empty?: boolean; rawCount?: number } = {},
+	{ empty = false, rawCount }: { empty?: boolean; rawCount?: number } = {},
 ): ParsedPullTransactions => ({
 	response_code: empty ? "1001" : "1000",
 	empty,
@@ -124,11 +120,7 @@ describe("sweepPulledTransactions", () => {
 	});
 
 	it("does not end early when a full page has rows dropped by parsing", async () => {
-		// A full raw page lost a row to parsing; termination must key off total_returned, not the survivors.
-		const pages = [
-			page(["a", "b"], { rawCount: 3 }), // full raw page of 3, 1 dropped
-			page(["c"]), // short page → last
-		];
+		const pages = [page(["a", "b"], { rawCount: 3 }), page(["c"])];
 		const offsets: number[] = [];
 		const summary = await sweepPulledTransactions({
 			pageSize: 3,
@@ -138,18 +130,14 @@ describe("sweepPulledTransactions", () => {
 			},
 			recover: async () => "recovered",
 		});
-		expect(offsets).toEqual([0, 3]); // advanced by RAW count (3), not survivors (2)
+		expect(offsets).toEqual([0, 3]);
 		expect(summary.pages).toBe(2);
 		expect(summary.transactions).toBe(3);
 		expect(summary.recovered).toBe(3);
 	});
 
 	it("advances past a page whose rows all failed to parse (not treated as empty)", async () => {
-		// A page that returned rows but dropped every one is NOT the end of the window.
-		const pages = [
-			page([], { rawCount: 5 }), // 5 raw rows, all dropped, still a full page
-			page(["a"]), // real data on the next page — must not be skipped
-		];
+		const pages = [page([], { rawCount: 5 }), page(["a"])];
 		const offsets: number[] = [];
 		const summary = await sweepPulledTransactions({
 			pageSize: 5,
@@ -170,7 +158,7 @@ describe("sweepPulledTransactions", () => {
 			maxPages: 3,
 			pullPage: async () => {
 				calls++;
-				return page(["x"]); // always a full page → would loop forever unbounded
+				return page(["x"]);
 			},
 			recover: async () => "recovered",
 			logger: { warn: () => {} },
@@ -181,7 +169,6 @@ describe("sweepPulledTransactions", () => {
 });
 
 describe("verifyC2BConfirmation", () => {
-	// 13:00:00 in Nairobi is 10:00:00 UTC.
 	const job = {
 		transaction_id: "LIVE1",
 		transaction_time: "20260705130000",

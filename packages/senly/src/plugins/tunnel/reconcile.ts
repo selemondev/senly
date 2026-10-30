@@ -3,8 +3,6 @@ import { ENV, isDevelopment } from "@senly/std-env";
 import type { CloudflareClient } from "./cloudflare";
 import { createCloudflareClient } from "./cloudflare";
 
-// Cloudflare is the source of truth and nothing is stored locally; the permanent tunnel object pins the URL.
-
 export type TunnelConfig = {
 	accountId: string;
 	apiToken: string;

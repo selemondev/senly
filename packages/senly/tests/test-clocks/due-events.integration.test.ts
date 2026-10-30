@@ -86,7 +86,6 @@ describe.skipIf(skip !== null)(
 				});
 			const renewing = await subscribe();
 			const trialing = await subscribe();
-			// Invoices from subscription create would be reminder events of their own.
 			await kit.pool.query(
 				"update invoices set status = 'VOID' where customer_id = $1",
 				[stripPrefix(customer.id)],
@@ -242,7 +241,6 @@ describe.skipIf(skip !== null)(
 				await kit.internalAdapter.findNextTestClockEvent(clock.id, day(2)),
 			).toMatchObject({ type: "renewal", at: day(1) });
 
-			// A skipped event that made no progress no longer hides the next one.
 			expect(
 				await kit.internalAdapter.findNextTestClockEvent(clock.id, day(2), [
 					{ type: "renewal", id: subscription.id, at: day(1) },

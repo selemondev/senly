@@ -237,10 +237,8 @@ const selectedNetwork = computed(() =>
 	selectCheckoutOption(networks.value, networkId.value),
 );
 const business = ref(false);
-// What "Paid with" shows, taken at submit so a later network change or a mount at "succeeded" can't misreport it.
 const paidWith = shallowRef<VNodeChild>(null);
 const errors = ref<CheckoutFieldErrors>(NO_CHECKOUT_FIELD_ERRORS);
-// React notifies every open/close request, even a repeated one.
 const discountOpenValue = useControllable(
 	() => props.discountOpen,
 	false,
@@ -258,7 +256,6 @@ const discountCodeValue = useControllable(
 		emit("discount-code-change", next);
 	},
 );
-// Keeps the last applied code and error so their rows can collapse after they clear.
 const shownDiscount = shallowRef(props.discount);
 const shownError = shallowRef<VNodeChild>(props.discountError);
 const failed = computed(() => props.status === "failed");
@@ -270,7 +267,6 @@ const showFailure = computed(() => failed.value && !failureDismissed.value);
 const failureText = computed(
 	() => props.error ?? CHECKOUT_DEFAULTS.failureMessage,
 );
-// Keeps the last failure so its row can collapse on retry instead of snapping shut.
 const shownFailure = shallowRef<VNodeChild>(failureText.value);
 watch([failed, failureText], () => {
 	if (failed.value) shownFailure.value = failureText.value;
@@ -278,7 +274,6 @@ watch([failed, failureText], () => {
 const announcement = ref("");
 const typing = ref(false);
 let hadDiscount = Boolean(props.discount);
-// Tracked from focus events because the row holding focus turns inert in the same render that applies or removes the code.
 let focusInDiscount = false;
 const visibleDiscount = computed(() => props.discount ?? shownDiscount.value);
 
@@ -289,8 +284,6 @@ watch(
 	},
 );
 
-// Runs on the code appearing or clearing, not on every new discount object. Post-render, so focus moves
-// to the row that just opened before the browser drops it from the row that went inert.
 watch(
 	() => props.discount?.code,
 	(appliedCode) => {
@@ -306,8 +299,6 @@ watch(
 			(active === null ||
 				active === document.body ||
 				discountBlockRef.value?.contains(active) === true);
-		// Focus moves before the code clears so the panel's focusout still sees a code and does not
-		// report the close a second time.
 		if (focusWasInside)
 			(applied ? discountRemoveRef : discountToggleRef).value?.focus();
 		if (applied) {
@@ -337,7 +328,6 @@ function showDiscountError() {
 watch(() => props.discountError, showDiscountError, { flush: "post" });
 
 let typingTimer: ReturnType<typeof setTimeout> | undefined;
-// A code that changes while the input is unfocused (filled by the host) gets a drawn caret so the typing reads.
 function updateTyping() {
 	clearTimeout(typingTimer);
 	if (
@@ -376,7 +366,6 @@ function updateReceipt() {
 	}, CHECKOUT_RECEIPT_DELAY_MS);
 }
 watch(succeeded, updateReceipt);
-// The receipt stays mounted while it fades out, so the form fades in over it rather than over an empty pane.
 const receiptMounted = ref(receipt.value);
 let receiptExitTimer: ReturnType<typeof setTimeout> | undefined;
 let payFocused = false;
@@ -390,7 +379,6 @@ watch(receipt, (shown) => {
 		receiptMounted.value = false;
 	}, CHECKOUT_RECEIPT_EXIT_MS);
 });
-// The form goes inert as the receipt shows; a keyboard user on Pay lands on the receipt heading instead of <body>.
 watch(
 	receipt,
 	(shown) => {
@@ -419,7 +407,6 @@ onBeforeUnmount(() => {
 const applying = computed(() => props.discountStatus === "applying");
 const revealOpen = computed(() => discountOpenValue.value && !props.discount);
 const showAddDiscount = computed(() => !revealOpen.value && !props.discount);
-// Once the payment starts, the summary is a record: the discount controls fade out and stop taking input.
 const discountLocked = computed(
 	() => processing.value || succeeded.value || receipt.value,
 );
@@ -523,7 +510,6 @@ function onDiscountInput(event: Event) {
 async function selectMethod(event: Event, id: string) {
 	methodId.value = id;
 	await nextTick();
-	// A controlled method the parent did not change stays selected; the browser already moved the check.
 	const group =
 		event.target instanceof HTMLInputElement ? event.target.form : null;
 	for (const radio of group?.querySelectorAll<HTMLInputElement>(
@@ -697,7 +683,6 @@ function onPayBlur(event: FocusEvent) {
 								<dd><Money :value="row.value" /></dd>
 							</div>
 						</dl>
-						<!-- Add, input and applied are stacked rows that open and close together on one curve, so the block's height interpolates between them instead of jumping. -->
 						<div
 							v-if="hasDiscount"
 							ref="discountBlockRef"
@@ -1139,7 +1124,6 @@ function onPayBlur(event: FocusEvent) {
 									"
 								/>
 							</p>
-							<!-- The failure sits above the terms so the mandate stays on screen during a retry; its row animates its height. -->
 							<p class="senly-checkout__sr-only" role="alert">
 								<RenderNode :node="showFailure ? failureText : null" />
 							</p>
@@ -1166,7 +1150,6 @@ function onPayBlur(event: FocusEvent) {
 									</p>
 								</div>
 							</div>
-							<!-- The approval line and the terms share one cell, so the form never changes height while processing. -->
 							<div
 								class="senly-checkout__message"
 								:data-state="processing ? 'approve' : 'terms'"

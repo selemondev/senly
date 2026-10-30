@@ -11,7 +11,6 @@ export type NetworkLogo = {
 	paths: readonly NetworkLogoPath[];
 };
 
-// Source: https://commons.wikimedia.org/wiki/File:M-PESA_LOGO-01.svg (Safaricom M-PESA lockup, about 2.7:1).
 export const MPESA_LOGO: NetworkLogo = {
 	viewBox: "8 72 488 180",
 	paths: [
@@ -39,7 +38,6 @@ export const MPESA_LOGO: NetworkLogo = {
 	],
 };
 
-// Source: https://commons.wikimedia.org/wiki/File:Airtel_logo.svg (Airtel mark only, cropped from the stacked lockup).
 export const AIRTEL_MONEY_LOGO: NetworkLogo = {
 	viewBox: "24.5 -0.5 54 58.5",
 	paths: [
@@ -57,7 +55,7 @@ export type NetworkOption = {
 	label: string;
 };
 
-/** Each framework pairs these ids with its logo component. */
+/** Built-in mobile money networks for the network select. */
 export const DEFAULT_NETWORKS: readonly NetworkOption[] = [
 	{ id: "airtel-money", label: "Airtel Money" },
 	{ id: "mpesa", label: "M-Pesa" },

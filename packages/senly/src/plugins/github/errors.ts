@@ -1,6 +1,5 @@
 import { defineSenlyErrors } from "@/core/plugins";
 
-/** GitHub plugin error contract. Messages never carry tokens or user PII. */
 export const githubErrors = defineSenlyErrors("github", {
 	portalTokenInvalid: {
 		code: "GITHUB_PORTAL_TOKEN_INVALID",

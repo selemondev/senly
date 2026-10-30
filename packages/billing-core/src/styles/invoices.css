@@ -1,4 +1,3 @@
-/* The list and the invoice share one surface and one brand tint, like the checkout card. */
 :where(.senly-invoices, .senly-invoice) {
 	--senly-invoice-panel: var(--senly-color-card, #ffffff);
 	--senly-invoice-tint: color-mix(
@@ -11,7 +10,6 @@
 		var(--senly-color-brand, #ff5800) 9%,
 		var(--senly-invoice-panel)
 	);
-	/* Muted text pulled toward the foreground so it keeps 4.5:1 on the tint in either theme. */
 	--senly-invoice-tint-muted: color-mix(
 		in srgb,
 		var(--senly-color-muted-foreground, #5f5f6f) 72%,
@@ -23,7 +21,6 @@
 		var(--senly-invoice-panel)
 	);
 	--senly-invoice-bar: var(--senly-color-brand, #ff5800);
-	/* Neutral fill for the count and the void/draft badges; the muted token matches the dark panel. */
 	--senly-invoice-chip: color-mix(
 		in srgb,
 		var(--senly-color-foreground, #131316) 7%,
@@ -283,7 +280,6 @@
 	color: var(--senly-invoice-tint-muted);
 }
 
-/* Each date keeps its words together, so a narrow list wraps between the issue and due dates. */
 :where(.senly-invoices__dates > span:not(.senly-invoices__dates-sep)) {
 	white-space: nowrap;
 }
@@ -301,7 +297,6 @@
 	cursor: pointer;
 }
 
-/* Grows the 18px line to a 24px target; the row runs the same action, so overlapping the dates is harmless. */
 :where(.senly-invoices__open)::after {
 	content: "";
 	position: absolute;
@@ -578,7 +573,6 @@
 		padding-inline: 1.25rem;
 	}
 
-	/* One class of specificity so flex-shrink beats @senly/ui/button whatever order the stylesheets load in. */
 	:where(.senly-invoice) .senly-invoice__footer > * {
 		flex: 1 1 auto;
 	}

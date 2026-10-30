@@ -6,9 +6,6 @@ import type {
 } from "@senly/schema/engine";
 import { buildSchema, sameTable, throwOnErrors } from "@senly/schema/engine";
 
-// A version is a layer, not a snapshot: layers dated <= the pin fold in ascending order and the
-// newest definition per table wins.
-
 export interface TableVersionRename {
 	readonly from: string;
 	readonly to: string;
@@ -24,7 +21,6 @@ export interface TableVersionManifest {
 
 export interface TableVersionLayer {
 	readonly manifest: TableVersionManifest;
-	/** Keyed by schema key; must hold exactly the tables in `manifest.changed` and `manifest.added`. */
 	readonly tables: Record<string, TableBuilder | TableIR>;
 }
 
@@ -262,7 +258,6 @@ const applyLayer = (
 	const { changed, added, removed, renamed } = manifestNames(layer.manifest);
 	const layerTablesByName = validateLayerTables(layer, tablesByName, issues);
 
-	// Order matters: removed, then renamed, then changed and added.
 	for (const tableName of removed) {
 		tablesByName.delete(tableName);
 	}
@@ -289,7 +284,6 @@ const applyLayer = (
 	}
 };
 
-// Compares compiled IR because a change that only retargets a foreign key is invisible before compilation.
 const detectNoOpChanges = (
 	layer: TableVersionLayer,
 	parentSchemaTables: Map<string, TableIR>,
@@ -370,7 +364,6 @@ const resolveLayersUpTo = (
 		applyLayer(layer, tablesByName, issues);
 		throwOnErrors(issues);
 
-		// Each release must compile whole, which forces a column-type change to ship its dependents too.
 		const compiled = buildSchema({
 			schemaVersion: layer.manifest.version,
 			tables: toSchemaTableMap(tablesByName),

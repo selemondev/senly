@@ -72,7 +72,6 @@ describe.skipIf(skip !== null)(
 			await kit?.teardown();
 		});
 
-		// The key rides on a Request so these cases exercise only the mode checks.
 		const createOverHttp = async (body: Record<string, unknown>) => {
 			const response = (await (
 				createCheckoutSession(rateLimiters) as unknown as DirectEndpoint

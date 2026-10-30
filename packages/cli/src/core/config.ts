@@ -21,7 +21,6 @@ export interface LoadedConfig {
 	baseURL: string | undefined;
 }
 
-// Includes every place init writes the billing file: Nuxt and Nitro, SvelteKit, then React Router and Remix.
 const BILLING_FILES = [
 	"src/billing",
 	"lib/billing",
@@ -77,10 +76,8 @@ export const discoverConfig = async (opts: {
 	const cwd = resolve(opts.cwd);
 	const path = await findConfig(cwd, opts.config);
 	const shown = relative(cwd, path) || path;
-	// The command as the user ran it (shell-quoted where needed), so a fix can say exactly what to run again.
 	const rerun = cli(...process.argv.slice(2).map((arg) => quote(arg)));
 
-	// Frameworks load .env before the config runs; existing variables still win.
 	for (const [key, value] of Object.entries(await readEnvFiles(cwd))) {
 		process.env[key] ??= value;
 	}
@@ -92,8 +89,6 @@ export const discoverConfig = async (opts: {
 		tsconfigPaths: (await exists(tsconfig, "file")) ? tsconfig : false,
 	});
 
-	// SENLY_INTROSPECT stops createSenly's own boot (its Redis connection and workers). Clients the billing file constructs
-	// itself still open, which is why runCli exits explicitly once a command finishes.
 	const introspect = process.env.SENLY_INTROSPECT;
 	process.env.SENLY_INTROSPECT = "1";
 	let mod: Record<string, unknown>;
@@ -111,7 +106,6 @@ export const discoverConfig = async (opts: {
 		else process.env.SENLY_INTROSPECT = introspect;
 	}
 
-	// The named `billing` export wins, then the default, then any other export that looks like an instance.
 	const instance = [mod.billing, mod.default, ...Object.values(mod)].find(
 		isInstance,
 	);

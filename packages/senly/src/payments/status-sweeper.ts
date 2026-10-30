@@ -11,9 +11,6 @@ import type {
 	PaymentProvider,
 } from "./provider-registry";
 
-// Both outcomes go through the same idempotent path as a real callback, so they dedupe on the same keys
-// and a failure records the invoice payment failure like a callback would.
-
 const NON_TERMINAL_STATUSES: readonly PaymentIntentStatus[] = [
 	PaymentIntentStatus.REQUIRES_CONFIRMATION,
 	PaymentIntentStatus.PROCESSING,
@@ -81,7 +78,6 @@ export type SweepOutcome =
 	| { polled: false; reason: "unsupported" | "no_reference" }
 	| { polled: true; action: RecoveryDecision["action"] };
 
-/** Safe to re-run and to race a late callback, because every transition is a compare-and-set. */
 export const sweepIntent = async (
 	intent: Pick<PaymentIntentResponse, "id" | "provider_transaction_id">,
 	deps: SweepIntentDeps,
@@ -123,8 +119,6 @@ export const selectStaleRefunds = <T extends StaleRefundCandidate>(
 			now - candidate.updatedAtMs >= thresholdMs,
 	);
 
-// Never fail a refund by age: the reversal may have succeeded with its Result lost.
-// The status result can't settle it either, since it carries the query's conversation id, not the reversal's.
 export interface ReconcileStaleRefundDeps {
 	queryReversalStatus: () => Promise<unknown>;
 	markReconciliationPending: (statusQueried: boolean) => Promise<unknown>;

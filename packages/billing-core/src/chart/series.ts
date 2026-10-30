@@ -11,13 +11,11 @@ export interface ResolvedChartSeries {
 	label: string;
 	safeKey: string;
 	color: string;
-	/** `var(--color-<safeKey>)`, resolved by the chart container's custom properties. */
+	/** `var(--color-<safeKey>)`, set on the chart container. */
 	colorVar: string;
 	index: number;
 }
 
-// Series keys become CSS custom property names and SVG ids, so strip anything
-// that is not safe in both.
 export function safeKey(key: string): string {
 	return key.replace(/[^a-zA-Z0-9_-]/g, "_");
 }

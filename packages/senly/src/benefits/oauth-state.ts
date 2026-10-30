@@ -1,9 +1,6 @@
 import { Buffer } from "node:buffer";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-// The state is bound to one link attempt so an attacker cannot link their identity to a victim's benefits.
-// The payload is base64url-encoded so the portal token's `.` never collides with the separator.
-
 const SEPARATOR = ".";
 const FIELD_SEP = ":";
 const DEFAULT_TTL_SECONDS = 600;

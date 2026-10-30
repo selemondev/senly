@@ -98,7 +98,6 @@ describe("cloudflared connector", () => {
 		await connector.stop();
 	});
 
-	// The stub re-execs on the OS process clock, which fake timers can't drive, so a short real wait is needed.
 	it("restarts the child after an unexpected exit", async () => {
 		const dir = sandbox();
 		mkdirSync(dir, { recursive: true });

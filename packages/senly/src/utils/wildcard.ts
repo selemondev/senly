@@ -1,5 +1,3 @@
-//https://github.com/axtgr/wildcard-match
-
 const escapeRegExpChar = (char: string) => {
 	if (
 		char === "-" ||
@@ -46,7 +44,6 @@ const transform = (
 	let wildcard = ".";
 
 	if (separator === true) {
-		// Forward slashes in patterns match both forward and backslashes in samples.
 		separatorSplitter = "/";
 		separatorMatcher = "[/\\\\]";
 		wildcard = "[^/\\\\]";
@@ -62,8 +59,6 @@ const transform = (
 		}
 	}
 
-	// An explicit separator must match one or more separators, while a trailing one stays optional,
-	// so the quantifier depends on the segment's position.
 	const requiredSeparator = separator ? `${separatorMatcher}+?` : "";
 	const optionalSeparator = separator ? `${separatorMatcher}*?` : "";
 
@@ -125,7 +120,6 @@ interface WildcardMatchOptions {
 	flags?: string;
 }
 
-// The exported function is always bound to a RegExp, so this overrides its signature.
 interface isMatch {
 	(sample: string): boolean;
 	regexp: RegExp;

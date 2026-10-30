@@ -3,7 +3,6 @@ import type { DBAdapter, Where } from "@/core/types/db/adapter";
 
 import type { CustomerAuthLink } from "./types";
 
-// The bridge table is plugin-owned and absent from the core ModelMap, so the casts stay in this module.
 const MODEL = "customerAuthLinks" as Parameters<
 	DBAdapter["findOne"]
 >[0]["model"];

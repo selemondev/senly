@@ -9,7 +9,6 @@ import type { SenlyOptions } from "@/core/types/init";
 
 import { getBaseAdapter } from "./get-base-adapter";
 
-// The model set resolves at runtime, so Kysely gets an open table-to-row schema.
 type DynamicKyselyDatabase = Kysely<Record<string, Record<string, unknown>>>;
 
 export const getAdapter = async (

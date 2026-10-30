@@ -288,7 +288,6 @@ describe.skipIf(skip !== null)(
 					job.data.type === "renewal" ? job.data.data.period_end : null,
 				),
 			).toEqual([
-				// Jobs carry the period end in whole seconds, as renewal does.
 				new Date(
 					Math.floor(period.current_period_end.getTime() / 1000) * 1000,
 				).toISOString(),

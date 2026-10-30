@@ -110,7 +110,6 @@ function UsageMeterRow({
 		meter,
 		formatNumber,
 	);
-	// A custom formatter can return any string, so only the default format rolls.
 	const usedNode =
 		formatNumber === defaultFormatNumber ? (
 			<AnimatedNumber value={meter.used} />

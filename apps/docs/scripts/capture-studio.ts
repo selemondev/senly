@@ -38,7 +38,6 @@ const PLANS: Record<string, ShotPlan> = {
 		ready: ["Create customer", "terry.omondi39@jamiipay.test"],
 	},
 	customers: {
-		// Esther Ilako has an active subscription, three invoices and two payment intents in the demo seed.
 		path: app("/customers/cus_01996aa4-a880-7004-880d-f763eb2a913e"),
 		ready: ["Esther Ilako", "Active", "INV-1064", "INV-1008", "pi_019a…8b25"],
 	},
@@ -54,7 +53,6 @@ const PLANS: Record<string, ShotPlan> = {
 		path: app(`/database/console?sql=${encodeURIComponent(SQL)}`),
 		ready: ["Nothing has run yet. Results appear here."],
 		act: async (page) => {
-			// A DOM click leaves no hover state on the Run button.
 			await page
 				.getByRole("button", { name: "Run", exact: true })
 				.evaluate((el) => {
@@ -76,7 +74,6 @@ const PLANS: Record<string, ShotPlan> = {
 		],
 	},
 	usage: {
-		// The "API calls" meter, the busiest one: its daily usage chart, recent events and price.
 		path: app("/meters/mtr_0195b7ee-4280-7000-b404-2513ddc17869"),
 		ready: [
 			"API calls",
@@ -90,7 +87,6 @@ const PLANS: Record<string, ShotPlan> = {
 		path: "/studio/reference/#op=createcustomer",
 		ready: ["Create a customer", "Request Body", "TypeScript Definitions"],
 		act: async (page) => {
-			// The sidebar opens at its top; scroll it, as a reader would, so the open operation's group starts the list.
 			await page
 				.locator('a[aria-current="page"][href="#op=createcustomer"]')
 				.evaluate((link) => {
@@ -150,7 +146,6 @@ async function waitForReady(page: Page, plan: ShotPlan): Promise<void> {
 			requestAnimationFrame(() => requestAnimationFrame(() => done())),
 		);
 	});
-	// Lets entry transitions and late layout settle.
 	await page.waitForTimeout(600);
 }
 
@@ -191,7 +186,6 @@ async function main(): Promise<void> {
 	const unknown = names.filter((name) => !(name in PLANS));
 	if (unknown.length) throw new Error(`Unknown shot(s): ${unknown.join(", ")}`);
 
-	// A throwaway profile gives every run the demo's fresh seed data; it stays out of /tmp.
 	const profile = join(
 		homedir(),
 		".cache",
@@ -233,7 +227,6 @@ async function main(): Promise<void> {
 				const { data } = await cdp.send("Page.captureScreenshot", {
 					format: "webp",
 					quality: QUALITY,
-					// Without a scaled clip, Chromium returns CSS pixels despite the emulated pixel ratio.
 					clip: { x: 0, y: 0, ...VIEWPORT, scale: SCALE },
 				});
 				const image = Buffer.from(data, "base64");

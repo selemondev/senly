@@ -427,7 +427,6 @@ export const deleteBenefit = (rateLimiter: RateLimiters) =>
 				ctx.context.internalAdapter,
 				{
 					execute: async () => {
-						// Lock the row before counting: a grant flip holds a share lock on it, and MySQL's snapshot starts at the first plain read.
 						const deleted =
 							await ctx.context.internalAdapter.softDeleteBenefit(id);
 						if (!deleted) {

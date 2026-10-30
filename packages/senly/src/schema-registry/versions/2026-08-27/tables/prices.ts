@@ -65,12 +65,10 @@ export const priceSchema = defineTable(
 			table.id,
 			table.productId,
 		),
-		// MySQL has no partial indexes, so the status bit in the key keeps active lookups tight instead.
 		priceProductActiveIdxIndex: index("price_product_active_idx").on(
 			table.productId,
 			table.active,
 		),
-		// METERED bills per billing period, so it needs an interval just like RECURRING.
 		priceRecurringFieldsCheck: check(
 			"price_recurring_fields_check",
 			or(

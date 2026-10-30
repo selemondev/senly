@@ -42,7 +42,6 @@ export const NETWORK_LOGO_COMPONENTS: Record<
 	mpesa: MpesaLogo,
 };
 
-/** Fresh logo vnodes per call, so no module-level vnode gets mounted and shared across apps. */
 export function defaultNetworks(): CheckoutNetwork[] {
 	return NETWORK_OPTIONS.map((network) => ({
 		...network,

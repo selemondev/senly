@@ -42,7 +42,6 @@ async function terminal(
 	return <SessionTerminal runs={runs} colors={colors} label={label} />;
 }
 
-/** The JSON document a run printed, indented so it reads in the window; the CLI prints it on one line. */
 const indented = (run: JsonRun): string =>
 	JSON.stringify(JSON.parse(run.stdout), null, 2);
 
@@ -52,7 +51,7 @@ const args = (run: JsonRun): string[] =>
 		.split(" ")
 		.filter((word) => word !== "--json");
 
-/** `--yes` as its short form `-y` (packages/cli/src/core/flags.ts), so four tabs fit a 390px-wide window. */
+/** `--yes` as its short form `-y`, so four tabs fit a 390px-wide window. */
 const shortFlag = (flag: string): string => (flag === "--yes" ? "-y" : flag);
 
 function tabName(run: JsonRun, runs: readonly JsonRun[]): string {

@@ -9,7 +9,6 @@ import {
 
 const skip = integrationUnavailableReason();
 
-// A real M-Pesa CheckoutRequestID: its underscores must survive storage verbatim.
 const CHECKOUT_REQUEST_ID = "ws_CO_191220191020363925";
 
 describe.skipIf(skip !== null)(
@@ -41,8 +40,6 @@ describe.skipIf(skip !== null)(
 				customer_id: customer.id,
 				provider: PaymentProviders.DARAJA,
 			});
-			// Move it to PROCESSING with a provider reference, as the initiation worker
-			// does after STK push — verbatim external id (not prefix-stripped).
 			const processing =
 				await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
 					intent.id,

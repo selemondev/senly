@@ -119,7 +119,6 @@ describe.skipIf(unavailable !== null)(
 			return json as { id: string; frozen_time: number };
 		};
 
-		// Every API error serializes the same way, so agents read one shape.
 		const expectApiError = (
 			result: { status: number; json: unknown },
 			status: number,
@@ -392,7 +391,6 @@ describe.skipIf(unavailable !== null)(
 					customer_id: realTime.id,
 				},
 			);
-			// Padding must not slip past the guard: the C2B contract trims BillRefNumber before matching.
 			expectApiError(
 				await request("POST", `/test_clocks/${clock.id}/paybill`, {
 					account: " INVREAL0001",
@@ -461,7 +459,6 @@ describe.skipIf(unavailable !== null)(
 			const missingInvoice = "in_01923f3a-7c2e-7000-8000-00000000dead";
 			const findNext = context.internalAdapter.findNextTestClockEvent;
 			const findInvoice = context.internalAdapter.findInvoiceById;
-			// Served until its handler runs: the advance reads the next event again after its first drain.
 			let handled = false;
 			const nextSpy = vi
 				.spyOn(context.internalAdapter, "findNextTestClockEvent")

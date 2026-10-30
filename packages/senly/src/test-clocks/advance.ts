@@ -38,7 +38,6 @@ export type TestClockAdvanceDeps = Pick<
 	| "darajaClientFor"
 >;
 
-// Mirrors the payment status_check chain: the last attempt records a final issue instead of rescheduling.
 const STATUS_CHECK_MAX_ATTEMPTS = 3;
 
 const eventRowId = (event: TestClockDueEvent): string => {
@@ -120,7 +119,6 @@ const runDueEvent = async (
 					data: {
 						subscription_id: event.subscription_id,
 						invoice_id: event.invoice_id,
-						// Capped as the dunning sweep caps it: one past the max takes the exhaustion path.
 						attempt: Math.min(event.attempt, DUNNING_MAX_ATTEMPTS + 1),
 						max_attempts: DUNNING_MAX_ATTEMPTS,
 					},
@@ -166,7 +164,6 @@ const runDueEvent = async (
 					AuditActor.SYSTEM,
 				);
 			} catch (error) {
-				// The expiry sweep defers these too; a payment settling or a closed session is not a failure.
 				if (
 					error instanceof ApiError &&
 					(error.errorCode === "PAYMENT_IN_PROGRESS" ||
@@ -218,8 +215,6 @@ const failureCause = (error: unknown): { code: string; message: string } => {
 
 type FailedStep = { type: string; id: string };
 
-// Failures outside any due event (reading the next event, moving the time, settling, a dead job)
-// are attributed to the advance itself.
 const advanceStep = (testClockId: string): FailedStep => ({
 	type: "test_clock_advance",
 	id: testClockId,
@@ -254,7 +249,6 @@ const settleFailed = async (
 	});
 };
 
-/** Settles a clock that an advance job left `ADVANCING` when the job died; a no-op once it settled. */
 export const failDeadTestClockAdvance = async (
 	deps: TestClockAdvanceDeps,
 	testClockId: string,
@@ -271,10 +265,6 @@ export const failDeadTestClockAdvance = async (
 	);
 };
 
-/**
- * Runs every due event on the clock up to its `advance_target`, in time order, then marks it `READY`.
- * Any error marks it `FAILED`; completed steps stay committed and a later advance resumes.
- */
 export const runTestClockAdvance = async (
 	deps: TestClockAdvanceDeps,
 	testClockId: string,
@@ -286,15 +276,10 @@ export const runTestClockAdvance = async (
 	}
 	const target = new Date(clock.advance_target * 1000);
 	let current = new Date(clock.frozen_time * 1000);
-	// An event that comes back unchanged after its handler ran and the clock drained made no progress
-	// (a reminder with no payment link, a dunning retry on a subscription no longer past due); skip
-	// it so the loop ends.
 	const skip: Array<{ type: TestClockDueEvent["type"]; id: string; at: Date }> =
 		[];
 	const handled = new Set<string>();
-	// Events due at the same instant run back to back and drain once, so a thousand renewals on one
-	// period end cost one drain instead of a thousand. Starts true: work queued before the advance
-	// (a route's payment initiation) settles before time first moves, or before READY if nothing ran.
+	// period end cost one drain instead of a thousand.
 	let undrained = true;
 	let lastStep = advanceStep(testClockId);
 
@@ -325,8 +310,6 @@ export const runTestClockAdvance = async (
 					? `${event.type}:${stripPrefix(id)}:${event.at.getTime()}`
 					: null;
 			const repeated = key !== null && handled.has(key);
-			// Drain before time moves on, before finishing, and before judging a repeat: work still in
-			// the queues may be what the repeated event is waiting for.
 			if (
 				undrained &&
 				(!event || repeated || event.at.getTime() > current.getTime())
@@ -347,7 +330,6 @@ export const runTestClockAdvance = async (
 			}
 			handled.add(key);
 
-			// Rows due before the clock's time (skipped by an earlier advance) run now; time never goes back.
 			if (event.at.getTime() > current.getTime()) {
 				current = event.at;
 				await internalAdapter.setTestClockTime(testClockId, current);

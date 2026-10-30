@@ -47,7 +47,6 @@ describe("largestRemainderSplit", () => {
 
 describe("captureTaxPortion", () => {
 	it("credits the exact invoice tax on full (or over-) coverage", () => {
-		// Over-collection by the whole-shilling rail: gross 11700 >= total 11658.
 		expect(
 			captureTaxPortion({
 				gross: 11700,

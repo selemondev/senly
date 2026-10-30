@@ -95,7 +95,7 @@ export interface CustomAdapter {
 		groupBy: string;
 	}) => Promise<Array<{ key: string | number; count: number }>>;
 
-	/** `SUM(field)` per `groupBy` value; the adapter factory turns drivers' string or bigint sums into numbers. */
+	/** `SUM(field)` per `groupBy` value. */
 	sumBy: <M extends ModelName>(data: {
 		model: M;
 		where?: RequiredWhere[];
@@ -135,7 +135,6 @@ export type AdapterFactoryCustomizeAdapterCreator = (config: {
 		model: string;
 		field: string;
 	}) => DBFieldAttribute;
-	// Exposed for wrapper adapters.
 	transformInput: (
 		data: Record<string, unknown>,
 		defaultModelName: string,

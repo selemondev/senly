@@ -1,6 +1,3 @@
-// Read only: a violation is an alert, never an auto-correction. A windowed variant must
-// window by whole `entry_group_id` sets, or it reports false imbalances.
-
 import { LedgerAccount, LedgerDirection } from "@senly/shared";
 
 import { getAdapterOperations } from "@/core/db/hooks";

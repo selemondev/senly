@@ -31,7 +31,6 @@ export const retryHeaders = {
 	},
 };
 
-/** Stripe's wording for the list cursors, which page the way Stripe's do. */
 export const startingAfterDescription =
 	"A cursor for use in pagination. `starting_after` is an object ID that defines your place in the list. For instance, if you make a list request and receive 100 objects, ending with `obj_foo`, your subsequent call can include `starting_after=obj_foo` in order to fetch the next page of the list.";
 

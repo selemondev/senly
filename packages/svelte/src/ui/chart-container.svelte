@@ -40,7 +40,6 @@
 	style={style ? `${colorVars} ${style}` : colorVars || undefined}
 	{...rest}
 >
-	<!-- Stands in for recharts' ResponsiveContainer: fills the chart, is measured, and anchors ChartTooltip. -->
 	<div
 		bind:clientWidth={width}
 		bind:clientHeight={height}

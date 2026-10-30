@@ -1,8 +1,5 @@
-// Stays DB-free so stage selection is unit-testable; dunning posts nothing to the ledger (cash basis).
-
 const SECONDS_PER_DAY = 86_400;
 
-/** The array index is the attempt number persisted to `invoices.attempt_count`. */
 export const REMINDER_STAGES = [
 	{ offsetDays: -3, stage: "upcoming" },
 	{ offsetDays: 0, stage: "due" },
@@ -11,10 +8,8 @@ export const REMINDER_STAGES = [
 
 export type DunningStage = (typeof REMINDER_STAGES)[number]["stage"];
 
-/** Must sit at or after the last reminder offset so every stage fires before the invoice is abandoned. */
 export const UNCOLLECTIBLE_GRACE_DAYS = 7;
 
-/** Derived from the first stage offset so the scan window and the cadence cannot drift apart. */
 export const DUNNING_SCAN_LEAD_DAYS = Math.max(
 	0,
 	-REMINDER_STAGES[0].offsetDays,
@@ -25,7 +20,6 @@ export type DunningAction =
 	| {
 			kind: "remind";
 			stage: DunningStage;
-			/** Persisted to `invoices.attempt_count` so a re-run knows this stage is already sent. */
 			attemptCount: number;
 			nextAttemptAt: number;
 	  }
@@ -40,7 +34,7 @@ const scheduledAtFor = (
 		? dueDate + REMINDER_STAGES[index]!.offsetDays * SECONDS_PER_DAY
 		: graceAt;
 
-/** After missed runs it sends only the latest due stage, never a burst, and skips `attemptCount` past the rest. */
+// After missed runs it sends only the latest due stage and skips the rest, never a burst.
 export const planDunningAction = (input: {
 	dueDate: number;
 	attemptCount: number;

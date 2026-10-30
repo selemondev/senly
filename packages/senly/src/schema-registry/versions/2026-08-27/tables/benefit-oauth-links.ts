@@ -24,7 +24,6 @@ export const benefitOauthLinkSchema = defineTable(
 		benefitOauthLinksCustomerIdxIndex: index(
 			"benefit_oauth_links_customer_idx",
 		).on(table.customerId),
-		// One identity per (customer, provider): reused across renewals + benefits.
 		benefitOauthLinksCustomerProviderIdxUnique: unique(
 			"benefit_oauth_links_customer_provider_idx",
 		).on(table.customerId, table.provider),

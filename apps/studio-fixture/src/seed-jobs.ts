@@ -1,7 +1,3 @@
-// Fills the fixture Redis with BullMQ history shaped like a running Senly app: the real queue names,
-// job names, jobIds, payloads, return values and worker errors, over ids the Postgres seed created.
-// BullMQ stamps every job with the wall clock, so the script runs each job through a throwaway
-// worker and then rewrites the timestamps in the job hashes and finished-state zsets.
 import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -22,16 +18,13 @@ const RANDOM_SEED = 0x5e1_0b5;
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
-/** Inside the 7-day failed-job retention, so BullMQ never trims the oldest seeded failures. */
 const HISTORY_WINDOW_MS = 6.9 * DAY_MS;
-/** Share of finished jobs placed in the last 24 hours; the rest spread over the older six days. */
 const RECENT_SHARE = 0.55;
 const SETTLE_TIMEOUT_MS = 120_000;
 const BASE_URL = process.env.SENLY_BASE_URL ?? "http://127.0.0.1:3000";
 const PROVIDER = "DARAJA";
 const PROVIDER_ACCOUNT_ID = "default";
 
-/** Floored to the minute so two runs in the same minute write identical jobIds and timestamps. */
 const anchor = Math.floor(Date.now() / MINUTE_MS) * MINUTE_MS;
 
 type QueueKey = "webhook" | "payment" | "invoice" | "subscription" | "email";
@@ -41,7 +34,6 @@ type Backoff = {
 	jitter: number;
 };
 
-/** Mirrors `DEFAULT_QUEUE_JOB_OPTIONS` in packages/senly/src/queue/constant.ts. */
 const QUEUES: Record<
 	QueueKey,
 	{ name: string; attempts: number; backoff: Backoff }
@@ -80,7 +72,6 @@ const QUEUE_KEYS: QueueKey[] = [
 	"email",
 ];
 
-/** BullMQ stores job data and return values as JSON; `undefined` fields drop out. */
 type Json =
 	| string
 	| number
@@ -91,14 +82,13 @@ type Json =
 	| { [key: string]: Json };
 type JsonObject = { [key: string]: Json };
 
-/** Senly keeps completed jobs for a day; the fixture keeps 8 so the first completion does not trim the seeded week of history. */
+/** Senly keeps completed jobs for a day; the fixture keeps 8 so the first completion does not trim the seeded week. */
 const RETENTION_AGE_S = 8 * 24 * 60 * 60;
 const RETENTION = {
 	removeOnComplete: { age: RETENTION_AGE_S, count: 10_000 },
 	removeOnFail: { age: RETENTION_AGE_S, count: 50_000 },
 };
 
-/** `WEBHOOK_RETRY_SCHEDULE_SECONDS`: the delay before retry N is entry N. */
 const WEBHOOK_RETRY_SCHEDULE_MS = [
 	0, 5, 30, 120, 300, 600, 1080, 1080, 1080,
 ].map((minutes) => minutes * MINUTE_MS);
@@ -111,7 +101,6 @@ interface SchedulerDef {
 	type: string;
 }
 
-/** `registerScheduledJobs` in packages/senly/src/queue/scheduler.ts, minus the env-gated pull-recovery sweep. */
 const SCHEDULERS: SchedulerDef[] = [
 	{
 		key: "webhook-reconcile-pending",
@@ -199,7 +188,6 @@ const SCHEDULERS: SchedulerDef[] = [
 	},
 ];
 
-// mulberry32, the generator seed.ts uses.
 const createRandom = (seed: number) => {
 	let state = seed >>> 0;
 	return () => {
@@ -226,7 +214,6 @@ const fakeUuid = () => {
 	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-7${hex.slice(13, 16)}-${(8 + int(0, 3)).toString(16)}${hex.slice(17, 20)}-${hex.slice(20)}`;
 };
 
-/** Senly's public id prefixes (`PREFIXES` in packages/senly/src/db/utils): adapters hand workers prefixed ids. */
 const ids = {
 	customer: (id: string) => `cus_${id}`,
 	paymentIntent: (id: string) => `pi_${id}`,
@@ -265,11 +252,9 @@ interface HistoryJob {
 	jobId: string;
 	data: JsonObject;
 	priority?: number;
-	/** Thrown on attempts 1..n in order; the attempt after the last one returns `returnvalue`. */
 	failures: Failure[];
 	final: Final;
 	returnvalue?: Json;
-	/** For `retrying`: the backoff after the last failure, so the job waits in `delayed`. */
 	retryInMs?: number;
 	scheduler?: SchedulerDef;
 	timestamp: number;
@@ -279,7 +264,6 @@ interface HistoryJob {
 
 const history: HistoryJob[] = [];
 
-/** Age of a finished job: dense in the last 24h, sparser across the six days before, never older than the window allows. */
 const sampleAge = (spanMs: number) => {
 	const maxAge = HISTORY_WINDOW_MS - spanMs;
 	if (maxAge <= DAY_MS || chance(RECENT_SHARE)) {
@@ -290,7 +274,6 @@ const sampleAge = (spanMs: number) => {
 
 const waitMs = () => (chance(0.08) ? int(1_500, 20_000) : int(2, 140));
 
-/** BullMQ's exponential backoff with jitter, or Senly's webhook schedule with ±25%. */
 const retryGapMs = (queue: QueueKey, attempt: number) => {
 	if (queue === "webhook") {
 		const base = WEBHOOK_RETRY_SCHEDULE_MS[Math.min(attempt, 8)] ?? 0;
@@ -313,7 +296,6 @@ interface JobSpec {
 	durationMs: [number, number];
 }
 
-/** Places a job's attempts on the timeline; `extraWaitMs` covers a delay the job was enqueued with. */
 const addHistory = (spec: JobSpec, extraWaitMs = 0) => {
 	const failures = spec.failures ?? [];
 	const final = spec.final ?? "completed";
@@ -346,7 +328,6 @@ const addHistory = (spec: JobSpec, extraWaitMs = 0) => {
 	});
 };
 
-/** A webhook job mid-retry: failed `failures.length` times, last tried minutes ago, next try scheduled. */
 const addRetrying = (spec: JobSpec & { failures: Failure[] }) => {
 	const gaps = spec.failures
 		.slice(0, -1)
@@ -362,7 +343,6 @@ const addRetrying = (spec: JobSpec & { failures: Failure[] }) => {
 	});
 };
 
-/** Scheduler runs land on the scheduler's cadence; the newest one is a full period ago. */
 const addSweepRuns = (
 	key: string,
 	runs: number,
@@ -415,7 +395,6 @@ interface LiveJob {
 	data: JsonObject;
 	priority?: number;
 	delayMs?: number;
-	/** How long a waiting job has already waited; delayed jobs keep BullMQ's timestamps. */
 	ageMs?: number;
 }
 
@@ -1350,7 +1329,6 @@ const addInChunks = async (
 	}
 };
 
-/** Runs the history through one throwaway worker per queue, retrying instantly so the seed settles in seconds. */
 const runHistory = async (
 	queues: Record<QueueKey, Queue>,
 	connection: ConnectionOptions,
@@ -1430,7 +1408,6 @@ const runHistory = async (
 	await Promise.all(workers.map((worker) => worker.close()));
 };
 
-/** Rewrites the wall-clock stamps BullMQ wrote with the planned ones, keeping job hashes and state zsets in step. */
 const backdate = async (queues: Record<QueueKey, Queue>, redis: Redis) => {
 	for (const key of QUEUE_KEYS) {
 		const queue = queues[key];

@@ -42,7 +42,6 @@ export async function CliHero({ media }: { media: ReactNode }) {
 				</div>
 			</div>
 
-			{/* px-4 undoes the section's -mx-4. */}
 			<div className="mx-auto max-w-5xl px-4">{media}</div>
 		</section>
 	);

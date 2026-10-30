@@ -337,7 +337,6 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 					},
 				);
 			} catch (error) {
-				// `refunds_in_flight_idx` allows one PENDING/PROCESSING refund per payment intent.
 				if (violatesConstraint(error, "refunds_in_flight_idx")) {
 					if (acquiredIdempotencyRecordId) {
 						await failIdempotencyRecord(ctx.context, {
@@ -354,8 +353,6 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 				}
 
 				if (violatesConstraint(error, "refunds_idempotency_key_idx")) {
-					// The idempotency scope is per payment intent but the column unique is global,
-					// so only a refund on this payment intent is returned.
 					const existing =
 						await ctx.context.internalAdapter.findRefundByIdempotencyKey(
 							idempotencyKey,

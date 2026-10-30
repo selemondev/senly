@@ -1,7 +1,3 @@
-/*
- * The preview sets these private names inline and maps them onto the senly tokens below.
- * Registering them lets a preset swap interpolate colours and radii instead of jumping.
- */
 @property --theme-showcase-color-brand {
 	syntax: "<color>";
 	inherits: false;
@@ -56,7 +52,6 @@
 	initial-value: 0px;
 }
 
-/* The specificity beats the [data-senly-theme] rules in tokens.css and app.css on the same element. */
 .theme-showcase__page[data-senly-theme] {
 	--senly-color-brand: var(--theme-showcase-color-brand);
 	--senly-color-brand-emphasis: var(--theme-showcase-color-brand-emphasis);
@@ -75,7 +70,6 @@
 	font-family: var(--senly-font-sans);
 }
 
-/* The site sets h1–h3 in its display face; inside the preview, headings take the merchant's font. */
 .theme-showcase__page :is(h1, h2, h3) {
 	font-family: inherit;
 }

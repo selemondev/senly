@@ -1,5 +1,3 @@
-// Seed ids are deliberately out of created_at order: a list sorting on created_at while its cursor compares id
-// repeats and skips rows across pages.
 import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -29,7 +27,6 @@ type Lister = (
 const PAGE_SIZE = 2;
 const MAX_PAGES = 20;
 
-// Responses carry prefixed ids such as price_…, so strip the prefix.
 const ids = (page: Page) =>
 	page.data.map((row) => row.id.replace(/^[a-z]+_/, ""));
 
@@ -89,7 +86,6 @@ const expectKeysetPaging = async (list: Lister, expected: string[]) => {
 	}
 };
 
-/** Oldest created_at first; the uuidv7 ids sort above every fixed id yet hold the oldest timestamps. */
 const seedIds = () => [
 	uuidv7(),
 	uuidv7(),
@@ -108,7 +104,6 @@ const byIdDesc = (rows: string[]) =>
 
 type KeyedRow = { id: string; at: Date };
 
-/** A tie group of three spans a page boundary, and rows are inserted out of id order within each group. */
 const KEY_SLOTS = [1, 0, 1, 2, 1, 0, 2];
 const tiedRows = (): KeyedRow[] =>
 	seedIds().map((id, index) => ({
@@ -234,8 +229,6 @@ describeIntegration.each(bindings)(
 		}, 30_000);
 
 		it("pages events it created itself", async () => {
-			// createEvent's timestamps must read back at the precision they are
-			// stored with, or the keyset comparison on the cursor row misses rows.
 			for (let index = 0; index < 5; index++) {
 				await internal.createEvent({
 					type: "customer.created",

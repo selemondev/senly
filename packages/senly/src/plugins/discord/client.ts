@@ -1,5 +1,3 @@
-// Plain fetch because Discord needs per-call auth (Bearer or Bot), form-encoded token exchange and raw status codes.
-// Tokens are never logged; errors carry only Discord's status and token-free body.
 import { discordErrors } from "./errors";
 import type {
 	AddGuildMemberResult,
@@ -13,7 +11,6 @@ import type {
 const DEFAULT_API_BASE = "https://discord.com/api/v10";
 const TOKEN_ENDPOINT = "https://discord.com/api/oauth2/token";
 
-// Cap the body so nothing unbounded lands in a log.
 const summarizeError = (status: number, body: string): string =>
 	`discord api ${status}: ${body.slice(0, 300)}`;
 
@@ -21,7 +18,6 @@ export const createDiscordClient = (
 	config: CreateDiscordClientConfig = {},
 ): DiscordClient => {
 	const apiBase = config.apiBase ?? DEFAULT_API_BASE;
-	// The platform `Response` structurally satisfies the `DiscordFetch` seam.
 	const doFetch: DiscordFetch =
 		config.fetchImpl ?? (fetch as unknown as DiscordFetch);
 
@@ -97,7 +93,6 @@ export const createDiscordClient = (
 			},
 		);
 
-		// 201 means added, 204 means already a member; both succeed so delivery stays idempotent.
 		if (response.status === 201) return { added: true };
 		if (response.status === 204) return { added: false };
 
@@ -121,7 +116,6 @@ export const createDiscordClient = (
 			},
 		);
 
-		// Discord also answers 204 when the member already has the role.
 		if (response.status === 204) return;
 
 		const body = await response.text();
@@ -144,7 +138,6 @@ export const createDiscordClient = (
 			},
 		);
 
-		// Discord also answers 204 when the member never had the role.
 		if (response.status === 204) return;
 
 		const body = await response.text();

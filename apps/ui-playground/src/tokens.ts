@@ -5,7 +5,6 @@ export interface Swatch {
 	value: string;
 }
 
-/** Mirrors packages/ui/.shadcn/theme.css. */
 export const senlyPalette: Swatch[] = [
 	{ name: "brand (accent)", value: "#ff5800" },
 	{ name: "primary (fill)", value: "#d14800" },

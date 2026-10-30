@@ -3,7 +3,6 @@ import { InstallTabsView } from "@/components/landing/install-tabs-view";
 
 import { highlightSchemaInstall, SCHEMA_DOCS_URL } from "./hero";
 
-/** The closing call to action, on the page tone so it follows the inverse band above it. */
 export async function SchemaClosing() {
 	const commands = await highlightSchemaInstall();
 	return (
@@ -11,7 +10,6 @@ export async function SchemaClosing() {
 			id="get-started"
 			data-playback-scope=""
 			aria-labelledby="get-started-title"
-			// Full-bleed like the Band above it, so the field's edges line up with the band's.
 			className="relative isolate ml-[calc(50%-50vw+var(--scrollbar-width,0px)/2)] w-[calc(100vw-var(--scrollbar-width,0px))] scroll-mt-16 overflow-hidden px-5 sm:px-10"
 		>
 			<ClosingField />

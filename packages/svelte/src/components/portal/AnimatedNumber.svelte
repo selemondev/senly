@@ -39,8 +39,6 @@
 
 	const data = $derived(formatToData(value, formatterFor(locales, format), prefix, suffix));
 
-	// Like React's wrapper: measure before the DOM updates and animate once the flush has finished,
-	// so layout shifts from sibling updates (a suffix that changes width) animate too.
 	let element: NumberFlowElement | undefined = $state();
 	let applied: typeof data | undefined;
 	let measured = false;

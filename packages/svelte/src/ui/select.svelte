@@ -13,7 +13,7 @@
 		disabled?: boolean;
 		required?: boolean;
 		name?: string;
-		/** Labels for values whose items are not mounted, so SelectValue can show them while closed. */
+		/** Labels for values whose items are not mounted, shown by SelectValue while closed. */
 		items?: SelectItemData[];
 		children?: Snippet;
 	}

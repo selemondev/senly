@@ -55,7 +55,6 @@
 	const headingId = $props.id();
 </script>
 
-<!-- Markup is written without whitespace between tags so textContent matches the React output. -->
 <article class={cn("senly-invoice", className)} aria-labelledby={headingId}
 	><div class="senly-invoice__band"
 		><header class="senly-invoice__header"

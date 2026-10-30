@@ -1,4 +1,3 @@
-// Senly stores only the object key and metadata; bytes are served through short-lived signed URLs.
 export type {
 	StorageAdapter,
 	StoragePutInput,
