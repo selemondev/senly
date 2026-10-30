@@ -28,8 +28,6 @@ const value = {
 	channels: ["email" as const],
 };
 
-// Base UI's Switch is a <span role="switch"> plus a hidden checkbox; reka-ui renders a native
-// <button> (VueFoundation's documented primitive difference), so the switch subtree is skipped.
 function withoutSwitch(host: HTMLElement) {
 	for (const node of host.querySelectorAll(
 		"[data-slot='switch'], input[type='checkbox']",
@@ -43,7 +41,6 @@ async function compare(props: ReactUsageAlertsProps & UsageAlertsProps) {
 	const react = await renderReact(createElement(ReactUsageAlerts, props));
 	const { value: modelValue, ...rest } = props;
 	const vue = await renderVue(() => h(UsageAlerts, { ...rest, modelValue }));
-	// Base UI ids the wrapping label to name its span switch; a native button is named by the label itself.
 	const ignore = { "senly-usage-alerts__cap-label": ["id"] };
 	expect(outline(withoutSwitch(vue), { ignore })).toBe(
 		outline(withoutSwitch(react), { ignore }),

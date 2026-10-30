@@ -19,8 +19,6 @@ export const initFetch = (config: {
 			token: config.getToken,
 		},
 	});
-	// The OAuth token request authenticates with Basic credentials; sending it through the
-	// Bearer client would call getToken() for its own header and recurse.
 	_tokenFetch = createFetch({ baseURL: config.baseURL });
 };
 

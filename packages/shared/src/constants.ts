@@ -344,7 +344,7 @@ export enum LedgerAccount {
 	REVENUE = "REVENUE",
 	REFUNDS_PAYABLE = "REFUNDS_PAYABLE",
 	CREDITS_LIABILITY = "CREDITS_LIABILITY",
-	/** Tax collected on behalf of KRA: a merchant liability, never revenue. */
+	/** VAT collected on behalf of KRA. */
 	VAT_PAYABLE = "VAT_PAYABLE",
 }
 
@@ -371,8 +371,6 @@ export enum BenefitGrantStatus {
 	FAILED = "FAILED",
 }
 
-// External delivery state (Discord/GitHub/Slack), separate from the BenefitGrantStatus entitlement.
-// Local benefits have no fulfillment row because delivery is atomic with the grant.
 export enum BenefitFulfillmentStatus {
 	PENDING = "PENDING",
 	DELIVERED = "DELIVERED",

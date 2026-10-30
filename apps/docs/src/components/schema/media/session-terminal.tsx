@@ -18,11 +18,8 @@ import type {
 } from "@/components/landing/kit/highlight";
 import { usePlayback } from "@/components/landing/kit/use-playback";
 
-/** Redraws at most this often, like the landing terminal. */
 const TICK_MS = 16;
 
-// Output wraps at the window's width while note boxes, which never wrap, keep their full width (with
-// the window's end padding) and scroll sideways. The sizer shares the class so both wrap alike.
 const contentClass =
 	"grid grid-cols-[minmax(0,1fr)] content-start px-5 py-4 font-mono text-[0.8125rem] leading-normal [&>.whitespace-pre]:w-max [&>.whitespace-pre]:pr-5";
 
@@ -36,12 +33,6 @@ const subscribeVisibility = (listener: () => void) => {
 	return () => document.removeEventListener("visibilitychange", listener);
 };
 
-/**
- * Replays CLI runs one after another in one terminal, each command typing in at the previous run's
- * prompt. Plays once while the section is on screen; hover, focus and a hidden tab pause it. The
- * window keeps the finished session's height, capped, and follows the newest line as it prints
- * until the visitor scrolls back; reaching the bottom again picks it up.
- */
 export function SessionTerminal({
 	runs,
 	colors,
@@ -93,7 +84,6 @@ export function SessionTerminal({
 		return () => cancelAnimationFrame(frame);
 	}, [playing, end]);
 
-	// A collapsing prompt leaves blank rows that later output fills, so the content keeps its tallest height.
 	useLayoutEffect(() => {
 		const panel = panelRef.current;
 		const content = contentRef.current;
@@ -102,7 +92,6 @@ export function SessionTerminal({
 		if (following.current) panel.scrollTop = panel.scrollHeight;
 	}, [now, reduced]);
 
-	// A visitor who scrolls back more than a line keeps their place; returning to the bottom follows again.
 	function onScroll() {
 		const panel = panelRef.current;
 		const content = contentRef.current;
@@ -112,7 +101,6 @@ export function SessionTerminal({
 			panel.scrollHeight - panel.clientHeight - panel.scrollTop <= line;
 	}
 
-	// Lines rewrap when the width changes, so the held height no longer fits.
 	useLayoutEffect(() => {
 		const panel = panelRef.current;
 		const content = contentRef.current;
@@ -152,7 +140,6 @@ export function SessionTerminal({
 				if (!event.currentTarget.contains(event.relatedTarget))
 					setFocused(false);
 			}}
-			// The code windows' surface; the text takes the theme's terminal colours.
 			className="w-full overflow-hidden rounded-2xl border border-white/10 bg-[#16161a] shadow-[0_24px_64px_-32px_rgb(0_0_0/0.6)]"
 			style={{ color: colors.foreground }}
 		>
@@ -163,7 +150,6 @@ export function SessionTerminal({
 				</span>
 			</div>
 			<div className="relative">
-				{/* The finished session sizes the window, up to the cap; a longer one scrolls. */}
 				<div
 					aria-hidden="true"
 					inert

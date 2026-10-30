@@ -1,5 +1,3 @@
-// Derived by `toDrizzleIR()`, never authored; the canonical Schema IR is the source of truth.
-
 import type {
 	ColumnIR as CanonicalColumnIR,
 	ReferentialAction as CanonicalReferentialAction,
@@ -14,7 +12,6 @@ import {
 	toSchemaIR,
 } from "@senly/schema/engine";
 
-// Bump when the IR shape changes in a breaking way.
 export const IR_VERSION = 2;
 
 export type ColumnType =
@@ -64,7 +61,6 @@ export interface ColumnIR {
 	readonly notNull: boolean;
 	readonly unique: boolean;
 	readonly autoIncrement: boolean;
-	/** PostgreSQL array column (MySQL lowers arrays to `json`). */
 	readonly array: boolean;
 	readonly default: PortableDefault | JsonDefault | null;
 	readonly defaultNow: boolean;
@@ -83,7 +79,6 @@ export interface IndexIR {
 	readonly name: string;
 	readonly columns: readonly string[];
 	readonly unique: boolean;
-	/** Dialect-rendered partial-index predicate (PostgreSQL `WHERE`); it has no effect on runtime queries. */
 	readonly where: string | null;
 }
 
@@ -312,7 +307,6 @@ const toDrizzleTable = (dialect: Dialect, table: CanonicalTableIR): TableIR => {
 	};
 };
 
-/** Lowers a Portable Schema to the Drizzle target; checks and predicates render as SQL, so the result is dialect-specific. */
 export const toDrizzleIR = (
 	schema: SchemaInput,
 	options: ToDrizzleIROptions,

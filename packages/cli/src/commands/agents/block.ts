@@ -9,12 +9,10 @@ import { type PackageManager, runCommand } from "../../core/project";
 export const SENLY_START = "<!-- senly:start -->";
 export const SENLY_END = "<!-- senly:end -->";
 
-// The shipped texts spell the CLI as npx; each project gets its own package manager's runner.
 const CLI = "npx @senly/cli";
 const withRunner = (text: string, pm: PackageManager): string =>
 	text.replaceAll(CLI, runCommand(pm, "@senly/cli", []).join(" "));
 
-// The shipped skill names this path; each project gets its own billing file.
 const DEFAULT_BILLING = "src/billing.ts";
 
 export const senlyBlock = (
@@ -37,7 +35,6 @@ This project bills through Senly. The instance is exported as \`billing\` from \
 
 const SKILL_PATH = join("skills", "senly", "SKILL.md");
 
-// Runs from src/commands/agents in development and from dist/ once built, so walk up to the package root.
 const findSkill = (pm: PackageManager): string => {
 	let dir = dirname(fileURLToPath(import.meta.url));
 	for (;;) {

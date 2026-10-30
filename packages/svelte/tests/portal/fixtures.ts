@@ -9,7 +9,6 @@ import {
 } from "../usage/parity";
 
 export { renderReact, renderSvelte } from "../usage/parity";
-// Each framework registers number-flow under its own tag; the light DOM is otherwise identical.
 function normaliseTags(
 	nodes: Array<TreeNode | string>,
 ): Array<TreeNode | string> {

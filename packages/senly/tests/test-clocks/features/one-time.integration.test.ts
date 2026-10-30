@@ -1,5 +1,3 @@
-// A one-time purchase on a test clock: checkout, a successful simulated STK payment, the invoice paid,
-// the ledger posted, the product's benefit granted and the webhook delivered.
 import {
 	BenefitGrantStatus,
 	CheckoutSessionStatus,
@@ -44,7 +42,6 @@ describe.skipIf(skip !== null)(
 			await app?.teardown();
 		}, 120_000);
 
-		// Create routes answer 200 or 201 depending on the resource; the flow, not the code, is under test.
 		const created = async <T extends Resource>(
 			path: string,
 			body: unknown,
@@ -116,8 +113,6 @@ describe.skipIf(skip !== null)(
 				customer_id: customer.id,
 				invoice_id: draft.id,
 			});
-			// No public route pays a PAYMENT-mode checkout session; the agent orders route is the only code
-			// that links one to its payment intent, so the test makes the same call.
 			await app.context.internalAdapter.updateCheckoutSession(
 				stripPrefix(session.id),
 				{ payment_intent_id: stripPrefix(intent.id) },
@@ -138,7 +133,6 @@ describe.skipIf(skip !== null)(
 				amount_paid: PRICE,
 				amount_due: 0,
 				payment_intent_id: intent.id,
-				// Settled on the clock, not on the wall clock.
 				paid_at: Math.floor(START.getTime() / 1000),
 			});
 			const succeeded = await app.request(

@@ -5,7 +5,6 @@ import type { PaymentRequestContext } from "@/core/types/context";
 import { getHost, getOrigin, getProtocol } from "@/core/utils/url";
 import { wildcardMatch } from "@/core/utils/wildcard";
 export const optionsMiddleware = createMiddleware(async () => {
-	// Only carries the context type; the instance supplies the value.
 	return {} as PaymentRequestContext;
 });
 
@@ -93,7 +92,6 @@ export const createPaymentMiddleware = createMiddleware.create({
 				);
 			}
 		}),
-		// Only carries the post-hook context type.
 		createMiddleware(async () => {
 			return {} as {
 				returned?: unknown | undefined;

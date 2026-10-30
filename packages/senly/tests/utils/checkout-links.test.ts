@@ -7,7 +7,6 @@ import {
 
 describe("buildBenefitPortalUrl", () => {
 	it("targets the site ORIGIN, not the API base path", () => {
-		// baseUrl includes the API mount, but the portal page lives at the origin.
 		const url = buildBenefitPortalUrl(
 			"https://merchant.example.com/api/billing",
 			"cus_1.deadbeef",

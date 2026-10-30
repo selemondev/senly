@@ -7,8 +7,6 @@ import { transform } from "sucrase";
 import type { EngineResponse } from "./protocol";
 import starterLive from "./starter-live.json";
 
-// What PostgreSQL reports for STARTER_SOURCE once its generated DDL has run: a real PGlite database read back
-// with `introspect`. The parity test regenerates it and fails when it drifts from the starter.
 // SAFETY: the JSON is `introspect`'s output written verbatim by the parity test, which also checks it.
 const STARTER_LIVE = starterLive as LiveSchema;
 
@@ -76,10 +74,6 @@ const schemaFromExports = (
 		: schemaEngine.buildSchema({ tables, plugins });
 };
 
-/**
- * The function body a schema file runs as. Sucrase strips only the types and keeps every line, so errors name the
- * identifiers the file uses. `shifted` holds the lines whose columns the module rewrite moved.
- */
 interface Compiled {
 	code: string;
 	body: string;
@@ -162,7 +156,6 @@ const exportPairs = (group: string): [string, string][] =>
 			return [local, name];
 		});
 
-/** Rewrites the import and export syntax `new Function` rejects in place, keeping every line where it was. */
 const compile = (code: string): Compiled => {
 	const edits: { from: number; to: number; text: string }[] = [];
 	const exported: string[] = [];
@@ -264,12 +257,10 @@ const compile = (code: string): Compiled => {
 };
 
 const SYNTAX_POSITION = / \(\d+:\d+\)$/;
-// V8 names `new Function` code `<anonymous>`; SpiderMonkey and JavaScriptCore name it `Function`.
 const EVAL_FRAME = /(?:<anonymous>|> Function|Function):(\d+):(\d+)/;
 
 let functionHeaderLines: number | undefined;
 
-/** `new Function` prepends a header whose length differs between engines, so it is measured once. */
 const headerLines = (): number => {
 	if (functionHeaderLines === undefined) {
 		try {
@@ -315,10 +306,6 @@ const evalPosition = (
 	);
 };
 
-/**
- * Engines give no position for a SyntaxError from `new Function`, so the first line whose prefix of the body fails
- * the same way is the line; the column is that line's first statement.
- */
 const constructionPosition = (
 	error: SyntaxError,
 	source: string,
@@ -372,7 +359,6 @@ const issuePosition = (
 	return {};
 };
 
-// Builder checks throw plain errors whose message starts with the issue code, e.g. `invalid_enum_values: ...`.
 const BUILDER_ISSUE = /^[a-z]+(?:_[a-z]+)+(?::|$| )/;
 
 const describeFailure = (
@@ -391,7 +377,6 @@ const describeFailure = (
 		};
 	}
 	const message = error instanceof Error ? error.message : String(error);
-	// Native errors such as `customer_id is not defined` can start with a snake_case word too.
 	const builderIssue =
 		error instanceof Error &&
 		error.name === "Error" &&
@@ -409,7 +394,6 @@ export const runSchema = (source: string, id = 0): EngineResponse => {
 	try {
 		compiled = compile(transform(source, { transforms: ["typescript"] }).code);
 	} catch (error) {
-		// Sucrase's `loc` is 1-based for both the line and the column.
 		const loc =
 			error instanceof Error &&
 			"loc" in error &&

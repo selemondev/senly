@@ -104,7 +104,6 @@ describe("test clock routes", () => {
 		];
 		const results = await Promise.allSettled(calls);
 		for (const result of results) {
-			// better-call wraps a thrown error in ENDPOINT_ERROR and keeps it as `cause`.
 			expect(result).toMatchObject({
 				status: "rejected",
 				reason: { cause: expect.any(TestClocksDisabledError) },

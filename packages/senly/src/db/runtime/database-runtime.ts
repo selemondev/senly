@@ -6,14 +6,12 @@ import type {
 	DrizzleProvider,
 } from "./compiler";
 
-/** Any connection a runtime can adapt; broad on purpose and narrowed to {@link RuntimeClient} at the boundary. */
 export type DatabaseConnection = object;
 
 export type DrizzleRow = Record<string, unknown>;
 
 export type DrizzleTable = Record<string, Column>;
 
-/** Typed by the operations the query layer uses, not Drizzle's deeply generic builder unions. */
 export interface DrizzleQueryBuilder extends PromiseLike<DrizzleRow[]> {
 	from(table: DrizzleTable): DrizzleQueryBuilder;
 	where(clause: unknown): DrizzleQueryBuilder;

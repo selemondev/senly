@@ -11,7 +11,7 @@ export interface ButtonProps extends PrimitiveProps {
 	size?: ButtonSize;
 	type?: "button" | "submit" | "reset";
 	disabled?: boolean;
-	/** Keeps a disabled button in the tab order, announced via `aria-disabled`, as in Base UI. */
+	/** Keeps a disabled button in the tab order, marked with `aria-disabled`. */
 	focusableWhenDisabled?: boolean;
 }
 
@@ -23,7 +23,6 @@ const props = withDefaults(defineProps<ButtonProps>(), {
 });
 
 const native = computed(() => props.as === "button" && !props.asChild);
-// Without the native `disabled` attribute the element still receives events, so activation is swallowed here.
 const blocked = computed(
 	() => props.disabled && (!native.value || props.focusableWhenDisabled),
 );

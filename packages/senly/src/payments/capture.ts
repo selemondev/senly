@@ -68,7 +68,6 @@ const resolveCaptureTaxPortion = async (
 	});
 };
 
-/** Books an M-PESA capture; call it in the transaction that moves the intent to SUCCEEDED so it posts once. */
 export const postPaymentCapture = async (
 	adapter: DBAdapter,
 	internalAdapter: InternalAdapter,

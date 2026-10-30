@@ -1,6 +1,3 @@
-// Legal sequences driven by the real @senly/machines must never break an invariant, and an injected
-// violation must be caught by exactly its own invariant, so no invariant is vacuous.
-
 import {
 	canTransitionPaymentIntent,
 	transitionPaymentIntent,
@@ -23,7 +20,6 @@ const PI_EVENTS = [
 
 type PiEvent = (typeof PI_EVENTS)[number];
 
-// Skips illegal events, so the recorded transition log is legal by construction.
 const driveLegalPaymentIntent = (
 	events: readonly PiEvent[],
 ): StatusTransition[] => {

@@ -1,4 +1,3 @@
-// An agent order on a test clock pays through the real checkout route, worker and simulator callback.
 import {
 	AgentOrderStatus,
 	CheckoutSessionStatus,
@@ -124,7 +123,6 @@ describe.skipIf(skip !== null)("agent orders on a test clock", () => {
 			quote_id: quote.id,
 		});
 		expect(order.status).toBe(AgentOrderStatus.REQUIRES_APPROVAL);
-		// The default 1440-minute approval window runs from the clock's time, not the wall clock.
 		expect(order.approval_expires_at).toBe(frozenTime + DAY);
 
 		const approved = await ok<AgentOrder>(

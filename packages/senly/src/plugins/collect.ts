@@ -4,7 +4,6 @@ import type {
 	SenlyPluginSchema,
 } from "./types";
 
-/** One plugin plus its statically derived facts; collecting runs no plugin code. */
 export type SenlyPluginNode = {
 	plugin: SenlyAnyPlugin;
 	namespace: string;

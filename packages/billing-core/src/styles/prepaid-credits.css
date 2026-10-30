@@ -9,7 +9,6 @@
 		var(--senly-color-brand, #ff5800) 6%,
 		var(--senly-prepaid-panel)
 	);
-	/* Muted text pulled toward the foreground so it keeps 4.5:1 on the tint in either theme. */
 	--senly-prepaid-tint-muted: color-mix(
 		in srgb,
 		var(--senly-color-muted-foreground, #5f5f6f) 72%,
@@ -90,7 +89,6 @@
 	grid-template-columns: minmax(0, 1fr);
 }
 
-/* A size container so the balance figure can scale to the column, narrowest just past the two-column switch. */
 :where(.senly-prepaid-credits__balance) {
 	container-type: inline-size;
 	display: flex;
@@ -216,8 +214,6 @@
 	font-weight: 500;
 }
 
-/* Top-up form; the receipt takes the same grid cell so the card keeps its height. */
-
 :where(.senly-prepaid-credits__topup) {
 	container: senly-prepaid-topup / inline-size;
 	display: grid;
@@ -262,7 +258,6 @@
 :where(.senly-prepaid-credits__amounts > legend) {
 	float: left;
 	width: 100%;
-	/* The fieldset gap sits under the legend too; pull it back to the 6px label gap the other fields use. */
 	margin-bottom: -0.25rem;
 	padding: 0;
 }
@@ -321,8 +316,6 @@
 	cursor: default;
 }
 
-/* The tile edge itself turns ring-coloured, so a focused chosen tile shows one outline, not brand plus ring.
- * box-shadow leaves the transition so the edge turns in the same frame as the outline. */
 :where(.senly-prepaid-credits__preset:has(:focus-visible)) {
 	box-shadow: inset 0 0 0 1px var(--senly-color-ring, #c94600);
 	outline: 1px solid var(--senly-color-ring, #c94600);
@@ -330,7 +323,6 @@
 	transition-property: background-color, transform;
 }
 
-/* The radio stays in the accessibility tree and takes focus; the tile is its visible face. */
 :where(.senly-prepaid-credits__preset-radio) {
 	position: absolute;
 	inset: 0;
@@ -361,7 +353,6 @@
 		background-color 150ms var(--senly-prepaid-ease-out);
 }
 
-/* box-shadow leaves the transition so the edge turns in the same frame as the outline. */
 :where(.senly-prepaid-credits__input-wrap:has(:focus)) {
 	background-color: var(--senly-prepaid-panel);
 	box-shadow: inset 0 0 0 1px var(--senly-color-ring, #c94600);
@@ -403,7 +394,6 @@
 	padding-left: 0.5rem;
 }
 
-/* The pseudo-element stays outside :where(), which only takes plain selectors. */
 :where(.senly-prepaid-credits__input)::placeholder {
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 	opacity: 1;
@@ -443,10 +433,6 @@
 	animation: senly-prepaid-enter 180ms var(--senly-prepaid-ease-out) both;
 }
 
-/*
- * Network select, drawn like the text inputs. The extra class in front outranks @senly/ui/select's
- * zero-specificity trigger rules whatever order the two stylesheets load in.
- */
 .senly-prepaid-credits :where(.senly-prepaid-credits__select) {
 	height: 2.5rem;
 	padding: 0 0.625rem 0 0.75rem;
@@ -460,7 +446,6 @@
 		background-color 150ms var(--senly-prepaid-ease-out);
 }
 
-/* Focused or open, the select takes the same single ring edge as the inputs, replacing @senly/ui's offset ring. */
 .senly-prepaid-credits
 	:where(
 		.senly-prepaid-credits__select:focus,
@@ -484,7 +469,6 @@
 	min-width: 0;
 }
 
-/* Shared by the trigger, the options and the history; the popup renders in a portal, so these are not scoped to the card. */
 :where(.senly-prepaid-credits__network) {
 	display: flex;
 	align-items: center;
@@ -514,7 +498,6 @@
 	white-space: nowrap;
 }
 
-/* A plain class, so it outranks the zero-specificity item rule in @senly/ui/select. */
 .senly-prepaid-credits__select-item {
 	min-height: 2.25rem;
 }
@@ -564,7 +547,6 @@
 	cursor: default;
 }
 
-/* Labels slide sideways as they change, the way the checkout pay button does. */
 :where(.senly-prepaid-credits__submit-label) {
 	grid-area: 1 / 1;
 	max-width: 100%;
@@ -755,7 +737,6 @@
 	cursor: pointer;
 }
 
-/* Extends the 18px text line to a 24px hit area while the focus ring keeps hugging the text. */
 :where(.senly-prepaid-credits__retry)::before {
 	content: "";
 	position: absolute;
@@ -813,7 +794,6 @@
 	line-height: 1.375rem;
 }
 
-/* Focus lands here programmatically when the receipt replaces the form; the heading is not a control. */
 :where(.senly-prepaid-credits__success-title:focus) {
 	outline: none;
 }
@@ -849,7 +829,6 @@
 
 :where(.senly-prepaid-credits__detail > dd) {
 	flex-shrink: 0;
-	/* min-width beats max-width, so an amount that cannot wrap keeps its width; text still caps at 60% and wraps. */
 	min-width: min-content;
 	max-width: 60%;
 	color: var(--senly-color-foreground, #131316);
@@ -878,7 +857,6 @@
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 }
 
-/* At narrow widths the four columns outgrow the card, so the table scrolls on its own. */
 :where(.senly-prepaid-credits__scroll) {
 	min-width: 0;
 	overflow-x: auto;
@@ -1132,7 +1110,6 @@
 	}
 }
 
-/* Four tiles only once each fits a default preset such as "Ksh 5,000.00" (102px) with its padding. */
 @container senly-prepaid-topup (min-width: 31rem) {
 	:where(.senly-prepaid-credits__presets) {
 		grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1154,7 +1131,6 @@
 	}
 }
 
-/* Balance beside the form; after the base rules so they win at equal (zero) specificity. */
 @container senly-prepaid-credits (min-width: 640px) {
 	:where(.senly-prepaid-credits__layout) {
 		grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);

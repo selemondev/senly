@@ -13,7 +13,7 @@ import type { SenlyOptions } from "./init";
 import type { InternalQueues } from "./queues.interface";
 
 export type SenlyCallOptions = {
-	/** Reusing a key replays the first result; omitted, each call gets a fresh one. */
+	/** Key that makes a retried call replay the first result. */
 	idempotencyKey?: string;
 };
 
@@ -21,8 +21,6 @@ export type TestClockAdvanceAndWait = (
 	id: string,
 	input: { to: number; timeoutMs?: number },
 ) => Promise<TestClockResponse>;
-// Input keys and optionality, so schema defaults are optional; coerced/preprocessed fields
-// read as `unknown` on input, so those take the parsed type instead.
 type FieldInput<I, O> = {
 	[K in keyof I]: unknown extends I[K]
 		? K extends keyof O
@@ -71,13 +69,13 @@ export type Payment<Options extends SenlyOptions = SenlyOptions> = {
 	$ERROR_CODES: typeof SENLY_BASE_ERROR_CODES;
 	$context: Promise<PaymentContext<Options>>;
 	$queues: Promise<InternalQueues | undefined>;
-	/** The pinned table set, resolved synchronously so the CLI can introspect it without booting Redis or the database. */
+	/** The table set this instance uses. */
 	$schema: SchemaInput;
 	$api: WrappedPaymentEndpoints<SenlyEndpointTree>;
 	logger: PublicLogger;
 } & FlattenEndpoint<SenlyEndpointTree> & {
 		testClocks: {
-			/** Advances, then resolves once the clock is READY; throws TEST_CLOCK_ADVANCE_FAILED when it fails. Default timeout 120 s. */
+			/** Advances the clock and resolves once it is READY; throws TEST_CLOCK_ADVANCE_FAILED on failure. */
 			advanceAndWait: TestClockAdvanceAndWait;
 		};
 	} & PluginNamespacesFromPlugins<Options["plugins"]>;

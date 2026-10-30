@@ -25,7 +25,6 @@ jobs:
     outputs:
       private: ${{ steps.repo.outputs.private }}
     steps:
-      # Schedule events carry no repository payload, so read visibility from the API.
       - name: Read repository visibility
         id: repo
         env:
@@ -35,7 +34,6 @@ jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
     needs: visibility
-    # Code scanning needs GitHub Advanced Security on private repositories.
     if: ${{ needs.visibility.outputs.private == 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30

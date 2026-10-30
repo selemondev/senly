@@ -30,7 +30,6 @@ import {
 	OUTCOME_RESULT_DESCRIPTIONS,
 } from "./outcomes";
 
-/** Safaricom calls back a few seconds after the push; the callback carries that clock time. */
 const CALLBACK_DELAY_MS = 5_000;
 
 type SimulatorResult<T> =
@@ -74,7 +73,6 @@ const stkPush = async (
 		now(),
 	);
 
-	// A customer who never answers the prompt produces no callback; the status check settles it.
 	if (outcome !== "no_response") {
 		const resultCode = OUTCOME_RESULT_CODES[outcome];
 		const body: STKCallbackBody = {
@@ -258,7 +256,6 @@ const transactionStatus = async (
 	});
 };
 
-/** Answers Daraja calls in better-fetch's `{ data, error }` shape, so the real client runs unchanged. */
 export const createSimulatorFetch = (
 	deps: SimulatorDeps,
 ): typeof defaultFetch => {
@@ -288,12 +285,10 @@ export const createSimulatorFetch = (
 	return simulatorFetch as unknown as typeof defaultFetch;
 };
 
-/** Sends a paybill payment as Safaricom does: validation, then confirmation only if validation accepts. */
 export const simulatePaybill = async (input: {
 	deliver: SimulatorDeliver;
 	baseURL: string | undefined;
 	account: string;
-	/** Minor units. */
 	amount: number;
 	phone: string;
 }): Promise<{ trans_id: string; accepted: boolean; result_code: string }> => {

@@ -19,7 +19,6 @@ import { cli } from "../core/runner";
 import { createSseParser, type SseMessage } from "../core/sse";
 import { noteRun } from "../core/telemetry";
 
-/** The `data` of a `<basePath>/tunnel/events` frame. `at` is ISO 8601; `amount` is in minor units of `currency`. */
 interface TunnelEventData {
 	id: string;
 	at: string;
@@ -30,7 +29,6 @@ interface TunnelEventData {
 	latencyMs?: number;
 }
 
-// Wide enough for the longest event name, payment.callback_received.
 const EVENT_WIDTH = 25;
 const AMOUNT_WIDTH = 14;
 const REFERENCE_WIDTH = 12;
@@ -95,7 +93,6 @@ export default defineCommand({
 			});
 		}
 
-		// Built the way Senly builds it, so a base path of "/" doesn't double the slash.
 		const callbackUrl = new URL(
 			"payment_intents/callback",
 			`${tunnel.url.replace(/\/+$/, "")}${new URL(app.apiURL).pathname.replace(/\/+$/, "")}/`,

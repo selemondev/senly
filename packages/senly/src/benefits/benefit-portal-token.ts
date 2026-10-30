@@ -1,8 +1,7 @@
 import { Buffer } from "node:buffer";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-// Stateless and stable per customer so it works as an emailed magic link; the "benefit-portal:" prefix
-// keeps it distinct from the Daraja callback token. Rotating the secret is the only way to revoke it.
+// Stateless and stable per customer so it works as an emailed magic link; rotating the secret is the only way to revoke it.
 
 const SEPARATOR = ".";
 const INFO_PREFIX = "benefit-portal:";
@@ -12,7 +11,6 @@ const sign = (customerId: string, secret: string): string =>
 		.update(`${INFO_PREFIX}${customerId}`)
 		.digest("hex");
 
-/** An unauthenticated bearer capability. */
 export const signBenefitPortalToken = (
 	customerId: string,
 	secret: string,

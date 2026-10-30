@@ -11,7 +11,6 @@ import UsageMeters from "../../src/components/usage/UsageMeters.svelte";
 import type { UsageMeter } from "../../src/components/usage/UsageMeters.svelte";
 import { domTree, renderReact, renderSvelte, styleOf } from "./parity";
 
-// The animated number registers a framework-specific custom element tag; its digits live in shadow DOM.
 const NUMBER_FLOW = {
 	ignoreSelectors: ["number-flow-react", "number-flow-svelte"],
 };

@@ -19,7 +19,6 @@ const BOB = "00000000-0000-4000-8000-000000000002";
 const CY = "00000000-0000-4000-8000-000000000003";
 const INTENT = "00000000-0000-4000-8000-0000000000a1";
 
-// Ada's two payments overflow int4, so the driver answers the sum as a string.
 const payments = [
 	[ADA, 2_000_000_000, "COMPLETED"],
 	[ADA, 2_000_000_000, "COMPLETED"],

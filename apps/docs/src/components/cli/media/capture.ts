@@ -64,11 +64,9 @@ export type CliCaptures = {
 
 const NPX = "npx @senly/cli";
 const APP = "ai-token-aggregator";
-/** The phone trigger sends the prompt to; any 07XXXXXXXX number reads the same. */
 const PHONE = "0712345678";
 const TUNNEL_HOST = "billing-dev.example.com";
 const RUN_TIMEOUT_MS = 60_000;
-/** Where doctor and `listen --json` look for the app; nothing may listen there, so both fail to connect. */
 const CLOSED_PORT = 3939;
 
 function repoRoot(): string {
@@ -153,7 +151,6 @@ interface Scratch {
 	next: number;
 }
 
-/** Runs a command to completion; `merge` sends stderr to the same file as stdout so the lines keep their order. */
 async function exec(
 	command: string,
 	args: string[],
@@ -210,13 +207,8 @@ function cli(
 	});
 }
 
-/**
- * Turns the CLI's plain (non-terminal) clack output into transcript entries, line for line. Spinners print their start
- * and stop as two lines without a terminal; on one they resolve to a single step, so each pair becomes a spinner.
- */
 export function toEntries(raw: string, exitCode: number): TerminalEntry[] {
 	const lines = stripVTControlCharacters(raw).replace(/\n+$/, "").split("\n");
-	// A command that fails prints its error last, after any outro it never reached; that error's message is red.
 	const lastError = lines.findLastIndex((line) => line.startsWith("■"));
 	const fatal =
 		exitCode !== 0 &&
@@ -289,7 +281,6 @@ export function toEntries(raw: string, exitCode: number): TerminalEntry[] {
 	return entries;
 }
 
-/** Fails the build when a run ends unlike the story it tells, so a changed CLI can't ship a half-run terminal. */
 function expectExit(run: Run, exitCode: number, command: string): Run {
 	if (run.exitCode !== exitCode)
 		throw new Error(
@@ -304,7 +295,6 @@ const captured = (command: string, run: Run, exitCode: number): Transcript =>
 		toEntries(expectExit(run, exitCode, command).output, run.exitCode),
 	);
 
-/** Opens a PGlite folder, runs `sql`, and closes it so a CLI process can open it next. */
 async function alter(dir: string, sql: string): Promise<void> {
 	const db = new PGlite(dir);
 	try {
@@ -330,11 +320,6 @@ function receipt(): string {
 		.join("");
 }
 
-/**
- * Answers the routes `trigger` and `listen` call on a running app with the shapes Senly's API returns, so both commands
- * run for real without a payment sandbox or a tunnel. One test payment flows through: trigger creates and confirms it,
- * and listen streams its callback and success.
- */
 async function startStandInApp(): Promise<{ url: string; server: Server }> {
 	const now = Date.now();
 	const seconds = (ms: number) => Math.floor(ms / 1000);
@@ -462,11 +447,6 @@ function claimAndRelease(port: number): Promise<number | undefined> {
 	});
 }
 
-/**
- * The app URL doctor and `listen --json` get instead of the .env's localhost:3000, so a server on this machine's port
- * 3000 can't answer them. CLOSED_PORT keeps the page the same from build to build; when something holds it, any
- * port the system hands out and takes back does the same job.
- */
 async function closedAppUrl(): Promise<string> {
 	const port =
 		(await claimAndRelease(CLOSED_PORT)) ?? (await claimAndRelease(0));
@@ -505,14 +485,9 @@ async function listen(scratch: Scratch, appUrl: string): Promise<Run> {
 	return { output, exitCode };
 }
 
-/**
- * `ai` needs a coding agent, git and a type checker, so its lines come from the CLI's source instead of a run:
- * packages/cli/src/commands/ai.ts (intro 420, steps 464/475/484/495, note 382, results 490/496/499/506, outro 538).
- * The checks are the captured doctor run's lines in its order; the two it failed or warned on show their pass messages
- * from packages/cli/src/commands/doctor.ts:184 and :343 instead, and their fix lines go.
- */
+/** `ai` needs a coding agent, git and a type checker, so its lines come from the CLI's source instead of a run. */
 function composeAi(doctor: Transcript, appUrl: string): Transcript {
-	const agent = "Claude Code"; // AGENT_LABELS.claude, packages/cli/src/commands/agents/targets.ts:22
+	const agent = "Claude Code";
 	const changes = [
 		" src/billing.ts | 14 ++++++++++++++",
 		" 1 file changed, 14 insertions(+)",
@@ -581,8 +556,6 @@ async function capture(): Promise<CliCaptures> {
 		cli: join(root, "cli/dist/cli.js"),
 		app: join(root, APP),
 		logs: join(root, "logs"),
-		// Only what Node needs: no secrets, database URLs or colour settings from this machine reach the CLI. The user
-		// agent makes fixes read `npx @senly/cli ...`, as they do for someone who ran the CLI with npx.
 		env: {
 			PATH: process.env.PATH,
 			HOME: process.env.HOME,
@@ -593,7 +566,6 @@ async function capture(): Promise<CliCaptures> {
 	const server = await startStandInApp();
 	try {
 		await mkdir(scratch.logs);
-		// The CLI as published: bundled for Node into dist/, with its skills and dependencies beside it.
 		const build = await exec(
 			"bun",
 			[
@@ -626,7 +598,6 @@ async function capture(): Promise<CliCaptures> {
 			await mkdir(dirname(join(scratch.app, path)), { recursive: true });
 			await writeFile(join(scratch.app, path), content);
 		}
-		// A copy without init's agent files, so `agents --json` writes, and lists, a rule file for every agent it names.
 		const fresh = join(root, "fresh", APP);
 		await cp(scratch.app, fresh, { recursive: true });
 		const init = expectExit(
@@ -665,8 +636,7 @@ async function capture(): Promise<CliCaptures> {
 		const db = (name: string) => join(root, "db", name);
 		await mkdir(join(root, "db"));
 		const unreachableUrl = await closedAppUrl();
-		// The first migration creates every table (429 changes, far too long to replay), so it only builds the database the
-		// shown runs start from.
+		// The first migration creates every table (429 changes, far too long to replay), so it only builds the starting database.
 		const [setup, agents, trigger, listened, unreachable, agentsJson] =
 			await Promise.all([
 				cli(scratch, ["migrate", "--yes"], { pgdata: db("main") }),
@@ -687,17 +657,14 @@ async function capture(): Promise<CliCaptures> {
 			]);
 		expectExit(setup, EXIT.ok, "migrate --yes (setup)");
 
-		// One database per run that changes or opens it, copied from the migrated one.
 		await Promise.all([
 			cp(db("main"), db("behind"), { recursive: true }),
 			cp(db("main"), db("loss"), { recursive: true }),
 			cp(db("main"), db("clash"), { recursive: true }),
 		]);
 		await Promise.all([
-			// benefit_files has no dependants, so dropping it leaves a one-table gap to generate.
 			alter(db("behind"), `drop table "benefit_files"`),
 			alter(db("loss"), `alter table "products" alter column "name" type text`),
-			// An index already holds the name the table needs.
 			alter(
 				db("clash"),
 				`drop table "benefit_files"; create table "benefit_files_archive" ("id" uuid primary key); create index "benefit_files" on "benefit_files_archive" ("id");`,

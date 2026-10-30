@@ -441,8 +441,6 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 						);
 
 					if (!transitioned) {
-						// Lost the CAS: if another path already completed the intent, keep the receipt,
-						// because rolling it back would lose money that was actually received.
 						const current =
 							await ctx.context.internalAdapter.findPaymentIntentById(
 								paymentIntent.id,
@@ -674,7 +672,6 @@ export const confirmMatchedDarajaC2BPayment = async (
 	return confirmation;
 };
 
-/** Settles a pulled C2B transaction like a live confirmation; TransID dedup stops a later live callback double-posting. */
 export const recoverPulledC2BTransaction = async (
 	ctx: GenericEndpointContext,
 	pull: ParsedPullTransaction,
@@ -682,9 +679,7 @@ export const recoverPulledC2BTransaction = async (
 	const body = buildC2BConfirmationFromPull(pull);
 	const result = await processC2BConfirmation(ctx.context, body);
 
-	// A payment that arrived before its invoice was OPEN re-matches as both duplicate and matched, and must still settle.
 	if (result.matched && result.invoice_id && !result.handled) {
-		// The reconstructed body gives the receipt a raw payload like a live callback's.
 		await confirmMatchedDarajaC2BPayment(
 			{ ...ctx, body },
 			result,
@@ -695,7 +690,6 @@ export const recoverPulledC2BTransaction = async (
 
 	if (result.duplicate) return "duplicate";
 
-	// Unmatched money gets a receipt so it shows up in reconciliation and later sweeps dedupe on TransID.
 	try {
 		await atomicStateChange(ctx.context.adapter, ctx.context.internalAdapter, {
 			execute: () =>
@@ -712,7 +706,6 @@ export const recoverPulledC2BTransaction = async (
 	return "unmatched";
 };
 
-// Rejected callbacks from sources outside the Safaricom allowlist count toward a limit; allowlisted IPs are never throttled.
 export const receiveDarajaC2BValidation = () =>
 	createPaymentEndpoint(
 		"/providers/daraja/c2b/validation",
@@ -880,7 +873,6 @@ export const receiveDarajaC2BValidation = () =>
 		},
 	);
 
-// Rejected callbacks from sources outside the Safaricom allowlist count toward a limit; allowlisted IPs are never throttled.
 export const receiveDarajaC2BConfirmation = () =>
 	createPaymentEndpoint(
 		"/providers/daraja/c2b/confirmation",

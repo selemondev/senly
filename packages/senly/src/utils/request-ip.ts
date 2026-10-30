@@ -10,7 +10,6 @@ import type { SenlyOptions } from "@/core/types/init";
 
 type TrustedIpOptions = Pick<SenlyOptions, "trustedIpHeaders" | "plugins">;
 
-// Cloudflare overwrites cf-connecting-ip at its edge, so only a request that came through the dev tunnel carries a real one.
 const TUNNEL_TRUSTED_IP_HEADERS = ["cf-connecting-ip"] as const;
 const NO_TRUSTED_IP_HEADERS: readonly string[] = [];
 
@@ -40,8 +39,6 @@ export const getTrustedRequestIp = (
 		}
 
 		if (normalizedHeaderName === "x-forwarded-for") {
-			// Take the rightmost entry, written by our own edge proxy; the leftmost ones are spoofable
-			// and would let anyone forge a Daraja callback source IP.
 			const lastIp = headerValue
 				.split(",")
 				.map((part) => part.trim())
@@ -60,7 +57,6 @@ export const getTrustedRequestIp = (
 	return null;
 };
 
-/** Source IP of a provider callback; only the in-process test clock simulator skips the header check. */
 export const getCallbackSourceIp = (
 	request: Request | undefined,
 	options?: TrustedIpOptions,
@@ -92,7 +88,6 @@ const expandIPv6 = (address: string): number[] => {
 	);
 };
 
-/** IPv6 counts by /64 because hosts rotate privacy addresses inside their prefix; null for non-IPs. */
 export const toRateLimitClientId = (ip: string): string | null => {
 	if (isIPv4(ip)) {
 		return ip;

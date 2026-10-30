@@ -10,7 +10,7 @@
 	export type { UsageAlertChannel, UsageAlertRule, UsageAlertsLabels, UsageAlertsValue };
 
 	export type UsageAlertsProps = {
-		/** Meters without a positive limit are left out: thresholds need a limit to measure against. */
+		/** Meters to alert on; meters without a positive limit are left out. */
 		meters: UsageMeter[];
 		value?: UsageAlertsValue;
 		defaultValue?: UsageAlertsValue;
@@ -78,14 +78,12 @@
 	let baseline = $state.raw(untrack(() => current));
 	let status = $state<UsageAlertsSaveStatus>("idle");
 	let invalid = $state.raw<ReadonlySet<string>>(new Set());
-	// Cancel remounts the rows so a half-typed custom value is dropped too.
 	let resetKey = $state(0);
 	let saveRun = 0;
 	const valueKey = $derived(value && serializeUsageAlerts(value));
 	let syncedKey = untrack(() => valueKey);
 	let emittedKey: string | undefined;
 
-	// A value the host loads or replaces becomes the clean state; the echo of a change made here does not.
 	$effect.pre(() => {
 		const key = valueKey;
 		untrack(() => {
@@ -101,13 +99,11 @@
 
 	const limited = $derived(limitedUsageMeters(meters));
 	const dirty = $derived(serializeUsageAlerts(current) !== serializeUsageAlerts(baseline));
-	// With no meter to alert on, the channel choice and its warning are noise.
 	const showChannels = $derived(channels.length > 0 && limited.length > 0);
 	const missingChannel = $derived(showChannels && current.channels.length === 0);
 	const canSave = $derived(dirty && status !== "saving" && !missingChannel && invalid.size === 0);
 	const statusText = $derived(usageAlertsStatusText(status, dirty, copy));
 
-	// Writing the bindable keeps a bound host in sync; the emitted key stops that echo from resetting the clean state.
 	function commit(change: UsageAlertsValue) {
 		const next = withoutEmptyUsageAlertRules(change);
 		emittedKey = serializeUsageAlerts(next);
@@ -143,7 +139,6 @@
 		try {
 			await onSave(snapshot);
 			if (run !== saveRun) return;
-			// A value the host replaced while saving is already the clean state.
 			if (baseline === savedFrom) baseline = snapshot;
 			status = "saved";
 		} catch {
@@ -161,7 +156,6 @@
 	}
 </script>
 
-<!-- Tags close against the next one so no whitespace text lands between them, matching React's textContent. -->
 <section
 	aria-labelledby={headingId}
 	aria-describedby={descriptionId}
@@ -209,7 +203,7 @@
 					disabled={!dirty || status === "saving"}
 					focusableWhenDisabled
 					onclick={cancel}>{copy.cancel}</Button
-				><!-- Focus stays on Save through saving and saved, so it is not dropped to the page. --><Button
+				><Button
 					size="sm"
 					disabled={!canSave}
 					aria-describedby={missingChannel ? noChannelId : undefined}

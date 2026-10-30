@@ -298,7 +298,6 @@
 	}
 
 	function onInvoiceRowClick(event: MouseEvent, view: () => void) {
-		// Buttons in the row handle their own clicks.
 		if (!(event.target instanceof Element) || event.target.closest("button") === null) view();
 	}
 </script>
@@ -383,7 +382,6 @@
 											{invoice.number}
 										</span>
 									{/if}
-									<!-- Inline so Svelte keeps no whitespace between the spans; React renders none. -->
 									<span class="senly-customer-portal__invoice-dates"
 										><span>{invoice.date}</span
 										>{#if invoice.dueDate}<span aria-hidden="true">{" · "}</span><span

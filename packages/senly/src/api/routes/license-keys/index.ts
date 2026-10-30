@@ -86,7 +86,6 @@ export const validateLicenseKey = (rateLimiter: RateLimiters) =>
 				});
 			}
 
-			// Expiry is written in the customer's clock time, so it is compared in that clock.
 			const clock = await resolveCustomerClock(
 				ctx.context.internalAdapter,
 				found.customer_id,
@@ -120,8 +119,6 @@ export const validateLicenseKey = (rateLimiter: RateLimiters) =>
 
 						let current = license;
 
-						// Usage is consumed first because a request the limit rejects must not count as a validation.
-						// `incrementLicenseKeyUsage` returns null on a limit hit or a lost race.
 						if (increment_usage > 0) {
 							const bumped =
 								await ctx.context.internalAdapter.incrementLicenseKeyUsage(
@@ -272,7 +269,6 @@ export const listLicenseKeys = (rateLimiter: RateLimiters) =>
 		},
 	);
 
-// Keys are target statuses, values the allowed sources; REVOKED is terminal.
 const statusTransitionSources: Record<LicenseKeyStatus, LicenseKeyStatus[]> = {
 	[LicenseKeyStatus.DISABLED]: [LicenseKeyStatus.GRANTED],
 	[LicenseKeyStatus.GRANTED]: [LicenseKeyStatus.DISABLED],
@@ -282,7 +278,6 @@ const statusTransitionSources: Record<LicenseKeyStatus, LicenseKeyStatus[]> = {
 	],
 };
 
-// Thrown to roll back the state_version bump when a PATCH changes nothing.
 class UnchangedLicenseKey extends Error {}
 
 export const updateLicenseKey = (rateLimiter: RateLimiters) =>
@@ -345,7 +340,6 @@ export const updateLicenseKey = (rateLimiter: RateLimiters) =>
 				const result = await runWithTransaction(
 					ctx.context.adapter,
 					async () => {
-						// The state_version bump precedes the key row lock, matching the grant revoke path's lock order.
 						await emitCustomerStateChanged(ctx.context, found.customer_id);
 
 						const existing = await internalAdapter.lockLicenseKey(id);
@@ -438,7 +432,6 @@ export const updateLicenseKey = (rateLimiter: RateLimiters) =>
 							throw new UnchangedLicenseKey();
 						}
 
-						// Webhooks never carry the raw key.
 						const { key: _key, ...licenseKey } = current;
 						await internalAdapter.createEvent({
 							type: EventsEnum.LICENSE_KEY_UPDATED,
@@ -553,7 +546,6 @@ export const deactivateLicenseKeyActivation = (rateLimiter: RateLimiters) =>
 					404,
 				);
 			}
-			// An activation id from another key must not be deactivated through this one.
 			const { data: activations } =
 				await ctx.context.internalAdapter.listLicenseKeyActivations(id);
 			const owned = activations.some((a) => a.id === activationId);

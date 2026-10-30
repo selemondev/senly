@@ -168,8 +168,6 @@ export const releaseDuplicateWorkGuard = async (
 
 export const withDuplicateWorkGuard = async <T>(
 	options: DuplicateWorkGuardOptions & {
-		// Correctness-critical flows should set this so Redis contention never
-		// bypasses durable database replay or state-transition guards.
 		runWhenContended?: boolean;
 	},
 	task: (guard: DuplicateWorkGuard) => Promise<T>,

@@ -1,6 +1,6 @@
 export const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 
-/** Recharts' defaults, so all three renderers time the entry the same way. */
+/** Entry animation timing shared by every usage chart renderer. */
 export const USAGE_CHART_ANIMATION = {
 	area: { duration: 1500, easing: "ease" },
 	bar: { duration: 400, easing: "ease" },
@@ -11,8 +11,6 @@ function media(): MediaQueryList | undefined {
 	return globalThis.matchMedia(REDUCED_MOTION_QUERY);
 }
 
-// Without a window (SSR) report reduced motion so the server render never
-// starts an entry animation the client would then replay.
 export function isReducedMotion(): boolean {
 	return media()?.matches ?? true;
 }

@@ -1,6 +1,4 @@
-// Credentials come from the factory options, never process env, so one instance can host several Discord apps.
-
-/** Minimal `fetch` the client needs. STRUCTURAL: each Discord route returns a different shape, so `json()` stays undecoded. */
+/** STRUCTURAL: each Discord route returns a different shape, so `json()` stays undecoded. */
 export type DiscordFetch = (
 	url: string,
 	init?: {
@@ -16,7 +14,6 @@ export type DiscordFetch = (
 }>;
 
 export type CreateDiscordClientConfig = {
-	/** Override the Discord API base (tests + Discord API version pinning). */
 	apiBase?: string;
 	fetchImpl?: DiscordFetch;
 };
@@ -68,9 +65,9 @@ export type DiscordClient = {
 
 export type DiscordPluginOptions = {
 	clientId: string;
-	/** OAuth2 client secret. Used only server-side, never logged. */
+	/** OAuth2 client secret. */
 	clientSecret: string;
-	/** Bot token for the merchant's app; the bot must be in the guild with `Manage Roles` and `Create Instant Invite`. Never logged. */
+	/** Bot token for the merchant's app; the bot needs `Manage Roles` and `Create Instant Invite` in the guild. */
 	botToken: string;
 	client?: DiscordClient;
 };

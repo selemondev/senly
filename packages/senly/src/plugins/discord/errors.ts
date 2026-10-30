@@ -1,6 +1,5 @@
 import { defineSenlyErrors } from "@/core/plugins";
 
-/** Discord plugin error contract. Messages never carry tokens or user PII. */
 export const discordErrors = defineSenlyErrors("discord", {
 	portalTokenInvalid: {
 		code: "DISCORD_PORTAL_TOKEN_INVALID",

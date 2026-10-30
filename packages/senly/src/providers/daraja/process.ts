@@ -123,8 +123,7 @@ const evaluateC2BValidation = async (
 	context: DarajaProcessingContext,
 	callback: ParsedC2BCallback,
 ) => {
-	// Accept only payments for a real open invoice's amount due, in whole shillings, so reconciliation
-	// stays deterministic instead of sorting out ambiguous money later.
+	// Accepts only an open invoice's exact amount due, so reconciliation never sorts out ambiguous money later.
 	const expectedShortCode = normalizeShortCode();
 	if (callback.business_short_code !== expectedShortCode) {
 		return {
@@ -222,7 +221,6 @@ export const processStkCallback = async (
 		};
 	}
 
-	// Callbacks are unsigned, so the MerchantRequestID the push returned must match as well.
 	const storedMerchantRequestId = (
 		paymentIntent.provider_metadata as Record<string, unknown> | null
 	)?.merchant_request_id;
@@ -296,7 +294,6 @@ export const processTransactionStatusResult = async (
 ) => {
 	const result = parseTransactionStatusResultBody(body);
 
-	// Results are unsigned and the receipt number is known to the payer, so only answers to Senly's own queries count.
 	const issuedQuery = result.originator_conversation_id
 		? await findIssuedTransactionStatusQuery(
 				context.options.redis,
@@ -337,7 +334,6 @@ export const processTransactionStatusResult = async (
 		return { received: true as const, matched: false, result };
 	}
 
-	// The `Result` envelope is only IP-allowlisted, so it can be replayed; dedup on transaction and status.
 	const eventId = hashProviderPayload({
 		provider: PaymentProviders.DARAJA,
 		kind: "transaction.status.result",
@@ -384,7 +380,6 @@ export const processTransactionStatusResult = async (
 			processed_at: realClock.now(),
 		});
 	} catch (error) {
-		// A concurrent duplicate already recorded the event, and the status write is idempotent.
 		if (!isUniqueConstraintViolation(error)) {
 			throw error;
 		}
@@ -398,9 +393,6 @@ export const processTransactionStatusResult = async (
 	};
 };
 
-// Reversal results share the `Result` callback with transaction-status results, so they are matched by
-// OriginatorConversationID against the refund's `provider_reference`, plus the ConversationID stored from the
-// reversal acknowledgement; unmatched ones fall through.
 // STRUCTURAL: the raw `Result` body is indistinguishable from a status result until correlation succeeds.
 export const processReversalResult = async (
 	context: DarajaProcessingContext & Partial<Pick<PaymentContext, "logger">>,
@@ -505,7 +497,6 @@ export const processC2BConfirmation = async (
 		};
 	}
 
-	// An unsigned payload must not reach the invoice lookup; Pull supplies the trusted copy.
 	if (options?.verifyWithPull) {
 		return {
 			received: true as const,
@@ -525,7 +516,6 @@ export const processC2BConfirmation = async (
 
 	if (existingReceipt) {
 		if (!existingReceipt.matched_invoice_id) {
-			// Re-match on redelivery so an invoice that has since opened is settled, not left unmatched forever.
 			const invoice = await context.internalAdapter.findInvoiceByNumber(
 				callback.bill_ref_number,
 			);
@@ -611,7 +601,6 @@ export const processDarajaCallback = async (
 		}
 
 		if ("Result" in payload) {
-			// Reversal and transaction-status results share the `Result` envelope, so try a refund first.
 			const reversal = await processReversalResult(context, body);
 			if (reversal.matched) {
 				return {
@@ -647,7 +636,6 @@ export const processDarajaCallback = async (
 	};
 };
 
-/** Rebuilds a confirmation Safaricom discarded (503) so it goes through the live ingestion path. */
 export const buildC2BConfirmationFromPull = (
 	pull: ParsedPullTransaction,
 	options?: { shortCode?: string; nowMs?: number },
@@ -660,7 +648,6 @@ export const buildC2BConfirmationFromPull = (
 	TransAmount: String(minorUnitsToShillings(pull.amount)),
 	BusinessShortCode: normalizeShortCode(options?.shortCode),
 	BillRefNumber: pull.bill_ref_number,
-	// Real C2B callbacks always carry these keys, often empty, so the body parses like a live one.
 	InvoiceNumber: "",
 	OrgAccountBalance: "",
 	ThirdPartyTransID: "",
@@ -670,7 +657,6 @@ export const buildC2BConfirmationFromPull = (
 	LastName: "",
 });
 
-/** The receipt dedup on `TransID` makes Pull recovery and the live callback converge without double-posting. */
 export const matchPulledTransaction = async (
 	context: DarajaProcessingContext,
 	pull: ParsedPullTransaction,

@@ -8,10 +8,8 @@ import {
 } from "@/core/providers/daraja/time";
 
 const ORIGINAL_TZ = process.env.TZ;
-// Node reads TZ on every Date call, so each zone below is a different host.
 const HOST_ZONES = ["UTC", "America/New_York", "Africa/Nairobi", "Asia/Tokyo"];
 
-// 12:17:00 on a Nairobi clock is 09:17:00 UTC.
 const NAIROBI_NOON_17 = Date.UTC(2026, 0, 3, 9, 17, 0);
 
 afterEach(() => {
@@ -27,7 +25,6 @@ describe.each(HOST_ZONES)("Daraja time on a host in %s", (zone) => {
 	it("writes timestamps on the Nairobi clock and reads them back to the same instant", () => {
 		process.env.TZ = zone;
 		expect(formatDarajaTimestamp(NAIROBI_NOON_17)).toBe("20260103121700");
-		// 22:30 UTC is already the next day in Nairobi.
 		expect(formatDarajaTimestamp(Date.UTC(2026, 11, 31, 22, 30, 5))).toBe(
 			"20270101013005",
 		);

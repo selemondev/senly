@@ -20,7 +20,7 @@ export type PricingPlan = CorePricingPlan<VNodeChild>;
 
 export type PricingTableProps = {
 	plans: PricingPlan[];
-	/** Controlled interval (`v-model:interval`); when set, clicks only emit and never switch locally. */
+	/** Controlled interval, bound with `v-model:interval`. */
 	interval?: PricingInterval;
 	defaultInterval?: PricingInterval;
 	currentPlanId?: string;

@@ -209,8 +209,6 @@ describe("handleRefundInitiation ambiguity", () => {
 
 	test("ambiguous transport failure records unknown and does not rethrow", async () => {
 		const adapter = makeAdapter();
-		// The breaker itself throws (before invoking the provider) — modelling a
-		// transport failure after the reversal may have been sent.
 		const throwingBreaker = {
 			darajaFn: {
 				fire: async () => {

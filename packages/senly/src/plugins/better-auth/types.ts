@@ -1,6 +1,6 @@
 import type { Session, User } from "better-auth";
 
-/** The slice of a Better Auth instance the plugin uses; shallow because the real `Auth["api"]` type makes tsc run out of memory. */
+/** The slice of a Better Auth instance the plugin uses; shallow because the full `Auth["api"]` type exhausts tsc memory. */
 export type BetterAuthLike = {
 	api: {
 		getSession(input: { headers: Headers }): Promise<BetterAuthSession | null>;
@@ -9,7 +9,7 @@ export type BetterAuthLike = {
 
 export type BetterAuthUser = User;
 
-/** The resolved `{ session, user }`; not derived from `getSession` because that generic exhausts tsc's memory. */
+/** The resolved `{ session, user }`; hand-written because the `getSession` generic exhausts tsc memory. */
 export type BetterAuthSession = {
 	session: Session;
 	user: User;
@@ -17,7 +17,7 @@ export type BetterAuthSession = {
 
 export type BetterAuthPluginOptions = {
 	auth: BetterAuthLike;
-	/** Stored in `customer_auth_links.auth_provider` so several auth bridges can share the table. @default "better-auth" */
+	/** Provider name stored on each customer auth link. @default "better-auth" */
 	provider?: string | undefined;
 	autoCreateCustomer?: boolean | undefined;
 	/** Required as `x-senly-auth-signature` on the `subject-deleted`/`subject-updated` webhooks; when unset they reject every request. */

@@ -81,7 +81,6 @@ const buildExpression = (
 
 type FieldNameResolver = (opts: { model: string; field: string }) => string;
 
-// Call right after `selectFrom(model)`, before `.select()` or `.limit()`, or Kysely's builder type becomes a failing union.
 const applyWhereToSelect = (
 	query: AnySelectBuilder,
 	model: string,
@@ -215,7 +214,6 @@ const bigintToNumber = (val: bigint): number => {
 		: Number(val);
 };
 
-// The deliberate dynamic-schema boundary; see the `Any*Builder` aliases.
 type DynamicKyselyDatabase = Kysely<any>;
 
 export const kyselyAdapter = (
@@ -274,7 +272,6 @@ export const kyselyAdapter = (
 						const sortColumn = getFieldName({ model, field: sortBy.field });
 						const idColumn = getFieldName({ model, field: "id" });
 						query = query.orderBy(sortColumn, sortBy.direction);
-						// Ties on the sort field fall back to `id`, so every sorted page is deterministic.
 						if (sortColumn !== idColumn) {
 							query = query.orderBy(idColumn, sortBy.direction);
 						}
@@ -295,7 +292,6 @@ export const kyselyAdapter = (
 
 				async update({ model, where, update: values }) {
 					const query = applyWhereToUpdate(
-						// Widen to `string`: a union `model` makes Kysely check `.set()` against every table and hit TS2589.
 						(db.updateTable(model as string) as AnyUpdateBuilder).set(
 							values as Record<string, unknown>,
 						),
@@ -309,7 +305,6 @@ export const kyselyAdapter = (
 
 				async updateMany({ model, where, update: values }) {
 					const query = applyWhereToUpdate(
-						// Widen to `string`: a union `model` makes Kysely check `.set()` against every table and hit TS2589.
 						(db.updateTable(model as string) as AnyUpdateBuilder).set(
 							values as Record<string, unknown>,
 						),
@@ -383,7 +378,6 @@ export const kyselyAdapter = (
 				async increment({ model, where, field, by }) {
 					const column = getFieldName({ model, field });
 					const query = applyWhereToUpdate(
-						// Widen to `string`: a union `model` makes Kysely check `.set()` against every table and hit TS2589.
 						(db.updateTable(model as string) as AnyUpdateBuilder).set((eb) => ({
 							[column]: eb(column, "+", by),
 						})),

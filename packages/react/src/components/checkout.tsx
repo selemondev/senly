@@ -456,7 +456,6 @@ export function Checkout({
 	);
 	const selectedNetwork = selectCheckoutOption(networks, networkId);
 	const [business, setBusiness] = useState(false);
-	// What "Paid with" shows, taken at submit so a later network change or a mount at "succeeded" can't misreport it.
 	const [paidWith, setPaidWith] = useState<ReactNode>(null);
 	const [errors, setErrors] = useState<CheckoutFieldErrors>(
 		NO_CHECKOUT_FIELD_ERRORS,
@@ -472,7 +471,6 @@ export function Checkout({
 		defaultDiscountCode,
 		onDiscountCodeChange,
 	);
-	// Keeps the last applied code and error so their rows can collapse after they clear.
 	const [shownDiscount, setShownDiscount] = useState(discount);
 	const [shownError, setShownError] = useState(discountError);
 	const failed = status === "failed";
@@ -482,7 +480,6 @@ export function Checkout({
 	}, [failed]);
 	const showFailure = failed && !failureDismissed;
 	const failureText = error ?? CHECKOUT_DEFAULTS.failureMessage;
-	// Keeps the last failure so its row can collapse on retry instead of snapping shut.
 	const [shownFailure, setShownFailure] = useState<ReactNode>(failureText);
 	useEffect(() => {
 		if (failed) setShownFailure(failureText);
@@ -490,7 +487,6 @@ export function Checkout({
 	const [announcement, setAnnouncement] = useState("");
 	const [typing, setTyping] = useState(false);
 	const hadDiscount = useRef(Boolean(discount));
-	// Tracked from focus events because the row holding focus turns inert in the same commit that applies or removes the code.
 	const focusInDiscount = useRef(false);
 	const appliedCode = discount?.code;
 	const visibleDiscount = discount ?? shownDiscount;
@@ -499,8 +495,6 @@ export function Checkout({
 		if (discount) setShownDiscount(discount);
 	}, [discount]);
 
-	// Runs on the code appearing or clearing, not on every new discount object. A layout effect, so focus moves
-	// to the row that just opened before the browser drops it from the row that went inert.
 	useLayoutEffect(() => {
 		const applied = appliedCode !== undefined;
 		if (applied === hadDiscount.current) return;
@@ -537,7 +531,6 @@ export function Checkout({
 		);
 	}, [discountError]);
 
-	// A code that changes while the input is unfocused (filled by the host) gets a drawn caret so the typing reads.
 	useEffect(() => {
 		if (
 			!discountCodeValue ||
@@ -576,7 +569,6 @@ export function Checkout({
 		);
 		return () => clearTimeout(timer);
 	}, [succeeded]);
-	// The receipt stays mounted while it fades out, so the form fades in over it rather than over an empty pane.
 	const [receiptMounted, setReceiptMounted] = useState(receipt);
 	useEffect(() => {
 		if (receipt) {
@@ -602,7 +594,6 @@ export function Checkout({
 			?.focus();
 	}, [errors]);
 	const successTitleRef = useRef<HTMLHeadingElement>(null);
-	// The form goes inert as the receipt shows; a keyboard user on Pay lands on the receipt heading instead of <body>.
 	useLayoutEffect(() => {
 		if (receipt && payFocused.current) {
 			payFocused.current = false;
@@ -613,7 +604,6 @@ export function Checkout({
 	const applying = discountStatus === "applying";
 	const revealOpen = discountOpenValue && !discount;
 	const showAddDiscount = !revealOpen && !discount;
-	// Once the payment starts, the summary is a record: the discount controls fade out and stop taking input.
 	const discountLocked = processing || succeeded || receipt;
 	const methodLocked = processing || succeeded;
 	const subscription = mode === "subscription";
@@ -737,8 +727,6 @@ export function Checkout({
 	}
 
 	const hasDiscount = Boolean(onApplyDiscount || discount);
-	// Add, input and applied are stacked rows that open and close together on one curve, so the block's
-	// height interpolates between them instead of jumping.
 	const discountBlock = hasDiscount ? (
 		<div
 			ref={discountBlockRef}
@@ -1289,7 +1277,6 @@ export function Checkout({
 								>
 									{processing ? approveText : succeeded ? successText : null}
 								</p>
-								{/* The failure sits above the terms so the mandate stays on screen during a retry; its row animates its height. */}
 								<p className="senly-checkout__sr-only" role="alert">
 									{showFailure ? failureText : null}
 								</p>
@@ -1318,7 +1305,6 @@ export function Checkout({
 										</p>
 									</div>
 								</div>
-								{/* The approval line and the terms share one cell, so the form never changes height while processing. */}
 								<div
 									className="senly-checkout__message"
 									data-state={processing ? "approve" : "terms"}

@@ -35,8 +35,6 @@ import type {
 import { normalizePhoneNumber } from "./utils";
 
 const trimmedString = () => z.string().transform((value) => value.trim());
-// `.optional()` is what lets the key be absent: zod 4 treats a transformed union
-// that merely includes `z.undefined()` as a required key.
 const optionalTrimmedString = () =>
 	z
 		.union([z.string(), z.null(), z.undefined()])
@@ -328,7 +326,6 @@ export const parseTransactionStatusResultBody = (
 		result_parameters: resultParameters,
 		transaction_status: resultParameters.TransactionStatus,
 		receipt_no: resultParameters.ReceiptNo,
-		// Normalized to minor units at the boundary so comparisons have no 100x scale trap.
 		amount:
 			resultParameters.Amount === undefined
 				? undefined
@@ -349,7 +346,6 @@ export const pullTransactionsRequestSchema = z.object({
 	offset: z.number().int().min(0).optional(),
 }) satisfies z.ZodType<PullTransactionsRequest>;
 
-/** Daraja's ResponseCode for an empty window, which is not an error. */
 export const PULL_EMPTY_RESPONSE_CODE = "1001";
 
 const coercedString = () =>
@@ -373,8 +369,6 @@ export const pullTransactionsResponseSchema = z
 		ResponseRefID: coercedString().optional(),
 		ResponseCode: coercedString(),
 		ResponseMessage: coercedString().optional(),
-		// Officially a DOUBLE-nested array: `Response: [ [ {...} ] ]`. On an empty
-		// window it can also be the string "[[]]", so keep this permissive.
 		Response: z.unknown().optional(),
 	})
 	.passthrough();
@@ -442,7 +436,6 @@ export const conversationAckResponseSchema = z
 
 export const c2bAckResponseSchema = z
 	.object({
-		// Daraja misspells this field name in C2B acknowledgements.
 		OriginatorCoversationID: responseId(),
 		ResponseCode: responseCode(),
 		ResponseDescription: responseText(),
@@ -471,7 +464,6 @@ export const parsePullTransactionsResponse = (
 		};
 	}
 
-	// Daraja nests rows twice; tolerate one level or a bare object too.
 	const rawRows: unknown[] = [];
 	const response = parsed.Response;
 	if (Array.isArray(response)) {
@@ -490,8 +482,6 @@ export const parsePullTransactionsResponse = (
 		.flatMap((row) => {
 			const shillings = row.amount ? Number(row.amount) : 0;
 			if (!Number.isFinite(shillings)) {
-				// A non-numeric amount can never match an invoice; drop the row rather
-				// than emit NaN that would silently classify as unmatched forever.
 				return [];
 			}
 			const parsedAt = row.trxDate ? parseDarajaDateTime(row.trxDate) : null;
@@ -511,7 +501,6 @@ export const parsePullTransactionsResponse = (
 	return {
 		response_code: code,
 		empty: transactions.length === 0,
-		// Pagination keys off the raw row count, not the surviving transactions.
 		total_returned: rawRows.length,
 		transactions,
 	};

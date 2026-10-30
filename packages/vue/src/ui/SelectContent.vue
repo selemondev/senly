@@ -27,7 +27,6 @@ const status = useTransitionStatus(root.open, () =>
 	document.getElementById(root.contentId),
 );
 
-// Base UI's positioner variables, which @senly/ui's select CSS reads.
 const anchorVars = {
 	"--anchor-width": "var(--reka-select-trigger-width)",
 	"--available-width": "var(--reka-select-content-available-width)",
@@ -38,7 +37,6 @@ const anchorVars = {
 
 <template>
 	<SelectPortal>
-		<!-- reka-ui copies the content's z-index onto its positioner wrapper, so the positioner class sits here. -->
 		<SelectContent
 			position="popper"
 			:side="side"

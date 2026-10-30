@@ -151,7 +151,7 @@ export const NO_CHECKOUT_FIELD_ERRORS: CheckoutFieldErrors = {
 };
 
 export const CHECKOUT_RECEIPT_DELAY_MS = 1400;
-/** Matches the success view's fade-out in checkout.css. */
+/** Duration of the success view's fade-out, in milliseconds. */
 export const CHECKOUT_RECEIPT_EXIT_MS = 220;
 
 export function defaultCheckoutPaymentMethods<Node>(

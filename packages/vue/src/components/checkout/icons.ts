@@ -93,7 +93,6 @@ export const TagIcon = icon(
 	],
 );
 
-/** The ring-and-tick pair the pay buttons animate between; `block` is the BEM block, e.g. `senly-checkout__pay`. */
 export function progressIcons(block: string): FunctionalComponent {
 	return () => [
 		h(

@@ -1,8 +1,4 @@
-/**
- * Measures label widths with a canvas in `font` (a CSS font shorthand, e.g.
- * from `getComputedStyle(tick).font`). Returns undefined where there is no
- * canvas (SSR), so the geometry falls back to its estimate.
- */
+/** Creates a label-width measurer for the CSS `font`; undefined without a canvas. */
 export function createCanvasTextMeasurer(
 	font: string,
 ): ((text: string) => number) | undefined {

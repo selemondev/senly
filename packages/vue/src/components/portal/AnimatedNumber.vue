@@ -40,8 +40,6 @@ const serverHTML = computed(() =>
 	BROWSER ? undefined : renderInnerHTML(data.value, { elementSuffix: "-vue" }),
 );
 
-// Like React's wrapper: measure before Vue patches and animate once the whole tree has updated,
-// so layout shifts from sibling updates (a suffix that changes width) animate too.
 const element = ref<NumberFlowElement>();
 let applied = data.value;
 let measured = false;
@@ -62,7 +60,6 @@ onUpdated(() => {
 </script>
 
 <template>
-	<!-- A string `is` skips component resolution, so the custom element needs no compiler isCustomElement config. -->
 	<component
 		is="number-flow-vue"
 		ref="element"

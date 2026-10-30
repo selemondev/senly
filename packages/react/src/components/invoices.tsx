@@ -100,7 +100,6 @@ export function InvoiceList({
 										onClick={
 											select
 												? (event: MouseEvent<HTMLTableRowElement>) => {
-														// The number button already handled its own click.
 														if (
 															!(event.target instanceof Element) ||
 															event.target.closest("button") === null

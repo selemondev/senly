@@ -6,8 +6,6 @@ import { ENV } from "@senly/std-env";
 import type { MpesaEnvironment } from "./certificates";
 import { getMpesaCertificate } from "./certificates";
 
-// Daraja requires PKCS #1 v1.5 padding, not OAEP; the padding is random, so the output differs on every call.
-
 export interface GenerateSecurityCredentialOptions {
 	environment?: MpesaEnvironment;
 	certificate?: string;

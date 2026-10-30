@@ -5,7 +5,6 @@ export interface Shot {
 	height: number;
 }
 
-// Captured from the demo at 1440x900 and a device pixel ratio of 2.
 const WIDTH = 2880;
 const HEIGHT = 1800;
 

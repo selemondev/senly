@@ -1,4 +1,3 @@
-// Mid-period upgrade → immediate proration charge → renewal at the new price, paid through the simulator.
 import {
 	BillingInterval,
 	Currency,
@@ -22,7 +21,6 @@ const unavailable = testClockUnavailable();
 const unix = (iso: string) => Date.parse(iso) / 1000;
 const BASIC = 30_000;
 const PRO = 60_000;
-// Upgraded on Jan 16 with 16 of January's 31 days left: the difference is charged for those days.
 const PRORATION = Math.round(((PRO - BASIC) * 16) / 31);
 
 type Subscription = {

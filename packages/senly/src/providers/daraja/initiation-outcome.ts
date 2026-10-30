@@ -1,13 +1,11 @@
 import { ApiError } from "@senly/errors";
 
-// An ambiguous transport failure must not be marked failed or re-sent, since that can duplicate a prompt or reversal.
 export type ProviderInitiationFailure =
 	| { kind: "definitive_rejection" }
 	| { kind: "ambiguous_transport_failure" };
 
 export const DARAJA_INVALID_RESPONSE_CODE = "DARAJA_INVALID_RESPONSE";
 
-// An unreadable 2xx may still have been accepted upstream, so it is ambiguous like a lost connection.
 export const classifyProviderInitiationFailure = (
 	cause: unknown,
 ): ProviderInitiationFailure =>

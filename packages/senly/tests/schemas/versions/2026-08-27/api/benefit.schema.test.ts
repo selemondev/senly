@@ -168,7 +168,6 @@ describe("benefit update", () => {
 
 	test("accepts partial updates and immutable-signal fields", () => {
 		expect(benefitUpdateSchema.safeParse({ active: false }).success).toBe(true);
-		// type/slug are accepted by the schema so the route can reject them
 		expect(benefitUpdateSchema.safeParse({ type: "CREDITS" }).success).toBe(
 			true,
 		);

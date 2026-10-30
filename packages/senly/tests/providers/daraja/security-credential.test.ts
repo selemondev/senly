@@ -32,7 +32,6 @@ describe("generateSecurityCredential", () => {
 		process.env.NODE_ENV = "development";
 		const credential = generateSecurityCredential("initiator-pass");
 		const decoded = Buffer.from(credential, "base64");
-		// PKCS #1 v1.5 RSA encryption output is always one modulus block wide.
 		expect(decoded.byteLength).toBe(modulusBytes(SANDBOX_CERTIFICATE));
 	});
 
@@ -43,8 +42,6 @@ describe("generateSecurityCredential", () => {
 		const second = generateSecurityCredential("same-password", {
 			environment: "production",
 		});
-		// Static passthrough or OAEP-with-fixed-seed would collide; real
-		// PKCS #1 v1.5 encryption never does.
 		expect(first).not.toBe(second);
 	});
 

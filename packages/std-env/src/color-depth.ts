@@ -22,9 +22,7 @@ const TERM_ENVS: Record<string, number> = {
 	mosh: COLORS_16m,
 	putty: COLORS_16,
 	st: COLORS_16,
-	// http://lists.schmorp.de/pipermail/rxvt-unicode/2016q2/002261.html
 	"rxvt-unicode-24bit": COLORS_16m,
-	// https://bugs.launchpad.net/terminator/+bug/1030562
 	terminator: COLORS_16m,
 	"xterm-kitty": COLORS_16m,
 };

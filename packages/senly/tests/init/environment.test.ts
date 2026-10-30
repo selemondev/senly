@@ -83,7 +83,6 @@ describe("validateEnvironment (F7)", () => {
 	});
 
 	it("catches the real MPESA_-vs-DARAJA_ misconfiguration", () => {
-		// MPESA_CONSUMER_KEY/SECRET are never read, so all four DARAJA_ credentials must be flagged missing.
 		const result = validateEnvironment({
 			MPESA_CONSUMER_KEY: "ck",
 			MPESA_CONSUMER_SECRET: "cs",

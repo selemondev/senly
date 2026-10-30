@@ -45,7 +45,6 @@
 	let measureText = $state<((text: string) => number) | undefined>();
 	let hoverIndex = $state<number | null>(null);
 	let pointerY = $state<number | null>(null);
-	// Recharts' accessibility layer keeps the keyboard index across blur and Enter; only `keyboardActive` toggles.
 	let keyboardIndex = $state<number | null>(null);
 	let keyboardActive = $state(false);
 	let pointerPressed = false;
@@ -61,9 +60,7 @@
 	const cursor = $derived(activeIndex === null ? null : geometry.cursor(activeIndex));
 	const dots = $derived(activeIndex === null ? [] : geometry.activeDots(activeIndex));
 	const tooltip = $derived(activeIndex === null ? null : geometry.tooltip(activeIndex));
-	// Fractional border-box size: clientWidth rounds, which put a flipped tooltip half a pixel off React's.
 	let tooltipBox = $state<ResizeObserverSize[]>();
-	// Recharts anchors keyboard tooltips at (offset.top + chart height) / 2, not the plot's middle.
 	const tooltipAnchor = $derived(
 		tooltip
 			? { x: tooltip.x, y: hoverIndex !== null && pointerY !== null ? pointerY : (geometry.plot.y + height) / 2 }
@@ -79,7 +76,6 @@
 				})
 			: null,
 	);
-	// Recharts names the side the tooltip sits on relative to the cursor.
 	const tooltipPlacement = $derived(
 		tooltipAt && tooltipAnchor
 			? `recharts-tooltip-wrapper-${tooltipAt.x >= tooltipAnchor.x ? "right" : "left"} recharts-tooltip-wrapper-${tooltipAt.y >= tooltipAnchor.y ? "bottom" : "top"}`
@@ -95,8 +91,6 @@
 		);
 	});
 
-	// Recharts animates every change from the frame on screen (new series reveal left to right,
-	// new bars grow from the axis); with reduced motion it draws the final frame straight away.
 	$effect(() => {
 		const target = geometry;
 		const from = untrack(() => frame);
@@ -125,7 +119,6 @@
 		const y = (event.clientY - rect.top) * (rect.height ? height / rect.height : 1);
 		hoverIndex = geometry.indexAt(x, y);
 		pointerY = y;
-		// Hovering a day hands the tooltip to the mouse, so leaving the chart does not bring the keyboard one back.
 		if (hoverIndex !== null) keyboardActive = false;
 	}
 
@@ -134,7 +127,6 @@
 		pointerY = null;
 	}
 
-	// Recharts throttles hover to the next frame, so a click's hover lands after its focus and hides the keyboard tooltip.
 	function focus() {
 		if (keyboardIndex === null && data.length > 0) {
 			keyboardIndex = 0;
@@ -189,7 +181,7 @@
 				dataKey: item.key,
 			}))}
 		/></div
-	><!-- Recharts' accessibility layer: the surface is a focusable application driven by arrow keys and Enter. --><!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions --><svg
+	><!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions --><svg
 		bind:this={surface}
 		role="application"
 		tabindex="0"
@@ -229,7 +221,6 @@
 				{/each}
 			</g>
 		</g>
-		<!-- Recharts paints the bar cursor under the bars but the line cursor and active dots over the areas, below the axes. -->
 		{#if cursor?.type === "rect"}
 			<path
 				class="recharts-rectangle recharts-tooltip-cursor"
@@ -254,7 +245,6 @@
 					</linearGradient>
 				{/each}
 			</defs>
-			<!-- Recharts draws no area for a single datum; the dots below mark it instead. -->
 			{#each data.length > 1 ? shown.areas : [] as area (area.series.key)}
 				<g class="recharts-layer recharts-area">
 					{#if area.reveal}

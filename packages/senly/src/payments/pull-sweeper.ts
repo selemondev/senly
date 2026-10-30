@@ -5,7 +5,6 @@ import type {
 } from "@/core/providers/daraja/types";
 import type { C2BConfirmationVerificationJobData } from "@/core/types/queues.interface";
 
-// A discarded C2B confirmation still settles here; TransID dedup converges it with any later live callback.
 export type PulledRecoveryOutcome = "recovered" | "duplicate" | "unmatched";
 
 export interface PulledTransactionsSummary {
@@ -20,7 +19,6 @@ export interface PulledTransactionsSummary {
 export interface SweepPulledTransactionsDeps {
 	pullPage: (offset: number) => Promise<ParsedPullTransactions>;
 	recover: (tx: ParsedPullTransaction) => Promise<PulledRecoveryOutcome>;
-	/** Lets a short page end the sweep early; without it only an empty page (ResponseCode 1001) ends it. */
 	pageSize?: number;
 	maxPages?: number;
 	logger?: {
@@ -47,8 +45,6 @@ export const sweepPulledTransactions = async (
 		summary.pages++;
 
 		if (result.total_returned === 0) {
-			// Zero rows with any code but 1001 is an error page, not an exhausted window:
-			// surface it instead of reporting a clean run.
 			if (result.response_code !== "1001") {
 				deps.logger?.warn(
 					"Pull sweep: stopped on an empty page with a non-1001 response code (possible provider error)",
@@ -77,7 +73,6 @@ export const sweepPulledTransactions = async (
 			}
 		}
 
-		// Use the raw row count: a full page with one dropped row would otherwise look short and end the sweep.
 		if (deps.pageSize != null && result.total_returned < deps.pageSize) {
 			break;
 		}
@@ -94,7 +89,6 @@ export const sweepPulledTransactions = async (
 	return summary;
 };
 
-/** Daraja reads the Pull window as EAT (UTC+3), so format in EAT whatever the host timezone. */
 export const formatPullWindowDate = (epochMs: number): string => {
 	const eat = new Date(epochMs + 3 * 60 * 60_000);
 	const pad = (n: number) => String(n).padStart(2, "0");
@@ -104,7 +98,6 @@ export const formatPullWindowDate = (epochMs: number): string => {
 	);
 };
 
-/** Waits before each re-check; after the last one the scheduled Pull sweep is the backstop. */
 export const C2B_VERIFICATION_RETRY_DELAYS_MS = [30_000, 120_000, 600_000];
 
 const C2B_VERIFICATION_WINDOW_MS = 10 * 60_000;
@@ -132,7 +125,6 @@ export interface VerifyC2BConfirmationDeps {
 	};
 }
 
-/** Settles a live C2B confirmation only from the Pull row with the same TransID, never from its payload. */
 export const verifyC2BConfirmation = async (
 	job: C2BConfirmationVerificationJobData,
 	deps: VerifyC2BConfirmationDeps,
@@ -202,7 +194,6 @@ export const verifyC2BConfirmation = async (
 		(job.bill_ref_number !== "" &&
 			pulled.bill_ref_number !== job.bill_ref_number)
 	) {
-		// A forged payload can claim a genuine TransID first; the Pull row still settles on its own data.
 		deps.logger?.warn(
 			"C2B verification: the confirmation disagrees with Pull; settling from the Pull row",
 			{

@@ -1,4 +1,3 @@
-// Checked by `check-types`, not executed: these pin the flat call signatures consumers write against.
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import type { Redis } from "ioredis";
 import { expectTypeOf } from "vitest";

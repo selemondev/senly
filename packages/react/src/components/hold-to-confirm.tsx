@@ -28,7 +28,7 @@ export type HoldToConfirmProps = Omit<
 	durationMs?: number;
 	undoMs?: number;
 	undoLabel?: ReactNode;
-	/** Read to assistive tech so people know to hold rather than click. */
+	/** Text read to assistive tech that tells people to hold rather than click. */
 	hint?: string;
 	pendingAnnouncement?: string;
 	disabled?: boolean;
@@ -87,7 +87,6 @@ export function HoldToConfirm({
 		(state === "pending" ? undoRef : holdRef).current?.focus();
 	}, [state]);
 
-	// A confirmed hold still counts if the surface goes away mid-window.
 	useEffect(() => () => machine.destroy(), [machine]);
 
 	const onPointerDown = (event: PointerEvent<HTMLButtonElement>) => {
@@ -109,7 +108,6 @@ export function HoldToConfirm({
 	};
 
 	const held = holdLabel ?? label;
-	// Both buttons size to the widest label, so holding and the undo swap never move neighbours.
 	const sizer = (
 		<span className="senly-hold__sizer" aria-hidden="true">
 			<span>{label}</span>

@@ -22,7 +22,6 @@ type FailureLimitContext = {
 	requestId?: string | null;
 };
 
-/** Null when the source is exempt: no request, a simulator delivery, a Safaricom allowlisted IP, or rate limiting disabled. */
 const resolveSource = (
 	context: FailureLimitContext,
 	request: Request | undefined,
@@ -44,7 +43,7 @@ const logRedisFailure = (action: string, error: unknown) => {
 	}).warn("Daraja callback failure limit skipped: Redis call failed");
 };
 
-/** Throws 429 when the source exhausted its failure budget; a Redis error lets the callback through. */
+// Fails open: a Redis error lets the callback through.
 export const assertDarajaCallbackSourceNotBlocked = async (
 	context: FailureLimitContext,
 	request: Request | undefined,
@@ -82,7 +81,6 @@ export const assertDarajaCallbackSourceNotBlocked = async (
 	throw error;
 };
 
-/** Counts one rejected callback; past the budget the source is blocked until the window frees a slot. */
 export const recordDarajaCallbackFailure = async (
 	context: FailureLimitContext,
 	request: Request | undefined,
@@ -109,7 +107,6 @@ export const recordDarajaCallbackFailure = async (
 	}
 };
 
-/** A callback the route refused as forged or malformed: any 4xx except the limiter's own 429, or a payload parse error. */
 export const isRejectedDarajaCallback = (error: unknown): boolean => {
 	if (error instanceof z.ZodError) return true;
 	if (!(error instanceof ApiError)) return false;

@@ -1,25 +1,23 @@
-// File bytes live in the merchant's bucket and reach customers through short-lived signed URLs, never through Senly.
-
 export interface StoragePutInput {
 	key: string;
-	/** A stream is preferred for large objects. */
+	/** Object bytes; a stream suits large objects. */
 	body: Uint8Array | Uint8Array | ReadableStream;
 	contentType?: string;
-	/** Byte length when known (some backends require it for streamed bodies). */
+	/** Byte length, when known. */
 	contentLength?: number;
 }
 
 export interface StorageSignedUrlOptions {
-	/** URL lifetime in seconds, kept short so a leaked link expires quickly. */
+	/** URL lifetime in seconds. */
 	expiresInSeconds?: number;
-	/** Filename forced on download (Content-Disposition) instead of the opaque storage key. */
+	/** Filename the download is saved as, instead of the storage key. */
 	downloadFilename?: string;
 }
 
 export interface StorageAdapter {
 	put(input: StoragePutInput): Promise<void>;
-	/** A time-limited URL the customer can GET to download the object directly from the backend; it MUST expire. */
+	/** Returns an expiring URL the customer downloads the object from. */
 	getSignedUrl(key: string, options?: StorageSignedUrlOptions): Promise<string>;
-	/** Best-effort cleanup when a benefit file is deleted. */
+	/** Deletes the object when its benefit file is deleted. */
 	delete(key: string): Promise<void>;
 }

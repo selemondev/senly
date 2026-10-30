@@ -1,5 +1,3 @@
-// A duplicate rail event must either lose the status CAS or trip the unique index, so no money moves twice.
-
 import {
 	CollectionMethod,
 	Currency,
@@ -38,13 +36,11 @@ import {
 
 const skip = integrationUnavailableReason();
 
-// Without AsyncLocalStorage isolation, concurrent runWithTransaction flows cross transaction contexts and break atomicity.
 const AWAITING_ALS_FIX = false;
 const concurrencyBlocked = AWAITING_ALS_FIX
 	? "blocked on the ALS-polyfill concurrency fix (phase-3 finding)"
 	: false;
 
-// Fails a hung settlement batch as a deadlock instead of hanging CI.
 const withDeadlockGuard = <T>(work: Promise<T>, ms = 15_000): Promise<T> =>
 	Promise.race([
 		work,
@@ -64,14 +60,12 @@ const withDeadlockGuard = <T>(work: Promise<T>, ms = 15_000): Promise<T> =>
 const AMOUNT = 1500;
 const PROVIDER = PaymentProviders.DARAJA;
 const PROVIDER_ACCOUNT_ID = "600000";
-// Non-terminal statuses the success CAS accepts; leaving out SUCCEEDED is the terminal guard.
 const SETTLE_FROM = [
 	PaymentIntentStatus.REQUIRES_CONFIRMATION,
 	PaymentIntentStatus.REQUIRES_ACTION,
 	PaymentIntentStatus.PROCESSING,
 ];
 
-// The concurrent cases wait up to the deadlock guard, so their timeout must outlast it.
 const CONCURRENT_TEST_TIMEOUT = 30_000;
 
 describe.skipIf(skip !== null)("settlement rail-races (real Postgres)", () => {
@@ -170,7 +164,6 @@ describe.skipIf(skip !== null)("settlement rail-races (real Postgres)", () => {
 					};
 				}
 
-				// Post the capture and clear the invoice in this same transaction so settlement is all-or-nothing.
 				await postLedgerGroup(
 					kit.adapter,
 					paymentCapturedPosting({ amount: AMOUNT, sourceId: args.intentId }),
@@ -188,7 +181,6 @@ describe.skipIf(skip !== null)("settlement rail-races (real Postgres)", () => {
 				return { providerEventId: args.providerEventId, transitioned: true };
 			});
 		} catch (error) {
-			// A duplicate provider_event_id trips the unique index and rolls the whole transaction back.
 			if (isUniqueConstraintViolation(error)) {
 				return { providerEventId: args.providerEventId, transitioned: false };
 			}
@@ -227,7 +219,6 @@ describe.skipIf(skip !== null)("settlement rail-races (real Postgres)", () => {
 		return rows.map((row) => row.entry_group_id);
 	};
 
-	/** Only the processed record carries the ledger group, so two processed records would fail I2 as a double settlement. */
 	const readSettlements = async (): Promise<SettlementRow[]> => {
 		const groupIds = await distinctLedgerGroupIds();
 		const { rows } = await kit.pool.query<{
@@ -283,8 +274,6 @@ describe.skipIf(skip !== null)("settlement rail-races (real Postgres)", () => {
 			);
 			const winners = results.filter((r) => r.transitioned);
 
-			// Exactly one attempt persists: the others trip the provider-event unique
-			// index and roll back wholesale.
 			expect(winners.length).toBe(1);
 			expect(await providerEventCount()).toBe(1);
 			expect(await processedProviderEventCount()).toBe(1);
@@ -342,8 +331,6 @@ describe.skipIf(skip !== null)("settlement rail-races (real Postgres)", () => {
 			);
 			const winners = results.filter((r) => r.transitioned);
 
-			// Both distinct provider events persist (different unique keys), but the
-			// status CAS lets exactly one drive the money.
 			expect(winners.length).toBe(1);
 			expect(await providerEventCount()).toBe(2);
 			expect(await processedProviderEventCount()).toBe(1);
@@ -414,8 +401,6 @@ describe.skipIf(skip !== null)("settlement rail-races (real Postgres)", () => {
 		});
 		expect(success.transitioned).toBe(true);
 
-		// A late FAILED result: the failure CAS accepts only non-terminal statuses,
-		// so it must not match a SUCCEEDED intent.
 		const failedTransition =
 			await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
 				intent.id,
@@ -500,7 +485,6 @@ describe.skipIf(skip !== null)("settlement rail-races (real Postgres)", () => {
 		return { credits, debits, balance: credits - debits, legs };
 	};
 
-	// refunds_in_flight_idx allows one in-flight refund per intent, which keeps resolveRefundTaxPortion race-free without a lock.
 	it("the schema forbids a second in-flight refund on one intent", async () => {
 		const { customer, intent } = await seedCapturedIntentWithVat();
 
@@ -539,7 +523,6 @@ describe.skipIf(skip !== null)("settlement rail-races (real Postgres)", () => {
 		expect(first.status).toBe(RefundStatus.PENDING);
 	});
 
-	// The second refund reads the first's committed legs, so sequential partials drain VAT_PAYABLE exactly.
 	it("sequential partial refunds drain VAT_PAYABLE to exactly the captured tax", async () => {
 		const { customer, intent } = await seedCapturedIntentWithVat();
 
@@ -581,8 +564,6 @@ describe.skipIf(skip !== null)("settlement rail-races (real Postgres)", () => {
 			});
 		};
 
-		// Two partials that together consume the whole capture; settle sequentially
-		// (the in-flight index guarantees this ordering in production).
 		await settleOnePartial(5850);
 		await settleOnePartial(5850);
 

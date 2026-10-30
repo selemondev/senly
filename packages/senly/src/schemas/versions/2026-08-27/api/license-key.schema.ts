@@ -27,7 +27,6 @@ export const licenseKeyValidateSchema = z.object({
 	increment_usage: z.number().int().min(0).default(0),
 });
 
-// `null` clears a limit or expiry; limits mirror the DB checks (null or > 0).
 export const licenseKeyUpdateSchema = z
 	.object({
 		status: LicenseKeyStatusSchema.optional(),
@@ -69,8 +68,6 @@ export const licenseKeyResponseSchema = z.object({
 	object: z.literal("license_key"),
 	benefit_grant_id: BenefitGrantIdSchema,
 	customer_id: CustomerIdSchema,
-	// `key` is the full secret; only ever returned to the workspace owner via
-	// management endpoints, never on the public validate response.
 	key: z.string(),
 	display_key: z.string(),
 	status: LicenseKeyStatusSchema,
@@ -92,7 +89,6 @@ export const licenseKeyListResponseSchema = z.object({
 	url: z.string(),
 });
 
-// Never leaks the full key; failures return a structured code.
 export const licenseKeyValidateResponseSchema = z.object({
 	object: z.literal("license_key_validation"),
 	valid: z.boolean(),

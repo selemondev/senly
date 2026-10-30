@@ -1,4 +1,3 @@
-// The per-table registry files are the source of truth; this pins the release the server runs.
 import {
 	compileSenlySchemaAtVersion,
 	resolveSenlyTablesAtVersion,

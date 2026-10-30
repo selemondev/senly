@@ -1,5 +1,3 @@
-// Daraja callbacks are unsigned, so the parsers must survive hostile JSON without TypeError, RangeError or ReferenceError.
-
 import fc from "fast-check";
 import { describe, it } from "vitest";
 
@@ -12,8 +10,6 @@ import {
 	normalizeShortCode,
 } from "@/core/providers/daraja/utils";
 
-// A thrown validation error (ZodError, provider ApiError, plain Error) is acceptable —
-// only a runtime crash from unhandled bad input is a defect.
 const isUncontrolledCrash = (cause: unknown): boolean =>
 	cause instanceof TypeError ||
 	cause instanceof RangeError ||
@@ -122,8 +118,6 @@ describe("F9 fuzz — structurally-valid adversarial values do not crash the pos
 			fc.property(validStkBody, (body) => {
 				try {
 					const result = parseStkCallbackBody(body);
-					// amount, when present, is numeric (possibly NaN — downstream integer/amount
-					// guards reject that; the parser must not crash).
 					if (
 						result.amount !== undefined &&
 						typeof result.amount !== "number"

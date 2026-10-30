@@ -28,7 +28,6 @@
 		--senly-scroll-fade-bottom 180ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
-/* The edge fade already shows there is more; the thumb appears while the pointer or focus is inside, and always on touch. */
 :where(.senly-scroll-fade:hover, .senly-scroll-fade:focus-within) {
 	scrollbar-color: color-mix(in srgb, currentColor 28%, transparent) transparent;
 }

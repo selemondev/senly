@@ -48,14 +48,12 @@ const isTable = (value: unknown): value is TableBuilder =>
 	"kind" in value &&
 	value.kind === "table";
 
-/** Imports `source` as a real module file, without the playground's transform. */
 const importTables = async (
 	source: string,
 ): Promise<Record<string, TableBuilder>> => {
 	sequence += 1;
 	const file = join(scratch, `schema-${sequence}.ts`);
 	writeFileSync(file, source);
-	// The module is written at run time, so it can only be imported dynamically.
 	const module: Record<string, unknown> = await import(file);
 	const tables: Record<string, TableBuilder> = {};
 	for (const [key, value] of Object.entries(module)) {
@@ -75,7 +73,6 @@ afterAll(() => {
 });
 
 describe("starter baseline", () => {
-	// Set UPDATE_STARTER_LIVE=1 to rewrite starter-live.json after editing STARTER_SOURCE.
 	it("matches what PostgreSQL reports once the starter DDL has run", async () => {
 		const tables = await importTables(STARTER_SOURCE);
 		const db = new PGlite();

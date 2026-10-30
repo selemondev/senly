@@ -1,6 +1,3 @@
-// Delivery runs in BullMQ jobs, never inside a DB transaction, because the GitHub API is flaky.
-// The customer's token only learns their login and is sealed before any write; the invite uses the merchant's credential. Tokens are never logged.
-
 import { ApiError } from "@senly/errors";
 import { transitionBenefitFulfillment } from "@senly/machines/benefit_fulfillment/benefit_fulfillment.transition.machine";
 import {
@@ -44,11 +41,9 @@ export type {
 	GithubUser,
 } from "./types";
 
-// Least privilege: `read:user` for the login only; the merchant's credential performs the write.
 const SCOPES = "read:user";
 const PROVIDER = "GITHUB_REPOSITORY" as const;
 const AUTHORIZE_URL = "https://github.com/login/oauth/authorize";
-// GitHub expires an unaccepted repository invitation after 7 days.
 const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const DELIVER_JOB_OPTIONS = {
 	attempts: 5,
@@ -112,7 +107,6 @@ const errorMessage = (error: unknown): string =>
 const redirect = (location: string): Response =>
 	new Response(null, { status: 302, headers: { Location: location } });
 
-// Assumes the portal shares the API's origin; pass it through the factory options if that changes.
 const buildPortalReturnUrl = (baseURL: string, portalToken: string): string =>
 	`${new URL(baseURL).origin}/benefits/${portalToken}?connected=github`;
 
@@ -137,8 +131,6 @@ export const github = (options: GithubPluginOptions) => {
 		return credentials;
 	};
 
-	// Called from the OAuth callback so benefits granted before the customer connected deliver without another grant,
-	// and an invitation that expired unaccepted is sent again.
 	const enqueuePendingDeliveries = async (
 		ctx: SenlyPluginContext,
 		customerId: string,
@@ -149,7 +141,6 @@ export const github = (options: GithubPluginOptions) => {
 
 		for (const fulfillment of fulfillments) {
 			if (fulfillment.provider !== PROVIDER) continue;
-			// FAILED is retried here on purpose: the sweep only scans PENDING and the exhausted job is gone.
 			if (
 				fulfillment.status === BenefitFulfillmentStatus.DELIVERED &&
 				!invitationExpired(readDeliveryMetadata(fulfillment), nowMs)
@@ -182,7 +173,7 @@ export const github = (options: GithubPluginOptions) => {
 		version: "1.0.0",
 
 		endpoints: (ctx) => ({
-			/** Portal entry: verifies the portal token and redirects to GitHub's consent screen; the signed `state` binds the flow to this customer. */
+			/** Portal entry: verifies the portal token and redirects to GitHub's consent screen. */
 			connect: createSenlyEndpoint(
 				"/github/connect",
 				{
@@ -248,7 +239,6 @@ export const github = (options: GithubPluginOptions) => {
 						return new Response("Invalid portal token", { status: 400 });
 					}
 
-					// The exchange can fail (expired code, GitHub 5xx), so bounce back to the portal with an error flag instead of a raw 500.
 					try {
 						const tokens = await client.exchangeCode({
 							code: query.code,
@@ -259,7 +249,6 @@ export const github = (options: GithubPluginOptions) => {
 
 						const user = await client.getCurrentUser(tokens.access_token);
 
-						// Seal the token so a dump of `benefit_oauth_links` never yields a usable one; GitHub OAuth apps issue no refresh token.
 						const sealedAccess = sealSecret(tokens.access_token, secret);
 
 						await runWithTransaction(ctx.adapter, async () => {
@@ -292,7 +281,7 @@ export const github = (options: GithubPluginOptions) => {
 				},
 			),
 
-			/** server: the repositories the merchant's credential administers, for the Studio benefit form. */
+			/** Server-only: the repositories the merchant's credential administers. */
 			listRepositories: createSenlyEndpoint(
 				"/github/internal/repositories",
 				{
@@ -348,7 +337,6 @@ export const github = (options: GithubPluginOptions) => {
 				throw error;
 			}
 
-			// GitHub gives collaborators on personal repositories write access whatever permission is requested.
 			if (found.ownerType === "User") {
 				throw new ApiError(
 					`Choose a repository owned by an organization; ${owner}/${repository} belongs to a personal account.`,
@@ -401,10 +389,6 @@ export const github = (options: GithubPluginOptions) => {
 		},
 
 		jobs: () => ({
-			/**
-			 * Idempotent: DELIVERED is a no-op unless its invitation expired unaccepted, an unlinked customer stays PENDING,
-			 * and API errors record FAILED then rethrow for retry. DELIVERED means the invitation was sent; a new collaborator must still accept it.
-			 */
 			deliver: defineSenlyJob<GithubJobPayload>({
 				handler: async (payload, jobCtx) => {
 					const benefit = await jobCtx.internalAdapter.findBenefitById(
@@ -445,7 +429,6 @@ export const github = (options: GithubPluginOptions) => {
 						payload.customerId,
 						PROVIDER,
 					);
-					// Not connected yet: stay PENDING; the callback re-enqueues once the customer links GitHub.
 					if (!link) {
 						jobCtx.logger.debug(
 							"github deliver: customer not linked, leaving PENDING",
@@ -458,7 +441,6 @@ export const github = (options: GithubPluginOptions) => {
 						string,
 						unknown
 					>;
-					// A resend targets the repository the original invitation was for.
 					const owner =
 						resend && stored
 							? stored.owner
@@ -482,7 +464,6 @@ export const github = (options: GithubPluginOptions) => {
 							);
 						}
 
-						// The collaborators endpoint keys on login, not the numeric id.
 						const username = link.external_username;
 						if (!username) {
 							throw new ApiError(
@@ -497,7 +478,6 @@ export const github = (options: GithubPluginOptions) => {
 							repo: repository,
 						});
 
-						// GitHub refuses a new invitation while an expired one for the same user still exists.
 						const invitations = await client.listInvitations({
 							owner,
 							repo: repository,
@@ -515,7 +495,6 @@ export const github = (options: GithubPluginOptions) => {
 								token,
 							});
 						}
-						// A live invitation is still waiting for the customer; anything else is invited again.
 						if (
 							resend &&
 							invitations.some(
@@ -534,7 +513,6 @@ export const github = (options: GithubPluginOptions) => {
 							token,
 						});
 
-						// A 204 after Senly's own invitation was accepted is not preexisting access.
 						const invitedBySenly =
 							stored !== null &&
 							!stored.preexisting &&
@@ -564,7 +542,6 @@ export const github = (options: GithubPluginOptions) => {
 							return;
 						}
 
-						// `status` is a string union matching the enum, and DELIVERED is handled above.
 						transitionBenefitFulfillment(
 							fulfillment.status as BenefitFulfillmentStatus,
 							{ type: "DELIVER_SUCCEEDED" },
@@ -584,10 +561,8 @@ export const github = (options: GithubPluginOptions) => {
 							event: { kind: "delivered" },
 						});
 					} catch (error) {
-						// A failed resend leaves the DELIVERED row as it is; BullMQ retries the job.
 						if (resend) throw error;
 						const message = errorMessage(error);
-						// One attempt and one failed event per job run: a BullMQ retry of a FAILED row only refreshes the error.
 						const firstFailure =
 							fulfillment.status === BenefitFulfillmentStatus.PENDING;
 						try {
@@ -601,7 +576,6 @@ export const github = (options: GithubPluginOptions) => {
 									...(firstFailure
 										? { attempts: (fulfillment.attempts ?? 0) + 1 }
 										: {}),
-									// Keeps the invite result when only the DELIVERED write failed, so a retry's 204 is not read as preexisting access.
 									...(delivered ? { metadata: delivered } : {}),
 								},
 								...(firstFailure
@@ -619,7 +593,6 @@ export const github = (options: GithubPluginOptions) => {
 								{ error: writeError },
 							);
 						}
-						// Rethrow so BullMQ retries with backoff.
 						throw error;
 					}
 				},
@@ -630,10 +603,6 @@ export const github = (options: GithubPluginOptions) => {
 				},
 			}),
 
-			/**
-			 * Cancels a pending invitation or removes the collaborator, using the repository and login recorded at delivery.
-			 * Errors are rethrown for retry; each failure records `last_error` on a FAILED row the sweep no longer retries.
-			 */
 			revoke: defineSenlyJob<GithubJobPayload>({
 				handler: async (payload, jobCtx) => {
 					const fulfillment =
@@ -657,7 +626,6 @@ export const github = (options: GithubPluginOptions) => {
 								login: stored.login,
 							}
 						: null;
-					// Rows delivered before metadata was recorded fall back to the current benefit and link.
 					if (!target) {
 						const link = await jobCtx.internalAdapter.findBenefitOauthLink(
 							payload.customerId,

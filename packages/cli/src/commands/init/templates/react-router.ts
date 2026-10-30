@@ -51,7 +51,6 @@ export const loader = ({ request }) => billing.handler(request);
 export const action = ({ request }) => billing.handler(request);
 `;
 
-	// Framework mode only serves routes listed in app/routes.ts, unless it hands the folder to flatRoutes().
 	const entry = `route("${routeDir(ctx.basePath)}/*", "routes/${name}.${ext}")`;
 	const config = `app/routes.${ext}`;
 	const routes = {

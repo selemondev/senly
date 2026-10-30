@@ -14,7 +14,6 @@ export interface Palette {
 
 type Format = Parameters<typeof styleText>[0];
 
-// The caller decides whether to colour, so styleText must not second-guess it against process.stdout.
 const style =
 	(format: Format): Paint =>
 	(text) =>
@@ -45,7 +44,6 @@ const uncolored: Palette = {
 export const palette = (enabled: boolean): Palette =>
 	enabled ? colored : uncolored;
 
-/** Follows the NO_COLOR and FORCE_COLOR conventions, otherwise colours only a TTY. */
 export const supportsColor = (stream: { isTTY?: boolean }): boolean => {
 	if (process.env.NO_COLOR) return false;
 	const force = process.env.FORCE_COLOR;

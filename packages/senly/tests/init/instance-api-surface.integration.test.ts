@@ -1,5 +1,3 @@
-// senly.$api takes raw `{ body, query, params }`; the flattened senly.customers.* surface takes one object and splits path params out of it.
-// Real Postgres and Redis, because only a committed write proves the call ran the router's handler.
 import { isApiError } from "@senly/errors";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Currency, PaymentIntentStatus, PaymentProviders } from "@senly/shared";
@@ -35,7 +33,6 @@ describeIntegration("instance in-process api surface", () => {
 	let senly: Payment<SenlyOptions>;
 
 	beforeAll(async () => {
-		// The boot gate and environment validator read process.env live, so set it before createSenly.
 		process.env.SENLY_STUDIO = "1";
 		process.env.NODE_ENV = "development";
 
@@ -47,7 +44,6 @@ describeIntegration("instance in-process api surface", () => {
 			lazyConnect: true,
 		});
 		await client.connect();
-		// init() installs a module-level Redis singleton, so reset it for a clean boot in any order.
 		resetRedis();
 
 		senly = createSenly<SenlyOptions>({
@@ -59,13 +55,10 @@ describeIntegration("instance in-process api surface", () => {
 			redis: ioRedisAdapter({ client }),
 		});
 
-		// Fail here if the instance never boots, not inside a route call where it reads as a route bug.
 		await senly.$context;
-		// Two containers plus a full instance boot exceed vitest's 10s hook default.
 	}, 120_000);
 
 	afterAll(async () => {
-		// Queues hold ioredis connections; close them so the suite exits even when an assertion fails.
 		const queues = await senly?.$queues;
 		await Promise.allSettled(
 			Object.values(queues ?? {}).map((queue) => queue.close()),
@@ -85,7 +78,6 @@ describeIntegration("instance in-process api surface", () => {
 		await database.reset();
 	});
 
-	// The wrapper forces asResponse false, so the 201 is not observable in process.
 	const createThroughApi = async (email: string) => {
 		const created = (await senly.$api.customers.create({
 			body: { email, first_name: "Ada" },
@@ -105,7 +97,6 @@ describeIntegration("instance in-process api surface", () => {
 
 		expect(updated).toMatchObject({ id: created.id, first_name: "Grace" });
 
-		// Read back through the harness adapter to prove the update committed, not just echoed.
 		expect(
 			await database.internalAdapter.findCustomerById(created.id),
 		).toMatchObject({ id: created.id, first_name: "Grace" });
@@ -168,7 +159,6 @@ describeIntegration("instance in-process api surface", () => {
 		const second = await senly.checkout.sessions.create(body);
 
 		expect(first.id).toMatch(/^cs_/);
-		// A fresh key per call, so a repeated call is a new session rather than a replay.
 		expect(second.id).not.toBe(first.id);
 	}, 30_000);
 

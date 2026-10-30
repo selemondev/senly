@@ -25,8 +25,6 @@ export const RATE_LIMIT_CATEGORIES: ReadonlySet<string> = new Set(
 	Object.keys(DEFAULT_LIMITS),
 );
 
-// Instance loggers that already reported a request with no usable client IP; keyed by
-// logger because the router copies the instance context for every request.
 const warnedMissingClientIp = new WeakSet<object>();
 
 export const describeWindow = (seconds: number): string => {
@@ -47,7 +45,6 @@ export const formatRateLimitMessage = (
 ): string =>
 	`Rate limit exceeded. Maximum ${maxRequests} requests per ${describeWindow(windowSeconds)}.`;
 
-/** `Retry-After` in whole seconds, never below 1 because capacity opens at `resetSeconds`. */
 export const computeRateLimitRetryAfter = (
 	resetSeconds: number,
 	nowSeconds: number,
@@ -62,7 +59,6 @@ export type RateLimitResult = {
 	};
 };
 
-/** Limits requests per client IP; with no usable IP all callers share one bucket, and calls without `request` pass. */
 export const createSlidingWindowRateLimitMiddleware = (
 	store: RateLimitStore,
 	key: string,
@@ -73,7 +69,6 @@ export const createSlidingWindowRateLimitMiddleware = (
 		if (!enabled || !ctx.request) {
 			return {};
 		}
-		// A test clock advance delivers callbacks in bursts; a 429 would strand the payments.
 		if (isSimulatorRequest(ctx.request)) {
 			return {};
 		}
@@ -83,8 +78,6 @@ export const createSlidingWindowRateLimitMiddleware = (
 			ctx.context.options,
 		);
 		const clientId = trustedIp ? toRateLimitClientId(trustedIp) : null;
-		// With no trusted header configured, startup already warned about the shared
-		// bucket; this catches a configured header the proxy did not send.
 		if (
 			!clientId &&
 			resolveTrustedIpHeaders(ctx.context.options).length > 0 &&
@@ -132,8 +125,6 @@ export const createSlidingWindowRateLimitMiddleware = (
 				ctx.context.requestId,
 				realClock.now().getTime(),
 			);
-			// Headers set on this middleware's context are dropped when it throws, so the
-			// error carries them to the response the router's onError builds.
 			error.headers = { ...headers, "Retry-After": retryAfter.toString() };
 			throw error;
 		}

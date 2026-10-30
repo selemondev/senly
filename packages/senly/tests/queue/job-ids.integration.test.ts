@@ -1,4 +1,3 @@
-// BullMQ validates custom job ids only when a job is added, so these run against a real queue.
 import { PaymentProviders } from "@senly/shared";
 import { Queue } from "bullmq";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

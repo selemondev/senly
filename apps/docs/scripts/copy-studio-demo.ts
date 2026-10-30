@@ -9,7 +9,6 @@ const PARTS = ["app", "reference", "data"] as const;
 const docsRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const target = join(docsRoot, "public", "studio");
 
-// Bun may hoist the workspace link to the repo root, so walk up like Node resolution does.
 function findPackage(from: string): string | undefined {
 	for (let dir = from; ; dir = dirname(dir)) {
 		const candidate = join(dir, "node_modules", PACKAGE);

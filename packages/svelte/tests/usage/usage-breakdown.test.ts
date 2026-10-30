@@ -13,8 +13,6 @@ import UsageBreakdown, {
 } from "../../src/components/usage/UsageBreakdown.svelte";
 import { domTree, renderReact, renderSvelte } from "./parity";
 
-// The animated number is a framework-specific custom element (number-flow-react vs number-flow-svelte);
-// its tag is skipped in the tree and its class and rendered shadow digits are compared instead.
 const NUMBER_FLOW = "number-flow-react, number-flow-svelte";
 
 async function expectParity(
