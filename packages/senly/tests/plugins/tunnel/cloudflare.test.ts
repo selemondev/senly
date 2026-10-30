@@ -57,7 +57,6 @@ describe("createCloudflareClient", () => {
 		expect(missing).toBeNull();
 	});
 
-	// Cloudflare accepts only "local" or "cloudflare"; "local" keeps ingress on the connector's --url.
 	it("creates a locally configured tunnel", async () => {
 		const { client, requests } = clientWith((request) =>
 			request.path.includes("?name=")

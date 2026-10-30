@@ -14,8 +14,6 @@ const migrations = readdirSync(migrationsDir)
 	.sort()
 	.map((name) => readFileSync(new URL(name, migrationsDir), "utf8"));
 
-// The subset of the D1 binding the Worker uses, backed by a real in-memory SQLite database so
-// the migrations and every query run as written.
 export function createFakeD1() {
 	const sqlite = new DatabaseSync(":memory:");
 	for (const migration of migrations) sqlite.exec(migration);

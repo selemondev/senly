@@ -4,7 +4,6 @@ import { readTelemetrySettings } from "./store.js";
 
 export const DEFAULT_TELEMETRY_ENDPOINT = "https://telemetry.senly.app";
 
-/** What decided whether telemetry is on, in the order the rules are checked. */
 export type TelemetryDecision =
 	| "do-not-track"
 	| "env-disabled"

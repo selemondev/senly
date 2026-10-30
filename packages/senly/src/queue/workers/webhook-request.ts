@@ -25,8 +25,6 @@ export const validateWebhookDestination = (
 	resolveHostname: HostnameResolver = resolveWebhookHostname,
 ) => validateWebhookDestinationUrl(url, { resolveHostname });
 
-// The connection resolves the hostname again; a DNS server can answer differently than it did
-// during validation, so the socket only connects to addresses that pass the same checks.
 const pinnedLookup =
 	(resolveHostname: HostnameResolver): LookupFunction =>
 	(hostname, options, callback) => {
@@ -47,19 +45,16 @@ const pinnedLookup =
 		);
 	};
 
-// Dedicated pools keep pinned connections apart from sockets other code opened with plain DNS.
 const httpAgent = new HttpAgent({ keepAlive: true, timeout: 5_000 });
 const httpsAgent = new HttpsAgent({ keepAlive: true, timeout: 5_000 });
 
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);
-// The worker stores at most 4096 characters of the body.
 const MAX_RESPONSE_BODY_BYTES = 64 * 1024;
 
 export const readWebhookResponse = async (
 	message: IncomingMessage,
 ): Promise<Response> => {
 	const status = message.statusCode ?? 0;
-	// `Response` only accepts 200-599; Node's parser accepts any three-digit code.
 	if (status < 200 || status > 599) {
 		message.destroy();
 		throw new WebhookDeliveryError(
@@ -94,7 +89,6 @@ export const readWebhookResponse = async (
 	});
 };
 
-/** POSTs without following redirects and gives up after 10 s. */
 export const postWebhook = async (
 	url: string,
 	init: { headers: HeadersInit; body: string },
@@ -103,7 +97,6 @@ export const postWebhook = async (
 	const { promise, resolve, reject } = Promise.withResolvers<Response>();
 	const { protocol, hostname } = new URL(url);
 	const host = hostname.replace(/^\[(.*)\]$/, "$1");
-	// Sockets skip `lookup` for IP-literal hosts, so those are checked here.
 	if (isIP(host) !== 0) assertAllowedWebhookAddress(host);
 	const plainHttp = protocol === "http:";
 	const request = (plainHttp ? httpRequest : httpsRequest)(

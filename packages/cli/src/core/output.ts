@@ -30,7 +30,6 @@ export interface Output {
 	table(rows: string[][]): void;
 	diff(path: string, before: string | null, after: string): void;
 	result(data: unknown): void;
-	/** Renders the error: one JSON document on stdout in json mode, else three lines on stderr. runCli then exits. */
 	printError(error: CliError): void;
 }
 

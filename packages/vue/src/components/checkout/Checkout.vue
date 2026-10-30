@@ -262,7 +262,6 @@ const discountCodeValue = useControllable(
 const shownDiscount = shallowRef(props.discount);
 const shownError = shallowRef<VNodeChild>(props.discountError);
 const failed = computed(() => props.status === "failed");
-// An invalid submit is a new attempt the host never hears about, so the form hides the last failure itself.
 const failureDismissed = ref(false);
 watch(failed, () => {
 	failureDismissed.value = false;

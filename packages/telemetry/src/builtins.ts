@@ -16,7 +16,6 @@ let loading: Promise<NodeBuiltins | null> | undefined;
 async function load(): Promise<NodeBuiltins | null> {
 	const proc = globalThis.process;
 	if (typeof proc?.cwd !== "function") return null;
-	// Loaded at call time so Worker and browser bundles of this package never evaluate them.
 	try {
 		const [fs, os, path] = await Promise.all([
 			import(/* @vite-ignore */ /* webpackIgnore: true */ "node:fs"),
@@ -29,7 +28,6 @@ async function load(): Promise<NodeBuiltins | null> {
 	}
 }
 
-/** Node's file system modules, or `null` on Workers and runtimes without them. Loaded once. */
 export function nodeBuiltins(): Promise<NodeBuiltins | null> {
 	if (detectRuntime() === "workerd") return Promise.resolve(null);
 	loading ??= load();

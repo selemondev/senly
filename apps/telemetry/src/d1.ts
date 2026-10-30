@@ -1,4 +1,3 @@
-// The part of Cloudflare's D1 binding the collector calls.
 export type D1Value = string | number | null;
 
 export interface D1Result<T> {

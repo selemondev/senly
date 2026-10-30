@@ -234,7 +234,6 @@
 	let shownDiscount = $state(untrack(() => discount));
 	let shownError = $state(untrack(() => discountError));
 	const failed = $derived(status === "failed");
-	// An invalid submit is a new attempt the host never hears about, so the form hides the last failure itself.
 	let failureDismissed = $state(false);
 	$effect(() => {
 		void failed;

@@ -159,7 +159,6 @@ describe("Daraja acknowledgements for other calls", () => {
 	});
 });
 
-// Daraja answers a rejected request with HTTP 400 and its own code and message in the JSON body.
 describe("Daraja error bodies", () => {
 	const rejectWith = (errorCode: string, errorMessage: string) =>
 		fetchMock.mockResolvedValue({
