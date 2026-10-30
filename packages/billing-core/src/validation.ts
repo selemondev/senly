@@ -30,7 +30,6 @@ export function validatePhone(
 	return null;
 }
 
-/** Returns the message to show, or null when the phone is a Kenyan number Senly's API accepts. */
 export function validateKenyanPhone(
 	value: string,
 	requiredMessage: string,
@@ -40,10 +39,8 @@ export function validateKenyanPhone(
 	return toKenyanPhoneNumber(value) ? null : invalidMessage;
 }
 
-/** Senly's payment API takes M-Pesa payments from Kenyan numbers only. */
 const MPESA_NETWORK: DefaultNetworkId = "mpesa";
 
-/** Returns the message to show, or null when the phone can be prompted on `network`. */
 export function validateMobileMoneyPhone(
 	value: string,
 	network: string | null,
@@ -56,7 +53,6 @@ export function validateMobileMoneyPhone(
 		: validatePhone(value, requiredMessage, invalidMessage);
 }
 
-/** The number to hand over for `network`: +254 followed by 9 digits for M-Pesa, otherwise trimmed. */
 export function mobileMoneyPhoneNumber(
 	value: string,
 	network: string | null,

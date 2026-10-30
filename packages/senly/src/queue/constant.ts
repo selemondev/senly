@@ -15,7 +15,6 @@ export const QUEUE_IDS = {
 	QUEUE_PAYMENT: "payment-process",
 	QUEUE_INVOICE: "invoice-process",
 	QUEUE_SUBSCRIPTION: "subscription-process",
-	// Created only with `email: true` or `testClocks: true`, so these are not in QUEUES.
 	QUEUE_EMAIL: "email-delivery",
 	QUEUE_TEST_CLOCK: "test-clock-advance",
 } as const;

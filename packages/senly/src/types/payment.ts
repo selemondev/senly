@@ -74,7 +74,6 @@ export type Payment<Options extends SenlyOptions = SenlyOptions> = {
 	/** The pinned table set, resolved synchronously so the CLI can introspect it without booting Redis or the database. */
 	$schema: SchemaInput;
 	$api: WrappedPaymentEndpoints<SenlyEndpointTree>;
-	/** Writes app records through the drains, redaction, sampling and enrichers set in the `logger` option. */
 	logger: PublicLogger;
 } & FlattenEndpoint<SenlyEndpointTree> & {
 		testClocks: {

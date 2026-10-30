@@ -73,8 +73,7 @@ const ipv6Cidr = (base: string, prefixLength: number): Cidr => [
 	prefixLength,
 ];
 
-// IANA special-purpose registries, multicast, reserved space and the Azure WireServer/metadata host;
-// nothing here is a public webhook host.
+// IANA special-purpose registries plus multicast and reserved space; nothing here is a public webhook host.
 const BLOCKED_IPV4_RANGES: readonly Cidr[] = [
 	ipv4Cidr("0.0.0.0", 8),
 	ipv4Cidr("10.0.0.0", 8),
@@ -138,7 +137,6 @@ const isIPv6Private = (address: string) => {
 	return inRanges(value, 128, BLOCKED_IPV6_RANGES);
 };
 
-/** Throws a non-retryable `WebhookDeliveryError` unless `address` is a public IP address. */
 export const assertAllowedWebhookAddress = (address: string): void => {
 	const family = getIpFamily(address);
 	if (family === 0) {
@@ -163,7 +161,6 @@ export const assertAllowedWebhookAddress = (address: string): void => {
 	}
 };
 
-/** Resolves `hostname` and returns its addresses; rejects when any address is blocked. */
 export const resolveAllowedWebhookAddresses = async (
 	hostname: string,
 	resolveHostname: HostnameResolver,

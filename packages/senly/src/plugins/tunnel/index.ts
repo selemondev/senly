@@ -16,7 +16,6 @@ export type CloudflarePluginOptions = Record<string, never>;
 
 export type CloudflarePlugin = ReturnType<typeof cloudflare>;
 
-// `bun --hot` and other in-process reloads re-run init with fresh modules; only globalThis survives them.
 const CONNECTORS = Symbol.for("senly.tunnel.connectors");
 
 const runningConnectors = (): Map<string, Connector> => {

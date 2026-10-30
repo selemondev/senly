@@ -49,7 +49,6 @@ const recordingEmailAdapter = {
 	},
 };
 
-// Studio mode boots the queues without workers or schedulers, so only queue construction runs.
 describeRedis("queue setup from createSenly options", () => {
 	const savedStudio = process.env.SENLY_STUDIO;
 	const savedNodeEnv = process.env.NODE_ENV;

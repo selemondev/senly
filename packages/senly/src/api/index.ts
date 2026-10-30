@@ -400,7 +400,6 @@ const serializeApiError = (apiError: ApiError): Response => {
 	);
 };
 
-/** better-call validation messages read `[location.field] message`; the envelope splits them into param, location and message. */
 const parseValidationError = (error: APIError) => {
 	if (
 		String(error.status) !== "VALIDATION_ERROR" &&
@@ -418,7 +417,6 @@ const parseValidationError = (error: APIError) => {
 	};
 };
 
-/** What an in-process call rejects with: the ApiError the HTTP envelope describes, never an EndpointError wrapper. */
 export const toCallError = (thrown: unknown): unknown => {
 	const persistenceError = createPersistenceApiError(thrown);
 	if (persistenceError) return persistenceError;
@@ -956,7 +954,6 @@ type EndpointHandler<
 	context: EndpointContext<Path, Options, PaymentRequestContext>,
 ) => Promise<R>;
 
-/** better-call validates only body and query, so `params` is a Senly option `createPaymentEndpoint` enforces. */
 type PaymentEndpointOptions = EndpointOptions & { params?: z.ZodTypeAny };
 
 export function createPaymentEndpoint<
@@ -992,7 +989,6 @@ export function createPaymentEndpoint<
 		}
 
 		try {
-			// Inside the try: better-call answers a bare APIError thrown here itself, skipping the router's onError envelope.
 			if (options.params) {
 				const paramsSchema = resolveSchemaValueForVersion(
 					ctx.context.options!.version!,

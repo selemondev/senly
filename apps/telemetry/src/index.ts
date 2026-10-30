@@ -3,7 +3,6 @@ import { MAX_BODY_BYTES, telemetryBatchSchema } from "@senly/telemetry/schema";
 import type { D1Database } from "./d1";
 import { readSummary } from "./summary";
 
-// Cloudflare's Workers Rate Limiting binding.
 interface RateLimiter {
 	limit(options: { key: string }): Promise<{ success: boolean }>;
 }
@@ -17,7 +16,6 @@ export interface Env {
 const RETENTION_DAYS = 400;
 const DAY_MS = 86_400_000;
 
-// OR IGNORE drops replays: (session_id, event, client_timestamp) is unique.
 const INSERT_EVENT = `INSERT OR IGNORE INTO events (
 	received_at, client_timestamp, event, schema_version, anonymous_id, project_id, session_id,
 	package_name, senly_version, os, arch, runtime, runtime_version, ci, node_env, properties
@@ -29,7 +27,6 @@ export default {
 
 		if (pathname === "/v1/events") {
 			if (request.method !== "POST") return methodNotAllowed("POST");
-			// The IP is only a rate-limit key: it is never stored, logged or passed further.
 			const { success } = await env.EVENTS_RATE_LIMITER.limit({
 				key: request.headers.get("cf-connecting-ip") ?? "unknown",
 			});
@@ -69,7 +66,6 @@ function methodNotAllowed(allow: string): Response {
 	);
 }
 
-// Only the body is read: no header or `request.cf` value reaches storage or a log line.
 async function ingest(request: Request, db: D1Database): Promise<Response> {
 	const contentType = request.headers
 		.get("content-type")
@@ -131,8 +127,6 @@ async function ingest(request: Request, db: D1Database): Promise<Response> {
 	return new Response(null, { status: 202 });
 }
 
-// Streams the body so a client that omits or understates Content-Length still cannot push more
-// than `limit` bytes into memory. Returns null once the limit is passed.
 async function readBody(
 	request: Request,
 	limit: number,
@@ -181,8 +175,6 @@ async function summary(request: Request, env: Env): Promise<Response> {
 	return Response.json(await readSummary(env.DB, days, Date.now()));
 }
 
-// Compares SHA-256 digests byte by byte without an early exit, so the response time reveals
-// neither the token's length nor how many leading characters matched.
 async function tokensMatch(
 	presented: string,
 	expected: string,
