@@ -6,11 +6,12 @@ import { defineCommand } from "citty";
 
 import { type LoadedConfig, discoverConfig } from "../core/config";
 import { resolveDevApp, TUNNEL_KEYS } from "../core/dev-app";
-import { CliError, EXIT, toCliError } from "../core/errors";
+import { CliError, toCliError } from "../core/errors";
 import { sharedArgs } from "../core/flags";
-import { createOutput, flushOutput, type Output } from "../core/output";
+import { createOutput, type Output } from "../core/output";
 import { readEnvFiles } from "../core/project";
 import { cli } from "../core/runner";
+import { noteRun } from "../core/telemetry";
 import { type Database, openDatabase } from "./database";
 import { detectRedis } from "./init/detect-stack";
 import { readDependencies } from "./init/plan";
@@ -239,6 +240,7 @@ const checkDatabase = async (
 			),
 		];
 	}
+	noteRun({ database: database.dialect });
 
 	let live: LiveSchema;
 	try {
@@ -384,10 +386,9 @@ export const runChecks = async (opts: {
 	// .env files count even when the config didn't load; the shell wins, as in discoverConfig.
 	const env = { ...(await readEnvFiles(opts.cwd)), ...process.env };
 	checks.push(checkSecret(env, config));
-	const redis = checkRedis(
-		env,
-		detectRedis(await readDependencies(opts.cwd)) ?? "ioredis",
-	);
+	const detectedRedis = detectRedis(await readDependencies(opts.cwd));
+	if (detectedRedis !== null) noteRun({ redis: detectedRedis });
+	const redis = checkRedis(env, detectedRedis ?? "ioredis");
 
 	if (config === null) {
 		const fix = `fix the config check, then rerun ${rerun()}`;
@@ -461,9 +462,6 @@ export default defineCommand({
 						.filter(Boolean)
 						.join(", "),
 		);
-		if (failed > 0) {
-			await flushOutput();
-			process.exit(EXIT.failure);
-		}
+		if (failed > 0) noteRun({ outcome: "failure" });
 	},
 });

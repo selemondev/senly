@@ -22,7 +22,7 @@ import { createWorkers } from "../queue/workers/worker.config";
 import { initializeRedis } from "../redis";
 import { resolveQueueConnection } from "../redis/queue-connection";
 import { createRateLimiters } from "../redis/rate-limit";
-import { initRuntimeLogging } from "../runtime/logging";
+import { recordCoreBoot } from "../telemetry/boot";
 import type { PaymentContext } from "../types/context";
 import type { SenlyOptions } from "../types/init";
 import { initFetch } from "../utils/fetch";
@@ -77,9 +77,6 @@ const collectRouteSignatures = (
 export const init = async <Options extends SenlyOptions>(
 	options: Options,
 ): Promise<PaymentContext<Options>> => {
-	// First, so records emitted during adapter and Redis setup are already routed per env.
-	await initRuntimeLogging(options.appName || "Senly", options.logger);
-
 	const redisConnection = initializeRedis(options.redis);
 
 	const adapter = await getAdapter(options);
@@ -206,5 +203,6 @@ export const init = async <Options extends SenlyOptions>(
 		}
 	}
 
+	void recordCoreBoot(options, runtimeCtx);
 	return ctx as PaymentContext<Options>;
 };

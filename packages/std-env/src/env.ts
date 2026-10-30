@@ -138,6 +138,12 @@ export const ENV = Object.freeze({
 	get SENLY_TELEMETRY_ID() {
 		return getEnvVar("SENLY_TELEMETRY_ID");
 	},
+	get SENLY_TELEMETRY_DEBUG() {
+		return getEnvVar("SENLY_TELEMETRY_DEBUG");
+	},
+	get DO_NOT_TRACK() {
+		return getEnvVar("DO_NOT_TRACK");
+	},
 	get NODE_ENV() {
 		return getEnvVar("NODE_ENV", "development");
 	},

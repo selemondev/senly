@@ -12,6 +12,11 @@ import {
 } from "./lanes";
 import type { StudioInstance } from "./lanes";
 import { generatePairingToken } from "./security";
+import {
+	recordStudioLaunch,
+	type StudioLaunchRecord,
+	studioLaunchProperties,
+} from "./telemetry";
 
 export class StudioFlagError extends Error {}
 
@@ -99,6 +104,8 @@ export const launchStudio = async (input: {
 	env: NodeJS.ProcessEnv;
 	pickPort(preferred?: number): Promise<number>;
 	openBrowser(url: string): Promise<void>;
+	/** Defaults to sending `studio.launch`; the returned promise is never awaited. */
+	recordLaunch?(record: StudioLaunchRecord): Promise<void>;
 }): Promise<StudioSession> => {
 	process.env.SENLY_STUDIO = "1";
 	const resolved = await resolveInstance({
@@ -152,6 +159,17 @@ export const launchStudio = async (input: {
 
 	if (input.flags.open)
 		await input.openBrowser(devPairingUrl ?? localPairingUrl);
+
+	void (input.recordLaunch ?? recordStudioLaunch)({
+		properties: () =>
+			studioLaunchProperties({
+				database: instance.options.database,
+				readOnly,
+				devUi: input.flags.devUiPort !== undefined,
+			}),
+		cwd: input.cwd,
+		telemetry: instance.options.telemetry,
+	});
 
 	return {
 		url,

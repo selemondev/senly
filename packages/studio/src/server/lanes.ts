@@ -16,6 +16,7 @@ export type StudioInstance = {
 		version?: string;
 		database?: unknown;
 		testClocks?: boolean;
+		telemetry?: unknown;
 	};
 	$schema?: {
 		schemaVersion?: string;

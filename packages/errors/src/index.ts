@@ -62,6 +62,15 @@ export class ApiError extends Error {
 	}
 }
 
+/** True for an ApiError, including one built by a second installed copy of this package, where `instanceof` fails. */
+export const isApiError = (value: unknown): value is ApiError =>
+	value instanceof ApiError ||
+	(value instanceof Error &&
+		"errorCode" in value &&
+		typeof value.errorCode === "string" &&
+		"statusCode" in value &&
+		typeof value.statusCode === "number");
+
 export class IdempotencyKeyRequiredError extends ApiError {
 	constructor(scope: string) {
 		super(
