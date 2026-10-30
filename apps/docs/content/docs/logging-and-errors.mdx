@@ -1,0 +1,214 @@
+---
+title: Logging and errors
+description: Logging and errors setup and usage, app logger, log drains, redaction, sampling, enrichers, API errors and the HTTP error body.
+---
+
+The billing instance writes structured log records to the drains the app picks, and its server-side calls reject with an `ApiError` that carries a stable code.
+
+## App logger
+
+`billing.logger` writes the app's own records through the same drains, redaction, sampling and enrichers as billing records.
+
+<include meta='twoslash title="src/cancel.ts"'>
+	../../snippets/app-logger.ts
+</include>
+
+| Method                         | Writes                                                                                |
+| ------------------------------ | ------------------------------------------------------------------------------------- |
+| `info(message, fields?)`       | An `info` record                                                                      |
+| `warn(message, fields?)`       | A `warn` record                                                                       |
+| `logWarning(message, fields?)` | A `warn` record, and prints the message to the terminal as well                       |
+| `error(error, fields?)`        | An `error` record from an `Error` or a string, with its name, message, code and stack |
+| `set(fields)`                  | No record; adds `fields` to every later record from `billing.logger`                  |
+| `flush()`                      | No record; resolves once buffered records reach the drains                            |
+
+Every record from `billing.logger` carries `domain: "app"` and `runtime.service` set to `appName`. `fields` accepts any keys. These keys have fixed shapes:
+
+| Key       | Fields                                                                                                                        |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `actor`   | `userId`, `customerId`, `accountId`, `workspaceId`                                                                            |
+| `payment` | `paymentIntentId`, `invoiceId`, `subscriptionId`, `amount`, `currency`, `status`                                              |
+| `request` | `requestId`, `method`, `route`, `statusCode`, `durationMs`, `userAgent`, `ip`                                                 |
+| `audit`   | `action`, `objectType`, `objectId`, `reason`                                                                                  |
+| `outcome` | `success`, `failed`, `ignored`, `duplicate`, `duplicate_work_skipped`, `degraded`, `replayed`, `retried`, `started` or `info` |
+| `action`  | A string, such as `subscription.cancel`                                                                                       |
+| `details` | Any value                                                                                                                     |
+
+## Logger options
+
+The `logger` option in `createSenly` sets where records go and what they contain.
+
+<include meta='twoslash title="src/billing.ts"'>
+	../../snippets/logging.ts
+</include>
+
+| Option         | Value                                                                                                    |
+| -------------- | -------------------------------------------------------------------------------------------------------- |
+| `drain`        | One drain that receives batches of records                                                               |
+| `drains`       | Functions that each receive one record at a time                                                         |
+| `pipeline`     | Batch size and interval, retries and buffer size for every drain, or `false` to send each record at once |
+| `onDrainError` | Called with the error and the number of records a drain dropped                                          |
+| `redact`       | Keys, patterns, phone numbers and emails to mask                                                         |
+| `sampling`     | The share of records kept per level, and rules for records always kept                                   |
+| `enrichers`    | Functions that add fields to every record                                                                |
+
+Each record passes through the enrichers, then redaction, then sampling, then the drains. Fields that an enricher adds are redacted like any other field.
+
+### Drains and delivery
+
+A drain receives an array of records and sends them anywhere: a log service, a file or the console. `createConsoleDrain()` prints each record as one JSON line.
+
+<include meta='twoslash title="src/billing.ts"'>
+	../../snippets/log-delivery.ts
+</include>
+
+A drain that throws or rejects is retried. Without `pipeline`, records go out in batches of 20 or every 2 seconds, whichever comes first, with up to 3 attempts and exponential backoff, and at most 1,000 records wait in the buffer.
+
+| `pipeline` field       | Value                                                      |
+| ---------------------- | ---------------------------------------------------------- |
+| `batch.size`           | Records per batch. Default `20`.                           |
+| `batch.intervalMs`     | Longest wait before a batch goes out. Default `2000`.      |
+| `retry.maxAttempts`    | Attempts per batch. Default `3`.                           |
+| `retry.backoff`        | `exponential`, `linear` or `fixed`. Default `exponential`. |
+| `retry.initialDelayMs` | Delay before the first retry                               |
+| `retry.maxDelayMs`     | Longest delay between retries                              |
+| `maxBufferSize`        | Most records waiting to be sent. Default `1000`.           |
+
+Each function in `drains` gets one record per call, with the same retries. `billing.logger.flush()` resolves once every buffered record has reached the drains.
+
+### Redaction
+
+Redaction is on by default and masks these values in every record:
+
+| Masked                                                                                                             | Replaced with |
+| ------------------------------------------------------------------------------------------------------------------ | ------------- |
+| Keys such as `authorization`, `cookie`, `password`, `secret`, `token`, `api_key`, `signature` and `webhook_secret` | `[redacted]`  |
+| Phone keys: `phone`, `phone_number`, `msisdn`, `normalized_msisdn`                                                 | `[redacted]`  |
+| Raw payload keys: `raw`, `payload`, `raw_payload`, `callback`                                                      | `[redacted]`  |
+| Phone numbers in text, in international form or Kenyan form such as `0712345678`                                   | `****678`     |
+| Card numbers in text                                                                                               | `****4242`    |
+| Bearer tokens                                                                                                      | `Bearer ***`  |
+| JSON Web Tokens                                                                                                    | `eyJ***.***`  |
+
+Key matching ignores case, dashes and underscores: `apiKey` and `API-KEY` both match `api_key`. Emails stay visible unless `redactEmails` is `true`.
+
+| `redact` field        | Value                                                                         |
+| --------------------- | ----------------------------------------------------------------------------- |
+| `keys`                | More keys to mask, such as `["national_id"]`                                  |
+| `patterns`            | Regular expressions to mask in text, replaced with `[redacted]`               |
+| `phonePatterns`       | Regular expressions that replace the default phone number patterns            |
+| `redactEmails`        | `true` masks `email` and `customer_email` keys. Default `false`.              |
+| `redactPhoneNumbers`  | `false` keeps phone numbers. Default `true`.                                  |
+| `redactValuePatterns` | `false` keeps card numbers, tokens and phone numbers in text. Default `true`. |
+| `includeRawPayloads`  | `true` keeps raw payload keys. Default `false`.                               |
+| `maxDepth`            | Deepest nesting level read. Default `32`.                                     |
+| `enabled`             | `false` turns redaction off                                                   |
+
+`redactLogValue(value, config)` and `redactStringValue(text, config)` apply the same rules to any value outside the logger.
+
+### Sampling
+
+Sampling decides which records reach the drains:
+
+- **`rates`** keeps a percentage of records per level, from `0` to `100`. A level without a rate keeps every record.
+- **`keep`** lists rules that always keep a matching record. A rule matches on `level`, `outcome`, `domain`, `provider`, a `statusCode` at or above a value, or a `durationMs` at or above a value.
+
+Error records, records with `outcome: "failed"` and requests that answered with status 400 or above are always kept.
+
+### Enrichers
+
+An enricher receives each record and returns a new record, nothing, or a promise of either. `createEnricher` types the function. `createRuntimeEnricher({ service, environment, version })` merges those values into the record's `runtime` field. An enricher that throws is skipped.
+
+## API errors
+
+Server-side calls such as `billing.customers.retrieve` reject with an `ApiError`, the same error the HTTP response describes.
+
+<include meta='twoslash title="src/customers.ts"'>
+	../../snippets/errors.ts
+</include>
+
+| `ApiError` field | Value                                                            |
+| ---------------- | ---------------------------------------------------------------- |
+| `errorCode`      | Stable code, such as `CUSTOMER_NOT_FOUND`                        |
+| `statusCode`     | HTTP status, such as `404`                                       |
+| `message`        | Readable message, such as `No customer found with id: 'cus_123'` |
+| `context`        | Extra details, when the error has any                            |
+
+`isApiError(value)` returns `true` for any `ApiError`, including one thrown by a second installed copy of `@senly/core`. An unexpected failure, such as a database driver error Senly does not map to a code, rejects with the original error, and `isApiError` returns `false` for it.
+
+### Validation errors
+
+Input that fails validation rejects with `errorCode: "VALIDATION_ERROR"` and status `400`. `context.param` names the field, and `context.location` names where the field was sent: `body`, `query` or `path`.
+
+<include meta='twoslash title="src/customers.ts"'>
+	../../snippets/validation.ts
+</include>
+
+### Error codes
+
+`SENLY_BASE_ERROR_CODES` lists every built-in code with its default message, and `billing.$ERROR_CODES` holds the same list:
+
+```ts twoslash title="src/error-codes.ts"
+import { SENLY_BASE_ERROR_CODES } from "@senly/core/errors";
+
+SENLY_BASE_ERROR_CODES.CUSTOMER_NOT_FOUND;
+// { code: "CUSTOMER_NOT_FOUND", message: "Customer not found" }
+```
+
+## HTTP error body
+
+Every error response from `billing.handler` has the same JSON body, typed as `ApiErrorEnvelope`:
+
+```json
+{
+	"error": {
+		"type": "api_error",
+		"code": "CUSTOMER_NOT_FOUND",
+		"status": 404,
+		"message": "No customer found with id: 'cus_01923f3a-7c2e-7000-8000-000000000001'",
+		"timestamp": 1793395703608
+	}
+}
+```
+
+| Field        | Value                                                                  |
+| ------------ | ---------------------------------------------------------------------- |
+| `type`       | `api_error`, `invalid_request_error`, `plugin_error` or `server_error` |
+| `code`       | The same code as `ApiError.errorCode`                                  |
+| `status`     | The HTTP status                                                        |
+| `message`    | Readable message                                                       |
+| `param`      | The field that failed validation                                       |
+| `location`   | `body`, `query` or `path`, for validation errors                       |
+| `plugin_id`  | The plugin that raised a `plugin_error`                                |
+| `request_id` | The request id, when the error has one                                 |
+| `context`    | Extra details, when the error has any                                  |
+| `timestamp`  | Time of the error in milliseconds since 1970                           |
+
+A validation error carries `param` and `location` at the top level:
+
+```json
+{
+	"error": {
+		"type": "invalid_request_error",
+		"code": "VALIDATION_ERROR",
+		"status": 400,
+		"message": "Invalid value for 'email': Invalid email address",
+		"param": "email",
+		"location": "body",
+		"timestamp": 1793395703608
+	}
+}
+```
+
+A client reads the body with the `ApiErrorEnvelope` type:
+
+<include meta='twoslash title="src/read-customer.ts"'>
+	../../snippets/error-envelope.ts
+</include>
+
+## Exports
+
+| Import path          | Exports                                                                                                                                                                                                                                                                                                                                                                         |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@senly/core/logger` | `createConsoleDrain`, `createDrain`, `createEnricher`, `createRuntimeEnricher`, `redactLogValue`, `redactStringValue`, `shouldKeepLog`, and the types `LoggerOptions`, `PublicLogger`, `LogDrain`, `LogDrainRecord`, `LogEnricher`, `LogFields`, `LogFieldInput`, `LogLevel`, `LogOutcome`, `RedactionConfig`, `SamplingConfig`, `DrainPipelineOptions`, `LogDrainErrorHandler` |
+| `@senly/core/errors` | `ApiError`, `isApiError`, `SENLY_BASE_ERROR_CODES`, the `ApiErrorEnvelope` type and the error classes built on `ApiError`                                                                                                                                                                                                                                                       |
