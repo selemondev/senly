@@ -1,5 +1,7 @@
+import type { CliCommandProperties } from "@senly/telemetry";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { CliTelemetry } from "../../src/core/telemetry";
 import { main, runCli } from "../../src/main";
 import { useNpxRunner } from "../npx-runner";
 import {
@@ -333,5 +335,36 @@ describe("listen", () => {
 		expect(JSON.parse(out().split("\n")[0] ?? "").data.callbackUrl).toBe(
 			"https://pay-dev.example.com/payment_intents/callback",
 		);
+	});
+
+	it("sends no telemetry after Ctrl+C", async () => {
+		app = await startDevApp((request, response) => {
+			if (request.path.endsWith("/tunnel/status"))
+				return json(response, 200, CONNECTED);
+			response.writeHead(200, { "content-type": "text/event-stream" });
+			response.write(": keepalive 1\n\n");
+		});
+		const sent: CliCommandProperties[] = [];
+		const telemetry: CliTelemetry = {
+			shouldShowNotice: async () => false,
+			markNoticeShown: async () => {},
+			send: async (properties) => {
+				sent.push(properties);
+			},
+		};
+
+		const exit = runCli(
+			main,
+			["listen", "--cwd", project.dir, "--url", app.url, "--json"],
+			{ telemetry },
+		).catch((error: unknown) => {
+			if (error instanceof ExitCalled) return error.code;
+			throw error;
+		});
+		await vi.waitFor(() => expect(out()).toContain("callbackUrl"));
+		process.emit("SIGINT");
+
+		expect(await exit).toBe(0);
+		expect(sent).toEqual([]);
 	});
 });

@@ -15,6 +15,7 @@ import { CliError, EXIT } from "../core/errors";
 import type { Output } from "../core/output";
 import { detectProject, runCommand } from "../core/project";
 import { cli, quote } from "../core/runner";
+import { noteRun } from "../core/telemetry";
 import { type Database, openDatabase } from "./database";
 
 export interface MigrationArgs {
@@ -93,6 +94,7 @@ export const confirmChange = async (
 	}
 	const ok = await confirm({ message });
 	if (isCancel(ok) || !ok) {
+		noteRun({ outcome: "cancelled" });
 		output.outro("Nothing changed.");
 		return false;
 	}

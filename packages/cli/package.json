@@ -46,6 +46,7 @@
     "@senly/core": "workspace:*",
     "@senly/schema": "workspace:*",
     "@senly/shared": "workspace:*",
+    "@senly/telemetry": "workspace:*",
     "citty": "^0.2.2",
     "jiti": "^2.7.0"
   },
