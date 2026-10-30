@@ -79,6 +79,9 @@ export type SenlyOptions = {
 
 	/** Turns on test clocks and the M-PESA simulator for clocked customers; startup throws when NODE_ENV is production. */
 	testClocks?: boolean | undefined;
+
+	/** Anonymous usage telemetry; also off with DO_NOT_TRACK=1 or SENLY_TELEMETRY=0. */
+	telemetry?: { enabled?: boolean; debug?: boolean } | undefined;
 };
 
 export type RateLimitOptions = {

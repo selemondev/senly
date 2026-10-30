@@ -13,15 +13,16 @@ import { env, isDevelopment, isProductionEnv } from "@senly/std-env";
 import { SENLY_SCHEMA_VERSION } from "@/core/db/schema";
 import { resolveSenlyTablesAtVersion } from "@/core/schema-registry";
 
-import { getEndpoints, router } from "../api";
+import { getEndpoints, router, toCallError } from "../api";
 import { runWithAdapter } from "../context";
 import { realClock } from "../context/clock";
+import type { ApiErrorEnvelope } from "../errors";
 import { pluginIdToNamespace } from "../plugins/runtime";
 import { pluginSchemasToSchemaPlugins } from "../plugins/schema-bridge";
 import type { SenlyWrappedEndpoint } from "../plugins/types";
 import { isSimulatorRequest } from "../providers/daraja/simulator/deliver";
 import { createRateLimiters } from "../redis/rate-limit";
-import { createServiceAppLogger } from "../runtime/logging";
+import { createServiceAppLogger, initRuntimeLogging } from "../runtime/logging";
 import type { PaymentContext, TestClockResponse } from "../types/context";
 import type { SenlyOptions } from "../types/init";
 import type {
@@ -93,17 +94,24 @@ const wrapEndpoints = (
 			wrapped[key] = async (data?: unknown, options?: SenlyCallOptions) => {
 				const { params, rest } = splitPathParams(paramNames, data);
 				const method = endpoint.options?.method;
-				if (method === "GET" || method === "DELETE") {
-					return endpoint({ ...(params && { params }), query: rest ?? {} });
+				try {
+					if (method === "GET" || method === "DELETE") {
+						return await endpoint({
+							...(params && { params }),
+							query: rest ?? {},
+						});
+					}
+					// Writes that dedupe demand a key; a fresh one per call matches an HTTP client sending its own.
+					return await endpoint({
+						...(params && { params }),
+						body: rest,
+						headers: {
+							"idempotency-key": options?.idempotencyKey ?? crypto.randomUUID(),
+						},
+					});
+				} catch (error) {
+					throw toCallError(error);
 				}
-				// Writes that dedupe demand a key; a fresh one per call matches an HTTP client sending its own.
-				return endpoint({
-					...(params && { params }),
-					body: rest,
-					headers: {
-						"idempotency-key": options?.idempotencyKey ?? crypto.randomUUID(),
-					},
-				});
 			};
 		} else if (typeof value === "object" && value !== null) {
 			wrapped[key] = wrapEndpoints(value as Record<string, EndpointLike>);
@@ -152,7 +160,11 @@ const createPluginNamespaceProxy = <Options extends SenlyOptions>(
 			);
 		}
 
-		return (route as SenlyWrappedEndpoint)(data);
+		try {
+			return await (route as SenlyWrappedEndpoint)(data);
+		} catch (error) {
+			throw toCallError(error);
+		}
 	};
 
 	return new Proxy(callable, {
@@ -284,11 +296,15 @@ export const initSenly = <Options extends SenlyOptions>(
 		throw new TestClocksNotAllowedInProductionError(env.NODE_ENV ?? "unset");
 	}
 
-	const logger = createServiceAppLogger(options);
-	// Under introspection nothing may boot, so the context promise never settles.
+	// Under introspection nothing may boot, so logging stays unconfigured and the context promise never settles.
+	const loggingConfigured = isSchemaIntrospectionRun()
+		? Promise.resolve()
+		: initRuntimeLogging(options.appName || "Senly", options.logger);
+	const logger = createServiceAppLogger(options, loggingConfigured);
+	// Logging is configured first, so records emitted during adapter and Redis setup are already routed per env.
 	const senlyContext = isSchemaIntrospectionRun()
 		? (new Promise<never>(() => {}) as Promise<PaymentContext<Options>>)
-		: initFn(options);
+		: loggingConfigured.then(() => initFn(options));
 
 	if (!options.database) {
 		throw new SenlyError(
@@ -413,7 +429,7 @@ export const initSenly = <Options extends SenlyOptions>(
 									: "Billing failed to start. The server log has the cause.",
 							timestamp: realClock.now().getTime(),
 						},
-					},
+					} satisfies ApiErrorEnvelope,
 					{ status: 500 },
 				);
 			}
@@ -441,7 +457,7 @@ export const initSenly = <Options extends SenlyOptions>(
 							message: "Request body is larger than 1 MB.",
 							timestamp: realClock.now().getTime(),
 						},
-					},
+					} satisfies ApiErrorEnvelope,
 					{ status: 413 },
 				);
 			}

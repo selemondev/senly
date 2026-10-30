@@ -27,6 +27,7 @@ import {
 	runCommand,
 } from "../../core/project";
 import { invokingRunner, quote } from "../../core/runner";
+import { noteRun } from "../../core/telemetry";
 import {
 	AGENT_IDS,
 	AGENT_LABELS,
@@ -554,6 +555,7 @@ export const createInit = ({
 				});
 			}
 			chosen.framework = framework;
+			noteRun({ framework, packageManager });
 			const answers: EnvAnswers = {};
 
 			let database: DatabaseId;
@@ -577,6 +579,7 @@ export const createInit = ({
 				database = "postgres";
 			}
 			chosen.database = database;
+			noteRun({ database });
 			if (interactive && !("DATABASE_URL" in project.env)) {
 				answers.databaseUrl = answer(
 					await prompts.password({
@@ -608,6 +611,7 @@ export const createInit = ({
 				redis = "ioredis";
 			}
 			chosen.redis = redis;
+			noteRun({ redis });
 
 			const config =
 				args.config === undefined
@@ -684,6 +688,7 @@ export const createInit = ({
 				}
 			}
 			chosen.agents = agents;
+			noteRun({ agents });
 
 			const plan = await planInit({
 				project,
@@ -919,6 +924,7 @@ export const createInit = ({
 						rerun(),
 					)
 				) {
+					noteRun({ outcome: "cancelled" });
 					output.outro("Nothing written.");
 					return;
 				}

@@ -30,11 +30,8 @@ export interface Output {
 	table(rows: string[][]): void;
 	diff(path: string, before: string | null, after: string): void;
 	result(data: unknown): void;
-	/**
-	 * Renders the error, then exits with `error.exit`. It can't wait for a backed-up pipe, so it relies on runCli making
-	 * Node's stdio blocking; error documents are far below a pipe buffer anyway.
-	 */
-	fail(error: CliError): never;
+	/** Renders the error: one JSON document on stdout in json mode, else three lines on stderr. runCli then exits. */
+	printError(error: CliError): void;
 }
 
 const backedUp = new Set<NodeJS.WriteStream>();
@@ -155,10 +152,8 @@ export const createOutput = (opts: {
 			diff: drop,
 			result: (data) =>
 				write(process.stdout, `${JSON.stringify({ ok: true, data })}\n`),
-			fail: (error) => {
-				write(process.stdout, renderError(error, { json }));
-				return process.exit(error.exit);
-			},
+			printError: (error) =>
+				write(process.stdout, renderError(error, { json })),
 		};
 	}
 
@@ -196,9 +191,7 @@ export const createOutput = (opts: {
 		result: (data) => {
 			if (typeof data === "string") write(process.stdout, `${data}\n`);
 		},
-		fail: (error) => {
-			errorLine(renderError(error, { json, color: errorColor }));
-			return process.exit(error.exit);
-		},
+		printError: (error) =>
+			errorLine(renderError(error, { json, color: errorColor })),
 	};
 };

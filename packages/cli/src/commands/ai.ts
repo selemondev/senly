@@ -12,6 +12,7 @@ import { sharedArgs } from "../core/flags";
 import { createOutput, type Output } from "../core/output";
 import { detectProject, exists, type PackageManager } from "../core/project";
 import { cli, quote } from "../core/runner";
+import { noteRun } from "../core/telemetry";
 import { senlyBlock, senlySkill } from "./agents/block";
 import {
 	AGENT_LABELS,
@@ -420,9 +421,11 @@ export default defineCommand({
 			select: pickInteractively,
 		});
 		if (picked === null) {
+			noteRun({ outcome: "cancelled" });
 			output.outro("Nothing run.");
 			return;
 		}
+		noteRun({ agents: [picked] });
 		const installed = await ensureInstalled(picked, process.env, task);
 		const { agent } = installed;
 

@@ -114,6 +114,19 @@
         "typescript": "7.0.2",
       },
     },
+    "apps/telemetry": {
+      "name": "@senly/telemetry-collector",
+      "version": "0.0.0",
+      "dependencies": {
+        "@senly/telemetry": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "^1.4.3",
+        "typescript": "7.0.2",
+        "vitest": "^5.0.5",
+        "wrangler": "^4.151.1",
+      },
+    },
     "apps/ui-playground": {
       "name": "@senly/ui-playground",
       "version": "0.0.0",
@@ -154,6 +167,7 @@
         "@senly/core": "workspace:*",
         "@senly/schema": "workspace:*",
         "@senly/shared": "workspace:*",
+        "@senly/telemetry": "workspace:*",
         "citty": "^0.2.2",
         "jiti": "^2.7.0",
       },
@@ -298,6 +312,7 @@
         "@senly/schema": "workspace:*",
         "@senly/shared": "workspace:*",
         "@senly/std-env": "workspace:*",
+        "@senly/telemetry": "workspace:*",
         "@senly/webhooks": "workspace:*",
         "better-auth": "^1.7.10",
         "better-call": "1.4.4",
@@ -360,6 +375,7 @@
         "@lezer/highlight": "^1.2.5",
         "@senly/core": "workspace:*",
         "@senly/logger": "workspace:*",
+        "@senly/telemetry": "workspace:*",
         "@senly/ui": "workspace:*",
         "@tanstack/react-hotkeys": "^0.14.5",
         "@tanstack/react-pacer": "^0.24.1",
@@ -463,6 +479,19 @@
       },
       "peerDependencies": {
         "svelte": ">=5.29.0",
+      },
+    },
+    "packages/telemetry": {
+      "name": "@senly/telemetry",
+      "version": "0.0.0",
+      "dependencies": {
+        "@senly/std-env": "workspace:*",
+        "zod": "^4.6.7",
+      },
+      "devDependencies": {
+        "@types/bun": "^1.4.3",
+        "typescript": "7.0.2",
+        "vitest": "^5.0.5",
       },
     },
     "packages/ui": {
@@ -1270,6 +1299,10 @@
     "@senly/studio-reference": ["@senly/studio-reference@workspace:packages/studio/reference"],
 
     "@senly/svelte": ["@senly/svelte@workspace:packages/svelte"],
+
+    "@senly/telemetry": ["@senly/telemetry@workspace:packages/telemetry"],
+
+    "@senly/telemetry-collector": ["@senly/telemetry-collector@workspace:apps/telemetry"],
 
     "@senly/ui": ["@senly/ui@workspace:packages/ui"],
 

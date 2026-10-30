@@ -13,6 +13,12 @@ import pkg from "../package.json" with { type: "json" };
 import { CliError, EXIT, toCliError } from "./core/errors";
 import { createOutput, flushOutput } from "./core/output";
 import { cli } from "./core/runner";
+import {
+	type CliTelemetry,
+	defaultTelemetry,
+	takeRunNote,
+	telemetryNotice,
+} from "./core/telemetry";
 
 // Lazy so `--help` and each command load only what they need. Listed in the order a new user runs them.
 const subCommands: SubCommandsDef = {
@@ -25,6 +31,7 @@ const subCommands: SubCommandsDef = {
 	clock: () => import("./commands/clock").then((m) => m.default),
 	agents: () => import("./commands/agents").then((m) => m.default),
 	ai: () => import("./commands/ai").then((m) => m.default),
+	telemetry: () => import("./commands/telemetry").then((m) => m.default),
 };
 
 export const main = defineCommand({
@@ -68,12 +75,19 @@ const camelCase = (name: string): string =>
 const kebabCase = (name: string): string =>
 	name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 
-/** The first flag in `rawArgs` that `args` doesn't define, as typed. citty would otherwise ignore it. */
-const findUnknownFlag = (
-	args: ArgsDef,
-	rawArgs: string[],
-): string | undefined => {
-	const known = new Set(["help", "h"]);
+type FlagScan = {
+	/** Kebab-case names of the defined flags passed, in order, without their values. */
+	flags: string[];
+	/** The first flag in `rawArgs` that `args` doesn't define, as typed. citty would otherwise ignore it. */
+	unknown: string | undefined;
+	cwd: string | undefined;
+};
+
+const scanFlags = (args: ArgsDef, rawArgs: string[]): FlagScan => {
+	const canonical = new Map([
+		["help", "help"],
+		["h", "help"],
+	]);
 	const takesValue = new Set<string>();
 	for (const [name, def] of Object.entries(args)) {
 		if (def.type === "positional") continue;
@@ -81,34 +95,57 @@ const findUnknownFlag = (
 			"alias" in def && def.alias !== undefined ? [def.alias].flat() : [];
 		for (const alias of [name, ...aliases]) {
 			for (const form of [alias, camelCase(alias), kebabCase(alias)]) {
-				known.add(form);
-				if (def.type === "boolean") known.add(`no-${form}`);
+				canonical.set(form, kebabCase(name));
+				if (def.type === "boolean")
+					canonical.set(`no-${form}`, kebabCase(name));
 				else takesValue.add(form);
 			}
 		}
 	}
+	const flags = new Set<string>();
+	let cwd: string | undefined;
 	for (let index = 0; index < rawArgs.length; index++) {
 		const arg = rawArgs[index] ?? "";
-		if (arg === "--") return undefined;
+		if (arg === "--") break;
 		if (!arg.startsWith("-") || arg === "-") continue;
-		const [flag = "", value] = arg.replace(/^--?/, "").split("=", 2);
+		const body = arg.replace(/^--?/, "");
+		const equals = body.indexOf("=");
+		const flag = equals === -1 ? body : body.slice(0, equals);
 		const names = arg.startsWith("--") ? [flag] : [...flag];
-		const unknown = names.find((name) => !known.has(name));
-		if (unknown !== undefined)
-			return arg.startsWith("--") ? `--${unknown}` : `-${unknown}`;
+		for (const name of names) {
+			const known = canonical.get(name);
+			if (known === undefined) {
+				const unknown = arg.startsWith("--") ? `--${name}` : `-${name}`;
+				return { flags: [...flags], unknown, cwd };
+			}
+			flags.add(known);
+		}
+		const last = names.at(-1) ?? "";
 		// A string flag's value is the next word, even one that starts with a dash.
-		if (value === undefined && takesValue.has(names.at(-1) ?? "")) index++;
+		const value =
+			equals !== -1
+				? body.slice(equals + 1)
+				: takesValue.has(last)
+					? rawArgs[++index]
+					: undefined;
+		if (canonical.get(last) === "cwd") cwd = value;
 	}
-	return undefined;
+	return { flags: [...flags], unknown: undefined, cwd };
 };
+
+const SLUG = /^[a-z0-9-]{1,40}$/;
+const ERROR_CODE = /^[A-Z0-9_]{1,64}$/;
+const MAX_DURATION_MS = 86_400_000;
 
 export const runCli = async (
 	root: CommandDef,
 	rawArgs: string[],
+	{ telemetry = defaultTelemetry }: { telemetry?: CliTelemetry } = {},
 ): Promise<void> => {
-	// Node writes to pipes asynchronously, so process.exit (below or in Output.fail) would cut off queued output, e.g. a
-	// large `--json` result piped into jq. Blocking pipe writes finish before exit; tsc does the same. The handle is
-	// Node-internal; Bun has none and relies on flushOutput instead.
+	const startedAt = performance.now();
+	// Node writes to pipes asynchronously, so process.exit below would cut off queued output, e.g. a large `--json` result
+	// piped into jq. Blocking pipe writes finish before exit; tsc does the same. The handle is Node-internal; Bun has none
+	// and relies on flushOutput instead.
 	for (const stream of [process.stdout, process.stderr]) {
 		const handle = "_handle" in stream ? stream._handle : undefined;
 		if (
@@ -122,6 +159,10 @@ export const runCli = async (
 	}
 	const json = rawArgs.includes("--json");
 	const output = createOutput({ json });
+	takeRunNote();
+	let ran: { path: string[]; flags: string[]; cwd?: string } | undefined;
+	let failure: CliError | undefined;
+	let noticeShown = false;
 	try {
 		if (
 			rawArgs.length === 0 ||
@@ -141,10 +182,13 @@ export const runCli = async (
 		}
 		const { cmd, parent, path } = await resolveTarget(root, rawArgs);
 		// Commands without `run` only route to subcommands; citty reports anything unknown there.
-		const flag =
+		const scan =
 			cmd.run === undefined
 				? undefined
-				: findUnknownFlag((await resolveValue(cmd.args)) ?? {}, rawArgs);
+				: scanFlags((await resolveValue(cmd.args)) ?? {}, rawArgs);
+		if (path.length > 0)
+			ran = { path, flags: scan?.flags ?? [], cwd: scan?.cwd };
+		const flag = scan?.unknown;
 		if (flag !== undefined) {
 			if (!json) await showUsage(cmd, parent);
 			throw new CliError({
@@ -155,26 +199,70 @@ export const runCli = async (
 				exit: EXIT.usage,
 			});
 		}
+		if (
+			!json &&
+			path[0] !== "telemetry" &&
+			(await telemetry.shouldShowNotice())
+		) {
+			process.stderr.write(`${telemetryNotice()}\n\n`);
+			await telemetry.markNoticeShown();
+			noticeShown = true;
+		}
 		await runCommand(root, { rawArgs });
 	} catch (error) {
 		// citty throws a CLIError (not exported) for unknown commands and missing or invalid arguments.
 		if (error instanceof Error && error.name === "CLIError") {
 			const { cmd, parent, path } = await resolveTarget(root, rawArgs);
 			if (!json) await showUsage(cmd, parent);
-			output.fail(
-				new CliError({
-					code: "USAGE",
-					message: stripVTControlCharacters(error.message),
-					why: "The command or its arguments weren't recognised.",
-					fix: cli(...path, "--help"),
-					exit: EXIT.usage,
-				}),
-			);
+			failure = new CliError({
+				code: "USAGE",
+				message: stripVTControlCharacters(error.message),
+				why: "The command or its arguments weren't recognised.",
+				fix: cli(...path, "--help"),
+				exit: EXIT.usage,
+			});
+		} else {
+			failure = toCliError(error);
 		}
-		output.fail(toCliError(error));
+		output.printError(failure);
 	}
 	// The user's billing file may open clients (Redis, a database pool) at module scope that keep the event loop alive, so a
 	// finished command exits instead of waiting on them, once its output is flushed. Long-running commands never get here.
 	await flushOutput();
-	process.exit(EXIT.ok);
+	const note = takeRunNote();
+	// The run that prints the notice sends nothing; an interrupted run exits without waiting on the network.
+	if (ran !== undefined && !noticeShown && note.interrupted !== true) {
+		await telemetry.send(
+			{
+				command: ran.path[0] ?? "",
+				subcommand: ran.path[1] ?? null,
+				flags: ran.flags.filter((name) => SLUG.test(name)),
+				framework: note.framework ?? null,
+				database: note.database ?? null,
+				redis: note.redis ?? null,
+				packageManager: note.packageManager ?? null,
+				agents: note.agents ?? [],
+				outcome:
+					failure === undefined
+						? (note.outcome ?? "success")
+						: failure.code === "CANCELLED"
+							? "cancelled"
+							: "failure",
+				errorCode:
+					failure === undefined
+						? null
+						: ERROR_CODE.test(failure.code)
+							? failure.code
+							: "UNEXPECTED",
+				durationMs: Math.min(
+					Math.round(performance.now() - startedAt),
+					MAX_DURATION_MS,
+				),
+			},
+			ran.cwd,
+		);
+	}
+	process.exit(
+		failure?.exit ?? (note.outcome === "failure" ? EXIT.failure : EXIT.ok),
+	);
 };
