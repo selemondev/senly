@@ -1,5 +1,6 @@
 // senly.$api takes raw `{ body, query, params }`; the flattened senly.customers.* surface takes one object and splits path params out of it.
 // Real Postgres and Redis, because only a committed write proves the call ran the router's handler.
+import { isApiError } from "@senly/errors";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Currency, PaymentIntentStatus, PaymentProviders } from "@senly/shared";
 import { Redis } from "ioredis";
@@ -218,6 +219,31 @@ describeIntegration("instance in-process api surface", () => {
 		expect(refund).toMatchObject({
 			amount: 10_000,
 			payment_intent_id: intent.id,
+		});
+	}, 30_000);
+
+	it("rejects a missing customer with an ApiError carrying the code and status", async () => {
+		const error = await senly.customers
+			.retrieve({ id: "cus_01923f3a-7c2e-7000-8000-0000000000ff" })
+			.catch((thrown: unknown) => thrown);
+
+		expect(isApiError(error)).toBe(true);
+		expect(error).toMatchObject({
+			errorCode: "CUSTOMER_NOT_FOUND",
+			statusCode: 404,
+		});
+	}, 30_000);
+
+	it("rejects invalid input with a VALIDATION_ERROR ApiError naming the field", async () => {
+		const error = await senly.customers
+			.create({ email: "not-an-email", first_name: "Ada" })
+			.catch((thrown: unknown) => thrown);
+
+		expect(isApiError(error)).toBe(true);
+		expect(error).toMatchObject({
+			errorCode: "VALIDATION_ERROR",
+			statusCode: 400,
+			context: { param: "email", location: "body" },
 		});
 	}, 30_000);
 });

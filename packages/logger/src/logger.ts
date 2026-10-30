@@ -438,9 +438,12 @@ const TERMINAL_CONTEXT_FIELDS = [
 export class RuntimeLogger<T extends object = LogFields> {
 	private emitted = false;
 	private logger: RequestLogger<T>;
+	private timestamp: string | undefined;
 
-	constructor(logger: RequestLogger<T>) {
+	/** `timestamp` replaces the emit time on the next event, for records logged earlier than they emit. */
+	constructor(logger: RequestLogger<T>, timestamp?: string) {
 		this.logger = logger;
+		this.timestamp = timestamp;
 	}
 
 	set(fields: LogFieldInput) {
@@ -494,6 +497,8 @@ export class RuntimeLogger<T extends object = LogFields> {
 			const event = this.logger.emit(
 				fields ? (redactFields(fields) as never) : undefined,
 			);
+			if (event && this.timestamp) event.timestamp = this.timestamp;
+			this.timestamp = undefined;
 			return await trackEmit(processEvent(event));
 		} catch {
 			return null;
@@ -536,9 +541,10 @@ export const initRuntimeLogger = async (
 	registerExitFlush();
 };
 
-export const createLogContext = (fields?: LogFieldInput) =>
+export const createLogContext = (fields?: LogFieldInput, timestamp?: string) =>
 	new RuntimeLogger(
 		createLogger(redactFields(fields ?? {}), { _deferDrain: true }),
+		timestamp,
 	);
 
 export const createRequestLog = (input: {
@@ -581,25 +587,49 @@ export const createPaymentLog = (fields: LogFieldInput) =>
 export const createWorkerLog = (fields: LogFieldInput) =>
 	createLogContext({ domain: "queue", ...fields });
 
-export const createAppLogger = (fields: LogFieldInput = {}): PublicLogger => {
+export interface AppLoggerOptions {
+	/** Records wait until this settles, then emit with the fields and time they were logged with. */
+	until?: Promise<unknown> | undefined;
+}
+
+export const createAppLogger = (
+	fields: LogFieldInput = {},
+	options: AppLoggerOptions = {},
+): PublicLogger => {
 	let context: LogFieldInput = {
 		domain: "app",
 		...fields,
 	};
+	let queued: Array<() => void> | null = options.until ? [] : null;
+	const release = () => {
+		const runs = queued ?? [];
+		queued = null;
+		for (const run of runs) run();
+	};
+	const released = options.until?.then(release, release);
 
 	const emit = (
 		level: "info" | "warn" | "error",
 		messageOrError: string | Error,
-		fields?: LogFieldInput,
+		recordFields?: LogFieldInput,
+		onEmit?: () => void,
 	) => {
-		const logger = createLogContext(context);
-		if (level === "error") {
-			logger.error(messageOrError, fields);
-		} else if (level === "warn") {
-			logger.warn(String(messageOrError), fields);
-		} else {
-			logger.info(String(messageOrError), fields);
-		}
+		const recordContext = { ...context };
+		const snapshot = recordFields && { ...recordFields };
+		const timestamp = new Date().toISOString();
+		const run = () => {
+			onEmit?.();
+			const logger = createLogContext(recordContext, timestamp);
+			if (level === "error") {
+				logger.error(messageOrError, snapshot);
+			} else if (level === "warn") {
+				logger.warn(String(messageOrError), snapshot);
+			} else {
+				logger.info(String(messageOrError), snapshot);
+			}
+		};
+		if (queued) queued.push(run);
+		else run();
 	};
 
 	return {
@@ -616,14 +646,16 @@ export const createAppLogger = (fields: LogFieldInput = {}): PublicLogger => {
 			emit("warn", message, fields);
 		},
 		logWarning(message, fields) {
-			ttyLogger.warn(redactStringValue(message, config.redact));
-			emit("warn", message, fields);
+			emit("warn", message, fields, () =>
+				ttyLogger.warn(redactStringValue(message, config.redact)),
+			);
 		},
 		error(error, fields) {
 			emit("error", error, fields);
 		},
-		flush() {
-			return flushRuntimeLogs();
+		async flush() {
+			await released;
+			await flushRuntimeLogs();
 		},
 	};
 };

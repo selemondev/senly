@@ -3,6 +3,7 @@ import type { DatabaseDriverError } from "@senly/errors/types";
 import type {
 	EndpointContext,
 	EndpointOptions,
+	Status,
 	StrictEndpoint,
 } from "better-call";
 import {
@@ -16,6 +17,7 @@ import * as z from "zod";
 
 import { realClock } from "../context/clock";
 import { runWithEndpointContext } from "../context/endpoint-context";
+import type { ApiErrorEnvelope } from "../errors";
 import { isSenlyPluginError } from "../plugins/runtime";
 import { createRateLimiters } from "../redis/rate-limit";
 import type { PaymentContext, PaymentRequestContext } from "../types/context";
@@ -393,8 +395,49 @@ const serializeApiError = (apiError: ApiError): Response => {
 				timestamp: apiError.timestamp ?? realClock.now().getTime(),
 				...(apiError.context && { context: apiError.context }),
 			},
-		},
+		} satisfies ApiErrorEnvelope,
 		{ status: apiError.statusCode ?? 500, headers: apiError.headers },
+	);
+};
+
+/** better-call validation messages read `[location.field] message`; the envelope splits them into param, location and message. */
+const parseValidationError = (error: APIError) => {
+	if (
+		String(error.status) !== "VALIDATION_ERROR" &&
+		error.body?.code !== "VALIDATION_ERROR"
+	) {
+		return null;
+	}
+	const msg = error.body?.message ?? error.message;
+	const match = msg?.match(/\[(\w+)\.(\w+)\]\s*(.*)/);
+	const param = match?.[2] ?? "unknown";
+	return {
+		param,
+		location: match?.[1] ?? "body",
+		message: `Invalid value for '${param}': ${match?.[3] ?? msg}`,
+	};
+};
+
+/** What an in-process call rejects with: the ApiError the HTTP envelope describes, never an EndpointError wrapper. */
+export const toCallError = (thrown: unknown): unknown => {
+	const persistenceError = createPersistenceApiError(thrown);
+	if (persistenceError) return persistenceError;
+
+	const error = thrown instanceof EndpointError ? thrown.cause : thrown;
+	if (!(error instanceof APIError)) return error;
+
+	const validation = parseValidationError(error);
+	if (validation) {
+		return new ApiError(validation.message, "VALIDATION_ERROR", 400, {
+			param: validation.param,
+			location: validation.location,
+		});
+	}
+	return new ApiError(
+		error.body?.message ?? error.message,
+		String(error.body?.code ?? error.status),
+		// SAFETY: better-call derives `statusCode` from the same HTTP status table `Status` lists.
+		error.statusCode as Status,
 	);
 };
 
@@ -840,27 +883,20 @@ export const router = <O extends SenlyOptions>(ctx: PaymentContext<O>) => {
 			const error = thrown instanceof EndpointError ? thrown.cause : thrown;
 
 			if (error instanceof APIError) {
-				if (
-					error.status === ("VALIDATION_ERROR" as string) ||
-					error.body?.code === "VALIDATION_ERROR"
-				) {
-					const msg = error.body?.message ?? error.message;
-					const match = msg?.match(/\[(\w+)\.(\w+)\]\s*(.*)/);
-					const location = match?.[1] ?? "body";
-					const field = match?.[2] ?? "unknown";
-					const message = match?.[3] ?? msg;
+				const validation = parseValidationError(error);
+				if (validation) {
 					return Response.json(
 						{
 							error: {
 								type: "invalid_request_error",
 								code: "VALIDATION_ERROR",
 								status: 400,
-								message: `Invalid value for '${field}': ${message}`,
-								param: field,
-								location,
+								message: validation.message,
+								param: validation.param,
+								location: validation.location,
 								timestamp: realClock.now().getTime(),
 							},
-						},
+						} satisfies ApiErrorEnvelope,
 						{ status: 400 },
 					);
 				}
@@ -868,12 +904,12 @@ export const router = <O extends SenlyOptions>(ctx: PaymentContext<O>) => {
 					{
 						error: {
 							type: "api_error",
-							code: error.body?.code ?? error.status,
+							code: String(error.body?.code ?? error.status),
 							status: error.statusCode,
 							message: error.body?.message ?? error.message,
 							timestamp: realClock.now().getTime(),
 						},
-					},
+					} satisfies ApiErrorEnvelope,
 					{ status: error.statusCode },
 				);
 			}
@@ -892,7 +928,7 @@ export const router = <O extends SenlyOptions>(ctx: PaymentContext<O>) => {
 							plugin_id: error.pluginId,
 							timestamp: realClock.now().getTime(),
 						},
-					},
+					} satisfies ApiErrorEnvelope,
 					{ status: error.statusCode },
 				);
 			}
@@ -905,7 +941,7 @@ export const router = <O extends SenlyOptions>(ctx: PaymentContext<O>) => {
 						message: "An unexpected error occurred",
 						timestamp: realClock.now().getTime(),
 					},
-				},
+				} satisfies ApiErrorEnvelope,
 				{ status: 500 },
 			);
 		},
