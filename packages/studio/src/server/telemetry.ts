@@ -10,14 +10,11 @@ import { resolveSqlExecutor } from "../lanes/database/executor";
 import { CONNECTOR_VERSION } from "../version";
 
 export type StudioLaunchRecord = {
-	/** Built only once telemetry is known to be on, since it inspects the app's database option. */
 	properties: () => StudioLaunchProperties;
 	cwd: string;
-	/** The app's `createSenly({ telemetry })` option, read from the loaded instance and so unchecked. */
 	telemetry?: unknown;
 };
 
-/** `sqlAccess` is whether the database lane can read through `database`, decided exactly as the lane decides it. */
 export const studioLaunchProperties = (input: {
 	database: unknown;
 	readOnly: boolean;
@@ -54,7 +51,6 @@ const telemetryOptions = (option: unknown): TelemetryOptions => {
 	return options;
 };
 
-/** Records and sends `studio.launch` when telemetry is on. Never rejects; launch does not await it. */
 export const recordStudioLaunch = async (
 	record: StudioLaunchRecord,
 	create: (
@@ -71,7 +67,5 @@ export const recordStudioLaunch = async (
 		if (!client.enabled) return;
 		client.record("studio.launch", record.properties());
 		await client.flush();
-	} catch {
-		// Telemetry never affects Studio.
-	}
+	} catch {}
 };

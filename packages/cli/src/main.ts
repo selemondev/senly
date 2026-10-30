@@ -76,7 +76,6 @@ const kebabCase = (name: string): string =>
 	name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 
 type FlagScan = {
-	/** Kebab-case names of the defined flags passed, in order, without their values. */
 	flags: string[];
 	/** The first flag in `rawArgs` that `args` doesn't define, as typed. citty would otherwise ignore it. */
 	unknown: string | undefined;
@@ -230,7 +229,6 @@ export const runCli = async (
 	// finished command exits instead of waiting on them, once its output is flushed. Long-running commands never get here.
 	await flushOutput();
 	const note = takeRunNote();
-	// The run that prints the notice sends nothing; an interrupted run exits without waiting on the network.
 	if (ran !== undefined && !noticeShown && note.interrupted !== true) {
 		await telemetry.send(
 			{

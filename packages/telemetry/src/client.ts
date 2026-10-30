@@ -23,19 +23,16 @@ export const TELEMETRY_TIMEOUT_MS = 1500;
 export type TelemetryClientOptions = TelemetryOptions & {
 	packageName: TelemetryPackageName;
 	senlyVersion: string;
-	/** Directory used to derive the project id; defaults to the process working directory. */
 	cwd?: string;
 };
 
 export type TelemetryClient = {
 	readonly enabled: boolean;
 	readonly debug: boolean;
-	/** Validates and queues one event; invalid or excess events are dropped. Never throws. */
 	record<E extends TelemetryEventName>(
 		event: E,
 		properties: TelemetryPropertiesFor<E>,
 	): void;
-	/** Sends queued events in one request, giving up after {@link TELEMETRY_TIMEOUT_MS}. Never rejects. */
 	flush(): Promise<void>;
 };
 
@@ -61,7 +58,6 @@ function encodeWithinLimit(events: TelemetryEvent[]): string {
 	return body;
 }
 
-/** Resolves the opt-out rules once, then returns a client that records and sends events. Never rejects. */
 export async function createTelemetry(
 	options: TelemetryClientOptions,
 ): Promise<TelemetryClient> {
@@ -141,13 +137,11 @@ export async function createTelemetry(
 					controller.abort();
 					resolve();
 				}, TELEMETRY_TIMEOUT_MS);
-				// A pending send must not keep a finished CLI process alive.
 				if (typeof timer === "object" && "unref" in timer) timer.unref();
 			});
 			try {
 				await Promise.race([send(pending, controller.signal), timeout]);
 			} catch {
-				// Telemetry failures are never surfaced to the host application.
 			} finally {
 				clearTimeout(timer);
 			}
@@ -155,7 +149,6 @@ export async function createTelemetry(
 	};
 }
 
-/** Whether the CLI should print the first-run notice: telemetry is on and the notice was never recorded as shown. */
 export async function shouldShowNotice(
 	options?: TelemetryOptions,
 ): Promise<boolean> {
@@ -166,12 +159,10 @@ export async function shouldShowNotice(
 	);
 }
 
-/** Returns whether the setting was written. */
 export function markNoticeShown(): Promise<boolean> {
 	return updateTelemetrySettings({ noticeShownAt: new Date().toISOString() });
 }
 
-/** Stores the user's choice from `senly telemetry enable|disable`. Returns whether the setting was written. */
 export function setTelemetryEnabled(enabled: boolean): Promise<boolean> {
 	return updateTelemetrySettings({ enabled });
 }

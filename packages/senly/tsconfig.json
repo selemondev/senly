@@ -1,6 +1,5 @@
 {
   "extends": "../../tsconfig.base.json",
-  // package.json is listed because src/telemetry/boot.ts imports it as JSON.
   "include": ["./src", "./tests/types", "./package.json"],
   "compilerOptions": {
     "paths": {

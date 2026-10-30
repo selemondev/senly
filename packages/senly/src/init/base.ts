@@ -101,7 +101,6 @@ const wrapEndpoints = (
 							query: rest ?? {},
 						});
 					}
-					// Writes that dedupe demand a key; a fresh one per call matches an HTTP client sending its own.
 					return await endpoint({
 						...(params && { params }),
 						body: rest,
@@ -296,12 +295,10 @@ export const initSenly = <Options extends SenlyOptions>(
 		throw new TestClocksNotAllowedInProductionError(env.NODE_ENV ?? "unset");
 	}
 
-	// Under introspection nothing may boot, so logging stays unconfigured and the context promise never settles.
 	const loggingConfigured = isSchemaIntrospectionRun()
 		? Promise.resolve()
 		: initRuntimeLogging(options.appName || "Senly", options.logger);
 	const logger = createServiceAppLogger(options, loggingConfigured);
-	// Logging is configured first, so records emitted during adapter and Redis setup are already routed per env.
 	const senlyContext = isSchemaIntrospectionRun()
 		? (new Promise<never>(() => {}) as Promise<PaymentContext<Options>>)
 		: loggingConfigured.then(() => initFn(options));
@@ -410,7 +407,6 @@ export const initSenly = <Options extends SenlyOptions>(
 			try {
 				ctx = await senlyContext;
 			} catch (error) {
-				// Frameworks answer a thrown error with a bare 500; in development the cause is the fix.
 				logger.error(
 					error instanceof Error ? error : new Error(String(error)),
 					{

@@ -104,7 +104,6 @@ export const launchStudio = async (input: {
 	env: NodeJS.ProcessEnv;
 	pickPort(preferred?: number): Promise<number>;
 	openBrowser(url: string): Promise<void>;
-	/** Defaults to sending `studio.launch`; the returned promise is never awaited. */
 	recordLaunch?(record: StudioLaunchRecord): Promise<void>;
 }): Promise<StudioSession> => {
 	process.env.SENLY_STUDIO = "1";

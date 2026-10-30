@@ -14,13 +14,10 @@ type Detected = Pick<
 >;
 
 export type RunNote = Partial<Detected> & {
-	/** `cancelled` for a declined confirmation; `failure` when the command reports failure without throwing. */
 	outcome?: "cancelled" | "failure";
-	/** Set when the user stopped the command with Ctrl+C; that run sends nothing. */
 	interrupted?: true;
 };
 
-/** The seam runCli talks to; tests pass a fake because telemetry is always off under a test runner. */
 export interface CliTelemetry {
 	shouldShowNotice(): Promise<boolean>;
 	markNoticeShown(): Promise<void>;
@@ -32,12 +29,10 @@ export interface CliTelemetry {
 
 let note: RunNote = {};
 
-/** Merges what the running command detected or decided into its `cli.command` event. */
 export const noteRun = (patch: RunNote): void => {
 	note = { ...note, ...patch };
 };
 
-/** Returns the current run's notes and clears them for the next run. */
 export const takeRunNote = (): RunNote => {
 	const taken = note;
 	note = {};

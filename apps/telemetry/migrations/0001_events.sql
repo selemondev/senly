@@ -1,4 +1,3 @@
--- Retention: the Worker's daily cron deletes rows whose received_at is older than 400 days.
 CREATE TABLE events (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	received_at TEXT NOT NULL,

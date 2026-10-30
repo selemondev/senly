@@ -172,7 +172,6 @@ type DocumentedEndpoint = {
 	/** Registered schemas are erased to `z.any()` at runtime and arrive as `bodySchemaName` instead. */
 	body: unknown;
 	bodySchemaName: string | null;
-	/** The endpoint's `params` schema; path params are documented from it so the docs match validation. */
 	params: unknown;
 };
 
@@ -512,7 +511,6 @@ export const readVersionedSchema = (
 	return schema instanceof z.ZodType ? schema : null;
 };
 
-// Registered `params` schemas resolve per version, like request bodies.
 const buildPathParamSchemas = (
 	version: ApiVersion,
 	value: unknown,

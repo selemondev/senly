@@ -27,8 +27,6 @@ interface Day {
 export async function readSummary(db: D1Database, days: number, now: number) {
 	const since = new Date(now - days * DAY_MS).toISOString();
 
-	// `installs` counts distinct anonymous ids. Positional GROUP BY keeps the `value` alias from
-	// colliding with json_each's own `value` column.
 	const grouped = async (value: string, filter = "", from = "events") => {
 		const { results } = await db
 			.prepare(
