@@ -34,7 +34,6 @@ beforeEach(() => {
 		addEventListener() {},
 		removeEventListener() {},
 	}));
-	// happy-dom has no layout; both charts size themselves from their container.
 	vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
 		DOMRect.fromRect({ width: WIDTH, height: HEIGHT }),
 	);
@@ -58,17 +57,12 @@ async function settleReact() {
 	});
 }
 
-// Recharts' axis labels depend on its own text measurement, which happy-dom
-// cannot do, so the SVG is compared by its drawn drawnPaths, not by the outline.
 function withoutPlot(host: HTMLElement) {
 	const plot = host.querySelector(".recharts-responsive-container");
 	plot?.replaceWith(document.createComment("plot"));
 	return host;
 }
 
-// reka-ui's roving focus puts the tab stop, dir, focus-outline reset and data-orientation on
-// the group and items, where Base UI uses per-item tabindex (VueFoundation's documented
-// ToggleGroup difference); as-child also merges the consumer's class before the item's own.
 function withoutRovingFocus(host: HTMLElement) {
 	for (const node of host.querySelectorAll<HTMLElement>(
 		"[data-slot='toggle-group'], [data-slot='toggle-group-item']",
@@ -91,7 +85,6 @@ function withoutRovingFocus(host: HTMLElement) {
 	return host;
 }
 
-// Recharts' rounded-rect template wraps lines mid-path; compare with that whitespace collapsed.
 const drawnPaths = (host: HTMLElement, selector: string) =>
 	Array.from(host.querySelectorAll(selector), (node) => [
 		node.getAttribute("class"),
@@ -249,7 +242,6 @@ describe("UsageChart behaviour", () => {
 		).toEqual(["210 req", "50 req"]);
 		expect(wrapper.find(".recharts-tooltip-cursor").exists()).toBe(true);
 		expect(wrapper.findAll(".recharts-active-dot")).toHaveLength(2);
-		// Recharts paints the line cursor and active dots over the areas and under the axes.
 		const order = Array.from(
 			svg.element.children,
 			(node) => node.getAttribute("class") ?? "",
@@ -287,19 +279,16 @@ describe("UsageChart behaviour", () => {
 		expect(wrapper.get(".recharts-tooltip-cursor").classes()).toContain(
 			"recharts-rectangle",
 		);
-		// Enter toggles the tooltip but keeps the day, like recharts.
 		await svg.trigger("keydown", { key: "Enter" });
 		expect(wrapper.find(".senly-chart__tooltip").exists()).toBe(false);
 		await svg.trigger("keydown", { key: "Enter" });
 		expect(wrapper.get(".senly-chart__tooltip-label").text()).toBe("Jun 2");
 		await svg.trigger("blur");
 		expect(wrapper.find(".senly-chart__tooltip").exists()).toBe(false);
-		// Refocusing does not reopen the tooltip; the next arrow resumes from the kept day.
 		await svg.trigger("focus");
 		expect(wrapper.find(".senly-chart__tooltip").exists()).toBe(false);
 		await svg.trigger("keydown", { key: "ArrowRight" });
 		expect(wrapper.get(".senly-chart__tooltip-label").text()).toBe("Jun 3");
-		// Hovering a day takes over from the keyboard; leaving the chart then hides the tooltip.
 		await svg.trigger("mousemove", { clientX: WIDTH - 1, clientY: 100 });
 		await svg.trigger("mouseleave");
 		expect(wrapper.find(".senly-chart__tooltip").exists()).toBe(false);
@@ -317,7 +306,6 @@ describe("UsageChart behaviour", () => {
 		await svg.trigger("focus");
 		await svg.trigger("pointerup");
 		expect(wrapper.find(".senly-chart__tooltip").exists()).toBe(false);
-		// The click still seeds the keyboard index, so the first arrow moves to the second day.
 		await svg.trigger("keydown", { key: "ArrowRight" });
 		expect(wrapper.get(".senly-chart__tooltip-label").text()).toBe("Jun 2");
 		wrapper.unmount();

@@ -158,7 +158,6 @@
 	let successTitleElement = $state<HTMLHeadingElement>();
 	let formElement = $state<HTMLFormElement>();
 
-	// Uncontrolled fields start from their default* prop; every change is written to the bindable so `bind:` works.
 	const initial = untrack(() => ({
 		discountCode: defaultDiscountCode,
 		email: defaultEmail,
@@ -226,11 +225,9 @@
 	);
 
 	let business = $state(false);
-	// What "Paid with" shows, taken at submit so a later network change or a mount at "succeeded" can't misreport it.
 	let paidWith = $state<RenderableNode | null>(null);
 	let errors = $state<CheckoutFieldErrors>(NO_CHECKOUT_FIELD_ERRORS);
 
-	// Keeps the last applied code and error so their rows can collapse after they clear.
 	let shownDiscount = $state(untrack(() => discount));
 	let shownError = $state(untrack(() => discountError));
 	const failed = $derived(status === "failed");
@@ -241,7 +238,6 @@
 	});
 	const showFailure = $derived(failed && !failureDismissed);
 	const failureText = $derived(error ?? CHECKOUT_DEFAULTS.failureMessage);
-	// Keeps the last failure so its row can collapse on retry instead of snapping shut.
 	let shownFailure = $state<RenderableNode>(untrack(() => failureText));
 	$effect(() => {
 		if (failed) shownFailure = failureText;
@@ -249,7 +245,6 @@
 	let announcement = $state("");
 	let typing = $state(false);
 	let hadDiscount = untrack(() => Boolean(discount));
-	// Tracked from focus events because the row holding focus turns inert in the same update that applies or removes the code.
 	let focusInDiscount = false;
 	const appliedCode = $derived(discount?.code);
 	const visibleDiscount = $derived(discount ?? shownDiscount);
@@ -258,8 +253,6 @@
 		if (discount) shownDiscount = discount;
 	});
 
-	// Runs on the code appearing or clearing, not on every new discount object, and before the browser drops
-	// focus from the row that went inert.
 	$effect.pre(() => {
 		const applied = appliedCode !== undefined;
 		untrack(() => {
@@ -275,8 +268,6 @@
 			if (applied) setDiscountOpen(false);
 			if (focusWasInside) {
 				const target = applied ? () => discountRemove : () => discountToggle;
-				// The code clears after focus moves so the panel's focusout still sees a code and does not
-				// report the close a second time.
 				void tick().then(() => {
 					target()?.focus();
 					if (applied) setDiscountCode("");
@@ -305,7 +296,6 @@
 		});
 	});
 
-	// A code that changes while the input is unfocused (filled by the host) gets a drawn caret so the typing reads.
 	$effect(() => {
 		const code = discountCode;
 		if (!code || document.activeElement === untrack(() => discountInput)) {
@@ -334,7 +324,6 @@
 		const timer = window.setTimeout(() => (receipt = true), CHECKOUT_RECEIPT_DELAY_MS);
 		return () => clearTimeout(timer);
 	});
-	// The receipt stays mounted while it fades out, so the form fades in over it rather than over an empty pane.
 	let receiptMounted = $state(untrack(() => receipt));
 	$effect(() => {
 		if (receipt) {
@@ -345,7 +334,6 @@
 		return () => clearTimeout(timer);
 	});
 	let payFocused = false;
-	// The form goes inert as the receipt shows; a keyboard user on Pay lands on the receipt heading instead of <body>.
 	$effect(() => {
 		if (receipt && payFocused) {
 			payFocused = false;
@@ -356,7 +344,6 @@
 	const applying = $derived(discountStatus === "applying");
 	const revealOpen = $derived(discountOpen && !discount);
 	const showAddDiscount = $derived(!revealOpen && !discount);
-	// Once the payment starts, the summary is a record: the discount controls fade out and stop taking input.
 	const discountLocked = $derived(processing || succeeded || receipt);
 	const methodLocked = $derived(processing || succeeded);
 	const subscription = $derived(mode === "subscription");
@@ -935,7 +922,7 @@
 							>{#if processing}<RenderNode node={approveText} />{:else if succeeded}<RenderNode
 									node={successText}
 								/>{/if}</p
-						><!-- The failure sits above the terms so the mandate stays on screen during a retry; its row animates its height. --><p
+						><p
 							class="senly-checkout__sr-only"
 							role="alert"
 							>{#if showFailure}<RenderNode node={failureText} />{/if}</p
@@ -949,7 +936,7 @@
 										>{/if}</p
 								></div
 							></div
-						><!-- The approval line and the terms share one cell, so the form never changes height while processing. --><div
+						><div
 							class="senly-checkout__message"
 							data-state={processing ? "approve" : "terms"}
 							><p class="senly-checkout__approve" aria-hidden="true" inert={!processing}

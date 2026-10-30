@@ -25,7 +25,6 @@ export const snippets = {
 	usage: usage.trimEnd(),
 } as const;
 
-/** The checkout page in each framework, with the file name the reader would save it as. */
 export const uiCheckoutSnippets: Record<
 	Framework,
 	{ name: string; code: string }

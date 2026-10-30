@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 
 import { s3StorageAdapter } from "@/core/storage/s3-storage-adapter";
 
-// Presigning is a local signing operation, so the URL can be asserted offline.
 const client = new S3Client({
 	region: "us-east-1",
 	credentials: { accessKeyId: "AKIATESTTESTTEST", secretAccessKey: "secret" },

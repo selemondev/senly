@@ -24,7 +24,6 @@ const js = await Bun.build({
 });
 if (!js.success) fail("js", js.logs);
 
-// Bun has emitted entries whose export lists name bindings it dropped; load each one so that fails here.
 for (const output of js.outputs) {
 	if (output.kind !== "entry-point") continue;
 	try {

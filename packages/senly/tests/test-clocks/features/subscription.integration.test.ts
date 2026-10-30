@@ -1,4 +1,3 @@
-// Trial → first charge at trial end → monthly renewals, all paid through the M-PESA simulator.
 import { BillingInterval, Currency, Price, Product } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 

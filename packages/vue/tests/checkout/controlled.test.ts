@@ -24,7 +24,6 @@ afterEach(() => {
 	document.body.innerHTML = "";
 });
 
-/** Mounts `component` the way `v-model:<prop>` compiles: the parent owns the value and writes back each update. */
 function mountWithModel<Value>(
 	component: Component,
 	props: CheckoutProps | PrepaidCreditsProps,

@@ -1,4 +1,3 @@
-// Shipped in the package so the server, CLI and plugins resolve a version pin to the same table set.
 import type { TableVersionLayer } from "../versioning.js";
 import {
 	compileSchemaAtVersion,

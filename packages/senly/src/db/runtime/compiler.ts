@@ -22,7 +22,6 @@ import { compileRelations, generateRelationsSource } from "./relations";
 export { generateRelationsSource } from "./relations";
 
 export type DrizzleProvider = "pg" | "postgres" | "postgresql" | "mysql";
-// The Portable Schema owns the dialect names; re-exported so every layer uses the same ones.
 export type { Dialect };
 
 export type PortableSchemaInput = SchemaIR;
@@ -224,7 +223,6 @@ const runtimeColumn = (
 			}
 		}
 	};
-	// MySQL has no array type, so arrays lower to `json` there, matching the SQL generator.
 	if (col.array) {
 		if (dialect === "mysql") return mysql.json(name) as DrizzleColumnBuilder;
 		const base = build() as DrizzleColumnBuilder;
@@ -330,7 +328,6 @@ const compileRuntime = (
 				let item = builder.on(...(cols as [never, ...never[]])) as {
 					where?: (condition: unknown) => unknown;
 				};
-				// MySQL lowers partial-index predicates to a generated column with no query effect, so only PostgreSQL compiles them.
 				if (index.where && dialect === "postgres")
 					item = (item.where?.(sql.raw(index.where)) as typeof item) ?? item;
 				items.push(item);
@@ -370,7 +367,6 @@ const literalCode = (value: PortableDefault | JsonDefault): string => {
 	return typeof value === "string" ? JSON.stringify(value) : String(value);
 };
 
-// Unlike the committed-artifact generator, enums map to varchar here instead of native enum types.
 const columnTypeCode = (
 	dialect: Dialect,
 	col: ColumnIR,

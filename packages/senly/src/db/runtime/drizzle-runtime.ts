@@ -29,7 +29,6 @@ export const createDrizzleRuntime = (
 	const provider = resolveProvider(connection, options.provider);
 	const dialect = providerToDialect(provider);
 
-	// The one place an arbitrary driver is narrowed to the surface the query layer uses.
 	const client = connection as RuntimeClient;
 
 	const compiledSchema: CompiledDrizzleSchema | null = options.portableSchema

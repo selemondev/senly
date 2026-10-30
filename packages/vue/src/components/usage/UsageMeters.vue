@@ -17,7 +17,7 @@ export type UsageMetersProps = {
 	meters: UsageMeter[];
 	title?: VNodeChild;
 	period?: string;
-	/** Bound by `@upgrade`; the upgrade button only shows when a listener exists, as in React. */
+	/** Bound by `@upgrade`; the upgrade button shows only when bound. */
 	onUpgrade?: () => void;
 	formatNumber?: (n: number) => string;
 	upgradeLabel?: VNodeChild;
@@ -42,7 +42,6 @@ const showUpgrade = computed(
 const showFooter = computed(
 	() => showUpgrade.value || sharedReset.value !== undefined,
 );
-// A custom formatter can return any string, so only the default format rolls.
 const rolls = computed(() => props.formatNumber === defaultFormatNumber);
 const rows = computed(() =>
 	props.meters.map((meter) => ({

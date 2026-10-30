@@ -34,7 +34,6 @@ function SwatchGrid({ swatches }: { swatches: Swatch[] }) {
 	);
 }
 
-/** Rendered once per pane so light and dark stay identical. */
 function Showcase() {
 	return (
 		<>
@@ -72,7 +71,6 @@ function Pane({ theme }: { theme: "light" | "dark" }) {
 	);
 }
 
-/** Base UI portals mount on <body>, so theme <body> after the last-touched pane; the light pane re-asserts its own palette. */
 function usePortalThemeFollowsPane(mode: Mode) {
 	useEffect(() => {
 		const body = document.body;

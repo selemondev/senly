@@ -132,7 +132,6 @@ describe.skipIf(skip !== null)(
 			);
 		});
 
-		// The endpoint tree erases Better Call's endpoint type; direct calls restore only its call shape.
 		const invoke = async (
 			endpoint: unknown,
 			input: {
@@ -214,7 +213,6 @@ describe.skipIf(skip !== null)(
 			return seeded;
 		};
 
-		// An automatically charged subscription with one OPEN invoice, as the dunning flow expects.
 		const seedChargedSubscription = async (status: SubscriptionStatus) => {
 			const seeded = await seedSubscription();
 			await kit.pool.query(
@@ -294,7 +292,6 @@ describe.skipIf(skip !== null)(
 			return rows[0]?.status;
 		};
 
-		// Rows written by one transaction share its xmin, so equal xmins prove one transaction.
 		const txOfEvent = async (type: string, objectId: string) => {
 			const { rows } = await kit.pool.query<{ tx: string }>(
 				"select xmin::text as tx from events where type = $1 and object_id = $2 order by created_at desc limit 1",

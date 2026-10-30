@@ -174,7 +174,6 @@ type AcquireParams = {
 	lockedUntil?: Date;
 };
 
-/** Raw outcome only: route handlers go through `claimIdempotencyRecord`, since an `in_progress` or `failed` record belongs to another request. */
 export const acquireIdempotencyRecord = async (
 	ctx: IdempotencyStoreContext,
 	params: AcquireParams,
@@ -220,7 +219,6 @@ export const completeIdempotencyRecord = async (
 	ctx: IdempotencyStoreContext,
 	params: {
 		recordId: string;
-		/** Full-precision `locked_until` (epoch ms) held by the current owner. */
 		lockToken: number;
 		responseBody: unknown;
 		responseStatus: number;
@@ -245,7 +243,6 @@ export const failIdempotencyRecord = async (
 	ctx: IdempotencyStoreContext,
 	params: {
 		recordId: string;
-		/** Full-precision `locked_until` (epoch ms) held by the current owner. */
 		lockToken: number;
 		errorBody: unknown;
 	},
@@ -264,7 +261,6 @@ export const failIdempotencyRecord = async (
 	return record;
 };
 
-/** Lets the handler run only for `acquired`; a completed key replays its stored response, an in-flight key is a retryable 409, a failed key must be retried under a new key. */
 export const claimIdempotencyRecord = async (
 	ctx: IdempotencyStoreContext,
 	params: AcquireParams,

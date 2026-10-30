@@ -4,8 +4,6 @@
 	min-height: 14rem;
 }
 
-/* A stretched meters card shares the extra height between its rows, so the footer stays at the
-   bottom edge and the dividers stay evenly spaced. */
 .ui-usage-demo__meters .senly-usage-meters__list {
 	flex: 1;
 }

@@ -11,16 +11,12 @@
 		side = "bottom",
 		align = "start",
 		sideOffset = 6,
-		// Base UI's default, so the popup never sits flush with the viewport edge.
 		collisionPadding = 5,
 		ref = $bindable(null),
 		children,
 		...rest
 	}: Props = $props();
-	// The CSS reads Base UI's positioner variables; display: block undoes bits-ui's inline flex column.
 
-	// Mirrors the browser's focus-visible heuristic, which bits-ui's activedescendant focus never triggers:
-	// keys switch to keyboard, a press or a pointer moving onto an option switches back.
 	let keyboardNav = $state(false);
 
 	function onPointerMove(event: PointerEvent) {

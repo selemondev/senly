@@ -82,7 +82,6 @@ describe("PricingTable behaviour", () => {
 		).toBe("yearly");
 		await wrapper.findAll(".senly-pricing-table__cta")[1]!.trigger("click");
 		expect(onSelect).toHaveBeenCalledWith("pro", "yearly");
-		// Starter has no yearly price, so it is still bought monthly.
 		await wrapper.findAll(".senly-pricing-table__cta")[0]!.trigger("click");
 		expect(onSelect).toHaveBeenLastCalledWith("starter", "monthly");
 	});

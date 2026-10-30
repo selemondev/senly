@@ -7,7 +7,6 @@ export type SqlDialect = "postgres" | "mysql";
 export interface Database {
 	dialect: SqlDialect;
 	query: QueryFn;
-	/** Runs `fn` with every query on one connection, so session settings and `begin`/`commit` apply to all of them. */
 	withConnection<T>(fn: (query: QueryFn) => Promise<T>): Promise<T>;
 	close(): Promise<void>;
 }
@@ -63,7 +62,6 @@ const fromPgPool = (pool: unknown): Database => {
 };
 
 const fromMysqlPool = (pool: unknown): Database => {
-	// A callback pool exposes its promise twin through promise(); a mysql2/promise pool already is one.
 	const promised = hasMethod(pool, "promise") ? call(pool, "promise") : pool;
 	const run =
 		(target: unknown): QueryFn =>
@@ -88,8 +86,6 @@ const fromMysqlPool = (pool: unknown): Database => {
 	};
 };
 
-// Straight to the driver connection, so Kysely plugins (CamelCasePlugin and friends) don't rewrite catalog rows. The
-// object is a raw CompiledQuery; drivers read only `sql` and `parameters`.
 const runOnConnection =
 	(connection: unknown): QueryFn =>
 	async (sql, params) => {
@@ -152,7 +148,6 @@ const fromDialect = async (
 	});
 };
 
-// Kysely names its adapters PostgresAdapter and MysqlAdapter; third-party dialects (Neon, PGlite) reuse them.
 const dialectFromKysely = (kyselyDialect: unknown): SqlDialect | null => {
 	const adapter = hasMethod(kyselyDialect, "createAdapter")
 		? call(kyselyDialect, "createAdapter")

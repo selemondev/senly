@@ -1,7 +1,5 @@
 import { isDevelopment } from "@senly/std-env";
 
-// Embedded because the package build does not copy `.cer` assets into `dist/`; on rotation, replace both.
-
 export const SANDBOX_CERTIFICATE = `-----BEGIN CERTIFICATE-----
 MIIGgDCCBWigAwIBAgIKMvrulAAAAARG5DANBgkqhkiG9w0BAQsFADBbMRMwEQYK
 CZImiZPyLGQBGRYDbmV0MRkwFwYKCZImiZPyLGQBGRYJc2FmYXJpY29tMSkwJwYD
@@ -81,7 +79,6 @@ gYoPHrJ92ToadnFCCpOlLKWc0xVxANofy6fqreOVboPO0qTAYpoXakmgeRNLUiar
 
 export type MpesaEnvironment = "sandbox" | "production";
 
-/** Matches `BASE_URLS`: a development `NODE_ENV` targets the sandbox host. */
 export const resolveMpesaEnvironment = (): MpesaEnvironment =>
 	isDevelopment() ? "sandbox" : "production";
 

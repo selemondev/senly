@@ -19,9 +19,6 @@
 
 <Select.Trigger bind:ref {...rest}>
 	{#snippet child({ props })}
-		<!-- Base UI marks the open trigger with data-popup-open, which the CSS keys on. bits-ui keeps
-		     focus here and moves aria-activedescendant, the select-only combobox pattern, so it
-		     takes Base UI's combobox role. -->
 		<button
 			{...props}
 			role="combobox"

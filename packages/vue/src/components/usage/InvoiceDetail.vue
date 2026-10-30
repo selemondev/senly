@@ -19,9 +19,9 @@ export type InvoiceDocument = CoreInvoiceDocument<VNodeChild>;
 export type InvoiceDetailProps = {
 	invoice: InvoiceDocument;
 	merchant: { name: string; logo?: VNodeChild };
-	/** Bound by `@pay`; the pay button only shows when a listener exists, as in React. */
+	/** Bound by `@pay`; the pay button shows only when bound. */
 	onPay?: () => void;
-	/** Bound by `@download`; the download button only shows when a listener exists. */
+	/** Bound by `@download`; the download button shows only when bound. */
 	onDownload?: () => void;
 	payLabel?: VNodeChild;
 	labels?: Partial<InvoiceDetailLabels>;

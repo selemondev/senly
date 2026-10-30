@@ -55,7 +55,6 @@ type SharedProps = Omit<
 	class?: string;
 };
 
-// React renders <number-flow-react>, Svelte <number-flow-svelte>; the element is otherwise identical.
 function treeOf(host: HTMLElement) {
 	return JSON.parse(
 		JSON.stringify(domTree(host)).replaceAll(

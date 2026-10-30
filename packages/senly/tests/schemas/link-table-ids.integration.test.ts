@@ -1,19 +1,3 @@
-/**
- * Tables keyed by a database-generated bigint accept SDK writes.
- *
- * `price_tiers`, `discount_products`, `discount_prices`, `discount_customers`
- * and `product_benefits` are keyed by a numeric `id` the SDK never supplies:
- * the adapter inserts without one and relies on the column's own sequence.
- * Each case drives the public route through `senly.$api` against the DDL the
- * compiled schema generates, so a key column without a generator fails the
- * insert with 23502 exactly as a real deployment would.
- *
- * Every case runs twice: through the harness's adapter over the generated
- * drizzle schema, and through a native `pg` pool, which Senly compiles through
- * its own Postgres runtime (the binding a deployment and the Studio fixture
- * use). The ids must come back as plain numbers on both, or the response and
- * its event cannot be serialized.
- */
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -54,8 +38,6 @@ describeIntegration.each(bindings)(
 		let senly: Payment<SenlyOptions>;
 
 		beforeAll(async () => {
-			// The worker/scheduler boot gate reads process.env live; set it before
-			// createSenly runs (instance-api-surface.integration.test.ts does the same).
 			process.env.SENLY_STUDIO = "1";
 			process.env.NODE_ENV = "development";
 

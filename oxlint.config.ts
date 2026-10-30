@@ -1,6 +1,5 @@
 import { defineConfig } from "oxlint";
 
-// anti-slop is vendored from dmmulroy/anti-slop; local changes are listed in tools/oxlint/anti-slop/LOCAL-PATCHES.md.
 export default defineConfig({
 	ignorePatterns: [
 		"**/dist/**",
@@ -17,24 +16,20 @@ export default defineConfig({
 		"**/.tsc/**",
 		"**/playwright-report/**",
 		"tools/oxlint/anti-slop/**",
-		// Vendored upstream number-flow source; kept close to upstream.
 		"packages/react/src/vendor/**",
 		"packages/billing-core/src/vendor/**",
 	],
 	jsPlugins: [
 		{ name: "anti-slop", specifier: "./tools/oxlint/anti-slop/index.ts" },
 		{ name: "senly", specifier: "./tools/oxlint/senly/index.ts" },
-		// Registered only; no shadcn/* rules are enabled.
 		"@shadcn/lint",
 	],
-	// Lets shadcn/* rules recognize @senly/ui imports; it enables no rule by itself.
 	settings: {
 		shadcn: {
 			ui: "@senly/ui",
 		},
 	},
 	rules: {
-		// Rules set to "warn" still have too many existing findings to enforce as errors.
 		"anti-slop/no-array-filter-map": "error",
 		"anti-slop/no-reduce-accumulator-copy": "error",
 		"anti-slop/no-chained-type-assertions": "warn",
@@ -95,7 +90,6 @@ export default defineConfig({
 			},
 		},
 		{
-			// Test clocks only move time that is read through context/clock.
 			files: ["packages/senly/src/**/*.ts"],
 			rules: {
 				"senly/no-direct-time-read": "error",
@@ -129,8 +123,6 @@ export default defineConfig({
 			},
 		},
 		{
-			// "Shape" is the domain word for webhook event_shape (wire field, column, enum);
-			// renaming it would break the API and need a migration.
 			files: [
 				"packages/shared/src/constants.ts",
 				"packages/shared/tests/constants.test.ts",

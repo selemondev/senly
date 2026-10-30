@@ -41,18 +41,11 @@ const ID_REFERENCES: Record<string, true> = {
 };
 
 type Options = {
-	/** Matching elements are compared by class only, without their tag or children. */
 	opaque?: string[];
-	/** Matching elements are left out entirely. */
 	skip?: string[];
-	/** Attributes left out on elements matching each selector. */
 	ignore?: Record<string, string[]>;
 };
 
-/**
- * Serialises the light DOM (tags, every attribute but inline styles, merged text) with generated
- * ids renumbered in order of first appearance, so React and Vue output compare as plain strings.
- */
 export function serialize(root: Element, options: Options = {}): string {
 	const ids = new Map<string, string>();
 	const idFor = (value: string) => {

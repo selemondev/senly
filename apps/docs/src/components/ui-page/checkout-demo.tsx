@@ -202,7 +202,6 @@ export function CheckoutDemo() {
 				defaultLastName="Otieno"
 				defaultPhoneNumber="0712 345 678"
 				allowBusiness
-				// Settles straight to the receipt: no timers, so the demo never moves on its own.
 				onPay={() => setStatus("succeeded")}
 				reference="ACME-7F3K2Q"
 				onContinue={() => setStatus("idle")}

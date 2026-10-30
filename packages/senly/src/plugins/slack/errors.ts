@@ -1,6 +1,5 @@
 import { defineSenlyErrors } from "@/core/plugins";
 
-/** Slack plugin error contract. Messages never carry the bot token or customer PII. */
 export const slackErrors = defineSenlyErrors("slack", {
 	inviteFailed: {
 		code: "SLACK_INVITE_FAILED",

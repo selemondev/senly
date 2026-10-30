@@ -85,12 +85,9 @@ const PHONE_FIELD = /phone|party\s?a/i;
 
 export const createDarajaClient = (config?: {
 	baseURL?: string;
-	/** Read per request, ahead of `baseURL`: the handler may infer it from the first request. */
 	getBaseURL?: () => string | undefined;
-	/** Read per request: the dev tunnel connects after the client is built. */
 	getTunnelURL?: () => string | undefined;
 	fetch?: typeof defaultFetch;
-	/** Used ahead of `DARAJA_INITIATOR_NAME` / the security credential env vars; `credential` is pre-encrypted. */
 	initiator?: { name: string; credential: string };
 }) => {
 	const $fetch = config?.fetch ?? defaultFetch;
@@ -149,7 +146,6 @@ export const createDarajaClient = (config?: {
 			baseURL(),
 			config?.getTunnelURL?.(),
 		);
-		// Opt-in token on the CallBackURL; the callback route verifies it on top of the IP allowlist.
 		const callbackUrl = input.callback_token
 			? `${baseCallbackUrl}?t=${encodeURIComponent(input.callback_token)}`
 			: baseCallbackUrl;
@@ -233,7 +229,6 @@ export const createDarajaClient = (config?: {
 		return post("/mpesa/c2b/v2/simulate", payload, c2bAckResponseSchema);
 	};
 
-	/** One-time registration for a live C2B shortcode. */
 	const registerPullUrls = async (
 		request: PullRegisterUrlsRequest,
 	): Promise<PullRegisterUrlsResponse> => {
@@ -252,7 +247,6 @@ export const createDarajaClient = (config?: {
 		);
 	};
 
-	/** Daraja caps the window at 48h; page by row `offset` until a short page or ResponseCode 1001. */
 	const pullTransactions = async (
 		request: PullTransactionsRequest,
 	): Promise<PullTransactionsResponse> => {
@@ -315,7 +309,6 @@ export const createDarajaClient = (config?: {
 		);
 	};
 
-	/** Returns only an acknowledgement; the outcome arrives later at ResultURL, matched by the conversation ids. */
 	const reversalRequest = async (
 		request: ReversalRequest,
 	): Promise<ReversalResponse> => {
@@ -338,7 +331,6 @@ export const createDarajaClient = (config?: {
 			TransactionID: input.transaction_id,
 			Amount: minorUnitsToShillings(input.amount),
 			ReceiverParty: receiverParty,
-			// Daraja misspells this parameter name; it must be sent verbatim.
 			RecieverIdentifierType: "11",
 			ResultURL: urls.result_url,
 			QueueTimeOutURL: urls.timeout_url,

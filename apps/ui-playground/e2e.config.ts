@@ -3,7 +3,6 @@ import type { E2EConfig } from "e2e";
 
 import { agents } from "../../tools/e2e/agents";
 
-// Tests run against the production build (`bun run build` first) served by `vite preview`.
 export default {
 	targets: [
 		{

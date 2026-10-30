@@ -38,16 +38,10 @@ export async function renderSvelte<Props extends Record<string, unknown>>(
 const ID_ATTRIBUTE =
 	/^(id|for|name|aria-labelledby|aria-describedby|aria-controls)$/;
 
-// Select internals differ between Base UI and bits-ui; the shared contract is the trigger's classes, role,
-// label wiring and rendered value.
 const SELECT_TRIGGER_ATTRIBUTE = /^(class|role|id|aria-labelledby|type)$/;
 const LIBRARY_ATTRIBUTE =
 	/^data-(state|bits-|base-ui|select-)|^data-.*-(root|trigger|item|content|value|viewport)$/;
 
-/**
- * Serialises a rendered tree with generated ids replaced by `ID`, input state read from properties,
- * whitespace kept exactly, and the animated-number custom element reduced to its tag.
- */
 export function serialise(root: Element): string {
 	const labelled = root.querySelector("[aria-labelledby$='-title']");
 	const base =
@@ -103,7 +97,6 @@ export function serialise(root: Element): string {
 				continue;
 			if (child.nodeType === Node.TEXT_NODE && !child.textContent) continue;
 			const last = children.at(-1);
-			// bits-ui's Select root template puts a space between its portal and its hidden input.
 			if (
 				child.nodeType === Node.TEXT_NODE &&
 				child.textContent === " " &&

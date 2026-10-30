@@ -1,5 +1,3 @@
-// Kept apart from ./index so the adapter contract can import these types without a cycle.
-
 import type {
 	DbAgentAuthorizationPolicy,
 	DbAgentAuthorizationPolicyInsert,

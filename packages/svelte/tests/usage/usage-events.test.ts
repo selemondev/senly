@@ -83,12 +83,9 @@ const base = {
 	locales: "en-US",
 } satisfies UsageEventsProps;
 
-// Each framework's AnimatedNumber renders its own custom element tag; its content is covered by AnimatedNumber's tests.
 const ignoreSelectors = ["number-flow-react", "number-flow-svelte"];
-// React mirrors a controlled input's value into the attribute; Svelte binds the property, compared below instead.
 const ignoreAttributes = ["value"];
 
-// Whitespace-only nodes between Svelte's block-formatted tags are not rendered text; every other text node must match.
 function visibleText(host: HTMLElement) {
 	const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
 	let text = "";
@@ -98,7 +95,6 @@ function visibleText(host: HTMLElement) {
 	return text;
 }
 
-// Parity cases pass the description as a plain string, the type both frameworks accept.
 type SharedProps = Omit<UsageEventsProps, "description"> & {
 	description?: string;
 };
@@ -160,9 +156,7 @@ describe("UsageEvents parity", () => {
 		await expectParity(
 			{ ...base, meters: manyMeters },
 			{
-				// Base UI always renders an unnamed, hidden form input; bits-ui renders it only when the select has a name.
 				ignoreSelectors: ['input[aria-hidden="true"]'],
-				// bits-ui stamps the value span with its own marker and id; the trigger's labelling ids still compare via aliases.
 				ignoreAttributes: ["data-select-value", "id"],
 			},
 		);

@@ -40,7 +40,6 @@ const parseTarget = (raw: string): Target | null => {
 	return to === null ? null : { kind: "absolute", to };
 };
 
-/** Calendar months keep the day of the month, clamped to the target month's last day (Jan 31 + 1m = Feb 28). */
 const addMonths = (fromUnix: number, count: number): number => {
 	const date = new Date(fromUnix * 1000);
 	const day = date.getUTCDate();
@@ -137,7 +136,6 @@ export default defineCommand({
 		);
 
 		if (args.wait) {
-			// A relative --to would count from where the clock stopped, so resuming names the absolute target.
 			const resume = [
 				cli("clock", "advance", args.id, "--to", iso(to), "--wait"),
 				...(args.url === undefined ? [] : ["--url", quote(args.url)]),

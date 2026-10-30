@@ -59,7 +59,6 @@ describe.skipIf(skip !== null)(
 				prefix,
 				adapter: database.adapter,
 				internalAdapter: database.internalAdapter,
-				// Only the ledger-conservation branch runs, so the Daraja and breaker dependencies are never invoked.
 				darajaClient: {} as DarajaClient,
 				breakers: {} as ProviderCircuitBreakers,
 				queues,

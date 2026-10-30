@@ -18,8 +18,6 @@ export type WebhookJobData =
 	| { type: "delivery"; data: WebhookDeliveryJobData }
 	| { type: "reconcile_pending" };
 
-// Payload-less `*_check` / `status_poll` jobs are scheduled sweeps; the per-row jobs they enqueue dedupe on jobId.
-
 export interface PaymentInitiationJobData {
 	payment_intent_id: string;
 	provider: PaymentProvider;
@@ -46,9 +44,7 @@ export interface PaymentCallbackJobData {
 	result_code: number;
 	result_description: string;
 	raw_callback: Record<string, unknown>;
-	/** Set for unsigned HTTP callbacks: the worker confirms the outcome with an STK Push Query before settling. */
 	verify_with_provider?: boolean;
-	/** How many times the STK query left this callback unconfirmed and it was re-queued. */
 	verification_attempt?: number;
 }
 
@@ -73,23 +69,18 @@ export interface RefundResultJobData {
 	provider_account_id: string;
 	provider_event_id: string;
 	provider_event_payload_hash: string;
-	/** Reversal Daraja result code: 0 = success, nonzero = failure. */
 	result_code: number;
 	result_description: string;
 	provider_transaction_id?: string;
 	raw_callback: Record<string, unknown>;
 }
 
-/** The unsigned C2B confirmation's claims, settled only once Pull lists the same TransID. */
 export interface C2BConfirmationVerificationJobData {
 	transaction_id: string;
-	/** Daraja `TransTime`, `YYYYMMDDHHmmss` in Nairobi time. */
 	transaction_time: string;
-	/** Minor units. */
 	amount: number;
 	business_short_code: string;
 	bill_ref_number: string;
-	/** 0 for the first check; each retry adds one. */
 	attempt: number;
 }
 
@@ -132,7 +123,6 @@ export type InvoiceJobData =
 
 export interface SubscriptionRenewalJobData {
 	subscription_id: string;
-	/** ISO end of the period this renewal closes; part of the jobId so each period dedupes separately. */
 	period_end: string;
 }
 
@@ -188,7 +178,6 @@ export type EmailJobData =
 				invoice_id: string;
 				invoice_number: string;
 				amount_due: number;
-				// Sent with SEND_INVOICE arrears invoices; CHARGE_AUTOMATICALLY invoices have no customer payment step.
 				payment_link?: string;
 				due_date?: number;
 			};
@@ -260,7 +249,6 @@ export type EmailJobData =
 			to: string;
 			customer_id: string;
 			data: {
-				// Magic link to the hosted `/benefits/:token` portal; the token is the capability.
 				portal_link: string;
 			};
 	  };
@@ -278,7 +266,6 @@ export interface InternalQueues {
 export interface ConnectionConfig {
 	connection: ConnectionOptions;
 	prefix?: string;
-	/** Also creates the test clock advance queue. */
 	testClocks?: boolean;
 	email?: boolean;
 }
@@ -304,7 +291,6 @@ export interface WorkerMechanicOpts {
 
 export interface QueueMechanicOpts {
 	attempts: number;
-	/** BullMQ backoff type; "custom" uses the worker's `settings.backoffStrategy`. Defaults to "exponential". */
 	backoffType?: "exponential" | "fixed" | "custom";
 	backoffDelay: number;
 	jitter: number;

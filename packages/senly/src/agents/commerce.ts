@@ -204,6 +204,5 @@ export const evaluateAgentAuthorizationPolicy = (
 		);
 	}
 
-	// Senly records approvals but does not authenticate approvers; the host must.
 	return { approvalRequired: true as const };
 };

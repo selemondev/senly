@@ -365,8 +365,6 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 				checkout,
 			} = ctx.body;
 
-			// toPaymentEndpoints always sets a `headers` key, so better-call's getHeader never
-			// falls back to a passed Request's headers on its own.
 			const idempotencyKey =
 				(
 					ctx.getHeader("idempotency-key") ??
@@ -558,7 +556,6 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 										request_id: ctx.context.requestId,
 									},
 								});
-								// Same transaction, so a crash cannot leave a committed session behind a pending record.
 								await completeIdempotencyRecord(ctx.context, {
 									recordId: idempotency.recordId,
 									lockToken: idempotency.lockToken,

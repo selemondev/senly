@@ -1,4 +1,3 @@
-// A clocked row reaching a worker started without test clocks must fail without touching Safaricom.
 import { randomUUID } from "node:crypto";
 
 import { TestClocksDisabledError } from "@senly/errors";
@@ -58,7 +57,6 @@ describe.skipIf(unavailable !== null)(
 		let client: Redis;
 		let senly: Payment<SenlyOptions>;
 		const realFetch = globalThis.fetch;
-		// Answers Safaricom so a regression shows up as a recorded call instead of a network request.
 		const fetchSpy = vi
 			.spyOn(globalThis, "fetch")
 			.mockImplementation(async (input, init) =>

@@ -16,10 +16,6 @@ const docker = (args: string[]): string =>
 export const isDockerAvailable = (): boolean =>
 	spawnSync("docker", ["info"], { stdio: "ignore" }).status === 0;
 
-/**
- * Starts a detached container with `containerPort` published on a host port
- * Docker picks, so parallel test files never race for the same port.
- */
 export const startTestContainer = (options: {
 	prefix: string;
 	image: string;

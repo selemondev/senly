@@ -678,7 +678,6 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 				acquiredIdempotencyRequestHash = requestHash;
 				acquiredIdempotencyLockToken = idempotency.lockToken;
 
-				// After the replay check, so a retry of a create that already paid the invoice still replays.
 				if (invoice) {
 					assertInvoiceAcceptsPayment(invoice, {
 						customerId: customer_id,
@@ -725,7 +724,6 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 								changes: { after: paymentIntent },
 								...getPaymentIntentAuditContext(ctx, event.api_version),
 							});
-							// Same transaction, so a crash cannot leave a committed intent behind a pending record.
 							await completeIdempotencyRecord(ctx.context, {
 								recordId: acquiredIdempotencyRecordId!,
 								lockToken: acquiredIdempotencyLockToken!,
@@ -770,9 +768,7 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 
 				return ctx.json(result, { status: 201 });
 			} catch (error) {
-				// A concurrent replay can win the `payment_intent_idempotency_key_idx` race; return its intent.
 				if (violatesConstraint(error, "payment_intent_idempotency_key_idx")) {
-					// The idempotency scope is per customer but the column unique is global, so only the owner gets it.
 					const existing =
 						await ctx.context.internalAdapter.findPaymentIntentByIdempotencyKey(
 							idempotencyKey,
@@ -782,7 +778,6 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 						stripPrefix(existing.customer_id) === stripPrefix(customer_id);
 
 					if (sameCustomer) {
-						// Lets a later retry replay the response instead of erroring until the lock expires.
 						if (acquiredIdempotencyRecordId) {
 							await completeIdempotencyRecord(ctx.context, {
 								recordId: acquiredIdempotencyRecordId,
@@ -799,7 +794,6 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 						});
 					}
 
-					// Reject without revealing another customer's intent.
 					if (acquiredIdempotencyRecordId) {
 						await failIdempotencyRecord(ctx.context, {
 							recordId: acquiredIdempotencyRecordId,
@@ -1980,7 +1974,6 @@ export const cancelPaymentIntent = (rateLimiter: RateLimiters) =>
 		},
 	);
 
-// Rejected callbacks from sources outside the Safaricom allowlist count toward a limit; allowlisted IPs are never throttled.
 export const receiveDarajaCallback = () =>
 	createPaymentEndpoint(
 		"/payment_intents/callback",
@@ -2036,15 +2029,12 @@ export const receiveDarajaCallback = () =>
 					);
 				}
 
-				// STK callbacks carry a signed per-transaction token; other result types share this route
-				// without one, and the check runs only when a callback secret is configured.
 				const callbackTokenSecret = getCallbackTokenSecret();
 				if (callbackTokenSecret && isStkCallbackBody(ctx.body)) {
 					const rawUrl = ctx.request?.url;
 					const callbackToken = rawUrl
 						? new URL(rawUrl).searchParams.get("t")
 						: null;
-					// The token must name this intent, so one minted for another intent cannot be replayed.
 					const checkoutRequestId = extractStkCheckoutRequestId(ctx.body);
 					const boundIntent = checkoutRequestId
 						? await ctx.context.internalAdapter.findPaymentIntentByProviderTransactionId(

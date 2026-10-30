@@ -5,7 +5,7 @@ const BLOCKED_HOSTNAMES = new Set(["localhost", "127.0.0.1", "::1", "0.0.0.0"]);
 export type HostnameResolver = (hostname: string) => Promise<readonly string[]>;
 
 export interface WebhookDestinationValidationOptions {
-	/** Must return every resolved address. Validation rejects the destination when any address is blocked. */
+	/** Resolves a hostname to every address it maps to. */
 	resolveHostname?: HostnameResolver;
 }
 
@@ -73,7 +73,6 @@ const ipv6Cidr = (base: string, prefixLength: number): Cidr => [
 	prefixLength,
 ];
 
-// IANA special-purpose registries plus multicast and reserved space; nothing here is a public webhook host.
 const BLOCKED_IPV4_RANGES: readonly Cidr[] = [
 	ipv4Cidr("0.0.0.0", 8),
 	ipv4Cidr("10.0.0.0", 8),

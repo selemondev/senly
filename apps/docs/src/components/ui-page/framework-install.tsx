@@ -131,7 +131,6 @@ function Setup({
 	);
 }
 
-/** The install command and a checkout page for the visitor's framework, shared with the docs tabs. */
 export function FrameworkInstall({
 	setups,
 	action,
@@ -140,8 +139,6 @@ export function FrameworkInstall({
 	action: ReactNode;
 }) {
 	const [framework, setFramework, settled] = useFramework();
-	// Hydration renders every framework and the head styles show the stored one. Keeping that copy's
-	// key once settled lets React reuse its DOM, so later switches update it instead of remounting.
 	const [settledKey, setSettledKey] = useState<Framework | null>(null);
 	if (settled && settledKey === null) setSettledKey(framework);
 

@@ -1,4 +1,3 @@
-// A released version's table set must never change; the guard test fails if a locked hash drifts.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";

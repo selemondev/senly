@@ -1,4 +1,3 @@
-// Adding seats mid-period charges the prorated difference at once, then renews at the new seat count.
 import { BillingInterval, Currency, Price, Product } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -119,7 +118,6 @@ describe.skipIf(unavailable !== null)(
 			);
 			expect(full.status, JSON.stringify(full.json)).toBe(409);
 
-			// January has 31 days; on the 16th, 16 of them remain.
 			await app.advance(clock.id, new Date("2030-01-16T00:00:00Z"));
 			const updated = await app.request<{ quantity: number }>(
 				"PUT",

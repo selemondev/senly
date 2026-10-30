@@ -30,7 +30,6 @@ type TriggerEvent = (typeof EVENTS)[number];
 const isTriggerEvent = (value: string): value is TriggerEvent =>
 	EVENTS.some((event) => event === value);
 
-/** Reused across runs so test payments collect under one customer. */
 const TEST_CUSTOMER = {
 	external_id: "senly-cli-trigger",
 	email: "senly-cli-trigger@example.com",
@@ -38,10 +37,8 @@ const TEST_CUSTOMER = {
 	last_name: "Test",
 };
 
-// The sandbox's documented test party. A cancelled payment is never confirmed, so no prompt is sent to it.
 const SANDBOX_TEST_PHONE = "+254708374149";
 
-// One unit of the currency in minor units, the smallest prompt a sandbox accepts.
 const TEST_AMOUNT = 100;
 
 const OUTCOME_STEPS: Record<
@@ -177,7 +174,6 @@ export default defineCommand({
 			cwd: resolve(args.cwd ?? process.cwd()),
 			config: args.config,
 		});
-		// Checked after the config load, which reads NODE_ENV from .env when the shell doesn't set it.
 		if (process.env.NODE_ENV === "production") {
 			throw new CliError({
 				code: "PRODUCTION",
@@ -197,7 +193,6 @@ export default defineCommand({
 			() => requireConnectedTunnel(app, EXIT.refused),
 			() => "Tunnel connected",
 		);
-		// listen can't replay past events, so it has to be running before the payment exists.
 		output.info(
 			`${cli("listen")} only shows events while it runs. Start it in another terminal before you trigger.`,
 		);

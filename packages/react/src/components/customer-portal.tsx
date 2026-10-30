@@ -226,7 +226,6 @@ function InvoiceTable({
 									onClick={
 										view
 											? (event: MouseEvent<HTMLTableRowElement>) => {
-													// Buttons in the row handle their own clicks.
 													if (
 														!(event.target instanceof Element) ||
 														event.target.closest("button") === null

@@ -141,7 +141,6 @@ const phone = useControllable(
 
 const amountError = ref<string | null>(null);
 const phoneError = ref<string | null>(null);
-// What the receipt reports, taken at submit so later edits can't change it.
 const submitted = shallowRef<{
 	request: PrepaidCreditsTopUpRequest;
 	networkLabel: string;
@@ -176,7 +175,6 @@ const successRef = ref<HTMLDivElement | null>(null);
 const successTitleRef = ref<HTMLHeadingElement | null>(null);
 let submitFocused = false;
 let focusInReceipt = false;
-// The form goes inert as the receipt shows, and back again on Done; keyboard focus follows the visible view.
 watch(
 	receipt,
 	(shown) => {
@@ -606,7 +604,6 @@ function onReceiptFocusOut(event: FocusEvent) {
 								<RenderNode :node="labels.retry" />
 							</button>
 						</p>
-						<!-- The hint and the approval line share one cell, so the form keeps its height while processing. -->
 						<div
 							class="senly-prepaid-credits__message"
 							:data-state="processing ? 'approve' : 'hint'"

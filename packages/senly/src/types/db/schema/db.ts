@@ -1,7 +1,5 @@
 import type { InferInsertModel, InferSelectModel } from "drizzle-orm";
 
-// Drizzle row inference needs the generated Drizzle tables (not the DSL
-// source-of-truth in db/schema, which carries the portable definitions).
 import type * as schema from "@/core/generated/drizzle/pg/schema";
 export type DbProduct = InferSelectModel<typeof schema.productSchema>;
 export type DbAgentIdentity = InferSelectModel<
@@ -24,8 +22,6 @@ export type DbSubscriptionSeat = InferSelectModel<
 	typeof schema.subscriptionSeatSchema
 >;
 export type DbRefund = InferSelectModel<typeof schema.refundSchema>;
-// Spelled out because the adapter returns physical snake_case rows; inferring from
-// the strongly typed Drizzle table would give camelCase keys.
 export type DbTestClock = {
 	id: string;
 	name: string;

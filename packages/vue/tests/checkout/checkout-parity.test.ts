@@ -25,7 +25,6 @@ afterEach(() => {
 const noop = () => {};
 const format = { style: "currency", currency: "KES" } as const;
 
-/** Props both frameworks accept: Vue's v-model props share React's controlled prop names, and `on*` callbacks are props in both. */
 type SharedCheckoutProps = ReactCheckoutProps & CheckoutProps;
 type SharedPrepaidCreditsProps = ReactPrepaidCreditsProps & PrepaidCreditsProps;
 

@@ -58,15 +58,9 @@ describe("parsePullTransactionsResponse", () => {
 	it("drops a malformed row instead of failing the whole page", () => {
 		const parsed = parsePullTransactionsResponse({
 			ResponseCode: "1000",
-			Response: [
-				[
-					{ transactionId: "GOOD", amount: "5" },
-					{ nope: true }, // missing transactionId -> dropped
-				],
-			],
+			Response: [[{ transactionId: "GOOD", amount: "5" }, { nope: true }]],
 		});
 		expect(parsed.transactions.map((t) => t.transaction_id)).toEqual(["GOOD"]);
-		// total_returned counts raw rows; pagination keys off it so a dropped row never ends the sweep early.
 		expect(parsed.total_returned).toBe(2);
 	});
 

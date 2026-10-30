@@ -1,4 +1,3 @@
-// One Senly instance with test clocks on, real PostgreSQL + Redis and the production worker.
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
 import { expect, vi } from "vitest";
@@ -28,7 +27,6 @@ export const testClockUnavailable = (): string | null =>
 	integrationUnavailableReason() ?? redisUnavailableReason();
 
 export const BASE_URL = "http://localhost:3000";
-/** Webhook endpoints registered at this URL are answered 200 in-process and recorded; only the host's DNS is looked up. */
 export const WEBHOOK_URL = "https://example.com/senly-test-webhooks";
 
 export type WebhookHit = {
@@ -70,18 +68,14 @@ export interface TestClockApp {
 	senly: Payment<SenlyOptions>;
 	context: PaymentContext;
 	database: TestDatabase;
-	/** Calls a route through `senly.handler`, the same path a real HTTP request takes. */
 	request: <T = Record<string, unknown>>(
 		method: string,
 		path: string,
 		body?: unknown,
 	) => Promise<ApiResult<T>>;
 	clock: (name?: string, at?: Date) => Promise<TestClockResponse>;
-	/** `phone` takes the test numbers with or without the leading `+`. */
 	customer: (clockId: string, phone: string) => Promise<CustomerResponse>;
-	/** Advances with `advanceAndWait`, then lets in-flight simulator callbacks land. */
 	advance: (clockId: string, to: Date) => Promise<TestClockResponse>;
-	/** Polls a committed read: the worker runs on real BullMQ queues, so tests wait for rows, not timers. */
 	waitFor: <T>(
 		read: () => Promise<T>,
 		done: (value: T) => boolean,
@@ -90,16 +84,13 @@ export interface TestClockApp {
 	events: (type?: string) => Promise<EventRow[]>;
 	ledgerViolations: () => Promise<Violation[]>;
 	ledgerBalanced: () => Promise<boolean>;
-	/** Every fetch whose URL points at Safaricom; a clocked flow must leave this empty. */
 	safaricomCalls: () => unknown[][];
-	/** Webhook bodies POSTed to `WEBHOOK_URL`, in delivery order. */
 	webhooks: () => WebhookHit[];
 	teardown: () => Promise<void>;
 }
 
 const toUnix = (at: Date) => Math.floor(at.getTime() / 1000);
 
-/** `binding: "pool"` hands Senly the raw `pg` pool, the Postgres runtime a deployment and the Studio fixture use. */
 export const createTestClockApp = async ({
 	binding = "adapter",
 }: { binding?: "adapter" | "pool" } = {}): Promise<TestClockApp> => {
@@ -134,7 +125,6 @@ export const createTestClockApp = async ({
 	const senly: Payment<SenlyOptions> = createSenly<SenlyOptions>({
 		appName: "test-clock-features",
 		baseURL: BASE_URL,
-		// Also signs webhooks, which need a base64-decodable key such as `openssl rand -hex 32`.
 		secret: "5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a",
 		version: DEFAULT_VERSION,
 		database: binding === "pool" ? database.pool : () => database.adapter,

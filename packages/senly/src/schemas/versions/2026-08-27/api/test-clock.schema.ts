@@ -26,7 +26,6 @@ export const testClockAdvanceSchema = z.object({
 	to: TimestampSchema,
 });
 
-// `outcome` stays a plain string so an unknown value reaches the route's INVALID_TEST_CLOCK_OUTCOME error.
 export const testClockOutcomesSchema = z.object({
 	outcomes: z
 		.array(z.object({ kind: OutcomeKindSchema, outcome: z.string() }))
@@ -84,7 +83,7 @@ export const testClockDeleteResponseSchema = z.object({
 
 export const testClockPaybillResponseSchema = z.object({
 	trans_id: z.string(),
-	/** Whether the C2B validation accepted the payment; a rejected payment sends no confirmation. */
+	/** Whether the C2B validation accepted the payment. */
 	accepted: z.boolean(),
 	/** The C2B validation reply: "0", or a rejection code such as "C2B00012". */
 	result_code: z.string(),

@@ -19,7 +19,6 @@ import ToggleGroupFixture from "./fixtures/toggle-group-fixture.svelte";
 const text = (value: string) =>
 	createRawSnippet(() => ({ render: () => `<span>${value}</span>` }));
 
-// happy-dom ignores :where() around a complex selector, so the test unwraps it.
 const selectRingCss = readFileSync(
 	join(import.meta.dirname, "../src/select.css"),
 	"utf8",

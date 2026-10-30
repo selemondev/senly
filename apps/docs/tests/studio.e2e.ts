@@ -2,7 +2,6 @@ import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
 const HERO = "The devtool for billing data";
-// The demo boots PGlite from a snapshot in a worker before the first route renders.
 const BOOT_TIMEOUT = 60_000;
 
 test("every Studio section renders", async ({ app, screen }) => {

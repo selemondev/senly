@@ -15,13 +15,9 @@ const DRAIN_POLL_MS = 25;
 // A large backlog drains at the queues' rate limits; polling it every 25 ms only adds Redis load.
 const BACKLOG_POLL_MS = 250;
 const BACKLOG_SIZE = 100;
-// Measured from the last time the clock's queued work changed, so a large but moving backlog never
-// times out; reaching it means no worker is consuming the queues.
 const DRAIN_STALL_TIMEOUT_MS = 120_000;
-// Scheduled delayed jobs are left alone: for clocked rows the due-event finder decides when they run.
 const RUNNABLE_STATES: JobType[] = ["waiting", "prioritized", "active"];
-// A retry waiting out its backoff is still the step's work. Backoffs last minutes at most, so the
-// scan of the delayed set stops at this horizon instead of reading every scheduled job.
+// Backoffs last minutes at most, so the delayed-set scan stops at this horizon instead of reading every scheduled job.
 const RETRY_SCAN_HORIZON_MS = 10 * 60_000;
 const RETRY_SCAN_PAGE = 100;
 
@@ -32,7 +28,6 @@ const retryingJobs = async (queue: Queue): Promise<Job[]> => {
 		const page = await queue.getDelayed(start, start + RETRY_SCAN_PAGE - 1);
 		for (const job of page) {
 			if (!job) continue;
-			// `timestamp + delay` is never later than the job's real due time, so stopping here is safe.
 			if (job.timestamp + job.delay > horizon) return retrying;
 			if (job.attemptsMade > 0) retrying.push(job);
 		}
@@ -69,16 +64,11 @@ const findRowClockId = async (
 	}
 };
 
-/**
- * Waits until the work an advance step started has settled: no simulated callback in flight (in any
- * process) and no runnable or retrying payment, invoice or subscription job for a row on this clock.
- */
 export const drainTestClock = async (
 	deps: { internalAdapter: InternalAdapter; queues: InternalQueues },
 	testClockId: string,
 ): Promise<void> => {
 	const clockKey = stripPrefix(testClockId);
-	// A row's test_clock_id is set on create and never changes, so lookups are cached for the drain.
 	const clockByRow = new Map<string, string | null>();
 	const belongsToClock = async (job: Job): Promise<boolean> => {
 		const payload: unknown = job.data?.data;
@@ -128,8 +118,6 @@ export const drainTestClock = async (
 			);
 		}
 		if (count === 0) {
-			// A job finishing in one queue enqueues its follow-up in another between two reads, so one
-			// empty poll does not prove the step settled.
 			emptyPolls += 1;
 			if (emptyPolls === 2) return;
 			await sleep(DRAIN_POLL_MS);
@@ -140,7 +128,6 @@ export const drainTestClock = async (
 			lastCount = count;
 			deadline = performance.now() + DRAIN_STALL_TIMEOUT_MS;
 		}
-		// Waiting out a backoff is not a stall; the window starts once the retry is due.
 		const retryWaitMs = lastRetryAt - realClock.now().getTime();
 		if (retryWaitMs > 0) {
 			deadline = Math.max(

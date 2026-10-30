@@ -153,7 +153,6 @@ export const withMigrationPlan = async <T>(
 	const shown = relative(cwd, loaded.path) || loaded.path;
 
 	const next: string[] = [];
-	// The plugin keeps the app's auth instance private, so Better Auth's options (and its getMigrations) are out of reach.
 	if (
 		loaded.instance.options.plugins?.some(
 			(plugin) => plugin.id === "better-auth",
@@ -204,7 +203,6 @@ export const withMigrationPlan = async <T>(
 		}
 		return await fn({ cwd, loaded, database, plan: planned, next, rerun });
 	} finally {
-		// The command's own result or error is what matters; the process exits right after, so a failed close is moot.
 		await database.close().catch(() => undefined);
 	}
 };

@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { signOAuthState, verifyOAuthState } from "@/core/benefits/oauth-state";
 
 const SECRET = "instance-secret-abcdefghijklmnopqrstuvwxyz";
-// A realistic portal token: `<uuid>.<hmacHex>` — contains a dot, no colons.
 const PORTAL_TOKEN =
 	"01923f3a-7c2e-7000-8000-000000000001.deadbeefcafef00ddeadbeefcafef00d";
 const NOW = 1_800_000_000;

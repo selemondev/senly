@@ -12,7 +12,7 @@
 		durationMs?: number;
 		undoMs?: number;
 		undoLabel?: RenderableNode;
-		/** Read to assistive tech so people know to hold rather than click. */
+		/** Text read to assistive tech that tells people to hold rather than click. */
 		hint?: string;
 		pendingAnnouncement?: string;
 		disabled?: boolean;
@@ -70,7 +70,6 @@
 		target?.focus();
 	});
 
-	// A confirmed hold still counts if the surface goes away mid-window.
 	onDestroy(() => machine.destroy());
 
 	const held = $derived(holdLabel ?? label);

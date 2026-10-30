@@ -63,7 +63,7 @@ export function mobileMoneyPhoneNumber(
 	);
 }
 
-/** "0712 345 678" → "0712 ···678", enough for the customer to recognise the phone being prompted. */
+/** Masks a phone number: "0712 345 678" → "0712 ···678". */
 export function maskPhone(value: string): string {
 	const compact = value.replace(/\s+/g, "");
 	if (compact.length < 8) return compact;

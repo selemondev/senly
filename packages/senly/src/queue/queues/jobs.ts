@@ -75,7 +75,6 @@ export const enqueuePaymentCallback = async (
 ) => {
 	const jobData: PaymentJobData = { type: "callback", data };
 	return queues.payment.add(`payment:callback:${data.provider}`, jobData, {
-		// jobId dedupe only reduces duplicate work; provider_event_records and guarded transitions stop replays.
 		jobId: `cb-${data.provider_event_id}`,
 		priority: 1,
 		...opts,
@@ -89,7 +88,6 @@ export const enqueuePaymentStatusCheck = async (
 ) => {
 	const jobData: PaymentJobData = { type: "status_check", data };
 	return queues.payment.add(`payment:status_check:${data.provider}`, jobData, {
-		// BullMQ rejects a custom id with one colon (it reserves `a:b:c` for repeatable jobs).
 		jobId: `sc-${data.payment_intent_id}-${realClock.now().getTime()}`,
 		...opts,
 	});
@@ -114,7 +112,6 @@ export const enqueueRefundResult = async (
 ) => {
 	const jobData: PaymentJobData = { type: "refund_result", data };
 	return queues.payment.add(`refund:result:${data.provider}`, jobData, {
-		// jobId dedupe only reduces duplicate work; provider_event_records and guarded CAS stop replays.
 		jobId: `refund-result-${data.provider_event_id}`,
 		priority: 1,
 		...opts,
@@ -131,7 +128,6 @@ export const enqueueC2BConfirmationVerification = async (
 		data,
 	};
 	return queues.payment.add("payment:c2b_verify:DARAJA", jobData, {
-		// One job per TransID and attempt; BullMQ rejects a custom id with one colon.
 		jobId: `c2b-verify-${data.transaction_id}-${data.attempt}`,
 		...opts,
 	});
@@ -180,8 +176,6 @@ export const enqueueSubscriptionRenewal = async (
 ) => {
 	const jobData: SubscriptionJobData = { type: "renewal", data };
 	return queues.subscription.add("subscription:renewal", jobData, {
-		// Scoped to the period so a lingering completed job cannot block the next renewal. Unix seconds,
-		// not the ISO string: BullMQ rejects custom ids with colons.
 		jobId: `sub-renew-${data.subscription_id}-${Math.floor(Date.parse(data.period_end) / 1000)}`,
 		...opts,
 	});
@@ -247,7 +241,6 @@ export const enqueueSubscriptionResume = async (
 	});
 };
 
-/** One attempt: a failed advance is recorded on the clock (`FAILED`) and resumed by advancing again. */
 export const enqueueTestClockAdvance = async (
 	queues: InternalQueues,
 	data: TestClockAdvanceJobData,
@@ -275,8 +268,6 @@ export const enqueueEmail = async (
 	});
 };
 
-// Under a test clock the advance's due-event finder runs this work from the rows' own dates; a
-// wall-time delayed job would fire on real time and bill the clocked customer a second time.
 const onTestClock = () => currentClock().testClockId !== null;
 
 export const scheduleSubscriptionRenewal = async (
@@ -320,7 +311,6 @@ export const scheduleNextDunningAttempt = async (
 	});
 };
 
-/** In case the callback never arrives. */
 export const schedulePaymentStatusCheck = async (
 	queues: InternalQueues,
 	data: PaymentStatusCheckJobData,

@@ -184,7 +184,6 @@ function ToastDeck() {
 		let lift = 0;
 		const measure = () => {
 			frame = 0;
-			// A top-placed deck reports its used `bottom`, never `auto`, so clearance is the default 1rem inset.
 			const gap = Number.parseFloat(
 				getComputedStyle(document.documentElement).fontSize,
 			);

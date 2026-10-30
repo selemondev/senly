@@ -106,7 +106,7 @@ export class IdempotencyInProgressError extends ApiError {
 	}
 }
 
-/** A key whose first request failed is not re-run, because some failures are recorded after the resource write committed. */
+/** Thrown when the first request with this idempotency key failed. */
 export class IdempotencyRequestFailedError extends ApiError {
 	constructor(scope: string) {
 		super(
@@ -131,7 +131,7 @@ export class IdempotencyRecordExpiredError extends ApiError {
 	}
 }
 
-/** Thrown inside the transaction when a stale idempotency owner tries to finish a taken-over record, so the mutation rolls back. */
+/** Thrown when another request took over this idempotency record before this one finished. */
 export class IdempotencyOwnershipLostError extends ApiError {
 	constructor(recordId: string) {
 		super(
@@ -166,7 +166,7 @@ export class TestClocksDisabledError extends ApiError {
 	}
 }
 
-/** Thrown at startup, not from a request; the 500 status only matters if it ever reaches a response. */
+/** Thrown at startup when test clocks are enabled outside development. */
 export class TestClocksNotAllowedInProductionError extends ApiError {
 	constructor(nodeEnv: string) {
 		super(

@@ -1,4 +1,3 @@
-// Usage reported in one period is billed on the renewal invoice, paid through the M-PESA simulator.
 import {
 	BillingInterval,
 	Currency,
@@ -20,7 +19,6 @@ import {
 const unavailable = testClockUnavailable();
 const unix = (iso: string) => Date.parse(iso) / 1000;
 const BASE_PRICE = 1_000;
-// Graduated tiers: the first 100 units at 10, the rest at 5.
 const TIERS = [
 	{ up_to: 100, unit_amount: 10 },
 	{ up_to: null, unit_amount: 5 },
@@ -137,7 +135,6 @@ describe.skipIf(unavailable !== null)(
 			const [firstIntent] = await paymentIntentsFor(customer.id);
 			expect(firstIntent?.status).toBe("REQUIRES_CONFIRMATION");
 			await created(`/payment_intents/${firstIntent?.id}/confirm`, {});
-			// A licensed tiered item bills its quantity through the first tier.
 			const opening = TIERS[0].unit_amount;
 			const firstInvoice = await app.waitFor(
 				() => invoicesFor(subscription.id),
@@ -154,7 +151,6 @@ describe.skipIf(unavailable !== null)(
 				quantity: 100,
 				idempotency_key: uuidv7(),
 			});
-			// recorded_at defaults to the clock's time, not the wall clock.
 			expect(morning.recorded_at).toBe(unix("2030-01-10T09:00:00Z"));
 			await app.advance(clock.id, new Date("2030-01-20T15:00:00Z"));
 			await created("/usage_records", {

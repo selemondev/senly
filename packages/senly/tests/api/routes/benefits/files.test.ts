@@ -105,7 +105,6 @@ const multipartRequest = (
 	form.set("file", new File([bytes], filename, { type: contentType }));
 	return new Request("https://merchant.example.com/api/billing/benefits", {
 		method: "POST",
-		// The handler rejects uploads without Content-Length to keep memory bounded.
 		headers: { "content-length": String(bytes.length + 256) },
 		body: form,
 	});

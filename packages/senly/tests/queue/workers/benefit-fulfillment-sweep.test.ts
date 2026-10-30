@@ -14,8 +14,6 @@ const BENEFIT_ID = "ben_discord_0001";
 const CUSTOMER_ID = "cus_0001";
 const SUBSCRIPTION_ID = "sub_0001";
 
-// created_at is unix SECONDS. "Recent" is within the sweep's 30-day give-up
-// window (so it re-drives); "old" is past it (so it terminal-fails by age).
 const RECENT_SECONDS = Math.floor(Date.now() / 1000) - 3600;
 const OLD_SECONDS = Math.floor(Date.now() / 1000) - 40 * 24 * 60 * 60;
 
@@ -217,8 +215,6 @@ describe("handleBenefitFulfillmentSweep", () => {
 			createdEvents: [] as Array<{ type: string; object_id?: string }>,
 		};
 		const hookCalls: unknown[] = [];
-		// attempts stays low (the never-connected case never increments it), but the
-		// row has been PENDING > 30 days — age is the reliable give-up signal.
 		const adapter = buildInternalAdapter(
 			[makeFulfillment({ attempts: 0, created_at: OLD_SECONDS })],
 			spies,
@@ -247,8 +243,6 @@ describe("handleBenefitFulfillmentSweep", () => {
 			createdEvents: [] as Array<{ type: string; object_id?: string }>,
 		};
 		const hookCalls: unknown[] = [];
-		// A hard-failed row still under budget (attempts < 10). This is the recovery
-		// route for no-reconnect integrations (Slack). No PENDING rows this run.
 		const failedRow = makeFulfillment({
 			status: BenefitFulfillmentStatus.FAILED,
 			attempts: 2,
@@ -272,7 +266,6 @@ describe("handleBenefitFulfillmentSweep", () => {
 		);
 
 		expect(result).toEqual({ scanned: 1, redriven: 0, failed: 0, retried: 1 });
-		// Reset FAILED -> PENDING (the machine's RETRY) so the normal flow re-applies.
 		expect(spies.casCalls[0]?.current).toEqual([
 			BenefitFulfillmentStatus.FAILED,
 		]);
@@ -296,8 +289,6 @@ describe("handleBenefitFulfillmentSweep", () => {
 			makeFulfillment({ id: "bfl_boom", attempts: 1 }),
 			makeFulfillment({ id: "bfl_ok", attempts: 1 }),
 		];
-		// The FIRST grant lookup throws; the second resolves normally, proving one
-		// row's failure does not abort the batch.
 		let calls = 0;
 		const adapter = buildInternalAdapter(rows, spies, {
 			findBenefitGrantById: (async () => {

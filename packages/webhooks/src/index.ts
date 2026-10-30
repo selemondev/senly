@@ -43,7 +43,7 @@ export interface WebhookDeliveryHeaders extends WebhookSignatureHeaders {
 
 export interface HeaderOptions {
 	secret: string;
-	/** Delivery id (whd_…), signed as the message id and sent as the webhook-id header. */
+	/** Delivery id (whd_…), sent as the webhook-id header. */
 	deliveryId: string;
 	body: string;
 	eventType: string;

@@ -69,7 +69,6 @@ const readStatus = async (
 ): Promise<unknown> => {
 	const tree = plugin.endpoints?.(ctx);
 	if (!tree) throw new Error("missing tunnel endpoints");
-	// better-call's ctx.json returns the body itself, not a Response.
 	return tree.status({
 		headers: new Headers(),
 		context: { options: { version: "2026-08-27" } },

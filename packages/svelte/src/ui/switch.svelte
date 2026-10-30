@@ -16,7 +16,6 @@
 
 <Switch.Root bind:checked bind:ref {...rest}>
 	{#snippet child({ props })}
-		<!-- Base UI marks state with data-checked/data-unchecked; bits-ui only sets data-state. -->
 		<button
 			{...props}
 			data-checked={checked ? "" : undefined}

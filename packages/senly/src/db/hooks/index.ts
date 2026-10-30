@@ -7,7 +7,6 @@ import type {
 
 import type { ModelMap, ModelName } from "./model-map";
 
-// Re-exported so existing `@/db/hooks` imports keep working.
 export type { ModelMap, ModelName } from "./model-map";
 
 import { stripDataIds, stripWhereIds } from "../utils";
@@ -45,7 +44,6 @@ export const getAdapterOperations = (
 			const normalizedCode = normalizeUpperText(row.code);
 			if (normalizedCode !== undefined) row.normalized_code = normalizedCode;
 		}
-		// Prefixed ids (e.g. "cus_…") become bare uuids to match the column type; provider ids are left alone.
 		return stripDataIds(row) as D;
 	};
 

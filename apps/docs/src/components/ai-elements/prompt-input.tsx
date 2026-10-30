@@ -20,8 +20,7 @@ import {
 	useState,
 } from "react";
 
-// Text-only subset of the registry's prompt-input: attachments, speech, command menus and the
-// action menu are left out, so it needs no file, dropdown or command primitives.
+// Text-only subset of the registry's prompt-input: without attachments, speech and menus it needs no file, dropdown or command primitives.
 
 export type ChatStatus = "ready" | "submitted" | "streaming" | "error";
 

@@ -9,7 +9,6 @@ import {
 
 type GrantContext = PaymentContext & { requestId?: string };
 
-// Grant and revoke run after the read commits: grantBenefitsForPurchase marks failures FAILED outside a transaction.
 export const syncSubscriptionBenefits = async (
 	ctx: GrantContext,
 	input: { customerId: string; subscriptionId: string },
@@ -32,7 +31,6 @@ export const syncSubscriptionBenefits = async (
 		},
 	);
 
-	// Inactive benefits stay carried, so they keep existing grants, but only active ones are granted anew.
 	const carriedIds = new Set(carried.map(stripPrefix));
 	const liveIds = new Set(live.map((grant) => stripPrefix(grant.benefit_id)));
 	const toGrant = grantable

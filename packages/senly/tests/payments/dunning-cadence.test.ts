@@ -8,7 +8,6 @@ import {
 } from "@/core/payments/dunning-cadence";
 
 const DAY = 86_400;
-// Fixed due date (unix seconds) so every case reasons about offsets from it.
 const DUE = 1_700_000_000;
 
 describe("planDunningAction", () => {
@@ -83,7 +82,6 @@ describe("planDunningAction", () => {
 		});
 		expect(action.kind).toBe("remind");
 		if (action.kind === "remind") {
-			// Jumps straight to the current stage — no burst of the earlier two.
 			expect(action.stage).toBe("overdue");
 			expect(action.attemptCount).toBe(REMINDER_STAGES.length);
 		}

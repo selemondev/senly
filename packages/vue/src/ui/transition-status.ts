@@ -3,11 +3,6 @@ import { nextTick, onScopeDispose, shallowRef, watch } from "vue";
 
 export type TransitionStatus = "starting" | "ending" | undefined;
 
-/**
- * Mirrors Base UI's `data-starting-style` / `data-ending-style` lifecycle so
- * @senly/ui's transition CSS runs. `ending` holds until the element's CSS
- * transitions finish; callers keep the element mounted while it is set.
- */
 export function useTransitionStatus(
 	open: Ref<boolean>,
 	element: () => HTMLElement | null,
@@ -24,7 +19,6 @@ export function useTransitionStatus(
 		if (isOpen) {
 			status.value = "starting";
 			void nextTick(() => {
-				// Without a style read here the attribute can be removed before the first style pass, so no transition runs.
 				element()?.getBoundingClientRect();
 				frame = requestAnimationFrame(() => {
 					if (open.value) status.value = undefined;

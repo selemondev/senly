@@ -25,7 +25,7 @@ import UsageAlertChip from "./UsageAlertChip.vue";
 import UsageAlertRow from "./UsageAlertRow.vue";
 
 export type UsageAlertsProps = {
-	/** Meters without a positive limit are left out: thresholds need a limit to measure against. */
+	/** Meters to alert on; meters without a positive limit are left out. */
 	meters: UsageMeter[];
 	/** Bound by `v-model`; uncontrolled from `defaultValue` when absent. */
 	modelValue?: UsageAlertsValue;
@@ -66,12 +66,10 @@ const current = computed(() => props.modelValue ?? uncontrolled.value);
 const baseline = shallowRef(current.value);
 const status = ref<UsageAlertsSaveStatus>("idle");
 const invalid = shallowRef<ReadonlySet<string>>(new Set());
-// Cancel remounts the rows so a half-typed custom value is dropped too.
 const resetKey = ref(0);
 let saveRun = 0;
 let emittedKey: string | undefined;
 
-// A value the host loads or replaces becomes the clean state; the echo of a change made here does not.
 watch(
 	() => props.modelValue && serializeUsageAlerts(props.modelValue),
 	(valueKey) => {
@@ -88,7 +86,6 @@ const dirty = computed(
 		serializeUsageAlerts(current.value) !==
 		serializeUsageAlerts(baseline.value),
 );
-// With no meter to alert on, the channel choice and its warning are noise.
 const showChannels = computed(
 	() => props.channels.length > 0 && limited.value.length > 0,
 );
@@ -142,7 +139,6 @@ async function save() {
 	try {
 		await props.onSave(snapshot);
 		if (run !== saveRun) return;
-		// A value the host replaced while saving is already the clean state.
 		if (baseline.value === savedFrom) baseline.value = snapshot;
 		status.value = "saved";
 	} catch {
@@ -250,7 +246,6 @@ function cancel() {
 				>
 					{{ copy.cancel }}
 				</Button>
-				<!-- Save stays focusable through saving and saved, so focus is not dropped to the page. -->
 				<Button
 					size="sm"
 					:disabled="!canSave"

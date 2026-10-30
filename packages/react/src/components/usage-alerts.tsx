@@ -42,7 +42,7 @@ export type {
 };
 
 export type UsageAlertsProps = {
-	/** Meters without a positive limit are left out: thresholds need a limit to measure against. */
+	/** Meters to alert on; meters without a positive limit are left out. */
 	meters: UsageMeter[];
 	value?: UsageAlertsValue;
 	defaultValue?: UsageAlertsValue;
@@ -85,13 +85,11 @@ export function UsageAlerts({
 	const [baseline, setBaseline] = useState(current);
 	const [status, setStatus] = useState<UsageAlertsSaveStatus>("idle");
 	const [invalid, setInvalid] = useState<ReadonlySet<string>>(new Set());
-	// Cancel remounts the rows so a half-typed custom value is dropped too.
 	const [resetKey, setResetKey] = useState(0);
 	const saveRun = useRef(0);
 	const valueKey = value && serializeUsageAlerts(value);
 	const [syncedKey, setSyncedKey] = useState(valueKey);
 	const [emittedKey, setEmittedKey] = useState<string>();
-	// A value the host loads or replaces becomes the clean state; the echo of a change made here does not.
 	if (value !== undefined && valueKey !== syncedKey) {
 		setSyncedKey(valueKey);
 		if (valueKey !== emittedKey) {
@@ -104,7 +102,6 @@ export function UsageAlerts({
 	const limited = limitedUsageMeters(meters);
 	const dirty =
 		serializeUsageAlerts(current) !== serializeUsageAlerts(baseline);
-	// With no meter to alert on, the channel choice and its warning are noise.
 	const showChannels = channels.length > 0 && limited.length > 0;
 	const missingChannel = showChannels && current.channels.length === 0;
 	const canSave =
@@ -152,7 +149,6 @@ export function UsageAlerts({
 		try {
 			await onSave(snapshot);
 			if (run !== saveRun.current) return;
-			// A value the host replaced while saving is already the clean state.
 			setBaseline((prev) => (prev === savedFrom ? snapshot : prev));
 			setStatus("saved");
 		} catch {
@@ -267,7 +263,6 @@ export function UsageAlerts({
 						</Button>
 						<Button
 							size="sm"
-							// Focus stays on Save through saving and saved, so it is not dropped to the page.
 							disabled={!canSave}
 							aria-describedby={missingChannel ? noChannelId : undefined}
 							focusableWhenDisabled

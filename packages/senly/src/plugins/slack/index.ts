@@ -1,5 +1,3 @@
-// Delivery runs in BullMQ jobs so a flaky Slack API can retry without touching billing.
-
 import { transitionBenefitFulfillment } from "@senly/machines/benefit_fulfillment/benefit_fulfillment.transition.machine";
 import {
 	BenefitFulfillmentStatus,
@@ -31,13 +29,10 @@ export const slack = (options: SlackPluginOptions) => {
 		id: "slack",
 		version: "1.0.0",
 
-		// No endpoints: delivery is email-driven, so there is no OAuth surface.
-
 		hooks: {
 			onBenefitGranted: async (event, ctx) => {
 				if (event.benefitType !== BenefitType.SLACK_CONNECT) return;
 
-				// A re-grant of the same benefit reuses the existing fulfillment row.
 				const existing =
 					await ctx.internalAdapter.findBenefitFulfillmentByGrantAndProvider(
 						event.benefitGrantId,
@@ -78,7 +73,6 @@ export const slack = (options: SlackPluginOptions) => {
 		},
 
 		jobs: () => ({
-			/** Idempotent: DELIVERED is a no-op, a missing email fails permanently without a rethrow, and Slack errors rethrow so BullMQ retries. */
 			deliver: defineSenlyJob<SlackJobPayload>({
 				handler: async (payload, jobCtx) => {
 					const benefit = await jobCtx.internalAdapter.findBenefitById(
@@ -119,13 +113,11 @@ export const slack = (options: SlackPluginOptions) => {
 						payload.customerId,
 					);
 
-					// A retry can't add an email, so record FAILED and return instead of rethrowing.
 					if (!customer?.email) {
 						jobCtx.logger.warn(
 							"slack deliver: customer has no email, marking FAILED",
 							{ customerId: payload.customerId },
 						);
-						// A failed write leaves the fulfillment PENDING and rethrows, so BullMQ retries the write.
 						await recordFulfillmentTransition(jobCtx, {
 							customerId: grant.customer_id,
 							fulfillmentId: fulfillment.id,
@@ -156,7 +148,6 @@ export const slack = (options: SlackPluginOptions) => {
 							botToken: options.botToken,
 						});
 
-						// `status` is a string union matching the enum, and DELIVERED is excluded above.
 						transitionBenefitFulfillment(
 							fulfillment.status as BenefitFulfillmentStatus,
 							{ type: "DELIVER_SUCCEEDED" },
@@ -195,20 +186,17 @@ export const slack = (options: SlackPluginOptions) => {
 								{ error: writeError },
 							);
 						}
-						// Rethrow so BullMQ retries the transient case with backoff.
 						throw error;
 					}
 				},
 				options: {
 					attempts: 5,
 					backoff: { type: "exponential", delay: 5_000 },
-					// Drop terminal jobs: BullMQ would dedupe the sweep's re-enqueued jobId against a retained one; the CAS prevents double delivery.
 					removeOnComplete: true,
 					removeOnFail: true,
 				},
 			}),
 
-			/** Only logs that manual removal may be needed: Slack Connect invites can't be rescinded through the Web API. Never throws. */
 			revoke: defineSenlyJob<SlackJobPayload>({
 				handler: async (payload, jobCtx) => {
 					jobCtx.logger.info(

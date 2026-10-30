@@ -4,7 +4,6 @@ import { AgentOrderStatus } from "@senly/shared";
 import { nowUnix } from "../context/clock";
 import type { AgentOrderRecord } from "../types/context";
 
-// Legal transitions live here so API routes and workers cannot drift apart.
 type AgentOrderUpdateInput = {
 	status?: AgentOrderStatus;
 	approved_at?: number | null;

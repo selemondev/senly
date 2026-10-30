@@ -53,7 +53,6 @@ describe(`real product schema — ${PRODUCT_VERSION} (50 tables)`, () => {
 			const sql = generateSQL({ dialect, schema }).sql.join("\n");
 			assert.ok(sql.length > 0, `${dialect} DDL was empty`);
 
-			// A render with no table definitions means a table was silently dropped.
 			for (const table of schema.tables) {
 				assert.ok(
 					sql.includes(table.name),
@@ -75,8 +74,7 @@ describe(`real product schema — ${PRODUCT_VERSION} (50 tables)`, () => {
 			await kit?.teardown();
 		}, 30_000);
 
-		// Contended runs measured 7.2s against the 5s default. The bound matches the
-		// container-boot hook; a broken DDL still fails the table-set assertion.
+		// The bound matches the container-boot hook; a broken DDL still fails the table-set assertion.
 		it("applies the product DDL + trigger layer and reports exactly the 50 tables", async () => {
 			const schema = compileProductSchema();
 			await kit.pool.query("drop schema public cascade; create schema public");
@@ -106,7 +104,6 @@ describe(`real product schema — ${PRODUCT_VERSION} (50 tables)`, () => {
 		}, 120_000);
 	});
 
-	// First mysql boot exceeds bun's 5s hook timer, so the container starts inside the test, where the timeout applies.
 	const describeMysql = skipMysqlLive ? describe.skip : describe;
 	describeMysql("live: applies cleanly to real MySQL", () => {
 		let kit: MySQLHarness | undefined;
@@ -142,8 +139,6 @@ describe(`real product schema — ${PRODUCT_VERSION} (50 tables)`, () => {
 				REGISTRY_TABLE,
 			].sort();
 			assert.deepEqual(actual, expected);
-			// Above the harness's 180s READY_TIMEOUT_MS so its `did not become ready` error,
-			// which carries the driver error, fires before vitest's timer.
 		}, 240_000);
 	});
 });

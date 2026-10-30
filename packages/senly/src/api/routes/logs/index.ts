@@ -117,8 +117,6 @@ export const streamLogs = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			const filters = ctx.query;
 
-			// Runtime events keep their facets under `event.data`; match on the
-			// lifted view but send the record as logged.
 			const matchesFilters = (event: WideEvent) => {
 				const record = normalizeLogRecord(event);
 				if (filters.level && record.level !== filters.level) return false;

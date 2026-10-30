@@ -56,7 +56,6 @@ describe("simulator callback trust", () => {
 	const savedStudio = process.env.SENLY_STUDIO;
 
 	beforeEach(() => {
-		// Skips boot-time environment validation, which this handler test does not exercise.
 		process.env.SENLY_STUDIO = "1";
 	});
 

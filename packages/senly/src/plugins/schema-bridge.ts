@@ -1,4 +1,3 @@
-// Compiler plugin names must be portable identifiers, so runtime ids like "@senly/xero" are camelized.
 import type { SchemaPlugin, TableBuilder, TableIR } from "@senly/schema/engine";
 
 import { pluginIdToNamespace } from "./collect";
@@ -14,7 +13,6 @@ export const pluginSchemasToSchemaPlugins = (
 					{
 						name: pluginIdToNamespace(plugin.id),
 						tables: () =>
-							// Manifests may hold TableBuilders or hand-built TableIR; the compiler accepts both.
 							(plugin.schema?.tables ?? {}) as unknown as Record<
 								string,
 								TableBuilder | TableIR

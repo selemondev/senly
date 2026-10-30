@@ -1,4 +1,3 @@
-// Metadata is a real JSON object, so persistence, webhooks and responses keep value types verbatim.
 import * as z from "zod";
 
 export type JsonValue =

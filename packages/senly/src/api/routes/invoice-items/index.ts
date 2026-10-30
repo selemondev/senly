@@ -68,8 +68,6 @@ type TrackedItemAttributes = Partial<
 	Pick<InvoiceItemsResponse, (typeof TRACKED_ITEM_FIELDS)[number]>
 >;
 
-// Diffed from the stored line rather than echoed from the body, so the event
-// also reports the amount and VAT the SDK recalculated.
 const previousItemAttributes = (
 	before: InvoiceItemsResponse,
 	after: InvoiceItemsResponse,
@@ -223,8 +221,6 @@ export const updateInvoiceItem = (rateLimiter: RateLimiters) =>
 					ctx.context.internalAdapter,
 					{
 						execute: async () => {
-							// Read under the invoice lock so the diff and the audit row
-							// describe the line this write replaced, not an older copy.
 							const before =
 								await ctx.context.internalAdapter.lockInvoiceItem(id);
 							const item = await ctx.context.internalAdapter.updateInvoiceItem(

@@ -60,7 +60,6 @@ export type SenlyPluginJobDefinition<Payload = unknown> = {
 	options?: JobsOptions | undefined;
 };
 
-// The handler is contravariant in its payload, so `never` lets every concrete job definition assign here.
 export type SenlyAnyPluginJobDefinition = {
 	handler: (payload: never, ctx: SenlyPluginContext) => void | Promise<void>;
 	options?: JobsOptions | undefined;
@@ -87,7 +86,7 @@ export interface SenlyPluginLogger {
 	error(message: string, ...args: unknown[]): void;
 }
 
-/** Works with better-call's `use` chain and plugin mounts; typed structurally so the plugin contract doesn't import the API layer. */
+/** Middleware for better-call's `use` chain and plugin mounts. */
 export type SenlyPluginMiddleware = (
 	context: never,
 ) => Promise<unknown> | unknown;
@@ -102,7 +101,7 @@ export type SenlyPluginRateLimitOptions =
 	| {
 			max: number;
 			window: number;
-			/** Redis counter key, per client IP; defaults to `plugin:<pluginId>`, shared across the plugin's endpoints and by every caller without a trusted IP. */
+			/** Redis counter key per client IP; defaults to `plugin:<pluginId>`. */
 			key?: string | undefined;
 	  };
 
@@ -169,7 +168,7 @@ export type SenlyPluginContext = {
 	adapter: DBAdapter;
 	internalAdapter: InternalAdapter;
 	runtimeEvents: SenlyRuntimeEvents;
-	/** For identity bridges that resolve or create customers outside core routes; delivery is post-commit and isolated like core hooks. */
+	/** Lifecycle events for identity bridges that resolve or create customers outside core routes. */
 	lifecycle: {
 		customerResolved(event: {
 			customerId: string;
@@ -210,7 +209,7 @@ export type SenlyPluginVersion =
 	| `${SenlyExactVersion}+${string}`
 	| `${SenlyExactVersion}-${string}+${string}`;
 
-// Loosely constrained because StrictEndpoint is contravariant in its options, so a concrete tree never extends the generic one; the runtime checks with `isStrictEndpoint`.
+// Loosely constrained because StrictEndpoint is contravariant in its options; `isStrictEndpoint` checks at runtime.
 export type SenlyPlugin<
 	Id extends string = string,
 	Endpoints extends Record<string, unknown> = Record<string, unknown>,
@@ -221,7 +220,7 @@ export type SenlyPlugin<
 	schema?: SenlyPluginSchema | undefined;
 	events?: Events | undefined;
 	endpoints?: ((ctx: SenlyPluginContext) => Endpoints) | undefined;
-	/** Applies to this plugin's HTTP-routed endpoints only; SDK and server-scoped calls bypass it, so put must-hold invariants in the handler. */
+	/** Applies to this plugin's HTTP-routed endpoints only; SDK and server-scoped calls bypass it. */
 	middlewares?: SenlyPluginMiddlewareMount[] | undefined;
 	jobs?: ((ctx: SenlyPluginContext) => SenlyPluginJobMap) | undefined;
 	hooks?: SenlyPluginHooks | undefined;
@@ -309,13 +308,11 @@ type FlattenEndpointLeaf<T> =
 					: () => Promise<R>
 		: never;
 
-// Endpoints are contravariant in their options, so the leaf is matched via `infer` and the tree structurally.
 type FlattenEndpoint<T> =
 	T extends StrictEndpoint<string, infer _Opts, infer _R>
 		? FlattenEndpointLeaf<T>
 		: T extends Record<string, unknown>
-			? // The generic index-signature tree (e.g. from `SenlyAnyPlugin`) would otherwise recurse without bound.
-				string extends keyof T
+			? string extends keyof T
 				? {}
 				: OmitNever<{ [K in keyof T]: FlattenEndpoint<T[K]> }>
 			: T;

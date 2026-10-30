@@ -1,4 +1,3 @@
-// Long-lived, unlike the per-suite test harnesses: fixed host ports and a named Postgres volume so seeded rows survive down/up.
 import { execFileSync, spawnSync } from "node:child_process";
 
 const POSTGRES_IMAGE = "postgres:16-alpine";
@@ -8,7 +7,6 @@ const POSTGRES_CONTAINER = "senly-studio-fixture-pg";
 const REDIS_CONTAINER = "senly-studio-fixture-redis";
 const POSTGRES_VOLUME = "senly-studio-fixture-pgdata";
 
-/** Non-default host ports so the fixture never collides with a local service. */
 export const POSTGRES_PORT = 55_432;
 export const REDIS_PORT = 56_379;
 
@@ -76,7 +74,6 @@ const waitFor = async (label: string, probe: string[]): Promise<void> => {
 	);
 };
 
-/** Resolves only once each container answers a real probe. */
 export const startContainers = async (): Promise<void> => {
 	assertDockerAvailable();
 
@@ -114,7 +111,6 @@ export const startContainers = async (): Promise<void> => {
 	await waitFor("Redis", ["exec", REDIS_CONTAINER, "redis-cli", "ping"]);
 };
 
-/** Leaves the Postgres volume so up after down keeps the seeded rows; `docker volume rm` discards them. */
 export const stopContainers = (): void => {
 	assertDockerAvailable();
 	for (const name of [POSTGRES_CONTAINER, REDIS_CONTAINER]) {

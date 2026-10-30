@@ -17,7 +17,6 @@ import InvoiceList, {
 } from "../../src/components/usage/InvoiceList.svelte";
 import { domTree, renderReact, renderSvelte } from "./parity";
 
-// Plain-string nodes are valid for both frameworks, so one case drives both renders.
 type ListCase = Omit<InvoiceListProps, "invoices" | "emptyLabel"> & {
 	invoices: InvoiceSummary[];
 	emptyLabel?: string;

@@ -1,4 +1,3 @@
-// Each seeded customer matches one group (one matches both), so a query losing either group returns the wrong rows.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { Where } from "@/core/types/db/adapter";

@@ -16,7 +16,6 @@ export const issuedTransactionStatusQueryKey = (
 	originatorConversationId: string,
 ) => `daraja:txn_status_query:${originatorConversationId}`;
 
-/** Sends a Transaction Status query and records its OriginatorConversationID; Results for unrecorded ids are refused. */
 export const issueTransactionStatusQuery = async (
 	client: Pick<DarajaClient, "transactionStatusQuery">,
 	redis: Pick<RedisClient, "set">,

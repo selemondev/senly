@@ -40,11 +40,8 @@ export type CheckoutNetwork = CoreCheckoutNetwork<VNodeChild>;
 export type CheckoutPaymentMethod = CoreCheckoutPaymentMethod<VNodeChild>;
 
 /**
- * Value/change pairs work as in React: a passed prop (`email`, `firstName`, `lastName`, `phoneNumber`,
- * `paymentMethod`, `network`, `discountCode`, `discountOpen`) is only changed by the parent, which hears
- * `update:<prop>` and `<prop>-change` (so `v-model:<prop>` works); unpassed, `default*` seeds internal state.
- * `onBack`, `onApplyDiscount`, `onRemoveDiscount` and `onRetry` are props so their controls
- * render only when a listener is bound (`@back`, `@apply-discount`, ...).
+ * Controlled props change only through `update:<prop>` and `<prop>-change` (`v-model:<prop>`); `default*` props seed them.
+ * `onBack`, `onApplyDiscount`, `onRemoveDiscount` and `onRetry` render their controls only when bound.
  */
 export interface CheckoutProps {
 	merchant: CheckoutMerchant;
@@ -128,13 +125,11 @@ export type PrepaidCreditsTopUp = CorePrepaidCreditsTopUp<VNodeChild>;
 export type PrepaidCreditsLabels = CorePrepaidCreditsLabels<VNodeChild>;
 
 /**
- * `network` and `phoneNumber` work as in React: passed, only the parent changes them (it hears `update:<prop>`
- * and `<prop>-change`, so `v-model:<prop>` works); unpassed, `defaultNetwork` / `defaultPhoneNumber` seed internal state.
- * `onRetry` is a prop so the retry link can fall back to resending the last request when unbound.
+ * `network` and `phoneNumber` change only through `update:<prop>` and `<prop>-change` (`v-model:<prop>`); `default*` props seed them.
  */
 export interface PrepaidCreditsProps {
 	balance: number;
-	/** What the meter measures the balance against, e.g. average monthly spend. Hides the meter when unset. */
+	/** Amount the meter measures the balance against, e.g. average monthly spend. Unset hides the meter. */
 	baseline?: number;
 	dailyUsage?: number;
 	/** Balance at or below which the card turns amber. Defaults to 20% of `baseline`. */
