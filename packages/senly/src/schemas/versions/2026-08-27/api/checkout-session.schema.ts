@@ -104,11 +104,53 @@ const CheckoutSessionPublicPaymentSchema = z.object({
 	failure_message: z.string().nullable(),
 });
 
+const CheckoutSessionPublicLineItemSchema =
+	checkoutSessionLineItemResponseSchema.extend({
+		description: z.string().describe("The product name."),
+		unit_amount: z
+			.number()
+			.int()
+			.nullable()
+			.describe(
+				"Price of one unit in minor units. Null when the line total is not unit_amount times quantity, as with tiered and package prices.",
+			),
+		amount: z.number().int().describe("Line total before tax, in minor units."),
+		tax_amount: z
+			.number()
+			.int()
+			.describe("Product tax on the line, in minor units."),
+	});
+
 export const CheckoutSessionPublicResponseSchema =
 	CheckoutSessionResponseSchema.omit({
+		customer_id: true,
 		customer_email: true,
+		payment_intent_id: true,
 		test_clock_id: true,
+		metadata: true,
+		line_items: true,
 	}).extend({
+		line_items: z.array(CheckoutSessionPublicLineItemSchema),
+		currency: z
+			.string()
+			.nullable()
+			.describe(
+				"Currency of every line. Null when the session has no lines or its lines use different currencies.",
+			),
+		amount_subtotal: z
+			.number()
+			.int()
+			.describe("Sum of the line totals before tax, in minor units."),
+		amount_tax: z
+			.number()
+			.int()
+			.describe("Sum of the product tax on every line, in minor units."),
+		amount_total: z
+			.number()
+			.int()
+			.describe(
+				"Amount the payment charges: amount_subtotal plus amount_tax, in minor units.",
+			),
 		payment: CheckoutSessionPublicPaymentSchema.nullable(),
 	});
 

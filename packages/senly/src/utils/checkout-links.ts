@@ -60,6 +60,7 @@ export const buildCheckoutSessionPath = (
 ): string =>
 	basePath === "/" ? `/${publicToken}` : `${basePath}/${publicToken}`;
 
+/** Joins the normalized base URL and checkout path: `https://shop.example.co.ke` + `/checkout/cs_pub_…`. */
 export const buildCheckoutSessionUrl = (
 	baseUrl: string,
 	checkoutPath: string,

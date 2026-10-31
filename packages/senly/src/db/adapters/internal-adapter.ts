@@ -779,6 +779,7 @@ const productResponse = (
 	package_dimensions: result.package_dimensions,
 	shippable: result.shippable,
 	url: result.url,
+	tax: result.tax,
 	default_price: defaultPrice,
 	deleted: result.deleted,
 	deleted_at: result.deleted_at
@@ -10476,20 +10477,37 @@ export const createInternalAdapter = (
 				if (!price) throw new Error(`Price ${item.price_id} not found`);
 				priced.push({ price, quantity: item.quantity });
 			}
-			const taxRates = await productTaxRates(priced.map(({ price }) => price));
+			const productIds = [
+				...new Set(priced.map(({ price }) => price.product_id)),
+			];
+			const products = new Map(
+				(productIds.length
+					? await findMany(
+							"products",
+							[{ field: "id", value: productIds, operator: "in" }],
+							{ limit: productIds.length },
+						)
+					: []
+				).map((product) => [product.id, product]),
+			);
 
 			const lines: CheckoutSessionLineAmount[] = [];
 			for (const { price, quantity } of priced) {
-				const { amount } = await licensedLineAmount(price, quantity);
+				const product = products.get(price.product_id);
+				if (!product) throw new Error(`Product ${price.product_id} not found`);
+				const { unitAmount, amount } = await licensedLineAmount(
+					price,
+					quantity,
+				);
 				lines.push({
 					price_id: addPrefix("prices", price.id),
+					description: product.name,
 					type: price.type,
 					currency: price.currency,
+					quantity,
+					unit_amount: unitAmount * quantity === amount ? unitAmount : null,
 					amount,
-					tax_amount: productTaxAmount(
-						amount,
-						taxRates.get(price.product_id) ?? 0,
-					),
+					tax_amount: productTaxAmount(amount, product.tax ?? 0),
 				});
 			}
 			return lines;

@@ -347,8 +347,11 @@ export interface SubscriptionResumeResult {
 /** A checkout session line priced from its stored price and product tax, in minor units. */
 export interface CheckoutSessionLineAmount {
 	price_id: string;
+	description: string;
 	type: string;
 	currency: string;
+	quantity: number;
+	unit_amount: number | null;
 	amount: number;
 	tax_amount: number;
 }
