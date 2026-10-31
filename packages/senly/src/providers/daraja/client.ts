@@ -70,7 +70,12 @@ export const DarajaProviderError = (
 		providerMessage ?? error.message,
 		error.code,
 		(status ?? error.statusCode) as Status,
-		{ type: error.type, details: error.details },
+		{
+			type: error.type,
+			action: error.action,
+			url: error.url,
+			provider_code: error.provider_code,
+		},
 	);
 };
 

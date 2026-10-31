@@ -49,7 +49,7 @@ export const refundSchema: any = pgTable(
 		providerReference: varchar("provider_reference", { length: 255 }),
 		providerMetadata: jsonb("provider_metadata"),
 		idempotencyKey: varchar("idempotency_key", { length: 255 }),
-		failureReason: text("failure_reason"),
+		lastError: jsonb("last_error"),
 		description: text("description"),
 		metadata: jsonb("metadata"),
 		succeededAt: timestamp("succeeded_at", {

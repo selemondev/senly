@@ -1,3 +1,4 @@
+import { createPaymentError } from "@senly/errors";
 import {
 	CollectionMethod,
 	Currency,
@@ -407,11 +408,11 @@ describe.skipIf(skip !== null)("settlement rail-races (real Postgres)", () => {
 				SETTLE_FROM,
 				{
 					status: PaymentIntentStatus.FAILED,
-					last_error: {
-						code: "late_failure",
-						message: "provider reported failure after success",
-						timestamp: new Date().toISOString(),
-					},
+					last_error: createPaymentError(
+						PaymentProviders.DARAJA,
+						"1032",
+						new Date(),
+					),
 				},
 			);
 		expect(failedTransition, "late FAILED CAS must be a no-op").toBeNull();

@@ -468,10 +468,25 @@ describe.skipIf(skip !== null)(
 			expect(failed.payment).toEqual({
 				status: PaymentIntentStatus.FAILED,
 				failure_code: "transaction_cancelled",
-				failure_message: "The payment was cancelled on the phone.",
+				failure_message:
+					"The payment was cancelled on the phone. Start the payment again to pay.",
 			});
 			expect(JSON.stringify(failed)).not.toContain(CANCEL_PHONE.slice(3));
 			const firstIntentId = failed.payment_intent_id;
+			const firstIntent = await app.request<{ last_error: unknown }>(
+				"GET",
+				`/payment_intents/${firstIntentId}`,
+			);
+			expect(firstIntent.json.last_error).toEqual({
+				type: "payment_error",
+				code: "transaction_cancelled",
+				message: "The customer cancelled the M-PESA prompt on the phone.",
+				action:
+					"Ask the customer whether the cancel was on purpose, then start a new payment if they still want to pay.",
+				url: "/errors/transaction-cancelled",
+				provider_code: "1032",
+				timestamp: expect.any(String),
+			});
 
 			const second = await pay(session.public_token, {
 				phone_number: SUCCESS_PHONE,

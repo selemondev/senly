@@ -1,4 +1,4 @@
-import { ApiError, CodedError } from "@senly/errors";
+import { ApiError, CodedError, paymentErrorFor } from "@senly/errors";
 import { transitionSubscription } from "@senly/machines/subscription/subscription.transition.machine";
 import {
 	AuditAction,
@@ -293,23 +293,13 @@ const requireSubscriptionQueues = (
 const recoverSubscriptionPaymentIntentInitiationFailure = async (
 	ctx: SubscriptionRouteContext,
 	paymentIntentId: string,
-	cause: unknown,
 ) => {
-	const message =
-		cause instanceof Error
-			? cause.message
-			: "Failed to initiate provider payment.";
-
 	await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(
 		paymentIntentId,
 		[PaymentIntentStatus.PROCESSING],
 		{
 			status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
-			last_error: {
-				code: "PAYMENT_INITIATION_FAILED",
-				message,
-				timestamp: realClock.now().toISOString(),
-			},
+			last_error: paymentErrorFor("payment_initiation_failed", realClock.now()),
 		},
 	);
 };
@@ -460,7 +450,6 @@ export const startSubscriptionProrationAutoCharge = async (
 		await recoverSubscriptionPaymentIntentInitiationFailure(
 			ctx,
 			paymentIntent.id,
-			error,
 		);
 
 		throw new ApiError(

@@ -2,6 +2,7 @@ import {
 	ApiError,
 	IdempotencyKeyRequiredError,
 	IdempotencyKeyReuseError,
+	paymentErrorFor,
 } from "@senly/errors";
 import { transitionPaymentIntent } from "@senly/machines/payment_intent/payment_intent.transition.machine";
 import type { Currency, Providers } from "@senly/shared";
@@ -30,6 +31,7 @@ import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
+	lastErrorOpenApi,
 	rateLimitResponse,
 	serviceUnavailableResponse,
 } from "@/core/api/utils/openapi-responses";
@@ -109,15 +111,7 @@ const paymentIntentResponseOpenApiSchema: BetterCallOpenAPISchema = {
 		description: { type: "string", nullable: true },
 		subscription_id: publicIdOpenApi("sub", { nullable: true }),
 		invoice_id: publicIdOpenApi("in", { nullable: true }),
-		last_error: {
-			type: "object",
-			nullable: true,
-			properties: {
-				code: { type: "string" },
-				message: { type: "string" },
-				timestamp: { type: "string" },
-			},
-		},
+		last_error: lastErrorOpenApi("payment"),
 		test_clock_id: {
 			type: "string",
 			nullable: true,
@@ -377,23 +371,13 @@ const assertInvoiceAcceptsPayment = (
 const recoverPaymentIntentInitiationFailure = async (
 	ctx: PaymentIntentRouteContext,
 	paymentIntentId: string,
-	cause: unknown,
 ) => {
-	const message =
-		cause instanceof Error
-			? cause.message
-			: "Failed to initiate provider payment.";
-
 	await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(
 		paymentIntentId,
 		[PaymentIntentStatus.PROCESSING],
 		{
 			status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
-			last_error: {
-				code: "PAYMENT_INITIATION_FAILED",
-				message,
-				timestamp: realClock.now().toISOString(),
-			},
+			last_error: paymentErrorFor("payment_initiation_failed", realClock.now()),
 		},
 	);
 };
@@ -1678,7 +1662,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 				try {
 					await initiateProviderPayment(requirePaymentQueues(ctx), result);
 				} catch (error) {
-					await recoverPaymentIntentInitiationFailure(ctx, id, error);
+					await recoverPaymentIntentInitiationFailure(ctx, id);
 					throw error;
 				}
 

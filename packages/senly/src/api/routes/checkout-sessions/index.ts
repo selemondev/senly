@@ -1,4 +1,8 @@
-import { ApiError, IdempotencyKeyRequiredError } from "@senly/errors";
+import {
+	ApiError,
+	customerPaymentMessage,
+	IdempotencyKeyRequiredError,
+} from "@senly/errors";
 import {
 	AuditAction,
 	AuditActor,
@@ -31,7 +35,6 @@ import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { withCheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
 import { expireOpenCheckoutSession } from "@/core/checkout/expire-session";
-import { buyerPaymentFailureMessage } from "@/core/checkout/payment-failure";
 import { nowUnix, runWithClock } from "@/core/context/clock";
 import {
 	claimIdempotencyRecord,
@@ -165,7 +168,7 @@ const findPublicPayment = async (
 	return {
 		status: intent.status,
 		failure_code: failureCode,
-		failure_message: buyerPaymentFailureMessage(failureCode),
+		failure_message: customerPaymentMessage(failureCode),
 	};
 };
 

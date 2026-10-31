@@ -1,3 +1,5 @@
+import { ENVELOPE_ERROR_TYPES } from "@senly/errors/types";
+
 import { commonHeaders, rateLimitHeaders, retryHeaders } from "../constant";
 import type { BetterCallOpenAPISchema, SenlyOpenAPI } from "./openapi";
 
@@ -75,3 +77,39 @@ export const serviceUnavailableResponse: SenlyOpenAPIResponse = {
 		},
 	},
 };
+
+export const lastErrorOpenApi = (resource: "payment" | "refund") => ({
+	type: "object" as const,
+	nullable: true,
+	description: `The most recent error on the ${resource}, or null`,
+	properties: {
+		type: {
+			type: "string" as const,
+			enum: [...ENVELOPE_ERROR_TYPES],
+		},
+		code: {
+			type: "string" as const,
+			description: "Senly error code, such as customer_unreachable",
+		},
+		message: {
+			type: "string" as const,
+			description: "What happened, in one sentence",
+		},
+		action: {
+			type: "string" as const,
+			description: "The next step that resolves the error",
+		},
+		url: {
+			type: "string" as const,
+			description: "Path of the error's docs page",
+		},
+		provider_code: {
+			type: "string" as const,
+			nullable: true,
+			description:
+				"Raw result code from the provider, such as Daraja's 1037, or null",
+		},
+		timestamp: { type: "string" as const, description: "ISO 8601 time" },
+	},
+	required: ["code", "message", "timestamp"],
+});
