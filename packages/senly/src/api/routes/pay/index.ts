@@ -4,15 +4,10 @@ import {
 	AuditActor,
 	Currency,
 	EventsEnum,
-	PaymentIntentStatus,
 	PaymentProviders,
 } from "@senly/shared";
 
-import {
-	commonHeaders,
-	rateLimitHeaders,
-	retryHeaders,
-} from "@/core/api/constant";
+import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
@@ -20,7 +15,6 @@ import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { openapi } from "@/core/api/utils/openapi";
 import {
-	errorSchema,
 	internalErrorResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
@@ -29,41 +23,18 @@ import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { violatesConstraint } from "@/core/idempotency";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
-import {
-	consumeStkPromptAllowance,
-	PAYMENT_PROMPT_LIMIT_EXCEEDED,
-} from "@/core/payments/stk-prompt-limit";
-import { normalizePhoneNumber } from "@/core/providers/daraja/utils";
-import type { PaymentContext } from "@/core/types/context";
-import type { InternalQueues } from "@/core/types/queues.interface";
+import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
-
-type PayRouteContext = {
-	context: PaymentContext & {
-		requestId?: string;
-		internalQueues?: InternalQueues;
-	};
-	request?: Request;
-};
-
-const requirePayQueues = (ctx: PayRouteContext): InternalQueues => {
-	const queues = ctx.context.internalQueues;
-	if (!queues) {
-		throw new ApiError(
-			"Payment queues are not configured",
-			"SERVICE_UNAVAILABLE",
-			503,
-		);
-	}
-	return queues;
-};
-
-const RETRYABLE_PRIOR_INTENT_STATUSES = new Set<string>([
-	PaymentIntentStatus.FAILED,
-	PaymentIntentStatus.CANCELED,
-]);
+import {
+	type PayRouteContext,
+	paymentPhoneNumberRequestBody,
+	paymentPromptLimitResponse,
+	requirePaymentPhoneNumber,
+	requirePayQueues,
+	RETRYABLE_PRIOR_INTENT_STATUSES,
+} from "./link-payment";
 
 const notFoundTokenResponse = {
 	description: "No open invoice matches this payment token",
@@ -91,19 +62,6 @@ const notFoundTokenResponse = {
 		},
 	},
 } as const;
-
-const paymentPromptLimitResponse = {
-	description: "Rate limit or payment prompt limit exceeded",
-	headers: { ...commonHeaders, ...rateLimitHeaders, ...retryHeaders },
-	content: {
-		"application/json": {
-			schema: errorSchema("rate_limit_error", [
-				"RATE_LIMIT_EXCEEDED",
-				PAYMENT_PROMPT_LIMIT_EXCEEDED,
-			]),
-		},
-	},
-};
 
 const requireOpenInvoiceByToken = async (
 	ctx: PayRouteContext,
@@ -324,23 +282,7 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 							schema: { type: "string" },
 						},
 					],
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										phone_number: {
-											type: "string",
-											description:
-												"Kenyan M-PESA number in any common shape (07…, 01…, 254…, +254…).",
-										},
-									},
-									required: ["phone_number"],
-								},
-							},
-						},
-					},
+					requestBody: paymentPhoneNumberRequestBody,
 					responses: {
 						"202": {
 							description: "STK push initiated; poll the status endpoint",
@@ -396,18 +338,7 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 		},
 		async (ctx) => {
 			const { token } = ctx.params;
-			const rawPhoneNumber =
-				typeof ctx.body?.phone_number === "string" ? ctx.body.phone_number : "";
-
-			if (!rawPhoneNumber.trim()) {
-				throw new ApiError(
-					"A phone number is required to initiate payment.",
-					"PHONE_NUMBER_REQUIRED",
-					400,
-				);
-			}
-
-			const phoneNumber = normalizePhoneNumber(rawPhoneNumber);
+			const phoneNumber = requirePaymentPhoneNumber(ctx.body);
 
 			const invoice = await requireOpenInvoiceByToken(ctx, token);
 
@@ -442,11 +373,6 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 				return pendingResponse();
 			}
 
-			await consumeStkPromptAllowance(ctx.context, {
-				invoiceId: invoice.id,
-				phoneNumber,
-			});
-
 			let createdPaymentIntent: Awaited<
 				ReturnType<typeof ctx.context.internalAdapter.createPaymentIntent>
 			>;
@@ -456,19 +382,26 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 					ctx.context.adapter,
 					ctx.context.internalAdapter,
 					{
-						execute: () =>
-							ctx.context.internalAdapter.createPaymentIntent({
-								amount: invoice.amount_due,
-								currency: Currency.KES,
-								phone_number: phoneNumber,
-								customer_id: invoice.customer_id,
-								provider: PaymentProviders.DARAJA,
-								description:
-									invoice.description ??
-									`Payment for invoice ${invoice.number}`,
-								invoice_id: invoice.id,
-								subscription_id: invoice.subscription_id ?? undefined,
-							}),
+						execute: async () => {
+							const paymentIntent =
+								await ctx.context.internalAdapter.createPaymentIntent({
+									amount: invoice.amount_due,
+									currency: Currency.KES,
+									phone_number: phoneNumber,
+									customer_id: invoice.customer_id,
+									provider: PaymentProviders.DARAJA,
+									description:
+										invoice.description ??
+										`Payment for invoice ${invoice.number}`,
+									invoice_id: invoice.id,
+									subscription_id: invoice.subscription_id ?? undefined,
+								});
+							await consumeStkPromptAllowance(ctx.context, {
+								paymentLinkId: invoice.id,
+								phoneNumber,
+							});
+							return paymentIntent;
+						},
 						event: (paymentIntent) => ({
 							type: EventsEnum.PAYMENT_INTENT_CREATED,
 							data: { payment_intent: paymentIntent },

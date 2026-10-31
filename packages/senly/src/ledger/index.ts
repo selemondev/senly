@@ -16,6 +16,7 @@ export {
 	captureTaxPortion,
 	getVatBasis,
 	largestRemainderSplit,
+	productTaxAmount,
 	refundTaxPortion,
 	type VatBasis,
 } from "./tax-allocation";

@@ -1,9 +1,7 @@
 import {
 	BenefitGrantStatus,
 	CheckoutSessionStatus,
-	CollectionMethod,
 	EventsEnum,
-	InvoiceStatus,
 	PaymentIntentStatus,
 } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -22,11 +20,9 @@ const START = new Date("2030-01-01T00:00:00Z");
 const PRICE = 50_000;
 
 type Resource = { id: string; status?: string };
-type Invoice = Resource & {
-	amount_due: number;
-	amount_paid: number;
+type Session = Resource & {
+	public_token: string;
 	payment_intent_id: string | null;
-	paid_at: number | null;
 };
 
 describe.skipIf(skip !== null)(
@@ -54,15 +50,12 @@ describe.skipIf(skip !== null)(
 			return result.json;
 		};
 
-		it("pays the checkout, the invoice and the ledger, grants the benefit and sends the webhook", async () => {
+		it("pays the checkout through its public link, grants the benefit, posts the ledger and sends the webhook", async () => {
 			const clock = await app.clock("one-time", START);
 			const customer = await app.customer(clock.id, "254708000001");
 			await created("/webhook-endpoints", {
 				url: WEBHOOK_URL,
-				enabled_events: [
-					EventsEnum.INVOICE_PAID,
-					EventsEnum.CHECKOUT_SESSION_COMPLETED,
-				],
+				enabled_events: [EventsEnum.CHECKOUT_SESSION_COMPLETED],
 				api_version: DEFAULT_VERSION,
 			});
 
@@ -82,83 +75,48 @@ describe.skipIf(skip !== null)(
 				benefit_id: benefit.id,
 			});
 
-			const session = await created("/checkout/sessions", {
+			const session = await created<Session>("/checkout/sessions", {
 				mode: "PAYMENT",
 				customer_id: customer.id,
 				success_url: "/thanks",
 				cancel_url: "/cancel",
 				line_items: [{ price_id: price.id, quantity: 1 }],
-			});
-			const draft = await created<Invoice>("/invoices", {
-				customer_id: customer.id,
-				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
-			});
-			await created("/invoice_line_items", {
-				invoice_id: draft.id,
-				price_id: price.id,
-				description: "Lifetime pass",
-				unit_amount: PRICE,
-			});
-			const open = await created<Invoice>(`/invoices/${draft.id}/finalize`, {
-				auto_advance: false,
-			});
-			expect(open).toMatchObject({
-				status: InvoiceStatus.OPEN,
-				amount_due: PRICE,
+				checkout: { base_url: "https://shop.example.co.ke" },
 			});
 
-			const intent = await created("/payment_intents", {
-				amount: PRICE,
-				phone_number: "+254708000001",
-				customer_id: customer.id,
-				invoice_id: draft.id,
-			});
-			await app.context.internalAdapter.updateCheckoutSession(
-				stripPrefix(session.id),
-				{ payment_intent_id: stripPrefix(intent.id) },
-			);
-			const confirmed = await app.request(
+			const paid = await app.request(
 				"POST",
-				`/payment_intents/${intent.id}/confirm`,
-				{},
+				`/checkout/sessions/public/${session.public_token}/pay`,
+				{ phone_number: "0708000001" },
 			);
-			expect(confirmed.status, JSON.stringify(confirmed.json)).toBe(200);
-
-			const paid = await app.waitFor(
-				async () =>
-					(await app.request<Invoice>("GET", `/invoices/${draft.id}`)).json,
-				(invoice) => invoice.status === InvoiceStatus.PAID,
-			);
-			expect(paid).toMatchObject({
-				amount_paid: PRICE,
-				amount_due: 0,
-				payment_intent_id: intent.id,
-				paid_at: Math.floor(START.getTime() / 1000),
-			});
-			const succeeded = await app.request(
-				"GET",
-				`/payment_intents/${intent.id}`,
-			);
-			expect(succeeded.json).toMatchObject({
-				status: PaymentIntentStatus.SUCCEEDED,
-				test_clock_id: clock.id,
-			});
+			expect(paid.status, JSON.stringify(paid.json)).toBe(202);
 
 			const completed = await app.waitFor(
 				async () =>
 					(
-						await app.request<Resource>(
+						await app.request<Session>(
 							"GET",
 							`/checkout/sessions/${session.id}`,
 						)
 					).json,
 				(row) => row.status === CheckoutSessionStatus.COMPLETE,
 			);
-			expect(completed.id).toBe(session.id);
+			const intentId = completed.payment_intent_id;
+			if (!intentId) throw new Error("the completed session has no payment");
+			const succeeded = await app.request(
+				"GET",
+				`/payment_intents/${intentId}`,
+			);
+			expect(succeeded.json).toMatchObject({
+				status: PaymentIntentStatus.SUCCEEDED,
+				amount: PRICE,
+				test_clock_id: clock.id,
+			});
+
 			const grants = await app.waitFor(
 				() =>
 					app.context.internalAdapter.findBenefitGrantsByPaymentIntent(
-						stripPrefix(intent.id),
+						stripPrefix(intentId),
 					),
 				(rows) => rows.some((row) => row.status === BenefitGrantStatus.GRANTED),
 			);
@@ -185,7 +143,7 @@ describe.skipIf(skip !== null)(
 			}>(
 				`select account, direction, amount from ledger_entries
 				  where source_id in ($1, $2) order by account, direction`,
-				[intent.id, stripPrefix(intent.id)],
+				[intentId, stripPrefix(intentId)],
 			);
 			expect(legs.length).toBeGreaterThanOrEqual(2);
 			const total = (direction: string) =>
@@ -197,12 +155,10 @@ describe.skipIf(skip !== null)(
 
 			const hooks = await app.waitFor(
 				async () => app.webhooks().map((hit) => hit.type),
-				(types) =>
-					types.includes(EventsEnum.INVOICE_PAID) &&
-					types.includes(EventsEnum.CHECKOUT_SESSION_COMPLETED),
+				(types) => types.includes(EventsEnum.CHECKOUT_SESSION_COMPLETED),
 			);
 			expect(
-				hooks.filter((type) => type === EventsEnum.INVOICE_PAID),
+				hooks.filter((type) => type === EventsEnum.CHECKOUT_SESSION_COMPLETED),
 			).toHaveLength(1);
 			expect(app.safaricomCalls()).toHaveLength(0);
 		}, 120_000);
