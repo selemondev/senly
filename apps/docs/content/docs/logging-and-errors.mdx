@@ -157,32 +157,43 @@ SENLY_BASE_ERROR_CODES.CUSTOMER_NOT_FOUND;
 
 ## HTTP error body
 
-Every error response from `billing.handler` has the same JSON body, typed as `ApiErrorEnvelope`:
+Every error response from `billing.handler` has the same JSON body, typed as `ApiErrorEnvelope`. Every response carries an `X-Request-Id` header, and every error body repeats it as `request_id`:
 
 ```json
 {
 	"error": {
-		"type": "api_error",
+		"type": "invalid_request_error",
 		"code": "CUSTOMER_NOT_FOUND",
 		"status": 404,
 		"message": "No customer found with id: 'cus_01923f3a-7c2e-7000-8000-000000000001'",
+		"request_id": "req_6f1c2a9e-3b4d-4e8f-9a1b-2c3d4e5f6a7b",
 		"timestamp": 1793395703608
 	}
 }
 ```
 
-| Field        | Value                                                                  |
-| ------------ | ---------------------------------------------------------------------- |
-| `type`       | `api_error`, `invalid_request_error`, `plugin_error` or `server_error` |
-| `code`       | The same code as `ApiError.errorCode`                                  |
-| `status`     | The HTTP status                                                        |
-| `message`    | Readable message                                                       |
-| `param`      | The field that failed validation                                       |
-| `location`   | `body`, `query` or `path`, for validation errors                       |
-| `plugin_id`  | The plugin that raised a `plugin_error`                                |
-| `request_id` | The request id, when the error has one                                 |
-| `context`    | Extra details, when the error has any                                  |
-| `timestamp`  | Time of the error in milliseconds since 1970                           |
+| Field        | Value                                                                           |
+| ------------ | ------------------------------------------------------------------------------- |
+| `type`       | The error class, listed in the next table                                       |
+| `code`       | The same code as `ApiError.errorCode`                                           |
+| `status`     | The HTTP status                                                                 |
+| `message`    | Readable message                                                                |
+| `param`      | The field that failed validation                                                |
+| `location`   | `body`, `query` or `path`, for validation errors                                |
+| `plugin_id`  | The plugin that raised a `plugin_error`                                         |
+| `request_id` | The id the server gave the request, the same value as the `X-Request-Id` header |
+| `context`    | Extra details, when the error has any                                           |
+| `timestamp`  | Time of the error in milliseconds since 1970                                    |
+
+| `type`                  | Sent for                                   |
+| ----------------------- | ------------------------------------------ |
+| `invalid_request_error` | A 4xx status not listed below              |
+| `authentication_error`  | A 401 status                               |
+| `payment_error`         | A 402 status, or a payment M-PESA declined |
+| `rate_limit_error`      | A 429 status                               |
+| `provider_error`        | M-PESA failed or timed out                 |
+| `api_error`             | Any other 5xx status                       |
+| `plugin_error`          | An error a plugin raised                   |
 
 A validation error carries `param` and `location` at the top level:
 
@@ -195,6 +206,7 @@ A validation error carries `param` and `location` at the top level:
 		"message": "Invalid value for 'email': Invalid email address",
 		"param": "email",
 		"location": "body",
+		"request_id": "req_6f1c2a9e-3b4d-4e8f-9a1b-2c3d4e5f6a7b",
 		"timestamp": 1793395703608
 	}
 }

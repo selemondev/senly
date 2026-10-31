@@ -340,21 +340,6 @@ export const createProduct = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										["VALIDATION_ERROR"],
-										{
-											includeParam: true,
-										},
-									),
-								},
-							},
-						},
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -705,21 +690,6 @@ export const updateProduct = (rateLimiter: RateLimiters) =>
 									schema: errorSchema("invalid_request_error", [
 										"PRODUCT_NAME_TAKEN",
 									]),
-								},
-							},
-						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										["VALIDATION_ERROR"],
-										{
-											includeParam: true,
-										},
-									),
 								},
 							},
 						},
@@ -1125,21 +1095,6 @@ export const listProducts = (rateLimiter: RateLimiters) =>
 										},
 										required: ["object", "data", "has_more", "url"],
 									},
-								},
-							},
-						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										["VALIDATION_ERROR"],
-										{
-											includeParam: true,
-										},
-									),
 								},
 							},
 						},

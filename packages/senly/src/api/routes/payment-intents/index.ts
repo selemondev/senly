@@ -550,24 +550,6 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										[
-											"INVALID_AMOUNT",
-											"INVALID_PHONE_NUMBER",
-											"INVALID_UUID",
-											"INVALID_PROVIDER",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -1039,19 +1021,6 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										["INVALID_AMOUNT", "INVALID_PHONE_NUMBER"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -1320,19 +1289,6 @@ export const listPaymentIntents = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										["INVALID_UUID", "INVALID_LIMIT", "INVALID_STATUS"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -1498,19 +1454,6 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 										"PAYMENT_INTENT_ALREADY_PROCESSING",
 										"INVOICE_NOT_OPEN",
 									]),
-								},
-							},
-						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										["INVALID_PHONE_NUMBER"],
-										{ includeParam: true },
-									),
 								},
 							},
 						},

@@ -14,6 +14,7 @@ import { SENLY_SCHEMA_VERSION } from "@/core/db/schema";
 import { resolveSenlyTablesAtVersion } from "@/core/schema-registry";
 
 import { getEndpoints, router, toCallError } from "../api";
+import { REQUEST_ID_HEADER, requestIdFor } from "../api/middlewares/request-id";
 import { runWithAdapter } from "../context";
 import { realClock } from "../context/clock";
 import type { ApiErrorEnvelope } from "../errors";
@@ -401,6 +402,7 @@ export const initSenly = <Options extends SenlyOptions>(
 						details: { operation: "startup" },
 					},
 				);
+				const requestId = requestIdFor(request);
 				return Response.json(
 					{
 						error: {
@@ -411,10 +413,11 @@ export const initSenly = <Options extends SenlyOptions>(
 								isDevelopment() && error instanceof Error
 									? error.message
 									: "Billing failed to start. The server log has the cause.",
+							request_id: requestId,
 							timestamp: realClock.now().getTime(),
 						},
 					} satisfies ApiErrorEnvelope,
-					{ status: 500 },
+					{ status: 500, headers: { [REQUEST_ID_HEADER]: requestId } },
 				);
 			}
 			const basePath = ctx.options.basePath || "/api/billing";
@@ -432,17 +435,19 @@ export const initSenly = <Options extends SenlyOptions>(
 			}
 			const boundedRequest = await boundRequestBody(request);
 			if (!boundedRequest) {
+				const requestId = requestIdFor(request);
 				return Response.json(
 					{
 						error: {
-							type: "api_error",
+							type: "invalid_request_error",
 							code: "REQUEST_BODY_TOO_LARGE",
 							status: 413,
 							message: "Request body is larger than 1 MB.",
+							request_id: requestId,
 							timestamp: realClock.now().getTime(),
 						},
 					} satisfies ApiErrorEnvelope,
-					{ status: 413 },
+					{ status: 413, headers: { [REQUEST_ID_HEADER]: requestId } },
 				);
 			}
 			const { handler } = router({ ...ctx });

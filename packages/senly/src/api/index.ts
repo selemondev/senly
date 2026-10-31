@@ -34,6 +34,7 @@ import {
 	createPaymentMiddleware,
 	optionsMiddleware,
 } from "./middlewares/middleware";
+import { requestIdFor, withRequestIdHeader } from "./middlewares/request-id";
 import { toPaymentEndpoints } from "./payment-endpoints";
 import {
 	approveAgentOrder,
@@ -235,6 +236,7 @@ import {
 	retrieveWebhookEndpoint,
 	updateWebhookEndpoint,
 } from "./routes/webhooks";
+import { apiErrorType } from "./utils/error-type";
 
 const createEndpointWithOptions = createEndpoint.create({
 	use: [optionsMiddleware],
@@ -384,20 +386,24 @@ const createPersistenceApiError = (cause: unknown): ApiError | null => {
 	return null;
 };
 
-const serializeApiError = (apiError: ApiError): Response => {
+const serializeApiError = (apiError: ApiError, requestId: string): Response => {
+	const status = apiError.statusCode ?? 500;
+	const { param, location, ...context } = apiError.context ?? {};
 	return Response.json(
 		{
 			error: {
-				type: "api_error",
+				type: apiErrorType(status, context.type),
 				code: apiError.errorCode,
-				status: apiError.statusCode,
+				status,
 				message: apiError.message,
-				request_id: apiError.requestId,
+				...(typeof param === "string" && { param }),
+				...(typeof location === "string" && { location }),
+				request_id: apiError.requestId ?? requestId,
 				timestamp: apiError.timestamp ?? realClock.now().getTime(),
-				...(apiError.context && { context: apiError.context }),
+				...(Object.keys(context).length > 0 && { context }),
 			},
 		} satisfies ApiErrorEnvelope,
-		{ status: apiError.statusCode ?? 500, headers: apiError.headers },
+		{ status, headers: apiError.headers },
 	);
 };
 
@@ -865,11 +871,14 @@ export const router = <O extends SenlyOptions>(ctx: PaymentContext<O>) => {
 		basePath,
 		routerMiddleware: [],
 		allowedMediaTypes: ["application/json", "text/event-stream"],
-		onError: (thrown) => {
+		onResponse: (response, request) =>
+			withRequestIdHeader(response, requestIdFor(request)),
+		onError: (thrown, request) => {
+			const requestId = requestIdFor(request);
 			const persistenceError = createPersistenceApiError(thrown);
 
 			if (persistenceError) {
-				return serializeApiError(persistenceError);
+				return serializeApiError(persistenceError, requestId);
 			}
 
 			const error = thrown instanceof EndpointError ? thrown.cause : thrown;
@@ -886,19 +895,27 @@ export const router = <O extends SenlyOptions>(ctx: PaymentContext<O>) => {
 								message: validation.message,
 								param: validation.param,
 								location: validation.location,
+								request_id: requestId,
 								timestamp: realClock.now().getTime(),
 							},
 						} satisfies ApiErrorEnvelope,
 						{ status: 400 },
 					);
 				}
+				// better-call raises BAD_REQUEST only when the JSON body fails to parse.
+				const invalidJson = error.body?.code === "BAD_REQUEST";
 				return Response.json(
 					{
 						error: {
-							type: "api_error",
-							code: String(error.body?.code ?? error.status),
+							type: apiErrorType(error.statusCode),
+							code: invalidJson
+								? "INVALID_JSON"
+								: String(error.body?.code ?? error.status),
 							status: error.statusCode,
-							message: error.body?.message ?? error.message,
+							message: invalidJson
+								? "The request body is not valid JSON."
+								: (error.body?.message ?? error.message),
+							request_id: requestId,
 							timestamp: realClock.now().getTime(),
 						},
 					} satisfies ApiErrorEnvelope,
@@ -907,7 +924,7 @@ export const router = <O extends SenlyOptions>(ctx: PaymentContext<O>) => {
 			}
 
 			if (error instanceof ApiError || (error as Error)?.name === "API_ERROR") {
-				return serializeApiError(error as ApiError);
+				return serializeApiError(error as ApiError, requestId);
 			}
 			if (isSenlyPluginError(error)) {
 				return Response.json(
@@ -918,6 +935,7 @@ export const router = <O extends SenlyOptions>(ctx: PaymentContext<O>) => {
 							status: error.statusCode,
 							message: error.message,
 							plugin_id: error.pluginId,
+							request_id: requestId,
 							timestamp: realClock.now().getTime(),
 						},
 					} satisfies ApiErrorEnvelope,
@@ -927,10 +945,11 @@ export const router = <O extends SenlyOptions>(ctx: PaymentContext<O>) => {
 			return Response.json(
 				{
 					error: {
-						type: "server_error",
+						type: "api_error",
 						code: "INTERNAL_SERVER_ERROR",
 						status: 500,
 						message: "An unexpected error occurred",
+						request_id: requestId,
 						timestamp: realClock.now().getTime(),
 					},
 				} satisfies ApiErrorEnvelope,

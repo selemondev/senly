@@ -407,7 +407,7 @@ export const createDiscount = (rateLimiter: RateLimiters) =>
 													},
 													request_id: { type: "string" },
 												},
-												required: ["type", "code", "message"],
+												required: ["type", "code", "message", "request_id"],
 											},
 										},
 									},
@@ -436,42 +436,7 @@ export const createDiscount = (rateLimiter: RateLimiters) =>
 													message: { type: "string" },
 													request_id: { type: "string" },
 												},
-												required: ["type", "code", "message"],
-											},
-										},
-									},
-								},
-							},
-						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: { type: "string", enum: ["validation_error"] },
-													code: {
-														type: "string",
-														enum: [
-															"INVALID_CODE",
-															"INVALID_VALUE",
-															"INVALID_DURATION",
-															"INVALID_UUID",
-														],
-													},
-													message: { type: "string" },
-													param: {
-														type: "string",
-														description: "The field that failed validation",
-													},
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message"],
+												required: ["type", "code", "message", "request_id"],
 											},
 										},
 									},
@@ -828,7 +793,7 @@ export const retrieveDiscount = (rateLimiter: RateLimiters) =>
 													message: { type: "string" },
 													request_id: { type: "string" },
 												},
-												required: ["type", "code", "message"],
+												required: ["type", "code", "message", "request_id"],
 											},
 										},
 									},
@@ -1042,34 +1007,7 @@ export const updateDiscount = (rateLimiter: RateLimiters) =>
 													message: { type: "string" },
 													request_id: { type: "string" },
 												},
-												required: ["type", "code", "message"],
-											},
-										},
-									},
-								},
-							},
-						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["validation_error"],
-													},
-													code: { type: "string" },
-													message: { type: "string" },
-													param: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message"],
+												required: ["type", "code", "message", "request_id"],
 											},
 										},
 									},
@@ -1256,7 +1194,7 @@ export const deleteDiscount = (rateLimiter: RateLimiters) =>
 													message: { type: "string" },
 													request_id: { type: "string" },
 												},
-												required: ["type", "code", "message"],
+												required: ["type", "code", "message", "request_id"],
 											},
 										},
 									},
@@ -1565,7 +1503,7 @@ export const listDiscounts = (rateLimiter: RateLimiters) =>
 													message: { type: "string" },
 													request_id: { type: "string" },
 												},
-												required: ["type", "code", "message"],
+												required: ["type", "code", "message", "request_id"],
 											},
 										},
 									},
