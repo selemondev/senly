@@ -1,1 +1,4 @@
-export const STUDIO_ACTOR = "studio:dev";
+import type { StudioEnvironment } from "../../server/handshake";
+
+export const studioActor = (environment: StudioEnvironment): string =>
+	`studio:${environment}`;

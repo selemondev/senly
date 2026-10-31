@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { DOMAIN_LANE_BASE } from "../src/lanes/domain";
 import type { DomainRoute } from "../src/lanes/domain";
-import { STUDIO_ACTOR } from "../src/lanes/domain/actor";
 import { buildHandshake, startStudioConnector } from "../src/server/connector";
 import { createRpcJournal, journalPath } from "../src/server/journal";
 import type { RpcJournalEntry } from "../src/server/journal";
@@ -134,7 +133,7 @@ describe("studio rpc journal", () => {
 			expect(journaled[0]).toMatchObject({
 				lane: "domain",
 				op: "customers.list",
-				actor: STUDIO_ACTOR,
+				actor: "studio:development",
 				outcome: "ok",
 				status: 200,
 				method: "GET",
@@ -148,7 +147,7 @@ describe("studio rpc journal", () => {
 		}
 	});
 
-	it("records studio:dev as the actor on a domain write", async () => {
+	it("records the development environment as the actor on a domain write", async () => {
 		const root = await makeRoot();
 		const connector = await bootJournalled(root);
 		try {
@@ -169,7 +168,7 @@ describe("studio rpc journal", () => {
 			expect(journaled[0]).toMatchObject({
 				lane: "domain",
 				op: "customers.create",
-				actor: "studio:dev",
+				actor: "studio:development",
 				outcome: "ok",
 				status: 201,
 				method: "POST",
@@ -259,7 +258,7 @@ describe("studio rpc journal", () => {
 			at: "2026-09-12T00:00:00.000Z",
 			lane: "domain",
 			op: "customers.list",
-			actor: STUDIO_ACTOR,
+			actor: "studio:development",
 			outcome: "ok",
 			status: 200,
 			method: "GET",
