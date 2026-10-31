@@ -267,7 +267,7 @@ export {
 } from "./contract";
 export { DOMAIN_ERROR_STATUS, StudioDomainError } from "./errors";
 export type { DomainWriteCallable, DomainWriteCallables } from "./write";
-export { STUDIO_ACTOR } from "./actor";
+export { studioActor } from "./actor";
 export type {
 	CustomerCreateInput,
 	CustomerDeleted,

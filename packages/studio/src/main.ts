@@ -1,10 +1,14 @@
-import { launchStudio, parseStudioFlags } from "./server/launch";
+import { launchStudio, parseStudioFlags, studioUsage } from "./server/launch";
 import { createBrowserOpener } from "./server/opener";
 import { pickFreePort } from "./server/ports";
 
 export const main = async (args: string[]): Promise<number> => {
 	try {
-		const flags = parseStudioFlags(args);
+		const flags = parseStudioFlags(args, process.env);
+		if (flags.help === true) {
+			console.log(studioUsage(process.env));
+			return 0;
+		}
 		if (
 			flags.host !== undefined &&
 			flags.host !== "127.0.0.1" &&

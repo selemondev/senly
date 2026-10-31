@@ -11,6 +11,7 @@ import {
 	testClocksEnabled,
 } from "./lanes";
 import type { StudioInstance } from "./lanes";
+import { studioCommand } from "./runner";
 import { generatePairingToken } from "./security";
 import {
 	recordStudioLaunch,
@@ -27,15 +28,20 @@ export type StudioFlags = {
 	open: boolean;
 	readOnly: boolean;
 	devUiPort?: number;
+	help?: true;
 };
 
 export const DEV_UI_DEFAULT_PORT = 4400;
 
-const USAGE =
-	"usage: bunx @senly/studio [instance-path] [--instance <path>] [--port 4983-4993] [--host <host>] [--no-open] [--read-only] [--dev-ui [port]]";
+export const studioUsage = (env: NodeJS.ProcessEnv): string =>
+	`usage: ${studioCommand(env)} [instance-path] [--instance <path>] [--port 4983-4993] [--host <host>] [--no-open] [--read-only] [--dev-ui [port]] [--help]`;
 
-export const parseStudioFlags = (args: string[]): StudioFlags => {
+export const parseStudioFlags = (
+	args: string[],
+	env: NodeJS.ProcessEnv = process.env,
+): StudioFlags => {
 	const flags: StudioFlags = { open: true, readOnly: false };
+	const usage = studioUsage(env);
 	let positionalPath: string | undefined;
 	let instanceFlagPath: string | undefined;
 	for (let index = 0; index < args.length; index++) {
@@ -44,7 +50,7 @@ export const parseStudioFlags = (args: string[]): StudioFlags => {
 		const next = (): string => {
 			const value = args[index + 1];
 			if (value === undefined)
-				throw new StudioFlagError(`${arg} requires a value. ${USAGE}`);
+				throw new StudioFlagError(`${arg} requires a value. ${usage}`);
 			index++;
 			return value;
 		};
@@ -53,7 +59,7 @@ export const parseStudioFlags = (args: string[]): StudioFlags => {
 			const port = Number.parseInt(raw, 10);
 			if (Number.isNaN(port))
 				throw new StudioFlagError(
-					`--port must be numeric, got '${raw}'. ${USAGE}`,
+					`--port must be numeric, got '${raw}'. ${usage}`,
 				);
 			flags.port = port;
 		} else if (arg === "--instance") {
@@ -64,6 +70,8 @@ export const parseStudioFlags = (args: string[]): StudioFlags => {
 			flags.open = false;
 		} else if (arg === "--read-only") {
 			flags.readOnly = true;
+		} else if (arg === "--help" || arg === "-h") {
+			flags.help = true;
 		} else if (arg === "--dev-ui") {
 			const candidate = args[index + 1];
 			if (candidate !== undefined && /^\d+$/.test(candidate)) {
@@ -73,11 +81,11 @@ export const parseStudioFlags = (args: string[]): StudioFlags => {
 				flags.devUiPort = DEV_UI_DEFAULT_PORT;
 			}
 		} else if (arg.startsWith("-")) {
-			throw new StudioFlagError(`unknown flag '${arg}'. ${USAGE}`);
+			throw new StudioFlagError(`unknown flag '${arg}'. ${usage}`);
 		} else if (positionalPath === undefined) {
 			positionalPath = arg;
 		} else {
-			throw new StudioFlagError(`unexpected argument '${arg}'. ${USAGE}`);
+			throw new StudioFlagError(`unexpected argument '${arg}'. ${usage}`);
 		}
 	}
 	flags.instancePath = positionalPath ?? instanceFlagPath;
