@@ -28,6 +28,30 @@ describe("redactStringValue", () => {
 		expect(redacted.match(/\[redacted\]/g)).toHaveLength(2);
 	});
 
+	it("keeps Luhn-valid timestamps inside identifiers unmasked", () => {
+		const ids = [
+			"repeat:payment-status-poll:1761901931002",
+			"job_1761901931002",
+			"evt-1761901931002",
+			"poll1761901931002",
+			"1761901931002:retry",
+			"1761901931002_retry",
+		];
+
+		for (const id of ids) {
+			expect(redactStringValue(id)).toBe(id);
+		}
+	});
+
+	it("masks card numbers in text with or without separators", () => {
+		expect(redactStringValue("card 4242424242424242 declined")).toBe(
+			"card ****4242 declined",
+		);
+		expect(redactStringValue("card 4242-4242-4242-4242")).toBe("card ****4242");
+		expect(redactStringValue("pan=4242 4242 4242 4242.")).toBe("pan=****4242.");
+		expect(redactStringValue("4242424242424242")).toBe("****4242");
+	});
+
 	it("adds the global flag without changing other regular expression flags", () => {
 		const pattern = ensureGlobalRegExp(/secret/i);
 
