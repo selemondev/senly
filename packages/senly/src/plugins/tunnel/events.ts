@@ -1,13 +1,19 @@
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 
-import { PaymentProviders } from "@senly/shared";
-
 import { createPaymentEndpoint } from "@/core/api";
 import type { SenlyStructuredEventData } from "@/core/api/utils/event-schema";
 import { createSseResponse } from "@/core/api/utils/sse";
 import { realClock } from "@/core/context/clock";
+import type {
+	PaymentProgressDetails,
+	PaymentVerificationOutcome,
+} from "@/core/payments/progress-events";
+import { PaymentProgress } from "@/core/payments/progress-events";
 import { defineSenlyErrors } from "@/core/plugins";
-import type { SenlyRuntimeEvent } from "@/core/runtime/events";
+import type {
+	SenlyRuntimeEvent,
+	SenlyRuntimeEvents,
+} from "@/core/runtime/events";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type { InternalAdapter } from "@/core/types/context";
 
@@ -15,20 +21,41 @@ import { tunnelPluginEnabled } from "./reconcile";
 
 export type TunnelEventType =
 	| "tunnel.connected"
+	| "tunnel.disconnected"
+	| "payment.prompt_requested"
+	| "payment.prompt_accepted"
+	| "payment.prompt_rejected"
+	| "payment.prompt_unconfirmed"
 	| "payment.callback_received"
+	| "payment.verified"
+	| "payment.retry_scheduled"
 	| "payment.succeeded"
 	| "payment.failed"
 	| "payment.cancelled";
+
+export type TunnelEventError = {
+	code: string;
+	message?: string;
+	action?: string;
+};
 
 export type TunnelEventData = {
 	id: string;
 	at: string;
 	url?: string;
+	retryInMs?: number;
+	paymentIntentId?: string;
 	amount?: number;
 	currency?: string;
+	phone?: string;
 	reference?: string;
 	checkoutSessionId?: string;
 	latencyMs?: number;
+	outcome?: PaymentVerificationOutcome;
+	attempt?: number;
+	maxAttempts?: number;
+	nextAttemptAt?: string;
+	error?: TunnelEventError;
 };
 
 export type TunnelEvent = { type: TunnelEventType; data: TunnelEventData };
@@ -48,15 +75,22 @@ const tunnelErrors = defineSenlyErrors("tunnel", {
 
 const RUNTIME_TO_TUNNEL_TYPE: Record<string, TunnelEventType> = {
 	"tunnel.connected": "tunnel.connected",
-	[`${PaymentProviders.DARAJA.toLowerCase()}.callback.received`]:
-		"payment.callback_received",
+	"tunnel.disconnected": "tunnel.disconnected",
+	[PaymentProgress.PROMPT_REQUESTED]: "payment.prompt_requested",
+	[PaymentProgress.PROMPT_ACCEPTED]: "payment.prompt_accepted",
+	[PaymentProgress.PROMPT_REJECTED]: "payment.prompt_rejected",
+	[PaymentProgress.PROMPT_UNCONFIRMED]: "payment.prompt_unconfirmed",
+	[PaymentProgress.CALLBACK_RECEIVED]: "payment.callback_received",
+	[PaymentProgress.VERIFIED]: "payment.verified",
+	[PaymentProgress.RETRY_SCHEDULED]: "payment.retry_scheduled",
 	"payment_intent.succeeded": "payment.succeeded",
 	"payment_intent.failed": "payment.failed",
 	"payment_intent.canceled": "payment.cancelled",
 };
 
 type PaymentIntentEventData = SenlyStructuredEventData<
-	Partial<PaymentIntentResponse>
+	Partial<PaymentIntentResponse>,
+	PaymentProgressDetails
 >;
 
 type CheckoutSessionLookup = Pick<
@@ -99,11 +133,25 @@ const findCheckoutSessionId = async (
 	}
 };
 
+const toTunnelError = (lastError: unknown): TunnelEventError | undefined => {
+	if (typeof lastError !== "object" || lastError === null) return undefined;
+	// SAFETY: the object check above passed; each field is checked below before use.
+	const { code, message, action } = lastError as Record<string, unknown>;
+	if (typeof code !== "string" || code.length === 0) return undefined;
+	return {
+		code,
+		message: typeof message === "string" ? message : undefined,
+		action: typeof action === "string" ? action : undefined,
+	};
+};
+
 const toPaymentData = async (
+	type: TunnelEventType,
 	intent: Partial<PaymentIntentResponse>,
 	timestamp: number,
 	lookup: CheckoutSessionLookup,
 ): Promise<Omit<TunnelEventData, "id" | "at">> => ({
+	paymentIntentId: intent.id,
 	amount: intent.amount,
 	currency: intent.currency,
 	reference:
@@ -117,7 +165,45 @@ const toPaymentData = async (
 		intent.created_at !== undefined
 			? Math.max(0, timestamp - intent.created_at * 1000)
 			: undefined,
+	error:
+		type === "payment.succeeded" ? undefined : toTunnelError(intent.last_error),
 });
+
+const toProgressData = async (
+	type: TunnelEventType,
+	intent: Partial<PaymentIntentResponse>,
+	details: PaymentProgressDetails,
+	lookup: CheckoutSessionLookup,
+): Promise<Omit<TunnelEventData, "id" | "at">> => {
+	const paymentIntentId = intent.id;
+	switch (type) {
+		case "payment.prompt_requested":
+			return {
+				paymentIntentId,
+				amount: intent.amount,
+				currency: intent.currency,
+				phone: details.phone,
+				checkoutSessionId: paymentIntentId
+					? await findCheckoutSessionId(paymentIntentId, lookup)
+					: undefined,
+			};
+		case "payment.prompt_accepted":
+			return { paymentIntentId, reference: details.checkout_request_id };
+		case "payment.callback_received":
+			return { paymentIntentId, latencyMs: details.latency_ms };
+		case "payment.verified":
+			return { paymentIntentId, outcome: details.outcome };
+		case "payment.retry_scheduled":
+			return {
+				paymentIntentId,
+				attempt: details.attempt,
+				maxAttempts: details.max_attempts,
+				nextAttemptAt: details.next_attempt_at,
+			};
+		default:
+			return { paymentIntentId, error: toTunnelError(intent.last_error) };
+	}
+};
 
 export const toTunnelEvent = async (
 	event: SenlyRuntimeEvent,
@@ -127,26 +213,70 @@ export const toTunnelEvent = async (
 	if (!type) return null;
 
 	const base = { id: event.id, at: new Date(event.timestamp).toISOString() };
-	if (type === "tunnel.connected") {
-		// SAFETY: the tunnel plugin emits `tunnel.connected` with `{ url }`.
-		const url = (event.data as { url?: string } | null)?.url;
-		return { type, data: { ...base, url } };
+	if (type === "tunnel.connected" || type === "tunnel.disconnected") {
+		// SAFETY: the tunnel plugin emits tunnel events with `{ url, retryInMs? }`.
+		const tunnel = event.data as { url?: string; retryInMs?: number } | null;
+		return {
+			type,
+			data: { ...base, url: tunnel?.url, retryInMs: tunnel?.retryInMs },
+		};
 	}
 
-	// SAFETY: core emits every mapped callback and payment intent event through `buildEventData`.
+	// SAFETY: core emits every mapped payment event through `buildEventData`.
 	const data = event.data as PaymentIntentEventData | null;
-	if (type === "payment.callback_received") {
-		return { type, data: { ...base, latencyMs: data?.request?.durationMs } };
-	}
-
-	const payment = data?.resource
-		? await toPaymentData(data.resource, event.timestamp, lookup)
-		: {};
+	const intent = data?.resource ?? {};
+	const payment =
+		type === "payment.succeeded" ||
+		type === "payment.failed" ||
+		type === "payment.cancelled"
+			? await toPaymentData(type, intent, event.timestamp, lookup)
+			: await toProgressData(type, intent, data?.details ?? {}, lookup);
 	return { type, data: { ...base, ...payment } };
 };
 
 const toFrame = ({ type, data }: TunnelEvent): string =>
 	`id: ${data.id}\nevent: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
+
+const REPLAY_LIMIT = 100;
+
+type TunnelEventHub = {
+	recent: TunnelEvent[];
+	listeners: Set<(event: TunnelEvent) => void>;
+};
+
+const hubs = new WeakMap<SenlyRuntimeEvents, TunnelEventHub>();
+
+const tunnelEventHub = (
+	runtimeEvents: SenlyRuntimeEvents,
+	lookup: CheckoutSessionLookup,
+): TunnelEventHub => {
+	const existing = hubs.get(runtimeEvents);
+	if (existing) return existing;
+	const hub: TunnelEventHub = { recent: [], listeners: new Set() };
+	let pending = Promise.resolve();
+	runtimeEvents.subscribe((event) => {
+		pending = pending
+			.then(() => toTunnelEvent(event, lookup))
+			.then((message) => {
+				if (!message) return;
+				hub.recent.push(message);
+				if (hub.recent.length > REPLAY_LIMIT) hub.recent.shift();
+				for (const listener of hub.listeners) listener(message);
+			})
+			.catch(() => {});
+	});
+	hubs.set(runtimeEvents, hub);
+	return hub;
+};
+
+const eventsAfter = (
+	recent: TunnelEvent[],
+	lastEventId: string | null | undefined,
+): TunnelEvent[] => {
+	if (!lastEventId) return [];
+	const index = recent.findIndex((event) => event.data.id === lastEventId);
+	return index === -1 ? recent : recent.slice(index + 1);
+};
 
 const BEARER_SCHEME = "bearer ";
 
@@ -180,7 +310,7 @@ export const createTunnelEventsEndpoint = (
 			metadata: {
 				openapi: {
 					description:
-						"Dev-only: live payment events for the local tunnel, as server-sent events. Send the instance secret as a bearer token.",
+						"Dev-only: live payment events for the local tunnel, as server-sent events. Send the instance secret as a bearer token, and the last received event id as Last-Event-ID to replay missed events.",
 					responses: {
 						"200": { description: "Event stream" },
 						"401": { description: "Missing or invalid instance secret" },
@@ -202,33 +332,35 @@ export const createTunnelEventsEndpoint = (
 				throw tunnelErrors.eventsUnauthorized();
 			}
 
-			const { runtimeEvents, internalAdapter } = ctx.context;
+			const hub = tunnelEventHub(
+				ctx.context.runtimeEvents,
+				ctx.context.internalAdapter,
+			);
+			const lastEventId = ctx.headers?.get("last-event-id");
 
 			return createSseResponse(
 				(connection) => {
 					const url = connectedUrl();
-					if (url) {
+					if (url && !lastEventId) {
+						const greeting = {
+							id: randomUUID(),
+							at: realClock.now().toISOString(),
+							url,
+						};
 						connection.send(
-							toFrame({
-								type: "tunnel.connected",
-								data: {
-									id: randomUUID(),
-									at: realClock.now().toISOString(),
-									url,
-								},
-							}),
+							`event: tunnel.connected\ndata: ${JSON.stringify(greeting)}\n\n`,
 						);
 					}
+					for (const event of eventsAfter(hub.recent, lastEventId)) {
+						connection.send(toFrame(event));
+					}
 
-					let pending = Promise.resolve();
-					return runtimeEvents.subscribe((event) => {
-						pending = pending
-							.then(() => toTunnelEvent(event, internalAdapter))
-							.then((message) => {
-								if (message) connection.send(toFrame(message));
-							})
-							.catch(() => {});
-					});
+					const listener = (event: TunnelEvent) =>
+						connection.send(toFrame(event));
+					hub.listeners.add(listener);
+					return () => {
+						hub.listeners.delete(listener);
+					};
 				},
 				{ signal: ctx.request?.signal },
 			);

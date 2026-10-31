@@ -86,6 +86,12 @@ import {
 	shillingsToMinorUnits,
 } from "@/core/payments/money-scale";
 import { paymentErrorFromCause } from "@/core/payments/payment-error";
+import type { PaymentVerificationOutcome } from "@/core/payments/progress-events";
+import {
+	emitPaymentProgress,
+	maskPhoneNumber,
+	PaymentProgress,
+} from "@/core/payments/progress-events";
 import type { NormalizedTransactionState } from "@/core/payments/provider-registry";
 import { createDarajaProvider } from "@/core/payments/providers/daraja-provider";
 import { ProviderCapability, paymentRegistry } from "@/core/payments/registry";
@@ -220,21 +226,25 @@ const unlessLostSubscriptionUpdate = (error: unknown) => {
 };
 
 const reschedulePaymentStatusCheck = async (
+	context: PaymentContext,
 	queues: InternalQueues,
 	data: PaymentStatusCheckJobData,
+	paymentIntent: PaymentIntentResponse,
 ) => {
 	if (data.attempt >= data.max_attempts) {
 		return false;
 	}
 
-	await schedulePaymentStatusCheck(
-		queues,
-		{
-			...data,
-			attempt: data.attempt + 1,
-		},
-		getPaymentStatusRetryDelay(data.attempt + 1),
-	);
+	const attempt = data.attempt + 1;
+	const delay = getPaymentStatusRetryDelay(attempt);
+	await schedulePaymentStatusCheck(queues, { ...data, attempt }, delay);
+	emitPaymentProgress(context, PaymentProgress.RETRY_SCHEDULED, paymentIntent, {
+		attempt,
+		max_attempts: data.max_attempts,
+		next_attempt_at: new Date(
+			realClock.now().getTime() + (delay ?? 0),
+		).toISOString(),
+	});
 	return true;
 };
 
@@ -441,6 +451,7 @@ const fireDaraja = <T>(
 
 export const handlePaymentInitiation = async (
 	data: PaymentInitiationJobData,
+	context: PaymentContext,
 	internalAdapter: InternalAdapter,
 	queues: InternalQueues,
 	breakers: ProviderCircuitBreakers,
@@ -459,6 +470,7 @@ export const handlePaymentInitiation = async (
 	return runOnRowClock(internalAdapter, paymentIntent.test_clock_id, () =>
 		pushStk(
 			data,
+			context,
 			internalAdapter,
 			queues,
 			breakers,
@@ -470,6 +482,7 @@ export const handlePaymentInitiation = async (
 
 const pushStk = async (
 	data: PaymentInitiationJobData,
+	context: PaymentContext,
 	internalAdapter: InternalAdapter,
 	queues: InternalQueues,
 	breakers: ProviderCircuitBreakers,
@@ -484,6 +497,15 @@ const pushStk = async (
 	const callbackToken = callbackSecret
 		? signCallbackToken(data.payment_intent_id, callbackSecret)
 		: undefined;
+
+	emitPaymentProgress(
+		context,
+		PaymentProgress.PROMPT_REQUESTED,
+		paymentIntent,
+		{
+			phone: maskPhoneNumber(data.phone_number),
+		},
+	);
 
 	try {
 		const result = await fireDaraja(breakers, paymentIntent.test_clock_id, () =>
@@ -506,8 +528,15 @@ const pushStk = async (
 				...(paymentIntent.provider_metadata as Record<string, unknown>),
 				merchant_request_id: stkResult.MerchantRequestID,
 				checkout_request_id: stkResult.CheckoutRequestID,
+				prompt_sent_at: realClock.now().toISOString(),
 			},
 		});
+		emitPaymentProgress(
+			context,
+			PaymentProgress.PROMPT_ACCEPTED,
+			paymentIntent,
+			{ checkout_request_id: stkResult.CheckoutRequestID },
+		);
 
 		await schedulePaymentStatusCheck(
 			queues,
@@ -540,6 +569,10 @@ const pushStk = async (
 					resolution: outcomeUnknownResolution,
 				},
 			});
+			emitPaymentProgress(context, PaymentProgress.PROMPT_UNCONFIRMED, {
+				...paymentIntent,
+				last_error: lastError,
+			});
 			return;
 		}
 
@@ -550,6 +583,10 @@ const pushStk = async (
 			"payment_initiation_failed",
 		);
 		await internalAdapter.updatePaymentIntent(data.payment_intent_id, {
+			last_error: lastError,
+		});
+		emitPaymentProgress(context, PaymentProgress.PROMPT_REJECTED, {
+			...paymentIntent,
 			last_error: lastError,
 		});
 
@@ -668,8 +705,13 @@ const rescheduleStkCallbackVerification = async (
 	data: PaymentCallbackJobData,
 	context: PaymentContext,
 	queues: InternalQueues,
+	paymentIntent: PaymentIntentResponse,
+	outcome: PaymentVerificationOutcome,
 	reason: string,
 ) => {
+	emitPaymentProgress(context, PaymentProgress.VERIFIED, paymentIntent, {
+		outcome,
+	});
 	const attempt = data.verification_attempt ?? 0;
 	const delay = STK_CALLBACK_VERIFY_DELAYS_MS[attempt];
 	const fields = {
@@ -693,6 +735,11 @@ const rescheduleStkCallbackVerification = async (
 		{ ...data, verification_attempt: attempt + 1 },
 		{ jobId: `cb-${data.provider_event_id}-v${attempt + 1}`, delay },
 	);
+	emitPaymentProgress(context, PaymentProgress.RETRY_SCHEDULED, paymentIntent, {
+		attempt: attempt + 2,
+		max_attempts: STK_CALLBACK_VERIFY_DELAYS_MS.length + 1,
+		next_attempt_at: new Date(realClock.now().getTime() + delay).toISOString(),
+	});
 };
 
 const confirmStkCallbackWithDaraja = async (
@@ -730,6 +777,8 @@ const confirmStkCallbackWithDaraja = async (
 			data,
 			context,
 			verifier.queues,
+			paymentIntent,
+			"unavailable",
 			error instanceof Error ? error.message : String(error),
 		);
 		return false;
@@ -740,6 +789,8 @@ const confirmStkCallbackWithDaraja = async (
 			data,
 			context,
 			verifier.queues,
+			paymentIntent,
+			"unavailable",
 			`STK query not accepted (${queryResult.ResponseCode}): ${queryResult.ResponseDescription}`,
 		);
 		return false;
@@ -752,11 +803,16 @@ const confirmStkCallbackWithDaraja = async (
 			data,
 			context,
 			verifier.queues,
+			paymentIntent,
+			"pending",
 			`STK query not final (${resultCode}): ${queryResult.ResultDesc}`,
 		);
 		return false;
 	}
 
+	emitPaymentProgress(context, PaymentProgress.VERIFIED, paymentIntent, {
+		outcome: darajaSucceeded ? "succeeded" : "failed",
+	});
 	if (darajaSucceeded === success) return true;
 
 	context.logger.warn(
@@ -1607,6 +1663,7 @@ export const handlePaymentCallback = async (
 
 const handlePaymentStatusCheckDurable = async (
 	data: PaymentStatusCheckJobData,
+	context: PaymentContext,
 	internalAdapter: InternalAdapter,
 	queues: InternalQueues,
 	breakers: ProviderCircuitBreakers,
@@ -1623,6 +1680,7 @@ const handlePaymentStatusCheckDurable = async (
 	return runOnRowClock(internalAdapter, paymentIntent.test_clock_id, () =>
 		checkPaymentStatus(
 			data,
+			context,
 			internalAdapter,
 			queues,
 			breakers,
@@ -1634,6 +1692,7 @@ const handlePaymentStatusCheckDurable = async (
 
 const checkPaymentStatus = async (
 	data: PaymentStatusCheckJobData,
+	context: PaymentContext,
 	internalAdapter: InternalAdapter,
 	queues: InternalQueues,
 	breakers: ProviderCircuitBreakers,
@@ -1649,6 +1708,10 @@ const checkPaymentStatus = async (
 			last_error: lastError,
 		});
 	};
+	const emitVerified = (outcome: PaymentVerificationOutcome) =>
+		emitPaymentProgress(context, PaymentProgress.VERIFIED, paymentIntent, {
+			outcome,
+		});
 
 	try {
 		const result = await fireDaraja(breakers, paymentIntent.test_clock_id, () =>
@@ -1664,7 +1727,13 @@ const checkPaymentStatus = async (
 		const resultCode = queryResult.ResultCode;
 
 		if (responseCode !== "0") {
-			const retried = await reschedulePaymentStatusCheck(queues, data);
+			emitVerified("unavailable");
+			const retried = await reschedulePaymentStatusCheck(
+				context,
+				queues,
+				data,
+				paymentIntent,
+			);
 
 			if (!retried) {
 				await recordFinalStatusCheckIssue(
@@ -1682,6 +1751,7 @@ const checkPaymentStatus = async (
 		}
 
 		if (resultCode === "0") {
+			emitVerified("succeeded");
 			await enqueueProviderPaymentResult(queues, {
 				provider: data.provider,
 				provider_account_id: data.provider_account_id,
@@ -1696,6 +1766,7 @@ const checkPaymentStatus = async (
 		}
 
 		if (DARAJA_STK_FINAL_FAILURE_CODES.has(resultCode)) {
+			emitVerified("failed");
 			await enqueueProviderPaymentResult(queues, {
 				provider: data.provider,
 				provider_account_id: data.provider_account_id,
@@ -1709,7 +1780,13 @@ const checkPaymentStatus = async (
 			return;
 		}
 
-		const retried = await reschedulePaymentStatusCheck(queues, data);
+		emitVerified("pending");
+		const retried = await reschedulePaymentStatusCheck(
+			context,
+			queues,
+			data,
+			paymentIntent,
+		);
 		if (!retried) {
 			await recordFinalStatusCheckIssue(
 				paymentErrorFor(
@@ -1721,7 +1798,13 @@ const checkPaymentStatus = async (
 			);
 		}
 	} catch (error) {
-		const retried = await reschedulePaymentStatusCheck(queues, data);
+		emitVerified("unavailable");
+		const retried = await reschedulePaymentStatusCheck(
+			context,
+			queues,
+			data,
+			paymentIntent,
+		);
 
 		if (!retried) {
 			await recordFinalStatusCheckIssue(
@@ -1774,6 +1857,7 @@ export const handlePaymentStatusCheck = async (
 		() =>
 			handlePaymentStatusCheckDurable(
 				data,
+				context,
 				internalAdapter,
 				queues,
 				breakers,
