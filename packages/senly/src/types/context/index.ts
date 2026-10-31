@@ -343,6 +343,15 @@ export interface SubscriptionResumeResult {
 	unbilled_usage_period: { start: Date; end: Date } | null;
 }
 
+/** A checkout session line priced from its stored price and product tax, in minor units. */
+export interface CheckoutSessionLineAmount {
+	price_id: string;
+	type: string;
+	currency: string;
+	amount: number;
+	tax_amount: number;
+}
+
 export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	createAgentIdentity(
 		identity: AgentIdentityCreateRequest,
@@ -497,6 +506,15 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			completed_at: number;
 		}>,
 	): Promise<CheckoutSessionResponse>;
+	linkCheckoutSessionPaymentIntent(
+		session_id: string,
+		expected_payment_intent_id: string | null,
+		payment_intent_id: string,
+		metadata: Metadata,
+	): Promise<CheckoutSessionResponse | null>;
+	priceCheckoutSessionLineItems(
+		session_id: string,
+	): Promise<CheckoutSessionLineAmount[]>;
 	expireCheckoutSession(
 		session_id: string,
 	): Promise<CheckoutSessionResponse | null>;

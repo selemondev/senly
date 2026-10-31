@@ -23,17 +23,20 @@ type PromptLimitContext = {
 // Fails closed: a Redis error throws 503, so no prompt goes out unmetered.
 export const consumeStkPromptAllowance = async (
 	context: PromptLimitContext,
-	{ invoiceId, phoneNumber }: { invoiceId: string; phoneNumber: string },
+	{
+		paymentLinkId,
+		phoneNumber,
+	}: { paymentLinkId: string; phoneNumber: string },
 ): Promise<void> => {
 	const phoneKey = createHmac("sha256", context.secret)
 		.update(phoneNumber)
 		.digest("hex");
 	const buckets = [
-		{ key: `stk_prompts:phone:${phoneKey}`, ...STK_PROMPT_LIMITS.perPhone },
 		{
-			key: `stk_prompts:invoice:${invoiceId}`,
+			key: `stk_prompts:link:${paymentLinkId}`,
 			...STK_PROMPT_LIMITS.perPaymentLink,
 		},
+		{ key: `stk_prompts:phone:${phoneKey}`, ...STK_PROMPT_LIMITS.perPhone },
 	];
 
 	for (const { key, maxPrompts, windowSeconds } of buckets) {

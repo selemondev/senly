@@ -1,4 +1,8 @@
-import { CheckoutSessionMode, CheckoutSessionStatus } from "@senly/shared";
+import {
+	CheckoutSessionMode,
+	CheckoutSessionStatus,
+	PaymentIntentStatus,
+} from "@senly/shared";
 import * as z from "zod";
 
 import { metadataSchema } from "@/core/utils/metadata";
@@ -94,10 +98,18 @@ export const CheckoutSessionResponseSchema = z.object({
 	completed_at: z.number().int().nullable(),
 });
 
+const CheckoutSessionPublicPaymentSchema = z.object({
+	status: z.enum(PaymentIntentStatus),
+	failure_code: z.string().nullable(),
+	failure_message: z.string().nullable(),
+});
+
 export const CheckoutSessionPublicResponseSchema =
 	CheckoutSessionResponseSchema.omit({
 		customer_email: true,
 		test_clock_id: true,
+	}).extend({
+		payment: CheckoutSessionPublicPaymentSchema.nullable(),
 	});
 
 export const CheckoutSessionListResponseSchema = z.object({
