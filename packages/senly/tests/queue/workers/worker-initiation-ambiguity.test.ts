@@ -13,8 +13,15 @@ import {
 	handlePaymentInitiation,
 	handleRefundInitiation,
 } from "@/core/queue/workers/worker";
+import { createRuntimeEvents } from "@/core/runtime/events";
 import type { InternalAdapter } from "@/core/types/context";
 import type { $fetch } from "@/core/utils/fetch";
+
+const workerContext = {
+	runtimeEvents: createRuntimeEvents(),
+	options: {},
+	logger: console,
+} as never;
 
 describe("classifyProviderInitiationFailure", () => {
 	test("an ApiError is a definitive provider rejection", () => {
@@ -81,6 +88,7 @@ describe("handlePaymentInitiation ambiguity", () => {
 
 		await handlePaymentInitiation(
 			jobData as never,
+			workerContext,
 			adapter as unknown as InternalAdapter,
 			{} as never,
 			passThroughBreaker as never,
@@ -115,12 +123,46 @@ describe("handlePaymentInitiation ambiguity", () => {
 		await expect(
 			handlePaymentInitiation(
 				jobData as never,
+				workerContext,
 				adapter as unknown as InternalAdapter,
 				{} as never,
 				passThroughBreaker as never,
 				() => darajaClient as never,
 			),
 		).rejects.toBeInstanceOf(ApiError);
+	});
+
+	test("a Daraja rejection stores the registry error with the raw Daraja code", async () => {
+		const adapter = makeAdapter();
+		const darajaClient = {
+			stkPush: async () =>
+				DarajaProviderError(
+					"400.002.02",
+					400,
+					"Bad Request - Invalid PhoneNumber",
+				),
+		};
+
+		await expect(
+			handlePaymentInitiation(
+				jobData as never,
+				workerContext,
+				adapter as unknown as InternalAdapter,
+				{} as never,
+				passThroughBreaker as never,
+				() => darajaClient as never,
+			),
+		).rejects.toBeInstanceOf(ApiError);
+
+		expect(adapter.updates[0]!.last_error).toMatchObject({
+			type: "invalid_request_error",
+			code: "invalid_phone_number",
+			message: "M-PESA rejected the phone number.",
+			provider_code: "400.002.02",
+		});
+		expect(JSON.stringify(adapter.updates[0])).not.toContain(
+			"Invalid PhoneNumber",
+		);
 	});
 
 	describe("with an unreadable STK push acknowledgement", () => {
@@ -160,6 +202,7 @@ describe("handlePaymentInitiation ambiguity", () => {
 
 			await handlePaymentInitiation(
 				jobData as never,
+				workerContext,
 				adapter as unknown as InternalAdapter,
 				queues as never,
 				passThroughBreaker as never,

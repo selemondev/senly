@@ -99,8 +99,10 @@ export const resolveCloudflaredBinary = async (): Promise<string> => {
 	return destination;
 };
 
+export type ConnectorOutcome = "connected" | "stopped";
+
 export type Connector = {
-	ready: Promise<void>;
+	ready: Promise<ConnectorOutcome>;
 	stop: () => Promise<void>;
 };
 
@@ -110,6 +112,8 @@ export type StartConnectorOptions = {
 	origin: string;
 	logger?: CloudflaredLogger;
 	restart?: boolean;
+	onDisconnected?: (retryInMs: number) => void;
+	onConnected?: () => void;
 };
 
 export const startConnector = (options: StartConnectorOptions): Connector => {
@@ -132,8 +136,9 @@ export const startConnector = (options: StartConnectorOptions): Connector => {
 			{ stdio: ["ignore", "ignore", "pipe"] },
 		);
 
-	const awaitReady = (current: ChildProcess): Promise<void> => {
-		const { promise, resolve, reject } = Promise.withResolvers<void>();
+	const awaitReady = (current: ChildProcess): Promise<ConnectorOutcome> => {
+		const { promise, resolve, reject } =
+			Promise.withResolvers<ConnectorOutcome>();
 		const timer = setTimeout(() => {
 			cleanup();
 			reject(
@@ -146,12 +151,16 @@ export const startConnector = (options: StartConnectorOptions): Connector => {
 		const onReady = (chunk: Uint8Array) => {
 			if (READY_PATTERN.test(String(chunk))) {
 				cleanup();
-				resolve();
+				restartCount = 0;
+				options.onConnected?.();
+				resolve("connected");
 			}
 		};
 		const onExit = () => {
 			cleanup();
-			reject(new Error("cloudflared exited before registering the tunnel"));
+			if (stopping) resolve("stopped");
+			else
+				reject(new Error("cloudflared exited before registering the tunnel"));
 		};
 		const cleanup = () => {
 			clearTimeout(timer);
@@ -176,12 +185,14 @@ export const startConnector = (options: StartConnectorOptions): Connector => {
 			options.logger?.warn(
 				`cloudflared exited (code ${code}); restarting in ${delay}ms`,
 			);
+			options.onDisconnected?.(delay);
 			setTimeout(() => {
 				if (stopping) return;
 				child = spawnChild();
 				child.on("error", (error) =>
 					options.logger?.error(`cloudflared spawn failed: ${error.message}`),
 				);
+				awaitReady(child).catch(() => {});
 				supervise();
 			}, delay);
 		});
@@ -193,15 +204,10 @@ export const startConnector = (options: StartConnectorOptions): Connector => {
 	);
 	supervise();
 
-	const ready = awaitReady(child).then(
-		() => {
-			restartCount = 0;
-		},
-		(error) => {
-			options.logger?.error((error as Error).message);
-			throw error;
-		},
-	);
+	const ready = awaitReady(child).catch((error: Error) => {
+		options.logger?.error(error.message);
+		throw error;
+	});
 
 	return {
 		ready,

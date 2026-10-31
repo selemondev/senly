@@ -49,6 +49,10 @@ import {
 } from "@/core/idempotency";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import {
+	emitPaymentProgress,
+	PaymentProgress,
+} from "@/core/payments/progress-events";
+import {
 	assertDarajaCallbackSourceNotBlocked,
 	isRejectedDarajaCallback,
 	recordDarajaCallbackFailure,
@@ -2064,6 +2068,23 @@ export const receiveDarajaCallback = () =>
 				});
 
 				const result = await processDarajaCallback(ctx.context, ctx.body);
+				if (
+					result.kind === "stk" &&
+					result.matched &&
+					result.payment_intent_id
+				) {
+					const promptSentAt = result.prompt_sent_at
+						? Date.parse(result.prompt_sent_at)
+						: Number.NaN;
+					emitPaymentProgress(
+						ctx.context,
+						PaymentProgress.CALLBACK_RECEIVED,
+						{ id: result.payment_intent_id },
+						Number.isNaN(promptSentAt)
+							? {}
+							: { latency_ms: Math.max(0, startedAt - promptSentAt) },
+					);
+				}
 
 				emitEvent(ctx.context, {
 					type: `${PaymentProviders.DARAJA.toLowerCase()}.callback.processed`,
