@@ -35,7 +35,6 @@ import type {
 	WritePreview,
 } from "../src/lanes/database/contract";
 import { StudioDatabaseError } from "../src/lanes/database/errors";
-import { STUDIO_ACTOR } from "../src/lanes/domain/actor";
 import { buildHandshake, startStudioConnector } from "../src/server/connector";
 import type { RpcJournal } from "../src/server/journal";
 import { createRpcJournal, journalPath } from "../src/server/journal";
@@ -831,7 +830,7 @@ describe("studio sql console journal", () => {
 		const at = JSON.parse(lines[0] ?? "{}").at;
 		expect(lines[0]).toBe(
 			`{"at":${JSON.stringify(at)},"lane":"database",` +
-				`"op":"database.query","actor":${JSON.stringify(STUDIO_ACTOR)},` +
+				`"op":"database.query","actor":"studio:development",` +
 				`"outcome":"ok","status":200,"method":"POST",` +
 				`"path":${JSON.stringify(`${DATABASE_LANE_BASE}/query`)}}`,
 		);
