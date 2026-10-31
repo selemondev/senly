@@ -42,8 +42,8 @@ export const resolveDevApp = (
 	if (raw === undefined) {
 		throw new CliError({
 			code: "APP_URL_MISSING",
-			message: "Couldn't tell where your app is running",
-			why: "Your billing config has no baseURL and SENLY_URL isn't set.",
+			message: "Couldn't tell where the app is running",
+			why: "The billing config has no baseURL and SENLY_URL isn't set.",
 			fix: `${opts.rerun} --url http://localhost:3000`,
 			exit: EXIT.usage,
 		});
@@ -118,11 +118,11 @@ export const callApp = async (
 			error instanceof Error && error.cause !== undefined ? error.cause : error;
 		throw new CliError({
 			code: "APP_UNREACHABLE",
-			message: `Couldn't reach your app at ${app.origin}`,
+			message: `Couldn't reach the app at ${app.origin}`,
 			why:
 				connectionFailure(cause) ||
 				"The connection failed without an error message.",
-			fix: `start your dev server, then run ${app.rerun}`,
+			fix: `start the dev server, then run ${app.rerun}`,
 		});
 	}
 };
@@ -146,7 +146,7 @@ export const apiErrorMessage = (response: Response, body: unknown): string => {
 		typeof body.error.message === "string"
 	)
 		return body.error.message;
-	return `Your app answered HTTP ${response.status}.`;
+	return `The app answered HTTP ${response.status}.`;
 };
 
 const isTunnelStatus = (value: unknown): value is TunnelStatus => {
@@ -175,7 +175,7 @@ export const requireConnectedTunnel = async (
 		throw new CliError({
 			code: "TUNNEL_DISABLED",
 			message: "The tunnel isn't enabled",
-			why: `Your app has no tunnel route at ${app.apiURL}/tunnel/status, so payment callbacks can't reach it.`,
+			why: `The app has no tunnel route at ${app.apiURL}/tunnel/status, so payment callbacks can't reach it.`,
 			fix: cli("init", "--tunnel"),
 			exit,
 		});
@@ -198,8 +198,8 @@ export const requireConnectedTunnel = async (
 			throw new CliError({
 				code: "TUNNEL_DISABLED",
 				message: "The tunnel isn't enabled",
-				why: "Your app reports the tunnel as off. It runs in development once the tunnel settings are in .env.",
-				fix: `set ${TUNNEL_KEYS.join(", ")} in .env, restart your dev server, then run ${app.rerun}`,
+				why: "The app reports the tunnel as off. It runs in development once the tunnel settings are in .env.",
+				fix: `set ${TUNNEL_KEYS.join(", ")} in .env, restart the dev server, then run ${app.rerun}`,
 				exit,
 			});
 		case "connecting":

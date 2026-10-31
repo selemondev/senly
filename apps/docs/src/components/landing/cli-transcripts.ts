@@ -341,23 +341,14 @@ export const TRANSCRIPTS: Record<TranscriptId, Transcript> = {
 		"npx @senly/cli init",
 		[
 			intro("Set up Senly billing"),
-			select(
-				"Which framework do you want to start with?",
-				NEW_APP_FRAMEWORKS,
-				"Hono",
-				7,
-			),
+			select("Framework for the new app", NEW_APP_FRAMEWORKS, "Hono", 7),
 			{
 				kind: "text",
 				message: "Project name",
 				placeholder: "my-app",
 				value: APP,
 			},
-			select(
-				"Which package manager do you use?",
-				["npm", "pnpm", "yarn", "bun"],
-				"bun",
-			),
+			select("Package manager", ["npm", "pnpm", "yarn", "bun"], "bun"),
 			info(`Running bun create hono@latest ${APP}`),
 			created(`Using target directory … ${APP}`),
 			created("Which template do you want to use? bun"),
@@ -381,7 +372,7 @@ export const TRANSCRIPTS: Record<TranscriptId, Transcript> = {
 			),
 			prompt(
 				"multiselect",
-				"Which coding agents do you use?",
+				"Coding agents",
 				[
 					"Claude Code",
 					"Codex",
@@ -398,14 +389,14 @@ export const TRANSCRIPTS: Record<TranscriptId, Transcript> = {
 				"Installed 5 packages with bun",
 			),
 			spinner("Applying 429 changes", "429 changes applied"),
-			...note("Next", [`cd ${APP}   Go to your new app`]),
+			...note("Next", [`cd ${APP}   Go to the new app`]),
 			outro(`Billing is mounted at /api/billing. Next: cd ${APP}`),
 		],
 		{ cwd: PROJECTS, cd: APP },
 	),
 	migrate: transcript("npx @senly/cli migrate --yes", [
-		intro("Migrate your database"),
-		spinner("Reading your database", "Read your database"),
+		intro("Migrate the database"),
+		spinner("Reading the database", "Read the database"),
 		step("429 changes across 49 tables"),
 		info("agent_identities"),
 		info(
@@ -419,7 +410,7 @@ export const TRANSCRIPTS: Record<TranscriptId, Transcript> = {
 	]),
 	doctor: transcript("npx @senly/cli doctor", [
 		intro("Senly doctor"),
-		spinner("Checking your setup", "Ran 9 checks"),
+		spinner("Checking the setup", "Ran 9 checks"),
 		success("Runtime: Node 26.8.1"),
 		success("Config: Loaded src/billing.ts"),
 		success("Webhook secret: SENLY_WEBHOOK_SECRET is set"),
@@ -430,10 +421,10 @@ export const TRANSCRIPTS: Record<TranscriptId, Transcript> = {
 		success("Tunnel: Tunnel keys are set"),
 		{
 			mark: ["yellow", "▲"],
-			text: "  Routes: Couldn't tell where your app is running: Your billing config has no baseURL and SENLY_URL isn't set.",
+			text: "  Routes: Couldn't tell where the app is running: The billing config has no baseURL and SENLY_URL isn't set.",
 		},
 		info(
-			"fix: set baseURL in your billing file, or add SENLY_URL=http://localhost:3000 to .env",
+			"fix: set baseURL in the billing file, or add SENLY_URL=http://localhost:3000 to .env",
 		),
 		outro("1 warning"),
 	]),
@@ -454,7 +445,7 @@ export const TRANSCRIPTS: Record<TranscriptId, Transcript> = {
 		{ running: true },
 	),
 	ai: transcript(`npx @senly/cli ai "add a Pro plan"`, [
-		intro("Hand a task to your coding agent"),
+		intro("Hand a task to a coding agent"),
 		step("Claude Code is working"),
 		step("Checks"),
 		success("Config: Loaded src/billing.ts"),

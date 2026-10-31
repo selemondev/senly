@@ -44,7 +44,7 @@ export const toCliError = (error: unknown): CliError => {
 	const why = error instanceof Error ? error.message : String(error);
 	return new CliError({
 		code: "UNEXPECTED",
-		message: "Something went wrong",
+		message: "The command failed (UNEXPECTED)",
 		why,
 		fix: cli("doctor"),
 	});

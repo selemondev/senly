@@ -65,7 +65,7 @@ export default defineCommand({
 	meta: {
 		name: "generate",
 		description:
-			"Write the SQL that updates your database to a migration file, without running it",
+			"Write the SQL that updates the database to a migration file, without running it",
 	},
 	args: {
 		...sharedArgs,
@@ -154,7 +154,7 @@ export default defineCommand({
 				await mkdir(dirname(path), { recursive: true });
 				await writeFile(path, content);
 				output.note(
-					`Apply it with your migration tool, or run\n${cli("migrate")} to apply the same changes.`,
+					`Apply it with the project's migration tool, or run\n${cli("migrate")} to apply the same changes.`,
 					"Next",
 				);
 				output.result({ file, statements: plan.statements, existing: false });

@@ -23,7 +23,7 @@ import {
 export default defineCommand({
 	meta: {
 		name: "agents",
-		description: "Teach your coding agents how to use Senly in this project",
+		description: "Teach coding agents how to use Senly in this project",
 	},
 	args: {
 		...sharedArgs,
@@ -56,7 +56,7 @@ export default defineCommand({
 			const defaults = await defaultAgentSelection(cwd);
 			if (interactive) {
 				const picked = await multiselect<AgentId>({
-					message: "Which coding agents do you use?",
+					message: "Coding agents",
 					options: AGENT_IDS.map((id) => ({
 						value: id,
 						label: AGENT_LABELS[id],
@@ -131,7 +131,7 @@ export default defineCommand({
 		if (HEADLESS_AGENTS.some((agent) => agents.includes(agent))) {
 			output.note(
 				cli(["ai", '"add a yearly plan"']),
-				"Hand your agent a billing task",
+				"Hand the agent a billing task",
 			);
 		}
 		output.outro(

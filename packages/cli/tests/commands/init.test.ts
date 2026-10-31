@@ -873,7 +873,7 @@ describe("init", () => {
 		}
 
 		expect(shown).toEqual([
-			{ message: "Which framework do you want to start with?", maxItems: 7 },
+			{ message: "Framework for the new app", maxItems: 7 },
 			{ message: "Which framework does this app use?", maxItems: 7 },
 		]);
 	});
