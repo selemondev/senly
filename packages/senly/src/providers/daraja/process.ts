@@ -51,6 +51,7 @@ type ProcessStkCallbackResult = {
 	received: true;
 	matched: boolean;
 	payment_intent_id?: string;
+	prompt_sent_at?: string;
 	callback: ParsedSTKCallback;
 	rejection?: StkCallbackRejection;
 };
@@ -221,9 +222,11 @@ export const processStkCallback = async (
 		};
 	}
 
-	const storedMerchantRequestId = (
-		paymentIntent.provider_metadata as Record<string, unknown> | null
-	)?.merchant_request_id;
+	const providerMetadata = paymentIntent.provider_metadata as Record<
+		string,
+		unknown
+	> | null;
+	const storedMerchantRequestId = providerMetadata?.merchant_request_id;
 	if (
 		typeof storedMerchantRequestId !== "string" ||
 		storedMerchantRequestId !== callback.merchant_request_id
@@ -278,6 +281,10 @@ export const processStkCallback = async (
 		received: true,
 		matched: true,
 		payment_intent_id: paymentIntent.id,
+		prompt_sent_at:
+			typeof providerMetadata?.prompt_sent_at === "string"
+				? providerMetadata.prompt_sent_at
+				: undefined,
 		callback,
 	};
 };

@@ -596,6 +596,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				case "payment_initiation":
 					return handlePaymentInitiation(
 						job.data.data,
+						deps.context,
 						internalAdapter,
 						queues,
 						breakers,
