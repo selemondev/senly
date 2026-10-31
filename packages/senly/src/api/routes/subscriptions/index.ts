@@ -697,21 +697,6 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										["VALIDATION_ERROR"],
-										{
-											includeParam: true,
-										},
-									),
-								},
-							},
-						},
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -1224,21 +1209,6 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 										"PAYMENT_METHOD_NOT_FOUND",
 										"DISCOUNT_NOT_FOUND",
 									]),
-								},
-							},
-						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										["VALIDATION_ERROR"],
-										{
-											includeParam: true,
-										},
-									),
 								},
 							},
 						},
@@ -2594,21 +2564,6 @@ export const listSubscriptions = (rateLimiter: RateLimiters) =>
 										has_more: false,
 										url: "/v1/subscriptions",
 									},
-								},
-							},
-						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										["VALIDATION_ERROR"],
-										{
-											includeParam: true,
-										},
-									),
 								},
 							},
 						},

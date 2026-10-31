@@ -1,0 +1,264 @@
+import { ApiError } from "@senly/errors";
+import { describe, expect, test } from "vitest";
+
+import { createPaymentEndpoint, router } from "@/core/api";
+import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
+import type { PaymentContext } from "@/core/types/context";
+
+const BASE = "https://api.acme.test/api/billing";
+
+const throwing = (path: string, thrown: () => unknown) =>
+	createPaymentEndpoint(
+		path,
+		{ method: "GET", use: [requestIdMiddleware] },
+		async () => {
+			throw thrown();
+		},
+	);
+
+// SAFETY: with rate limiting off, these routes fail before anything reads the database or Redis.
+const testContext = {
+	appName: "Acme",
+	baseURL: BASE,
+	tunnelURL: "",
+	version: "0.0.0-test",
+	pluginNamespaces: {
+		probe: {
+			badRequest: throwing(
+				"/probe/400",
+				() => new ApiError("Bad.", "CHECKOUT_SESSION_NOT_PAYABLE", 400),
+			),
+			unauthorized: throwing(
+				"/probe/401",
+				() => new ApiError("No key.", "INVALID_API_KEY", 401),
+			),
+			notFound: throwing(
+				"/probe/404",
+				() => new ApiError("Missing.", "CUSTOMER_NOT_FOUND", 404),
+			),
+			conflict: throwing(
+				"/probe/409",
+				() => new ApiError("Busy.", "PAYMENT_INTENT_ALREADY_PROCESSING", 409),
+			),
+			gone: throwing(
+				"/probe/410",
+				() => new ApiError("Closed.", "CHECKOUT_SESSION_NOT_PAYABLE", 410),
+			),
+			tooMany: throwing(
+				"/probe/429",
+				() => new ApiError("Slow down.", "RATE_LIMIT_EXCEEDED", 429),
+			),
+			crash: throwing("/probe/500", () => new Error("database went away")),
+			unavailable: throwing(
+				"/probe/503",
+				() => new ApiError("Queues off.", "SERVICE_UNAVAILABLE", 503),
+			),
+			typed: throwing(
+				"/probe/typed",
+				() =>
+					new ApiError("Not enough money.", "insufficient_funds", 409, {
+						type: "PAYMENT_ERROR",
+					}),
+			),
+			field: throwing(
+				"/probe/field",
+				() =>
+					new ApiError("Unknown event type.", "INVALID_EVENT_TYPE", 400, {
+						param: "enabled_events[1]",
+						location: "body",
+						known: 3,
+					}),
+			),
+			fieldOnly: throwing(
+				"/probe/field-only",
+				() =>
+					new ApiError("Bad type.", "INVALID_EVENT_TYPE", 400, {
+						param: "type",
+						location: "query",
+					}),
+			),
+			bare: createPaymentEndpoint(
+				"/probe/bare",
+				{ method: "GET" },
+				async () => ({ ok: true }),
+			),
+			echo: createPaymentEndpoint(
+				"/probe/echo",
+				{ method: "GET", use: [requestIdMiddleware] },
+				async (ctx) => ({ request_id: ctx.context.requestId }),
+			),
+		},
+	},
+	options: {
+		appName: "Acme",
+		baseURL: "https://api.acme.test",
+		basePath: "/api/billing",
+		version: "2026-08-27",
+		rateLimit: { enabled: false },
+	},
+} as unknown as PaymentContext;
+
+const { handler } = router(testContext);
+
+const requestIdPattern = /^req_[0-9a-f-]{36}$/;
+
+const expectEnvelope = async (
+	response: Response,
+	expected: { status: number; type: string; code: string },
+) => {
+	const header = response.headers.get("X-Request-Id");
+	expect(header).toMatch(requestIdPattern);
+	expect(response.status).toBe(expected.status);
+	expect(await response.json()).toMatchObject({
+		error: {
+			type: expected.type,
+			code: expected.code,
+			status: expected.status,
+			request_id: header,
+		},
+	});
+};
+
+describe("error envelope", () => {
+	test.each([
+		[400, "invalid_request_error", "CHECKOUT_SESSION_NOT_PAYABLE"],
+		[401, "authentication_error", "INVALID_API_KEY"],
+		[404, "invalid_request_error", "CUSTOMER_NOT_FOUND"],
+		[409, "invalid_request_error", "PAYMENT_INTENT_ALREADY_PROCESSING"],
+		[410, "invalid_request_error", "CHECKOUT_SESSION_NOT_PAYABLE"],
+		[429, "rate_limit_error", "RATE_LIMIT_EXCEEDED"],
+		[500, "api_error", "INTERNAL_SERVER_ERROR"],
+		[503, "api_error", "SERVICE_UNAVAILABLE"],
+	])(
+		"answers a %i with type %s and the request id",
+		async (status, type, code) => {
+			const response = await handler(new Request(`${BASE}/probe/${status}`));
+
+			await expectEnvelope(response, { status, type, code });
+		},
+	);
+
+	test("takes the type from an error that carries one", async () => {
+		const response = await handler(new Request(`${BASE}/probe/typed`));
+
+		await expectEnvelope(response, {
+			status: 409,
+			type: "payment_error",
+			code: "insufficient_funds",
+		});
+	});
+
+	test("lifts a field error's param and location to the top of the error", async () => {
+		const response = await handler(new Request(`${BASE}/probe/field`));
+
+		expect((await response.json()).error).toMatchObject({
+			code: "INVALID_EVENT_TYPE",
+			param: "enabled_events[1]",
+			location: "body",
+			context: { known: 3 },
+		});
+	});
+
+	test("drops a context that held only the field", async () => {
+		const { error } = await (
+			await handler(new Request(`${BASE}/probe/field-only`))
+		).json();
+
+		expect(error).toMatchObject({ param: "type", location: "query" });
+		expect(error).not.toHaveProperty("context");
+	});
+
+	test("answers a malformed path id with a typed validation error", async () => {
+		const response = await handler(
+			new Request(`${BASE}/payment_intents/pi_doesnotexist`),
+		);
+
+		await expectEnvelope(response, {
+			status: 400,
+			type: "invalid_request_error",
+			code: "VALIDATION_ERROR",
+		});
+	});
+
+	test("answers malformed JSON with INVALID_JSON", async () => {
+		const response = await handler(
+			new Request(`${BASE}/customers`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: "{",
+			}),
+		);
+
+		await expectEnvelope(response, {
+			status: 400,
+			type: "invalid_request_error",
+			code: "INVALID_JSON",
+		});
+	});
+});
+
+describe("request id", () => {
+	test("tags a route that runs no request id middleware", async () => {
+		const response = await handler(new Request(`${BASE}/probe/bare`));
+
+		expect(response.status).toBe(200);
+		expect(response.headers.get("X-Request-Id")).toMatch(requestIdPattern);
+	});
+
+	test("hands the handler the id the response header carries", async () => {
+		const response = await handler(new Request(`${BASE}/probe/echo`));
+
+		expect(await response.json()).toEqual({
+			request_id: response.headers.get("X-Request-Id"),
+		});
+	});
+
+	test("tags a path no route matches", async () => {
+		const response = await handler(new Request(`${BASE}/no/such/route`));
+
+		expect(response.status).toBe(404);
+		expect(response.headers.get("X-Request-Id")).toMatch(requestIdPattern);
+	});
+
+	test("gives each request its own id", async () => {
+		const first = await handler(new Request(`${BASE}/probe/bare`));
+		const second = await handler(new Request(`${BASE}/probe/bare`));
+
+		expect(first.headers.get("X-Request-Id")).not.toBe(
+			second.headers.get("X-Request-Id"),
+		);
+	});
+});
+
+describe("public pay routes", () => {
+	const pay = (path: string, body: unknown) =>
+		handler(
+			new Request(`${BASE}${path}`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify(body),
+			}),
+		);
+
+	test.each(["/checkout/sessions/public/tok_1/pay", "/pay/tok_1"])(
+		"%s answers a malformed phone number with INVALID_PHONE_NUMBER",
+		async (path) => {
+			await expectEnvelope(await pay(path, { phone_number: "0712" }), {
+				status: 400,
+				type: "invalid_request_error",
+				code: "INVALID_PHONE_NUMBER",
+			});
+		},
+	);
+
+	test.each(["/checkout/sessions/public/tok_1/pay", "/pay/tok_1"])(
+		"%s answers a missing phone number with PHONE_NUMBER_REQUIRED",
+		async (path) => {
+			await expectEnvelope(await pay(path, {}), {
+				status: 400,
+				type: "invalid_request_error",
+				code: "PHONE_NUMBER_REQUIRED",
+			});
+		},
+	);
+});

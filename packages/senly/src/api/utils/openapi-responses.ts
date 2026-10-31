@@ -8,7 +8,7 @@ type SenlyOpenAPIResponse = NonNullable<SenlyOpenAPI["responses"]>[string];
 export const errorSchema = (
 	type: string,
 	codes: string[],
-	opts?: { includeParam?: boolean; includeRequestIdRequired?: boolean },
+	opts?: { includeParam?: boolean },
 ): BetterCallOpenAPISchema => ({
 	type: "object",
 	properties: {
@@ -28,17 +28,10 @@ export const errorSchema = (
 					: {}),
 				request_id: {
 					type: "string",
-					...(opts?.includeRequestIdRequired
-						? { description: "Use this when contacting support" }
-						: {}),
+					description: "Use this when contacting support",
 				},
 			},
-			required: [
-				"type",
-				"code",
-				"message",
-				...(opts?.includeRequestIdRequired ? ["request_id"] : []),
-			],
+			required: ["type", "code", "message", "request_id"],
 		},
 	},
 });
@@ -58,9 +51,7 @@ export const internalErrorResponse: SenlyOpenAPIResponse = {
 	headers: { ...commonHeaders },
 	content: {
 		"application/json": {
-			schema: errorSchema("api_error", ["INTERNAL_ERROR"], {
-				includeRequestIdRequired: true,
-			}),
+			schema: errorSchema("api_error", ["INTERNAL_SERVER_ERROR"]),
 		},
 	},
 };

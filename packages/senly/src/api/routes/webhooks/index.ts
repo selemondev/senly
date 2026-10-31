@@ -239,39 +239,6 @@ export const createWebhookEndpoint = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: { type: "string", enum: ["validation_error"] },
-													code: {
-														type: "string",
-														enum: [
-															"INVALID_URL",
-															"URL_NOT_HTTPS",
-															"EVENTS_REQUIRED",
-															"INVALID_EVENT_TYPE",
-															"INVALID_API_VERSION",
-														],
-													},
-													message: { type: "string" },
-													param: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message"],
-											},
-										},
-									},
-								},
-							},
-						},
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -638,38 +605,6 @@ export const updateWebhookEndpoint = (rateLimiter: RateLimiters) =>
 									schema: errorSchema("invalid_request_error", [
 										"DUPLICATE_WEBHOOK_URL",
 									]),
-								},
-							},
-						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: { type: "string", enum: ["validation_error"] },
-													code: {
-														type: "string",
-														enum: [
-															"INVALID_URL",
-															"URL_NOT_HTTPS",
-															"EVENTS_REQUIRED",
-															"INVALID_EVENT_TYPE",
-														],
-													},
-													message: { type: "string" },
-													param: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message"],
-											},
-										},
-									},
 								},
 							},
 						},
@@ -1056,19 +991,6 @@ export const listWebhookEndpoints = (rateLimiter: RateLimiters) =>
 										has_more: false,
 										url: "/v1/webhook_endpoints",
 									},
-								},
-							},
-						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										["INVALID_UUID", "INVALID_LIMIT"],
-										{ includeParam: true },
-									),
 								},
 							},
 						},

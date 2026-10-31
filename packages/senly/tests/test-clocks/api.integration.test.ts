@@ -7,6 +7,7 @@ import { CollectionMethod, Currency, Price, Product } from "@senly/shared";
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { apiErrorType } from "@/core/api/utils/error-type";
 import { stripPrefix } from "@/core/db/utils";
 import { createSenly } from "@/core/init";
 import { resetRedis } from "@/core/redis";
@@ -128,7 +129,7 @@ describe.skipIf(unavailable !== null)(
 			expect(result.status).toBe(status);
 			expect(result.json).toMatchObject({
 				error: {
-					type: "api_error",
+					type: apiErrorType(status),
 					code,
 					status,
 					message: expect.any(String),

@@ -98,7 +98,7 @@ export const retrieveEvent = (rateLimiter: RateLimiters) =>
 													message: { type: "string" },
 													request_id: { type: "string" },
 												},
-												required: ["type", "code", "message"],
+												required: ["type", "code", "message", "request_id"],
 											},
 										},
 									},
@@ -230,38 +230,7 @@ export const listEvents = (rateLimiter: RateLimiters) =>
 													message: { type: "string" },
 													request_id: { type: "string" },
 												},
-												required: ["type", "code", "message"],
-											},
-										},
-									},
-								},
-							},
-						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: { type: "string", enum: ["validation_error"] },
-													code: {
-														type: "string",
-														enum: [
-															"INVALID_UUID",
-															"INVALID_LIMIT",
-															"INVALID_EVENT_TYPE",
-														],
-													},
-													message: { type: "string" },
-													param: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message"],
+												required: ["type", "code", "message", "request_id"],
 											},
 										},
 									},
@@ -290,7 +259,7 @@ export const listEvents = (rateLimiter: RateLimiters) =>
 					`Invalid event type '${type}'`,
 					"INVALID_EVENT_TYPE",
 					400,
-					{ param: "type" },
+					{ param: "type", location: "query" },
 				);
 			}
 

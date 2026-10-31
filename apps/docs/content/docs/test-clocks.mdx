@@ -249,7 +249,7 @@ Errors use the standard Senly error body. `message` says what happened and what 
 ```json title="Response"
 {
 	"error": {
-		"type": "api_error",
+		"type": "invalid_request_error",
 		"code": "TEST_CLOCK_ADVANCE_TOO_FAR",
 		"status": 400,
 		"message": "This advance covers more than two billing periods. Advance to the latest allowed time, then advance again.",
