@@ -43,6 +43,25 @@ console.log(response.error.statusCode);
 
 Unknown provider result codes map to the canonical `unknown_error` definition.
 
+## Build a payment error
+
+```ts
+import { createPaymentError, customerPaymentMessage } from "@senly/errors";
+import { PaymentProviders } from "@senly/shared";
+
+const lastError = createPaymentError(
+	PaymentProviders.DARAJA,
+	"1037",
+	new Date(),
+);
+
+console.log(lastError.code);
+console.log(lastError.action);
+console.log(customerPaymentMessage(lastError.code));
+```
+
+`createPaymentError` returns the structure stored on a payment intent's `last_error`: `type`, `code`, `message`, `action`, `url`, `provider_code` and `timestamp`. `provider_code` keeps the raw Daraja code. `customerPaymentMessage` returns the sentence shown to the buyer, and a generic sentence for any unmapped code.
+
 ## Use the base error codes
 
 ```ts

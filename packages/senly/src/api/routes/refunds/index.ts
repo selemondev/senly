@@ -23,6 +23,7 @@ import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-ide
 import { openapi } from "@/core/api/utils/openapi";
 import {
 	internalErrorResponse,
+	lastErrorOpenApi,
 	rateLimitResponse,
 	serviceUnavailableResponse,
 } from "@/core/api/utils/openapi-responses";
@@ -124,6 +125,7 @@ const refundResponseOpenApiSchema = {
 			type: "string",
 			enum: ["PENDING", "PROCESSING", "SUCCEEDED", "FAILED", "CANCELED"],
 		},
+		last_error: lastErrorOpenApi("refund"),
 		test_clock_id: {
 			type: "string",
 			nullable: true,
@@ -465,7 +467,7 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 							await ctx.context.internalAdapter.updateRefundStatusIfCurrent(
 								id,
 								[RefundStatus.PENDING, RefundStatus.FAILED],
-								{ status: RefundStatus.PROCESSING, failure_reason: null },
+								{ status: RefundStatus.PROCESSING, last_error: null },
 							);
 						if (!transitioned) {
 							const current =

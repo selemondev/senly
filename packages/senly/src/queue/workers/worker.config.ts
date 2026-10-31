@@ -1,6 +1,6 @@
 import type { EmailAdapter } from "@senly/email";
 import { EmailDeliveryError } from "@senly/email";
-import { createProviderError, WebhookDeliveryError } from "@senly/errors";
+import { WebhookDeliveryError } from "@senly/errors";
 import { createWorkerLog, flushRuntimeLogs } from "@senly/logger";
 import type { RefundStatus, WebHookTrigger } from "@senly/shared";
 import { EventsEnum, PaymentIntentStatus, WebHookStatus } from "@senly/shared";
@@ -17,6 +17,7 @@ import { getWebhookCircuitBreaker } from "@/core/circuit-breaker/webhook-circuit
 import { now, realClock } from "@/core/context/clock";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
+import { paymentErrorFromCause } from "@/core/payments/payment-error";
 import {
 	formatPullWindowDate,
 	sweepPulledTransactions,
@@ -852,34 +853,29 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			const refundId = job.data.data.refund_id;
 			const refund = await internalAdapter.findRefundById(refundId);
 			if (!refund) return;
-			const failureReason =
-				err instanceof Error
-					? err.message
-					: "Refund initiation failed after exhausting retries.";
 			await markRefundInitiationFailed(
 				deps.context,
 				internalAdapter,
 				adapter,
 				apiVersion,
 				refund,
-				failureReason,
+				paymentErrorFromCause(
+					refund.provider,
+					err,
+					realClock.now(),
+					"refund_initiation_failed",
+				),
 			);
 			return;
 		}
 
 		const paymentIntentId = job.data.data.payment_intent_id;
-		const errorMessage =
-			err instanceof Error ? err.message : "Daraja STK push failed.";
-		const providerError = createProviderError(
+		const paymentError = paymentErrorFromCause(
 			job.data.data.provider,
-			(err as { code?: string; errorCode?: string })?.code ??
-				(err as { code?: string; errorCode?: string })?.errorCode ??
-				"unknown_error",
+			err,
+			realClock.now(),
+			"payment_initiation_failed",
 		);
-		const refusalCode =
-			unrecoverable && "errorCode" in err && typeof err.errorCode === "string"
-				? err.errorCode
-				: null;
 
 		await atomicStateChange(adapter, internalAdapter, {
 			execute: () =>
@@ -892,11 +888,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					],
 					{
 						status: PaymentIntentStatus.FAILED,
-						last_error: {
-							code: refusalCode ?? providerError.error.code,
-							message: errorMessage,
-							timestamp: realClock.now().toISOString(),
-						},
+						last_error: paymentError,
 					},
 				),
 			event: (paymentIntent) =>
@@ -905,7 +897,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							type: EventsEnum.PAYMENT_INTENT_FAILED,
 							data: {
 								payment_intent: paymentIntent,
-								error: providerError.error,
+								error: paymentError,
 							},
 							object_type: "payment_intent",
 							object_id: paymentIntentId,

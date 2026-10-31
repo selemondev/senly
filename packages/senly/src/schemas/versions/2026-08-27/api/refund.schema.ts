@@ -4,6 +4,8 @@ import * as z from "zod";
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
 
+import { lastErrorSchema } from "./payment-intent.schema";
+
 const CurrencySchema = z.enum(Currency);
 const PaymentProviderSchema = z.enum(Providers);
 const RefundReasonSchema = z.enum(RefundReason);
@@ -61,7 +63,7 @@ export const refundResponseSchema = z.object({
 	provider_reference: z.string().nullable(),
 	provider_metadata: z.unknown().nullable(),
 	idempotency_key: z.string().nullable(),
-	failure_reason: z.string().nullable(),
+	last_error: lastErrorSchema.nullable(),
 	description: z.string().nullable(),
 	test_clock_id: TestClockIdSchema.nullable(),
 	metadata: MetadataSchema.default({}),

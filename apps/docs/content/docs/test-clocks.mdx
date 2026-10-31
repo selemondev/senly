@@ -186,7 +186,7 @@ A customer's phone number decides how their payments end. Customer phone numbers
 | --------------- | ------------------------- | ---------------------- | ----------------------- |
 | `+254708000001` | Success                   | `0`                    |                         |
 | `+254708000002` | Insufficient funds        | `1`                    | `insufficient_funds`    |
-| `+254708000003` | No response               | `1037` on status check | `transaction_timeout`   |
+| `+254708000003` | No response               | `1037` on status check | `customer_unreachable`  |
 | `+254708000004` | Cancelled by the customer | `1032`                 | `transaction_cancelled` |
 | `+254708000005` | Wrong PIN                 | `2001`                 | `invalid_pin`           |
 
@@ -397,7 +397,7 @@ Create an agent order, approve it, and pay it with `billing.agents.orders.create
 
 ### No response
 
-Give the customer `+254708000003` and start a payment. Advance the clock five minutes past the payment: the status check finds no answer and the payment fails with `transaction_timeout`.
+Give the customer `+254708000003` and start a payment. Advance the clock five minutes past the payment: the status check finds no answer and the payment fails with `customer_unreachable`.
 
 ## Limits
 

@@ -89,6 +89,27 @@ const collectRefs = (node: unknown, out: Set<string>) => {
 	}
 };
 
+const documentedLastError = z.object({
+	properties: z.object({ type: z.object({ enum: z.unknown() }) }),
+});
+
+const collectLastErrorTypeEnums = (node: unknown, out: unknown[]) => {
+	if (typeof node !== "object" || node === null) {
+		return;
+	}
+
+	for (const [key, value] of Object.entries(node)) {
+		const schema =
+			key === "last_error" ? documentedLastError.safeParse(value) : null;
+		if (schema?.success) {
+			out.push(schema.data.properties.type.enum);
+			continue;
+		}
+
+		collectLastErrorTypeEnums(value, out);
+	}
+};
+
 type RouterEndpoint = {
 	path: string;
 	options: {
@@ -666,6 +687,23 @@ describe("buildOpenApiDocument", () => {
 
 		expect(second).toEqual(first);
 		expect(Object.keys(second.paths)).toEqual(Object.keys(first.paths));
+	});
+
+	test("documents last_error.type with the lower-case error envelope types", () => {
+		const enums: unknown[] = [];
+		collectLastErrorTypeEnums(document, enums);
+
+		expect(enums.length).toBeGreaterThan(0);
+		for (const values of enums) {
+			expect(values).toEqual([
+				"invalid_request_error",
+				"payment_error",
+				"authentication_error",
+				"rate_limit_error",
+				"provider_error",
+				"api_error",
+			]);
+		}
 	});
 });
 
