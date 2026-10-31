@@ -239,11 +239,13 @@ describe("request body cap", () => {
 
 	const expectTooLarge = async (response: Response) => {
 		expect(response.status).toBe(413);
+		expect(response.headers.get("X-Request-Id")).toMatch(/^req_/);
 		expect(await response.json()).toMatchObject({
 			error: {
-				type: "api_error",
+				type: "invalid_request_error",
 				code: "REQUEST_BODY_TOO_LARGE",
 				status: 413,
+				request_id: response.headers.get("X-Request-Id"),
 			},
 		});
 	};
@@ -299,6 +301,8 @@ describe("request body cap", () => {
 		const response = await senly.handler(callbackRequest(streamOf(10)));
 
 		expect(response.status).toBe(400);
-		expect(JSON.stringify(await response.json())).toContain("Invalid JSON");
+		expect(await response.json()).toMatchObject({
+			error: { type: "invalid_request_error", code: "INVALID_JSON" },
+		});
 	});
 });

@@ -49,9 +49,10 @@ describe("path param validation", () => {
 					type: "invalid_request_error",
 					code: "VALIDATION_ERROR",
 					status: 400,
-					message: `Invalid value for 'id': Expected a Senly ID with prefix '${prefix}_'`,
+					message: `Invalid value for 'id': Expected a Senly ID like ${prefix}_<uuid>.`,
 					param: "id",
 					location: "path",
+					request_id: response.headers.get("X-Request-Id"),
 					timestamp: expect.any(Number),
 				},
 			});
@@ -164,6 +165,14 @@ describe("mounted routes", () => {
 });
 
 describe("publicIdSchema", () => {
+	test("names the expected shape when the prefix already matches", () => {
+		expect(
+			publicIdSchema("cus").safeParse("cus_nope").error?.issues[0],
+		).toMatchObject({
+			message: "Expected a Senly ID like cus_<uuid>.",
+		});
+	});
+
 	test.each(
 		Object.values(PREFIXES).filter(
 			(prefix) => prefix !== PREFIXES.invoice_line_items,

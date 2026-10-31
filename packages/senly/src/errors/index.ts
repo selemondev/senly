@@ -1,20 +1,19 @@
+import type { ApiErrorType } from "../api/utils/error-type";
+
 export * from "@senly/errors";
 export { SENLY_BASE_ERROR_CODES } from "@senly/errors/base-error-codes";
+export type { ApiErrorType };
 
 export interface ApiErrorEnvelope {
 	error: {
-		type:
-			| "api_error"
-			| "invalid_request_error"
-			| "plugin_error"
-			| "server_error";
+		type: ApiErrorType;
 		code: string;
 		status: number;
 		message: string;
 		param?: string | undefined;
 		location?: string | undefined;
 		plugin_id?: string | undefined;
-		request_id?: string | undefined;
+		request_id: string;
 		context?: Record<string, unknown> | undefined;
 		timestamp: number;
 	};

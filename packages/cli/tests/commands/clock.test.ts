@@ -616,7 +616,7 @@ describe("clock outcomes, paybill, list and delete", () => {
 					code: "VALIDATION_ERROR",
 					status: 400,
 					message:
-						"Invalid value for 'id': Expected a Senly ID with prefix 'clock_'",
+						"Invalid value for 'id': Expected a Senly ID like clock_<uuid>.",
 					param: "id",
 					location: "path",
 				},

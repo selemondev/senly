@@ -56,7 +56,7 @@ const notFoundTokenResponse = {
 							message: { type: "string" },
 							request_id: { type: "string" },
 						},
-						required: ["type", "code", "message"],
+						required: ["type", "code", "message", "request_id"],
 					},
 				},
 			},

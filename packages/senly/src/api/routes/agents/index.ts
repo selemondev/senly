@@ -37,6 +37,7 @@ import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { openapi } from "@/core/api/utils/openapi";
 import {
+	errorSchema,
 	internalErrorResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
@@ -771,7 +772,31 @@ export const createAgentQuote = (rateLimiter: RateLimiters) =>
 							description: "Agent quote created",
 							headers: { ...commonHeaders },
 						},
-						"400": { description: "Authorization policy mismatch" },
+						"400": {
+							description:
+								"Authorization policy mismatch or price not quotable",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										[
+											"AGENT_AUTHORIZATION_POLICY_MISMATCH",
+											"AGENT_AUTHORIZATION_POLICY_REQUIRED",
+											"AGENT_POLICY_PROVIDER_NOT_ALLOWED",
+											"AGENT_COMMERCE_CURRENCY_NOT_SUPPORTED",
+											"AGENT_COMMERCE_MODE_NOT_SUPPORTED",
+											"PRICE_NOT_ACTIVE",
+											"PRICE_NOT_QUOTABLE",
+											"PRICE_TYPE_MISMATCH",
+											"PRODUCT_TYPE_REQUIRED",
+											"CURRENCY_MISMATCH",
+										],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
 						"404": {
 							description: "Customer or authorization policy not found",
 						},
@@ -1986,6 +2011,20 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 						},
 						"400": {
 							description: "Payment method required or provider mismatch",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										[
+											"AGENT_ORDER_PAYMENT_METHOD_REQUIRED",
+											"PAYMENT_METHOD_MISMATCH",
+											"AGENT_ORDER_PROVIDER_MISMATCH",
+										],
+										{ includeParam: true },
+									),
+								},
+							},
 						},
 						"404": {
 							description: "Agent order, customer, or payment method not found",
