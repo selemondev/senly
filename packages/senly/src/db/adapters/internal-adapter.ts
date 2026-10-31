@@ -2440,14 +2440,22 @@ export const createInternalAdapter = (
 		price: DbPrice,
 		quantity: number,
 	): Promise<{ quantity: number; unitAmount: number; amount: number }> => {
-		if (price.model !== "TIERED" && price.model !== "VOLUME") {
+		if (
+			price.model !== "TIERED" &&
+			price.model !== "VOLUME" &&
+			price.model !== "PACKAGE"
+		) {
 			const unitAmount = price.unit_amount ?? 0;
 			return { quantity, unitAmount, amount: unitAmount * quantity };
 		}
 		return meteredLineAmount(
 			price,
 			quantity,
-			await findMany("price_tiers", [{ field: "price_id", value: price.id }]),
+			price.model === "PACKAGE"
+				? []
+				: await findMany("price_tiers", [
+						{ field: "price_id", value: price.id },
+					]),
 		);
 	};
 
