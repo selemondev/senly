@@ -321,6 +321,8 @@ await billing.checkout.sessions.payByPublicToken({
 // The session is COMPLETE.
 ```
 
+The checkout link in `session.url` is `base_url`, then `path` (default `/checkout`), then the public token: `https://shop.example.co.ke/checkout/cs_pub_…`. A `path` of `/` puts the token straight after `base_url`. The page at that route reads the session with `billing.checkout.sessions.retrieveByPublicToken({ token })`. Each line carries its product name, unit price, quantity and product tax, and `amount_total` is the exact amount the payment charges.
+
 Pay with `+254708000004` to test a cancelled prompt: the session stays `OPEN`, and `payment.status` on the public session shows the failure. A second pay sends a new prompt.
 
 ### Subscription with a trial

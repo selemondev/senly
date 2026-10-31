@@ -34,8 +34,25 @@ type Session = {
 	public_token: string;
 	payment_intent_id: string | null;
 	test_clock_id: string | null;
+	line_items: { price_id: string }[];
 };
-type PublicSession = Session & {
+type PublicLineItem = {
+	price_id: string;
+	description: string;
+	quantity: number;
+	unit_amount: number;
+	amount: number;
+	tax_amount: number;
+};
+type PublicSession = {
+	id: string;
+	status: string;
+	public_token: string;
+	line_items: PublicLineItem[];
+	currency: string | null;
+	amount_subtotal: number;
+	amount_tax: number;
+	amount_total: number;
 	payment: {
 		status: string;
 		failure_code: string | null;
@@ -105,7 +122,7 @@ describe.skipIf(skip !== null)(
 				clock.id,
 				`25471200${String(seq).padStart(4, "0")}`,
 			);
-			const product = await created("/products", {
+			const product = await created<{ id: string; name: string }>("/products", {
 				name: `Field guide ${seq}`,
 				type: Product.SERVICE,
 				...(tax === undefined ? {} : { tax }),
@@ -164,6 +181,9 @@ describe.skipIf(skip !== null)(
 				)
 			).json;
 
+		const privateSession = async (id: string) =>
+			(await app.request<Session>("GET", `/checkout/sessions/${id}`)).json;
+
 		const intentsFor = async (sessionId: string) => {
 			const { rows } = await app.database.pool.query<{
 				id: string;
@@ -185,13 +205,10 @@ describe.skipIf(skip !== null)(
 			return Object.keys(rows[0]?.simulated_results ?? {}).length;
 		};
 
-		const waitForFailedPayment = (token: string, paymentIntentId?: string) =>
+		const waitForFailedPayment = (token: string) =>
 			app.waitFor(
 				() => publicSession(token),
-				(row) =>
-					FAILED_STATUSES.includes(row.payment?.status ?? "") &&
-					(paymentIntentId === undefined ||
-						row.payment_intent_id === paymentIntentId),
+				(row) => FAILED_STATUSES.includes(row.payment?.status ?? ""),
 			);
 
 		it("completes the session, charges the line item total and grants the benefit", async () => {
@@ -282,11 +299,11 @@ describe.skipIf(skip !== null)(
 			});
 			expect(paid.status, JSON.stringify(paid.json)).toBe(202);
 
-			const completed = await app.waitFor(
+			await app.waitFor(
 				() => publicSession(session.public_token),
 				(row) => row.status === CheckoutSessionStatus.COMPLETE,
 			);
-			const intentId = completed.payment_intent_id;
+			const intentId = (await privateSession(session.id)).payment_intent_id;
 			if (!intentId) throw new Error("the completed session has no payment");
 			const intent = (
 				await app.request<PaymentIntent>("GET", `/payment_intents/${intentId}`)
@@ -311,6 +328,62 @@ describe.skipIf(skip !== null)(
 				["VAT_PAYABLE", "CREDIT", 16_000],
 			]);
 			expect(await app.ledgerViolations()).toEqual([]);
+		}, 120_000);
+
+		it("shows the buyer each line and the total the pay route charges, product tax included", async () => {
+			const { product, session } = await openSession({
+				quantity: 3,
+				unitAmount: 1_550,
+				tax: 16,
+			});
+			const [line] = (await privateSession(session.id)).line_items;
+
+			const view = await publicSession(session.public_token);
+			expect(view).toMatchObject({
+				currency: "KES",
+				amount_subtotal: 4_650,
+				amount_tax: 744,
+				amount_total: 5_394,
+			});
+			expect(view.line_items).toEqual([
+				expect.objectContaining({
+					price_id: line?.price_id,
+					description: product.name,
+					quantity: 3,
+					unit_amount: 1_550,
+					amount: 4_650,
+					tax_amount: 744,
+				}),
+			]);
+
+			const paid = await pay(session.public_token, {
+				phone_number: "254711000101",
+			});
+			expect(paid.status, JSON.stringify(paid.json)).toBe(202);
+			const intentId = (await privateSession(session.id)).payment_intent_id;
+			const intent = (
+				await app.request<PaymentIntent>("GET", `/payment_intents/${intentId}`)
+			).json;
+			expect(intent.amount).toBe(view.amount_total);
+		}, 120_000);
+
+		it("keeps the customer, the payment intent and the session metadata out of the public view", async () => {
+			const { customer, session } = await openSession({ tax: 16 });
+			const paid = await pay(session.public_token, {
+				phone_number: "254711000102",
+			});
+			expect(paid.status, JSON.stringify(paid.json)).toBe(202);
+			const { payment_intent_id } = await privateSession(session.id);
+			expect(payment_intent_id).toEqual(expect.any(String));
+
+			const view = await publicSession(session.public_token);
+			expect(view).not.toHaveProperty("customer_id");
+			expect(view).not.toHaveProperty("payment_intent_id");
+			expect(view).not.toHaveProperty("metadata");
+			const body = JSON.stringify(view);
+			expect(body).not.toContain(customer.id);
+			expect(body).not.toContain(String(payment_intent_id));
+			expect(body).not.toContain("_senly_");
 		}, 120_000);
 
 		it("books the VAT the buyer was charged when the product tax changes before the payment settles", async () => {
@@ -350,11 +423,11 @@ describe.skipIf(skip !== null)(
 			);
 			await app.advance(clock.id, new Date(START.getTime() + 10 * 60_000));
 
-			const completed = await app.waitFor(
+			await app.waitFor(
 				() => publicSession(session.public_token),
 				(row) => row.status === CheckoutSessionStatus.COMPLETE,
 			);
-			const intentId = completed.payment_intent_id;
+			const intentId = (await privateSession(session.id)).payment_intent_id;
 			if (!intentId) throw new Error("the completed session has no payment");
 
 			const { rows: legs } = await app.database.pool.query<{
@@ -388,7 +461,7 @@ describe.skipIf(skip !== null)(
 				phone_number: NO_RESPONSE_PHONE,
 			});
 			expect(paid.status, JSON.stringify(paid.json)).toBe(202);
-			const { payment_intent_id } = await publicSession(session.public_token);
+			const { payment_intent_id } = await privateSession(session.id);
 			const charged = (
 				await app.request<PaymentIntent>(
 					"GET",
@@ -472,7 +545,8 @@ describe.skipIf(skip !== null)(
 					"The payment was cancelled on the phone. Start the payment again to pay.",
 			});
 			expect(JSON.stringify(failed)).not.toContain(CANCEL_PHONE.slice(3));
-			const firstIntentId = failed.payment_intent_id;
+			const firstIntentId = (await privateSession(session.id))
+				.payment_intent_id;
 			const firstIntent = await app.request<{ last_error: unknown }>(
 				"GET",
 				`/payment_intents/${firstIntentId}`,
@@ -497,7 +571,9 @@ describe.skipIf(skip !== null)(
 				() => publicSession(session.public_token),
 				(row) => row.status === CheckoutSessionStatus.COMPLETE,
 			);
-			expect(completed.payment_intent_id).not.toBe(firstIntentId);
+			expect((await privateSession(session.id)).payment_intent_id).not.toBe(
+				firstIntentId,
+			);
 			expect(completed.payment?.status).toBe(PaymentIntentStatus.SUCCEEDED);
 			expect(await intentsFor(stripPrefix(session.id))).toHaveLength(0);
 			expect(await intentsFor(session.id)).toHaveLength(2);
@@ -683,12 +759,15 @@ describe.skipIf(skip !== null)(
 					expect(result.status, JSON.stringify(result.json)).toBe(202);
 				}
 				const failed = await app.waitFor(
-					() => publicSession(session.public_token),
-					(row) =>
-						row.payment_intent_id !== previous &&
-						FAILED_STATUSES.includes(row.payment?.status ?? ""),
+					async () => ({
+						view: await publicSession(session.public_token),
+						intentId: (await privateSession(session.id)).payment_intent_id,
+					}),
+					({ view, intentId }) =>
+						intentId !== previous &&
+						FAILED_STATUSES.includes(view.payment?.status ?? ""),
 				);
-				previous = failed.payment_intent_id;
+				previous = failed.intentId;
 			}
 
 			const limited = await pay<ErrorBody>(session.public_token, {
