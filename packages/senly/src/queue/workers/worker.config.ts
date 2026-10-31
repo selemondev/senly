@@ -69,6 +69,10 @@ import {
 	enqueueWebhookDelivery,
 } from "../queues/jobs";
 import {
+	isWebhookDeliveryFailureLogged,
+	logWebhookDeliveryFailure,
+} from "./webhook-delivery-log";
+import {
 	postWebhook,
 	validateWebhookDestination,
 	webhookFailureMessage,
@@ -419,6 +423,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			});
 
 			const start = realClock.now().getTime();
+			let statusCode: number | null = null;
 
 			try {
 				await validateWebhookDestination(url);
@@ -426,6 +431,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				const response = (await breaker.fire(() =>
 					postWebhook(url, { headers, body }),
 				)) as Response;
+				statusCode = response.status;
 
 				const responseTime = realClock.now().getTime() - start;
 				const responseBody = await response.text().catch(() => "");
@@ -493,6 +499,17 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				const errorMessage = err instanceof Error ? err.message : String(err);
 				const retryable =
 					!(err instanceof WebhookDeliveryError) || err.retryable;
+
+				logWebhookDeliveryFailure({
+					endpointId: addPrefix("webhook_endpoints", endpoint_id),
+					deliveryId: addPrefix("webhook_deliveries", delivery_id),
+					eventType: event_type,
+					attempt: job.attemptsMade + 1,
+					maxAttempts: MAX_WEBHOOK_ATTEMPTS,
+					statusCode,
+					error: err,
+					final: !retryable || job.attemptsMade + 1 >= MAX_WEBHOOK_ATTEMPTS,
+				});
 
 				if (!errorMessage.startsWith("HTTP ")) {
 					await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
@@ -972,6 +989,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		...(testClockWorker ? { testClock: testClockWorker } : {}),
 	})) {
 		worker.on("failed", (job, err) => {
+			if (isWebhookDeliveryFailureLogged(err)) return;
 			const log = createWorkerLog({
 				queue: {
 					queueName: name,

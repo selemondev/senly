@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { HostnameResolver } from "../src/validate-destination.js";
-import { validateWebhookDestinationUrl } from "../src/validate-destination.js";
+import {
+	findWebhookUrlProblem,
+	validateWebhookDestinationUrl,
+} from "../src/validate-destination.js";
 
 const resolveHostname = vi.fn<HostnameResolver>();
 
@@ -228,5 +231,50 @@ describe("validateWebhookDestinationUrl hostname policy", () => {
 			message: expect.stringContaining("resolved to no addresses"),
 			retryable: true,
 		});
+	});
+});
+
+describe("findWebhookUrlProblem", () => {
+	it.each([
+		["not-a-url", "URL is not a valid URL."],
+		["http://example.com", "URL must use HTTPS."],
+		[
+			"https://user:pass@example.com",
+			"URL must not include a username or password.",
+		],
+		[
+			"https://localhost/x",
+			"URL host localhost is a local address. Use a public HTTPS host.",
+		],
+		[
+			"https://hooks.local./x",
+			"URL host hooks.local is a local address. Use a public HTTPS host.",
+		],
+		[
+			"https://app.localhost/x",
+			"URL host app.localhost is a local address. Use a public HTTPS host.",
+		],
+		[
+			"https://127.0.0.1/x",
+			"URL host 127.0.0.1 is a private or reserved IP address. Use a public HTTPS host.",
+		],
+		[
+			"https://10.0.0.5/x",
+			"URL host 10.0.0.5 is a private or reserved IP address. Use a public HTTPS host.",
+		],
+		[
+			"https://[::ffff:127.0.0.1]/x",
+			"URL host ::ffff:7f00:1 is a private or reserved IP address. Use a public HTTPS host.",
+		],
+	])("names the rule %s breaks", (url, message) => {
+		expect(findWebhookUrlProblem(url)).toBe(message);
+	});
+
+	it.each([
+		"https://hooks.example.com/senly",
+		"https://8.8.8.8/hooks",
+		"https://[2606:4700:4700::1111]/hooks",
+	])("accepts the public destination %s without resolving it", (url) => {
+		expect(findWebhookUrlProblem(url)).toBeUndefined();
 	});
 });
