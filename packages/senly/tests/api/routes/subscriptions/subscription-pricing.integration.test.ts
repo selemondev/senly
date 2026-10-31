@@ -10,7 +10,7 @@ import {
 	SubscriptionStatus,
 	UsageAggregation,
 } from "@senly/shared";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
 import {
@@ -198,22 +198,18 @@ describe.skipIf(skip !== null)(
 			);
 
 		const renew = async (subscriptionId: string) => {
-			const { rows } = await kit.pool.query<{
-				current_period_end: Date;
-			}>("select current_period_end from subscriptions where id = $1", [
-				stripPrefix(subscriptionId),
-			]);
-			const start = rows[0]!.current_period_end;
-			await setPeriod(
-				subscriptionId,
-				start,
-				new Date(start.getTime() + 30 * DAY_MS),
-			);
+			const period =
+				await kit.internalAdapter.advanceSubscriptionPeriod(subscriptionId);
+			if (!period) throw new Error("renewal advanced no period");
 			const invoice =
 				await kit.internalAdapter.createRenewalInvoice(subscriptionId);
 			if (!invoice) throw new Error("renewal created no invoice");
-			const stored = (await invoicesOf(subscriptionId)).at(-1)!;
-			return stored;
+			const { rows } = await kit.pool.query<InvoiceRow>(
+				`select id, subtotal, discount, tax, total, amount_due, description, period_start
+				 from invoices where id = $1`,
+				[stripPrefix(invoice.id)],
+			);
+			return rows[0]!;
 		};
 
 		const midPeriod = (subscriptionId: string, elapsedDays: number) =>
@@ -498,43 +494,62 @@ describe.skipIf(skip !== null)(
 				]);
 			});
 
-			test("REPEATING discount covers only its months and ONCE only the first invoice", async () => {
-				const product = await seedProduct();
-				const price = await seedPrice(product.id, 10_000);
-				const repeating = await seedDiscount({
-					type: Discount.FIXED_AMOUNT,
-					value: 1000,
-					duration: DiscountDuration.REPEATING,
-					durationInMonths: 2,
-				});
-				const once = await seedDiscount({
-					type: Discount.FIXED_AMOUNT,
-					value: 1000,
-					duration: DiscountDuration.ONCE,
-				});
-				const repeated = await subscribe({
-					items: [{ price_id: price.id, quantity: 1 }],
-					discountId: repeating.id,
-				});
-				const single = await subscribe({
-					items: [{ price_id: price.id, quantity: 1 }],
-					discountId: once.id,
-				});
+			test.for([
+				"2026-10-31",
+				"2027-01-31",
+				"2027-02-28",
+				"2028-01-30",
+				"2028-02-29",
+				"2026-08-31",
+				"2026-10-15",
+			])(
+				"REPEATING discount covers only its months and ONCE only the first invoice when subscribed on %s",
+				async (day, { onTestFinished }) => {
+					vi.useFakeTimers({
+						toFake: ["Date"],
+						now: new Date(`${day}T09:00:00.000Z`),
+						shouldAdvanceTime: true,
+					});
+					onTestFinished(() => {
+						vi.useRealTimers();
+					});
+					const product = await seedProduct();
+					const price = await seedPrice(product.id, 10_000);
+					const repeating = await seedDiscount({
+						type: Discount.FIXED_AMOUNT,
+						value: 1000,
+						duration: DiscountDuration.REPEATING,
+						durationInMonths: 2,
+					});
+					const once = await seedDiscount({
+						type: Discount.FIXED_AMOUNT,
+						value: 1000,
+						duration: DiscountDuration.ONCE,
+					});
+					const repeated = await subscribe({
+						items: [{ price_id: price.id, quantity: 1 }],
+						discountId: repeating.id,
+					});
+					const single = await subscribe({
+						items: [{ price_id: price.id, quantity: 1 }],
+						discountId: once.id,
+					});
 
-				const repeatedDiscounts = [
-					(await invoicesOf(repeated.id))[0]!.discount,
-					(await renew(repeated.id)).discount,
-					(await renew(repeated.id)).discount,
-				];
-				const singleDiscounts = [
-					(await invoicesOf(single.id))[0]!.discount,
-					(await renew(single.id)).discount,
-				];
+					const repeatedDiscounts = [
+						(await invoicesOf(repeated.id))[0]!.discount,
+						(await renew(repeated.id)).discount,
+						(await renew(repeated.id)).discount,
+					];
+					const singleDiscounts = [
+						(await invoicesOf(single.id))[0]!.discount,
+						(await renew(single.id)).discount,
+					];
 
-				expect(repeatedDiscounts).toEqual([1000, 1000, 0]);
-				expect(singleDiscounts).toEqual([1000, 0]);
-				expect(await redemptionsOf(repeated.id)).toBe(1);
-			});
+					expect(repeatedDiscounts).toEqual([1000, 1000, 0]);
+					expect(singleDiscounts).toEqual([1000, 0]);
+					expect(await redemptionsOf(repeated.id)).toBe(1);
+				},
+			);
 
 			test("trial subscription receives its discount on the first paid invoice", async () => {
 				const product = await seedProduct();
