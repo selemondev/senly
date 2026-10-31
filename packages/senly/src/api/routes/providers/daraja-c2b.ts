@@ -6,6 +6,7 @@ import {
 	InvoiceStatus,
 	PaymentIntentStatus,
 	PaymentProviders,
+	toKenyanPhoneNumber,
 	Transaction,
 	TransactionStatus,
 } from "@senly/shared";
@@ -93,7 +94,8 @@ const paymentIntentNeedsC2BUpdate = (
 	invoice: InvoiceResponse,
 	phoneNumber: string,
 ) =>
-	paymentIntent.phone_number !== phoneNumber ||
+	(toKenyanPhoneNumber(paymentIntent.phone_number) ??
+		paymentIntent.phone_number) !== phoneNumber ||
 	paymentIntent.amount !== invoice.amount_due ||
 	paymentIntent.description !== getInvoicePaymentDescription(invoice);
 
@@ -108,9 +110,10 @@ type InvoicePaymentIntentEnsureResult = {
 export const ensureInvoicePaymentIntent = async (
 	internalAdapter: InternalAdapter,
 	invoice: InvoiceResponse,
-	phoneNumber: string,
+	payerPhoneNumber: string,
 	amount: number,
 ): Promise<InvoicePaymentIntentEnsureResult> => {
+	const phoneNumber = toKenyanPhoneNumber(payerPhoneNumber) ?? payerPhoneNumber;
 	const existingPaymentIntent = invoice.payment_intent_id
 		? await internalAdapter.findPaymentIntentById(invoice.payment_intent_id)
 		: null;

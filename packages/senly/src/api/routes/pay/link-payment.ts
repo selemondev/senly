@@ -1,5 +1,5 @@
 import { ApiError } from "@senly/errors";
-import { PaymentIntentStatus } from "@senly/shared";
+import { PaymentIntentStatus, toKenyanPhoneNumber } from "@senly/shared";
 
 import {
 	commonHeaders,
@@ -9,8 +9,10 @@ import {
 import type { SenlyOpenAPIMediaType } from "@/core/api/utils/openapi";
 import { errorSchema } from "@/core/api/utils/openapi-responses";
 import { PAYMENT_PROMPT_LIMIT_EXCEEDED } from "@/core/payments/stk-prompt-limit";
-import { normalizePhoneNumber } from "@/core/providers/daraja/utils";
-import type { PaymentContext } from "@/core/types/context";
+import type {
+	CheckoutSessionLineAmount,
+	PaymentContext,
+} from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 
 export type PayRouteContext = {
@@ -52,7 +54,30 @@ export const requirePaymentPhoneNumber = (
 		);
 	}
 
-	return normalizePhoneNumber(rawPhoneNumber);
+	const phoneNumber = toKenyanPhoneNumber(rawPhoneNumber);
+	if (phoneNumber === null) {
+		throw new ApiError(
+			"The phone number is not a Kenyan M-PESA number. Send it as 07XXXXXXXX, 01XXXXXXXX or 2547XXXXXXXX.",
+			"INVALID_PHONE_NUMBER",
+			400,
+		);
+	}
+	return phoneNumber;
+};
+
+export const checkoutPaymentDescription = (
+	sessionId: string,
+	lines: readonly Pick<CheckoutSessionLineAmount, "description">[],
+): string => {
+	const names = lines.flatMap((line) => {
+		const name = line.description.trim();
+		return name ? [name] : [];
+	});
+	const [first] = names;
+	if (first === undefined) return `Checkout session ${sessionId}`;
+	const others = names.length - 1;
+	if (others === 0) return first;
+	return `${first} and ${others} more ${others === 1 ? "item" : "items"}`;
 };
 
 export const paymentPhoneNumberRequestBody = {
