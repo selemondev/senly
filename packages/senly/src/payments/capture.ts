@@ -1,3 +1,4 @@
+import { readCheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
 import { stripPrefix } from "@/core/db/utils";
 import {
 	captureTaxPortion,
@@ -40,6 +41,16 @@ const resolveCaptureTaxPortion = async (
 					(sum, lineItem) => sum + lineItem.tax_amount,
 					0,
 				),
+			});
+		}
+		const chargeSnapshot = checkoutSession
+			? readCheckoutChargeSnapshot(checkoutSession.metadata, paymentIntent.id)
+			: null;
+		if (chargeSnapshot) {
+			return captureTaxPortion({
+				gross: paymentIntent.amount,
+				invoiceTotal: chargeSnapshot.net_amount + chargeSnapshot.tax_amount,
+				invoiceTax: chargeSnapshot.tax_amount,
 			});
 		}
 		context.logger.warn(
