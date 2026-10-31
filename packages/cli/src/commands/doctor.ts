@@ -9,7 +9,11 @@ import { resolveDevApp, TUNNEL_KEYS } from "../core/dev-app";
 import { CliError, toCliError } from "../core/errors";
 import { sharedArgs } from "../core/flags";
 import { createOutput, type Output } from "../core/output";
-import { readEnvFiles } from "../core/project";
+import {
+	detectFramework,
+	detectPackageManager,
+	readEnvFiles,
+} from "../core/project";
 import { cli } from "../core/runner";
 import { noteRun } from "../core/telemetry";
 import { type Database, openDatabase } from "./database";
@@ -377,7 +381,12 @@ export const runChecks = async (opts: {
 
 	const env = { ...(await readEnvFiles(opts.cwd)), ...process.env };
 	checks.push(checkSecret(env, config));
-	const detectedRedis = detectRedis(await readDependencies(opts.cwd));
+	const dependencies = await readDependencies(opts.cwd);
+	const framework = detectFramework(dependencies);
+	if (framework !== null) noteRun({ framework });
+	const packageManager = await detectPackageManager(opts.cwd);
+	if (packageManager !== null) noteRun({ packageManager });
+	const detectedRedis = detectRedis(dependencies);
 	if (detectedRedis !== null) noteRun({ redis: detectedRedis });
 	const redis = checkRedis(env, detectedRedis ?? "ioredis");
 
