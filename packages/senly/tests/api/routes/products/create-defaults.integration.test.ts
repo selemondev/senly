@@ -99,5 +99,21 @@ describe.skipIf(skip !== null)(
 
 			expect(price.transform_quantity).toEqual({ divide_by: 10, round: "UP" });
 		});
+
+		test("a product returns its tax rate, and 0 when created without one", async () => {
+			const taxed = await post<ProductResponse>(createProduct(rateLimiters), {
+				name: `Plan ${randomUUID()}`,
+				tax: 16,
+			});
+			const untaxed = await post<ProductResponse>(createProduct(rateLimiters), {
+				name: `Plan ${randomUUID()}`,
+			});
+
+			expect(taxed.tax).toBe(16);
+			expect(untaxed.tax).toBe(0);
+			expect(
+				(await context.internalAdapter.findProductById(taxed.id))?.tax,
+			).toBe(16);
+		});
 	},
 );

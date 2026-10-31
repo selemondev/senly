@@ -56,7 +56,10 @@ import {
 	checkoutSessionLineItemListRequestSchema,
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
-import type { InternalAdapter } from "@/core/types/context";
+import type {
+	CheckoutSessionLineAmount,
+	InternalAdapter,
+} from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
@@ -108,7 +111,6 @@ const checkoutSessionPublicExample = {
 	id: "cs_01923f3a-7c2e-7000-8000-000000000060",
 	object: "checkout_session",
 	mode: "PAYMENT",
-	customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
 	public_token: "cs_pub_9Vk2sQ7pXn4TzL8mCbR1dHwYqF3jN0aE",
 	status: "OPEN",
 	url: "https://pay.example.co.ke/checkout/cs_pub_9Vk2sQ7pXn4TzL8mCbR1dHwYqF3jN0aE",
@@ -119,7 +121,6 @@ const checkoutSessionPublicExample = {
 	},
 	success_url: "/checkout/success",
 	cancel_url: "/checkout/cancel",
-	payment_intent_id: null,
 	subscription_id: null,
 	line_items: [
 		{
@@ -127,12 +128,19 @@ const checkoutSessionPublicExample = {
 			object: "checkout_session_line_item",
 			session_id: "cs_01923f3a-7c2e-7000-8000-000000000060",
 			price_id: "price_01923f3a-7c2e-7000-8000-000000000020",
-			quantity: 1,
+			quantity: 2,
 			created_at: 1756290000,
+			description: "Field guide to Kenyan birds",
+			unit_amount: 150_000,
+			amount: 300_000,
+			tax_amount: 48_000,
 		},
 	],
+	currency: "KES",
+	amount_subtotal: 300_000,
+	amount_tax: 48_000,
+	amount_total: 348_000,
 	expires_at: 1756376400,
-	metadata: {},
 	created_at: 1756290000,
 	updated_at: null,
 	completed_at: null,
@@ -153,6 +161,12 @@ const checkoutSessionErrorResponse = (
 });
 
 class PaymentAttemptSuperseded extends Error {}
+
+const sumCheckoutLines = (lines: readonly CheckoutSessionLineAmount[]) => {
+	const subtotal = lines.reduce((sum, line) => sum + line.amount, 0);
+	const tax = lines.reduce((sum, line) => sum + line.tax_amount, 0);
+	return { subtotal, tax, total: subtotal + tax };
+};
 
 const findPublicPayment = async (
 	internalAdapter: InternalAdapter,
@@ -249,18 +263,18 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 										checkout: {
 											type: "object",
 											description:
-												"Optional checkout-link configuration for generating a merchant-owned checkout URL.",
+												"Builds a checkout link on the merchant's own site. The link is base_url, then path, then '/', then the session's public_token: base_url 'https://shop.example.co.ke' with no path gives 'https://shop.example.co.ke/checkout/cs_pub_…'. The session's url and checkout_link hold the result.",
 											properties: {
 												base_url: {
 													type: "string",
 													format: "uri",
 													description:
-														"The merchant base URL used to build the checkout link.",
+														"The merchant URL the link starts with. Its query string, fragment and trailing slashes are dropped, and its path is kept: 'https://shop.example.co.ke/store/' gives links under 'https://shop.example.co.ke/store/checkout/'.",
 												},
 												path: {
 													type: "string",
 													description:
-														"The merchant checkout route prefix. Defaults to '/checkout'.",
+														"The route on the merchant site that shows the checkout page, placed between base_url and the public token. Defaults to '/checkout'. '/' puts the token straight after base_url.",
 												},
 											},
 											required: ["base_url"],
@@ -739,7 +753,7 @@ export const retrieveCheckoutSessionByPublicToken = (
 					summary: "Retrieve a session by token",
 					tags: ["Checkout Sessions"],
 					description:
-						"Retrieve a checkout session by its public token for checkout page loading.",
+						"Retrieve a checkout session by its public token, for the merchant's checkout page. Each line shows the product name, unit price, quantity, line total and product tax. amount_total is the amount POST /checkout/sessions/public/{token}/pay charges. The customer, payment intent and metadata are not returned.",
 					parameters: [
 						{
 							name: "token",
@@ -815,23 +829,47 @@ export const retrieveCheckoutSessionByPublicToken = (
 				);
 			}
 
+			const lines =
+				await ctx.context.internalAdapter.priceCheckoutSessionLineItems(
+					session.id,
+				);
+			const totals = sumCheckoutLines(lines);
+			const currencies = new Set(lines.map((line) => line.currency));
+			const currency =
+				currencies.size === 1 ? (lines[0]?.currency ?? null) : null;
+
 			return ctx.json(
 				{
 					id: session.id,
 					object: session.object,
 					mode: session.mode,
-					customer_id: session.customer_id,
 					public_token: session.public_token,
 					status: session.status,
 					url: session.url,
 					checkout_link: session.checkout_link,
 					success_url: session.success_url,
 					cancel_url: session.cancel_url,
-					payment_intent_id: session.payment_intent_id,
 					subscription_id: session.subscription_id,
-					line_items: session.line_items,
+					line_items: session.line_items.map((item, index) => {
+						const line = lines[index];
+						if (!line || line.price_id !== item.price_id) {
+							throw new Error(
+								`Checkout session ${session.id} line ${item.id} was not priced`,
+							);
+						}
+						return {
+							...item,
+							description: line.description,
+							unit_amount: line.unit_amount,
+							amount: line.amount,
+							tax_amount: line.tax_amount,
+						};
+					}),
+					currency,
+					amount_subtotal: totals.subtotal,
+					amount_tax: totals.tax,
+					amount_total: totals.total,
 					expires_at: session.expires_at,
-					metadata: session.metadata,
 					created_at: session.created_at,
 					updated_at: session.updated_at,
 					completed_at: session.completed_at,
@@ -988,12 +1026,11 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							400,
 						);
 					}
-					const netAmount = lines.reduce((sum, line) => sum + line.amount, 0);
-					const taxAmount = lines.reduce(
-						(sum, line) => sum + line.tax_amount,
-						0,
-					);
-					const amount = netAmount + taxAmount;
+					const {
+						subtotal: netAmount,
+						tax: taxAmount,
+						total: amount,
+					} = sumCheckoutLines(lines);
 					if (amount <= 0) {
 						throw new ApiError(
 							"This checkout session has nothing to pay.",
