@@ -415,8 +415,8 @@ const parseValidationError = (error: APIError) => {
 		return null;
 	}
 	const msg = error.body?.message ?? error.message;
-	const match = msg?.match(/\[(\w+)\.(\w+)\]\s*(.*)/);
-	const param = match?.[2] ?? "unknown";
+	const match = msg?.match(/\[(\w+)\.([^\]\s]+)\]\s*(.*)/);
+	const param = match?.[2]?.replace(/\.(\d+)(?=\.|$)/g, "[$1]") ?? "unknown";
 	return {
 		param,
 		location: match?.[1] ?? "body",

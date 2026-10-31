@@ -16,6 +16,7 @@ import type { RateLimitOptions, SenlyOptions } from "../types/init";
 import { resolveTrustedIpHeaders } from "../utils/request-ip";
 import { getBaseURL } from "../utils/url";
 import { DEFAULT_VERSION } from "../utils/version";
+import { assertWebhookEventTypes } from "../utils/webhook-event-types";
 import { getSenlyVersion } from "./global";
 
 const isLoopbackHost = (value: string): boolean => {
@@ -168,16 +169,6 @@ const assertKnownEventType = (
 	}
 };
 
-const assertKnownEventTypes = (
-	pluginEvents: PaymentContext["pluginEvents"],
-	eventTypes: string[],
-	param: string,
-) => {
-	for (const eventType of eventTypes) {
-		assertKnownEventType(pluginEvents, eventType, param);
-	}
-};
-
 export const createPaymentContext = async <Options extends SenlyOptions>(
 	adapter: DBAdapter<Options>,
 	options: Options,
@@ -251,20 +242,12 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 				return created;
 			}) as typeof rawInternalAdapter.createEvent,
 			createWebhookEndpoint: (async (endpoint) => {
-				assertKnownEventTypes(
-					ctx.pluginEvents,
-					endpoint.enabled_events,
-					"enabled_events",
-				);
+				assertWebhookEventTypes(ctx.pluginEvents, endpoint.enabled_events);
 				return rawInternalAdapter.createWebhookEndpoint(endpoint);
 			}) as typeof rawInternalAdapter.createWebhookEndpoint,
 			updateWebhookEndpoint: (async (endpointId, data) => {
 				if (data.enabled_events) {
-					assertKnownEventTypes(
-						ctx.pluginEvents,
-						data.enabled_events,
-						"enabled_events",
-					);
+					assertWebhookEventTypes(ctx.pluginEvents, data.enabled_events);
 				}
 
 				return rawInternalAdapter.updateWebhookEndpoint(endpointId, data);

@@ -30,43 +30,14 @@ import {
 	webhookEndpointRetrieveRequestSchema,
 	webhookEndpointUpdateRequestSchema,
 } from "@/core/schemas";
-import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import { assertWebhookEventTypes } from "@/core/utils/webhook-event-types";
 
 import { createPaymentEndpoint } from "../..";
 
 const isWebhookUrlConflict = (cause: unknown): boolean =>
 	isUniqueConstraintViolation(cause);
 
-const getKnownEventTypes = (context: Pick<PaymentContext, "pluginEvents">) => {
-	const known = new Set<string>(Object.values(EventsEnum));
-
-	for (const pluginEvents of Object.values(context.pluginEvents)) {
-		for (const definition of Object.values(pluginEvents)) {
-			known.add(definition.name);
-		}
-	}
-
-	return known;
-};
-
-const assertKnownEventTypes = (
-	context: Pick<PaymentContext, "pluginEvents">,
-	eventTypes: string[],
-) => {
-	const known = getKnownEventTypes(context);
-
-	for (const eventType of eventTypes) {
-		if (!known.has(eventType)) {
-			throw new ApiError(
-				`Invalid event type '${eventType}'`,
-				"INVALID_EVENT_TYPE",
-				422,
-				{ param: "enabled_events" },
-			);
-		}
-	}
-};
 const webhookEndpointExample = {
 	id: "we_01923f3a-7c2e-7000-8000-000000000070",
 	object: "webhook_endpoint",
@@ -100,7 +71,8 @@ export const createWebhookEndpoint = (rateLimiter: RateLimiters) =>
 					tags: ["Webhooks"],
 					description:
 						"Create a webhook endpoint to receive event notifications. " +
-						"The URL must use HTTPS. You must specify at least one event type to listen for. " +
+						"The URL must use HTTPS and a public host: localhost, .local names and private or reserved IP addresses are refused. " +
+						"Event types are exact names; wildcards such as 'invoice.*' are refused. You must specify at least one event type to listen for. " +
 						"Outbound webhook signatures follow the Standard Webhooks format and use the Senly instance webhook secret configured on your server. " +
 						"Use that same shared secret in your consumer application to verify deliveries.",
 					requestBody: {
@@ -257,7 +229,7 @@ export const createWebhookEndpoint = (rateLimiter: RateLimiters) =>
 			} = ctx.body;
 
 			try {
-				assertKnownEventTypes(ctx.context, enabled_events);
+				assertWebhookEventTypes(ctx.context.pluginEvents, enabled_events);
 
 				const existingByUrl =
 					await ctx.context.internalAdapter.findWebhookEndpointByUrl(url);
@@ -453,7 +425,7 @@ export const updateWebhookEndpoint = (rateLimiter: RateLimiters) =>
 					description:
 						"Update a webhook endpoint. You can change the URL, enabled events, " +
 						"active status, description, and metadata. At least one field must be provided. " +
-						"If changing the URL, the new URL must use HTTPS and must not already be in use. ",
+						"If changing the URL, the new URL must use HTTPS with a public host and must not already be in use. ",
 					requestBody: {
 						content: {
 							"application/json": {
@@ -626,6 +598,10 @@ export const updateWebhookEndpoint = (rateLimiter: RateLimiters) =>
 				metadata,
 			} = ctx.body;
 
+			if (enabled_events !== undefined) {
+				assertWebhookEventTypes(ctx.context.pluginEvents, enabled_events);
+			}
+
 			const existing =
 				await ctx.context.internalAdapter.findWebhookEndpointById(id);
 			if (!existing) {
@@ -646,10 +622,6 @@ export const updateWebhookEndpoint = (rateLimiter: RateLimiters) =>
 						409,
 					);
 				}
-			}
-
-			if (enabled_events !== undefined) {
-				assertKnownEventTypes(ctx.context, enabled_events);
 			}
 
 			const updateData: Record<string, unknown> = {};
