@@ -368,6 +368,33 @@ describe.skipIf(skip !== null)(
 			});
 		});
 
+		describe("package pricing", () => {
+			test("a licensed PACKAGE price charges whole packages on the first and renewal invoices", async () => {
+				const product = await seedProduct();
+				const price = await kit.internalAdapter.createPrice(
+					priceCreateSchema.parse({
+						product_id: product.id,
+						unit_amount: 1000,
+						currency: Currency.KES,
+						type: Price.RECURRING,
+						pricing_model: Model.PACKAGE,
+						transform_quantity: { divide_by: 10 },
+						billing_interval: "MONTH",
+						billing_interval_count: 1,
+					}),
+				);
+				const subscription = await subscribe({
+					items: [{ price_id: price.id, quantity: 25 }],
+				});
+
+				const [first] = await invoicesOf(subscription.id);
+				const renewal = await renew(subscription.id);
+
+				expect(first).toMatchObject({ subtotal: 3000, total: 3000 });
+				expect(renewal).toMatchObject({ subtotal: 3000, total: 3000 });
+			});
+		});
+
 		describe("proration", () => {
 			test("upgrade proration respects the subscription's percentage discount", async () => {
 				const product = await seedProduct();
