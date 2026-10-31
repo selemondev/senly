@@ -60,7 +60,7 @@ export const run = (
 					? new CliError({
 							code: "COMMAND_NOT_FOUND",
 							message: `${cmd} isn't installed`,
-							why: `Couldn't find ${cmd} on your PATH.`,
+							why: `Couldn't find ${cmd} on the PATH.`,
 							fix: `Install ${cmd}, then run the command again`,
 						})
 					: error,

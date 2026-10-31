@@ -29,7 +29,7 @@ createServer(getRequestListener(app)).listen(3000);
 `,
 				role: "mount",
 				dependencies: ["@hono/node-server"],
-				manual: `${importBilling}\n\n// In your request handler, before your own routes:\n${route}`,
+				manual: `${importBilling}\n\n// In the request handler, before the app's own routes:\n${route}`,
 			},
 		],
 	};

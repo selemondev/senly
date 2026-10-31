@@ -155,7 +155,7 @@ export const ensureInstalled = async (
 	throw new CliError({
 		code: "AGENT_NOT_INSTALLED",
 		message: `${AGENT_LABELS[agent]} isn't installed`,
-		why: `Couldn't find ${bin} on your PATH.`,
+		why: `Couldn't find ${bin} on the PATH.`,
 		fix: INSTALL[agent],
 	});
 };
@@ -352,7 +352,7 @@ const showChanges = async (
 export default defineCommand({
 	meta: {
 		name: "ai",
-		description: "Hand a billing task to your coding agent, with Senly context",
+		description: "Hand a billing task to a coding agent, with Senly context",
 	},
 	args: {
 		...sharedArgs,
@@ -380,7 +380,7 @@ export default defineCommand({
 				exit: EXIT.usage,
 			});
 		}
-		output.intro("Hand a task to your coding agent");
+		output.intro("Hand a task to a coding agent");
 		const interactive =
 			!args.json &&
 			!args.yes &&

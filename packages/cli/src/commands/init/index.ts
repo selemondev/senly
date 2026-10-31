@@ -210,12 +210,13 @@ export const createInit = ({
 			tunnel: {
 				type: "boolean",
 				description:
-					"Add the dev tunnel so payment callbacks reach your machine",
+					"Add the dev tunnel so payment callbacks reach this machine",
 				default: false,
 			},
 			install: {
 				type: "boolean",
-				description: "Install the Senly packages with your package manager",
+				description:
+					"Install the Senly packages with the project's package manager",
 				negativeDescription:
 					"Write the files only and print the install command",
 				default: true,
@@ -349,7 +350,7 @@ export const createInit = ({
 			const askPackageManager = async (): Promise<PackageManager> =>
 				answer(
 					await prompts.select<PackageManager>({
-						message: "Which package manager do you use?",
+						message: "Package manager",
 						options: PACKAGE_MANAGERS.map((value) => ({ value, label: value })),
 						initialValue: packageManager,
 					}),
@@ -375,7 +376,7 @@ export const createInit = ({
 				} else if (interactive) {
 					framework = answer(
 						await prompts.select<ScaffoldFramework>({
-							message: "Which framework do you want to start with?",
+							message: "Framework for the new app",
 							options: FRAMEWORK_OPTIONS.flatMap((option) =>
 								option.value === "remix"
 									? []
@@ -646,7 +647,7 @@ export const createInit = ({
 					tunnel = answer(
 						await prompts.confirm({
 							message:
-								"Add the dev tunnel? It gives payment callbacks a public URL to your machine.",
+								"Add the dev tunnel? It gives payment callbacks a public URL to this machine.",
 							initialValue: false,
 						}),
 						rerun(),
@@ -663,7 +664,7 @@ export const createInit = ({
 				if (interactive) {
 					const picked = answer(
 						await prompts.multiselect<AgentId>({
-							message: "Which coding agents do you use?",
+							message: "Coding agents",
 							options: AGENT_IDS.map((value) => ({
 								value,
 								label: AGENT_LABELS[value],
@@ -742,7 +743,7 @@ export const createInit = ({
 			const remind = (): void => {
 				if (plan.env.empty.length > 0) {
 					output.warn(
-						`Fill in ${plan.env.empty.join(", ")} in ${plan.env.path} before you start the app.`,
+						`Fill in ${plan.env.empty.join(", ")} in ${plan.env.path} before starting the app.`,
 					);
 				}
 				if (skippedInstall !== null)
@@ -951,7 +952,7 @@ export const createInit = ({
 					throw new CliError({
 						code: "INSTALL_FAILED",
 						message: "Couldn't install the Senly packages",
-						why: `${command.join(" ")} exited with code ${result.code}. Your files are written.${detail === "" ? "" : `\n${detail}`}`,
+						why: `${command.join(" ")} exited with code ${result.code}. The Senly files are written.${detail === "" ? "" : `\n${detail}`}`,
 						fix: command.join(" "),
 					});
 				}
@@ -971,11 +972,11 @@ export const createInit = ({
 							(step) =>
 								`${step.padEnd(width)}   ${
 									step === enter
-										? "Go to your new app"
+										? "Go to the new app"
 										: step === migrateStep
 											? "Create the billing tables"
 											: step === agentsStep
-												? "Teach your coding agents to use Senly"
+												? "Teach coding agents to use Senly"
 												: "Create Better Auth's tables"
 								}`,
 						)

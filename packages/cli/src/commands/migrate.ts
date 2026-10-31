@@ -71,7 +71,7 @@ export const applyPlan = async (
 export default defineCommand({
 	meta: {
 		name: "migrate",
-		description: "Update your database to match your billing schema",
+		description: "Update the database to match the billing schema",
 	},
 	args: {
 		...sharedArgs,
@@ -88,7 +88,7 @@ export default defineCommand({
 	},
 	run: async ({ args }) => {
 		const output = createOutput({ json: args.json });
-		output.intro("Migrate your database");
+		output.intro("Migrate the database");
 		const passthrough = args["accept-data-loss"] ? ["--accept-data-loss"] : [];
 		await withMigrationPlan(
 			"migrate",
