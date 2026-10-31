@@ -41,6 +41,7 @@ import { runWithTransaction } from "@/core/context";
 import { currentClock, now, realClock } from "@/core/context/clock";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
+import { productTaxAmount } from "@/core/ledger/tax-allocation";
 import { DUNNING_SCAN_LEAD_DAYS } from "@/core/payments/dunning-cadence";
 import { minorUnitsToShillings } from "@/core/payments/money-scale";
 import type {
@@ -134,6 +135,7 @@ import {
 	SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
 } from "@/core/subscriptions/proration";
 import type {
+	CheckoutSessionLineAmount,
 	InternalAdapter,
 	TestClockDueEvent,
 	TestClockFailure,
@@ -2440,14 +2442,22 @@ export const createInternalAdapter = (
 		price: DbPrice,
 		quantity: number,
 	): Promise<{ quantity: number; unitAmount: number; amount: number }> => {
-		if (price.model !== "TIERED" && price.model !== "VOLUME") {
+		if (
+			price.model !== "TIERED" &&
+			price.model !== "VOLUME" &&
+			price.model !== "PACKAGE"
+		) {
 			const unitAmount = price.unit_amount ?? 0;
 			return { quantity, unitAmount, amount: unitAmount * quantity };
 		}
 		return meteredLineAmount(
 			price,
 			quantity,
-			await findMany("price_tiers", [{ field: "price_id", value: price.id }]),
+			price.model === "PACKAGE"
+				? []
+				: await findMany("price_tiers", [
+						{ field: "price_id", value: price.id },
+					]),
 		);
 	};
 
@@ -10443,6 +10453,57 @@ export const createInternalAdapter = (
 			const lineItems = await findCheckoutLineItems([sessionId]);
 
 			return checkoutSessionResponse(result, lineItems);
+		},
+
+		linkCheckoutSessionPaymentIntent: async (
+			sessionId,
+			expectedPaymentIntentId,
+			paymentIntentId,
+			metadata,
+		) => {
+			const result = await update(
+				"checkout_sessions",
+				[
+					{ field: "id", value: sessionId },
+					{ field: "status", value: CheckoutSessionStatus.OPEN },
+					{ field: "payment_intent_id", value: expectedPaymentIntentId },
+				],
+				{ payment_intent_id: paymentIntentId, metadata },
+			);
+			if (!result) return null;
+
+			return checkoutSessionResponse(
+				result,
+				await findCheckoutLineItems([result.id]),
+			);
+		},
+
+		priceCheckoutSessionLineItems: async (sessionId) => {
+			const priced: Array<{ price: DbPrice; quantity: number }> = [];
+			for (const item of await findCheckoutLineItems([sessionId])) {
+				const price = await findOne("prices", [
+					{ field: "id", value: item.price_id },
+				]);
+				if (!price) throw new Error(`Price ${item.price_id} not found`);
+				priced.push({ price, quantity: item.quantity });
+			}
+			const taxRates = await productTaxRates(priced.map(({ price }) => price));
+
+			const lines: CheckoutSessionLineAmount[] = [];
+			for (const { price, quantity } of priced) {
+				const { amount } = await licensedLineAmount(price, quantity);
+				lines.push({
+					price_id: addPrefix("prices", price.id),
+					type: price.type,
+					currency: price.currency,
+					amount,
+					tax_amount: productTaxAmount(
+						amount,
+						taxRates.get(price.product_id) ?? 0,
+					),
+				});
+			}
+			return lines;
 		},
 
 		expireCheckoutSession: async (sessionId: string) => {

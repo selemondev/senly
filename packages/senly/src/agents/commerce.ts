@@ -9,6 +9,7 @@ import {
 
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
+import { productTaxAmount } from "@/core/ledger";
 
 import type { AgentLineItemSnapshot } from "../schemas";
 import type { PaymentContext } from "../types/context";
@@ -80,7 +81,7 @@ export const buildAgentQuoteSnapshot = async (
 			currency: price.currency as Currency,
 			unit_amount: price.unit_amount,
 			amount,
-			tax_amount: Math.floor((amount * (product.tax ?? 0)) / 100),
+			tax_amount: productTaxAmount(amount, product.tax ?? 0),
 			product_name: product.name,
 			product_type: product.type,
 			price_type: price.type,

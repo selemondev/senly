@@ -77,6 +77,7 @@ import {
 	expireCheckoutSession,
 	listCheckoutSessionLineItems,
 	listCheckoutSessions,
+	payCheckoutSessionByPublicToken,
 	retrieveCheckoutSession,
 	retrieveCheckoutSessionByPublicToken,
 } from "./routes/checkout-sessions";
@@ -590,6 +591,7 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 				retrieve: retrieveCheckoutSession(rateLimiters),
 				retrieveByPublicToken:
 					retrieveCheckoutSessionByPublicToken(rateLimiters),
+				payByPublicToken: payCheckoutSessionByPublicToken(rateLimiters),
 				list: listCheckoutSessions(rateLimiters),
 				expire: expireCheckoutSession(rateLimiters),
 				listLineItems: listCheckoutSessionLineItems(rateLimiters),

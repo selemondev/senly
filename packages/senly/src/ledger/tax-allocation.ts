@@ -5,6 +5,9 @@ export type VatBasis = "cash" | "accrual";
 export const getVatBasis = (options: SenlyOptions): VatBasis =>
 	options.tax?.vatBasis ?? "cash";
 
+export const productTaxAmount = (amount: number, taxRate: number): number =>
+	Math.floor((amount * taxRate) / 100);
+
 export const largestRemainderSplit = (
 	total: number,
 	weights: readonly number[],
