@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 
 import { ApiError, EndpointError } from "@senly/errors";
 import { Currency, InvoiceStatus, PaymentIntentStatus } from "@senly/shared";
@@ -93,6 +93,18 @@ class FakeInternalAdapter {
 	}
 
 	async createPaymentIntent(input: Record<string, unknown>) {
+		const open = [...this.paymentIntents.values()].some(
+			(existing) =>
+				existing.invoice_id === input.invoice_id &&
+				existing.status !== PaymentIntentStatus.FAILED &&
+				existing.status !== PaymentIntentStatus.CANCELED,
+		);
+		if (open) {
+			throw Object.assign(new Error("duplicate key"), {
+				code: "23505",
+				constraint: "payment_intent_open_invoice_idx",
+			});
+		}
 		const intent = {
 			id: `pi_${++this.seq}`,
 			status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
@@ -150,7 +162,15 @@ beforeEach(() => {
 		appName: "test",
 		baseURL: "https://merchant.example.com",
 		adapter: {
-			transaction: async <T>(fn: (trx: unknown) => Promise<T>) => fn({}),
+			transaction: async <T>(fn: (trx: unknown) => Promise<T>) => {
+				const intents = new Map(internalAdapter.paymentIntents);
+				try {
+					return await fn({});
+				} catch (error) {
+					internalAdapter.paymentIntents = intents;
+					throw error;
+				}
+			},
 		},
 		internalAdapter,
 		internalQueues: { payment: paymentQueue },
@@ -231,10 +251,9 @@ describe("STK prompt limits on /pay/:token", () => {
 		expect((await payThenCancel("tokenA", "+254722000001")).status).toBe(202);
 		expect((await payThenCancel("tokenB", "254722000001")).status).toBe(202);
 
-		expect(redis.hits.get("stk_prompts:invoice:inv_tokenB")).toHaveLength(1);
+		expect(redis.hits.get("stk_prompts:link:inv_tokenB")).toHaveLength(1);
 		expectPromptLimit(await pay("tokenB", "722000001"));
 		expect(initiated).toHaveLength(3);
-		expect(redis.hits.get("stk_prompts:invoice:inv_tokenB")).toHaveLength(1);
 
 		expect((await pay("tokenB", "0722000002")).status).toBe(202);
 		expect(initiated).toHaveLength(4);
@@ -242,6 +261,41 @@ describe("STK prompt limits on /pay/:token", () => {
 		expect(keys).not.toMatch(/722000001/);
 		expect(keys).not.toContain(
 			createHash("sha256").update("254722000001").digest("hex"),
+		);
+	});
+
+	test("parallel pays on one invoice spend the phone allowance once", async () => {
+		const results = await Promise.all(
+			[0, 1, 2].map(() => pay("tokenA", "0755000001")),
+		);
+
+		expect(results.map((result) => result.status)).toEqual([202, 202, 202]);
+		expect(initiated).toHaveLength(1);
+		const phoneKey = createHmac("sha256", "whsec_test")
+			.update("254755000001")
+			.digest("hex");
+		expect(redis.hits.get(`stk_prompts:phone:${phoneKey}`)).toHaveLength(1);
+		expect(redis.hits.get("stk_prompts:link:inv_tokenA")).toHaveLength(1);
+	});
+
+	test("a used-up payment link does not spend the phone allowance", async () => {
+		for (
+			let attempt = 0;
+			attempt < STK_PROMPT_LIMITS.perPaymentLink.maxPrompts;
+			attempt++
+		) {
+			await payThenCancel(
+				"tokenA",
+				`07660000${String(attempt).padStart(2, "0")}`,
+			);
+		}
+
+		expectPromptLimit(await pay("tokenA", "0766000099"));
+		const phoneKey = createHmac("sha256", "whsec_test")
+			.update("254766000099")
+			.digest("hex");
+		expect(redis.hits.get(`stk_prompts:phone:${phoneKey}`) ?? []).toHaveLength(
+			0,
 		);
 	});
 
