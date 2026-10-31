@@ -1,10 +1,13 @@
 import { ApiError, IdempotencyKeyRequiredError } from "@senly/errors";
-import type { CheckoutSessionStatus } from "@senly/shared";
 import {
 	AuditAction,
 	AuditActor,
 	CheckoutSessionMode,
+	CheckoutSessionStatus,
+	Currency,
 	EventsEnum,
+	PaymentProviders,
+	Price,
 } from "@senly/shared";
 
 import {
@@ -19,20 +22,25 @@ import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
+	errorSchema,
 	internalErrorResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { withCheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
 import { expireOpenCheckoutSession } from "@/core/checkout/expire-session";
-import { runWithClock } from "@/core/context/clock";
+import { buyerPaymentFailureMessage } from "@/core/checkout/payment-failure";
+import { nowUnix, runWithClock } from "@/core/context/clock";
 import {
 	claimIdempotencyRecord,
 	completeIdempotencyRecord,
 	getIdempotencyReplay,
 	hashIdempotencyRequest,
 } from "@/core/idempotency";
+import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
+import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
 import type {
 	CheckoutSessionCreateRequest,
 	CheckoutSessionPublicResponse,
@@ -45,9 +53,17 @@ import {
 	checkoutSessionLineItemListRequestSchema,
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
+import type { InternalAdapter } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
+import {
+	paymentPhoneNumberRequestBody,
+	paymentPromptLimitResponse,
+	requirePaymentPhoneNumber,
+	requirePayQueues,
+	RETRYABLE_PRIOR_INTENT_STATUSES,
+} from "../pay/link-payment";
 
 const checkoutSessionExample = {
 	id: "cs_01923f3a-7c2e-7000-8000-000000000060",
@@ -117,6 +133,40 @@ const checkoutSessionPublicExample = {
 	created_at: 1756290000,
 	updated_at: null,
 	completed_at: null,
+	payment: null,
+};
+
+const checkoutSessionErrorResponse = (
+	description: string,
+	codes: string[],
+) => ({
+	description,
+	headers: { ...commonHeaders },
+	content: {
+		"application/json": {
+			schema: errorSchema("invalid_request_error", codes),
+		},
+	},
+});
+
+class PaymentAttemptSuperseded extends Error {}
+
+const findPublicPayment = async (
+	internalAdapter: InternalAdapter,
+	paymentIntentId: string | null,
+): Promise<CheckoutSessionPublicResponse["payment"]> => {
+	if (!paymentIntentId) return null;
+	const intent = await internalAdapter.findPaymentIntentById(paymentIntentId);
+	if (!intent) return null;
+	if (!RETRYABLE_PRIOR_INTENT_STATUSES.has(intent.status)) {
+		return { status: intent.status, failure_code: null, failure_message: null };
+	}
+	const failureCode = intent.last_error?.code ?? null;
+	return {
+		status: intent.status,
+		failure_code: failureCode,
+		failure_message: buyerPaymentFailureMessage(failureCode),
+	};
 };
 
 export const createCheckoutSession = (rateLimiter: RateLimiters) =>
@@ -782,8 +832,351 @@ export const retrieveCheckoutSessionByPublicToken = (
 					created_at: session.created_at,
 					updated_at: session.updated_at,
 					completed_at: session.completed_at,
+					payment: await findPublicPayment(
+						ctx.context.internalAdapter,
+						session.payment_intent_id,
+					),
 				} satisfies CheckoutSessionPublicResponse,
 				{ status: 200 },
+			);
+		},
+	);
+
+export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/checkout/sessions/public/:token/pay",
+		{
+			method: "POST",
+			operationId: "payCheckoutSessionByToken",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			metadata: {
+				$Infer: {
+					body: {} as { phone_number: string },
+				},
+				openapi: openapi({
+					summary: "Pay a session by token",
+					tags: ["Checkout Sessions"],
+					description:
+						"Send an M-PESA STK push for an open one-time checkout session by its public token. The amount is the sum of the session's line items at their stored prices plus product tax. The supplied phone number is used only for this payment intent and is never saved to the customer profile.",
+					parameters: [
+						{
+							name: "token",
+							in: "path",
+							required: true,
+							schema: { type: "string" },
+						},
+					],
+					requestBody: paymentPhoneNumberRequestBody,
+					responses: {
+						"202": {
+							description:
+								"STK push sent, or a payment is already in progress; poll the session",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: {
+										type: "object",
+										properties: {
+											object: { type: "string", enum: ["payment_attempt"] },
+											status: { type: "string", enum: ["pending"] },
+											checkout_session_status: {
+												type: "string",
+												enum: ["OPEN"],
+											},
+										},
+										required: ["object", "status", "checkout_session_status"],
+									},
+									example: {
+										object: "payment_attempt",
+										status: "pending",
+										checkout_session_status: "OPEN",
+									},
+								},
+							},
+						},
+						"400": checkoutSessionErrorResponse(
+							"Invalid phone number, subscription session or nothing to pay",
+							[
+								"PHONE_NUMBER_REQUIRED",
+								"CHECKOUT_SESSION_MODE_NOT_SUPPORTED",
+								"CHECKOUT_SESSION_NOT_PAYABLE",
+							],
+						),
+						"404": checkoutSessionErrorResponse("Checkout session not found", [
+							"CHECKOUT_SESSION_NOT_FOUND",
+						]),
+						"409": checkoutSessionErrorResponse(
+							"The session belongs to an agent order, or changed while the payment was starting",
+							[
+								"CHECKOUT_SESSION_NOT_PAYABLE",
+								"PAYMENT_INTENT_ALREADY_PROCESSING",
+							],
+						),
+						"410": checkoutSessionErrorResponse(
+							"The session is no longer open or has passed its expiry",
+							["CHECKOUT_SESSION_NOT_PAYABLE"],
+						),
+						"429": paymentPromptLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const { token } = ctx.params;
+			const phoneNumber = requirePaymentPhoneNumber(ctx.body);
+			const { internalAdapter } = ctx.context;
+
+			const session =
+				await internalAdapter.findCheckoutSessionByPublicToken(token);
+
+			if (!session) {
+				throw new ApiError(
+					`No checkout session found with token: '${token}'`,
+					"CHECKOUT_SESSION_NOT_FOUND",
+					404,
+				);
+			}
+
+			if (session.mode === CheckoutSessionMode.SUBSCRIPTION) {
+				throw new ApiError(
+					"Subscription checkout sessions are not paid through this route.",
+					"CHECKOUT_SESSION_MODE_NOT_SUPPORTED",
+					400,
+				);
+			}
+
+			if (await internalAdapter.findAgentOrderByCheckoutSessionId(session.id)) {
+				throw new ApiError(
+					"This checkout session belongs to an agent order; the agent order pays it.",
+					"CHECKOUT_SESSION_NOT_PAYABLE",
+					409,
+				);
+			}
+
+			return await runWithClock(
+				await resolveRowClock(internalAdapter, session.test_clock_id),
+				async () => {
+					const notPayable = new ApiError(
+						"This checkout session can no longer be paid.",
+						"CHECKOUT_SESSION_NOT_PAYABLE",
+						410,
+					);
+					if (
+						session.status !== CheckoutSessionStatus.OPEN ||
+						session.expires_at <= nowUnix()
+					) {
+						throw notPayable;
+					}
+
+					const lines = await internalAdapter.priceCheckoutSessionLineItems(
+						session.id,
+					);
+					if (
+						lines.some(
+							(line) =>
+								line.type !== Price.ONE_TIME || line.currency !== Currency.KES,
+						)
+					) {
+						throw new ApiError(
+							"Only one-time KES prices can be paid through a checkout link.",
+							"CHECKOUT_SESSION_NOT_PAYABLE",
+							400,
+						);
+					}
+					const netAmount = lines.reduce((sum, line) => sum + line.amount, 0);
+					const taxAmount = lines.reduce(
+						(sum, line) => sum + line.tax_amount,
+						0,
+					);
+					const amount = netAmount + taxAmount;
+					if (amount <= 0) {
+						throw new ApiError(
+							"This checkout session has nothing to pay.",
+							"CHECKOUT_SESSION_NOT_PAYABLE",
+							400,
+						);
+					}
+
+					const pendingResponse = () =>
+						ctx.json(
+							{
+								object: "payment_attempt" as const,
+								status: "pending" as const,
+								checkout_session_status: "OPEN" as const,
+							},
+							{ status: 202 },
+						);
+
+					const existingPaymentIntent = session.payment_intent_id
+						? await internalAdapter.findPaymentIntentById(
+								session.payment_intent_id,
+							)
+						: null;
+
+					if (
+						existingPaymentIntent &&
+						!RETRYABLE_PRIOR_INTENT_STATUSES.has(existingPaymentIntent.status)
+					) {
+						return pendingResponse();
+					}
+
+					let createdPaymentIntent: Awaited<
+						ReturnType<typeof internalAdapter.createPaymentIntent>
+					>;
+
+					try {
+						const { result } = await atomicStateChange(
+							ctx.context.adapter,
+							internalAdapter,
+							{
+								execute: async () => {
+									const paymentIntent =
+										await internalAdapter.createPaymentIntent({
+											amount,
+											currency: Currency.KES,
+											phone_number: phoneNumber,
+											customer_id: session.customer_id,
+											provider: PaymentProviders.DARAJA,
+											description: `Checkout session ${session.id}`,
+											metadata: { checkout_session_id: session.id },
+										});
+
+									const linked =
+										await internalAdapter.linkCheckoutSessionPaymentIntent(
+											session.id,
+											session.payment_intent_id,
+											paymentIntent.id,
+											withCheckoutChargeSnapshot(session.metadata, {
+												payment_intent_id: paymentIntent.id,
+												net_amount: netAmount,
+												tax_amount: taxAmount,
+											}),
+										);
+									if (!linked) throw new PaymentAttemptSuperseded();
+									await consumeStkPromptAllowance(ctx.context, {
+										paymentLinkId: session.id,
+										phoneNumber,
+									});
+
+									return paymentIntent;
+								},
+								event: (paymentIntent) => ({
+									type: EventsEnum.PAYMENT_INTENT_CREATED,
+									data: { payment_intent: paymentIntent },
+									object_type: "payment_intent",
+									object_id: paymentIntent.id,
+									api_version: ctx.context.version,
+									request_id: ctx.context.requestId,
+									idempotency_key: generateEventIdempotencyKey(
+										EventsEnum.PAYMENT_INTENT_CREATED,
+										paymentIntent.id,
+									),
+								}),
+								afterEvent: async ({ result: paymentIntent, event }) => {
+									await internalAdapter.createAuditLog({
+										action: AuditAction.CREATE,
+										actor_type: AuditActor.API,
+										object_type: "payment_intent",
+										object_id: paymentIntent.id,
+										changes: { after: paymentIntent },
+										api_version: event.api_version,
+										metadata: { request_id: ctx.context.requestId },
+									});
+								},
+							},
+						);
+						createdPaymentIntent = result;
+					} catch (error) {
+						if (!(error instanceof PaymentAttemptSuperseded)) throw error;
+						const current = await internalAdapter.findCheckoutSessionById(
+							session.id,
+						);
+						if (current?.status !== CheckoutSessionStatus.OPEN) {
+							throw notPayable;
+						}
+						return pendingResponse();
+					}
+
+					const { result: confirmedPaymentIntent } = await atomicStateChange(
+						ctx.context.adapter,
+						internalAdapter,
+						{
+							execute: async () => {
+								const confirmed = await internalAdapter.confirmPaymentIntent(
+									createdPaymentIntent.id,
+								);
+
+								if (!confirmed) {
+									throw new ApiError(
+										"This checkout session already has a payment attempt in progress.",
+										"PAYMENT_INTENT_ALREADY_PROCESSING",
+										409,
+									);
+								}
+
+								return confirmed;
+							},
+							event: (paymentIntent) => ({
+								type: EventsEnum.PAYMENT_INTENT_UPDATED,
+								data: {
+									payment_intent: paymentIntent,
+									previous_attributes: { status: createdPaymentIntent.status },
+								},
+								object_type: "payment_intent",
+								object_id: paymentIntent.id,
+								api_version: ctx.context.version,
+								request_id: ctx.context.requestId,
+								idempotency_key: generateEventIdempotencyKey(
+									EventsEnum.PAYMENT_INTENT_UPDATED,
+									`${paymentIntent.id}:confirmed`,
+								),
+							}),
+							afterEvent: async ({ result: paymentIntent, event }) => {
+								await internalAdapter.createAuditLog({
+									action: AuditAction.UPDATE,
+									actor_type: AuditActor.API,
+									object_type: "checkout_session",
+									object_id: session.id,
+									changes: {
+										before: { payment_intent_id: session.payment_intent_id },
+										after: { payment_intent_id: paymentIntent.id },
+									},
+									api_version: event.api_version,
+									metadata: { request_id: ctx.context.requestId },
+								});
+							},
+						},
+					);
+
+					await initiateProviderPayment(
+						requirePayQueues(ctx),
+						confirmedPaymentIntent,
+					);
+
+					await runPostCommitEffects(ctx, {
+						event: null,
+						scope: "checkout.session.pay",
+						task: async () => {
+							emitEvent(ctx.context, {
+								type: "checkout_session.payment_initiated",
+								data: buildEventData({
+									domain: "checkout_session",
+									action: "payment_initiated",
+									resource: session,
+									details: {
+										previousStatus: session.status,
+										payment_intent_id: confirmedPaymentIntent.id,
+										payment_intent_status: confirmedPaymentIntent.status,
+									},
+								}),
+							});
+						},
+					});
+
+					return pendingResponse();
+				},
 			);
 		},
 	);
