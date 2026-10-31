@@ -15,6 +15,7 @@ import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { openapi } from "@/core/api/utils/openapi";
 import {
+	errorSchema,
 	internalErrorResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
@@ -306,28 +307,27 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: { type: "string" },
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message"],
-											},
-										},
-									},
+									schema: errorSchema("invalid_request_error", [
+										"PHONE_NUMBER_REQUIRED",
+										"INVALID_PHONE_NUMBER",
+										"INVOICE_NOT_PAYABLE",
+									]),
 								},
 							},
 						},
 						"404": notFoundTokenResponse,
+						"409": {
+							description:
+								"The invoice already has a payment attempt in progress",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"PAYMENT_INTENT_ALREADY_PROCESSING",
+									]),
+								},
+							},
+						},
 						"410": notFoundTokenResponse,
 						"429": paymentPromptLimitResponse,
 						"500": internalErrorResponse,

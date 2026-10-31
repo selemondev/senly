@@ -64,6 +64,7 @@ import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
 import {
+	checkoutPaymentDescription,
 	paymentPhoneNumberRequestBody,
 	paymentPromptLimitResponse,
 	requirePaymentPhoneNumber,
@@ -939,6 +940,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							"Invalid phone number, subscription session or nothing to pay",
 							[
 								"PHONE_NUMBER_REQUIRED",
+								"INVALID_PHONE_NUMBER",
 								"CHECKOUT_SESSION_MODE_NOT_SUPPORTED",
 								"CHECKOUT_SESSION_NOT_PAYABLE",
 							],
@@ -1079,7 +1081,10 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 											phone_number: phoneNumber,
 											customer_id: session.customer_id,
 											provider: PaymentProviders.DARAJA,
-											description: `Checkout session ${session.id}`,
+											description: checkoutPaymentDescription(
+												session.id,
+												lines,
+											),
 											metadata: { checkout_session_id: session.id },
 										});
 

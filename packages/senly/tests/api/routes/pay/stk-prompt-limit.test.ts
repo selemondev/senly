@@ -252,7 +252,7 @@ describe("STK prompt limits on /pay/:token", () => {
 		expect((await payThenCancel("tokenB", "254722000001")).status).toBe(202);
 
 		expect(redis.hits.get("stk_prompts:link:inv_tokenB")).toHaveLength(1);
-		expectPromptLimit(await pay("tokenB", "722000001"));
+		expectPromptLimit(await pay("tokenB", "0722 000 001"));
 		expect(initiated).toHaveLength(3);
 
 		expect((await pay("tokenB", "0722000002")).status).toBe(202);
@@ -260,7 +260,7 @@ describe("STK prompt limits on /pay/:token", () => {
 		const keys = [...redis.hits.keys()].join();
 		expect(keys).not.toMatch(/722000001/);
 		expect(keys).not.toContain(
-			createHash("sha256").update("254722000001").digest("hex"),
+			createHash("sha256").update("+254722000001").digest("hex"),
 		);
 	});
 
@@ -272,7 +272,7 @@ describe("STK prompt limits on /pay/:token", () => {
 		expect(results.map((result) => result.status)).toEqual([202, 202, 202]);
 		expect(initiated).toHaveLength(1);
 		const phoneKey = createHmac("sha256", "whsec_test")
-			.update("254755000001")
+			.update("+254755000001")
 			.digest("hex");
 		expect(redis.hits.get(`stk_prompts:phone:${phoneKey}`)).toHaveLength(1);
 		expect(redis.hits.get("stk_prompts:link:inv_tokenA")).toHaveLength(1);
@@ -292,7 +292,7 @@ describe("STK prompt limits on /pay/:token", () => {
 
 		expectPromptLimit(await pay("tokenA", "0766000099"));
 		const phoneKey = createHmac("sha256", "whsec_test")
-			.update("254766000099")
+			.update("+254766000099")
 			.digest("hex");
 		expect(redis.hits.get(`stk_prompts:phone:${phoneKey}`) ?? []).toHaveLength(
 			0,
@@ -335,5 +335,13 @@ describe("STK prompt limits on /pay/:token", () => {
 		expect(result.error?.errorCode).toBe("SERVICE_UNAVAILABLE");
 		expect(initiated).toHaveLength(0);
 		expect(internalAdapter.paymentIntents.size).toBe(0);
+	});
+
+	test("stores the payer's phone as +254… whatever spelling was sent", async () => {
+		expect((await pay("tokenA", "0742643813")).status).toBe(202);
+
+		const [intent] = [...internalAdapter.paymentIntents.values()];
+		expect(intent?.phone_number).toBe("+254742643813");
+		expect(initiated[0]?.phone_number).toBe("+254742643813");
 	});
 });

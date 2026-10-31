@@ -244,6 +244,44 @@ describe.skipIf(skip !== null)(
 			return rows.map((row) => row.status);
 		};
 
+		test("a success callback reporting 2547… settles an intent stored as +2547…", async () => {
+			const customer = await seedCustomer();
+			const invoiceId = await seedOpenInvoice(customer.id, 3000);
+			const intentId = await seedIntent(
+				customer,
+				invoiceId,
+				3000,
+				PaymentIntentStatus.PROCESSING,
+			);
+			const reported = (customer.phone_number ?? "").replace(/^\+/, "");
+			expect(reported).toMatch(/^2547\d{8}$/);
+
+			await callback({ ...success(intentId, 3000), phone_number: reported });
+
+			expect(await intentStatus(intentId)).toBe(PaymentIntentStatus.SUCCEEDED);
+			expect(await invoiceRow(invoiceId)).toMatchObject({
+				status: InvoiceStatus.PAID,
+			});
+		});
+
+		test("a success callback reporting another phone leaves the intent unsettled", async () => {
+			const customer = await seedCustomer();
+			const invoiceId = await seedOpenInvoice(customer.id, 3000);
+			const intentId = await seedIntent(
+				customer,
+				invoiceId,
+				3000,
+				PaymentIntentStatus.PROCESSING,
+			);
+
+			await callback({
+				...success(intentId, 3000),
+				phone_number: "254799999999",
+			});
+
+			expect(await intentStatus(intentId)).toBe(PaymentIntentStatus.PROCESSING);
+		});
+
 		test("a success callback for an intent canceled while the prompt was open settles its invoice", async () => {
 			const customer = await seedCustomer();
 			const invoiceId = await seedOpenInvoice(customer.id, 3000);

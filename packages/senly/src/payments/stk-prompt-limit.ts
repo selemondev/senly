@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 
 import { ApiError } from "@senly/errors";
 import type { PublicLogger } from "@senly/logger";
+import { toKenyanPhoneNumber } from "@senly/shared";
 
 import { realClock } from "@/core/context/clock";
 import type { SenlyOptions } from "@/core/types/init";
@@ -29,7 +30,7 @@ export const consumeStkPromptAllowance = async (
 	}: { paymentLinkId: string; phoneNumber: string },
 ): Promise<void> => {
 	const phoneKey = createHmac("sha256", context.secret)
-		.update(phoneNumber)
+		.update(toKenyanPhoneNumber(phoneNumber) ?? phoneNumber)
 		.digest("hex");
 	const buckets = [
 		{
