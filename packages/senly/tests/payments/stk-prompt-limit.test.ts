@@ -1,3 +1,5 @@
+import { createHmac } from "node:crypto";
+
 import { ApiError } from "@senly/errors";
 import { describe, expect, test } from "vitest";
 
@@ -105,5 +107,35 @@ describe("consumeStkPromptAllowance", () => {
 			phone,
 		);
 		expect(limited?.errorCode).toBe(PAYMENT_PROMPT_LIMIT_EXCEEDED);
+	});
+
+	test("counts 0742…, 254742… and +254742… in one per-phone bucket keyed on +254742…", async () => {
+		const redis = createMemoryRedis();
+		const context = contextWith(redis);
+		const spellings = ["0742643813", "254742643813", "+254742643813"];
+
+		for (const [index, phone] of spellings.entries()) {
+			expect(
+				await consume(
+					context,
+					`cs_018f0000-0000-7000-8000-00000000001${index}`,
+					phone,
+				),
+			).toBeNull();
+		}
+
+		const phoneKey = createHmac("sha256", "whsec_test")
+			.update("+254742643813")
+			.digest("hex");
+		expect(redis.hits.get(`stk_prompts:phone:${phoneKey}`)).toBe(3);
+		expect(
+			(
+				await consume(
+					context,
+					"cs_018f0000-0000-7000-8000-000000000019",
+					"0742 643 813",
+				)
+			)?.errorCode,
+		).toBe(PAYMENT_PROMPT_LIMIT_EXCEEDED);
 	});
 });

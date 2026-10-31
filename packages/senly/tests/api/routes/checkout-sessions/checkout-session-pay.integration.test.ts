@@ -64,6 +64,7 @@ type PaymentIntent = {
 	status: string;
 	amount: number;
 	phone_number: string;
+	description: string | null;
 	customer_id: string;
 	metadata: Record<string, unknown>;
 };
@@ -212,7 +213,7 @@ describe.skipIf(skip !== null)(
 			);
 
 		it("completes the session, charges the line item total and grants the benefit", async () => {
-			const { customer, benefit, session } = await openSession({
+			const { customer, product, benefit, session } = await openSession({
 				quantity: 2,
 			});
 
@@ -250,7 +251,8 @@ describe.skipIf(skip !== null)(
 				customer_id: customer.id,
 				metadata: { checkout_session_id: session.id },
 			});
-			expect(intent.phone_number).toContain(SUCCESS_PHONE.slice(3));
+			expect(intent.phone_number).toBe(`+${SUCCESS_PHONE}`);
+			expect(intent.description).toBe(product.name);
 
 			const after = (
 				await app.request<{ phone_number: string }>(

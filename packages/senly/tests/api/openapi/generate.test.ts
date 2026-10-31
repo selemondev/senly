@@ -705,6 +705,26 @@ describe("buildOpenApiDocument", () => {
 			]);
 		}
 	});
+
+	test.each(["payCheckoutSessionByToken", "initiatePaymentByToken"])(
+		"lists every code %s returns",
+		(operationId) => {
+			const codes = (status: string) =>
+				errorResponses.find(
+					(row) => row.operationId === operationId && row.status === status,
+				)?.error.properties.code?.enum;
+
+			expect(codes("400")).toEqual(
+				expect.arrayContaining([
+					"PHONE_NUMBER_REQUIRED",
+					"INVALID_PHONE_NUMBER",
+				]),
+			);
+			expect(codes("409")).toEqual(
+				expect.arrayContaining(["PAYMENT_INTENT_ALREADY_PROCESSING"]),
+			);
+		},
+	);
 });
 
 describe("listApiVersions", () => {
