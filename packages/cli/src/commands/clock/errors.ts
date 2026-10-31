@@ -52,7 +52,7 @@ const MAPPINGS: Record<
 		exit: EXIT.failure,
 	}),
 	TEST_CLOCK_TIME_BACKWARDS: (c) => ({
-		why: `The clock is at ${iso(c.frozen_time)} and you asked for ${iso(c.requested_to)}.`,
+		why: `The clock is at ${iso(c.frozen_time)} and the requested time is ${iso(c.requested_to)}.`,
 		fix: cli("clock", "advance", id(c), "--to", "1d"),
 		exit: EXIT.usage,
 	}),
@@ -161,7 +161,7 @@ export const clockApiError = (
 		(failure && clockError(failure, rerun, known)) ??
 		new CliError({
 			code: "API_FAILED",
-			message: "Your app couldn't complete the test clock request",
+			message: "The app couldn't complete the test clock request",
 			why: apiErrorMessage(response, body),
 			fix: cli("doctor"),
 		})

@@ -216,13 +216,13 @@ const rejectStatus = (app: DevApp, response: Response): void => {
 export default defineCommand({
 	meta: {
 		name: "listen",
-		description: "Stream your local app's payment events as they happen",
+		description: "Stream the local app's payment events as they happen",
 	},
 	args: {
 		...sharedArgs,
 		url: {
 			type: "string",
-			description: "Your running app's URL (default: baseURL from the config)",
+			description: "URL of the running app (default: baseURL from the config)",
 			valueHint: "url",
 		},
 	},
@@ -244,7 +244,7 @@ export default defineCommand({
 			throw new CliError({
 				code: "SECRET_MISSING",
 				message: "No instance secret found",
-				why: "The event stream needs SENLY_WEBHOOK_SECRET, the same secret your app runs with.",
+				why: "The event stream needs SENLY_WEBHOOK_SECRET, the same secret the app runs with.",
 				fix: `add SENLY_WEBHOOK_SECRET to .env, then run ${app.rerun}`,
 			});
 		}

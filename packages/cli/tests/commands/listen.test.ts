@@ -244,9 +244,9 @@ describe("listen", () => {
 		app = undefined;
 
 		expect(await run("--url", url)).toBe(1);
-		expect(err()).toContain(`Couldn't reach your app at ${url}`);
+		expect(err()).toContain(`Couldn't reach the app at ${url}`);
 		expect(err()).toContain(
-			`fix: start your dev server, then run npx @senly/cli listen --url ${url}`,
+			`fix: start the dev server, then run npx @senly/cli listen --url ${url}`,
 		);
 	});
 

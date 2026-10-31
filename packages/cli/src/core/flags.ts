@@ -19,7 +19,7 @@ export const sharedArgs = {
 	},
 	config: {
 		type: "string",
-		description: "Path to your billing file (default: src/billing.ts)",
+		description: "Path to the billing file (default: src/billing.ts)",
 		valueHint: "path",
 	},
 } as const satisfies ArgsDef;

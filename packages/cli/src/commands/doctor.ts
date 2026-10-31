@@ -136,7 +136,7 @@ const checkSecret = (env: Env, config: LoadedConfig | null): Check => {
 			id: "secret",
 			status: "fail",
 			message: "Both SENLY_WEBHOOK_SECRET and the secret option are set",
-			fix: "remove the secret option from your billing file, or unset SENLY_WEBHOOK_SECRET",
+			fix: "remove the secret option from the billing file, or unset SENLY_WEBHOOK_SECRET",
 		};
 	}
 	if (fromEnv) return pass("secret", "SENLY_WEBHOOK_SECRET is set");
@@ -156,7 +156,7 @@ const checkProviders = (env: Env): Check => {
 			id: "providers",
 			status: "fail",
 			message: `Missing ${absent.join(", ")}`,
-			fix: `add ${absent.join(", ")} to .env with your sandbox keys`,
+			fix: `add ${absent.join(", ")} to .env with the sandbox keys`,
 		};
 	}
 	const initiator = Boolean(env.DARAJA_INITIATOR_NAME?.trim());
@@ -252,7 +252,7 @@ const checkDatabase = async (
 				id: "database",
 				status: "fail",
 				message: `Couldn't reach the database: ${describeError(error)}`,
-				fix: `start your database or fix its connection settings, then rerun ${rerun()}`,
+				fix: `start the database or fix its connection settings, then rerun ${rerun()}`,
 			},
 			skipped(
 				"schema",
@@ -313,8 +313,8 @@ const checkRoute = async (config: LoadedConfig): Promise<Check> => {
 			message: `${failure.message}: ${failure.why}`,
 			fix:
 				failure.code === "APP_URL_INVALID"
-					? "fix baseURL in your billing file or SENLY_URL in .env, e.g. http://localhost:3000"
-					: "set baseURL in your billing file, or add SENLY_URL=http://localhost:3000 to .env",
+					? "fix baseURL in the billing file or SENLY_URL in .env, e.g. http://localhost:3000"
+					: "set baseURL in the billing file, or add SENLY_URL=http://localhost:3000 to .env",
 		};
 	}
 	const url = `${apiURL}${ROUTE_PROBE}`;
@@ -327,8 +327,8 @@ const checkRoute = async (config: LoadedConfig): Promise<Check> => {
 		return {
 			id: "route",
 			status: "warn",
-			message: `Your app isn't answering at ${new URL(apiURL).origin}`,
-			fix: `start your dev server, then rerun ${rerun()}`,
+			message: `The app isn't answering at ${new URL(apiURL).origin}`,
+			fix: `start the dev server, then rerun ${rerun()}`,
 		};
 	}
 	await response.body?.cancel();
@@ -339,14 +339,14 @@ const checkRoute = async (config: LoadedConfig): Promise<Check> => {
 			id: "route",
 			status: "fail",
 			message: `Routes not mounted at ${apiURL}`,
-			fix: `mount billing.handler at ${mountPath} in your app (${cli("init")} writes it for you)`,
+			fix: `mount billing.handler at ${mountPath} in the app (${cli("init")} writes it)`,
 		};
 	}
 	return {
 		id: "route",
 		status: "warn",
 		message: `${url} answered ${response.status}`,
-		fix: `check your dev server logs, then rerun ${rerun()}`,
+		fix: `check the dev server logs, then rerun ${rerun()}`,
 	};
 };
 
@@ -427,14 +427,14 @@ export const renderChecks = (checks: Check[], output: Output): void => {
 export default defineCommand({
 	meta: {
 		name: "doctor",
-		description: "Check your Senly setup and say how to fix what's wrong",
+		description: "Check the Senly setup and print a fix for each failed check",
 	},
 	args: sharedArgs,
 	run: async ({ args }) => {
 		const output = createOutput({ json: args.json });
 		output.intro("Senly doctor");
 		const spinner = output.spinner();
-		spinner.start("Checking your setup");
+		spinner.start("Checking the setup");
 		const checks = await runChecks({
 			cwd: args.cwd ?? process.cwd(),
 			config: args.config,

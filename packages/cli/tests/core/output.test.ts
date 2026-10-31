@@ -189,8 +189,8 @@ describe("createOutput human framing", () => {
 			Object.defineProperty(stream, key, { configurable: true, value });
 		try {
 			const spin = createOutput({ json: false, color: true }).spinner();
-			spin.start("Checking your setup");
-			expect(stdout.join("")).toContain("Checking your setup");
+			spin.start("Checking the setup");
+			expect(stdout.join("")).toContain("Checking the setup");
 			spin.stop("Ran 8 checks");
 			expect(stdout.join("")).not.toContain("\u001b[?25l");
 		} finally {
