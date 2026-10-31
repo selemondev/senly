@@ -25,12 +25,11 @@ describe("provider error normalization", () => {
 				statusCode: 402,
 				code: "insufficient_funds",
 				type: "PAYMENT_ERROR",
-				message: "Insufficient funds.",
-				details: {
-					description:
-						"The customer's M-PESA account does not have enough balance to complete this transaction.",
-					url: "/errors/insufficient-funds",
-				},
+				message: "The customer's M-PESA balance was too low for this payment.",
+				action:
+					"Ask the customer to top up M-PESA or pay a smaller amount, then try again.",
+				url: "/errors/insufficient-funds",
+				provider_code: "1",
 			},
 		});
 	});

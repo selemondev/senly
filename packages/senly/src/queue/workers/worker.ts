@@ -1,8 +1,11 @@
 import {
 	ApiError,
-	createProviderError,
+	createPaymentError,
+	createRefundError,
+	paymentErrorFor,
 	TestClocksDisabledError,
 } from "@senly/errors";
+import type { PaymentError } from "@senly/errors/types";
 import { transitionPaymentIntent } from "@senly/machines/payment_intent/payment_intent.transition.machine";
 import { transitionRefund } from "@senly/machines/refund/refund.transition.machine";
 import type { PaymentProvider } from "@senly/shared";
@@ -27,6 +30,7 @@ import {
 } from "@senly/shared";
 import type { Job } from "bullmq";
 import { UnrecoverableError } from "bullmq";
+import * as z from "zod";
 
 import { getCompletedAgentOrderUpdate } from "@/core/agents/order-state-machine";
 import { emitEvent } from "@/core/api/utils/emit-events";
@@ -81,6 +85,7 @@ import {
 	quantizeToShillingMinorUnits,
 	shillingsToMinorUnits,
 } from "@/core/payments/money-scale";
+import { paymentErrorFromCause } from "@/core/payments/payment-error";
 import type { NormalizedTransactionState } from "@/core/payments/provider-registry";
 import { createDarajaProvider } from "@/core/payments/providers/daraja-provider";
 import { ProviderCapability, paymentRegistry } from "@/core/payments/registry";
@@ -97,9 +102,7 @@ import {
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import {
 	classifyProviderInitiationFailure,
-	outcomeUnknownMessage,
 	outcomeUnknownResolution,
-	PROVIDER_OUTCOME_UNKNOWN_CODE,
 } from "@/core/providers/daraja/initiation-outcome";
 import { DARAJA_STK_FINAL_FAILURE_CODES } from "@/core/providers/daraja/stk-result-codes";
 import type {
@@ -263,41 +266,16 @@ export const enqueueProviderPaymentResult = async (
 	});
 };
 
-const recordPaymentIntentQueryIssue = async (
-	internalAdapter: InternalAdapter,
-	paymentIntentId: string,
-	code: string,
-	message: string,
-) => {
-	await internalAdapter.updatePaymentIntent(paymentIntentId, {
-		last_error: {
-			code,
-			message,
-			timestamp: realClock.now().toISOString(),
-		},
-	});
-};
-
 const recoverWorkerPaymentIntentInitiationFailure = async (
 	internalAdapter: InternalAdapter,
 	paymentIntentId: string,
-	cause: unknown,
 ) => {
-	const message =
-		cause instanceof Error
-			? cause.message
-			: "Failed to initiate provider payment.";
-
 	await internalAdapter.updatePaymentIntentStatusIfCurrent(
 		paymentIntentId,
 		[PaymentIntentStatus.PROCESSING],
 		{
 			status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
-			last_error: {
-				code: "PAYMENT_INITIATION_FAILED",
-				message,
-				timestamp: realClock.now().toISOString(),
-			},
+			last_error: paymentErrorFor("payment_initiation_failed", realClock.now()),
 		},
 	);
 };
@@ -548,12 +526,14 @@ const pushStk = async (
 			classifyProviderInitiationFailure(err).kind ===
 			"ambiguous_transport_failure"
 		) {
+			const lastError = paymentErrorFor(
+				"provider_outcome_unknown",
+				realClock.now(),
+				null,
+				data.provider,
+			);
 			await internalAdapter.updatePaymentIntent(data.payment_intent_id, {
-				last_error: {
-					code: PROVIDER_OUTCOME_UNKNOWN_CODE,
-					message: outcomeUnknownMessage(err),
-					timestamp: realClock.now().toISOString(),
-				},
+				last_error: lastError,
 				provider_metadata: {
 					...(paymentIntent.provider_metadata as Record<string, unknown>),
 					initiation_outcome: "unknown",
@@ -563,17 +543,14 @@ const pushStk = async (
 			return;
 		}
 
-		const errorInfo = createProviderError(
+		const lastError = paymentErrorFromCause(
 			data.provider,
-			(err as { code?: string })?.code ?? "unknown_error",
+			err,
+			realClock.now(),
+			"payment_initiation_failed",
 		);
-
 		await internalAdapter.updatePaymentIntent(data.payment_intent_id, {
-			last_error: {
-				code: errorInfo.error.code,
-				message: errorInfo.error.message,
-				timestamp: realClock.now().toISOString(),
-			},
+			last_error: lastError,
 		});
 
 		throw err;
@@ -1413,9 +1390,10 @@ const settlePaymentCallback = async (
 			}
 		}
 	} else {
-		const errorInfo = createProviderError(
+		const paymentError = createPaymentError(
 			data.provider,
-			String(data.result_code),
+			data.result_code,
+			realClock.now(),
 		);
 
 		const paymentIntentFailed = await (async () => {
@@ -1450,11 +1428,7 @@ const settlePaymentCallback = async (
 										checkout_request_id: data.provider_transaction_id,
 										provider_receipt_number: data.provider_receipt_number,
 									},
-									last_error: {
-										code: errorInfo.error.code as string,
-										message: errorInfo.error.message,
-										timestamp: realClock.now().toISOString(),
-									},
+									last_error: paymentError,
 								},
 							);
 
@@ -1475,8 +1449,8 @@ const settlePaymentCallback = async (
 									apiVersion,
 									requestId: `cb:${data.provider_transaction_id}`,
 									error: {
-										code: String(errorInfo.error.code),
-										message: errorInfo.error.message,
+										code: paymentError.code,
+										message: paymentError.message,
 									},
 								},
 							);
@@ -1494,7 +1468,7 @@ const settlePaymentCallback = async (
 									type: EventsEnum.PAYMENT_INTENT_FAILED,
 									data: {
 										payment_intent: result.paymentIntent,
-										error: errorInfo.error,
+										error: paymentError,
 									},
 									object_type: "payment_intent",
 									object_id: data.payment_intent_id,
@@ -1569,8 +1543,8 @@ const settlePaymentCallback = async (
 						apiEvent: getWorkerApiEventMeta(paymentIntentFailed.event),
 						error: {
 							name: "ProviderError",
-							message: errorInfo.error.message,
-							code: errorInfo.error.code,
+							message: paymentError.message,
+							code: paymentError.code,
 							statusCode: 402,
 						},
 					}),
@@ -1670,13 +1644,10 @@ const checkPaymentStatus = async (
 		return;
 	}
 
-	const recordFinalStatusCheckIssue = async (code: string, message: string) => {
-		await recordPaymentIntentQueryIssue(
-			internalAdapter,
-			data.payment_intent_id,
-			code,
-			message,
-		);
+	const recordFinalStatusCheckIssue = async (lastError: PaymentError) => {
+		await internalAdapter.updatePaymentIntent(data.payment_intent_id, {
+			last_error: lastError,
+		});
 	};
 
 	try {
@@ -1697,9 +1668,14 @@ const checkPaymentStatus = async (
 
 			if (!retried) {
 				await recordFinalStatusCheckIssue(
-					responseCode || "DARAJA_STK_QUERY_FAILED",
-					queryResult.ResponseDescription ||
-						"Daraja did not accept the STK query request.",
+					responseCode
+						? createPaymentError(data.provider, responseCode, realClock.now())
+						: paymentErrorFor(
+								"payment_status_unknown",
+								realClock.now(),
+								null,
+								data.provider,
+							),
 				);
 			}
 			return;
@@ -1736,9 +1712,12 @@ const checkPaymentStatus = async (
 		const retried = await reschedulePaymentStatusCheck(queues, data);
 		if (!retried) {
 			await recordFinalStatusCheckIssue(
-				"DARAJA_STK_QUERY_INCONCLUSIVE",
-				queryResult.ResultDesc ||
-					"Daraja STK query remained non-terminal after the retry window.",
+				paymentErrorFor(
+					"payment_status_unknown",
+					realClock.now(),
+					resultCode || null,
+					data.provider,
+				),
 			);
 		}
 	} catch (error) {
@@ -1746,10 +1725,12 @@ const checkPaymentStatus = async (
 
 		if (!retried) {
 			await recordFinalStatusCheckIssue(
-				"DARAJA_STK_STATUS_CHECK_FAILED",
-				error instanceof Error
-					? error.message
-					: "Daraja STK reconciliation failed after the retry window.",
+				paymentErrorFromCause(
+					data.provider,
+					error,
+					realClock.now(),
+					"payment_status_unknown",
+				),
 			);
 		}
 	}
@@ -1931,7 +1912,7 @@ export const markRefundInitiationFailed = async (
 	adapter: DBAdapter,
 	apiVersion: ApiVersion,
 	refund: { id: string; status: string; provider_metadata: unknown },
-	failureReason: string,
+	lastError: PaymentError,
 	extraMetadata?: Record<string, unknown>,
 ) => {
 	if (refund.status === RefundStatus.PROCESSING) {
@@ -1946,7 +1927,7 @@ export const markRefundInitiationFailed = async (
 				{
 					status: RefundStatus.FAILED,
 					failed_at: now(),
-					failure_reason: failureReason,
+					last_error: lastError,
 					provider_metadata: {
 						...(refund.provider_metadata as Record<string, unknown>),
 						...extraMetadata,
@@ -1959,7 +1940,7 @@ export const markRefundInitiationFailed = async (
 						type: EventsEnum.REFUND_FAILED,
 						data: {
 							refund: result,
-							error: { code: "REFUND_FAILED", message: failureReason },
+							error: lastError,
 						},
 						object_type: "refund",
 						object_id: refund.id,
@@ -1988,8 +1969,8 @@ export const markRefundInitiationFailed = async (
 			outcome: "failed",
 			error: {
 				name: "ProviderError",
-				message: failureReason,
-				code: "REFUND_FAILED",
+				message: lastError.message,
+				code: lastError.code,
 				statusCode: 402,
 			},
 		},
@@ -2081,7 +2062,7 @@ const reverseRefund = async (
 			adapter,
 			apiVersion,
 			refund,
-			"Original payment has no provider transaction id to reverse.",
+			paymentErrorFor("reversal_missing_transaction", realClock.now()),
 		);
 		return;
 	}
@@ -2107,7 +2088,7 @@ const reverseRefund = async (
 			adapter,
 			apiVersion,
 			refund,
-			"Refund exceeds the refundable balance of the original payment.",
+			paymentErrorFor("refund_exceeds_refundable", realClock.now()),
 		);
 		return;
 	}
@@ -2128,7 +2109,7 @@ const reverseRefund = async (
 				adapter,
 				apiVersion,
 				refund,
-				"The M-PESA receipt for this payment was not found within 48 hours, so it cannot be reversed automatically.",
+				paymentErrorFor("reversal_receipt_not_found", realClock.now()),
 			);
 			return;
 		}
@@ -2186,7 +2167,12 @@ const reverseRefund = async (
 				adapter,
 				apiVersion,
 				refund,
-				"Provider did not accept the reversal request.",
+				paymentErrorFor(
+					"reversal_not_accepted",
+					realClock.now(),
+					z.object({ ResponseCode: z.string() }).safeParse(ack.raw).data
+						?.ResponseCode ?? null,
+				),
 				{ reversal_ack: ack.raw },
 			);
 			return;
@@ -2210,8 +2196,12 @@ const reverseRefund = async (
 			"ambiguous_transport_failure"
 		) {
 			await internalAdapter.updateRefund(data.refund_id, {
-				failure_reason:
-					"Reversal outcome unknown: acknowledgement not received.",
+				last_error: paymentErrorFor(
+					"reversal_outcome_unknown",
+					realClock.now(),
+					null,
+					refund.provider,
+				),
 				provider_metadata: {
 					...(refund.provider_metadata as Record<string, unknown>),
 					initiation_outcome: "unknown",
@@ -2222,8 +2212,12 @@ const reverseRefund = async (
 		}
 
 		await internalAdapter.updateRefund(data.refund_id, {
-			failure_reason:
-				err instanceof Error ? err.message : "Reversal initiation failed.",
+			last_error: paymentErrorFromCause(
+				refund.provider,
+				err,
+				realClock.now(),
+				"refund_initiation_failed",
+			),
 		});
 		throw err;
 	}
@@ -2262,9 +2256,9 @@ const applyRefundResult = async (
 ) => {
 	const success = data.result_code === 0;
 	const nextStatus = success ? RefundStatus.SUCCEEDED : RefundStatus.FAILED;
-	const failureReason = success
+	const lastError = success
 		? null
-		: `Reversal failed (code ${data.result_code}): ${data.result_description}`;
+		: createRefundError(data.provider, data.result_code, realClock.now());
 
 	const change = await (async () => {
 		try {
@@ -2302,7 +2296,7 @@ const applyRefundResult = async (
 												? { provider_reference: data.provider_transaction_id }
 												: {}),
 										}
-									: { failed_at: now(), failure_reason: failureReason }),
+									: { failed_at: now(), last_error: lastError }),
 								provider_metadata: {
 									...(refund.provider_metadata as Record<string, unknown>),
 									reversal_result: data.raw_callback,
@@ -2347,15 +2341,10 @@ const applyRefundResult = async (
 								type: success
 									? EventsEnum.REFUND_SUCCEEDED
 									: EventsEnum.REFUND_FAILED,
-								data: success
-									? { refund: result.refund }
-									: {
-											refund: result.refund,
-											error: {
-												code: "REFUND_FAILED",
-												message: failureReason ?? "Reversal failed.",
-											},
-										},
+								data:
+									lastError === null
+										? { refund: result.refund }
+										: { refund: result.refund, error: lastError },
 								object_type: "refund",
 								object_id: refund.id,
 								api_version: apiVersion,
@@ -2400,14 +2389,15 @@ const applyRefundResult = async (
 			objectId: refund.id,
 			outcome: success ? "succeeded" : "failed",
 			before: refund,
-			error: success
-				? undefined
-				: {
-						name: "ProviderError",
-						message: failureReason ?? "Reversal failed.",
-						code: "REFUND_FAILED",
-						statusCode: 402,
-					},
+			error:
+				lastError === null
+					? undefined
+					: {
+							name: "ProviderError",
+							message: lastError.message,
+							code: lastError.code,
+							statusCode: 402,
+						},
 		},
 	);
 
@@ -2858,7 +2848,6 @@ const autoChargeInvoice = async (
 		await recoverWorkerPaymentIntentInitiationFailure(
 			internalAdapter,
 			paymentIntent.id,
-			error,
 		);
 
 		throw error;

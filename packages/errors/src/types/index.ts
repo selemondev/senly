@@ -14,6 +14,20 @@ export const ERROR_TYPE = {
 	API: "API_ERROR",
 } as const;
 
+/** The lower-case `type` each `ERROR_TYPE` takes in HTTP error bodies and on a stored `last_error`. */
+export const ENVELOPE_ERROR_TYPE = {
+	INVALID_REQUEST_ERROR: "invalid_request_error",
+	PAYMENT_ERROR: "payment_error",
+	AUTHENTICATION_ERROR: "authentication_error",
+	RATE_LIMIT_ERROR: "rate_limit_error",
+	PROVIDER_ERROR: "provider_error",
+	API_ERROR: "api_error",
+} as const satisfies Record<ErrorType, Lowercase<ErrorType>>;
+
+export type EnvelopeErrorType = (typeof ENVELOPE_ERROR_TYPE)[ErrorType];
+
+export const ENVELOPE_ERROR_TYPES = Object.values(ENVELOPE_ERROR_TYPE);
+
 export type DrizzleAdapterErrorCode =
 	| "PROVIDER_DETECTION_FAILED"
 	| "INVALID_PROVIDER"
@@ -67,18 +81,15 @@ export type ErrorType = (typeof ERROR_TYPE)[keyof typeof ERROR_TYPE];
 export type ProviderAdapter = {
 	id: ProviderId;
 	mapErrorCode: (code: ProviderErrorCode) => CanonicalDarajaErrorCode;
+	mapReversalErrorCode: (code: ProviderErrorCode) => CanonicalDarajaErrorCode;
 };
-interface Details {
-	description: string;
-	url: string;
-}
-
 export interface ErrorDefinition {
 	statusCode: number;
 	code: CanonicalDarajaErrorCode;
 	type: ErrorType;
 	message: string;
-	description: string;
+	action: string;
+	customerMessage: string;
 	url: string;
 }
 
@@ -88,8 +99,21 @@ export interface ErrorDefinitionResponse {
 	code: CanonicalDarajaErrorCode;
 	type: ErrorType;
 	message: string;
-	details: Details;
+	action: string;
+	url: string;
+	provider_code: string;
 }
+
+/** Senly's stored and published error for a payment, such as a payment intent's `last_error`. */
+export type PaymentError = {
+	type: EnvelopeErrorType;
+	code: CanonicalDarajaErrorCode;
+	message: string;
+	action: string;
+	url: string;
+	provider_code: string | null;
+	timestamp: string;
+};
 
 export interface ErrorMap {
 	errorCode: string | number;

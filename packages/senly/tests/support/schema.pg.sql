@@ -1089,7 +1089,7 @@ create table "refunds" (
   "provider_reference" varchar(255) collate pg_catalog.ucs_basic,
   "provider_metadata" jsonb,
   "idempotency_key" varchar(255) collate pg_catalog.ucs_basic,
-  "failure_reason" text collate pg_catalog.ucs_basic,
+  "last_error" jsonb,
   "description" text collate pg_catalog.ucs_basic,
   "metadata" jsonb,
   "succeeded_at" timestamp(6) with time zone,

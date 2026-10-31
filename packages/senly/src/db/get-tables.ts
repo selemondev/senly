@@ -5124,6 +5124,16 @@ const getLegacyTables = (): SenlyDBSchema => {
 					},
 				},
 
+				lastError: {
+					type: "json",
+					fieldName: "last_error",
+					required: false,
+					validator: {
+						input: z.unknown().optional(),
+						output: z.unknown().optional(),
+					},
+				},
+
 				description: {
 					type: "string",
 					fieldName: "description",

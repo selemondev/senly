@@ -1,12 +1,13 @@
 import { ApiError } from "@senly/errors";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { createDarajaClient } from "@/core/providers/daraja/client";
+import {
+	createDarajaClient,
+	DarajaProviderError,
+} from "@/core/providers/daraja/client";
 import {
 	classifyProviderInitiationFailure,
-	outcomeUnknownMessage,
 	outcomeUnknownResolution,
-	PROVIDER_OUTCOME_UNKNOWN_CODE,
 } from "@/core/providers/daraja/initiation-outcome";
 import {
 	handlePaymentInitiation,
@@ -30,12 +31,6 @@ describe("classifyProviderInitiationFailure", () => {
 		expect(
 			classifyProviderInitiationFailure(new TypeError("socket hang up")),
 		).toEqual({ kind: "ambiguous_transport_failure" });
-	});
-
-	test("the unknown-outcome message carries the transport cause", () => {
-		expect(outcomeUnknownMessage(new Error("socket hang up"))).toContain(
-			"socket hang up",
-		);
 	});
 
 	test("the reconciliation marker forbids automatic retry", () => {
@@ -93,8 +88,16 @@ describe("handlePaymentInitiation ambiguity", () => {
 		);
 
 		expect(adapter.updates).toHaveLength(1);
-		expect(adapter.updates[0]!.last_error).toMatchObject({
-			code: PROVIDER_OUTCOME_UNKNOWN_CODE,
+		expect(adapter.updates[0]!.last_error).toEqual({
+			type: "provider_error",
+			code: "provider_outcome_unknown",
+			message:
+				"M-PESA did not confirm whether it received the payment request.",
+			action:
+				"Wait for the status check to settle the payment. Do not send another request until it does.",
+			url: "/errors/provider-outcome-unknown",
+			provider_code: null,
+			timestamp: expect.any(String),
 		});
 		expect(adapter.updates[0]!.provider_metadata).toMatchObject({
 			initiation_outcome: "unknown",
@@ -170,7 +173,7 @@ describe("handlePaymentInitiation ambiguity", () => {
 				"checkout_request_id",
 			);
 			expect(adapter.updates[0]!.last_error).toMatchObject({
-				code: PROVIDER_OUTCOME_UNKNOWN_CODE,
+				code: "provider_outcome_unknown",
 			});
 			expect(adapter.updates[0]!.provider_metadata).toMatchObject({
 				initiation_outcome: "unknown",
@@ -231,8 +234,12 @@ describe("handleRefundInitiation ambiguity", () => {
 		expect(adapter.refundUpdates[0]!.provider_metadata).toMatchObject({
 			initiation_outcome: "unknown",
 		});
-		expect(adapter.refundUpdates[0]!.failure_reason).toContain(
-			"outcome unknown",
-		);
+		expect(adapter.refundUpdates[0]!.last_error).toMatchObject({
+			type: "provider_error",
+			code: "reversal_outcome_unknown",
+			provider_code: null,
+			timestamp: expect.any(String),
+		});
+		expect(adapter.refundUpdates[0]).not.toHaveProperty("failure_reason");
 	});
 });

@@ -9,10 +9,10 @@ describe("Daraja result code mapping", () => {
 		expect(error.error.code).toBe("invalid_pin");
 		expect(error.error.statusCode).toBe(402);
 		expect(error.error.type).toBe("PAYMENT_ERROR");
-		expect(error.error.details).toEqual({
-			description: "The customer entered the wrong M-PESA PIN.",
-			url: "/errors/invalid-pin",
-		});
+		expect(error.error.action).toBe(
+			"Ask the customer to try again with the correct M-PESA PIN.",
+		);
+		expect(error.error.url).toBe("/errors/invalid-pin");
 	});
 
 	it("maps the Daraja invalid phone code 400.002.02 to invalid_phone_number", () => {

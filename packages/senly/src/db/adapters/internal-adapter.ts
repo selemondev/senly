@@ -4,6 +4,7 @@ import {
 	TestClockNotFoundError,
 	type TestClockOutcomeName,
 } from "@senly/errors";
+import type { PaymentError } from "@senly/errors/types";
 import type {
 	AuditAction,
 	AuditActor,
@@ -310,7 +311,7 @@ type EventDataMap = {
 	};
 	[EventsEnum.PAYMENT_INTENT_FAILED]: {
 		payment_intent: PaymentIntentResponse;
-		error: { code: string; message: string };
+		error: PaymentError;
 	};
 	[EventsEnum.PAYMENT_INTENT_CANCELED]: {
 		payment_intent: PaymentIntentResponse;
@@ -324,7 +325,7 @@ type EventDataMap = {
 	[EventsEnum.REFUND_SUCCEEDED]: { refund: RefundResponse };
 	[EventsEnum.REFUND_FAILED]: {
 		refund: RefundResponse;
-		error: { code: string; message: string };
+		error: PaymentError;
 	};
 	[EventsEnum.REFUND_CANCELED]: { refund: RefundResponse };
 
@@ -1134,7 +1135,7 @@ const refundResponse = (result: DbRefund): RefundResponse => ({
 	provider_reference: result.provider_reference,
 	provider_metadata: result.provider_metadata,
 	idempotency_key: result.idempotency_key,
-	failure_reason: result.failure_reason,
+	last_error: result.last_error,
 	description: result.description,
 	metadata: (result.metadata ?? {}) as Metadata,
 	succeeded_at: toUnix(result.succeeded_at),
@@ -7568,11 +7569,7 @@ export const createInternalAdapter = (
 				metadata?: Metadata;
 				provider_transaction_id?: string;
 				provider_metadata?: Record<string, unknown>;
-				last_error?: {
-					code: string;
-					message: string;
-					timestamp: string;
-				} | null;
+				last_error?: PaymentError | null;
 				completed_at?: Date;
 				canceled_at?: Date;
 			},
@@ -7751,11 +7748,7 @@ export const createInternalAdapter = (
 				status: PaymentIntentStatus;
 				provider_transaction_id?: string;
 				provider_metadata?: Record<string, unknown>;
-				last_error?: {
-					code: string;
-					message: string;
-					timestamp: string;
-				} | null;
+				last_error?: PaymentError | null;
 				completed_at?: Date | null;
 				canceled_at?: Date | null;
 			},
@@ -7777,11 +7770,7 @@ export const createInternalAdapter = (
 				metadata?: Metadata;
 				provider_transaction_id?: string;
 				provider_metadata?: Record<string, unknown>;
-				last_error?: {
-					code: string;
-					message: string;
-					timestamp: string;
-				} | null;
+				last_error?: PaymentError | null;
 				completed_at?: Date | null;
 				canceled_at?: Date | null;
 			},
@@ -7931,7 +7920,7 @@ export const createInternalAdapter = (
 				transaction_id?: string | null;
 				provider_reference?: string | null;
 				provider_metadata?: Record<string, unknown>;
-				failure_reason?: string | null;
+				last_error?: PaymentError | null;
 				metadata?: Metadata;
 			},
 		) => {
@@ -7953,7 +7942,7 @@ export const createInternalAdapter = (
 				status: RefundStatus;
 				provider_reference?: string | null;
 				provider_metadata?: Record<string, unknown>;
-				failure_reason?: string | null;
+				last_error?: PaymentError | null;
 				succeeded_at?: Date | null;
 				failed_at?: Date | null;
 				canceled_at?: Date | null;
