@@ -336,6 +336,49 @@ describe("listen", () => {
 		expect(err()).not.toContain("UNEXPECTED");
 	});
 
+	it("prints the listening line only once the event stream is open", async () => {
+		let open = (): void => {};
+		let requested = false;
+		app = await startDevApp((request, response) => {
+			if (request.path === "/api/billing/tunnel/status")
+				return json(response, 200, CONNECTED);
+			requested = true;
+			open = () => {
+				response.writeHead(200, { "content-type": "text/event-stream" });
+				response.write(": keepalive 1\n\n");
+			};
+		});
+
+		const exit = run("--url", app.url, "--json");
+		await vi.waitFor(() => expect(requested).toBe(true));
+		expect(out()).not.toContain("listening");
+		open();
+		await vi.waitFor(() => expect(out()).toContain("listening"));
+		process.emit("SIGINT");
+
+		expect(await exit).toBe(0);
+	});
+
+	it("carries the agent block on a --json error from the event stream", async () => {
+		app = await startDevApp((request, response) => {
+			if (request.path === "/api/billing/tunnel/status")
+				return json(response, 200, CONNECTED);
+			json(response, 500, {
+				error: { code: "INTERNAL_ERROR", message: "Database offline." },
+			});
+		});
+
+		expect(await run("--url", app.url, "--json")).toBe(1);
+		const documents = out()
+			.trim()
+			.split("\n")
+			.map((line) => JSON.parse(line));
+		expect(documents).toHaveLength(1);
+		const [{ error }] = documents;
+		expect(error.code).toBe("EVENTS_FAILED");
+		expect(error.agent).toEqual(CLI_ERROR_AGENT.EVENTS_FAILED);
+	});
+
 	it("prints the callback URL, one line per payment stage, and stops on Ctrl+C", async () => {
 		process.env.SENLY_WEBHOOK_SECRET = "from-env";
 		await project.cleanup();

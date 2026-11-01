@@ -1,5 +1,7 @@
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 
+import type { AgentGuidance } from "@senly/errors/types";
+
 import { createPaymentEndpoint } from "@/core/api";
 import type { SenlyStructuredEventData } from "@/core/api/utils/event-schema";
 import { createSseResponse } from "@/core/api/utils/sse";
@@ -15,6 +17,7 @@ import type {
 	SenlyRuntimeEvents,
 } from "@/core/runtime/events";
 import type { PaymentIntentResponse } from "@/core/schemas";
+import { agentGuidanceSchema } from "@/core/schemas/versions/2026-08-27/api/payment-intent.schema";
 import type { InternalAdapter } from "@/core/types/context";
 
 import { tunnelPluginEnabled } from "./reconcile";
@@ -37,6 +40,8 @@ export type TunnelEventError = {
 	code: string;
 	message?: string;
 	action?: string;
+	agent?: AgentGuidance;
+	url?: string;
 };
 
 export type TunnelEventData = {
@@ -136,12 +141,18 @@ const findCheckoutSessionId = async (
 const toTunnelError = (lastError: unknown): TunnelEventError | undefined => {
 	if (typeof lastError !== "object" || lastError === null) return undefined;
 	// SAFETY: the object check above passed; each field is checked below before use.
-	const { code, message, action } = lastError as Record<string, unknown>;
+	const { code, message, action, agent, url } = lastError as Record<
+		string,
+		unknown
+	>;
 	if (typeof code !== "string" || code.length === 0) return undefined;
+	const guidance = agentGuidanceSchema.safeParse(agent);
 	return {
 		code,
 		message: typeof message === "string" ? message : undefined,
 		action: typeof action === "string" ? action : undefined,
+		agent: guidance.success ? guidance.data : undefined,
+		url: typeof url === "string" ? url : undefined,
 	};
 };
 
