@@ -5,6 +5,33 @@ import type { BetterCallOpenAPISchema, SenlyOpenAPI } from "./openapi";
 
 type SenlyOpenAPIResponse = NonNullable<SenlyOpenAPI["responses"]>[string];
 
+const agentOpenApi = {
+	type: "object" as const,
+	description: "What an automated client does next",
+	properties: {
+		retry: {
+			type: "string" as const,
+			enum: ["same_request", "new_payment", "after_wait", "none"],
+			description:
+				"same_request: send it again; new_payment: create a new payment intent; after_wait: wait wait_seconds first; none: do not retry",
+		},
+		wait_seconds: {
+			type: "integer" as const,
+			description: "Seconds to wait before the retry, for after_wait",
+		},
+		needs_customer: {
+			type: "boolean" as const,
+			description:
+				"True when the buyer must act on their own screen before a retry can succeed",
+		},
+		instruction: {
+			type: "string" as const,
+			description: "One sentence naming the next API step",
+		},
+	},
+	required: ["retry", "needs_customer", "instruction"],
+};
+
 export const errorSchema = (
 	type: string,
 	codes: string[],
@@ -30,6 +57,12 @@ export const errorSchema = (
 					type: "string",
 					description: "Use this when contacting support",
 				},
+				action: {
+					type: "string",
+					description:
+						"What the app's engineers do next, when the error has a next step",
+				},
+				agent: agentOpenApi,
 			},
 			required: ["type", "code", "message", "request_id"],
 		},
@@ -90,6 +123,7 @@ export const lastErrorOpenApi = (resource: "payment" | "refund") => ({
 			type: "string" as const,
 			description: "The next step that resolves the error",
 		},
+		agent: agentOpenApi,
 		url: {
 			type: "string" as const,
 			description: "Path of the error's docs page",

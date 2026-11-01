@@ -27,7 +27,13 @@ describe("provider error normalization", () => {
 				type: "PAYMENT_ERROR",
 				message: "The customer's M-PESA balance was too low for this payment.",
 				action:
-					"Ask the customer to top up M-PESA or pay a smaller amount, then try again.",
+					"Show the customer message and offer a new payment once the buyer has topped up M-PESA.",
+				agent: {
+					retry: "new_payment",
+					needs_customer: true,
+					instruction:
+						"Do not confirm this payment intent again; create a new payment intent with POST /payment_intents when the buyer asks to pay again.",
+				},
 				url: "/errors/insufficient-funds",
 				provider_code: "1",
 			},

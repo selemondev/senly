@@ -1,6 +1,10 @@
 import { createHash, createHmac } from "node:crypto";
 
-import { ApiError, EndpointError } from "@senly/errors";
+import {
+	ApiError,
+	EndpointError,
+	paymentPromptLimitGuidance,
+} from "@senly/errors";
 import { Currency, InvoiceStatus, PaymentIntentStatus } from "@senly/shared";
 import { beforeEach, describe, expect, test } from "vitest";
 
@@ -224,6 +228,9 @@ const expectPromptLimit = (result: Awaited<ReturnType<typeof pay>>) => {
 		/^Too many payment requests for now\. Try again in \d+ minutes?\.$/,
 	);
 	expect(result.error?.message).not.toMatch(/phone|number|link/i);
+	expect(result.error?.guidance).toEqual(
+		paymentPromptLimitGuidance(retryAfter),
+	);
 };
 
 describe("STK prompt limits on /pay/:token", () => {

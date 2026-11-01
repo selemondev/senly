@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 
-import { ApiError } from "@senly/errors";
+import { ApiError, paymentPromptLimitGuidance } from "@senly/errors";
 import type { PublicLogger } from "@senly/logger";
 import { toKenyanPhoneNumber } from "@senly/shared";
 
@@ -77,6 +77,7 @@ export const consumeStkPromptAllowance = async (
 				now,
 			);
 			error.headers = { "Retry-After": retryAfter.toString() };
+			error.guidance = paymentPromptLimitGuidance(retryAfter);
 			throw error;
 		}
 	}

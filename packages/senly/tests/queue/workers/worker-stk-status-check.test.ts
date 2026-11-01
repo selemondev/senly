@@ -160,7 +160,14 @@ describe("STK status check that runs out of attempts", () => {
 			message:
 				"M-PESA turned the request away for too many requests in a short time.",
 			action:
-				"Wait a minute before sending more requests. Check the payment status before charging the customer again.",
+				"Wait 60 seconds before sending more requests; check the payment status before charging again.",
+			agent: {
+				retry: "after_wait",
+				wait_seconds: 60,
+				needs_customer: false,
+				instruction:
+					"Wait 60 seconds, then check GET /payment_intents/:id before sending any new payment request.",
+			},
 			url: "/errors/rate-limit-exceeded",
 			provider_code: "429",
 			timestamp: expect.any(String),

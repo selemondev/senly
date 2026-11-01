@@ -78,7 +78,13 @@ describe("payment errors from Daraja result codes", () => {
 			message:
 				"M-PESA could not reach the phone, or the customer did not enter a PIN in time.",
 			action:
-				"Ask the customer to check that the phone is on and has network, then try again.",
+				"Show the customer message on the checkout screen and offer a new payment.",
+			agent: {
+				retry: "new_payment",
+				needs_customer: true,
+				instruction:
+					"Do not confirm this payment intent again; create a new payment intent with POST /payment_intents when the buyer asks to pay again.",
+			},
 			url: "/errors/customer-unreachable",
 			provider_code: "1037",
 			timestamp: AT.toISOString(),
@@ -94,6 +100,9 @@ describe("payment errors from Daraja result codes", () => {
 		expect(error).toMatchObject({
 			code: "transaction_cancelled",
 			message: "The customer cancelled the M-PESA prompt on the phone.",
+			action:
+				"Show the customer message and let the buyer start a new payment.",
+			agent: { retry: "new_payment", needs_customer: true },
 			provider_code: "1032",
 		});
 		expect(customerPaymentMessage(error.code)).toBe(
@@ -111,6 +120,31 @@ describe("payment errors from Daraja result codes", () => {
 		expect(
 			createPaymentError(PaymentProviders.DARAJA, status, AT),
 		).toMatchObject({ code, provider_code: status });
+	});
+
+	it("tells an agent to wait 60 seconds after an M-PESA rate limit", () => {
+		expect(
+			createPaymentError(PaymentProviders.DARAJA, "429", AT),
+		).toMatchObject({
+			action:
+				"Wait 60 seconds before sending more requests; check the payment status before charging again.",
+			agent: {
+				retry: "after_wait",
+				wait_seconds: 60,
+				needs_customer: false,
+			},
+		});
+	});
+
+	it("tells an agent to fix the Daraja keys after rejected credentials", () => {
+		expect(
+			createPaymentError(PaymentProviders.DARAJA, "400.008.01", AT).agent,
+		).toEqual({
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry; correct DARAJA_CONSUMER_KEY and DARAJA_CONSUMER_SECRET for this environment, then confirm the payment intent again with POST /payment_intents/:id/confirm.",
+		});
 	});
 
 	it("keeps the raw code of an unknown Daraja result", () => {
@@ -133,6 +167,12 @@ describe("payment errors without a provider code", () => {
 			code: "payment_status_unknown",
 			message: DARAJA_ERROR_REGISTRY.payment_status_unknown.message,
 			action: DARAJA_ERROR_REGISTRY.payment_status_unknown.action,
+			agent: {
+				retry: "none",
+				needs_customer: false,
+				instruction:
+					"Check GET /payment_intents/:id until it reaches a final state; never charge again while PROCESSING.",
+			},
 			url: "/errors/payment-status-unknown",
 			provider_code: null,
 			timestamp: AT.toISOString(),

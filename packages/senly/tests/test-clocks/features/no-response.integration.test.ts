@@ -107,7 +107,12 @@ describe.skipIf(skip !== null)(
 					message:
 						"M-PESA could not reach the phone, or the customer did not enter a PIN in time.",
 					action:
-						"Ask the customer to check that the phone is on and has network, then try again.",
+						"Show the customer message on the checkout screen and offer a new payment.",
+					agent: {
+						retry: "new_payment",
+						needs_customer: true,
+						instruction: expect.stringContaining("POST /payment_intents"),
+					},
 					url: "/errors/customer-unreachable",
 					provider_code: "1037",
 					timestamp: expect.any(String),

@@ -1,4 +1,8 @@
-import { ApiError } from "@senly/errors";
+import {
+	API_ERROR_GUIDANCE,
+	ApiError,
+	guidanceForErrorCode,
+} from "@senly/errors";
 import { describe, expect, test } from "vitest";
 
 import { createPaymentEndpoint, router } from "@/core/api";
@@ -137,6 +141,42 @@ describe("error envelope", () => {
 			await expectEnvelope(response, { status, type, code });
 		},
 	);
+
+	test("tells an agent to wait out a 503 and send the same request", async () => {
+		const { error } = await (
+			await handler(new Request(`${BASE}/probe/503`))
+		).json();
+
+		expect(error.action).toBe(API_ERROR_GUIDANCE.SERVICE_UNAVAILABLE?.action);
+		expect(error.agent).toMatchObject({
+			retry: "after_wait",
+			wait_seconds: 30,
+			needs_customer: false,
+		});
+	});
+
+	test("carries the registry's action and agent block for a payment error code", async () => {
+		const { error } = await (
+			await handler(new Request(`${BASE}/probe/typed`))
+		).json();
+
+		expect(error.action).toBe(
+			guidanceForErrorCode("insufficient_funds")?.action,
+		);
+		expect(error.agent).toMatchObject({
+			retry: "new_payment",
+			needs_customer: true,
+		});
+	});
+
+	test("leaves the action and agent block off a code with no next step", async () => {
+		const { error } = await (
+			await handler(new Request(`${BASE}/probe/404`))
+		).json();
+
+		expect(error).not.toHaveProperty("action");
+		expect(error).not.toHaveProperty("agent");
+	});
 
 	test("takes the type from an error that carries one", async () => {
 		const response = await handler(new Request(`${BASE}/probe/typed`));
