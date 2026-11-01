@@ -58,11 +58,46 @@ describe("ioRedisAdapter", () => {
 			1,
 			"app:limit",
 			expect.any(String),
+			expect.any(String),
 			"60000",
 			"5",
-			expect.any(String),
 		]);
 		expect(redis.getRawClient()).toBe(rawClient);
+	});
+
+	it("checks every bucket in one script call and returns one result per bucket", async () => {
+		const evalCalls: unknown[][] = [];
+		const rawClient = {
+			async eval(script: string, numberOfKeys: number, ...args: string[]) {
+				evalCalls.push([script, numberOfKeys, ...args]);
+				return [1, 1, 4, 9_000, 0, 3, 0, 8_000];
+			},
+		} as unknown as Parameters<typeof ioRedisAdapter>[0]["client"];
+		const redis = ioRedisAdapter({ client: rawClient, keyPrefix: "app:" });
+
+		await expect(
+			redis.consumeAll([
+				{ key: "link", maxRequests: 5, windowSeconds: 3_600 },
+				{ key: "phone", maxRequests: 3, windowSeconds: 60 },
+			]),
+		).resolves.toEqual([
+			{ admitted: true, count: 1, remaining: 4, reset: 9_000 },
+			{ admitted: false, count: 3, remaining: 0, reset: 8_000 },
+		]);
+		expect(evalCalls).toEqual([
+			[
+				expect.stringContaining("ZREMRANGEBYSCORE"),
+				2,
+				"app:link",
+				"app:phone",
+				expect.any(String),
+				expect.any(String),
+				"3600000",
+				"5",
+				"60000",
+				"3",
+			],
+		]);
 	});
 });
 
@@ -118,8 +153,36 @@ describe("upstashAdapter", () => {
 		expect(evalCalls[1]).toEqual([
 			expect.stringContaining("ZREMRANGEBYSCORE"),
 			["senly:limit"],
-			[expect.any(Number), 60_000, 5, expect.any(String)],
+			[expect.any(Number), expect.any(String), 60_000, 5],
 		]);
 		expect(redis.getRawClient()).toBe(rawClient);
+	});
+
+	it("checks every bucket in one script call and returns one result per bucket", async () => {
+		const evalCalls: unknown[][] = [];
+		const rawClient = {
+			async eval(script: string, keys: string[], args: unknown[]) {
+				evalCalls.push([script, keys, args]);
+				return [1, 1, 4, 9_000, 0, 3, 0, 8_000];
+			},
+		} as unknown as Parameters<typeof upstashAdapter>[0]["client"];
+		const redis = upstashAdapter({ client: rawClient });
+
+		await expect(
+			redis.consumeAll([
+				{ key: "link", maxRequests: 5, windowSeconds: 3_600 },
+				{ key: "phone", maxRequests: 3, windowSeconds: 60 },
+			]),
+		).resolves.toEqual([
+			{ admitted: true, count: 1, remaining: 4, reset: 9_000 },
+			{ admitted: false, count: 3, remaining: 0, reset: 8_000 },
+		]);
+		expect(evalCalls).toEqual([
+			[
+				expect.stringContaining("ZREMRANGEBYSCORE"),
+				["senly:link", "senly:phone"],
+				[expect.any(Number), expect.any(String), 3_600_000, 5, 60_000, 3],
+			],
+		]);
 	});
 });

@@ -1,9 +1,13 @@
 import type {
+	RateLimitBucket,
 	RateLimitConsumeResult,
 	RedisClient,
 	RedisClientConfig,
 } from "./index.js";
-import { RATE_LIMIT_CONSUME_SCRIPT } from "./rate-limit-script.js";
+import {
+	parseRateLimitScriptResults,
+	RATE_LIMIT_CONSUME_SCRIPT,
+} from "./rate-limit-script.js";
 
 interface UpstashRedisClient {
 	get<T = unknown>(key: string): Promise<T | null>;
@@ -26,6 +30,26 @@ export const upstashAdapter = (
 	const { client, keyPrefix = "senly:" } = config;
 
 	const prefixKey = (key: string) => `${keyPrefix}${key}`;
+
+	const consumeAll = async (
+		buckets: readonly RateLimitBucket[],
+	): Promise<RateLimitConsumeResult[]> => {
+		const now = Date.now();
+		const reply = await client.eval<number[]>(
+			RATE_LIMIT_CONSUME_SCRIPT,
+			buckets.map(({ key }) => prefixKey(key)),
+			[
+				now,
+				`${now}:${Math.random().toString(36).slice(2, 11)}`,
+				...buckets.flatMap(({ maxRequests, windowSeconds }) => [
+					windowSeconds * 1000,
+					maxRequests,
+				]),
+			],
+		);
+		return parseRateLimitScriptResults(reply);
+	};
+
 	return {
 		prefixKey,
 
@@ -76,21 +100,11 @@ export const upstashAdapter = (
 			maxRequests: number,
 			windowSeconds: number,
 		): Promise<RateLimitConsumeResult> {
-			const now = Date.now();
-			const windowMs = windowSeconds * 1000;
-			const member = `${now}:${Math.random().toString(36).slice(2, 11)}`;
-			const prefixedKey = prefixKey(key);
-
-			const [admitted, count, remaining, reset] = await client.eval<
-				[number, number, number, number]
-			>(
-				RATE_LIMIT_CONSUME_SCRIPT,
-				[prefixedKey],
-				[now, windowMs, maxRequests, member],
-			);
-
-			return { admitted: admitted === 1, count, remaining, reset };
+			const [result] = await consumeAll([{ key, maxRequests, windowSeconds }]);
+			// SAFETY: consumeAll returns one result per bucket.
+			return result as RateLimitConsumeResult;
 		},
+		consumeAll,
 		getRawClient: () => client,
 	};
 };
