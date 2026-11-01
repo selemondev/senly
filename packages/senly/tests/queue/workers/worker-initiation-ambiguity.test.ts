@@ -109,7 +109,7 @@ describe("handlePaymentInitiation ambiguity", () => {
 				instruction:
 					"Check GET /payment_intents/:id until it reaches a final state; never charge again while PROCESSING.",
 			},
-			url: "/errors/provider-outcome-unknown",
+			url: "https://senly.app/docs/errors/provider-outcome-unknown",
 			provider_code: null,
 			timestamp: expect.any(String),
 		});
