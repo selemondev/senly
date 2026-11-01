@@ -63,7 +63,7 @@ export const validationErrorProperties = {
 export const errorSchema = (
 	type: string,
 	codes: string[],
-	opts?: { includeParam?: boolean },
+	opts?: { includeParam?: boolean; context?: BetterCallOpenAPISchema },
 ): BetterCallOpenAPISchema => ({
 	type: "object",
 	properties: {
@@ -78,6 +78,7 @@ export const errorSchema = (
 					type: "string",
 					description: "Use this when contacting support",
 				},
+				...(opts?.context && { context: opts.context }),
 				action: {
 					type: "string",
 					description:

@@ -277,6 +277,42 @@ A rate-limited request answers `429` with the wait in `wait_seconds`, the same v
 }
 ```
 
+A pay request from a second phone while a prompt waits on the first answers `409 PAYMENT_IN_PROGRESS`. The `context.phone` field shows the first phone masked, and a refused checkout session or payment link names its cause in `context.reason`:
+
+```json
+{
+	"error": {
+		"type": "invalid_request_error",
+		"code": "PAYMENT_IN_PROGRESS",
+		"status": 409,
+		"message": "A payment prompt for this checkout session is already waiting on another phone (07••••3813).",
+		"request_id": "req_6f1c2a9e-3b4d-4e8f-9a1b-2c3d4e5f6a7b",
+		"timestamp": 1793395703608,
+		"context": { "phone": "07••••3813" },
+		"action": "Wait for the payment on the other phone to finish, then start a new payment only if that one failed.",
+		"agent": {
+			"retry": "none",
+			"needs_customer": false,
+			"instruction": "Poll GET /checkout/sessions/public/:token until payment.status is SUCCEEDED, FAILED or CANCELED; pay again only after FAILED or CANCELED."
+		}
+	}
+}
+```
+
+| `context.reason`    | Sent when                                                         |
+| ------------------- | ----------------------------------------------------------------- |
+| `expired`           | The checkout session expired; `context.expired_at` holds the time |
+| `complete`          | The checkout session is already paid                              |
+| `not_open`          | The checkout session is no longer open                            |
+| `agent_order`       | An agent order pays the checkout session                          |
+| `subscription_mode` | The checkout session starts a subscription                        |
+| `unsupported_price` | A line uses a recurring or non-KES price                          |
+| `paid`              | The invoice behind a payment link is already paid                 |
+| `void`              | The invoice behind a payment link is void                         |
+| `uncollectible`     | The invoice behind a payment link is marked uncollectible         |
+| `draft`             | The invoice behind a payment link is not finalized                |
+| `nothing_due`       | The checkout session or invoice has nothing to pay                |
+
 A client reads the body with the `ApiErrorEnvelope` type:
 
 <include meta='twoslash title="src/read-customer.ts"'>

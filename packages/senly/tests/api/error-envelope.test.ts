@@ -1,6 +1,7 @@
 import {
 	API_ERROR_GUIDANCE,
 	ApiError,
+	CHECKOUT_PROMPT_PENDING_GUIDANCE,
 	guidanceForErrorCode,
 } from "@senly/errors";
 import { describe, expect, test } from "vitest";
@@ -65,6 +66,16 @@ const testContext = {
 						type: "PAYMENT_ERROR",
 					}),
 			),
+			promptPending: throwing("/probe/prompt-pending", () => {
+				const error = new ApiError(
+					"A payment prompt is already waiting on another phone (07••••3813).",
+					"PAYMENT_IN_PROGRESS",
+					409,
+					{ phone: "07••••3813" },
+				);
+				error.guidance = CHECKOUT_PROMPT_PENDING_GUIDANCE;
+				return error;
+			}),
 			field: throwing(
 				"/probe/field",
 				() =>
@@ -181,6 +192,18 @@ describe("error envelope", () => {
 		expect(error.agent).toMatchObject({
 			retry: "new_payment",
 			needs_customer: true,
+		});
+	});
+
+	test("carries the action and agent block an error was thrown with", async () => {
+		const response = await handler(new Request(`${BASE}/probe/prompt-pending`));
+
+		expect(response.status).toBe(409);
+		expect((await response.json()).error).toMatchObject({
+			code: "PAYMENT_IN_PROGRESS",
+			context: { phone: "07••••3813" },
+			action: CHECKOUT_PROMPT_PENDING_GUIDANCE.action,
+			agent: CHECKOUT_PROMPT_PENDING_GUIDANCE.agent,
 		});
 	});
 

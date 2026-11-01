@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import {
 	API_ERROR_GUIDANCE,
+	CHECKOUT_PROMPT_PENDING_GUIDANCE,
+	CHECKOUT_SESSION_NOT_PAYABLE_REASONS,
+	checkoutSessionNotPayableGuidance,
 	guidanceForErrorCode,
+	PAY_LINK_PROMPT_PENDING_GUIDANCE,
+	PAY_LINK_UNAVAILABLE_REASONS,
+	payLinkUnavailableGuidance,
 	paymentPromptLimitGuidance,
 	rateLimitGuidance,
 } from "../src/index.js";
@@ -94,6 +100,60 @@ describe("error guidance", () => {
 		}
 		expect(paymentPromptLimitGuidance(42).action).not.toBe(
 			rateLimitGuidance(42).action,
+		);
+	});
+
+	it("gives every checkout refusal reason an action and a complete agent block", () => {
+		for (const reason of CHECKOUT_SESSION_NOT_PAYABLE_REASONS) {
+			const guidance =
+				reason === "expired"
+					? checkoutSessionNotPayableGuidance({
+							reason,
+							expiredAt: new Date("2030-01-01T00:00:00Z"),
+						})
+					: checkoutSessionNotPayableGuidance({ reason });
+			expectCompleteGuidance(guidance, reason);
+		}
+		expectCompleteGuidance(CHECKOUT_PROMPT_PENDING_GUIDANCE, "checkout");
+	});
+
+	it("gives every payment link refusal reason an action and a complete agent block", () => {
+		for (const reason of PAY_LINK_UNAVAILABLE_REASONS) {
+			expectCompleteGuidance(payLinkUnavailableGuidance(reason), reason);
+		}
+		expectCompleteGuidance(PAY_LINK_PROMPT_PENDING_GUIDANCE, "pay link");
+	});
+
+	it("names the time an expired checkout session closed", () => {
+		expect(
+			checkoutSessionNotPayableGuidance({
+				reason: "expired",
+				expiredAt: new Date("2030-01-01T00:00:00Z"),
+			}).agent,
+		).toEqual({
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Create a new checkout session; this one expired at 2030-01-01T00:00:00.000Z.",
+		});
+	});
+
+	it("sends a checkout pay on a second phone to the public session until the first payment is final", () => {
+		expect(CHECKOUT_PROMPT_PENDING_GUIDANCE.agent).toEqual({
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Poll GET /checkout/sessions/public/:token until payment.status is SUCCEEDED, FAILED or CANCELED; pay again only after FAILED or CANCELED.",
+		});
+	});
+
+	it("sends a payment link pay on a second phone to the status endpoint", () => {
+		expect(PAY_LINK_PROMPT_PENDING_GUIDANCE.agent).toMatchObject({
+			retry: "after_wait",
+			wait_seconds: 60,
+		});
+		expect(PAY_LINK_PROMPT_PENDING_GUIDANCE.agent.instruction).toContain(
+			"GET /pay/:token/status",
 		);
 	});
 });
