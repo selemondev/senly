@@ -354,7 +354,7 @@ export const drizzleAdapter = (
 
 					if (typeof limit !== "undefined") builder = builder.limit(limit);
 					if (typeof offset !== "undefined") builder = builder.offset(offset);
-					if (lock === "share") builder = builder.for("share");
+					if (lock) builder = builder.for(lock);
 					if (sortBy?.field) {
 						const sortColumn = getColumn(schemaModel, model, sortBy.field);
 						const idColumn = findColumnEntry(schemaModel, "id")?.[1];

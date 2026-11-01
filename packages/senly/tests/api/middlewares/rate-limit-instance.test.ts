@@ -73,6 +73,7 @@ const fakeContext = (
 			logWarning(_message: string, fields?: { action?: string }) {
 				warnings.push(fields?.action ?? "");
 			},
+			error() {},
 		},
 		runtimeEvents: { emit() {}, subscribe() {} },
 	}) as unknown as PaymentContext;

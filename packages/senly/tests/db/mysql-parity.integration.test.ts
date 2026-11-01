@@ -19,7 +19,7 @@ import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
-import { createRefund } from "@/core/api/routes/refunds/index";
+import { createRefund, processRefund } from "@/core/api/routes/refunds/index";
 import { runWithTransaction } from "@/core/context/transaction";
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
@@ -885,6 +885,80 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			refundFlow("mysql"),
 		]);
 		expect(onPg).toEqual({ unexpected: [], refunds: ["10000:PENDING"] });
+		expect(onMysql).toEqual(onPg);
+	}, 60_000);
+
+	const processFlow = async (dialect: DialectName) => {
+		const { adapter, internal, context } = backends[dialect];
+		const customer = await seedCustomer(internal);
+		const intent = await internal.createPaymentIntent({
+			amount: 20_000,
+			currency: Currency.KES,
+			phone_number: customer.phone_number ?? "+254700000000",
+			customer_id: customer.id,
+			provider: PaymentProviders.DARAJA,
+		});
+		await internal.confirmPaymentIntent(intent.id);
+		await handlePaymentCallbackDurable(
+			success(stripPrefix(intent.id), 20_000),
+			context,
+			internal,
+			adapter,
+			DEFAULT_VERSION,
+		);
+		const call = async (
+			endpoint: DirectEndpoint,
+			input: Record<string, unknown>,
+		) =>
+			(await (
+				(await endpoint({
+					...input,
+					context,
+					asResponse: true,
+				})) as Response
+			).json()) as { id: string; status: string };
+		seq += 1;
+		const pending = await call(
+			createRefund(rateLimiters) as unknown as DirectEndpoint,
+			{
+				body: { payment_intent_id: intent.id },
+				request: new Request("https://merchant.example.com", {
+					method: "POST",
+					headers: { "idempotency-key": `process-${dialect}-${seq}` },
+				}),
+			},
+		);
+		const processed = await call(
+			processRefund(rateLimiters) as unknown as DirectEndpoint,
+			{
+				body: {},
+				params: { id: pending.id },
+				request: new Request("https://merchant.example.com", {
+					method: "POST",
+				}),
+			},
+		);
+		const job = await context.internalQueues?.payment.getJob(
+			`refund-init-${processed.id}`,
+		);
+		const stored = await internal.findPaymentIntentById(intent.id);
+		return {
+			refund: processed.status,
+			job: job?.name ?? null,
+			intent: stored?.status,
+		};
+	};
+
+	it("processing a refund of a succeeded payment queues its reversal the same way on both", async () => {
+		const [onPg, onMysql] = await Promise.all([
+			processFlow("pg"),
+			processFlow("mysql"),
+		]);
+		expect(onPg).toEqual({
+			refund: "PROCESSING",
+			job: `refund:initiate:${PaymentProviders.DARAJA}`,
+			intent: PaymentIntentStatus.SUCCEEDED,
+		});
 		expect(onMysql).toEqual(onPg);
 	}, 60_000);
 

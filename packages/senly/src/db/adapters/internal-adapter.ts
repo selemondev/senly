@@ -7892,10 +7892,10 @@ export const createInternalAdapter = (
 		},
 
 		lockPaymentIntent: async (paymentIntentId) => {
-			await update(
+			await findMany(
 				"payment_intents",
 				[{ field: "id", value: paymentIntentId }],
-				{ updated_at: realClock.now() },
+				{ limit: 1, lock: "update" },
 			);
 		},
 
