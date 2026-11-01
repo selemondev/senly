@@ -365,6 +365,11 @@ describe("doctor", () => {
 							message: "The pool is closed",
 							why: "Something ended it early.",
 							fix: "restart",
+							agent: {
+								retry: "none",
+								needs_customer: false,
+								instruction: "Restart.",
+							},
 						});
 					},
 				}),

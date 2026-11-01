@@ -1,3 +1,5 @@
+import type { AgentGuidance } from "@senly/core/errors";
+
 import type { LoadedConfig } from "./config";
 import { CliError, EXIT } from "./errors";
 import type { Output } from "./output";
@@ -149,6 +151,41 @@ export const apiErrorMessage = (response: Response, body: unknown): string => {
 	return `The app answered HTTP ${response.status}.`;
 };
 
+const RETRIES: Record<AgentGuidance["retry"], true> = {
+	same_request: true,
+	new_payment: true,
+	after_wait: true,
+	none: true,
+};
+
+export const apiErrorAgent = (body: unknown): AgentGuidance | undefined => {
+	if (
+		typeof body !== "object" ||
+		body === null ||
+		!("error" in body) ||
+		typeof body.error !== "object" ||
+		body.error === null ||
+		!("agent" in body.error)
+	)
+		return undefined;
+	const { agent } = body.error;
+	if (
+		typeof agent !== "object" ||
+		agent === null ||
+		!("retry" in agent) ||
+		typeof agent.retry !== "string" ||
+		!Object.hasOwn(RETRIES, agent.retry) ||
+		!("needs_customer" in agent) ||
+		typeof agent.needs_customer !== "boolean" ||
+		!("instruction" in agent) ||
+		typeof agent.instruction !== "string" ||
+		("wait_seconds" in agent && typeof agent.wait_seconds !== "number")
+	)
+		return undefined;
+	// SAFETY: every AgentGuidance field was checked above.
+	return agent as AgentGuidance;
+};
+
 const isTunnelStatus = (value: unknown): value is TunnelStatus => {
 	if (typeof value !== "object" || value === null || !("state" in value))
 		return false;
@@ -188,6 +225,7 @@ export const requireConnectedTunnel = async (
 				? `${app.apiURL}/tunnel/status didn't return a tunnel status.`
 				: apiErrorMessage(response, body),
 			fix: cli("doctor"),
+			agent: response.ok ? undefined : apiErrorAgent(body),
 			exit,
 		});
 	}

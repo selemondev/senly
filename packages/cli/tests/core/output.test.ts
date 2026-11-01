@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { CLI_ERROR_AGENT } from "../../src/core/error-agents";
 import { CliError, EXIT } from "../../src/core/errors";
 import { createOutput } from "../../src/core/output";
 
@@ -72,6 +73,7 @@ describe("createOutput json", () => {
 				message: "No billing config found",
 				why: "Looked for src/billing.ts.",
 				fix: "npx @senly/cli init",
+				agent: CLI_ERROR_AGENT.CONFIG_NOT_FOUND,
 			},
 		});
 	});
@@ -259,7 +261,12 @@ describe("createOutput colour detection", () => {
 
 describe("CliError", () => {
 	it("defaults to the failure exit code", () => {
-		const plain = new CliError({ code: "X", message: "m", why: "w", fix: "f" });
+		const plain = new CliError({
+			code: "UNEXPECTED",
+			message: "m",
+			why: "w",
+			fix: "f",
+		});
 		expect(plain.exit).toBe(EXIT.failure);
 		expect(plain.message).toBe("m");
 		expect(EXIT).toEqual({ ok: 0, failure: 1, usage: 2, refused: 3 });
