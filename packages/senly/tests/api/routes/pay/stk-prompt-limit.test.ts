@@ -3,6 +3,8 @@ import { createHash, createHmac } from "node:crypto";
 import {
 	ApiError,
 	EndpointError,
+	PAY_LINK_PROMPT_PENDING_GUIDANCE,
+	payLinkUnavailableGuidance,
 	paymentPromptLimitGuidance,
 } from "@senly/errors";
 import { Currency, InvoiceStatus, PaymentIntentStatus } from "@senly/shared";
@@ -104,6 +106,17 @@ class FakeInternalAdapter {
 
 	async findPaymentIntentById(id: string) {
 		return this.paymentIntents.get(id) ?? null;
+	}
+
+	async findPaymentIntentsByInvoice(invoiceId: string) {
+		return [...this.paymentIntents.values()].filter(
+			(intent) => intent.invoice_id === invoiceId,
+		);
+	}
+
+	setInvoice(token: string, patch: Record<string, unknown>) {
+		const invoice = this.invoices.get(token);
+		if (invoice) this.invoices.set(token, { ...invoice, ...patch });
 	}
 
 	async createPaymentIntent(input: Record<string, unknown>) {
@@ -380,5 +393,67 @@ describe("STK prompt limits on /pay/:token", () => {
 		expect((await payThenCancel("tokenA", phone)).status).toBe(202);
 		expect((await payThenCancel("tokenB", phone)).status).toBe(202);
 		expectPromptLimit(await pay("tokenB", phone));
+	});
+});
+
+describe("refusals on /pay/:token", () => {
+	test("refuses a second phone while the first phone's prompt is open, and answers the same phone pending", async () => {
+		expect((await pay("tokenA", "0742643813")).status).toBe(202);
+		expect((await pay("tokenA", "254742643813")).status).toBe(202);
+
+		const other = await pay("tokenA", "0711000001");
+
+		expect(other.status).toBe(409);
+		expect(other.error?.errorCode).toBe("PAYMENT_IN_PROGRESS");
+		expect(other.error?.message).toBe(
+			"A payment prompt for this invoice is already waiting on another phone (07••••3813).",
+		);
+		expect(other.error?.context).toEqual({ phone: "07••••3813" });
+		expect(other.error?.guidance).toBe(PAY_LINK_PROMPT_PENDING_GUIDANCE);
+		expect(JSON.stringify(other.error?.context)).not.toContain("742643813");
+		expect(internalAdapter.paymentIntents.size).toBe(1);
+		expect(initiated).toHaveLength(1);
+	});
+
+	test("lets a second phone pay once the first prompt failed", async () => {
+		await payThenCancel("tokenA", "0742643813");
+
+		expect((await pay("tokenA", "0711000001")).status).toBe(202);
+		expect(initiated).toHaveLength(2);
+	});
+
+	test.each([
+		[InvoiceStatus.PAID, "paid"],
+		[InvoiceStatus.VOID, "void"],
+		[InvoiceStatus.UNCOLLECTIBLE, "uncollectible"],
+		[InvoiceStatus.DRAFT, "draft"],
+	] as const)(
+		"names %s as the reason a link is unavailable",
+		async (status, reason) => {
+			internalAdapter.setInvoice("tokenA", { status });
+
+			const result = await pay("tokenA", "0742643813");
+
+			expect(result.status).toBe(410);
+			expect(result.error?.errorCode).toBe("PAYMENT_LINK_UNAVAILABLE");
+			expect(result.error?.context).toEqual({ reason });
+			expect(result.error?.guidance).toEqual(
+				payLinkUnavailableGuidance(reason),
+			);
+			expect(initiated).toHaveLength(0);
+		},
+	);
+
+	test("names nothing_due when the invoice has no amount due", async () => {
+		internalAdapter.setInvoice("tokenA", { amount_due: 0 });
+
+		const result = await pay("tokenA", "0742643813");
+
+		expect(result.status).toBe(400);
+		expect(result.error?.errorCode).toBe("INVOICE_NOT_PAYABLE");
+		expect(result.error?.context).toEqual({ reason: "nothing_due" });
+		expect(result.error?.guidance).toEqual(
+			payLinkUnavailableGuidance("nothing_due"),
+		);
 	});
 });

@@ -130,6 +130,14 @@ export const guidanceForErrorCode = (
 
 export {
 	API_ERROR_GUIDANCE,
+	CHECKOUT_PROMPT_PENDING_GUIDANCE,
+	CHECKOUT_SESSION_NOT_PAYABLE_REASONS,
+	type CheckoutSessionNotPayableReason,
+	checkoutSessionNotPayableGuidance,
+	PAY_LINK_PROMPT_PENDING_GUIDANCE,
+	PAY_LINK_UNAVAILABLE_REASONS,
+	type PayLinkUnavailableReason,
+	payLinkUnavailableGuidance,
 	paymentPromptLimitGuidance,
 	rateLimitGuidance,
 } from "./api-error-agent";

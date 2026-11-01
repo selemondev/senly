@@ -1,4 +1,5 @@
 import { ApiError } from "@senly/errors";
+import type { ErrorGuidance } from "@senly/errors/types";
 import { PaymentIntentStatus, toKenyanPhoneNumber } from "@senly/shared";
 
 import {
@@ -8,6 +9,7 @@ import {
 } from "@/core/api/constant";
 import type { SenlyOpenAPIMediaType } from "@/core/api/utils/openapi";
 import { errorSchema } from "@/core/api/utils/openapi-responses";
+import { maskPhoneNumber } from "@/core/payments/progress-events";
 import { PAYMENT_PROMPT_LIMIT_EXCEEDED } from "@/core/payments/stk-prompt-limit";
 import type {
 	CheckoutSessionLineAmount,
@@ -39,6 +41,31 @@ export const RETRYABLE_PRIOR_INTENT_STATUSES = new Set<string>([
 	PaymentIntentStatus.FAILED,
 	PaymentIntentStatus.CANCELED,
 ]);
+
+/** Throws 409 `PAYMENT_IN_PROGRESS` when `intent`'s prompt is still open on a phone other than `phoneNumber`. */
+export const refusePromptOnOtherPhone = (
+	intent: { status: string; phone_number: string },
+	phoneNumber: string,
+	payable: { noun: string; guidance: ErrorGuidance },
+) => {
+	if (
+		intent.status === PaymentIntentStatus.SUCCEEDED ||
+		RETRYABLE_PRIOR_INTENT_STATUSES.has(intent.status) ||
+		(toKenyanPhoneNumber(intent.phone_number) ?? intent.phone_number) ===
+			phoneNumber
+	) {
+		return;
+	}
+	const phone = maskPhoneNumber(intent.phone_number);
+	const error = new ApiError(
+		`A payment prompt for this ${payable.noun} is already waiting on another phone (${phone}).`,
+		"PAYMENT_IN_PROGRESS",
+		409,
+		{ phone },
+	);
+	error.guidance = payable.guidance;
+	throw error;
+};
 
 export const requirePaymentPhoneNumber = (
 	body: { phone_number?: unknown } | undefined,

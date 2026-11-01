@@ -69,7 +69,17 @@ type PaymentIntent = {
 	metadata: Record<string, unknown>;
 };
 type ErrorBody = {
-	error: { code: string; message: string; details?: Record<string, unknown> };
+	error: {
+		code: string;
+		message: string;
+		context?: Record<string, unknown>;
+		action?: string;
+		agent?: {
+			retry: string;
+			needs_customer: boolean;
+			instruction: string;
+		};
+	};
 };
 
 describe.skipIf(skip !== null)(
@@ -290,6 +300,18 @@ describe.skipIf(skip !== null)(
 				failure_message: null,
 			});
 			expect(JSON.stringify(view)).not.toContain(SUCCESS_PHONE.slice(3));
+
+			const again = await pay<ErrorBody>(session.public_token, {
+				phone_number: SUCCESS_PHONE,
+			});
+			expect(again.status, JSON.stringify(again.json)).toBe(410);
+			expect(again.json.error).toMatchObject({
+				code: "CHECKOUT_SESSION_NOT_PAYABLE",
+				message: "This checkout session is already paid.",
+				context: { reason: "complete" },
+				agent: { retry: "none", needs_customer: false },
+			});
+			expect(again.json.error.agent?.instruction).toMatch(/already paid/);
 			expect(app.safaricomCalls()).toHaveLength(0);
 		}, 120_000);
 
@@ -527,6 +549,10 @@ describe.skipIf(skip !== null)(
 			expect(refused.status, JSON.stringify(refused.json)).toBe(409);
 			expect(refused.json.error.code).toBe("CHECKOUT_SESSION_NOT_PAYABLE");
 			expect(refused.json.error.message).toMatch(/agent order/i);
+			expect(refused.json.error.context).toEqual({ reason: "agent_order" });
+			expect(refused.json.error.agent?.instruction).toMatch(
+				/POST \/agents\/orders\/:id\/checkout_session/,
+			);
 			expect(await intentsFor(checkout.id)).toEqual(before);
 		}, 120_000);
 
@@ -631,7 +657,7 @@ describe.skipIf(skip !== null)(
 			expect(await pushesOn(clock.id)).toBe(1);
 		}, 120_000);
 
-		it("answers pending without a new prompt while a payment is processing, and refuses to expire the session", async () => {
+		it("answers pending for the same phone while a payment is processing, refuses a second phone, and refuses to expire the session", async () => {
 			const { clock, session } = await openSession();
 
 			expect(
@@ -645,11 +671,33 @@ describe.skipIf(skip !== null)(
 				(count) => count === 1,
 			);
 
-			const again = await pay(session.public_token, {
+			const repeat = await pay(session.public_token, {
+				phone_number: `0${NO_RESPONSE_PHONE.slice(3)}`,
+			});
+			expect(repeat.status, JSON.stringify(repeat.json)).toBe(202);
+			expect(repeat.json).toMatchObject({ status: "pending" });
+
+			const otherPhone = await pay<ErrorBody>(session.public_token, {
 				phone_number: SUCCESS_PHONE,
 			});
-			expect(again.status, JSON.stringify(again.json)).toBe(202);
-			expect(again.json).toMatchObject({ status: "pending" });
+			expect(otherPhone.status, JSON.stringify(otherPhone.json)).toBe(409);
+			expect(otherPhone.json.error).toMatchObject({
+				code: "PAYMENT_IN_PROGRESS",
+				message:
+					"A payment prompt for this checkout session is already waiting on another phone (07••••0003).",
+				context: { phone: "07••••0003" },
+				action:
+					"Wait for the payment on the other phone to finish, then start a new payment only if that one failed.",
+				agent: {
+					retry: "none",
+					needs_customer: false,
+					instruction:
+						"Poll GET /checkout/sessions/public/:token until payment.status is SUCCEEDED, FAILED or CANCELED; pay again only after FAILED or CANCELED.",
+				},
+			});
+			expect(JSON.stringify(otherPhone.json)).not.toContain(
+				NO_RESPONSE_PHONE.slice(3),
+			);
 			expect(await intentsFor(session.id)).toHaveLength(1);
 			expect(await pushesOn(clock.id)).toBe(1);
 
@@ -683,6 +731,12 @@ describe.skipIf(skip !== null)(
 				"CHECKOUT_SESSION_MODE_NOT_SUPPORTED",
 			);
 			expect(recurring.json.error.message).toMatch(/subscription/i);
+			expect(recurring.json.error.context).toEqual({
+				reason: "subscription_mode",
+			});
+			expect(recurring.json.error.agent?.instruction).toMatch(
+				/POST \/subscriptions/,
+			);
 
 			const lapsed = await openSession();
 			await app.database.pool.query(
@@ -693,7 +747,20 @@ describe.skipIf(skip !== null)(
 				phone_number: SUCCESS_PHONE,
 			});
 			expect(late.status, JSON.stringify(late.json)).toBe(410);
-			expect(late.json.error.code).toBe("CHECKOUT_SESSION_NOT_PAYABLE");
+			const lapsedAt = new Date(START.getTime() - 60_000);
+			expect(late.json.error).toMatchObject({
+				code: "CHECKOUT_SESSION_NOT_PAYABLE",
+				message: `This checkout session expired at ${lapsedAt.toISOString()}.`,
+				context: {
+					reason: "expired",
+					expired_at: Math.floor(lapsedAt.getTime() / 1000),
+				},
+				agent: {
+					retry: "none",
+					needs_customer: false,
+					instruction: `Create a new checkout session; this one expired at ${lapsedAt.toISOString()}.`,
+				},
+			});
 
 			const expired = await openSession();
 			const expire = await app.request(
@@ -707,6 +774,10 @@ describe.skipIf(skip !== null)(
 			});
 			expect(closed.status).toBe(410);
 			expect(closed.json.error.code).toBe("CHECKOUT_SESSION_NOT_PAYABLE");
+			expect(closed.json.error.context?.reason).toBe("expired");
+			expect(closed.json.error.agent?.instruction).toMatch(
+				/^Create a new checkout session; this one expired at \d{4}-\d{2}-\d{2}T/,
+			);
 
 			const free = await openSession({ unitAmount: 0 });
 			const nothingDue = await pay<ErrorBody>(free.session.public_token, {
@@ -714,6 +785,8 @@ describe.skipIf(skip !== null)(
 			});
 			expect(nothingDue.status).toBe(400);
 			expect(nothingDue.json.error.code).toBe("CHECKOUT_SESSION_NOT_PAYABLE");
+			expect(nothingDue.json.error.context).toEqual({ reason: "nothing_due" });
+			expect(nothingDue.json.error.agent).toMatchObject({ retry: "none" });
 
 			expect(
 				await intentsFor(lapsed.session.id),
