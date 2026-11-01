@@ -466,7 +466,7 @@ async function listen(scratch: Scratch, appUrl: string): Promise<Run> {
 	let output = "";
 	const collect = (chunk: Buffer) => {
 		output += chunk.toString();
-		if (output.includes("payment.succeeded") && !child.killed)
+		if (output.includes("Payment succeeded") && !child.killed)
 			child.kill("SIGINT");
 	};
 	child.stdout.on("data", collect);
