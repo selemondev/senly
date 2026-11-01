@@ -4,7 +4,7 @@ import {
 	CHECKOUT_PROMPT_PENDING_GUIDANCE,
 	guidanceForErrorCode,
 } from "@senly/errors";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import * as z from "zod";
 
 import { createPaymentEndpoint, router } from "@/core/api";
@@ -22,8 +22,11 @@ const throwing = (path: string, thrown: () => unknown) =>
 		},
 	);
 
+const logged = vi.fn();
+
 // SAFETY: with rate limiting off, these routes fail before anything reads the database or Redis.
 const testContext = {
+	logger: { error: logged },
 	appName: "Acme",
 	baseURL: BASE,
 	tunnelURL: "",
@@ -214,6 +217,46 @@ describe("error envelope", () => {
 
 		expect(error).not.toHaveProperty("action");
 		expect(error).not.toHaveProperty("agent");
+	});
+
+	test("logs an unexpected error once with the request id and route", async () => {
+		logged.mockClear();
+
+		const response = await handler(
+			new Request(`${BASE}/probe/500?token=secret`),
+		);
+		const { error } = await response.json();
+
+		expect(error.message).toBe("An unexpected error occurred");
+		expect(logged).toHaveBeenCalledTimes(1);
+		const [thrown, fields] = logged.mock.calls[0] ?? [];
+		expect((thrown as Error).message).toBe("database went away");
+		expect(fields).toEqual({
+			request_id: error.request_id,
+			route: "GET /api/billing/probe/500",
+		});
+	});
+
+	test("logs nothing for an error with a code", async () => {
+		logged.mockClear();
+
+		await handler(new Request(`${BASE}/probe/409`));
+
+		expect(logged).not.toHaveBeenCalled();
+	});
+
+	test("answers a 500 when the logger itself throws", async () => {
+		logged.mockImplementationOnce(() => {
+			throw new Error("log sink closed");
+		});
+
+		const response = await handler(new Request(`${BASE}/probe/500`));
+
+		await expectEnvelope(response, {
+			status: 500,
+			type: "api_error",
+			code: "INTERNAL_SERVER_ERROR",
+		});
 	});
 
 	test("takes the type from an error that carries one", async () => {
