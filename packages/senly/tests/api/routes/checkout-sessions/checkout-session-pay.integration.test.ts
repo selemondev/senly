@@ -565,7 +565,7 @@ describe.skipIf(skip !== null)(
 					instruction:
 						"Do not confirm this payment intent again; create a new payment intent with POST /payment_intents when the buyer asks to pay again.",
 				},
-				url: "/errors/transaction-cancelled",
+				url: "https://senly.app/docs/errors/transaction-cancelled",
 				provider_code: "1032",
 				timestamp: expect.any(String),
 			});

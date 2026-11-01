@@ -29,7 +29,7 @@ export const DARAJA_ERROR_REGISTRY = {
 		},
 		customerMessage:
 			"The M-PESA balance is too low for this payment. Top up M-PESA, then try again.",
-		url: "/errors/insufficient-funds",
+		url: "https://senly.app/docs/errors/insufficient-funds",
 	},
 
 	transaction_cancelled: {
@@ -45,7 +45,7 @@ export const DARAJA_ERROR_REGISTRY = {
 		},
 		customerMessage:
 			"The payment was cancelled on the phone. Start the payment again to pay.",
-		url: "/errors/transaction-cancelled",
+		url: "https://senly.app/docs/errors/transaction-cancelled",
 	},
 
 	customer_unreachable: {
@@ -63,7 +63,7 @@ export const DARAJA_ERROR_REGISTRY = {
 		},
 		customerMessage:
 			"The phone did not respond to the payment request. Check that it is on and has network, then try again.",
-		url: "/errors/customer-unreachable",
+		url: "https://senly.app/docs/errors/customer-unreachable",
 	},
 
 	invalid_pin: {
@@ -79,7 +79,7 @@ export const DARAJA_ERROR_REGISTRY = {
 		},
 		customerMessage:
 			"The M-PESA PIN was wrong. Try again with the correct PIN.",
-		url: "/errors/invalid-pin",
+		url: "https://senly.app/docs/errors/invalid-pin",
 	},
 
 	transaction_in_progress: {
@@ -98,7 +98,7 @@ export const DARAJA_ERROR_REGISTRY = {
 		},
 		customerMessage:
 			"Another M-PESA request is open on this phone. Finish or cancel it, then try again.",
-		url: "/errors/transaction-in-progress",
+		url: "https://senly.app/docs/errors/transaction-in-progress",
 	},
 
 	transaction_expired: {
@@ -114,7 +114,7 @@ export const DARAJA_ERROR_REGISTRY = {
 		},
 		customerMessage:
 			"The payment request expired before it was approved. Try again and approve the prompt when it appears.",
-		url: "/errors/transaction-expired",
+		url: "https://senly.app/docs/errors/transaction-expired",
 	},
 
 	daily_limit_exceeded: {
@@ -132,7 +132,7 @@ export const DARAJA_ERROR_REGISTRY = {
 		},
 		customerMessage:
 			"This payment is over the daily M-PESA limit. Pay a smaller amount or try again tomorrow.",
-		url: "/errors/daily-limit-exceeded",
+		url: "https://senly.app/docs/errors/daily-limit-exceeded",
 	},
 
 	invalid_amount: {
@@ -150,7 +150,7 @@ export const DARAJA_ERROR_REGISTRY = {
 		},
 		customerMessage:
 			"M-PESA does not accept this amount. Contact the seller to finish the payment.",
-		url: "/errors/invalid-amount",
+		url: "https://senly.app/docs/errors/invalid-amount",
 	},
 
 	missing_parameter: {
@@ -168,7 +168,7 @@ export const DARAJA_ERROR_REGISTRY = {
 		},
 		customerMessage:
 			"The payment could not be started. Contact the seller to finish the payment.",
-		url: "/errors/missing-parameter",
+		url: "https://senly.app/docs/errors/missing-parameter",
 	},
 
 	invalid_access_token: {
@@ -185,7 +185,7 @@ export const DARAJA_ERROR_REGISTRY = {
 		},
 		customerMessage:
 			"The payment could not be started. Contact the seller to finish the payment.",
-		url: "/errors/invalid-access-token",
+		url: "https://senly.app/docs/errors/invalid-access-token",
 	},
 
 	invalid_credentials: {
@@ -202,7 +202,7 @@ export const DARAJA_ERROR_REGISTRY = {
 		},
 		customerMessage:
 			"The payment could not be started. Contact the seller to finish the payment.",
-		url: "/errors/invalid-credentials",
+		url: "https://senly.app/docs/errors/invalid-credentials",
 	},
 
 	rate_limit_exceeded: {
@@ -221,7 +221,7 @@ export const DARAJA_ERROR_REGISTRY = {
 				"Wait 60 seconds, then check GET /payment_intents/:id before sending any new payment request.",
 		},
 		customerMessage: "M-PESA is busy right now. Try again in a minute.",
-		url: "/errors/rate-limit-exceeded",
+		url: "https://senly.app/docs/errors/rate-limit-exceeded",
 	},
 
 	provider_unavailable: {
@@ -240,7 +240,7 @@ export const DARAJA_ERROR_REGISTRY = {
 		},
 		customerMessage:
 			"M-PESA is not available right now. Try again in a few minutes.",
-		url: "/errors/provider-unavailable",
+		url: "https://senly.app/docs/errors/provider-unavailable",
 	},
 
 	provider_timeout: {
@@ -259,7 +259,7 @@ export const DARAJA_ERROR_REGISTRY = {
 		},
 		customerMessage:
 			"M-PESA took too long to respond. Try again in a few minutes.",
-		url: "/errors/provider-timeout",
+		url: "https://senly.app/docs/errors/provider-timeout",
 	},
 
 	internal_server_error: {
@@ -278,7 +278,7 @@ export const DARAJA_ERROR_REGISTRY = {
 		},
 		customerMessage:
 			"M-PESA is not available right now. Try again in a few minutes.",
-		url: "/errors/internal-server-error",
+		url: "https://senly.app/docs/errors/internal-server-error",
 	},
 
 	urls_already_registered: {
@@ -296,7 +296,7 @@ export const DARAJA_ERROR_REGISTRY = {
 		},
 		customerMessage:
 			"The payment could not be started. Contact the seller to finish the payment.",
-		url: "/errors/urls-already-registered",
+		url: "https://senly.app/docs/errors/urls-already-registered",
 	},
 
 	provider_outcome_unknown: {
@@ -313,7 +313,7 @@ export const DARAJA_ERROR_REGISTRY = {
 		},
 		customerMessage:
 			"The payment result is not known yet. Check the phone for an M-PESA message before paying again.",
-		url: "/errors/provider-outcome-unknown",
+		url: "https://senly.app/docs/errors/provider-outcome-unknown",
 	},
 
 	payment_status_unknown: {
@@ -330,7 +330,7 @@ export const DARAJA_ERROR_REGISTRY = {
 		},
 		customerMessage:
 			"The payment result is not known yet. Check the phone for an M-PESA message before paying again.",
-		url: "/errors/payment-status-unknown",
+		url: "https://senly.app/docs/errors/payment-status-unknown",
 	},
 
 	reversal_insufficient_balance: {
@@ -348,7 +348,7 @@ export const DARAJA_ERROR_REGISTRY = {
 				"Do not retry until the M-PESA business account is topped up; then retry the refund with POST /refunds/:id/process.",
 		},
 		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
-		url: "/errors/reversal-insufficient-balance",
+		url: "https://senly.app/docs/errors/reversal-insufficient-balance",
 	},
 
 	initiator_rejected: {
@@ -365,7 +365,7 @@ export const DARAJA_ERROR_REGISTRY = {
 				"Do not retry; correct DARAJA_INITIATOR_NAME and DARAJA_SECURITY_CREDENTIAL, then retry the refund with POST /refunds/:id/process.",
 		},
 		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
-		url: "/errors/initiator-rejected",
+		url: "https://senly.app/docs/errors/initiator-rejected",
 	},
 
 	security_credential_locked: {
@@ -382,7 +382,7 @@ export const DARAJA_ERROR_REGISTRY = {
 				"Do not retry until Safaricom unlocks the initiator; then retry the refund with POST /refunds/:id/process.",
 		},
 		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
-		url: "/errors/security-credential-locked",
+		url: "https://senly.app/docs/errors/security-credential-locked",
 	},
 
 	reversal_not_accepted: {
@@ -399,7 +399,7 @@ export const DARAJA_ERROR_REGISTRY = {
 				"Do not retry until the cause named by provider_code is fixed; then retry the refund with POST /refunds/:id/process.",
 		},
 		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
-		url: "/errors/reversal-not-accepted",
+		url: "https://senly.app/docs/errors/reversal-not-accepted",
 	},
 
 	reversal_outcome_unknown: {
@@ -416,7 +416,7 @@ export const DARAJA_ERROR_REGISTRY = {
 				"Check GET /refunds/:id until it reaches a final state; never create another refund for this payment while it is PROCESSING.",
 		},
 		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
-		url: "/errors/reversal-outcome-unknown",
+		url: "https://senly.app/docs/errors/reversal-outcome-unknown",
 	},
 
 	reversal_missing_transaction: {
@@ -433,7 +433,7 @@ export const DARAJA_ERROR_REGISTRY = {
 				"Do not retry; refund only payment intents that reached SUCCEEDED through M-PESA.",
 		},
 		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
-		url: "/errors/reversal-missing-transaction",
+		url: "https://senly.app/docs/errors/reversal-missing-transaction",
 	},
 
 	refund_exceeds_refundable: {
@@ -451,7 +451,7 @@ export const DARAJA_ERROR_REGISTRY = {
 				"Do not retry this refund; create a new refund with POST /refunds for at most the amount left on the payment.",
 		},
 		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
-		url: "/errors/refund-exceeds-refundable",
+		url: "https://senly.app/docs/errors/refund-exceeds-refundable",
 	},
 
 	reversal_receipt_not_found: {
@@ -468,7 +468,7 @@ export const DARAJA_ERROR_REGISTRY = {
 				"Do not retry; the payment can only be reversed in the M-PESA business portal.",
 		},
 		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
-		url: "/errors/reversal-receipt-not-found",
+		url: "https://senly.app/docs/errors/reversal-receipt-not-found",
 	},
 
 	refund_initiation_failed: {
@@ -484,7 +484,7 @@ export const DARAJA_ERROR_REGISTRY = {
 			instruction: "Retry the same refund with POST /refunds/:id/process.",
 		},
 		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
-		url: "/errors/refund-initiation-failed",
+		url: "https://senly.app/docs/errors/refund-initiation-failed",
 	},
 
 	unknown_error: {
@@ -501,7 +501,7 @@ export const DARAJA_ERROR_REGISTRY = {
 				"Do not retry; check GET /payment_intents/:id and the M-PESA portal before charging again.",
 		},
 		customerMessage: GENERIC_CUSTOMER_PAYMENT_MESSAGE,
-		url: "/errors/unknown-error",
+		url: "https://senly.app/docs/errors/unknown-error",
 	},
 } as const;
 

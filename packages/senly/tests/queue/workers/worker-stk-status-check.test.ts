@@ -168,7 +168,7 @@ describe("STK status check that runs out of attempts", () => {
 				instruction:
 					"Wait 60 seconds, then check GET /payment_intents/:id before sending any new payment request.",
 			},
-			url: "/errors/rate-limit-exceeded",
+			url: "https://senly.app/docs/errors/rate-limit-exceeded",
 			provider_code: "429",
 			timestamp: expect.any(String),
 		});
