@@ -1,0 +1,269 @@
+import type { EmailAdapter } from "@senly/email";
+import type { LoggerOptions } from "@senly/logger";
+import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { Redis } from "ioredis";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vitest";
+
+import type { createSenly as CreateSenlyFn } from "@/core/init";
+import type { SenlyOptions } from "@/core/types/init";
+import type { Payment } from "@/core/types/payment";
+import type { TestRedis } from "@/test-support/redis-harness";
+import {
+	createTestRedis,
+	redisUnavailableReason,
+} from "@/test-support/redis-harness";
+
+const describeRedis = redisUnavailableReason() ? describe.skip : describe;
+
+const emptyAdapterFactory = () => ({
+	async create() {
+		throw new Error("replacement test never writes");
+	},
+	async findOne() {
+		return null;
+	},
+	async findMany() {
+		return { rows: [], total: 0 };
+	},
+	async count() {
+		return 0;
+	},
+	async update() {
+		throw new Error("replacement test never writes");
+	},
+	async delete() {
+		throw new Error("replacement test never deletes");
+	},
+	async transaction(fn: () => Promise<void>) {
+		await fn();
+	},
+});
+
+type CreateSenly = typeof CreateSenlyFn;
+
+// Re-importing after resetModules is how bun --hot re-runs the app: fresh module state, same globalThis.
+const freshModules = async () => {
+	vi.resetModules();
+	return {
+		createSenly: (await import("@/core/init")).createSenly,
+		closeRunningSenly: (await import("@/core/runtime/instance"))
+			.closeRunningSenly,
+	};
+};
+
+describeRedis(
+	"a Senly instance created again in the same process",
+	{ timeout: 30_000 },
+	() => {
+		let redis: TestRedis;
+		const clients: Redis[] = [];
+		let closeRunning: (() => Promise<void>) | undefined;
+
+		const connect = async () => {
+			const client = new Redis({
+				host: redis.host,
+				port: redis.port,
+				lazyConnect: true,
+			});
+			await client.connect();
+			clients.push(client);
+			return client;
+		};
+
+		const boot = async (
+			createSenly: CreateSenly,
+			logger: LoggerOptions,
+			options: Partial<SenlyOptions> = {},
+		): Promise<Payment<SenlyOptions>> => {
+			const client = await connect();
+			// SAFETY: the stub adapter answers reads with empty results, and ioredis' overloads don't fit the adapter's structural client type.
+			const senly = createSenly({
+				appName: "instance-replacement-test",
+				baseURL: "http://127.0.0.1:0",
+				secret: "replacement-test-secret",
+				database: emptyAdapterFactory,
+				redis: ioRedisAdapter({ client: client as never }),
+				telemetry: { enabled: false },
+				logger,
+				...options,
+			} as never) as Payment<SenlyOptions>;
+			await senly.$context;
+			return senly;
+		};
+
+		const recordingDrain = (events: Record<string, unknown>[]) => ({
+			drains: [
+				(event: Record<string, unknown>) => {
+					events.push(event);
+				},
+			],
+			pipeline: false as const,
+		});
+
+		const recordingEmail = (sent: string[]): EmailAdapter => ({
+			async send(message) {
+				sent.push(String(message.to));
+				return { provider: "test", accepted: [String(message.to)] };
+			},
+		});
+
+		const workerCounts = async (senly: Payment<SenlyOptions>) => {
+			const queues = await senly.$queues;
+			if (!queues) throw new Error("createSenly built no queues");
+			return Object.fromEntries(
+				await Promise.all(
+					Object.entries(queues).map(
+						async ([name, queue]) =>
+							[name, await queue.getWorkersCount()] as const,
+					),
+				),
+			);
+		};
+
+		beforeAll(async () => {
+			redis = await createTestRedis();
+		});
+
+		afterAll(async () => {
+			for (const client of clients) client.disconnect();
+			await redis?.teardown();
+		});
+
+		beforeEach(() => {
+			vi.stubEnv("NODE_ENV", "test");
+			vi.stubEnv("DARAJA_CONSUMER_KEY", "key");
+			vi.stubEnv("DARAJA_CONSUMER_SECRET", "secret");
+			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
+			vi.stubEnv("DARAJA_PASS_KEY", "pass");
+			vi.stubEnv("SENLY_STUDIO", undefined);
+		});
+
+		afterEach(async () => {
+			await closeRunning?.();
+			// Each test starts like a fresh process, with no warnings logged yet.
+			Reflect.deleteProperty(globalThis, Symbol.for("senly.runtime"));
+			vi.unstubAllEnvs();
+		});
+
+		it("keeps one set of workers after a hot reload re-runs createSenly", async () => {
+			const first = await freshModules();
+			await boot(first.createSenly, recordingDrain([]));
+
+			const second = await freshModules();
+			closeRunning = second.closeRunningSenly;
+			const reloaded = await boot(second.createSenly, recordingDrain([]));
+
+			const counts = await workerCounts(reloaded);
+			expect(Object.keys(counts).length).toBeGreaterThan(0);
+			for (const count of Object.values(counts)) expect(count).toBe(1);
+		});
+
+		it("runs jobs with the reloaded instance's options after a hot reload", async () => {
+			const oldSends: string[] = [];
+			const newSends: string[] = [];
+			const first = await freshModules();
+			await boot(first.createSenly, recordingDrain([]), {
+				email: recordingEmail(oldSends),
+			});
+
+			const second = await freshModules();
+			closeRunning = second.closeRunningSenly;
+			const reloaded = await boot(second.createSenly, recordingDrain([]), {
+				email: recordingEmail(newSends),
+			});
+			const emailQueue = (await reloaded.$queues)?.email;
+			if (!emailQueue) throw new Error("createSenly built no email queue");
+
+			const recipients = Array.from(
+				{ length: 10 },
+				(_, index) => `customer${index}@acme.test`,
+			);
+			for (const to of recipients) {
+				await emailQueue.add("send", {
+					type: "invoice.finalized",
+					to,
+					customer_id: "cus_1",
+					data: {
+						invoice_id: "inv_1",
+						invoice_number: "INV-1",
+						amount_due: 100,
+					},
+				});
+			}
+
+			await vi.waitFor(() => expect(newSends).toHaveLength(10), {
+				timeout: 15_000,
+			});
+			expect(newSends.toSorted()).toEqual(recipients.toSorted());
+			expect(oldSends).toEqual([]);
+		});
+
+		it("keeps one set of workers when createSenly runs twice in one module graph", async () => {
+			const { createSenly, closeRunningSenly } = await freshModules();
+			closeRunning = closeRunningSenly;
+			await boot(createSenly, recordingDrain([]));
+			const again = await boot(createSenly, recordingDrain([]));
+
+			const counts = await workerCounts(again);
+			for (const count of Object.values(counts)) expect(count).toBe(1);
+		});
+
+		it("logs the missing email adapter warning once per process", async () => {
+			const events: Record<string, unknown>[] = [];
+			const first = await freshModules();
+			const firstSenly = await boot(first.createSenly, recordingDrain(events));
+			await firstSenly.logger.flush();
+
+			const second = await freshModules();
+			closeRunning = second.closeRunningSenly;
+			const reloaded = await boot(second.createSenly, recordingDrain(events));
+			await reloaded.logger.flush();
+
+			expect(
+				events.filter((event) => event.action === "email.disabled"),
+			).toHaveLength(1);
+		});
+
+		it("retries a failing drain 3 times and calls onDrainError after a hot reload", async () => {
+			const first = await freshModules();
+			await boot(first.createSenly, recordingDrain([]));
+
+			let attempts = 0;
+			const drops: number[] = [];
+			const second = await freshModules();
+			closeRunning = second.closeRunningSenly;
+			const reloaded = await boot(second.createSenly, {
+				drains: [
+					(event) => {
+						const message = event.requestLogs?.[0]?.message;
+						if (message !== "dead drain probe") return;
+						attempts += 1;
+						throw new Error("dead drain");
+					},
+				],
+				pipeline: {
+					batch: { size: 5, intervalMs: 50 },
+					retry: { maxAttempts: 3, backoff: "fixed", initialDelayMs: 10 },
+				},
+				onDrainError: (_error, droppedCount) => {
+					drops.push(droppedCount);
+				},
+			});
+
+			reloaded.logger.info("dead drain probe");
+			await reloaded.logger.flush();
+
+			expect(attempts).toBe(3);
+			expect(drops).toEqual([1]);
+		});
+	},
+);
