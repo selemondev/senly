@@ -255,8 +255,6 @@ export default defineCommand({
 			`${tunnel.url.replace(/\/+$/, "")}${new URL(app.apiURL).pathname.replace(/\/+$/, "")}/`,
 		).toString();
 		output.note(callbackUrl, "Callback URL");
-		output.info("Listening for payments. Press Ctrl+C to stop.");
-		if (output.json) output.result({ event: "listening", callbackUrl });
 		const controller = new AbortController();
 		const { signal } = controller;
 		const stop = (): void => {
@@ -268,6 +266,7 @@ export default defineCommand({
 		let lastEventId: string | undefined;
 		let dropped = false;
 		let failures = 0;
+		let listening = false;
 		try {
 			while (!signal.aborted) {
 				const reconnecting = dropped;
@@ -305,6 +304,11 @@ export default defineCommand({
 				}
 
 				if (response?.ok && response.body !== null) {
+					if (!listening) {
+						listening = true;
+						output.info("Listening for payments. Press Ctrl+C to stop.");
+						if (output.json) output.result({ event: "listening", callbackUrl });
+					}
 					const parser = createSseParser();
 					const decoder = new TextDecoder();
 					const reader = response.body.getReader();
