@@ -1,4 +1,5 @@
 import type { SenlyOptions } from "@senly/core";
+import type { RateLimitConsumeResult } from "@senly/redis";
 
 type RedisClient = NonNullable<SenlyOptions["redis"]>;
 
@@ -25,6 +26,29 @@ export const createMemoryRedis = (keyPrefix = "senly:"): RedisClient => {
 		});
 	};
 
+	const consumeAll: RedisClient["consumeAll"] = async (buckets) => {
+		const now = Date.now();
+		const windowHits = buckets.map(({ key, windowSeconds }) =>
+			(windows.get(key) ?? []).filter((at) => at > now - windowSeconds * 1000),
+		);
+		const admitted = buckets.every(
+			({ maxRequests }, index) =>
+				(windowHits[index] ?? []).length < maxRequests,
+		);
+		return buckets.map(({ key, maxRequests, windowSeconds }, index) => {
+			const hits = windowHits[index] ?? [];
+			const hasRoom = hits.length < maxRequests;
+			if (admitted) hits.push(now);
+			windows.set(key, hits);
+			return {
+				admitted: hasRoom,
+				count: hits.length,
+				remaining: Math.max(0, maxRequests - hits.length),
+				reset: (hits[0] ?? now) + windowSeconds * 1000,
+			};
+		});
+	};
+
 	return {
 		prefixKey: (key) => `${keyPrefix}${key}`,
 		get: async <T>(key: string) => (read(key)?.value ?? null) as T | null,
@@ -43,19 +67,11 @@ export const createMemoryRedis = (keyPrefix = "senly:"): RedisClient => {
 			entries.delete(key);
 		},
 		consume: async (key, maxRequests, windowSeconds) => {
-			const now = Date.now();
-			const windowStart = now - windowSeconds * 1000;
-			const hits = (windows.get(key) ?? []).filter((at) => at > windowStart);
-			const admitted = hits.length < maxRequests;
-			if (admitted) hits.push(now);
-			windows.set(key, hits);
-			return {
-				admitted,
-				count: hits.length,
-				remaining: Math.max(0, maxRequests - hits.length),
-				reset: (hits[0] ?? now) + windowSeconds * 1000,
-			};
+			const [result] = await consumeAll([{ key, maxRequests, windowSeconds }]);
+			// SAFETY: consumeAll returns one result per bucket.
+			return result as RateLimitConsumeResult;
 		},
+		consumeAll,
 		getRawClient: () => null,
 	};
 };

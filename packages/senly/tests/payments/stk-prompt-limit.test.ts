@@ -14,16 +14,20 @@ const createMemoryRedis = () => {
 	const hits = new Map<string, number>();
 	return {
 		hits,
-		async consume(key: string, maxRequests: number, windowSeconds: number) {
-			const count = (hits.get(key) ?? 0) + 1;
-			const admitted = count <= maxRequests;
-			if (admitted) hits.set(key, count);
-			return {
-				admitted,
-				count: Math.min(count, maxRequests),
-				remaining: Math.max(0, maxRequests - count),
-				reset: windowSeconds * 1000,
-			};
+		async consumeAll(buckets: Parameters<RedisClient["consumeAll"]>[0]) {
+			const results = buckets.map(({ key, maxRequests, windowSeconds }) => {
+				const count = hits.get(key) ?? 0;
+				return {
+					admitted: count < maxRequests,
+					count,
+					remaining: Math.max(0, maxRequests - count),
+					reset: Date.now() + windowSeconds * 1000,
+				};
+			});
+			if (results.every((result) => result.admitted)) {
+				for (const { key } of buckets) hits.set(key, (hits.get(key) ?? 0) + 1);
+			}
+			return results;
 		},
 	};
 };
@@ -38,8 +42,13 @@ const consume = (
 	context: ReturnType<typeof contextWith>,
 	paymentLinkId: string,
 	phoneNumber: string,
+	testClockId: string | null = null,
 ) =>
-	consumeStkPromptAllowance(context, { paymentLinkId, phoneNumber }).then(
+	consumeStkPromptAllowance(context, {
+		paymentLinkId,
+		phoneNumber,
+		testClockId,
+	}).then(
 		() => null,
 		(error: unknown) => {
 			if (!(error instanceof ApiError)) throw error;
@@ -137,5 +146,58 @@ describe("consumeStkPromptAllowance", () => {
 				)
 			)?.errorCode,
 		).toBe(PAYMENT_PROMPT_LIMIT_EXCEEDED);
+	});
+
+	test("a phone at its limit leaves the new link's count untouched", async () => {
+		const redis = createMemoryRedis();
+		const context = contextWith(redis);
+		const phone = "254733000001";
+		for (
+			let index = 0;
+			index < STK_PROMPT_LIMITS.perPhone.maxPrompts;
+			index++
+		) {
+			expect(
+				await consume(
+					context,
+					`cs_018f0000-0000-7000-8000-00000000002${index}`,
+					phone,
+				),
+			).toBeNull();
+		}
+
+		const limited = await consume(
+			context,
+			"cs_018f0000-0000-7000-8000-000000000029",
+			phone,
+		);
+
+		expect(limited?.statusCode).toBe(429);
+		expect(
+			redis.hits.has(
+				"stk_prompts:link:cs_018f0000-0000-7000-8000-000000000029",
+			),
+		).toBe(false);
+	});
+
+	test("a payment on a test clock spends neither bucket", async () => {
+		const redis = createMemoryRedis();
+		const context = contextWith(redis);
+
+		for (
+			let attempt = 0;
+			attempt <= STK_PROMPT_LIMITS.perPaymentLink.maxPrompts;
+			attempt++
+		) {
+			expect(
+				await consume(
+					context,
+					"inv_018f0000-0000-7000-8000-000000000030",
+					"254744000001",
+					"clock_018f0000-0000-7000-8000-000000000001",
+				),
+			).toBeNull();
+		}
+		expect(redis.hits.size).toBe(0);
 	});
 });

@@ -10,6 +10,12 @@ export interface RateLimitConsumeResult {
 	reset: number;
 }
 
+export interface RateLimitBucket {
+	key: string;
+	maxRequests: number;
+	windowSeconds: number;
+}
+
 export interface RedisClient<TRaw = unknown> {
 	prefixKey: (key: string) => string;
 	get<T>(key: string): Promise<T | null>;
@@ -22,6 +28,10 @@ export interface RedisClient<TRaw = unknown> {
 		maxRequests: number,
 		windowSeconds: number,
 	): Promise<RateLimitConsumeResult>;
+	/** Counts the attempt in every bucket only when all have room; each result's `admitted` says whether its bucket had room. */
+	consumeAll(
+		buckets: readonly RateLimitBucket[],
+	): Promise<RateLimitConsumeResult[]>;
 	getRawClient(): TRaw;
 }
 
