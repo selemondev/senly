@@ -361,6 +361,12 @@ describe("tunnel events stream", () => {
 						code: "PAYMENT_TIMED_OUT",
 						message: "The buyer did not answer the M-PESA prompt in time.",
 						action: "Ask the buyer to try the payment again.",
+						agent: {
+							retry: "new_payment",
+							needs_customer: true,
+							instruction: "Start a new payment once the buyer is ready.",
+						},
+						url: "https://senly.app/docs/errors/transaction-expired",
 						provider_code: "1037",
 						timestamp: "2026-10-31T16:22:01.000Z",
 					},
@@ -408,6 +414,12 @@ describe("tunnel events stream", () => {
 				code: "PAYMENT_TIMED_OUT",
 				message: "The buyer did not answer the M-PESA prompt in time.",
 				action: "Ask the buyer to try the payment again.",
+				agent: {
+					retry: "new_payment",
+					needs_customer: true,
+					instruction: "Start a new payment once the buyer is ready.",
+				},
+				url: "https://senly.app/docs/errors/transaction-expired",
 			},
 		});
 		expect(text).not.toMatch(FULL_PHONE);
