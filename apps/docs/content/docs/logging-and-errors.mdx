@@ -155,6 +155,8 @@ SENLY_BASE_ERROR_CODES.CUSTOMER_NOT_FOUND;
 // { code: "CUSTOMER_NOT_FOUND", message: "Customer not found" }
 ```
 
+Payment and refund errors use lower-case codes, such as `insufficient_funds`, and their `url` field links to the [error code reference](/docs/errors). Each page there lists the code's HTTP status, message, action, customer message, agent block and Daraja result codes.
+
 ## HTTP error body
 
 Every error response from `billing.handler` has the same JSON body, typed as `ApiErrorEnvelope`. Every response carries an `X-Request-Id` header, and every error body repeats it as `request_id`:
@@ -236,6 +238,8 @@ A validation error names the first problem at the top level and lists every prob
 ### Action and agent block
 
 An error with a next step carries an `action` sentence for the app's engineers and an `agent` object for an automated client. A payment intent's `last_error`, a refund's `last_error`, and the `error` in `payment_intent.failed` and `refund.failed` webhooks carry the same two fields.
+
+The [error code reference](/docs/errors) lists the `action` and `agent` block of every payment and refund code.
 
 | `agent` field    | Value                                                                      |
 | ---------------- | -------------------------------------------------------------------------- |

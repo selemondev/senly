@@ -203,7 +203,7 @@ describe.skipIf(unavailable !== null)(
 					instruction:
 						"Do not retry until the M-PESA business account is topped up; then retry the refund with POST /refunds/:id/process.",
 				},
-				url: "/errors/reversal-insufficient-balance",
+				url: "https://senly.app/docs/errors/reversal-insufficient-balance",
 				provider_code: "1",
 				timestamp: expect.any(String),
 			});
