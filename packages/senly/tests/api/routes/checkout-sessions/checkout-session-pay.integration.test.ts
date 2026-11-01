@@ -558,7 +558,13 @@ describe.skipIf(skip !== null)(
 				code: "transaction_cancelled",
 				message: "The customer cancelled the M-PESA prompt on the phone.",
 				action:
-					"Ask the customer whether the cancel was on purpose, then start a new payment if they still want to pay.",
+					"Show the customer message and let the buyer start a new payment.",
+				agent: {
+					retry: "new_payment",
+					needs_customer: true,
+					instruction:
+						"Do not confirm this payment intent again; create a new payment intent with POST /payment_intents when the buyer asks to pay again.",
+				},
 				url: "/errors/transaction-cancelled",
 				provider_code: "1032",
 				timestamp: expect.any(String),

@@ -40,6 +40,12 @@ describe("refund errors from Daraja reversal result codes", () => {
 				"The M-PESA business account balance was too low to reverse this payment.",
 			action:
 				"Top up the M-PESA business account, then refund the payment again.",
+			agent: {
+				retry: "none",
+				needs_customer: false,
+				instruction:
+					"Do not retry until the M-PESA business account is topped up; then retry the refund with POST /refunds/:id/process.",
+			},
 			url: "/errors/reversal-insufficient-balance",
 			provider_code: "1",
 			timestamp: AT.toISOString(),

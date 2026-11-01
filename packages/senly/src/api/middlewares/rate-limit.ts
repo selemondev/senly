@@ -1,4 +1,4 @@
-import { ApiError } from "@senly/errors";
+import { ApiError, rateLimitGuidance } from "@senly/errors";
 
 import { realClock } from "@/core/context/clock";
 import { isSimulatorRequest } from "@/core/providers/daraja/simulator/deliver";
@@ -126,6 +126,7 @@ export const createSlidingWindowRateLimitMiddleware = (
 				realClock.now().getTime(),
 			);
 			error.headers = { ...headers, "Retry-After": retryAfter.toString() };
+			error.guidance = rateLimitGuidance(retryAfter);
 			throw error;
 		}
 

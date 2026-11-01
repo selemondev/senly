@@ -1,11 +1,13 @@
 import type { Status } from "better-call";
 import type { Primitive } from "zod/v3";
 
+import { API_ERROR_GUIDANCE } from "./api-error-agent";
 import { ERROR_REGISTRY } from "./constants";
 import { getProviderAdapter } from "./providers/utils";
 import { GENERIC_CUSTOMER_PAYMENT_MESSAGE } from "./shared";
 import { ENVELOPE_ERROR_TYPE } from "./types";
 import type {
+	ErrorGuidance,
 	CanonicalDarajaErrorCode,
 	DrizzleAdapterErrorCode,
 	ErrorDefinition,
@@ -51,6 +53,7 @@ export const createProviderError = (
 			type: errorDefinition.type,
 			message: errorDefinition.message,
 			action: errorDefinition.action,
+			agent: errorDefinition.agent,
 			url: errorDefinition.url,
 			provider_code: normalizeProviderErrorCode(providerResultCode),
 		},
@@ -71,6 +74,7 @@ export const paymentErrorFor = (
 		code: definition.code,
 		message: definition.message,
 		action: definition.action,
+		agent: definition.agent,
 		url: definition.url,
 		provider_code:
 			providerCode === null ? null : normalizeProviderErrorCode(providerCode),
@@ -112,6 +116,24 @@ export const customerPaymentMessage = (
 	definitionFor(provider, code)?.customerMessage ??
 	GENERIC_CUSTOMER_PAYMENT_MESSAGE;
 
+/** The action and agent block for a registry or HTTP API error code, or `undefined` when the code has none. */
+export const guidanceForErrorCode = (
+	code: string,
+	provider: ProviderId = "DARAJA",
+): ErrorGuidance | undefined => {
+	const definition = definitionFor(provider, code);
+	if (definition) return { action: definition.action, agent: definition.agent };
+	return Object.hasOwn(API_ERROR_GUIDANCE, code)
+		? API_ERROR_GUIDANCE[code]
+		: undefined;
+};
+
+export {
+	API_ERROR_GUIDANCE,
+	paymentPromptLimitGuidance,
+	rateLimitGuidance,
+} from "./api-error-agent";
+
 export class ApiError extends Error {
 	errorCode: string;
 	statusCode: Status;
@@ -119,6 +141,7 @@ export class ApiError extends Error {
 	requestId?: string;
 	timestamp?: number;
 	headers?: Record<string, string>;
+	guidance?: ErrorGuidance;
 
 	constructor(
 		message: string,

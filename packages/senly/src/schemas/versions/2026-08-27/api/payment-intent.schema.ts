@@ -26,11 +26,19 @@ const PhoneNumberSchema = z
 const MetadataSchema = metadataSchema;
 const TimestampSchema = z.number().int();
 
+export const agentGuidanceSchema = z.object({
+	retry: z.enum(["same_request", "new_payment", "after_wait", "none"]),
+	wait_seconds: z.number().int().positive().optional(),
+	needs_customer: z.boolean(),
+	instruction: z.string(),
+});
+
 export const lastErrorSchema = z.object({
 	type: z.enum(ENVELOPE_ERROR_TYPES).optional(),
 	code: z.string(),
 	message: z.string(),
 	action: z.string().optional(),
+	agent: agentGuidanceSchema.optional(),
 	url: z.string().optional(),
 	provider_code: z.string().nullable().optional(),
 	timestamp: z.string(),

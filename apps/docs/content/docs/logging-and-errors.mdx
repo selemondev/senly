@@ -183,6 +183,8 @@ Every error response from `billing.handler` has the same JSON body, typed as `Ap
 | `plugin_id`  | The plugin that raised a `plugin_error`                                         |
 | `request_id` | The id the server gave the request, the same value as the `X-Request-Id` header |
 | `context`    | Extra details, when the error has any                                           |
+| `action`     | The next step for the app's engineers, when the error has one                   |
+| `agent`      | The next step for an automated client, when the error has one                   |
 | `timestamp`  | Time of the error in milliseconds since 1970                                    |
 
 | `type`                  | Sent for                                   |
@@ -207,7 +209,53 @@ A validation error carries `param` and `location` at the top level:
 		"param": "email",
 		"location": "body",
 		"request_id": "req_6f1c2a9e-3b4d-4e8f-9a1b-2c3d4e5f6a7b",
-		"timestamp": 1793395703608
+		"timestamp": 1793395703608,
+		"action": "Correct the field named in param before sending the request again.",
+		"agent": {
+			"retry": "none",
+			"needs_customer": false,
+			"instruction": "Do not repeat the request as sent; correct the value named in param, then send it again."
+		}
+	}
+}
+```
+
+### Action and agent block
+
+An error with a next step carries an `action` sentence for the app's engineers and an `agent` object for an automated client. A payment intent's `last_error`, a refund's `last_error`, and the `error` in `payment_intent.failed` and `refund.failed` webhooks carry the same two fields.
+
+| `agent` field    | Value                                                                      |
+| ---------------- | -------------------------------------------------------------------------- |
+| `retry`          | `same_request`, `new_payment`, `after_wait` or `none`                      |
+| `wait_seconds`   | Seconds to wait before the retry, sent with `after_wait`                   |
+| `needs_customer` | `true` when the buyer must act on their own screen before a retry succeeds |
+| `instruction`    | One sentence naming the next API step                                      |
+
+A rate-limited request answers `429` with the wait in `wait_seconds`, the same value as the `Retry-After` header:
+
+```json
+{
+	"error": {
+		"type": "rate_limit_error",
+		"code": "RATE_LIMIT_EXCEEDED",
+		"status": 429,
+		"message": "Rate limit exceeded. Maximum 200 requests per minute.",
+		"request_id": "req_6f1c2a9e-3b4d-4e8f-9a1b-2c3d4e5f6a7b",
+		"timestamp": 1793395703608,
+		"action": "Send fewer requests per minute, and wait the Retry-After seconds before the next one.",
+		"context": {
+			"limit": 200,
+			"remaining": 0,
+			"reset": 1793395746,
+			"retry_after": 42,
+			"category": "create"
+		},
+		"agent": {
+			"retry": "after_wait",
+			"wait_seconds": 42,
+			"needs_customer": false,
+			"instruction": "Wait 42 seconds, then send the same request again."
+		}
 	}
 }
 ```
@@ -223,4 +271,4 @@ A client reads the body with the `ApiErrorEnvelope` type:
 | Import path          | Exports                                                                                                                                                                                                                                                                                                                                                                         |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@senly/core/logger` | `createConsoleDrain`, `createDrain`, `createEnricher`, `createRuntimeEnricher`, `redactLogValue`, `redactStringValue`, `shouldKeepLog`, and the types `LoggerOptions`, `PublicLogger`, `LogDrain`, `LogDrainRecord`, `LogEnricher`, `LogFields`, `LogFieldInput`, `LogLevel`, `LogOutcome`, `RedactionConfig`, `SamplingConfig`, `DrainPipelineOptions`, `LogDrainErrorHandler` |
-| `@senly/core/errors` | `ApiError`, `isApiError`, `SENLY_BASE_ERROR_CODES`, the `ApiErrorEnvelope` type and the error classes built on `ApiError`                                                                                                                                                                                                                                                       |
+| `@senly/core/errors` | `ApiError`, `isApiError`, `SENLY_BASE_ERROR_CODES`, the `ApiErrorEnvelope` and `AgentGuidance` types and the error classes built on `ApiError`                                                                                                                                                                                                                                  |

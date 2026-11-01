@@ -1,4 +1,9 @@
-import { ApiError, EndpointError } from "@senly/errors";
+import {
+	API_ERROR_GUIDANCE,
+	ApiError,
+	EndpointError,
+	guidanceForErrorCode,
+} from "@senly/errors";
 import type { DatabaseDriverError } from "@senly/errors/types";
 import type {
 	EndpointContext,
@@ -389,6 +394,8 @@ const createPersistenceApiError = (cause: unknown): ApiError | null => {
 const serializeApiError = (apiError: ApiError, requestId: string): Response => {
 	const status = apiError.statusCode ?? 500;
 	const { param, location, ...context } = apiError.context ?? {};
+	const guidance =
+		apiError.guidance ?? guidanceForErrorCode(apiError.errorCode);
 	return Response.json(
 		{
 			error: {
@@ -401,6 +408,7 @@ const serializeApiError = (apiError: ApiError, requestId: string): Response => {
 				request_id: apiError.requestId ?? requestId,
 				timestamp: apiError.timestamp ?? realClock.now().getTime(),
 				...(Object.keys(context).length > 0 && { context }),
+				...guidance,
 			},
 		} satisfies ApiErrorEnvelope,
 		{ status, headers: apiError.headers },
@@ -897,6 +905,7 @@ export const router = <O extends SenlyOptions>(ctx: PaymentContext<O>) => {
 								location: validation.location,
 								request_id: requestId,
 								timestamp: realClock.now().getTime(),
+								...API_ERROR_GUIDANCE.VALIDATION_ERROR,
 							},
 						} satisfies ApiErrorEnvelope,
 						{ status: 400 },
@@ -904,19 +913,22 @@ export const router = <O extends SenlyOptions>(ctx: PaymentContext<O>) => {
 				}
 				// better-call raises BAD_REQUEST only when the JSON body fails to parse.
 				const invalidJson = error.body?.code === "BAD_REQUEST";
+				const code = invalidJson
+					? "INVALID_JSON"
+					: String(error.body?.code ?? error.status);
+				const guidance = guidanceForErrorCode(code);
 				return Response.json(
 					{
 						error: {
 							type: apiErrorType(error.statusCode),
-							code: invalidJson
-								? "INVALID_JSON"
-								: String(error.body?.code ?? error.status),
+							code,
 							status: error.statusCode,
 							message: invalidJson
 								? "The request body is not valid JSON."
 								: (error.body?.message ?? error.message),
 							request_id: requestId,
 							timestamp: realClock.now().getTime(),
+							...guidance,
 						},
 					} satisfies ApiErrorEnvelope,
 					{ status: error.statusCode },
@@ -951,6 +963,7 @@ export const router = <O extends SenlyOptions>(ctx: PaymentContext<O>) => {
 						message: "An unexpected error occurred",
 						request_id: requestId,
 						timestamp: realClock.now().getTime(),
+						...API_ERROR_GUIDANCE.INTERNAL_SERVER_ERROR,
 					},
 				} satisfies ApiErrorEnvelope,
 				{ status: 500 },

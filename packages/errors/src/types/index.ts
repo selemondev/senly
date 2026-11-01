@@ -83,12 +83,29 @@ export type ProviderAdapter = {
 	mapErrorCode: (code: ProviderErrorCode) => CanonicalDarajaErrorCode;
 	mapReversalErrorCode: (code: ProviderErrorCode) => CanonicalDarajaErrorCode;
 };
+export type AgentRetry = "same_request" | "new_payment" | "after_wait" | "none";
+
+/** What an automated client does next: whether to retry, how long to wait, and whether the buyer must act first. */
+export type AgentGuidance = {
+	retry: AgentRetry;
+	wait_seconds?: number;
+	needs_customer: boolean;
+	instruction: string;
+};
+
+/** What the app's engineers do next (`action`) and what an automated client does next (`agent`). */
+export type ErrorGuidance = {
+	action: string;
+	agent: AgentGuidance;
+};
+
 export interface ErrorDefinition {
 	statusCode: number;
 	code: CanonicalDarajaErrorCode;
 	type: ErrorType;
 	message: string;
 	action: string;
+	agent: AgentGuidance;
 	customerMessage: string;
 	url: string;
 }
@@ -100,6 +117,7 @@ export interface ErrorDefinitionResponse {
 	type: ErrorType;
 	message: string;
 	action: string;
+	agent: AgentGuidance;
 	url: string;
 	provider_code: string;
 }
@@ -110,6 +128,7 @@ export type PaymentError = {
 	code: CanonicalDarajaErrorCode;
 	message: string;
 	action: string;
+	agent: AgentGuidance;
 	url: string;
 	provider_code: string | null;
 	timestamp: string;

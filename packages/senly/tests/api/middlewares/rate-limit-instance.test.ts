@@ -1,3 +1,4 @@
+import { rateLimitGuidance } from "@senly/errors";
 import { flushRuntimeLogs, initRuntimeLogger } from "@senly/logger";
 import { subscribeToLogs } from "@senly/logger/stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -238,7 +239,17 @@ describe("instance rate limiting", () => {
 		expect(retryAfter).toBeGreaterThanOrEqual(1);
 		expect(retryAfter).toBeLessThanOrEqual(61);
 		expect(await rejected.json()).toMatchObject({
-			error: { code: "RATE_LIMIT_EXCEEDED", status: 429 },
+			error: {
+				code: "RATE_LIMIT_EXCEEDED",
+				status: 429,
+				action: rateLimitGuidance(retryAfter).action,
+				agent: {
+					retry: "after_wait",
+					wait_seconds: retryAfter,
+					needs_customer: false,
+					instruction: expect.stringMatching(/^Wait \d+ seconds?/),
+				},
+			},
 		});
 	});
 

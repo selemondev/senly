@@ -54,6 +54,14 @@ describe("path param validation", () => {
 					location: "path",
 					request_id: response.headers.get("X-Request-Id"),
 					timestamp: expect.any(Number),
+					action:
+						"Correct the field named in param before sending the request again.",
+					agent: {
+						retry: "none",
+						needs_customer: false,
+						instruction:
+							"Do not repeat the request as sent; correct the value named in param, then send it again.",
+					},
 				},
 			});
 		},

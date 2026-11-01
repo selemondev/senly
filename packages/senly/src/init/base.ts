@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 import {
+	API_ERROR_GUIDANCE,
 	SenlyError,
 	TestClockAdvanceFailedError,
 	TestClockNotFoundError,
@@ -415,6 +416,7 @@ export const initSenly = <Options extends SenlyOptions>(
 									: "Billing failed to start. The server log has the cause.",
 							request_id: requestId,
 							timestamp: realClock.now().getTime(),
+							...API_ERROR_GUIDANCE.STARTUP_FAILED,
 						},
 					} satisfies ApiErrorEnvelope,
 					{ status: 500, headers: { [REQUEST_ID_HEADER]: requestId } },
@@ -445,6 +447,7 @@ export const initSenly = <Options extends SenlyOptions>(
 							message: "Request body is larger than 1 MB.",
 							request_id: requestId,
 							timestamp: realClock.now().getTime(),
+							...API_ERROR_GUIDANCE.REQUEST_BODY_TOO_LARGE,
 						},
 					} satisfies ApiErrorEnvelope,
 					{ status: 413, headers: { [REQUEST_ID_HEADER]: requestId } },
