@@ -945,6 +945,17 @@ export const router = <O extends SenlyOptions>(ctx: PaymentContext<O>) => {
 					{ status: error.statusCode },
 				);
 			}
+			try {
+				ctx.logger.error(
+					error instanceof Error ? error : new Error(String(error)),
+					{
+						request_id: requestId,
+						route: `${request.method} ${new URL(request.url).pathname}`,
+					},
+				);
+			} catch {
+				// A failing logger must not replace the 500 envelope with a thrown error.
+			}
 			return Response.json(
 				{
 					error: {
