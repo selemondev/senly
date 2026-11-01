@@ -30,6 +30,7 @@ import {
 	internalErrorResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
+	validationErrorProperties,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
@@ -346,10 +347,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 														],
 													},
 													message: { type: "string" },
-													param: {
-														type: "string",
-														description: "The field that failed validation",
-													},
+													...validationErrorProperties,
 													request_id: { type: "string" },
 												},
 												required: ["type", "code", "message", "request_id"],
