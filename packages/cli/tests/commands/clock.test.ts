@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { CLI_ERROR_AGENT } from "../../src/core/error-agents";
 import { main, runCli } from "../../src/main";
 import { useNpxRunner } from "../npx-runner";
 import {
@@ -86,8 +87,16 @@ const apiError = (
 	code: string,
 	message: string,
 	context: Record<string, JsonValue>,
+	agent?: Record<string, JsonValue>,
 ): JsonValue => ({
-	error: { type: "api_error", code, status, message, context },
+	error: {
+		type: "api_error",
+		code,
+		status,
+		message,
+		context,
+		...(agent === undefined ? {} : { agent }),
+	},
 });
 
 const clockApp = (
@@ -129,7 +138,13 @@ describe("clock create", () => {
 		expect(app.requests[0]?.headers.authorization).toBe("Bearer s3cret");
 	});
 
-	it("exits 3 with the createSenly fix when test clocks are off", async () => {
+	it("exits 3 with the createSenly fix and the app's agent block when test clocks are off", async () => {
+		const agent = {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry; set testClocks: true in createSenly and NODE_ENV=development, then send the request again.",
+		};
 		app = await clockApp(() => [
 			404,
 			apiError(
@@ -137,6 +152,7 @@ describe("clock create", () => {
 				"TEST_CLOCKS_DISABLED",
 				"Test clocks are turned off. Set `testClocks: true` in `createSenly` to use them.",
 				{},
+				agent,
 			),
 		]);
 
@@ -149,6 +165,7 @@ describe("clock create", () => {
 					"Test clocks are turned off. Set `testClocks: true` in `createSenly` to use them.",
 				why: "testClocks is not set in createSenly.",
 				fix: "Add testClocks: true to createSenly, then restart the app with NODE_ENV=development.",
+				agent,
 			},
 		});
 	});
@@ -290,6 +307,7 @@ describe("clock advance", () => {
 					"This advance covers more than two billing periods. Advance to the latest allowed time, then advance again.",
 				why: `The latest allowed time is ${latestIso}.`,
 				fix: `npx @senly/cli clock advance clock_1 --to ${latestIso}`,
+				agent: CLI_ERROR_AGENT.TEST_CLOCK_ADVANCE_TOO_FAR,
 			},
 		});
 	});
@@ -366,6 +384,7 @@ describe("clock advance", () => {
 			error: {
 				code: "TEST_CLOCK_ADVANCE_FAILED",
 				why: `It stopped at subscription_renewal sub_1 (${new Date(failedAt * 1000).toISOString()}): Plan is gone.`,
+				agent: CLI_ERROR_AGENT.TEST_CLOCK_ADVANCE_FAILED,
 			},
 		});
 		expect(JSON.stringify(jsonOut())).toContain(
@@ -636,6 +655,7 @@ describe("clock outcomes, paybill, list and delete", () => {
 			ok: false,
 			error: {
 				code: "VALIDATION_ERROR",
+				agent: CLI_ERROR_AGENT.TEST_CLOCK_NOT_FOUND,
 				why: "There is no test clock clock_gone, or it was deleted.",
 				fix: "npx @senly/cli clock list",
 			},

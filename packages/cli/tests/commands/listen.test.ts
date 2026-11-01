@@ -2,6 +2,7 @@ import type { CliCommandProperties } from "@senly/telemetry";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { reconnect } from "../../src/commands/listen";
+import { CLI_ERROR_AGENT } from "../../src/core/error-agents";
 import type { CliTelemetry } from "../../src/core/telemetry";
 import { main, runCli } from "../../src/main";
 import { useNpxRunner } from "../npx-runner";
@@ -623,6 +624,7 @@ describe("listen", () => {
 		expect(await run("--url", app.url, "--json")).toBe(1);
 		const { error } = JSON.parse(out().trim().split("\n").at(-1) ?? "");
 		expect(error.code).toBe("STREAM_CLOSED");
+		expect(error.agent).toEqual(CLI_ERROR_AGENT.STREAM_CLOSED);
 		expect(error.message).toBe("Lost the connection to the app");
 		expect(error.fix).toBe(
 			`start the dev server, then run npx @senly/cli listen --url ${app.url}`,

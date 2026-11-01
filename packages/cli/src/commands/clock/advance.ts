@@ -3,6 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { defineCommand } from "citty";
 
 import { withSpinner } from "../../core/dev-app";
+import { CLI_ERROR_AGENT } from "../../core/error-agents";
 import { CliError, EXIT } from "../../core/errors";
 import { createOutput } from "../../core/output";
 import { cli, quote } from "../../core/runner";
@@ -176,6 +177,7 @@ export default defineCommand({
 								message: failure.message,
 								why: `The clock stopped at ${iso(current.frozen_time)}.`,
 								fix: `fix the cause, then run ${resume} to resume`,
+								agent: CLI_ERROR_AGENT.TEST_CLOCK_ADVANCE_FAILED,
 							})
 						);
 					}
