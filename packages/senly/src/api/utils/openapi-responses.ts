@@ -32,6 +32,34 @@ const agentOpenApi = {
 	required: ["retry", "needs_customer", "instruction"],
 };
 
+const locationOpenApi = {
+	type: "string",
+	enum: ["body", "query", "path"],
+	description: "Where the field is in the request",
+};
+
+/** The `param`, `location` and `errors` fields a VALIDATION_ERROR body carries. */
+export const validationErrorProperties = {
+	param: {
+		type: "string",
+		description: "The first field that failed validation",
+	},
+	location: locationOpenApi,
+	errors: {
+		type: "array",
+		description: "Every field that failed validation, in request order",
+		items: {
+			type: "object",
+			properties: {
+				param: { type: "string" },
+				location: locationOpenApi,
+				message: { type: "string" },
+			},
+			required: ["param", "location", "message"],
+		},
+	},
+};
+
 export const errorSchema = (
 	type: string,
 	codes: string[],
@@ -45,14 +73,7 @@ export const errorSchema = (
 				type: { type: "string", enum: [type] },
 				code: { type: "string", enum: codes },
 				message: { type: "string" },
-				...(opts?.includeParam
-					? {
-							param: {
-								type: "string",
-								description: "The field that failed validation",
-							},
-						}
-					: {}),
+				...(opts?.includeParam ? validationErrorProperties : {}),
 				request_id: {
 					type: "string",
 					description: "Use this when contacting support",

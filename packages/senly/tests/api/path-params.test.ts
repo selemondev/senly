@@ -49,13 +49,20 @@ describe("path param validation", () => {
 					type: "invalid_request_error",
 					code: "VALIDATION_ERROR",
 					status: 400,
-					message: `Invalid value for 'id': Expected a Senly ID like ${prefix}_<uuid>.`,
+					message: `id: Expected a Senly ID like ${prefix}_<uuid>.`,
 					param: "id",
 					location: "path",
+					errors: [
+						{
+							param: "id",
+							location: "path",
+							message: `id: Expected a Senly ID like ${prefix}_<uuid>.`,
+						},
+					],
 					request_id: response.headers.get("X-Request-Id"),
 					timestamp: expect.any(Number),
 					action:
-						"Correct the field named in param before sending the request again.",
+						"Correct the field named in param, and every field listed in errors, before sending the request again.",
 					agent: {
 						retry: "none",
 						needs_customer: false,

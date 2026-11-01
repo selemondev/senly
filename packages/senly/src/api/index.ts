@@ -242,6 +242,13 @@ import {
 	updateWebhookEndpoint,
 } from "./routes/webhooks";
 import { apiErrorType } from "./utils/error-type";
+import {
+	type InputLocation,
+	readValidationErrors,
+	rejectRouterValidation,
+	validationErrorsSchema,
+	validationFailure,
+} from "./utils/validation-errors";
 
 const createEndpointWithOptions = createEndpoint.create({
 	use: [optionsMiddleware],
@@ -393,7 +400,8 @@ const createPersistenceApiError = (cause: unknown): ApiError | null => {
 
 const serializeApiError = (apiError: ApiError, requestId: string): Response => {
 	const status = apiError.statusCode ?? 500;
-	const { param, location, ...context } = apiError.context ?? {};
+	const { param, location, errors, ...context } = apiError.context ?? {};
+	const validationErrors = validationErrorsSchema.safeParse(errors);
 	const guidance =
 		apiError.guidance ?? guidanceForErrorCode(apiError.errorCode);
 	return Response.json(
@@ -405,6 +413,7 @@ const serializeApiError = (apiError: ApiError, requestId: string): Response => {
 				message: apiError.message,
 				...(typeof param === "string" && { param }),
 				...(typeof location === "string" && { location }),
+				...(validationErrors.success && { errors: validationErrors.data }),
 				request_id: apiError.requestId ?? requestId,
 				timestamp: apiError.timestamp ?? realClock.now().getTime(),
 				...(Object.keys(context).length > 0 && { context }),
@@ -422,13 +431,13 @@ const parseValidationError = (error: APIError) => {
 	) {
 		return null;
 	}
-	const msg = error.body?.message ?? error.message;
-	const match = msg?.match(/\[(\w+)\.([^\]\s]+)\]\s*(.*)/);
-	const param = match?.[2]?.replace(/\.(\d+)(?=\.|$)/g, "[$1]") ?? "unknown";
+	const errors = readValidationErrors(error.body, error.message);
+	const [first] = errors;
 	return {
-		param,
-		location: match?.[1] ?? "body",
-		message: `Invalid value for '${param}': ${match?.[3] ?? msg}`,
+		param: first?.param ?? "body",
+		location: first?.location ?? "body",
+		message: first?.message ?? "The request is not valid.",
+		errors,
 	};
 };
 
@@ -444,6 +453,7 @@ export const toCallError = (thrown: unknown): unknown => {
 		return new ApiError(validation.message, "VALIDATION_ERROR", 400, {
 			param: validation.param,
 			location: validation.location,
+			errors: validation.errors,
 		});
 	}
 	return new ApiError(
@@ -454,38 +464,18 @@ export const toCallError = (thrown: unknown): unknown => {
 	);
 };
 
-type InputLocation = "body" | "query" | "path";
-
-const toValidationMessage = (
-	location: InputLocation,
-	error: z.ZodError,
-): string => {
-	return error.issues
-		.map((issue) => {
-			const path =
-				issue.path.length > 0
-					? `${location}.${issue.path.join(".")}`
-					: location;
-			return `[${path}] ${issue.message}`;
-		})
-		.join("; ");
-};
-
 const parseVersionedInput = (
 	location: InputLocation,
 	schema: z.ZodTypeAny,
 	value: unknown,
 ) => {
-	const result = schema.safeParse(value);
+	const result = schema.safeParse(value, { reportInput: true });
 
 	if (result.success) {
 		return result.data;
 	}
 
-	throw new APIError(400, {
-		message: toValidationMessage(location, result.error),
-		code: "VALIDATION_ERROR",
-	});
+	throw validationFailure(location, result.error.issues, true);
 };
 
 type VersionedInput = { body?: unknown; query?: unknown };
@@ -903,6 +893,7 @@ export const router = <O extends SenlyOptions>(ctx: PaymentContext<O>) => {
 								message: validation.message,
 								param: validation.param,
 								location: validation.location,
+								errors: validation.errors,
 								request_id: requestId,
 								timestamp: realClock.now().getTime(),
 								...API_ERROR_GUIDANCE.VALIDATION_ERROR,
@@ -997,7 +988,10 @@ export function createPaymentEndpoint<
 	Opts extends PaymentEndpointOptions,
 	R,
 >(path: Path, options: Opts, handler: EndpointHandler<Path, Opts, R>) {
-	const runtimeOptions = buildRuntimeEndpointOptions(options);
+	const runtimeOptions = {
+		...buildRuntimeEndpointOptions(options),
+		onValidationError: rejectRouterValidation,
+	};
 	const versioned = hasVersionedInputs(options);
 	const runHandler = async (
 		ctx: EndpointContext<Path, Opts, PaymentRequestContext>,

@@ -17,7 +17,10 @@ import {
 } from "../../utils/version";
 import { commonHeaders } from "../constant";
 import { getRouterEndpoints } from "../index";
-import { errorSchema } from "../utils/openapi-responses";
+import {
+	errorSchema,
+	validationErrorProperties,
+} from "../utils/openapi-responses";
 
 export type OpenApiTag = {
 	name: string;
@@ -631,10 +634,9 @@ const documentBodyValidationErrors = (responses: JsonRecord) => {
 		...codes,
 		...BODY_VALIDATION_CODES.filter((value) => !codes.includes(value)),
 	];
-	errorProperties.param ??= {
-		type: "string",
-		description: "The field that failed validation",
-	};
+	for (const [name, schema] of Object.entries(validationErrorProperties)) {
+		errorProperties[name] ??= structuredClone(schema);
+	}
 };
 
 const buildComponentSchemas = (
