@@ -177,9 +177,10 @@ Every error response from `billing.handler` has the same JSON body, typed as `Ap
 | `type`       | The error class, listed in the next table                                       |
 | `code`       | The same code as `ApiError.errorCode`                                           |
 | `status`     | The HTTP status                                                                 |
-| `message`    | Readable message                                                                |
-| `param`      | The field that failed validation                                                |
+| `message`    | One readable sentence; for a validation error, the first problem                |
+| `param`      | The first field that failed validation                                          |
 | `location`   | `body`, `query` or `path`, for validation errors                                |
+| `errors`     | Every field that failed validation, each with `param`, `location` and `message` |
 | `plugin_id`  | The plugin that raised a `plugin_error`                                         |
 | `request_id` | The id the server gave the request, the same value as the `X-Request-Id` header |
 | `context`    | Extra details, when the error has any                                           |
@@ -197,7 +198,7 @@ Every error response from `billing.handler` has the same JSON body, typed as `Ap
 | `api_error`             | Any other 5xx status                       |
 | `plugin_error`          | An error a plugin raised                   |
 
-A validation error carries `param` and `location` at the top level:
+A validation error names the first problem at the top level and lists every problem in `errors`:
 
 ```json
 {
@@ -205,12 +206,24 @@ A validation error carries `param` and `location` at the top level:
 		"type": "invalid_request_error",
 		"code": "VALIDATION_ERROR",
 		"status": 400,
-		"message": "Invalid value for 'email': Invalid email address",
-		"param": "email",
+		"message": "first_name is required.",
+		"param": "first_name",
 		"location": "body",
+		"errors": [
+			{
+				"param": "first_name",
+				"location": "body",
+				"message": "first_name is required."
+			},
+			{
+				"param": "email",
+				"location": "body",
+				"message": "email: Enter a valid email address."
+			}
+		],
 		"request_id": "req_6f1c2a9e-3b4d-4e8f-9a1b-2c3d4e5f6a7b",
 		"timestamp": 1793395703608,
-		"action": "Correct the field named in param before sending the request again.",
+		"action": "Correct the field named in param, and every field listed in errors, before sending the request again.",
 		"agent": {
 			"retry": "none",
 			"needs_customer": false,

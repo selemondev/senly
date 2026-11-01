@@ -615,10 +615,16 @@ describe("clock outcomes, paybill, list and delete", () => {
 					type: "invalid_request_error",
 					code: "VALIDATION_ERROR",
 					status: 400,
-					message:
-						"Invalid value for 'id': Expected a Senly ID like clock_<uuid>.",
+					message: "id: Expected a Senly ID like clock_<uuid>.",
 					param: "id",
 					location: "path",
+					errors: [
+						{
+							param: "id",
+							location: "path",
+							message: "id: Expected a Senly ID like clock_<uuid>.",
+						},
+					],
 				},
 			},
 		]);

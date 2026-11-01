@@ -63,7 +63,7 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Do not repeat the request; report its request_id to the app's engineers.",
 	),
 	VALIDATION_ERROR: refusal(
-		"Correct the field named in param before sending the request again.",
+		"Correct the field named in param, and every field listed in errors, before sending the request again.",
 		"Do not repeat the request as sent; correct the value named in param, then send it again.",
 	),
 	INVALID_JSON: refusal(

@@ -4,6 +4,7 @@ import {
 	guidanceForErrorCode,
 } from "@senly/errors";
 import { describe, expect, test } from "vitest";
+import * as z from "zod";
 
 import { createPaymentEndpoint, router } from "@/core/api";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
@@ -84,6 +85,20 @@ const testContext = {
 			bare: createPaymentEndpoint(
 				"/probe/bare",
 				{ method: "GET" },
+				async () => ({ ok: true }),
+			),
+			body: createPaymentEndpoint(
+				"/probe/body",
+				{
+					method: "POST",
+					body: z.object({
+						amount: z.number(),
+						currency: z.string(),
+						mode: z.enum(["live", "test"]).optional(),
+						note: z.string().min(2).optional(),
+						lines: z.array(z.object({ qty: z.number().min(1) })).optional(),
+					}),
+				},
 				async () => ({ ok: true }),
 			),
 			echo: createPaymentEndpoint(
@@ -218,6 +233,91 @@ describe("error envelope", () => {
 			type: "invalid_request_error",
 			code: "VALIDATION_ERROR",
 		});
+	});
+
+	const post = (path: string, body: unknown) =>
+		handler(
+			new Request(`${BASE}${path}`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify(body),
+			}),
+		);
+
+	test("lists every invalid field and names the first in the message", async () => {
+		const response = await post("/customers", { email: "not-an-email" });
+
+		expect(response.status).toBe(400);
+		expect((await response.json()).error).toMatchObject({
+			code: "VALIDATION_ERROR",
+			action: API_ERROR_GUIDANCE.VALIDATION_ERROR?.action,
+			agent: API_ERROR_GUIDANCE.VALIDATION_ERROR?.agent,
+			message: "first_name is required.",
+			param: "first_name",
+			location: "body",
+			errors: [
+				{
+					param: "first_name",
+					location: "body",
+					message: "first_name is required.",
+				},
+				{
+					param: "email",
+					location: "body",
+					message: "email: Enter a valid email address.",
+				},
+			],
+		});
+	});
+
+	test("words a schema the router validates the same way", async () => {
+		const response = await post("/probe/body", { amount: "5", note: "x" });
+
+		expect((await response.json()).error).toMatchObject({
+			code: "VALIDATION_ERROR",
+			message: "amount must be a number.",
+			param: "amount",
+			location: "body",
+			errors: [
+				{
+					param: "amount",
+					location: "body",
+					message: "amount must be a number.",
+				},
+				{
+					param: "currency",
+					location: "body",
+					message: "currency is required.",
+				},
+				{
+					param: "note",
+					location: "body",
+					message: "note must be at least 2 characters.",
+				},
+			],
+		});
+	});
+
+	test("words a wrong option and an index in the field path", async () => {
+		const response = await post("/probe/body", {
+			amount: 5,
+			currency: "KES",
+			mode: "demo",
+			lines: [{ qty: 1 }, { qty: 0 }],
+		});
+
+		expect((await response.json()).error.errors).toEqual([
+			{
+				param: "mode",
+				location: "body",
+				message: "mode must be live or test.",
+			},
+			{
+				param: "lines[1].qty",
+				location: "body",
+				message: "lines[1].qty must be at least 1.",
+			},
+		]);
 	});
 
 	test("answers malformed JSON with INVALID_JSON", async () => {

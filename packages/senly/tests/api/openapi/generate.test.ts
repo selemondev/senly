@@ -701,6 +701,9 @@ describe("buildOpenApiDocument", () => {
 								code: z
 									.object({ enum: z.array(z.string()).optional() })
 									.optional(),
+								param: z.unknown().optional(),
+								location: z.unknown().optional(),
+								errors: z.unknown().optional(),
 							}),
 							required: z.array(z.string()).optional(),
 						}),
@@ -796,11 +799,16 @@ describe("buildOpenApiDocument", () => {
 				continue;
 			}
 			const operationId = endpoint.options.operationId;
-			const codes = errorResponses.find(
+			const error = errorResponses.find(
 				(row) => row.operationId === operationId && row.status === "400",
-			)?.error.properties.code?.enum;
+			)?.error;
 			for (const code of ["VALIDATION_ERROR", "INVALID_JSON"]) {
-				if (!codes?.includes(code)) missing.push(`${operationId} ${code}`);
+				if (!error?.properties.code?.enum?.includes(code)) {
+					missing.push(`${operationId} ${code}`);
+				}
+			}
+			for (const field of ["param", "location", "errors"] as const) {
+				if (!error?.properties[field]) missing.push(`${operationId} ${field}`);
 			}
 		}
 
