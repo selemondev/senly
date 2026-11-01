@@ -735,7 +735,7 @@ describe.skipIf(skip !== null)(
 			expect(await intentsFor(session.id)).toHaveLength(0);
 		}, 120_000);
 
-		it("spends the phone allowance only on prompts that are sent, then answers 429", async () => {
+		it("lets a clocked session retry past the per-phone prompt limit", async () => {
 			const { clock, session } = await openSession();
 			const phone = "254711000099";
 			const queued = await app.request(
@@ -743,6 +743,7 @@ describe.skipIf(skip !== null)(
 				`/test_clocks/${clock.id}/outcomes`,
 				{
 					outcomes: [
+						{ kind: "payment", outcome: "cancelled" },
 						{ kind: "payment", outcome: "cancelled" },
 						{ kind: "payment", outcome: "cancelled" },
 						{ kind: "payment", outcome: "cancelled" },
@@ -778,12 +779,9 @@ describe.skipIf(skip !== null)(
 				previous = failed.intentId;
 			}
 
-			const limited = await pay<ErrorBody>(session.public_token, {
-				phone_number: phone,
-			});
-			expect(limited.status, JSON.stringify(limited.json)).toBe(429);
-			expect(limited.json.error.code).toBe("PAYMENT_PROMPT_LIMIT_EXCEEDED");
-			expect(await intentsFor(session.id)).toHaveLength(3);
+			const fourth = await pay(session.public_token, { phone_number: phone });
+			expect(fourth.status, JSON.stringify(fourth.json)).toBe(202);
+			expect(await intentsFor(session.id)).toHaveLength(4);
 		}, 180_000);
 	},
 );

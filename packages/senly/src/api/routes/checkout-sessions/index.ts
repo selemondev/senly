@@ -1079,6 +1079,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 									await consumeStkPromptAllowance(ctx.context, {
 										paymentLinkId: session.id,
 										phoneNumber,
+										testClockId: paymentIntent.test_clock_id,
 									});
 
 									return paymentIntent;

@@ -1,9 +1,13 @@
 import type {
+	RateLimitBucket,
 	RateLimitConsumeResult,
 	RedisClient,
 	RedisClientConfig,
 } from "./index.js";
-import { RATE_LIMIT_CONSUME_SCRIPT } from "./rate-limit-script.js";
+import {
+	parseRateLimitScriptResults,
+	RATE_LIMIT_CONSUME_SCRIPT,
+} from "./rate-limit-script.js";
 
 interface IORedisClient {
 	get(key: string): Promise<string | null>;
@@ -30,6 +34,25 @@ export const ioRedisAdapter = (
 	const { client, keyPrefix = "senly:" } = config;
 
 	const prefixKey = (key: string) => `${keyPrefix}${key}`;
+
+	const consumeAll = async (
+		buckets: readonly RateLimitBucket[],
+	): Promise<RateLimitConsumeResult[]> => {
+		const now = Date.now();
+		// SAFETY: RATE_LIMIT_CONSUME_SCRIPT replies with four integers per key.
+		const reply = (await client.eval(
+			RATE_LIMIT_CONSUME_SCRIPT,
+			buckets.length,
+			...buckets.map(({ key }) => prefixKey(key)),
+			String(now),
+			`${now}:${Math.random().toString(36).slice(2, 11)}`,
+			...buckets.flatMap(({ maxRequests, windowSeconds }) => [
+				String(windowSeconds * 1000),
+				String(maxRequests),
+			]),
+		)) as number[];
+		return parseRateLimitScriptResults(reply);
+	};
 
 	return {
 		prefixKey,
@@ -85,23 +108,11 @@ export const ioRedisAdapter = (
 			maxRequests: number,
 			windowSeconds: number,
 		): Promise<RateLimitConsumeResult> {
-			const now = Date.now();
-			const windowMs = windowSeconds * 1000;
-			const member = `${now}:${Math.random().toString(36).slice(2, 11)}`;
-			const prefixedKey = prefixKey(key);
-
-			const [admitted, count, remaining, reset] = (await client.eval(
-				RATE_LIMIT_CONSUME_SCRIPT,
-				1,
-				prefixedKey,
-				String(now),
-				String(windowMs),
-				String(maxRequests),
-				member,
-			)) as [number, number, number, number];
-
-			return { admitted: admitted === 1, count, remaining, reset };
+			const [result] = await consumeAll([{ key, maxRequests, windowSeconds }]);
+			// SAFETY: consumeAll returns one result per bucket.
+			return result as RateLimitConsumeResult;
 		},
+		consumeAll,
 		getRawClient: () => client,
 	};
 };

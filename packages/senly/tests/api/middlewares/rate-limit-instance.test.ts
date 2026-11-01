@@ -1,7 +1,7 @@
 import { rateLimitGuidance } from "@senly/errors";
 import { flushRuntimeLogs, initRuntimeLogger } from "@senly/logger";
 import { subscribeToLogs } from "@senly/logger/stream";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createPaymentEndpoint } from "@/core/api";
 import { toPaymentEndpoints } from "@/core/api/payment-endpoints";
@@ -196,7 +196,25 @@ describe("instance rate limiting", () => {
 		]);
 	});
 
-	it("warns once when trusted headers yield no usable client IP", async () => {
+	it("does not warn in development when trusted headers yield no client IP", async () => {
+		vi.stubEnv("NODE_ENV", "development");
+		try {
+			const options = baseOptions({ trustedIpHeaders: ["cf-connecting-ip"] });
+			const senly = startSenly(options, probeRoutes(options));
+
+			expect((await post(senly, "/probe")).status).toBe(200);
+			expect((await post(senly, "/probe")).status).toBe(200);
+			expect(consumed.map((entry) => entry.key)).toEqual([
+				"rl:create",
+				"rl:create",
+			]);
+			expect(warnings).toEqual([]);
+		} finally {
+			vi.unstubAllEnvs();
+		}
+	});
+
+	it("warns once per process when trusted headers yield no usable client IP", async () => {
 		const options = baseOptions({ trustedIpHeaders: ["x-real-ip"] });
 		const senly = startSenly(options, probeRoutes(options));
 
@@ -212,10 +230,7 @@ describe("instance rate limiting", () => {
 
 		const other = startSenly(options, probeRoutes(options));
 		await post(other, "/probe");
-		expect(warnings).toEqual([
-			"rate_limit.client_ip_missing",
-			"rate_limit.client_ip_missing",
-		]);
+		expect(warnings).toEqual(["rate_limit.client_ip_missing"]);
 	});
 
 	it("tells a rejected HTTP caller its limit and when to retry", async () => {
@@ -398,7 +413,7 @@ describe("rate limit startup checks", () => {
 		return actions.filter((action) => action === "rate_limit.shared_bucket");
 	};
 
-	it("warns once per instance when no client IP header is trusted", async () => {
+	it("warns once per process when no client IP header is trusted", async () => {
 		expect(await sharedBucketWarnings(baseOptions({}))).toHaveLength(1);
 	});
 

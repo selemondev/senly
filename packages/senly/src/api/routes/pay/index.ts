@@ -399,6 +399,7 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 							await consumeStkPromptAllowance(ctx.context, {
 								paymentLinkId: invoice.id,
 								phoneNumber,
+								testClockId: paymentIntent.test_clock_id,
 							});
 							return paymentIntent;
 						},

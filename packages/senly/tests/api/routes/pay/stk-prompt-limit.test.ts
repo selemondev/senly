@@ -49,20 +49,29 @@ const createMemoryRedis = () => {
 		hits,
 		consumeCalls: 0,
 		failing: false,
-		async consume(key: string, maxRequests: number, windowSeconds: number) {
+		async consumeAll(buckets: Parameters<RedisClient["consumeAll"]>[0]) {
 			client.consumeCalls += 1;
 			if (client.failing) throw new Error("ECONNREFUSED");
-			const windowStart = Date.now() - windowSeconds * 1000;
-			const inWindow = (hits.get(key) ?? []).filter((at) => at > windowStart);
-			const admitted = inWindow.length < maxRequests;
-			if (admitted) inWindow.push(Date.now());
-			hits.set(key, inWindow);
-			return {
-				admitted,
-				count: inWindow.length,
-				remaining: Math.max(0, maxRequests - inWindow.length),
-				reset: (inWindow[0] ?? Date.now()) + windowSeconds * 1000,
-			};
+			const now = Date.now();
+			const windows = buckets.map(({ key, windowSeconds }) =>
+				(hits.get(key) ?? []).filter((at) => at > now - windowSeconds * 1000),
+			);
+			const results = buckets.map(({ maxRequests, windowSeconds }, index) => {
+				const inWindow = windows[index] as number[];
+				return {
+					admitted: inWindow.length < maxRequests,
+					count: inWindow.length,
+					remaining: Math.max(0, maxRequests - inWindow.length),
+					reset: (inWindow[0] ?? now) + windowSeconds * 1000,
+				};
+			});
+			const admitted = results.every((result) => result.admitted);
+			for (const [index, { key }] of buckets.entries()) {
+				const inWindow = windows[index] as number[];
+				if (admitted) inWindow.push(now);
+				hits.set(key, inWindow);
+			}
+			return results;
 		},
 	};
 	return client;
@@ -71,14 +80,15 @@ const createMemoryRedis = () => {
 class FakeInternalAdapter {
 	invoices = new Map<string, Record<string, unknown>>();
 	paymentIntents = new Map<string, Record<string, unknown>>();
+	customerClocks = new Map<string, string>();
 	seq = 0;
 
-	addInvoice(token: string) {
+	addInvoice(token: string, customerId = "cus_1") {
 		const id = `inv_${token}`;
 		this.invoices.set(token, {
 			id,
 			number: `INV-${token}`,
-			customer_id: "cus_1",
+			customer_id: customerId,
 			status: InvoiceStatus.OPEN,
 			amount_due: 1500,
 			currency: Currency.KES,
@@ -113,6 +123,8 @@ class FakeInternalAdapter {
 			id: `pi_${++this.seq}`,
 			status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
 			provider: "daraja",
+			test_clock_id:
+				this.customerClocks.get(input.customer_id as string) ?? null,
 			...input,
 		};
 		this.paymentIntents.set(intent.id, intent);
@@ -261,6 +273,7 @@ describe("STK prompt limits on /pay/:token", () => {
 		expect(redis.hits.get("stk_prompts:link:inv_tokenB")).toHaveLength(1);
 		expectPromptLimit(await pay("tokenB", "0722 000 001"));
 		expect(initiated).toHaveLength(3);
+		expect(redis.hits.get("stk_prompts:link:inv_tokenB")).toHaveLength(1);
 
 		expect((await pay("tokenB", "0722000002")).status).toBe(202);
 		expect(initiated).toHaveLength(4);
@@ -312,7 +325,7 @@ describe("STK prompt limits on /pay/:token", () => {
 			expect((await pay("tokenA", "0733000001")).status).toBe(202);
 		}
 		expect(initiated).toHaveLength(1);
-		expect(redis.consumeCalls).toBe(2);
+		expect(redis.consumeCalls).toBe(1);
 	});
 
 	test("status and page reads never consume the prompt budget", async () => {
@@ -350,5 +363,22 @@ describe("STK prompt limits on /pay/:token", () => {
 		const [intent] = [...internalAdapter.paymentIntents.values()];
 		expect(intent?.phone_number).toBe("+254742643813");
 		expect(initiated[0]?.phone_number).toBe("+254742643813");
+	});
+
+	test("payments on a test clock skip both prompt limits while real payments stay limited", async () => {
+		internalAdapter.addInvoice("tokenClocked", "cus_clocked");
+		internalAdapter.customerClocks.set("cus_clocked", "clock_1");
+		const phone = "0700000001";
+
+		for (let attempt = 0; attempt < 6; attempt++) {
+			expect((await payThenCancel("tokenClocked", phone)).status).toBe(202);
+		}
+		expect(initiated).toHaveLength(6);
+		expect(redis.consumeCalls).toBe(0);
+
+		expect((await payThenCancel("tokenA", phone)).status).toBe(202);
+		expect((await payThenCancel("tokenA", phone)).status).toBe(202);
+		expect((await payThenCancel("tokenB", phone)).status).toBe(202);
+		expectPromptLimit(await pay("tokenB", phone));
 	});
 });

@@ -22,63 +22,69 @@ type PromptLimitContext = {
 };
 
 // Fails closed: a Redis error throws 503, so no prompt goes out unmetered.
+// Clocked payments go to the simulator, never to a real phone, so they skip both limits.
 export const consumeStkPromptAllowance = async (
 	context: PromptLimitContext,
 	{
 		paymentLinkId,
 		phoneNumber,
-	}: { paymentLinkId: string; phoneNumber: string },
+		testClockId,
+	}: { paymentLinkId: string; phoneNumber: string; testClockId: string | null },
 ): Promise<void> => {
+	if (testClockId) return;
 	const phoneKey = createHmac("sha256", context.secret)
 		.update(toKenyanPhoneNumber(phoneNumber) ?? phoneNumber)
 		.digest("hex");
-	const buckets = [
-		{
-			key: `stk_prompts:link:${paymentLinkId}`,
-			...STK_PROMPT_LIMITS.perPaymentLink,
-		},
-		{ key: `stk_prompts:phone:${phoneKey}`, ...STK_PROMPT_LIMITS.perPhone },
-	];
-
-	for (const { key, maxPrompts, windowSeconds } of buckets) {
-		const outcome = await context.options.redis
-			.consume(key, maxPrompts, windowSeconds)
-			.catch((error: unknown) => {
-				context.logger.logWarning(
-					"An M-PESA prompt was refused because Redis could not count prompts for the payment link.",
-					{
-						domain: "payment",
-						action: "stk_prompt_limit.redis_failed",
-						outcome: "failed",
-						error: {
-							message: error instanceof Error ? error.message : String(error),
-						},
+	const outcomes = await context.options.redis
+		.consumeAll([
+			{
+				key: `stk_prompts:link:${paymentLinkId}`,
+				maxRequests: STK_PROMPT_LIMITS.perPaymentLink.maxPrompts,
+				windowSeconds: STK_PROMPT_LIMITS.perPaymentLink.windowSeconds,
+			},
+			{
+				key: `stk_prompts:phone:${phoneKey}`,
+				maxRequests: STK_PROMPT_LIMITS.perPhone.maxPrompts,
+				windowSeconds: STK_PROMPT_LIMITS.perPhone.windowSeconds,
+			},
+		])
+		.catch((error: unknown) => {
+			context.logger.logWarning(
+				"An M-PESA prompt was refused because Redis could not count prompts for the payment link.",
+				{
+					domain: "payment",
+					action: "stk_prompt_limit.redis_failed",
+					outcome: "failed",
+					error: {
+						message: error instanceof Error ? error.message : String(error),
 					},
-				);
-				throw new ApiError(
-					"Payments are unavailable right now. Try again in a few minutes.",
-					"SERVICE_UNAVAILABLE",
-					503,
-					undefined,
-					context.requestId,
-				);
-			});
-
-		if (!outcome.admitted) {
-			const now = realClock.now().getTime();
-			const retryAfter = Math.max(1, Math.ceil((outcome.reset - now) / 1000));
-			const minutes = Math.ceil(retryAfter / 60);
-			const error = new ApiError(
-				`Too many payment requests for now. Try again in ${minutes === 1 ? "1 minute" : `${minutes} minutes`}.`,
-				PAYMENT_PROMPT_LIMIT_EXCEEDED,
-				429,
-				{ retry_after: retryAfter },
-				context.requestId,
-				now,
+				},
 			);
-			error.headers = { "Retry-After": retryAfter.toString() };
-			error.guidance = paymentPromptLimitGuidance(retryAfter);
-			throw error;
-		}
-	}
+			throw new ApiError(
+				"Payments are unavailable right now. Try again in a few minutes.",
+				"SERVICE_UNAVAILABLE",
+				503,
+				undefined,
+				context.requestId,
+			);
+		});
+
+	const refused = outcomes.filter((outcome) => !outcome.admitted);
+	if (refused.length === 0) return;
+
+	const now = realClock.now().getTime();
+	const reset = Math.max(...refused.map((outcome) => outcome.reset));
+	const retryAfter = Math.max(1, Math.ceil((reset - now) / 1000));
+	const minutes = Math.ceil(retryAfter / 60);
+	const error = new ApiError(
+		`Too many payment requests for now. Try again in ${minutes === 1 ? "1 minute" : `${minutes} minutes`}.`,
+		PAYMENT_PROMPT_LIMIT_EXCEEDED,
+		429,
+		{ retry_after: retryAfter },
+		context.requestId,
+		now,
+	);
+	error.headers = { "Retry-After": retryAfter.toString() };
+	error.guidance = paymentPromptLimitGuidance(retryAfter);
+	throw error;
 };
