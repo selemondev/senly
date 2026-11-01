@@ -1,9 +1,16 @@
 import {
 	GENERIC_CUSTOMER_PAYMENT_MESSAGE,
 	GENERIC_CUSTOMER_REFUND_MESSAGE,
+	NEW_PAYMENT_INSTRUCTION,
 	SHARED_ERROR_REGISTRY,
 } from "../../shared";
 import { ERROR_TYPE } from "../../types";
+
+const FIX_DARAJA_KEYS_INSTRUCTION =
+	"Do not retry; correct DARAJA_CONSUMER_KEY and DARAJA_CONSUMER_SECRET for this environment, then confirm the payment intent again with POST /payment_intents/:id/confirm.";
+
+const WAIT_FOR_FINAL_STATE_INSTRUCTION =
+	"Check GET /payment_intents/:id until it reaches a final state; never charge again while PROCESSING.";
 
 export const DARAJA_ERROR_REGISTRY = {
 	...SHARED_ERROR_REGISTRY,
@@ -14,7 +21,12 @@ export const DARAJA_ERROR_REGISTRY = {
 		statusCode: 402,
 		message: "The customer's M-PESA balance was too low for this payment.",
 		action:
-			"Ask the customer to top up M-PESA or pay a smaller amount, then try again.",
+			"Show the customer message and offer a new payment once the buyer has topped up M-PESA.",
+		agent: {
+			retry: "new_payment",
+			needs_customer: true,
+			instruction: NEW_PAYMENT_INSTRUCTION,
+		},
 		customerMessage:
 			"The M-PESA balance is too low for this payment. Top up M-PESA, then try again.",
 		url: "/errors/insufficient-funds",
@@ -25,8 +37,12 @@ export const DARAJA_ERROR_REGISTRY = {
 		type: ERROR_TYPE.PAYMENT,
 		statusCode: 402,
 		message: "The customer cancelled the M-PESA prompt on the phone.",
-		action:
-			"Ask the customer whether the cancel was on purpose, then start a new payment if they still want to pay.",
+		action: "Show the customer message and let the buyer start a new payment.",
+		agent: {
+			retry: "new_payment",
+			needs_customer: true,
+			instruction: NEW_PAYMENT_INSTRUCTION,
+		},
 		customerMessage:
 			"The payment was cancelled on the phone. Start the payment again to pay.",
 		url: "/errors/transaction-cancelled",
@@ -39,7 +55,12 @@ export const DARAJA_ERROR_REGISTRY = {
 		message:
 			"M-PESA could not reach the phone, or the customer did not enter a PIN in time.",
 		action:
-			"Ask the customer to check that the phone is on and has network, then try again.",
+			"Show the customer message on the checkout screen and offer a new payment.",
+		agent: {
+			retry: "new_payment",
+			needs_customer: true,
+			instruction: NEW_PAYMENT_INSTRUCTION,
+		},
 		customerMessage:
 			"The phone did not respond to the payment request. Check that it is on and has network, then try again.",
 		url: "/errors/customer-unreachable",
@@ -50,7 +71,12 @@ export const DARAJA_ERROR_REGISTRY = {
 		type: ERROR_TYPE.PAYMENT,
 		statusCode: 402,
 		message: "The customer entered the wrong M-PESA PIN.",
-		action: "Ask the customer to try again with the correct M-PESA PIN.",
+		action: "Show the customer message and offer a new payment.",
+		agent: {
+			retry: "new_payment",
+			needs_customer: true,
+			instruction: NEW_PAYMENT_INSTRUCTION,
+		},
 		customerMessage:
 			"The M-PESA PIN was wrong. Try again with the correct PIN.",
 		url: "/errors/invalid-pin",
@@ -62,7 +88,14 @@ export const DARAJA_ERROR_REGISTRY = {
 		statusCode: 409,
 		message: "M-PESA is still handling another payment request on this phone.",
 		action:
-			"Wait for the earlier request to finish or expire, then try again in a minute.",
+			"Wait 60 seconds for the open request on the phone to finish or expire, then offer a new payment.",
+		agent: {
+			retry: "after_wait",
+			wait_seconds: 60,
+			needs_customer: false,
+			instruction:
+				"Wait 60 seconds for the open M-PESA request to expire, then create a new payment intent with POST /payment_intents.",
+		},
 		customerMessage:
 			"Another M-PESA request is open on this phone. Finish or cancel it, then try again.",
 		url: "/errors/transaction-in-progress",
@@ -73,8 +106,12 @@ export const DARAJA_ERROR_REGISTRY = {
 		type: ERROR_TYPE.PAYMENT,
 		statusCode: 408,
 		message: "The M-PESA prompt expired before the customer approved it.",
-		action:
-			"Ask the customer to approve the prompt as soon as it appears, then try again.",
+		action: "Show the customer message and offer a new payment.",
+		agent: {
+			retry: "new_payment",
+			needs_customer: true,
+			instruction: NEW_PAYMENT_INSTRUCTION,
+		},
 		customerMessage:
 			"The payment request expired before it was approved. Try again and approve the prompt when it appears.",
 		url: "/errors/transaction-expired",
@@ -85,7 +122,14 @@ export const DARAJA_ERROR_REGISTRY = {
 		type: ERROR_TYPE.PAYMENT,
 		statusCode: 402,
 		message: "The payment would take the customer over the daily M-PESA limit.",
-		action: "Ask the customer to pay a smaller amount or try again tomorrow.",
+		action:
+			"Show the customer message and offer a smaller payment, or a new payment the next day.",
+		agent: {
+			retry: "new_payment",
+			needs_customer: true,
+			instruction:
+				"Do not confirm this payment intent again; create a new payment intent with POST /payment_intents for a smaller amount, or on the next day.",
+		},
 		customerMessage:
 			"This payment is over the daily M-PESA limit. Pay a smaller amount or try again tomorrow.",
 		url: "/errors/daily-limit-exceeded",
@@ -97,7 +141,13 @@ export const DARAJA_ERROR_REGISTRY = {
 		statusCode: 400,
 		message: "The amount is outside the range M-PESA accepts for one payment.",
 		action:
-			"Check the amount against the M-PESA limits for this till or paybill, then try again.",
+			"Check the amount against the M-PESA limits for this till or paybill, then create a new payment.",
+		agent: {
+			retry: "new_payment",
+			needs_customer: false,
+			instruction:
+				"Do not retry this amount; create a new payment intent with POST /payment_intents for an amount M-PESA accepts.",
+		},
 		customerMessage:
 			"M-PESA does not accept this amount. Contact the seller to finish the payment.",
 		url: "/errors/invalid-amount",
@@ -110,6 +160,12 @@ export const DARAJA_ERROR_REGISTRY = {
 		message: "M-PESA rejected the payment request for a missing field.",
 		action:
 			"Check that the shortcode, passkey and callback URL are set for this environment, then try again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry; set DARAJA_BUSINESS_SHORT_CODE, DARAJA_PASS_KEY and the callback URL, then confirm the payment intent again with POST /payment_intents/:id/confirm.",
+		},
 		customerMessage:
 			"The payment could not be started. Contact the seller to finish the payment.",
 		url: "/errors/missing-parameter",
@@ -122,6 +178,11 @@ export const DARAJA_ERROR_REGISTRY = {
 		message: "M-PESA rejected the access token.",
 		action:
 			"Check the Daraja consumer key and secret for this environment, then try again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction: FIX_DARAJA_KEYS_INSTRUCTION,
+		},
 		customerMessage:
 			"The payment could not be started. Contact the seller to finish the payment.",
 		url: "/errors/invalid-access-token",
@@ -134,6 +195,11 @@ export const DARAJA_ERROR_REGISTRY = {
 		message: "M-PESA rejected the Daraja credentials.",
 		action:
 			"Check the consumer key, consumer secret, shortcode and passkey for this environment.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction: FIX_DARAJA_KEYS_INSTRUCTION,
+		},
 		customerMessage:
 			"The payment could not be started. Contact the seller to finish the payment.",
 		url: "/errors/invalid-credentials",
@@ -146,7 +212,14 @@ export const DARAJA_ERROR_REGISTRY = {
 		message:
 			"M-PESA turned the request away for too many requests in a short time.",
 		action:
-			"Wait a minute before sending more requests. Check the payment status before charging the customer again.",
+			"Wait 60 seconds before sending more requests; check the payment status before charging again.",
+		agent: {
+			retry: "after_wait",
+			wait_seconds: 60,
+			needs_customer: false,
+			instruction:
+				"Wait 60 seconds, then check GET /payment_intents/:id before sending any new payment request.",
+		},
 		customerMessage: "M-PESA is busy right now. Try again in a minute.",
 		url: "/errors/rate-limit-exceeded",
 	},
@@ -156,7 +229,15 @@ export const DARAJA_ERROR_REGISTRY = {
 		type: ERROR_TYPE.PROVIDER,
 		statusCode: 503,
 		message: "M-PESA is not accepting requests right now.",
-		action: "Try again in a few minutes.",
+		action:
+			"Wait 2 minutes, then check the payment status before charging again.",
+		agent: {
+			retry: "after_wait",
+			wait_seconds: 120,
+			needs_customer: false,
+			instruction:
+				"Wait 120 seconds, then check GET /payment_intents/:id before creating a new payment intent.",
+		},
 		customerMessage:
 			"M-PESA is not available right now. Try again in a few minutes.",
 		url: "/errors/provider-unavailable",
@@ -168,7 +249,14 @@ export const DARAJA_ERROR_REGISTRY = {
 		statusCode: 504,
 		message: "M-PESA did not answer the request in time.",
 		action:
-			"Check the payment status before trying again. Try again only if the payment failed.",
+			"Check the payment status before charging again; create a new payment only if the payment failed.",
+		agent: {
+			retry: "after_wait",
+			wait_seconds: 60,
+			needs_customer: false,
+			instruction:
+				"Wait 60 seconds, then check GET /payment_intents/:id; create a new payment intent only if it reached FAILED.",
+		},
 		customerMessage:
 			"M-PESA took too long to respond. Try again in a few minutes.",
 		url: "/errors/provider-timeout",
@@ -179,7 +267,15 @@ export const DARAJA_ERROR_REGISTRY = {
 		type: ERROR_TYPE.API,
 		statusCode: 500,
 		message: "M-PESA had an internal error with this request.",
-		action: "Try again in a few minutes.",
+		action:
+			"Wait 2 minutes, then check the payment status before charging again.",
+		agent: {
+			retry: "after_wait",
+			wait_seconds: 120,
+			needs_customer: false,
+			instruction:
+				"Wait 120 seconds, then check GET /payment_intents/:id before creating a new payment intent.",
+		},
 		customerMessage:
 			"M-PESA is not available right now. Try again in a few minutes.",
 		url: "/errors/internal-server-error",
@@ -191,7 +287,13 @@ export const DARAJA_ERROR_REGISTRY = {
 		statusCode: 409,
 		message: "Callback URLs are already registered for this shortcode.",
 		action:
-			"Keep the registered URLs, or ask Safaricom to remove them before registering new ones.",
+			"Keep the registered URLs, or have Safaricom remove them before registering new ones.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not register the callback URLs again; the registered URLs stay in use.",
+		},
 		customerMessage:
 			"The payment could not be started. Contact the seller to finish the payment.",
 		url: "/errors/urls-already-registered",
@@ -204,6 +306,11 @@ export const DARAJA_ERROR_REGISTRY = {
 		message: "M-PESA did not confirm whether it received the payment request.",
 		action:
 			"Wait for the status check to settle the payment. Do not send another request until it does.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction: WAIT_FOR_FINAL_STATE_INSTRUCTION,
+		},
 		customerMessage:
 			"The payment result is not known yet. Check the phone for an M-PESA message before paying again.",
 		url: "/errors/provider-outcome-unknown",
@@ -215,8 +322,12 @@ export const DARAJA_ERROR_REGISTRY = {
 		statusCode: 504,
 		message:
 			"M-PESA has not reported a final result for this payment after repeated status checks.",
-		action:
-			"Check the payment in the M-PESA portal before charging the customer again.",
+		action: "Check the payment in the M-PESA portal before charging again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction: WAIT_FOR_FINAL_STATE_INSTRUCTION,
+		},
 		customerMessage:
 			"The payment result is not known yet. Check the phone for an M-PESA message before paying again.",
 		url: "/errors/payment-status-unknown",
@@ -230,6 +341,12 @@ export const DARAJA_ERROR_REGISTRY = {
 			"The M-PESA business account balance was too low to reverse this payment.",
 		action:
 			"Top up the M-PESA business account, then refund the payment again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry until the M-PESA business account is topped up; then retry the refund with POST /refunds/:id/process.",
+		},
 		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
 		url: "/errors/reversal-insufficient-balance",
 	},
@@ -241,6 +358,12 @@ export const DARAJA_ERROR_REGISTRY = {
 		message: "M-PESA rejected the initiator name or security credential.",
 		action:
 			"Check the Daraja initiator name and security credential for this environment, then refund the payment again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry; correct DARAJA_INITIATOR_NAME and DARAJA_SECURITY_CREDENTIAL, then retry the refund with POST /refunds/:id/process.",
+		},
 		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
 		url: "/errors/initiator-rejected",
 	},
@@ -251,7 +374,13 @@ export const DARAJA_ERROR_REGISTRY = {
 		statusCode: 401,
 		message: "M-PESA has locked the initiator's security credential.",
 		action:
-			"Ask Safaricom to unlock the initiator, then refund the payment again.",
+			"Have Safaricom unlock the initiator, then refund the payment again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry until Safaricom unlocks the initiator; then retry the refund with POST /refunds/:id/process.",
+		},
 		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
 		url: "/errors/security-credential-locked",
 	},
@@ -263,6 +392,12 @@ export const DARAJA_ERROR_REGISTRY = {
 		message: "M-PESA did not accept the reversal request.",
 		action:
 			"Look up provider_code in the Daraja result codes, then refund the payment again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry until the cause named by provider_code is fixed; then retry the refund with POST /refunds/:id/process.",
+		},
 		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
 		url: "/errors/reversal-not-accepted",
 	},
@@ -274,6 +409,12 @@ export const DARAJA_ERROR_REGISTRY = {
 		message: "M-PESA did not confirm whether it received the reversal request.",
 		action:
 			"Check the M-PESA portal for the reversal before refunding the payment again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Check GET /refunds/:id until it reaches a final state; never create another refund for this payment while it is PROCESSING.",
+		},
 		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
 		url: "/errors/reversal-outcome-unknown",
 	},
@@ -285,6 +426,12 @@ export const DARAJA_ERROR_REGISTRY = {
 		message: "The original payment has no M-PESA transaction to reverse.",
 		action:
 			"Check that the payment succeeded through M-PESA before refunding it.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry; refund only payment intents that reached SUCCEEDED through M-PESA.",
+		},
 		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
 		url: "/errors/reversal-missing-transaction",
 	},
@@ -297,6 +444,12 @@ export const DARAJA_ERROR_REGISTRY = {
 			"The refund is larger than the amount left to refund on the original payment.",
 		action:
 			"Refund at most the amount left on the payment, then create the refund again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry this refund; create a new refund with POST /refunds for at most the amount left on the payment.",
+		},
 		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
 		url: "/errors/refund-exceeds-refundable",
 	},
@@ -308,6 +461,12 @@ export const DARAJA_ERROR_REGISTRY = {
 		message:
 			"Senly did not find the M-PESA receipt for this payment within 48 hours.",
 		action: "Reverse the payment by hand in the M-PESA business portal.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry; the payment can only be reversed in the M-PESA business portal.",
+		},
 		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
 		url: "/errors/reversal-receipt-not-found",
 	},
@@ -319,6 +478,11 @@ export const DARAJA_ERROR_REGISTRY = {
 		message: "Senly could not send the reversal request to M-PESA.",
 		action:
 			"Check the server logs for this refund, then refund the payment again.",
+		agent: {
+			retry: "same_request",
+			needs_customer: false,
+			instruction: "Retry the same refund with POST /refunds/:id/process.",
+		},
 		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
 		url: "/errors/refund-initiation-failed",
 	},
@@ -330,6 +494,12 @@ export const DARAJA_ERROR_REGISTRY = {
 		message: "M-PESA returned a result code Senly does not recognise.",
 		action:
 			"Look up provider_code in the Daraja result codes, then check the payment in the M-PESA portal before trying again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry; check GET /payment_intents/:id and the M-PESA portal before charging again.",
+		},
 		customerMessage: GENERIC_CUSTOMER_PAYMENT_MESSAGE,
 		url: "/errors/unknown-error",
 	},

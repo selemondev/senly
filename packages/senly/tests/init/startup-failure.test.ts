@@ -1,3 +1,4 @@
+import { API_ERROR_GUIDANCE } from "@senly/errors";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { initSenly } from "@/core/init/base";
@@ -62,5 +63,23 @@ describe("requests after Senly failed to start", () => {
 		expect(response.status).toBe(500);
 		expect(body.error.code).toBe("STARTUP_FAILED");
 		expect(JSON.stringify(body)).not.toContain("SENLY_TUNNEL_CLOUDFLARE_TOKEN");
+	});
+
+	test("tells an agent to read the server log and fix the named configuration", async () => {
+		vi.stubEnv("NODE_ENV", "development");
+
+		const response = await failedStart("http://localhost:3000").handler(
+			request(),
+		);
+		const { error } = await response.json();
+
+		expect(error.agent).toEqual({
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry; read the server log for the startup error, fix the configuration it names, then restart the server.",
+		});
+		expect(error.agent).toEqual(API_ERROR_GUIDANCE.STARTUP_FAILED?.agent);
+		expect(error.action).toBe(API_ERROR_GUIDANCE.STARTUP_FAILED?.action);
 	});
 });

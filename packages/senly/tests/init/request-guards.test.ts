@@ -1,3 +1,4 @@
+import { API_ERROR_GUIDANCE } from "@senly/errors";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { initSenly } from "@/core/init/base";
@@ -246,6 +247,13 @@ describe("request body cap", () => {
 				code: "REQUEST_BODY_TOO_LARGE",
 				status: 413,
 				request_id: response.headers.get("X-Request-Id"),
+				action: API_ERROR_GUIDANCE.REQUEST_BODY_TOO_LARGE?.action,
+				agent: {
+					retry: "none",
+					needs_customer: false,
+					instruction:
+						"Do not resend this body; send a body under 1 MB, or upload files through POST /benefits/:id/files.",
+				},
 			},
 		});
 	};

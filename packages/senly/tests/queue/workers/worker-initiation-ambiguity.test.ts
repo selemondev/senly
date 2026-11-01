@@ -103,6 +103,12 @@ describe("handlePaymentInitiation ambiguity", () => {
 				"M-PESA did not confirm whether it received the payment request.",
 			action:
 				"Wait for the status check to settle the payment. Do not send another request until it does.",
+			agent: {
+				retry: "none",
+				needs_customer: false,
+				instruction:
+					"Check GET /payment_intents/:id until it reaches a final state; never charge again while PROCESSING.",
+			},
 			url: "/errors/provider-outcome-unknown",
 			provider_code: null,
 			timestamp: expect.any(String),

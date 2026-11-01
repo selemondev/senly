@@ -10,7 +10,7 @@ describe("Daraja result code mapping", () => {
 		expect(error.error.statusCode).toBe(402);
 		expect(error.error.type).toBe("PAYMENT_ERROR");
 		expect(error.error.action).toBe(
-			"Ask the customer to try again with the correct M-PESA PIN.",
+			"Show the customer message and offer a new payment.",
 		);
 		expect(error.error.url).toBe("/errors/invalid-pin");
 	});
