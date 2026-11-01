@@ -24,6 +24,7 @@ import { pluginSchemasToSchemaPlugins } from "../plugins/schema-bridge";
 import type { SenlyWrappedEndpoint } from "../plugins/types";
 import { isSimulatorRequest } from "../providers/daraja/simulator/deliver";
 import { createRateLimiters } from "../redis/rate-limit";
+import { logStartupWarning } from "../runtime/instance";
 import { createServiceAppLogger, initRuntimeLogging } from "../runtime/logging";
 import type { PaymentContext, TestClockResponse } from "../types/context";
 import type { SenlyOptions } from "../types/init";
@@ -353,7 +354,7 @@ export const initSenly = <Options extends SenlyOptions>(
 			isProductionEnv(),
 		);
 		if (perimeter.warn && perimeter.message) {
-			logger.logWarning(perimeter.message, {
+			logStartupWarning(logger, perimeter.message, {
 				action: "security.perimeter.unprotected",
 				outcome: "degraded",
 			});

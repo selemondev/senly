@@ -348,32 +348,38 @@ export const flushRuntimeLogs = async () => {
 	await Promise.allSettled(config.wrappedDrains.map((drain) => drain.flush()));
 };
 
-let exitFlushRegistered = false;
+const EXIT_FLUSH = Symbol.for("senly.logger.exitFlush");
 
 const SIGNAL_FLUSH_TIMEOUT_MS = 2000;
 
-const flushWithTimeout = () =>
-	Promise.race([
-		flushRuntimeLogs(),
-		new Promise<void>((resolve) => {
-			setTimeout(resolve, SIGNAL_FLUSH_TIMEOUT_MS);
-		}),
-	]);
-
+// One set of exit handlers per process: `bun --hot` re-evaluates this module, and each copy must not add its own.
 const registerExitFlush = () => {
-	if (exitFlushRegistered) return;
 	if (typeof process === "undefined" || typeof process.once !== "function") {
 		return;
 	}
-	exitFlushRegistered = true;
+	// SAFETY: only this module writes the symbol key, always with a flush holder.
+	const scope = globalThis as typeof globalThis & {
+		[EXIT_FLUSH]?: { flush: () => Promise<void> };
+	};
+	if (scope[EXIT_FLUSH]) {
+		scope[EXIT_FLUSH].flush = flushRuntimeLogs;
+		return;
+	}
+	const exitFlush = { flush: flushRuntimeLogs };
+	scope[EXIT_FLUSH] = exitFlush;
 	process.once("beforeExit", () => {
-		void flushRuntimeLogs();
+		void exitFlush.flush();
 	});
 
 	for (const signal of ["SIGTERM", "SIGINT"] as const) {
 		if (process.listenerCount(signal) > 0) continue;
 		process.once(signal, () => {
-			void flushWithTimeout().finally(() => {
+			void Promise.race([
+				exitFlush.flush(),
+				new Promise<void>((resolve) => {
+					setTimeout(resolve, SIGNAL_FLUSH_TIMEOUT_MS);
+				}),
+			]).finally(() => {
 				if (process.listenerCount(signal) === 0) {
 					process.kill(process.pid, signal);
 				}
