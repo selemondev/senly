@@ -1,15 +1,34 @@
+import { customerPaymentMessage } from "@senly/core/errors";
 import { describe, expect, it } from "vitest";
 
 import {
 	failureMessageOf,
+	paymentErrorOf,
 	receiptNumberOf,
 	toPaymentIntentSummary,
+	toRefundSummary,
 	toTransactionSummary,
 } from "../src/lanes/domain/read";
 import type {
 	SdkPaymentIntentFull,
+	SdkRefund,
 	SdkTransactionFull,
 } from "../src/lanes/domain/read";
+
+const storedError = {
+	type: "payment_error",
+	code: "insufficient_funds",
+	message: "The customer's M-PESA balance was too low for this payment.",
+	action: "Offer a new payment once the buyer has topped up M-PESA.",
+	agent: {
+		retry: "new_payment",
+		needs_customer: true,
+		instruction: "Create a new payment intent once the buyer is ready.",
+	},
+	url: "https://senly.app/docs/errors/insufficient-funds",
+	provider_code: "1",
+	timestamp: "2026-10-30T09:00:00.000Z",
+};
 
 const intent: SdkPaymentIntentFull = {
 	id: "pi_40050000-0001-4000-8000-000004c4b401",
@@ -60,15 +79,112 @@ describe("failureMessageOf", () => {
 	});
 });
 
+describe("paymentErrorOf", () => {
+	it("reads every field of a stored payment error", () => {
+		expect(paymentErrorOf(storedError)).toEqual({
+			code: "insufficient_funds",
+			message: storedError.message,
+			action: storedError.action,
+			customerMessage: customerPaymentMessage("insufficient_funds"),
+			providerCode: "1",
+			url: "https://senly.app/docs/errors/insufficient-funds",
+			agent: {
+				retry: "new_payment",
+				waitSeconds: null,
+				needsCustomer: true,
+				instruction: storedError.agent.instruction,
+			},
+		});
+	});
+
+	it("carries the wait of an after_wait agent block", () => {
+		expect(
+			paymentErrorOf({
+				...storedError,
+				agent: { ...storedError.agent, retry: "after_wait", wait_seconds: 60 },
+			})?.agent,
+		).toMatchObject({ retry: "after_wait", waitSeconds: 60 });
+	});
+
+	it("reads an older error that stored only a code and a message", () => {
+		expect(
+			paymentErrorOf({
+				code: "provider_declined",
+				message: "The subscriber has insufficient funds.",
+			}),
+		).toEqual({
+			code: "provider_declined",
+			message: "The subscriber has insufficient funds.",
+			action: null,
+			customerMessage: customerPaymentMessage("provider_declined"),
+			providerCode: null,
+			url: null,
+			agent: null,
+		});
+	});
+
+	it("drops a docs link that is not https and an agent block it cannot read", () => {
+		const parsed = paymentErrorOf({
+			...storedError,
+			url: "javascript:alert(1)",
+			agent: { retry: "later", needs_customer: "no" },
+		});
+		expect(parsed?.url).toBeNull();
+		expect(parsed?.agent).toBeNull();
+		expect(
+			paymentErrorOf({ ...storedError, url: "/errors/x" })?.url,
+		).toBeNull();
+	});
+
+	it("answers null when nothing readable is stored", () => {
+		expect(paymentErrorOf(null)).toBeNull();
+		expect(paymentErrorOf({})).toBeNull();
+		expect(paymentErrorOf("timeout")).toBeNull();
+	});
+});
+
 describe("toPaymentIntentSummary", () => {
 	it("carries the phone, receipt, failure and the customer's name", () => {
 		expect(toPaymentIntentSummary(intent, "Amina Achieng")).toMatchObject({
 			phoneNumber: "+254715343819",
 			receiptNumber: "Q2Z7NH",
+			failureCode: null,
 			failureMessage: null,
 			customerName: "Amina Achieng",
 			description: "Payment for order ACME-1001",
 		});
+	});
+
+	it("carries the error code of a failed intent", () => {
+		expect(
+			toPaymentIntentSummary(
+				{ ...intent, status: "FAILED", last_error: storedError },
+				null,
+			),
+		).toMatchObject({
+			failureCode: "insufficient_funds",
+			failureMessage: storedError.message,
+		});
+	});
+});
+
+describe("toRefundSummary", () => {
+	it("carries the refund's structured error", () => {
+		const refund: SdkRefund = {
+			id: "ref_40080000-0001-4000-8000-000004c4b401",
+			payment_intent_id: intent.id,
+			amount: 250_000,
+			currency: "KES",
+			reason: "REQUESTED_BY_CUSTOMER",
+			status: "FAILED",
+			last_error: { code: "reversal_not_accepted", message: "Declined." },
+			created_at: 1_767_600_120,
+		};
+		expect(toRefundSummary(refund).error).toMatchObject({
+			code: "reversal_not_accepted",
+			message: "Declined.",
+		});
+		expect(toRefundSummary({ ...refund, last_error: null }).error).toBeNull();
 	});
 });
 

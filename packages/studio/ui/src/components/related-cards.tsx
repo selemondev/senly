@@ -26,6 +26,7 @@ import { signedAmount } from "../routes/transactions/list";
 import { DeliveryStatusBadge } from "./delivery-columns";
 import type { DomainColumn } from "./domain-columns";
 import { cellClassName, headerClassName } from "./domain-columns";
+import { failureTitle } from "./payment-error";
 import { StatusBadge } from "./status-badge";
 import { TimeCell } from "./time-cell";
 
@@ -195,6 +196,7 @@ export type RelatedPaymentIntent = Pick<
 	"id" | "amount" | "currency" | "createdAt"
 > & {
 	status: string;
+	failureCode?: string | null | undefined;
 	failureMessage?: string | null | undefined;
 };
 
@@ -227,7 +229,10 @@ const PAYMENT_INTENT_COLUMNS: ReadonlyArray<
 		cell: (intent) => (
 			<StatusBadge
 				tone={statusTone(intent.status)}
-				title={intent.failureMessage ?? undefined}
+				title={failureTitle(
+					intent.failureCode ?? null,
+					intent.failureMessage ?? null,
+				)}
 			>
 				{paymentIntentStatusLabel(intent.status)}
 			</StatusBadge>
