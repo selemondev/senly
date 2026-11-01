@@ -98,6 +98,7 @@ const root = defineCommand({
 					why: "w",
 					fix: "f",
 					exit: 3,
+					agent: { retry: "none", needs_customer: false, instruction: "Stop." },
 				});
 			},
 		}),

@@ -301,4 +301,55 @@ describe("trigger", () => {
 		expect(err()).toContain("Couldn't create the test payment");
 		expect(err()).toContain("Payment queues are not running");
 	});
+
+	it("passes on the app's agent block in --json", async () => {
+		const agent = {
+			retry: "after_wait",
+			wait_seconds: 30,
+			needs_customer: false,
+			instruction:
+				"Wait 30 seconds, then send the same request again with the same Idempotency-Key.",
+		};
+		app = await paymentsApp({
+			existingCustomer: true,
+			onCreateIntent: (response) =>
+				json(response, 503, {
+					error: {
+						code: "SERVICE_UNAVAILABLE",
+						message: "Payment queues are not running",
+						agent,
+					},
+				}),
+		});
+
+		expect(await run("payment.cancelled", "--url", app.url, "--json")).toBe(1);
+		expect(JSON.parse(out())).toEqual({
+			ok: false,
+			error: {
+				code: "API_FAILED",
+				message: "Couldn't create the test payment",
+				why: "Payment queues are not running",
+				fix: "npx @senly/cli doctor",
+				agent,
+			},
+		});
+	});
+
+	it("gives an app error without an agent block the API_FAILED agent block", async () => {
+		app = await paymentsApp({
+			existingCustomer: true,
+			onCreateIntent: (response) =>
+				json(response, 503, {
+					error: { code: "SERVICE_UNAVAILABLE", message: "Down", agent: "x" },
+				}),
+		});
+
+		expect(await run("payment.cancelled", "--url", app.url, "--json")).toBe(1);
+		expect(JSON.parse(out()).error.agent).toEqual({
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Run the doctor command in fix and correct what it reports, then run the command again.",
+		});
+	});
 });

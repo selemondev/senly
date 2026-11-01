@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { defineCommand } from "citty";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { CLI_ERROR_AGENT } from "../src/core/error-agents";
 import { CliError } from "../src/core/errors";
 import { sharedArgs } from "../src/core/flags";
 import { runCli } from "../src/main";
@@ -58,6 +59,11 @@ const root = defineCommand({
 						why: "w",
 						fix: "f",
 						exit: 3,
+						agent: {
+							retry: "none",
+							needs_customer: false,
+							instruction: "Stop.",
+						},
 					});
 				},
 			}),
@@ -100,9 +106,15 @@ describe("runCli", () => {
 
 	it("exits with the CliError's own code", async () => {
 		expect(await exitOf(["refuse", "--json"])).toBe(3);
-		expect(JSON.parse(stdout.join(""))).toMatchObject({
+		expect(JSON.parse(stdout.join(""))).toEqual({
 			ok: false,
-			error: { code: "UNSAFE" },
+			error: {
+				code: "UNSAFE",
+				message: "m",
+				why: "w",
+				fix: "f",
+				agent: { retry: "none", needs_customer: false, instruction: "Stop." },
+			},
 		});
 	});
 
@@ -110,7 +122,11 @@ describe("runCli", () => {
 		expect(await exitOf(["crash", "--json"])).toBe(1);
 		expect(JSON.parse(stdout.join(""))).toMatchObject({
 			ok: false,
-			error: { code: "UNEXPECTED", why: "kaboom" },
+			error: {
+				code: "UNEXPECTED",
+				why: "kaboom",
+				agent: CLI_ERROR_AGENT.UNEXPECTED,
+			},
 		});
 	});
 
@@ -122,6 +138,7 @@ describe("runCli", () => {
 				code: "UNKNOWN_FLAG",
 				message: expect.stringContaining("--bogus-flag"),
 				fix: "npx @senly/cli refuse --help",
+				agent: CLI_ERROR_AGENT.UNKNOWN_FLAG,
 			},
 		});
 	});

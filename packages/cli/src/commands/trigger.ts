@@ -6,6 +6,7 @@ import { defineCommand } from "citty";
 
 import { discoverConfig } from "../core/config";
 import {
+	apiErrorAgent,
 	apiErrorMessage,
 	callApp,
 	type DevApp,
@@ -82,6 +83,7 @@ const request = async <T>(
 			message: failure,
 			why: apiErrorMessage(response, body),
 			fix: cli("doctor"),
+			agent: apiErrorAgent(body),
 		});
 	}
 	// SAFETY: requireConnectedTunnel already proved this is a Senly app, and a 2xx from its route carries the documented resource.

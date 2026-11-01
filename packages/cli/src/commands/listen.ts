@@ -5,6 +5,7 @@ import { defineCommand } from "citty";
 
 import { discoverConfig } from "../core/config";
 import {
+	apiErrorAgent,
 	apiErrorMessage,
 	callApp,
 	type DevApp,
@@ -293,11 +294,13 @@ export default defineCommand({
 					response !== undefined &&
 					(!response.ok || response.body === null)
 				) {
+					const body = await readJson(response);
 					throw new CliError({
 						code: "EVENTS_FAILED",
 						message: "Couldn't open the event stream",
-						why: apiErrorMessage(response, await readJson(response)),
+						why: apiErrorMessage(response, body),
 						fix: cli("doctor"),
+						agent: apiErrorAgent(body),
 					});
 				}
 
