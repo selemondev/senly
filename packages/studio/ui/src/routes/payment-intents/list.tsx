@@ -22,6 +22,7 @@ import {
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
+import { failureTitle } from "../../components/payment-error";
 import { StatusBadge, StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
@@ -81,7 +82,7 @@ const INTENT_COLUMNS: ReadonlyArray<DomainColumn<PaymentIntentSummary>> = [
 					tone={statusTone(intent.status)}
 					title={
 						intent.status === "FAILED"
-							? (intent.failureMessage ?? undefined)
+							? failureTitle(intent.failureCode, intent.failureMessage)
 							: undefined
 					}
 				>

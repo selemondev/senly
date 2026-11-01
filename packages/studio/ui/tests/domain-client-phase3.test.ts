@@ -24,6 +24,7 @@ const INTENT = {
 	customerName: "Ruth Achieng",
 	phoneNumber: "+254715343819",
 	receiptNumber: null,
+	failureCode: null,
 	failureMessage: null,
 	description: "third seeded intent",
 	createdAt: "2026-09-01T09:00:00.000Z",

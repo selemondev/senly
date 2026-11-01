@@ -1,6 +1,8 @@
+import { customerPaymentMessage } from "@senly/core/errors";
 import * as z from "zod";
 
 import {
+	agentRetrySchema,
 	benefitGrantIdSchema,
 	benefitGrantStatusSchema,
 	benefitIdSchema,
@@ -86,6 +88,8 @@ import type {
 	MeterList,
 	MeterListQuery,
 	MeterSummary,
+	PaymentError,
+	PaymentErrorAgent,
 	PaymentIntentDetail,
 	PaymentIntentList,
 	PaymentIntentListQuery,
@@ -297,6 +301,7 @@ export type SdkRefund = {
 	currency: string;
 	reason: string;
 	status: string;
+	last_error: unknown;
 	created_at: number;
 };
 
@@ -1059,6 +1064,52 @@ const receiptMetadataSchema = z.object({
 
 const lastErrorSchema = z.object({ message: visibleText });
 
+const lastErrorCodeSchema = z.object({ code: visibleText });
+
+const storedText = visibleText.nullable().catch(null);
+
+const storedAgentSchema = z
+	.object({
+		retry: agentRetrySchema,
+		wait_seconds: z.number().int().nonnegative().optional(),
+		needs_customer: z.boolean(),
+		instruction: visibleText,
+	})
+	.transform((agent): PaymentErrorAgent => ({
+		retry: agent.retry,
+		waitSeconds: agent.wait_seconds ?? null,
+		needsCustomer: agent.needs_customer,
+		instruction: agent.instruction,
+	}));
+
+const storedPaymentErrorSchema = z.object({
+	code: storedText,
+	message: storedText,
+	action: storedText,
+	provider_code: storedText,
+	url: z
+		.url({ protocol: /^https$/ })
+		.nullable()
+		.catch(null),
+	agent: storedAgentSchema.nullable().catch(null),
+});
+
+export const paymentErrorOf = (lastError: unknown): PaymentError | null => {
+	const parsed = storedPaymentErrorSchema.safeParse(lastError);
+	if (!parsed.success) return null;
+	const { code, message, action, provider_code, url, agent } = parsed.data;
+	if (code === null && message === null) return null;
+	return {
+		code,
+		message,
+		action,
+		customerMessage: code === null ? null : customerPaymentMessage(code),
+		providerCode: provider_code,
+		url,
+		agent,
+	};
+};
+
 export const receiptNumberOf = (providerMetadata: unknown): string | null => {
 	const parsed = receiptMetadataSchema.safeParse(providerMetadata);
 	return parsed.success ? parsed.data.provider_receipt_number : null;
@@ -1067,6 +1118,11 @@ export const receiptNumberOf = (providerMetadata: unknown): string | null => {
 export const failureMessageOf = (lastError: unknown): string | null => {
 	const parsed = lastErrorSchema.safeParse(lastError);
 	return parsed.success ? parsed.data.message : null;
+};
+
+const failureCodeOf = (lastError: unknown): string | null => {
+	const parsed = lastErrorCodeSchema.safeParse(lastError);
+	return parsed.success ? parsed.data.code : null;
 };
 
 export const toPaymentIntentSummary = (
@@ -1082,6 +1138,7 @@ export const toPaymentIntentSummary = (
 	customerName,
 	phoneNumber: intent.phone_number === "" ? null : intent.phone_number,
 	receiptNumber: receiptNumberOf(intent.provider_metadata),
+	failureCode: failureCodeOf(intent.last_error),
 	failureMessage: failureMessageOf(intent.last_error),
 	description: intent.description,
 	createdAt: isoFromUnix(intent.created_at),
@@ -1117,13 +1174,14 @@ export const toCustomerTransaction = (
 	createdAt: isoFromUnix(transaction.created_at),
 });
 
-const toRefundSummary = (refund: SdkRefund): RefundSummary => ({
+export const toRefundSummary = (refund: SdkRefund): RefundSummary => ({
 	id: refund.id,
 	paymentIntentId: refund.payment_intent_id,
 	status: refund.status,
 	amount: refund.amount,
 	currency: refund.currency,
 	reason: refund.reason,
+	error: paymentErrorOf(refund.last_error),
 	createdAt: isoFromUnix(refund.created_at),
 });
 
@@ -1782,6 +1840,7 @@ export const readPaymentIntentDetail = async (
 			providerMetadata: intent.provider_metadata,
 			idempotencyKey: intent.idempotency_key,
 			lastError: intent.last_error,
+			error: paymentErrorOf(intent.last_error),
 			metadata: intent.metadata,
 			completedAt:
 				intent.completed_at === null ? null : isoFromUnix(intent.completed_at),
