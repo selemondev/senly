@@ -462,6 +462,8 @@ export const createSubscriptionSchedule = (rateLimiter: RateLimiters) =>
 					route,
 					startedAt,
 				});
+				// STRUCTURAL: the response-schema wrapper returns only the parsed body, so the status rides on setStatus.
+				ctx.setStatus(201);
 				return ctx.json(schedule, { status: 201 });
 			} catch (error) {
 				emitSubscriptionScheduleFailure(ctx, {
