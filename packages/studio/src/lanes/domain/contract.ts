@@ -2816,9 +2816,37 @@ export const subscriptionPastDueSchema = z.object({
 });
 export type SubscriptionPastDue = z.infer<typeof subscriptionPastDueSchema>;
 
+export const pendingSubscriptionChangeSchema = z.object({
+	scheduleId: z.string(),
+	nextPhaseAt: z.string(),
+	phases: z.array(
+		z.object({
+			startsAt: z.string(),
+			items: z.array(
+				z.object({
+					priceId: z.string(),
+					productName: z.string(),
+					quantity: z.number().int(),
+				}),
+			),
+		}),
+	),
+});
+export type PendingSubscriptionChange = z.infer<
+	typeof pendingSubscriptionChangeSchema
+>;
+
+export const subscriptionCancelChangeInputSchema = z.object({
+	scheduleId: z.string().startsWith("ss_"),
+});
+export type SubscriptionCancelChangeInput = z.infer<
+	typeof subscriptionCancelChangeInputSchema
+>;
+
 export const subscriptionDetailSchema = z.object({
 	subscription: subscriptionFullSchema,
 	items: z.array(subscriptionItemSchema),
+	pendingChange: pendingSubscriptionChangeSchema.nullable(),
 	invoices: z.array(invoiceSummarySchema),
 	paymentIntents: z.array(paymentIntentSummarySchema),
 	timeline: z.array(eventSummarySchema),
@@ -3509,6 +3537,7 @@ export const domainOpSchema = z.enum([
 	"subscriptions.keep",
 	"subscriptions.pause",
 	"subscriptions.resume",
+	"subscriptions.cancel_change",
 	"checkout_sessions.list",
 	"checkout_sessions.get",
 	"checkout_sessions.create",

@@ -1,4 +1,5 @@
 import { Alert, AlertDescription, AlertTitle } from "@senly/ui/alert";
+import { Button } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { CircleAlert } from "lucide-react";
@@ -73,6 +74,7 @@ import {
 } from "./format";
 import { initialSubscriptionsSearch } from "./search";
 import {
+	SubscriptionCancelChangeDialog,
 	SubscriptionCancelDialog,
 	SubscriptionKeepDialog,
 	SubscriptionPauseDialog,
@@ -382,6 +384,7 @@ export const SubscriptionDetailPage = (): ReactElement => {
 		open: boolean;
 		action: SubscriptionAction;
 	}>({ open: false, action: "cancel" });
+	const [changeDialogOpen, setChangeDialogOpen] = useState(false);
 	const heading = useRef<HTMLHeadingElement>(null);
 	const loaded =
 		detail.error === null && !handshake.readOnly ? detail.data : undefined;
@@ -422,6 +425,7 @@ export const SubscriptionDetailPage = (): ReactElement => {
 	const {
 		subscription,
 		items,
+		pendingChange,
 		invoices,
 		paymentIntents,
 		timeline,
@@ -597,6 +601,43 @@ export const SubscriptionDetailPage = (): ReactElement => {
 				</FieldGrid>
 			</Card>
 
+			{pendingChange === null ? null : (
+				<Card className="domain-card" aria-labelledby="pending-change-title">
+					<div className="subscription-change__head">
+						<h2 id="pending-change-title" className="domain-card__title">
+							Scheduled change
+						</h2>
+						<Button
+							variant="outline"
+							size="sm"
+							disabled={readOnly !== null}
+							title={readOnly ?? undefined}
+							onClick={() => setChangeDialogOpen(true)}
+						>
+							Cancel change
+						</Button>
+					</div>
+					<FieldGrid>
+						<Field
+							label="Takes effect"
+							value={timeValue(pendingChange.nextPhaseAt)}
+						/>
+						{pendingChange.phases.map((phase) => (
+							<Field
+								key={phase.startsAt}
+								label={`Items from ${formatDate(phase.startsAt)}`}
+								value={phase.items
+									.map(
+										(item) =>
+											`${item.productName} × ${COUNT.format(item.quantity)}`,
+									)
+									.join(", ")}
+							/>
+						))}
+					</FieldGrid>
+				</Card>
+			)}
+
 			<RelatedCard
 				title="Items"
 				columns={ITEM_COLUMNS}
@@ -652,6 +693,14 @@ export const SubscriptionDetailPage = (): ReactElement => {
 			{dialog.action === "resume" ? (
 				<SubscriptionResumeDialog {...dialogProps} />
 			) : null}
+			{pendingChange === null ? null : (
+				<SubscriptionCancelChangeDialog
+					{...dialogProps}
+					scheduleId={pendingChange.scheduleId}
+					open={changeDialogOpen}
+					onOpenChange={setChangeDialogOpen}
+				/>
+			)}
 		</DetailPage>
 	);
 };

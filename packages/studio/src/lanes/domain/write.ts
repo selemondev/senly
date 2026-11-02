@@ -35,6 +35,7 @@ import {
 	productCreateInputSchema,
 	productIdSchema,
 	productUpdateInputSchema,
+	subscriptionCancelChangeInputSchema,
 	subscriptionCancelInputSchema,
 	subscriptionIdSchema,
 	subscriptionPauseInputSchema,
@@ -204,6 +205,9 @@ export type DomainWriteCallables = {
 		cancel: DomainWriteCallable;
 		pause: DomainWriteCallable;
 		resume: DomainWriteCallable;
+	};
+	subscriptionSchedules: {
+		cancel: DomainWriteCallable;
 	};
 	checkout: {
 		sessions: {
@@ -2062,6 +2066,23 @@ export const keepSubscription = async (
 		}),
 	);
 	return summaryAfterWrite(summaryOf, subscriptionId, answer);
+};
+
+export const cancelSubscriptionChange = async (
+	api: DomainWriteCallables,
+	subscriptionId: string,
+	input: unknown,
+	summaryOf: SubscriptionSummaryOf,
+): Promise<SubscriptionSummary> => {
+	requireSubscriptionId(subscriptionId);
+	const parsed = subscriptionCancelChangeInputSchema.safeParse(input);
+	if (!parsed.success) throw invalidInput(parsed.error);
+	await subscriptionCall(() =>
+		api.subscriptionSchedules.cancel({
+			params: { id: parsed.data.scheduleId },
+		}),
+	);
+	return summaryOf(subscriptionId);
 };
 
 const PAUSE_BEHAVIOR: Record<SubscriptionPauseInput["invoices"], string> = {

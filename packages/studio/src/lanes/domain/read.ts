@@ -277,6 +277,16 @@ export type UsageEventFilter = {
 
 export type UsageCustomer = { name: string | null; externalId: string | null };
 
+type SdkSubscriptionSchedule = {
+	id: string;
+	next_phase_at: number | null;
+	phases: {
+		start_date: number;
+		applied_at: number | null;
+		items: { price_id: string; quantity: number }[];
+	}[];
+};
+
 type SdkSeat = {
 	id: string;
 	external_seat_id: string;
@@ -969,6 +979,9 @@ export type DomainContext = {
 			endingBefore?: string,
 			where?: { status?: "ASSIGNED" | "REVOKED" },
 		): Promise<SdkList<SdkSeat>>;
+		findPendingSubscriptionSchedule(
+			subscriptionId: string,
+		): Promise<SdkSubscriptionSchedule | null>;
 		listPaymentIntents(
 			limit?: number,
 			startingAfter?: string,
@@ -5124,6 +5137,7 @@ export const readSubscriptionDetail = async (
 		intents,
 		events,
 		[credit],
+		pending,
 	] = await Promise.all([
 		readCustomerName(ctx, subscription.customer_id),
 		readProductNames(
@@ -5155,9 +5169,16 @@ export const readSubscriptionDetail = async (
 			],
 			limit: 1,
 		}),
+		ctx.internalAdapter.findPendingSubscriptionSchedule(subscription.id),
 	]);
 	const prorationCredit =
 		credit === undefined ? null : (credit as CustomerBalanceTransactionRow);
+	const pendingPrices = await readPricesById(
+		ctx,
+		(pending?.phases ?? []).flatMap((phase) =>
+			phase.items.map((item) => item.price_id),
+		),
+	);
 
 	const intentsNewestFirst = [...intents].sort(
 		(a, b) => b.created_at - a.created_at,
@@ -5177,6 +5198,25 @@ export const readSubscriptionDetail = async (
 			quantity: item.quantity,
 			seats,
 		})),
+		pendingChange:
+			pending === null || pending.next_phase_at === null
+				? null
+				: {
+						scheduleId: pending.id,
+						nextPhaseAt: isoFromUnix(pending.next_phase_at),
+						phases: pending.phases
+							.filter((phase) => phase.applied_at === null)
+							.map((phase) => ({
+								startsAt: isoFromUnix(phase.start_date),
+								items: phase.items.map((item) => ({
+									priceId: item.price_id,
+									productName:
+										pendingPrices.get(item.price_id)?.productName ??
+										item.price_id,
+									quantity: item.quantity,
+								})),
+							})),
+					},
 		invoices: await toInvoiceSummaries(ctx, invoices.data),
 		paymentIntents: await toPaymentIntentSummaries(
 			ctx,
@@ -5244,17 +5284,22 @@ export const toCheckoutSessionSummary = (
 	};
 };
 
-const readCheckoutPrices = async (
+const readCheckoutPrices = (
 	ctx: DomainContext,
 	sessions: SdkCheckoutSession[],
-): Promise<Map<string, CheckoutPrice>> => {
-	const unique = [
-		...new Set(
-			sessions.flatMap((session) =>
-				session.line_items.map((line) => line.price_id),
-			),
+): Promise<Map<string, CheckoutPrice>> =>
+	readPricesById(
+		ctx,
+		sessions.flatMap((session) =>
+			session.line_items.map((line) => line.price_id),
 		),
-	];
+	);
+
+const readPricesById = async (
+	ctx: DomainContext,
+	priceIds: string[],
+): Promise<Map<string, CheckoutPrice>> => {
+	const unique = [...new Set(priceIds)];
 	if (unique.length === 0) return new Map();
 	const found = await ctx.adapter.findMany({
 		model: "prices",
