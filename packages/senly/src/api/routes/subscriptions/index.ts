@@ -116,6 +116,7 @@ import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
+import { scheduleSubscriptionPhases } from "../subscription-schedules";
 import {
 	markSubscriptionInvoicesUncollectibleInTransaction,
 	runUncollectibleInvoiceEffects,
@@ -1419,6 +1420,13 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 												'Moves the trial end of a TRIALING subscription to this Unix timestamp in seconds, or ends the trial within a minute with "now".',
 										},
 										trial_settings: trialSettingsOpenApi,
+										apply_at: {
+											type: "string",
+											enum: ["now", "period_end"],
+											default: "now",
+											description:
+												"period_end keeps the current items until the period ends and creates a subscription schedule that swaps in the new items at renewal. The response then carries the schedule. Only items and metadata go with period_end.",
+										},
 										metadata: {
 											type: "object",
 											additionalProperties: {
@@ -1441,12 +1449,13 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 					},
 					responses: {
 						"200": {
-							description: "Subscription updated successfully",
+							description:
+								"Subscription updated. With apply_at period_end the items stay unchanged and schedule holds the pending change.",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: {
-										$ref: "#/components/schemas/Subscription",
+										$ref: "#/components/schemas/SubscriptionScheduledUpdate",
 									},
 									example: {
 										...subscriptionExample,
@@ -1547,6 +1556,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 				proration_behavior,
 				trial_end,
 				trial_settings,
+				apply_at,
 				metadata,
 			} = ctx.body;
 
@@ -1574,6 +1584,16 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 						409,
 						{ status: existing.status },
 					);
+				}
+
+				if (apply_at === "period_end" && items !== undefined) {
+					const schedule = await scheduleSubscriptionPhases(ctx, existing, {
+						phases: [{ items }],
+						metadata,
+						route,
+						startedAt,
+					});
+					return ctx.json({ ...existing, schedule }, { status: 200 });
 				}
 
 				const previousAttributes: Record<string, unknown> = {};

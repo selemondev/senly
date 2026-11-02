@@ -4,68 +4,68 @@ import * as z from "zod";
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
 
-const MetadataSchema = metadataSchema;
-const ScheduleStatusSchema = z.enum(
-	Object.values(SubscriptionScheduleStatus) as [string, ...string[]],
-);
+const ScheduleStatusSchema = z.enum(SubscriptionScheduleStatus);
 const SubscriptionScheduleIdSchema = publicIdSchema("ss");
 const SubscriptionIdSchema = publicIdSchema("sub");
 const CustomerIdSchema = publicIdSchema("cus");
 const PriceIdSchema = publicIdSchema("price");
-const PaymentMethodIdSchema = publicIdSchema("pm");
 const TimestampSchema = z.number().int();
-const QuantitySchema = z.number().int();
-const SubscriptionScheduleIdRequestSchema = z.object({
-	id: SubscriptionScheduleIdSchema,
+
+export const SUBSCRIPTION_SCHEDULE_MAX_PHASES = 10;
+
+export const subscriptionSchedulePhaseItemSchema = z.object({
+	price_id: PriceIdSchema,
+	quantity: z.number().int().min(1).default(1),
 });
 
-export const subscriptionScheduleCreateSchema = z
-	.object({
-		subscription_id: SubscriptionIdSchema,
-		customer_id: CustomerIdSchema,
-		scheduled_at: TimestampSchema,
-		new_price_id: PriceIdSchema.optional(),
-		new_quantity: QuantitySchema.min(1).optional(),
-		new_payment_method_id: PaymentMethodIdSchema.optional(),
-		cancel_at_scheduled_time: z.boolean().optional(),
-		metadata: MetadataSchema.optional(),
-	})
-	.refine(
-		(data) =>
-			data.new_price_id ||
-			data.new_quantity ||
-			data.new_payment_method_id ||
-			data.cancel_at_scheduled_time,
-		{
-			message:
-				"At least one change must be specified (new_price_id, new_quantity, new_payment_method_id, or cancel_at_scheduled_time)",
-		},
-	);
+export const subscriptionSchedulePhaseRequestSchema = z.object({
+	items: z.array(subscriptionSchedulePhaseItemSchema).min(1),
+	iterations: z.number().int().min(1).optional(),
+});
 
-export const subscriptionScheduleRetrieveSchema =
-	SubscriptionScheduleIdRequestSchema;
-
-export const subscriptionScheduleUpdateSchema = z
-	.object({
-		scheduled_at: TimestampSchema.optional(),
-		new_price_id: PriceIdSchema.optional(),
-		new_quantity: QuantitySchema.min(1).optional(),
-		new_payment_method_id: PaymentMethodIdSchema.optional(),
-		cancel_at_scheduled_time: z.boolean().optional(),
-		metadata: MetadataSchema.optional(),
-	})
-	.refine((data) => Object.values(data).some((val) => val !== undefined), {
-		message: "At least one field must be provided",
+export const subscriptionSchedulePhasesSchema = z
+	.array(subscriptionSchedulePhaseRequestSchema)
+	.min(1)
+	.max(SUBSCRIPTION_SCHEDULE_MAX_PHASES)
+	.superRefine((phases, issue) => {
+		const last = phases.length - 1;
+		for (const [index, phase] of phases.entries()) {
+			const priceIds = phase.items.map((item) => item.price_id);
+			if (new Set(priceIds).size !== priceIds.length) {
+				issue.addIssue({
+					code: "custom",
+					path: [index, "items"],
+					message:
+						"Each price appears once per phase; set its quantity instead",
+				});
+			}
+			if (index < last && phase.iterations === undefined) {
+				issue.addIssue({
+					code: "custom",
+					path: [index, "iterations"],
+					message: "iterations is required on every phase except the last one",
+				});
+			}
+			if (index === last && phase.iterations !== undefined) {
+				issue.addIssue({
+					code: "custom",
+					path: [index, "iterations"],
+					message:
+						"The last phase runs until the subscription changes again; remove iterations from it",
+				});
+			}
+		}
 	});
 
-export const subscriptionScheduleReleaseSchema =
-	SubscriptionScheduleIdRequestSchema;
+export const subscriptionScheduleCreateSchema = z.object({
+	subscription_id: SubscriptionIdSchema,
+	phases: subscriptionSchedulePhasesSchema,
+	metadata: metadataSchema.optional(),
+});
 
-export const subscriptionScheduleCancelSchema =
-	SubscriptionScheduleIdRequestSchema;
-
-export const subscriptionScheduleDeleteSchema =
-	SubscriptionScheduleIdRequestSchema;
+export const subscriptionScheduleRetrieveSchema = z.object({
+	id: SubscriptionScheduleIdSchema,
+});
 
 export const subscriptionScheduleListSchema = z
 	.object({
@@ -80,21 +80,37 @@ export const subscriptionScheduleListSchema = z
 		message: "starting_after and ending_before are mutually exclusive",
 	});
 
+export const subscriptionSchedulePhaseResponseSchema = z.object({
+	start_date: TimestampSchema,
+	end_date: TimestampSchema.nullable(),
+	iterations: z.number().int().nullable(),
+	items: z.array(
+		z.object({
+			price_id: PriceIdSchema,
+			quantity: z.number().int(),
+		}),
+	),
+	applied_at: TimestampSchema.nullable(),
+});
+
+export const subscriptionScheduleLastErrorSchema = z.object({
+	code: z.string(),
+	message: z.string(),
+});
+
 export const subscriptionScheduleResponseSchema = z.object({
 	id: SubscriptionScheduleIdSchema,
 	object: z.literal("subscription_schedule"),
 	subscription_id: SubscriptionIdSchema,
 	customer_id: CustomerIdSchema,
 	status: ScheduleStatusSchema,
-	scheduled_at: TimestampSchema,
-	new_price_id: PriceIdSchema.nullable(),
-	new_quantity: QuantitySchema.nullable(),
-	new_payment_method_id: PaymentMethodIdSchema.nullable(),
-	cancel_at_scheduled_time: z.boolean(),
-	executed_at: TimestampSchema.nullable(),
+	phases: z.array(subscriptionSchedulePhaseResponseSchema),
+	next_phase_at: TimestampSchema.nullable(),
+	completed_at: TimestampSchema.nullable(),
+	canceled_at: TimestampSchema.nullable(),
 	failed_at: TimestampSchema.nullable(),
-	error: z.string().nullable(),
-	metadata: MetadataSchema,
+	last_error: subscriptionScheduleLastErrorSchema.nullable(),
+	metadata: metadataSchema,
 	created_at: TimestampSchema,
 	updated_at: TimestampSchema.nullable(),
 });
@@ -106,39 +122,27 @@ export const subscriptionScheduleListResponseSchema = z.object({
 	url: z.string(),
 });
 
-export const subscriptionScheduleDeleteResponseSchema = z.object({
-	id: SubscriptionScheduleIdSchema,
-	object: z.literal("subscription_schedule"),
-	deleted: z.literal(true),
-});
-
+export type SubscriptionSchedulePhaseRequest = z.infer<
+	typeof subscriptionSchedulePhaseRequestSchema
+>;
 export type SubscriptionScheduleCreateRequest = z.infer<
 	typeof subscriptionScheduleCreateSchema
 >;
 export type SubscriptionScheduleRetrieveRequest = z.infer<
 	typeof subscriptionScheduleRetrieveSchema
 >;
-export type SubscriptionScheduleUpdateRequest = z.infer<
-	typeof subscriptionScheduleUpdateSchema
->;
-export type SubscriptionScheduleReleaseRequest = z.infer<
-	typeof subscriptionScheduleReleaseSchema
->;
-export type SubscriptionScheduleCancelRequest = z.infer<
-	typeof subscriptionScheduleCancelSchema
->;
-export type SubscriptionScheduleDeleteRequest = z.infer<
-	typeof subscriptionScheduleDeleteSchema
->;
 export type SubscriptionScheduleListRequest = z.infer<
 	typeof subscriptionScheduleListSchema
+>;
+export type SubscriptionSchedulePhaseResponse = z.infer<
+	typeof subscriptionSchedulePhaseResponseSchema
+>;
+export type SubscriptionScheduleLastError = z.infer<
+	typeof subscriptionScheduleLastErrorSchema
 >;
 export type SubscriptionScheduleResponse = z.infer<
 	typeof subscriptionScheduleResponseSchema
 >;
 export type SubscriptionScheduleListResponse = z.infer<
 	typeof subscriptionScheduleListResponseSchema
->;
-export type SubscriptionScheduleDeleteResponse = z.infer<
-	typeof subscriptionScheduleDeleteResponseSchema
 >;

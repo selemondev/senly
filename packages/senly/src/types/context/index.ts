@@ -166,12 +166,8 @@ import type {
 	SubscriptionPauseRequest,
 	SubscriptionResponse as PublicSubscriptionResponse,
 	SubscriptionResumeRequest,
-	SubscriptionScheduleCancelRequest,
-	SubscriptionScheduleCreateRequest,
-	SubscriptionScheduleDeleteResponse,
 	SubscriptionScheduleListResponse,
 	SubscriptionScheduleResponse,
-	SubscriptionScheduleUpdateRequest,
 	SubscriptionSeatListResponse,
 	SubscriptionSeatResponse,
 	SubscriptionUpdateRequest,
@@ -198,7 +194,7 @@ import type { Metadata } from "@/core/utils/metadata";
 
 import type { DBAdapter, DBTransactionAdapter } from "../db/adapter";
 import type { SenlyDBSchema } from "../db/db.interface";
-import type { DbWebhookDelivery } from "../db/schema/db";
+import type { DbSubscriptionItem, DbWebhookDelivery } from "../db/schema/db";
 import type { SenlyOptions } from "../init";
 import type { InternalQueues } from "../queues.interface";
 import type { StorageAdapter } from "../storage";
@@ -245,6 +241,20 @@ export type TestClockFailure = {
 	message: string;
 	context: Record<string, unknown>;
 };
+
+/** One phase to store on a new schedule; it starts where the previous phase's iterations end. */
+export type SubscriptionSchedulePhasePlan = {
+	iterations: number | null;
+	items: { price_id: string; quantity: number }[];
+};
+
+/** What applying a due schedule phase at a renewal boundary did. */
+export type SubscriptionScheduleTransition = {
+	outcome: "applied" | "completed" | "failed";
+	schedule: SubscriptionScheduleResponse;
+	previous: SubscriptionScheduleResponse;
+};
+
 export type TestClockResponse = {
 	id: string;
 	object: "test_clock";
@@ -1802,38 +1812,35 @@ export interface InternalAdapter<
 	): Promise<EntitlementOverrideResponse | null>;
 	deleteEntitlementOverride(override_id: string): Promise<boolean>;
 
-	createSubscriptionSchedule(
-		schedule: SubscriptionScheduleCreateRequest,
-	): Promise<SubscriptionScheduleResponse>;
+	createSubscriptionSchedule(schedule: {
+		subscription_id: string;
+		customer_id: string;
+		phases: SubscriptionSchedulePhasePlan[];
+		metadata?: Metadata;
+	}): Promise<SubscriptionScheduleResponse>;
 	findSubscriptionScheduleById(
 		schedule_id: string,
 	): Promise<SubscriptionScheduleResponse | null>;
-	updateSubscriptionSchedule(
-		schedule_id: string,
-		data: SubscriptionScheduleUpdateRequest,
-	): Promise<SubscriptionScheduleResponse>;
-	cancelSubscriptionSchedule(
-		schedule_id: string,
-		data?: SubscriptionScheduleCancelRequest,
-	): Promise<SubscriptionScheduleResponse>;
-	deleteSubscriptionSchedule(
-		schedule_id: string,
-	): Promise<SubscriptionScheduleDeleteResponse>;
+	findPendingSubscriptionSchedule(
+		subscription_id: string,
+	): Promise<SubscriptionScheduleResponse | null>;
 	listSubscriptionSchedules(
 		limit?: number,
 		starting_after?: string,
 		ending_before?: string,
 		where?: {
 			subscription_id?: string;
+			customer_id?: string;
 			status?: SubscriptionScheduleStatus;
 		},
 	): Promise<AdapterList<SubscriptionScheduleListResponse>>;
-	findSubscriptionSchedulesBySubscription(
+	cancelSubscriptionSchedule(
+		schedule_id: string,
+	): Promise<SubscriptionScheduleResponse | null>;
+	applyDueSubscriptionSchedule(
 		subscription_id: string,
-	): Promise<SubscriptionScheduleResponse[]>;
-	findPendingSubscriptionSchedules(
-		before: Date,
-	): Promise<SubscriptionScheduleResponse[]>;
+		boundary: Date,
+	): Promise<SubscriptionScheduleTransition | null>;
 
 	createTransaction(transaction: {
 		customer_id: string;
