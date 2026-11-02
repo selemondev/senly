@@ -165,7 +165,11 @@ describe.skipIf(unavailable !== null)(
 				(intent) => intent?.status === PaymentIntentStatus.FAILED,
 			);
 			expect(failed?.test_clock_id).toBe(clock.id);
-			expect(failed?.last_error).toMatchObject({ code: "insufficient_funds" });
+			expect(failed?.last_error).toMatchObject({
+				type: "payment_error",
+				code: "insufficient_funds",
+				provider_code: "1",
+			});
 
 			const { rows: events } = await database.pool.query<{
 				event_type: string;

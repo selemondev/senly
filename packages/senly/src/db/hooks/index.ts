@@ -99,7 +99,7 @@ export const getAdapterOperations = (
 			limit?: number;
 			offset?: number;
 			sortBy?: { field: string; direction: "asc" | "desc" };
-			lock?: "share";
+			lock?: "share" | "update";
 		},
 	): Promise<Array<ModelMap[M]["select"]>> => {
 		return (await getCtx()).findMany({

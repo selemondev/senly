@@ -44,7 +44,14 @@ describe("GET /benefits active filter", () => {
 			statusCode: 400,
 			body: {
 				code: "VALIDATION_ERROR",
-				message: expect.stringContaining("[query.active]"),
+				message: "active must be true or false.",
+				errors: [
+					{
+						param: "active",
+						location: "query",
+						message: "active must be true or false.",
+					},
+				],
 			},
 		});
 	});

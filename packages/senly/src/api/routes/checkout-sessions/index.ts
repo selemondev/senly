@@ -1,4 +1,11 @@
-import { ApiError, IdempotencyKeyRequiredError } from "@senly/errors";
+import {
+	ApiError,
+	CHECKOUT_PROMPT_PENDING_GUIDANCE,
+	CHECKOUT_SESSION_NOT_PAYABLE_REASONS,
+	checkoutSessionNotPayableGuidance,
+	customerPaymentMessage,
+	IdempotencyKeyRequiredError,
+} from "@senly/errors";
 import {
 	AuditAction,
 	AuditActor,
@@ -20,18 +27,22 @@ import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
+import {
+	type BetterCallOpenAPISchema,
+	openapi,
+	publicIdOpenApi,
+} from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
+	validationErrorProperties,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { withCheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
 import { expireOpenCheckoutSession } from "@/core/checkout/expire-session";
-import { buyerPaymentFailureMessage } from "@/core/checkout/payment-failure";
 import { nowUnix, runWithClock } from "@/core/context/clock";
 import {
 	claimIdempotencyRecord,
@@ -53,13 +64,18 @@ import {
 	checkoutSessionLineItemListRequestSchema,
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
-import type { InternalAdapter } from "@/core/types/context";
+import type {
+	CheckoutSessionLineAmount,
+	InternalAdapter,
+} from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
 import {
+	checkoutPaymentDescription,
 	paymentPhoneNumberRequestBody,
 	paymentPromptLimitResponse,
+	refusePromptOnOtherPhone,
 	requirePaymentPhoneNumber,
 	requirePayQueues,
 	RETRYABLE_PRIOR_INTENT_STATUSES,
@@ -105,7 +121,6 @@ const checkoutSessionPublicExample = {
 	id: "cs_01923f3a-7c2e-7000-8000-000000000060",
 	object: "checkout_session",
 	mode: "PAYMENT",
-	customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
 	public_token: "cs_pub_9Vk2sQ7pXn4TzL8mCbR1dHwYqF3jN0aE",
 	status: "OPEN",
 	url: "https://pay.example.co.ke/checkout/cs_pub_9Vk2sQ7pXn4TzL8mCbR1dHwYqF3jN0aE",
@@ -116,7 +131,6 @@ const checkoutSessionPublicExample = {
 	},
 	success_url: "/checkout/success",
 	cancel_url: "/checkout/cancel",
-	payment_intent_id: null,
 	subscription_id: null,
 	line_items: [
 		{
@@ -124,32 +138,121 @@ const checkoutSessionPublicExample = {
 			object: "checkout_session_line_item",
 			session_id: "cs_01923f3a-7c2e-7000-8000-000000000060",
 			price_id: "price_01923f3a-7c2e-7000-8000-000000000020",
-			quantity: 1,
+			quantity: 2,
 			created_at: 1756290000,
+			description: "Field guide to Kenyan birds",
+			unit_amount: 150_000,
+			amount: 300_000,
+			tax_amount: 48_000,
 		},
 	],
+	currency: "KES",
+	amount_subtotal: 300_000,
+	amount_tax: 48_000,
+	amount_total: 348_000,
 	expires_at: 1756376400,
-	metadata: {},
 	created_at: 1756290000,
 	updated_at: null,
 	completed_at: null,
 	payment: null,
 };
 
+const checkoutRefusalContextOpenApi: BetterCallOpenAPISchema = {
+	type: "object",
+	properties: {
+		reason: {
+			type: "string",
+			enum: [...CHECKOUT_SESSION_NOT_PAYABLE_REASONS],
+		},
+		expired_at: {
+			type: "integer",
+			description: "Unix time the session expired, for reason expired",
+		},
+		phone: {
+			type: "string",
+			description:
+				"The phone holding the open prompt, masked as 07••••3813, for PAYMENT_IN_PROGRESS",
+		},
+	},
+};
+
 const checkoutSessionErrorResponse = (
 	description: string,
 	codes: string[],
+	context?: BetterCallOpenAPISchema,
 ) => ({
 	description,
 	headers: { ...commonHeaders },
 	content: {
 		"application/json": {
-			schema: errorSchema("invalid_request_error", codes),
+			schema: context
+				? errorSchema("invalid_request_error", codes, { context })
+				: errorSchema("invalid_request_error", codes),
 		},
 	},
 });
 
 class PaymentAttemptSuperseded extends Error {}
+
+const checkoutRefusal = (
+	refused: Parameters<typeof checkoutSessionNotPayableGuidance>[0],
+	message: string,
+	status: 400 | 409 | 410,
+	code = "CHECKOUT_SESSION_NOT_PAYABLE",
+	extra: Record<string, unknown> = {},
+): ApiError => {
+	const error = new ApiError(message, code, status, {
+		reason: refused.reason,
+		...extra,
+	});
+	error.guidance = checkoutSessionNotPayableGuidance(refused);
+	return error;
+};
+
+const closedSessionRefusal = (
+	session: {
+		status: string;
+		expires_at: number;
+		updated_at: number | null;
+	} | null,
+): ApiError => {
+	if (session?.status === CheckoutSessionStatus.COMPLETE) {
+		return checkoutRefusal(
+			{ reason: "complete" },
+			"This checkout session is already paid.",
+			410,
+		);
+	}
+	if (
+		session &&
+		(session.status === CheckoutSessionStatus.EXPIRED ||
+			session.expires_at <= nowUnix())
+	) {
+		const expiredAt =
+			session.status === CheckoutSessionStatus.EXPIRED
+				? Math.min(session.updated_at ?? session.expires_at, session.expires_at)
+				: session.expires_at;
+		const at = new Date(expiredAt * 1000);
+		return checkoutRefusal(
+			{ reason: "expired", expiredAt: at },
+			`This checkout session expired at ${at.toISOString()}.`,
+			410,
+			"CHECKOUT_SESSION_NOT_PAYABLE",
+			{ expired_at: expiredAt },
+		);
+	}
+	return checkoutRefusal(
+		{ reason: "not_open" },
+		"This checkout session is no longer open.",
+		410,
+	);
+};
+
+const sumCheckoutLines = (lines: readonly CheckoutSessionLineAmount[]) => {
+	const subtotal = lines.reduce((sum, line) => sum + line.amount, 0);
+	const tax = lines.reduce((sum, line) => sum + line.tax_amount, 0);
+	return { subtotal, tax, total: subtotal + tax };
+};
 
 const findPublicPayment = async (
 	internalAdapter: InternalAdapter,
@@ -165,7 +268,7 @@ const findPublicPayment = async (
 	return {
 		status: intent.status,
 		failure_code: failureCode,
-		failure_message: buyerPaymentFailureMessage(failureCode),
+		failure_message: customerPaymentMessage(failureCode),
 	};
 };
 
@@ -246,18 +349,18 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 										checkout: {
 											type: "object",
 											description:
-												"Optional checkout-link configuration for generating a merchant-owned checkout URL.",
+												"Builds a checkout link on the merchant's own site. The link is base_url, then path, then '/', then the session's public_token: base_url 'https://shop.example.co.ke' with no path gives 'https://shop.example.co.ke/checkout/cs_pub_…'. The session's url and checkout_link hold the result.",
 											properties: {
 												base_url: {
 													type: "string",
 													format: "uri",
 													description:
-														"The merchant base URL used to build the checkout link.",
+														"The merchant URL the link starts with. Its query string, fragment and trailing slashes are dropped, and its path is kept: 'https://shop.example.co.ke/store/' gives links under 'https://shop.example.co.ke/store/checkout/'.",
 												},
 												path: {
 													type: "string",
 													description:
-														"The merchant checkout route prefix. Defaults to '/checkout'.",
+														"The route on the merchant site that shows the checkout page, placed between base_url and the public token. Defaults to '/checkout'. '/' puts the token straight after base_url.",
 												},
 											},
 											required: ["base_url"],
@@ -324,12 +427,14 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 															"INVALID_FIELD_TYPE",
 															"LINE_ITEMS_REQUIRED",
 															"PRICE_TYPE_MISMATCH",
+															"VALIDATION_ERROR",
 														],
 													},
 													message: { type: "string" },
+													...validationErrorProperties,
 													request_id: { type: "string" },
 												},
-												required: ["type", "code", "message"],
+												required: ["type", "code", "message", "request_id"],
 											},
 										},
 									},
@@ -362,34 +467,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 													message: { type: "string" },
 													request_id: { type: "string" },
 												},
-												required: ["type", "code", "message"],
-											},
-										},
-									},
-								},
-							},
-						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["validation_error"],
-													},
-													code: { type: "string" },
-													message: { type: "string" },
-													param: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message"],
+												required: ["type", "code", "message", "request_id"],
 											},
 										},
 									},
@@ -688,7 +766,7 @@ export const retrieveCheckoutSession = (rateLimiter: RateLimiters) =>
 													message: { type: "string" },
 													request_id: { type: "string" },
 												},
-												required: ["type", "code", "message"],
+												required: ["type", "code", "message", "request_id"],
 											},
 										},
 									},
@@ -736,7 +814,7 @@ export const retrieveCheckoutSessionByPublicToken = (
 					summary: "Retrieve a session by token",
 					tags: ["Checkout Sessions"],
 					description:
-						"Retrieve a checkout session by its public token for checkout page loading.",
+						"Retrieve a checkout session by its public token, for the merchant's checkout page. Each line shows the product name, unit price, quantity, line total and product tax. amount_total is the amount POST /checkout/sessions/public/{token}/pay charges. The customer, payment intent and metadata are not returned.",
 					parameters: [
 						{
 							name: "token",
@@ -782,7 +860,7 @@ export const retrieveCheckoutSessionByPublicToken = (
 													message: { type: "string" },
 													request_id: { type: "string" },
 												},
-												required: ["type", "code", "message"],
+												required: ["type", "code", "message", "request_id"],
 											},
 										},
 									},
@@ -812,23 +890,47 @@ export const retrieveCheckoutSessionByPublicToken = (
 				);
 			}
 
+			const lines =
+				await ctx.context.internalAdapter.priceCheckoutSessionLineItems(
+					session.id,
+				);
+			const totals = sumCheckoutLines(lines);
+			const currencies = new Set(lines.map((line) => line.currency));
+			const currency =
+				currencies.size === 1 ? (lines[0]?.currency ?? null) : null;
+
 			return ctx.json(
 				{
 					id: session.id,
 					object: session.object,
 					mode: session.mode,
-					customer_id: session.customer_id,
 					public_token: session.public_token,
 					status: session.status,
 					url: session.url,
 					checkout_link: session.checkout_link,
 					success_url: session.success_url,
 					cancel_url: session.cancel_url,
-					payment_intent_id: session.payment_intent_id,
 					subscription_id: session.subscription_id,
-					line_items: session.line_items,
+					line_items: session.line_items.map((item, index) => {
+						const line = lines[index];
+						if (!line || line.price_id !== item.price_id) {
+							throw new Error(
+								`Checkout session ${session.id} line ${item.id} was not priced`,
+							);
+						}
+						return {
+							...item,
+							description: line.description,
+							unit_amount: line.unit_amount,
+							amount: line.amount,
+							tax_amount: line.tax_amount,
+						};
+					}),
+					currency,
+					amount_subtotal: totals.subtotal,
+					amount_tax: totals.tax,
+					amount_total: totals.total,
 					expires_at: session.expires_at,
-					metadata: session.metadata,
 					created_at: session.created_at,
 					updated_at: session.updated_at,
 					completed_at: session.completed_at,
@@ -870,7 +972,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 					responses: {
 						"202": {
 							description:
-								"STK push sent, or a payment is already in progress; poll the session",
+								"STK push sent, or a payment from the same phone is already in progress; poll the session",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -898,23 +1000,28 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							"Invalid phone number, subscription session or nothing to pay",
 							[
 								"PHONE_NUMBER_REQUIRED",
+								"INVALID_PHONE_NUMBER",
 								"CHECKOUT_SESSION_MODE_NOT_SUPPORTED",
 								"CHECKOUT_SESSION_NOT_PAYABLE",
 							],
+							checkoutRefusalContextOpenApi,
 						),
 						"404": checkoutSessionErrorResponse("Checkout session not found", [
 							"CHECKOUT_SESSION_NOT_FOUND",
 						]),
 						"409": checkoutSessionErrorResponse(
-							"The session belongs to an agent order, or changed while the payment was starting",
+							"The session belongs to an agent order, a prompt is already waiting on another phone, or the session changed while the payment was starting",
 							[
 								"CHECKOUT_SESSION_NOT_PAYABLE",
+								"PAYMENT_IN_PROGRESS",
 								"PAYMENT_INTENT_ALREADY_PROCESSING",
 							],
+							checkoutRefusalContextOpenApi,
 						),
 						"410": checkoutSessionErrorResponse(
-							"The session is no longer open or has passed its expiry",
+							"The session is already paid, expired or no longer open; context.reason names which",
 							["CHECKOUT_SESSION_NOT_PAYABLE"],
+							checkoutRefusalContextOpenApi,
 						),
 						"429": paymentPromptLimitResponse,
 						"500": internalErrorResponse,
@@ -940,17 +1047,18 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 			}
 
 			if (session.mode === CheckoutSessionMode.SUBSCRIPTION) {
-				throw new ApiError(
+				throw checkoutRefusal(
+					{ reason: "subscription_mode" },
 					"Subscription checkout sessions are not paid through this route.",
-					"CHECKOUT_SESSION_MODE_NOT_SUPPORTED",
 					400,
+					"CHECKOUT_SESSION_MODE_NOT_SUPPORTED",
 				);
 			}
 
 			if (await internalAdapter.findAgentOrderByCheckoutSessionId(session.id)) {
-				throw new ApiError(
+				throw checkoutRefusal(
+					{ reason: "agent_order" },
 					"This checkout session belongs to an agent order; the agent order pays it.",
-					"CHECKOUT_SESSION_NOT_PAYABLE",
 					409,
 				);
 			}
@@ -958,16 +1066,11 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 			return await runWithClock(
 				await resolveRowClock(internalAdapter, session.test_clock_id),
 				async () => {
-					const notPayable = new ApiError(
-						"This checkout session can no longer be paid.",
-						"CHECKOUT_SESSION_NOT_PAYABLE",
-						410,
-					);
 					if (
 						session.status !== CheckoutSessionStatus.OPEN ||
 						session.expires_at <= nowUnix()
 					) {
-						throw notPayable;
+						throw closedSessionRefusal(session);
 					}
 
 					const lines = await internalAdapter.priceCheckoutSessionLineItems(
@@ -979,22 +1082,21 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 								line.type !== Price.ONE_TIME || line.currency !== Currency.KES,
 						)
 					) {
-						throw new ApiError(
+						throw checkoutRefusal(
+							{ reason: "unsupported_price" },
 							"Only one-time KES prices can be paid through a checkout link.",
-							"CHECKOUT_SESSION_NOT_PAYABLE",
 							400,
 						);
 					}
-					const netAmount = lines.reduce((sum, line) => sum + line.amount, 0);
-					const taxAmount = lines.reduce(
-						(sum, line) => sum + line.tax_amount,
-						0,
-					);
-					const amount = netAmount + taxAmount;
+					const {
+						subtotal: netAmount,
+						tax: taxAmount,
+						total: amount,
+					} = sumCheckoutLines(lines);
 					if (amount <= 0) {
-						throw new ApiError(
+						throw checkoutRefusal(
+							{ reason: "nothing_due" },
 							"This checkout session has nothing to pay.",
-							"CHECKOUT_SESSION_NOT_PAYABLE",
 							400,
 						);
 					}
@@ -1019,6 +1121,10 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 						existingPaymentIntent &&
 						!RETRYABLE_PRIOR_INTENT_STATUSES.has(existingPaymentIntent.status)
 					) {
+						refusePromptOnOtherPhone(existingPaymentIntent, phoneNumber, {
+							noun: "checkout session",
+							guidance: CHECKOUT_PROMPT_PENDING_GUIDANCE,
+						});
 						return pendingResponse();
 					}
 
@@ -1039,7 +1145,10 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 											phone_number: phoneNumber,
 											customer_id: session.customer_id,
 											provider: PaymentProviders.DARAJA,
-											description: `Checkout session ${session.id}`,
+											description: checkoutPaymentDescription(
+												session.id,
+												lines,
+											),
 											metadata: { checkout_session_id: session.id },
 										});
 
@@ -1058,6 +1167,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 									await consumeStkPromptAllowance(ctx.context, {
 										paymentLinkId: session.id,
 										phoneNumber,
+										testClockId: paymentIntent.test_clock_id,
 									});
 
 									return paymentIntent;
@@ -1094,7 +1204,18 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							session.id,
 						);
 						if (current?.status !== CheckoutSessionStatus.OPEN) {
-							throw notPayable;
+							throw closedSessionRefusal(current);
+						}
+						const winner = current.payment_intent_id
+							? await internalAdapter.findPaymentIntentById(
+									current.payment_intent_id,
+								)
+							: null;
+						if (winner) {
+							refusePromptOnOtherPhone(winner, phoneNumber, {
+								noun: "checkout session",
+								guidance: CHECKOUT_PROMPT_PENDING_GUIDANCE,
+							});
 						}
 						return pendingResponse();
 					}
@@ -1294,7 +1415,7 @@ export const listCheckoutSessions = (rateLimiter: RateLimiters) =>
 													message: { type: "string" },
 													request_id: { type: "string" },
 												},
-												required: ["type", "code", "message"],
+												required: ["type", "code", "message", "request_id"],
 											},
 										},
 									},
@@ -1390,7 +1511,7 @@ export const expireCheckoutSession = (rateLimiter: RateLimiters) =>
 													message: { type: "string" },
 													request_id: { type: "string" },
 												},
-												required: ["type", "code", "message"],
+												required: ["type", "code", "message", "request_id"],
 											},
 										},
 									},
@@ -1419,7 +1540,7 @@ export const expireCheckoutSession = (rateLimiter: RateLimiters) =>
 													message: { type: "string" },
 													request_id: { type: "string" },
 												},
-												required: ["type", "code", "message"],
+												required: ["type", "code", "message", "request_id"],
 											},
 										},
 									},
@@ -1449,7 +1570,7 @@ export const expireCheckoutSession = (rateLimiter: RateLimiters) =>
 													message: { type: "string" },
 													request_id: { type: "string" },
 												},
-												required: ["type", "code", "message"],
+												required: ["type", "code", "message", "request_id"],
 											},
 										},
 									},
@@ -1640,7 +1761,7 @@ export const listCheckoutSessionLineItems = (rateLimiter: RateLimiters) =>
 													message: { type: "string" },
 													request_id: { type: "string" },
 												},
-												required: ["type", "code", "message"],
+												required: ["type", "code", "message", "request_id"],
 											},
 										},
 									},

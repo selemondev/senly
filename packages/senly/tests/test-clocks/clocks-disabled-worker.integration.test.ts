@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 
-import { TestClocksDisabledError } from "@senly/errors";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import {
 	CollectionMethod,
@@ -110,8 +109,6 @@ describe.skipIf(unavailable !== null)(
 			}
 		}, 120_000);
 
-		const refusalMessage = new TestClocksDisabledError().message;
-
 		const safaricomCalls = () =>
 			fetchSpy.mock.calls.filter(([input]) =>
 				urlOf(input).includes("safaricom.co.ke"),
@@ -193,8 +190,11 @@ describe.skipIf(unavailable !== null)(
 			);
 			expect(intent.test_clock_id).toBe(clock.id);
 			expect(intent.last_error).toMatchObject({
-				code: "TEST_CLOCKS_DISABLED",
-				message: refusalMessage,
+				type: "invalid_request_error",
+				code: "test_clocks_disabled",
+				message:
+					"Test clocks are turned off, and this payment belongs to a test clock customer.",
+				provider_code: null,
 			});
 			expect(
 				await eventsFor(EventsEnum.PAYMENT_INTENT_FAILED, intent.id),
@@ -260,7 +260,11 @@ describe.skipIf(unavailable !== null)(
 				},
 				{ timeout: 30_000, interval: 100 },
 			);
-			expect(refund.failure_reason).toBe(refusalMessage);
+			expect(refund.last_error).toMatchObject({
+				type: "invalid_request_error",
+				code: "test_clocks_disabled",
+				provider_code: null,
+			});
 
 			await expectFailedOnce(`refund-init-${refundId}`);
 			expect(safaricomCalls()).toHaveLength(0);

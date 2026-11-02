@@ -162,7 +162,7 @@ const dialectFromKysely = (kyselyDialect: unknown): SqlDialect | null => {
 
 export const openDatabase = async (
 	database: unknown,
-	source = "your billing file",
+	source = "the billing file",
 ): Promise<Database> => {
 	if (database === undefined || database === null) {
 		throw new CliError({

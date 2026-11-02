@@ -1,3 +1,4 @@
+import { API_ERROR_GUIDANCE } from "@senly/errors";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { initSenly } from "@/core/init/base";
@@ -239,11 +240,20 @@ describe("request body cap", () => {
 
 	const expectTooLarge = async (response: Response) => {
 		expect(response.status).toBe(413);
+		expect(response.headers.get("X-Request-Id")).toMatch(/^req_/);
 		expect(await response.json()).toMatchObject({
 			error: {
-				type: "api_error",
+				type: "invalid_request_error",
 				code: "REQUEST_BODY_TOO_LARGE",
 				status: 413,
+				request_id: response.headers.get("X-Request-Id"),
+				action: API_ERROR_GUIDANCE.REQUEST_BODY_TOO_LARGE?.action,
+				agent: {
+					retry: "none",
+					needs_customer: false,
+					instruction:
+						"Do not resend this body; send a body under 1 MB, or upload files through POST /benefits/:id/files.",
+				},
 			},
 		});
 	};
@@ -299,6 +309,8 @@ describe("request body cap", () => {
 		const response = await senly.handler(callbackRequest(streamOf(10)));
 
 		expect(response.status).toBe(400);
-		expect(JSON.stringify(await response.json())).toContain("Invalid JSON");
+		expect(await response.json()).toMatchObject({
+			error: { type: "invalid_request_error", code: "INVALID_JSON" },
+		});
 	});
 });

@@ -282,9 +282,8 @@ export const kyselyAdapter = (
 					if (offset !== undefined) {
 						query = query.offset(offset);
 					}
-					if (lock === "share") {
-						query = query.forShare();
-					}
+					if (lock === "share") query = query.forShare();
+					if (lock === "update") query = query.forUpdate();
 
 					const res = await query.selectAll().execute();
 					return asModel(res ?? []);

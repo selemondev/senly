@@ -2,7 +2,7 @@ import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CloudflarePlugin } from "@/core/plugins/tunnel";
 import { cloudflare } from "@/core/plugins/tunnel";
@@ -237,6 +237,154 @@ describe("tunnel plugin", () => {
 			}
 		}
 	});
+
+	const pidStub = async (script: (dir: string) => string) => {
+		const dir = join(
+			tmpdir(),
+			`senly-tunnel-pids-${process.pid}-${Math.random().toString(36).slice(2)}`,
+		);
+		await mkdir(dir, { recursive: true });
+		createdSandboxes.push(dir);
+		const binary = join(dir, "cloudflared-stub");
+		await writeFile(
+			binary,
+			`#!/bin/sh\necho $$ >> ${dir}/pids\n${script(dir)}`,
+		);
+		await chmod(binary, 0o755);
+		process.env.SENLY_TUNNEL_CLOUDFLARED_PATH = binary;
+		const pids = async () =>
+			(await readFile(join(dir, "pids"), "utf8").catch(() => ""))
+				.trim()
+				.split("\n")
+				.filter(Boolean)
+				.map(Number);
+		return { pids };
+	};
+
+	const isAlive = (pid: number) => {
+		try {
+			process.kill(pid, 0);
+			return true;
+		} catch {
+			return false;
+		}
+	};
+
+	const loggingCtx = () => {
+		const ctx = makeCtx();
+		const warnings: string[] = [];
+		const errors: unknown[] = [];
+		ctx.logger.warn = (message: string) => {
+			warnings.push(message);
+		};
+		ctx.logger.error = (...args: unknown[]) => {
+			errors.push(args);
+		};
+		return { ctx, warnings, errors };
+	};
+
+	it("keeps one connector and warns once when two inits race in the same process", async () => {
+		setEnv();
+		const { pids } = await pidStub(
+			() =>
+				'trap "exit 0" TERM\nsleep 0.3\necho "Registered tunnel connection" >&2\ni=0\nwhile [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done\n',
+		);
+		mockGlobalCloudflare();
+		const first = loggingCtx();
+		const second = loggingCtx();
+
+		try {
+			await Promise.all([
+				cloudflare().init?.(first.ctx),
+				cloudflare().init?.(second.ctx),
+			]);
+			await vi.waitFor(async () => expect(await pids()).toHaveLength(2));
+			await vi.waitFor(async () =>
+				expect((await pids()).filter(isAlive)).toHaveLength(1),
+			);
+			expect(first.warnings).toEqual([
+				"Tunnel connection stopped before it connected: a newer start of the app replaced it.",
+			]);
+			expect(second.warnings).toEqual([]);
+			expect([...first.errors, ...second.errors]).toEqual([]);
+		} finally {
+			for (const pid of (await pids()).filter(isAlive)) {
+				process.kill(pid, "SIGTERM");
+			}
+		}
+	});
+
+	it("streams tunnel.disconnected and tunnel.connected when cloudflared drops and reconnects", async () => {
+		setEnv();
+		const { pids } = await pidStub(
+			(dir) =>
+				`echo "Registered tunnel connection" >&2\nif [ "$(wc -l < ${dir}/pids)" -lt 2 ]; then exit 1; fi\ntrap "exit 0" TERM\ni=0\nwhile [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done\n`,
+		);
+		mockGlobalCloudflare();
+		const ctx = makeCtx();
+		const events: Array<{ type: string; data: unknown }> = [];
+		ctx.runtimeEvents.subscribe((event) => events.push(event));
+		const plugin = cloudflare();
+
+		try {
+			await plugin.init?.(ctx);
+			await vi.waitFor(
+				() =>
+					expect(events.map((event) => event.type)).toEqual([
+						"tunnel.connected",
+						"tunnel.disconnected",
+						"tunnel.connected",
+					]),
+				{ timeout: 3_000 },
+			);
+			expect(events[1]?.data).toEqual({
+				url: "https://senly.myapp.dev",
+				retryInMs: 1_000,
+			});
+			expect(await readStatus(plugin, ctx)).toMatchObject({
+				state: "connected",
+			});
+		} finally {
+			for (const pid of (await pids()).filter(isAlive)) {
+				process.kill(pid, "SIGTERM");
+			}
+		}
+	});
+
+	it.each(["SENLY_STUDIO", "SENLY_INTROSPECT"])(
+		"starts no connector when %s=1",
+		async (flag) => {
+			setEnv();
+			const { pids } = await pidStub(
+				() => 'echo "Registered tunnel connection" >&2\nsleep 30\n',
+			);
+			const fetched: string[] = [];
+			const realFetch = globalThis.fetch;
+			globalThis.fetch = (async (path: string | URL | Request) => {
+				fetched.push(String(path));
+				return envelope([]);
+			}) as typeof fetch;
+			stubs.push(realFetch);
+			const saved = process.env[flag];
+			process.env[flag] = "1";
+			const ctx = makeCtx();
+			const events: Array<{ type: string }> = [];
+			ctx.runtimeEvents.subscribe((event) => events.push(event));
+			const plugin = cloudflare();
+
+			try {
+				await plugin.init?.(ctx);
+			} finally {
+				if (saved === undefined) delete process.env[flag];
+				else process.env[flag] = saved;
+			}
+
+			expect(await pids()).toEqual([]);
+			expect(fetched).toEqual([]);
+			expect(events).toEqual([]);
+			expect(await readStatus(plugin, ctx)).toEqual({ state: "disabled" });
+		},
+	);
 
 	it("no-ops outside development", async () => {
 		setEnv();

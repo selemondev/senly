@@ -365,6 +365,11 @@ describe("doctor", () => {
 							message: "The pool is closed",
 							why: "Something ended it early.",
 							fix: "restart",
+							agent: {
+								retry: "none",
+								needs_customer: false,
+								instruction: "Restart.",
+							},
 						});
 					},
 				}),
@@ -494,6 +499,26 @@ describe("doctor", () => {
 		});
 
 		expect(takeRunNote()).toEqual({ database: "postgres", redis: "upstash" });
+	});
+
+	it("notes the framework and package manager it detects", async () => {
+		await put(
+			"package.json",
+			JSON.stringify({ dependencies: { hono: "^4.0.0" } }),
+		);
+		await put("pnpm-lock.yaml", "");
+		await billing(`{ database: {} }`);
+		takeRunNote();
+
+		await runChecks({
+			cwd: dir,
+			deps: { openDatabase: async () => emptyPostgres() },
+		});
+
+		expect(takeRunNote()).toMatchObject({
+			framework: "hono",
+			packageManager: "pnpm",
+		});
 	});
 
 	it("records a failed check as a failed run and exits 1", async () => {

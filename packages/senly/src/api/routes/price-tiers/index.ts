@@ -496,21 +496,6 @@ export const createPriceTiers = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										["VALIDATION_ERROR"],
-										{
-											includeParam: true,
-										},
-									),
-								},
-							},
-						},
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -728,21 +713,6 @@ export const replacePriceTiers = (rateLimiter: RateLimiters) =>
 									schema: errorSchema("invalid_request_error", [
 										"PRICE_NOT_FOUND",
 									]),
-								},
-							},
-						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										["VALIDATION_ERROR"],
-										{
-											includeParam: true,
-										},
-									),
 								},
 							},
 						},

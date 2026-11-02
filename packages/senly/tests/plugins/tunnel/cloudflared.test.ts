@@ -3,7 +3,7 @@ import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
 	resolveCloudflaredBinary,
@@ -160,5 +160,102 @@ describe("cloudflared connector", () => {
 		expect((await readFile(`${dir}/args`, "utf8")).trim()).toBe(
 			"tunnel --no-autoupdate --url http://localhost:4000 run --token tok",
 		);
+	});
+
+	it("settles ready as stopped when stopped before the child registers", async () => {
+		const binary = await writeStub(
+			'#!/bin/sh\ntrap "exit 0" TERM\nwhile :; do sleep 0.1; done\n',
+		);
+		created.push(binary);
+		const errors: string[] = [];
+
+		const connector = startConnector({
+			binary,
+			token: "tok",
+			origin: "http://localhost:3000",
+			logger: {
+				info: () => {},
+				warn: () => {},
+				error: (message) => errors.push(message),
+			},
+		});
+		await sleep(100);
+		await connector.stop();
+
+		await expect(connector.ready).resolves.toBe("stopped");
+		expect(errors).toEqual([]);
+	});
+
+	it("reports a dropped connection and the reconnect", async () => {
+		const dir = sandbox();
+		mkdirSync(dir, { recursive: true });
+		created.push(dir);
+		const binary = await writeStub(
+			`#!/bin/sh\necho x >> ${dir}/runs\necho "Registered tunnel connection" >&2\nif [ "$(wc -l < ${dir}/runs)" -lt 2 ]; then exit 1; fi\ntrap "exit 0" TERM\nwhile :; do sleep 0.1; done\n`,
+		);
+		const drops: number[] = [];
+		let connections = 0;
+
+		const connector = startConnector({
+			binary,
+			token: "tok",
+			origin: "http://localhost:3000",
+			logger: { info: () => {}, warn: () => {}, error: () => {} },
+			onDisconnected: (retryInMs) => drops.push(retryInMs),
+			onConnected: () => {
+				connections += 1;
+			},
+		});
+		await expect(connector.ready).resolves.toBe("connected");
+		await vi.waitFor(() => expect(connections).toBe(2), { timeout: 3_000 });
+		await connector.stop();
+
+		expect(drops).toEqual([1_000]);
+	});
+
+	it("logs a restarted child that exits before registering without an unhandled rejection", async () => {
+		const dir = sandbox();
+		mkdirSync(dir, { recursive: true });
+		created.push(dir);
+		const binary = await writeStub(
+			`#!/bin/sh\necho x >> ${dir}/runs\nif [ "$(wc -l < ${dir}/runs)" -lt 2 ]; then echo "Registered tunnel connection" >&2; fi\nexit 1\n`,
+		);
+		const rejections: unknown[] = [];
+		const onRejection = (reason: unknown) => rejections.push(reason);
+		process.on("unhandledRejection", onRejection);
+		const errors: string[] = [];
+		let connections = 0;
+
+		try {
+			const connector = startConnector({
+				binary,
+				token: "tok",
+				origin: "http://localhost:3000",
+				logger: {
+					info: () => {},
+					warn: () => {},
+					error: (message) => errors.push(message),
+				},
+				onConnected: () => {
+					connections += 1;
+				},
+			});
+			await connector.ready;
+			await vi.waitFor(
+				async () =>
+					expect(
+						(await readFile(`${dir}/runs`, "utf8")).trim().split("\n").length,
+					).toBeGreaterThanOrEqual(2),
+				{ timeout: 3_000 },
+			);
+			await sleep(200);
+			await connector.stop();
+		} finally {
+			process.off("unhandledRejection", onRejection);
+		}
+
+		expect(rejections).toEqual([]);
+		expect(errors).toEqual([]);
+		expect(connections).toBe(1);
 	});
 });

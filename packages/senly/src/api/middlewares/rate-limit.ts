@@ -1,4 +1,5 @@
-import { ApiError } from "@senly/errors";
+import { ApiError, rateLimitGuidance } from "@senly/errors";
+import { isDevelopment } from "@senly/std-env";
 
 import { realClock } from "@/core/context/clock";
 import { isSimulatorRequest } from "@/core/providers/daraja/simulator/deliver";
@@ -25,7 +26,8 @@ export const RATE_LIMIT_CATEGORIES: ReadonlySet<string> = new Set(
 	Object.keys(DEFAULT_LIMITS),
 );
 
-const warnedMissingClientIp = new WeakSet<object>();
+// Fetch handlers get no socket address, so development skips this warning rather than telling loopback callers apart.
+let warnedMissingClientIp = false;
 
 export const describeWindow = (seconds: number): string => {
 	if (seconds % 3600 === 0) {
@@ -80,12 +82,13 @@ export const createSlidingWindowRateLimitMiddleware = (
 		const clientId = trustedIp ? toRateLimitClientId(trustedIp) : null;
 		if (
 			!clientId &&
-			resolveTrustedIpHeaders(ctx.context.options).length > 0 &&
-			!warnedMissingClientIp.has(ctx.context.logger)
+			!warnedMissingClientIp &&
+			!isDevelopment() &&
+			resolveTrustedIpHeaders(ctx.context.options).length > 0
 		) {
-			warnedMissingClientIp.add(ctx.context.logger);
+			warnedMissingClientIp = true;
 			ctx.context.logger.logWarning(
-				"A request carried no usable client IP in trustedIpHeaders, so it was rate limited in the bucket shared by every such caller. Check that your proxy sets one of those headers.",
+				"A request carried no usable client IP in trustedIpHeaders, so it was rate limited in the bucket shared by every such caller. Check that the proxy sets one of those headers.",
 				{
 					domain: "runtime",
 					action: "rate_limit.client_ip_missing",
@@ -126,6 +129,7 @@ export const createSlidingWindowRateLimitMiddleware = (
 				realClock.now().getTime(),
 			);
 			error.headers = { ...headers, "Retry-After": retryAfter.toString() };
+			error.guidance = rateLimitGuidance(retryAfter);
 			throw error;
 		}
 

@@ -216,7 +216,7 @@ describe("studio connector system routes", () => {
 		expect(entry).toMatchObject({
 			lane: "system",
 			op: "logs.stream",
-			actor: "studio:dev",
+			actor: "studio:development",
 			outcome: "error",
 			status: 401,
 			method: "GET",
@@ -271,7 +271,7 @@ describe("studio connector system routes", () => {
 		expect(entry).toMatchObject({
 			lane: "system",
 			op: "logs.stream",
-			actor: "studio:dev",
+			actor: "studio:development",
 			outcome: "ok",
 			status: 200,
 			method: "GET",

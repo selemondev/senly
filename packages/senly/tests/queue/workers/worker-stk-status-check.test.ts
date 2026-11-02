@@ -1,8 +1,16 @@
 import { describe, expect, test, vi } from "vitest";
 
 import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
+import { DarajaProviderError } from "@/core/providers/daraja/client";
 import { handlePaymentStatusCheck } from "@/core/queue/workers/worker";
+import { createRuntimeEvents } from "@/core/runtime/events";
 import type { InternalAdapter } from "@/core/types/context";
+
+const workerContext = {
+	runtimeEvents: createRuntimeEvents(),
+	options: {},
+	logger: console,
+} as never;
 
 const FINAL_FAILURE_CODES = [
 	"1",
@@ -44,7 +52,7 @@ const runStatusCheck = async (resultCode: string) => {
 			attempt: 1,
 			max_attempts: 3,
 		} as never,
-		{ options: {}, logger: console } as never,
+		workerContext,
 		intentAdapter as unknown as InternalAdapter,
 		{ payment: { add } } as never,
 		createProviderCircuitBreakers(),
@@ -97,5 +105,130 @@ describe("STK status check", () => {
 		const jobs = await runStatusCheck("4999");
 
 		expect(jobs.map(([, job]) => job.type)).toEqual(["status_check"]);
+	});
+});
+
+const runFinalStatusCheck = async (stkQuery: () => Promise<unknown>) => {
+	const updatePaymentIntent = vi.fn(async (_id: string, _patch: unknown) => {});
+	const add = vi.fn(async () => ({}));
+
+	await handlePaymentStatusCheck(
+		{
+			payment_intent_id: "pi_1",
+			provider: "DARAJA",
+			provider_account_id: "600000",
+			provider_transaction_id: "ws_CO_1",
+			attempt: 3,
+			max_attempts: 3,
+		} as never,
+		workerContext,
+		{
+			findPaymentIntentById: async () => ({
+				id: "pi_1",
+				amount: 100,
+				status: "PROCESSING",
+				provider_metadata: {},
+				provider_transaction_id: "ws_CO_1",
+				test_clock_id: null,
+			}),
+			updatePaymentIntent,
+		} as unknown as InternalAdapter,
+		{ payment: { add } } as never,
+		createProviderCircuitBreakers(),
+		() => ({ stkQuery }) as never,
+	);
+
+	expect(add).not.toHaveBeenCalled();
+	expect(updatePaymentIntent).toHaveBeenCalledTimes(1);
+	const patch = updatePaymentIntent.mock.calls[0]![1] as Record<
+		string,
+		unknown
+	>;
+	expect(patch).not.toHaveProperty("status");
+	return patch.last_error as Record<string, unknown>;
+};
+
+describe("STK status check that runs out of attempts", () => {
+	test("a Daraja HTTP 429 stores rate_limit_exceeded and keeps the intent processing", async () => {
+		const lastError = await runFinalStatusCheck(async () =>
+			DarajaProviderError(429, 429),
+		);
+
+		expect(lastError).toEqual({
+			type: "rate_limit_error",
+			code: "rate_limit_exceeded",
+			message:
+				"M-PESA turned the request away for too many requests in a short time.",
+			action:
+				"Wait 60 seconds before sending more requests; check the payment status before charging again.",
+			agent: {
+				retry: "after_wait",
+				wait_seconds: 60,
+				needs_customer: false,
+				instruction:
+					"Wait 60 seconds, then check GET /payment_intents/:id before sending any new payment request.",
+			},
+			url: "https://senly.app/docs/errors/rate-limit-exceeded",
+			provider_code: "429",
+			timestamp: expect.any(String),
+		});
+	});
+
+	test("a Daraja HTTP 503 stores provider_unavailable", async () => {
+		const lastError = await runFinalStatusCheck(async () =>
+			DarajaProviderError(503, 503),
+		);
+
+		expect(lastError).toMatchObject({
+			code: "provider_unavailable",
+			provider_code: "503",
+		});
+	});
+
+	test("a result that stays non-final stores payment_status_unknown with the raw code", async () => {
+		const lastError = await runFinalStatusCheck(async () => ({
+			ResponseCode: "0",
+			ResponseDescription: "The service request has been accepted successfully",
+			MerchantRequestID: "mr_1",
+			CheckoutRequestID: "ws_CO_1",
+			ResultCode: "4999",
+			ResultDesc: "The transaction is still under processing",
+		}));
+
+		expect(lastError).toMatchObject({
+			type: "provider_error",
+			code: "payment_status_unknown",
+			provider_code: "4999",
+		});
+		expect(JSON.stringify(lastError)).not.toContain("under processing");
+	});
+
+	test("a refused query stores the registry error for its response code", async () => {
+		const lastError = await runFinalStatusCheck(async () => ({
+			ResponseCode: "500.003.02",
+			ResponseDescription: "System is busy. Please try again in few minutes.",
+			MerchantRequestID: "mr_1",
+			CheckoutRequestID: "ws_CO_1",
+			ResultCode: "",
+			ResultDesc: "",
+		}));
+
+		expect(lastError).toMatchObject({
+			code: "provider_unavailable",
+			provider_code: "500.003.02",
+		});
+		expect(JSON.stringify(lastError)).not.toContain("System is busy");
+	});
+
+	test("a network failure stores payment_status_unknown", async () => {
+		const lastError = await runFinalStatusCheck(async () => {
+			throw new TypeError("fetch failed");
+		});
+
+		expect(lastError).toMatchObject({
+			code: "payment_status_unknown",
+			provider_code: null,
+		});
+		expect(JSON.stringify(lastError)).not.toContain("fetch failed");
 	});
 });

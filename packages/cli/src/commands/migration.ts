@@ -174,7 +174,7 @@ export const withMigrationPlan = async <T>(
 	const database = await openDatabase(loaded.instance.options.database, shown);
 	try {
 		const reading = output.spinner();
-		reading.start("Reading your database");
+		reading.start("Reading the database");
 		const live = await introspect({
 			dialect: database.dialect,
 			query: database.query,
@@ -187,7 +187,7 @@ export const withMigrationPlan = async <T>(
 				fix: cli("doctor"),
 			});
 		});
-		reading.stop("Read your database");
+		reading.stop("Read the database");
 		const plan = (acceptDataLoss: boolean): MigrationPlan =>
 			diffSchema({
 				schema: loaded.instance.$schema,

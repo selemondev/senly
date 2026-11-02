@@ -98,6 +98,7 @@ const root = defineCommand({
 					why: "w",
 					fix: "f",
 					exit: 3,
+					agent: { retry: "none", needs_customer: false, instruction: "Stop." },
 				});
 			},
 		}),
@@ -136,6 +137,11 @@ const root = defineCommand({
 			run: () => {
 				throw new Error("secret at /home/me/app");
 			},
+		}),
+		telemetry: defineCommand({
+			meta: { name: "telemetry", description: "Telemetry settings" },
+			args: { ...sharedArgs },
+			run: () => {},
 		}),
 	},
 });
@@ -326,6 +332,34 @@ describe("first-run notice", () => {
 		await exitOf(["greet", "--json"], telemetry);
 		expect(notice()).toBe("");
 		expect(telemetry.marked).toBe(0);
+	});
+
+	it("sends nothing from a --json run until the notice has been shown", async () => {
+		const telemetry = fakeTelemetry({ notice: true });
+		await exitOf(["greet", "--json"], telemetry);
+		expect(telemetry.sent).toEqual([]);
+	});
+
+	it("sends nothing from the telemetry command until the notice has been shown", async () => {
+		const telemetry = fakeTelemetry({ notice: true });
+		await exitOf(["telemetry"], telemetry);
+		expect(notice()).toBe("");
+		expect(telemetry.marked).toBe(0);
+		expect(telemetry.sent).toEqual([]);
+	});
+
+	it("sends nothing from a run with an unknown flag until the notice has been shown", async () => {
+		const telemetry = fakeTelemetry({ notice: true });
+		expect(await exitOf(["greet", "--token=abc"], telemetry)).toBe(2);
+		expect(await exitOf(["greet", "--json", "--token=abc"], telemetry)).toBe(2);
+		expect(telemetry.sent).toEqual([]);
+	});
+
+	it("sends from a --json run once the notice has been shown", async () => {
+		const telemetry = fakeTelemetry({ notice: true });
+		await exitOf(["greet"], telemetry);
+		await exitOf(["greet", "--json"], telemetry);
+		expect(telemetry.sent).toHaveLength(1);
 	});
 
 	it("is not printed when telemetry says not to", async () => {

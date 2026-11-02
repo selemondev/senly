@@ -1,5 +1,16 @@
-import { SHARED_ERROR_REGISTRY } from "../../shared";
+import {
+	GENERIC_CUSTOMER_PAYMENT_MESSAGE,
+	GENERIC_CUSTOMER_REFUND_MESSAGE,
+	NEW_PAYMENT_INSTRUCTION,
+	SHARED_ERROR_REGISTRY,
+} from "../../shared";
 import { ERROR_TYPE } from "../../types";
+
+const FIX_DARAJA_KEYS_INSTRUCTION =
+	"Do not retry; correct DARAJA_CONSUMER_KEY and DARAJA_CONSUMER_SECRET for this environment, then confirm the payment intent again with POST /payment_intents/:id/confirm.";
+
+const WAIT_FOR_FINAL_STATE_INSTRUCTION =
+	"Check GET /payment_intents/:id until it reaches a final state; never charge again while PROCESSING.";
 
 export const DARAJA_ERROR_REGISTRY = {
 	...SHARED_ERROR_REGISTRY,
@@ -8,158 +19,489 @@ export const DARAJA_ERROR_REGISTRY = {
 		code: "insufficient_funds",
 		type: ERROR_TYPE.PAYMENT,
 		statusCode: 402,
-		message: "Insufficient funds.",
-		description:
-			"The customer's M-PESA account does not have enough balance to complete this transaction.",
-		url: "/errors/insufficient-funds",
+		message: "The customer's M-PESA balance was too low for this payment.",
+		action:
+			"Show the customer message and offer a new payment once the buyer has topped up M-PESA.",
+		agent: {
+			retry: "new_payment",
+			needs_customer: true,
+			instruction: NEW_PAYMENT_INSTRUCTION,
+		},
+		customerMessage:
+			"The M-PESA balance is too low for this payment. Top up M-PESA, then try again.",
+		url: "https://senly.app/docs/errors/insufficient-funds",
 	},
 
 	transaction_cancelled: {
 		code: "transaction_cancelled",
 		type: ERROR_TYPE.PAYMENT,
 		statusCode: 402,
-		message: "Transaction cancelled.",
-		description: "The customer cancelled the payment request.",
-		url: "/errors/transaction-cancelled",
+		message: "The customer cancelled the M-PESA prompt on the phone.",
+		action: "Show the customer message and let the buyer start a new payment.",
+		agent: {
+			retry: "new_payment",
+			needs_customer: true,
+			instruction: NEW_PAYMENT_INSTRUCTION,
+		},
+		customerMessage:
+			"The payment was cancelled on the phone. Start the payment again to pay.",
+		url: "https://senly.app/docs/errors/transaction-cancelled",
 	},
 
-	transaction_timeout: {
-		code: "transaction_timeout",
+	customer_unreachable: {
+		code: "customer_unreachable",
 		type: ERROR_TYPE.PAYMENT,
 		statusCode: 408,
-		message: "Transaction timed out.",
-		description:
-			"The customer did not enter their M-PESA PIN within the allowed time.",
-		url: "/errors/transaction-timeout",
+		message:
+			"M-PESA could not reach the phone, or the customer did not enter a PIN in time.",
+		action:
+			"Show the customer message on the checkout screen and offer a new payment.",
+		agent: {
+			retry: "new_payment",
+			needs_customer: true,
+			instruction: NEW_PAYMENT_INSTRUCTION,
+		},
+		customerMessage:
+			"The phone did not respond to the payment request. Check that it is on and has network, then try again.",
+		url: "https://senly.app/docs/errors/customer-unreachable",
 	},
 
 	invalid_pin: {
 		code: "invalid_pin",
 		type: ERROR_TYPE.PAYMENT,
 		statusCode: 402,
-		message: "Wrong M-PESA PIN.",
-		description: "The customer entered the wrong M-PESA PIN.",
-		url: "/errors/invalid-pin",
+		message: "The customer entered the wrong M-PESA PIN.",
+		action: "Show the customer message and offer a new payment.",
+		agent: {
+			retry: "new_payment",
+			needs_customer: true,
+			instruction: NEW_PAYMENT_INSTRUCTION,
+		},
+		customerMessage:
+			"The M-PESA PIN was wrong. Try again with the correct PIN.",
+		url: "https://senly.app/docs/errors/invalid-pin",
 	},
 
 	transaction_in_progress: {
 		code: "transaction_in_progress",
 		type: ERROR_TYPE.PAYMENT,
 		statusCode: 409,
-		message: "Transaction in progress.",
-		description:
-			"A payment request for this transaction is currently being processed.",
-		url: "/errors/transaction-in-progress",
+		message: "M-PESA is still handling another payment request on this phone.",
+		action:
+			"Wait 60 seconds for the open request on the phone to finish or expire, then offer a new payment.",
+		agent: {
+			retry: "after_wait",
+			wait_seconds: 60,
+			needs_customer: false,
+			instruction:
+				"Wait 60 seconds for the open M-PESA request to expire, then create a new payment intent with POST /payment_intents.",
+		},
+		customerMessage:
+			"Another M-PESA request is open on this phone. Finish or cancel it, then try again.",
+		url: "https://senly.app/docs/errors/transaction-in-progress",
 	},
 
 	transaction_expired: {
 		code: "transaction_expired",
 		type: ERROR_TYPE.PAYMENT,
 		statusCode: 408,
-		message: "Transaction expired.",
-		description: "The transaction request exceeded its validity period.",
-		url: "/errors/transaction-expired",
+		message: "The M-PESA prompt expired before the customer approved it.",
+		action: "Show the customer message and offer a new payment.",
+		agent: {
+			retry: "new_payment",
+			needs_customer: true,
+			instruction: NEW_PAYMENT_INSTRUCTION,
+		},
+		customerMessage:
+			"The payment request expired before it was approved. Try again and approve the prompt when it appears.",
+		url: "https://senly.app/docs/errors/transaction-expired",
 	},
 
 	daily_limit_exceeded: {
 		code: "daily_limit_exceeded",
 		type: ERROR_TYPE.PAYMENT,
 		statusCode: 402,
-		message: "Daily limit exceeded.",
-		description:
-			"The customer has reached their daily M-PESA transaction limit.",
-		url: "/errors/daily-limit-exceeded",
+		message: "The payment would take the customer over the daily M-PESA limit.",
+		action:
+			"Show the customer message and offer a smaller payment, or a new payment the next day.",
+		agent: {
+			retry: "new_payment",
+			needs_customer: true,
+			instruction:
+				"Do not confirm this payment intent again; create a new payment intent with POST /payment_intents for a smaller amount, or on the next day.",
+		},
+		customerMessage:
+			"This payment is over the daily M-PESA limit. Pay a smaller amount or try again tomorrow.",
+		url: "https://senly.app/docs/errors/daily-limit-exceeded",
 	},
 
 	invalid_amount: {
 		code: "invalid_amount",
 		type: ERROR_TYPE.INVALID_REQUEST,
 		statusCode: 400,
-		message: "Invalid amount.",
-		description:
-			"The amount is outside the allowed range for M-PESA transactions.",
-		url: "/errors/invalid-amount",
+		message: "The amount is outside the range M-PESA accepts for one payment.",
+		action:
+			"Check the amount against the M-PESA limits for this till or paybill, then create a new payment.",
+		agent: {
+			retry: "new_payment",
+			needs_customer: false,
+			instruction:
+				"Do not retry this amount; create a new payment intent with POST /payment_intents for an amount M-PESA accepts.",
+		},
+		customerMessage:
+			"M-PESA does not accept this amount. Contact the seller to finish the payment.",
+		url: "https://senly.app/docs/errors/invalid-amount",
 	},
 
 	missing_parameter: {
 		code: "missing_parameter",
 		type: ERROR_TYPE.INVALID_REQUEST,
 		statusCode: 400,
-		message: "Missing required parameter.",
-		description: "One or more required fields are missing from the request.",
-		url: "/errors/missing-parameter",
+		message: "M-PESA rejected the payment request for a missing field.",
+		action:
+			"Check that the shortcode, passkey and callback URL are set for this environment, then try again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry; set DARAJA_BUSINESS_SHORT_CODE, DARAJA_PASS_KEY and the callback URL, then confirm the payment intent again with POST /payment_intents/:id/confirm.",
+		},
+		customerMessage:
+			"The payment could not be started. Contact the seller to finish the payment.",
+		url: "https://senly.app/docs/errors/missing-parameter",
 	},
 
 	invalid_access_token: {
 		code: "invalid_access_token",
 		type: ERROR_TYPE.AUTHENTICATION,
 		statusCode: 401,
-		message: "Invalid access token.",
-		description: "The access token is invalid, malformed, or expired.",
-		url: "/errors/invalid-access-token",
+		message: "M-PESA rejected the access token.",
+		action:
+			"Check the Daraja consumer key and secret for this environment, then try again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction: FIX_DARAJA_KEYS_INSTRUCTION,
+		},
+		customerMessage:
+			"The payment could not be started. Contact the seller to finish the payment.",
+		url: "https://senly.app/docs/errors/invalid-access-token",
 	},
 
 	invalid_credentials: {
 		code: "invalid_credentials",
 		type: ERROR_TYPE.AUTHENTICATION,
 		statusCode: 401,
-		message: "Invalid credentials.",
-		description: "The consumer key or secret is incorrect.",
-		url: "/errors/invalid-credentials",
+		message: "M-PESA rejected the Daraja credentials.",
+		action:
+			"Check the consumer key, consumer secret, shortcode and passkey for this environment.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction: FIX_DARAJA_KEYS_INSTRUCTION,
+		},
+		customerMessage:
+			"The payment could not be started. Contact the seller to finish the payment.",
+		url: "https://senly.app/docs/errors/invalid-credentials",
 	},
 
 	rate_limit_exceeded: {
 		code: "rate_limit_exceeded",
 		type: ERROR_TYPE.RATE_LIMIT,
 		statusCode: 429,
-		message: "Rate limit exceeded.",
-		description: "Too many requests have been made in a short period.",
-		url: "/errors/rate-limit-exceeded",
+		message:
+			"M-PESA turned the request away for too many requests in a short time.",
+		action:
+			"Wait 60 seconds before sending more requests; check the payment status before charging again.",
+		agent: {
+			retry: "after_wait",
+			wait_seconds: 60,
+			needs_customer: false,
+			instruction:
+				"Wait 60 seconds, then check GET /payment_intents/:id before sending any new payment request.",
+		},
+		customerMessage: "M-PESA is busy right now. Try again in a minute.",
+		url: "https://senly.app/docs/errors/rate-limit-exceeded",
 	},
 
 	provider_unavailable: {
 		code: "provider_unavailable",
 		type: ERROR_TYPE.PROVIDER,
 		statusCode: 503,
-		message: "Provider unavailable.",
-		description: "M-PESA is temporarily unavailable.",
-		url: "/errors/provider-unavailable",
+		message: "M-PESA is not accepting requests right now.",
+		action:
+			"Wait 2 minutes, then check the payment status before charging again.",
+		agent: {
+			retry: "after_wait",
+			wait_seconds: 120,
+			needs_customer: false,
+			instruction:
+				"Wait 120 seconds, then check GET /payment_intents/:id before creating a new payment intent.",
+		},
+		customerMessage:
+			"M-PESA is not available right now. Try again in a few minutes.",
+		url: "https://senly.app/docs/errors/provider-unavailable",
 	},
 
 	provider_timeout: {
 		code: "provider_timeout",
 		type: ERROR_TYPE.PROVIDER,
 		statusCode: 504,
-		message: "Provider timeout.",
-		description: "M-PESA did not respond within the expected time.",
-		url: "/errors/provider-timeout",
+		message: "M-PESA did not answer the request in time.",
+		action:
+			"Check the payment status before charging again; create a new payment only if the payment failed.",
+		agent: {
+			retry: "after_wait",
+			wait_seconds: 60,
+			needs_customer: false,
+			instruction:
+				"Wait 60 seconds, then check GET /payment_intents/:id; create a new payment intent only if it reached FAILED.",
+		},
+		customerMessage:
+			"M-PESA took too long to respond. Try again in a few minutes.",
+		url: "https://senly.app/docs/errors/provider-timeout",
 	},
 
 	internal_server_error: {
 		code: "internal_server_error",
 		type: ERROR_TYPE.API,
 		statusCode: 500,
-		message: "Internal server error.",
-		description: "An unexpected error occurred on M-PESA's servers.",
-		url: "/errors/internal-server-error",
+		message: "M-PESA had an internal error with this request.",
+		action:
+			"Wait 2 minutes, then check the payment status before charging again.",
+		agent: {
+			retry: "after_wait",
+			wait_seconds: 120,
+			needs_customer: false,
+			instruction:
+				"Wait 120 seconds, then check GET /payment_intents/:id before creating a new payment intent.",
+		},
+		customerMessage:
+			"M-PESA is not available right now. Try again in a few minutes.",
+		url: "https://senly.app/docs/errors/internal-server-error",
 	},
 
 	urls_already_registered: {
 		code: "urls_already_registered",
 		type: ERROR_TYPE.INVALID_REQUEST,
 		statusCode: 409,
-		message: "URLs already registered.",
-		description: "Callback URLs are already registered for this shortcode.",
-		url: "/errors/urls-already-registered",
+		message: "Callback URLs are already registered for this shortcode.",
+		action:
+			"Keep the registered URLs, or have Safaricom remove them before registering new ones.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not register the callback URLs again; the registered URLs stay in use.",
+		},
+		customerMessage:
+			"The payment could not be started. Contact the seller to finish the payment.",
+		url: "https://senly.app/docs/errors/urls-already-registered",
+	},
+
+	provider_outcome_unknown: {
+		code: "provider_outcome_unknown",
+		type: ERROR_TYPE.PROVIDER,
+		statusCode: 502,
+		message: "M-PESA did not confirm whether it received the payment request.",
+		action:
+			"Wait for the status check to settle the payment. Do not send another request until it does.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction: WAIT_FOR_FINAL_STATE_INSTRUCTION,
+		},
+		customerMessage:
+			"The payment result is not known yet. Check the phone for an M-PESA message before paying again.",
+		url: "https://senly.app/docs/errors/provider-outcome-unknown",
+	},
+
+	payment_status_unknown: {
+		code: "payment_status_unknown",
+		type: ERROR_TYPE.PROVIDER,
+		statusCode: 504,
+		message:
+			"M-PESA has not reported a final result for this payment after repeated status checks.",
+		action: "Check the payment in the M-PESA portal before charging again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction: WAIT_FOR_FINAL_STATE_INSTRUCTION,
+		},
+		customerMessage:
+			"The payment result is not known yet. Check the phone for an M-PESA message before paying again.",
+		url: "https://senly.app/docs/errors/payment-status-unknown",
+	},
+
+	reversal_insufficient_balance: {
+		code: "reversal_insufficient_balance",
+		type: ERROR_TYPE.PAYMENT,
+		statusCode: 402,
+		message:
+			"The M-PESA business account balance was too low to reverse this payment.",
+		action:
+			"Top up the M-PESA business account, then refund the payment again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry until the M-PESA business account is topped up; then retry the refund with POST /refunds/:id/process.",
+		},
+		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
+		url: "https://senly.app/docs/errors/reversal-insufficient-balance",
+	},
+
+	initiator_rejected: {
+		code: "initiator_rejected",
+		type: ERROR_TYPE.AUTHENTICATION,
+		statusCode: 401,
+		message: "M-PESA rejected the initiator name or security credential.",
+		action:
+			"Check the Daraja initiator name and security credential for this environment, then refund the payment again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry; correct DARAJA_INITIATOR_NAME and DARAJA_SECURITY_CREDENTIAL, then retry the refund with POST /refunds/:id/process.",
+		},
+		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
+		url: "https://senly.app/docs/errors/initiator-rejected",
+	},
+
+	security_credential_locked: {
+		code: "security_credential_locked",
+		type: ERROR_TYPE.AUTHENTICATION,
+		statusCode: 401,
+		message: "M-PESA has locked the initiator's security credential.",
+		action:
+			"Have Safaricom unlock the initiator, then refund the payment again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry until Safaricom unlocks the initiator; then retry the refund with POST /refunds/:id/process.",
+		},
+		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
+		url: "https://senly.app/docs/errors/security-credential-locked",
+	},
+
+	reversal_not_accepted: {
+		code: "reversal_not_accepted",
+		type: ERROR_TYPE.PROVIDER,
+		statusCode: 502,
+		message: "M-PESA did not accept the reversal request.",
+		action:
+			"Look up provider_code in the Daraja result codes, then refund the payment again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry until the cause named by provider_code is fixed; then retry the refund with POST /refunds/:id/process.",
+		},
+		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
+		url: "https://senly.app/docs/errors/reversal-not-accepted",
+	},
+
+	reversal_outcome_unknown: {
+		code: "reversal_outcome_unknown",
+		type: ERROR_TYPE.PROVIDER,
+		statusCode: 502,
+		message: "M-PESA did not confirm whether it received the reversal request.",
+		action:
+			"Check the M-PESA portal for the reversal before refunding the payment again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Check GET /refunds/:id until it reaches a final state; never create another refund for this payment while it is PROCESSING.",
+		},
+		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
+		url: "https://senly.app/docs/errors/reversal-outcome-unknown",
+	},
+
+	reversal_missing_transaction: {
+		code: "reversal_missing_transaction",
+		type: ERROR_TYPE.INVALID_REQUEST,
+		statusCode: 400,
+		message: "The original payment has no M-PESA transaction to reverse.",
+		action:
+			"Check that the payment succeeded through M-PESA before refunding it.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry; refund only payment intents that reached SUCCEEDED through M-PESA.",
+		},
+		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
+		url: "https://senly.app/docs/errors/reversal-missing-transaction",
+	},
+
+	refund_exceeds_refundable: {
+		code: "refund_exceeds_refundable",
+		type: ERROR_TYPE.INVALID_REQUEST,
+		statusCode: 400,
+		message:
+			"The refund is larger than the amount left to refund on the original payment.",
+		action:
+			"Refund at most the amount left on the payment, then create the refund again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry this refund; create a new refund with POST /refunds for at most the amount left on the payment.",
+		},
+		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
+		url: "https://senly.app/docs/errors/refund-exceeds-refundable",
+	},
+
+	reversal_receipt_not_found: {
+		code: "reversal_receipt_not_found",
+		type: ERROR_TYPE.PROVIDER,
+		statusCode: 404,
+		message:
+			"Senly did not find the M-PESA receipt for this payment within 48 hours.",
+		action: "Reverse the payment by hand in the M-PESA business portal.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry; the payment can only be reversed in the M-PESA business portal.",
+		},
+		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
+		url: "https://senly.app/docs/errors/reversal-receipt-not-found",
+	},
+
+	refund_initiation_failed: {
+		code: "refund_initiation_failed",
+		type: ERROR_TYPE.API,
+		statusCode: 503,
+		message: "Senly could not send the reversal request to M-PESA.",
+		action:
+			"Check the server logs for this refund, then refund the payment again.",
+		agent: {
+			retry: "same_request",
+			needs_customer: false,
+			instruction: "Retry the same refund with POST /refunds/:id/process.",
+		},
+		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
+		url: "https://senly.app/docs/errors/refund-initiation-failed",
 	},
 
 	unknown_error: {
 		code: "unknown_error",
 		type: ERROR_TYPE.API,
 		statusCode: 500,
-		message: "Unknown error.",
-		description: "An unrecognized error occurred.",
-		url: "/errors/unknown-error",
+		message: "M-PESA returned a result code Senly does not recognise.",
+		action:
+			"Look up provider_code in the Daraja result codes, then check the payment in the M-PESA portal before trying again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry; check GET /payment_intents/:id and the M-PESA portal before charging again.",
+		},
+		customerMessage: GENERIC_CUSTOMER_PAYMENT_MESSAGE,
+		url: "https://senly.app/docs/errors/unknown-error",
 	},
 } as const;
 

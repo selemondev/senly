@@ -1,0 +1,237 @@
+import type { AgentGuidance, ErrorGuidance } from "./types";
+
+const waitAgent = (waitSeconds: number): AgentGuidance => ({
+	retry: "after_wait",
+	wait_seconds: waitSeconds,
+	needs_customer: false,
+	instruction: `Wait ${waitSeconds} ${waitSeconds === 1 ? "second" : "seconds"}, then send the same request again.`,
+});
+
+/** The guidance for an HTTP 429 `RATE_LIMIT_EXCEEDED` that lifts after `waitSeconds`. */
+export const rateLimitGuidance = (waitSeconds: number): ErrorGuidance => ({
+	action:
+		"Send fewer requests per minute, and wait the Retry-After seconds before the next one.",
+	agent: waitAgent(waitSeconds),
+});
+
+/** The guidance for an HTTP 429 `PAYMENT_PROMPT_LIMIT_EXCEEDED` that lifts after `waitSeconds`. */
+export const paymentPromptLimitGuidance = (
+	waitSeconds: number,
+): ErrorGuidance => ({
+	action:
+		"Hold further payment prompts for this phone and payment link until the Retry-After seconds pass.",
+	agent: waitAgent(waitSeconds),
+});
+
+const unavailableAgent: AgentGuidance = {
+	retry: "after_wait",
+	wait_seconds: 30,
+	needs_customer: false,
+	instruction:
+		"Wait 30 seconds, then send the same request again with the same Idempotency-Key.",
+};
+
+const newIdempotencyKey: ErrorGuidance = {
+	action: "Send the request again with a new Idempotency-Key.",
+	agent: {
+		retry: "none",
+		needs_customer: false,
+		instruction: "Send the request again with a new Idempotency-Key header.",
+	},
+};
+
+const refusal = (action: string, instruction: string): ErrorGuidance => ({
+	action,
+	agent: { retry: "none", needs_customer: false, instruction },
+});
+
+/** Why a checkout session refused a pay request; sent as `context.reason`. */
+export const CHECKOUT_SESSION_NOT_PAYABLE_REASONS = [
+	"expired",
+	"complete",
+	"not_open",
+	"agent_order",
+	"subscription_mode",
+	"unsupported_price",
+	"nothing_due",
+] as const;
+
+export type CheckoutSessionNotPayableReason =
+	(typeof CHECKOUT_SESSION_NOT_PAYABLE_REASONS)[number];
+
+const NEW_CHECKOUT_SESSION_ACTION =
+	"Create a new checkout session and share its link.";
+
+const CHECKOUT_SESSION_NOT_PAYABLE_GUIDANCE: Record<
+	Exclude<CheckoutSessionNotPayableReason, "expired">,
+	ErrorGuidance
+> = {
+	complete: refusal(
+		"Show the checkout session as paid; no further payment is needed.",
+		"Do not pay again; this checkout session is already paid, and GET /checkout/sessions/:id shows its payment.",
+	),
+	not_open: refusal(
+		NEW_CHECKOUT_SESSION_ACTION,
+		"Create a new checkout session; this one is no longer open.",
+	),
+	agent_order: refusal(
+		"Pay this session through its agent order, not its public link.",
+		"Do not pay this session through its public link; POST /agents/orders/:id/checkout_session charges the order's saved payment method.",
+	),
+	subscription_mode: refusal(
+		"Start the subscription with POST /subscriptions instead of the public pay link.",
+		"Do not pay this session through its public link; start the subscription with POST /subscriptions instead.",
+	),
+	unsupported_price: refusal(
+		"Build checkout sessions for the public pay link from one-time KES prices only.",
+		"Create a new checkout session with one-time KES prices only.",
+	),
+	nothing_due: refusal(
+		"Skip the payment prompt; this checkout session totals KES 0.",
+		"Do not send a payment prompt; this checkout session totals KES 0.",
+	),
+};
+
+/** The guidance for a `CHECKOUT_SESSION_NOT_PAYABLE` refusal; an expired session names its expiry time. */
+export const checkoutSessionNotPayableGuidance = (
+	refused:
+		| { reason: "expired"; expiredAt: Date }
+		| { reason: Exclude<CheckoutSessionNotPayableReason, "expired"> },
+): ErrorGuidance =>
+	refused.reason === "expired"
+		? refusal(
+				NEW_CHECKOUT_SESSION_ACTION,
+				`Create a new checkout session; this one expired at ${refused.expiredAt.toISOString()}.`,
+			)
+		: CHECKOUT_SESSION_NOT_PAYABLE_GUIDANCE[refused.reason];
+
+/** Why a payment link refused a request; sent as `context.reason`. */
+export const PAY_LINK_UNAVAILABLE_REASONS = [
+	"paid",
+	"void",
+	"uncollectible",
+	"draft",
+	"nothing_due",
+] as const;
+
+export type PayLinkUnavailableReason =
+	(typeof PAY_LINK_UNAVAILABLE_REASONS)[number];
+
+const NEW_INVOICE_ACTION =
+	"Create a new invoice for any amount still owed and share its payment link.";
+
+const PAY_LINK_UNAVAILABLE_GUIDANCE: Record<
+	PayLinkUnavailableReason,
+	ErrorGuidance
+> = {
+	paid: refusal(
+		"Show the invoice as paid; no further payment is needed.",
+		"Do not pay again; this invoice is already paid.",
+	),
+	void: refusal(
+		NEW_INVOICE_ACTION,
+		"Do not pay this link; the invoice is void, so create a new invoice with POST /invoices for any amount still owed.",
+	),
+	uncollectible: refusal(
+		NEW_INVOICE_ACTION,
+		"Do not pay this link; the invoice is marked uncollectible, so create a new invoice with POST /invoices for any amount still owed.",
+	),
+	draft: refusal(
+		"Finalize the invoice before sharing its payment link.",
+		"Finalize the invoice with POST /invoices/:id/finalize, then send the pay request again.",
+	),
+	nothing_due: refusal(
+		"Skip the payment prompt; this invoice has nothing due.",
+		"Do not send a payment prompt; this invoice has nothing due.",
+	),
+};
+
+/** The guidance for a payment link refused with `PAYMENT_LINK_UNAVAILABLE` or `INVOICE_NOT_PAYABLE`. */
+export const payLinkUnavailableGuidance = (
+	reason: PayLinkUnavailableReason,
+): ErrorGuidance => PAY_LINK_UNAVAILABLE_GUIDANCE[reason];
+
+const PROMPT_PENDING_ACTION =
+	"Wait for the payment on the other phone to finish, then start a new payment only if that one failed.";
+
+/** The guidance for a checkout pay from a second phone while the first phone's prompt is still open. */
+export const CHECKOUT_PROMPT_PENDING_GUIDANCE: ErrorGuidance = refusal(
+	PROMPT_PENDING_ACTION,
+	"Poll GET /checkout/sessions/public/:token until payment.status is SUCCEEDED, FAILED or CANCELED; pay again only after FAILED or CANCELED.",
+);
+
+/** The guidance for a payment link pay from a second phone while the first phone's prompt is still open. */
+export const PAY_LINK_PROMPT_PENDING_GUIDANCE: ErrorGuidance = {
+	action: PROMPT_PENDING_ACTION,
+	agent: {
+		retry: "after_wait",
+		wait_seconds: 60,
+		needs_customer: false,
+		instruction:
+			"Wait 60 seconds, then send the same request again unless GET /pay/:token/status shows paid true.",
+	},
+};
+
+/** The action and agent block for HTTP API error codes that have a next step. */
+export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
+	RATE_LIMIT_EXCEEDED: rateLimitGuidance(60),
+	SERVICE_UNAVAILABLE: {
+		action:
+			"Retry the request after a short wait with the same Idempotency-Key; if it keeps failing, check that Redis and the payment queues are running.",
+		agent: unavailableAgent,
+	},
+	DATABASE_UNAVAILABLE: {
+		action:
+			"Retry the request after a short wait with the same Idempotency-Key; if it keeps failing, check the database connection.",
+		agent: unavailableAgent,
+	},
+	INTERNAL_SERVER_ERROR: refusal(
+		"Find the request_id in the server log and fix the error recorded there.",
+		"Do not repeat the request; report its request_id to the app's engineers.",
+	),
+	VALIDATION_ERROR: refusal(
+		"Correct the field named in param, and every field listed in errors, before sending the request again.",
+		"Do not repeat the request as sent; correct the value named in param, then send it again.",
+	),
+	INVALID_JSON: refusal(
+		"Send the request body as valid JSON with the Content-Type application/json.",
+		"Do not resend this body; send a valid JSON body instead.",
+	),
+	REQUEST_BODY_TOO_LARGE: refusal(
+		"Keep request bodies under 1 MB, and upload files through POST /benefits/:id/files.",
+		"Do not resend this body; send a body under 1 MB, or upload files through POST /benefits/:id/files.",
+	),
+	STARTUP_FAILED: refusal(
+		"Read the startup error in the server log, fix the configuration it names, then restart the server.",
+		"Do not retry; read the server log for the startup error, fix the configuration it names, then restart the server.",
+	),
+	IDEMPOTENCY_KEY_REQUIRED: refusal(
+		"Send an Idempotency-Key header with this request.",
+		"Send the request again with an Idempotency-Key header.",
+	),
+	IDEMPOTENCY_KEY_REUSE: refusal(
+		"Generate a new Idempotency-Key for each distinct request.",
+		"Send this request with a new Idempotency-Key header; the old key belongs to a different request.",
+	),
+	IDEMPOTENCY_IN_PROGRESS: {
+		action:
+			"Wait for the first request with this Idempotency-Key to finish before sending it again.",
+		agent: {
+			retry: "after_wait",
+			wait_seconds: 5,
+			needs_customer: false,
+			instruction:
+				"Wait 5 seconds, then send the same request with the same Idempotency-Key.",
+		},
+	},
+	IDEMPOTENCY_REQUEST_FAILED: newIdempotencyKey,
+	IDEMPOTENCY_RECORD_EXPIRED: newIdempotencyKey,
+	PAYMENT_INTENT_ALREADY_PROCESSING: refusal(
+		"Wait for the payment intent to reach a final state before charging again.",
+		"Check GET /payment_intents/:id until it reaches a final state; never charge again while PROCESSING.",
+	),
+	TEST_CLOCKS_DISABLED: refusal(
+		"Set testClocks: true in createSenly and run the app with NODE_ENV=development.",
+		"Do not retry; set testClocks: true in createSenly and NODE_ENV=development, then send the request again.",
+	),
+};

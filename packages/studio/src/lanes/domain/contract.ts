@@ -902,6 +902,34 @@ export const webhookDeliveryIdSchema = z
 		"Expected a webhook delivery id of the form whd_<uuid>",
 	);
 
+export const AGENT_RETRIES = [
+	"same_request",
+	"new_payment",
+	"after_wait",
+	"none",
+] as const;
+export const agentRetrySchema = z.enum(AGENT_RETRIES);
+export type AgentRetry = z.infer<typeof agentRetrySchema>;
+
+export const paymentErrorAgentSchema = z.object({
+	retry: agentRetrySchema,
+	waitSeconds: z.number().int().nullable(),
+	needsCustomer: z.boolean(),
+	instruction: z.string(),
+});
+export type PaymentErrorAgent = z.infer<typeof paymentErrorAgentSchema>;
+
+export const paymentErrorSchema = z.object({
+	code: z.string().nullable(),
+	message: z.string().nullable(),
+	action: z.string().nullable(),
+	customerMessage: z.string().nullable(),
+	providerCode: z.string().nullable(),
+	url: z.string().nullable(),
+	agent: paymentErrorAgentSchema.nullable(),
+});
+export type PaymentError = z.infer<typeof paymentErrorSchema>;
+
 export const paymentIntentSummarySchema = z.object({
 	id: z.string(),
 	status: paymentIntentStatusSchema,
@@ -912,6 +940,7 @@ export const paymentIntentSummarySchema = z.object({
 	customerName: z.string().nullable(),
 	phoneNumber: z.string().nullable(),
 	receiptNumber: z.string().nullable(),
+	failureCode: z.string().nullable().default(null),
 	failureMessage: z.string().nullable(),
 	description: z.string().nullable(),
 	createdAt: z.string(),
@@ -1122,6 +1151,7 @@ export const refundSummarySchema = z.object({
 	amount: z.number().int(),
 	currency: z.string(),
 	reason: z.string().nullable(),
+	error: paymentErrorSchema.nullable().default(null),
 	createdAt: z.string(),
 });
 export type RefundSummary = z.infer<typeof refundSummarySchema>;
@@ -1133,6 +1163,7 @@ export const paymentIntentFullSchema = paymentIntentSummarySchema.extend({
 	providerMetadata: z.unknown(),
 	idempotencyKey: z.string().nullable(),
 	lastError: z.unknown(),
+	error: paymentErrorSchema.nullable().default(null),
 	metadata: z.unknown(),
 	completedAt: z.string().nullable(),
 	canceledAt: z.string().nullable(),

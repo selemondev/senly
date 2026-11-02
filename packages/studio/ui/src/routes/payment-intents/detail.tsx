@@ -24,6 +24,10 @@ import type { SkeletonCard } from "../../components/detail-page";
 import type { DomainColumn } from "../../components/domain-columns";
 import { JsonCard } from "../../components/json-card";
 import {
+	failureTitle,
+	PaymentErrorFields,
+} from "../../components/payment-error";
+import {
 	RelatedCard,
 	TimelineCard,
 	TransactionsCard,
@@ -137,7 +141,7 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 				status={
 					<StatusBadge
 						tone={statusTone(intent.status)}
-						title={intent.failureMessage ?? undefined}
+						title={failureTitle(intent.failureCode, intent.failureMessage)}
 					>
 						{PAYMENT_INTENT_STATUS_LABELS[intent.status]}
 					</StatusBadge>
@@ -160,6 +164,13 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 				id={intent.id}
 				idSubject="payment intent ID"
 			/>
+
+			{intent.error === null ? null : (
+				<Card className="domain-card">
+					<h2 className="domain-card__title">Last error</h2>
+					<PaymentErrorFields error={intent.error} />
+				</Card>
+			)}
 
 			<Card className="domain-card">
 				<h2 className="domain-card__title">Details</h2>
@@ -292,6 +303,19 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 				rows={refunds}
 				limit={DETAIL_RELATED_LIMIT}
 				empty="No refunds for this payment intent yet."
+				footer={refunds.map((refund) =>
+					refund.error === null ? null : (
+						<div key={refund.id}>
+							<h3 className="domain-card__subtitle">
+								Last error on refund{" "}
+								<span translate="no" title={refund.id}>
+									{shortId(refund.id)}
+								</span>
+							</h3>
+							<PaymentErrorFields error={refund.error} />
+						</div>
+					),
+				)}
 			/>
 
 			<TimelineCard

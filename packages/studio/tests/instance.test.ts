@@ -115,8 +115,14 @@ describe("resolveInstance", () => {
 			"no instance path given; tried the default ./src/senly.ts",
 		);
 		await expect(defaultAttempt).rejects.toThrowError(
-			"e.g. `bunx @senly/studio ./src/app.ts`",
+			"Pass the senly module, e.g. `npx @senly/studio ./src/app.ts`",
 		);
+		await expect(
+			resolveInstance({
+				cwd: dir,
+				env: { npm_config_user_agent: "bun/1.3.0 npm/? node/v22" },
+			}),
+		).rejects.toThrowError("e.g. `bunx @senly/studio ./src/app.ts`");
 	});
 
 	it("rejects naming an explicit path that does not exist", async () => {

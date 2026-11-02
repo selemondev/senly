@@ -15,7 +15,12 @@ import {
 	isValidVersion,
 	LATEST_VERSION,
 } from "../../utils/version";
+import { commonHeaders } from "../constant";
 import { getRouterEndpoints } from "../index";
+import {
+	errorSchema,
+	validationErrorProperties,
+} from "../utils/openapi-responses";
 
 export type OpenApiTag = {
 	name: string;
@@ -594,6 +599,46 @@ const buildRequestBody = (
 	return requestBody;
 };
 
+const BODY_VALIDATION_CODES = ["VALIDATION_ERROR", "INVALID_JSON"];
+
+/** Adds the 400 codes the router sends for a body that fails to parse or validate, keeping any codes the route documents. */
+const documentBodyValidationErrors = (responses: JsonRecord) => {
+	const documented = responses["400"];
+	if (!isRecord(documented)) {
+		responses["400"] = {
+			description: "Invalid request body",
+			headers: { ...commonHeaders },
+			content: {
+				[JSON_MEDIA_TYPE]: {
+					schema: errorSchema("invalid_request_error", BODY_VALIDATION_CODES, {
+						includeParam: true,
+					}),
+				},
+			},
+		};
+		return;
+	}
+
+	const content = documented.content;
+	const media = isRecord(content) ? content[JSON_MEDIA_TYPE] : undefined;
+	const schema = isRecord(media) ? media.schema : undefined;
+	const properties = isRecord(schema) ? schema.properties : undefined;
+	const error = isRecord(properties) ? properties.error : undefined;
+	const errorProperties = isRecord(error) ? error.properties : undefined;
+	const code = isRecord(errorProperties) ? errorProperties.code : undefined;
+	if (!isRecord(errorProperties) || !isRecord(code)) return;
+	if (!Array.isArray(code.enum)) return;
+
+	const codes: unknown[] = code.enum;
+	code.enum = [
+		...codes,
+		...BODY_VALIDATION_CODES.filter((value) => !codes.includes(value)),
+	];
+	for (const [name, schema] of Object.entries(validationErrorProperties)) {
+		errorProperties[name] ??= structuredClone(schema);
+	}
+};
+
 const buildComponentSchemas = (
 	version: ApiVersion,
 	paths: Record<string, unknown>,
@@ -800,9 +845,13 @@ export const buildOpenApiDocument = async <Options extends SenlyOptions>(
 				operation.requestBody = structuredClone(requestBody);
 			}
 
-			operation.responses = isRecord(endpoint.openapi.responses)
+			const responses: JsonRecord = isRecord(endpoint.openapi.responses)
 				? structuredClone(endpoint.openapi.responses)
 				: { "200": { description: "Successful response" } };
+			if (requestBody && !BODYLESS_METHODS[method]) {
+				documentBodyValidationErrors(responses);
+			}
+			operation.responses = responses;
 
 			pathItem[method] = operation;
 		}

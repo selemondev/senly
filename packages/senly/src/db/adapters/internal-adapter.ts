@@ -4,6 +4,7 @@ import {
 	TestClockNotFoundError,
 	type TestClockOutcomeName,
 } from "@senly/errors";
+import type { PaymentError } from "@senly/errors/types";
 import type {
 	AuditAction,
 	AuditActor,
@@ -310,7 +311,7 @@ type EventDataMap = {
 	};
 	[EventsEnum.PAYMENT_INTENT_FAILED]: {
 		payment_intent: PaymentIntentResponse;
-		error: { code: string; message: string };
+		error: PaymentError;
 	};
 	[EventsEnum.PAYMENT_INTENT_CANCELED]: {
 		payment_intent: PaymentIntentResponse;
@@ -324,7 +325,7 @@ type EventDataMap = {
 	[EventsEnum.REFUND_SUCCEEDED]: { refund: RefundResponse };
 	[EventsEnum.REFUND_FAILED]: {
 		refund: RefundResponse;
-		error: { code: string; message: string };
+		error: PaymentError;
 	};
 	[EventsEnum.REFUND_CANCELED]: { refund: RefundResponse };
 
@@ -778,6 +779,7 @@ const productResponse = (
 	package_dimensions: result.package_dimensions,
 	shippable: result.shippable,
 	url: result.url,
+	tax: result.tax,
 	default_price: defaultPrice,
 	deleted: result.deleted,
 	deleted_at: result.deleted_at
@@ -1134,7 +1136,7 @@ const refundResponse = (result: DbRefund): RefundResponse => ({
 	provider_reference: result.provider_reference,
 	provider_metadata: result.provider_metadata,
 	idempotency_key: result.idempotency_key,
-	failure_reason: result.failure_reason,
+	last_error: result.last_error,
 	description: result.description,
 	metadata: (result.metadata ?? {}) as Metadata,
 	succeeded_at: toUnix(result.succeeded_at),
@@ -7568,11 +7570,7 @@ export const createInternalAdapter = (
 				metadata?: Metadata;
 				provider_transaction_id?: string;
 				provider_metadata?: Record<string, unknown>;
-				last_error?: {
-					code: string;
-					message: string;
-					timestamp: string;
-				} | null;
+				last_error?: PaymentError | null;
 				completed_at?: Date;
 				canceled_at?: Date;
 			},
@@ -7751,11 +7749,7 @@ export const createInternalAdapter = (
 				status: PaymentIntentStatus;
 				provider_transaction_id?: string;
 				provider_metadata?: Record<string, unknown>;
-				last_error?: {
-					code: string;
-					message: string;
-					timestamp: string;
-				} | null;
+				last_error?: PaymentError | null;
 				completed_at?: Date | null;
 				canceled_at?: Date | null;
 			},
@@ -7777,11 +7771,7 @@ export const createInternalAdapter = (
 				metadata?: Metadata;
 				provider_transaction_id?: string;
 				provider_metadata?: Record<string, unknown>;
-				last_error?: {
-					code: string;
-					message: string;
-					timestamp: string;
-				} | null;
+				last_error?: PaymentError | null;
 				completed_at?: Date | null;
 				canceled_at?: Date | null;
 			},
@@ -7902,10 +7892,10 @@ export const createInternalAdapter = (
 		},
 
 		lockPaymentIntent: async (paymentIntentId) => {
-			await update(
+			await findMany(
 				"payment_intents",
 				[{ field: "id", value: paymentIntentId }],
-				{ updated_at: realClock.now() },
+				{ limit: 1, lock: "update" },
 			);
 		},
 
@@ -7931,7 +7921,7 @@ export const createInternalAdapter = (
 				transaction_id?: string | null;
 				provider_reference?: string | null;
 				provider_metadata?: Record<string, unknown>;
-				failure_reason?: string | null;
+				last_error?: PaymentError | null;
 				metadata?: Metadata;
 			},
 		) => {
@@ -7953,7 +7943,7 @@ export const createInternalAdapter = (
 				status: RefundStatus;
 				provider_reference?: string | null;
 				provider_metadata?: Record<string, unknown>;
-				failure_reason?: string | null;
+				last_error?: PaymentError | null;
 				succeeded_at?: Date | null;
 				failed_at?: Date | null;
 				canceled_at?: Date | null;
@@ -10487,20 +10477,37 @@ export const createInternalAdapter = (
 				if (!price) throw new Error(`Price ${item.price_id} not found`);
 				priced.push({ price, quantity: item.quantity });
 			}
-			const taxRates = await productTaxRates(priced.map(({ price }) => price));
+			const productIds = [
+				...new Set(priced.map(({ price }) => price.product_id)),
+			];
+			const products = new Map(
+				(productIds.length
+					? await findMany(
+							"products",
+							[{ field: "id", value: productIds, operator: "in" }],
+							{ limit: productIds.length },
+						)
+					: []
+				).map((product) => [product.id, product]),
+			);
 
 			const lines: CheckoutSessionLineAmount[] = [];
 			for (const { price, quantity } of priced) {
-				const { amount } = await licensedLineAmount(price, quantity);
+				const product = products.get(price.product_id);
+				if (!product) throw new Error(`Product ${price.product_id} not found`);
+				const { unitAmount, amount } = await licensedLineAmount(
+					price,
+					quantity,
+				);
 				lines.push({
 					price_id: addPrefix("prices", price.id),
+					description: product.name,
 					type: price.type,
 					currency: price.currency,
+					quantity,
+					unit_amount: unitAmount * quantity === amount ? unitAmount : null,
 					amount,
-					tax_amount: productTaxAmount(
-						amount,
-						taxRates.get(price.product_id) ?? 0,
-					),
+					tax_amount: productTaxAmount(amount, product.tax ?? 0),
 				});
 			}
 			return lines;

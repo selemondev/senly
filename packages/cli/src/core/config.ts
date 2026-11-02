@@ -47,7 +47,7 @@ const findConfig = async (
 		throw new CliError({
 			code: "CONFIG_NOT_FOUND",
 			message: "Billing config not found",
-			why: `There's no file at ${path}. Pass your billing file with --config, or create one with init.`,
+			why: `There's no file at ${path}. Pass the billing file with --config, or create one with init.`,
 			fix: cli("init"),
 		});
 	}

@@ -1,3 +1,5 @@
+import type { AgentGuidance } from "@senly/core/errors";
+
 import type { LoadedConfig } from "./config";
 import { CliError, EXIT } from "./errors";
 import type { Output } from "./output";
@@ -42,8 +44,8 @@ export const resolveDevApp = (
 	if (raw === undefined) {
 		throw new CliError({
 			code: "APP_URL_MISSING",
-			message: "Couldn't tell where your app is running",
-			why: "Your billing config has no baseURL and SENLY_URL isn't set.",
+			message: "Couldn't tell where the app is running",
+			why: "The billing config has no baseURL and SENLY_URL isn't set.",
 			fix: `${opts.rerun} --url http://localhost:3000`,
 			exit: EXIT.usage,
 		});
@@ -118,11 +120,11 @@ export const callApp = async (
 			error instanceof Error && error.cause !== undefined ? error.cause : error;
 		throw new CliError({
 			code: "APP_UNREACHABLE",
-			message: `Couldn't reach your app at ${app.origin}`,
+			message: `Couldn't reach the app at ${app.origin}`,
 			why:
 				connectionFailure(cause) ||
 				"The connection failed without an error message.",
-			fix: `start your dev server, then run ${app.rerun}`,
+			fix: `start the dev server, then run ${app.rerun}`,
 		});
 	}
 };
@@ -146,7 +148,42 @@ export const apiErrorMessage = (response: Response, body: unknown): string => {
 		typeof body.error.message === "string"
 	)
 		return body.error.message;
-	return `Your app answered HTTP ${response.status}.`;
+	return `The app answered HTTP ${response.status}.`;
+};
+
+const RETRIES: Record<AgentGuidance["retry"], true> = {
+	same_request: true,
+	new_payment: true,
+	after_wait: true,
+	none: true,
+};
+
+export const apiErrorAgent = (body: unknown): AgentGuidance | undefined => {
+	if (
+		typeof body !== "object" ||
+		body === null ||
+		!("error" in body) ||
+		typeof body.error !== "object" ||
+		body.error === null ||
+		!("agent" in body.error)
+	)
+		return undefined;
+	const { agent } = body.error;
+	if (
+		typeof agent !== "object" ||
+		agent === null ||
+		!("retry" in agent) ||
+		typeof agent.retry !== "string" ||
+		!Object.hasOwn(RETRIES, agent.retry) ||
+		!("needs_customer" in agent) ||
+		typeof agent.needs_customer !== "boolean" ||
+		!("instruction" in agent) ||
+		typeof agent.instruction !== "string" ||
+		("wait_seconds" in agent && typeof agent.wait_seconds !== "number")
+	)
+		return undefined;
+	// SAFETY: every AgentGuidance field was checked above.
+	return agent as AgentGuidance;
 };
 
 const isTunnelStatus = (value: unknown): value is TunnelStatus => {
@@ -175,7 +212,7 @@ export const requireConnectedTunnel = async (
 		throw new CliError({
 			code: "TUNNEL_DISABLED",
 			message: "The tunnel isn't enabled",
-			why: `Your app has no tunnel route at ${app.apiURL}/tunnel/status, so payment callbacks can't reach it.`,
+			why: `The app has no tunnel route at ${app.apiURL}/tunnel/status, so payment callbacks can't reach it.`,
 			fix: cli("init", "--tunnel"),
 			exit,
 		});
@@ -188,6 +225,7 @@ export const requireConnectedTunnel = async (
 				? `${app.apiURL}/tunnel/status didn't return a tunnel status.`
 				: apiErrorMessage(response, body),
 			fix: cli("doctor"),
+			agent: response.ok ? undefined : apiErrorAgent(body),
 			exit,
 		});
 	}
@@ -198,8 +236,8 @@ export const requireConnectedTunnel = async (
 			throw new CliError({
 				code: "TUNNEL_DISABLED",
 				message: "The tunnel isn't enabled",
-				why: "Your app reports the tunnel as off. It runs in development once the tunnel settings are in .env.",
-				fix: `set ${TUNNEL_KEYS.join(", ")} in .env, restart your dev server, then run ${app.rerun}`,
+				why: "The app reports the tunnel as off. It runs in development once the tunnel settings are in .env.",
+				fix: `set ${TUNNEL_KEYS.join(", ")} in .env, restart the dev server, then run ${app.rerun}`,
 				exit,
 			});
 		case "connecting":

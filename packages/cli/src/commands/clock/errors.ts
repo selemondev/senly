@@ -1,4 +1,11 @@
-import { apiErrorMessage } from "../../core/dev-app";
+import type { AgentGuidance } from "@senly/core/errors";
+
+import { apiErrorAgent, apiErrorMessage } from "../../core/dev-app";
+import {
+	CLI_ERROR_AGENT,
+	type CliErrorCode,
+	isCliErrorCode,
+} from "../../core/error-agents";
 import { CliError, EXIT } from "../../core/errors";
 import { cli } from "../../core/runner";
 
@@ -24,6 +31,7 @@ export interface ClockFailure {
 	message: string;
 	context: ClockErrorContext;
 	location?: string;
+	agent?: AgentGuidance;
 }
 
 interface Mapped {
@@ -37,9 +45,8 @@ export const iso = (unix: number | null | undefined): string =>
 
 const id = (c: ClockErrorContext): string => c.test_clock_id ?? "<id>";
 
-const MAPPINGS: Record<
-	string,
-	(c: ClockErrorContext, rerun: string) => Mapped
+const MAPPINGS: Partial<
+	Record<CliErrorCode, (c: ClockErrorContext, rerun: string) => Mapped>
 > = {
 	TEST_CLOCKS_DISABLED: () => ({
 		why: "testClocks is not set in createSenly.",
@@ -52,7 +59,7 @@ const MAPPINGS: Record<
 		exit: EXIT.failure,
 	}),
 	TEST_CLOCK_TIME_BACKWARDS: (c) => ({
-		why: `The clock is at ${iso(c.frozen_time)} and you asked for ${iso(c.requested_to)}.`,
+		why: `The clock is at ${iso(c.frozen_time)} and the requested time is ${iso(c.requested_to)}.`,
 		fix: cli("clock", "advance", id(c), "--to", "1d"),
 		exit: EXIT.usage,
 	}),
@@ -102,19 +109,24 @@ const MAPPINGS: Record<
 	}),
 };
 
+const mappedCode = (failure: ClockFailure): CliErrorCode | undefined => {
+	if (failure.code === "VALIDATION_ERROR" && failure.location === "path")
+		return "TEST_CLOCK_NOT_FOUND";
+	return isCliErrorCode(failure.code) ? failure.code : undefined;
+};
+
 export const clockError = (
 	failure: ClockFailure,
 	rerun: string,
 	known: ClockErrorContext = {},
 ): CliError | undefined => {
-	const mapping =
-		failure.code === "VALIDATION_ERROR" && failure.location === "path"
-			? MAPPINGS.TEST_CLOCK_NOT_FOUND
-			: MAPPINGS[failure.code];
-	if (mapping === undefined) return undefined;
+	const mapped = mappedCode(failure);
+	const mapping = mapped && MAPPINGS[mapped];
+	if (mapped === undefined || mapping === undefined) return undefined;
 	return new CliError({
 		code: failure.code,
 		message: failure.message,
+		agent: failure.agent ?? CLI_ERROR_AGENT[mapped],
 		...mapping({ ...known, ...failure.context }, rerun),
 	});
 };
@@ -147,6 +159,8 @@ const readFailure = (body: unknown): ClockFailure | undefined => {
 	if ("location" in error && typeof error.location === "string") {
 		failure.location = error.location;
 	}
+	const agent = apiErrorAgent(body);
+	if (agent !== undefined) failure.agent = agent;
 	return failure;
 };
 
@@ -161,9 +175,10 @@ export const clockApiError = (
 		(failure && clockError(failure, rerun, known)) ??
 		new CliError({
 			code: "API_FAILED",
-			message: "Your app couldn't complete the test clock request",
+			message: "The app couldn't complete the test clock request",
 			why: apiErrorMessage(response, body),
 			fix: cli("doctor"),
+			agent: apiErrorAgent(body),
 		})
 	);
 };

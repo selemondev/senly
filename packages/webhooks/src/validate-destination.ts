@@ -187,6 +187,53 @@ export const resolveAllowedWebhookAddresses = async (
 	return addresses;
 };
 
+const destinationHostname = (url: URL): string => {
+	const parsedHostname = url.hostname.toLowerCase();
+	const unwrappedHostname =
+		parsedHostname.startsWith("[") && parsedHostname.endsWith("]")
+			? parsedHostname.slice(1, -1)
+			: parsedHostname;
+	return unwrappedHostname.endsWith(".")
+		? unwrappedHostname.slice(0, -1)
+		: unwrappedHostname;
+};
+
+const isLocalHostname = (hostname: string) =>
+	BLOCKED_HOSTNAMES.has(hostname) ||
+	hostname.endsWith(".localhost") ||
+	hostname.endsWith(".local");
+
+const isBlockedIpLiteral = (hostname: string) => {
+	const family = getIpFamily(hostname);
+	if (family === 4) return isIPv4Private(hostname);
+	if (family === 6) return isIPv6Private(hostname);
+	return false;
+};
+
+/** Returns why a webhook URL breaks the destination rules, without resolving its hostname. */
+export const findWebhookUrlProblem = (rawUrl: string): string | undefined => {
+	let url: URL;
+	try {
+		url = new URL(rawUrl);
+	} catch {
+		return "URL is not a valid URL.";
+	}
+
+	if (url.protocol !== "https:") return "URL must use HTTPS.";
+	if (url.username || url.password) {
+		return "URL must not include a username or password.";
+	}
+
+	const hostname = destinationHostname(url);
+	if (isBlockedIpLiteral(hostname)) {
+		return `URL host ${hostname} is a private or reserved IP address. Use a public HTTPS host.`;
+	}
+	if (isLocalHostname(hostname)) {
+		return `URL host ${hostname} is a local address. Use a public HTTPS host.`;
+	}
+	return undefined;
+};
+
 export const validateWebhookDestinationUrl = async (
 	rawUrl: string,
 	options: WebhookDestinationValidationOptions = {},
@@ -213,20 +260,9 @@ export const validateWebhookDestinationUrl = async (
 		);
 	}
 
-	const parsedHostname = url.hostname.toLowerCase();
-	const unwrappedHostname =
-		parsedHostname.startsWith("[") && parsedHostname.endsWith("]")
-			? parsedHostname.slice(1, -1)
-			: parsedHostname;
-	const hostname = unwrappedHostname.endsWith(".")
-		? unwrappedHostname.slice(0, -1)
-		: unwrappedHostname;
+	const hostname = destinationHostname(url);
 
-	if (
-		BLOCKED_HOSTNAMES.has(hostname) ||
-		hostname.endsWith(".localhost") ||
-		hostname.endsWith(".local")
-	) {
+	if (isLocalHostname(hostname)) {
 		throw new WebhookDeliveryError(
 			`Webhook destination hostname is blocked: ${hostname}`,
 			false,
