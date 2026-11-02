@@ -36,7 +36,6 @@ import {
 	ProviderCallbackOutcome,
 	ProrationBehavior,
 	RefundStatus,
-	SubscriptionScheduleStatus,
 	SubscriptionStatus,
 	TrialMissingPaymentMethod,
 	WebHookStatus,
@@ -263,7 +262,6 @@ import type {
 	DbRefund,
 	DbSubscription,
 	DbSubscriptionItem,
-	DbSubscriptionSchedule,
 	DbSubscriptionSeat,
 	DbTestClock,
 	DbTestClockInsert,
@@ -291,6 +289,7 @@ import { createCustomerPortalSessionMethods } from "./internal/customer-portal-s
 import { createEntitlementOverrideMethods } from "./internal/entitlement-overrides";
 import { createInvoiceExternalReferenceMethods } from "./internal/invoice-external-references";
 import { createCursorPager, createKeysetPager } from "./internal/pagination";
+import { createSubscriptionScheduleMethods } from "./internal/subscription-schedules";
 import { createTransactionMethods } from "./internal/transactions";
 
 type UnknownRecord = Record<string, unknown>;
@@ -535,10 +534,10 @@ type EventDataMap = {
 		subscription_schedule: SubscriptionScheduleResponse;
 		previous_attributes: UnknownRecord;
 	};
-	[EventsEnum.SUBSCRIPTION_SCHEDULE_RELEASED]: {
+	[EventsEnum.SUBSCRIPTION_SCHEDULE_COMPLETED]: {
 		subscription_schedule: SubscriptionScheduleResponse;
 	};
-	[EventsEnum.SUBSCRIPTION_SCHEDULE_COMPLETED]: {
+	[EventsEnum.SUBSCRIPTION_SCHEDULE_CANCELED]: {
 		subscription_schedule: SubscriptionScheduleResponse;
 	};
 
@@ -1113,29 +1112,6 @@ const subscriptionResponse = (
 		test_clock_id: testClockRef(result.test_clock_id),
 	};
 };
-
-const subscriptionScheduleResponse = (result: DbSubscriptionSchedule) => ({
-	id: addPrefix("subscription_schedules", result.id),
-	object: "subscription_schedule" as const,
-	subscription_id: addPrefix("subscriptions", result.subscription_id),
-	customer_id: addPrefix("customers", result.customer_id),
-	status: result.status,
-	scheduled_at: Math.floor(result.scheduled_at.getTime() / 1000),
-	new_price_id: result.new_price_id
-		? addPrefix("prices", result.new_price_id)
-		: null,
-	new_quantity: result.new_quantity,
-	new_payment_method_id: result.new_payment_method_id
-		? addPrefix("payment_methods", result.new_payment_method_id)
-		: null,
-	cancel_at_scheduled_time: result.cancel_at_scheduled_time,
-	executed_at: toUnix(result.executed_at),
-	failed_at: toUnix(result.failed_at),
-	error: result.error,
-	metadata: result.metadata as Metadata,
-	created_at: Math.floor(result.created_at.getTime() / 1000),
-	updated_at: toUnix(result.updated_at),
-});
 
 const invoiceResponse = (result: DbInvoice) => ({
 	id: addPrefix("invoices", result.id),
@@ -14814,141 +14790,12 @@ export const createInternalAdapter = (
 			]);
 		},
 
-		createSubscriptionSchedule: async (schedule: {
-			subscription_id: string;
-			customer_id: string;
-			scheduled_at: number;
-			new_price_id?: string;
-			new_quantity?: number;
-			new_payment_method_id?: string;
-			cancel_at_scheduled_time?: boolean;
-			metadata?: Metadata;
-		}) => {
-			const timestamps = createTimestampPair();
-			const result = await create("subscription_schedules", {
-				subscription_id: schedule.subscription_id,
-				customer_id: schedule.customer_id,
-				scheduled_at: new Date(schedule.scheduled_at * 1000),
-				new_price_id: schedule.new_price_id,
-				new_quantity: schedule.new_quantity,
-				new_payment_method_id: schedule.new_payment_method_id,
-				cancel_at_scheduled_time: schedule.cancel_at_scheduled_time ?? false,
-				status: SubscriptionScheduleStatus.PENDING,
-				metadata: schedule.metadata ?? {},
-				...timestamps,
-			});
-			return subscriptionScheduleResponse(result);
-		},
-
-		findSubscriptionScheduleById: async (scheduleId) => {
-			const result = await findOne("subscription_schedules", [
-				{ field: "id", value: scheduleId },
-			]);
-			if (!result) return null;
-			return subscriptionScheduleResponse(result);
-		},
-
-		updateSubscriptionSchedule: async (
-			scheduleId: string,
-			data: {
-				scheduled_at?: number;
-				new_price_id?: string;
-				new_quantity?: number;
-				new_payment_method_id?: string;
-				cancel_at_scheduled_time?: boolean;
-				metadata?: Metadata;
-			},
-		) => {
-			const result = await update(
-				"subscription_schedules",
-				[{ field: "id", value: scheduleId }],
-				{
-					scheduled_at: data.scheduled_at
-						? new Date(data.scheduled_at * 1000)
-						: undefined,
-					new_price_id: data.new_price_id,
-					new_quantity: data.new_quantity,
-					new_payment_method_id: data.new_payment_method_id,
-					cancel_at_scheduled_time: data.cancel_at_scheduled_time,
-					...(data.metadata !== undefined ? { metadata: data.metadata } : {}),
-				},
-			);
-			if (!result)
-				throw new Error(`Subscription schedule ${scheduleId} not found`);
-			return subscriptionScheduleResponse(result);
-		},
-
-		deleteSubscriptionSchedule: async (scheduleId: string) => {
-			await remove("subscription_schedules", [
-				{ field: "id", value: scheduleId },
-			]);
-
-			return {
-				id: scheduleId,
-				object: "subscription_schedule" as const,
-				deleted: true as const,
-			};
-		},
-
-		listSubscriptionSchedules: async (
-			limit: number | undefined,
-			startingAfter: string | undefined,
-			endingBefore: string | undefined,
-			where:
-				| {
-						subscription_id?: string;
-						status?: SubscriptionScheduleStatus;
-				  }
-				| undefined,
-		) => {
-			const filters: Where[] = [];
-
-			if (where?.subscription_id)
-				filters.push({
-					field: "subscription_id",
-					value: where.subscription_id,
-				});
-			if (where?.status) filters.push({ field: "status", value: where.status });
-			const { rows, hasMore } = await keysetPage(
-				"subscription_schedules",
-				filters,
-				{ field: "scheduled_at", direction: "asc" },
-				{ limit, startingAfter, endingBefore },
-			);
-			return {
-				object: "list" as const,
-				data: rows.map(subscriptionScheduleResponse),
-				has_more: hasMore,
-			};
-		},
-
-		findSubscriptionSchedulesBySubscription: async (subscriptionId) => {
-			const results = await findMany("subscription_schedules", [
-				{ field: "subscription_id", value: subscriptionId },
-			]);
-			return results.map(subscriptionScheduleResponse);
-		},
-
-		findPendingSubscriptionSchedules: async (before) => {
-			const results = await findMany("subscription_schedules", [
-				{ field: "status", value: "PENDING" },
-				{ field: "scheduled_at", value: before, operator: "lte" },
-			]);
-			return results.map(subscriptionScheduleResponse);
-		},
-
-		cancelSubscriptionSchedule: async (scheduleId: string) => {
-			const result = await update(
-				"subscription_schedules",
-				[{ field: "id", value: scheduleId }],
-				{
-					status: SubscriptionScheduleStatus.CANCELED,
-				},
-			);
-			if (!result)
-				throw new Error(`Subscription schedule ${scheduleId} not found`);
-			return subscriptionScheduleResponse(result);
-		},
+		...createSubscriptionScheduleMethods({
+			ops: { create, findOne, findMany, update, remove, count },
+			keysetPage,
+			createTimestampPair,
+			lockSubscription,
+		}),
 
 		createTestClock: async ({ name, frozen_time }) =>
 			testClockResponse(

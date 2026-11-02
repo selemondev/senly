@@ -74,6 +74,11 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"Customer has reached the maximum redemptions of this discount",
 	SUBSCRIPTION_NOT_FOUND: "Subscription not found",
 	SUBSCRIPTION_NOT_ACTIVE: "Subscription is not in an active state",
+	SUBSCRIPTION_SCHEDULE_NOT_FOUND: "Subscription schedule not found",
+	SUBSCRIPTION_SCHEDULE_EXISTS:
+		"The subscription already has a pending schedule. Cancel it before scheduling another change.",
+	SUBSCRIPTION_SCHEDULE_NOT_PENDING:
+		"Only a PENDING subscription schedule can be canceled.",
 	SUBSCRIPTION_ITEM_NOT_FOUND: "Subscription item not found",
 	ENTITLEMENT_OVERRIDE_SUBSCRIPTION_NOT_LIVE:
 		"Limit overrides apply only to ACTIVE, TRIALING, PAST_DUE or PAUSED subscriptions",
