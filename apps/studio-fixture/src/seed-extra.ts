@@ -2874,18 +2874,12 @@ const seedSubscriptionSchedules = async (core: Core) => {
 		if (item === undefined) {
 			continue;
 		}
-		const paymentMethod = core.paymentMethods.find(
-			(row) => row.customer_id === subscription.customer_id,
-		);
 		const periodEnd = toMs(subscription.current_period_end);
 		const upgrade = upgradeFrom(item.price_id);
 		let status: string;
-		let scheduledAt = periodEnd;
-		let newPrice: string | null = upgrade?.id ?? null;
-		let newQuantity: number | null = item.quantity + 1;
-		let cancel = false;
+		let startAt = periodEnd;
 		let reason: string;
-		let error: string | null = null;
+		let lastError: { code: string; message: string } | null = null;
 		switch (subscription.status) {
 			case "ACTIVE": {
 				const kind = active % 3;
@@ -2895,79 +2889,65 @@ const seedSubscriptionSchedules = async (core: Core) => {
 				}
 				status = kind === 0 ? "PENDING" : "COMPLETED";
 				if (kind === 1) {
-					scheduledAt = toMs(subscription.current_period_start);
+					startAt = toMs(subscription.current_period_start);
 				}
 				reason = kind === 0 ? "Upgrade at renewal" : "Seat increase at renewal";
 				break;
 			}
 			case "TRIALING":
 				status = "PENDING";
-				newPrice = null;
-				reason = "Add a payment method before the trial ends";
+				reason = "Seat increase when the trial ends";
 				break;
 			case "PAST_DUE":
 				status = "FAILED";
-				scheduledAt = Math.min(periodEnd, EPOCH - 2 * DAY_MS);
+				startAt = Math.min(periodEnd, EPOCH - 2 * DAY_MS);
 				reason = "Upgrade at renewal";
-				error =
-					"The subscription has an unpaid invoice; settle it before changing plans.";
-				break;
-			case "CANCELED":
-				status = "COMPLETED";
-				scheduledAt =
-					subscription.canceled_at === null
-						? periodEnd
-						: toMs(subscription.canceled_at);
-				newPrice = null;
-				newQuantity = null;
-				cancel = true;
-				reason = "Cancel at the end of the billing period";
+				lastError = {
+					code: "PRICE_NOT_ACTIVE",
+					message: `Price '${upgrade?.id ?? item.price_id}' is not active`,
+				};
 				break;
 			case "PAUSED":
 				status = "CANCELED";
-				cancel = true;
-				newPrice = null;
-				newQuantity = null;
-				reason =
-					"Cancel at period end, withdrawn when the customer paused instead";
-				break;
-			case "UNPAID":
-				status = "PENDING";
-				cancel = true;
-				newPrice = null;
-				newQuantity = null;
-				reason = "Cancel if the open invoice is still unpaid at period end";
+				reason = "Upgrade at renewal, withdrawn when the customer paused";
 				break;
 			default:
 				continue;
 		}
 		const createdAt = Math.max(
 			toMs(subscription.created_at) + HOUR_MS,
-			Math.min(scheduledAt, EPOCH) - 9 * DAY_MS,
+			Math.min(startAt, EPOCH) - 9 * DAY_MS,
 		);
-		const executedAt = status === "COMPLETED" ? scheduledAt + MINUTE_MS : null;
-		const failedAt = status === "FAILED" ? scheduledAt + MINUTE_MS : null;
-		const updatedAt =
-			executedAt ??
-			failedAt ??
-			(status === "CANCELED" ? createdAt + 3 * DAY_MS : createdAt);
+		const appliedAt = status === "COMPLETED" ? startAt : null;
+		const failedAt = status === "FAILED" ? startAt + MINUTE_MS : null;
+		const canceledAt = status === "CANCELED" ? createdAt + 3 * DAY_MS : null;
+		const updatedAt = appliedAt ?? failedAt ?? canceledAt ?? createdAt;
+		const phases = [
+			{
+				start_at: Math.floor(startAt / 1000),
+				iterations: null,
+				items: [
+					{
+						price_id: upgrade?.id ?? item.price_id,
+						quantity: upgrade ? item.quantity : item.quantity + 1,
+					},
+				],
+				applied_at: appliedAt === null ? null : Math.floor(appliedAt / 1000),
+			},
+		];
 		rows.push([
 			ctx.mintId(SUBSCRIPTION_SCHEDULE, rows.length, createdAt),
 			subscription.id,
 			subscription.customer_id,
 			status,
-			iso(scheduledAt),
-			newPrice,
-			newQuantity,
-			paymentMethod?.id ?? null,
-			cancel,
-			executedAt === null ? null : iso(executedAt),
+			JSON.stringify(phases),
+			appliedAt === null ? 0 : 1,
+			status === "PENDING" ? iso(startAt) : null,
+			appliedAt === null ? null : iso(appliedAt),
+			canceledAt === null ? null : iso(canceledAt),
 			failedAt === null ? null : iso(failedAt),
-			error,
-			JSON.stringify({
-				reason,
-				requested_via: cancel ? "customer_portal" : "api",
-			}),
+			lastError === null ? null : JSON.stringify(lastError),
+			JSON.stringify({ reason, requested_via: "api" }),
 			iso(createdAt),
 			iso(updatedAt),
 		]);
@@ -2979,14 +2959,13 @@ const seedSubscriptionSchedules = async (core: Core) => {
 			"subscription_id",
 			"customer_id",
 			"status",
-			"scheduled_at",
-			"new_price_id",
-			"new_quantity",
-			"new_payment_method_id",
-			"cancel_at_scheduled_time",
-			"executed_at",
+			"phases",
+			"applied_phases",
+			"next_phase_at",
+			"completed_at",
+			"canceled_at",
 			"failed_at",
-			"error",
+			"last_error",
 			"metadata",
 			"created_at",
 			"updated_at",
