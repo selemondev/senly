@@ -244,6 +244,7 @@ import {
 	invoicePdf,
 	markInvoiceUncollectible,
 	meterUsage,
+	cancelSubscriptionChange,
 	pauseSubscription,
 	resumeSubscription,
 	retrieveTestClock,
@@ -438,6 +439,10 @@ export type DomainLane = {
 		input: unknown,
 	): Promise<SubscriptionCancelResult>;
 	keepSubscription(subscriptionId: string): Promise<SubscriptionSummary>;
+	cancelSubscriptionChange(
+		subscriptionId: string,
+		input: unknown,
+	): Promise<SubscriptionSummary>;
 	pauseSubscription(
 		subscriptionId: string,
 		input: unknown,
@@ -926,6 +931,13 @@ export const createDomainLane = (input: {
 			),
 		keepSubscription: async (subscriptionId) =>
 			keepSubscription(callables(), subscriptionId, subscriptionSummaryOf),
+		cancelSubscriptionChange: async (subscriptionId, payload) =>
+			cancelSubscriptionChange(
+				callables(),
+				subscriptionId,
+				payload,
+				subscriptionSummaryOf,
+			),
 		pauseSubscription: async (subscriptionId, payload) =>
 			pauseSubscription(
 				callables(),
@@ -2087,6 +2099,19 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 				"subscription",
 				(id) => lane.resumeSubscription(id, body),
 				"resume",
+			),
+	},
+	{
+		method: "POST",
+		op: "subscriptions.cancel_change",
+		path: `${SUBSCRIPTION_DETAIL_PATH}/cancel_change`,
+		handle: (url, body) =>
+			byId(
+				SUBSCRIPTIONS_PATH,
+				url,
+				"subscription",
+				(id) => lane.cancelSubscriptionChange(id, body),
+				"cancel_change",
 			),
 	},
 	{
