@@ -207,8 +207,8 @@ export enum EventsEnum {
 
 	SUBSCRIPTION_SCHEDULE_CREATED = "subscription_schedule.created",
 	SUBSCRIPTION_SCHEDULE_UPDATED = "subscription_schedule.updated",
-	SUBSCRIPTION_SCHEDULE_RELEASED = "subscription_schedule.released",
 	SUBSCRIPTION_SCHEDULE_COMPLETED = "subscription_schedule.completed",
+	SUBSCRIPTION_SCHEDULE_CANCELED = "subscription_schedule.canceled",
 
 	USAGE_RECORD_CREATED = "usage_record.created",
 
