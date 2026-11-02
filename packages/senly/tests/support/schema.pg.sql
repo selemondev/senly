@@ -1176,21 +1176,20 @@ create table "subscription_schedules" (
   "subscription_id" uuid not null,
   "customer_id" uuid not null,
   "status" "subscription_schedule_status" not null default 'PENDING',
-  "scheduled_at" timestamp(6) with time zone not null,
-  "new_price_id" uuid,
-  "new_quantity" integer,
-  "new_payment_method_id" uuid,
-  "cancel_at_scheduled_time" boolean not null default false,
-  "executed_at" timestamp(6) with time zone,
+  "phases" jsonb not null,
+  "applied_phases" integer not null default 0,
+  "next_phase_at" timestamp(6) with time zone,
+  "completed_at" timestamp(6) with time zone,
+  "canceled_at" timestamp(6) with time zone,
   "failed_at" timestamp(6) with time zone,
-  "error" text collate pg_catalog.ucs_basic,
+  "last_error" jsonb,
   "metadata" jsonb,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
-  constraint "subscription_schedule_has_change" check (("new_price_id" is not null) OR ("new_quantity" is not null) OR ("new_payment_method_id" is not null) OR ("cancel_at_scheduled_time" = true)),
-  constraint "subscription_schedule_quantity_positive" check (("new_quantity" is null) OR ("new_quantity" > 0)),
-  constraint "senly_domain_5c4b9800" check ("scheduled_at" is null or (isfinite("scheduled_at") and "scheduled_at" >= '1000-01-01 00:00:00.000000+00' and "scheduled_at" <= '9999-12-31 23:59:59.499999+00')),
-  constraint "senly_domain_9a14175c" check ("executed_at" is null or (isfinite("executed_at") and "executed_at" >= '1000-01-01 00:00:00.000000+00' and "executed_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "subscription_schedule_applied_phases_non_negative" check ("applied_phases" >= 0),
+  constraint "senly_domain_c933de10" check ("next_phase_at" is null or (isfinite("next_phase_at") and "next_phase_at" >= '1000-01-01 00:00:00.000000+00' and "next_phase_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_20dccbfe" check ("completed_at" is null or (isfinite("completed_at") and "completed_at" >= '1000-01-01 00:00:00.000000+00' and "completed_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_4abdc576" check ("canceled_at" is null or (isfinite("canceled_at") and "canceled_at" >= '1000-01-01 00:00:00.000000+00' and "canceled_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_71c31a5c" check ("failed_at" is null or (isfinite("failed_at") and "failed_at" >= '1000-01-01 00:00:00.000000+00' and "failed_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_98d7642d" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_f16d02a8" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
@@ -1200,7 +1199,9 @@ create index "subscription_schedule_subscription_idx" on "subscription_schedules
 
 create index "subscription_schedule_customer_idx" on "subscription_schedules" ("customer_id");
 
-create index "subscription_schedule_status_scheduled_idx" on "subscription_schedules" ("status", "scheduled_at");
+create index "subscription_schedule_status_next_phase_idx" on "subscription_schedules" ("status", "next_phase_at");
+
+create unique index "subscription_schedule_pending_idx" on "subscription_schedules" ("subscription_id") where "status" = 'PENDING';
 
 create table "refunds" (
   "id" uuid not null primary key,
@@ -1862,10 +1863,6 @@ alter table "agent_order_approvals" add constraint "agent_order_approvals_order_
 alter table "subscription_schedules" add constraint "subscription_schedules_subscription_id_subscriptions_id_fk_0" foreign key ("subscription_id") references "subscriptions" ("id") on delete cascade;
 
 alter table "subscription_schedules" add constraint "subscription_schedules_customer_id_customers_id_fk_1" foreign key ("customer_id") references "customers" ("id") on delete restrict;
-
-alter table "subscription_schedules" add constraint "subscription_schedules_new_price_id_prices_id_fk_2" foreign key ("new_price_id") references "prices" ("id") on delete restrict;
-
-alter table "subscription_schedules" add constraint "subscription_schedules_new_payment_method_fk" foreign key ("new_payment_method_id") references "payment_methods" ("id") on delete set null;
 
 alter table "refunds" add constraint "refunds_payment_intent_id_payment_intents_id_fk_0" foreign key ("payment_intent_id") references "payment_intents" ("id") on delete restrict;
 
