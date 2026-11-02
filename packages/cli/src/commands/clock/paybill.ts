@@ -17,7 +17,8 @@ interface PaybillResult {
 export default defineCommand({
 	meta: {
 		name: "paybill",
-		description: "Simulate a customer paying to your paybill on the clock",
+		description:
+			"Simulate a customer paying to the configured paybill on the clock",
 	},
 	args: {
 		...clockArgs,

@@ -354,7 +354,7 @@ describe.skipIf(skip !== null)("meter events (real PostgreSQL)", () => {
 			statusCode: 400,
 			body: {
 				code: "VALIDATION_ERROR",
-				message: expect.stringContaining("[query.active]"),
+				message: "active must be true or false.",
 			},
 		});
 	});

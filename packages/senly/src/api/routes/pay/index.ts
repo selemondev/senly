@@ -1,9 +1,16 @@
-import { ApiError } from "@senly/errors";
+import {
+	ApiError,
+	PAY_LINK_PROMPT_PENDING_GUIDANCE,
+	PAY_LINK_UNAVAILABLE_REASONS,
+	type PayLinkUnavailableReason,
+	payLinkUnavailableGuidance,
+} from "@senly/errors";
 import {
 	AuditAction,
 	AuditActor,
 	Currency,
 	EventsEnum,
+	InvoiceStatus,
 	PaymentProviders,
 } from "@senly/shared";
 
@@ -13,8 +20,12 @@ import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import { openapi } from "@/core/api/utils/openapi";
 import {
+	type BetterCallOpenAPISchema,
+	openapi,
+} from "@/core/api/utils/openapi";
+import {
+	errorSchema,
 	internalErrorResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
@@ -31,37 +42,88 @@ import {
 	type PayRouteContext,
 	paymentPhoneNumberRequestBody,
 	paymentPromptLimitResponse,
+	refusePromptOnOtherPhone,
 	requirePaymentPhoneNumber,
 	requirePayQueues,
 	RETRYABLE_PRIOR_INTENT_STATUSES,
 } from "./link-payment";
 
-const notFoundTokenResponse = {
-	description: "No open invoice matches this payment token",
+const payLinkErrorResponse = (
+	description: string,
+	codes: string[],
+	opts?: { refusal?: boolean },
+) => ({
+	description,
 	headers: { ...commonHeaders },
 	content: {
 		"application/json": {
-			schema: {
-				type: "object",
-				properties: {
-					error: {
-						type: "object",
-						properties: {
-							type: { type: "string", enum: ["invalid_request_error"] },
-							code: {
-								type: "string",
-								enum: ["PAYMENT_LINK_NOT_FOUND", "PAYMENT_LINK_UNAVAILABLE"],
-							},
-							message: { type: "string" },
-							request_id: { type: "string" },
-						},
-						required: ["type", "code", "message"],
-					},
-				},
-			},
+			schema: opts?.refusal
+				? errorSchema("invalid_request_error", codes, {
+						context: payLinkRefusalContextOpenApi,
+					})
+				: errorSchema("invalid_request_error", codes),
 		},
 	},
-} as const;
+});
+
+const payLinkRefusalContextOpenApi: BetterCallOpenAPISchema = {
+	type: "object",
+	properties: {
+		reason: {
+			type: "string",
+			enum: [...PAY_LINK_UNAVAILABLE_REASONS],
+		},
+		phone: {
+			type: "string",
+			description:
+				"The phone holding the open prompt, masked as 07••••3813, for PAYMENT_IN_PROGRESS",
+		},
+	},
+};
+
+const notFoundTokenResponse = payLinkErrorResponse(
+	"No invoice matches this payment token",
+	["PAYMENT_LINK_NOT_FOUND"],
+);
+
+const unavailableTokenResponse = payLinkErrorResponse(
+	"The invoice is paid, void, uncollectible or not finalized; context.reason names which",
+	["PAYMENT_LINK_UNAVAILABLE"],
+	{ refusal: true },
+);
+
+const unavailableReason = (status: string): PayLinkUnavailableReason => {
+	switch (status) {
+		case InvoiceStatus.PAID:
+			return "paid";
+		case InvoiceStatus.VOID:
+			return "void";
+		case InvoiceStatus.UNCOLLECTIBLE:
+			return "uncollectible";
+		default:
+			return "draft";
+	}
+};
+
+const REFUSAL_MESSAGE: Record<PayLinkUnavailableReason, string> = {
+	paid: "This invoice is already paid.",
+	void: "This invoice is void.",
+	uncollectible: "This invoice is marked uncollectible.",
+	draft: "This invoice is not finalized yet.",
+	nothing_due: "This invoice has nothing due.",
+};
+
+const payLinkRefusal = (
+	reason: PayLinkUnavailableReason,
+	code: string,
+	status: 400 | 410,
+): ApiError => {
+	const error = new ApiError(REFUSAL_MESSAGE[reason], code, status, {
+		reason,
+	});
+	error.guidance = payLinkUnavailableGuidance(reason);
+	return error;
+};
 
 const requireOpenInvoiceByToken = async (
 	ctx: PayRouteContext,
@@ -78,9 +140,9 @@ const requireOpenInvoiceByToken = async (
 		);
 	}
 
-	if (invoice.status !== "OPEN") {
-		throw new ApiError(
-			"This payment link is no longer available.",
+	if (invoice.status !== InvoiceStatus.OPEN) {
+		throw payLinkRefusal(
+			unavailableReason(invoice.status),
 			"PAYMENT_LINK_UNAVAILABLE",
 			410,
 		);
@@ -148,7 +210,7 @@ export const retrievePaymentByToken = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"404": notFoundTokenResponse,
-						"410": notFoundTokenResponse,
+						"410": unavailableTokenResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -301,34 +363,22 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid phone number or invoice not payable",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: { type: "string" },
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message"],
-											},
-										},
-									},
-								},
-							},
-						},
+						"400": payLinkErrorResponse(
+							"Invalid phone number, or the invoice has nothing due",
+							[
+								"PHONE_NUMBER_REQUIRED",
+								"INVALID_PHONE_NUMBER",
+								"INVOICE_NOT_PAYABLE",
+							],
+							{ refusal: true },
+						),
 						"404": notFoundTokenResponse,
-						"410": notFoundTokenResponse,
+						"409": payLinkErrorResponse(
+							"A prompt is already waiting on another phone, or the invoice changed while the payment was starting",
+							["PAYMENT_IN_PROGRESS", "PAYMENT_INTENT_ALREADY_PROCESSING"],
+							{ refusal: true },
+						),
+						"410": unavailableTokenResponse,
 						"429": paymentPromptLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -343,12 +393,13 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 			const invoice = await requireOpenInvoiceByToken(ctx, token);
 
 			if (invoice.amount_due <= 0) {
-				throw new ApiError(
-					"This invoice has nothing due.",
-					"INVOICE_NOT_PAYABLE",
-					400,
-				);
+				throw payLinkRefusal("nothing_due", "INVOICE_NOT_PAYABLE", 400);
 			}
+
+			const promptPending = {
+				noun: "invoice",
+				guidance: PAY_LINK_PROMPT_PENDING_GUIDANCE,
+			};
 
 			const pendingResponse = () =>
 				ctx.json(
@@ -370,6 +421,11 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 				existingPaymentIntent &&
 				!RETRYABLE_PRIOR_INTENT_STATUSES.has(existingPaymentIntent.status)
 			) {
+				refusePromptOnOtherPhone(
+					existingPaymentIntent,
+					phoneNumber,
+					promptPending,
+				);
 				return pendingResponse();
 			}
 
@@ -399,6 +455,7 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 							await consumeStkPromptAllowance(ctx.context, {
 								paymentLinkId: invoice.id,
 								phoneNumber,
+								testClockId: paymentIntent.test_clock_id,
 							});
 							return paymentIntent;
 						},
@@ -430,6 +487,11 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 				createdPaymentIntent = result;
 			} catch (error) {
 				if (violatesConstraint(error, "payment_intent_open_invoice_idx")) {
+					for (const intent of await ctx.context.internalAdapter.findPaymentIntentsByInvoice(
+						invoice.id,
+					)) {
+						refusePromptOnOtherPhone(intent, phoneNumber, promptPending);
+					}
 					return pendingResponse();
 				}
 				throw error;

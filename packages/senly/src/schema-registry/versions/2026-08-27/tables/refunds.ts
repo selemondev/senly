@@ -46,7 +46,7 @@ export const refundSchema = defineTable(
 		providerReference: column.string("provider_reference", { length: 255 }),
 		providerMetadata: column.json("provider_metadata"),
 		idempotencyKey: column.string("idempotency_key", { length: 255 }),
-		failureReason: column.text("failure_reason"),
+		lastError: column.json("last_error"),
 		description: column.text("description"),
 		metadata: column.json("metadata"),
 		succeededAt: column.timestamptz("succeeded_at"),

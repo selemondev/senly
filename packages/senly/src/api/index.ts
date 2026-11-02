@@ -1,4 +1,9 @@
-import { ApiError, EndpointError } from "@senly/errors";
+import {
+	API_ERROR_GUIDANCE,
+	ApiError,
+	EndpointError,
+	guidanceForErrorCode,
+} from "@senly/errors";
 import type { DatabaseDriverError } from "@senly/errors/types";
 import type {
 	EndpointContext,
@@ -34,6 +39,7 @@ import {
 	createPaymentMiddleware,
 	optionsMiddleware,
 } from "./middlewares/middleware";
+import { requestIdFor, withRequestIdHeader } from "./middlewares/request-id";
 import { toPaymentEndpoints } from "./payment-endpoints";
 import {
 	approveAgentOrder,
@@ -235,6 +241,14 @@ import {
 	retrieveWebhookEndpoint,
 	updateWebhookEndpoint,
 } from "./routes/webhooks";
+import { apiErrorType } from "./utils/error-type";
+import {
+	type InputLocation,
+	readValidationErrors,
+	rejectRouterValidation,
+	validationErrorsSchema,
+	validationFailure,
+} from "./utils/validation-errors";
 
 const createEndpointWithOptions = createEndpoint.create({
 	use: [optionsMiddleware],
@@ -384,20 +398,29 @@ const createPersistenceApiError = (cause: unknown): ApiError | null => {
 	return null;
 };
 
-const serializeApiError = (apiError: ApiError): Response => {
+const serializeApiError = (apiError: ApiError, requestId: string): Response => {
+	const status = apiError.statusCode ?? 500;
+	const { param, location, errors, ...context } = apiError.context ?? {};
+	const validationErrors = validationErrorsSchema.safeParse(errors);
+	const guidance =
+		apiError.guidance ?? guidanceForErrorCode(apiError.errorCode);
 	return Response.json(
 		{
 			error: {
-				type: "api_error",
+				type: apiErrorType(status, context.type),
 				code: apiError.errorCode,
-				status: apiError.statusCode,
+				status,
 				message: apiError.message,
-				request_id: apiError.requestId,
+				...(typeof param === "string" && { param }),
+				...(typeof location === "string" && { location }),
+				...(validationErrors.success && { errors: validationErrors.data }),
+				request_id: apiError.requestId ?? requestId,
 				timestamp: apiError.timestamp ?? realClock.now().getTime(),
-				...(apiError.context && { context: apiError.context }),
+				...(Object.keys(context).length > 0 && { context }),
+				...guidance,
 			},
 		} satisfies ApiErrorEnvelope,
-		{ status: apiError.statusCode ?? 500, headers: apiError.headers },
+		{ status, headers: apiError.headers },
 	);
 };
 
@@ -408,13 +431,13 @@ const parseValidationError = (error: APIError) => {
 	) {
 		return null;
 	}
-	const msg = error.body?.message ?? error.message;
-	const match = msg?.match(/\[(\w+)\.(\w+)\]\s*(.*)/);
-	const param = match?.[2] ?? "unknown";
+	const errors = readValidationErrors(error.body, error.message);
+	const [first] = errors;
 	return {
-		param,
-		location: match?.[1] ?? "body",
-		message: `Invalid value for '${param}': ${match?.[3] ?? msg}`,
+		param: first?.param ?? "body",
+		location: first?.location ?? "body",
+		message: first?.message ?? "The request is not valid.",
+		errors,
 	};
 };
 
@@ -430,6 +453,7 @@ export const toCallError = (thrown: unknown): unknown => {
 		return new ApiError(validation.message, "VALIDATION_ERROR", 400, {
 			param: validation.param,
 			location: validation.location,
+			errors: validation.errors,
 		});
 	}
 	return new ApiError(
@@ -440,38 +464,18 @@ export const toCallError = (thrown: unknown): unknown => {
 	);
 };
 
-type InputLocation = "body" | "query" | "path";
-
-const toValidationMessage = (
-	location: InputLocation,
-	error: z.ZodError,
-): string => {
-	return error.issues
-		.map((issue) => {
-			const path =
-				issue.path.length > 0
-					? `${location}.${issue.path.join(".")}`
-					: location;
-			return `[${path}] ${issue.message}`;
-		})
-		.join("; ");
-};
-
 const parseVersionedInput = (
 	location: InputLocation,
 	schema: z.ZodTypeAny,
 	value: unknown,
 ) => {
-	const result = schema.safeParse(value);
+	const result = schema.safeParse(value, { reportInput: true });
 
 	if (result.success) {
 		return result.data;
 	}
 
-	throw new APIError(400, {
-		message: toValidationMessage(location, result.error),
-		code: "VALIDATION_ERROR",
-	});
+	throw validationFailure(location, result.error.issues, true);
 };
 
 type VersionedInput = { body?: unknown; query?: unknown };
@@ -865,11 +869,14 @@ export const router = <O extends SenlyOptions>(ctx: PaymentContext<O>) => {
 		basePath,
 		routerMiddleware: [],
 		allowedMediaTypes: ["application/json", "text/event-stream"],
-		onError: (thrown) => {
+		onResponse: (response, request) =>
+			withRequestIdHeader(response, requestIdFor(request)),
+		onError: (thrown, request) => {
+			const requestId = requestIdFor(request);
 			const persistenceError = createPersistenceApiError(thrown);
 
 			if (persistenceError) {
-				return serializeApiError(persistenceError);
+				return serializeApiError(persistenceError, requestId);
 			}
 
 			const error = thrown instanceof EndpointError ? thrown.cause : thrown;
@@ -886,20 +893,33 @@ export const router = <O extends SenlyOptions>(ctx: PaymentContext<O>) => {
 								message: validation.message,
 								param: validation.param,
 								location: validation.location,
+								errors: validation.errors,
+								request_id: requestId,
 								timestamp: realClock.now().getTime(),
+								...API_ERROR_GUIDANCE.VALIDATION_ERROR,
 							},
 						} satisfies ApiErrorEnvelope,
 						{ status: 400 },
 					);
 				}
+				// better-call raises BAD_REQUEST only when the JSON body fails to parse.
+				const invalidJson = error.body?.code === "BAD_REQUEST";
+				const code = invalidJson
+					? "INVALID_JSON"
+					: String(error.body?.code ?? error.status);
+				const guidance = guidanceForErrorCode(code);
 				return Response.json(
 					{
 						error: {
-							type: "api_error",
-							code: String(error.body?.code ?? error.status),
+							type: apiErrorType(error.statusCode),
+							code,
 							status: error.statusCode,
-							message: error.body?.message ?? error.message,
+							message: invalidJson
+								? "The request body is not valid JSON."
+								: (error.body?.message ?? error.message),
+							request_id: requestId,
 							timestamp: realClock.now().getTime(),
+							...guidance,
 						},
 					} satisfies ApiErrorEnvelope,
 					{ status: error.statusCode },
@@ -907,7 +927,7 @@ export const router = <O extends SenlyOptions>(ctx: PaymentContext<O>) => {
 			}
 
 			if (error instanceof ApiError || (error as Error)?.name === "API_ERROR") {
-				return serializeApiError(error as ApiError);
+				return serializeApiError(error as ApiError, requestId);
 			}
 			if (isSenlyPluginError(error)) {
 				return Response.json(
@@ -918,20 +938,34 @@ export const router = <O extends SenlyOptions>(ctx: PaymentContext<O>) => {
 							status: error.statusCode,
 							message: error.message,
 							plugin_id: error.pluginId,
+							request_id: requestId,
 							timestamp: realClock.now().getTime(),
 						},
 					} satisfies ApiErrorEnvelope,
 					{ status: error.statusCode },
 				);
 			}
+			try {
+				ctx.logger.error(
+					error instanceof Error ? error : new Error(String(error)),
+					{
+						request_id: requestId,
+						route: `${request.method} ${new URL(request.url).pathname}`,
+					},
+				);
+			} catch {
+				// A failing logger must not replace the 500 envelope with a thrown error.
+			}
 			return Response.json(
 				{
 					error: {
-						type: "server_error",
+						type: "api_error",
 						code: "INTERNAL_SERVER_ERROR",
 						status: 500,
 						message: "An unexpected error occurred",
+						request_id: requestId,
 						timestamp: realClock.now().getTime(),
+						...API_ERROR_GUIDANCE.INTERNAL_SERVER_ERROR,
 					},
 				} satisfies ApiErrorEnvelope,
 				{ status: 500 },
@@ -965,7 +999,10 @@ export function createPaymentEndpoint<
 	Opts extends PaymentEndpointOptions,
 	R,
 >(path: Path, options: Opts, handler: EndpointHandler<Path, Opts, R>) {
-	const runtimeOptions = buildRuntimeEndpointOptions(options);
+	const runtimeOptions = {
+		...buildRuntimeEndpointOptions(options),
+		onValidationError: rejectRouterValidation,
+	};
 	const versioned = hasVersionedInputs(options);
 	const runHandler = async (
 		ctx: EndpointContext<Path, Opts, PaymentRequestContext>,

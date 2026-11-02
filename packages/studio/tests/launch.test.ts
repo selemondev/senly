@@ -4,12 +4,14 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { main } from "../src/main";
 import { StudioInstanceError } from "../src/server/instance-error";
 import {
 	launchStudio,
 	parseStudioFlags,
 	resolveReadOnly,
 	StudioFlagError,
+	studioUsage,
 } from "../src/server/launch";
 import { renderShellPage } from "../src/server/shell";
 import type { StudioLaunchRecord } from "../src/server/telemetry";
@@ -73,16 +75,65 @@ describe("parseStudioFlags", () => {
 	});
 
 	it("rejects unknown flags, non-numeric ports, and two positionals", () => {
-		expect(() => parseStudioFlags(["--wat"])).toThrowError(StudioFlagError);
-		expect(() => parseStudioFlags(["--wat"])).toThrowError(
-			/usage: bunx @senly\/studio \[instance-path\]/,
-		);
-		expect(() => parseStudioFlags(["--port", "abc"])).toThrowError(
+		const env = { npm_config_user_agent: "npm/10.8.2 node/v22.0.0" };
+		expect(() => parseStudioFlags(["--wat"], env)).toThrowError(
 			StudioFlagError,
 		);
-		expect(() => parseStudioFlags(["a.ts", "b.ts"])).toThrowError(
+		expect(() => parseStudioFlags(["--wat"], env)).toThrowError(
+			/usage: npx @senly\/studio \[instance-path\]/,
+		);
+		expect(() => parseStudioFlags(["--port", "abc"], env)).toThrowError(
 			StudioFlagError,
 		);
+		expect(() => parseStudioFlags(["a.ts", "b.ts"], env)).toThrowError(
+			StudioFlagError,
+		);
+	});
+
+	it("accepts --help and -h", () => {
+		expect(parseStudioFlags(["--help"]).help).toBe(true);
+		expect(parseStudioFlags(["-h"]).help).toBe(true);
+	});
+});
+
+describe("studioUsage", () => {
+	it("names the package manager runner that started Studio", () => {
+		expect(
+			studioUsage({ npm_config_user_agent: "pnpm/9.12.0 npm/? node/v22" }),
+		).toMatch(/^usage: pnpm dlx @senly\/studio \[instance-path\]/);
+		expect(
+			studioUsage({ npm_config_user_agent: "yarn/4.5.0 npm/? node/v22" }),
+		).toMatch(/^usage: yarn dlx @senly\/studio /);
+		expect(
+			studioUsage({ npm_config_user_agent: "bun/1.3.0 npm/? node/v22" }),
+		).toMatch(/^usage: bunx @senly\/studio /);
+		expect(
+			studioUsage({ npm_execpath: "/usr/lib/node_modules/npm/bin/npx-cli.js" }),
+		).toMatch(/^usage: npx @senly\/studio /);
+		expect(studioUsage({})).toMatch(/^usage: npx @senly\/studio /);
+	});
+});
+
+describe("main", () => {
+	it("prints the usage for --help and exits 0", async () => {
+		const logged: string[] = [];
+		const errors: string[] = [];
+		const log = console.log;
+		const error = console.error;
+		console.log = (...parts: unknown[]) => {
+			logged.push(parts.join(" "));
+		};
+		console.error = (...parts: unknown[]) => {
+			errors.push(parts.join(" "));
+		};
+		try {
+			expect(await main(["--help"])).toBe(0);
+		} finally {
+			console.log = log;
+			console.error = error;
+		}
+		expect(errors).toEqual([]);
+		expect(logged).toEqual([studioUsage(process.env)]);
 	});
 });
 
@@ -326,8 +377,48 @@ describe("launchStudio", () => {
 		expect(journaled[0]).toMatchObject({
 			lane: "handshake",
 			op: "handshake.get",
-			actor: "studio:dev",
+			actor: "studio:development",
 		});
+	});
+
+	it("journals the production environment as the actor of a production launch", async () => {
+		const dir = await makeDir();
+		await writeFile(
+			join(dir, "app.ts"),
+			'export const senly = { options: { appName: "journal-production-test", version: "2026-08-27", database: {} }, handler: () => {} };\n',
+		);
+		const priorStudioEnv = process.env.SENLY_STUDIO;
+		const session = await launchStudio({
+			flags: parseStudioFlags(["app.ts"]),
+			cwd: dir,
+			env: { NODE_ENV: "production" },
+			pickPort: async () => 24984,
+			openBrowser: async () => {},
+		});
+		const token = new URLSearchParams(
+			session.pairingUrl.slice(session.pairingUrl.indexOf("#") + 1),
+		).get("token");
+		try {
+			const served = await fetch(`${session.url}/api/studio/handshake`, {
+				headers: { "x-studio-token": token ?? "" },
+			});
+			expect(served.status).toBe(200);
+		} finally {
+			await session.stop();
+			if (priorStudioEnv === undefined) {
+				delete process.env.SENLY_STUDIO;
+			} else {
+				process.env.SENLY_STUDIO = priorStudioEnv;
+			}
+		}
+
+		const [entry] = (
+			await readFile(join(dir, ".senly", "studio", "rpc-audit.jsonl"), "utf8")
+		)
+			.split("\n")
+			.filter((line) => line !== "")
+			.map((line) => JSON.parse(line) as { actor: string });
+		expect(entry?.actor).toBe("studio:production");
 	});
 
 	it("rejects with the instance error when no module resolves", async () => {

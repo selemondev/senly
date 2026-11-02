@@ -115,3 +115,55 @@ describe("webhook endpoint metadata is true JSON", () => {
 		}
 	});
 });
+
+describe("webhook endpoint request rules", () => {
+	const create = (fields: Record<string, unknown>) =>
+		webhookEndpointCreateRequestSchema.safeParse({
+			url: "https://hooks.example.com/senly",
+			enabled_events: ["payment_intent.succeeded"],
+			api_version: "2026-08-27",
+			...fields,
+		});
+
+	test("leaves event names to the plugin-aware route check", () => {
+		expect(
+			create({ enabled_events: ["better_auth.customer_linked"] }).success,
+		).toBe(true);
+		expect(
+			webhookEndpointResponseSchema.safeParse({
+				...baseEndpoint,
+				id: `we_${UUID}`,
+				enabled_events: ["better_auth.customer_linked"],
+			}).success,
+		).toBe(true);
+	});
+
+	test("rejects an empty event name", () => {
+		expect(create({ enabled_events: [""] }).error?.issues).toEqual([
+			expect.objectContaining({ path: ["enabled_events", 0] }),
+		]);
+	});
+
+	test("rejects a private destination with one issue on url", () => {
+		const result = create({ url: "https://127.0.0.1/x" });
+
+		expect(result.error?.issues).toEqual([
+			expect.objectContaining({
+				path: ["url"],
+				message:
+					"URL host 127.0.0.1 is a private or reserved IP address. Use a public HTTPS host.",
+			}),
+		]);
+	});
+
+	test("rejects a plain HTTP destination with one issue on url", () => {
+		const result = create({ url: "http://hooks.example.com/senly" });
+
+		expect(result.error?.issues).toEqual([
+			expect.objectContaining({
+				path: ["url"],
+				message: "URL must use HTTPS.",
+			}),
+		]);
+	});
+});

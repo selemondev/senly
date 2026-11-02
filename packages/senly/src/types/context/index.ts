@@ -1,4 +1,5 @@
 import type { TestClockOutcomeName } from "@senly/errors";
+import type { PaymentError } from "@senly/errors/types";
 import type { PublicLogger } from "@senly/logger";
 import type {
 	AgentIdentityStatus,
@@ -346,8 +347,11 @@ export interface SubscriptionResumeResult {
 /** A checkout session line priced from its stored price and product tax, in minor units. */
 export interface CheckoutSessionLineAmount {
 	price_id: string;
+	description: string;
 	type: string;
 	currency: string;
+	quantity: number;
+	unit_amount: number | null;
 	amount: number;
 	tax_amount: number;
 }
@@ -836,7 +840,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			metadata?: Metadata;
 			provider_transaction_id?: string;
 			provider_metadata?: Record<string, unknown>;
-			last_error?: { code: string; message: string; timestamp: string } | null;
+			last_error?: PaymentError | null;
 			completed_at?: Date;
 			canceled_at?: Date;
 		},
@@ -888,7 +892,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			status: PaymentIntentStatus;
 			provider_transaction_id?: string;
 			provider_metadata?: Record<string, unknown>;
-			last_error?: { code: string; message: string; timestamp: string } | null;
+			last_error?: PaymentError | null;
 			completed_at?: Date | null;
 			canceled_at?: Date | null;
 		},
@@ -901,7 +905,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			metadata?: Metadata;
 			provider_transaction_id?: string;
 			provider_metadata?: Record<string, unknown>;
-			last_error?: { code: string; message: string; timestamp: string } | null;
+			last_error?: PaymentError | null;
 			completed_at?: Date | null;
 			canceled_at?: Date | null;
 		},
@@ -945,7 +949,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			transaction_id?: string | null;
 			provider_reference?: string | null;
 			provider_metadata?: Record<string, unknown>;
-			failure_reason?: string | null;
+			last_error?: PaymentError | null;
 			metadata?: Metadata;
 		},
 	): Promise<RefundResponse>;
@@ -956,7 +960,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			status: RefundStatus;
 			provider_reference?: string | null;
 			provider_metadata?: Record<string, unknown>;
-			failure_reason?: string | null;
+			last_error?: PaymentError | null;
 			succeeded_at?: Date | null;
 			failed_at?: Date | null;
 			canceled_at?: Date | null;

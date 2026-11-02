@@ -349,6 +349,31 @@ describe("Daraja C2B confirmation consistency", () => {
 		expect(ensured.updated).toBe(true);
 		expect(ensured.paymentIntent.id).toBe(paymentIntent.id);
 		expect(ensured.paymentIntent.amount).toBe(1500);
+		expect(ensured.paymentIntent.phone_number).toBe("+254700000000");
+	});
+
+	test("an open intent stored as 2547… is left alone when the payer's +2547… is the same number", async () => {
+		const internalAdapter = new FakeInternalAdapter();
+		const invoice = internalAdapter.invoices.get("inv_1");
+		const paymentIntent = await internalAdapter.createPaymentIntent({
+			amount: 1500,
+			currency: Currency.KES,
+			phone_number: "254700000000",
+			customer_id: "cus_1",
+			provider: PaymentProviders.DARAJA,
+			description: "Invoice payment",
+			invoice_id: "inv_1",
+		});
+		invoice.payment_intent_id = paymentIntent.id;
+
+		const ensured = await ensureInvoicePaymentIntent(
+			internalAdapter as never,
+			invoice,
+			"+254700000000",
+			1500,
+		);
+
+		expect(ensured.updated).toBe(false);
 		expect(ensured.paymentIntent.phone_number).toBe("254700000000");
 	});
 

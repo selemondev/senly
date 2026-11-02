@@ -1,3 +1,4 @@
+import { ENVELOPE_ERROR_TYPES } from "@senly/errors/types";
 import {
 	Currency,
 	KENYAN_PHONE_MESSAGE,
@@ -24,6 +25,24 @@ const PhoneNumberSchema = z
 	.regex(KENYAN_PHONE_PATTERN, KENYAN_PHONE_MESSAGE);
 const MetadataSchema = metadataSchema;
 const TimestampSchema = z.number().int();
+
+export const agentGuidanceSchema = z.object({
+	retry: z.enum(["same_request", "new_payment", "after_wait", "none"]),
+	wait_seconds: z.number().int().positive().optional(),
+	needs_customer: z.boolean(),
+	instruction: z.string(),
+});
+
+export const lastErrorSchema = z.object({
+	type: z.enum(ENVELOPE_ERROR_TYPES).optional(),
+	code: z.string(),
+	message: z.string(),
+	action: z.string().optional(),
+	agent: agentGuidanceSchema.optional(),
+	url: z.string().optional(),
+	provider_code: z.string().nullable().optional(),
+	timestamp: z.string(),
+});
 
 export const paymentIntentCreateRequestSchema = z.object({
 	amount: z.number().int().positive(),
@@ -87,13 +106,7 @@ export const paymentIntentResponseSchema = z.object({
 	description: z.string().nullable(),
 	subscription_id: SubscriptionIdSchema.nullable(),
 	invoice_id: InvoiceIdSchema.nullable(),
-	last_error: z
-		.object({
-			code: z.string(),
-			message: z.string(),
-			timestamp: z.string(),
-		})
-		.nullable(),
+	last_error: lastErrorSchema.nullable(),
 	test_clock_id: TestClockIdSchema.nullable(),
 	metadata: MetadataSchema,
 	created_at: TimestampSchema,

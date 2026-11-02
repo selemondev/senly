@@ -6,6 +6,7 @@ import { defineCommand } from "citty";
 
 import { discoverConfig } from "../core/config";
 import {
+	apiErrorAgent,
 	apiErrorMessage,
 	callApp,
 	type DevApp,
@@ -45,7 +46,7 @@ const OUTCOME_STEPS: Record<
 	Exclude<TriggerEvent, "payment.cancelled">,
 	string
 > = {
-	"payment.succeeded": "Enter your PIN to approve.",
+	"payment.succeeded": "Enter the PIN to approve.",
 	"payment.failed": "Tap Cancel on the prompt.",
 };
 
@@ -82,6 +83,7 @@ const request = async <T>(
 			message: failure,
 			why: apiErrorMessage(response, body),
 			fix: cli("doctor"),
+			agent: apiErrorAgent(body),
 		});
 	}
 	// SAFETY: requireConnectedTunnel already proved this is a Senly app, and a 2xx from its route carries the documented resource.
@@ -110,7 +112,7 @@ const findOrCreateTestCustomer = async (app: DevApp): Promise<string> => {
 export default defineCommand({
 	meta: {
 		name: "trigger",
-		description: "Run a test payment through your local app",
+		description: "Run a test payment through the local app",
 	},
 	args: {
 		...sharedArgs,
@@ -122,12 +124,12 @@ export default defineCommand({
 		phone: {
 			type: "string",
 			description:
-				"Your phone number, which gets the payment prompt (payment.succeeded and payment.failed)",
+				"Phone number that gets the payment prompt (payment.succeeded and payment.failed)",
 			valueHint: "07XXXXXXXX",
 		},
 		url: {
 			type: "string",
-			description: "Your running app's URL (default: baseURL from the config)",
+			description: "URL of the running app (default: baseURL from the config)",
 			valueHint: "url",
 		},
 	},
@@ -151,7 +153,7 @@ export default defineCommand({
 				throw new CliError({
 					code: "PHONE_REQUIRED",
 					message: `${event} needs --phone`,
-					why: "The payment prompt goes to your phone, and you choose the outcome there.",
+					why: "The payment prompt goes to this phone, and the PIN or Cancel there decides the outcome.",
 					fix: `${rerun} --phone 07XXXXXXXX`,
 					exit: EXIT.usage,
 				});
@@ -178,7 +180,7 @@ export default defineCommand({
 			throw new CliError({
 				code: "PRODUCTION",
 				message: "trigger only runs in development",
-				why: "NODE_ENV is production, and trigger creates payments through your app.",
+				why: "NODE_ENV is production, and trigger creates payments through the app.",
 				fix: `NODE_ENV=development ${rerun}`,
 				exit: EXIT.refused,
 			});
@@ -194,7 +196,7 @@ export default defineCommand({
 			() => "Tunnel connected",
 		);
 		output.info(
-			`${cli("listen")} only shows events while it runs. Start it in another terminal before you trigger.`,
+			`Payment events show in ${cli("listen")} while it runs in another terminal.`,
 		);
 
 		const { customerId, created } = await withSpinner(
@@ -258,14 +260,14 @@ export default defineCommand({
 				() => `Sent the payment prompt to ${phone}`,
 			);
 			output.note(
-				`Open the payment prompt on your phone.\n${OUTCOME_STEPS[event]}`,
-				"On your phone",
+				`Open the payment prompt on ${phone}.\n${OUTCOME_STEPS[event]}`,
+				"On the phone",
 			);
 		}
 		output.outro(
 			event === "payment.cancelled"
 				? "Test payment cancelled"
-				: "Test payment sent to your phone",
+				: `Test payment sent to ${phone}`,
 		);
 		output.result({
 			event,

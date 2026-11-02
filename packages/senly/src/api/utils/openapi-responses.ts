@@ -1,12 +1,69 @@
+import { ENVELOPE_ERROR_TYPES } from "@senly/errors/types";
+
 import { commonHeaders, rateLimitHeaders, retryHeaders } from "../constant";
 import type { BetterCallOpenAPISchema, SenlyOpenAPI } from "./openapi";
 
 type SenlyOpenAPIResponse = NonNullable<SenlyOpenAPI["responses"]>[string];
 
+const agentOpenApi = {
+	type: "object" as const,
+	description: "What an automated client does next",
+	properties: {
+		retry: {
+			type: "string" as const,
+			enum: ["same_request", "new_payment", "after_wait", "none"],
+			description:
+				"same_request: send it again; new_payment: create a new payment intent; after_wait: wait wait_seconds first; none: do not retry",
+		},
+		wait_seconds: {
+			type: "integer" as const,
+			description: "Seconds to wait before the retry, for after_wait",
+		},
+		needs_customer: {
+			type: "boolean" as const,
+			description:
+				"True when the buyer must act on their own screen before a retry can succeed",
+		},
+		instruction: {
+			type: "string" as const,
+			description: "One sentence naming the next API step",
+		},
+	},
+	required: ["retry", "needs_customer", "instruction"],
+};
+
+const locationOpenApi = {
+	type: "string",
+	enum: ["body", "query", "path"],
+	description: "Where the field is in the request",
+};
+
+/** The `param`, `location` and `errors` fields a VALIDATION_ERROR body carries. */
+export const validationErrorProperties = {
+	param: {
+		type: "string",
+		description: "The first field that failed validation",
+	},
+	location: locationOpenApi,
+	errors: {
+		type: "array",
+		description: "Every field that failed validation, in request order",
+		items: {
+			type: "object",
+			properties: {
+				param: { type: "string" },
+				location: locationOpenApi,
+				message: { type: "string" },
+			},
+			required: ["param", "location", "message"],
+		},
+	},
+};
+
 export const errorSchema = (
 	type: string,
 	codes: string[],
-	opts?: { includeParam?: boolean; includeRequestIdRequired?: boolean },
+	opts?: { includeParam?: boolean; context?: BetterCallOpenAPISchema },
 ): BetterCallOpenAPISchema => ({
 	type: "object",
 	properties: {
@@ -16,27 +73,20 @@ export const errorSchema = (
 				type: { type: "string", enum: [type] },
 				code: { type: "string", enum: codes },
 				message: { type: "string" },
-				...(opts?.includeParam
-					? {
-							param: {
-								type: "string",
-								description: "The field that failed validation",
-							},
-						}
-					: {}),
+				...(opts?.includeParam ? validationErrorProperties : {}),
 				request_id: {
 					type: "string",
-					...(opts?.includeRequestIdRequired
-						? { description: "Use this when contacting support" }
-						: {}),
+					description: "Use this when contacting support",
 				},
+				...(opts?.context && { context: opts.context }),
+				action: {
+					type: "string",
+					description:
+						"What the app's engineers do next, when the error has a next step",
+				},
+				agent: agentOpenApi,
 			},
-			required: [
-				"type",
-				"code",
-				"message",
-				...(opts?.includeRequestIdRequired ? ["request_id"] : []),
-			],
+			required: ["type", "code", "message", "request_id"],
 		},
 	},
 });
@@ -56,9 +106,7 @@ export const internalErrorResponse: SenlyOpenAPIResponse = {
 	headers: { ...commonHeaders },
 	content: {
 		"application/json": {
-			schema: errorSchema("api_error", ["INTERNAL_ERROR"], {
-				includeRequestIdRequired: true,
-			}),
+			schema: errorSchema("api_error", ["INTERNAL_SERVER_ERROR"]),
 		},
 	},
 };
@@ -75,3 +123,40 @@ export const serviceUnavailableResponse: SenlyOpenAPIResponse = {
 		},
 	},
 };
+
+export const lastErrorOpenApi = (resource: "payment" | "refund") => ({
+	type: "object" as const,
+	nullable: true,
+	description: `The most recent error on the ${resource}, or null`,
+	properties: {
+		type: {
+			type: "string" as const,
+			enum: [...ENVELOPE_ERROR_TYPES],
+		},
+		code: {
+			type: "string" as const,
+			description: "Senly error code, such as customer_unreachable",
+		},
+		message: {
+			type: "string" as const,
+			description: "What happened, in one sentence",
+		},
+		action: {
+			type: "string" as const,
+			description: "The next step that resolves the error",
+		},
+		agent: agentOpenApi,
+		url: {
+			type: "string" as const,
+			description: "Path of the error's docs page",
+		},
+		provider_code: {
+			type: "string" as const,
+			nullable: true,
+			description:
+				"Raw result code from the provider, such as Daraja's 1037, or null",
+		},
+		timestamp: { type: "string" as const, description: "ISO 8601 time" },
+	},
+	required: ["code", "message", "timestamp"],
+});

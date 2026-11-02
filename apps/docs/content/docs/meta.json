@@ -6,6 +6,7 @@
     "cli",
     "test-clocks",
     "logging-and-errors",
+    "errors",
     "telemetry"
   ]
 }

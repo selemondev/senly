@@ -1,6 +1,12 @@
 import { createHash, createHmac } from "node:crypto";
 
-import { ApiError, EndpointError } from "@senly/errors";
+import {
+	ApiError,
+	EndpointError,
+	PAY_LINK_PROMPT_PENDING_GUIDANCE,
+	payLinkUnavailableGuidance,
+	paymentPromptLimitGuidance,
+} from "@senly/errors";
 import { Currency, InvoiceStatus, PaymentIntentStatus } from "@senly/shared";
 import { beforeEach, describe, expect, test } from "vitest";
 
@@ -45,20 +51,29 @@ const createMemoryRedis = () => {
 		hits,
 		consumeCalls: 0,
 		failing: false,
-		async consume(key: string, maxRequests: number, windowSeconds: number) {
+		async consumeAll(buckets: Parameters<RedisClient["consumeAll"]>[0]) {
 			client.consumeCalls += 1;
 			if (client.failing) throw new Error("ECONNREFUSED");
-			const windowStart = Date.now() - windowSeconds * 1000;
-			const inWindow = (hits.get(key) ?? []).filter((at) => at > windowStart);
-			const admitted = inWindow.length < maxRequests;
-			if (admitted) inWindow.push(Date.now());
-			hits.set(key, inWindow);
-			return {
-				admitted,
-				count: inWindow.length,
-				remaining: Math.max(0, maxRequests - inWindow.length),
-				reset: (inWindow[0] ?? Date.now()) + windowSeconds * 1000,
-			};
+			const now = Date.now();
+			const windows = buckets.map(({ key, windowSeconds }) =>
+				(hits.get(key) ?? []).filter((at) => at > now - windowSeconds * 1000),
+			);
+			const results = buckets.map(({ maxRequests, windowSeconds }, index) => {
+				const inWindow = windows[index] as number[];
+				return {
+					admitted: inWindow.length < maxRequests,
+					count: inWindow.length,
+					remaining: Math.max(0, maxRequests - inWindow.length),
+					reset: (inWindow[0] ?? now) + windowSeconds * 1000,
+				};
+			});
+			const admitted = results.every((result) => result.admitted);
+			for (const [index, { key }] of buckets.entries()) {
+				const inWindow = windows[index] as number[];
+				if (admitted) inWindow.push(now);
+				hits.set(key, inWindow);
+			}
+			return results;
 		},
 	};
 	return client;
@@ -67,14 +82,15 @@ const createMemoryRedis = () => {
 class FakeInternalAdapter {
 	invoices = new Map<string, Record<string, unknown>>();
 	paymentIntents = new Map<string, Record<string, unknown>>();
+	customerClocks = new Map<string, string>();
 	seq = 0;
 
-	addInvoice(token: string) {
+	addInvoice(token: string, customerId = "cus_1") {
 		const id = `inv_${token}`;
 		this.invoices.set(token, {
 			id,
 			number: `INV-${token}`,
-			customer_id: "cus_1",
+			customer_id: customerId,
 			status: InvoiceStatus.OPEN,
 			amount_due: 1500,
 			currency: Currency.KES,
@@ -90,6 +106,17 @@ class FakeInternalAdapter {
 
 	async findPaymentIntentById(id: string) {
 		return this.paymentIntents.get(id) ?? null;
+	}
+
+	async findPaymentIntentsByInvoice(invoiceId: string) {
+		return [...this.paymentIntents.values()].filter(
+			(intent) => intent.invoice_id === invoiceId,
+		);
+	}
+
+	setInvoice(token: string, patch: Record<string, unknown>) {
+		const invoice = this.invoices.get(token);
+		if (invoice) this.invoices.set(token, { ...invoice, ...patch });
 	}
 
 	async createPaymentIntent(input: Record<string, unknown>) {
@@ -109,6 +136,8 @@ class FakeInternalAdapter {
 			id: `pi_${++this.seq}`,
 			status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
 			provider: "daraja",
+			test_clock_id:
+				this.customerClocks.get(input.customer_id as string) ?? null,
 			...input,
 		};
 		this.paymentIntents.set(intent.id, intent);
@@ -224,6 +253,9 @@ const expectPromptLimit = (result: Awaited<ReturnType<typeof pay>>) => {
 		/^Too many payment requests for now\. Try again in \d+ minutes?\.$/,
 	);
 	expect(result.error?.message).not.toMatch(/phone|number|link/i);
+	expect(result.error?.guidance).toEqual(
+		paymentPromptLimitGuidance(retryAfter),
+	);
 };
 
 describe("STK prompt limits on /pay/:token", () => {
@@ -252,15 +284,16 @@ describe("STK prompt limits on /pay/:token", () => {
 		expect((await payThenCancel("tokenB", "254722000001")).status).toBe(202);
 
 		expect(redis.hits.get("stk_prompts:link:inv_tokenB")).toHaveLength(1);
-		expectPromptLimit(await pay("tokenB", "722000001"));
+		expectPromptLimit(await pay("tokenB", "0722 000 001"));
 		expect(initiated).toHaveLength(3);
+		expect(redis.hits.get("stk_prompts:link:inv_tokenB")).toHaveLength(1);
 
 		expect((await pay("tokenB", "0722000002")).status).toBe(202);
 		expect(initiated).toHaveLength(4);
 		const keys = [...redis.hits.keys()].join();
 		expect(keys).not.toMatch(/722000001/);
 		expect(keys).not.toContain(
-			createHash("sha256").update("254722000001").digest("hex"),
+			createHash("sha256").update("+254722000001").digest("hex"),
 		);
 	});
 
@@ -272,7 +305,7 @@ describe("STK prompt limits on /pay/:token", () => {
 		expect(results.map((result) => result.status)).toEqual([202, 202, 202]);
 		expect(initiated).toHaveLength(1);
 		const phoneKey = createHmac("sha256", "whsec_test")
-			.update("254755000001")
+			.update("+254755000001")
 			.digest("hex");
 		expect(redis.hits.get(`stk_prompts:phone:${phoneKey}`)).toHaveLength(1);
 		expect(redis.hits.get("stk_prompts:link:inv_tokenA")).toHaveLength(1);
@@ -292,7 +325,7 @@ describe("STK prompt limits on /pay/:token", () => {
 
 		expectPromptLimit(await pay("tokenA", "0766000099"));
 		const phoneKey = createHmac("sha256", "whsec_test")
-			.update("254766000099")
+			.update("+254766000099")
 			.digest("hex");
 		expect(redis.hits.get(`stk_prompts:phone:${phoneKey}`) ?? []).toHaveLength(
 			0,
@@ -305,7 +338,7 @@ describe("STK prompt limits on /pay/:token", () => {
 			expect((await pay("tokenA", "0733000001")).status).toBe(202);
 		}
 		expect(initiated).toHaveLength(1);
-		expect(redis.consumeCalls).toBe(2);
+		expect(redis.consumeCalls).toBe(1);
 	});
 
 	test("status and page reads never consume the prompt budget", async () => {
@@ -335,5 +368,92 @@ describe("STK prompt limits on /pay/:token", () => {
 		expect(result.error?.errorCode).toBe("SERVICE_UNAVAILABLE");
 		expect(initiated).toHaveLength(0);
 		expect(internalAdapter.paymentIntents.size).toBe(0);
+	});
+
+	test("stores the payer's phone as +254… whatever spelling was sent", async () => {
+		expect((await pay("tokenA", "0742643813")).status).toBe(202);
+
+		const [intent] = [...internalAdapter.paymentIntents.values()];
+		expect(intent?.phone_number).toBe("+254742643813");
+		expect(initiated[0]?.phone_number).toBe("+254742643813");
+	});
+
+	test("payments on a test clock skip both prompt limits while real payments stay limited", async () => {
+		internalAdapter.addInvoice("tokenClocked", "cus_clocked");
+		internalAdapter.customerClocks.set("cus_clocked", "clock_1");
+		const phone = "0700000001";
+
+		for (let attempt = 0; attempt < 6; attempt++) {
+			expect((await payThenCancel("tokenClocked", phone)).status).toBe(202);
+		}
+		expect(initiated).toHaveLength(6);
+		expect(redis.consumeCalls).toBe(0);
+
+		expect((await payThenCancel("tokenA", phone)).status).toBe(202);
+		expect((await payThenCancel("tokenA", phone)).status).toBe(202);
+		expect((await payThenCancel("tokenB", phone)).status).toBe(202);
+		expectPromptLimit(await pay("tokenB", phone));
+	});
+});
+
+describe("refusals on /pay/:token", () => {
+	test("refuses a second phone while the first phone's prompt is open, and answers the same phone pending", async () => {
+		expect((await pay("tokenA", "0742643813")).status).toBe(202);
+		expect((await pay("tokenA", "254742643813")).status).toBe(202);
+
+		const other = await pay("tokenA", "0711000001");
+
+		expect(other.status).toBe(409);
+		expect(other.error?.errorCode).toBe("PAYMENT_IN_PROGRESS");
+		expect(other.error?.message).toBe(
+			"A payment prompt for this invoice is already waiting on another phone (07••••3813).",
+		);
+		expect(other.error?.context).toEqual({ phone: "07••••3813" });
+		expect(other.error?.guidance).toBe(PAY_LINK_PROMPT_PENDING_GUIDANCE);
+		expect(JSON.stringify(other.error?.context)).not.toContain("742643813");
+		expect(internalAdapter.paymentIntents.size).toBe(1);
+		expect(initiated).toHaveLength(1);
+	});
+
+	test("lets a second phone pay once the first prompt failed", async () => {
+		await payThenCancel("tokenA", "0742643813");
+
+		expect((await pay("tokenA", "0711000001")).status).toBe(202);
+		expect(initiated).toHaveLength(2);
+	});
+
+	test.each([
+		[InvoiceStatus.PAID, "paid"],
+		[InvoiceStatus.VOID, "void"],
+		[InvoiceStatus.UNCOLLECTIBLE, "uncollectible"],
+		[InvoiceStatus.DRAFT, "draft"],
+	] as const)(
+		"names %s as the reason a link is unavailable",
+		async (status, reason) => {
+			internalAdapter.setInvoice("tokenA", { status });
+
+			const result = await pay("tokenA", "0742643813");
+
+			expect(result.status).toBe(410);
+			expect(result.error?.errorCode).toBe("PAYMENT_LINK_UNAVAILABLE");
+			expect(result.error?.context).toEqual({ reason });
+			expect(result.error?.guidance).toEqual(
+				payLinkUnavailableGuidance(reason),
+			);
+			expect(initiated).toHaveLength(0);
+		},
+	);
+
+	test("names nothing_due when the invoice has no amount due", async () => {
+		internalAdapter.setInvoice("tokenA", { amount_due: 0 });
+
+		const result = await pay("tokenA", "0742643813");
+
+		expect(result.status).toBe(400);
+		expect(result.error?.errorCode).toBe("INVOICE_NOT_PAYABLE");
+		expect(result.error?.context).toEqual({ reason: "nothing_due" });
+		expect(result.error?.guidance).toEqual(
+			payLinkUnavailableGuidance("nothing_due"),
+		);
 	});
 });

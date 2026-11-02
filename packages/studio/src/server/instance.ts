@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { createJiti } from "jiti";
 
 import { StudioInstanceError } from "./instance-error";
+import { studioCommand } from "./runner";
 
 export const DEFAULT_INSTANCE_PATH = "./src/senly.ts";
 
@@ -27,7 +28,7 @@ export const resolveInstance = async (input: {
 				? ` (no instance path given; tried the default ${DEFAULT_INSTANCE_PATH})`
 				: "";
 		throw new StudioInstanceError(
-			`Instance module not found: ${path}${defaultNote}. Pass your senly module, e.g. \`bunx @senly/studio ./src/app.ts\`.`,
+			`Instance module not found: ${path}${defaultNote}. Pass the senly module, e.g. \`${studioCommand(input.env)} ./src/app.ts\`.`,
 		);
 	}
 

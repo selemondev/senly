@@ -154,7 +154,7 @@ describe("captureCli", () => {
 			rows(captures.trigger).some((row) => /\bpi_[0-9a-f-]{36}\b/.test(row)),
 		).toBe(true);
 		expect(
-			rows(captures.listen).some((row) => row.includes("payment.succeeded")),
+			rows(captures.listen).some((row) => row.includes("Payment succeeded")),
 		).toBe(true);
 	});
 

@@ -1,8 +1,10 @@
+import { getEnvVar, isStudioRun } from "@senly/std-env";
+
 import { createPaymentEndpoint } from "@/core/api";
 import { defineSenlyPlugin } from "@/core/plugins/types";
 
-import type { Connector } from "./cloudflared";
 import { resolveCloudflaredBinary, startConnector } from "./cloudflared";
+import { runningConnectors } from "./connectors";
 import { createTunnelEventsEndpoint } from "./events";
 import type { TunnelProvisionResult } from "./reconcile";
 import {
@@ -15,21 +17,6 @@ import {
 export type CloudflarePluginOptions = Record<string, never>;
 
 export type CloudflarePlugin = ReturnType<typeof cloudflare>;
-
-const CONNECTORS = Symbol.for("senly.tunnel.connectors");
-
-const runningConnectors = (): Map<string, Connector> => {
-	const scope = globalThis as typeof globalThis & {
-		[CONNECTORS]?: Map<string, Connector>;
-	};
-	if (scope[CONNECTORS]) return scope[CONNECTORS];
-	const connectors = new Map<string, Connector>();
-	scope[CONNECTORS] = connectors;
-	process.on("exit", () => {
-		for (const connector of connectors.values()) void connector.stop();
-	});
-	return connectors;
-};
 
 /** Dev-only Cloudflare tunnel that gives callbacks a public URL; a no-op in production. */
 export const cloudflare = (_options: CloudflarePluginOptions = {}) => {
@@ -78,6 +65,10 @@ export const cloudflare = (_options: CloudflarePluginOptions = {}) => {
 				);
 				return;
 			}
+			if (isStudioRun() || getEnvVar("SENLY_INTROSPECT") === "1") {
+				status = { state: "disabled" };
+				return;
+			}
 
 			status = { state: "connecting" };
 			if (!URL.canParse(ctx.baseURL)) {
@@ -92,30 +83,43 @@ export const cloudflare = (_options: CloudflarePluginOptions = {}) => {
 			});
 
 			const binary = await resolveCloudflaredBinary();
+			const connected = {
+				state: "connected",
+				url: provisioned.url,
+				tunnelId: provisioned.tunnelId,
+				hostname: provisioned.hostname,
+			} as const;
 			const connectors = runningConnectors();
-			await connectors.get(provisioned.tunnelId)?.stop();
+			const previous = connectors.get(provisioned.tunnelId);
 			const connector = startConnector({
 				binary,
 				token: provisioned.connectorToken,
 				origin,
 				logger: ctx.logger,
+				onDisconnected: (retryInMs) => {
+					status = { state: "connecting" };
+					ctx.runtimeEvents.emit({
+						type: "tunnel.disconnected",
+						data: { url: provisioned.url, retryInMs },
+					});
+				},
+				onConnected: () => {
+					status = connected;
+					ctx.runtimeEvents.emit({
+						type: "tunnel.connected",
+						data: { url: provisioned.url },
+					});
+					ctx.logger.info(`Tunnel connected: ${provisioned.url}`);
+				},
 			});
 			connectors.set(provisioned.tunnelId, connector);
+			await previous?.stop();
 
-			await connector.ready;
-
-			status = {
-				state: "connected",
-				url: provisioned.url,
-				tunnelId: provisioned.tunnelId,
-				hostname: provisioned.hostname,
-			};
-
-			ctx.runtimeEvents.emit({
-				type: "tunnel.connected",
-				data: { url: provisioned.url },
-			});
-			ctx.logger.info(`Tunnel connected: ${provisioned.url}`);
+			if ((await connector.ready) === "stopped") {
+				ctx.logger.warn(
+					"Tunnel connection stopped before it connected: a newer start of the app replaced it.",
+				);
+			}
 		},
 	});
 };

@@ -1,19 +1,27 @@
 import { ApiError } from "@senly/errors";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { createDarajaClient } from "@/core/providers/daraja/client";
+import {
+	createDarajaClient,
+	DarajaProviderError,
+} from "@/core/providers/daraja/client";
 import {
 	classifyProviderInitiationFailure,
-	outcomeUnknownMessage,
 	outcomeUnknownResolution,
-	PROVIDER_OUTCOME_UNKNOWN_CODE,
 } from "@/core/providers/daraja/initiation-outcome";
 import {
 	handlePaymentInitiation,
 	handleRefundInitiation,
 } from "@/core/queue/workers/worker";
+import { createRuntimeEvents } from "@/core/runtime/events";
 import type { InternalAdapter } from "@/core/types/context";
 import type { $fetch } from "@/core/utils/fetch";
+
+const workerContext = {
+	runtimeEvents: createRuntimeEvents(),
+	options: {},
+	logger: console,
+} as never;
 
 describe("classifyProviderInitiationFailure", () => {
 	test("an ApiError is a definitive provider rejection", () => {
@@ -30,12 +38,6 @@ describe("classifyProviderInitiationFailure", () => {
 		expect(
 			classifyProviderInitiationFailure(new TypeError("socket hang up")),
 		).toEqual({ kind: "ambiguous_transport_failure" });
-	});
-
-	test("the unknown-outcome message carries the transport cause", () => {
-		expect(outcomeUnknownMessage(new Error("socket hang up"))).toContain(
-			"socket hang up",
-		);
 	});
 
 	test("the reconciliation marker forbids automatic retry", () => {
@@ -86,6 +88,7 @@ describe("handlePaymentInitiation ambiguity", () => {
 
 		await handlePaymentInitiation(
 			jobData as never,
+			workerContext,
 			adapter as unknown as InternalAdapter,
 			{} as never,
 			passThroughBreaker as never,
@@ -93,8 +96,22 @@ describe("handlePaymentInitiation ambiguity", () => {
 		);
 
 		expect(adapter.updates).toHaveLength(1);
-		expect(adapter.updates[0]!.last_error).toMatchObject({
-			code: PROVIDER_OUTCOME_UNKNOWN_CODE,
+		expect(adapter.updates[0]!.last_error).toEqual({
+			type: "provider_error",
+			code: "provider_outcome_unknown",
+			message:
+				"M-PESA did not confirm whether it received the payment request.",
+			action:
+				"Wait for the status check to settle the payment. Do not send another request until it does.",
+			agent: {
+				retry: "none",
+				needs_customer: false,
+				instruction:
+					"Check GET /payment_intents/:id until it reaches a final state; never charge again while PROCESSING.",
+			},
+			url: "https://senly.app/docs/errors/provider-outcome-unknown",
+			provider_code: null,
+			timestamp: expect.any(String),
 		});
 		expect(adapter.updates[0]!.provider_metadata).toMatchObject({
 			initiation_outcome: "unknown",
@@ -112,12 +129,46 @@ describe("handlePaymentInitiation ambiguity", () => {
 		await expect(
 			handlePaymentInitiation(
 				jobData as never,
+				workerContext,
 				adapter as unknown as InternalAdapter,
 				{} as never,
 				passThroughBreaker as never,
 				() => darajaClient as never,
 			),
 		).rejects.toBeInstanceOf(ApiError);
+	});
+
+	test("a Daraja rejection stores the registry error with the raw Daraja code", async () => {
+		const adapter = makeAdapter();
+		const darajaClient = {
+			stkPush: async () =>
+				DarajaProviderError(
+					"400.002.02",
+					400,
+					"Bad Request - Invalid PhoneNumber",
+				),
+		};
+
+		await expect(
+			handlePaymentInitiation(
+				jobData as never,
+				workerContext,
+				adapter as unknown as InternalAdapter,
+				{} as never,
+				passThroughBreaker as never,
+				() => darajaClient as never,
+			),
+		).rejects.toBeInstanceOf(ApiError);
+
+		expect(adapter.updates[0]!.last_error).toMatchObject({
+			type: "invalid_request_error",
+			code: "invalid_phone_number",
+			message: "M-PESA rejected the phone number.",
+			provider_code: "400.002.02",
+		});
+		expect(JSON.stringify(adapter.updates[0])).not.toContain(
+			"Invalid PhoneNumber",
+		);
 	});
 
 	describe("with an unreadable STK push acknowledgement", () => {
@@ -157,6 +208,7 @@ describe("handlePaymentInitiation ambiguity", () => {
 
 			await handlePaymentInitiation(
 				jobData as never,
+				workerContext,
 				adapter as unknown as InternalAdapter,
 				queues as never,
 				passThroughBreaker as never,
@@ -170,7 +222,7 @@ describe("handlePaymentInitiation ambiguity", () => {
 				"checkout_request_id",
 			);
 			expect(adapter.updates[0]!.last_error).toMatchObject({
-				code: PROVIDER_OUTCOME_UNKNOWN_CODE,
+				code: "provider_outcome_unknown",
 			});
 			expect(adapter.updates[0]!.provider_metadata).toMatchObject({
 				initiation_outcome: "unknown",
@@ -231,8 +283,12 @@ describe("handleRefundInitiation ambiguity", () => {
 		expect(adapter.refundUpdates[0]!.provider_metadata).toMatchObject({
 			initiation_outcome: "unknown",
 		});
-		expect(adapter.refundUpdates[0]!.failure_reason).toContain(
-			"outcome unknown",
-		);
+		expect(adapter.refundUpdates[0]!.last_error).toMatchObject({
+			type: "provider_error",
+			code: "reversal_outcome_unknown",
+			provider_code: null,
+			timestamp: expect.any(String),
+		});
+		expect(adapter.refundUpdates[0]).not.toHaveProperty("failure_reason");
 	});
 });

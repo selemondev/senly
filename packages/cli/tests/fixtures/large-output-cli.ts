@@ -22,6 +22,7 @@ const root = defineCommand({
 					message: "big",
 					why: big,
 					fix: "none",
+					agent: { retry: "none", needs_customer: false, instruction: "Stop." },
 				});
 			},
 		}),

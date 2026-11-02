@@ -18,10 +18,11 @@ import {
 } from "../providers/daraja/simulator";
 import { createQueues } from "../queue/queues/queue.config";
 import { registerScheduledJobs } from "../queue/scheduler";
-import { createWorkers } from "../queue/workers/worker.config";
-import { initializeRedis } from "../redis";
+import { createWorkers, shutdownWorkers } from "../queue/workers/worker.config";
+import { initializeRedis, resetRedis } from "../redis";
 import { resolveQueueConnection } from "../redis/queue-connection";
 import { createRateLimiters } from "../redis/rate-limit";
+import { logStartupWarning, replaceRunningSenly } from "../runtime/instance";
 import { recordCoreBoot } from "../telemetry/boot";
 import type { PaymentContext } from "../types/context";
 import type { SenlyOptions } from "../types/init";
@@ -77,6 +78,8 @@ const collectRouteSignatures = (
 export const init = async <Options extends SenlyOptions>(
 	options: Options,
 ): Promise<PaymentContext<Options>> => {
+	const running = await replaceRunningSenly();
+	resetRedis();
 	const redisConnection = initializeRedis(options.redis);
 
 	const adapter = await getAdapter(options);
@@ -114,8 +117,14 @@ export const init = async <Options extends SenlyOptions>(
 	);
 	ctx.internalQueues = internalQueues;
 	ctx.queueConnection = queueConnection;
+	running.own(async () => {
+		await Promise.allSettled(
+			Object.values(internalQueues).map((queue) => queue.close()),
+		);
+	});
 	if (!internalQueues.email) {
-		ctx.logger.logWarning(
+		logStartupWarning(
+			ctx.logger,
 			"No email adapter is configured, so Senly sends no customer emails (invoices, reminders, trial and cancellation notices). Pass `email` to createSenly to send them.",
 			{ domain: "runtime", action: "email.disabled", outcome: "info" },
 		);
@@ -140,6 +149,12 @@ export const init = async <Options extends SenlyOptions>(
 		routeSignatures,
 	);
 	const resolvedPlugins = await resolveSenlyPlugins(ctx, routeSignatures);
+	running.own(async () => {
+		for (const plugin of resolvedPlugins) {
+			await plugin.jobWorker?.close();
+			await plugin.jobQueue?.close();
+		}
+	});
 
 	ctx.pluginApiNamespaces = Object.fromEntries(
 		resolvedPlugins.map((plugin) => [
@@ -170,7 +185,7 @@ export const init = async <Options extends SenlyOptions>(
 		});
 	};
 	if (!isStudioRun()) {
-		createWorkers({
+		const workers = createWorkers({
 			context: runtimeCtx,
 			connection: queueConnection,
 			prefix: "senly",
@@ -184,6 +199,7 @@ export const init = async <Options extends SenlyOptions>(
 			webhookSecret: ctx.secret,
 			emailAdapter: options.email as EmailAdapter | undefined,
 		});
+		running.own(() => shutdownWorkers(workers));
 
 		// Best effort, so a Redis error cannot tear down workers already running.
 		try {

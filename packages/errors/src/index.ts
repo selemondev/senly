@@ -1,41 +1,147 @@
 import type { Status } from "better-call";
 import type { Primitive } from "zod/v3";
 
+import { API_ERROR_GUIDANCE } from "./api-error-agent";
 import { ERROR_REGISTRY } from "./constants";
 import { getProviderAdapter } from "./providers/utils";
+import { GENERIC_CUSTOMER_PAYMENT_MESSAGE } from "./shared";
+import { ENVELOPE_ERROR_TYPE } from "./types";
 import type {
+	ErrorGuidance,
+	CanonicalDarajaErrorCode,
 	DrizzleAdapterErrorCode,
+	ErrorDefinition,
 	ErrorResponse,
 	IndexableRegistry,
+	PaymentError,
 	PersistenceErrorRequestContext,
 	ProviderErrorCode,
 	ProviderId,
 	ValidationErrorCode,
 } from "./types";
-import { initializeError } from "./utils";
+import { initializeError, normalizeProviderErrorCode } from "./utils";
+
+const registryFor = (provider: ProviderId): IndexableRegistry =>
+	ERROR_REGISTRY[provider];
+
+const definitionFor = (
+	provider: ProviderId,
+	code: string | null,
+): ErrorDefinition | undefined => {
+	const registry = registryFor(provider);
+	return code !== null && Object.hasOwn(registry, code)
+		? registry[code]
+		: undefined;
+};
+
 export const createProviderError = (
 	provider: ProviderId,
 	providerResultCode: ProviderErrorCode,
 ): ErrorResponse => {
-	const adapter = getProviderAdapter(provider);
-	const registry = ERROR_REGISTRY[provider] as unknown as IndexableRegistry;
-	const canonicalCode = adapter.mapErrorCode(providerResultCode);
-	const errorDefinition = registry[canonicalCode] ?? registry.unknown_error;
+	const canonicalCode =
+		getProviderAdapter(provider).mapErrorCode(providerResultCode);
+	const errorDefinition =
+		definitionFor(provider, canonicalCode) ??
+		registryFor(provider).unknown_error;
 
 	return {
 		error: {
 			provider,
+			// SAFETY: every registry statusCode is a literal HTTP status that better-call's Status union lists.
 			statusCode: errorDefinition.statusCode as Status,
 			code: errorDefinition.code,
 			type: errorDefinition.type,
 			message: errorDefinition.message,
-			details: {
-				description: errorDefinition.description,
-				url: errorDefinition.url,
-			},
+			action: errorDefinition.action,
+			agent: errorDefinition.agent,
+			url: errorDefinition.url,
+			provider_code: normalizeProviderErrorCode(providerResultCode),
 		},
 	};
 };
+
+/** The registry's error for a Senly payment error code, stamped with `at`. */
+export const paymentErrorFor = (
+	code: CanonicalDarajaErrorCode,
+	at: Date,
+	providerCode: ProviderErrorCode | null = null,
+	provider: ProviderId = "DARAJA",
+): PaymentError => {
+	const definition =
+		definitionFor(provider, code) ?? registryFor(provider).unknown_error;
+	return {
+		type: ENVELOPE_ERROR_TYPE[definition.type],
+		code: definition.code,
+		message: definition.message,
+		action: definition.action,
+		agent: definition.agent,
+		url: definition.url,
+		provider_code:
+			providerCode === null ? null : normalizeProviderErrorCode(providerCode),
+		timestamp: at.toISOString(),
+	};
+};
+
+/** The registry's error for a raw provider result code; unmapped codes become `unknown_error`. */
+export const createPaymentError = (
+	provider: ProviderId,
+	providerCode: ProviderErrorCode,
+	at: Date,
+): PaymentError =>
+	paymentErrorFor(
+		getProviderAdapter(provider).mapErrorCode(providerCode),
+		at,
+		providerCode,
+		provider,
+	);
+
+/** The registry's error for a raw reversal result code; unmapped codes become `unknown_error`. */
+export const createRefundError = (
+	provider: ProviderId,
+	providerCode: ProviderErrorCode,
+	at: Date,
+): PaymentError =>
+	paymentErrorFor(
+		getProviderAdapter(provider).mapReversalErrorCode(providerCode),
+		at,
+		providerCode,
+		provider,
+	);
+
+/** The buyer-facing sentence for a payment error code, or a generic sentence for anything unmapped. */
+export const customerPaymentMessage = (
+	code: string | null,
+	provider: ProviderId = "DARAJA",
+): string =>
+	definitionFor(provider, code)?.customerMessage ??
+	GENERIC_CUSTOMER_PAYMENT_MESSAGE;
+
+/** The action and agent block for a registry or HTTP API error code, or `undefined` when the code has none. */
+export const guidanceForErrorCode = (
+	code: string,
+	provider: ProviderId = "DARAJA",
+): ErrorGuidance | undefined => {
+	const definition = definitionFor(provider, code);
+	if (definition) return { action: definition.action, agent: definition.agent };
+	return Object.hasOwn(API_ERROR_GUIDANCE, code)
+		? API_ERROR_GUIDANCE[code]
+		: undefined;
+};
+
+export {
+	API_ERROR_GUIDANCE,
+	CHECKOUT_PROMPT_PENDING_GUIDANCE,
+	CHECKOUT_SESSION_NOT_PAYABLE_REASONS,
+	type CheckoutSessionNotPayableReason,
+	checkoutSessionNotPayableGuidance,
+	PAY_LINK_PROMPT_PENDING_GUIDANCE,
+	PAY_LINK_UNAVAILABLE_REASONS,
+	type PayLinkUnavailableReason,
+	payLinkUnavailableGuidance,
+	paymentPromptLimitGuidance,
+	rateLimitGuidance,
+} from "./api-error-agent";
+
 export class ApiError extends Error {
 	errorCode: string;
 	statusCode: Status;
@@ -43,6 +149,7 @@ export class ApiError extends Error {
 	requestId?: string;
 	timestamp?: number;
 	headers?: Record<string, string>;
+	guidance?: ErrorGuidance;
 
 	constructor(
 		message: string,

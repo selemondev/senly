@@ -122,8 +122,8 @@ function planEntries(plan: MigrationPlan): TerminalLine[] {
 }
 
 const MIGRATE_INTRO = [
-	intro("Migrate your database"),
-	spinner("Reading your database", "Read your database"),
+	intro("Migrate the database"),
+	spinner("Reading the database", "Read the database"),
 ];
 
 async function sessionRun(

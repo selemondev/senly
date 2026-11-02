@@ -1,0 +1,122 @@
+import { describe, expect, test } from "vitest";
+
+import { router } from "@/core/api";
+import type { PaymentContext } from "@/core/types/context";
+
+const VERSION = "2026-08-27";
+const UUID = "01a17e77-ad88-7df2-8959-8b82e2ba9e5c";
+
+// SAFETY: with rate limiting off, the routes reach only the two lookups stubbed here.
+const testContext = {
+	appName: "Acme",
+	baseURL: "https://api.acme.test/api/billing",
+	tunnelURL: "",
+	version: "0.0.0-test",
+	pluginNamespaces: {},
+	pluginEvents: {
+		"better-auth": {
+			customerLinked: { name: "better_auth.customer_linked", webhook: true },
+		},
+	},
+	internalAdapter: {
+		findWebhookEndpointByUrl: async () => ({ id: `we_${UUID}` }),
+		findWebhookEndpointById: async () => null,
+	},
+	options: {
+		appName: "Acme",
+		baseURL: "https://api.acme.test",
+		basePath: "/api/billing",
+		version: VERSION,
+		rateLimit: { enabled: false },
+	},
+} as unknown as PaymentContext;
+
+const { handler } = router(testContext);
+
+const send = async (method: "POST" | "PUT", path: string, body: unknown) => {
+	const response = await handler(
+		new Request(`https://api.acme.test/api/billing${path}`, {
+			method,
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify(body),
+		}),
+	);
+	return { status: response.status, body: await response.json() };
+};
+
+describe("webhook endpoint request validation", () => {
+	test("names the array index of an unknown event without listing every event", async () => {
+		const { status, body } = await send("POST", "/webhook-endpoints", {
+			url: "https://hooks.example.com/senly",
+			enabled_events: ["payment_intent.succeeded", "checkout_session.*"],
+			api_version: VERSION,
+		});
+
+		expect(status).toBe(400);
+		expect(body.error).toMatchObject({
+			code: "INVALID_EVENT_TYPE",
+			message:
+				"'checkout_session.*' is not a known event type. Wildcards are not supported. List each event by name, for example 'checkout_session.created'.",
+			param: "enabled_events[1]",
+			location: "body",
+		});
+	});
+
+	test("lets a plugin event sent to webhooks through to the URL lookup on create", async () => {
+		const { status, body } = await send("POST", "/webhook-endpoints", {
+			url: "https://hooks.example.com/senly",
+			enabled_events: ["better_auth.customer_linked"],
+			api_version: VERSION,
+		});
+
+		expect(status).toBe(409);
+		expect(body.error.code).toBe("DUPLICATE_WEBHOOK_URL");
+	});
+
+	test("checks events on update before looking up the endpoint", async () => {
+		const unknown = await send("PUT", `/webhook-endpoints/we_${UUID}`, {
+			enabled_events: ["better_auth.unknown"],
+		});
+		const plugin = await send("PUT", `/webhook-endpoints/we_${UUID}`, {
+			enabled_events: ["better_auth.customer_linked"],
+		});
+
+		expect(unknown.status).toBe(400);
+		expect(unknown.body.error).toMatchObject({
+			param: "enabled_events[0]",
+			location: "body",
+		});
+		expect(unknown.body.error.context).toBeUndefined();
+		expect(plugin.status).toBe(404);
+	});
+
+	test.each([
+		["https://localhost/x", "localhost"],
+		["https://127.0.0.1/x", "127.0.0.1"],
+		["https://hooks.local/x", "hooks.local"],
+	])("rejects the local destination %s on create", async (url, host) => {
+		const { status, body } = await send("POST", "/webhook-endpoints", {
+			url,
+			enabled_events: ["payment_intent.succeeded"],
+			api_version: VERSION,
+		});
+
+		expect(status).toBe(400);
+		expect(body.error.param).toBe("url");
+		expect(body.error.message).toContain(host);
+	});
+
+	test("rejects a private IP destination on update", async () => {
+		const { status, body } = await send(
+			"PUT",
+			`/webhook-endpoints/we_${UUID}`,
+			{
+				url: "https://10.0.0.5/hooks",
+			},
+		);
+
+		expect(status).toBe(400);
+		expect(body.error.param).toBe("url");
+		expect(body.error.message).toContain("10.0.0.5");
+	});
+});

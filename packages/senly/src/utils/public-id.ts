@@ -1,17 +1,20 @@
 import * as z from "zod";
 
-const prefixedIdMessage = (prefix: string) =>
-	`Expected a Senly ID with prefix '${prefix}_'`;
-
 export const publicIdPattern = (prefix: string) =>
 	`^${prefix}_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`;
 
 export const publicIdSchema = (prefix: string) =>
 	z
 		.string()
-		.regex(new RegExp(publicIdPattern(prefix)), prefixedIdMessage(prefix));
+		.regex(
+			new RegExp(publicIdPattern(prefix)),
+			`Expected a Senly ID like ${prefix}_<uuid>.`,
+		);
 
 export const prefixedIdSchema = (prefix: string) =>
 	z
 		.string()
-		.regex(new RegExp(`^${prefix}_.+$`, "i"), prefixedIdMessage(prefix));
+		.regex(
+			new RegExp(`^${prefix}_.+$`, "i"),
+			`Expected a Senly ID that starts with ${prefix}_.`,
+		);

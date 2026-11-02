@@ -36,7 +36,7 @@ export const clockArgs = {
 	...sharedArgs,
 	url: {
 		type: "string",
-		description: "Your running app's URL (default: baseURL from the config)",
+		description: "URL of the running app (default: baseURL from the config)",
 		valueHint: "url",
 	},
 } as const satisfies ArgsDef;

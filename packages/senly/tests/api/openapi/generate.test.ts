@@ -10,6 +10,7 @@ import {
 	listApiVersions,
 	readVersionedSchema,
 } from "@/core/api/openapi/generate";
+import { apiErrorType } from "@/core/api/utils/error-type";
 import type { PaymentContext } from "@/core/types/context";
 import { getSchema, getSchemaNameForComponent } from "@/core/utils/schemas";
 
@@ -86,6 +87,27 @@ const collectRefs = (node: unknown, out: Set<string>) => {
 		}
 
 		collectRefs(value, out);
+	}
+};
+
+const documentedLastError = z.object({
+	properties: z.object({ type: z.object({ enum: z.unknown() }) }),
+});
+
+const collectLastErrorTypeEnums = (node: unknown, out: unknown[]) => {
+	if (typeof node !== "object" || node === null) {
+		return;
+	}
+
+	for (const [key, value] of Object.entries(node)) {
+		const schema =
+			key === "last_error" ? documentedLastError.safeParse(value) : null;
+		if (schema?.success) {
+			out.push(schema.data.properties.type.enum);
+			continue;
+		}
+
+		collectLastErrorTypeEnums(value, out);
 	}
 };
 
@@ -667,6 +689,151 @@ describe("buildOpenApiDocument", () => {
 		expect(second).toEqual(first);
 		expect(Object.keys(second.paths)).toEqual(Object.keys(first.paths));
 	});
+
+	const errorBodySchema = z.object({
+		content: z.object({
+			"application/json": z.object({
+				schema: z.object({
+					properties: z.object({
+						error: z.object({
+							properties: z.object({
+								type: z.object({ enum: z.array(z.string()).optional() }),
+								code: z
+									.object({ enum: z.array(z.string()).optional() })
+									.optional(),
+								param: z.unknown().optional(),
+								location: z.unknown().optional(),
+								errors: z.unknown().optional(),
+							}),
+							required: z.array(z.string()).optional(),
+						}),
+					}),
+				}),
+			}),
+		}),
+	});
+
+	const errorResponses = operations.flatMap(({ operation }) =>
+		Object.entries(operation.responses ?? {}).flatMap(([status, response]) => {
+			const parsed = errorBodySchema.safeParse(response);
+			return Number(status) >= 400 && parsed.success
+				? [
+						{
+							operationId: operation.operationId,
+							status,
+							error:
+								parsed.data.content["application/json"].schema.properties.error,
+						},
+					]
+				: [];
+		}),
+	);
+
+	test("documents each error type the server sends for that status", () => {
+		const mismatched = errorResponses
+			.filter(
+				({ status, error }) =>
+					JSON.stringify(error.properties.type.enum) !==
+					JSON.stringify([apiErrorType(Number(status))]),
+			)
+			.map(
+				({ operationId, status, error }) =>
+					`${operationId} ${status}: ${JSON.stringify(error.properties.type.enum)}`,
+			);
+
+		expect(errorResponses.length).toBeGreaterThan(100);
+		expect(mismatched).toEqual([]);
+	});
+
+	test("documents last_error.type with the lower-case error envelope types", () => {
+		const enums: unknown[] = [];
+		collectLastErrorTypeEnums(document, enums);
+
+		expect(enums.length).toBeGreaterThan(0);
+		for (const values of enums) {
+			expect(values).toEqual([
+				"invalid_request_error",
+				"payment_error",
+				"authentication_error",
+				"rate_limit_error",
+				"provider_error",
+				"api_error",
+			]);
+		}
+	});
+
+	test("marks request_id required on every error body", () => {
+		const missing = errorResponses
+			.filter(({ error }) => !error.required?.includes("request_id"))
+			.map(({ operationId, status }) => `${operationId} ${status}`);
+
+		expect(missing).toEqual([]);
+	});
+
+	test("documents the code the server sends for an unexpected failure", () => {
+		const codes = new Set(
+			errorResponses
+				.filter(({ status }) => status === "500")
+				.flatMap(({ error }) => error.properties.code?.enum ?? []),
+		);
+
+		expect([...codes]).toEqual(["INTERNAL_SERVER_ERROR"]);
+	});
+
+	test("documents no 422, a status the server never sends", () => {
+		expect(
+			errorResponses
+				.filter(({ status }) => status === "422")
+				.map(({ operationId }) => operationId),
+		).toEqual([]);
+	});
+
+	test("documents the 400 a malformed body gets on every operation that validates one", () => {
+		const missing: string[] = [];
+
+		for (const endpoint of routerEndpoints()) {
+			if (
+				!endpoint.options.metadata?.senly?.bodySchemaName ||
+				endpoint.options.metadata.SERVER_ONLY === true
+			) {
+				continue;
+			}
+			const operationId = endpoint.options.operationId;
+			const error = errorResponses.find(
+				(row) => row.operationId === operationId && row.status === "400",
+			)?.error;
+			for (const code of ["VALIDATION_ERROR", "INVALID_JSON"]) {
+				if (!error?.properties.code?.enum?.includes(code)) {
+					missing.push(`${operationId} ${code}`);
+				}
+			}
+			for (const field of ["param", "location", "errors"] as const) {
+				if (!error?.properties[field]) missing.push(`${operationId} ${field}`);
+			}
+		}
+
+		expect(missing).toEqual([]);
+	});
+
+	test.each(["payCheckoutSessionByToken", "initiatePaymentByToken"])(
+		"lists every code %s returns",
+		(operationId) => {
+			const codes = (status: string) =>
+				errorResponses.find(
+					(row) => row.operationId === operationId && row.status === status,
+				)?.error.properties.code?.enum;
+
+			expect(codes("400")).toEqual(
+				expect.arrayContaining([
+					"PHONE_NUMBER_REQUIRED",
+					"INVALID_PHONE_NUMBER",
+				]),
+			);
+			expect(codes("409")).toEqual(
+				expect.arrayContaining(["PAYMENT_INTENT_ALREADY_PROCESSING"]),
+			);
+		},
+	);
 });
 
 describe("listApiVersions", () => {
