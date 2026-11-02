@@ -21,7 +21,7 @@ import {
 } from "../lanes/database/errors";
 import type { DomainRoute } from "../lanes/domain";
 import { DOMAIN_LANE_BASE, matchDomainRoute } from "../lanes/domain";
-import { STUDIO_ACTOR } from "../lanes/domain/actor";
+import { studioActor } from "../lanes/domain/actor";
 import { DOMAIN_ERROR_STATUS } from "../lanes/domain/errors";
 import type { JobsRouteHandlers } from "../lanes/jobs";
 import { JOBS_LANE_BASE, matchJobsRoute } from "../lanes/jobs";
@@ -176,7 +176,7 @@ export const handleStudioRequest = async (
 					at: new Date().toISOString(),
 					lane: rpc.lane,
 					op: rpc.op,
-					actor: STUDIO_ACTOR,
+					actor: studioActor(ctx.handshake.environment),
 					outcome: status < 400 ? "ok" : "error",
 					status,
 					method: request.method ?? "GET",

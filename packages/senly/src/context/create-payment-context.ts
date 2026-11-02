@@ -9,6 +9,7 @@ import { queuePluginLifecycleHookForEvent } from "@/core/plugins/lifecycle";
 
 import { RATE_LIMIT_CATEGORIES } from "../api/middlewares/rate-limit";
 import { createRuntimeEvents } from "../runtime/events";
+import { logStartupWarning } from "../runtime/instance";
 import { createServiceAppLogger } from "../runtime/logging";
 import type { PaymentContext } from "../types/context";
 import type { DBAdapter } from "../types/db/adapter";
@@ -16,6 +17,7 @@ import type { RateLimitOptions, SenlyOptions } from "../types/init";
 import { resolveTrustedIpHeaders } from "../utils/request-ip";
 import { getBaseURL } from "../utils/url";
 import { DEFAULT_VERSION } from "../utils/version";
+import { assertWebhookEventTypes } from "../utils/webhook-event-types";
 import { getSenlyVersion } from "./global";
 
 const isLoopbackHost = (value: string): boolean => {
@@ -168,16 +170,6 @@ const assertKnownEventType = (
 	}
 };
 
-const assertKnownEventTypes = (
-	pluginEvents: PaymentContext["pluginEvents"],
-	eventTypes: string[],
-	param: string,
-) => {
-	for (const eventType of eventTypes) {
-		assertKnownEventType(pluginEvents, eventType, param);
-	}
-};
-
 export const createPaymentContext = async <Options extends SenlyOptions>(
 	adapter: DBAdapter<Options>,
 	options: Options,
@@ -202,7 +194,8 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 	const appLogger = createServiceAppLogger(options);
 
 	if (!baseURL) {
-		appLogger.logWarning(
+		logStartupWarning(
+			appLogger,
 			"Base URL could not be determined. Set a valid base URL using the baseURL config option or the SENLY_URL environment variable. Without this, callbacks and webhooks will not work.",
 			{
 				domain: "runtime",
@@ -216,7 +209,8 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 		options.rateLimit?.enabled !== false &&
 		resolveTrustedIpHeaders(options).length === 0
 	) {
-		appLogger.logWarning(
+		logStartupWarning(
+			appLogger,
 			"Rate limits cannot tell HTTP callers apart: no trustedIpHeaders are configured, so every caller shares one bucket per category. Set trustedIpHeaders to the header your proxy writes the client IP to.",
 			{
 				domain: "runtime",
@@ -251,20 +245,12 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 				return created;
 			}) as typeof rawInternalAdapter.createEvent,
 			createWebhookEndpoint: (async (endpoint) => {
-				assertKnownEventTypes(
-					ctx.pluginEvents,
-					endpoint.enabled_events,
-					"enabled_events",
-				);
+				assertWebhookEventTypes(ctx.pluginEvents, endpoint.enabled_events);
 				return rawInternalAdapter.createWebhookEndpoint(endpoint);
 			}) as typeof rawInternalAdapter.createWebhookEndpoint,
 			updateWebhookEndpoint: (async (endpointId, data) => {
 				if (data.enabled_events) {
-					assertKnownEventTypes(
-						ctx.pluginEvents,
-						data.enabled_events,
-						"enabled_events",
-					);
+					assertWebhookEventTypes(ctx.pluginEvents, data.enabled_events);
 				}
 
 				return rawInternalAdapter.updateWebhookEndpoint(endpointId, data);

@@ -1,16 +1,20 @@
-import { EventsEnum, WebhookEventShape } from "@senly/shared";
+import { WebhookEventShape } from "@senly/shared";
+import { findWebhookUrlProblem } from "@senly/webhooks";
 import * as z from "zod";
 
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
 
-const EventTypeSchema = z.enum(EventsEnum);
+const EventTypeSchema = z.string().min(1);
 const MetadataSchema = metadataSchema;
 const WebhookEventShapeSchema = z.enum(WebhookEventShape);
 const WebhookEndpointIdSchema = publicIdSchema("we");
 const HttpsUrlSchema = z
-	.url()
-	.startsWith("https://", { message: "URL must use HTTPS" });
+	.url({ abort: true, error: "URL is not a valid URL." })
+	.superRefine((url, ctx) => {
+		const problem = findWebhookUrlProblem(url);
+		if (problem) ctx.addIssue({ code: "custom", message: problem });
+	});
 const TimestampSchema = z.number().int();
 const WebhookEndpointIdRequestSchema = z.object({
 	id: WebhookEndpointIdSchema,

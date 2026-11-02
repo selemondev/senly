@@ -7,6 +7,7 @@ import { versionMiddleware } from "@/core/api/middlewares/version";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { openapi } from "@/core/api/utils/openapi";
 import {
+	errorSchema,
 	internalErrorResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
@@ -306,6 +307,15 @@ export const updateLicenseKey = (rateLimiter: RateLimiters) =>
 						"400": {
 							description: "Illegal status transition",
 							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["LICENSE_KEY_INVALID_STATUS_TRANSITION"],
+										{ includeParam: true },
+									),
+								},
+							},
 						},
 						"404": {
 							description: "License key not found",

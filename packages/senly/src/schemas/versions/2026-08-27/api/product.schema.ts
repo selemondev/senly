@@ -153,6 +153,10 @@ export const productResponseSchema = z.object({
 	package_dimensions: PackageDimensionsResponseSchema.nullable(),
 	shippable: z.boolean(),
 	url: z.string().nullable(),
+	tax: z
+		.number()
+		.int()
+		.describe("Tax rate in percent, charged on top of this product's prices."),
 	default_price: priceResponseSchema.nullable(),
 	deleted: z.boolean(),
 	deleted_at: z.number().int().nullable(),

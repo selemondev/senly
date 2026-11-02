@@ -2,6 +2,7 @@ import {
 	ApiError,
 	IdempotencyKeyRequiredError,
 	IdempotencyKeyReuseError,
+	paymentErrorFor,
 } from "@senly/errors";
 import { transitionPaymentIntent } from "@senly/machines/payment_intent/payment_intent.transition.machine";
 import type { Currency, Providers } from "@senly/shared";
@@ -30,6 +31,7 @@ import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
+	lastErrorOpenApi,
 	rateLimitResponse,
 	serviceUnavailableResponse,
 } from "@/core/api/utils/openapi-responses";
@@ -46,6 +48,10 @@ import {
 	violatesConstraint,
 } from "@/core/idempotency";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
+import {
+	emitPaymentProgress,
+	PaymentProgress,
+} from "@/core/payments/progress-events";
 import {
 	assertDarajaCallbackSourceNotBlocked,
 	isRejectedDarajaCallback,
@@ -109,15 +115,7 @@ const paymentIntentResponseOpenApiSchema: BetterCallOpenAPISchema = {
 		description: { type: "string", nullable: true },
 		subscription_id: publicIdOpenApi("sub", { nullable: true }),
 		invoice_id: publicIdOpenApi("in", { nullable: true }),
-		last_error: {
-			type: "object",
-			nullable: true,
-			properties: {
-				code: { type: "string" },
-				message: { type: "string" },
-				timestamp: { type: "string" },
-			},
-		},
+		last_error: lastErrorOpenApi("payment"),
 		test_clock_id: {
 			type: "string",
 			nullable: true,
@@ -377,23 +375,13 @@ const assertInvoiceAcceptsPayment = (
 const recoverPaymentIntentInitiationFailure = async (
 	ctx: PaymentIntentRouteContext,
 	paymentIntentId: string,
-	cause: unknown,
 ) => {
-	const message =
-		cause instanceof Error
-			? cause.message
-			: "Failed to initiate provider payment.";
-
 	await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(
 		paymentIntentId,
 		[PaymentIntentStatus.PROCESSING],
 		{
 			status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
-			last_error: {
-				code: "PAYMENT_INITIATION_FAILED",
-				message,
-				timestamp: realClock.now().toISOString(),
-			},
+			last_error: paymentErrorFor("payment_initiation_failed", realClock.now()),
 		},
 	);
 };
@@ -559,24 +547,6 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 									schema: errorSchema("invalid_request_error", [
 										"INVOICE_NOT_OPEN",
 									]),
-								},
-							},
-						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										[
-											"INVALID_AMOUNT",
-											"INVALID_PHONE_NUMBER",
-											"INVALID_UUID",
-											"INVALID_PROVIDER",
-										],
-										{ includeParam: true },
-									),
 								},
 							},
 						},
@@ -1051,19 +1021,6 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										["INVALID_AMOUNT", "INVALID_PHONE_NUMBER"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -1332,19 +1289,6 @@ export const listPaymentIntents = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										["INVALID_UUID", "INVALID_LIMIT", "INVALID_STATUS"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -1513,19 +1457,6 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										["INVALID_PHONE_NUMBER"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -1678,7 +1609,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 				try {
 					await initiateProviderPayment(requirePaymentQueues(ctx), result);
 				} catch (error) {
-					await recoverPaymentIntentInitiationFailure(ctx, id, error);
+					await recoverPaymentIntentInitiationFailure(ctx, id);
 					throw error;
 				}
 
@@ -2080,6 +2011,23 @@ export const receiveDarajaCallback = () =>
 				});
 
 				const result = await processDarajaCallback(ctx.context, ctx.body);
+				if (
+					result.kind === "stk" &&
+					result.matched &&
+					result.payment_intent_id
+				) {
+					const promptSentAt = result.prompt_sent_at
+						? Date.parse(result.prompt_sent_at)
+						: Number.NaN;
+					emitPaymentProgress(
+						ctx.context,
+						PaymentProgress.CALLBACK_RECEIVED,
+						{ id: result.payment_intent_id },
+						Number.isNaN(promptSentAt)
+							? {}
+							: { latency_ms: Math.max(0, startedAt - promptSentAt) },
+					);
+				}
 
 				emitEvent(ctx.context, {
 					type: `${PaymentProviders.DARAJA.toLowerCase()}.callback.processed`,

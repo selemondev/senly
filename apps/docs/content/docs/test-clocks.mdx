@@ -60,7 +60,7 @@ const clock = await billing.testClocks.create({
 const customer = await billing.customers.create({
 	first_name: "Wanjiku",
 	email: "wanjiku@example.com",
-	phone_number: "+254708000001",
+	phone_number: "+254711000001",
 	test_clock_id: clock.id,
 });
 ```
@@ -180,13 +180,13 @@ If an event fails, the clock turns `FAILED` and keeps the cause in `failure`. Ev
 
 ## Test Phone Numbers
 
-A customer's phone number decides how their payments end. Customer phone numbers start with `+`.
+The phone number a payment is sent to decides how it ends: the `phone_number` sent to the pay route or set on the payment intent, or, for renewals and other automatic charges, the `phone_number` of the payment method. The customer's own `phone_number` does not decide the outcome, and each customer needs its own phone number and email.
 
 | Phone number    | Outcome                   | Daraja result code     | Senly error             |
 | --------------- | ------------------------- | ---------------------- | ----------------------- |
 | `+254708000001` | Success                   | `0`                    |                         |
 | `+254708000002` | Insufficient funds        | `1`                    | `insufficient_funds`    |
-| `+254708000003` | No response               | `1037` on status check | `transaction_timeout`   |
+| `+254708000003` | No response               | `1037` on status check | `customer_unreachable`  |
 | `+254708000004` | Cancelled by the customer | `1032`                 | `transaction_cancelled` |
 | `+254708000005` | Wrong PIN                 | `2001`                 | `invalid_pin`           |
 
@@ -249,7 +249,7 @@ Errors use the standard Senly error body. `message` says what happened and what 
 ```json title="Response"
 {
 	"error": {
-		"type": "api_error",
+		"type": "invalid_request_error",
 		"code": "TEST_CLOCK_ADVANCE_TOO_FAR",
 		"status": 400,
 		"message": "This advance covers more than two billing periods. Advance to the latest allowed time, then advance again.",
@@ -281,7 +281,7 @@ A `FAILED` clock's `failure` and the `test_clock.failed` webhook carry the same 
 
 ## Recipes
 
-Each recipe starts from a clock at 1 January 2030 and a customer on it. `at` turns a date into unix seconds.
+Each recipe starts from a clock at 1 January 2030, a customer on it, and a payment method that renewals charge. `at` turns a date into unix seconds.
 
 ```ts title="tests/setup.ts"
 const at = (iso: string) => Math.floor(new Date(iso).getTime() / 1000);
@@ -291,10 +291,14 @@ const clock = await billing.testClocks.create({
 	frozen_time: at("2030-01-01T00:00:00Z"),
 });
 const customer = await billing.customers.create({
-	first_name: "Wanjiku",
-	email: "wanjiku@example.com",
-	phone_number: "+254708000001",
+	first_name: "Achieng",
+	email: "achieng@example.com",
+	phone_number: "+254711000002",
 	test_clock_id: clock.id,
+});
+const paymentMethod = await billing.paymentMethods.create({
+	customer_id: customer.id,
+	phone_number: "+254708000001",
 });
 ```
 
@@ -321,6 +325,8 @@ await billing.checkout.sessions.payByPublicToken({
 // The session is COMPLETE.
 ```
 
+The checkout link in `session.url` is `base_url`, then `path` (default `/checkout`), then the public token: `https://shop.example.co.ke/checkout/cs_pub_…`. A `path` of `/` puts the token straight after `base_url`. The page at that route reads the session with `billing.checkout.sessions.retrieveByPublicToken({ token })`. Each line carries its product name, unit price, quantity and product tax, and `amount_total` is the exact amount the payment charges.
+
 Pay with `+254708000004` to test a cancelled prompt: the session stays `OPEN`, and `payment.status` on the public session shows the failure. A second pay sends a new prompt.
 
 ### Subscription with a trial
@@ -331,6 +337,7 @@ const subscription = await billing.subscriptions.create({
 	items: [
 		{ price_id: "price_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d71", quantity: 1 },
 	],
+	payment_method_id: paymentMethod.id,
 	trial_period_days: 14,
 });
 
@@ -365,7 +372,7 @@ await billing.testClocks.advanceAndWait(clock.id, {
 }); // ACTIVE
 ```
 
-To test exhausted retries, give the customer `+254708000002`. After the fourth failed retry the subscription is `UNPAID`, not canceled, and its benefits are revoked.
+To test exhausted retries, create the payment method with `+254708000002`. After the fourth failed retry the subscription is `UNPAID`, not canceled, and its benefits are revoked.
 
 ### Plan change
 
@@ -397,7 +404,7 @@ Create an agent order, approve it, and pay it with `billing.agents.orders.create
 
 ### No response
 
-Give the customer `+254708000003` and start a payment. Advance the clock five minutes past the payment: the status check finds no answer and the payment fails with `transaction_timeout`.
+Pay with `+254708000003`, then advance the clock five minutes past the payment: the status check finds no answer and the payment fails with `customer_unreachable`.
 
 ## Limits
 

@@ -16,7 +16,7 @@ export const createSseResponse = (
 	options?: { signal?: AbortSignal; heartbeatMs?: number },
 ): Response => {
 	const encoder = new TextEncoder();
-	const heartbeatMs = options?.heartbeatMs ?? 15_000;
+	const heartbeatMs = options?.heartbeatMs ?? 5_000;
 	let cleanup = () => {};
 
 	const stream = new ReadableStream<Uint8Array>({

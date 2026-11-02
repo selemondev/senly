@@ -218,7 +218,12 @@ export const runCli = async (
 	}
 	await flushOutput();
 	const note = takeRunNote();
-	if (ran !== undefined && !noticeShown && note.interrupted !== true) {
+	if (
+		ran !== undefined &&
+		!noticeShown &&
+		note.interrupted !== true &&
+		!(await telemetry.shouldShowNotice())
+	) {
 		await telemetry.send(
 			{
 				command: ran.path[0] ?? "",

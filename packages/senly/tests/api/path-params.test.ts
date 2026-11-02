@@ -49,10 +49,26 @@ describe("path param validation", () => {
 					type: "invalid_request_error",
 					code: "VALIDATION_ERROR",
 					status: 400,
-					message: `Invalid value for 'id': Expected a Senly ID with prefix '${prefix}_'`,
+					message: `id: Expected a Senly ID like ${prefix}_<uuid>.`,
 					param: "id",
 					location: "path",
+					errors: [
+						{
+							param: "id",
+							location: "path",
+							message: `id: Expected a Senly ID like ${prefix}_<uuid>.`,
+						},
+					],
+					request_id: response.headers.get("X-Request-Id"),
 					timestamp: expect.any(Number),
+					action:
+						"Correct the field named in param, and every field listed in errors, before sending the request again.",
+					agent: {
+						retry: "none",
+						needs_customer: false,
+						instruction:
+							"Do not repeat the request as sent; correct the value named in param, then send it again.",
+					},
 				},
 			});
 		},
@@ -164,6 +180,14 @@ describe("mounted routes", () => {
 });
 
 describe("publicIdSchema", () => {
+	test("names the expected shape when the prefix already matches", () => {
+		expect(
+			publicIdSchema("cus").safeParse("cus_nope").error?.issues[0],
+		).toMatchObject({
+			message: "Expected a Senly ID like cus_<uuid>.",
+		});
+	});
+
 	test.each(
 		Object.values(PREFIXES).filter(
 			(prefix) => prefix !== PREFIXES.invoice_line_items,

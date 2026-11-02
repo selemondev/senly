@@ -8,7 +8,14 @@ import {
 	handlePaymentStatusCheck,
 	handleRefundInitiation,
 } from "@/core/queue/workers/worker";
+import { createRuntimeEvents } from "@/core/runtime/events";
 import type { InternalAdapter } from "@/core/types/context";
+
+const workerContext = {
+	runtimeEvents: createRuntimeEvents(),
+	options: {},
+	logger: console,
+} as never;
 
 const CLOCK_ID = "clock_01923f3a-7c2e-7000-8000-0000000000c1";
 
@@ -99,6 +106,7 @@ describe("clocked rows and the shared Daraja circuit breaker", () => {
 
 		await handlePaymentInitiation(
 			initiationJob as never,
+			workerContext,
 			makeIntentAdapter(CLOCK_ID) as unknown as InternalAdapter,
 			{} as never,
 			openBreakers(),
@@ -113,6 +121,7 @@ describe("clocked rows and the shared Daraja circuit breaker", () => {
 
 		await handlePaymentInitiation(
 			initiationJob as never,
+			workerContext,
 			makeIntentAdapter(null) as unknown as InternalAdapter,
 			{} as never,
 			openBreakers(),
@@ -129,6 +138,7 @@ describe("clocked rows and the shared Daraja circuit breaker", () => {
 		await expect(
 			handlePaymentInitiation(
 				initiationJob as never,
+				workerContext,
 				makeIntentAdapter(CLOCK_ID) as unknown as InternalAdapter,
 				{} as never,
 				breakers,
@@ -165,7 +175,7 @@ describe("clocked rows and the shared Daraja circuit breaker", () => {
 				attempt: 1,
 				max_attempts: 3,
 			} as never,
-			{ options: {}, logger: console } as never,
+			workerContext,
 			makeIntentAdapter(CLOCK_ID) as unknown as InternalAdapter,
 			{ payment: { add } } as never,
 			openBreakers(),
@@ -212,6 +222,7 @@ describe("clocked rows in a process without test clocks", () => {
 
 		const failure = handlePaymentInitiation(
 			initiationJob as never,
+			workerContext,
 			adapter as unknown as InternalAdapter,
 			{} as never,
 			createProviderCircuitBreakers(),

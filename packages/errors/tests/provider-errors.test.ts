@@ -25,12 +25,17 @@ describe("provider error normalization", () => {
 				statusCode: 402,
 				code: "insufficient_funds",
 				type: "PAYMENT_ERROR",
-				message: "Insufficient funds.",
-				details: {
-					description:
-						"The customer's M-PESA account does not have enough balance to complete this transaction.",
-					url: "/errors/insufficient-funds",
+				message: "The customer's M-PESA balance was too low for this payment.",
+				action:
+					"Show the customer message and offer a new payment once the buyer has topped up M-PESA.",
+				agent: {
+					retry: "new_payment",
+					needs_customer: true,
+					instruction:
+						"Do not confirm this payment intent again; create a new payment intent with POST /payment_intents when the buyer asks to pay again.",
 				},
+				url: "https://senly.app/docs/errors/insufficient-funds",
+				provider_code: "1",
 			},
 		});
 	});

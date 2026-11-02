@@ -314,21 +314,6 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										["VALIDATION_ERROR"],
-										{
-											includeParam: true,
-										},
-									),
-								},
-							},
-						},
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -670,21 +655,6 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 									schema: errorSchema("invalid_request_error", [
 										"SEAT_QUANTITY_BELOW_ASSIGNED",
 									]),
-								},
-							},
-						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										["VALIDATION_ERROR"],
-										{
-											includeParam: true,
-										},
-									),
 								},
 							},
 						},
@@ -1222,21 +1192,6 @@ export const listSubscriptionItems = (rateLimiter: RateLimiters) =>
 									schema: errorSchema("invalid_request_error", [
 										"MISSING_SUBSCRIPTION_ID",
 									]),
-								},
-							},
-						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										["VALIDATION_ERROR"],
-										{
-											includeParam: true,
-										},
-									),
 								},
 							},
 						},

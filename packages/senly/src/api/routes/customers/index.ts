@@ -434,25 +434,6 @@ export const createCustomer = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										[
-											"INVALID_EMAIL",
-											"INVALID_PHONE_NUMBER",
-											"FIRST_NAME_REQUIRED",
-											"FIRST_NAME_TOO_LONG",
-											"INVALID_UUID",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -908,24 +889,6 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 										"PHONE_NUMBER_ALREADY_IN_USE",
 										"EXTERNAL_ID_ALREADY_IN_USE",
 									]),
-								},
-							},
-						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										[
-											"INVALID_EMAIL",
-											"INVALID_PHONE_NUMBER",
-											"FIRST_NAME_TOO_LONG",
-											"INVALID_UUID",
-										],
-										{ includeParam: true },
-									),
 								},
 							},
 						},

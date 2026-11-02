@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { router } from "@/core/api";
+import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData } from "@/core/api/utils/event-schema";
+import {
+	emitPaymentProgress,
+	maskPhoneNumber,
+	PaymentProgress,
+} from "@/core/payments/progress-events";
 import { cloudflare } from "@/core/plugins/tunnel";
 import { createTunnelEventsEndpoint } from "@/core/plugins/tunnel/events";
 import type { SenlyPluginContext } from "@/core/plugins/types";
@@ -68,7 +74,7 @@ const makeApp = (
 			secret: SECRET,
 		},
 	} as unknown as PaymentContext;
-	return { app: router(context), runtimeEvents, subscribers };
+	return { app: router(context), context, runtimeEvents, subscribers };
 };
 
 type App = { handler: (request: Request) => Promise<Response> };
@@ -152,6 +158,7 @@ describe("tunnel events stream", () => {
 		await reader.cancel();
 
 		expect(parseFrame(text, "payment.succeeded")).toEqual({
+			paymentIntentId: PAYMENT_INTENT_ID,
 			id: emitted.id,
 			at: new Date(emitted.timestamp).toISOString(),
 			amount: 150_000,
@@ -163,26 +170,21 @@ describe("tunnel events stream", () => {
 	});
 
 	it("maps callbacks, failures and cancellations and drops other events", async () => {
-		const { app, runtimeEvents } = makeApp();
+		const { app, context, runtimeEvents } = makeApp();
 		const response = await openStream(app);
 		const reader = bodyReader(response);
 
 		runtimeEvents.emit({ type: "customer.created", data: {} });
-		const callback = runtimeEvents.emit({
+		runtimeEvents.emit({
 			type: "daraja.callback.received",
-			data: buildEventData({
-				domain: "daraja",
-				action: "callback.received",
-				request: {
-					requestId: null,
-					method: "POST",
-					route: "/payment_intents/callback",
-					statusCode: 200,
-					durationMs: 12,
-					userAgent: null,
-				},
-			}),
+			data: buildEventData({ domain: "daraja", action: "callback.received" }),
 		});
+		const callback = emitPaymentProgress(
+			context,
+			PaymentProgress.CALLBACK_RECEIVED,
+			{ id: PAYMENT_INTENT_ID },
+			{ latency_ms: 12_300 },
+		);
 		const failed = runtimeEvents.emit({
 			type: "payment_intent.failed",
 			data: buildEventData({
@@ -211,14 +213,17 @@ describe("tunnel events stream", () => {
 		await reader.cancel();
 
 		expect(text).not.toContain("customer.created");
+		expect(text.split("event: payment.callback_received")).toHaveLength(2);
 		expect(parseFrame(text, "payment.callback_received")).toEqual({
 			id: callback.id,
 			at: new Date(callback.timestamp).toISOString(),
-			latencyMs: 12,
+			paymentIntentId: PAYMENT_INTENT_ID,
+			latencyMs: 12_300,
 		});
 		expect(parseFrame(text, "payment.failed")).toEqual({
 			id: failed.id,
 			at: new Date(failed.timestamp).toISOString(),
+			paymentIntentId: "pi_11111111-1111-4111-8111-111111111111",
 			amount: 500,
 			currency: "KES",
 			reference: "ws_CO_1",
@@ -304,6 +309,237 @@ describe("tunnel events stream", () => {
 		expect(succeeded).not.toHaveProperty("checkoutSessionId");
 	});
 
+	const frameTypes = (text: string) =>
+		text
+			.split("\n")
+			.filter((line) => line.startsWith("event: "))
+			.map((line) => line.slice("event: ".length));
+
+	const FULL_PHONE = /(?:2547|07)\d{8}/;
+	const CHECKOUT_REQUEST_ID = "ws_CO_31102026162045123456789";
+	const intent = { id: PAYMENT_INTENT_ID, amount: 100, currency: "KES" };
+	const rawCallback = {
+		CallbackMetadata: {
+			Item: [{ Name: "PhoneNumber", Value: 254_712_343_813 }],
+		},
+	};
+
+	it("streams each stage of a failed payment in order with Senly's error and a masked phone", async () => {
+		const { app, context } = makeApp();
+		const reader = bodyReader(await openStream(app));
+
+		emitPaymentProgress(context, PaymentProgress.PROMPT_REQUESTED, intent, {
+			phone: maskPhoneNumber("254712343813"),
+		});
+		emitPaymentProgress(context, PaymentProgress.PROMPT_ACCEPTED, intent, {
+			checkout_request_id: CHECKOUT_REQUEST_ID,
+		});
+		emitPaymentProgress(context, PaymentProgress.VERIFIED, intent, {
+			outcome: "pending",
+		});
+		emitPaymentProgress(context, PaymentProgress.RETRY_SCHEDULED, intent, {
+			attempt: 2,
+			max_attempts: 3,
+			next_attempt_at: "2026-10-31T16:21:31.000Z",
+		});
+		emitPaymentProgress(context, PaymentProgress.VERIFIED, intent, {
+			outcome: "failed",
+		});
+		emitEvent(context, {
+			type: "payment_intent.failed",
+			data: buildEventData({
+				domain: "payment_intent",
+				action: "failed",
+				outcome: "failed",
+				resource: {
+					...intent,
+					phone_number: "254712343813",
+					provider_transaction_id: CHECKOUT_REQUEST_ID,
+					provider_metadata: rawCallback,
+					last_error: {
+						type: "payment_error",
+						code: "PAYMENT_TIMED_OUT",
+						message: "The buyer did not answer the M-PESA prompt in time.",
+						action: "Ask the buyer to try the payment again.",
+						agent: {
+							retry: "new_payment",
+							needs_customer: true,
+							instruction: "Start a new payment once the buyer is ready.",
+						},
+						url: "https://senly.app/docs/errors/transaction-expired",
+						provider_code: "1037",
+						timestamp: "2026-10-31T16:22:01.000Z",
+					},
+				},
+			}),
+		});
+
+		const text = await readUntil(reader, "event: payment.failed");
+		await reader.cancel();
+
+		expect(frameTypes(text)).toEqual([
+			"payment.prompt_requested",
+			"payment.prompt_accepted",
+			"payment.verified",
+			"payment.retry_scheduled",
+			"payment.verified",
+			"payment.failed",
+		]);
+		expect(parseFrame(text, "payment.prompt_requested")).toMatchObject({
+			paymentIntentId: PAYMENT_INTENT_ID,
+			amount: 100,
+			currency: "KES",
+			phone: "07••••3813",
+			checkoutSessionId: CHECKOUT_SESSION_ID,
+		});
+		expect(parseFrame(text, "payment.prompt_accepted")).toMatchObject({
+			paymentIntentId: PAYMENT_INTENT_ID,
+			reference: CHECKOUT_REQUEST_ID,
+		});
+		expect(parseFrame(text, "payment.verified")).toMatchObject({
+			paymentIntentId: PAYMENT_INTENT_ID,
+			outcome: "pending",
+		});
+		expect(parseFrame(text, "payment.retry_scheduled")).toMatchObject({
+			paymentIntentId: PAYMENT_INTENT_ID,
+			attempt: 2,
+			maxAttempts: 3,
+			nextAttemptAt: "2026-10-31T16:21:31.000Z",
+		});
+		expect(parseFrame(text, "payment.failed")).toMatchObject({
+			paymentIntentId: PAYMENT_INTENT_ID,
+			amount: 100,
+			currency: "KES",
+			error: {
+				code: "PAYMENT_TIMED_OUT",
+				message: "The buyer did not answer the M-PESA prompt in time.",
+				action: "Ask the buyer to try the payment again.",
+				agent: {
+					retry: "new_payment",
+					needs_customer: true,
+					instruction: "Start a new payment once the buyer is ready.",
+				},
+				url: "https://senly.app/docs/errors/transaction-expired",
+			},
+		});
+		expect(text).not.toMatch(FULL_PHONE);
+		expect(text).not.toContain("1037");
+	});
+
+	it("streams each stage of a succeeded payment in order", async () => {
+		const { app, context } = makeApp();
+		const reader = bodyReader(await openStream(app));
+
+		emitPaymentProgress(context, PaymentProgress.PROMPT_REQUESTED, intent, {
+			phone: maskPhoneNumber("254712343813"),
+		});
+		emitPaymentProgress(context, PaymentProgress.PROMPT_ACCEPTED, intent, {
+			checkout_request_id: CHECKOUT_REQUEST_ID,
+		});
+		emitPaymentProgress(context, PaymentProgress.CALLBACK_RECEIVED, intent, {
+			latency_ms: 14_200,
+		});
+		emitPaymentProgress(context, PaymentProgress.VERIFIED, intent, {
+			outcome: "succeeded",
+		});
+		emitEvent(context, {
+			type: "payment_intent.succeeded",
+			data: buildEventData({
+				domain: "payment_intent",
+				action: "succeeded",
+				resource: {
+					...intent,
+					phone_number: "254712343813",
+					provider_transaction_id: CHECKOUT_REQUEST_ID,
+					provider_metadata: {
+						...rawCallback,
+						provider_receipt_number: "TJ51ABCDEF",
+					},
+				},
+			}),
+		});
+
+		const text = await readUntil(reader, "event: payment.succeeded");
+		await reader.cancel();
+
+		expect(frameTypes(text)).toEqual([
+			"payment.prompt_requested",
+			"payment.prompt_accepted",
+			"payment.callback_received",
+			"payment.verified",
+			"payment.succeeded",
+		]);
+		expect(parseFrame(text, "payment.callback_received")).toMatchObject({
+			paymentIntentId: PAYMENT_INTENT_ID,
+			latencyMs: 14_200,
+		});
+		expect(parseFrame(text, "payment.verified")).toMatchObject({
+			outcome: "succeeded",
+		});
+		expect(parseFrame(text, "payment.succeeded")).toMatchObject({
+			paymentIntentId: PAYMENT_INTENT_ID,
+			amount: 100,
+			currency: "KES",
+			reference: "TJ51ABCDEF",
+		});
+		expect(parseFrame(text, "payment.succeeded")).not.toHaveProperty("error");
+		expect(text).not.toMatch(FULL_PHONE);
+	});
+
+	it("streams tunnel.disconnected with the reconnect delay", async () => {
+		const { app, runtimeEvents } = makeApp();
+		const reader = bodyReader(await openStream(app));
+
+		runtimeEvents.emit({
+			type: "tunnel.disconnected",
+			data: { url: "https://dev.acme.com", retryInMs: 2_000 },
+		});
+		const text = await readUntil(reader, "event: tunnel.disconnected");
+		await reader.cancel();
+
+		expect(parseFrame(text, "tunnel.disconnected")).toMatchObject({
+			url: "https://dev.acme.com",
+			retryInMs: 2_000,
+		});
+	});
+
+	it("replays the events after Last-Event-ID when a client reconnects", async () => {
+		const { app, context } = makeApp({ tunnelUrl: "https://dev.acme.com" });
+		const first = bodyReader(await openStream(app));
+		const requested = emitPaymentProgress(
+			context,
+			PaymentProgress.PROMPT_REQUESTED,
+			intent,
+			{ phone: maskPhoneNumber("254712343813") },
+		);
+		emitPaymentProgress(context, PaymentProgress.PROMPT_ACCEPTED, intent, {
+			checkout_request_id: CHECKOUT_REQUEST_ID,
+		});
+		const firstText = await readUntil(first, "event: payment.prompt_accepted");
+		await first.cancel();
+		emitPaymentProgress(context, PaymentProgress.VERIFIED, intent, {
+			outcome: "pending",
+		});
+
+		const second = bodyReader(
+			await openStream(app, {
+				authorization: `Bearer ${SECRET}`,
+				"last-event-id": requested.id,
+			}),
+		);
+		const secondText = await readUntil(second, "event: payment.verified");
+		await second.cancel();
+
+		const greeting = firstText
+			.split("\n\n")
+			.find((block) => block.includes("event: tunnel.connected"));
+		expect(greeting).not.toMatch(/^id: /m);
+		expect(frameTypes(secondText)).toEqual([
+			"payment.prompt_accepted",
+			"payment.verified",
+		]);
+	});
+
 	it("rejects a request without the instance secret", async () => {
 		const { app, subscribers } = makeApp();
 
@@ -334,13 +570,14 @@ describe("tunnel events stream", () => {
 		expect(subscribers()).toBe(0);
 	});
 
-	it("unsubscribes when the client closes the stream", async () => {
+	it("keeps one runtime subscription however many streams open and close", async () => {
 		const { app, subscribers } = makeApp();
-		const response = await openStream(app);
-		const reader = bodyReader(response);
+
+		for (let round = 0; round < 3; round += 1) {
+			const reader = bodyReader(await openStream(app));
+			await reader.cancel();
+		}
 
 		expect(subscribers()).toBe(1);
-		await reader.cancel();
-		expect(subscribers()).toBe(0);
 	});
 });

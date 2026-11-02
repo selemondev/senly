@@ -15,6 +15,7 @@ export type {
 } from "./validate-destination";
 export {
 	assertAllowedWebhookAddress,
+	findWebhookUrlProblem,
 	resolveAllowedWebhookAddresses,
 	validateWebhookDestinationUrl,
 } from "./validate-destination";

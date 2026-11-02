@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { ApiError, EndpointError } from "@senly/errors";
+import { ApiError, createRefundError, EndpointError } from "@senly/errors";
 import {
 	Currency,
 	PaymentIntentStatus,
@@ -207,7 +207,11 @@ describe.skipIf(skip !== null)(
 					: {
 							status,
 							failed_at: new Date(),
-							failure_reason: "reversal failed",
+							last_error: createRefundError(
+								PaymentProviders.DARAJA,
+								1,
+								new Date(),
+							),
 						},
 			);
 			expect(moved?.status).toBe(status);

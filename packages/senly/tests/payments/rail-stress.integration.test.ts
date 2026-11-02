@@ -475,11 +475,11 @@ describe.skipIf(skip !== null)(
 		const refundRow = async (refundId: string) => {
 			const { rows } = await kit.pool.query<{
 				status: string;
-				failure_reason: string | null;
+				last_error: Record<string, unknown> | null;
 				provider_reference: string | null;
 				provider_metadata: Record<string, unknown> | null;
 			}>(
-				"select status, failure_reason, provider_reference, provider_metadata from refunds where id = $1",
+				"select status, last_error, provider_reference, provider_metadata from refunds where id = $1",
 				[stripPrefix(refundId)],
 			);
 			return rows[0]!;
@@ -1261,7 +1261,12 @@ describe.skipIf(skip !== null)(
 			expect(reverse).not.toHaveBeenCalled();
 			const failed = await refundRow(refundId);
 			expect(failed.status).toBe(RefundStatus.FAILED);
-			expect(failed.failure_reason).toContain("M-PESA receipt");
+			expect(failed.last_error).toMatchObject({
+				code: "reversal_receipt_not_found",
+				message:
+					"Senly did not find the M-PESA receipt for this payment within 48 hours.",
+				provider_code: null,
+			});
 		});
 
 		test("two equally good pulled receipts are not guessed between; the refund waits", async () => {

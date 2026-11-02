@@ -305,24 +305,6 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										[
-											"INVALID_UUID",
-											"INVALID_QUANTITY",
-											"INVALID_RECORDED_AT",
-											"IDEMPOTENCY_KEY_TOO_LONG",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -715,19 +697,6 @@ export const listUsageRecords = (rateLimiter: RateLimiters) =>
 										},
 										required: ["object", "data", "has_more", "url"],
 									},
-								},
-							},
-						},
-						"422": {
-							description: "Validation failed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"validation_error",
-										["INVALID_UUID", "INVALID_LIMIT", "INVALID_RECORDED_AT"],
-										{ includeParam: true },
-									),
 								},
 							},
 						},

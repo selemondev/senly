@@ -15,7 +15,7 @@ type Refund = {
 	id: string;
 	status: string;
 	amount: number;
-	failure_reason: string | null;
+	last_error: Record<string, unknown> | null;
 };
 
 describe.skipIf(unavailable !== null)(
@@ -190,8 +190,27 @@ describe.skipIf(unavailable !== null)(
 
 			const failed = await refund(intent.id);
 			expect(failed.status).toBe("FAILED");
-			expect(failed.failure_reason).toContain("code 1");
-			expect(await refundEvents("refund.failed", failed.id)).toHaveLength(1);
+			expect(failed.last_error).toEqual({
+				type: "payment_error",
+				code: "reversal_insufficient_balance",
+				message:
+					"The M-PESA business account balance was too low to reverse this payment.",
+				action:
+					"Top up the M-PESA business account, then refund the payment again.",
+				agent: {
+					retry: "none",
+					needs_customer: false,
+					instruction:
+						"Do not retry until the M-PESA business account is topped up; then retry the refund with POST /refunds/:id/process.",
+				},
+				url: "https://senly.app/docs/errors/reversal-insufficient-balance",
+				provider_code: "1",
+				timestamp: expect.any(String),
+			});
+			expect(failed).not.toHaveProperty("failure_reason");
+			const failedEvents = await refundEvents("refund.failed", failed.id);
+			expect(failedEvents).toHaveLength(1);
+			expect(failedEvents[0]?.data.error).toEqual(failed.last_error);
 			expect(await refundEvents("refund.succeeded", failed.id)).toEqual([]);
 			expect(await grantStatuses(intent.id)).toEqual(["GRANTED"]);
 

@@ -177,7 +177,7 @@ describe("trigger", () => {
 		expect(routes(app)).toEqual(["GET /api/billing/tunnel/status"]);
 	});
 
-	it("says to start listen before it creates the payment, not after", async () => {
+	it("points to listen before it creates the payment, without telling a running listen to start", async () => {
 		let printedBeforePayment = "";
 		app = await paymentsApp({
 			existingCustomer: true,
@@ -188,7 +188,10 @@ describe("trigger", () => {
 		});
 
 		expect(await run("payment.cancelled", "--url", app.url)).toBe(0);
-		expect(printedBeforePayment).toContain("npx @senly/cli listen");
+		expect(printedBeforePayment).toContain(
+			"Payment events show in npx @senly/cli listen while it runs in another terminal.",
+		);
+		expect(out()).not.toMatch(/\bstart\b/i);
 		expect(out().slice(printedBeforePayment.length)).not.toContain("listen");
 	});
 
@@ -248,8 +251,10 @@ describe("trigger", () => {
 			phone_number: "+254712345678",
 		});
 		expect(app.requests.at(-1)?.headers["idempotency-key"]).toMatch(/\S+/);
-		expect(out()).toContain("the payment prompt on your phone");
-		expect(out()).toContain("Enter your PIN to approve");
+		expect(out()).toContain("Open the payment prompt on +254712345678.");
+		expect(out()).toContain("Enter the PIN to approve.");
+		expect(out()).toContain("Test payment sent to +254712345678");
+		expect(out()).not.toMatch(/\byou(r)?\b/i);
 		expect(out()).not.toMatch(/m-?pesa|safaricom|daraja|kenya/i);
 	});
 
@@ -295,5 +300,56 @@ describe("trigger", () => {
 		expect(await run("payment.cancelled", "--url", app.url)).toBe(1);
 		expect(err()).toContain("Couldn't create the test payment");
 		expect(err()).toContain("Payment queues are not running");
+	});
+
+	it("passes on the app's agent block in --json", async () => {
+		const agent = {
+			retry: "after_wait",
+			wait_seconds: 30,
+			needs_customer: false,
+			instruction:
+				"Wait 30 seconds, then send the same request again with the same Idempotency-Key.",
+		};
+		app = await paymentsApp({
+			existingCustomer: true,
+			onCreateIntent: (response) =>
+				json(response, 503, {
+					error: {
+						code: "SERVICE_UNAVAILABLE",
+						message: "Payment queues are not running",
+						agent,
+					},
+				}),
+		});
+
+		expect(await run("payment.cancelled", "--url", app.url, "--json")).toBe(1);
+		expect(JSON.parse(out())).toEqual({
+			ok: false,
+			error: {
+				code: "API_FAILED",
+				message: "Couldn't create the test payment",
+				why: "Payment queues are not running",
+				fix: "npx @senly/cli doctor",
+				agent,
+			},
+		});
+	});
+
+	it("gives an app error without an agent block the API_FAILED agent block", async () => {
+		app = await paymentsApp({
+			existingCustomer: true,
+			onCreateIntent: (response) =>
+				json(response, 503, {
+					error: { code: "SERVICE_UNAVAILABLE", message: "Down", agent: "x" },
+				}),
+		});
+
+		expect(await run("payment.cancelled", "--url", app.url, "--json")).toBe(1);
+		expect(JSON.parse(out()).error.agent).toEqual({
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Run the doctor command in fix and correct what it reports, then run the command again.",
+		});
 	});
 });

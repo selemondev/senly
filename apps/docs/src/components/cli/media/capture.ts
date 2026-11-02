@@ -466,7 +466,7 @@ async function listen(scratch: Scratch, appUrl: string): Promise<Run> {
 	let output = "";
 	const collect = (chunk: Buffer) => {
 		output += chunk.toString();
-		if (output.includes("payment.succeeded") && !child.killed)
+		if (output.includes("Payment succeeded") && !child.killed)
 			child.kill("SIGINT");
 	};
 	child.stdout.on("data", collect);
@@ -518,7 +518,7 @@ function composeAi(doctor: Transcript, appUrl: string): Transcript {
 	const changesNote = { title: "Changes", body: changes };
 	const blank: TerminalLine = { mark: ["dim", "│"], text: "" };
 	return transcript(`${NPX} ai "add a yearly plan"`, [
-		intro("Hand a task to your coding agent"),
+		intro("Hand a task to a coding agent"),
 		blank,
 		step(`${agent} is working`),
 		blank,

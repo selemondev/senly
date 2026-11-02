@@ -139,10 +139,11 @@ export const detectPackageManager = async (
 	return managerOf(root, await readPackageJson(root));
 };
 
-const detectFramework = (pkg: PackageJson): FrameworkId | null => {
-	const deps = { ...pkg.devDependencies, ...pkg.dependencies };
+export const detectFramework = (
+	dependencies: Record<string, string>,
+): FrameworkId | null => {
 	for (const [framework, names] of FRAMEWORK_DEPS) {
-		if (names.some((name) => name in deps)) return framework;
+		if (names.some((name) => name in dependencies)) return framework;
 	}
 	return null;
 };
@@ -188,10 +189,9 @@ export const detectProject = async (cwd: string): Promise<Project> => {
 		exists(join(root, "src"), "dir"),
 		readEnvFiles(root),
 	]);
-	const framework = detectFramework(pkg);
-	const typescript =
-		hasTsconfig ||
-		"typescript" in { ...pkg.devDependencies, ...pkg.dependencies };
+	const deps = { ...pkg.devDependencies, ...pkg.dependencies };
+	const framework = detectFramework(deps);
+	const typescript = hasTsconfig || "typescript" in deps;
 	return { cwd: root, packageManager, framework, typescript, srcDir, env };
 };
 
