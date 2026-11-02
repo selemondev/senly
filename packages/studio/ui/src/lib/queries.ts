@@ -116,6 +116,7 @@ import type {
 	SubscriptionDetail,
 	SubscriptionList,
 	SubscriptionListQueryInput,
+	SubscriptionCancelChangeInput,
 	SubscriptionPauseInput,
 	SubscriptionResumeInput,
 	SubscriptionSummary,
@@ -1567,6 +1568,22 @@ export const usePauseSubscription = (
 		client,
 		"toast",
 		(input: SubscriptionPauseInput) => client.pauseSubscription(id, input),
+		isStaleSubscriptionWrite,
+	);
+
+export const useCancelSubscriptionChange = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<
+	SubscriptionSummary,
+	Error,
+	SubscriptionCancelChangeInput
+> =>
+	useDomainWrite(
+		client,
+		"toast",
+		(input: SubscriptionCancelChangeInput) =>
+			client.cancelSubscriptionChange(id, input),
 		isStaleSubscriptionWrite,
 	);
 

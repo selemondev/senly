@@ -199,6 +199,7 @@ import type {
 	SubscriptionDetail,
 	SubscriptionList,
 	SubscriptionListQueryInput,
+	SubscriptionCancelChangeInput,
 	SubscriptionPauseInput,
 	SubscriptionResumeInput,
 	SubscriptionSummary,
@@ -523,6 +524,11 @@ export type DomainClient = {
 	pauseSubscription(
 		id: string,
 		input: SubscriptionPauseInput,
+		signal?: AbortSignal,
+	): Promise<SubscriptionSummary>;
+	cancelSubscriptionChange(
+		id: string,
+		input: SubscriptionCancelChangeInput,
 		signal?: AbortSignal,
 	): Promise<SubscriptionSummary>;
 	resumeSubscription(
@@ -1218,6 +1224,13 @@ export const createDomainClient = (
 		pauseSubscription: (id, input, signal) =>
 			request(
 				`${subscriptionPath(id)}/pause`,
+				subscriptionSummarySchema,
+				signal,
+				{ method: "POST", body: input },
+			),
+		cancelSubscriptionChange: (id, input, signal) =>
+			request(
+				`${subscriptionPath(id)}/cancel_change`,
 				subscriptionSummarySchema,
 				signal,
 				{ method: "POST", body: input },

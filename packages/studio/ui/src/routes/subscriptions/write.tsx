@@ -23,6 +23,7 @@ import type {
 import { isStaleSubscriptionWrite } from "../../lib/domain-errors";
 import {
 	useCancelSubscription,
+	useCancelSubscriptionChange,
 	useKeepSubscription,
 	usePauseSubscription,
 	useResumeSubscription,
@@ -281,6 +282,49 @@ export const SubscriptionKeepDialog = ({
 			confirm="Keep subscription"
 			destructive={false}
 			mutation={keep}
+			onConfirm={submit}
+		/>
+	);
+};
+
+export const SubscriptionCancelChangeDialog = ({
+	subscription,
+	scheduleId,
+	landing,
+	open,
+	onOpenChange,
+}: DialogProps & { scheduleId: string }): ReactElement => {
+	const client = useDomainClient();
+	const cancelChange = useCancelSubscriptionChange(client, subscription.id);
+	const { moved, landed, failed } = useLanding(open, onOpenChange);
+
+	const submit = (): void => {
+		cancelChange.mutate(
+			{ scheduleId },
+			{
+				onSuccess: () => {
+					toast.success({
+						title: "Scheduled change canceled",
+						description: subscription.id,
+					});
+					landed();
+				},
+				onError: failed,
+			},
+		);
+	};
+
+	return (
+		<ActionDialog
+			landing={landing}
+			moved={moved}
+			open={open}
+			onOpenChange={onOpenChange}
+			title="Cancel the scheduled change?"
+			description="The subscription keeps its current items and renews at its current prices."
+			confirm="Cancel change"
+			destructive
+			mutation={cancelChange}
 			onConfirm={submit}
 		/>
 	);
