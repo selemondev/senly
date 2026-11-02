@@ -2851,87 +2851,73 @@ const getLegacyTables = (): SenlyDBSchema => {
 					index: true,
 				},
 
-				scheduledAt: {
-					type: "date",
-					fieldName: "scheduled_at",
+				phases: {
+					type: "json",
+					fieldName: "phases",
 					required: true,
-					validator: { input: z.date(), output: z.date() },
+					validator: { input: z.unknown(), output: z.unknown() },
+				},
+
+				appliedPhases: {
+					type: "number",
+					fieldName: "applied_phases",
+					required: true,
+					defaultValue: 0,
+					validator: {
+						input: z.number().int().min(0).optional(),
+						output: z.number().int(),
+					},
+				},
+
+				nextPhaseAt: {
+					type: "date",
+					fieldName: "next_phase_at",
+					required: false,
+					validator: {
+						input: z.date().nullable().optional(),
+						output: z.date().nullable().optional(),
+					},
 					index: true,
 				},
 
-				newPriceId: {
-					type: "uuid",
-					fieldName: "new_price_id",
-					required: false,
-					references: {
-						model: "prices",
-						field: "id",
-						onDelete: "restrict",
-					},
-					validator: {
-						input: z.uuid().optional(),
-						output: z.uuid().optional(),
-					},
-				},
-
-				newQuantity: {
-					type: "number",
-					fieldName: "new_quantity",
-					required: false,
-					validator: {
-						input: z.number().int().min(1).optional(),
-						output: z.number().int().optional(),
-					},
-				},
-
-				newPaymentMethodId: {
-					type: "uuid",
-					fieldName: "new_payment_method_id",
-					required: false,
-					references: {
-						model: "payment_methods",
-						field: "id",
-						onDelete: "set null",
-					},
-					validator: {
-						input: z.uuid().optional(),
-						output: z.uuid().optional(),
-					},
-				},
-
-				cancelAtScheduledTime: {
-					type: "boolean",
-					fieldName: "cancel_at_scheduled_time",
-					required: true,
-					defaultValue: false,
-					validator: {
-						input: z.boolean().optional(),
-						output: z.boolean(),
-					},
-				},
-
-				executedAt: {
+				completedAt: {
 					type: "date",
-					fieldName: "executed_at",
+					fieldName: "completed_at",
 					required: false,
-					input: false,
-					returned: true,
-					validator: { output: z.date().optional() },
+					validator: {
+						input: z.date().nullable().optional(),
+						output: z.date().nullable().optional(),
+					},
+				},
+
+				canceledAt: {
+					type: "date",
+					fieldName: "canceled_at",
+					required: false,
+					validator: {
+						input: z.date().nullable().optional(),
+						output: z.date().nullable().optional(),
+					},
 				},
 
 				failedAt: {
 					type: "date",
 					fieldName: "failed_at",
 					required: false,
-					input: false,
-					returned: true,
-					validator: { output: z.date().optional() },
+					validator: {
+						input: z.date().nullable().optional(),
+						output: z.date().nullable().optional(),
+					},
 				},
 
-				error: {
-					type: "string",
-					fieldName: "error",
+				lastError: {
+					type: "json",
+					fieldName: "last_error",
 					required: false,
+					validator: {
+						input: z.unknown().optional(),
+						output: z.unknown().optional(),
+					},
 				},
 
 				metadata: {
@@ -2977,8 +2963,14 @@ const getLegacyTables = (): SenlyDBSchema => {
 						fields: ["customerId"],
 					},
 					{
-						name: "subscription_schedule_status_scheduled_idx",
-						fields: ["status", "scheduledAt"],
+						name: "subscription_schedule_status_next_phase_idx",
+						fields: ["status", "nextPhaseAt"],
+					},
+					{
+						name: "subscription_schedule_pending_idx",
+						unique: true,
+						fields: ["subscriptionId"],
+						where: "status = 'PENDING'",
 					},
 				],
 			},
@@ -2993,16 +2985,6 @@ const getLegacyTables = (): SenlyDBSchema => {
 					kind: "one",
 					model: "customer",
 					foreignKey: "customerId",
-				},
-				newPrice: {
-					kind: "one",
-					model: "prices",
-					foreignKey: "newPriceId",
-				},
-				newPaymentMethod: {
-					kind: "one",
-					model: "payment_methods",
-					foreignKey: "newPaymentMethodId",
 				},
 			},
 		},
