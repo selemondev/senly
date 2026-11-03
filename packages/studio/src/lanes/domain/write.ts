@@ -206,7 +206,7 @@ export type DomainWriteCallables = {
 		pause: DomainWriteCallable;
 		resume: DomainWriteCallable;
 	};
-	subscriptionSchedules: {
+	subscriptionSchedules?: {
 		cancel: DomainWriteCallable;
 	};
 	checkout: {
@@ -2068,19 +2068,36 @@ export const keepSubscription = async (
 	return summaryAfterWrite(summaryOf, subscriptionId, answer);
 };
 
+export type PendingScheduleOf = (
+	subscriptionId: string,
+) => Promise<string | null>;
+
 export const cancelSubscriptionChange = async (
 	api: DomainWriteCallables,
 	subscriptionId: string,
 	input: unknown,
 	summaryOf: SubscriptionSummaryOf,
+	pendingScheduleOf: PendingScheduleOf,
 ): Promise<SubscriptionSummary> => {
 	requireSubscriptionId(subscriptionId);
 	const parsed = subscriptionCancelChangeInputSchema.safeParse(input);
 	if (!parsed.success) throw invalidInput(parsed.error);
+	const { scheduleId } = parsed.data;
+	if ((await pendingScheduleOf(subscriptionId)) !== scheduleId) {
+		throw new StudioDomainError(
+			"subscription_status_changed",
+			`"${scheduleId}" is not the pending change on ${subscriptionId}; the subscription page shows its current change.`,
+		);
+	}
+	const schedules = api.subscriptionSchedules;
+	if (!schedules) {
+		throw new StudioDomainError(
+			"domain_unavailable",
+			"This Senly instance has no subscription schedule routes; the pending change stays in place.",
+		);
+	}
 	await subscriptionCall(() =>
-		api.subscriptionSchedules.cancel({
-			params: { id: parsed.data.scheduleId },
-		}),
+		schedules.cancel({ params: { id: scheduleId } }),
 	);
 	return summaryOf(subscriptionId);
 };
