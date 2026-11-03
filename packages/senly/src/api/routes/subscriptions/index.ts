@@ -110,6 +110,8 @@ import {
 	resumeSubscriptionInTransaction,
 	startRestartedPeriod,
 } from "@/core/subscriptions/resume";
+import type { RecordedScheduleChange } from "@/core/subscriptions/schedule-events";
+import { cancelPendingSubscriptionSchedule } from "@/core/subscriptions/schedule-events";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
@@ -2229,6 +2231,7 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 								? requireSubscriptionQueues(ctx)
 								: null;
 						let balanceEffects: CustomerBalanceEffectsInput[] = [];
+						let canceledSchedule: RecordedScheduleChange | null = null;
 
 						const { result, event } = await atomicStateChange(
 							ctx.context.adapter,
@@ -2311,6 +2314,17 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 												}),
 											);
 										}
+									}
+
+									if (subscription.status === SubscriptionStatus.CANCELED) {
+										canceledSchedule = await cancelPendingSubscriptionSchedule(
+											ctx.context.internalAdapter,
+											id,
+											{
+												apiVersion: ctx.context.version,
+												requestId: ctx.context.requestId,
+											},
+										);
 									}
 
 									if (existing.status === SubscriptionStatus.INCOMPLETE) {
@@ -2398,6 +2412,46 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 								});
 							},
 						});
+
+						if (canceledSchedule) {
+							const change: RecordedScheduleChange = canceledSchedule;
+							await runPostCommitEffects(ctx, {
+								event: change.event,
+								scope: "subscription_schedule.canceled.subscription_ended",
+								task: async () => {
+									emitEvent(ctx.context, {
+										type: "subscription_schedule.canceled",
+										data: buildEventData({
+											domain: "subscription_schedule",
+											action: "canceled",
+											resource: change.schedule,
+											request: getSubscriptionRequestMeta(
+												ctx,
+												route,
+												startedAt,
+												200,
+											),
+											apiEvent: getSubscriptionApiEventMeta(change.event),
+											related: { subscription: { id } },
+										}),
+									});
+									await ctx.context.internalAdapter.createAuditLog({
+										action: AuditAction.UPDATE,
+										actor_type: AuditActor.API,
+										object_type: "subscription_schedule",
+										object_id: change.schedule.id,
+										changes: {
+											before: change.previous,
+											after: change.schedule,
+										},
+										...getSubscriptionAuditContext(
+											ctx,
+											change.event.api_version ?? ctx.context.version,
+										),
+									});
+								},
+							});
+						}
 
 						for (const voided of voidedInvoices) {
 							await runVoidedInvoiceEffects(ctx.context, voided);
