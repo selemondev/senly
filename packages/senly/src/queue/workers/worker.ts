@@ -5422,6 +5422,8 @@ const renewSubscription = async (
 
 	let renewedPeriodEnd: number | null = null;
 	let scheduleChange: RecordedScheduleTransition | null = null;
+	let itemSwap: { result: SubscriptionResponse; event: EventResponse } | null =
+		null;
 
 	const invoiceCreated = await atomicStateChange(adapter, internalAdapter, {
 		requireTransaction: true,
@@ -5441,6 +5443,31 @@ const renewSubscription = async (
 				new Date(jobPeriodEnd * 1000),
 				{ apiVersion, requestId: `job:${job.id}` },
 			);
+			if (scheduleChange && scheduleChange.outcome !== "failed") {
+				const swapped = await internalAdapter.findSubscriptionById(
+					data.subscription_id,
+				);
+				if (swapped) {
+					itemSwap = {
+						result: swapped,
+						event: await internalAdapter.createEvent({
+							type: EventsEnum.SUBSCRIPTION_UPDATED,
+							data: {
+								subscription: swapped,
+								previous_attributes: { items: subscription.items },
+							},
+							object_type: "subscription",
+							object_id: data.subscription_id,
+							api_version: apiVersion,
+							request_id: `job:${job.id}`,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.SUBSCRIPTION_UPDATED,
+								`${data.subscription_id}:schedule:${jobPeriodEnd}`,
+							),
+						}),
+					};
+				}
+			}
 			await emitJobStateChanged(
 				internalAdapter,
 				apiVersion,
@@ -5477,6 +5504,21 @@ const renewSubscription = async (
 			customerId: subscription.customer_id,
 			subscriptionId: data.subscription_id,
 			scope: "subscription_schedule.renewal",
+		});
+	}
+
+	if (itemSwap) {
+		await runWorkerResourceTransitionEffects({
+			context,
+			internalAdapter,
+			change: itemSwap,
+			scope: "subscription.updated.schedule",
+			runtimeType: "subscription.updated",
+			domain: "subscription",
+			action: "updated",
+			objectType: "subscription",
+			objectId: data.subscription_id,
+			before: subscription,
 		});
 	}
 
@@ -5680,7 +5722,10 @@ const endSubscriptionTrial = async (
 				type: EventsEnum.SUBSCRIPTION_UPDATED,
 				data: {
 					subscription: activatedSubscription,
-					previous_attributes: { status: "TRIALING" },
+					previous_attributes:
+						scheduleChange && scheduleChange.outcome !== "failed"
+							? { status: "TRIALING", items: subscription.items }
+							: { status: "TRIALING" },
 				},
 				object_type: "subscription",
 				object_id: data.subscription_id,
