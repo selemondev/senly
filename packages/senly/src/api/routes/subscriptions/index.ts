@@ -1425,7 +1425,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 											enum: ["now", "period_end"],
 											default: "now",
 											description:
-												"period_end keeps the current items until the period ends and creates a subscription schedule that swaps in the new items at renewal. The response then carries the schedule. Only items and metadata go with period_end.",
+												"period_end keeps the current items until the period ends and creates a subscription schedule that swaps in the new items at renewal. The response then carries the schedule. Only items go with period_end.",
 										},
 										metadata: {
 											type: "object",
@@ -1589,7 +1589,6 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 				if (apply_at === "period_end" && items !== undefined) {
 					const schedule = await scheduleSubscriptionPhases(ctx, existing, {
 						phases: [{ items }],
-						metadata,
 						route,
 						startedAt,
 					});
