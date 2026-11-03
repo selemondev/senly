@@ -558,6 +558,16 @@ export const createDomainLane = (input: {
 	): Promise<SubscriptionSummary> =>
 		run((ctx) => readSubscriptionSummary(ctx, subscriptionId));
 
+	const pendingScheduleOf = (subscriptionId: string): Promise<string | null> =>
+		run(
+			async (ctx) =>
+				(
+					await ctx.internalAdapter.findPendingSubscriptionSchedule(
+						subscriptionId,
+					)
+				)?.id ?? null,
+		);
+
 	const checkoutSessionSummaryOf = (
 		sessionId: string,
 	): Promise<CheckoutSessionSummary> =>
@@ -937,6 +947,7 @@ export const createDomainLane = (input: {
 				subscriptionId,
 				payload,
 				subscriptionSummaryOf,
+				pendingScheduleOf,
 			),
 		pauseSubscription: async (subscriptionId, payload) =>
 			pauseSubscription(
