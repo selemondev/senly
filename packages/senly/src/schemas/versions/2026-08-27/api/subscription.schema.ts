@@ -143,6 +143,7 @@ export const subscriptionUpdateRequestSchema = z
 			"cancel_at_period_end",
 			"collection_method",
 			"days_until_due",
+			"metadata",
 		] as const) {
 			if (data[field] !== undefined) {
 				issue.addIssue({
