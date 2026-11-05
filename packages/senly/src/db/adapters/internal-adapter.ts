@@ -2617,6 +2617,46 @@ export const createInternalAdapter = (
 		return { invoice, line };
 	};
 
+	const writeInvoiceFields = async (
+		invoiceId: string,
+		data: {
+			description?: string;
+			collection_method?: string;
+			days_until_due?: number;
+			auto_advance?: boolean;
+			metadata?: Metadata;
+			payment_method_id?: string;
+			payment_intent_id?: string;
+		},
+		guards: Where[],
+	): Promise<DbInvoice | null> => {
+		const { days_until_due, ...rest } = data;
+		let dueDate: Date | null | undefined =
+			data.collection_method === CollectionMethod.CHARGE_AUTOMATICALLY
+				? null
+				: undefined;
+		if (days_until_due !== undefined) {
+			const existing = await findOne("invoices", [
+				{ field: "id", value: invoiceId },
+			]);
+			if (!existing) return null;
+			const collectionMethod =
+				data.collection_method ?? existing.collection_method;
+			if (collectionMethod === CollectionMethod.SEND_INVOICE) {
+				dueDate = addDaysToDate(
+					invoiceIssuedAt(existing) ?? now(),
+					days_until_due,
+				);
+			}
+		}
+		return update("invoices", [{ field: "id", value: invoiceId }, ...guards], {
+			...rest,
+			...(data.metadata !== undefined ? { metadata: data.metadata } : {}),
+			collection_method: data.collection_method as CollectionMethod | undefined,
+			due_date: dueDate,
+		});
+	};
+
 	const lineTaxAmount = async (
 		priceId: string | null | undefined,
 		taxableAmount: number,
@@ -7022,39 +7062,25 @@ export const createInternalAdapter = (
 				payment_intent_id?: string;
 			},
 		) => {
-			const { days_until_due, ...rest } = data;
-			let dueDate: Date | null | undefined =
-				data.collection_method === CollectionMethod.CHARGE_AUTOMATICALLY
-					? null
-					: undefined;
-			if (days_until_due !== undefined) {
-				const existing = await findOne("invoices", [
-					{ field: "id", value: invoiceId },
-				]);
-				if (!existing) throw new Error(`Invoice ${invoiceId} not found`);
-				const collectionMethod =
-					data.collection_method ?? existing.collection_method;
-				if (collectionMethod === CollectionMethod.SEND_INVOICE) {
-					dueDate = addDaysToDate(
-						invoiceIssuedAt(existing) ?? now(),
-						days_until_due,
-					);
-				}
-			}
-			const result = await update(
-				"invoices",
-				[{ field: "id", value: invoiceId }],
-				{
-					...rest,
-					...(data.metadata !== undefined ? { metadata: data.metadata } : {}),
-					collection_method: data.collection_method as
-						| CollectionMethod
-						| undefined,
-					due_date: dueDate,
-				},
-			);
+			const result = await writeInvoiceFields(invoiceId, data, []);
 			if (!result) throw new Error(`Invoice ${invoiceId} not found`);
 			return buildInvoiceResponseWithLines(result, findMany);
+		},
+
+		updateDraftInvoice: async (
+			invoiceId: string,
+			data: {
+				description?: string;
+				collection_method?: string;
+				days_until_due?: number;
+				auto_advance?: boolean;
+				metadata?: Metadata;
+			},
+		) => {
+			const result = await writeInvoiceFields(invoiceId, data, [
+				{ field: "status", value: InvoiceStatus.DRAFT },
+			]);
+			return result ? buildInvoiceResponseWithLines(result, findMany) : null;
 		},
 
 		listInvoices: async (limit, startingAfter, endingBefore, where) => {
