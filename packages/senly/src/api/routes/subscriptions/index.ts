@@ -280,54 +280,30 @@ const recoverSubscriptionPaymentIntentInitiationFailure = async (
 	);
 };
 
-const getLatestPendingSubscriptionInvoice = async (
+const pendingProrationInvoices = async (
 	ctx: SubscriptionRouteContext,
 	subscriptionId: string,
-	purposes?: Set<string>,
+	purposes: Set<string>,
 ) => {
-	const [openInvoices, draftInvoices] = await Promise.all([
-		ctx.context.internalAdapter.listInvoices(20, undefined, undefined, {
-			subscription_id: subscriptionId,
-			status: InvoiceStatus.OPEN,
-		}),
-		ctx.context.internalAdapter.listInvoices(20, undefined, undefined, {
-			subscription_id: subscriptionId,
-			status: InvoiceStatus.DRAFT,
-		}),
-	]);
-
-	const candidates = [...openInvoices.data, ...draftInvoices.data].filter(
-		(invoice): invoice is NonNullable<typeof invoice> => Boolean(invoice),
+	const openInvoices = await ctx.context.internalAdapter.listInvoices(
+		20,
+		undefined,
+		undefined,
+		{ subscription_id: subscriptionId, status: InvoiceStatus.OPEN },
 	);
-
-	const matchingCandidates =
-		purposes && purposes.size > 0
-			? candidates.filter((invoice) => {
-					const purpose =
-						invoice.metadata?.[SUBSCRIPTION_PRORATION_PURPOSE_KEY];
-					return typeof purpose === "string" && purposes.has(purpose);
-				})
-			: candidates;
-
-	if (matchingCandidates.length === 0) {
-		return null;
-	}
-
-	return matchingCandidates.reduce((latest, invoice) => {
-		if (!latest) {
-			return invoice;
-		}
-
-		if (invoice.created_at > latest.created_at) {
-			return invoice;
-		}
-
-		if (invoice.created_at < latest.created_at) {
-			return latest;
-		}
-
-		return invoice.id > latest.id ? invoice : latest;
-	}, matchingCandidates[0] ?? null);
+	return openInvoices.data
+		.flatMap((invoice) => {
+			const purpose = invoice?.metadata?.[SUBSCRIPTION_PRORATION_PURPOSE_KEY];
+			return invoice?.payment_intent_id &&
+				(purposes.size === 0 ||
+					(typeof purpose === "string" && purposes.has(purpose)))
+				? [{ ...invoice, payment_intent_id: invoice.payment_intent_id }]
+				: [];
+		})
+		.sort(
+			(left, right) =>
+				left.created_at - right.created_at || left.id.localeCompare(right.id),
+		);
 };
 
 export const startSubscriptionProrationAutoCharge = async (
@@ -335,24 +311,31 @@ export const startSubscriptionProrationAutoCharge = async (
 	subscriptionId: string,
 	purposes: Set<string>,
 ) => {
-	const startedAt = realClock.now().getTime();
-	const route = ctx.request?.url
-		? new URL(ctx.request.url).pathname
-		: "/subscriptions/internal";
-	const invoice = await getLatestPendingSubscriptionInvoice(
+	const invoices = await pendingProrationInvoices(
 		ctx,
 		subscriptionId,
 		purposes,
 	);
-
-	if (
-		!invoice ||
-		invoice.status !== InvoiceStatus.OPEN ||
-		!invoice.payment_intent_id
-	) {
-		return;
+	let firstFailure: unknown = null;
+	for (const invoice of invoices) {
+		try {
+			await chargeProrationInvoice(ctx, subscriptionId, invoice);
+		} catch (error) {
+			firstFailure ??= error;
+		}
 	}
+	if (firstFailure) throw firstFailure;
+};
 
+const chargeProrationInvoice = async (
+	ctx: SubscriptionRouteContext,
+	subscriptionId: string,
+	invoice: { id: string; payment_intent_id: string },
+) => {
+	const startedAt = realClock.now().getTime();
+	const route = ctx.request?.url
+		? new URL(ctx.request.url).pathname
+		: "/subscriptions/internal";
 	const paymentIntent = await ctx.context.internalAdapter.findPaymentIntentById(
 		invoice.payment_intent_id,
 	);
