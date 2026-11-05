@@ -4,10 +4,12 @@ import {
 	CHECKOUT_PROMPT_PENDING_GUIDANCE,
 	guidanceForErrorCode,
 } from "@senly/errors";
+import { DrizzleQueryError } from "drizzle-orm/errors";
+import { DatabaseError } from "pg";
 import { describe, expect, test, vi } from "vitest";
 import * as z from "zod";
 
-import { createPaymentEndpoint, router } from "@/core/api";
+import { createPaymentEndpoint, router, toCallError } from "@/core/api";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import type { PaymentContext } from "@/core/types/context";
 
@@ -22,11 +24,70 @@ const throwing = (path: string, thrown: () => unknown) =>
 		},
 	);
 
+const driverError = (fields: {
+	message: string;
+	code: string;
+	table: string;
+	constraint?: string;
+	column?: string;
+	detail?: string;
+}) => {
+	const { message, ...rest } = fields;
+	const cause = Object.assign(new DatabaseError(message, 0, "error"), {
+		severity: "ERROR",
+		schema: "public",
+		...rest,
+	});
+	return new DrizzleQueryError(
+		`insert into "${fields.table}" ("id", "email", "phone") values ($1, $2, $3)`,
+		["0193c0de-0000-7000-8000-000000000001", "ada@example.com", "254712345678"],
+		cause,
+	);
+};
+
+const DRIVER_ERRORS = {
+	unique: driverError({
+		message:
+			'duplicate key value violates unique constraint "customers_email_lower_idx"',
+		code: "23505",
+		table: "customers",
+		constraint: "customers_email_lower_idx",
+		detail: "Key (email)=(ada@example.com) already exists.",
+	}),
+	check: driverError({
+		message:
+			'new row for relation "payment_intents" violates check constraint "payment_intents_amount_positive"',
+		code: "23514",
+		table: "payment_intents",
+		constraint: "payment_intents_amount_positive",
+		detail:
+			"Failing row contains (0193c0de-0000-7000-8000-000000000001, -5, KES, 254712345678).",
+	}),
+	notNull: driverError({
+		message:
+			'null value in column "first_name" of relation "customers" violates not-null constraint',
+		code: "23502",
+		table: "customers",
+		column: "first_name",
+		detail:
+			"Failing row contains (0193c0de-0000-7000-8000-000000000001, null, ada@example.com).",
+	}),
+	uniqueExpression: driverError({
+		message:
+			'duplicate key value violates unique constraint "customers_email_lower_idx"',
+		code: "23505",
+		table: "customers",
+		constraint: "customers_email_lower_idx",
+		detail: "Key (lower(email::text))=(ada@example.com) already exists.",
+	}),
+};
+
 const logged = vi.fn();
+const warned = vi.fn();
 
 // SAFETY: with rate limiting off, these routes fail before anything reads the database or Redis.
 const testContext = {
-	logger: { error: logged },
+	logger: { error: logged, warn: warned },
 	appName: "Acme",
 	baseURL: BASE,
 	tunnelURL: "",
@@ -61,6 +122,13 @@ const testContext = {
 			unavailable: throwing(
 				"/probe/503",
 				() => new ApiError("Queues off.", "SERVICE_UNAVAILABLE", 503),
+			),
+			uniqueViolation: throwing("/probe/23505", () => DRIVER_ERRORS.unique),
+			checkViolation: throwing("/probe/23514", () => DRIVER_ERRORS.check),
+			notNullViolation: throwing("/probe/23502", () => DRIVER_ERRORS.notNull),
+			uniqueExpression: throwing(
+				"/probe/23505-expression",
+				() => DRIVER_ERRORS.uniqueExpression,
 			),
 			databaseDown: throwing(
 				"/probe/503-database",
@@ -219,6 +287,104 @@ describe("error envelope", () => {
 			const response = await handler(new Request(`${BASE}/probe/${status}`));
 			expect(response.headers.get("Retry-After"), String(status)).toBeNull();
 		}
+	});
+
+	const DRIVER_TEXT = [
+		"customers_email_lower_idx",
+		"payment_intents_amount_positive",
+		"customers",
+		"payment_intents",
+		"public",
+		"relation",
+		"Key (",
+		"Failing row",
+		"ada@example.com",
+		"254712345678",
+		"insert into",
+		"params",
+		'"table"',
+		'"constraint"',
+		'"detail"',
+		'"schema"',
+	];
+
+	test.each([
+		[
+			"23505",
+			409,
+			{
+				code: "CUSTOMER_ALREADY_EXISTS",
+				message: "Customer with this email already exists",
+				context: { field: "email" },
+			},
+		],
+		[
+			"23514",
+			400,
+			{
+				code: "DATABASE_CONSTRAINT_VIOLATION",
+				message: "The request violates a database constraint",
+			},
+		],
+		[
+			"23502",
+			400,
+			{
+				code: "REQUIRED_FIELD_MISSING",
+				message: "Missing required field 'first_name'",
+				context: { field: "first_name" },
+			},
+		],
+		[
+			"23505-expression",
+			409,
+			{
+				code: "CUSTOMER_ALREADY_EXISTS",
+				message: "Customer already exists",
+			},
+		],
+	])(
+		"answers Postgres %s with %i and no table, constraint, detail or SQL",
+		async (sqlState, status, expected) => {
+			const response = await handler(new Request(`${BASE}/probe/${sqlState}`));
+			const text = await response.text();
+			const { error } = JSON.parse(text);
+
+			expect(response.status).toBe(status);
+			expect(error).toMatchObject({ status, ...expected });
+			expect(Object.keys(error.context ?? {}).sort()).toEqual(
+				expected.context ? ["field"] : [],
+			);
+			for (const fragment of DRIVER_TEXT) {
+				expect(text, fragment).not.toContain(fragment);
+			}
+		},
+	);
+
+	test("logs the table and constraint of a Postgres refusal, not the row values", async () => {
+		warned.mockClear();
+
+		const response = await handler(new Request(`${BASE}/probe/23505`));
+		const { error } = await response.json();
+
+		expect(warned).toHaveBeenCalledTimes(1);
+		const [message, fields] = warned.mock.calls[0] ?? [];
+		expect(message).toBe(
+			"Postgres refused the write with 23505; answered 409 CUSTOMER_ALREADY_EXISTS.",
+		);
+		expect(fields).toEqual({
+			request_id: error.request_id,
+			route: "GET /api/billing/probe/23505",
+			outcome: "failed",
+			error: { code: "CUSTOMER_ALREADY_EXISTS", statusCode: 409 },
+			details: {
+				sql_state: "23505",
+				table: "customers",
+				constraint: "customers_email_lower_idx",
+				key: "email",
+			},
+		});
+		expect(JSON.stringify(fields)).not.toContain("ada@example.com");
 	});
 
 	test("carries the registry's action and agent block for a payment error code", async () => {
@@ -438,6 +604,28 @@ describe("error envelope", () => {
 			code: "INVALID_JSON",
 		});
 	});
+});
+
+describe("in-process database refusals", () => {
+	test.each(Object.entries(DRIVER_ERRORS))(
+		"serializes the %s refusal without the driver's row values or SQL",
+		(_name, thrown) => {
+			const error = toCallError(thrown);
+			expect(error).toBeInstanceOf(ApiError);
+			expect((error as ApiError).cause).toBe(thrown.cause);
+			const text = JSON.stringify(error);
+			for (const leaked of [
+				"ada@example.com",
+				"254712345678",
+				"Failing row",
+				"insert into",
+				'"detail"',
+				'"constraint"',
+			]) {
+				expect(text).not.toContain(leaked);
+			}
+		},
+	);
 });
 
 describe("request id", () => {
