@@ -1,0 +1,231 @@
+import { randomUUID } from "node:crypto";
+
+import {
+	CollectionMethod,
+	Currency,
+	Model,
+	Price,
+	Product,
+	SubscriptionStatus,
+	UsageAggregation,
+} from "@senly/shared";
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	test,
+} from "vitest";
+
+import {
+	getCurrentDBAdapterAsyncLocalStorage,
+	runWithTransaction,
+} from "@/core/context/transaction";
+import { stripPrefix } from "@/core/db/utils";
+import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
+import type { TestDatabase } from "@/test-support/pg-harness";
+import {
+	createTestDatabase,
+	integrationUnavailableReason,
+} from "@/test-support/pg-harness";
+
+const skip = integrationUnavailableReason();
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+describe.skipIf(skip !== null)("metering guards (real PostgreSQL)", () => {
+	let kit: TestDatabase;
+	let seq = 0;
+
+	beforeAll(async () => {
+		kit = await createTestDatabase();
+	}, 120_000);
+
+	afterAll(async () => {
+		await kit?.teardown();
+	});
+
+	beforeEach(async () => {
+		await kit.reset();
+	});
+
+	const next = () => {
+		seq += 1;
+		return `${seq}`;
+	};
+
+	const seedCustomer = () =>
+		kit.internalAdapter.createCustomer({
+			email: `metering-guards-${next()}@example.com`,
+			first_name: "Akinyi",
+			phone_number: `+2547${String(seq).padStart(8, "0")}`,
+			external_id: `user_${randomUUID()}`,
+		});
+
+	const seedProduct = () =>
+		kit.internalAdapter.createProduct(
+			productCreateRequestSchema.parse({
+				name: `Plan ${next()}`,
+				type: Product.SERVICE,
+			}),
+		);
+
+	const subscribe = (customerId: string, priceId: string) =>
+		kit.internalAdapter.createSubscription({
+			customer_id: customerId,
+			items: [{ price_id: priceId, quantity: 1 }],
+			collection_method: CollectionMethod.SEND_INVOICE,
+			days_until_due: 7,
+			cancel_at_period_end: false,
+		});
+
+	const setPeriod = (subscriptionId: string, start: Date, end: Date) =>
+		kit.pool.query(
+			"update subscriptions set current_period_start = $2, current_period_end = $3 where id = $1",
+			[stripPrefix(subscriptionId), start, end],
+		);
+
+	test("a usage record sent while the renewal transaction is open is billed or refused, never lost", async () => {
+		const product = await seedProduct();
+		const price = await kit.internalAdapter.createPrice(
+			priceCreateSchema.parse({
+				product_id: product.id,
+				currency: Currency.KES,
+				type: Price.RECURRING,
+				pricing_model: Model.TIERED,
+				usage_aggregation: UsageAggregation.SUM,
+				billing_interval: "MONTH",
+				billing_interval_count: 1,
+			}),
+		);
+		await kit.internalAdapter.createPriceTiers(price.id, [
+			{ up_to: null, unit_amount: 100, flat_amount: 0 },
+		]);
+		const customer = await seedCustomer();
+		const subscription = await subscribe(customer.id, price.id);
+		const itemId = subscription.items[0]!.id;
+		const periodEnd = Math.floor((Date.now() - 60_000) / 1000);
+		const closed = {
+			start: new Date(periodEnd * 1000 - 30 * DAY_MS),
+			end: new Date(periodEnd * 1000),
+		};
+		await setPeriod(subscription.id, closed.start, closed.end);
+		const storage = await getCurrentDBAdapterAsyncLocalStorage();
+		let inflight: Promise<unknown> = Promise.resolve();
+
+		const invoice = await runWithTransaction(kit.adapter, async () => {
+			await kit.internalAdapter.advanceSubscriptionPeriod(subscription.id, {
+				expectedStatus: SubscriptionStatus.ACTIVE,
+				expectedPeriodEnd: periodEnd,
+			});
+			const renewal = await kit.internalAdapter.createRenewalInvoice(
+				subscription.id,
+				closed,
+			);
+			inflight = storage
+				.exit(() =>
+					runWithTransaction(kit.adapter, () =>
+						kit.internalAdapter.createUsageRecord({
+							subscription_item_id: itemId,
+							quantity: 9,
+							recorded_at: periodEnd - 1,
+							idempotency_key: randomUUID(),
+						}),
+					),
+				)
+				.catch((error: unknown) => error);
+			const settled = inflight.then(() => true);
+			for (;;) {
+				const done = await Promise.race([
+					settled,
+					kit.pool
+						.query<{ waiting: string }>(
+							"select count(*) as waiting from pg_stat_activity where wait_event_type = 'Lock'",
+						)
+						.then((result) => Number(result.rows[0]!.waiting) > 0),
+				]);
+				if (done) break;
+			}
+			return renewal;
+		});
+		const outcome = await inflight;
+		const { rows: usageLines } = await kit.pool.query<{ description: string }>(
+			"select description from invoice_line_items where invoice_id = $1 and description like '%reported units%'",
+			[stripPrefix(invoice!.id)],
+		);
+		const { rows: stored } = await kit.pool.query<{ recorded_at: Date }>(
+			"select recorded_at from usage_records where subscription_item_id = $1",
+			[stripPrefix(itemId)],
+		);
+
+		expect(outcome).toMatchObject({
+			errorCode: "RECORDED_AT_IN_INVOICED_PERIOD",
+		});
+		expect(stored).toEqual([]);
+		expect(usageLines).toEqual([]);
+	}, 30_000);
+
+	test("a usage record that waits on an immediate cancel is refused, never stored on the canceled subscription", async () => {
+		const product = await seedProduct();
+		const price = await kit.internalAdapter.createPrice(
+			priceCreateSchema.parse({
+				product_id: product.id,
+				currency: Currency.KES,
+				type: Price.RECURRING,
+				pricing_model: Model.TIERED,
+				usage_aggregation: UsageAggregation.SUM,
+				billing_interval: "MONTH",
+				billing_interval_count: 1,
+			}),
+		);
+		await kit.internalAdapter.createPriceTiers(price.id, [
+			{ up_to: null, unit_amount: 100, flat_amount: 0 },
+		]);
+		const customer = await seedCustomer();
+		const subscription = await subscribe(customer.id, price.id);
+		const itemId = subscription.items[0]!.id;
+		const storage = await getCurrentDBAdapterAsyncLocalStorage();
+		let inflight: Promise<unknown> = Promise.resolve();
+
+		await runWithTransaction(kit.adapter, async () => {
+			await kit.internalAdapter.cancelSubscription(subscription.id);
+			inflight = storage
+				.exit(() =>
+					kit.internalAdapter.createUsageRecord({
+						subscription_item_id: itemId,
+						quantity: 7,
+						idempotency_key: randomUUID(),
+					}),
+				)
+				.catch((error: unknown) => error);
+			const settled = inflight.then(() => true);
+			for (;;) {
+				const done = await Promise.race([
+					settled,
+					kit.pool
+						.query<{ waiting: string }>(
+							"select count(*) as waiting from pg_stat_activity where wait_event_type = 'Lock'",
+						)
+						.then((result) => Number(result.rows[0]!.waiting) > 0),
+				]);
+				if (done) break;
+			}
+		});
+		const outcome = await inflight;
+		const { rows: stored } = await kit.pool.query<{ id: string }>(
+			"select id from usage_records where subscription_item_id = $1",
+			[stripPrefix(itemId)],
+		);
+		const { rows: state } = await kit.pool.query<{ status: string }>(
+			"select status from subscriptions where id = $1",
+			[stripPrefix(subscription.id)],
+		);
+
+		expect(outcome).toMatchObject({
+			errorCode: "SUBSCRIPTION_NOT_ACTIVE",
+			statusCode: 400,
+		});
+		expect(stored).toEqual([]);
+		expect(state).toEqual([{ status: SubscriptionStatus.CANCELED }]);
+	}, 30_000);
+});
