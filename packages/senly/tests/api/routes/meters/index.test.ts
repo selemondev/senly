@@ -106,7 +106,7 @@ describe("meter routes", () => {
 				} as never;
 			},
 		});
-		const timestamp = new Date("2026-01-01T00:00:00Z");
+		const timestamp = new Date(Date.now() - 60_000);
 		await createMeterEvent(rateLimiters)({
 			body: {
 				external_customer_id: "cust",

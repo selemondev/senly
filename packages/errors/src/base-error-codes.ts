@@ -29,6 +29,10 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	INVALID_QUANTITY: "Quantity must be a positive integer",
 	INVALID_RECORDED_AT: "Invalid recorded_at timestamp",
 	RECORDED_AT_IN_FUTURE: "recorded_at cannot be in the future",
+	TIMESTAMP_IN_FUTURE:
+		"Meter event timestamp is more than 5 minutes after the current time",
+	TIMESTAMP_TOO_OLD:
+		"Meter event timestamp is more than 35 days before the current time",
 	CUSTOMER_NOT_FOUND: "Customer not found",
 	PRODUCT_NOT_FOUND: "Product not found",
 	PRICE_NOT_FOUND: "Price not found",
