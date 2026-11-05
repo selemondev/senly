@@ -32,6 +32,8 @@ import {
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
+import type { RouteIdempotency } from "@/core/api/utils/route-idempotency";
+import { claimOptionalIdempotencyKey } from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { runWithTransaction } from "@/core/context";
 import { now, realClock, runWithClock } from "@/core/context/clock";
@@ -1200,7 +1202,8 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 					summary: "Pay an invoice",
 					tags: ["Invoices"],
 					description:
-						"Attempt to pay an open invoice. Triggers an STK push to the customer's payment method.",
+						"Attempt to pay an open invoice. Triggers an STK push to the customer's payment method. " +
+						"A retry with the same Idempotency-Key and body returns the first response; the same key with a different body returns 400 IDEMPOTENCY_KEY_REUSE.",
 					requestBody: {
 						content: {
 							"application/json": {
@@ -1318,6 +1321,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 			const { payment_method_id } = ctx.body;
+			let idempotency: RouteIdempotency | undefined;
 
 			try {
 				const existing = await ctx.context.internalAdapter.findInvoiceById(id);
@@ -1329,6 +1333,17 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 						404,
 					);
 				}
+
+				idempotency = await claimOptionalIdempotencyKey(ctx, {
+					scope: `invoice.pay:${id}`,
+					request: ctx.body,
+				});
+				if (idempotency.replay) {
+					return ctx.json(idempotency.replay.body, {
+						status: idempotency.replay.status ?? 200,
+					});
+				}
+				const claimed = idempotency;
 
 				transitionInvoice(existing.status as InvoiceStatus, { type: "PAY" });
 
@@ -1418,6 +1433,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 									invoicePayment,
 									DARAJA_PROVIDER_ACCOUNT_ID,
 								);
+								await claimed.complete(invoicePayment.invoice, 200);
 								return ctx.json(invoicePayment.invoice, { status: 200 });
 							}
 						}
@@ -1654,6 +1670,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 							requireInvoiceQueues(ctx),
 							confirmedPaymentIntent,
 						);
+						await claimed.complete(result, 200);
 
 						await runPostCommitEffects(ctx, {
 							event: null,
@@ -1686,6 +1703,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 					},
 				);
 			} catch (error) {
+				await idempotency?.fail(error);
 				emitInvoiceFailure(ctx, {
 					type: "invoice.pay_failed",
 					route: "/invoices/:id/pay",

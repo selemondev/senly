@@ -25,6 +25,8 @@ import {
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
+import type { RouteIdempotency } from "@/core/api/utils/route-idempotency";
+import { claimOptionalIdempotencyKey } from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { realClock, runWithClock } from "@/core/context/clock";
 import { violatesConstraint } from "@/core/idempotency";
@@ -193,7 +195,9 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 					description:
 						"Assign a seat to a subscription item. The number of ASSIGNED seats " +
 						"may not exceed the subscription item's quantity. Re-assigning an " +
-						"external_seat_id that was previously revoked creates a new seat row.",
+						"external_seat_id that was previously revoked creates a new seat row. " +
+						"A retry with the same Idempotency-Key and body returns the first response; " +
+						"the same key with a different body returns 400 IDEMPOTENCY_KEY_REUSE.",
 					requestBody: {
 						content: {
 							"application/json": {
@@ -276,6 +280,7 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 			const route = "/subscription_items/:id/seats";
 			const { id } = ctx.params;
 			const { external_seat_id, metadata } = ctx.body;
+			let idempotency: RouteIdempotency | undefined;
 
 			try {
 				const item =
@@ -301,6 +306,18 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 						404,
 					);
 				}
+
+				idempotency = await claimOptionalIdempotencyKey(ctx, {
+					scope: `subscription_seat.assign:${id}`,
+					request: ctx.body,
+				});
+				if (idempotency.replay) {
+					return ctx.json(idempotency.replay.body, {
+						status: idempotency.replay.status ?? 201,
+					});
+				}
+				const claimed = idempotency;
+
 				return await runWithClock(
 					await resolveRowClock(
 						ctx.context.internalAdapter,
@@ -348,6 +365,7 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 												ctx.request?.headers.get("user-agent") ?? undefined,
 											metadata: { request_id: ctx.context.requestId },
 										});
+										await claimed.complete(seat, 201);
 									},
 								},
 							);
@@ -388,6 +406,7 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 					},
 				);
 			} catch (error) {
+				await idempotency?.fail(error);
 				if (isSeatAlreadyAssignedConflict(error)) {
 					const conflict = new ApiError(
 						`Seat '${external_seat_id}' is already assigned to this subscription item`,
