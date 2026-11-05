@@ -340,5 +340,64 @@ describeIntegration.each(bindings)(
 			expect(ids(page)).toEqual(newestFirst.slice(0, PAGE_SIZE));
 			expect(page.has_more).toBe(true);
 		}, 30_000);
+
+		const walk = async (list: Lister, pageSize: number) => {
+			const forward: Page[] = [await list(pageSize)];
+			for (let i = 0; forward.at(-1)?.has_more && i < MAX_PAGES; i++) {
+				forward.push(await list(pageSize, forward.at(-1)?.data.at(-1)?.id));
+			}
+			const backward: Page[] = [];
+			let cursor = forward.at(-1)?.data[0]?.id;
+			for (let i = 0; cursor && i < MAX_PAGES; i++) {
+				const page = await list(pageSize, undefined, cursor);
+				if (page.data.length === 0) break;
+				backward.unshift(page);
+				cursor = page.has_more ? page.data[0]?.id : undefined;
+			}
+			return {
+				forward: forward.map(ids),
+				backward: [...backward, forward.at(-1) as Page].map(ids),
+			};
+		};
+
+		it.each([
+			{
+				name: "events",
+				column: "created_at",
+				insert: `insert into events
+				   (id, type, data, api_version, idempotency_key, delivery_count, created_at)
+				 select gen_random_uuid(), 'customer.created', '{}', '2026-08-27',
+				        'tied-' || n, 0, $1
+				 from generate_series(1, 250) as n`,
+				list: (): Lister => (limit, after, before) =>
+					internal.listEvents(limit, after, before),
+			},
+			{
+				name: "usage_events",
+				column: "timestamp",
+				insert: `insert into usage_events
+				   (id, external_customer_id, name, idempotency_key, timestamp)
+				 select gen_random_uuid(), 'ext-1', 'api_call', 'tied-' || n, $1
+				 from generate_series(1, 250) as n`,
+				list: (): Lister => (limit, after, before) =>
+					internal.listUsageEvents(limit, after, before),
+			},
+		])(
+			"pages 250 $name rows sharing one $column by 100 with no repeats or gaps",
+			async ({ name, column, insert, list }) => {
+				await database.pool.query(insert, [createdAt(0)]);
+				const { rows } = await database.pool.query<{ id: string }>(
+					`select id from ${name} order by "${column}" desc, id desc`,
+				);
+
+				const { forward, backward } = await walk(list(), 100);
+
+				expect(forward.map((page) => page.length)).toEqual([100, 100, 50]);
+				expect(forward.flat()).toEqual(rows.map((row) => row.id));
+				expect(new Set(forward.flat()).size).toBe(250);
+				expect(backward).toEqual(forward);
+			},
+			60_000,
+		);
 	},
 );
