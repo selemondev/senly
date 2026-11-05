@@ -20,4 +20,34 @@ describe("Daraja result code mapping", () => {
 		expect(error.error.code).toBe("invalid_phone_number");
 		expect(error.error.statusCode).toBe(400);
 	});
+
+	it("maps the STK Push and Reversal invalid token code 404.001.03 to invalid_access_token", () => {
+		const error = createProviderError(PaymentProviders.DARAJA, "404.001.03");
+		expect(error.error.code).toBe("invalid_access_token");
+		expect(error.error.statusCode).toBe(401);
+		expect(error.error.provider_code).toBe("404.001.03");
+	});
+
+	it("maps 500.001.1001 to transaction_in_progress with a 60 second wait", () => {
+		const error = createProviderError(
+			PaymentProviders.DARAJA,
+			" 500.001.1001 ",
+		);
+		expect(error.error.code).toBe("transaction_in_progress");
+		expect(error.error.statusCode).toBe(409);
+		expect(error.error.agent).toMatchObject({
+			retry: "after_wait",
+			wait_seconds: 60,
+		});
+		expect(error.error.provider_code).toBe("500.001.1001");
+	});
+
+	it.each(["404.001.031", "500.001.100", "500.001"])(
+		"leaves the near-miss code %s as unknown_error",
+		(code) => {
+			expect(
+				createProviderError(PaymentProviders.DARAJA, code).error.code,
+			).toBe("unknown_error");
+		},
+	);
 });
