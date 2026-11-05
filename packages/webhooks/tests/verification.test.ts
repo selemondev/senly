@@ -103,6 +103,39 @@ describe("verify", () => {
 			"SIGNATURE_MISMATCH",
 		);
 	});
+
+	it.each([
+		["a trailing extra part", (signature: string) => `${signature},junk`],
+		["a trailing comma", (signature: string) => `${signature},`],
+		[
+			"an empty part before the hash",
+			(signature: string) => signature.replace("v1,", "v1,,"),
+		],
+		[
+			"whitespace inside the hash",
+			(signature: string) => signature.replace("v1,", "v1,\t"),
+		],
+		["unpadded base64", (signature: string) => signature.replace(/=+$/, "")],
+	])("rejects a signature entry with %s", async (_label, mangle) => {
+		const validSignature = await sign("whd_123", timestamp, body, secret);
+		const headers = await signedHeaders({
+			[STANDARD_HEADERS.SIGNATURE]: mangle(validSignature),
+		});
+
+		await expectVerificationError(
+			() => verify(body, headers, secret),
+			"SIGNATURE_MISMATCH",
+		);
+	});
+
+	it("accepts a valid signature listed after malformed entries", async () => {
+		const validSignature = await sign("whd_123", timestamp, body, secret);
+		const headers = await signedHeaders({
+			[STANDARD_HEADERS.SIGNATURE]: `${validSignature},junk v1a,abc ${validSignature}`,
+		});
+
+		await expect(verify(body, headers, secret)).resolves.toBeUndefined();
+	});
 });
 
 describe("verifyWebhookFromRequest", () => {
