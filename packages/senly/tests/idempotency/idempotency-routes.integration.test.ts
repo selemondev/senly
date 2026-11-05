@@ -368,7 +368,7 @@ describe.skipIf(skip !== null)(
 
 			test("refuses an empty or blank key with 400 before any write", async () => {
 				const route = await seedRoute();
-				for (const key of ["", "   "]) {
+				for (const key of ["", "   ", '"   "']) {
 					expect(await route.send("a", key), JSON.stringify(key)).toEqual({
 						ok: false,
 						status: 400,
@@ -406,6 +406,53 @@ describe.skipIf(skip !== null)(
 				expect(
 					await countRows("idempotency_records", "scope", route.scope),
 				).toBe(0);
+			}, 60_000);
+
+			test("replays a bare key sent first as a quoted string, and the reverse", async () => {
+				const bare = "8e03978e-40d5-43e8-bc93-6894a57f9324";
+				const pairs: [string, string][] = [
+					[`"${bare}"`, bare],
+					[bare, `"${bare}"`],
+				];
+				for (const [first, second] of pairs) {
+					const route = await seedRoute();
+					const original = await route.send("a", first);
+					expect(original.ok, original.code ?? "ok").toBe(true);
+					expect(await route.send("a", second)).toEqual(original);
+					expect(await route.executions()).toBe(1);
+					expect(
+						await countRows("idempotency_records", "key", bare),
+						first,
+					).toBe(1);
+					await kit.reset();
+				}
+			}, 60_000);
+
+			test("strips one pair of quotes: empty quotes are blank, 257 quoted characters fit", async () => {
+				const route = await seedRoute();
+				expect(await route.send("a", '""')).toEqual({
+					ok: false,
+					status: 400,
+					code: "IDEMPOTENCY_KEY_REQUIRED",
+					id: null,
+				});
+				const quoted = await route.send("a", `"${"q".repeat(255)}"`);
+				expect(quoted.ok, quoted.code ?? "ok").toBe(true);
+				expect(await route.send("a", "q".repeat(255))).toEqual(quoted);
+				expect(await route.send("a", `"${"q".repeat(256)}"`)).toEqual({
+					ok: false,
+					status: 400,
+					code: "IDEMPOTENCY_KEY_TOO_LONG",
+					id: null,
+				});
+				expect(await route.executions()).toBe(1);
+			}, 60_000);
+
+			test("keeps a lone or unbalanced quote as part of the key", async () => {
+				const route = await seedRoute();
+				const unbalanced = await route.send("a", '"abc');
+				expect(unbalanced.ok, unbalanced.code ?? "ok").toBe(true);
+				expect(await countRows("idempotency_records", "key", '"abc')).toBe(1);
 			}, 60_000);
 		});
 	},
