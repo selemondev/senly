@@ -206,6 +206,26 @@ describe("Daraja callback routes over HTTP", () => {
 		});
 	});
 
+	test("rejects a C2B payment sent to another shortcode as an invalid short code", async () => {
+		const calls: AdapterCall[] = [];
+		const senly = startSenly(calls, {
+			findInvoiceByNumber: { status: InvoiceStatus.OPEN, amount_due: 1000 },
+		});
+
+		const response = await post(
+			senly,
+			resolveC2BUrls(BASE_URL).validation_url,
+			{ ...C2B_PAYMENT, BusinessShortCode: "999999" },
+		);
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({
+			ResultCode: "C2B00015",
+			ResultDesc: "Rejected",
+		});
+		expect(lookedUp(calls, "findInvoiceByNumber")).toEqual([]);
+	});
+
 	test("runs C2B confirmation at the registered confirmation URL", async () => {
 		const calls: AdapterCall[] = [];
 		const senly = startSenly(calls);
