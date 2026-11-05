@@ -3006,14 +3006,21 @@ export const createInternalAdapter = (
 
 	const creditPendingInvoice = async (
 		subscriptionId: string,
-		requestedCredit: number,
+		credit: { net: number; tax: number },
 		line: {
 			description: string;
 			period_start: Date;
 			period_end: Date;
 			metadata: Metadata;
 		},
-	): Promise<{ invoice: DbInvoice; applied: number } | null> => {
+	): Promise<{
+		invoice: DbInvoice;
+		applied: number;
+		appliedNet: number;
+		appliedTax: number;
+	} | null> => {
+		const requestedCredit = credit.net + credit.tax;
+		if (requestedCredit <= 0) return null;
 		const [latest] = await findMany(
 			"invoices",
 			[
@@ -3038,7 +3045,16 @@ export const createInternalAdapter = (
 			return null;
 		}
 
-		const applied = Math.min(requestedCredit, invoice.amount_due);
+		const netShare = Math.min(credit.net, invoice.subtotal);
+		const taxShare = Math.min(credit.tax, invoice.tax);
+		const placeable = netShare + taxShare;
+		const applied = Math.min(placeable, invoice.amount_due);
+		if (applied <= 0) return null;
+		const appliedTax =
+			applied === placeable
+				? taxShare
+				: Math.round((taxShare * applied) / placeable);
+		const appliedNet = applied - appliedTax;
 		await create("invoice_line_items", {
 			invoice_id: invoice.id,
 			subscription_item_id: null,
@@ -3046,16 +3062,16 @@ export const createInternalAdapter = (
 			discount_id: null,
 			description: line.description,
 			quantity: 1,
-			unit_amount: -applied,
-			amount: -applied,
+			unit_amount: -appliedNet,
+			amount: -appliedNet,
 			discount_amount: 0,
-			tax_amount: 0,
+			tax_amount: -appliedTax,
 			period_start: line.period_start,
 			period_end: line.period_end,
 			metadata: line.metadata,
 		});
 		await recalculateInvoiceTotals(invoice);
-		return { invoice, applied };
+		return { invoice, applied, appliedNet, appliedTax };
 	};
 
 	const createSubscriptionPeriodInvoice = async (
@@ -3185,10 +3201,9 @@ export const createInternalAdapter = (
 			let pendingNet = subscription.pending_proration_adjustment;
 			let pendingTax = subscription.pending_proration_tax;
 			if (closing && pendingNet + pendingTax < 0) {
-				const requestedCredit = -(pendingNet + pendingTax);
 				const credited = await creditPendingInvoice(
 					subscriptionId,
-					requestedCredit,
+					{ net: -pendingNet, tax: -pendingTax },
 					{
 						description: "Proration credit",
 						period_start: subscription.current_period_start,
@@ -3199,17 +3214,13 @@ export const createInternalAdapter = (
 					},
 				);
 				if (credited) {
-					const creditedTax = Math.round(
-						(pendingTax * credited.applied) / requestedCredit,
-					);
-					const creditedNet = -credited.applied - creditedTax;
 					await adjustPendingProration(
 						subscriptionId,
-						-creditedNet,
-						-creditedTax,
+						credited.appliedNet,
+						credited.appliedTax,
 					);
-					pendingNet -= creditedNet;
-					pendingTax -= creditedTax;
+					pendingNet += credited.appliedNet;
+					pendingTax += credited.appliedTax;
 				}
 			}
 			if (
@@ -3601,33 +3612,26 @@ export const createInternalAdapter = (
 			return null;
 		}
 
-		const requestedCredit = Math.abs(prorationAmount);
-		const credited = await creditPendingInvoice(
-			subscriptionId,
-			requestedCredit,
-			{
-				description: "Proration credit",
-				period_start: current.current_period_start,
-				period_end: current.current_period_end,
-				metadata: { proration_behavior: billing.prorationBehavior },
-			},
-		);
+		const credit = {
+			net: -proration.pricing.subtotal,
+			tax: -proration.pricing.tax,
+		};
+		const credited = await creditPendingInvoice(subscriptionId, credit, {
+			description: "Proration credit",
+			period_start: current.current_period_start,
+			period_end: current.current_period_end,
+			metadata: { proration_behavior: billing.prorationBehavior },
+		});
 		await recordProrationRedemption(
 			upcoming,
 			proration.redemption,
 			credited?.invoice.id ?? null,
 		);
-		const remainingCredit = requestedCredit - (credited?.applied ?? 0);
-		if (remainingCredit <= 0) return null;
+		const remainingNet = credit.net - (credited?.appliedNet ?? 0);
+		const remainingTax = credit.tax - (credited?.appliedTax ?? 0);
+		if (remainingNet === 0 && remainingTax === 0) return null;
 
-		const remainingTax = Math.round(
-			(proration.pricing.tax * remainingCredit) / requestedCredit,
-		);
-		return adjustPendingProration(
-			subscriptionId,
-			-remainingCredit - remainingTax,
-			remainingTax,
-		);
+		return adjustPendingProration(subscriptionId, -remainingNet, -remainingTax);
 	};
 
 	const prorateItemChange = async (
@@ -6067,25 +6071,27 @@ export const createInternalAdapter = (
 						])
 					: [];
 
-			const requestedCredit =
+			const cancelPricing =
 				!data?.cancel_at_period_end &&
 				data?.prorate &&
 				current.status !== SubscriptionStatus.TRIALING &&
 				current.status !== SubscriptionStatus.INCOMPLETE
-					? Math.max(
-							0,
-							-(
-								await prorateSubscriptionItems(
-									current,
-									{
-										items,
-										priceMap: new Map(prices.map((price) => [price.id, price])),
-									},
-									null,
-								)
-							).pricing.total,
-						)
-					: 0;
+					? (
+							await prorateSubscriptionItems(
+								current,
+								{
+									items,
+									priceMap: new Map(prices.map((price) => [price.id, price])),
+								},
+								null,
+							)
+						).pricing
+					: null;
+			const cancelCredit =
+				cancelPricing && cancelPricing.total < 0
+					? { net: -cancelPricing.subtotal, tax: -cancelPricing.tax }
+					: { net: 0, tax: 0 };
+			const requestedCredit = cancelCredit.net + cancelCredit.tax;
 
 			if (requestedCredit > 0) {
 				const pendingInvoices = await findMany(
@@ -6180,7 +6186,7 @@ export const createInternalAdapter = (
 			if (requestedCredit > 0) {
 				const credited = await creditPendingInvoice(
 					subscriptionId,
-					requestedCredit,
+					cancelCredit,
 					{
 						description: "Cancellation proration credit",
 						period_start: current.current_period_start,
