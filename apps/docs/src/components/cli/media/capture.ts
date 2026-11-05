@@ -560,6 +560,7 @@ async function capture(): Promise<CliCaptures> {
 			PATH: process.env.PATH,
 			HOME: process.env.HOME,
 			npm_config_user_agent: "npm/11.6.2 node/v24.11.0 linux x64",
+			SENLY_TELEMETRY: "0",
 		},
 		next: 0,
 	};
