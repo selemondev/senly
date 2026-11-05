@@ -44,11 +44,18 @@ export interface IdempotencyHeaderSource {
 export const readIdempotencyKey = (
 	ctx: IdempotencyHeaderSource,
 ): string | undefined => {
-	const key = (
+	const header = (
 		ctx.getHeader("idempotency-key") ??
 		ctx.request?.headers.get("idempotency-key")
 	)?.trim();
-	if (!key) return undefined;
+	const key =
+		header &&
+		header.length >= 2 &&
+		header.startsWith('"') &&
+		header.endsWith('"')
+			? header.slice(1, -1)
+			: header;
+	if (!key?.trim()) return undefined;
 	if (key.length > MAX_KEY_LENGTH) {
 		throw new IdempotencyKeyTooLongError(MAX_KEY_LENGTH);
 	}
