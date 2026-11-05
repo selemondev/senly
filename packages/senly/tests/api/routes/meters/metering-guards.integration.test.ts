@@ -23,7 +23,12 @@ import {
 	runWithTransaction,
 } from "@/core/context/transaction";
 import { stripPrefix } from "@/core/db/utils";
-import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
+import {
+	meterCreateSchema,
+	priceCreateSchema,
+	productCreateRequestSchema,
+	usageEventCreateSchema,
+} from "@/core/schemas";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -83,6 +88,56 @@ describe.skipIf(skip !== null)("metering guards (real PostgreSQL)", () => {
 		kit.pool.query(
 			"update subscriptions set current_period_start = $2, current_period_end = $3 where id = $1",
 			[stripPrefix(subscriptionId), start, end],
+		);
+
+	const seedMeter = (eventName: string) =>
+		kit.internalAdapter.createMeter(
+			meterCreateSchema.parse({
+				name: `Meter ${next()}`,
+				slug: `meter_${seq}`,
+				event_name: eventName,
+				aggregation: UsageAggregation.SUM,
+				aggregation_property: "quantity",
+				active: true,
+			}),
+		);
+
+	const seedMeteredPrice = async (meterId: string) =>
+		kit.internalAdapter.createPrice(
+			priceCreateSchema.parse({
+				product_id: (await seedProduct()).id,
+				meter_id: meterId,
+				unit_amount: 100,
+				currency: Currency.KES,
+				type: Price.METERED,
+				pricing_model: Model.PER_UNIT,
+				usage_aggregation: UsageAggregation.SUM,
+				billing_interval: "MONTH",
+				billing_interval_count: 1,
+			}),
+		);
+
+	const recordEvent = (externalId: string, eventName: string) =>
+		kit.internalAdapter
+			.createUsageEvent(
+				usageEventCreateSchema.parse({
+					external_customer_id: externalId,
+					event_name: eventName,
+					properties: { quantity: 10 },
+					idempotency_key: `usage-${randomUUID()}`,
+					timestamp: new Date(),
+				}),
+			)
+			.then(
+				() => "recorded",
+				(error: { errorCode?: string }) => error.errorCode ?? "error",
+			);
+
+	const deactivate = (meterId: string) =>
+		kit.internalAdapter.updateMeter(meterId, { active: false }).then(
+			(meter) => (meter.active ? "active" : "deactivated"),
+			(error: { errorCode?: string; statusCode?: number }) =>
+				`${error.statusCode} ${error.errorCode}`,
 		);
 
 	test("a usage record sent while the renewal transaction is open is billed or refused, never lost", async () => {
@@ -228,4 +283,74 @@ describe.skipIf(skip !== null)("metering guards (real PostgreSQL)", () => {
 		expect(stored).toEqual([]);
 		expect(state).toEqual([{ status: SubscriptionStatus.CANCELED }]);
 	}, 30_000);
+
+	test.for([
+		{ status: SubscriptionStatus.ACTIVE, deactivated: "409 METER_IN_USE" },
+		{ status: SubscriptionStatus.TRIALING, deactivated: "409 METER_IN_USE" },
+		{ status: SubscriptionStatus.PAST_DUE, deactivated: "409 METER_IN_USE" },
+		{ status: SubscriptionStatus.PAUSED, deactivated: "409 METER_IN_USE" },
+		{ status: SubscriptionStatus.CANCELED, deactivated: "deactivated" },
+		{
+			status: SubscriptionStatus.INCOMPLETE_EXPIRED,
+			deactivated: "deactivated",
+		},
+	])(
+		"deactivating a meter a $status subscription bills answers $deactivated",
+		async ({ status, deactivated }) => {
+			const eventName = `retired.${next()}`;
+			const meter = await seedMeter(eventName);
+			const price = await seedMeteredPrice(meter.id);
+			const customer = await seedCustomer();
+			const subscription = await subscribe(customer.id, price.id);
+			await kit.pool.query(
+				"update subscriptions set status = $2, current_period_start = now() - interval '1 day', current_period_end = now() + interval '1 day' where id = $1",
+				[stripPrefix(subscription.id), status],
+			);
+
+			const outcome = await deactivate(meter.id);
+			const recorded = await recordEvent(customer.external_id!, eventName);
+
+			expect([outcome, recorded]).toEqual([
+				deactivated,
+				deactivated === "deactivated" ? "NO_ACTIVE_METER" : "recorded",
+			]);
+		},
+	);
+
+	test("a meter no subscription bills can be deactivated", async () => {
+		const meter = await seedMeter(`unused.${next()}`);
+		await seedMeteredPrice(meter.id);
+
+		expect(await deactivate(meter.id)).toBe("deactivated");
+	});
+
+	test("a meter deactivation racing an uncommitted subscription on the meter waits and answers 409", async () => {
+		const meter = await seedMeter(`racing.${next()}`);
+		const price = await seedMeteredPrice(meter.id);
+		const customer = await seedCustomer();
+		const storage = await getCurrentDBAdapterAsyncLocalStorage();
+		let inflight: Promise<string> = Promise.resolve("");
+
+		await runWithTransaction(kit.adapter, async () => {
+			await subscribe(customer.id, price.id);
+			inflight = storage.exit(() => deactivate(meter.id));
+			const settled = inflight.then(() => true);
+			for (;;) {
+				const done = await Promise.race([
+					settled,
+					kit.pool
+						.query<{ waiting: string }>(
+							"select count(*) as waiting from pg_stat_activity where wait_event_type = 'Lock'",
+						)
+						.then((result) => Number(result.rows[0]!.waiting) > 0),
+				]);
+				if (done) break;
+			}
+		});
+
+		expect(await inflight).toBe("409 METER_IN_USE");
+		expect((await kit.internalAdapter.findMeterById(meter.id))?.active).toBe(
+			true,
+		);
+	});
 });
