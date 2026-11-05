@@ -242,4 +242,20 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Set testClocks: true in createSenly and run the app with NODE_ENV=development.",
 		"Do not retry; set testClocks: true in createSenly and NODE_ENV=development, then send the request again.",
 	),
+	DISCOUNT_NOT_STARTED: refusal(
+		"Attach the discount on or after its starts_at time, or send the request without discount_id.",
+		"Do not resend this discount_id before its starts_at time; send the request without discount_id or with a discount that has started.",
+	),
+	DISCOUNT_EXPIRED: refusal(
+		"Attach a discount whose expires_at is in the future, or send the request without discount_id.",
+		"Do not resend this discount_id; send the request without discount_id or with a discount that has not expired.",
+	),
+	DISCOUNT_MAX_USES_REACHED: refusal(
+		"Attach a different discount, or send the request without discount_id.",
+		"Do not resend this discount_id; send the request without discount_id or with a different discount.",
+	),
+	DISCOUNT_CUSTOMER_LIMIT_REACHED: refusal(
+		"Attach a different discount for this customer, or send the request without discount_id.",
+		"Do not resend this discount_id for this customer; send the request without discount_id or with a different discount.",
+	),
 };
