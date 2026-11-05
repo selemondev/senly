@@ -7,6 +7,7 @@ import type { CanonicalDarajaErrorCode } from "./registry";
 export const DARAJA_ERROR_CODES: ReadonlyMap<string, CanonicalDarajaErrorCode> =
 	new Map<string, CanonicalDarajaErrorCode>([
 		["400.003.01", "invalid_access_token"],
+		["404.001.03", "invalid_access_token"],
 		["400.008.01", "invalid_credentials"],
 		["400.008.02", "invalid_credentials"],
 		["404.001.04", "invalid_credentials"],
@@ -28,6 +29,7 @@ export const DARAJA_ERROR_CODES: ReadonlyMap<string, CanonicalDarajaErrorCode> =
 		["1032", "transaction_cancelled"],
 		["1037", "customer_unreachable"],
 		["1001", "transaction_in_progress"],
+		["500.001.1001", "transaction_in_progress"],
 		["1019", "transaction_expired"],
 		["500.003.1001", "internal_server_error"],
 		["500.003.02", "provider_unavailable"],
