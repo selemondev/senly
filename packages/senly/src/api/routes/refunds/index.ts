@@ -37,6 +37,7 @@ import {
 	completeIdempotencyRecord,
 	failIdempotencyRecord,
 	hashIdempotencyRequest,
+	readIdempotencyKey,
 	violatesConstraint,
 } from "@/core/idempotency";
 import { isWholeShillingAmount } from "@/core/payments/money-scale";
@@ -178,11 +179,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 			let idempotencyKey = "";
 
 			try {
-				idempotencyKey =
-					(
-						ctx.getHeader("idempotency-key") ??
-						ctx.request?.headers.get("idempotency-key")
-					)?.trim() ?? "";
+				idempotencyKey = readIdempotencyKey(ctx) ?? "";
 				const idempotencyScope = `refund.create:${payment_intent_id}`;
 				if (!idempotencyKey) {
 					throw new IdempotencyKeyRequiredError(idempotencyScope);

@@ -45,6 +45,7 @@ import {
 	completeIdempotencyRecord,
 	failIdempotencyRecord,
 	hashIdempotencyRequest,
+	readIdempotencyKey,
 	violatesConstraint,
 } from "@/core/idempotency";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
@@ -611,11 +612,7 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 					);
 				}
 
-				idempotencyKey =
-					(
-						ctx.getHeader("idempotency-key") ??
-						ctx.request?.headers.get("idempotency-key")
-					)?.trim() ?? "";
+				idempotencyKey = readIdempotencyKey(ctx) ?? "";
 				const idempotencyScope = `payment_intent.create:${customer_id}`;
 				if (!idempotencyKey) {
 					throw new IdempotencyKeyRequiredError(idempotencyScope);
@@ -1482,11 +1479,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 				}
 
 				const previousStatus = existing.status;
-				const idempotencyKey =
-					(
-						ctx.getHeader("idempotency-key") ??
-						ctx.request?.headers.get("idempotency-key")
-					)?.trim() ?? "";
+				const idempotencyKey = readIdempotencyKey(ctx) ?? "";
 				const idempotencyScope = `payment_intent.confirm:${id}`;
 				if (!idempotencyKey) {
 					throw new IdempotencyKeyRequiredError(idempotencyScope);
