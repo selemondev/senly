@@ -832,6 +832,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		price_id: string,
 		tiers: PriceTierCreateRequest[],
 	): Promise<PriceTierResponse[]>;
+	lockPriceTiersForChange(price_id: string): Promise<void>;
 	createPaymentIntent(
 		intent: PaymentIntentCreateRequest & { idempotency_key?: string },
 	): Promise<PaymentIntentResponse>;
@@ -1408,10 +1409,6 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	>;
 	findSubscriptionsByPaymentMethod(
 		payment_method_id: string,
-		status?: SubscriptionStatus,
-	): Promise<SubscriptionResponse[]>;
-	findSubscriptionsByPrice(
-		price_id: string,
 		status?: SubscriptionStatus,
 	): Promise<SubscriptionResponse[]>;
 	findSubscriptionsDueForRenewal(before: Date): Promise<SubscriptionResponse[]>;
