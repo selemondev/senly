@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import {
 	IdempotencyInProgressError,
 	IdempotencyKeyReuseError,
+	IdempotencyKeyTooLongError,
 	IdempotencyOwnershipLostError,
 	IdempotencyRecordExpiredError,
 	IdempotencyRequestFailedError,
@@ -33,6 +34,26 @@ export interface IdempotencyStoreContext {
 
 const DEFAULT_LOCK_MS = 5 * 60 * 1000;
 const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_KEY_LENGTH = 255;
+
+export interface IdempotencyHeaderSource {
+	getHeader(name: string): string | null | undefined;
+	request?: Request | undefined;
+}
+
+export const readIdempotencyKey = (
+	ctx: IdempotencyHeaderSource,
+): string | undefined => {
+	const key = (
+		ctx.getHeader("idempotency-key") ??
+		ctx.request?.headers.get("idempotency-key")
+	)?.trim();
+	if (!key) return undefined;
+	if (key.length > MAX_KEY_LENGTH) {
+		throw new IdempotencyKeyTooLongError(MAX_KEY_LENGTH);
+	}
+	return key;
+};
 
 // STRUCTURAL: the fingerprint covers whatever JSON a request carried.
 const stableNormalize = (value: unknown): unknown => {
