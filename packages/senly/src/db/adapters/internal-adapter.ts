@@ -7191,6 +7191,21 @@ export const createInternalAdapter = (
 			);
 		},
 
+		lockDraftInvoiceLineCount: async (invoiceId: string) => {
+			const locked = await update(
+				"invoices",
+				[
+					{ field: "id", value: invoiceId },
+					{ field: "status", value: InvoiceStatus.DRAFT },
+				],
+				{ updated_at: realClock.now() },
+			);
+			if (!locked) return null;
+			return count("invoice_line_items", [
+				{ field: "invoice_id", value: invoiceId },
+			]);
+		},
+
 		finalizeInvoice: async (
 			invoiceId: string,
 			data?: { auto_advance?: boolean },
