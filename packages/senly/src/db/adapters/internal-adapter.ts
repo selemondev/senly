@@ -2100,6 +2100,28 @@ export const createInternalAdapter = (
 		return invoice?.period_start ?? redemption.created_at;
 	};
 
+	const discountAppliedOnLiveInvoice = async (
+		subscriptionId: string,
+		discountId: string,
+	): Promise<boolean> => {
+		const invoices = await findMany("invoices", [
+			{ field: "subscription_id", value: subscriptionId },
+			{ field: "status", value: InvoiceStatus.VOID, operator: "ne" },
+			{ field: "discount", value: 0, operator: "gt" },
+		]);
+		if (invoices.length === 0) return false;
+		return (
+			(await count("invoice_line_items", [
+				{
+					field: "invoice_id",
+					value: invoices.map((invoice) => invoice.id),
+					operator: "in",
+				},
+				{ field: "discount_id", value: discountId },
+			])) > 0
+		);
+	};
+
 	const canRedeemDiscount = async (
 		discount: DbDiscount,
 		customerId: string,
@@ -7347,25 +7369,61 @@ export const createInternalAdapter = (
 			return result ? buildInvoiceResponseWithLines(result, findMany) : null;
 		},
 
-		voidInvoice: async (invoiceId: string) => {
-			const result = await update(
-				"invoices",
-				[
-					{ field: "id", value: invoiceId },
+		voidInvoice: async (invoiceId: string) =>
+			runWithTransaction(adapter, async () => {
+				const result = await update(
+					"invoices",
+					[
+						{ field: "id", value: invoiceId },
+						{
+							field: "status",
+							value: [InvoiceStatus.DRAFT, InvoiceStatus.OPEN],
+							operator: "in",
+						},
+					],
 					{
-						field: "status",
-						value: [InvoiceStatus.DRAFT, InvoiceStatus.OPEN],
-						operator: "in",
+						status: InvoiceStatus.VOID,
+						voided_at: now(),
 					},
-				],
-				{
-					status: InvoiceStatus.VOID,
-					voided_at: now(),
-				},
-			);
-			if (!result) return null;
-			return buildInvoiceResponseWithLines(result, findMany);
-		},
+				);
+				if (!result) return null;
+				const voidedLines = await findMany("invoice_line_items", [
+					{ field: "invoice_id", value: result.id },
+				]);
+				const heldRedemptions = await findMany("discount_redemptions", [
+					{ field: "customer_id", value: result.customer_id },
+					{ field: "invoice_id", value: result.id },
+				]);
+				const discountIds = new Set(
+					[...voidedLines, ...heldRedemptions].flatMap((row) =>
+						row.discount_id ? [row.discount_id] : [],
+					),
+				);
+				for (const discountId of discountIds) {
+					if (!result.subscription_id) {
+						await removeMany("discount_redemptions", [
+							{ field: "discount_id", value: discountId },
+							{ field: "customer_id", value: result.customer_id },
+							{ field: "invoice_id", value: result.id },
+						]);
+						continue;
+					}
+					if (
+						await discountAppliedOnLiveInvoice(
+							result.subscription_id,
+							discountId,
+						)
+					) {
+						continue;
+					}
+					await removeMany("discount_redemptions", [
+						{ field: "discount_id", value: discountId },
+						{ field: "customer_id", value: result.customer_id },
+						{ field: "subscription_id", value: result.subscription_id },
+					]);
+				}
+				return buildInvoiceResponseWithLines(result, findMany);
+			}),
 
 		markUncollectible: async (invoiceId: string) => {
 			const result = await update(
