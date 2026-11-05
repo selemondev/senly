@@ -16,6 +16,7 @@ import {
 } from "vitest";
 
 import { startSubscriptionProrationAutoCharge } from "@/core/api/routes/subscriptions/index";
+import { runWithTransaction } from "@/core/context/transaction";
 import { stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
@@ -138,6 +139,17 @@ describe.skipIf(skip !== null)(
 			});
 		};
 
+		const subscribeSendInvoice = async (priceId: string) => {
+			const customer = await seedCustomer();
+			return kit.internalAdapter.createSubscription({
+				customer_id: customer.id,
+				items: [{ price_id: priceId, quantity: 1 }],
+				collection_method: CollectionMethod.SEND_INVOICE,
+				days_until_due: 7,
+				cancel_at_period_end: false,
+			});
+		};
+
 		const setPeriod = async (
 			subscriptionId: string,
 			start: Date,
@@ -188,6 +200,48 @@ describe.skipIf(skip !== null)(
 				[invoiceId],
 			);
 			return rows.map((row) => row.status);
+		};
+
+		const linesOf = async (invoiceId: string) => {
+			const { rows } = await kit.pool.query<{
+				amount: number;
+				tax_amount: number;
+			}>(
+				"select amount::int, tax_amount::int from invoice_line_items where invoice_id = $1 order by amount desc",
+				[invoiceId],
+			);
+			return rows;
+		};
+
+		const pendingProration = async (subscriptionId: string) => {
+			const { rows } = await kit.pool.query<{
+				pending_proration_adjustment: number;
+				pending_proration_tax: number;
+			}>(
+				"select pending_proration_adjustment, pending_proration_tax from subscriptions where id = $1",
+				[stripPrefix(subscriptionId)],
+			);
+			return rows[0]!;
+		};
+
+		const expectTotalsMatchLines = async (invoiceId: string) => {
+			const { rows } = await kit.pool.query<{
+				subtotal: number;
+				tax: number;
+				total: number;
+				line_net: number;
+				line_tax: number;
+			}>(
+				`select i.subtotal::int, i.tax::int, i.total::int,
+				        (select sum(amount)::int from invoice_line_items where invoice_id = i.id) as line_net,
+				        (select sum(tax_amount)::int from invoice_line_items where invoice_id = i.id) as line_tax
+				 from invoices i where i.id = $1`,
+				[invoiceId],
+			);
+			const row = rows[0]!;
+			expect(row.subtotal).toBe(row.line_net);
+			expect(row.tax).toBe(row.line_tax);
+			expect(row.total).toBe(row.subtotal + row.tax);
 		};
 
 		const queuedPaymentInitiations = async () =>
@@ -283,6 +337,144 @@ describe.skipIf(skip !== null)(
 					),
 				).toEqual([["PROCESSING"], ["PROCESSING"]]);
 				expect(await queuedPaymentInitiations()).toHaveLength(2);
+			});
+		});
+
+		describe("a proration credit placed on a taxed draft", () => {
+			const taxedPlans = async () => {
+				const product = await seedProduct(16);
+				return {
+					pro: await seedPrice(20_000, product.id),
+					basic: await seedPrice(10_000, product.id),
+				};
+			};
+
+			test("an ALWAYS_INVOICE downgrade lowers the draft's VAT with its net", async () => {
+				const { pro, basic } = await taxedPlans();
+				const subscription = await subscribeSendInvoice(pro.id);
+				await midPeriod(subscription.id);
+				const [before] = await invoicesOf(subscription.id);
+				expect(before).toMatchObject({
+					status: "DRAFT",
+					subtotal: 20_000,
+					tax: 3_200,
+				});
+
+				await kit.internalAdapter.updateSubscription(subscription.id, {
+					items: [{ price_id: basic.id, quantity: 1 }],
+					proration_behavior: ProrationBehavior.ALWAYS_INVOICE,
+				});
+
+				const [draft] = await invoicesOf(subscription.id);
+				expect(draft).toMatchObject({
+					status: "DRAFT",
+					subtotal: 15_000,
+					tax: 2_400,
+					total: 17_400,
+					amount_due: 17_400,
+				});
+				expect(await linesOf(draft!.id)).toEqual([
+					{ amount: 20_000, tax_amount: 3_200 },
+					{ amount: -5_000, tax_amount: -800 },
+				]);
+				await expectTotalsMatchLines(draft!.id);
+			});
+
+			test("a downgrade credit larger than the draft empties it and keeps the rest pending, net and VAT apart", async () => {
+				const { pro, basic } = await taxedPlans();
+				const subscription = await subscribeSendInvoice(pro.id);
+				await midPeriod(subscription.id);
+				const [draft] = await invoicesOf(subscription.id);
+				await kit.pool.query(
+					"update invoice_line_items set unit_amount = 2000, amount = 2000, tax_amount = 320 where invoice_id = $1",
+					[draft!.id],
+				);
+				await kit.pool.query(
+					"update invoices set subtotal = 2000, tax = 320, total = 2320, amount_due = 2320 where id = $1",
+					[draft!.id],
+				);
+
+				await kit.internalAdapter.updateSubscription(subscription.id, {
+					items: [{ price_id: basic.id, quantity: 1 }],
+					proration_behavior: ProrationBehavior.ALWAYS_INVOICE,
+				});
+
+				expect((await invoicesOf(subscription.id))[0]).toMatchObject({
+					subtotal: 0,
+					tax: 0,
+					total: 0,
+				});
+				await expectTotalsMatchLines(draft!.id);
+				expect(await pendingProration(subscription.id)).toEqual({
+					pending_proration_adjustment: -3_000,
+					pending_proration_tax: -480,
+				});
+			});
+
+			test("an immediate prorated cancel whose credit fits the draft is accepted and leaves the used part billed", async () => {
+				const product = await seedProduct(16);
+				const price = await seedPrice(10_000, product.id);
+				const subscription = await subscribeSendInvoice(price.id);
+				await setPeriod(
+					subscription.id,
+					wholeSeconds(Date.now() - 1.5 * DAY_MS),
+					wholeSeconds(Date.now() + 28.5 * DAY_MS),
+				);
+				const [draft] = await invoicesOf(subscription.id);
+				expect(draft).toMatchObject({ status: "DRAFT", total: 11_600 });
+
+				const canceled = await runWithTransaction(kit.adapter, () =>
+					kit.internalAdapter.cancelSubscription(subscription.id, {
+						cancel_at_period_end: false,
+						prorate: true,
+					}),
+				);
+
+				expect(canceled?.status).toBe("CANCELED");
+				const [after] = await invoicesOf(subscription.id);
+				expect(after).toMatchObject({ subtotal: 500, tax: 80, total: 580 });
+				expect(canceled?.proration_credit?.amount).toBe(11_020);
+				await expectTotalsMatchLines(draft!.id);
+			});
+
+			test("a VAT credit larger than the draft's VAT lowers the VAT to zero and keeps the rest pending", async () => {
+				const plan = await seedPrice(20_000);
+				const addOn = await seedPrice(10_000, (await seedProduct(16)).id);
+				const subscription = await subscribeSendInvoice(plan.id);
+				await midPeriod(subscription.id);
+				await kit.internalAdapter.updateSubscription(subscription.id, {
+					items: [
+						{ price_id: plan.id, quantity: 1 },
+						{ price_id: addOn.id, quantity: 1 },
+					],
+					proration_behavior: ProrationBehavior.CREATE_PRORATIONS,
+				});
+				expect(await pendingProration(subscription.id)).toEqual({
+					pending_proration_adjustment: 5_000,
+					pending_proration_tax: 800,
+				});
+
+				await kit.internalAdapter.updateSubscription(subscription.id, {
+					items: [{ price_id: plan.id, quantity: 1 }],
+					proration_behavior: ProrationBehavior.ALWAYS_INVOICE,
+				});
+
+				const [draft] = await invoicesOf(subscription.id);
+				expect(draft).toMatchObject({
+					status: "DRAFT",
+					subtotal: 15_000,
+					tax: 0,
+					total: 15_000,
+				});
+				expect(await linesOf(draft!.id)).toEqual([
+					{ amount: 20_000, tax_amount: 0 },
+					{ amount: -5_000, tax_amount: 0 },
+				]);
+				await expectTotalsMatchLines(draft!.id);
+				expect(await pendingProration(subscription.id)).toEqual({
+					pending_proration_adjustment: 5_000,
+					pending_proration_tax: 0,
+				});
 			});
 		});
 	},
