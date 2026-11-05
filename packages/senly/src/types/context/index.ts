@@ -1261,6 +1261,11 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	): Promise<AdapterList<MeterListResponse>>;
 	createUsageEvent(input: UsageEventCreate): Promise<UsageEventResponse>;
 	findUsageEventById(event_id: string): Promise<UsageEventResponse | null>;
+	findUsageEventByIdempotencyKey(
+		customer_id: string,
+		event_name: string,
+		idempotency_key: string,
+	): Promise<UsageEventResponse | null>;
 	listUsageEvents(
 		limit?: number,
 		starting_after?: string,

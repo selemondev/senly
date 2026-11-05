@@ -33,6 +33,9 @@ import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
 
+const METER_EVENT_MAX_FUTURE_MS = 5 * 60 * 1000;
+const METER_EVENT_MAX_AGE_MS = 35 * 24 * 60 * 60 * 1000;
+
 const use = (rateLimiter: RateLimiters, limiter: keyof RateLimiters) => [
 	versionMiddleware,
 	requestIdMiddleware,
@@ -212,7 +215,9 @@ export const createMeterEvent = (r: RateLimiters) =>
 					tags: ["Meters"],
 					description:
 						"Record an idempotent meter event. The idempotency key is scoped to the " +
-						"customer and event name, so one request id can record several event names. An event dated before the open billing period of a " +
+						"customer and event name, so one request id can record several event names. A timestamp more than " +
+						"5 minutes after the current time is refused (400 TIMESTAMP_IN_FUTURE), and one more than 35 days before it " +
+						"is refused (400 TIMESTAMP_TOO_OLD). An event dated before the open billing period of a " +
 						"subscription that bills it is refused (400 TIMESTAMP_IN_INVOICED_PERIOD).",
 					responses: responses("Meter event recorded", "201"),
 				}),
@@ -234,11 +239,40 @@ export const createMeterEvent = (r: RateLimiters) =>
 					ctx.context.internalAdapter,
 					customer?.test_clock_id ?? null,
 				),
-				() =>
-					ctx.context.internalAdapter.createUsageEvent({
+				async () => {
+					if (customer) {
+						const replay =
+							await ctx.context.internalAdapter.findUsageEventByIdempotencyKey(
+								customer.id,
+								ctx.body.event_name,
+								ctx.body.idempotency_key,
+							);
+						if (replay) return replay;
+					}
+					const current = now();
+					const timestamp = ctx.body.timestamp ?? current;
+					const offset = timestamp.getTime() - current.getTime();
+					if (offset > METER_EVENT_MAX_FUTURE_MS) {
+						throw new ApiError(
+							`Event timestamp ${timestamp.toISOString()} is more than 5 minutes after the current time ${current.toISOString()}`,
+							"TIMESTAMP_IN_FUTURE",
+							400,
+							{ param: "timestamp" },
+						);
+					}
+					if (-offset > METER_EVENT_MAX_AGE_MS) {
+						throw new ApiError(
+							`Event timestamp ${timestamp.toISOString()} is more than 35 days before the current time ${current.toISOString()}`,
+							"TIMESTAMP_TOO_OLD",
+							400,
+							{ param: "timestamp" },
+						);
+					}
+					return ctx.context.internalAdapter.createUsageEvent({
 						...ctx.body,
-						timestamp: ctx.body.timestamp ?? now(),
-					}),
+						timestamp,
+					});
+				},
 			);
 			return ctx.json(event, { status: 201 });
 		},
