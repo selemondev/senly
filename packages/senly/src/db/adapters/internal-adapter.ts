@@ -9783,41 +9783,61 @@ export const createInternalAdapter = (
 			recorded_at?: number;
 			idempotency_key: string;
 			metadata?: Metadata;
-		}) => {
-			const subscriptionItem = await findOne("subscription_items", [
-				{ field: "id", value: record.subscription_item_id },
-			]);
+		}) =>
+			runWithTransaction(adapter, async () => {
+				const subscriptionItem = await findOne("subscription_items", [
+					{ field: "id", value: record.subscription_item_id },
+				]);
 
-			if (!subscriptionItem) {
-				throw new Error(
-					`Subscription item ${record.subscription_item_id} not found`,
+				if (!subscriptionItem) {
+					throw new Error(
+						`Subscription item ${record.subscription_item_id} not found`,
+					);
+				}
+
+				const [subscription] = await findMany(
+					"subscriptions",
+					[{ field: "id", value: subscriptionItem.subscription_id }],
+					{ limit: 1, lock: "share" },
 				);
-			}
+				if (
+					subscription &&
+					subscription.status !== SubscriptionStatus.ACTIVE &&
+					subscription.status !== SubscriptionStatus.TRIALING &&
+					subscription.status !== SubscriptionStatus.PAST_DUE
+				) {
+					throw new ApiError(
+						`Cannot report usage for a subscription in ${subscription.status} status. ` +
+							`Subscription must be ACTIVE, TRIALING or PAST_DUE.`,
+						"SUBSCRIPTION_NOT_ACTIVE",
+						400,
+					);
+				}
+				const recordedAt = record.recorded_at
+					? new Date(record.recorded_at * 1000)
+					: now();
+				if (
+					subscription &&
+					recordedAt <
+						(subscription.ended_at ?? subscription.current_period_start)
+				) {
+					throw new ApiError(
+						`recorded_at ${recordedAt.toISOString()} falls before the open billing period of subscription ${addPrefix("subscriptions", subscription.id)}, which is already invoiced`,
+						"RECORDED_AT_IN_INVOICED_PERIOD",
+						400,
+					);
+				}
 
-			const subscription = await findOne("subscriptions", [
-				{ field: "id", value: subscriptionItem.subscription_id },
-			]);
-			const recordedAt = record.recorded_at
-				? new Date(record.recorded_at * 1000)
-				: now();
-			if (subscription && recordedAt < subscription.current_period_start) {
-				throw new ApiError(
-					`recorded_at ${recordedAt.toISOString()} falls before the open billing period of subscription ${addPrefix("subscriptions", subscription.id)}, which is already invoiced`,
-					"RECORDED_AT_IN_INVOICED_PERIOD",
-					400,
-				);
-			}
-
-			const result = await create("usage_records", {
-				subscription_id: subscriptionItem.subscription_id,
-				subscription_item_id: record.subscription_item_id,
-				quantity: record.quantity,
-				recorded_at: recordedAt,
-				idempotency_key: record.idempotency_key,
-				metadata: record.metadata ?? {},
-			});
-			return usageRecordResponse(result);
-		},
+				const result = await create("usage_records", {
+					subscription_id: subscriptionItem.subscription_id,
+					subscription_item_id: record.subscription_item_id,
+					quantity: record.quantity,
+					recorded_at: recordedAt,
+					idempotency_key: record.idempotency_key,
+					metadata: record.metadata ?? {},
+				});
+				return usageRecordResponse(result);
+			}),
 
 		findUsageRecordById: async (recordId: string) => {
 			const result = await findOne("usage_records", [
