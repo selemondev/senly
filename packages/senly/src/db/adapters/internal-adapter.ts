@@ -89,6 +89,7 @@ import type {
 	MeterResponse,
 	MeterUpdate,
 	MeterUsageResponse,
+	PaymentIntentConfirmRequest,
 	PaymentIntentResponse as PublicPaymentIntentResponse,
 	PaymentMethodCreateRequest,
 	PaymentMethodListResponse,
@@ -6159,6 +6160,19 @@ export const createInternalAdapter = (
 					},
 				);
 				if (!result) return null;
+				await updateMany(
+					"invoices",
+					[
+						{ field: "subscription_id", value: subscriptionId },
+						{
+							field: "status",
+							value: [InvoiceStatus.DRAFT, InvoiceStatus.OPEN],
+							operator: "in",
+						},
+						{ field: "auto_advance", value: true },
+					],
+					{ auto_advance: false },
+				);
 			}
 
 			let prorationCredit: SubscriptionProrationCredit | null = null;
@@ -7447,6 +7461,7 @@ export const createInternalAdapter = (
 							value: CollectionMethod.SEND_INVOICE,
 						},
 						{ field: "test_clock_id", value: null },
+						{ field: "auto_advance", value: true },
 						{ field: "attempt_count", value: 0, connector: "OR" },
 						{
 							field: "next_payment_attempt",
@@ -8021,7 +8036,11 @@ export const createInternalAdapter = (
 			};
 		},
 
-		confirmPaymentIntent: async (paymentIntentId: string) => {
+		confirmPaymentIntent: async (
+			paymentIntentId: string,
+			_data?: PaymentIntentConfirmRequest,
+			options?: { require_auto_advance?: boolean },
+		) => {
 			const intent = await findOne("payment_intents", [
 				{ field: "id", value: paymentIntentId },
 			]);
@@ -8031,6 +8050,9 @@ export const createInternalAdapter = (
 					[
 						{ field: "id", value: intent.invoice_id },
 						{ field: "status", value: InvoiceStatus.OPEN },
+						...(options?.require_auto_advance
+							? [{ field: "auto_advance", value: true }]
+							: []),
 					],
 					{ updated_at: realClock.now() },
 				);

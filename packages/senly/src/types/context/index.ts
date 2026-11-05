@@ -871,6 +871,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	confirmPaymentIntent(
 		intent_id: string,
 		data?: PaymentIntentConfirmRequest,
+		options?: { require_auto_advance?: boolean },
 	): Promise<PaymentIntentResponse | null>;
 	cancelPaymentIntent(
 		intent_id: string,
