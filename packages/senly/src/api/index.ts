@@ -342,60 +342,92 @@ const createPersistenceApiError = (cause: unknown): ApiError | null => {
 	const field = rawField
 		? normalizeRequestFieldName(rawField, requestContext?.body)
 		: undefined;
+	const requestId = requestContext?.requestId;
+	const withDriverCause = (error: ApiError) =>
+		Object.defineProperty(error, "cause", {
+			value: databaseError,
+			enumerable: false,
+			writable: true,
+			configurable: true,
+		});
 
 	const resource = formatResourceName(databaseError.table);
 	const errorCodePrefix = formatErrorCodePrefix(resource);
 
 	if (databaseError.code === "23505") {
-		return new ApiError(
-			field
-				? `${resource} with this ${formatFieldName(field)} already exists`
-				: `${resource} already exists`,
-			`${errorCodePrefix}_ALREADY_EXISTS`,
-			409,
-			{
-				field,
-				table: databaseError.table,
-				request_id: requestContext?.requestId,
-			},
+		return withDriverCause(
+			new ApiError(
+				field
+					? `${resource} with this ${formatFieldName(field)} already exists`
+					: `${resource} already exists`,
+				`${errorCodePrefix}_ALREADY_EXISTS`,
+				409,
+				field ? { field } : undefined,
+				requestId,
+			),
 		);
 	}
 
 	if (databaseError.code === "23514") {
-		return new ApiError(
-			field
-				? `Invalid value for '${field}'`
-				: "The request violates a database constraint",
-			"DATABASE_CONSTRAINT_VIOLATION",
-			400,
-			{
-				field,
-				constraint: databaseError.constraint,
-				table: databaseError.table,
-				detail: databaseError.detail,
-				request_id: requestContext?.requestId,
-			},
+		return withDriverCause(
+			new ApiError(
+				field
+					? `Invalid value for '${field}'`
+					: "The request violates a database constraint",
+				"DATABASE_CONSTRAINT_VIOLATION",
+				400,
+				field ? { field } : undefined,
+				requestId,
+			),
 		);
 	}
 
 	if (databaseError.code === "23502") {
 		const missingField = databaseError.column;
 
-		return new ApiError(
-			missingField
-				? `Missing required field '${missingField}'`
-				: "A required field is missing",
-			"REQUIRED_FIELD_MISSING",
-			400,
-			{
-				field: missingField,
-				table: databaseError.table,
-				request_id: requestContext?.requestId,
-			},
+		return withDriverCause(
+			new ApiError(
+				missingField
+					? `Missing required field '${missingField}'`
+					: "A required field is missing",
+				"REQUIRED_FIELD_MISSING",
+				400,
+				missingField ? { field: missingField } : undefined,
+				requestId,
+			),
 		);
 	}
 
 	return null;
+};
+
+const logPersistenceRefusal = (
+	logger: PaymentContext["logger"],
+	request: Request,
+	requestId: string,
+	refusal: ApiError,
+) => {
+	const driver = refusal.cause as DatabaseDriverError;
+	try {
+		logger.warn(
+			`Postgres refused the write with ${driver.code}; answered ${refusal.statusCode} ${refusal.errorCode}.`,
+			{
+				request_id: requestId,
+				route: `${request.method} ${new URL(request.url).pathname}`,
+				outcome: "failed",
+				error: { code: refusal.errorCode, statusCode: refusal.statusCode },
+				details: {
+					sql_state: driver.code,
+					table: driver.table,
+					constraint: driver.constraint,
+					column: driver.column,
+					key: extractConstraintField(driver),
+				},
+			},
+		);
+	} catch {
+		// A failing logger costs this line, never the 4xx envelope.
+	}
 };
 
 const responseHeaders = (
@@ -903,6 +935,7 @@ export const router = <O extends SenlyOptions>(ctx: PaymentContext<O>) => {
 			const persistenceError = createPersistenceApiError(thrown);
 
 			if (persistenceError) {
+				logPersistenceRefusal(ctx.logger, request, requestId, persistenceError);
 				return serializeApiError(persistenceError, requestId);
 			}
 
