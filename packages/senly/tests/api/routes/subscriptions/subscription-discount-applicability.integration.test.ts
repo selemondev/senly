@@ -5,17 +5,19 @@ import {
 	CollectionMethod,
 	Currency,
 	Discount,
+	DiscountDuration,
 	Price,
 	Product,
 } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import { voidInvoice } from "@/core/api/routes/invoices/index";
 import {
 	createSubscription,
 	updateSubscription,
 } from "@/core/api/routes/subscriptions/index";
-import { stripPrefix } from "@/core/db/utils";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import type {
 	DiscountCreateRequest,
@@ -445,6 +447,151 @@ describe.skipIf(skip !== null)(
 					],
 				});
 				expect(result).toEqual({ applicable: true, eligible: [false, true] });
+			});
+		});
+
+		describe("void", () => {
+			const voidFirstInvoiceOf = async (subscriptionId: string) => {
+				const { rows } = await kit.pool.query<{ id: string }>(
+					"select id from invoices where subscription_id = $1 order by created_at limit 1",
+					[stripPrefix(subscriptionId)],
+				);
+				const voided = await invoke<{ status: string }>(
+					voidInvoice(rateLimiters),
+					{
+						method: "POST",
+						params: { id: addPrefix("invoices", rows[0]!.id) },
+					},
+				);
+				expect(voided.status).toBe("VOID");
+			};
+
+			test("voiding the only invoice that redeemed a max_uses=1 discount frees it for the next customer", async () => {
+				const plan = await seedPlan(20_000);
+				const discount = await seedDiscount({ value: 50, max_uses: 1 });
+				const first = await create({
+					customer_id: (await seedCustomer()).id,
+					items: [{ price_id: plan.price.id }],
+					discount_id: discount.id,
+				});
+				expect((await firstInvoiceOf(first.id))?.total).toBe(10_000);
+
+				await voidFirstInvoiceOf(first.id);
+				const second = await create({
+					customer_id: (await seedCustomer()).id,
+					items: [{ price_id: plan.price.id }],
+					discount_id: discount.id,
+				});
+
+				expect({
+					secondTotal: (await firstInvoiceOf(second.id))?.total,
+					redemptions: await redemptionsOf(discount.id),
+				}).toEqual({ secondTotal: 10_000, redemptions: 1 });
+			});
+
+			test("voiding a customer's discounted invoice frees that customer's max_uses_per_customer slot", async () => {
+				const plan = await seedPlan(20_000);
+				const customer = await seedCustomer();
+				const discount = await seedDiscount({
+					value: 50,
+					max_uses_per_customer: 1,
+				});
+				const first = await create({
+					customer_id: customer.id,
+					items: [{ price_id: plan.price.id }],
+					discount_id: discount.id,
+				});
+
+				await voidFirstInvoiceOf(first.id);
+				const second = await create({
+					customer_id: customer.id,
+					items: [{ price_id: plan.price.id }],
+					discount_id: discount.id,
+				});
+
+				expect({
+					secondTotal: (await firstInvoiceOf(second.id))?.total,
+					redemptions: await redemptionsOf(discount.id),
+				}).toEqual({ secondTotal: 10_000, redemptions: 1 });
+			});
+
+			test("voiding an invoice that redeemed nothing keeps the customer's other redemptions", async () => {
+				const plan = await seedPlan(20_000);
+				const other = await seedPlan(5_000);
+				const customer = await seedCustomer();
+				const discount = await seedDiscount({ value: 50, max_uses: 1 });
+				await create({
+					customer_id: customer.id,
+					items: [{ price_id: plan.price.id }],
+					discount_id: discount.id,
+				});
+				const undiscounted = await create({
+					customer_id: customer.id,
+					items: [{ price_id: other.price.id }],
+				});
+
+				await voidFirstInvoiceOf(undiscounted.id);
+
+				expect(await redemptionsOf(discount.id)).toBe(1);
+			});
+
+			const renew = async (subscriptionId: string) => {
+				expect(
+					await kit.internalAdapter.advanceSubscriptionPeriod(subscriptionId),
+				).not.toBeNull();
+				const invoice =
+					await kit.internalAdapter.createRenewalInvoice(subscriptionId);
+				if (!invoice) throw new Error("renewal created no invoice");
+				return invoice;
+			};
+
+			test("voiding the first discounted invoice after a renewal used the discount keeps its duration and slot", async () => {
+				const plan = await seedPlan(10_000);
+				const discount = await seedDiscount({
+					value: 50,
+					max_uses: 1,
+					duration: DiscountDuration.REPEATING,
+					duration_in_months: 2,
+				});
+				const subscription = await create({
+					customer_id: (await seedCustomer()).id,
+					items: [{ price_id: plan.price.id }],
+					discount_id: discount.id,
+				});
+				const second = await renew(subscription.id);
+
+				await voidFirstInvoiceOf(subscription.id);
+				const redemptionsAfterVoid = await redemptionsOf(discount.id);
+				const third = await renew(subscription.id);
+
+				expect({
+					second: second.discount,
+					redemptionsAfterVoid,
+					third: third.discount,
+				}).toEqual({ second: 5000, redemptionsAfterVoid: 1, third: 0 });
+			});
+
+			test("voiding every invoice that used a subscription's discount frees its slot", async () => {
+				const plan = await seedPlan(10_000);
+				const discount = await seedDiscount({
+					value: 50,
+					max_uses: 1,
+					duration: DiscountDuration.FOREVER,
+				});
+				const subscription = await create({
+					customer_id: (await seedCustomer()).id,
+					items: [{ price_id: plan.price.id }],
+					discount_id: discount.id,
+				});
+				const second = await renew(subscription.id);
+
+				await voidFirstInvoiceOf(subscription.id);
+				await invoke<{ status: string }>(voidInvoice(rateLimiters), {
+					method: "POST",
+					params: { id: second.id },
+				});
+
+				expect(await redemptionsOf(discount.id)).toBe(0);
 			});
 		});
 	},
