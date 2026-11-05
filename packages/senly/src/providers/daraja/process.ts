@@ -131,7 +131,7 @@ const evaluateC2BValidation = async (
 			validation_enabled: true,
 			validation_response: buildC2BValidationResponse({
 				accepted: false,
-				result_code: "C2B00011",
+				result_code: "C2B00015",
 			}),
 		};
 	}
