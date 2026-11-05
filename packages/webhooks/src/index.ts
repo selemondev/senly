@@ -74,6 +74,8 @@ export type VerifyWebhookResult<T = unknown> =
 	| FailedWebhookVerification;
 
 const HMAC_KEY_ALGORITHM = { name: "HMAC", hash: "SHA-256" } as const;
+const V1_SIGNATURE_PATTERN =
+	/^v1,((?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?)$/;
 const textEncoder = new TextEncoder();
 
 const decodeBase64 = (value: string): Uint8Array<ArrayBuffer> => {
@@ -279,15 +281,11 @@ export const verify = async (
 	const content = textEncoder.encode(`${msgId}.${ts}.${body}`);
 
 	for (const candidate of msgSignature.split(" ")) {
-		const [version, hash] = candidate.split(",");
-		if (version !== "v1" || !hash) continue;
+		const hash = V1_SIGNATURE_PATTERN.exec(candidate)?.[1];
+		if (!hash) continue;
 
-		try {
-			if (await subtle.verify("HMAC", key, decodeBase64(hash), content)) {
-				return;
-			}
-		} catch {
-			continue;
+		if (await subtle.verify("HMAC", key, decodeBase64(hash), content)) {
+			return;
 		}
 	}
 
