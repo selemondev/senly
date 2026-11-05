@@ -711,6 +711,32 @@ export const updateInvoice = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"409": {
+							description: "Invoice was finalized while it was being updated",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: {
+										type: "object",
+										properties: {
+											error: {
+												type: "object",
+												properties: {
+													type: {
+														type: "string",
+														enum: ["invalid_request_error"],
+													},
+													code: { type: "string", enum: ["INVOICE_NOT_DRAFT"] },
+													message: { type: "string" },
+													request_id: { type: "string" },
+												},
+												required: ["type", "code", "message", "request_id"],
+											},
+										},
+									},
+								},
+							},
+						},
 						"404": {
 							description: "Invoice not found",
 							headers: { ...commonHeaders },
@@ -805,14 +831,31 @@ export const updateInvoice = (rateLimiter: RateLimiters) =>
 							ctx.context.adapter,
 							ctx.context.internalAdapter,
 							{
-								execute: () => {
-									return ctx.context.internalAdapter.updateInvoice(id, {
-										description,
-										collection_method,
-										days_until_due,
-										auto_advance,
-										metadata,
-									});
+								execute: async () => {
+									const updated =
+										await ctx.context.internalAdapter.updateDraftInvoice(id, {
+											description,
+											collection_method,
+											days_until_due,
+											auto_advance,
+											metadata,
+										});
+									if (updated) return updated;
+									const current =
+										await ctx.context.internalAdapter.findInvoiceById(id);
+									if (!current) {
+										throw new ApiError(
+											`No invoice found with id: '${id}'`,
+											"INVOICE_NOT_FOUND",
+											404,
+										);
+									}
+									throw new ApiError(
+										`Invoice '${id}' became '${current.status}' while it was being updated and can only be updated in DRAFT status`,
+										"INVOICE_NOT_DRAFT",
+										409,
+										{ status: current.status },
+									);
 								},
 								event: (invoice) => ({
 									type: EventsEnum.INVOICE_UPDATED,
