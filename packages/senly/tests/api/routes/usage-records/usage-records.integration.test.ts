@@ -13,11 +13,13 @@ import {
 import { uuidv7 } from "uuidv7";
 import {
 	afterAll,
+	afterEach,
 	beforeAll,
 	beforeEach,
 	describe,
 	expect,
 	test,
+	vi,
 } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
@@ -77,6 +79,10 @@ describe.skipIf(skip !== null)("POST /usage_records (real PostgreSQL)", () => {
 
 	beforeEach(async () => {
 		await kit.reset();
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
 	});
 
 	const report = async (body: Record<string, unknown>) => {
@@ -179,6 +185,38 @@ describe.skipIf(skip !== null)("POST /usage_records (real PostgreSQL)", () => {
 				body: { error: { code: "SUBSCRIPTION_NOT_ACTIVE" } },
 			});
 			expect(await storedQuantities(itemId)).toEqual([]);
+		},
+	);
+
+	test.for([
+		{ periodStart: "2030-01-01T00:00:00.400Z", status: 201, stored: [5] },
+		{ periodStart: "2030-01-01T00:00:00.500Z", status: 201, stored: [5] },
+		{ periodStart: "2030-01-01T00:00:00.501Z", status: 400, stored: [] },
+	])(
+		"usage reported without recorded_at at 00:00:00.500 into a period starting at $periodStart answers $status",
+		async ({ periodStart, status, stored }) => {
+			const { subscription, itemId } = await seedUsageSubscription(
+				SubscriptionStatus.ACTIVE,
+			);
+			await kit.pool.query(
+				"update subscriptions set current_period_start = $2, current_period_end = $3 where id = $1",
+				[
+					stripPrefix(subscription.id),
+					new Date(periodStart),
+					new Date("2030-02-01T00:00:00.400Z"),
+				],
+			);
+			vi.useFakeTimers({ toFake: ["Date"] });
+			vi.setSystemTime(new Date("2030-01-01T00:00:00.500Z"));
+
+			const reported = await report({
+				subscription_item_id: itemId,
+				quantity: 5,
+				idempotency_key: uuidv7(),
+			});
+
+			expect(reported.status, JSON.stringify(reported.body)).toBe(status);
+			expect(await storedQuantities(itemId)).toEqual(stored);
 		},
 	);
 });
