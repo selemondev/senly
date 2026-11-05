@@ -49,6 +49,7 @@ import {
 	completeIdempotencyRecord,
 	getIdempotencyReplay,
 	hashIdempotencyRequest,
+	readIdempotencyKey,
 } from "@/core/idempotency";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
@@ -493,11 +494,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 				checkout,
 			} = ctx.body;
 
-			const idempotencyKey =
-				(
-					ctx.getHeader("idempotency-key") ??
-					ctx.request?.headers.get("idempotency-key")
-				)?.trim() ?? "";
+			const idempotencyKey = readIdempotencyKey(ctx) ?? "";
 			const idempotencyScope = `checkout_session.create:${customer_id}`;
 			if (!idempotencyKey) {
 				throw new IdempotencyKeyRequiredError(idempotencyScope);
