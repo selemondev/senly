@@ -238,6 +238,14 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Wait for the payment intent to reach a final state before charging again.",
 		"Check GET /payment_intents/:id until it reaches a final state; never charge again while PROCESSING.",
 	),
+	TIMESTAMP_IN_FUTURE: refusal(
+		"Send the time the usage happened as the event timestamp, at most 5 minutes after the server's current time.",
+		"Do not resend this event as is; set timestamp to the time the usage happened, then send it again.",
+	),
+	TIMESTAMP_TOO_OLD: refusal(
+		"Send meter events within 35 days of the usage they record.",
+		"Do not resend this event; usage older than 35 days is no longer accepted as a meter event.",
+	),
 	TEST_CLOCKS_DISABLED: refusal(
 		"Set testClocks: true in createSenly and run the app with NODE_ENV=development.",
 		"Do not retry; set testClocks: true in createSenly and NODE_ENV=development, then send the request again.",

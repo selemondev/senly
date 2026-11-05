@@ -4,6 +4,7 @@
     "manual-setup",
     "ui",
     "cli",
+    "metering",
     "test-clocks",
     "logging-and-errors",
     "errors",
