@@ -335,11 +335,12 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 					async () => {
 						if (
 							subscription.status !== "ACTIVE" &&
-							subscription.status !== "TRIALING"
+							subscription.status !== "TRIALING" &&
+							subscription.status !== "PAST_DUE"
 						) {
 							throw new ApiError(
 								`Cannot report usage for a subscription in ${subscription.status} status. ` +
-									`Subscription must be ACTIVE or TRIALING.`,
+									`Subscription must be ACTIVE, TRIALING or PAST_DUE.`,
 								"SUBSCRIPTION_NOT_ACTIVE",
 								400,
 							);

@@ -1,0 +1,184 @@
+import { randomUUID } from "node:crypto";
+
+import { ApiError, EndpointError } from "@senly/errors";
+import {
+	CollectionMethod,
+	Currency,
+	Model,
+	Price,
+	Product,
+	SubscriptionStatus,
+	UsageAggregation,
+} from "@senly/shared";
+import { uuidv7 } from "uuidv7";
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	test,
+} from "vitest";
+
+import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import { createUsageRecord } from "@/core/api/routes/usage-records/index";
+import { stripPrefix } from "@/core/db/utils";
+import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
+import type { PaymentContext } from "@/core/types/context";
+import type { RateLimiters } from "@/core/types/redis";
+import type { TestDatabase } from "@/test-support/pg-harness";
+import {
+	createTestDatabase,
+	integrationUnavailableReason,
+} from "@/test-support/pg-harness";
+
+const skip = integrationUnavailableReason();
+const passthrough = createPaymentMiddleware(async () => ({}));
+const rateLimiters = {
+	read: passthrough,
+	create: passthrough,
+	update: passthrough,
+	delete: passthrough,
+} as unknown as RateLimiters;
+
+type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+
+describe.skipIf(skip !== null)("POST /usage_records (real PostgreSQL)", () => {
+	let kit: TestDatabase;
+	let context: PaymentContext;
+	let seq = 0;
+
+	beforeAll(async () => {
+		kit = await createTestDatabase();
+		context = {
+			options: { version: "2026-08-27" },
+			version: "2026-08-27",
+			appName: "test",
+			baseURL: "https://merchant.example.com",
+			tunnelURL: "",
+			adapter: kit.adapter,
+			internalAdapter: kit.internalAdapter,
+			runtimeEvents: { emit: <T>(value: T) => value },
+			requestId: "usage-records-test",
+			plugins: [],
+			pluginEvents: {},
+			logger: {
+				debug: () => {},
+				info: () => {},
+				warn: () => {},
+				error: () => {},
+			},
+		} as unknown as PaymentContext;
+	}, 120_000);
+
+	afterAll(async () => {
+		await kit?.teardown();
+	});
+
+	beforeEach(async () => {
+		await kit.reset();
+	});
+
+	const report = async (body: Record<string, unknown>) => {
+		try {
+			const response = (await (
+				createUsageRecord(rateLimiters) as unknown as DirectEndpoint
+			)({ body, context, asResponse: true })) as Response;
+			return { status: response.status, body: await response.json() };
+		} catch (error) {
+			const cause = error instanceof EndpointError ? error.cause : error;
+			if (!(cause instanceof ApiError)) throw error;
+			return {
+				status: cause.statusCode,
+				body: { error: { code: cause.errorCode } },
+			};
+		}
+	};
+
+	const seedUsageSubscription = async (status: SubscriptionStatus) => {
+		seq += 1;
+		const product = await kit.internalAdapter.createProduct(
+			productCreateRequestSchema.parse({
+				name: `Plan ${seq}`,
+				type: Product.SERVICE,
+			}),
+		);
+		const price = await kit.internalAdapter.createPrice(
+			priceCreateSchema.parse({
+				product_id: product.id,
+				currency: Currency.KES,
+				type: Price.RECURRING,
+				pricing_model: Model.TIERED,
+				usage_aggregation: UsageAggregation.SUM,
+				billing_interval: "MONTH",
+				billing_interval_count: 1,
+			}),
+		);
+		await kit.internalAdapter.createPriceTiers(price.id, [
+			{ up_to: 10, unit_amount: 100, flat_amount: 0 },
+			{ up_to: null, unit_amount: 50, flat_amount: 0 },
+		]);
+		const customer = await kit.internalAdapter.createCustomer({
+			email: `usage-records-${seq}@example.com`,
+			first_name: "Akinyi",
+			phone_number: `+2547${String(seq).padStart(8, "0")}`,
+			external_id: `user_${randomUUID()}`,
+		});
+		const subscription = await kit.internalAdapter.createSubscription({
+			customer_id: customer.id,
+			items: [{ price_id: price.id, quantity: 1 }],
+			collection_method: CollectionMethod.SEND_INVOICE,
+			days_until_due: 7,
+			cancel_at_period_end: false,
+		});
+		await kit.pool.query(
+			"update subscriptions set status = $2, current_period_start = current_period_start - interval '1 day' where id = $1",
+			[stripPrefix(subscription.id), status],
+		);
+		return { subscription, itemId: subscription.items[0]!.id };
+	};
+
+	const storedQuantities = async (itemId: string) => {
+		const { rows } = await kit.pool.query<{ quantity: number }>(
+			"select quantity from usage_records where subscription_item_id = $1 order by created_at",
+			[stripPrefix(itemId)],
+		);
+		return rows.map((row) => row.quantity);
+	};
+
+	test("usage reported while the subscription is PAST_DUE is recorded", async () => {
+		const { itemId } = await seedUsageSubscription(SubscriptionStatus.PAST_DUE);
+
+		const reported = await report({
+			subscription_item_id: itemId,
+			quantity: 5,
+			idempotency_key: uuidv7(),
+		});
+
+		expect(reported.status, JSON.stringify(reported.body)).toBe(201);
+		expect(await storedQuantities(itemId)).toEqual([5]);
+	});
+
+	test.for([
+		SubscriptionStatus.CANCELED,
+		SubscriptionStatus.UNPAID,
+		SubscriptionStatus.PAUSED,
+	])(
+		"usage reported while the subscription is %s is refused",
+		async (status) => {
+			const { itemId } = await seedUsageSubscription(status);
+
+			const reported = await report({
+				subscription_item_id: itemId,
+				quantity: 5,
+				idempotency_key: uuidv7(),
+			});
+
+			expect(reported).toEqual({
+				status: 400,
+				body: { error: { code: "SUBSCRIPTION_NOT_ACTIVE" } },
+			});
+			expect(await storedQuantities(itemId)).toEqual([]);
+		},
+	);
+});
