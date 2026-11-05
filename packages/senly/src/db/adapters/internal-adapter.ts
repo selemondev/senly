@@ -1034,6 +1034,13 @@ type InvoiceLineItemFinder = (
 
 const INVOICE_LINE_PAGE = 100;
 
+const SUBSCRIPTION_ITEM_PAGE = 500;
+
+const ENDED_SUBSCRIPTION_STATUSES = [
+	SubscriptionStatus.CANCELED,
+	SubscriptionStatus.INCOMPLETE_EXPIRED,
+];
+
 const findAllInvoiceLines = async (
 	findManyFn: InvoiceLineItemFinder,
 	where: Where[],
@@ -2749,6 +2756,37 @@ export const createInternalAdapter = (
 			{ updated_at: realClock.now() },
 		);
 		return (subscription?.status as SubscriptionStatus | undefined) ?? null;
+	};
+
+	const findLiveSubscriptionWithItems = async (
+		itemFilter: Where[],
+	): Promise<DbSubscription | null> => {
+		for (let offset = 0; ; offset += SUBSCRIPTION_ITEM_PAGE) {
+			const items = await findMany("subscription_items", itemFilter, {
+				limit: SUBSCRIPTION_ITEM_PAGE,
+				offset,
+				sortBy: { field: "id", direction: "asc" },
+			});
+			if (items.length === 0) return null;
+			const [live] = await findMany(
+				"subscriptions",
+				[
+					{
+						field: "id",
+						value: [...new Set(items.map((item) => item.subscription_id))],
+						operator: "in",
+					},
+					{
+						field: "status",
+						value: ENDED_SUBSCRIPTION_STATUSES,
+						operator: "not_in",
+					},
+				],
+				{ limit: 1 },
+			);
+			if (live) return live;
+			if (items.length < SUBSCRIPTION_ITEM_PAGE) return null;
+		}
 	};
 
 	const lockDraftInvoice = async (invoiceId: string): Promise<DbInvoice> => {
@@ -4484,6 +4522,23 @@ export const createInternalAdapter = (
 
 		deletePriceTiersByPrice: async (priceId: string): Promise<void> => {
 			await removeMany("price_tiers", [{ field: "price_id", value: priceId }]);
+		},
+		lockPriceTiersForChange: async (priceId: string): Promise<void> => {
+			await findMany("prices", [{ field: "id", value: priceId }], {
+				limit: 1,
+				lock: "update",
+			});
+			const live = await findLiveSubscriptionWithItems([
+				{ field: "price_id", value: priceId },
+			]);
+			if (live) {
+				throw new ApiError(
+					`Price '${addPrefix("prices", priceId)}' is used by subscription '${addPrefix("subscriptions", live.id)}' in ${live.status} status, so its tiers cannot change`,
+					"PRICE_HAS_ACTIVE_SUBSCRIPTIONS",
+					409,
+					{ subscription_id: addPrefix("subscriptions", live.id) },
+				);
+			}
 		},
 		replacePriceTiers: async (
 			priceId: string,
@@ -6551,57 +6606,6 @@ export const createInternalAdapter = (
 
 			const itemsBySubscription = new Map<string, typeof items>();
 			for (const item of items) {
-				const existing = itemsBySubscription.get(item.subscription_id) ?? [];
-				existing.push(item);
-				itemsBySubscription.set(item.subscription_id, existing);
-			}
-
-			return subscriptions.map((sub) => {
-				const subItems = itemsBySubscription.get(sub.id) ?? [];
-				return subscriptionResponse(sub, subItems, prices);
-			});
-		},
-
-		findSubscriptionsByPrice: async (priceId, status) => {
-			const items = await findMany("subscription_items", [
-				{ field: "price_id", value: priceId },
-			]);
-
-			if (items.length === 0) {
-				return [];
-			}
-
-			const subscriptionIds = [
-				...new Set(items.map((item) => item.subscription_id)),
-			];
-			const filters: Where[] = [
-				{ field: "id", value: subscriptionIds, operator: "in" },
-			];
-			if (status) {
-				filters.push({ field: "status", value: status });
-			}
-
-			const subscriptions = await findMany("subscriptions", filters);
-			if (!subscriptions.length) {
-				return [];
-			}
-
-			const matchedItems = items.filter((item) =>
-				subscriptions.some(
-					(subscription) => subscription.id === item.subscription_id,
-				),
-			);
-
-			const priceIds = [...new Set(matchedItems.map((item) => item.price_id))];
-			const prices =
-				priceIds.length > 0
-					? await findMany("prices", [
-							{ field: "id", value: priceIds, operator: "in" },
-						])
-					: [];
-
-			const itemsBySubscription = new Map<string, typeof matchedItems>();
-			for (const item of matchedItems) {
 				const existing = itemsBySubscription.get(item.subscription_id) ?? [];
 				existing.push(item);
 				itemsBySubscription.set(item.subscription_id, existing);
