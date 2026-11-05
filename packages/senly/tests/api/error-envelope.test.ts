@@ -62,6 +62,15 @@ const testContext = {
 				"/probe/503",
 				() => new ApiError("Queues off.", "SERVICE_UNAVAILABLE", 503),
 			),
+			databaseDown: throwing(
+				"/probe/503-database",
+				() => new ApiError("Database off.", "DATABASE_UNAVAILABLE", 503),
+			),
+			throttledUnavailable: throwing("/probe/503-retry-after", () => {
+				const error = new ApiError("Busy.", "SERVICE_UNAVAILABLE", 503);
+				error.headers = { "Retry-After": "7" };
+				return error;
+			}),
 			typed: throwing(
 				"/probe/typed",
 				() =>
@@ -182,6 +191,34 @@ describe("error envelope", () => {
 			wait_seconds: 30,
 			needs_customer: false,
 		});
+	});
+
+	test.each([
+		["/probe/503", "SERVICE_UNAVAILABLE"],
+		["/probe/503-database", "DATABASE_UNAVAILABLE"],
+	])("sends Retry-After 30 on %s (%s)", async (path, code) => {
+		const response = await handler(new Request(`${BASE}${path}`));
+		const { error } = await response.json();
+
+		expect(response.status).toBe(503);
+		expect(error.code).toBe(code);
+		expect(response.headers.get("Retry-After")).toBe("30");
+		expect(error.agent.wait_seconds).toBe(30);
+	});
+
+	test("keeps the Retry-After a 503 was thrown with", async () => {
+		const response = await handler(
+			new Request(`${BASE}/probe/503-retry-after`),
+		);
+
+		expect(response.headers.get("Retry-After")).toBe("7");
+	});
+
+	test("sends no Retry-After on a 409 or a 500", async () => {
+		for (const status of [409, 500]) {
+			const response = await handler(new Request(`${BASE}/probe/${status}`));
+			expect(response.headers.get("Retry-After"), String(status)).toBeNull();
+		}
 	});
 
 	test("carries the registry's action and agent block for a payment error code", async () => {
