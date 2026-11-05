@@ -72,7 +72,8 @@ export interface UncollectibleInvoice {
 export type InvoicePaymentCancellationReason =
 	| "invoice_voided"
 	| "invoice_marked_uncollectible"
-	| "checkout_session_expired";
+	| "checkout_session_expired"
+	| "invoice_collection_stopped";
 
 export const cancelUnsentPaymentIntentInTransaction = async (
 	internalAdapter: InternalAdapter,

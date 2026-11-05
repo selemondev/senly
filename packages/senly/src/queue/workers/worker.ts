@@ -65,9 +65,14 @@ import {
 	resumeAutomaticRefund,
 	runInvoicePaymentEffects,
 } from "@/core/invoices/settle-invoice";
-import type { VoidedInvoice } from "@/core/invoices/void-invoice";
+import type {
+	CanceledInvoicePaymentIntent,
+	VoidedInvoice,
+} from "@/core/invoices/void-invoice";
 import {
 	IN_FLIGHT_PAYMENT_INTENT_STATUSES,
+	cancelUnsentPaymentIntentInTransaction,
+	runCanceledInvoicePaymentIntentEffects,
 	runVoidedInvoiceEffects,
 	voidSubscriptionInvoicesInTransaction,
 } from "@/core/invoices/void-invoice";
@@ -2581,6 +2586,7 @@ const finalizeDraftInvoice = async (
 	const { data } = job.data as Extract<InvoiceJobData, { type: "finalize" }>;
 
 	if (invoice.status !== "DRAFT") return;
+	if (invoice.subscription_id && !invoice.auto_advance) return;
 	if (await isCollectionSuspended(internalAdapter, invoice.subscription_id)) {
 		return;
 	}
@@ -2720,7 +2726,7 @@ const autoChargeInvoice = async (
 ) => {
 	const { data } = job.data as Extract<InvoiceJobData, { type: "auto_charge" }>;
 
-	if (invoice.status !== "OPEN") return;
+	if (invoice.status !== "OPEN" || !invoice.auto_advance) return;
 	if (invoice.amount_due <= 0) return;
 	if (await isCollectionSuspended(internalAdapter, invoice.subscription_id)) {
 		return;
@@ -2893,11 +2899,35 @@ const autoChargeInvoice = async (
 		type: "CONFIRM",
 	});
 
+	const confirmRequestId = `job:${job.id}`;
+	let stoppedPaymentIntent: CanceledInvoicePaymentIntent | null = null;
 	const paymentIntentConfirmed = await atomicStateChange(
 		adapter,
 		internalAdapter,
 		{
-			execute: () => internalAdapter.confirmPaymentIntent(paymentIntent.id),
+			execute: async () => {
+				const confirmed = await internalAdapter.confirmPaymentIntent(
+					paymentIntent.id,
+					undefined,
+					{ require_auto_advance: true },
+				);
+				if (!confirmed && shouldCreatePaymentIntent) {
+					stoppedPaymentIntent = await cancelUnsentPaymentIntentInTransaction(
+						internalAdapter,
+						paymentIntent,
+						{
+							apiVersion: context.version,
+							requestId: confirmRequestId,
+							audit: {
+								actor_type: AuditActor.SYSTEM,
+								...getWorkerAuditMetadata(confirmRequestId),
+							},
+						},
+						"invoice_collection_stopped",
+					);
+				}
+				return confirmed;
+			},
 			event: (updatedPaymentIntent) =>
 				updatedPaymentIntent
 					? {
@@ -2920,7 +2950,16 @@ const autoChargeInvoice = async (
 	);
 
 	const confirmedPaymentIntent = paymentIntentConfirmed.result;
-	if (!confirmedPaymentIntent) return;
+	if (!confirmedPaymentIntent) {
+		if (stoppedPaymentIntent) {
+			await runCanceledInvoicePaymentIntentEffects(
+				context,
+				[stoppedPaymentIntent],
+				"invoice_collection_stopped",
+			);
+		}
+		return;
+	}
 
 	await runWorkerPostCommitEffects(
 		context,
@@ -3033,6 +3072,7 @@ export const runInvoiceDunningAction = async (
 ): Promise<InvoiceDunningOutcome> => {
 	if (
 		invoice.status !== "OPEN" ||
+		!invoice.auto_advance ||
 		invoice.collection_method !== "SEND_INVOICE" ||
 		invoice.due_date === null
 	) {
