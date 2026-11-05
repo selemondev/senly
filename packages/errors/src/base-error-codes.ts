@@ -51,6 +51,11 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	TIERS_MAX_EXCEEDED: "Maximum number of tiers exceeded",
 	NO_TIERS_FOUND: "No price tiers found for this price",
 	DISCOUNT_NOT_FOUND: "Discount not found",
+	DISCOUNT_NOT_STARTED: "Discount has not started yet",
+	DISCOUNT_EXPIRED: "Discount has expired",
+	DISCOUNT_MAX_USES_REACHED: "Discount has reached its maximum redemptions",
+	DISCOUNT_CUSTOMER_LIMIT_REACHED:
+		"Customer has reached the maximum redemptions of this discount",
 	SUBSCRIPTION_NOT_FOUND: "Subscription not found",
 	SUBSCRIPTION_NOT_ACTIVE: "Subscription is not in an active state",
 	SUBSCRIPTION_ITEM_NOT_FOUND: "Subscription item not found",

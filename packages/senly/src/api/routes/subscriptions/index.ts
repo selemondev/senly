@@ -43,7 +43,9 @@ import {
 import { syncSubscriptionBenefits } from "@/core/benefits/plan-change";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { nowUnix, realClock, runWithClock } from "@/core/context/clock";
+import { stripPrefix } from "@/core/db/utils";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
+import { assertDiscountAttachable } from "@/core/discounts/attachable";
 import type { VoidedInvoice } from "@/core/invoices/void-invoice";
 import {
 	runVoidedInvoiceEffects,
@@ -866,6 +868,12 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 									applicability.code === "DISCOUNT_NOT_FOUND" ? 404 : 400,
 								);
 							}
+
+							await assertDiscountAttachable(
+								ctx.context.internalAdapter,
+								discount,
+								customer_id,
+							);
 						}
 
 						const { result, event } = await atomicStateChange(
@@ -1398,6 +1406,17 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 							applicability.message,
 							applicability.code,
 							applicability.code === "DISCOUNT_NOT_FOUND" ? 404 : 400,
+						);
+					}
+
+					if (
+						stripPrefix(discount_id) !== stripPrefix(existing.discount_id ?? "")
+					) {
+						await assertDiscountAttachable(
+							ctx.context.internalAdapter,
+							discount,
+							existing.customer_id,
+							existing.id,
 						);
 					}
 				}
