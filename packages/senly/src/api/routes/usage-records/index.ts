@@ -1,4 +1,4 @@
-import { ApiError } from "@senly/errors";
+import { ApiError, IdempotencyKeyReuseError } from "@senly/errors";
 import { AuditAction, AuditActor, EventsEnum, Model } from "@senly/shared";
 
 import {
@@ -27,10 +27,12 @@ import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { realClock, runWithClock } from "@/core/context/clock";
-import { violatesConstraint } from "@/core/idempotency";
+import { stripPrefix } from "@/core/db/utils";
+import { stableStringify, violatesConstraint } from "@/core/idempotency";
 import type {
 	UsageRecordCreateRequest,
 	UsageRecordListRequest,
+	UsageRecordResponse,
 } from "@/core/schemas";
 import {
 	usageRecordCreateSchema,
@@ -123,6 +125,23 @@ const emitUsageRecordFailure = (
 const isUsageRecordIdempotencyConflict = (cause: unknown): boolean =>
 	violatesConstraint(cause, "usage_records_idempotency_key_idx");
 
+const assertSameUsageRecordRequest = (
+	stored: UsageRecordResponse,
+	request: UsageRecordCreateRequest,
+) => {
+	if (
+		stripPrefix(stored.subscription_item_id) !==
+			stripPrefix(request.subscription_item_id) ||
+		stored.quantity !== request.quantity ||
+		(request.recorded_at !== undefined &&
+			stored.recorded_at !== request.recorded_at) ||
+		stableStringify(stored.metadata ?? {}) !==
+			stableStringify(request.metadata ?? {})
+	) {
+		throw new IdempotencyKeyReuseError("usage_record.create");
+	}
+};
+
 const usageRecordResponseOpenApiSchema: BetterCallOpenAPISchema = {
 	type: "object",
 	properties: {
@@ -211,8 +230,9 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 											type: "string",
 											format: "uuid",
 											description:
-												"Required unique key to prevent duplicate usage records. If a record with this " +
-												"key already exists for this subscription item, the existing record is returned.",
+												"Required unique key to prevent duplicate usage records. A repeat with the same " +
+												"subscription_item_id, quantity, recorded_at and metadata returns the existing record with 409; " +
+												"a repeat with any of them changed returns 400 IDEMPOTENCY_KEY_REUSE.",
 										},
 										metadata: {
 											type: "object",
@@ -249,6 +269,7 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 										"NOT_USAGE_BASED",
 										"SUBSCRIPTION_NOT_ACTIVE",
 										"RECORDED_AT_IN_FUTURE",
+										"IDEMPOTENCY_KEY_REUSE",
 										"RECORDED_AT_IN_INVOICED_PERIOD",
 									]),
 								},
@@ -268,7 +289,7 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"A usage record with this idempotency key already exists. " +
+								"A usage record with this idempotency key and the same body already exists. " +
 								"The existing record is returned.",
 							headers: { ...commonHeaders },
 							content: {
@@ -301,6 +322,7 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 						idempotency_key,
 					);
 				if (existingByKey) {
+					assertSameUsageRecordRequest(existingByKey, ctx.body);
 					return ctx.json(existingByKey, { status: 409 });
 				}
 
@@ -461,6 +483,7 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 						);
 
 					if (existingByKey) {
+						assertSameUsageRecordRequest(existingByKey, ctx.body);
 						return ctx.json(existingByKey, { status: 409 });
 					}
 
