@@ -353,7 +353,7 @@ describe("error envelope", () => {
 			expect(response.status).toBe(status);
 			expect(error).toMatchObject({ status, ...expected });
 			expect(Object.keys(error.context ?? {}).sort()).toEqual(
-				expected.context ? ["field"] : [],
+				"context" in expected ? ["field"] : [],
 			);
 			for (const fragment of DRIVER_TEXT) {
 				expect(text, fragment).not.toContain(fragment);
