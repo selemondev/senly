@@ -1078,17 +1078,7 @@ export const finalizeInvoice = (rateLimiter: RateLimiters) =>
 							type: "FINALIZE",
 						});
 
-						const lineItems =
-							await ctx.context.internalAdapter.findInvoiceItemsByInvoice(id);
-
-						if (lineItems.length === 0) {
-							throw new ApiError(
-								`Invoice '${id}' has no line items. Add at least one before finalizing.`,
-								"INVOICE_NO_LINE_ITEMS",
-								400,
-							);
-						}
-
+						let lineItemCount = 0;
 						const autoChargeQueues =
 							(auto_advance ?? existing.auto_advance) &&
 							existing.collection_method === "CHARGE_AUTOMATICALLY"
@@ -1104,6 +1094,26 @@ export const finalizeInvoice = (rateLimiter: RateLimiters) =>
 							ctx.context.internalAdapter,
 							{
 								execute: async () => {
+									const lineCount =
+										await ctx.context.internalAdapter.lockDraftInvoiceLineCount(
+											id,
+										);
+									if (lineCount === null) {
+										throw new ApiError(
+											`Invoice '${id}' left DRAFT status concurrently and can no longer be finalized`,
+											"INVALID_STATUS_TRANSITION",
+											409,
+										);
+									}
+									if (lineCount === 0) {
+										throw new ApiError(
+											`Invoice '${id}' has no line items. Add at least one before finalizing.`,
+											"INVOICE_NO_LINE_ITEMS",
+											400,
+										);
+									}
+									lineItemCount = lineCount;
+
 									const invoice =
 										await ctx.context.internalAdapter.finalizeInvoice(id, {
 											auto_advance,
@@ -1202,7 +1212,7 @@ export const finalizeInvoice = (rateLimiter: RateLimiters) =>
 										apiEvent,
 										details: {
 											previousStatus: existing.status,
-											lineItemCount: lineItems.length,
+											lineItemCount,
 											auto_advance: auto_advance ?? null,
 										},
 									}),

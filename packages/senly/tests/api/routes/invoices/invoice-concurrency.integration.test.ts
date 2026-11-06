@@ -26,6 +26,7 @@ import {
 	updateInvoice,
 	voidInvoice,
 } from "@/core/api/routes/invoices/index";
+import { getCurrentDBAdapterAsyncLocalStorage } from "@/core/context/transaction";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { paymentRegistry } from "@/core/payments/registry";
 import type { PaymentContext } from "@/core/types/context";
@@ -225,6 +226,70 @@ describe.skipIf(skip !== null)(
 				[invoiceId],
 			);
 			expect(rows[0]!.n).toBe(0);
+		});
+
+		test("a line delete that starts while finalize holds the draft cannot leave an empty invoice PAID", async () => {
+			const { customerId } = await seedCustomer();
+			const invoiceId = await seedDraft(customerId);
+			const [line] =
+				await kit.internalAdapter.findInvoiceItemsByInvoice(invoiceId);
+			const storage = await getCurrentDBAdapterAsyncLocalStorage();
+			let deletion: Promise<string> | undefined;
+			let deletionSettled = false;
+			const racing = withAdapter({
+				finalizeInvoice: async (id, data) => {
+					deletion ??= storage
+						.exit(() =>
+							kit.internalAdapter.deleteInvoiceItem(stripPrefix(line!.id)),
+						)
+						.then(
+							() => "deleted",
+							(error: unknown) =>
+								error instanceof Error ? error.message : String(error),
+						)
+						.finally(() => {
+							deletionSettled = true;
+						});
+					await vi.waitFor(
+						async () => {
+							if (deletionSettled) return;
+							const { rows } = await kit.pool.query<{ n: number }>(
+								"select count(*)::int as n from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database()",
+							);
+							expect(rows[0]!.n).toBeGreaterThan(0);
+						},
+						{ timeout: 5_000, interval: 20 },
+					);
+					return kit.internalAdapter.finalizeInvoice(id, data);
+				},
+			});
+
+			const outcome = await post(
+				finalizeInvoice(rateLimiters),
+				invoiceId,
+				{},
+				racing,
+			);
+			const deleted = await deletion;
+
+			const { rows } = await kit.pool.query<{
+				status: string;
+				lines: number;
+				paid_events: number;
+			}>(
+				`select status,
+				        (select count(*)::int from invoice_line_items where invoice_id = invoices.id) as lines,
+				        (select count(*)::int from events where object_id = invoices.id::text and type = 'invoice.paid') as paid_events
+				   from invoices where id = $1`,
+				[invoiceId],
+			);
+			expect({ outcome, deleted, ...rows[0] }).toEqual({
+				outcome: "ok",
+				deleted: expect.stringContaining("not a draft"),
+				status: InvoiceStatus.OPEN,
+				lines: 1,
+				paid_events: 0,
+			});
 		});
 
 		test("forty concurrent finalizes open the invoice once and emit one finalized event", async () => {

@@ -715,6 +715,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			metadata?: Metadata;
 		},
 	): Promise<InvoiceResponse | null>;
+	lockDraftInvoiceLineCount(invoice_id: string): Promise<number | null>;
 	finalizeInvoice(
 		invoice_id: string,
 		data?: InvoiceFinalizeRequest,
