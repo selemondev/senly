@@ -56,6 +56,8 @@ export interface PaymentStatusCheckJobData {
 	provider_transaction_id: string;
 	attempt: number;
 	max_attempts: number;
+	merchant_request_id?: string;
+	initiation_attempt?: string;
 }
 
 export interface RefundInitiationJobData {
