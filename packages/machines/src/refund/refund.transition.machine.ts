@@ -45,10 +45,6 @@ const REFUND_ERROR_MAP: Record<string, { message: string; code: string }> = {
 		message: "Refund has already succeeded",
 		code: "REFUND_ALREADY_SUCCEEDED",
 	},
-	[`REFUND_SUCCEEDED:${RefundStatus.FAILED}`]: {
-		message: "Refund has failed — cannot mark as succeeded. Retry first.",
-		code: "REFUND_ALREADY_FAILED",
-	},
 	[`REFUND_SUCCEEDED:${RefundStatus.CANCELED}`]: {
 		message: "Refund has been canceled — cannot mark as succeeded",
 		code: "REFUND_ALREADY_CANCELED",

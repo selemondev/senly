@@ -21,6 +21,7 @@ export const refundMachine = createMachine({
 			on: {
 				RETRY: RefundStatus.PROCESSING,
 				CANCEL: RefundStatus.CANCELED,
+				REFUND_SUCCEEDED: RefundStatus.SUCCEEDED,
 			},
 		},
 		[RefundStatus.SUCCEEDED]: {
