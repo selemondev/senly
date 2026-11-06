@@ -70,7 +70,10 @@ const BEARER_GUARD = /bearer/i;
 const BEARER_PATTERN = /\bBearer\s+[\w.~+/=-]+/gi;
 const JWT_PATTERN = /\beyJ[\w-]{4,}\.[\w-]{4,}\.[\w-]+/g;
 const CARD_CANDIDATE_PATTERN = /(?<![\w:-])\d(?:[ -]?\d){12,18}(?![\w:-])/g;
-const DEFAULT_PHONE_PATTERNS = [/\+\d{9,15}\b/g, /\b(?:254|0)7\d{8}\b/g];
+const DEFAULT_PHONE_PATTERNS = [
+	/\+\d{9,15}\b/g,
+	/\b(?:254|0)(?:7\d|1[0-4])\d{7}\b/g,
+];
 const HAS_DIGIT = /\d/;
 
 const passesLuhn = (digits: string): boolean => {
