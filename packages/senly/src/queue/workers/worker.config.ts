@@ -89,6 +89,7 @@ import {
 	enqueueSubscriptionTrialEnd,
 	enqueueWebhookDelivery,
 } from "../queues/jobs";
+import { reportLedgerConservation } from "./ledger-conservation-log";
 import {
 	isWebhookDeliveryFailureLogged,
 	logWebhookDeliveryFailure,
@@ -744,25 +745,13 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						},
 					});
 				}
-				case "ledger_conservation_check": {
-					const violations = await checkLedgerConservation(adapter);
-					if (violations.length > 0) {
-						createWorkerLog({
-							queue: {
-								queueName: "payment",
-								jobId: job.id ? String(job.id) : null,
-								workerName: "payment-worker",
-							},
-							outcome: "degraded",
-						}).error(
-							new Error(
-								`Ledger conservation violated: ${violations.length} finding(s)`,
-							),
-							{ ledger: { violations } },
-						);
-					}
-					return { violations: violations.length };
-				}
+				case "ledger_conservation_check":
+					return {
+						violations: reportLedgerConservation(
+							await checkLedgerConservation(adapter),
+							job.id ? String(job.id) : null,
+						),
+					};
 				case "checkout_session_expiry_sweep":
 					return sweepExpiredCheckoutSessions(
 						deps.context,
