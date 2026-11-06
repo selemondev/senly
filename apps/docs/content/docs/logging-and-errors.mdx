@@ -146,7 +146,7 @@ Input that fails validation rejects with `errorCode: "VALIDATION_ERROR"` and sta
 
 ### Error codes
 
-`SENLY_BASE_ERROR_CODES` lists every built-in code with its default message, and `billing.$ERROR_CODES` holds the same list:
+`SENLY_BASE_ERROR_CODES` lists the registered built-in codes with their default messages, and `billing.$ERROR_CODES` holds the same list. Some codes the API sends, such as `VALIDATION_ERROR` and `IDEMPOTENCY_KEY_REQUIRED`, are not in it:
 
 ```ts twoslash title="src/error-codes.ts"
 import { SENLY_BASE_ERROR_CODES } from "@senly/core/errors";
