@@ -1,4 +1,12 @@
+import { paymentErrorFor } from "@senly/errors";
+import { EventsEnum, PaymentIntentStatus } from "@senly/shared";
+
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
+import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { realClock } from "@/core/context/clock";
+
 import type { PaymentIntentResponse } from "../schemas";
+import type { PaymentRequestContext } from "../types/context";
 import type { InternalQueues } from "../types/queues.interface";
 import { ProviderCapability, paymentRegistry } from "./registry";
 
@@ -11,4 +19,43 @@ export const initiateProviderPayment = async (
 		ProviderCapability.INITIATE_PUSH,
 	);
 	await provider.initiate({ queues }, paymentIntent);
+};
+
+export const initiateProviderPaymentOrFail = async (
+	context: PaymentRequestContext,
+	queues: InternalQueues,
+	paymentIntent: PaymentIntentResponse,
+) => {
+	try {
+		await initiateProviderPayment(queues, paymentIntent);
+	} catch (error) {
+		const paymentError = paymentErrorFor(
+			"payment_initiation_failed",
+			realClock.now(),
+		);
+		await atomicStateChange(context.adapter, context.internalAdapter, {
+			execute: () =>
+				context.internalAdapter.updatePaymentIntentStatusIfCurrent(
+					paymentIntent.id,
+					[PaymentIntentStatus.PROCESSING],
+					{ status: PaymentIntentStatus.FAILED, last_error: paymentError },
+				),
+			event: (failed) =>
+				failed
+					? {
+							type: EventsEnum.PAYMENT_INTENT_FAILED,
+							data: { payment_intent: failed, error: paymentError },
+							object_type: "payment_intent",
+							object_id: failed.id,
+							api_version: context.version,
+							request_id: context.requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.PAYMENT_INTENT_FAILED,
+								failed.id,
+							),
+						}
+					: null,
+		});
+		throw error;
+	}
 };

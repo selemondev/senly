@@ -33,7 +33,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { violatesConstraint } from "@/core/idempotency";
-import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
+import { initiateProviderPaymentOrFail } from "@/core/payments/initiate-provider-payment";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
 import type { RateLimiters } from "@/core/types/redis";
 
@@ -560,7 +560,8 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 				},
 			);
 
-			await initiateProviderPayment(
+			await initiateProviderPaymentOrFail(
+				ctx.context,
 				requirePayQueues(ctx),
 				confirmedPaymentIntent,
 			);
