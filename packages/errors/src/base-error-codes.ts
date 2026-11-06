@@ -20,6 +20,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	URL_NOT_HTTPS: "Webhook endpoint URL must use HTTPS",
 	INVALID_AMOUNT:
 		"Amount must be a positive integer in the smallest currency unit",
+	PAYMENT_AMOUNT_EXCEEDS_LIMIT:
+		"Amount is above the M-PESA limit of KES 250,000 per payment",
 	INVALID_PHONE_NUMBER: "Invalid phone number format",
 	PHONE_NUMBER_ALREADY_IN_USE:
 		"Phone number is already in use by another customer",

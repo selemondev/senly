@@ -1319,6 +1319,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 															"NO_PAYMENT_METHOD",
 															"PAYMENT_METHOD_MISMATCH",
 															"INVALID_STATUS_TRANSITION",
+															"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 														],
 													},
 													message: { type: "string" },

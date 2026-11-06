@@ -478,7 +478,7 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 						},
 						"400": {
 							description:
-								"Invalid request body, or the amount or customer does not match the linked invoice",
+								"Invalid request body, the amount or customer does not match the linked invoice, or the amount is above the M-PESA limit",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -487,6 +487,7 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 										"INVALID_FIELD_TYPE",
 										"INVOICE_CUSTOMER_MISMATCH",
 										"PAYMENT_AMOUNT_EXCEEDS_INVOICE_BALANCE",
+										"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 									]),
 								},
 							},
