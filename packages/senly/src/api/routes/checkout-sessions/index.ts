@@ -50,6 +50,7 @@ import {
 	getIdempotencyReplay,
 	hashIdempotencyRequest,
 	readIdempotencyKey,
+	settleIdempotencyFailure,
 } from "@/core/idempotency";
 import { initiateProviderPaymentOrFail } from "@/core/payments/initiate-provider-payment";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
@@ -689,7 +690,14 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 								});
 							},
 						},
-					);
+					).catch(async (error: unknown) => {
+						throw await settleIdempotencyFailure(ctx.context, {
+							recordId: idempotency.recordId,
+							lockToken: idempotency.lockToken,
+							error,
+							requestId: ctx.context.requestId,
+						});
+					});
 
 					await runPostCommitEffects(ctx, {
 						event,

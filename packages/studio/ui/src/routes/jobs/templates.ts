@@ -232,6 +232,12 @@ export const PAYMENT_TEMPLATES = [
 		name: "expire-checkout-sessions",
 		data: { type: "checkout_session_expiry_sweep" },
 	},
+	{
+		id: "idempotency_record_purge",
+		label: "Purge expired idempotency records",
+		name: "purge-expired-idempotency-records",
+		data: { type: "idempotency_record_purge" },
+	},
 ] as const satisfies readonly JobTemplate[];
 
 export const INVOICE_TEMPLATES = [

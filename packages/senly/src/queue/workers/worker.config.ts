@@ -23,6 +23,7 @@ import {
 } from "@/core/circuit-breaker";
 import { now, realClock } from "@/core/context/clock";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
+import { purgeExpiredIdempotencyRecords } from "@/core/idempotency";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { verifyC2BWithTransactionStatus } from "@/core/payments/c2b-status-verification";
 import { paymentErrorFromCause } from "@/core/payments/payment-error";
@@ -152,6 +153,10 @@ export interface WorkerInstances {
 	testClock?: Worker;
 }
 const SCHEDULED_CHECK_BATCH_LIMIT = 100;
+
+const IDEMPOTENCY_PURGE_BATCH_SIZE = 500;
+
+const IDEMPOTENCY_PURGE_MAX_BATCHES = 20;
 
 const PAYMENT_STATUS_POLL_STALE_MS = 5 * 60_000;
 
@@ -762,6 +767,17 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						now(),
 						SCHEDULED_CHECK_BATCH_LIMIT,
 					);
+				case "idempotency_record_purge":
+					return {
+						purged: await purgeExpiredIdempotencyRecords(
+							{ internalAdapter },
+							{
+								now: realClock.now(),
+								batchSize: IDEMPOTENCY_PURGE_BATCH_SIZE,
+								maxBatches: IDEMPOTENCY_PURGE_MAX_BATCHES,
+							},
+						),
+					};
 				case "refund_status_sweep": {
 					const staleBefore = new Date(
 						realClock.now().getTime() - REFUND_STATUS_SWEEP_STALE_MS,

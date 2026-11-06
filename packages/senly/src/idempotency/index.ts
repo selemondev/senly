@@ -6,10 +6,12 @@ import {
 	IdempotencyKeyTooLongError,
 	IdempotencyOwnershipLostError,
 	IdempotencyRecordExpiredError,
-	IdempotencyRequestFailedError,
 } from "@senly/errors";
 
+import { errorResponse, StoredErrorResponse } from "../api/error-response";
+import { newRequestId } from "../api/middlewares/request-id";
 import { realClock } from "../context/clock";
+import type { ApiErrorEnvelope } from "../errors";
 import type { IdempotencyRecord, InternalAdapter } from "../types/context";
 
 export type IdempotencyAcquireResult =
@@ -29,6 +31,8 @@ export interface IdempotencyStoreContext {
 		| "findIdempotencyRecord"
 		| "updateIdempotencyRecord"
 		| "updateIdempotencyRecordIfCurrent"
+		| "reclaimUnreplayableIdempotencyRecord"
+		| "deleteIdempotencyRecordIfCurrent"
 	>;
 }
 
@@ -239,6 +243,16 @@ export const acquireIdempotencyRecord = async (
 			);
 			if (record) return { kind: "acquired", record };
 		}
+		if (replay.kind === "failed" && replay.record.response_status === null) {
+			const record =
+				await ctx.internalAdapter.reclaimUnreplayableIdempotencyRecord(
+					replay.record.id,
+					lockedUntil,
+				);
+			return record
+				? { kind: "acquired", record }
+				: { kind: "in_progress", record: replay.record };
+		}
 		return replay;
 	}
 };
@@ -267,26 +281,62 @@ export const completeIdempotencyRecord = async (
 	return record;
 };
 
-export const failIdempotencyRecord = async (
+export const settleIdempotencyFailure = async (
 	ctx: IdempotencyStoreContext,
 	params: {
 		recordId: string;
 		lockToken: number;
-		errorBody: unknown;
+		error: unknown;
+		requestId: string | undefined;
 	},
-): Promise<IdempotencyRecord> => {
+): Promise<unknown> => {
+	const response = errorResponse(
+		params.error,
+		params.requestId ?? newRequestId(),
+	);
+	const retry = response.body.error.agent?.retry;
+	if (
+		response.status === 409 ||
+		retry === "after_wait" ||
+		retry === "same_request"
+	) {
+		await ctx.internalAdapter.deleteIdempotencyRecordIfCurrent(
+			params.recordId,
+			new Date(params.lockToken),
+		);
+		return params.error;
+	}
 	const record = await ctx.internalAdapter.updateIdempotencyRecordIfCurrent(
 		params.recordId,
 		new Date(params.lockToken),
 		{
 			status: "failed",
-			error_body: stableStringify(params.errorBody),
+			error_body: JSON.stringify(response.body),
+			response_status: response.status,
 			locked_until: null,
 			failed_at: realClock.now(),
 		},
 	);
 	if (!record) throw new IdempotencyOwnershipLostError(params.recordId);
-	return record;
+	return new StoredErrorResponse(response.body, params.error);
+};
+
+export const purgeExpiredIdempotencyRecords = async (
+	ctx: {
+		internalAdapter: Pick<InternalAdapter, "deleteExpiredIdempotencyRecords">;
+	},
+	params: { now: Date; batchSize: number; maxBatches: number },
+): Promise<number> => {
+	let purged = 0;
+	for (let batch = 0; batch < params.maxBatches; batch++) {
+		const deleted = await ctx.internalAdapter.deleteExpiredIdempotencyRecords(
+			params.now,
+			params.batchSize,
+		);
+		purged += deleted;
+		if (deleted < params.batchSize) break;
+	}
+	return purged;
 };
 
 export const claimIdempotencyRecord = async (
@@ -310,6 +360,7 @@ export const claimIdempotencyRecord = async (
 		case "in_progress":
 			throw new IdempotencyInProgressError(result.record.scope);
 		case "failed":
-			throw new IdempotencyRequestFailedError(result.record.scope);
+			// SAFETY: a failed record with a response status holds the envelope `settleIdempotencyFailure` stored.
+			throw new StoredErrorResponse(result.error as ApiErrorEnvelope);
 	}
 };

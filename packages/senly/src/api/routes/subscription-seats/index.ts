@@ -407,33 +407,23 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 					},
 				);
 			} catch (error) {
-				await idempotency?.fail(error);
-				if (isSeatAlreadyAssignedConflict(error)) {
-					const conflict = new ApiError(
-						`Seat '${external_seat_id}' is already assigned to this subscription item`,
-						"SEAT_ALREADY_ASSIGNED",
-						409,
-					);
-					emitSubscriptionSeatFailure(ctx, {
-						type: "subscription_seat.assign_failed",
-						route,
-						startedAt,
-						error: conflict,
-						itemId: id,
-						input: ctx.body,
-					});
-					throw conflict;
-				}
-
+				const failure = isSeatAlreadyAssignedConflict(error)
+					? new ApiError(
+							`Seat '${external_seat_id}' is already assigned to this subscription item`,
+							"SEAT_ALREADY_ASSIGNED",
+							409,
+						)
+					: error;
+				const refusal = idempotency ? await idempotency.fail(failure) : failure;
 				emitSubscriptionSeatFailure(ctx, {
 					type: "subscription_seat.assign_failed",
 					route,
 					startedAt,
-					error,
+					error: failure,
 					itemId: id,
 					input: ctx.body,
 				});
-				throw error;
+				throw refusal;
 			}
 		},
 	);
