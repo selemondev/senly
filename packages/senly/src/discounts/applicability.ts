@@ -91,6 +91,7 @@ export const resolveDiscountApplicability = async (
 		discount_id: string;
 		customer_id: string;
 		items: readonly DiscountApplicabilityItem[];
+		include_deleted?: boolean;
 	},
 ): Promise<DiscountApplicability> => {
 	const { findOne, count, countBy } = getAdapterOperations(adapter);
@@ -99,7 +100,9 @@ export const resolveDiscountApplicability = async (
 
 	const discount = await findOne("discounts", [
 		{ field: "id", value: discountId },
-		{ field: "deleted", value: false },
+		...(input.include_deleted
+			? []
+			: [{ field: "deleted" as const, value: false }]),
 	]);
 	if (!discount) {
 		return {
