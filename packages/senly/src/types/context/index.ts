@@ -318,6 +318,7 @@ export type HookContext = {
 	adapter: DBTransactionAdapter;
 	pendingHooks: Array<() => Promise<void>>;
 	inTransaction: boolean;
+	withoutTransaction?: boolean;
 };
 
 export interface RedisClientConfig<T> {

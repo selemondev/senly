@@ -1,5 +1,7 @@
+import { DatabaseTransactionsRequiredError } from "@senly/errors";
+
 import type { AsyncLocalStorage } from "../hooks";
-import { getAsyncLocalStorage } from "../hooks/polyfill";
+import { getAsyncLocalStorage } from "../hooks";
 import type { HookContext } from "../types/context";
 import type { DBAdapter, DBTransactionAdapter } from "../types/db/adapter";
 import type { SenlyOptions } from "../types/init";
@@ -8,8 +10,10 @@ import { __getSenlyGlobal } from "./global";
 const ensureAsyncStorage = async () => {
 	const senlyGlobal = __getSenlyGlobal();
 	if (!senlyGlobal.context.adapterAsyncStorage) {
-		const AsyncLocalStorage = await getAsyncLocalStorage();
-		senlyGlobal.context.adapterAsyncStorage = new AsyncLocalStorage();
+		const AsyncLocalStorage = await getAsyncLocalStorage().catch(() => {
+			throw new DatabaseTransactionsRequiredError("async_local_storage");
+		});
+		senlyGlobal.context.adapterAsyncStorage ??= new AsyncLocalStorage();
 	}
 	return senlyGlobal.context
 		.adapterAsyncStorage as AsyncLocalStorage<HookContext>;
@@ -89,6 +93,29 @@ const isDeadlock = (error: unknown): boolean => {
 
 export type RunWithTransactionOptions = {
 	nested?: "join" | "savepoint";
+	requireTransaction?: boolean;
+};
+
+const opensTransactions = (adapter: DBAdapter): boolean => {
+	const config = adapter.options?.adapterConfig;
+	return !config || typeof config.transaction === "function";
+};
+
+const runsWithoutTransaction = (
+	store: HookContext | undefined,
+	adapter: DBAdapter,
+): boolean =>
+	store?.inTransaction
+		? store.withoutTransaction === true
+		: !opensTransactions(adapter);
+
+export const requireDatabaseTransaction = async (
+	adapter: DBAdapter,
+): Promise<void> => {
+	const store = (await ensureAsyncStorage()).getStore();
+	if (runsWithoutTransaction(store, adapter)) {
+		throw new DatabaseTransactionsRequiredError("adapter_transactions");
+	}
 };
 
 export const runWithTransaction = async <R>(
@@ -96,46 +123,49 @@ export const runWithTransaction = async <R>(
 	fn: () => R,
 	options: RunWithTransactionOptions = {},
 ): Promise<R> => {
-	let called = false;
-	return ensureAsyncStorage()
-		.then(async (als) => {
-			called = true;
+	const als = await ensureAsyncStorage();
 
-			const existingStore = als.getStore();
-			if (existingStore?.inTransaction) {
-				const savepoint =
-					options.nested === "savepoint"
-						? existingStore.adapter.savepoint
-						: undefined;
-				return savepoint ? savepoint(async () => fn()) : fn();
-			}
+	const existingStore = als.getStore();
+	if (
+		options.requireTransaction &&
+		runsWithoutTransaction(existingStore, adapter)
+	) {
+		throw new DatabaseTransactionsRequiredError("adapter_transactions");
+	}
+	if (existingStore?.inTransaction) {
+		const savepoint =
+			options.nested === "savepoint"
+				? existingStore.adapter.savepoint
+				: undefined;
+		return savepoint ? savepoint(async () => fn()) : fn();
+	}
 
-			for (let attempt = 1; ; attempt++) {
-				const pendingHooks: Array<() => Promise<void>> = [];
-				let result: Awaited<R>;
-				try {
-					result = await adapter.transaction(async (trx) => {
-						return als.run(
-							{ adapter: trx, pendingHooks, inTransaction: true },
-							fn,
-						);
-					});
-				} catch (error) {
-					if (attempt < DEADLOCK_ATTEMPTS && isDeadlock(error)) continue;
-					throw error;
-				}
-				for (const hook of pendingHooks) {
-					await hook();
-				}
-				return result;
-			}
-		})
-		.catch((err) => {
-			if (!called) {
-				return fn();
-			}
-			throw err;
-		});
+	const withoutTransaction = !opensTransactions(adapter);
+
+	for (let attempt = 1; ; attempt++) {
+		const pendingHooks: Array<() => Promise<void>> = [];
+		let result: Awaited<R>;
+		try {
+			result = await adapter.transaction(async (trx) => {
+				return als.run(
+					{
+						adapter: trx,
+						pendingHooks,
+						inTransaction: true,
+						withoutTransaction,
+					},
+					fn,
+				);
+			});
+		} catch (error) {
+			if (attempt < DEADLOCK_ATTEMPTS && isDeadlock(error)) continue;
+			throw error;
+		}
+		for (const hook of pendingHooks) {
+			await hook();
+		}
+		return result;
+	}
 };
 
 export const runInSavepoint = async <R>(fn: () => Promise<R>): Promise<R> => {
