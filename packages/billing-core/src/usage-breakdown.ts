@@ -1,6 +1,14 @@
 import type { AnimatedNumberFormat } from "./format";
 import { usageRatio, usageTone, type UsageTone } from "./usage";
 
+export type UsageBreakdownTier = {
+	/** Last package the tier covers; `null` for the open-ended last tier. */
+	upTo: number | null;
+	unitPrice: number;
+	/** Charge added once when usage reaches the tier. Defaults to 0. */
+	flatPrice?: number;
+};
+
 export type UsageBreakdownItem = {
 	id: string;
 	name: string;
@@ -9,8 +17,14 @@ export type UsageBreakdownItem = {
 	/** Quantity the plan includes before overage is billed; omit for pay-as-you-go meters. */
 	included?: number;
 	unitPrice: number;
-	/** Units the price covers, e.g. 1000 for a price per 1,000 calls; cost is prorated. Defaults to 1. */
+	/** Units in one billed package, e.g. 1000 for a price per 1,000 calls; a started package bills in full. Defaults to 1. */
 	per?: number;
+	/** `"down"` bills only complete packages of `per`. Defaults to `"up"`. */
+	round?: "up" | "down";
+	/** Price tiers over the billed packages; when set they replace `unitPrice` in the cost. */
+	tiers?: readonly UsageBreakdownTier[];
+	/** `"volume"` prices every package at the tier the total falls in. Defaults to `"graduated"`. */
+	tiersMode?: "graduated" | "volume";
 };
 
 export type UsageBreakdownPlan = {
@@ -62,9 +76,54 @@ export type UsageBreakdownRow = {
 	cost: number;
 };
 
+function tieredCost(
+	tiers: readonly UsageBreakdownTier[],
+	mode: UsageBreakdownItem["tiersMode"],
+	quantity: number,
+): number {
+	const ordered = [...tiers].sort(
+		(left, right) => (left.upTo ?? Infinity) - (right.upTo ?? Infinity),
+	);
+	if (mode === "volume") {
+		const tier =
+			ordered.find(
+				(candidate) => candidate.upTo === null || quantity <= candidate.upTo,
+			) ?? ordered[ordered.length - 1]!;
+		return tier.unitPrice * quantity + (tier.flatPrice ?? 0);
+	}
+	let previousLimit = 0;
+	let remaining = quantity;
+	let cost = 0;
+	let last = ordered[0]!;
+	for (const tier of ordered) {
+		if (remaining === 0) break;
+		last = tier;
+		const units = Math.min(
+			remaining,
+			tier.upTo === null ? remaining : tier.upTo - previousLimit,
+		);
+		if (units > 0) {
+			cost += tier.unitPrice * units + (tier.flatPrice ?? 0);
+			remaining -= units;
+		}
+		if (tier.upTo !== null) previousLimit = tier.upTo;
+	}
+	return cost + remaining * last.unitPrice;
+}
+
 export function breakdownRow(item: UsageBreakdownItem): UsageBreakdownRow {
 	const overage = Math.max(0, item.used - (item.included ?? 0));
 	const per = item.per ?? 1;
+	const packages =
+		item.round === "down"
+			? Math.floor(overage / per)
+			: Math.ceil(overage / per);
+	const cost =
+		packages === 0
+			? 0
+			: item.tiers?.length
+				? tieredCost(item.tiers, item.tiersMode, packages)
+				: packages * item.unitPrice;
 	return {
 		item,
 		tone:
@@ -73,7 +132,7 @@ export function breakdownRow(item: UsageBreakdownItem): UsageBreakdownRow {
 				: usageTone(usageRatio(item.used, item.included)),
 		overage,
 		per,
-		cost: (overage / per) * item.unitPrice,
+		cost,
 	};
 }
 
