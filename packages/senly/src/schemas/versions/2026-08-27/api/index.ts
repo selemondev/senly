@@ -435,6 +435,7 @@ export {
 } from "./subscription.schema";
 export {
 	type SubscriptionItemCreateRequest,
+	type SubscriptionItemDeleteQuery,
 	type SubscriptionItemDeleteRequest,
 	type SubscriptionItemDeleteResponse,
 	type SubscriptionItemListRequest,
@@ -443,6 +444,7 @@ export {
 	type SubscriptionItemsResponse,
 	type SubscriptionItemUpdateRequest,
 	subscriptionItemCreateSchema,
+	subscriptionItemDeleteQuerySchema,
 	subscriptionItemDeleteResponseSchema,
 	subscriptionItemDeleteSchema,
 	subscriptionItemListResponseSchema,
