@@ -685,6 +685,18 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"409": {
+							description:
+								"Another live subscription of the customer bills the meter of one of the prices",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"METER_ALREADY_SUBSCRIBED",
+									]),
+								},
+							},
+						},
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -1221,6 +1233,18 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 										"PRICE_NOT_FOUND",
 										"PAYMENT_METHOD_NOT_FOUND",
 										"DISCOUNT_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description:
+								"Another live subscription of the customer bills the meter of one of the new items' prices",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"METER_ALREADY_SUBSCRIBED",
 									]),
 								},
 							},

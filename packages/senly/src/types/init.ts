@@ -77,6 +77,13 @@ export type SenlyOptions = {
 		  }
 		| undefined;
 
+	metering?:
+		| {
+				/** Lets one customer hold several live subscriptions that bill the same meter, each billing all of the customer's usage. @default false */
+				allowSharedMeterSubscriptions?: boolean;
+		  }
+		| undefined;
+
 	/** Enables test clocks and the M-PESA simulator; not allowed when NODE_ENV is production. */
 	testClocks?: boolean | undefined;
 

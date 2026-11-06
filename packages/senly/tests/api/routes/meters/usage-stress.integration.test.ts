@@ -17,6 +17,7 @@ import {
 	getCurrentDBAdapterAsyncLocalStorage,
 	runWithTransaction,
 } from "@/core/context/transaction";
+import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { stripPrefix } from "@/core/db/utils";
 import {
 	meterCreateSchema,
@@ -712,11 +713,18 @@ describe.skipIf(skip !== null)(
 				unitAmount: 100,
 			});
 			const customer = await seedCustomer();
+			const shared = createInternalAdapter(kit.adapter, {
+				allowSharedMeterSubscriptions: true,
+			});
 			const subscriptions = [];
 			for (let index = 0; index < 8; index++) {
-				const subscription = await subscribe(customer.id, [
-					{ price_id: price.id, quantity: 1 },
-				]);
+				const subscription = await shared.createSubscription({
+					customer_id: customer.id,
+					items: [{ price_id: price.id, quantity: 1 }],
+					collection_method: CollectionMethod.SEND_INVOICE,
+					days_until_due: 7,
+					cancel_at_period_end: false,
+				});
 				await setPeriod(subscription.id, openPeriod.start, openPeriod.end);
 				subscriptions.push(subscription);
 			}
