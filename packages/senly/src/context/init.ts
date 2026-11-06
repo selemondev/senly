@@ -192,6 +192,11 @@ export const init = async <Options extends SenlyOptions>(
 		});
 	};
 	if (!isStudioRun()) {
+		const breakers = createProviderCircuitBreakers();
+		running.own(async () => {
+			breakers.darajaFn.shutdown();
+			breakers.webhook.shutdown();
+		});
 		const workers = createWorkers({
 			context: runtimeCtx,
 			connection: queueConnection,
@@ -201,7 +206,7 @@ export const init = async <Options extends SenlyOptions>(
 			apiVersion: ctx.version as ApiVersion,
 			darajaClient,
 			darajaClientFor,
-			breakers: createProviderCircuitBreakers(),
+			breakers,
 			queues: internalQueues,
 			webhookSecret: ctx.secret,
 			emailAdapter: options.email as EmailAdapter | undefined,
