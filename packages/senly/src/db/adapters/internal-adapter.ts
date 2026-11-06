@@ -1961,7 +1961,7 @@ export const createInternalAdapter = (
 		findOne,
 		increment,
 	} = getAdapterOperations(adapter);
-	const cursorPage = createCursorPager({ findMany });
+	const cursorPage = createCursorPager({ findMany, findOne });
 	const keysetPage = createKeysetPager({ findMany, findOne });
 
 	const customerTestClockId = async (customerId: string) =>
