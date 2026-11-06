@@ -246,6 +246,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Send meter events within 35 days of the usage they record.",
 		"Do not resend this event; usage older than 35 days is no longer accepted as a meter event.",
 	),
+	METER_ALREADY_SUBSCRIBED: refusal(
+		"Add the metered price to the subscription named in context.subscription_id, or cancel that subscription first; to bill one customer's usage on several subscriptions, set metering.allowSharedMeterSubscriptions: true in createSenly.",
+		"Do not retry; add the metered price to the subscription named in context.subscription_id instead of creating another subscription on the same meter.",
+	),
 	TEST_CLOCKS_DISABLED: refusal(
 		"Set testClocks: true in createSenly and run the app with NODE_ENV=development.",
 		"Do not retry; set testClocks: true in createSenly and NODE_ENV=development, then send the request again.",

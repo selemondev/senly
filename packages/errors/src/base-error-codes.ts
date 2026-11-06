@@ -63,6 +63,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	SUBSCRIPTION_NOT_FOUND: "Subscription not found",
 	SUBSCRIPTION_NOT_ACTIVE: "Subscription is not in an active state",
 	SUBSCRIPTION_ITEM_NOT_FOUND: "Subscription item not found",
+	METER_ALREADY_SUBSCRIBED:
+		"The customer already has a live subscription that bills this meter",
 	NOT_USAGE_BASED:
 		"This operation is only supported for usage-based subscriptions",
 	INVOICE_NOT_FOUND: "Invoice not found",
