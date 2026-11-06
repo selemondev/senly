@@ -33,7 +33,7 @@ import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import { getCurrentUnixTimestamp } from "@/core/utils/time";
 
-const SETTLEABLE_INVOICE_STATUSES = [
+export const SETTLEABLE_INVOICE_STATUSES = [
 	InvoiceStatus.OPEN,
 	InvoiceStatus.UNCOLLECTIBLE,
 ];
