@@ -1084,6 +1084,67 @@ describe.skipIf(skip !== null)(
 			expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
 		}, 60_000);
 
+		test("a second paybill payment for an invoice that is already paid is refunded", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedOpenInvoice(customer.id, 9_000);
+
+			await c2bConfirm({
+				transId: "QKSEQ00001",
+				billRef: invoice.number,
+				amountMinor: 9_000,
+				msisdn: "254710000000",
+			});
+			const second = await c2bConfirm({
+				transId: "QKSEQ00002",
+				billRef: invoice.number,
+				amountMinor: 9_000,
+				msisdn: "254710000001",
+			});
+			const redelivered = await c2bConfirm({
+				transId: "QKSEQ00002",
+				billRef: invoice.number,
+				amountMinor: 9_000,
+				msisdn: "254710000001",
+			});
+
+			const { rows: receipts } = await kit.pool.query<{
+				provider_transaction_id: string;
+				matched_invoice_id: string | null;
+				payment_intent_id: string | null;
+			}>(
+				"select provider_transaction_id, matched_invoice_id, payment_intent_id from payment_receipts order by provider_transaction_id",
+			);
+			const row = await invoiceRow(invoice.id);
+			const loser = receipts.find(
+				(receipt) => receipt.provider_transaction_id === "QKSEQ00002",
+			)!;
+			expect({
+				secondMatched: second.matched,
+				redeliveredDuplicate: redelivered.duplicate,
+				linked: receipts.map((receipt) => [
+					receipt.provider_transaction_id,
+					receipt.matched_invoice_id !== null,
+					receipt.payment_intent_id !== null,
+				]),
+				invoice: [row.status, row.amount_paid],
+				refunds: loser.payment_intent_id
+					? await refundsFor(loser.payment_intent_id)
+					: [],
+				captured: await capturedMinor(),
+			}).toEqual({
+				secondMatched: true,
+				redeliveredDuplicate: true,
+				linked: [
+					["QKSEQ00001", true, true],
+					["QKSEQ00002", true, true],
+				],
+				invoice: [InvoiceStatus.PAID, 9_000],
+				refunds: [{ amount: 9_000, status: RefundStatus.PROCESSING }],
+				captured: 18_000,
+			});
+			expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
+		}, 60_000);
+
 		test("50 concurrent redeliveries of one paybill confirmation record it once", async () => {
 			const customer = await seedCustomer();
 			const invoice = await seedOpenInvoice(customer.id, 12_345);
