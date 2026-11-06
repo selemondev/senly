@@ -22,6 +22,7 @@ import {
 	getCurrentDBAdapterAsyncLocalStorage,
 	runWithTransaction,
 } from "@/core/context/transaction";
+import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { stripPrefix } from "@/core/db/utils";
 import {
 	meterCreateSchema,
@@ -352,5 +353,139 @@ describe.skipIf(skip !== null)("metering guards (real PostgreSQL)", () => {
 		expect((await kit.internalAdapter.findMeterById(meter.id))?.active).toBe(
 			true,
 		);
+	});
+
+	const outcome = (work: Promise<unknown>) =>
+		work.then(
+			() => "created",
+			(error: { errorCode?: string; statusCode?: number }) =>
+				`${error.statusCode} ${error.errorCode}`,
+		);
+
+	test("a second live subscription for one customer on the same meter answers 409 METER_ALREADY_SUBSCRIBED", async () => {
+		const meter = await seedMeter(`shared.${next()}`);
+		const first = await seedMeteredPrice(meter.id);
+		const second = await seedMeteredPrice(meter.id);
+		const customer = await seedCustomer();
+		const other = await seedCustomer();
+		const live = await subscribe(customer.id, first.id);
+
+		expect(await outcome(subscribe(customer.id, second.id))).toBe(
+			"409 METER_ALREADY_SUBSCRIBED",
+		);
+		expect(await outcome(subscribe(other.id, second.id))).toBe("created");
+
+		await kit.pool.query(
+			"update subscriptions set status = 'CANCELED' where id = $1",
+			[stripPrefix(live.id)],
+		);
+		expect(await outcome(subscribe(customer.id, second.id))).toBe("created");
+	});
+
+	test("an item, item price change or item list that puts the meter on another live subscription answers 409", async () => {
+		const meter = await seedMeter(`shared.${next()}`);
+		const onMeter = await seedMeteredPrice(meter.id);
+		const elsewhere = await seedMeteredPrice(
+			(await seedMeter(`other.${next()}`)).id,
+		);
+		const customer = await seedCustomer();
+		await subscribe(customer.id, onMeter.id);
+		const target = await subscribe(customer.id, elsewhere.id);
+		const [item] = target.items;
+
+		expect(
+			await outcome(
+				kit.internalAdapter.createSubscriptionItem({
+					subscription_id: target.id,
+					price_id: onMeter.id,
+					quantity: 1,
+				}),
+			),
+		).toBe("409 METER_ALREADY_SUBSCRIBED");
+		expect(
+			await outcome(
+				kit.internalAdapter.updateSubscriptionItem(item!.id, {
+					price_id: onMeter.id,
+				}),
+			),
+		).toBe("409 METER_ALREADY_SUBSCRIBED");
+		expect(
+			await outcome(
+				kit.internalAdapter.updateSubscription(target.id, {
+					items: [{ price_id: onMeter.id, quantity: 1 }],
+				}),
+			),
+		).toBe("409 METER_ALREADY_SUBSCRIBED");
+		expect(
+			(
+				await kit.internalAdapter.findSubscriptionItemsBySubscription(target.id)
+			).map((row) => row.price_id),
+		).toEqual([elsewhere.id]);
+	});
+
+	test("several prices on one meter inside one subscription are allowed", async () => {
+		const meter = await seedMeter(`shared.${next()}`);
+		const first = await seedMeteredPrice(meter.id);
+		const second = await seedMeteredPrice(meter.id);
+		const third = await seedMeteredPrice(meter.id);
+		const customer = await seedCustomer();
+		const subscription = await kit.internalAdapter.createSubscription({
+			customer_id: customer.id,
+			items: [
+				{ price_id: first.id, quantity: 1 },
+				{ price_id: second.id, quantity: 1 },
+			],
+			collection_method: CollectionMethod.SEND_INVOICE,
+			days_until_due: 7,
+			cancel_at_period_end: false,
+		});
+
+		expect(
+			await outcome(
+				kit.internalAdapter.createSubscriptionItem({
+					subscription_id: subscription.id,
+					price_id: third.id,
+					quantity: 1,
+				}),
+			),
+		).toBe("created");
+	});
+
+	test("twelve concurrent subscriptions for one customer on one meter create exactly one", async () => {
+		const meter = await seedMeter(`shared.${next()}`);
+		const prices = await Promise.all(
+			Array.from({ length: 12 }, () => seedMeteredPrice(meter.id)),
+		);
+		const customer = await seedCustomer();
+
+		const outcomes = await Promise.all(
+			prices.map((price) => outcome(subscribe(customer.id, price.id))),
+		);
+
+		expect(outcomes.filter((result) => result === "created")).toHaveLength(1);
+		expect(
+			outcomes.filter((result) => result === "409 METER_ALREADY_SUBSCRIBED"),
+		).toHaveLength(11);
+	});
+
+	test("allowSharedMeterSubscriptions lets one customer hold two subscriptions on the same meter", async () => {
+		const shared = createInternalAdapter(kit.adapter, {
+			allowSharedMeterSubscriptions: true,
+		});
+		const meter = await seedMeter(`shared.${next()}`);
+		const first = await seedMeteredPrice(meter.id);
+		const second = await seedMeteredPrice(meter.id);
+		const customer = await seedCustomer();
+		const subscribeShared = (priceId: string) =>
+			shared.createSubscription({
+				customer_id: customer.id,
+				items: [{ price_id: priceId, quantity: 1 }],
+				collection_method: CollectionMethod.SEND_INVOICE,
+				days_until_due: 7,
+				cancel_at_period_end: false,
+			});
+
+		expect(await outcome(subscribeShared(first.id))).toBe("created");
+		expect(await outcome(subscribeShared(second.id))).toBe("created");
 	});
 });
