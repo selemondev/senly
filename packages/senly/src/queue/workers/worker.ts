@@ -49,7 +49,10 @@ import {
 	revokeBenefitsForScope,
 } from "@/core/benefits/grant-service";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
-import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
+import {
+	isBreakerOpen,
+	type ProviderCircuitBreakers,
+} from "@/core/circuit-breaker";
 import { queueAfterTransactionHook, runWithTransaction } from "@/core/context";
 import { now, realClock, runWithClock } from "@/core/context/clock";
 import { getAdapterOperations } from "@/core/db/hooks";
@@ -499,24 +502,27 @@ const pushStk = async (
 		? signCallbackToken(data.payment_intent_id, callbackSecret)
 		: undefined;
 
-	emitPaymentProgress(
-		context,
-		PaymentProgress.PROMPT_REQUESTED,
-		paymentIntent,
-		{
-			phone: maskPhoneNumber(data.phone_number),
-		},
-	);
-
 	try {
-		const result = await fireDaraja(breakers, paymentIntent.test_clock_id, () =>
-			darajaClient.stkPush({
-				phone_number: data.phone_number,
-				amount: data.amount,
-				account_reference: data.account_reference ?? data.payment_intent_id,
-				transaction_desc: data.description,
-				callback_token: callbackToken,
-			}),
+		const result = await fireDaraja(
+			breakers,
+			paymentIntent.test_clock_id,
+			() => {
+				emitPaymentProgress(
+					context,
+					PaymentProgress.PROMPT_REQUESTED,
+					paymentIntent,
+					{
+						phone: maskPhoneNumber(data.phone_number),
+					},
+				);
+				return darajaClient.stkPush({
+					phone_number: data.phone_number,
+					amount: data.amount,
+					account_reference: data.account_reference ?? data.payment_intent_id,
+					transaction_desc: data.description,
+					callback_token: callbackToken,
+				});
+			},
 		);
 
 		const stkResult = result as Awaited<
@@ -552,6 +558,7 @@ const pushStk = async (
 			getPaymentStatusRetryDelay(1),
 		);
 	} catch (err) {
+		if (isBreakerOpen(err)) throw err;
 		if (
 			classifyProviderInitiationFailure(err).kind ===
 			"ambiguous_transport_failure"

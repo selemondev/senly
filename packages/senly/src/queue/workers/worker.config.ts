@@ -14,6 +14,7 @@ import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { sweepExpiredCheckoutSessions } from "@/core/checkout/expire-session";
 import {
 	DARAJA_BREAKER_RESET_MS,
+	isBreakerOpen,
 	type ProviderCircuitBreakers,
 } from "@/core/circuit-breaker";
 import { now, realClock } from "@/core/context/clock";
@@ -145,11 +146,29 @@ export const workerOpts = (connection: ConnectionOptions, key: string) => {
 	};
 };
 
-const isBreakerOpen = (error: unknown): boolean =>
-	typeof error === "object" &&
-	error !== null &&
-	"code" in error &&
-	error.code === "EOPENBREAKER";
+export const STK_BREAKER_WAIT_CAP_MS = 10 * 60_000;
+
+const delayWhileBreakerOpen =
+	(job: Job<PaymentJobData>, token: string | undefined, waitCapMs: number) =>
+	async (error: unknown): Promise<never> => {
+		if (!isBreakerOpen(error)) throw error;
+		if (realClock.now().getTime() - job.timestamp >= waitCapMs) throw error;
+		createWorkerLog({
+			queue: {
+				queueName: "payment",
+				jobId: job.id ? String(job.id) : null,
+				workerName: "payment-worker",
+			},
+			outcome: "degraded",
+		}).warn("Daraja breaker open; job delayed", {
+			details: { job_type: job.data.type, waiting_since_ms: job.timestamp },
+		});
+		await job.moveToDelayed(
+			realClock.now().getTime() + DARAJA_BREAKER_RESET_MS,
+			token,
+		);
+		throw new DelayedError();
+	};
 
 export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 	const {
@@ -626,14 +645,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						queues,
 						breakers,
 						darajaClientFor,
-					).catch(async (error: unknown) => {
-						if (!isBreakerOpen(error)) throw error;
-						await job.moveToDelayed(
-							realClock.now().getTime() + DARAJA_BREAKER_RESET_MS,
-							token,
-						);
-						throw new DelayedError();
-					});
+					).catch(delayWhileBreakerOpen(job, token, STK_BREAKER_WAIT_CAP_MS));
 				case "callback":
 					return handlePaymentCallback(
 						job.data.data,
