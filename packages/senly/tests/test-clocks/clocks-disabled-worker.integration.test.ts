@@ -14,6 +14,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
 import { createSenly } from "@/core/init";
+import { initiationAttempt } from "@/core/payments/initiation-attempt";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { enqueueRefundInitiation } from "@/core/queue/queues/jobs";
 import { resetRedis } from "@/core/redis";
@@ -200,7 +201,9 @@ describe.skipIf(unavailable !== null)(
 				await eventsFor(EventsEnum.PAYMENT_INTENT_FAILED, intent.id),
 			).toHaveLength(1);
 
-			await expectFailedOnce(`pay-init-${intent.id}`);
+			await expectFailedOnce(
+				`pay-init-${intent.id}-${initiationAttempt(intent)}`,
+			);
 			expect(safaricomCalls()).toHaveLength(0);
 		}, 90_000);
 
