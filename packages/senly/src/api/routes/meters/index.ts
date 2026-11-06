@@ -116,7 +116,8 @@ export const updateMeter = (r: RateLimiters) =>
 					tags: ["Meters"],
 					description:
 						"Update a usage meter. Once a price uses the meter, event_name, filter, " +
-						"aggregation and aggregation_property cannot change (409 METER_IN_USE).",
+						"aggregation and aggregation_property cannot change (409 METER_IN_USE). A meter that a " +
+						"subscription which has not ended bills cannot be deactivated (409 METER_IN_USE).",
 					responses: responses("Meter updated"),
 				}),
 			},

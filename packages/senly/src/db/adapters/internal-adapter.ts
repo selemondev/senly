@@ -9100,18 +9100,58 @@ export const createInternalAdapter = (
 					"COUNT cannot have aggregation_property; all other aggregations require it",
 				);
 			}
-			const result = await update("meters", [{ field: "id", value: meterId }], {
-				name: input.name,
-				event_name: input.event_name,
-				filter: input.filter,
-				aggregation: input.aggregation,
-				aggregation_property: input.aggregation_property,
-				active: input.active,
-				metadata: input.metadata,
-				updated_at: realClock.now(),
+			return runWithTransaction(adapter, async () => {
+				if (input.active === false && existing.active) {
+					await findMany("meters", [{ field: "id", value: meterId }], {
+						limit: 1,
+						lock: "update",
+					});
+					for (let offset = 0; ; offset += SUBSCRIPTION_ITEM_PAGE) {
+						const prices = await findMany(
+							"prices",
+							[{ field: "meter_id", value: meterId }],
+							{
+								limit: SUBSCRIPTION_ITEM_PAGE,
+								offset,
+								sortBy: { field: "id", direction: "asc" },
+							},
+						);
+						if (prices.length === 0) break;
+						const live = await findLiveSubscriptionWithItems([
+							{
+								field: "price_id",
+								value: prices.map((price) => price.id),
+								operator: "in",
+							},
+						]);
+						if (live) {
+							throw new ApiError(
+								`Meter ${addPrefix("meters", meterId)} is billed by subscription ${addPrefix("subscriptions", live.id)} in ${live.status} status, so it cannot be deactivated`,
+								"METER_IN_USE",
+								409,
+								{ subscription_id: addPrefix("subscriptions", live.id) },
+							);
+						}
+						if (prices.length < SUBSCRIPTION_ITEM_PAGE) break;
+					}
+				}
+				const result = await update(
+					"meters",
+					[{ field: "id", value: meterId }],
+					{
+						name: input.name,
+						event_name: input.event_name,
+						filter: input.filter,
+						aggregation: input.aggregation,
+						aggregation_property: input.aggregation_property,
+						active: input.active,
+						metadata: input.metadata,
+						updated_at: realClock.now(),
+					},
+				);
+				if (!result) throw new Error(`Meter ${meterId} not found`);
+				return meterResponse(result);
 			});
-			if (!result) throw new Error(`Meter ${meterId} not found`);
-			return meterResponse(result);
 		},
 
 		listMeters: async (
