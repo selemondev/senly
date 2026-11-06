@@ -1,7 +1,7 @@
 import type { EmailAdapter } from "@senly/email";
 import { EmailDeliveryError } from "@senly/email";
 import { WebhookDeliveryError } from "@senly/errors";
-import { createWorkerLog, flushRuntimeLogs } from "@senly/logger";
+import { createWorkerLog } from "@senly/logger";
 import type { RefundStatus, WebHookTrigger } from "@senly/shared";
 import { EventsEnum, PaymentIntentStatus, WebHookStatus } from "@senly/shared";
 import { webhookDeliveryHeaders } from "@senly/webhooks";
@@ -1063,7 +1063,6 @@ export const shutdownWorkers = async (
 	];
 
 	await Promise.allSettled(all.map((w) => w.close()));
-	await flushRuntimeLogs();
 };
 
 const KES_MINOR_UNITS_PER_SHILLING = 100;

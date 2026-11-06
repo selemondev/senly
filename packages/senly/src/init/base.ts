@@ -464,6 +464,11 @@ export const initSenly = <Options extends SenlyOptions>(
 		$schema,
 		$api: api,
 		logger,
+		close: async () => {
+			if (isSchemaIntrospectionRun()) return;
+			const ctx = await senlyContext.catch(() => undefined);
+			await ctx?.close?.();
+		},
 		...wrappedApi,
 		testClocks,
 		...pluginNamespaces,

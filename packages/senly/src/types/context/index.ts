@@ -1961,6 +1961,7 @@ export type PaymentContext<Options extends SenlyOptions = SenlyOptions> =
 		pluginEvents: Record<string, SenlyPluginEvents>;
 		pluginEndpoints: SenlyEndpointRegistry;
 		queueConnection?: ConnectionOptions;
+		close?: () => Promise<void>;
 	};
 
 /** `requestId` is present once `requestIdMiddleware` has run for the request. */
