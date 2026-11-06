@@ -1,20 +1,30 @@
 import { randomUUID } from "node:crypto";
 
-import { Currency, PaymentProviders, RefundStatus } from "@senly/shared";
+import {
+	Currency,
+	PaymentIntentStatus,
+	PaymentProviders,
+	RefundStatus,
+} from "@senly/shared";
 import { QueueEvents } from "bullmq";
 import {
 	afterAll,
+	afterEach,
 	beforeAll,
 	beforeEach,
 	describe,
 	expect,
 	test,
+	vi,
 } from "vitest";
 
 import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { stripPrefix } from "@/core/db/utils";
+import { paymentRegistry } from "@/core/payments/registry";
+import { DarajaProviderError } from "@/core/providers/daraja/client";
 import type { DarajaClient } from "@/core/providers/daraja/types";
 import { createQueues } from "@/core/queue/queues/queue.config";
+import { handleRefundInitiation } from "@/core/queue/workers/worker";
 import type { WorkerInstances } from "@/core/queue/workers/worker.config";
 import { createWorkers } from "@/core/queue/workers/worker.config";
 import type { PaymentContext } from "@/core/types/context";
@@ -88,13 +98,19 @@ describe.skipIf(skip !== null)(
 			await database.reset();
 		});
 
+		afterEach(() => {
+			vi.restoreAllMocks();
+		});
+
+		let seededCustomers = 0;
 		const staleProcessingRefund = async (
 			providerMetadata: Record<string, unknown> | null,
 		) => {
+			seededCustomers += 1;
 			const customer = await database.internalAdapter.createCustomer({
 				email: `sweep-${randomUUID()}@example.com`,
 				first_name: "Akinyi",
-				phone_number: "+254700000077",
+				phone_number: `+2547001${String(seededCustomers).padStart(5, "0")}`,
 			});
 			const intent = await database.internalAdapter.createPaymentIntent({
 				amount: 1_000,
@@ -164,6 +180,182 @@ describe.skipIf(skip !== null)(
 			expect(
 				(await database.internalAdapter.findRefundById(refundId))?.status,
 			).toBe(RefundStatus.PROCESSING);
+		});
+
+		test("flags a sent reversal with no reference after 24 hours, once", async () => {
+			const refundId = await staleProcessingRefund({
+				reversal_requested_at_ms: Date.now() - 25 * 60 * 60_000,
+			});
+
+			const first = await runSweep();
+			const flagged = await database.internalAdapter.findRefundById(refundId);
+			const second = await runSweep();
+
+			expect(first).toMatchObject({ reenqueued: 0, unconfirmed: 1 });
+			expect(second).toMatchObject({ unconfirmed: 0 });
+			expect(flagged?.status).toBe(RefundStatus.PROCESSING);
+			expect(flagged?.last_error).toMatchObject({
+				code: "reversal_unconfirmed",
+				agent: { retry: "none" },
+			});
+			expect(
+				await queues.payment.getJob(`refund-init-${refundId}`),
+			).toBeFalsy();
+		});
+
+		test("flags an unknown-outcome reversal after 24 hours when its refund first waited for the receipt", async () => {
+			const customer = await database.internalAdapter.createCustomer({
+				email: `sweep-${randomUUID()}@example.com`,
+				first_name: "Akinyi",
+				phone_number: "+254700000078",
+			});
+			const intent = await database.internalAdapter.createPaymentIntent({
+				amount: 1_000,
+				currency: Currency.KES,
+				phone_number: "+254700000078",
+				customer_id: customer.id,
+				provider: PaymentProviders.DARAJA,
+			});
+			const checkoutRequestId = `ws_CO_${randomUUID()}`;
+			await database.internalAdapter.updatePaymentIntentStatusIfCurrent(
+				intent.id,
+				[PaymentIntentStatus.REQUIRES_CONFIRMATION],
+				{
+					status: PaymentIntentStatus.SUCCEEDED,
+					provider_transaction_id: checkoutRequestId,
+					provider_metadata: { checkout_request_id: checkoutRequestId },
+					completed_at: new Date(),
+				},
+			);
+			const refund = await database.internalAdapter.createRefund({
+				payment_intent_id: intent.id,
+				customer_id: customer.id,
+				amount: 1_000,
+				currency: Currency.KES,
+				provider: PaymentProviders.DARAJA,
+			});
+			await database.pool.query(
+				`update refunds set status = 'PROCESSING' where id = $1`,
+				[stripPrefix(refund.id)],
+			);
+			const initiate = () =>
+				handleRefundInitiation(
+					{
+						refund_id: refund.id,
+						provider: PaymentProviders.DARAJA,
+						provider_account_id: "600000",
+					},
+					{
+						logger,
+						options: {},
+						internalQueues: queues,
+					} as unknown as PaymentContext,
+					database.internalAdapter,
+					database.adapter,
+					DEFAULT_VERSION,
+					{
+						darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
+					} as never,
+					() => ({}) as DarajaClient,
+				);
+
+			await initiate();
+			await database.internalAdapter.updatePaymentIntent(intent.id, {
+				provider_metadata: {
+					checkout_request_id: checkoutRequestId,
+					provider_receipt_number: "RCPT_SWEEP",
+				},
+			});
+			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
+				reverse: async () =>
+					DarajaProviderError("500.003.1001", 503, "Daraja error"),
+			} as never);
+			await initiate();
+			await database.pool.query(
+				`update refunds
+				    set provider_metadata = jsonb_set(provider_metadata, '{reversal_requested_at_ms}', to_jsonb($2::bigint)),
+				        updated_at = now() - interval '2 hours'
+				  where id = $1`,
+				[stripPrefix(refund.id), Date.now() - 25 * 60 * 60_000],
+			);
+
+			const result = await runSweep();
+			const flagged = await database.internalAdapter.findRefundById(refund.id);
+
+			expect(result).toMatchObject({ reenqueued: 0, unconfirmed: 1 });
+			expect(flagged?.status).toBe(RefundStatus.PROCESSING);
+			expect(flagged?.last_error).toMatchObject({
+				code: "reversal_unconfirmed",
+			});
+		});
+
+		test("never re-queues a refund stored with an unknown outcome and no request marker, and flags it after 24 hours", async () => {
+			const recent = await staleProcessingRefund({
+				initiation_outcome: "unknown",
+			});
+			const old = await staleProcessingRefund({
+				awaiting_receipt: true,
+				initiation_outcome: "unknown",
+			});
+			await database.pool.query(
+				`update refunds set created_at = now() - interval '25 hours' where id = $1`,
+				[stripPrefix(old)],
+			);
+
+			const result = await runSweep();
+			const flagged = await database.internalAdapter.findRefundById(old);
+
+			expect(result).toMatchObject({
+				candidates: 2,
+				reenqueued: 0,
+				unconfirmed: 1,
+			});
+			expect(await queues.payment.getJob(`refund-init-${recent}`)).toBeFalsy();
+			expect(await queues.payment.getJob(`refund-init-${old}`)).toBeFalsy();
+			expect(flagged?.last_error).toMatchObject({
+				code: "reversal_unconfirmed",
+			});
+		});
+
+		test("reaches a refund with a reference behind more than a batch of refunds it cannot act on", async () => {
+			const requestedAt = Date.now() - 60 * 60_000;
+			const blocked: string[] = [];
+			for (let seeded = 0; seeded < 101; seeded += 1) {
+				blocked.push(
+					await staleProcessingRefund({
+						reversal_requested_at_ms: requestedAt,
+					}),
+				);
+			}
+			await database.pool.query(
+				`update refunds set updated_at = now() - interval '3 hours' where id = any($1)`,
+				[blocked.map(stripPrefix)],
+			);
+			const referenced = await staleProcessingRefund({
+				reversal_requested_at_ms: requestedAt,
+			});
+			await database.pool.query(
+				`update refunds set provider_reference = 'AG_REF_1' where id = $1`,
+				[stripPrefix(referenced)],
+			);
+
+			const first = await runSweep();
+			const second = await runSweep();
+			const reached = await database.internalAdapter.findRefundById(referenced);
+
+			expect(first).toMatchObject({
+				candidates: 100,
+				queried: 0,
+				queryFailed: 0,
+			});
+			expect(second.candidates).toBe(2);
+			expect(second.queried + second.queryFailed).toBe(1);
+			expect(reached?.provider_metadata).toMatchObject({
+				reconciliation: {
+					pending: true,
+					reason: "reversal_result_not_received",
+				},
+			});
 		});
 	},
 );
