@@ -818,5 +818,21 @@ describe.skipIf(skip !== null)(
 				`refund-init-${refundId}-2`,
 			]);
 		});
+
+		test("never sends a reversal for a refund stored with an unknown outcome and no request marker", async () => {
+			const { refundId } = await processedRefund(1_000);
+			await kit.pool.query(
+				`update refunds set provider_metadata = '{"initiation_outcome":"unknown"}' where id = $1`,
+				[stripPrefix(refundId)],
+			);
+			const reverse = stubReverse(accepted("oc_legacy", "AG_legacy"));
+
+			await initiate(refundId);
+			await exhaust(refundId, new Error("connection terminated"));
+			const refund = await kit.internalAdapter.findRefundById(refundId);
+
+			expect(reverse).not.toHaveBeenCalled();
+			expect(refund?.status).toBe(RefundStatus.PROCESSING);
+		});
 	},
 );

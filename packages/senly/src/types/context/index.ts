@@ -985,6 +985,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		before: Date,
 		limit: number,
 	): Promise<RefundResponse[]>;
+	touchProcessingRefunds(refund_ids: string[]): Promise<number>;
 	updateRefund(
 		refund_id: string,
 		data: {
