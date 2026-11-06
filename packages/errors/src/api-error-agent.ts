@@ -109,7 +109,6 @@ export const checkoutSessionNotPayableGuidance = (
 export const PAY_LINK_UNAVAILABLE_REASONS = [
 	"paid",
 	"void",
-	"uncollectible",
 	"draft",
 	"nothing_due",
 ] as const;
@@ -131,10 +130,6 @@ const PAY_LINK_UNAVAILABLE_GUIDANCE: Record<
 	void: refusal(
 		NEW_INVOICE_ACTION,
 		"Do not pay this link; the invoice is void, so create a new invoice with POST /invoices for any amount still owed.",
-	),
-	uncollectible: refusal(
-		NEW_INVOICE_ACTION,
-		"Do not pay this link; the invoice is marked uncollectible, so create a new invoice with POST /invoices for any amount still owed.",
 	),
 	draft: refusal(
 		"Finalize the invoice before sharing its payment link.",

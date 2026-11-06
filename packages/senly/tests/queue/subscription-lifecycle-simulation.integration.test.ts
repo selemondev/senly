@@ -367,7 +367,13 @@ describe.skipIf(skip !== null)(
 
 			const pay = async (invoiceId: string, resultCode: number) => {
 				const invoice = await kit.internalAdapter.findInvoiceById(invoiceId);
-				if (!invoice || invoice.status !== InvoiceStatus.OPEN) return;
+				if (
+					!invoice ||
+					(invoice.status !== InvoiceStatus.OPEN &&
+						invoice.status !== InvoiceStatus.UNCOLLECTIBLE)
+				) {
+					return;
+				}
 				await kit.pool.query(
 					"update payment_intents set status = 'CANCELED', canceled_at = now() where invoice_id = $1 and status in ('REQUIRES_CONFIRMATION', 'REQUIRES_ACTION')",
 					[stripPrefix(invoice.id)],
@@ -391,10 +397,14 @@ describe.skipIf(skip !== null)(
 					subscription_id: invoice.subscription_id ?? undefined,
 				});
 				const intentId = stripPrefix(intent.id);
-				await kit.pool.query(
-					"update payment_intents set status = 'PROCESSING' where id = $1",
-					[intentId],
+				const confirmed = await kit.internalAdapter.confirmPaymentIntent(
+					intent.id,
 				);
+				if (!confirmed) {
+					throw new Error(
+						`invoice ${invoice.number} in ${invoice.status} refused a payment`,
+					);
+				}
 				await kit.pool.query(
 					"update invoices set payment_intent_id = $2 where id = $1",
 					[stripPrefix(invoice.id), intentId],
@@ -875,6 +885,9 @@ describe.skipIf(skip !== null)(
 					if (open && rand() < 0.6) {
 						await pay(open.id, 0);
 					} else if (open) {
+						await kit.internalAdapter.updateInvoicePaymentAttempt(open.id, {
+							attempt_count: 4,
+						});
 						await handleSubscriptionDunning(
 							context,
 							job({
@@ -894,11 +907,13 @@ describe.skipIf(skip !== null)(
 						trace.push(`${now.toISOString()} dunning exhausted`);
 					}
 				} else if (sub.status === SubscriptionStatus.UNPAID) {
+					const payable = (await invoices()).filter(
+						(invoice) =>
+							invoice.status === InvoiceStatus.OPEN ||
+							invoice.status === InvoiceStatus.UNCOLLECTIBLE,
+					);
 					if (now < cancelsFrom || rand() < 0.5) {
-						for (const invoice of await invoices()) {
-							if (invoice.status === InvoiceStatus.OPEN)
-								await pay(invoice.id, 0);
-						}
+						for (const invoice of payable) await pay(invoice.id, 0);
 					} else {
 						await cancelNow();
 					}

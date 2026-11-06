@@ -54,10 +54,6 @@ const INVOICE_ERROR_MAP: Record<string, { message: string; code: string }> = {
 		message: "Cannot pay a voided invoice",
 		code: "INVOICE_ALREADY_VOIDED",
 	},
-	[`PAY:${InvoiceStatus.UNCOLLECTIBLE}`]: {
-		message: "Cannot pay an uncollectible invoice",
-		code: "INVOICE_ALREADY_UNCOLLECTIBLE",
-	},
 	[`FINALIZE:${InvoiceStatus.VOID}`]: {
 		message: "Cannot finalize a voided invoice",
 		code: "INVOICE_ALREADY_VOIDED",

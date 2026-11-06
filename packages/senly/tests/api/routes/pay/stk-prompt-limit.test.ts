@@ -425,7 +425,6 @@ describe("refusals on /pay/:token", () => {
 	test.each([
 		[InvoiceStatus.PAID, "paid"],
 		[InvoiceStatus.VOID, "void"],
-		[InvoiceStatus.UNCOLLECTIBLE, "uncollectible"],
 		[InvoiceStatus.DRAFT, "draft"],
 	] as const)(
 		"names %s as the reason a link is unavailable",

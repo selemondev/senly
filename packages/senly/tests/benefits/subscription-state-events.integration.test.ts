@@ -804,6 +804,10 @@ describe.skipIf(skip !== null)(
 				const seeded = await seedChargedSubscription(
 					SubscriptionStatus.PAST_DUE,
 				);
+				await kit.pool.query(
+					"update invoices set attempt_count = $2 where id = $1",
+					[seeded.invoiceId, MAX_DUNNING_ATTEMPTS],
+				);
 
 				await handleSubscriptionDunning(
 					context,

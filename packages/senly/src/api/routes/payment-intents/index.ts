@@ -10,7 +10,6 @@ import {
 	AuditAction,
 	AuditActor,
 	EventsEnum,
-	InvoiceStatus,
 	PaymentIntentStatus,
 	PaymentProviders,
 } from "@senly/shared";
@@ -48,6 +47,7 @@ import {
 	readIdempotencyKey,
 	violatesConstraint,
 } from "@/core/idempotency";
+import { SETTLEABLE_INVOICE_STATUSES } from "@/core/invoices/settle-invoice";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import {
 	emitPaymentProgress,
@@ -321,9 +321,11 @@ const assertInvoiceAcceptsPayment = (
 			400,
 		);
 	}
-	if (invoice.status !== InvoiceStatus.OPEN) {
+	if (
+		!SETTLEABLE_INVOICE_STATUSES.some((status) => status === invoice.status)
+	) {
 		throw new ApiError(
-			`Invoice ${invoice.id} is ${invoice.status}; only ${InvoiceStatus.OPEN} invoices accept payments`,
+			`Invoice ${invoice.id} is ${invoice.status}; only ${SETTLEABLE_INVOICE_STATUSES.join(" or ")} invoices accept payments`,
 			"INVOICE_NOT_OPEN",
 			409,
 		);
@@ -506,7 +508,7 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"409": {
-							description: "The linked invoice is not open",
+							description: "The linked invoice is not open or uncollectible",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -973,7 +975,7 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"409": {
-							description: "The linked invoice is not open",
+							description: "The linked invoice is not open or uncollectible",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -1408,7 +1410,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"Payment intent was confirmed concurrently, or the linked invoice is not open",
+								"Payment intent was confirmed concurrently, or the linked invoice is not open or uncollectible",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
