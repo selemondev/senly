@@ -7463,7 +7463,10 @@ export const createInternalAdapter = (
 				return subscriptionItemBasicResponse(result);
 			}),
 
-		deleteSubscriptionItem: async (itemId: string) =>
+		deleteSubscriptionItem: async (
+			itemId: string,
+			prorationBehavior?: string,
+		) =>
 			runWithTransaction(adapter, async () => {
 				const existing = await findOne("subscription_items", [
 					{ field: "id", value: itemId },
@@ -7473,7 +7476,17 @@ export const createInternalAdapter = (
 					throw new Error(`Subscription item ${itemId} not found`);
 				}
 				await lockSubscription(existing.subscription_id);
+				const previousItems = await findMany("subscription_items", [
+					{ field: "subscription_id", value: existing.subscription_id },
+					{ field: "ended_at", value: null },
+				]);
 				await remove("subscription_items", [{ field: "id", value: itemId }]);
+				await prorateItemChange(
+					existing.subscription_id,
+					previousItems,
+					previousItems.filter((item) => item.id !== existing.id),
+					prorationBehavior,
+				);
 				return {
 					id: addPrefix("subscription_items", itemId),
 					object: "subscription_item" as const,
