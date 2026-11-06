@@ -29,6 +29,9 @@ export const customerMeterCreditSchema: any = pgTable(
 		customerId: uuid("customer_id").notNull(),
 		meterId: uuid("meter_id").notNull(),
 		amount: bigint("amount", { mode: "number" }).notNull(),
+		balanceSequence: bigint("balance_sequence", { mode: "number" })
+			.notNull()
+			.default(0),
 		benefitGrantId: uuid("benefit_grant_id"),
 		description: text("description"),
 		createdAt: timestamp("created_at", {
