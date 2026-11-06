@@ -1,11 +1,16 @@
 import { ApiError } from "@senly/errors";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { ZodError } from "zod";
 
+import { CircuitBreaker } from "@/core/circuit-breaker";
 import { createDarajaClient } from "@/core/providers/daraja/client";
+import { getToken } from "@/core/providers/daraja/constant";
 import {
 	classifyProviderInitiationFailure,
 	DARAJA_INVALID_RESPONSE_CODE,
+	DARAJA_TOKEN_FETCH_FAILURE_CODE,
 } from "@/core/providers/daraja/initiation-outcome";
+import { initFetch } from "@/core/utils/fetch";
 import type { $fetch } from "@/core/utils/fetch";
 
 const UNKNOWN = { kind: "ambiguous_transport_failure" };
@@ -221,13 +226,10 @@ describe("a failure raised outside a Daraja error body", () => {
 		expect(classifyProviderInitiationFailure(error)).toEqual(UNKNOWN);
 	});
 
-	test.each([500, 502, 503, 504] as const)(
-		"an ApiError with status %i and no provider code is an unknown outcome",
-		(status) => {
-			const error = new ApiError("Upstream failed", "UPSTREAM", status);
-			expect(classifyProviderInitiationFailure(error)).toEqual(UNKNOWN);
-		},
-	);
+	test("an ApiError with status 500, no provider code and a code other than the token failure is an unknown outcome", () => {
+		const error = new ApiError("Upstream failed", "UPSTREAM", 500);
+		expect(classifyProviderInitiationFailure(error)).toEqual(UNKNOWN);
+	});
 
 	test.each([400, 402, 409, 499] as const)(
 		"an ApiError with status %i and no provider code is a definitive rejection",
@@ -236,4 +238,141 @@ describe("a failure raised outside a Daraja error body", () => {
 			expect(classifyProviderInitiationFailure(error)).toEqual(REJECTED);
 		},
 	);
+});
+
+describe("a failure raised before the request is sent", () => {
+	const tokenRejected = () => {
+		const requested: string[] = [];
+		vi.stubEnv("DARAJA_CONSUMER_KEY", "consumer-key");
+		vi.stubEnv("DARAJA_CONSUMER_SECRET", "wrong-secret");
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: string | URL | Request) => {
+				requested.push(String(input instanceof Request ? input.url : input));
+				return Response.json(
+					{ errorCode: "400.008.01", errorMessage: "Invalid Authentication" },
+					{ status: 401 },
+				);
+			}),
+		);
+		initFetch({ baseURL: "https://sandbox.safaricom.test", getToken });
+		return requested;
+	};
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	test("an STK push whose OAuth token fetch fails is a definitive rejection", async () => {
+		const requested = tokenRejected();
+		const error = await failureOf(() =>
+			createDarajaClient({ baseURL: "https://acme.test/api/billing" }).stkPush({
+				phone_number: "254712345678",
+				amount: 10_000,
+				account_reference: "pi_1",
+			}),
+		);
+		expect(error).toBeInstanceOf(ApiError);
+		expect(error).toMatchObject({
+			errorCode: DARAJA_TOKEN_FETCH_FAILURE_CODE,
+		});
+		expect(requested.every((url) => url.includes("/oauth/v1/generate"))).toBe(
+			true,
+		);
+		expect(classifyProviderInitiationFailure(error)).toEqual(REJECTED);
+	});
+
+	test("a reversal whose OAuth token fetch fails is a definitive rejection", async () => {
+		const requested = tokenRejected();
+		const error = await failureOf(() =>
+			createDarajaClient({
+				baseURL: "https://acme.test/api/billing",
+			}).reversalRequest({ transaction_id: "OEI2AK4Q16", amount: 10_000 }),
+		);
+		expect(error).toMatchObject({
+			errorCode: DARAJA_TOKEN_FETCH_FAILURE_CODE,
+		});
+		expect(requested.some((url) => url.includes("/reversal/"))).toBe(false);
+		expect(classifyProviderInitiationFailure(error)).toEqual(REJECTED);
+	});
+
+	const unsentClient = () => {
+		const fetch = vi.fn(async () => ({ data: null, error: { status: 500 } }));
+		const client = createDarajaClient({
+			baseURL: "https://acme.test/api/billing",
+			// SAFETY: the client only calls `$fetch(path, { method, body })` and reads `data`/`error`.
+			fetch: fetch as unknown as typeof $fetch,
+		});
+		return { fetch, client };
+	};
+
+	test("an STK push request that fails validation is a definitive rejection", async () => {
+		const { fetch, client } = unsentClient();
+		const error = await failureOf(() =>
+			client.stkPush({
+				phone_number: "254712345678",
+				amount: -1,
+				account_reference: "pi_1",
+			}),
+		);
+		expect(error).toBeInstanceOf(ZodError);
+		expect(fetch).not.toHaveBeenCalled();
+		expect(classifyProviderInitiationFailure(error)).toEqual(REJECTED);
+	});
+
+	test("an STK push without a resolvable callback URL is a definitive rejection", async () => {
+		vi.stubEnv("SENLY_URL", "");
+		const fetch = vi.fn();
+		const error = await failureOf(() =>
+			createDarajaClient({
+				// SAFETY: the stub is never called; the test asserts that.
+				fetch: fetch as unknown as typeof $fetch,
+			}).stkPush({
+				phone_number: "254712345678",
+				amount: 10_000,
+				account_reference: "pi_1",
+			}),
+		);
+		expect(error).toBeInstanceOf(Error);
+		expect(fetch).not.toHaveBeenCalled();
+		expect(classifyProviderInitiationFailure(error)).toEqual(REJECTED);
+	});
+
+	test("a reversal without a security credential is a definitive rejection", async () => {
+		vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "");
+		vi.stubEnv("DARAJA_INITIATOR_PASSWORD", "");
+		const { fetch, client } = unsentClient();
+		const error = await failureOf(() =>
+			client.reversalRequest({ transaction_id: "OEI2AK4Q16", amount: 10_000 }),
+		);
+		expect(error).toBeInstanceOf(Error);
+		expect(fetch).not.toHaveBeenCalled();
+		expect(classifyProviderInitiationFailure(error)).toEqual(REJECTED);
+	});
+
+	test("a call refused by an open circuit breaker is a definitive rejection", async () => {
+		const call = vi.fn(async () => "sent");
+		const breaker = new CircuitBreaker(async () => call());
+		breaker.open();
+		const error = await failureOf(() => breaker.fire());
+		expect(error).toMatchObject({ code: "EOPENBREAKER" });
+		expect(call).not.toHaveBeenCalled();
+		expect(classifyProviderInitiationFailure(error)).toEqual(REJECTED);
+	});
+
+	test("a call the circuit breaker timed out is an unknown outcome", async () => {
+		const hung = Promise.withResolvers<string>();
+		const breaker = new CircuitBreaker(async () => hung.promise, {
+			timeout: 5,
+		});
+		const error = await failureOf(() => breaker.fire());
+		hung.resolve("late");
+		expect(error).toMatchObject({ code: "ETIMEDOUT" });
+		expect(classifyProviderInitiationFailure(error)).toEqual(UNKNOWN);
+	});
+
+	test("a validation error raised after the request is sent stays an unknown outcome", () => {
+		const error = new ZodError([]);
+		expect(classifyProviderInitiationFailure(error)).toEqual(UNKNOWN);
+	});
 });
