@@ -25,10 +25,12 @@ import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
 import { paymentRegistry } from "@/core/payments/registry";
+import { DarajaProviderError } from "@/core/providers/daraja/client";
 import { processDarajaCallback } from "@/core/providers/daraja/process";
 import {
 	handleRefundInitiation,
 	handleRefundResult,
+	markRefundInitiationExhausted,
 } from "@/core/queue/workers/worker";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
@@ -47,6 +49,15 @@ const rateLimiters = {
 	update: passthrough,
 	delete: passthrough,
 } as unknown as RateLimiters;
+
+const darajaError = (code: string, status: number) => {
+	try {
+		DarajaProviderError(code, status, "Daraja error");
+	} catch (error) {
+		return error;
+	}
+	throw new Error("DarajaProviderError did not throw");
+};
 
 type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
 type RefundBody = { id: string; amount: number; status: string };
@@ -333,6 +344,116 @@ describe.skipIf(skip !== null)(
 			);
 			expect(await refundLedgerRows(secondId)).toBe(0);
 			expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
+		});
+
+		const processedRefund = async (amount: number) => {
+			const intent = await seedSucceededIntent(amount);
+			const refund = await create({ payment_intent_id: intent.id, amount });
+			await process(refund.body!.id);
+			return { intent, refundId: refund.body!.id };
+		};
+
+		const exhaust = (refundId: string, cause: unknown) =>
+			markRefundInitiationExhausted(
+				context,
+				kit.internalAdapter,
+				kit.adapter,
+				VERSION as never,
+				refundId,
+				cause,
+			);
+
+		test("a Daraja 5xx on a reversal is sent once and never frees the balance", async () => {
+			const { intent, refundId } = await processedRefund(1_000);
+			const reverse = stubReverse(async () => {
+				throw darajaError("500.003.1001", 503);
+			});
+
+			let rethrows = 0;
+			for (let attempt = 1; attempt <= 3; attempt += 1) {
+				await initiate(refundId).catch(() => {
+					rethrows += 1;
+				});
+			}
+			await exhaust(refundId, darajaError("500.003.1001", 503));
+			const second = await create({
+				payment_intent_id: intent.id,
+				amount: 1_000,
+			});
+			const refund = await kit.internalAdapter.findRefundById(refundId);
+
+			expect(rethrows).toBe(0);
+			expect(reverse).toHaveBeenCalledTimes(1);
+			expect(refund?.status).toBe(RefundStatus.PROCESSING);
+			expect((refund?.last_error as { code?: string } | null)?.code).toBe(
+				"reversal_outcome_unknown",
+			);
+			expect(second.status).not.toBe(201);
+		});
+
+		test("a re-delivered initiation job never re-sends a reversal whose ack was lost", async () => {
+			const { refundId } = await processedRefund(1_000);
+			const reverse = stubReverse(accepted("oc_lost", "AG_lost"));
+			const realUpdate = kit.internalAdapter.updateRefund;
+			let failed = false;
+			vi.spyOn(kit.internalAdapter, "updateRefund").mockImplementation(
+				async (id, data) => {
+					if (!failed && data.provider_reference === "oc_lost") {
+						failed = true;
+						throw new Error("connection terminated");
+					}
+					return realUpdate(id, data);
+				},
+			);
+
+			const attempts = await Promise.allSettled([
+				initiate(refundId),
+				initiate(refundId),
+				initiate(refundId),
+			]);
+			await initiate(refundId);
+			await exhaust(refundId, new Error("connection terminated"));
+			const refund = await kit.internalAdapter.findRefundById(refundId);
+
+			expect(attempts.filter((a) => a.status === "rejected")).toHaveLength(1);
+			expect(reverse).toHaveBeenCalledTimes(1);
+			expect(refund?.status).toBe(RefundStatus.PROCESSING);
+		});
+
+		test("12 concurrent initiation jobs for one refund send one reversal", async () => {
+			const { refundId } = await processedRefund(1_000);
+			const reverse = stubReverse(accepted("oc_once", "AG_once"));
+
+			await Promise.all(Array.from({ length: 12 }, () => initiate(refundId)));
+			const refund = await kit.internalAdapter.findRefundById(refundId);
+
+			expect(reverse).toHaveBeenCalledTimes(1);
+			expect(refund?.provider_reference).toBe("oc_once");
+		});
+
+		test("a definitive rejection is re-sent on retry and FAILED only after the provider refused", async () => {
+			const { refundId } = await processedRefund(1_000);
+			const reverse = stubReverse(async () => {
+				throw darajaError("400.002.02", 400);
+			});
+
+			for (let attempt = 1; attempt <= 3; attempt += 1) {
+				await initiate(refundId).catch(() => {});
+			}
+			await exhaust(refundId, darajaError("400.002.02", 400));
+			const failed = await kit.internalAdapter.findRefundById(refundId);
+			const retried = await process(refundId);
+			const resend = stubReverse(accepted("oc_retry", "AG_retry"));
+			await initiate(refundId);
+
+			expect(reverse).toHaveBeenCalledTimes(3);
+			expect(failed?.status).toBe(RefundStatus.FAILED);
+			expect(retried.status).toBe(200);
+			expect(resend).toHaveBeenCalledTimes(1);
+			expect(
+				(await kit.internalAdapter.findRefundById(refundId))
+					?.provider_reference,
+			).toBe("oc_retry");
 		});
 	},
 );

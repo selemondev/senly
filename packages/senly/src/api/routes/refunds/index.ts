@@ -464,7 +464,21 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 							await ctx.context.internalAdapter.updateRefundStatusIfCurrent(
 								id,
 								[RefundStatus.PENDING, RefundStatus.FAILED],
-								{ status: RefundStatus.PROCESSING, last_error: null },
+								{
+									status: RefundStatus.PROCESSING,
+									last_error: null,
+									...(existing.status === RefundStatus.FAILED
+										? {
+												provider_metadata: {
+													...(existing.provider_metadata as Record<
+														string,
+														unknown
+													>),
+													reversal_requested_at_ms: undefined,
+												},
+											}
+										: {}),
+								},
 							);
 						if (!transitioned) {
 							const current =

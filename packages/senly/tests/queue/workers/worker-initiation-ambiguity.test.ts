@@ -237,17 +237,19 @@ describe("handlePaymentInitiation ambiguity", () => {
 describe("handleRefundInitiation ambiguity", () => {
 	const makeAdapter = () => {
 		const refundUpdates: Array<Record<string, unknown>> = [];
+		const refund = {
+			id: "ref_1",
+			status: "PROCESSING",
+			provider: "DARAJA",
+			payment_intent_id: "pi_1",
+			amount: 100,
+			description: null,
+			provider_metadata: {},
+		};
 		return {
 			refundUpdates,
-			findRefundById: async () => ({
-				id: "ref_1",
-				status: "PROCESSING",
-				provider: "DARAJA",
-				payment_intent_id: "pi_1",
-				amount: 100,
-				description: null,
-				provider_metadata: {},
-			}),
+			findRefundById: async () => refund,
+			lockRefund: async () => refund,
 			findPaymentIntentById: async () => ({
 				id: "pi_1",
 				amount: 100,
@@ -257,10 +259,12 @@ describe("handleRefundInitiation ambiguity", () => {
 			sumReversedShillingsByPaymentIntent: async () => 0,
 			updateRefund: async (_id: string, data: Record<string, unknown>) => {
 				refundUpdates.push(data);
+				return { ...refund, ...data };
 			},
 			updateRefundStatusIfCurrent: async () => null,
 		};
 	};
+	const db = { transaction: async (fn: (trx: unknown) => unknown) => fn({}) };
 
 	test("ambiguous transport failure records unknown and does not rethrow", async () => {
 		const adapter = makeAdapter();
@@ -276,22 +280,27 @@ describe("handleRefundInitiation ambiguity", () => {
 			{ refund_id: "ref_1" } as never,
 			{} as never,
 			adapter as unknown as InternalAdapter,
-			{} as never,
+			db as never,
 			"2026-08-27" as never,
 			throwingBreaker as never,
 			{} as never,
 		);
 
-		expect(adapter.refundUpdates).toHaveLength(1);
-		expect(adapter.refundUpdates[0]!.provider_metadata).toMatchObject({
-			initiation_outcome: "unknown",
+		const [claim, outcome] = adapter.refundUpdates;
+		expect(adapter.refundUpdates).toHaveLength(2);
+		expect(claim!.provider_metadata).toMatchObject({
+			reversal_requested_at_ms: expect.any(Number),
 		});
-		expect(adapter.refundUpdates[0]!.last_error).toMatchObject({
+		expect(outcome!.provider_metadata).toMatchObject({
+			initiation_outcome: "unknown",
+			reversal_requested_at_ms: expect.any(Number),
+		});
+		expect(outcome!.last_error).toMatchObject({
 			type: "provider_error",
 			code: "reversal_outcome_unknown",
 			provider_code: null,
 			timestamp: expect.any(String),
 		});
-		expect(adapter.refundUpdates[0]).not.toHaveProperty("failure_reason");
+		expect(outcome).not.toHaveProperty("failure_reason");
 	});
 });
