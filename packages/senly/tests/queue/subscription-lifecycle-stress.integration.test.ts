@@ -195,7 +195,7 @@ describe.skipIf(skip !== null)(
 				total: number;
 				amount_due: number;
 			}>(
-				"select id, status, total, amount_due from invoices where subscription_id = $1 order by created_at",
+				"select id, status, total::int, amount_due::int from invoices where subscription_id = $1 order by created_at",
 				[stripPrefix(subscriptionId)],
 			);
 			return rows;
@@ -407,7 +407,7 @@ describe.skipIf(skip !== null)(
 				total: number;
 				line_tax: number;
 			}>(
-				`select i.description, i.subtotal, i.tax, i.total,
+				`select i.description, i.subtotal::int, i.tax::int, i.total::int,
 				        (select coalesce(sum(tax_amount), 0)::int from invoice_line_items l where l.invoice_id = i.id) as line_tax
 				   from invoices i where i.subscription_id = $1 order by i.created_at, i.number`,
 				[subscriptionId],

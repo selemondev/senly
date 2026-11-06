@@ -30,9 +30,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 type LineRow = {
 	description: string;
-	quantity: number;
+	quantity: string;
 	unit_amount: number;
-	amount: number;
+	amount: string;
 };
 
 describe.skipIf(skip !== null)("metered billing (real PostgreSQL)", () => {
@@ -158,7 +158,14 @@ describe.skipIf(skip !== null)("metered billing (real PostgreSQL)", () => {
 			"select description, quantity, unit_amount, amount from invoice_line_items where invoice_id = $1 order by amount desc",
 			[stripPrefix(invoice.id)],
 		);
-		return { invoice, lines: rows };
+		return {
+			invoice,
+			lines: rows.map((row) => ({
+				...row,
+				quantity: Number(row.quantity),
+				amount: Number(row.amount),
+			})),
+		};
 	};
 
 	const recordEvent = (
@@ -197,13 +204,13 @@ describe.skipIf(skip !== null)("metered billing (real PostgreSQL)", () => {
 		]);
 		await setPeriod(subscription.id, openPeriod.start, openPeriod.end);
 
-		const { rows: first } = await kit.pool.query<{ subtotal: number }>(
+		const { rows: first } = await kit.pool.query<{ subtotal: string }>(
 			"select subtotal from invoices where subscription_id = $1",
 			[stripPrefix(subscription.id)],
 		);
 		const renewal = await closePeriod(subscription.id);
 
-		expect(first[0]?.subtotal).toBe(1100);
+		expect(Number(first[0]?.subtotal)).toBe(1100);
 		expect(renewal.invoice.subtotal).toBe(1100);
 	});
 

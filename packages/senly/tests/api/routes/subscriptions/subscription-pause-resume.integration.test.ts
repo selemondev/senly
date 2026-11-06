@@ -485,7 +485,7 @@ describe.skipIf(skip !== null)(
 
 				expect(answer.status).toBe(200);
 				const { rows } = await kit.pool.query<{ total: number }>(
-					"select total from invoices where subscription_id = $1 and description = 'Proration adjustment on resume'",
+					"select total::int from invoices where subscription_id = $1 and description = 'Proration adjustment on resume'",
 					[stripPrefix(subscription.id)],
 				);
 				expect(rows).toHaveLength(1);

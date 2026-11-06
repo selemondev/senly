@@ -4,10 +4,10 @@
 
 import { sql } from "drizzle-orm";
 import {
+	bigint,
 	check,
 	foreignKey,
 	index,
-	integer,
 	pgTable,
 	text,
 	timestamp,
@@ -28,7 +28,7 @@ export const customerMeterCreditSchema: any = pgTable(
 			.$defaultFn(() => uuidv7()),
 		customerId: uuid("customer_id").notNull(),
 		meterId: uuid("meter_id").notNull(),
-		amount: integer("amount").notNull(),
+		amount: bigint("amount", { mode: "number" }).notNull(),
 		benefitGrantId: uuid("benefit_grant_id"),
 		description: text("description"),
 		createdAt: timestamp("created_at", {

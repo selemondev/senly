@@ -1,3 +1,4 @@
+import { SenlyError } from "@senly/errors";
 import type { RawBuilder } from "kysely";
 import { sql } from "kysely";
 
@@ -7,7 +8,10 @@ import type {
 	AdapterFactoryOptions,
 } from "@/core/types/db/adapter-factory.interface";
 import { createAdapterFactory } from "@/core/types/db/adapter-factory.interface";
-import type { CustomAdapter } from "@/core/types/db/db.interface";
+import type {
+	CustomAdapter,
+	SenlyDBSchema,
+} from "@/core/types/db/db.interface";
 import { initGetFieldName } from "@/core/types/db/get-field-name";
 import type { SenlyOptions } from "@/core/types/init";
 
@@ -216,6 +220,26 @@ const bigintToNumber = (val: bigint): number => {
 
 type DynamicKyselyDatabase = Kysely<any>;
 
+const bigintFieldsBySchema = new WeakMap<
+	SenlyDBSchema,
+	Map<string, string[]>
+>();
+
+const bigintFieldsOf = (schema: SenlyDBSchema): Map<string, string[]> => {
+	const cached = bigintFieldsBySchema.get(schema);
+	if (cached) return cached;
+	const bigintFields = new Map<string, string[]>();
+	for (const [key, table] of Object.entries(schema)) {
+		const fields = Object.entries(table.fields).flatMap(([name, field]) =>
+			field.bigint && field.type === "number" ? [field.fieldName ?? name] : [],
+		);
+		bigintFields.set(key, fields);
+		bigintFields.set(table.modelName, fields);
+	}
+	bigintFieldsBySchema.set(schema, bigintFields);
+	return bigintFields;
+};
+
 export const kyselyAdapter = (
 	db: DynamicKyselyDatabase,
 	config?: KyselyAdapterConfig | undefined,
@@ -228,8 +252,35 @@ export const kyselyAdapter = (
 		return ({ schema }): CustomAdapter => {
 			const getFieldName = initGetFieldName({ schema });
 
+			const bigintFields = bigintFieldsOf(schema);
+
+			type KyselyRow = Record<string, unknown>;
+
+			const decodeRow = (model: string, row: KyselyRow): KyselyRow => {
+				const fields = bigintFields.get(model);
+				if (!fields?.length) return row;
+				const decoded: KyselyRow = { ...row };
+				for (const field of fields) {
+					const value = decoded[field];
+					if (typeof value !== "string" && typeof value !== "bigint") continue;
+					const number = Number(value);
+					if (!Number.isSafeInteger(number)) {
+						throw new SenlyError(
+							`${model}.${field} value ${String(value)} cannot be represented exactly`,
+						);
+					}
+					decoded[field] = number;
+				}
+				return decoded;
+			};
+
 			// STRUCTURAL: the one place a `Kysely<any>` row is asserted to the caller's model type.
-			const asModel = <T>(value: unknown): T => value as T;
+			const asModel = <T>(model: string, value: unknown): T =>
+				(Array.isArray(value)
+					? value.map((row: KyselyRow) => decodeRow(model, row))
+					: value && typeof value === "object"
+						? decodeRow(model, value as KyselyRow)
+						: value) as T;
 
 			return {
 				async create({ data, model }) {
@@ -238,7 +289,7 @@ export const kyselyAdapter = (
 						.values(data)
 						.returningAll()
 						.executeTakeFirst();
-					return asModel(res);
+					return asModel(model, res);
 				},
 
 				async findOne({ model, where, select }) {
@@ -253,11 +304,11 @@ export const kyselyAdapter = (
 						const res = await filtered
 							.select(select.map((f) => getFieldName({ model, field: f })))
 							.executeTakeFirst();
-						return asModel(res ?? null);
+						return asModel(model, res ?? null);
 					}
 
 					const res = await filtered.selectAll().executeTakeFirst();
-					return asModel(res ?? null);
+					return asModel(model, res ?? null);
 				},
 
 				async findMany({ model, where, limit, sortBy, offset, lock }) {
@@ -286,7 +337,7 @@ export const kyselyAdapter = (
 					if (lock === "update") query = query.forUpdate();
 
 					const res = await query.selectAll().execute();
-					return asModel(res ?? []);
+					return asModel(model, res ?? []);
 				},
 
 				async update({ model, where, update: values }) {
@@ -299,7 +350,7 @@ export const kyselyAdapter = (
 						getFieldName,
 					);
 					const res = await query.returningAll().executeTakeFirst();
-					return asModel(res ?? null);
+					return asModel(model, res ?? null);
 				},
 
 				async updateMany({ model, where, update: values }) {

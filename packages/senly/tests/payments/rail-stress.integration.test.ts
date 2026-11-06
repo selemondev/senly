@@ -327,7 +327,7 @@ describe.skipIf(skip !== null)(
 				amount_paid: number;
 				payment_intent_id: string | null;
 			}>(
-				"select status, amount_paid, payment_intent_id from invoices where id = $1",
+				"select status, amount_paid::int, payment_intent_id from invoices where id = $1",
 				[invoiceId],
 			);
 			return rows[0]!;

@@ -345,7 +345,7 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 			);
 
 			const { rows } = await kit.pool.query<{ total: number }>(
-				"select total from invoices where subscription_id = $1 and description = 'Proration adjustment'",
+				"select total::int from invoices where subscription_id = $1 and description = 'Proration adjustment'",
 				[stripPrefix(subscription.id)],
 			);
 			expect(rows).toEqual([{ total: 15_000 }]);

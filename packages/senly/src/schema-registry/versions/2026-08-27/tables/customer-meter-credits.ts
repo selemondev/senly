@@ -13,7 +13,7 @@ export const customerMeterCreditSchema = defineTable(
 		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
 		customerId: column.uuid("customer_id").notNull(),
 		meterId: column.uuid("meter_id").notNull(),
-		amount: column.integer("amount").notNull(),
+		amount: column.bigint("amount").notNull(),
 		benefitGrantId: column.uuid("benefit_grant_id"),
 		description: column.text("description"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),

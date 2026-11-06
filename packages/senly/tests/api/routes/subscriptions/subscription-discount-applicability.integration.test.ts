@@ -195,13 +195,16 @@ describe.skipIf(skip !== null)(
 
 		const firstInvoiceOf = async (subscriptionId: string) => {
 			const { rows } = await kit.pool.query<{
-				discount: number;
-				total: number;
+				discount: string;
+				total: string;
 			}>(
 				"select discount, total from invoices where subscription_id = $1 order by created_at limit 1",
 				[stripPrefix(subscriptionId)],
 			);
-			return rows[0];
+			const row = rows[0];
+			return (
+				row && { discount: Number(row.discount), total: Number(row.total) }
+			);
 		};
 
 		describe("create", () => {

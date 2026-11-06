@@ -19,6 +19,9 @@ const canonicalize = (value: unknown): unknown => {
 	if (Array.isArray(value)) {
 		return value.map(canonicalize);
 	}
+	if (typeof value === "bigint") {
+		return `${value}n`;
+	}
 	if (value && typeof value === "object") {
 		return Object.fromEntries(
 			Object.keys(value as Record<string, unknown>)
