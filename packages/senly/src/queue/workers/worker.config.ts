@@ -93,6 +93,7 @@ import {
 	handlePaymentInitiation,
 	handlePaymentStatusCheck,
 	handlePaymentStatusPoll,
+	resolveUnconfirmedPaymentInitiations,
 	handleRefundInitiation,
 	handleRefundResult,
 	handleSubscriptionCancel,
@@ -702,11 +703,16 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						breakers,
 						darajaClientFor,
 					);
-				case "status_poll":
+				case "status_poll": {
+					const pollStaleBefore = new Date(
+						realClock.now().getTime() - PAYMENT_STATUS_POLL_STALE_MS,
+					);
+					await resolveUnconfirmedPaymentInitiations(internalAdapter, queues, {
+						before: pollStaleBefore,
+						limit: SCHEDULED_CHECK_BATCH_LIMIT,
+					});
 					return handlePaymentStatusPoll(internalAdapter, queues, {
-						staleBefore: new Date(
-							realClock.now().getTime() - PAYMENT_STATUS_POLL_STALE_MS,
-						),
+						staleBefore: pollStaleBefore,
 						limit: SCHEDULED_CHECK_BATCH_LIMIT,
 						onError: (paymentIntentId, error) => {
 							createWorkerLog({
@@ -719,6 +725,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							}).error(error, { payment: { paymentIntentId } });
 						},
 					});
+				}
 				case "ledger_conservation_check": {
 					const violations = await checkLedgerConservation(adapter);
 					if (violations.length > 0) {

@@ -63,8 +63,12 @@ import {
 	extractStkCheckoutRequestId,
 	getCallbackTokenSecret,
 	isStkCallbackBody,
+	verifyCallbackToken,
 } from "@/core/providers/daraja/callback-token";
-import { processDarajaCallback } from "@/core/providers/daraja/process";
+import {
+	mayOwnUnrecordedStkPrompt,
+	processDarajaCallback,
+} from "@/core/providers/daraja/process";
 import { isAllowedDarajaCallbackIp } from "@/core/providers/daraja/utils";
 import type {
 	PaymentIntentCancelRequest,
@@ -1921,6 +1925,7 @@ export const receiveDarajaCallback = () =>
 				}
 
 				const callbackTokenSecret = getCallbackTokenSecret();
+				let attestedIntentId: string | undefined;
 				if (callbackTokenSecret && isStkCallbackBody(ctx.body)) {
 					const rawUrl = ctx.request?.url;
 					const callbackToken = rawUrl
@@ -1932,12 +1937,29 @@ export const receiveDarajaCallback = () =>
 								checkoutRequestId,
 							)
 						: null;
+					const tokenIntentId = verifyCallbackToken(
+						callbackToken,
+						callbackTokenSecret,
+					);
+					const attestedIntent =
+						!boundIntent && tokenIntentId && checkoutRequestId
+							? await ctx.context.internalAdapter.findPaymentIntentById(
+									stripPrefix(tokenIntentId),
+								)
+							: null;
+					const expectedIntent =
+						boundIntent ??
+						(attestedIntent &&
+						checkoutRequestId &&
+						mayOwnUnrecordedStkPrompt(attestedIntent, checkoutRequestId)
+							? attestedIntent
+							: null);
 					if (
 						checkStkCallbackToken(
 							ctx.body,
 							callbackToken,
 							callbackTokenSecret,
-							boundIntent?.id ?? null,
+							expectedIntent?.id ?? null,
 						)
 					) {
 						throw new ApiError(
@@ -1946,6 +1968,7 @@ export const receiveDarajaCallback = () =>
 							403,
 						);
 					}
+					attestedIntentId = boundIntent ? undefined : expectedIntent?.id;
 				}
 
 				emitEvent(ctx.context, {
@@ -1970,7 +1993,9 @@ export const receiveDarajaCallback = () =>
 					}),
 				});
 
-				const result = await processDarajaCallback(ctx.context, ctx.body);
+				const result = await processDarajaCallback(ctx.context, ctx.body, {
+					attestedIntentId,
+				});
 				if (
 					result.kind === "stk" &&
 					result.matched &&

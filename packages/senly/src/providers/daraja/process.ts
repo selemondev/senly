@@ -1,11 +1,18 @@
 import {
 	InvoiceStatus,
+	PaymentIntentStatus,
 	PaymentProviders,
 	TransactionStatus,
 } from "@senly/shared";
 
 import { realClock } from "@/core/context/clock";
+import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
+import { isCallbackAmountAcceptable } from "@/core/payments/callback-amount";
+import {
+	awaitsUnrecordedStkPrompt,
+	earlierCheckoutRequestIds,
+} from "@/core/payments/initiation-attempt";
 import {
 	minorUnitsToShillings,
 	quantizeToShillingMinorUnits,
@@ -14,6 +21,7 @@ import {
 	enqueuePaymentCallback,
 	enqueueRefundResult,
 } from "@/core/queue/queues/jobs";
+import type { PaymentIntentResponse } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 
 import {
@@ -41,7 +49,7 @@ import type {
 	ParsedTransactionStatusResult,
 	TransactionStatusTimeoutBody,
 } from "./types";
-import { normalizeShortCode } from "./utils";
+import { normalizePhoneNumber, normalizeShortCode } from "./utils";
 
 export type StkCallbackRejection =
 	| "unknown_checkout_request"
@@ -202,16 +210,84 @@ export const normalizeTransactionStatusTimeout = (
 
 export { buildC2BValidationResponse };
 
+const UNRECORDED_STK_PROMPT_WINDOW_MS = 24 * 60 * 60_000;
+const UNRECORDED_STK_PROMPT_CANDIDATE_LIMIT = 500;
+
+const comparablePhone = (phoneNumber: string | undefined | null) => {
+	if (!phoneNumber) return null;
+	try {
+		return normalizePhoneNumber(phoneNumber);
+	} catch {
+		return null;
+	}
+};
+
+export const mayOwnUnrecordedStkPrompt = (
+	intent: Pick<
+		PaymentIntentResponse,
+		"status" | "provider_metadata" | "provider_transaction_id"
+	>,
+	checkoutRequestId: string,
+) =>
+	(intent.status === PaymentIntentStatus.PROCESSING &&
+		awaitsUnrecordedStkPrompt(intent)) ||
+	earlierCheckoutRequestIds(intent).includes(checkoutRequestId);
+
+const findIntentForUnrecordedStkPrompt = async (
+	context: DarajaProcessingContext,
+	callback: ParsedSTKCallback,
+	attestedIntentId: string | undefined,
+) => {
+	if (callback.result_code !== 0) return null;
+	if (attestedIntentId) {
+		const attested = await context.internalAdapter.findPaymentIntentById(
+			stripPrefix(attestedIntentId),
+		);
+		return attested &&
+			mayOwnUnrecordedStkPrompt(attested, callback.checkout_request_id) &&
+			isCallbackAmountAcceptable(attested.amount, callback.amount)
+			? attested
+			: null;
+	}
+	const candidates =
+		await context.internalAdapter.findPaymentIntentsAwaitingStkResult(
+			new Date(realClock.now().getTime() - UNRECORDED_STK_PROMPT_WINDOW_MS),
+			UNRECORDED_STK_PROMPT_CANDIDATE_LIMIT,
+		);
+	const [earlier, ...moreEarlier] = candidates.filter((intent) =>
+		earlierCheckoutRequestIds(intent).includes(callback.checkout_request_id),
+	);
+	if (earlier) return moreEarlier.length === 0 ? earlier : null;
+	const phone = comparablePhone(callback.phone_number);
+	const [match, ...others] = candidates.filter(
+		(intent) =>
+			intent.status === PaymentIntentStatus.PROCESSING &&
+			awaitsUnrecordedStkPrompt(intent) &&
+			phone !== null &&
+			comparablePhone(intent.phone_number) === phone &&
+			isCallbackAmountAcceptable(intent.amount, callback.amount),
+	);
+	return match && others.length === 0 ? match : null;
+};
+
 // STRUCTURAL: takes the raw body from the shared callback route; the STK decoder types it.
 export const processStkCallback = async (
 	context: DarajaProcessingContext & Partial<Pick<PaymentContext, "logger">>,
 	body: unknown,
+	options?: { attestedIntentId?: string },
 ): Promise<ProcessStkCallbackResult> => {
 	const callback = parseStkCallbackBody(body);
-	const paymentIntent =
+	const storedIntent =
 		await context.internalAdapter.findPaymentIntentByProviderTransactionId(
 			callback.checkout_request_id,
 		);
+	const paymentIntent =
+		storedIntent ??
+		(await findIntentForUnrecordedStkPrompt(
+			context,
+			callback,
+			options?.attestedIntentId,
+		));
 
 	if (!paymentIntent) {
 		return {
@@ -228,8 +304,9 @@ export const processStkCallback = async (
 	> | null;
 	const storedMerchantRequestId = providerMetadata?.merchant_request_id;
 	if (
-		typeof storedMerchantRequestId !== "string" ||
-		storedMerchantRequestId !== callback.merchant_request_id
+		storedIntent &&
+		(typeof storedMerchantRequestId !== "string" ||
+			storedMerchantRequestId !== callback.merchant_request_id)
 	) {
 		context.logger?.warn(
 			"Ignoring STK callback: MerchantRequestID does not match the STK push",
@@ -595,12 +672,13 @@ export const processDarajaCallback = async (
 		Pick<PaymentContext, "options"> &
 		Partial<Pick<PaymentContext, "logger">>,
 	body: unknown,
+	options?: { attestedIntentId?: string },
 ): Promise<ProcessDarajaCallbackResult> => {
 	const payload = body as Record<string, unknown> | null | undefined;
 
 	if (payload && typeof payload === "object") {
 		if ("Body" in payload) {
-			const result = await processStkCallback(context, body);
+			const result = await processStkCallback(context, body, options);
 			return {
 				kind: "stk",
 				...result,
