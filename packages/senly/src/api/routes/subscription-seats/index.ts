@@ -280,7 +280,7 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 			const route = "/subscription_items/:id/seats";
 			const { id } = ctx.params;
 			const { external_seat_id, metadata } = ctx.body;
-			let idempotency: RouteIdempotency | undefined;
+			let idempotency: RouteIdempotency<SubscriptionSeatResponse> | undefined;
 
 			try {
 				const item =
@@ -307,10 +307,11 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 					);
 				}
 
-				idempotency = await claimOptionalIdempotencyKey(ctx, {
-					scope: `subscription_seat.assign:${id}`,
-					request: ctx.body,
-				});
+				idempotency =
+					await claimOptionalIdempotencyKey<SubscriptionSeatResponse>(ctx, {
+						scope: `subscription_seat.assign:${id}`,
+						request: ctx.body,
+					});
 				if (idempotency.replay) {
 					return ctx.json(idempotency.replay.body, {
 						status: idempotency.replay.status ?? 201,
