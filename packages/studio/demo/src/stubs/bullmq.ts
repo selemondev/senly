@@ -55,4 +55,26 @@ export class Worker {
 
 export class UnrecoverableError extends Error {}
 
-export default { Queue, QueueEvents, Worker, UnrecoverableError };
+export class DelayedError extends Error {}
+
+type RedisClientMethods = {
+	connect?: unknown;
+	disconnect?: unknown;
+	duplicate?: unknown;
+};
+
+export const isRedisInstance = (
+	connection: RedisClientMethods | null | undefined,
+): boolean =>
+	typeof connection?.connect === "function" &&
+	typeof connection.disconnect === "function" &&
+	typeof connection.duplicate === "function";
+
+export default {
+	Queue,
+	QueueEvents,
+	Worker,
+	UnrecoverableError,
+	DelayedError,
+	isRedisInstance,
+};
