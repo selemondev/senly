@@ -398,6 +398,26 @@ const createPersistenceApiError = (cause: unknown): ApiError | null => {
 	return null;
 };
 
+const responseHeaders = (
+	status: number,
+	headers: Record<string, string> | undefined,
+	waitSeconds: number | undefined,
+): Record<string, string> | undefined => {
+	if (
+		status !== 503 ||
+		waitSeconds === undefined ||
+		Object.keys(headers ?? {}).some(
+			(key) => key.toLowerCase() === "retry-after",
+		)
+	) {
+		return headers;
+	}
+	return {
+		...headers,
+		"Retry-After": String(Math.max(1, Math.ceil(waitSeconds))),
+	};
+};
+
 const serializeApiError = (apiError: ApiError, requestId: string): Response => {
 	const status = apiError.statusCode ?? 500;
 	const { param, location, errors, ...context } = apiError.context ?? {};
@@ -420,7 +440,14 @@ const serializeApiError = (apiError: ApiError, requestId: string): Response => {
 				...guidance,
 			},
 		} satisfies ApiErrorEnvelope,
-		{ status, headers: apiError.headers },
+		{
+			status,
+			headers: responseHeaders(
+				status,
+				apiError.headers,
+				guidance?.agent.wait_seconds,
+			),
+		},
 	);
 };
 

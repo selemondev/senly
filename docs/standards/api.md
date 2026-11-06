@@ -38,7 +38,7 @@ Scope: the HTTP API in `packages/senly/src/api` (routes, middlewares, error seri
 - A request that conflicts with current state (lost status race, refund already in flight, invoice no longer payable) returns 409, and `error.context` names the current state. — https://www.rfc-editor.org/rfc/rfc9110#section-15.5.10 (RFC 9110)
 - 422 is used only when the body parses and passes schema validation but cannot be carried out (for example `LEDGER_GROUP_UNBALANCED`). — https://www.rfc-editor.org/rfc/rfc9110#section-15.5.21 (RFC 9110)
 - A body with a Content-Type other than `application/json` (or `text/event-stream` on stream routes) returns 415, never 400 or 500. — https://www.rfc-editor.org/rfc/rfc9110#section-15.5.16 (RFC 9110)
-- Every 503 `SERVICE_UNAVAILABLE` and `DATABASE_UNAVAILABLE` response sends `Retry-After` equal to `error.agent.wait_seconds` (30); `serviceUnavailableResponse` already documents the header, and no code path sets it today. — https://www.rfc-editor.org/rfc/rfc9110#section-15.6.4 (RFC 9110)
+- Every 503 `SERVICE_UNAVAILABLE` and `DATABASE_UNAVAILABLE` response sends `Retry-After` equal to `error.agent.wait_seconds` (30), as `serviceUnavailableResponse` documents. — https://www.rfc-editor.org/rfc/rfc9110#section-15.6.4 (RFC 9110)
 - `Retry-After` is always an integer number of seconds of at least 1, never a date and never 0. — https://www.rfc-editor.org/rfc/rfc9110#section-10.2.3 (RFC 9110)
 - Request headers are read through the `Headers` API (case-insensitive), never by a raw object key. — https://www.rfc-editor.org/rfc/rfc9110#section-5.1 (RFC 9110)
 
