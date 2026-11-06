@@ -68,7 +68,9 @@ export const enqueuePaymentInitiation = async (
 ) => {
 	const jobData: PaymentJobData = { type: "payment_initiation", data };
 	return queues.payment.add(`payment:initiate:${data.provider}`, jobData, {
-		jobId: `pay-init-${data.payment_intent_id}`,
+		jobId: data.initiation_attempt
+			? `pay-init-${data.payment_intent_id}-${data.initiation_attempt}`
+			: `pay-init-${data.payment_intent_id}`,
 		...opts,
 	});
 };
