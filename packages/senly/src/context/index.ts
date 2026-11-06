@@ -20,5 +20,6 @@ export {
 	getCurrentDBAdapterAsyncLocalStorage,
 	queueAfterTransactionHook,
 	runWithAdapter,
+	runInSavepoint,
 	runWithTransaction,
 } from "./transaction";

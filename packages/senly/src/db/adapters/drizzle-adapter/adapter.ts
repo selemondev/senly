@@ -38,6 +38,7 @@ import { createAdapterFactory } from "@/core/types/db/adapter-factory.interface"
 import type { SenlyOptions } from "@/core/types/init";
 
 import type { SchemaIR } from "../../runtime/drizzle-ir";
+import { createSavepointRunner } from "../savepoint";
 
 export type DB = DatabaseConnection;
 
@@ -520,7 +521,12 @@ export const drizzleAdapter = (
 						config: adapterOptions!.config,
 						adapter: createQueryAdapter(tx),
 					})(lazyOptions!);
-					return cb(adapter);
+					return cb({
+						...adapter,
+						savepoint: createSavepointRunner((statement) =>
+							tx.client.execute(sql.raw(statement)),
+						),
+					});
 				}),
 		},
 		adapter: createQueryAdapter(runtime),
