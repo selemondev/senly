@@ -8,11 +8,13 @@ import {
 	RefundReason,
 	RefundStatus,
 } from "@senly/shared";
+import * as z from "zod";
 
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
+import { supersededCheckoutPaymentIntent } from "@/core/checkout/superseded-payment-intents";
 import { runWithTransaction } from "@/core/context";
 import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
@@ -295,16 +297,17 @@ const runAutomaticRefundEffects = async (
 	);
 };
 
-export const refundPaymentForExpiredCheckoutSession = async (
+const refundCheckoutPayment = async (
 	context: PaymentContext,
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
+	paymentIntentId: string,
 	session: CheckoutSessionResponse,
+	refund: { reason: RefundReason; description: string },
 	options: { apiVersion: string; requestId: string; providerAccountId: string },
 ) => {
-	if (!session.payment_intent_id) return;
 	const paymentIntent = await internalAdapter.findPaymentIntentById(
-		stripPrefix(session.payment_intent_id),
+		stripPrefix(paymentIntentId),
 	);
 	if (paymentIntent?.status !== PaymentIntentStatus.SUCCEEDED) return;
 	const existing = await internalAdapter.findRefundByIdempotencyKey(
@@ -318,8 +321,8 @@ export const refundPaymentForExpiredCheckoutSession = async (
 			createAutomaticRefund(internalAdapter, paymentIntent, {
 				apiVersion: options.apiVersion,
 				requestId: options.requestId,
-				reason: RefundReason.OTHER,
-				description: `Automatic refund: checkout session ${session.id} had expired when this payment succeeded`,
+				reason: refund.reason,
+				description: refund.description,
 				metadata: {
 					checkout_session_id: session.id,
 					checkout_session_status: session.status,
@@ -333,6 +336,65 @@ export const refundPaymentForExpiredCheckoutSession = async (
 	await runAutomaticRefundEffects(context, created, options.providerAccountId, {
 		checkout_session_id: session.id,
 	});
+};
+
+export const refundPaymentForExpiredCheckoutSession = async (
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	session: CheckoutSessionResponse,
+	options: { apiVersion: string; requestId: string; providerAccountId: string },
+) => {
+	if (!session.payment_intent_id) return;
+	await refundCheckoutPayment(
+		context,
+		internalAdapter,
+		adapter,
+		session.payment_intent_id,
+		session,
+		{
+			reason: RefundReason.OTHER,
+			description: `Automatic refund: checkout session ${session.id} had expired when this payment succeeded`,
+		},
+		options,
+	);
+};
+
+const checkoutSessionMetadataSchema = z
+	.looseObject({ checkout_session_id: z.string().min(1).optional() })
+	.catch({});
+
+export const refundPaymentForSupersededCheckoutSession = async (
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	paymentIntent: Pick<PaymentIntentResponse, "id" | "metadata">,
+	options: { apiVersion: string; requestId: string; providerAccountId: string },
+) => {
+	const { checkout_session_id: sessionReference } =
+		checkoutSessionMetadataSchema.parse(paymentIntent.metadata ?? {});
+	if (!sessionReference) return;
+	const sessionId = stripPrefix(sessionReference);
+	if (!z.uuid().safeParse(sessionId).success) return;
+	const session = await internalAdapter.findCheckoutSessionById(sessionId);
+	if (
+		!session ||
+		!supersededCheckoutPaymentIntent(session.metadata, paymentIntent.id)
+	) {
+		return;
+	}
+	await refundCheckoutPayment(
+		context,
+		internalAdapter,
+		adapter,
+		paymentIntent.id,
+		session,
+		{
+			reason: RefundReason.DUPLICATE,
+			description: `Automatic refund: checkout session ${session.id} had moved to another payment attempt when this payment succeeded`,
+		},
+		options,
+	);
 };
 
 export const resumeAutomaticRefund = async (

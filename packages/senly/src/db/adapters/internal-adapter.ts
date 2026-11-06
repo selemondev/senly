@@ -38,6 +38,7 @@ import {
 } from "@senly/shared";
 import { uuidv7 } from "uuidv7";
 
+import { withSupersededPaymentIntent } from "@/core/checkout/superseded-payment-intents";
 import { runWithTransaction } from "@/core/context";
 import { currentClock, now, realClock } from "@/core/context/clock";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
@@ -11361,7 +11362,12 @@ export const createInternalAdapter = (
 					{ field: "status", value: CheckoutSessionStatus.OPEN },
 					{ field: "payment_intent_id", value: expectedPaymentIntentId },
 				],
-				{ payment_intent_id: paymentIntentId, metadata },
+				{
+					payment_intent_id: paymentIntentId,
+					metadata: expectedPaymentIntentId
+						? withSupersededPaymentIntent(metadata, expectedPaymentIntentId)
+						: metadata,
+				},
 			);
 			if (!result) return null;
 
