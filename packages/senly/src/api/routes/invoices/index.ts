@@ -54,6 +54,7 @@ import type {
 	InvoiceCreateRequest,
 	InvoiceFinalizeRequest,
 	InvoicePayRequest,
+	InvoiceResponse,
 	InvoiceUpdateRequest,
 } from "@/core/schemas";
 import {
@@ -1375,7 +1376,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
 			const { payment_method_id } = ctx.body;
-			let idempotency: RouteIdempotency | undefined;
+			let idempotency: RouteIdempotency<InvoiceResponse> | undefined;
 
 			try {
 				const existing = await ctx.context.internalAdapter.findInvoiceById(id);
@@ -1388,7 +1389,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 					);
 				}
 
-				idempotency = await claimOptionalIdempotencyKey(ctx, {
+				idempotency = await claimOptionalIdempotencyKey<InvoiceResponse>(ctx, {
 					scope: `invoice.pay:${id}`,
 					request: ctx.body,
 				});
