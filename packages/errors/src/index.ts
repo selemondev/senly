@@ -201,6 +201,21 @@ export class IdempotencyKeyTooLongError extends ApiError {
 	}
 }
 
+/** A list cursor query parameter. */
+export type CursorParam = "starting_after" | "ending_before";
+
+export class InvalidCursorError extends ApiError {
+	constructor(param: CursorParam) {
+		super(
+			`${param} is not the id of an object in this list.`,
+			"INVALID_CURSOR",
+			400 as Status,
+			{ param, location: "query" },
+		);
+		initializeError(this, "InvalidCursorError");
+	}
+}
+
 export class IdempotencyKeyReuseError extends ApiError {
 	constructor(scope: string) {
 		super(
