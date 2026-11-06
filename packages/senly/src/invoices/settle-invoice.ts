@@ -18,6 +18,10 @@ import { supersededCheckoutPaymentIntent } from "@/core/checkout/superseded-paym
 import { runWithTransaction } from "@/core/context";
 import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
+import {
+	KES_MINOR_UNITS_PER_SHILLING,
+	quantizeToShillingMinorUnits,
+} from "@/core/payments/money-scale";
 import { enqueueRefundInitiation } from "@/core/queue/queues/jobs";
 import type {
 	CheckoutSessionResponse,
@@ -46,6 +50,7 @@ export interface InvoicePaymentApplied {
 	invoice: InvoiceResponse;
 	event: EventResponse | null;
 	restored: SubscriptionStatusChange | null;
+	excessRefund: { refund: RefundResponse; event: EventResponse } | null;
 }
 
 export interface InvoicePaymentRefunded {
@@ -63,6 +68,16 @@ export type InvoicePaymentOutcome =
 const automaticRefundIdempotencyKey = (paymentIntentId: string) =>
 	`auto_refund_${stripPrefix(paymentIntentId)}`;
 
+const reversibleExcess = (paymentAmount: number, unapplied: number) => {
+	const reversible =
+		quantizeToShillingMinorUnits(paymentAmount) - (paymentAmount - unapplied);
+	return Math.min(
+		unapplied,
+		Math.floor(reversible / KES_MINOR_UNITS_PER_SHILLING) *
+			KES_MINOR_UNITS_PER_SHILLING,
+	);
+};
+
 export const applySucceededPaymentToInvoice = async (
 	internalAdapter: InternalAdapter,
 	paymentIntent: PaymentIntentResponse,
@@ -79,7 +94,7 @@ export const applySucceededPaymentToInvoice = async (
 		before.status === InvoiceStatus.OPEN ||
 		before.status === InvoiceStatus.UNCOLLECTIBLE
 	) {
-		const invoice = await internalAdapter.payInvoiceIfCurrent(
+		const paid = await internalAdapter.payInvoiceIfCurrent(
 			before.id,
 			SETTLEABLE_INVOICE_STATUSES,
 			{
@@ -91,7 +106,8 @@ export const applySucceededPaymentToInvoice = async (
 				}),
 			},
 		);
-		if (invoice) {
+		if (paid) {
+			const { invoice } = paid;
 			const event =
 				invoice.status === InvoiceStatus.PAID
 					? await internalAdapter.createEvent({
@@ -116,6 +132,7 @@ export const applySucceededPaymentToInvoice = async (
 				api_version: options.apiVersion,
 				metadata: { request_id: options.requestId },
 			});
+			const excess = reversibleExcess(paymentIntent.amount, paid.unapplied);
 			return {
 				kind: "applied",
 				before,
@@ -126,6 +143,20 @@ export const applySucceededPaymentToInvoice = async (
 					invoice,
 					options,
 				),
+				excessRefund:
+					excess > 0
+						? await createAutomaticRefund(internalAdapter, paymentIntent, {
+								apiVersion: options.apiVersion,
+								requestId: options.requestId,
+								amount: excess,
+								reason: RefundReason.OTHER,
+								description: `Automatic refund: the payment exceeded the amount invoice ${invoice.number} owed`,
+								metadata: {
+									invoice_id: invoice.id,
+									invoice_status: invoice.status,
+								},
+							})
+						: null,
 			};
 		}
 	}
@@ -164,6 +195,7 @@ export const createAutomaticRefund = async (
 	options: {
 		apiVersion: string;
 		requestId: string;
+		amount?: number;
 		reason: RefundReason;
 		description: string;
 		metadata: Record<string, string>;
@@ -172,7 +204,7 @@ export const createAutomaticRefund = async (
 	const created = await internalAdapter.createRefund({
 		payment_intent_id: paymentIntent.id,
 		customer_id: paymentIntent.customer_id,
-		amount: paymentIntent.amount,
+		amount: options.amount ?? paymentIntent.amount,
 		currency: paymentIntent.currency,
 		reason: options.reason,
 		// SAFETY: the intent's provider is a registered provider; the refunds route narrows it the same way.
@@ -259,6 +291,17 @@ export const runInvoicePaymentEffects = async (
 			);
 		}
 		await runSubscriptionRestoredEffects(context, outcome.restored);
+		if (outcome.excessRefund) {
+			await runAutomaticRefundEffects(
+				context,
+				outcome.excessRefund,
+				providerAccountId,
+				{
+					invoice_id: outcome.invoice.id,
+					invoice_status: outcome.invoice.status,
+				},
+			);
+		}
 		return;
 	}
 

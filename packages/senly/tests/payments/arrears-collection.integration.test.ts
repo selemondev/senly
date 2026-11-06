@@ -251,9 +251,10 @@ describe.skipIf(skip !== null)(
 				{ amount_paid: intent.amount, paid_at: Math.floor(Date.now() / 1000) },
 			);
 			assert.ok(paid, "OPEN invoice must settle");
-			assert.equal(paid.status, InvoiceStatus.PAID);
-			assert.equal(paid.amount_paid, AMOUNT);
-			assert.equal(paid.amount_due, 0);
+			assert.equal(paid.invoice.status, InvoiceStatus.PAID);
+			assert.equal(paid.invoice.amount_paid, AMOUNT);
+			assert.equal(paid.invoice.amount_due, 0);
+			assert.equal(paid.unapplied, 0);
 
 			const row = await rawInvoice(invoice.number);
 			assert.ok(row);
