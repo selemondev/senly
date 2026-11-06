@@ -1898,7 +1898,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			delivered_at?: number | null;
 		},
 	): Promise<WebhookDeliveryResponse>;
-	/** Compare-and-set on `expected_statuses`; null on a lost race. */
+	/** Compare-and-set on `expected_statuses` and, when given, `expected_attempts`; null on a lost race. */
 	updateWebhookDeliveryStatusIfCurrent(
 		delivery_id: string,
 		expected_statuses: WebHookStatus[],
@@ -1913,18 +1913,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			next_retry_at?: number | null;
 			delivered_at?: number | null;
 		},
+		expected_attempts?: number,
 	): Promise<WebhookDeliveryResponse | null>;
 	retryWebhookDelivery(delivery_id: string): Promise<WebhookDeliveryResponse>;
-	replayWebhookDelivery(
-		eventId: string,
-		endpointId: string,
-	): Promise<WebhookDeliveryResponse>;
-	replayFailedDeliveriesForEndpoint(endpointId: string): Promise<{
-		object: string;
-		data: DbWebhookDelivery[];
-		replayed_count: number;
-		endpoint_id: string;
-	}>;
 
 	createTestClock(input: {
 		name: string;
