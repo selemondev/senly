@@ -452,10 +452,17 @@ export const startSubscriptionProrationAutoCharge = async (
 			paymentIntent.id,
 		);
 
+		ctx.context.logger.error(
+			error instanceof Error ? error : new Error(String(error)),
+			{
+				details: {
+					operation: "subscription_proration_auto_charge",
+					paymentIntentId: paymentIntent.id,
+				},
+			},
+		);
 		throw new ApiError(
-			error instanceof Error
-				? error.message
-				: "Failed to initiate provider payment.",
+			"The payment prompt could not be queued.",
 			"PAYMENT_INITIATION_FAILED",
 			503,
 		);
