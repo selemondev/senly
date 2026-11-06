@@ -80,6 +80,7 @@ import {
 	planDunningAction,
 } from "@/core/payments/dunning-cadence";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
+import { MPESA_MAX_TRANSACTION_MINOR_UNITS } from "@/core/payments/money-scale";
 import {
 	minorUnitsToShillings,
 	quantizeToShillingMinorUnits,
@@ -2715,6 +2716,23 @@ const autoChargeInvoice = async (
 	if (invoice.amount_due <= 0) return;
 	if (await isCollectionSuspended(internalAdapter, invoice.subscription_id)) {
 		return;
+	}
+	if (invoice.amount_due > MPESA_MAX_TRANSACTION_MINOR_UNITS) {
+		context.logger.warn(
+			"Auto-charge refused: invoice is above the M-PESA limit",
+			{
+				code: "PAYMENT_AMOUNT_EXCEEDS_LIMIT",
+				invoice_id: invoice.id,
+				amount_due: invoice.amount_due,
+				limit: MPESA_MAX_TRANSACTION_MINOR_UNITS,
+			},
+		);
+		throw Object.assign(
+			new UnrecoverableError(
+				`Invoice ${invoice.id} amount_due ${invoice.amount_due} is above the M-PESA limit of ${MPESA_MAX_TRANSACTION_MINOR_UNITS}`,
+			),
+			{ errorCode: "PAYMENT_AMOUNT_EXCEEDS_LIMIT" },
+		);
 	}
 
 	const customer = await requireCustomer(internalAdapter, invoice.customer_id);
