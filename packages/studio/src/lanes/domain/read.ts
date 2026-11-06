@@ -3900,6 +3900,7 @@ const readPlanNames = async (
 				value: subscriptionIds,
 				operator: "in",
 			},
+			{ field: "ended_at", value: null },
 		],
 		limit: UNCAPPED,
 	});

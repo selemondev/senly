@@ -414,9 +414,11 @@ create table "subscription_items" (
   "quantity" integer not null default 1,
   "metadata" jsonb,
   "meter_id" uuid,
+  "ended_at" timestamp(6) with time zone,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null,
   constraint "subscription_items_quantity_check" check ("quantity" > 0),
+  constraint "senly_domain_e40ca74b" check ("ended_at" is null or (isfinite("ended_at") and "ended_at" >= '1000-01-01 00:00:00.000000+00' and "ended_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_70939af7" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_d382ad9a" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
 );
