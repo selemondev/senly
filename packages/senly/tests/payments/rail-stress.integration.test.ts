@@ -115,7 +115,7 @@ describe.skipIf(skip !== null)(
 			);
 			await redis?.teardown();
 			await kit?.teardown();
-		});
+		}, 120_000);
 
 		beforeEach(async () => {
 			await kit.reset();
