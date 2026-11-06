@@ -8,6 +8,12 @@ export const DARAJA_CALL_TIMEOUT_MS = 30_000;
 
 export const DARAJA_BREAKER_RESET_MS = 30_000;
 
+export const isBreakerOpen = (error: unknown): boolean =>
+	typeof error === "object" &&
+	error !== null &&
+	"code" in error &&
+	error.code === "EOPENBREAKER";
+
 export const createProviderCircuitBreakers = () => {
 	const darajaFn = new CircuitBreaker(async <T>(fn: () => Promise<T>) => fn(), {
 		name: "provider:daraja",
