@@ -8500,6 +8500,41 @@ export const createInternalAdapter = (
 			return results.map(paymentIntentResponse);
 		},
 
+		findPaymentIntentsAwaitingStkResult: async (since: Date, limit: number) => {
+			const processing = await findMany(
+				"payment_intents",
+				[{ field: "status", value: PaymentIntentStatus.PROCESSING }],
+				{ limit },
+			);
+			const failed = await findMany(
+				"payment_intents",
+				[
+					{ field: "status", value: PaymentIntentStatus.FAILED },
+					{ field: "created_at", value: since, operator: "gte" },
+				],
+				{ limit, sortBy: { field: "created_at", direction: "desc" } },
+			);
+			return [
+				...new Map(
+					[...processing, ...failed].map((intent) => [intent.id, intent]),
+				).values(),
+			].map(paymentIntentResponse);
+		},
+
+		findUnconfirmedPaymentInitiations: async (before: Date, limit: number) => {
+			const results = await findMany(
+				"payment_intents",
+				[
+					{ field: "status", value: PaymentIntentStatus.PROCESSING },
+					{ field: "provider_transaction_id", value: null },
+					{ field: "updated_at", value: before, operator: "lte" },
+					{ field: "test_clock_id", value: null },
+				],
+				{ limit, sortBy: { field: "updated_at", direction: "asc" } },
+			);
+			return results.map(paymentIntentResponse);
+		},
+
 		updatePaymentIntentStatus: async (
 			intentId: string,
 			data: {

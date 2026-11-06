@@ -10,12 +10,21 @@ import {
 	vi,
 } from "vitest";
 
+import { receiveDarajaCallback } from "@/core/api/routes/payment-intents/index";
+import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { stripPrefix } from "@/core/db/utils";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import { initiationAttempt } from "@/core/payments/initiation-attempt";
+import { signCallbackToken } from "@/core/providers/daraja/callback-token";
+import { processStkCallback } from "@/core/providers/daraja/process";
 import { createQueues } from "@/core/queue/queues/queue.config";
-import { handlePaymentInitiation } from "@/core/queue/workers/worker";
+import {
+	handlePaymentCallbackDurable,
+	handlePaymentInitiation,
+	resolveUnconfirmedPaymentInitiations,
+} from "@/core/queue/workers/worker";
 import type { InternalQueues } from "@/core/types/queues.interface";
+import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -264,6 +273,221 @@ describe.skipIf(skip !== null)(
 			expect(stored?.provider_metadata).toMatchObject({
 				provider_receipt_number: "TJK1234ABC",
 				initiation_outcome: "unknown",
+			});
+		});
+		test("an intent whose STK prompt was never recorded fails after 5 minutes so collection can retry", async () => {
+			const intent = await seedIntent();
+			const confirmed = await confirmAndInitiate(intent.id);
+			await kit.pool.query(
+				"update payment_intents set updated_at = now() - interval '10 minutes' where id = $1",
+				[stripPrefix(confirmed.id)],
+			);
+
+			const { resolved } = await resolveUnconfirmedPaymentInitiations(
+				kit.internalAdapter,
+				queues,
+				{ before: new Date(Date.now() - 5 * 60_000), limit: 100 },
+			);
+			const [failure] = (
+				await queues.payment.getJobs(["waiting", "prioritized", "delayed"])
+			).filter((job) => job?.data.type === "callback");
+			await handlePaymentCallbackDurable(
+				failure!.data.data,
+				{
+					runtimeEvents: { emit: <T>(value: T) => value },
+					options: { version: DEFAULT_VERSION },
+					logger: { debug() {}, info() {}, warn() {}, error() {} },
+					internalAdapter: kit.internalAdapter,
+					adapter: kit.adapter,
+				} as never,
+				kit.internalAdapter,
+				kit.adapter,
+				DEFAULT_VERSION,
+			);
+
+			expect({
+				resolved,
+				status: (await kit.internalAdapter.findPaymentIntentById(confirmed.id))
+					?.status,
+			}).toEqual({ resolved: 1, status: PaymentIntentStatus.FAILED });
+		});
+
+		const unrecordedPrompt = async (createdAgo: string) => {
+			const intent = await seedIntent();
+			await kit.pool.query(
+				`update payment_intents
+				    set status = 'PROCESSING', provider_metadata = $2::jsonb,
+				        created_at = now() - $3::interval
+				  where id = $1`,
+				[
+					stripPrefix(intent.id),
+					JSON.stringify({
+						initiation_attempt: "a1",
+						initiation_sent_attempt: "a1",
+						initiation_sent_at: new Date().toISOString(),
+						initiation_outcome: "unknown",
+					}),
+					createdAgo,
+				],
+			);
+			return intent.id;
+		};
+
+		const unknownPromptSuccess = (n: string) => ({
+			Body: {
+				stkCallback: {
+					MerchantRequestID: `mr_${n}`,
+					CheckoutRequestID: `ws_CO_${n}`,
+					ResultCode: 0,
+					ResultDesc: "The service request is processed successfully.",
+					CallbackMetadata: {
+						Item: [
+							{ Name: "Amount", Value: 10 },
+							{ Name: "MpesaReceiptNumber", Value: `TJK${n}` },
+							{ Name: "TransactionDate", Value: 20261105120000 },
+							{ Name: "PhoneNumber", Value: 254711111111 },
+						],
+					},
+				},
+			},
+		});
+
+		const queuedCallbackIntents = async () =>
+			(await queues.payment.getJobs(["waiting", "prioritized", "delayed"]))
+				.filter((job) => job?.data.type === "callback")
+				.map((job) => stripPrefix(job!.data.data.payment_intent_id));
+
+		test("a success for an earlier prompt still matches its intent when the intent fails between the two candidate reads", async () => {
+			const intent = await seedIntent();
+			const intentId = stripPrefix(intent.id);
+			await kit.pool.query(
+				`update payment_intents
+				    set status = 'PROCESSING', provider_transaction_id = 'ws_CO_NEW0001',
+				        provider_metadata = $2::jsonb
+				  where id = $1`,
+				[
+					intentId,
+					JSON.stringify({
+						checkout_request_id: "ws_CO_NEW0001",
+						earlier_checkout_request_ids: ["ws_CO_OLD0001"],
+					}),
+				],
+			);
+			let failedBetweenReads = false;
+			const racingAdapter = Object.create(kit.adapter) as typeof kit.adapter;
+			racingAdapter.findMany = async (args) => {
+				const rows = await kit.adapter.findMany(args);
+				if (
+					!failedBetweenReads &&
+					args.model === "payment_intents" &&
+					args.where?.some(
+						(clause) => clause.value === PaymentIntentStatus.PROCESSING,
+					)
+				) {
+					failedBetweenReads = true;
+					await kit.pool.query(
+						"update payment_intents set status = 'FAILED' where id = $1",
+						[intentId],
+					);
+				}
+				return rows;
+			};
+
+			const result = await processStkCallback(
+				{
+					internalAdapter: createInternalAdapter(racingAdapter),
+					internalQueues: queues,
+				},
+				unknownPromptSuccess("OLD0001"),
+			);
+
+			expect({
+				failedBetweenReads,
+				matched: result.matched,
+				queued: await queuedCallbackIntents(),
+			}).toEqual({
+				failedBetweenReads: true,
+				matched: true,
+				queued: [intentId],
+			});
+		});
+
+		test("a success for an unrecorded prompt on an intent created two days before its push is matched", async () => {
+			const intentId = await unrecordedPrompt("2 days");
+
+			const result = await processStkCallback(
+				{ internalAdapter: kit.internalAdapter, internalQueues: queues },
+				unknownPromptSuccess("OLD0001"),
+			);
+
+			expect({
+				matched: result.matched,
+				queued: await queuedCallbackIntents(),
+			}).toEqual({ matched: true, queued: [stripPrefix(intentId)] });
+		});
+
+		test("with the callback token on, a success for an unrecorded prompt reaches the intent its token names", async () => {
+			vi.stubEnv("DARAJA_CALLBACK_TOKEN_SECRET", "token-secret");
+			const intentId = await unrecordedPrompt("1 minute");
+			const context = {
+				options: {
+					version: DEFAULT_VERSION,
+					trustedIpHeaders: ["x-real-ip"],
+					redis: {
+						get: async () => null,
+						set: async () => {},
+						consume: async () => ({
+							admitted: true,
+							count: 0,
+							remaining: 1,
+							reset: Date.now(),
+						}),
+					},
+				},
+				version: DEFAULT_VERSION,
+				runtimeEvents: { emit: <T>(value: T) => value },
+				logger: { debug() {}, info() {}, warn() {}, error() {} },
+				internalAdapter: kit.internalAdapter,
+				adapter: kit.adapter,
+				internalQueues: queues,
+			};
+			const deliver = (token: string) =>
+				(
+					receiveDarajaCallback() as unknown as (
+						input: unknown,
+					) => Promise<unknown>
+				)({
+					context,
+					body: unknownPromptSuccess("TOK0001"),
+					request: new Request(
+						`https://merchant.example.com/payment_intents/callback?t=${token}`,
+						{ method: "POST", headers: { "x-real-ip": "196.201.214.200" } },
+					),
+				}).then(
+					() => "accepted",
+					(error: unknown) =>
+						error instanceof Error ? error.message : String(error),
+				);
+
+			const forged = await deliver(
+				signCallbackToken(
+					"01a1b1c8-0000-7000-8000-000000000000",
+					"token-secret",
+				),
+			);
+			const genuine = await deliver(
+				signCallbackToken(intentId, "token-secret"),
+			);
+			vi.unstubAllEnvs();
+
+			expect({
+				forged,
+				genuine,
+				queued: await queuedCallbackIntents(),
+			}).toEqual({
+				forged: "Invalid or missing callback token",
+				genuine: "accepted",
+				queued: [stripPrefix(intentId)],
 			});
 		});
 	},
