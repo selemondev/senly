@@ -185,6 +185,8 @@ import type { InternalQueues } from "../queues.interface";
 import type { StorageAdapter } from "../storage";
 export type RequestStateWeakMap = WeakMap<object, unknown>;
 
+export type AdapterList<T> = Omit<T, "url">;
+
 /** Prefixed `clock_…` test clock id copied from the customer at create. */
 export type TestClockRef = { test_clock_id: string | null };
 type CustomerCreate = PublicCustomerCreate & { test_clock_id?: string };
@@ -372,7 +374,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		starting_after?: string,
 		ending_before?: string,
 		where?: { status?: AgentIdentityStatus },
-	): Promise<AgentIdentityListResponse>;
+	): Promise<AdapterList<AgentIdentityListResponse>>;
 
 	createAgentAuthorizationPolicy(
 		policy: AgentAuthorizationPolicyCreateRequest,
@@ -389,7 +391,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		starting_after?: string,
 		ending_before?: string,
 		where?: { agent_identity_id?: string; active?: boolean },
-	): Promise<AgentAuthorizationPolicyListResponse>;
+	): Promise<AdapterList<AgentAuthorizationPolicyListResponse>>;
 
 	createCustomer(customer: CustomerCreate): Promise<CustomerResponse>;
 	findCustomerById(customer_id: string): Promise<CustomerResponse | null>;
@@ -415,7 +417,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			phone_number?: string;
 			external_id?: string;
 		},
-	): Promise<CustomerListResponse>;
+	): Promise<AdapterList<CustomerListResponse>>;
 
 	createDiscount(discount: DiscountCreateRequest): Promise<DiscountResponse>;
 	findDiscountById(discount_id: string): Promise<DiscountResponse | null>;
@@ -430,7 +432,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		starting_after?: string,
 		ending_before?: string,
 		where?: { code?: string; active?: boolean },
-	): Promise<DiscountListResponse>;
+	): Promise<AdapterList<DiscountListResponse>>;
 
 	addDiscountProducts(
 		discount_id: string,
@@ -476,7 +478,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			invoice_id?: string;
 			subscription_id?: string;
 		},
-	): Promise<DiscountRedemptionListResponse>;
+	): Promise<AdapterList<DiscountRedemptionListResponse>>;
 	countDiscountRedemptions(
 		discount_id: string,
 		customer_id?: string,
@@ -532,7 +534,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		starting_after?: string,
 		ending_before?: string,
 		where?: { customer_id?: string; status?: CheckoutSessionStatus },
-	): Promise<CheckoutSessionListResponse>;
+	): Promise<AdapterList<CheckoutSessionListResponse>>;
 	findExpiredCheckoutSessions(
 		before: Date,
 		limit: number,
@@ -547,7 +549,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		limit?: number,
 		starting_after?: number,
 		ending_before?: number,
-	): Promise<CheckoutSessionLineItemListResponse>;
+	): Promise<AdapterList<CheckoutSessionLineItemListResponse>>;
 	deleteCheckoutSessionLineItemsBySession(session_id: string): Promise<void>;
 
 	createEvent(event: {
@@ -581,7 +583,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		starting_after?: string,
 		ending_before?: string,
 		where?: { type?: EventType; object_type?: string; object_id?: string },
-	): Promise<EventListResponse>;
+	): Promise<AdapterList<EventListResponse>>;
 
 	createIdempotencyRecord(record: {
 		scope: string;
@@ -684,7 +686,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			created_gte?: number;
 			created_lte?: number;
 		},
-	): Promise<AuditLogListResponse>;
+	): Promise<AdapterList<AuditLogListResponse>>;
 
 	createInvoice(invoice: InvoiceCreateRequest): Promise<InvoiceResponse>;
 	findInvoiceById(invoice_id: string): Promise<InvoiceResponse | null>;
@@ -737,7 +739,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			subscription_id?: string;
 			status?: InvoiceStatus;
 		},
-	): Promise<InvoiceListResponse>;
+	): Promise<AdapterList<InvoiceListResponse>>;
 	findInvoicesDue(before: Date): Promise<InvoiceResponse[]>;
 	findInvoicesForRetry(before: Date): Promise<InvoiceResponse[]>;
 	findInvoicesForDunning(
@@ -772,7 +774,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			invoice_id?: string;
 			price_id?: string;
 		},
-	): Promise<InvoiceItemListResponse>;
+	): Promise<AdapterList<InvoiceItemListResponse>>;
 	findInvoiceItemsByInvoice(
 		invoice_id: string,
 	): Promise<InvoiceItemsResponse[]>;
@@ -799,7 +801,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			type?: PriceType;
 			pricing_model?: Model;
 		},
-	): Promise<PriceListResponse>;
+	): Promise<AdapterList<PriceListResponse>>;
 	findPricesByProduct(product_id: string): Promise<PriceResponse[]>;
 	findActivePricesByProduct(product_id: string): Promise<PriceResponse[]>;
 	findProductsByIds(ids: string[]): Promise<ProductResponse[]>;
@@ -870,7 +872,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			customer_id?: string;
 			status?: PaymentIntentStatus;
 		},
-	): Promise<PaymentIntentListResponse>;
+	): Promise<AdapterList<PaymentIntentListResponse>>;
 	findPaymentIntentsByCustomer(
 		customer_id: string,
 		status?: PaymentIntentStatus,
@@ -975,7 +977,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			customer_id?: string;
 			status?: RefundStatus;
 		},
-	): Promise<RefundListResponse>;
+	): Promise<AdapterList<RefundListResponse>>;
 
 	createBenefit(benefit: {
 		type:
@@ -1025,7 +1027,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 				| "SLACK_CONNECT";
 			active?: boolean;
 		},
-	): Promise<BenefitListResponse>;
+	): Promise<AdapterList<BenefitListResponse>>;
 
 	findProductBenefit(
 		product_id: string,
@@ -1043,7 +1045,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		product_id: string,
 		benefit_id: string,
 	): Promise<boolean>;
-	listProductBenefits(product_id: string): Promise<ProductBenefitListResponse>;
+	listProductBenefits(
+		product_id: string,
+	): Promise<AdapterList<ProductBenefitListResponse>>;
 	findBenefitsForProducts(product_ids: string[]): Promise<BenefitResponse[]>;
 	/** Live benefit ids linked to the products of the subscription's current items, active or not. */
 	findCarriedBenefitIds(subscription_id: string): Promise<string[]>;
@@ -1221,7 +1225,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	}): Promise<LicenseKeyActivationResponse>;
 	listLicenseKeyActivations(
 		license_key_id: string,
-	): Promise<LicenseKeyActivationListResponse>;
+	): Promise<AdapterList<LicenseKeyActivationListResponse>>;
 	deleteLicenseKeyActivation(activation_id: string): Promise<boolean>;
 	listLicenseKeys(
 		limit?: number,
@@ -1231,7 +1235,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			customer_id?: string;
 			status?: LicenseKeyStatus;
 		},
-	): Promise<LicenseKeyListResponse>;
+	): Promise<AdapterList<LicenseKeyListResponse>>;
 
 	createMeter(input: MeterCreate): Promise<MeterResponse>;
 	findMeterById(meter_id: string): Promise<MeterResponse | null>;
@@ -1243,7 +1247,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		starting_after?: string,
 		ending_before?: string,
 		where?: { active?: boolean; event_name?: string },
-	): Promise<MeterListResponse>;
+	): Promise<AdapterList<MeterListResponse>>;
 	createUsageEvent(input: UsageEventCreate): Promise<UsageEventResponse>;
 	findUsageEventById(event_id: string): Promise<UsageEventResponse | null>;
 	listUsageEvents(
@@ -1257,7 +1261,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			timestamp_gte?: Date;
 			timestamp_lte?: Date;
 		},
-	): Promise<UsageEventListResponse>;
+	): Promise<AdapterList<UsageEventListResponse>>;
 	getMeterUsage(
 		meter_id: string,
 		customer_id: string,
@@ -1317,7 +1321,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			customer_id?: string;
 			provider?: Providers;
 		},
-	): Promise<PaymentMethodListResponse>;
+	): Promise<AdapterList<PaymentMethodListResponse>>;
 	findPaymentMethodsByCustomer(
 		customer_id: string,
 	): Promise<PaymentMethodResponse[]>;
@@ -1338,7 +1342,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		starting_after?: string,
 		ending_before?: string,
 		where?: { active?: boolean },
-	): Promise<ProductListResponse>;
+	): Promise<AdapterList<ProductListResponse>>;
 	findActiveProducts(): Promise<ProductResponse[]>;
 
 	createSubscription(
@@ -1373,7 +1377,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			customer_id?: string;
 			status?: SubscriptionStatus;
 		},
-	): Promise<SubscriptionListResponse>;
+	): Promise<AdapterList<SubscriptionListResponse>>;
 	findSubscriptionsByCustomer(
 		customer_id: string,
 		status?: SubscriptionStatus,
@@ -1470,7 +1474,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			subscription_id?: string;
 			price_id?: string;
 		},
-	): Promise<SubscriptionItemListResponse>;
+	): Promise<AdapterList<SubscriptionItemListResponse>>;
 	findSubscriptionItemsBySubscription(
 		subscription_id: string,
 	): Promise<SubscriptionItemsResponse[]>;
@@ -1494,7 +1498,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		starting_after?: string,
 		ending_before?: string,
 		where?: { status?: "ASSIGNED" | "REVOKED" },
-	): Promise<SubscriptionSeatListResponse>;
+	): Promise<AdapterList<SubscriptionSeatListResponse>>;
 
 	createSubscriptionSchedule(
 		schedule: SubscriptionScheduleCreateRequest,
@@ -1521,7 +1525,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			subscription_id?: string;
 			status?: SubscriptionScheduleStatus;
 		},
-	): Promise<SubscriptionScheduleListResponse>;
+	): Promise<AdapterList<SubscriptionScheduleListResponse>>;
 	findSubscriptionSchedulesBySubscription(
 		subscription_id: string,
 	): Promise<SubscriptionScheduleResponse[]>;
@@ -1556,7 +1560,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			status?: TransactionStatus;
 			type?: Transaction;
 		},
-	): Promise<TransactionListResponse>;
+	): Promise<AdapterList<TransactionListResponse>>;
 	findTransactionsByCustomer(
 		customer_id: string,
 	): Promise<TransactionResponse[]>;
@@ -1651,7 +1655,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			customer_id?: string;
 			status?: AgentQuoteStatus;
 		},
-	): Promise<AgentQuoteListResponse>;
+	): Promise<AdapterList<AgentQuoteListResponse>>;
 
 	createAgentOrder(data: {
 		quote_id: string;
@@ -1726,7 +1730,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			customer_id?: string;
 			status?: AgentOrderStatus;
 		},
-	): Promise<AgentOrderListResponse>;
+	): Promise<AdapterList<AgentOrderListResponse>>;
 	createAgentOrderApproval(data: {
 		agent_order_id: string;
 		approved_by_type: "human";
@@ -1740,7 +1744,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	countAgentOrderApprovals(order_id: string): Promise<number>;
 	listAgentOrderApprovals(
 		order_id: string,
-	): Promise<AgentOrderApprovalListResponse>;
+	): Promise<AdapterList<AgentOrderApprovalListResponse>>;
 
 	createUsageRecord(
 		record: UsageRecordCreateRequest,
@@ -1759,7 +1763,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			recorded_at_gte?: number;
 			recorded_at_lte?: number;
 		},
-	): Promise<UsageRecordListResponse>;
+	): Promise<AdapterList<UsageRecordListResponse>>;
 	findUsageRecordsBySubscriptionItem(
 		subscription_item_id: string,
 		start_date?: Date,
@@ -1792,7 +1796,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		starting_after?: string,
 		ending_before?: string,
 		where?: { is_active?: boolean },
-	): Promise<WebhookEndpointListResponse>;
+	): Promise<AdapterList<WebhookEndpointListResponse>>;
 	findActiveWebhookEndpoints(): Promise<WebhookEndpointResponse[]>;
 	findWebhookEndpointsForEvent(
 		event_type: string,
@@ -1818,7 +1822,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			event_id?: string;
 			status?: WebHookStatus;
 		},
-	): Promise<WebhookDeliveryListResponse>;
+	): Promise<AdapterList<WebhookDeliveryListResponse>>;
 	findWebhookDeliveriesByEndpoint(
 		endpoint_id: string,
 	): Promise<WebhookDeliveryResponse[]>;

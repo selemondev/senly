@@ -186,7 +186,7 @@ describe.skipIf(unavailable !== null)(
 			const listed = await request("GET", "/test_clocks?limit=100");
 			expect(listed.json).toMatchObject({
 				object: "list",
-				url: "/test_clocks",
+				url: "/api/billing/test_clocks",
 			});
 			expect(
 				(listed.json as { data: { id: string }[] }).data.map((row) => row.id),

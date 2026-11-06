@@ -76,7 +76,6 @@ export const createTransactionMethods = (
 				object: "list" as const,
 				data: results.map(transactionResponse),
 				has_more: hasMore,
-				url: "/v1/transactions",
 			};
 		},
 

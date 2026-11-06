@@ -274,7 +274,6 @@ export const listTestClocks = (r: RateLimiters) =>
 				object: "list" as const,
 				data,
 				has_more,
-				url: "/test_clocks",
 			});
 		},
 	);

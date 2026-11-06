@@ -2271,7 +2271,7 @@ export const listInvoices = (rateLimiter: RateLimiters) =>
 										object: "list",
 										data: [invoiceExample],
 										has_more: false,
-										url: "/v1/invoices",
+										url: "/api/billing/invoices",
 									},
 								},
 							},

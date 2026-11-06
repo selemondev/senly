@@ -1269,7 +1269,7 @@ export const listPaymentIntents = (rateLimiter: RateLimiters) =>
 										object: "list",
 										data: [paymentIntentExample],
 										has_more: false,
-										url: "/v1/payment_intents",
+										url: "/api/billing/payment_intents",
 									},
 								},
 							},

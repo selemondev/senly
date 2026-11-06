@@ -179,7 +179,6 @@ const statefulAdapter = (initial: LicenseRow) => {
 			object: "list" as const,
 			data: id === row.id ? [...activations] : [],
 			has_more: false,
-			url: "/v1/license_key_activations",
 		}),
 		deleteLicenseKeyActivation: async (activationId: string) => {
 			const idx = activations.findIndex((a) => a.id === activationId);

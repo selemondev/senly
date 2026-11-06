@@ -2562,7 +2562,7 @@ export const listSubscriptions = (rateLimiter: RateLimiters) =>
 										object: "list",
 										data: [subscriptionExample],
 										has_more: false,
-										url: "/v1/subscriptions",
+										url: "/api/billing/subscriptions",
 									},
 								},
 							},

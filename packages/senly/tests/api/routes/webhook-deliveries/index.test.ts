@@ -76,7 +76,6 @@ describe("webhook delivery routes", () => {
 						object: "list",
 						data: [],
 						has_more: false,
-						url: "/v1/webhook_deliveries",
 					};
 				},
 			}),
