@@ -468,7 +468,7 @@ describe.skipIf(writeSkip !== null)(
 					total: number;
 					amount_due: number;
 				}>(
-					`select subtotal, tax, total, amount_due from invoices where id = $1`,
+					`select subtotal::int, tax::int, total::int, amount_due::int from invoices where id = $1`,
 					[rowId(invoiceId)],
 				)
 			).rows[0];
@@ -737,7 +737,7 @@ describe.skipIf(writeSkip !== null)(
 				expect((await rejection(write)).code).toBe("unknown_invoice_line");
 			}
 			const rows = await kit.pool.query<{ quantity: number }>(
-				`select quantity from invoice_line_items where invoice_id = $1`,
+				`select quantity::int from invoice_line_items where invoice_id = $1`,
 				[rowId(owner.id)],
 			);
 			expect(rows.rows).toEqual([{ quantity: 1 }]);
