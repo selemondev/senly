@@ -441,11 +441,21 @@ describe.skipIf(writeSkip !== null)(
 			aggregation: "SUM",
 			aggregationProperty: "quantity",
 		};
+		const RECENT = new Date(Math.floor(Date.now() / 1000) * 1000 - 3_600_000);
+		const MONTH_START = new Date(
+			Date.UTC(RECENT.getUTCFullYear(), RECENT.getUTCMonth(), 1),
+		);
+		const NEXT_MONTH = new Date(
+			Date.UTC(RECENT.getUTCFullYear(), RECENT.getUTCMonth() + 1, 1),
+		);
+		const PREVIOUS_MONTH = new Date(
+			Date.UTC(RECENT.getUTCFullYear(), RECENT.getUTCMonth() - 1, 1),
+		);
 		const RECORD = (idempotencyKey: string, customerId = ada) => ({
 			customerId,
 			eventName: "api.call",
 			properties: { quantity: 5 },
-			timestamp: "2026-09-29T10:00:00.000Z",
+			timestamp: RECENT.toISOString(),
 			idempotencyKey,
 		});
 		const EVENT_COUNT =
@@ -539,7 +549,7 @@ describe.skipIf(writeSkip !== null)(
 				externalCustomerId: "ada-ext",
 				eventName: "api.call",
 				properties: { quantity: 5 },
-				timestamp: "2026-09-29T10:00:00.000Z",
+				timestamp: RECENT.toISOString(),
 			});
 			eventId = recorded.id;
 
@@ -558,21 +568,21 @@ describe.skipIf(writeSkip !== null)(
 				)
 			).rows[0];
 			expect(row?.customer_id).toBe(rowId(ada));
-			expect(row?.timestamp.toISOString()).toBe("2026-09-29T10:00:00.000Z");
+			expect(row?.timestamp.toISOString()).toBe(RECENT.toISOString());
 		});
 
-		it("measures Ada's usage for September", async () => {
+		it("measures Ada's usage for the month of the event", async () => {
 			expect(
 				await meterUsage(senly.$api, meterId, {
 					customer: ada,
-					start: "2026-09-01T00:00:00.000Z",
-					end: "2026-10-01T00:00:00.000Z",
+					start: MONTH_START.toISOString(),
+					end: NEXT_MONTH.toISOString(),
 				}),
 			).toEqual({
 				meterId,
 				customerId: ada,
-				periodStart: "2026-09-01T00:00:00.000Z",
-				periodEnd: "2026-10-01T00:00:00.000Z",
+				periodStart: MONTH_START.toISOString(),
+				periodEnd: NEXT_MONTH.toISOString(),
 				measured: 5,
 				credited: 0,
 				billable: 5,
@@ -580,8 +590,8 @@ describe.skipIf(writeSkip !== null)(
 			expect(
 				await meterUsage(senly.$api, meterId, {
 					customer: ada,
-					start: "2026-08-01T00:00:00.000Z",
-					end: "2026-09-01T00:00:00.000Z",
+					start: PREVIOUS_MONTH.toISOString(),
+					end: MONTH_START.toISOString(),
 				}),
 			).toMatchObject({ measured: 0 });
 		});
