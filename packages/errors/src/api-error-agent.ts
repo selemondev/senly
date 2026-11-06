@@ -180,6 +180,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 			"Retry the request after a short wait with the same Idempotency-Key; if it keeps failing, check the database connection.",
 		agent: unavailableAgent,
 	},
+	DATABASE_TRANSACTIONS_REQUIRED: refusal(
+		"When context.missing is adapter_transactions, remove transaction: false from the database option in createSenly; when it is async_local_storage, run the server on Node.js 24 or later. Then restart the server.",
+		"Do not retry; report the request_id to the app's engineers.",
+	),
 	INTERNAL_SERVER_ERROR: refusal(
 		"Find the request_id in the server log and fix the error recorded there.",
 		"Do not repeat the request; report its request_id to the app's engineers.",

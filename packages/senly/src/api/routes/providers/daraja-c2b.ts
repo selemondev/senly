@@ -318,6 +318,7 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 		ctx.context.adapter,
 		ctx.context.internalAdapter,
 		{
+			requireTransaction: true,
 			execute: async (): Promise<C2BConfirmationAtomicResult> => {
 				if (!result.invoice_id) {
 					throw new ApiError(
