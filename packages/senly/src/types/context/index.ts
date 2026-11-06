@@ -735,7 +735,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			payment_intent_id?: string;
 			paid_at?: number;
 		},
-	): Promise<InvoiceResponse | null>;
+	): Promise<{ invoice: InvoiceResponse; unapplied: number } | null>;
 	createRenewalInvoice(
 		subscriptionId: string,
 		usagePeriod?: { start: Date; end: Date },

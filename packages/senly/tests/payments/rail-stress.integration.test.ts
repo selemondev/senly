@@ -562,6 +562,58 @@ describe.skipIf(skip !== null)(
 			});
 		});
 
+		test("an STK payment above the amount the invoice now owes pays the invoice and refunds the excess", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedOpenInvoice(customer.id, 5_000);
+			const stk = await seedStkIntent(customer, invoice.id, 5_000);
+			await kit.pool.query(
+				"update invoices set total = 3000, amount_due = 3000 where id = $1",
+				[invoice.id],
+			);
+
+			await deliverStk(stkBody(stk.checkoutRequestId, 0, 5_000, "QKOVERPAY1"));
+
+			expect({
+				intent: (await intentRow(stk.id)).status,
+				invoice: await invoiceRow(invoice.id),
+				refunds: await refundsFor(stk.id),
+				captured: await capturedMinor(),
+			}).toEqual({
+				intent: "SUCCEEDED",
+				invoice: {
+					status: InvoiceStatus.PAID,
+					amount_paid: 3_000,
+					payment_intent_id: stk.id,
+				},
+				refunds: [{ amount: 2_000, status: RefundStatus.PROCESSING }],
+				captured: 5_000,
+			});
+		});
+
+		test("an excess of KES 20.50 refunds KES 20; M-PESA reverses whole shillings only", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedOpenInvoice(customer.id, 5_000);
+			const stk = await seedStkIntent(customer, invoice.id, 5_000);
+			await kit.pool.query(
+				"update invoices set total = 2950, amount_due = 2950 where id = $1",
+				[invoice.id],
+			);
+
+			await deliverStk(stkBody(stk.checkoutRequestId, 0, 5_000, "QKOVERPAY2"));
+
+			expect({
+				invoice: await invoiceRow(invoice.id),
+				refunds: await refundsFor(stk.id),
+			}).toEqual({
+				invoice: {
+					status: InvoiceStatus.PAID,
+					amount_paid: 2_950,
+					payment_intent_id: stk.id,
+				},
+				refunds: [{ amount: 2_000, status: RefundStatus.PROCESSING }],
+			});
+		});
+
 		test("an STK callback Daraja never confirms is dropped after the last re-query", async () => {
 			const customer = await seedCustomer();
 			const invoice = await seedOpenInvoice(customer.id, 5_000);
