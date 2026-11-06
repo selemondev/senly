@@ -293,7 +293,12 @@ describe.skipIf(skip !== null)(
 		const deliverResult = async (originator: string, code: number | string) => {
 			const outcome = await processDarajaCallback(
 				context as never,
-				reversalResult({ originator, conversation: `AG_${originator}`, code }),
+				reversalResult({
+					originator,
+					conversation: `AG_${originator}`,
+					code,
+					transactionId: `RVS_${originator}`,
+				}),
 			);
 			await runResultJobs();
 			return outcome;
@@ -454,6 +459,78 @@ describe.skipIf(skip !== null)(
 				(await kit.internalAdapter.findRefundById(refundId))
 					?.provider_reference,
 			).toBe("oc_retry");
+		});
+
+		test("a success Result after a failure Result settles the refund and posts the ledger once", async () => {
+			const originator = `oc_${randomUUID()}`;
+			const { intent, refundId } = await sentRefund(1_000, originator);
+			await deliverResult(originator, 1);
+			const failed = await kit.internalAdapter.findRefundById(refundId);
+
+			const lateSuccess = await processDarajaCallback(
+				context as never,
+				reversalResult({
+					originator,
+					conversation: `AG_${originator}`,
+					code: 0,
+				}),
+			);
+			const [job] = jobs
+				.splice(0)
+				.filter((j) => j.data.type === "refund_result");
+			await Promise.all(
+				Array.from({ length: 12 }, () =>
+					handleRefundResult(
+						job!.data.data,
+						context,
+						kit.internalAdapter,
+						kit.adapter,
+						VERSION as never,
+					),
+				),
+			);
+			const refund = await kit.internalAdapter.findRefundById(refundId);
+			const replacement = await create({
+				payment_intent_id: intent.id,
+				amount: 1_000,
+			});
+
+			expect(failed?.status).toBe(RefundStatus.FAILED);
+			expect(lateSuccess).toMatchObject({ kind: "reversal", matched: true });
+			expect(refund?.status).toBe(RefundStatus.SUCCEEDED);
+			expect(refund?.last_error).toBeNull();
+			expect(await refundLedgerRows(refundId)).toBe(2);
+			expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
+			expect(replacement.status).not.toBe(201);
+		});
+
+		test("a late success after a replacement refund settles and raises an error log", async () => {
+			const intent = await seedSucceededIntent(1_000);
+			const first = `oc_${randomUUID()}`;
+			const firstId = await sendRefund(intent.id, 1_000, first);
+			await deliverResult(first, 1);
+			const second = `oc_${randomUUID()}`;
+			const secondId = await sendRefund(intent.id, 1_000, second);
+			await deliverResult(second, 0);
+			const error = vi.spyOn(context.logger, "error");
+
+			await deliverResult(first, 0);
+
+			expect((await kit.internalAdapter.findRefundById(firstId))?.status).toBe(
+				RefundStatus.SUCCEEDED,
+			);
+			expect((await kit.internalAdapter.findRefundById(secondId))?.status).toBe(
+				RefundStatus.SUCCEEDED,
+			);
+			expect(await refundLedgerRows(firstId)).toBe(2);
+			expect(error).toHaveBeenCalledWith(
+				expect.any(Error),
+				expect.objectContaining({
+					details: expect.objectContaining({
+						operation: "refund_late_success",
+					}),
+				}),
+			);
 		});
 	},
 );
