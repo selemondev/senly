@@ -3,6 +3,7 @@ import {
 	IdempotencyKeyRequiredError,
 	IdempotencyKeyReuseError,
 } from "@senly/errors";
+import type { PaymentError } from "@senly/errors/types";
 import { transitionRefund } from "@senly/machines/refund/refund.transition.machine";
 import type { Providers, RefundReason } from "@senly/shared";
 import {
@@ -41,8 +42,17 @@ import {
 	violatesConstraint,
 } from "@/core/idempotency";
 import { isWholeShillingAmount } from "@/core/payments/money-scale";
+import {
+	newAttemptMetadata,
+	nextProcessingAttempt,
+	previousAttemptMetadata,
+	releaseUnsentRefund,
+} from "@/core/payments/refund-reversal-claim";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
-import { enqueueRefundInitiation } from "@/core/queue/queues/jobs";
+import {
+	enqueueRefundInitiation,
+	refundInitiationJobId,
+} from "@/core/queue/queues/jobs";
 import type {
 	RefundCancelRequest,
 	RefundCreateRequest,
@@ -446,6 +456,7 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 			}
 
 			const previousStatus = existing.status;
+			const processingAttempt = nextProcessingAttempt(existing);
 			const event =
 				existing.status === RefundStatus.FAILED
 					? ({ type: "RETRY" } as const)
@@ -467,17 +478,11 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 								{
 									status: RefundStatus.PROCESSING,
 									last_error: null,
-									...(existing.status === RefundStatus.FAILED
-										? {
-												provider_metadata: {
-													...(existing.provider_metadata as Record<
-														string,
-														unknown
-													>),
-													reversal_requested_at_ms: undefined,
-												},
-											}
-										: {}),
+									provider_reference: null,
+									provider_metadata: newAttemptMetadata(
+										existing,
+										processingAttempt,
+									),
 								},
 							);
 						if (!transitioned) {
@@ -546,11 +551,34 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 				},
 			);
 
-			await enqueueRefundInitiation(requireRefundQueues(ctx), {
-				refund_id: result.id,
-				provider: result.provider,
-				provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
-			});
+			try {
+				await enqueueRefundInitiation(
+					requireRefundQueues(ctx),
+					{
+						refund_id: result.id,
+						provider: result.provider,
+						provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
+					},
+					{ jobId: refundInitiationJobId(result.id, processingAttempt) },
+				);
+			} catch (error) {
+				await releaseUnsentRefund(
+					ctx.context.adapter,
+					ctx.context.internalAdapter,
+					result.id,
+					{
+						status: existing.status as RefundStatus,
+						// SAFETY: last_error was written by the worker as a PaymentError and read back unchanged.
+						last_error: existing.last_error as PaymentError | null,
+						provider_reference: existing.provider_reference ?? null,
+						provider_metadata: previousAttemptMetadata(
+							existing,
+							processingAttempt,
+						),
+					},
+				);
+				throw error;
+			}
 
 			await runPostCommitEffects(ctx, {
 				event: stateEvent,
