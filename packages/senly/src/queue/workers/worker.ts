@@ -2283,6 +2283,7 @@ const reverseRefund = async (
 			},
 		});
 	} catch (err) {
+		if (isBreakerOpen(err)) throw err;
 		if (
 			classifyProviderInitiationFailure(err).kind ===
 			"ambiguous_transport_failure"
