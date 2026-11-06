@@ -150,3 +150,29 @@ describe("redactLogValue", () => {
 		).toBe("Bearer abcdefghijkl");
 	});
 });
+
+describe("Kenyan mobile numbers inside log strings", () => {
+	const subscribers = [
+		"712345678",
+		"110345678",
+		"115345678",
+		"140345678",
+		"146345678",
+	];
+	const forms = [
+		(subscriber: string) => `0${subscriber}`,
+		(subscriber: string) => `254${subscriber}`,
+		(subscriber: string) => `+254${subscriber}`,
+	];
+
+	it.each(
+		subscribers.flatMap((subscriber) => forms.map((form) => form(subscriber))),
+	)("masks %s so no 9-digit subscriber number survives", (phone) => {
+		const redacted = redactStringValue(`STK push to ${phone} sent`, {
+			redactPhoneNumbers: true,
+		});
+
+		expect(redacted).toBe(`STK push to ****${phone.slice(-3)} sent`);
+		expect(redacted).not.toMatch(/\d{9}/);
+	});
+});
