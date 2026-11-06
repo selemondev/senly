@@ -199,18 +199,20 @@ const runDueEvent = async (
 	}
 };
 
+const UNEXPECTED_CAUSE = "An unexpected error occurred";
+
 const failureCause = (error: unknown): { code: string; message: string } => {
 	if (error instanceof ApiError) {
 		return { code: error.errorCode, message: error.message };
 	}
-	if (error instanceof Error) {
-		const code = (error as Error & { code?: unknown }).code;
-		return {
-			code: typeof code === "string" ? code : "INTERNAL_ERROR",
-			message: error.message,
-		};
-	}
-	return { code: "INTERNAL_ERROR", message: String(error) };
+	const code =
+		error instanceof Error
+			? (error as Error & { code?: unknown }).code
+			: undefined;
+	return {
+		code: typeof code === "string" ? code : "INTERNAL_ERROR",
+		message: UNEXPECTED_CAUSE,
+	};
 };
 
 type FailedStep = { type: string; id: string };
@@ -220,10 +222,7 @@ const advanceStep = (testClockId: string): FailedStep => ({
 	id: testClockId,
 });
 
-const internalCause = (error: unknown) => ({
-	code: "INTERNAL_ERROR",
-	message: error instanceof Error ? error.message : String(error),
-});
+const internalCause = { code: "INTERNAL_ERROR", message: UNEXPECTED_CAUSE };
 
 const settleFailed = async (
 	deps: TestClockAdvanceDeps,
@@ -256,12 +255,16 @@ export const failDeadTestClockAdvance = async (
 ): Promise<void> => {
 	const clock = await deps.internalAdapter.findTestClockById(testClockId);
 	if (clock?.status !== "ADVANCING") return;
+	deps.context.logger.error(
+		error instanceof Error ? error : new Error(String(error)),
+		{ details: { operation: "test_clock_advance", testClockId } },
+	);
 	await settleFailed(
 		deps,
 		testClockId,
 		new Date(clock.frozen_time * 1000),
 		advanceStep(testClockId),
-		internalCause(error),
+		internalCause,
 	);
 };
 
@@ -354,6 +357,6 @@ export const runTestClockAdvance = async (
 			failure: null,
 		});
 	} catch (error) {
-		await fail(advanceStep(testClockId), internalCause(error), error);
+		await fail(advanceStep(testClockId), internalCause, error);
 	}
 };
