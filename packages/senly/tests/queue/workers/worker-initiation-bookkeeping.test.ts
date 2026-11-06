@@ -1,9 +1,14 @@
+import { ApiError } from "@senly/errors";
 import { describe, expect, test } from "vitest";
 
 import { processStkCallback } from "@/core/providers/daraja/process";
-import { handlePaymentInitiation } from "@/core/queue/workers/worker";
+import {
+	handlePaymentInitiation,
+	handlePaymentStatusCheck,
+} from "@/core/queue/workers/worker";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import type { InternalAdapter } from "@/core/types/context";
+import { withInitiationClaim } from "@/test-support/initiation-claim";
 
 const workerContext = {
 	runtimeEvents: createRuntimeEvents(),
@@ -50,7 +55,13 @@ const stkSuccessCallback = (n: number) => ({
 	},
 });
 
-const storedIntent = () => {
+const storedIntent = (
+	seed: {
+		provider_transaction_id?: string | null;
+		provider_metadata?: Record<string, unknown>;
+	} = {},
+	failUpdate: (data: Record<string, unknown>) => boolean = () => false,
+) => {
 	const intent = {
 		id: "pi_1",
 		status: "PROCESSING",
@@ -59,17 +70,301 @@ const storedIntent = () => {
 		test_clock_id: null,
 		provider_transaction_id: null as string | null,
 		provider_metadata: {} as Record<string, unknown>,
+		last_error: null as { code?: string } | null,
+		...seed,
 	};
 	const adapter = {
 		findPaymentIntentById: async () => structuredClone(intent),
 		updatePaymentIntent: async (_id: string, data: Record<string, unknown>) => {
+			if (failUpdate(data)) throw new Error("Connection terminated");
 			Object.assign(intent, data);
 		},
 		findPaymentIntentByProviderTransactionId: async (id: string) =>
 			intent.provider_transaction_id === id ? structuredClone(intent) : null,
 	};
-	return { intent, adapter: adapter as unknown as InternalAdapter };
+	return {
+		intent,
+		adapter: withInitiationClaim(adapter) as unknown as InternalAdapter,
+	};
 };
+
+const recordingQueues = () => {
+	const added: Array<{ type: string; data: Record<string, unknown> }> = [];
+	return {
+		added,
+		queues: {
+			payment: {
+				add: async (
+					_name: string,
+					job: { type: string; data: Record<string, unknown> },
+				) => {
+					added.push(job);
+					return {};
+				},
+			},
+		},
+	};
+};
+
+const countingClient = () => {
+	const pushes: unknown[] = [];
+	return {
+		pushes,
+		client: {
+			stkPush: async (input: unknown) => {
+				pushes.push(input);
+				return ack(pushes.length);
+			},
+			stkQuery: async () => ({
+				ResponseCode: "0",
+				ResponseDescription: "accepted",
+				MerchantRequestID: "mr_1",
+				CheckoutRequestID: "ws_CO_1",
+				ResultCode: "4999",
+				ResultDesc: "The transaction is still under processing",
+			}),
+		},
+	};
+};
+
+describe("payment initiation job re-run", () => {
+	test("a re-run after the prompt was stored schedules a status check instead of a second prompt", async () => {
+		const { intent, adapter } = storedIntent({
+			provider_transaction_id: "ws_CO_1",
+			provider_metadata: {
+				merchant_request_id: "mr_1",
+				checkout_request_id: "ws_CO_1",
+				prompt_sent_at: "2026-11-05T12:00:00.000Z",
+			},
+		});
+		const { added, queues } = recordingQueues();
+		const { pushes, client } = countingClient();
+
+		await handlePaymentInitiation(
+			jobData as never,
+			workerContext,
+			adapter,
+			queues as never,
+			passThroughBreaker as never,
+			() => client as never,
+		);
+
+		expect({
+			pushes: pushes.length,
+			stored: intent.provider_transaction_id,
+			queued: added.map((job) => [job.type, job.data.provider_transaction_id]),
+		}).toEqual({
+			pushes: 0,
+			stored: "ws_CO_1",
+			queued: [["status_check", "ws_CO_1"]],
+		});
+	});
+
+	test("a re-run after a push whose reference was never stored sends no second prompt", async () => {
+		const { intent, adapter } = storedIntent({
+			provider_metadata: {
+				initiation_attempt: "attempt_1",
+				initiation_sent_attempt: "attempt_1",
+			},
+		});
+		const { queues } = recordingQueues();
+		const { pushes, client } = countingClient();
+
+		await handlePaymentInitiation(
+			{ ...jobData, initiation_attempt: "attempt_1" } as never,
+			workerContext,
+			adapter,
+			queues as never,
+			passThroughBreaker as never,
+			() => client as never,
+		);
+
+		expect(pushes).toHaveLength(0);
+		expect(intent.provider_metadata).toMatchObject({
+			initiation_outcome: "unknown",
+		});
+	});
+
+	test("a database error while storing the prompt keeps its CheckoutRequestID for the status check", async () => {
+		let failNextPromptWrite = true;
+		const { intent, adapter } = storedIntent(
+			{ provider_metadata: { initiation_attempt: "attempt_1" } },
+			(data) => {
+				if (!failNextPromptWrite || !data.provider_transaction_id) return false;
+				failNextPromptWrite = false;
+				return true;
+			},
+		);
+		const { added, queues } = recordingQueues();
+		const { pushes, client } = countingClient();
+
+		await handlePaymentInitiation(
+			{ ...jobData, initiation_attempt: "attempt_1" } as never,
+			workerContext,
+			adapter,
+			queues as never,
+			passThroughBreaker as never,
+			() => client as never,
+		);
+		expect(intent.provider_transaction_id).toBeNull();
+		const [statusCheck] = added;
+		expect(statusCheck).toMatchObject({
+			type: "status_check",
+			data: { provider_transaction_id: "ws_CO_1", merchant_request_id: "mr_1" },
+		});
+
+		await handlePaymentStatusCheck(
+			statusCheck!.data as never,
+			workerContext,
+			adapter,
+			queues as never,
+			passThroughBreaker as never,
+			() => client as never,
+		);
+		const callback = await processStkCallback(
+			{
+				internalAdapter: adapter,
+				internalQueues: { payment: { add: async () => ({}) } } as never,
+			},
+			stkSuccessCallback(1),
+		);
+
+		expect({
+			pushes: pushes.length,
+			stored: intent.provider_transaction_id,
+			matched: callback.matched,
+		}).toEqual({ pushes: 1, stored: "ws_CO_1", matched: true });
+	});
+});
+
+describe("payment initiation after a definitive STK rejection", () => {
+	test("the BullMQ retry pushes again and the intent records no unknown outcome", async () => {
+		const { intent, adapter } = storedIntent({
+			provider_metadata: { initiation_attempt: "attempt_1" },
+		});
+		const { queues } = recordingQueues();
+		const pushes: unknown[] = [];
+		const client = {
+			stkPush: async (input: unknown) => {
+				pushes.push(input);
+				throw Object.assign(
+					new ApiError("Invalid PhoneNumber", "invalid_phone_number", 400),
+					{ context: { provider_code: "400.002.02" } },
+				);
+			},
+		};
+		const run = () =>
+			handlePaymentInitiation(
+				{ ...jobData, initiation_attempt: "attempt_1" } as never,
+				workerContext,
+				adapter,
+				queues as never,
+				passThroughBreaker as never,
+				() => client as never,
+			);
+
+		await expect(run()).rejects.toBeInstanceOf(ApiError);
+		await expect(run()).rejects.toBeInstanceOf(ApiError);
+
+		expect({
+			pushes: pushes.length,
+			outcome: intent.provider_metadata.initiation_outcome,
+			claimed: intent.provider_metadata.initiation_sent_attempt,
+			error: intent.last_error?.code,
+		}).toEqual({
+			pushes: 2,
+			outcome: undefined,
+			claimed: undefined,
+			error: expect.not.stringMatching("provider_outcome_unknown"),
+		});
+	});
+});
+
+describe("status check left over from an earlier confirm attempt", () => {
+	const reconfirmed = () =>
+		storedIntent({
+			provider_transaction_id: "ws_CO_A",
+			provider_metadata: {
+				initiation_attempt: "attempt_2",
+				initiation_sent_attempt: "attempt_2",
+				merchant_request_id: "mr_A",
+				checkout_request_id: "ws_CO_A",
+				prompt_attempt: "attempt_1",
+				prompt_sent_at: "2026-11-05T12:00:00.000Z",
+			},
+		});
+
+	test("queries nothing and enqueues no result for the new attempt", async () => {
+		const { adapter } = reconfirmed();
+		const { added, queues } = recordingQueues();
+		const queried: unknown[] = [];
+		const client = {
+			stkQuery: async (input: { checkout_request_id: string }) => {
+				queried.push(input.checkout_request_id);
+				return {
+					ResponseCode: "0",
+					ResponseDescription: "accepted",
+					MerchantRequestID: "mr_A",
+					CheckoutRequestID: "ws_CO_A",
+					ResultCode: "1032",
+					ResultDesc: "Request cancelled by user",
+				};
+			},
+		};
+
+		await handlePaymentStatusCheck(
+			{
+				payment_intent_id: "pi_1",
+				provider: "DARAJA",
+				provider_account_id: "default",
+				provider_transaction_id: "ws_CO_A",
+				merchant_request_id: "mr_A",
+				initiation_attempt: "attempt_1",
+				attempt: 1,
+				max_attempts: 5,
+			} as never,
+			workerContext,
+			adapter,
+			queues as never,
+			passThroughBreaker as never,
+			() => client as never,
+		);
+
+		expect({ queried, queued: added }).toEqual({ queried: [], queued: [] });
+	});
+
+	test("the current attempt's check stores its CheckoutRequestID over the previous one", async () => {
+		const { intent, adapter } = reconfirmed();
+		const { queues } = recordingQueues();
+		const { client } = countingClient();
+
+		await handlePaymentStatusCheck(
+			{
+				payment_intent_id: "pi_1",
+				provider: "DARAJA",
+				provider_account_id: "default",
+				provider_transaction_id: "ws_CO_B",
+				merchant_request_id: "mr_B",
+				initiation_attempt: "attempt_2",
+				attempt: 1,
+				max_attempts: 5,
+			} as never,
+			workerContext,
+			adapter,
+			queues as never,
+			passThroughBreaker as never,
+			() => client as never,
+		);
+
+		expect({
+			stored: intent.provider_transaction_id,
+			merchantRequestId: intent.provider_metadata.merchant_request_id,
+		}).toEqual({
+			stored: "ws_CO_B",
+			merchantRequestId: "mr_B",
+		});
+	});
+});
 
 describe("status-check scheduling fails after the prompt was stored", () => {
 	test("the success callback for the stored prompt still matches the intent", async () => {
