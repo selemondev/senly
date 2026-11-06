@@ -113,6 +113,9 @@ export type DBAdapter<Options extends SenlyOptions = SenlyOptions> = {
 		callback: (trx: DBTransactionAdapter<Options>) => Promise<R>,
 	) => Promise<R>;
 
+	/** Runs `fn` inside a savepoint of the open transaction; set only on adapters a transaction callback receives. */
+	savepoint?: (<R>(fn: () => Promise<R>) => Promise<R>) | undefined;
+
 	options?:
 		| ({
 				adapterConfig: AdapterFactoryConfig;
