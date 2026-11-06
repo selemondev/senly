@@ -12,6 +12,11 @@ const initiationMetadataSchema = z
 	})
 	.catch({});
 
+const providerMetadataSchema = z.record(z.string(), z.unknown()).catch({});
+
+export const providerMetadataRecord = (intent: IntentMetadata) =>
+	providerMetadataSchema.parse(intent.provider_metadata ?? {});
+
 export const initiationAttempt = (intent: IntentMetadata) =>
 	initiationMetadataSchema.parse(intent.provider_metadata).initiation_attempt;
 
