@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 
-import { Currency, PaymentIntentStatus, PaymentProviders } from "@senly/shared";
+import {
+	Currency,
+	PaymentIntentStatus,
+	PaymentProviders,
+	RefundStatus,
+} from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 import {
@@ -8,12 +13,18 @@ import {
 	DARAJA_BREAKER_RESET_MS,
 } from "@/core/circuit-breaker";
 import { PaymentProgress } from "@/core/payments/progress-events";
+import { createDarajaProvider } from "@/core/payments/providers/daraja-provider";
+import { paymentRegistry } from "@/core/payments/registry";
 import type { DarajaClient } from "@/core/providers/daraja/types";
-import { enqueuePaymentInitiation } from "@/core/queue/queues/jobs";
+import {
+	enqueuePaymentInitiation,
+	enqueueRefundInitiation,
+} from "@/core/queue/queues/jobs";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import type { WorkerInstances } from "@/core/queue/workers/worker.config";
 import {
 	createWorkers,
+	REVERSAL_BREAKER_WAIT_CAP_MS,
 	shutdownWorkers,
 	STK_BREAKER_WAIT_CAP_MS,
 } from "@/core/queue/workers/worker.config";
@@ -38,7 +49,8 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		let workers: WorkerInstances;
 		const breakers = createProviderCircuitBreakers();
 		const stkPush = vi.fn();
-		const darajaClient = { stkPush } as never as DarajaClient;
+		const reversalRequest = vi.fn();
+		const darajaClient = { stkPush, reversalRequest } as never as DarajaClient;
 		const emitted: string[] = [];
 
 		beforeAll(async () => {
@@ -47,7 +59,8 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const prefix = `test-breaker-${Math.trunc(process.hrtime()[1]).toString(36)}`;
 			queues = createQueues({ connection: redis.connection, prefix });
 			breakers.darajaFn.open();
-			// SAFETY: the STK job reads only these context fields.
+			paymentRegistry.register(createDarajaProvider(darajaClient));
+			// SAFETY: the STK and reversal jobs read only these context fields.
 			workers = createWorkers({
 				context: {
 					options: { version: DEFAULT_VERSION },
@@ -120,6 +133,38 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			currency: "KES" as const,
 		});
 
+		const createProcessingRefund = async () => {
+			const { customer, intent } = await createIntent();
+			await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
+				intent.id,
+				[PaymentIntentStatus.REQUIRES_CONFIRMATION],
+				{
+					status: PaymentIntentStatus.SUCCEEDED,
+					provider_transaction_id: `SLK${randomUUID().slice(0, 7).toUpperCase()}`,
+					completed_at: new Date(),
+				},
+			);
+			const created = await kit.internalAdapter.createRefund({
+				payment_intent_id: intent.id,
+				customer_id: customer.id,
+				amount: 4_000,
+				currency: Currency.KES,
+				provider: PaymentProviders.DARAJA,
+			});
+			await kit.internalAdapter.updateRefundStatusIfCurrent(
+				created.id,
+				[RefundStatus.PENDING],
+				{ status: RefundStatus.PROCESSING },
+			);
+			return created;
+		};
+
+		const refundJobData = (refundId: string) => ({
+			refund_id: refundId,
+			provider: PaymentProviders.DARAJA,
+			provider_account_id: "daraja",
+		});
+
 		test("an STK job is delayed for the breaker reset time with no attempt used, no last_error and no prompt events, then sends one prompt_requested", async () => {
 			breakers.darajaFn.open();
 			emitted.length = 0;
@@ -190,6 +235,76 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			expect(stkPush).not.toHaveBeenCalled();
 			expect(stored?.status).toBe(PaymentIntentStatus.FAILED);
 			expect(stored?.last_error?.code).toBe("provider_unavailable");
+		});
+
+		test("a refund reversal is delayed for the breaker reset time with no attempt used, then reverses once when the breaker closes", async () => {
+			breakers.darajaFn.open();
+			const created = await createProcessingRefund();
+			const before = Date.now();
+			const job = await enqueueRefundInitiation(
+				queues,
+				refundJobData(created.id),
+			);
+
+			await vi.waitFor(
+				async () => expect(await job.getState()).toBe("delayed"),
+				{ timeout: 10_000 },
+			);
+
+			const delayed = await queues.payment.getJob(job.id!);
+			const refund = await kit.internalAdapter.findRefundById(created.id);
+			expect(delayed?.attemptsMade).toBe(0);
+			expect(delayed!.timestamp + delayed!.delay).toBeGreaterThanOrEqual(
+				before + DARAJA_BREAKER_RESET_MS,
+			);
+			expect(reversalRequest).not.toHaveBeenCalled();
+			expect(refund?.status).toBe(RefundStatus.PROCESSING);
+			expect(refund?.last_error ?? null).toBeNull();
+
+			breakers.darajaFn.close();
+			reversalRequest.mockResolvedValueOnce({
+				OriginatorConversationID: "occ_breaker",
+				ConversationID: "AG_breaker",
+				ResponseCode: "0",
+				ResponseDescription: "Accept the service request successfully.",
+			});
+			await delayed!.promote();
+			await vi.waitFor(
+				async () => expect(await job.getState()).toBe("completed"),
+				{ timeout: 10_000 },
+			);
+
+			const reversed = await kit.internalAdapter.findRefundById(created.id);
+			expect(reversalRequest).toHaveBeenCalledTimes(1);
+			expect(reversed?.status).toBe(RefundStatus.PROCESSING);
+			expect(reversed?.provider_reference).toBe("occ_breaker");
+			expect(reversed?.last_error ?? null).toBeNull();
+		});
+
+		test("a refund reversal older than its breaker wait cap uses an attempt and fails the refund with provider_unavailable", async () => {
+			breakers.darajaFn.open();
+			reversalRequest.mockClear();
+			const created = await createProcessingRefund();
+			const job = await enqueueRefundInitiation(
+				queues,
+				refundJobData(created.id),
+				{
+					timestamp: Date.now() - REVERSAL_BREAKER_WAIT_CAP_MS - 1_000,
+					attempts: 1,
+				},
+			);
+
+			await vi.waitFor(
+				async () => expect(await job.getState()).toBe("failed"),
+				{ timeout: 10_000 },
+			);
+
+			const failed = await queues.payment.getJob(job.id!);
+			const refund = await kit.internalAdapter.findRefundById(created.id);
+			expect(failed?.attemptsMade).toBe(1);
+			expect(reversalRequest).not.toHaveBeenCalled();
+			expect(refund?.status).toBe(RefundStatus.FAILED);
+			expect(refund?.last_error?.code).toBe("provider_unavailable");
 		});
 	},
 );
