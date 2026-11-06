@@ -170,6 +170,8 @@ type DocumentedEndpoint = {
 	body: unknown;
 	bodySchemaName: string | null;
 	params: unknown;
+	query: unknown;
+	querySchemaName: string | null;
 };
 
 // STRUCTURAL: `method` comes from the router's untyped runtime options, so it is normalized, not trusted.
@@ -249,6 +251,9 @@ const readEndpoint = (
 		bodySchemaName:
 			typeof senly.bodySchemaName === "string" ? senly.bodySchemaName : null,
 		params: options.params,
+		query: options.query,
+		querySchemaName:
+			typeof senly.querySchemaName === "string" ? senly.querySchemaName : null,
 	};
 };
 
@@ -600,17 +605,21 @@ const buildRequestBody = (
 };
 
 const BODY_VALIDATION_CODES = ["VALIDATION_ERROR", "INVALID_JSON"];
+const CURSOR_CODES = ["INVALID_CURSOR"];
 
-/** Adds the 400 codes the router sends for a body that fails to parse or validate, keeping any codes the route documents. */
-const documentBodyValidationErrors = (responses: JsonRecord) => {
+const documentInvalidRequestCodes = (
+	responses: JsonRecord,
+	codes: string[],
+	description: string,
+) => {
 	const documented = responses["400"];
 	if (!isRecord(documented)) {
 		responses["400"] = {
-			description: "Invalid request body",
+			description,
 			headers: { ...commonHeaders },
 			content: {
 				[JSON_MEDIA_TYPE]: {
-					schema: errorSchema("invalid_request_error", BODY_VALIDATION_CODES, {
+					schema: errorSchema("invalid_request_error", codes, {
 						includeParam: true,
 					}),
 				},
@@ -629,10 +638,10 @@ const documentBodyValidationErrors = (responses: JsonRecord) => {
 	if (!isRecord(errorProperties) || !isRecord(code)) return;
 	if (!Array.isArray(code.enum)) return;
 
-	const codes: unknown[] = code.enum;
+	const documentedCodes: unknown[] = code.enum;
 	code.enum = [
-		...codes,
-		...BODY_VALIDATION_CODES.filter((value) => !codes.includes(value)),
+		...documentedCodes,
+		...codes.filter((value) => !documentedCodes.includes(value)),
 	];
 	for (const [name, schema] of Object.entries(validationErrorProperties)) {
 		errorProperties[name] ??= structuredClone(schema);
@@ -804,6 +813,17 @@ export const buildOpenApiDocument = async <Options extends SenlyOptions>(
 			buildPathParamSchemas(version, endpoint.params),
 		);
 		const requestBody = buildRequestBody(version, endpoint);
+		const querySchema = endpoint.querySchemaName
+			? // SAFETY: `querySchemaName` comes from `getSchemaNameForValue`; better-call's metadata widens it to `string`.
+				readVersionedSchema(
+					version,
+					endpoint.querySchemaName as RegisteredSchemaName,
+				)
+			: endpoint.query;
+		const takesCursor =
+			querySchema instanceof z.ZodObject &&
+			("starting_after" in querySchema.shape ||
+				"ending_before" in querySchema.shape);
 		const tags = readTags(endpoint.openapi, template);
 		for (const tag of tags) {
 			tagNames.add(tag);
@@ -849,7 +869,18 @@ export const buildOpenApiDocument = async <Options extends SenlyOptions>(
 				? structuredClone(endpoint.openapi.responses)
 				: { "200": { description: "Successful response" } };
 			if (requestBody && !BODYLESS_METHODS[method]) {
-				documentBodyValidationErrors(responses);
+				documentInvalidRequestCodes(
+					responses,
+					BODY_VALIDATION_CODES,
+					"Invalid request body",
+				);
+			}
+			if (takesCursor) {
+				documentInvalidRequestCodes(
+					responses,
+					CURSOR_CODES,
+					"Invalid pagination cursor",
+				);
 			}
 			operation.responses = responses;
 

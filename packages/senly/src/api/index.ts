@@ -597,14 +597,19 @@ const buildRuntimeEndpointOptions = <Opts extends EndpointOptions>(
 	}
 
 	const bodySchemaName = getSchemaNameForValue(options.body);
+	const querySchemaName = getSchemaNameForValue(options.query);
 
 	return {
 		...options,
 		body: bodySchemaName ? z.any() : options.body,
-		query: getSchemaNameForValue(options.query) ? z.any() : options.query,
-		metadata: bodySchemaName
-			? { ...options.metadata, senly: { bodySchemaName } }
-			: options.metadata,
+		query: querySchemaName ? z.any() : options.query,
+		metadata: {
+			...options.metadata,
+			senly: {
+				...(bodySchemaName && { bodySchemaName }),
+				...(querySchemaName && { querySchemaName }),
+			},
+		},
 		use: [...(options.use || []), versionedValidationMiddleware],
 	};
 };

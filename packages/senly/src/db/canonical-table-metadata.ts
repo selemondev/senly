@@ -146,6 +146,16 @@ const canonicalTableByName = new Map(
 	canonicalTables.map((table) => [table.name, table]),
 );
 
+const numericIdTables: ReadonlySet<string> = new Set(
+	canonicalTables.flatMap((table) => {
+		const id = table.columns.id;
+		return id && fieldType(id) === "number" ? [table.name] : [];
+	}),
+);
+
+export const hasNumericId = (table: string): boolean =>
+	numericIdTables.has(table);
+
 const singularModelName = (name: string): string =>
 	name.endsWith("ies")
 		? `${name.slice(0, -3)}y`
