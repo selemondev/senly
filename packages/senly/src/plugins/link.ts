@@ -12,6 +12,7 @@ import { toPaymentEndpoints } from "../api/payment-endpoints";
 import { enqueueWebhookDeliveriesForEvent } from "../api/utils/dispatch-webhooks";
 import { emitEvent } from "../api/utils/emit-events";
 import { enqueueEmail } from "../queue/queues/jobs";
+import { failFastConnection } from "../queue/queues/queue.config";
 import { RateLimitStore } from "../redis/store";
 import type { EventType } from "../schemas";
 import type { InternalAdapter, PaymentContext } from "../types/context";
@@ -538,7 +539,9 @@ export const linkPlugins = <Options extends SenlyOptions>(
 			} else {
 				const queueName = `senly-plugin-${namespace}`;
 				const connection = ctx.queueConnection;
-				jobQueue = new Queue(queueName, { connection });
+				jobQueue = new Queue(queueName, {
+					connection: failFastConnection(connection),
+				});
 				entry.setJobQueue(jobQueue);
 
 				startJobWorker = () => {

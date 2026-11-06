@@ -1,5 +1,5 @@
-import type { JobsOptions, QueueOptions } from "bullmq";
-import { Queue } from "bullmq";
+import type { ConnectionOptions, JobsOptions, QueueOptions } from "bullmq";
+import { isRedisInstance, Queue } from "bullmq";
 
 import type {
 	ConnectionConfig,
@@ -58,6 +58,13 @@ export const createQueueJobDefaultOptions = (opts: {
 	};
 };
 
+export const failFastConnection = (
+	connection: ConnectionOptions,
+): ConnectionOptions =>
+	isRedisInstance(connection)
+		? connection
+		: { ...connection, enableOfflineQueue: false };
+
 export const createQueues = (
 	connectionConfig: ConnectionConfig,
 	options?: SenlyQueueOptions,
@@ -82,7 +89,7 @@ export const createQueues = (
 		const name = prefix ? `${prefix}-${queueId}` : queueId;
 		const retention = createQueueRetentionConfig(options?.[key]);
 		const queueOptions: QueueOptions = {
-			connection,
+			connection: failFastConnection(connection),
 			defaultJobOptions: createQueueJobDefaultOptions({
 				queueKey: key,
 				retentionConfig: retention,
