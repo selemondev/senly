@@ -311,6 +311,15 @@ export const SUBSCRIPTION_TEMPLATES = [
 		data: { type: "resume", data: { subscription_id: SUBSCRIPTION } },
 	},
 	{
+		id: "incomplete_expiry",
+		label: "Expire incomplete subscription",
+		name: "subscription:incomplete_expiry",
+		data: {
+			type: "incomplete_expiry",
+			data: { subscription_id: SUBSCRIPTION },
+		},
+	},
+	{
 		id: "renewal_check",
 		label: "Check due renewals",
 		name: "check-renewals",
@@ -333,6 +342,12 @@ export const SUBSCRIPTION_TEMPLATES = [
 		label: "Check due renewal retries",
 		name: "check-dunning-retries",
 		data: { type: "dunning_check" },
+	},
+	{
+		id: "incomplete_expiry_check",
+		label: "Check incomplete subscriptions to expire",
+		name: "check-incomplete-expiries",
+		data: { type: "incomplete_expiry_check" },
 	},
 	{
 		id: "benefit_fulfillment_sweep",

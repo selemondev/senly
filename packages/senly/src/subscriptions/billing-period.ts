@@ -1,5 +1,7 @@
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
+export const INCOMPLETE_SUBSCRIPTION_EXPIRY_MS = 23 * 60 * 60 * 1000;
+
 const addMonthsClamped = (anchor: Date, months: number): Date => {
 	const totalMonths = anchor.getUTCMonth() + months;
 	const year = anchor.getUTCFullYear() + Math.floor(totalMonths / 12);
