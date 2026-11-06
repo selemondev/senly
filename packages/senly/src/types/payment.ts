@@ -73,6 +73,8 @@ export type Payment<Options extends SenlyOptions = SenlyOptions> = {
 	$schema: SchemaInput;
 	$api: WrappedPaymentEndpoints<SenlyEndpointTree>;
 	logger: PublicLogger;
+	/** Stops this instance's workers once their active jobs finish, then closes its queues and flushes its logs. */
+	close: () => Promise<void>;
 } & FlattenEndpoint<SenlyEndpointTree> & {
 		testClocks: {
 			/** Advances the clock and resolves once it is READY; throws TEST_CLOCK_ADVANCE_FAILED on failure. */

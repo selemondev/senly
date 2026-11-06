@@ -1,6 +1,9 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 import type { EmailAdapter } from "@senly/email";
 import type { LoggerOptions } from "@senly/logger";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { Queue } from "bullmq";
 import { Redis } from "ioredis";
 import {
 	afterAll,
@@ -116,6 +119,17 @@ describeRedis(
 			},
 		});
 
+		const invoiceEmail = (to: string) => ({
+			type: "invoice.finalized" as const,
+			to,
+			customer_id: "cus_1",
+			data: {
+				invoice_id: "inv_1",
+				invoice_number: "INV-1",
+				amount_due: 100,
+			},
+		});
+
 		const workerCounts = async (senly: Payment<SenlyOptions>) => {
 			const queues = await senly.$queues;
 			if (!queues) throw new Error("createSenly built no queues");
@@ -188,16 +202,7 @@ describeRedis(
 				(_, index) => `customer${index}@acme.test`,
 			);
 			for (const to of recipients) {
-				await emailQueue.add("send", {
-					type: "invoice.finalized",
-					to,
-					customer_id: "cus_1",
-					data: {
-						invoice_id: "inv_1",
-						invoice_number: "INV-1",
-						amount_due: 100,
-					},
-				});
+				await emailQueue.add("send", invoiceEmail(to));
 			}
 
 			await vi.waitFor(() => expect(newSends).toHaveLength(10), {
@@ -303,6 +308,97 @@ describeRedis(
 			} finally {
 				vi.restoreAllMocks();
 			}
+		});
+
+		it("lets the active job finish and starts no new job once close() is called", async () => {
+			const started: string[] = [];
+			const sent: string[] = [];
+			const { promise: gate, resolve: release } = Promise.withResolvers<void>();
+			const { createSenly, closeRunningSenly } = await freshModules();
+			closeRunning = closeRunningSenly;
+			const senly = await boot(createSenly, recordingDrain([]), {
+				email: {
+					async send(message) {
+						started.push(String(message.to));
+						await gate;
+						sent.push(String(message.to));
+						return { provider: "test", accepted: [String(message.to)] };
+					},
+				},
+			});
+			const emailQueue = (await senly.$queues)?.email;
+			if (!emailQueue) throw new Error("createSenly built no email queue");
+			const reader = new Queue(emailQueue.name, {
+				connection: { host: redis.host, port: redis.port },
+				prefix: emailQueue.opts.prefix,
+			});
+
+			try {
+				await emailQueue.add("send", invoiceEmail("active@acme.test"));
+				await vi.waitFor(() => expect(started).toEqual(["active@acme.test"]), {
+					timeout: 10_000,
+				});
+
+				let closed = false;
+				const closing = senly.close().then(() => {
+					closed = true;
+				});
+				await vi.waitFor(
+					async () => expect(await reader.getWorkersCount()).toBe(0),
+					{ timeout: 10_000 },
+				);
+				const queued = await emailQueue.add(
+					"send",
+					invoiceEmail("queued@acme.test"),
+				);
+				await sleep(500);
+				expect(closed).toBe(false);
+				expect(started).toEqual(["active@acme.test"]);
+
+				release();
+				await closing;
+
+				expect(sent).toEqual(["active@acme.test"]);
+				expect(started).toEqual(["active@acme.test"]);
+				expect(await reader.getJobState(String(queued.id))).toBe("waiting");
+				await expect(senly.close()).resolves.toBeUndefined();
+			} finally {
+				release();
+				await reader.close();
+			}
+		});
+
+		it("leaves the new instance's workers running when the replaced instance is closed", async () => {
+			const first = await freshModules();
+			const replaced = await boot(first.createSenly, recordingDrain([]));
+			const second = await freshModules();
+			closeRunning = second.closeRunningSenly;
+			const current = await boot(second.createSenly, recordingDrain([]));
+
+			await replaced.close();
+
+			const counts = await workerCounts(current);
+			expect(Object.keys(counts).length).toBeGreaterThan(0);
+			for (const count of Object.values(counts)) expect(count).toBe(1);
+		});
+
+		it("delivers buffered log records before close() resolves", async () => {
+			const delivered: unknown[] = [];
+			const { createSenly, closeRunningSenly } = await freshModules();
+			closeRunning = closeRunningSenly;
+			const senly = await boot(createSenly, {
+				drains: [
+					(event) => {
+						delivered.push(event.requestLogs?.[0]?.message);
+					},
+				],
+				pipeline: { batch: { size: 1000, intervalMs: 60_000 } },
+			});
+
+			senly.logger.info("written before close");
+			await senly.close();
+
+			expect(delivered).toContain("written before close");
 		});
 	},
 );
