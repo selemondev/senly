@@ -1,4 +1,7 @@
-import { IdempotencyOwnershipLostError } from "@senly/errors";
+import {
+	IdempotencyKeyRequiredError,
+	IdempotencyOwnershipLostError,
+} from "@senly/errors";
 
 import type { IdempotencyStoreContext } from "@/core/idempotency";
 import {
@@ -6,6 +9,7 @@ import {
 	completeIdempotencyRecord,
 	failIdempotencyRecord,
 	hashIdempotencyRequest,
+	readIdempotencyKey,
 } from "@/core/idempotency";
 
 type RouteIdempotencyContext = {
@@ -31,11 +35,12 @@ export const claimOptionalIdempotencyKey = async (
 	ctx: RouteIdempotencyContext,
 	params: { scope: string; request: unknown },
 ): Promise<RouteIdempotency> => {
-	const key = (
+	const header =
 		ctx.getHeader("idempotency-key") ??
-		ctx.request?.headers.get("idempotency-key")
-	)?.trim();
-	if (!key) return unclaimed;
+		ctx.request?.headers.get("idempotency-key");
+	if (header == null) return unclaimed;
+	const key = readIdempotencyKey(ctx);
+	if (!key) throw new IdempotencyKeyRequiredError(params.scope);
 
 	const claim = await claimIdempotencyRecord(ctx.context, {
 		scope: params.scope,
