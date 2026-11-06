@@ -76,6 +76,7 @@ export type ProcessDarajaCallbackResult =
 			duplicate?: boolean;
 			transaction_id?: string;
 			c2b_settlement?: C2BCallbackBody;
+			refund_id?: string;
 			result: ParsedTransactionStatusResult;
 			rejection?: TransactionStatusResultRejection;
 	  }
@@ -490,6 +491,53 @@ export const processTransactionStatusResult = async (
 			received: true as const,
 			matched: true,
 			c2b_settlement: verdict.settlement,
+			result,
+		};
+	}
+
+	const queriedRefund = issuedQuery.original_conversation_id
+		? await context.internalAdapter.findRefundByProviderReference(
+				issuedQuery.original_conversation_id,
+			)
+		: null;
+	if (queriedRefund) {
+		const reversalStatus = mapDarajaTransactionStatus(
+			result.transaction_status,
+		);
+		if (
+			result.result_code === 0 &&
+			context.internalQueues &&
+			(reversalStatus === TransactionStatus.COMPLETED ||
+				reversalStatus === TransactionStatus.FAILED)
+		) {
+			const rawResult = {
+				...result,
+				callback: body as Record<string, unknown>,
+			};
+			await enqueueRefundResult(context.internalQueues, {
+				refund_id: queriedRefund.id,
+				provider: PaymentProviders.DARAJA,
+				provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
+				provider_event_id: hashProviderPayload({
+					provider: PaymentProviders.DARAJA,
+					kind: "reversal.status",
+					original_conversation_id: issuedQuery.original_conversation_id,
+					transaction_status: result.transaction_status,
+				}),
+				provider_event_payload_hash: hashProviderPayload(rawResult),
+				result_code:
+					reversalStatus === TransactionStatus.COMPLETED
+						? 0
+						: (result.transaction_status ?? result.result_code),
+				result_description: result.result_desc,
+				provider_transaction_id: result.receipt_no ?? result.transaction_id,
+				raw_callback: rawResult,
+			});
+		}
+		return {
+			received: true as const,
+			matched: true,
+			refund_id: queriedRefund.id,
 			result,
 		};
 	}

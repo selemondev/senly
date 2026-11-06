@@ -135,7 +135,7 @@ describe("Daraja Result correlation", () => {
 				}),
 			},
 			redis,
-			{ original_conversation_id: "oc_reversal" },
+			{ transaction_id: TRANSACTION.provider_reference },
 		);
 
 		const outcome = await processDarajaCallback(
@@ -156,5 +156,38 @@ describe("Daraja Result correlation", () => {
 			"txn_1",
 			expect.objectContaining({ status: TransactionStatus.COMPLETED }),
 		);
+	});
+
+	test("a status Result for a query about a reversal queues the refund result", async () => {
+		const { context, internalAdapter, add, redis } = setup();
+		await issueTransactionStatusQuery(
+			{
+				transactionStatusQuery: async () => ({
+					OriginatorConversationID: "oc_query",
+					ConversationID: "AG_query",
+					ResponseCode: "0",
+					ResponseDescription: "Accept the service request successfully.",
+				}),
+			},
+			redis,
+			{ original_conversation_id: REFUND.provider_reference },
+		);
+
+		const outcome = await processDarajaCallback(
+			context,
+			resultBody({
+				originator: "oc_query",
+				conversation: "AG_query",
+				receipt: "RVS_1",
+			}),
+		);
+
+		expect(outcome).toMatchObject({
+			kind: "transaction_status",
+			matched: true,
+			refund_id: REFUND.id,
+		});
+		expect(add).toHaveBeenCalledTimes(1);
+		expect(internalAdapter.updateTransactionStatus).not.toHaveBeenCalled();
 	});
 });
