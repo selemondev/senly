@@ -1,3 +1,4 @@
+import { paymentErrorFor } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
 import { RefundStatus } from "@senly/shared";
 import * as z from "zod";
@@ -11,10 +12,11 @@ import type { DBAdapter } from "@/core/types/db/adapter";
 export const REVERSAL_REQUESTED_AT = "reversal_requested_at_ms";
 
 const sendStateSchema = z.object({
-	[REVERSAL_REQUESTED_AT]: z.number().optional(),
-	awaiting_receipt: z.boolean().optional(),
-	processing_attempt: z.number().int().positive().optional(),
-	reversal_attempts: z.number().int().optional(),
+	[REVERSAL_REQUESTED_AT]: z.number().optional().catch(undefined),
+	awaiting_receipt: z.boolean().optional().catch(undefined),
+	initiation_outcome: z.string().optional().catch(undefined),
+	processing_attempt: z.number().int().positive().optional().catch(undefined),
+	reversal_attempts: z.number().int().optional().catch(undefined),
 });
 
 const sendState = (refund: { provider_metadata: unknown }) =>
@@ -22,17 +24,24 @@ const sendState = (refund: { provider_metadata: unknown }) =>
 
 export const isReversalRequestOutstanding = (refund: {
 	provider_metadata: unknown;
-}) => sendState(refund)[REVERSAL_REQUESTED_AT] !== undefined;
-
-export const isRefundUnsent = (refund: RefundResponse) => {
+}) => {
 	const state = sendState(refund);
 	return (
-		refund.status === RefundStatus.PROCESSING &&
-		!refund.provider_reference &&
-		state[REVERSAL_REQUESTED_AT] === undefined &&
-		state.awaiting_receipt !== true
+		state[REVERSAL_REQUESTED_AT] !== undefined ||
+		state.initiation_outcome === "unknown"
 	);
 };
+
+export const isAwaitingReceipt = (refund: RefundResponse) =>
+	!refund.provider_reference &&
+	sendState(refund).awaiting_receipt === true &&
+	!isReversalRequestOutstanding(refund);
+
+export const isRefundUnsent = (refund: RefundResponse) =>
+	refund.status === RefundStatus.PROCESSING &&
+	!refund.provider_reference &&
+	!isReversalRequestOutstanding(refund) &&
+	sendState(refund).awaiting_receipt !== true;
 
 export const refundProcessingAttempt = (refund: {
 	provider_metadata: unknown;
@@ -124,3 +133,46 @@ export const releaseUnsentRefund = (
 			},
 		);
 	});
+
+export const REVERSAL_UNCONFIRMED_AFTER_MS = 24 * 60 * 60_000;
+
+export const flagUnconfirmedReversal = async (
+	internalAdapter: InternalAdapter,
+	refund: RefundResponse,
+	nowMs: number,
+) => {
+	const state = sendState(refund);
+	const requestedAt =
+		state[REVERSAL_REQUESTED_AT] ??
+		(state.initiation_outcome === "unknown"
+			? refund.created_at * 1000
+			: undefined);
+	if (
+		refund.status !== RefundStatus.PROCESSING ||
+		refund.provider_reference ||
+		requestedAt === undefined ||
+		nowMs - requestedAt < REVERSAL_UNCONFIRMED_AFTER_MS ||
+		z
+			.object({ code: z.literal("reversal_unconfirmed") })
+			.safeParse(refund.last_error).success
+	) {
+		return false;
+	}
+	await internalAdapter.updateRefund(refund.id, {
+		last_error: paymentErrorFor(
+			"reversal_unconfirmed",
+			new Date(nowMs),
+			null,
+			refund.provider,
+		),
+		provider_metadata: {
+			...(refund.provider_metadata as Record<string, unknown>),
+			reconciliation: {
+				pending: true,
+				reason: "reversal_reference_missing",
+				flagged_at_ms: nowMs,
+			},
+		},
+	});
+	return true;
+};

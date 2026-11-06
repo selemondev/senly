@@ -32,6 +32,8 @@ import {
 	verifyC2BConfirmation,
 } from "@/core/payments/pull-sweeper";
 import {
+	flagUnconfirmedReversal,
+	isAwaitingReceipt,
 	isRefundUnsent,
 	refundProcessingAttempt,
 } from "@/core/payments/refund-reversal-claim";
@@ -794,18 +796,10 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					let queryFailed = 0;
 					let errored = 0;
 					let reenqueued = 0;
+					let unconfirmed = 0;
+					const written = new Set<string>();
 					for (const refund of candidates) {
-						if (!staleIds.has(refund.id)) continue;
-						const metadata = refund.provider_metadata;
-						if (
-							!refund.provider_reference &&
-							metadata &&
-							typeof metadata === "object" &&
-							"awaiting_receipt" in metadata &&
-							metadata.awaiting_receipt === true
-						) {
-							continue;
-						}
+						if (!staleIds.has(refund.id) || isAwaitingReceipt(refund)) continue;
 						try {
 							if (isRefundUnsent(refund)) {
 								await enqueueRefundInitiation(
@@ -823,6 +817,32 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 									},
 								);
 								reenqueued++;
+								continue;
+							}
+							if (!refund.provider_reference) {
+								if (
+									await flagUnconfirmedReversal(
+										internalAdapter,
+										refund,
+										realClock.now().getTime(),
+									)
+								) {
+									written.add(refund.id);
+									unconfirmed++;
+									createWorkerLog({
+										queue: {
+											queueName: "payment",
+											jobId: job.id ? String(job.id) : null,
+											workerName: "payment-worker",
+										},
+										outcome: "degraded",
+									}).error(
+										new Error(
+											`Refund ${refund.id}: reversal request sent, but M-PESA returned no reference within 24 hours`,
+										),
+										{ idempotency: { scope: "refund.sweep", key: refund.id } },
+									);
+								}
 								continue;
 							}
 							const outcome = await reconcileStaleRefund(
@@ -857,6 +877,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 												},
 											},
 										});
+										written.add(refund.id);
 									},
 									logger: deps.context.logger,
 								},
@@ -878,6 +899,11 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							);
 						}
 					}
+					await internalAdapter.touchProcessingRefunds(
+						candidates
+							.map((refund) => refund.id)
+							.filter((refundId) => !written.has(refundId)),
+					);
 
 					return {
 						candidates: candidates.length,
@@ -885,6 +911,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						queryFailed,
 						errored,
 						reenqueued,
+						unconfirmed,
 					};
 				}
 				case "pull_recovery_sweep": {

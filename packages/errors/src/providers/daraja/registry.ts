@@ -419,6 +419,24 @@ export const DARAJA_ERROR_REGISTRY = {
 		url: "https://senly.app/docs/errors/reversal-outcome-unknown",
 	},
 
+	reversal_unconfirmed: {
+		code: "reversal_unconfirmed",
+		type: ERROR_TYPE.PROVIDER,
+		statusCode: 502,
+		message:
+			"Senly sent the reversal request, but M-PESA returned no reference and no result within 24 hours.",
+		action:
+			"Find the reversal of the payment's M-PESA receipt in the M-PESA business portal before refunding the payment again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not create another refund for this payment; report the refund id to an operator, who checks the M-PESA business portal.",
+		},
+		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
+		url: "https://senly.app/docs/errors/reversal-unconfirmed",
+	},
+
 	reversal_missing_transaction: {
 		code: "reversal_missing_transaction",
 		type: ERROR_TYPE.INVALID_REQUEST,
