@@ -19,7 +19,11 @@ import {
 } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
-import { createRefund, processRefund } from "@/core/api/routes/refunds/index";
+import {
+	cancelRefund,
+	createRefund,
+	processRefund,
+} from "@/core/api/routes/refunds/index";
 import { stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
@@ -106,8 +110,13 @@ describe.skipIf(skip !== null)(
 	() => {
 		let kit: TestDatabase;
 		let context: PaymentContext;
-		const jobs: Array<{ name: string; data: { type: string; data: never } }> =
-			[];
+		const jobs: Array<{
+			name: string;
+			data: { type: string; data: never };
+			jobId?: string;
+		}> = [];
+		let failEnqueue = false;
+		let loseEnqueueReply = false;
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
@@ -121,8 +130,14 @@ describe.skipIf(skip !== null)(
 				internalAdapter: kit.internalAdapter,
 				internalQueues: {
 					payment: {
-						add: async (name: string, data: never) => {
-							jobs.push({ name, data });
+						add: async (
+							name: string,
+							data: never,
+							opts?: { jobId?: string },
+						) => {
+							if (failEnqueue) throw new Error("Redis connection lost");
+							jobs.push({ name, data, jobId: opts?.jobId });
+							if (loseEnqueueReply) throw new Error("Redis reply lost");
 							return { id: name };
 						},
 					},
@@ -147,6 +162,8 @@ describe.skipIf(skip !== null)(
 		beforeEach(async () => {
 			await kit.reset();
 			jobs.length = 0;
+			failEnqueue = false;
+			loseEnqueueReply = false;
 		});
 
 		afterEach(() => {
@@ -181,16 +198,33 @@ describe.skipIf(skip !== null)(
 					})) as Response,
 			);
 
+		const cancel = (refundId: string) =>
+			settle(
+				async () =>
+					(await (cancelRefund(rateLimiters) as DirectEndpoint)({
+						body: {},
+						params: { id: refundId },
+						context,
+						request: new Request("https://merchant.example.com", {
+							method: "POST",
+						}),
+						asResponse: true,
+					})) as Response,
+			);
+
+		let seededCustomers = 0;
 		const seedSucceededIntent = async (amount: number) => {
+			seededCustomers += 1;
+			const phone = `+2547000${String(seededCustomers).padStart(5, "0")}`;
 			const customer = await kit.internalAdapter.createCustomer({
 				email: `refund-${randomUUID()}@example.com`,
 				first_name: "Wanjiru",
-				phone_number: "+254700000002",
+				phone_number: phone,
 			});
 			const intent = await kit.internalAdapter.createPaymentIntent({
 				amount,
 				currency: Currency.KES,
-				phone_number: "+254700000002",
+				phone_number: phone,
 				customer_id: customer.id,
 				provider: PaymentProviders.DARAJA,
 			});
@@ -584,5 +618,205 @@ describe.skipIf(skip !== null)(
 				expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
 			},
 		);
+
+		test("a queue error after POST /refunds/:id/process leaves the refund retryable and cancelable", async () => {
+			const intent = await seedSucceededIntent(1_000);
+			const refund = await create({
+				payment_intent_id: intent.id,
+				amount: 1_000,
+			});
+
+			failEnqueue = true;
+			const firstProcess = await process(refund.body!.id);
+			failEnqueue = false;
+			const afterError = await kit.internalAdapter.findRefundById(
+				refund.body!.id,
+			);
+			const retry = await process(refund.body!.id);
+
+			const other = await seedSucceededIntent(1_000);
+			const second = await create({
+				payment_intent_id: other.id,
+				amount: 1_000,
+			});
+			failEnqueue = true;
+			await process(second.body!.id);
+			failEnqueue = false;
+			const canceled = await cancel(second.body!.id);
+
+			expect(firstProcess.status).toBe(500);
+			expect(afterError?.status).toBe(RefundStatus.PENDING);
+			expect(retry.status).toBe(200);
+			expect(canceled.status).toBe(200);
+			expect(
+				jobs.filter((job) => job.data.type === "refund_initiation"),
+			).toHaveLength(1);
+		});
+
+		test("retrying a FAILED refund queues its initiation under a new job id", async () => {
+			const originator = `oc_${randomUUID()}`;
+			const { refundId } = await sentRefund(1_000, originator);
+			await deliverResult(originator, 1);
+			jobs.length = 0;
+
+			const retry = await process(refundId);
+
+			expect(retry.status).toBe(200);
+			expect(jobs.map((job) => job.jobId)).toEqual([
+				`refund-init-${refundId}-2`,
+			]);
+		});
+
+		test("a refund refused after waiting for its receipt rolls back to FAILED when its retry cannot be queued", async () => {
+			const seeded = await seedSucceededIntent(1_000);
+			const intent = await kit.internalAdapter.findPaymentIntentById(seeded.id);
+			const checkoutRequestId = intent!.provider_transaction_id!;
+			await kit.internalAdapter.updatePaymentIntent(seeded.id, {
+				provider_metadata: { checkout_request_id: checkoutRequestId },
+			});
+			const refund = await create({
+				payment_intent_id: seeded.id,
+				amount: 1_000,
+			});
+			const refundId = refund.body!.id;
+			await process(refundId);
+			await initiate(refundId);
+			const waiting = await kit.internalAdapter.findRefundById(refundId);
+			await kit.internalAdapter.updatePaymentIntent(seeded.id, {
+				provider_metadata: {
+					checkout_request_id: checkoutRequestId,
+					provider_receipt_number: "RCPT_WAITED",
+				},
+			});
+			stubReverse(async () => ({
+				accepted: false,
+				raw: { ResponseCode: "1" },
+			}));
+			await initiate(refundId);
+			const refused = await kit.internalAdapter.findRefundById(refundId);
+
+			failEnqueue = true;
+			const retry = await process(refundId);
+			failEnqueue = false;
+			const afterRetry = await kit.internalAdapter.findRefundById(refundId);
+
+			expect(waiting?.provider_metadata).toMatchObject({
+				awaiting_receipt: true,
+			});
+			expect(refused?.status).toBe(RefundStatus.FAILED);
+			expect(retry.status).toBe(500);
+			expect(afterRetry?.status).toBe(RefundStatus.FAILED);
+		});
+
+		const waitingForReceipt = async () => {
+			const seeded = await seedSucceededIntent(1_000);
+			const intent = await kit.internalAdapter.findPaymentIntentById(seeded.id);
+			await kit.internalAdapter.updatePaymentIntent(seeded.id, {
+				provider_metadata: {
+					checkout_request_id: intent!.provider_transaction_id!,
+				},
+			});
+			const refund = await create({
+				payment_intent_id: seeded.id,
+				amount: 1_000,
+			});
+			const refundId = refund.body!.id;
+			await process(refundId);
+			await initiate(refundId);
+			return { intentId: seeded.id, refundId };
+		};
+
+		test("a refund retried after its receipt wait failed queues its next receipt lookup under a new job id", async () => {
+			const { refundId } = await waitingForReceipt();
+			await exhaust(refundId, new Error("connection terminated"));
+			const exhausted = await kit.internalAdapter.findRefundById(refundId);
+
+			const retry = await process(refundId);
+			await initiate(refundId);
+
+			expect(exhausted?.status).toBe(RefundStatus.FAILED);
+			expect(retry.status).toBe(200);
+			expect(jobs.map((job) => job.jobId)).toEqual([
+				`refund-init-${refundId}`,
+				`refund-init-${refundId}-receipt-1`,
+				`refund-init-${refundId}-2`,
+				`refund-init-${refundId}-receipt-2`,
+			]);
+		});
+
+		test("a refund failed for a missing receipt rolls back to FAILED when its retry cannot be queued", async () => {
+			const { intentId, refundId } = await waitingForReceipt();
+			await kit.pool.query(
+				`update payment_intents set completed_at = now() - interval '49 hours' where id = $1`,
+				[stripPrefix(intentId)],
+			);
+			await initiate(refundId);
+			const failed = await kit.internalAdapter.findRefundById(refundId);
+
+			failEnqueue = true;
+			const retry = await process(refundId);
+			failEnqueue = false;
+			const afterRetry = await kit.internalAdapter.findRefundById(refundId);
+
+			expect(failed?.status).toBe(RefundStatus.FAILED);
+			expect(failed?.last_error).toMatchObject({
+				code: "reversal_receipt_not_found",
+			});
+			expect(failed?.provider_metadata).toMatchObject({
+				awaiting_receipt: true,
+			});
+			expect(retry.status).toBe(500);
+			expect(afterRetry?.status).toBe(RefundStatus.FAILED);
+			expect(afterRetry?.last_error).toMatchObject({
+				code: "reversal_receipt_not_found",
+			});
+		});
+
+		test("a refund failed by Result keeps its old reference when its retry cannot be queued and drops it once queued", async () => {
+			const originator = `oc_${randomUUID()}`;
+			const { refundId } = await sentRefund(1_000, originator);
+			await deliverResult(originator, 1);
+
+			failEnqueue = true;
+			const blocked = await process(refundId);
+			failEnqueue = false;
+			const afterError = await kit.internalAdapter.findRefundById(refundId);
+			const retry = await process(refundId);
+			const retried = await kit.internalAdapter.findRefundById(refundId);
+
+			expect(blocked.status).toBe(500);
+			expect(afterError?.status).toBe(RefundStatus.FAILED);
+			expect(afterError?.provider_reference).toBe(originator);
+			expect(retry.status).toBe(200);
+			expect(retried?.status).toBe(RefundStatus.PROCESSING);
+			expect(retried?.provider_reference).toBeNull();
+			expect(retried?.provider_metadata).not.toHaveProperty(
+				"originator_conversation_id",
+			);
+			expect(retried?.provider_metadata).not.toHaveProperty("reversal_ack");
+		});
+
+		test("a PENDING refund rolled back after a lost queue reply is queued under a new job id", async () => {
+			const intent = await seedSucceededIntent(1_000);
+			const refund = await create({
+				payment_intent_id: intent.id,
+				amount: 1_000,
+			});
+			const refundId = refund.body!.id;
+
+			loseEnqueueReply = true;
+			const lost = await process(refundId);
+			loseEnqueueReply = false;
+			const afterLoss = await kit.internalAdapter.findRefundById(refundId);
+			const retry = await process(refundId);
+
+			expect(lost.status).toBe(500);
+			expect(afterLoss?.status).toBe(RefundStatus.PENDING);
+			expect(retry.status).toBe(200);
+			expect(jobs.map((job) => job.jobId)).toEqual([
+				`refund-init-${refundId}`,
+				`refund-init-${refundId}-2`,
+			]);
+		});
 	},
 );
