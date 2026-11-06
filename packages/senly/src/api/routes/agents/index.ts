@@ -2010,7 +2010,8 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 							headers: { ...commonHeaders },
 						},
 						"400": {
-							description: "Payment method required or provider mismatch",
+							description:
+								"Payment method required, provider mismatch, or an order total above the M-PESA limit",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -2020,6 +2021,7 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 											"AGENT_ORDER_PAYMENT_METHOD_REQUIRED",
 											"PAYMENT_METHOD_MISMATCH",
 											"AGENT_ORDER_PROVIDER_MISMATCH",
+											"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 										],
 										{ includeParam: true },
 									),

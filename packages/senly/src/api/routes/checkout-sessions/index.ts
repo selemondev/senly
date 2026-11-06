@@ -994,12 +994,13 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": checkoutSessionErrorResponse(
-							"Invalid phone number, subscription session or nothing to pay",
+							"Invalid phone number, subscription session, nothing to pay, or an amount above the M-PESA limit",
 							[
 								"PHONE_NUMBER_REQUIRED",
 								"INVALID_PHONE_NUMBER",
 								"CHECKOUT_SESSION_MODE_NOT_SUPPORTED",
 								"CHECKOUT_SESSION_NOT_PAYABLE",
+								"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 							],
 							checkoutRefusalContextOpenApi,
 						),
