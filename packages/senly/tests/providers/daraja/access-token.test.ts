@@ -58,7 +58,8 @@ const stubFetch = () => {
 };
 
 const loadModules = async () => {
-	const { getToken } = await import("@/core/providers/daraja/constant");
+	const { getToken, invalidateToken } =
+		await import("@/core/providers/daraja/constant");
 	const { $fetch, initFetch } = await import("@/core/utils/fetch");
 	let calls = 0;
 	initFetch({
@@ -70,6 +71,7 @@ const loadModules = async () => {
 			}
 			return getToken();
 		},
+		invalidateToken,
 	});
 	return { getToken, $fetch };
 };

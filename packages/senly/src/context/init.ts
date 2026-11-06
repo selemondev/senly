@@ -11,7 +11,12 @@ import { createDarajaProvider } from "../payments/providers/daraja-provider";
 import { paymentRegistry } from "../payments/registry";
 import { resolveSenlyPlugins } from "../plugins/runtime";
 import type { SenlyWrappedEndpointTree } from "../plugins/types";
-import { BASE_URLS, getToken } from "../providers/daraja/constant";
+import {
+	BASE_URLS,
+	getToken,
+	invalidateToken,
+	shareDarajaTokenThrough,
+} from "../providers/daraja/constant";
 import {
 	createSimulatedDarajaClient,
 	deliverToSenly,
@@ -101,9 +106,11 @@ export const init = async <Options extends SenlyOptions>(
 		);
 	}
 
+	shareDarajaTokenThrough(redisConnection);
 	initFetch({
 		baseURL: isDevelopment() ? BASE_URLS["sandbox"] : BASE_URLS["production"],
 		getToken,
+		invalidateToken,
 	});
 
 	const internalQueues = createQueues(
