@@ -897,6 +897,14 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	findPaymentIntentsBySubscription(
 		subscription_id: string,
 	): Promise<PaymentIntentResponse[]>;
+	findPaymentIntentsAwaitingStkResult(
+		since: Date,
+		limit: number,
+	): Promise<PaymentIntentResponse[]>;
+	findUnconfirmedPaymentInitiations(
+		before: Date,
+		limit: number,
+	): Promise<PaymentIntentResponse[]>;
 	findStalePaymentIntents(
 		before: Date,
 		limit: number,
