@@ -219,6 +219,33 @@ describe.skipIf(skip !== null)(
 				new Date(Date.now() + (30 - elapsedDays) * DAY_MS),
 			);
 
+		const billedMidPeriod = async (
+			subscriptionId: string,
+			invoiceId: string,
+			elapsedDays: number,
+		) => {
+			const start = new Date(Date.now() - elapsedDays * DAY_MS);
+			await setPeriod(
+				subscriptionId,
+				start,
+				new Date(start.getTime() + 30 * DAY_MS),
+			);
+			await kit.pool.query(
+				"update invoices set period_start = $2 where id = $1",
+				[stripPrefix(invoiceId), start],
+			);
+		};
+
+		const pendingProration = async (subscriptionId: string) => {
+			const { rows } = await kit.pool.query<{
+				pending_proration_adjustment: number;
+			}>(
+				"select pending_proration_adjustment from subscriptions where id = $1",
+				[stripPrefix(subscriptionId)],
+			);
+			return rows[0]!.pending_proration_adjustment;
+		};
+
 		const endTrial = async (subscriptionId: string) => {
 			await kit.pool.query(
 				`update subscriptions set trial_start = $2, trial_end = $3,
@@ -494,6 +521,58 @@ describe.skipIf(skip !== null)(
 				);
 
 				expect(canceled?.proration_credit?.amount).toBe(20_000);
+			});
+
+			test("a downgrade after the discount was deleted credits the discounted amount that was billed", async () => {
+				const product = await seedProduct();
+				const pro = await seedPrice(product.id, 20_000);
+				const basic = await seedPrice(product.id, 6000);
+				const discount = await seedDiscount({
+					type: Discount.PERCENTAGE,
+					value: 50,
+					duration: DiscountDuration.FOREVER,
+				});
+				const subscription = await subscribe({
+					items: [{ price_id: pro.id, quantity: 1 }],
+					discountId: discount.id,
+				});
+				const [first] = await invoicesOf(subscription.id);
+				await billedMidPeriod(subscription.id, first!.id, 15);
+				await kit.internalAdapter.deleteDiscount(stripPrefix(discount.id));
+
+				await kit.internalAdapter.updateSubscription(subscription.id, {
+					items: [{ price_id: basic.id, quantity: 1 }],
+					proration_behavior: ProrationBehavior.CREATE_PRORATIONS,
+				});
+
+				expect(first).toMatchObject({ total: 10_000 });
+				expect(await pendingProration(subscription.id)).toBe(-2000);
+			});
+
+			test("a period renewed after the discount was deleted prorates from the list price it was billed at", async () => {
+				const product = await seedProduct();
+				const pro = await seedPrice(product.id, 20_000);
+				const basic = await seedPrice(product.id, 6000);
+				const discount = await seedDiscount({
+					type: Discount.PERCENTAGE,
+					value: 50,
+					duration: DiscountDuration.FOREVER,
+				});
+				const subscription = await subscribe({
+					items: [{ price_id: pro.id, quantity: 1 }],
+					discountId: discount.id,
+				});
+				await kit.internalAdapter.deleteDiscount(stripPrefix(discount.id));
+				const renewal = await renew(subscription.id);
+				await billedMidPeriod(subscription.id, renewal.id, 15);
+
+				await kit.internalAdapter.updateSubscription(subscription.id, {
+					items: [{ price_id: basic.id, quantity: 1 }],
+					proration_behavior: ProrationBehavior.CREATE_PRORATIONS,
+				});
+
+				expect(renewal).toMatchObject({ discount: 0, total: 20_000 });
+				expect(await pendingProration(subscription.id)).toBe(-7000);
 			});
 		});
 
