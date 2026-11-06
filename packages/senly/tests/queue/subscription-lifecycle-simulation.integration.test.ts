@@ -333,7 +333,7 @@ describe.skipIf(skip !== null)(
 
 			const invoices = async () => {
 				const { rows } = await kit.pool.query<InvoiceRow>(
-					`select id, status, subtotal, discount, tax, total, amount_paid, amount_due,
+					`select id, status, subtotal::int, discount::int, tax::int, total::int, amount_paid::int, amount_due::int,
 					        period_start, period_end, description, created_at
 					   from invoices where subscription_id = $1 order by created_at, number`,
 					[rawId],
@@ -343,7 +343,7 @@ describe.skipIf(skip !== null)(
 
 			const lines = async () => {
 				const { rows } = await kit.pool.query<LineRow>(
-					`select l.invoice_id, l.price_id, l.description, l.quantity, l.amount, l.discount_amount, l.tax_amount
+					`select l.invoice_id, l.price_id, l.description, l.quantity::int, l.amount::int, l.discount_amount::int, l.tax_amount::int
 					   from invoice_line_items l join invoices i on i.id = l.invoice_id
 					  where i.subscription_id = $1`,
 					[rawId],

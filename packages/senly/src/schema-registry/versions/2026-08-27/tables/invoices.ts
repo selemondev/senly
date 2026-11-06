@@ -27,12 +27,12 @@ export const invoiceSchema = defineTable(
 			)
 			.default("DRAFT")
 			.notNull(),
-		subtotal: column.integer("subtotal").default(0).notNull(),
-		tax: column.integer("tax").default(0).notNull(),
-		discount: column.integer("discount").default(0).notNull(),
-		total: column.integer("total").default(0).notNull(),
-		amountPaid: column.integer("amount_paid").default(0).notNull(),
-		amountDue: column.integer("amount_due").default(0).notNull(),
+		subtotal: column.bigint("subtotal").default(0n).notNull(),
+		tax: column.bigint("tax").default(0n).notNull(),
+		discount: column.bigint("discount").default(0n).notNull(),
+		total: column.bigint("total").default(0n).notNull(),
+		amountPaid: column.bigint("amount_paid").default(0n).notNull(),
+		amountDue: column.bigint("amount_due").default(0n).notNull(),
 		currency: column
 			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
 			.default("KES")
@@ -129,7 +129,7 @@ export const invoiceSchema = defineTable(
 		),
 		invoicesAmountPaidCheck: check(
 			"invoices_amount_paid_check",
-			and(table.amountPaid.gte(0), table.amountPaid.lte(table.total)),
+			and(table.amountPaid.gte(0n), table.amountPaid.lte(table.total)),
 		),
 		invoicesPeriodRangeCheck: dateRange("invoices_period_range_check", {
 			start: table.periodStart,

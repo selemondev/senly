@@ -195,21 +195,37 @@ describe.skipIf(skip !== null)(
 			});
 
 		const invoicesOf = async (subscriptionId: string) => {
-			const { rows } = await kit.pool.query<InvoiceRow>(
+			const { rows } = await kit.pool.query<
+				Omit<InvoiceRow, "subtotal" | "tax" | "total" | "amount_due"> &
+					Record<"subtotal" | "tax" | "total" | "amount_due", string>
+			>(
 				`select id, status, subtotal, tax, total, amount_due, created_at
 				 from invoices where subscription_id = $1 order by created_at`,
 				[stripPrefix(subscriptionId)],
 			);
-			return rows;
+			return rows.map((row): InvoiceRow => ({
+				...row,
+				subtotal: Number(row.subtotal),
+				tax: Number(row.tax),
+				total: Number(row.total),
+				amount_due: Number(row.amount_due),
+			}));
 		};
 
 		const linesOf = async (invoiceId: string) => {
-			const { rows } = await kit.pool.query<LineRow>(
+			const { rows } = await kit.pool.query<
+				Omit<LineRow, "amount" | "tax_amount"> &
+					Record<"amount" | "tax_amount", string>
+			>(
 				`select description, amount, tax_amount, period_start, period_end
 				 from invoice_line_items where invoice_id = $1 order by amount desc`,
 				[invoiceId],
 			);
-			return rows;
+			return rows.map((row): LineRow => ({
+				...row,
+				amount: Number(row.amount),
+				tax_amount: Number(row.tax_amount),
+			}));
 		};
 
 		const subscriptionRow = async (subscriptionId: string) => {

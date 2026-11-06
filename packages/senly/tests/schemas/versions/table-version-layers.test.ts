@@ -13,7 +13,10 @@ import {
 	resolveTablesAtVersion,
 } from "@/core/schema-registry";
 
-const canonical = (value: unknown): string => JSON.stringify(value);
+const canonical = (value: unknown): string =>
+	JSON.stringify(value, (_, entry: unknown) =>
+		typeof entry === "bigint" ? `${entry}n` : entry,
+	);
 
 const compiledTablesByName = (schema: SchemaIR) =>
 	new Map(schema.tables.map((table) => [table.name, table]));

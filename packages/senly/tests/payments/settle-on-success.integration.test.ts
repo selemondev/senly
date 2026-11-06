@@ -186,14 +186,21 @@ describe.skipIf(skip !== null)(
 		const invoiceRow = async (invoiceId: string) => {
 			const { rows } = await kit.pool.query<{
 				status: string;
-				amount_paid: number;
-				amount_due: number;
+				amount_paid: string;
+				amount_due: string;
 				payment_intent_id: string | null;
 			}>(
 				"select status, amount_paid, amount_due, payment_intent_id from invoices where id = $1",
 				[invoiceId],
 			);
-			return rows[0];
+			const row = rows[0];
+			return (
+				row && {
+					...row,
+					amount_paid: Number(row.amount_paid),
+					amount_due: Number(row.amount_due),
+				}
+			);
 		};
 
 		const intentStatus = async (intentId: string) =>

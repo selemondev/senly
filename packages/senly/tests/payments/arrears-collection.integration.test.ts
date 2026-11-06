@@ -67,7 +67,10 @@ describe.skipIf(skip !== null)(
 				amount_paid: number;
 				amount_due: number;
 				total: number;
-			}>(`select * from invoices where number = $1`, [number]);
+			}>(
+				`select *, amount_paid::int as amount_paid, amount_due::int as amount_due, total::int as total from invoices where number = $1`,
+				[number],
+			);
 			return rows[0];
 		};
 
