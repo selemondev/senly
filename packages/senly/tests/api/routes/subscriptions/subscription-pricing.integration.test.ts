@@ -574,6 +574,46 @@ describe.skipIf(skip !== null)(
 				expect(renewal).toMatchObject({ discount: 0, total: 20_000 });
 				expect(await pendingProration(subscription.id)).toBe(-7000);
 			});
+
+			test.for([
+				{ change: "removes the discount", replacement: null, charged: 7500 },
+				{ change: "swaps in a 25% discount", replacement: 25, charged: 5000 },
+			])(
+				"an upgrade that also $change prorates the new items with the discount it sets",
+				async ({ replacement, charged }) => {
+					const product = await seedProduct();
+					const basic = await seedPrice(product.id, 10_000);
+					const pro = await seedPrice(product.id, 20_000);
+					const original = await seedDiscount({
+						type: Discount.PERCENTAGE,
+						value: 50,
+						duration: DiscountDuration.FOREVER,
+					});
+					const next =
+						replacement === null
+							? null
+							: await seedDiscount({
+									type: Discount.PERCENTAGE,
+									value: replacement,
+									duration: DiscountDuration.FOREVER,
+								});
+					const subscription = await subscribe({
+						items: [{ price_id: basic.id, quantity: 1 }],
+						discountId: original.id,
+					});
+					const [first] = await invoicesOf(subscription.id);
+					await billedMidPeriod(subscription.id, first!.id, 15);
+
+					await kit.internalAdapter.updateSubscription(subscription.id, {
+						items: [{ price_id: pro.id, quantity: 1 }],
+						discount_id: next ? stripPrefix(next.id) : null,
+						proration_behavior: ProrationBehavior.CREATE_PRORATIONS,
+					});
+
+					expect(first).toMatchObject({ total: 5000 });
+					expect(await pendingProration(subscription.id)).toBe(charged);
+				},
+			);
 		});
 
 		describe("discounts", () => {
@@ -752,6 +792,139 @@ describe.skipIf(skip !== null)(
 						{ amount: 6000, discount_amount: 0, tax_amount: 0 },
 					]);
 				}
+			});
+
+			test("an upgrade priced with a newly attached ONCE discount redeems it, so the renewal pays list price", async () => {
+				const product = await seedProduct();
+				const basic = await seedPrice(product.id, 10_000);
+				const pro = await seedPrice(product.id, 20_000);
+				const once = await seedDiscount({
+					type: Discount.PERCENTAGE,
+					value: 50,
+					duration: DiscountDuration.ONCE,
+				});
+				const subscription = await subscribe({
+					items: [{ price_id: basic.id, quantity: 1 }],
+				});
+				const [first] = await invoicesOf(subscription.id);
+				await billedMidPeriod(subscription.id, first!.id, 15);
+				await kit.internalAdapter.updateSubscription(subscription.id, {
+					discount_id: stripPrefix(once.id),
+				});
+
+				await kit.internalAdapter.updateSubscription(subscription.id, {
+					items: [{ price_id: pro.id, quantity: 1 }],
+					proration_behavior: ProrationBehavior.CREATE_PRORATIONS,
+				});
+				const redemptionsAfterUpgrade = await redemptionsOf(subscription.id);
+				const renewal = await renew(subscription.id);
+
+				expect({
+					pending: await pendingProration(subscription.id),
+					redemptionsAfterUpgrade,
+					renewalDiscount: renewal.discount,
+					redemptions: await redemptionsOf(subscription.id),
+				}).toEqual({
+					pending: 0,
+					redemptionsAfterUpgrade: 1,
+					renewalDiscount: 0,
+					redemptions: 1,
+				});
+			});
+
+			test("a max_uses=1 discount used by one subscription's upgrade does not price another's", async () => {
+				const product = await seedProduct();
+				const basic = await seedPrice(product.id, 10_000);
+				const pro = await seedPrice(product.id, 20_000);
+				const discount = await seedDiscount({
+					type: Discount.PERCENTAGE,
+					value: 50,
+					duration: DiscountDuration.FOREVER,
+				});
+				await kit.pool.query(
+					"update discounts set max_uses = 1 where id = $1",
+					[stripPrefix(discount.id)],
+				);
+				const upgrade = async () => {
+					const subscription = await subscribe({
+						items: [{ price_id: basic.id, quantity: 1 }],
+					});
+					const [first] = await invoicesOf(subscription.id);
+					await billedMidPeriod(subscription.id, first!.id, 15);
+					await kit.internalAdapter.updateSubscription(subscription.id, {
+						discount_id: stripPrefix(discount.id),
+					});
+					await kit.internalAdapter.updateSubscription(subscription.id, {
+						items: [{ price_id: pro.id, quantity: 1 }],
+						proration_behavior: ProrationBehavior.CREATE_PRORATIONS,
+					});
+					return pendingProration(subscription.id);
+				};
+
+				const firstPending = await upgrade();
+				const secondPending = await upgrade();
+
+				expect({ firstPending, secondPending }).toEqual({
+					firstPending: 0,
+					secondPending: 5000,
+				});
+			});
+
+			test("voiding the proration invoice that first applied a max_uses=1 ONCE discount frees it for another subscription", async () => {
+				const product = await seedProduct();
+				const basic = await seedPrice(product.id, 10_000);
+				const pro = await seedPrice(product.id, 30_000);
+				const once = await seedDiscount({
+					type: Discount.PERCENTAGE,
+					value: 50,
+					duration: DiscountDuration.ONCE,
+				});
+				await kit.pool.query(
+					"update discounts set max_uses = 1 where id = $1",
+					[stripPrefix(once.id)],
+				);
+				const discountRedemptions = async () => {
+					const { rows } = await kit.pool.query<{ count: string }>(
+						"select count(*) from discount_redemptions where discount_id = $1",
+						[stripPrefix(once.id)],
+					);
+					return Number(rows[0]?.count ?? 0);
+				};
+				const upgrade = async () => {
+					const subscription = await subscribe({
+						items: [{ price_id: basic.id, quantity: 1 }],
+					});
+					const [first] = await invoicesOf(subscription.id);
+					await billedMidPeriod(subscription.id, first!.id, 15);
+					await kit.internalAdapter.updateSubscription(subscription.id, {
+						discount_id: stripPrefix(once.id),
+					});
+					await kit.internalAdapter.updateSubscription(subscription.id, {
+						items: [{ price_id: pro.id, quantity: 1 }],
+						proration_behavior: ProrationBehavior.ALWAYS_INVOICE,
+					});
+					return (await invoicesOf(subscription.id)).at(-1)!;
+				};
+
+				const firstProration = await upgrade();
+				const redemptionsAfterUpgrade = await discountRedemptions();
+				await kit.internalAdapter.voidInvoice(firstProration.id);
+				const redemptionsAfterVoid = await discountRedemptions();
+				const secondProration = await upgrade();
+
+				expect({
+					first: firstProration.total,
+					redemptionsAfterUpgrade,
+					redemptionsAfterVoid,
+					second: secondProration.total,
+					redemptions: await discountRedemptions(),
+				}).toEqual({
+					first: 2500,
+					redemptionsAfterUpgrade: 1,
+					redemptionsAfterVoid: 0,
+					second: 2500,
+					redemptions: 1,
+				});
 			});
 		});
 	},
