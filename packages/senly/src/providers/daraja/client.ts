@@ -4,6 +4,7 @@ import { ENV } from "@senly/std-env";
 import type { Status } from "better-call";
 import * as z from "zod";
 
+import { DARAJA_CALL_TIMEOUT_MS } from "@/core/circuit-breaker";
 import { realClock } from "@/core/context/clock";
 import { minorUnitsToShillings } from "@/core/payments/money-scale";
 import { $fetch as defaultFetch } from "@/core/utils/fetch";
@@ -137,6 +138,7 @@ export const createDarajaClient = (config?: {
 		const response = await $fetch(path, {
 			method: "POST",
 			body: JSON.stringify(payload),
+			signal: AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS),
 		});
 		if (response.error) {
 			const { errorCode, errorMessage } = darajaErrorBodySchema.parse(
