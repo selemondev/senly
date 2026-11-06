@@ -43,6 +43,7 @@ import {
 	recordFulfillmentTransition,
 } from "@/core/benefits/fulfillment-events";
 import {
+	announceRevokedGrant,
 	grantBenefitsForPurchase,
 	retryBenefitsForPayment,
 	revokeBenefitsForRefundedPayment,
@@ -2673,6 +2674,33 @@ export const markRefundInitiationExhausted = async (
 	);
 };
 
+export const markRefundResultExhausted = (
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	refundId: string,
+) =>
+	runWithTransaction(adapter, async () => {
+		const refund = await internalAdapter.lockRefund(refundId);
+		if (!refund || refund.status !== RefundStatus.PROCESSING) return;
+		const flaggedAt = realClock.now();
+		await internalAdapter.updateRefund(refundId, {
+			last_error: paymentErrorFor(
+				"reversal_result_unapplied",
+				flaggedAt,
+				null,
+				refund.provider,
+			),
+			provider_metadata: {
+				...(refund.provider_metadata as Record<string, unknown>),
+				reconciliation: {
+					pending: true,
+					reason: "reversal_result_unapplied",
+					flagged_at_ms: flaggedAt.getTime(),
+				},
+			},
+		});
+	});
+
 const handleRefundResultDurable = async (
 	data: RefundResultJobData,
 	context: PaymentContext,
@@ -2809,28 +2837,35 @@ const applyRefundResult = async (
 							status: "ignored",
 							processed_at: realClock.now(),
 						});
-					} else if (success) {
-						const refundTax = await resolveRefundTaxPortion(
-							refund,
-							internalAdapter,
-							adapter,
-						);
-						const settlementExcess = await resolveReturnedSettlementExcess(
-							refund,
-							internalAdapter,
-						);
-						await postLedgerGroup(
-							adapter,
-							refundSettledPosting({
-								amount: refund.amount,
-								tax: refundTax,
-								settlementExcess,
-								sourceId: refund.id,
-							}),
-						);
+						return { refund: null, providerEvent, revokedGrants: [] };
 					}
+					if (!success) {
+						return { refund: transitioned, providerEvent, revokedGrants: [] };
+					}
+					const refundTax = await resolveRefundTaxPortion(
+						refund,
+						internalAdapter,
+						adapter,
+					);
+					const settlementExcess = await resolveReturnedSettlementExcess(
+						refund,
+						internalAdapter,
+					);
+					await postLedgerGroup(
+						adapter,
+						refundSettledPosting({
+							amount: refund.amount,
+							tax: refundTax,
+							settlementExcess,
+							sourceId: refund.id,
+						}),
+					);
+					const revokedGrants = await revokeBenefitsForRefundedPayment(
+						context,
+						{ paymentIntentId: refund.payment_intent_id },
+					);
 
-					return { refund: transitioned, providerEvent };
+					return { refund: transitioned, providerEvent, revokedGrants };
 				},
 				event: (result) =>
 					result.refund
@@ -2865,7 +2900,7 @@ const applyRefundResult = async (
 		} catch (error) {
 			if (isUniqueConstraintViolation(error)) {
 				return {
-					result: { refund: null, providerEvent: null },
+					result: { refund: null, providerEvent: null, revokedGrants: [] },
 					event: null,
 				};
 			}
@@ -2898,10 +2933,20 @@ const applyRefundResult = async (
 		},
 	);
 
-	if (success) {
-		await revokeBenefitsForRefundedPayment(context, {
-			paymentIntentId: refund.payment_intent_id,
-		});
+	for (const revoked of change.result.revokedGrants) {
+		try {
+			await announceRevokedGrant(context, revoked);
+		} catch (error) {
+			context.logger.error(
+				error instanceof Error ? error : new Error(String(error)),
+				{
+					details: {
+						operation: "benefit_revoke_announce_failed",
+						grantId: revoked.id,
+					},
+				},
+			);
+		}
 	}
 };
 
