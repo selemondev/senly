@@ -44,6 +44,7 @@ import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { productTaxAmount } from "@/core/ledger/tax-allocation";
 import { DUNNING_SCAN_LEAD_DAYS } from "@/core/payments/dunning-cadence";
+import { withNewInitiationAttempt } from "@/core/payments/initiation-attempt";
 import {
 	minorUnitsToShillings,
 	refuseAmountAboveMpesaLimit,
@@ -8390,7 +8391,8 @@ export const createInternalAdapter = (
 			const intent = await findOne("payment_intents", [
 				{ field: "id", value: paymentIntentId },
 			]);
-			if (intent?.invoice_id) {
+			if (!intent) return null;
+			if (intent.invoice_id) {
 				const payable = await update(
 					"invoices",
 					[
@@ -8428,6 +8430,9 @@ export const createInternalAdapter = (
 				],
 				{
 					status: PaymentIntentStatus.PROCESSING,
+					provider_metadata: withNewInitiationAttempt({
+						provider_metadata: intent.provider_metadata,
+					}),
 				},
 			);
 			return result ? paymentIntentResponse(result) : null;

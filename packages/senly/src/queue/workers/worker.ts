@@ -90,6 +90,7 @@ import {
 	planDunningAction,
 } from "@/core/payments/dunning-cadence";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
+import { initiationAttempt } from "@/core/payments/initiation-attempt";
 import { MPESA_MAX_TRANSACTION_MINOR_UNITS } from "@/core/payments/money-scale";
 import {
 	minorUnitsToShillings,
@@ -503,7 +504,10 @@ const pushStk = async (
 	darajaClient: DarajaClient,
 	paymentIntent: PaymentIntentResponse,
 ) => {
-	if (["SUCCEEDED", "CANCELED", "FAILED"].includes(paymentIntent.status)) {
+	if (
+		paymentIntent.status !== PaymentIntentStatus.PROCESSING ||
+		data.initiation_attempt !== initiationAttempt(paymentIntent)
+	) {
 		return;
 	}
 
