@@ -22,6 +22,7 @@ import type {
 import {
 	AgentQuoteStatus,
 	BenefitFulfillmentStatus,
+	BenefitGrantStatus,
 	CheckoutSessionStatus,
 	CollectionMethod,
 	InvoiceStatus,
@@ -2922,6 +2923,68 @@ export const createInternalAdapter = (
 			idempotency_key: input.idempotencyKey,
 		});
 		return amount;
+	};
+
+	const restoreMeterCreditsForInvoice = async (invoiceId: string) => {
+		const consumptions = await findEveryRow(
+			"customer_meter_credit_consumptions",
+			[{ field: "invoice_id", value: invoiceId }],
+		);
+		consumptions.sort((a, b) => a.meter_id.localeCompare(b.meter_id));
+		for (const consumption of consumptions) {
+			await lockMeterCreditBalance(
+				consumption.customer_id,
+				consumption.meter_id,
+			);
+			const replay = await replayMeterCredits(
+				consumption.customer_id,
+				consumption.meter_id,
+			);
+			const consumedFrom =
+				replay.consumedFrom.get(consumption.id) ?? new Map<string, number>();
+			const grantIds = replay.credits.flatMap((credit) =>
+				credit.benefit_grant_id !== null && consumedFrom.has(credit.id)
+					? [credit.benefit_grant_id]
+					: [],
+			);
+			const granted = new Set(
+				grantIds.length === 0
+					? []
+					: (
+							await findEveryRow("benefit_grants", [
+								{ field: "id", value: grantIds, operator: "in" },
+								{ field: "status", value: BenefitGrantStatus.GRANTED },
+							])
+						).map((grant) => grant.id),
+			);
+			for (const credit of replay.credits) {
+				const amount = consumedFrom.get(credit.id);
+				if (amount === undefined) continue;
+				const target = {
+					customerId: credit.customer_id,
+					meterId: credit.meter_id,
+					creditId: credit.id,
+				};
+				await applyMeterCreditAdjustment({
+					...target,
+					reason: "invoice_voided",
+					idempotencyKey: `meter-credit-void:${invoiceId}:${credit.id}`,
+					amountFor: () => amount,
+				});
+				if (
+					credit.benefit_grant_id === null ||
+					granted.has(credit.benefit_grant_id)
+				) {
+					continue;
+				}
+				await applyMeterCreditAdjustment({
+					...target,
+					reason: "benefit_grant_revoked",
+					idempotencyKey: `meter-credit-revoke:${credit.id}:void:${invoiceId}`,
+					amountFor: () => -amount,
+				});
+			}
+		}
 	};
 
 	const consumeMeterCreditsForInvoice = async (
@@ -8323,6 +8386,7 @@ export const createInternalAdapter = (
 						{ field: "subscription_id", value: result.subscription_id },
 					]);
 				}
+				await restoreMeterCreditsForInvoice(result.id);
 				return buildInvoiceResponseWithLines(result, findMany);
 			}),
 
