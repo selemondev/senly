@@ -148,6 +148,8 @@ export const workerOpts = (connection: ConnectionOptions, key: string) => {
 
 export const STK_BREAKER_WAIT_CAP_MS = 10 * 60_000;
 
+export const REVERSAL_BREAKER_WAIT_CAP_MS = 60 * 60_000;
+
 const delayWhileBreakerOpen =
 	(job: Job<PaymentJobData>, token: string | undefined, waitCapMs: number) =>
 	async (error: unknown): Promise<never> => {
@@ -664,6 +666,8 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						apiVersion,
 						breakers,
 						darajaClientFor,
+					).catch(
+						delayWhileBreakerOpen(job, token, REVERSAL_BREAKER_WAIT_CAP_MS),
 					);
 				case "refund_result":
 					return handleRefundResult(
