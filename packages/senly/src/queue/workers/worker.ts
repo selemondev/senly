@@ -110,7 +110,10 @@ import {
 	maskPhoneNumber,
 	PaymentProgress,
 } from "@/core/payments/progress-events";
-import type { NormalizedTransactionState } from "@/core/payments/provider-registry";
+import type {
+	NormalizedReversalAck,
+	NormalizedTransactionState,
+} from "@/core/payments/provider-registry";
 import { createDarajaProvider } from "@/core/payments/providers/daraja-provider";
 import { ProviderCapability, paymentRegistry } from "@/core/payments/registry";
 import { sweepIntent } from "@/core/payments/status-sweeper";
@@ -2521,6 +2524,17 @@ const reverseRefund = async (
 		refund.test_clock_id && refund.provider === PaymentProviders.DARAJA
 			? resolveRowDarajaClient(darajaClientFor, refund.test_clock_id)
 			: null;
+	const claimed = await claimReversalRequest(
+		adapter,
+		internalAdapter,
+		refund.id,
+	);
+	if (!claimed) {
+		return;
+	}
+	const claimedMetadata = claimed.provider_metadata as Record<string, unknown>;
+
+	let ack: NormalizedReversalAck;
 	try {
 		const provider = clockedClient
 			? createDarajaProvider(clockedClient)
@@ -2529,46 +2543,23 @@ const reverseRefund = async (
 					ProviderCapability.REVERSE,
 				);
 
-		const ack = (await fireDaraja(breakers, refund.test_clock_id, () =>
+		ack = (await fireDaraja(breakers, refund.test_clock_id, () =>
 			provider.reverse!({
 				providerTransactionId,
 				amount: shillingsToMinorUnits(reversalShillings),
 				remarks: refund.description ?? undefined,
 			}),
-		)) as Awaited<ReturnType<NonNullable<typeof provider.reverse>>>;
-
-		if (!ack.accepted) {
-			await markRefundInitiationFailed(
-				context,
-				internalAdapter,
-				adapter,
-				apiVersion,
-				refund,
-				paymentErrorFor(
-					"reversal_not_accepted",
-					realClock.now(),
-					z.object({ ResponseCode: z.string() }).safeParse(ack.raw).data
-						?.ResponseCode ?? null,
-				),
-				{ reversal_ack: ack.raw },
-			);
-			return;
-		}
-
-		await internalAdapter.updateRefund(data.refund_id, {
-			...(ack.originatorConversationId
-				? { provider_reference: ack.originatorConversationId }
-				: {}),
-			provider_metadata: {
-				...(refund.provider_metadata as Record<string, unknown>),
-				awaiting_receipt: undefined,
-				originator_conversation_id: ack.originatorConversationId,
-				conversation_id: ack.conversationId,
-				reversal_ack: ack.raw,
-			},
-		});
+		)) as NormalizedReversalAck;
 	} catch (err) {
-		if (isBreakerOpen(err)) throw err;
+		if (isBreakerOpen(err)) {
+			await internalAdapter.updateRefund(data.refund_id, {
+				provider_metadata: {
+					...claimedMetadata,
+					[REVERSAL_REQUESTED_AT]: undefined,
+				},
+			});
+			throw err;
+		}
 		if (
 			classifyProviderInitiationFailure(err).kind ===
 			"ambiguous_transport_failure"
@@ -2581,7 +2572,7 @@ const reverseRefund = async (
 					refund.provider,
 				),
 				provider_metadata: {
-					...(refund.provider_metadata as Record<string, unknown>),
+					...claimedMetadata,
 					initiation_outcome: "unknown",
 					resolution: outcomeUnknownResolution,
 				},
@@ -2596,9 +2587,122 @@ const reverseRefund = async (
 				realClock.now(),
 				"refund_initiation_failed",
 			),
+			provider_metadata: {
+				...claimedMetadata,
+				[REVERSAL_REQUESTED_AT]: undefined,
+			},
 		});
 		throw err;
 	}
+
+	if (!ack.accepted) {
+		await markRefundInitiationFailed(
+			context,
+			internalAdapter,
+			adapter,
+			apiVersion,
+			claimed,
+			paymentErrorFor(
+				"reversal_not_accepted",
+				realClock.now(),
+				z.object({ ResponseCode: z.string() }).safeParse(ack.raw).data
+					?.ResponseCode ?? null,
+			),
+			{ reversal_ack: ack.raw },
+		);
+		return;
+	}
+
+	await internalAdapter.updateRefund(data.refund_id, {
+		...(ack.originatorConversationId
+			? { provider_reference: ack.originatorConversationId }
+			: {}),
+		provider_metadata: {
+			...claimedMetadata,
+			awaiting_receipt: undefined,
+			originator_conversation_id: ack.originatorConversationId,
+			conversation_id: ack.conversationId,
+			reversal_ack: ack.raw,
+		},
+	});
+};
+
+const REVERSAL_REQUESTED_AT = "reversal_requested_at_ms";
+
+export const isReversalRequestOutstanding = (refund: {
+	provider_metadata: unknown;
+}) =>
+	z
+		.object({ [REVERSAL_REQUESTED_AT]: z.number() })
+		.safeParse(refund.provider_metadata).success;
+
+const claimReversalRequest = (
+	adapter: DBAdapter,
+	internalAdapter: InternalAdapter,
+	refundId: string,
+) =>
+	runWithTransaction(adapter, async () => {
+		const current = await internalAdapter.lockRefund(refundId);
+		if (
+			!current ||
+			current.status !== RefundStatus.PROCESSING ||
+			isReversalRequestOutstanding(current)
+		) {
+			return null;
+		}
+		const metadata = (current.provider_metadata ?? {}) as Record<
+			string,
+			unknown
+		>;
+		const attempts = z.number().int().safeParse(metadata.reversal_attempts);
+		return internalAdapter.updateRefund(refundId, {
+			provider_metadata: {
+				...metadata,
+				[REVERSAL_REQUESTED_AT]: realClock.now().getTime(),
+				reversal_attempts: (attempts.success ? attempts.data : 0) + 1,
+			},
+		});
+	});
+
+export const markRefundInitiationExhausted = async (
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	apiVersion: ApiVersion,
+	refundId: string,
+	cause: unknown,
+) => {
+	const refund = await internalAdapter.findRefundById(refundId);
+	if (!refund || refund.status !== RefundStatus.PROCESSING) return;
+	if (isReversalRequestOutstanding(refund)) {
+		await internalAdapter.updateRefund(refundId, {
+			last_error: paymentErrorFor(
+				"reversal_outcome_unknown",
+				realClock.now(),
+				null,
+				refund.provider,
+			),
+			provider_metadata: {
+				...(refund.provider_metadata as Record<string, unknown>),
+				initiation_outcome: "unknown",
+				resolution: outcomeUnknownResolution,
+			},
+		});
+		return;
+	}
+	await markRefundInitiationFailed(
+		context,
+		internalAdapter,
+		adapter,
+		apiVersion,
+		refund,
+		paymentErrorFromCause(
+			refund.provider,
+			cause,
+			realClock.now(),
+			"refund_initiation_failed",
+		),
+	);
 };
 
 const handleRefundResultDurable = async (
