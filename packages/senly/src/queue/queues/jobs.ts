@@ -31,6 +31,9 @@ import type {
 	WebhookJobData,
 } from "@/core/types/queues.interface";
 
+const queuedOnce = (id: string, opts?: JobsOptions): JobsOptions =>
+	opts?.jobId === undefined ? { deduplication: { id }, ...opts } : { ...opts };
+
 export const enqueueWebhookDelivery = async (
 	queues: InternalQueues,
 	data: WebhookDeliveryJobData,
@@ -50,10 +53,11 @@ export const enqueueWebhookReconciliation = async (
 ) => {
 	const jobData: WebhookJobData = { type: "reconcile_pending" };
 
-	return queues.webhook.add("webhook:reconcile", jobData, {
-		jobId: "webhook-reconcile",
-		...opts,
-	});
+	return queues.webhook.add(
+		"webhook:reconcile",
+		jobData,
+		queuedOnce("webhook-reconcile", opts),
+	);
 };
 
 export const enqueuePaymentInitiation = async (
@@ -75,9 +79,8 @@ export const enqueuePaymentCallback = async (
 ) => {
 	const jobData: PaymentJobData = { type: "callback", data };
 	return queues.payment.add(`payment:callback:${data.provider}`, jobData, {
-		jobId: `cb-${data.provider_event_id}`,
 		priority: 1,
-		...opts,
+		...queuedOnce(`cb-${data.provider_event_id}`, opts),
 	});
 };
 
@@ -112,9 +115,8 @@ export const enqueueRefundResult = async (
 ) => {
 	const jobData: PaymentJobData = { type: "refund_result", data };
 	return queues.payment.add(`refund:result:${data.provider}`, jobData, {
-		jobId: `refund-result-${data.provider_event_id}`,
 		priority: 1,
-		...opts,
+		...queuedOnce(`refund-result-${data.provider_event_id}`, opts),
 	});
 };
 
@@ -139,10 +141,11 @@ export const enqueueInvoiceFinalize = async (
 	opts?: JobsOptions,
 ) => {
 	const jobData: InvoiceJobData = { type: "finalize", data };
-	return queues.invoice.add("invoice:finalize", jobData, {
-		jobId: `inv-fin-${data.invoice_id}`,
-		...opts,
-	});
+	return queues.invoice.add(
+		"invoice:finalize",
+		jobData,
+		queuedOnce(`inv-fin-${data.invoice_id}`, opts),
+	);
 };
 
 export const enqueueInvoiceAutoCharge = async (
@@ -151,10 +154,11 @@ export const enqueueInvoiceAutoCharge = async (
 	opts?: JobsOptions,
 ) => {
 	const jobData: InvoiceJobData = { type: "auto_charge", data };
-	return queues.invoice.add("invoice:auto_charge", jobData, {
-		jobId: `inv-ac-${data.invoice_id}`,
-		...opts,
-	});
+	return queues.invoice.add(
+		"invoice:auto_charge",
+		jobData,
+		queuedOnce(`inv-ac-${data.invoice_id}`, opts),
+	);
 };
 
 export const enqueueInvoiceVoid = async (
@@ -163,10 +167,11 @@ export const enqueueInvoiceVoid = async (
 	opts?: JobsOptions,
 ) => {
 	const jobData: InvoiceJobData = { type: "void", data };
-	return queues.invoice.add("invoice:void", jobData, {
-		jobId: `inv-void-${data.invoice_id}`,
-		...opts,
-	});
+	return queues.invoice.add(
+		"invoice:void",
+		jobData,
+		queuedOnce(`inv-void-${data.invoice_id}`, opts),
+	);
 };
 
 export const enqueueSubscriptionRenewal = async (
@@ -175,10 +180,14 @@ export const enqueueSubscriptionRenewal = async (
 	opts?: JobsOptions,
 ) => {
 	const jobData: SubscriptionJobData = { type: "renewal", data };
-	return queues.subscription.add("subscription:renewal", jobData, {
-		jobId: `sub-renew-${data.subscription_id}-${Math.floor(Date.parse(data.period_end) / 1000)}`,
-		...opts,
-	});
+	return queues.subscription.add(
+		"subscription:renewal",
+		jobData,
+		queuedOnce(
+			`sub-renew-${data.subscription_id}-${Math.floor(Date.parse(data.period_end) / 1000)}`,
+			opts,
+		),
+	);
 };
 
 export const enqueueSubscriptionTrialEnd = async (
@@ -187,10 +196,11 @@ export const enqueueSubscriptionTrialEnd = async (
 	opts?: JobsOptions,
 ) => {
 	const jobData: SubscriptionJobData = { type: "trial_end", data };
-	return queues.subscription.add("subscription:trial_end", jobData, {
-		jobId: `sub-trial-${data.subscription_id}`,
-		...opts,
-	});
+	return queues.subscription.add(
+		"subscription:trial_end",
+		jobData,
+		queuedOnce(`sub-trial-${data.subscription_id}`, opts),
+	);
 };
 
 export const enqueueSubscriptionDunning = async (
@@ -211,10 +221,11 @@ export const enqueueSubscriptionCancel = async (
 	opts?: JobsOptions,
 ) => {
 	const jobData: SubscriptionJobData = { type: "cancel", data };
-	return queues.subscription.add("subscription:cancel", jobData, {
-		jobId: `sub-cancel-${data.subscription_id}`,
-		...opts,
-	});
+	return queues.subscription.add(
+		"subscription:cancel",
+		jobData,
+		queuedOnce(`sub-cancel-${data.subscription_id}`, opts),
+	);
 };
 
 export const enqueueSubscriptionPause = async (
@@ -223,10 +234,11 @@ export const enqueueSubscriptionPause = async (
 	opts?: JobsOptions,
 ) => {
 	const jobData: SubscriptionJobData = { type: "pause", data };
-	return queues.subscription.add("subscription:pause", jobData, {
-		jobId: `sub-pause-${data.subscription_id}`,
-		...opts,
-	});
+	return queues.subscription.add(
+		"subscription:pause",
+		jobData,
+		queuedOnce(`sub-pause-${data.subscription_id}`, opts),
+	);
 };
 
 export const enqueueSubscriptionResume = async (
@@ -235,10 +247,11 @@ export const enqueueSubscriptionResume = async (
 	opts?: JobsOptions,
 ) => {
 	const jobData: SubscriptionJobData = { type: "resume", data };
-	return queues.subscription.add("subscription:resume", jobData, {
-		jobId: `sub-resume-${data.subscription_id}`,
-		...opts,
-	});
+	return queues.subscription.add(
+		"subscription:resume",
+		jobData,
+		queuedOnce(`sub-resume-${data.subscription_id}`, opts),
+	);
 };
 
 export const enqueueTestClockAdvance = async (
