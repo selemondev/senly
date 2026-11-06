@@ -552,6 +552,9 @@ type InvoicePricingLine = {
 	fixedTax?: number;
 };
 
+const roundHalfAwayFromZero = (value: number): number =>
+	Math.sign(value) * Math.round(Math.abs(value));
+
 type InvoicePricing = {
 	lines: Array<{ discount_amount: number; tax_amount: number }>;
 	subtotal: number;
@@ -608,16 +611,44 @@ const priceInvoiceLines = (
 		unallocated -= 1;
 	}
 
-	const priced = lines.map((line, index) => {
-		const discount_amount = allocated[index] ?? 0;
-		const net = line.amount - discount_amount;
-		const tax_amount =
-			line.fixedTax ??
-			(line.taxRate > 0
-				? Math.sign(net) * Math.floor((Math.abs(net) * line.taxRate) / 100)
-				: 0);
-		return { discount_amount, tax_amount };
+	const nets = lines.map(
+		(line, index) => line.amount - (allocated[index] ?? 0),
+	);
+	const taxAmounts = lines.map((line) => line.fixedTax ?? 0);
+	const indexesByRate = new Map<number, number[]>();
+	lines.forEach((line, index) => {
+		if (line.fixedTax !== undefined || line.taxRate <= 0) return;
+		indexesByRate.set(line.taxRate, [
+			...(indexesByRate.get(line.taxRate) ?? []),
+			index,
+		]);
 	});
+	for (const [rate, indexes] of indexesByRate) {
+		const scaled = indexes.map((index) => (nets[index] ?? 0) * rate);
+		const scaledTotal = scaled.reduce((sum, value) => sum + value, 0);
+		let remaining =
+			roundHalfAwayFromZero(scaledTotal / 100) -
+			scaled.reduce((sum, value) => sum + Math.floor(value / 100), 0);
+		const byRemainder = scaled
+			.map((value, position) => ({
+				position,
+				remainder: value - Math.floor(value / 100) * 100,
+			}))
+			.sort((a, b) => b.remainder - a.remainder || a.position - b.position);
+		indexes.forEach((index, position) => {
+			taxAmounts[index] = Math.floor((scaled[position] ?? 0) / 100);
+		});
+		for (const { position, remainder } of byRemainder) {
+			if (remaining <= 0 || remainder === 0) break;
+			const index = indexes[position]!;
+			taxAmounts[index] = (taxAmounts[index] ?? 0) + 1;
+			remaining -= 1;
+		}
+	}
+	const priced = lines.map((_, index) => ({
+		discount_amount: allocated[index] ?? 0,
+		tax_amount: taxAmounts[index] ?? 0,
+	}));
 	const subtotal = lines.reduce((sum, line) => sum + line.amount, 0);
 	const discount = priced.reduce((sum, line) => sum + line.discount_amount, 0);
 	const tax = priced.reduce((sum, line) => sum + line.tax_amount, 0);
@@ -2423,7 +2454,7 @@ export const createInternalAdapter = (
 		const lines = [...new Set([...before.keys(), ...after.keys()])]
 			.sort((a, b) => a - b)
 			.flatMap((taxRate) => {
-				const amount = Math.round(
+				const amount = roundHalfAwayFromZero(
 					((after.get(taxRate) ?? 0) - (before.get(taxRate) ?? 0)) * ratio,
 				);
 				return amount === 0 ? [] : [{ amount, taxRate, discountable: false }];
@@ -3019,7 +3050,70 @@ export const createInternalAdapter = (
 			{ field: "id", value: price.product_id },
 		]);
 		const rate = product?.tax ?? 0;
-		return rate > 0 ? Math.floor((Math.max(taxableAmount, 0) * rate) / 100) : 0;
+		return rate > 0
+			? roundHalfAwayFromZero((Math.max(taxableAmount, 0) * rate) / 100)
+			: 0;
+	};
+
+	const retaxPricedLines = async (invoiceId: string): Promise<void> => {
+		const lines: DbInvoiceLineItem[] = [];
+		for (let offset = 0; ; offset += INVOICE_LINE_BATCH) {
+			const page = await findMany(
+				"invoice_line_items",
+				[
+					{ field: "invoice_id", value: invoiceId },
+					{ field: "price_id", value: null, operator: "ne" },
+				],
+				{
+					limit: INVOICE_LINE_BATCH,
+					offset,
+					sortBy: { field: "id", direction: "asc" },
+				},
+			);
+			lines.push(...page);
+			if (page.length < INVOICE_LINE_BATCH) break;
+		}
+		if (lines.length === 0) return;
+
+		const priceIds = [...new Set(lines.map((line) => line.price_id!))];
+		const prices = await findMany("prices", [
+			{ field: "id", value: priceIds, operator: "in" },
+		]);
+		const productIds = [...new Set(prices.map((price) => price.product_id))];
+		const products = productIds.length
+			? await findMany("products", [
+					{ field: "id", value: productIds, operator: "in" },
+				])
+			: [];
+		const rateByProduct = new Map(
+			products.map((product) => [product.id, product.tax ?? 0]),
+		);
+		const rateByPrice = new Map(
+			prices.map((price) => [
+				price.id,
+				rateByProduct.get(price.product_id) ?? 0,
+			]),
+		);
+
+		const pricing = priceInvoiceLines(
+			lines.map((line) => {
+				const rate = rateByPrice.get(line.price_id!);
+				return {
+					amount: Math.max(line.amount - line.discount_amount, 0),
+					taxRate: rate ?? 0,
+					discountable: false,
+					...(rate === undefined && { fixedTax: line.tax_amount }),
+				};
+			}),
+			0,
+		);
+		for (const [index, line] of lines.entries()) {
+			const taxAmount = pricing.lines[index]?.tax_amount ?? line.tax_amount;
+			if (taxAmount === line.tax_amount) continue;
+			await update("invoice_line_items", [{ field: "id", value: line.id }], {
+				tax_amount: taxAmount,
+			});
+		}
 	};
 
 	const recalculateInvoiceTotals = async (
@@ -3112,7 +3206,7 @@ export const createInternalAdapter = (
 		const appliedTax =
 			applied === placeable
 				? taxShare
-				: Math.round((taxShare * applied) / placeable);
+				: roundHalfAwayFromZero((taxShare * applied) / placeable);
 		const appliedNet = applied - appliedTax;
 		await create("invoice_line_items", {
 			invoice_id: invoice.id,
@@ -3444,7 +3538,7 @@ export const createInternalAdapter = (
 				appliedTax =
 					appliedGross === pendingGross
 						? pendingTax
-						: Math.round((pendingTax * appliedGross) / pendingGross);
+						: roundHalfAwayFromZero((pendingTax * appliedGross) / pendingGross);
 				appliedNet = appliedGross - appliedTax;
 				if (
 					closing &&
@@ -8010,8 +8104,12 @@ export const createInternalAdapter = (
 					period_end: item.invoice_period_end,
 					metadata: item.metadata ?? {},
 				});
+				await retaxPricedLines(invoice.id);
 				await recalculateInvoiceTotals(invoice);
-				return lineItemResponse(result);
+				const line = await findOne("invoice_line_items", [
+					{ field: "id", value: result.id },
+				]);
+				return lineItemResponse(line ?? result);
 			}),
 
 		findInvoiceItemById: async (itemId: string) => {
@@ -8058,14 +8156,21 @@ export const createInternalAdapter = (
 					},
 				);
 				if (!result) throw new Error(`Invoice line item ${itemId} not found`);
+				if (retax) await retaxPricedLines(invoice.id);
 				await recalculateInvoiceTotals(invoice);
-				return lineItemResponse(result);
+				const line = retax
+					? await findOne("invoice_line_items", [
+							{ field: "id", value: itemId },
+						])
+					: result;
+				return lineItemResponse(line ?? result);
 			}),
 
 		deleteInvoiceItem: async (itemId: string) =>
 			runWithTransaction(adapter, async () => {
 				const { invoice } = await lockInvoiceLine(itemId);
 				await remove("invoice_line_items", [{ field: "id", value: itemId }]);
+				await retaxPricedLines(invoice.id);
 				await recalculateInvoiceTotals(invoice);
 				return {
 					id: addPrefix("invoice_line_items", itemId),
