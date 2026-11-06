@@ -219,4 +219,90 @@ describe.skipIf(skip !== null)("POST /usage_records (real PostgreSQL)", () => {
 			expect(await storedQuantities(itemId)).toEqual(stored);
 		},
 	);
+
+	test("a replayed key with the same body answers 409 with the stored record", async () => {
+		const { itemId } = await seedUsageSubscription(SubscriptionStatus.ACTIVE);
+		const body = {
+			subscription_item_id: itemId,
+			quantity: 5,
+			idempotency_key: uuidv7(),
+			metadata: { region: "nairobi", units: 5 },
+		};
+
+		const original = await report(body);
+		const replay = await report({
+			...body,
+			metadata: { units: 5, region: "nairobi" },
+		});
+
+		expect(original.status).toBe(201);
+		expect(replay).toEqual({ status: 409, body: original.body });
+		expect(await storedQuantities(itemId)).toEqual([5]);
+	});
+
+	test.for([
+		{ change: "quantity", patch: { quantity: 500 } },
+		{ change: "recorded_at", patch: { recorded_at: 1 } },
+		{ change: "metadata", patch: { metadata: { region: "mombasa" } } },
+		{ change: "subscription_item_id", patch: null },
+	])(
+		"a replayed key with a different $change answers 400 IDEMPOTENCY_KEY_REUSE",
+		async ({ patch }) => {
+			const first = await seedUsageSubscription(SubscriptionStatus.ACTIVE);
+			const second = await seedUsageSubscription(SubscriptionStatus.ACTIVE);
+			const body = {
+				subscription_item_id: first.itemId,
+				quantity: 5,
+				idempotency_key: uuidv7(),
+				metadata: { region: "nairobi" },
+			};
+
+			const original = await report(body);
+			const replay = await report({
+				...body,
+				...(patch ?? { subscription_item_id: second.itemId }),
+			});
+
+			expect(original.status).toBe(201);
+			expect(replay).toEqual({
+				status: 400,
+				body: { error: { code: "IDEMPOTENCY_KEY_REUSE" } },
+			});
+			expect(await storedQuantities(first.itemId)).toEqual([5]);
+			expect(await storedQuantities(second.itemId)).toEqual([]);
+		},
+	);
+
+	test("twelve concurrent reports with one key store one record and refuse the other body", async () => {
+		const { itemId } = await seedUsageSubscription(SubscriptionStatus.ACTIVE);
+		const key = uuidv7();
+		const quantities = Array.from({ length: 12 }, (_, index) =>
+			index % 2 === 0 ? 5 : 7,
+		);
+
+		const outcomes = await Promise.allSettled(
+			quantities.map((quantity) =>
+				report({
+					subscription_item_id: itemId,
+					quantity,
+					idempotency_key: key,
+				}),
+			),
+		);
+		const stored = await storedQuantities(itemId);
+		const answers = outcomes.map((outcome, index) => {
+			if (outcome.status === "rejected") throw outcome.reason;
+			return { quantity: quantities[index], status: outcome.value.status };
+		});
+
+		const statusesFor = (matches: boolean) =>
+			answers
+				.filter((answer) => (answer.quantity === stored[0]) === matches)
+				.map((answer) => answer.status)
+				.sort();
+
+		expect(stored).toHaveLength(1);
+		expect(statusesFor(true)).toEqual([201, 409, 409, 409, 409, 409]);
+		expect(statusesFor(false)).toEqual([400, 400, 400, 400, 400, 400]);
+	});
 });
