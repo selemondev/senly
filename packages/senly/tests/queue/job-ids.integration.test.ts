@@ -52,7 +52,7 @@ describe.skipIf(skip !== null)("custom job ids (real Redis + BullMQ)", () => {
 			subscription_id: "sub_01a13180-f046-7ed4-968b-28aff8815cfc",
 			period_end: "2030-02-01T00:00:00.000Z",
 		});
-		expect(job.id).toBe(
+		expect(job.deduplicationId).toBe(
 			"sub-renew-sub_01a13180-f046-7ed4-968b-28aff8815cfc-1896134400",
 		);
 		expect(await queues.subscription.getJob(job.id!)).toBeDefined();

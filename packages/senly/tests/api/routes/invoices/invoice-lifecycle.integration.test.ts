@@ -169,7 +169,9 @@ describe.skipIf(skip !== null)("invoice lifecycle (real PostgreSQL)", () => {
 		expect(invoiceJobs).toHaveBeenCalledWith(
 			"invoice:auto_charge",
 			{ type: "auto_charge", data: { invoice_id: finalized.id } },
-			expect.objectContaining({ jobId: `inv-ac-${finalized.id}` }),
+			expect.objectContaining({
+				deduplication: { id: `inv-ac-${finalized.id}` },
+			}),
 		);
 	});
 
