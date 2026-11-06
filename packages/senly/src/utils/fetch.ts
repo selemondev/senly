@@ -1,13 +1,36 @@
 import { createFetch } from "@better-fetch/fetch";
+import * as z from "zod";
 
 type FetchClient = ReturnType<typeof createFetch>;
 
 let _baseFetch: FetchClient | null = null;
 let _tokenFetch: FetchClient | null = null;
 
+const TOKEN_REJECTED_CODES: ReadonlySet<string> = new Set([
+	"400.003.01",
+	"401.002.01",
+	"404.001.03",
+]);
+
+const errorCodeBodySchema = z.object({ errorCode: z.string() });
+
+const tokenRejected = async (response: Response): Promise<boolean> => {
+	if (response.status === 401) return true;
+	if (response.status !== 400 && response.status !== 404) return false;
+	const body = await response
+		.clone()
+		.json()
+		.catch(() => null);
+	const parsed = errorCodeBodySchema.safeParse(body);
+	return parsed.success && TOKEN_REJECTED_CODES.has(parsed.data.errorCode);
+};
+
+const BEARER = /^Bearer (.+)$/;
+
 export const initFetch = (config: {
 	baseURL: string;
 	getToken: () => Promise<string>;
+	invalidateToken: (rejected: string) => Promise<void>;
 }) => {
 	_baseFetch = createFetch({
 		baseURL: config.baseURL,
@@ -17,6 +40,15 @@ export const initFetch = (config: {
 		auth: {
 			type: "Bearer",
 			token: config.getToken,
+		},
+		onResponse: async ({ response, request }) => {
+			if (!(await tokenRejected(response))) return;
+			const headers = new Headers(request.headers);
+			const rejected = BEARER.exec(headers.get("Authorization") ?? "")?.[1];
+			if (rejected === undefined) return;
+			await config.invalidateToken(rejected);
+			headers.set("Authorization", `Bearer ${await config.getToken()}`);
+			return fetch(request.url, { ...request, headers });
 		},
 	});
 	_tokenFetch = createFetch({ baseURL: config.baseURL });
