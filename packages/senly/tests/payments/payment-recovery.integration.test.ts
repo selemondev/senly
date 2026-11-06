@@ -1,7 +1,9 @@
 import {
 	CheckoutSessionMode,
+	CheckoutSessionStatus,
 	CollectionMethod,
 	Currency,
+	InvoiceStatus,
 	PaymentIntentStatus,
 	PaymentProviders,
 	Price,
@@ -439,6 +441,185 @@ describe.skipIf(skip !== null)(
 				pushed: [1_500],
 				status: PaymentIntentStatus.SUCCEEDED,
 				captured: 1_500,
+			});
+		});
+
+		test("a late success on a superseded checkout payment is refunded", async () => {
+			const { customer, session } = await seedCheckoutSession(1_000);
+			const sessionId = stripPrefix(session.id);
+			const intentIds: string[] = [];
+			for (let i = 0; i < 2; i += 1) {
+				const intent = await kit.internalAdapter.createPaymentIntent({
+					amount: 1_000,
+					currency: Currency.KES,
+					phone_number: customer.phone_number ?? "+254700000000",
+					customer_id: stripPrefix(customer.id),
+					provider: PaymentProviders.DARAJA,
+					metadata: { checkout_session_id: session.id },
+				});
+				intentIds.push(stripPrefix(intent.id));
+			}
+			const [first, second] = intentIds as [string, string];
+			await kit.internalAdapter.linkCheckoutSessionPaymentIntent(
+				sessionId,
+				null,
+				first,
+				session.metadata,
+			);
+			await kit.pool.query(
+				"update payment_intents set status = 'FAILED', provider_transaction_id = $2 where id = $1",
+				[first, `ws_CO_${first}`],
+			);
+			expect(
+				await kit.internalAdapter.linkCheckoutSessionPaymentIntent(
+					sessionId,
+					first,
+					second,
+					session.metadata,
+				),
+			).toBeTruthy();
+			await kit.pool.query(
+				"update payment_intents set status = 'PROCESSING', provider_transaction_id = $2 where id = $1",
+				[second, `ws_CO_${second}`],
+			);
+
+			for (const intentId of [second, first, first]) {
+				await handlePaymentCallbackDurable(
+					{
+						provider: PaymentProviders.DARAJA,
+						provider_account_id: "default",
+						payment_intent_id: intentId,
+						provider_transaction_id: `ws_CO_${intentId}`,
+						provider_event_id: `EVT_${intentId}`,
+						provider_event_payload_hash: `hash_${intentId}`,
+						result_code: 0,
+						result_description:
+							"The service request is processed successfully.",
+						amount: 1_000,
+						raw_callback: {},
+					},
+					context,
+					kit.internalAdapter,
+					kit.adapter,
+					DEFAULT_VERSION,
+				);
+			}
+
+			const { rows: refunds } = await kit.pool.query<{
+				payment_intent_id: string;
+				reason: string;
+			}>("select payment_intent_id, reason from refunds");
+			expect({
+				session: (await kit.internalAdapter.findCheckoutSessionById(sessionId))
+					?.status,
+				first: (await kit.internalAdapter.findPaymentIntentById(first))?.status,
+				second: (await kit.internalAdapter.findPaymentIntentById(second))
+					?.status,
+				captured: await capturedMinor(),
+				refunds,
+			}).toEqual({
+				session: CheckoutSessionStatus.COMPLETE,
+				first: PaymentIntentStatus.SUCCEEDED,
+				second: PaymentIntentStatus.SUCCEEDED,
+				captured: 2_000,
+				refunds: [{ payment_intent_id: first, reason: "DUPLICATE" }],
+			});
+		});
+
+		const settleSuccess = (intentId: string) =>
+			handlePaymentCallbackDurable(
+				{
+					provider: PaymentProviders.DARAJA,
+					provider_account_id: "default",
+					payment_intent_id: intentId,
+					provider_transaction_id: `ws_CO_${intentId}`,
+					provider_event_id: `EVT_${intentId}`,
+					provider_event_payload_hash: `hash_${intentId}`,
+					result_code: 0,
+					result_description: "The service request is processed successfully.",
+					amount: 1_000,
+					raw_callback: {},
+				},
+				context,
+				kit.internalAdapter,
+				kit.adapter,
+				DEFAULT_VERSION,
+			).then(
+				() => "resolved",
+				(error: unknown) =>
+					error instanceof Error ? error.message.slice(0, 40) : "rejected",
+			);
+
+		const processingIntent = async (
+			customer: { id: string; phone_number?: string | null },
+			fields: { invoice_id?: string; metadata: Record<string, string> },
+		) => {
+			const intent = await kit.internalAdapter.createPaymentIntent({
+				amount: 1_000,
+				currency: Currency.KES,
+				phone_number: customer.phone_number ?? "+254700000000",
+				customer_id: stripPrefix(customer.id),
+				provider: PaymentProviders.DARAJA,
+				...fields,
+			});
+			const id = stripPrefix(intent.id);
+			await kit.pool.query(
+				"update payment_intents set status = 'PROCESSING', provider_transaction_id = $2 where id = $1",
+				[id, `ws_CO_${id}`],
+			);
+			return id;
+		};
+
+		test("an invoice payment whose metadata names a checkout session pays the invoice and is not refunded", async () => {
+			const { customer, session } = await seedCheckoutSession(1_000);
+			const invoice = await seedOpenInvoice(customer.id, 1_000);
+			const intentId = await processingIntent(customer, {
+				invoice_id: invoice.id,
+				metadata: { checkout_session_id: session.id },
+			});
+
+			const settled = await settleSuccess(intentId);
+
+			const { rows: refunds } = await kit.pool.query(
+				"select payment_intent_id from refunds",
+			);
+			const paid = await kit.internalAdapter.findInvoiceById(invoice.id);
+			expect({
+				settled,
+				invoice: paid?.status,
+				amountPaid: paid?.amount_paid,
+				refunds,
+			}).toEqual({
+				settled: "resolved",
+				invoice: InvoiceStatus.PAID,
+				amountPaid: 1_000,
+				refunds: [],
+			});
+		});
+
+		test("a payment whose metadata names its own order id as the checkout session settles once without a refund", async () => {
+			const customer = await seedCustomer();
+			const intentId = await processingIntent(customer, {
+				metadata: { checkout_session_id: "ord_8842" },
+			});
+
+			const deliveries = [
+				await settleSuccess(intentId),
+				await settleSuccess(intentId),
+			];
+
+			const { rows: refunds } = await kit.pool.query(
+				"select payment_intent_id from refunds",
+			);
+			expect({
+				deliveries,
+				status: (await kit.internalAdapter.findPaymentIntentById(intentId))
+					?.status,
+				refunds,
+			}).toEqual({
+				deliveries: ["resolved", "resolved"],
+				status: PaymentIntentStatus.SUCCEEDED,
+				refunds: [],
 			});
 		});
 	},
