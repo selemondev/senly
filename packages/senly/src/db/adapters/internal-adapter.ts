@@ -2174,6 +2174,7 @@ export const createInternalAdapter = (
 				price_id: price.id,
 				product_id: price.product_id,
 			})),
+			include_deleted: discount.deleted,
 		});
 		if (
 			!applicability.applicable &&
@@ -2241,6 +2242,41 @@ export const createInternalAdapter = (
 		};
 	};
 
+	const billedPeriodDiscount = async (
+		subscription: DbSubscription,
+	): Promise<DbDiscount | null> => {
+		const periodStart = subscription.current_period_start;
+		if (!periodStart) return null;
+		const periodInvoice = await findOne("invoices", [
+			{ field: "subscription_id", value: subscription.id },
+			{ field: "period_start", value: periodStart },
+			{ field: "status", value: InvoiceStatus.VOID, operator: "ne" },
+		]);
+		if (periodInvoice) {
+			const lines = await findMany("invoice_line_items", [
+				{ field: "invoice_id", value: periodInvoice.id },
+			]);
+			const discountId = lines.find((line) => line.discount_id)?.discount_id;
+			return discountId
+				? findOne("discounts", [{ field: "id", value: discountId }])
+				: null;
+		}
+		if (!subscription.discount_id) return null;
+		const discount = await findOne("discounts", [
+			{ field: "id", value: subscription.discount_id },
+			{ field: "deleted", value: false },
+		]);
+		if (!discount) return null;
+		const firstApplied = await firstDiscountApplication(
+			subscription.id,
+			discount.id,
+		);
+		return firstApplied &&
+			discountCoversPeriod(discount, firstApplied, periodStart)
+			? discount
+			: null;
+	};
+
 	const prorateSubscriptionItems = async (
 		subscription: DbSubscription,
 		previous: {
@@ -2252,39 +2288,14 @@ export const createInternalAdapter = (
 			priceMap: Map<string, DbPrice>;
 		} | null,
 	): Promise<{ lines: InvoicePricingLine[]; pricing: InvoicePricing }> => {
-		const discount = subscription.discount_id
-			? await findOne("discounts", [
-					{ field: "id", value: subscription.discount_id },
-					{ field: "deleted", value: false },
-				])
-			: null;
-		const firstApplied = discount
-			? await firstDiscountApplication(subscription.id, discount.id)
-			: null;
-		const billedDiscount =
-			discount &&
-			firstApplied &&
-			subscription.current_period_start &&
-			discountCoversPeriod(
-				discount,
-				firstApplied,
-				subscription.current_period_start,
-			)
-				? discount
-				: null;
-
-		const netByTaxRate = async (side: typeof previous) => {
-			if (!side) return new Map<number, number>();
+		const sideLines = async (
+			side: NonNullable<typeof previous>,
+		): Promise<{
+			lines: InvoicePricingLine[];
+			prices: (DbPrice | undefined)[];
+		}> => {
 			const taxRates = await productTaxRates([...side.priceMap.values()]);
 			const prices = side.items.map((item) => side.priceMap.get(item.price_id));
-			const eligible = billedDiscount
-				? await discountEligibility(
-						billedDiscount,
-						subscription.customer_id,
-						prices,
-						false,
-					)
-				: null;
 			const lines: InvoicePricingLine[] = [];
 			for (const [index, item] of side.items.entries()) {
 				const price = prices[index];
@@ -2294,19 +2305,54 @@ export const createInternalAdapter = (
 							? 0
 							: (await licensedLineAmount(price, item.quantity)).amount,
 					taxRate: price ? (taxRates.get(price.product_id) ?? 0) : 0,
-					discountable: eligible?.[index] ?? false,
+					discountable: true,
 				});
 			}
+			return { lines, prices };
+		};
+
+		const billedNet = async (): Promise<Map<number, number>> => {
+			if (!previous) return new Map<number, number>();
+			const { lines, prices } = await sideLines(previous);
+			const discount = await billedPeriodDiscount(subscription);
+			const eligible = discount
+				? await discountEligibility(
+						discount,
+						subscription.customer_id,
+						prices,
+						false,
+					)
+				: null;
+			const billedLines = lines.map((line, index) => ({
+				...line,
+				discountable: eligible?.[index] ?? false,
+			}));
 			return netAmountByTaxRate(
-				lines,
-				billedDiscount && eligible
-					? calculateDiscountAmount(billedDiscount, discountableSubtotal(lines))
+				billedLines,
+				discount && eligible
+					? calculateDiscountAmount(discount, discountableSubtotal(billedLines))
 					: 0,
 			);
 		};
 
-		const before = await netByTaxRate(previous);
-		const after = await netByTaxRate(next);
+		const upcomingNet = async (): Promise<Map<number, number>> => {
+			if (!next || !subscription.current_period_start) {
+				return new Map<number, number>();
+			}
+			const { lines, prices } = await sideLines(next);
+			const discount = await resolveInvoiceDiscount(
+				subscription,
+				subscription.current_period_start,
+				lines,
+				prices,
+			);
+			return discount
+				? netAmountByTaxRate(discount.lines, discount.amount)
+				: netAmountByTaxRate(lines, 0);
+		};
+
+		const before = await billedNet();
+		const after = await upcomingNet();
 		const ratio = calculateRemainingPeriodRatio(
 			subscription.current_period_start,
 			subscription.current_period_end,
