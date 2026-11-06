@@ -5,6 +5,7 @@ import {
 	immutable,
 	index,
 	positive,
+	unique,
 } from "@senly/schema";
 
 export const ledgerEntrySchema = defineTable(
@@ -54,6 +55,11 @@ export const ledgerEntrySchema = defineTable(
 			table.sourceType,
 			table.sourceId,
 		),
+		ledgerEntriesSourceClearingIdxUnique: unique(
+			"ledger_entries_source_clearing_idx",
+		)
+			.on(table.sourceType, table.sourceId)
+			.when(table.account.eq("MPESA_CLEARING")),
 		ledgerEntriesAmountCheck: positive(
 			"ledger_entries_amount_check",
 			table.amount,

@@ -2,6 +2,7 @@ import type { LedgerAccount } from "@senly/shared";
 import { Currency, LedgerDirection } from "@senly/shared";
 import { uuidv7 } from "uuidv7";
 
+import { runWithTransaction } from "@/core/context";
 import { getAdapterOperations } from "@/core/db/hooks";
 import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
 import type { DbLedgerEntry } from "@/core/types/db/schema/db";
@@ -95,21 +96,27 @@ export const postLedgerGroup = async (
 	const entryGroupId = group.entryGroupId ?? uuidv7();
 	const { create } = getAdapterOperations(adapterOrTx);
 
-	const inserted: DbLedgerEntry[] = [];
-	for (const leg of legs) {
-		const row = await create("ledger_entries", {
-			entry_group_id: entryGroupId,
-			account: leg.account,
-			direction: leg.direction,
-			amount: leg.amount,
-			currency: leg.currency ?? firstCurrency,
-			source_type: group.sourceType,
-			source_id: group.sourceId,
-			transaction_id: group.transactionId ?? null,
-			description: group.description ?? null,
-		});
-		inserted.push(row);
-	}
+	const insertLegs = async () => {
+		const inserted: DbLedgerEntry[] = [];
+		for (const leg of legs) {
+			inserted.push(
+				await create("ledger_entries", {
+					entry_group_id: entryGroupId,
+					account: leg.account,
+					direction: leg.direction,
+					amount: leg.amount,
+					currency: leg.currency ?? firstCurrency,
+					source_type: group.sourceType,
+					source_id: group.sourceId,
+					transaction_id: group.transactionId ?? null,
+					description: group.description ?? null,
+				}),
+			);
+		}
+		return inserted;
+	};
 
-	return inserted;
+	return "transaction" in adapterOrTx
+		? runWithTransaction(adapterOrTx, insertLegs)
+		: insertLegs();
 };

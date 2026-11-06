@@ -1,4 +1,9 @@
-import { LedgerAccount, LedgerDirection } from "@senly/shared";
+import {
+	LedgerAccount,
+	LedgerDirection,
+	PaymentIntentStatus,
+	RefundStatus,
+} from "@senly/shared";
 
 import { getAdapterOperations } from "@/core/db/hooks";
 import type { LedgerLeg, Violation } from "@/core/invariants";
@@ -101,6 +106,176 @@ const readVatTotalsBySource = async (
 	return totals;
 };
 
+const sumLedger = async (
+	adapter: DBAdapter | DBTransactionAdapter,
+	where: { field: string; value: string | string[]; operator?: "in" }[],
+) => {
+	const groups = await getAdapterOperations(adapter).sumBy(
+		"ledger_entries",
+		"currency",
+		"amount",
+		where,
+	);
+	return groups.reduce((total, group) => total + Number(group.sum), 0);
+};
+
+const STABLE_READ_ATTEMPTS = 3;
+
+const readBetweenEqualReads = async <T>(
+	readOperational: () => Promise<number>,
+	readPosted: () => Promise<T>,
+): Promise<{ operational: number; posted: T } | null> => {
+	for (let attempt = 0; attempt < STABLE_READ_ATTEMPTS; attempt += 1) {
+		const operational = await readOperational();
+		const posted = await readPosted();
+		if ((await readOperational()) === operational) {
+			return { operational, posted };
+		}
+	}
+	return null;
+};
+
+const unstableReads = (check: string): Violation => ({
+	invariant: "RECONCILIATION_UNSTABLE",
+	severity: "WARNING",
+	detail: "totals changed on every re-read; the check did not run",
+	evidence: { check, attempts: STABLE_READ_ATTEMPTS },
+});
+
+const checkSourcePostings = async (
+	adapter: DBAdapter | DBTransactionAdapter,
+): Promise<Violation[]> => {
+	const { sumBy } = getAdapterOperations(adapter);
+	const violations: Violation[] = [];
+	const clearing = new Map(
+		(
+			await sumBy("ledger_entries", "direction", "amount", [
+				{ field: "account", value: LedgerAccount.MPESA_CLEARING },
+			])
+		).map(({ key, sum }) => [String(key), Number(sum)]),
+	);
+	const clearingBalance =
+		(clearing.get(LedgerDirection.DEBIT) ?? 0) -
+		(clearing.get(LedgerDirection.CREDIT) ?? 0);
+	if (clearingBalance < 0) {
+		violations.push({
+			invariant: "I8_CLEARING_NON_NEGATIVE",
+			severity: "CRITICAL",
+			detail: "more money left M-PESA clearing than was captured into it",
+			evidence: { clearingBalance },
+		});
+	}
+
+	const refunds = await readBetweenEqualReads(
+		async () => {
+			const [succeeded] = await sumBy("refunds", "status", "amount", [
+				{ field: "status", value: RefundStatus.SUCCEEDED },
+			]);
+			return Number(succeeded?.sum ?? 0);
+		},
+		() =>
+			sumLedger(adapter, [
+				{ field: "sourceType", value: "refund" },
+				{ field: "direction", value: LedgerDirection.DEBIT },
+				{
+					field: "account",
+					value: [LedgerAccount.REVENUE, LedgerAccount.VAT_PAYABLE],
+					operator: "in",
+				},
+			]),
+	);
+	if (!refunds) {
+		violations.push(unstableReads("I9_REFUNDS_POSTED"));
+	} else if (refunds.operational !== refunds.posted) {
+		violations.push({
+			invariant: "I9_REFUNDS_POSTED",
+			severity: "CRITICAL",
+			detail:
+				"succeeded refunds and refund postings disagree: a refund is posted twice, posted without succeeding, or succeeded without a posting",
+			evidence: {
+				refundedOperational: refunds.operational,
+				refundedPosted: refunds.posted,
+			},
+		});
+	}
+	return violations;
+};
+
+const PAYMENT_LOOKUP_BATCH = 100;
+
+const checkPaymentPostings = async (
+	adapter: DBAdapter | DBTransactionAdapter,
+): Promise<Violation[]> => {
+	const { count, findMany, sumBy } = getAdapterOperations(adapter);
+	const violations: Violation[] = [];
+	const captures = await readBetweenEqualReads(
+		() =>
+			count("payment_intents", [
+				{ field: "status", value: PaymentIntentStatus.SUCCEEDED },
+			]),
+		() =>
+			count("ledger_entries", [
+				{ field: "account", value: LedgerAccount.MPESA_CLEARING },
+				{ field: "source_type", value: "payment_intent" },
+			]),
+	);
+	if (!captures) {
+		violations.push(unstableReads("I11_CAPTURES_POSTED"));
+	} else if (captures.posted < captures.operational) {
+		violations.push({
+			invariant: "I11_CAPTURES_POSTED",
+			severity: "CRITICAL",
+			detail: "a succeeded payment has no capture posting",
+			evidence: {
+				succeededPayments: captures.operational,
+				capturePostings: captures.posted,
+			},
+		});
+	}
+
+	const refunded = await sumBy("refunds", "payment_intent_id", "amount", [
+		{ field: "status", value: RefundStatus.SUCCEEDED },
+	]);
+	for (let start = 0; start < refunded.length; start += PAYMENT_LOOKUP_BATCH) {
+		const batch = refunded.slice(start, start + PAYMENT_LOOKUP_BATCH);
+		const payments = new Map(
+			(
+				await findMany(
+					"payment_intents",
+					[
+						{
+							field: "id",
+							value: batch.map(({ key }) => String(key)),
+							operator: "in",
+						},
+					],
+					{ limit: batch.length },
+				)
+			).map((payment) => [payment.id, payment]),
+		);
+		for (const { key, sum } of batch) {
+			const payment = payments.get(String(key));
+			const captured =
+				payment?.status === PaymentIntentStatus.SUCCEEDED
+					? Number(payment.amount)
+					: 0;
+			if (Number(sum) > captured) {
+				violations.push({
+					invariant: "I12_REFUNDS_WITHIN_CAPTURE",
+					severity: "CRITICAL",
+					detail: "a payment was refunded more than it captured",
+					evidence: {
+						paymentIntentId: String(key),
+						refunded: Number(sum),
+						captured,
+					},
+				});
+			}
+		}
+	}
+	return violations;
+};
+
 export const checkLedgerConservation = async (
 	adapter: DBAdapter | DBTransactionAdapter,
 ): Promise<Violation[]> => {
@@ -116,5 +291,7 @@ export const checkLedgerConservation = async (
 		...checkInvariants({ ledgerLegs: await readVatTotalsBySource(adapter) }, [
 			taxLiability,
 		]),
+		...(await checkSourcePostings(adapter)),
+		...(await checkPaymentPostings(adapter)),
 	];
 };
