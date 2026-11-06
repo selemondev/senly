@@ -6,6 +6,7 @@ import {
 	Product,
 	ProrationBehavior,
 } from "@senly/shared";
+import type { Job } from "bullmq";
 import {
 	afterAll,
 	beforeAll,
@@ -19,10 +20,14 @@ import { startSubscriptionProrationAutoCharge } from "@/core/api/routes/subscrip
 import { runWithTransaction } from "@/core/context/transaction";
 import { stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
+import { handleSubscriptionRenewal } from "@/core/queue/workers/worker";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import { SUBSCRIPTION_PRORATION_UPDATE_PURPOSE } from "@/core/subscriptions/proration";
 import type { PaymentContext } from "@/core/types/context";
-import type { InternalQueues } from "@/core/types/queues.interface";
+import type {
+	InternalQueues,
+	SubscriptionJobData,
+} from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -475,6 +480,109 @@ describe.skipIf(skip !== null)(
 					pending_proration_adjustment: 5_000,
 					pending_proration_tax: 0,
 				});
+			});
+		});
+
+		describe("a period-end cancel with a downgrade credit pending", () => {
+			const renewAt = (subscriptionId: string, periodEnd: Date) =>
+				handleSubscriptionRenewal(
+					context,
+					{
+						id: `renew-${next()}`,
+						data: {
+							type: "renewal",
+							data: {
+								subscription_id: subscriptionId,
+								period_end: periodEnd.toISOString(),
+							},
+						},
+					} as Job<SubscriptionJobData>,
+					kit.internalAdapter,
+					queues,
+					kit.adapter,
+					DEFAULT_VERSION,
+				);
+
+			const canceledEventSubscription = async (subscriptionId: string) => {
+				const { rows } = await kit.pool.query<{
+					data: { subscription: Record<string, unknown> };
+				}>(
+					"select data from events where type = 'subscription.canceled' and object_id = $1",
+					[stripPrefix(subscriptionId)],
+				);
+				return rows.map((row) => row.data.subscription);
+			};
+
+			const endPeriodWithCancelScheduled = async (subscriptionId: string) => {
+				await runWithTransaction(kit.adapter, () =>
+					kit.internalAdapter.cancelSubscription(subscriptionId, {
+						cancel_at_period_end: true,
+						prorate: false,
+					}),
+				);
+				const end = wholeSeconds(Date.now() - 1_000);
+				await setPeriod(
+					subscriptionId,
+					wholeSeconds(Date.now() - 30 * DAY_MS),
+					end,
+				);
+				await markInvoicesPaid(subscriptionId);
+				return end;
+			};
+
+			test("writes no KES 0 final invoice and keeps the unplaced credit on the canceled subscription and its event", async () => {
+				const pro = await seedPrice(20_000);
+				const basic = await seedPrice(10_000, pro.product_id);
+				const subscription = await subscribeSendInvoice(pro.id);
+				await midPeriod(subscription.id);
+				await markInvoicesPaid(subscription.id);
+				await kit.internalAdapter.updateSubscription(subscription.id, {
+					items: [{ price_id: basic.id, quantity: 1 }],
+					proration_behavior: ProrationBehavior.CREATE_PRORATIONS,
+				});
+				expect(await pendingProration(subscription.id)).toEqual({
+					pending_proration_adjustment: -5_000,
+					pending_proration_tax: 0,
+				});
+				const end = await endPeriodWithCancelScheduled(subscription.id);
+
+				await renewAt(subscription.id, end);
+				await renewAt(subscription.id, end);
+
+				const canceled = await kit.internalAdapter.findSubscriptionById(
+					subscription.id,
+				);
+				expect(canceled).toMatchObject({
+					status: "CANCELED",
+					unapplied_credit: 5_000,
+				});
+				expect(
+					(await invoicesOf(subscription.id)).map((invoice) => [
+						invoice.status,
+						invoice.total,
+					]),
+				).toEqual([["PAID", 20_000]]);
+				expect(await canceledEventSubscription(subscription.id)).toEqual([
+					expect.objectContaining({
+						status: "CANCELED",
+						unapplied_credit: 5_000,
+					}),
+				]);
+			});
+
+			test("a period-end cancel with nothing pending reports no unapplied credit and writes no invoice", async () => {
+				const price = await seedPrice(20_000);
+				const subscription = await subscribeSendInvoice(price.id);
+				await midPeriod(subscription.id);
+				await markInvoicesPaid(subscription.id);
+				const end = await endPeriodWithCancelScheduled(subscription.id);
+
+				await renewAt(subscription.id, end);
+
+				expect(
+					await kit.internalAdapter.findSubscriptionById(subscription.id),
+				).toMatchObject({ status: "CANCELED", unapplied_credit: 0 });
+				expect(await invoicesOf(subscription.id)).toHaveLength(1);
 			});
 		});
 	},
