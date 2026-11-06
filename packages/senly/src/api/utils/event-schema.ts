@@ -1,4 +1,5 @@
 import { ApiError } from "@senly/errors";
+import type { DatabaseDriverError } from "@senly/errors/types";
 
 export interface SenlyRequestEventMeta {
 	requestId: string | null;
@@ -24,6 +25,9 @@ export interface SenlyErrorEventMeta {
 	message: string;
 	code: string;
 	statusCode: number;
+	sqlState?: string;
+	table?: string;
+	constraint?: string;
 }
 
 export interface SenlyStructuredEventData<
@@ -115,6 +119,31 @@ export const getApiEventMeta = (
 			}
 		: null;
 
+const UNEXPECTED_ERROR_MESSAGE = "An unexpected error occurred";
+const SQLSTATE_PATTERN = /^[0-9A-DF-Z][0-9A-Z]{4}$/;
+
+const getSqlErrorMeta = (
+	cause: unknown,
+): Pick<SenlyErrorEventMeta, "sqlState" | "table" | "constraint"> => {
+	const seen = new Set<unknown>();
+	let current = cause as DatabaseDriverError | undefined;
+	while (current && typeof current === "object" && !seen.has(current)) {
+		seen.add(current);
+		if (
+			typeof current.code === "string" &&
+			SQLSTATE_PATTERN.test(current.code)
+		) {
+			return {
+				sqlState: current.code,
+				...(current.table && { table: current.table }),
+				...(current.constraint && { constraint: current.constraint }),
+			};
+		}
+		current = current.cause as DatabaseDriverError | undefined;
+	}
+	return {};
+};
+
 export const getErrorMeta = (cause: unknown): SenlyErrorEventMeta => {
 	if (cause instanceof ApiError) {
 		return {
@@ -125,20 +154,12 @@ export const getErrorMeta = (cause: unknown): SenlyErrorEventMeta => {
 		};
 	}
 
-	if (cause instanceof Error) {
-		return {
-			name: cause.name,
-			message: cause.message,
-			code: "INTERNAL_SERVER_ERROR",
-			statusCode: 500,
-		};
-	}
-
 	return {
-		name: "Error",
-		message: String(cause),
+		name: cause instanceof Error ? cause.name : "Error",
+		message: UNEXPECTED_ERROR_MESSAGE,
 		code: "INTERNAL_SERVER_ERROR",
 		statusCode: 500,
+		...getSqlErrorMeta(cause),
 	};
 };
 

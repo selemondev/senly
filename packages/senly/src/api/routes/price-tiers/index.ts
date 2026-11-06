@@ -14,10 +14,9 @@ import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
 import type {
 	SenlyApiEventMeta,
-	SenlyErrorEventMeta,
 	SenlyRequestEventMeta,
 } from "@/core/api/utils/event-schema";
-import { buildEventData } from "@/core/api/utils/event-schema";
+import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
 import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
@@ -176,33 +175,6 @@ const getPriceTierApiEventMeta = (
 			}
 		: null;
 
-const getPriceTierErrorMeta = (cause: unknown): SenlyErrorEventMeta => {
-	if (cause instanceof ApiError) {
-		return {
-			name: cause.name,
-			message: cause.message,
-			code: cause.errorCode,
-			statusCode: Number(cause.statusCode),
-		};
-	}
-
-	if (cause instanceof Error) {
-		return {
-			name: cause.name,
-			message: cause.message,
-			code: "INTERNAL_SERVER_ERROR",
-			statusCode: 500,
-		};
-	}
-
-	return {
-		name: "Error",
-		message: String(cause),
-		code: "INTERNAL_SERVER_ERROR",
-		statusCode: 500,
-	};
-};
-
 const emitPriceTierFailure = (
 	ctx: PriceTierRouteContext,
 	options: {
@@ -214,7 +186,7 @@ const emitPriceTierFailure = (
 		input?: Record<string, unknown>;
 	},
 ) => {
-	const errorMeta = getPriceTierErrorMeta(options.error);
+	const errorMeta = getErrorMeta(options.error);
 
 	emitEvent(ctx.context, {
 		type: options.type,
