@@ -44,7 +44,10 @@ import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { productTaxAmount } from "@/core/ledger/tax-allocation";
 import { DUNNING_SCAN_LEAD_DAYS } from "@/core/payments/dunning-cadence";
-import { minorUnitsToShillings } from "@/core/payments/money-scale";
+import {
+	minorUnitsToShillings,
+	refuseAmountAboveMpesaLimit,
+} from "@/core/payments/money-scale";
 import type {
 	AgentAuthorizationPolicyResponse,
 	AgentIdentityCreateRequest,
@@ -3568,6 +3571,7 @@ export const createInternalAdapter = (
 				]);
 
 				if (paymentMethod) {
+					refuseAmountAboveMpesaLimit(prorationAmount);
 					const paymentIntentTimestamps = createTimestampPair();
 					const paymentIntent = await create("payment_intents", {
 						customer_id: current.customer_id,
@@ -5736,6 +5740,7 @@ export const createInternalAdapter = (
 							{ field: "id", value: effectivePaymentMethodId! },
 						]);
 
+						refuseAmountAboveMpesaLimit(total);
 						const paymentIntentTimestamps = createTimestampPair();
 						await create("payment_intents", {
 							customer_id: subscription.customer_id,
@@ -6464,6 +6469,7 @@ export const createInternalAdapter = (
 							]);
 
 							if (paymentMethod) {
+								refuseAmountAboveMpesaLimit(prorationAmount);
 								const paymentIntentTimestamps = createTimestampPair();
 								const paymentIntent = await create("payment_intents", {
 									customer_id: result.customer_id,
@@ -7885,6 +7891,7 @@ export const createInternalAdapter = (
 			metadata?: Metadata;
 		}) => {
 			const { currency, provider, ...rest } = intent;
+			refuseAmountAboveMpesaLimit(intent.amount);
 			const timestamps = createTimestampPair();
 
 			const result = await create("payment_intents", {

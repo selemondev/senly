@@ -667,6 +667,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 										"DISCOUNT_EXPIRED",
 										"DISCOUNT_MAX_USES_REACHED",
 										"DISCOUNT_CUSTOMER_LIMIT_REACHED",
+										"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 									]),
 								},
 							},
@@ -1218,6 +1219,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 										"DAYS_UNTIL_DUE_REQUIRED",
 										"SUBSCRIPTION_NOT_ACTIVE",
 										"SUBSCRIPTION_ALREADY_CANCELED",
+										"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 									]),
 								},
 							},
@@ -2320,12 +2322,14 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": {
-							description: "Subscription cannot be resumed",
+							description:
+								"Subscription cannot be resumed, or its proration charge is above the M-PESA limit",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"SUBSCRIPTION_NOT_PAUSED",
+										"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 									]),
 								},
 							},
