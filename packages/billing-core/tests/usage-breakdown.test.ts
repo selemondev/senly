@@ -20,12 +20,75 @@ const item = (
 });
 
 describe("breakdownRow", () => {
-	it("bills only usage above the included quantity, prorated by per", () => {
+	it("bills only usage above the included quantity, in started packages of per", () => {
 		const row = breakdownRow(item({ per: 100 }));
 		expect(row.overage).toBe(500);
 		expect(row.per).toBe(100);
 		expect(row.cost).toBe(10);
 		expect(row.tone).toBe("critical");
+	});
+
+	it("bills a started package in full, as the renewal invoice does", () => {
+		const row = breakdownRow(
+			item({ included: undefined, used: 1501, per: 1000, unitPrice: 10 }),
+		);
+		expect(row.cost).toBe(20);
+	});
+
+	it("drops a started package when the price rounds down", () => {
+		const row = breakdownRow(
+			item({
+				included: undefined,
+				used: 1999,
+				per: 1000,
+				unitPrice: 10,
+				round: "down",
+			}),
+		);
+		expect(row.cost).toBe(10);
+	});
+
+	it("prices graduated tiers tier by tier with each reached tier's flat price", () => {
+		const tiers = [
+			{ upTo: 100, unitPrice: 5, flatPrice: 50 },
+			{ upTo: 1000, unitPrice: 3 },
+			{ upTo: null, unitPrice: 1, flatPrice: 7 },
+		];
+		const cost = (used: number) =>
+			breakdownRow(item({ included: undefined, used, tiers })).cost;
+		expect(cost(0)).toBe(0);
+		expect(cost(100)).toBe(100 * 5 + 50);
+		expect(cost(101)).toBe(100 * 5 + 50 + 3);
+		expect(cost(1500)).toBe(100 * 5 + 50 + 900 * 3 + 500 * 1 + 7);
+	});
+
+	it("prices volume tiers at the one tier the whole quantity falls in", () => {
+		const tiers = [
+			{ upTo: null, unitPrice: 1, flatPrice: 7 },
+			{ upTo: 100, unitPrice: 5, flatPrice: 50 },
+		];
+		const cost = (used: number) =>
+			breakdownRow(
+				item({ included: undefined, used, tiers, tiersMode: "volume" }),
+			).cost;
+		expect(cost(0)).toBe(0);
+		expect(cost(100)).toBe(100 * 5 + 50);
+		expect(cost(101)).toBe(101 * 1 + 7);
+	});
+
+	it("applies tiers to started packages of per", () => {
+		const row = breakdownRow(
+			item({
+				included: undefined,
+				used: 2500,
+				per: 1000,
+				tiers: [
+					{ upTo: 2, unitPrice: 10 },
+					{ upTo: null, unitPrice: 4 },
+				],
+			}),
+		);
+		expect(row.cost).toBe(2 * 10 + 1 * 4);
 	});
 
 	it("bills nothing under the included quantity", () => {
