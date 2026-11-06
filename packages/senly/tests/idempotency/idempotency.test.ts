@@ -1,17 +1,18 @@
 import {
+	ApiError,
 	IdempotencyInProgressError,
 	IdempotencyKeyReuseError,
 	IdempotencyOwnershipLostError,
-	IdempotencyRequestFailedError,
 } from "@senly/errors";
 import { describe, expect, test } from "vitest";
 
+import { StoredErrorResponse } from "@/core/api/error-response";
 import {
 	acquireIdempotencyRecord,
 	claimIdempotencyRecord,
 	completeIdempotencyRecord,
-	failIdempotencyRecord,
 	hashIdempotencyRequest,
+	settleIdempotencyFailure,
 } from "@/core/idempotency";
 import { buildDarajaStkEventFingerprint } from "@/core/providers/daraja/idempotency";
 import type {
@@ -147,6 +148,39 @@ class FakeIdempotencyAdapter {
 			return null;
 		}
 		return this.updateIdempotencyRecord(recordId, data);
+	}
+
+	async reclaimUnreplayableIdempotencyRecord(
+		recordId: string,
+		lockedUntil: Date,
+	) {
+		const record = [...this.records.values()].find(
+			(candidate) => candidate.id === recordId,
+		);
+		if (record?.status !== "failed" || record.response_status !== null) {
+			return null;
+		}
+		return this.updateIdempotencyRecord(recordId, {
+			status: "pending",
+			locked_until: lockedUntil,
+			error_body: null,
+			failed_at: null,
+		});
+	}
+
+	async deleteIdempotencyRecordIfCurrent(
+		recordId: string,
+		currentLockedUntil: Date,
+	) {
+		const entry = [...this.records.entries()].find(
+			([, record]) =>
+				record.id === recordId &&
+				record.status === "pending" &&
+				record.locked_until === currentLockedUntil.getTime(),
+		);
+		if (!entry) return false;
+		this.records.delete(entry[0]);
+		return true;
 	}
 }
 
@@ -353,19 +387,23 @@ describe("idempotency records", () => {
 		const tokenB = ownerB.record.locked_until!;
 
 		await expect(
-			failIdempotencyRecord(context(adapter), {
+			settleIdempotencyFailure(context(adapter), {
 				recordId: ownerA.record.id,
 				lockToken: tokenA,
-				errorBody: { message: "stale" },
+				error: new ApiError("Stale.", "REFUND_AMOUNT_EXCEEDS_PAYMENT", 400),
+				requestId: "req_stale",
 			}),
 		).rejects.toBeInstanceOf(IdempotencyOwnershipLostError);
 
-		const failed = await failIdempotencyRecord(context(adapter), {
+		await settleIdempotencyFailure(context(adapter), {
 			recordId: ownerB.record.id,
 			lockToken: tokenB,
-			errorBody: { message: "legit failure" },
+			error: new ApiError("Legit.", "REFUND_AMOUNT_EXCEEDS_PAYMENT", 400),
+			requestId: "req_legit",
 		});
-		expect(failed.status).toBe("failed");
+		expect((await adapter.findIdempotencyRecord(scope, key))?.status).toBe(
+			"failed",
+		);
 	});
 
 	test("concurrent takeover yields exactly one current owner", async () => {
@@ -463,22 +501,66 @@ describe("claimIdempotencyRecord", () => {
 		).rejects.toBeInstanceOf(IdempotencyInProgressError);
 	});
 
-	test("refuses a key whose request failed instead of re-running it", async () => {
+	test("replays the refusal a failed request stored", async () => {
 		const adapter = new FakeIdempotencyAdapter();
 		const owner = await claimOwner(adapter, "idem_claim_failed");
-		await failIdempotencyRecord(context(adapter), {
+		const stored = await settleIdempotencyFailure(context(adapter), {
 			recordId: owner.recordId,
 			lockToken: owner.lockToken,
-			errorBody: { message: "refund already in flight" },
+			error: new ApiError("Too much.", "REFUND_AMOUNT_EXCEEDS_PAYMENT", 400),
+			requestId: "req_first",
 		});
 
-		await expect(
-			claimIdempotencyRecord(context(adapter), {
-				scope,
-				key: "idem_claim_failed",
-				requestHash,
-			}),
-		).rejects.toBeInstanceOf(IdempotencyRequestFailedError);
+		const replay = await claimIdempotencyRecord(context(adapter), {
+			scope,
+			key: "idem_claim_failed",
+			requestHash,
+		}).catch((error: unknown) => error);
+
+		expect(replay).toBeInstanceOf(StoredErrorResponse);
+		expect((replay as StoredErrorResponse).envelope).toEqual(
+			(stored as StoredErrorResponse).envelope,
+		);
+	});
+
+	test("frees a key whose refusal tells the client to send the same request again", async () => {
+		const adapter = new FakeIdempotencyAdapter();
+		const owner = await claimOwner(adapter, "idem_claim_busy_refund");
+		await settleIdempotencyFailure(context(adapter), {
+			recordId: owner.recordId,
+			lockToken: owner.lockToken,
+			error: new ApiError("In flight.", "REFUND_ALREADY_IN_FLIGHT", 409),
+			requestId: "req_first",
+		});
+
+		const retry = await claimIdempotencyRecord(context(adapter), {
+			scope,
+			key: "idem_claim_busy_refund",
+			requestHash,
+		});
+
+		expect(retry.kind).toBe("acquired");
+	});
+
+	test("re-runs a key that failed before refusals were stored", async () => {
+		const adapter = new FakeIdempotencyAdapter();
+		await adapter.createIdempotencyRecord({
+			scope,
+			key: "idem_claim_legacy",
+			request_hash: requestHash,
+			status: "failed",
+			error_body: JSON.stringify({ message: "refund already in flight" }),
+			failed_at: new Date(),
+			expires_at: new Date(Date.now() + 60_000),
+		});
+
+		const retry = await claimIdempotencyRecord(context(adapter), {
+			scope,
+			key: "idem_claim_legacy",
+			requestHash,
+		});
+
+		expect(retry.kind).toBe("acquired");
 	});
 
 	test("gives exactly one of many concurrent claims the handler", async () => {

@@ -41,7 +41,7 @@ describe.skipIf(skip !== null)("queue lifecycle (real Redis + BullMQ)", () => {
 		const registered = await Promise.all(
 			Object.values(queues).map((queue) => queue.getJobSchedulersCount()),
 		);
-		expect(registered.reduce((total, count) => total + count, 0)).toBe(13);
+		expect(registered.reduce((total, count) => total + count, 0)).toBe(14);
 
 		await removeScheduledJobs(queues);
 

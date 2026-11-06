@@ -4,7 +4,7 @@ export const REQUEST_ID_HEADER = "X-Request-Id";
 
 const requestIds = new WeakMap<Request, string>();
 
-const newRequestId = () => `req_${crypto.randomUUID()}`;
+export const newRequestId = () => `req_${crypto.randomUUID()}`;
 
 /** The one id the server assigns to this request, created on first use. */
 export const requestIdFor = (request: Request): string => {

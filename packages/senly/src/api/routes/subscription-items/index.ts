@@ -470,7 +470,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 					},
 				);
 			} catch (error) {
-				await idempotency?.fail(error);
+				const refusal = idempotency ? await idempotency.fail(error) : error;
 				emitSubscriptionItemFailure(ctx, {
 					type: "subscription_item.create_failed",
 					route,
@@ -478,7 +478,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 					error,
 					input: ctx.body,
 				});
-				throw error;
+				throw refusal;
 			}
 		},
 	);
