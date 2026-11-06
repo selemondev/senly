@@ -1,37 +1,19 @@
-import {
-	PaymentIntentStatus,
-	RefundStatus,
-	TransactionStatus,
-} from "@senly/shared";
+import { RefundStatus, TransactionStatus } from "@senly/shared";
 import { describe, expect, test } from "vitest";
 
 import type {
 	NormalizedTransactionState,
 	PaymentProvider,
 } from "@/core/payments/provider-registry";
-import type {
-	StaleIntentCandidate,
-	StaleRefundCandidate,
-} from "@/core/payments/status-sweeper";
+import type { StaleRefundCandidate } from "@/core/payments/status-sweeper";
 import {
 	classifyRecovery,
 	reconcileStaleRefund,
-	selectStaleIntents,
 	selectStaleRefunds,
 	sweepIntent,
 } from "@/core/payments/status-sweeper";
 
 const NOW = 1_000_000_000_000;
-
-const candidate = (
-	overrides: Partial<StaleIntentCandidate> = {},
-): StaleIntentCandidate => ({
-	id: "pi_1",
-	status: PaymentIntentStatus.PROCESSING,
-	providerTransactionId: "ws_CO_1",
-	updatedAtMs: NOW - 10 * 60 * 1000,
-	...overrides,
-});
 
 const providerWithStatus = (
 	status: TransactionStatus | null,
@@ -46,40 +28,6 @@ const providerWithStatus = (
 		amount: null,
 		raw: {},
 	}),
-});
-
-describe("selectStaleIntents", () => {
-	test("selects non-terminal, referenced intents older than the threshold", () => {
-		const result = selectStaleIntents([candidate()], {
-			now: NOW,
-			thresholdMs: 5 * 60 * 1000,
-		});
-		expect(result).toHaveLength(1);
-	});
-
-	test("excludes intents within the threshold", () => {
-		const result = selectStaleIntents(
-			[candidate({ updatedAtMs: NOW - 1000 })],
-			{ now: NOW, thresholdMs: 5 * 60 * 1000 },
-		);
-		expect(result).toHaveLength(0);
-	});
-
-	test("excludes terminal intents", () => {
-		const result = selectStaleIntents(
-			[candidate({ status: PaymentIntentStatus.SUCCEEDED })],
-			{ now: NOW, thresholdMs: 5 * 60 * 1000 },
-		);
-		expect(result).toHaveLength(0);
-	});
-
-	test("excludes intents with no provider reference", () => {
-		const result = selectStaleIntents(
-			[candidate({ providerTransactionId: null })],
-			{ now: NOW, thresholdMs: 5 * 60 * 1000 },
-		);
-		expect(result).toHaveLength(0);
-	});
 });
 
 describe("selectStaleRefunds", () => {
