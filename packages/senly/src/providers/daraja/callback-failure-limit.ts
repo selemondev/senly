@@ -3,7 +3,6 @@ import { createProviderLog } from "@senly/logger";
 import { PaymentProviders } from "@senly/shared";
 import * as z from "zod";
 
-import { getErrorMeta } from "@/core/api/utils/event-schema";
 import { realClock } from "@/core/context/clock";
 import { isSimulatorRequest } from "@/core/providers/daraja/simulator/deliver";
 import { isAllowedDarajaCallbackIp } from "@/core/providers/daraja/utils";
@@ -39,7 +38,10 @@ const logRedisFailure = (action: string, error: unknown) => {
 		provider: { provider: PaymentProviders.DARAJA },
 		action,
 		outcome: "degraded",
-		error: getErrorMeta(error),
+		error:
+			error instanceof Error
+				? { name: error.name, message: error.message }
+				: { message: String(error) },
 	}).warn("Daraja callback failure limit skipped: Redis call failed");
 };
 
