@@ -62,6 +62,7 @@ import type { InvoicePaymentOutcome } from "@/core/invoices/settle-invoice";
 import {
 	applySucceededPaymentToInvoice,
 	refundPaymentForExpiredCheckoutSession,
+	refundPaymentForSupersededCheckoutSession,
 	resumeAutomaticRefund,
 	runInvoicePaymentEffects,
 } from "@/core/invoices/settle-invoice";
@@ -1677,6 +1678,18 @@ const settlePaymentCallback = async (
 					});
 				}
 			}
+		} else {
+			await refundPaymentForSupersededCheckoutSession(
+				context,
+				internalAdapter,
+				adapter,
+				paymentIntent,
+				{
+					apiVersion,
+					requestId: `cb:${data.provider_transaction_id}`,
+					providerAccountId: data.provider_account_id,
+				},
+			);
 		}
 	} else {
 		const paymentError = createPaymentError(
