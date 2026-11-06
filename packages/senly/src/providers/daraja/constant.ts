@@ -6,6 +6,7 @@ import { ENV } from "@senly/std-env";
 import { realClock } from "@/core/context/clock";
 import { $tokenFetch } from "@/core/utils/fetch";
 
+import { DARAJA_TOKEN_FETCH_FAILURE_CODE } from "./initiation-outcome";
 import type { TokenConfig, TokenData } from "./types";
 export const BASE_URLS = {
 	sandbox: "https://sandbox.safaricom.co.ke",
@@ -81,7 +82,7 @@ const fetchToken = async (): Promise<string> => {
 		if (!result.retryable || attempt >= config.maxRetries) {
 			throw new ApiError(
 				`DARAJA ACCESS TOKEN FETCH REQUEST FAILURE: ${result.reason}`,
-				"[TOKEN_FETCH_FAILURE]",
+				DARAJA_TOKEN_FETCH_FAILURE_CODE,
 				500,
 			);
 		}
