@@ -1,3 +1,5 @@
+import { ApiError } from "@senly/errors";
+
 export const KES_MINOR_UNITS_PER_SHILLING = 100;
 
 /** Rounds up so a sub-shilling remainder never requests less than is owed. */
@@ -13,3 +15,17 @@ export const isWholeShillingAmount = (minorUnits: number): boolean =>
 
 export const quantizeToShillingMinorUnits = (minorUnits: number): number =>
 	shillingsToMinorUnits(minorUnitsToShillings(minorUnits));
+
+export const MPESA_MAX_TRANSACTION_MINOR_UNITS =
+	250_000 * KES_MINOR_UNITS_PER_SHILLING;
+
+export const refuseAmountAboveMpesaLimit = (minorUnits: number): void => {
+	if (minorUnits > MPESA_MAX_TRANSACTION_MINOR_UNITS) {
+		throw new ApiError(
+			`Amount ${minorUnits} is above the M-PESA limit of ${MPESA_MAX_TRANSACTION_MINOR_UNITS} (KES 250,000) per payment`,
+			"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
+			400,
+			{ amount: minorUnits, limit: MPESA_MAX_TRANSACTION_MINOR_UNITS },
+		);
+	}
+};

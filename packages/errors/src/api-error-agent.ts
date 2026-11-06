@@ -238,6 +238,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Wait for the payment intent to reach a final state before charging again.",
 		"Check GET /payment_intents/:id until it reaches a final state; never charge again while PROCESSING.",
 	),
+	PAYMENT_AMOUNT_EXCEEDS_LIMIT: refusal(
+		"Collect at most KES 250,000 per payment; split a larger invoice into several invoices or collect it outside M-PESA.",
+		"Do not retry this amount; create payments of at most KES 250,000 (context.limit minor units) each.",
+	),
 	TIMESTAMP_IN_FUTURE: refusal(
 		"Send the time the usage happened as the event timestamp, at most 5 minutes after the server's current time.",
 		"Do not resend this event as is; set timestamp to the time the usage happened, then send it again.",
