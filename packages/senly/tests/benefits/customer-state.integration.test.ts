@@ -254,7 +254,7 @@ describe.skipIf(skip !== null)("buildCustomerState (real PostgreSQL)", () => {
 			"update customer_meter_credit_balances set available = 40 where customer_id = $1 and meter_id = $2",
 			[stripPrefix(customer.id), stripPrefix(meter.id)],
 		);
-		const { rows } = await kit.pool.query<{ available: number }>(
+		const { rows } = await kit.pool.query<{ available: string }>(
 			"select available from customer_meter_credit_balances where customer_id = $1 and meter_id = $2",
 			[stripPrefix(customer.id), stripPrefix(meter.id)],
 		);
@@ -265,9 +265,9 @@ describe.skipIf(skip !== null)("buildCustomerState (real PostgreSQL)", () => {
 			type: "CREDITS",
 			meter_slug: meter.slug,
 			units: 250,
-			available: rows[0]?.available,
+			available: Number(rows[0]?.available),
 		});
-		expect(rows[0]?.available).toBe(40);
+		expect(Number(rows[0]?.available)).toBe(40);
 	});
 
 	test("LICENSE_KEYS lists every key of every live grant, including a REVOKED key", async () => {

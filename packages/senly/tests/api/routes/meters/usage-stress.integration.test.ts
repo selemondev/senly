@@ -255,26 +255,33 @@ describe.skipIf(skip !== null)(
 		const linesOf = async (invoiceId: string) => {
 			const { rows } = await kit.pool.query<{
 				price_id: string | null;
-				quantity: number;
-				amount: number;
+				quantity: string;
+				amount: string;
 			}>(
 				"select price_id, quantity, amount from invoice_line_items where invoice_id = $1",
 				[stripPrefix(invoiceId)],
 			);
-			return rows;
+			return rows.map((row) => ({
+				price_id: row.price_id,
+				quantity: Number(row.quantity),
+				amount: Number(row.amount),
+			}));
 		};
 
 		const invoicesOf = async (subscriptionId: string) => {
-			const { rows } = await kit.pool.query<{ id: string; subtotal: number }>(
+			const { rows } = await kit.pool.query<{ id: string; subtotal: string }>(
 				"select id, subtotal from invoices where subscription_id = $1 order by created_at",
 				[stripPrefix(subscriptionId)],
 			);
-			return rows;
+			return rows.map((row) => ({
+				id: row.id,
+				subtotal: Number(row.subtotal),
+			}));
 		};
 
 		const creditState = async (customerId: string, meterId: string) => {
 			const { rows } = await kit.pool.query<{
-				available: number | null;
+				available: string | null;
 				consumed: string;
 				granted: string;
 			}>(
@@ -286,7 +293,7 @@ describe.skipIf(skip !== null)(
 			);
 			const row = rows[0]!;
 			return {
-				available: row.available ?? 0,
+				available: Number(row.available ?? 0),
 				consumed: Number(row.consumed),
 				granted: Number(row.granted),
 			};
@@ -703,6 +710,46 @@ describe.skipIf(skip !== null)(
 				"INVALID_METER_PROPERTY",
 			]);
 			expect(invoice!.subtotal).toBe(INTEGER_MAX);
+		});
+
+		test("usage and amounts above the 32-bit integer range bill in full on renewal", async () => {
+			const cases = [
+				{ unitAmount: 1, events: [INTEGER_MAX, INTEGER_MAX] },
+				{ unitAmount: 100, events: [30_000_000] },
+			];
+			for (const { unitAmount, events } of cases) {
+				const eventName = `wide.${next()}`;
+				const meter = await seedMeter(UsageAggregation.SUM, eventName);
+				const product = await seedProduct();
+				const price = await seedMeteredPrice(product.id, meter.id, {
+					unitAmount,
+				});
+				const customer = await seedCustomer();
+				const subscription = await subscribe(customer.id, [
+					{ price_id: price.id, quantity: 1 },
+				]);
+				await setPeriod(subscription.id, openPeriod.start, openPeriod.end);
+				for (const quantity of events) {
+					await recordEvent(
+						customer.external_id!,
+						eventName,
+						{ quantity },
+						insideOpenPeriod,
+					);
+				}
+				const usage = events.reduce((sum, quantity) => sum + quantity, 0);
+
+				const invoice = await renew(subscription.id);
+				const [line] = (await linesOf(invoice!.id)).filter(
+					(row) => row.price_id === stripPrefix(price.id),
+				);
+
+				expect(usage * unitAmount).toBeGreaterThan(INTEGER_MAX);
+				expect(invoice!.subtotal).toBe(usage * unitAmount);
+				expect(invoice!.total).toBe(usage * unitAmount);
+				expect(Number(line!.quantity)).toBe(usage);
+				expect(Number(line!.amount)).toBe(usage * unitAmount);
+			}
 		});
 
 		test("parallel renewals of one customer's subscriptions share a meter's credits without failing", async () => {

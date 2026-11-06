@@ -45,6 +45,22 @@ type LineRow = {
 	tax_amount: number;
 };
 
+type Int8Text<T, K extends keyof T> = Omit<T, K> & Record<K, string>;
+
+const invoiceRow = (
+	row: Int8Text<
+		InvoiceRow,
+		"subtotal" | "discount" | "tax" | "total" | "amount_due"
+	>,
+): InvoiceRow => ({
+	...row,
+	subtotal: Number(row.subtotal),
+	discount: Number(row.discount),
+	tax: Number(row.tax),
+	total: Number(row.total),
+	amount_due: Number(row.amount_due),
+});
+
 describe.skipIf(skip !== null)(
 	"subscription invoice pricing (real PostgreSQL)",
 	() => {
@@ -161,20 +177,24 @@ describe.skipIf(skip !== null)(
 		};
 
 		const invoicesOf = async (subscriptionId: string) => {
-			const { rows } = await kit.pool.query<InvoiceRow>(
+			const { rows } = await kit.pool.query<Parameters<typeof invoiceRow>[0]>(
 				`select id, subtotal, discount, tax, total, amount_due, description, period_start
 				 from invoices where subscription_id = $1 order by created_at`,
 				[stripPrefix(subscriptionId)],
 			);
-			return rows;
+			return rows.map(invoiceRow);
 		};
 
 		const linesOf = async (invoiceId: string) => {
-			const { rows } = await kit.pool.query<LineRow>(
+			const { rows } = await kit.pool.query<Int8Text<LineRow, keyof LineRow>>(
 				"select amount, discount_amount, tax_amount from invoice_line_items where invoice_id = $1 order by amount desc",
 				[invoiceId],
 			);
-			return rows;
+			return rows.map((row): LineRow => ({
+				amount: Number(row.amount),
+				discount_amount: Number(row.discount_amount),
+				tax_amount: Number(row.tax_amount),
+			}));
 		};
 
 		const redemptionsOf = async (subscriptionId: string) => {
@@ -204,12 +224,12 @@ describe.skipIf(skip !== null)(
 			const invoice =
 				await kit.internalAdapter.createRenewalInvoice(subscriptionId);
 			if (!invoice) throw new Error("renewal created no invoice");
-			const { rows } = await kit.pool.query<InvoiceRow>(
+			const { rows } = await kit.pool.query<Parameters<typeof invoiceRow>[0]>(
 				`select id, subtotal, discount, tax, total, amount_due, description, period_start
 				 from invoices where id = $1`,
 				[stripPrefix(invoice.id)],
 			);
-			return rows[0]!;
+			return invoiceRow(rows[0]!);
 		};
 
 		const midPeriod = (subscriptionId: string, elapsedDays: number) =>

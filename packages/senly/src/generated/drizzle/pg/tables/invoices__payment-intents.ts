@@ -5,6 +5,7 @@
 
 import { sql } from "drizzle-orm";
 import {
+	bigint,
 	boolean,
 	check,
 	foreignKey,
@@ -45,12 +46,12 @@ export const invoiceSchema: any = pgTable(
 		subscriptionId: uuid("subscription_id"),
 		paymentMethodId: uuid("payment_method_id"),
 		status: invoiceStatus("status").notNull().default("DRAFT"),
-		subtotal: integer("subtotal").notNull().default(0),
-		tax: integer("tax").notNull().default(0),
-		discount: integer("discount").notNull().default(0),
-		total: integer("total").notNull().default(0),
-		amountPaid: integer("amount_paid").notNull().default(0),
-		amountDue: integer("amount_due").notNull().default(0),
+		subtotal: bigint("subtotal", { mode: "number" }).notNull().default(0),
+		tax: bigint("tax", { mode: "number" }).notNull().default(0),
+		discount: bigint("discount", { mode: "number" }).notNull().default(0),
+		total: bigint("total", { mode: "number" }).notNull().default(0),
+		amountPaid: bigint("amount_paid", { mode: "number" }).notNull().default(0),
+		amountDue: bigint("amount_due", { mode: "number" }).notNull().default(0),
 		currency: currencyType("currency").notNull().default("KES"),
 		periodStart: timestamp("period_start", {
 			precision: 6,

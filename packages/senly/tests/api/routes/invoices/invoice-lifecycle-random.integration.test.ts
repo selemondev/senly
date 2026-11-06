@@ -194,7 +194,7 @@ describe.skipIf(skip !== null)(
 					payment_intent_id: string | null;
 					collection_method: string;
 				}>(
-					"select id, status, subtotal, tax, discount, total, amount_paid, amount_due, payment_intent_id, collection_method from invoices",
+					"select id, status, subtotal::int, tax::int, discount::int, total::int, amount_paid::int, amount_due::int, payment_intent_id, collection_method from invoices",
 				)
 			).rows;
 			const intents = (
