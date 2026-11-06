@@ -23,6 +23,7 @@ import {
 	finalizeInvoice,
 	markUncollectible,
 	payInvoice,
+	updateInvoice,
 	voidInvoice,
 } from "@/core/api/routes/invoices/index";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
@@ -105,13 +106,14 @@ describe.skipIf(skip !== null)(
 			endpoint: unknown,
 			id: string,
 			body: Record<string, unknown> = {},
+			requestContext: PaymentContext = context,
 		): Promise<"ok" | string> => {
 			try {
 				await (endpoint as DirectEndpoint)({
 					method: "POST",
 					params: { id: addPrefix("invoices", id) },
 					body,
-					context,
+					context: requestContext,
 					request: new Request("https://merchant.example.com", {
 						method: "POST",
 					}),
@@ -156,6 +158,74 @@ describe.skipIf(skip !== null)(
 			});
 			return stripPrefix(draft.id);
 		};
+
+		const withAdapter = (
+			overrides: Partial<PaymentContext["internalAdapter"]>,
+		): PaymentContext => ({
+			...context,
+			internalAdapter: { ...kit.internalAdapter, ...overrides },
+		});
+
+		const invoiceRow = async (invoiceId: string) => {
+			const { rows } = await kit.pool.query<{
+				status: string;
+				collection_method: string;
+				due_date: Date | null;
+				description: string | null;
+			}>(
+				"select status, collection_method, due_date, description from invoices where id = $1",
+				[invoiceId],
+			);
+			return rows[0]!;
+		};
+
+		test("an update that read DRAFT before a finalize committed returns 409 and leaves the open invoice unchanged", async () => {
+			const { customerId } = await seedCustomer();
+			const invoiceId = await seedDraft(customerId);
+			let finalized = false;
+			const racing = withAdapter({
+				findInvoiceById: async (id) => {
+					const invoice = await kit.internalAdapter.findInvoiceById(id);
+					if (!finalized) {
+						finalized = true;
+						expect(await post(finalizeInvoice(rateLimiters), invoiceId)).toBe(
+							"ok",
+						);
+					}
+					return invoice;
+				},
+			});
+
+			const outcome = await post(
+				updateInvoice(rateLimiters),
+				invoiceId,
+				{
+					collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+					description: "rewritten after finalize",
+				},
+				racing,
+			);
+
+			const invoice = await invoiceRow(invoiceId);
+			expect({
+				outcome,
+				status: invoice.status,
+				collection_method: invoice.collection_method,
+				hasDueDate: invoice.due_date !== null,
+				description: invoice.description,
+			}).toEqual({
+				outcome: "INVOICE_NOT_DRAFT",
+				status: InvoiceStatus.OPEN,
+				collection_method: CollectionMethod.SEND_INVOICE,
+				hasDueDate: true,
+				description: null,
+			});
+			const { rows } = await kit.pool.query<{ n: number }>(
+				"select count(*)::int as n from events where object_id = $1 and type = 'invoice.updated'",
+				[invoiceId],
+			);
+			expect(rows[0]!.n).toBe(0);
+		});
 
 		test("forty concurrent finalizes open the invoice once and emit one finalized event", async () => {
 			const { customerId } = await seedCustomer();

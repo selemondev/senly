@@ -705,6 +705,16 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			payment_method_id?: string;
 		},
 	): Promise<InvoiceResponse>;
+	updateDraftInvoice(
+		invoice_id: string,
+		data: {
+			description?: string;
+			collection_method?: string;
+			days_until_due?: number;
+			auto_advance?: boolean;
+			metadata?: Metadata;
+		},
+	): Promise<InvoiceResponse | null>;
 	finalizeInvoice(
 		invoice_id: string,
 		data?: InvoiceFinalizeRequest,
