@@ -121,7 +121,7 @@ describe.skipIf(skip !== null)(
 			return intent;
 		};
 
-		const seedCreditsBenefit = async () => {
+		const seedCreditsMeter = async () => {
 			seq += 1;
 			const meter = await kit.internalAdapter.createMeter(
 				meterCreateSchema.parse({
@@ -133,11 +133,17 @@ describe.skipIf(skip !== null)(
 					active: true,
 				}),
 			);
+			return meter.slug;
+		};
+
+		const seedCreditsBenefit = async (meterSlug?: string) => {
+			const slug = meterSlug ?? (await seedCreditsMeter());
+			seq += 1;
 			return kit.internalAdapter.createBenefit({
 				type: BenefitType.CREDITS,
 				name: `100 credits ${seq}`,
 				slug: `race-credits-${Date.now()}-${seq}`,
-				properties: { meter_slug: meter.slug, units: 100 },
+				properties: { meter_slug: slug, units: 100 },
 			});
 		};
 
@@ -213,6 +219,43 @@ describe.skipIf(skip !== null)(
 			return Number(rows[0]?.total ?? 0);
 		};
 
+		const spendableCredits = async (customerId: string) => {
+			const { rows } = await kit.pool.query<{ total: string }>(
+				"select coalesce(sum(available), 0) as total from customer_meter_credit_balances where customer_id = $1",
+				[stripPrefix(customerId)],
+			);
+			return Number(rows[0]?.total ?? 0);
+		};
+
+		const creditAdjustments = async (customerId: string) => {
+			const { rows } = await kit.pool.query<{ amount: string; reason: string }>(
+				"select amount, reason from customer_meter_credit_adjustments where customer_id = $1 order by created_at, id",
+				[stripPrefix(customerId)],
+			);
+			return rows.map(({ amount, reason }) => ({
+				amount: Number(amount),
+				reason,
+			}));
+		};
+
+		const spendCredits = async (customerId: string, units: number) => {
+			const { rows } = await kit.pool.query<{ meter_id: string }>(
+				"select meter_id from customer_meter_credits where customer_id = $1",
+				[stripPrefix(customerId)],
+			);
+			const invoice = await kit.internalAdapter.createInvoice({
+				customer_id: customerId,
+				collection_method: CollectionMethod.SEND_INVOICE,
+				days_until_due: 7,
+			});
+			return kit.internalAdapter.consumeMeterCredits(
+				stripPrefix(customerId),
+				rows[0]!.meter_id,
+				stripPrefix(invoice.id),
+				units,
+			);
+		};
+
 		const liveLicenseKeys = async (customerId: string) => {
 			const { rows } = await kit.pool.query<{ total: string }>(
 				"select count(*) as total from license_keys where customer_id = $1 and status = $2",
@@ -285,12 +328,340 @@ describe.skipIf(skip !== null)(
 			expect({
 				statuses: await grantStatuses(customer.id),
 				credits: await creditedUnits(customer.id),
+				spendable: await spendableCredits(customer.id),
 				liveKeys: await liveLicenseKeys(customer.id),
 			}).toEqual({
 				statuses: [BenefitGrantStatus.REVOKED, BenefitGrantStatus.REVOKED],
 				credits: 100,
+				spendable: 0,
 				liveKeys: 0,
 			});
+		}, 30_000);
+
+		test("a full refund after part of the pack was spent takes back only the unspent credits", async () => {
+			const customer = await seedCustomer();
+			const credits = await seedCreditsBenefit();
+			const intent = await seedPaidIntent(customer.id);
+			await grantBenefitsForPurchase(context, {
+				customerId: customer.id,
+				benefitIds: [credits.id],
+				paymentIntentId: intent.id,
+			});
+			expect(await spendCredits(customer.id, 30)).toBe(30);
+
+			await settleRefund(customer.id, intent.id, AMOUNT);
+
+			expect(await spendableCredits(customer.id)).toBe(0);
+			expect(await creditAdjustments(customer.id)).toEqual([
+				{ amount: -70, reason: "benefit_grant_revoked" },
+			]);
+		}, 30_000);
+
+		test("12 concurrent deliveries of one full-refund result take the pack back once", async () => {
+			const customer = await seedCustomer();
+			const credits = await seedCreditsBenefit();
+			const intent = await seedPaidIntent(customer.id);
+			await grantBenefitsForPurchase(context, {
+				customerId: customer.id,
+				benefitIds: [credits.id],
+				paymentIntentId: intent.id,
+			});
+			const refund = await kit.internalAdapter.createRefund({
+				payment_intent_id: intent.id,
+				customer_id: customer.id,
+				amount: AMOUNT,
+				currency: Currency.KES,
+				provider: PROVIDER,
+			});
+			await kit.internalAdapter.updateRefundStatusIfCurrent(
+				refund.id,
+				[RefundStatus.PENDING],
+				{ status: RefundStatus.PROCESSING },
+			);
+
+			await Promise.allSettled(
+				Array.from({ length: 12 }, () =>
+					handleRefundResult(
+						{
+							refund_id: refund.id,
+							provider: PROVIDER,
+							provider_account_id: "600000",
+							provider_event_id: `credits-reversal-${refund.id}`,
+							provider_event_payload_hash: `credits-hash-${refund.id}`,
+							result_code: 0,
+							result_description: "Reversal accepted",
+							raw_callback: {},
+						},
+						context,
+						kit.internalAdapter,
+						kit.adapter,
+						DEFAULT_VERSION,
+					),
+				),
+			);
+
+			expect(await spendableCredits(customer.id)).toBe(0);
+			expect(await creditAdjustments(customer.id)).toEqual([
+				{ amount: -100, reason: "benefit_grant_revoked" },
+			]);
+		}, 60_000);
+
+		test("a credits grant revoked for an unpaid subscription holds its unspent units again once paid", async () => {
+			const customer = await seedCustomer();
+			const credits = await seedCreditsBenefit();
+			const { subscription } = await seedSubscription(customer.id, [
+				credits.id,
+			]);
+			const scope = {
+				customerId: customer.id,
+				benefitIds: [credits.id],
+				subscriptionId: subscription.id,
+			};
+			const unpaidThenPaid = async () => {
+				await setSubscriptionStatus(subscription.id, SubscriptionStatus.UNPAID);
+				await revokeBenefitsForScope(context, {
+					customerId: customer.id,
+					subscriptionId: subscription.id,
+				});
+				const afterRevoke = await spendableCredits(customer.id);
+				await setSubscriptionStatus(subscription.id, SubscriptionStatus.ACTIVE);
+				await grantBenefitsForPurchase(context, scope);
+				return {
+					afterRevoke,
+					afterRegrant: await spendableCredits(customer.id),
+				};
+			};
+			await grantBenefitsForPurchase(context, scope);
+			expect(await spendCredits(customer.id, 30)).toBe(30);
+
+			expect(await unpaidThenPaid()).toEqual({
+				afterRevoke: 0,
+				afterRegrant: 70,
+			});
+			expect(await unpaidThenPaid()).toEqual({
+				afterRevoke: 0,
+				afterRegrant: 70,
+			});
+			expect(await grantStatuses(customer.id)).toEqual([
+				BenefitGrantStatus.GRANTED,
+			]);
+			expect(await creditAdjustments(customer.id)).toEqual([
+				{ amount: -70, reason: "benefit_grant_revoked" },
+				{ amount: 70, reason: "benefit_grant_restored" },
+				{ amount: -70, reason: "benefit_grant_revoked" },
+				{ amount: 70, reason: "benefit_grant_restored" },
+			]);
+		}, 30_000);
+
+		const packsOnOneMeter = async () => {
+			const customer = await seedCustomer();
+			const meterSlug = await seedCreditsMeter();
+			const subscriptionPack = await seedCreditsBenefit(meterSlug);
+			const purchasePack = await seedCreditsBenefit(meterSlug);
+			const { subscription } = await seedSubscription(customer.id, [
+				subscriptionPack.id,
+			]);
+			const intent = await seedPaidIntent(customer.id);
+			const subscriptionScope = {
+				customerId: customer.id,
+				benefitIds: [subscriptionPack.id],
+				subscriptionId: subscription.id,
+			};
+			return {
+				customer,
+				intent,
+				grantSubscriptionPack: () =>
+					grantBenefitsForPurchase(context, subscriptionScope),
+				grantPurchasePack: () =>
+					grantBenefitsForPurchase(context, {
+						customerId: customer.id,
+						benefitIds: [purchasePack.id],
+						paymentIntentId: intent.id,
+					}),
+				subscriptionUnpaid: async () => {
+					await setSubscriptionStatus(
+						subscription.id,
+						SubscriptionStatus.UNPAID,
+					);
+					await revokeBenefitsForScope(context, {
+						customerId: customer.id,
+						subscriptionId: subscription.id,
+					});
+				},
+				subscriptionPaid: async () => {
+					await setSubscriptionStatus(
+						subscription.id,
+						SubscriptionStatus.ACTIVE,
+					);
+					await grantBenefitsForPurchase(context, subscriptionScope);
+				},
+				refundPurchasePack: () => settleRefund(customer.id, intent.id, AMOUNT),
+				spend: async (units: number) => {
+					const meter = await kit.internalAdapter.findMeterBySlug(meterSlug);
+					const invoice = await kit.internalAdapter.createInvoice({
+						customer_id: customer.id,
+						collection_method: CollectionMethod.SEND_INVOICE,
+						days_until_due: 7,
+					});
+					expect(
+						await kit.internalAdapter.consumeMeterCredits(
+							stripPrefix(customer.id),
+							stripPrefix(meter!.id),
+							stripPrefix(invoice.id),
+							units,
+						),
+					).toBe(units);
+					return invoice.id;
+				},
+				void: (invoiceId: string) => kit.internalAdapter.voidInvoice(invoiceId),
+				balance: () => spendableCredits(customer.id),
+			};
+		};
+
+		test.each([
+			{ revoked: "purchase pack refunded", takes: 50, left: 100 },
+			{ revoked: "subscription unpaid again", takes: 100, left: 50 },
+		] as const)(
+			"after a regranted older pack and a spent newer pack, $revoked takes $takes",
+			async ({ revoked, takes, left }) => {
+				const packs = await packsOnOneMeter();
+				await packs.grantSubscriptionPack();
+				await packs.grantPurchasePack();
+				expect(await packs.balance()).toBe(200);
+				await packs.subscriptionUnpaid();
+				expect(await packs.balance()).toBe(100);
+				await packs.spend(50);
+				await packs.subscriptionPaid();
+				expect(await packs.balance()).toBe(150);
+
+				await (revoked === "purchase pack refunded"
+					? packs.refundPurchasePack()
+					: packs.subscriptionUnpaid());
+
+				expect({
+					balance: await packs.balance(),
+					takenBack: (await creditAdjustments(packs.customer.id)).at(-1),
+				}).toEqual({
+					balance: left,
+					takenBack: { amount: -takes, reason: "benefit_grant_revoked" },
+				});
+			},
+			30_000,
+		);
+
+		const writeConsumptionTiedWithLastRevoke = async (
+			customerId: string,
+			units: number,
+		) => {
+			const customer = stripPrefix(customerId);
+			const {
+				rows: [revoke],
+			} = await kit.pool.query<{ meter_id: string; created_at: string }>(
+				"select meter_id, created_at::text as created_at from customer_meter_credit_adjustments where customer_id = $1 order by balance_sequence desc limit 1",
+				[customer],
+			);
+			const {
+				rows: [balance],
+			} = await kit.pool.query<{ sequence: string }>(
+				"update customer_meter_credit_balances set sequence = sequence + 1, available = available - $3 where customer_id = $1 and meter_id = $2 returning sequence",
+				[customer, revoke!.meter_id, units],
+			);
+			const invoice = await kit.internalAdapter.createInvoice({
+				customer_id: customerId,
+				collection_method: CollectionMethod.SEND_INVOICE,
+				days_until_due: 7,
+			});
+			await kit.pool.query(
+				"insert into customer_meter_credit_consumptions (id, customer_id, meter_id, invoice_id, amount, balance_sequence, idempotency_key, created_at) values ('00000000-0000-7000-8000-000000000000', $1, $2, $3, $4, $5, $6, $7::timestamptz)",
+				[
+					customer,
+					revoke!.meter_id,
+					stripPrefix(invoice.id),
+					units,
+					balance!.sequence,
+					`tied-${invoice.id}`,
+					revoke!.created_at,
+				],
+			);
+		};
+
+		test("a consumption written after a revoke in the same microsecond, with a lower id, is replayed after it", async () => {
+			const packs = await packsOnOneMeter();
+			await packs.grantSubscriptionPack();
+			await packs.grantPurchasePack();
+			await packs.subscriptionUnpaid();
+			await writeConsumptionTiedWithLastRevoke(packs.customer.id, 50);
+			expect(await packs.balance()).toBe(50);
+			await packs.refundPurchasePack();
+			expect(await packs.balance()).toBe(0);
+			await packs.subscriptionPaid();
+			expect(await packs.balance()).toBe(100);
+
+			await packs.subscriptionUnpaid();
+
+			expect(await packs.balance()).toBe(0);
+		}, 30_000);
+
+		test.each([
+			{ spent: 100, refunded: "older", spendable: 100, takenBack: [] },
+			{ spent: 30, refunded: "older", spendable: 100, takenBack: [-70] },
+			{ spent: 30, refunded: "newer", spendable: 70, takenBack: [-100] },
+			{ spent: 150, refunded: "older", spendable: 50, takenBack: [] },
+			{ spent: 150, refunded: "newer", spendable: 0, takenBack: [-50] },
+		] as const)(
+			"with two packs on one meter and $spent spent, refunding the $refunded pack leaves $spendable",
+			async ({ spent, refunded, spendable, takenBack }) => {
+				const customer = await seedCustomer();
+				const meterSlug = await seedCreditsMeter();
+				const packs = {
+					older: await seedCreditsBenefit(meterSlug),
+					newer: await seedCreditsBenefit(meterSlug),
+				};
+				const intents = {
+					older: await seedPaidIntent(customer.id),
+					newer: await seedPaidIntent(customer.id),
+				};
+				for (const pack of ["older", "newer"] as const) {
+					await grantBenefitsForPurchase(context, {
+						customerId: customer.id,
+						benefitIds: [packs[pack].id],
+						paymentIntentId: intents[pack].id,
+					});
+				}
+				expect(await spendCredits(customer.id, spent)).toBe(spent);
+
+				await settleRefund(customer.id, intents[refunded].id, AMOUNT);
+
+				expect({
+					spendable: await spendableCredits(customer.id),
+					takenBack: (await creditAdjustments(customer.id)).map(
+						(adjustment) => adjustment.amount,
+					),
+				}).toEqual({ spendable, takenBack });
+			},
+			30_000,
+		);
+
+		test("a canceled subscription's credits pack leaves no spendable credits", async () => {
+			const customer = await seedCustomer();
+			const credits = await seedCreditsBenefit();
+			const { subscription } = await seedSubscription(customer.id, [
+				credits.id,
+			]);
+			await grantBenefitsForPurchase(context, {
+				customerId: customer.id,
+				benefitIds: [credits.id],
+				subscriptionId: subscription.id,
+			});
+			expect(await spendableCredits(customer.id)).toBe(100);
+
+			await setSubscriptionStatus(subscription.id, SubscriptionStatus.CANCELED);
+			await revokeBenefitsForScope(context, {
+				customerId: customer.id,
+				subscriptionId: subscription.id,
+			});
+
+			expect(await spendableCredits(customer.id)).toBe(0);
 		}, 30_000);
 
 		test("a fully refunded purchase whose grant lands late grants nothing", async () => {

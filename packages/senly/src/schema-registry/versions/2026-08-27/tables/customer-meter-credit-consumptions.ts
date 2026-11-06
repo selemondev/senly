@@ -16,6 +16,7 @@ export const customerMeterCreditConsumptionSchema = defineTable(
 		meterId: column.uuid("meter_id").notNull(),
 		invoiceId: column.uuid("invoice_id").notNull(),
 		amount: column.bigint("amount").notNull(),
+		balanceSequence: column.bigint("balance_sequence").default(0n).notNull(),
 		idempotencyKey: column.string("idempotency_key", { length: 255 }).notNull(),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 	},
