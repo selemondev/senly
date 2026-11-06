@@ -505,6 +505,7 @@ const subscriptionExample = {
 	updated_at: null,
 	paused_at: null,
 	resumes_at: null,
+	unapplied_credit: 0,
 };
 
 export const createSubscription = (rateLimiter: RateLimiters) =>
