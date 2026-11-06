@@ -125,6 +125,7 @@ import {
 	handleSubscriptionResume,
 	handleSubscriptionTrialEnd,
 	markRefundInitiationExhausted,
+	markRefundResultExhausted,
 } from "./worker";
 
 export interface WorkerDependencies {
@@ -989,7 +990,8 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		if (
 			!job ||
 			(job.data.type !== "payment_initiation" &&
-				job.data.type !== "refund_initiation")
+				job.data.type !== "refund_initiation" &&
+				job.data.type !== "refund_result")
 		) {
 			return;
 		}
@@ -998,6 +1000,15 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			typeof job.opts.attempts === "number" ? job.opts.attempts : 1;
 		const unrecoverable = err instanceof UnrecoverableError;
 		if (!unrecoverable && job.attemptsMade < maxAttempts) {
+			return;
+		}
+
+		if (job.data.type === "refund_result") {
+			await markRefundResultExhausted(
+				internalAdapter,
+				adapter,
+				job.data.data.refund_id,
+			);
 			return;
 		}
 
