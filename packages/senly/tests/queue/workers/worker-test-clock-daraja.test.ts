@@ -119,14 +119,16 @@ describe("clocked rows and the shared Daraja circuit breaker", () => {
 	test("a real-time STK push is still held back by an open breaker", async () => {
 		const stkPush = vi.fn(async () => stkAccepted);
 
-		await handlePaymentInitiation(
-			initiationJob as never,
-			workerContext,
-			makeIntentAdapter(null) as unknown as InternalAdapter,
-			{} as never,
-			openBreakers(),
-			() => ({ stkPush }) as never,
-		);
+		await expect(
+			handlePaymentInitiation(
+				initiationJob as never,
+				workerContext,
+				makeIntentAdapter(null) as unknown as InternalAdapter,
+				{} as never,
+				openBreakers(),
+				() => ({ stkPush }) as never,
+			),
+		).rejects.toMatchObject({ code: "EOPENBREAKER" });
 
 		expect(stkPush).not.toHaveBeenCalled();
 	});
