@@ -23,6 +23,10 @@ export const usageEventSchema = defineTable(
 		usageEventsNameTimestampIdxIndex: index(
 			"usage_events_name_timestamp_idx",
 		).on(table.name, table.timestamp),
+		usageEventsTimestampIdIdxIndex: index("usage_events_timestamp_id_idx").on(
+			table.timestamp,
+			table.id,
+		),
 		usageEventsCustomerIdIdxIndex: index("usage_events_customer_id_idx").on(
 			table.customerId,
 		),
