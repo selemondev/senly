@@ -138,7 +138,7 @@
     "@senly/telemetry": "workspace:*",
     "@senly/webhooks": "workspace:*",
     "better-auth": "^1.7.10",
-    "better-call": "1.4.4",
+    "better-call": "1.4.5",
     "bullmq": "^6.3.15",
     "defu": "^6.1.7",
     "drizzle-orm": "^0.45.4",
