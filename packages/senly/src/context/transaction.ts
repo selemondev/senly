@@ -87,9 +87,14 @@ const isDeadlock = (error: unknown): boolean => {
 	return false;
 };
 
+export type RunWithTransactionOptions = {
+	nested?: "join" | "savepoint";
+};
+
 export const runWithTransaction = async <R>(
 	adapter: DBAdapter,
 	fn: () => R,
+	options: RunWithTransactionOptions = {},
 ): Promise<R> => {
 	let called = false;
 	return ensureAsyncStorage()
@@ -98,7 +103,11 @@ export const runWithTransaction = async <R>(
 
 			const existingStore = als.getStore();
 			if (existingStore?.inTransaction) {
-				return fn();
+				const savepoint =
+					options.nested === "savepoint"
+						? existingStore.adapter.savepoint
+						: undefined;
+				return savepoint ? savepoint(async () => fn()) : fn();
 			}
 
 			for (let attempt = 1; ; attempt++) {
@@ -127,6 +136,12 @@ export const runWithTransaction = async <R>(
 			}
 			throw err;
 		});
+};
+
+export const runInSavepoint = async <R>(fn: () => Promise<R>): Promise<R> => {
+	const store = (await ensureAsyncStorage()).getStore();
+	const savepoint = store?.inTransaction ? store.adapter.savepoint : undefined;
+	return savepoint ? savepoint(fn) : fn();
 };
 
 export const queueAfterTransactionHook = async (
