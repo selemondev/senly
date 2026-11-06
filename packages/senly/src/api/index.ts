@@ -1049,6 +1049,8 @@ type EndpointHandler<
 
 type PaymentEndpointOptions = EndpointOptions & { params?: z.ZodTypeAny };
 
+type WithListURL<R> = R extends { object: "list" } ? R & { url: string } : R;
+
 export function createPaymentEndpoint<
 	Path extends string,
 	Options extends PaymentEndpointOptions,
@@ -1057,7 +1059,7 @@ export function createPaymentEndpoint<
 	path: Path,
 	options: Options,
 	handler: EndpointHandler<Path, Options, R>,
-): StrictEndpoint<Path, Options, R>;
+): StrictEndpoint<Path, Options, WithListURL<R>>;
 
 export function createPaymentEndpoint<
 	Path extends string,
@@ -1106,17 +1108,34 @@ export function createPaymentEndpoint<
 				return result;
 			}
 
+			const payload =
+				isRecord(result) && result._flag === "json" && "body" in result
+					? result.body
+					: result;
+			if (isRecord(payload) && payload.object === "list") {
+				const basePath = (
+					URL.canParse(ctx.context.baseURL)
+						? new URL(ctx.context.baseURL).pathname
+						: (ctx.context.options?.basePath ?? "")
+				).replace(/\/$/, "");
+				const params: Record<string, unknown> = isRecord(ctx.params)
+					? ctx.params
+					: {};
+				payload.url = `${basePath}${ctx.path.replace(
+					/:(\w+)/g,
+					(segment, name: string) =>
+						typeof params[name] === "string"
+							? encodeURIComponent(params[name])
+							: segment,
+				)}`;
+			}
+
 			const responseSchema = resolveResponseSchemaForVersion(
 				ctx.context.options!.version!,
 				options,
 			);
 
 			if (responseSchema && "parse" in (responseSchema as object)) {
-				const resultRecord = result as { _flag?: string; body?: unknown };
-				const payload =
-					resultRecord._flag === "json" && "body" in resultRecord
-						? resultRecord.body
-						: result;
 				return (responseSchema as z.ZodTypeAny).parse(payload);
 			}
 

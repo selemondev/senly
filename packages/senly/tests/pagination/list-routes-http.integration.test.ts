@@ -2,27 +2,35 @@ import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { router } from "@/core/api";
+import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import { listProductBenefits } from "@/core/api/routes/benefits/index";
 import type { PaymentContext } from "@/core/types/context";
+import type { RateLimiters } from "@/core/types/redis";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
 
-const BASE = "https://api.acme.test/api/billing";
+const BASE_PATH = "/billing-api";
+const BASE = `https://api.acme.test${BASE_PATH}`;
 const UNKNOWN_ID = "00000000-0000-4000-8000-0000000000ff";
+const passthrough = createPaymentMiddleware(async () => ({}));
+// SAFETY: every route in this file reads only the `read` limiter.
+const rateLimiters = { read: passthrough } as unknown as RateLimiters;
 
 describe.skipIf(integrationUnavailableReason() !== null)(
-	"list cursors over HTTP (real PostgreSQL)",
+	"list routes over HTTP (real PostgreSQL)",
 	() => {
 		let database: TestDatabase;
+		let context: PaymentContext;
 		let handler: (request: Request) => Promise<Response>;
 
 		beforeAll(async () => {
 			database = await createTestDatabase();
 			const noop = () => {};
 			// SAFETY: list routes read only these context fields once rate limiting is off.
-			const context = {
+			context = {
 				appName: "Acme",
 				baseURL: BASE,
 				tunnelURL: "",
@@ -37,7 +45,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				options: {
 					appName: "Acme",
 					baseURL: "https://api.acme.test",
-					basePath: "/api/billing",
+					basePath: BASE_PATH,
 					version: "2026-08-27",
 					rateLimit: { enabled: false },
 				},
@@ -117,5 +125,54 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			]);
 			expect(body.has_more).toBe(true);
 		});
+
+		it.each([
+			["/customers", `${BASE_PATH}/customers`],
+			["/events?limit=1", `${BASE_PATH}/events`],
+			["/invoice_line_items", `${BASE_PATH}/invoice_line_items`],
+			["/webhook-endpoints", `${BASE_PATH}/webhook-endpoints`],
+		])("answers GET %s with the list url %s", async (path, url) => {
+			const { status, body } = await get(path);
+			expect(status).toBe(200);
+			expect(body).toMatchObject({ object: "list", url });
+		});
+
+		const seedProduct = async () => {
+			const productId = uuidv7();
+			await database.pool.query(
+				`insert into products (id, name, normalized_name, created_at, updated_at)
+				 values ($1, 'Pro', 'pro', now(), now())`,
+				[productId],
+			);
+			return `prod_${productId}`;
+		};
+
+		it("answers a nested list with the path it was served at", async () => {
+			const productId = await seedProduct();
+			const { status, body } = await get(`/products/${productId}/benefits`);
+			expect(status).toBe(200);
+			expect(body).toMatchObject({
+				object: "list",
+				url: `${BASE_PATH}/products/${productId}/benefits`,
+			});
+		});
+
+		it.each([
+			["a known baseURL", BASE],
+			["no baseURL yet", ""],
+		])(
+			"gives a list called in process the path it would be served at, with %s",
+			async (_case, baseURL) => {
+				const productId = await seedProduct();
+				const result = await listProductBenefits(rateLimiters)({
+					params: { id: productId },
+					context: { ...context, baseURL },
+				});
+				expect(result).toMatchObject({
+					object: "list",
+					url: `${BASE_PATH}/products/${productId}/benefits`,
+				});
+			},
+		);
 	},
 );

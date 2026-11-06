@@ -149,7 +149,6 @@ describe("customer route field forwarding", () => {
 						object: "list",
 						data: [customer()],
 						has_more: false,
-						url: "/v1/customers",
 					};
 				},
 			}),

@@ -48,7 +48,6 @@ import type {
 	CustomerCreate,
 	CustomerDeleteResponse,
 	CustomerList,
-	CustomerListResponse,
 	CustomerResponse,
 	CustomerUpdate,
 } from "@/core/schemas";
@@ -1397,7 +1396,7 @@ export const listCustomers = (rateLimiter: RateLimiters) =>
 										object: "list",
 										data: [customerExample],
 										has_more: false,
-										url: "/v1/customers",
+										url: "/api/billing/customers",
 									},
 								},
 							},
@@ -1433,17 +1432,16 @@ export const listCustomers = (rateLimiter: RateLimiters) =>
 			} = ctx.query;
 
 			try {
-				const customers: CustomerListResponse =
-					await ctx.context.internalAdapter.listCustomers(
-						limit,
-						starting_after,
-						ending_before,
-						{
-							email,
-							phone_number,
-							external_id,
-						},
-					);
+				const customers = await ctx.context.internalAdapter.listCustomers(
+					limit,
+					starting_after,
+					ending_before,
+					{
+						email,
+						phone_number,
+						external_id,
+					},
+				);
 
 				emitEvent(ctx.context, {
 					type: "customer.listed",
