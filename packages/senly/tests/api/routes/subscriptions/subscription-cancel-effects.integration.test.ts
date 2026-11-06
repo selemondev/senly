@@ -388,7 +388,7 @@ describe.skipIf(skip !== null)(
 					total: number;
 					lines: number;
 				}>(
-					"select status, total, (select count(*)::int from invoice_line_items where invoice_id = invoices.id) as lines from invoices where id = $1",
+					"select status, total::int, (select count(*)::int from invoice_line_items where invoice_id = invoices.id) as lines from invoices where id = $1",
 					[invoice.id],
 				);
 				expect(rows[0]).toEqual({
@@ -529,7 +529,7 @@ describe.skipIf(skip !== null)(
 					total: number;
 					amount_due: number;
 				}>(
-					"select subtotal, tax, discount, total, amount_due from invoices where id = $1",
+					"select subtotal::int, tax::int, discount::int, total::int, amount_due::int from invoices where id = $1",
 					[invoiceId],
 				);
 				const { rows: sums } = await kit.pool.query<{
@@ -656,7 +656,7 @@ describe.skipIf(skip !== null)(
 					period_end: Date;
 					total: number;
 				}>(
-					"select status, period_start, period_end, total from invoices where subscription_id = $1 order by created_at",
+					"select status, period_start, period_end, total::int from invoices where subscription_id = $1 order by created_at",
 					[stripPrefix(subscription.id)],
 				);
 				expect(rows).toHaveLength(2);
@@ -750,7 +750,7 @@ describe.skipIf(skip !== null)(
 					amount_due: number;
 					lines: number;
 				}>(
-					"select status, total, amount_due, (select count(*)::int from invoice_line_items where invoice_id = invoices.id) as lines from invoices where id = $1",
+					"select status, total::int, amount_due::int, (select count(*)::int from invoice_line_items where invoice_id = invoices.id) as lines from invoices where id = $1",
 					[invoiceId],
 				);
 				return rows[0];

@@ -31,11 +31,13 @@ export const invoiceLineItemSchema: any = pgTable(
 		priceId: uuid("price_id"),
 		discountId: uuid("discount_id"),
 		description: text("description").notNull(),
-		quantity: integer("quantity").notNull(),
+		quantity: bigint("quantity", { mode: "number" }).notNull(),
 		unitAmount: integer("unit_amount").notNull(),
-		amount: integer("amount").notNull(),
-		discountAmount: integer("discount_amount").notNull().default(0),
-		taxAmount: integer("tax_amount").notNull().default(0),
+		amount: bigint("amount", { mode: "number" }).notNull(),
+		discountAmount: bigint("discount_amount", { mode: "number" })
+			.notNull()
+			.default(0),
+		taxAmount: bigint("tax_amount", { mode: "number" }).notNull().default(0),
 		currency: currencyType("currency").notNull().default("KES"),
 		periodStart: timestamp("period_start", {
 			precision: 6,

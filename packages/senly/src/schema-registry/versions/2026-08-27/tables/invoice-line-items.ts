@@ -15,11 +15,11 @@ export const invoiceLineItemSchema = defineTable(
 		priceId: column.uuid("price_id"),
 		discountId: column.uuid("discount_id"),
 		description: column.text("description").notNull(),
-		quantity: column.integer("quantity").notNull(),
+		quantity: column.bigint("quantity").notNull(),
 		unitAmount: column.integer("unit_amount").notNull(),
-		amount: column.integer("amount").notNull(),
-		discountAmount: column.integer("discount_amount").default(0).notNull(),
-		taxAmount: column.integer("tax_amount").default(0).notNull(),
+		amount: column.bigint("amount").notNull(),
+		discountAmount: column.bigint("discount_amount").default(0n).notNull(),
+		taxAmount: column.bigint("tax_amount").default(0n).notNull(),
 		currency: column
 			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
 			.default("KES")

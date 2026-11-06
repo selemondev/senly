@@ -265,7 +265,7 @@ describe.skipIf(skip !== null)(
 				discount: number;
 				total: number;
 			}>(
-				"select discount, total from invoices where subscription_id = $1 order by created_at",
+				"select discount::int, total::int from invoices where subscription_id = $1 order by created_at",
 				[stripPrefix(subscriptionId)],
 			);
 			return rows;
@@ -483,7 +483,7 @@ describe.skipIf(skip !== null)(
 				period_start: Date;
 				discount: number;
 			}>(
-				"select period_start, discount from invoices where subscription_id = $1 order by period_start",
+				"select period_start, discount::int from invoices where subscription_id = $1 order by period_start",
 				[stripPrefix(subscription.id)],
 			);
 			expect(
