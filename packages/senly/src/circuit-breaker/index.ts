@@ -2,6 +2,8 @@ import { createLogContext } from "@senly/logger";
 import { PaymentProviders } from "@senly/shared";
 import CircuitBreaker from "opossum";
 
+import { createWebhookCircuitBreakers } from "./webhook-circuit-breaker";
+
 export const createProviderCircuitBreakers = () => {
 	const darajaFn = new CircuitBreaker(async <T>(fn: () => Promise<T>) => fn(), {
 		name: "provider:daraja",
@@ -38,7 +40,7 @@ export const createProviderCircuitBreakers = () => {
 		breaker.on("close", () => emitCircuitLog("closed"));
 	}
 
-	return { darajaFn };
+	return { darajaFn, webhook: createWebhookCircuitBreakers() };
 };
 
 export type ProviderCircuitBreakers = ReturnType<

@@ -265,5 +265,44 @@ describeRedis(
 			expect(attempts).toBe(3);
 			expect(drops).toEqual([1]);
 		});
+
+		it("shuts down the replaced instance's circuit breakers", async () => {
+			const bucketTimers = new Set<unknown>();
+			const setTimer = globalThis.setInterval;
+			const clearTimer = globalThis.clearInterval;
+			vi.spyOn(globalThis, "setInterval").mockImplementation(((
+				handler: () => void,
+				ms?: number,
+			) => {
+				const timer = setTimer(handler, ms);
+				if (ms === 10_000 || ms === 30_000) bucketTimers.add(timer);
+				return timer;
+			}) as typeof setInterval);
+			vi.spyOn(globalThis, "clearInterval").mockImplementation(((
+				timer: Parameters<typeof clearInterval>[0],
+			) => {
+				bucketTimers.delete(timer);
+				clearTimer(timer);
+			}) as typeof clearInterval);
+
+			try {
+				const timersPerInstance: number[] = [];
+				for (let reload = 0; reload < 3; reload += 1) {
+					const modules = await freshModules();
+					closeRunning = modules.closeRunningSenly;
+					await boot(modules.createSenly, recordingDrain([]));
+					timersPerInstance.push(bucketTimers.size);
+				}
+
+				expect(timersPerInstance[0]).toBeGreaterThan(0);
+				expect(timersPerInstance).toEqual([
+					timersPerInstance[0],
+					timersPerInstance[0],
+					timersPerInstance[0],
+				]);
+			} finally {
+				vi.restoreAllMocks();
+			}
+		});
 	},
 );

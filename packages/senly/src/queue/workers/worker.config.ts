@@ -13,7 +13,6 @@ import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-ide
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { sweepExpiredCheckoutSessions } from "@/core/checkout/expire-session";
 import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
-import { getWebhookCircuitBreaker } from "@/core/circuit-breaker/webhook-circuit-breaker";
 import { now, realClock } from "@/core/context/clock";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
@@ -409,7 +408,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				"failed_deliveries",
 			]);
 			const body = JSON.stringify(webhookPayload);
-			const breaker = getWebhookCircuitBreaker(endpoint_id);
+			const breaker = breakers.webhook.get(endpoint_id);
 
 			const headers = await webhookDeliveryHeaders({
 				secret: webhookSecret,
