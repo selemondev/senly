@@ -366,7 +366,10 @@ describe.skipIf(unavailable !== null)(
 					context: {
 						failed_at: FEB_1.getTime() / 1000,
 						event: { type: "test_clock_advance", id: clock.id },
-						cause: { code: "INTERNAL_ERROR", message: "database went away" },
+						cause: {
+							code: "INTERNAL_ERROR",
+							message: "An unexpected error occurred",
+						},
 					},
 				},
 			});
@@ -417,7 +420,10 @@ describe.skipIf(unavailable !== null)(
 					failure: {
 						context: {
 							event: { type: "test_clock_advance", id: clock.id },
-							cause: { code: "INTERNAL_ERROR", message: "database still away" },
+							cause: {
+								code: "INTERNAL_ERROR",
+								message: "An unexpected error occurred",
+							},
 						},
 					},
 				});
@@ -546,9 +552,10 @@ describe.skipIf(unavailable !== null)(
 					test_clock_id: clock.id,
 					failed_at: FEB_1.getTime() / 1000,
 					event: { type: "renewal", id: subscription.id },
-					cause: { message: "renewal handler crashed" },
+					cause: { message: "An unexpected error occurred" },
 				},
 			});
+			expect(JSON.stringify(failed)).not.toContain("renewal handler crashed");
 			const failedEvents = await clockEvents(clock.id, "test_clock.failed");
 			expect(failedEvents).toHaveLength(1);
 			expect(failedEvents[0]!.data.failure).toEqual(failed.failure);
