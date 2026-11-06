@@ -28,6 +28,8 @@ import {
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
+import type { RouteIdempotency } from "@/core/api/utils/route-idempotency";
+import { claimOptionalIdempotencyKey } from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { syncSubscriptionBenefits } from "@/core/benefits/plan-change";
 import { realClock, runWithClock } from "@/core/context/clock";
@@ -215,7 +217,8 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 					summary: "Create a subscription item",
 					tags: ["Subscription Items"],
 					description:
-						"Add a new item to an existing subscription. The price must be a recurring price with the same billing interval as the subscription's other items.",
+						"Add a new item to an existing subscription. The price must be a recurring price with the same billing interval as the subscription's other items. " +
+						"A retry with the same Idempotency-Key and body returns the first response; the same key with a different body returns 400 IDEMPOTENCY_KEY_REUSE.",
 					requestBody: {
 						content: {
 							"application/json": {
@@ -303,6 +306,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 				metadata,
 				proration_behavior,
 			} = ctx.body;
+			let idempotency: RouteIdempotency | undefined;
 
 			try {
 				const subscription =
@@ -317,6 +321,18 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 						404,
 					);
 				}
+
+				idempotency = await claimOptionalIdempotencyKey(ctx, {
+					scope: `subscription_item.create:${subscription_id}`,
+					request: ctx.body,
+				});
+				if (idempotency.replay) {
+					return ctx.json(idempotency.replay.body, {
+						status: idempotency.replay.status ?? 201,
+					});
+				}
+				const claimed = idempotency;
+
 				return await runWithClock(
 					await resolveRowClock(
 						ctx.context.internalAdapter,
@@ -369,6 +385,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 												ctx.request?.headers.get("user-agent") ?? undefined,
 											metadata: { request_id: ctx.context.requestId },
 										});
+										await claimed.complete(item, 201);
 									},
 								},
 							);
@@ -437,6 +454,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 					},
 				);
 			} catch (error) {
+				await idempotency?.fail(error);
 				emitSubscriptionItemFailure(ctx, {
 					type: "subscription_item.create_failed",
 					route,

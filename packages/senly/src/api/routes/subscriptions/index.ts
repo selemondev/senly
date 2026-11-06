@@ -33,6 +33,8 @@ import {
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
+import type { RouteIdempotency } from "@/core/api/utils/route-idempotency";
+import { claimOptionalIdempotencyKey } from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import {
 	grantBenefitsForPurchase,
@@ -536,7 +538,8 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 					summary: "Create a subscription",
 					tags: ["Subscriptions"],
 					description:
-						"Create a new subscription for a customer. Each subscription must have at least one item with a recurring price.",
+						"Create a new subscription for a customer. Each subscription must have at least one item with a recurring price. " +
+						"A retry with the same Idempotency-Key and body returns the first response; the same key with a different body returns 400 IDEMPOTENCY_KEY_REUSE.",
 					requestBody: {
 						content: {
 							"application/json": {
@@ -697,6 +700,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 				days_until_due,
 				metadata,
 			} = ctx.body;
+			let idempotency: RouteIdempotency | undefined;
 
 			try {
 				const customer =
@@ -709,6 +713,18 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 						404,
 					);
 				}
+
+				idempotency = await claimOptionalIdempotencyKey(ctx, {
+					scope: `subscription.create:${customer_id}`,
+					request: ctx.body,
+				});
+				if (idempotency.replay) {
+					return ctx.json(idempotency.replay.body, {
+						status: idempotency.replay.status ?? 201,
+					});
+				}
+				const claimed = idempotency;
+
 				return await runWithClock(
 					await resolveRowClock(
 						ctx.context.internalAdapter,
@@ -896,6 +912,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 										changes: { after: subscription },
 										...getSubscriptionAuditContext(ctx, event.api_version),
 									});
+									await claimed.complete(subscription, 201);
 								},
 							},
 						);
@@ -951,6 +968,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 					},
 				);
 			} catch (error) {
+				await idempotency?.fail(error);
 				emitSubscriptionFailure(ctx, {
 					type: "subscription.create_failed",
 					route,
