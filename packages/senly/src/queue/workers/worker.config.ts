@@ -48,6 +48,7 @@ import {
 } from "@/core/providers/daraja/status-query";
 import type { DarajaClient } from "@/core/providers/daraja/types";
 import { isDarajaPullConfigured } from "@/core/providers/daraja/utils";
+import type { WebhookDeliveryResponse } from "@/core/schemas";
 import {
 	failDeadTestClockAdvance,
 	runTestClockAdvance,
@@ -87,7 +88,8 @@ import {
 	enqueueInvoiceFinalize,
 	enqueueSubscriptionRenewal,
 	enqueueSubscriptionTrialEnd,
-	enqueueWebhookDelivery,
+	requeueWebhookDelivery,
+	webhookDeliveryJobData,
 } from "../queues/jobs";
 import { reportLedgerConservation } from "./ledger-conservation-log";
 import {
@@ -158,6 +160,90 @@ const STALE_PROCESSING_WEBHOOK_MS = 10 * 60_000;
 
 export const getQueueName = (id: keyof typeof QUEUE_IDS, prefix?: string) =>
 	prefix ? `${prefix}-${QUEUE_IDS[id]}` : QUEUE_IDS[id];
+
+export const settleFailedWebhookDeliveryJob = async (
+	job: Job<WebhookJobData>,
+	internalAdapter: InternalAdapter,
+) => {
+	if (job.data.type !== "delivery") return;
+
+	const { delivery_id, event_id } = job.data.data;
+	const attempt = job.attemptsMade;
+	const activeStatuses = [
+		WebHookStatus.PENDING,
+		WebHookStatus.PROCESSING,
+		WebHookStatus.RETRYING,
+	];
+
+	if (attempt < MAX_WEBHOOK_ATTEMPTS) {
+		const delay = getWebhookRetryDelay(attempt);
+
+		await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
+			delivery_id,
+			activeStatuses,
+			{
+				status: WebHookStatus.PENDING,
+				headers: {},
+				next_retry_at: Math.floor((realClock.now().getTime() + delay) / 1000),
+			},
+			attempt,
+		);
+	} else {
+		const failed = await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
+			delivery_id,
+			activeStatuses,
+			{
+				status: WebHookStatus.FAILED,
+				headers: {},
+				next_retry_at: null,
+			},
+			attempt,
+		);
+		if (!failed) return;
+
+		await internalAdapter.updateEventDelivery(event_id, {
+			last_delivery_status: "FAILED",
+		});
+	}
+};
+
+export const reconcileWebhookDeliveries = async (
+	internalAdapter: InternalAdapter,
+	queues: InternalQueues,
+	apiVersion: ApiVersion,
+) => {
+	const reEnqueue = (delivery: WebhookDeliveryResponse) =>
+		requeueWebhookDelivery(
+			queues,
+			webhookDeliveryJobData(delivery, apiVersion),
+		);
+
+	const pending = await internalAdapter.findPendingWebhookDeliveries(
+		realClock.now(),
+	);
+
+	await Promise.all(pending.map(reEnqueue));
+
+	const staleBefore = new Date(
+		realClock.now().getTime() - STALE_PROCESSING_WEBHOOK_MS,
+	);
+	const stale = await internalAdapter.findStaleProcessingWebhookDeliveries(
+		staleBefore,
+		SCHEDULED_CHECK_BATCH_LIMIT,
+	);
+
+	await Promise.all(
+		stale.map(async (delivery) => {
+			const reclaimed =
+				await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
+					delivery.id,
+					[WebHookStatus.PROCESSING],
+					{ status: WebHookStatus.PENDING },
+				);
+			if (reclaimed) await reEnqueue(delivery);
+		}),
+	);
+};
 
 export const workerOpts = (connection: ConnectionOptions, key: string) => {
 	const mechanics = DEFAULT_WORKER_OPTIONS[key] as WorkerMechanicOpts;
@@ -385,51 +471,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		getQueueName("QUEUE_WEBHOOK_DELIVERY", prefix),
 		async (job: Job<WebhookJobData>) => {
 			if (job.data.type === "reconcile_pending") {
-				const reEnqueue = (
-					delivery: Awaited<
-						ReturnType<typeof internalAdapter.findPendingWebhookDeliveries>
-					>[number],
-				) =>
-					enqueueWebhookDelivery(queues, {
-						delivery_id: delivery.id,
-						endpoint_id: stripPrefix(delivery.endpoint_id),
-						event_id: stripPrefix(delivery.event_id),
-						url: delivery.url,
-						payload: delivery.payload,
-						event_type: delivery.payload
-							.type as WebhookDeliveryJobData["event_type"],
-						api_version:
-							(delivery.payload.api_version as string | undefined) ??
-							apiVersion,
-						trigger: delivery.trigger,
-					});
-
-				const pending = await internalAdapter.findPendingWebhookDeliveries(
-					realClock.now(),
-				);
-
-				await Promise.all(pending.map(reEnqueue));
-
-				const staleBefore = new Date(
-					realClock.now().getTime() - STALE_PROCESSING_WEBHOOK_MS,
-				);
-				const stale =
-					await internalAdapter.findStaleProcessingWebhookDeliveries(
-						staleBefore,
-						SCHEDULED_CHECK_BATCH_LIMIT,
-					);
-
-				await Promise.all(
-					stale.map(async (delivery) => {
-						const reclaimed =
-							await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
-								delivery.id,
-								[WebHookStatus.PROCESSING],
-								{ status: WebHookStatus.PENDING },
-							);
-						if (reclaimed) await reEnqueue(delivery);
-					}),
-				);
+				await reconcileWebhookDeliveries(internalAdapter, queues, apiVersion);
 				return;
 			}
 
@@ -629,46 +671,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 
 	webhookWorker.on("failed", async (job) => {
 		if (!job) return;
-		if (job.data.type !== "delivery") return;
-
-		const { delivery_id, event_id } = job.data.data;
-		const attempt = job.attemptsMade;
-
-		if (attempt < MAX_WEBHOOK_ATTEMPTS) {
-			const delay = getWebhookRetryDelay(attempt);
-
-			await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
-				delivery_id,
-				[
-					WebHookStatus.PENDING,
-					WebHookStatus.PROCESSING,
-					WebHookStatus.RETRYING,
-				],
-				{
-					status: WebHookStatus.PENDING,
-					headers: {},
-					next_retry_at: Math.floor((realClock.now().getTime() + delay) / 1000),
-				},
-			);
-		} else {
-			await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
-				delivery_id,
-				[
-					WebHookStatus.PENDING,
-					WebHookStatus.PROCESSING,
-					WebHookStatus.RETRYING,
-				],
-				{
-					status: WebHookStatus.FAILED,
-					headers: {},
-					next_retry_at: null,
-				},
-			);
-
-			await internalAdapter.updateEventDelivery(event_id, {
-				last_delivery_status: "FAILED",
-			});
-		}
+		await settleFailedWebhookDeliveryJob(job, internalAdapter);
 	});
 
 	const paymentWorker = new Worker<PaymentJobData>(
