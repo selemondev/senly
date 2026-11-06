@@ -1,4 +1,4 @@
-import { IdempotencyOwnershipLostError } from "@senly/errors";
+import { ApiError, IdempotencyOwnershipLostError } from "@senly/errors";
 import {
 	afterAll,
 	beforeAll,
@@ -12,8 +12,8 @@ import { runWithTransaction } from "@/core/context";
 import {
 	acquireIdempotencyRecord,
 	completeIdempotencyRecord,
-	failIdempotencyRecord,
 	hashIdempotencyRequest,
+	settleIdempotencyFailure,
 } from "@/core/idempotency/index";
 import type { IdempotencyRecord } from "@/core/types/context";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -113,19 +113,25 @@ describe.skipIf(skip !== null)(
 			const tokenB = ownerB.record.locked_until!;
 
 			await expect(
-				failIdempotencyRecord(ctx(), {
+				settleIdempotencyFailure(ctx(), {
 					recordId: ownerA.record.id,
 					lockToken: tokenA,
-					errorBody: { message: "stale" },
+					error: new ApiError("Stale.", "VALIDATION_ERROR", 400),
+					requestId: "req_stale",
 				}),
 			).rejects.toBeInstanceOf(IdempotencyOwnershipLostError);
 
-			const failed = await failIdempotencyRecord(ctx(), {
+			await settleIdempotencyFailure(ctx(), {
 				recordId: ownerB.record.id,
 				lockToken: tokenB,
-				errorBody: { message: "legit" },
+				error: new ApiError("Legit.", "VALIDATION_ERROR", 400),
+				requestId: "req_legit",
 			});
-			expect(failed.status).toBe("failed");
+			const failed = await database.internalAdapter.findIdempotencyRecord(
+				scope,
+				"idem_fence_fail",
+			);
+			expect(failed?.status).toBe("failed");
 		});
 
 		test("rolls back the enclosing transaction when a stale completion throws", async () => {
