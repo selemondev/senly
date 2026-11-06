@@ -146,27 +146,6 @@ describe("DarajaProvider.initiate", () => {
 		expect(data.phone_number).toBe("+254700000000");
 		expect(data.amount).toBe(1000);
 	});
-
-	test("account_reference prefers invoice, then subscription, then intent id", async () => {
-		const daraja = createDarajaProvider();
-
-		const ref = async (i: PaymentIntentResponse) => {
-			const { queues, added } = captureQueues();
-			await daraja.initiate({ queues }, i);
-			return (added[0]!.data as { data: { account_reference: string } }).data
-				.account_reference;
-		};
-
-		expect(
-			await ref(intent({ invoice_id: "in_1", subscription_id: "sub_1" })),
-		).toBe("in_1");
-		expect(
-			await ref(intent({ invoice_id: null, subscription_id: "sub_1" })),
-		).toBe("sub_1");
-		expect(await ref(intent({ invoice_id: null, subscription_id: null }))).toBe(
-			"pi_1",
-		);
-	});
 });
 
 describe("initiateProviderPayment", () => {

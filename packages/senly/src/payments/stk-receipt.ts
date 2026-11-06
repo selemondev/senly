@@ -21,8 +21,8 @@ const stkProviderMetadataSchema = z
 	.catch({});
 
 export const stkAccountReference = (
-	intent: Pick<PaymentIntentResponse, "id" | "invoice_id" | "subscription_id">,
-) => (intent.invoice_id ?? intent.subscription_id ?? intent.id).slice(0, 12);
+	intent: Pick<PaymentIntentResponse, "id">,
+) => intent.id.replace(/[^0-9A-Za-z]/g, "").slice(-12);
 
 export const stkReceiptNumber = (
 	intent: Pick<PaymentIntentResponse, "provider_metadata">,
@@ -56,22 +56,29 @@ const claimPulledReceipt = async (
 			: [],
 	);
 	const phone = normalizePhoneNumber(intent.phone_number);
-	const candidates = (
-		await internalAdapter.findUnclaimedPaymentReceipts({
-			provider: PaymentProviders.DARAJA,
-			payment_reference: stkAccountReference(intent),
-			amount: quantizeToShillingMinorUnits(intent.amount),
-			recorded_from: intent.created_at - RECEIPT_WINDOW_BEFORE_SECONDS,
-			recorded_to:
-				(intent.completed_at ?? nowUnix()) + RECEIPT_WINDOW_AFTER_SECONDS,
-		})
-	).filter(
-		(receipt) =>
-			!siblingReceipts.has(receipt.provider_transaction_id) &&
-			(receipt.payer_phone_number_is_masked ||
-				!receipt.normalized_payer_phone_number ||
-				receipt.normalized_payer_phone_number === phone),
-	);
+	const candidatesFor = async (paymentReference: string) =>
+		(
+			await internalAdapter.findUnclaimedPaymentReceipts({
+				provider: PaymentProviders.DARAJA,
+				payment_reference: paymentReference,
+				amount: quantizeToShillingMinorUnits(intent.amount),
+				recorded_from: intent.created_at - RECEIPT_WINDOW_BEFORE_SECONDS,
+				recorded_to:
+					(intent.completed_at ?? nowUnix()) + RECEIPT_WINDOW_AFTER_SECONDS,
+			})
+		).filter(
+			(receipt) =>
+				!siblingReceipts.has(receipt.provider_transaction_id) &&
+				(receipt.payer_phone_number_is_masked ||
+					!receipt.normalized_payer_phone_number ||
+					receipt.normalized_payer_phone_number === phone),
+		);
+	const current = await candidatesFor(stkAccountReference(intent));
+	const candidates = current.length
+		? current
+		: await candidatesFor(
+				(intent.invoice_id ?? intent.subscription_id ?? intent.id).slice(0, 12),
+			);
 	const [match] = candidates;
 	if (!match || candidates.length > 1) return null;
 
