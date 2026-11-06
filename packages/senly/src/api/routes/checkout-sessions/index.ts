@@ -51,7 +51,7 @@ import {
 	hashIdempotencyRequest,
 	readIdempotencyKey,
 } from "@/core/idempotency";
-import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
+import { initiateProviderPaymentOrFail } from "@/core/payments/initiate-provider-payment";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
 import type {
 	CheckoutSessionCreateRequest,
@@ -1269,7 +1269,8 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 						},
 					);
 
-					await initiateProviderPayment(
+					await initiateProviderPaymentOrFail(
+						ctx.context,
 						requirePayQueues(ctx),
 						confirmedPaymentIntent,
 					);
