@@ -69,21 +69,21 @@ interface Outcome {
 
 interface RouteUnderTest {
 	scope: string;
-	send: (body: Body, key: string) => Promise<Outcome>;
+	send: (body: Body, key: string | null) => Promise<Outcome>;
 	executions: () => Promise<number>;
 }
 
 const invoke = async (
 	endpoint: unknown,
 	input: Record<string, unknown>,
-	key: string,
+	key: string | null,
 ): Promise<Outcome> => {
 	try {
 		const response = (await (endpoint as DirectEndpoint)({
 			...input,
 			request: new Request("https://merchant.example.com", {
 				method: "POST",
-				headers: { "idempotency-key": key },
+				headers: key === null ? {} : { "idempotency-key": key },
 			}),
 			asResponse: true,
 		})) as Response;
@@ -542,7 +542,7 @@ describe.skipIf(skip !== null)(
 
 			test("refuses an empty or blank key with 400 before any write", async () => {
 				const route = await seedRoute();
-				for (const key of ["", "   ", '"   "']) {
+				for (const key of ["", "   ", '"   "', '""']) {
 					expect(await route.send("a", key), JSON.stringify(key)).toEqual({
 						ok: false,
 						status: 400,
@@ -627,6 +627,23 @@ describe.skipIf(skip !== null)(
 				const unbalanced = await route.send("a", '"abc');
 				expect(unbalanced.ok, unbalanced.code ?? "ok").toBe(true);
 				expect(await countRows("idempotency_records", "key", '"abc')).toBe(1);
+			}, 60_000);
+		});
+
+		describe.each([
+			["POST /subscriptions", subscriptionCreateRoute],
+			["POST /subscription_items", subscriptionItemCreateRoute],
+			["POST /subscription_items/:id/seats", subscriptionSeatAssignRoute],
+			["POST /invoices/:id/pay", invoicePayRoute],
+		] as const)("%s", (_name, seedRoute) => {
+			test("runs a request without an Idempotency-Key header once and stores no key", async () => {
+				const route = await seedRoute();
+				const outcome = await route.send("a", null);
+				expect(outcome.ok, outcome.code ?? "ok").toBe(true);
+				expect(await route.executions()).toBe(1);
+				expect(
+					await countRows("idempotency_records", "scope", route.scope),
+				).toBe(0);
 			}, 60_000);
 		});
 
