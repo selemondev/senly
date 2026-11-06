@@ -67,11 +67,13 @@ import {
 } from "@/core/invoices/settle-invoice";
 import type {
 	CanceledInvoicePaymentIntent,
+	UncollectibleInvoice,
 	VoidedInvoice,
 } from "@/core/invoices/void-invoice";
 import {
 	IN_FLIGHT_PAYMENT_INTENT_STATUSES,
 	cancelUnsentPaymentIntentInTransaction,
+	markInvoiceUncollectibleInTransaction,
 	runCanceledInvoicePaymentIntentEffects,
 	runVoidedInvoiceEffects,
 	voidSubscriptionInvoicesInTransaction,
@@ -2928,6 +2930,21 @@ const autoChargeInvoice = async (
 						"invoice_collection_stopped",
 					);
 				}
+				const dunningAttempt = data.dunning_attempt;
+				if (confirmed && dunningAttempt !== undefined) {
+					const current = await internalAdapter.findInvoiceById(
+						data.invoice_id,
+					);
+					if (current && current.attempt_count < dunningAttempt) {
+						await internalAdapter.updateInvoicePaymentAttempt(
+							stripPrefix(current.id),
+							{
+								attempt_count: dunningAttempt,
+								next_payment_attempt: current.next_payment_attempt,
+							},
+						);
+					}
+				}
 				return confirmed;
 			},
 			event: (updatedPaymentIntent) =>
@@ -3920,7 +3937,10 @@ const retrySubscriptionPayment = async (
 	const invoice = await internalAdapter.findInvoiceById(data.invoice_id);
 	if (invoice?.status !== InvoiceStatus.OPEN) return;
 
-	if (data.attempt > data.max_attempts) {
+	const attempt = invoice.attempt_count + 1;
+	if (attempt > data.max_attempts) {
+		const requestId = `job:${job.id}`;
+		const uncollectible: UncollectibleInvoice[] = [];
 		const subscriptionUpdated = await atomicStateChange(
 			adapter,
 			internalAdapter,
@@ -3934,6 +3954,19 @@ const retrySubscriptionPayment = async (
 						[SubscriptionStatus.PAST_DUE],
 					);
 					if (unpaid) {
+						const marked = await markInvoiceUncollectibleInTransaction(
+							internalAdapter,
+							data.invoice_id,
+							{
+								apiVersion,
+								requestId,
+								audit: {
+									actor_type: AuditActor.SYSTEM,
+									...getWorkerAuditMetadata(requestId),
+								},
+							},
+						);
+						if (marked) uncollectible.push(marked);
 						await emitJobStateChanged(
 							internalAdapter,
 							apiVersion,
@@ -3954,7 +3987,7 @@ const retrySubscriptionPayment = async (
 								object_type: "subscription",
 								object_id: data.subscription_id,
 								api_version: apiVersion,
-								request_id: `job:${job.id}`,
+								request_id: requestId,
 								idempotency_key: generateEventIdempotencyKey(
 									EventsEnum.SUBSCRIPTION_UPDATED,
 									`${data.subscription_id}:unpaid`,
@@ -3980,6 +4013,31 @@ const retrySubscriptionPayment = async (
 			before: subscription,
 		});
 
+		for (const marked of uncollectible) {
+			await runWorkerPostCommitEffects(
+				context,
+				marked.event,
+				"invoice.marked_uncollectible.dunning",
+				async () => {
+					emitEvent(context, {
+						type: "invoice.marked_uncollectible",
+						data: buildEventData({
+							domain: "invoice",
+							action: "marked_uncollectible",
+							resource: marked.invoice,
+							apiEvent: getWorkerApiEventMeta(marked.event),
+							details: { previousStatus: marked.previousStatus },
+						}),
+					});
+				},
+			);
+			await runCanceledInvoicePaymentIntentEffects(
+				context,
+				marked.paymentIntents,
+				"invoice_marked_uncollectible",
+			);
+		}
+
 		await revokeBenefitsForScope(context, {
 			customerId: subscription.customer_id,
 			subscriptionId: data.subscription_id,
@@ -3988,7 +4046,7 @@ const retrySubscriptionPayment = async (
 	}
 
 	await internalAdapter.updateInvoicePaymentAttempt(data.invoice_id, {
-		attempt_count: data.attempt,
+		attempt_count: invoice.attempt_count,
 		next_payment_attempt:
 			getCurrentUnixTimestamp() + dunningDelayAfterAttempt(data.attempt) / 1000,
 	});
@@ -3998,6 +4056,7 @@ const retrySubscriptionPayment = async (
 		{
 			invoice_id: data.invoice_id,
 			payment_intent_id: invoice.payment_intent_id ?? undefined,
+			dunning_attempt: attempt,
 		},
 		{ jobId: `inv-ac-${data.invoice_id}-dun-${data.attempt}` },
 	);

@@ -8277,10 +8277,18 @@ export const createInternalAdapter = (
 					"invoices",
 					[
 						{ field: "id", value: intent.invoice_id },
-						{ field: "status", value: InvoiceStatus.OPEN },
 						...(options?.require_auto_advance
-							? [{ field: "auto_advance", value: true }]
-							: []),
+							? [
+									{ field: "status", value: InvoiceStatus.OPEN },
+									{ field: "auto_advance", value: true },
+								]
+							: [
+									{
+										field: "status",
+										value: [InvoiceStatus.OPEN, InvoiceStatus.UNCOLLECTIBLE],
+										operator: "in" as const,
+									},
+								]),
 					],
 					{ updated_at: realClock.now() },
 				);
