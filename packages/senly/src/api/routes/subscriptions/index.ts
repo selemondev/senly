@@ -719,7 +719,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 				days_until_due,
 				metadata,
 			} = ctx.body;
-			let idempotency: RouteIdempotency | undefined;
+			let idempotency: RouteIdempotency<SubscriptionResponse> | undefined;
 
 			try {
 				const customer =
@@ -733,10 +733,13 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 					);
 				}
 
-				idempotency = await claimOptionalIdempotencyKey(ctx, {
-					scope: `subscription.create:${customer_id}`,
-					request: ctx.body,
-				});
+				idempotency = await claimOptionalIdempotencyKey<SubscriptionResponse>(
+					ctx,
+					{
+						scope: `subscription.create:${customer_id}`,
+						request: ctx.body,
+					},
+				);
 				if (idempotency.replay) {
 					return ctx.json(idempotency.replay.body, {
 						status: idempotency.replay.status ?? 201,
