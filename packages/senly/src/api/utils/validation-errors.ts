@@ -1,3 +1,4 @@
+import { type CursorParam, InvalidCursorError } from "@senly/errors";
 import { APIError } from "better-call";
 import * as z from "zod";
 
@@ -170,16 +171,28 @@ export const toValidationErrors = (
 		};
 	});
 
+const isCursorParam = (param: string): param is CursorParam =>
+	param === "starting_after" || param === "ending_before";
+
 /** The 400 the router answers when a request fails its schema. */
 export const validationFailure = (
 	location: InputLocation,
 	issues: readonly SchemaIssue[],
 	inputReported = false,
-): APIError => {
+): APIError | InvalidCursorError => {
 	const errors = toValidationErrors(location, issues, inputReported);
+	const [first] = errors;
+	if (
+		location === "query" &&
+		first &&
+		isCursorParam(first.param) &&
+		errors.every((error) => isCursorParam(error.param))
+	) {
+		return new InvalidCursorError(first.param);
+	}
 	return new APIError(400, {
 		code: "VALIDATION_ERROR",
-		message: errors[0]?.message ?? `The request ${location} is not valid.`,
+		message: first?.message ?? `The request ${location} is not valid.`,
 		errors,
 	});
 };

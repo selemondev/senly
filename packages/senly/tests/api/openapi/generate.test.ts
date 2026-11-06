@@ -116,10 +116,12 @@ type RouterEndpoint = {
 	options: {
 		method?: unknown;
 		body?: unknown;
+		query?: unknown;
 		operationId?: string;
 		metadata?: {
 			SERVER_ONLY?: boolean;
-			senly?: { bodySchemaName?: string };
+			hideFromReference?: boolean;
+			senly?: { bodySchemaName?: string; querySchemaName?: string };
 			openapi?: { requestBody?: unknown };
 		};
 	};
@@ -812,6 +814,36 @@ describe("buildOpenApiDocument", () => {
 			}
 		}
 
+		expect(missing).toEqual([]);
+	});
+
+	test("documents the 400 INVALID_CURSOR on every list that takes starting_after", () => {
+		const lists = routerEndpoints().filter((endpoint) => {
+			const { metadata, query } = endpoint.options;
+			const name = metadata?.senly?.querySchemaName;
+			const schema = name
+				? // SAFETY: route metadata holds the name `getSchemaNameForValue` returned for this query schema.
+					getSchema(VERSION, name as Parameters<typeof getSchema>[1])
+				: query;
+			return (
+				metadata?.SERVER_ONLY !== true &&
+				metadata?.hideFromReference !== true &&
+				schema instanceof z.ZodObject &&
+				"starting_after" in schema.shape
+			);
+		});
+		const missing = lists.flatMap((endpoint) => {
+			const operationId = endpoint.options.operationId;
+			const error = errorResponses.find(
+				(row) => row.operationId === operationId && row.status === "400",
+			)?.error;
+			return error?.properties.code?.enum?.includes("INVALID_CURSOR") &&
+				error.properties.param
+				? []
+				: [operationId];
+		});
+
+		expect(lists.length).toBeGreaterThan(25);
 		expect(missing).toEqual([]);
 	});
 

@@ -46,9 +46,9 @@ export const PREFIXES = {
 } as const;
 
 const PREFIX_VALUES: ReadonlySet<string> = new Set(Object.values(PREFIXES));
-const UUID_RE =
+export const UUID_RE =
 	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const POSITIVE_INTEGER_RE = /^[1-9]\d*$/;
+export const POSITIVE_INTEGER_RE = /^[1-9]\d*$/;
 
 export const stripPrefix = (id: string): string => {
 	const idx = id.indexOf("_");

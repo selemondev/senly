@@ -193,6 +193,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Correct the field named in param, and every field listed in errors, before sending the request again.",
 		"Do not repeat the request as sent; correct the value named in param, then send it again.",
 	),
+	INVALID_CURSOR: refusal(
+		"Page with starting_after or ending_before set to an id from a page this list returned, or leave both out to read the first page.",
+		"Do not resend this cursor; send the request again without starting_after and ending_before to read the first page.",
+	),
 	INVALID_JSON: refusal(
 		"Send the request body as valid JSON with the Content-Type application/json.",
 		"Do not resend this body; send a valid JSON body instead.",

@@ -75,15 +75,37 @@ const expectStripePaging = async (list: Lister, expected: string[]) => {
 
 const UNKNOWN_ID = "00000000-0000-4000-8000-0000000000ff";
 
+const expectCursorRefused = async (list: Lister, cursors: string[]) => {
+	for (const cursor of cursors) {
+		for (const param of ["starting_after", "ending_before"] as const) {
+			const refused = await (
+				param === "starting_after"
+					? list(PAGE_SIZE, cursor)
+					: list(PAGE_SIZE, undefined, cursor)
+			).then(
+				() => null,
+				(error: unknown) => error,
+			);
+			expect(refused, `${param}=${JSON.stringify(cursor)}`).toMatchObject({
+				errorCode: "INVALID_CURSOR",
+				statusCode: 400,
+				context: { param, location: "query" },
+			});
+		}
+	}
+};
+
+const UUID_TABLE_BAD_CURSORS = [
+	UNKNOWN_ID,
+	`evt_${UNKNOWN_ID}`,
+	"not-a-cursor",
+	"42",
+	"",
+];
+
 const expectKeysetPaging = async (list: Lister, expected: string[]) => {
 	await expectStripePaging(list, expected);
-	for (const page of [
-		await list(PAGE_SIZE, UNKNOWN_ID),
-		await list(PAGE_SIZE, undefined, UNKNOWN_ID),
-	]) {
-		expect(ids(page)).toEqual(expected.slice(0, PAGE_SIZE));
-		expect(page.has_more).toBe(true);
-	}
+	await expectCursorRefused(list, UUID_TABLE_BAD_CURSORS);
 };
 
 const seedIds = () => [
@@ -168,10 +190,10 @@ describeIntegration.each(bindings)(
 		it("pages products both ways", async () => {
 			const rowIds = seedIds();
 			await seedProducts(rowIds);
-			await expectStripePaging(
-				(limit, after, before) => internal.listProducts(limit, after, before),
-				byIdDesc(rowIds),
-			);
+			const list: Lister = (limit, after, before) =>
+				internal.listProducts(limit, after, before);
+			await expectStripePaging(list, byIdDesc(rowIds));
+			await expectCursorRefused(list, UUID_TABLE_BAD_CURSORS);
 		}, 30_000);
 
 		it("pages prices both ways", async () => {
@@ -334,11 +356,41 @@ describeIntegration.each(bindings)(
 			);
 		}, 30_000);
 
-		it("serves the newest events, newest first, for an unknown ending_before", async () => {
-			const newestFirst = await seedEvents();
-			const page = await internal.listEvents(PAGE_SIZE, undefined, uuidv7());
-			expect(ids(page)).toEqual(newestFirst.slice(0, PAGE_SIZE));
-			expect(page.has_more).toBe(true);
+		it("refuses an unknown or malformed invoice line item cursor, and pages by a known one", async () => {
+			const [customerId, invoiceId] = [uuidv7(), uuidv7()];
+			await database.pool.query(
+				`insert into customers (id, first_name, email, updated_at)
+				 values ($1, 'Ada', 'ada@example.com', now())`,
+				[customerId],
+			);
+			await database.pool.query(
+				`insert into invoices (id, number, customer_id, updated_at)
+				 values ($1, 'INV-1', $2, now())`,
+				[invoiceId, customerId],
+			);
+			const { rows } = await database.pool.query<{ id: string }>(
+				`insert into invoice_line_items (invoice_id, description, quantity, unit_amount, amount)
+				 select $1, 'line ' || n, 1, 100, 100 from generate_series(1, 3) as n
+				 returning id`,
+				[invoiceId],
+			);
+			const lineIds = rows.map((row) => Number(row.id)).sort((a, b) => b - a);
+			const list: Lister = (limit, after, before) =>
+				internal.listInvoiceItems(limit, after, before, undefined);
+
+			await expectCursorRefused(list, [
+				"il_999999",
+				"999999",
+				"il_0",
+				"il_abc",
+				"il_9223372036854775808",
+				UNKNOWN_ID,
+				"",
+			]);
+			const page = await list(PAGE_SIZE, `il_${lineIds[0]}`);
+			expect(page.data.map((row) => row.id)).toEqual(
+				lineIds.slice(1).map((id) => `il_${id}`),
+			);
 		}, 30_000);
 
 		const walk = async (list: Lister, pageSize: number) => {

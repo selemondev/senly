@@ -14,6 +14,7 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"Idempotency key exceeds the maximum allowed length",
 	INVALID_UUID: "Invalid UUID format",
 	INVALID_LIMIT: "Invalid pagination limit",
+	INVALID_CURSOR: "Pagination cursor names no object in this list",
 	INVALID_STATUS: "Invalid status value",
 	INVALID_URL: "Invalid URL format",
 	URL_NOT_HTTPS: "Webhook endpoint URL must use HTTPS",
