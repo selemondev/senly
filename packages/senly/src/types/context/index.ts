@@ -1484,6 +1484,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	): Promise<SubscriptionItemsResponse>;
 	deleteSubscriptionItem(
 		item_id: string,
+		proration_behavior?: string,
 	): Promise<SubscriptionItemDeleteResponse>;
 	listSubscriptionItems(
 		limit?: number,

@@ -46,6 +46,12 @@ export const subscriptionItemUpdateSchema = z
 
 export const subscriptionItemDeleteSchema = SubscriptionItemIdRequestSchema;
 
+export const subscriptionItemDeleteQuerySchema = z
+	.object({
+		proration_behavior: ProrationBehaviorSchema.optional(),
+	})
+	.optional();
+
 export const subscriptionItemListSchema = z
 	.object({
 		limit: z.coerce.number().int().positive().max(100).default(10),
@@ -94,6 +100,9 @@ export type SubscriptionItemUpdateRequest = z.infer<
 >;
 export type SubscriptionItemDeleteRequest = z.infer<
 	typeof subscriptionItemDeleteSchema
+>;
+export type SubscriptionItemDeleteQuery = z.infer<
+	typeof subscriptionItemDeleteQuerySchema
 >;
 export type SubscriptionItemListRequest = z.infer<
 	typeof subscriptionItemListSchema
