@@ -6,13 +6,16 @@ import type { RefundStatus, WebHookTrigger } from "@senly/shared";
 import { EventsEnum, PaymentIntentStatus, WebHookStatus } from "@senly/shared";
 import { webhookDeliveryHeaders } from "@senly/webhooks";
 import type { ConnectionOptions, Job } from "bullmq";
-import { UnrecoverableError, Worker } from "bullmq";
+import { DelayedError, UnrecoverableError, Worker } from "bullmq";
 
 import { recoverPulledC2BTransaction } from "@/core/api/routes/providers/daraja-c2b";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { sweepExpiredCheckoutSessions } from "@/core/checkout/expire-session";
-import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
+import {
+	DARAJA_BREAKER_RESET_MS,
+	type ProviderCircuitBreakers,
+} from "@/core/circuit-breaker";
 import { now, realClock } from "@/core/context/clock";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
@@ -141,6 +144,12 @@ export const workerOpts = (connection: ConnectionOptions, key: string) => {
 		limiter: mechanics.limiter,
 	};
 };
+
+const isBreakerOpen = (error: unknown): boolean =>
+	typeof error === "object" &&
+	error !== null &&
+	"code" in error &&
+	error.code === "EOPENBREAKER";
 
 export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 	const {
@@ -607,7 +616,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 
 	const paymentWorker = new Worker<PaymentJobData>(
 		getQueueName("QUEUE_PAYMENT", prefix),
-		async (job: Job<PaymentJobData>) => {
+		async (job: Job<PaymentJobData>, token?: string) => {
 			switch (job.data.type) {
 				case "payment_initiation":
 					return handlePaymentInitiation(
@@ -617,7 +626,14 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						queues,
 						breakers,
 						darajaClientFor,
-					);
+					).catch(async (error: unknown) => {
+						if (!isBreakerOpen(error)) throw error;
+						await job.moveToDelayed(
+							realClock.now().getTime() + DARAJA_BREAKER_RESET_MS,
+							token,
+						);
+						throw new DelayedError();
+					});
 				case "callback":
 					return handlePaymentCallback(
 						job.data.data,
