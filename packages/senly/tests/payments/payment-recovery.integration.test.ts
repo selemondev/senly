@@ -3,6 +3,7 @@ import {
 	CollectionMethod,
 	Currency,
 	PaymentIntentStatus,
+	PaymentProviders,
 	Price,
 	Product,
 } from "@senly/shared";
@@ -20,11 +21,24 @@ import {
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { payCheckoutSessionByPublicToken } from "@/core/api/routes/checkout-sessions/index";
 import { initiatePaymentByToken } from "@/core/api/routes/pay";
+import {
+	confirmPaymentIntent,
+	updatePaymentIntent,
+} from "@/core/api/routes/payment-intents/index";
 import { stripPrefix } from "@/core/db/utils";
+import { processStkCallback } from "@/core/providers/daraja/process";
 import { createQueues } from "@/core/queue/queues/queue.config";
+import {
+	handlePaymentCallbackDurable,
+	handlePaymentInitiation,
+	handlePaymentStatusCheck,
+} from "@/core/queue/workers/worker";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
-import type { InternalQueues } from "@/core/types/queues.interface";
+import type {
+	InternalQueues,
+	PaymentStatusCheckJobData,
+} from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -203,6 +217,13 @@ describe.skipIf(skip !== null)(
 			vi
 				.spyOn(queues.payment, "add")
 				.mockRejectedValueOnce(new Error("Connection is closed."));
+		const capturedMinor = async () => {
+			const { rows } = await kit.pool.query<{ total: string | null }>(
+				`select sum(amount)::text as total from ledger_entries
+				  where source_type = 'payment_intent' and account = 'MPESA_CLEARING' and direction = 'DEBIT'`,
+			);
+			return Number(rows[0]?.total ?? 0);
+		};
 
 		test("a pay-link payment whose enqueue failed queues a prompt when the customer taps Pay again", async () => {
 			const customer = await seedCustomer();
@@ -280,6 +301,144 @@ describe.skipIf(skip !== null)(
 				secondOk: true,
 				intents: [PaymentIntentStatus.FAILED, PaymentIntentStatus.PROCESSING],
 				queuedPrompts: 1,
+			});
+		});
+
+		test("the captured amount equals the amount the customer was prompted for and paid", async () => {
+			const customer = await seedCustomer();
+			const intent = await kit.internalAdapter.createPaymentIntent({
+				amount: 1_000,
+				currency: Currency.KES,
+				phone_number: "+254712345678",
+				customer_id: customer.id,
+				provider: PaymentProviders.DARAJA,
+			});
+			const confirm = (key: string) =>
+				callRoute(confirmPaymentIntent(rateLimiters), {
+					params: { id: intent.id },
+					body: {},
+					headers: { "idempotency-key": key },
+				});
+			const realAdd = queues.payment.add.bind(queues.payment);
+			vi.spyOn(queues.payment, "add").mockImplementationOnce(
+				async (...args: Parameters<typeof realAdd>) => {
+					await realAdd(...args);
+					throw new Error("Command timed out");
+				},
+			);
+
+			const firstConfirm = await confirm("confirm-1");
+			const edit = await callRoute(updatePaymentIntent(rateLimiters), {
+				params: { id: intent.id },
+				body: { amount: 1_500 },
+			});
+			const secondConfirm = await confirm("confirm-2");
+
+			const breakers = {
+				darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
+			} as never;
+			const pushed: number[] = [];
+			const daraja = () =>
+				({
+					stkPush: async ({ amount }: { amount: number }) => {
+						pushed.push(amount);
+						return {
+							MerchantRequestID: `mr_${pushed.length}`,
+							CheckoutRequestID: `ws_CO_${pushed.length}`,
+							ResponseCode: "0",
+							ResponseDescription: "Accepted",
+							CustomerMessage: "Accepted",
+						};
+					},
+					stkQuery: async ({
+						checkout_request_id,
+					}: {
+						checkout_request_id: string;
+					}) => ({
+						ResponseCode: "0",
+						ResponseDescription: "accepted",
+						MerchantRequestID: checkout_request_id.replace("ws_CO_", "mr_"),
+						CheckoutRequestID: checkout_request_id,
+						ResultCode: "0",
+						ResultDesc: "The service request is processed successfully.",
+					}),
+				}) as never;
+			const jobs = async (type: string) =>
+				(await queues.payment.getJobs(["waiting", "delayed", "prioritized"]))
+					.filter((job) => job?.data.type === type)
+					.sort((a, b) => a!.timestamp - b!.timestamp);
+			const drainCallbacks = async () => {
+				for (const job of await jobs("callback")) {
+					await job!.remove();
+					await handlePaymentCallbackDurable(
+						job!.data.data,
+						context,
+						kit.internalAdapter,
+						kit.adapter,
+						DEFAULT_VERSION,
+						{ queues, breakers, darajaClientFor: daraja },
+					);
+				}
+			};
+
+			for (const job of await jobs("payment_initiation")) {
+				await handlePaymentInitiation(
+					job!.data.data,
+					context,
+					kit.internalAdapter,
+					queues,
+					breakers,
+					daraja,
+				);
+			}
+			for (const [index, amount] of pushed.entries()) {
+				await processStkCallback(context, {
+					Body: {
+						stkCallback: {
+							MerchantRequestID: `mr_${index + 1}`,
+							CheckoutRequestID: `ws_CO_${index + 1}`,
+							ResultCode: 0,
+							ResultDesc: "The service request is processed successfully.",
+							CallbackMetadata: {
+								Item: [
+									{ Name: "Amount", Value: amount / 100 },
+									{ Name: "MpesaReceiptNumber", Value: `TKPAY10AB${index}` },
+									{ Name: "TransactionDate", Value: 20261105120000 },
+									{ Name: "PhoneNumber", Value: 254712345678 },
+								],
+							},
+						},
+					},
+				});
+			}
+			await drainCallbacks();
+			for (const job of await jobs("status_check")) {
+				await handlePaymentStatusCheck(
+					job!.data.data as PaymentStatusCheckJobData,
+					context,
+					kit.internalAdapter,
+					queues,
+					breakers,
+					daraja,
+				);
+			}
+			await drainCallbacks();
+
+			expect({
+				firstConfirmOk: firstConfirm.ok,
+				editOk: edit.ok,
+				secondConfirmOk: secondConfirm.ok,
+				pushed,
+				status: (await kit.internalAdapter.findPaymentIntentById(intent.id))
+					?.status,
+				captured: await capturedMinor(),
+			}).toEqual({
+				firstConfirmOk: false,
+				editOk: true,
+				secondConfirmOk: true,
+				pushed: [1_500],
+				status: PaymentIntentStatus.SUCCEEDED,
+				captured: 1_500,
 			});
 		});
 	},
