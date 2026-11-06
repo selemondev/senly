@@ -5,6 +5,7 @@ import type { JobsOptions } from "bullmq";
 
 import { currentClock, now, realClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
+import type { WebhookDeliveryResponse } from "@/core/schemas";
 import type {
 	C2BConfirmationVerificationJobData,
 	C2BTransactionStatusVerificationJobData,
@@ -47,6 +48,50 @@ export const enqueueWebhookDelivery = async (
 		jobId: `wh-${data.delivery_id}`,
 		...opts,
 	});
+};
+
+export const webhookDeliveryJobData = (
+	delivery: WebhookDeliveryResponse,
+	fallbackApiVersion: string,
+): WebhookDeliveryJobData => ({
+	delivery_id: delivery.id,
+	endpoint_id: stripPrefix(delivery.endpoint_id),
+	event_id: stripPrefix(delivery.event_id),
+	url: delivery.url,
+	payload: delivery.payload,
+	event_type: delivery.payload.type as WebhookDeliveryJobData["event_type"],
+	api_version:
+		(delivery.payload.api_version as string | undefined) ?? fallbackApiVersion,
+	trigger: delivery.trigger,
+});
+
+export const replayWebhookDeliveryJob = async (
+	queues: InternalQueues,
+	data: WebhookDeliveryJobData,
+) => {
+	await queues.webhook.remove(`wh-${data.delivery_id}`);
+	return enqueueWebhookDelivery(queues, data);
+};
+
+export const requeueWebhookDelivery = async (
+	queues: InternalQueues,
+	data: WebhookDeliveryJobData,
+) => {
+	const jobId = `wh-${data.delivery_id}`;
+	const state = await queues.webhook.getJobState(jobId);
+	if (state === "failed") {
+		const failed = await queues.webhook.getJob(jobId);
+		if (
+			failed?.finishedOn !== undefined &&
+			failed.finishedOn > realClock.now().getTime() - 60_000
+		) {
+			return;
+		}
+	}
+	if (state === "completed" || state === "failed") {
+		return replayWebhookDeliveryJob(queues, data);
+	}
+	return enqueueWebhookDelivery(queues, data);
 };
 
 export const enqueueWebhookReconciliation = async (

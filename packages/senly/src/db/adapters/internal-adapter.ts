@@ -11253,12 +11253,16 @@ export const createInternalAdapter = (
 				next_retry_at?: number | null;
 				delivered_at?: number | null;
 			},
+			expectedAttempts?: number,
 		) => {
 			const result = await update(
 				"webhook_deliveries",
 				[
 					{ field: "id", value: deliveryId },
 					{ field: "status", value: expectedStatuses, operator: "in" },
+					...(expectedAttempts === undefined
+						? []
+						: [{ field: "attempts", value: expectedAttempts }]),
 				],
 				{
 					status: data.status,
@@ -11286,14 +11290,31 @@ export const createInternalAdapter = (
 		retryWebhookDelivery: async (deliveryId: string) => {
 			const result = await update(
 				"webhook_deliveries",
-				[{ field: "id", value: deliveryId }],
+				[
+					{ field: "id", value: deliveryId },
+					{
+						field: "status",
+						value: WebHookStatus.PROCESSING,
+						operator: "ne",
+					},
+				],
 				{
 					status: WebHookStatus.PENDING,
+					attempts: 0,
 					next_retry_at: realClock.now(),
 				},
 			);
-			if (!result) throw new Error(`Webhook delivery ${deliveryId} not found`);
-			return webhookDeliveryResponse(result);
+			if (result) return webhookDeliveryResponse(result);
+			const existing = await findOne("webhook_deliveries", [
+				{ field: "id", value: deliveryId },
+			]);
+			if (!existing)
+				throw new Error(`Webhook delivery ${deliveryId} not found`);
+			throw new ApiError(
+				`Webhook delivery ${addPrefix("webhook_deliveries", deliveryId)} is being sent; replay it after this attempt finishes`,
+				"WEBHOOK_DELIVERY_IN_PROGRESS",
+				409,
+			);
 		},
 
 		createAuditLog: async (log) => {
@@ -11740,73 +11761,6 @@ export const createInternalAdapter = (
 			await removeMany("checkout_session_line_items", [
 				{ field: "session_id", value: sessionId },
 			]);
-		},
-
-		replayWebhookDelivery: async (eventId: string, endpointId: string) => {
-			const event = await findOne("events", [{ field: "id", value: eventId }]);
-			if (!event) throw new Error(`Event ${eventId} not found`);
-
-			const endpoint = await findOne("webhook_endpoints", [
-				{ field: "id", value: endpointId },
-			]);
-			if (!endpoint)
-				throw new Error(`Webhook endpoint ${endpointId} not found`);
-
-			const timestamps = createTimestampPair();
-			const result = await create("webhook_deliveries", {
-				endpoint_id: endpointId,
-				event_id: eventId,
-				url: endpoint.url,
-				payload: event.data,
-				status: WebHookStatus.PENDING,
-				trigger: WebHookTrigger.MANUAL,
-				attempts: 0,
-				...timestamps,
-			});
-
-			return webhookDeliveryResponse(result);
-		},
-
-		replayFailedDeliveriesForEndpoint: async (endpointId: string) => {
-			const endpoint = await findOne("webhook_endpoints", [
-				{ field: "id", value: endpointId },
-			]);
-			if (!endpoint)
-				throw new Error(`Webhook endpoint ${endpointId} not found`);
-
-			const failedDeliveries = await findMany("webhook_deliveries", [
-				{ field: "endpoint_id", value: endpointId },
-				{ field: "status", value: WebHookStatus.FAILED },
-			]);
-
-			const replayed: DbWebhookDelivery[] = [];
-
-			for (const delivery of failedDeliveries) {
-				const event = await findOne("events", [
-					{ field: "id", value: delivery.event_id },
-				]);
-				if (!event) continue;
-
-				const timestamps = createTimestampPair();
-				const result = await create("webhook_deliveries", {
-					endpoint_id: endpointId,
-					event_id: delivery.event_id,
-					url: endpoint.url,
-					payload: event.data,
-					status: WebHookStatus.PENDING,
-					trigger: WebHookTrigger.MANUAL,
-					attempts: 0,
-					...timestamps,
-				});
-				replayed.push(result);
-			}
-
-			return {
-				object: "list",
-				data: replayed,
-				replayed_count: replayed.length,
-				endpoint_id: endpointId,
-			};
 		},
 
 		createSubscriptionSchedule: async (schedule: {

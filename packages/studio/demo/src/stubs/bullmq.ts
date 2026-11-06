@@ -22,6 +22,14 @@ export class Queue {
 		return null;
 	}
 
+	async getJobState(): Promise<string> {
+		return "unknown";
+	}
+
+	async remove(): Promise<number> {
+		return 0;
+	}
+
 	async getJobs(): Promise<never[]> {
 		return [];
 	}
