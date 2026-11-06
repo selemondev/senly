@@ -4,7 +4,7 @@ import { ZodError } from "zod";
 
 import { CircuitBreaker } from "@/core/circuit-breaker";
 import { createDarajaClient } from "@/core/providers/daraja/client";
-import { getToken } from "@/core/providers/daraja/constant";
+import { getToken, invalidateToken } from "@/core/providers/daraja/constant";
 import {
 	classifyProviderInitiationFailure,
 	DARAJA_INVALID_RESPONSE_CODE,
@@ -255,7 +255,11 @@ describe("a failure raised before the request is sent", () => {
 				);
 			}),
 		);
-		initFetch({ baseURL: "https://sandbox.safaricom.test", getToken });
+		initFetch({
+			baseURL: "https://sandbox.safaricom.test",
+			getToken,
+			invalidateToken,
+		});
 		return requested;
 	};
 
