@@ -4,6 +4,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	INTERNAL_ERROR: "An internal processing error occurred",
 	SERVICE_UNAVAILABLE: "Service is temporarily unavailable",
 	DATABASE_UNAVAILABLE: "Database connection is unavailable",
+	DATABASE_TRANSACTIONS_REQUIRED:
+		"The operation needs a database transaction that this server cannot open",
 	RATE_LIMIT_EXCEEDED: "Rate limit exceeded. Retry after the indicated time",
 	INVALID_JSON: "Request body contains invalid JSON",
 	INVALID_FIELD_TYPE: "One or more fields have an invalid type",

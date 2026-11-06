@@ -515,19 +515,22 @@ export const drizzleAdapter = (
 			adapterName: "Drizzle Adapter",
 			supportsUUIDs: runtime.supportsUUIDs,
 			supportsArrays: runtime.supportsArrays,
-			transaction: (cb) =>
-				runtime.transaction((tx) => {
-					const adapter = createAdapterFactory({
-						config: adapterOptions!.config,
-						adapter: createQueryAdapter(tx),
-					})(lazyOptions!);
-					return cb({
-						...adapter,
-						savepoint: createSavepointRunner((statement) =>
-							tx.client.execute(sql.raw(statement)),
-						),
-					});
-				}),
+			transaction:
+				typeof runtime.client.transaction === "function"
+					? (cb) =>
+							runtime.transaction((tx) => {
+								const adapter = createAdapterFactory({
+									config: adapterOptions!.config,
+									adapter: createQueryAdapter(tx),
+								})(lazyOptions!);
+								return cb({
+									...adapter,
+									savepoint: createSavepointRunner((statement) =>
+										tx.client.execute(sql.raw(statement)),
+									),
+								});
+							})
+					: false,
 		},
 		adapter: createQueryAdapter(runtime),
 	};
