@@ -35,6 +35,7 @@ const CORE_NAMESPACE_KEYS = new Set([
 const RESERVED_BILLING_NAMESPACE_KEYS = new Set([
 	...CORE_NAMESPACE_KEYS,
 	"handler",
+	"close",
 	"options",
 	"then",
 	...Object.getOwnPropertyNames(Object.prototype),

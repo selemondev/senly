@@ -26,18 +26,22 @@ const senlyRuntime = (): SenlyRuntime => {
 export interface RunningSenly {
 	/** Closes `close` when this instance is replaced; closers run last-registered first. */
 	own(close: Close): void;
+	close: Close;
 }
 
 /** Makes the caller the process's running Senly instance after closing the instance it replaces. */
 export const replaceRunningSenly = async (): Promise<RunningSenly> => {
 	const runtime = senlyRuntime();
 	const closers: Close[] = [];
-	let closed = false;
-	const close = async () => {
-		closed = true;
-		for (const closer of closers.splice(0).reverse()) {
-			await Promise.allSettled([closer()]);
-		}
+	let closing: Promise<void> | undefined;
+	const close = (): Promise<void> => {
+		if (runtime.close === close) runtime.close = undefined;
+		closing ??= (async () => {
+			for (const closer of closers.splice(0).reverse()) {
+				await Promise.allSettled([closer()]);
+			}
+		})();
+		return closing;
 	};
 	const previous = runtime.close;
 	runtime.close = close;
@@ -50,9 +54,10 @@ export const replaceRunningSenly = async (): Promise<RunningSenly> => {
 	}
 	return {
 		own(closer) {
-			if (closed) void Promise.allSettled([closer()]);
+			if (closing) void Promise.allSettled([closer()]);
 			else closers.push(closer);
 		},
+		close,
 	};
 };
 

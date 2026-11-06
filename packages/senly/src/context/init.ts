@@ -1,5 +1,6 @@
 import type { EmailAdapter } from "@senly/email";
 import { SenlyError, TestClocksDisabledError } from "@senly/errors";
+import { flushRuntimeLogs } from "@senly/logger";
 import { isDevelopment, isStudioRun } from "@senly/std-env";
 
 import { getAdapter } from "@/core/db/adapters/get-adapter";
@@ -84,12 +85,14 @@ export const init = async <Options extends SenlyOptions>(
 	options: Options,
 ): Promise<PaymentContext<Options>> => {
 	const running = await replaceRunningSenly();
+	running.own(flushRuntimeLogs);
 	resetRedis();
 	const redisConnection = initializeRedis(options.redis);
 
 	const adapter = await getAdapter(options);
 
 	const ctx = await createPaymentContext(adapter, options);
+	ctx.close = running.close;
 	const runtimeCtx = ctx as unknown as PaymentContext;
 
 	const queueConnection = resolveQueueConnection(

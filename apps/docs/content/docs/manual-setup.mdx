@@ -171,3 +171,18 @@ Studio opens in your browser with your customers, subscriptions, and checkouts, 
 
 </Step>
 </Steps>
+
+## Shut down
+
+`billing.close()` stops taking new jobs, waits for running jobs to finish, then closes the queues and sends buffered log records to the drains.
+
+The app calls `close()` when the host stops it, for example on `SIGTERM` during a deploy.
+
+```ts twoslash title="src/server.ts"
+import { billing } from "./billing";
+
+process.on("SIGTERM", async () => {
+	await billing.close();
+	process.exit(0);
+});
+```
