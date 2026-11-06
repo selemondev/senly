@@ -136,6 +136,7 @@ import {
 	SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
 } from "@/core/subscriptions/proration";
 import type {
+	AdapterList,
 	CheckoutSessionLineAmount,
 	InternalAdapter,
 	TestClockDueEvent,
@@ -3370,7 +3371,6 @@ export const createInternalAdapter = (
 				object: "list" as const,
 				data: results.map(agentIdentityResponse),
 				has_more: hasMore,
-				url: "/v1/agents/identities",
 			};
 		},
 
@@ -3441,7 +3441,6 @@ export const createInternalAdapter = (
 				object: "list" as const,
 				data: results.map(agentAuthorizationPolicyResponse),
 				has_more: hasMore,
-				url: "/v1/agents/policies",
 			};
 		},
 
@@ -3609,7 +3608,7 @@ export const createInternalAdapter = (
 				phone_number?: string;
 				external_id?: string;
 			},
-		): Promise<CustomerListResponse> => {
+		): Promise<AdapterList<CustomerListResponse>> => {
 			const filters: Where[] = [{ field: "deleted", value: false }];
 			if (where?.email)
 				filters.push({
@@ -3630,7 +3629,6 @@ export const createInternalAdapter = (
 				object: "list",
 				data: data.map((c) => customerResponse(c, c.payment_method_id ?? null)),
 				has_more: hasMore,
-				url: "/v1/customers",
 			};
 		},
 
@@ -3859,7 +3857,7 @@ export const createInternalAdapter = (
 			starting_after?: string,
 			ending_before?: string,
 			where?: { active?: boolean },
-		): Promise<ProductListResponse> => {
+		): Promise<AdapterList<ProductListResponse>> => {
 			if (starting_after && ending_before) {
 				throw new Error(
 					"Cannot use both starting_after and ending_before. They are mutually exclusive, please either use `starting_after` or `ending_before`",
@@ -3897,7 +3895,6 @@ export const createInternalAdapter = (
 					),
 				),
 				has_more: hasMore,
-				url: "/v1/products",
 			};
 		},
 		findActiveProducts: async (): Promise<ProductResponse[]> => {
@@ -4035,7 +4032,7 @@ export const createInternalAdapter = (
 				type?: string;
 				pricing_model?: string;
 			},
-		): Promise<PriceListResponse> => {
+		): Promise<AdapterList<PriceListResponse>> => {
 			if (starting_after && ending_before) {
 				throw new Error(
 					"Cannot use both starting_after and ending_before. They are mutually exclusive, please either use `starting_after` or `ending_before`",
@@ -4068,7 +4065,6 @@ export const createInternalAdapter = (
 				object: "list",
 				data: rows.map((price) => priceResponse(price)),
 				has_more: hasMore,
-				url: "/v1/prices",
 			};
 		},
 
@@ -4552,7 +4548,7 @@ export const createInternalAdapter = (
 			starting_after?: string,
 			ending_before?: string,
 			where?: { customer_id?: string; provider?: Providers },
-		): Promise<PaymentMethodListResponse> => {
+		): Promise<AdapterList<PaymentMethodListResponse>> => {
 			const pageSize = limit ?? 10;
 
 			const filters: Where[] = [{ field: "deleted", value: false }];
@@ -4573,7 +4569,6 @@ export const createInternalAdapter = (
 				object: "list",
 				data: rows.map((pm) => paymentMethodResponse(pm)),
 				has_more: hasMore,
-				url: "/v1/payment_methods",
 			};
 		},
 
@@ -4797,7 +4792,6 @@ export const createInternalAdapter = (
 			object: "list";
 			data: DiscountResponse[];
 			has_more: boolean;
-			url: string;
 		}> => {
 			const filters: Where[] = [{ field: "deleted", value: false }];
 
@@ -4851,7 +4845,6 @@ export const createInternalAdapter = (
 				object: "list",
 				data,
 				has_more: hasMore,
-				url: "/v1/discounts",
 			};
 		},
 
@@ -5030,7 +5023,7 @@ export const createInternalAdapter = (
 				invoice_id?: string;
 				subscription_id?: string;
 			},
-		): Promise<DiscountRedemptionListResponse> => {
+		): Promise<AdapterList<DiscountRedemptionListResponse>> => {
 			const filters: Where[] = [];
 			if (where?.discount_id)
 				filters.push({ field: "discount_id", value: where.discount_id });
@@ -5056,7 +5049,6 @@ export const createInternalAdapter = (
 				object: "list",
 				data: data.map((redemption) => discountRedemptionResponse(redemption)),
 				has_more: hasMore,
-				url: "/v1/discount_redemptions",
 			};
 		},
 
@@ -6197,7 +6189,7 @@ export const createInternalAdapter = (
 				customer_id?: string;
 				status?: string;
 			},
-		): Promise<SubscriptionListResponse> => {
+		): Promise<AdapterList<SubscriptionListResponse>> => {
 			const filters: Where[] = [];
 			if (where?.customer_id)
 				filters.push({ field: "customer_id", value: where.customer_id });
@@ -6217,7 +6209,6 @@ export const createInternalAdapter = (
 					object: "list",
 					data: [],
 					has_more: false,
-					url: "/v1/subscriptions",
 				};
 			}
 
@@ -6250,7 +6241,6 @@ export const createInternalAdapter = (
 				object: "list",
 				data: subscriptions,
 				has_more: hasMore,
-				url: "/v1/subscriptions",
 			};
 		},
 
@@ -6837,7 +6827,6 @@ export const createInternalAdapter = (
 				object: "list" as const,
 				data: results.map(subscriptionItemBasicResponse),
 				has_more: hasMore,
-				url: "/v1/subscription_items",
 			};
 		},
 
@@ -6948,7 +6937,7 @@ export const createInternalAdapter = (
 			starting_after,
 			ending_before,
 			where,
-		): Promise<SubscriptionSeatListResponse> => {
+		): Promise<AdapterList<SubscriptionSeatListResponse>> => {
 			const filters: Where[] = [
 				{ field: "subscription_item_id", value: subscriptionItemId },
 			];
@@ -6968,7 +6957,6 @@ export const createInternalAdapter = (
 				object: "list" as const,
 				data: results.map(subscriptionSeatResponse),
 				has_more: hasMore,
-				url: "/v1/subscription_seats",
 			};
 		},
 
@@ -7090,7 +7078,6 @@ export const createInternalAdapter = (
 				object: "list" as const,
 				data: await buildInvoiceResponsesWithLines(results, findMany),
 				has_more: hasMore,
-				url: "/v1/invoices",
 			};
 		},
 
@@ -7487,7 +7474,6 @@ export const createInternalAdapter = (
 				object: "list" as const,
 				data: results.map(lineItemResponse),
 				has_more: hasMore,
-				url: "/v1/invoice_line_items",
 			};
 		},
 
@@ -7644,7 +7630,6 @@ export const createInternalAdapter = (
 				object: "list" as const,
 				data: results.map(paymentIntentResponse),
 				has_more: hasMore,
-				url: "/v1/payment_intents",
 			};
 		},
 
@@ -7992,7 +7977,6 @@ export const createInternalAdapter = (
 				object: "list" as const,
 				data: results.map(refundResponse),
 				has_more: hasMore,
-				url: "/v1/refunds",
 			};
 		},
 
@@ -8086,8 +8070,7 @@ export const createInternalAdapter = (
 				object: "list" as const,
 				data: results.map(benefitResponse),
 				has_more: hasMore,
-				url: "/v1/benefits",
-			} satisfies BenefitListResponse;
+			} satisfies AdapterList<BenefitListResponse>;
 		},
 
 		findProductBenefit: async (productId, benefitId) => {
@@ -8155,7 +8138,6 @@ export const createInternalAdapter = (
 				object: "list" as const,
 				data,
 				has_more: false,
-				url: `/v1/products/${addPrefix("products", productId)}/benefits`,
 			};
 		},
 
@@ -8726,8 +8708,7 @@ export const createInternalAdapter = (
 				object: "list" as const,
 				data: results.map(licenseKeyActivationResponse),
 				has_more: false,
-				url: "/v1/license_key_activations",
-			} satisfies LicenseKeyActivationListResponse;
+			} satisfies AdapterList<LicenseKeyActivationListResponse>;
 		},
 
 		deleteLicenseKeyActivation: async (activationId) => {
@@ -8761,8 +8742,7 @@ export const createInternalAdapter = (
 				object: "list" as const,
 				data: results.map(licenseKeyResponse),
 				has_more: hasMore,
-				url: "/v1/license_keys",
-			} satisfies LicenseKeyListResponse;
+			} satisfies AdapterList<LicenseKeyListResponse>;
 		},
 
 		createMeter: async (input: MeterCreate): Promise<MeterResponse> => {
@@ -8863,7 +8843,7 @@ export const createInternalAdapter = (
 			startingAfter,
 			endingBefore,
 			where,
-		): Promise<MeterListResponse> => {
+		): Promise<AdapterList<MeterListResponse>> => {
 			const filters: Where[] = [];
 			if (where?.active !== undefined) {
 				filters.push({ field: "active", value: where.active });
@@ -8880,7 +8860,6 @@ export const createInternalAdapter = (
 				object: "list",
 				data: results.map(meterResponse),
 				has_more: hasMore,
-				url: "/v1/meters",
 			};
 		},
 
@@ -9016,7 +8995,7 @@ export const createInternalAdapter = (
 			startingAfter,
 			endingBefore,
 			where,
-		): Promise<UsageEventListResponse> => {
+		): Promise<AdapterList<UsageEventListResponse>> => {
 			const filters: Where[] = [];
 			if (where?.customer_id) {
 				filters.push({ field: "customer_id", value: where.customer_id });
@@ -9054,7 +9033,6 @@ export const createInternalAdapter = (
 				object: "list",
 				data: rows.map(usageEventResponse),
 				has_more: hasMore,
-				url: "/v1/meter_events",
 			};
 		},
 
@@ -9347,7 +9325,6 @@ export const createInternalAdapter = (
 				object: "list" as const,
 				data: results.map(agentQuoteResponse),
 				has_more: hasMore,
-				url: "/v1/agents/quotes",
 			};
 		},
 
@@ -9490,7 +9467,6 @@ export const createInternalAdapter = (
 				object: "list" as const,
 				data: results.map(agentOrderResponse),
 				has_more: hasMore,
-				url: "/v1/agents/orders",
 			};
 		},
 		createAgentOrderApproval: async (approval) => {
@@ -9526,8 +9502,7 @@ export const createInternalAdapter = (
 				object: "list",
 				data: results.map(agentOrderApprovalResponse),
 				has_more: false,
-				url: `/v1/agents/orders/${addPrefix("agent_orders", orderId)}/approvals`,
-			} satisfies AgentOrderApprovalListResponse;
+			} satisfies AdapterList<AgentOrderApprovalListResponse>;
 		},
 
 		createUsageRecord: async (record: {
@@ -9635,7 +9610,6 @@ export const createInternalAdapter = (
 				object: "list" as const,
 				data: rows.map(usageRecordResponse),
 				has_more: hasMore,
-				url: "/v1/usage_records",
 			};
 		},
 
@@ -9820,7 +9794,6 @@ export const createInternalAdapter = (
 				object: "list" as const,
 				data: rows.map(eventResponse),
 				has_more: hasMore,
-				url: "/v1/events",
 			};
 		},
 
@@ -10026,7 +9999,6 @@ export const createInternalAdapter = (
 				object: "list" as const,
 				data: results.map(webhookEndpointResponse),
 				has_more: hasMore,
-				url: "/v1/webhook_endpoints",
 			};
 		},
 
@@ -10095,7 +10067,6 @@ export const createInternalAdapter = (
 				object: "list" as const,
 				data: results.map(webhookDeliveryResponse),
 				has_more: hasMore,
-				url: "/v1/webhook_deliveries",
 			};
 		},
 
@@ -10306,7 +10277,6 @@ export const createInternalAdapter = (
 				object: "list" as const,
 				data: results.map(auditLogResponse),
 				has_more: hasMore,
-				url: "/v1/audit_logs",
 			};
 		},
 
@@ -10606,7 +10576,6 @@ export const createInternalAdapter = (
 				object: "list" as const,
 				data,
 				has_more: hasMore,
-				url: "/v1/checkout_sessions",
 			};
 		},
 
@@ -10680,7 +10649,6 @@ export const createInternalAdapter = (
 				data: results.map(checkoutSessionLineItemResponse),
 				has_more: hasMore,
 				session_id: sessionId,
-				url: "/v1/checkout_sessions_line_items",
 			};
 		},
 
@@ -10862,7 +10830,6 @@ export const createInternalAdapter = (
 				object: "list" as const,
 				data: rows.map(subscriptionScheduleResponse),
 				has_more: hasMore,
-				url: "/v1/subscription_schedules",
 			};
 		},
 

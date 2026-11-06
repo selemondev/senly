@@ -1695,6 +1695,7 @@ describe("github listRepositories endpoint", () => {
 					paid_plan: null,
 				},
 			],
+			url: "/github/internal/repositories",
 		});
 	});
 

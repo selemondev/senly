@@ -961,7 +961,7 @@ export const listWebhookEndpoints = (rateLimiter: RateLimiters) =>
 										object: "list",
 										data: [webhookEndpointExample],
 										has_more: false,
-										url: "/v1/webhook_endpoints",
+										url: "/api/billing/webhook-endpoints",
 									},
 								},
 							},
