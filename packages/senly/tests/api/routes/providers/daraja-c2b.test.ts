@@ -498,6 +498,7 @@ describe("Pull Transactions recovery convergence", () => {
 			provider: PaymentProviders.DARAJA,
 			provider_transaction_id: recovered.callback.transaction_id,
 			matched_invoice_id: recovered.invoice_id,
+			raw_payload: {},
 		});
 		expect(internalAdapter.receipts.size).toBe(1);
 
@@ -541,14 +542,14 @@ describe("Daraja C2B confirmation trust", () => {
 		expect(lookup).not.toHaveBeenCalled();
 	});
 
-	test("holds a confirmation that must be verified with Pull without matching its invoice", async () => {
+	test("holds a confirmation that must be verified without matching its invoice", async () => {
 		const internalAdapter = new FakeInternalAdapter();
 		const lookup = vi.spyOn(internalAdapter, "findInvoiceByNumber");
 
 		const result = await processC2BConfirmation(
 			{ internalAdapter } as never,
 			buildC2BConfirmationFromPull(pullRow, { shortCode: "123456" }),
-			{ verifyWithPull: true },
+			{ holdForVerification: true },
 		);
 
 		expect(result.pending_verification).toBe(true);

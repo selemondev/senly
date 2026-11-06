@@ -182,6 +182,27 @@ export const PAYMENT_TEMPLATES = [
 		},
 	},
 	{
+		id: "c2b_transaction_status_verification",
+		label: "Check paybill payment status",
+		name: `payment:c2b_status_verify:${DARAJA}`,
+		data: {
+			type: "c2b_transaction_status_verification",
+			data: {
+				transaction_id: RECEIPT,
+				attempt: 0,
+				confirmation: {
+					TransactionType: "Pay Bill",
+					TransID: RECEIPT,
+					TransTime: "20261013101523",
+					TransAmount: "1500",
+					BusinessShortCode: "600000",
+					BillRefNumber: "INV-0042",
+					MSISDN: "2547 ***** 126",
+				},
+			},
+		},
+	},
+	{
 		id: "status_poll",
 		label: "Poll stuck payments",
 		name: "poll-stuck-payments",

@@ -39,7 +39,10 @@ import {
 	buildDarajaStkEventFingerprint,
 	DARAJA_PROVIDER_ACCOUNT_ID,
 } from "./idempotency";
-import { findIssuedTransactionStatusQuery } from "./status-query";
+import {
+	findIssuedTransactionStatusQuery,
+	recordC2BContradiction,
+} from "./status-query";
 import { formatDarajaTimestamp } from "./time";
 import type {
 	C2BCallbackBody,
@@ -72,6 +75,7 @@ export type ProcessDarajaCallbackResult =
 			matched: boolean;
 			duplicate?: boolean;
 			transaction_id?: string;
+			c2b_settlement?: C2BCallbackBody;
 			result: ParsedTransactionStatusResult;
 			rejection?: TransactionStatusResultRejection;
 	  }
@@ -367,7 +371,57 @@ export const processStkCallback = async (
 };
 
 export type TransactionStatusResultRejection =
-	"unknown_originator_conversation";
+	| "unknown_originator_conversation"
+	| "c2b_not_confirmed"
+	| "c2b_contradicted";
+
+const INITIATOR_ERROR_RESULT_CODES = new Set([21, 2001, 2028, 8006]);
+
+type C2BStatusVerdict =
+	| { kind: "confirmed"; settlement: C2BCallbackBody }
+	| { kind: "contradicted" }
+	| { kind: "unchecked" };
+
+const PENDING_TRANSACTION_STATUSES = {
+	initiated: true,
+	authorized: true,
+	"pending authorized": true,
+} satisfies Record<string, true>;
+
+const judgeC2BConfirmation = (
+	confirmation: C2BCallbackBody,
+	result: ParsedTransactionStatusResult,
+): C2BStatusVerdict => {
+	if (result.result_code !== 0) {
+		return INITIATOR_ERROR_RESULT_CODES.has(result.result_code)
+			? { kind: "unchecked" }
+			: { kind: "contradicted" };
+	}
+	const receipt = result.receipt_no ?? result.transaction_id;
+	const status = result.transaction_status?.trim().toLowerCase();
+	if (!receipt || !status) return { kind: "unchecked" };
+	if (receipt !== confirmation.TransID) return { kind: "contradicted" };
+	if (Object.hasOwn(PENDING_TRANSACTION_STATUSES, status)) {
+		return { kind: "unchecked" };
+	}
+	const creditParty = result.result_parameters.CreditPartyName;
+	if (
+		status !== "completed" ||
+		(creditParty !== undefined &&
+			creditParty.split("-")[0]?.trim() !==
+				confirmation.BusinessShortCode.trim())
+	) {
+		return { kind: "contradicted" };
+	}
+	if (result.amount === undefined) return { kind: "unchecked" };
+	return {
+		kind: "confirmed",
+		settlement: {
+			...confirmation,
+			TransAmount: String(minorUnitsToShillings(result.amount)),
+		},
+	};
+};
 
 // STRUCTURAL: takes the raw body from the shared callback route; the transaction-status decoder types it.
 export const processTransactionStatusResult = async (
@@ -399,6 +453,42 @@ export const processTransactionStatusResult = async (
 			matched: false,
 			result,
 			rejection: "unknown_originator_conversation" as const,
+		};
+	}
+
+	if (issuedQuery.c2b_confirmation) {
+		const transactionId = issuedQuery.c2b_confirmation.TransID;
+		const verdict = judgeC2BConfirmation(issuedQuery.c2b_confirmation, result);
+		if (verdict.kind !== "confirmed") {
+			if (verdict.kind === "contradicted") {
+				await recordC2BContradiction(context.options.redis, transactionId);
+			}
+			context.logger?.warn(
+				verdict.kind === "contradicted"
+					? "Daraja transaction status Result contradicts the C2B payment; settling nothing and stopping its status queries"
+					: "Daraja transaction status Result does not confirm the C2B payment; settling nothing",
+				{
+					provider: {
+						provider: PaymentProviders.DARAJA,
+						providerTransactionId: transactionId,
+					},
+				},
+			);
+			return {
+				received: true as const,
+				matched: false,
+				result,
+				rejection:
+					verdict.kind === "contradicted"
+						? ("c2b_contradicted" as const)
+						: ("c2b_not_confirmed" as const),
+			};
+		}
+		return {
+			received: true as const,
+			matched: true,
+			c2b_settlement: verdict.settlement,
+			result,
 		};
 	}
 
@@ -577,7 +667,7 @@ const settlesC2BConfirmation = (
 export const processC2BConfirmation = async (
 	context: DarajaProcessingContext,
 	body: unknown,
-	options?: { verifyWithPull?: boolean },
+	options?: { holdForVerification?: boolean },
 ) => {
 	const callback = parseC2BCallbackBody(body);
 
@@ -592,7 +682,7 @@ export const processC2BConfirmation = async (
 		};
 	}
 
-	if (options?.verifyWithPull) {
+	if (options?.holdForVerification) {
 		return {
 			received: true as const,
 			callback,
@@ -610,6 +700,7 @@ export const processC2BConfirmation = async (
 		);
 
 	if (existingReceipt) {
+		const receiptUnverified = Boolean(existingReceipt.raw_payload.verification);
 		if (!existingReceipt.matched_invoice_id) {
 			const invoice = await context.internalAdapter.findInvoiceByNumber(
 				callback.bill_ref_number,
@@ -623,6 +714,7 @@ export const processC2BConfirmation = async (
 					matched: true,
 					duplicate: true,
 					receipt_id: existingReceipt.id,
+					receipt_unverified: receiptUnverified,
 					invoice_id: invoice.id,
 					payment_intent_id: invoice.payment_intent_id ?? undefined,
 				};
@@ -636,6 +728,7 @@ export const processC2BConfirmation = async (
 			matched: Boolean(existingReceipt.matched_invoice_id),
 			duplicate: true,
 			receipt_id: existingReceipt.id,
+			receipt_unverified: receiptUnverified,
 			invoice_id: existingReceipt.matched_invoice_id ?? undefined,
 			payment_intent_id: existingReceipt.payment_intent_id ?? undefined,
 			transaction_record_id: existingReceipt.transaction_record_id ?? undefined,
