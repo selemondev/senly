@@ -1,0 +1,155 @@
+import { Kysely, PostgresDialect } from "kysely";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import { kyselyAdapter } from "@/core/db/adapters/kysely-adapter/kysely-adapter";
+import type { DBAdapter } from "@/core/types/db/adapter";
+import type { SenlyOptions } from "@/core/types/init";
+import type { TestDatabase } from "@/test-support/pg-harness";
+import {
+	createTestDatabase,
+	integrationUnavailableReason,
+} from "@/test-support/pg-harness";
+
+const describeIntegration = integrationUnavailableReason()
+	? describe.skip
+	: describe;
+
+const UUID_V7 =
+	/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const CALLER_ID = "00000000-0000-4000-8000-0000000000c1";
+const PRODUCT = "00000000-0000-4000-8000-0000000000d1";
+const PRICE = "00000000-0000-4000-8000-0000000000e1";
+
+const testClock = (name: string) => ({
+	name,
+	frozen_time: new Date("2026-01-01T00:00:00.000Z"),
+	status: "READY" as const,
+	outcome_queue: {},
+	simulated_results: {},
+	updated_at: new Date("2026-01-01T00:00:00.000Z"),
+});
+
+const pgCodeOf = async (
+	promise: Promise<unknown>,
+): Promise<string | undefined> => {
+	try {
+		await promise;
+	} catch (error) {
+		const source =
+			error instanceof Error && error.cause instanceof Error
+				? error.cause
+				: error;
+		return source instanceof Error &&
+			"code" in source &&
+			typeof source.code === "string"
+			? source.code
+			: undefined;
+	}
+	return undefined;
+};
+
+describeIntegration("adapter create", () => {
+	let database: TestDatabase;
+	let kysely: Kysely<Record<string, Record<string, unknown>>>;
+	const adapters: Array<[string, () => DBAdapter<SenlyOptions>]> = [
+		["drizzle", () => database.adapter],
+		[
+			"kysely",
+			() =>
+				kyselyAdapter(kysely)({
+					version: "2026-08-27",
+				} as unknown as SenlyOptions),
+		],
+	];
+
+	beforeAll(async () => {
+		database = await createTestDatabase();
+		kysely = new Kysely({
+			dialect: new PostgresDialect({ pool: database.pool }),
+		});
+	}, 120_000);
+
+	afterAll(async () => {
+		await database?.teardown();
+	}, 120_000);
+
+	beforeEach(async () => {
+		await database.reset();
+	});
+
+	describe.each(adapters)("%s", (_name, adapterOf) => {
+		it("generates a UUIDv7 id when the row has none and reads it back", async () => {
+			const adapter = adapterOf();
+			const created = (await adapter.create({
+				model: "test_clocks",
+				data: testClock("one"),
+			})) as { id: string };
+
+			expect(created.id).toMatch(UUID_V7);
+			const found = (await adapter.findOne({
+				model: "test_clocks",
+				where: [{ field: "id", value: created.id }],
+			})) as { id: string; name: string } | null;
+			expect(found).toMatchObject({ id: created.id, name: "one" });
+		}, 30_000);
+
+		it("gives 200 rows created at once 200 distinct ids", async () => {
+			const adapter = adapterOf();
+			const ids = await Promise.all(
+				Array.from({ length: 200 }, async (_, index) => {
+					const row = (await adapter.create({
+						model: "test_clocks",
+						data: testClock(`clock-${index}`),
+					})) as { id: string };
+					return row.id;
+				}),
+			);
+			expect(new Set(ids).size).toBe(200);
+			await expect(adapter.count({ model: "test_clocks" })).resolves.toBe(200);
+		}, 60_000);
+
+		it("keeps an id the caller supplies", async () => {
+			const created = (await adapterOf().create({
+				model: "test_clocks",
+				data: { ...testClock("mine"), id: CALLER_ID },
+				forceAllowId: true,
+			})) as { id: string };
+			expect(created.id).toBe(CALLER_ID);
+		}, 30_000);
+
+		it("rejects a malformed caller id instead of replacing it", async () => {
+			await expect(
+				pgCodeOf(
+					adapterOf().create({
+						model: "test_clocks",
+						data: { ...testClock("bad"), id: "not-a-uuid" },
+						forceAllowId: true,
+					}),
+				),
+			).resolves.toBe("22P02");
+			await expect(adapterOf().count({ model: "test_clocks" })).resolves.toBe(
+				0,
+			);
+		}, 30_000);
+
+		it("leaves serial ids to the database", async () => {
+			await database.pool.query(
+				`insert into products (id, name, normalized_name, updated_at)
+				 values ($1, 'Tiered', 'tiered', now())`,
+				[PRODUCT],
+			);
+			await database.pool.query(
+				`insert into prices (id, product_id, model, usage_aggregation, type,
+				   billing_interval, billing_interval_count, updated_at)
+				 values ($1, $2, 'TIERED', 'SUM', 'RECURRING', 'MONTH', 1, now())`,
+				[PRICE, PRODUCT],
+			);
+			const created = (await adapterOf().create({
+				model: "price_tiers",
+				data: { price_id: PRICE, up_to: null, unit_amount: 5 },
+			})) as { id: number };
+			expect(Number.isSafeInteger(created.id)).toBe(true);
+			expect(created.id).toBeGreaterThan(0);
+		}, 30_000);
+	});
+});
