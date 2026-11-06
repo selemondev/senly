@@ -1,11 +1,5 @@
 import { ApiError } from "@senly/errors";
-import {
-	AuditAction,
-	AuditActor,
-	EventsEnum,
-	Model,
-	SubscriptionStatus,
-} from "@senly/shared";
+import { AuditAction, AuditActor, EventsEnum, Model } from "@senly/shared";
 import * as z from "zod";
 
 import { commonHeaders } from "@/core/api/constant";
@@ -242,25 +236,6 @@ const buildPriceTiersResult = (
 	};
 };
 
-const ensurePriceHasNoActiveSubscriptions = async (
-	ctx: PriceTierRouteContext,
-	priceId: string,
-): Promise<void> => {
-	const activeSubscriptions =
-		await ctx.context.internalAdapter.findSubscriptionsByPrice(
-			priceId,
-			SubscriptionStatus.ACTIVE,
-		);
-
-	if (activeSubscriptions.length > 0) {
-		throw new ApiError(
-			`Price '${priceId}' has active subscriptions and its tiers cannot be changed`,
-			"PRICE_HAS_ACTIVE_SUBSCRIPTIONS",
-			400,
-		);
-	}
-};
-
 type CreatePriceTiersAtomicResult = {
 	response: PriceTierListResponse;
 	previousTiers: PriceTierResponse[];
@@ -441,7 +416,6 @@ export const createPriceTiers = (rateLimiter: RateLimiters) =>
 										"MISSING_INFINITY_TIER",
 										"MULTIPLE_INFINITY_TIERS",
 										"DUPLICATE_UP_TO",
-										"PRICE_HAS_ACTIVE_SUBSCRIPTIONS",
 									]),
 								},
 							},
@@ -458,12 +432,14 @@ export const createPriceTiers = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"409": {
-							description: "Price tiers already exist",
+							description:
+								"Price tiers already exist, or a subscription that has not ended uses the price",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"TIERS_ALREADY_EXIST",
+										"PRICE_HAS_ACTIVE_SUBSCRIPTIONS",
 									]),
 								},
 							},
@@ -484,7 +460,6 @@ export const createPriceTiers = (rateLimiter: RateLimiters) =>
 			try {
 				const price = await ctx.context.internalAdapter.findPriceById(price_id);
 				ensureTieredPrice(price);
-				await ensurePriceHasNoActiveSubscriptions(ctx, price_id);
 
 				validateTierOrder(tiers);
 
@@ -494,6 +469,9 @@ export const createPriceTiers = (rateLimiter: RateLimiters) =>
 						ctx.context.internalAdapter,
 						{
 							execute: async () => {
+								await ctx.context.internalAdapter.lockPriceTiersForChange(
+									price_id,
+								);
 								const existing =
 									await ctx.context.internalAdapter.findPriceTiersByPrice(
 										price_id,
@@ -672,7 +650,6 @@ export const replacePriceTiers = (rateLimiter: RateLimiters) =>
 										"MISSING_INFINITY_TIER",
 										"MULTIPLE_INFINITY_TIERS",
 										"DUPLICATE_UP_TO",
-										"PRICE_HAS_ACTIVE_SUBSCRIPTIONS",
 									]),
 								},
 							},
@@ -684,6 +661,17 @@ export const replacePriceTiers = (rateLimiter: RateLimiters) =>
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"PRICE_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description: "A subscription that has not ended uses the price",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"PRICE_HAS_ACTIVE_SUBSCRIPTIONS",
 									]),
 								},
 							},
@@ -704,7 +692,6 @@ export const replacePriceTiers = (rateLimiter: RateLimiters) =>
 			try {
 				const price = await ctx.context.internalAdapter.findPriceById(price_id);
 				ensureTieredPrice(price);
-				await ensurePriceHasNoActiveSubscriptions(ctx, price_id);
 
 				validateTierOrder(tiers);
 
@@ -714,6 +701,9 @@ export const replacePriceTiers = (rateLimiter: RateLimiters) =>
 						ctx.context.internalAdapter,
 						{
 							execute: async () => {
+								await ctx.context.internalAdapter.lockPriceTiersForChange(
+									price_id,
+								);
 								const previousTiers =
 									await ctx.context.internalAdapter.findPriceTiersByPrice(
 										price_id,
@@ -956,6 +946,17 @@ export const deletePriceTiers = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"409": {
+							description: "A subscription that has not ended uses the price",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"PRICE_HAS_ACTIVE_SUBSCRIPTIONS",
+									]),
+								},
+							},
+						},
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -971,7 +972,6 @@ export const deletePriceTiers = (rateLimiter: RateLimiters) =>
 			try {
 				const price = await ctx.context.internalAdapter.findPriceById(price_id);
 				ensureTieredPrice(price);
-				await ensurePriceHasNoActiveSubscriptions(ctx, price_id);
 
 				const { result, event } =
 					await atomicStateChange<DeletePriceTiersAtomicResult>(
@@ -979,6 +979,9 @@ export const deletePriceTiers = (rateLimiter: RateLimiters) =>
 						ctx.context.internalAdapter,
 						{
 							execute: async () => {
+								await ctx.context.internalAdapter.lockPriceTiersForChange(
+									price_id,
+								);
 								const previousTiers =
 									await ctx.context.internalAdapter.findPriceTiersByPrice(
 										price_id,
