@@ -41,7 +41,11 @@ export const hashSchemaVersion = (version: RegisteredSchemaVersion): string => {
 		a.name.localeCompare(b.name),
 	);
 	return createHash("sha256")
-		.update(JSON.stringify(canonicalize(tables)))
+		.update(
+			JSON.stringify(canonicalize(tables), (_key, value: unknown) =>
+				typeof value === "bigint" ? `${value}n` : value,
+			),
+		)
 		.digest("hex");
 };
 

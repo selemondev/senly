@@ -1272,6 +1272,7 @@ create table "customer_meter_credits" (
   "customer_id" uuid not null,
   "meter_id" uuid not null,
   "amount" bigint not null,
+  "balance_sequence" bigint not null default 0,
   "benefit_grant_id" uuid,
   "description" text collate pg_catalog.ucs_basic,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
@@ -1288,6 +1289,7 @@ create table "customer_meter_credit_balances" (
   "customer_id" uuid not null,
   "meter_id" uuid not null,
   "available" bigint not null default 0,
+  "sequence" bigint not null default 0,
   "updated_at" timestamp(6) with time zone not null,
   constraint "customer_meter_credit_balances_available_check" check ("available" >= 0),
   constraint "senly_domain_65138c26" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
@@ -1303,6 +1305,7 @@ create table "customer_meter_credit_consumptions" (
   "meter_id" uuid not null,
   "invoice_id" uuid not null,
   "amount" bigint not null,
+  "balance_sequence" bigint not null default 0,
   "idempotency_key" varchar(255) collate pg_catalog.ucs_basic not null,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   constraint "customer_meter_credit_consumptions_amount_check" check ("amount" > 0),
@@ -1314,6 +1317,27 @@ create index "customer_meter_credit_consumptions_customer_meter_idx" on "custome
 create index "customer_meter_credit_consumptions_invoice_idx" on "customer_meter_credit_consumptions" ("invoice_id");
 
 create unique index "customer_meter_credit_consumptions_idempotency_idx" on "customer_meter_credit_consumptions" ("idempotency_key");
+
+create table "customer_meter_credit_adjustments" (
+  "id" uuid not null primary key,
+  "customer_id" uuid not null,
+  "meter_id" uuid not null,
+  "customer_meter_credit_id" uuid not null,
+  "amount" bigint not null,
+  "balance_sequence" bigint not null,
+  "reason" varchar(50) collate pg_catalog.ucs_basic not null,
+  "idempotency_key" varchar(255) collate pg_catalog.ucs_basic not null,
+  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  constraint "customer_meter_credit_adjustments_amount_check" check ("amount" != 0),
+  constraint "customer_meter_credit_adjustments_reason_check" check (("reason" = 'benefit_grant_revoked') OR ("reason" = 'benefit_grant_restored') OR ("reason" = 'invoice_voided')),
+  constraint "senly_domain_2b4cc690" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
+create index "customer_meter_credit_adjustments_customer_meter_idx" on "customer_meter_credit_adjustments" ("customer_id", "meter_id", "created_at");
+
+create index "customer_meter_credit_adjustments_credit_idx" on "customer_meter_credit_adjustments" ("customer_meter_credit_id");
+
+create unique index "customer_meter_credit_adjustments_idempotency_idx" on "customer_meter_credit_adjustments" ("idempotency_key");
 
 create table "subscription_seats" (
   "id" uuid not null primary key,
@@ -1611,6 +1635,12 @@ alter table "customer_meter_credit_consumptions" add constraint "customer_meter_
 alter table "customer_meter_credit_consumptions" add constraint "customer_meter_credit_consumptions_meter_fk" foreign key ("meter_id") references "meters" ("id") on delete restrict;
 
 alter table "customer_meter_credit_consumptions" add constraint "customer_meter_credit_consumptions_invoice_fk" foreign key ("invoice_id") references "invoices" ("id") on delete restrict;
+
+alter table "customer_meter_credit_adjustments" add constraint "customer_meter_credit_adjustments_customer_fk" foreign key ("customer_id") references "customers" ("id") on delete restrict;
+
+alter table "customer_meter_credit_adjustments" add constraint "customer_meter_credit_adjustments_meter_fk" foreign key ("meter_id") references "meters" ("id") on delete restrict;
+
+alter table "customer_meter_credit_adjustments" add constraint "customer_meter_credit_adjustments_credit_fk" foreign key ("customer_meter_credit_id") references "customer_meter_credits" ("id") on delete restrict;
 
 alter table "subscription_seats" add constraint "subscription_seats_subscription_item_id_fk" foreign key ("subscription_item_id") references "subscription_items" ("id") on delete cascade;
 

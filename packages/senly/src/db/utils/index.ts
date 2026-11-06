@@ -33,6 +33,7 @@ export const PREFIXES = {
 	usage_events: "uev",
 	customer_meter_credit_balances: "cmcb",
 	customer_meter_credit_consumptions: "cmcc",
+	customer_meter_credit_adjustments: "cmca",
 	audit_logs: "al",
 	benefits: "ben",
 	benefit_grants: "bgr",

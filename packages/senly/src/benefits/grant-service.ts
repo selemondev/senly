@@ -90,7 +90,12 @@ const runGrantAction = async (
 
 	switch (benefit.type) {
 		case BenefitType.CREDITS: {
-			if (await ctx.internalAdapter.findMeterCreditByGrant(grant.id)) return;
+			if (
+				(await ctx.internalAdapter.restoreMeterCreditsForGrant(grant.id)) !==
+				null
+			) {
+				return;
+			}
 			const meterSlug = properties.meter_slug as string | undefined;
 			const units = properties.units as number | undefined;
 			if (!meterSlug || typeof units !== "number") {
@@ -479,6 +484,7 @@ const revokeGrants = async (
 								{ status: BenefitFulfillmentStatus.PENDING },
 							);
 						}
+						await ctx.internalAdapter.revokeMeterCreditsForGrant(revoked.id);
 						return revoked;
 					},
 					event: (revoked) =>

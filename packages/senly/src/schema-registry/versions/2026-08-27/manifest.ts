@@ -48,6 +48,7 @@ export default defineTableVersionManifest({
 		"customer_meter_credits",
 		"customer_meter_credit_balances",
 		"customer_meter_credit_consumptions",
+		"customer_meter_credit_adjustments",
 		"subscription_seats",
 		"benefit_fulfillments",
 		"benefit_oauth_links",

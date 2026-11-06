@@ -58,6 +58,9 @@ export type DbCustomerMeterCreditBalance = InferSelectModel<
 	typeof schema.customerMeterCreditBalanceSchema
 >;
 export type DbUsageEvent = InferSelectModel<typeof schema.usageEventSchema>;
+export type DbCustomerMeterCreditAdjustment = InferSelectModel<
+	typeof schema.customerMeterCreditAdjustmentSchema
+>;
 export type DbCustomerMeterCreditConsumption = InferSelectModel<
 	typeof schema.customerMeterCreditConsumptionSchema
 >;
@@ -198,6 +201,9 @@ export type DbCustomerMeterCreditBalanceInsert = InferInsertModel<
 export type DbMeterInsert = InferInsertModel<typeof schema.meterSchema>;
 export type DbUsageEventInsert = InferInsertModel<
 	typeof schema.usageEventSchema
+>;
+export type DbCustomerMeterCreditAdjustmentInsert = InferInsertModel<
+	typeof schema.customerMeterCreditAdjustmentSchema
 >;
 export type DbCustomerMeterCreditConsumptionInsert = InferInsertModel<
 	typeof schema.customerMeterCreditConsumptionSchema
