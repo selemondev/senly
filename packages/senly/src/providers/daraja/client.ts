@@ -29,7 +29,10 @@ import {
 	stkQueryResponseSchema,
 	transactionStatusQueryRequestSchema,
 } from "./contracts";
-import { DARAJA_INVALID_RESPONSE_CODE } from "./initiation-outcome";
+import {
+	DARAJA_INVALID_RESPONSE_CODE,
+	markRequestNotSent,
+} from "./initiation-outcome";
 import { resolveSecurityCredential } from "./security-credential";
 import { formatDarajaTimestamp } from "./time";
 import type {
@@ -88,6 +91,15 @@ const INVALID_FIELD_CODE = "400.002.02";
 const INVALID_PAYLOAD_CODE = "400.002.05";
 const PHONE_FIELD = /phone|party\s?a/i;
 
+const beforeSend = <T>(build: () => T): T => {
+	try {
+		return build();
+	} catch (cause) {
+		markRequestNotSent(cause);
+		throw cause;
+	}
+};
+
 export const createDarajaClient = (config?: {
 	baseURL?: string;
 	getBaseURL?: () => string | undefined;
@@ -143,31 +155,33 @@ export const createDarajaClient = (config?: {
 	};
 
 	const stkPush = async (request: STKPushRequest): Promise<STKPushResponse> => {
-		const input = stkPushRequestSchema.parse(request);
-		const timestamp = formatDarajaTimestamp(realClock.now().getTime());
-		const password = generatePassword(timestamp);
-		const phoneNumber = normalizePhoneNumber(input.phone_number);
-		const baseCallbackUrl = resolveCallbackUrl(
-			baseURL(),
-			config?.getTunnelURL?.(),
-		);
-		const callbackUrl = input.callback_token
-			? `${baseCallbackUrl}?t=${encodeURIComponent(input.callback_token)}`
-			: baseCallbackUrl;
+		const payload = beforeSend(() => {
+			const input = stkPushRequestSchema.parse(request);
+			const timestamp = formatDarajaTimestamp(realClock.now().getTime());
+			const password = generatePassword(timestamp);
+			const phoneNumber = normalizePhoneNumber(input.phone_number);
+			const baseCallbackUrl = resolveCallbackUrl(
+				baseURL(),
+				config?.getTunnelURL?.(),
+			);
+			const callbackUrl = input.callback_token
+				? `${baseCallbackUrl}?t=${encodeURIComponent(input.callback_token)}`
+				: baseCallbackUrl;
 
-		const payload = {
-			BusinessShortCode: ENV.DARAJA_BUSINESS_SHORT_CODE,
-			Password: password,
-			Timestamp: timestamp,
-			TransactionType: "CustomerPayBillOnline",
-			Amount: minorUnitsToShillings(request.amount),
-			PartyA: phoneNumber,
-			PartyB: ENV.DARAJA_BUSINESS_SHORT_CODE,
-			PhoneNumber: phoneNumber,
-			CallBackURL: callbackUrl,
-			AccountReference: input.account_reference.slice(0, 12),
-			TransactionDesc: (input.transaction_desc ?? "Payment").slice(0, 13),
-		};
+			return {
+				BusinessShortCode: ENV.DARAJA_BUSINESS_SHORT_CODE,
+				Password: password,
+				Timestamp: timestamp,
+				TransactionType: "CustomerPayBillOnline",
+				Amount: minorUnitsToShillings(request.amount),
+				PartyA: phoneNumber,
+				PartyB: ENV.DARAJA_BUSINESS_SHORT_CODE,
+				PhoneNumber: phoneNumber,
+				CallBackURL: callbackUrl,
+				AccountReference: input.account_reference.slice(0, 12),
+				TransactionDesc: (input.transaction_desc ?? "Payment").slice(0, 13),
+			};
+		});
 
 		const ack = await post(
 			"/mpesa/stkpush/v1/processrequest",
@@ -317,37 +331,40 @@ export const createDarajaClient = (config?: {
 	const reversalRequest = async (
 		request: ReversalRequest,
 	): Promise<ReversalResponse> => {
-		const input = reversalRequestSchema.parse(request);
-		const urls = resolveReversalUrls(
-			resolvePublicBaseUrl(baseURL(), config?.getTunnelURL?.()),
-			{
-				result_url: input.result_url,
-				timeout_url: input.timeout_url,
-			},
-		);
-		const receiverParty = normalizeShortCode(input.receiver_party);
-
-		const payload = {
-			Initiator: config?.initiator?.name ?? ENV.DARAJA_INITIATOR_NAME,
-			SecurityCredential: resolveSecurityCredential(
-				config?.initiator?.credential,
-			),
-			CommandID: "TransactionReversal",
-			TransactionID: input.transaction_id,
-			Amount: minorUnitsToShillings(input.amount),
-			ReceiverParty: receiverParty,
-			RecieverIdentifierType: "11",
-			ResultURL: urls.result_url,
-			QueueTimeOutURL: urls.timeout_url,
-			Remarks: (input.remarks ?? "Refund").slice(0, 100),
-			Occasion: (input.occasion ?? "Refund").slice(0, 100),
-		};
-
-		if (!payload.Initiator || !payload.SecurityCredential) {
-			throw new Error(
-				"Daraja reversal requires initiator and security credential.",
+		const payload = beforeSend(() => {
+			const input = reversalRequestSchema.parse(request);
+			const urls = resolveReversalUrls(
+				resolvePublicBaseUrl(baseURL(), config?.getTunnelURL?.()),
+				{
+					result_url: input.result_url,
+					timeout_url: input.timeout_url,
+				},
 			);
-		}
+			const receiverParty = normalizeShortCode(input.receiver_party);
+
+			const built = {
+				Initiator: config?.initiator?.name ?? ENV.DARAJA_INITIATOR_NAME,
+				SecurityCredential: resolveSecurityCredential(
+					config?.initiator?.credential,
+				),
+				CommandID: "TransactionReversal",
+				TransactionID: input.transaction_id,
+				Amount: minorUnitsToShillings(input.amount),
+				ReceiverParty: receiverParty,
+				RecieverIdentifierType: "11",
+				ResultURL: urls.result_url,
+				QueueTimeOutURL: urls.timeout_url,
+				Remarks: (input.remarks ?? "Refund").slice(0, 100),
+				Occasion: (input.occasion ?? "Refund").slice(0, 100),
+			};
+
+			if (!built.Initiator || !built.SecurityCredential) {
+				throw new Error(
+					"Daraja reversal requires initiator and security credential.",
+				);
+			}
+			return built;
+		});
 
 		return post(
 			"/mpesa/reversal/v1/request",
