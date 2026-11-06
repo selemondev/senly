@@ -2520,7 +2520,7 @@ const reverseRefund = async (
 		});
 		await enqueueRefundInitiation(context.internalQueues, data, {
 			delay: STK_RECEIPT_RETRY_DELAY_MS,
-			jobId: `refund-init-${refund.id}:receipt:${lookupAttempt}`,
+			jobId: `refund-init-${refund.id}-receipt-${lookupAttempt}`,
 		});
 		return;
 	}
