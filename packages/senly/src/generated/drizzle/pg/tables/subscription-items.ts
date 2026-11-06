@@ -31,6 +31,11 @@ export const subscriptionItemSchema: any = pgTable(
 		quantity: integer("quantity").notNull().default(1),
 		metadata: jsonb("metadata"),
 		meterId: uuid("meter_id"),
+		endedAt: timestamp("ended_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,
