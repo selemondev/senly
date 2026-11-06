@@ -364,10 +364,10 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 							);
 						}
 
-						const now = getCurrentUnixTimestamp();
-						const effectiveRecordedAt = recorded_at ?? now;
-
-						if (effectiveRecordedAt > now + 60) {
+						if (
+							recorded_at !== undefined &&
+							recorded_at > getCurrentUnixTimestamp() + 60
+						) {
 							throw new ApiError(
 								"recorded_at cannot be in the future",
 								"RECORDED_AT_IN_FUTURE",
@@ -383,7 +383,7 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 									return ctx.context.internalAdapter.createUsageRecord({
 										subscription_item_id,
 										quantity,
-										recorded_at: effectiveRecordedAt,
+										recorded_at,
 										idempotency_key,
 										metadata,
 									});
