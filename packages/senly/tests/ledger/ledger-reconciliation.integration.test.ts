@@ -1,3 +1,11 @@
+import { randomUUID } from "node:crypto";
+
+import {
+	Currency,
+	PaymentIntentStatus,
+	PaymentProviders,
+	RefundStatus,
+} from "@senly/shared";
 import {
 	afterAll,
 	beforeAll,
@@ -7,9 +15,14 @@ import {
 	test,
 } from "vitest";
 
+import { stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
-import { paymentCapturedPosting } from "@/core/ledger/postings";
+import {
+	paymentCapturedPosting,
+	refundSettledPosting,
+} from "@/core/ledger/postings";
+import type { DBAdapter } from "@/core/types/db/adapter";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -120,6 +133,232 @@ describe.skipIf(skip !== null)(
 				violations.some((v) => v.detail.includes("balance")),
 				"a lone debit also fails the balance check",
 			).toBe(true);
+		});
+
+		test("refuses a second posting for one refund", async () => {
+			await postLedgerGroup(
+				kit.adapter,
+				paymentCapturedPosting({ amount: 1000, sourceId: "pi_once" }),
+			);
+			await postLedgerGroup(
+				kit.adapter,
+				refundSettledPosting({ amount: 1000, sourceId: "re_once" }),
+			);
+
+			const second = postLedgerGroup(
+				kit.adapter,
+				refundSettledPosting({ amount: 1000, sourceId: "re_once" }),
+			);
+
+			await expect(second).rejects.toMatchObject({
+				cause: expect.objectContaining({ code: "23505" }),
+			});
+			const { rows } = await kit.pool.query(
+				"select distinct entry_group_id from ledger_entries where source_type = 'refund' and source_id = 're_once'",
+			);
+			expect(rows.length).toBe(1);
+		});
+
+		test("reports a refund posting with no succeeded refund and clearing below zero", async () => {
+			await postLedgerGroup(
+				kit.adapter,
+				refundSettledPosting({ amount: 1000, sourceId: "re_orphan" }),
+			);
+
+			const invariants = (await checkLedgerConservation(kit.adapter)).map(
+				(violation) => violation.invariant,
+			);
+
+			expect(invariants).toEqual(
+				expect.arrayContaining([
+					"I8_CLEARING_NON_NEGATIVE",
+					"I9_REFUNDS_POSTED",
+				]),
+			);
+		});
+
+		test("reports a refund posted against a captured payment but never succeeded", async () => {
+			await postLedgerGroup(
+				kit.adapter,
+				paymentCapturedPosting({ amount: 1000, sourceId: "pi_paid" }),
+			);
+			await postLedgerGroup(
+				kit.adapter,
+				refundSettledPosting({ amount: 1000, sourceId: "re_unbacked" }),
+			);
+
+			const violations = await checkLedgerConservation(kit.adapter);
+
+			expect(violations.map((violation) => violation.invariant)).toEqual([
+				"I9_REFUNDS_POSTED",
+			]);
+			expect(violations[0]!.evidence).toEqual({
+				refundedOperational: 0,
+				refundedPosted: 1000,
+			});
+		});
+
+		let seededCustomers = 0;
+		const succeededPayment = async (amount: number) => {
+			seededCustomers += 1;
+			const phone = `+2547002${String(seededCustomers).padStart(5, "0")}`;
+			const customer = await kit.internalAdapter.createCustomer({
+				email: `ledger-${randomUUID()}@example.com`,
+				first_name: "Njeri",
+				phone_number: phone,
+			});
+			const intent = await kit.internalAdapter.createPaymentIntent({
+				amount,
+				currency: Currency.KES,
+				phone_number: phone,
+				customer_id: customer.id,
+				provider: PaymentProviders.DARAJA,
+			});
+			await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
+				intent.id,
+				[PaymentIntentStatus.REQUIRES_CONFIRMATION],
+				{
+					status: PaymentIntentStatus.SUCCEEDED,
+					provider_transaction_id: `MPESA_${randomUUID().slice(0, 8)}`,
+					completed_at: new Date(),
+				},
+			);
+			return { customerId: customer.id, intentId: intent.id };
+		};
+
+		const postCapture = (intentId: string, amount: number) =>
+			postLedgerGroup(
+				kit.adapter,
+				paymentCapturedPosting({ amount, sourceId: stripPrefix(intentId) }),
+			);
+
+		const pendingRefund = async (
+			payment: { customerId: string; intentId: string },
+			amount: number,
+		) => {
+			const refund = await kit.internalAdapter.createRefund({
+				payment_intent_id: payment.intentId,
+				customer_id: payment.customerId,
+				amount,
+				currency: Currency.KES,
+				provider: PaymentProviders.DARAJA,
+			});
+			return async () => {
+				await kit.pool.query(
+					`update refunds set status = $2, succeeded_at = now() where id = $1`,
+					[stripPrefix(refund.id), RefundStatus.SUCCEEDED],
+				);
+				await postLedgerGroup(
+					kit.adapter,
+					refundSettledPosting({ amount, sourceId: stripPrefix(refund.id) }),
+				);
+			};
+		};
+
+		test("reports nothing when a refund settles between the refund and ledger reads", async () => {
+			const payment = await succeededPayment(1_000);
+			await postCapture(payment.intentId, 1_000);
+			const settle = await pendingRefund(payment, 1_000);
+			let settled = false;
+			const racing: DBAdapter = {
+				...kit.adapter,
+				sumBy: async (query) => {
+					const sums = await kit.adapter.sumBy(query);
+					if (query.model === "refunds" && !settled) {
+						settled = true;
+						await settle();
+					}
+					return sums;
+				},
+			};
+
+			const violations = await checkLedgerConservation(racing);
+
+			expect(settled).toBe(true);
+			expect(violations).toEqual([]);
+		});
+
+		test("warns instead of skipping the refund and capture checks when every re-read moves", async () => {
+			const payment = await succeededPayment(10_000);
+			await postCapture(payment.intentId, 10_000);
+			const racing: DBAdapter = {
+				...kit.adapter,
+				sumBy: async (query) => {
+					const sums = await kit.adapter.sumBy(query);
+					if (query.model === "refunds" && query.groupBy === "status") {
+						await (
+							await pendingRefund(payment, 100)
+						)();
+					}
+					return sums;
+				},
+				count: async (query) => {
+					const total = await kit.adapter.count(query);
+					if (query.model === "payment_intents") {
+						const captured = await succeededPayment(500);
+						await postCapture(captured.intentId, 500);
+					}
+					return total;
+				},
+			};
+
+			const violations = await checkLedgerConservation(racing);
+
+			expect(violations).toEqual([
+				{
+					invariant: "RECONCILIATION_UNSTABLE",
+					severity: "WARNING",
+					detail: "totals changed on every re-read; the check did not run",
+					evidence: { check: "I9_REFUNDS_POSTED", attempts: 3 },
+				},
+				{
+					invariant: "RECONCILIATION_UNSTABLE",
+					severity: "WARNING",
+					detail: "totals changed on every re-read; the check did not run",
+					evidence: { check: "I11_CAPTURES_POSTED", attempts: 3 },
+				},
+			]);
+		});
+
+		test("reports a succeeded payment with no capture posting", async () => {
+			const posted = await succeededPayment(1_000);
+			await postCapture(posted.intentId, 1_000);
+			await succeededPayment(2_500);
+
+			const violations = await checkLedgerConservation(kit.adapter);
+
+			expect(violations).toEqual([
+				expect.objectContaining({
+					invariant: "I11_CAPTURES_POSTED",
+					evidence: { succeededPayments: 2, capturePostings: 1 },
+				}),
+			]);
+		});
+
+		test("reports a payment refunded beyond its capture while the clearing balance stays positive", async () => {
+			const overdrawn = await succeededPayment(1_000);
+			await postCapture(overdrawn.intentId, 1_000);
+			const other = await succeededPayment(5_000);
+			await postCapture(other.intentId, 5_000);
+			await (
+				await pendingRefund(overdrawn, 1_000)
+			)();
+			await (
+				await pendingRefund(overdrawn, 1_000)
+			)();
+
+			const violations = await checkLedgerConservation(kit.adapter);
+
+			expect(violations).toEqual([
+				expect.objectContaining({
+					invariant: "I12_REFUNDS_WITHIN_CAPTURE",
+					evidence: {
+						paymentIntentId: stripPrefix(overdrawn.intentId),
+						refunded: 2_000,
+						captured: 1_000,
+					},
+				}),
+			]);
 		});
 	},
 );
