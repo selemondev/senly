@@ -13,3 +13,11 @@ A meter adds up a customer's usage events, and each renewal invoice of a subscri
 - A timestamp more than 35 days before the current time is refused with `TIMESTAMP_TOO_OLD`.
 - A timestamp before the open period of a subscription that bills the meter is refused with `TIMESTAMP_IN_INVOICED_PERIOD`.
 - An event resent with the idempotency key of a stored event returns the stored event, whatever its timestamp.
+
+## Subscriptions on one meter
+
+Usage on a meter belongs to the customer. Each live subscription with a price on that meter bills all of the customer's usage for its period.
+
+- A second live subscription for the same customer on the same meter is refused with `409 METER_ALREADY_SUBSCRIBED`, and so is a subscription item that adds the meter to another live subscription.
+- Several prices on one meter inside one subscription are allowed.
+- `metering: { allowSharedMeterSubscriptions: true }` in `createSenly` lifts the refusal, and each of those subscriptions then bills the full usage.

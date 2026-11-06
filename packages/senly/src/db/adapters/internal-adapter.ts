@@ -1955,7 +1955,10 @@ const addDaysToDate = (from: Date, days: number): Date =>
 
 export const createInternalAdapter = (
 	adapter: DBAdapter<SenlyOptions>,
-	options: { generateInvoiceNumber?: () => string } = {},
+	options: {
+		generateInvoiceNumber?: () => string;
+		allowSharedMeterSubscriptions?: boolean;
+	} = {},
 ): InternalAdapter => {
 	const {
 		create,
@@ -2787,6 +2790,87 @@ export const createInternalAdapter = (
 			if (live) return live;
 			if (items.length < SUBSCRIPTION_ITEM_PAGE) return null;
 		}
+	};
+
+	const refuseSharedMeterSubscription = async (
+		customerId: string,
+		subscriptionId: string | null,
+		meterIds: string[],
+	): Promise<void> => {
+		if (options.allowSharedMeterSubscriptions || meterIds.length === 0) return;
+		await findMany("customers", [{ field: "id", value: customerId }], {
+			limit: 1,
+			lock: "update",
+		});
+		for (let offset = 0; ; offset += SUBSCRIPTION_ITEM_PAGE) {
+			const subscriptions = await findMany(
+				"subscriptions",
+				[
+					{ field: "customer_id", value: customerId },
+					{
+						field: "status",
+						value: ENDED_SUBSCRIPTION_STATUSES,
+						operator: "not_in",
+					},
+				],
+				{
+					limit: SUBSCRIPTION_ITEM_PAGE,
+					offset,
+					sortBy: { field: "id", direction: "asc" },
+				},
+			);
+			const others = subscriptions.filter(
+				(subscription) => subscription.id !== subscriptionId,
+			);
+			if (others.length > 0) {
+				const [item] = await findMany(
+					"subscription_items",
+					[
+						{
+							field: "subscription_id",
+							value: others.map((subscription) => subscription.id),
+							operator: "in",
+						},
+						{ field: "meter_id", value: meterIds, operator: "in" },
+					],
+					{ limit: 1 },
+				);
+				if (item) {
+					const subscription = addPrefix("subscriptions", item.subscription_id);
+					const meter = addPrefix("meters", item.meter_id!);
+					throw new ApiError(
+						`Customer ${addPrefix("customers", customerId)} already has subscription ${subscription} billing meter ${meter}, and each subscription on a meter bills all of the customer's usage`,
+						"METER_ALREADY_SUBSCRIBED",
+						409,
+						{ subscription_id: subscription, meter_id: meter },
+					);
+				}
+			}
+			if (subscriptions.length < SUBSCRIPTION_ITEM_PAGE) return;
+		}
+	};
+
+	const refuseSharedMeterItem = async (
+		subscriptionId: string,
+		meterId: string | null,
+	): Promise<void> => {
+		if (!meterId) return;
+		const subscription = await findOne("subscriptions", [
+			{ field: "id", value: subscriptionId },
+		]);
+		if (
+			!subscription ||
+			ENDED_SUBSCRIPTION_STATUSES.some(
+				(status) => status === subscription.status,
+			)
+		) {
+			return;
+		}
+		await refuseSharedMeterSubscription(
+			subscription.customer_id,
+			subscription.id,
+			[meterId],
+		);
 	};
 
 	const lockDraftInvoice = async (invoiceId: string): Promise<DbInvoice> => {
@@ -5417,6 +5501,14 @@ export const createInternalAdapter = (
 					throw new Error(`Customer ${subscription.customer_id} not found`);
 				}
 
+				await refuseSharedMeterSubscription(customer.id, null, [
+					...new Set(
+						[...priceMap.values()].flatMap((price) =>
+							price.meter_id ? [price.meter_id] : [],
+						),
+					),
+				]);
+
 				const effectivePaymentMethodId =
 					subscription.payment_method_id ?? customer.payment_method_id ?? null;
 
@@ -5830,6 +5922,14 @@ export const createInternalAdapter = (
 
 						priceMap.set(item.price_id, price);
 					}
+
+					await refuseSharedMeterSubscription(current.customer_id, current.id, [
+						...new Set(
+							[...priceMap.values()].flatMap((price) =>
+								price.meter_id ? [price.meter_id] : [],
+							),
+						),
+					]);
 
 					await removeMany("subscription_items", [
 						{ field: "subscription_id", value: subscriptionId },
@@ -6927,6 +7027,7 @@ export const createInternalAdapter = (
 				]);
 				if (!price) throw new Error(`Price ${item.price_id} not found`);
 				await lockSubscription(item.subscription_id);
+				await refuseSharedMeterItem(item.subscription_id, price.meter_id);
 				const previousItems = await findMany("subscription_items", [
 					{ field: "subscription_id", value: item.subscription_id },
 				]);
@@ -6980,6 +7081,10 @@ export const createInternalAdapter = (
 					throw new Error(`Subscription item ${itemId} not found`);
 				}
 				await lockSubscription(existing.subscription_id);
+				await refuseSharedMeterItem(
+					existing.subscription_id,
+					price?.meter_id ?? null,
+				);
 				const previousItems = await findMany("subscription_items", [
 					{ field: "subscription_id", value: existing.subscription_id },
 				]);

@@ -222,6 +222,10 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 
 	const rawInternalAdapter = createInternalAdapter(
 		adapter as unknown as DBAdapter<SenlyOptions>,
+		{
+			allowSharedMeterSubscriptions:
+				options.metering?.allowSharedMeterSubscriptions === true,
+		},
 	);
 
 	const ctx: PaymentContext<Options> = {
