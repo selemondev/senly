@@ -189,6 +189,18 @@ export class IdempotencyKeyRequiredError extends ApiError {
 	}
 }
 
+export class IdempotencyKeyTooLongError extends ApiError {
+	constructor(maxLength: number) {
+		super(
+			`The Idempotency-Key header is longer than ${maxLength} characters.`,
+			"IDEMPOTENCY_KEY_TOO_LONG",
+			400 as Status,
+			{ max_length: maxLength },
+		);
+		initializeError(this, "IdempotencyKeyTooLongError");
+	}
+}
+
 export class IdempotencyKeyReuseError extends ApiError {
 	constructor(scope: string) {
 		super(

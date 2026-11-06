@@ -209,6 +209,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Send an Idempotency-Key header with this request.",
 		"Send the request again with an Idempotency-Key header.",
 	),
+	IDEMPOTENCY_KEY_TOO_LONG: refusal(
+		"Generate Idempotency-Key values of at most 255 characters, such as a UUID.",
+		"Send the request again with an Idempotency-Key of at most 255 characters, such as a new UUID.",
+	),
 	IDEMPOTENCY_KEY_REUSE: refusal(
 		"Generate a new Idempotency-Key for each distinct request.",
 		"Send this request with a new Idempotency-Key header; the old key belongs to a different request.",

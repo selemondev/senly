@@ -365,6 +365,48 @@ describe.skipIf(skip !== null)(
 				);
 				await expectSingleExecution(route, key, outcomes);
 			}, 60_000);
+
+			test("refuses an empty or blank key with 400 before any write", async () => {
+				const route = await seedRoute();
+				for (const key of ["", "   "]) {
+					expect(await route.send("a", key), JSON.stringify(key)).toEqual({
+						ok: false,
+						status: 400,
+						code: "IDEMPOTENCY_KEY_REQUIRED",
+						id: null,
+					});
+				}
+				expect(await route.executions()).toBe(0);
+			}, 60_000);
+
+			test("accepts a key of 1 and of 255 characters and replays it", async () => {
+				for (const key of ["k", "k".repeat(255)]) {
+					const route = await seedRoute();
+					const first = await route.send("a", key);
+					expect(first.ok, `${key.length}: ${first.code}`).toBe(true);
+					expect(await route.send("a", key)).toEqual(first);
+					expect(await route.executions()).toBe(1);
+				}
+			}, 60_000);
+
+			test("refuses a key of 256 and of 10,000 characters with 400 before any write", async () => {
+				const route = await seedRoute();
+				for (const length of [256, 10_000]) {
+					expect(
+						await route.send("a", "k".repeat(length)),
+						String(length),
+					).toEqual({
+						ok: false,
+						status: 400,
+						code: "IDEMPOTENCY_KEY_TOO_LONG",
+						id: null,
+					});
+				}
+				expect(await route.executions()).toBe(0);
+				expect(
+					await countRows("idempotency_records", "scope", route.scope),
+				).toBe(0);
+			}, 60_000);
 		});
 	},
 );
