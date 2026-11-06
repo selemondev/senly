@@ -437,6 +437,24 @@ export const DARAJA_ERROR_REGISTRY = {
 		url: "https://senly.app/docs/errors/reversal-unconfirmed",
 	},
 
+	reversal_result_unapplied: {
+		code: "reversal_result_unapplied",
+		type: ERROR_TYPE.API,
+		statusCode: 500,
+		message:
+			"M-PESA reported the reversal result, but Senly failed to apply it to the refund on every attempt.",
+		action:
+			"Read the payment worker log for the refund id and fix the failure; the next refund status sweep requests the result again and settles the refund.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not create another refund for this payment; check GET /refunds/:id until it reaches a final state, and report the refund id to an operator if it stays PROCESSING.",
+		},
+		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
+		url: "https://senly.app/docs/errors/reversal-result-unapplied",
+	},
+
 	reversal_missing_transaction: {
 		code: "reversal_missing_transaction",
 		type: ERROR_TYPE.INVALID_REQUEST,

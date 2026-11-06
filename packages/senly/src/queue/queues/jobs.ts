@@ -5,6 +5,7 @@ import type { JobsOptions } from "bullmq";
 
 import { currentClock, now, realClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
+import { hashProviderPayload } from "@/core/providers/provider-events";
 import type { WebhookDeliveryResponse } from "@/core/schemas";
 import type {
 	C2BConfirmationVerificationJobData,
@@ -161,6 +162,15 @@ export const enqueueRefundInitiation = async (
 		...opts,
 	});
 };
+
+export const refundStatusResultJobId = (
+	providerEventId: string,
+	queryOriginatorConversationId: string,
+) =>
+	`refund-result-${hashProviderPayload({
+		provider_event_id: providerEventId,
+		originator_conversation_id: queryOriginatorConversationId,
+	})}`;
 
 export const enqueueRefundResult = async (
 	queues: InternalQueues,
