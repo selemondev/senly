@@ -1,0 +1,15 @@
+---
+title: Metering
+description: Meter events, their timestamp limits and the usage each renewal invoice bills.
+---
+
+A meter adds up a customer's usage events, and each renewal invoice of a subscription with a metered price bills that usage.
+
+## Meter events
+
+`billing.meterEvents.create` records one event for the customer named by `external_customer_id`. A meter counts each of the customer's events whose name matches its `event_name` and whose properties match its `filter`.
+
+- A timestamp more than 5 minutes after the current time is refused with `TIMESTAMP_IN_FUTURE`.
+- A timestamp more than 35 days before the current time is refused with `TIMESTAMP_TOO_OLD`.
+- A timestamp before the open period of a subscription that bills the meter is refused with `TIMESTAMP_IN_INVOICED_PERIOD`.
+- An event resent with the idempotency key of a stored event returns the stored event, whatever its timestamp.

@@ -9262,6 +9262,19 @@ export const createInternalAdapter = (
 			return result ? usageEventResponse(result) : null;
 		},
 
+		findUsageEventByIdempotencyKey: async (
+			customerId: string,
+			eventName: string,
+			idempotencyKey: string,
+		) => {
+			const result = await findOne("usage_events", [
+				{ field: "customer_id", value: stripPrefix(customerId) },
+				{ field: "name", value: eventName },
+				{ field: "idempotency_key", value: idempotencyKey },
+			]);
+			return result ? usageEventResponse(result) : null;
+		},
+
 		listUsageEvents: async (
 			limit,
 			startingAfter,

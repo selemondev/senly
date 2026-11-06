@@ -2,7 +2,15 @@ import { randomUUID } from "node:crypto";
 
 import { ApiError, EndpointError } from "@senly/errors";
 import { UsageAggregation } from "@senly/shared";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	describe,
+	expect,
+	test,
+	vi,
+} from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import {
@@ -357,5 +365,77 @@ describe.skipIf(skip !== null)("meter events (real PostgreSQL)", () => {
 				message: "active must be true or false.",
 			},
 		});
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	test.for([
+		{ timestamp: "2099-01-01T00:00:00.000Z", code: "TIMESTAMP_IN_FUTURE" },
+		{ timestamp: "2030-01-01T00:05:00.001Z", code: "TIMESTAMP_IN_FUTURE" },
+		{ timestamp: "2030-01-01T00:05:00.000Z", code: null },
+		{ timestamp: "2029-11-27T00:00:00.000Z", code: null },
+		{ timestamp: "2029-11-26T23:59:59.999Z", code: "TIMESTAMP_TOO_OLD" },
+		{ timestamp: "1970-01-21T00:00:00.000Z", code: "TIMESTAMP_TOO_OLD" },
+	])(
+		"an event dated $timestamp at 2030-01-01T00:00:00Z is refused with $code",
+		async ({ timestamp, code }) => {
+			const eventName = `api.call.${randomUUID()}`;
+			await seedMeter(eventName, true);
+			const externalId = await seedCustomer();
+			vi.useFakeTimers({ toFake: ["Date"] });
+			vi.setSystemTime(new Date("2030-01-01T00:00:00.000Z"));
+			const body = { ...eventBody(externalId, eventName), timestamp };
+
+			const outcome = await recordEvent(body).then(
+				(event) => ({ code: null, timestamp: event.timestamp }),
+				(error: unknown) => {
+					const cause = error instanceof EndpointError ? error.cause : error;
+					if (!(cause instanceof ApiError)) throw error;
+					return { code: cause.errorCode, status: cause.statusCode };
+				},
+			);
+			const stored = await kit.adapter.findOne<{ timestamp: Date }>({
+				model: "usage_events",
+				where: [{ field: "idempotency_key", value: body.idempotency_key }],
+			});
+
+			expect(outcome).toEqual(
+				code === null
+					? { code, timestamp: Math.floor(Date.parse(timestamp) / 1000) }
+					: { code, status: 400 },
+			);
+			expect(stored?.timestamp.toISOString() ?? null).toBe(
+				code === null ? timestamp : null,
+			);
+		},
+	);
+
+	test("a stored event retried after its timestamp leaves the 35-day window replays instead of 400", async () => {
+		const eventName = `api.call.${randomUUID()}`;
+		await seedMeter(eventName, true);
+		const externalId = await seedCustomer();
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(new Date("2030-01-01T00:00:00.000Z"));
+		const body = {
+			...eventBody(externalId, eventName),
+			timestamp: "2029-11-27T00:00:00.000Z",
+		};
+		const first = await recordEvent(body);
+		vi.setSystemTime(new Date("2030-01-01T00:05:00.000Z"));
+
+		const retried = await recordEvent(body).catch((error: unknown) => {
+			const cause = error instanceof EndpointError ? error.cause : error;
+			if (!(cause instanceof ApiError)) throw error;
+			return { code: cause.errorCode, status: cause.statusCode };
+		});
+		const stored = await kit.adapter.findMany<{ id: string }>({
+			model: "usage_events",
+			where: [{ field: "idempotency_key", value: body.idempotency_key }],
+		});
+
+		expect(retried).toEqual(first);
+		expect(stored).toHaveLength(1);
 	});
 });
