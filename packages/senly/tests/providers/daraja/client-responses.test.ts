@@ -198,4 +198,45 @@ describe("Daraja error bodies", () => {
 
 		expect(error.errorCode).toBe("invalid_phone_number");
 	});
+
+	const serverRejectWith = (errorMessage: string) =>
+		fetchMock.mockResolvedValue({
+			data: null,
+			error: {
+				status: 500,
+				statusText: "Internal Server Error",
+				errorCode: "500.001.1001",
+				errorMessage,
+			},
+		});
+
+	it.each(["Wrong credentials", "Merchant does not exist"])(
+		"reports 500.001.1001 %s as invalid credentials with a definitive outcome",
+		async (errorMessage) => {
+			serverRejectWith(errorMessage);
+
+			const stkError = await rejection(stkPush);
+			const reversalError = await rejection(() =>
+				client().reversalRequest({ transaction_id: "OEI2AK4Q16", amount: 100 }),
+			);
+
+			for (const error of [stkError, reversalError]) {
+				expect(error.errorCode).toBe("invalid_credentials");
+				expect(error.message).toBe(errorMessage);
+				expect(classifyProviderInitiationFailure(error)).toEqual({
+					kind: "definitive_rejection",
+				});
+			}
+		},
+	);
+
+	it("reports 500.001.1001 for a locked subscriber as a transaction in progress", async () => {
+		serverRejectWith(
+			"Unable to lock subscriber, a transaction is already in process for the current subscriber",
+		);
+
+		const error = await rejection(stkPush);
+
+		expect(error.errorCode).toBe("transaction_in_progress");
+	});
 });
