@@ -10,6 +10,7 @@ import type {
 import { createAdapterFactory } from "@/core/types/db/adapter-factory.interface";
 import type {
 	CustomAdapter,
+	DBPrimitive,
 	SenlyDBSchema,
 } from "@/core/types/db/db.interface";
 import { initGetFieldName } from "@/core/types/db/get-field-name";
@@ -240,6 +241,27 @@ const bigintFieldsOf = (schema: SenlyDBSchema): Map<string, string[]> => {
 	return bigintFields;
 };
 
+type IdGenerator = () => DBPrimitive;
+
+const idGeneratorsBySchema = new WeakMap<
+	SenlyDBSchema,
+	Map<string, IdGenerator>
+>();
+
+const idGeneratorsOf = (schema: SenlyDBSchema): Map<string, IdGenerator> => {
+	const cached = idGeneratorsBySchema.get(schema);
+	if (cached) return cached;
+	const generators = new Map<string, IdGenerator>();
+	for (const [key, table] of Object.entries(schema)) {
+		const generate = table.fields.id?.defaultValue;
+		if (typeof generate !== "function") continue;
+		generators.set(key, generate);
+		generators.set(table.modelName, generate);
+	}
+	idGeneratorsBySchema.set(schema, generators);
+	return generators;
+};
+
 export const kyselyAdapter = (
 	db: DynamicKyselyDatabase,
 	config?: KyselyAdapterConfig | undefined,
@@ -253,6 +275,7 @@ export const kyselyAdapter = (
 			const getFieldName = initGetFieldName({ schema });
 
 			const bigintFields = bigintFieldsOf(schema);
+			const idGenerators = idGeneratorsOf(schema);
 
 			type KyselyRow = Record<string, unknown>;
 
@@ -284,9 +307,14 @@ export const kyselyAdapter = (
 
 			return {
 				async create({ data, model }) {
+					const generateId = idGenerators.get(model);
+					const values =
+						generateId && (!("id" in data) || data.id === undefined)
+							? { ...data, id: generateId() }
+							: data;
 					const res = await db
 						.insertInto(model)
-						.values(data)
+						.values(values)
 						.returningAll()
 						.executeTakeFirst();
 					return asModel(model, res);
