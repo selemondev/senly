@@ -172,7 +172,6 @@ describe("invoice item routes", () => {
 						object: "list",
 						data: [],
 						has_more: false,
-						url: "/v1/invoice_line_items",
 					};
 				},
 			}),
