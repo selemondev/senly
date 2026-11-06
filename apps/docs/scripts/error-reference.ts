@@ -153,7 +153,7 @@ function indexPage(all: Group[]): ErrorReferenceFile {
 			"Payment, refund, request, authentication, rate limit, provider and server error codes",
 		),
 		"A payment intent's `last_error`, a refund's `last_error` and the `error` in `payment_intent.failed` and `refund.failed` webhooks carry one of these codes. Each error's `url` links to its page.",
-		"HTTP API codes, such as `CUSTOMER_NOT_FOUND`, are listed in [Logging and errors](/docs/logging-and-errors#error-codes).",
+		"HTTP API errors carry upper-case codes, such as `CUSTOMER_NOT_FOUND`. [Logging and errors](/docs/logging-and-errors#error-codes) shows how to look up a code's default message in `SENLY_BASE_ERROR_CODES`.",
 		...all.flatMap((group) => [
 			`## ${group.heading}`,
 			table(
