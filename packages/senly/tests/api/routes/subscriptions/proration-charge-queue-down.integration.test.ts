@@ -1,0 +1,195 @@
+import { once } from "node:events";
+import { createServer } from "node:net";
+
+import { ApiError } from "@senly/errors";
+import {
+	CollectionMethod,
+	Currency,
+	PaymentIntentStatus,
+	PaymentProviders,
+	Price,
+	Product,
+} from "@senly/shared";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { startSubscriptionProrationAutoCharge } from "@/core/api/routes/subscriptions/index";
+import { stripPrefix } from "@/core/db/utils";
+import { createQueues } from "@/core/queue/queues/queue.config";
+import {
+	priceCreateSchema,
+	productCreateRequestSchema,
+	subscriptionItemCreateSchema,
+} from "@/core/schemas";
+import { SUBSCRIPTION_PRORATION_UPDATE_PURPOSE } from "@/core/subscriptions/proration";
+import type { PaymentContext } from "@/core/types/context";
+import type { InternalQueues } from "@/core/types/queues.interface";
+import type { TestDatabase } from "@/test-support/pg-harness";
+import {
+	createTestDatabase,
+	integrationUnavailableReason,
+} from "@/test-support/pg-harness";
+
+const closedPort = async () => {
+	const server = createServer().listen(0, "127.0.0.1");
+	await once(server, "listening");
+	const address = server.address();
+	server.close();
+	await once(server, "close");
+	if (!address || typeof address === "string") {
+		throw new Error("no TCP port was assigned");
+	}
+	return address.port;
+};
+
+describe.skipIf(integrationUnavailableReason() !== null)(
+	"proration auto-charge with the payment queue unreachable (real PostgreSQL)",
+	() => {
+		let kit: TestDatabase;
+		let queues: InternalQueues;
+		let port: number;
+		const queueErrors: unknown[] = [];
+
+		beforeAll(async () => {
+			kit = await createTestDatabase();
+			port = await closedPort();
+			queues = createQueues({
+				connection: {
+					host: "127.0.0.1",
+					port,
+					retryStrategy: () => null,
+				},
+				prefix: `proration-queue-down-${port}`,
+			});
+			for (const queue of Object.values(queues)) {
+				queue.on("error", (error: unknown) => queueErrors.push(error));
+			}
+		}, 120_000);
+
+		afterAll(async () => {
+			await Promise.allSettled(
+				Object.values(queues ?? {}).map((queue) => queue.close()),
+			);
+			await kit?.teardown();
+		}, 120_000);
+
+		const seedProrationInvoice = async () => {
+			const phone = "+254712345678";
+			const customer = await kit.internalAdapter.createCustomer({
+				email: "proration-queue-down@example.com",
+				first_name: "Achieng",
+				phone_number: phone,
+			});
+			const method = await kit.internalAdapter.createPaymentMethod({
+				customer_id: customer.id,
+				phone_number: phone,
+				provider: PaymentProviders.DARAJA,
+			});
+			const newPrice = async () => {
+				const product = await kit.internalAdapter.createProduct(
+					productCreateRequestSchema.parse({
+						name: `Plan ${crypto.randomUUID()}`,
+						type: Product.SERVICE,
+					}),
+				);
+				return kit.internalAdapter.createPrice(
+					priceCreateSchema.parse({
+						product_id: product.id,
+						unit_amount: 30_000,
+						currency: Currency.KES,
+						type: Price.RECURRING,
+						billing_interval: "MONTH",
+						billing_interval_count: 1,
+					}),
+				);
+			};
+			const subscription = await kit.internalAdapter.createSubscription({
+				customer_id: customer.id,
+				items: [{ price_id: (await newPrice()).id, quantity: 1 }],
+				payment_method_id: method.id,
+				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				cancel_at_period_end: false,
+			});
+			const dayMs = 24 * 60 * 60 * 1000;
+			await kit.pool.query(
+				"update subscriptions set status = 'ACTIVE', current_period_start = $2, current_period_end = $3 where id = $1",
+				[
+					stripPrefix(subscription.id),
+					new Date(Date.now() - 15 * dayMs),
+					new Date(Date.now() + 15 * dayMs),
+				],
+			);
+			await kit.internalAdapter.createSubscriptionItem(
+				subscriptionItemCreateSchema.parse({
+					subscription_id: subscription.id,
+					price_id: (await newPrice()).id,
+					quantity: 1,
+					proration_behavior: "ALWAYS_INVOICE",
+				}),
+			);
+			return subscription;
+		};
+
+		const prorationIntents = async (subscriptionId: string) => {
+			const { rows } = await kit.pool.query<{
+				status: string;
+				last_error: unknown;
+			}>(
+				"select pi.status, pi.last_error from invoices i join payment_intents pi on pi.id = i.payment_intent_id where i.subscription_id = $1 and i.description = 'Proration adjustment'",
+				[stripPrefix(subscriptionId)],
+			);
+			return rows;
+		};
+
+		it("answers 503 PAYMENT_INITIATION_FAILED with a fixed message and logs the Redis error", async () => {
+			const subscription = await seedProrationInvoice();
+			expect(await prorationIntents(subscription.id)).toMatchObject([
+				{ status: PaymentIntentStatus.REQUIRES_CONFIRMATION },
+			]);
+			const loggedErrors = vi.fn();
+			const noop = () => {};
+			// SAFETY: the auto-charge reads only these context fields.
+			const context = {
+				options: { version: "2026-08-27" },
+				version: "2026-08-27",
+				appName: "test",
+				baseURL: "https://merchant.example.com",
+				tunnelURL: "",
+				adapter: kit.adapter,
+				internalAdapter: kit.internalAdapter,
+				internalQueues: queues,
+				runtimeEvents: { emit: <T>(value: T) => value },
+				requestId: "proration-queue-down-test",
+				plugins: [],
+				pluginEvents: {},
+				logger: { debug: noop, info: noop, warn: noop, error: loggedErrors },
+			} as unknown as PaymentContext;
+
+			const thrown = await startSubscriptionProrationAutoCharge(
+				{ context },
+				subscription.id,
+				new Set([SUBSCRIPTION_PRORATION_UPDATE_PURPOSE]),
+			).then(
+				() => null,
+				(error: unknown) => error,
+			);
+
+			expect(thrown).toBeInstanceOf(ApiError);
+			const refusal = thrown as ApiError;
+			expect(Number(refusal.statusCode)).toBe(503);
+			expect(refusal.errorCode).toBe("PAYMENT_INITIATION_FAILED");
+			expect(refusal.message).toBe("The payment prompt could not be queued.");
+			expect(JSON.stringify(refusal)).not.toContain(String(port));
+
+			expect(loggedErrors).toHaveBeenCalledTimes(1);
+			const [logged, fields] = loggedErrors.mock.calls[0] ?? [];
+			expect(logged).toBeInstanceOf(Error);
+			expect((logged as Error).message).toContain(`127.0.0.1:${port}`);
+			expect(fields).toMatchObject({
+				details: { operation: "subscription_proration_auto_charge" },
+			});
+			expect(await prorationIntents(subscription.id)).toMatchObject([
+				{ status: PaymentIntentStatus.REQUIRES_CONFIRMATION },
+			]);
+		});
+	},
+);
