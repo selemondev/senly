@@ -90,6 +90,26 @@ const darajaErrorBodySchema = z.object({
 const INVALID_FIELD_CODE = "400.002.02";
 const INVALID_PAYLOAD_CODE = "400.002.05";
 const PHONE_FIELD = /phone|party\s?a/i;
+const SUBSCRIBER_OR_MERCHANT_CODE = "500.001.1001";
+const INVALID_CREDENTIALS_CODE = "400.008.01";
+const CREDENTIAL_MESSAGE = /wrong credentials|merchant does not exist/i;
+
+const registryCodeFor = (
+	errorCode: string | undefined,
+	errorMessage: string | undefined,
+): string | undefined => {
+	if (errorMessage === undefined) return errorCode;
+	if (errorCode === INVALID_FIELD_CODE && !PHONE_FIELD.test(errorMessage)) {
+		return INVALID_PAYLOAD_CODE;
+	}
+	if (
+		errorCode === SUBSCRIBER_OR_MERCHANT_CODE &&
+		CREDENTIAL_MESSAGE.test(errorMessage)
+	) {
+		return INVALID_CREDENTIALS_CODE;
+	}
+	return errorCode;
+};
 
 const beforeSend = <T>(build: () => T): T => {
 	try {
@@ -122,14 +142,10 @@ export const createDarajaClient = (config?: {
 			const { errorCode, errorMessage } = darajaErrorBodySchema.parse(
 				response.error,
 			);
-			const invalidNonPhoneField =
-				errorCode === INVALID_FIELD_CODE &&
-				errorMessage !== undefined &&
-				!PHONE_FIELD.test(errorMessage);
 			DarajaProviderError(
-				invalidNonPhoneField
-					? INVALID_PAYLOAD_CODE
-					: (errorCode ?? response.error.status ?? "500.003.1001"),
+				registryCodeFor(errorCode, errorMessage) ??
+					response.error.status ??
+					"500.003.1001",
 				response.error.status,
 				errorMessage,
 			);
