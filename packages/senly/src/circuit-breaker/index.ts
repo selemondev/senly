@@ -4,12 +4,14 @@ import CircuitBreaker from "opossum";
 
 import { createWebhookCircuitBreakers } from "./webhook-circuit-breaker";
 
+export const DARAJA_CALL_TIMEOUT_MS = 30_000;
+
 export const DARAJA_BREAKER_RESET_MS = 30_000;
 
 export const createProviderCircuitBreakers = () => {
 	const darajaFn = new CircuitBreaker(async <T>(fn: () => Promise<T>) => fn(), {
 		name: "provider:daraja",
-		timeout: 30_000,
+		timeout: DARAJA_CALL_TIMEOUT_MS,
 		errorThresholdPercentage: 50,
 		resetTimeout: DARAJA_BREAKER_RESET_MS,
 		rollingCountTimeout: 60_000,
