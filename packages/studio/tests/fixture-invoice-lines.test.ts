@@ -61,8 +61,8 @@ describe.skipIf(skip !== null)("studio fixture invoice lines", () => {
 
 	it("adds every invoice's lines up to its stored totals", async () => {
 		const { rows } = await kit.pool.query<InvoiceTotalsRow>(
-			`select i.number, i.subtotal, i.tax, i.discount, i.total,
-			        i.amount_paid, i.amount_due,
+			`select i.number, i.subtotal::int, i.tax::int, i.discount::int, i.total::int,
+			        i.amount_paid::int, i.amount_due::int,
 			        count(l.id)::int as line_count,
 			        coalesce(sum(l.amount), 0)::int as line_amount,
 			        coalesce(sum(l.tax_amount), 0)::int as line_tax,
@@ -104,8 +104,8 @@ describe.skipIf(skip !== null)("studio fixture invoice lines", () => {
 
 	it("taxes each priced line by its product's VAT and free-text lines not at all", async () => {
 		const { rows } = await kit.pool.query<LineRow>(
-			`select l.id::text as id, l.quantity, l.unit_amount, l.amount,
-			        l.discount_amount, l.tax_amount, p.tax as product_tax
+			`select l.id::text as id, l.quantity::int, l.unit_amount, l.amount::int,
+			        l.discount_amount::int, l.tax_amount::int, p.tax as product_tax
 			   from invoice_line_items l
 			   left join prices pr on pr.id = l.price_id
 			   left join products p on p.id = pr.product_id
