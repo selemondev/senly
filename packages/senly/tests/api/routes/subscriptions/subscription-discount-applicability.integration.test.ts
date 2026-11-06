@@ -450,6 +450,228 @@ describe.skipIf(skip !== null)(
 			});
 		});
 
+		describe("validity at attach", () => {
+			const HOUR_MS = 60 * 60 * 1000;
+
+			const setWindow = async (
+				discountId: string,
+				window: { starts_at?: Date; expires_at?: Date },
+			) => {
+				await kit.pool.query(
+					"update discounts set starts_at = $2, expires_at = $3 where id = $1",
+					[
+						stripPrefix(discountId),
+						window.starts_at ?? null,
+						window.expires_at ?? null,
+					],
+				);
+			};
+
+			test("an expired discount is refused on create and no subscription is written", async () => {
+				const plan = await seedPlan(20_000);
+				const customer = await seedCustomer();
+				const discount = await seedDiscount({ value: 50 });
+				await setWindow(discount.id, {
+					expires_at: new Date(Date.now() - HOUR_MS),
+				});
+
+				await expectRejected(
+					create({
+						customer_id: customer.id,
+						items: [{ price_id: plan.price.id }],
+						discount_id: discount.id,
+					}),
+					"DISCOUNT_EXPIRED",
+				);
+				expect(await subscriptionsOf(customer.id)).toBe(0);
+			});
+
+			test("a discount that expires in an hour still attaches", async () => {
+				const plan = await seedPlan(20_000);
+				const discount = await seedDiscount({ value: 50 });
+				await setWindow(discount.id, {
+					expires_at: new Date(Date.now() + HOUR_MS),
+				});
+
+				const subscription = await create({
+					customer_id: (await seedCustomer()).id,
+					items: [{ price_id: plan.price.id }],
+					discount_id: discount.id,
+				});
+
+				expect((await firstInvoiceOf(subscription.id))?.total).toBe(10_000);
+			});
+
+			test("a discount whose starts_at is in the future is refused on create", async () => {
+				const plan = await seedPlan(20_000);
+				const discount = await seedDiscount({ value: 50 });
+				await setWindow(discount.id, {
+					starts_at: new Date(Date.now() + 30 * 24 * HOUR_MS),
+				});
+
+				await expectRejected(
+					create({
+						customer_id: (await seedCustomer()).id,
+						items: [{ price_id: plan.price.id }],
+						discount_id: discount.id,
+					}),
+					"DISCOUNT_NOT_STARTED",
+				);
+			});
+
+			test("a discount at its max_uses is refused on create", async () => {
+				const plan = await seedPlan(20_000);
+				const discount = await seedDiscount({ value: 50, max_uses: 1 });
+				await create({
+					customer_id: (await seedCustomer()).id,
+					items: [{ price_id: plan.price.id }],
+					discount_id: discount.id,
+				});
+
+				await expectRejected(
+					create({
+						customer_id: (await seedCustomer()).id,
+						items: [{ price_id: plan.price.id }],
+						discount_id: discount.id,
+					}),
+					"DISCOUNT_MAX_USES_REACHED",
+				);
+			});
+
+			test("a customer at the discount's max_uses_per_customer is refused on create", async () => {
+				const plan = await seedPlan(20_000);
+				const customer = await seedCustomer();
+				const discount = await seedDiscount({
+					value: 50,
+					max_uses_per_customer: 1,
+				});
+				await create({
+					customer_id: customer.id,
+					items: [{ price_id: plan.price.id }],
+					discount_id: discount.id,
+				});
+
+				await expectRejected(
+					create({
+						customer_id: customer.id,
+						items: [{ price_id: plan.price.id }],
+						discount_id: discount.id,
+					}),
+					"DISCOUNT_CUSTOMER_LIMIT_REACHED",
+				);
+			});
+
+			test("attaching an expired discount on update is refused and the subscription keeps no discount", async () => {
+				const plan = await seedPlan(20_000);
+				const discount = await seedDiscount({ value: 50 });
+				await setWindow(discount.id, {
+					expires_at: new Date(Date.now() - HOUR_MS),
+				});
+				const subscription = await create({
+					customer_id: (await seedCustomer()).id,
+					items: [{ price_id: plan.price.id }],
+				});
+
+				await expectRejected(
+					update(subscription.id, { discount_id: discount.id }),
+					"DISCOUNT_EXPIRED",
+				);
+				const { rows } = await kit.pool.query<{ discount_id: string | null }>(
+					"select discount_id from subscriptions where id = $1",
+					[stripPrefix(subscription.id)],
+				);
+				expect(rows[0]?.discount_id).toBeNull();
+			});
+
+			test("resending the discount a subscription already redeemed is accepted on update", async () => {
+				const plan = await seedPlan(20_000);
+				const discount = await seedDiscount({
+					value: 50,
+					max_uses: 1,
+					max_uses_per_customer: 1,
+				});
+				const subscription = await create({
+					customer_id: (await seedCustomer()).id,
+					items: [{ price_id: plan.price.id }],
+					discount_id: discount.id,
+				});
+
+				const updated = await update(subscription.id, {
+					discount_id: discount.id,
+				});
+
+				expect(stripPrefix(updated.discount_id ?? "")).toBe(
+					stripPrefix(discount.id),
+				);
+			});
+
+			test("re-adding a discount the subscription already redeemed is accepted after it was removed", async () => {
+				const plan = await seedPlan(20_000);
+				const discount = await seedDiscount({
+					value: 50,
+					max_uses: 1,
+					max_uses_per_customer: 1,
+				});
+				const subscription = await create({
+					customer_id: (await seedCustomer()).id,
+					items: [{ price_id: plan.price.id }],
+					discount_id: discount.id,
+				});
+				await update(subscription.id, { discount_id: null });
+
+				const restored = await update(subscription.id, {
+					discount_id: discount.id,
+				});
+
+				expect({
+					discount_id: stripPrefix(restored.discount_id ?? ""),
+					redemptions: await redemptionsOf(discount.id),
+				}).toEqual({ discount_id: stripPrefix(discount.id), redemptions: 1 });
+			});
+
+			test("re-adding a discount the subscription already redeemed is refused once it expired", async () => {
+				const plan = await seedPlan(20_000);
+				const discount = await seedDiscount({ value: 50 });
+				const subscription = await create({
+					customer_id: (await seedCustomer()).id,
+					items: [{ price_id: plan.price.id }],
+					discount_id: discount.id,
+				});
+				await update(subscription.id, { discount_id: null });
+				await setWindow(discount.id, {
+					expires_at: new Date(Date.now() - HOUR_MS),
+				});
+
+				await expectRejected(
+					update(subscription.id, { discount_id: discount.id }),
+					"DISCOUNT_EXPIRED",
+				);
+			});
+
+			test("another subscription of the same customer is still refused at max_uses_per_customer", async () => {
+				const plan = await seedPlan(20_000);
+				const customer = await seedCustomer();
+				const discount = await seedDiscount({
+					value: 50,
+					max_uses_per_customer: 1,
+				});
+				await create({
+					customer_id: customer.id,
+					items: [{ price_id: plan.price.id }],
+					discount_id: discount.id,
+				});
+				const other = await create({
+					customer_id: customer.id,
+					items: [{ price_id: plan.price.id }],
+				});
+
+				await expectRejected(
+					update(other.id, { discount_id: discount.id }),
+					"DISCOUNT_CUSTOMER_LIMIT_REACHED",
+				);
+			});
+		});
+
 		describe("void", () => {
 			const voidFirstInvoiceOf = async (subscriptionId: string) => {
 				const { rows } = await kit.pool.query<{ id: string }>(
