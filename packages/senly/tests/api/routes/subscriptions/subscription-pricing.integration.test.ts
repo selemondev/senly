@@ -12,6 +12,7 @@ import {
 } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
+import { fixedClock, runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import {
 	discountCreateRequestSchema,
@@ -413,6 +414,86 @@ describe.skipIf(skip !== null)(
 					pending_proration_tax: 0,
 				});
 			});
+
+			test("tax is rounded half-up once per invoice, not floored per line", async () => {
+				const product = await seedProduct(16);
+				const first = await seedPrice(product.id, 1299);
+				const second = await seedPrice(product.id, 1299);
+				const subscription = await subscribe({
+					items: [
+						{ price_id: first.id, quantity: 1 },
+						{ price_id: second.id, quantity: 1 },
+					],
+				});
+
+				const [invoice] = await invoicesOf(subscription.id);
+				const lines = await linesOf(invoice!.id);
+
+				expect(invoice).toMatchObject({
+					subtotal: 2598,
+					tax: 416,
+					total: 3014,
+				});
+				expect(lines.reduce((sum, line) => sum + line.tax_amount, 0)).toBe(416);
+			});
+
+			test("a tax amount of exactly half a minor unit rounds up", async () => {
+				const product = await seedProduct(10);
+				const price = await seedPrice(product.id, 1005);
+				const subscription = await subscribe({
+					items: [{ price_id: price.id, quantity: 1 }],
+				});
+
+				const [invoice] = await invoicesOf(subscription.id);
+
+				expect(invoice).toMatchObject({
+					subtotal: 1005,
+					tax: 101,
+					total: 1106,
+				});
+			});
+
+			test("an upgrade and the reverse downgrade at the same instant net to zero", async () => {
+				const product = await seedProduct();
+				const basic = await seedPrice(product.id, 10_000);
+				const pro = await seedPrice(product.id, 11_001);
+				const subscription = await subscribe({
+					items: [{ price_id: basic.id, quantity: 1 }],
+				});
+				const start = new Date(Date.now() - 15 * DAY_MS);
+				const end = new Date(start.getTime() + 30 * DAY_MS);
+				await setPeriod(subscription.id, start, end, SubscriptionStatus.ACTIVE);
+				const halfway = fixedClock(
+					"proration-rounding",
+					new Date(start.getTime() + 15 * DAY_MS),
+				);
+
+				await runWithClock(halfway, async () => {
+					await kit.internalAdapter.updateSubscription(subscription.id, {
+						items: [{ price_id: pro.id, quantity: 1 }],
+						proration_behavior: ProrationBehavior.CREATE_PRORATIONS,
+					});
+					const { rows: upgraded } = await kit.pool.query<{
+						pending_proration_adjustment: number;
+					}>(
+						"select pending_proration_adjustment from subscriptions where id = $1",
+						[stripPrefix(subscription.id)],
+					);
+					expect(upgraded[0]?.pending_proration_adjustment).toBe(501);
+					await kit.internalAdapter.updateSubscription(subscription.id, {
+						items: [{ price_id: basic.id, quantity: 1 }],
+						proration_behavior: ProrationBehavior.CREATE_PRORATIONS,
+					});
+				});
+
+				const { rows } = await kit.pool.query<{
+					pending_proration_adjustment: number;
+				}>(
+					"select pending_proration_adjustment from subscriptions where id = $1",
+					[stripPrefix(subscription.id)],
+				);
+				expect(rows[0]?.pending_proration_adjustment).toBe(0);
+			});
 		});
 
 		describe("package pricing", () => {
@@ -774,8 +855,8 @@ describe.skipIf(skip !== null)(
 				expect(invoice).toMatchObject({
 					subtotal: 3000,
 					discount: 101,
-					tax: 868,
-					total: 3767,
+					tax: 870,
+					total: 3769,
 				});
 			});
 
