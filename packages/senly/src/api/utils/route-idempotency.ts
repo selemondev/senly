@@ -19,22 +19,22 @@ type RouteIdempotencyContext = {
 };
 
 // STRUCTURAL: routes store and replay their own response JSON, and any thrown value can fail a request.
-export type RouteIdempotency = {
-	replay: { body: Record<string, unknown>; status: number | null } | null;
-	complete: (responseBody: unknown, responseStatus: number) => Promise<void>;
+export type RouteIdempotency<TResponse> = {
+	replay: { body: TResponse; status: number | null } | null;
+	complete: (responseBody: TResponse, responseStatus: number) => Promise<void>;
 	fail: (error: unknown) => Promise<void>;
 };
 
-const unclaimed: RouteIdempotency = {
+const unclaimed = {
 	replay: null,
 	complete: async () => {},
 	fail: async () => {},
 };
 
-export const claimOptionalIdempotencyKey = async (
+export const claimOptionalIdempotencyKey = async <TResponse>(
 	ctx: RouteIdempotencyContext,
 	params: { scope: string; request: unknown },
-): Promise<RouteIdempotency> => {
+): Promise<RouteIdempotency<TResponse>> => {
 	const header =
 		ctx.getHeader("idempotency-key") ??
 		ctx.request?.headers.get("idempotency-key");
@@ -51,8 +51,8 @@ export const claimOptionalIdempotencyKey = async (
 		return {
 			...unclaimed,
 			replay: {
-				// SAFETY: every route that claims a key completes it with the JSON object it returned.
-				body: claim.response as Record<string, unknown>,
+				// SAFETY: every route that claims a key completes it with the TResponse it returned.
+				body: claim.response as TResponse,
 				status: claim.responseStatus,
 			},
 		};

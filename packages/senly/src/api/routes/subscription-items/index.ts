@@ -319,7 +319,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 				metadata,
 				proration_behavior,
 			} = ctx.body;
-			let idempotency: RouteIdempotency | undefined;
+			let idempotency: RouteIdempotency<SubscriptionItemsResponse> | undefined;
 
 			try {
 				const subscription =
@@ -335,10 +335,11 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 					);
 				}
 
-				idempotency = await claimOptionalIdempotencyKey(ctx, {
-					scope: `subscription_item.create:${subscription_id}`,
-					request: ctx.body,
-				});
+				idempotency =
+					await claimOptionalIdempotencyKey<SubscriptionItemsResponse>(ctx, {
+						scope: `subscription_item.create:${subscription_id}`,
+						request: ctx.body,
+					});
 				if (idempotency.replay) {
 					return ctx.json(idempotency.replay.body, {
 						status: idempotency.replay.status ?? 201,
