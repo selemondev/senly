@@ -22,6 +22,7 @@ import type {
 	SubscriptionCancelJobData,
 	SubscriptionDunningJobData,
 	SubscriptionJobData,
+	SubscriptionIncompleteExpiryJobData,
 	SubscriptionPauseResumeJobData,
 	SubscriptionRenewalJobData,
 	SubscriptionTrialEndJobData,
@@ -252,6 +253,17 @@ export const enqueueSubscriptionResume = async (
 		jobData,
 		queuedOnce(`sub-resume-${data.subscription_id}`, opts),
 	);
+};
+
+export const enqueueSubscriptionIncompleteExpiry = async (
+	queues: InternalQueues,
+	data: SubscriptionIncompleteExpiryJobData,
+) => {
+	const jobData: SubscriptionJobData = { type: "incomplete_expiry", data };
+	return queues.subscription.add("subscription:incomplete_expiry", jobData, {
+		jobId: `sub-incomplete-expiry-${data.subscription_id}`,
+		removeOnComplete: true,
+	});
 };
 
 export const enqueueTestClockAdvance = async (
