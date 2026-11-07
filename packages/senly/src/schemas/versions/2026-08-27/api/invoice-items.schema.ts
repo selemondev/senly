@@ -14,6 +14,7 @@ const CurrencySchema = z.enum(Currency);
 const IntegerSchema = z.number().int();
 const PositiveIntegerSchema = IntegerSchema.min(1);
 const NonNegativeIntegerSchema = IntegerSchema.min(0);
+const UnitAmountSchema = NonNegativeIntegerSchema.max(2_147_483_647);
 const InvoiceLineItemIdRequestSchema = z.object({
 	id: InvoiceLineItemIdSchema,
 });
@@ -53,7 +54,7 @@ export const invoiceItemCreateSchema = z
 		invoice_id: InvoiceIdSchema,
 		description: z.string().min(1),
 		quantity: PositiveIntegerSchema.default(1),
-		unit_amount: NonNegativeIntegerSchema,
+		unit_amount: UnitAmountSchema,
 		price_id: PriceIdSchema.optional(),
 		currency: CurrencySchema.default(Currency.KES),
 		invoice_period_start: z.coerce.date().optional(),
@@ -69,7 +70,7 @@ export const invoiceItemUpdateSchema = z
 		price_id: PriceIdSchema.nullable().optional(),
 		description: z.string().min(1).optional(),
 		quantity: PositiveIntegerSchema.optional(),
-		unit_amount: NonNegativeIntegerSchema.optional(),
+		unit_amount: UnitAmountSchema.optional(),
 		currency: CurrencySchema.optional(),
 		invoice_period_start: z.coerce.date().nullable().optional(),
 		invoice_period_end: z.coerce.date().nullable().optional(),
