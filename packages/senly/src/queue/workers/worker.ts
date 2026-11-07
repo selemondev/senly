@@ -142,6 +142,7 @@ import {
 	computeRefundableAmount,
 	REFUND_CONSUMING_STATUSES,
 } from "@/core/schemas";
+import { INCOMPLETE_SUBSCRIPTION_EXPIRY_MS } from "@/core/subscriptions/billing-period";
 import type { InvoicePaymentFailure } from "@/core/subscriptions/dunning";
 import {
 	recordInvoicePaymentFailure,
@@ -183,6 +184,7 @@ import {
 	enqueuePaymentCallback,
 	enqueueRefundInitiation,
 	enqueueSubscriptionDunning,
+	enqueueSubscriptionIncompleteExpiry,
 	enqueueSubscriptionResume,
 	scheduleNextDunningAttempt,
 	schedulePaymentStatusCheck,
@@ -4201,6 +4203,154 @@ const cancelSubscriptionJob = async (
 			reason: data.reason,
 		},
 	});
+};
+
+export const enqueueDueIncompleteExpiries = async (
+	internalAdapter: InternalAdapter,
+	queues: InternalQueues,
+	limit: number,
+) => {
+	const due = await internalAdapter.findIncompleteSubscriptionsToExpire(
+		new Date(now().getTime() - INCOMPLETE_SUBSCRIPTION_EXPIRY_MS),
+		limit,
+	);
+	for (const subscriptionId of due) {
+		await enqueueSubscriptionIncompleteExpiry(queues, {
+			subscription_id: subscriptionId,
+		});
+	}
+	return { due: due.length, enqueued: due.length };
+};
+
+export const handleSubscriptionIncompleteExpiry = async (
+	context: PaymentContext,
+	job: Job<SubscriptionJobData>,
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	apiVersion: ApiVersion,
+) => {
+	const { data } = job.data as Extract<
+		SubscriptionJobData,
+		{ type: "incomplete_expiry" }
+	>;
+	const subscription = await internalAdapter.findSubscriptionById(
+		data.subscription_id,
+	);
+	if (!subscription) return;
+	return runOnRowClock(internalAdapter, subscription.test_clock_id, () =>
+		expireIncompleteSubscription(
+			context,
+			job,
+			internalAdapter,
+			adapter,
+			apiVersion,
+			subscription,
+		),
+	);
+};
+
+const expireIncompleteSubscription = async (
+	context: PaymentContext,
+	job: Job<SubscriptionJobData>,
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	apiVersion: ApiVersion,
+	subscription: SubscriptionResponse,
+) => {
+	if (subscription.status !== SubscriptionStatus.INCOMPLETE) return "skipped";
+	if (
+		now().getTime() <
+		subscription.current_period_start * 1000 + INCOMPLETE_SUBSCRIPTION_EXPIRY_MS
+	) {
+		return "skipped";
+	}
+
+	const subscriptionId = stripPrefix(subscription.id);
+	const requestId = `job:${job.id}`;
+	let voidedInvoices: VoidedInvoice[] = [];
+	const expired = await atomicStateChange(adapter, internalAdapter, {
+		execute: async () => {
+			await internalAdapter.lockSubscription(subscriptionId);
+			const after = await internalAdapter.updateSubscriptionStatus(
+				subscriptionId,
+				{
+					status: SubscriptionStatus.INCOMPLETE_EXPIRED,
+					ended_at: getCurrentUnixTimestamp(),
+				},
+				[SubscriptionStatus.INCOMPLETE],
+			);
+			if (!after) return null;
+			voidedInvoices = await voidSubscriptionInvoicesInTransaction(
+				internalAdapter,
+				subscriptionId,
+				{
+					apiVersion,
+					requestId,
+					audit: {
+						actor_type: AuditActor.SYSTEM,
+						...getWorkerAuditMetadata(requestId),
+					},
+				},
+			);
+			await emitJobStateChanged(
+				internalAdapter,
+				apiVersion,
+				job,
+				after.customer_id,
+			);
+			return after;
+		},
+		event: (after) =>
+			after
+				? {
+						type: EventsEnum.SUBSCRIPTION_UPDATED,
+						data: {
+							subscription: after,
+							previous_attributes: { status: SubscriptionStatus.INCOMPLETE },
+						},
+						object_type: "subscription",
+						object_id: subscriptionId,
+						api_version: apiVersion,
+						request_id: requestId,
+						idempotency_key: generateEventIdempotencyKey(
+							EventsEnum.SUBSCRIPTION_UPDATED,
+							`${subscriptionId}:incomplete_expired`,
+						),
+					}
+				: null,
+	}).catch((error: unknown) => {
+		if (
+			error instanceof ApiError &&
+			error.errorCode === "PAYMENT_IN_PROGRESS"
+		) {
+			return null;
+		}
+		throw error;
+	});
+	if (!expired) return "deferred";
+	const expiredSubscription = expired.result;
+	if (!expiredSubscription) return "skipped";
+
+	await runWorkerResourceTransitionEffects({
+		context,
+		internalAdapter,
+		change: { result: expiredSubscription, event: expired.event },
+		scope: "subscription.updated.incomplete_expired",
+		runtimeType: "subscription.updated",
+		domain: "subscription",
+		action: "updated",
+		objectType: "subscription",
+		objectId: subscriptionId,
+		before: subscription,
+	});
+	for (const voided of voidedInvoices) {
+		await runVoidedInvoiceEffects(context, voided);
+	}
+	await revokeBenefitsForScope(context, {
+		customerId: subscription.customer_id,
+		subscriptionId: subscription.id,
+	});
+	return "expired";
 };
 
 export const handleSubscriptionPause = async (

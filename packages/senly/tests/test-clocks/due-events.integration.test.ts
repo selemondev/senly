@@ -252,5 +252,44 @@ describe.skipIf(skip !== null)(
 				]),
 			).toMatchObject({ type: "renewal", at: day(1) });
 		});
+
+		it("expires a clocked incomplete subscription 23 hours after it starts", async () => {
+			const { clock, customer, price } = await seedClockedCustomer();
+			const subscription = await kit.internalAdapter.createSubscription({
+				customer_id: customer.id,
+				items: [{ price_id: price.id, quantity: 1 }],
+				collection_method: CollectionMethod.SEND_INVOICE,
+				days_until_due: 7,
+				cancel_at_period_end: false,
+			});
+			await kit.pool.query(
+				"update invoices set status = 'VOID' where customer_id = $1",
+				[stripPrefix(customer.id)],
+			);
+			await kit.pool.query(
+				"update subscriptions set status = 'INCOMPLETE', current_period_start = $2, current_period_end = $3 where id = $1",
+				[stripPrefix(subscription.id), DAY0, day(30)],
+			);
+			const expiresAt = new Date(DAY0.getTime() + 23 * 3_600_000);
+
+			expect(
+				await kit.internalAdapter.findNextTestClockEvent(
+					clock.id,
+					new Date(expiresAt.getTime() - 1),
+				),
+			).toBeNull();
+			expect(
+				await kit.internalAdapter.findNextTestClockEvent(clock.id, day(2)),
+			).toEqual({
+				type: "incomplete_expiry",
+				at: expiresAt,
+				subscription_id: subscription.id,
+			});
+			expect(
+				await kit.internalAdapter.findNextTestClockEvent(clock.id, day(2), [
+					{ type: "incomplete_expiry", id: subscription.id, at: expiresAt },
+				]),
+			).toBeNull();
+		});
 	},
 );

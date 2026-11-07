@@ -147,6 +147,10 @@ export interface SubscriptionPauseResumeJobData {
 	subscription_id: string;
 }
 
+export interface SubscriptionIncompleteExpiryJobData {
+	subscription_id: string;
+}
+
 export interface TestClockAdvanceJobData {
 	test_clock_id: string;
 }
@@ -163,10 +167,12 @@ export type SubscriptionJobData =
 	| { type: "cancel"; data: SubscriptionCancelJobData }
 	| { type: "pause"; data: SubscriptionPauseResumeJobData }
 	| { type: "resume"; data: SubscriptionPauseResumeJobData }
+	| { type: "incomplete_expiry"; data: SubscriptionIncompleteExpiryJobData }
 	| { type: "renewal_check" }
 	| { type: "trial_end_check" }
 	| { type: "resume_check" }
 	| { type: "dunning_check" }
+	| { type: "incomplete_expiry_check" }
 	| { type: "benefit_fulfillment_sweep" };
 
 export type EmailJobData =

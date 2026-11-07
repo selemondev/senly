@@ -224,6 +224,7 @@ export type TestClockDueEvent =
 	| { type: "renewal"; at: Date; subscription_id: string; period_end: string }
 	| { type: "trial_end"; at: Date; subscription_id: string }
 	| { type: "resume"; at: Date; subscription_id: string }
+	| { type: "incomplete_expiry"; at: Date; subscription_id: string }
 	| {
 			type: "dunning";
 			at: Date;
@@ -1419,6 +1420,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	findPausedSubscriptionsToResume(
 		before: Date,
 	): Promise<SubscriptionResponse[]>;
+	findIncompleteSubscriptionsToExpire(
+		startedBefore: Date,
+		limit: number,
+	): Promise<string[]>;
 	findPendingSubscriptionInvoices(
 		subscription_id: string,
 	): Promise<InvoiceResponse[]>;
