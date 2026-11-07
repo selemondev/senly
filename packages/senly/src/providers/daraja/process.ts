@@ -375,7 +375,9 @@ export type TransactionStatusResultRejection =
 	| "c2b_not_confirmed"
 	| "c2b_contradicted";
 
-const INITIATOR_ERROR_RESULT_CODES = new Set([21, 2001, 2028, 8006]);
+const INITIATOR_ERROR_RESULT_CODES = new Set<number | string>([
+	21, 2001, 2028, 8006,
+]);
 
 type C2BStatusVerdict =
 	| { kind: "confirmed"; settlement: C2BCallbackBody }

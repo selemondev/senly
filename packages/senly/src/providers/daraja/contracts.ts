@@ -155,7 +155,7 @@ export const transactionStatusResultSchema = z.object({
 	Result: z.object({
 		ConversationID: trimmedString(),
 		OriginatorConversationID: trimmedString(),
-		ResultCode: z.number().int(),
+		ResultCode: z.union([z.number().int(), trimmedString()]),
 		ResultDesc: trimmedString(),
 		ResultType: z.number().int(),
 		TransactionID: optionalTrimmedString(),
@@ -318,7 +318,10 @@ export const parseTransactionStatusResultBody = (
 	return {
 		conversation_id: result.ConversationID,
 		originator_conversation_id: result.OriginatorConversationID,
-		result_code: result.ResultCode,
+		result_code:
+			typeof result.ResultCode === "string" && /^-?\d+$/.test(result.ResultCode)
+				? Number(result.ResultCode)
+				: result.ResultCode,
 		result_desc: result.ResultDesc,
 		result_type: result.ResultType,
 		transaction_id: result.TransactionID,

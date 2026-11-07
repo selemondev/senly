@@ -170,7 +170,7 @@ export interface TransactionStatusResultBody {
 	Result: {
 		ConversationID: string;
 		OriginatorConversationID: string;
-		ResultCode: number;
+		ResultCode: number | string;
 		ResultDesc: string;
 		ResultType: number;
 		TransactionID?: string;
@@ -190,7 +190,7 @@ export interface TransactionStatusResultBody {
 export interface ParsedTransactionStatusResult {
 	conversation_id: string;
 	originator_conversation_id: string;
-	result_code: number;
+	result_code: number | string;
 	result_desc: string;
 	result_type: number;
 	transaction_id?: string;
