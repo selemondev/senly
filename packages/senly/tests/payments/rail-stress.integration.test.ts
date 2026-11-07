@@ -1361,7 +1361,7 @@ describe.skipIf(skip !== null)(
 			expect(waiting.status).toBe(RefundStatus.PROCESSING);
 			expect(waiting.provider_metadata?.awaiting_receipt).toBe(true);
 			const retries = (await queues.payment.getJobs(["delayed"])).filter(
-				(job) => String(job?.id).startsWith(`refund-init-${refundId}:receipt:`),
+				(job) => String(job?.id).startsWith(`refund-init-${refundId}-receipt-`),
 			);
 			expect(retries.length).toBeGreaterThan(0);
 			expect(retries.every((job) => (job?.opts.delay ?? 0) >= 60_000)).toBe(
