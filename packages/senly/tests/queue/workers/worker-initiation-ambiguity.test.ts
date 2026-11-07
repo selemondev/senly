@@ -16,6 +16,7 @@ import {
 import { createRuntimeEvents } from "@/core/runtime/events";
 import type { InternalAdapter } from "@/core/types/context";
 import type { $fetch } from "@/core/utils/fetch";
+import { withInitiationClaim } from "@/test-support/initiation-claim";
 
 const workerContext = {
 	runtimeEvents: createRuntimeEvents(),
@@ -49,7 +50,7 @@ describe("classifyProviderInitiationFailure", () => {
 describe("handlePaymentInitiation ambiguity", () => {
 	const makeAdapter = () => {
 		const updates: Array<Record<string, unknown>> = [];
-		return {
+		return withInitiationClaim({
 			updates,
 			findPaymentIntentById: async () => ({
 				id: "pi_1",
@@ -63,7 +64,7 @@ describe("handlePaymentInitiation ambiguity", () => {
 			) => {
 				updates.push(data);
 			},
-		};
+		});
 	};
 
 	const jobData = {
@@ -95,8 +96,8 @@ describe("handlePaymentInitiation ambiguity", () => {
 			() => darajaClient as never,
 		);
 
-		expect(adapter.updates).toHaveLength(1);
-		expect(adapter.updates[0]!.last_error).toEqual({
+		expect(adapter.updates).toHaveLength(2);
+		expect(adapter.updates.at(-1)!.last_error).toEqual({
 			type: "provider_error",
 			code: "provider_outcome_unknown",
 			message:
@@ -113,7 +114,7 @@ describe("handlePaymentInitiation ambiguity", () => {
 			provider_code: null,
 			timestamp: expect.any(String),
 		});
-		expect(adapter.updates[0]!.provider_metadata).toMatchObject({
+		expect(adapter.updates.at(-1)!.provider_metadata).toMatchObject({
 			initiation_outcome: "unknown",
 		});
 	});
@@ -160,13 +161,13 @@ describe("handlePaymentInitiation ambiguity", () => {
 			),
 		).rejects.toBeInstanceOf(ApiError);
 
-		expect(adapter.updates[0]!.last_error).toMatchObject({
+		expect(adapter.updates.at(-1)!.last_error).toMatchObject({
 			type: "invalid_request_error",
 			code: "invalid_phone_number",
 			message: "M-PESA rejected the phone number.",
 			provider_code: "400.002.02",
 		});
-		expect(JSON.stringify(adapter.updates[0])).not.toContain(
+		expect(JSON.stringify(adapter.updates)).not.toContain(
 			"Invalid PhoneNumber",
 		);
 	});
@@ -216,15 +217,17 @@ describe("handlePaymentInitiation ambiguity", () => {
 			);
 
 			expect(queueAccess).toEqual([]);
-			expect(adapter.updates).toHaveLength(1);
-			expect(adapter.updates[0]).not.toHaveProperty("provider_transaction_id");
-			expect(adapter.updates[0]!.provider_metadata).not.toHaveProperty(
+			expect(adapter.updates).toHaveLength(2);
+			expect(adapter.updates.at(-1)).not.toHaveProperty(
+				"provider_transaction_id",
+			);
+			expect(adapter.updates.at(-1)!.provider_metadata).not.toHaveProperty(
 				"checkout_request_id",
 			);
-			expect(adapter.updates[0]!.last_error).toMatchObject({
+			expect(adapter.updates.at(-1)!.last_error).toMatchObject({
 				code: "provider_outcome_unknown",
 			});
-			expect(adapter.updates[0]!.provider_metadata).toMatchObject({
+			expect(adapter.updates.at(-1)!.provider_metadata).toMatchObject({
 				initiation_outcome: "unknown",
 			});
 		});

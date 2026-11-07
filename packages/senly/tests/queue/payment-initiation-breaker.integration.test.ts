@@ -12,6 +12,7 @@ import {
 	createProviderCircuitBreakers,
 	DARAJA_BREAKER_RESET_MS,
 } from "@/core/circuit-breaker";
+import { initiationAttempt } from "@/core/payments/initiation-attempt";
 import { PaymentProgress } from "@/core/payments/progress-events";
 import { createDarajaProvider } from "@/core/payments/providers/daraja-provider";
 import { paymentRegistry } from "@/core/payments/registry";
@@ -28,6 +29,7 @@ import {
 	shutdownWorkers,
 	STK_BREAKER_WAIT_CAP_MS,
 } from "@/core/queue/workers/worker.config";
+import type { PaymentIntentResponse } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
@@ -124,8 +126,17 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			return { customer, intent };
 		};
 
-		const stkJobData = (paymentIntentId: string) => ({
-			payment_intent_id: paymentIntentId,
+		const createProcessingIntent = async () => {
+			const { intent } = await createIntent();
+			const confirmed = await kit.internalAdapter.confirmPaymentIntent(
+				intent.id,
+			);
+			return { intent: confirmed! };
+		};
+
+		const stkJobData = (intent: PaymentIntentResponse) => ({
+			payment_intent_id: intent.id,
+			initiation_attempt: initiationAttempt(intent),
 			provider: PaymentProviders.DARAJA,
 			provider_account_id: "daraja",
 			phone_number: "254712345678",
@@ -168,9 +179,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		test("an STK job is delayed for the breaker reset time with no attempt used, no last_error and no prompt events, then sends one prompt_requested", async () => {
 			breakers.darajaFn.open();
 			emitted.length = 0;
-			const { intent } = await createIntent();
+			const { intent } = await createProcessingIntent();
 			const before = Date.now();
-			const job = await enqueuePaymentInitiation(queues, stkJobData(intent.id));
+			const job = await enqueuePaymentInitiation(queues, stkJobData(intent));
 
 			await vi.waitFor(
 				async () => expect(await job.getState()).toBe("delayed"),
@@ -186,6 +197,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			expect(stkPush).not.toHaveBeenCalled();
 			expect(stored?.last_error ?? null).toBeNull();
 			expect(stored?.status).toBe(intent.status);
+			expect(stored?.provider_metadata).not.toHaveProperty(
+				"initiation_sent_attempt",
+			);
 			expect(emitted).not.toContain(PaymentProgress.PROMPT_REJECTED);
 			expect(emitted).not.toContain(PaymentProgress.PROMPT_REQUESTED);
 
@@ -214,15 +228,11 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		test("an STK job older than its breaker wait cap uses an attempt and fails with provider_unavailable", async () => {
 			breakers.darajaFn.open();
 			stkPush.mockClear();
-			const { intent } = await createIntent();
-			const job = await enqueuePaymentInitiation(
-				queues,
-				stkJobData(intent.id),
-				{
-					timestamp: Date.now() - STK_BREAKER_WAIT_CAP_MS - 1_000,
-					attempts: 1,
-				},
-			);
+			const { intent } = await createProcessingIntent();
+			const job = await enqueuePaymentInitiation(queues, stkJobData(intent), {
+				timestamp: Date.now() - STK_BREAKER_WAIT_CAP_MS - 1_000,
+				attempts: 1,
+			});
 
 			await vi.waitFor(
 				async () => expect(await job.getState()).toBe("failed"),
