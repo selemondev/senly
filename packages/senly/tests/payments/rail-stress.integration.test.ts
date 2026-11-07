@@ -1210,6 +1210,28 @@ describe.skipIf(skip !== null)(
 			);
 		});
 
+		test("a refund of a payment pushed with the invoice-prefix AccountReference reverses its pulled receipt", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedOpenInvoice(customer.id, 2_550);
+			const stk = await seedStkIntent(customer, invoice.id, 2_550);
+			const intent = await settleByStatusQuery(stk);
+			await recordPulled({
+				transId: "QKLEGACY01",
+				billRef: intent.invoice_id!.slice(0, 12),
+				amountMinor: 2_600,
+				msisdn: customer.phone_number!.replace("+", ""),
+			});
+
+			const refundId = await startRefund(stk.id, customer.id, 2_550);
+			const reverse = stubReverse();
+			await initiateRefund(refundId);
+
+			expect(
+				reverse.mock.calls.map(([input]) => input.providerTransactionId),
+			).toEqual(["QKLEGACY01"]);
+			expect(await receiptHolder("QKLEGACY01")).toBe(stk.id);
+		});
+
 		test("with no receipt yet the refund waits without reversing, and a late STK callback releases it", async () => {
 			const customer = await seedCustomer();
 			const invoice = await seedOpenInvoice(customer.id, 4_000);

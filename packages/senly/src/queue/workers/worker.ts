@@ -109,6 +109,7 @@ import { ProviderCapability, paymentRegistry } from "@/core/payments/registry";
 import { sweepIntent } from "@/core/payments/status-sweeper";
 import {
 	resolveReversalTransactionId,
+	stkAccountReference,
 	stkReceiptNumber,
 } from "@/core/payments/stk-receipt";
 import { dispatchPluginLifecycleHook } from "@/core/plugins/runtime";
@@ -527,7 +528,7 @@ const pushStk = async (
 				return darajaClient.stkPush({
 					phone_number: data.phone_number,
 					amount: data.amount,
-					account_reference: data.account_reference ?? data.payment_intent_id,
+					account_reference: stkAccountReference(paymentIntent),
 					transaction_desc: data.description,
 					callback_token: callbackToken,
 				});
