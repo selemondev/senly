@@ -11,6 +11,7 @@ import {
 import { errorResponse, StoredErrorResponse } from "../api/error-response";
 import { newRequestId } from "../api/middlewares/request-id";
 import { realClock } from "../context/clock";
+import { runInSavepoint } from "../context/transaction";
 import type { ApiErrorEnvelope } from "../errors";
 import type { IdempotencyRecord, InternalAdapter } from "../types/context";
 
@@ -213,14 +214,16 @@ export const acquireIdempotencyRecord = async (
 	const now = realClock.now().getTime();
 	const lockedUntil = params.lockedUntil ?? new Date(now + DEFAULT_LOCK_MS);
 	try {
-		const record = await ctx.internalAdapter.createIdempotencyRecord({
-			scope: params.scope,
-			key: params.key,
-			request_hash: params.requestHash,
-			status: "pending",
-			locked_until: lockedUntil,
-			expires_at: params.expiresAt ?? new Date(now + DEFAULT_TTL_MS),
-		});
+		const record = await runInSavepoint(() =>
+			ctx.internalAdapter.createIdempotencyRecord({
+				scope: params.scope,
+				key: params.key,
+				request_hash: params.requestHash,
+				status: "pending",
+				locked_until: lockedUntil,
+				expires_at: params.expiresAt ?? new Date(now + DEFAULT_TTL_MS),
+			}),
+		);
 
 		return { kind: "acquired", record };
 	} catch (error) {
