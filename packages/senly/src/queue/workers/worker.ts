@@ -91,6 +91,7 @@ import {
 } from "@/core/payments/dunning-cadence";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import {
+	earlierCheckoutRequestIds,
 	initiationAttempt,
 	providerMetadataRecord,
 	stkAttemptState,
@@ -551,6 +552,7 @@ const pushStk = async (
 		: undefined;
 
 	let stkResult: STKPushResponse;
+	let pushCall: Promise<STKPushResponse> | undefined;
 	try {
 		stkResult = await fireDaraja(breakers, paymentIntent.test_clock_id, () => {
 			emitPaymentProgress(
@@ -561,13 +563,14 @@ const pushStk = async (
 					phone: maskPhoneNumber(data.phone_number),
 				},
 			);
-			return darajaClient.stkPush({
+			pushCall = darajaClient.stkPush({
 				phone_number: data.phone_number,
 				amount: data.amount,
 				account_reference: stkAccountReference(paymentIntent),
 				transaction_desc: data.description,
 				callback_token: callbackToken,
 			});
+			return pushCall;
 		});
 	} catch (err) {
 		if (isBreakerOpen(err)) {
@@ -590,6 +593,15 @@ const pushStk = async (
 				data,
 				paymentIntent,
 			);
+			if (pushCall) {
+				void recordLateStkPrompt(
+					context,
+					internalAdapter,
+					queues,
+					data,
+					pushCall,
+				);
+			}
 			return;
 		}
 
@@ -693,17 +705,86 @@ const recordStkPrompt = (
 	attempt: string | undefined,
 	prompt: Required<StkPrompt>,
 ) =>
-	mergeProviderMetadata(
-		internalAdapter,
-		paymentIntentId,
-		{
-			merchant_request_id: prompt.merchantRequestId,
-			checkout_request_id: prompt.checkoutRequestId,
-			prompt_attempt: attempt ?? null,
-			prompt_sent_at: realClock.now().toISOString(),
-		},
-		{ provider_transaction_id: prompt.checkoutRequestId },
-	);
+	internalAdapter.updatePaymentIntentUnderLock(paymentIntentId, (current) => {
+		const earlier = earlierCheckoutRequestIds(current);
+		const replaced = current.provider_transaction_id;
+		const {
+			initiation_outcome: _outcome,
+			resolution: _resolution,
+			...metadata
+		} = providerMetadataRecord(current);
+		return {
+			provider_transaction_id: prompt.checkoutRequestId,
+			...(current.last_error?.code === "provider_outcome_unknown"
+				? { last_error: null }
+				: {}),
+			provider_metadata: {
+				...metadata,
+				merchant_request_id: prompt.merchantRequestId,
+				checkout_request_id: prompt.checkoutRequestId,
+				prompt_attempt: attempt ?? null,
+				prompt_sent_at: realClock.now().toISOString(),
+				earlier_checkout_request_ids:
+					replaced && replaced !== prompt.checkoutRequestId
+						? [...earlier, replaced]
+						: earlier,
+			},
+		};
+	});
+
+const recordLateStkPrompt = async (
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	queues: InternalQueues,
+	data: PaymentInitiationJobData,
+	pushCall: Promise<STKPushResponse>,
+) => {
+	let late: STKPushResponse;
+	try {
+		late = await pushCall;
+	} catch {
+		return;
+	}
+	const prompt = {
+		checkoutRequestId: late.CheckoutRequestID,
+		merchantRequestId: late.MerchantRequestID,
+	};
+	try {
+		const current = await internalAdapter.findPaymentIntentById(
+			data.payment_intent_id,
+		);
+		if (
+			!current ||
+			current.status === PaymentIntentStatus.SUCCEEDED ||
+			current.status === PaymentIntentStatus.CANCELED ||
+			initiationAttempt(current) !== data.initiation_attempt ||
+			stkAttemptState(current, data.initiation_attempt) === "prompt_stored"
+		) {
+			return;
+		}
+		await recordStkPrompt(
+			internalAdapter,
+			data.payment_intent_id,
+			data.initiation_attempt,
+			prompt,
+		);
+		await scheduleFirstStkStatusCheck(queues, data, prompt);
+	} catch (error) {
+		context.logger.warn(
+			"Could not store an STK prompt reference that arrived after the push timed out",
+			{
+				payment: { paymentIntentId: data.payment_intent_id },
+				provider: {
+					provider: data.provider,
+					providerTransactionId: prompt.checkoutRequestId,
+				},
+				details: {
+					error: error instanceof Error ? error.message : String(error),
+				},
+			},
+		);
+	}
+};
 
 const mergeProviderMetadata = (
 	internalAdapter: InternalAdapter,
@@ -2033,6 +2114,34 @@ export const handlePaymentStatusCheck = async (
 				darajaClientFor,
 			),
 	);
+
+export const resolveUnconfirmedPaymentInitiations = async (
+	internalAdapter: InternalAdapter,
+	queues: InternalQueues,
+	options: { before: Date; limit: number },
+) => {
+	const intents = await internalAdapter.findUnconfirmedPaymentInitiations(
+		options.before,
+		options.limit,
+	);
+	for (const intent of intents) {
+		await enqueueProviderPaymentResult(queues, {
+			provider: intent.provider,
+			provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
+			payment_intent_id: intent.id,
+			provider_transaction_id: "",
+			result_code: -1,
+			result_description:
+				"M-PESA never confirmed an STK prompt for this payment attempt.",
+			amount: quantizeToShillingMinorUnits(intent.amount),
+			raw_callback: {
+				payment_intent_id: intent.id,
+				initiation_attempt: initiationAttempt(intent) ?? null,
+			},
+		});
+	}
+	return { resolved: intents.length };
+};
 
 export const handlePaymentStatusPoll = async (
 	internalAdapter: InternalAdapter,
