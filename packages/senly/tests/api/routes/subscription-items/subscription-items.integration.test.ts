@@ -109,6 +109,7 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 			method: "GET" | "POST" | "PUT" | "DELETE";
 			body?: Record<string, unknown>;
 			params?: Record<string, string>;
+			query?: Record<string, string>;
 		},
 	) => {
 		const response = (await (endpoint as DirectEndpoint)({
@@ -369,6 +370,115 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 				[stripPrefix(subscription.id)],
 			);
 			expect(rows[0]?.pending_proration_adjustment).toBe(30_000);
+		});
+
+		const pendingProrationOf = async (subscriptionId: string) => {
+			const { rows } = await kit.pool.query<{
+				pending_proration_adjustment: number;
+			}>(
+				"select pending_proration_adjustment from subscriptions where id = $1",
+				[stripPrefix(subscriptionId)],
+			);
+			return rows[0]?.pending_proration_adjustment;
+		};
+
+		test("deleting an item with CREATE_PRORATIONS credits its unused time to the renewal", async () => {
+			const { subscription, item } = await seedMidPeriodSubscription();
+
+			await invoke(deleteSubscriptionItem(rateLimiters), {
+				method: "DELETE",
+				params: { id: item.id },
+				query: { proration_behavior: "CREATE_PRORATIONS" },
+			});
+
+			expect(await pendingProrationOf(subscription.id)).toBe(-15_000);
+			expect(
+				await kit.internalAdapter.findSubscriptionItemsBySubscription(
+					subscription.id,
+				),
+			).toHaveLength(1);
+		});
+
+		test("deleting an item without proration_behavior gives no credit", async () => {
+			const { subscription, item } = await seedMidPeriodSubscription();
+
+			await invoke(deleteSubscriptionItem(rateLimiters), {
+				method: "DELETE",
+				params: { id: item.id },
+			});
+
+			expect(await pendingProrationOf(subscription.id)).toBe(0);
+		});
+
+		test("deleting a taxed add-on with ALWAYS_INVOICE from an untaxed draft keeps the VAT credit pending", async () => {
+			const { subscription } = await seedMidPeriodSubscription();
+			const taxedProduct = await kit.internalAdapter.createProduct(
+				productCreateRequestSchema.parse({
+					name: `Add-on ${Date.now()}`,
+					type: Product.SERVICE,
+					tax: 16,
+				}),
+			);
+			const taxedPrice = await kit.internalAdapter.createPrice(
+				priceCreateSchema.parse({
+					product_id: taxedProduct.id,
+					unit_amount: 10_000,
+					currency: Currency.KES,
+					type: Price.RECURRING,
+					billing_interval: "MONTH",
+					billing_interval_count: 1,
+				}),
+			);
+			const addOn = await kit.internalAdapter.createSubscriptionItem(
+				subscriptionItemCreateSchema.parse({
+					subscription_id: subscription.id,
+					price_id: taxedPrice.id,
+					quantity: 1,
+					proration_behavior: "CREATE_PRORATIONS",
+				}),
+			);
+
+			await invoke(deleteSubscriptionItem(rateLimiters), {
+				method: "DELETE",
+				params: { id: addOn.id },
+				query: { proration_behavior: "ALWAYS_INVOICE" },
+			});
+
+			const { rows: invoices } = await kit.pool.query<{
+				subtotal: number;
+				tax: number;
+				total: number;
+				lines: { amount: number; tax_amount: number }[];
+			}>(
+				`select i.subtotal::int, i.tax::int, i.total::int,
+				        (select json_agg(json_build_object('amount', amount, 'tax_amount', tax_amount)
+				                         order by amount desc)
+				         from invoice_line_items where invoice_id = i.id) as lines
+				 from invoices i where i.subscription_id = $1`,
+				[stripPrefix(subscription.id)],
+			);
+			expect(invoices).toEqual([
+				{
+					subtotal: 55_000,
+					tax: 0,
+					total: 55_000,
+					lines: [
+						{ amount: 30_000, tax_amount: 0 },
+						{ amount: 30_000, tax_amount: 0 },
+						{ amount: -5_000, tax_amount: 0 },
+					],
+				},
+			]);
+			const { rows: pending } = await kit.pool.query<{
+				pending_proration_adjustment: number;
+				pending_proration_tax: number;
+			}>(
+				"select pending_proration_adjustment, pending_proration_tax from subscriptions where id = $1",
+				[stripPrefix(subscription.id)],
+			);
+			expect(pending).toEqual([
+				{ pending_proration_adjustment: 5_000, pending_proration_tax: 0 },
+			]);
 		});
 
 		const seedChargedSubscription = async () => {
