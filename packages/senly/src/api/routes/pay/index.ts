@@ -436,6 +436,8 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 				return pendingResponse();
 			}
 
+			const queues = requirePayQueues(ctx);
+
 			let createdPaymentIntent: Awaited<
 				ReturnType<typeof ctx.context.internalAdapter.createPaymentIntent>
 			>;
@@ -562,7 +564,7 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 
 			await initiateProviderPaymentOrFail(
 				ctx.context,
-				requirePayQueues(ctx),
+				queues,
 				confirmedPaymentIntent,
 			);
 
