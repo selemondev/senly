@@ -15,7 +15,11 @@ export const customerMeterCreditBalanceSchema = defineTable(
 		meterId: column.uuid("meter_id").notNull(),
 		available: column.bigint("available").default(0n).notNull(),
 		sequence: column.bigint("sequence").default(0n).notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
 		customerMeterCreditBalancesCustomerMeterUnique: unique(
