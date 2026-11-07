@@ -330,6 +330,40 @@ yarn dlx @senly/cli migrate --yes --json
 bunx @senly/cli migrate --yes --json
 ```
 
+### Duplicate ledger postings
+
+The unique index `ledger_entries_source_clearing_idx` allows one ledger posting per payment and per refund. A database that already holds a second posting for one payment or refund fails to build that index, and `migrate` stops. This query lists every payment and refund posted more than once, one row per entry group, oldest first:
+
+```sql
+select source_type, source_id, entry_group_id, created_at
+from ledger_entries
+where account = 'MPESA_CLEARING'
+  and (source_type, source_id) in (
+    select source_type, source_id
+    from ledger_entries
+    where account = 'MPESA_CLEARING'
+    group by source_type, source_id
+    having count(*) > 1
+  )
+order by source_type, source_id, created_at;
+```
+
+The first row for each `source_id` is the original posting. Every later `entry_group_id` for that `source_id` is a duplicate, removed in three steps:
+
+1. Drop the trigger `senly_guard_ledger_entries_delete`, which refuses deletes on `ledger_entries`.
+2. Delete every row of each duplicate entry group.
+3. Run `migrate` again. It reinstalls the trigger and builds the index.
+
+```sql tab="PostgreSQL"
+drop trigger "senly_guard_ledger_entries_delete" on "ledger_entries";
+delete from "ledger_entries" where "entry_group_id" = '<duplicate entry_group_id>';
+```
+
+```sql tab="MySQL"
+drop trigger `senly_guard_ledger_entries_delete`;
+delete from `ledger_entries` where `entry_group_id` = '<duplicate entry_group_id>';
+```
+
 ## generate
 
 Writes the statements `migrate` would run to a SQL file instead of running them, for teams that apply migrations with their own tool.

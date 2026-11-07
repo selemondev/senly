@@ -1149,6 +1149,8 @@ create index "ledger_entries_account_idx" on "ledger_entries" ("account", "creat
 
 create index "ledger_entries_source_idx" on "ledger_entries" ("source_type", "source_id");
 
+create unique index "ledger_entries_source_clearing_idx" on "ledger_entries" ("source_type", "source_id") where "account" = 'MPESA_CLEARING';
+
 create table "benefits" (
   "id" uuid not null primary key,
   "type" "benefit_type" not null,

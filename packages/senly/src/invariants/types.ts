@@ -1,4 +1,4 @@
-export type InvariantSeverity = "CRITICAL" | "HIGH";
+export type InvariantSeverity = "CRITICAL" | "HIGH" | "WARNING";
 
 export interface Violation {
 	readonly invariant: string;
