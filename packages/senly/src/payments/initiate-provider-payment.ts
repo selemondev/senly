@@ -13,12 +13,13 @@ import { ProviderCapability, paymentRegistry } from "./registry";
 export const initiateProviderPayment = async (
 	queues: InternalQueues,
 	paymentIntent: PaymentIntentResponse,
+	options: { delayMs?: number } = {},
 ) => {
 	const provider = paymentRegistry.assertSupports(
 		paymentIntent.provider,
 		ProviderCapability.INITIATE_PUSH,
 	);
-	await provider.initiate({ queues }, paymentIntent);
+	await provider.initiate({ queues, delayMs: options.delayMs }, paymentIntent);
 };
 
 export const initiateProviderPaymentOrFail = async (
