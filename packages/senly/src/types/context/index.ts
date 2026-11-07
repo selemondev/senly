@@ -630,6 +630,15 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			expires_at: Date;
 		}>,
 	): Promise<IdempotencyRecord | null>;
+	reclaimUnreplayableIdempotencyRecord(
+		record_id: string,
+		locked_until: Date,
+	): Promise<IdempotencyRecord | null>;
+	deleteIdempotencyRecordIfCurrent(
+		record_id: string,
+		current_locked_until: Date,
+	): Promise<boolean>;
+	deleteExpiredIdempotencyRecords(before: Date, limit: number): Promise<number>;
 
 	createProviderEventRecord(record: {
 		provider: string;

@@ -43,9 +43,9 @@ import { stripPrefix } from "@/core/db/utils";
 import {
 	claimIdempotencyRecord,
 	completeIdempotencyRecord,
-	failIdempotencyRecord,
 	hashIdempotencyRequest,
 	readIdempotencyKey,
+	settleIdempotencyFailure,
 	violatesConstraint,
 } from "@/core/idempotency";
 import { SETTLEABLE_INVOICE_STATUSES } from "@/core/invoices/settle-invoice";
@@ -544,7 +544,6 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 				metadata,
 			} = ctx.body;
 			let acquiredIdempotencyRecordId: string | null = null;
-			let acquiredIdempotencyRequestHash: string | null = null;
 			let acquiredIdempotencyLockToken: number | null = null;
 			let idempotencyKey = "";
 
@@ -614,7 +613,6 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 					});
 				}
 				acquiredIdempotencyRecordId = idempotency.recordId;
-				acquiredIdempotencyRequestHash = requestHash;
 				acquiredIdempotencyLockToken = idempotency.lockToken;
 
 				if (invoice) {
@@ -673,7 +671,6 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 					},
 				);
 				acquiredIdempotencyRecordId = null;
-				acquiredIdempotencyRequestHash = null;
 				acquiredIdempotencyLockToken = null;
 
 				const apiEvent = requireApiEvent(getPaymentIntentApiEventMeta(event));
@@ -725,7 +722,6 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 								responseStatus: 201,
 							});
 							acquiredIdempotencyRecordId = null;
-							acquiredIdempotencyRequestHash = null;
 							acquiredIdempotencyLockToken = null;
 						}
 						return ctx.json(existing as Record<string, unknown>, {
@@ -733,32 +729,28 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 						});
 					}
 
-					if (acquiredIdempotencyRecordId) {
-						await failIdempotencyRecord(ctx.context, {
-							recordId: acquiredIdempotencyRecordId,
-							lockToken: acquiredIdempotencyLockToken!,
-							errorBody: {
-								message: "idempotency key already in use",
-							},
-						});
-						acquiredIdempotencyRecordId = null;
-						acquiredIdempotencyRequestHash = null;
-						acquiredIdempotencyLockToken = null;
-					}
-					throw new IdempotencyKeyReuseError(
+					const reuse = new IdempotencyKeyReuseError(
 						`payment_intent.create:${customer_id}`,
 					);
+					if (acquiredIdempotencyRecordId) {
+						throw await settleIdempotencyFailure(ctx.context, {
+							recordId: acquiredIdempotencyRecordId,
+							lockToken: acquiredIdempotencyLockToken!,
+							error: reuse,
+							requestId: ctx.context.requestId,
+						});
+					}
+					throw reuse;
 				}
 
-				if (acquiredIdempotencyRecordId && acquiredIdempotencyRequestHash) {
-					await failIdempotencyRecord(ctx.context, {
-						recordId: acquiredIdempotencyRecordId,
-						lockToken: acquiredIdempotencyLockToken!,
-						errorBody: {
-							message: error instanceof Error ? error.message : String(error),
-						},
-					});
-				}
+				const refusal = acquiredIdempotencyRecordId
+					? await settleIdempotencyFailure(ctx.context, {
+							recordId: acquiredIdempotencyRecordId,
+							lockToken: acquiredIdempotencyLockToken!,
+							error,
+							requestId: ctx.context.requestId,
+						})
+					: error;
 
 				emitPaymentIntentFailure(ctx, {
 					type: "payment_intent.create_failed",
@@ -777,7 +769,7 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 						metadata: metadata ?? null,
 					},
 				});
-				throw error;
+				throw refusal;
 			}
 		},
 	);
@@ -1617,15 +1609,14 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 
 				return ctx.json(result, { status: 200 });
 			} catch (error) {
-				if (acquiredIdempotencyRecordId) {
-					await failIdempotencyRecord(ctx.context, {
-						recordId: acquiredIdempotencyRecordId,
-						lockToken: acquiredIdempotencyLockToken!,
-						errorBody: {
-							message: error instanceof Error ? error.message : String(error),
-						},
-					});
-				}
+				const refusal = acquiredIdempotencyRecordId
+					? await settleIdempotencyFailure(ctx.context, {
+							recordId: acquiredIdempotencyRecordId,
+							lockToken: acquiredIdempotencyLockToken!,
+							error,
+							requestId: ctx.context.requestId,
+						})
+					: error;
 
 				emitPaymentIntentFailure(ctx, {
 					type: "payment_intent.confirm_failed",
@@ -1637,7 +1628,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 						phone_number: phone_number ?? null,
 					},
 				});
-				throw error;
+				throw refusal;
 			}
 		},
 	);

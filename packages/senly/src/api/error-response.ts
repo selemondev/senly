@@ -1,0 +1,402 @@
+import {
+	API_ERROR_GUIDANCE,
+	ApiError,
+	EndpointError,
+	guidanceForErrorCode,
+} from "@senly/errors";
+import type { DatabaseDriverError } from "@senly/errors/types";
+import type { Status } from "better-call";
+import { APIError } from "better-call";
+
+import { realClock } from "../context/clock";
+import type { ApiErrorEnvelope } from "../errors";
+import { isSenlyPluginError } from "../plugins/runtime";
+import type { PaymentContext } from "../types/context";
+import { apiErrorType } from "./utils/error-type";
+import {
+	readValidationErrors,
+	validationErrorsSchema,
+} from "./utils/validation-errors";
+
+export interface ErrorResponse {
+	status: number;
+	body: ApiErrorEnvelope;
+	headers?: Record<string, string> | undefined;
+	unexpected?: Error | undefined;
+	refusal?: ApiError | undefined;
+}
+
+export class StoredErrorResponse extends ApiError {
+	readonly envelope: ApiErrorEnvelope;
+
+	constructor(envelope: ApiErrorEnvelope, cause?: unknown) {
+		super(
+			envelope.error.message,
+			envelope.error.code,
+			// SAFETY: the envelope status was produced by `errorResponse`, which only emits HTTP statuses.
+			envelope.error.status as Status,
+			envelope.error.context,
+			envelope.error.request_id,
+			envelope.error.timestamp,
+		);
+		this.envelope = envelope;
+		if (cause !== undefined) this.cause = cause;
+	}
+}
+
+const extractDatabaseDriverError = (
+	cause: unknown,
+): DatabaseDriverError | null => {
+	let currentError = cause as DatabaseDriverError | undefined;
+
+	while (currentError) {
+		if (currentError.code || currentError.constraint || currentError.detail) {
+			return currentError;
+		}
+
+		currentError = currentError.cause as DatabaseDriverError | undefined;
+	}
+
+	return null;
+};
+
+const extractConstraintField = (
+	databaseError: DatabaseDriverError,
+): string | undefined => {
+	const detailMatch = databaseError.detail?.match(/Key \(([^)]+)\)=/);
+
+	if (detailMatch?.[1]) {
+		return detailMatch[1];
+	}
+
+	return databaseError.column;
+};
+
+const normalizeRequestFieldName = (
+	field: string,
+	body?: Record<string, unknown>,
+): string => {
+	if (field === "email" && body && "email" in body) {
+		return "email";
+	}
+
+	return field;
+};
+
+const formatResourceName = (table?: string): string => {
+	if (!table) return "Resource";
+
+	const singularName = table.endsWith("s") ? table.slice(0, -1) : table;
+
+	return singularName
+		.replace(/_/g, " ")
+		.replace(/\b\w/g, (character) => character.toUpperCase());
+};
+
+const formatErrorCodePrefix = (resource: string): string => {
+	return resource.toUpperCase().replace(/\s+/g, "_");
+};
+
+const getEndpointErrorDetails = (cause: unknown) => {
+	if (cause instanceof EndpointError) {
+		return {
+			originalError: cause.cause,
+			requestContext: cause.requestContext,
+		};
+	}
+
+	return {
+		originalError: cause,
+		requestContext: undefined,
+	};
+};
+
+const formatFieldName = (field: string): string => {
+	return field.replace(/_/g, " ");
+};
+
+export const createPersistenceApiError = (cause: unknown): ApiError | null => {
+	const { originalError, requestContext } = getEndpointErrorDetails(cause);
+	const databaseError = extractDatabaseDriverError(originalError);
+
+	if (!databaseError) {
+		return null;
+	}
+
+	const rawField = extractConstraintField(databaseError);
+
+	const field = rawField
+		? normalizeRequestFieldName(rawField, requestContext?.body)
+		: undefined;
+	const requestId = requestContext?.requestId;
+	const withDriverCause = (error: ApiError) =>
+		Object.defineProperty(error, "cause", {
+			value: databaseError,
+			enumerable: false,
+			writable: true,
+			configurable: true,
+		});
+
+	const resource = formatResourceName(databaseError.table);
+	const errorCodePrefix = formatErrorCodePrefix(resource);
+
+	if (databaseError.code === "23505") {
+		return withDriverCause(
+			new ApiError(
+				field
+					? `${resource} with this ${formatFieldName(field)} already exists`
+					: `${resource} already exists`,
+				`${errorCodePrefix}_ALREADY_EXISTS`,
+				409,
+				field ? { field } : undefined,
+				requestId,
+			),
+		);
+	}
+
+	if (databaseError.code === "23514") {
+		return withDriverCause(
+			new ApiError(
+				field
+					? `Invalid value for '${field}'`
+					: "The request violates a database constraint",
+				"DATABASE_CONSTRAINT_VIOLATION",
+				400,
+				field ? { field } : undefined,
+				requestId,
+			),
+		);
+	}
+
+	if (databaseError.code === "23502") {
+		const missingField = databaseError.column;
+
+		return withDriverCause(
+			new ApiError(
+				missingField
+					? `Missing required field '${missingField}'`
+					: "A required field is missing",
+				"REQUIRED_FIELD_MISSING",
+				400,
+				missingField ? { field: missingField } : undefined,
+				requestId,
+			),
+		);
+	}
+
+	return null;
+};
+
+export const logPersistenceRefusal = (
+	logger: PaymentContext["logger"],
+	request: Request,
+	requestId: string,
+	refusal: ApiError,
+) => {
+	const driver = refusal.cause as DatabaseDriverError;
+	try {
+		logger.warn(
+			`Postgres refused the write with ${driver.code}; answered ${refusal.statusCode} ${refusal.errorCode}.`,
+			{
+				request_id: requestId,
+				route: `${request.method} ${new URL(request.url).pathname}`,
+				outcome: "failed",
+				error: { code: refusal.errorCode, statusCode: refusal.statusCode },
+				details: {
+					sql_state: driver.code,
+					table: driver.table,
+					constraint: driver.constraint,
+					column: driver.column,
+					key: extractConstraintField(driver),
+				},
+			},
+		);
+	} catch {
+		// A failing logger costs this line, never the 4xx envelope.
+	}
+};
+
+const responseHeaders = (
+	status: number,
+	headers: Record<string, string> | undefined,
+	waitSeconds: number | undefined,
+): Record<string, string> | undefined => {
+	if (
+		status !== 503 ||
+		waitSeconds === undefined ||
+		Object.keys(headers ?? {}).some(
+			(key) => key.toLowerCase() === "retry-after",
+		)
+	) {
+		return headers;
+	}
+	return {
+		...headers,
+		"Retry-After": String(Math.max(1, Math.ceil(waitSeconds))),
+	};
+};
+
+const apiErrorResponse = (
+	apiError: ApiError,
+	requestId: string,
+): ErrorResponse => {
+	const status = apiError.statusCode ?? 500;
+	const { param, location, errors, ...context } = apiError.context ?? {};
+	const validationErrors = validationErrorsSchema.safeParse(errors);
+	const guidance =
+		apiError.guidance ?? guidanceForErrorCode(apiError.errorCode);
+	return {
+		status,
+		headers: responseHeaders(
+			status,
+			apiError.headers,
+			guidance?.agent.wait_seconds,
+		),
+		body: {
+			error: {
+				type: apiErrorType(status, context.type),
+				code: apiError.errorCode,
+				status,
+				message: apiError.message,
+				...(typeof param === "string" && { param }),
+				...(typeof location === "string" && { location }),
+				...(validationErrors.success && { errors: validationErrors.data }),
+				request_id: apiError.requestId ?? requestId,
+				timestamp: apiError.timestamp ?? realClock.now().getTime(),
+				...(Object.keys(context).length > 0 && { context }),
+				...guidance,
+			},
+		},
+	};
+};
+
+export const parseValidationError = (error: APIError) => {
+	if (
+		String(error.status) !== "VALIDATION_ERROR" &&
+		error.body?.code !== "VALIDATION_ERROR"
+	) {
+		return null;
+	}
+	const errors = readValidationErrors(error.body, error.message);
+	const [first] = errors;
+	return {
+		param: first?.param ?? "body",
+		location: first?.location ?? "body",
+		message: first?.message ?? "The request is not valid.",
+		errors,
+	};
+};
+
+export const errorResponse = (
+	thrown: unknown,
+	requestId: string,
+): ErrorResponse => {
+	const error = thrown instanceof EndpointError ? thrown.cause : thrown;
+
+	if (error instanceof StoredErrorResponse) {
+		const unexpected =
+			error.envelope.error.status >= 500 && error.cause !== undefined
+				? error.cause instanceof Error
+					? error.cause
+					: new Error(String(error.cause))
+				: undefined;
+		return {
+			status: error.envelope.error.status,
+			body: error.envelope,
+			unexpected,
+			refusal:
+				error.cause === undefined
+					? undefined
+					: (createPersistenceApiError(error.cause) ?? undefined),
+		};
+	}
+
+	const persistenceError = createPersistenceApiError(thrown);
+
+	if (persistenceError) {
+		return {
+			...apiErrorResponse(persistenceError, requestId),
+			refusal: persistenceError,
+		};
+	}
+
+	if (error instanceof APIError) {
+		const validation = parseValidationError(error);
+		if (validation) {
+			return {
+				status: 400,
+				body: {
+					error: {
+						type: "invalid_request_error",
+						code: "VALIDATION_ERROR",
+						status: 400,
+						message: validation.message,
+						param: validation.param,
+						location: validation.location,
+						errors: validation.errors,
+						request_id: requestId,
+						timestamp: realClock.now().getTime(),
+						...API_ERROR_GUIDANCE.VALIDATION_ERROR,
+					},
+				},
+			};
+		}
+		// better-call raises BAD_REQUEST only when the JSON body fails to parse.
+		const invalidJson = error.body?.code === "BAD_REQUEST";
+		const code = invalidJson
+			? "INVALID_JSON"
+			: String(error.body?.code ?? error.status);
+		const guidance = guidanceForErrorCode(code);
+		return {
+			status: error.statusCode,
+			body: {
+				error: {
+					type: apiErrorType(error.statusCode),
+					code,
+					status: error.statusCode,
+					message: invalidJson
+						? "The request body is not valid JSON."
+						: (error.body?.message ?? error.message),
+					request_id: requestId,
+					timestamp: realClock.now().getTime(),
+					...guidance,
+				},
+			},
+		};
+	}
+
+	if (error instanceof ApiError || (error as Error)?.name === "API_ERROR") {
+		return apiErrorResponse(error as ApiError, requestId);
+	}
+	if (isSenlyPluginError(error)) {
+		return {
+			status: error.statusCode,
+			body: {
+				error: {
+					type: "plugin_error",
+					code: error.code,
+					status: error.statusCode,
+					message: error.message,
+					plugin_id: error.pluginId,
+					request_id: requestId,
+					timestamp: realClock.now().getTime(),
+				},
+			},
+		};
+	}
+	return {
+		status: 500,
+		unexpected: error instanceof Error ? error : new Error(String(error)),
+		body: {
+			error: {
+				type: "api_error",
+				code: "INTERNAL_SERVER_ERROR",
+				status: 500,
+				message: "An unexpected error occurred",
+				request_id: requestId,
+				timestamp: realClock.now().getTime(),
+				...API_ERROR_GUIDANCE.INTERNAL_SERVER_ERROR,
+			},
+		},
+	};
+};
