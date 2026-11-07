@@ -16,6 +16,8 @@ import type {
 import { initGetFieldName } from "@/core/types/db/get-field-name";
 import type { SenlyOptions } from "@/core/types/init";
 
+import { createSavepointRunner } from "../savepoint";
+
 const json = <T>(value: T): RawBuilder<T> => {
 	return sql`CAST(${JSON.stringify(value)} AS JSONB)`;
 };
@@ -509,7 +511,12 @@ export const kyselyAdapter = (
 									config: adapterOptions!.config,
 									adapter: createCustomAdapter(trx),
 								})(lazyOptions!);
-								return cb(adapter);
+								return cb({
+									...adapter,
+									savepoint: createSavepointRunner((statement) =>
+										sql.raw(statement).execute(trx),
+									),
+								});
 							})
 					: false,
 		},
