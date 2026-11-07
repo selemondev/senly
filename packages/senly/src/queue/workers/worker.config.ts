@@ -8,7 +8,11 @@ import { webhookDeliveryHeaders } from "@senly/webhooks";
 import type { ConnectionOptions, Job } from "bullmq";
 import { DelayedError, UnrecoverableError, Worker } from "bullmq";
 
-import { recoverPulledC2BTransaction } from "@/core/api/routes/providers/daraja-c2b";
+import {
+	isC2BReceiptSettled,
+	recordUnverifiedC2BConfirmation,
+	recoverPulledC2BTransaction,
+} from "@/core/api/routes/providers/daraja-c2b";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { sweepExpiredCheckoutSessions } from "@/core/checkout/expire-session";
@@ -20,6 +24,7 @@ import {
 import { now, realClock } from "@/core/context/clock";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
+import { verifyC2BWithTransactionStatus } from "@/core/payments/c2b-status-verification";
 import { paymentErrorFromCause } from "@/core/payments/payment-error";
 import {
 	formatPullWindowDate,
@@ -30,7 +35,10 @@ import {
 	reconcileStaleRefund,
 	selectStaleRefunds,
 } from "@/core/payments/status-sweeper";
-import { issueTransactionStatusQuery } from "@/core/providers/daraja/status-query";
+import {
+	isC2BContradicted,
+	issueTransactionStatusQuery,
+} from "@/core/providers/daraja/status-query";
 import type { DarajaClient } from "@/core/providers/daraja/types";
 import { isDarajaPullConfigured } from "@/core/providers/daraja/utils";
 import {
@@ -66,6 +74,7 @@ import {
 } from "../constant";
 import {
 	enqueueC2BConfirmationVerification,
+	enqueueC2BTransactionStatusVerification,
 	enqueueInvoiceFinalize,
 	enqueueSubscriptionRenewal,
 	enqueueSubscriptionTrialEnd,
@@ -898,6 +907,31 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						recover: (tx) => recoverPulledC2BTransaction(recoveryCtx, tx),
 						reschedule: (data, delay) =>
 							enqueueC2BConfirmationVerification(queues, data, { delay }),
+					});
+				}
+				case "c2b_transaction_status_verification": {
+					const verification = job.data.data;
+					return verifyC2BWithTransactionStatus(verification, {
+						logger: deps.context.logger,
+						isSettled: (transactionId) =>
+							isC2BReceiptSettled(internalAdapter, transactionId),
+						isContradicted: (transactionId) =>
+							isC2BContradicted(deps.context.options.redis, transactionId),
+						query: (data) =>
+							issueTransactionStatusQuery(
+								darajaClient,
+								deps.context.options.redis,
+								{ transaction_id: data.transaction_id },
+								{ c2bConfirmation: data.confirmation },
+							),
+						reschedule: (data, delay) =>
+							enqueueC2BTransactionStatusVerification(queues, data, { delay }),
+						storeUnverified: (data, reason) =>
+							recordUnverifiedC2BConfirmation(
+								{ context: deps.context } as GenericEndpointContext,
+								data.confirmation,
+								reason,
+							),
 					});
 				}
 			}

@@ -269,4 +269,8 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Attach a different discount for this customer, or send the request without discount_id.",
 		"Do not resend this discount_id for this customer; send the request without discount_id or with a different discount.",
 	),
+	DARAJA_C2B_VERIFICATION_UNAVAILABLE: refusal(
+		"Set DARAJA_PULL_NOMINATED_NUMBER for Pull, or DARAJA_INITIATOR_NAME with DARAJA_SECURITY_CREDENTIAL or DARAJA_INITIATOR_PASSWORD for Transaction Status, then restart the server; until then paybill payments are stored as unmatched receipts.",
+		"Do not retry; configure Pull or the Transaction Status initiator, restart the server, then match the unverified paybill receipts.",
+	),
 };

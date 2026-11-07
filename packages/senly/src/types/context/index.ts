@@ -1646,6 +1646,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	updatePaymentReceipt(
 		receipt_id: string,
 		data: {
+			amount?: number;
 			matched_invoice_id?: string | null;
 			payment_intent_id?: string | null;
 			transaction_record_id?: string | null;

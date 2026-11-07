@@ -230,9 +230,17 @@ describe("Daraja callback routes over HTTP", () => {
 		expect(lookedUp(calls, "findInvoiceByNumber")).toEqual([]);
 	});
 
-	test("runs C2B confirmation at the registered confirmation URL", async () => {
+	test("without Pull, queues a C2B confirmation for a Daraja status check instead of settling it", async () => {
+		vi.stubEnv("DARAJA_INITIATOR_NAME", "senly-initiator");
+		vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "encrypted-credential");
 		const calls: AdapterCall[] = [];
-		const senly = startSenly(calls);
+		const add = vi.fn(async () => ({}));
+		const senly = startSenly(
+			calls,
+			{ findInvoiceByNumber: { status: InvoiceStatus.OPEN, amount_due: 1000 } },
+			{},
+			{ internalQueues: { payment: { add } } as never },
+		);
 
 		const response = await post(
 			senly,
@@ -240,10 +248,23 @@ describe("Daraja callback routes over HTTP", () => {
 			C2B_PAYMENT,
 		);
 
-		expect(response.status).not.toBe(404);
-		expect(
-			lookedUp(calls, "findPaymentReceiptByProviderTransactionId"),
-		).toEqual([["DARAJA", "RKTQDM7W6S"]]);
+		expect(response.status).toBe(200);
+		expect(calls).toEqual([]);
+		expect(add).toHaveBeenCalledWith(
+			"payment:c2b_status_verify:DARAJA",
+			{
+				type: "c2b_transaction_status_verification",
+				data: {
+					transaction_id: "RKTQDM7W6S",
+					attempt: 0,
+					confirmation: expect.objectContaining({
+						TransID: "RKTQDM7W6S",
+						BillRefNumber: "INV-0008",
+					}),
+				},
+			},
+			{ jobId: "c2b-status-verify-RKTQDM7W6S-0" },
+		);
 	});
 
 	test("settles nothing from a C2B confirmation for another shortcode", async () => {
