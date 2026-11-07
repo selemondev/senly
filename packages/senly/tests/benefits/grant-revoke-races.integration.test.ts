@@ -238,20 +238,29 @@ describe.skipIf(skip !== null)(
 			}));
 		};
 
-		const spendCredits = async (customerId: string, units: number) => {
+		const openInvoice = async (customerId: string) =>
+			(
+				await kit.internalAdapter.createInvoice({
+					customer_id: customerId,
+					collection_method: CollectionMethod.SEND_INVOICE,
+					days_until_due: 7,
+				})
+			).id;
+
+		const spendCredits = async (
+			customerId: string,
+			units: number,
+			invoiceId?: string,
+		) => {
 			const { rows } = await kit.pool.query<{ meter_id: string }>(
 				"select meter_id from customer_meter_credits where customer_id = $1",
 				[stripPrefix(customerId)],
 			);
-			const invoice = await kit.internalAdapter.createInvoice({
-				customer_id: customerId,
-				collection_method: CollectionMethod.SEND_INVOICE,
-				days_until_due: 7,
-			});
+			const invoice = invoiceId ?? (await openInvoice(customerId));
 			return kit.internalAdapter.consumeMeterCredits(
 				stripPrefix(customerId),
 				rows[0]!.meter_id,
-				stripPrefix(invoice.id),
+				stripPrefix(invoice),
 				units,
 			);
 		};
@@ -641,6 +650,141 @@ describe.skipIf(skip !== null)(
 			},
 			30_000,
 		);
+
+		test("voiding an invoice that spent a refunded pack's credits gives back nothing spendable", async () => {
+			const customer = await seedCustomer();
+			const credits = await seedCreditsBenefit();
+			const intent = await seedPaidIntent(customer.id);
+			await grantBenefitsForPurchase(context, {
+				customerId: customer.id,
+				benefitIds: [credits.id],
+				paymentIntentId: intent.id,
+			});
+			const invoiceId = await openInvoice(customer.id);
+			expect(await spendCredits(customer.id, 30, invoiceId)).toBe(30);
+			await settleRefund(customer.id, intent.id, AMOUNT);
+
+			await kit.internalAdapter.voidInvoice(invoiceId);
+
+			expect(await spendableCredits(customer.id)).toBe(0);
+			expect(await creditAdjustments(customer.id)).toEqual([
+				{ amount: -70, reason: "benefit_grant_revoked" },
+				{ amount: 30, reason: "invoice_voided" },
+				{ amount: -30, reason: "benefit_grant_revoked" },
+			]);
+		}, 30_000);
+
+		test("voiding an invoice that spent a refunded older pack and a live newer pack keeps only the newer pack", async () => {
+			const customer = await seedCustomer();
+			const meterSlug = await seedCreditsMeter();
+			const older = await seedCreditsBenefit(meterSlug);
+			const newer = await seedCreditsBenefit(meterSlug);
+			const olderIntent = await seedPaidIntent(customer.id);
+			const newerIntent = await seedPaidIntent(customer.id);
+			await grantBenefitsForPurchase(context, {
+				customerId: customer.id,
+				benefitIds: [older.id],
+				paymentIntentId: olderIntent.id,
+			});
+			await grantBenefitsForPurchase(context, {
+				customerId: customer.id,
+				benefitIds: [newer.id],
+				paymentIntentId: newerIntent.id,
+			});
+			const invoiceId = await openInvoice(customer.id);
+			expect(await spendCredits(customer.id, 150, invoiceId)).toBe(150);
+			await settleRefund(customer.id, olderIntent.id, AMOUNT);
+
+			await kit.internalAdapter.voidInvoice(invoiceId);
+
+			expect(await spendableCredits(customer.id)).toBe(100);
+		}, 30_000);
+
+		test("a pack revoked for an unpaid subscription and then voided back holds all its units once paid", async () => {
+			const customer = await seedCustomer();
+			const credits = await seedCreditsBenefit();
+			const { subscription } = await seedSubscription(customer.id, [
+				credits.id,
+			]);
+			const scope = {
+				customerId: customer.id,
+				benefitIds: [credits.id],
+				subscriptionId: subscription.id,
+			};
+			await grantBenefitsForPurchase(context, scope);
+			const invoiceId = await openInvoice(customer.id);
+			expect(await spendCredits(customer.id, 30, invoiceId)).toBe(30);
+			await setSubscriptionStatus(subscription.id, SubscriptionStatus.UNPAID);
+			await revokeBenefitsForScope(context, {
+				customerId: customer.id,
+				subscriptionId: subscription.id,
+			});
+			await kit.internalAdapter.voidInvoice(invoiceId);
+			expect(await spendableCredits(customer.id)).toBe(0);
+
+			await setSubscriptionStatus(subscription.id, SubscriptionStatus.ACTIVE);
+			await grantBenefitsForPurchase(context, scope);
+
+			expect(await spendableCredits(customer.id)).toBe(100);
+		}, 30_000);
+
+		test("voiding a refunded pack's invoice after a newer pack was spent leaves the newer pack's remainder", async () => {
+			const packs = await packsOnOneMeter();
+			await packs.grantPurchasePack();
+			const x = await packs.spend(30);
+			await packs.refundPurchasePack();
+			expect(await packs.balance()).toBe(0);
+			await packs.grantSubscriptionPack();
+			await packs.spend(50);
+			expect(await packs.balance()).toBe(50);
+
+			await packs.void(x);
+
+			expect(await packs.balance()).toBe(50);
+		}, 30_000);
+
+		test("two packs through invoices, voids, a revoke, a regrant and a refund keep each pack's remainder", async () => {
+			const packs = await packsOnOneMeter();
+			const balances: number[] = [];
+			const step = async (action: () => Promise<unknown>) => {
+				await action();
+				balances.push(await packs.balance());
+			};
+
+			await step(packs.grantSubscriptionPack);
+			const x = await packs.spend(40);
+			balances.push(await packs.balance());
+			await step(packs.grantPurchasePack);
+			await step(packs.subscriptionUnpaid);
+			const y = await packs.spend(70);
+			balances.push(await packs.balance());
+			await step(() => packs.void(x));
+			await step(packs.subscriptionPaid);
+			const z = await packs.spend(110);
+			balances.push(await packs.balance());
+			await step(() => packs.void(y));
+			await step(packs.refundPurchasePack);
+			await step(() => packs.void(z));
+
+			expect(balances).toEqual([
+				100, 60, 160, 100, 30, 30, 130, 20, 90, 0, 100,
+			]);
+		}, 30_000);
+
+		test("voiding the newest of 101 invoices on one meter gives its credits back", async () => {
+			const packs = await packsOnOneMeter();
+			await packs.grantSubscriptionPack();
+			await packs.grantPurchasePack();
+			let newest = "";
+			for (let invoice = 0; invoice < 101; invoice += 1) {
+				newest = await packs.spend(1);
+			}
+			expect(await packs.balance()).toBe(99);
+
+			await packs.void(newest);
+
+			expect(await packs.balance()).toBe(100);
+		}, 120_000);
 
 		test("a canceled subscription's credits pack leaves no spendable credits", async () => {
 			const customer = await seedCustomer();
