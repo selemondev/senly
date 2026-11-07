@@ -253,6 +253,17 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Use a price whose meter is active, or set active: true on the meter named in context.meter_id with PUT /meters/:id before sending the request again.",
 		"Do not retry as is; use a price whose meter is active, or reactivate the meter named in context.meter_id first.",
 	),
+	WEBHOOK_DELIVERY_IN_PROGRESS: {
+		action:
+			"Wait for the current attempt to finish, then replay the webhook delivery only if GET /webhook-deliveries/:id shows FAILED.",
+		agent: {
+			retry: "after_wait",
+			wait_seconds: 30,
+			needs_customer: false,
+			instruction:
+				"Wait 30 seconds, then replay the delivery only if GET /webhook-deliveries/:id shows status FAILED.",
+		},
+	},
 	TEST_CLOCKS_DISABLED: refusal(
 		"Set testClocks: true in createSenly and run the app with NODE_ENV=development.",
 		"Do not retry; set testClocks: true in createSenly and NODE_ENV=development, then send the request again.",

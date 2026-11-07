@@ -88,6 +88,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	PAYMENT_FAILED: "Payment processing failed",
 	USAGE_RECORD_NOT_FOUND: "Usage record not found",
 	WEBHOOK_ENDPOINT_NOT_FOUND: "Webhook endpoint not found",
+	WEBHOOK_DELIVERY_IN_PROGRESS:
+		"Webhook delivery is being sent; replay it after the attempt finishes",
 	DUPLICATE_WEBHOOK_URL: "A webhook endpoint with this URL already exists",
 	EVENTS_REQUIRED: "At least one event type is required",
 	EVENT_NOT_FOUND: "Event not found",
