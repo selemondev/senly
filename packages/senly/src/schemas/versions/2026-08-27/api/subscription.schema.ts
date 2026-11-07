@@ -153,6 +153,7 @@ export const subscriptionResponseSchema = z.object({
 	updated_at: TimestampSchema.nullable(),
 	paused_at: TimestampSchema.nullable(),
 	resumes_at: TimestampSchema.nullable(),
+	unapplied_credit: z.number().int().nonnegative(),
 });
 
 export const subscriptionListResponseSchema = z.object({
