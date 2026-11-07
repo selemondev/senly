@@ -339,7 +339,7 @@ create table "discount_redemptions" (
   "customer_id" uuid not null,
   "invoice_id" uuid,
   "subscription_id" uuid,
-  "discount_amount" integer not null,
+  "discount_amount" bigint not null,
   "currency" "currency_type" not null default 'KES',
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   constraint "senly_domain_1e095a7f" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00'))
