@@ -532,5 +532,57 @@ describe.skipIf(skip !== null)(
 				}),
 			);
 		});
+
+		test.each([
+			["Completed", RefundStatus.SUCCEEDED, 2],
+			["Declined", RefundStatus.FAILED, 0],
+			["Pending Authorized", RefundStatus.PROCESSING, 0],
+		] as const)(
+			"a sweep status Result with TransactionStatus %s resolves the stale refund",
+			async (transactionStatus, refundStatus, ledgerRows) => {
+				const originator = `oc_${randomUUID()}`;
+				const query = `oc_query_${randomUUID()}`;
+				const { refundId } = await sentRefund(1_000, originator);
+				const redis = {
+					get: async (key: string) =>
+						key.endsWith(query)
+							? { original_conversation_id: originator }
+							: null,
+					set: async () => "OK",
+				};
+
+				const outcome = await processDarajaCallback(
+					{ ...context, options: { ...context.options, redis } } as never,
+					{
+						Result: {
+							ResultType: 0,
+							ResultCode: 0,
+							ResultDesc: "The service request is processed successfully.",
+							OriginatorConversationID: query,
+							ConversationID: `AG_${query}`,
+							TransactionID: `RVS_${query}`,
+							ResultParameters: {
+								ResultParameter: [
+									{ Key: "ReceiptNo", Value: `RVS_${originator}` },
+									{ Key: "TransactionStatus", Value: transactionStatus },
+									{ Key: "Amount", Value: "10" },
+								],
+							},
+						},
+					},
+				);
+				await runResultJobs();
+				const refund = await kit.internalAdapter.findRefundById(refundId);
+
+				expect(outcome).toMatchObject({
+					kind: "transaction_status",
+					matched: true,
+					refund_id: refundId,
+				});
+				expect(refund?.status).toBe(refundStatus);
+				expect(await refundLedgerRows(refundId)).toBe(ledgerRows);
+				expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
+			},
+		);
 	},
 );
