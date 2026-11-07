@@ -40,7 +40,7 @@ import {
 import { uuidv7 } from "uuidv7";
 
 import { withSupersededPaymentIntent } from "@/core/checkout/superseded-payment-intents";
-import { runWithTransaction } from "@/core/context";
+import { runInSavepoint, runWithTransaction } from "@/core/context";
 import { currentClock, now, realClock } from "@/core/context/clock";
 import type { ModelMap, ModelName } from "@/core/db/hooks";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
@@ -9645,12 +9645,14 @@ export const createInternalAdapter = (
 
 			try {
 				const timestamps = createTimestampPair();
-				const result = await create("benefit_oauth_links", {
-					customer_id: input.customer_id,
-					provider: input.provider,
-					...mutableFields,
-					...timestamps,
-				});
+				const result = await runInSavepoint(() =>
+					create("benefit_oauth_links", {
+						customer_id: input.customer_id,
+						provider: input.provider,
+						...mutableFields,
+						...timestamps,
+					}),
+				);
 				return benefitOauthLinkResponse(result);
 			} catch (error) {
 				if (isUniqueConstraintViolation(error)) {
@@ -10168,64 +10170,69 @@ export const createInternalAdapter = (
 				}
 			}
 			try {
-				const result = await runWithTransaction(adapter, async () => {
-					const closedSubscriptions = (
-						await findMany(
-							"subscriptions",
-							[{ field: "customer_id", value: customer.id }],
-							{ limit: 1000, lock: "share" },
-						)
-					).filter(
-						(subscription) =>
-							input.timestamp <
-							(subscription.ended_at ?? subscription.current_period_start),
-					);
-					if (closedSubscriptions.length > 0) {
-						const items = await findMany(
-							"subscription_items",
-							[
-								{
-									field: "subscription_id",
-									value: closedSubscriptions.map(
-										(subscription) => subscription.id,
-									),
-									operator: "in",
-								},
-							],
-							{ limit: 1000 },
+				const result = await runWithTransaction(
+					adapter,
+					async () => {
+						const closedSubscriptions = (
+							await findMany(
+								"subscriptions",
+								[{ field: "customer_id", value: customer.id }],
+								{ limit: 1000, lock: "share" },
+							)
+						).filter(
+							(subscription) =>
+								input.timestamp <
+								(subscription.ended_at ?? subscription.current_period_start),
 						);
-						const priceIds = [...new Set(items.map((item) => item.price_id))];
-						const priceMeterIds = new Map(
-							(priceIds.length > 0
-								? await findMany(
-										"prices",
-										[{ field: "id", value: priceIds, operator: "in" }],
-										{ limit: priceIds.length },
-									)
-								: []
-							).map((price) => [price.id, price.meter_id]),
-						);
-						const closedItem = items.find((item) => {
-							const meterId = item.meter_id ?? priceMeterIds.get(item.price_id);
-							return !!meterId && acceptingMeterIds.has(meterId);
-						});
-						if (closedItem) {
-							throw new ApiError(
-								`Event timestamp ${input.timestamp.toISOString()} falls before the open billing period of subscription ${addPrefix("subscriptions", closedItem.subscription_id)}, which is already invoiced`,
-								"TIMESTAMP_IN_INVOICED_PERIOD",
-								400,
+						if (closedSubscriptions.length > 0) {
+							const items = await findMany(
+								"subscription_items",
+								[
+									{
+										field: "subscription_id",
+										value: closedSubscriptions.map(
+											(subscription) => subscription.id,
+										),
+										operator: "in",
+									},
+								],
+								{ limit: 1000 },
 							);
+							const priceIds = [...new Set(items.map((item) => item.price_id))];
+							const priceMeterIds = new Map(
+								(priceIds.length > 0
+									? await findMany(
+											"prices",
+											[{ field: "id", value: priceIds, operator: "in" }],
+											{ limit: priceIds.length },
+										)
+									: []
+								).map((price) => [price.id, price.meter_id]),
+							);
+							const closedItem = items.find((item) => {
+								const meterId =
+									item.meter_id ?? priceMeterIds.get(item.price_id);
+								return !!meterId && acceptingMeterIds.has(meterId);
+							});
+							if (closedItem) {
+								throw new ApiError(
+									`Event timestamp ${input.timestamp.toISOString()} falls before the open billing period of subscription ${addPrefix("subscriptions", closedItem.subscription_id)}, which is already invoiced`,
+									"TIMESTAMP_IN_INVOICED_PERIOD",
+									400,
+								);
+							}
 						}
-					}
-					return create("usage_events", {
-						external_customer_id: input.external_customer_id,
-						customer_id: customer.id,
-						name: input.event_name,
-						properties: input.properties,
-						idempotency_key: input.idempotency_key,
-						timestamp: input.timestamp,
-					});
-				});
+						return create("usage_events", {
+							external_customer_id: input.external_customer_id,
+							customer_id: customer.id,
+							name: input.event_name,
+							properties: input.properties,
+							idempotency_key: input.idempotency_key,
+							timestamp: input.timestamp,
+						});
+					},
+					{ nested: "savepoint" },
+				);
 				return usageEventResponse(result);
 			} catch (error) {
 				if (!isUniqueConstraintViolation(error)) throw error;
@@ -10404,25 +10411,29 @@ export const createInternalAdapter = (
 		insertCustomerMeterCredit: async (input) => {
 			for (let attempt = 0; attempt < 5; attempt++) {
 				try {
-					return await runWithTransaction(adapter, async () => {
-						const balance = await lockOrOpenMeterCreditBalance(
-							input.customer_id,
-							input.meter_id,
-						);
-						const result = await create("customer_meter_credits", {
-							customer_id: input.customer_id,
-							meter_id: input.meter_id,
-							amount: input.amount,
-							balance_sequence: Number(balance.sequence),
-							benefit_grant_id: input.benefit_grant_id ?? null,
-							description: input.description ?? null,
-						});
-						await setMeterCreditBalance(
-							balance,
-							balance.available + input.amount,
-						);
-						return { id: addPrefix("customer_meter_credits", result.id) };
-					});
+					return await runWithTransaction(
+						adapter,
+						async () => {
+							const balance = await lockOrOpenMeterCreditBalance(
+								input.customer_id,
+								input.meter_id,
+							);
+							const result = await create("customer_meter_credits", {
+								customer_id: input.customer_id,
+								meter_id: input.meter_id,
+								amount: input.amount,
+								balance_sequence: Number(balance.sequence),
+								benefit_grant_id: input.benefit_grant_id ?? null,
+								description: input.description ?? null,
+							});
+							await setMeterCreditBalance(
+								balance,
+								balance.available + input.amount,
+							);
+							return { id: addPrefix("customer_meter_credits", result.id) };
+						},
+						{ nested: "savepoint" },
+					);
 				} catch (error) {
 					if (!isUniqueConstraintViolation(error) || attempt === 4) throw error;
 				}
