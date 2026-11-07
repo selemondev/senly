@@ -20,11 +20,15 @@ import {
 	test,
 } from "vitest";
 
-import { stripPrefix } from "@/core/db/utils";
+import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import { payInvoice } from "@/core/api/routes/invoices/index";
+import { initiatePaymentByToken } from "@/core/api/routes/pay";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { enqueueInvoiceAutoCharge } from "@/core/queue/queues/jobs";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
 	enqueueDueSubscriptionDunning,
+	handleInvoiceAutoCharge,
 	handlePaymentCallbackDurable,
 	handleSubscriptionDunning,
 } from "@/core/queue/workers/worker";
@@ -32,8 +36,10 @@ import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type {
 	InternalQueues,
+	InvoiceJobData,
 	SubscriptionJobData,
 } from "@/core/types/queues.interface";
+import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -42,6 +48,8 @@ import {
 } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
+
+type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
 
 const skip = integrationUnavailableReason();
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -313,6 +321,33 @@ describe.skipIf(skip !== null)(
 			expect(delay).toBeLessThanOrEqual(days * DAY_MS);
 		};
 
+		const runQueuedAutoCharges = async (invoiceId: string) => {
+			for (const job of await queues.invoice.getJobs(["waiting", "delayed"])) {
+				if (
+					job.data.type !== "auto_charge" ||
+					stripPrefix(job.data.data.invoice_id) !== invoiceId
+				) {
+					continue;
+				}
+				await handleInvoiceAutoCharge(
+					context,
+					job as Job<InvoiceJobData>,
+					kit.internalAdapter,
+					queues,
+					kit.adapter,
+				);
+				await job.remove();
+			}
+		};
+
+		const linkedIntent = async (invoiceId: string) => {
+			const { rows } = await kit.pool.query<{ id: string; status: string }>(
+				"select p.id, p.status from invoices i join payment_intents p on p.id = i.payment_intent_id where i.id = $1",
+				[invoiceId],
+			);
+			return rows[0];
+		};
+
 		test.each([SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIALING])(
 			"a failed charge moves a %s subscription to PAST_DUE and schedules the first retry a day later",
 			async (status) => {
@@ -380,6 +415,10 @@ describe.skipIf(skip !== null)(
 					await kit.pool.query(
 						"update benefit_grants set status = 'REVOKED', revoked_at = now() where id = $1",
 						[seeded.grantId],
+					);
+					await kit.pool.query(
+						"update invoices set status = 'UNCOLLECTIBLE', marked_uncollectible_at = now() where id = $1",
+						[seeded.invoiceId],
 					);
 				}
 				const intentId = await seedProcessingIntent(
@@ -478,8 +517,14 @@ describe.skipIf(skip !== null)(
 				delays.push(jobs[0]?.delay ?? 0);
 				expect(await autoChargeJobs(seeded.invoiceId)).toHaveLength(1);
 				expect((await invoiceAttempt(seeded.invoiceId))?.attempt_count).toBe(
+					attempt - 1,
+				);
+				await runQueuedAutoCharges(seeded.invoiceId);
+				expect((await invoiceAttempt(seeded.invoiceId))?.attempt_count).toBe(
 					attempt,
 				);
+				const prompted = await linkedIntent(seeded.invoiceId);
+				await callback(prompted!.id, 1032);
 				expect(await subscriptionStatus(seeded.subscriptionId)).toBe(
 					SubscriptionStatus.PAST_DUE,
 				);
@@ -509,6 +554,7 @@ describe.skipIf(skip !== null)(
 				[seeded.invoiceId],
 			);
 			await runDunning(seeded.subscriptionId, seeded.invoiceId, 2);
+			await runQueuedAutoCharges(seeded.invoiceId);
 			await queues.subscription.obliterate({ force: true });
 
 			const result = await enqueueDueSubscriptionDunning(
@@ -530,6 +576,226 @@ describe.skipIf(skip !== null)(
 			await runDunning(seeded.subscriptionId, seeded.invoiceId, 2);
 
 			expect(await autoChargeJobs(seeded.invoiceId)).toHaveLength(2);
+		});
+
+		test("a retry that finds a payment prompt still in flight sends nothing and spends no attempt", async () => {
+			const seeded = await seedSubscription(SubscriptionStatus.PAST_DUE);
+			await kit.pool.query(
+				"update invoices set attempt_count = 2 where id = $1",
+				[seeded.invoiceId],
+			);
+			const inFlight = await seedProcessingIntent(
+				seeded.customer,
+				seeded.subscriptionId,
+				seeded.invoiceId,
+			);
+
+			await runDunning(seeded.subscriptionId, seeded.invoiceId, 3);
+			await runQueuedAutoCharges(seeded.invoiceId);
+
+			expect((await invoiceAttempt(seeded.invoiceId))?.attempt_count).toBe(2);
+			expect(await linkedIntent(seeded.invoiceId)).toEqual({
+				id: inFlight,
+				status: PaymentIntentStatus.PROCESSING,
+			});
+
+			await callback(inFlight, 1032);
+			await runDunning(seeded.subscriptionId, seeded.invoiceId, 4);
+			await runQueuedAutoCharges(seeded.invoiceId);
+
+			expect((await invoiceAttempt(seeded.invoiceId))?.attempt_count).toBe(3);
+			const prompted = await linkedIntent(seeded.invoiceId);
+			expect(prompted?.id).not.toBe(inFlight);
+			expect(prompted?.status).toBe(PaymentIntentStatus.PROCESSING);
+			expect(await subscriptionStatus(seeded.subscriptionId)).toBe(
+				SubscriptionStatus.PAST_DUE,
+			);
+		});
+
+		test("running out of attempts marks the subscription UNPAID and its open invoice uncollectible", async () => {
+			const seeded = await seedSubscription(SubscriptionStatus.PAST_DUE);
+			await kit.pool.query(
+				"update invoices set attempt_count = $2 where id = $1",
+				[seeded.invoiceId, MAX_ATTEMPTS],
+			);
+
+			await runDunning(
+				seeded.subscriptionId,
+				seeded.invoiceId,
+				MAX_ATTEMPTS + 1,
+			);
+			await runDunning(
+				seeded.subscriptionId,
+				seeded.invoiceId,
+				MAX_ATTEMPTS + 1,
+			);
+
+			expect(await subscriptionStatus(seeded.subscriptionId)).toBe(
+				SubscriptionStatus.UNPAID,
+			);
+			const { rows } = await kit.pool.query<{ status: string }>(
+				"select status from invoices where id = $1",
+				[seeded.invoiceId],
+			);
+			expect(rows[0]?.status).toBe(InvoiceStatus.UNCOLLECTIBLE);
+			expect(
+				(await eventTypes(seeded.invoiceId)).filter(
+					(type) => type === "invoice.marked_uncollectible",
+				),
+			).toHaveLength(1);
+			expect(await grantStatus(seeded.grantId)).toBe(
+				BenefitGrantStatus.REVOKED,
+			);
+			expect(await autoChargeJobs(seeded.invoiceId)).toEqual([]);
+		});
+
+		const passthrough = createPaymentMiddleware(async () => ({}));
+		const routeLimiters = {
+			read: passthrough,
+			create: passthrough,
+			update: passthrough,
+			delete: passthrough,
+		} as unknown as RateLimiters;
+
+		const callRoute = async (
+			endpoint: unknown,
+			input: {
+				params: Record<string, string>;
+				body: Record<string, unknown>;
+				context?: PaymentContext;
+			},
+		) => {
+			// SAFETY: better-call endpoints are callable with a direct input object.
+			const response = (await (endpoint as DirectEndpoint)({
+				method: "POST",
+				params: input.params,
+				body: input.body,
+				context: input.context ?? context,
+				request: new Request("https://merchant.example.com", {
+					method: "POST",
+				}),
+				asResponse: true,
+			})) as Response;
+			return {
+				status: response.status,
+				body: (await response.json()) as Record<string, unknown>,
+			};
+		};
+
+		const exhaustDunning = async () => {
+			const seeded = await seedSubscription(SubscriptionStatus.PAST_DUE);
+			await kit.pool.query(
+				"update invoices set attempt_count = $2 where id = $1",
+				[seeded.invoiceId, MAX_ATTEMPTS],
+			);
+			await runDunning(
+				seeded.subscriptionId,
+				seeded.invoiceId,
+				MAX_ATTEMPTS + 1,
+			);
+			expect(await subscriptionStatus(seeded.subscriptionId)).toBe(
+				SubscriptionStatus.UNPAID,
+			);
+			return seeded;
+		};
+
+		const invoiceStatus = async (invoiceId: string) => {
+			const { rows } = await kit.pool.query<{ status: string }>(
+				"select status from invoices where id = $1",
+				[invoiceId],
+			);
+			return rows[0]?.status;
+		};
+
+		test("paying an UNPAID subscription's uncollectible invoice with POST /invoices/:id/pay restores it to ACTIVE", async () => {
+			const seeded = await exhaustDunning();
+			const method = await kit.internalAdapter.createPaymentMethod({
+				customer_id: seeded.customer.id,
+				phone_number: seeded.customer.phone_number!,
+				provider: PaymentProviders.DARAJA,
+			});
+
+			const paid = await callRoute(payInvoice(routeLimiters), {
+				params: { id: addPrefix("invoices", seeded.invoiceId) },
+				body: { payment_method_id: method.id },
+			});
+			expect(paid.status).toBe(200);
+			await callback(stripPrefix(String(paid.body.payment_intent_id)), 0);
+
+			expect(await invoiceStatus(seeded.invoiceId)).toBe(InvoiceStatus.PAID);
+			expect(await subscriptionStatus(seeded.subscriptionId)).toBe(
+				SubscriptionStatus.ACTIVE,
+			);
+			expect(await grantStatus(seeded.grantId)).toBe(
+				BenefitGrantStatus.GRANTED,
+			);
+		});
+
+		test("the payment link of an uncollectible send-invoice invoice starts a prompt that restores the subscription", async () => {
+			const seeded = await exhaustDunning();
+			const token = `pay_uncollectible_${seeded.invoiceId}`;
+			await kit.pool.query(
+				"update invoices set collection_method = 'SEND_INVOICE', payment_token = $2 where id = $1",
+				[seeded.invoiceId, token],
+			);
+			const linkContext = {
+				...context,
+				secret: "test-secret",
+				options: {
+					...context.options,
+					redis: {
+						consumeAll: async (buckets: unknown[]) =>
+							buckets.map(() => ({ admitted: true })),
+					},
+				},
+			} as unknown as PaymentContext;
+
+			const started = await callRoute(initiatePaymentByToken(routeLimiters), {
+				params: { token },
+				body: { phone_number: "0742643813" },
+				context: linkContext,
+			});
+			expect([started.status, started.body.invoice_status]).toEqual([
+				202,
+				InvoiceStatus.UNCOLLECTIBLE,
+			]);
+			const { rows: intents } = await kit.pool.query<{ id: string }>(
+				"select id from payment_intents where invoice_id = $1 and status = 'PROCESSING'",
+				[seeded.invoiceId],
+			);
+			expect(intents).toHaveLength(1);
+			await callback(intents[0]!.id, 0);
+
+			expect(await invoiceStatus(seeded.invoiceId)).toBe(InvoiceStatus.PAID);
+			expect(await subscriptionStatus(seeded.subscriptionId)).toBe(
+				SubscriptionStatus.ACTIVE,
+			);
+		});
+
+		test("running out of attempts waits while a payment on the invoice is in flight", async () => {
+			const seeded = await seedSubscription(SubscriptionStatus.PAST_DUE);
+			await kit.pool.query(
+				"update invoices set attempt_count = $2 where id = $1",
+				[seeded.invoiceId, MAX_ATTEMPTS],
+			);
+			await seedProcessingIntent(
+				seeded.customer,
+				seeded.subscriptionId,
+				seeded.invoiceId,
+			);
+
+			await expect(
+				runDunning(seeded.subscriptionId, seeded.invoiceId, MAX_ATTEMPTS + 1),
+			).rejects.toMatchObject({ errorCode: "PAYMENT_IN_PROGRESS" });
+
+			expect(await subscriptionStatus(seeded.subscriptionId)).toBe(
+				SubscriptionStatus.PAST_DUE,
+			);
+			const { rows } = await kit.pool.query<{ status: string }>(
+				"select status from invoices where id = $1",
+				[seeded.invoiceId],
+			);
+			expect(rows[0]?.status).toBe(InvoiceStatus.OPEN);
 		});
 
 		test("the recovery sweep finds every PAST_DUE subscription's oldest open invoice past 100 invoices", async () => {

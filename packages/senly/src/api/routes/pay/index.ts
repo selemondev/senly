@@ -87,7 +87,7 @@ const notFoundTokenResponse = payLinkErrorResponse(
 );
 
 const unavailableTokenResponse = payLinkErrorResponse(
-	"The invoice is paid, void, uncollectible or not finalized; context.reason names which",
+	"The invoice is paid, void or not finalized; context.reason names which",
 	["PAYMENT_LINK_UNAVAILABLE"],
 	{ refusal: true },
 );
@@ -98,8 +98,6 @@ const unavailableReason = (status: string): PayLinkUnavailableReason => {
 			return "paid";
 		case InvoiceStatus.VOID:
 			return "void";
-		case InvoiceStatus.UNCOLLECTIBLE:
-			return "uncollectible";
 		default:
 			return "draft";
 	}
@@ -108,7 +106,6 @@ const unavailableReason = (status: string): PayLinkUnavailableReason => {
 const REFUSAL_MESSAGE: Record<PayLinkUnavailableReason, string> = {
 	paid: "This invoice is already paid.",
 	void: "This invoice is void.",
-	uncollectible: "This invoice is marked uncollectible.",
 	draft: "This invoice is not finalized yet.",
 	nothing_due: "This invoice has nothing due.",
 };
@@ -125,7 +122,7 @@ const payLinkRefusal = (
 	return error;
 };
 
-const requireOpenInvoiceByToken = async (
+const requirePayableInvoiceByToken = async (
 	ctx: PayRouteContext,
 	token: string,
 ) => {
@@ -140,15 +137,18 @@ const requireOpenInvoiceByToken = async (
 		);
 	}
 
-	if (invoice.status !== InvoiceStatus.OPEN) {
-		throw payLinkRefusal(
-			unavailableReason(invoice.status),
-			"PAYMENT_LINK_UNAVAILABLE",
-			410,
-		);
+	if (invoice.status === InvoiceStatus.OPEN) {
+		return { ...invoice, status: InvoiceStatus.OPEN as const };
+	}
+	if (invoice.status === InvoiceStatus.UNCOLLECTIBLE) {
+		return { ...invoice, status: InvoiceStatus.UNCOLLECTIBLE as const };
 	}
 
-	return invoice;
+	throw payLinkRefusal(
+		unavailableReason(invoice.status),
+		"PAYMENT_LINK_UNAVAILABLE",
+		410,
+	);
 };
 
 export const retrievePaymentByToken = (rateLimiter: RateLimiters) =>
@@ -190,7 +190,10 @@ export const retrievePaymentByToken = (rateLimiter: RateLimiters) =>
 													"Amount due in the smallest currency unit.",
 											},
 											currency: { type: "string" },
-											status: { type: "string", enum: ["OPEN"] },
+											status: {
+												type: "string",
+												enum: ["OPEN", "UNCOLLECTIBLE"],
+											},
 											merchant: {
 												type: "object",
 												properties: { name: { type: "string" } },
@@ -220,7 +223,7 @@ export const retrievePaymentByToken = (rateLimiter: RateLimiters) =>
 		},
 		async (ctx) => {
 			const { token } = ctx.params;
-			const invoice = await requireOpenInvoiceByToken(ctx, token);
+			const invoice = await requirePayableInvoiceByToken(ctx, token);
 
 			return ctx.json(
 				{
@@ -228,7 +231,7 @@ export const retrievePaymentByToken = (rateLimiter: RateLimiters) =>
 					invoice_number: invoice.number,
 					amount_due: invoice.amount_due,
 					currency: invoice.currency,
-					status: "OPEN" as const,
+					status: invoice.status,
 					merchant: { name: ctx.context.appName },
 				},
 				{ status: 200 },
@@ -335,7 +338,7 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 					summary: "Initiate a link payment",
 					tags: ["Pay"],
 					description:
-						"Initiate an M-PESA STK push for an open invoice by its public payment token. The supplied phone number is used only for this payment intent and is never saved to the customer profile.",
+						"Initiate an M-PESA STK push for an open or uncollectible invoice by its public payment token. The supplied phone number is used only for this payment intent and is never saved to the customer profile.",
 					parameters: [
 						{
 							name: "token",
@@ -356,7 +359,10 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 										properties: {
 											object: { type: "string", enum: ["payment_attempt"] },
 											status: { type: "string", enum: ["pending"] },
-											invoice_status: { type: "string", enum: ["OPEN"] },
+											invoice_status: {
+												type: "string",
+												enum: ["OPEN", "UNCOLLECTIBLE"],
+											},
 										},
 										required: ["object", "status", "invoice_status"],
 									},
@@ -391,7 +397,7 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 			const { token } = ctx.params;
 			const phoneNumber = requirePaymentPhoneNumber(ctx.body);
 
-			const invoice = await requireOpenInvoiceByToken(ctx, token);
+			const invoice = await requirePayableInvoiceByToken(ctx, token);
 
 			if (invoice.amount_due <= 0) {
 				throw payLinkRefusal("nothing_due", "INVOICE_NOT_PAYABLE", 400);
@@ -407,7 +413,7 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 					{
 						object: "payment_attempt" as const,
 						status: "pending" as const,
-						invoice_status: "OPEN" as const,
+						invoice_status: invoice.status,
 					},
 					{ status: 202 },
 				);

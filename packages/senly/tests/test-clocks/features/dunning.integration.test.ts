@@ -246,13 +246,13 @@ describe.skipIf(skip !== null)(
 				SubscriptionStatus.UNPAID,
 			);
 			expect((await renewalInvoice(subscription.id)).status).toBe(
-				InvoiceStatus.OPEN,
+				InvoiceStatus.UNCOLLECTIBLE,
 			);
 			expect(await intentStatuses(invoice.id)).toEqual([
-				PaymentIntentStatus.FAILED,
-				PaymentIntentStatus.FAILED,
-				PaymentIntentStatus.FAILED,
-				PaymentIntentStatus.FAILED,
+				PaymentIntentStatus.CANCELED,
+				PaymentIntentStatus.CANCELED,
+				PaymentIntentStatus.CANCELED,
+				PaymentIntentStatus.CANCELED,
 			]);
 			expect(await failureEvents(invoice.id)).toHaveLength(4);
 			await app.waitFor(
