@@ -8009,7 +8009,12 @@ export const createInternalAdapter = (
 						data.payment_intent_id ?? invoice.payment_intent_id,
 				},
 			);
-			return result ? buildInvoiceResponseWithLines(result, findMany) : null;
+			if (!result) return null;
+			return {
+				invoice: await buildInvoiceResponseWithLines(result, findMany),
+				unapplied:
+					data.amount_paid - Math.max(0, amountPaid - invoice.amount_paid),
+			};
 		},
 
 		voidInvoice: async (invoiceId: string) =>
