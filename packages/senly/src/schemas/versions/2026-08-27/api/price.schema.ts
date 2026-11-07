@@ -29,8 +29,9 @@ const UsageAggregationSchema = z.enum(
 	Object.values(UsageAggregation) as [string, ...string[]],
 );
 const PriceMetadataSchema = metadataSchema;
+const ColumnIntegerSchema = z.number().int().max(2_147_483_647);
 const TransformQuantityCreateSchema = z.object({
-	divide_by: z.number().positive(),
+	divide_by: ColumnIntegerSchema.positive(),
 	round: QuantityRoundSchema.default(TransformQuantityRound.UP),
 });
 const TransformQuantityResponseSchema = z.object({
@@ -42,13 +43,13 @@ export const priceCreateSchema = z
 	.object({
 		product_id: SenlyProductIdSchema,
 		meter_id: SenlyMeterIdSchema.optional(),
-		unit_amount: z.number().int().min(0).optional(),
+		unit_amount: ColumnIntegerSchema.min(0).optional(),
 		currency: CurrencySchema.default(Currency.KES),
 		type: PriceTypeSchema.default(Price.ONE_TIME),
 		pricing_model: PricingModelSchema.default(Model.FLAT),
 		billing_interval: BillingIntervalSchema.optional(),
-		billing_interval_count: z.number().int().min(1).optional(),
-		trial_period_days: z.number().int().min(0).optional(),
+		billing_interval_count: ColumnIntegerSchema.min(1).optional(),
+		trial_period_days: ColumnIntegerSchema.min(0).optional(),
 		usage_aggregation: UsageAggregationSchema.optional(),
 		active: z.boolean().default(true),
 		transform_quantity: TransformQuantityCreateSchema.optional(),
