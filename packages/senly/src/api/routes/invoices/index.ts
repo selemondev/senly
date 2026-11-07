@@ -47,7 +47,7 @@ import {
 	runCanceledInvoicePaymentIntentEffects,
 	voidInvoiceInTransaction,
 } from "@/core/invoices/void-invoice";
-import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
+import { initiateProviderPaymentOrFail } from "@/core/payments/initiate-provider-payment";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { enqueueInvoiceAutoCharge } from "@/core/queue/queues/jobs";
 import type {
@@ -1722,7 +1722,8 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 							},
 						);
 
-						await initiateProviderPayment(
+						await initiateProviderPaymentOrFail(
+							ctx.context,
 							requireInvoiceQueues(ctx),
 							confirmedPaymentIntent,
 						);
