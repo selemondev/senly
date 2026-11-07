@@ -373,7 +373,7 @@ await billing.testClocks.advanceAndWait(clock.id, {
 }); // ACTIVE
 ```
 
-To test exhausted retries, create the payment method with `+254708000002`. After the fourth failed retry the subscription is `UNPAID`, not canceled, and its benefits are revoked.
+To test exhausted retries, create the payment method with `+254708000002`. After the fourth failed retry the subscription is `UNPAID`, not canceled, its open invoice is `UNCOLLECTIBLE`, and its benefits are revoked. A retry that finds the previous payment prompt still waiting sends no new prompt and does not count as an attempt. Paying the `UNCOLLECTIBLE` invoice with `POST /invoices/:id/pay` or its payment link marks it `PAID` and returns the subscription to `ACTIVE` with its benefits.
 
 ### Plan change
 

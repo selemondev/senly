@@ -107,6 +107,7 @@ export interface InvoiceFinalizeJobData {
 export interface InvoiceAutoChargeJobData {
 	invoice_id: string;
 	payment_intent_id?: string;
+	dunning_attempt?: number;
 }
 
 export interface InvoiceVoidJobData {

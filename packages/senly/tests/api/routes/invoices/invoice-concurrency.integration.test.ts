@@ -310,7 +310,7 @@ describe.skipIf(skip !== null)(
 			expect(rows[0]?.n).toBe("1");
 		});
 
-		test.each([InvoiceStatus.VOID, InvoiceStatus.UNCOLLECTIBLE])(
+		test.each([InvoiceStatus.VOID, InvoiceStatus.PAID])(
 			"an intent opened before its invoice became %s is not confirmed afterwards",
 			async (closedStatus) => {
 				const { customerId } = await seedCustomer();
@@ -342,7 +342,7 @@ describe.skipIf(skip !== null)(
 			},
 		);
 
-		test("pay racing void and mark-uncollectible never pushes an STK prompt for a closed invoice", async () => {
+		test("pay racing void and mark-uncollectible never pushes an STK prompt for a voided invoice", async () => {
 			const { customerId, methodId } = await seedCustomer();
 			const races = [];
 			for (let round = 0; round < 12; round += 1) {
@@ -378,7 +378,7 @@ describe.skipIf(skip !== null)(
 			const pushedForClosed = rows.filter(
 				(row) =>
 					pushes.includes(row.intent) &&
-					row.invoice_status !== InvoiceStatus.OPEN,
+					row.invoice_status === InvoiceStatus.VOID,
 			);
 			expect(pushedForClosed).toEqual([]);
 			const live = rows.filter(
