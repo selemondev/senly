@@ -360,17 +360,20 @@ const refundCheckoutPayment = async (
 
 	let created: { refund: RefundResponse; event: EventResponse };
 	try {
-		created = await runWithTransaction(adapter, () =>
-			createAutomaticRefund(internalAdapter, paymentIntent, {
-				apiVersion: options.apiVersion,
-				requestId: options.requestId,
-				reason: refund.reason,
-				description: refund.description,
-				metadata: {
-					checkout_session_id: session.id,
-					checkout_session_status: session.status,
-				},
-			}),
+		created = await runWithTransaction(
+			adapter,
+			() =>
+				createAutomaticRefund(internalAdapter, paymentIntent, {
+					apiVersion: options.apiVersion,
+					requestId: options.requestId,
+					reason: refund.reason,
+					description: refund.description,
+					metadata: {
+						checkout_session_id: session.id,
+						checkout_session_status: session.status,
+					},
+				}),
+			{ requireTransaction: true },
 		);
 	} catch (error) {
 		if (isUniqueConstraintViolation(error)) return;

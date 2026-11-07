@@ -1,5 +1,10 @@
-import { describe, expect, test } from "vitest";
+import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+
+import { __getSenlyGlobal } from "@/core/context/global";
 import {
 	getCurrentAdapter,
 	queueAfterTransactionHook,
@@ -7,6 +12,8 @@ import {
 	runWithTransaction,
 } from "@/core/context/transaction";
 import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
+
+const run = promisify(execFile);
 
 const transactionHarness = (order: string[]) => {
 	const base = {} as DBAdapter;
@@ -92,5 +99,217 @@ describe("adapter transaction context", () => {
 
 		expect(harness.calls()).toBe(0);
 		expect(order).toEqual(["hook", "body"]);
+	});
+});
+
+const noTransactionAdapter = (writes: string[]) => {
+	const adapter = {
+		id: "kysely",
+		options: {
+			adapterConfig: { adapterId: "kysely", transaction: false },
+		},
+	} as unknown as DBAdapter;
+	adapter.transaction = async (callback) => {
+		writes.push("transaction:start");
+		return callback(adapter);
+	};
+	return adapter;
+};
+
+describe("an adapter configured with transaction: false", () => {
+	test("refuses money work before its callback writes anything", async () => {
+		const writes: string[] = [];
+		const adapter = noTransactionAdapter(writes);
+
+		await expect(
+			runWithTransaction(
+				adapter,
+				async () => {
+					writes.push("ledger_entries");
+				},
+				{ requireTransaction: true },
+			),
+		).rejects.toMatchObject({
+			errorCode: "DATABASE_TRANSACTIONS_REQUIRED",
+			statusCode: 500,
+			context: { missing: "adapter_transactions" },
+		});
+		expect(writes).toEqual([]);
+	});
+
+	test("runs work that does not need a transaction and its after-commit hook", async () => {
+		const writes: string[] = [];
+		const adapter = noTransactionAdapter(writes);
+
+		const result = await runWithTransaction(adapter, async () => {
+			expect(await getCurrentAdapter({} as DBTransactionAdapter)).toBe(adapter);
+			await queueAfterTransactionHook(async () => {
+				writes.push("hook");
+			});
+			writes.push("products");
+			return "prod_1";
+		});
+
+		expect(result).toBe("prod_1");
+		expect(writes).toEqual(["transaction:start", "products", "hook"]);
+	});
+
+	test("refuses money work nested inside work that runs without a transaction", async () => {
+		const writes: string[] = [];
+		const adapter = noTransactionAdapter(writes);
+
+		await expect(
+			runWithTransaction(adapter, async () => {
+				writes.push("customers");
+				await runWithTransaction(
+					adapter,
+					async () => {
+						writes.push("customer_meter_credits");
+					},
+					{ requireTransaction: true },
+				);
+			}),
+		).rejects.toMatchObject({
+			errorCode: "DATABASE_TRANSACTIONS_REQUIRED",
+			context: { missing: "adapter_transactions" },
+		});
+		expect(writes).toEqual(["transaction:start", "customers"]);
+	});
+
+	test("runs money work on an adapter that opens transactions", async () => {
+		const order: string[] = [];
+		const harness = transactionHarness(order);
+
+		await runWithTransaction(
+			harness.base,
+			async () => {
+				order.push("transaction:body");
+			},
+			{ requireTransaction: true },
+		);
+
+		expect(order).toEqual([
+			"transaction:start",
+			"transaction:body",
+			"transaction:commit",
+		]);
+	});
+});
+
+describe("a runtime without AsyncLocalStorage", () => {
+	const withoutAsyncHooks = `
+export async function resolve(specifier, context, next) {
+	if (specifier === "node:async_hooks" || specifier === "async_hooks") {
+		throw Object.assign(new Error("No such built-in module: " + specifier), {
+			code: "ERR_UNKNOWN_BUILTIN_MODULE",
+		});
+	}
+	try {
+		return await next(specifier, context);
+	} catch (error) {
+		const unresolved = ["ERR_MODULE_NOT_FOUND", "ERR_UNSUPPORTED_DIR_IMPORT"];
+		if (!unresolved.includes(error?.code) || !specifier.startsWith(".")) throw error;
+		for (const suffix of [".ts", "/index.ts"]) {
+			try {
+				return await next(specifier + suffix, context);
+			} catch {}
+		}
+		throw error;
+	}
+}`;
+	const dataUrl = (source: string) =>
+		`data:text/javascript,${encodeURIComponent(source)}`;
+	const registerLoader = dataUrl(
+		`import { register } from "node:module"; register(${JSON.stringify(dataUrl(withoutAsyncHooks))});`,
+	);
+	const transactionModule = fileURLToPath(
+		new URL("../../src/context/transaction.ts", import.meta.url),
+	);
+	const script = `
+import { runWithTransaction } from ${JSON.stringify(transactionModule)};
+const outcomes = {};
+for (const [name, options] of [["money", { requireTransaction: true }], ["other", {}]]) {
+	const order = [];
+	const adapter = {
+		transaction: async (callback) => {
+			order.push("transaction:start");
+			return callback({});
+		},
+	};
+	try {
+		await runWithTransaction(adapter, async () => order.push("transaction:body"), options);
+		outcomes[name] = { order };
+	} catch (error) {
+		outcomes[name] = { order, errorCode: error.errorCode, context: error.context };
+	}
+}
+console.log("OUTCOMES " + JSON.stringify(outcomes));
+`;
+
+	test("refuses money work and other work before opening a transaction", async () => {
+		const { stdout } = await run(
+			process.execPath,
+			["--import", registerLoader, "--input-type=module", "-e", script],
+			{ timeout: 30_000 },
+		);
+		const line = stdout.split("\n").find((l) => l.startsWith("OUTCOMES "));
+		const refused = {
+			order: [],
+			errorCode: "DATABASE_TRANSACTIONS_REQUIRED",
+			context: { missing: "async_local_storage" },
+		};
+
+		expect(JSON.parse(line?.slice("OUTCOMES ".length) ?? "null")).toEqual({
+			money: refused,
+			other: refused,
+		});
+	}, 60_000);
+});
+
+describe("concurrent transactions", () => {
+	const senlyContext = __getSenlyGlobal().context;
+	let savedStorage: (typeof senlyContext)[string] | undefined;
+
+	beforeEach(() => {
+		savedStorage = senlyContext.adapterAsyncStorage;
+		delete senlyContext.adapterAsyncStorage;
+	});
+
+	afterEach(() => {
+		if (savedStorage) senlyContext.adapterAsyncStorage = savedStorage;
+	});
+
+	test("each callback sees only its own transaction adapter, from the first call onward", async () => {
+		const opened: DBTransactionAdapter[] = [];
+		const base = {} as DBAdapter;
+		base.transaction = async (callback) => {
+			const trx = {
+				id: `trx_${opened.length}`,
+			} as unknown as DBTransactionAdapter;
+			opened.push(trx);
+			return callback(trx);
+		};
+		const count = 8;
+		let started = 0;
+		const { promise: allStarted, resolve: releaseAll } =
+			Promise.withResolvers<void>();
+
+		const seen = await Promise.all(
+			Array.from({ length: count }, () =>
+				runWithTransaction(base, async () => {
+					const before = await getCurrentAdapter(base);
+					started += 1;
+					if (started === count) releaseAll();
+					await allStarted;
+					return { before, after: await getCurrentAdapter(base) };
+				}),
+			),
+		);
+
+		expect(opened).toHaveLength(count);
+		expect(seen.map(({ before }) => before)).toEqual(
+			seen.map(({ after }) => after),
+		);
+		expect(new Set(seen.map(({ after }) => after))).toEqual(new Set(opened));
 	});
 });

@@ -327,6 +327,7 @@ export const grantBenefitsForPurchase = async (
 				ctx.adapter,
 				ctx.internalAdapter,
 				{
+					requireTransaction: benefit.type === BenefitType.CREDITS,
 					execute: async () => {
 						if (!(await purchaseStillEntitles(ctx, input))) {
 							await revokePendingGrant(ctx, pending);

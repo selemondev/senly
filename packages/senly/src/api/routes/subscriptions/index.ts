@@ -1828,6 +1828,10 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 							ctx.context.adapter,
 							ctx.context.internalAdapter,
 							{
+								requireTransaction:
+									existing.status === SubscriptionStatus.INCOMPLETE ||
+									(!cancel_at_period_end &&
+										existing.status !== SubscriptionStatus.TRIALING),
 								execute: async () => {
 									await ctx.context.internalAdapter.lockSubscription(id);
 									await emitSubscriptionStateChanged(ctx, existing.customer_id);
@@ -2117,6 +2121,8 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 							ctx.context.adapter,
 							ctx.context.internalAdapter,
 							{
+								requireTransaction:
+									pause_behavior !== PauseBehavior.KEEP_AS_DRAFT,
 								execute: async () => {
 									const subscription =
 										await ctx.context.internalAdapter.pauseSubscription(id, {
@@ -2373,6 +2379,9 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 							ctx.context.adapter,
 							ctx.context.internalAdapter,
 							{
+								requireTransaction:
+									existing.current_period_end <= nowUnix() &&
+									!existing.cancel_at_period_end,
 								execute: async () => {
 									await ctx.context.internalAdapter.lockSubscription(id);
 									await emitSubscriptionStateChanged(ctx, existing.customer_id);

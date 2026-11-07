@@ -1095,6 +1095,7 @@ export const finalizeInvoice = (rateLimiter: RateLimiters) =>
 							ctx.context.adapter,
 							ctx.context.internalAdapter,
 							{
+								requireTransaction: true,
 								execute: async () => {
 									const lineCount =
 										await ctx.context.internalAdapter.lockDraftInvoiceLineCount(
@@ -1482,6 +1483,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 											refundUnapplied: false,
 										},
 									),
+								{ requireTransaction: true },
 							);
 							if (invoicePayment) {
 								await runInvoicePaymentEffects(
@@ -1934,15 +1936,18 @@ export const voidInvoice = (rateLimiter: RateLimiters) =>
 							type: "VOID",
 						});
 
-						const voided = await runWithTransaction(ctx.context.adapter, () =>
-							voidInvoiceInTransaction(ctx.context.internalAdapter, id, {
-								apiVersion: ctx.context.version,
-								requestId: ctx.context.requestId,
-								audit: {
-									actor_type: AuditActor.API,
-									...getInvoiceAuditContext(ctx),
-								},
-							}),
+						const voided = await runWithTransaction(
+							ctx.context.adapter,
+							() =>
+								voidInvoiceInTransaction(ctx.context.internalAdapter, id, {
+									apiVersion: ctx.context.version,
+									requestId: ctx.context.requestId,
+									audit: {
+										actor_type: AuditActor.API,
+										...getInvoiceAuditContext(ctx),
+									},
+								}),
+							{ requireTransaction: true },
 						);
 
 						if (!voided) {
@@ -2161,19 +2166,22 @@ export const markUncollectible = (rateLimiter: RateLimiters) =>
 							type: "MARK_UNCOLLECTIBLE",
 						});
 
-						const marked = await runWithTransaction(ctx.context.adapter, () =>
-							markInvoiceUncollectibleInTransaction(
-								ctx.context.internalAdapter,
-								id,
-								{
-									apiVersion: ctx.context.version,
-									requestId: ctx.context.requestId,
-									audit: {
-										actor_type: AuditActor.API,
-										...getInvoiceAuditContext(ctx),
+						const marked = await runWithTransaction(
+							ctx.context.adapter,
+							() =>
+								markInvoiceUncollectibleInTransaction(
+									ctx.context.internalAdapter,
+									id,
+									{
+										apiVersion: ctx.context.version,
+										requestId: ctx.context.requestId,
+										audit: {
+											actor_type: AuditActor.API,
+											...getInvoiceAuditContext(ctx),
+										},
 									},
-								},
-							),
+								),
+							{ requireTransaction: true },
 						);
 
 						if (!marked) {
