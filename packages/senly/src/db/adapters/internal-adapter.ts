@@ -2327,6 +2327,35 @@ export const createInternalAdapter = (
 		};
 	};
 
+	const redeemedAfterPeriodInvoice = async (
+		subscriptionId: string,
+		discountId: string,
+		periodStart: Date,
+		periodInvoice: DbInvoice,
+	): Promise<boolean> => {
+		const redemptions = (
+			await findMany("discount_redemptions", [
+				{ field: "subscription_id", value: subscriptionId },
+				{ field: "discount_id", value: discountId },
+			])
+		).filter(
+			(redemption) =>
+				redemption.created_at.getTime() > periodInvoice.created_at.getTime(),
+		);
+		if (redemptions.some((redemption) => !redemption.invoice_id)) return true;
+		const invoiceIds = redemptions.flatMap((redemption) =>
+			redemption.invoice_id ? [redemption.invoice_id] : [],
+		);
+		return (
+			invoiceIds.length > 0 &&
+			(await count("invoices", [
+				{ field: "id", value: invoiceIds, operator: "in" },
+				{ field: "status", value: InvoiceStatus.VOID, operator: "ne" },
+				{ field: "period_start", value: periodStart, operator: "gte" },
+			])) > 0
+		);
+	};
+
 	const billedPeriodDiscount = async (
 		subscription: DbSubscription,
 	): Promise<DbDiscount | null> => {
@@ -2337,6 +2366,30 @@ export const createInternalAdapter = (
 			{ field: "period_start", value: periodStart },
 			{ field: "status", value: InvoiceStatus.VOID, operator: "ne" },
 		]);
+		if (
+			periodInvoice &&
+			subscription.discount_id &&
+			(await redeemedAfterPeriodInvoice(
+				subscription.id,
+				subscription.discount_id,
+				periodStart,
+				periodInvoice,
+			))
+		) {
+			const discount = await findOne("discounts", [
+				{ field: "id", value: subscription.discount_id },
+			]);
+			const firstApplied = discount
+				? await firstDiscountApplication(subscription.id, discount.id)
+				: null;
+			if (
+				discount &&
+				firstApplied &&
+				discountCoversPeriod(discount, firstApplied, periodStart)
+			) {
+				return discount;
+			}
+		}
 		if (periodInvoice) {
 			const lines = await findMany("invoice_line_items", [
 				{ field: "invoice_id", value: periodInvoice.id },
