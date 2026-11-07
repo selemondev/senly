@@ -4,8 +4,9 @@ import { publicIdSchema } from "@/core/utils/public-id";
 
 const PriceIdSchema = publicIdSchema("price");
 const IntegerSchema = z.number().int();
-const PositiveIntegerSchema = IntegerSchema.positive();
-const NonNegativeIntegerSchema = IntegerSchema.min(0);
+const ColumnIntegerSchema = IntegerSchema.max(2_147_483_647);
+const PositiveIntegerSchema = ColumnIntegerSchema.positive();
+const NonNegativeIntegerSchema = ColumnIntegerSchema.min(0);
 
 export const priceTierPriceRequestSchema = z.object({
 	price_id: PriceIdSchema,

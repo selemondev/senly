@@ -15,6 +15,7 @@ import { publicIdSchema } from "@/core/utils/public-id";
 import { priceResponseSchema } from "./price.schema";
 
 const MetadataSchema = metadataSchema;
+const ColumnIntegerSchema = z.number().int().max(2_147_483_647);
 const SenlyProductIdSchema = publicIdSchema("prod");
 const SenlyPriceIdSchema = publicIdSchema("price");
 const SenlyMeterIdSchema = publicIdSchema("mtr");
@@ -36,7 +37,7 @@ const TransformQuantityRoundSchema = z
 	.enum(Object.values(TransformQuantityRound) as [string, ...string[]])
 	.default(TransformQuantityRound.UP);
 const TransformQuantitySchema = z.object({
-	divide_by: z.number().positive(),
+	divide_by: ColumnIntegerSchema.positive(),
 	round: TransformQuantityRoundSchema,
 });
 const MarketingFeatureSchema = z.object({ name: z.string() });
@@ -55,14 +56,14 @@ const PackageDimensionsResponseSchema = z.object({
 
 export const defaultPriceDataSchema = z
 	.object({
-		unit_amount: z.number().int().min(0),
+		unit_amount: ColumnIntegerSchema.min(0),
 		currency: CurrencySchema.default(Currency.KES),
 		type: PriceTypeSchema.default(Price.ONE_TIME),
 		pricing_model: PricingModelSchema.default(Model.FLAT),
 		meter_id: SenlyMeterIdSchema.optional(),
 		billing_interval: BillingIntervalSchema.optional(),
-		billing_interval_count: z.number().int().positive().optional(),
-		trial_period_days: z.number().int().min(0).optional(),
+		billing_interval_count: ColumnIntegerSchema.positive().optional(),
+		trial_period_days: ColumnIntegerSchema.min(0).optional(),
 		usage_aggregation: UsageAggregationSchema.optional(),
 		transform_quantity: TransformQuantitySchema.optional(),
 		metadata: MetadataSchema.optional(),

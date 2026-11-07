@@ -274,7 +274,11 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 											type: "string",
 											description: "Meter ID required for METERED prices",
 										},
-										unit_amount: { type: "integer", minimum: 0 },
+										unit_amount: {
+											type: "integer",
+											minimum: 0,
+											maximum: 2147483647,
+										},
 										currency: {
 											type: "string",
 											enum: priceCurrencyEnum,
@@ -294,8 +298,16 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 											type: "string",
 											enum: ["DAY", "WEEK", "MONTH", "YEAR"],
 										},
-										billing_interval_count: { type: "integer", minimum: 1 },
-										trial_period_days: { type: "integer", minimum: 0 },
+										billing_interval_count: {
+											type: "integer",
+											minimum: 1,
+											maximum: 2147483647,
+										},
+										trial_period_days: {
+											type: "integer",
+											minimum: 0,
+											maximum: 2147483647,
+										},
 										usage_aggregation: {
 											type: "string",
 											enum: usageAggregationEnum,
@@ -305,8 +317,9 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 											type: "object",
 											properties: {
 												divide_by: {
-													type: "number",
-													exclusiveMinimum: 0,
+													type: "integer",
+													minimum: 1,
+													maximum: 2147483647,
 												},
 												round: {
 													type: "string",

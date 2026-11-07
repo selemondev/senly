@@ -375,14 +375,17 @@ export const createPriceTiers = (rateLimiter: RateLimiters) =>
 													up_to: {
 														type: "integer",
 														nullable: true,
+														maximum: 2147483647,
 													},
 													unit_amount: {
 														type: "integer",
 														minimum: 0,
+														maximum: 2147483647,
 													},
 													flat_amount: {
 														type: "integer",
 														minimum: 0,
+														maximum: 2147483647,
 														default: 0,
 													},
 												},
@@ -612,11 +615,20 @@ export const replacePriceTiers = (rateLimiter: RateLimiters) =>
 												type: "object",
 												required: ["up_to", "unit_amount"],
 												properties: {
-													up_to: { type: "integer", nullable: true },
-													unit_amount: { type: "integer", minimum: 0 },
+													up_to: {
+														type: "integer",
+														nullable: true,
+														maximum: 2147483647,
+													},
+													unit_amount: {
+														type: "integer",
+														minimum: 0,
+														maximum: 2147483647,
+													},
 													flat_amount: {
 														type: "integer",
 														minimum: 0,
+														maximum: 2147483647,
 														default: 0,
 													},
 												},
