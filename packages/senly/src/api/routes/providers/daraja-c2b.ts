@@ -10,6 +10,7 @@ import {
 	Transaction,
 	TransactionStatus,
 } from "@senly/shared";
+import { isDevelopment } from "@senly/std-env";
 import * as z from "zod";
 
 import { commonHeaders } from "@/core/api/constant";
@@ -42,6 +43,7 @@ import {
 	isRejectedDarajaCallback,
 	recordDarajaCallbackFailure,
 } from "@/core/providers/daraja/callback-failure-limit";
+import { c2bCallbackSchema } from "@/core/providers/daraja/contracts";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import {
 	buildC2BConfirmationFromPull,
@@ -49,12 +51,19 @@ import {
 	processC2BValidation,
 } from "@/core/providers/daraja/process";
 import { isSimulatorRequest } from "@/core/providers/daraja/simulator/deliver";
-import type { ParsedPullTransaction } from "@/core/providers/daraja/types";
+import type {
+	C2BCallbackBody,
+	ParsedPullTransaction,
+} from "@/core/providers/daraja/types";
 import {
 	isAllowedDarajaCallbackIp,
 	isDarajaPullConfigured,
+	isDarajaTransactionStatusConfigured,
 } from "@/core/providers/daraja/utils";
-import { enqueueC2BConfirmationVerification } from "@/core/queue/queues/jobs";
+import {
+	enqueueC2BConfirmationVerification,
+	enqueueC2BTransactionStatusVerification,
+} from "@/core/queue/queues/jobs";
 import type {
 	InvoiceResponse,
 	PaymentIntentResponse,
@@ -571,18 +580,28 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 					});
 				}
 
+				const receiptUnverified = Boolean(receipt.raw_payload.verification);
 				if (
+					receiptUnverified ||
 					receipt.matched_invoice_id !== invoice.id ||
 					receipt.payment_intent_id !== paymentIntent.id ||
 					receipt.transaction_record_id !== transaction.id
 				) {
+					const links = {
+						matched_invoice_id: invoice.id,
+						payment_intent_id: paymentIntent.id,
+						transaction_record_id: transaction.id,
+					};
+					const verified = buildC2BReceiptInput(result, ctx.body);
 					receipt = await ctx.context.internalAdapter.updatePaymentReceipt(
 						receipt.id,
-						{
-							matched_invoice_id: invoice.id,
-							payment_intent_id: paymentIntent.id,
-							transaction_record_id: transaction.id,
-						},
+						receiptUnverified
+							? {
+									...links,
+									amount: verified.amount,
+									raw_payload: verified.raw_payload,
+								}
+							: links,
 					);
 				}
 
@@ -675,11 +694,10 @@ export const confirmMatchedDarajaC2BPayment = async (
 	return confirmation;
 };
 
-export const recoverPulledC2BTransaction = async (
+export const settleC2BConfirmationBody = async (
 	ctx: GenericEndpointContext,
-	pull: ParsedPullTransaction,
+	body: C2BCallbackBody,
 ): Promise<PulledRecoveryOutcome> => {
-	const body = buildC2BConfirmationFromPull(pull);
 	const result = await processC2BConfirmation(ctx.context, body);
 
 	if (result.matched && result.invoice_id && !result.handled) {
@@ -691,7 +709,18 @@ export const recoverPulledC2BTransaction = async (
 		return "recovered";
 	}
 
-	if (result.duplicate) return "duplicate";
+	if (result.duplicate) {
+		if (result.receipt_id && result.receipt_unverified) {
+			await ctx.context.internalAdapter.updatePaymentReceipt(
+				result.receipt_id,
+				{
+					amount: result.callback.transaction_amount,
+					raw_payload: { callback: result.callback, payload: body },
+				},
+			);
+		}
+		return "duplicate";
+	}
 
 	try {
 		await atomicStateChange(ctx.context.adapter, ctx.context.internalAdapter, {
@@ -708,6 +737,103 @@ export const recoverPulledC2BTransaction = async (
 	}
 	return "unmatched";
 };
+
+export type UnverifiedC2BReason =
+	| "verification_unavailable"
+	| "no_transaction_status_result"
+	| "contradicted_by_transaction_status";
+
+const unverifiedC2BMarker = (reason: UnverifiedC2BReason) => ({
+	status: "unverified",
+	code: "DARAJA_C2B_VERIFICATION_UNAVAILABLE",
+	reason,
+});
+
+const unverifiedC2BMarkerSchema = z.object({ reason: z.string() });
+
+const relabelUnverifiedC2BReceipt = async (
+	ctx: GenericEndpointContext,
+	transactionId: string,
+	reason: UnverifiedC2BReason,
+) => {
+	const receipt =
+		await ctx.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
+			PaymentProviders.DARAJA,
+			transactionId,
+		);
+	const marker = unverifiedC2BMarkerSchema.safeParse(
+		receipt?.raw_payload.verification,
+	);
+	if (
+		!receipt ||
+		receipt.matched_invoice_id ||
+		!marker.success ||
+		marker.data.reason === reason
+	) {
+		return;
+	}
+	await ctx.context.internalAdapter.updatePaymentReceipt(receipt.id, {
+		raw_payload: {
+			...receipt.raw_payload,
+			verification: unverifiedC2BMarker(reason),
+		},
+	});
+};
+
+export const recordUnverifiedC2BConfirmation = async (
+	ctx: GenericEndpointContext,
+	body: C2BCallbackBody,
+	reason: UnverifiedC2BReason,
+): Promise<"stored" | "duplicate"> => {
+	const result = await processC2BConfirmation(ctx.context, body, {
+		holdForVerification: true,
+	});
+	const receipt = buildC2BReceiptInput(result, body);
+	try {
+		await atomicStateChange(ctx.context.adapter, ctx.context.internalAdapter, {
+			execute: () =>
+				ctx.context.internalAdapter.createPaymentReceipt({
+					...receipt,
+					raw_payload: {
+						...receipt.raw_payload,
+						verification: unverifiedC2BMarker(reason),
+					},
+				}),
+			event: () => null,
+		});
+	} catch (error) {
+		if (!isUniqueConstraintViolation(error)) {
+			throw error;
+		}
+		await relabelUnverifiedC2BReceipt(ctx, body.TransID, reason);
+		return "duplicate";
+	}
+	return "stored";
+};
+
+export const isC2BReceiptSettled = async (
+	internalAdapter: Pick<
+		InternalAdapter,
+		"findPaymentReceiptByProviderTransactionId"
+	>,
+	transactionId: string,
+): Promise<boolean> => {
+	const receipt =
+		await internalAdapter.findPaymentReceiptByProviderTransactionId(
+			PaymentProviders.DARAJA,
+			transactionId,
+		);
+	return Boolean(
+		receipt &&
+		(receipt.matched_invoice_id || !receipt.raw_payload.verification),
+	);
+};
+
+export const recoverPulledC2BTransaction = (
+	ctx: GenericEndpointContext,
+	pull: ParsedPullTransaction,
+): Promise<PulledRecoveryOutcome> =>
+	settleC2BConfirmationBody(ctx, buildC2BConfirmationFromPull(pull));
 
 export const receiveDarajaC2BValidation = () =>
 	createPaymentEndpoint(
@@ -956,11 +1082,14 @@ export const receiveDarajaC2BConfirmation = () =>
 					}),
 				});
 
-				const verifyWithPull =
-					isDarajaPullConfigured() &&
-					!(ctx.request && isSimulatorRequest(ctx.request));
+				const simulated = Boolean(
+					ctx.request && isSimulatorRequest(ctx.request),
+				);
+				const verifyWithPull = !simulated && isDarajaPullConfigured();
+				const verifyWithTransactionStatus =
+					!simulated && !verifyWithPull && !isDevelopment();
 				const result = await processC2BConfirmation(ctx.context, ctx.body, {
-					verifyWithPull,
+					holdForVerification: verifyWithPull || verifyWithTransactionStatus,
 				});
 				providerLog.set({
 					provider: {
@@ -994,7 +1123,11 @@ export const receiveDarajaC2BConfirmation = () =>
 						},
 					);
 				} else if (result.pending_verification) {
-					if (ctx.context.internalQueues) {
+					if (verifyWithPull && !ctx.context.internalQueues) {
+						providerLog.warn(
+							"Daraja C2B confirmation awaits Pull verification but no queue is configured; only the Pull sweep can settle it",
+						);
+					} else if (verifyWithPull && ctx.context.internalQueues) {
 						await enqueueC2BConfirmationVerification(
 							ctx.context.internalQueues,
 							{
@@ -1006,9 +1139,30 @@ export const receiveDarajaC2BConfirmation = () =>
 								attempt: 0,
 							},
 						);
+					} else if (
+						ctx.context.internalQueues &&
+						isDarajaTransactionStatusConfigured()
+					) {
+						await enqueueC2BTransactionStatusVerification(
+							ctx.context.internalQueues,
+							{
+								transaction_id: result.callback.transaction_id,
+								attempt: 0,
+								confirmation: c2bCallbackSchema.parse(ctx.body),
+							},
+						);
 					} else {
-						providerLog.warn(
-							"Daraja C2B confirmation awaits Pull verification but no queue is configured; only the Pull sweep can settle it",
+						await recordUnverifiedC2BConfirmation(
+							ctx,
+							c2bCallbackSchema.parse(ctx.body),
+							"verification_unavailable",
+						);
+						ctx.context.logger.warn(
+							"Daraja C2B confirmation cannot be verified: neither Pull nor the Transaction Status initiator is configured; stored as an unmatched receipt",
+							{
+								code: "DARAJA_C2B_VERIFICATION_UNAVAILABLE",
+								transactionId: result.callback.transaction_id,
+							},
 						);
 					}
 				} else if (result.matched && result.invoice_id) {

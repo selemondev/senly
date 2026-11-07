@@ -1,6 +1,7 @@
 import type { PaymentProvider } from "@senly/shared";
 import type { ConnectionOptions, Queue } from "bullmq";
 
+import type { C2BCallbackBody } from "../providers/daraja/types";
 import type { EventType } from "../schemas";
 
 export interface WebhookDeliveryJobData {
@@ -87,6 +88,12 @@ export interface C2BConfirmationVerificationJobData {
 	attempt: number;
 }
 
+export interface C2BTransactionStatusVerificationJobData {
+	transaction_id: string;
+	attempt: number;
+	confirmation: C2BCallbackBody;
+}
+
 export type PaymentJobData =
 	| { type: "payment_initiation"; data: PaymentInitiationJobData }
 	| { type: "callback"; data: PaymentCallbackJobData }
@@ -101,6 +108,10 @@ export type PaymentJobData =
 	| {
 			type: "c2b_confirmation_verification";
 			data: C2BConfirmationVerificationJobData;
+	  }
+	| {
+			type: "c2b_transaction_status_verification";
+			data: C2BTransactionStatusVerificationJobData;
 	  };
 
 export interface InvoiceFinalizeJobData {
