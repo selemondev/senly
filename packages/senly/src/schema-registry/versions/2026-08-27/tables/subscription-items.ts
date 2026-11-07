@@ -17,7 +17,11 @@ export const subscriptionItemSchema = defineTable(
 		meterId: column.uuid("meter_id"),
 		endedAt: column.timestamptz("ended_at"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
 		subscriptionItemSubscriptionIdxIndex: index(

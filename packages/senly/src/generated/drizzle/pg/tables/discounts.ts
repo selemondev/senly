@@ -80,7 +80,9 @@ export const discountSchema: any = pgTable(
 			precision: 6,
 			withTimezone: true,
 			mode: "date",
-		}).notNull(),
+		})
+			.notNull()
+			.defaultNow(),
 	},
 	(table) => [
 		index("discounts_active_idx").on(table.active, table.deleted),

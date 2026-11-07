@@ -19,7 +19,11 @@ export const webHookEndpointSchema = defineTable(
 		deleted: column.boolean("deleted").default(false).notNull(),
 		deletedAt: column.timestamptz("deleted_at"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
 		webhookEndpointActiveIdxIndex: index("webhook_endpoint_active_idx").on(
