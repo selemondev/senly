@@ -83,20 +83,24 @@ const claimPulledReceipt = async (
 	const [match] = candidates;
 	if (!match || candidates.length > 1) return null;
 
-	return runWithTransaction(adapter, async () => {
-		const claimed = await internalAdapter.claimPaymentReceipt(
-			match.id,
-			intent.id,
-		);
-		if (!claimed) return null;
-		await internalAdapter.updatePaymentIntent(intent.id, {
-			provider_metadata: {
-				...stkProviderMetadataSchema.parse(intent.provider_metadata),
-				provider_receipt_number: claimed.provider_transaction_id,
-			},
-		});
-		return claimed.provider_transaction_id;
-	});
+	return runWithTransaction(
+		adapter,
+		async () => {
+			const claimed = await internalAdapter.claimPaymentReceipt(
+				match.id,
+				intent.id,
+			);
+			if (!claimed) return null;
+			await internalAdapter.updatePaymentIntent(intent.id, {
+				provider_metadata: {
+					...stkProviderMetadataSchema.parse(intent.provider_metadata),
+					provider_receipt_number: claimed.provider_transaction_id,
+				},
+			});
+			return claimed.provider_transaction_id;
+		},
+		{ requireTransaction: true },
+	);
 };
 
 export const resolveReversalTransactionId = async (

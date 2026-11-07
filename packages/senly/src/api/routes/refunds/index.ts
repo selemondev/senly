@@ -275,6 +275,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 							ctx.context.adapter,
 							ctx.context.internalAdapter,
 							{
+								requireTransaction: true,
 								execute: () =>
 									ctx.context.internalAdapter.createRefund({
 										payment_intent_id,
@@ -448,6 +449,7 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 				ctx.context.adapter,
 				ctx.context.internalAdapter,
 				{
+					requireTransaction: true,
 					execute: async () => {
 						await ctx.context.internalAdapter.lockPaymentIntent(
 							existing.payment_intent_id,
@@ -640,6 +642,7 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 						ctx.context.adapter,
 						ctx.context.internalAdapter,
 						{
+							requireTransaction: true,
 							execute: async () => {
 								const canceled =
 									await ctx.context.internalAdapter.updateRefundStatusIfCurrent(

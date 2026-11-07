@@ -89,24 +89,28 @@ export const claimReversalRequest = (
 	internalAdapter: InternalAdapter,
 	refundId: string,
 ) =>
-	runWithTransaction(adapter, async () => {
-		const current = await internalAdapter.lockRefund(refundId);
-		if (
-			!current ||
-			current.status !== RefundStatus.PROCESSING ||
-			isReversalRequestOutstanding(current)
-		) {
-			return null;
-		}
-		return internalAdapter.updateRefund(refundId, {
-			provider_metadata: {
-				...(current.provider_metadata as Record<string, unknown>),
-				awaiting_receipt: undefined,
-				[REVERSAL_REQUESTED_AT]: realClock.now().getTime(),
-				reversal_attempts: (sendState(current).reversal_attempts ?? 0) + 1,
-			},
-		});
-	});
+	runWithTransaction(
+		adapter,
+		async () => {
+			const current = await internalAdapter.lockRefund(refundId);
+			if (
+				!current ||
+				current.status !== RefundStatus.PROCESSING ||
+				isReversalRequestOutstanding(current)
+			) {
+				return null;
+			}
+			return internalAdapter.updateRefund(refundId, {
+				provider_metadata: {
+					...(current.provider_metadata as Record<string, unknown>),
+					awaiting_receipt: undefined,
+					[REVERSAL_REQUESTED_AT]: realClock.now().getTime(),
+					reversal_attempts: (sendState(current).reversal_attempts ?? 0) + 1,
+				},
+			});
+		},
+		{ requireTransaction: true },
+	);
 
 export const releaseUnsentRefund = (
 	adapter: DBAdapter,
@@ -119,20 +123,24 @@ export const releaseUnsentRefund = (
 		provider_metadata: Record<string, unknown>;
 	},
 ) =>
-	runWithTransaction(adapter, async () => {
-		const current = await internalAdapter.lockRefund(refundId);
-		if (!current || !isRefundUnsent(current)) return null;
-		return internalAdapter.updateRefundStatusIfCurrent(
-			refundId,
-			[RefundStatus.PROCESSING],
-			{
-				status: restore.status,
-				last_error: restore.last_error,
-				provider_reference: restore.provider_reference,
-				provider_metadata: restore.provider_metadata,
-			},
-		);
-	});
+	runWithTransaction(
+		adapter,
+		async () => {
+			const current = await internalAdapter.lockRefund(refundId);
+			if (!current || !isRefundUnsent(current)) return null;
+			return internalAdapter.updateRefundStatusIfCurrent(
+				refundId,
+				[RefundStatus.PROCESSING],
+				{
+					status: restore.status,
+					last_error: restore.last_error,
+					provider_reference: restore.provider_reference,
+					provider_metadata: restore.provider_metadata,
+				},
+			);
+		},
+		{ requireTransaction: true },
+	);
 
 export const REVERSAL_UNCONFIRMED_AFTER_MS = 24 * 60 * 60_000;
 
