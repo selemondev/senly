@@ -1263,6 +1263,13 @@ const buildEmailContent = (
 				EmailJobData,
 				{ type: "invoice.payment_failed" }
 			>["data"];
+			if (payload.error_code === "PAYMENT_AMOUNT_EXCEEDS_LIMIT") {
+				return {
+					subject: "Invoice above the M-PESA limit",
+					html: "<p>This invoice is above the M-PESA limit of KES 250,000 per payment and cannot be charged automatically. Contact the merchant to arrange payment.</p>",
+					text: "This invoice is above the M-PESA limit of KES 250,000 per payment and cannot be charged automatically. Contact the merchant to arrange payment.",
+				};
+			}
 			return {
 				subject: "Payment failed — action required",
 				html: `<p>We were unable to process your payment (attempt ${payload.attempt}/${payload.max_attempts}). Please update your payment method.</p>`,
