@@ -3583,6 +3583,25 @@ export const createInternalAdapter = (
 					tiers?: DbPriceTier[];
 				}> = [];
 				const reportedUsagePrices = new Set<string>();
+				const liveMeterIds = new Set<string>();
+				const endedMeterItems = new Map<string, DbSubscriptionItem>();
+				for (const candidate of items) {
+					const candidatePrice = await findOne("prices", [
+						{ field: "id", value: candidate.price_id },
+					]);
+					if (candidatePrice?.type !== "METERED") continue;
+					const candidateMeterId =
+						candidate.meter_id ?? candidatePrice.meter_id;
+					if (!candidateMeterId) continue;
+					if (!candidate.ended_at) {
+						liveMeterIds.add(candidateMeterId);
+						continue;
+					}
+					const latest = endedMeterItems.get(candidateMeterId);
+					if (!latest?.ended_at || candidate.ended_at > latest.ended_at) {
+						endedMeterItems.set(candidateMeterId, candidate);
+					}
+				}
 				for (const item of items) {
 					const price = await findOne("prices", [
 						{ field: "id", value: item.price_id },
@@ -3628,10 +3647,20 @@ export const createInternalAdapter = (
 						continue;
 					}
 
-					if (item.ended_at) continue;
 					const meterId = item.meter_id ?? price.meter_id;
 					if (!meterId)
 						throw new Error(`Metered price ${price.id} has no meter`);
+					if (
+						item.ended_at &&
+						(liveMeterIds.has(meterId) ||
+							endedMeterItems.get(meterId)?.id !== item.id)
+					) {
+						continue;
+					}
+					const usageEnd =
+						item.ended_at && item.ended_at < meterPeriod.end
+							? item.ended_at
+							: meterPeriod.end;
 					const meter = await findOne("meters", [
 						{ field: "id", value: meterId },
 					]);
@@ -3640,7 +3669,7 @@ export const createInternalAdapter = (
 						meter,
 						subscription.customer_id,
 						meterPeriod.start,
-						meterPeriod.end,
+						usageEnd,
 					);
 					const tiers =
 						price.model === "TIERED" || price.model === "VOLUME"
@@ -3656,7 +3685,7 @@ export const createInternalAdapter = (
 						unit_amount: measuredLine.unitAmount,
 						amount: measuredLine.amount,
 						period_start: meterPeriod.start,
-						period_end: meterPeriod.end,
+						period_end: usageEnd,
 						meter_id: meterId,
 						measured_usage: measuredUsage,
 						price,
