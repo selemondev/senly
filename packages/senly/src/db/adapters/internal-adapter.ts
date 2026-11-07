@@ -2581,12 +2581,16 @@ export const createInternalAdapter = (
 
 	const reportedItemUsage = async (
 		price: DbPrice,
-		subscriptionItemId: string,
+		subscriptionItemIds: string[],
 		periodStart: Date,
 		periodEnd: Date,
 	): Promise<number> => {
 		const filters: Where[] = [
-			{ field: "subscription_item_id", value: subscriptionItemId },
+			{
+				field: "subscription_item_id",
+				value: subscriptionItemIds,
+				operator: "in",
+			},
 			{ field: "recorded_at", value: periodEnd, operator: "lt" },
 		];
 		if (price.usage_aggregation !== "LAST_EVER") {
@@ -2800,6 +2804,54 @@ export const createInternalAdapter = (
 		}
 	};
 
+	const findSubscriptionBillingEndedItems = async (
+		priceId: string,
+	): Promise<DbSubscription | null> => {
+		for (let offset = 0; ; offset += SUBSCRIPTION_ITEM_PAGE) {
+			const items = await findMany(
+				"subscription_items",
+				[
+					{ field: "price_id", value: priceId },
+					{ field: "ended_at", value: null, operator: "ne" },
+				],
+				{
+					limit: SUBSCRIPTION_ITEM_PAGE,
+					offset,
+					sortBy: { field: "id", direction: "asc" },
+				},
+			);
+			if (items.length === 0) return null;
+			const subscriptions = new Map(
+				(
+					await findMany("subscriptions", [
+						{
+							field: "id",
+							value: [...new Set(items.map((item) => item.subscription_id))],
+							operator: "in",
+						},
+						{
+							field: "status",
+							value: ENDED_SUBSCRIPTION_STATUSES,
+							operator: "not_in",
+						},
+					])
+				).map((subscription) => [subscription.id, subscription]),
+			);
+			for (const item of items) {
+				const subscription = subscriptions.get(item.subscription_id);
+				if (
+					subscription &&
+					item.ended_at &&
+					(!subscription.current_period_start ||
+						item.ended_at > subscription.current_period_start)
+				) {
+					return subscription;
+				}
+			}
+			if (items.length < SUBSCRIPTION_ITEM_PAGE) return null;
+		}
+	};
+
 	const refuseSharedMeterSubscription = async (
 		customerId: string,
 		subscriptionId: string | null,
@@ -2840,6 +2892,7 @@ export const createInternalAdapter = (
 							operator: "in",
 						},
 						{ field: "meter_id", value: meterIds, operator: "in" },
+						{ field: "ended_at", value: null },
 					],
 					{ limit: 1 },
 				);
@@ -3096,15 +3149,17 @@ export const createInternalAdapter = (
 			if (!customer) {
 				throw new Error(`Customer ${subscription.customer_id} not found`);
 			}
-			const items = await findMany("subscription_items", [
-				{ field: "subscription_id", value: subscriptionId },
-			]);
 			const meterPeriod = closing
 				? { start: subscription.current_period_start, end: closing.endedAt }
 				: (usagePeriod ?? {
 						start: subscription.current_period_start,
 						end: subscription.current_period_end,
 					});
+			const items = (
+				await findMany("subscription_items", [
+					{ field: "subscription_id", value: subscriptionId },
+				])
+			).filter((item) => !item.ended_at || item.ended_at > meterPeriod.start);
 			const invoicePeriod = closing
 				? { start: null, end: closing.endedAt }
 				: {
@@ -3126,7 +3181,7 @@ export const createInternalAdapter = (
 				price?: DbPrice;
 				tiers?: DbPriceTier[];
 			}> = [];
-
+			const reportedUsagePrices = new Set<string>();
 			for (const item of items) {
 				const price = await findOne("prices", [
 					{ field: "id", value: item.price_id },
@@ -3135,7 +3190,7 @@ export const createInternalAdapter = (
 
 				if (price.type !== "METERED") {
 					const quantity = item.quantity ?? 1;
-					if (!closing) {
+					if (!closing && !item.ended_at) {
 						const licensed = await licensedLineAmount(price, quantity);
 						lineItemsData.push({
 							price_id: price.id,
@@ -3148,9 +3203,13 @@ export const createInternalAdapter = (
 						});
 					}
 					if (price.model !== "TIERED" && price.model !== "VOLUME") continue;
+					if (reportedUsagePrices.has(price.id)) continue;
+					reportedUsagePrices.add(price.id);
 					const reportedUsage = await reportedItemUsage(
 						price,
-						item.id,
+						items
+							.filter((candidate) => candidate.price_id === price.id)
+							.map((candidate) => candidate.id),
 						meterPeriod.start,
 						meterPeriod.end,
 					);
@@ -3168,6 +3227,7 @@ export const createInternalAdapter = (
 					continue;
 				}
 
+				if (item.ended_at) continue;
 				const meterId = item.meter_id ?? price.meter_id;
 				if (!meterId) throw new Error(`Metered price ${price.id} has no meter`);
 				const meter = await findOne("meters", [
@@ -4625,9 +4685,11 @@ export const createInternalAdapter = (
 				limit: 1,
 				lock: "update",
 			});
-			const live = await findLiveSubscriptionWithItems([
-				{ field: "price_id", value: priceId },
-			]);
+			const live =
+				(await findLiveSubscriptionWithItems([
+					{ field: "price_id", value: priceId },
+					{ field: "ended_at", value: null },
+				])) ?? (await findSubscriptionBillingEndedItems(priceId));
 			if (live) {
 				throw new ApiError(
 					`Price '${addPrefix("prices", priceId)}' is used by subscription '${addPrefix("subscriptions", live.id)}' in ${live.status} status, so its tiers cannot change`,
@@ -5787,6 +5849,7 @@ export const createInternalAdapter = (
 
 			const items = await findMany("subscription_items", [
 				{ field: "subscription_id", value: subscriptionId },
+				{ field: "ended_at", value: null },
 			]);
 
 			const priceIds = [...new Set(items.map((i) => i.price_id))];
@@ -5830,9 +5893,14 @@ export const createInternalAdapter = (
 					);
 				}
 
-				const existingItems = await findMany("subscription_items", [
-					{ field: "subscription_id", value: subscriptionId },
-				]);
+				const existingItems = await findMany(
+					"subscription_items",
+					[
+						{ field: "subscription_id", value: subscriptionId },
+						{ field: "ended_at", value: null },
+					],
+					data.items ? { lock: "update" } : undefined,
+				);
 				const existingPriceIds = [
 					...new Set(existingItems.map((item) => item.price_id)),
 				];
@@ -5945,35 +6013,89 @@ export const createInternalAdapter = (
 						),
 					]);
 
-					await removeMany("subscription_items", [
-						{ field: "subscription_id", value: subscriptionId },
-					]);
+					const unmatched = [...existingItems];
+					const kept = data.items.map((item) => {
+						const priceId = priceMap.get(item.price_id)?.id;
+						const index = unmatched.findIndex(
+							(existing) => existing.price_id === priceId,
+						);
+						return index === -1 ? null : unmatched.splice(index, 1)[0]!;
+					});
 
-					const recreatedItems: DbSubscriptionItem[] = [];
-					for (const item of data.items) {
-						const itemTimestamps = createTimestampPair();
-						const created = await create("subscription_items", {
-							subscription_id: subscriptionId,
-							price_id: item.price_id,
-							meter_id: priceMap.get(item.price_id)?.meter_id ?? null,
-							quantity: item.quantity,
-							metadata: item.metadata ?? {},
-							...itemTimestamps,
-						});
+					const endedAt = now();
+					for (const item of unmatched) {
+						const reported = await findOne("usage_records", [
+							{ field: "subscription_item_id", value: item.id },
+						]);
+						if (!reported) {
+							await remove("subscription_items", [
+								{ field: "id", value: item.id },
+							]);
+							continue;
+						}
+						await update(
+							"subscription_items",
+							[{ field: "id", value: item.id }],
+							{ ended_at: endedAt },
+						);
+						await removeMany("subscription_seats", [
+							{ field: "subscription_item_id", value: item.id },
+						]);
+					}
 
-						recreatedItems.push({
-							id: created.id,
-							subscription_id: created.subscription_id,
-							price_id: created.price_id,
-							quantity: created.quantity,
-							metadata: created.metadata as Metadata,
-							meter_id: created.meter_id,
-							created_at: created.created_at,
-							updated_at: created.updated_at,
+					const replacedItems: DbSubscriptionItem[] = [];
+					for (const [index, item] of data.items.entries()) {
+						const existing = kept[index];
+						if (existing) {
+							const assigned = await count("subscription_seats", [
+								{ field: "subscription_item_id", value: existing.id },
+								{ field: "status", value: "ASSIGNED" },
+							]);
+							if (assigned > item.quantity) {
+								throw new ApiError(
+									`Quantity ${item.quantity} is below the ${assigned} seats assigned to this subscription item`,
+									"SEAT_QUANTITY_BELOW_ASSIGNED",
+									409,
+								);
+							}
+						}
+						const saved = existing
+							? await update(
+									"subscription_items",
+									[{ field: "id", value: existing.id }],
+									{
+										quantity: item.quantity,
+										...(item.metadata !== undefined && {
+											metadata: item.metadata,
+										}),
+										updated_at: realClock.now(),
+									},
+								)
+							: await create("subscription_items", {
+									subscription_id: subscriptionId,
+									price_id: item.price_id,
+									meter_id: priceMap.get(item.price_id)?.meter_id ?? null,
+									quantity: item.quantity,
+									metadata: item.metadata ?? {},
+									...createTimestampPair(),
+								});
+						if (!saved) {
+							throw new Error(`Subscription item ${existing?.id} not found`);
+						}
+
+						replacedItems.push({
+							id: saved.id,
+							subscription_id: saved.subscription_id,
+							price_id: saved.price_id,
+							quantity: saved.quantity,
+							metadata: saved.metadata as Metadata,
+							meter_id: saved.meter_id,
+							created_at: saved.created_at,
+							updated_at: saved.updated_at,
 						});
 					}
 
-					nextItems = recreatedItems;
+					nextItems = replacedItems;
 					nextPrices = [...priceMap.values()];
 				}
 
@@ -6065,6 +6187,7 @@ export const createInternalAdapter = (
 
 			const items = await findMany("subscription_items", [
 				{ field: "subscription_id", value: subscriptionId },
+				{ field: "ended_at", value: null },
 			]);
 
 			const priceIds = items.map((i) => i.price_id);
@@ -6260,6 +6383,7 @@ export const createInternalAdapter = (
 
 			const items = await findMany("subscription_items", [
 				{ field: "subscription_id", value: subscriptionId },
+				{ field: "ended_at", value: null },
 			]);
 
 			const priceIds = items.map((i) => i.price_id);
@@ -6284,6 +6408,7 @@ export const createInternalAdapter = (
 
 			const items = await findMany("subscription_items", [
 				{ field: "subscription_id", value: subscriptionId },
+				{ field: "ended_at", value: null },
 			]);
 
 			const priceIds = items.map((i) => i.price_id);
@@ -6559,6 +6684,7 @@ export const createInternalAdapter = (
 
 			const items = await findMany("subscription_items", [
 				{ field: "subscription_id", value: subscriptionId },
+				{ field: "ended_at", value: null },
 			]);
 			if (items.length === 0) {
 				throw new Error(`Subscription ${subscriptionId} has no items`);
@@ -6639,6 +6765,7 @@ export const createInternalAdapter = (
 			const subscriptionIds = data.map((s) => s.id);
 			const allItems = await findMany("subscription_items", [
 				{ field: "subscription_id", value: subscriptionIds, operator: "in" },
+				{ field: "ended_at", value: null },
 			]);
 
 			const priceIds = [...new Set(allItems.map((i) => i.price_id))];
@@ -6678,6 +6805,7 @@ export const createInternalAdapter = (
 			const subscriptionIds = subscriptions.map((s) => s.id);
 			const items = await findMany("subscription_items", [
 				{ field: "subscription_id", value: subscriptionIds, operator: "in" },
+				{ field: "ended_at", value: null },
 			]);
 
 			const priceIds = [...new Set(items.map((i) => i.price_id))];
@@ -6728,6 +6856,7 @@ export const createInternalAdapter = (
 			const subscriptionIds = subscriptions.map((s) => s.id);
 			const items = await findMany("subscription_items", [
 				{ field: "subscription_id", value: subscriptionIds, operator: "in" },
+				{ field: "ended_at", value: null },
 			]);
 
 			const priceIds = [...new Set(items.map((i) => i.price_id))];
@@ -6767,6 +6896,7 @@ export const createInternalAdapter = (
 			const subscriptionIds = subscriptions.map((s) => s.id);
 			const items = await findMany("subscription_items", [
 				{ field: "subscription_id", value: subscriptionIds, operator: "in" },
+				{ field: "ended_at", value: null },
 			]);
 
 			const priceIds = [...new Set(items.map((i) => i.price_id))];
@@ -6801,6 +6931,7 @@ export const createInternalAdapter = (
 			const subscriptionIds = subscriptions.map((s) => s.id);
 			const items = await findMany("subscription_items", [
 				{ field: "subscription_id", value: subscriptionIds, operator: "in" },
+				{ field: "ended_at", value: null },
 			]);
 
 			const priceIds = [...new Set(items.map((i) => i.price_id))];
@@ -6874,6 +7005,7 @@ export const createInternalAdapter = (
 			const subscriptionIds = subscriptions.map((s) => s.id);
 			const items = await findMany("subscription_items", [
 				{ field: "subscription_id", value: subscriptionIds, operator: "in" },
+				{ field: "ended_at", value: null },
 			]);
 
 			const priceIds = [...new Set(items.map((i) => i.price_id))];
@@ -7028,6 +7160,7 @@ export const createInternalAdapter = (
 
 			const subscriptionItems = await findMany("subscription_items", [
 				{ field: "subscription_id", value: subscriptionId },
+				{ field: "ended_at", value: null },
 			]);
 
 			const priceIds = [...new Set(subscriptionItems.map((i) => i.price_id))];
@@ -7064,6 +7197,7 @@ export const createInternalAdapter = (
 				await refuseSharedMeterItem(item.subscription_id, price.meter_id);
 				const previousItems = await findMany("subscription_items", [
 					{ field: "subscription_id", value: item.subscription_id },
+					{ field: "ended_at", value: null },
 				]);
 				const itemTimestamps = createTimestampPair();
 				const result = await create("subscription_items", {
@@ -7084,6 +7218,7 @@ export const createInternalAdapter = (
 		findSubscriptionItemById: async (itemId) => {
 			const item = await findOne("subscription_items", [
 				{ field: "id", value: itemId },
+				{ field: "ended_at", value: null },
 			]);
 			if (!item) return null;
 			return subscriptionItemBasicResponse(item);
@@ -7110,6 +7245,7 @@ export const createInternalAdapter = (
 				}
 				const existing = await findOne("subscription_items", [
 					{ field: "id", value: itemId },
+					{ field: "ended_at", value: null },
 				]);
 				if (!existing) {
 					throw new Error(`Subscription item ${itemId} not found`);
@@ -7121,6 +7257,7 @@ export const createInternalAdapter = (
 				);
 				const previousItems = await findMany("subscription_items", [
 					{ field: "subscription_id", value: existing.subscription_id },
+					{ field: "ended_at", value: null },
 				]);
 				const result = await update(
 					"subscription_items",
@@ -7164,6 +7301,7 @@ export const createInternalAdapter = (
 			runWithTransaction(adapter, async () => {
 				const existing = await findOne("subscription_items", [
 					{ field: "id", value: itemId },
+					{ field: "ended_at", value: null },
 				]);
 				if (!existing) {
 					throw new Error(`Subscription item ${itemId} not found`);
@@ -7182,7 +7320,7 @@ export const createInternalAdapter = (
 			ending_before,
 			where,
 		) => {
-			const filters: Where[] = [];
+			const filters: Where[] = [{ field: "ended_at", value: null }];
 
 			if (where?.subscription_id)
 				filters.push({
@@ -7211,6 +7349,7 @@ export const createInternalAdapter = (
 		findSubscriptionItemsBySubscription: async (subscriptionId) => {
 			const result = await findMany("subscription_items", [
 				{ field: "subscription_id", value: subscriptionId },
+				{ field: "ended_at", value: null },
 			]);
 			return result.map(subscriptionItemBasicResponse);
 		},
@@ -7239,7 +7378,10 @@ export const createInternalAdapter = (
 		}): Promise<SubscriptionSeatResponse> => {
 			const item = await update(
 				"subscription_items",
-				[{ field: "id", value: subscription_item_id }],
+				[
+					{ field: "id", value: subscription_item_id },
+					{ field: "ended_at", value: null },
+				],
 				{ updated_at: realClock.now() },
 			);
 			if (!item) {
@@ -8588,6 +8730,7 @@ export const createInternalAdapter = (
 		findCarriedBenefitIds: async (subscriptionId) => {
 			const items = await findMany("subscription_items", [
 				{ field: "subscription_id", value: subscriptionId },
+				{ field: "ended_at", value: null },
 			]);
 			if (items.length === 0) return [];
 			const prices = await findMany("prices", [
@@ -9990,9 +10133,14 @@ export const createInternalAdapter = (
 			metadata?: Metadata;
 		}) =>
 			runWithTransaction(adapter, async () => {
-				const subscriptionItem = await findOne("subscription_items", [
-					{ field: "id", value: record.subscription_item_id },
-				]);
+				const [subscriptionItem] = await findMany(
+					"subscription_items",
+					[
+						{ field: "id", value: record.subscription_item_id },
+						{ field: "ended_at", value: null },
+					],
+					{ limit: 1, lock: "share" },
+				);
 
 				if (!subscriptionItem) {
 					throw new Error(
