@@ -20,6 +20,7 @@ import {
 import {
 	enqueuePaymentCallback,
 	enqueueRefundResult,
+	refundStatusResultJobId,
 } from "@/core/queue/queues/jobs";
 import type { InvoiceResponse, PaymentIntentResponse } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
@@ -514,25 +515,35 @@ export const processTransactionStatusResult = async (
 				...result,
 				callback: body as Record<string, unknown>,
 			};
-			await enqueueRefundResult(context.internalQueues, {
-				refund_id: queriedRefund.id,
+			const providerEventId = hashProviderPayload({
 				provider: PaymentProviders.DARAJA,
-				provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
-				provider_event_id: hashProviderPayload({
-					provider: PaymentProviders.DARAJA,
-					kind: "reversal.status",
-					original_conversation_id: issuedQuery.original_conversation_id,
-					transaction_status: result.transaction_status,
-				}),
-				provider_event_payload_hash: hashProviderPayload(rawResult),
-				result_code:
-					reversalStatus === TransactionStatus.COMPLETED
-						? 0
-						: (result.transaction_status ?? result.result_code),
-				result_description: result.result_desc,
-				provider_transaction_id: result.receipt_no ?? result.transaction_id,
-				raw_callback: rawResult,
+				kind: "reversal.status",
+				original_conversation_id: issuedQuery.original_conversation_id,
+				transaction_status: result.transaction_status,
 			});
+			await enqueueRefundResult(
+				context.internalQueues,
+				{
+					refund_id: queriedRefund.id,
+					provider: PaymentProviders.DARAJA,
+					provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
+					provider_event_id: providerEventId,
+					provider_event_payload_hash: hashProviderPayload(rawResult),
+					result_code:
+						reversalStatus === TransactionStatus.COMPLETED
+							? 0
+							: (result.transaction_status ?? result.result_code),
+					result_description: result.result_desc,
+					provider_transaction_id: result.receipt_no ?? result.transaction_id,
+					raw_callback: rawResult,
+				},
+				{
+					jobId: refundStatusResultJobId(
+						providerEventId,
+						result.originator_conversation_id,
+					),
+				},
+			);
 		}
 		return {
 			received: true as const,
