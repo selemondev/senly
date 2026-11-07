@@ -63,7 +63,11 @@ export const invoiceSchema = defineTable(
 		markedUncollectibleAt: column.timestamptz("marked_uncollectible_at"),
 		testClockId: column.uuid("test_clock_id"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
 		invoicesCustomerStatusIdxIndex: index("invoices_customer_status_idx").on(
