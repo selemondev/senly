@@ -11,6 +11,7 @@ import {
 	handleInvoiceFinalize,
 	handlePaymentStatusCheck,
 	handleSubscriptionDunning,
+	handleSubscriptionIncompleteExpiry,
 	handleSubscriptionRenewal,
 	handleSubscriptionResume,
 	handleSubscriptionTrialEnd,
@@ -45,6 +46,7 @@ const eventRowId = (event: TestClockDueEvent): string => {
 		case "renewal":
 		case "trial_end":
 		case "resume":
+		case "incomplete_expiry":
 			return event.subscription_id;
 		case "dunning":
 		case "invoice_finalize":
@@ -107,6 +109,18 @@ const runDueEvent = async (
 				}),
 				internalAdapter,
 				queues,
+				adapter,
+				apiVersion,
+			);
+			return;
+		case "incomplete_expiry":
+			await handleSubscriptionIncompleteExpiry(
+				context,
+				subscriptionJob({
+					type: "incomplete_expiry",
+					data: { subscription_id: event.subscription_id },
+				}),
+				internalAdapter,
 				adapter,
 				apiVersion,
 			);

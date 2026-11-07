@@ -131,6 +131,7 @@ import type {
 } from "@/core/schemas";
 import {
 	addBillingPeriods,
+	INCOMPLETE_SUBSCRIPTION_EXPIRY_MS,
 	nextBillingPeriodEnd,
 } from "@/core/subscriptions/billing-period";
 import {
@@ -1933,6 +1934,7 @@ const TEST_CLOCK_EVENT_ORDER: readonly TestClockDueEvent["type"][] = [
 	"renewal",
 	"trial_end",
 	"resume",
+	"incomplete_expiry",
 	"dunning",
 	"invoice_finalize",
 	"invoice_reminder",
@@ -7029,6 +7031,76 @@ export const createInternalAdapter = (
 			});
 		},
 
+		findIncompleteSubscriptionsToExpire: async (startedBefore, limit) => {
+			const due: string[] = [];
+			let lastId: string | undefined;
+			while (due.length < limit) {
+				const page = await findMany(
+					"subscriptions",
+					[
+						{ field: "status", value: SubscriptionStatus.INCOMPLETE },
+						{
+							field: "current_period_start",
+							value: startedBefore,
+							operator: "lte",
+						},
+						{ field: "test_clock_id", value: null },
+						...(lastId
+							? [{ field: "id", value: lastId, operator: "gt" as const }]
+							: []),
+					],
+					{ limit, sortBy: { field: "id", direction: "asc" } },
+				);
+				lastId = page[page.length - 1]?.id;
+				if (!lastId) break;
+
+				const openInvoices = await findMany("invoices", [
+					{
+						field: "subscription_id",
+						value: page.map((subscription) => subscription.id),
+						operator: "in",
+					},
+					{
+						field: "status",
+						value: [InvoiceStatus.DRAFT, InvoiceStatus.OPEN],
+						operator: "in",
+					},
+				]);
+				const paying = openInvoices.length
+					? await findMany("payment_intents", [
+							{
+								field: "invoice_id",
+								value: openInvoices.map((invoice) => invoice.id),
+								operator: "in",
+							},
+							{
+								field: "status",
+								value: [
+									PaymentIntentStatus.PROCESSING,
+									PaymentIntentStatus.REQUIRES_ACTION,
+								],
+								operator: "in",
+							},
+						])
+					: [];
+				const payingInvoices = new Set(
+					paying.map((intent) => intent.invoice_id),
+				);
+				const waiting = new Set(
+					openInvoices
+						.filter((invoice) => payingInvoices.has(invoice.id))
+						.map((invoice) => invoice.subscription_id),
+				);
+				for (const subscription of page) {
+					if (due.length === limit) break;
+					if (waiting.has(subscription.id)) continue;
+					due.push(addPrefix("subscriptions", subscription.id));
+				}
+				if (page.length < limit) break;
+			}
+			return due;
+		},
+
 		findPendingSubscriptionInvoices: async (subscriptionId) => {
 			const invoices = await findMany(
 				"invoices",
@@ -11709,6 +11781,41 @@ export const createInternalAdapter = (
 					type: "resume",
 					at: resume.resumes_at,
 					subscription_id: addPrefix("subscriptions", resume.id),
+				});
+			}
+			const incomplete = (
+				await findMany(
+					"subscriptions",
+					[
+						onClock,
+						{ field: "status", value: SubscriptionStatus.INCOMPLETE },
+						{
+							field: "current_period_start",
+							value: new Date(
+								notAfter.getTime() - INCOMPLETE_SUBSCRIPTION_EXPIRY_MS,
+							),
+							operator: "lte",
+						},
+					],
+					{
+						sortBy: { field: "current_period_start", direction: "asc" },
+						limit: limitFor("incomplete_expiry"),
+					},
+				)
+			)
+				.map((row) => ({
+					id: row.id,
+					at: new Date(
+						row.current_period_start.getTime() +
+							INCOMPLETE_SUBSCRIPTION_EXPIRY_MS,
+					),
+				}))
+				.find(({ id, at }) => !isSkipped("incomplete_expiry", id, at));
+			if (incomplete) {
+				candidates.push({
+					type: "incomplete_expiry",
+					at: incomplete.at,
+					subscription_id: addPrefix("subscriptions", incomplete.id),
 				});
 			}
 
