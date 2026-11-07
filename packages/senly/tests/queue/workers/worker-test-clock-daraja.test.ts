@@ -50,18 +50,20 @@ const makeIntentAdapter = (testClockId: string | null) => {
 
 const makeRefundAdapter = (testClockId: string | null) => {
 	const refundUpdates: Array<Record<string, unknown>> = [];
+	const refund = {
+		id: "ref_1",
+		status: "PROCESSING",
+		provider: "DARAJA",
+		payment_intent_id: "pi_1",
+		amount: 100,
+		description: null,
+		provider_metadata: {},
+		test_clock_id: testClockId,
+	};
 	return {
 		refundUpdates,
-		findRefundById: async () => ({
-			id: "ref_1",
-			status: "PROCESSING",
-			provider: "DARAJA",
-			payment_intent_id: "pi_1",
-			amount: 100,
-			description: null,
-			provider_metadata: {},
-			test_clock_id: testClockId,
-		}),
+		findRefundById: async () => refund,
+		lockRefund: async () => refund,
 		findPaymentIntentById: async () => ({
 			id: "pi_1",
 			amount: 100,
@@ -76,9 +78,12 @@ const makeRefundAdapter = (testClockId: string | null) => {
 		sumReversedShillingsByPaymentIntent: async () => 0,
 		updateRefund: async (_id: string, data: Record<string, unknown>) => {
 			refundUpdates.push(data);
+			return { ...refund, ...data };
 		},
 	};
 };
+
+const db = { transaction: async (fn: (trx: unknown) => unknown) => fn({}) };
 
 const initiationJob = {
 	payment_intent_id: "pi_1",
@@ -201,14 +206,14 @@ describe("clocked rows and the shared Daraja circuit breaker", () => {
 			{ refund_id: "ref_1" } as never,
 			{} as never,
 			adapter as unknown as InternalAdapter,
-			{} as never,
+			db as never,
 			"2026-08-27" as never,
 			openBreakers(),
 			() => ({ reversalRequest }) as never,
 		);
 
 		expect(reversalRequest).toHaveBeenCalledTimes(1);
-		expect(adapter.refundUpdates[0]).toMatchObject({
+		expect(adapter.refundUpdates.at(-1)).toMatchObject({
 			provider_reference: "oc_1",
 		});
 	});
