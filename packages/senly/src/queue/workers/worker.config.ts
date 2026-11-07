@@ -81,6 +81,7 @@ import {
 	webhookFailureMessage,
 } from "./webhook-request";
 import {
+	enqueueDueIncompleteExpiries,
 	enqueueDueSubscriptionDunning,
 	enqueueDueSubscriptionResumes,
 	handleBenefitFulfillmentSweep,
@@ -96,6 +97,7 @@ import {
 	handleRefundResult,
 	handleSubscriptionCancel,
 	handleSubscriptionDunning,
+	handleSubscriptionIncompleteExpiry,
 	handleSubscriptionPause,
 	handleSubscriptionRenewal,
 	handleSubscriptionResume,
@@ -244,6 +246,14 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						adapter,
 						apiVersion,
 					);
+				case "incomplete_expiry":
+					return handleSubscriptionIncompleteExpiry(
+						deps.context,
+						job,
+						internalAdapter,
+						adapter,
+						apiVersion,
+					);
 				case "renewal_check": {
 					const due =
 						await internalAdapter.findSubscriptionsDueForRenewal(now());
@@ -277,6 +287,12 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					);
 				case "dunning_check":
 					return enqueueDueSubscriptionDunning(
+						internalAdapter,
+						queues,
+						SCHEDULED_CHECK_BATCH_LIMIT,
+					);
+				case "incomplete_expiry_check":
+					return enqueueDueIncompleteExpiries(
 						internalAdapter,
 						queues,
 						SCHEDULED_CHECK_BATCH_LIMIT,

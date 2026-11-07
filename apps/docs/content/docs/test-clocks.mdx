@@ -170,6 +170,7 @@ The **Test clocks** page lists each clock with its time, status and customers. A
 The worker finds the earliest billing event due on the clock, sets the clock to that time, runs it, waits for the payments it started to finish, and repeats until nothing is due before `to`. Events run in time order across all customers on the clock:
 
 - subscription renewals, trial ends and resumes after a pause
+- expiring subscriptions still `INCOMPLETE` 23 hours after they start; the subscription turns `INCOMPLETE_EXPIRED` and its first invoice is voided
 - dunning retries on past-due invoices
 - finalizing draft invoices
 - reminders on invoices sent for manual payment, and marking them uncollectible; the subscription then turns `UNPAID` and loses its benefits
