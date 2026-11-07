@@ -3,7 +3,7 @@ import {
 	IdempotencyOwnershipLostError,
 } from "@senly/errors";
 
-import type { IdempotencyStoreContext } from "@/core/idempotency";
+import type { IdempotencySettleContext } from "@/core/idempotency";
 import {
 	claimIdempotencyRecord,
 	completeIdempotencyRecord,
@@ -13,7 +13,7 @@ import {
 } from "@/core/idempotency";
 
 type RouteIdempotencyContext = {
-	context: IdempotencyStoreContext & { requestId?: string | undefined };
+	context: IdempotencySettleContext & { requestId?: string | undefined };
 	getHeader: (name: string) => string | null | undefined;
 	request?: Request;
 };
