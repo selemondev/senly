@@ -338,10 +338,13 @@ export const enqueueSubscriptionIncompleteExpiry = async (
 	data: SubscriptionIncompleteExpiryJobData,
 ) => {
 	const jobData: SubscriptionJobData = { type: "incomplete_expiry", data };
-	return queues.subscription.add("subscription:incomplete_expiry", jobData, {
-		jobId: `sub-incomplete-expiry-${data.subscription_id}`,
-		removeOnComplete: true,
-	});
+	return queues.subscription.add(
+		"subscription:incomplete_expiry",
+		jobData,
+		queuedOnce(`sub-incomplete-expiry-${data.subscription_id}`, {
+			removeOnComplete: true,
+		}),
+	);
 };
 
 export const enqueueTestClockAdvance = async (
