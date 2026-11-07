@@ -1156,6 +1156,7 @@ const settlePaymentCallback = async (
 		const paymentIntentSucceeded = await (async () => {
 			try {
 				return await atomicStateChange(adapter, internalAdapter, {
+					requireTransaction: true,
 					execute: async () => {
 						const providerEvent =
 							await internalAdapter.createProviderEventRecord({
@@ -1314,12 +1315,19 @@ const settlePaymentCallback = async (
 				data.payment_intent_id,
 				data.provider_account_id,
 			);
-			const invoicePayment = await runWithTransaction(adapter, () =>
-				applySucceededPaymentToInvoice(internalAdapter, currentPaymentIntent, {
-					apiVersion,
-					requestId: `cb:${data.provider_transaction_id}`,
-					refundUnapplied: false,
-				}),
+			const invoicePayment = await runWithTransaction(
+				adapter,
+				() =>
+					applySucceededPaymentToInvoice(
+						internalAdapter,
+						currentPaymentIntent,
+						{
+							apiVersion,
+							requestId: `cb:${data.provider_transaction_id}`,
+							refundUnapplied: false,
+						},
+					),
+				{ requireTransaction: true },
 			);
 			await runInvoicePaymentEffects(
 				context,
@@ -2306,6 +2314,7 @@ export const markRefundInitiationFailed = async (
 	}
 
 	const change = await atomicStateChange(adapter, internalAdapter, {
+		requireTransaction: true,
 		execute: () =>
 			internalAdapter.updateRefundStatusIfCurrent(
 				refund.id,
@@ -2748,6 +2757,7 @@ const applyRefundResult = async (
 	const change = await (async () => {
 		try {
 			return await atomicStateChange(adapter, internalAdapter, {
+				requireTransaction: true,
 				execute: async () => {
 					const providerEvent = await internalAdapter.createProviderEventRecord(
 						{
@@ -3036,6 +3046,7 @@ const finalizeDraftInvoice = async (
 	}
 
 	const invoiceFinalized = await atomicStateChange(adapter, internalAdapter, {
+		requireTransaction: true,
 		execute: () => {
 			return internalAdapter.finalizeInvoice(data.invoice_id);
 		},
@@ -3185,15 +3196,18 @@ const autoChargeInvoice = async (
 				limit: MPESA_MAX_TRANSACTION_MINOR_UNITS,
 			},
 		);
-		const refusal = await runWithTransaction(adapter, () =>
-			recordInvoiceAutoChargeRefusal(internalAdapter, invoice.id, {
-				apiVersion: context.version,
-				requestId: `job:${job.id}`,
-				error: {
-					code: "PAYMENT_AMOUNT_EXCEEDS_LIMIT",
-					message: `Amount ${invoice.amount_due} is above the M-PESA limit of ${MPESA_MAX_TRANSACTION_MINOR_UNITS} (KES 250,000) per payment`,
-				},
-			}),
+		const refusal = await runWithTransaction(
+			adapter,
+			() =>
+				recordInvoiceAutoChargeRefusal(internalAdapter, invoice.id, {
+					apiVersion: context.version,
+					requestId: `job:${job.id}`,
+					error: {
+						code: "PAYMENT_AMOUNT_EXCEEDS_LIMIT",
+						message: `Amount ${invoice.amount_due} is above the M-PESA limit of ${MPESA_MAX_TRANSACTION_MINOR_UNITS} (KES 250,000) per payment`,
+					},
+				}),
+			{ requireTransaction: true },
 		);
 		await runInvoicePaymentFailureEffects(context, refusal);
 		return;
@@ -3216,12 +3230,19 @@ const autoChargeInvoice = async (
 
 	if (paymentIntent?.status === PaymentIntentStatus.SUCCEEDED) {
 		const succeededPaymentIntent = paymentIntent;
-		const invoicePayment = await runWithTransaction(adapter, () =>
-			applySucceededPaymentToInvoice(internalAdapter, succeededPaymentIntent, {
-				apiVersion: context.version,
-				requestId: `job:${job.id}`,
-				refundUnapplied: false,
-			}),
+		const invoicePayment = await runWithTransaction(
+			adapter,
+			() =>
+				applySucceededPaymentToInvoice(
+					internalAdapter,
+					succeededPaymentIntent,
+					{
+						apiVersion: context.version,
+						requestId: `job:${job.id}`,
+						refundUnapplied: false,
+					},
+				),
+			{ requireTransaction: true },
 		);
 		if (invoicePayment) {
 			await runInvoicePaymentEffects(
@@ -3483,6 +3504,7 @@ export const handleInvoiceVoid = async (
 	if (invoice.status === "VOID" || invoice.status === "PAID") return;
 
 	const invoiceVoided = await atomicStateChange(adapter, internalAdapter, {
+		requireTransaction: true,
 		execute: () => internalAdapter.voidInvoice(data.invoice_id),
 		event: (inv) =>
 			inv
@@ -3555,6 +3577,7 @@ export const runInvoiceDunningAction = async (
 		const requestId = "job:invoice_dunning_sweep";
 		let paymentInFlight = false;
 		const marked = await atomicStateChange(adapter, internalAdapter, {
+			requireTransaction: true,
 			execute: async () => {
 				const linked = await internalAdapter.findPaymentIntentsByInvoice(
 					invoice.id,
@@ -3939,6 +3962,7 @@ const endScheduledCancellation = async (options: {
 		options.adapter,
 		internalAdapter,
 		{
+			requireTransaction: true,
 			execute: async () => {
 				await lockSubscriptionAndEmitStateChanged(
 					internalAdapter,
@@ -4065,6 +4089,7 @@ const renewSubscription = async (
 	let renewedPeriodEnd: number | null = null;
 
 	const invoiceCreated = await atomicStateChange(adapter, internalAdapter, {
+		requireTransaction: true,
 		execute: async () => {
 			const period = await internalAdapter.advanceSubscriptionPeriod(
 				data.subscription_id,
@@ -4202,6 +4227,7 @@ const endSubscriptionTrial = async (
 	let trialPeriodEnd: number | null = null;
 
 	const invoiceCreated = await atomicStateChange(adapter, internalAdapter, {
+		requireTransaction: true,
 		execute: async () => {
 			const period = await internalAdapter.advanceSubscriptionPeriod(
 				data.subscription_id,
@@ -4391,6 +4417,7 @@ const retrySubscriptionPayment = async (
 			adapter,
 			internalAdapter,
 			{
+				requireTransaction: true,
 				execute: async () => {
 					const unpaid = await internalAdapter.updateSubscriptionStatus(
 						data.subscription_id,
@@ -4592,6 +4619,10 @@ const cancelSubscriptionJob = async (
 		adapter,
 		internalAdapter,
 		{
+			requireTransaction:
+				subscription.status === SubscriptionStatus.INCOMPLETE ||
+				(!data.cancel_at_period_end &&
+					subscription.status !== SubscriptionStatus.TRIALING),
 			execute: async () => {
 				await lockSubscriptionAndEmitStateChanged(
 					internalAdapter,
@@ -4774,6 +4805,7 @@ const expireIncompleteSubscription = async (
 	const requestId = `job:${job.id}`;
 	let voidedInvoices: VoidedInvoice[] = [];
 	const expired = await atomicStateChange(adapter, internalAdapter, {
+		requireTransaction: true,
 		execute: async () => {
 			await internalAdapter.lockSubscription(subscriptionId);
 			const after = await internalAdapter.updateSubscriptionStatus(
@@ -4989,6 +5021,9 @@ const resumePausedSubscription = async (
 		adapter,
 		internalAdapter,
 		{
+			requireTransaction:
+				subscription.current_period_end <= getCurrentUnixTimestamp() &&
+				!subscription.cancel_at_period_end,
 			execute: async () => {
 				await lockSubscriptionAndEmitStateChanged(
 					internalAdapter,

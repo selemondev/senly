@@ -19,6 +19,7 @@ export {
 	getCurrentAdapter,
 	getCurrentDBAdapterAsyncLocalStorage,
 	queueAfterTransactionHook,
+	requireDatabaseTransaction,
 	runWithAdapter,
 	runInSavepoint,
 	runWithTransaction,

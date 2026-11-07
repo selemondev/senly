@@ -117,6 +117,6 @@ export const postLedgerGroup = async (
 	};
 
 	return "transaction" in adapterOrTx
-		? runWithTransaction(adapterOrTx, insertLegs)
+		? runWithTransaction(adapterOrTx, insertLegs, { requireTransaction: true })
 		: insertLegs();
 };
