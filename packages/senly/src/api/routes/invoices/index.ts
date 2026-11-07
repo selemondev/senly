@@ -1494,6 +1494,8 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 							}
 						}
 
+						const queues = requireInvoiceQueues(ctx);
+
 						if (
 							paymentIntent &&
 							[
@@ -1724,7 +1726,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 
 						await initiateProviderPaymentOrFail(
 							ctx.context,
-							requireInvoiceQueues(ctx),
+							queues,
 							confirmedPaymentIntent,
 						);
 						await claimed.complete(result, 200);
