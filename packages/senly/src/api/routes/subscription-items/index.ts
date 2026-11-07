@@ -44,6 +44,7 @@ import type {
 } from "@/core/schemas";
 import {
 	subscriptionItemCreateSchema,
+	subscriptionItemDeleteQuerySchema,
 	subscriptionItemListSchema,
 	subscriptionItemRetrieveSchema,
 	subscriptionItemUpdateSchema,
@@ -874,12 +875,27 @@ export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
 			operationId: "deleteSubscriptionItem",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.delete],
 			params: subscriptionItemRetrieveSchema,
+			query: subscriptionItemDeleteQuerySchema,
 			metadata: {
 				openapi: openapi({
 					summary: "Delete a subscription item",
 					tags: ["Subscription Items"],
 					description:
-						"Remove an item from a subscription. The subscription must have at least one remaining item after deletion.",
+						"Remove an item from a subscription. The subscription must have at least one remaining item after deletion. " +
+						"proration_behavior CREATE_PRORATIONS or ALWAYS_INVOICE credits the unused time of the removed item; omitted means no credit.",
+					parameters: [
+						{
+							name: "proration_behavior",
+							in: "query",
+							required: false,
+							schema: {
+								type: "string",
+								enum: ["CREATE_PRORATIONS", "NONE", "ALWAYS_INVOICE"],
+							},
+							description:
+								"How to credit the removed item's unused time. CREATE_PRORATIONS credits the next renewal invoice. ALWAYS_INVOICE credits the subscription's draft invoice and carries any rest to the next renewal invoice. Omitted means no credit.",
+						},
+					],
 					responses: {
 						"200": {
 							description: "Subscription item deleted successfully",
@@ -991,6 +1007,7 @@ export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
 
 										return ctx.context.internalAdapter.deleteSubscriptionItem(
 											id,
+											ctx.query?.proration_behavior,
 										);
 									},
 									event: () => ({
