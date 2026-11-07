@@ -235,6 +235,7 @@ export type EmailJobData =
 				invoice_id: string;
 				attempt: number;
 				max_attempts: number;
+				error_code?: string;
 			};
 	  }
 	| {
