@@ -8195,6 +8195,20 @@ export const createInternalAdapter = (
 			return buildInvoiceResponseWithLines(result, findMany);
 		},
 
+		stopOpenInvoiceAutoAdvance: async (invoiceId: string) => {
+			const result = await update(
+				"invoices",
+				[
+					{ field: "id", value: invoiceId },
+					{ field: "status", value: InvoiceStatus.OPEN },
+					{ field: "auto_advance", value: true },
+				],
+				{ auto_advance: false },
+			);
+			if (!result) return null;
+			return buildInvoiceResponseWithLines(result, findMany);
+		},
+
 		updateInvoicePaymentAttempt: async (
 			invoiceId: string,
 			data: {

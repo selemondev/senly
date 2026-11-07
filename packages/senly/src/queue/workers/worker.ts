@@ -156,6 +156,7 @@ import {
 import { INCOMPLETE_SUBSCRIPTION_EXPIRY_MS } from "@/core/subscriptions/billing-period";
 import type { InvoicePaymentFailure } from "@/core/subscriptions/dunning";
 import {
+	recordInvoiceAutoChargeRefusal,
 	recordInvoicePaymentFailure,
 	runInvoicePaymentFailureEffects,
 } from "@/core/subscriptions/dunning";
@@ -3019,12 +3020,18 @@ const autoChargeInvoice = async (
 				limit: MPESA_MAX_TRANSACTION_MINOR_UNITS,
 			},
 		);
-		throw Object.assign(
-			new UnrecoverableError(
-				`Invoice ${invoice.id} amount_due ${invoice.amount_due} is above the M-PESA limit of ${MPESA_MAX_TRANSACTION_MINOR_UNITS}`,
-			),
-			{ errorCode: "PAYMENT_AMOUNT_EXCEEDS_LIMIT" },
+		const refusal = await runWithTransaction(adapter, () =>
+			recordInvoiceAutoChargeRefusal(internalAdapter, invoice.id, {
+				apiVersion: context.version,
+				requestId: `job:${job.id}`,
+				error: {
+					code: "PAYMENT_AMOUNT_EXCEEDS_LIMIT",
+					message: `Amount ${invoice.amount_due} is above the M-PESA limit of ${MPESA_MAX_TRANSACTION_MINOR_UNITS} (KES 250,000) per payment`,
+				},
+			}),
 		);
+		await runInvoicePaymentFailureEffects(context, refusal);
+		return;
 	}
 
 	const customer = await requireCustomer(internalAdapter, invoice.customer_id);
