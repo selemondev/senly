@@ -31,7 +31,11 @@ export const licenseKeySchema = defineTable(
 		metadata: column.json("metadata"),
 		revokedByGrant: column.boolean("revoked_by_grant").default(false).notNull(),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
 		licenseKeysCustomerIdxIndex: index("license_keys_customer_idx").on(

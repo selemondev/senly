@@ -18,7 +18,11 @@ export const testClockSchema = defineTable(
 		simulatedResults: column.json("simulated_results").notNull(),
 		deletedAt: column.timestamptz("deleted_at"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
 		testClocksAdvanceTargetCheck: requiredWhen(

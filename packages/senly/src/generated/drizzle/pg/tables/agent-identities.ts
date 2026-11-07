@@ -38,7 +38,9 @@ export const agentIdentitySchema: any = pgTable(
 			precision: 6,
 			withTimezone: true,
 			mode: "date",
-		}).notNull(),
+		})
+			.notNull()
+			.defaultNow(),
 	},
 	(table) => [
 		index("agent_identities_status_idx").on(table.status, table.createdAt),
