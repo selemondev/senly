@@ -249,6 +249,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Add the metered price to the subscription named in context.subscription_id, or cancel that subscription first; to bill one customer's usage on several subscriptions, set metering.allowSharedMeterSubscriptions: true in createSenly.",
 		"Do not retry; add the metered price to the subscription named in context.subscription_id instead of creating another subscription on the same meter.",
 	),
+	METER_INACTIVE: refusal(
+		"Use a price whose meter is active, or set active: true on the meter named in context.meter_id with PUT /meters/:id before sending the request again.",
+		"Do not retry as is; use a price whose meter is active, or reactivate the meter named in context.meter_id first.",
+	),
 	TEST_CLOCKS_DISABLED: refusal(
 		"Set testClocks: true in createSenly and run the app with NODE_ENV=development.",
 		"Do not retry; set testClocks: true in createSenly and NODE_ENV=development, then send the request again.",
