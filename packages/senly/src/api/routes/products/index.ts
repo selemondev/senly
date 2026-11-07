@@ -226,7 +226,11 @@ export const createProduct = (rateLimiter: RateLimiters) =>
 										default_price_data: {
 											type: "object",
 											properties: {
-												unit_amount: { type: "integer", minimum: 0 },
+												unit_amount: {
+													type: "integer",
+													minimum: 0,
+													maximum: 2147483647,
+												},
 												meter_id: { type: "string" },
 												currency: { type: "string", enum: ["KES"] },
 												type: {
@@ -247,8 +251,16 @@ export const createProduct = (rateLimiter: RateLimiters) =>
 													type: "string",
 													enum: ["DAY", "WEEK", "MONTH", "YEAR"],
 												},
-												billing_interval_count: { type: "integer", minimum: 1 },
-												trial_period_days: { type: "integer", minimum: 0 },
+												billing_interval_count: {
+													type: "integer",
+													minimum: 1,
+													maximum: 2147483647,
+												},
+												trial_period_days: {
+													type: "integer",
+													minimum: 0,
+													maximum: 2147483647,
+												},
 												usage_aggregation: {
 													type: "string",
 													enum: [
@@ -263,8 +275,9 @@ export const createProduct = (rateLimiter: RateLimiters) =>
 													type: "object",
 													properties: {
 														divide_by: {
-															type: "number",
-															exclusiveMinimum: 0,
+															type: "integer",
+															minimum: 1,
+															maximum: 2147483647,
 														},
 														round: {
 															type: "string",
@@ -567,7 +580,11 @@ export const updateProduct = (rateLimiter: RateLimiters) =>
 										default_price_data: {
 											type: "object",
 											properties: {
-												unit_amount: { type: "integer", minimum: 0 },
+												unit_amount: {
+													type: "integer",
+													minimum: 0,
+													maximum: 2147483647,
+												},
 												meter_id: { type: "string" },
 												currency: { type: "string", enum: ["KES"] },
 												type: {
@@ -588,8 +605,16 @@ export const updateProduct = (rateLimiter: RateLimiters) =>
 													type: "string",
 													enum: ["DAY", "WEEK", "MONTH", "YEAR"],
 												},
-												billing_interval_count: { type: "integer", minimum: 1 },
-												trial_period_days: { type: "integer", minimum: 0 },
+												billing_interval_count: {
+													type: "integer",
+													minimum: 1,
+													maximum: 2147483647,
+												},
+												trial_period_days: {
+													type: "integer",
+													minimum: 0,
+													maximum: 2147483647,
+												},
 												usage_aggregation: {
 													type: "string",
 													enum: [
@@ -604,8 +629,9 @@ export const updateProduct = (rateLimiter: RateLimiters) =>
 													type: "object",
 													properties: {
 														divide_by: {
-															type: "number",
-															exclusiveMinimum: 0,
+															type: "integer",
+															minimum: 1,
+															maximum: 2147483647,
 														},
 														round: {
 															type: "string",
