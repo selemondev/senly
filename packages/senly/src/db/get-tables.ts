@@ -2574,6 +2574,16 @@ const getLegacyTables = (): SenlyDBSchema => {
 					},
 				},
 
+				endedAt: {
+					type: "date",
+					fieldName: "ended_at",
+					required: false,
+					validator: {
+						input: z.date().optional(),
+						output: z.date().optional(),
+					},
+				},
+
 				createdAt: {
 					type: "date",
 					fieldName: "created_at",
@@ -2664,7 +2674,7 @@ const getLegacyTables = (): SenlyDBSchema => {
 					references: {
 						model: "subscription_item",
 						field: "id",
-						onDelete: "cascade",
+						onDelete: "restrict",
 					},
 					validator: { input: z.uuid(), output: z.uuid() },
 					index: true,

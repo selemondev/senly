@@ -15,6 +15,7 @@ export const subscriptionItemSchema = defineTable(
 		quantity: column.integer("quantity").default(1).notNull(),
 		metadata: column.json("metadata"),
 		meterId: column.uuid("meter_id"),
+		endedAt: column.timestamptz("ended_at"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
 	},
