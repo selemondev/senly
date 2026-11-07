@@ -13,6 +13,7 @@ import { newRequestId } from "../api/middlewares/request-id";
 import { realClock } from "../context/clock";
 import { runInSavepoint } from "../context/transaction";
 import type { ApiErrorEnvelope } from "../errors";
+import type { PublicLogger } from "../logger";
 import type { IdempotencyRecord, InternalAdapter } from "../types/context";
 
 export type IdempotencyAcquireResult =
@@ -36,6 +37,10 @@ export interface IdempotencyStoreContext {
 		| "deleteIdempotencyRecordIfCurrent"
 	>;
 }
+
+export type IdempotencySettleContext = IdempotencyStoreContext & {
+	logger: Pick<PublicLogger, "error">;
+};
 
 const DEFAULT_LOCK_MS = 5 * 60 * 1000;
 const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
@@ -285,7 +290,7 @@ export const completeIdempotencyRecord = async (
 };
 
 export const settleIdempotencyFailure = async (
-	ctx: IdempotencyStoreContext,
+	ctx: IdempotencySettleContext,
 	params: {
 		recordId: string;
 		lockToken: number;
@@ -298,30 +303,46 @@ export const settleIdempotencyFailure = async (
 		params.requestId ?? newRequestId(),
 	);
 	const retry = response.body.error.agent?.retry;
-	if (
+	const releasesKey =
 		response.status === 409 ||
 		retry === "after_wait" ||
-		retry === "same_request"
-	) {
-		await ctx.internalAdapter.deleteIdempotencyRecordIfCurrent(
+		retry === "same_request";
+	try {
+		if (releasesKey) {
+			await ctx.internalAdapter.deleteIdempotencyRecordIfCurrent(
+				params.recordId,
+				new Date(params.lockToken),
+			);
+			return params.error;
+		}
+		const record = await ctx.internalAdapter.updateIdempotencyRecordIfCurrent(
 			params.recordId,
 			new Date(params.lockToken),
+			{
+				status: "failed",
+				error_body: JSON.stringify(response.body),
+				response_status: response.status,
+				locked_until: null,
+				failed_at: realClock.now(),
+			},
+		);
+		if (!record) throw new IdempotencyOwnershipLostError(params.recordId);
+		return new StoredErrorResponse(response.body, params.error);
+	} catch (failure) {
+		if (failure instanceof IdempotencyOwnershipLostError) throw failure;
+		ctx.logger.error(
+			failure instanceof Error ? failure : new Error(String(failure)),
+			{
+				action: releasesKey
+					? "idempotency.release_failed"
+					: "idempotency.store_failure_failed",
+				outcome: "failed",
+				request: { requestId: params.requestId ?? null },
+				details: { idempotencyRecordId: params.recordId },
+			},
 		);
 		return params.error;
 	}
-	const record = await ctx.internalAdapter.updateIdempotencyRecordIfCurrent(
-		params.recordId,
-		new Date(params.lockToken),
-		{
-			status: "failed",
-			error_body: JSON.stringify(response.body),
-			response_status: response.status,
-			locked_until: null,
-			failed_at: realClock.now(),
-		},
-	);
-	if (!record) throw new IdempotencyOwnershipLostError(params.recordId);
-	return new StoredErrorResponse(response.body, params.error);
 };
 
 export const purgeExpiredIdempotencyRecords = async (
