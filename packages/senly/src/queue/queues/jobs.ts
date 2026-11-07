@@ -100,6 +100,11 @@ export const enqueuePaymentStatusCheck = async (
 	});
 };
 
+export const refundInitiationJobId = (refundId: string, attempt = 1) =>
+	attempt > 1
+		? `refund-init-${refundId}-${attempt}`
+		: `refund-init-${refundId}`;
+
 export const enqueueRefundInitiation = async (
 	queues: InternalQueues,
 	data: RefundInitiationJobData,
@@ -107,7 +112,7 @@ export const enqueueRefundInitiation = async (
 ) => {
 	const jobData: PaymentJobData = { type: "refund_initiation", data };
 	return queues.payment.add(`refund:initiate:${data.provider}`, jobData, {
-		jobId: `refund-init-${data.refund_id}`,
+		jobId: refundInitiationJobId(data.refund_id),
 		...opts,
 	});
 };

@@ -32,9 +32,14 @@ import {
 	verifyC2BConfirmation,
 } from "@/core/payments/pull-sweeper";
 import {
+	isRefundUnsent,
+	refundProcessingAttempt,
+} from "@/core/payments/refund-reversal-claim";
+import {
 	reconcileStaleRefund,
 	selectStaleRefunds,
 } from "@/core/payments/status-sweeper";
+import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import {
 	isC2BContradicted,
 	issueTransactionStatusQuery,
@@ -75,6 +80,8 @@ import {
 import {
 	enqueueC2BConfirmationVerification,
 	enqueueC2BTransactionStatusVerification,
+	enqueueRefundInitiation,
+	refundInitiationJobId,
 	enqueueInvoiceFinalize,
 	enqueueSubscriptionRenewal,
 	enqueueSubscriptionTrialEnd,
@@ -786,6 +793,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					let queried = 0;
 					let queryFailed = 0;
 					let errored = 0;
+					let reenqueued = 0;
 					for (const refund of candidates) {
 						if (!staleIds.has(refund.id)) continue;
 						const metadata = refund.provider_metadata;
@@ -799,6 +807,24 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							continue;
 						}
 						try {
+							if (isRefundUnsent(refund)) {
+								await enqueueRefundInitiation(
+									queues,
+									{
+										refund_id: refund.id,
+										provider: refund.provider,
+										provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
+									},
+									{
+										jobId: refundInitiationJobId(
+											refund.id,
+											refundProcessingAttempt(refund),
+										),
+									},
+								);
+								reenqueued++;
+								continue;
+							}
 							const outcome = await reconcileStaleRefund(
 								{ id: refund.id },
 								{
@@ -858,6 +884,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						queried,
 						queryFailed,
 						errored,
+						reenqueued,
 					};
 				}
 				case "pull_recovery_sweep": {
