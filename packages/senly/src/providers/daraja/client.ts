@@ -135,10 +135,16 @@ export const createDarajaClient = (config?: {
 		payload: unknown,
 		schema: Schema,
 	): Promise<z.output<Schema>> => {
+		const callDeadline =
+			realClock.now().getTime() + DARAJA_CALL_TIMEOUT_MS - 2_000;
 		const response = await $fetch(path, {
 			method: "POST",
 			body: JSON.stringify(payload),
-			signal: AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS),
+			onRequest: (context) => ({
+				...context,
+				signal: AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS),
+				callDeadline,
+			}),
 		});
 		if (response.error) {
 			const { errorCode, errorMessage } = darajaErrorBodySchema.parse(
