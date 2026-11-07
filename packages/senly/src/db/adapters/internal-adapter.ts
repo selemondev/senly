@@ -44,7 +44,10 @@ import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { productTaxAmount } from "@/core/ledger/tax-allocation";
 import { DUNNING_SCAN_LEAD_DAYS } from "@/core/payments/dunning-cadence";
-import { withNewInitiationAttempt } from "@/core/payments/initiation-attempt";
+import {
+	claimedInitiationMetadata,
+	withNewInitiationAttempt,
+} from "@/core/payments/initiation-attempt";
 import {
 	minorUnitsToShillings,
 	refuseAmountAboveMpesaLimit,
@@ -8652,6 +8655,53 @@ export const createInternalAdapter = (
 				{ limit: 1, lock: "update" },
 			);
 		},
+
+		updatePaymentIntentUnderLock: async (paymentIntentId, change) =>
+			await runWithTransaction(adapter, async () => {
+				const [row] = await findMany(
+					"payment_intents",
+					[{ field: "id", value: paymentIntentId }],
+					{ limit: 1, lock: "update" },
+				);
+				if (!row) return null;
+				const data = change(paymentIntentResponse(row));
+				if (!data) return null;
+				const updated = await update(
+					"payment_intents",
+					[{ field: "id", value: paymentIntentId }],
+					data,
+				);
+				return updated ? paymentIntentResponse(updated) : null;
+			}),
+
+		claimPaymentInitiationAttempt: async (
+			paymentIntentId: string,
+			attempt: string | undefined,
+		) =>
+			await runWithTransaction(adapter, async () => {
+				const [row] = await findMany(
+					"payment_intents",
+					[{ field: "id", value: paymentIntentId }],
+					{ limit: 1, lock: "update" },
+				);
+				if (!row) return { claimed: false as const, paymentIntent: null };
+				const paymentIntent = paymentIntentResponse(row);
+				const metadata = claimedInitiationMetadata(
+					paymentIntent,
+					attempt,
+					realClock.now(),
+				);
+				if (!metadata) return { claimed: false as const, paymentIntent };
+				const claimed = await update(
+					"payment_intents",
+					[{ field: "id", value: paymentIntentId }],
+					{ provider_metadata: metadata },
+				);
+				return {
+					claimed: true as const,
+					paymentIntent: paymentIntentResponse(claimed!),
+				};
+			}),
 
 		findStaleProcessingRefunds: async (before, limit) => {
 			const results = await findMany(

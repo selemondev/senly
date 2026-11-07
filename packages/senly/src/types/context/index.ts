@@ -954,6 +954,21 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		exclude_refund_id: string,
 	): Promise<number>;
 	lockPaymentIntent(payment_intent_id: string): Promise<void>;
+	updatePaymentIntentUnderLock(
+		payment_intent_id: string,
+		change: (current: PaymentIntentResponse) => {
+			provider_metadata: Record<string, unknown>;
+			provider_transaction_id?: string;
+			last_error?: PaymentError | null;
+		} | null,
+	): Promise<PaymentIntentResponse | null>;
+	claimPaymentInitiationAttempt(
+		payment_intent_id: string,
+		attempt: string | undefined,
+	): Promise<
+		| { claimed: true; paymentIntent: PaymentIntentResponse }
+		| { claimed: false; paymentIntent: PaymentIntentResponse | null }
+	>;
 	findStaleProcessingRefunds(
 		before: Date,
 		limit: number,
