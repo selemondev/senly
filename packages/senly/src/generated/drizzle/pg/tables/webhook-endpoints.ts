@@ -50,7 +50,9 @@ export const webHookEndpointSchema: any = pgTable(
 			precision: 6,
 			withTimezone: true,
 			mode: "date",
-		}).notNull(),
+		})
+			.notNull()
+			.defaultNow(),
 	},
 	(table) => [
 		index("webhook_endpoint_active_idx").on(table.isActive, table.deleted),

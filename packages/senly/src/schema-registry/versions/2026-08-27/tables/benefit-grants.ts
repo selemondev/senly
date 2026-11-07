@@ -27,7 +27,11 @@ export const benefitGrantSchema = defineTable(
 		error: column.text("error"),
 		metadata: column.json("metadata"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
 		benefitGrantsCustomerStatusIdxIndex: index(

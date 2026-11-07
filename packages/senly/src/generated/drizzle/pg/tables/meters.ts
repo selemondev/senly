@@ -44,7 +44,9 @@ export const meterSchema: any = pgTable(
 			precision: 6,
 			withTimezone: true,
 			mode: "date",
-		}).notNull(),
+		})
+			.notNull()
+			.defaultNow(),
 	},
 	(table) => [
 		index("meters_event_name_idx").on(table.eventName),

@@ -41,7 +41,11 @@ export const checkoutSessionSchema = defineTable(
 		metadata: column.json("metadata"),
 		testClockId: column.uuid("test_clock_id"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
 		checkoutSessionCustomerIdxIndex: index("checkout_session_customer_idx").on(
