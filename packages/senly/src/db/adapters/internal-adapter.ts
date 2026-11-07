@@ -53,6 +53,7 @@ import { productTaxAmount } from "@/core/ledger/tax-allocation";
 import { DUNNING_SCAN_LEAD_DAYS } from "@/core/payments/dunning-cadence";
 import {
 	claimedInitiationMetadata,
+	initiationNotBefore,
 	withNewInitiationAttempt,
 } from "@/core/payments/initiation-attempt";
 import {
@@ -8901,17 +8902,26 @@ export const createInternalAdapter = (
 		},
 
 		findUnconfirmedPaymentInitiations: async (before: Date, limit: number) => {
-			const results = await findMany(
-				"payment_intents",
-				[
-					{ field: "status", value: PaymentIntentStatus.PROCESSING },
-					{ field: "provider_transaction_id", value: null },
-					{ field: "updated_at", value: before, operator: "lte" },
-					{ field: "test_clock_id", value: null },
-				],
-				{ limit, sortBy: { field: "updated_at", direction: "asc" } },
-			);
-			return results.map(paymentIntentResponse);
+			const due: PublicPaymentIntentResponse[] = [];
+			for (let offset = 0; due.length < limit; offset += limit) {
+				const page = await findMany(
+					"payment_intents",
+					[
+						{ field: "status", value: PaymentIntentStatus.PROCESSING },
+						{ field: "provider_transaction_id", value: null },
+						{ field: "updated_at", value: before, operator: "lte" },
+						{ field: "test_clock_id", value: null },
+					],
+					{ limit, offset, sortBy: { field: "updated_at", direction: "asc" } },
+				);
+				for (const row of page) {
+					const intent = paymentIntentResponse(row);
+					const notBefore = initiationNotBefore(intent);
+					if (!notBefore || notBefore <= before) due.push(intent);
+				}
+				if (page.length < limit) break;
+			}
+			return due.slice(0, limit);
 		},
 
 		updatePaymentIntentStatus: async (

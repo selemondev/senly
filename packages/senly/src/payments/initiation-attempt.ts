@@ -13,6 +13,12 @@ const initiationMetadataSchema = z
 		prompt_attempt: z.string().nullable().optional().catch(undefined),
 		prompt_sent_at: z.string().optional().catch(undefined),
 		initiation_outcome: z.string().optional().catch(undefined),
+		initiation_not_before: z.string().optional().catch(undefined),
+		initiation_not_before_attempt: z
+			.string()
+			.nullable()
+			.optional()
+			.catch(undefined),
 		earlier_checkout_request_ids: z
 			.array(z.string())
 			.optional()
@@ -32,6 +38,28 @@ export const withNewInitiationAttempt = (intent: IntentMetadata) => ({
 	...initiationMetadataSchema.parse(intent.provider_metadata),
 	initiation_attempt: randomUUID(),
 });
+
+export const withInitiationNotBefore = (
+	intent: IntentMetadata,
+	notBefore: Date,
+) => ({
+	...providerMetadataRecord(intent),
+	initiation_not_before: notBefore.toISOString(),
+	initiation_not_before_attempt: initiationAttempt(intent) ?? null,
+});
+
+export const initiationNotBefore = (intent: IntentMetadata) => {
+	const metadata = initiationMetadataSchema.parse(intent.provider_metadata);
+	if (
+		metadata.initiation_not_before === undefined ||
+		metadata.initiation_not_before_attempt !==
+			(metadata.initiation_attempt ?? null)
+	) {
+		return null;
+	}
+	const notBefore = Date.parse(metadata.initiation_not_before);
+	return Number.isNaN(notBefore) ? null : new Date(notBefore);
+};
 
 export type StkAttemptState =
 	| "prompt_stored"
