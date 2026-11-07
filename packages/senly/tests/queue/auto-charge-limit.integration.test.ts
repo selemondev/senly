@@ -107,7 +107,7 @@ describe.skipIf(skip !== null)(
 			}
 		};
 
-		test("an open invoice of KES 250,000.01 fails its auto-charge job on the first attempt and creates no payment", async () => {
+		test("an open invoice of KES 250,000.01 records a failed payment, stops automatic collection and creates no payment", async () => {
 			const customer = await kit.internalAdapter.createCustomer({
 				email: `ac-limit-${randomUUID()}@example.com`,
 				first_name: "Wanjiru",
@@ -148,17 +148,25 @@ describe.skipIf(skip !== null)(
 				invoice_id: invoice!.id,
 			});
 			const state = await settle(job);
-			const failed = await queues.invoice.getJob(job.id ?? "");
 			const { rows: intents } = await kit.pool.query(
 				"select id from payment_intents where invoice_id = $1",
 				[invoice!.id],
 			);
+			const { rows: failures } = await kit.pool.query<{
+				data: { error: { code: string } };
+			}>(
+				"select data from events where type = 'invoice.payment_failed' and object_id = $1",
+				[stripPrefix(invoice!.id)],
+			);
+			const refused = await kit.internalAdapter.findInvoiceById(invoice!.id);
 
-			expect(state).toBe("failed");
-			expect(failed?.attemptsMade).toBe(1);
-			expect(failed?.opts.attempts).toBeGreaterThan(1);
-			expect(failed?.failedReason).toContain("above the M-PESA limit");
+			expect(state).toBe("completed");
 			expect(intents).toEqual([]);
+			expect(failures.map((row) => row.data.error.code)).toEqual([
+				"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
+			]);
+			expect(refused?.status).toBe("OPEN");
+			expect(refused?.auto_advance).toBe(false);
 			expect(warnings).toContainEqual({
 				message: "Auto-charge refused: invoice is above the M-PESA limit",
 				detail: expect.objectContaining({

@@ -742,6 +742,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	): Promise<InvoiceResponse | null>;
 	voidInvoice(invoice_id: string): Promise<InvoiceResponse | null>;
 	markUncollectible(invoice_id: string): Promise<InvoiceResponse | null>;
+	stopOpenInvoiceAutoAdvance(
+		invoice_id: string,
+	): Promise<InvoiceResponse | null>;
 	listInvoices(
 		limit?: number,
 		starting_after?: string,

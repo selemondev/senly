@@ -68,6 +68,44 @@ const createSubscriptionUpdatedEvent = (
 		),
 	});
 
+const markSubscriptionPastDue = async (
+	internalAdapter: InternalAdapter,
+	before: SubscriptionResponse,
+	from: SubscriptionStatus.ACTIVE | SubscriptionStatus.TRIALING,
+	invoice: InvoiceResponse,
+	options: { apiVersion: string; requestId: string },
+): Promise<SubscriptionStatusChange | null> => {
+	const after = await internalAdapter.updateSubscriptionStatus(
+		stripPrefix(before.id),
+		{
+			status: transitionSubscription(from, {
+				type:
+					from === SubscriptionStatus.TRIALING
+						? "TRIAL_END_PAYMENT_FAILED"
+						: "PAYMENT_FAILED",
+			}),
+		},
+		[from],
+	);
+	if (!after) return null;
+	const event = await createSubscriptionUpdatedEvent(
+		internalAdapter,
+		before,
+		after,
+		`${stripPrefix(after.id)}:past_due:${stripPrefix(invoice.id)}`,
+		options,
+	);
+	await emitCustomerStateChanged(
+		{
+			internalAdapter,
+			version: options.apiVersion,
+			requestId: options.requestId,
+		},
+		after.customer_id,
+	);
+	return { before, after, event };
+};
+
 export const recordInvoicePaymentFailure = async (
 	internalAdapter: InternalAdapter,
 	paymentIntent: PaymentIntentResponse,
@@ -101,19 +139,14 @@ export const recordInvoicePaymentFailure = async (
 			before?.status === SubscriptionStatus.ACTIVE ||
 			before?.status === SubscriptionStatus.TRIALING
 		) {
-			const after = await internalAdapter.updateSubscriptionStatus(
-				stripPrefix(before.id),
-				{
-					status: transitionSubscription(before.status, {
-						type:
-							before.status === SubscriptionStatus.TRIALING
-								? "TRIAL_END_PAYMENT_FAILED"
-								: "PAYMENT_FAILED",
-					}),
-				},
-				[before.status],
+			pastDue = await markSubscriptionPastDue(
+				internalAdapter,
+				before,
+				before.status,
+				found,
+				options,
 			);
-			if (after) {
+			if (pastDue) {
 				invoice = await internalAdapter.updateInvoicePaymentAttempt(
 					stripPrefix(found.id),
 					{
@@ -122,26 +155,7 @@ export const recordInvoicePaymentFailure = async (
 							getCurrentUnixTimestamp() + dunningDelayAfterAttempt(1) / 1000,
 					},
 				);
-				pastDue = {
-					before,
-					after,
-					event: await createSubscriptionUpdatedEvent(
-						internalAdapter,
-						before,
-						after,
-						`${stripPrefix(after.id)}:past_due:${stripPrefix(found.id)}`,
-						options,
-					),
-				};
-				await emitCustomerStateChanged(
-					{
-						internalAdapter,
-						version: options.apiVersion,
-						requestId: options.requestId,
-					},
-					after.customer_id,
-				);
-				dunningSubscriptionId = after.id;
+				dunningSubscriptionId = pastDue.after.id;
 			}
 		} else if (before?.status === SubscriptionStatus.PAST_DUE) {
 			dunningSubscriptionId = before.id;
@@ -158,6 +172,79 @@ export const recordInvoicePaymentFailure = async (
 		idempotency_key: generateEventIdempotencyKey(
 			EventsEnum.INVOICE_PAYMENT_FAILED,
 			`${stripPrefix(invoice.id)}:${stripPrefix(paymentIntent.id)}`,
+		),
+	});
+	return {
+		invoice,
+		event,
+		error: options.error,
+		pastDue,
+		dunningSubscriptionId,
+	};
+};
+
+export const recordInvoiceAutoChargeRefusal = async (
+	internalAdapter: InternalAdapter,
+	invoiceId: string,
+	options: {
+		apiVersion: string;
+		requestId: string;
+		error: { code: string; message: string };
+	},
+): Promise<InvoicePaymentFailure | null> => {
+	const found = await internalAdapter.stopOpenInvoiceAutoAdvance(
+		stripPrefix(invoiceId),
+	);
+	if (!found) return null;
+
+	let invoice = found;
+	let pastDue: SubscriptionStatusChange | null = null;
+	let dunningSubscriptionId: string | null = null;
+	if (
+		found.subscription_id &&
+		found.collection_method === CollectionMethod.CHARGE_AUTOMATICALLY
+	) {
+		const before = await internalAdapter.findSubscriptionById(
+			found.subscription_id,
+		);
+		if (
+			before?.status === SubscriptionStatus.ACTIVE ||
+			before?.status === SubscriptionStatus.TRIALING
+		) {
+			pastDue = await markSubscriptionPastDue(
+				internalAdapter,
+				before,
+				before.status,
+				found,
+				options,
+			);
+			dunningSubscriptionId = pastDue?.after.id ?? null;
+		} else if (before?.status === SubscriptionStatus.PAST_DUE) {
+			dunningSubscriptionId = before.id;
+		}
+		if (dunningSubscriptionId) {
+			invoice = await internalAdapter.updateInvoicePaymentAttempt(
+				stripPrefix(found.id),
+				{
+					attempt_count: DUNNING_MAX_ATTEMPTS,
+					next_payment_attempt:
+						getCurrentUnixTimestamp() +
+						dunningDelayAfterAttempt(DUNNING_MAX_ATTEMPTS) / 1000,
+				},
+			);
+		}
+	}
+
+	const event = await internalAdapter.createEvent({
+		type: EventsEnum.INVOICE_PAYMENT_FAILED,
+		data: { invoice, error: options.error },
+		object_type: "invoice",
+		object_id: stripPrefix(invoice.id),
+		api_version: options.apiVersion,
+		request_id: options.requestId,
+		idempotency_key: generateEventIdempotencyKey(
+			EventsEnum.INVOICE_PAYMENT_FAILED,
+			`${stripPrefix(invoice.id)}:${options.error.code}`,
 		),
 	});
 	return {
@@ -241,7 +328,7 @@ export const runInvoicePaymentFailureEffects = async (
 		await scheduleNextDunningAttempt(queues, {
 			subscription_id: failure.dunningSubscriptionId,
 			invoice_id: failure.invoice.id,
-			attempt: 2,
+			attempt: failure.invoice.attempt_count + 1,
 			max_attempts: DUNNING_MAX_ATTEMPTS,
 		});
 	}
@@ -258,6 +345,7 @@ export const runInvoicePaymentFailureEffects = async (
 			invoice_id: failure.invoice.id,
 			attempt: failure.invoice.attempt_count,
 			max_attempts: DUNNING_MAX_ATTEMPTS,
+			error_code: failure.error.code,
 		},
 	});
 };
