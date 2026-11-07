@@ -41,6 +41,7 @@ import { uuidv7 } from "uuidv7";
 import { withSupersededPaymentIntent } from "@/core/checkout/superseded-payment-intents";
 import { runWithTransaction } from "@/core/context";
 import { currentClock, now, realClock } from "@/core/context/clock";
+import type { ModelMap, ModelName } from "@/core/db/hooks";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { productTaxAmount } from "@/core/ledger/tax-allocation";
@@ -172,7 +173,10 @@ import type {
 	DbCheckoutSessionLineItem,
 	DbCustomer,
 	DbCustomerInsert,
+	DbCustomerMeterCredit,
+	DbCustomerMeterCreditAdjustment,
 	DbCustomerMeterCreditBalance,
+	DbCustomerMeterCreditConsumption,
 	DbDiscount,
 	DbDiscountRedemption,
 	DbEvent,
@@ -1085,6 +1089,8 @@ const ENDED_SUBSCRIPTION_STATUSES = [
 	SubscriptionStatus.CANCELED,
 	SubscriptionStatus.INCOMPLETE_EXPIRED,
 ];
+
+const METER_CREDIT_ROW_PAGE = 500;
 
 const findAllInvoiceLines = async (
 	findManyFn: InvoiceLineItemFinder,
@@ -2737,15 +2743,57 @@ export const createInternalAdapter = (
 		);
 	};
 
-	const lockMeterCreditBalance = (customerId: string, meterId: string) =>
-		update(
+	const lockMeterCreditBalance = async (
+		customerId: string,
+		meterId: string,
+	): Promise<DbCustomerMeterCreditBalance | null> => {
+		const scope: Where[] = [
+			{ field: "customer_id", value: customerId },
+			{ field: "meter_id", value: meterId },
+		];
+		const sequence = await increment(
 			"customer_meter_credit_balances",
-			[
-				{ field: "customer_id", value: customerId },
-				{ field: "meter_id", value: meterId },
-			],
-			{ updated_at: realClock.now() },
+			scope,
+			"sequence",
+			1,
 		);
+		if (sequence === null) return null;
+		const balance = await findOne("customer_meter_credit_balances", scope);
+		if (!balance) return null;
+		return { ...balance, sequence };
+	};
+
+	const lockOrOpenMeterCreditBalance = async (
+		customerId: string,
+		meterId: string,
+	): Promise<DbCustomerMeterCreditBalance> => {
+		const locked = await lockMeterCreditBalance(customerId, meterId);
+		if (locked) return locked;
+		const opened = await create("customer_meter_credit_balances", {
+			customer_id: customerId,
+			meter_id: meterId,
+			available: 0,
+			sequence: 1,
+			updated_at: realClock.now(),
+		});
+		return { ...opened, sequence: 1 };
+	};
+
+	const findEveryRow = async <M extends ModelName>(
+		model: M,
+		where: Where[],
+	): Promise<Array<ModelMap[M]["select"]>> => {
+		const rows: Array<ModelMap[M]["select"]> = [];
+		for (let offset = 0; ; offset += METER_CREDIT_ROW_PAGE) {
+			const page = await findMany(model, where, {
+				limit: METER_CREDIT_ROW_PAGE,
+				offset,
+				sortBy: { field: "id", direction: "asc" },
+			});
+			rows.push(...page);
+			if (page.length < METER_CREDIT_ROW_PAGE) return rows;
+		}
+	};
 
 	const setMeterCreditBalance = async (
 		balance: DbCustomerMeterCreditBalance,
@@ -2761,21 +2809,119 @@ export const createInternalAdapter = (
 		return updated;
 	};
 
-	const adjustMeterCreditBalance = async (
-		customerId: string,
-		meterId: string,
-		delta: number,
-	): Promise<DbCustomerMeterCreditBalance> => {
-		const locked = await lockMeterCreditBalance(customerId, meterId);
-		const available = (locked?.available ?? 0) + delta;
-		if (available < 0) throw new Error("Insufficient meter credits");
-		if (locked) return setMeterCreditBalance(locked, available);
-		return create("customer_meter_credit_balances", {
-			customer_id: customerId,
-			meter_id: meterId,
-			available,
-			updated_at: realClock.now(),
+	const replayMeterCredits = async (customerId: string, meterId: string) => {
+		const scope: Where[] = [
+			{ field: "customer_id", value: customerId },
+			{ field: "meter_id", value: meterId },
+		];
+		const credits = await findEveryRow("customer_meter_credits", scope);
+		const consumptions = await findEveryRow(
+			"customer_meter_credit_consumptions",
+			scope,
+		);
+		const adjustments = await findEveryRow(
+			"customer_meter_credit_adjustments",
+			scope,
+		);
+		const writtenAt = (
+			row:
+				| DbCustomerMeterCredit
+				| DbCustomerMeterCreditAdjustment
+				| DbCustomerMeterCreditConsumption,
+		) => ({
+			sequence: Number(row.balance_sequence),
+			at: row.created_at.getTime(),
+			id: row.id,
 		});
+		const byWriteOrder = (
+			a: { sequence: number; at: number; id: string },
+			b: { sequence: number; at: number; id: string },
+		) => a.sequence - b.sequence || a.at - b.at || a.id.localeCompare(b.id);
+		const oldestFirst = [...credits].sort((a, b) =>
+			byWriteOrder(writtenAt(a), writtenAt(b)),
+		);
+		const remaining = new Map<string, number>();
+		const taken = new Map<string, number>();
+		const restores = new Map<string, number>();
+		const consumedFrom = new Map<string, Map<string, number>>();
+		const events = [
+			...credits.map((credit) => ({
+				...writtenAt(credit),
+				apply: () => remaining.set(credit.id, credit.amount),
+			})),
+			...consumptions.map((consumption) => ({
+				...writtenAt(consumption),
+				apply: () => {
+					const from = new Map<string, number>();
+					let left = consumption.amount;
+					for (const credit of oldestFirst) {
+						if (left === 0) break;
+						const held = remaining.get(credit.id) ?? 0;
+						if (held <= 0) continue;
+						const used = Math.min(held, left);
+						remaining.set(credit.id, held - used);
+						from.set(credit.id, used);
+						left -= used;
+					}
+					consumedFrom.set(consumption.id, from);
+				},
+			})),
+			...adjustments.map((adjustment) => ({
+				...writtenAt(adjustment),
+				apply: () => {
+					const creditId = adjustment.customer_meter_credit_id;
+					remaining.set(
+						creditId,
+						(remaining.get(creditId) ?? 0) + adjustment.amount,
+					);
+					if (adjustment.reason === "benefit_grant_restored") {
+						taken.set(creditId, 0);
+						restores.set(creditId, (restores.get(creditId) ?? 0) + 1);
+					} else if (adjustment.reason === "benefit_grant_revoked") {
+						taken.set(creditId, (taken.get(creditId) ?? 0) - adjustment.amount);
+					}
+				},
+			})),
+		].sort(byWriteOrder);
+		for (const event of events) event.apply();
+		return { credits: oldestFirst, remaining, taken, restores, consumedFrom };
+	};
+
+	const applyMeterCreditAdjustment = async (input: {
+		customerId: string;
+		meterId: string;
+		reason:
+			| "benefit_grant_revoked"
+			| "benefit_grant_restored"
+			| "invoice_voided";
+		creditId: string;
+		idempotencyKey: string;
+		amountFor: (available: number) => number;
+	}): Promise<number> => {
+		const locked = await lockOrOpenMeterCreditBalance(
+			input.customerId,
+			input.meterId,
+		);
+		const existing = await findOne("customer_meter_credit_adjustments", [
+			{ field: "idempotency_key", value: input.idempotencyKey },
+		]);
+		if (existing) return existing.amount;
+		const amount = input.amountFor(locked.available);
+		if (amount === 0) return 0;
+		if (locked.available + amount < 0) {
+			throw new Error("Insufficient meter credits");
+		}
+		await setMeterCreditBalance(locked, locked.available + amount);
+		await create("customer_meter_credit_adjustments", {
+			customer_id: input.customerId,
+			meter_id: input.meterId,
+			customer_meter_credit_id: input.creditId,
+			amount,
+			balance_sequence: Number(locked.sequence),
+			reason: input.reason,
+			idempotency_key: input.idempotencyKey,
+		});
+		return amount;
 	};
 
 	const consumeMeterCreditsForInvoice = async (
@@ -2801,6 +2947,7 @@ export const createInternalAdapter = (
 			meter_id: meterId,
 			invoice_id: invoiceId,
 			amount: consumed,
+			balance_sequence: Number(locked.sequence),
 			idempotency_key: idempotencyKey,
 		});
 		return consumed;
@@ -10144,30 +10291,71 @@ export const createInternalAdapter = (
 			);
 		},
 
-		findMeterCreditByGrant: async (benefitGrantId) => {
-			const result = await findOne("customer_meter_credits", [
-				{ field: "benefit_grant_id", value: benefitGrantId },
-			]);
-			return result
-				? { id: addPrefix("customer_meter_credits", result.id) }
-				: null;
-		},
+		restoreMeterCreditsForGrant: async (benefitGrantId) =>
+			runWithTransaction(adapter, async () => {
+				const credit = await findOne("customer_meter_credits", [
+					{ field: "benefit_grant_id", value: stripPrefix(benefitGrantId) },
+				]);
+				if (!credit) return null;
+				await lockMeterCreditBalance(credit.customer_id, credit.meter_id);
+				const replay = await replayMeterCredits(
+					credit.customer_id,
+					credit.meter_id,
+				);
+				return applyMeterCreditAdjustment({
+					customerId: credit.customer_id,
+					meterId: credit.meter_id,
+					creditId: credit.id,
+					reason: "benefit_grant_restored",
+					idempotencyKey: `meter-credit-restore:${credit.id}:${replay.restores.get(credit.id) ?? 0}`,
+					amountFor: () => replay.taken.get(credit.id) ?? 0,
+				});
+			}),
+
+		revokeMeterCreditsForGrant: async (benefitGrantId) =>
+			runWithTransaction(adapter, async () => {
+				const credit = await findOne("customer_meter_credits", [
+					{ field: "benefit_grant_id", value: stripPrefix(benefitGrantId) },
+				]);
+				if (!credit) return 0;
+				await lockMeterCreditBalance(credit.customer_id, credit.meter_id);
+				const replay = await replayMeterCredits(
+					credit.customer_id,
+					credit.meter_id,
+				);
+				return applyMeterCreditAdjustment({
+					customerId: credit.customer_id,
+					meterId: credit.meter_id,
+					creditId: credit.id,
+					reason: "benefit_grant_revoked",
+					idempotencyKey: `meter-credit-revoke:${credit.id}:${replay.restores.get(credit.id) ?? 0}`,
+					amountFor: (available) =>
+						-Math.max(
+							0,
+							Math.min(replay.remaining.get(credit.id) ?? 0, available),
+						),
+				});
+			}),
 
 		insertCustomerMeterCredit: async (input) => {
 			for (let attempt = 0; attempt < 5; attempt++) {
 				try {
 					return await runWithTransaction(adapter, async () => {
+						const balance = await lockOrOpenMeterCreditBalance(
+							input.customer_id,
+							input.meter_id,
+						);
 						const result = await create("customer_meter_credits", {
 							customer_id: input.customer_id,
 							meter_id: input.meter_id,
 							amount: input.amount,
+							balance_sequence: Number(balance.sequence),
 							benefit_grant_id: input.benefit_grant_id ?? null,
 							description: input.description ?? null,
 						});
-						await adjustMeterCreditBalance(
-							input.customer_id,
-							input.meter_id,
-							input.amount,
+						await setMeterCreditBalance(
+							balance,
+							balance.available + input.amount,
 						);
 						return { id: addPrefix("customer_meter_credits", result.id) };
 					});

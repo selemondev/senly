@@ -1324,9 +1324,8 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		invoice_id: string,
 		requested: number,
 	): Promise<number>;
-	findMeterCreditByGrant(
-		benefit_grant_id: string,
-	): Promise<{ id: string } | null>;
+	restoreMeterCreditsForGrant(benefit_grant_id: string): Promise<number | null>;
+	revokeMeterCreditsForGrant(benefit_grant_id: string): Promise<number>;
 	insertCustomerMeterCredit(input: {
 		customer_id: string;
 		meter_id: string;
