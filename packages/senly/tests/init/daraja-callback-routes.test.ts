@@ -87,7 +87,11 @@ const startSenly = (
 				(_target, method) =>
 				async (...args: unknown[]) => {
 					calls.push({ method: String(method), args });
-					return answers[String(method)] ?? null;
+					return (
+						{ findPaymentIntentsAwaitingStkResult: [], ...answers }[
+							String(method)
+						] ?? null
+					);
 				},
 		},
 	);
