@@ -109,7 +109,7 @@ class FakeInternalAdapter {
 			payment_method_id: data?.payment_method_id ?? invoice.payment_method_id,
 		};
 		this.invoices.set(id, updated);
-		return updated;
+		return { invoice: updated, unapplied: 0 };
 	}
 
 	async createPaymentIntent(input: Record<string, unknown>) {
