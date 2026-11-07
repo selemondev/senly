@@ -3116,15 +3116,12 @@ export const createInternalAdapter = (
 	};
 
 	const findSubscriptionBillingEndedItems = async (
-		priceId: string,
+		itemFilter: Where[],
 	): Promise<DbSubscription | null> => {
 		for (let offset = 0; ; offset += SUBSCRIPTION_ITEM_PAGE) {
 			const items = await findMany(
 				"subscription_items",
-				[
-					{ field: "price_id", value: priceId },
-					{ field: "ended_at", value: null, operator: "ne" },
-				],
+				[...itemFilter, { field: "ended_at", value: null, operator: "ne" }],
 				{
 					limit: SUBSCRIPTION_ITEM_PAGE,
 					offset,
@@ -5108,7 +5105,10 @@ export const createInternalAdapter = (
 				(await findLiveSubscriptionWithItems([
 					{ field: "price_id", value: priceId },
 					{ field: "ended_at", value: null },
-				])) ?? (await findSubscriptionBillingEndedItems(priceId));
+				])) ??
+				(await findSubscriptionBillingEndedItems([
+					{ field: "price_id", value: priceId },
+				]));
 			if (live) {
 				throw new ApiError(
 					`Price '${addPrefix("prices", priceId)}' is used by subscription '${addPrefix("subscriptions", live.id)}' in ${live.status} status, so its tiers cannot change`,
@@ -10097,13 +10097,16 @@ export const createInternalAdapter = (
 							},
 						);
 						if (prices.length === 0) break;
-						const live = await findLiveSubscriptionWithItems([
-							{
-								field: "price_id",
-								value: prices.map((price) => price.id),
-								operator: "in",
-							},
-						]);
+						const priceFilter: Where = {
+							field: "price_id",
+							value: prices.map((price) => price.id),
+							operator: "in",
+						};
+						const live =
+							(await findLiveSubscriptionWithItems([
+								priceFilter,
+								{ field: "ended_at", value: null },
+							])) ?? (await findSubscriptionBillingEndedItems([priceFilter]));
 						if (live) {
 							throw new ApiError(
 								`Meter ${addPrefix("meters", meterId)} is billed by subscription ${addPrefix("subscriptions", live.id)} in ${live.status} status, so it cannot be deactivated`,
