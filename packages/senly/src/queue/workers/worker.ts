@@ -4518,6 +4518,21 @@ const retrySubscriptionPayment = async (
 		return;
 	}
 
+	if (!invoice.auto_advance) {
+		await internalAdapter.updateInvoicePaymentAttempt(data.invoice_id, {
+			attempt_count: attempt,
+			next_payment_attempt:
+				getCurrentUnixTimestamp() + dunningDelayAfterAttempt(attempt) / 1000,
+		});
+		await scheduleNextDunningAttempt(queues, {
+			subscription_id: data.subscription_id,
+			invoice_id: data.invoice_id,
+			attempt: attempt + 1,
+			max_attempts: data.max_attempts,
+		});
+		return;
+	}
+
 	await internalAdapter.updateInvoicePaymentAttempt(data.invoice_id, {
 		attempt_count: invoice.attempt_count,
 		next_payment_attempt:
