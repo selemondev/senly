@@ -90,7 +90,10 @@ import {
 	planDunningAction,
 } from "@/core/payments/dunning-cadence";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
-import { initiationAttempt } from "@/core/payments/initiation-attempt";
+import {
+	initiationAttempt,
+	providerMetadataRecord,
+} from "@/core/payments/initiation-attempt";
 import { MPESA_MAX_TRANSACTION_MINOR_UNITS } from "@/core/payments/money-scale";
 import {
 	minorUnitsToShillings,
@@ -126,6 +129,7 @@ import {
 import { DARAJA_STK_FINAL_FAILURE_CODES } from "@/core/providers/daraja/stk-result-codes";
 import type {
 	DarajaClient,
+	STKPushResponse,
 	STKQueryResponse,
 } from "@/core/providers/daraja/types";
 import { normalizePhoneNumber } from "@/core/providers/daraja/utils";
@@ -516,85 +520,37 @@ const pushStk = async (
 		? signCallbackToken(data.payment_intent_id, callbackSecret)
 		: undefined;
 
+	let stkResult: STKPushResponse;
 	try {
-		const result = await fireDaraja(
-			breakers,
-			paymentIntent.test_clock_id,
-			() => {
-				emitPaymentProgress(
-					context,
-					PaymentProgress.PROMPT_REQUESTED,
-					paymentIntent,
-					{
-						phone: maskPhoneNumber(data.phone_number),
-					},
-				);
-				return darajaClient.stkPush({
-					phone_number: data.phone_number,
-					amount: data.amount,
-					account_reference: stkAccountReference(paymentIntent),
-					transaction_desc: data.description,
-					callback_token: callbackToken,
-				});
-			},
-		);
-
-		const stkResult = result as Awaited<
-			ReturnType<typeof darajaClient.stkPush>
-		>;
-
-		await internalAdapter.updatePaymentIntent(data.payment_intent_id, {
-			provider_transaction_id: stkResult.CheckoutRequestID,
-			provider_metadata: {
-				...(paymentIntent.provider_metadata as Record<string, unknown>),
-				merchant_request_id: stkResult.MerchantRequestID,
-				checkout_request_id: stkResult.CheckoutRequestID,
-				prompt_sent_at: realClock.now().toISOString(),
-			},
+		stkResult = await fireDaraja(breakers, paymentIntent.test_clock_id, () => {
+			emitPaymentProgress(
+				context,
+				PaymentProgress.PROMPT_REQUESTED,
+				paymentIntent,
+				{
+					phone: maskPhoneNumber(data.phone_number),
+				},
+			);
+			return darajaClient.stkPush({
+				phone_number: data.phone_number,
+				amount: data.amount,
+				account_reference: stkAccountReference(paymentIntent),
+				transaction_desc: data.description,
+				callback_token: callbackToken,
+			});
 		});
-		emitPaymentProgress(
-			context,
-			PaymentProgress.PROMPT_ACCEPTED,
-			paymentIntent,
-			{ checkout_request_id: stkResult.CheckoutRequestID },
-		);
-
-		await schedulePaymentStatusCheck(
-			queues,
-			{
-				payment_intent_id: data.payment_intent_id,
-				provider: data.provider,
-				provider_account_id: data.provider_account_id,
-				provider_transaction_id: stkResult.CheckoutRequestID,
-				attempt: 1,
-				max_attempts: STK_STATUS_RETRY_DELAYS_MS.length,
-			},
-			getPaymentStatusRetryDelay(1),
-		);
 	} catch (err) {
 		if (isBreakerOpen(err)) throw err;
 		if (
 			classifyProviderInitiationFailure(err).kind ===
 			"ambiguous_transport_failure"
 		) {
-			const lastError = paymentErrorFor(
-				"provider_outcome_unknown",
-				realClock.now(),
-				null,
-				data.provider,
+			await recordUnknownInitiationOutcome(
+				context,
+				internalAdapter,
+				data,
+				paymentIntent,
 			);
-			await internalAdapter.updatePaymentIntent(data.payment_intent_id, {
-				last_error: lastError,
-				provider_metadata: {
-					...(paymentIntent.provider_metadata as Record<string, unknown>),
-					initiation_outcome: "unknown",
-					resolution: outcomeUnknownResolution,
-				},
-			});
-			emitPaymentProgress(context, PaymentProgress.PROMPT_UNCONFIRMED, {
-				...paymentIntent,
-				last_error: lastError,
-			});
 			return;
 		}
 
@@ -614,6 +570,99 @@ const pushStk = async (
 
 		throw err;
 	}
+
+	try {
+		await mergeProviderMetadata(
+			internalAdapter,
+			data.payment_intent_id,
+			{
+				merchant_request_id: stkResult.MerchantRequestID,
+				checkout_request_id: stkResult.CheckoutRequestID,
+				prompt_sent_at: realClock.now().toISOString(),
+			},
+			{ provider_transaction_id: stkResult.CheckoutRequestID },
+		);
+	} catch {
+		await recordUnknownInitiationOutcome(
+			context,
+			internalAdapter,
+			data,
+			paymentIntent,
+		);
+		return;
+	}
+	emitPaymentProgress(context, PaymentProgress.PROMPT_ACCEPTED, paymentIntent, {
+		checkout_request_id: stkResult.CheckoutRequestID,
+	});
+
+	try {
+		await schedulePaymentStatusCheck(
+			queues,
+			{
+				payment_intent_id: data.payment_intent_id,
+				provider: data.provider,
+				provider_account_id: data.provider_account_id,
+				provider_transaction_id: stkResult.CheckoutRequestID,
+				attempt: 1,
+				max_attempts: STK_STATUS_RETRY_DELAYS_MS.length,
+			},
+			getPaymentStatusRetryDelay(1),
+		);
+	} catch (error) {
+		context.logger.warn(
+			"Could not schedule the STK status check; the status poll queries this prompt instead",
+			{
+				payment: { paymentIntentId: data.payment_intent_id },
+				provider: {
+					provider: data.provider,
+					providerTransactionId: stkResult.CheckoutRequestID,
+				},
+				details: {
+					error: error instanceof Error ? error.message : String(error),
+				},
+			},
+		);
+	}
+};
+
+const mergeProviderMetadata = async (
+	internalAdapter: InternalAdapter,
+	paymentIntentId: string,
+	metadata: Record<string, unknown>,
+	fields: { provider_transaction_id?: string; last_error?: PaymentError } = {},
+) => {
+	const current = await internalAdapter.findPaymentIntentById(paymentIntentId);
+	return internalAdapter.updatePaymentIntent(paymentIntentId, {
+		...fields,
+		provider_metadata: {
+			...(current ? providerMetadataRecord(current) : {}),
+			...metadata,
+		},
+	});
+};
+
+const recordUnknownInitiationOutcome = async (
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	data: PaymentInitiationJobData,
+	paymentIntent: PaymentIntentResponse,
+) => {
+	const lastError = paymentErrorFor(
+		"provider_outcome_unknown",
+		realClock.now(),
+		null,
+		data.provider,
+	);
+	await mergeProviderMetadata(
+		internalAdapter,
+		data.payment_intent_id,
+		{ initiation_outcome: "unknown", resolution: outcomeUnknownResolution },
+		{ last_error: lastError },
+	);
+	emitPaymentProgress(context, PaymentProgress.PROMPT_UNCONFIRMED, {
+		...paymentIntent,
+		last_error: lastError,
+	});
 };
 
 const sumForAccount = (
