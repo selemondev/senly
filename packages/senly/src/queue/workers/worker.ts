@@ -3215,9 +3215,26 @@ const autoChargeInvoice = async (
 
 	const customer = await requireCustomer(internalAdapter, invoice.customer_id);
 	if (!customer.phone_number) {
-		throw new Error(
-			`Customer ${invoice.customer_id} has no phone number — cannot auto-charge invoice ${data.invoice_id}`,
+		context.logger.warn("Auto-charge refused: customer has no phone number", {
+			code: "NO_PAYMENT_METHOD",
+			invoice_id: invoice.id,
+			customer_id: invoice.customer_id,
+		});
+		const refusal = await runWithTransaction(
+			adapter,
+			() =>
+				recordInvoiceAutoChargeRefusal(internalAdapter, invoice.id, {
+					apiVersion: context.version,
+					requestId: `job:${job.id}`,
+					error: {
+						code: "NO_PAYMENT_METHOD",
+						message: `Customer ${invoice.customer_id} has no phone number to charge for invoice ${invoice.id}`,
+					},
+				}),
+			{ requireTransaction: true },
 		);
+		await runInvoicePaymentFailureEffects(context, refusal);
+		return;
 	}
 	const paymentIntentId = data.payment_intent_id ?? invoice.payment_intent_id;
 	let paymentIntent = paymentIntentId
