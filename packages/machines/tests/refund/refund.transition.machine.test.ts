@@ -27,6 +27,9 @@ describe("transitionRefund", () => {
 		expect(transitionRefund(RefundStatus.FAILED, { type: "CANCEL" })).toBe(
 			RefundStatus.CANCELED,
 		);
+		expect(
+			transitionRefund(RefundStatus.FAILED, { type: "REFUND_SUCCEEDED" }),
+		).toBe(RefundStatus.SUCCEEDED);
 	});
 
 	it("throws REFUND_ALREADY_PROCESSING for PROCESS in PROCESSING", () => {
