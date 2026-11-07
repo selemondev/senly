@@ -8,7 +8,7 @@ export const discountRedemptionSchema = defineTable(
 		customerId: column.uuid("customer_id").notNull(),
 		invoiceId: column.uuid("invoice_id"),
 		subscriptionId: column.uuid("subscription_id"),
-		discountAmount: column.integer("discount_amount").notNull(),
+		discountAmount: column.bigint("discount_amount").notNull(),
 		currency: column
 			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
 			.default("KES")

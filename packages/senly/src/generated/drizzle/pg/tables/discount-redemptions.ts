@@ -3,9 +3,9 @@
 /* source-hash discount_redemptions: sha256:08989d474dfffea7 */
 
 import {
+	bigint,
 	foreignKey,
 	index,
-	integer,
 	pgTable,
 	timestamp,
 	uuid,
@@ -29,7 +29,7 @@ export const discountRedemptionSchema: any = pgTable(
 		customerId: uuid("customer_id").notNull(),
 		invoiceId: uuid("invoice_id"),
 		subscriptionId: uuid("subscription_id"),
-		discountAmount: integer("discount_amount").notNull(),
+		discountAmount: bigint("discount_amount", { mode: "number" }).notNull(),
 		currency: currencyType("currency").notNull().default("KES"),
 		createdAt: timestamp("created_at", {
 			precision: 6,
