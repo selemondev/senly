@@ -21,7 +21,7 @@ import {
 	enqueuePaymentCallback,
 	enqueueRefundResult,
 } from "@/core/queue/queues/jobs";
-import type { PaymentIntentResponse } from "@/core/schemas";
+import type { InvoiceResponse, PaymentIntentResponse } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 
 import {
@@ -562,6 +562,17 @@ export const processC2BValidation = async (
 	};
 };
 
+const settlesC2BConfirmation = (
+	invoice: Pick<InvoiceResponse, "status" | "amount_due">,
+	callback: Pick<ParsedC2BCallback, "transaction_amount">,
+) =>
+	invoice.status === InvoiceStatus.PAID ||
+	invoice.status === InvoiceStatus.VOID ||
+	((invoice.status === InvoiceStatus.OPEN ||
+		invoice.status === InvoiceStatus.UNCOLLECTIBLE) &&
+		quantizeToShillingMinorUnits(invoice.amount_due) ===
+			callback.transaction_amount);
+
 // STRUCTURAL: the C2B confirmation route's body is `z.unknown()`; the C2B decoder types it.
 export const processC2BConfirmation = async (
 	context: DarajaProcessingContext,
@@ -604,12 +615,7 @@ export const processC2BConfirmation = async (
 				callback.bill_ref_number,
 			);
 
-			if (
-				invoice &&
-				invoice.status === InvoiceStatus.OPEN &&
-				quantizeToShillingMinorUnits(invoice.amount_due) ===
-					callback.transaction_amount
-			) {
+			if (invoice && settlesC2BConfirmation(invoice, callback)) {
 				return {
 					received: true as const,
 					callback,
@@ -640,12 +646,7 @@ export const processC2BConfirmation = async (
 		callback.bill_ref_number,
 	);
 
-	if (
-		!invoice ||
-		invoice.status !== InvoiceStatus.OPEN ||
-		quantizeToShillingMinorUnits(invoice.amount_due) !==
-			callback.transaction_amount
-	) {
+	if (!invoice || !settlesC2BConfirmation(invoice, callback)) {
 		return {
 			received: true as const,
 			callback,
