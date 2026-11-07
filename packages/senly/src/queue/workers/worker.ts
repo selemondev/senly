@@ -3087,6 +3087,7 @@ export const runInvoiceDunningAction = async (
 	});
 
 	if (action.kind === "uncollectible") {
+		const requestId = "job:invoice_dunning_sweep";
 		let paymentInFlight = false;
 		const marked = await atomicStateChange(adapter, internalAdapter, {
 			execute: async () => {
@@ -3097,34 +3098,77 @@ export const runInvoiceDunningAction = async (
 					IN_FLIGHT_PAYMENT_INTENT_STATUSES.includes(intent.status),
 				);
 				if (paymentInFlight) return null;
-				return internalAdapter.markUncollectible(invoice.id);
+				const uncollectible = await internalAdapter.markUncollectible(
+					invoice.id,
+				);
+				if (!uncollectible) return null;
+				const before = uncollectible.subscription_id
+					? await internalAdapter.findSubscriptionById(
+							uncollectible.subscription_id,
+						)
+					: null;
+				const after = before
+					? await internalAdapter.updateSubscriptionStatus(
+							stripPrefix(before.id),
+							{ status: SubscriptionStatus.UNPAID },
+							[SubscriptionStatus.ACTIVE, SubscriptionStatus.PAST_DUE],
+						)
+					: null;
+				if (after) {
+					await emitCustomerStateChanged(
+						{ internalAdapter, version: apiVersion, requestId },
+						after.customer_id,
+					);
+				}
+				return {
+					invoice: uncollectible,
+					unpaid: before && after ? { before, after } : null,
+				};
 			},
-			event: (inv) =>
-				inv
+			event: (marking) =>
+				marking
 					? {
 							type: EventsEnum.INVOICE_MARKED_UNCOLLECTIBLE,
-							data: { invoice: inv },
+							data: { invoice: marking.invoice },
 							object_type: "invoice",
 							object_id: invoice.id,
 							api_version: apiVersion,
-							request_id: "job:invoice_dunning_sweep",
+							request_id: requestId,
 							idempotency_key: generateEventIdempotencyKey(
 								EventsEnum.INVOICE_MARKED_UNCOLLECTIBLE,
 								invoice.id,
 							),
 						}
 					: null,
+			afterEvent: async ({ result: marking }) =>
+				marking?.unpaid
+					? internalAdapter.createEvent({
+							type: EventsEnum.SUBSCRIPTION_UPDATED,
+							data: {
+								subscription: marking.unpaid.after,
+								previous_attributes: { status: marking.unpaid.before.status },
+							},
+							object_type: "subscription",
+							object_id: stripPrefix(marking.unpaid.after.id),
+							api_version: apiVersion,
+							request_id: requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.SUBSCRIPTION_UPDATED,
+								`${stripPrefix(marking.unpaid.after.id)}:unpaid:${stripPrefix(invoice.id)}`,
+							),
+						})
+					: null,
 		});
 
 		if (paymentInFlight) return "deferred";
 
-		const result = marked.result;
-		if (!result) return "skipped";
+		const marking = marked.result;
+		if (!marking) return "skipped";
 
 		await runWorkerResourceTransitionEffects({
 			context,
 			internalAdapter,
-			change: { result, event: marked.event },
+			change: { result: marking.invoice, event: marked.event },
 			scope: "invoice.marked_uncollectible",
 			runtimeType: "invoice.marked_uncollectible",
 			domain: "invoice",
@@ -3133,6 +3177,26 @@ export const runInvoiceDunningAction = async (
 			objectId: invoice.id,
 			before: invoice,
 		});
+
+		if (marking.unpaid) {
+			const { before, after } = marking.unpaid;
+			await runWorkerResourceTransitionEffects({
+				context,
+				internalAdapter,
+				change: { result: after, event: marked.afterEvent ?? null },
+				scope: "subscription.updated.uncollectible",
+				runtimeType: "subscription.updated",
+				domain: "subscription",
+				action: "updated",
+				objectType: "subscription",
+				objectId: after.id,
+				before,
+			});
+			await revokeBenefitsForScope(context, {
+				customerId: after.customer_id,
+				subscriptionId: after.id,
+			});
+		}
 		return "uncollectible";
 	}
 

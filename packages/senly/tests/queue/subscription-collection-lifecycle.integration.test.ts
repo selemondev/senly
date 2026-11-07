@@ -1,4 +1,6 @@
 import {
+	BenefitGrantStatus,
+	BenefitType,
 	CollectionMethod,
 	Currency,
 	PaymentProviders,
@@ -31,6 +33,7 @@ import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type {
 	InternalQueues,
 	InvoiceJobData,
+	SubscriptionJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -463,6 +466,190 @@ describe.skipIf(skip !== null)(
 			);
 
 			expect(await liveIntentsFor(invoice!.id)).toHaveLength(1);
+		});
+
+		describe("a send-invoice invoice that goes uncollectible", () => {
+			const seedBenefitedSendInvoiceSubscription = async () => {
+				const price = await seedPrice(25_000);
+				const benefit = await kit.internalAdapter.createBenefit({
+					type: BenefitType.CUSTOM,
+					name: `Access ${next()}`,
+					slug: `access-${next()}`,
+					properties: {},
+				});
+				await kit.internalAdapter.attachProductBenefit(
+					price.product_id,
+					benefit.id,
+				);
+				const subscription = await subscribeSendInvoice(price.id);
+				const grant = await kit.internalAdapter.createBenefitGrant({
+					benefit_id: benefit.id,
+					customer_id: subscription.customer_id,
+					subscription_id: subscription.id,
+					properties: {},
+				});
+				await kit.internalAdapter.updateBenefitGrantStatusIfCurrent(
+					grant.id,
+					[BenefitGrantStatus.PENDING],
+					{ status: BenefitGrantStatus.GRANTED, granted_at: new Date() },
+				);
+				const [draft] = await invoicesOf(subscription.id);
+				await kit.internalAdapter.finalizeInvoice(draft!.id);
+				const periodEnd = new Date(
+					Math.floor(Date.now() / 1000) * 1000 - 1_000,
+				);
+				await kit.pool.query(
+					"update subscriptions set current_period_start = $2, current_period_end = $3, billing_cycle_anchor = $2 where id = $1",
+					[
+						stripPrefix(subscription.id),
+						new Date(periodEnd.getTime() - 30 * 86_400_000),
+						periodEnd,
+					],
+				);
+				await kit.pool.query(
+					"update invoices set due_date = now() - interval '8 days', attempt_count = 3 where id = $1",
+					[draft!.id],
+				);
+				return {
+					subscription,
+					invoiceId: draft!.id,
+					grantId: stripPrefix(grant.id),
+					periodEnd,
+				};
+			};
+
+			const grantStatus = async (grantId: string) => {
+				const { rows } = await kit.pool.query<{ status: string }>(
+					"select status from benefit_grants where id = $1",
+					[grantId],
+				);
+				return rows[0]?.status;
+			};
+
+			const unpaidEvents = async (subscriptionId: string) => {
+				const { rows } = await kit.pool.query<{
+					data: { previous_attributes: Record<string, unknown> };
+				}>(
+					"select data from events where type = 'subscription.updated' and object_id = $1",
+					[stripPrefix(subscriptionId)],
+				);
+				return rows.map((row) => row.data.previous_attributes);
+			};
+
+			test("moves the subscription to UNPAID, revokes its benefits and stops renewals", async () => {
+				const { subscription, invoiceId, grantId, periodEnd } =
+					await seedBenefitedSendInvoiceSubscription();
+				const overdue = await kit.internalAdapter.findInvoiceById(invoiceId);
+
+				const outcome = await runInvoiceDunningAction(
+					context,
+					overdue!,
+					kit.internalAdapter,
+					queues,
+					kit.adapter,
+					DEFAULT_VERSION,
+				);
+				await handleSubscriptionRenewal(
+					context,
+					{
+						id: "renew-after-uncollectible",
+						data: {
+							type: "renewal",
+							data: {
+								subscription_id: subscription.id,
+								period_end: periodEnd.toISOString(),
+							},
+						},
+					} as Job<SubscriptionJobData>,
+					kit.internalAdapter,
+					queues,
+					kit.adapter,
+					DEFAULT_VERSION,
+				);
+
+				expect(outcome).toBe("uncollectible");
+				expect({
+					status: await subscriptionStatus(subscription.id),
+					invoices: (await invoicesOf(subscription.id)).map(
+						(invoice) => invoice.status,
+					),
+					grant: await grantStatus(grantId),
+					events: await unpaidEvents(subscription.id),
+				}).toEqual({
+					status: SubscriptionStatus.UNPAID,
+					invoices: ["UNCOLLECTIBLE"],
+					grant: BenefitGrantStatus.REVOKED,
+					events: [{ status: SubscriptionStatus.ACTIVE }],
+				});
+			});
+
+			test("two sweeps racing on the invoice record one UNPAID change", async () => {
+				const { subscription, invoiceId } =
+					await seedBenefitedSendInvoiceSubscription();
+				const overdue = await kit.internalAdapter.findInvoiceById(invoiceId);
+
+				const outcomes = await Promise.allSettled(
+					[1, 2].map(() =>
+						runInvoiceDunningAction(
+							context,
+							overdue!,
+							kit.internalAdapter,
+							queues,
+							kit.adapter,
+							DEFAULT_VERSION,
+						),
+					),
+				);
+
+				expect(
+					outcomes
+						.map((outcome) =>
+							outcome.status === "fulfilled" ? outcome.value : "rejected",
+						)
+						.sort(),
+				).toEqual(["skipped", "uncollectible"]);
+				expect(await subscriptionStatus(subscription.id)).toBe(
+					SubscriptionStatus.UNPAID,
+				);
+				expect(await unpaidEvents(subscription.id)).toEqual([
+					{ status: SubscriptionStatus.ACTIVE },
+				]);
+			});
+
+			test("a one-off invoice with no subscription goes uncollectible on its own", async () => {
+				const customer = await seedCustomer();
+				const invoice = await kit.internalAdapter.createInvoice({
+					customer_id: customer.id,
+					collection_method: CollectionMethod.SEND_INVOICE,
+					days_until_due: 7,
+				});
+				await kit.internalAdapter.createInvoiceItem({
+					invoice_id: invoice.id,
+					description: "Setup fee",
+					quantity: 1,
+					unit_amount: 5_000,
+					currency: Currency.KES,
+				});
+				await kit.internalAdapter.finalizeInvoice(stripPrefix(invoice.id));
+				await kit.pool.query(
+					"update invoices set due_date = now() - interval '8 days', attempt_count = 3 where id = $1",
+					[stripPrefix(invoice.id)],
+				);
+				const overdue = await kit.internalAdapter.findInvoiceById(
+					stripPrefix(invoice.id),
+				);
+
+				expect(
+					await runInvoiceDunningAction(
+						context,
+						overdue!,
+						kit.internalAdapter,
+						queues,
+						kit.adapter,
+						DEFAULT_VERSION,
+					),
+				).toBe("uncollectible");
+			});
 		});
 	},
 );
