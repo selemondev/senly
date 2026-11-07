@@ -18,6 +18,7 @@ import {
 	test,
 } from "vitest";
 
+import { router } from "@/core/api";
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { createCheckoutSession } from "@/core/api/routes/checkout-sessions/index";
 import { payInvoice } from "@/core/api/routes/invoices/index";
@@ -30,6 +31,7 @@ import { createSubscriptionItem } from "@/core/api/routes/subscription-items/ind
 import { assignSubscriptionSeat } from "@/core/api/routes/subscription-seats/index";
 import { createSubscription } from "@/core/api/routes/subscriptions/index";
 import { stripPrefix } from "@/core/db/utils";
+import { purgeExpiredIdempotencyRecords } from "@/core/idempotency";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
@@ -722,5 +724,237 @@ describe.skipIf(skip !== null)(
 			});
 			expect(first.ok).toBe(true);
 		}, 60_000);
+		describe("requests that fail after claiming their key", () => {
+			const post = async (path: string, body: unknown, key: string) => {
+				const response = await router({
+					...context,
+					options: { ...context.options, rateLimit: { enabled: false } },
+				}).handler(
+					new Request(`https://merchant.example.com${path}`, {
+						method: "POST",
+						headers: {
+							"content-type": "application/json",
+							"idempotency-key": key,
+						},
+						body: JSON.stringify(body),
+					}),
+				);
+				return {
+					status: response.status,
+					body: (await response.json()) as {
+						id?: string;
+						error?: { code?: string };
+					},
+				};
+			};
+
+			const succeededIntent = async () => {
+				const customer = await seedCustomer();
+				const intent = await kit.internalAdapter.createPaymentIntent({
+					amount: 50_000,
+					currency: Currency.KES,
+					phone_number: customer.phone_number ?? "+254700000000",
+					customer_id: customer.id,
+					provider: PaymentProviders.DARAJA,
+				});
+				await kit.internalAdapter.updatePaymentIntentStatus(intent.id, {
+					status: PaymentIntentStatus.SUCCEEDED,
+					completed_at: new Date(),
+				});
+				return intent;
+			};
+
+			test("a refund write Postgres refuses stores only the response the client got and replays it", async () => {
+				const intent = await succeededIntent();
+				const body = {
+					payment_intent_id: intent.id,
+					amount: 10_000,
+					description: "Refund for Achieng Otieno\u0000",
+					metadata: { phone: "+254712345678" },
+				};
+
+				const first = await post("/refunds", body, "refused-by-postgres");
+				const record = await kit.internalAdapter.findIdempotencyRecord(
+					`refund.create:${intent.id}`,
+					"refused-by-postgres",
+				);
+				const retry = await post("/refunds", body, "refused-by-postgres");
+
+				expect(first.status).toBe(500);
+				expect(first.body.error?.code).toBe("INTERNAL_SERVER_ERROR");
+				expect(record?.error_body ?? "").not.toMatch(
+					/insert|params|refunds|Achieng|254712345678/i,
+				);
+				expect(JSON.parse(record?.error_body ?? "null")).toEqual(first.body);
+				expect(retry).toEqual(first);
+			}, 60_000);
+
+			test("a refused refund amount replays the same refusal", async () => {
+				const intent = await succeededIntent();
+				const body = { payment_intent_id: intent.id, amount: 90_000 };
+
+				const first = await post("/refunds", body, "too-much");
+				const retry = await post("/refunds", body, "too-much");
+
+				expect(first.status).toBe(400);
+				expect(first.body.error?.code).toBe("REFUND_AMOUNT_EXCEEDS_PAYMENT");
+				expect(retry).toEqual(first);
+			}, 60_000);
+
+			test("a refund refused while another is in flight runs once that refund ends", async () => {
+				const intent = await succeededIntent();
+				const inFlight = await post(
+					"/refunds",
+					{ payment_intent_id: intent.id, amount: 10_000 },
+					"first-refund",
+				);
+				const body = { payment_intent_id: intent.id, amount: 20_000 };
+
+				const refused = await post("/refunds", body, "second-refund");
+				await kit.internalAdapter.updateRefund(inFlight.body.id ?? "", {
+					status: "CANCELED",
+					canceled_at: new Date(),
+				});
+				const retry = await post("/refunds", body, "second-refund");
+
+				expect(refused.body.error?.code).toBe("REFUND_ALREADY_IN_FLIGHT");
+				expect(retry.status).toBe(201);
+				expect(retry.body.id).toEqual(expect.any(String));
+			}, 60_000);
+
+			test("a payment intent write Postgres refuses replays its stored error", async () => {
+				const customer = await seedCustomer();
+				const body = {
+					amount: 10_000,
+					currency: Currency.KES,
+					customer_id: customer.id,
+					phone_number: customer.phone_number ?? "+254700000000",
+					provider: PaymentProviders.DARAJA,
+					description: "School fees for Achieng\u0000",
+				};
+
+				const first = await post("/payment_intents", body, "pi-refused");
+				const retry = await post("/payment_intents", body, "pi-refused");
+
+				expect(first.status).toBe(500);
+				expect(retry).toEqual(first);
+			}, 60_000);
+
+			test("a checkout session write Postgres refuses replays its stored error instead of reporting it in progress", async () => {
+				const customer = await seedCustomer();
+				const product = await kit.internalAdapter.createProduct(
+					productCreateRequestSchema.parse({
+						name: `Course ${seq}`,
+						type: Product.SERVICE,
+					}),
+				);
+				const price = await kit.internalAdapter.createPrice(
+					priceCreateSchema.parse({
+						product_id: product.id,
+						unit_amount: 30_000,
+						currency: Currency.KES,
+						type: Price.ONE_TIME,
+					}),
+				);
+				const body = {
+					mode: CheckoutSessionMode.PAYMENT,
+					customer_id: customer.id,
+					success_url: "/billing/success",
+					cancel_url: "/billing/cancel",
+					line_items: [{ price_id: price.id, quantity: 1 }],
+					metadata: { note: "Achieng\u0000" },
+				};
+
+				const first = await post("/checkout/sessions", body, "cs-refused");
+				const retry = await post("/checkout/sessions", body, "cs-refused");
+
+				expect(first.status).toBe(500);
+				expect(retry).toEqual(first);
+			}, 60_000);
+
+			test("a subscription write Postgres refuses stores only the response the client got and replays it", async () => {
+				const customer = await seedCustomer();
+				const [monthly] = await seedPrices([30_000]);
+				const body = {
+					customer_id: customer.id,
+					items: [{ price_id: monthly!.id, quantity: 1 }],
+					collection_method: CollectionMethod.SEND_INVOICE,
+					days_until_due: 7,
+					metadata: { note: "Achieng Otieno\u0000", phone: "+254712345678" },
+				};
+
+				const first = await post("/subscriptions", body, "sub-refused");
+				const record = await kit.internalAdapter.findIdempotencyRecord(
+					`subscription.create:${customer.id}`,
+					"sub-refused",
+				);
+				const retry = await post("/subscriptions", body, "sub-refused");
+
+				expect(first.status).toBe(500);
+				expect(first.body.error?.code).toBe("INTERNAL_SERVER_ERROR");
+				expect(record?.error_body ?? "").not.toMatch(
+					/insert|params|subscriptions|Achieng|254712345678/i,
+				);
+				expect(JSON.parse(record?.error_body ?? "null")).toEqual(first.body);
+				expect(retry).toEqual(first);
+				expect(
+					await countRows(
+						"subscriptions",
+						"customer_id",
+						stripPrefix(customer.id),
+					),
+				).toBe(0);
+			}, 60_000);
+
+			test("purges expired records in bounded batches and keeps live ones", async () => {
+				const now = new Date();
+				const past = new Date(now.getTime() - 60_000);
+				const future = new Date(now.getTime() + 60 * 60_000);
+				const rows = Array.from({ length: 2_005 }, (_, index) => ({
+					key: `expired-${index}`,
+					expires_at: past,
+				})).concat([
+					{ key: "live-1", expires_at: future },
+					{ key: "live-2", expires_at: future },
+				]);
+				for (const row of rows) {
+					await kit.internalAdapter.createIdempotencyRecord({
+						scope: "purge.test",
+						key: row.key,
+						request_hash: "hash",
+						status: "completed",
+						expires_at: row.expires_at,
+					});
+				}
+				const remaining = () =>
+					kit.adapter.count({
+						model: "idempotency_records",
+						where: [{ field: "scope", value: "purge.test" }],
+					});
+
+				const firstRun = await purgeExpiredIdempotencyRecords(context, {
+					now,
+					batchSize: 1_000,
+					maxBatches: 2,
+				});
+				const afterFirst = await remaining();
+				const secondRun = await purgeExpiredIdempotencyRecords(context, {
+					now,
+					batchSize: 1_000,
+					maxBatches: 2,
+				});
+
+				expect(firstRun).toBe(2_000);
+				expect(afterFirst).toBe(7);
+				expect(secondRun).toBe(5);
+				expect(await remaining()).toBe(2);
+				expect(
+					await kit.internalAdapter.findIdempotencyRecord(
+						"purge.test",
+						"live-1",
+					),
+				).not.toBeNull();
+			}, 120_000);
+		});
 	},
 );

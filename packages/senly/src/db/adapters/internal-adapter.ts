@@ -11171,6 +11171,49 @@ export const createInternalAdapter = (
 			return result ? idempotencyRecordResponse(result) : null;
 		},
 
+		reclaimUnreplayableIdempotencyRecord: async (recordId, lockedUntil) => {
+			const result = await update(
+				"idempotency_records",
+				[
+					{ field: "id", value: recordId },
+					{ field: "status", value: "failed" },
+					{ field: "response_status", value: null },
+				],
+				{
+					status: "pending",
+					locked_until: lockedUntil,
+					error_body: null,
+					failed_at: null,
+				},
+			);
+			return result ? idempotencyRecordResponse(result) : null;
+		},
+
+		deleteIdempotencyRecordIfCurrent: async (recordId, currentLockedUntil) => {
+			const deleted = await removeMany("idempotency_records", [
+				{ field: "id", value: recordId },
+				{ field: "status", value: "pending" },
+				{ field: "locked_until", value: currentLockedUntil },
+			]);
+			return deleted > 0;
+		},
+
+		deleteExpiredIdempotencyRecords: async (before, limit) => {
+			const expired = await findMany(
+				"idempotency_records",
+				[{ field: "expires_at", value: before, operator: "lt" }],
+				{ limit, sortBy: { field: "expires_at", direction: "asc" } },
+			);
+			if (expired.length === 0) return 0;
+			return removeMany("idempotency_records", [
+				{
+					field: "id",
+					value: expired.map((record) => record.id),
+					operator: "in",
+				},
+			]);
+		},
+
 		createProviderEventRecord: async (record) => {
 			const result = await create("provider_event_records", {
 				...record,

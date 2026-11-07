@@ -7,13 +7,13 @@ import type { IdempotencyStoreContext } from "@/core/idempotency";
 import {
 	claimIdempotencyRecord,
 	completeIdempotencyRecord,
-	failIdempotencyRecord,
 	hashIdempotencyRequest,
 	readIdempotencyKey,
+	settleIdempotencyFailure,
 } from "@/core/idempotency";
 
 type RouteIdempotencyContext = {
-	context: IdempotencyStoreContext;
+	context: IdempotencyStoreContext & { requestId?: string | undefined };
 	getHeader: (name: string) => string | null | undefined;
 	request?: Request;
 };
@@ -22,13 +22,13 @@ type RouteIdempotencyContext = {
 export type RouteIdempotency<TResponse> = {
 	replay: { body: TResponse; status: number | null } | null;
 	complete: (responseBody: TResponse, responseStatus: number) => Promise<void>;
-	fail: (error: unknown) => Promise<void>;
+	fail: (error: unknown) => Promise<unknown>;
 };
 
 const unclaimed = {
 	replay: null,
 	complete: async () => {},
-	fail: async () => {},
+	fail: async (error: unknown) => error,
 };
 
 export const claimOptionalIdempotencyKey = async <TResponse>(
@@ -71,15 +71,15 @@ export const claimOptionalIdempotencyKey = async <TResponse>(
 		},
 		fail: async (error) => {
 			try {
-				await failIdempotencyRecord(ctx.context, {
+				return await settleIdempotencyFailure(ctx.context, {
 					recordId,
 					lockToken,
-					errorBody: {
-						message: error instanceof Error ? error.message : String(error),
-					},
+					error,
+					requestId: ctx.context.requestId,
 				});
 			} catch (failure) {
 				if (!(failure instanceof IdempotencyOwnershipLostError)) throw failure;
+				return error;
 			}
 		},
 	};
