@@ -185,5 +185,12 @@ export const normalizeShortCode = (value?: string | number) => {
 export const isDarajaPullConfigured = (): boolean =>
 	Boolean(process.env.DARAJA_PULL_NOMINATED_NUMBER?.trim());
 
+export const isDarajaTransactionStatusConfigured = (): boolean =>
+	Boolean(process.env.DARAJA_INITIATOR_NAME?.trim()) &&
+	Boolean(
+		process.env.DARAJA_SECURITY_CREDENTIAL?.trim() ||
+		process.env.DARAJA_INITIATOR_PASSWORD?.trim(),
+	);
+
 export const isAllowedDarajaCallbackIp = (ip: string): boolean =>
 	DARAJA_CALLBACK_IPS.has(ip);

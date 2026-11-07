@@ -167,7 +167,7 @@ describe.skipIf(skip !== null)(
 			const result = await processC2BConfirmation(
 				context,
 				buildC2BConfirmationFromPull(claim),
-				{ verifyWithPull: true },
+				{ holdForVerification: true },
 			);
 			expect(result.pending_verification).toBe(true);
 			return {

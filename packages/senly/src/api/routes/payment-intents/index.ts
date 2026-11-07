@@ -22,6 +22,7 @@ import {
 } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
+import { settleC2BConfirmationBody } from "@/core/api/routes/providers/daraja-c2b";
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
@@ -2012,6 +2013,9 @@ export const receiveDarajaCallback = () =>
 							? {}
 							: { latency_ms: Math.max(0, startedAt - promptSentAt) },
 					);
+				}
+				if (result.kind === "transaction_status" && result.c2b_settlement) {
+					await settleC2BConfirmationBody(ctx, result.c2b_settlement);
 				}
 
 				emitEvent(ctx.context, {

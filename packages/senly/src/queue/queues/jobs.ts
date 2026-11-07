@@ -7,6 +7,7 @@ import { currentClock, now, realClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import type {
 	C2BConfirmationVerificationJobData,
+	C2BTransactionStatusVerificationJobData,
 	EmailJobData,
 	InternalQueues,
 	InvoiceAutoChargeJobData,
@@ -134,6 +135,21 @@ export const enqueueC2BConfirmationVerification = async (
 	};
 	return queues.payment.add("payment:c2b_verify:DARAJA", jobData, {
 		jobId: `c2b-verify-${data.transaction_id}-${data.attempt}`,
+		...opts,
+	});
+};
+
+export const enqueueC2BTransactionStatusVerification = async (
+	queues: InternalQueues,
+	data: C2BTransactionStatusVerificationJobData,
+	opts?: JobsOptions,
+) => {
+	const jobData: PaymentJobData = {
+		type: "c2b_transaction_status_verification",
+		data,
+	};
+	return queues.payment.add("payment:c2b_status_verify:DARAJA", jobData, {
+		jobId: `c2b-status-verify-${data.transaction_id}-${data.attempt}`,
 		...opts,
 	});
 };
