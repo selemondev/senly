@@ -207,6 +207,7 @@ const STK_STATUS_RETRY_DELAYS_MS = [30_000, 60_000, 120_000] as const;
 
 const STK_RECEIPT_RETRY_DELAY_MS = 15 * 60_000;
 const STK_RECEIPT_LOOKUP_WINDOW_SECONDS = 48 * 60 * 60;
+const DARAJA_REVERSAL_ALREADY_REVERSED = "R000001";
 
 const getPaymentStatusRetryDelay = (attempt: number) =>
 	STK_STATUS_RETRY_DELAYS_MS[
@@ -2631,7 +2632,14 @@ const applyRefundResult = async (
 	apiVersion: ApiVersion,
 	refund: RefundResponse,
 ) => {
-	const success = data.result_code === 0;
+	const success =
+		data.result_code === 0 ||
+		(data.result_code === DARAJA_REVERSAL_ALREADY_REVERSED &&
+			(await internalAdapter.sumRefundAmountByPaymentIntent(
+				refund.payment_intent_id,
+				[RefundStatus.SUCCEEDED],
+				refund.id,
+			)) === 0);
 	const nextStatus = success ? RefundStatus.SUCCEEDED : RefundStatus.FAILED;
 	const lastError = success
 		? null
