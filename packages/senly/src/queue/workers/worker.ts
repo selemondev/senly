@@ -2766,8 +2766,11 @@ const applyRefundResult = async (
 						},
 					);
 
-					if (refund.status === RefundStatus.PROCESSING) {
-						transitionRefund(RefundStatus.PROCESSING, {
+					const settleableStatuses = success
+						? [RefundStatus.PROCESSING, RefundStatus.FAILED]
+						: [RefundStatus.PROCESSING];
+					if (settleableStatuses.includes(refund.status as RefundStatus)) {
+						transitionRefund(refund.status as RefundStatus, {
 							type: success ? "REFUND_SUCCEEDED" : "REFUND_FAILED",
 						});
 					}
@@ -2775,12 +2778,14 @@ const applyRefundResult = async (
 					const transitioned =
 						await internalAdapter.updateRefundStatusIfCurrent(
 							data.refund_id,
-							[RefundStatus.PROCESSING],
+							settleableStatuses,
 							{
 								status: nextStatus,
 								...(success
 									? {
 											succeeded_at: now(),
+											failed_at: null,
+											last_error: null,
 											...(data.provider_transaction_id
 												? { provider_reference: data.provider_transaction_id }
 												: {}),
@@ -2795,6 +2800,41 @@ const applyRefundResult = async (
 								},
 							},
 						);
+
+					if (
+						success &&
+						transitioned &&
+						refund.status === RefundStatus.FAILED
+					) {
+						const [paymentIntent, consumedByOthers] = await Promise.all([
+							internalAdapter.findPaymentIntentById(refund.payment_intent_id),
+							internalAdapter.sumRefundAmountByPaymentIntent(
+								refund.payment_intent_id,
+								REFUND_CONSUMING_STATUSES,
+								refund.id,
+							),
+						]);
+						if (
+							refund.amount >
+							computeRefundableAmount(
+								paymentIntent?.amount ?? 0,
+								consumedByOthers,
+							)
+						) {
+							context.logger.error(
+								new Error(
+									`Refund ${refund.id} succeeded at M-PESA after it was marked FAILED, and other refunds already used the payment's refundable balance`,
+								),
+								{
+									details: {
+										operation: "refund_late_success",
+										refundId: refund.id,
+										paymentIntentId: refund.payment_intent_id,
+									},
+								},
+							);
+						}
+					}
 
 					if (!transitioned) {
 						await internalAdapter.updateProviderEventRecord(providerEvent.id, {
