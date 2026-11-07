@@ -1386,64 +1386,6 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 					previousAttributes.discount_id = existing.discount_id;
 				}
 
-				if (discount_id !== undefined && discount_id !== null) {
-					const discount =
-						await ctx.context.internalAdapter.findDiscountById(discount_id);
-
-					if (!discount) {
-						throw new ApiError(
-							`Discount '${discount_id}' not found`,
-							"DISCOUNT_NOT_FOUND",
-							404,
-						);
-					}
-
-					if (!discount.active) {
-						throw new ApiError(
-							`Discount '${discount_id}' is not active`,
-							"DISCOUNT_NOT_ACTIVE",
-							400,
-						);
-					}
-
-					const applicability = await resolveDiscountApplicability(
-						ctx.context.adapter,
-						{
-							discount_id,
-							customer_id: existing.customer_id,
-							items:
-								items !== undefined
-									? nextPrices.map((price) => ({
-											price_id: price.id,
-											product_id: price.product_id,
-										}))
-									: existing.items.map((item) => ({
-											price_id: item.price.id,
-											product_id: item.price.product_id,
-										})),
-						},
-					);
-
-					if (!applicability.applicable) {
-						throw new ApiError(
-							applicability.message,
-							applicability.code,
-							applicability.code === "DISCOUNT_NOT_FOUND" ? 404 : 400,
-						);
-					}
-
-					if (
-						stripPrefix(discount_id) !== stripPrefix(existing.discount_id ?? "")
-					) {
-						await assertDiscountAttachable(
-							ctx.context.internalAdapter,
-							discount,
-							existing.customer_id,
-							existing.id,
-						);
-					}
-				}
-
 				const customer = await ctx.context.internalAdapter.findCustomerById(
 					existing.customer_id,
 				);
@@ -1461,6 +1403,65 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 						customer.test_clock_id,
 					),
 					async () => {
+						if (discount_id !== undefined && discount_id !== null) {
+							const discount =
+								await ctx.context.internalAdapter.findDiscountById(discount_id);
+
+							if (!discount) {
+								throw new ApiError(
+									`Discount '${discount_id}' not found`,
+									"DISCOUNT_NOT_FOUND",
+									404,
+								);
+							}
+
+							if (!discount.active) {
+								throw new ApiError(
+									`Discount '${discount_id}' is not active`,
+									"DISCOUNT_NOT_ACTIVE",
+									400,
+								);
+							}
+
+							const applicability = await resolveDiscountApplicability(
+								ctx.context.adapter,
+								{
+									discount_id,
+									customer_id: existing.customer_id,
+									items:
+										items !== undefined
+											? nextPrices.map((price) => ({
+													price_id: price.id,
+													product_id: price.product_id,
+												}))
+											: existing.items.map((item) => ({
+													price_id: item.price.id,
+													product_id: item.price.product_id,
+												})),
+								},
+							);
+
+							if (!applicability.applicable) {
+								throw new ApiError(
+									applicability.message,
+									applicability.code,
+									applicability.code === "DISCOUNT_NOT_FOUND" ? 404 : 400,
+								);
+							}
+
+							if (
+								stripPrefix(discount_id) !==
+								stripPrefix(existing.discount_id ?? "")
+							) {
+								await assertDiscountAttachable(
+									ctx.context.internalAdapter,
+									discount,
+									existing.customer_id,
+									existing.id,
+								);
+							}
+						}
+
 						const effectiveCollectionMethod =
 							collection_method ?? existing.collection_method;
 						const changesPaymentTerms =
