@@ -68,6 +68,7 @@ const claimPulledReceipt = async (
 			})
 		).filter(
 			(receipt) =>
+				!receipt.raw_payload.verification &&
 				!siblingReceipts.has(receipt.provider_transaction_id) &&
 				(receipt.payer_phone_number_is_masked ||
 					!receipt.normalized_payer_phone_number ||
