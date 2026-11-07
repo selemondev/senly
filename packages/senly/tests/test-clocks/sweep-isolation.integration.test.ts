@@ -254,7 +254,7 @@ describe.skipIf(skip !== null)(
 			await set(
 				"payment_intents",
 				[pair.real.id, pair.clocked.id],
-				"status = 'PROCESSING', updated_at = now() - interval '1 day'",
+				"status = 'PROCESSING', provider_transaction_id = 'ws_CO_' || id, updated_at = now() - interval '1 day'",
 			);
 			expectOnlyReal(
 				await kit.internalAdapter.findStalePaymentIntents(new Date(), 100),

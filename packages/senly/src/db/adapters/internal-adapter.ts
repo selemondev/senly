@@ -8475,12 +8475,12 @@ export const createInternalAdapter = (
 					{
 						field: "status",
 						value: [
-							PaymentIntentStatus.REQUIRES_CONFIRMATION,
 							PaymentIntentStatus.PROCESSING,
 							PaymentIntentStatus.REQUIRES_ACTION,
 						],
 						operator: "in",
 					},
+					{ field: "provider_transaction_id", value: null, operator: "ne" },
 					{ field: "updated_at", value: before, operator: "lte" },
 					{ field: "test_clock_id", value: null },
 				],
