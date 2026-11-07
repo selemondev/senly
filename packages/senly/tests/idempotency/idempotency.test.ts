@@ -186,6 +186,7 @@ class FakeIdempotencyAdapter {
 
 const context = (adapter: FakeIdempotencyAdapter) => ({
 	internalAdapter: adapter,
+	logger: { error: () => {} },
 });
 
 describe("idempotency records", () => {

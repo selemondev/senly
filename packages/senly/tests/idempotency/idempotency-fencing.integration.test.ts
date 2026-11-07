@@ -41,7 +41,10 @@ describe.skipIf(skip !== null)(
 			await database.reset();
 		});
 
-		const ctx = () => ({ internalAdapter: database.internalAdapter });
+		const ctx = () => ({
+			internalAdapter: database.internalAdapter,
+			logger: { error: () => {} },
+		});
 		const scope = "payment_intent.create:cus_1";
 		const requestHash = hashIdempotencyRequest({ amount: 100 });
 		const acquired = (
