@@ -293,12 +293,13 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"Another live subscription of the customer bills the price's meter",
+								"Another live subscription of the customer bills the price's meter, or the price bills an inactive meter",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"METER_ALREADY_SUBSCRIBED",
+										"METER_INACTIVE",
 									]),
 								},
 							},
@@ -655,13 +656,14 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"Quantity is below the seats already assigned, or another live subscription of the customer bills the price's meter",
+								"Quantity is below the seats already assigned, another live subscription of the customer bills the price's meter, or the new price bills an inactive meter",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"SEAT_QUANTITY_BELOW_ASSIGNED",
 										"METER_ALREADY_SUBSCRIBED",
+										"METER_INACTIVE",
 									]),
 								},
 							},

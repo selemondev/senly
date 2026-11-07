@@ -672,12 +672,13 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"Another live subscription of the customer bills the meter of one of the prices",
+								"Another live subscription of the customer bills the meter of one of the prices, or one of the prices bills an inactive meter",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"METER_ALREADY_SUBSCRIBED",
+										"METER_INACTIVE",
 									]),
 								},
 							},
@@ -1228,12 +1229,13 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"Another live subscription of the customer bills the meter of one of the new items' prices",
+								"Another live subscription of the customer bills the meter of one of the new items' prices, or one of the new items' prices bills an inactive meter",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"METER_ALREADY_SUBSCRIBED",
+										"METER_INACTIVE",
 									]),
 								},
 							},
