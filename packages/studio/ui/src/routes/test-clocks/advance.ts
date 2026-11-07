@@ -74,6 +74,7 @@ type DueEventType =
 	| "renewal"
 	| "trial_end"
 	| "resume"
+	| "incomplete_expiry"
 	| "dunning"
 	| "invoice_finalize"
 	| "invoice_reminder"
@@ -104,6 +105,11 @@ const DUE_EVENTS: Record<
 	},
 	resume: {
 		label: "Subscription resume",
+		record: "Subscription",
+		objectType: "subscription",
+	},
+	incomplete_expiry: {
+		label: "Incomplete subscription expiry",
 		record: "Subscription",
 		objectType: "subscription",
 	},
