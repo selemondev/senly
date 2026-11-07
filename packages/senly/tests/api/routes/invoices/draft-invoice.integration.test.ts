@@ -165,7 +165,7 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 		return { subtotal, tax, discount, total, amount_due };
 	};
 
-	test("taxes a price-linked line at its product's VAT rate, rounding down", async () => {
+	test("taxes a price-linked line at its product's VAT rate, rounding half up", async () => {
 		const invoice = await seedDraft();
 		const price = await seedPrice(16, 999);
 
@@ -180,15 +180,55 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 		expect(line).toMatchObject({
 			price_id: price.id,
 			amount: 2_997,
-			tax_amount: 479,
+			tax_amount: 480,
 		});
 		expect(await totalsOf(invoice.id)).toEqual({
 			subtotal: 2_997,
-			tax: 479,
+			tax: 480,
 			discount: 0,
-			total: 3_476,
-			amount_due: 3_476,
+			total: 3_477,
+			amount_due: 3_477,
 		});
+	});
+
+	test("rounds the VAT of several lines at one rate once per invoice and spreads it over the lines", async () => {
+		const invoice = await seedDraft();
+		const price = await seedPrice(16, 103);
+		const lines: InvoiceItemsResponse[] = [];
+		for (const description of ["Seat A", "Seat B", "Seat C"]) {
+			lines.push(
+				await createLine({
+					invoice_id: invoice.id,
+					price_id: price.id,
+					description,
+					quantity: 1,
+					unit_amount: 103,
+				}),
+			);
+		}
+		const lineTaxes = async () => {
+			const { rows } = await kit.pool.query<{ tax_amount: number }>(
+				"select tax_amount::int from invoice_line_items where invoice_id = $1 order by description",
+				[stripPrefix(invoice.id)],
+			);
+			return rows.map((row) => row.tax_amount);
+		};
+
+		expect(await totalsOf(invoice.id)).toMatchObject({
+			subtotal: 309,
+			tax: 49,
+			total: 358,
+		});
+		expect(await lineTaxes()).toEqual([17, 16, 16]);
+
+		await deleteLine(lines[0]!.id);
+
+		expect(await totalsOf(invoice.id)).toMatchObject({
+			subtotal: 206,
+			tax: 33,
+			total: 239,
+		});
+		expect(await lineTaxes()).toEqual([17, 16]);
 	});
 
 	test("adds a free-text line to the totals without VAT", async () => {

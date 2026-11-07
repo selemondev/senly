@@ -508,11 +508,12 @@ describe.skipIf(skip !== null)(
 				);
 				let gross = 0;
 				for (const [rate, delta] of byRate) {
-					const amount = Math.round(delta * ratio);
+					const amount =
+						Math.sign(delta * ratio) * Math.round(Math.abs(delta * ratio));
 					gross +=
 						amount +
 						(rate > 0
-							? Math.sign(amount) * Math.floor((Math.abs(amount) * rate) / 100)
+							? Math.sign(amount) * Math.round((Math.abs(amount) * rate) / 100)
 							: 0);
 				}
 				return gross;
@@ -555,16 +556,31 @@ describe.skipIf(skip !== null)(
 							invoice.total - invoice.amount_paid,
 						);
 					}
+					const scaledByRate = new Map<number, number>();
+					const taxByRate = new Map<number, number>();
 					for (const line of own) {
 						if (!line.price_id) continue;
 						const price = prices.find((entry) => entry.id === line.price_id)!;
 						expect(line.amount, `${context}\nline amount`).toBe(
 							price.unit * line.quantity,
 						);
-						expect(line.tax_amount, `${context}\nline tax`).toBe(
-							Math.floor(
-								((line.amount - line.discount_amount) * price.tax) / 100,
-							),
+						const scaled = (line.amount - line.discount_amount) * price.tax;
+						expect(
+							Math.abs(line.tax_amount * 100 - scaled),
+							`${context}\nline tax`,
+						).toBeLessThan(100);
+						scaledByRate.set(
+							price.tax,
+							(scaledByRate.get(price.tax) ?? 0) + scaled,
+						);
+						taxByRate.set(
+							price.tax,
+							(taxByRate.get(price.tax) ?? 0) + line.tax_amount,
+						);
+					}
+					for (const [rate, scaled] of scaledByRate) {
+						expect(taxByRate.get(rate), `${context}\ninvoice tax`).toBe(
+							Math.sign(scaled) * Math.round(Math.abs(scaled) / 100),
 						);
 					}
 				}
