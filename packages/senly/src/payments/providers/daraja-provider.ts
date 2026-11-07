@@ -9,6 +9,7 @@ import type {
 } from "@/core/providers/daraja/types";
 import { enqueuePaymentInitiation } from "@/core/queue/queues/jobs";
 
+import { initiationAttempt } from "../initiation-attempt";
 import type {
 	NormalizedReversalAck,
 	NormalizedTransactionState,
@@ -85,6 +86,7 @@ export const createDarajaProvider = (
 				currency: intent.currency,
 				description: intent.description ?? undefined,
 				account_reference: stkAccountReference(intent),
+				initiation_attempt: initiationAttempt(intent),
 			});
 		},
 	};

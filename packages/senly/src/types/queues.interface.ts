@@ -27,6 +27,7 @@ export interface PaymentInitiationJobData {
 	currency: string;
 	description?: string;
 	account_reference?: string;
+	initiation_attempt?: string;
 }
 
 export interface PaymentCallbackJobData {
