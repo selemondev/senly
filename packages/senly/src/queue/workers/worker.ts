@@ -115,6 +115,11 @@ import type {
 	NormalizedTransactionState,
 } from "@/core/payments/provider-registry";
 import { createDarajaProvider } from "@/core/payments/providers/daraja-provider";
+import {
+	claimReversalRequest,
+	isReversalRequestOutstanding,
+	REVERSAL_REQUESTED_AT,
+} from "@/core/payments/refund-reversal-claim";
 import { ProviderCapability, paymentRegistry } from "@/core/payments/registry";
 import { sweepIntent } from "@/core/payments/status-sweeper";
 import {
@@ -2626,43 +2631,6 @@ const reverseRefund = async (
 		},
 	});
 };
-
-const REVERSAL_REQUESTED_AT = "reversal_requested_at_ms";
-
-export const isReversalRequestOutstanding = (refund: {
-	provider_metadata: unknown;
-}) =>
-	z
-		.object({ [REVERSAL_REQUESTED_AT]: z.number() })
-		.safeParse(refund.provider_metadata).success;
-
-const claimReversalRequest = (
-	adapter: DBAdapter,
-	internalAdapter: InternalAdapter,
-	refundId: string,
-) =>
-	runWithTransaction(adapter, async () => {
-		const current = await internalAdapter.lockRefund(refundId);
-		if (
-			!current ||
-			current.status !== RefundStatus.PROCESSING ||
-			isReversalRequestOutstanding(current)
-		) {
-			return null;
-		}
-		const metadata = (current.provider_metadata ?? {}) as Record<
-			string,
-			unknown
-		>;
-		const attempts = z.number().int().safeParse(metadata.reversal_attempts);
-		return internalAdapter.updateRefund(refundId, {
-			provider_metadata: {
-				...metadata,
-				[REVERSAL_REQUESTED_AT]: realClock.now().getTime(),
-				reversal_attempts: (attempts.success ? attempts.data : 0) + 1,
-			},
-		});
-	});
 
 export const markRefundInitiationExhausted = async (
 	context: PaymentContext,
