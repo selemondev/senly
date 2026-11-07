@@ -166,30 +166,35 @@ export const createDiscount = (rateLimiter: RateLimiters) =>
 										value: {
 											type: "integer",
 											minimum: 1,
+											maximum: 2147483647,
 											description:
 												"The discount value. For FIXED_AMOUNT, this is in the smallest currency unit. For PERCENTAGE, this is 1-100.",
 										},
 										minimum_amount: {
 											type: "integer",
 											minimum: 0,
+											maximum: 2147483647,
 											description:
 												"Minimum order amount (in smallest currency unit) required to apply this discount.",
 										},
 										maximum_discount_amount: {
 											type: "integer",
 											minimum: 0,
+											maximum: 2147483647,
 											description:
 												"Maximum discount amount (in smallest currency unit). Useful for capping percentage discounts.",
 										},
 										max_uses: {
 											type: "integer",
 											minimum: 1,
+											maximum: 2147483647,
 											description:
 												"Maximum total number of times this discount can be redeemed across all customers.",
 										},
 										max_uses_per_customer: {
 											type: "integer",
 											minimum: 1,
+											maximum: 2147483647,
 											default: 1,
 											description:
 												"Maximum number of times a single customer can redeem this discount.",
@@ -204,6 +209,7 @@ export const createDiscount = (rateLimiter: RateLimiters) =>
 										duration_in_months: {
 											type: "integer",
 											minimum: 1,
+											maximum: 2147483647,
 											description:
 												"Number of months the discount applies. Required when duration is REPEATING.",
 										},

@@ -12,6 +12,7 @@ const ProductIdSchema = publicIdSchema("prod");
 const PriceIdSchema = publicIdSchema("price");
 const CustomerIdSchema = publicIdSchema("cus");
 const TimestampSchema = z.number().int();
+const ColumnIntegerSchema = z.number().int().max(2_147_483_647);
 const DiscountIdRequestSchema = z.object({
 	id: DiscountIdSchema,
 });
@@ -22,13 +23,13 @@ export const discountCreateRequestSchema = z
 		name: z.string().max(255).optional(),
 		description: z.string().optional(),
 		type: DiscountTypeSchema.default(Discount.FIXED_AMOUNT),
-		value: z.number().int().positive(),
-		minimum_amount: z.number().int().min(0),
-		maximum_discount_amount: z.number().int().min(0),
-		max_uses: z.number().int().positive().optional(),
-		max_uses_per_customer: z.number().int().positive().default(1),
+		value: ColumnIntegerSchema.positive(),
+		minimum_amount: ColumnIntegerSchema.min(0),
+		maximum_discount_amount: ColumnIntegerSchema.min(0),
+		max_uses: ColumnIntegerSchema.positive().optional(),
+		max_uses_per_customer: ColumnIntegerSchema.positive().default(1),
 		duration: DiscountDurationSchema.default(DiscountDuration.ONCE),
-		duration_in_months: z.number().int().positive().optional(),
+		duration_in_months: ColumnIntegerSchema.positive().optional(),
 		starts_at: TimestampSchema.optional(),
 		expires_at: TimestampSchema.optional(),
 		applies_to_all_products: z.boolean().default(false),
