@@ -656,7 +656,8 @@ export const updateInvoice = (rateLimiter: RateLimiters) =>
 										days_until_due: { type: "integer", minimum: 1 },
 										auto_advance: {
 											type: "boolean",
-											description: "Whether to auto-finalize and auto-charge.",
+											description:
+												"Whether to auto-finalize and auto-charge, and send due-date reminders.",
 										},
 										metadata: {
 											type: "object",
@@ -961,7 +962,7 @@ export const finalizeInvoice = (rateLimiter: RateLimiters) =>
 										auto_advance: {
 											type: "boolean",
 											description:
-												"Whether to auto-charge the invoice after finalizing.",
+												"Whether to auto-charge the invoice after finalizing, and send due-date reminders.",
 										},
 									},
 								},
