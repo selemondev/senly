@@ -5,11 +5,19 @@ import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { openapi } from "@/core/api/utils/openapi";
 import {
+	errorSchema,
 	internalErrorResponse,
 	rateLimitResponse,
 } from "@/core/api/utils/openapi-responses";
 import { stripPrefix } from "@/core/db/utils";
-import type { WebhookDeliveryListRequest } from "@/core/schemas";
+import {
+	replayWebhookDeliveryJob,
+	webhookDeliveryJobData,
+} from "@/core/queue/queues/jobs";
+import type {
+	WebhookDeliveryListRequest,
+	WebhookDeliveryResponse,
+} from "@/core/schemas";
 import {
 	webhookDeliveryListRequestSchema,
 	webhookDeliveryRetrieveRequestSchema,
@@ -139,6 +147,17 @@ export const replayWebhookDelivery = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"404": { description: "Webhook delivery not found" },
+						"409": {
+							description: "Webhook delivery is being sent",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"WEBHOOK_DELIVERY_IN_PROGRESS",
+									]),
+								},
+							},
+						},
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 					},
@@ -146,11 +165,11 @@ export const replayWebhookDelivery = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
+			let result: WebhookDeliveryResponse;
 			try {
-				const result = await ctx.context.internalAdapter.retryWebhookDelivery(
+				result = await ctx.context.internalAdapter.retryWebhookDelivery(
 					stripPrefix(ctx.params.id),
 				);
-				return ctx.json(result, { status: 200 });
 			} catch (error) {
 				if (error instanceof Error && error.message.includes("not found"))
 					throw new ApiError(
@@ -160,5 +179,13 @@ export const replayWebhookDelivery = (rateLimiter: RateLimiters) =>
 					);
 				throw error;
 			}
+			const queues = ctx.context.internalQueues;
+			if (queues) {
+				await replayWebhookDeliveryJob(
+					queues,
+					webhookDeliveryJobData(result, ctx.context.version),
+				);
+			}
+			return ctx.json(result, { status: 200 });
 		},
 	);
