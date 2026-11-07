@@ -20,6 +20,7 @@ import {
 	describe,
 	expect,
 	test,
+	vi,
 } from "vitest";
 
 import {
@@ -806,6 +807,160 @@ describe.skipIf(skip !== null)(
 			});
 
 			expect(await spendableCredits(customer.id)).toBe(0);
+		}, 30_000);
+
+		const fullRefundResult = async (
+			customerId: string,
+			intentId: string,
+			resultContext: PaymentContext = context,
+		) => {
+			const refund = await kit.internalAdapter.createRefund({
+				payment_intent_id: intentId,
+				customer_id: customerId,
+				amount: AMOUNT,
+				currency: Currency.KES,
+				provider: PROVIDER,
+			});
+			await kit.internalAdapter.updateRefundStatusIfCurrent(
+				refund.id,
+				[RefundStatus.PENDING],
+				{ status: RefundStatus.PROCESSING },
+			);
+			return () =>
+				handleRefundResult(
+					{
+						refund_id: refund.id,
+						provider: PROVIDER,
+						provider_account_id: "600000",
+						provider_event_id: `retry-reversal-${refund.id}`,
+						provider_event_payload_hash: `retry-hash-${refund.id}`,
+						result_code: 0,
+						result_description: "Reversal accepted",
+						raw_callback: {},
+					},
+					resultContext,
+					kit.internalAdapter,
+					kit.adapter,
+					DEFAULT_VERSION,
+				);
+		};
+
+		const grantPurchase = async () => {
+			const customer = await seedCustomer();
+			const license = await seedLicenseBenefit();
+			const credits = await seedCreditsBenefit();
+			const intent = await seedPaidIntent(customer.id);
+			await grantBenefitsForPurchase(context, {
+				customerId: customer.id,
+				benefitIds: [license.id, credits.id],
+				paymentIntentId: intent.id,
+			});
+			return { customer, intent };
+		};
+
+		const revokedState = async (customerId: string) => ({
+			statuses: await grantStatuses(customerId),
+			spendable: await spendableCredits(customerId),
+			liveKeys: await liveLicenseKeys(customerId),
+		});
+
+		test("a full refund whose revocation crashed after commit is revoked when its result job runs again", async () => {
+			const { customer, intent } = await grantPurchase();
+			const runResultJob = await fullRefundResult(customer.id, intent.id);
+			const lookup = vi
+				.spyOn(kit.internalAdapter, "findBenefitGrantsByPaymentIntent")
+				.mockRejectedValueOnce(new Error("connection terminated"));
+
+			try {
+				await expect(runResultJob()).rejects.toThrow("connection terminated");
+				await runResultJob();
+			} finally {
+				lookup.mockRestore();
+			}
+
+			expect(await revokedState(customer.id)).toEqual({
+				statuses: [BenefitGrantStatus.REVOKED, BenefitGrantStatus.REVOKED],
+				spendable: 0,
+				liveKeys: 0,
+			});
+		}, 30_000);
+
+		test("a grant that fails to revoke fails the refund result job, and the retry revokes it", async () => {
+			const { customer, intent } = await grantPurchase();
+			const runResultJob = await fullRefundResult(customer.id, intent.id);
+			const revokeKey = vi
+				.spyOn(kit.internalAdapter, "revokeLicenseKeyForGrant")
+				.mockRejectedValueOnce(new Error("lock timeout"));
+
+			try {
+				await expect(runResultJob()).rejects.toThrow("lock timeout");
+				await runResultJob();
+			} finally {
+				revokeKey.mockRestore();
+			}
+
+			expect(await revokedState(customer.id)).toEqual({
+				statuses: [BenefitGrantStatus.REVOKED, BenefitGrantStatus.REVOKED],
+				spendable: 0,
+				liveKeys: 0,
+			});
+		}, 30_000);
+
+		test("an announcement that fails for one revoked grant still announces the others", async () => {
+			const { customer, intent } = await grantPurchase();
+			const announced: string[] = [];
+			const logged: Array<{ operation?: unknown; grantId?: unknown }> = [];
+			const announcingContext = {
+				...context,
+				plugins: [
+					{
+						id: "revoke-listener",
+						plugin: {
+							hooks: {
+								onBenefitRevoked: (event: { benefitGrantId: string }) => {
+									announced.push(event.benefitGrantId);
+								},
+							},
+						},
+						pluginContext: {},
+					},
+				],
+				logger: {
+					...context.logger,
+					error: (
+						_error: unknown,
+						fields?: { details?: (typeof logged)[0] },
+					) => {
+						if (fields?.details) logged.push(fields.details);
+					},
+				},
+			} as unknown as PaymentContext;
+			const runResultJob = await fullRefundResult(
+				customer.id,
+				intent.id,
+				announcingContext,
+			);
+			const benefitLookup = vi
+				.spyOn(kit.internalAdapter, "findBenefitById")
+				.mockRejectedValueOnce(new Error("connection terminated"));
+
+			try {
+				await runResultJob();
+			} finally {
+				benefitLookup.mockRestore();
+			}
+
+			const grantIds = (
+				await kit.internalAdapter.findBenefitGrantsByPaymentIntent(intent.id)
+			).map((grant) => grant.id);
+			const failed = logged.filter(
+				(details) => details.operation === "benefit_revoke_announce_failed",
+			);
+			expect(announced).toHaveLength(1);
+			expect(failed).toHaveLength(1);
+			expect([...announced, failed[0]?.grantId].sort()).toEqual(
+				[...grantIds].sort(),
+			);
 		}, 30_000);
 
 		test("a fully refunded purchase whose grant lands late grants nothing", async () => {
