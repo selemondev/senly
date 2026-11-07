@@ -31,6 +31,9 @@ export const customerMeterCreditConsumptionSchema: any = pgTable(
 		meterId: uuid("meter_id").notNull(),
 		invoiceId: uuid("invoice_id").notNull(),
 		amount: bigint("amount", { mode: "number" }).notNull(),
+		balanceSequence: bigint("balance_sequence", { mode: "number" })
+			.notNull()
+			.default(0),
 		idempotencyKey: varchar("idempotency_key", { length: 255 }).notNull(),
 		createdAt: timestamp("created_at", {
 			precision: 6,
