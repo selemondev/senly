@@ -18,6 +18,7 @@ export enum ProviderCapability {
 
 export interface ProviderInitiationContext {
 	queues: InternalQueues;
+	delayMs?: number;
 }
 
 export interface ProviderStatusQuery {
