@@ -36,9 +36,9 @@ import { stripPrefix } from "@/core/db/utils";
 import {
 	claimIdempotencyRecord,
 	completeIdempotencyRecord,
-	failIdempotencyRecord,
 	hashIdempotencyRequest,
 	readIdempotencyKey,
+	settleIdempotencyFailure,
 	violatesConstraint,
 } from "@/core/idempotency";
 import { isWholeShillingAmount } from "@/core/payments/money-scale";
@@ -346,22 +346,14 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 					},
 				);
 			} catch (error) {
+				let refusal = error;
 				if (violatesConstraint(error, "refunds_in_flight_idx")) {
-					if (acquiredIdempotencyRecordId) {
-						await failIdempotencyRecord(ctx.context, {
-							recordId: acquiredIdempotencyRecordId,
-							lockToken: acquiredIdempotencyLockToken!,
-							errorBody: { message: "refund already in flight" },
-						});
-					}
-					throw new ApiError(
+					refusal = new ApiError(
 						`A refund is already in flight for payment intent ${payment_intent_id}`,
 						"REFUND_ALREADY_IN_FLIGHT",
 						409,
 					);
-				}
-
-				if (violatesConstraint(error, "refunds_idempotency_key_idx")) {
+				} else if (violatesConstraint(error, "refunds_idempotency_key_idx")) {
 					const existing =
 						await ctx.context.internalAdapter.findRefundByIdempotencyKey(
 							idempotencyKey,
@@ -386,31 +378,20 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 							status: 201,
 						});
 					}
-
-					if (acquiredIdempotencyRecordId) {
-						await failIdempotencyRecord(ctx.context, {
-							recordId: acquiredIdempotencyRecordId,
-							lockToken: acquiredIdempotencyLockToken!,
-							errorBody: { message: "idempotency key already in use" },
-						});
-						acquiredIdempotencyRecordId = null;
-						acquiredIdempotencyLockToken = null;
-					}
-					throw new IdempotencyKeyReuseError(
+					refusal = new IdempotencyKeyReuseError(
 						`refund.create:${payment_intent_id}`,
 					);
 				}
 
 				if (acquiredIdempotencyRecordId) {
-					await failIdempotencyRecord(ctx.context, {
+					throw await settleIdempotencyFailure(ctx.context, {
 						recordId: acquiredIdempotencyRecordId,
 						lockToken: acquiredIdempotencyLockToken!,
-						errorBody: {
-							message: error instanceof Error ? error.message : String(error),
-						},
+						error: refusal,
+						requestId: ctx.context.requestId,
 					});
 				}
-				throw error;
+				throw refusal;
 			}
 		},
 	);

@@ -1762,7 +1762,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 					},
 				);
 			} catch (error) {
-				await idempotency?.fail(error);
+				const refusal = idempotency ? await idempotency.fail(error) : error;
 				emitInvoiceFailure(ctx, {
 					type: "invoice.pay_failed",
 					route: "/invoices/:id/pay",
@@ -1773,7 +1773,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 						payment_method_id: payment_method_id ?? null,
 					},
 				});
-				throw error;
+				throw refusal;
 			}
 		},
 	);
