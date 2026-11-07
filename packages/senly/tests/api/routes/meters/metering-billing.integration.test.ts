@@ -271,6 +271,91 @@ describe.skipIf(skip !== null)("metered billing (real PostgreSQL)", () => {
 		expect(Number(consumed[0]?.total)).toBe(10);
 	});
 
+	const renewalThatSpentCredits = async (credits: number) => {
+		const product = await seedProduct();
+		const meter = await seedMeter();
+		const price = await seedMeteredPrice(product.id, meter.id, 100);
+		const customer = await seedCustomer();
+		const subscription = await subscribe(customer.id, [
+			{ price_id: price.id, quantity: 1 },
+		]);
+		await setPeriod(subscription.id, openPeriod.start, openPeriod.end);
+		if (credits > 0) {
+			await kit.internalAdapter.insertCustomerMeterCredit({
+				customer_id: customer.id,
+				meter_id: meter.id,
+				amount: credits,
+			});
+		}
+		await recordEvent(
+			customer.external_id!,
+			meter.event_name,
+			10,
+			new Date(Date.now() - 3_600_000),
+		);
+		const renewal = await closePeriod(subscription.id);
+		return { customer, meter, invoice: renewal.invoice };
+	};
+
+	const availableCredits = async (customerId: string, meterId: string) => {
+		const { rows } = await kit.pool.query<{ available: string }>(
+			"select available from customer_meter_credit_balances where customer_id = $1 and meter_id = $2",
+			[stripPrefix(customerId), stripPrefix(meterId)],
+		);
+		return Number(rows[0]?.available ?? 0);
+	};
+
+	const creditAdjustments = async (customerId: string) => {
+		const { rows } = await kit.pool.query<{ amount: string; reason: string }>(
+			"select amount, reason from customer_meter_credit_adjustments where customer_id = $1",
+			[stripPrefix(customerId)],
+		);
+		return rows.map(({ amount, reason }) => ({
+			amount: Number(amount),
+			reason,
+		}));
+	};
+
+	test("voiding an invoice gives back the meter credits it consumed", async () => {
+		const { customer, meter, invoice } = await renewalThatSpentCredits(4);
+		expect(await availableCredits(customer.id, meter.id)).toBe(0);
+
+		const voided = await kit.internalAdapter.voidInvoice(invoice.id);
+
+		expect(voided?.status).toBe("VOID");
+		expect(await availableCredits(customer.id, meter.id)).toBe(4);
+		expect(await creditAdjustments(customer.id)).toEqual([
+			{ amount: 4, reason: "invoice_voided" },
+		]);
+	});
+
+	test("12 concurrent voids of one invoice give its credits back once", async () => {
+		const { customer, meter, invoice } = await renewalThatSpentCredits(4);
+
+		const results = await Promise.all(
+			Array.from({ length: 12 }, () =>
+				kit.internalAdapter.voidInvoice(invoice.id),
+			),
+		);
+
+		expect(results.filter((result) => result?.status === "VOID")).toHaveLength(
+			1,
+		);
+		expect(await availableCredits(customer.id, meter.id)).toBe(4);
+		expect(await creditAdjustments(customer.id)).toEqual([
+			{ amount: 4, reason: "invoice_voided" },
+		]);
+	});
+
+	test("voiding an invoice that spent no credits leaves the balance alone", async () => {
+		const { customer, meter, invoice } = await renewalThatSpentCredits(0);
+
+		await kit.internalAdapter.voidInvoice(invoice.id);
+
+		expect(await availableCredits(customer.id, meter.id)).toBe(0);
+		expect(await creditAdjustments(customer.id)).toEqual([]);
+	});
+
 	test("a zero-usage metered line stores quantity 0", async () => {
 		const product = await seedProduct();
 		const meter = await seedMeter();
