@@ -54,6 +54,8 @@ export const DARAJA_REVERSAL_ERROR_CODES: ReadonlyMap<
 	["1", "reversal_insufficient_balance"],
 	["2001", "initiator_rejected"],
 	["8006", "security_credential_locked"],
+	["R000001", "refund_exceeds_refundable"],
+	["R000002", "reversal_missing_transaction"],
 ]);
 
 export const DARAJA_ERROR_ADAPTER: ProviderAdapter = {

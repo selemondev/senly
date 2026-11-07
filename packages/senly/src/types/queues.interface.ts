@@ -73,7 +73,7 @@ export interface RefundResultJobData {
 	provider_account_id: string;
 	provider_event_id: string;
 	provider_event_payload_hash: string;
-	result_code: number;
+	result_code: number | string;
 	result_description: string;
 	provider_transaction_id?: string;
 	raw_callback: Record<string, unknown>;
