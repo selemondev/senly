@@ -28,6 +28,7 @@ export const customerMeterCreditBalanceSchema: any = pgTable(
 		customerId: uuid("customer_id").notNull(),
 		meterId: uuid("meter_id").notNull(),
 		available: bigint("available", { mode: "number" }).notNull().default(0),
+		sequence: bigint("sequence", { mode: "number" }).notNull().default(0),
 		updatedAt: timestamp("updated_at", {
 			precision: 6,
 			withTimezone: true,
