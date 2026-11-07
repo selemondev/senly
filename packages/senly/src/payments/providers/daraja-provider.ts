@@ -76,18 +76,22 @@ export const createDarajaProvider = (
 			};
 			return ack;
 		},
-		initiate: async ({ queues }, intent) => {
-			await enqueuePaymentInitiation(queues, {
-				payment_intent_id: intent.id,
-				provider: PaymentProviders.DARAJA,
-				provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
-				phone_number: intent.phone_number,
-				amount: intent.amount,
-				currency: intent.currency,
-				description: intent.description ?? undefined,
-				account_reference: stkAccountReference(intent),
-				initiation_attempt: initiationAttempt(intent),
-			});
+		initiate: async ({ queues, delayMs }, intent) => {
+			await enqueuePaymentInitiation(
+				queues,
+				{
+					payment_intent_id: intent.id,
+					provider: PaymentProviders.DARAJA,
+					provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
+					phone_number: intent.phone_number,
+					amount: intent.amount,
+					currency: intent.currency,
+					description: intent.description ?? undefined,
+					account_reference: stkAccountReference(intent),
+					initiation_attempt: initiationAttempt(intent),
+				},
+				delayMs ? { delay: delayMs } : undefined,
+			);
 		},
 	};
 };
