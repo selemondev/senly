@@ -8888,6 +8888,18 @@ export const createInternalAdapter = (
 			return results.map(refundResponse);
 		},
 
+		touchProcessingRefunds: async (refundIds) => {
+			if (refundIds.length === 0) return 0;
+			return updateMany(
+				"refunds",
+				[
+					{ field: "id", value: refundIds, operator: "in" },
+					{ field: "status", value: RefundStatus.PROCESSING },
+				],
+				{ updated_at: realClock.now() },
+			);
+		},
+
 		updateRefund: async (
 			refundId: string,
 			data: {
