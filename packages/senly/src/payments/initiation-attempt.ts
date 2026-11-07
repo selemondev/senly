@@ -12,6 +12,11 @@ const initiationMetadataSchema = z
 		initiation_sent_attempt: z.string().nullable().optional().catch(undefined),
 		prompt_attempt: z.string().nullable().optional().catch(undefined),
 		prompt_sent_at: z.string().optional().catch(undefined),
+		initiation_outcome: z.string().optional().catch(undefined),
+		earlier_checkout_request_ids: z
+			.array(z.string())
+			.optional()
+			.catch(undefined),
 	})
 	.catch({});
 
@@ -75,3 +80,19 @@ export const claimedInitiationMetadata = (
 				initiation_sent_at: sentAt.toISOString(),
 			}
 		: null;
+
+export const earlierCheckoutRequestIds = (intent: IntentMetadata) =>
+	initiationMetadataSchema.parse(intent.provider_metadata)
+		.earlier_checkout_request_ids ?? [];
+
+export const awaitsUnrecordedStkPrompt = (
+	intent: Pick<
+		PaymentIntentResponse,
+		"provider_metadata" | "provider_transaction_id"
+	>,
+) =>
+	stkAttemptState(intent, initiationAttempt(intent)) ===
+		"sent_without_prompt" ||
+	(!intent.provider_transaction_id &&
+		initiationMetadataSchema.parse(intent.provider_metadata)
+			.initiation_outcome === "unknown");

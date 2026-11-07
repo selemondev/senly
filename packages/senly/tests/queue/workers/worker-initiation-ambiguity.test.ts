@@ -103,7 +103,7 @@ describe("handlePaymentInitiation ambiguity", () => {
 			message:
 				"M-PESA did not confirm whether it received the payment request.",
 			action:
-				"Wait for the status check to settle the payment. Do not send another request until it does.",
+				"Wait for the payment to settle: a callback for the prompt is verified with an STK query, and without one the payment fails after 5 minutes. Do not send another request until then.",
 			agent: {
 				retry: "none",
 				needs_customer: false,
