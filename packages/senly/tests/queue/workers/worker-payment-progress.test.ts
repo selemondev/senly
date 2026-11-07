@@ -9,6 +9,7 @@ import {
 import type { SenlyRuntimeEvent } from "@/core/runtime/events";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import type { InternalAdapter } from "@/core/types/context";
+import { withInitiationClaim } from "@/test-support/initiation-claim";
 
 const PHONE = "254712343813";
 const CHECKOUT_REQUEST_ID = "ws_CO_31102026162045123456789";
@@ -31,7 +32,7 @@ const makeContext = () => {
 
 const makeAdapter = () => {
 	const updates: Array<Record<string, unknown>> = [];
-	return {
+	return withInitiationClaim({
 		updates,
 		findPaymentIntentById: async () => ({
 			id: "pi_1",
@@ -46,7 +47,7 @@ const makeAdapter = () => {
 		updatePaymentIntent: async (_id: string, data: Record<string, unknown>) => {
 			updates.push(data);
 		},
-	};
+	});
 };
 
 const initiationJob = {
@@ -139,7 +140,7 @@ describe("payment progress events", () => {
 			},
 		]);
 		expect(JSON.stringify(events)).not.toContain("712343813");
-		expect(adapter.updates[0]?.provider_metadata).toMatchObject({
+		expect(adapter.updates.at(-1)?.provider_metadata).toMatchObject({
 			prompt_sent_at: expect.any(String),
 		});
 	});

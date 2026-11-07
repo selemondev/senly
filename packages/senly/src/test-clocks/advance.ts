@@ -5,6 +5,7 @@ import type { Job } from "bullmq";
 import { expireOpenCheckoutSession } from "@/core/checkout/expire-session";
 import { fixedClock, runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
+import { initiationAttempt } from "@/core/payments/initiation-attempt";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { DUNNING_MAX_ATTEMPTS } from "@/core/queue/queues/jobs";
 import {
@@ -199,6 +200,7 @@ const runDueEvent = async (
 					provider: intent.provider,
 					provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
 					provider_transaction_id: intent.provider_transaction_id,
+					initiation_attempt: initiationAttempt(intent),
 					attempt: STATUS_CHECK_MAX_ATTEMPTS,
 					max_attempts: STATUS_CHECK_MAX_ATTEMPTS,
 				},

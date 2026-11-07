@@ -10,6 +10,7 @@ import {
 } from "@/core/queue/workers/worker";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import type { InternalAdapter } from "@/core/types/context";
+import { withInitiationClaim } from "@/test-support/initiation-claim";
 
 const workerContext = {
 	runtimeEvents: createRuntimeEvents(),
@@ -27,7 +28,7 @@ const openBreakers = () => {
 
 const makeIntentAdapter = (testClockId: string | null) => {
 	const updates: Array<Record<string, unknown>> = [];
-	return {
+	return withInitiationClaim({
 		updates,
 		findPaymentIntentById: async () => ({
 			id: "pi_1",
@@ -44,7 +45,7 @@ const makeIntentAdapter = (testClockId: string | null) => {
 		updatePaymentIntent: async (_id: string, data: Record<string, unknown>) => {
 			updates.push(data);
 		},
-	};
+	});
 };
 
 const makeRefundAdapter = (testClockId: string | null) => {
