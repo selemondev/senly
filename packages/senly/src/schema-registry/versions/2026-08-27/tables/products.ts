@@ -22,7 +22,11 @@ export const productSchema = defineTable(
 		tax: column.integer("tax").default(0).notNull(),
 		deletedAt: column.timestamptz("deleted_at"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
 		productNameUniqueIdxUnique: unique("product_name_unique_idx")

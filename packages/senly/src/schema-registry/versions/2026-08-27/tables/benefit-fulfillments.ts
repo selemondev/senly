@@ -32,7 +32,11 @@ export const benefitFulfillmentSchema = defineTable(
 		deliveredAt: column.timestamptz("delivered_at"),
 		metadata: column.json("metadata"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
 		benefitFulfillmentsGrantIdxIndex: index(

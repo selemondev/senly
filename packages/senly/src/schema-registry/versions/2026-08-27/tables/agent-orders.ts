@@ -79,7 +79,11 @@ export const agentOrderSchema = defineTable(
 		invoiceId: column.uuid("invoice_id"),
 		metadata: column.json("metadata").default({}).notNull(),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
 		agentOrdersIdentityIdxIndex: index("agent_orders_identity_idx").on(
