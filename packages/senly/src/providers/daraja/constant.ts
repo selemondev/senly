@@ -6,6 +6,7 @@ import { createProviderLog } from "@senly/logger";
 import { PaymentProviders } from "@senly/shared";
 import { ENV } from "@senly/std-env";
 
+import { DARAJA_CALL_TIMEOUT_MS } from "@/core/circuit-breaker";
 import { realClock } from "@/core/context/clock";
 import type { RedisClient } from "@/core/types/redis";
 import { $tokenFetch } from "@/core/utils/fetch";
@@ -30,6 +31,8 @@ const MAX_RETRY_DELAY = 10000;
 const FAILURE_COOLDOWN = 30 * 1000;
 const EXPIRY_MARGIN = 60 * 1000;
 const SHARED_REFRESH_LEASE = 30 * 1000;
+const SHARED_REFRESH_WAIT = 10 * 1000;
+const TOKEN_ACQUIRE_BUDGET = DARAJA_CALL_TIMEOUT_MS - 2 * 1000;
 const SHARED_POLL_INTERVAL = 200;
 
 type SharedStore = {
@@ -43,6 +46,7 @@ let token: TokenData | null = null;
 let pendingFetch: Promise<string> | null = null;
 let lastFailure: { error: ApiError; at: number } | null = null;
 let sharedStore: SharedStore | null = null;
+const leaseWaitTimeouts = new WeakSet<ApiError>();
 
 const isStale = (cached: TokenData): boolean => {
 	return (
@@ -94,7 +98,7 @@ const requestToken = async (credentials: string): Promise<TokenAttempt> => {
 	}
 };
 
-const fetchToken = async (): Promise<string> => {
+const fetchToken = async (deadline: number): Promise<string> => {
 	const credentials = Buffer.from(
 		`${ENV.DARAJA_CONSUMER_KEY}:${ENV.DARAJA_CONSUMER_SECRET}`,
 	).toString("base64");
@@ -102,17 +106,22 @@ const fetchToken = async (): Promise<string> => {
 	for (let attempt = 0; ; attempt += 1) {
 		const result = await requestToken(credentials);
 		if ("accessToken" in result) return result.accessToken;
-		if (!result.retryable || attempt >= config.maxRetries) {
+		const delay = Math.min(config.retryDelay * 2 ** attempt, MAX_RETRY_DELAY);
+		if (
+			!result.retryable ||
+			attempt >= config.maxRetries ||
+			realClock.now().getTime() + delay + config.timeout > deadline
+		) {
 			throw tokenFetchFailure(
 				`DARAJA ACCESS TOKEN FETCH REQUEST FAILURE: ${result.reason}`,
 			);
 		}
-		await sleep(Math.min(config.retryDelay * 2 ** attempt, MAX_RETRY_DELAY));
+		await sleep(delay);
 	}
 };
 
-const issueToken = async (): Promise<TokenData> => {
-	const accessToken = await fetchToken();
+const issueToken = async (deadline: number): Promise<TokenData> => {
+	const accessToken = await fetchToken(deadline);
 	return {
 		access_token: accessToken,
 		expiresAt: realClock.now().getTime() + config.ttl,
@@ -163,6 +172,7 @@ const errorCodeOf = (cause: unknown): string => {
 const issueWithoutRedis = (
 	unavailable: RedisUnavailable,
 	keys: SharedKeys,
+	deadline: number,
 ): Promise<TokenData> => {
 	createProviderLog({
 		action: "daraja.token.redis_unavailable",
@@ -173,13 +183,14 @@ const issueWithoutRedis = (
 			consumer_key_fingerprint: keys.scope,
 		},
 	}).warn("Daraja access token issued without Redis sharing");
-	return issueToken();
+	return issueToken(deadline);
 };
 
 const refreshSharedToken = async (
 	store: SharedStore,
 	keys: SharedKeys,
 	lease: string,
+	deadline: number,
 ): Promise<TokenData> => {
 	try {
 		const current = await fromRedis(() => store.get<TokenData>(keys.token));
@@ -190,7 +201,7 @@ const refreshSharedToken = async (
 		) {
 			return current;
 		}
-		const issued = await issueToken().catch(async (error: unknown) => {
+		const issued = await issueToken(deadline).catch(async (error: unknown) => {
 			const message = error instanceof Error ? error.message : String(error);
 			await fromRedis(() => store.set(keys.failure, message, FAILURE_COOLDOWN));
 			throw error;
@@ -208,13 +219,19 @@ const refreshSharedToken = async (
 	}
 };
 
-const sharedToken = async (store: SharedStore): Promise<TokenData> => {
+const sharedToken = async (
+	store: SharedStore,
+	deadline: number,
+): Promise<TokenData> => {
 	const keys = sharedKeys();
-	const deadline = realClock.now().getTime() + SHARED_REFRESH_LEASE;
+	const waitDeadline = Math.min(
+		realClock.now().getTime() + SHARED_REFRESH_WAIT,
+		deadline,
+	);
 	for (;;) {
 		const shared = await fromRedis(() => store.get<TokenData>(keys.token));
 		if (shared instanceof RedisUnavailable) {
-			return issueWithoutRedis(shared, keys);
+			return issueWithoutRedis(shared, keys, deadline);
 		}
 		if (shared !== null) {
 			if (!isStale(shared)) return shared;
@@ -227,20 +244,26 @@ const sharedToken = async (store: SharedStore): Promise<TokenData> => {
 			store.setIfAbsent(keys.lease, lease, SHARED_REFRESH_LEASE),
 		);
 		if (acquired instanceof RedisUnavailable) {
-			return issueWithoutRedis(acquired, keys);
+			return issueWithoutRedis(acquired, keys, deadline);
 		}
-		if (acquired) return refreshSharedToken(store, keys, lease);
-		if (realClock.now().getTime() >= deadline) {
-			throw tokenFetchFailure(
+		if (acquired) return refreshSharedToken(store, keys, lease, deadline);
+		if (realClock.now().getTime() >= waitDeadline) {
+			const timedOut = tokenFetchFailure(
 				"DARAJA ACCESS TOKEN FETCH REQUEST FAILURE: another process held the refresh lease too long",
 			);
+			leaseWaitTimeouts.add(timedOut);
+			throw timedOut;
 		}
 		await sleep(SHARED_POLL_INTERVAL);
 	}
 };
 
-const obtainToken = (): Promise<TokenData> =>
-	sharedStore === null ? issueToken() : sharedToken(sharedStore);
+const obtainToken = (): Promise<TokenData> => {
+	const deadline = realClock.now().getTime() + TOKEN_ACQUIRE_BUDGET;
+	return sharedStore === null
+		? issueToken(deadline)
+		: sharedToken(sharedStore, deadline);
+};
 
 export const shareDarajaTokenThrough = (redis: RedisClient | null): void => {
 	sharedStore =
@@ -292,7 +315,9 @@ export const getToken = async (): Promise<string> => {
 				return issued.access_token;
 			},
 			(error: ApiError) => {
-				lastFailure = { error, at: realClock.now().getTime() };
+				if (!leaseWaitTimeouts.has(error)) {
+					lastFailure = { error, at: realClock.now().getTime() };
+				}
 				const cached = unexpiredToken();
 				if (cached !== null) return cached;
 				throw error;
