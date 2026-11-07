@@ -914,6 +914,10 @@ const subscriptionResponse = (
 		created_at: Math.floor(result.created_at.getTime() / 1000),
 		updated_at: toUnix(result.updated_at),
 		test_clock_id: testClockRef(result.test_clock_id),
+		unapplied_credit: Math.max(
+			0,
+			-(result.pending_proration_adjustment + result.pending_proration_tax),
+		),
 	};
 };
 
@@ -3225,9 +3229,9 @@ export const createInternalAdapter = (
 			}
 			if (
 				closing &&
-				pendingNet === 0 &&
-				pendingTax === 0 &&
-				lineItemsData.every((line) => line.amount === 0)
+				lineItemsData.every((line) => line.amount === 0) &&
+				((pendingNet === 0 && pendingTax === 0) ||
+					(closing.keepUnplacedCredit && pendingNet + pendingTax < 0))
 			) {
 				return null;
 			}
@@ -6218,6 +6222,10 @@ export const createInternalAdapter = (
 					endedAt: result.ended_at,
 					keepUnplacedCredit: data?.keep_unplaced_credit ?? false,
 				});
+				result =
+					(await findOne("subscriptions", [
+						{ field: "id", value: subscriptionId },
+					])) ?? result;
 			}
 
 			return {
