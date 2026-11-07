@@ -1126,6 +1126,8 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 						return pendingResponse();
 					}
 
+					const queues = requirePayQueues(ctx);
+
 					let createdPaymentIntent: Awaited<
 						ReturnType<typeof internalAdapter.createPaymentIntent>
 					>;
@@ -1271,7 +1273,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 
 					await initiateProviderPaymentOrFail(
 						ctx.context,
-						requirePayQueues(ctx),
+						queues,
 						confirmedPaymentIntent,
 					);
 
