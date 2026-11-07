@@ -1,6 +1,19 @@
 import { Currency, PaymentIntentStatus, PaymentProviders } from "@senly/shared";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vitest";
 
+import { stripPrefix } from "@/core/db/utils";
+import { paymentRegistry } from "@/core/payments/registry";
+import { handlePaymentStatusPoll } from "@/core/queue/workers/worker";
+import type { InternalQueues } from "@/core/types/queues.interface";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -56,6 +69,88 @@ describe.skipIf(skip !== null)(
 		it("stores the external CheckoutRequestID verbatim (no prefix stripping)", async () => {
 			const intent = await seedProcessingIntent();
 			expect(intent.provider_transaction_id).toBe(CHECKOUT_REQUEST_ID);
+		});
+	},
+);
+
+describe.skipIf(skip !== null)(
+	"status poll — candidate selection (real Postgres)",
+	() => {
+		let kit: TestDatabase;
+
+		beforeAll(async () => {
+			kit = await createTestDatabase();
+		}, 120_000);
+
+		afterAll(async () => {
+			await kit?.teardown();
+		});
+
+		beforeEach(async () => {
+			await kit.reset();
+		});
+
+		afterEach(() => {
+			vi.restoreAllMocks();
+		});
+
+		it("reaches a stale STK intent behind 100 older intents that have no CheckoutRequestID", async () => {
+			const customer = await kit.internalAdapter.createCustomer({
+				email: `poll-${Date.now()}@example.com`,
+				first_name: "Wanjiru",
+			});
+			const createIntent = () =>
+				kit.internalAdapter.createPaymentIntent({
+					amount: 1_000,
+					currency: Currency.KES,
+					phone_number: "+254700000000",
+					customer_id: customer.id,
+					provider: PaymentProviders.DARAJA,
+				});
+			for (let i = 0; i < 100; i += 1) await createIntent();
+			await kit.pool.query(
+				"update payment_intents set updated_at = now() - interval '2 hours'",
+			);
+			const stk = await createIntent();
+			await kit.pool.query(
+				`update payment_intents
+				   set status = 'PROCESSING', provider_transaction_id = 'ws_CO_lost',
+				       updated_at = now() - interval '10 minutes'
+				 where id = $1`,
+				[stripPrefix(stk.id)],
+			);
+
+			const queried: string[] = [];
+			vi.spyOn(paymentRegistry, "resolve").mockReturnValue({
+				queryStatus: async ({
+					providerTransactionId,
+				}: {
+					providerTransactionId: string;
+				}) => {
+					queried.push(providerTransactionId);
+					return {
+						status: null,
+						providerReference: providerTransactionId,
+						amount: null,
+						raw: {},
+					};
+				},
+			} as never);
+
+			const summary = await handlePaymentStatusPoll(
+				kit.internalAdapter,
+				{} as InternalQueues,
+				{
+					staleBefore: new Date(Date.now() - 5 * 60_000),
+					limit: 100,
+					onError: () => {},
+				},
+			);
+
+			expect({ summary, queried }).toEqual({
+				summary: { candidates: 1, polled: 1, errored: 0 },
+				queried: ["ws_CO_lost"],
+			});
 		});
 	},
 );

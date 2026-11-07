@@ -1,8 +1,4 @@
-import {
-	PaymentIntentStatus,
-	RefundStatus,
-	TransactionStatus,
-} from "@senly/shared";
+import { RefundStatus, TransactionStatus } from "@senly/shared";
 
 import type { PaymentIntentResponse } from "@/core/schemas";
 
@@ -10,37 +6,6 @@ import type {
 	NormalizedTransactionState,
 	PaymentProvider,
 } from "./provider-registry";
-
-const NON_TERMINAL_STATUSES: readonly PaymentIntentStatus[] = [
-	PaymentIntentStatus.REQUIRES_CONFIRMATION,
-	PaymentIntentStatus.PROCESSING,
-	PaymentIntentStatus.REQUIRES_ACTION,
-];
-const NON_TERMINAL_SET = new Set(NON_TERMINAL_STATUSES);
-
-export interface StaleIntentCandidate {
-	id: string;
-	status: PaymentIntentStatus;
-	providerTransactionId: string | null;
-	updatedAtMs: number;
-}
-
-export interface SelectStaleOptions {
-	now: number;
-	thresholdMs: number;
-}
-
-export const selectStaleIntents = <T extends StaleIntentCandidate>(
-	candidates: readonly T[],
-	{ now, thresholdMs }: SelectStaleOptions,
-): T[] =>
-	candidates.filter(
-		(candidate) =>
-			NON_TERMINAL_SET.has(candidate.status) &&
-			candidate.providerTransactionId !== null &&
-			candidate.providerTransactionId !== "" &&
-			now - candidate.updatedAtMs >= thresholdMs,
-	);
 
 export type RecoveryDecision =
 	| { action: "none" }
@@ -102,6 +67,11 @@ export const sweepIntent = async (
 
 	return { polled: true, action: decision.action };
 };
+
+export interface SelectStaleOptions {
+	now: number;
+	thresholdMs: number;
+}
 
 export interface StaleRefundCandidate {
 	id: string;
