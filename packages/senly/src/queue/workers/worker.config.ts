@@ -112,7 +112,7 @@ import {
 	handleSubscriptionRenewal,
 	handleSubscriptionResume,
 	handleSubscriptionTrialEnd,
-	markRefundInitiationFailed,
+	markRefundInitiationExhausted,
 } from "./worker";
 
 export interface WorkerDependencies {
@@ -956,21 +956,13 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		}
 
 		if (job.data.type === "refund_initiation") {
-			const refundId = job.data.data.refund_id;
-			const refund = await internalAdapter.findRefundById(refundId);
-			if (!refund) return;
-			await markRefundInitiationFailed(
+			await markRefundInitiationExhausted(
 				deps.context,
 				internalAdapter,
 				adapter,
 				apiVersion,
-				refund,
-				paymentErrorFromCause(
-					refund.provider,
-					err,
-					realClock.now(),
-					"refund_initiation_failed",
-				),
+				job.data.data.refund_id,
+				err,
 			);
 			return;
 		}

@@ -980,6 +980,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		| { claimed: true; paymentIntent: PaymentIntentResponse }
 		| { claimed: false; paymentIntent: PaymentIntentResponse | null }
 	>;
+	lockRefund(refund_id: string): Promise<RefundResponse | null>;
 	findStaleProcessingRefunds(
 		before: Date,
 		limit: number,

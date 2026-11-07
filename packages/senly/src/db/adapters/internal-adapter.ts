@@ -8863,6 +8863,14 @@ export const createInternalAdapter = (
 					paymentIntent: paymentIntentResponse(claimed!),
 				};
 			}),
+		lockRefund: async (refundId) => {
+			const [row] = await findMany(
+				"refunds",
+				[{ field: "id", value: refundId }],
+				{ limit: 1, lock: "update" },
+			);
+			return row ? refundResponse(row) : null;
+		},
 
 		findStaleProcessingRefunds: async (before, limit) => {
 			const results = await findMany(
