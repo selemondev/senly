@@ -52,6 +52,7 @@ import {
 	voidSubscriptionInvoicesInTransaction,
 } from "@/core/invoices/void-invoice";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
+import { withInitiationNotBefore } from "@/core/payments/initiation-attempt";
 import type {
 	SubscriptionCancelRequest,
 	SubscriptionCreateRequest,
@@ -306,6 +307,8 @@ const pendingProrationInvoices = async (
 		);
 };
 
+const PRORATION_PROMPT_SPACING_MS = 60_000;
+
 export const startSubscriptionProrationAutoCharge = async (
 	ctx: SubscriptionRouteContext,
 	subscriptionId: string,
@@ -317,9 +320,16 @@ export const startSubscriptionProrationAutoCharge = async (
 		purposes,
 	);
 	let firstFailure: unknown = null;
+	let livePrompts = 0;
 	for (const invoice of invoices) {
 		try {
-			await chargeProrationInvoice(ctx, subscriptionId, invoice);
+			const queued = await chargeProrationInvoice(
+				ctx,
+				subscriptionId,
+				invoice,
+				livePrompts * PRORATION_PROMPT_SPACING_MS,
+			);
+			if (queued === "live") livePrompts++;
 		} catch (error) {
 			firstFailure ??= error;
 		}
@@ -331,7 +341,8 @@ const chargeProrationInvoice = async (
 	ctx: SubscriptionRouteContext,
 	subscriptionId: string,
 	invoice: { id: string; payment_intent_id: string },
-) => {
+	liveDelayMs: number,
+): Promise<"live" | "clocked" | null> => {
 	const startedAt = realClock.now().getTime();
 	const route = ctx.request?.url
 		? new URL(ctx.request.url).pathname
@@ -344,15 +355,27 @@ const chargeProrationInvoice = async (
 		!paymentIntent ||
 		paymentIntent.status !== PaymentIntentStatus.REQUIRES_CONFIRMATION
 	) {
-		return;
+		return null;
 	}
 
+	const delayMs = paymentIntent.test_clock_id ? 0 : liveDelayMs;
 	const { result, event } = await atomicStateChange(
 		ctx.context.adapter,
 		ctx.context.internalAdapter,
 		{
-			execute: () =>
-				ctx.context.internalAdapter.confirmPaymentIntent(paymentIntent.id),
+			execute: async () => {
+				const confirmed =
+					await ctx.context.internalAdapter.confirmPaymentIntent(
+						paymentIntent.id,
+					);
+				if (!confirmed || delayMs === 0) return confirmed;
+				return ctx.context.internalAdapter.updatePaymentIntent(confirmed.id, {
+					provider_metadata: withInitiationNotBefore(
+						confirmed,
+						new Date(realClock.now().getTime() + delayMs),
+					),
+				});
+			},
 			event: (updatedPaymentIntent) =>
 				updatedPaymentIntent
 					? {
@@ -401,10 +424,12 @@ const chargeProrationInvoice = async (
 		},
 	);
 
-	if (!result) return;
+	if (!result) return null;
 
 	try {
-		await initiateProviderPayment(requireSubscriptionQueues(ctx), result);
+		await initiateProviderPayment(requireSubscriptionQueues(ctx), result, {
+			delayMs,
+		});
 	} catch (error) {
 		await recoverSubscriptionPaymentIntentInitiationFailure(
 			ctx,
@@ -443,6 +468,7 @@ const chargeProrationInvoice = async (
 			},
 		}),
 	});
+	return paymentIntent.test_clock_id ? "clocked" : "live";
 };
 
 const subscriptionExample = {
