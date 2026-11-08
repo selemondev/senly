@@ -4318,7 +4318,12 @@ export const createInternalAdapter = (
 		]);
 		if (!invoice) throw new Error(`Invoice ${invoiceId} not found`);
 		if (invoice.status !== InvoiceStatus.DRAFT) {
-			throw new Error(`Invoice ${invoiceId} is not a draft`);
+			throw new ApiError(
+				`Invoice '${addPrefix("invoices", invoiceId)}' is '${invoice.status}' and can only be changed in DRAFT status`,
+				"INVOICE_NOT_DRAFT",
+				409,
+				{ status: invoice.status },
+			);
 		}
 		return invoice;
 	};
