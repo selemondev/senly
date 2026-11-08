@@ -8577,12 +8577,6 @@ export const createInternalAdapter = (
 			return result.map(subscriptionItemBasicResponse);
 		},
 
-		deleteSubscriptionItemsBySubscription: async (subscriptionId) => {
-			await removeMany("subscription_items", [
-				{ field: "subscription_id", value: subscriptionId },
-			]);
-		},
-
 		countAssignedSubscriptionSeats: async (subscriptionItemId) => {
 			return count("subscription_seats", [
 				{ field: "subscription_item_id", value: subscriptionItemId },
