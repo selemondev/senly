@@ -1240,6 +1240,12 @@ const settlePaymentCallback = async (
 				return await atomicStateChange(adapter, internalAdapter, {
 					requireTransaction: true,
 					execute: async () => {
+						const paybillReceipt = data.provider_receipt_number
+							? await internalAdapter.lockPaymentReceiptByProviderTransactionId(
+									PaymentProviders.DARAJA,
+									data.provider_receipt_number,
+								)
+							: null;
 						if (paymentIntent.invoice_id) {
 							await internalAdapter.lockInvoiceWithOwners(
 								paymentIntent.invoice_id,
@@ -1292,6 +1298,16 @@ const settlePaymentCallback = async (
 								paymentIntent,
 								data.payment_intent_id,
 							);
+							if (
+								paybillReceipt &&
+								!paybillReceipt.payment_intent_id &&
+								!paybillReceipt.matched_invoice_id
+							) {
+								await internalAdapter.claimPaymentReceipt(
+									paybillReceipt.id,
+									data.payment_intent_id,
+								);
+							}
 							invoicePayment = await applySucceededPaymentToInvoice(
 								internalAdapter,
 								transitioned,
