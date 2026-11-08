@@ -520,9 +520,11 @@ yarn dlx @senly/cli listen
 bunx @senly/cli listen
 ```
 
-| Flag          | Description                                                                          |
-| ------------- | ------------------------------------------------------------------------------------ |
-| `--url <url>` | Your running app's URL. Defaults to `baseURL` in the billing file, then `SENLY_URL`. |
+| Flag                 | Description                                                                          |
+| -------------------- | ------------------------------------------------------------------------------------ |
+| `--url <url>`        | Your running app's URL. Defaults to `baseURL` in the billing file, then `SENLY_URL`. |
+| `--forward-to <url>` | Sends each new event to this URL, signed like a webhook delivery. Needs no tunnel.   |
+| `--secret <whsec_…>` | Signs forwarded events with this secret. Defaults to `SENLY_WEBHOOK_SECRET`.         |
 
 `listen` needs:
 
@@ -553,9 +555,74 @@ With `--json`, `listen` prints newline-delimited JSON: a `listening` document wi
 
 Payment events also carry `amount` (in the currency's minor unit), `currency`, `reference` and, when the payment came from a checkout, `checkoutSessionId`. If the dev server stops or restarts, `listen` exits with `1`; run it again once the server is back.
 
+### Forward events to a local route
+
+`listen --forward-to` sends every event the app records after it starts to a route in the app, such as a webhook handler, and prints one line per event with its type, id, the route's status code and the time it took.
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli listen --forward-to http://localhost:3000/webhooks
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/cli listen --forward-to http://localhost:3000/webhooks
+```
+
+```bash tab="yarn"
+yarn dlx @senly/cli listen --forward-to http://localhost:3000/webhooks
+```
+
+```bash tab="bun"
+bunx @senly/cli listen --forward-to http://localhost:3000/webhooks
+```
+
+```txt
+│  Forwarding events to http://localhost:3000/webhooks. Press Ctrl+C to stop.
+│  09:15:02  customer.created          evt_…4c21  200  12ms
+│  09:15:09  invoice.paid              evt_…9a07  500  31ms
+```
+
+Each request carries the event body with `webhook-id`, `webhook-timestamp`, `webhook-signature` and `senly-event-type` headers, signed like a real delivery, and `verifyWebhookFromRequest` accepts it. Two headers differ from a real delivery: `webhook-id` is the event id (`evt_…`), not a delivery id, and `senly-endpoint-id` is `listen`. A route that is down prints `failed:` with the connection error, and `listen` moves on to the next event. With `--json`, the documents are `listening` with `forwardTo`, then `forwarded` with `id`, `type`, `status` and `latencyMs`, or `forward_failed` with `id`, `type` and `error`.
+
+Forwarded events are signed with `SENLY_WEBHOOK_SECRET` unless `--secret` names another one. A handler that verifies with a webhook endpoint's own secret needs that secret in `--secret`.
+
 ## trigger
 
-Runs a test payment through your dev server and produces the outcome you ask for. Start [`listen`](#listen) in another terminal first to watch the events arrive.
+Produces a billing event in the dev server by calling its API, then waits until the app records the event and prints its id. Start [`listen --forward-to`](#forward-events-to-a-local-route) in another terminal first to send the events to a webhook route.
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli trigger invoice.paid
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/cli trigger invoice.paid
+```
+
+```bash tab="yarn"
+yarn dlx @senly/cli trigger invoice.paid
+```
+
+```bash tab="bun"
+bunx @senly/cli trigger invoice.paid
+```
+
+| Event                                                                            | What `trigger` does                                                                                |
+| -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `customer.created`, `customer.updated`, `customer.deleted`                       | Creates a test customer, then updates or deletes it.                                               |
+| `product.created`, `price.created`                                               | Creates a product, and a one-time price of one unit of the currency.                               |
+| `payment_method.created`                                                         | Creates a customer and a payment method.                                                           |
+| `payment_intent.created`, `payment_intent.canceled`                              | Creates a payment for a test customer, and cancels it.                                             |
+| `payment_intent.succeeded`, `payment_intent.failed`                              | Confirms a payment on a new test clock with the test phone `+254708000001` or `+254708000002`.     |
+| `subscription.created`, `subscription.updated`, `subscription.canceled`          | Creates a daily subscription on a new test clock, then updates its metadata or cancels it at once. |
+| `invoice.created`, `invoice.finalized`, `invoice.paid`, `invoice.payment_failed` | Creates a daily subscription on a new test clock and advances the clock past its first renewal.    |
+| `refund.created`, `refund.succeeded`                                             | Confirms a payment on a new test clock, waits for it to succeed, and refunds it.                   |
+
+Events that need a test clock need `testClocks: true` in `createSenly`; the clock is named `trigger <event>` and stays after the run, so [`clock delete`](#clock) removes it. `trigger` waits 60 seconds for the event and exits with `1` and `EVENT_TIMEOUT` when it doesn't arrive. With `--json`, `data` is `{ event, eventId, objectType, objectId, testClockId }`.
+
+`trigger` writes test records only to an app on the same machine. For any event, it refuses with exit code `3` and `APP_NOT_LOCAL` when the app's URL isn't `localhost`, a `*.localhost` name or a loopback address. `--allow-remote` lifts the check for an app on another host.
+
+### Test payments on a real phone
+
+`payment.succeeded`, `payment.failed` and `payment.cancelled` run a test payment through the dev tunnel instead. Start [`listen`](#listen) in another terminal first to watch the payment events arrive.
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli trigger payment.succeeded --phone 0712345678
@@ -601,7 +668,7 @@ yarn dlx @senly/cli trigger payment.cancelled
 bunx @senly/cli trigger payment.cancelled
 ```
 
-`trigger` needs the same dev tunnel as `listen`. It refuses with exit code `3` when `NODE_ENV` is `production` or the tunnel isn't connected yet, and exits with `2` when `--phone` is missing or can't be read.
+`trigger` needs the same dev tunnel as `listen`. It refuses with exit code `3` when `NODE_ENV` is `production`, the app isn't on the same machine and `--allow-remote` is absent, or the tunnel isn't connected yet, and exits with `2` when `--phone` is missing or can't be read.
 
 ## clock
 
