@@ -7,6 +7,10 @@ import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { runWithTransaction } from "@/core/context";
 import { now, realClock } from "@/core/context/clock";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
+import {
+	currentReversalRequest,
+	retiredReversalRequests,
+} from "@/core/providers/daraja/reversal-requests";
 import { hashProviderPayload } from "@/core/providers/provider-events";
 import { enqueueRefundResult } from "@/core/queue/queues/jobs";
 import type { RefundResponse } from "@/core/schemas";
@@ -222,14 +226,25 @@ const ATTEMPT_STATE_KEYS = new Set([
 export const newAttemptMetadata = (
 	refund: { provider_metadata: unknown },
 	attempt: number,
-) => ({
-	...Object.fromEntries(
-		Object.entries(
-			(refund.provider_metadata ?? {}) as Record<string, unknown>,
-		).filter(([key]) => !ATTEMPT_STATE_KEYS.has(key)),
-	),
-	processing_attempt: attempt,
-});
+) => {
+	const retiring = currentReversalRequest(refund);
+	return {
+		...Object.fromEntries(
+			Object.entries(
+				(refund.provider_metadata ?? {}) as Record<string, unknown>,
+			).filter(([key]) => !ATTEMPT_STATE_KEYS.has(key)),
+		),
+		...(retiring
+			? {
+					retired_reversal_requests: [
+						...retiredReversalRequests(refund),
+						retiring,
+					],
+				}
+			: {}),
+		processing_attempt: attempt,
+	};
+};
 
 export const previousAttemptMetadata = (
 	refund: { provider_metadata: unknown },
