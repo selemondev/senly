@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { ApiError } from "@senly/errors";
 import {
 	AuditAction,
@@ -742,6 +744,37 @@ export const updateProduct = (rateLimiter: RateLimiters) =>
 							409,
 						);
 					}
+				}
+
+				const body = ctx.body;
+				if (
+					body.default_price_data === undefined &&
+					(body.name === undefined || body.name === existing.name) &&
+					(body.description === undefined ||
+						body.description === existing.description) &&
+					(body.images === undefined ||
+						isDeepStrictEqual(body.images, existing.images)) &&
+					(body.type === undefined || body.type === existing.type) &&
+					(body.active === undefined || body.active === existing.active) &&
+					(body.metadata === undefined ||
+						isDeepStrictEqual(body.metadata, existing.metadata)) &&
+					(body.marketing_features === undefined ||
+						isDeepStrictEqual(
+							body.marketing_features,
+							existing.marketing_features,
+						)) &&
+					(body.package_dimensions === undefined ||
+						isDeepStrictEqual(
+							body.package_dimensions,
+							existing.package_dimensions,
+						)) &&
+					(body.shippable === undefined ||
+						body.shippable === existing.shippable) &&
+					(body.url === undefined || body.url === existing.url) &&
+					(body.default_price === undefined ||
+						body.default_price === existing.default_price?.id)
+				) {
+					return ctx.json(existing, { status: 200 });
 				}
 
 				const previousAttributes: Record<string, unknown> = {};
