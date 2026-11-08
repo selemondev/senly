@@ -2006,6 +2006,8 @@ const webhookEndpointResponse = (result: DbWebhookEndpoint) => ({
 	metadata: result.metadata as Metadata,
 	deleted: result.deleted,
 	deleted_at: toUnix(result.deleted_at),
+	shared_secret: result.secret_sealed === null,
+	previous_secret_expires_at: toUnix(result.previous_secret_expires_at),
 	disabled_reason:
 		result.disabled_reason as WebhookEndpointDisabledReason | null,
 	disabled_at: toUnix(result.disabled_at),
@@ -11996,14 +11998,27 @@ export const createInternalAdapter = (
 			return providerEventRecordResponse(result);
 		},
 
-		createWebhookEndpoint: async (endpoint: WebhookEndpointCreateRequest) => {
+		createWebhookEndpoint: async (
+			endpoint: WebhookEndpointCreateRequest & {
+				secret_sealed?: string | null;
+			},
+		) => {
+			const { secret: _secret, secret_sealed, ...fields } = endpoint;
 			const timestamps = createTimestampPair();
 			const result = await create("webhook_endpoints", {
-				...endpoint,
+				...fields,
+				secret_sealed: secret_sealed ?? null,
 				metadata: endpoint.metadata ?? {},
 				...timestamps,
 			});
 			return webhookEndpointResponse(result);
+		},
+		findWebhookEndpointSigningState: async (endpointId) => {
+			const result = await findOne("webhook_endpoints", [
+				{ field: "id", value: endpointId },
+				{ field: "deleted", value: false },
+			]);
+			return result ? webhookEndpointSigningState(result) : null;
 		},
 		findWebhookEndpointById: async (endpointId) => {
 			const result = await findOne("webhook_endpoints", [
@@ -12070,6 +12085,42 @@ export const createInternalAdapter = (
 				});
 				if (!result) return null;
 				return webhookEndpointResponse(result);
+			}),
+
+		rotateWebhookEndpointSecret: async (endpointId, next) =>
+			runWithTransaction(adapter, async () => {
+				const [row] = await findMany(
+					"webhook_endpoints",
+					[
+						{ field: "id", value: endpointId },
+						{ field: "deleted", value: false },
+					],
+					{ limit: 1, lock: "update" },
+				);
+				if (!row) return null;
+				const {
+					secret_sealed,
+					previous_secret_sealed,
+					previous_secret_expires_at,
+				} = next(webhookEndpointSigningState(row));
+				const updated = await update(
+					"webhook_endpoints",
+					[
+						{ field: "id", value: row.id },
+						{ field: "deleted", value: false },
+					],
+					{
+						secret_sealed,
+						previous_secret_sealed,
+						previous_secret_expires_at,
+						updated_at: realClock.now(),
+					},
+				);
+				if (!updated) return null;
+				return {
+					endpoint: webhookEndpointResponse(updated),
+					signing: webhookEndpointSigningState(updated),
+				};
 			}),
 
 		recordWebhookEndpointFailure: async (endpointId, now) => {
