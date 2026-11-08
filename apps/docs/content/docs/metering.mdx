@@ -50,8 +50,9 @@ A meter adds up a customer's usage events, and each renewal invoice of a subscri
 Senly keeps each meter's usage per customer and UTC hour. Meter usage and renewal invoices read whole hours from these rollups and the minutes at either end of a period from the events, and their totals equal a count over every event. `UNIQUE_COUNT` meters read their events directly.
 
 - Recording an event adds it to its hour, and canceling an event recounts its hour.
-- Creating a meter, or changing a meter's `event_name`, `filter`, `aggregation` or `aggregation_property`, rebuilds that meter's rollups.
-- `billing.meters.rebuildUsage({ id, customer_id })` and `POST /meters/:id/rebuild_usage` rebuild a meter's rollups from its events that are not canceled: for one customer with `customer_id`, for every customer without it. A rebuild returns the number of customers and hours written, and running it again writes the same rollups.
+- Creating a meter, or changing a meter's `event_name`, `filter`, `aggregation` or `aggregation_property`, rebuilds that meter's rollups at once and again one minute later.
+- `billing.meters.rebuildUsage({ id, customer_id })` and `POST /meters/:id/rebuild_usage` queue a background rebuild of a meter's rollups from its events that are not canceled: for one customer with `customer_id`, for every customer without it, one customer at a time. The `202` response carries the job `id`, and running a rebuild again writes the same rollups.
+- A rebuild request without background jobs configured is refused with `503 SERVICE_UNAVAILABLE`.
 
 ## Aggregations
 

@@ -13,6 +13,8 @@ import {
 	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { now, runWithClock } from "@/core/context/clock";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
+import { enqueueMeterUsageRebuild } from "@/core/queue/queues/jobs";
 import type {
 	MeterCreate,
 	MeterList,
@@ -38,6 +40,7 @@ import {
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { InternalAdapter } from "@/core/types/context";
+import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
@@ -57,6 +60,20 @@ const notFound = (message: string, code: string): never => {
 const responses = (description: string, status = "200") => ({
 	[status]: { description, headers: { ...commonHeaders } },
 });
+
+const METER_ROLLUP_SETTLE_MS = 60 * 1000;
+
+const settleMeterRollups = async (
+	queues: InternalQueues | undefined,
+	meterId: string,
+) => {
+	if (!queues) return;
+	await enqueueMeterUsageRebuild(
+		queues,
+		{ meter_id: meterId },
+		{ delay: METER_ROLLUP_SETTLE_MS },
+	);
+};
 
 const recordMeterEvent = async (
 	internalAdapter: InternalAdapter,
@@ -151,10 +168,11 @@ export const createMeter = (r: RateLimiters) =>
 				}),
 			},
 		},
-		async (ctx) =>
-			ctx.json(await ctx.context.internalAdapter.createMeter(ctx.body), {
-				status: 201,
-			}),
+		async (ctx) => {
+			const meter = await ctx.context.internalAdapter.createMeter(ctx.body);
+			await settleMeterRollups(ctx.context.internalQueues, meter.id);
+			return ctx.json(meter, { status: 201 });
+		},
 	);
 export const retrieveMeter = (r: RateLimiters) =>
 	createPaymentEndpoint(
@@ -282,9 +300,19 @@ export const updateMeter = (r: RateLimiters) =>
 			);
 			if (!existing)
 				notFound(`Meter ${ctx.params.id} not found`, "METER_NOT_FOUND");
-			return ctx.json(
-				await ctx.context.internalAdapter.updateMeter(ctx.params.id, ctx.body),
+			const updated = await ctx.context.internalAdapter.updateMeter(
+				ctx.params.id,
+				ctx.body,
 			);
+			if (
+				ctx.body.event_name !== undefined ||
+				ctx.body.filter !== undefined ||
+				ctx.body.aggregation !== undefined ||
+				ctx.body.aggregation_property !== undefined
+			) {
+				await settleMeterRollups(ctx.context.internalQueues, updated.id);
+			}
+			return ctx.json(updated);
 		},
 	);
 export const listMeters = (r: RateLimiters) =>
@@ -580,11 +608,12 @@ export const rebuildMeterUsage = (r: RateLimiters) =>
 					summary: "Rebuild meter usage rollups",
 					tags: ["Meters"],
 					description:
-						"Recompute a meter's hourly usage rollups from its meter events that are not canceled, for one " +
-						"customer when customer_id is given and for every customer otherwise. Running it again gives the " +
-						"same rollups. Meter usage and invoices read the same totals before and after.",
+						"Queue a background job that recomputes a meter's hourly usage rollups from its meter events " +
+						"that are not canceled, one customer per transaction: for one customer when customer_id is given " +
+						"and for every customer otherwise. The response carries the job id. Running it again gives the " +
+						"same rollups. Returns 503 SERVICE_UNAVAILABLE when background jobs are not configured.",
 					responses: {
-						...responses("Meter usage rollups rebuilt"),
+						...responses("Meter usage rebuild queued", "202"),
 						"400": {
 							description: "Invalid path parameter or request body",
 							headers: { ...commonHeaders },
@@ -619,14 +648,36 @@ export const rebuildMeterUsage = (r: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const rebuilt =
-				await ctx.context.internalAdapter.rebuildMeterUsageRollups(
-					ctx.params.id,
-					ctx.body.customer_id,
-				);
-			if (!rebuilt)
+			const meter = await ctx.context.internalAdapter.findMeterById(
+				ctx.params.id,
+			);
+			if (!meter)
 				notFound(`Meter ${ctx.params.id} not found`, "METER_NOT_FOUND");
-			return ctx.json(rebuilt);
+			const queues = ctx.context.internalQueues;
+			if (!queues) {
+				throw new ApiError(
+					"Background jobs are not configured, so meter usage cannot be rebuilt",
+					"SERVICE_UNAVAILABLE",
+					503,
+				);
+			}
+			const customerId = ctx.body.customer_id;
+			const job = await enqueueMeterUsageRebuild(queues, {
+				meter_id: ctx.params.id,
+				...(customerId ? { customer_id: customerId } : {}),
+			});
+			return ctx.json(
+				{
+					object: "meter_usage_rebuild" as const,
+					id: job.id ?? "",
+					meter_id: addPrefix("meters", stripPrefix(ctx.params.id)),
+					customer_id: customerId
+						? addPrefix("customers", stripPrefix(customerId))
+						: null,
+					status: "queued" as const,
+				},
+				{ status: 202 },
+			);
 		},
 	);
 export const retrieveMeterEvent = (r: RateLimiters) =>

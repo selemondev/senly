@@ -12083,13 +12083,7 @@ export const createInternalAdapter = (
 				meter,
 				customerId,
 			);
-			return {
-				object: "meter_usage_rebuild" as const,
-				meter_id: addPrefix("meters", meter.id),
-				customer_id: customerId ? addPrefix("customers", customerId) : null,
-				customers: rebuilt.customers,
-				buckets: rebuilt.buckets,
-			};
+			return rebuilt;
 		},
 
 		findMeterById: async (meterId: string) => {
