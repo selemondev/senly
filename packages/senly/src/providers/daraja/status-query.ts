@@ -221,15 +221,27 @@ export const receiptC2BConfirmationBinding = (
 	return stored.success ? stored.data : null;
 };
 
+const c2bConflictEvidenceSchema = z.object({
+	confirmations: z.array(z.unknown()).min(1),
+});
+
+export const shouldWriteC2BConflictMarker = (
+	receipt: Pick<PaymentReceiptRecord, "raw_payload">,
+	confirmations: C2BConfirmationBinding[],
+) =>
+	!isConflictingC2BReceipt(receipt) ||
+	(confirmations.length > 0 &&
+		!c2bConflictEvidenceSchema.safeParse(receipt.raw_payload.verification)
+			.success);
+
 export const markC2BReceiptConflicting = (
 	internalAdapter: Pick<InternalAdapter, "updatePaymentReceiptUnderLock">,
 	receiptId: string,
 	confirmations: C2BConfirmationBinding[],
 ) =>
 	internalAdapter.updatePaymentReceiptUnderLock(receiptId, (current) =>
-		isConflictingC2BReceipt(current)
-			? null
-			: {
+		shouldWriteC2BConflictMarker(current, confirmations)
+			? {
 					raw_payload: {
 						...current.raw_payload,
 						verification: c2bVerificationMarker(
@@ -237,7 +249,8 @@ export const markC2BReceiptConflicting = (
 							confirmations,
 						),
 					},
-				},
+				}
+			: null,
 	);
 
 export const isC2BConflictRecorded = async (
