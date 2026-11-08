@@ -8,6 +8,7 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"The operation needs a database transaction that this server cannot open",
 	RATE_LIMIT_EXCEEDED: "Rate limit exceeded. Retry after the indicated time",
 	INVALID_JSON: "Request body contains invalid JSON",
+	METHOD_NOT_ALLOWED: "The path does not support this HTTP method",
 	INVALID_FIELD_TYPE: "One or more fields have an invalid type",
 	NO_FIELDS_PROVIDED: "Request body must contain at least one field to update",
 	MUTUALLY_EXCLUSIVE_PARAMS:
