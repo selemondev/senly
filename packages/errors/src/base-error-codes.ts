@@ -133,6 +133,9 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"The price bills from meter events and refuses usage records",
 	INVOICE_ITEM_USAGE_PERIOD_FIXED:
 		"The invoice item bills meter usage, and its period cannot change",
+	INVOICE_ITEM_AMOUNT_REQUIRED:
+		"Send quantity and unit_amount together with price_id on an invoice item that bills usage or tiered pricing",
+	INVALID_LINE_TAX: "The tax plugin returned an invalid line tax result",
 	WEBHOOK_ENDPOINT_NOT_FOUND: "Webhook endpoint not found",
 	WEBHOOK_DELIVERY_IN_PROGRESS:
 		"Webhook delivery is being sent; replay it after the attempt finishes",

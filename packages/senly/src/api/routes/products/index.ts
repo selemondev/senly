@@ -300,6 +300,8 @@ export const createProduct = (rateLimiter: RateLimiters) =>
 										},
 										tax: {
 											type: "integer",
+											minimum: 0,
+											maximum: 100,
 										},
 									},
 									required: ["name"],
