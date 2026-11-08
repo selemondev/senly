@@ -36,9 +36,11 @@ import {
 import {
 	errorSchema,
 	internalErrorResponse,
+	originForbiddenResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
-	validationErrorProperties,
+	transactionalInternalErrorResponse,
+	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
@@ -410,76 +412,70 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": {
-							description: "Invalid request body",
+							description:
+								"Invalid request body or Idempotency-Key, no line items, or a price that is inactive or of the wrong type",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: [
-															"INVALID_JSON",
-															"INVALID_FIELD_TYPE",
-															"LINE_ITEMS_REQUIRED",
-															"PRICE_TYPE_MISMATCH",
-															"VALIDATION_ERROR",
-														],
-													},
-													message: { type: "string" },
-													...validationErrorProperties,
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema(
+										"invalid_request_error",
+										[
+											"VALIDATION_ERROR",
+											"INVALID_JSON",
+											"IDEMPOTENCY_KEY_REQUIRED",
+											"IDEMPOTENCY_KEY_TOO_LONG",
+											"LINE_ITEMS_REQUIRED",
+											"PAYMENT_METHOD_MISMATCH",
+											"PRICE_NOT_ACTIVE",
+											"PRICE_TYPE_MISMATCH",
+										],
+										{ includeParam: true },
+									),
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Customer or price not found",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: [
-															"CUSTOMER_NOT_FOUND",
-															"PRICE_NOT_FOUND",
-															"PAYMENT_METHOD_NOT_FOUND",
-														],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema("invalid_request_error", [
+										"CUSTOMER_NOT_FOUND",
+										"PAYMENT_METHOD_NOT_FOUND",
+										"PRICE_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description:
+								"A request with this Idempotency-Key is in progress, expired or lost its lock",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"IDEMPOTENCY_IN_PROGRESS",
+										"IDEMPOTENCY_OWNERSHIP_LOST",
+										"IDEMPOTENCY_RECORD_EXPIRED",
+									]),
+								},
+							},
+						},
+						"415": unsupportedMediaTypeResponse,
+						"422": {
+							description: "Idempotency key reused with a different request",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"IDEMPOTENCY_KEY_REUSE",
+									]),
 								},
 							},
 						},
 						"429": rateLimitResponse,
-						"500": internalErrorResponse,
+						"500": transactionalInternalErrorResponse,
 						"503": serviceUnavailableResponse,
 					},
 				}),
@@ -752,32 +748,28 @@ export const retrieveCheckoutSession = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"400": {
+							description: "Invalid path parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Checkout session not found",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: ["CHECKOUT_SESSION_NOT_FOUND"],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema("invalid_request_error", [
+										"CHECKOUT_SESSION_NOT_FOUND",
+									]),
 								},
 							},
 						},
@@ -846,32 +838,15 @@ export const retrieveCheckoutSessionByPublicToken = (
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Checkout session not found",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: ["CHECKOUT_SESSION_NOT_FOUND"],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema("invalid_request_error", [
+										"CHECKOUT_SESSION_NOT_FOUND",
+									]),
 								},
 							},
 						},
@@ -1015,6 +990,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							],
 							checkoutRefusalContextOpenApi,
 						),
+						"403": originForbiddenResponse,
 						"404": checkoutSessionErrorResponse("Checkout session not found", [
 							"CHECKOUT_SESSION_NOT_FOUND",
 						]),
@@ -1032,6 +1008,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							["CHECKOUT_SESSION_NOT_PAYABLE"],
 							checkoutRefusalContextOpenApi,
 						),
+						"415": unsupportedMediaTypeResponse,
 						"429": paymentPromptLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -1409,34 +1386,19 @@ export const listCheckoutSessions = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": {
-							description: "Invalid query parameters",
+							description: "Invalid query parameter",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: ["VALIDATION_ERROR"],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR", "INVALID_CURSOR"],
+										{ includeParam: true },
+									),
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -1497,60 +1459,27 @@ export const expireCheckoutSession = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": {
-							description: "Session cannot be expired (not in 'open' status)",
+							description: "Invalid path parameter",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: ["SESSION_NOT_OPEN"],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{ includeParam: true },
+									),
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Checkout session not found",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: ["CHECKOUT_SESSION_NOT_FOUND"],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema("invalid_request_error", [
+										"CHECKOUT_SESSION_NOT_FOUND",
+									]),
 								},
 							},
 						},
@@ -1560,27 +1489,10 @@ export const expireCheckoutSession = (rateLimiter: RateLimiters) =>
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: ["PAYMENT_IN_PROGRESS"],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema("invalid_request_error", [
+										"PAYMENT_IN_PROGRESS",
+										"SESSION_NOT_OPEN",
+									]),
 								},
 							},
 						},
@@ -1747,32 +1659,28 @@ export const listCheckoutSessionLineItems = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"400": {
+							description: "Invalid path parameter or query parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR", "INVALID_CURSOR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Checkout session not found",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: ["CHECKOUT_SESSION_NOT_FOUND"],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema("invalid_request_error", [
+										"CHECKOUT_SESSION_NOT_FOUND",
+									]),
 								},
 							},
 						},
