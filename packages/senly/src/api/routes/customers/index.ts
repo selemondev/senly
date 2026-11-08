@@ -35,8 +35,10 @@ import { openapi } from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
+	originForbiddenResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
+	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
@@ -310,6 +312,7 @@ const customerStateResponses = {
 			},
 		},
 	},
+	"403": originForbiddenResponse,
 	"404": {
 		description: "Customer not found",
 		headers: { ...commonHeaders },
@@ -435,14 +438,34 @@ export const createCustomer = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": {
-							description: "Invalid request body",
+							description:
+								"Invalid request body or time zone, or the test clock is full",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										[
+											"VALIDATION_ERROR",
+											"INVALID_JSON",
+											"INVALID_TIME_ZONE",
+											"TEST_CLOCK_CUSTOMER_LIMIT",
+										],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
+						"404": {
+							description:
+								"Test clocks are turned off, or the test clock does not exist",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
-										"INVALID_JSON",
-										"INVALID_FIELD_TYPE",
-										"INVALID_TIME_ZONE",
+										"TEST_CLOCK_NOT_FOUND",
+										"TEST_CLOCKS_DISABLED",
 									]),
 								},
 							},
@@ -459,6 +482,7 @@ export const createCustomer = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"415": unsupportedMediaTypeResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -648,6 +672,20 @@ export const retrieveCustomer = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"400": {
+							description: "Invalid path parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Customer not found",
 							headers: { ...commonHeaders },
@@ -734,7 +772,24 @@ export const retrieveCustomerState = (rateLimiter: RateLimiters) =>
 							description: "The customer's identifier",
 						},
 					],
-					responses: customerStateResponses,
+					responses: {
+						...customerStateResponses,
+						"400": {
+							description: "Invalid path parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{
+											includeParam: true,
+										},
+									),
+								},
+							},
+						},
+					},
 				}),
 			},
 		},
@@ -915,14 +970,20 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVALID_JSON",
-										"INVALID_FIELD_TYPE",
-										"INVALID_TIME_ZONE",
-									]),
+									schema: errorSchema(
+										"invalid_request_error",
+										[
+											"VALIDATION_ERROR",
+											"INVALID_JSON",
+											"INVALID_TIME_ZONE",
+											"TEST_CLOCK_CUSTOMER_IMMUTABLE",
+										],
+										{ includeParam: true },
+									),
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Customer not found",
 							headers: { ...commonHeaders },
@@ -942,12 +1003,13 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"EMAIL_ALREADY_IN_USE",
-										"PHONE_NUMBER_ALREADY_IN_USE",
 										"EXTERNAL_ID_ALREADY_IN_USE",
+										"PHONE_NUMBER_ALREADY_IN_USE",
 									]),
 								},
 							},
 						},
+						"415": unsupportedMediaTypeResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -1218,6 +1280,20 @@ export const deleteCustomer = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"400": {
+							description: "Invalid path parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Customer not found",
 							headers: { ...commonHeaders },
@@ -1492,17 +1568,19 @@ export const listCustomers = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": {
-							description: "Invalid query parameters",
+							description: "Invalid query parameter",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVALID_CURSOR",
-										"VALIDATION_ERROR",
-									]),
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR", "INVALID_CURSOR"],
+										{ includeParam: true },
+									),
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
