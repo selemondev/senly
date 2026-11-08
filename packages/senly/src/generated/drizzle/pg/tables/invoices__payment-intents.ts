@@ -84,6 +84,7 @@ export const invoiceSchema: any = pgTable(
 			mode: "date",
 		}),
 		dunningRemindedAttempt: integer("dunning_reminded_attempt"),
+		lastFailureCode: varchar("last_failure_code", { length: 100 }),
 		customerName: varchar("customer_name", { length: 255 }),
 		customerEmail: varchar("customer_email", { length: 255 }),
 		customerPhone: varchar("customer_phone", { length: 20 }),

@@ -847,6 +847,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			next_payment_attempt?: number | null;
 		},
 	): Promise<InvoiceResponse>;
+	recordInvoiceFailureCode(invoice_id: string, code: string): Promise<void>;
 	startInvoiceDunning(
 		invoice_id: string,
 		started_at: Date,
