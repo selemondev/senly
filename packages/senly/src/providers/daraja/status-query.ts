@@ -135,11 +135,25 @@ export const sameC2BConfirmationBinding = (
 	a.transaction_amount === b.transaction_amount &&
 	a.msisdn === b.msisdn;
 
+const c2bValidationBindingKey = (transactionId: string) =>
+	`daraja:c2b_validation_binding:${transactionId}`;
+
 const c2bConfirmationBindingKey = (transactionId: string) =>
 	`daraja:c2b_confirmation_binding:${transactionId}`;
 
 const c2bConflictKey = (transactionId: string) =>
 	`daraja:c2b_conflicting:${transactionId}`;
+
+export const recordC2BValidationBinding = async (
+	redis: Pick<RedisClient, "setIfAbsent">,
+	callback: ParsedC2BCallback,
+) => {
+	await redis.setIfAbsent?.(
+		c2bValidationBindingKey(callback.transaction_id),
+		c2bConfirmationBinding(callback),
+		ISSUED_QUERY_TTL_MS,
+	);
+};
 
 export type C2BConfirmationBindingOutcome =
 	| { kind: "first" | "repeat" | "unavailable" }
@@ -159,6 +173,17 @@ export const recordC2BConfirmationBinding = async (
 		);
 		return { kind: "conflict" as const, first };
 	};
+
+	const validated = c2bConfirmationBindingSchema.safeParse(
+		await redis.get(c2bValidationBindingKey(callback.transaction_id)),
+	);
+	if (
+		validated.success &&
+		(validated.data.bill_ref_number !== binding.bill_ref_number ||
+			validated.data.transaction_amount !== binding.transaction_amount)
+	) {
+		return recordConflict(validated.data);
+	}
 
 	const key = c2bConfirmationBindingKey(callback.transaction_id);
 	for (let attempt = 0; attempt < 2; attempt++) {
