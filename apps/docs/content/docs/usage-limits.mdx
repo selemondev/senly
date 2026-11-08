@@ -18,7 +18,7 @@ A usage alert counts one customer's usage on a meter or a subscription item in e
 		{ "type": "PERCENT", "value": 80 },
 		{ "type": "UNITS", "value": 9500 }
 	],
-	"channels": ["sms", "email"],
+	"channels": ["email"],
 	"stop_at_limit": true,
 	"metadata": { "plan": "starter" }
 }
@@ -30,7 +30,7 @@ A usage alert counts one customer's usage on a meter or a subscription item in e
 | `subscription_item_id`       | A subscription item with a metered or usage-record price, in place of the two above |
 | `limit`                      | Usage allowed in one period: an integer above 0, or `null`                          |
 | `thresholds`                 | Up to 20 thresholds                                                                 |
-| `channels`                   | `sms`, `email` or both                                                              |
+| `channels`                   | `["email"]` emails the customer at each threshold; other channels return `400`      |
 | `stop_at_limit`              | `true` refuses usage past `limit`; requires a `limit`                               |
 | `metadata`                   | Key-value pairs stored on the alert                                                 |
 
@@ -46,7 +46,7 @@ A usage alert counts one customer's usage on a meter or a subscription item in e
 		{ "type": "PERCENT", "value": 80 },
 		{ "type": "UNITS", "value": 9500 }
 	],
-	"channels": ["sms", "email"],
+	"channels": ["email"],
 	"stop_at_limit": true,
 	"metadata": { "plan": "starter" },
 	"created_at": 1793395200,
@@ -106,6 +106,8 @@ An alert with `stop_at_limit: true` refuses a meter event (`POST /meter_events`)
 | `blocked`      | `true` when the hard cap refuses more usage |
 
 A webhook that fails to fire is logged, and the meter event or usage record still returns `201`.
+
+An alert with the `email` channel also emails the customer once per threshold and period.
 
 ## Customer state limits
 

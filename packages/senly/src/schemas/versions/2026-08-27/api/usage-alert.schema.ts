@@ -20,7 +20,7 @@ export const usageAlertThresholdSchema = z.discriminatedUnion("type", [
 	}),
 ]);
 
-export const usageAlertChannelSchema = z.enum(["sms", "email"]);
+export const usageAlertChannelSchema = z.enum(["email"]);
 
 export const usageAlertCreateSchema = z
 	.object({
