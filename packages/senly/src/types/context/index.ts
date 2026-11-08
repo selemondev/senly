@@ -1656,7 +1656,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	advanceSubscriptionPeriod(
 		subscriptionId: string,
 		options?: {
-			expectedStatus?: SubscriptionStatus;
+			expectedStatuses?: SubscriptionStatus[];
 			newStatus?: SubscriptionStatus;
 			/** Unix seconds; a period that no longer ends here is left alone (null). */
 			expectedPeriodEnd?: number;
