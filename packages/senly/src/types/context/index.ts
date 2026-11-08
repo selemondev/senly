@@ -471,6 +471,8 @@ export interface CheckoutSessionLineAmount {
 	unit_amount: number | null;
 	amount: number;
 	tax_amount: number;
+	tax_rate: number;
+	product_id: string;
 }
 
 export type UsageAlertTarget =
@@ -621,9 +623,15 @@ export interface InternalAdapter<
 	): Promise<number>;
 
 	createCheckoutSession(
-		session: CheckoutSessionCreateRequest & {
+		session: Omit<
+			CheckoutSessionCreateRequest,
+			"customer_id" | "customer_email" | "customer_name" | "discounts"
+		> & {
+			customer_id: string;
 			customer_email: string;
 			agent_order_id?: string;
+			discount_id?: string | null;
+			payment_link_id?: string | null;
 		},
 	): Promise<CheckoutSessionResponse>;
 	findCheckoutSessionById(
@@ -646,6 +654,7 @@ export interface InternalAdapter<
 			payment_intent_id: string;
 			subscription_id: string;
 			completed_at: number;
+			discount_id: string | null;
 		}>,
 	): Promise<CheckoutSessionResponse>;
 	linkCheckoutSessionPaymentIntent(
