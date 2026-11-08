@@ -251,30 +251,34 @@ export const voidSubscriptionInvoicesInTransaction = async (
 	subscriptionId: string,
 	writer: VoidInvoiceWriter,
 ): Promise<VoidedInvoice[]> => {
-	const voided: VoidedInvoice[] = [];
+	const invoiceIds: string[] = [];
 	for (const status of VOIDABLE_INVOICE_STATUSES) {
-		// Each void drops its invoice out of the filter, so every pass reads the
-		// first page again rather than following a cursor over moving rows.
+		let startingAfter: string | undefined;
 		for (;;) {
 			const page = await internalAdapter.listInvoices(
 				INVOICE_PAGE,
-				undefined,
+				startingAfter,
 				undefined,
 				{ subscription_id: subscriptionId, status },
 			);
-			let progressed = false;
-			for (const invoice of page.data) {
-				const result = await voidInvoiceInTransaction(
-					internalAdapter,
-					invoice.id,
-					writer,
-				);
-				if (!result) continue;
-				voided.push(result);
-				progressed = true;
-			}
-			if (!page.has_more || !progressed) break;
+			invoiceIds.push(...page.data.map((invoice) => stripPrefix(invoice.id)));
+			const last = page.data[page.data.length - 1];
+			if (!page.has_more || !last) break;
+			startingAfter = last.id;
 		}
+	}
+	invoiceIds.sort();
+	for (const invoiceId of invoiceIds) {
+		await internalAdapter.lockInvoice(invoiceId);
+	}
+	const voided: VoidedInvoice[] = [];
+	for (const invoiceId of invoiceIds) {
+		const result = await voidInvoiceInTransaction(
+			internalAdapter,
+			invoiceId,
+			writer,
+		);
+		if (result) voided.push(result);
 	}
 	return voided;
 };

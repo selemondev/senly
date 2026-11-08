@@ -288,7 +288,7 @@ export const lockInvoiceForBalance = async (
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 	invoiceId: string,
-): Promise<DbInvoice> => {
+): Promise<{ invoice: DbInvoice; customer: DbCustomer }> => {
 	const ops = getAdapterOperations(adapter);
 	const found = await ops.findOne("invoices", [
 		{ field: "id", value: invoiceId },
@@ -301,14 +301,15 @@ export const lockInvoiceForBalance = async (
 		);
 	}
 	await lockInvoiceSubscriptions(internalAdapter, [found]);
-	return lockInvoice(ops, found.id);
+	const customer = await lockCustomer(adapter, found.customer_id);
+	return { invoice: await lockInvoice(ops, found.id), customer };
 };
 
 export const lockOpenInvoicesForBalance = async (
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 	input: { customerId: string; subscriptionId?: string },
-): Promise<DbInvoice[]> => {
+): Promise<{ invoices: DbInvoice[]; customer: DbCustomer }> => {
 	const ops = getAdapterOperations(adapter);
 	const candidates: DbInvoice[] = [];
 	let afterId: string | null = null;
@@ -333,11 +334,12 @@ export const lockOpenInvoicesForBalance = async (
 		afterId = page[page.length - 1]!.id;
 	}
 	await lockInvoiceSubscriptions(internalAdapter, candidates);
+	const customer = await lockCustomer(adapter, input.customerId);
 	const invoices: DbInvoice[] = [];
 	for (const candidate of candidates) {
 		invoices.push(await lockInvoice(ops, candidate.id));
 	}
-	return invoices;
+	return { invoices, customer };
 };
 
 const uniqueMovementFilter = (
@@ -911,12 +913,11 @@ export const applyBalanceToInvoice = async (
 	runWithTransaction(
 		adapter,
 		async () => {
-			const invoice = await lockInvoiceForBalance(
+			const { invoice, customer } = await lockInvoiceForBalance(
 				internalAdapter,
 				adapter,
 				input.invoiceId,
 			);
-			const customer = await lockCustomer(adapter, invoice.customer_id);
 			const locked = await applyToLockedInvoice(
 				internalAdapter,
 				adapter,
@@ -943,12 +944,11 @@ export const applyBalanceToOpenInvoices = async (
 	runWithTransaction(
 		adapter,
 		async () => {
-			const invoices = await lockOpenInvoicesForBalance(
+			const { invoices, customer } = await lockOpenInvoicesForBalance(
 				internalAdapter,
 				adapter,
 				input,
 			);
-			const customer = await lockCustomer(adapter, input.customerId);
 			let balance = Number(customer.balance);
 			const applications: CustomerBalanceApplication[] = [];
 			for (const invoice of invoices) {
@@ -990,8 +990,11 @@ export const applyBalanceOnFinalize = async (
 				{ field: "id", value: input.invoiceId },
 			]);
 			if (!opened || Number(opened.amount_due) <= 0) return null;
-			const invoice = await lockInvoice(ops, opened.id);
-			const customer = await lockCustomer(adapter, invoice.customer_id);
+			const { invoice, customer } = await lockInvoiceForBalance(
+				internalAdapter,
+				adapter,
+				opened.id,
+			);
 			if (Number(customer.balance) <= 0) return null;
 			const locked = await applyToLockedInvoice(
 				internalAdapter,
@@ -1086,8 +1089,11 @@ export const returnAppliedBalance = async (
 				{ field: "id", value: input.invoiceId },
 			]);
 			if (!found || Number(found.balance_applied) <= 0) return null;
-			const invoice = await lockInvoice(ops, found.id);
-			const customer = await lockCustomer(adapter, invoice.customer_id);
+			const { invoice, customer } = await lockInvoiceForBalance(
+				internalAdapter,
+				adapter,
+				found.id,
+			);
 			if (invoice.status !== InvoiceStatus.VOID) {
 				throw new ApiError(
 					`Invoice '${addPrefix("invoices", invoice.id)}' is ${invoice.status}; only a void invoice returns its applied balance.`,

@@ -8169,6 +8169,10 @@ export const createInternalAdapter = (
 				current.status !== SubscriptionStatus.TRIALING &&
 				current.status !== SubscriptionStatus.INCOMPLETE
 			) {
+				await lockOpenInvoicesForBalance(internalAdapter, adapter, {
+					customerId: current.customer_id,
+					subscriptionId,
+				});
 				let creditedOnClosing = 0;
 				if (creditDraft) {
 					const credited = await creditDraftInvoice(
@@ -9887,6 +9891,7 @@ export const createInternalAdapter = (
 		},
 
 		lockDraftInvoiceLineCount: async (invoiceId: string) => {
+			await internalAdapter.lockInvoiceWithOwners(invoiceId);
 			const locked = await update(
 				"invoices",
 				[
@@ -9943,6 +9948,7 @@ export const createInternalAdapter = (
 			return runWithTransaction(
 				adapter,
 				async () => {
+					await internalAdapter.lockInvoiceWithOwners(invoiceId);
 					const draft = await update(
 						"invoices",
 						[
@@ -10055,6 +10061,7 @@ export const createInternalAdapter = (
 			runWithTransaction(
 				adapter,
 				async () => {
+					await internalAdapter.lockInvoiceWithOwners(invoiceId);
 					const result = await update(
 						"invoices",
 						[
