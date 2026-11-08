@@ -54,7 +54,9 @@ export const transitionSubscription = (
 		const specific = SUBSCRIPTION_ERROR_MAP[key];
 
 		if (specific) {
-			throw new ApiError(specific.message, specific.code, 400);
+			throw new ApiError(specific.message, specific.code, 409, {
+				status: currentStatus,
+			});
 		}
 
 		throw new ApiError(
