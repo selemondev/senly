@@ -1,0 +1,296 @@
+import { ApiError } from "@senly/errors";
+import type { Providers } from "@senly/shared";
+import {
+	EventsEnum,
+	PaymentIntentStatus,
+	RefundReason,
+	RefundStatus,
+	Transaction,
+	TransactionStatus,
+} from "@senly/shared";
+
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
+import { runWithTransaction } from "@/core/context";
+import { now, nowUnix } from "@/core/context/clock";
+import {
+	debitBalance,
+	isBalanceFundingIntent,
+	lockCustomer,
+} from "@/core/customer-balance";
+import { stripPrefix } from "@/core/db/utils";
+import { postLedgerGroup, refundSettledPosting } from "@/core/ledger";
+import {
+	resolveRefundTaxPortion,
+	resolveReturnedSettlementExcess,
+} from "@/core/payments/refund-ledger";
+import type {
+	EventResponse,
+	RefundResponse,
+	TransactionResponse,
+} from "@/core/schemas";
+import {
+	computeRefundableAmount,
+	REFUND_CONSUMING_STATUSES,
+} from "@/core/schemas";
+import type { InternalAdapter } from "@/core/types/context";
+import type { DBAdapter } from "@/core/types/db/adapter";
+
+export type ExternalReversalInput = {
+	paymentIntentId: string;
+	providerReference: string;
+	amount?: number;
+	reversedAt?: Date;
+	transactionMetadata?: Record<string, unknown>;
+};
+
+export type ExternalReversal = {
+	refund: RefundResponse;
+	reversedTransaction: TransactionResponse | null;
+	events: EventResponse[];
+	created: boolean;
+};
+
+export const recordExternalReversal = async (
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	input: ExternalReversalInput,
+	writer: { apiVersion: string; requestId?: string | null },
+): Promise<ExternalReversal> =>
+	runWithTransaction(
+		adapter,
+		async (): Promise<ExternalReversal> => {
+			const target = await internalAdapter.findPaymentIntentById(
+				input.paymentIntentId,
+			);
+			const customer =
+				target && isBalanceFundingIntent(target)
+					? await lockCustomer(adapter, target.customer_id)
+					: null;
+			await internalAdapter.lockPaymentIntent(input.paymentIntentId);
+
+			const existing = await internalAdapter.findRefundByProviderReference(
+				input.providerReference,
+			);
+			if (existing) {
+				if (
+					existing.reason === RefundReason.EXTERNAL_REVERSAL &&
+					stripPrefix(existing.payment_intent_id) ===
+						stripPrefix(input.paymentIntentId) &&
+					(input.amount === undefined || input.amount === existing.amount)
+				) {
+					return {
+						refund: existing,
+						reversedTransaction: null,
+						events: [],
+						created: false,
+					};
+				}
+				throw new ApiError(
+					`provider_reference ${input.providerReference} already belongs to refund ${existing.id} of payment intent ${existing.payment_intent_id}`,
+					"REFUND_PROVIDER_REFERENCE_IN_USE",
+					409,
+					{ refund_id: existing.id },
+				);
+			}
+
+			const intent = await internalAdapter.findPaymentIntentById(
+				input.paymentIntentId,
+			);
+			if (!intent) {
+				throw new ApiError(
+					`Payment intent ${input.paymentIntentId} not found`,
+					"PAYMENT_INTENT_NOT_FOUND",
+					404,
+				);
+			}
+			if (intent.status !== PaymentIntentStatus.SUCCEEDED) {
+				throw new ApiError(
+					`Payment intent ${intent.id} is not SUCCEEDED and cannot be reversed`,
+					"REFUND_PAYMENT_INTENT_NOT_SUCCEEDED",
+					400,
+				);
+			}
+			if (input.reversedAt) {
+				const reversedAt = Math.floor(input.reversedAt.getTime() / 1000);
+				const paidAt = intent.completed_at ?? intent.created_at;
+				if (reversedAt > nowUnix() || reversedAt < paidAt) {
+					throw new ApiError(
+						`reversed_at must be between the payment time ${paidAt} and now`,
+						"VALIDATION_ERROR",
+						400,
+						{ param: "reversed_at", location: "body" },
+					);
+				}
+			}
+
+			const refundable = computeRefundableAmount(
+				intent.amount,
+				await internalAdapter.sumRefundAmountByPaymentIntent(
+					intent.id,
+					REFUND_CONSUMING_STATUSES,
+				),
+			);
+			if (refundable <= 0) {
+				const reversal = (
+					await internalAdapter.findRefundsByPaymentIntent(intent.id)
+				).find(
+					(refund) =>
+						refund.reason === RefundReason.EXTERNAL_REVERSAL &&
+						refund.status === RefundStatus.SUCCEEDED,
+				);
+				if (reversal) {
+					throw new ApiError(
+						`Payment intent ${intent.id} has nothing left to reverse; refund ${reversal.id} is an external reversal recorded on it`,
+						"PAYMENT_INTENT_ALREADY_REVERSED",
+						409,
+						{ refund_id: reversal.id },
+					);
+				}
+			}
+			const amount = input.amount ?? refundable;
+			if (amount <= 0 || amount > refundable) {
+				throw new ApiError(
+					`Reversal amount ${amount} exceeds the refundable balance ${refundable} for payment intent ${intent.id}`,
+					"REFUND_AMOUNT_EXCEEDS_PAYMENT",
+					409,
+					{ refundable_amount: refundable },
+				);
+			}
+
+			const reversedBefore =
+				await internalAdapter.sumRefundAmountByPaymentIntent(intent.id, [
+					RefundStatus.SUCCEEDED,
+				]);
+
+			const fromBalance =
+				customer === null ? 0 : Math.min(Number(customer.balance), amount);
+
+			const refund = await internalAdapter.createRefund({
+				payment_intent_id: intent.id,
+				customer_id: intent.customer_id,
+				amount,
+				currency: intent.currency,
+				provider: intent.provider as Providers,
+				from_balance: fromBalance > 0,
+				description: "M-PESA reversal made outside Senly",
+				external_reversal: {
+					provider_reference: input.providerReference,
+					reversed_at: input.reversedAt ?? now(),
+				},
+			});
+
+			const payment = (
+				await internalAdapter.findTransactionsByPaymentIntent(intent.id)
+			).find(
+				(transaction) =>
+					transaction.type === Transaction.PAYMENT &&
+					transaction.status === TransactionStatus.COMPLETED,
+			);
+			const reversedTransaction =
+				payment && reversedBefore + amount >= intent.amount
+					? await internalAdapter.updateTransactionStatus(payment.id, {
+							status: TransactionStatus.REVERSED,
+							provider_metadata: {
+								...(payment.provider_metadata as Record<
+									string,
+									unknown
+								> | null),
+								...input.transactionMetadata,
+								external_reversal: {
+									refund_id: refund.id,
+									provider_reference: input.providerReference,
+								},
+							},
+						})
+					: null;
+
+			const debit =
+				fromBalance > 0
+					? await debitBalance(
+							internalAdapter,
+							adapter,
+							{
+								customerId: intent.customer_id,
+								type: "REFUND",
+								amount: fromBalance,
+								refundId: refund.id,
+								paymentIntentId: intent.id,
+							},
+							writer,
+						)
+					: null;
+
+			const tax = await resolveRefundTaxPortion(
+				refund,
+				internalAdapter,
+				adapter,
+			);
+			const settlementExcess = await resolveReturnedSettlementExcess(
+				refund,
+				internalAdapter,
+			);
+			await postLedgerGroup(
+				adapter,
+				refundSettledPosting({
+					amount,
+					tax,
+					settlementExcess,
+					fromBalance,
+					sourceId: refund.id,
+				}),
+			);
+
+			const requestId = writer.requestId ?? undefined;
+			const createdEvent = await internalAdapter.createEvent({
+				type: EventsEnum.REFUND_CREATED,
+				data: { refund },
+				object_type: "refund",
+				object_id: refund.id,
+				api_version: writer.apiVersion,
+				request_id: requestId,
+				idempotency_key: generateEventIdempotencyKey(
+					EventsEnum.REFUND_CREATED,
+					refund.id,
+				),
+			});
+			const succeededEvent = await internalAdapter.createEvent({
+				type: EventsEnum.REFUND_SUCCEEDED,
+				data: { refund },
+				object_type: "refund",
+				object_id: refund.id,
+				api_version: writer.apiVersion,
+				request_id: requestId,
+				idempotency_key: generateEventIdempotencyKey(
+					EventsEnum.REFUND_SUCCEEDED,
+					refund.id,
+				),
+			});
+			const reversedEvent = reversedTransaction
+				? await internalAdapter.createEvent({
+						type: EventsEnum.TRANSACTION_REVERSED,
+						data: { transaction: reversedTransaction },
+						object_type: "transaction",
+						object_id: reversedTransaction.id,
+						api_version: writer.apiVersion,
+						request_id: requestId,
+						idempotency_key: generateEventIdempotencyKey(
+							EventsEnum.TRANSACTION_REVERSED,
+							reversedTransaction.id,
+						),
+					})
+				: null;
+
+			return {
+				refund,
+				reversedTransaction,
+				events: [
+					createdEvent,
+					succeededEvent,
+					...(debit?.event ? [debit.event] : []),
+					...(reversedEvent ? [reversedEvent] : []),
+				],
+				created: true,
+			};
+		},
+		{ requireTransaction: true },
+	);

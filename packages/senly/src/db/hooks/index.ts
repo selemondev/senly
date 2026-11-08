@@ -167,6 +167,18 @@ export const getAdapterOperations = (
 		});
 	};
 
+	const sumEach = async (
+		sums: Array<{ model: ModelName; field: string; where?: Where[] }>,
+	): Promise<number[]> => {
+		return (await getCtx()).sumEach({
+			sums: sums.map(({ model, field, where }) => ({
+				model,
+				field,
+				where: getOptionalWhere(where),
+			})),
+		});
+	};
+
 	const increment = async <M extends ModelName>(
 		model: M,
 		where: Where[],
@@ -203,6 +215,7 @@ export const getAdapterOperations = (
 		removeMany,
 		countBy,
 		sumBy,
+		sumEach,
 		increment,
 		transaction,
 	};

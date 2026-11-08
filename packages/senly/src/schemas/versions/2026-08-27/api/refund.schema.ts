@@ -21,9 +21,17 @@ const TimestampSchema = z.number().int();
 export const refundCreateRequestSchema = z.object({
 	payment_intent_id: PaymentIntentIdSchema,
 	amount: z.number().int().positive().optional(),
-	reason: RefundReasonSchema.optional(),
+	reason: RefundReasonSchema.exclude([
+		RefundReason.EXTERNAL_REVERSAL,
+	]).optional(),
 	description: z.string().optional(),
 	metadata: MetadataSchema.optional(),
+});
+
+export const externalReversalCreateRequestSchema = z.object({
+	amount: z.number().int().positive().max(2_147_483_647).optional(),
+	provider_reference: z.string().trim().min(1).max(255),
+	reversed_at: TimestampSchema.nonnegative().optional(),
 });
 
 export const refundRetrieveRequestSchema = z.object({
@@ -56,6 +64,7 @@ export const refundResponseSchema = z.object({
 	transaction_id: TransactionIdSchema.nullable(),
 	customer_id: CustomerIdSchema,
 	amount: z.number().int(),
+	from_balance: z.boolean(),
 	currency: CurrencySchema,
 	reason: RefundReasonSchema,
 	status: RefundStatusSchema,
@@ -82,6 +91,9 @@ export const refundListResponseSchema = z.object({
 });
 
 export type RefundCreateRequest = z.infer<typeof refundCreateRequestSchema>;
+export type ExternalReversalCreateRequest = z.infer<
+	typeof externalReversalCreateRequestSchema
+>;
 export type RefundRetrieveRequest = z.infer<typeof refundRetrieveRequestSchema>;
 export type RefundCancelRequest = z.infer<typeof refundCancelRequestSchema>;
 export type RefundListRequest = z.infer<typeof refundListRequestSchema>;

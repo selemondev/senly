@@ -11,6 +11,7 @@
     "dunning",
     "mpesa-callbacks",
     "refunds",
+    "customer-balance",
     "test-clocks",
     "logging-and-errors",
     "errors",

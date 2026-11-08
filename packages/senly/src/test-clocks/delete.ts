@@ -21,6 +21,7 @@ import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-ide
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { revokeBenefitsForScope } from "@/core/benefits/grant-service";
 import { now } from "@/core/context/clock";
+import { runCustomerBalanceEffects } from "@/core/customer-balance";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import {
@@ -34,6 +35,7 @@ import {
 	type VoidInvoiceWriter,
 	voidInvoiceInTransaction,
 } from "@/core/invoices/void-invoice";
+import { returnRefundBalance } from "@/core/payments/refund-balance";
 import {
 	isReconciliationPending,
 	REVERSAL_FAILURE_CONFIRMED_AT,
@@ -86,6 +88,7 @@ export type TestClockDeletion = {
 		session: CheckoutSessionResponse;
 		event: EventResponse;
 	}[];
+	balanceEvents: EventResponse[];
 };
 
 const moneyInFlight = (
@@ -102,6 +105,9 @@ const moneyInFlight = (
 			object_id: object.id,
 		},
 	);
+
+const paidThroughIntents = (amountPaid: number, balanceApplied: unknown) =>
+	amountPaid - Number(balanceApplied);
 
 const changeEachPage = async <T>(
 	nextPage: () => Promise<T[]>,
@@ -155,6 +161,7 @@ export const deleteTestClockInTransaction = async (
 		refunds: [],
 		failedRefunds: [],
 		checkoutSessions: [],
+		balanceEvents: [],
 	};
 
 	const [inFlightIntent] = await findMany(
@@ -195,21 +202,27 @@ export const deleteTestClockInTransaction = async (
 			id: addPrefix("refunds", row.id),
 		});
 	}
-	const [paidInvoice] = await findMany(
-		"invoices",
-		[
-			onClock,
-			{ field: "status", value: VOIDABLE_INVOICE_STATUSES, operator: "in" },
-			{ field: "amount_paid", value: 0, operator: "gt" },
-		],
-		{ limit: 1 },
+	await eachById(
+		(after) =>
+			findMany(
+				"invoices",
+				[
+					onClock,
+					{ field: "status", value: VOIDABLE_INVOICE_STATUSES, operator: "in" },
+					{ field: "amount_paid", value: 0, operator: "gt" },
+					...afterId(after),
+				],
+				page,
+			),
+		async (row) => {
+			if (paidThroughIntents(row.amount_paid, row.balance_applied) > 0) {
+				throw moneyInFlight(clock.id, {
+					type: "invoice",
+					id: addPrefix("invoices", row.id),
+				});
+			}
+		},
 	);
-	if (paidInvoice) {
-		throw moneyInFlight(clock.id, {
-			type: "invoice",
-			id: addPrefix("invoices", paidInvoice.id),
-		});
-	}
 
 	await changeEachPage(
 		() =>
@@ -287,7 +300,12 @@ export const deleteTestClockInTransaction = async (
 				writer,
 			);
 			if (!voided) return false;
-			if (voided.invoice.amount_paid > 0) {
+			if (
+				paidThroughIntents(
+					voided.invoice.amount_paid,
+					voided.invoice.balance_applied,
+				) > 0
+			) {
 				throw moneyInFlight(clock.id, {
 					type: "invoice",
 					id: voided.invoice.id,
@@ -478,6 +496,9 @@ export const deleteTestClockInTransaction = async (
 				page,
 			),
 		async (row) => {
+			if (row.from_balance) {
+				await internalAdapter.lockCustomer(row.customer_id);
+			}
 			const current = await internalAdapter.lockRefund(row.id);
 			if (current?.status === RefundStatus.PROCESSING) {
 				await failUnansweredRefund(current);
@@ -492,6 +513,13 @@ export const deleteTestClockInTransaction = async (
 			if (!refund) {
 				throw moneyInFlight(clock.id, { type: "refund", id: current.id });
 			}
+			const returned = await returnRefundBalance(
+				internalAdapter,
+				context.adapter,
+				refund,
+				writer,
+			);
+			if (returned) deletion.balanceEvents.push(returned);
 			const event = await internalAdapter.createEvent({
 				type: EventsEnum.REFUND_CANCELED,
 				data: { refund },
@@ -630,6 +658,9 @@ export const runTestClockDeletionEffects = async (
 			},
 		);
 	}
+	await runCustomerBalanceEffects(context, {
+		events: deletion.balanceEvents,
+	});
 	for (const { session, event } of deletion.checkoutSessions) {
 		await runPostCommitEffects(
 			{ context },

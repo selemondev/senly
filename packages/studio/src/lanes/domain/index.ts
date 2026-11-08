@@ -4,7 +4,9 @@ import {
 	benefitGrantListQuerySchema,
 	benefitListQuerySchema,
 	checkoutSessionListQuerySchema,
+	customerBalanceTransactionListQuerySchema,
 	customerListQuerySchema,
+	decodeCustomerBalanceTransactionListQuery,
 	decodeBenefitGrantListQuery,
 	decodeBenefitListQuery,
 	decodeCheckoutSessionListQuery,
@@ -60,6 +62,9 @@ import type {
 	CheckoutSessionList,
 	CheckoutSessionListQueryInput,
 	CheckoutSessionSummary,
+	CustomerBalanceTransaction,
+	CustomerBalanceTransactionList,
+	CustomerBalanceTransactionListQueryInput,
 	CustomerDeleted,
 	CustomerDetail,
 	CustomerState,
@@ -155,6 +160,7 @@ import {
 	readCheckoutSessions,
 	readCheckoutSessionSummary,
 	readCounters,
+	readCustomerBalanceTransactions,
 	readCustomerName,
 	readInvoiceDetail,
 	readInvoices,
@@ -203,6 +209,8 @@ import {
 	createDiscount,
 	advanceTestClock,
 	createCustomer,
+	createCustomerBalanceTransaction,
+	creditReceipt,
 	customerState,
 	createInvoice,
 	createPaymentMethod,
@@ -302,6 +310,14 @@ export type DomainLane = {
 	createCustomer(input: unknown): Promise<CustomerSummary>;
 	updateCustomer(customerId: string, input: unknown): Promise<CustomerSummary>;
 	deleteCustomer(customerId: string): Promise<CustomerDeleted>;
+	listCustomerBalanceTransactions(
+		customerId: string,
+		query: CustomerBalanceTransactionListQueryInput,
+	): Promise<CustomerBalanceTransactionList>;
+	createCustomerBalanceTransaction(
+		customerId: string,
+		input: unknown,
+	): Promise<CustomerBalanceTransaction>;
 	listPaymentIntents(
 		query: PaymentIntentListQueryInput,
 	): Promise<PaymentIntentList>;
@@ -314,6 +330,7 @@ export type DomainLane = {
 		query: ProviderCallbackListQueryInput,
 	): Promise<ProviderCallbackList>;
 	getProviderCallback(callbackId: string): Promise<ProviderCallbackDetail>;
+	creditReceipt(receiptId: string, input: unknown): Promise<ReceiptDetail>;
 	listPaymentMethods(
 		query: PaymentMethodListQueryInput,
 	): Promise<PaymentMethodList>;
@@ -582,6 +599,22 @@ export const createDomainLane = (input: {
 			updateCustomer(callables(), customerId, payload),
 		deleteCustomer: async (customerId) =>
 			deleteCustomer(callables(), customerId),
+		listCustomerBalanceTransactions: (customerId, query) => {
+			const parsed = customerBalanceTransactionListQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				return Promise.reject(
+					invalidQuery(
+						parsed.error,
+						"the balance history query could not be parsed.",
+					),
+				);
+			}
+			return run((ctx) =>
+				readCustomerBalanceTransactions(ctx, customerId, parsed.data),
+			);
+		},
+		createCustomerBalanceTransaction: async (customerId, payload) =>
+			createCustomerBalanceTransaction(callables(), customerId, payload),
 		listPaymentIntents: (query) => {
 			const parsed = paymentIntentListQuerySchema.safeParse(query);
 			if (!parsed.success) {
@@ -631,6 +664,10 @@ export const createDomainLane = (input: {
 		},
 		getProviderCallback: (callbackId) =>
 			run((ctx) => readProviderCallbackDetail(ctx, callbackId)),
+		creditReceipt: async (receiptId, payload) =>
+			creditReceipt(callables(), receiptId, payload, (id) =>
+				run((ctx) => readReceiptDetail(ctx, id)),
+			),
 		listPaymentMethods: (query) => {
 			const parsed = paymentMethodListQuerySchema.safeParse(query);
 			if (!parsed.success) {
@@ -992,6 +1029,8 @@ const ID_SEGMENT = ":id";
 const CUSTOMERS_PATH = `${DOMAIN_LANE_BASE}/customers`;
 const CUSTOMER_DETAIL_PATH = `${CUSTOMERS_PATH}/${ID_SEGMENT}`;
 const CUSTOMER_STATE_PATH = `${CUSTOMER_DETAIL_PATH}/state`;
+const BALANCE_TRANSACTIONS_SEGMENT = "balance-transactions";
+const CUSTOMER_BALANCE_TRANSACTIONS_PATH = `${CUSTOMER_DETAIL_PATH}/${BALANCE_TRANSACTIONS_SEGMENT}`;
 
 const PAYMENT_INTENTS_PATH = `${DOMAIN_LANE_BASE}/payment-intents`;
 const PAYMENT_INTENT_DETAIL_PATH = `${PAYMENT_INTENTS_PATH}/${ID_SEGMENT}`;
@@ -1001,6 +1040,7 @@ const RECEIPTS_PATH = `${DOMAIN_LANE_BASE}/receipts`;
 const RECEIPT_DETAIL_PATH = `${RECEIPTS_PATH}/${ID_SEGMENT}`;
 const CALLBACKS_PATH = `${DOMAIN_LANE_BASE}/callbacks`;
 const CALLBACK_DETAIL_PATH = `${CALLBACKS_PATH}/${ID_SEGMENT}`;
+const RECEIPT_CREDIT_PATH = `${RECEIPT_DETAIL_PATH}/credit`;
 const PAYMENT_METHODS_PATH = `${DOMAIN_LANE_BASE}/payment-methods`;
 const PAYMENT_METHOD_DETAIL_PATH = `${PAYMENT_METHODS_PATH}/${ID_SEGMENT}`;
 const PAYMENT_METHOD_ATTACH_PATH = `${PAYMENT_METHOD_DETAIL_PATH}/attach`;
@@ -1160,6 +1200,47 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 			),
 	},
 	{
+		method: "GET",
+		op: "customers.balance_transactions.list",
+		path: CUSTOMER_BALANCE_TRANSACTIONS_PATH,
+		handle: (url) => {
+			const parsed = decodeCustomerBalanceTransactionListQuery(
+				url.searchParams,
+			);
+			if (!parsed.success) {
+				return Promise.resolve(
+					failure(
+						invalidQuery(
+							parsed.error,
+							"the balance history query could not be parsed.",
+						),
+					),
+				);
+			}
+			return byId(
+				CUSTOMERS_PATH,
+				url,
+				"customer",
+				(id) => lane.listCustomerBalanceTransactions(id, parsed.data),
+				BALANCE_TRANSACTIONS_SEGMENT,
+			);
+		},
+	},
+	{
+		method: "POST",
+		op: "customers.balance_transactions.create",
+		path: CUSTOMER_BALANCE_TRANSACTIONS_PATH,
+		handle: (url, body) =>
+			byId(
+				CUSTOMERS_PATH,
+				url,
+				"customer",
+				(id) => lane.createCustomerBalanceTransaction(id, body),
+				BALANCE_TRANSACTIONS_SEGMENT,
+				201,
+			),
+	},
+	{
 		method: "POST",
 		op: "customers.create",
 		path: CUSTOMERS_PATH,
@@ -1241,6 +1322,19 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		path: RECEIPT_DETAIL_PATH,
 		handle: (url) =>
 			byId(RECEIPTS_PATH, url, "receipt", (id) => lane.getReceipt(id)),
+	},
+	{
+		method: "POST",
+		op: "receipts.credit",
+		path: RECEIPT_CREDIT_PATH,
+		handle: (url, body) =>
+			byId(
+				RECEIPTS_PATH,
+				url,
+				"receipt",
+				(id) => lane.creditReceipt(id, body),
+				"credit",
+			),
 	},
 	{
 		method: "GET",

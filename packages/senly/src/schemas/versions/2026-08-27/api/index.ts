@@ -163,6 +163,18 @@ export {
 	customerRetrieveSchema,
 	customerUpdateSchema,
 } from "./customer.schema";
+export {
+	type CustomerBalanceTransactionCreateRequest,
+	type CustomerBalanceTransactionListRequest,
+	type CustomerBalanceTransactionListResponse,
+	type CustomerBalanceTransactionResponse,
+	type CustomerBalanceTransactionRetrieveRequest,
+	customerBalanceTransactionCreateRequestSchema,
+	customerBalanceTransactionListRequestSchema,
+	customerBalanceTransactionListResponseSchema,
+	customerBalanceTransactionResponseSchema,
+	customerBalanceTransactionRetrieveRequestSchema,
+} from "./customer-balance-transaction.schema";
 export { customerStateSchema } from "./customer-state.schema";
 export {
 	type DiscountCreateRequest,
@@ -351,6 +363,20 @@ export {
 	paymentMethodUpdateRequestSchema,
 } from "./payment-method.schema";
 export {
+	PAYMENT_RECEIPT_STATUSES,
+	type PaymentReceiptCreditRequest,
+	type PaymentReceiptListRequest,
+	type PaymentReceiptListResponse,
+	type PaymentReceiptResponse,
+	type PaymentReceiptRetrieveRequest,
+	type PaymentReceiptStatus,
+	paymentReceiptCreditRequestSchema,
+	paymentReceiptListRequestSchema,
+	paymentReceiptListResponseSchema,
+	paymentReceiptResponseSchema,
+	paymentReceiptRetrieveRequestSchema,
+} from "./payment-receipt.schema";
+export {
 	type PriceCreateRequest,
 	type PriceDeleteRequest,
 	type PriceDeleteResponse,
@@ -412,6 +438,8 @@ export {
 } from "./provider-callback.schema";
 export {
 	computeRefundableAmount,
+	type ExternalReversalCreateRequest,
+	externalReversalCreateRequestSchema,
 	REFUND_CONSUMING_STATUSES,
 	type RefundCancelRequest,
 	type RefundCreateRequest,

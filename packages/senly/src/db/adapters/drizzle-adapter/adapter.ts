@@ -476,6 +476,29 @@ export const drizzleAdapter = (
 					}));
 				},
 
+				async sumEach({ sums }) {
+					const [first, ...rest] = sums;
+					if (!first) return [];
+					const firstModel = getSchema(first.model);
+					const fields: Record<string, unknown> = {
+						s0: sum(getColumn(firstModel, first.model, first.field)),
+					};
+					rest.forEach(({ model, field, where }, index) => {
+						const schemaModel = getSchema(model);
+						const clause = convertWhereClause(where, model);
+						fields[`s${index + 1}`] =
+							sql`(select sum(${getColumn(schemaModel, model, field)}) from ${schemaModel}${clause ? sql` where ${clause}` : sql``})`;
+					});
+					const [row] = await applyWhere(
+						db.select(fields).from(firstModel),
+						convertWhereClause(first.where, first.model),
+					);
+					return sums.map(
+						(_, index) =>
+							(row?.[`s${index}`] ?? null) as number | string | bigint | null,
+					);
+				},
+
 				async increment({ model, where, field, by }) {
 					const schemaModel = getSchema(model);
 					const clause = convertWhereClause(where, model);

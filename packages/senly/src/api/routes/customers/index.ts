@@ -131,6 +131,10 @@ const customerResponseSchema: BetterCallOpenAPISchema = {
 			nullable: true,
 			description: "The test clock the customer is on, or null for real time",
 		},
+		balance: {
+			type: "integer",
+			description: "Credit the customer holds, in minor units",
+		},
 		deleted: {
 			type: "boolean",
 		},
@@ -161,6 +165,7 @@ const customerResponseSchema: BetterCallOpenAPISchema = {
 		"first_name",
 		"default_payment_method",
 		"external_id",
+		"balance",
 		"deleted",
 		"deleted_at",
 		"created_at",
@@ -250,6 +255,7 @@ const customerExample = {
 	time_zone: "Africa/Nairobi",
 	default_payment_method: null,
 	test_clock_id: null,
+	balance: 5000,
 	deleted: false,
 	deleted_at: null,
 	metadata: {
@@ -1248,7 +1254,7 @@ export const deleteCustomer = (rateLimiter: RateLimiters) =>
 					summary: "Delete a customer",
 					tags: ["Customers"],
 					description:
-						"Permanently delete a customer. This cannot be undone. Any active subscriptions on the customer must be canceled first.",
+						"Permanently delete a customer. This cannot be undone. Active subscriptions must be canceled first, and any remaining balance must be refunded or debited.",
 					responses: {
 						"200": {
 							description: "Customer deleted successfully",
@@ -1307,12 +1313,13 @@ export const deleteCustomer = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"Customer has active subscriptions that must be canceled first",
+								"Customer has active subscriptions that must be canceled first, or holds a balance that must be refunded or debited first",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"CUSTOMER_HAS_ACTIVE_SUBSCRIPTIONS",
+										"CUSTOMER_HAS_BALANCE",
 									]),
 								},
 							},

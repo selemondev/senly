@@ -51,7 +51,14 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	invalid_input: 400,
 	invalid_time_zone: 400,
 	invoice_has_no_lines: 400,
-	proration_credit_not_supported: 400,
+	customer_balance_insufficient: 409,
+	balance_write_in_progress: 409,
+	balance_write_reused: 409,
+	customer_has_balance: 409,
+	customer_has_balance_refund: 409,
+	receipt_already_applied: 409,
+	receipt_unverified: 409,
+	receipt_conflicting: 409,
 	customer_has_no_external_id: 400,
 	write_failed: 500,
 };
@@ -202,10 +209,37 @@ const recodeBySdkCode = (
 
 const CUSTOMER_ERROR_CODES = {
 	INVALID_TIME_ZONE: "invalid_time_zone",
+	CUSTOMER_HAS_BALANCE: "customer_has_balance",
 } as const satisfies Readonly<Record<string, DomainErrorCode>>;
 
-export const toCustomerDomainError = (cause: unknown): StudioDomainError =>
-	recodeBySdkCode(cause, CUSTOMER_ERROR_CODES);
+const heldOnlyByBalanceRefunds = (cause: unknown): boolean => {
+	let current: unknown = cause;
+	for (let depth = 0; depth < 4; depth += 1) {
+		if (current === null || typeof current !== "object") return false;
+		if (
+			"errorCode" in current &&
+			current.errorCode === "CUSTOMER_HAS_BALANCE" &&
+			"context" in current &&
+			typeof current.context === "object" &&
+			current.context !== null &&
+			"balance" in current.context &&
+			current.context.balance === 0 &&
+			"in_flight_refunds" in current.context &&
+			typeof current.context.in_flight_refunds === "number"
+		) {
+			return current.context.in_flight_refunds > 0;
+		}
+		current = "cause" in current ? current.cause : null;
+	}
+	return false;
+};
+
+export const toCustomerDomainError = (cause: unknown): StudioDomainError => {
+	const translated = recodeBySdkCode(cause, CUSTOMER_ERROR_CODES);
+	return heldOnlyByBalanceRefunds(cause)
+		? new StudioDomainError("customer_has_balance_refund", translated.message)
+		: translated;
+};
 
 const INVOICE_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
 	INVOICE_NOT_FOUND: "unknown_invoice",
@@ -237,12 +271,36 @@ export const SUBSCRIPTION_ERROR_CODES: Readonly<
 	SUBSCRIPTION_NOT_PAUSED: "subscription_status_changed",
 	SUBSCRIPTION_NOT_ACTIVE: "subscription_status_changed",
 	SUBSCRIPTION_ALREADY_CANCELED: "subscription_already_canceled",
-	PRORATION_CREDIT_NOT_SUPPORTED: "proration_credit_not_supported",
 	PAYMENT_IN_PROGRESS: "payment_in_progress",
 };
 
 export const toSubscriptionDomainError = (cause: unknown): StudioDomainError =>
 	recodeBySdkCode(cause, SUBSCRIPTION_ERROR_CODES);
+
+export const BALANCE_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
+	CUSTOMER_NOT_FOUND: "unknown_customer",
+	CUSTOMER_BALANCE_INSUFFICIENT: "customer_balance_insufficient",
+	IDEMPOTENCY_IN_PROGRESS: "balance_write_in_progress",
+	IDEMPOTENCY_KEY_REUSE: "balance_write_reused",
+};
+
+export const toBalanceDomainError = (cause: unknown): StudioDomainError =>
+	recodeBySdkCode(cause, BALANCE_ERROR_CODES);
+
+export const RECEIPT_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
+	PAYMENT_RECEIPT_NOT_FOUND: "unknown_receipt",
+	PAYMENT_RECEIPT_ALREADY_APPLIED: "receipt_already_applied",
+	PAYMENT_RECEIPT_UNVERIFIED: "receipt_unverified",
+	PAYMENT_RECEIPT_CONFLICTING: "receipt_conflicting",
+	CUSTOMER_NOT_FOUND: "invalid_input",
+	INVOICE_NOT_FOUND: "invalid_input",
+	INVOICE_CUSTOMER_MISMATCH: "invalid_input",
+	INVOICE_NOT_OPEN: "invoice_status_changed",
+	INVOICE_PAYMENT_IN_PROGRESS: "payment_in_progress",
+};
+
+export const toReceiptDomainError = (cause: unknown): StudioDomainError =>
+	recodeBySdkCode(cause, RECEIPT_ERROR_CODES);
 
 export const CHECKOUT_SESSION_ERROR_CODES: Readonly<
 	Record<string, DomainErrorCode>

@@ -1,14 +1,23 @@
 import {
+	EventsEnum,
 	InvoiceStatus,
 	PaymentIntentStatus,
 	PaymentProviders,
+	RefundReason,
+	RefundStatus,
+	Transaction,
 	TransactionStatus,
 } from "@senly/shared";
 
-import { realClock } from "@/core/context/clock";
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
+import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
+import { runInSavepoint, runWithTransaction } from "@/core/context";
+import { realClock, runWithClock } from "@/core/context/clock";
+import { isBalanceFundingIntent, lockCustomer } from "@/core/customer-balance";
 import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { isCallbackAmountAcceptable } from "@/core/payments/callback-amount";
+import { recordExternalReversal } from "@/core/payments/external-reversal";
 import {
 	awaitsUnrecordedStkPrompt,
 	earlierCheckoutRequestIds,
@@ -27,7 +36,17 @@ import {
 	enqueueRefundResult,
 	refundStatusResultJobId,
 } from "@/core/queue/queues/jobs";
-import type { InvoiceResponse, PaymentIntentResponse } from "@/core/schemas";
+import type {
+	EventResponse,
+	InvoiceResponse,
+	PaymentIntentResponse,
+	TransactionResponse,
+} from "@/core/schemas";
+import {
+	computeRefundableAmount,
+	REFUND_CONSUMING_STATUSES,
+} from "@/core/schemas";
+import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
 
 import {
@@ -483,11 +502,158 @@ const judgeC2BConfirmation = (
 	};
 };
 
+const settleReversedPayment = async (
+	context: PaymentContext & { requestId?: string },
+	transaction: TransactionResponse,
+	statusResult: Record<string, unknown>,
+	recordStatusResult: () => Promise<void>,
+) => {
+	const { internalAdapter, adapter } = context;
+	const paymentIntentId = transaction.payment_intent_id;
+	const found = await internalAdapter.findPaymentIntentById(paymentIntentId);
+	const settled = await runWithClock(
+		await resolveRowClock(internalAdapter, found?.test_clock_id ?? null),
+		() =>
+			runWithTransaction(
+				adapter,
+				async () => {
+					if (found) await lockCustomer(adapter, found.customer_id);
+					await internalAdapter.lockPaymentIntent(paymentIntentId);
+					const intent =
+						await internalAdapter.findPaymentIntentById(paymentIntentId);
+					const existing = await internalAdapter.findRefundByProviderReference(
+						transaction.provider_reference,
+					);
+					const inFlight = await internalAdapter.sumRefundAmountByPaymentIntent(
+						paymentIntentId,
+						[RefundStatus.PENDING, RefundStatus.PROCESSING],
+					);
+					const refundable = intent
+						? computeRefundableAmount(
+								intent.amount,
+								await internalAdapter.sumRefundAmountByPaymentIntent(
+									paymentIntentId,
+									REFUND_CONSUMING_STATUSES,
+								),
+							)
+						: 0;
+					const alreadyRecorded =
+						existing?.reason === RefundReason.EXTERNAL_REVERSAL &&
+						stripPrefix(existing.payment_intent_id) ===
+							stripPrefix(paymentIntentId);
+					const skipReason =
+						intent?.status !== PaymentIntentStatus.SUCCEEDED
+							? "payment_not_succeeded"
+							: existing
+								? alreadyRecorded
+									? refundable > 0
+										? "recorded_partially"
+										: null
+									: "provider_reference_in_use"
+								: inFlight > 0
+									? "refund_in_flight"
+									: refundable <= 0
+										? "nothing_refundable"
+										: null;
+					const recorded =
+						intent && !existing && !skipReason
+							? await recordExternalReversal(
+									internalAdapter,
+									adapter,
+									{
+										paymentIntentId: intent.id,
+										providerReference: transaction.provider_reference,
+										amount: refundable,
+										transactionMetadata: statusResult,
+									},
+									{ apiVersion: context.version, requestId: context.requestId },
+								)
+							: null;
+
+					let reversedEvent: EventResponse | null = null;
+					if (!recorded?.reversedTransaction) {
+						const current = await internalAdapter.findTransactionById(
+							transaction.id,
+						);
+						if (current?.status === TransactionStatus.COMPLETED) {
+							const reversed = await internalAdapter.updateTransactionStatus(
+								current.id,
+								{
+									status: TransactionStatus.REVERSED,
+									provider_metadata: {
+										...current.provider_metadata,
+										...statusResult,
+										...(alreadyRecorded && existing
+											? {
+													external_reversal: {
+														refund_id: existing.id,
+														provider_reference: transaction.provider_reference,
+													},
+												}
+											: {}),
+									},
+								},
+							);
+							const idempotencyKey = generateEventIdempotencyKey(
+								EventsEnum.TRANSACTION_REVERSED,
+								reversed.id,
+							);
+							reversedEvent = (await internalAdapter.findEventByIdempotencyKey(
+								idempotencyKey,
+							))
+								? null
+								: await internalAdapter.createEvent({
+										type: EventsEnum.TRANSACTION_REVERSED,
+										data: { transaction: reversed },
+										object_type: "transaction",
+										object_id: reversed.id,
+										api_version: context.version,
+										request_id: context.requestId,
+										idempotency_key: idempotencyKey,
+									});
+						}
+					}
+					await recordStatusResult();
+					return {
+						recorded,
+						skipReason,
+						unrecorded: skipReason === "recorded_partially" ? refundable : 0,
+						events: [
+							...(recorded?.events ?? []),
+							...(reversedEvent ? [reversedEvent] : []),
+						],
+					};
+				},
+				{ requireTransaction: true },
+			),
+	);
+
+	if (settled.skipReason) {
+		context.logger.warn(
+			"Daraja transaction status reports a payment reversed; marked the transaction REVERSED and recorded no external reversal",
+			{
+				code: "DARAJA_REVERSAL_NOT_RECORDED",
+				reason: settled.skipReason,
+				...(settled.unrecorded > 0
+					? { unrecordedAmount: settled.unrecorded }
+					: {}),
+				transactionId: transaction.id,
+				paymentIntentId,
+			},
+		);
+	}
+	for (const event of settled.events) {
+		await runPostCommitEffects(
+			{ context },
+			{ event, scope: "transaction.external_reversal" },
+		);
+	}
+	return settled.recorded;
+};
+
 // STRUCTURAL: takes the raw body from the shared callback route; the transaction-status decoder types it.
 export const processTransactionStatusResult = async (
-	context: DarajaProcessingContext &
-		Pick<PaymentContext, "options" | "secret"> &
-		Partial<Pick<PaymentContext, "logger">>,
+	context: PaymentContext & { requestId?: string },
 	body: unknown,
 	options?: Pick<DarajaCallbackOptions, "providerCallbackId">,
 ) => {
@@ -706,33 +872,61 @@ export const processTransactionStatusResult = async (
 		};
 	}
 
+	const statusResult = transactionStatusResultFields(
+		result,
+		options?.providerCallbackId,
+	);
+	let providerEventRecordId: string | undefined;
+	const recordStatusResult = async () => {
+		try {
+			const providerEventRecord = await runInSavepoint(() =>
+				context.internalAdapter.createProviderEventRecord({
+					provider: PaymentProviders.DARAJA,
+					provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
+					event_id: eventId,
+					event_type: "transaction.status.result",
+					raw_payload: serializeProviderPayload(redactCallbackBody(body)),
+					payload_hash: hashProviderPayload(body),
+					status: "processed",
+					processed_at: realClock.now(),
+				}),
+			);
+			providerEventRecordId = providerEventRecord?.id;
+		} catch (error) {
+			if (!isUniqueConstraintViolation(error)) {
+				throw error;
+			}
+		}
+	};
+
+	if (
+		transaction.type === Transaction.PAYMENT &&
+		transaction.status === TransactionStatus.COMPLETED &&
+		mappedStatus === TransactionStatus.REVERSED
+	) {
+		const reversal = await settleReversedPayment(
+			context,
+			transaction,
+			statusResult,
+			recordStatusResult,
+		);
+		return {
+			received: true as const,
+			matched: true,
+			transaction_id: transaction.id,
+			refund_id: reversal?.refund.id,
+			result,
+		};
+	}
+
 	await context.internalAdapter.updateTransactionStatus(transaction.id, {
 		status: mappedStatus,
 		provider_metadata: {
 			...transaction.provider_metadata,
-			...transactionStatusResultFields(result, options?.providerCallbackId),
+			...statusResult,
 		},
 	});
-
-	let providerEventRecordId: string | undefined;
-	try {
-		const providerEventRecord =
-			await context.internalAdapter.createProviderEventRecord({
-				provider: PaymentProviders.DARAJA,
-				provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
-				event_id: eventId,
-				event_type: "transaction.status.result",
-				raw_payload: serializeProviderPayload(redactCallbackBody(body)),
-				payload_hash: hashProviderPayload(body),
-				status: "processed",
-				processed_at: realClock.now(),
-			});
-		providerEventRecordId = providerEventRecord?.id;
-	} catch (error) {
-		if (!isUniqueConstraintViolation(error)) {
-			throw error;
-		}
-	}
+	await recordStatusResult();
 
 	return {
 		received: true as const,
@@ -880,6 +1074,15 @@ export const settlesC2BConfirmation = (
 			quantizeToShillingMinorUnits(invoice.amount_due) ===
 				callback.transaction_amount));
 
+export const fundsBalanceFromC2BConfirmation = (
+	invoice: Pick<InvoiceResponse, "status" | "amount_due">,
+	callback: Pick<ParsedC2BCallback, "transaction_amount">,
+) =>
+	(invoice.status === InvoiceStatus.OPEN ||
+		invoice.status === InvoiceStatus.UNCOLLECTIBLE) &&
+	quantizeToShillingMinorUnits(invoice.amount_due) !==
+		callback.transaction_amount;
+
 // STRUCTURAL: the C2B confirmation route's body is `z.unknown()`; the C2B decoder types it.
 export const processC2BConfirmation = async (
 	context: DarajaProcessingContext,
@@ -919,7 +1122,17 @@ export const processC2BConfirmation = async (
 	if (existingReceipt) {
 		const receiptUnverified = Boolean(existingReceipt.raw_payload.verification);
 		const receiptConflicting = isConflictingC2BReceipt(existingReceipt);
-		if (!existingReceipt.matched_invoice_id && !receiptConflicting) {
+		const creditedIntent =
+			existingReceipt.payment_intent_id && !existingReceipt.matched_invoice_id
+				? await context.internalAdapter.findPaymentIntentById(
+						existingReceipt.payment_intent_id,
+					)
+				: null;
+		if (
+			!existingReceipt.matched_invoice_id &&
+			!receiptConflicting &&
+			!(creditedIntent && isBalanceFundingIntent(creditedIntent))
+		) {
 			const invoice = await context.internalAdapter.findInvoiceByNumber(
 				callback.bill_ref_number,
 			);
@@ -935,6 +1148,24 @@ export const processC2BConfirmation = async (
 					receipt_unverified: receiptUnverified,
 					invoice_id: invoice.id,
 					payment_intent_id: invoice.payment_intent_id ?? undefined,
+				};
+			}
+
+			if (
+				invoice &&
+				!existingReceipt.payment_intent_id &&
+				fundsBalanceFromC2BConfirmation(invoice, callback)
+			) {
+				return {
+					received: true as const,
+					callback,
+					handled: false,
+					matched: true,
+					partial: true as const,
+					duplicate: true,
+					receipt_id: existingReceipt.id,
+					receipt_unverified: receiptUnverified,
+					invoice_id: invoice.id,
 				};
 			}
 		}
@@ -958,7 +1189,7 @@ export const processC2BConfirmation = async (
 		callback.bill_ref_number,
 	);
 
-	if (!invoice || !settlesC2BConfirmation(invoice, callback)) {
+	if (!invoice) {
 		return {
 			received: true as const,
 			callback,
@@ -966,6 +1197,26 @@ export const processC2BConfirmation = async (
 			matched: false,
 			duplicate: false,
 		};
+	}
+
+	if (!settlesC2BConfirmation(invoice, callback)) {
+		return fundsBalanceFromC2BConfirmation(invoice, callback)
+			? {
+					received: true as const,
+					callback,
+					handled: false,
+					matched: true,
+					partial: true as const,
+					duplicate: false,
+					invoice_id: invoice.id,
+				}
+			: {
+					received: true as const,
+					callback,
+					handled: false,
+					matched: false,
+					duplicate: false,
+				};
 	}
 
 	return {
@@ -1007,9 +1258,7 @@ const processInterimResult = async (
 
 // STRUCTURAL: the router peeks at the raw body's envelope key to choose a decoder.
 export const processDarajaCallback = async (
-	context: DarajaProcessingContext &
-		Pick<PaymentContext, "options" | "secret"> &
-		Partial<Pick<PaymentContext, "logger">>,
+	context: PaymentContext & { requestId?: string },
 	body: unknown,
 	options?: DarajaCallbackOptions,
 ): Promise<ProcessDarajaCallbackResult> => {

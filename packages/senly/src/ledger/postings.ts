@@ -11,10 +11,29 @@ interface CapturedPostingInput {
 	transactionId?: string;
 }
 
+interface RefundPostingInput extends CapturedPostingInput {
+	fromBalance?: number;
+}
+
+interface BalanceFundedPostingInput {
+	amount: number;
+	settlementExcess?: number;
+	sourceId: string;
+	transactionId?: string;
+}
+
 interface GrantPostingInput {
 	amount: number;
 	sourceId: string;
 }
+
+interface TaxedBalancePostingInput {
+	amount: number;
+	tax: number;
+	sourceId: string;
+}
+
+const CUSTOMER_BALANCE_SOURCE = "customer_balance_transaction";
 
 const assertTaxWithinGross = (
 	amount: number,
@@ -101,17 +120,48 @@ export const paymentCapturedPosting = ({
 	};
 };
 
+const assertPositiveAmount = (
+	amount: number,
+	context: { sourceType: string; sourceId: string },
+): void => {
+	if (!Number.isInteger(amount) || amount <= 0) {
+		throw new LedgerGroupInvalidError(
+			"Posting amount must be a positive integer (minor units).",
+			context,
+		);
+	}
+};
+
 export const refundSettledPosting = ({
 	amount,
 	tax = 0,
 	settlementExcess = 0,
+	fromBalance = 0,
 	sourceId,
 	transactionId,
-}: CapturedPostingInput): LedgerGroup => {
-	assertTaxWithinGross(amount, tax, { sourceType: "refund", sourceId });
-	assertSettlementExcess(settlementExcess, { sourceType: "refund", sourceId });
-	const net = amount - tax;
+}: RefundPostingInput): LedgerGroup => {
+	const context = { sourceType: "refund", sourceId };
+	if (
+		!Number.isInteger(fromBalance) ||
+		fromBalance < 0 ||
+		fromBalance > amount
+	) {
+		throw new LedgerGroupInvalidError(
+			"Refund balance portion must be an integer between 0 and the refund amount.",
+			context,
+		);
+	}
+	assertTaxWithinGross(amount - fromBalance, tax, context);
+	assertSettlementExcess(settlementExcess, context);
+	const net = amount - fromBalance - tax;
 	const legs: LedgerGroup["legs"] = [];
+	if (fromBalance > 0) {
+		legs.push({
+			account: LedgerAccount.CUSTOMER_BALANCE,
+			direction: LedgerDirection.DEBIT,
+			amount: fromBalance,
+		});
+	}
 	if (net > 0) {
 		legs.push({
 			account: LedgerAccount.REVENUE,
@@ -147,23 +197,194 @@ export const refundSettledPosting = ({
 	};
 };
 
-export const creditsGrantedPosting = ({
+export const balanceFundedPosting = ({
 	amount,
+	settlementExcess = 0,
 	sourceId,
-}: GrantPostingInput): LedgerGroup => ({
-	sourceType: "credit_grant",
-	sourceId,
-	description: "Customer credits granted",
-	legs: [
+	transactionId,
+}: BalanceFundedPostingInput): LedgerGroup => {
+	const context = { sourceType: "payment_intent", sourceId };
+	assertPositiveAmount(amount, context);
+	assertSettlementExcess(settlementExcess, context);
+	const legs: LedgerGroup["legs"] = [
 		{
-			account: LedgerAccount.REVENUE,
+			account: LedgerAccount.MPESA_CLEARING,
 			direction: LedgerDirection.DEBIT,
-			amount,
+			amount: amount + settlementExcess,
 		},
 		{
-			account: LedgerAccount.CREDITS_LIABILITY,
+			account: LedgerAccount.CUSTOMER_BALANCE,
 			direction: LedgerDirection.CREDIT,
 			amount,
 		},
-	],
-});
+	];
+	if (settlementExcess > 0) {
+		legs.push({
+			account: LedgerAccount.CREDITS_LIABILITY,
+			direction: LedgerDirection.CREDIT,
+			amount: settlementExcess,
+		});
+	}
+	return {
+		sourceType: "payment_intent",
+		sourceId,
+		transactionId,
+		description: "M-PESA payment credited to customer balance",
+		legs,
+	};
+};
+
+const revenueAndTaxLegs = (
+	amount: number,
+	tax: number,
+	direction: LedgerDirection,
+): LedgerGroup["legs"] => {
+	const legs: LedgerGroup["legs"] = [];
+	if (amount - tax > 0) {
+		legs.push({
+			account: LedgerAccount.REVENUE,
+			direction,
+			amount: amount - tax,
+		});
+	}
+	if (tax > 0) {
+		legs.push({ account: LedgerAccount.VAT_PAYABLE, direction, amount: tax });
+	}
+	return legs;
+};
+
+const taxedBalancePosting = (
+	{ amount, tax, sourceId }: TaxedBalancePostingInput,
+	balanceDirection: LedgerDirection,
+	description: string,
+): LedgerGroup => {
+	const context = { sourceType: CUSTOMER_BALANCE_SOURCE, sourceId };
+	assertPositiveAmount(amount, context);
+	assertTaxWithinGross(amount, tax, context);
+	const balanceLeg = {
+		account: LedgerAccount.CUSTOMER_BALANCE,
+		direction: balanceDirection,
+		amount,
+	};
+	const otherLegs = revenueAndTaxLegs(
+		amount,
+		tax,
+		balanceDirection === LedgerDirection.CREDIT
+			? LedgerDirection.DEBIT
+			: LedgerDirection.CREDIT,
+	);
+	return {
+		sourceType: CUSTOMER_BALANCE_SOURCE,
+		sourceId,
+		description,
+		legs:
+			balanceDirection === LedgerDirection.DEBIT
+				? [balanceLeg, ...otherLegs]
+				: [...otherLegs, balanceLeg],
+	};
+};
+
+export const prorationCreditedPosting = ({
+	amount,
+	tax,
+	sourceId,
+}: TaxedBalancePostingInput): LedgerGroup => {
+	const context = { sourceType: CUSTOMER_BALANCE_SOURCE, sourceId };
+	assertPositiveAmount(amount, context);
+	if (!Number.isInteger(tax)) {
+		throw new LedgerGroupInvalidError(
+			"Proration VAT must be an integer (minor units).",
+			context,
+		);
+	}
+	const legs: LedgerGroup["legs"] = [];
+	for (const [account, signed] of [
+		[LedgerAccount.REVENUE, amount - tax],
+		[LedgerAccount.VAT_PAYABLE, tax],
+	] as const) {
+		if (signed !== 0) {
+			legs.push({
+				account,
+				direction: signed > 0 ? LedgerDirection.DEBIT : LedgerDirection.CREDIT,
+				amount: Math.abs(signed),
+			});
+		}
+	}
+	legs.push({
+		account: LedgerAccount.CUSTOMER_BALANCE,
+		direction: LedgerDirection.CREDIT,
+		amount,
+	});
+	return {
+		sourceType: CUSTOMER_BALANCE_SOURCE,
+		sourceId,
+		description: "Proration credit moved to customer balance",
+		legs,
+	};
+};
+
+export const balanceAppliedPosting = (
+	input: TaxedBalancePostingInput,
+): LedgerGroup =>
+	taxedBalancePosting(
+		input,
+		LedgerDirection.DEBIT,
+		"Customer balance applied to invoice",
+	);
+
+export const balanceReturnedPosting = (
+	input: TaxedBalancePostingInput,
+): LedgerGroup =>
+	taxedBalancePosting(
+		input,
+		LedgerDirection.CREDIT,
+		"Applied customer balance returned from voided invoice",
+	);
+
+export const creditsGrantedPosting = ({
+	amount,
+	sourceId,
+}: GrantPostingInput): LedgerGroup =>
+	taxedBalancePosting(
+		{ amount, tax: 0, sourceId },
+		LedgerDirection.CREDIT,
+		"Customer balance granted",
+	);
+
+export const creditsDebitedPosting = ({
+	amount,
+	sourceId,
+}: GrantPostingInput): LedgerGroup =>
+	taxedBalancePosting(
+		{ amount, tax: 0, sourceId },
+		LedgerDirection.DEBIT,
+		"Customer balance debited",
+	);
+
+export const refundReclaimedPosting = ({
+	amount,
+	sourceId,
+}: GrantPostingInput): LedgerGroup => {
+	assertPositiveAmount(amount, {
+		sourceType: CUSTOMER_BALANCE_SOURCE,
+		sourceId,
+	});
+	return {
+		sourceType: CUSTOMER_BALANCE_SOURCE,
+		sourceId,
+		description:
+			"Returned refund balance reclaimed after M-PESA paid the refund",
+		legs: [
+			{
+				account: LedgerAccount.CUSTOMER_BALANCE,
+				direction: LedgerDirection.DEBIT,
+				amount,
+			},
+			{
+				account: LedgerAccount.MPESA_CLEARING,
+				direction: LedgerDirection.CREDIT,
+				amount,
+			},
+		],
+	};
+};
