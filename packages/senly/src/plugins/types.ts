@@ -63,11 +63,26 @@ export type SenlyPluginErrorDefinition<Code extends string = string> = {
 export type SenlyPluginJobDefinition<Payload = unknown> = {
 	handler: (payload: Payload, ctx: SenlyPluginContext) => void | Promise<void>;
 	options?: JobsOptions | undefined;
+	/** Runs once after the last attempt fails, with the error from that attempt. */
+	onFailed?:
+		| ((
+				payload: Payload,
+				error: Error,
+				ctx: SenlyPluginContext,
+		  ) => void | Promise<void>)
+		| undefined;
 };
 
 export type SenlyAnyPluginJobDefinition = {
 	handler: (payload: never, ctx: SenlyPluginContext) => void | Promise<void>;
 	options?: JobsOptions | undefined;
+	onFailed?:
+		| ((
+				payload: never,
+				error: Error,
+				ctx: SenlyPluginContext,
+		  ) => void | Promise<void>)
+		| undefined;
 };
 
 export type SenlyPluginJobMap = Record<string, SenlyAnyPluginJobDefinition>;
@@ -110,21 +125,6 @@ export type SenlyPluginRateLimitOptions =
 			key?: string | undefined;
 	  };
 
-export type SenlyPluginHooks = Partial<{
-	onCustomerResolved(
-		event: { customerId: string; authSubjectId?: string },
-		ctx: SenlyPluginContext,
-	): void | Promise<void>;
-	onCustomerCreated(
-		event: { customerId: string },
-		ctx: SenlyPluginContext,
-	): void | Promise<void>;
-	onSubscriptionCreated(
-		event: { subscriptionId: string },
-		ctx: SenlyPluginContext,
-	): void | Promise<void>;
-	onSubscriptionUpdated(
-		event: { subscriptionId: string },
 /** Invoice hook payload: the stored invoice with its lines and tax, and its customer. */
 export type SenlyInvoiceHookEvent = {
 	invoiceId: string;
@@ -140,6 +140,25 @@ export type SenlyRefundHookEvent = {
 	customer: CustomerResponse | null;
 };
 
+export type SenlyPluginHooks = Partial<{
+	onCustomerResolved(
+		event: { customerId: string; authSubjectId?: string },
+		ctx: SenlyPluginContext,
+	): void | Promise<void>;
+	onCustomerCreated(
+		event: { customerId: string },
+		ctx: SenlyPluginContext,
+	): void | Promise<void>;
+	onSubscriptionCreated(
+		event: { subscriptionId: string },
+		ctx: SenlyPluginContext,
+	): void | Promise<void>;
+	onSubscriptionUpdated(
+		event: { subscriptionId: string },
+		ctx: SenlyPluginContext,
+	): void | Promise<void>;
+	onInvoiceFinalized(
+		event: SenlyInvoiceHookEvent,
 		ctx: SenlyPluginContext,
 	): void | Promise<void>;
 	onInvoicePaid(
@@ -165,10 +184,6 @@ export type SenlyRefundHookEvent = {
 			customerId: string;
 			benefitType: string;
 			subscriptionId?: string | null;
-	onInvoiceFinalized(
-		event: SenlyInvoiceHookEvent,
-		ctx: SenlyPluginContext,
-	): void | Promise<void>;
 		},
 		ctx: SenlyPluginContext,
 	): void | Promise<void>;
