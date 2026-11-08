@@ -43,6 +43,7 @@ import {
 import {
 	findIssuedTransactionStatusQuery,
 	isC2BConfirmationConflicting,
+	isConflictingC2BReceipt,
 	recordC2BContradiction,
 } from "./status-query";
 import { formatDarajaTimestamp } from "./time";
@@ -491,7 +492,11 @@ export const processTransactionStatusResult = async (
 			};
 		}
 		if (
-			await isC2BConfirmationConflicting(context.options.redis, transactionId)
+			await isC2BConfirmationConflicting(
+				context.options.redis,
+				context.internalAdapter,
+				transactionId,
+			)
 		) {
 			context.logger?.error(
 				"Daraja transaction status Result confirms a C2B payment whose confirmations name different accounts; settling nothing",
@@ -784,7 +789,8 @@ export const processC2BConfirmation = async (
 
 	if (existingReceipt) {
 		const receiptUnverified = Boolean(existingReceipt.raw_payload.verification);
-		if (!existingReceipt.matched_invoice_id) {
+		const receiptConflicting = isConflictingC2BReceipt(existingReceipt);
+		if (!existingReceipt.matched_invoice_id && !receiptConflicting) {
 			const invoice = await context.internalAdapter.findInvoiceByNumber(
 				callback.bill_ref_number,
 			);
@@ -812,6 +818,7 @@ export const processC2BConfirmation = async (
 			duplicate: true,
 			receipt_id: existingReceipt.id,
 			receipt_unverified: receiptUnverified,
+			receipt_conflicting: receiptConflicting,
 			invoice_id: existingReceipt.matched_invoice_id ?? undefined,
 			payment_intent_id: existingReceipt.payment_intent_id ?? undefined,
 			transaction_record_id: existingReceipt.transaction_record_id ?? undefined,

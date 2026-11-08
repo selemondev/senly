@@ -6,6 +6,7 @@ const HOUR_MS = 60 * MINUTE_MS;
 const STORE_UNVERIFIED_AT_MS = 22.5 * MINUTE_MS;
 
 export const C2B_STATUS_QUERY_AT_MS = [
+	0,
 	30_000,
 	2.5 * MINUTE_MS,
 	12.5 * MINUTE_MS,
