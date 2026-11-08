@@ -18,6 +18,7 @@ import {
 	decodePaymentMethodListQuery,
 	decodePriceListQuery,
 	decodeProductListQuery,
+	decodeProviderCallbackListQuery,
 	decodeReceiptListQuery,
 	decodeTransactionListQuery,
 	decodeUsageEventListQuery,
@@ -35,6 +36,7 @@ import {
 	priceListQuerySchema,
 	priceUpdateInputSchema,
 	productListQuerySchema,
+	providerCallbackListQuerySchema,
 	receiptListQuerySchema,
 	transactionListQuerySchema,
 	usageEventListQuerySchema,
@@ -106,6 +108,9 @@ import type {
 	ProductList,
 	ProductListQueryInput,
 	ProductSummary,
+	ProviderCallbackDetail,
+	ProviderCallbackList,
+	ProviderCallbackListQueryInput,
 	ReceiptDetail,
 	ReceiptList,
 	ReceiptListQueryInput,
@@ -169,6 +174,8 @@ import {
 	readPrices,
 	readProductDetail,
 	readProducts,
+	readProviderCallbackDetail,
+	readProviderCallbacks,
 	readReceiptDetail,
 	readReceipts,
 	readSubscriptionDetail,
@@ -303,6 +310,10 @@ export type DomainLane = {
 	getTransaction(transactionId: string): Promise<TransactionDetail>;
 	listReceipts(query: ReceiptListQueryInput): Promise<ReceiptList>;
 	getReceipt(receiptId: string): Promise<ReceiptDetail>;
+	listProviderCallbacks(
+		query: ProviderCallbackListQueryInput,
+	): Promise<ProviderCallbackList>;
+	getProviderCallback(callbackId: string): Promise<ProviderCallbackDetail>;
 	listPaymentMethods(
 		query: PaymentMethodListQueryInput,
 	): Promise<PaymentMethodList>;
@@ -609,6 +620,17 @@ export const createDomainLane = (input: {
 			return run((ctx) => readReceipts(ctx, parsed.data));
 		},
 		getReceipt: (receiptId) => run((ctx) => readReceiptDetail(ctx, receiptId)),
+		listProviderCallbacks: (query) => {
+			const parsed = providerCallbackListQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				return Promise.reject(
+					invalidQuery(parsed.error, "the callback query could not be parsed."),
+				);
+			}
+			return run((ctx) => readProviderCallbacks(ctx, parsed.data));
+		},
+		getProviderCallback: (callbackId) =>
+			run((ctx) => readProviderCallbackDetail(ctx, callbackId)),
 		listPaymentMethods: (query) => {
 			const parsed = paymentMethodListQuerySchema.safeParse(query);
 			if (!parsed.success) {
@@ -977,6 +999,8 @@ const TRANSACTIONS_PATH = `${DOMAIN_LANE_BASE}/transactions`;
 const TRANSACTION_DETAIL_PATH = `${TRANSACTIONS_PATH}/${ID_SEGMENT}`;
 const RECEIPTS_PATH = `${DOMAIN_LANE_BASE}/receipts`;
 const RECEIPT_DETAIL_PATH = `${RECEIPTS_PATH}/${ID_SEGMENT}`;
+const CALLBACKS_PATH = `${DOMAIN_LANE_BASE}/callbacks`;
+const CALLBACK_DETAIL_PATH = `${CALLBACKS_PATH}/${ID_SEGMENT}`;
 const PAYMENT_METHODS_PATH = `${DOMAIN_LANE_BASE}/payment-methods`;
 const PAYMENT_METHOD_DETAIL_PATH = `${PAYMENT_METHODS_PATH}/${ID_SEGMENT}`;
 const PAYMENT_METHOD_ATTACH_PATH = `${PAYMENT_METHOD_DETAIL_PATH}/attach`;
@@ -1217,6 +1241,27 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		path: RECEIPT_DETAIL_PATH,
 		handle: (url) =>
 			byId(RECEIPTS_PATH, url, "receipt", (id) => lane.getReceipt(id)),
+	},
+	{
+		method: "GET",
+		op: "provider_callbacks.list",
+		path: CALLBACKS_PATH,
+		handle: (url) =>
+			listing(
+				decodeProviderCallbackListQuery,
+				url,
+				"the callback query could not be parsed.",
+				(query) => lane.listProviderCallbacks(query),
+			),
+	},
+	{
+		method: "GET",
+		op: "provider_callbacks.get",
+		path: CALLBACK_DETAIL_PATH,
+		handle: (url) =>
+			byId(CALLBACKS_PATH, url, "callback", (id) =>
+				lane.getProviderCallback(id),
+			),
 	},
 	{
 		method: "GET",

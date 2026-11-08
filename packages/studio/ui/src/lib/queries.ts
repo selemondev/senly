@@ -98,6 +98,9 @@ import type {
 	ProductListQueryInput,
 	ProductSummary,
 	ProductUpdateInput,
+	ProviderCallbackDetail,
+	ProviderCallbackList,
+	ProviderCallbackListQueryInput,
 	ReceiptDetail,
 	ReceiptList,
 	ReceiptListQueryInput,
@@ -232,6 +235,16 @@ export const studioQueryKeys = {
 			"domain",
 			clientId,
 			"receipt",
+			id,
+		],
+		callbacks: (
+			clientId: string,
+			query: ProviderCallbackListQueryInput,
+		): unknown[] => ["domain", clientId, "callbacks", query],
+		callback: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"callback",
 			id,
 		],
 		paymentMethods: (
@@ -664,6 +677,29 @@ export const useReceipt = (
 	useQuery({
 		queryKey: studioQueryKeys.domain.receipt(client.id, id),
 		queryFn: ({ signal }) => client.getReceipt(id, signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useProviderCallbackList = (
+	client: DomainClient,
+	query: ProviderCallbackListQueryInput,
+): UseQueryResult<ProviderCallbackList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.callbacks(client.id, query),
+		queryFn: ({ signal }) => client.listProviderCallbacks(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useProviderCallback = (
+	client: DomainClient,
+	id: string,
+): UseQueryResult<ProviderCallbackDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.callback(client.id, id),
+		queryFn: ({ signal }) => client.getProviderCallback(id, signal),
 		staleTime: 5_000,
 		retry: retryTransportOnly,
 	});
