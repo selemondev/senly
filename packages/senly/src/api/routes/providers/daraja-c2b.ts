@@ -36,6 +36,7 @@ import {
 	resumeAutomaticRefund,
 	runInvoicePaymentEffects,
 } from "@/core/invoices/settle-invoice";
+import { C2B_STATUS_QUERY_AT_MS } from "@/core/payments/c2b-status-verification";
 import { postPaymentCapture } from "@/core/payments/capture";
 import type { PulledRecoveryOutcome } from "@/core/payments/pull-sweeper";
 import {
@@ -51,6 +52,7 @@ import {
 	processC2BValidation,
 } from "@/core/providers/daraja/process";
 import { isSimulatorRequest } from "@/core/providers/daraja/simulator/deliver";
+import { recordC2BConfirmationBinding } from "@/core/providers/daraja/status-query";
 import type {
 	C2BCallbackBody,
 	ParsedPullTransaction,
@@ -742,7 +744,8 @@ export const settleC2BConfirmationBody = async (
 export type UnverifiedC2BReason =
 	| "verification_unavailable"
 	| "no_transaction_status_result"
-	| "contradicted_by_transaction_status";
+	| "contradicted_by_transaction_status"
+	| "conflicting_confirmations";
 
 const unverifiedC2BMarker = (reason: UnverifiedC2BReason) => ({
 	status: "unverified",
@@ -1144,6 +1147,21 @@ export const receiveDarajaC2BConfirmation = () =>
 						ctx.context.internalQueues &&
 						isDarajaTransactionStatusConfigured()
 					) {
+						const binding = await recordC2BConfirmationBinding(
+							ctx.context.options.redis,
+							result.callback,
+						);
+						if (binding === "conflict") {
+							providerLog.error(
+								"Daraja C2B confirmation names a different account, amount or payer than an earlier confirmation with the same TransID; settling neither",
+								{
+									details: {
+										code: "DARAJA_C2B_CONFIRMATION_CONFLICT",
+										bill_ref_number: result.callback.bill_ref_number,
+									},
+								},
+							);
+						}
 						await enqueueC2BTransactionStatusVerification(
 							ctx.context.internalQueues,
 							{
@@ -1151,6 +1169,7 @@ export const receiveDarajaC2BConfirmation = () =>
 								attempt: 0,
 								confirmation: c2bCallbackSchema.parse(ctx.body),
 							},
+							{ delay: C2B_STATUS_QUERY_AT_MS[0] },
 						);
 					} else {
 						await recordUnverifiedC2BConfirmation(

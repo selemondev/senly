@@ -6,7 +6,6 @@ const HOUR_MS = 60 * MINUTE_MS;
 const STORE_UNVERIFIED_AT_MS = 22.5 * MINUTE_MS;
 
 export const C2B_STATUS_QUERY_AT_MS = [
-	0,
 	30_000,
 	2.5 * MINUTE_MS,
 	12.5 * MINUTE_MS,
@@ -25,11 +24,13 @@ export type C2BStatusVerificationOutcome =
 	| "rescheduled"
 	| "stored_unverified"
 	| "contradicted"
+	| "conflicting"
 	| "unsettled";
 
 export interface VerifyC2BWithTransactionStatusDeps {
 	isSettled: (transactionId: string) => Promise<boolean>;
 	isContradicted: (transactionId: string) => Promise<boolean>;
+	isConflicting: (transactionId: string) => Promise<boolean>;
 	query: (job: C2BTransactionStatusVerificationJobData) => Promise<unknown>;
 	reschedule: (
 		data: C2BTransactionStatusVerificationJobData,
@@ -50,6 +51,19 @@ export const verifyC2BWithTransactionStatus = async (
 	deps: VerifyC2BWithTransactionStatusDeps,
 ): Promise<C2BStatusVerificationOutcome> => {
 	if (await deps.isSettled(job.transaction_id)) return "settled";
+
+	if (await deps.isConflicting(job.transaction_id)) {
+		await deps.storeUnverified(job, "conflicting_confirmations");
+		deps.logger?.warn(
+			"C2B verification: confirmations for this TransID name different accounts; stored as an unmatched receipt",
+			{
+				code: "DARAJA_C2B_CONFIRMATION_CONFLICT",
+				transactionId: job.transaction_id,
+				attempt: job.attempt,
+			},
+		);
+		return "conflicting";
+	}
 
 	if (await deps.isContradicted(job.transaction_id)) {
 		if (job.attempt < STORE_UNVERIFIED_ATTEMPT) {
