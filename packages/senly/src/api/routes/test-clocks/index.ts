@@ -445,7 +445,7 @@ export const deleteTestClock = (r: RateLimiters) =>
 					summary: "Delete a test clock",
 					tags: ["Test Clocks"],
 					description:
-						"Delete a test clock and its customers. A clock can't be deleted while it is advancing (409 TEST_CLOCK_ADVANCING).",
+						"Delete a test clock and its customers. The deletion cancels the clock's subscriptions, voids its DRAFT and OPEN invoices, and cancels its unsent payment intents and PENDING refunds, with one event for each. A clock can't be deleted while it is advancing (409 TEST_CLOCK_ADVANCING), or while it has a PROCESSING or REQUIRES_ACTION payment intent, a PROCESSING refund, or a partly paid DRAFT or OPEN invoice (409 PAYMENT_IN_PROGRESS). An ADVANCING clock that has not changed for 60 seconds and has no advance job queued turns FAILED with cause TEST_CLOCK_ADVANCE_LOST, and the delete goes ahead.",
 					responses: {
 						...responses("Test clock deleted"),
 						"400": {
@@ -481,6 +481,7 @@ export const deleteTestClock = (r: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
+										"PAYMENT_IN_PROGRESS",
 										"TEST_CLOCK_ADVANCING",
 									]),
 								},
@@ -568,7 +569,7 @@ export const advanceTestClock = (r: RateLimiters) =>
 					summary: "Advance a test clock",
 					tags: ["Test Clocks"],
 					description:
-						"Start moving the clock to `to` (unix seconds). Returns the clock as ADVANCING; `test_clock.ready` fires when the worker finishes. One advance covers at most two billing periods of the shortest subscription on the clock, or two years without subscriptions.",
+						"Start moving the clock to `to` (unix seconds). Returns the clock as ADVANCING; `test_clock.ready` fires when the worker finishes. One advance covers at most two billing periods of the shortest subscription on the clock, or two years without subscriptions. An ADVANCING clock that has not changed for 60 seconds and has no advance job queued turns FAILED with cause TEST_CLOCK_ADVANCE_LOST, and the new advance starts from the clock's current time.",
 					responses: {
 						...responses("Test clock advancing"),
 						"400": {
