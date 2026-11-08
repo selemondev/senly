@@ -395,6 +395,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Read the current object with GET on context.object_type and context.object_id; payloads older than retention.webhookPayloadDays are removed.",
 		"Do not retry; read the current object named in context.object_type and context.object_id instead of the removed payload.",
 	),
+	REPORT_RANGE_TOO_LARGE: refusal(
+		"Request at most 366 periods: move start closer to end, or switch interval from day to week or month.",
+		"Do not repeat the request as sent; narrow the start and end range or use a longer interval, then send it again.",
+	),
 	TEST_CLOCKS_DISABLED: refusal(
 		"Set testClocks: true in createSenly and run the app with NODE_ENV=development.",
 		"Do not retry; set testClocks: true in createSenly and NODE_ENV=development, then send the request again.",
