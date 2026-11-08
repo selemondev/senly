@@ -1,5 +1,7 @@
+import { Alert, AlertDescription, AlertTitle } from "@senly/ui/alert";
 import { Card } from "@senly/ui/card";
 import { getRouteApi, Link } from "@tanstack/react-router";
+import { CircleAlert } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
@@ -8,6 +10,7 @@ import type {
 	InvoiceSummary,
 	SeatSummary,
 	SubscriptionItem,
+	SubscriptionPastDue,
 	SubscriptionStatus,
 } from "../../../../src/lanes/domain/contract";
 import { DetailActions } from "../../components/detail-actions";
@@ -50,8 +53,8 @@ import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { initialEventsSearch } from "../events/search";
-import { InvoiceStatusBadge } from "../invoices/detail";
-import { dueOrPaid } from "../invoices/format";
+import { InvoiceStatusBadge, ZonedTime } from "../invoices/detail";
+import { attemptOf, dueOrPaid, nextAttempt } from "../invoices/format";
 import { COLLECTION_METHOD_LABELS } from "../invoices/write-form";
 import { cancelsAtPeriodEnd, subscriptionActionsFor } from "./actions";
 import type { SubscriptionAction } from "./actions";
@@ -300,6 +303,70 @@ const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<InvoiceSummary>> = [
 	},
 ];
 
+const pastDueState = (
+	collection: SubscriptionPastDue["collection"],
+): string => {
+	if (collection.promptsStopped) return "Prompts stopped";
+	if (collection.attemptCount >= collection.maxAttempts) {
+		return "No prompts left";
+	}
+	return "No prompt scheduled";
+};
+
+const PastDueStrip = ({
+	pastDue,
+}: {
+	pastDue: SubscriptionPastDue;
+}): ReactElement => {
+	const { collection } = pastDue;
+	const { nextPromptAt } = collection;
+	return (
+		<Alert variant="warning" role="note">
+			<CircleAlert aria-hidden="true" />
+			<AlertTitle>Past due</AlertTitle>
+			<AlertDescription>
+				{nextPromptAt !== null ? (
+					<>
+						{"Next M-Pesa prompt "}
+						<ZonedTime iso={nextPromptAt} zone={collection.timeZone} />
+						{` · attempt ${attemptOf(
+							nextAttempt(collection),
+							collection.maxAttempts,
+						)}`}
+					</>
+				) : (
+					<>
+						{pastDueState(collection)}
+						{collection.endsUnpaidBy === null ? null : (
+							<>
+								{" · ends unpaid by "}
+								<ZonedTime
+									iso={collection.endsUnpaidBy}
+									zone={collection.timeZone}
+								/>
+							</>
+						)}
+						{` · attempt ${attemptOf(
+							collection.attemptCount,
+							collection.maxAttempts,
+						)}`}
+					</>
+				)}
+				{" · "}
+				<Link
+					className="domain-field__link"
+					to="/invoices/$id"
+					params={{ id: pastDue.invoiceId }}
+					title={pastDue.invoiceId}
+				>
+					{"Open invoice "}
+					<span translate="no">{pastDue.invoiceNumber}</span>
+				</Link>
+			</AlertDescription>
+		</Alert>
+	);
+};
+
 export const SubscriptionDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
 	const client = useDomainClient();
@@ -346,7 +413,7 @@ export const SubscriptionDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { subscription, items, invoices, paymentIntents, timeline } =
+	const { subscription, items, invoices, paymentIntents, timeline, pastDue } =
 		detail.data;
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
 	const secondary: DetailAction[] = [];
@@ -412,6 +479,9 @@ export const SubscriptionDetailPage = (): ReactElement => {
 					/>
 				}
 			/>
+			{subscription.status === "PAST_DUE" && pastDue !== null ? (
+				<PastDueStrip pastDue={pastDue} />
+			) : null}
 
 			<Card className="domain-card">
 				<h2 className="domain-card__title">Details</h2>
