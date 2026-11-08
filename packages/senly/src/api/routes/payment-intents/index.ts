@@ -52,6 +52,7 @@ import {
 import { SETTLEABLE_INVOICE_STATUSES } from "@/core/invoices/settle-invoice";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import { hasInitiationClaim } from "@/core/payments/initiation-attempt";
+import { refuseAmountAboveMpesaLimit } from "@/core/payments/money-scale";
 import {
 	emitPaymentProgress,
 	PaymentProgress,
@@ -675,6 +676,8 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 						amount,
 					});
 				}
+
+				refuseAmountAboveMpesaLimit(amount);
 
 				const idempotency = await claimIdempotencyRecord(ctx.context, {
 					scope: idempotencyScope,
