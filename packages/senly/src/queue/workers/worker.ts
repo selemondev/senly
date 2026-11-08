@@ -2902,6 +2902,11 @@ type ReversalClaim =
 	| { kind: "fail" }
 	| { kind: "flag"; claimant: RefundResponse };
 
+type UnappliedReversalResult = {
+	code: "reversal_late_success";
+	reason: "reversal_succeeded_after_cancel";
+};
+
 const resolveReversalClaim = async (
 	internalAdapter: InternalAdapter,
 	refund: RefundResponse,
@@ -3104,10 +3109,61 @@ const applyRefundResult = async (
 							conflictingRefundId: null,
 							releasedRefunds: [],
 							failureConfirmed: false,
+							unapplied: null,
+						};
+					};
+
+					const flagUnapplied = async (
+						row: RefundResponse,
+						unapplied: UnappliedReversalResult,
+					) => {
+						const flaggedAt = realClock.now();
+						await internalAdapter.updateRefund(row.id, {
+							last_error: paymentErrorFor(
+								unapplied.code,
+								flaggedAt,
+								data.result_code,
+								row.provider,
+							),
+							provider_metadata: {
+								...(row.provider_metadata as Record<string, unknown>),
+								unapplied_reversal_result_code: data.result_code,
+								unapplied_reversal_result_desc: data.result_description,
+								unapplied_reversal_transaction_id:
+									data.provider_transaction_id ?? null,
+								reconciliation: {
+									pending: true,
+									reason: unapplied.reason,
+									flagged_at_ms: flaggedAt.getTime(),
+								},
+							},
+						});
+						await internalAdapter.updateProviderEventRecord(providerEvent.id, {
+							status: "processed",
+							processed_at: flaggedAt,
+						});
+						return {
+							refund: null,
+							providerEvent,
+							lastError: null,
+							revokedGrants: [],
+							conflictingRefundId: null,
+							releasedRefunds: [],
+							failureConfirmed: false,
+							unapplied,
 						};
 					};
 
 					const current = await internalAdapter.lockRefund(data.refund_id);
+					if (
+						current?.status === RefundStatus.CANCELED &&
+						data.result_code === 0
+					) {
+						return flagUnapplied(current, {
+							code: "reversal_late_success",
+							reason: "reversal_succeeded_after_cancel",
+						});
+					}
 					if (
 						!current ||
 						!(
@@ -3165,6 +3221,7 @@ const applyRefundResult = async (
 							conflictingRefundId: claim.claimant.id,
 							releasedRefunds: [],
 							failureConfirmed: false,
+							unapplied: null,
 						};
 					}
 
@@ -3194,6 +3251,7 @@ const applyRefundResult = async (
 							conflictingRefundId: null,
 							releasedRefunds: [],
 							failureConfirmed: true,
+							unapplied: null,
 						};
 					}
 					const lastError = success
@@ -3249,6 +3307,7 @@ const applyRefundResult = async (
 							conflictingRefundId: null,
 							releasedRefunds: [],
 							failureConfirmed: false,
+							unapplied: null,
 						};
 					}
 
@@ -3324,6 +3383,7 @@ const applyRefundResult = async (
 						conflictingRefundId: null,
 						releasedRefunds,
 						failureConfirmed: false,
+						unapplied: null,
 					};
 				},
 				event: (result) =>
@@ -3368,6 +3428,7 @@ const applyRefundResult = async (
 						conflictingRefundId: null,
 						releasedRefunds: [],
 						failureConfirmed: false,
+						unapplied: null,
 					},
 					event: null,
 				};
@@ -3392,6 +3453,28 @@ const applyRefundResult = async (
 					refundId: refund.id,
 					paymentIntentId: refund.payment_intent_id,
 					conflictingRefundId: change.result.conflictingRefundId,
+				},
+			},
+		);
+		return;
+	}
+
+	if (change.result.unapplied) {
+		await recordCallbackOutcome(context, data.provider_callback_id, {
+			outcome: ProviderCallbackOutcome.REFUSED,
+			outcome_code: change.result.unapplied.code,
+			refund_id: data.refund_id,
+		});
+		context.logger.error(
+			new Error(
+				`Refund ${refund.id}: M-PESA reported a reversal result Senly did not apply (${change.result.unapplied.reason}); left for reconciliation`,
+			),
+			{
+				details: {
+					operation: "refund_reversal_result_unapplied",
+					refundId: refund.id,
+					paymentIntentId: refund.payment_intent_id,
+					reason: change.result.unapplied.reason,
 				},
 			},
 		);

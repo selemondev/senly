@@ -491,6 +491,24 @@ export const DARAJA_ERROR_REGISTRY = {
 		url: "https://senly.app/docs/errors/reversal-settled-by-another-refund",
 	},
 
+	reversal_late_success: {
+		code: "reversal_late_success",
+		type: ERROR_TYPE.PROVIDER,
+		statusCode: 502,
+		message:
+			"M-PESA reported this refund's reversal succeeded after the refund was canceled or sent to M-PESA again.",
+		action:
+			"Find the reversal in the M-PESA business portal and record the refunded amount; the ledger has no entry for it.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not create another refund for this payment; report the refund id to an operator, who checks the M-PESA business portal.",
+		},
+		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
+		url: "https://senly.app/docs/errors/reversal-late-success",
+	},
+
 	reversal_missing_transaction: {
 		code: "reversal_missing_transaction",
 		type: ERROR_TYPE.INVALID_REQUEST,
