@@ -3821,6 +3821,49 @@ export const createInternalAdapter = (
 		}
 	};
 
+	const refuseIncompleteTierSets = async (
+		prices: readonly DbPrice[],
+	): Promise<void> => {
+		const tieredPriceIds = [
+			...new Set(
+				prices.flatMap((price) =>
+					price.model === "TIERED" || price.model === "VOLUME"
+						? [price.id]
+						: [],
+				),
+			),
+		].sort();
+		if (tieredPriceIds.length === 0) return;
+		await findMany(
+			"prices",
+			[{ field: "id", value: tieredPriceIds, operator: "in" }],
+			{
+				limit: tieredPriceIds.length,
+				lock: "share",
+				sortBy: { field: "id", direction: "asc" },
+			},
+		);
+		const finalTiers = await findMany(
+			"price_tiers",
+			[
+				{ field: "price_id", value: tieredPriceIds, operator: "in" },
+				{ field: "up_to", value: null },
+			],
+			{ limit: tieredPriceIds.length },
+		);
+		const complete = new Set(finalTiers.map((tier) => tier.price_id));
+		const incomplete = tieredPriceIds.find((id) => !complete.has(id));
+		if (incomplete) {
+			const price = addPrefix("prices", incomplete);
+			throw new ApiError(
+				`Price ${price} has no complete tier set, so a subscription cannot bill it`,
+				"PRICE_TIERS_INCOMPLETE",
+				409,
+				{ price_id: price },
+			);
+		}
+	};
+
 	const refuseSharedMeterSubscription = async (
 		customerId: string,
 		subscriptionId: string | null,
@@ -6764,6 +6807,7 @@ export const createInternalAdapter = (
 						),
 					),
 				];
+				await refuseIncompleteTierSets([...priceMap.values()]);
 				await refuseSharedMeterSubscription(
 					customer.id,
 					null,
@@ -7211,6 +7255,12 @@ export const createInternalAdapter = (
 						return index === -1 ? null : unmatched.splice(index, 1)[0]!;
 					});
 
+					await refuseIncompleteTierSets(
+						data.items.flatMap((item, index) => {
+							const price = priceMap.get(item.price_id);
+							return !kept[index] && price ? [price] : [];
+						}),
+					);
 					await refuseSharedMeterSubscription(
 						current.customer_id,
 						current.id,
@@ -8484,6 +8534,7 @@ export const createInternalAdapter = (
 				if (!price) throw new Error(`Price ${item.price_id} not found`);
 				await lockSubscription(item.subscription_id);
 				await refuseLiveItemOnPrice(item.subscription_id, price.id, null);
+				await refuseIncompleteTierSets([price]);
 				await refuseSharedMeterItem(item.subscription_id, price.meter_id, true);
 				const previousItems = await findMany("subscription_items", [
 					{ field: "subscription_id", value: item.subscription_id },
@@ -8554,6 +8605,7 @@ export const createInternalAdapter = (
 						price.id,
 						locked.id,
 					);
+					await refuseIncompleteTierSets([price]);
 				}
 				await refuseSharedMeterItem(
 					existing.subscription_id,

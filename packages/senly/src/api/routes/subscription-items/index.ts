@@ -296,13 +296,14 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"Another live subscription of the customer bills the price's meter, the price bills an inactive meter, the subscription's current period has ended before its renewal, or another live item of the subscription is on the price",
+								"Another live subscription of the customer bills the price's meter, the price bills an inactive meter, the price is tiered or volume with no tier whose up_to is null, the subscription's current period has ended before its renewal, or another live item of the subscription is on the price",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"METER_ALREADY_SUBSCRIBED",
 										"METER_INACTIVE",
+										"PRICE_TIERS_INCOMPLETE",
 										"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
 										"SUBSCRIPTION_PERIOD_PENDING_RENEWAL",
 									]),
@@ -674,7 +675,7 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"Quantity is below the seats already assigned, another live subscription of the customer bills the price's meter, the new price bills an inactive meter, the subscription's current period has ended before its renewal, or another live item of the subscription is on the new price",
+								"Quantity is below the seats already assigned, another live subscription of the customer bills the price's meter, the new price bills an inactive meter, the new price is tiered or volume with no tier whose up_to is null, the subscription's current period has ended before its renewal, or another live item of the subscription is on the new price",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -682,6 +683,7 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 										"SEAT_QUANTITY_BELOW_ASSIGNED",
 										"METER_ALREADY_SUBSCRIBED",
 										"METER_INACTIVE",
+										"PRICE_TIERS_INCOMPLETE",
 										"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
 										"SUBSCRIPTION_PERIOD_PENDING_RENEWAL",
 									]),
