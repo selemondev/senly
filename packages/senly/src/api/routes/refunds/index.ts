@@ -43,6 +43,7 @@ import {
 } from "@/core/idempotency";
 import { isWholeShillingAmount } from "@/core/payments/money-scale";
 import {
+	isReversalClaimedByAnotherRefund,
 	newAttemptMetadata,
 	nextProcessingAttempt,
 	previousAttemptMetadata,
@@ -604,7 +605,7 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 					summary: "Cancel a refund",
 					tags: ["Refunds"],
 					description:
-						"Cancel a refund. Only PENDING or FAILED refunds can be canceled.",
+						"Cancel a refund. Only PENDING or FAILED refunds, and PROCESSING refunds flagged reversal_claimed_by_another_refund, can be canceled.",
 					responses: {
 						"200": {
 							description: "Refund canceled",
@@ -636,7 +637,11 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 				),
 				async () => {
 					const previousStatus = existing.status;
-					transitionRefund(existing.status as RefundStatus, { type: "CANCEL" });
+					transitionRefund(existing.status as RefundStatus, {
+						type: "CANCEL",
+						reversalClaimedByAnotherRefund:
+							isReversalClaimedByAnotherRefund(existing),
+					});
 
 					const { result, event } = await atomicStateChange(
 						ctx.context.adapter,
@@ -644,18 +649,27 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 						{
 							requireTransaction: true,
 							execute: async () => {
+								const current =
+									await ctx.context.internalAdapter.lockRefund(id);
+								const reversalClaimedByAnotherRefund =
+									current !== null && isReversalClaimedByAnotherRefund(current);
 								const canceled =
 									await ctx.context.internalAdapter.updateRefundStatusIfCurrent(
 										id,
-										[RefundStatus.PENDING, RefundStatus.FAILED],
+										[
+											RefundStatus.PENDING,
+											RefundStatus.FAILED,
+											...(reversalClaimedByAnotherRefund
+												? [RefundStatus.PROCESSING]
+												: []),
+										],
 										{ status: RefundStatus.CANCELED, canceled_at: now() },
 									);
 								if (!canceled) {
-									const current =
-										await ctx.context.internalAdapter.findRefundById(id);
 									if (current) {
 										transitionRefund(current.status as RefundStatus, {
 											type: "CANCEL",
+											reversalClaimedByAnotherRefund,
 										});
 									}
 									throw new ApiError(
