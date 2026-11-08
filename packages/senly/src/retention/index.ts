@@ -1,0 +1,100 @@
+import { createLogContext } from "@senly/logger";
+
+import type { InternalAdapter } from "../types/context";
+import {
+	eventDataStep,
+	webhookDeliveriesStep,
+	webhookDeliveryPayloadsStep,
+} from "./webhook-retention";
+
+export type RetentionOptions = {
+	webhookPayloadDays?: number;
+	webhookDeliveryDays?: number;
+};
+
+export type ResolvedRetentionOptions = {
+	webhookPayloadDays: number;
+	webhookDeliveryDays: number;
+};
+
+export type RetentionPurgeStep = {
+	name: string;
+	label?: string;
+	purgeBatch: (
+		ctx: { internalAdapter: InternalAdapter },
+		params: {
+			now: Date;
+			retention: ResolvedRetentionOptions;
+			limit: number;
+		},
+	) => Promise<number>;
+};
+
+const DEFAULT_WEBHOOK_PAYLOAD_DAYS = 30;
+const DEFAULT_WEBHOOK_DELIVERY_DAYS = 90;
+
+const positiveIntegerDays = (option: string, value: number): number => {
+	if (!Number.isInteger(value) || value <= 0)
+		throw new Error(
+			`retention.${option} must be a positive integer number of days, got ${value}`,
+		);
+	return value;
+};
+
+export const resolveRetentionOptions = (
+	options: RetentionOptions | undefined,
+): ResolvedRetentionOptions => ({
+	webhookPayloadDays: positiveIntegerDays(
+		"webhookPayloadDays",
+		options?.webhookPayloadDays ?? DEFAULT_WEBHOOK_PAYLOAD_DAYS,
+	),
+	webhookDeliveryDays: positiveIntegerDays(
+		"webhookDeliveryDays",
+		options?.webhookDeliveryDays ?? DEFAULT_WEBHOOK_DELIVERY_DAYS,
+	),
+});
+
+export const RETENTION_PURGE_STEPS: readonly RetentionPurgeStep[] = [
+	webhookDeliveryPayloadsStep,
+	eventDataStep,
+	webhookDeliveriesStep,
+];
+
+export const runRetentionPurge = async (
+	ctx: { internalAdapter: InternalAdapter },
+	params: {
+		now: Date;
+		retention: ResolvedRetentionOptions;
+		batchSize: number;
+		maxBatches: number;
+	},
+): Promise<Record<string, number>> => {
+	const counts: Record<string, number> = {};
+	for (const step of RETENTION_PURGE_STEPS) {
+		let purged = 0;
+		for (let batch = 0; batch < params.maxBatches; batch++) {
+			const removed = await step.purgeBatch(ctx, {
+				now: params.now,
+				retention: params.retention,
+				limit: params.batchSize,
+			});
+			purged += removed;
+			if (removed < params.batchSize) break;
+		}
+		counts[step.name] = purged;
+	}
+	const parts = RETENTION_PURGE_STEPS.map(
+		(step) => `${counts[step.name]} ${step.label ?? step.name}`,
+	);
+	const list =
+		parts.length > 1
+			? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`
+			: (parts[0] ?? "");
+	createLogContext({
+		domain: "retention",
+		action: "retention.purge",
+		outcome: "success",
+		details: counts,
+	}).info(`Retention purge removed ${list}.`);
+	return counts;
+};
