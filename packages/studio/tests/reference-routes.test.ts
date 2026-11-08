@@ -76,6 +76,7 @@ const boot = async (options: {
 				nodeEnv: "development",
 				readOnly: true,
 				testClocks: false,
+				billingTimeZone: "Africa/Nairobi",
 			}),
 			reference: options.reference,
 			referenceAssets: options.referenceAssets,

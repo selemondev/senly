@@ -8,6 +8,14 @@ import {
 	AlertDialogTitle,
 } from "@senly/ui/alert-dialog";
 import { Button } from "@senly/ui/button";
+import {
+	Combobox,
+	ComboboxContent,
+	ComboboxEmpty,
+	ComboboxInput,
+	ComboboxItem,
+	ComboboxList,
+} from "@senly/ui/combobox";
 import { Field, FieldControl, FieldError, FieldLabel } from "@senly/ui/field";
 import {
 	InputGroup,
@@ -33,13 +41,15 @@ import type { ChangeEvent, FormEvent, ReactElement, RefObject } from "react";
 import type { CustomerSummary } from "../../../../src/lanes/domain/contract";
 import { SheetError } from "../../components/sheet-error";
 import { useResetOnOpen } from "../../components/use-reset-on-open";
+import { handshakeTimeZone } from "../../lib/domain-format";
 import {
 	useCreateCustomer,
 	useDeleteCustomer,
 	useUpdateCustomer,
 } from "../../lib/queries";
+import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "./client";
-import { customerName } from "./format";
+import { customerName, defaultTimeZoneLabel } from "./format";
 import {
 	addMetadataRow,
 	confirmationMatches,
@@ -52,6 +62,8 @@ import {
 	editMetadataRow,
 	EMPTY_CUSTOMER_FORM,
 	removeMetadataRow,
+	timeZoneOptions,
+	timeZoneRefusal,
 	validateCustomerCreate,
 } from "./write-form";
 import type {
@@ -59,10 +71,9 @@ import type {
 	CustomerFormErrors,
 	CustomerFormValues,
 	CustomerTextField,
+	EditableCustomer,
 	MetadataRow,
 } from "./write-form";
-
-type EditableCustomer = CustomerSummary & { metadata?: unknown };
 
 export const PHONE_PREFIX = "+254";
 
@@ -83,6 +94,7 @@ const FIELD_ORDER: readonly CustomerTextField[] = [
 	"email",
 	"phone_number",
 	"external_id",
+	"time_zone",
 ];
 
 export const metaName = (id: string, part: "key" | "value"): string =>
@@ -307,6 +319,62 @@ const PhoneField = ({
 	);
 };
 
+const TimeZoneField = ({
+	value,
+	error,
+	disabled,
+	onChange,
+}: {
+	value: string;
+	error: string | undefined;
+	disabled: boolean;
+	onChange: (field: CustomerTextField, value: string) => void;
+}): ReactElement => {
+	const { handshake } = useConnection();
+	const fallback = defaultTimeZoneLabel(handshakeTimeZone(handshake));
+	const zoneLabel = (zone: string): string => (zone === "" ? fallback : zone);
+
+	return (
+		<Field
+			name="time_zone"
+			className="customer-sheet__grid--full"
+			invalid={error !== undefined}
+		>
+			<FieldLabel>Time zone</FieldLabel>
+			<Combobox
+				items={["", ...timeZoneOptions(value)]}
+				value={value}
+				disabled={disabled}
+				itemToStringLabel={zoneLabel}
+				onValueChange={(zone: string | null) =>
+					onChange("time_zone", zone ?? "")
+				}
+			>
+				<ComboboxInput
+					name="time_zone"
+					aria-label="Time zone"
+					aria-invalid={error !== undefined || undefined}
+					translate="no"
+					placeholder="Search time zones"
+					autoComplete="off"
+					spellCheck={false}
+				/>
+				<ComboboxContent>
+					<ComboboxEmpty>No time zone matches that name.</ComboboxEmpty>
+					<ComboboxList>
+						{(zone: string) => (
+							<ComboboxItem key={zone === "" ? "default" : zone} value={zone}>
+								{zoneLabel(zone)}
+							</ComboboxItem>
+						)}
+					</ComboboxList>
+				</ComboboxContent>
+			</Combobox>
+			<FieldError match={error !== undefined}>{error}</FieldError>
+		</Field>
+	);
+};
+
 const CustomerSheetBody = ({
 	bodyRef,
 	values,
@@ -385,6 +453,18 @@ const CustomerSheetBody = ({
 		</div>
 
 		<div className="customer-sheet__section">
+			<h3 className="customer-sheet__section-title">Billing</h3>
+			<div className="customer-sheet__grid">
+				<TimeZoneField
+					value={values.time_zone}
+					error={errors.time_zone}
+					disabled={disabled}
+					onChange={onChange}
+				/>
+			</div>
+		</div>
+
+		<div className="customer-sheet__section">
 			<h3 className="customer-sheet__section-title">Metadata</h3>
 			<MetadataEditor
 				rows={values.metadata}
@@ -442,6 +522,7 @@ export const CustomerCreateDialog = ({
 	const [discarding, setDiscarding] = useState(false);
 	const [body, focusInvalid] = useInvalidFocus(FIELD_ORDER);
 	useResetOnOpen(open, create);
+	const zoneRefusal = timeZoneRefusal(create.error);
 
 	const submit = (): void => {
 		const verdict = validateCustomerCreate(values);
@@ -495,12 +576,19 @@ export const CustomerCreateDialog = ({
 				<CustomerSheetBody
 					bodyRef={body}
 					values={values}
-					errors={errors}
-					failure={create.error}
-					disabled={create.isPending}
-					onChange={(field, value) =>
-						setValues((current) => ({ ...current, [field]: value }))
+					errors={
+						zoneRefusal === undefined
+							? errors
+							: { ...errors, time_zone: errors.time_zone ?? zoneRefusal }
 					}
+					failure={zoneRefusal === undefined ? create.error : null}
+					disabled={create.isPending}
+					onChange={(field, value) => {
+						if (field === "time_zone" && zoneRefusal !== undefined) {
+							create.reset();
+						}
+						setValues((current) => ({ ...current, [field]: value }));
+					}}
 					onMetadata={(rows) =>
 						setValues((current) => ({ ...current, metadata: rows }))
 					}
@@ -545,6 +633,7 @@ export const CustomerEditDialog = ({
 	const [discarding, setDiscarding] = useState(false);
 	const [seeded, setSeeded] = useState(open);
 	const [body, focusInvalid] = useInvalidFocus(FIELD_ORDER);
+	const zoneRefusal = timeZoneRefusal(update.error);
 	useResetOnOpen(open, update);
 
 	if (seeded !== open) {
@@ -609,12 +698,19 @@ export const CustomerEditDialog = ({
 				<CustomerSheetBody
 					bodyRef={body}
 					values={form.values}
-					errors={errors}
-					failure={update.error}
-					disabled={update.isPending}
-					onChange={(field, value) =>
-						setForm((current) => editCustomerField(current, field, value))
+					errors={
+						zoneRefusal === undefined
+							? errors
+							: { ...errors, time_zone: errors.time_zone ?? zoneRefusal }
 					}
+					failure={zoneRefusal === undefined ? update.error : null}
+					disabled={update.isPending}
+					onChange={(field, value) => {
+						if (field === "time_zone" && zoneRefusal !== undefined) {
+							update.reset();
+						}
+						setForm((current) => editCustomerField(current, field, value));
+					}}
 					onMetadata={(rows) =>
 						setForm((current) => ({
 							...current,

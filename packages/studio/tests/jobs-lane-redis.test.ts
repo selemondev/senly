@@ -106,6 +106,7 @@ describe.skipIf(skip !== null)("jobs lane over real Redis", () => {
 					nodeEnv: "development",
 					readOnly: input.readOnly,
 					testClocks: false,
+					billingTimeZone: "Africa/Nairobi",
 				}),
 				jobs: jobsRoutes(lane),
 			}),

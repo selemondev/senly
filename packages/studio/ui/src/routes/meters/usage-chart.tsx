@@ -6,6 +6,7 @@ import {
 import type { ReactElement } from "react";
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 
+import { dayLabel } from "./usage-series";
 import type { UsageDay } from "./usage-series";
 
 const COUNT = new Intl.NumberFormat();
@@ -13,27 +14,15 @@ const COMPACT = new Intl.NumberFormat(undefined, {
 	notation: "compact",
 	maximumFractionDigits: 1,
 });
-const SHORT_DAY = new Intl.DateTimeFormat(undefined, {
-	month: "short",
-	day: "numeric",
-	timeZone: "UTC",
-});
-const LONG_DAY = new Intl.DateTimeFormat(undefined, {
-	weekday: "short",
-	month: "short",
-	day: "numeric",
-	year: "numeric",
-	timeZone: "UTC",
-});
-
-const utc = (day: string): Date => new Date(`${day}T00:00:00.000Z`);
 
 export const UsageChart = ({
 	days,
 	label,
+	timeZone,
 }: {
 	days: UsageDay[];
 	label: string;
+	timeZone: string;
 }): ReactElement => (
 	<ChartContainer
 		className="meter-usage__chart"
@@ -53,7 +42,7 @@ export const UsageChart = ({
 				axisLine={false}
 				tickMargin={8}
 				minTickGap={24}
-				tickFormatter={(day: string) => SHORT_DAY.format(utc(day))}
+				tickFormatter={(day: string) => dayLabel(day, "short", timeZone)}
 			/>
 			<YAxis
 				tickLine={false}
@@ -68,7 +57,9 @@ export const UsageChart = ({
 				content={({ active, payload, label: day }) => (
 					<ChartTooltipContent
 						active={active}
-						label={day === undefined ? null : LONG_DAY.format(utc(String(day)))}
+						label={
+							day === undefined ? null : dayLabel(String(day), "long", timeZone)
+						}
 						payload={payload.map((item) => ({
 							name: label,
 							value: COUNT.format(Number(item.value)),
