@@ -122,6 +122,7 @@ import {
 	claimReversalRequest,
 	DARAJA_REVERSAL_ALREADY_REVERSED,
 	findRefundsFlaggedAgainst,
+	exhaustedResultEventIds,
 	holdsReversalClaim,
 	isReversalClaimedByAnotherRefund,
 	isReversalRequestOutstanding,
@@ -2780,6 +2781,7 @@ export const markRefundResultExhausted = (
 		const refund = await internalAdapter.lockRefund(refundId);
 		if (!refund || refund.status !== RefundStatus.PROCESSING) return;
 		const flaggedAt = realClock.now();
+		const exhausted = exhaustedResultEventIds(refund);
 		await internalAdapter.updateRefund(refundId, {
 			last_error: paymentErrorFor(
 				"reversal_result_unapplied",
@@ -2789,11 +2791,13 @@ export const markRefundResultExhausted = (
 			),
 			provider_metadata: {
 				...(refund.provider_metadata as Record<string, unknown>),
+				exhausted_result_event_ids: exhausted.includes(providerEventId)
+					? exhausted
+					: [...exhausted, providerEventId],
 				reconciliation: {
 					pending: true,
 					reason: "reversal_result_unapplied",
 					flagged_at_ms: flaggedAt.getTime(),
-					provider_event_id: providerEventId,
 				},
 			},
 		});

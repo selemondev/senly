@@ -22,10 +22,7 @@ export const DARAJA_REVERSAL_ALREADY_REVERSED = "R000001";
 
 const reconciliationSchema = z.object({
 	reconciliation: z
-		.looseObject({
-			reason: z.string().optional().catch(undefined),
-			provider_event_id: z.string().optional().catch(undefined),
-		})
+		.looseObject({ reason: z.string().optional().catch(undefined) })
 		.nullish()
 		.catch(undefined),
 });
@@ -33,6 +30,16 @@ const reconciliationSchema = z.object({
 const reconciliationState = (refund: { provider_metadata: unknown }) =>
 	reconciliationSchema.safeParse(refund.provider_metadata ?? {}).data
 		?.reconciliation ?? undefined;
+
+const exhaustedResultsSchema = z.object({
+	exhausted_result_event_ids: z.array(z.string()).catch([]).default([]),
+});
+
+export const exhaustedResultEventIds = (refund: {
+	provider_metadata: unknown;
+}) =>
+	exhaustedResultsSchema.safeParse(refund.provider_metadata ?? {}).data
+		?.exhausted_result_event_ids ?? [];
 
 const conflictingRefundSchema = z.object({
 	conflicting_refund_id: z.string().min(1).optional().catch(undefined),
@@ -103,8 +110,9 @@ export const isReversalRecheckDue = (
 	(claimant.status === RefundStatus.FAILED ||
 		claimant.status === RefundStatus.CANCELED) &&
 	!holdsReversalClaim(claimant) &&
-	reconciliationState(flagged)?.provider_event_id !==
-		reversalRecheckEventId(flagged, claimant);
+	!exhaustedResultEventIds(flagged).includes(
+		reversalRecheckEventId(flagged, claimant),
+	);
 
 const storedReversalResultSchema = z.object({
 	reversal_result: z.record(z.string(), z.unknown()),
@@ -189,6 +197,7 @@ const ATTEMPT_STATE_KEYS = new Set([
 	"resolution",
 	"reconciliation",
 	"conflicting_refund_id",
+	"exhausted_result_event_ids",
 	"reversal_result",
 	"reversal_result_code",
 	"reversal_result_desc",
