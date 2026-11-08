@@ -1638,6 +1638,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	): Promise<{
 		current_period_start: number;
 		current_period_end: number;
+		ended_period: { start: Date; end: Date };
 	} | null>;
 
 	createSubscriptionItem(

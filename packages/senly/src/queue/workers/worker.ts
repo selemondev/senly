@@ -4607,10 +4607,10 @@ const renewSubscription = async (
 				job,
 				subscription.customer_id,
 			);
-			return internalAdapter.createRenewalInvoice(data.subscription_id, {
-				start: new Date(subscription.current_period_start * 1000),
-				end: new Date(subscription.current_period_end * 1000),
-			});
+			return internalAdapter.createRenewalInvoice(
+				data.subscription_id,
+				period.ended_period,
+			);
 		},
 		event: (inv) =>
 			inv

@@ -7934,6 +7934,10 @@ export const createInternalAdapter = (
 			return {
 				current_period_start: Math.floor(newStart.getTime() / 1000),
 				current_period_end: Math.floor(newEnd.getTime() / 1000),
+				ended_period: {
+					start: subscription.current_period_start,
+					end: periodEnd,
+				},
 			};
 		},
 
