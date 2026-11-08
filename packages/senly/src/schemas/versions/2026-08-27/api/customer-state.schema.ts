@@ -11,6 +11,9 @@ const LicenseKeyIdSchema = publicIdSchema("lk");
 const SubscriptionIdSchema = publicIdSchema("sub");
 const PaymentIntentIdSchema = publicIdSchema("pi");
 const EntitlementOverrideIdSchema = publicIdSchema("eov");
+const UsageAlertIdSchema = publicIdSchema("ua");
+const MeterIdSchema = publicIdSchema("mtr");
+const SubscriptionItemIdSchema = publicIdSchema("si");
 const TimestampSchema = z.number().int();
 
 const customerStateGrantSchema = z.object({
@@ -116,6 +119,17 @@ const customerStateLimitSchema = z.object({
 	]),
 });
 
+const customerStateUsageLimitSchema = z.object({
+	usage_alert_id: UsageAlertIdSchema,
+	meter_id: MeterIdSchema.nullable(),
+	meter_slug: z.string().nullable(),
+	subscription_item_id: SubscriptionItemIdSchema.nullable(),
+	limit: z.number().int(),
+	usage: z.number().int(),
+	period_start: TimestampSchema,
+	blocked: z.boolean(),
+});
+
 export const customerStateSchema = z.object({
 	object: z.literal("customer_state"),
 	customer_id: CustomerIdSchema,
@@ -123,4 +137,5 @@ export const customerStateSchema = z.object({
 	generated_at: TimestampSchema,
 	benefits: z.array(customerStateBenefitSchema),
 	limits: z.array(customerStateLimitSchema),
+	usage_limits: z.array(customerStateUsageLimitSchema),
 }) satisfies z.ZodType<CustomerState>;

@@ -334,10 +334,22 @@ const customerStateExample = {
 			},
 		},
 	],
+	usage_limits: [
+		{
+			usage_alert_id: "ua_01923f3a-7c2e-7000-8000-000000000040",
+			meter_id: "mtr_01923f3a-7c2e-7000-8000-000000000041",
+			meter_slug: "api-calls",
+			subscription_item_id: null,
+			limit: 5000,
+			usage: 5000,
+			period_start: 1756252800,
+			blocked: true,
+		},
+	],
 };
 
 const customerStateDescription =
-	"Returns the benefits a customer holds through live grants, with the source of each grant. `allowed` from `check` and `checkFlag` means the customer holds a live grant. `limits` lists one enforced limit per key, from LIMIT benefits and entitlement overrides; `limit(state, key)` returns it. The server decides access with a fresh `state()`. On `customer.state_changed` or `benefit.updated`, apps refetch the state and keep it when its `version` is higher than the one held.";
+	"Returns the benefits a customer holds through live grants, with the source of each grant. `allowed` from `check` and `checkFlag` means the customer holds a live grant. `limits` lists one enforced limit per key, from LIMIT benefits and entitlement overrides; `limit(state, key)` returns it. `usage_limits` lists each usage alert limit with the period's usage; `checkUsage` returns `allowed: false` while a limit blocks the meter. The server decides access with a fresh `state()`. On `customer.state_changed` or `benefit.updated`, apps refetch the state and keep it when its `version` is higher than the one held.";
 
 const customerStateResponses = {
 	"200": {
