@@ -3041,6 +3041,35 @@ export const createInternalAdapter = (
 		};
 	};
 
+	const meterCreditAwaitsRenewal = async (
+		remainder: DbCustomerMeterCreditRemainder,
+	): Promise<boolean> => {
+		if (remainder.expires_at === null) return false;
+		const unrenewed = await findMany("subscriptions", [
+			{ field: "customer_id", value: remainder.customer_id },
+			{ field: "status", value: SubscriptionStatus.ACTIVE },
+			{
+				field: "current_period_end",
+				value: remainder.expires_at,
+				operator: "lt",
+			},
+		]);
+		if (unrenewed.length === 0) return false;
+		const [item] = await findMany(
+			"subscription_items",
+			[
+				{
+					field: "subscription_id",
+					value: unrenewed.map((subscription) => subscription.id),
+					operator: "in",
+				},
+				{ field: "meter_id", value: remainder.meter_id },
+			],
+			{ limit: 1 },
+		);
+		return item !== undefined;
+	};
+
 	const restoreMeterCreditsForInvoice = async (invoiceId: string) => {
 		const consumptions = await findEveryRow(
 			"customer_meter_credit_consumptions",
@@ -10936,6 +10965,11 @@ export const createInternalAdapter = (
 					{ field: "customer_meter_credit_id", value: stripPrefix(creditId) },
 				]);
 				if (!found) return null;
+				await findMany(
+					"customers",
+					[{ field: "id", value: found.customer_id }],
+					{ limit: 1, lock: "update" },
+				);
 				const lock = await lockOrOpenMeterCreditBalance(
 					found.customer_id,
 					found.meter_id,
@@ -10943,6 +10977,12 @@ export const createInternalAdapter = (
 				const remainder = await findMeterCreditRemainder(
 					found.customer_meter_credit_id,
 				);
+				if (await meterCreditAwaitsRenewal(remainder)) {
+					return {
+						customer_id: addPrefix("customers", remainder.customer_id),
+						expired: 0,
+					};
+				}
 				const { expired } = await expireMeterCreditIfDue(
 					lock,
 					remainder,
