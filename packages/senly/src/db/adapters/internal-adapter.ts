@@ -4234,7 +4234,7 @@ export const createInternalAdapter = (
 
 	const createSubscriptionPeriodInvoice = async (
 		subscriptionId: string,
-		usagePeriod?: { start: Date; end: Date },
+		usagePeriod?: { start: Date; end: Date } | null,
 		closing?: { endedAt: Date; keepUnplacedCredit: boolean },
 	) => {
 		return runWithTransaction(
@@ -4263,6 +4263,7 @@ export const createInternalAdapter = (
 						{ field: "subscription_id", value: subscriptionId },
 					])
 				).filter((item) => !item.ended_at || item.ended_at > meterPeriod.start);
+				const billsUsage = closing !== undefined || usagePeriod !== null;
 				const invoicePeriod = closing
 					? { start: null, end: closing.endedAt }
 					: {
@@ -4287,7 +4288,7 @@ export const createInternalAdapter = (
 				const reportedUsagePrices = new Set<string>();
 				const liveMeterIds = new Set<string>();
 				const endedMeterItems = new Map<string, DbSubscriptionItem>();
-				for (const candidate of items) {
+				for (const candidate of billsUsage ? items : []) {
 					const candidatePrice = await findOne("prices", [
 						{ field: "id", value: candidate.price_id },
 					]);
@@ -4329,6 +4330,7 @@ export const createInternalAdapter = (
 								period_end: subscription.current_period_end,
 							});
 						}
+						if (!billsUsage) continue;
 						if (price.model !== "TIERED" && price.model !== "VOLUME") continue;
 						if (reportedUsagePrices.has(price.id)) continue;
 						reportedUsagePrices.add(price.id);
@@ -4353,6 +4355,7 @@ export const createInternalAdapter = (
 						continue;
 					}
 
+					if (!billsUsage) continue;
 					const meterId = item.meter_id ?? price.meter_id;
 					if (!meterId)
 						throw new Error(`Metered price ${price.id} has no meter`);
@@ -8085,7 +8088,7 @@ export const createInternalAdapter = (
 
 		createRenewalInvoice: (
 			subscriptionId: string,
-			usagePeriod?: { start: Date; end: Date },
+			usagePeriod?: { start: Date; end: Date } | null,
 		) => createSubscriptionPeriodInvoice(subscriptionId, usagePeriod),
 
 		findSubscriptionsDueForRenewal: async (before) => {
