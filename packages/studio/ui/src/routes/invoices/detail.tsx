@@ -638,6 +638,24 @@ export const InvoiceDetailPage = (): ReactElement => {
 						}
 						hideWhenNull
 					/>
+					<Field
+						label="Amount paid"
+						value={
+							invoice.amountPaid > 0
+								? formatMoney(invoice.amountPaid, invoice.currency)
+								: null
+						}
+						hideWhenNull
+					/>
+					<Field
+						label="Amount remaining"
+						value={
+							invoice.amountPaid > 0 && invoice.amountDue > 0
+								? formatMoney(invoice.amountDue, invoice.currency)
+								: null
+						}
+						hideWhenNull
+					/>
 					{invoice.subscriptionId === null ? (
 						<Field
 							label="Period"
