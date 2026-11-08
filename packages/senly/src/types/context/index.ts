@@ -2069,6 +2069,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	updateProviderCallback(
 		id: string,
 		patch: ProviderCallbackPatch,
+		options?: { onlyWhileReceived?: boolean },
 	): Promise<void>;
 	findProviderCallbackById(
 		id: string,
