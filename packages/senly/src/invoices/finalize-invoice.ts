@@ -19,6 +19,11 @@ import { enqueueInvoiceFinalizedEmail } from "@/core/invoices/finalized-email";
 import type { VoidInvoiceWriter } from "@/core/invoices/void-invoice";
 import { enqueueInvoiceAutoCharge } from "@/core/queue/queues/jobs";
 import type { EventResponse, InvoiceResponse } from "@/core/schemas";
+import {
+	restoreSubscriptionAfterPayment,
+	runSubscriptionRestoredEffects,
+	type SubscriptionStatusChange,
+} from "@/core/subscriptions/dunning";
 import { SUBSCRIPTION_PRORATION_PURPOSE_KEY } from "@/core/subscriptions/proration";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 
@@ -27,6 +32,7 @@ export interface FinalizedInvoice {
 	event: EventResponse;
 	paidEvent: EventResponse | null;
 	balanceEvents: EventResponse[];
+	restored: SubscriptionStatusChange | null;
 	autoCharge: boolean;
 }
 
@@ -114,11 +120,19 @@ export const finalizeSubscriptionDraftsInTransaction = async (
 			(await internalAdapter.findPaymentIntentsByInvoice(invoice.id)).every(
 				(intent) => intent.status === PaymentIntentStatus.CANCELED,
 			);
+		const restored =
+			balance.events.length > 0
+				? await restoreSubscriptionAfterPayment(internalAdapter, invoice, {
+						apiVersion: writer.apiVersion,
+						requestId: writer.requestId ?? "",
+					})
+				: null;
 		finalized.push({
 			invoice,
 			event,
 			paidEvent,
 			balanceEvents: balance.events,
+			restored,
 			autoCharge,
 		});
 	}
@@ -134,9 +148,11 @@ export const runFinalizedInvoiceEffects = async (
 		event,
 		paidEvent,
 		balanceEvents,
+		restored,
 		autoCharge,
 	} of finalized) {
 		await runCustomerBalanceEffects(context, { events: balanceEvents });
+		await runSubscriptionRestoredEffects(context, restored);
 		await runPostCommitEffects(
 			{ context },
 			{
