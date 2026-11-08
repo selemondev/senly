@@ -23,3 +23,44 @@ Usage on a meter belongs to the customer. Each live subscription with a price on
 - Several prices on one meter inside one subscription are allowed.
 - `metering: { allowSharedMeterSubscriptions: true }` in `createSenly` lifts the refusal, and each of those subscriptions then bills the full usage.
 - A subscription, subscription item or item price change that places a price on an inactive meter is refused with `409 METER_INACTIVE`; items already on that meter accept quantity, metadata and price changes.
+
+## Meter credits
+
+A `CREDITS` benefit grants prepaid units on one meter. Each renewal invoice spends those units on the meter's usage and charges only the rest.
+
+| Property       | Type              | Description                                           |
+| -------------- | ----------------- | ----------------------------------------------------- |
+| `meter_slug`   | string            | Meter the units apply to                              |
+| `units`        | integer           | Units each grant adds                                 |
+| `expires_days` | integer, optional | Days from the grant until its units expire, 1 to 3650 |
+
+### Spending order
+
+- Credits with an expiry date are spent first, earliest expiry first.
+- Credits with no expiry date are spent after them.
+- Credits with the same expiry date, or with none, are spent oldest grant first.
+
+### Credit expiry
+
+- A credit offsets an invoice only when it has no expiry date or the billing period ends before its expiry date. A credit that expires in the middle of a period does not cover that period's usage.
+- At its expiry date, a credit's remaining units leave the balance and `customer.state_changed` is sent.
+- Revoking a grant after its credit expired takes no units.
+- Restoring a grant, or voiding an invoice that spent the credit, after the credit expired returns the units and expires them at once.
+- `expires_days` fits one-time credit packs and promotional grants. A subscription grants its credits once, not again each period.
+
+### Credits in customer state
+
+The customer state's `CREDITS` entry has these fields.
+
+| Field        | Description                                                                                    |
+| ------------ | ---------------------------------------------------------------------------------------------- |
+| `meter_slug` | Meter the units apply to                                                                       |
+| `units`      | Units each grant adds                                                                          |
+| `available`  | Unspent units on the meter that have not expired                                               |
+| `credits`    | One entry per grant: `grant_id`, `remaining` units, and `expires_at` in Unix seconds or `null` |
+
+An expired grant shows `remaining: 0` with its past `expires_at`.
+
+### Meter usage
+
+`GET /meters/:id/usage` reports in `available_credits` only the credits still valid at the end of the queried period.
