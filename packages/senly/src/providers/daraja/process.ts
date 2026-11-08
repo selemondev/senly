@@ -842,7 +842,7 @@ export const processC2BValidation = async (
 	};
 };
 
-const settlesC2BConfirmation = (
+export const settlesC2BConfirmation = (
 	invoice: Pick<InvoiceResponse, "status" | "amount_due">,
 	callback: Pick<ParsedC2BCallback, "transaction_amount">,
 ) =>
