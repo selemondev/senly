@@ -106,6 +106,28 @@ export const errorSchema = (
 	},
 });
 
+export const originForbiddenResponse: SenlyOpenAPIResponse = {
+	description: "Request origin not in the trusted origins",
+	headers: { ...commonHeaders },
+	content: {
+		"application/json": {
+			schema: errorSchema("invalid_request_error", [
+				"REQUEST_ORIGIN_FORBIDDEN",
+			]),
+		},
+	},
+};
+
+export const unsupportedMediaTypeResponse: SenlyOpenAPIResponse = {
+	description: "Request body is not application/json",
+	headers: { ...commonHeaders },
+	content: {
+		"application/json": {
+			schema: errorSchema("invalid_request_error", ["UNSUPPORTED_MEDIA_TYPE"]),
+		},
+	},
+};
+
 export const rateLimitResponse: SenlyOpenAPIResponse = {
 	description: "Rate limit exceeded",
 	headers: { ...commonHeaders, ...rateLimitHeaders, ...retryHeaders },
@@ -122,6 +144,19 @@ export const internalErrorResponse: SenlyOpenAPIResponse = {
 	content: {
 		"application/json": {
 			schema: errorSchema("api_error", ["INTERNAL_SERVER_ERROR"]),
+		},
+	},
+};
+
+export const transactionalInternalErrorResponse: SenlyOpenAPIResponse = {
+	description: "Internal server error, or database transactions are turned off",
+	headers: { ...commonHeaders },
+	content: {
+		"application/json": {
+			schema: errorSchema("api_error", [
+				"INTERNAL_SERVER_ERROR",
+				"DATABASE_TRANSACTIONS_REQUIRED",
+			]),
 		},
 	},
 };
