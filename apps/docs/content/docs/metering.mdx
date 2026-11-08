@@ -98,18 +98,18 @@ Usage on a meter belongs to the customer. Each live subscription with a price on
 
 ## Threshold invoices
 
-`billing_thresholds: { amount_gte }` on a subscription or on a metered price sets an amount in cents. When a subscription's unbilled metered usage for the current period reaches that amount, a threshold invoice bills the usage so far and is finalized and charged.
+`billing_thresholds: { amount_gte }` on a subscription or on a metered price sets an amount in cents, from 1 to 2,147,483,647. When a subscription's unbilled metered usage for the current period reaches that amount, a threshold invoice bills the usage so far and is finalized and charged.
 
 - A subscription's own `billing_thresholds` takes precedence; without one, the lowest `amount_gte` among its live metered prices applies. `billing_thresholds: null` in a subscription update removes the subscription's value.
 - A threshold invoice has `billing_reason: "THRESHOLD"`, no `period.start` and a `period.end` at the moment it was cut. It holds metered usage only: no licensed prices, no proration adjustments.
 - Meter credits count before the threshold check, and each threshold invoice spends credits like a renewal invoice.
-- Later threshold invoices, the renewal invoice and the closing invoice of the same period bill only the usage after the last threshold invoice on each meter. A graduated price prices its own usage in the period as one total, so tiers carry across those invoices.
+- Later threshold invoices, the renewal invoice and the closing invoice of the same period bill only the usage after the last threshold invoice on each meter. A graduated price prices its own usage in the period as one total, so tiers carry across those invoices, and its first-tier flat fee is billed once per period.
 - After an item price change on a meter, the new price bills only usage that no threshold invoice billed under the replaced price, and its tiers start from its own usage. Two prices live on one meter each bill the meter's usage once.
-- A threshold invoice is finalized and charged right after it is cut. A draft threshold invoice is finalized by the next threshold check of its subscription and, outside test clocks, by the scheduled invoice finalize check.
-- A `FIXED_AMOUNT` discount comes off once per period across the renewal invoice and the threshold invoices of that period, and the closing invoice takes only what threshold invoices left.
+- A threshold invoice is finalized and charged right after it is cut. A draft threshold invoice is finalized by the next threshold check of its subscription, by the scheduled invoice finalize check and, on a test clock, by the next clock advance.
+- A period's discount allowance covers every invoice that bills that period's usage: its threshold invoices plus the renewal or closing invoice. A `FIXED_AMOUNT` discount and a `PERCENTAGE` discount with `maximum_discount_amount` take at most that amount across those invoices together.
 - Threshold checks run for `ACTIVE` subscriptions only, a few seconds after each meter event; on a test clock they run at once.
 - Studio shows a subscription's threshold on its detail page and sets or removes it with the Billing threshold action.
-- `billing_thresholds` on a `VOLUME` price, or on a price whose meter uses `MIN`, `AVG`, `LAST_DURING_PERIOD` or `LAST_EVER` aggregation, is refused with `400 BILLING_THRESHOLDS_NOT_SUPPORTED`. The same refusal applies to a subscription create or update that sets `billing_thresholds` with such a price.
+- `billing_thresholds` on a `VOLUME` price, or on a price whose meter uses `MIN`, `AVG`, `LAST_DURING_PERIOD` or `LAST_EVER` aggregation, is refused with `400 BILLING_THRESHOLDS_NOT_SUPPORTED`. The same refusal applies to a subscription create or update, a new subscription item and an item price change that leave such a price on a subscription billed by a threshold, whether the threshold is set on the subscription or on one of its metered prices.
 
 ## Meter credits
 
