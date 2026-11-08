@@ -58,6 +58,7 @@ const GRANTABLE_SUBSCRIPTION_STATUSES: Partial<
 const purchaseStillEntitles = async (
 	ctx: GrantContext,
 	input: GrantPurchaseInput,
+	customerId: string,
 ): Promise<boolean> => {
 	if (input.subscriptionId) {
 		const status = await ctx.internalAdapter.lockSubscription(
@@ -66,6 +67,7 @@ const purchaseStillEntitles = async (
 		return status !== null && GRANTABLE_SUBSCRIPTION_STATUSES[status] === true;
 	}
 	if (!input.paymentIntentId) return true;
+	await ctx.internalAdapter.lockCustomer(customerId);
 	await ctx.internalAdapter.lockPaymentIntent(input.paymentIntentId);
 	const intent = await ctx.internalAdapter.findPaymentIntentById(
 		input.paymentIntentId,
@@ -333,7 +335,9 @@ export const grantBenefitsForPurchase = async (
 				{
 					requireTransaction: benefit.type === BenefitType.CREDITS,
 					execute: async () => {
-						if (!(await purchaseStillEntitles(ctx, input))) {
+						if (
+							!(await purchaseStillEntitles(ctx, input, pending.customer_id))
+						) {
 							await revokePendingGrant(ctx, pending);
 							return null;
 						}
