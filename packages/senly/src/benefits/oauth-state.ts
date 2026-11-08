@@ -1,6 +1,8 @@
 import { Buffer } from "node:buffer";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
+import { deriveInstanceKey } from "@/core/security/instance-key";
+
 const SEPARATOR = ".";
 const FIELD_SEP = ":";
 const DEFAULT_TTL_SECONDS = 600;
@@ -14,7 +16,9 @@ export interface OAuthStatePayload {
 }
 
 const sign = (encodedPayload: string, secret: string): string =>
-	createHmac("sha256", secret).update(encodedPayload).digest("hex");
+	createHmac("sha256", deriveInstanceKey(secret, "benefit-oauth-state"))
+		.update(encodedPayload)
+		.digest("hex");
 
 const encodePayload = (payload: OAuthStatePayload): string => {
 	const raw = `${payload.expiresAt}${FIELD_SEP}${payload.provider}${FIELD_SEP}${payload.portalToken}`;
