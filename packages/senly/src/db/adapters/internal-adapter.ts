@@ -9164,6 +9164,23 @@ export const createInternalAdapter = (
 				adapter,
 				async () => {
 					const { invoice, line: existing } = await lockInvoiceLine(itemId);
+					const movesPeriod = (
+						requested: Date | null | undefined,
+						stored: Date | null,
+					) =>
+						requested !== undefined &&
+						(requested?.getTime() ?? null) !== (stored?.getTime() ?? null);
+					if (
+						existing.meter_id &&
+						(movesPeriod(data.invoice_period_start, existing.period_start) ||
+							movesPeriod(data.invoice_period_end, existing.period_end))
+					) {
+						throw new ApiError(
+							`Invoice item ${addPrefix("invoice_line_items", itemId)} bills meter usage, and its period cannot change`,
+							"INVOICE_ITEM_USAGE_PERIOD_FIXED",
+							409,
+						);
+					}
 
 					const amountChanged =
 						data.quantity !== undefined || data.unit_amount !== undefined;
