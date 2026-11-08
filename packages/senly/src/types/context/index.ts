@@ -1580,7 +1580,6 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	findSubscriptionItemsBySubscription(
 		subscription_id: string,
 	): Promise<SubscriptionItemsResponse[]>;
-	deleteSubscriptionItemsBySubscription(subscription_id: string): Promise<void>;
 
 	countAssignedSubscriptionSeats(subscription_item_id: string): Promise<number>;
 	assignSubscriptionSeat(input: {
