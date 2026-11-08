@@ -1892,8 +1892,30 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 			} catch (error) {
 				if (error instanceof UnchangedSubscription) {
 					const unchanged =
-						await ctx.context.internalAdapter.findSubscriptionById(id);
-					return ctx.json(unchanged ?? error.subscription, { status: 200 });
+						(await ctx.context.internalAdapter.findSubscriptionById(id)) ??
+						error.subscription;
+					if (
+						proration_behavior === "ALWAYS_INVOICE" &&
+						unchanged.collection_method === "CHARGE_AUTOMATICALLY"
+					) {
+						await runWithClock(
+							await resolveRowClock(
+								ctx.context.internalAdapter,
+								unchanged.test_clock_id,
+							),
+							() =>
+								runPostCommitEffects(ctx, {
+									scope: "subscription.update",
+									task: () =>
+										startSubscriptionProrationAutoCharge(
+											ctx,
+											unchanged.id,
+											new Set([SUBSCRIPTION_PRORATION_UPDATE_PURPOSE]),
+										),
+								}),
+						);
+					}
+					return ctx.json(unchanged, { status: 200 });
 				}
 				const normalizedError = mapSubscriptionRouteError(error);
 
