@@ -19,6 +19,7 @@ import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
+	errorSchema,
 	internalErrorResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
@@ -140,6 +141,7 @@ export const uploadBenefitFile = (rateLimiter: RateLimiters) =>
 			operationId: "uploadBenefitFile",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			params: benefitRetrieveRequestSchema,
+			disableBody: true,
 			metadata: {
 				openapi: openapi({
 					summary: "Upload a benefit file",
@@ -155,6 +157,17 @@ export const uploadBenefitFile = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: benefitFileResponseOpenApiSchema,
+								},
+							},
+						},
+						"415": {
+							description: "Content-Type is not multipart/form-data",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"UNSUPPORTED_MEDIA_TYPE",
+									]),
 								},
 							},
 						},
@@ -177,6 +190,20 @@ export const uploadBenefitFile = (rateLimiter: RateLimiters) =>
 					"Upload request could not be read.",
 					"UPLOAD_REQUEST_UNREADABLE",
 					400,
+				);
+			}
+
+			const requestType = request.headers.get("content-type") ?? "";
+			if (
+				requestType.split(";")[0]?.trim().toLowerCase() !==
+				"multipart/form-data"
+			) {
+				throw new ApiError(
+					requestType
+						? `Content-Type "${requestType}" is not allowed. Allowed types: multipart/form-data`
+						: "Content-Type is required. Allowed types: multipart/form-data",
+					"UNSUPPORTED_MEDIA_TYPE",
+					415,
 				);
 			}
 
