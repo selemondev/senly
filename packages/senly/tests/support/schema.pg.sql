@@ -836,6 +836,29 @@ create index "webhook_deliveries_retry_idx" on "webhook_deliveries" ("status", "
 
 create index "webhook_deliveries_redaction_idx" on "webhook_deliveries" ("payload_redacted_at", "created_at");
 
+create table "payment_links" (
+  "id" uuid not null primary key,
+  "public_token" varchar(255) collate pg_catalog.ucs_basic not null,
+  "mode" "checkout_session" not null,
+  "active" boolean not null default true,
+  "line_items" jsonb not null,
+  "success_url" varchar(2048) collate pg_catalog.ucs_basic not null,
+  "cancel_url" varchar(2048) collate pg_catalog.ucs_basic not null,
+  "checkout_base_url" varchar(2048) collate pg_catalog.ucs_basic not null,
+  "checkout_path" varchar(2048) collate pg_catalog.ucs_basic,
+  "url" varchar(2048) collate pg_catalog.ucs_basic not null,
+  "allow_promotion_codes" boolean not null default false,
+  "trial_period_days" integer,
+  "metadata" jsonb,
+  "test_clock_id" uuid,
+  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "updated_at" timestamp(6) with time zone not null default statement_timestamp()
+);
+
+create unique index "payment_links_public_token_idx" on "payment_links" ("public_token");
+
+create index "payment_links_active_idx" on "payment_links" ("active");
+
 create table "checkout_sessions" (
   "id" uuid not null primary key,
   "customer_id" uuid not null,
@@ -850,6 +873,10 @@ create table "checkout_sessions" (
   "checkout_url" varchar(2048) collate pg_catalog.ucs_basic,
   "payment_intent_id" uuid,
   "subscription_id" uuid,
+  "payment_link_id" uuid,
+  "discount_id" uuid,
+  "allow_promotion_codes" boolean not null default false,
+  "trial_period_days" integer,
   "expires_at" timestamp(6) with time zone not null,
   "completed_at" timestamp(6) with time zone,
   "metadata" jsonb,
@@ -1811,6 +1838,12 @@ alter table "checkout_sessions" add constraint "checkout_sessions_customer_id_cu
 alter table "checkout_sessions" add constraint "checkout_sessions_payment_intent_id_payment_intents_id_fk_1" foreign key ("payment_intent_id") references "payment_intents" ("id") on delete set null;
 
 alter table "checkout_sessions" add constraint "checkout_sessions_subscription_id_subscriptions_id_fk_2" foreign key ("subscription_id") references "subscriptions" ("id") on delete set null;
+
+alter table "checkout_sessions" add constraint "checkout_sessions_payment_link_id_payment_links_id_fk_3" foreign key ("payment_link_id") references "payment_links" ("id") on delete set null;
+
+alter table "checkout_sessions" add constraint "checkout_sessions_discount_id_discounts_id_fk_4" foreign key ("discount_id") references "discounts" ("id") on delete restrict;
+
+alter table "payment_links" add constraint "payment_links_test_clock_id_test_clocks_id_fk_0" foreign key ("test_clock_id") references "test_clocks" ("id") on delete restrict;
 
 alter table "checkout_sessions" add constraint "checkout_sessions_test_clock_id_test_clocks_id_fk_0" foreign key ("test_clock_id") references "test_clocks" ("id") on delete restrict;
 

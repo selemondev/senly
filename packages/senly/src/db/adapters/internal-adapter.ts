@@ -102,6 +102,7 @@ import {
 } from "@/core/payments/refund-reversal-claim";
 import type {
 	AgentAuthorizationPolicyResponse,
+	PaymentLinkResponse,
 	AgentIdentityCreateRequest,
 	AgentIdentityResponse,
 	AgentLineItemSnapshot,
@@ -632,6 +633,13 @@ type EventDataMap = {
 		checkout_session: CheckoutSessionResponse;
 		previous_attributes: UnknownRecord;
 	};
+	[EventsEnum.PAYMENT_LINK_CREATED]: {
+		payment_link: PaymentLinkResponse;
+	};
+	[EventsEnum.PAYMENT_LINK_UPDATED]: {
+		payment_link: PaymentLinkResponse;
+		previous_attributes: UnknownRecord;
+	};
 
 	[EventsEnum.WEBHOOK_ENDPOINT_CREATED]: {
 		webhook_endpoint: WebhookEndpointResponse;
@@ -702,7 +710,7 @@ type InvoiceLineTaxSubject = {
 	currency: string;
 };
 
-type InvoicePricingLine = {
+export type InvoicePricingLine = {
 	amount: number;
 	taxRate: number;
 	discountable: boolean;
@@ -779,8 +787,14 @@ const discountableSubtotal = (lines: readonly InvoicePricingLine[]): number =>
 		0,
 	);
 
-const calculateDiscountAmount = (
-	discount: DbDiscount,
+export const calculateDiscountAmount = (
+	discount:
+		| DbDiscount
+		| {
+				type: string;
+				value: number;
+				maximum_discount_amount: number | null;
+		  },
 	base: number,
 ): number => {
 	if (base <= 0) return 0;
@@ -794,7 +808,7 @@ const calculateDiscountAmount = (
 	return Math.max(0, Math.min(capped, base));
 };
 
-const priceInvoiceLines = (
+export const priceInvoiceLines = (
 	lines: readonly InvoicePricingLine[],
 	discountAmount: number,
 	lineTax?: InvoiceLineTax,
@@ -2108,6 +2122,14 @@ const checkoutSessionResponse = (
 		subscription_id: result.subscription_id
 			? addPrefix("subscriptions", result.subscription_id)
 			: null,
+		payment_link_id: result.payment_link_id
+			? addPrefix("payment_links", result.payment_link_id)
+			: null,
+		discount_id: result.discount_id
+			? addPrefix("discounts", result.discount_id)
+			: null,
+		allow_promotion_codes: result.allow_promotion_codes,
+		trial_period_days: result.trial_period_days,
 		line_items: lineItems.map(checkoutSessionLineItemResponse),
 		expires_at: Math.floor(result.expires_at.getTime() / 1000),
 		completed_at: toUnix(result.completed_at),
@@ -10626,12 +10648,14 @@ export const createInternalAdapter = (
 						},
 					);
 					if (!opened) return null;
-					const application = await applyBalanceOnFinalize(
-						internalAdapter,
-						adapter,
-						{ invoiceId: opened.id },
-						options?.balance ?? { apiVersion: DEFAULT_VERSION },
-					);
+					const application = options?.balance?.skip
+						? null
+						: await applyBalanceOnFinalize(
+								internalAdapter,
+								adapter,
+								{ invoiceId: opened.id },
+								options?.balance ?? { apiVersion: DEFAULT_VERSION },
+							);
 					if (application) options?.balance?.events.push(...application.events);
 					const result = application?.invoice ?? opened;
 					if (result.amount_due > 0) {
@@ -15158,6 +15182,10 @@ export const createInternalAdapter = (
 			line_items: { price_id: string; quantity: number }[];
 			payment_method_id?: string;
 			metadata?: Metadata;
+			trial_period_days?: number;
+			allow_promotion_codes?: boolean;
+			discount_id?: string | null;
+			payment_link_id?: string | null;
 			checkout?: {
 				base_url: string;
 				path?: string;
@@ -15196,6 +15224,14 @@ export const createInternalAdapter = (
 				checkout_url: checkoutUrl,
 				expires_at,
 				metadata: session.metadata ?? {},
+				trial_period_days: session.trial_period_days ?? null,
+				allow_promotion_codes: session.allow_promotion_codes ?? false,
+				discount_id: session.discount_id
+					? stripPrefix(session.discount_id)
+					: null,
+				payment_link_id: session.payment_link_id
+					? stripPrefix(session.payment_link_id)
+					: null,
 				...timestamps,
 			});
 
@@ -15260,6 +15296,7 @@ export const createInternalAdapter = (
 				payment_intent_id?: string;
 				subscription_id?: string;
 				completed_at?: number;
+				discount_id?: string | null;
 			},
 		) => {
 			const result = await update(
@@ -15270,6 +15307,10 @@ export const createInternalAdapter = (
 					agent_order_id: data.agent_order_id,
 					payment_intent_id: data.payment_intent_id,
 					subscription_id: data.subscription_id,
+					discount_id:
+						data.discount_id === undefined
+							? undefined
+							: data.discount_id && stripPrefix(data.discount_id),
 					completed_at: data.completed_at
 						? new Date(data.completed_at * 1000)
 						: undefined,
@@ -15362,6 +15403,8 @@ export const createInternalAdapter = (
 						unitAmount * quantity === line.amount ? unitAmount : null,
 					amount: line.amount,
 					tax_amount: line.taxAmount,
+					tax_rate: product.tax ?? 0,
+					product_id: product.id,
 				});
 			}
 			return lines;

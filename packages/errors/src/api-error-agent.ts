@@ -1090,13 +1090,49 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Do not retry; the checkout session is already expired.",
 	),
 	PAYMENT_LINK_NOT_FOUND: customerRefusal(
-		"Check that the link matches the payment link sent with the invoice.",
-		"Do not retry this token; ask the customer for the payment link sent with their invoice.",
+		"Check that the id or token names an existing payment link: one from GET /payment_links, or the link sent with an invoice.",
+		"Do not retry this id or token; list payment links with GET /payment_links, or ask the customer for the payment link sent with their invoice.",
+	),
+	PAYMENT_LINK_INACTIVE: refusal(
+		"Turn the link back on with POST /payment_links/:id and active true, or share an active link.",
+		"Do not retry this link; it is inactive and opens no new checkout sessions.",
+	),
+	PAYMENT_LINK_PRICE_MIX: refusal(
+		"Put one-time prices and recurring or metered prices in separate payment links.",
+		"Send the request again with only one-time prices, or only recurring and metered prices.",
+	),
+	PAYMENT_LINK_TRIAL_NOT_ALLOWED: refusal(
+		"Send trial_period_days only on payment links with recurring or metered prices.",
+		"Send the request again without trial_period_days.",
+	),
+	PROMOTION_CODES_NOT_ALLOWED: refusal(
+		"Create the checkout session with allow_promotion_codes true to accept codes.",
+		"Do not retry the code on this session; it accepts no promotion codes.",
+	),
+	DISCOUNT_NOT_APPLICABLE: refusal(
+		"context.reason names the discount rule the session fails; use another code or change the session.",
+		"Do not retry the same code on this session unless the session or discount changes.",
+	),
+	CHECKOUT_SESSION_TRIAL_NOT_ALLOWED: refusal(
+		"Send trial_period_days only on SUBSCRIPTION checkout sessions.",
+		"Send the request again without trial_period_days.",
+	),
+	CHECKOUT_SESSION_CUSTOMER_REQUIRED: refusal(
+		"Send customer_id with payment_method_id; a guest checkout takes no saved payment method.",
+		"Send the request again with customer_id, or without payment_method_id.",
 	),
 	RECEIPT_NOT_AVAILABLE: waitThen(
 		"Request the receipt after the invoice is paid; GET /pay/:token/status returns paid: true once it is.",
 		10,
 		"poll GET /pay/:token/status until paid is true and request the receipt again.",
+	),
+	CHECKOUT_SUBSCRIPTION_NOT_STARTABLE: refusal(
+		"The message names the price, meter or limit that stops the subscription; change the session's prices or the customer's subscriptions.",
+		"Do not retry this session unchanged; create a new checkout session.",
+	),
+	CHECKOUT_SESSION_CHANGED: refusal(
+		"Read the checkout session again; a payment or subscription started after it was read.",
+		"Retry only after reading the session again.",
 	),
 	WEBHOOK_ENDPOINT_NOT_FOUND: notFound(
 		"webhook endpoints",

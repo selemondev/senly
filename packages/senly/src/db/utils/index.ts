@@ -50,6 +50,7 @@ export const PREFIXES = {
 	payment_receipts: "rcpt",
 	provider_callbacks: "pcb",
 	entitlement_overrides: "eov",
+	payment_links: "plink",
 } as const;
 
 const PREFIX_VALUES: ReadonlySet<string> = new Set(Object.values(PREFIXES));

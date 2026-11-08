@@ -55,6 +55,15 @@ import {
 } from "@/core/benefits/grant-service";
 import { syncSubscriptionBenefits } from "@/core/benefits/plan-change";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
+import { readCheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
+import {
+	claimCheckoutDiscount,
+	recordCheckoutDiscountRedemption,
+} from "@/core/checkout/session-discount";
+import {
+	grantCheckoutSubscriptionBenefits,
+	isCheckoutCollectingInvoice,
+} from "@/core/checkout/subscription-checkout";
 import {
 	isBreakerOpen,
 	type ProviderCircuitBreakers,
@@ -1685,6 +1694,7 @@ const settlePaymentCallback = async (
 					: null;
 			if (checkoutSession.status !== CheckoutSessionStatus.COMPLETE) {
 				const completedAt = getCurrentUnixTimestamp();
+				let discountRefusedEvent: EventResponse | null = null;
 
 				const checkoutSessionCompleted = await atomicStateChange(
 					adapter,
@@ -1714,11 +1724,63 @@ const settlePaymentCallback = async (
 								};
 							}
 
-							return internalAdapter.completeOpenCheckoutSession(
-								stripPrefix(checkoutSession.id),
-								completedAt,
-								completionMetadata,
+							const chargeSnapshot = readCheckoutChargeSnapshot(
+								checkoutSession.metadata,
+								data.payment_intent_id,
 							);
+							const chargedDiscountAmount =
+								checkoutSession.mode === CheckoutSessionMode.PAYMENT
+									? (chargeSnapshot?.discount_amount ?? 0)
+									: 0;
+							const chargedDiscountId =
+								chargedDiscountAmount > 0
+									? (chargeSnapshot?.discount_id ?? checkoutSession.discount_id)
+									: null;
+							if (chargedDiscountId) {
+								await internalAdapter.lockCustomer(
+									stripPrefix(checkoutSession.customer_id),
+								);
+								const claimed = await claimCheckoutDiscount(adapter, {
+									discount_id: chargedDiscountId,
+									customer_id: checkoutSession.customer_id,
+								});
+								if (!claimed) {
+									const expired = await internalAdapter.expireCheckoutSession(
+										stripPrefix(checkoutSession.id),
+									);
+									if (expired) {
+										discountRefusedEvent = await internalAdapter.createEvent({
+											type: EventsEnum.CHECKOUT_SESSION_EXPIRED,
+											data: { checkout_session: expired },
+											object_type: "checkout_session",
+											object_id: stripPrefix(expired.id),
+											api_version: apiVersion,
+											request_id: `cb:${data.provider_transaction_id}`,
+											idempotency_key: generateEventIdempotencyKey(
+												EventsEnum.CHECKOUT_SESSION_EXPIRED,
+												stripPrefix(expired.id),
+											),
+										});
+									}
+									return null;
+								}
+							}
+
+							const completed =
+								await internalAdapter.completeOpenCheckoutSession(
+									stripPrefix(checkoutSession.id),
+									completedAt,
+									completionMetadata,
+								);
+							if (completed && chargedDiscountId) {
+								await recordCheckoutDiscountRedemption(adapter, {
+									discount_id: chargedDiscountId,
+									customer_id: completed.customer_id,
+									subscription_id: null,
+									discount_amount: chargedDiscountAmount,
+								});
+							}
+							return completed;
 						},
 						event: (session) =>
 							session
@@ -1836,6 +1898,13 @@ const settlePaymentCallback = async (
 				);
 
 				const completedSession = checkoutSessionCompleted.result;
+				if (discountRefusedEvent) {
+					await runWorkerPostCommitEffects(
+						context,
+						discountRefusedEvent,
+						"checkout_session.expired",
+					);
+				}
 
 				if (!completedSession) {
 					const currentSession = await internalAdapter.findCheckoutSessionById(
@@ -1853,7 +1922,10 @@ const settlePaymentCallback = async (
 							provider_transaction_id: data.provider_transaction_id,
 						},
 					);
-					if (currentSession?.status === CheckoutSessionStatus.EXPIRED) {
+					if (
+						currentSession?.status === CheckoutSessionStatus.EXPIRED &&
+						currentSession.mode !== CheckoutSessionMode.SUBSCRIPTION
+					) {
 						await refundPaymentForExpiredCheckoutSession(
 							context,
 							internalAdapter,
@@ -1901,6 +1973,12 @@ const settlePaymentCallback = async (
 							});
 						},
 					);
+					if (completedSession.mode === CheckoutSessionMode.SUBSCRIPTION) {
+						await grantCheckoutSubscriptionBenefits(
+							context,
+							completedSession.subscription_id,
+						);
+					}
 				}
 			} else {
 				const agentOrder =
@@ -4109,6 +4187,11 @@ const autoChargeInvoice = async (
 	if (invoice.status !== "OPEN" || !invoice.auto_advance) return;
 	if (invoice.amount_due <= 0) return;
 	if (await isAutoChargeWithheld(internalAdapter, invoice.subscription_id)) {
+		return;
+	}
+	if (
+		await isCheckoutCollectingInvoice(internalAdapter, invoice.subscription_id)
+	) {
 		return;
 	}
 	if (invoice.amount_due > MPESA_MAX_TRANSACTION_MINOR_UNITS) {
