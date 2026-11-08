@@ -7822,6 +7822,28 @@ export const createInternalAdapter = (
 					{ field: "subscription_id", value: existing.subscription_id },
 					{ field: "ended_at", value: null },
 				]);
+				const previousPrice =
+					price && !locked.meter_id
+						? await findOne("prices", [{ field: "id", value: locked.price_id }])
+						: null;
+				const previousMeterId =
+					locked.meter_id ??
+					(previousPrice?.type === "METERED" ? previousPrice.meter_id : null);
+				if (
+					price &&
+					previousMeterId &&
+					(price.type !== "METERED" || price.meter_id !== previousMeterId)
+				) {
+					await create("subscription_items", {
+						subscription_id: locked.subscription_id,
+						price_id: locked.price_id,
+						meter_id: locked.meter_id,
+						quantity: locked.quantity,
+						metadata: locked.metadata ?? {},
+						ended_at: now(),
+						...createTimestampPair(),
+					});
+				}
 				const result = await update(
 					"subscription_items",
 					[{ field: "id", value: itemId }],
