@@ -16,7 +16,7 @@ export const invoiceLineItemSchema = defineTable(
 		discountId: column.uuid("discount_id"),
 		description: column.text("description").notNull(),
 		quantity: column.bigint("quantity").notNull(),
-		unitAmount: column.integer("unit_amount").notNull(),
+		unitAmount: column.bigint("unit_amount").notNull(),
 		amount: column.bigint("amount").notNull(),
 		discountAmount: column.bigint("discount_amount").default(0n).notNull(),
 		taxAmount: column.bigint("tax_amount").default(0n).notNull(),
