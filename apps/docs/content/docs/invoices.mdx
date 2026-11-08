@@ -13,7 +13,7 @@ An invoice gets its number when it is finalized, in the same step that moves it 
 - A voided draft uses no number.
 - A number already held by an older invoice is skipped.
 
-The digits run to six places and grow past `999999`.
+The digits run to six places and grow past `999999`. A draft created before sequential numbers keeps its old number, such as `INV-4A7C2E91`, until it is finalized; finalizing replaces it with the next sequential number.
 
 ## Number prefix
 
