@@ -309,9 +309,7 @@ export const timeZoneOptions = (current: string): readonly string[] =>
 		: [current, ...TIME_ZONES];
 
 export const timeZoneRefusal = (error: Error | null): string | undefined =>
-	error instanceof DomainLaneError &&
-	error.code === "invalid_input" &&
-	/time zone/iu.test(error.message)
+	error instanceof DomainLaneError && error.code === "invalid_time_zone"
 		? error.message
 		: undefined;
 
