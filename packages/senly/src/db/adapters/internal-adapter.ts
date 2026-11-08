@@ -67,7 +67,10 @@ import {
 import type { ModelMap } from "@/core/db/hooks";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
-import { createInvoiceNumberAllocator } from "@/core/invoices/invoice-number";
+import {
+	CREDIT_NOTE_NUMBER_PREFIX,
+	createInvoiceNumberAllocator,
+} from "@/core/invoices/invoice-number";
 import type { PartialPaymentsSetting } from "@/core/invoices/partial-payments";
 import {
 	calculateLineTax,
@@ -2465,6 +2468,11 @@ export const createInternalAdapter = (
 	const invoiceNumbers = createInvoiceNumberAllocator(
 		{ create, findOne, increment },
 		options.invoiceNumberPrefix,
+	);
+	const creditNoteNumbers = createInvoiceNumberAllocator(
+		{ create, findOne, increment },
+		CREDIT_NOTE_NUMBER_PREFIX,
+		"credit_notes",
 	);
 
 	const failQueuedDeliveries = (endpointId: string, error: string) =>
@@ -6066,7 +6074,10 @@ export const createInternalAdapter = (
 
 		lockCustomer,
 
-		ensureInvoiceNumberSequence: invoiceNumbers.ensureSequence,
+		ensureInvoiceNumberSequence: async () => {
+			await invoiceNumbers.ensureSequence();
+			await creditNoteNumbers.ensureSequence();
+		},
 
 		bumpCustomerStateVersion: async (customerId: string) => {
 			const version = await increment(
