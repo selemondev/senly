@@ -636,6 +636,7 @@ export type InvoiceDunningRow = {
 	auto_advance: boolean;
 	attempt_count: number;
 	next_payment_attempt: Date | null;
+	last_failure_code: string | null;
 };
 
 export type PaymentMethodRow = {
@@ -4488,9 +4489,11 @@ const paymentFailedEventSchema = z.object({
 
 const latestFailureCode = async (
 	ctx: DomainContext,
-	physicalInvoiceId: string,
+	row: InvoiceDunningRow,
 	intentsNewestFirst: readonly SdkPaymentIntentFull[],
 ): Promise<string | null> => {
+	if (row.last_failure_code) return row.last_failure_code;
+	const physicalInvoiceId = row.id;
 	const [event] = await ctx.adapter.findMany({
 		model: "events",
 		where: [
@@ -4522,10 +4525,9 @@ const readInvoiceCollection = async (
 	) {
 		return null;
 	}
-	const [row, state, lastFailureCode] = await Promise.all([
+	const [row, state] = await Promise.all([
 		findInvoiceDunningRow(ctx, [{ field: "id", value: physicalId }]),
 		readDunningState(ctx, physicalId),
-		latestFailureCode(ctx, physicalId, intentsNewestFirst),
 	]);
 	return row === null
 		? null
@@ -4533,7 +4535,7 @@ const readInvoiceCollection = async (
 				row,
 				state,
 				config: ctx.dunning ?? DEFAULT_DUNNING_CONFIG,
-				lastFailureCode,
+				lastFailureCode: await latestFailureCode(ctx, row, intentsNewestFirst),
 			});
 };
 
@@ -4859,7 +4861,7 @@ const readPastDue = async (
 		readDunningState(ctx, row.id),
 		latestFailureCode(
 			ctx,
-			row.id,
+			row,
 			intentsNewestFirst.filter((intent) =>
 				sameId(intent.invoice_id, invoiceId),
 			),
