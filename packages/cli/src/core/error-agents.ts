@@ -132,6 +132,9 @@ export const CLI_ERROR_AGENT = {
 	INVALID_PHONE: none(
 		"Run the command again with --phone in the form 07XXXXXXXX or +2547XXXXXXXX.",
 	),
+	APP_SECRET_MISSING: none(
+		"Set SENLY_WEBHOOK_SECRET in .env to the secret the app runs with, start the app with NODE_ENV=development, then run the command again.",
+	),
 	PRODUCTION: none(
 		"Do not run this command in production; run it again with NODE_ENV=development.",
 	),
