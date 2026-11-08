@@ -4,9 +4,11 @@
 
 import { sql } from "drizzle-orm";
 import {
+	boolean,
 	check,
 	foreignKey,
 	index,
+	integer,
 	jsonb,
 	pgTable,
 	timestamp,
@@ -18,7 +20,9 @@ import { uuidv7 } from "uuidv7";
 
 import { checkoutSession, checkoutSessionStatus } from "../enums";
 import { customerSchema } from "./customers";
+import { discountSchema } from "./discounts";
 import { paymentIntentSchema } from "./invoices__payment-intents";
+import { paymentLinkSchema } from "./payment-links";
 import { subscriptionSchema } from "./subscriptions";
 import { testClockSchema } from "./test-clocks";
 
@@ -41,6 +45,12 @@ export const checkoutSessionSchema: any = pgTable(
 		checkoutUrl: varchar("checkout_url", { length: 2048 }),
 		paymentIntentId: uuid("payment_intent_id"),
 		subscriptionId: uuid("subscription_id"),
+		paymentLinkId: uuid("payment_link_id"),
+		discountId: uuid("discount_id"),
+		allowPromotionCodes: boolean("allow_promotion_codes")
+			.notNull()
+			.default(false),
+		trialPeriodDays: integer("trial_period_days"),
 		expiresAt: timestamp("expires_at", {
 			precision: 6,
 			withTimezone: true,
@@ -84,6 +94,16 @@ export const checkoutSessionSchema: any = pgTable(
 			foreignColumns: [subscriptionSchema.id],
 			name: "checkout_sessions_subscription_id_subscriptions_id_fk_2",
 		}).onDelete("set null"),
+		foreignKey({
+			columns: [table.paymentLinkId],
+			foreignColumns: [paymentLinkSchema.id],
+			name: "checkout_sessions_payment_link_id_payment_links_id_fk_3",
+		}).onDelete("set null"),
+		foreignKey({
+			columns: [table.discountId],
+			foreignColumns: [discountSchema.id],
+			name: "checkout_sessions_discount_id_discounts_id_fk_4",
+		}).onDelete("restrict"),
 		foreignKey({
 			columns: [table.testClockId],
 			foreignColumns: [testClockSchema.id],

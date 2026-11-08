@@ -63,5 +63,6 @@ export default defineTableVersionManifest({
 		"entitlement_overrides",
 		"customer_portal_sessions",
 		"usage_alerts",
+		"payment_links",
 	],
 });
