@@ -3,6 +3,7 @@ import {
 	PauseBehavior,
 	ProrationBehavior,
 	SubscriptionStatus,
+	TrialMissingPaymentMethod,
 } from "@senly/shared";
 import * as z from "zod";
 
@@ -24,6 +25,13 @@ const CollectionMethodSchema = z.enum(
 const ProrationBehaviorSchema = z.enum(
 	Object.values(ProrationBehavior) as [string, ...string[]],
 );
+const TrialSettingsSchema = z.object({
+	end_behavior: z.object({
+		missing_payment_method: z.enum(
+			Object.values(TrialMissingPaymentMethod) as [string, ...string[]],
+		),
+	}),
+});
 const PriceIdSchema = publicIdSchema("price");
 const CustomerIdSchema = publicIdSchema("cus");
 const PaymentMethodIdSchema = publicIdSchema("pm");
@@ -49,6 +57,8 @@ export const subscriptionCreateRequestSchema = z
 		payment_method_id: PaymentMethodIdSchema.optional(),
 		discount_id: DiscountIdSchema.optional(),
 		trial_period_days: z.number().int().min(0).optional(),
+		trial_end: TimestampSchema.optional(),
+		trial_settings: TrialSettingsSchema.optional(),
 		cancel_at_period_end: z.boolean().default(false),
 		collection_method: CollectionMethodSchema.default(
 			CollectionMethod.CHARGE_AUTOMATICALLY,
@@ -62,6 +72,14 @@ export const subscriptionCreateRequestSchema = z
 			data.days_until_due,
 		{
 			message: "days_until_due required when collection_method is SEND_INVOICE",
+		},
+	)
+	.refine(
+		(data) =>
+			data.trial_end === undefined || data.trial_period_days === undefined,
+		{
+			message: "trial_end and trial_period_days cannot be sent together",
+			path: ["trial_end"],
 		},
 	);
 
@@ -78,6 +96,8 @@ export const subscriptionUpdateRequestSchema = z
 		collection_method: CollectionMethodSchema.optional(),
 		days_until_due: z.number().int().positive().optional(),
 		proration_behavior: ProrationBehaviorSchema.optional(),
+		trial_end: z.union([TimestampSchema, z.literal("now")]).optional(),
+		trial_settings: TrialSettingsSchema.optional(),
 		metadata: MetadataSchema.optional(),
 	})
 	.refine(
@@ -143,6 +163,7 @@ export const subscriptionResponseSchema = z.object({
 	billing_time_zone: z.string(),
 	trial_start: TimestampSchema.nullable(),
 	trial_end: TimestampSchema.nullable(),
+	trial_settings: TrialSettingsSchema,
 	cancel_at_period_end: z.boolean(),
 	canceled_at: TimestampSchema.nullable(),
 	cancel_at: TimestampSchema.nullable(),

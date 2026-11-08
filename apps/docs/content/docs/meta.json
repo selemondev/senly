@@ -12,6 +12,7 @@
     "customer-portal",
     "webhooks",
     "dunning",
+    "trial-reminders",
     "mpesa-callbacks",
     "refunds",
     "customer-balance",

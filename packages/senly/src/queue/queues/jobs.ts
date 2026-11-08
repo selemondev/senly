@@ -31,6 +31,7 @@ import type {
 	SubscriptionPauseResumeJobData,
 	SubscriptionRenewalJobData,
 	SubscriptionTrialEndJobData,
+	SubscriptionReminderJobData,
 	TestClockAdvanceJobData,
 	TestClockJobData,
 	WebhookDeliveryJobData,
@@ -418,6 +419,21 @@ export const enqueueSubscriptionIncompleteExpiry = async (
 	);
 };
 
+export const enqueueSubscriptionReminder = async (
+	queues: InternalQueues,
+	data: SubscriptionReminderJobData,
+) => {
+	const jobData: SubscriptionJobData = { type: "reminder", data };
+	return queues.subscription.add(
+		"subscription:reminder",
+		jobData,
+		queuedOnce(
+			`sub-reminder-${data.kind}-${stripPrefix(data.subscription_id)}-${Date.parse(data.period_end)}`,
+			{ removeOnComplete: true },
+		),
+	);
+};
+
 export const enqueueTestClockAdvance = async (
 	queues: InternalQueues,
 	data: TestClockAdvanceJobData,
@@ -503,31 +519,4 @@ export const schedulePaymentStatusCheck = async (
 ) => {
 	if (onTestClock()) return null;
 	return enqueuePaymentStatusCheck(queues, data, { delay: delayMs });
-};
-
-export const scheduleTrialEndingEmail = async (
-	queues: InternalQueues,
-	data: {
-		to: string;
-		customer_id: string;
-		trial_end: string;
-		subscription_id: string;
-	},
-	sendAt: Date,
-) => {
-	if (onTestClock()) return null;
-	const delay = Math.max(0, sendAt.getTime() - now().getTime());
-	return enqueueEmail(
-		queues,
-		{
-			type: "subscription.trial_ending",
-			to: data.to,
-			customer_id: data.customer_id,
-			data: {
-				trial_end: data.trial_end,
-				subscription_id: data.subscription_id,
-			},
-		},
-		{ delay },
-	);
 };
