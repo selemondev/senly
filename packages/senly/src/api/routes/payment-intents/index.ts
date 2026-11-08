@@ -694,7 +694,19 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 					ctx.context.adapter,
 					ctx.context.internalAdapter,
 					{
-						execute: () => {
+						execute: async () => {
+							await ctx.context.internalAdapter.lockCustomer(customer_id);
+							if (
+								!(await ctx.context.internalAdapter.findCustomerById(
+									customer_id,
+								))
+							) {
+								throw new ApiError(
+									`Customer ${customer_id} not found`,
+									"CUSTOMER_NOT_FOUND",
+									404,
+								);
+							}
 							return ctx.context.internalAdapter.createPaymentIntent({
 								amount,
 								currency: currency as Currency,
