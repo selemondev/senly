@@ -1,6 +1,6 @@
 import { PaymentProviders } from "@senly/shared";
+import * as z from "zod";
 
-import type { UnverifiedC2BReason } from "@/core/api/routes/providers/daraja-c2b";
 import type {
 	InternalAdapter,
 	PaymentReceiptRecord,
@@ -77,10 +77,36 @@ export const isC2BContradicted = async (
 	transactionId: string,
 ) => (await redis.get<boolean>(c2bContradictionKey(transactionId))) === true;
 
+export type UnverifiedC2BReason =
+	| "verification_unavailable"
+	| "no_transaction_status_result"
+	| "contradicted_by_transaction_status"
+	| "conflicting_confirmations";
+
+export const unverifiedC2BMarker = (reason: UnverifiedC2BReason) => ({
+	status: "unverified",
+	code: "DARAJA_C2B_VERIFICATION_UNAVAILABLE",
+	reason,
+});
+
 type C2BConfirmationBinding = Pick<
 	ParsedC2BCallback,
 	"bill_ref_number" | "transaction_amount" | "msisdn"
 >;
+
+const c2bConfirmationBindingSchema = z.object({
+	bill_ref_number: z.string(),
+	transaction_amount: z.number(),
+	msisdn: z.string(),
+});
+
+const sameC2BConfirmationBinding = (
+	a: C2BConfirmationBinding,
+	b: C2BConfirmationBinding,
+) =>
+	a.bill_ref_number === b.bill_ref_number &&
+	a.transaction_amount === b.transaction_amount &&
+	a.msisdn === b.msisdn;
 
 const c2bConfirmationBindingKey = (transactionId: string) =>
 	`daraja:c2b_confirmation_binding:${transactionId}`;
@@ -109,11 +135,7 @@ export const recordC2BConfirmationBinding = async (
 		await redis.set(key, binding, ISSUED_QUERY_TTL_MS);
 		return "first";
 	}
-	if (
-		stored.bill_ref_number === binding.bill_ref_number &&
-		stored.transaction_amount === binding.transaction_amount &&
-		stored.msisdn === binding.msisdn
-	) {
+	if (sameC2BConfirmationBinding(stored, binding)) {
 		return "repeat";
 	}
 	await redis.set<boolean>(
@@ -124,8 +146,8 @@ export const recordC2BConfirmationBinding = async (
 	return "conflict";
 };
 
-const CONFLICTING_CONFIRMATIONS =
-	"conflicting_confirmations" satisfies UnverifiedC2BReason;
+const CONFLICTING_CONFIRMATIONS: UnverifiedC2BReason =
+	"conflicting_confirmations";
 
 export const isConflictingC2BReceipt = (
 	receipt: Pick<PaymentReceiptRecord, "raw_payload"> | null,
@@ -139,6 +161,32 @@ export const isConflictingC2BReceipt = (
 	);
 };
 
+export const c2bConfirmationDiffersFromReceipt = (
+	receipt: Pick<PaymentReceiptRecord, "raw_payload">,
+	callback: C2BConfirmationBinding,
+) => {
+	const stored = c2bConfirmationBindingSchema.safeParse(
+		receipt.raw_payload.callback,
+	);
+	return stored.success && !sameC2BConfirmationBinding(stored.data, callback);
+};
+
+export const markC2BReceiptConflicting = (
+	internalAdapter: Pick<InternalAdapter, "updatePaymentReceipt">,
+	receipt: Pick<PaymentReceiptRecord, "id" | "raw_payload">,
+) =>
+	internalAdapter.updatePaymentReceipt(receipt.id, {
+		raw_payload: {
+			...receipt.raw_payload,
+			verification: unverifiedC2BMarker(CONFLICTING_CONFIRMATIONS),
+		},
+	});
+
+export const isC2BConflictRecorded = async (
+	redis: Pick<RedisClient, "get">,
+	transactionId: string,
+) => (await redis.get<boolean>(c2bConflictKey(transactionId))) === true;
+
 export const isC2BConfirmationConflicting = async (
 	redis: Pick<RedisClient, "get">,
 	internalAdapter: Pick<
@@ -147,7 +195,7 @@ export const isC2BConfirmationConflicting = async (
 	>,
 	transactionId: string,
 ) =>
-	(await redis.get<boolean>(c2bConflictKey(transactionId))) === true ||
+	(await isC2BConflictRecorded(redis, transactionId)) ||
 	isConflictingC2BReceipt(
 		await internalAdapter.findPaymentReceiptByProviderTransactionId(
 			PaymentProviders.DARAJA,

@@ -41,9 +41,11 @@ import {
 	DARAJA_PROVIDER_ACCOUNT_ID,
 } from "./idempotency";
 import {
+	c2bConfirmationDiffersFromReceipt,
 	findIssuedTransactionStatusQuery,
-	isC2BConfirmationConflicting,
+	isC2BConflictRecorded,
 	isConflictingC2BReceipt,
+	markC2BReceiptConflicting,
 	recordC2BContradiction,
 } from "./status-query";
 import { formatDarajaTimestamp } from "./time";
@@ -491,15 +493,31 @@ export const processTransactionStatusResult = async (
 						: ("c2b_not_confirmed" as const),
 			};
 		}
-		if (
-			await isC2BConfirmationConflicting(
-				context.options.redis,
-				context.internalAdapter,
+		const receipt =
+			await context.internalAdapter.findPaymentReceiptByProviderTransactionId(
+				PaymentProviders.DARAJA,
 				transactionId,
-			)
+			);
+		const receiptConflicting = isConflictingC2BReceipt(receipt);
+		const differsFromReceipt =
+			receipt !== null &&
+			!receipt.matched_invoice_id &&
+			c2bConfirmationDiffersFromReceipt(
+				receipt,
+				parseC2BCallbackBody(issuedQuery.c2b_confirmation),
+			);
+		if (
+			receiptConflicting ||
+			differsFromReceipt ||
+			(await isC2BConflictRecorded(context.options.redis, transactionId))
 		) {
+			if (receipt && differsFromReceipt && !receiptConflicting) {
+				await markC2BReceiptConflicting(context.internalAdapter, receipt);
+			}
 			context.logger?.error(
-				"Daraja transaction status Result confirms a C2B payment whose confirmations name different accounts; settling nothing",
+				differsFromReceipt
+					? "Daraja transaction status Result confirms a C2B payment whose queried confirmation names a different account, amount or payer than its stored receipt; settling nothing"
+					: "Daraja transaction status Result confirms a C2B payment whose confirmations name different accounts; settling nothing",
 				{
 					code: "DARAJA_C2B_CONFIRMATION_CONFLICT",
 					provider: {

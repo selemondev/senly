@@ -1,4 +1,4 @@
-import type { UnverifiedC2BReason } from "@/core/api/routes/providers/daraja-c2b";
+import type { UnverifiedC2BReason } from "@/core/providers/daraja/status-query";
 import type { C2BTransactionStatusVerificationJobData } from "@/core/types/queues.interface";
 
 const MINUTE_MS = 60_000;
