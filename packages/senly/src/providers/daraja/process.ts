@@ -804,7 +804,12 @@ export const processReversalResult = async (
 		result_description: result.result_desc,
 		provider_transaction_id: result.transaction_id,
 		reversed_amount: result.amount,
-		...(match.retired ? { retired_attempt: true } : {}),
+		...(match.retired
+			? {
+					retired_attempt: true,
+					retired_reversal_amount: match.request?.reversal_amount,
+				}
+			: {}),
 		...providerCallbackIdField(options?.providerCallbackId),
 	});
 	await recordRepeatedDelivery(
