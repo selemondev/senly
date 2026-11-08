@@ -11,7 +11,6 @@ import { TimeCell } from "../../components/time-cell";
 import type { DomainClient } from "../../lib/domain-client";
 import { shortId } from "../../lib/domain-format";
 import { useCustomerState } from "../../lib/queries";
-import { useNow } from "../../lib/use-now";
 import { initialBenefitGrantsSearch } from "../benefit-grants/search";
 import {
 	BenefitDeliveryBadge,
@@ -31,13 +30,16 @@ const TITLE = "Current benefits";
 
 const EMPTY = "No current benefits for this customer.";
 
-type BenefitRow = CustomerStateBenefit & { id: string; customerId: string };
+type BenefitRow = CustomerStateBenefit & {
+	id: string;
+	customerId: string;
+	generatedAt: number;
+};
 
 const muted = <span className="domain-cell--muted">—</span>;
 
 const AccessCell = ({ row }: { row: BenefitRow }): ReactElement => {
 	const access = accessView(row);
-	const now = useNow();
 	switch (access.kind) {
 		case "credits":
 			return (
@@ -56,7 +58,7 @@ const AccessCell = ({ row }: { row: BenefitRow }): ReactElement => {
 											iso={credit.expiresAt}
 											format="date"
 											prefix={
-												Date.parse(credit.expiresAt) <= now.getTime()
+												Date.parse(credit.expiresAt) <= row.generatedAt
 													? "Expired"
 													: "Expires"
 											}
@@ -231,15 +233,16 @@ export const CurrentBenefitsCard = ({
 	enabled: boolean;
 }): ReactElement => {
 	const state = useCustomerState(client, customerId, enabled);
-	const rows = useMemo<BenefitRow[]>(
-		() =>
-			state.data?.benefits.map((benefit) => ({
-				...benefit,
-				id: benefit.benefitId,
-				customerId,
-			})) ?? [],
-		[state.data, customerId],
-	);
+	const rows = useMemo<BenefitRow[]>(() => {
+		if (state.data === undefined) return [];
+		const generatedAt = Date.parse(state.data.generatedAt);
+		return state.data.benefits.map((benefit) => ({
+			...benefit,
+			id: benefit.benefitId,
+			customerId,
+			generatedAt,
+		}));
+	}, [state.data, customerId]);
 	const note = state.error === null ? null : stateUnavailableNote(state.error);
 
 	if (state.data === undefined) {
