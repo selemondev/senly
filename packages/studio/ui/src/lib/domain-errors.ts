@@ -126,6 +126,10 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "Safaricom has not confirmed this payment",
 		body: "The receipt can be credited once Safaricom confirms the payment. The receipt has been reloaded.",
 	},
+	receipt_conflicting: {
+		title: "Safaricom sent conflicting confirmations",
+		body: "The confirmations for this payment disagree on account, amount or payer. Check the transaction with Safaricom and record the payment by hand.",
+	},
 	unknown_checkout_session: {
 		title: "No such checkout session",
 		body: "This instance has no checkout session with that id; it may belong to another environment. Check the id, or find the session in the list.",
@@ -315,6 +319,7 @@ const STALE_RECEIPT_CREDIT_CODES: Partial<Record<DomainErrorCode, true>> = {
 	payment_in_progress: true,
 	receipt_already_applied: true,
 	receipt_unverified: true,
+	receipt_conflicting: true,
 };
 
 export const isStaleReceiptCredit = (error: Error): boolean =>
