@@ -1716,6 +1716,15 @@ const readUniqueMeterValue = (
 	return Number.isSafeInteger(value) ? String(value) : undefined;
 };
 
+const exactUsageAmount = (value: number, subject: string): number => {
+	if (!Number.isSafeInteger(value)) {
+		throw new Error(
+			`${subject} ${value} is above ${Number.MAX_SAFE_INTEGER} and cannot be billed exactly`,
+		);
+	}
+	return value;
+};
+
 const roundedMean = (values: readonly number[]): number => {
 	if (values.length === 0) return 0;
 	let sum = 0n;
@@ -1754,7 +1763,10 @@ const aggregateUsageEvents = (
 
 	switch (meter.aggregation) {
 		case "SUM":
-			return values.reduce((sum, value) => sum + value, 0);
+			return exactUsageAmount(
+				values.reduce((sum, value) => sum + value, 0),
+				`Meter ${meter.id} usage`,
+			);
 		case "MAX":
 			return values.reduce((maximum, value) => Math.max(maximum, value), 0);
 		case "MIN":
@@ -1794,7 +1806,14 @@ const meteredLineAmount = (
 		return { quantity: 1, unitAmount, amount: unitAmount };
 	}
 	if (price.model === "PER_UNIT" || price.model === "PACKAGE") {
-		return { quantity, unitAmount, amount: unitAmount * quantity };
+		return {
+			quantity,
+			unitAmount,
+			amount: exactUsageAmount(
+				unitAmount * quantity,
+				`Price ${price.id} line amount`,
+			),
+		};
 	}
 
 	const ordered = [...tiers].sort(
@@ -1808,7 +1827,10 @@ const meteredLineAmount = (
 		return {
 			quantity,
 			unitAmount: tier.unit_amount,
-			amount: tier.unit_amount * quantity + tier.flat_amount,
+			amount: exactUsageAmount(
+				tier.unit_amount * quantity + tier.flat_amount,
+				`Price ${price.id} line amount`,
+			),
 		};
 	}
 
@@ -1827,7 +1849,11 @@ const meteredLineAmount = (
 		if (tier.up_to !== null) previousLimit = tier.up_to;
 	}
 	if (remaining > 0) throw new Error(`Price ${price.id} has incomplete tiers`);
-	return { quantity, unitAmount: 0, amount };
+	return {
+		quantity,
+		unitAmount: 0,
+		amount: exactUsageAmount(amount, `Price ${price.id} line amount`),
+	};
 };
 
 const carriesLastEverReading = (price: DbPrice | null | undefined): boolean =>
@@ -1858,7 +1884,10 @@ const aggregateUsageRecords = (
 		case "LAST_EVER":
 			return records[records.length - 1]?.quantity ?? 0;
 		default:
-			return records.reduce((sum, record) => sum + record.quantity, 0);
+			return exactUsageAmount(
+				records.reduce((sum, record) => sum + record.quantity, 0),
+				"Usage record total",
+			);
 	}
 };
 
@@ -3055,7 +3084,14 @@ export const createInternalAdapter = (
 			price.model !== "PACKAGE"
 		) {
 			const unitAmount = price.unit_amount ?? 0;
-			return { quantity, unitAmount, amount: unitAmount * quantity };
+			return {
+				quantity,
+				unitAmount,
+				amount: exactUsageAmount(
+					unitAmount * quantity,
+					`Price ${price.id} line amount`,
+				),
+			};
 		}
 		return meteredLineAmount(
 			price,
