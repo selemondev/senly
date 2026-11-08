@@ -102,6 +102,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"Webhook endpoint signs with the shared instance secret; rotate the secret to give it one of its own",
 	INVALID_WEBHOOK_SECRET:
 		"Webhook secret must be whsec_ plus base64 of 24 to 64 random bytes",
+	WEBHOOK_ENDPOINT_SECRET_UNREADABLE:
+		"Webhook endpoint secret does not open with the current instance secret; rotate the secret to replace it",
 	WEBHOOK_ENDPOINT_DISABLED:
 		"Webhook endpoint is disabled; enable it before sending or replaying deliveries",
 	WEBHOOK_DELIVERY_PAYLOAD_REDACTED:
