@@ -2992,6 +2992,7 @@ const applyRefundResult = async (
 			return await atomicStateChange(adapter, internalAdapter, {
 				requireTransaction: true,
 				execute: async () => {
+					await internalAdapter.lockCustomer(refund.customer_id);
 					await internalAdapter.lockPaymentIntent(refund.payment_intent_id);
 					const providerEvent = await internalAdapter.createProviderEventRecord(
 						{
