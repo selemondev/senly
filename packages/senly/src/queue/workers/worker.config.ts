@@ -2,11 +2,11 @@ import type { EmailAdapter } from "@senly/email";
 import { EmailDeliveryError } from "@senly/email";
 import { WebhookDeliveryError } from "@senly/errors";
 import { createWorkerLog } from "@senly/logger";
+import type { RefundStatus } from "@senly/shared";
 import {
 	EventsEnum,
 	PaymentIntentStatus,
 	ProviderCallbackOutcome,
-	RefundStatus,
 	WebHookStatus,
 	WebhookEndpointDisabledReason,
 } from "@senly/shared";
@@ -47,6 +47,7 @@ import {
 	flagUnconfirmedReversal,
 	isAwaitingReceipt,
 	isRefundUnsent,
+	isReversalRecheckDue,
 	markReversalResultNotReceived,
 	refundProcessingAttempt,
 	requeueStoredReversalResult,
@@ -156,7 +157,6 @@ import {
 	handlePaymentStatusPoll,
 	resolveUnconfirmedPaymentInitiations,
 	handleRefundInitiation,
-	holdsReversalClaim,
 	handleRefundResult,
 	handleSubscriptionCancel,
 	handleSubscriptionDunning,
@@ -1027,12 +1027,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							const claimant = claimantId
 								? await internalAdapter.findRefundById(claimantId)
 								: null;
-							if (
-								claimant &&
-								(claimant.status === RefundStatus.FAILED ||
-									claimant.status === RefundStatus.CANCELED) &&
-								!holdsReversalClaim(claimant)
-							) {
+							if (claimant && isReversalRecheckDue(refund, claimant)) {
 								await requeueStoredReversalResult(queues, refund, claimant);
 								rechecked++;
 								continue;
@@ -1288,6 +1283,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				internalAdapter,
 				adapter,
 				job.data.data.refund_id,
+				job.data.data.provider_event_id,
 			);
 			await recordCallbackOutcome(
 				deps.context,
