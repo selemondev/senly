@@ -11,6 +11,7 @@ import { RATE_LIMIT_CATEGORIES } from "../api/middlewares/rate-limit";
 import { createRuntimeEvents } from "../runtime/events";
 import { logStartupWarning } from "../runtime/instance";
 import { createServiceAppLogger } from "../runtime/logging";
+import { resolveFinalizationGraceMs } from "../subscriptions/finalization-grace";
 import { resolveDunningConfig } from "../subscriptions/retry-policy";
 import type { PaymentContext } from "../types/context";
 import type { DBAdapter } from "../types/db/adapter";
@@ -227,6 +228,7 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 			allowSharedMeterSubscriptions:
 				options.metering?.allowSharedMeterSubscriptions === true,
 			defaultBillingTimeZone: options.billingTimeZone,
+			finalizationGraceMs: resolveFinalizationGraceMs(options.metering),
 		},
 	);
 

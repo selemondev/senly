@@ -1589,6 +1589,8 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		payment_method_id: string,
 		status?: SubscriptionStatus,
 	): Promise<SubscriptionResponse[]>;
+	/** Period end, plus the finalization grace when the subscription bills usage; null when no such subscription exists. */
+	findSubscriptionRenewalDueAt(subscription_id: string): Promise<Date | null>;
 	findSubscriptionsDueForRenewal(
 		before: Date,
 		page?: SweepPage,

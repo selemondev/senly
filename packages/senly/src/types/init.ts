@@ -89,6 +89,8 @@ export type SenlyOptions = {
 		| {
 				/** Lets one customer hold several live subscriptions that bill the same meter, each billing all of the customer's usage. @default false */
 				allowSharedMeterSubscriptions?: boolean;
+				/** Minutes after a period ends during which usage dated in that period is still accepted and the renewal invoice waits; whole minutes from 0 to 4320. @default 60 */
+				finalizationGraceMinutes?: number;
 		  }
 		| undefined;
 
