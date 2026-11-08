@@ -52,6 +52,7 @@ import {
 	applyBalanceToInvoice,
 	type InvoiceFinalizationBalance,
 	runCustomerBalanceEffects,
+	stalePaymentIntentAmount,
 } from "@/core/customer-balance";
 import { violatesConstraint } from "@/core/idempotency";
 import {
@@ -1299,7 +1300,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"A payment for the invoice is in progress, or a request with this Idempotency-Key is in progress, expired or lost its lock",
+								"A payment for the invoice is in progress, the payment intent's amount no longer matches the invoice's amount due, or a request with this Idempotency-Key is in progress, expired or lost its lock",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -1308,6 +1309,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 										"IDEMPOTENCY_OWNERSHIP_LOST",
 										"IDEMPOTENCY_RECORD_EXPIRED",
 										"PAYMENT_INTENT_ALREADY_PROCESSING",
+										"PAYMENT_INTENT_AMOUNT_STALE",
 									]),
 								},
 							},
@@ -1741,6 +1743,11 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 										);
 
 									if (!confirmedPaymentIntent) {
+										const stale = await stalePaymentIntentAmount(
+											ctx.context.internalAdapter,
+											paymentIntentForConfirmation.id,
+										);
+										if (stale) throw stale;
 										throw new ApiError(
 											`Invoice '${id}' already has a payment attempt in progress`,
 											"PAYMENT_INTENT_ALREADY_PROCESSING",

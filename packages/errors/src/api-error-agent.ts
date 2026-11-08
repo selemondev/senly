@@ -298,6 +298,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 				"Wait 5 minutes, then send the same request again; never create another refund for this payment while the request is refused.",
 		},
 	},
+	PAYMENT_INTENT_AMOUNT_STALE: refusal(
+		"Retrieve the invoice and create or confirm a payment intent for its current amount_due.",
+		"Do not confirm this payment intent again; GET /invoices/:id, then pay context.amount_due with POST /invoices/:id/pay.",
+	),
 	PAYMENT_AMOUNT_EXCEEDS_LIMIT: refusal(
 		"Collect at most KES 250,000 per payment; split a larger invoice into several invoices or collect it outside M-PESA.",
 		"Do not retry this amount; create payments of at most KES 250,000 (context.limit minor units) each.",
