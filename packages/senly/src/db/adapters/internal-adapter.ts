@@ -9164,12 +9164,14 @@ export const createInternalAdapter = (
 				adapter,
 				async () => {
 					const { invoice, line: existing } = await lockInvoiceLine(itemId);
+					const wholeSeconds = (value: Date | null) =>
+						value === null ? null : Math.floor(value.getTime() / 1000);
 					const movesPeriod = (
 						requested: Date | null | undefined,
 						stored: Date | null,
 					) =>
 						requested !== undefined &&
-						(requested?.getTime() ?? null) !== (stored?.getTime() ?? null);
+						wholeSeconds(requested) !== wholeSeconds(stored);
 					if (
 						existing.meter_id &&
 						(movesPeriod(data.invoice_period_start, existing.period_start) ||
@@ -9181,6 +9183,7 @@ export const createInternalAdapter = (
 							409,
 						);
 					}
+					const keepsUsagePeriod = !!existing.meter_id;
 
 					const amountChanged =
 						data.quantity !== undefined || data.unit_amount !== undefined;
@@ -9204,8 +9207,12 @@ export const createInternalAdapter = (
 							unit_amount: data.unit_amount,
 							price_id: data.price_id,
 							currency: data.currency,
-							period_start: data.invoice_period_start,
-							period_end: data.invoice_period_end,
+							period_start: keepsUsagePeriod
+								? undefined
+								: data.invoice_period_start,
+							period_end: keepsUsagePeriod
+								? undefined
+								: data.invoice_period_end,
 							metadata: data.metadata,
 							amount: amountChanged ? amount : undefined,
 							tax_amount: retax
