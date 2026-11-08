@@ -30,6 +30,7 @@ import { resolveQueueConnection } from "../redis/queue-connection";
 import { createRateLimiters } from "../redis/rate-limit";
 import { logStartupWarning, replaceRunningSenly } from "../runtime/instance";
 import { recordCoreBoot } from "../telemetry/boot";
+import { createTracing } from "../tracing";
 import type { PaymentContext } from "../types/context";
 import type { SenlyOptions } from "../types/init";
 import { initFetch } from "../utils/fetch";
@@ -94,6 +95,8 @@ export const init = async <Options extends SenlyOptions>(
 	const ctx = await createPaymentContext(adapter, options);
 	ctx.close = running.close;
 	const runtimeCtx = ctx as unknown as PaymentContext;
+	const tracing = await createTracing(options.tracing);
+	ctx.tracing = tracing;
 
 	const queueConnection = resolveQueueConnection(
 		redisConnection.getRawClient(),
@@ -179,6 +182,7 @@ export const init = async <Options extends SenlyOptions>(
 	const darajaClient = createDarajaClient({
 		getBaseURL: () => ctx.baseURL,
 		getTunnelURL: () => ctx.tunnelURL,
+		tracing,
 	});
 	paymentRegistry.register(createDarajaProvider(darajaClient));
 	const deliverSimulated = deliverToSenly(runtimeCtx);
@@ -213,6 +217,7 @@ export const init = async <Options extends SenlyOptions>(
 			queues: internalQueues,
 			webhookSecret: ctx.secret,
 			emailAdapter: options.email as EmailAdapter | undefined,
+			tracing,
 		});
 		running.own(() => shutdownWorkers(workers));
 

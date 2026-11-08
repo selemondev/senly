@@ -32,6 +32,7 @@ import { createServiceAppLogger, initRuntimeLogging } from "../runtime/logging";
 import { resolveFinalizationGraceMs } from "../subscriptions/finalization-grace";
 import { resolveDunningConfig } from "../subscriptions/retry-policy";
 import { canonicalTimeZone } from "../subscriptions/zoned-time";
+import { noopTracing, traceRequest } from "../tracing";
 import type { PaymentContext, TestClockResponse } from "../types/context";
 import type { SenlyOptions } from "../types/init";
 import type {
@@ -483,7 +484,12 @@ export const initSenly = <Options extends SenlyOptions>(
 				);
 			}
 			const { handler } = router({ ...ctx });
-			return runWithAdapter(ctx.adapter, () => handler(boundedRequest));
+			return traceRequest(
+				ctx.tracing ?? noopTracing,
+				boundedRequest,
+				async () =>
+					await runWithAdapter(ctx.adapter, () => handler(boundedRequest)),
+			);
 		},
 		options,
 		$context: senlyContext,
