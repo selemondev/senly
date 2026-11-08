@@ -71,6 +71,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	METER_ALREADY_SUBSCRIBED:
 		"The customer already has a live subscription that bills this meter",
 	METER_INACTIVE: "The price bills a meter that is inactive",
+	SUBSCRIPTION_PERIOD_PENDING_RENEWAL:
+		"The subscription's current period has ended and its renewal has not run yet",
 	NOT_USAGE_BASED:
 		"This operation is only supported for usage-based subscriptions",
 	USAGE_AGGREGATION_NEEDS_METER:
