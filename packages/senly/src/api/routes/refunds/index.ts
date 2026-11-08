@@ -39,6 +39,7 @@ import { now, realClock, runWithClock } from "@/core/context/clock";
 import {
 	debitBalance,
 	isBalanceFundingIntent,
+	lockCustomer,
 	runCustomerBalanceEffects,
 } from "@/core/customer-balance";
 import { stripPrefix } from "@/core/db/utils";
@@ -315,6 +316,11 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 														description:
 															"The credit the customer holds, in minor units",
 													},
+													refundable_amount: {
+														type: "integer",
+														description:
+															"The amount left to refund on the payment intent, in minor units",
+													},
 												},
 											},
 										},
@@ -414,36 +420,6 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 						acquiredIdempotencyRecordId = idempotency.recordId;
 						acquiredIdempotencyLockToken = idempotency.lockToken;
 
-						const consumed =
-							await ctx.context.internalAdapter.sumRefundAmountByPaymentIntent(
-								payment_intent_id,
-								REFUND_CONSUMING_STATUSES,
-							);
-
-						const refundable = computeRefundableAmount(intent.amount, consumed);
-						const requestedAmount = amount ?? refundable;
-
-						if (requestedAmount <= 0 || requestedAmount > refundable) {
-							throw new ApiError(
-								`Refund amount ${requestedAmount} exceeds the refundable balance ${refundable} for payment intent ${payment_intent_id}`,
-								"REFUND_AMOUNT_EXCEEDS_PAYMENT",
-								409,
-								{ refundable_amount: refundable },
-							);
-						}
-
-						if (
-							intent.provider === PaymentProviders.DARAJA &&
-							requestedAmount !== refundable &&
-							!isWholeShillingAmount(requestedAmount)
-						) {
-							throw new ApiError(
-								`M-PESA reverses whole shillings only: refund amount ${requestedAmount} must be a multiple of 100, or the full refundable balance ${refundable}`,
-								"REFUND_AMOUNT_NOT_WHOLE_SHILLINGS",
-								400,
-							);
-						}
-
 						const fromBalance = isBalanceFundingIntent(intent);
 						const { result, event } = await atomicStateChange(
 							ctx.context.adapter,
@@ -451,6 +427,39 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 							{
 								requireTransaction: true,
 								execute: async () => {
+									await lockCustomer(ctx.context.adapter, intent.customer_id);
+									await ctx.context.internalAdapter.lockPaymentIntent(
+										payment_intent_id,
+									);
+									const consumed =
+										await ctx.context.internalAdapter.sumRefundAmountByPaymentIntent(
+											payment_intent_id,
+											REFUND_CONSUMING_STATUSES,
+										);
+									const refundable = computeRefundableAmount(
+										intent.amount,
+										consumed,
+									);
+									const requestedAmount = amount ?? refundable;
+									if (requestedAmount <= 0 || requestedAmount > refundable) {
+										throw new ApiError(
+											`Refund amount ${requestedAmount} exceeds the refundable balance ${refundable} for payment intent ${payment_intent_id}`,
+											"REFUND_AMOUNT_EXCEEDS_PAYMENT",
+											409,
+											{ refundable_amount: refundable },
+										);
+									}
+									if (
+										intent.provider === PaymentProviders.DARAJA &&
+										requestedAmount !== refundable &&
+										!isWholeShillingAmount(requestedAmount)
+									) {
+										throw new ApiError(
+											`M-PESA reverses whole shillings only: refund amount ${requestedAmount} must be a multiple of 100, or the full refundable balance ${refundable}`,
+											"REFUND_AMOUNT_NOT_WHOLE_SHILLINGS",
+											400,
+										);
+									}
 									const refund = await ctx.context.internalAdapter.createRefund(
 										{
 											payment_intent_id,
