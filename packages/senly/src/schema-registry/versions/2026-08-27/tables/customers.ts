@@ -28,6 +28,7 @@ export const customerSchema = defineTable(
 			.defaultNow()
 			.notNull()
 			.runtimeOnUpdateNow(),
+		timeZone: column.string("time_zone", { length: 64 }),
 	},
 	(table) => ({
 		customerFirstNameIdxIndex: index("customer_first_name_idx").on(

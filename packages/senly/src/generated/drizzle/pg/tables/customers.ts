@@ -52,6 +52,7 @@ export const customerSchema: any = pgTable(
 		})
 			.notNull()
 			.defaultNow(),
+		timeZone: varchar("time_zone", { length: 64 }),
 	},
 	(table) => [
 		foreignKey({
