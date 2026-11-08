@@ -21,11 +21,15 @@ import type {
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 
+import type { RecordedScheduleTransition } from "./schedule-events";
+import { applyDueSubscriptionSchedule } from "./schedule-events";
+
 export interface ResumedSubscription {
 	subscription: SubscriptionResponse;
 	periodRestarted: boolean;
 	renewalInvoice: InvoiceResponse | null;
 	renewalInvoiceEvent: EventResponse | null;
+	scheduleChange: RecordedScheduleTransition | null;
 }
 
 export const resumeSubscriptionInTransaction = async (
@@ -45,19 +49,33 @@ export const resumeSubscriptionInTransaction = async (
 			periodRestarted: false,
 			renewalInvoice: null,
 			renewalInvoiceEvent: null,
+			scheduleChange: null,
 		};
 	}
 
+	const scheduleChange = await applyDueSubscriptionSchedule(
+		internalAdapter,
+		subscriptionId,
+		new Date(resumed.subscription.current_period_start * 1000),
+		{ apiVersion: writer.apiVersion, requestId: writer.requestId ?? undefined },
+	);
+	const usageItems = scheduleChange?.usageItems;
+	const subscription = usageItems
+		? ((await internalAdapter.findSubscriptionById(subscriptionId)) ??
+			resumed.subscription)
+		: resumed.subscription;
+	const usagePeriod = resumed.unbilled_usage_period;
 	const invoice = await internalAdapter.createRenewalInvoice(
 		subscriptionId,
-		resumed.unbilled_usage_period,
+		usageItems && usagePeriod ? { ...usagePeriod, usageItems } : usagePeriod,
 	);
 	if (!invoice) {
 		return {
-			subscription: resumed.subscription,
+			subscription,
 			periodRestarted: true,
 			renewalInvoice: null,
 			renewalInvoiceEvent: null,
+			scheduleChange,
 		};
 	}
 
@@ -83,10 +101,11 @@ export const resumeSubscriptionInTransaction = async (
 	});
 
 	return {
-		subscription: resumed.subscription,
+		subscription,
 		periodRestarted: true,
 		renewalInvoice: invoice,
 		renewalInvoiceEvent: event,
+		scheduleChange,
 	};
 };
 
