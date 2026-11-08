@@ -87,6 +87,9 @@ export type SenlyOptions = {
 	/** Enables test clocks and the M-PESA simulator; not allowed when NODE_ENV is production. */
 	testClocks?: boolean | undefined;
 
+	/** Default IANA time zone for billing periods; `Africa/Nairobi` when unset. */
+	billingTimeZone?: string | undefined;
+
 	telemetry?: { enabled?: boolean; debug?: boolean } | undefined;
 };
 
