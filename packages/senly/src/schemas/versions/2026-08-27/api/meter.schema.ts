@@ -130,6 +130,7 @@ export const usageEventResponseSchema = z.object({
 	idempotency_key: z.string(),
 	timestamp: TimestampSchema,
 	created_at: TimestampSchema,
+	canceled_at: TimestampSchema.nullable(),
 });
 
 export const usageEventListResponseSchema = z.object({

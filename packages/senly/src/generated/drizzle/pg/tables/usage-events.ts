@@ -43,6 +43,11 @@ export const usageEventSchema: any = pgTable(
 		})
 			.notNull()
 			.defaultNow(),
+		canceledAt: timestamp("canceled_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
 	},
 	(table) => [
 		foreignKey({
