@@ -119,6 +119,7 @@ import { createDarajaProvider } from "@/core/payments/providers/daraja-provider"
 import {
 	claimReversalRequest,
 	isReversalRequestOutstanding,
+	REVERSAL_CLAIMED_BY_ANOTHER_REFUND,
 	REVERSAL_REQUESTED_AT,
 } from "@/core/payments/refund-reversal-claim";
 import { ProviderCapability, paymentRegistry } from "@/core/payments/registry";
@@ -153,6 +154,7 @@ import { withDuplicateWorkGuard } from "@/core/redis";
 import type {
 	BenefitGrantResponse,
 	BenefitResponse,
+	EventResponse,
 	InvoiceResponse,
 	PaymentIntentResponse,
 	RefundResponse,
@@ -2722,38 +2724,142 @@ const reversalStateSchema = z.object({
 const reversalState = (refund: RefundResponse) =>
 	reversalStateSchema.safeParse(refund.provider_metadata ?? {}).data ?? {};
 
-const findRefundClaimingSameReversal = async (
+const holdsReversalClaim = (sibling: RefundResponse) => {
+	const state = reversalState(sibling);
+	return (
+		(sibling.status === RefundStatus.PROCESSING ||
+			sibling.status === RefundStatus.FAILED) &&
+		state.reversal_result_code !== DARAJA_REVERSAL_ALREADY_REVERSED &&
+		(state.originator_conversation_id !== undefined ||
+			isReversalRequestOutstanding(sibling))
+	);
+};
+
+type ReversalClaim =
+	| { kind: "settle" }
+	| { kind: "fail" }
+	| { kind: "flag"; claimant: RefundResponse };
+
+const resolveReversalClaim = async (
 	internalAdapter: InternalAdapter,
 	refund: RefundResponse,
 	resultCode: RefundResultJobData["result_code"],
-) => {
+): Promise<ReversalClaim> => {
 	const claimsAlreadyReversed =
 		resultCode === DARAJA_REVERSAL_ALREADY_REVERSED ||
 		reversalState(refund).conflicting_refund_id !== undefined;
 	if (!claimsAlreadyReversed && refund.status !== RefundStatus.FAILED) {
-		return null;
+		return { kind: "settle" };
 	}
 	const siblings = (
 		await internalAdapter.findRefundsByPaymentIntent(refund.payment_intent_id)
 	).filter((sibling) => sibling.id !== refund.id);
-	return (
-		siblings.find((sibling) => {
-			const siblingState = reversalState(sibling);
-			if (!claimsAlreadyReversed) {
-				return (
-					sibling.status === RefundStatus.SUCCEEDED &&
-					siblingState.reversal_result_code === DARAJA_REVERSAL_ALREADY_REVERSED
-				);
-			}
-			return (
-				sibling.status === RefundStatus.SUCCEEDED ||
-				((sibling.status === RefundStatus.PROCESSING ||
-					sibling.status === RefundStatus.FAILED) &&
-					(siblingState.originator_conversation_id !== undefined ||
-						isReversalRequestOutstanding(sibling)))
-			);
-		}) ?? null
+	if (!claimsAlreadyReversed) {
+		const settledFromAlreadyReversed = siblings.find(
+			(sibling) =>
+				sibling.status === RefundStatus.SUCCEEDED &&
+				reversalState(sibling).reversal_result_code ===
+					DARAJA_REVERSAL_ALREADY_REVERSED,
+		);
+		return settledFromAlreadyReversed
+			? { kind: "flag", claimant: settledFromAlreadyReversed }
+			: { kind: "settle" };
+	}
+	const claimant = siblings.find(holdsReversalClaim);
+	if (claimant) {
+		return { kind: "flag", claimant };
+	}
+	const settled = siblings.find(
+		(sibling) => sibling.status === RefundStatus.SUCCEEDED,
 	);
+	if (!settled) {
+		return { kind: "settle" };
+	}
+	return resultCode === DARAJA_REVERSAL_ALREADY_REVERSED
+		? { kind: "fail" }
+		: { kind: "flag", claimant: settled };
+};
+
+const failRefundsFlaggedAgainst = async (
+	internalAdapter: InternalAdapter,
+	apiVersion: ApiVersion,
+	settled: RefundResponse,
+	settledBy: { providerEventId: string; requestId: string },
+) => {
+	const released: {
+		before: RefundResponse;
+		refund: RefundResponse;
+		event: EventResponse;
+		lastError: PaymentError;
+	}[] = [];
+	const siblings = await internalAdapter.findRefundsByPaymentIntent(
+		settled.payment_intent_id,
+	);
+	for (const sibling of siblings) {
+		if (
+			sibling.id === settled.id ||
+			sibling.status !== RefundStatus.PROCESSING ||
+			reversalState(sibling).conflicting_refund_id !== settled.id
+		) {
+			continue;
+		}
+		const current = await internalAdapter.lockRefund(sibling.id);
+		if (
+			!current ||
+			current.status !== RefundStatus.PROCESSING ||
+			reversalState(current).conflicting_refund_id !== settled.id
+		) {
+			continue;
+		}
+		transitionRefund(RefundStatus.PROCESSING, { type: "REFUND_FAILED" });
+		const failedAt = realClock.now();
+		const lastError: PaymentError = {
+			...paymentErrorFor(
+				"reversal_settled_by_another_refund",
+				failedAt,
+				reversalState(current).reversal_result_code ?? null,
+				current.provider,
+			),
+			message: `M-PESA settled the payment's reversal for refund ${settled.id}, and this refund's reversal request moved no money.`,
+		};
+		const metadata = current.provider_metadata as Record<string, unknown>;
+		const failed = await internalAdapter.updateRefundStatusIfCurrent(
+			current.id,
+			[RefundStatus.PROCESSING],
+			{
+				status: RefundStatus.FAILED,
+				failed_at: now(),
+				last_error: lastError,
+				provider_metadata: {
+					...metadata,
+					reconciliation: {
+						...(metadata.reconciliation as Record<string, unknown>),
+						pending: false,
+						resolved_at_ms: failedAt.getTime(),
+						settled_refund_id: settled.id,
+						settled_provider_event_id: settledBy.providerEventId,
+					},
+				},
+			},
+		);
+		if (!failed) {
+			continue;
+		}
+		const event = await internalAdapter.createEvent({
+			type: EventsEnum.REFUND_FAILED,
+			data: { refund: failed, error: lastError },
+			object_type: "refund",
+			object_id: failed.id,
+			api_version: apiVersion,
+			request_id: settledBy.requestId,
+			idempotency_key: generateEventIdempotencyKey(
+				EventsEnum.REFUND_FAILED,
+				failed.id,
+			),
+		});
+		released.push({ before: current, refund: failed, event, lastError });
+	}
+	return released;
 };
 
 const handleRefundResultDurable = async (
@@ -2787,13 +2893,9 @@ const applyRefundResult = async (
 	apiVersion: ApiVersion,
 	refund: RefundResponse,
 ) => {
-	const success =
+	const reportsReversed =
 		data.result_code === 0 ||
 		data.result_code === DARAJA_REVERSAL_ALREADY_REVERSED;
-	const nextStatus = success ? RefundStatus.SUCCEEDED : RefundStatus.FAILED;
-	const lastError = success
-		? null
-		: createRefundError(data.provider, data.result_code, realClock.now());
 
 	const change = await (async () => {
 		try {
@@ -2822,18 +2924,20 @@ const applyRefundResult = async (
 						return {
 							refund: null,
 							providerEvent,
+							lastError: null,
 							revokedGrants: [],
 							conflictingRefundId: null,
+							releasedRefunds: [],
 						};
 					};
 
-					const settleableStatuses = success
-						? [RefundStatus.PROCESSING, RefundStatus.FAILED]
-						: [RefundStatus.PROCESSING];
 					const current = await internalAdapter.lockRefund(data.refund_id);
 					if (
 						!current ||
-						!settleableStatuses.includes(current.status as RefundStatus)
+						!(
+							current.status === RefundStatus.PROCESSING ||
+							(reportsReversed && current.status === RefundStatus.FAILED)
+						)
 					) {
 						return ignored();
 					}
@@ -2846,14 +2950,14 @@ const applyRefundResult = async (
 						reversal_transaction_id: data.provider_transaction_id ?? null,
 					};
 
-					const conflictingRefund = success
-						? await findRefundClaimingSameReversal(
+					const claim: ReversalClaim = reportsReversed
+						? await resolveReversalClaim(
 								internalAdapter,
 								current,
 								data.result_code,
 							)
-						: null;
-					if (conflictingRefund) {
+						: { kind: "fail" };
+					if (claim.kind === "flag") {
 						const flaggedAt = realClock.now();
 						await internalAdapter.updateRefund(current.id, {
 							last_error: paymentErrorFor(
@@ -2864,10 +2968,10 @@ const applyRefundResult = async (
 							),
 							provider_metadata: {
 								...reversalResultMetadata,
-								conflicting_refund_id: conflictingRefund.id,
+								conflicting_refund_id: claim.claimant.id,
 								reconciliation: {
 									pending: true,
-									reason: "reversal_claimed_by_another_refund",
+									reason: REVERSAL_CLAIMED_BY_ANOTHER_REFUND,
 									flagged_at_ms: flaggedAt.getTime(),
 								},
 							},
@@ -2879,10 +2983,24 @@ const applyRefundResult = async (
 						return {
 							refund: null,
 							providerEvent,
+							lastError: null,
 							revokedGrants: [],
-							conflictingRefundId: conflictingRefund.id,
+							conflictingRefundId: claim.claimant.id,
+							releasedRefunds: [],
 						};
 					}
+
+					const success = claim.kind === "settle";
+					if (!success && current.status !== RefundStatus.PROCESSING) {
+						return ignored();
+					}
+					const lastError = success
+						? null
+						: createRefundError(
+								data.provider,
+								data.result_code,
+								realClock.now(),
+							);
 
 					transitionRefund(current.status as RefundStatus, {
 						type: success ? "REFUND_SUCCEEDED" : "REFUND_FAILED",
@@ -2891,9 +3009,9 @@ const applyRefundResult = async (
 					const transitioned =
 						await internalAdapter.updateRefundStatusIfCurrent(
 							data.refund_id,
-							settleableStatuses,
+							[current.status as RefundStatus],
 							{
-								status: nextStatus,
+								status: success ? RefundStatus.SUCCEEDED : RefundStatus.FAILED,
 								...(success
 									? {
 											succeeded_at: now(),
@@ -2911,7 +3029,28 @@ const applyRefundResult = async (
 						return ignored();
 					}
 
-					if (success && current.status === RefundStatus.FAILED) {
+					if (!success) {
+						return {
+							refund: transitioned,
+							providerEvent,
+							lastError,
+							revokedGrants: [],
+							conflictingRefundId: null,
+							releasedRefunds: [],
+						};
+					}
+
+					const releasedRefunds = await failRefundsFlaggedAgainst(
+						internalAdapter,
+						apiVersion,
+						transitioned,
+						{
+							providerEventId: providerEvent.id,
+							requestId: `cb:${data.provider_event_id}`,
+						},
+					);
+
+					if (current.status === RefundStatus.FAILED) {
 						const [paymentIntent, consumedByOthers] = await Promise.all([
 							internalAdapter.findPaymentIntentById(refund.payment_intent_id),
 							internalAdapter.sumRefundAmountByPaymentIntent(
@@ -2942,14 +3081,6 @@ const applyRefundResult = async (
 						}
 					}
 
-					if (!success) {
-						return {
-							refund: transitioned,
-							providerEvent,
-							revokedGrants: [],
-							conflictingRefundId: null,
-						};
-					}
 					const refundTax = await resolveRefundTaxPortion(
 						refund,
 						internalAdapter,
@@ -2976,26 +3107,29 @@ const applyRefundResult = async (
 					return {
 						refund: transitioned,
 						providerEvent,
+						lastError: null,
 						revokedGrants,
 						conflictingRefundId: null,
+						releasedRefunds,
 					};
 				},
 				event: (result) =>
 					result.refund
 						? {
-								type: success
-									? EventsEnum.REFUND_SUCCEEDED
-									: EventsEnum.REFUND_FAILED,
+								type:
+									result.lastError === null
+										? EventsEnum.REFUND_SUCCEEDED
+										: EventsEnum.REFUND_FAILED,
 								data:
-									lastError === null
+									result.lastError === null
 										? { refund: result.refund }
-										: { refund: result.refund, error: lastError },
+										: { refund: result.refund, error: result.lastError },
 								object_type: "refund",
 								object_id: refund.id,
 								api_version: apiVersion,
 								request_id: `cb:${data.provider_event_id}`,
 								idempotency_key: generateEventIdempotencyKey(
-									success
+									result.lastError === null
 										? EventsEnum.REFUND_SUCCEEDED
 										: EventsEnum.REFUND_FAILED,
 									refund.id,
@@ -3016,8 +3150,10 @@ const applyRefundResult = async (
 					result: {
 						refund: null,
 						providerEvent: null,
+						lastError: null,
 						revokedGrants: [],
 						conflictingRefundId: null,
+						releasedRefunds: [],
 					},
 					event: null,
 				};
@@ -3045,6 +3181,8 @@ const applyRefundResult = async (
 
 	if (!change.result.refund) return;
 
+	const { lastError } = change.result;
+	const success = lastError === null;
 	await emitRefundLifecycle(
 		context,
 		internalAdapter,
@@ -3067,6 +3205,28 @@ const applyRefundResult = async (
 						},
 		},
 	);
+
+	for (const released of change.result.releasedRefunds) {
+		await emitRefundLifecycle(
+			context,
+			internalAdapter,
+			{ result: released.refund, event: released.event },
+			{
+				scope: "refund.failed",
+				runtimeType: "refund.failed",
+				action: "failed",
+				objectId: released.refund.id,
+				outcome: "failed",
+				before: released.before,
+				error: {
+					name: "ProviderError",
+					message: released.lastError.message,
+					code: released.lastError.code,
+					statusCode: 402,
+				},
+			},
+		);
+	}
 
 	for (const revoked of change.result.revokedGrants) {
 		try {
