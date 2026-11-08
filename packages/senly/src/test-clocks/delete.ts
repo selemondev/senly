@@ -21,6 +21,7 @@ import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-ide
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { revokeBenefitsForScope } from "@/core/benefits/grant-service";
 import { now } from "@/core/context/clock";
+import { runCustomerBalanceEffects } from "@/core/customer-balance";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import {
@@ -34,6 +35,7 @@ import {
 	type VoidInvoiceWriter,
 	voidInvoiceInTransaction,
 } from "@/core/invoices/void-invoice";
+import { returnRefundBalance } from "@/core/payments/refund-balance";
 import {
 	isReconciliationPending,
 	REVERSAL_FAILURE_CONFIRMED_AT,
@@ -86,6 +88,7 @@ export type TestClockDeletion = {
 		session: CheckoutSessionResponse;
 		event: EventResponse;
 	}[];
+	balanceEvents: EventResponse[];
 };
 
 const moneyInFlight = (
@@ -158,6 +161,7 @@ export const deleteTestClockInTransaction = async (
 		refunds: [],
 		failedRefunds: [],
 		checkoutSessions: [],
+		balanceEvents: [],
 	};
 
 	const [inFlightIntent] = await findMany(
@@ -492,6 +496,9 @@ export const deleteTestClockInTransaction = async (
 				page,
 			),
 		async (row) => {
+			if (row.from_balance) {
+				await internalAdapter.lockCustomer(row.customer_id);
+			}
 			const current = await internalAdapter.lockRefund(row.id);
 			if (current?.status === RefundStatus.PROCESSING) {
 				await failUnansweredRefund(current);
@@ -506,6 +513,13 @@ export const deleteTestClockInTransaction = async (
 			if (!refund) {
 				throw moneyInFlight(clock.id, { type: "refund", id: current.id });
 			}
+			const returned = await returnRefundBalance(
+				internalAdapter,
+				context.adapter,
+				refund,
+				writer,
+			);
+			if (returned) deletion.balanceEvents.push(returned);
 			const event = await internalAdapter.createEvent({
 				type: EventsEnum.REFUND_CANCELED,
 				data: { refund },
@@ -644,6 +658,9 @@ export const runTestClockDeletionEffects = async (
 			},
 		);
 	}
+	await runCustomerBalanceEffects(context, {
+		events: deletion.balanceEvents,
+	});
 	for (const { session, event } of deletion.checkoutSessions) {
 		await runPostCommitEffects(
 			{ context },
