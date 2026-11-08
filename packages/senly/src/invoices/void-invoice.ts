@@ -75,7 +75,8 @@ export type InvoicePaymentCancellationReason =
 	| "checkout_session_expired"
 	| "invoice_collection_stopped"
 	| "payment_initiation_failed"
-	| "payment_superseded";
+	| "payment_superseded"
+	| "test_clock_deleted";
 
 export const cancelUnsentPaymentIntentInTransaction = async (
 	internalAdapter: InternalAdapter,
