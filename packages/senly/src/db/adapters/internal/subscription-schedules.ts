@@ -287,11 +287,7 @@ export const createSubscriptionScheduleMethods = (
 
 			const phases = readPhases(row);
 			const phase = phases[row.applied_phases];
-			if (!phase) {
-				throw new Error(
-					`Subscription schedule ${row.id} has no phase ${row.applied_phases + 1}`,
-				);
-			}
+			if (!phase) return null;
 
 			const existing = (
 				await findMany(

@@ -19,7 +19,7 @@ export const subscriptionScheduleSchema = defineTable(
 			})
 			.default("PENDING")
 			.notNull(),
-		phases: column.json("phases").notNull(),
+		phases: column.json("phases").default([]).notNull(),
 		appliedPhases: column.integer("applied_phases").default(0).notNull(),
 		nextPhaseAt: column.timestamptz("next_phase_at"),
 		completedAt: column.timestamptz("completed_at"),

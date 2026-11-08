@@ -30,7 +30,7 @@ export const subscriptionScheduleSchema: any = pgTable(
 		subscriptionId: uuid("subscription_id").notNull(),
 		customerId: uuid("customer_id").notNull(),
 		status: subscriptionScheduleStatus("status").notNull().default("PENDING"),
-		phases: jsonb("phases").notNull(),
+		phases: jsonb("phases").notNull().default([]),
 		appliedPhases: integer("applied_phases").notNull().default(0),
 		nextPhaseAt: timestamp("next_phase_at", {
 			precision: 6,
