@@ -47,7 +47,8 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
-import { now, realClock } from "@/core/context/clock";
+import { runWithTransaction } from "@/core/context";
+import { now, realClock, runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import {
 	claimIdempotencyRecord,
@@ -59,6 +60,7 @@ import {
 	violatesConstraint,
 } from "@/core/idempotency";
 import { SETTLEABLE_INVOICE_STATUSES } from "@/core/invoices/settle-invoice";
+import { recordExternalReversal } from "@/core/payments/external-reversal";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import { hasInitiationClaim } from "@/core/payments/initiation-attempt";
 import { refuseAmountAboveMpesaLimit } from "@/core/payments/money-scale";
@@ -100,6 +102,7 @@ import {
 } from "@/core/providers/daraja/process";
 import { isAllowedDarajaCallbackIp } from "@/core/providers/daraja/utils";
 import type {
+	ExternalReversalCreateRequest,
 	PaymentIntentCancelRequest,
 	PaymentIntentConfirmRequest,
 	PaymentIntentCreateRequest,
@@ -108,6 +111,7 @@ import type {
 	PaymentIntentUpdateRequest,
 } from "@/core/schemas";
 import {
+	externalReversalCreateRequestSchema,
 	paymentIntentCancelRequestSchema,
 	paymentIntentConfirmRequestSchema,
 	paymentIntentCreateRequestSchema,
@@ -115,6 +119,7 @@ import {
 	paymentIntentRetrieveRequestSchema,
 	paymentIntentUpdateRequestSchema,
 } from "@/core/schemas";
+import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
@@ -123,6 +128,7 @@ import { getCallbackSourceIp } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
 import { paymentPromptLimitResponse } from "../pay/link-payment";
+import { refundResponseOpenApiSchema } from "../refunds";
 
 const paymentIntentResponseOpenApiSchema: BetterCallOpenAPISchema = {
 	type: "object",
@@ -2108,6 +2114,296 @@ export const cancelPaymentIntent = (rateLimiter: RateLimiters) =>
 					paymentIntentId: id,
 					input: {
 						cancellation_reason: cancellation_reason ?? null,
+					},
+				});
+				throw error;
+			}
+		},
+	);
+
+const externalReversalExample = {
+	id: "ref_01923f3a-7c2e-7000-8000-000000000021",
+	object: "refund",
+	payment_intent_id: "pi_01923f3a-7c2e-7000-8000-000000000001",
+	transaction_id: null,
+	customer_id: "cus_01923f3a-7c2e-7000-8000-000000000003",
+	amount: 150000,
+	from_balance: false,
+	currency: "KES",
+	reason: "EXTERNAL_REVERSAL",
+	status: "SUCCEEDED",
+	provider: "DARAJA",
+	provider_reference: "TJK4H7X2PQ",
+	provider_metadata: null,
+	idempotency_key: null,
+	last_error: null,
+	description: "M-PESA reversal made outside Senly",
+	test_clock_id: null,
+	metadata: {},
+	succeeded_at: 1756293600,
+	failed_at: null,
+	canceled_at: null,
+	created_at: 1756294200,
+	updated_at: 1756294200,
+};
+
+export const createExternalReversal = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/payment_intents/:id/external_reversals",
+		{
+			method: "POST",
+			operationId: "createExternalReversal",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			params: paymentIntentRetrieveRequestSchema,
+			body: externalReversalCreateRequestSchema,
+			metadata: {
+				$Infer: {
+					body: {} as ExternalReversalCreateRequest,
+				},
+				openapi: openapi({
+					summary: "Record an external reversal",
+					tags: ["Payment Intents"],
+					description:
+						"Record a reversal that Safaricom made outside Senly on a succeeded " +
+						"payment intent. Senly makes no M-PESA call. The reversal is a refund " +
+						"with reason EXTERNAL_REVERSAL, created in SUCCEEDED status, and " +
+						"counts against the payment's refundable amount. A full reversal " +
+						"marks the payment transaction REVERSED and emits " +
+						"transaction.reversed. A reversal of a credited paybill receipt's " +
+						"payment intent takes the amount from the customer balance, down " +
+						"to 0. The paid invoice stays PAID. The provider_reference " +
+						"identifies the reversal: sending it again for the same payment " +
+						"intent returns the recorded refund with status 200 and changes " +
+						"nothing.",
+					requestBody: {
+						content: {
+							"application/json": {
+								schema: {
+									type: "object",
+									required: ["provider_reference"],
+									properties: {
+										amount: {
+											type: "integer",
+											minimum: 1,
+											description:
+												"Amount reversed, in minor units. Defaults to the payment's remaining refundable amount.",
+										},
+										provider_reference: {
+											type: "string",
+											minLength: 1,
+											maxLength: 255,
+											description: "The M-PESA receipt number of the reversal",
+										},
+										reversed_at: {
+											type: "integer",
+											minimum: 0,
+											description:
+												"When Safaricom reversed the payment, in epoch seconds. Defaults to the time of the request.",
+										},
+									},
+								},
+								example: {
+									provider_reference: "TJK4H7X2PQ",
+									reversed_at: 1756293600,
+								},
+							},
+						},
+					},
+					responses: {
+						"200": {
+							description:
+								"The reversal with this provider_reference is already recorded on the payment intent",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: refundResponseOpenApiSchema,
+									example: externalReversalExample,
+								},
+							},
+						},
+						"201": {
+							description: "Reversal recorded as a SUCCEEDED refund",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: refundResponseOpenApiSchema,
+									example: externalReversalExample,
+								},
+							},
+						},
+						"400": {
+							description:
+								"The payment intent has not succeeded, or the amount is above what remains refundable",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"REFUND_PAYMENT_INTENT_NOT_SUCCEEDED",
+										"REFUND_AMOUNT_EXCEEDS_PAYMENT",
+									]),
+								},
+							},
+						},
+						"404": {
+							description: "Payment intent not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"PAYMENT_INTENT_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description:
+								"Another payment intent's refund already holds this provider_reference",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["REFUND_PROVIDER_REFERENCE_IN_USE"],
+										{
+											context: {
+												type: "object",
+												properties: {
+													refund_id: {
+														type: "string",
+														description:
+															"The refund that holds the provider_reference",
+													},
+												},
+											},
+										},
+									),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = realClock.now().getTime();
+			const { id } = ctx.params;
+			const { amount, provider_reference, reversed_at } = ctx.body;
+
+			try {
+				const intent =
+					await ctx.context.internalAdapter.findPaymentIntentById(id);
+				if (!intent) {
+					throw new ApiError(
+						`Payment intent ${id} not found`,
+						"PAYMENT_INTENT_NOT_FOUND",
+						404,
+					);
+				}
+
+				const record = () =>
+					runWithTransaction(
+						ctx.context.adapter,
+						async () => {
+							const reversal = await recordExternalReversal(
+								ctx.context.internalAdapter,
+								ctx.context.adapter,
+								{
+									paymentIntentId: id,
+									providerReference: provider_reference,
+									amount,
+									reversedAt:
+										reversed_at === undefined
+											? undefined
+											: new Date(reversed_at * 1000),
+								},
+								{
+									apiVersion: ctx.context.version,
+									requestId: ctx.context.requestId,
+								},
+							);
+							if (reversal.created) {
+								await ctx.context.internalAdapter.createAuditLog({
+									action: AuditAction.CREATE,
+									actor_type: AuditActor.API,
+									object_type: "refund",
+									object_id: reversal.refund.id,
+									changes: { after: reversal.refund },
+									...getPaymentIntentAuditContext(ctx, ctx.context.version),
+								});
+							}
+							return reversal;
+						},
+						{ requireTransaction: true },
+					);
+
+				const reversal = await runWithClock(
+					await resolveRowClock(
+						ctx.context.internalAdapter,
+						intent.test_clock_id,
+					),
+					async () => {
+						try {
+							return await record();
+						} catch (error) {
+							if (
+								violatesConstraint(error, "refunds_provider_reference_idx") ||
+								violatesConstraint(
+									error,
+									"refunds_external_reversal_reference_idx",
+								)
+							) {
+								return await record();
+							}
+							throw error;
+						}
+					},
+				);
+
+				const status = reversal.created ? 201 : 200;
+				if (reversal.created) {
+					for (const event of reversal.events) {
+						await runPostCommitEffects(ctx, {
+							event,
+							scope: "payment_intent.external_reversal",
+						});
+					}
+					emitEvent(ctx.context, {
+						type: "refund.created",
+						data: buildEventData({
+							domain: "refund",
+							action: "created",
+							resource: reversal.refund,
+							request: getPaymentIntentRequestMeta(
+								ctx,
+								"/payment_intents/:id/external_reversals",
+								startedAt,
+								status,
+							),
+							apiEvent: getPaymentIntentApiEventMeta(reversal.events[0]),
+							related: { paymentIntentId: id },
+							details: {
+								reason: reversal.refund.reason,
+								transaction_reversed: reversal.reversedTransaction !== null,
+							},
+						}),
+					});
+				}
+
+				return ctx.json(reversal.refund, { status });
+			} catch (error) {
+				emitPaymentIntentFailure(ctx, {
+					type: "payment_intent.external_reversal_failed",
+					route: "/payment_intents/:id/external_reversals",
+					startedAt,
+					error,
+					paymentIntentId: id,
+					input: {
+						amount: amount ?? null,
+						provider_reference,
+						reversed_at: reversed_at ?? null,
 					},
 				});
 				throw error;
