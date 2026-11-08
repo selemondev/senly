@@ -1,3 +1,5 @@
+import type { SubscriptionStatus } from "@senly/shared";
+
 import { realClock } from "@/core/context/clock";
 import type { AdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix, toUnix } from "@/core/db/utils";
@@ -12,6 +14,11 @@ export interface CustomerPortalSessionMethods {
 	findCustomerPortalSessionById(
 		session_id: string,
 	): Promise<CustomerPortalSessionResponse | null>;
+	moveSubscriptionPaymentMethod(
+		subscription_id: string,
+		payment_method_id: string,
+		statuses: readonly SubscriptionStatus[],
+	): Promise<boolean>;
 	revokeCustomerPortalSession(session_id: string): Promise<{
 		session: CustomerPortalSessionResponse;
 		revoked: boolean;
@@ -59,6 +66,23 @@ export const createCustomerPortalSessionMethods = ({
 			const row = await findById(sessionId);
 			return row ? toResponse(row) : null;
 		},
+
+		moveSubscriptionPaymentMethod: async (
+			subscriptionId,
+			paymentMethodId,
+			statuses,
+		) =>
+			(await update(
+				"subscriptions",
+				[
+					{ field: "id", value: stripPrefix(subscriptionId) },
+					{ field: "status", operator: "in", value: [...statuses] },
+				],
+				{
+					payment_method_id: stripPrefix(paymentMethodId),
+					updated_at: realClock.now(),
+				},
+			)) !== null,
 
 		revokeCustomerPortalSession: async (sessionId) => {
 			const at = realClock.now();
