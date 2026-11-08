@@ -126,6 +126,10 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "A payment is in progress",
 		body: "An M-Pesa payment here has not settled yet, so nothing was changed. This page has been reloaded; try again once the payment shows its result.",
 	},
+	payment_method_changed: {
+		title: "The payment method changed",
+		body: "It was detached, attached to another customer or deleted before this action reached the instance, so nothing was changed. Reload the page to see its current state.",
+	},
 	unknown_test_clock: {
 		title: "No such test clock",
 		body: "This instance has no test clock with that id; it may have been deleted. Find the clock in the list.",

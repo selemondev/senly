@@ -37,6 +37,7 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	checkout_session_not_open: 409,
 	checkout_create_in_progress: 409,
 	payment_in_progress: 409,
+	payment_method_changed: 409,
 	unknown_test_clock: 404,
 	test_clock_advancing: 409,
 	test_clocks_disabled: 404,
@@ -279,6 +280,7 @@ export const PAYMENT_METHOD_ERROR_CODES: Readonly<
 	PAYMENT_METHOD_ALREADY_EXISTS: "invalid_input",
 	PAYMENT_METHOD_ALREADY_ATTACHED: "invalid_input",
 	PAYMENT_METHOD_ALREADY_DETACHED: "invalid_input",
+	PAYMENT_METHOD_CHANGED: "payment_method_changed",
 };
 
 export const PAYMENT_METHOD_REFUSALS: Readonly<Record<string, string>> = {
