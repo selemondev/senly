@@ -55,7 +55,12 @@ export const subscriptionScheduleEvent = (
 	object_id: schedule.id,
 	api_version: meta.apiVersion,
 	request_id: meta.requestId,
-	idempotency_key: generateEventIdempotencyKey(type, schedule.id),
+	idempotency_key: generateEventIdempotencyKey(
+		type,
+		type === EventsEnum.SUBSCRIPTION_SCHEDULE_UPDATED
+			? `${schedule.id}:${schedule.phases.filter((phase) => phase.applied_at !== null).length}:${schedule.status}`
+			: schedule.id,
+	),
 });
 
 /** Cancels the subscription's pending schedule and records its event; call inside the transaction that ends the subscription. */
