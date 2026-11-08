@@ -259,6 +259,9 @@ export const planNextRetry = (input: {
 	if (nextAttemptAt.getTime() > episodeEnd.getTime()) {
 		nextAttemptAt = latestWindowInstantAtOrBefore(episodeEnd, zone, config);
 	}
+	if (nextAttemptAt.getTime() <= failedAt.getTime()) {
+		return { retryClass, countsAttempt: true, nextAttemptAt: null, episodeEnd };
+	}
 	return {
 		retryClass,
 		countsAttempt: retryClass !== "provider",
@@ -266,6 +269,9 @@ export const planNextRetry = (input: {
 		episodeEnd,
 	};
 };
+
+export const dunningEndAt = (episodeEnd: Date, at: Date): Date =>
+	episodeEnd.getTime() > at.getTime() ? episodeEnd : at;
 
 export const dunningReminderLeadMs = (config: ResolvedDunningConfig): number =>
 	(config.emails.retryUpcoming ? config.emails.retryUpcoming.leadHours : 24) *
