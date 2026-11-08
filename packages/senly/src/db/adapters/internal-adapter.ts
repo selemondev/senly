@@ -1979,7 +1979,7 @@ const meteredRemainder = (
 		Math.max(0, covered.usage + newUsage - covered.credited - credits),
 		tiers,
 	);
-	if (covered.usage === 0) return cumulative;
+	if (covered.usage === 0 && covered.amount === 0) return cumulative;
 	const billed = meteredLineAmount(
 		price,
 		Math.max(0, covered.usage - covered.credited),
@@ -5532,20 +5532,20 @@ export const createInternalAdapter = (
 					),
 				);
 				const chargeLines = resolvedDiscount?.lines ?? pricingLines;
-				const discountAmount = !resolvedDiscount
-					? 0
-					: resolvedDiscount.discount.type === "FIXED_AMOUNT" &&
-						  (threshold || closing)
-						? Math.max(
-								0,
-								resolvedDiscount.amount -
-									(await billingThresholds.discountTaken(
-										subscription,
-										resolvedDiscount.discount.id,
-										threshold !== undefined,
-									)),
-							)
-						: resolvedDiscount.amount;
+				const discountAmount = resolvedDiscount
+					? await billingThresholds.periodDiscountAmount(
+							subscriptionId,
+							meterPeriod.start,
+							{
+								id: resolvedDiscount.discount.id,
+								type: resolvedDiscount.discount.type,
+								value: resolvedDiscount.discount.value,
+								maximum_discount_amount:
+									resolvedDiscount.discount.maximum_discount_amount,
+							},
+							resolvedDiscount.amount,
+						)
+					: 0;
 				const chargeLineTax = invoiceLineTax(subscription.customer_id);
 				const chargeTotal = priceInvoiceLines(
 					chargeLines,
@@ -7822,9 +7822,10 @@ export const createInternalAdapter = (
 					),
 				];
 				await refuseIncompleteTierSets([...priceMap.values()]);
-				if (subscription.billing_thresholds) {
-					await billingThresholds.refuseUnsupportedPrices(priceMap.values());
-				}
+				await billingThresholds.refuseUnsupportedBilledPrices(
+					subscription.billing_thresholds?.amount_gte ?? null,
+					priceMap.values(),
+				);
 				await refuseSharedMeterSubscription(
 					customer.id,
 					null,
@@ -8491,15 +8492,11 @@ export const createInternalAdapter = (
 					}
 				}
 
-				const effectiveThreshold =
-					data.billing_thresholds === undefined
-						? current.billing_threshold_amount_gte
-						: data.billing_thresholds;
-				if (
-					effectiveThreshold &&
-					(data.items !== undefined || data.billing_thresholds !== undefined)
-				) {
-					await billingThresholds.refuseUnsupportedPrices(
+				if (data.items !== undefined || data.billing_thresholds !== undefined) {
+					await billingThresholds.refuseUnsupportedBilledPrices(
+						data.billing_thresholds === undefined
+							? current.billing_threshold_amount_gte
+							: (data.billing_thresholds?.amount_gte ?? null),
 						data.items ? nextPrices : existingPrices,
 					);
 				}
@@ -10177,6 +10174,10 @@ export const createInternalAdapter = (
 					{ field: "subscription_id", value: item.subscription_id },
 					{ field: "ended_at", value: null },
 				]);
+				await billingThresholds.refuseUnsupportedItemPrices(
+					item.subscription_id,
+					[...previousItems.map((previous) => previous.price_id), price.id],
+				);
 				const itemTimestamps = createTimestampPair();
 				const result = await create("subscription_items", {
 					...item,
@@ -10253,6 +10254,17 @@ export const createInternalAdapter = (
 					{ field: "subscription_id", value: existing.subscription_id },
 					{ field: "ended_at", value: null },
 				]);
+				if (price && price.id !== locked.price_id) {
+					await billingThresholds.refuseUnsupportedItemPrices(
+						locked.subscription_id,
+						[
+							...previousItems
+								.filter((previous) => previous.id !== locked.id)
+								.map((previous) => previous.price_id),
+							price.id,
+						],
+					);
+				}
 				const previousPrice =
 					price && !locked.meter_id
 						? await findOne("prices", [{ field: "id", value: locked.price_id }])

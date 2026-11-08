@@ -206,7 +206,6 @@ const mapSubscriptionRouteError = (cause: unknown): unknown => {
 		switch (cause.code) {
 			case "PRORATION_CREDIT_NOT_SUPPORTED":
 			case "TRIAL_END_IN_PAST":
-			case "BILLING_THRESHOLDS_NOT_SUPPORTED":
 				return new ApiError(cause.message, cause.code, 400);
 			case "SUBSCRIPTION_NOT_TRIALING":
 			case "PRORATION_REFUND_NOT_AVAILABLE":
@@ -735,7 +734,11 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 											type: "object",
 											required: ["amount_gte"],
 											properties: {
-												amount_gte: { type: "integer", minimum: 1 },
+												amount_gte: {
+													type: "integer",
+													minimum: 1,
+													maximum: 2_147_483_647,
+												},
 											},
 											description:
 												"Finalizes an interim invoice for metered usage when the unbilled usage amount in the current period reaches amount_gte.",
@@ -1437,7 +1440,11 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 											type: ["object", "null"],
 											required: ["amount_gte"],
 											properties: {
-												amount_gte: { type: "integer", minimum: 1 },
+												amount_gte: {
+													type: "integer",
+													minimum: 1,
+													maximum: 2_147_483_647,
+												},
 											},
 											description: "Pass null to stop threshold invoicing.",
 										},
