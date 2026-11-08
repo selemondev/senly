@@ -6,6 +6,7 @@
     "cli",
     "billing-periods",
     "metering",
+    "webhooks",
     "test-clocks",
     "logging-and-errors",
     "errors",

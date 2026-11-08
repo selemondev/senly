@@ -75,7 +75,7 @@ Last checked: 2026-11-05
 - Plugins: `linkValidationPlugin()`, `flexsearchPlugin()` with breadcrumbs, a `senly-head` plugin, and `takumiPlugin()` for Open Graph images. — `apps/docs/press.config.tsx`
 - Theme: light only (`forcedTheme: "light"`, theme switch off). — `apps/docs/press.config.tsx`
 - Deploy: static output in `dist/public`, served by Cloudflare Workers static assets at `senly.app`. — `apps/docs/wrangler.jsonc`, `.github/workflows/deploy-docs.yml`
-- Feature docs: one `.mdx` page per feature in `apps/docs/content/docs/` (`index`, `manual-setup`, `ui`, `cli`, `test-clocks`, `logging-and-errors`, `errors`, `telemetry`), ordered by `meta.json`. — `apps/docs/content/docs/meta.json`
+- Feature docs: one `.mdx` page per feature in `apps/docs/content/docs/` (`index`, `manual-setup`, `ui`, `cli`, `metering`, `webhooks`, `test-clocks`, `logging-and-errors`, `errors`, `telemetry`), ordered by `meta.json`. — `apps/docs/content/docs/meta.json`
 - Marketing pages (`index`, `cli`, `studio`, `schema`, `ui`) are React pages, not MDX. — `apps/docs/src/pages/`
 - API docs: no endpoint pages in `content/docs`. The API Reference is Studio's page built from the OpenAPI document; the docs site serves a demo copy at `/studio/reference/`, copied from `@senly/studio-demo` at build time. — `packages/senly/src/api/openapi/generate.ts`, `apps/docs/scripts/copy-studio-demo.ts`
 - HTTP API errors (`ApiError`, the HTTP error body, `SENLY_BASE_ERROR_CODES`) are documented on the Logging and errors page. — `apps/docs/content/docs/logging-and-errors.mdx`
