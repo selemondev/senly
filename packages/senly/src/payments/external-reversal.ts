@@ -59,6 +59,13 @@ export const recordExternalReversal = async (
 	runWithTransaction(
 		adapter,
 		async (): Promise<ExternalReversal> => {
+			const target = await internalAdapter.findPaymentIntentById(
+				input.paymentIntentId,
+			);
+			const customer =
+				target && isBalanceFundingIntent(target)
+					? await lockCustomer(adapter, target.customer_id)
+					: null;
 			await internalAdapter.lockPaymentIntent(input.paymentIntentId);
 
 			const existing = await internalAdapter.findRefundByProviderReference(
@@ -119,11 +126,36 @@ export const recordExternalReversal = async (
 				);
 			}
 
-			let fromBalance = 0;
-			if (isBalanceFundingIntent(intent)) {
-				const customer = await lockCustomer(adapter, intent.customer_id);
-				fromBalance = Math.min(Number(customer.balance), amount);
-			}
+			const payment = (
+				await internalAdapter.findTransactionsByPaymentIntent(intent.id)
+			).find(
+				(transaction) =>
+					transaction.type === Transaction.PAYMENT &&
+					transaction.status === TransactionStatus.COMPLETED,
+			);
+			const reversedBefore =
+				await internalAdapter.sumRefundAmountByPaymentIntent(intent.id, [
+					RefundStatus.SUCCEEDED,
+				]);
+			const reversedTransaction =
+				payment && reversedBefore + amount >= intent.amount
+					? await internalAdapter.updateTransactionStatus(payment.id, {
+							status: TransactionStatus.REVERSED,
+							provider_metadata: {
+								...(payment.provider_metadata as Record<
+									string,
+									unknown
+								> | null),
+								...input.transactionMetadata,
+								external_reversal: {
+									provider_reference: input.providerReference,
+								},
+							},
+						})
+					: null;
+
+			const fromBalance =
+				customer === null ? 0 : Math.min(Number(customer.balance), amount);
 
 			const refund = await internalAdapter.createRefund({
 				payment_intent_id: intent.id,
@@ -174,35 +206,6 @@ export const recordExternalReversal = async (
 					sourceId: refund.id,
 				}),
 			);
-
-			const reversedTotal =
-				await internalAdapter.sumRefundAmountByPaymentIntent(intent.id, [
-					RefundStatus.SUCCEEDED,
-				]);
-			const payment = (
-				await internalAdapter.findTransactionsByPaymentIntent(intent.id)
-			).find(
-				(transaction) =>
-					transaction.type === Transaction.PAYMENT &&
-					transaction.status === TransactionStatus.COMPLETED,
-			);
-			const reversedTransaction =
-				payment && reversedTotal >= intent.amount
-					? await internalAdapter.updateTransactionStatus(payment.id, {
-							status: TransactionStatus.REVERSED,
-							provider_metadata: {
-								...(payment.provider_metadata as Record<
-									string,
-									unknown
-								> | null),
-								...input.transactionMetadata,
-								external_reversal: {
-									refund_id: refund.id,
-									provider_reference: input.providerReference,
-								},
-							},
-						})
-					: null;
 
 			const requestId = writer.requestId ?? undefined;
 			const createdEvent = await internalAdapter.createEvent({
