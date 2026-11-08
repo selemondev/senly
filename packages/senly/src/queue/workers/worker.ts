@@ -3167,12 +3167,24 @@ const applyRefundResult = async (
 					};
 
 					const current = await internalAdapter.lockRefund(data.refund_id);
+					if (data.retired_attempt && data.result_code !== 0) {
+						return ignored();
+					}
 					if (
 						data.retired_attempt &&
-						(data.result_code !== 0 ||
-							current?.status === RefundStatus.SUCCEEDED)
+						current?.status === RefundStatus.SUCCEEDED
 					) {
-						return ignored();
+						const settledFromRetiredOrReversed =
+							settledByRetiredAttemptSchema.safeParse(current.provider_metadata)
+								.success ||
+							reversalState(current).reversal_result_code ===
+								DARAJA_REVERSAL_ALREADY_REVERSED;
+						return settledFromRetiredOrReversed
+							? ignored()
+							: flagUnapplied(current, {
+									code: "reversal_late_success",
+									reason: "reversal_succeeded_on_two_attempts",
+								});
 					}
 					if (
 						current?.status === RefundStatus.SUCCEEDED &&
