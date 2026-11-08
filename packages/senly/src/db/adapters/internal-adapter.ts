@@ -9979,7 +9979,7 @@ export const createInternalAdapter = (
 						{ invoiceId: opened.id },
 						options?.balance ?? { apiVersion: DEFAULT_VERSION },
 					);
-					if (application) options?.balance?.events.push(application.event);
+					if (application) options?.balance?.events.push(...application.events);
 					const result = application?.invoice ?? opened;
 					if (result.amount_due > 0) {
 						return buildInvoiceResponseWithLines(result, findMany);
@@ -10709,7 +10709,9 @@ export const createInternalAdapter = (
 					],
 					{ updated_at: realClock.now() },
 				);
-				if (!payable) return null;
+				if (!payable || Number(payable.amount_due) !== intent.amount) {
+					return null;
+				}
 			}
 			const result = await update(
 				"payment_intents",
