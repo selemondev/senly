@@ -1,6 +1,6 @@
 ---
 title: Checkout
-description: Checkout sessions for one-time purchases, guest buyers and discounts.
+description: Checkout sessions for one-time purchases, subscriptions, guest buyers and discounts.
 ---
 
 A checkout session charges a buyer for one or more prices over M-PESA and holds the link to the checkout page.
@@ -43,6 +43,38 @@ curl -X POST http://localhost:3000/api/billing/checkout/sessions \
 - A recurring price in a `PAYMENT` session, or a one-time price in a `SUBSCRIPTION` session, returns `400 PRICE_TYPE_MISMATCH`.
 - A session created from a [payment link](/docs/payment-links) carries the link's id in `payment_link_id`.
 
+## Subscription checkout
+
+A session with `mode: "SUBSCRIPTION"` sells recurring and metered prices and starts a subscription when it completes.
+
+```bash title="Terminal"
+curl -X POST http://localhost:3000/api/billing/checkout/sessions \
+  -H "content-type: application/json" \
+  -d '{
+    "mode": "SUBSCRIPTION",
+    "customer_email": "amina.wanjiru@example.co.ke",
+    "line_items": [
+      { "price_id": "price_01923f3a-7c2e-7000-8000-000000000030", "quantity": 1 }
+    ],
+    "trial_period_days": 14,
+    "success_url": "/account/plan",
+    "cancel_url": "/pricing",
+    "checkout": { "base_url": "https://duka.example.co.ke" }
+  }'
+```
+
+- The pay route charges the first period of the recurring prices, minus the discount, plus product tax. Metered prices add nothing up front.
+- A paid session starts the subscription with the paying phone as its payment method. The first invoice finalizes at once, takes any customer balance, and the checkout payment pays it.
+- The subscription carries the session's discount and `trial_period_days`.
+- Every price in the session needs the same billing interval; a mix returns `400 PRICE_BILLING_INTERVAL_MISMATCH`.
+- `trial_period_days` on a `PAYMENT` session returns `400 CHECKOUT_SESSION_TRIAL_NOT_ALLOWED`.
+
+## Sessions with nothing to pay
+
+- A `SUBSCRIPTION` session with a trial, or any session a discount brings to KES 0, completes on `POST /checkout/sessions/public/{token}/pay` without an M-PESA prompt.
+- The response is `200` with `status: "not_required"` and `checkout_session_status: "COMPLETE"`.
+- A `SUBSCRIPTION` session starts its subscription at that moment.
+
 ## Guest checkout
 
 A session created with `customer_email` in place of `customer_id` sells to a buyer with no customer record.
@@ -76,9 +108,10 @@ curl -X POST http://localhost:3000/api/billing/checkout/sessions \
 
 ## Checkout events
 
-| Event                        | Sent when                                      | `data`             |
-| ---------------------------- | ---------------------------------------------- | ------------------ |
-| `checkout_session.created`   | A session is created.                          | `checkout_session` |
-| `checkout_session.updated`   | A promotion code is applied to the session.    | `checkout_session` |
-| `checkout_session.completed` | The session's payment succeeds.                | `checkout_session` |
-| `customer.created`           | A guest checkout creates the buyer's customer. | `customer`         |
+| Event                        | Sent when                                                     | `data`             |
+| ---------------------------- | ------------------------------------------------------------- | ------------------ |
+| `checkout_session.created`   | A session is created.                                         | `checkout_session` |
+| `checkout_session.updated`   | A promotion code is applied to the session.                   | `checkout_session` |
+| `checkout_session.completed` | The session's payment succeeds, or a KES 0 session completes. | `checkout_session` |
+| `customer.created`           | A guest checkout creates the buyer's customer.                | `customer`         |
+| `subscription.created`       | A `SUBSCRIPTION` session starts its subscription.             | `subscription`     |
