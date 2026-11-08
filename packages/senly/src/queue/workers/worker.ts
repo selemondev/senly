@@ -3604,7 +3604,46 @@ const autoChargeInvoice = async (
 		await runInvoicePaymentFailureEffects(context, refusal);
 		return;
 	}
-	if (data.dunning_attempt !== undefined && invoice.subscription_id) {
+	const paymentIntentId = data.payment_intent_id ?? invoice.payment_intent_id;
+	let paymentIntent = paymentIntentId
+		? await internalAdapter.findPaymentIntentById(paymentIntentId)
+		: null;
+
+	if (paymentIntentId && !paymentIntent) {
+		throw new Error(`Payment intent ${paymentIntentId} not found`);
+	}
+
+	if (paymentIntent?.status === PaymentIntentStatus.SUCCEEDED) {
+		const succeededPaymentIntent = paymentIntent;
+		const invoicePayment = await runWithTransaction(
+			adapter,
+			() =>
+				applySucceededPaymentToInvoice(
+					internalAdapter,
+					succeededPaymentIntent,
+					{
+						apiVersion: context.version,
+						requestId: `job:${job.id}`,
+						refundUnapplied: false,
+					},
+				),
+			{ requireTransaction: true },
+		);
+		if (invoicePayment) {
+			await runInvoicePaymentEffects(
+				context,
+				invoicePayment,
+				DARAJA_PROVIDER_ACCOUNT_ID,
+			);
+			return;
+		}
+	}
+
+	if (
+		data.dunning_attempt !== undefined &&
+		invoice.subscription_id &&
+		paymentIntent?.status !== PaymentIntentStatus.PROCESSING
+	) {
 		const at = now();
 		const state = await resolveInvoiceDunningState(
 			internalAdapter,
@@ -3645,40 +3684,6 @@ const autoChargeInvoice = async (
 		if (windowAt.getTime() > at.getTime()) {
 			await job.moveToDelayed(windowAt.getTime(), token);
 			throw new DelayedError();
-		}
-	}
-	const paymentIntentId = data.payment_intent_id ?? invoice.payment_intent_id;
-	let paymentIntent = paymentIntentId
-		? await internalAdapter.findPaymentIntentById(paymentIntentId)
-		: null;
-
-	if (paymentIntentId && !paymentIntent) {
-		throw new Error(`Payment intent ${paymentIntentId} not found`);
-	}
-
-	if (paymentIntent?.status === PaymentIntentStatus.SUCCEEDED) {
-		const succeededPaymentIntent = paymentIntent;
-		const invoicePayment = await runWithTransaction(
-			adapter,
-			() =>
-				applySucceededPaymentToInvoice(
-					internalAdapter,
-					succeededPaymentIntent,
-					{
-						apiVersion: context.version,
-						requestId: `job:${job.id}`,
-						refundUnapplied: false,
-					},
-				),
-			{ requireTransaction: true },
-		);
-		if (invoicePayment) {
-			await runInvoicePaymentEffects(
-				context,
-				invoicePayment,
-				DARAJA_PROVIDER_ACCOUNT_ID,
-			);
-			return;
 		}
 	}
 
