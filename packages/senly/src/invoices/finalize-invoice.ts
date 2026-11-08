@@ -38,16 +38,21 @@ export const finalizeSubscriptionDraftsInTransaction = async (
 	const pending = await internalAdapter.findPendingSubscriptionInvoices(
 		stripPrefix(subscriptionId),
 	);
+	const drafts = pending
+		.filter(
+			(draft) =>
+				draft.status === InvoiceStatus.DRAFT &&
+				draft.auto_advance &&
+				prorationPurposeOf(draft) === prorationPurpose,
+		)
+		.map((draft) => stripPrefix(draft.id))
+		.sort();
+	for (const draftId of drafts) {
+		await internalAdapter.lockInvoice(draftId);
+	}
 	const finalized: FinalizedInvoice[] = [];
-	for (const draft of pending) {
-		if (
-			draft.status !== InvoiceStatus.DRAFT ||
-			!draft.auto_advance ||
-			prorationPurposeOf(draft) !== prorationPurpose
-		) {
-			continue;
-		}
-		const invoice = await internalAdapter.finalizeInvoice(draft.id);
+	for (const draftId of drafts) {
+		const invoice = await internalAdapter.finalizeInvoice(draftId);
 		if (!invoice) continue;
 		const event = await internalAdapter.createEvent({
 			type: EventsEnum.INVOICE_FINALIZED,
@@ -66,7 +71,7 @@ export const finalizeSubscriptionDraftsInTransaction = async (
 			object_type: "invoice",
 			object_id: stripPrefix(invoice.id),
 			changes: {
-				before: { status: draft.status },
+				before: { status: InvoiceStatus.DRAFT },
 				after: { status: invoice.status, finalized_at: invoice.finalized_at },
 			},
 			api_version: writer.apiVersion,
