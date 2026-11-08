@@ -237,6 +237,8 @@ import {
 	deleteWebhookEndpoint,
 	listWebhookEndpoints,
 	retrieveWebhookEndpoint,
+	retrieveWebhookEndpointSecret,
+	rotateWebhookEndpointSecret,
 	updateWebhookEndpoint,
 } from "./routes/webhooks";
 import {
@@ -558,6 +560,8 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			update: updateWebhookEndpoint(rateLimiters),
 			delete: deleteWebhookEndpoint(rateLimiters),
 			list: listWebhookEndpoints(rateLimiters),
+			retrieveSecret: retrieveWebhookEndpointSecret(rateLimiters),
+			rotateSecret: rotateWebhookEndpointSecret(rateLimiters),
 		},
 		webhookDeliveries: {
 			retrieve: retrieveWebhookDelivery(rateLimiters),

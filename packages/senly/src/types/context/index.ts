@@ -1890,8 +1890,13 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	): Promise<number>;
 
 	createWebhookEndpoint(
-		endpoint: WebhookEndpointCreateRequest,
+		endpoint: WebhookEndpointCreateRequest & {
+			secret_sealed?: string | null;
+		},
 	): Promise<WebhookEndpointResponse>;
+	findWebhookEndpointSigningState(
+		endpoint_id: string,
+	): Promise<WebhookEndpointSigningState | null>;
 	findWebhookEndpointById(
 		endpoint_id: string,
 	): Promise<WebhookEndpointResponse | null>;
@@ -1902,6 +1907,17 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		endpoint_id: string,
 		data: WebhookEndpointUpdateRequest,
 	): Promise<WebhookEndpointResponse | null>;
+	rotateWebhookEndpointSecret(
+		endpoint_id: string,
+		next: (current: WebhookEndpointSigningState) => {
+			secret_sealed: string | null;
+			previous_secret_sealed: string | null;
+			previous_secret_expires_at: Date | null;
+		},
+	): Promise<{
+		endpoint: WebhookEndpointResponse;
+		signing: WebhookEndpointSigningState;
+	} | null>;
 	recordWebhookEndpointFailure(
 		endpoint_id: string,
 		now: Date,
