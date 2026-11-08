@@ -143,13 +143,14 @@ curl -X POST http://localhost:3000/api/billing/customer_portal/sessions \
 
 ```json title="Response"
 {
-	"id": "cps_9f3c2a7e5b1d4c8a9e0f6b2d7c4a1e35",
+	"id": "cps_01923f3a-7c2e-7000-8000-0000000000c1",
 	"object": "customer_portal_session",
 	"customer_id": "cus_01923f3a-7c2e-7000-8000-000000000001",
 	"expires_at": 1762617600,
+	"revoked_at": null,
 	"created_at": 1762614000,
-	"token": "cps_9f3c2a7e5b1d4c8a9e0f6b2d7c4a1e35.cus_01923f3a-7c2e-7000-8000-000000000001.1762617600.Qm9n…",
-	"url": "https://shop.example.co.ke/portal/cps_9f3c2a7e5b1d4c8a9e0f6b2d7c4a1e35.cus_…"
+	"token": "cps_01923f3a-7c2e-7000-8000-0000000000c1.cus_01923f3a-7c2e-7000-8000-000000000001.1762617600.Qm9n…",
+	"url": "https://shop.example.co.ke/portal/cps_01923f3a-7c2e-7000-8000-0000000000c1.cus_…"
 }
 ```
 
@@ -166,8 +167,9 @@ The routes under `/customer_portal/:token` serve the portal page:
 | `GET /payment_methods`              | Saved M-PESA numbers, masked, with the default marked                                     |
 | `POST /payment_methods`             | New M-PESA number as the default                                                          |
 | `POST /payment_methods/:id/default` | Saved M-PESA number as the default                                                        |
+| `GET /usage`                        | Measured, credited and billable usage per meter for the current period                    |
 
-A new default M-PESA number also becomes the payment method of every subscription charged automatically. An expired token answers `401 CUSTOMER_PORTAL_SESSION_EXPIRED`. Every change through a token writes an audit log entry with the session id as the actor.
+A new default M-PESA number also becomes the payment method of every subscription charged automatically. `GET /customer_portal/sessions/:id` returns a session without its token, and `POST /customer_portal/sessions/:id/revoke` ends it early. An expired or revoked token answers `401 CUSTOMER_PORTAL_SESSION_EXPIRED`. Every change through a token writes an audit log entry with the session id as the actor.
 
 <include meta='title="src/billing-page.tsx"'>../../snippets/ui/react/customer-portal-api.tsx</include>
 
