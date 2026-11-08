@@ -132,6 +132,7 @@ import {
 	requeueWebhookDelivery,
 	webhookDeliveryJobData,
 } from "../queues/jobs";
+import { sendEmailOnce } from "./email-send-guard";
 import { reportLedgerConservation } from "./ledger-conservation-log";
 import {
 	isWebhookDeliveryFailureLogged,
@@ -1452,19 +1453,28 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						await dueDateTimeZone(job.data),
 					);
 
-					try {
-						return await emailAdapter.send({
-							to,
-							subject,
-							html,
-							text,
-						});
-					} catch (error) {
-						if (error instanceof EmailDeliveryError && !error.retryable) {
-							throw new UnrecoverableError(error.message);
-						}
-						throw error;
-					}
+					return sendEmailOnce(
+						{
+							redis: deps.context.options.redis,
+							logger: deps.context.logger,
+							jobId: job.id,
+						},
+						async () => {
+							try {
+								return await emailAdapter.send({
+									to,
+									subject,
+									html,
+									text,
+								});
+							} catch (error) {
+								if (error instanceof EmailDeliveryError && !error.retryable) {
+									throw new UnrecoverableError(error.message);
+								}
+								throw error;
+							}
+						},
+					);
 				},
 				workerOpts(connection, "email"),
 			)
