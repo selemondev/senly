@@ -45,7 +45,9 @@ import {
 	applySucceededPaymentToInvoice,
 	runInvoicePaymentEffects,
 } from "@/core/invoices/settle-invoice";
+import type { CanceledInvoicePaymentIntent } from "@/core/invoices/void-invoice";
 import {
+	cancelUnsentPaymentIntentInTransaction,
 	markInvoiceUncollectibleInTransaction,
 	runCanceledInvoicePaymentIntentEffects,
 	voidInvoiceInTransaction,
@@ -60,6 +62,7 @@ import type {
 	InvoicePayRequest,
 	InvoiceResponse,
 	InvoiceUpdateRequest,
+	PaymentIntentResponse,
 } from "@/core/schemas";
 import {
 	invoiceCreateRequestSchema,
@@ -75,7 +78,10 @@ import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
-import { paymentPromptLimitResponse } from "../pay/link-payment";
+import {
+	OPEN_PAYMENT_INTENT_STATUSES,
+	paymentPromptLimitResponse,
+} from "../pay/link-payment";
 
 type InvoiceRouteContext = {
 	context: PaymentContext & {
@@ -1591,42 +1597,120 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 							testClockId: customer.test_clock_id,
 						});
 
+						let linkedInvoice = existing;
 						if (shouldCreatePaymentIntent) {
-							try {
-								const { result } = await atomicStateChange(
-									ctx.context.adapter,
-									ctx.context.internalAdapter,
-									{
-										execute: () =>
-											ctx.context.internalAdapter.createPaymentIntent({
-												amount: existing.amount_due,
+							const writer = {
+								apiVersion: ctx.context.version,
+								requestId: ctx.context.requestId,
+								audit: {
+									actor_type: AuditActor.API,
+									...getInvoiceAuditContext(ctx),
+								},
+							};
+							const { result: attempt } = await atomicStateChange(
+								ctx.context.adapter,
+								ctx.context.internalAdapter,
+								{
+									requireTransaction: true,
+									execute: async () => {
+										const { internalAdapter } = ctx.context;
+										await internalAdapter.lockInvoiceWithOwners(id);
+										const current = await internalAdapter.findInvoiceById(id);
+										if (!current) {
+											throw new ApiError(
+												`No invoice found with id: '${id}'`,
+												"INVOICE_NOT_FOUND",
+												404,
+											);
+										}
+										transitionInvoice(current.status as InvoiceStatus, {
+											type: "PAY",
+										});
+
+										const open = (
+											await internalAdapter.findPaymentIntentsByInvoice(id)
+										).filter((intent) =>
+											OPEN_PAYMENT_INTENT_STATUSES.has(intent.status),
+										);
+										if (
+											open.some(
+												(intent) =>
+													intent.status === PaymentIntentStatus.PROCESSING,
+											)
+										) {
+											throw new ApiError(
+												`Invoice '${id}' already has a payment attempt in progress`,
+												"PAYMENT_INTENT_ALREADY_PROCESSING",
+												400,
+											);
+										}
+
+										const superseded: CanceledInvoicePaymentIntent[] = [];
+										let adopted: PaymentIntentResponse | undefined;
+										for (const intent of open) {
+											if (!adopted && intent.amount === current.amount_due) {
+												adopted = intent;
+												continue;
+											}
+											const canceled =
+												await cancelUnsentPaymentIntentInTransaction(
+													internalAdapter,
+													intent,
+													writer,
+													"payment_superseded",
+												);
+											if (!canceled) {
+												throw new ApiError(
+													`Invoice '${id}' already has a payment attempt in progress`,
+													"PAYMENT_INTENT_ALREADY_PROCESSING",
+													409,
+												);
+											}
+											superseded.push(canceled);
+										}
+
+										const target =
+											adopted ??
+											(await internalAdapter.createPaymentIntent({
+												amount: current.amount_due,
 												currency: Currency.KES,
 												phone_number: paymentMethod.phone_number,
-												customer_id: existing.customer_id,
+												customer_id: current.customer_id,
 												provider: PaymentProviders.DARAJA,
 												description:
-													existing.description ??
-													`Payment for invoice ${existing.number}`,
-												invoice_id: existing.id,
-												subscription_id: existing.subscription_id ?? undefined,
-											}),
-										event: (createdPaymentIntent) => ({
-											type: EventsEnum.PAYMENT_INTENT_CREATED,
-											data: { payment_intent: createdPaymentIntent },
-											object_type: "payment_intent",
-											object_id: createdPaymentIntent.id,
-											api_version: ctx.context.version,
-											request_id: ctx.context.requestId,
-											idempotency_key: generateEventIdempotencyKey(
-												EventsEnum.PAYMENT_INTENT_CREATED,
-												createdPaymentIntent.id,
-											),
-										}),
+													current.description ??
+													`Payment for invoice ${current.number}`,
+												invoice_id: current.id,
+												subscription_id: current.subscription_id ?? undefined,
+											}));
+										const invoice = await internalAdapter.updateInvoice(id, {
+											payment_method_id: effectivePaymentMethodId,
+											payment_intent_id: target.id,
+										});
+										return {
+											paymentIntent: target,
+											created: !adopted,
+											invoice,
+											superseded,
+										};
 									},
-								);
-
-								paymentIntent = result;
-							} catch (error) {
+									event: ({ paymentIntent: target, created }) =>
+										created
+											? {
+													type: EventsEnum.PAYMENT_INTENT_CREATED,
+													data: { payment_intent: target },
+													object_type: "payment_intent",
+													object_id: target.id,
+													api_version: ctx.context.version,
+													request_id: ctx.context.requestId,
+													idempotency_key: generateEventIdempotencyKey(
+														EventsEnum.PAYMENT_INTENT_CREATED,
+														target.id,
+													),
+												}
+											: null,
+								},
+							).catch((error: unknown) => {
 								if (
 									violatesConstraint(error, "payment_intent_open_invoice_idx")
 								) {
@@ -1637,7 +1721,14 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 									);
 								}
 								throw error;
-							}
+							});
+							await runCanceledInvoicePaymentIntentEffects(
+								ctx.context,
+								attempt.superseded,
+								"payment_superseded",
+							);
+							paymentIntent = attempt.paymentIntent;
+							linkedInvoice = attempt.invoice;
 						}
 
 						if (!paymentIntent) {
@@ -1671,7 +1762,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 									}
 
 									if (
-										existing.payment_intent_id !==
+										linkedInvoice.payment_intent_id !==
 										paymentIntentForConfirmation.id
 									) {
 										await ctx.context.internalAdapter.updateInvoice(id, {
@@ -1679,7 +1770,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 											payment_intent_id: paymentIntentForConfirmation.id,
 										});
 									} else if (
-										existing.payment_method_id !== effectivePaymentMethodId
+										linkedInvoice.payment_method_id !== effectivePaymentMethodId
 									) {
 										await ctx.context.internalAdapter.updateInvoice(id, {
 											payment_method_id: effectivePaymentMethodId,
