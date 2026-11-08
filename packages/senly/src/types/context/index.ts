@@ -1889,6 +1889,13 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		recorded_from: number;
 		recorded_to: number;
 	}): Promise<PaymentReceiptRecord[]>;
+	findPaymentReceiptsByReference(query: {
+		provider: Providers;
+		payment_reference: string;
+		amount: number;
+		recorded_from: number;
+		recorded_to: number;
+	}): Promise<PaymentReceiptRecord[]>;
 	claimPaymentReceipt(
 		receipt_id: string,
 		payment_intent_id: string,
