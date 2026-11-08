@@ -96,7 +96,8 @@ export const invoiceTotalsRows = (
 		| "balanceApplied"
 		| "amountDue"
 		| "currency"
-	>,
+	> &
+		Partial<Pick<InvoiceFull, "amountCredited">>,
 ): TotalsRow[] => {
 	const money = (minor: number): string => formatMoney(minor, invoice.currency);
 	const dueShown = showsAmountDue(invoice.status);
@@ -124,6 +125,14 @@ export const invoiceTotalsRows = (
 		emphasis: !dueStressed,
 		rule: true,
 	});
+	if (invoice.amountCredited !== undefined && invoice.amountCredited !== 0) {
+		rows.push({
+			label: "Amount credited",
+			value: `\u2212${money(invoice.amountCredited)}`,
+			emphasis: false,
+			rule: false,
+		});
+	}
 	if (invoice.amountPaid !== 0) {
 		rows.push({
 			label: "Amount paid",

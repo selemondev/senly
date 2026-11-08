@@ -21,7 +21,7 @@ import { Skeleton } from "@senly/ui/skeleton";
 import { Textarea } from "@senly/ui/textarea";
 import { toast } from "@senly/ui/toast";
 import { Link } from "@tanstack/react-router";
-import { useCallback, useId, useRef, useState } from "react";
+import { Fragment, useCallback, useId, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement, ReactNode } from "react";
 
 import {
@@ -65,64 +65,94 @@ const muted = <span className="domain-cell--muted">—</span>;
 export const formatBalance = (minor: number): string =>
 	formatMoney(minor, CUSTOMER_BALANCE_CURRENCY);
 
+const RecordLink = ({
+	to,
+	id,
+	label,
+}: {
+	to:
+		| "/credit-notes/$id"
+		| "/invoices/$id"
+		| "/receipts/$id"
+		| "/subscriptions/$id"
+		| "/payment-intents/$id";
+	id: string;
+	label: string;
+}): ReactElement => (
+	<Link to={to} params={{ id }} className="domain-row-link" title={id}>
+		<span className="domain-row-link__id" translate="no">
+			{label}
+		</span>
+	</Link>
+);
+
 const linkedRecord = (row: CustomerBalanceTransaction): ReactNode => {
+	const links: ReactElement[] = [];
+	if (row.creditNoteId !== null) {
+		links.push(
+			<RecordLink
+				key="credit-note"
+				to="/credit-notes/$id"
+				id={row.creditNoteId}
+				label={row.creditNoteNumber ?? shortId(row.creditNoteId)}
+			/>,
+		);
+	}
 	if (row.invoiceId !== null) {
-		return (
-			<Link
+		links.push(
+			<RecordLink
+				key="invoice"
 				to="/invoices/$id"
-				params={{ id: row.invoiceId }}
-				className="domain-row-link"
-				title={row.invoiceId}
-			>
-				<span className="domain-row-link__id" translate="no">
-					{row.invoiceNumber ?? shortId(row.invoiceId)}
-				</span>
-			</Link>
+				id={row.invoiceId}
+				label={row.invoiceNumber ?? shortId(row.invoiceId)}
+			/>,
 		);
 	}
 	if (row.paymentReceiptId !== null) {
-		return (
-			<Link
+		links.push(
+			<RecordLink
+				key="receipt"
 				to="/receipts/$id"
-				params={{ id: row.paymentReceiptId }}
-				className="domain-row-link"
-				title={row.paymentReceiptId}
-			>
-				<span className="domain-row-link__id" translate="no">
-					{row.receiptNumber ?? shortId(row.paymentReceiptId)}
-				</span>
-			</Link>
+				id={row.paymentReceiptId}
+				label={row.receiptNumber ?? shortId(row.paymentReceiptId)}
+			/>,
 		);
 	}
 	if (row.subscriptionId !== null) {
-		return (
-			<Link
+		links.push(
+			<RecordLink
+				key="subscription"
 				to="/subscriptions/$id"
-				params={{ id: row.subscriptionId }}
-				className="domain-row-link"
-				title={row.subscriptionId}
-			>
-				<span className="domain-row-link__id" translate="no">
-					{shortId(row.subscriptionId)}
-				</span>
-			</Link>
+				id={row.subscriptionId}
+				label={shortId(row.subscriptionId)}
+			/>,
 		);
 	}
 	if (row.paymentIntentId !== null) {
-		return (
-			<Link
+		links.push(
+			<RecordLink
+				key="payment-intent"
 				to="/payment-intents/$id"
-				params={{ id: row.paymentIntentId }}
-				className="domain-row-link"
-				title={row.paymentIntentId}
-			>
-				<span className="domain-row-link__id" translate="no">
-					{shortId(row.paymentIntentId)}
-				</span>
-			</Link>
+				id={row.paymentIntentId}
+				label={
+					row.refundId === null
+						? shortId(row.paymentIntentId)
+						: `Refund ${shortId(row.refundId)}`
+				}
+			/>,
 		);
 	}
-	return muted;
+	if (links.length === 0) return muted;
+	return (
+		<span>
+			{links.map((link, index) => (
+				<Fragment key={link.key}>
+					{index === 0 ? null : ", "}
+					{link}
+				</Fragment>
+			))}
+		</span>
+	);
 };
 
 const COLUMNS: ReadonlyArray<DomainColumn<CustomerBalanceTransaction>> = [

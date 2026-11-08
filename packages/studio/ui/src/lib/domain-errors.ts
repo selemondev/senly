@@ -74,6 +74,26 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "No such invoice line",
 		body: "This invoice has no line with that id; it may have been removed. The invoice has been reloaded with its current lines.",
 	},
+	unknown_credit_note: {
+		title: "No such credit note",
+		body: "This instance has no credit note with that id; it may belong to another environment. Check the id, or find the credit note in the list.",
+	},
+	credit_note_not_voidable: {
+		title: "This credit note can't be voided",
+		body: "It is already void, its invoice is no longer open, or the customer already spent the balance it added. The credit note has been reloaded with its current status.",
+	},
+	credit_note_amount_exceeded: {
+		title: "The credit is more than what is left",
+		body: "The amount is more than the invoice, line or payment has left to credit. The invoice has been reloaded with its current credit notes.",
+	},
+	credit_note_refund_unavailable: {
+		title: "The payment can't be refunded",
+		body: "The invoice has no successful payment with enough left to refund. Credit the customer balance instead.",
+	},
+	credit_note_refund_not_whole: {
+		title: "Refunds go back in whole shillings",
+		body: "Enter an amount in whole shillings, or the full amount left to refund.",
+	},
 	unknown_subscription: {
 		title: "No such subscription",
 		body: "This instance has no subscription with that id; it may belong to another environment. Check the id, or find the subscription in the list.",
@@ -282,6 +302,18 @@ const STALE_INVOICE_CODES: Partial<Record<DomainErrorCode, true>> = {
 
 export const isStaleInvoiceWrite = (error: Error): boolean =>
 	error instanceof DomainLaneError && STALE_INVOICE_CODES[error.code] === true;
+
+const STALE_CREDIT_NOTE_CODES: Partial<Record<DomainErrorCode, true>> = {
+	credit_note_amount_exceeded: true,
+	credit_note_not_voidable: true,
+	invoice_status_changed: true,
+	payment_in_progress: true,
+	unknown_invoice_line: true,
+};
+
+export const isStaleCreditNoteWrite = (error: Error): boolean =>
+	error instanceof DomainLaneError &&
+	STALE_CREDIT_NOTE_CODES[error.code] === true;
 
 const STALE_SUBSCRIPTION_CODES: Partial<Record<DomainErrorCode, true>> = {
 	payment_in_progress: true,

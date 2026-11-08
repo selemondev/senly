@@ -58,6 +58,11 @@ export const domainErrorCodeSchema = z.enum([
 	"invoice_not_draft",
 	"invoice_has_no_lines",
 	"invoice_status_changed",
+	"unknown_credit_note",
+	"credit_note_not_voidable",
+	"credit_note_amount_exceeded",
+	"credit_note_refund_unavailable",
+	"credit_note_refund_not_whole",
 	"unknown_subscription",
 	"subscription_status_changed",
 	"subscription_already_canceled",
@@ -953,6 +958,8 @@ export const customerBalanceTransactionTypeSchema = z.enum([
 	"REFUND_RETURNED",
 	"REFUND_RECLAIMED",
 	"ADJUSTMENT",
+	"CREDIT_NOTE",
+	"CREDIT_NOTE_VOID",
 ]);
 export type CustomerBalanceTransactionType = z.infer<
 	typeof customerBalanceTransactionTypeSchema
@@ -973,6 +980,8 @@ export const customerBalanceTransactionSchema = z.object({
 	receiptNumber: z.string().nullable(),
 	paymentIntentId: z.string().nullable(),
 	refundId: z.string().nullable(),
+	creditNoteId: z.string().nullable().default(null),
+	creditNoteNumber: z.string().nullable().default(null),
 	createdAt: z.string(),
 });
 export type CustomerBalanceTransaction = z.infer<
@@ -2655,6 +2664,8 @@ export const invoiceFullSchema = invoiceSummarySchema.extend({
 	discount: z.number().int(),
 	amountPaid: z.number().int(),
 	balanceApplied: z.number().int(),
+	amountCredited: z.number().int().default(0),
+	taxCredited: z.number().int().default(0),
 	daysUntilDue: z.number().int().nullable(),
 	periodStart: z.string().nullable(),
 	periodEnd: z.string().nullable(),
@@ -2745,6 +2756,170 @@ export const decodeInvoiceListQuery = (
 		number: params.get("number") ?? undefined,
 	});
 };
+
+export const creditNoteIdSchema = z
+	.string()
+	.regex(
+		/^cn_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+		"Expected a credit note id of the form cn_<uuid>",
+	);
+
+export const creditNoteStatusSchema = z.enum(["ISSUED", "VOID"]);
+export type CreditNoteStatus = z.infer<typeof creditNoteStatusSchema>;
+
+export const creditNoteOutcomeSchema = z.enum([
+	"REDUCE_AMOUNT_DUE",
+	"REFUND",
+	"CUSTOMER_BALANCE",
+]);
+export type CreditNoteOutcome = z.infer<typeof creditNoteOutcomeSchema>;
+
+export const creditNoteReasonSchema = z.enum([
+	"DUPLICATE",
+	"FRAUDULENT",
+	"ORDER_CHANGE",
+	"PRODUCT_UNSATISFACTORY",
+	"OTHER",
+]);
+export type CreditNoteReason = z.infer<typeof creditNoteReasonSchema>;
+
+export const CREDIT_NOTE_MEMO_MAX = 5000;
+export const CREDIT_NOTE_LINES_MAX = 100;
+
+export const creditNoteSummarySchema = z.object({
+	id: z.string(),
+	number: z.string(),
+	status: creditNoteStatusSchema,
+	outcome: creditNoteOutcomeSchema,
+	reason: creditNoteReasonSchema,
+	amount: z.number().int(),
+	tax: z.number().int(),
+	currency: z.string(),
+	invoiceId: z.string(),
+	invoiceNumber: z.string().nullable(),
+	customerId: z.string(),
+	customerName: z.string().nullable(),
+	refundId: z.string().nullable(),
+	lines: z.array(
+		z.object({
+			invoiceLineId: z.string(),
+			description: z.string(),
+			amount: z.number().int(),
+			tax: z.number().int(),
+		}),
+	),
+	voidedAt: z.string().nullable(),
+	createdAt: z.string(),
+});
+export type CreditNoteSummary = z.infer<typeof creditNoteSummarySchema>;
+export type CreditNoteLine = CreditNoteSummary["lines"][number];
+
+export const creditNoteListSchema = z.object({
+	data: z.array(creditNoteSummarySchema),
+	hasMore: z.boolean(),
+});
+export type CreditNoteList = z.infer<typeof creditNoteListSchema>;
+
+export const creditNoteDetailSchema = z.object({
+	creditNote: creditNoteSummarySchema.extend({
+		memo: z.string().nullable(),
+		metadata: z.unknown(),
+		updatedAt: z.string(),
+	}),
+	refund: z
+		.object({
+			id: z.string(),
+			paymentIntentId: z.string(),
+			status: z.string(),
+			amount: z.number().int(),
+			currency: z.string(),
+		})
+		.nullable(),
+});
+export type CreditNoteDetail = z.infer<typeof creditNoteDetailSchema>;
+
+export const creditNoteListQuerySchema = z
+	.object({
+		limit: z
+			.number()
+			.int()
+			.min(1)
+			.max(DOMAIN_LIST_LIMIT_MAX)
+			.default(DOMAIN_LIST_LIMIT_DEFAULT),
+		startingAfter: creditNoteIdSchema.optional(),
+		endingBefore: creditNoteIdSchema.optional(),
+		invoice: invoiceIdSchema.optional(),
+		customer: customerIdSchema.optional(),
+		status: creditNoteStatusSchema.optional(),
+		outcome: creditNoteOutcomeSchema.optional(),
+	})
+	.refine(
+		(query) =>
+			query.startingAfter === undefined || query.endingBefore === undefined,
+		{ message: "startingAfter and endingBefore are mutually exclusive" },
+	);
+export type CreditNoteListQuery = z.infer<typeof creditNoteListQuerySchema>;
+export type CreditNoteListQueryInput = z.input<
+	typeof creditNoteListQuerySchema
+>;
+
+export const encodeCreditNoteListQuery = (
+	query: CreditNoteListQueryInput,
+): string => {
+	const params = new URLSearchParams();
+	if (query.limit !== undefined) params.set("limit", String(query.limit));
+	if (query.startingAfter !== undefined) {
+		params.set("starting_after", query.startingAfter);
+	}
+	if (query.endingBefore !== undefined) {
+		params.set("ending_before", query.endingBefore);
+	}
+	if (query.invoice !== undefined) params.set("invoice", query.invoice);
+	if (query.customer !== undefined) params.set("customer", query.customer);
+	if (query.status !== undefined) params.set("status", query.status);
+	if (query.outcome !== undefined) params.set("outcome", query.outcome);
+	return params.toString();
+};
+
+export const decodeCreditNoteListQuery = (
+	params: URLSearchParams,
+): z.ZodSafeParseResult<CreditNoteListQuery> => {
+	const limit = params.get("limit");
+	return creditNoteListQuerySchema.safeParse({
+		limit: limit === null ? undefined : Number(limit),
+		startingAfter: params.get("starting_after") ?? undefined,
+		endingBefore: params.get("ending_before") ?? undefined,
+		invoice: params.get("invoice") ?? undefined,
+		customer: params.get("customer") ?? undefined,
+		status: params.get("status") ?? undefined,
+		outcome: params.get("outcome") ?? undefined,
+	});
+};
+
+export const creditNoteCreateInputSchema = z
+	.object({
+		invoiceId: invoiceIdSchema,
+		amount: z.number().int().positive().optional(),
+		lines: z
+			.array(
+				z.object({
+					invoiceLineId: invoiceLineIdSchema,
+					amount: z.number().int().positive(),
+				}),
+			)
+			.min(1)
+			.max(CREDIT_NOTE_LINES_MAX)
+			.optional(),
+		outcome: creditNoteOutcomeSchema,
+		reason: creditNoteReasonSchema.optional(),
+		memo: z.string().trim().min(1).max(CREDIT_NOTE_MEMO_MAX).optional(),
+		idempotencyKey: z.string().trim().min(1).max(255),
+	})
+	.refine(
+		(input) => (input.amount === undefined) !== (input.lines === undefined),
+		{ message: "Send either amount or lines, not both", path: ["amount"] },
+	);
+export type CreditNoteCreateInput = z.input<typeof creditNoteCreateInputSchema>;
 
 export const invoiceCreateInputSchema = invoiceCreateRequestSchema;
 export type InvoiceCreateInput = z.infer<typeof invoiceCreateInputSchema>;
@@ -3679,6 +3854,10 @@ export const domainOpSchema = z.enum([
 	"invoice_lines.create",
 	"invoice_lines.update",
 	"invoice_lines.delete",
+	"credit_notes.list",
+	"credit_notes.retrieve",
+	"credit_notes.create",
+	"credit_notes.void",
 	"subscriptions.list",
 	"subscriptions.get",
 	"subscriptions.cancel",
