@@ -188,7 +188,10 @@ import {
 	computeRefundableAmount,
 	REFUND_CONSUMING_STATUSES,
 } from "@/core/schemas";
-import { INCOMPLETE_SUBSCRIPTION_EXPIRY_MS } from "@/core/subscriptions/billing-period";
+import {
+	INCOMPLETE_SUBSCRIPTION_EXPIRY_MS,
+	RENEWING_SUBSCRIPTION_STATUSES,
+} from "@/core/subscriptions/billing-period";
 import type { InvoicePaymentFailure } from "@/core/subscriptions/dunning";
 import {
 	dunningPolicyOf,
@@ -5101,7 +5104,12 @@ const renewSubscription = async (
 		{ type: "renewal" }
 	>;
 
-	if (subscription.status !== "ACTIVE" && subscription.status !== "CANCELED") {
+	if (
+		subscription.status !== "CANCELED" &&
+		!RENEWING_SUBSCRIPTION_STATUSES.some(
+			(status) => status === subscription.status,
+		)
+	) {
 		return;
 	}
 	const dueAt = await internalAdapter.findSubscriptionRenewalDueAt(
@@ -5153,7 +5161,7 @@ const renewSubscription = async (
 			const period = await internalAdapter.advanceSubscriptionPeriod(
 				data.subscription_id,
 				{
-					expectedStatus: SubscriptionStatus.ACTIVE,
+					expectedStatuses: RENEWING_SUBSCRIPTION_STATUSES,
 					expectedPeriodEnd: jobPeriodEnd,
 				},
 			);
@@ -5291,7 +5299,7 @@ const endSubscriptionTrial = async (
 			const period = await internalAdapter.advanceSubscriptionPeriod(
 				data.subscription_id,
 				{
-					expectedStatus: SubscriptionStatus.TRIALING,
+					expectedStatuses: [SubscriptionStatus.TRIALING],
 					newStatus: SubscriptionStatus.ACTIVE,
 				},
 			);

@@ -1,3 +1,5 @@
+import { SubscriptionStatus } from "@senly/shared";
+
 import {
 	addZonedDays,
 	addZonedMonths,
@@ -5,6 +7,12 @@ import {
 } from "@/core/subscriptions/zoned-time";
 
 export const INCOMPLETE_SUBSCRIPTION_EXPIRY_MS = 23 * 60 * 60 * 1000;
+
+export const RENEWING_SUBSCRIPTION_STATUSES: SubscriptionStatus[] = [
+	SubscriptionStatus.ACTIVE,
+	SubscriptionStatus.PAST_DUE,
+	SubscriptionStatus.UNPAID,
+];
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 

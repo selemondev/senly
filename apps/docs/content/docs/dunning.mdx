@@ -15,6 +15,10 @@ A failed renewal or dunning charge moves the schedule. A failed payment the cust
 
 The invoice's `attempt_count` and `next_payment_attempt` fields show the schedule.
 
+## Renewals while unpaid
+
+A `PAST_DUE` or `UNPAID` subscription keeps renewing at each period end, and every period gets its own invoice. On a `PAST_DUE` subscription the new invoice is charged and retried on its own schedule. On an `UNPAID` subscription it gets one charge and no retries, and it stays open with its payment link. The subscription returns to `ACTIVE` once a payment leaves no automatically charged invoice open.
+
 ## Retry classes
 
 Each failure's result code picks the next prompt:
