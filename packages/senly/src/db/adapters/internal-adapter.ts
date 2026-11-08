@@ -69,6 +69,17 @@ import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { createInvoiceNumberAllocator } from "@/core/invoices/invoice-number";
 import type { PartialPaymentsSetting } from "@/core/invoices/partial-payments";
 import { productTaxAmount } from "@/core/ledger/tax-allocation";
+import {
+	applyEventToRollups,
+	bucketStartOf,
+	isJsonSubset,
+	measureMeterUsage,
+	meterAcceptsEvent,
+	readMeterProperty,
+	readUniqueMeterValue,
+	rebuildMeterRollups,
+	recountRollupBucket,
+} from "@/core/metering/rollups";
 import { nextReminderCheckAt } from "@/core/payments/dunning-cadence";
 import {
 	claimedInitiationMetadata,
@@ -1739,55 +1750,7 @@ const webhookEventPayload = <T extends EventType>(
 	};
 };
 
-// STRUCTURAL: compares two arbitrary stored JSON values for containment.
-const isJsonSubset = (expected: unknown, actual: unknown): boolean => {
-	if (
-		expected === null ||
-		typeof expected !== "object" ||
-		Array.isArray(expected)
-	) {
-		return Object.is(expected, actual);
-	}
-	if (actual === null || typeof actual !== "object" || Array.isArray(actual)) {
-		return false;
-	}
-	return Object.entries(expected).every(([key, value]) =>
-		isJsonSubset(value, (actual as Record<string, unknown>)[key]),
-	);
-};
-
 const MAX_METER_VALUE = 2_147_483_647;
-
-const readMeterPath = (properties: unknown, property: string): unknown => {
-	let value: unknown = properties;
-	for (const segment of property.split(".")) {
-		if (value === null || typeof value !== "object" || Array.isArray(value)) {
-			return undefined;
-		}
-		value = (value as Record<string, unknown>)[segment];
-	}
-	return value;
-};
-
-const readMeterProperty = (
-	properties: unknown,
-	property: string,
-): number | undefined => {
-	const value = readMeterPath(properties, property);
-	return Number.isSafeInteger(value) && (value as number) >= 0
-		? (value as number)
-		: undefined;
-};
-
-const readUniqueMeterValue = (
-	properties: unknown,
-	property: string,
-): string | undefined => {
-	const value = readMeterPath(properties, property);
-	if (typeof value === "string") return value;
-	return Number.isSafeInteger(value) ? String(value) : undefined;
-};
-
 const exactUsageAmount = (value: number, subject: string): number => {
 	if (!Number.isSafeInteger(value)) {
 		throw new Error(
@@ -1803,54 +1766,6 @@ const roundedMean = (values: readonly number[]): number => {
 	for (const value of values) sum += BigInt(value);
 	const count = BigInt(values.length);
 	return Number((2n * sum + count) / (2n * count));
-};
-
-const aggregateUsageEvents = (
-	meter: DbMeter,
-	events: DbUsageEvent[],
-): number => {
-	const matching = meter.filter
-		? events.filter((event) => isJsonSubset(meter.filter, event.properties))
-		: events;
-	if (meter.aggregation === "COUNT") return matching.length;
-
-	const property = meter.aggregation_property;
-	if (!property) {
-		throw new Error(`Meter ${meter.id} requires aggregation_property`);
-	}
-	if (meter.aggregation === "UNIQUE_COUNT") {
-		const distinct = new Set<string>();
-		for (const event of matching) {
-			const value = readUniqueMeterValue(event.properties, property);
-			if (value !== undefined) distinct.add(value);
-		}
-		return distinct.size;
-	}
-	const values: number[] = [];
-	for (const event of matching) {
-		const value = readMeterProperty(event.properties, property);
-		if (value !== undefined) values.push(value);
-	}
-	if (values.length === 0) return 0;
-
-	switch (meter.aggregation) {
-		case "SUM":
-			return exactUsageAmount(
-				values.reduce((sum, value) => sum + value, 0),
-				`Meter ${meter.id} usage`,
-			);
-		case "MAX":
-			return values.reduce((maximum, value) => Math.max(maximum, value), 0);
-		case "MIN":
-			return values.reduce((minimum, value) => Math.min(minimum, value));
-		case "AVG":
-			return roundedMean(values);
-		case "LAST_DURING_PERIOD":
-		case "LAST_EVER":
-			return values[values.length - 1] ?? 0;
-		default:
-			return 0;
-	}
 };
 
 const transformedUsageQuantity = (price: DbPrice, quantity: number): number => {
@@ -2380,6 +2295,7 @@ export const createInternalAdapter = (
 	} = getAdapterOperations(adapter);
 	const cursorPage = createCursorPager({ findMany, findOne });
 	const keysetPage = createKeysetPager({ findMany, findOne });
+	const rollupOps = { create, findMany, update, removeMany };
 	const invoiceNumbers = createInvoiceNumberAllocator(
 		{ create, findOne, increment },
 		options.invoiceNumberPrefix,
@@ -2986,64 +2902,6 @@ export const createInternalAdapter = (
 		}
 	};
 
-	const usageEventsForMeter = async (
-		meter: DbMeter,
-		customerId: string,
-		periodStart: Date,
-		periodEnd: Date,
-	): Promise<DbUsageEvent[]> => {
-		const filters: Where[] = [
-			{ field: "customer_id", value: customerId },
-			{ field: "name", value: meter.event_name },
-			{ field: "timestamp", value: periodEnd, operator: "lt" },
-			{ field: "canceled_at", value: null },
-		];
-		if (meter.aggregation !== "LAST_EVER") {
-			filters.push({
-				field: "timestamp",
-				value: periodStart,
-				operator: "gte",
-			});
-		}
-
-		const latest = await findMany("usage_events", filters, {
-			limit: 1,
-			sortBy: { field: "id", direction: "desc" },
-		});
-		const maximumId = latest[0]?.id;
-		if (!maximumId) return [];
-
-		const stableFilters: Where[] = [
-			...filters,
-			{ field: "id", value: maximumId, operator: "lte" },
-		];
-		const events: DbUsageEvent[] = [];
-		const pageSize = 1000;
-		let lastId: string | undefined;
-		for (;;) {
-			const page = await findMany(
-				"usage_events",
-				lastId
-					? [...stableFilters, { field: "id", value: lastId, operator: "gt" }]
-					: stableFilters,
-				{
-					limit: pageSize,
-					sortBy: { field: "id", direction: "asc" },
-				},
-			);
-			events.push(...page);
-			if (page.length < pageSize) {
-				return events.sort(
-					(left, right) =>
-						left.timestamp.getTime() - right.timestamp.getTime() ||
-						left.id.localeCompare(right.id),
-				);
-			}
-			lastId = page[page.length - 1]?.id;
-			if (!lastId) return events;
-		}
-	};
-
 	const measuredMeterUsage = async (
 		meter: DbMeter,
 		customerId: string,
@@ -3054,24 +2912,13 @@ export const createInternalAdapter = (
 		if (periodEnd <= periodStart) {
 			throw new Error("Meter usage period_end must be after period_start");
 		}
-		const events = await usageEventsForMeter(
+		return measureMeterUsage(
+			{ findMany },
 			meter,
 			customerId,
 			periodStart,
 			periodEnd,
-		);
-		return aggregateUsageEvents(
-			meter,
-			meter.aggregation === "LAST_EVER" || billedElsewhere.length === 0
-				? events
-				: events.filter(
-						(event) =>
-							!billedElsewhere.some(
-								(billed) =>
-									event.timestamp >= billed.start &&
-									event.timestamp < billed.end,
-							),
-					),
+			billedElsewhere,
 		);
 	};
 
@@ -12226,6 +12073,16 @@ export const createInternalAdapter = (
 			return meterResponse(result);
 		},
 
+		rebuildMeterUsageRollups: async (
+			meterId: string,
+			customerId?: string,
+			markReady?: boolean,
+		) =>
+			rebuildMeterRollups(adapter, rollupOps, meterId, {
+				customerId,
+				markReady,
+			}),
+
 		findMeterById: async (meterId: string) => {
 			const result = await findOne("meters", [{ field: "id", value: meterId }]);
 			return result ? meterResponse(result) : null;
@@ -12289,7 +12146,7 @@ export const createInternalAdapter = (
 					"COUNT cannot have aggregation_property; all other aggregations require it",
 				);
 			}
-			return runWithTransaction(adapter, async () => {
+			const updated = await runWithTransaction(adapter, async () => {
 				if (input.active === false && existing.active) {
 					await findMany("meters", [{ field: "id", value: meterId }], {
 						limit: 1,
@@ -12338,12 +12195,14 @@ export const createInternalAdapter = (
 						aggregation_property: input.aggregation_property,
 						active: input.active,
 						metadata: input.metadata,
+						...(billingFieldChanged ? { rollups_ready_at: null } : {}),
 						updated_at: realClock.now(),
 					},
 				);
 				if (!result) throw new Error(`Meter ${meterId} not found`);
-				return meterResponse(result);
+				return result;
 			});
+			return meterResponse(updated);
 		},
 
 		listMeters: async (
@@ -12447,7 +12306,7 @@ export const createInternalAdapter = (
 								400,
 							);
 						}
-						return create("usage_events", {
+						const created = await create("usage_events", {
 							external_customer_id: input.external_customer_id,
 							customer_id: customer.id,
 							name: input.event_name,
@@ -12455,8 +12314,10 @@ export const createInternalAdapter = (
 							idempotency_key: input.idempotency_key,
 							timestamp: input.timestamp,
 						});
+						await applyEventToRollups(adapter, rollupOps, created);
+						return created;
 					},
-					{ nested: "savepoint" },
+					{ nested: "savepoint", requireTransaction: true },
 				);
 				return usageEventResponse(result);
 			} catch (error) {
@@ -12492,48 +12353,62 @@ export const createInternalAdapter = (
 					},
 				);
 			}
-			const meterIds = new Set(
-				(
-					await findMany("meters", [{ field: "event_name", value: event.name }])
-				).flatMap((meter) =>
-					!meter.filter || isJsonSubset(meter.filter, event.properties)
-						? [meter.id]
-						: [],
-				),
+			const meters = (
+				await findMany("meters", [{ field: "event_name", value: event.name }], {
+					limit: 1000,
+					sortBy: { field: "id", direction: "asc" },
+				})
+			).filter((meter) => meterAcceptsEvent(meter, event.properties));
+			const meterIds = new Set(meters.map((meter) => meter.id));
+			return runWithTransaction(
+				adapter,
+				async () => {
+					const invoiced = event.customer_id
+						? await invoicedItemForUsage(
+								event.customer_id,
+								event.timestamp,
+								meterIds,
+							)
+						: undefined;
+					if (invoiced) {
+						const subscription = addPrefix(
+							"subscriptions",
+							invoiced.subscription_id,
+						);
+						throw new ApiError(
+							`Meter event ${meterEventId} falls in a billing period of subscription ${subscription} that is already invoiced`,
+							"METER_EVENT_PERIOD_INVOICED",
+							409,
+							{ meter_event_id: meterEventId, subscription_id: subscription },
+						);
+					}
+					const canceled = await update(
+						"usage_events",
+						[
+							{ field: "id", value: event.id },
+							{ field: "canceled_at", value: null },
+						],
+						{ canceled_at: now() },
+					);
+					if (canceled && event.customer_id) {
+						const bucketStart = bucketStartOf(event.timestamp);
+						for (const meter of meters) {
+							await recountRollupBucket(
+								adapter,
+								rollupOps,
+								meter,
+								event.customer_id,
+								bucketStart,
+							);
+						}
+					}
+					const current =
+						canceled ??
+						(await findOne("usage_events", [{ field: "id", value: event.id }]));
+					return current ? usageEventResponse(current) : null;
+				},
+				{ requireTransaction: true },
 			);
-			return runWithTransaction(adapter, async () => {
-				const invoiced = event.customer_id
-					? await invoicedItemForUsage(
-							event.customer_id,
-							event.timestamp,
-							meterIds,
-						)
-					: undefined;
-				if (invoiced) {
-					const subscription = addPrefix(
-						"subscriptions",
-						invoiced.subscription_id,
-					);
-					throw new ApiError(
-						`Meter event ${meterEventId} falls in a billing period of subscription ${subscription} that is already invoiced`,
-						"METER_EVENT_PERIOD_INVOICED",
-						409,
-						{ meter_event_id: meterEventId, subscription_id: subscription },
-					);
-				}
-				const canceled = await update(
-					"usage_events",
-					[
-						{ field: "id", value: event.id },
-						{ field: "canceled_at", value: null },
-					],
-					{ canceled_at: now() },
-				);
-				const current =
-					canceled ??
-					(await findOne("usage_events", [{ field: "id", value: event.id }]));
-				return current ? usageEventResponse(current) : null;
-			});
 		},
 
 		findUsageEventByIdempotencyKey: async (

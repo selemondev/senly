@@ -45,6 +45,7 @@ import type {
 } from "@/core/customer-balance";
 import type { AsyncLocalStorage } from "@/core/hooks";
 import type { PartialPaymentsSetting } from "@/core/invoices/partial-payments";
+import type { MeterRollupRebuild } from "@/core/metering/rollups";
 import type { ResolvedSenlyPlugin } from "@/core/plugins/runtime";
 import type {
 	SenlyEndpointRegistry,
@@ -1458,6 +1459,11 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	findMeterBySlug(slug: string): Promise<MeterResponse | null>;
 	findMetersBySlugs(slugs: string[]): Promise<MeterResponse[]>;
 	updateMeter(meter_id: string, input: MeterUpdate): Promise<MeterResponse>;
+	rebuildMeterUsageRollups(
+		meter_id: string,
+		customer_id?: string,
+		mark_ready?: boolean,
+	): Promise<MeterRollupRebuild | null>;
 	listMeters(
 		limit?: number,
 		starting_after?: string,

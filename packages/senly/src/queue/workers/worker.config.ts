@@ -854,6 +854,12 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							adapter,
 							SCHEDULED_CHECK_BATCH_LIMIT,
 						);
+					case "meter_usage_rebuild":
+						return internalAdapter.rebuildMeterUsageRollups(
+							job.data.data.meter_id,
+							job.data.data.customer_id,
+							job.data.data.mark_ready,
+						);
 					case "benefit_fulfillment_sweep":
 						return handleBenefitFulfillmentSweep(
 							deps.context,
