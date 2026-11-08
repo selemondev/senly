@@ -16,7 +16,13 @@ import {
 	ComboboxItem,
 	ComboboxList,
 } from "@senly/ui/combobox";
-import { Field, FieldControl, FieldError, FieldLabel } from "@senly/ui/field";
+import {
+	Field,
+	FieldControl,
+	FieldDescription,
+	FieldError,
+	FieldLabel,
+} from "@senly/ui/field";
 import {
 	InputGroup,
 	InputGroupAddon,
@@ -370,6 +376,9 @@ const TimeZoneField = ({
 					</ComboboxList>
 				</ComboboxContent>
 			</Combobox>
+			<FieldDescription>
+				New subscriptions for this customer bill in this zone.
+			</FieldDescription>
 			<FieldError match={error !== undefined}>{error}</FieldError>
 		</Field>
 	);
