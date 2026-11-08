@@ -6964,6 +6964,7 @@ export const createInternalAdapter = (
 					trial_start: trialEnd ? now : null,
 					trial_end: trialEnd,
 					cancel_at_period_end: subscription.cancel_at_period_end ?? false,
+					cancel_at: subscription.cancel_at_period_end ? periodEnd : null,
 					collection_method: subscription.collection_method as CollectionMethod,
 					days_until_due: subscription.days_until_due ?? null,
 					metadata: subscription.metadata ?? {},
@@ -7411,6 +7412,7 @@ export const createInternalAdapter = (
 						}),
 						...(data.cancel_at_period_end === true && {
 							canceled_at: now(),
+							cancel_at: current.current_period_end,
 						}),
 						...(data.cancel_at_period_end === false && {
 							canceled_at: null,
@@ -7541,6 +7543,7 @@ export const createInternalAdapter = (
 					{
 						canceled_at: now(),
 						cancel_at_period_end: true,
+						cancel_at: current.current_period_end,
 					},
 				);
 				if (!result) return null;
