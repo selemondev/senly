@@ -560,16 +560,12 @@ export const creditPaymentReceipt = async (
 						row.provider_transaction_id,
 					)
 				)?.payment_intent_id ??
-				(await findStkPaymentIntentForReceipt(
-					adapter,
-					{
-						provider_transaction_id: row.provider_transaction_id,
-						payment_reference: row.payment_reference,
-						amount: row.amount,
-						provider_recorded_at: row.provider_recorded_at,
-					},
-					Object.values(PaymentIntentStatus),
-				));
+				(await findStkPaymentIntentForReceipt(adapter, {
+					provider_transaction_id: row.provider_transaction_id,
+					payment_reference: row.payment_reference,
+					amount: row.amount,
+					provider_recorded_at: row.provider_recorded_at,
+				}));
 			if (recordedBy) {
 				const paymentIntentId = addPrefix(
 					"payment_intents",
