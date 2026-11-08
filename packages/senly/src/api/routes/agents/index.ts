@@ -1511,13 +1511,13 @@ export const createAgentOrder = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"Agent identity or authorization policy not active, policy mismatch, or the quote expired or was already used",
+								"Agent identity or authorization policy not active, policy unavailable, or the quote expired or was already used",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"AGENT_AUTHORIZATION_POLICY_INACTIVE",
-										"AGENT_AUTHORIZATION_POLICY_MISMATCH",
+										"AGENT_AUTHORIZATION_POLICY_UNAVAILABLE",
 										"AGENT_IDENTITY_NOT_ACTIVE",
 										"AGENT_QUOTE_EXPIRED",
 										"AGENT_QUOTE_NOT_OPEN",
@@ -1678,8 +1678,14 @@ export const createAgentOrder = (rateLimiter: RateLimiters) =>
 							) {
 								throw new ApiError(
 									`Agent authorization policy ${quote.authorization_policy_id} is unavailable for this agent`,
-									"AGENT_AUTHORIZATION_POLICY_MISMATCH",
+									"AGENT_AUTHORIZATION_POLICY_UNAVAILABLE",
 									409,
+									orderPolicy
+										? {
+												status: "OTHER_AGENT_IDENTITY",
+												agent_identity_id: orderPolicy.agent_identity_id,
+											}
+										: { status: "NOT_FOUND" },
 								);
 							}
 							evaluateAgentAuthorizationPolicy(
