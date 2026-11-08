@@ -4797,29 +4797,47 @@ export const expireDueMeterCredits = async (
 	adapter: DBAdapter,
 	limit: number,
 ) => {
-	const due = await internalAdapter.findMeterCreditsDueForExpiry(now(), limit);
+	const before = now();
+	const scanCap = limit * 10;
 	const expiryContext = { ...context, internalAdapter, adapter };
+	let after: { expiry_due_at: Date; id: string } | undefined;
+	let due = 0;
 	let expired = 0;
 	let failed = 0;
-	for (const creditId of due) {
-		try {
-			if ((await expireMeterCreditWithState(expiryContext, creditId)) > 0) {
-				expired += 1;
-			}
-		} catch (error) {
-			failed += 1;
-			context.logger.error(
-				error instanceof Error ? error : new Error(String(error)),
-				{
-					details: {
-						operation: "meter_credit_expiry_sweep",
-						creditId,
+	while (expired < limit && due < scanCap) {
+		const size = Math.min(limit, scanCap - due);
+		const page = await internalAdapter.findMeterCreditsDueForExpiry(
+			before,
+			size,
+			after,
+		);
+		for (const row of page) {
+			if (expired >= limit) break;
+			due += 1;
+			try {
+				const taken = await expireMeterCreditWithState(
+					expiryContext,
+					row.credit_id,
+				);
+				if (taken > 0) expired += 1;
+			} catch (error) {
+				failed += 1;
+				context.logger.error(
+					error instanceof Error ? error : new Error(String(error)),
+					{
+						details: {
+							operation: "meter_credit_expiry_sweep",
+							creditId: row.credit_id,
+						},
 					},
-				},
-			);
+				);
+			}
 		}
+		const last = page.at(-1);
+		if (!last || page.length < size) break;
+		after = last;
 	}
-	return { due: due.length, expired, failed };
+	return { due, expired, failed };
 };
 
 export const handleSubscriptionIncompleteExpiry = async (

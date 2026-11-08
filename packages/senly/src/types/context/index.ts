@@ -1362,7 +1362,11 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		description?: string | null;
 		expires_in_days?: number | null;
 	}): Promise<{ id: string }>;
-	findMeterCreditsDueForExpiry(before: Date, limit: number): Promise<string[]>;
+	findMeterCreditsDueForExpiry(
+		before: Date,
+		limit: number,
+		after?: { expiry_due_at: Date; id: string },
+	): Promise<{ credit_id: string; expiry_due_at: Date; id: string }[]>;
 	expireMeterCredit(
 		credit_id: string,
 	): Promise<{ customer_id: string; expired: number } | null>;
