@@ -2,6 +2,7 @@ import { ApiError, TestClockAdvanceFailedError } from "@senly/errors";
 import { AuditActor, EventsEnum } from "@senly/shared";
 import type { Job } from "bullmq";
 
+import { expireMeterCreditWithState } from "@/core/benefits/credit-expiry";
 import { expireOpenCheckoutSession } from "@/core/checkout/expire-session";
 import { fixedClock, runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
@@ -57,6 +58,8 @@ const eventRowId = (event: TestClockDueEvent): string => {
 			return event.checkout_session_id;
 		case "payment_status_check":
 			return event.payment_intent_id;
+		case "meter_credit_expiry":
+			return event.credit_id;
 	}
 };
 
@@ -212,6 +215,12 @@ const runDueEvent = async (
 			);
 			return;
 		}
+		case "meter_credit_expiry":
+			await expireMeterCreditWithState(
+				{ ...context, internalAdapter, adapter },
+				event.credit_id,
+			);
+			return;
 	}
 };
 
