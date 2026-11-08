@@ -1,6 +1,13 @@
 import { ApiError } from "@senly/errors";
 import type { DatabaseDriverError } from "@senly/errors/types";
 
+import {
+	NAME_KEYS,
+	normalizeRedactionKey,
+	REDACTED,
+	SECRET_KEYS,
+} from "./redaction-keys";
+
 export interface SenlyRequestEventMeta {
 	requestId: string | null;
 	method: string | null;
@@ -45,34 +52,6 @@ export interface SenlyStructuredEventData<
 	details: TDetails | null;
 	error: SenlyErrorEventMeta | null;
 }
-
-export const REDACTED_EVENT_KEYS = new Set([
-	"authorization",
-	"cookie",
-	"set-cookie",
-	"password",
-	"secret",
-	"token",
-	"apiKey",
-	"api_key",
-	"accessToken",
-	"access_token",
-	"refreshToken",
-	"refresh_token",
-	"securityCredential",
-	"security_credential",
-	"signature",
-	"x-signature",
-	"x-daraja-signature",
-	"webhookSecret",
-	"webhook_secret",
-	"msisdn",
-	"normalized_msisdn",
-	"phone_number",
-	"first_name",
-	"middle_name",
-	"last_name",
-]);
 
 export const buildEventData = <
 	TResource = unknown,
@@ -163,8 +142,47 @@ export const getErrorMeta = (cause: unknown): SenlyErrorEventMeta => {
 	};
 };
 
+const PHONE_KEY_PARTS = ["phone", "msisdn"];
+const PERSON_NAME_SUFFIXES = ["firstname", "middlename", "lastname"];
+const EVENT_NAME_KEYS = new Set([
+	...NAME_KEYS,
+	normalizeRedactionKey("customer_name"),
+]);
+const MIN_FULL_PHONE_DIGITS = 9;
+
+// STRUCTURAL: event data is whatever the emitter passed, including raw provider fields.
+const redactEventPhone = (value: unknown): unknown => {
+	if (value === null || value === undefined || typeof value === "boolean") {
+		return value;
+	}
+	if (
+		(typeof value === "string" || typeof value === "number") &&
+		String(value).replace(/\D/g, "").length < MIN_FULL_PHONE_DIGITS
+	) {
+		return value;
+	}
+	return REDACTED;
+};
+
+// STRUCTURAL: event data is whatever the emitter passed, including raw provider fields.
+const redactEventEntry = (key: string, value: unknown): unknown => {
+	const normalized = normalizeRedactionKey(key);
+	if (
+		SECRET_KEYS.has(normalized) ||
+		EVENT_NAME_KEYS.has(normalized) ||
+		PERSON_NAME_SUFFIXES.some((suffix) => normalized.endsWith(suffix))
+	) {
+		return REDACTED;
+	}
+	if (PHONE_KEY_PARTS.some((part) => normalized.includes(part))) {
+		return redactEventPhone(value);
+	}
+	return redactEventValue(value);
+};
+
 export const redactEventValue = <T = unknown>(value: T): T => {
 	if (Array.isArray(value)) {
+		// SAFETY: the copy keeps every element; only redacted leaves change type.
 		return value.map((item) => redactEventValue(item)) as T;
 	}
 
@@ -172,14 +190,19 @@ export const redactEventValue = <T = unknown>(value: T): T => {
 		return value;
 	}
 
-	const entries = Object.entries(value as Record<string, unknown>).map(
-		([key, entryValue]) => [
+	// SAFETY: the checks above leave a non-null, non-array object.
+	const record = value as Record<string, unknown>;
+	const redacted: Record<string, unknown> = Object.fromEntries(
+		Object.entries(record).map(([key, entryValue]) => [
 			key,
-			REDACTED_EVENT_KEYS.has(key)
-				? "[redacted]"
-				: redactEventValue(entryValue),
-		],
+			redactEventEntry(key, entryValue),
+		]),
 	);
+	const label = record.Name ?? record.Key;
+	if ("Value" in record && typeof label === "string") {
+		redacted.Value = redactEventEntry(label, record.Value);
+	}
 
-	return Object.fromEntries(entries) as T;
+	// SAFETY: the copy keeps every key; only redacted leaves change type.
+	return redacted as T;
 };
