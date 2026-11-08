@@ -43,6 +43,7 @@ import { stripPrefix } from "@/core/db/utils";
 import {
 	claimIdempotencyRecord,
 	completeIdempotencyRecord,
+	findIdempotencyReplay,
 	hashIdempotencyRequest,
 	readIdempotencyKey,
 	settleIdempotencyFailure,
@@ -548,6 +549,35 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 			let idempotencyKey = "";
 
 			try {
+				idempotencyKey = readIdempotencyKey(ctx) ?? "";
+				const idempotencyScope = `payment_intent.create:${customer_id}`;
+				if (!idempotencyKey) {
+					throw new IdempotencyKeyRequiredError(idempotencyScope);
+				}
+
+				const requestHash = hashIdempotencyRequest({
+					amount,
+					currency,
+					customer_id,
+					phone_number,
+					provider,
+					description: description ?? null,
+					subscription_id: subscription_id ?? null,
+					invoice_id: invoice_id ?? null,
+					metadata: metadata ?? null,
+				});
+
+				const replay = await findIdempotencyReplay(ctx.context, {
+					scope: idempotencyScope,
+					key: idempotencyKey,
+					requestHash,
+				});
+				if (replay) {
+					return ctx.json(replay.response as Record<string, unknown>, {
+						status: replay.responseStatus ?? 201,
+					});
+				}
+
 				const customer =
 					await ctx.context.internalAdapter.findCustomerById(customer_id);
 				if (!customer) {
@@ -572,34 +602,21 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 					}
 				}
 
-				const invoice = invoice_id
-					? await ctx.context.internalAdapter.findInvoiceById(invoice_id)
-					: null;
-				if (invoice_id && !invoice) {
-					throw new ApiError(
-						`Invoice ${invoice_id} not found`,
-						"INVOICE_NOT_FOUND",
-						404,
-					);
+				if (invoice_id) {
+					const invoice =
+						await ctx.context.internalAdapter.findInvoiceById(invoice_id);
+					if (!invoice) {
+						throw new ApiError(
+							`Invoice ${invoice_id} not found`,
+							"INVOICE_NOT_FOUND",
+							404,
+						);
+					}
+					assertInvoiceAcceptsPayment(invoice, {
+						customerId: customer_id,
+						amount,
+					});
 				}
-
-				idempotencyKey = readIdempotencyKey(ctx) ?? "";
-				const idempotencyScope = `payment_intent.create:${customer_id}`;
-				if (!idempotencyKey) {
-					throw new IdempotencyKeyRequiredError(idempotencyScope);
-				}
-
-				const requestHash = hashIdempotencyRequest({
-					amount,
-					currency,
-					customer_id,
-					phone_number,
-					provider,
-					description: description ?? null,
-					subscription_id: subscription_id ?? null,
-					invoice_id: invoice_id ?? null,
-					metadata: metadata ?? null,
-				});
 
 				const idempotency = await claimIdempotencyRecord(ctx.context, {
 					scope: idempotencyScope,
@@ -614,13 +631,6 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 				}
 				acquiredIdempotencyRecordId = idempotency.recordId;
 				acquiredIdempotencyLockToken = idempotency.lockToken;
-
-				if (invoice) {
-					assertInvoiceAcceptsPayment(invoice, {
-						customerId: customer_id,
-						amount,
-					});
-				}
 
 				const { result, event } = await atomicStateChange(
 					ctx.context.adapter,
@@ -1432,6 +1442,28 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 			let acquiredIdempotencyRecordId: string | null = null;
 			let acquiredIdempotencyLockToken: number | null = null;
 			try {
+				const idempotencyKey = readIdempotencyKey(ctx) ?? "";
+				const idempotencyScope = `payment_intent.confirm:${id}`;
+				if (!idempotencyKey) {
+					throw new IdempotencyKeyRequiredError(idempotencyScope);
+				}
+
+				const requestHash = hashIdempotencyRequest({
+					payment_intent_id: id,
+					phone_number: phone_number ?? null,
+				});
+
+				const replay = await findIdempotencyReplay(ctx.context, {
+					scope: idempotencyScope,
+					key: idempotencyKey,
+					requestHash,
+				});
+				if (replay) {
+					return ctx.json(replay.response as Record<string, unknown>, {
+						status: replay.responseStatus ?? 200,
+					});
+				}
+
 				const existing =
 					await ctx.context.internalAdapter.findPaymentIntentById(id);
 				if (!existing) {
@@ -1443,16 +1475,26 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 				}
 
 				const previousStatus = existing.status;
-				const idempotencyKey = readIdempotencyKey(ctx) ?? "";
-				const idempotencyScope = `payment_intent.confirm:${id}`;
-				if (!idempotencyKey) {
-					throw new IdempotencyKeyRequiredError(idempotencyScope);
-				}
-
-				const requestHash = hashIdempotencyRequest({
-					payment_intent_id: id,
-					phone_number: phone_number ?? null,
+				transitionPaymentIntent(existing.status as PaymentIntentStatus, {
+					type: "CONFIRM",
 				});
+
+				if (existing.invoice_id) {
+					const invoice = await ctx.context.internalAdapter.findInvoiceById(
+						existing.invoice_id,
+					);
+					if (!invoice) {
+						throw new ApiError(
+							`Invoice ${existing.invoice_id} not found`,
+							"INVOICE_NOT_FOUND",
+							404,
+						);
+					}
+					assertInvoiceAcceptsPayment(invoice, {
+						customerId: existing.customer_id,
+						amount: existing.amount,
+					});
+				}
 
 				const idempotency = await claimIdempotencyRecord(ctx.context, {
 					scope: idempotencyScope,
@@ -1467,32 +1509,12 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 				}
 				acquiredIdempotencyRecordId = idempotency.recordId;
 				acquiredIdempotencyLockToken = idempotency.lockToken;
-				transitionPaymentIntent(existing.status as PaymentIntentStatus, {
-					type: "CONFIRM",
-				});
 
 				const { result, event } = await atomicStateChange(
 					ctx.context.adapter,
 					ctx.context.internalAdapter,
 					{
 						execute: async () => {
-							if (existing.invoice_id) {
-								const invoice =
-									await ctx.context.internalAdapter.findInvoiceById(
-										existing.invoice_id,
-									);
-								if (!invoice) {
-									throw new ApiError(
-										`Invoice ${existing.invoice_id} not found`,
-										"INVOICE_NOT_FOUND",
-										404,
-									);
-								}
-								assertInvoiceAcceptsPayment(invoice, {
-									customerId: existing.customer_id,
-									amount: existing.amount,
-								});
-							}
 							if (phone_number) {
 								await ctx.context.internalAdapter.updatePaymentIntent(id, {
 									phone_number,

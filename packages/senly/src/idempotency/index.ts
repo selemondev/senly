@@ -169,7 +169,7 @@ const assertReusableRecord = (
 	}
 };
 
-export const getIdempotencyReplay = async (
+const getIdempotencyReplay = async (
 	ctx: IdempotencyStoreContext,
 	params: { scope: string; key: string; requestHash: string },
 ): Promise<Exclude<IdempotencyAcquireResult, { kind: "acquired" }> | null> => {
@@ -363,18 +363,12 @@ export const purgeExpiredIdempotencyRecords = async (
 	return purged;
 };
 
-export const claimIdempotencyRecord = async (
-	ctx: IdempotencyStoreContext,
-	params: AcquireParams,
-): Promise<IdempotencyClaim> => {
-	const result = await acquireIdempotencyRecord(ctx, params);
+type IdempotencyReplay = Extract<IdempotencyClaim, { kind: "replay" }>;
+
+const replayExistingRecord = (
+	result: Exclude<IdempotencyAcquireResult, { kind: "acquired" }>,
+): IdempotencyReplay => {
 	switch (result.kind) {
-		case "acquired":
-			return {
-				kind: "acquired",
-				recordId: result.record.id,
-				lockToken: result.record.locked_until!,
-			};
 		case "completed":
 			return {
 				kind: "replay",
@@ -387,4 +381,36 @@ export const claimIdempotencyRecord = async (
 			// SAFETY: a failed record with a response status holds the envelope `settleIdempotencyFailure` stored.
 			throw new StoredErrorResponse(result.error as ApiErrorEnvelope);
 	}
+};
+
+export const claimIdempotencyRecord = async (
+	ctx: IdempotencyStoreContext,
+	params: AcquireParams,
+): Promise<IdempotencyClaim> => {
+	const result = await acquireIdempotencyRecord(ctx, params);
+	if (result.kind !== "acquired") return replayExistingRecord(result);
+	return {
+		kind: "acquired",
+		recordId: result.record.id,
+		lockToken: result.record.locked_until!,
+	};
+};
+
+export const findIdempotencyReplay = async (
+	ctx: IdempotencyStoreContext,
+	params: { scope: string; key: string; requestHash: string },
+): Promise<IdempotencyReplay | null> => {
+	const existing = await getIdempotencyReplay(ctx, params);
+	if (!existing) return null;
+	if (
+		existing.kind === "in_progress" &&
+		existing.record.locked_until !== null &&
+		existing.record.locked_until <= realClock.now().getTime()
+	) {
+		return null;
+	}
+	if (existing.kind === "failed" && existing.record.response_status === null) {
+		return null;
+	}
+	return replayExistingRecord(existing);
 };
