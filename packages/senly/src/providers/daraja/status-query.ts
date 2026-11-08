@@ -1,7 +1,10 @@
+import { createHmac } from "node:crypto";
+
 import { PaymentProviders } from "@senly/shared";
 import * as z from "zod";
 
 import { maskPhoneNumber } from "@/core/payments/progress-events";
+import { deriveInstanceKey } from "@/core/security/instance-key";
 import { openSecret, sealSecret } from "@/core/security/secret-box";
 import type {
 	InternalAdapter,
@@ -119,9 +122,11 @@ export type C2BConfirmationBinding = Pick<
 const CONFLICTING_CONFIRMATIONS: UnverifiedC2BReason =
 	"conflicting_confirmations";
 
+type C2BConflictEvidence = C2BConfirmationBinding & { msisdn_masked?: string };
+
 export const c2bVerificationMarker = (
 	reason: UnverifiedC2BReason,
-	confirmations: C2BConfirmationBinding[] = [],
+	confirmations: C2BConflictEvidence[] = [],
 ) =>
 	reason === CONFLICTING_CONFIRMATIONS
 		? {
@@ -131,7 +136,8 @@ export const c2bVerificationMarker = (
 				confirmations: confirmations.map((confirmation) => ({
 					bill_ref_number: confirmation.bill_ref_number,
 					transaction_amount: confirmation.transaction_amount,
-					msisdn: maskPhoneNumber(confirmation.msisdn),
+					msisdn:
+						confirmation.msisdn_masked ?? maskPhoneNumber(confirmation.msisdn),
 				})),
 			}
 		: {
@@ -162,6 +168,57 @@ export const sameC2BConfirmationBinding = (
 	a.transaction_amount === b.transaction_amount &&
 	a.msisdn === b.msisdn;
 
+const storedC2BBindingSchema = z.union([
+	z.object({
+		bill_ref_number: z.string(),
+		transaction_amount: z.number(),
+		msisdn_hash: z.string(),
+		msisdn_masked: z.string(),
+	}),
+	c2bConfirmationBindingSchema,
+]);
+
+type StoredC2BBinding = {
+	bill_ref_number: string;
+	transaction_amount: number;
+	msisdn_hash: string;
+	msisdn_masked: string;
+};
+
+const storedC2BBinding = (
+	binding: C2BConfirmationBinding,
+	instanceSecret: string,
+): StoredC2BBinding => ({
+	bill_ref_number: binding.bill_ref_number,
+	transaction_amount: binding.transaction_amount,
+	msisdn_hash: createHmac(
+		"sha256",
+		deriveInstanceKey(instanceSecret, "c2b-binding"),
+	)
+		.update(binding.msisdn)
+		.digest("hex"),
+	msisdn_masked: maskPhoneNumber(binding.msisdn),
+});
+
+// STRUCTURAL: Redis holds bindings written by this release (hashed) and by earlier ones (clear MSISDN).
+const readStoredC2BBinding = (
+	value: unknown,
+	instanceSecret: string,
+): StoredC2BBinding | null => {
+	const parsed = storedC2BBindingSchema.safeParse(value);
+	if (!parsed.success) return null;
+	return "msisdn_hash" in parsed.data
+		? parsed.data
+		: storedC2BBinding(parsed.data, instanceSecret);
+};
+
+const conflictEvidence = (stored: StoredC2BBinding): C2BConflictEvidence => ({
+	bill_ref_number: stored.bill_ref_number,
+	transaction_amount: stored.transaction_amount,
+	msisdn: "",
+	msisdn_masked: stored.msisdn_masked,
+});
+
 const c2bValidationBindingKey = (transactionId: string) =>
 	`daraja:c2b_validation_binding:${transactionId}`;
 
@@ -173,43 +230,46 @@ const c2bConflictKey = (transactionId: string) =>
 
 export const recordC2BValidationBinding = async (
 	redis: Pick<RedisClient, "setIfAbsent">,
+	instanceSecret: string,
 	callback: ParsedC2BCallback,
 ) => {
 	await redis.setIfAbsent?.(
 		c2bValidationBindingKey(callback.transaction_id),
-		c2bConfirmationBinding(callback),
+		storedC2BBinding(callback, instanceSecret),
 		ISSUED_QUERY_TTL_MS,
 	);
 };
 
 export type C2BConfirmationBindingOutcome =
 	| { kind: "first" | "repeat" | "unavailable" }
-	| { kind: "conflict"; first: C2BConfirmationBinding };
+	| { kind: "conflict"; first: C2BConflictEvidence };
 
 export const recordC2BConfirmationBinding = async (
 	redis: Pick<RedisClient, "get" | "set" | "setIfAbsent">,
+	instanceSecret: string,
 	callback: ParsedC2BCallback,
 ): Promise<C2BConfirmationBindingOutcome> => {
 	if (!redis.setIfAbsent) return { kind: "unavailable" };
-	const binding = c2bConfirmationBinding(callback);
-	const recordConflict = async (first: C2BConfirmationBinding) => {
+	const binding = storedC2BBinding(callback, instanceSecret);
+	const recordConflict = async (first: StoredC2BBinding) => {
 		await redis.set<boolean>(
 			c2bConflictKey(callback.transaction_id),
 			true,
 			ISSUED_QUERY_TTL_MS,
 		);
-		return { kind: "conflict" as const, first };
+		return { kind: "conflict" as const, first: conflictEvidence(first) };
 	};
 
-	const validated = c2bConfirmationBindingSchema.safeParse(
+	const validated = readStoredC2BBinding(
 		await redis.get(c2bValidationBindingKey(callback.transaction_id)),
+		instanceSecret,
 	);
 	if (
-		validated.success &&
-		(validated.data.bill_ref_number !== binding.bill_ref_number ||
-			validated.data.transaction_amount !== binding.transaction_amount)
+		validated &&
+		(validated.bill_ref_number !== binding.bill_ref_number ||
+			validated.transaction_amount !== binding.transaction_amount)
 	) {
-		return recordConflict(validated.data);
+		return recordConflict(validated);
 	}
 
 	const key = c2bConfirmationBindingKey(callback.transaction_id);
@@ -217,11 +277,13 @@ export const recordC2BConfirmationBinding = async (
 		if (await redis.setIfAbsent(key, binding, ISSUED_QUERY_TTL_MS)) {
 			return { kind: "first" };
 		}
-		const stored = c2bConfirmationBindingSchema.safeParse(await redis.get(key));
-		if (stored.success) {
-			return sameC2BConfirmationBinding(stored.data, binding)
+		const stored = readStoredC2BBinding(await redis.get(key), instanceSecret);
+		if (stored) {
+			return stored.bill_ref_number === binding.bill_ref_number &&
+				stored.transaction_amount === binding.transaction_amount &&
+				stored.msisdn_hash === binding.msisdn_hash
 				? { kind: "repeat" }
-				: recordConflict(stored.data);
+				: recordConflict(stored);
 		}
 	}
 	return { kind: "unavailable" };
@@ -254,7 +316,7 @@ const c2bConflictEvidenceSchema = z.object({
 
 export const shouldWriteC2BConflictMarker = (
 	receipt: Pick<PaymentReceiptRecord, "raw_payload">,
-	confirmations: C2BConfirmationBinding[],
+	confirmations: C2BConflictEvidence[],
 ) =>
 	!isConflictingC2BReceipt(receipt) ||
 	(confirmations.length > 0 &&
@@ -264,7 +326,7 @@ export const shouldWriteC2BConflictMarker = (
 export const markC2BReceiptConflicting = (
 	internalAdapter: Pick<InternalAdapter, "updatePaymentReceiptUnderLock">,
 	receiptId: string,
-	confirmations: C2BConfirmationBinding[],
+	confirmations: C2BConflictEvidence[],
 ) =>
 	internalAdapter.updatePaymentReceiptUnderLock(receiptId, (current) =>
 		shouldWriteC2BConflictMarker(current, confirmations)
