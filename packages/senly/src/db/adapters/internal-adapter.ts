@@ -179,6 +179,7 @@ import type {
 	TestClockDueEvent,
 	TestClockFailure,
 	TestClockOutcome,
+	SweepPage,
 	TestClockRef,
 	TestClockResponse,
 	WebhookEndpointSigningState,
@@ -2334,6 +2335,14 @@ export const createInternalAdapter = (
 			}
 			return result;
 		});
+
+	const SWEEP_PAGE_DEFAULT_LIMIT = 100;
+
+	const afterSweepCursor = (after: string | undefined): Where[] =>
+		after ? [{ field: "id", value: after, operator: "gt" }] : [];
+
+	const sweepPageSize = (page: SweepPage | undefined) =>
+		page?.limit ?? SWEEP_PAGE_DEFAULT_LIMIT;
 
 	const withoutPausedSubscriptions = async (
 		invoices: DbInvoice[],
@@ -8337,12 +8346,20 @@ export const createInternalAdapter = (
 			usagePeriod?: { start: Date; end: Date; creditCutoff?: Date } | null,
 		) => createSubscriptionPeriodInvoice(subscriptionId, usagePeriod),
 
-		findSubscriptionsDueForRenewal: async (before) => {
-			const subscriptions = await findMany("subscriptions", [
-				{ field: "current_period_end", value: before, operator: "lte" },
-				{ field: "status", value: "ACTIVE" },
-				{ field: "test_clock_id", value: null },
-			]);
+		findSubscriptionsDueForRenewal: async (before, page) => {
+			const subscriptions = await findMany(
+				"subscriptions",
+				[
+					{ field: "current_period_end", value: before, operator: "lte" },
+					{ field: "status", value: "ACTIVE" },
+					{ field: "test_clock_id", value: null },
+					...afterSweepCursor(page?.after),
+				],
+				{
+					limit: sweepPageSize(page),
+					sortBy: { field: "id", direction: "asc" },
+				},
+			);
 			if (!subscriptions.length) return [];
 
 			const subscriptionIds = subscriptions.map((s) => s.id);
@@ -8372,12 +8389,20 @@ export const createInternalAdapter = (
 			});
 		},
 
-		findSubscriptionsWithExpiringTrials: async (before) => {
-			const subscriptions = await findMany("subscriptions", [
-				{ field: "trial_end", value: before, operator: "lte" },
-				{ field: "status", value: "TRIALING" },
-				{ field: "test_clock_id", value: null },
-			]);
+		findSubscriptionsWithExpiringTrials: async (before, page) => {
+			const subscriptions = await findMany(
+				"subscriptions",
+				[
+					{ field: "trial_end", value: before, operator: "lte" },
+					{ field: "status", value: "TRIALING" },
+					{ field: "test_clock_id", value: null },
+					...afterSweepCursor(page?.after),
+				],
+				{
+					limit: sweepPageSize(page),
+					sortBy: { field: "id", direction: "asc" },
+				},
+			);
 			if (!subscriptions.length) return [];
 
 			const subscriptionIds = subscriptions.map((s) => s.id);
@@ -9257,31 +9282,40 @@ export const createInternalAdapter = (
 			);
 		},
 
-		findInvoicesDueForAutoFinalize: async (before) => {
-			const dueByAttempt = await findMany("invoices", [
-				{ field: "status", value: InvoiceStatus.DRAFT },
-				{ field: "auto_advance", value: true },
-				{ field: "test_clock_id", value: null },
-				{ field: "next_payment_attempt", value: before, operator: "lte" },
-			]);
-			const dueByPeriod = await findMany("invoices", [
-				{ field: "status", value: InvoiceStatus.DRAFT },
-				{ field: "auto_advance", value: true },
-				{ field: "period_end", value: before, operator: "lte" },
-				{ field: "test_clock_id", value: null },
-			]);
+		findInvoicesDueForAutoFinalize: async (before, page) => {
+			const limit = sweepPageSize(page);
+			const due: DbInvoice[] = [];
+			let after = page?.after;
+			while (due.length < limit) {
+				const rows = await findMany(
+					"invoices",
+					[
+						{ field: "status", value: InvoiceStatus.DRAFT },
+						{ field: "auto_advance", value: true },
+						{ field: "test_clock_id", value: null },
+						...afterSweepCursor(after),
+						{
+							field: "next_payment_attempt",
+							value: before,
+							operator: "lte",
+							connector: "OR",
+						},
+						{
+							field: "period_end",
+							value: before,
+							operator: "lte",
+							connector: "OR",
+						},
+					],
+					{ limit, sortBy: { field: "id", direction: "asc" } },
+				);
+				due.push(...(await withoutPausedSubscriptions(rows)));
+				const last = rows.at(-1);
+				if (rows.length < limit || !last) break;
+				after = last.id;
+			}
 
-			const merged = new Map(
-				[...dueByAttempt, ...dueByPeriod].map((invoice) => [
-					invoice.id,
-					invoice,
-				]),
-			);
-
-			return buildInvoiceResponsesWithLines(
-				await withoutPausedSubscriptions([...merged.values()]),
-				findMany,
-			);
+			return buildInvoiceResponsesWithLines(due.slice(0, limit), findMany);
 		},
 
 		lockInvoice,

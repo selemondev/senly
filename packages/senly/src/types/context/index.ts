@@ -192,6 +192,8 @@ export type RequestStateWeakMap = WeakMap<object, unknown>;
 
 export type AdapterList<T> = Omit<T, "url">;
 
+export type SweepPage = { limit: number; after?: string };
+
 /** Prefixed `clock_…` test clock id copied from the customer at create. */
 export type TestClockRef = { test_clock_id: string | null };
 
@@ -843,7 +845,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		before: Date,
 		limit: number,
 	): Promise<InvoiceResponse[]>;
-	findInvoicesDueForAutoFinalize(before: Date): Promise<InvoiceResponse[]>;
+	findInvoicesDueForAutoFinalize(
+		before: Date,
+		page?: SweepPage,
+	): Promise<InvoiceResponse[]>;
 	updateInvoicePaymentAttempt(
 		invoice_id: string,
 		data: {
@@ -1583,9 +1588,13 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		payment_method_id: string,
 		status?: SubscriptionStatus,
 	): Promise<SubscriptionResponse[]>;
-	findSubscriptionsDueForRenewal(before: Date): Promise<SubscriptionResponse[]>;
+	findSubscriptionsDueForRenewal(
+		before: Date,
+		page?: SweepPage,
+	): Promise<SubscriptionResponse[]>;
 	findSubscriptionsWithExpiringTrials(
 		before: Date,
+		page?: SweepPage,
 	): Promise<SubscriptionResponse[]>;
 	findPausedSubscriptionsToResume(
 		before: Date,
