@@ -175,7 +175,7 @@ const paymentReceiptExample = {
 	receipt_number: "TK81AB2CDE",
 	account_reference: "INV-0042",
 	payer_name: "Jane Wanjiru",
-	payer_phone_number: "2547****5678",
+	payer_phone_number: "07••••5678",
 	status: "credited",
 	invoice_id: "in_01923f3a-7c2e-7000-8000-000000000042",
 	customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
@@ -546,7 +546,7 @@ export const creditPaymentReceipt = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"The receipt already went to another invoice or customer, is not yet confirmed with Safaricom, or the invoice cannot take the balance now",
+								"The receipt already went to an invoice, a customer or another payment, has conflicting confirmations, is not yet confirmed with Safaricom, or the invoice cannot take the balance now",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -555,6 +555,7 @@ export const creditPaymentReceipt = (rateLimiter: RateLimiters) =>
 										[
 											"PAYMENT_RECEIPT_ALREADY_APPLIED",
 											"PAYMENT_RECEIPT_UNVERIFIED",
+											"PAYMENT_RECEIPT_CONFLICTING",
 											"INVOICE_NOT_OPEN",
 											"INVOICE_PAYMENT_IN_PROGRESS",
 										],
@@ -575,7 +576,7 @@ export const creditPaymentReceipt = (rateLimiter: RateLimiters) =>
 													payment_intent_id: {
 														type: "string",
 														description:
-															"The in-progress payment on the invoice (INVOICE_PAYMENT_IN_PROGRESS)",
+															"The payment that already recorded the receipt (PAYMENT_RECEIPT_ALREADY_APPLIED), or the in-progress payment on the invoice (INVOICE_PAYMENT_IN_PROGRESS)",
 													},
 												},
 											},
