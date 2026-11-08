@@ -98,6 +98,7 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 		if (enable.isPending) return;
 		enable.mutate(id, {
 			onSuccess: (updated) => {
+				heading.current?.focus({ preventScroll: true });
 				toast.success({
 					title: "Endpoint enabled",
 					description: `${hostOf(updated.url)} receives new deliveries. Deliveries that failed while it was disabled stay failed.`,
