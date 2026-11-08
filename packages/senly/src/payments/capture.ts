@@ -74,8 +74,8 @@ const resolveCaptureTaxPortion = async (
 	}
 	return captureTaxPortion({
 		gross: paymentIntent.amount,
-		invoiceTotal: invoice.total,
-		invoiceTax: invoice.tax,
+		invoiceTotal: invoice.total - invoice.amount_credited,
+		invoiceTax: invoice.tax - invoice.tax_credited,
 		paidBefore: invoice.amount_paid,
 	});
 };

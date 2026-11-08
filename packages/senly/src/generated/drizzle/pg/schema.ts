@@ -15,6 +15,7 @@ export * from "./tables/benefit-oauth-links";
 export * from "./tables/benefits";
 export * from "./tables/checkout-session-line-items";
 export * from "./tables/checkout-sessions";
+export * from "./tables/credit-notes";
 export * from "./tables/customer-balance-transactions";
 export * from "./tables/customer-meter-credit-adjustments";
 export * from "./tables/customer-meter-credit-allocations";

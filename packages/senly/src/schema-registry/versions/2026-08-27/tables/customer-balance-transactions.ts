@@ -28,6 +28,8 @@ export const customerBalanceTransactionSchema = defineTable(
 					"REFUND_RETURNED",
 					"REFUND_RECLAIMED",
 					"ADJUSTMENT",
+					"CREDIT_NOTE",
+					"CREDIT_NOTE_VOID",
 				] as const,
 				{ enumName: "customer_balance_transaction_type" },
 			)

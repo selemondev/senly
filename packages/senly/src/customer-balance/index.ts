@@ -21,6 +21,8 @@ import {
 	balanceFundedPosting,
 	balanceReturnedPosting,
 	captureTaxPortion,
+	creditNoteCreditedPosting,
+	creditNoteVoidedPosting,
 	creditsDebitedPosting,
 	creditsGrantedPosting,
 	type LedgerGroup,
@@ -81,9 +83,11 @@ export interface CreditBalanceInput {
 		| "PRORATION_CREDIT"
 		| "PAYMENT_RECEIPT"
 		| "ADJUSTMENT"
-		| "REFUND_RETURNED";
+		| "REFUND_RETURNED"
+		| "CREDIT_NOTE";
 	amount: number;
 	tax?: number;
+	invoiceId?: string;
 	subscriptionId?: string;
 	paymentReceiptId?: string;
 	paymentIntentId?: string;
@@ -95,8 +99,10 @@ export interface CreditBalanceInput {
 
 export interface DebitBalanceInput {
 	customerId: string;
-	type: "ADJUSTMENT" | "REFUND";
+	type: "ADJUSTMENT" | "REFUND" | "CREDIT_NOTE_VOID";
 	amount: number;
+	tax?: number;
+	invoiceId?: string;
 	refundId?: string;
 	paymentIntentId?: string;
 	idempotencyKey?: string;
@@ -508,6 +514,13 @@ const creditPosting = (
 				creditsGrantedPosting({ amount: input.amount, sourceId });
 		case "REFUND_RETURNED":
 			return null;
+		case "CREDIT_NOTE":
+			return (sourceId) =>
+				creditNoteCreditedPosting({
+					amount: input.amount,
+					tax: input.tax ?? 0,
+					sourceId,
+				});
 	}
 };
 
@@ -535,6 +548,7 @@ export const creditBalance = async (
 			const movement: MovementInsert = {
 				type: input.type,
 				amount: input.amount,
+				invoiceId: input.invoiceId && stripPrefix(input.invoiceId),
 				subscriptionId:
 					input.type === "PRORATION_CREDIT"
 						? requireReference(
@@ -608,6 +622,7 @@ export const debitBalance = async (
 			const movement: MovementInsert = {
 				type: input.type,
 				amount: -input.amount,
+				invoiceId: input.invoiceId && stripPrefix(input.invoiceId),
 				paymentIntentId:
 					input.paymentIntentId && stripPrefix(input.paymentIntentId),
 				refundId:
@@ -645,7 +660,14 @@ export const debitBalance = async (
 				input.type === "ADJUSTMENT"
 					? (sourceId) =>
 							creditsDebitedPosting({ amount: input.amount, sourceId })
-					: null,
+					: input.type === "CREDIT_NOTE_VOID"
+						? (sourceId) =>
+								creditNoteVoidedPosting({
+									amount: input.amount,
+									tax: input.tax ?? 0,
+									sourceId,
+								})
+						: null,
 				writer,
 			);
 			return { transaction, event, created };
@@ -797,7 +819,7 @@ const applyToLockedInvoice = async (
 	}
 
 	const amountPaid = Number(invoice.amount_paid);
-	const total = Number(invoice.total);
+	const total = Number(invoice.total) - Number(invoice.amount_credited);
 	const applied = Math.min(balance, Number(invoice.amount_due), MAX_MOVEMENT);
 	if (applied <= 0) return unchanged;
 
@@ -820,7 +842,7 @@ const applyToLockedInvoice = async (
 	const tax = captureTaxPortion({
 		gross: applied,
 		invoiceTotal: total,
-		invoiceTax: Number(invoice.tax),
+		invoiceTax: Number(invoice.tax) - Number(invoice.tax_credited),
 		paidBefore: amountPaid,
 	});
 	const recorded = await recordMovement(
