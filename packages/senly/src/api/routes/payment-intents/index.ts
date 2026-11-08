@@ -133,7 +133,12 @@ const paymentIntentResponseOpenApiSchema: BetterCallOpenAPISchema = {
 			],
 		},
 		provider_transaction_id: { type: "string", nullable: true },
-		provider_metadata: { nullable: true },
+		provider_metadata: {
+			type: "object",
+			nullable: true,
+			description:
+				"M-PESA references: merchant_request_id, checkout_request_id, provider_receipt_number, result_code, result_desc and provider_callback_id, plus STK prompt state such as initiation_attempt and prompt_sent_at. Holds no payer name, phone number or raw callback body; GET /provider_callbacks/{id} returns the redacted body.",
+		},
 		idempotency_key: { type: "string", nullable: true },
 		description: { type: "string", nullable: true },
 		subscription_id: publicIdOpenApi("sub", { nullable: true }),

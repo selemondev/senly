@@ -40,6 +40,7 @@ import {
 } from "@/core/invoices/settle-invoice";
 import { C2B_STATUS_QUERY_AT_MS } from "@/core/payments/c2b-status-verification";
 import { postPaymentCapture } from "@/core/payments/capture";
+import { c2bPaymentMetadata } from "@/core/payments/provider-metadata";
 import type { PulledRecoveryOutcome } from "@/core/payments/pull-sweeper";
 import {
 	assertDarajaCallbackSourceNotBlocked,
@@ -540,9 +541,7 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 							{
 								status: PaymentIntentStatus.SUCCEEDED,
 								provider_transaction_id: result.callback.transaction_id,
-								provider_metadata: {
-									callback: result.callback,
-								},
+								provider_metadata: c2bPaymentMetadata(result.callback),
 								completed_at: new Date(result.callback.transaction_at * 1000),
 							},
 						);
@@ -634,9 +633,7 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 						status: TransactionStatus.COMPLETED,
 						payment_provider: PaymentProviders.DARAJA,
 						provider_reference: result.callback.transaction_id,
-						provider_metadata: {
-							callback: result.callback,
-						},
+						provider_metadata: c2bPaymentMetadata(result.callback),
 						description: `Daraja payment for invoice ${invoice.number}`,
 						metadata: {
 							invoice_number: invoice.number,
