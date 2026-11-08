@@ -1622,7 +1622,8 @@ export const expireCheckoutSession = (rateLimiter: RateLimiters) =>
 						throw new ApiError(
 							`Checkout session '${id}' is already '${existing.status}' and cannot be expired`,
 							"SESSION_NOT_OPEN",
-							400,
+							409,
+							{ status: existing.status },
 						);
 					}
 
