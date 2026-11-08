@@ -152,8 +152,6 @@ create unique index "cbt_proration_subscription_idx" on "customer_balance_transa
 
 create unique index "cbt_payment_receipt_idx" on "customer_balance_transactions" ("payment_receipt_id") where "type" = 'PAYMENT_RECEIPT';
 
-create unique index "cbt_invoice_void_returned_idx" on "customer_balance_transactions" ("invoice_id") where "type" = 'INVOICE_VOID_RETURNED';
-
 create unique index "cbt_refund_idx" on "customer_balance_transactions" ("refund_id") where "type" = 'REFUND';
 
 create unique index "cbt_refund_returned_idx" on "customer_balance_transactions" ("refund_id") where "type" = 'REFUND_RETURNED';

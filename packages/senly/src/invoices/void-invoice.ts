@@ -64,7 +64,7 @@ export interface UncollectibleInvoice {
 }
 
 export interface VoidedInvoice extends UncollectibleInvoice {
-	balanceEvent: EventResponse | null;
+	balanceEvents: EventResponse[];
 }
 
 export type InvoicePaymentCancellationReason =
@@ -224,7 +224,7 @@ export const voidInvoiceInTransaction = async (
 		invoiceId,
 		{ apiVersion: writer.apiVersion, requestId: writer.requestId },
 	);
-	return { ...voided, balanceEvent: returned?.event ?? null };
+	return { ...voided, balanceEvents: returned?.events ?? [] };
 };
 
 export const markInvoiceUncollectibleInTransaction = (
@@ -307,7 +307,7 @@ export const runVoidedInvoiceEffects = async (
 		voided.paymentIntents,
 		"invoice_voided",
 	);
-	await runCustomerBalanceEffects(context, { event: voided.balanceEvent });
+	await runCustomerBalanceEffects(context, { events: voided.balanceEvents });
 };
 
 export const runCanceledInvoicePaymentIntentEffects = async (
