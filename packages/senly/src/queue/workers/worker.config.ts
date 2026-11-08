@@ -52,6 +52,7 @@ import {
 import type { DarajaClient } from "@/core/providers/daraja/types";
 import { isDarajaPullConfigured } from "@/core/providers/daraja/utils";
 import type { WebhookDeliveryResponse } from "@/core/schemas";
+import { resolveBillingTimeZone } from "@/core/subscriptions/zoned-time";
 import {
 	failDeadTestClockAdvance,
 	runTestClockAdvance,
@@ -1093,12 +1094,33 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		});
 	});
 
+	const dueDateTimeZone = async (email: EmailJobData): Promise<string> => {
+		const invoiceId =
+			email.type === "invoice.reminder" ||
+			(email.type === "invoice.finalized" && email.data.due_date !== undefined)
+				? email.data.invoice_id
+				: null;
+		const invoiceZone = invoiceId
+			? await internalAdapter.findInvoiceBillingTimeZone(invoiceId)
+			: null;
+		return (
+			invoiceZone ??
+			resolveBillingTimeZone({
+				defaultTimeZone: deps.context.options.billingTimeZone,
+			})
+		);
+	};
+
 	const emailWorker = emailAdapter
 		? new Worker<EmailJobData>(
 				getQueueName("QUEUE_EMAIL", prefix),
 				async (job: Job<EmailJobData>) => {
 					const { type, to, data } = job.data;
-					const { subject, html, text } = buildEmailContent(type, data);
+					const { subject, html, text } = buildEmailContent(
+						type,
+						data,
+						await dueDateTimeZone(job.data),
+					);
 
 					try {
 						return await emailAdapter.send({
@@ -1220,8 +1242,9 @@ const formatKesMinorUnits = (minorUnits: number): string =>
 		maximumFractionDigits: 2,
 	}).format(minorUnits / KES_MINOR_UNITS_PER_SHILLING)}`;
 
-const formatDueDate = (dueDateUnixSeconds: number): string =>
+const formatDueDate = (dueDateUnixSeconds: number, timeZone: string): string =>
 	new Intl.DateTimeFormat("en-KE", {
+		timeZone,
 		year: "numeric",
 		month: "long",
 		day: "numeric",
@@ -1235,11 +1258,12 @@ const buildArrearsEmailBody = (args: {
 	amountDue: number;
 	paymentLink: string;
 	dueDate?: number;
+	timeZone: string;
 }): { html: string; text: string } => {
 	const amount = formatKesMinorUnits(args.amountDue);
 	const dueLine =
 		args.dueDate !== undefined
-			? `Due by ${formatDueDate(args.dueDate)}.`
+			? `Due by ${formatDueDate(args.dueDate, args.timeZone)}.`
 			: undefined;
 
 	const html = `<div style="font-family:sans-serif;color:#111827;line-height:1.6;">
@@ -1265,6 +1289,7 @@ const buildArrearsEmailBody = (args: {
 const buildEmailContent = (
 	type: EmailJobData["type"],
 	data: EmailJobData["data"],
+	timeZone: string,
 ): { subject: string; html: string; text: string } => {
 	switch (type) {
 		case "invoice.finalized": {
@@ -1284,6 +1309,7 @@ const buildEmailContent = (
 				amountDue: payload.amount_due,
 				paymentLink: payload.payment_link,
 				dueDate: payload.due_date,
+				timeZone,
 			});
 			return {
 				subject: `Invoice #${payload.invoice_number} — ${formatKesMinorUnits(payload.amount_due)} due`,
@@ -1315,6 +1341,7 @@ const buildEmailContent = (
 				amountDue: payload.amount_due,
 				paymentLink: payload.payment_link,
 				dueDate: payload.due_date,
+				timeZone,
 			});
 			return {
 				subject: stageCopy.subject,

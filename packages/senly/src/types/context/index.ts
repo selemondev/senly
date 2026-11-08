@@ -705,6 +705,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 
 	createInvoice(invoice: InvoiceCreateRequest): Promise<InvoiceResponse>;
 	findInvoiceById(invoice_id: string): Promise<InvoiceResponse | null>;
+	findInvoiceBillingTimeZone(invoice_id: string): Promise<string | null>;
 	findInvoiceByNumber(number: string): Promise<InvoiceResponse | null>;
 	findInvoicePaymentToken(invoice_id: string): Promise<string | null>;
 	findInvoiceByPaymentToken(token: string): Promise<InvoiceResponse | null>;
