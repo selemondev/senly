@@ -7,6 +7,7 @@ import type { PaymentError } from "@senly/errors/types";
 import { transitionRefund } from "@senly/machines/refund/refund.transition.machine";
 import {
 	AuditAction,
+	CheckoutSessionStatus,
 	EventsEnum,
 	InvoiceStatus,
 	RefundStatus,
@@ -32,8 +33,12 @@ import {
 	type VoidInvoiceWriter,
 	voidInvoiceInTransaction,
 } from "@/core/invoices/void-invoice";
-import { isReconciliationPending } from "@/core/payments/refund-reversal-claim";
+import {
+	isReconciliationPending,
+	REVERSAL_FAILURE_CONFIRMED_AT,
+} from "@/core/payments/refund-reversal-claim";
 import type {
+	CheckoutSessionResponse,
 	EventResponse,
 	RefundResponse,
 	SubscriptionResponse,
@@ -76,6 +81,10 @@ export type TestClockDeletion = {
 	paymentIntents: CanceledInvoicePaymentIntent[];
 	refunds: CanceledRefund[];
 	failedRefunds: (CanceledRefund & { lastError: PaymentError })[];
+	checkoutSessions: {
+		session: CheckoutSessionResponse;
+		event: EventResponse;
+	}[];
 };
 
 const moneyInFlight = (
@@ -144,6 +153,7 @@ export const deleteTestClockInTransaction = async (
 		paymentIntents: [],
 		refunds: [],
 		failedRefunds: [],
+		checkoutSessions: [],
 	};
 
 	const [inFlightIntent] = await findMany(
@@ -290,6 +300,47 @@ export const deleteTestClockInTransaction = async (
 	await eachById(
 		(after) =>
 			findMany(
+				"checkout_sessions",
+				[
+					onClock,
+					{ field: "status", value: CheckoutSessionStatus.OPEN },
+					...afterId(after),
+				],
+				page,
+			),
+		async (row) => {
+			const session = await internalAdapter.expireCheckoutSession(row.id);
+			if (!session) return;
+			const event = await internalAdapter.createEvent({
+				type: EventsEnum.CHECKOUT_SESSION_EXPIRED,
+				data: { checkout_session: session },
+				object_type: "checkout_session",
+				object_id: session.id,
+				api_version: writer.apiVersion,
+				request_id: writer.requestId ?? undefined,
+				idempotency_key: generateEventIdempotencyKey(
+					EventsEnum.CHECKOUT_SESSION_EXPIRED,
+					session.id,
+				),
+			});
+			await internalAdapter.createAuditLog({
+				action: AuditAction.UPDATE,
+				object_type: "checkout_session",
+				object_id: session.id,
+				changes: {
+					before: { status: CheckoutSessionStatus.OPEN },
+					after: { status: session.status },
+				},
+				api_version: writer.apiVersion,
+				...writer.audit,
+			});
+			deletion.checkoutSessions.push({ session, event });
+		},
+	);
+
+	await eachById(
+		(after) =>
+			findMany(
 				"payment_intents",
 				[
 					onClock,
@@ -351,7 +402,15 @@ export const deleteTestClockInTransaction = async (
 		const refund = await internalAdapter.updateRefundStatusIfCurrent(
 			current.id,
 			[RefundStatus.PROCESSING],
-			{ status: RefundStatus.FAILED, failed_at: now(), last_error: lastError },
+			{
+				status: RefundStatus.FAILED,
+				failed_at: now(),
+				last_error: lastError,
+				provider_metadata: {
+					...(current.provider_metadata as Record<string, unknown>),
+					[REVERSAL_FAILURE_CONFIRMED_AT]: now().getTime(),
+				},
+			},
 		);
 		if (!refund) {
 			throw moneyInFlight(clock.id, { type: "refund", id: current.id });
@@ -549,6 +608,26 @@ export const runTestClockDeletionEffects = async (
 								statusCode: 402,
 							},
 							details: { previousStatus },
+						}),
+					});
+				},
+			},
+		);
+	}
+	for (const { session, event } of deletion.checkoutSessions) {
+		await runPostCommitEffects(
+			{ context },
+			{
+				event,
+				scope: "checkout.session.expire",
+				task: async () => {
+					emitEvent(context, {
+						type: "checkout_session.expired",
+						data: buildEventData({
+							domain: "checkout_session",
+							action: "expired",
+							resource: session,
+							apiEvent: getApiEventMeta(event),
 						}),
 					});
 				},
