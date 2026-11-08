@@ -73,7 +73,14 @@ export const invoicePaymentTax = async (
 	const invoiceTotal = Number(invoice.total) - Number(invoice.amount_credited);
 	const invoiceTax = Number(invoice.tax) - Number(invoice.tax_credited);
 	const paidBefore = Number(invoice.amount_paid);
-	if (Number(invoice.amount_credited) === 0) {
+	const credited =
+		Number(invoice.amount_credited) !== 0 ||
+		Boolean(
+			await getAdapterOperations(adapter).findOne("credit_notes", [
+				{ field: "invoice_id", value: stripPrefix(invoice.id) },
+			]),
+		);
+	if (!credited) {
 		return captureTaxPortion({ gross, invoiceTotal, invoiceTax, paidBefore });
 	}
 	const owed = captureTaxPortion({
