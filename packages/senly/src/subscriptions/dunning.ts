@@ -57,7 +57,7 @@ export interface InvoicePaymentFailure {
 	pastDue: SubscriptionStatusChange | null;
 	dunningSubscriptionId: string | null;
 	retryClass: RetryClass;
-	attempt: number;
+	attempt: number | null;
 	nextAttemptAt: Date | null;
 	episodeEnd: Date;
 	zone: string;
@@ -299,7 +299,7 @@ export const recordInvoicePaymentFailure = async (
 			},
 		);
 	}
-	const attempt = invoice.attempt_count;
+	const attempt = collectionCharge ? invoice.attempt_count : null;
 	if (dunningSubscriptionId && !collectionCharge) {
 		nextAttemptAt =
 			invoice.next_payment_attempt === null

@@ -1680,7 +1680,7 @@ const buildEmailContent = (
 			}
 			const endsOn = formatZonedDate(payload.episode_end, payload.time_zone);
 			const nextLine =
-				payload.retry_class !== "stop" && payload.next_attempt_at !== null
+				payload.next_attempt_at !== null
 					? `Next M-PESA prompt: ${formatZonedDateTime(payload.next_attempt_at, payload.time_zone)}.`
 					: payload.payment_link
 						? `The invoice stays open until ${endsOn}; pay with the link below.`
@@ -1690,7 +1690,9 @@ const buildEmailContent = (
 				amountDue: payload.amount_due,
 				paymentLink: payload.payment_link,
 				details: [
-					`Attempt ${payload.attempt} of ${payload.max_attempts}.`,
+					...(payload.attempt === null
+						? []
+						: [`Attempt ${payload.attempt} of ${payload.max_attempts}.`]),
 					RETRY_CLASS_REASONS[payload.retry_class],
 					nextLine,
 				],
