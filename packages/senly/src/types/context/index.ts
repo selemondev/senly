@@ -221,6 +221,7 @@ export type TestClockResponse = {
 };
 /** Ties at the same `at` run in this union's order, then by id. */
 export type TestClockDueEvent =
+	| { type: "meter_credit_expiry"; at: Date; credit_id: string }
 	| { type: "renewal"; at: Date; subscription_id: string; period_end: string }
 	| { type: "trial_end"; at: Date; subscription_id: string }
 	| { type: "resume"; at: Date; subscription_id: string }

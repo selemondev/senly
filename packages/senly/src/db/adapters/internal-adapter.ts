@@ -2019,6 +2019,7 @@ const NON_TERMINAL_PAYMENT_INTENT_STATUSES = [
 	PaymentIntentStatus.REQUIRES_ACTION,
 ];
 const TEST_CLOCK_EVENT_ORDER: readonly TestClockDueEvent["type"][] = [
+	"meter_credit_expiry",
 	"renewal",
 	"trial_end",
 	"resume",
@@ -13028,6 +13029,37 @@ export const createInternalAdapter = (
 					type: "checkout_expiry",
 					at: checkout.expires_at,
 					checkout_session_id: addPrefix("checkout_sessions", checkout.id),
+				});
+			}
+
+			const creditExpiry = (
+				await findMany(
+					"customer_meter_credit_remainders",
+					[
+						onClock,
+						{ field: "expiry_due_at", value: notAfter, operator: "lte" },
+					],
+					{
+						sortBy: { field: "expiry_due_at", direction: "asc" },
+						limit: limitFor("meter_credit_expiry"),
+					},
+				)
+			).find(
+				(row) =>
+					!isSkipped(
+						"meter_credit_expiry",
+						row.customer_meter_credit_id,
+						row.expiry_due_at,
+					),
+			);
+			if (creditExpiry?.expiry_due_at) {
+				candidates.push({
+					type: "meter_credit_expiry",
+					at: creditExpiry.expiry_due_at,
+					credit_id: addPrefix(
+						"customer_meter_credits",
+						creditExpiry.customer_meter_credit_id,
+					),
 				});
 			}
 
