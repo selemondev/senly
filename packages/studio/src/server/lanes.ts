@@ -87,7 +87,7 @@ export const createStudioLanes = (input: {
 	const reference = createReferenceLane({
 		ctxPromise:
 			instance.$context ?? missingContext("its endpoint tree cannot be read"),
-		options: { pinnedVersion: input.apiVersion },
+		options: { pinnedVersion: input.apiVersion, readOnly: input.readOnly },
 	});
 
 	const domainLane = createDomainLane({
