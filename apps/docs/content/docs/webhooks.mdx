@@ -71,6 +71,7 @@ curl -X POST http://localhost:3000/api/billing/webhook-endpoints \
 
 - During the window every delivery carries two signatures, and a receiver that verifies either one accepts the delivery.
 - `expires_in_hours: 0` ends the previous secret at once.
+- A previous secret sealed under an earlier `SENLY_WEBHOOK_SECRET` ends at once, regardless of `expires_in_hours`.
 - A second rotation inside the window keeps only the newest previous secret.
 - The call accepts an `Idempotency-Key` header and returns the secret object with `previous_secret_expires_at` set to the end of the window.
 - `{ shared: true }` on an endpoint already on the instance secret changes nothing and returns the current state.
