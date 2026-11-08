@@ -1,5 +1,6 @@
 import { Button } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
+import { Skeleton } from "@senly/ui/skeleton";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Pencil, Plus, Trash2 } from "lucide-react";
@@ -270,7 +271,13 @@ const SubscriptionPeriodField = ({
 	return (
 		<Field
 			label="Period"
-			value={periodLabel(start, end, timeZone)}
+			value={
+				timeZone === undefined ? (
+					<Skeleton className="domain-line" />
+				) : (
+					periodLabel(start, end, timeZone)
+				)
+			}
 			title={timeZone}
 		/>
 	);
