@@ -577,7 +577,7 @@ create table "invoice_line_items" (
   "discount_id" uuid,
   "description" text collate pg_catalog.ucs_basic not null,
   "quantity" bigint not null,
-  "unit_amount" integer not null,
+  "unit_amount" bigint not null,
   "amount" bigint not null,
   "discount_amount" bigint not null default 0,
   "tax_amount" bigint not null default 0,
