@@ -49,7 +49,7 @@ Every movement writes one immutable balance transaction. A single transaction mo
 | `INVOICE_APPLIED`       | The balance pays part or all of an invoice.          |
 | `INVOICE_VOID_RETURNED` | An invoice the balance paid is voided.               |
 | `REFUND`                | A refund of balance money takes it from the balance. |
-| `REFUND_RETURNED`       | A refund from the balance fails or is canceled.      |
+| `REFUND_RETURNED`       | A refund from the balance is canceled.               |
 | `ADJUSTMENT`            | A grant or debit is made through the API.            |
 
 | Route                                      | Body or query                            | Returns                    |
@@ -221,7 +221,7 @@ curl -X POST http://localhost:3000/api/billing/payment_receipts/rcpt_01923f3a-7c
 - A receipt that already paid an invoice or went to another customer is refused with `PAYMENT_RECEIPT_ALREADY_APPLIED` (409); `context.invoice_id` or `context.customer_id` names where the money went.
 - An unverified receipt is refused with `PAYMENT_RECEIPT_UNVERIFIED` (409). Unverified money is never credited.
 
-A refund of a credited paybill payment takes the money from the customer's balance. When the balance has already been spent, the refund is refused with `CUSTOMER_BALANCE_INSUFFICIENT`.
+A refund of a credited paybill payment takes the money from the customer's balance. When the balance has already been spent, the refund is refused with `CUSTOMER_BALANCE_INSUFFICIENT`. A failed refund keeps the money out of the balance: `POST /refunds/:id/process` retries it, and `POST /refunds/:id/cancel` returns the amount with a `REFUND_RETURNED` transaction.
 
 ## External reversals
 
