@@ -55,6 +55,11 @@ import {
 import { syncSubscriptionBenefits } from "@/core/benefits/plan-change";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { nowUnix, realClock, runWithClock } from "@/core/context/clock";
+import {
+	type CustomerBalanceEffectsInput,
+	type InvoiceFinalizationBalance,
+	runCustomerBalanceEffects,
+} from "@/core/customer-balance";
 import { stripPrefix } from "@/core/db/utils";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import { assertDiscountAttachable } from "@/core/discounts/attachable";
@@ -593,7 +598,6 @@ const subscriptionExample = {
 	updated_at: null,
 	paused_at: null,
 	resumes_at: null,
-	unapplied_credit: 0,
 };
 
 export const createSubscription = (rateLimiter: RateLimiters) =>
@@ -1966,7 +1970,7 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 											type: "boolean",
 											default: true,
 											description:
-												"If canceling immediately, credit the unused portion of the current period. A period invoice still in draft is reduced to the used part and finalized in the same request. A paid period invoice credits the closing invoice, up to the amount paid net of refunds. The cancel is refused when the period invoice is open, uncollectible or void, when a proration invoice for the period is unpaid, or when the closing invoice cannot absorb the credit.",
+												"If canceling immediately, credit the unused portion of the current period. A period invoice still in draft is reduced to the used part and finalized in the same request. A paid period invoice credits the closing invoice, up to the amount paid net of refunds, and the part the closing invoice cannot absorb goes to the customer's balance. The cancel is refused when the period invoice is open, uncollectible or void, or when a proration invoice for the period is unpaid.",
 										},
 									},
 								},
@@ -2107,6 +2111,7 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 							existing.status !== SubscriptionStatus.INCOMPLETE
 								? requireSubscriptionQueues(ctx)
 								: null;
+						let balanceEffects: CustomerBalanceEffectsInput[] = [];
 
 						const { result, event } = await atomicStateChange(
 							ctx.context.adapter,
@@ -2120,10 +2125,14 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 									await ctx.context.internalAdapter.lockSubscription(id);
 									await emitSubscriptionStateChanged(ctx, existing.customer_id);
 									const canceled =
-										await ctx.context.internalAdapter.cancelSubscription(id, {
-											cancel_at_period_end,
-											prorate,
-										});
+										await ctx.context.internalAdapter.cancelSubscription(
+											id,
+											{ cancel_at_period_end, prorate },
+											{
+												apiVersion: ctx.context.version,
+												requestId: ctx.context.requestId,
+											},
+										);
 
 									if (!canceled) {
 										throw new ApiError(
@@ -2133,8 +2142,10 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 										);
 									}
 
-									const { proration_credit, ...subscription } = canceled;
+									const { proration_credit, balance_effects, ...subscription } =
+										canceled;
 									prorationCredit = proration_credit;
+									balanceEffects = balance_effects ? [balance_effects] : [];
 
 									const credited = proration_credit
 										? await ctx.context.internalAdapter.findInvoiceById(
@@ -2143,10 +2154,20 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 										: null;
 									if (credited?.status === InvoiceStatus.DRAFT) {
 										const invoiceId = stripPrefix(credited.id);
+										const finalizeBalance: InvoiceFinalizationBalance = {
+											apiVersion: ctx.context.version,
+											requestId: ctx.context.requestId,
+											events: [],
+										};
 										const finalized =
 											await ctx.context.internalAdapter.finalizeInvoice(
 												invoiceId,
+												undefined,
+												{ balance: finalizeBalance },
 											);
+										if (finalizeBalance.events.length > 0) {
+											balanceEffects.push({ events: finalizeBalance.events });
+										}
 										if (!finalized) {
 											throw new ApiError(
 												`Invoice '${credited.id}' left DRAFT status concurrently and can no longer be finalized`,
@@ -2297,6 +2318,9 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 										finalizedInvoice,
 									),
 							});
+						}
+						for (const effects of balanceEffects) {
+							await runCustomerBalanceEffects(ctx.context, effects);
 						}
 
 						if (result.status === "CANCELED") {

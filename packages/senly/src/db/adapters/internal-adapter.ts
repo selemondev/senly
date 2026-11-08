@@ -54,8 +54,12 @@ import {
 import { currentClock, now, realClock } from "@/core/context/clock";
 import {
 	applyBalanceOnFinalize,
+	applyBalanceToOpenInvoices,
+	creditBalance,
+	type CustomerBalanceEffectsInput,
 	type CustomerBalanceWriter,
 	type InvoiceFinalizationBalance,
+	lockOpenInvoicesForBalance,
 	returnAppliedBalance,
 } from "@/core/customer-balance";
 import type { ModelMap } from "@/core/db/hooks";
@@ -1043,10 +1047,6 @@ const subscriptionResponse = (
 		created_at: Math.floor(result.created_at.getTime() / 1000),
 		updated_at: toUnix(result.updated_at),
 		test_clock_id: testClockRef(result.test_clock_id),
-		unapplied_credit: Math.max(
-			0,
-			-(result.pending_proration_adjustment + result.pending_proration_tax),
-		),
 	};
 };
 
@@ -4639,11 +4639,16 @@ export const createInternalAdapter = (
 	};
 
 	const netPaidOnInvoice = async (invoice: DbInvoice) => {
-		if (invoice.amount_paid <= 0 || !invoice.payment_intent_id) return 0;
+		if (invoice.amount_paid <= 0) return 0;
+		const fromBalance = Math.min(
+			invoice.amount_paid,
+			Number(invoice.balance_applied),
+		);
+		if (!invoice.payment_intent_id) return fromBalance;
 		const intent = await findOne("payment_intents", [
 			{ field: "id", value: invoice.payment_intent_id },
 		]);
-		if (!intent) return 0;
+		if (intent?.status !== PaymentIntentStatus.SUCCEEDED) return fromBalance;
 		const refunds = await findMany("refunds", [
 			{ field: "payment_intent_id", value: intent.id },
 			{
@@ -4658,14 +4663,57 @@ export const createInternalAdapter = (
 		]);
 		return Math.min(
 			invoice.amount_paid,
-			intent.amount - refunds.reduce((sum, refund) => sum + refund.amount, 0),
+			fromBalance +
+				intent.amount -
+				refunds.reduce((sum, refund) => sum + refund.amount, 0),
 		);
+	};
+
+	const creditClosingProrationToBalance = async (
+		subscription: DbSubscription,
+		pendingNet: number,
+		pendingTax: number,
+		writer: { apiVersion: string; requestId?: string | null } | undefined,
+	): Promise<CustomerBalanceEffectsInput | null> => {
+		if (pendingNet + pendingTax >= 0) return null;
+		const effectiveWriter = writer ?? { apiVersion: DEFAULT_VERSION };
+		const target = {
+			customerId: subscription.customer_id,
+			subscriptionId: subscription.id,
+		};
+		await lockOpenInvoicesForBalance(internalAdapter, adapter, target);
+		const credited = await creditBalance(
+			internalAdapter,
+			adapter,
+			{
+				customerId: subscription.customer_id,
+				type: "PRORATION_CREDIT",
+				subscriptionId: subscription.id,
+				amount: -(pendingNet + pendingTax),
+				tax: Math.min(-(pendingNet + pendingTax), Math.max(0, -pendingTax)),
+				description: `Proration credit from subscription ${addPrefix("subscriptions", subscription.id)}`,
+			},
+			effectiveWriter,
+		);
+		if (!credited.created) return null;
+		await adjustPendingProration(subscription.id, -pendingNet, -pendingTax);
+		const applications = await applyBalanceToOpenInvoices(
+			internalAdapter,
+			adapter,
+			target,
+			effectiveWriter,
+		);
+		const events = credited.event
+			? [credited.event, ...applications.events]
+			: applications.events;
+		return events.length > 0 ? { events } : null;
 	};
 
 	const createSubscriptionPeriodInvoice = async (
 		subscriptionId: string,
 		usagePeriod?: { start: Date; end: Date; creditCutoff?: Date } | null,
-		closing?: { endedAt: Date; usageEnd: Date; keepUnplacedCredit: boolean },
+		closing?: { endedAt: Date; usageEnd: Date },
+		writer?: { apiVersion: string; requestId?: string | null },
 	) => {
 		return runWithTransaction(
 			adapter,
@@ -4892,9 +4940,17 @@ export const createInternalAdapter = (
 					closing &&
 					lineItemsData.every((line) => line.amount === 0) &&
 					((pendingNet === 0 && pendingTax === 0) ||
-						(closing.keepUnplacedCredit && pendingNet + pendingTax < 0))
+						pendingNet + pendingTax < 0)
 				) {
-					return null;
+					return {
+						invoice: null,
+						balanceEffects: await creditClosingProrationToBalance(
+							subscription,
+							pendingNet,
+							pendingTax,
+							writer,
+						),
+					};
 				}
 
 				if (!closing) {
@@ -4905,7 +4961,7 @@ export const createInternalAdapter = (
 						{ field: "proration_purpose", value: null },
 					]);
 					if (periodInvoice) {
-						return null;
+						return { invoice: null, balanceEffects: null };
 					}
 				}
 
@@ -5070,16 +5126,6 @@ export const createInternalAdapter = (
 									(pendingTax * appliedGross) / pendingGross,
 								);
 					appliedNet = appliedGross - appliedTax;
-					if (
-						closing &&
-						!closing.keepUnplacedCredit &&
-						appliedGross !== pendingGross
-					) {
-						throw new CodedError(
-							"Canceling now needs the closing invoice to absorb the subscription's full proration credit, and a finalized invoice is never lowered. Cancel without prorate.",
-							"PRORATION_CREDIT_NOT_SUPPORTED",
-						);
-					}
 					if (appliedNet !== 0 || appliedTax !== 0) {
 						lineItemsData.push({
 							price_id: null,
@@ -5161,7 +5207,18 @@ export const createInternalAdapter = (
 					);
 					await linkPendingProrationRedemptions(subscriptionId, invoice.id);
 				}
-				return buildInvoiceResponseWithLines(invoice, findMany);
+				const balanceEffects = closing
+					? await creditClosingProrationToBalance(
+							subscription,
+							pendingNet - appliedNet,
+							pendingTax - appliedTax,
+							writer,
+						)
+					: null;
+				return {
+					invoice: await buildInvoiceResponseWithLines(invoice, findMany),
+					balanceEffects,
+				};
 			},
 			{ requireTransaction: true },
 		);
@@ -7883,10 +7940,10 @@ export const createInternalAdapter = (
 			subscriptionId: string,
 			data?: SubscriptionCancelRequest & {
 				cancel_at?: number;
-				keep_unplaced_credit?: boolean;
 				end_at_period_end?: boolean;
 				defer_final_invoice?: boolean;
 			},
+			writer?: { apiVersion: string; requestId?: string | null },
 		) => {
 			const current = await findOne("subscriptions", [
 				{ field: "id", value: subscriptionId },
@@ -8075,6 +8132,8 @@ export const createInternalAdapter = (
 
 			let prorationCredit: SubscriptionProrationCredit | null = null;
 
+			let balanceEffects: CustomerBalanceEffectsInput | null = null;
+
 			if (
 				result.ended_at &&
 				current.status !== SubscriptionStatus.TRIALING &&
@@ -8134,15 +8193,17 @@ export const createInternalAdapter = (
 							{ final_invoice_due_at: finalInvoiceDueAt },
 						)) ?? result;
 				} else {
-					const closingInvoice = await createSubscriptionPeriodInvoice(
+					const closed = await createSubscriptionPeriodInvoice(
 						subscriptionId,
 						undefined,
 						{
 							endedAt: result.ended_at,
 							usageEnd: billedUsageEnd(result) ?? result.ended_at,
-							keepUnplacedCredit: data?.keep_unplaced_credit ?? false,
 						},
+						writer,
 					);
+					balanceEffects = closed.balanceEffects;
+					const closingInvoice = closed.invoice;
 					if (creditedOnClosing > 0 && closingInvoice) {
 						prorationCredit = {
 							invoice_id: closingInvoice.id,
@@ -8161,6 +8222,7 @@ export const createInternalAdapter = (
 			return {
 				...subscriptionResponse(result, items, prices),
 				proration_credit: prorationCredit,
+				balance_effects: balanceEffects,
 			};
 		},
 
@@ -8721,12 +8783,17 @@ export const createInternalAdapter = (
 			});
 		},
 
-		createRenewalInvoice: (
+		createRenewalInvoice: async (
 			subscriptionId: string,
 			usagePeriod?: { start: Date; end: Date; creditCutoff?: Date } | null,
-		) => createSubscriptionPeriodInvoice(subscriptionId, usagePeriod),
+		) =>
+			(await createSubscriptionPeriodInvoice(subscriptionId, usagePeriod))
+				.invoice,
 
-		createFinalSubscriptionInvoice: async (subscriptionId: string) => {
+		createFinalSubscriptionInvoice: async (
+			subscriptionId: string,
+			writer?: { apiVersion: string; requestId?: string | null },
+		) => {
 			const claimed = await update(
 				"subscriptions",
 				[
@@ -8737,11 +8804,15 @@ export const createInternalAdapter = (
 				{ final_invoice_due_at: null },
 			);
 			if (!claimed?.ended_at) return null;
-			return createSubscriptionPeriodInvoice(subscriptionId, undefined, {
-				endedAt: claimed.ended_at,
-				usageEnd: billedUsageEnd(claimed) ?? claimed.ended_at,
-				keepUnplacedCredit: true,
-			});
+			return createSubscriptionPeriodInvoice(
+				subscriptionId,
+				undefined,
+				{
+					endedAt: claimed.ended_at,
+					usageEnd: billedUsageEnd(claimed) ?? claimed.ended_at,
+				},
+				writer,
+			);
 		},
 
 		findSubscriptionRenewalDueAt: async (subscriptionId) => {
