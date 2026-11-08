@@ -1473,10 +1473,12 @@ export const useMeterUsage = (
 export const useUsageEventList = (
 	client: DomainClient,
 	query: UsageEventListQueryInput,
+	enabled = true,
 ): UseQueryResult<UsageEventList, Error> =>
 	useQuery({
 		queryKey: studioQueryKeys.domain.usageEvents(client.id, query),
 		queryFn: ({ signal }) => client.listUsageEvents(query, signal),
+		enabled,
 		placeholderData: keepPreviousData,
 		staleTime: 5_000,
 		retry: retryTransportOnly,

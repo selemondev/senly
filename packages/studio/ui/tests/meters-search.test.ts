@@ -87,7 +87,9 @@ describe("the usage period", () => {
 	});
 
 	it("reads whole UTC days with the To day included", () => {
-		expect(usagePeriodQuery(CUSTOMER, "2026-09-01", "2026-09-30")).toEqual({
+		expect(
+			usagePeriodQuery(CUSTOMER, "2026-09-01", "2026-09-30", "UTC"),
+		).toEqual({
 			state: "ready",
 			query: {
 				customer: CUSTOMER,
@@ -96,7 +98,7 @@ describe("the usage period", () => {
 			},
 		});
 		expect(
-			usagePeriodQuery(CUSTOMER, "2026-09-30", "2026-09-30"),
+			usagePeriodQuery(CUSTOMER, "2026-09-30", "2026-09-30", "UTC"),
 		).toMatchObject({
 			state: "ready",
 			query: { end: "2026-10-01T00:00:00.000Z" },
@@ -104,14 +106,16 @@ describe("the usage period", () => {
 	});
 
 	it("waits for a customer, and names a period it cannot send", () => {
-		expect(usagePeriodQuery(null, "2026-09-01", "2026-09-30")).toEqual({
+		expect(usagePeriodQuery(null, "2026-09-01", "2026-09-30", "UTC")).toEqual({
 			state: "idle",
 		});
-		expect(usagePeriodQuery(CUSTOMER, "2026-09-30", "2026-09-01")).toEqual({
+		expect(
+			usagePeriodQuery(CUSTOMER, "2026-09-30", "2026-09-01", "UTC"),
+		).toEqual({
 			state: "invalid",
 			to: "Choose a To date on or after the From date",
 		});
-		expect(usagePeriodQuery(CUSTOMER, "", "2026-02-30")).toEqual({
+		expect(usagePeriodQuery(CUSTOMER, "", "2026-02-30", "UTC")).toEqual({
 			state: "invalid",
 			from: "Enter a date",
 			to: "Enter a date",
