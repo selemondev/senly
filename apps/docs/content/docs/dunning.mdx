@@ -3,13 +3,15 @@ title: Dunning
 description: The retry schedule for failed automatic M-PESA charges, retry classes, prompt hours, emails, invoice reminders and errors.
 ---
 
-After an automatic M-PESA charge on a subscription invoice fails, dunning sends up to four timed prompts by default, emails the customer at each step, and ends with the subscription `UNPAID` and the invoice `uncollectible`.
+After an automatic M-PESA charge on a subscription invoice fails, dunning retries it with up to three more prompts by default, emails the customer at each step, and ends with the subscription `UNPAID` and the invoice `UNCOLLECTIBLE`.
 
 ## Schedule
 
-A subscription invoice charged automatically by M-PESA gets up to 4 prompts after the first failure, at day offsets `[1, 3, 5, 7]` by default. `retryDelaysDays` changes the offsets: 1 to 8 entries, each a whole number of days from 1 to 30.
+The failed renewal charge is attempt 1. `retryDelaysDays` holds one entry per attempt, `[1, 3, 5, 7]` by default: each entry is the wait after that attempt fails, and the last entry is the wait before `UNPAID`. With the defaults, attempts 2, 3 and 4 are prompts about 1, 4 and 9 days after the first failure, and the subscription turns `UNPAID` 16 days after it. `retryDelaysDays` takes 1 to 8 entries, each a whole number of days from 1 to 30.
 
-The whole episode never runs past the first failure plus the sum of the offsets, 16 days with the default offsets. After the last attempt the subscription becomes `UNPAID`, the invoice turns `uncollectible`, and the subscription's benefits are revoked.
+The whole episode never runs past the first failure plus the sum of the entries. When no prompt hour is left before that end, the remaining attempts are spent without a prompt. At the end the subscription becomes `UNPAID`, the invoice turns `UNCOLLECTIBLE`, and the subscription's benefits are revoked.
+
+Renewal and dunning charges carry `metadata.dunning_attempt` on their payment intent. A failed payment the customer starts from the payment link or `POST /invoices/:id/pay` leaves the schedule unchanged.
 
 The invoice's `attempt_count` and `next_payment_attempt` fields show the schedule.
 
@@ -29,7 +31,7 @@ Each failure's result code picks the next prompt:
 
 ## Prompt hours
 
-Every prompt lands between 08:00 and 20:00 in the subscription's billing time zone. `retryHours` sets the hours in whole hours; the top-level `billingTimeZone` option sets the zone, and `Africa/Nairobi` applies when it is unset.
+Every prompt lands between 08:00 and 20:00 in the subscription's billing time zone. `retryHours` sets the hours in whole hours; the top-level `billingTimeZone` option sets the zone, and `Africa/Nairobi` applies when it is unset. A prompt due outside those hours, for example after a queue outage, waits for the next opening.
 
 A prompt time moved into the window lands in its first 60 minutes, spread per invoice by `spreadMinutes`.
 
@@ -45,7 +47,7 @@ The `invoice.payment_retry_upcoming` event fires at the reminder time whether or
 
 ## Invoice reminders
 
-An invoice sent for manual payment gets reminders before, at and after the due date at `invoiceReminders.offsetsDays`, `[-3, 0, 3]` by default. Each reminder lands inside the prompt hours. The invoice turns `uncollectible` after `invoiceReminders.uncollectibleAfterDays`, 7 by default.
+An invoice sent for manual payment gets reminders before, at and after the due date at `invoiceReminders.offsetsDays`, `[-3, 0, 3]` by default. Each reminder lands inside the prompt hours. The invoice turns `UNCOLLECTIBLE` after `invoiceReminders.uncollectibleAfterDays`, 7 by default, and never sooner than one hour after its last reminder.
 
 ## Configuration
 

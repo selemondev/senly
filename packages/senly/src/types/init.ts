@@ -101,7 +101,7 @@ export type SenlyOptions = {
 	/** M-PESA retry schedule, prompt hours and emails for failed subscription payments. */
 	dunning?:
 		| {
-				/** Whole days to wait after each failed attempt, 1 to 8 entries of 1 to 30; defaults to [1, 3, 5, 7]. */
+				/** Whole days to wait after each failed attempt, the failed renewal charge being attempt 1 and the last entry the wait before UNPAID; 1 to 8 entries of 1 to 30, defaults to [1, 3, 5, 7]. */
 				retryDelaysDays?: number[];
 				/** Local hours between which retry prompts run, end exclusive; defaults to { start: 8, end: 20 }. */
 				retryHours?: { start: number; end: number };
