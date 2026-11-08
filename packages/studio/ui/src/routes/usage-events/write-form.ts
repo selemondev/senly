@@ -113,6 +113,9 @@ export const validateUsageEventCreate = (
 			meter.aggregation === "UNIQUE_COUNT" ? [] : [meter.property],
 		),
 	);
+	const unique = new Set(
+		[...counted].filter((property) => !numeric.has(property)),
+	);
 	const keys = new Set<string>();
 	const entries = new Map<string, string | number>();
 	const rowErrors: Record<string, string> = {};
@@ -128,7 +131,7 @@ export const validateUsageEventCreate = (
 				`The key "${key}" is already set above. Rename it, or remove this row.`;
 		} else if (numeric.has(key) && !WHOLE.test(text)) {
 			valueErrors[row.id] = WHOLE_NUMBER;
-		} else entries.set(key, propertyValue(text));
+		} else entries.set(key, unique.has(key) ? text : propertyValue(text));
 		if (key !== "") keys.add(key);
 	}
 	const missing = [...counted].find((property) => !keys.has(property));
