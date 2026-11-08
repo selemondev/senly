@@ -3544,36 +3544,19 @@ export const createInternalAdapter = (
 					const invoiceSubscriptions = new Map(
 						invoices.map((invoice) => [invoice.id, invoice.subscription_id]),
 					);
-					const lines = (
-						await findAllInvoiceLines(findMany, [
-							{
-								field: "invoice_id",
-								value: [...invoiceSubscriptions.keys()],
-								operator: "in",
-							},
-							{ field: "period_end", value: period.start, operator: "gt" },
-							{ field: "period_start", value: period.end, operator: "lt" },
-						])
-					).filter((line) => line.price_id);
-					const linePriceIds = [
-						...new Set(lines.map((line) => line.price_id!)),
-					];
-					const meteredPrices = new Map(
-						(linePriceIds.length > 0
-							? await findMany(
-									"prices",
-									[
-										{ field: "id", value: linePriceIds, operator: "in" },
-										{ field: "type", value: "METERED" },
-									],
-									{ limit: linePriceIds.length },
-								)
-							: []
-						).map((price) => [price.id, price.meter_id]),
-					);
+					const lines = await findAllInvoiceLines(findMany, [
+						{
+							field: "invoice_id",
+							value: [...invoiceSubscriptions.keys()],
+							operator: "in",
+						},
+						{ field: "meter_id", value: meterIds, operator: "in" },
+						{ field: "period_end", value: period.start, operator: "gt" },
+						{ field: "period_start", value: period.end, operator: "lt" },
+					]);
 					for (const line of lines) {
 						addWindow(
-							meteredPrices.get(line.price_id!),
+							line.meter_id,
 							invoiceSubscriptions.get(line.invoice_id) ?? null,
 							line.period_start,
 							line.period_end,
@@ -4459,6 +4442,7 @@ export const createInternalAdapter = (
 					await create("invoice_line_items", {
 						invoice_id: invoice.id,
 						price_id: line.price_id,
+						meter_id: line.meter_id ?? null,
 						discount_id: chargeLines[index]?.discountable
 							? appliedDiscountId
 							: null,

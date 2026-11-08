@@ -18,6 +18,7 @@ import {
 import { currencyType } from "../enums";
 import { discountSchema } from "./discounts";
 import { invoiceSchema } from "./invoices__payment-intents";
+import { meterSchema } from "./meters";
 import { priceSchema } from "./prices__products";
 import { subscriptionItemSchema } from "./subscription-items";
 
@@ -28,6 +29,7 @@ export const invoiceLineItemSchema: any = pgTable(
 		invoiceId: uuid("invoice_id").notNull(),
 		subscriptionItemId: uuid("subscription_item_id"),
 		priceId: uuid("price_id"),
+		meterId: uuid("meter_id"),
 		discountId: uuid("discount_id"),
 		description: text("description").notNull(),
 		quantity: bigint("quantity", { mode: "number" }).notNull(),
@@ -77,6 +79,11 @@ export const invoiceLineItemSchema: any = pgTable(
 			columns: [table.discountId],
 			foreignColumns: [discountSchema.id],
 			name: "invoice_line_items_discount_id_discounts_id_fk_3",
+		}).onDelete("set null"),
+		foreignKey({
+			columns: [table.meterId],
+			foreignColumns: [meterSchema.id],
+			name: "invoice_line_items_meter_id_meters_id_fk_4",
 		}).onDelete("set null"),
 		index("invoice_line_items_invoice_idx").on(table.invoiceId),
 		index("invoice_line_items_subscription_item_idx").on(
