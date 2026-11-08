@@ -65,6 +65,7 @@ export const BENEFIT_TYPE_LABELS: Record<BenefitType, string> = {
 	DISCORD: "Discord role",
 	GITHUB_REPOSITORY: "GitHub repository",
 	SLACK_CONNECT: "Slack Connect",
+	LIMIT: "Limit",
 };
 
 export const benefitTypeLabel = (type: BenefitType): string =>

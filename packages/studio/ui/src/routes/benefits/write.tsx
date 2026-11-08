@@ -98,6 +98,8 @@ const FIELD_ORDER: readonly string[] = [
 	"repository",
 	"permission",
 	"channelId",
+	"limitKey",
+	"limitValue",
 	"form",
 ];
 
@@ -402,6 +404,12 @@ const PropertyFields = ({
 					</Field>
 				) : null}
 				{visible.has("channelId") ? box("channelId", { mono: true }) : null}
+				{visible.has("limitKey")
+					? box("limitKey", { mono: true, placeholder: "seats" })
+					: null}
+				{visible.has("limitValue")
+					? box("limitValue", { numeric: true, placeholder: "5" })
+					: null}
 			</div>
 		</div>
 	);

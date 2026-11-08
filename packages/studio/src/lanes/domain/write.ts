@@ -56,6 +56,7 @@ import type {
 	CustomerState,
 	CustomerStateBenefit,
 	CustomerStateGrant,
+	CustomerStateLimit,
 	CustomerSummary,
 	DeliveryStatus,
 	DeliverySummary,
@@ -430,12 +431,49 @@ const sdkCustomerStateSchema = z.object({
 					}),
 				),
 			}),
+			z.object({
+				...sdkCustomerStateBase,
+				type: z.literal("LIMIT"),
+				key: z.string(),
+				limit: z.number().int(),
+			}),
 		]),
 	),
+	limits: z
+		.array(
+			z.object({
+				key: z.string(),
+				limit: z.number().int(),
+				source: z.discriminatedUnion("kind", [
+					z.object({ kind: z.literal("benefit"), benefit_id: z.string() }),
+					z.object({
+						kind: z.literal("override"),
+						subscription_id: z.string(),
+						override_id: z.string(),
+					}),
+				]),
+			}),
+		)
+		.default([]),
 });
 
 type SdkCustomerState = z.infer<typeof sdkCustomerStateSchema>;
 type SdkCustomerStateBenefit = SdkCustomerState["benefits"][number];
+
+const toCustomerStateLimit = (
+	entry: SdkCustomerState["limits"][number],
+): CustomerStateLimit => ({
+	key: entry.key,
+	limit: entry.limit,
+	source:
+		entry.source.kind === "benefit"
+			? { kind: "benefit", benefitId: entry.source.benefit_id }
+			: {
+					kind: "override",
+					subscriptionId: entry.source.subscription_id,
+					overrideId: entry.source.override_id,
+				},
+});
 
 const toCustomerStateGrant = (
 	grant: z.infer<typeof sdkCustomerStateGrantSchema>,
@@ -495,6 +533,13 @@ const toCustomerStateBenefit = (
 			};
 		case "FILE_DOWNLOADS":
 			return { ...base, type: "FILE_DOWNLOADS", files: benefit.files };
+		case "LIMIT":
+			return {
+				...base,
+				type: "LIMIT",
+				key: benefit.key,
+				limit: benefit.limit,
+			};
 		default:
 			return {
 				...base,
@@ -543,6 +588,7 @@ export const customerState = async (
 		version: answer.data.version,
 		generatedAt: isoFromUnix(answer.data.generated_at),
 		benefits: answer.data.benefits.map(toCustomerStateBenefit),
+		limits: answer.data.limits.map(toCustomerStateLimit),
 	};
 };
 

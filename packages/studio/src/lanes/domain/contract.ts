@@ -485,6 +485,7 @@ export const benefitTypeSchema = z.enum([
 	"DISCORD",
 	"GITHUB_REPOSITORY",
 	"SLACK_CONNECT",
+	"LIMIT",
 ]);
 export type BenefitType = z.infer<typeof benefitTypeSchema>;
 
@@ -632,14 +633,35 @@ export const customerStateBenefitSchema = z.discriminatedUnion("type", [
 			}),
 		),
 	}),
+	z.object({
+		...customerStateBenefitBase,
+		type: z.literal("LIMIT"),
+		key: z.string(),
+		limit: z.number().int(),
+	}),
 ]);
 export type CustomerStateBenefit = z.infer<typeof customerStateBenefitSchema>;
+
+const customerStateLimitSchema = z.object({
+	key: z.string(),
+	limit: z.number().int(),
+	source: z.discriminatedUnion("kind", [
+		z.object({ kind: z.literal("benefit"), benefitId: z.string() }),
+		z.object({
+			kind: z.literal("override"),
+			subscriptionId: z.string(),
+			overrideId: z.string(),
+		}),
+	]),
+});
+export type CustomerStateLimit = z.infer<typeof customerStateLimitSchema>;
 
 export const customerStateSchema = z.object({
 	customerId: z.string(),
 	version: z.number().int(),
 	generatedAt: z.string(),
 	benefits: z.array(customerStateBenefitSchema),
+	limits: z.array(customerStateLimitSchema).optional(),
 });
 export type CustomerState = z.infer<typeof customerStateSchema>;
 
