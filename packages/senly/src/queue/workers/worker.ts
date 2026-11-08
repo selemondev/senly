@@ -5195,6 +5195,18 @@ const sendDunningReminder = async (
 	) {
 		return;
 	}
+	const { startedAt: dunningStartedAt } = await resolveInvoiceDunningState(
+		internalAdapter,
+		invoice.id,
+		dunningPolicyOf(context),
+	);
+	if (
+		dunningStartedAt &&
+		invoice.next_payment_attempt * 1000 >=
+			dunningEpisodeEnd(dunningStartedAt, context.dunning).getTime()
+	) {
+		return;
+	}
 	const nextPaymentAttempt = invoice.next_payment_attempt;
 	const finalAttempt = data.attempt === maxAttempts;
 	const requestId = `job:${job.id}`;
