@@ -36,6 +36,8 @@ A delivery body holds the event fields `id`, `object`, `type`, `timestamp`, `obj
 
 By default, every endpoint signs its deliveries with `SENLY_WEBHOOK_SECRET` from `.env`, and a receiver verifies deliveries with that one secret. A new endpoint has no secret of its own; its response shows `shared_secret: true`.
 
+`SENLY_WEBHOOK_SECRET`, or the `secret` option in `createSenly`, is base64 or base64url of 24 to 64 bytes, with or without the `whsec_` prefix. Any other value stops the server at startup with `500 INVALID_INSTANCE_WEBHOOK_SECRET`; the error details name the source in `details.source`.
+
 A secret of its own is the option for a receiver outside the app:
 
 - `secret: "generate"` at create time has Senly generate the secret: 32 random bytes as `whsec_` plus base64.

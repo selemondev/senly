@@ -2,6 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import {
 	API_ERROR_GUIDANCE,
+	InvalidInstanceWebhookSecretError,
 	SenlyError,
 	TestClockAdvanceFailedError,
 	TestClockNotFoundError,
@@ -10,6 +11,7 @@ import {
 import { SENLY_BASE_ERROR_CODES } from "@senly/errors/base-error-codes";
 import { buildSchema } from "@senly/schema/engine";
 import { env, isDevelopment, isProductionEnv } from "@senly/std-env";
+import { findWebhookSecretProblem } from "@senly/webhooks";
 
 import { SENLY_SCHEMA_VERSION } from "@/core/db/schema";
 import { resolveSenlyTablesAtVersion } from "@/core/schema-registry";
@@ -332,6 +334,16 @@ export const initSenly = <Options extends SenlyOptions>(
 		throw new SenlyError(
 			"Both 'SENLY_WEBHOOK_SECRET' env variable and 'secret' option are set. Please use only one to avoid conflicts.",
 		);
+	}
+
+	const secretProblem = findWebhookSecretProblem(
+		options.secret ?? env.SENLY_WEBHOOK_SECRET ?? "",
+	);
+	if (secretProblem !== undefined) {
+		throw new InvalidInstanceWebhookSecretError({
+			source: options.secret === undefined ? "SENLY_WEBHOOK_SECRET" : "secret",
+			problem: secretProblem,
+		});
 	}
 
 	if (options.tax?.vatBasis === "accrual") {

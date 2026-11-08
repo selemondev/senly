@@ -1,6 +1,11 @@
 import { Buffer } from "node:buffer";
 import { randomBytes } from "node:crypto";
 
+import {
+	WEBHOOK_SECRET_MAX_BYTES,
+	WEBHOOK_SECRET_MIN_BYTES,
+} from "@senly/webhooks";
+
 import { addPrefix } from "@/core/db/utils";
 import type { WebhookEndpointSecretResponse } from "@/core/schemas";
 import { sealSecret } from "@/core/security/secret-box";
@@ -9,8 +14,6 @@ import type { WebhookEndpointSigningState } from "@/core/types/context";
 
 const SECRET_PREFIX = "whsec_";
 const GENERATED_SECRET_BYTES = 32;
-const MIN_IMPORTED_SECRET_BYTES = 24;
-const MAX_IMPORTED_SECRET_BYTES = 64;
 const BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/;
 
 export const sealWebhookSecret = (
@@ -27,8 +30,8 @@ export const isValidWebhookSecret = (value: string): boolean => {
 	if (!BASE64_PATTERN.test(encoded)) return false;
 	const bytes = Buffer.from(encoded, "base64");
 	if (
-		bytes.length < MIN_IMPORTED_SECRET_BYTES ||
-		bytes.length > MAX_IMPORTED_SECRET_BYTES
+		bytes.length < WEBHOOK_SECRET_MIN_BYTES ||
+		bytes.length > WEBHOOK_SECRET_MAX_BYTES
 	) {
 		return false;
 	}
