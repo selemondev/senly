@@ -3070,6 +3070,24 @@ export const createInternalAdapter = (
 		return item !== undefined;
 	};
 
+	const expireMeterCreditUnlessHeld = async (
+		lock: DbCustomerMeterCreditBalance,
+		remainder: DbCustomerMeterCreditRemainder,
+		at: Date,
+	): Promise<{
+		remainder: DbCustomerMeterCreditRemainder;
+		expired: number;
+	}> => {
+		if (
+			meterCreditLiveAfter(remainder, at) ||
+			remainder.remaining <= 0 ||
+			(await meterCreditAwaitsRenewal(remainder))
+		) {
+			return { remainder, expired: 0 };
+		}
+		return expireMeterCreditIfDue(lock, remainder, at);
+	};
+
 	const restoreMeterCreditsForInvoice = async (invoiceId: string) => {
 		const consumptions = await findEveryRow(
 			"customer_meter_credit_consumptions",
@@ -3163,7 +3181,7 @@ export const createInternalAdapter = (
 					});
 				}
 				at ??= await customerNow(remainder.test_clock_id);
-				await expireMeterCreditIfDue(lock, remainder, at);
+				await expireMeterCreditUnlessHeld(lock, remainder, at);
 			}
 		}
 	};
@@ -10844,7 +10862,7 @@ export const createInternalAdapter = (
 					give,
 					idempotencyKey,
 				);
-				await expireMeterCreditIfDue(
+				await expireMeterCreditUnlessHeld(
 					lock,
 					await writeMeterCreditRemainder(remainder, {
 						remaining: remainder.remaining + give,
@@ -10945,18 +10963,50 @@ export const createInternalAdapter = (
 			throw new Error("Meter credit grant retry exhausted");
 		},
 
-		findMeterCreditsDueForExpiry: async (before, limit) =>
+		findMeterCreditsDueForExpiry: async (before, limit, after) =>
 			(
 				await findMany(
 					"customer_meter_credit_remainders",
 					[
 						{ field: "test_clock_id", value: null },
 						{ field: "expiry_due_at", value: before, operator: "lte" },
+						...(after
+							? [
+									{
+										field: "expiry_due_at",
+										value: after.expiry_due_at,
+										operator: "gte",
+									} as const,
+									{
+										field: "expiry_due_at",
+										value: after.expiry_due_at,
+										operator: "gt",
+										connector: "OR",
+									} as const,
+									{
+										field: "id",
+										value: after.id,
+										operator: "gt",
+										connector: "OR",
+									} as const,
+								]
+							: []),
 					],
 					{ limit, sortBy: { field: "expiry_due_at", direction: "asc" } },
 				)
-			).map((remainder) =>
-				addPrefix("customer_meter_credits", remainder.customer_meter_credit_id),
+			).flatMap((remainder) =>
+				remainder.expiry_due_at === null
+					? []
+					: [
+							{
+								credit_id: addPrefix(
+									"customer_meter_credits",
+									remainder.customer_meter_credit_id,
+								),
+								expiry_due_at: remainder.expiry_due_at,
+								id: remainder.id,
+							},
+						],
 			),
 
 		expireMeterCredit: async (creditId) =>
@@ -10977,13 +11027,7 @@ export const createInternalAdapter = (
 				const remainder = await findMeterCreditRemainder(
 					found.customer_meter_credit_id,
 				);
-				if (await meterCreditAwaitsRenewal(remainder)) {
-					return {
-						customer_id: addPrefix("customers", remainder.customer_id),
-						expired: 0,
-					};
-				}
-				const { expired } = await expireMeterCreditIfDue(
+				const { expired } = await expireMeterCreditUnlessHeld(
 					lock,
 					remainder,
 					await customerNow(remainder.test_clock_id),
