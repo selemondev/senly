@@ -1,3 +1,4 @@
+import { createWorkerLog } from "@senly/logger";
 import type { ConnectionOptions, JobsOptions, QueueOptions } from "bullmq";
 import { isRedisInstance, Queue } from "bullmq";
 
@@ -95,7 +96,14 @@ export const createQueues = (
 				retentionConfig: retention,
 			}),
 		};
-		queues[key] = new Queue(name, queueOptions);
+		const queue = new Queue(name, queueOptions);
+		queue.on("error", (error) => {
+			createWorkerLog({
+				queue: { queueName: key },
+				outcome: "failed",
+			}).error(error, { error: { message: error.message } });
+		});
+		queues[key] = queue;
 	}
 
 	return queues;
