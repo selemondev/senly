@@ -21,6 +21,7 @@ import {
 	listPortalInvoices,
 	listPortalPaymentMethods,
 	listPortalSubscriptions,
+	listPortalUsage,
 	payPortalInvoice,
 	portalSummary,
 	resumePortalSubscription,
@@ -29,6 +30,8 @@ import {
 import {
 	createPortalSession,
 	requirePortalSession,
+	retrievePortalSession,
+	revokePortalSession,
 } from "@/core/customer-portal/session";
 import {
 	type CustomerPortalInvoiceListRequest,
@@ -44,6 +47,7 @@ import {
 	customerPortalPaymentMethodResponseSchema,
 	customerPortalSessionCreateRequestSchema,
 	customerPortalSessionCreateResponseSchema,
+	customerPortalSessionRetrieveRequestSchema,
 	customerPortalSubscriptionRequestSchema,
 	customerPortalTokenRequestSchema,
 } from "@/core/schemas";
@@ -98,7 +102,7 @@ const errorResponse = (
 
 const tokenErrors = {
 	"401": errorResponse(
-		"The portal session expired",
+		"The portal session expired or was revoked",
 		["CUSTOMER_PORTAL_SESSION_EXPIRED"],
 		"authentication_error",
 	),
@@ -134,7 +138,7 @@ export const createCustomerPortalSession = (rateLimiter: RateLimiters) =>
 					summary: "Create a customer portal session",
 					tags: [TAG],
 					description:
-						"Create a signed portal token for one customer. The response carries the token and the portal page URL. The token expires after expires_in seconds (default 3600, from 300 to 86400).",
+						"Create a portal session for one customer. The response carries the signed token and the portal page URL; the token is shown only here. The session expires after expires_in seconds (default 3600, from 300 to 86400).",
 					responses: {
 						"201": {
 							description: "Portal session created",
@@ -151,6 +155,72 @@ export const createCustomerPortalSession = (rateLimiter: RateLimiters) =>
 		},
 		async (ctx) =>
 			ctx.json(await createPortalSession(ctx, ctx.body), { status: 201 }),
+	);
+
+const sessionNotFound = errorResponse("Portal session not found", [
+	"CUSTOMER_PORTAL_SESSION_NOT_FOUND",
+]);
+
+export const retrieveCustomerPortalSession = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/customer_portal/sessions/:id",
+		{
+			method: "GET",
+			operationId: "retrieveCustomerPortalSession",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: customerPortalSessionRetrieveRequestSchema,
+			metadata: {
+				openapi: openapi({
+					summary: "Retrieve a customer portal session",
+					tags: [TAG],
+					description:
+						"Retrieve a portal session without its token: its customer, expiry and revocation time.",
+					responses: {
+						"200": {
+							description: "Portal session retrieved",
+							headers: { ...commonHeaders },
+							content: ref("CustomerPortalSession"),
+						},
+						"404": sessionNotFound,
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => ctx.json(await retrievePortalSession(ctx, ctx.params.id)),
+	);
+
+export const revokeCustomerPortalSession = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/customer_portal/sessions/:id/revoke",
+		{
+			method: "POST",
+			operationId: "revokeCustomerPortalSession",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: customerPortalSessionRetrieveRequestSchema,
+			metadata: {
+				openapi: openapi({
+					summary: "Revoke a customer portal session",
+					tags: [TAG],
+					description:
+						"End a portal session before it expires; its token answers 401 from then on. Revoking a revoked session returns it unchanged.",
+					responses: {
+						"200": {
+							description: "Portal session revoked",
+							headers: { ...commonHeaders },
+							content: ref("CustomerPortalSession"),
+						},
+						"404": sessionNotFound,
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => ctx.json(await revokePortalSession(ctx, ctx.params.id)),
 	);
 
 export const retrieveCustomerPortal = (rateLimiter: RateLimiters) =>
@@ -514,5 +584,37 @@ export const setCustomerPortalDefaultPaymentMethod = (
 			return ctx.json(
 				await setPortalDefaultPaymentMethod(ctx, portal, ctx.params.id),
 			);
+		},
+	);
+
+export const listCustomerPortalUsage = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/customer_portal/:token/usage",
+		{
+			method: "GET",
+			operationId: "listCustomerPortalUsage",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: customerPortalTokenRequestSchema,
+			metadata: {
+				openapi: openapi({
+					summary: "List usage per meter",
+					tags: [TAG],
+					description:
+						"List measured usage, available credits and billable usage for each meter on the customer's active, trialing and past-due subscriptions, over each subscription's current period.",
+					parameters: [tokenParameter],
+					responses: {
+						"200": {
+							description: "Usage listed",
+							headers: { ...commonHeaders },
+							content: listRef("CustomerPortalMeterUsage"),
+						},
+						...tokenErrors,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const portal = await requirePortalSession(ctx, ctx.params.token);
+			return ctx.json(await listPortalUsage(ctx, portal));
 		},
 	);

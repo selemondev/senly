@@ -9,7 +9,8 @@ const SubscriptionItemIdSchema = publicIdSchema("si");
 const PaymentMethodIdSchema = publicIdSchema("pm");
 const PriceIdSchema = publicIdSchema("price");
 const ProductIdSchema = publicIdSchema("prod");
-const CustomerPortalSessionIdSchema = z.string().regex(/^cps_[0-9a-f]{32}$/);
+const CustomerPortalSessionIdSchema = publicIdSchema("cps");
+const MeterIdSchema = publicIdSchema("mtr");
 const TimestampSchema = z.number().int();
 const TokenSchema = z.string().min(1).max(256);
 
@@ -33,15 +34,24 @@ export const customerPortalSessionCreateRequestSchema = z.object({
 		.optional(),
 });
 
-export const customerPortalSessionCreateResponseSchema = z.object({
+export const customerPortalSessionRetrieveRequestSchema = z.object({
+	id: CustomerPortalSessionIdSchema,
+});
+
+export const customerPortalSessionResponseSchema = z.object({
 	id: CustomerPortalSessionIdSchema,
 	object: z.literal("customer_portal_session"),
 	customer_id: CustomerIdSchema,
 	expires_at: TimestampSchema,
+	revoked_at: TimestampSchema.nullable(),
 	created_at: TimestampSchema,
-	token: z.string(),
-	url: z.string(),
 });
+
+export const customerPortalSessionCreateResponseSchema =
+	customerPortalSessionResponseSchema.extend({
+		token: z.string(),
+		url: z.string(),
+	});
 
 export const customerPortalTokenRequestSchema = z.object({
 	token: TokenSchema,
@@ -163,6 +173,21 @@ const CustomerPortalSubscriptionSchema = z.object({
 export const customerPortalSubscriptionResponseSchema =
 	CustomerPortalSubscriptionSchema;
 
+const CustomerPortalMeterUsageSchema = z.object({
+	object: z.literal("meter_usage"),
+	meter_id: MeterIdSchema,
+	meter_name: z.string(),
+	subscription_id: SubscriptionIdSchema,
+	period_start: TimestampSchema,
+	period_end: TimestampSchema,
+	measured_usage: z.number().int().nonnegative(),
+	available_credits: z.number().int().nonnegative(),
+	billable_usage: z.number().int().nonnegative(),
+});
+
+export const customerPortalMeterUsageResponseSchema =
+	CustomerPortalMeterUsageSchema;
+
 export type CustomerPortalSessionCreateRequest = z.infer<
 	typeof customerPortalSessionCreateRequestSchema
 >;
@@ -183,4 +208,10 @@ export type CustomerPortalInvoice = z.infer<
 >;
 export type CustomerPortalSubscription = z.infer<
 	typeof customerPortalSubscriptionResponseSchema
+>;
+export type CustomerPortalSessionResponse = z.infer<
+	typeof customerPortalSessionResponseSchema
+>;
+export type CustomerPortalMeterUsage = z.infer<
+	typeof customerPortalMeterUsageResponseSchema
 >;

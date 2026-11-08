@@ -61,5 +61,6 @@ export default defineTableVersionManifest({
 		"provider_callbacks",
 		"invoice_number_sequences",
 		"entitlement_overrides",
+		"customer_portal_sessions",
 	],
 });
