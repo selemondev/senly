@@ -422,6 +422,12 @@ export const UsageEventsListPage = (): ReactElement => {
 					</div>
 				</div>
 			</div>
+			{(dates.draft.from === "" && dates.draft.to === "") ||
+			timeZone === null ? null : (
+				<p className="meter-usage__caption">
+					Dates in <span translate="no">{timeZone}</span>
+				</p>
+			)}
 			{dates.toError === undefined ? null : (
 				<p id={toErrorId} className="usage-date-error">
 					{dates.toError}
