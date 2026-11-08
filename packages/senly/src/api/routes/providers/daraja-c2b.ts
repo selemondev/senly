@@ -65,6 +65,7 @@ import {
 	buildC2BConfirmationFromPull,
 	processC2BConfirmation,
 	processC2BValidation,
+	settlesC2BConfirmation,
 } from "@/core/providers/daraja/process";
 import { isSimulatorRequest } from "@/core/providers/daraja/simulator/deliver";
 import {
@@ -284,7 +285,8 @@ const assertDarajaCallbackIp = (clientIp: string | null): string => {
 
 type C2BProcessResult = Awaited<ReturnType<typeof processC2BConfirmation>>;
 
-type C2BConfirmationAtomicResult = {
+type C2BConfirmationSettled = {
+	kind: "settled";
 	receipt: PaymentReceiptRecord;
 	paymentIntent: PaymentIntentResponse | null;
 	transaction: TransactionResponse | null;
@@ -293,6 +295,16 @@ type C2BConfirmationAtomicResult = {
 	events: CreateEventInput[];
 	invoicePayment: InvoicePaymentOutcome;
 };
+
+type C2BConfirmationUnsettled = {
+	kind: "unsettled";
+	receipt: PaymentReceiptRecord;
+	created: boolean;
+};
+
+type C2BConfirmationAtomicResult =
+	| C2BConfirmationSettled
+	| C2BConfirmationUnsettled;
 
 // STRUCTURAL: `rawBody` is whatever Safaricom posted, stored verbatim as the receipt's audit payload.
 const buildC2BReceiptInput = (
@@ -395,10 +407,47 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 							existingReceipt.payment_intent_id,
 						)
 					: null;
-				const ensureResult: InvoicePaymentIntentEnsureResult =
+				const recordedSucceeded =
 					recordedPaymentIntent?.status === PaymentIntentStatus.SUCCEEDED &&
 					recordedPaymentIntent.provider_transaction_id ===
-						result.callback.transaction_id
+						result.callback.transaction_id;
+
+				if (
+					!recordedSucceeded &&
+					!settlesC2BConfirmation(invoice, result.callback)
+				) {
+					if (!existingReceipt) {
+						return {
+							kind: "unsettled",
+							created: true,
+							receipt: await ctx.context.internalAdapter.createPaymentReceipt({
+								...buildC2BReceiptInput(result, ctx.body),
+								matched_invoice_id: undefined,
+								payment_intent_id: undefined,
+								transaction_record_id: undefined,
+							}),
+						};
+					}
+					if (!existingReceipt.raw_payload.verification) {
+						return {
+							kind: "unsettled",
+							created: false,
+							receipt: existingReceipt,
+						};
+					}
+					const verified = buildC2BReceiptInput(result, ctx.body);
+					return {
+						kind: "unsettled",
+						created: false,
+						receipt: await ctx.context.internalAdapter.updatePaymentReceipt(
+							existingReceipt.id,
+							{ amount: verified.amount, raw_payload: verified.raw_payload },
+						),
+					};
+				}
+
+				const ensureResult: InvoicePaymentIntentEnsureResult =
+					recordedPaymentIntent && recordedSucceeded
 						? {
 								paymentIntent: recordedPaymentIntent,
 								created: false,
@@ -665,6 +714,7 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 					(await ctx.context.internalAdapter.findInvoiceById(invoice.id));
 
 				return {
+					kind: "settled",
 					receipt,
 					paymentIntent,
 					transaction,
@@ -675,10 +725,14 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 				};
 			},
 			event: (confirmation) =>
-				confirmation ? primaryC2BEvent(confirmation.events) : null,
+				confirmation?.kind === "settled"
+					? primaryC2BEvent(confirmation.events)
+					: null,
 			afterEvent: async ({ result: confirmation, event }) => {
 				const primaryKey = event.idempotency_key;
-				for (const eventInput of confirmation?.events ?? []) {
+				const events =
+					confirmation?.kind === "settled" ? confirmation.events : [];
+				for (const eventInput of events) {
 					if (eventInput.idempotency_key === primaryKey) {
 						continue;
 					}
@@ -734,6 +788,17 @@ const settleMatchedDarajaC2BPayment = async (
 			},
 		);
 		return null;
+	}
+
+	if (confirmation.kind === "unsettled") {
+		ctx.context.logger.warn(
+			"Daraja C2B payment no longer pays its invoice's amount due; stored the receipt unmatched and settled nothing",
+			{
+				transactionId: result.callback.transaction_id,
+				billRefNumber: result.callback.bill_ref_number,
+			},
+		);
+		return confirmation;
 	}
 
 	if (confirmation.invoicePayment) {
@@ -794,7 +859,9 @@ export const settleC2BConfirmationBody = async (
 			result,
 			result.callback.normalized_msisdn ?? result.callback.msisdn,
 		);
-		return confirmation ? "recovered" : "duplicate";
+		if (!confirmation) return "duplicate";
+		if (confirmation.kind === "settled") return "recovered";
+		return confirmation.created ? "unmatched" : "duplicate";
 	}
 
 	if (result.duplicate) {
@@ -1505,21 +1572,33 @@ export const receiveDarajaC2BConfirmation = () =>
 							result,
 							paymentPhoneNumber,
 						);
-						callbackOutcome = confirmation
-							? {
-									...confirmationFields,
-									outcome: confirmation.duplicate
-										? ProviderCallbackOutcome.DUPLICATE
-										: ProviderCallbackOutcome.PROCESSED,
-									payment_receipt_id: confirmation.receipt.id,
-									payment_intent_id:
-										confirmation.paymentIntent?.id ?? result.payment_intent_id,
-								}
-							: {
-									...confirmationFields,
-									outcome: ProviderCallbackOutcome.REFUSED,
-									outcome_code: "conflicting_confirmations",
-								};
+						if (!confirmation) {
+							callbackOutcome = {
+								...confirmationFields,
+								outcome: ProviderCallbackOutcome.REFUSED,
+								outcome_code: "conflicting_confirmations",
+							};
+						} else if (confirmation.kind === "unsettled") {
+							callbackOutcome = {
+								...confirmationFields,
+								outcome: confirmation.created
+									? ProviderCallbackOutcome.UNMATCHED
+									: ProviderCallbackOutcome.DUPLICATE,
+								payment_receipt_id: confirmation.receipt.id,
+								payment_intent_id:
+									confirmation.receipt.payment_intent_id ?? undefined,
+							};
+						} else {
+							callbackOutcome = {
+								...confirmationFields,
+								outcome: confirmation.duplicate
+									? ProviderCallbackOutcome.DUPLICATE
+									: ProviderCallbackOutcome.PROCESSED,
+								payment_receipt_id: confirmation.receipt.id,
+								payment_intent_id:
+									confirmation.paymentIntent?.id ?? result.payment_intent_id,
+							};
+						}
 					} else {
 						callbackOutcome = {
 							...confirmationFields,
