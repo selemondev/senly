@@ -1,12 +1,15 @@
 import {
+	EventsEnum,
 	InvoiceStatus,
 	PaymentIntentStatus,
 	PaymentProviders,
 	RefundReason,
+	RefundStatus,
 	Transaction,
 	TransactionStatus,
 } from "@senly/shared";
 
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { runInSavepoint, runWithTransaction } from "@/core/context";
 import { realClock, runWithClock } from "@/core/context/clock";
@@ -34,11 +37,15 @@ import {
 	refundStatusResultJobId,
 } from "@/core/queue/queues/jobs";
 import type {
+	EventResponse,
 	InvoiceResponse,
 	PaymentIntentResponse,
 	TransactionResponse,
 } from "@/core/schemas";
-import { REFUND_CONSUMING_STATUSES } from "@/core/schemas";
+import {
+	computeRefundableAmount,
+	REFUND_CONSUMING_STATUSES,
+} from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
 
@@ -504,7 +511,7 @@ const settleReversedPayment = async (
 	const { internalAdapter, adapter } = context;
 	const paymentIntentId = transaction.payment_intent_id;
 	const found = await internalAdapter.findPaymentIntentById(paymentIntentId);
-	const reversal = await runWithClock(
+	const settled = await runWithClock(
 		await resolveRowClock(internalAdapter, found?.test_clock_id ?? null),
 		() =>
 			runWithTransaction(
@@ -517,69 +524,125 @@ const settleReversedPayment = async (
 					const existing = await internalAdapter.findRefundByProviderReference(
 						transaction.provider_reference,
 					);
-					const consumed = await internalAdapter.sumRefundAmountByPaymentIntent(
+					const inFlight = await internalAdapter.sumRefundAmountByPaymentIntent(
 						paymentIntentId,
-						REFUND_CONSUMING_STATUSES,
+						[RefundStatus.PENDING, RefundStatus.PROCESSING],
 					);
-					const recordable =
-						intent?.status === PaymentIntentStatus.SUCCEEDED &&
-						(existing
-							? existing.reason === RefundReason.EXTERNAL_REVERSAL &&
-								stripPrefix(existing.payment_intent_id) ===
-									stripPrefix(intent.id)
-							: consumed === 0);
+					const refundable = intent
+						? computeRefundableAmount(
+								intent.amount,
+								await internalAdapter.sumRefundAmountByPaymentIntent(
+									paymentIntentId,
+									REFUND_CONSUMING_STATUSES,
+								),
+							)
+						: 0;
+					const alreadyRecorded =
+						existing?.reason === RefundReason.EXTERNAL_REVERSAL &&
+						stripPrefix(existing.payment_intent_id) ===
+							stripPrefix(paymentIntentId);
+					const skipReason =
+						intent?.status !== PaymentIntentStatus.SUCCEEDED
+							? "payment_not_succeeded"
+							: existing
+								? alreadyRecorded
+									? null
+									: "provider_reference_in_use"
+								: inFlight > 0
+									? "refund_in_flight"
+									: refundable <= 0
+										? "nothing_refundable"
+										: null;
 					const recorded =
-						intent && recordable
+						intent && !existing && !skipReason
 							? await recordExternalReversal(
 									internalAdapter,
 									adapter,
 									{
 										paymentIntentId: intent.id,
 										providerReference: transaction.provider_reference,
-										amount: intent.amount,
+										amount: refundable,
 										transactionMetadata: statusResult,
 									},
 									{ apiVersion: context.version, requestId: context.requestId },
 								)
 							: null;
+
+					let reversedEvent: EventResponse | null = null;
 					if (!recorded?.reversedTransaction) {
 						const current = await internalAdapter.findTransactionById(
 							transaction.id,
 						);
 						if (current?.status === TransactionStatus.COMPLETED) {
-							await internalAdapter.updateTransactionStatus(current.id, {
-								status: TransactionStatus.REVERSED,
-								provider_metadata: {
-									...current.provider_metadata,
-									...statusResult,
+							const reversed = await internalAdapter.updateTransactionStatus(
+								current.id,
+								{
+									status: TransactionStatus.REVERSED,
+									provider_metadata: {
+										...current.provider_metadata,
+										...statusResult,
+										...(alreadyRecorded && existing
+											? {
+													external_reversal: {
+														refund_id: existing.id,
+														provider_reference: transaction.provider_reference,
+													},
+												}
+											: {}),
+									},
 								},
-							});
+							);
+							const idempotencyKey = generateEventIdempotencyKey(
+								EventsEnum.TRANSACTION_REVERSED,
+								reversed.id,
+							);
+							reversedEvent = (await internalAdapter.findEventByIdempotencyKey(
+								idempotencyKey,
+							))
+								? null
+								: await internalAdapter.createEvent({
+										type: EventsEnum.TRANSACTION_REVERSED,
+										data: { transaction: reversed },
+										object_type: "transaction",
+										object_id: reversed.id,
+										api_version: context.version,
+										request_id: context.requestId,
+										idempotency_key: idempotencyKey,
+									});
 						}
 					}
 					await recordStatusResult();
-					return recorded;
+					return {
+						recorded,
+						skipReason,
+						events: [
+							...(recorded?.events ?? []),
+							...(reversedEvent ? [reversedEvent] : []),
+						],
+					};
 				},
 				{ requireTransaction: true },
 			),
 	);
 
-	if (!reversal) {
+	if (settled.skipReason) {
 		context.logger.warn(
-			"Daraja transaction status reports a payment reversed that Senly refunds already cover or that has not succeeded; marked the transaction REVERSED and recorded no external reversal",
+			"Daraja transaction status reports a payment reversed; marked the transaction REVERSED and recorded no external reversal",
 			{
 				code: "DARAJA_REVERSAL_NOT_RECORDED",
+				reason: settled.skipReason,
 				transactionId: transaction.id,
 				paymentIntentId,
 			},
 		);
 	}
-	for (const event of reversal?.events ?? []) {
+	for (const event of settled.events) {
 		await runPostCommitEffects(
 			{ context },
 			{ event, scope: "transaction.external_reversal" },
 		);
 	}
-	return reversal;
+	return settled.recorded;
 };
 
 // STRUCTURAL: takes the raw body from the shared callback route; the transaction-status decoder types it.

@@ -11,7 +11,7 @@ import {
 
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runWithTransaction } from "@/core/context";
-import { now } from "@/core/context/clock";
+import { now, nowUnix } from "@/core/context/clock";
 import {
 	debitBalance,
 	isBalanceFundingIntent,
@@ -75,7 +75,8 @@ export const recordExternalReversal = async (
 				if (
 					existing.reason === RefundReason.EXTERNAL_REVERSAL &&
 					stripPrefix(existing.payment_intent_id) ===
-						stripPrefix(input.paymentIntentId)
+						stripPrefix(input.paymentIntentId) &&
+					(input.amount === undefined || input.amount === existing.amount)
 				) {
 					return {
 						refund: existing,
@@ -109,6 +110,18 @@ export const recordExternalReversal = async (
 					400,
 				);
 			}
+			if (input.reversedAt) {
+				const reversedAt = Math.floor(input.reversedAt.getTime() / 1000);
+				const paidAt = intent.completed_at ?? intent.created_at;
+				if (reversedAt > nowUnix() || reversedAt < paidAt) {
+					throw new ApiError(
+						`reversed_at must be between the payment time ${paidAt} and now`,
+						"VALIDATION_ERROR",
+						400,
+						{ param: "reversed_at", location: "body" },
+					);
+				}
+			}
 
 			const refundable = computeRefundableAmount(
 				intent.amount,
@@ -117,6 +130,23 @@ export const recordExternalReversal = async (
 					REFUND_CONSUMING_STATUSES,
 				),
 			);
+			if (refundable <= 0) {
+				const reversal = (
+					await internalAdapter.findRefundsByPaymentIntent(intent.id)
+				).find(
+					(refund) =>
+						refund.reason === RefundReason.EXTERNAL_REVERSAL &&
+						refund.status === RefundStatus.SUCCEEDED,
+				);
+				if (reversal) {
+					throw new ApiError(
+						`Payment intent ${intent.id} is already reversed by refund ${reversal.id}`,
+						"PAYMENT_INTENT_ALREADY_REVERSED",
+						409,
+						{ refund_id: reversal.id },
+					);
+				}
+			}
 			const amount = input.amount ?? refundable;
 			if (amount <= 0 || amount > refundable) {
 				throw new ApiError(
@@ -126,33 +156,10 @@ export const recordExternalReversal = async (
 				);
 			}
 
-			const payment = (
-				await internalAdapter.findTransactionsByPaymentIntent(intent.id)
-			).find(
-				(transaction) =>
-					transaction.type === Transaction.PAYMENT &&
-					transaction.status === TransactionStatus.COMPLETED,
-			);
 			const reversedBefore =
 				await internalAdapter.sumRefundAmountByPaymentIntent(intent.id, [
 					RefundStatus.SUCCEEDED,
 				]);
-			const reversedTransaction =
-				payment && reversedBefore + amount >= intent.amount
-					? await internalAdapter.updateTransactionStatus(payment.id, {
-							status: TransactionStatus.REVERSED,
-							provider_metadata: {
-								...(payment.provider_metadata as Record<
-									string,
-									unknown
-								> | null),
-								...input.transactionMetadata,
-								external_reversal: {
-									provider_reference: input.providerReference,
-								},
-							},
-						})
-					: null;
 
 			const fromBalance =
 				customer === null ? 0 : Math.min(Number(customer.balance), amount);
@@ -170,6 +177,31 @@ export const recordExternalReversal = async (
 					reversed_at: input.reversedAt ?? now(),
 				},
 			});
+
+			const payment = (
+				await internalAdapter.findTransactionsByPaymentIntent(intent.id)
+			).find(
+				(transaction) =>
+					transaction.type === Transaction.PAYMENT &&
+					transaction.status === TransactionStatus.COMPLETED,
+			);
+			const reversedTransaction =
+				payment && reversedBefore + amount >= intent.amount
+					? await internalAdapter.updateTransactionStatus(payment.id, {
+							status: TransactionStatus.REVERSED,
+							provider_metadata: {
+								...(payment.provider_metadata as Record<
+									string,
+									unknown
+								> | null),
+								...input.transactionMetadata,
+								external_reversal: {
+									refund_id: refund.id,
+									provider_reference: input.providerReference,
+								},
+							},
+						})
+					: null;
 
 			const debit =
 				fromBalance > 0
