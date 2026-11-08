@@ -10648,12 +10648,14 @@ export const createInternalAdapter = (
 						},
 					);
 					if (!opened) return null;
-					const application = await applyBalanceOnFinalize(
-						internalAdapter,
-						adapter,
-						{ invoiceId: opened.id },
-						options?.balance ?? { apiVersion: DEFAULT_VERSION },
-					);
+					const application = options?.balance?.skip
+						? null
+						: await applyBalanceOnFinalize(
+								internalAdapter,
+								adapter,
+								{ invoiceId: opened.id },
+								options?.balance ?? { apiVersion: DEFAULT_VERSION },
+							);
 					if (application) options?.balance?.events.push(...application.events);
 					const result = application?.invoice ?? opened;
 					if (result.amount_due > 0) {

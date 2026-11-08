@@ -1,10 +1,5 @@
 import { ApiError } from "@senly/errors";
-import {
-	AuditAction,
-	AuditActor,
-	CheckoutSessionMode,
-	EventsEnum,
-} from "@senly/shared";
+import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
 
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
@@ -16,11 +11,6 @@ import {
 	claimCheckoutDiscount,
 	recordCheckoutDiscountRedemption,
 } from "@/core/checkout/session-discount";
-import {
-	type CheckoutSubscriptionStart,
-	runCheckoutSubscriptionEffects,
-	startCheckoutSubscription,
-} from "@/core/checkout/subscription-checkout";
 import { nowUnix } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import type { CheckoutSessionResponse } from "@/core/schemas";
@@ -32,11 +22,10 @@ export const completeCheckoutWithoutPayment = async (
 		request?: Request;
 	},
 	session: CheckoutSessionResponse,
-	input: { phoneNumber: string; discountAmount: number },
+	input: { discountAmount: number },
 ): Promise<CheckoutSessionResponse | null> => {
 	const { internalAdapter, adapter } = ctx.context;
 	const requestId = ctx.context.requestId ?? `checkout:${session.id}`;
-	let subscriptionStart: CheckoutSubscriptionStart | null = null;
 
 	const { result: completed, event } = await atomicStateChange(
 		adapter,
@@ -64,27 +53,6 @@ export const completeCheckoutWithoutPayment = async (
 					nowUnix(),
 				);
 				if (!done) return null;
-				if (done.mode === CheckoutSessionMode.SUBSCRIPTION) {
-					subscriptionStart = await startCheckoutSubscription(
-						adapter,
-						internalAdapter,
-						done,
-						{
-							phoneNumber: input.phoneNumber,
-							paymentIntent: null,
-							writer: {
-								apiVersion: ctx.context.version,
-								requestId,
-								actor: AuditActor.API,
-							},
-						},
-					);
-					return (
-						(await internalAdapter.findCheckoutSessionById(
-							stripPrefix(done.id),
-						)) ?? done
-					);
-				}
 				if (done.discount_id && input.discountAmount > 0) {
 					await recordCheckoutDiscountRedemption(adapter, {
 						discount_id: done.discount_id,
@@ -145,20 +113,15 @@ export const completeCheckoutWithoutPayment = async (
 		},
 	});
 
-	const start: CheckoutSubscriptionStart | null = subscriptionStart;
-	if (start) {
-		await runCheckoutSubscriptionEffects(ctx.context, start, null);
-	} else {
-		const snapshot = completed.metadata?._senly_benefit_ids;
-		if (
-			Array.isArray(snapshot) &&
-			snapshot.every((benefitId) => typeof benefitId === "string")
-		) {
-			await grantBenefitsForPurchase(ctx.context, {
-				customerId: completed.customer_id,
-				benefitIds: snapshot,
-			});
-		}
+	const snapshot = completed.metadata?._senly_benefit_ids;
+	if (
+		Array.isArray(snapshot) &&
+		snapshot.every((benefitId) => typeof benefitId === "string")
+	) {
+		await grantBenefitsForPurchase(ctx.context, {
+			customerId: completed.customer_id,
+			benefitIds: snapshot,
+		});
 	}
 	return completed;
 };

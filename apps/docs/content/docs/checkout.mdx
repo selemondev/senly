@@ -63,17 +63,18 @@ curl -X POST http://localhost:3000/api/billing/checkout/sessions \
   }'
 ```
 
-- The pay route charges the first period of the recurring prices, minus the discount, plus product tax. Metered prices add nothing up front.
-- A paid session starts the subscription with the paying phone as its payment method. The first invoice finalizes at once, takes any customer balance, and the checkout payment pays it.
-- The subscription carries the session's discount and `trial_period_days`.
+- The first pay call starts the subscription with the paying phone as its payment method and finalizes its first invoice, taking any customer balance. The M-PESA prompt asks for that invoice's `amount_due`, and the payment pays the invoice.
+- The subscription stays `INCOMPLETE` until that payment succeeds; a later pay call charges the same open invoice.
+- The subscription carries the session's discount and `trial_period_days`. A promotion code applied after the subscription starts returns `409 CHECKOUT_SESSION_CHANGED`.
+- A price, meter or limit that stops the subscription from starting returns `409 CHECKOUT_SUBSCRIPTION_NOT_STARTABLE` before any prompt.
+- A session opened from a [payment link](/docs/payment-links) by an email that already belongs to a customer takes no customer balance and saves no payment method; its subscription bills by invoice, due in 7 days.
 - Every price in the session needs the same billing interval; a mix returns `400 PRICE_BILLING_INTERVAL_MISMATCH`.
 - `trial_period_days` on a `PAYMENT` session returns `400 CHECKOUT_SESSION_TRIAL_NOT_ALLOWED`.
 
 ## Sessions with nothing to pay
 
-- A `SUBSCRIPTION` session with a trial, or any session a discount brings to KES 0, completes on `POST /checkout/sessions/public/{token}/pay` without an M-PESA prompt.
+- A `SUBSCRIPTION` session whose first invoice has nothing due (a trial, a full discount or a customer balance that covers it), or a `PAYMENT` session a discount brings to KES 0, completes on `POST /checkout/sessions/public/{token}/pay` without an M-PESA prompt.
 - The response is `200` with `status: "not_required"` and `checkout_session_status: "COMPLETE"`.
-- A `SUBSCRIPTION` session starts its subscription at that moment.
 
 ## Guest checkout
 

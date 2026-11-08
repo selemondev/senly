@@ -52,10 +52,19 @@ import {
 	resolveCheckoutDiscount,
 } from "@/core/checkout/session-discount";
 import {
+	CheckoutSubscriptionSuperseded,
+	findCheckoutSubscriptionInvoiceDue,
+	grantCheckoutSubscriptionBenefits,
+	runCheckoutSubscriptionEffects,
+	startCheckoutSubscription,
+} from "@/core/checkout/subscription-checkout";
+import {
 	createCheckoutSessionRecord,
 	findOrCreateCheckoutCustomer,
 } from "@/core/checkout/visitor-session";
 import { nowUnix, runWithClock } from "@/core/context/clock";
+import { getAdapterOperations } from "@/core/db/hooks";
+import { stripPrefix } from "@/core/db/utils";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import {
 	claimIdempotencyRecord,
@@ -1147,6 +1156,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 								"CHECKOUT_SESSION_NOT_PAYABLE",
 								"PAYMENT_IN_PROGRESS",
 								"PAYMENT_INTENT_ALREADY_PROCESSING",
+								"CHECKOUT_SUBSCRIPTION_NOT_STARTABLE",
 							],
 							checkoutRefusalContextOpenApi,
 						),
@@ -1156,6 +1166,10 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							checkoutRefusalContextOpenApi,
 						),
 						"415": unsupportedMediaTypeResponse,
+						"422": checkoutSessionErrorResponse(
+							"The session's promotion code reached its redemption limit or is no longer valid",
+							["DISCOUNT_NOT_APPLICABLE"],
+						),
 						"429": paymentPromptLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -1252,8 +1266,8 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 						: priceCheckoutLines(lines, null, undefined, {
 								invoicePricing: subscriptionMode,
 							});
-					if (amount <= 0) {
-						if (!subscriptionMode && discountAmount <= 0) {
+					if (!subscriptionMode && amount <= 0) {
+						if (discountAmount <= 0) {
 							throw checkoutRefusal(
 								{ reason: "nothing_due" },
 								"This checkout session has nothing to pay.",
@@ -1263,7 +1277,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 						const completed = await completeCheckoutWithoutPayment(
 							ctx,
 							session,
-							{ phoneNumber, discountAmount },
+							{ discountAmount },
 						);
 						if (!completed) {
 							const current = await internalAdapter.findCheckoutSessionById(
@@ -1314,89 +1328,286 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 						ReturnType<typeof internalAdapter.createPaymentIntent>
 					>;
 
-					try {
-						const { result } = await atomicStateChange(
-							ctx.context.adapter,
-							internalAdapter,
-							{
-								execute: async () => {
-									const paymentIntent =
-										await internalAdapter.createPaymentIntent({
-											amount,
-											currency: Currency.KES,
-											phone_number: phoneNumber,
-											customer_id: session.customer_id,
-											provider: PaymentProviders.DARAJA,
-											description: checkoutPaymentDescription(
-												session.id,
-												lines,
+					if (subscriptionMode) {
+						const writer = {
+							apiVersion: ctx.context.version,
+							requestId: ctx.context.requestId ?? `checkout:${session.id}`,
+							actor: AuditActor.API,
+						};
+						let subscriptionId = session.subscription_id;
+						if (!subscriptionId) {
+							try {
+								const { result: start } = await atomicStateChange(
+									ctx.context.adapter,
+									internalAdapter,
+									{
+										requireTransaction: true,
+										execute: () =>
+											startCheckoutSubscription(
+												ctx.context.adapter,
+												internalAdapter,
+												session,
+												{ phoneNumber, writer },
 											),
-											metadata: { checkout_session_id: session.id },
-										});
-
-									const linked =
-										await internalAdapter.linkCheckoutSessionPaymentIntent(
-											session.id,
-											session.payment_intent_id,
-											paymentIntent.id,
-											withCheckoutChargeSnapshot(session.metadata, {
-												payment_intent_id: paymentIntent.id,
-												net_amount: netAmount,
-												tax_amount: taxAmount,
-												discount_amount: discountAmount,
-											}),
+										event: () => null,
+									},
+								);
+								await runCheckoutSubscriptionEffects(ctx.context, start);
+								subscriptionId = start.subscription.id;
+							} catch (error) {
+								if (!(error instanceof CheckoutSubscriptionSuperseded)) {
+									throw error;
+								}
+								const current = await internalAdapter.findCheckoutSessionById(
+									session.id,
+								);
+								if (current?.status !== CheckoutSessionStatus.OPEN) {
+									throw closedSessionRefusal(current);
+								}
+								return pendingResponse();
+							}
+						}
+						const startedSubscriptionId = subscriptionId;
+						type SubscriptionCharge =
+							| { kind: "complete"; session: CheckoutSessionResponse | null }
+							| {
+									kind: "charge";
+									paymentIntent: typeof createdPaymentIntent;
+							  };
+						let charge: SubscriptionCharge;
+						try {
+							const { result, event } = await atomicStateChange(
+								ctx.context.adapter,
+								internalAdapter,
+								{
+									requireTransaction: true,
+									execute: async (): Promise<SubscriptionCharge> => {
+										const invoice = await findCheckoutSubscriptionInvoiceDue(
+											internalAdapter,
+											startedSubscriptionId,
 										);
-									if (!linked) throw new PaymentAttemptSuperseded();
-
-									return paymentIntent;
+										if (!invoice) {
+											return {
+												kind: "complete",
+												session:
+													await internalAdapter.completeOpenCheckoutSession(
+														session.id,
+														nowUnix(),
+													),
+											};
+										}
+										const paymentIntent =
+											await internalAdapter.createPaymentIntent({
+												amount: invoice.amount_due,
+												currency: Currency.KES,
+												phone_number: phoneNumber,
+												customer_id: session.customer_id,
+												provider: PaymentProviders.DARAJA,
+												description: checkoutPaymentDescription(
+													session.id,
+													lines,
+												),
+												metadata: { checkout_session_id: session.id },
+											});
+										await getAdapterOperations(ctx.context.adapter).update(
+											"payment_intents",
+											[{ field: "id", value: stripPrefix(paymentIntent.id) }],
+											{
+												invoice_id: stripPrefix(invoice.id),
+												subscription_id: stripPrefix(startedSubscriptionId),
+											},
+										);
+										const chargedTax = Math.min(
+											invoice.tax,
+											invoice.amount_due,
+										);
+										const linked =
+											await internalAdapter.linkCheckoutSessionPaymentIntent(
+												session.id,
+												session.payment_intent_id,
+												paymentIntent.id,
+												withCheckoutChargeSnapshot(session.metadata, {
+													payment_intent_id: paymentIntent.id,
+													net_amount: invoice.amount_due - chargedTax,
+													tax_amount: chargedTax,
+													discount_amount: invoice.discount,
+													discount_id: session.discount_id,
+												}),
+											);
+										if (!linked) throw new PaymentAttemptSuperseded();
+										return {
+											kind: "charge",
+											paymentIntent:
+												(await internalAdapter.findPaymentIntentById(
+													paymentIntent.id,
+												)) ?? paymentIntent,
+										};
+									},
+									event: (outcome) =>
+										outcome.kind === "charge"
+											? {
+													type: EventsEnum.PAYMENT_INTENT_CREATED,
+													data: { payment_intent: outcome.paymentIntent },
+													object_type: "payment_intent",
+													object_id: outcome.paymentIntent.id,
+													api_version: ctx.context.version,
+													request_id: ctx.context.requestId,
+													idempotency_key: generateEventIdempotencyKey(
+														EventsEnum.PAYMENT_INTENT_CREATED,
+														outcome.paymentIntent.id,
+													),
+												}
+											: outcome.session
+												? {
+														type: EventsEnum.CHECKOUT_SESSION_COMPLETED,
+														data: { checkout_session: outcome.session },
+														object_type: "checkout_session",
+														object_id: outcome.session.id,
+														api_version: ctx.context.version,
+														request_id: ctx.context.requestId,
+														idempotency_key: generateEventIdempotencyKey(
+															EventsEnum.CHECKOUT_SESSION_COMPLETED,
+															stripPrefix(outcome.session.id),
+														),
+													}
+												: null,
 								},
-								event: (paymentIntent) => ({
-									type: EventsEnum.PAYMENT_INTENT_CREATED,
-									data: { payment_intent: paymentIntent },
-									object_type: "payment_intent",
-									object_id: paymentIntent.id,
-									api_version: ctx.context.version,
-									request_id: ctx.context.requestId,
-									idempotency_key: generateEventIdempotencyKey(
-										EventsEnum.PAYMENT_INTENT_CREATED,
-										paymentIntent.id,
-									),
-								}),
-								afterEvent: async ({ result: paymentIntent, event }) => {
-									await internalAdapter.createAuditLog({
-										action: AuditAction.CREATE,
-										actor_type: AuditActor.API,
+							);
+							charge = result;
+							if (result.kind === "complete") {
+								if (!result.session) {
+									throw closedSessionRefusal(
+										await internalAdapter.findCheckoutSessionById(session.id),
+									);
+								}
+								const completedSession = result.session;
+								await runPostCommitEffects(ctx, {
+									event,
+									scope: "checkout.session.complete_free",
+									task: async () => {
+										emitEvent(ctx.context, {
+											type: "checkout_session.completed",
+											data: buildEventData({
+												domain: "checkout_session",
+												action: "completed",
+												resource: completedSession,
+												apiEvent: event ? getApiEventMeta(event) : null,
+											}),
+										});
+									},
+								});
+								await grantCheckoutSubscriptionBenefits(
+									ctx.context,
+									startedSubscriptionId,
+								);
+								return ctx.json(
+									{
+										object: "payment_attempt" as const,
+										status: "not_required" as const,
+										checkout_session_status: "COMPLETE" as const,
+									},
+									{ status: 200 },
+								);
+							}
+						} catch (error) {
+							if (!(error instanceof PaymentAttemptSuperseded)) throw error;
+							const current = await internalAdapter.findCheckoutSessionById(
+								session.id,
+							);
+							if (current?.status !== CheckoutSessionStatus.OPEN) {
+								throw closedSessionRefusal(current);
+							}
+							return pendingResponse();
+						}
+						if (charge.kind !== "charge") {
+							throw new Error(`Checkout session ${session.id} has no charge`);
+						}
+						createdPaymentIntent = charge.paymentIntent;
+					} else
+						try {
+							const { result } = await atomicStateChange(
+								ctx.context.adapter,
+								internalAdapter,
+								{
+									execute: async () => {
+										const paymentIntent =
+											await internalAdapter.createPaymentIntent({
+												amount,
+												currency: Currency.KES,
+												phone_number: phoneNumber,
+												customer_id: session.customer_id,
+												provider: PaymentProviders.DARAJA,
+												description: checkoutPaymentDescription(
+													session.id,
+													lines,
+												),
+												metadata: { checkout_session_id: session.id },
+											});
+
+										const linked =
+											await internalAdapter.linkCheckoutSessionPaymentIntent(
+												session.id,
+												session.payment_intent_id,
+												paymentIntent.id,
+												withCheckoutChargeSnapshot(session.metadata, {
+													payment_intent_id: paymentIntent.id,
+													net_amount: netAmount,
+													tax_amount: taxAmount,
+													discount_amount: discountAmount,
+													discount_id: session.discount_id,
+												}),
+											);
+										if (!linked) throw new PaymentAttemptSuperseded();
+
+										return paymentIntent;
+									},
+									event: (paymentIntent) => ({
+										type: EventsEnum.PAYMENT_INTENT_CREATED,
+										data: { payment_intent: paymentIntent },
 										object_type: "payment_intent",
 										object_id: paymentIntent.id,
-										changes: { after: paymentIntent },
-										api_version: event.api_version,
-										metadata: { request_id: ctx.context.requestId },
-									});
+										api_version: ctx.context.version,
+										request_id: ctx.context.requestId,
+										idempotency_key: generateEventIdempotencyKey(
+											EventsEnum.PAYMENT_INTENT_CREATED,
+											paymentIntent.id,
+										),
+									}),
+									afterEvent: async ({ result: paymentIntent, event }) => {
+										await internalAdapter.createAuditLog({
+											action: AuditAction.CREATE,
+											actor_type: AuditActor.API,
+											object_type: "payment_intent",
+											object_id: paymentIntent.id,
+											changes: { after: paymentIntent },
+											api_version: event.api_version,
+											metadata: { request_id: ctx.context.requestId },
+										});
+									},
 								},
-							},
-						);
-						createdPaymentIntent = result;
-					} catch (error) {
-						if (!(error instanceof PaymentAttemptSuperseded)) throw error;
-						const current = await internalAdapter.findCheckoutSessionById(
-							session.id,
-						);
-						if (current?.status !== CheckoutSessionStatus.OPEN) {
-							throw closedSessionRefusal(current);
+							);
+							createdPaymentIntent = result;
+						} catch (error) {
+							if (!(error instanceof PaymentAttemptSuperseded)) throw error;
+							const current = await internalAdapter.findCheckoutSessionById(
+								session.id,
+							);
+							if (current?.status !== CheckoutSessionStatus.OPEN) {
+								throw closedSessionRefusal(current);
+							}
+							const winner = current.payment_intent_id
+								? await internalAdapter.findPaymentIntentById(
+										current.payment_intent_id,
+									)
+								: null;
+							if (winner) {
+								refusePromptOnOtherPhone(winner, phoneNumber, {
+									noun: "checkout session",
+									guidance: CHECKOUT_PROMPT_PENDING_GUIDANCE,
+								});
+							}
+							return pendingResponse();
 						}
-						const winner = current.payment_intent_id
-							? await internalAdapter.findPaymentIntentById(
-									current.payment_intent_id,
-								)
-							: null;
-						if (winner) {
-							refusePromptOnOtherPhone(winner, phoneNumber, {
-								noun: "checkout session",
-								guidance: CHECKOUT_PROMPT_PENDING_GUIDANCE,
-							});
-						}
-						return pendingResponse();
-					}
 
 					const { result: confirmedPaymentIntent } = await atomicStateChange(
 						ctx.context.adapter,
@@ -1982,8 +2193,12 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 							["CHECKOUT_SESSION_NOT_FOUND", "DISCOUNT_NOT_FOUND"],
 						),
 						"409": checkoutSessionErrorResponse(
-							"The session does not allow promotion codes, or a payment is in progress",
-							["PROMOTION_CODES_NOT_ALLOWED", "PAYMENT_IN_PROGRESS"],
+							"The session does not allow promotion codes, a payment is in progress, or a payment or subscription started after the session was read",
+							[
+								"PROMOTION_CODES_NOT_ALLOWED",
+								"PAYMENT_IN_PROGRESS",
+								"CHECKOUT_SESSION_CHANGED",
+							],
 						),
 						"410": checkoutSessionErrorResponse(
 							"The session is already paid, expired or no longer open; context.reason names which",
@@ -2087,10 +2302,36 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 						ctx.context.adapter,
 						internalAdapter,
 						{
-							execute: () =>
-								internalAdapter.updateCheckoutSession(session.id, {
-									discount_id: discount.id,
-								}),
+							execute: async () => {
+								const changed = await getAdapterOperations(
+									ctx.context.adapter,
+								).update(
+									"checkout_sessions",
+									[
+										{ field: "id", value: stripPrefix(session.id) },
+										{ field: "status", value: CheckoutSessionStatus.OPEN },
+										{
+											field: "payment_intent_id",
+											value: session.payment_intent_id
+												? stripPrefix(session.payment_intent_id)
+												: null,
+										},
+										{ field: "subscription_id", value: null },
+									],
+									{ discount_id: stripPrefix(discount.id) },
+								);
+								const next = changed
+									? await internalAdapter.findCheckoutSessionById(session.id)
+									: null;
+								if (!next) {
+									throw new ApiError(
+										"This checkout session changed while the code was applied; read it again and retry.",
+										"CHECKOUT_SESSION_CHANGED",
+										409,
+									);
+								}
+								return next;
+							},
 							event: (next) => ({
 								type: EventsEnum.CHECKOUT_SESSION_UPDATED,
 								data: {
