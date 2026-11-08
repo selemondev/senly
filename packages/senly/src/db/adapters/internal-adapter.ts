@@ -2219,6 +2219,8 @@ const invoiceIssuedAt = (invoice: DbInvoice): Date | null =>
 const DEFAULT_DUE_DAYS = 7;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const REFUND_PAGE_SIZE = 500;
+const DUE_RENEWAL_PAGE = 100;
+type DueRenewal = { row: DbSubscription; id: string; at: Date };
 const PAYMENT_STATUS_CHECK_DELAY_MS = 5 * 60 * 1000;
 const NON_TERMINAL_PAYMENT_INTENT_STATUSES = [
 	PaymentIntentStatus.REQUIRES_CONFIRMATION,
@@ -3105,18 +3107,32 @@ export const createInternalAdapter = (
 				subscription.current_period_start,
 			]),
 		);
-		const items = (
-			await findMany("subscription_items", [
-				{
-					field: "subscription_id",
-					value: [...periodStarts.keys()],
-					operator: "in",
-				},
-			])
-		).filter((item) => {
-			const start = periodStarts.get(item.subscription_id);
-			return !!start && (!item.ended_at || item.ended_at > start);
-		});
+		const items: DbSubscriptionItem[] = [];
+		let lastId: string | undefined;
+		for (;;) {
+			const page = await findMany(
+				"subscription_items",
+				[
+					{
+						field: "subscription_id",
+						value: [...periodStarts.keys()],
+						operator: "in",
+					},
+					...(lastId
+						? [{ field: "id", value: lastId, operator: "gt" as const }]
+						: []),
+				],
+				{ limit: 1000, sortBy: { field: "id", direction: "asc" } },
+			);
+			for (const item of page) {
+				const start = periodStarts.get(item.subscription_id);
+				if (start && (!item.ended_at || item.ended_at > start)) {
+					items.push(item);
+				}
+			}
+			lastId = page[page.length - 1]?.id;
+			if (page.length < 1000 || !lastId) break;
+		}
 		const prices = await pricesById(items.map((item) => item.price_id));
 		return new Set(
 			items.flatMap((item) => {
@@ -3155,6 +3171,59 @@ export const createInternalAdapter = (
 		subscription.final_invoice_due_at
 			? subscription.current_period_start
 			: (billedUsageEnd(subscription) ?? subscription.current_period_start);
+
+	const scanDueRenewals = async (
+		scope: Where[],
+		notAfter: Date,
+		enough: (due: DueRenewal[], lastPeriodEnd: Date) => boolean,
+	): Promise<DueRenewal[]> => {
+		const due: DueRenewal[] = (
+			await findMany(
+				"subscriptions",
+				[
+					...scope,
+					{ field: "status", value: SubscriptionStatus.CANCELED },
+					{ field: "final_invoice_due_at", value: notAfter, operator: "lte" },
+				],
+				{
+					limit: DUE_RENEWAL_PAGE,
+					sortBy: { field: "final_invoice_due_at", direction: "asc" },
+				},
+			)
+		).flatMap((row) =>
+			row.final_invoice_due_at
+				? [{ row, id: row.id, at: row.final_invoice_due_at }]
+				: [],
+		);
+		for (let offset = 0; ; offset += DUE_RENEWAL_PAGE) {
+			const page = await findMany(
+				"subscriptions",
+				[
+					...scope,
+					{ field: "status", value: SubscriptionStatus.ACTIVE },
+					{ field: "current_period_end", value: notAfter, operator: "lte" },
+				],
+				{
+					limit: DUE_RENEWAL_PAGE,
+					offset,
+					sortBy: { field: "current_period_end", direction: "asc" },
+				},
+			);
+			const billingUsage = await subscriptionsBillingUsage(page);
+			for (const row of page) {
+				const at = renewalDueAt(row, billingUsage);
+				if (at <= notAfter) due.push({ row, id: row.id, at });
+			}
+			const last = page[page.length - 1];
+			if (
+				!last ||
+				page.length < DUE_RENEWAL_PAGE ||
+				enough(due, last.current_period_end)
+			) {
+				return due;
+			}
+		}
+	};
 
 	const latestReadingHolders = async (
 		periodItems: DbSubscriptionItem[],
@@ -14675,24 +14744,15 @@ export const createInternalAdapter = (
 				).find((row) => !isSkipped(type, row.id, row[field]));
 			const candidates: TestClockDueEvent[] = [];
 
-			const ended = await findMany("subscriptions", [
-				onClock,
-				{ field: "status", value: SubscriptionStatus.ACTIVE },
-				{ field: "current_period_end", value: notAfter, operator: "lte" },
-			]);
-			const billingUsage = await subscriptionsBillingUsage(ended);
-			const finalInvoicesDue = await findMany("subscriptions", [
-				onClock,
-				{ field: "status", value: SubscriptionStatus.CANCELED },
-				{ field: "final_invoice_due_at", value: notAfter, operator: "lte" },
-			]);
+			const unskipped = (due: DueRenewal[]) =>
+				due.filter(({ id, at }) => !isSkipped("renewal", id, at));
 			const renewal = earliestDue(
-				[...ended, ...finalInvoicesDue].flatMap((row) => {
-					const at = renewalDueAt(row, billingUsage);
-					return isSkipped("renewal", row.id, at)
-						? []
-						: [{ row, id: row.id, at }];
-				}),
+				unskipped(
+					await scanDueRenewals([onClock], notAfter, (due, lastPeriodEnd) => {
+						const best = earliestDue(unskipped(due), notAfter);
+						return best !== null && lastPeriodEnd > best.at;
+					}),
+				),
 				notAfter,
 			);
 			if (renewal) {
