@@ -59,5 +59,6 @@ export default defineTableVersionManifest({
 		"test_clocks",
 		"provider_callbacks",
 		"invoice_number_sequences",
+		"entitlement_overrides",
 	],
 });

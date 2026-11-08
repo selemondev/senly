@@ -10,6 +10,7 @@ const BenefitFileIdSchema = publicIdSchema("bfi");
 const LicenseKeyIdSchema = publicIdSchema("lk");
 const SubscriptionIdSchema = publicIdSchema("sub");
 const PaymentIntentIdSchema = publicIdSchema("pi");
+const EntitlementOverrideIdSchema = publicIdSchema("eov");
 const TimestampSchema = z.number().int();
 
 const customerStateGrantSchema = z.object({
@@ -94,7 +95,26 @@ const customerStateBenefitSchema = z.discriminatedUnion("type", [
 			}),
 		),
 	}),
+	z.object({
+		...baseFields,
+		type: z.literal("LIMIT"),
+		key: z.string(),
+		limit: z.number().int(),
+	}),
 ]);
+
+const customerStateLimitSchema = z.object({
+	key: z.string(),
+	limit: z.number().int(),
+	source: z.discriminatedUnion("kind", [
+		z.object({ kind: z.literal("benefit"), benefit_id: BenefitIdSchema }),
+		z.object({
+			kind: z.literal("override"),
+			subscription_id: SubscriptionIdSchema,
+			override_id: EntitlementOverrideIdSchema,
+		}),
+	]),
+});
 
 export const customerStateSchema = z.object({
 	object: z.literal("customer_state"),
@@ -102,4 +122,5 @@ export const customerStateSchema = z.object({
 	version: z.number().int(),
 	generated_at: TimestampSchema,
 	benefits: z.array(customerStateBenefitSchema),
+	limits: z.array(customerStateLimitSchema),
 }) satisfies z.ZodType<CustomerState>;

@@ -70,7 +70,7 @@ create type "ledger_account" as enum ('MPESA_CLEARING', 'CUSTOMER_RECEIVABLE', '
 
 create type "ledger_direction" as enum ('DEBIT', 'CREDIT');
 
-create type "benefit_type" as enum ('CUSTOM', 'CREDITS', 'LICENSE_KEYS', 'FEATURE_FLAG', 'FILE_DOWNLOADS', 'DISCORD', 'GITHUB_REPOSITORY', 'SLACK_CONNECT');
+create type "benefit_type" as enum ('CUSTOM', 'CREDITS', 'LICENSE_KEYS', 'FEATURE_FLAG', 'FILE_DOWNLOADS', 'DISCORD', 'GITHUB_REPOSITORY', 'SLACK_CONNECT', 'LIMIT');
 
 create type "benefit_grant_status" as enum ('PENDING', 'GRANTED', 'REVOKED', 'FAILED');
 
@@ -1636,6 +1636,23 @@ create table "invoice_number_sequences" (
 
 create unique index "invoice_number_sequences_prefix_idx" on "invoice_number_sequences" ("prefix");
 
+create table "entitlement_overrides" (
+  "id" uuid not null primary key,
+  "subscription_id" uuid not null,
+  "customer_id" uuid not null,
+  "entitlement_key" varchar(255) collate pg_catalog.ucs_basic not null,
+  "limit_value" integer not null,
+  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "updated_at" timestamp(6) with time zone not null,
+  constraint "entitlement_overrides_limit_value_check" check ("limit_value" >= 0),
+  constraint "senly_domain_caafab54" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_e27cc035" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
+create index "entitlement_overrides_customer_idx" on "entitlement_overrides" ("customer_id");
+
+create unique index "entitlement_overrides_subscription_key_idx" on "entitlement_overrides" ("subscription_id", "entitlement_key");
+
 alter table "customers" add constraint "customers_test_clock_id_test_clocks_id_fk_0" foreign key ("test_clock_id") references "test_clocks" ("id") on delete restrict;
 
 alter table "customer_balance_transactions" add constraint "customer_balance_transactions_customer_fk" foreign key ("customer_id") references "customers" ("id") on delete restrict;
@@ -1879,3 +1896,7 @@ alter table "provider_callbacks" add constraint "provider_callbacks_refund_id_re
 alter table "provider_callbacks" add constraint "provider_callbacks_payment_receipt_id_payment_receipts_id_fk_2" foreign key ("payment_receipt_id") references "payment_receipts" ("id") on delete set null;
 
 alter table "provider_callbacks" add constraint "provider_callbacks_provider_event_record_id_fk_3" foreign key ("provider_event_record_id") references "provider_event_records" ("id") on delete set null;
+
+alter table "entitlement_overrides" add constraint "entitlement_overrides_subscription_id_fk" foreign key ("subscription_id") references "subscriptions" ("id") on delete cascade;
+
+alter table "entitlement_overrides" add constraint "entitlement_overrides_customer_id_fk" foreign key ("customer_id") references "customers" ("id") on delete restrict;

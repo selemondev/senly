@@ -35,6 +35,20 @@ export type DbTestClock = {
 	created_at: Date;
 	updated_at: Date;
 };
+export type DbEntitlementOverride = {
+	id: string;
+	subscription_id: string;
+	customer_id: string;
+	entitlement_key: string;
+	limit_value: number;
+	created_at: Date;
+	updated_at: Date;
+};
+export type DbEntitlementOverrideInsert = Omit<
+	DbEntitlementOverride,
+	"id" | "created_at"
+> &
+	Partial<Pick<DbEntitlementOverride, "id" | "created_at">>;
 export type DbBenefit = InferSelectModel<typeof schema.benefitSchema>;
 export type DbProductBenefit = InferSelectModel<
 	typeof schema.productBenefitSchema
