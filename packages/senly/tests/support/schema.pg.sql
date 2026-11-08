@@ -385,6 +385,7 @@ create table "subscriptions" (
   "resume_prorated_period_end" timestamp(6) with time zone,
   "billing_cycle_anchor" timestamp(6) with time zone,
   "billing_time_zone" varchar(64) collate pg_catalog.ucs_basic not null default 'UTC',
+  "final_invoice_due_at" timestamp(6) with time zone,
   constraint "subscriptions_collection_method_days_check" check ((("collection_method" = 'SEND_INVOICE') AND ("days_until_due" is not null) AND ("days_until_due" > 0)) OR ("collection_method" = 'CHARGE_AUTOMATICALLY')),
   constraint "subscriptions_period_range_check" check ("current_period_start" < "current_period_end"),
   constraint "subscriptions_trial_range_check" check (("trial_start" is null) OR ("trial_end" is null) OR ("trial_start" < "trial_end")),
@@ -400,7 +401,8 @@ create table "subscriptions" (
   constraint "senly_domain_55ac3de1" check ("paused_at" is null or (isfinite("paused_at") and "paused_at" >= '1000-01-01 00:00:00.000000+00' and "paused_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_9729f351" check ("resumes_at" is null or (isfinite("resumes_at") and "resumes_at" >= '1000-01-01 00:00:00.000000+00' and "resumes_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_7259845e" check ("resume_prorated_period_end" is null or (isfinite("resume_prorated_period_end") and "resume_prorated_period_end" >= '1000-01-01 00:00:00.000000+00' and "resume_prorated_period_end" <= '9999-12-31 23:59:59.499999+00')),
-  constraint "senly_domain_1c74cccb" check ("billing_cycle_anchor" is null or (isfinite("billing_cycle_anchor") and "billing_cycle_anchor" >= '1000-01-01 00:00:00.000000+00' and "billing_cycle_anchor" <= '9999-12-31 23:59:59.499999+00'))
+  constraint "senly_domain_1c74cccb" check ("billing_cycle_anchor" is null or (isfinite("billing_cycle_anchor") and "billing_cycle_anchor" >= '1000-01-01 00:00:00.000000+00' and "billing_cycle_anchor" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_dcb0b456" check ("final_invoice_due_at" is null or (isfinite("final_invoice_due_at") and "final_invoice_due_at" >= '1000-01-01 00:00:00.000000+00' and "final_invoice_due_at" <= '9999-12-31 23:59:59.499999+00'))
 );
 
 create index "subscriptions_customer_status_idx" on "subscriptions" ("customer_id", "status");
