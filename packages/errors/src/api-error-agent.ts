@@ -962,6 +962,14 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Cancel with refund: false to credit the unused time to the customer balance, or refund a payment with POST /refunds.",
 		"Do not retry with refund; cancel with refund: false or refund the payment with POST /refunds.",
 	),
+	SUBSCRIPTION_PERIOD_NOT_PAID: refusal(
+		"Collect, void or mark uncollectible the current period's unpaid invoice, then switch the billing interval.",
+		"Do not retry as is; settle the period's unpaid invoice first, then send the switch again.",
+	),
+	INTERVAL_SWITCH_USAGE_OPEN: refusal(
+		"Switch the billing interval of a subscription that bills usage at its renewal.",
+		"Do not retry as is; send the switch after the subscription renews.",
+	),
 	SUBSCRIPTION_CANCELLATION_SCHEDULED: refusal(
 		"Remove the scheduled cancellation with cancel_at_period_end: false, then switch the billing interval.",
 		"Do not retry as is; send cancel_at_period_end: false first or in the same request.",

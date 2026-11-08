@@ -7949,6 +7949,7 @@ export const createInternalAdapter = (
 				let nextItems = existingItems;
 				let nextPrices: DbPrice[] = [];
 				let intervalChanged = false;
+				let billedUsageBefore = false;
 				const changedAt = now();
 
 				if (data.items) {
@@ -8049,6 +8050,9 @@ export const createInternalAdapter = (
 						],
 					);
 
+					billedUsageBefore =
+						current.status === SubscriptionStatus.ACTIVE &&
+						(await subscriptionsBillingUsage([current])).has(current.id);
 					const endedAt = changedAt;
 					for (const item of unmatched) {
 						await endOrRemoveSubscriptionItem(item, endedAt);
@@ -8128,45 +8132,87 @@ export const createInternalAdapter = (
 					);
 				}
 				const newInterval = nextPrices[0];
-				if (
-					startsNewPeriod &&
-					data.proration_behavior &&
-					data.proration_behavior !== ProrationBehavior.NONE
-				) {
-					const unused = (
-						await prorateSubscriptionItems(
-							current,
-							{ items: existingItems, priceMap: existingPriceMap },
-							null,
-						)
-					).pricing;
-					const credit = unused.total < 0 ? -unused.total : 0;
-					const periodInvoices =
-						credit > 0 ? await findCurrentPeriodInvoices(current) : null;
-					let paidForPeriod = 0;
-					for (const invoice of periodInvoices
-						? [
-								...(periodInvoices.base?.status === InvoiceStatus.PAID
-									? [periodInvoices.base]
-									: []),
-								...periodInvoices.prorations.filter(
-									(invoice) => invoice.status === InvoiceStatus.PAID,
-								),
-							]
-						: []) {
-						paidForPeriod += await netPaidOnInvoice(invoice);
-					}
-					const credited = Math.min(credit, paidForPeriod);
-					if (credited > 0) {
-						const creditTax =
-							credited === credit
-								? -unused.tax
-								: roundHalfAwayFromZero((-unused.tax * credited) / credit);
-						await adjustPendingProration(
-							subscriptionId,
-							-(credited - creditTax),
-							-creditTax,
+				if (startsNewPeriod) {
+					if (current.current_period_end <= changedAt) {
+						throw new ApiError(
+							`Subscription ${addPrefix("subscriptions", current.id)} reached the end of its current period and has not renewed yet, so its billing interval cannot change until it renews`,
+							"SUBSCRIPTION_PERIOD_PENDING_RENEWAL",
+							409,
+							{ subscription_id: addPrefix("subscriptions", current.id) },
 						);
+					}
+					if (billedUsageBefore) {
+						throw new ApiError(
+							"The subscription bills usage, and its usage stays open for late events until the finalization grace after the period ends; switch the billing interval at renewal instead",
+							"INTERVAL_SWITCH_USAGE_OPEN",
+							409,
+						);
+					}
+					await lockCustomer(current.customer_id);
+					const periodInvoices = await findCurrentPeriodInvoices(current);
+					const periodInvoiceList = [
+						...(periodInvoices.base ? [periodInvoices.base] : []),
+						...periodInvoices.prorations,
+					];
+					if (
+						periodInvoices.base?.status !== InvoiceStatus.PAID ||
+						periodInvoices.prorations.some(
+							(invoice) => invoice.status !== InvoiceStatus.PAID,
+						)
+					) {
+						throw new ApiError(
+							"The current period has an invoice that is not paid; collect, void or mark it uncollectible before switching the billing interval",
+							"SUBSCRIPTION_PERIOD_NOT_PAID",
+							409,
+						);
+					}
+					for (const invoice of [...periodInvoiceList].sort((a, b) =>
+						a.id.localeCompare(b.id),
+					)) {
+						await lockInvoice(invoice.id);
+					}
+					const intentIds = [
+						...new Set(
+							periodInvoiceList.flatMap((invoice) =>
+								invoice.payment_intent_id ? [invoice.payment_intent_id] : [],
+							),
+						),
+					].sort();
+					if (intentIds.length > 0) {
+						await findMany(
+							"payment_intents",
+							[{ field: "id", value: intentIds, operator: "in" }],
+							{ lock: "update", sortBy: { field: "id", direction: "asc" } },
+						);
+					}
+					if (
+						data.proration_behavior &&
+						data.proration_behavior !== ProrationBehavior.NONE
+					) {
+						const unused = (
+							await prorateSubscriptionItems(
+								current,
+								{ items: existingItems, priceMap: existingPriceMap },
+								null,
+							)
+						).pricing;
+						const credit = unused.total < 0 ? -unused.total : 0;
+						let paidForPeriod = 0;
+						for (const invoice of credit > 0 ? periodInvoiceList : []) {
+							paidForPeriod += await netPaidOnInvoice(invoice);
+						}
+						const credited = Math.min(credit, paidForPeriod);
+						if (credited > 0) {
+							const creditTax =
+								credited === credit
+									? -unused.tax
+									: roundHalfAwayFromZero((-unused.tax * credited) / credit);
+							await adjustPendingProration(
+								subscriptionId,
+								-(credited - creditTax),
+								-creditTax,
+							);
+						}
 					}
 				}
 
@@ -8525,6 +8571,14 @@ export const createInternalAdapter = (
 					const owed = Math.min(requestedCredit, paidForPeriod);
 					let refunded = 0;
 					if (data?.refund && periodInvoices) {
+						await findMany(
+							"customer_meter_credit_balances",
+							[{ field: "customer_id", value: current.customer_id }],
+							{
+								lock: "update",
+								sortBy: { field: "meter_id", direction: "asc" },
+							},
+						);
 						prorationRefund = await refundUnusedPeriod(
 							current,
 							[

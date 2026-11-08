@@ -1419,7 +1419,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 											type: "string",
 											enum: ["CREATE_PRORATIONS", "NONE", "ALWAYS_INVOICE"],
 											description:
-												"How to handle prorations when items change mid-cycle. CREATE_PRORATIONS defers the adjustment to the next renewal invoice. ALWAYS_INVOICE creates and finalizes a proration invoice at once when an additional charge is due. Items on a different billing interval start a new period now on an ACTIVE subscription and invoice it at once; CREATE_PRORATIONS and ALWAYS_INVOICE credit the unused time of the old period on that invoice, up to the amount paid for it net of refunds, and NONE gives no credit. On any other status the new interval starts at the next renewal.",
+												"How to handle prorations when items change mid-cycle. CREATE_PRORATIONS defers the adjustment to the next renewal invoice. ALWAYS_INVOICE creates and finalizes a proration invoice at once when an additional charge is due. Items on a different billing interval start a new period now on an ACTIVE subscription and invoice it at once; CREATE_PRORATIONS and ALWAYS_INVOICE credit the unused time of the old period on that invoice, up to the amount paid for it net of refunds, and NONE gives no credit. On a TRIALING subscription the new interval starts when the trial ends.",
 										},
 										trial_end: {
 											oneOf: [
@@ -1526,7 +1526,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"A billing interval switch was sent while a cancellation is scheduled, another live subscription of the customer bills the meter of one of the new items' prices, one of the new items' prices bills an inactive meter, a new tiered or volume price has no tier with up_to null, the subscription is canceled, an item's quantity is below its assigned seats, a new metered item is added after the current period ended and before its renewal, or a price appears on two items",
+								"A billing interval switch was sent while a cancellation is scheduled, an invoice of the current period is unpaid, or the subscription bills usage with a finalization grace, another live subscription of the customer bills the meter of one of the new items' prices, one of the new items' prices bills an inactive meter, a new tiered or volume price has no tier with up_to null, the subscription is canceled, an item's quantity is below its assigned seats, a new metered item is added after the current period ended and before its renewal, or a price appears on two items",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -1536,7 +1536,9 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 										"PRICE_TIERS_INCOMPLETE",
 										"SEAT_QUANTITY_BELOW_ASSIGNED",
 										"SUBSCRIPTION_ALREADY_CANCELED",
+										"INTERVAL_SWITCH_USAGE_OPEN",
 										"SUBSCRIPTION_CANCELLATION_SCHEDULED",
+										"SUBSCRIPTION_PERIOD_NOT_PAID",
 										"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
 										"SUBSCRIPTION_NOT_ACTIVE",
 										"SUBSCRIPTION_NOT_TRIALING",
