@@ -175,13 +175,22 @@ export const buildCustomerState = async (
 	const meters = await internalAdapter.findMetersBySlugs([
 		...new Set([...meterSlugByBenefit.values()].filter(Boolean)),
 	]);
+	const now = clock.now();
 	const balances = await internalAdapter.findMeterCreditBalances(
 		customer.id,
 		meters.map((meter) => meter.id),
+		now,
 	);
 	const meterIdBySlug = new Map(meters.map((meter) => [meter.slug, meter.id]));
 	const availableByMeterId = new Map(
 		balances.map((balance) => [balance.meter_id, balance.available]),
+	);
+	const creditsByGrant = groupBy(
+		await internalAdapter.findMeterCreditsByGrants(
+			creditGrants.map((entry) => entry.grant.id),
+			now,
+		),
+		(credit) => credit.grant_id,
 	);
 
 	const keysByGrant = groupBy(
@@ -229,6 +238,15 @@ export const buildCustomerState = async (
 					meter_slug: meterSlug,
 					units: typeof units === "number" ? units : 0,
 					available: meterId ? (availableByMeterId.get(meterId) ?? 0) : 0,
+					credits: grants.flatMap((entry) =>
+						(creditsByGrant.get(entry.grant.id) ?? []).map((credit) => ({
+							grant_id: entry.grant.id,
+							remaining: credit.remaining,
+							expires_at: credit.expires_at
+								? Math.floor(credit.expires_at.getTime() / 1000)
+								: null,
+						})),
+					),
 				});
 				break;
 			}
@@ -282,7 +300,7 @@ export const buildCustomerState = async (
 		object: "customer_state",
 		customer_id: customer.id,
 		version,
-		generated_at: Math.floor(clock.now().getTime() / 1000),
+		generated_at: Math.floor(now.getTime() / 1000),
 		benefits: entries,
 	};
 };
