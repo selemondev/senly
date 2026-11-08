@@ -38,6 +38,9 @@ export const CLI_ERROR_AGENT = {
 	APP_URL_INVALID: none(
 		"Run the command again with --url set to a full address such as http://localhost:3000.",
 	),
+	APP_NOT_LOCAL: none(
+		"Run the command again with --url set to the dev server on this machine; add --allow-remote only when the task is to write test records to the app named in why.",
+	),
 	APP_UNREACHABLE: none(
 		"Start the app's dev server, then run the command again.",
 	),
@@ -102,6 +105,9 @@ export const CLI_ERROR_AGENT = {
 	STREAM_CLOSED: none("Start the dev server, then run the command again."),
 	INVALID_FORWARD_URL: none(
 		"Run the command again with --forward-to set to the http or https URL of the app's webhook route.",
+	),
+	EVENT_TIMEOUT: none(
+		"Start the app's dev server with its Senly worker and Redis running, then run the command again.",
 	),
 	MIGRATION_FAILED: none(
 		"Correct the database error named in why, then run migrate again; it continues from the last saved change.",
