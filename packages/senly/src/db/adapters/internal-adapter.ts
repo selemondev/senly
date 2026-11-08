@@ -10709,7 +10709,7 @@ export const createInternalAdapter = (
 					],
 					{ updated_at: realClock.now() },
 				);
-				if (!payable || Number(payable.amount_due) !== intent.amount) {
+				if (!payable || intent.amount > Number(payable.amount_due)) {
 					return null;
 				}
 			}
