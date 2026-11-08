@@ -5892,32 +5892,6 @@ export const createInternalAdapter = (
 			);
 		},
 
-		createPriceTier: async (
-			priceId: string,
-			tier: { up_to: number | null; unit_amount: number; flat_amount: number },
-		): Promise<PriceTierResponse> => {
-			const price = await findOne("prices", [{ field: "id", value: priceId }]);
-
-			if (!price) {
-				throw new Error(`Price not found: ${priceId}`);
-			}
-
-			if (![Model.TIERED, Model.VOLUME].includes(price.model)) {
-				throw new Error(
-					"Price tiers only allowed for TIERED or VOLUME pricing models",
-				);
-			}
-
-			const response = await create("price_tiers", {
-				price_id: priceId,
-				up_to: tier.up_to,
-				unit_amount: tier.unit_amount,
-				flat_amount: tier.flat_amount,
-			});
-
-			return priceTierResponse(response);
-		},
-
 		createPriceTiers: async (
 			priceId: string,
 			tiers: PriceTierCreateRequest[],
@@ -9269,33 +9243,6 @@ export const createInternalAdapter = (
 				},
 			);
 			return buildInvoiceResponseWithLines(settled ?? result, findMany);
-		},
-
-		payInvoice: async (
-			invoiceId: string,
-			data?: {
-				payment_method_id?: string;
-				paid_at?: number;
-			},
-		) => {
-			const invoice = await findOne("invoices", [
-				{ field: "id", value: invoiceId },
-			]);
-			if (!invoice) throw new Error(`Invoice ${invoiceId} not found`);
-
-			const result = await update(
-				"invoices",
-				[{ field: "id", value: invoiceId }],
-				{
-					status: InvoiceStatus.PAID,
-					amount_paid: invoice.total,
-					amount_due: 0,
-					paid_at: data?.paid_at ? new Date(data.paid_at * 1000) : now(),
-					payment_method_id: data?.payment_method_id,
-				},
-			);
-			if (!result) throw new Error(`Invoice ${invoiceId} not found`);
-			return buildInvoiceResponseWithLines(result, findMany);
 		},
 
 		payInvoiceIfCurrent: async (
