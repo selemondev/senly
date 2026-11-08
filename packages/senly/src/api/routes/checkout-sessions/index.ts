@@ -1136,12 +1136,6 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 
 					const queues = requirePayQueues(ctx);
 
-					await consumeStkPromptAllowance(ctx.context, {
-						paymentLinkId: session.id,
-						phoneNumber,
-						testClockId: session.test_clock_id,
-					});
-
 					let createdPaymentIntent: Awaited<
 						ReturnType<typeof internalAdapter.createPaymentIntent>
 					>;
@@ -1284,6 +1278,14 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 						ctx.context,
 						queues,
 						confirmedPaymentIntent,
+						{
+							beforeEnqueue: () =>
+								consumeStkPromptAllowance(ctx.context, {
+									paymentLinkId: session.id,
+									phoneNumber,
+									testClockId: session.test_clock_id,
+								}),
+						},
 					);
 
 					await runPostCommitEffects(ctx, {

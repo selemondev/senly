@@ -450,12 +450,6 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 			const { internalAdapter } = ctx.context;
 			const requestId = ctx.context.requestId;
 
-			await consumeStkPromptAllowance(ctx.context, {
-				paymentLinkId: invoice.id,
-				phoneNumber,
-				testClockId: invoice.test_clock_id,
-			});
-
 			const attempt = await atomicStateChange(
 				ctx.context.adapter,
 				internalAdapter,
@@ -624,6 +618,14 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 				ctx.context,
 				queues,
 				confirmedPaymentIntent,
+				{
+					beforeEnqueue: () =>
+						consumeStkPromptAllowance(ctx.context, {
+							paymentLinkId: invoice.id,
+							phoneNumber,
+							testClockId: invoice.test_clock_id,
+						}),
+				},
 			);
 
 			await runPostCommitEffects(ctx, {
