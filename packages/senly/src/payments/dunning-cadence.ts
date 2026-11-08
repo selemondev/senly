@@ -1,5 +1,7 @@
 const SECONDS_PER_DAY = 86_400;
 
+const LAST_REMINDER_LEAD_SECONDS = 60 * 60;
+
 export const REMINDER_STAGES = [
 	{ offsetDays: -3, stage: "upcoming" },
 	{ offsetDays: 0, stage: "due" },
@@ -38,14 +40,17 @@ type ReminderSchedule = {
 const reminderTimes = (input: ReminderSchedule) => {
 	const offsetsDays =
 		input.offsetsDays ?? REMINDER_STAGES.map((stage) => stage.offsetDays);
-	const graceAt =
-		input.dueDate +
-		(input.uncollectibleAfterDays ?? UNCOLLECTIBLE_GRACE_DAYS) *
-			SECONDS_PER_DAY;
 	const stageAt = (index: number): number => {
 		const at = input.dueDate + offsetsDays[index]! * SECONDS_PER_DAY;
 		return input.snapStage ? input.snapStage(at) : at;
 	};
+	const lastStage = offsetsDays.length - 1;
+	const graceAt = Math.max(
+		input.dueDate +
+			(input.uncollectibleAfterDays ?? UNCOLLECTIBLE_GRACE_DAYS) *
+				SECONDS_PER_DAY,
+		lastStage < 0 ? 0 : stageAt(lastStage) + LAST_REMINDER_LEAD_SECONDS,
+	);
 	const scheduledAt = (index: number): number =>
 		index < offsetsDays.length ? stageAt(index) : graceAt;
 	return { offsetsDays, graceAt, stageAt, scheduledAt };
