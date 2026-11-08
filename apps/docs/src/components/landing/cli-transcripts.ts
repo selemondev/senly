@@ -410,13 +410,14 @@ export const TRANSCRIPTS: Record<TranscriptId, Transcript> = {
 	]),
 	doctor: transcript("npx @senly/cli doctor", [
 		intro("Senly doctor"),
-		spinner("Checking the setup", "Ran 9 checks"),
+		spinner("Checking the setup", "Ran 10 checks"),
 		success("Runtime: Node 26.8.1"),
 		success("Config: Loaded src/billing.ts"),
 		success("Webhook secret: SENLY_WEBHOOK_SECRET is set"),
 		success("Database: Connected (postgres)"),
 		success("Redis: ioredis keys are set"),
 		success("Schema: Schema is up to date"),
+		success("Endpoint secrets: No endpoint has its own secret"),
 		success("Provider keys: Provider keys are set"),
 		success("Tunnel: Tunnel keys are set"),
 		{
