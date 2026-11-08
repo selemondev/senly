@@ -69,6 +69,7 @@ export interface RefundResultJobData {
 	result_code: number | string;
 	result_description: string;
 	provider_transaction_id?: string;
+	reversed_amount?: number;
 	retired_attempt?: boolean;
 	provider_callback_id?: string;
 }
