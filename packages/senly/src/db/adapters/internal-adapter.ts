@@ -15,6 +15,8 @@ import type {
 	EventsEnum,
 	Price,
 	Product,
+	ProviderCallbackKind,
+	ProviderCallbackOutcome,
 	Providers,
 	RefundReason,
 	UsageAggregation,
@@ -120,6 +122,7 @@ import type {
 	ProductListResponse,
 	ProductResponse,
 	ProductUpdateRequest,
+	ProviderCallbackResponse,
 	RefundResponse as PublicRefundResponse,
 	SubscriptionCancelRequest,
 	SubscriptionCreateRequest,
@@ -205,6 +208,7 @@ import type {
 	DbPriceInsert,
 	DbPriceTier,
 	DbProduct,
+	DbProviderCallback,
 	DbProviderEventRecord,
 	DbRefund,
 	DbSubscription,
@@ -2086,6 +2090,42 @@ const webhookDeliveryEnvelope = (
 	}
 	return envelope;
 };
+const providerCallbackResponse = (
+	result: DbProviderCallback,
+): ProviderCallbackResponse => ({
+	id: addPrefix("provider_callbacks", result.id),
+	object: "provider_callback" as const,
+	provider: result.provider,
+	route: result.route,
+	kind: result.kind as ProviderCallbackKind,
+	source_ip: result.source_ip,
+	headers: result.headers as Record<string, string>,
+	token_present: result.token_present,
+	body: result.body as Record<string, unknown> | unknown[] | null,
+	body_bytes: result.body_bytes,
+	body_sha256: result.body_sha256,
+	body_truncated: result.body_truncated,
+	http_status: result.http_status,
+	response_body: result.response_body,
+	outcome: result.outcome as ProviderCallbackOutcome,
+	outcome_code: result.outcome_code,
+	result_code: result.result_code,
+	provider_reference: result.provider_reference,
+	receipt_number: result.receipt_number,
+	amount: result.amount,
+	payment_intent_id: result.payment_intent_id
+		? addPrefix("payment_intents", result.payment_intent_id)
+		: null,
+	refund_id: result.refund_id ? addPrefix("refunds", result.refund_id) : null,
+	payment_receipt_id: result.payment_receipt_id
+		? addPrefix("payment_receipts", result.payment_receipt_id)
+		: null,
+	provider_event_record_id: result.provider_event_record_id,
+	duration_ms: result.duration_ms,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	processed_at: toUnix(result.processed_at),
+	updated_at: Math.floor(result.updated_at.getTime() / 1000),
+});
 
 const auditLogResponse = (result: DbAuditLog) => ({
 	id: addPrefix("audit_logs", result.id),
@@ -12740,6 +12780,92 @@ export const createInternalAdapter = (
 				},
 			);
 			return results.map(webhookDeliveryResponse);
+		},
+
+		createProviderCallback: async (input) => {
+			const result = await create("provider_callbacks", {
+				...input,
+				provider: "DARAJA",
+				outcome: "received",
+				...createTimestampPair(),
+			});
+			return { id: result.id };
+		},
+
+		updateProviderCallback: async (id, patch) => {
+			await update("provider_callbacks", [{ field: "id", value: id }], {
+				...patch,
+				updated_at: realClock.now(),
+			});
+		},
+
+		findProviderCallbackById: async (id) => {
+			const result = await findOne("provider_callbacks", [
+				{ field: "id", value: id },
+			]);
+			if (!result) return null;
+			return providerCallbackResponse(result);
+		},
+
+		listProviderCallbacks: async (
+			limit,
+			startingAfter,
+			endingBefore,
+			where,
+		) => {
+			const filters: Where[] = [];
+
+			if (where?.outcome)
+				filters.push({ field: "outcome", value: where.outcome });
+			if (where?.kind) filters.push({ field: "kind", value: where.kind });
+			if (where?.payment_intent_id)
+				filters.push({
+					field: "payment_intent_id",
+					value: where.payment_intent_id,
+				});
+			if (where?.created_gte)
+				filters.push({
+					field: "created_at",
+					value: where.created_gte,
+					operator: "gte",
+				});
+			if (where?.created_lt)
+				filters.push({
+					field: "created_at",
+					value: where.created_lt,
+					operator: "lt",
+				});
+			const { rows: results, hasMore } = await cursorPage(
+				"provider_callbacks",
+				filters,
+				{
+					limit,
+					startingAfter,
+					endingBefore,
+				},
+			);
+
+			return {
+				object: "list" as const,
+				data: results.map(providerCallbackResponse),
+				has_more: hasMore,
+			};
+		},
+
+		deleteProviderCallbacksBefore: async (before, limit) => {
+			const expired = await findMany(
+				"provider_callbacks",
+				[{ field: "created_at", value: before, operator: "lt" }],
+				{ limit, sortBy: { field: "created_at", direction: "asc" } },
+			);
+			if (expired.length === 0) return 0;
+			return removeMany("provider_callbacks", [
+				{
+					field: "id",
+					value: expired.map((record) => record.id),
+					operator: "in",
+				},
+			]);
 		},
 
 		updateWebhookDeliveryStatus: async (

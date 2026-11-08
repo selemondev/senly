@@ -46,7 +46,7 @@ export interface SenlyStructuredEventData<
 	error: SenlyErrorEventMeta | null;
 }
 
-const REDACTED_EVENT_KEYS = new Set([
+export const REDACTED_EVENT_KEYS = new Set([
 	"authorization",
 	"cookie",
 	"set-cookie",

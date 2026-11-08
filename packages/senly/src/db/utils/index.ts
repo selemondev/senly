@@ -44,6 +44,8 @@ export const PREFIXES = {
 	license_key_activations: "lka",
 	customer_meter_credits: "cmc",
 	test_clocks: "clock",
+	payment_receipts: "rcpt",
+	provider_callbacks: "pcb",
 } as const;
 
 const PREFIX_VALUES: ReadonlySet<string> = new Set(Object.values(PREFIXES));
