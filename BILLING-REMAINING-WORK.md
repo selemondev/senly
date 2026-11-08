@@ -1,18 +1,32 @@
 # Billing work remaining
 
-`dev` is at `53d2f50d`. The billing defect series is merged as PRs #190–#309. This file lists every open item, in the order to take them.
+`dev` includes every code change through PR #351 (`0271c02c`). The billing defect series is merged as PRs #190–#324. On 2026-11-08 the R000001 refund fix (#325–#331), the metering feature (#332–#343) and the paybill conflict fixes (#344–#351) were reviewed and merged. This file lists every open item, in the order to take them.
 
-## 1. Unmerged fix
+## 1. Branches not merged yet
 
-- **Branch `fix/wave4-ended-metered`** (commit `e7ffc926`, pushed, no PR yet). The period invoice skipped every ended METERED subscription item. Meter usage is measured per customer and meter, so usage recorded before an item was replaced went unbilled whenever no live item on the subscription billed the same meter. The latest ended item on such a meter now bills that meter's usage from the period start to its `ended_at`.
-- **Status:** type check passes; not reviewed. It needs a separate reviewer before merge. File: `packages/senly/src/db/adapters/internal-adapter.ts`, `createSubscriptionPeriodInvoice`.
+Every branch below is pushed to `origin`. Rebase each onto `dev` before merging; a conflict in `packages/senly/src/schemas/schema-version-lock.json` is resolved by regenerating it (section 5).
 
-## 2. Open defects to check or fix
+| Branch                                           | State                                                                                                  | Still to do before merge                                                                                                                                                                                                                                                                      |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `feat/billing-time-zones` (10 commits)           | Built. Not reviewed.                                                                                   | Code review. Studio browser check and checklist audit. The customer form finds the zone error by matching message text instead of the `INVALID_TIME_ZONE` code. `meters/search.ts` and `usage-events/search.ts` still use UTC day bounds.                                                     |
+| `feat/webhook-endpoint-health` (6 commits)       | Built with the shared-secret default. Not reviewed.                                                    | Code review; it must check whether the job name `webhook:deliver:<endpoint_id>` merges separate deliveries to one endpoint. Studio browser check and the Modal, Button and Toast audits. A secret that no longer opens returns 500 with no error code. `doctor` copies the secret-box format. |
+| `feat/dunning-cadence-and-callback-log`          | Built (`6db3e26a` core, `7d0ccf21` Studio, `e0e81aac` docs). The build agent stopped before reporting. | Rebase onto `feat/billing-time-zones`, or onto `dev` once time zones merge, dropping the two old time-zone commits `584c6793` and `022f0297`. Confirm the email lane and the retention purge step on the webhooks job exist. Code review. Studio browser check.                               |
+| `fix/bill-meter-usage-once-across-subscriptions` | Built (`ec4ef32a`, `be9c40a7`). Not reviewed.                                                          | Code review. The new not-null `usage_records.price_id` column has no backfill for existing rows. A proration or manual line on a METERED price would be read as a billed window.                                                                                                              |
+| `feat/customer-balance` (`36dec713`)             | Unfinished. One commit holds the build as it stood when the agents stopped.                            | The second-round lanes (Schema2, Core2, Api2, Proration2, Paybill2, Studio2) stopped mid-build. Finish them against design A.balance, then review. The branch is based on `cfbed471`, 82 commits behind `dev`.                                                                                |
 
-1. **Whole-range review C is not done.** It covers PRs #281–#309 (lane L refunds, ledger, idempotency and credits, plus fix waves 2 and 3). Reviews A (#190–#249) and B (#251–#280) are done and their findings are fixed.
-2. **METERED prices with the TIERED or VOLUME model and a `usage_aggregation`:** a reviewer reported that usage records on these prices are never billed. Not verified.
-3. **Dunning while collection is paused, or with `amount_due <= 0`:** `autoChargeInvoice` returns early, so a dunning job is queued every 7 days until collection resumes. Minor; no money is lost.
-4. **Paybill confirmation forgery (low severity):** a Transaction Status Result proves only the TransID, amount and shortcode. A forged confirmation body that reuses another payer's real TransID and arrives first chooses the invoice that receives the money. An attacker needs the victim's TransID before Safaricom's own confirmation arrives.
+## 2. Open defects from the 2026-11-08 reviews
+
+None of these blocked a merge. Each is a small fix.
+
+1. **Meter credits, revoke in the held window (overcharge):** `revokeMeterCreditsForGrant` (`internal-adapter.ts`, about line 10813) still calls `expireMeterCreditIfDue`, not `expireMeterCreditUnlessHeld`. A grant revoked after its credit expired but before the pending renewal ran, then restored, gives back 0 units, and the renewal overcharges. Fix: call `expireMeterCreditUnlessHeld`.
+2. **Metering docs:** `apps/docs/content/docs/metering.mdx:65` and `:67` say an expired credit leaves the balance at its expiry date. While a renewal of a subscription billing that meter is pending, the units stay until that renewal spends from them. Add that line.
+3. **Meter credit expiry sweep:** each run starts from the oldest due row with no saved cursor. 1,000 or more held or failing rows stop later credits from expiring. Acceptable now; save the cursor if it matters.
+4. **Refund cancel after a result job runs out of retries:** the cancel route checks `reconciliation.reason` (`refund-reversal-claim.ts:28-31`, used at `refunds/index.ts:643,655`). `markRefundResultExhausted` (`worker.ts:2690-2711`) replaces it with `reversal_result_unapplied`, so a flagged refund can no longer be canceled. Fix: check `provider_metadata.conflicting_refund_id` with PROCESSING, or keep the flagged reason in `markRefundResultExhausted`.
+5. **Refund flagged against a refused reversal:** if refund Y's R000001 arrives while refund X's reversal request is in flight, and M-PESA then refuses X at once, Y stays flagged against a refund that sent nothing (`worker.ts:2615-2629`, `2727-2736`). The way out is to cancel Y and create a new refund. No double posting. Fix: when `markRefundInitiationFailed` clears the marker, re-check siblings flagged against that refund under the payment intent lock.
+6. **Paybill, Redis read under the receipt row lock:** `isC2BConflictRecorded` runs inside `atomicStateChange` after `lockPaymentReceiptByProviderTransactionId` (`daraja-c2b.ts:362-367`), against `docs/standards/data.md:52`. Fix: read the Redis key before the transaction and keep `isConflictingC2BReceipt(existingReceipt)` under the lock.
+7. **Paybill, empty conflict evidence:** the worker's `storeUnverified(job, "conflicting_confirmations")` writes `confirmations: []`. If it runs between the route's Redis conflict write and its receipt insert, both bodies are lost. Fix: let relabel and `markC2BReceiptConflicting` fill `confirmations` when the stored list is empty.
+8. **Paybill forgery residual (accepted):** without C2B validation, a forged confirmation that arrives first still chooses the invoice when the genuine one never comes. Merchants with validation are covered by the TransID binding.
+9. **Standards audit not done:** the owner asked whether all of this follows industry standards. Three audits against `docs/standards/*` and their primary sources (API and data; security and M-PESA; features) stopped on rate limits without results. Run them again.
 
 ## 3. Test pass (after every fix and feature is built)
 
@@ -26,21 +40,25 @@ The owner ruled on 2026-11-07 that no tests are written or run until every fix, 
 
 ## 4. Issue #250 features (owner chose to build all of them)
 
-Ratiba (standing orders) is removed from the list and is never built. Five designs are written (appendix A). Each lists its approaches, a recommendation, schema, API, jobs, Studio and docs changes, the owner questions with proposed defaults, sizes, and lanes. Nothing is built yet. Next step: answer the owner questions in each design, then plan and build.
+Ratiba (standing orders) is removed from the list and is never built. Five designs are written (appendix A). Each lists its approaches, a recommendation, schema, API, jobs, Studio and docs changes, the owner questions with proposed defaults, sizes, and lanes.
 
-| Design             | Features                                                                                                                                             | Size (agent-hours) |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
-| Balance            | Customer credit balance for unplaced proration credit; unmatched paybill money as balance with an API; ledger entries for credit grants and disputes | about 39           |
-| Time               | Billing periods in the customer's time zone; billing anchors in East Africa Time (also fixes renewals computed on the UTC calendar)                  | about 11           |
-| Metering           | Stored per-credit remainder; credit expiry; `UNIQUE_COUNT`, `MIN` and `AVG` aggregations                                                             | about 22           |
-| Webhooks           | Per-endpoint secrets and rotation; auto-disable; `410` and `Retry-After`; PII retention                                                              | about 34.5         |
-| Dunning and M-PESA | Dunning cadence and smart retry timing; inbound callback log                                                                                         | about 31           |
+On 2026-11-08 the owner accepted every proposed default in all five designs, with one change to A.webhooks W-A. An endpoint signs with the instance secret (`SENLY_WEBHOOK_SECRET`) by default, as today. A per-endpoint `whsec_` secret is opt-in: generated or imported on create, or through `rotate_secret`, with an overlap window. `rotate_secret` with `{ shared: true }` returns an endpoint to the instance secret. `GET …/secret` on a shared endpoint returns 409 `WEBHOOK_ENDPOINT_SECRET_SHARED`. A shared endpoint is the normal state, not a legacy one, so `doctor` does not warn about it.
 
-## 5. Housekeeping
+| Design             | Features                                                                                                                                             | Size (agent-hours) | State                                                          |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | -------------------------------------------------------------- |
+| Balance            | Customer credit balance for unplaced proration credit; unmatched paybill money as balance with an API; ledger entries for credit grants and disputes | about 39           | Unfinished on `feat/customer-balance`                          |
+| Time               | Billing periods in the customer's time zone; billing anchors in East Africa Time (also fixes renewals computed on the UTC calendar)                  | about 11           | Built on `feat/billing-time-zones`; not reviewed               |
+| Metering           | Stored per-credit remainder; credit expiry; `UNIQUE_COUNT`, `MIN` and `AVG` aggregations                                                             | about 22           | Merged                                                         |
+| Webhooks           | Per-endpoint secrets and rotation; auto-disable; `410` and `Retry-After`; PII retention                                                              | about 34.5         | Built on `feat/webhook-endpoint-health`; not reviewed          |
+| Dunning and M-PESA | Dunning cadence and smart retry timing; inbound callback log                                                                                         | about 31           | Built on `feat/dunning-cadence-and-callback-log`; not reviewed |
 
-- Restart omp: it upgraded to 18.18.0 mid-session, and new sub-agents fail to start until it restarts.
-- About 33 local worktrees under `~/Desktop/senly-wt/` and local backup branches (`laneP-backup-*`, `backup/ledger-int-pre-a4899`) can be removed once nothing above needs them.
-- The merge helper `/tmp/senly-merge/merge.py` opens one PR per commit into `dev` and merges it with a merge commit. `/tmp` is cleared on reboot.
+## 5. Merging and housekeeping
+
+- **Merge rule:** a separate reviewer passes each branch, and its findings are fixed, before merge. Type check (`bun run typecheck`, then `bun run check-types` in `packages/senly` and `packages/studio`) on the rebased branch.
+- **Merge helper:** one PR per commit into `dev`, merged with a merge commit. For each commit from `git merge-base origin/dev <branch>` to the tip: push the commit to a branch named from its subject (`fix/`, `feat/` or `docs/` plus the subject in kebab case, 64 characters at most), `gh pr create --base dev --title <subject> --body <commit body>`, then `gh pr merge --merge`. The script lives at `~/.cache/senly-merge/merge.py` on the first machine only.
+- **Schema lock conflicts:** run `bunx turbo build --filter='./packages/*'`, then in `packages/senly` write `computeSchemaVersionLock()` from `src/schemas/version-lock.ts` to `src/schemas/schema-version-lock.json` as 2-space JSON with a trailing newline.
+- **Local worktrees on the first machine** under `.worktrees/`: the merged ones (`end-replaced-metered`, `fix-dunning-zero-due`, `fix-proration-in-flight`, `refuse-metered-records`, `meter-swap-shadow`, `line-item-amounts`, `subscription-claim-order`, `refund-r000001`, `metering`, `paybill-forgery`, `paybill-forgery-findings`), `metering-agg` (scratch copy of work merged with metering) and `capture-source-id` (no changes) can be removed.
+- **Older local-only worktrees** from a run before this series: `credit-notes`, `fix-cli-tracing`, `fix-invoice-docs`, `fix-plugin-hooks`, `fix-progressive`, `fix-reports`, `fix-schedules`, `fix-usage-limits`, `integration` (`integration/industry-gaps`), `metering-scale` and `tax-model`. They branch from `338f7465` (#187), 324 commits behind `dev`, hold unpushed commits and uncommitted edits, and exist only on the first machine.
 
 ---
 
@@ -1914,3 +1932,58 @@ index c469b875..11feb3fc 100644
 - M1: two open proration invoices produce two prompts at least 60 s apart, and both invoices end PAID.
 - M2: deactivating a meter whose only remaining item is ended and already billed succeeds.
 - M5: an incomplete-expiry job that failed 3 times is queued again by the next sweep.
+
+###### From the 2026-11-08 defect fixes
+
+Existing tests these fixes make wrong (update in the test pass):
+
+- `tests/db/mysql-parity.integration.test.ts:620-635` writes usage records on a METERED price; send meter events instead (`createUsageEvent`, as in `metering-billing.integration.test.ts:175-188`).
+- `packages/studio/tests/fixture-subscription-items.test.ts`: the fixture now seeds 66 items (four licensed TIERED/VOLUME usage items); the plan-item join must exclude usage prices (`p.usage_aggregation is null`).
+- `tests/init/daraja-callback-routes.test.ts:266` and `tests/payments/c2b-status-verification.integration.test.ts:210,375`: the first C2B status job id is now `c2b-status-verify-<id>-1` (30 s delay); the verification deps gain `isConflicting`.
+- `tests/queue/refund-reversal.integration.test.ts:366`: R000001 with a SUCCEEDED sibling now leaves the refund PROCESSING with `last_error.code = reversal_claimed_by_another_refund`, not FAILED.
+
+New tests:
+
+- Ended metered items: an ended item with no live item on its meter bills [period start, `ended_at`); a live item on the same meter bills the whole period once; two ended items bill once; an item ended in the previous period bills nothing; an event at exactly `ended_at` is not counted; DELETE of a METERED or reported-usage item returns `deleted: true` and bills its usage; a second concurrent DELETE is refused; a backdated event after an item ended is accepted when another subscription now bills the meter.
+- Meter swap: moving an item from meter M to N mid-period keeps the item id and bills M up to the change; same-meter price changes and quantity-only updates write no ended copy.
+- Dunning: an OPEN invoice with `amount_due <= 0` queues no further dunning job.
+- Proration spacing: a second plan change while the first prompt is PROCESSING (or delayed) waits 60 s after that prompt; two subscriptions on one phone are spaced; test-clock prompts are never delayed; a PROCESSING intent older than 60 s adds no delay.
+- Usage records: `POST /usage_records` on a METERED price returns 400 `USAGE_RECORD_ON_METERED_PRICE`, writes no row; a METERED PER_UNIT price gets this code, not `NOT_USAGE_BASED`.
+- Paybill conflicts: a conflicting TransID never settles, also after the Redis keys expire; Pull recovery of a conflicting TransID returns duplicate; the conflict reason survives relabelling; a conflict after settlement logs "already settled".
+- Invoice line amounts: a proration line above 2^31 stores and reads back; `quantity × unit_amount` above 2^53 returns 400 on create and on update with one field.
+- Refund R000001: A FAILED with an accepted reversal then B R000001 then A late success, both orders and concurrently, post exactly one settlement and keep I12; the refund sweep keeps `reversal_claimed_by_another_refund`.
+- Idempotency claim order: missing price, payment method, customer, subscription, invoice or payment intent on the four create routes returns its 404/400 with no `idempotency_records` row, and the corrected retry with the same key succeeds; a completed key still replays after the price is archived.
+
+###### From the metering feature (credits remainder, expiry, aggregations)
+
+Existing tests to update: `tests/benefits/grant-revoke-races.integration.test.ts` (`consumeMeterCredits` takes a 5th `period_end` argument); `tests/schemas/product-schema.integration.test.ts` (51 → 53 tables); `version-lock.test.ts` (new hash); `packages/studio/tests/domain-customer-state.test.ts` (~537) and `packages/studio/ui/tests/customer-state-view.test.ts` expected objects include `credits`; `benefit-form.test.ts` CREDITS fields include `expiresDays`.
+
+New tests:
+
+- Remainders: an oracle replay of the old logic checks after every grant, consume, revoke, restore, void and expire that `available == Σ remaining` and each remainder matches; each operation rerun is idempotent.
+- Expiry: earliest expiry spent first; a credit is used only when `period_end < expires_at`; revoke after expiry takes 0; restore and void after expiry add the units back and expire them; the sweep stops at 100 per run, emits `customer.state_changed` and holds a credit while its renewal is pending; a test clock expires the credit at its exact date; customer state `available` and `credits[]` and `getMeterUsage.available_credits` agree; `expires_days` 0 and 3651 are refused.
+- Aggregations: UNIQUE_COUNT (`"42"` = `42`, other types skipped), MIN, AVG (3, 4, 10 → 6; 1, 2 → 2; empty → 0; a sum above 2^53 stays exact); usage records with MIN and AVG; `USAGE_AGGREGATION_NEEDS_METER` with `param`; ingest on a UNIQUE_COUNT meter accepts a string or integer and refuses `1.5`; Studio usage-series and form cases.
+- Idempotency settle: `findIdempotencyReplay` returns null for none/expired-lock/unreplayable, replays completed, throws 409 for a live lock and `StoredErrorResponse` for a stored failure, and throws reuse/expired errors; every one of the eight claim-order routes answers a retry during the first request with 409 `IDEMPOTENCY_IN_PROGRESS`; `/invoices/:id/pay` retried after PAID commits but before the key completes gets 409; named-row failures on `/payment_intents`, `/confirm` and seats store no record.
+- Meter credits: existing `grant-revoke-races` (`consumeMeterCredits` without `periodEnd`) and `unique-violation-in-transaction` (`findMeterCreditBalances` without `at`) call the old shapes and must be updated.
+
+###### From the time-zone feature
+
+Existing tests to update: `tests/test-clocks/limits.test.ts` (4 calls) and `api.integration.test.ts:227` call `latestAllowedAdvance` without `zone`; `customer.schema.test.ts` fixture needs `time_zone: null`; `domain-writes-subscriptions.test.ts:186` and `domain-reads-subscriptions.test.ts:408` need `billing_time_zone` and `billing_cycle_anchor`; `advance.integration.test.ts:606` stub adapter needs `findInvoiceBillingTimeZone`; `subscription-lifecycle-simulation.integration.test.ts` must read `billing_time_zone` instead of assuming UTC.
+
+New tests: 31 Jan 00:30 EAT renews 28 Feb, 31 Mar, 30 Apr; New York 14 Feb → 14 Mar 03:30 → 14 Apr 02:30; repeated 7 Nov 01:30 takes the earlier instant; DAY/WEEK periods of 23 h and 25 h on DST days; YEAR from 29 Feb lands on 28 Feb; same result from the anchor and from a late period end; test clocks across 31 Jan (EAT) and 14 Mar 2027 (New York); zone resolution customer → `billingTimeZone` → Nairobi; a customer zone edit leaves existing subscriptions alone; trial end N local days later; repeating discounts follow the zone; `billing_time_zone`/`billing_cycle_anchor` in responses and webhooks; "Due by" in EAT; customer routes store canonical zone, refuse `+03:00` with `INVALID_TIME_ZONE`, `PUT null` clears it; Studio handshake, `billingTimeZoneOf`, usage bucketing across 28 Mar 2027.
+
+###### From the webhook endpoint health feature
+
+Existing tests to update: `packages/webhooks/tests/signing.test.ts` (`webhookDeliveryHeaders` takes `secrets`); `tests/queue/webhook-replay.integration.test.ts` (new job data and `settleFailedWebhookDeliveryJob`/`reconcileWebhookDeliveries` signatures); `packages/studio/tests/domain-lane.test.ts` (3 new routes).
+
+New tests: `parseRetryAfter` delta-seconds, HTTP-date, 24 h cap, invalid values; a throttled delivery waits without spending an attempt and is sent after 96 h; 410 disables and emits one `webhook_endpoint.disabled`; 120 h / 10 failures disables; rotation shared → own, own → shared, `expires_in_hours: 0`, idempotent replay; retention cuts payloads to the 8-key envelope, sets event data to `{}`, deletes finished deliveries after 90 days, second run changes nothing; doctor reports a sealed secret that no longer opens.
+
+###### From the paybill conflict fixes
+
+Existing tests to update: the fake adapter in `tests/api/routes/providers/daraja-c2b.test.ts` needs `lockPaymentReceiptByProviderTransactionId` and `updatePaymentReceiptUnderLock`.
+
+New tests: settlement and Pull recovery against a conflicting receipt pay nothing and the marker survives; a Redis client without `setIfAbsent` stores the receipt with `verification_unavailable` and queues no job; the evidence marker holds both masked bindings and the flag is set on a receipt that already paid an invoice; a concurrent relabel never replaces `conflicting_confirmations`; a confirmation that differs from the validation binding is a conflict, and without a validation binding behaviour is unchanged; a Redis error while storing the validation binding still answers validation with `ResultCode` 0.
+
+###### From the refund R000001 fixes
+
+New tests: a refund flagged `reversal_claimed_by_another_refund` is canceled through the refund cancel route and only from PROCESSING; it is FAILED when the refund that owns the reversal settles; an immediate M-PESA refusal clears the reversal request marker; the status sweep keeps the flag under the refund row lock.
