@@ -59,6 +59,7 @@ curl -o INV-000001-receipt.pdf http://localhost:3000/api/billing/pay/<token>/rec
 - The route is public and finds the invoice by its payment link token.
 - The buyer block shows only the customer's name and a masked phone number, such as `07••••5678`.
 - The payments table lists each M-PESA receipt number.
+- The payment received email, sent once when an invoice is paid, links to the receipt.
 
 | Code                       | Status | Meaning                                                                                                  |
 | -------------------------- | ------ | -------------------------------------------------------------------------------------------------------- |
