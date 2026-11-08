@@ -117,6 +117,7 @@ const INTERVALS = {
 } as const;
 
 const BILLING_SUBSCRIPTION_STATUSES = [
+	SubscriptionStatus.INCOMPLETE,
 	SubscriptionStatus.TRIALING,
 	SubscriptionStatus.ACTIVE,
 	SubscriptionStatus.PAST_DUE,

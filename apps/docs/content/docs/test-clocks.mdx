@@ -454,7 +454,7 @@ Pay with `+254708000003`, then advance the clock five minutes past the payment: 
 
 ## Limits
 
-- **Advance limit.** One advance covers at most two billing periods of the shortest active subscription on the clock, or two years when the clock has no subscriptions. Longer spans take several advances. `TEST_CLOCK_ADVANCE_TOO_FAR` gives the latest allowed time.
+- **Advance limit.** One advance covers at most two billing periods of the shortest `INCOMPLETE`, `TRIALING`, `ACTIVE`, `PAST_DUE` or `PAUSED` subscription on the clock, or two years when the clock has none. Longer spans take several advances. `TEST_CLOCK_ADVANCE_TOO_FAR` gives the latest allowed time.
 - **Forward only.** A clock never moves back.
 - **100 customers** per clock, and a customer never moves to another clock.
 - **One advance at a time.** A clock can't be advanced or deleted while it is `ADVANCING`.
