@@ -89,6 +89,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	STK_PUSH_FAILED: "STK push initiation failed",
 	PAYMENT_FAILED: "Payment processing failed",
 	USAGE_RECORD_NOT_FOUND: "Usage record not found",
+	USAGE_RECORD_ON_METERED_PRICE:
+		"The price bills from meter events and refuses usage records",
 	WEBHOOK_ENDPOINT_NOT_FOUND: "Webhook endpoint not found",
 	WEBHOOK_DELIVERY_IN_PROGRESS:
 		"Webhook delivery is being sent; replay it after the attempt finishes",
