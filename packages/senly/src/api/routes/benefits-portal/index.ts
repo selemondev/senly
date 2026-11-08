@@ -6,7 +6,9 @@ import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { openapi } from "@/core/api/utils/openapi";
 import {
+	errorSchema,
 	internalErrorResponse,
+	originForbiddenResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
 } from "@/core/api/utils/openapi-responses";
@@ -37,30 +39,6 @@ const INTEGRATION_PROVIDERS: Record<
 	GITHUB_REPOSITORY: { provider: "GITHUB_REPOSITORY", connectPath: "github" },
 	SLACK_CONNECT: { provider: "SLACK_CONNECT" },
 };
-
-const notFoundTokenResponse = {
-	description: "No customer matches this portal token",
-	headers: { ...commonHeaders },
-	content: {
-		"application/json": {
-			schema: {
-				type: "object",
-				properties: {
-					error: {
-						type: "object",
-						properties: {
-							type: { type: "string", enum: ["invalid_request_error"] },
-							code: { type: "string", enum: ["BENEFIT_PORTAL_NOT_FOUND"] },
-							message: { type: "string" },
-							request_id: { type: "string" },
-						},
-						required: ["type", "code", "message", "request_id"],
-					},
-				},
-			},
-		},
-	},
-} as const;
 
 const requireCustomerIdFromToken = (
 	ctx: PortalRouteContext,
@@ -119,7 +97,18 @@ export const retrieveBenefitPortal = (rateLimiter: RateLimiters) =>
 							description: "Benefit portal summary retrieved",
 							headers: { ...commonHeaders },
 						},
-						"404": notFoundTokenResponse,
+						"403": originForbiddenResponse,
+						"404": {
+							description: "Benefit portal not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"BENEFIT_PORTAL_NOT_FOUND",
+									]),
+								},
+							},
+						},
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -286,13 +275,54 @@ export const retrieveBenefitPortalFileDownload = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"400": {
+							description: "Invalid path parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
 						"403": {
 							description: "The customer is not entitled to this file",
 							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"BENEFIT_FILE_FORBIDDEN",
+										"REQUEST_ORIGIN_FORBIDDEN",
+									]),
+								},
+							},
 						},
-						"404": notFoundTokenResponse,
+						"404": {
+							description: "Benefit file or benefit portal not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"BENEFIT_FILE_NOT_FOUND",
+										"BENEFIT_PORTAL_NOT_FOUND",
+									]),
+								},
+							},
+						},
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
+						"501": {
+							description: "File storage not configured",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("api_error", ["STORAGE_NOT_CONFIGURED"]),
+								},
+							},
+						},
 						"503": serviceUnavailableResponse,
 					},
 				}),
