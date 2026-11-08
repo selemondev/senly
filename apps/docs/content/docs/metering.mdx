@@ -74,6 +74,7 @@ A `CREDITS` benefit grants prepaid units on one meter. Each renewal invoice spen
 - While a renewal for a period that ends before the expiry date is pending on an `ACTIVE`, `PAST_DUE`, `UNPAID` or `PAUSED` subscription billing that meter, the units stay until that renewal spends from them. A revoke in that window takes them, and a restore or invoice void returns them.
 - Outside that window, revoking a grant after its credit expired takes no units.
 - Outside that window, restoring a grant, or voiding an invoice that spent the credit, after the credit expired returns the units and expires them at once.
+- A resume that restarts the period of a paused subscription bills one usage line from the old period start to the resume. For `SUM` and `COUNT` meters, units before the old period end spend credits valid at that end, and later units spend credits valid at the resume. Every other aggregation spends credits valid at the old period end.
 - `expires_days` fits one-time credit packs and promotional grants. A subscription grants its credits once, not again each period.
 
 ### Credits in customer state
