@@ -116,7 +116,7 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 	},
 	customer_has_balance_refund: {
 		title: "A balance refund is still open",
-		body: "A refund from this customer's balance has not succeeded or been canceled. Wait for it to succeed or cancel it, then delete the customer.",
+		body: "A refund from this customer's balance has not succeeded or been canceled. Wait for it to succeed, or cancel it once M-PESA confirms the reversal failed, then delete the customer.",
 	},
 	receipt_already_applied: {
 		title: "This receipt is already applied",
