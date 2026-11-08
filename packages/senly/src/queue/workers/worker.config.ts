@@ -52,6 +52,7 @@ import {
 	refundProcessingAttempt,
 	requeueStoredReversalResult,
 } from "@/core/payments/refund-reversal-claim";
+import { handleRefundReversalStatusCheck } from "@/core/payments/refund-reversal-status-check";
 import {
 	reconcileStaleRefund,
 	selectStaleRefunds,
@@ -960,6 +961,12 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						internalAdapter,
 						adapter,
 						apiVersion,
+					);
+				case "refund_reversal_status_check":
+					return handleRefundReversalStatusCheck(
+						job.data.data,
+						deps.context,
+						darajaClientFor,
 					);
 				case "status_check":
 					return handlePaymentStatusCheck(
