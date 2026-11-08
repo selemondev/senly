@@ -92,6 +92,7 @@ import type {
 	PaymentIntentConfirmRequest,
 	PaymentIntentCreateRequest,
 	PaymentIntentListRequest,
+	PaymentIntentResponse,
 	PaymentIntentUpdateRequest,
 } from "@/core/schemas";
 import {
@@ -366,19 +367,60 @@ const assertInvoiceAcceptsPayment = (
 	}
 };
 
-const recoverPaymentIntentInitiationFailure = async (
+const revertUnsentConfirmation = (
 	ctx: PaymentIntentRouteContext,
-	paymentIntentId: string,
-) => {
-	await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(
-		paymentIntentId,
-		[PaymentIntentStatus.PROCESSING],
-		{
-			status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
-			last_error: paymentErrorFor("payment_initiation_failed", realClock.now()),
+	paymentIntent: PaymentIntentResponse,
+	idempotency: { recordId: string; lockToken: number },
+) =>
+	atomicStateChange(ctx.context.adapter, ctx.context.internalAdapter, {
+		requireTransaction: true,
+		execute: async () => {
+			if (paymentIntent.invoice_id) {
+				await ctx.context.internalAdapter.lockInvoice(paymentIntent.invoice_id);
+			}
+			const reverted =
+				await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(
+					paymentIntent.id,
+					[PaymentIntentStatus.PROCESSING],
+					{
+						status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+						last_error: paymentErrorFor(
+							"payment_initiation_failed",
+							realClock.now(),
+						),
+					},
+				);
+			await ctx.context.internalAdapter.updateIdempotencyRecord(
+				idempotency.recordId,
+				{
+					status: "pending",
+					response_body: null,
+					response_status: null,
+					completed_at: null,
+					locked_until: new Date(idempotency.lockToken),
+				},
+			);
+			return reverted;
 		},
-	);
-};
+		event: (reverted) =>
+			reverted
+				? {
+						type: EventsEnum.PAYMENT_INTENT_UPDATED,
+						data: {
+							payment_intent: reverted,
+							previous_attributes: { status: PaymentIntentStatus.PROCESSING },
+						},
+						object_type: "payment_intent",
+						object_id: reverted.id,
+						api_version: ctx.context.version,
+						request_id: ctx.context.requestId,
+						idempotency_key: generateEventIdempotencyKey(
+							EventsEnum.PAYMENT_INTENT_UPDATED,
+							reverted.id,
+						),
+					}
+				: null,
+	});
 
 const paymentIntentExample = {
 	id: "pi_01923f3a-7c2e-7000-8000-000000000050",
@@ -1541,6 +1583,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 					ctx.context.adapter,
 					ctx.context.internalAdapter,
 					{
+						requireTransaction: true,
 						execute: async () => {
 							if (existing.invoice_id) {
 								await ctx.context.internalAdapter.lockInvoice(
@@ -1613,6 +1656,12 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 								},
 								...getPaymentIntentAuditContext(ctx, event.api_version),
 							});
+							await completeIdempotencyRecord(ctx.context, {
+								recordId: idempotency.recordId,
+								lockToken: idempotency.lockToken,
+								responseBody: paymentIntent,
+								responseStatus: 200,
+							});
 						},
 					},
 				);
@@ -1620,16 +1669,17 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 				try {
 					await initiateProviderPayment(requirePaymentQueues(ctx), result);
 				} catch (error) {
-					await recoverPaymentIntentInitiationFailure(ctx, id);
+					const reverted = await revertUnsentConfirmation(
+						ctx,
+						existing,
+						idempotency,
+					);
+					await runPostCommitEffects(ctx, {
+						event: reverted.event,
+						scope: "payment_intent.confirm_reverted",
+					});
 					throw error;
 				}
-
-				await completeIdempotencyRecord(ctx.context, {
-					recordId: acquiredIdempotencyRecordId!,
-					lockToken: acquiredIdempotencyLockToken!,
-					responseBody: result,
-					responseStatus: 200,
-				});
 				acquiredIdempotencyRecordId = null;
 				acquiredIdempotencyLockToken = null;
 
