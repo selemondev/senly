@@ -21,7 +21,7 @@ import { Skeleton } from "@senly/ui/skeleton";
 import { Textarea } from "@senly/ui/textarea";
 import { toast } from "@senly/ui/toast";
 import { Link } from "@tanstack/react-router";
-import { useId, useRef, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement, ReactNode } from "react";
 
 import {
@@ -352,7 +352,15 @@ export const BalanceAdjustSheet = ({
 	const directionLabel = useId();
 	const amountId = useId();
 	const descriptionId = useId();
-	useResetOnOpen(open, create);
+	const [idempotencyKey, setIdempotencyKey] = useState(() =>
+		crypto.randomUUID(),
+	);
+	const { reset } = create;
+	const restart = useCallback((): void => {
+		setIdempotencyKey(crypto.randomUUID());
+		reset();
+	}, [reset]);
+	useResetOnOpen(open, { isPending: create.isPending, reset: restart });
 
 	const pending = create.isPending;
 	const dirty = values.amount !== "" || values.description !== "";
@@ -366,6 +374,7 @@ export const BalanceAdjustSheet = ({
 	const update = (patch: Partial<AdjustValues>): void => {
 		if (create.error !== null) create.reset();
 		setValues((current) => ({ ...current, ...patch }));
+		setIdempotencyKey(crypto.randomUUID());
 	};
 
 	const submit = (): void => {
@@ -380,7 +389,7 @@ export const BalanceAdjustSheet = ({
 		}
 		setErrors({});
 		create.mutate(
-			{ ...verdict.input, idempotencyKey: crypto.randomUUID() },
+			{ ...verdict.input, idempotencyKey },
 			{
 				onSuccess: (transaction) => {
 					toast.success({
@@ -389,6 +398,7 @@ export const BalanceAdjustSheet = ({
 						description: `${customerName} · balance ${formatMoney(transaction.endingBalance, transaction.currency)}`,
 					});
 					setValues(EMPTY_VALUES);
+					setIdempotencyKey(crypto.randomUUID());
 					onOpenChange(false);
 				},
 			},
@@ -398,6 +408,7 @@ export const BalanceAdjustSheet = ({
 	const discard = (): void => {
 		setDiscarding(false);
 		setValues(EMPTY_VALUES);
+		setIdempotencyKey(crypto.randomUUID());
 		setErrors({});
 		onOpenChange(false);
 	};
@@ -428,7 +439,7 @@ export const BalanceAdjustSheet = ({
 					<div className="customer-sheet__section">
 						<div className="domain-write__choice">
 							<span id={directionLabel} className="domain-write__choice-label">
-								Change
+								Balance change
 							</span>
 							<RadioGroup
 								aria-labelledby={directionLabel}

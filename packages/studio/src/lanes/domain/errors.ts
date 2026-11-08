@@ -52,6 +52,9 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	invalid_time_zone: 400,
 	invoice_has_no_lines: 400,
 	customer_balance_insufficient: 409,
+	balance_write_in_progress: 409,
+	balance_write_reused: 409,
+	customer_has_balance: 409,
 	receipt_already_applied: 409,
 	receipt_unverified: 409,
 	customer_has_no_external_id: 400,
@@ -204,6 +207,7 @@ const recodeBySdkCode = (
 
 const CUSTOMER_ERROR_CODES = {
 	INVALID_TIME_ZONE: "invalid_time_zone",
+	CUSTOMER_HAS_BALANCE: "customer_has_balance",
 } as const satisfies Readonly<Record<string, DomainErrorCode>>;
 
 export const toCustomerDomainError = (cause: unknown): StudioDomainError =>
@@ -248,6 +252,8 @@ export const toSubscriptionDomainError = (cause: unknown): StudioDomainError =>
 export const BALANCE_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
 	CUSTOMER_NOT_FOUND: "unknown_customer",
 	CUSTOMER_BALANCE_INSUFFICIENT: "customer_balance_insufficient",
+	IDEMPOTENCY_IN_PROGRESS: "balance_write_in_progress",
+	IDEMPOTENCY_KEY_REUSE: "balance_write_reused",
 };
 
 export const toBalanceDomainError = (cause: unknown): StudioDomainError =>

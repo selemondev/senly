@@ -102,6 +102,18 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "The balance is too low",
 		body: "The debit is larger than the customer's balance. The balance has been reloaded.",
 	},
+	balance_write_in_progress: {
+		title: "This change is still being saved",
+		body: "The first attempt with these details is still running on the instance. Submit again in a moment; the same request returns that change instead of making a second one.",
+	},
+	balance_write_reused: {
+		title: "The details changed after the first attempt",
+		body: "The instance already holds a change under this request with other details. Submit again to save the details shown.",
+	},
+	customer_has_balance: {
+		title: "This customer still has a balance",
+		body: "A customer with a balance cannot be deleted. Debit the balance to KES 0.00 first.",
+	},
 	receipt_already_applied: {
 		title: "This receipt is already applied",
 		body: "An invoice or a customer balance already holds this payment. The receipt has been reloaded.",
@@ -288,6 +300,7 @@ export const isStalePaymentMethodWrite = (error: Error): boolean =>
 
 const STALE_BALANCE_CODES: Partial<Record<DomainErrorCode, true>> = {
 	customer_balance_insufficient: true,
+	balance_write_reused: true,
 };
 
 export const isStaleBalanceWrite = (error: Error): boolean =>
