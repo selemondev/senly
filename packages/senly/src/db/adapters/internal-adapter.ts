@@ -3145,10 +3145,16 @@ export const createInternalAdapter = (
 			: subscription.current_period_end;
 	};
 
+	const billedUsageEnd = (subscription: DbSubscription): Date | null => {
+		const { ended_at: endedAt, canceled_at: canceledAt } = subscription;
+		if (!endedAt) return null;
+		return canceledAt && canceledAt > endedAt ? canceledAt : endedAt;
+	};
+
 	const openUsageBoundary = (subscription: DbSubscription): Date =>
 		subscription.final_invoice_due_at
 			? subscription.current_period_start
-			: (subscription.ended_at ?? subscription.current_period_start);
+			: (billedUsageEnd(subscription) ?? subscription.current_period_start);
 
 	const latestReadingHolders = async (
 		periodItems: DbSubscriptionItem[],
@@ -4571,7 +4577,7 @@ export const createInternalAdapter = (
 	const createSubscriptionPeriodInvoice = async (
 		subscriptionId: string,
 		usagePeriod?: { start: Date; end: Date; creditCutoff?: Date } | null,
-		closing?: { endedAt: Date; keepUnplacedCredit: boolean },
+		closing?: { endedAt: Date; usageEnd: Date; keepUnplacedCredit: boolean },
 	) => {
 		return runWithTransaction(
 			adapter,
@@ -4589,7 +4595,7 @@ export const createInternalAdapter = (
 					throw new Error(`Customer ${subscription.customer_id} not found`);
 				}
 				const meterPeriod = closing
-					? { start: subscription.current_period_start, end: closing.endedAt }
+					? { start: subscription.current_period_start, end: closing.usageEnd }
 					: (usagePeriod ?? {
 							start: subscription.current_period_start,
 							end: subscription.current_period_end,
@@ -7816,13 +7822,13 @@ export const createInternalAdapter = (
 				if (!result) return null;
 			} else {
 				const canceledAt = now();
-				const awaitingRenewal =
+				const endsAtPeriodEnd =
 					current.current_period_end <= canceledAt &&
 					(data?.end_at_period_end === true ||
-						current.status === SubscriptionStatus.ACTIVE ||
-						current.status === SubscriptionStatus.PAST_DUE ||
-						current.status === SubscriptionStatus.UNPAID);
-				const endedAt = awaitingRenewal
+						(current.status === SubscriptionStatus.ACTIVE &&
+							canceledAt.getTime() <
+								current.current_period_end.getTime() + finalizationGraceMs));
+				const endedAt = endsAtPeriodEnd
 					? current.current_period_end
 					: canceledAt;
 				result = await update(
@@ -7841,7 +7847,7 @@ export const createInternalAdapter = (
 							],
 							operator: "in",
 						},
-						...(awaitingRenewal
+						...(endsAtPeriodEnd
 							? [
 									{
 										field: "current_period_end",
@@ -7949,6 +7955,7 @@ export const createInternalAdapter = (
 						undefined,
 						{
 							endedAt: result.ended_at,
+							usageEnd: billedUsageEnd(result) ?? result.ended_at,
 							keepUnplacedCredit: data?.keep_unplaced_credit ?? false,
 						},
 					);
@@ -8548,6 +8555,7 @@ export const createInternalAdapter = (
 			if (!claimed?.ended_at) return null;
 			return createSubscriptionPeriodInvoice(subscriptionId, undefined, {
 				endedAt: claimed.ended_at,
+				usageEnd: billedUsageEnd(claimed) ?? claimed.ended_at,
 				keepUnplacedCredit: true,
 			});
 		},
