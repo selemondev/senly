@@ -2588,7 +2588,7 @@ const resolveReversalShillings = async (
 			)),
 	);
 
-const resolveReturnedSettlementExcess = async (
+export const resolveReturnedSettlementExcess = async (
 	refund: { id: string; amount: number; payment_intent_id: string },
 	internalAdapter: InternalAdapter,
 ): Promise<number> => {

@@ -430,6 +430,21 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 				"Wait 60 seconds, then send the same request again unless GET /invoices/:id shows status PAID.",
 		},
 	},
+	PAYMENT_RECEIPT_ALREADY_APPLIED: refusal(
+		"Leave the receipt as it is; it already paid the invoice in context.invoice_id or credited the customer in context.customer_id.",
+		"Do not credit this receipt again; GET /payment_receipts/:id shows the invoice or customer it went to.",
+	),
+	PAYMENT_RECEIPT_UNVERIFIED: {
+		action:
+			"Credit the receipt after the verification sweep confirms it with Safaricom.",
+		agent: {
+			retry: "after_wait",
+			wait_seconds: 300,
+			needs_customer: false,
+			instruction:
+				"Wait 300 seconds, then send the same request again once GET /payment_receipts/:id no longer shows status unverified.",
+		},
+	},
 	DARAJA_C2B_VERIFICATION_UNAVAILABLE: refusal(
 		"Set DARAJA_PULL_NOMINATED_NUMBER for Pull, or DARAJA_INITIATOR_NAME with DARAJA_SECURITY_CREDENTIAL or DARAJA_INITIATOR_PASSWORD for Transaction Status, then restart the server; until then paybill payments are stored as unmatched receipts.",
 		"Do not retry; configure Pull or the Transaction Status initiator, restart the server, then match the unverified paybill receipts.",
