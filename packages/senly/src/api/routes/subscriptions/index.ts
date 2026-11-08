@@ -171,6 +171,10 @@ const mapSubscriptionRouteError = (cause: unknown): unknown => {
 		switch (cause.code) {
 			case "PRORATION_CREDIT_NOT_SUPPORTED":
 				return new ApiError(cause.message, cause.code, 400);
+			case "SUBSCRIPTION_ALREADY_CANCELED":
+				return new ApiError(cause.message, cause.code, 409, {
+					status: SubscriptionStatus.CANCELED,
+				});
 		}
 	}
 
@@ -278,7 +282,8 @@ export const ensureSubscriptionModifiable = (
 		throw new ApiError(
 			"Cannot update a canceled subscription",
 			"SUBSCRIPTION_ALREADY_CANCELED",
-			400,
+			409,
+			{ status: subscription.status },
 		);
 	}
 	if (
@@ -1384,7 +1389,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 						},
 						"400": {
 							description:
-								"Invalid request body, a price that is inactive, not recurring or on a different interval, a missing or mismatched payment method, a discount that cannot apply, a canceled subscription, or a proration charge that is invalid or above the M-PESA limit",
+								"Invalid request body, a price that is inactive, not recurring or on a different interval, a missing or mismatched payment method, a discount that cannot apply, or a proration charge that is invalid or above the M-PESA limit",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -1409,7 +1414,6 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 											"PRICE_BILLING_INTERVAL_MISMATCH",
 											"PRICE_NOT_ACTIVE",
 											"PRICE_NOT_RECURRING",
-											"SUBSCRIPTION_ALREADY_CANCELED",
 										],
 										{ includeParam: true },
 									),
@@ -1434,7 +1438,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"Another live subscription of the customer bills the meter of one of the new items' prices, one of the new items' prices bills an inactive meter, a new tiered or volume price has no tier with up_to null, an item's quantity is below its assigned seats, a new metered item is added after the current period ended and before its renewal, a price appears on two items, or the subscription left ACTIVE or TRIALING during the request",
+								"Another live subscription of the customer bills the meter of one of the new items' prices, one of the new items' prices bills an inactive meter, a new tiered or volume price has no tier with up_to null, the subscription is canceled, an item's quantity is below its assigned seats, a new metered item is added after the current period ended and before its renewal, or a price appears on two items",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -1443,6 +1447,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 										"METER_INACTIVE",
 										"PRICE_TIERS_INCOMPLETE",
 										"SEAT_QUANTITY_BELOW_ASSIGNED",
+										"SUBSCRIPTION_ALREADY_CANCELED",
 										"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
 										"SUBSCRIPTION_NOT_ACTIVE",
 										"SUBSCRIPTION_PERIOD_PENDING_RENEWAL",
@@ -1977,7 +1982,7 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 						},
 						"400": {
 							description:
-								"Invalid request, the subscription is already canceled, or its proration credit cannot be applied",
+								"Invalid request, or its proration credit cannot be applied",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -1988,7 +1993,6 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 											"INVALID_JSON",
 											"INVOICE_TOTAL_NEGATIVE",
 											"PRORATION_CREDIT_NOT_SUPPORTED",
-											"SUBSCRIPTION_ALREADY_CANCELED",
 										],
 										{ includeParam: true },
 									),
@@ -2010,13 +2014,14 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"Subscription changed status while it was being canceled, or its unpaid invoice has a payment in progress",
+								"Subscription is already canceled, changed status while it was being canceled, or its unpaid invoice has a payment in progress",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"INVALID_STATUS_TRANSITION",
 										"PAYMENT_IN_PROGRESS",
+										"SUBSCRIPTION_ALREADY_CANCELED",
 									]),
 								},
 							},
@@ -2366,20 +2371,13 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": {
-							description:
-								"Invalid request, resumes_at in the past, or the subscription is already paused or canceled",
+							description: "Invalid request, or resumes_at in the past",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema(
 										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"RESUMES_AT_IN_PAST",
-											"SUBSCRIPTION_ALREADY_CANCELED",
-											"SUBSCRIPTION_ALREADY_PAUSED",
-										],
+										["VALIDATION_ERROR", "INVALID_JSON", "RESUMES_AT_IN_PAST"],
 										{ includeParam: true },
 									),
 								},
@@ -2400,13 +2398,15 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"The subscription changed concurrently, or a payment for one of its invoices is in progress",
+								"The subscription is already paused or canceled, changed concurrently, or a payment for one of its invoices is in progress",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"INVALID_STATUS_TRANSITION",
 										"PAYMENT_IN_PROGRESS",
+										"SUBSCRIPTION_ALREADY_CANCELED",
+										"SUBSCRIPTION_ALREADY_PAUSED",
 									]),
 								},
 							},
@@ -2660,7 +2660,7 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 						},
 						"400": {
 							description:
-								"Invalid request, the subscription is not paused or is canceled, or the proration charge is invalid or above the M-PESA limit",
+								"Invalid request, or the proration charge is invalid or above the M-PESA limit",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -2671,8 +2671,6 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 											"INVALID_JSON",
 											"INVOICE_TOTAL_NEGATIVE",
 											"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
-											"SUBSCRIPTION_ALREADY_CANCELED",
-											"SUBSCRIPTION_NOT_PAUSED",
 										],
 										{ includeParam: true },
 									),
@@ -2693,12 +2691,15 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"409": {
-							description: "Conflicts with the current state",
+							description:
+								"The subscription is not paused, is canceled, or changed concurrently",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"INVALID_STATUS_TRANSITION",
+										"SUBSCRIPTION_ALREADY_CANCELED",
+										"SUBSCRIPTION_NOT_PAUSED",
 									]),
 								},
 							},
