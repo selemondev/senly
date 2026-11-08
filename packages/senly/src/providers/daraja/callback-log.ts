@@ -12,7 +12,13 @@ import type { Queue } from "bullmq";
 import * as z from "zod";
 
 import { createPersistenceApiError } from "@/core/api/error-response";
-import { REDACTED_EVENT_KEYS } from "@/core/api/utils/event-schema";
+import {
+	NAME_KEYS,
+	normalizeRedactionKey,
+	PHONE_KEYS,
+	REDACTED,
+	SECRET_KEYS,
+} from "@/core/api/utils/redaction-keys";
 import { realClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import type { PulledRecoveryOutcome } from "@/core/payments/pull-sweeper";
@@ -83,34 +89,11 @@ export const PULLED_RECOVERY_OUTCOMES: Record<
 
 const MAX_STORED_BODY_BYTES = 65_536;
 const MAX_HEADER_VALUE_LENGTH = 512;
-const REDACTED = "[redacted]";
 const STORED_HEADERS = ["content-type", "content-length", "user-agent"];
 const utf8 = new TextEncoder();
 
-const normalizeKey = (key: string) =>
-	key.toLowerCase().replace(/[^a-z0-9]/g, "");
-
-const PHONE_KEYS = new Set(
-	["PhoneNumber", "MSISDN", "phone", "normalized_msisdn"].map(normalizeKey),
-);
-
-const NAME_KEYS = new Set(
-	[
-		"FirstName",
-		"MiddleName",
-		"LastName",
-		"DebitPartyName",
-		"CreditPartyName",
-		"ReceiverPartyPublicName",
-		"CreditPartyPublicName",
-		"DebitPartyPublicName",
-	].map(normalizeKey),
-);
-
 const STORED_BODY_REDACTION = {
-	keys: [...REDACTED_EVENT_KEYS].filter(
-		(key) => !PHONE_KEYS.has(normalizeKey(key)),
-	),
+	keys: [...SECRET_KEYS, ...NAME_KEYS],
 	redactValuePatterns: false,
 	includeRawPayloads: true,
 };
@@ -127,7 +110,7 @@ const maskPhone = (value: unknown): unknown => {
 // STRUCTURAL: name/value pairs come straight from the callback body before any decoder runs.
 const redactLabelledValue = (label: unknown, value: unknown): unknown => {
 	if (typeof label !== "string") return undefined;
-	const key = normalizeKey(label);
+	const key = normalizeRedactionKey(label);
 	if (PHONE_KEYS.has(key)) return maskPhone(value);
 	if (NAME_KEYS.has(key)) return REDACTED;
 	return undefined;
@@ -144,7 +127,7 @@ const maskDarajaFields = (value: unknown, depth: number): unknown => {
 	const record = value as Record<string, unknown>;
 	const masked: Record<string, unknown> = {};
 	for (const [key, entry] of Object.entries(record)) {
-		const normalized = normalizeKey(key);
+		const normalized = normalizeRedactionKey(key);
 		masked[key] = PHONE_KEYS.has(normalized)
 			? maskPhone(entry)
 			: NAME_KEYS.has(normalized)
