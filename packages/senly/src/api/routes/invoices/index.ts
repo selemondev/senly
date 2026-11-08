@@ -1819,7 +1819,7 @@ export const voidInvoice = (rateLimiter: RateLimiters) =>
 					summary: "Void an invoice",
 					tags: ["Invoices"],
 					description:
-						"Void an invoice. Only DRAFT and OPEN invoices can be voided. Voiding is permanent and cannot be undone.",
+						"Void an invoice. Only DRAFT, OPEN and UNCOLLECTIBLE invoices can be voided. Voiding is permanent and cannot be undone.",
 					responses: {
 						"200": {
 							description: "Invoice voided successfully",
