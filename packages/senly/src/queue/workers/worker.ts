@@ -17,6 +17,7 @@ import {
 	BenefitGrantStatus,
 	CheckoutSessionMode,
 	CheckoutSessionStatus,
+	CollectionMethod,
 	Currency,
 	EventsEnum,
 	InvoiceStatus,
@@ -189,6 +190,7 @@ import {
 	invoicePaymentLink,
 	recordInvoiceAutoChargeRefusal,
 	recordInvoicePaymentFailure,
+	recordUnstartedInvoiceChargeFailure,
 	resolveInvoiceDunningState,
 	runInvoicePaymentFailureEffects,
 	scheduleDunningFollowUps,
@@ -4087,56 +4089,81 @@ export const settleExhaustedInvoiceAutoCharge = async (
 	job: Job<InvoiceJobData>,
 ) => {
 	const { data } = job.data as Extract<InvoiceJobData, { type: "auto_charge" }>;
-	const invoice = await internalAdapter.findInvoiceById(data.invoice_id);
-	const paymentIntentId = invoice?.payment_intent_id;
-	if (!invoice || !paymentIntentId) return;
 	const requestId = `job:${job.id}`;
 	const error = paymentErrorFor("payment_initiation_failed", realClock.now());
+	const failureOptions = {
+		apiVersion: context.version,
+		requestId,
+		error: { code: error.code, message: error.message },
+		dunning: dunningPolicyOf(context),
+	};
 	const settled = await runWithTransaction(
 		adapter,
 		async () => {
-			await internalAdapter.lockInvoiceWithOwners(invoice.id);
-			const live = await internalAdapter.findPaymentIntentById(paymentIntentId);
+			await internalAdapter.lockInvoiceWithOwners(data.invoice_id);
+			const invoice = await internalAdapter.findInvoiceById(data.invoice_id);
+			if (invoice?.status !== InvoiceStatus.OPEN) return null;
+			const open = (
+				await internalAdapter.findPaymentIntentsByInvoice(invoice.id)
+			).filter((intent) =>
+				OPEN_INVOICE_PAYMENT_INTENT_STATUSES.includes(
+					intent.status as PaymentIntentStatus,
+				),
+			);
+			const linked = open.find(
+				(intent) =>
+					stripPrefix(intent.id) ===
+					stripPrefix(invoice.payment_intent_id ?? ""),
+			);
+			if (linked) {
+				if (!isUnsentPaymentIntent(linked)) return null;
+				const canceled = await cancelUnsentPaymentIntentInTransaction(
+					internalAdapter,
+					linked,
+					{
+						apiVersion: context.version,
+						requestId,
+						audit: {
+							actor_type: AuditActor.SYSTEM,
+							...getWorkerAuditMetadata(requestId),
+						},
+					},
+					"payment_initiation_failed",
+				);
+				if (!canceled) return null;
+				const failure = await recordInvoicePaymentFailure(
+					internalAdapter,
+					canceled.paymentIntent,
+					failureOptions,
+				);
+				return { canceled, failure };
+			}
 			if (
-				live?.status !== PaymentIntentStatus.REQUIRES_CONFIRMATION ||
-				live.provider_transaction_id
+				open.length > 0 ||
+				!invoice.auto_advance ||
+				invoice.collection_method !== CollectionMethod.CHARGE_AUTOMATICALLY ||
+				invoice.amount_due <= 0
 			) {
 				return null;
 			}
-			const canceled = await cancelUnsentPaymentIntentInTransaction(
+			const failure = await recordUnstartedInvoiceChargeFailure(
 				internalAdapter,
-				live,
-				{
-					apiVersion: context.version,
-					requestId,
-					audit: {
-						actor_type: AuditActor.SYSTEM,
-						...getWorkerAuditMetadata(requestId),
-					},
-				},
-				"payment_initiation_failed",
+				invoice,
+				data.dunning_attempt ?? 1,
+				failureOptions,
 			);
-			if (!canceled) return null;
-			const failure = await recordInvoicePaymentFailure(
-				internalAdapter,
-				canceled.paymentIntent,
-				{
-					apiVersion: context.version,
-					requestId,
-					error: { code: error.code, message: error.message },
-					dunning: dunningPolicyOf(context),
-				},
-			);
-			return { canceled, failure };
+			return { canceled: null, failure };
 		},
 		{ requireTransaction: true },
 	);
 	if (!settled) return;
-	await runCanceledInvoicePaymentIntentEffects(
-		context,
-		[settled.canceled],
-		"payment_initiation_failed",
-	);
+	if (settled.canceled) {
+		await runCanceledInvoicePaymentIntentEffects(
+			context,
+			[settled.canceled],
+			"payment_initiation_failed",
+		);
+	}
 	await runInvoicePaymentFailureEffects(context, settled.failure);
 };
 
