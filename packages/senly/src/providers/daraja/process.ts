@@ -397,7 +397,6 @@ export const processStkCallback = async (
 		transaction_date: callback.transaction_date,
 		result_code: callback.result_code,
 		result_description: callback.result_desc,
-		raw_callback: rawCallback,
 		verify_with_provider: true,
 		...providerCallbackIdField(options?.providerCallbackId),
 	});
@@ -631,7 +630,6 @@ export const processTransactionStatusResult = async (
 							: (result.transaction_status ?? result.result_code),
 					result_description: result.result_desc,
 					provider_transaction_id: result.receipt_no ?? result.transaction_id,
-					raw_callback: rawResult,
 					...providerCallbackIdField(options?.providerCallbackId),
 				},
 				{
@@ -793,7 +791,6 @@ export const processReversalResult = async (
 		result_code: result.result_code,
 		result_description: result.result_desc,
 		provider_transaction_id: result.transaction_id,
-		raw_callback: rawResult,
 		...providerCallbackIdField(options?.providerCallbackId),
 	});
 	await recordRepeatedDelivery(
