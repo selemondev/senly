@@ -3,6 +3,12 @@ import type { JobsOptions } from "bullmq";
 
 import type { PaymentMiddleware } from "../api";
 import type { SenlyRuntimeEvents } from "../runtime/events";
+import type {
+	CustomerResponse,
+	InvoiceExternalReferenceInput,
+	InvoiceResponse,
+	RefundResponse,
+} from "../schemas";
 import type { InternalAdapter } from "../types/context";
 import type { DBAdapter } from "../types/db/adapter";
 import type { SenlyOptions } from "../types/init";
@@ -58,11 +64,26 @@ export type SenlyPluginErrorDefinition<Code extends string = string> = {
 export type SenlyPluginJobDefinition<Payload = unknown> = {
 	handler: (payload: Payload, ctx: SenlyPluginContext) => void | Promise<void>;
 	options?: JobsOptions | undefined;
+	/** Runs once after the last attempt fails, with the error from that attempt. */
+	onFailed?:
+		| ((
+				payload: Payload,
+				error: Error,
+				ctx: SenlyPluginContext,
+		  ) => void | Promise<void>)
+		| undefined;
 };
 
 export type SenlyAnyPluginJobDefinition = {
 	handler: (payload: never, ctx: SenlyPluginContext) => void | Promise<void>;
 	options?: JobsOptions | undefined;
+	onFailed?:
+		| ((
+				payload: never,
+				error: Error,
+				ctx: SenlyPluginContext,
+		  ) => void | Promise<void>)
+		| undefined;
 };
 
 export type SenlyPluginJobMap = Record<string, SenlyAnyPluginJobDefinition>;
@@ -105,6 +126,21 @@ export type SenlyPluginRateLimitOptions =
 			key?: string | undefined;
 	  };
 
+/** Invoice hook payload: the stored invoice with its lines and tax, and its customer. */
+export type SenlyInvoiceHookEvent = {
+	invoiceId: string;
+	invoice: InvoiceResponse;
+	customer: CustomerResponse | null;
+};
+
+/** Refund hook payload; `invoice` is null when the refunded payment has no invoice. */
+export type SenlyRefundHookEvent = {
+	refundId: string;
+	refund: RefundResponse;
+	invoice: InvoiceResponse | null;
+	customer: CustomerResponse | null;
+};
+
 export type SenlyPluginHooks = Partial<{
 	onCustomerResolved(
 		event: { customerId: string; authSubjectId?: string },
@@ -122,8 +158,20 @@ export type SenlyPluginHooks = Partial<{
 		event: { subscriptionId: string },
 		ctx: SenlyPluginContext,
 	): void | Promise<void>;
+	onInvoiceFinalized(
+		event: SenlyInvoiceHookEvent,
+		ctx: SenlyPluginContext,
+	): void | Promise<void>;
 	onInvoicePaid(
-		event: { invoiceId: string },
+		event: SenlyInvoiceHookEvent,
+		ctx: SenlyPluginContext,
+	): void | Promise<void>;
+	onInvoiceVoided(
+		event: SenlyInvoiceHookEvent,
+		ctx: SenlyPluginContext,
+	): void | Promise<void>;
+	onRefundSucceeded(
+		event: SenlyRefundHookEvent,
 		ctx: SenlyPluginContext,
 	): void | Promise<void>;
 	onPaymentSucceeded(
@@ -195,6 +243,13 @@ export type SenlyPluginContext = {
 	};
 	email: {
 		enqueue(data: EmailJobData): Promise<unknown>;
+	};
+	invoices: {
+		/** Stores this plugin's reference on the invoice under its namespace and emits `invoice.updated`. */
+		setExternalReference(
+			invoiceId: string,
+			reference: InvoiceExternalReferenceInput,
+		): Promise<InvoiceResponse>;
 	};
 };
 

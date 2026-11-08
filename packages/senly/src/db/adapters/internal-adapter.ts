@@ -113,6 +113,7 @@ import type {
 	DiscountResponse,
 	DiscountUpdateRequest,
 	InvoiceCreateRequest,
+	InvoiceExternalReference,
 	InvoiceItemCreateRequest,
 	InvoiceItemsResponse,
 	InvoiceItemUpdateRequest,
@@ -269,6 +270,7 @@ import { DEFAULT_VERSION } from "@/core/utils/version";
 import { getAdapterOperations } from "../hooks";
 import { addPrefix, stripPrefix, toUnix } from "../utils";
 import { createEntitlementOverrideMethods } from "./internal/entitlement-overrides";
+import { createInvoiceExternalReferenceMethods } from "./internal/invoice-external-references";
 import { createCursorPager, createKeysetPager } from "./internal/pagination";
 import { createTransactionMethods } from "./internal/transactions";
 
@@ -1134,6 +1136,11 @@ const invoiceResponse = (result: DbInvoice) => ({
 	customer_phone: result.customer_phone,
 	description: result.description,
 	metadata: result.metadata as Metadata,
+	// SAFETY: setInvoiceExternalReference is the only writer and always stores a namespace-keyed map.
+	external_references: (result.external_references ?? {}) as Record<
+		string,
+		InvoiceExternalReference
+	>,
 	finalized_at: toUnix(result.finalized_at),
 	paid_at: toUnix(result.paid_at),
 	voided_at: toUnix(result.voided_at),
@@ -12768,6 +12775,11 @@ export const createInternalAdapter = (
 			findMany,
 			update,
 			remove,
+		}),
+
+		...createInvoiceExternalReferenceMethods({
+			ops: { findMany, update },
+			invoiceWithLines: (row) => buildInvoiceResponseWithLines(row, findMany),
 		}),
 
 		createPaymentReceipt: async (receipt) => {
