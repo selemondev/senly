@@ -67,6 +67,8 @@ The `betterAuth` plugin links each signed-in user to a billing customer.
 	../../snippets/billing.ts
 </include>
 
+`billingTimeZone` sets the default IANA time zone for billing periods; `Africa/Nairobi` applies when it is unset.
+
 Create the Senly and Better Auth tables once.
 
 ```ts twoslash title="src/migrate.ts"

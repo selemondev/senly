@@ -353,6 +353,46 @@ await billing.testClocks.advanceAndWait(clock.id, {
 // The first monthly renewal is PAID.
 ```
 
+### Daylight saving
+
+The daylight-saving recipe runs on its own clock, frozen at 02:30 New York time on 14 January 2027, with its own customer in `America/New_York`.
+
+```ts title="tests/daylight-saving.test.ts"
+const clock = await billing.testClocks.create({
+	name: "Daylight saving",
+	frozen_time: at("2027-01-14T07:30:00Z"),
+});
+const customer = await billing.customers.create({
+	first_name: "Otieno",
+	email: "otieno@example.com",
+	phone_number: "+254708000001",
+	time_zone: "America/New_York",
+	test_clock_id: clock.id,
+});
+const paymentMethod = await billing.paymentMethods.create({
+	customer_id: customer.id,
+	phone_number: "+254708000001",
+});
+const subscription = await billing.subscriptions.create({
+	customer_id: customer.id,
+	items: [
+		{ price_id: "price_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d71", quantity: 1 },
+	],
+	payment_method_id: paymentMethod.id,
+});
+
+await billing.testClocks.advanceAndWait(clock.id, {
+	to: at("2027-03-14T07:30:00Z"),
+});
+// The 14 February renewal runs at 02:30 New York time and the 14 March
+// renewal at 03:30.
+
+await billing.testClocks.advanceAndWait(clock.id, {
+	to: at("2027-04-15T00:00:00Z"),
+});
+// The 14 April renewal is back at 02:30 New York time.
+```
+
 ### Dunning
 
 Queue two `insufficient_funds` payments, then advance past the renewal: the subscription turns `PAST_DUE`. Advance through the first two retries; the second retry succeeds and the subscription returns to `ACTIVE`.
