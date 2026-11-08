@@ -194,6 +194,14 @@ export const isRefundUnsent = (refund: RefundResponse) =>
 	!isReversalRequestOutstanding(refund) &&
 	sendState(refund).awaiting_receipt !== true;
 
+export const REFUND_STATUS_STALE_AFTER_MS = 30 * 60_000;
+
+export const isRefundStatusCheckDue = (refund: RefundResponse) =>
+	refund.status === RefundStatus.PROCESSING &&
+	Boolean(refund.provider_reference) &&
+	conflictingRefundId(refund) === undefined &&
+	reconciliationState(refund) === undefined;
+
 export const refundProcessingAttempt = (refund: {
 	provider_metadata: unknown;
 }) => sendState(refund).processing_attempt ?? 1;
