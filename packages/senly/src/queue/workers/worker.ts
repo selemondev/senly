@@ -244,6 +244,12 @@ import {
 	scheduleSubscriptionRenewal,
 } from "../queues/jobs";
 
+const OPEN_INVOICE_PAYMENT_INTENT_STATUSES = [
+	PaymentIntentStatus.REQUIRES_CONFIRMATION,
+	PaymentIntentStatus.REQUIRES_ACTION,
+	PaymentIntentStatus.PROCESSING,
+];
+
 const STK_STATUS_RETRY_DELAYS_MS = [30_000, 60_000, 120_000] as const;
 
 const STK_RECEIPT_RETRY_DELAY_MS = 15 * 60_000;
@@ -3763,60 +3769,84 @@ const autoChargeInvoice = async (
 		].includes(paymentIntent.status as PaymentIntentStatus);
 
 	if (shouldCreatePaymentIntent) {
-		const createdPaymentIntent = await internalAdapter.createPaymentIntent({
-			amount: invoice.amount_due,
-			currency: Currency.KES,
-			phone_number: customer.phone_number,
-			customer_id: invoice.customer_id,
-			provider: PaymentProviders.DARAJA,
-			invoice_id: data.invoice_id,
-			subscription_id: invoice.subscription_id ?? undefined,
-			description: `Payment for invoice ${invoice.number}`,
-		});
-
-		const paymentIntentCreated = await internalAdapter.createEvent({
-			type: EventsEnum.PAYMENT_INTENT_CREATED,
-			data: { payment_intent: createdPaymentIntent },
-			object_type: "payment_intent",
-			object_id: createdPaymentIntent.id,
-			api_version: context.version,
-			request_id: `job:${job.id}`,
-			idempotency_key: generateEventIdempotencyKey(
-				EventsEnum.PAYMENT_INTENT_CREATED,
-				createdPaymentIntent.id,
-			),
-		});
-
-		await runWorkerPostCommitEffects(
-			context,
-			paymentIntentCreated,
-			"payment_intent.created.auto_charge",
-			async () => {
-				emitEvent(context, {
-					type: "payment_intent.created",
-					data: buildEventData({
-						domain: "payment_intent",
-						action: "created",
-						resource: createdPaymentIntent,
-						apiEvent: getWorkerApiEventMeta(paymentIntentCreated),
-					}),
-				});
-
-				await internalAdapter.createAuditLog({
-					action: AuditAction.CREATE,
-					actor_type: AuditActor.SYSTEM,
-					object_type: "payment_intent",
-					object_id: createdPaymentIntent.id,
-					changes: { after: createdPaymentIntent },
-					api_version: context.version,
-					...getWorkerAuditMetadata(paymentIntentCreated.request_id),
-				});
+		const phoneNumber = customer.phone_number;
+		const linked = await atomicStateChange(adapter, internalAdapter, {
+			requireTransaction: true,
+			execute: async () => {
+				await internalAdapter.lockInvoiceWithOwners(invoice.id);
+				const open = (
+					await internalAdapter.findPaymentIntentsByInvoice(invoice.id)
+				).find((intent) =>
+					OPEN_INVOICE_PAYMENT_INTENT_STATUSES.includes(
+						intent.status as PaymentIntentStatus,
+					),
+				);
+				const target =
+					open ??
+					(await internalAdapter.createPaymentIntent({
+						amount: invoice.amount_due,
+						currency: Currency.KES,
+						phone_number: phoneNumber,
+						customer_id: invoice.customer_id,
+						provider: PaymentProviders.DARAJA,
+						invoice_id: data.invoice_id,
+						subscription_id: invoice.subscription_id ?? undefined,
+						description: `Payment for invoice ${invoice.number}`,
+					}));
+				const linkedInvoice = await internalAdapter.updateInvoice(
+					data.invoice_id,
+					{ payment_intent_id: target.id },
+				);
+				return { paymentIntent: target, created: !open, linkedInvoice };
 			},
-		);
-
-		const linkedInvoice = await internalAdapter.updateInvoice(data.invoice_id, {
-			payment_intent_id: createdPaymentIntent.id,
+			event: ({ paymentIntent: target, created }) =>
+				created
+					? {
+							type: EventsEnum.PAYMENT_INTENT_CREATED,
+							data: { payment_intent: target },
+							object_type: "payment_intent",
+							object_id: target.id,
+							api_version: context.version,
+							request_id: `job:${job.id}`,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.PAYMENT_INTENT_CREATED,
+								target.id,
+							),
+						}
+					: null,
 		});
+		const createdPaymentIntent = linked.result.paymentIntent;
+		const linkedInvoice = linked.result.linkedInvoice;
+		const paymentIntentCreated = linked.event;
+
+		if (paymentIntentCreated) {
+			await runWorkerPostCommitEffects(
+				context,
+				paymentIntentCreated,
+				"payment_intent.created.auto_charge",
+				async () => {
+					emitEvent(context, {
+						type: "payment_intent.created",
+						data: buildEventData({
+							domain: "payment_intent",
+							action: "created",
+							resource: createdPaymentIntent,
+							apiEvent: getWorkerApiEventMeta(paymentIntentCreated),
+						}),
+					});
+
+					await internalAdapter.createAuditLog({
+						action: AuditAction.CREATE,
+						actor_type: AuditActor.SYSTEM,
+						object_type: "payment_intent",
+						object_id: createdPaymentIntent.id,
+						changes: { after: createdPaymentIntent },
+						api_version: context.version,
+						...getWorkerAuditMetadata(paymentIntentCreated.request_id),
+					});
+				},
+			);
+		}
 
 		await runWorkerPostCommitEffects(
 			context,
