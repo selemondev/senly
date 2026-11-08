@@ -693,7 +693,8 @@ export const updatePrice = (rateLimiter: RateLimiters) =>
 					throw new ApiError(
 						`Price '${id}' is already archived`,
 						"PRICE_ALREADY_ARCHIVED",
-						400,
+						409,
+						{ archived_at: existing.archived_at },
 					);
 				}
 
@@ -891,7 +892,8 @@ export const archivePrice = (rateLimiter: RateLimiters) =>
 					throw new ApiError(
 						`Price '${id}' is already archived`,
 						"PRICE_ALREADY_ARCHIVED",
-						400,
+						409,
+						{ archived_at: existing.archived_at },
 					);
 				}
 
