@@ -107,6 +107,25 @@ const changeEachPage = async <T>(
 	}
 };
 
+const afterId = (after: string | null) =>
+	after === null
+		? []
+		: [{ field: "id", value: after, operator: "gt" as const }];
+
+const eachById = async <T extends Record<string, unknown>>(
+	nextPage: (after: string | null) => Promise<T[]>,
+	visit: (row: T) => Promise<void>,
+): Promise<void> => {
+	let after: string | null = null;
+	for (;;) {
+		const rows = await nextPage(after);
+		for (const row of rows) await visit(row);
+		const last = rows.at(-1);
+		if (!last || rows.length < PAGE) return;
+		after = String(last.id);
+	}
+};
+
 export const deleteTestClockInTransaction = async (
 	context: PaymentContext,
 	clock: TestClockResponse,
@@ -268,67 +287,135 @@ export const deleteTestClockInTransaction = async (
 		},
 	);
 
-	await changeEachPage(
-		() =>
+	await eachById(
+		(after) =>
 			findMany(
 				"payment_intents",
 				[
 					onClock,
 					{
 						field: "status",
-						value: CANCELABLE_PAYMENT_INTENT_STATUSES,
+						value: [
+							...CANCELABLE_PAYMENT_INTENT_STATUSES,
+							...IN_FLIGHT_PAYMENT_INTENT_STATUSES,
+						],
 						operator: "in",
 					},
+					...afterId(after),
 				],
 				page,
 			),
 		async (row) => {
+			await internalAdapter.lockPaymentIntent(row.id);
 			const live = await internalAdapter.findPaymentIntentById(row.id);
-			if (live && CANCELABLE_PAYMENT_INTENT_STATUSES.includes(live.status)) {
-				const canceled = await cancelUnsentPaymentIntentInTransaction(
-					internalAdapter,
-					live,
-					writer,
-					CANCELLATION_REASON,
-				);
-				if (canceled) {
-					deletion.paymentIntents.push(canceled);
-					return true;
-				}
-			}
-			const current = await internalAdapter.findPaymentIntentById(row.id);
-			if (
-				current &&
-				IN_FLIGHT_PAYMENT_INTENT_STATUSES.includes(current.status)
-			) {
+			if (!live) return;
+			if (IN_FLIGHT_PAYMENT_INTENT_STATUSES.includes(live.status)) {
 				throw moneyInFlight(clock.id, {
 					type: "payment_intent",
-					id: current.id,
+					id: live.id,
 				});
 			}
-			return false;
+			if (!CANCELABLE_PAYMENT_INTENT_STATUSES.includes(live.status)) return;
+			const canceled = await cancelUnsentPaymentIntentInTransaction(
+				internalAdapter,
+				live,
+				writer,
+				CANCELLATION_REASON,
+			);
+			if (!canceled) {
+				throw moneyInFlight(clock.id, {
+					type: "payment_intent",
+					id: live.id,
+				});
+			}
+			deletion.paymentIntents.push(canceled);
 		},
 	);
 
-	await changeEachPage(
-		() =>
+	const failUnansweredRefund = async (current: RefundResponse) => {
+		const reference = unansweredRefunds.get(stripPrefix(current.id));
+		if (
+			!reference ||
+			current.provider_reference !== reference ||
+			!isReconciliationPending(current)
+		) {
+			throw moneyInFlight(clock.id, { type: "refund", id: current.id });
+		}
+		transitionRefund(RefundStatus.PROCESSING, { type: "REFUND_FAILED" });
+		const lastError = paymentErrorFor(
+			"reversal_no_response",
+			now(),
+			null,
+			current.provider,
+		);
+		const refund = await internalAdapter.updateRefundStatusIfCurrent(
+			current.id,
+			[RefundStatus.PROCESSING],
+			{ status: RefundStatus.FAILED, failed_at: now(), last_error: lastError },
+		);
+		if (!refund) {
+			throw moneyInFlight(clock.id, { type: "refund", id: current.id });
+		}
+		const event = await internalAdapter.createEvent({
+			type: EventsEnum.REFUND_FAILED,
+			data: { refund, error: lastError },
+			object_type: "refund",
+			object_id: current.id,
+			api_version: writer.apiVersion,
+			request_id: writer.requestId ?? undefined,
+			idempotency_key: generateEventIdempotencyKey(
+				EventsEnum.REFUND_FAILED,
+				`${current.id}:failed`,
+			),
+		});
+		await internalAdapter.createAuditLog({
+			action: AuditAction.UPDATE,
+			object_type: "refund",
+			object_id: current.id,
+			changes: {
+				before: { status: RefundStatus.PROCESSING },
+				after: { status: RefundStatus.FAILED, last_error: lastError },
+			},
+			api_version: writer.apiVersion,
+			...writer.audit,
+		});
+		deletion.failedRefunds.push({
+			refund,
+			previousStatus: RefundStatus.PROCESSING,
+			event,
+			lastError,
+		});
+	};
+
+	await eachById(
+		(after) =>
 			findMany(
 				"refunds",
-				[onClock, { field: "status", value: RefundStatus.PENDING }],
+				[
+					onClock,
+					{
+						field: "status",
+						value: [RefundStatus.PENDING, RefundStatus.PROCESSING],
+						operator: "in",
+					},
+					...afterId(after),
+				],
 				page,
 			),
 		async (row) => {
+			const current = await internalAdapter.lockRefund(row.id);
+			if (current?.status === RefundStatus.PROCESSING) {
+				await failUnansweredRefund(current);
+				return;
+			}
+			if (current?.status !== RefundStatus.PENDING) return;
 			const refund = await internalAdapter.updateRefundStatusIfCurrent(
-				row.id,
+				current.id,
 				[RefundStatus.PENDING],
 				{ status: RefundStatus.CANCELED, canceled_at: now() },
 			);
 			if (!refund) {
-				const current = await internalAdapter.findRefundById(row.id);
-				if (current?.status === RefundStatus.PROCESSING) {
-					throw moneyInFlight(clock.id, { type: "refund", id: current.id });
-				}
-				return false;
+				throw moneyInFlight(clock.id, { type: "refund", id: current.id });
 			}
 			const event = await internalAdapter.createEvent({
 				type: EventsEnum.REFUND_CANCELED,
@@ -347,7 +434,7 @@ export const deleteTestClockInTransaction = async (
 				object_type: "refund",
 				object_id: row.id,
 				changes: {
-					before: { status: row.status },
+					before: { status: RefundStatus.PENDING },
 					after: {
 						status: RefundStatus.CANCELED,
 						cancellation_reason: CANCELLATION_REASON,
@@ -356,69 +443,13 @@ export const deleteTestClockInTransaction = async (
 				api_version: writer.apiVersion,
 				...writer.audit,
 			});
-			deletion.refunds.push({ refund, previousStatus: row.status, event });
-			return true;
+			deletion.refunds.push({
+				refund,
+				previousStatus: RefundStatus.PENDING,
+				event,
+			});
 		},
 	);
-
-	for (const [refundId, reference] of [...unansweredRefunds].toSorted(
-		([a], [b]) => a.localeCompare(b),
-	)) {
-		const current = await internalAdapter.lockRefund(refundId);
-		if (current?.status !== RefundStatus.PROCESSING) {
-			continue;
-		}
-		if (
-			current.provider_reference !== reference ||
-			!isReconciliationPending(current)
-		) {
-			throw moneyInFlight(clock.id, { type: "refund", id: current.id });
-		}
-		transitionRefund(RefundStatus.PROCESSING, { type: "REFUND_FAILED" });
-		const lastError = paymentErrorFor(
-			"reversal_no_response",
-			now(),
-			null,
-			current.provider,
-		);
-		const refund = await internalAdapter.updateRefundStatusIfCurrent(
-			refundId,
-			[RefundStatus.PROCESSING],
-			{ status: RefundStatus.FAILED, failed_at: now(), last_error: lastError },
-		);
-		if (!refund) {
-			throw moneyInFlight(clock.id, { type: "refund", id: current.id });
-		}
-		const event = await internalAdapter.createEvent({
-			type: EventsEnum.REFUND_FAILED,
-			data: { refund, error: lastError },
-			object_type: "refund",
-			object_id: refundId,
-			api_version: writer.apiVersion,
-			request_id: writer.requestId ?? undefined,
-			idempotency_key: generateEventIdempotencyKey(
-				EventsEnum.REFUND_FAILED,
-				`${refundId}:failed`,
-			),
-		});
-		await internalAdapter.createAuditLog({
-			action: AuditAction.UPDATE,
-			object_type: "refund",
-			object_id: refundId,
-			changes: {
-				before: { status: RefundStatus.PROCESSING },
-				after: { status: RefundStatus.FAILED, last_error: lastError },
-			},
-			api_version: writer.apiVersion,
-			...writer.audit,
-		});
-		deletion.failedRefunds.push({
-			refund,
-			previousStatus: RefundStatus.PROCESSING,
-			event,
-			lastError,
-		});
-	}
 
 	return deletion;
 };
