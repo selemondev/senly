@@ -158,6 +158,10 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "Studio is read-only",
 		body: "Studio runs read-only outside development or when started with --read-only, so it reads data and refuses every change. Run it in development without the flag to make changes.",
 	},
+	invalid_time_zone: {
+		title: "Unknown time zone",
+		body: "The instance accepts IANA time zone names such as Africa/Nairobi or Europe/London.",
+	},
 	invalid_input: {
 		title: "The change was not saved",
 		body: "One of the fields has a value the instance does not accept.",
@@ -192,6 +196,7 @@ export const CONNECTOR_COPY: Record<ConnectorFailureKind, LaneCopy> = {
 
 const API_MESSAGE_CODES: Partial<Record<DomainErrorCode, true>> = {
 	invalid_input: true,
+	invalid_time_zone: true,
 	test_clock_advancing: true,
 	test_clocks_disabled: true,
 	github_repositories_unavailable: true,

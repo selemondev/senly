@@ -46,6 +46,7 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	invalid_query: 400,
 	read_only: 403,
 	invalid_input: 400,
+	invalid_time_zone: 400,
 	invoice_has_no_lines: 400,
 	proration_credit_not_supported: 400,
 	customer_has_no_external_id: 400,
@@ -195,6 +196,13 @@ const recodeBySdkCode = (
 		? translated
 		: new StudioDomainError(code, translated.message);
 };
+
+const CUSTOMER_ERROR_CODES = {
+	INVALID_TIME_ZONE: "invalid_time_zone",
+} as const satisfies Readonly<Record<string, DomainErrorCode>>;
+
+export const toCustomerDomainError = (cause: unknown): StudioDomainError =>
+	recodeBySdkCode(cause, CUSTOMER_ERROR_CODES);
 
 const INVOICE_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
 	INVOICE_NOT_FOUND: "unknown_invoice",
