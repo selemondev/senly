@@ -265,6 +265,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Send this usage as a meter event with POST /meter_events for the price's meter.",
 		"Do not retry as a usage record; send this usage with POST /meter_events for the meter named in context.meter_id.",
 	),
+	INVOICE_ITEM_USAGE_PERIOD_FIXED: refusal(
+		"Leave invoice_period_start and invoice_period_end out of the request, or add a separate invoice item with POST /invoice_line_items for the adjustment.",
+		"Do not retry with a new period; send the other fields alone, or create a separate invoice item for the adjustment.",
+	),
 	USAGE_AGGREGATION_NEEDS_METER: refusal(
 		"Use COUNT, SUM, MAX, MIN, AVG, LAST_DURING_PERIOD or LAST_EVER on a price billed from usage records, or bill unique values through a meter with a metered price.",
 		"Do not retry as is; set usage_aggregation to COUNT, SUM, MAX, MIN, AVG, LAST_DURING_PERIOD or LAST_EVER, or create a METERED price with the meter_id of a UNIQUE_COUNT meter.",
