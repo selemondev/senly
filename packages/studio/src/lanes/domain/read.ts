@@ -1,4 +1,5 @@
 import {
+	DEFAULT_DUNNING_CONFIG,
 	dunningEpisodeEnd,
 	maxDunningAttempts,
 	plannedDunningRetries,
@@ -1071,8 +1072,8 @@ export type DomainContext = {
 		): Promise<SdkList<SdkUsageEvent>>;
 	};
 	pluginEndpoints?: { get(namespace: string): unknown };
-	dunning: ResolvedDunningConfig;
-	options: { billingTimeZone?: string | undefined };
+	dunning?: ResolvedDunningConfig;
+	options?: { billingTimeZone?: string | undefined };
 };
 
 const STATUS = {
@@ -4433,7 +4434,7 @@ const readDunningState = async (
 	return {
 		zone: resolveBillingTimeZone({
 			customerTimeZone: state?.billing_time_zone ?? undefined,
-			defaultTimeZone: ctx.options.billingTimeZone,
+			defaultTimeZone: ctx.options?.billingTimeZone,
 		}),
 		startedAt: state?.dunning_started_at ?? null,
 	};
@@ -4470,7 +4471,7 @@ const readInvoiceCollection = async (
 		: toInvoiceCollection({
 				row,
 				state,
-				config: ctx.dunning,
+				config: ctx.dunning ?? DEFAULT_DUNNING_CONFIG,
 				lastFailureCode: latestFailureCode(intentsNewestFirst),
 			});
 };
@@ -4800,7 +4801,7 @@ const readPastDue = async (
 		collection: toInvoiceCollection({
 			row,
 			state,
-			config: ctx.dunning,
+			config: ctx.dunning ?? DEFAULT_DUNNING_CONFIG,
 			lastFailureCode: latestFailureCode(
 				intentsNewestFirst.filter((intent) =>
 					sameId(intent.invoice_id, invoiceId),
