@@ -135,10 +135,11 @@ import "@senly/svelte/styles.css";
 
 `POST /customer_portal/sessions` returns a signed token and a portal page URL for one customer. The token lasts one hour by default, from 5 minutes to 24 hours with `expires_in`.
 
-```bash title="Terminal"
-curl -X POST http://localhost:3000/api/billing/customer_portal/sessions \
-  -H "content-type: application/json" \
-  -d '{ "customer_id": "cus_01923f3a-7c2e-7000-8000-000000000001", "portal": { "base_url": "https://shop.example.co.ke" } }'
+```ts title="src/portal.ts"
+const session = await billing.customerPortal.sessions.create({
+	customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+	portal: { base_url: "https://shop.example.co.ke" },
+});
 ```
 
 ```json title="Response"
