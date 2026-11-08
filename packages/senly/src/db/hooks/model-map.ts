@@ -71,6 +71,8 @@ import type {
 	DbLicenseKeyInsert,
 	DbMeter,
 	DbMeterInsert,
+	DbMeterUsageRollup,
+	DbMeterUsageRollupInsert,
 	DbPaymentIntent,
 	DbPaymentIntentInsert,
 	DbPaymentMethod,
@@ -337,6 +339,11 @@ export type ModelMap = {
 		select: DbMeter;
 		insert: DbMeterInsert;
 		update: DefaultUpdate<DbMeterInsert>;
+	};
+	meter_usage_rollups: {
+		select: DbMeterUsageRollup;
+		insert: DbMeterUsageRollupInsert;
+		update: DefaultUpdate<DbMeterUsageRollupInsert>;
 	};
 	customer_meter_credit_balances: {
 		select: DbCustomerMeterCreditBalance;

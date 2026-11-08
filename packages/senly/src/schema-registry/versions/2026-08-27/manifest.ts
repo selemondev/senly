@@ -21,6 +21,7 @@ export default defineTableVersionManifest({
 		"usage_records",
 		"meters",
 		"usage_events",
+		"meter_usage_rollups",
 		"invoices",
 		"invoice_line_items",
 		"events",
