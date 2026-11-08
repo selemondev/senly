@@ -45,6 +45,7 @@ export const PREFIXES = {
 	test_clocks: "clock",
 	payment_receipts: "rcpt",
 	provider_callbacks: "pcb",
+	entitlement_overrides: "eov",
 } as const;
 
 const PREFIX_VALUES: ReadonlySet<string> = new Set(Object.values(PREFIXES));

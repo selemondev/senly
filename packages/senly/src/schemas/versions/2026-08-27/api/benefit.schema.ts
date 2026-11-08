@@ -4,6 +4,11 @@ import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
 import { queryBooleanSchema } from "@/core/utils/query-boolean";
 
+import {
+	entitlementKeySchema,
+	entitlementLimitSchema,
+} from "./entitlement-override.schema";
+
 const MetadataSchema = metadataSchema;
 const BenefitIdSchema = publicIdSchema("ben");
 const BenefitGrantIdSchema = publicIdSchema("bgr");
@@ -22,6 +27,7 @@ const BenefitTypeSchema = z.enum([
 	"DISCORD",
 	"GITHUB_REPOSITORY",
 	"SLACK_CONNECT",
+	"LIMIT",
 ]);
 const BenefitGrantStatusSchema = z.enum([
 	"PENDING",
@@ -103,6 +109,13 @@ export const slackConnectBenefitPropertiesSchema = z
 	})
 	.strict();
 
+export const limitBenefitPropertiesSchema = z
+	.object({
+		key: entitlementKeySchema,
+		limit: entitlementLimitSchema,
+	})
+	.strict();
+
 export const benefitPropertiesSchemas = {
 	CUSTOM: customBenefitPropertiesSchema,
 	CREDITS: creditsBenefitPropertiesSchema,
@@ -112,6 +125,7 @@ export const benefitPropertiesSchemas = {
 	DISCORD: discordBenefitPropertiesSchema,
 	GITHUB_REPOSITORY: githubRepositoryBenefitPropertiesSchema,
 	SLACK_CONNECT: slackConnectBenefitPropertiesSchema,
+	LIMIT: limitBenefitPropertiesSchema,
 } as const;
 
 export type BenefitTypeName = keyof typeof benefitPropertiesSchemas;
@@ -185,6 +199,14 @@ export const benefitCreateSchema = z.discriminatedUnion("type", [
 		slug: SlugSchema,
 		description: DescriptionSchema.optional(),
 		properties: slackConnectBenefitPropertiesSchema,
+		metadata: MetadataSchema.optional(),
+	}),
+	z.object({
+		type: z.literal("LIMIT"),
+		name: NameSchema,
+		slug: SlugSchema,
+		description: DescriptionSchema.optional(),
+		properties: limitBenefitPropertiesSchema,
 		metadata: MetadataSchema.optional(),
 	}),
 ]);

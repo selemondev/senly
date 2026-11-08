@@ -195,6 +195,10 @@ export enum EventsEnum {
 	SUBSCRIPTION_SEAT_ASSIGNED = "subscription_seat.assigned",
 	SUBSCRIPTION_SEAT_REVOKED = "subscription_seat.revoked",
 
+	ENTITLEMENT_OVERRIDE_CREATED = "entitlement_override.created",
+	ENTITLEMENT_OVERRIDE_UPDATED = "entitlement_override.updated",
+	ENTITLEMENT_OVERRIDE_DELETED = "entitlement_override.deleted",
+
 	SUBSCRIPTION_SCHEDULE_CREATED = "subscription_schedule.created",
 	SUBSCRIPTION_SCHEDULE_UPDATED = "subscription_schedule.updated",
 	SUBSCRIPTION_SCHEDULE_RELEASED = "subscription_schedule.released",
@@ -412,6 +416,7 @@ export enum BenefitType {
 	DISCORD = "DISCORD",
 	GITHUB_REPOSITORY = "GITHUB_REPOSITORY",
 	SLACK_CONNECT = "SLACK_CONNECT",
+	LIMIT = "LIMIT",
 }
 
 export enum BenefitGrantStatus {

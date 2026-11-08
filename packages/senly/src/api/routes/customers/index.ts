@@ -301,11 +301,43 @@ const customerStateExample = {
 				},
 			],
 		},
+		{
+			benefit_id: "ben_01923f3a-7c2e-7000-8000-000000000011",
+			slug: "team-seats",
+			name: "Team seats",
+			type: "LIMIT",
+			key: "seats",
+			limit: 10,
+			grants: [
+				{
+					id: "bgr_01923f3a-7c2e-7000-8000-000000000021",
+					granted_at: 1756290000,
+					properties: { key: "seats", limit: 10 },
+					source: {
+						kind: "subscription",
+						subscription_id: "sub_01923f3a-7c2e-7000-8000-000000000030",
+						status: "ACTIVE",
+						current_period_end: 1758968400,
+						cancel_at_period_end: false,
+					},
+				},
+			],
+		},
+	],
+	limits: [
+		{
+			key: "seats",
+			limit: 10,
+			source: {
+				kind: "benefit",
+				benefit_id: "ben_01923f3a-7c2e-7000-8000-000000000011",
+			},
+		},
 	],
 };
 
 const customerStateDescription =
-	"Returns the benefits a customer holds through live grants, with the source of each grant. `allowed` from `check` and `checkFlag` means the customer holds a live grant. The server decides access with a fresh `state()`. On `customer.state_changed` or `benefit.updated`, apps refetch the state and keep it when its `version` is higher than the one held.";
+	"Returns the benefits a customer holds through live grants, with the source of each grant. `allowed` from `check` and `checkFlag` means the customer holds a live grant. `limits` lists one enforced limit per key, from LIMIT benefits and entitlement overrides; `limit(state, key)` returns it. The server decides access with a fresh `state()`. On `customer.state_changed` or `benefit.updated`, apps refetch the state and keep it when its `version` is higher than the one held.";
 
 const customerStateResponses = {
 	"200": {
