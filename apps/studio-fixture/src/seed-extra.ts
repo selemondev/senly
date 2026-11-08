@@ -32,6 +32,8 @@ export const SEEDED_EXTRA_TABLES = [
 	"license_key_activations",
 	"customer_meter_credits",
 	"customer_meter_credit_consumptions",
+	"customer_meter_credit_allocations",
+	"customer_meter_credit_remainders",
 	"customer_meter_credit_balances",
 	"benefit_oauth_links",
 	"benefit_fulfillments",
@@ -70,6 +72,8 @@ const LICENSE_ACTIVATION = 115;
 const METER_CREDIT = 116;
 const METER_CREDIT_BALANCE = 117;
 const METER_CREDIT_CONSUMPTION = 118;
+const METER_CREDIT_ALLOCATION = 127;
+const METER_CREDIT_REMAINDER = 128;
 const BENEFIT_FULFILLMENT = 119;
 const OAUTH_LINK = 120;
 const BENEFIT_FILE = 121;
@@ -1301,42 +1305,80 @@ const seedMeterCredits = async (core: Core, grants: SeededGrant[]) => {
 	if (meter === undefined) {
 		return;
 	}
+	interface SeededCredit {
+		id: string;
+		index: number;
+		createdAt: number;
+		expiresAt: number | null;
+		remaining: number;
+		updatedAt: number;
+	}
 	interface Ledger {
 		customer: CustomerRow;
+		credits: SeededCredit[];
 		credited: number;
 		consumed: number;
 		updatedAt: number;
 	}
+	const creditExpiry = (createdAt: number, days: number) => {
+		const expiresAt = createdAt + days * DAY_MS;
+		return expiresAt > EPOCH ? expiresAt : EPOCH + 30 * DAY_MS;
+	};
 	const ledgers = new Map<string, Ledger>();
 	const creditRows: unknown[][] = [];
 	for (const grant of grants) {
 		if (grant.benefit.type !== "CREDITS" || grant.grantedAt === null) {
 			continue;
 		}
+		const index = creditRows.length;
 		const units = grant.benefit.properties.units ?? 5000;
 		const createdAt = grant.grantedAt + SECOND_MS;
+		const expiresAt =
+			index % 3 === 2
+				? creditExpiry(createdAt, 90)
+				: index === 0
+					? creditExpiry(createdAt, 400)
+					: null;
+		const credit: SeededCredit = {
+			id: ctx.mintId(METER_CREDIT, index, createdAt),
+			index,
+			createdAt,
+			expiresAt,
+			remaining: units,
+			updatedAt: createdAt,
+		};
 		creditRows.push([
-			ctx.mintId(METER_CREDIT, creditRows.length, createdAt),
+			credit.id,
 			grant.customer.id,
 			meter.id,
 			units,
 			grant.id,
 			`Credits from benefit ${grant.benefit.slug}`,
+			expiresAt === null ? null : iso(expiresAt),
 			iso(createdAt),
 		]);
 		const ledger = ledgers.get(grant.customer.id) ?? {
 			customer: grant.customer,
+			credits: [],
 			credited: 0,
 			consumed: 0,
 			updatedAt: createdAt,
 		};
+		ledger.credits.push(credit);
 		ledger.credited += units;
 		ledger.updatedAt = Math.max(ledger.updatedAt, createdAt);
 		ledgers.set(grant.customer.id, ledger);
 	}
 
 	const consumptionRows: unknown[][] = [];
+	const allocationRows: unknown[][] = [];
 	for (const ledger of ledgers.values()) {
+		const pool = [...ledger.credits].sort(
+			(a, b) =>
+				(a.expiresAt ?? Infinity) - (b.expiresAt ?? Infinity) ||
+				a.createdAt - b.createdAt ||
+				a.index - b.index,
+		);
 		for (const invoice of core.invoices) {
 			if (
 				invoice.customer_id !== ledger.customer.id ||
@@ -1353,16 +1395,65 @@ const seedMeterCredits = async (core: Core, grants: SeededGrant[]) => {
 			if (amount <= 0) {
 				continue;
 			}
-			ledger.consumed += amount;
-			ledger.updatedAt = Math.max(ledger.updatedAt, createdAt);
+			const consumptionId = ctx.mintId(
+				METER_CREDIT_CONSUMPTION,
+				consumptionRows.length,
+				createdAt,
+			);
 			consumptionRows.push([
-				ctx.mintId(METER_CREDIT_CONSUMPTION, consumptionRows.length, createdAt),
+				consumptionId,
 				ledger.customer.id,
 				meter.id,
 				invoice.id,
 				amount,
 				`meter-credit:${invoice.id}:${meter.id}`,
 				iso(createdAt),
+			]);
+			let left = amount;
+			for (const credit of pool) {
+				if (left === 0) {
+					break;
+				}
+				const drawn = Math.min(credit.remaining, left);
+				if (drawn <= 0) {
+					continue;
+				}
+				credit.remaining -= drawn;
+				credit.updatedAt = createdAt;
+				left -= drawn;
+				allocationRows.push([
+					ctx.mintId(METER_CREDIT_ALLOCATION, allocationRows.length, createdAt),
+					consumptionId,
+					credit.id,
+					ledger.customer.id,
+					meter.id,
+					drawn,
+					iso(createdAt),
+				]);
+			}
+			ledger.consumed += amount;
+			ledger.updatedAt = Math.max(ledger.updatedAt, createdAt);
+		}
+	}
+
+	const remainderRows: unknown[][] = [];
+	for (const ledger of ledgers.values()) {
+		for (const credit of ledger.credits) {
+			remainderRows.push([
+				ctx.mintId(METER_CREDIT_REMAINDER, credit.index, credit.updatedAt),
+				credit.id,
+				ledger.customer.id,
+				meter.id,
+				null,
+				credit.remaining,
+				0,
+				0,
+				0,
+				credit.expiresAt === null ? null : iso(credit.expiresAt),
+				credit.remaining > 0 && credit.expiresAt !== null
+					? iso(credit.expiresAt)
+					: null,
+				iso(credit.updatedAt),
 			]);
 		}
 	}
@@ -1373,7 +1464,7 @@ const seedMeterCredits = async (core: Core, grants: SeededGrant[]) => {
 			ctx.mintId(METER_CREDIT_BALANCE, balanceRows.length, ledger.updatedAt),
 			ledger.customer.id,
 			meter.id,
-			ledger.credited - ledger.consumed,
+			ledger.credits.reduce((sum, credit) => sum + credit.remaining, 0),
 			iso(ledger.updatedAt),
 		]);
 	}
@@ -1387,6 +1478,7 @@ const seedMeterCredits = async (core: Core, grants: SeededGrant[]) => {
 			"amount",
 			"benefit_grant_id",
 			"description",
+			"expires_at",
 			"created_at",
 		],
 		creditRows,
@@ -1403,6 +1495,37 @@ const seedMeterCredits = async (core: Core, grants: SeededGrant[]) => {
 			"created_at",
 		],
 		consumptionRows,
+	);
+	await ctx.insertRows(
+		"customer_meter_credit_allocations",
+		[
+			"id",
+			"consumption_id",
+			"customer_meter_credit_id",
+			"customer_id",
+			"meter_id",
+			"amount",
+			"created_at",
+		],
+		allocationRows,
+	);
+	await ctx.insertRows(
+		"customer_meter_credit_remainders",
+		[
+			"id",
+			"customer_meter_credit_id",
+			"customer_id",
+			"meter_id",
+			"test_clock_id",
+			"remaining",
+			"revoked",
+			"restores",
+			"balance_sequence",
+			"expires_at",
+			"expiry_due_at",
+			"updated_at",
+		],
+		remainderRows,
 	);
 	await ctx.insertRows(
 		"customer_meter_credit_balances",

@@ -17,6 +17,7 @@ export const customerMeterCreditSchema = defineTable(
 		balanceSequence: column.bigint("balance_sequence").default(0n).notNull(),
 		benefitGrantId: column.uuid("benefit_grant_id"),
 		description: column.text("description"),
+		expiresAt: column.timestamptz("expires_at"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 	},
 	(table) => ({

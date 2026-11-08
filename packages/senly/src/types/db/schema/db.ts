@@ -64,6 +64,12 @@ export type DbCustomerMeterCreditAdjustment = InferSelectModel<
 export type DbCustomerMeterCreditConsumption = InferSelectModel<
 	typeof schema.customerMeterCreditConsumptionSchema
 >;
+export type DbCustomerMeterCreditAllocation = InferSelectModel<
+	typeof schema.customerMeterCreditAllocationSchema
+>;
+export type DbCustomerMeterCreditRemainder = InferSelectModel<
+	typeof schema.customerMeterCreditRemainderSchema
+>;
 export type DbMeter = InferSelectModel<typeof schema.meterSchema>;
 export type DbInvoice = InferSelectModel<typeof schema.invoiceSchema>;
 export type DbInvoiceLineItem = InferSelectModel<
@@ -207,6 +213,12 @@ export type DbCustomerMeterCreditAdjustmentInsert = InferInsertModel<
 >;
 export type DbCustomerMeterCreditConsumptionInsert = InferInsertModel<
 	typeof schema.customerMeterCreditConsumptionSchema
+>;
+export type DbCustomerMeterCreditAllocationInsert = InferInsertModel<
+	typeof schema.customerMeterCreditAllocationSchema
+>;
+export type DbCustomerMeterCreditRemainderInsert = InferInsertModel<
+	typeof schema.customerMeterCreditRemainderSchema
 >;
 export type DbInvoiceInsert = InferInsertModel<typeof schema.invoiceSchema>;
 export type DbInvoiceLineItemInsert = InferInsertModel<
