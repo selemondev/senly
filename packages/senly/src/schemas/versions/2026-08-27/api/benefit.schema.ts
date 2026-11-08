@@ -55,6 +55,7 @@ export const creditsBenefitPropertiesSchema = z
 	.object({
 		meter_slug: z.string().min(1).max(255),
 		units: z.number().int().positive(),
+		expires_days: z.number().int().min(1).max(3650).optional(),
 	})
 	.strict();
 
