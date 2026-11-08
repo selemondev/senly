@@ -8,6 +8,7 @@ import {
 	InvoiceStatus,
 	PaymentIntentStatus,
 	PaymentProviders,
+	SubscriptionStatus,
 } from "@senly/shared";
 
 import { enqueueWebhookDeliveriesForEvent } from "@/core/api/utils/dispatch-webhooks";
@@ -15,6 +16,7 @@ import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-ide
 import { grantBenefitsForPurchase } from "@/core/benefits/grant-service";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { claimCheckoutDiscount } from "@/core/checkout/session-discount";
+import { now } from "@/core/context/clock";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import {
@@ -22,6 +24,12 @@ import {
 	finalizeSubscriptionDraftsInTransaction,
 	runFinalizedInvoiceEffects,
 } from "@/core/invoices/finalize-invoice";
+import {
+	runVoidedInvoiceEffects,
+	type VoidedInvoice,
+	type VoidInvoiceWriter,
+	voidSubscriptionInvoicesInTransaction,
+} from "@/core/invoices/void-invoice";
 import type {
 	CheckoutSessionResponse,
 	EventResponse,
@@ -308,4 +316,91 @@ export const grantCheckoutSubscriptionBenefits = async (
 		],
 		subscriptionId: subscription.id,
 	});
+};
+
+export const isCheckoutCollectingInvoice = async (
+	internalAdapter: InternalAdapter,
+	subscriptionId: string | null,
+): Promise<boolean> => {
+	if (!subscriptionId) return false;
+	const subscription =
+		await internalAdapter.findSubscriptionById(subscriptionId);
+	return (
+		subscription?.status === SubscriptionStatus.INCOMPLETE &&
+		typeof subscription.metadata?.checkout_session_id === "string"
+	);
+};
+
+export interface AbandonedCheckoutSubscription {
+	subscription: SubscriptionResponse;
+	event: EventResponse;
+	voided: VoidedInvoice[];
+}
+
+export const abandonCheckoutSubscriptionInTransaction = async (
+	internalAdapter: InternalAdapter,
+	subscriptionId: string,
+	writer: VoidInvoiceWriter,
+): Promise<AbandonedCheckoutSubscription | null> => {
+	const id = stripPrefix(subscriptionId);
+	await internalAdapter.lockSubscription(id);
+	const after = await internalAdapter.updateSubscriptionStatus(
+		id,
+		{
+			status: SubscriptionStatus.INCOMPLETE_EXPIRED,
+			ended_at: Math.floor(now().getTime() / 1000),
+		},
+		[SubscriptionStatus.INCOMPLETE],
+	);
+	if (!after) return null;
+	await emitCustomerStateChanged(
+		{
+			internalAdapter,
+			version: writer.apiVersion,
+			requestId: writer.requestId ?? undefined,
+		},
+		after.customer_id,
+	);
+	const voided = await voidSubscriptionInvoicesInTransaction(
+		internalAdapter,
+		id,
+		writer,
+	);
+	const event = await internalAdapter.createEvent({
+		type: EventsEnum.SUBSCRIPTION_UPDATED,
+		data: {
+			subscription: after,
+			previous_attributes: { status: SubscriptionStatus.INCOMPLETE },
+		},
+		object_type: "subscription",
+		object_id: id,
+		api_version: writer.apiVersion,
+		request_id: writer.requestId ?? undefined,
+		idempotency_key: generateEventIdempotencyKey(
+			EventsEnum.SUBSCRIPTION_UPDATED,
+			`${id}:incomplete_expired`,
+		),
+	});
+	await internalAdapter.createAuditLog({
+		action: AuditAction.UPDATE,
+		object_type: "subscription",
+		object_id: id,
+		changes: {
+			before: { status: SubscriptionStatus.INCOMPLETE },
+			after: { status: after.status, ended_at: after.ended_at },
+		},
+		api_version: writer.apiVersion,
+		...writer.audit,
+	});
+	return { subscription: after, event, voided };
+};
+
+export const runAbandonedCheckoutSubscriptionEffects = async (
+	context: PaymentContext & { requestId?: string },
+	abandoned: AbandonedCheckoutSubscription,
+) => {
+	await enqueueWebhookDeliveriesForEvent(abandoned.event, context);
+	for (const voided of abandoned.voided) {
+		await runVoidedInvoiceEffects(context, voided);
+	}
 };

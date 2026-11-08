@@ -2,6 +2,7 @@ import { ApiError } from "@senly/errors";
 import {
 	AuditAction,
 	AuditActor,
+	CheckoutSessionMode,
 	CheckoutSessionStatus,
 	EventsEnum,
 	PaymentIntentStatus,
@@ -12,6 +13,10 @@ import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import {
+	abandonCheckoutSubscriptionInTransaction,
+	runAbandonedCheckoutSubscriptionEffects,
+} from "@/core/checkout/subscription-checkout";
 import { stripPrefix } from "@/core/db/utils";
 import {
 	CANCELABLE_PAYMENT_INTENT_STATUSES,
@@ -49,13 +54,40 @@ export const expireOpenCheckoutSession = async (
 					"PAYMENT_IN_PROGRESS",
 					409,
 				);
-				const intent = expired.payment_intent_id
-					? await internalAdapter.findPaymentIntentById(
-							stripPrefix(expired.payment_intent_id),
-						)
-					: null;
+				const readIntent = async () =>
+					expired.payment_intent_id
+						? await internalAdapter.findPaymentIntentById(
+								stripPrefix(expired.payment_intent_id),
+							)
+						: null;
+				let intent = await readIntent();
+				if (
+					intent &&
+					intent.status !== PaymentIntentStatus.CANCELED &&
+					!CANCELABLE_PAYMENT_INTENT_STATUSES.includes(intent.status)
+				) {
+					throw paymentInProgress;
+				}
+				const writer = {
+					apiVersion: context.version,
+					requestId: context.requestId,
+					audit: {
+						actor_type: actorType,
+						metadata: { request_id: context.requestId ?? null },
+					},
+				};
+				const abandoned =
+					expired.mode === CheckoutSessionMode.SUBSCRIPTION &&
+					expired.subscription_id
+						? await abandonCheckoutSubscriptionInTransaction(
+								internalAdapter,
+								expired.subscription_id,
+								writer,
+							)
+						: null;
+				if (abandoned) intent = await readIntent();
 				if (!intent || intent.status === PaymentIntentStatus.CANCELED) {
-					return { session: expired, canceledIntents: [] };
+					return { session: expired, canceledIntents: [], abandoned };
 				}
 				if (!CANCELABLE_PAYMENT_INTENT_STATUSES.includes(intent.status)) {
 					throw paymentInProgress;
@@ -63,18 +95,11 @@ export const expireOpenCheckoutSession = async (
 				const canceled = await cancelUnsentPaymentIntentInTransaction(
 					internalAdapter,
 					intent,
-					{
-						apiVersion: context.version,
-						requestId: context.requestId,
-						audit: {
-							actor_type: actorType,
-							metadata: { request_id: context.requestId ?? null },
-						},
-					},
+					writer,
 					"checkout_session_expired",
 				);
 				if (!canceled) throw paymentInProgress;
-				return { session: expired, canceledIntents: [canceled] };
+				return { session: expired, canceledIntents: [canceled], abandoned };
 			},
 
 			event: ({ session }) => ({
@@ -130,6 +155,9 @@ export const expireOpenCheckoutSession = async (
 		result.canceledIntents,
 		"checkout_session_expired",
 	);
+	if (result.abandoned) {
+		await runAbandonedCheckoutSubscriptionEffects(context, result.abandoned);
+	}
 	return result.session;
 };
 
