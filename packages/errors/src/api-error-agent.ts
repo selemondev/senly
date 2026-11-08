@@ -280,6 +280,22 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 				"Wait 30 seconds, then replay the delivery only if GET /webhook-deliveries/:id shows status FAILED.",
 		},
 	},
+	WEBHOOK_ENDPOINT_SECRET_SHARED: refusal(
+		"Generate an endpoint secret with POST /webhook-endpoints/:id/rotate_secret; the endpoint signs with SENLY_WEBHOOK_SECRET until then.",
+		"Do not retry; call POST /webhook-endpoints/:id/rotate_secret first, then read the secret again.",
+	),
+	INVALID_WEBHOOK_SECRET: refusal(
+		'Send a secret of the form whsec_ plus base64 of 24 to 64 random bytes, send "generate", or omit secret.',
+		'Do not resend this request as is; send a valid whsec_ secret, send "generate", or omit secret.',
+	),
+	WEBHOOK_ENDPOINT_DISABLED: refusal(
+		"Enable the endpoint with PUT /webhook-endpoints/:id { is_active: true }, then replay the delivery.",
+		"Do not retry; enable the endpoint with PUT /webhook-endpoints/:id and is_active: true, then replay the delivery.",
+	),
+	WEBHOOK_DELIVERY_PAYLOAD_REDACTED: refusal(
+		"Read the current object with GET on context.object_type and context.object_id; payloads older than retention.webhookPayloadDays are removed.",
+		"Do not retry; read the current object named in context.object_type and context.object_id instead of the removed payload.",
+	),
 	TEST_CLOCKS_DISABLED: refusal(
 		"Set testClocks: true in createSenly and run the app with NODE_ENV=development.",
 		"Do not retry; set testClocks: true in createSenly and NODE_ENV=development, then send the request again.",

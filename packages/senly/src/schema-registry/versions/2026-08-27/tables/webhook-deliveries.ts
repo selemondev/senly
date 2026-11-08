@@ -36,6 +36,7 @@ export const webhookDeliverySchema = defineTable(
 			})
 			.default("SYSTEM")
 			.notNull(),
+		payloadRedactedAt: column.timestamptz("payload_redacted_at"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 		updatedAt: column
 			.timestamptz("updated_at")
@@ -58,6 +59,9 @@ export const webhookDeliverySchema = defineTable(
 			table.status,
 			table.nextRetryAt,
 		),
+		webhookDeliveriesRedactionIdxIndex: index(
+			"webhook_deliveries_redaction_idx",
+		).on(table.payloadRedactedAt, table.createdAt),
 		webhookDeliveriesAttemptsCheck: nonNegative(
 			"webhook_deliveries_attempts_check",
 			table.attempts,
