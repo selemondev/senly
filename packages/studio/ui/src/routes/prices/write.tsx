@@ -87,6 +87,7 @@ import {
 	priceAggregation,
 	priceCreateFailure,
 	QUANTITY_ROUNDINGS,
+	RECORD_AGGREGATIONS,
 	removeTier,
 	tierRangeLabel,
 	USAGE_AGGREGATIONS,
@@ -543,7 +544,7 @@ export const PriceFormFields = ({
 								value={values.aggregation}
 								disabled={disabled}
 								onValueChange={(next: unknown) => {
-									const picked = USAGE_AGGREGATIONS.find(
+									const picked = RECORD_AGGREGATIONS.find(
 										(option) => option.aggregation === next,
 									)?.aggregation;
 									if (picked !== undefined) onChange({ aggregation: picked });
@@ -553,7 +554,7 @@ export const PriceFormFields = ({
 									<SelectValue />
 								</SelectTrigger>
 								<SelectContent>
-									{USAGE_AGGREGATIONS.map((option) => (
+									{RECORD_AGGREGATIONS.map((option) => (
 										<SelectItem
 											key={option.aggregation}
 											value={option.aggregation}

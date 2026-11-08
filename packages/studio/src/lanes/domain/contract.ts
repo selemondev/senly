@@ -2543,8 +2543,11 @@ const isoInstantSchema = z.iso.datetime({ offset: true });
 
 export const meterAggregationSchema = z.enum([
 	"COUNT",
+	"UNIQUE_COUNT",
 	"SUM",
 	"MAX",
+	"MIN",
+	"AVG",
 	"LAST_DURING_PERIOD",
 	"LAST_EVER",
 ]);

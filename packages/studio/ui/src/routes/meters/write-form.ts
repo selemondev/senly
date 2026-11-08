@@ -44,8 +44,11 @@ const PROPERTY_LENGTH = "Shorten the property to 255 characters or fewer";
 
 export const AGGREGATION_LABELS: Record<MeterAggregation, string> = {
 	COUNT: "Count",
+	UNIQUE_COUNT: "Unique count",
 	SUM: "Sum",
 	MAX: "Max",
+	MIN: "Min",
+	AVG: "Average",
 	LAST_DURING_PERIOD: "Last during period",
 	LAST_EVER: "Last ever",
 };
