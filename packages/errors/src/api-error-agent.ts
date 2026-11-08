@@ -288,6 +288,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		'Send a secret of the form whsec_ plus base64 of 24 to 64 random bytes, send "generate", or omit secret.',
 		'Do not resend this request as is; send a valid whsec_ secret, send "generate", or omit secret.',
 	),
+	WEBHOOK_ENDPOINT_SECRET_UNREADABLE: refusal(
+		"Replace the secret with POST /webhook-endpoints/:id/rotate_secret, or send shared: true to sign with SENLY_WEBHOOK_SECRET; the stored secret was sealed under an earlier SENLY_WEBHOOK_SECRET.",
+		"Do not retry; rotate the secret with POST /webhook-endpoints/:id/rotate_secret, then read the new secret with GET /webhook-endpoints/:id/secret.",
+	),
 	WEBHOOK_ENDPOINT_DISABLED: refusal(
 		"Enable the endpoint with PUT /webhook-endpoints/:id { is_active: true }, then replay the delivery.",
 		"Do not retry; enable the endpoint with PUT /webhook-endpoints/:id and is_active: true, then replay the delivery.",
