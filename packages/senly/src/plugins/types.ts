@@ -3,6 +3,11 @@ import type { JobsOptions } from "bullmq";
 
 import type { PaymentMiddleware } from "../api";
 import type { SenlyRuntimeEvents } from "../runtime/events";
+import type {
+	CustomerResponse,
+	InvoiceResponse,
+	RefundResponse,
+} from "../schemas";
 import type { InternalAdapter } from "../types/context";
 import type { DBAdapter } from "../types/db/adapter";
 import type { SenlyOptions } from "../types/init";
@@ -120,10 +125,33 @@ export type SenlyPluginHooks = Partial<{
 	): void | Promise<void>;
 	onSubscriptionUpdated(
 		event: { subscriptionId: string },
+/** Invoice hook payload: the stored invoice with its lines and tax, and its customer. */
+export type SenlyInvoiceHookEvent = {
+	invoiceId: string;
+	invoice: InvoiceResponse;
+	customer: CustomerResponse | null;
+};
+
+/** Refund hook payload; `invoice` is null when the refunded payment has no invoice. */
+export type SenlyRefundHookEvent = {
+	refundId: string;
+	refund: RefundResponse;
+	invoice: InvoiceResponse | null;
+	customer: CustomerResponse | null;
+};
+
 		ctx: SenlyPluginContext,
 	): void | Promise<void>;
 	onInvoicePaid(
-		event: { invoiceId: string },
+		event: SenlyInvoiceHookEvent,
+		ctx: SenlyPluginContext,
+	): void | Promise<void>;
+	onInvoiceVoided(
+		event: SenlyInvoiceHookEvent,
+		ctx: SenlyPluginContext,
+	): void | Promise<void>;
+	onRefundSucceeded(
+		event: SenlyRefundHookEvent,
 		ctx: SenlyPluginContext,
 	): void | Promise<void>;
 	onPaymentSucceeded(
@@ -137,6 +165,10 @@ export type SenlyPluginHooks = Partial<{
 			customerId: string;
 			benefitType: string;
 			subscriptionId?: string | null;
+	onInvoiceFinalized(
+		event: SenlyInvoiceHookEvent,
+		ctx: SenlyPluginContext,
+	): void | Promise<void>;
 		},
 		ctx: SenlyPluginContext,
 	): void | Promise<void>;
