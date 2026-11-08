@@ -2240,22 +2240,19 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 						},
 						"400": {
 							description:
-								"The payment intent has not succeeded, the amount is above what remains refundable, or reversed_at is in the future or before the payment",
+								"The payment intent has not succeeded, or reversed_at is in the future or before the payment",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema(
 										"invalid_request_error",
-										[
-											"REFUND_PAYMENT_INTENT_NOT_SUCCEEDED",
-											"REFUND_AMOUNT_EXCEEDS_PAYMENT",
-											"VALIDATION_ERROR",
-										],
+										["REFUND_PAYMENT_INTENT_NOT_SUCCEEDED", "VALIDATION_ERROR"],
 										{ includeParam: true },
 									),
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Payment intent not found",
 							headers: { ...commonHeaders },
@@ -2269,7 +2266,7 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"A refund of another payment intent, or one with a different amount, already holds this provider_reference, or the payment intent has nothing left to reverse and an external reversal is recorded on it",
+								"A refund of another payment intent, or one with a different amount, already holds this provider_reference, the amount is above what remains refundable, or the payment intent has nothing left to reverse and an external reversal is recorded on it",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -2277,6 +2274,7 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 										"invalid_request_error",
 										[
 											"REFUND_PROVIDER_REFERENCE_IN_USE",
+											"REFUND_AMOUNT_EXCEEDS_PAYMENT",
 											"PAYMENT_INTENT_ALREADY_REVERSED",
 										],
 										{
@@ -2288,6 +2286,11 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 														description:
 															"The refund that holds the provider_reference, or the external reversal that already reversed the payment intent",
 													},
+													refundable_amount: {
+														type: "integer",
+														description:
+															"The amount left to refund on the payment intent, in minor units",
+													},
 												},
 											},
 										},
@@ -2295,8 +2298,9 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"415": unsupportedMediaTypeResponse,
 						"429": rateLimitResponse,
-						"500": internalErrorResponse,
+						"500": transactionalInternalErrorResponse,
 						"503": serviceUnavailableResponse,
 					},
 				}),
