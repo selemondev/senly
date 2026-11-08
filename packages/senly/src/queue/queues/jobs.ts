@@ -22,6 +22,7 @@ import type {
 	PaymentStatusCheckJobData,
 	RefundInitiationJobData,
 	RefundResultJobData,
+	RefundReversalStatusCheckJobData,
 	SubscriptionCancelJobData,
 	SubscriptionDunningJobData,
 	SubscriptionDunningReminderJobData,
@@ -199,6 +200,24 @@ export const enqueueRefundResult = async (
 	return queues.payment.add(`refund:result:${data.provider}`, jobData, {
 		priority: 1,
 		...queuedOnce(`refund-result-${data.provider_event_id}`, opts),
+	});
+};
+
+const REFUND_REVERSAL_STATUS_CHECK_THROTTLE_MS = 5 * 60_000;
+
+export const enqueueRefundReversalStatusCheck = async (
+	queues: InternalQueues,
+	data: RefundReversalStatusCheckJobData,
+) => {
+	const jobData: PaymentJobData = {
+		type: "refund_reversal_status_check",
+		data,
+	};
+	return queues.payment.add("refund:reversal_status_check", jobData, {
+		deduplication: {
+			id: `refund-tsq-${data.refund_id}`,
+			ttl: REFUND_REVERSAL_STATUS_CHECK_THROTTLE_MS,
+		},
 	});
 };
 

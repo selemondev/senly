@@ -16,6 +16,8 @@ import type { InternalQueues } from "@/core/types/queues.interface";
 
 export const REVERSAL_REQUESTED_AT = "reversal_requested_at_ms";
 
+export const REVERSAL_FAILURE_CONFIRMED_AT = "reversal_failure_confirmed_at_ms";
+
 export const REVERSAL_CLAIMED_BY_ANOTHER_REFUND =
 	"reversal_claimed_by_another_refund";
 
@@ -75,6 +77,7 @@ const claimStateSchema = z.object({
 		.union([z.number(), z.string()])
 		.optional()
 		.catch(undefined),
+	[REVERSAL_FAILURE_CONFIRMED_AT]: z.number().optional().catch(undefined),
 });
 
 export const holdsReversalClaim = (sibling: RefundResponse) => {
@@ -84,10 +87,14 @@ export const holdsReversalClaim = (sibling: RefundResponse) => {
 		(sibling.status === RefundStatus.PROCESSING ||
 			sibling.status === RefundStatus.FAILED) &&
 		state.reversal_result_code !== DARAJA_REVERSAL_ALREADY_REVERSED &&
+		state[REVERSAL_FAILURE_CONFIRMED_AT] === undefined &&
 		(state.originator_conversation_id !== undefined ||
 			isReversalRequestOutstanding(sibling))
 	);
 };
+
+export const isReversalFailureUnconfirmed = (refund: RefundResponse) =>
+	refund.status === RefundStatus.FAILED && holdsReversalClaim(refund);
 
 const reversalRecheckEventId = (
 	flagged: RefundResponse,
@@ -195,6 +202,7 @@ export const nextProcessingAttempt = (refund: RefundResponse) => {
 
 const ATTEMPT_STATE_KEYS = new Set([
 	REVERSAL_REQUESTED_AT,
+	REVERSAL_FAILURE_CONFIRMED_AT,
 	"awaiting_receipt",
 	"originator_conversation_id",
 	"conversation_id",

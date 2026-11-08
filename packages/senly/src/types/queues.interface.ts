@@ -72,6 +72,10 @@ export interface RefundResultJobData {
 	provider_callback_id?: string;
 }
 
+export interface RefundReversalStatusCheckJobData {
+	refund_id: string;
+}
+
 export interface C2BConfirmationVerificationJobData {
 	transaction_id: string;
 	transaction_time: string;
@@ -102,6 +106,10 @@ export type PaymentJobData =
 	| { type: "retention_purge" }
 	| { type: "refund_initiation"; data: RefundInitiationJobData }
 	| { type: "refund_result"; data: RefundResultJobData }
+	| {
+			type: "refund_reversal_status_check";
+			data: RefundReversalStatusCheckJobData;
+	  }
 	| {
 			type: "c2b_confirmation_verification";
 			data: C2BConfirmationVerificationJobData;
