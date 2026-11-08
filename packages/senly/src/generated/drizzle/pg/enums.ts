@@ -219,6 +219,7 @@ export const benefitType = pgEnum("benefit_type", [
 	"DISCORD",
 	"GITHUB_REPOSITORY",
 	"SLACK_CONNECT",
+	"LIMIT",
 ]);
 
 export const benefitGrantStatus = pgEnum("benefit_grant_status", [

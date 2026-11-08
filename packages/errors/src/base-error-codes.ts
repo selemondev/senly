@@ -75,6 +75,10 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	SUBSCRIPTION_NOT_FOUND: "Subscription not found",
 	SUBSCRIPTION_NOT_ACTIVE: "Subscription is not in an active state",
 	SUBSCRIPTION_ITEM_NOT_FOUND: "Subscription item not found",
+	ENTITLEMENT_OVERRIDE_SUBSCRIPTION_NOT_LIVE:
+		"Limit overrides apply only to ACTIVE, TRIALING, PAST_DUE or PAUSED subscriptions",
+	ENTITLEMENT_OVERRIDE_NOT_FOUND:
+		"The subscription has no override for this key",
 	METER_ALREADY_SUBSCRIBED:
 		"The customer already has a live subscription that bills this meter",
 	METER_INACTIVE: "The price bills a meter that is inactive",

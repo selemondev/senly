@@ -10,6 +10,8 @@ import type {
 	DbAgentQuote,
 	DbAgentQuoteInsert,
 	DbAuditLog,
+	DbEntitlementOverride,
+	DbEntitlementOverrideInsert,
 	DbAuditLogInsert,
 	DbBenefit,
 	DbBenefitFile,
@@ -395,6 +397,11 @@ export type ModelMap = {
 		select: DbTestClock;
 		insert: DbTestClockInsert;
 		update: DefaultUpdate<DbTestClockInsert>;
+	};
+	entitlement_overrides: {
+		select: DbEntitlementOverride;
+		insert: DbEntitlementOverrideInsert;
+		update: DefaultUpdate<DbEntitlementOverrideInsert>;
 	};
 };
 

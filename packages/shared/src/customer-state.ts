@@ -6,6 +6,15 @@ export type CustomerState = {
 	version: number;
 	generated_at: number;
 	benefits: CustomerStateBenefit[];
+	limits: CustomerStateLimit[];
+};
+
+export type CustomerStateLimit = {
+	key: string;
+	limit: number;
+	source:
+		| { kind: "benefit"; benefit_id: string }
+		| { kind: "override"; subscription_id: string; override_id: string };
 };
 
 export type CustomerStateGrant = {
@@ -65,7 +74,8 @@ export type CustomerStateBenefit =
 				status: "PENDING" | "DELIVERED" | "FAILED";
 				linked: boolean;
 			}[];
-	  });
+	  })
+	| (Base & { type: "LIMIT"; key: string; limit: number });
 
 export type BrowserCustomerState = {
 	object: "customer_state";
@@ -87,9 +97,11 @@ export type BrowserCustomerState = {
 			status: "PENDING" | "DELIVERED" | "FAILED";
 			linked: boolean;
 		}[];
+		limit?: { key: string; limit: number };
 		current_period_end?: number;
 		cancel_at_period_end?: boolean;
 	}[];
+	limits: { key: string; limit: number; overridden: boolean }[];
 };
 
 type BrowserBenefit = BrowserCustomerState["benefits"][number];
@@ -114,6 +126,17 @@ export function checkFlag(
 	return { allowed: benefits.length > 0, benefits };
 }
 
+/** Returns the customer's merged limit for `key`, or `limit: 0` with `source: null` when the customer holds none. */
+export function limit(
+	state: CustomerState,
+	key: string,
+): { limit: number; source: CustomerStateLimit["source"] | null } {
+	const entry = state.limits.find((candidate) => candidate.key === key);
+	return entry
+		? { limit: entry.limit, source: entry.source }
+		: { limit: 0, source: null };
+}
+
 /** Returns the state without its ids and grant properties, for the browser. */
 export function toBrowserState(state: CustomerState): BrowserCustomerState {
 	return {
@@ -121,6 +144,11 @@ export function toBrowserState(state: CustomerState): BrowserCustomerState {
 		version: state.version,
 		generated_at: state.generated_at,
 		benefits: state.benefits.map(toBrowserBenefit),
+		limits: state.limits.map((entry) => ({
+			key: entry.key,
+			limit: entry.limit,
+			overridden: entry.source.kind === "override",
+		})),
 	};
 }
 
@@ -161,6 +189,9 @@ function toBrowserBenefit(benefit: CustomerStateBenefit): BrowserBenefit {
 				status: fulfillment.status,
 				linked: fulfillment.linked,
 			}));
+			break;
+		case "LIMIT":
+			entry.limit = { key: benefit.key, limit: benefit.limit };
 			break;
 		case "CUSTOM":
 			break;

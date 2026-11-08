@@ -98,6 +98,7 @@ import type {
 	DiscountRedemptionResponse,
 	DiscountResponse,
 	DiscountUpdateRequest,
+	EntitlementOverrideResponse,
 	EventListResponse,
 	EventResponse,
 	EventType,
@@ -1173,15 +1174,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	): Promise<AdapterList<RefundListResponse>>;
 
 	createBenefit(benefit: {
-		type:
-			| "CUSTOM"
-			| "CREDITS"
-			| "LICENSE_KEYS"
-			| "FEATURE_FLAG"
-			| "FILE_DOWNLOADS"
-			| "DISCORD"
-			| "GITHUB_REPOSITORY"
-			| "SLACK_CONNECT";
+		type: BenefitResponse["type"];
 		name: string;
 		slug: string;
 		description?: string | null;
@@ -1209,15 +1202,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		starting_after?: string,
 		ending_before?: string,
 		where?: {
-			type?:
-				| "CUSTOM"
-				| "CREDITS"
-				| "LICENSE_KEYS"
-				| "FEATURE_FLAG"
-				| "FILE_DOWNLOADS"
-				| "DISCORD"
-				| "GITHUB_REPOSITORY"
-				| "SLACK_CONNECT";
+			type?: BenefitResponse["type"];
 			active?: boolean;
 		},
 	): Promise<AdapterList<BenefitListResponse>>;
@@ -1760,6 +1745,28 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		ending_before?: string,
 		where?: { status?: "ASSIGNED" | "REVOKED" },
 	): Promise<AdapterList<SubscriptionSeatListResponse>>;
+
+	findEntitlementOverride(
+		subscription_id: string,
+		key: string,
+	): Promise<EntitlementOverrideResponse | null>;
+	listEntitlementOverridesBySubscription(
+		subscription_id: string,
+	): Promise<EntitlementOverrideResponse[]>;
+	findEntitlementOverridesByCustomer(
+		customer_id: string,
+	): Promise<EntitlementOverrideResponse[]>;
+	createEntitlementOverride(input: {
+		subscription_id: string;
+		customer_id: string;
+		key: string;
+		limit: number;
+	}): Promise<EntitlementOverrideResponse>;
+	updateEntitlementOverrideLimit(
+		override_id: string,
+		limit: number,
+	): Promise<EntitlementOverrideResponse | null>;
+	deleteEntitlementOverride(override_id: string): Promise<boolean>;
 
 	createSubscriptionSchedule(
 		schedule: SubscriptionScheduleCreateRequest,

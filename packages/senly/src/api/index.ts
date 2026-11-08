@@ -234,6 +234,11 @@ import {
 	updateSubscription,
 } from "./routes/subscriptions";
 import {
+	deleteEntitlementOverride,
+	listEntitlementOverrides,
+	setEntitlementOverride,
+} from "./routes/subscriptions/entitlement-overrides";
+import {
 	advanceTestClock,
 	createTestClock,
 	deleteTestClock,
@@ -503,6 +508,11 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			pause: pauseSubscription(rateLimiters),
 			resume: resumeSubscription(rateLimiters),
 			list: listSubscriptions(rateLimiters),
+			entitlementOverrides: {
+				set: setEntitlementOverride(rateLimiters),
+				list: listEntitlementOverrides(rateLimiters),
+				delete: deleteEntitlementOverride(rateLimiters),
+			},
 		},
 		subscriptionItems: {
 			create: createSubscriptionItem(rateLimiters),

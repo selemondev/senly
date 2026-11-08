@@ -1351,4 +1351,12 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Fix the failure in context.cause for the event in context.event, then advance again to resume.",
 		"Do not retry as is; report context.cause to the app's engineers, then advance again after the fix.",
 	),
+	ENTITLEMENT_OVERRIDE_SUBSCRIPTION_NOT_LIVE: refusal(
+		"Set limit overrides only on ACTIVE, TRIALING, PAST_DUE or PAUSED subscriptions.",
+		"Do not retry on this subscription; set the override on a live subscription of the same customer.",
+	),
+	ENTITLEMENT_OVERRIDE_NOT_FOUND: refusal(
+		"Use a key from GET /subscriptions/:id/entitlement_overrides.",
+		"Do not retry; GET /subscriptions/:id/entitlement_overrides lists the keys that have an override.",
+	),
 };
