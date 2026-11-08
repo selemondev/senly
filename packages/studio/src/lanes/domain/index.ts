@@ -24,6 +24,7 @@ import {
 	decodeReceiptListQuery,
 	decodeTransactionListQuery,
 	decodeUsageEventListQuery,
+	decodeReportsQuery,
 	decodeTestClockListQuery,
 	decodeWebhookEndpointListQuery,
 	discountListQuerySchema,
@@ -46,6 +47,7 @@ import {
 	decodeInvoiceListQuery,
 	invoiceListQuerySchema,
 	decodeSubscriptionListQuery,
+	reportsQuerySchema,
 	testClockListQuerySchema,
 	subscriptionListQuerySchema,
 } from "./contract";
@@ -81,6 +83,7 @@ import type {
 	DiscountSummary,
 	DomainOp,
 	DomainOverview,
+	DomainReports,
 	EventDetail,
 	EventList,
 	EventListQueryInput,
@@ -119,6 +122,7 @@ import type {
 	ReceiptDetail,
 	ReceiptList,
 	ReceiptListQueryInput,
+	ReportsQueryInput,
 	SubscriptionCancelResult,
 	SubscriptionDetail,
 	SubscriptionList,
@@ -199,6 +203,7 @@ import {
 	readTestClockRecords,
 } from "./read";
 import type { DomainContext, UsageCustomer } from "./read";
+import { readReports } from "./reports";
 import {
 	archivePrice,
 	attachBenefitProduct,
@@ -304,6 +309,7 @@ export {
 
 export type DomainLane = {
 	overview(): Promise<DomainOverview>;
+	reports(query: ReportsQueryInput): Promise<DomainReports>;
 	listCustomers(query: CustomerListQueryInput): Promise<CustomerList>;
 	getCustomer(customerId: string): Promise<CustomerDetail>;
 	getCustomerState(customerId: string): Promise<CustomerState>;
@@ -580,6 +586,20 @@ export const createDomainLane = (input: {
 				counters: await run((ctx) => readCounters(ctx, at)),
 				generatedAt: at.toISOString(),
 			};
+		},
+		reports: async (query) => {
+			const parsed = reportsQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				throw invalidQuery(
+					parsed.error,
+					"the report query could not be parsed.",
+				);
+			}
+			return readReports(
+				callables(),
+				parsed.data,
+				Math.floor(now().getTime() / 1000),
+			);
 		},
 		listCustomers: (query) => {
 			const parsed = customerListQuerySchema.safeParse(query);
@@ -1166,6 +1186,18 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		op: "overview.read",
 		path: `${DOMAIN_LANE_BASE}/overview`,
 		handle: () => answer(() => lane.overview()),
+	},
+	{
+		method: "GET",
+		op: "reports.read",
+		path: `${DOMAIN_LANE_BASE}/reports`,
+		handle: (url) =>
+			listing(
+				decodeReportsQuery,
+				url,
+				"the report query could not be parsed.",
+				(query) => lane.reports(query),
+			),
 	},
 	{
 		method: "GET",
