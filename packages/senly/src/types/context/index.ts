@@ -1096,6 +1096,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		description?: string;
 		idempotency_key?: string;
 		metadata?: Metadata;
+		from_balance?: boolean;
 	}): Promise<RefundResponse>;
 	findRefundById(refund_id: string): Promise<RefundResponse | null>;
 	findRefundByIdempotencyKey(key: string): Promise<RefundResponse | null>;
