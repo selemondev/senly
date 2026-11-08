@@ -116,16 +116,8 @@ const databaseErrorChain = (cause: unknown): DatabaseErrorRecord[] => {
 };
 
 const isUniqueViolationRecord = (record: DatabaseErrorRecord): boolean => {
-	const code = String(record.code ?? record.errno ?? "");
-	const message = record.message?.toLowerCase() ?? "";
-	return (
-		code === "23505" ||
-		code === "1062" ||
-		code === "ER_DUP_ENTRY" ||
-		code === "SQLITE_CONSTRAINT_UNIQUE" ||
-		message.includes("duplicate") ||
-		message.includes("unique constraint")
-	);
+	const code = String(record.code ?? "");
+	return code === "23505" || code === "ER_DUP_ENTRY" || record.errno === 1062;
 };
 
 export const isUniqueConstraintViolation = (cause: unknown): boolean =>
@@ -137,9 +129,9 @@ export const violatesConstraint = (
 ): boolean =>
 	databaseErrorChain(cause).some((record) => {
 		if (record.constraint === constraint) return true;
+		if (typeof record.errno !== "number") return false;
 		const message = record.message ?? "";
 		return (
-			message.includes(`"${constraint}"`) ||
 			message.includes(`'${constraint}'`) ||
 			message.includes(`.${constraint}'`) ||
 			message.includes(`\`${constraint}\``)
