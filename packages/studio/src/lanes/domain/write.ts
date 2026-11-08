@@ -359,6 +359,13 @@ const sdkCustomerStateSchema = z.object({
 				meter_slug: z.string(),
 				units: z.number().int(),
 				available: z.number().int(),
+				credits: z.array(
+					z.object({
+						grant_id: z.string(),
+						remaining: z.number().int(),
+						expires_at: z.number().int().nullable(),
+					}),
+				),
 			}),
 			z.object({
 				...sdkCustomerStateBase,
@@ -440,6 +447,11 @@ const toCustomerStateBenefit = (
 				meterSlug: benefit.meter_slug,
 				units: benefit.units,
 				available: benefit.available,
+				credits: benefit.credits.map((credit) => ({
+					grantId: credit.grant_id,
+					remaining: credit.remaining,
+					expiresAt: isoFromUnixOrNull(credit.expires_at),
+				})),
 			};
 		case "LICENSE_KEYS":
 			return {

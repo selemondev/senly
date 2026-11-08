@@ -11,6 +11,7 @@ import { TimeCell } from "../../components/time-cell";
 import type { DomainClient } from "../../lib/domain-client";
 import { shortId } from "../../lib/domain-format";
 import { useCustomerState } from "../../lib/queries";
+import { useNow } from "../../lib/use-now";
 import { initialBenefitGrantsSearch } from "../benefit-grants/search";
 import {
 	BenefitDeliveryBadge,
@@ -36,13 +37,36 @@ const muted = <span className="domain-cell--muted">—</span>;
 
 const AccessCell = ({ row }: { row: BenefitRow }): ReactElement => {
 	const access = accessView(row);
+	const now = useNow();
 	switch (access.kind) {
 		case "credits":
 			return (
-				<span className="customer-benefits__stack">
+				<div className="customer-benefits__stack">
 					<span>{access.balance}</span>
 					<code translate="no">{access.meterSlug}</code>
-				</span>
+					{access.credits.length === 0 ? null : (
+						<ul className="customer-benefits__list">
+							{access.credits.map((credit) => (
+								<li className="customer-benefits__item" key={credit.key}>
+									<span>{credit.remaining}</span>
+									{credit.expiresAt === null ? (
+										<span className="domain-cell--muted">No expiry</span>
+									) : (
+										<TimeCell
+											iso={credit.expiresAt}
+											format="date"
+											prefix={
+												Date.parse(credit.expiresAt) <= now.getTime()
+													? "Expired"
+													: "Expires"
+											}
+										/>
+									)}
+								</li>
+							))}
+						</ul>
+					)}
+				</div>
 			);
 		case "keys":
 			return access.keys.length === 0 ? (
