@@ -305,6 +305,7 @@ import { addPrefix, stripPrefix, toUnix } from "../utils";
 import { createCustomerPortalSessionMethods } from "./internal/customer-portal-sessions";
 import { createEntitlementOverrideMethods } from "./internal/entitlement-overrides";
 import { createInvoiceExternalReferenceMethods } from "./internal/invoice-external-references";
+import { createLiveMeterCredits } from "./internal/live-meter-credits";
 import { createCursorPager, createKeysetPager } from "./internal/pagination";
 import { createSubscriptionScheduleMethods } from "./internal/subscription-schedules";
 import { createTransactionMethods } from "./internal/transactions";
@@ -3417,6 +3418,11 @@ export const createInternalAdapter = (
 				periodEnd,
 			),
 		readMeterProperty,
+	});
+
+	const liveMeterCredits = createLiveMeterCredits({
+		ops: { findMany },
+		measuredMeterUsage,
 	});
 
 	const licensedLineAmount = async (
@@ -13164,11 +13170,12 @@ export const createInternalAdapter = (
 				periodStart,
 				periodEnd,
 			);
-			const availableCredits = (
+			const storedCredits = (
 				await findLiveMeterCreditRemainders(customerId, [meter.id])
 			)
 				.filter((remainder) => meterCreditLiveAfter(remainder, periodEnd))
 				.reduce((sum, remainder) => sum + remainder.remaining, 0);
+			const creditedUsage = Math.min(measuredUsage, storedCredits);
 			return {
 				object: "meter_usage",
 				meter_id: addPrefix("meters", meter.id),
@@ -13176,8 +13183,13 @@ export const createInternalAdapter = (
 				period_start: Math.floor(periodStart.getTime() / 1000),
 				period_end: Math.floor(periodEnd.getTime() / 1000),
 				measured_usage: measuredUsage,
-				available_credits: availableCredits,
-				billable_usage: Math.max(0, measuredUsage - availableCredits),
+				available_credits: await liveMeterCredits(
+					meter,
+					customerId,
+					storedCredits,
+				),
+				credited_usage: creditedUsage,
+				billable_usage: measuredUsage - creditedUsage,
 			};
 		},
 
@@ -13195,10 +13207,24 @@ export const createInternalAdapter = (
 					(available.get(remainder.meter_id) ?? 0) + remainder.remaining,
 				);
 			}
-			return [...available].map(([meterId, units]) => ({
-				meter_id: addPrefix("meters", meterId),
-				available: units,
-			}));
+			const meters = new Map(
+				(
+					await findMany("meters", [
+						{ field: "id", value: ids, operator: "in" },
+					])
+				).map((meter) => [meter.id, meter]),
+			);
+			const balances: { meter_id: string; available: number }[] = [];
+			for (const [meterId, units] of available) {
+				const meter = meters.get(meterId);
+				balances.push({
+					meter_id: addPrefix("meters", meterId),
+					available: meter
+						? await liveMeterCredits(meter, customerId, units)
+						: units,
+				});
+			}
+			return balances;
 		},
 
 		findMeterCreditsByGrants: async (benefitGrantIds, at) => {

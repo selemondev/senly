@@ -443,7 +443,9 @@ export const getMeterUsage = (r: RateLimiters) =>
 				openapi: openapi({
 					summary: "Retrieve meter usage",
 					tags: ["Meters"],
-					description: "Calculate customer usage and available credits.",
+					description:
+						"Calculate customer usage in the period. available_credits is the credit balance after all usage not yet invoiced; " +
+						"credited_usage and billable_usage split the period's usage between credits and charges.",
 					responses: {
 						...responses("Meter usage calculated"),
 						"400": {
