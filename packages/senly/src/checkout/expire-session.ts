@@ -39,7 +39,8 @@ export const expireOpenCheckoutSession = async (
 					throw new ApiError(
 						`Checkout session '${sessionId}' is already '${current?.status ?? "unknown"}' and cannot be expired`,
 						"SESSION_NOT_OPEN",
-						400,
+						409,
+						{ status: current?.status ?? null },
 					);
 				}
 
