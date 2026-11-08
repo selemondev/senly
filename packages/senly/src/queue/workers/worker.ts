@@ -5489,6 +5489,13 @@ export const enqueueDueIncompleteExpiries = async (
 	return { due: due.length, enqueued: due.length };
 };
 
+const METER_CREDIT_EXPIRY_CURSOR_KEY = "sweep:meter_credit_expiry:cursor";
+
+const meterCreditExpiryCursorSchema = z.object({
+	expiry_due_at: z.coerce.date(),
+	id: z.string().min(1),
+});
+
 export const expireDueMeterCredits = async (
 	context: PaymentContext,
 	internalAdapter: InternalAdapter,
@@ -5498,10 +5505,15 @@ export const expireDueMeterCredits = async (
 	const before = now();
 	const scanCap = limit * 10;
 	const expiryContext = { ...context, internalAdapter, adapter };
-	let after: { expiry_due_at: Date; id: string } | undefined;
+	const { redis } = context.options;
+	let after: { expiry_due_at: Date; id: string } | undefined =
+		meterCreditExpiryCursorSchema.safeParse(
+			await redis.get(METER_CREDIT_EXPIRY_CURSOR_KEY),
+		).data;
 	let due = 0;
 	let expired = 0;
 	let failed = 0;
+	let reachedEnd = false;
 	while (expired < limit && due < scanCap) {
 		const size = Math.min(limit, scanCap - due);
 		const page = await internalAdapter.findMeterCreditsDueForExpiry(
@@ -5509,9 +5521,12 @@ export const expireDueMeterCredits = async (
 			size,
 			after,
 		);
+		let scanned = 0;
 		for (const row of page) {
 			if (expired >= limit) break;
 			due += 1;
+			scanned += 1;
+			after = { expiry_due_at: row.expiry_due_at, id: row.id };
 			try {
 				const taken = await expireMeterCreditWithState(
 					expiryContext,
@@ -5531,9 +5546,18 @@ export const expireDueMeterCredits = async (
 				);
 			}
 		}
-		const last = page.at(-1);
-		if (!last || page.length < size) break;
-		after = last;
+		if (page.length < size && scanned === page.length) {
+			reachedEnd = true;
+			break;
+		}
+	}
+	if (reachedEnd) {
+		await redis.del(METER_CREDIT_EXPIRY_CURSOR_KEY);
+	} else if (after) {
+		await redis.set(METER_CREDIT_EXPIRY_CURSOR_KEY, {
+			expiry_due_at: after.expiry_due_at.toISOString(),
+			id: after.id,
+		});
 	}
 	return { due, expired, failed };
 };
