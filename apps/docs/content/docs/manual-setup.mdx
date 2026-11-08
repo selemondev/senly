@@ -176,6 +176,12 @@ Studio opens in your browser with your customers, subscriptions, and checkouts, 
 </Step>
 </Steps>
 
+## Paybill payments
+
+A paybill payment names its invoice in the account reference. With C2B validation on, M-PESA refuses a payment that does not match an open invoice's exact amount due.
+
+With C2B validation off, paybill money that does not match an invoice amount goes to the customer's balance, and the next invoice spends it. Money whose account reference names no invoice stays an unmatched receipt. The [Customer balance](/docs/customer-balance#paybill-money) page lists the receipt routes.
+
 ## Shut down
 
 `billing.close()` stops taking new jobs, waits for running jobs to finish, then closes the queues and sends buffered log records to the drains.
