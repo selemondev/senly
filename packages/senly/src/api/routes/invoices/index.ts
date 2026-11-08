@@ -33,7 +33,10 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import type { RouteIdempotency } from "@/core/api/utils/route-idempotency";
-import { claimOptionalIdempotencyKey } from "@/core/api/utils/route-idempotency";
+import {
+	claimOptionalIdempotencyKey,
+	findOptionalIdempotencyReplay,
+} from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { runWithTransaction } from "@/core/context";
 import { now, realClock, runWithClock } from "@/core/context/clock";
@@ -1381,6 +1384,18 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 			let idempotency: RouteIdempotency<InvoiceResponse> | undefined;
 
 			try {
+				const idempotencyRequest = {
+					scope: `invoice.pay:${id}`,
+					request: ctx.body,
+				};
+				const replay = await findOptionalIdempotencyReplay<InvoiceResponse>(
+					ctx,
+					idempotencyRequest,
+				);
+				if (replay) {
+					return ctx.json(replay.body, { status: replay.status ?? 200 });
+				}
+
 				const existing = await ctx.context.internalAdapter.findInvoiceById(id);
 
 				if (!existing) {
@@ -1390,17 +1405,6 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 						404,
 					);
 				}
-
-				idempotency = await claimOptionalIdempotencyKey<InvoiceResponse>(ctx, {
-					scope: `invoice.pay:${id}`,
-					request: ctx.body,
-				});
-				if (idempotency.replay) {
-					return ctx.json(idempotency.replay.body, {
-						status: idempotency.replay.status ?? 200,
-					});
-				}
-				const claimed = idempotency;
 
 				transitionInvoice(existing.status as InvoiceStatus, { type: "PAY" });
 
@@ -1462,6 +1466,17 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 								400,
 							);
 						}
+
+						idempotency = await claimOptionalIdempotencyKey<InvoiceResponse>(
+							ctx,
+							idempotencyRequest,
+						);
+						if (idempotency.replay) {
+							return ctx.json(idempotency.replay.body, {
+								status: idempotency.replay.status ?? 200,
+							});
+						}
+						const claimed = idempotency;
 
 						let paymentIntent = existing.payment_intent_id
 							? await ctx.context.internalAdapter.findPaymentIntentById(
