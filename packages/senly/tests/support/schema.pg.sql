@@ -523,9 +523,11 @@ create table "meters" (
   "active" boolean not null default true,
   "metadata" jsonb,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "rollups_ready_at" timestamp(6) with time zone,
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
   constraint "meters_aggregation_property_check" check ((("aggregation" = 'COUNT') AND ("aggregation_property" is null)) OR (("aggregation" != 'COUNT') AND ("aggregation_property" is not null))),
   constraint "senly_domain_ab8157bf" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_45090942" check ("rollups_ready_at" is null or (isfinite("rollups_ready_at") and "rollups_ready_at" >= '1000-01-01 00:00:00.000000+00' and "rollups_ready_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_3612a4a2" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
 );
 
@@ -573,7 +575,10 @@ create table "meter_usage_rollups" (
   "last_value" bigint,
   "last_timestamp" timestamp(6) with time zone,
   "last_event_id" uuid,
-  "updated_at" timestamp(6) with time zone not null default statement_timestamp()
+  "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
+  constraint "senly_domain_dd7a6e45" check ("bucket_start" is null or (isfinite("bucket_start") and "bucket_start" >= '1000-01-01 00:00:00.000000+00' and "bucket_start" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_49a290c3" check ("last_timestamp" is null or (isfinite("last_timestamp") and "last_timestamp" >= '1000-01-01 00:00:00.000000+00' and "last_timestamp" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_06de87e1" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
 );
 
 create unique index "meter_usage_rollups_bucket_idx" on "meter_usage_rollups" ("meter_id", "customer_id", "bucket_start");

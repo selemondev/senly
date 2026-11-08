@@ -78,7 +78,7 @@ import {
 	readMeterProperty,
 	readUniqueMeterValue,
 	rebuildMeterRollups,
-	rebuildRollupBucket,
+	recountRollupBucket,
 } from "@/core/metering/rollups";
 import { nextReminderCheckAt } from "@/core/payments/dunning-cadence";
 import {
@@ -12070,21 +12070,18 @@ export const createInternalAdapter = (
 				metadata: input.metadata ?? {},
 				...timestamps,
 			});
-			await rebuildMeterRollups(adapter, rollupOps, result);
 			return meterResponse(result);
 		},
 
-		rebuildMeterUsageRollups: async (meterId: string, customerId?: string) => {
-			const meter = await findOne("meters", [{ field: "id", value: meterId }]);
-			if (!meter) return null;
-			const rebuilt = await rebuildMeterRollups(
-				adapter,
-				rollupOps,
-				meter,
+		rebuildMeterUsageRollups: async (
+			meterId: string,
+			customerId?: string,
+			markReady?: boolean,
+		) =>
+			rebuildMeterRollups(adapter, rollupOps, meterId, {
 				customerId,
-			);
-			return rebuilt;
-		},
+				markReady,
+			}),
 
 		findMeterById: async (meterId: string) => {
 			const result = await findOne("meters", [{ field: "id", value: meterId }]);
@@ -12198,15 +12195,13 @@ export const createInternalAdapter = (
 						aggregation_property: input.aggregation_property,
 						active: input.active,
 						metadata: input.metadata,
+						...(billingFieldChanged ? { rollups_ready_at: null } : {}),
 						updated_at: realClock.now(),
 					},
 				);
 				if (!result) throw new Error(`Meter ${meterId} not found`);
 				return result;
 			});
-			if (billingFieldChanged) {
-				await rebuildMeterRollups(adapter, rollupOps, updated);
-			}
 			return meterResponse(updated);
 		},
 
@@ -12322,7 +12317,7 @@ export const createInternalAdapter = (
 						await applyEventToRollups(adapter, rollupOps, created);
 						return created;
 					},
-					{ nested: "savepoint" },
+					{ nested: "savepoint", requireTransaction: true },
 				);
 				return usageEventResponse(result);
 			} catch (error) {
@@ -12359,54 +12354,61 @@ export const createInternalAdapter = (
 				);
 			}
 			const meters = (
-				await findMany("meters", [{ field: "event_name", value: event.name }])
+				await findMany("meters", [{ field: "event_name", value: event.name }], {
+					limit: 1000,
+					sortBy: { field: "id", direction: "asc" },
+				})
 			).filter((meter) => meterAcceptsEvent(meter, event.properties));
 			const meterIds = new Set(meters.map((meter) => meter.id));
-			return runWithTransaction(adapter, async () => {
-				const invoiced = event.customer_id
-					? await invoicedItemForUsage(
-							event.customer_id,
-							event.timestamp,
-							meterIds,
-						)
-					: undefined;
-				if (invoiced) {
-					const subscription = addPrefix(
-						"subscriptions",
-						invoiced.subscription_id,
-					);
-					throw new ApiError(
-						`Meter event ${meterEventId} falls in a billing period of subscription ${subscription} that is already invoiced`,
-						"METER_EVENT_PERIOD_INVOICED",
-						409,
-						{ meter_event_id: meterEventId, subscription_id: subscription },
-					);
-				}
-				const canceled = await update(
-					"usage_events",
-					[
-						{ field: "id", value: event.id },
-						{ field: "canceled_at", value: null },
-					],
-					{ canceled_at: now() },
-				);
-				if (canceled && event.customer_id) {
-					const bucketStart = bucketStartOf(event.timestamp);
-					for (const meter of meters) {
-						await rebuildRollupBucket(
-							adapter,
-							rollupOps,
-							meter,
-							event.customer_id,
-							bucketStart,
+			return runWithTransaction(
+				adapter,
+				async () => {
+					const invoiced = event.customer_id
+						? await invoicedItemForUsage(
+								event.customer_id,
+								event.timestamp,
+								meterIds,
+							)
+						: undefined;
+					if (invoiced) {
+						const subscription = addPrefix(
+							"subscriptions",
+							invoiced.subscription_id,
+						);
+						throw new ApiError(
+							`Meter event ${meterEventId} falls in a billing period of subscription ${subscription} that is already invoiced`,
+							"METER_EVENT_PERIOD_INVOICED",
+							409,
+							{ meter_event_id: meterEventId, subscription_id: subscription },
 						);
 					}
-				}
-				const current =
-					canceled ??
-					(await findOne("usage_events", [{ field: "id", value: event.id }]));
-				return current ? usageEventResponse(current) : null;
-			});
+					const canceled = await update(
+						"usage_events",
+						[
+							{ field: "id", value: event.id },
+							{ field: "canceled_at", value: null },
+						],
+						{ canceled_at: now() },
+					);
+					if (canceled && event.customer_id) {
+						const bucketStart = bucketStartOf(event.timestamp);
+						for (const meter of meters) {
+							await recountRollupBucket(
+								adapter,
+								rollupOps,
+								meter,
+								event.customer_id,
+								bucketStart,
+							);
+						}
+					}
+					const current =
+						canceled ??
+						(await findOne("usage_events", [{ field: "id", value: event.id }]));
+					return current ? usageEventResponse(current) : null;
+				},
+				{ requireTransaction: true },
+			);
 		},
 
 		findUsageEventByIdempotencyKey: async (
