@@ -71,13 +71,16 @@ describe("usageEventsSearchSchema", () => {
 
 describe("usageEventQueryFromSearch", () => {
 	it("sends whole UTC days, both included", () => {
-		const query = usageEventQueryFromSearch({
-			...initialUsageEventsSearch,
-			customer: CUSTOMER,
-			event_name: "api.call",
-			from: "2026-09-01",
-			to: "2026-09-30",
-		});
+		const query = usageEventQueryFromSearch(
+			{
+				...initialUsageEventsSearch,
+				customer: CUSTOMER,
+				event_name: "api.call",
+				from: "2026-09-01",
+				to: "2026-09-30",
+			},
+			"UTC",
+		);
 		expect(query).toEqual({
 			limit: 50,
 			customer: CUSTOMER,

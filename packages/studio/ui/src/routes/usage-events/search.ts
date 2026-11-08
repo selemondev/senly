@@ -8,11 +8,11 @@ import {
 import type { UsageEventListQueryInput } from "../../../../src/lanes/domain/contract";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 import {
+	dayEndIso,
+	dayStartIso,
 	eventNameSearch,
 	isCalendarDay,
 	PERIOD_ORDER,
-	utcDayEnd,
-	utcDayStart,
 } from "../meters/search";
 
 const daySearch = z.string().refine(isCalendarDay).optional().catch(undefined);
@@ -68,6 +68,7 @@ export const initialUsageEventsSearch: UsageEventsSearch = {
 
 export const usageEventQueryFromSearch = (
 	search: UsageEventsSearch,
+	timeZone: string,
 ): UsageEventListQueryInput => {
 	const query: UsageEventListQueryInput = { limit: search.limit };
 	if (search.starting_after !== undefined) {
@@ -78,7 +79,9 @@ export const usageEventQueryFromSearch = (
 	}
 	if (search.customer !== undefined) query.customer = search.customer;
 	if (search.event_name !== undefined) query.eventName = search.event_name;
-	if (search.from !== undefined) query.from = utcDayStart(search.from);
-	if (search.to !== undefined) query.to = utcDayEnd(search.to);
+	if (search.from !== undefined) {
+		query.from = dayStartIso(search.from, timeZone);
+	}
+	if (search.to !== undefined) query.to = dayEndIso(search.to, timeZone);
 	return query;
 };
