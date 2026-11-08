@@ -50,6 +50,7 @@ import {
 	isReversalRecheckDue,
 	markReversalResultNotReceived,
 	refundProcessingAttempt,
+	REFUND_STATUS_STALE_AFTER_MS,
 	requeueStoredReversalResult,
 } from "@/core/payments/refund-reversal-claim";
 import { handleRefundReversalStatusCheck } from "@/core/payments/refund-reversal-status-check";
@@ -218,8 +219,6 @@ const WEBHOOK_SECRET_UNREADABLE_ERROR =
 const WEBHOOK_ENDPOINT_INACTIVE_ERROR =
 	"Webhook endpoint disabled before delivery";
 const PAYMENT_STATUS_POLL_STALE_MS = 5 * 60_000;
-
-const REFUND_STATUS_SWEEP_STALE_MS = 30 * 60_000;
 
 const STALE_PROCESSING_WEBHOOK_MS = 10 * 60_000;
 
@@ -1036,7 +1035,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					);
 				case "refund_status_sweep": {
 					const staleBefore = new Date(
-						realClock.now().getTime() - REFUND_STATUS_SWEEP_STALE_MS,
+						realClock.now().getTime() - REFUND_STATUS_STALE_AFTER_MS,
 					);
 					const candidates = await internalAdapter.findStaleProcessingRefunds(
 						staleBefore,
@@ -1052,7 +1051,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						})),
 						{
 							now: realClock.now().getTime(),
-							thresholdMs: REFUND_STATUS_SWEEP_STALE_MS,
+							thresholdMs: REFUND_STATUS_STALE_AFTER_MS,
 						},
 					);
 					const staleIds = new Set(stale.map((r) => r.id));

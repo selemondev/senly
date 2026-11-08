@@ -268,7 +268,8 @@ export type TestClockDueEvent =
 	| { type: "invoice_reminder"; at: Date; invoice_id: string }
 	| { type: "checkout_expiry"; at: Date; checkout_session_id: string }
 	| { type: "payment_status_check"; at: Date; payment_intent_id: string }
-	| { type: "refund_recheck"; at: Date; refund_id: string };
+	| { type: "refund_recheck"; at: Date; refund_id: string }
+	| { type: "refund_status_check"; at: Date; refund_id: string };
 
 export interface PaymentReceiptRecord {
 	id: string;
