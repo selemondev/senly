@@ -10,6 +10,7 @@ import * as z from "zod";
 
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
+import { queryBooleanSchema } from "@/core/utils/query-boolean";
 
 const SenlyPriceIdSchema = publicIdSchema("price");
 const SenlyProductIdSchema = publicIdSchema("prod");
@@ -122,7 +123,7 @@ export const priceListSchema = z
 		starting_after: SenlyPriceIdSchema.optional(),
 		ending_before: SenlyPriceIdSchema.optional(),
 		product_id: SenlyProductIdSchema.optional(),
-		active: z.boolean().optional(),
+		active: queryBooleanSchema.optional(),
 		currency: CurrencySchema.optional(),
 		type: PriceTypeSchema.optional(),
 		pricing_model: PricingModelSchema.optional(),
