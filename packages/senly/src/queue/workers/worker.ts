@@ -5496,6 +5496,64 @@ const meterCreditExpiryCursorSchema = z.object({
 	id: z.string().min(1),
 });
 
+const warnMeterCreditExpiryCursorFailure = (
+	context: PaymentContext,
+	action: string,
+	message: string,
+	error: unknown,
+) => {
+	context.logger.warn(message, {
+		domain: "queue",
+		action,
+		outcome: "degraded",
+		error:
+			error instanceof Error
+				? { name: error.name, message: error.message }
+				: { message: String(error) },
+		details: { operation: "meter_credit_expiry_sweep" },
+	});
+};
+
+const readMeterCreditExpiryCursor = async (context: PaymentContext) => {
+	try {
+		return meterCreditExpiryCursorSchema.safeParse(
+			await context.options.redis.get(METER_CREDIT_EXPIRY_CURSOR_KEY),
+		).data;
+	} catch (error) {
+		warnMeterCreditExpiryCursorFailure(
+			context,
+			"meter_credit_expiry.cursor_read_failed",
+			"Meter credit expiry sweep could not read its saved position; this run starts from the oldest due credit",
+			error,
+		);
+		return undefined;
+	}
+};
+
+const saveMeterCreditExpiryCursor = async (
+	context: PaymentContext,
+	after: { expiry_due_at: Date; id: string } | undefined,
+) => {
+	const { redis } = context.options;
+	try {
+		if (after) {
+			await redis.set(METER_CREDIT_EXPIRY_CURSOR_KEY, {
+				expiry_due_at: after.expiry_due_at.toISOString(),
+				id: after.id,
+			});
+		} else {
+			await redis.del(METER_CREDIT_EXPIRY_CURSOR_KEY);
+		}
+	} catch (error) {
+		warnMeterCreditExpiryCursorFailure(
+			context,
+			"meter_credit_expiry.cursor_write_failed",
+			"Meter credit expiry sweep could not save its position; the next run starts from the last saved position",
+			error,
+		);
+	}
+};
+
 export const expireDueMeterCredits = async (
 	context: PaymentContext,
 	internalAdapter: InternalAdapter,
@@ -5505,11 +5563,8 @@ export const expireDueMeterCredits = async (
 	const before = now();
 	const scanCap = limit * 10;
 	const expiryContext = { ...context, internalAdapter, adapter };
-	const { redis } = context.options;
 	let after: { expiry_due_at: Date; id: string } | undefined =
-		meterCreditExpiryCursorSchema.safeParse(
-			await redis.get(METER_CREDIT_EXPIRY_CURSOR_KEY),
-		).data;
+		await readMeterCreditExpiryCursor(context);
 	let due = 0;
 	let expired = 0;
 	let failed = 0;
@@ -5552,12 +5607,9 @@ export const expireDueMeterCredits = async (
 		}
 	}
 	if (reachedEnd) {
-		await redis.del(METER_CREDIT_EXPIRY_CURSOR_KEY);
+		await saveMeterCreditExpiryCursor(context, undefined);
 	} else if (after) {
-		await redis.set(METER_CREDIT_EXPIRY_CURSOR_KEY, {
-			expiry_due_at: after.expiry_due_at.toISOString(),
-			id: after.id,
-		});
+		await saveMeterCreditExpiryCursor(context, after);
 	}
 	return { due, expired, failed };
 };
