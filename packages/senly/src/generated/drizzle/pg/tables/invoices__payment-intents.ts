@@ -85,6 +85,7 @@ export const invoiceSchema: any = pgTable(
 		}),
 		dunningRemindedAttempt: integer("dunning_reminded_attempt"),
 		lastFailureCode: varchar("last_failure_code", { length: 100 }),
+		prorationPurpose: varchar("proration_purpose", { length: 20 }),
 		customerName: varchar("customer_name", { length: 255 }),
 		customerEmail: varchar("customer_email", { length: 255 }),
 		customerPhone: varchar("customer_phone", { length: 20 }),
@@ -170,7 +171,7 @@ export const invoiceSchema: any = pgTable(
 			.on(table.subscriptionId, table.periodStart)
 			.where(
 				sql.raw(
-					'("subscription_id" IS NOT NULL) AND ("period_start" IS NOT NULL) AND ("status" != \'VOID\')',
+					'("subscription_id" IS NOT NULL) AND ("period_start" IS NOT NULL) AND ("status" != \'VOID\') AND ("proration_purpose" IS NULL)',
 				),
 			),
 		check("invoices_subtotal_non_negative_check", sql.raw('"subtotal" >= 0')),
