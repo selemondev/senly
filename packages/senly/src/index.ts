@@ -12,6 +12,7 @@ export { createSenly, createSenlyEndpoint } from "./init";
 export { DEFAULT_VERSION } from "./utils/version";
 export type { SenlyOptions } from "./types/init";
 export {
+	DEFAULT_DUNNING_CONFIG,
 	dunningEpisodeEnd,
 	maxDunningAttempts,
 	plannedDunningRetries,
