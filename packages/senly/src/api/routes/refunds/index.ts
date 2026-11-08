@@ -8,6 +8,7 @@ import type { Providers } from "@senly/shared";
 import {
 	AuditAction,
 	AuditActor,
+	CreditNoteStatus,
 	EventsEnum,
 	InvoiceStatus,
 	PaymentIntentStatus,
@@ -39,7 +40,7 @@ import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { now, realClock, runWithClock } from "@/core/context/clock";
 import {
 	creditableOnPayment,
-	creditedToBalanceOnInvoice,
+	findCreditNoteByRefund,
 } from "@/core/credit-notes/credit-notes";
 import {
 	debitBalance,
@@ -841,20 +842,14 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 							await ctx.context.internalAdapter.findPaymentIntentById(
 								transitioned.payment_intent_id,
 							);
-						const consumedByOthers =
-							await ctx.context.internalAdapter.sumRefundAmountByPaymentIntent(
-								transitioned.payment_intent_id,
-								REFUND_CONSUMING_STATUSES,
-								transitioned.id,
-							);
-						const refundable = Math.max(
-							0,
-							computeRefundableAmount(intent?.amount ?? 0, consumedByOthers) -
-								(await creditedToBalanceOnInvoice(
+						const refundable = intent
+							? await creditableOnPayment(
+									ctx.context.internalAdapter,
 									ctx.context.adapter,
-									intent?.invoice_id,
-								)),
-						);
+									intent,
+									transitioned.id,
+								)
+							: 0;
 						if (transitioned.amount > refundable) {
 							throw new ApiError(
 								`Refund ${id} amount ${transitioned.amount} exceeds the refundable balance ${refundable} for payment intent ${transitioned.payment_intent_id}`,
@@ -1045,6 +1040,18 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 			const existing = await ctx.context.internalAdapter.findRefundById(id);
 			if (!existing) {
 				throw new ApiError(`Refund ${id} not found`, "REFUND_NOT_FOUND", 404);
+			}
+			const creditNote = await findCreditNoteByRefund(
+				ctx.context.adapter,
+				existing.id,
+			);
+			if (creditNote?.status === CreditNoteStatus.ISSUED) {
+				throw new ApiError(
+					`Refund ${id} pays out credit note ${creditNote.number} and cannot be canceled; process it again instead.`,
+					"REFUND_LINKED_TO_CREDIT_NOTE",
+					409,
+					{ credit_note_id: creditNote.id },
+				);
 			}
 			return await runWithClock(
 				await resolveRowClock(

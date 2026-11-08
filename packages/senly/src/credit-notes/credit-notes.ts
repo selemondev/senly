@@ -25,7 +25,10 @@ import {
 import { createCursorPager } from "@/core/db/adapters/internal/pagination";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
-import { formatInvoiceNumber } from "@/core/invoices/invoice-number";
+import {
+	CREDIT_NOTE_NUMBER_PREFIX,
+	createInvoiceNumberAllocator,
+} from "@/core/invoices/invoice-number";
 import { isWholeShillingAmount } from "@/core/payments/money-scale";
 import type {
 	CreditNoteCreateRequest,
@@ -50,8 +53,6 @@ import type { DbCreditNote, DbInvoice } from "@/core/types/db/schema/db";
 import type { Metadata } from "@/core/utils/metadata";
 
 import { resolveCreditNoteAmounts } from "./credit-note-amounts";
-
-export const CREDIT_NOTE_NUMBER_PREFIX = "CN-";
 
 export interface CreditNoteWriter {
 	apiVersion: string;
@@ -170,57 +171,84 @@ export const listCreditNotes = async (
 	};
 };
 
-export const creditedToBalanceOnInvoice = async (
+export const findCreditNoteByRefund = async (
 	adapter: DBAdapter,
-	invoiceId: string | null | undefined,
-): Promise<number> =>
-	invoiceId
-		? sumAmounts(
-				(await findIssuedCreditNotes(adapter, invoiceId)).filter(
-					(note) => note.outcome === CreditNoteOutcome.CUSTOMER_BALANCE,
-				),
-			)
-		: 0;
+	refundId: string,
+): Promise<CreditNoteResponse | null> => {
+	const row = await getAdapterOperations(adapter).findOne("credit_notes", [
+		{ field: "refund_id", value: stripPrefix(refundId) },
+	]);
+	return row ? creditNoteResponse(row) : null;
+};
+
+const creditableOnInvoice = async (
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	invoice: { id: string; amount_paid: number },
+	excludeRefundId?: string,
+): Promise<number> => {
+	const excluded = excludeRefundId ? stripPrefix(excludeRefundId) : null;
+	const issued = await findIssuedCreditNotes(adapter, invoice.id);
+	const creditNoteRefundIds = new Set(
+		issued.flatMap((note) =>
+			note.refund_id ? [stripPrefix(note.refund_id)] : [],
+		),
+	);
+	const creditedAfterPayment = sumAmounts(
+		issued.filter(
+			(note) =>
+				POST_PAYMENT_OUTCOMES.has(note.outcome) &&
+				(note.refund_id === null || stripPrefix(note.refund_id) !== excluded),
+		),
+	);
+	let refundedOutsideCreditNotes = 0;
+	for (const intent of await internalAdapter.findPaymentIntentsByInvoice(
+		invoice.id,
+	)) {
+		refundedOutsideCreditNotes += sumAmounts(
+			(await internalAdapter.findRefundsByPaymentIntent(intent.id)).filter(
+				(refund) =>
+					REFUND_CONSUMING_STATUSES.includes(refund.status) &&
+					!creditNoteRefundIds.has(stripPrefix(refund.id)) &&
+					stripPrefix(refund.id) !== excluded,
+			),
+		);
+	}
+	return (
+		Number(invoice.amount_paid) -
+		creditedAfterPayment -
+		refundedOutsideCreditNotes
+	);
+};
 
 export const creditableOnPayment = async (
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 	paymentIntent: { id: string; amount: number; invoice_id?: string | null },
+	excludeRefundId?: string,
 ): Promise<number> => {
 	const refunded = await internalAdapter.sumRefundAmountByPaymentIntent(
 		paymentIntent.id,
 		REFUND_CONSUMING_STATUSES,
+		excludeRefundId,
 	);
+	const onPayment = computeRefundableAmount(paymentIntent.amount, refunded);
+	const invoice = paymentIntent.invoice_id
+		? await internalAdapter.findInvoiceById(paymentIntent.invoice_id)
+		: null;
+	if (!invoice) return Math.max(0, onPayment);
 	return Math.max(
 		0,
-		computeRefundableAmount(paymentIntent.amount, refunded) -
-			(await creditedToBalanceOnInvoice(adapter, paymentIntent.invoice_id)),
+		Math.min(
+			onPayment,
+			await creditableOnInvoice(
+				internalAdapter,
+				adapter,
+				invoice,
+				excludeRefundId,
+			),
+		),
 	);
-};
-
-const allocateCreditNoteNumber = async (adapter: DBAdapter) => {
-	const ops = getAdapterOperations(adapter);
-	const where = [{ field: "prefix", value: CREDIT_NOTE_NUMBER_PREFIX }];
-	for (;;) {
-		let next = await ops.increment(
-			"invoice_number_sequences",
-			where,
-			"last_value",
-			1,
-		);
-		if (next === null) {
-			await ops.create("invoice_number_sequences", {
-				prefix: CREDIT_NOTE_NUMBER_PREFIX,
-				last_value: 1,
-			});
-			next = 1;
-		}
-		const number = formatInvoiceNumber(CREDIT_NOTE_NUMBER_PREFIX, next);
-		const taken = await ops.findOne("credit_notes", [
-			{ field: "number", value: number },
-		]);
-		if (!taken) return number;
-	}
 };
 
 const audit = async (
@@ -381,31 +409,10 @@ export const createCreditNote = async (
 					);
 				}
 			} else {
-				const creditedAfterPayment = sumAmounts(
-					issued.filter((note) => POST_PAYMENT_OUTCOMES.has(note.outcome)),
-				);
-				const creditNoteRefundIds = new Set(
-					issued.flatMap((note) =>
-						note.refund_id ? [stripPrefix(note.refund_id)] : [],
-					),
-				);
-				const refundedOutsideCreditNotes = paymentIntent
-					? sumAmounts(
-							(
-								await internalAdapter.findRefundsByPaymentIntent(
-									paymentIntent.id,
-								)
-							).filter(
-								(refund) =>
-									REFUND_CONSUMING_STATUSES.includes(refund.status) &&
-									!creditNoteRefundIds.has(stripPrefix(refund.id)),
-							),
-						)
-					: 0;
-				const creditable =
-					Number(locked.amount_paid) -
-					creditedAfterPayment -
-					refundedOutsideCreditNotes;
+				const creditable = await creditableOnInvoice(internalAdapter, adapter, {
+					id: invoiceId,
+					amount_paid: Number(locked.amount_paid),
+				});
 				if (amounts.amount > creditable) {
 					throw exceeds(
 						amounts.amount,
@@ -451,7 +458,11 @@ export const createCreditNote = async (
 				}
 			}
 
-			const number = await allocateCreditNoteNumber(adapter);
+			const number = await createInvoiceNumberAllocator(
+				ops,
+				CREDIT_NOTE_NUMBER_PREFIX,
+				"credit_notes",
+			).allocate();
 			let row = await ops.create("credit_notes", {
 				number,
 				invoice_id: invoiceId,

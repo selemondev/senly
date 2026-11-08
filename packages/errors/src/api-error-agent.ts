@@ -718,6 +718,35 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Send the request again with payment_method_id.",
 	),
 	REFUND_NOT_FOUND: notFound("refunds", "/refunds"),
+	REFUND_LINKED_TO_CREDIT_NOTE: refusal(
+		"Retry the refund with POST /refunds/:id/process; it pays out an issued REFUND credit note.",
+		"Do not cancel; process the refund again until it succeeds.",
+	),
+	CREDIT_NOTE_NOT_FOUND: notFound("credit notes", "/credit_notes"),
+	CREDIT_NOTE_INVOICE_NOT_CREDITABLE: refusal(
+		"Credit an OPEN or PAID invoice; read its status with GET /invoices/:id.",
+		"Do not retry for this invoice while it is DRAFT, VOID or UNCOLLECTIBLE.",
+	),
+	CREDIT_NOTE_OUTCOME_NOT_ALLOWED: refusal(
+		"Use REDUCE_AMOUNT_DUE on an OPEN invoice, or REFUND or CUSTOMER_BALANCE on a PAID invoice.",
+		"Send the request again with the outcome the invoice status allows.",
+	),
+	CREDIT_NOTE_AMOUNT_EXCEEDS_INVOICE: refusal(
+		"Lower the amount to the creditable amount in error.context, or credit fewer invoice items.",
+		"Send the request again with a smaller amount.",
+	),
+	CREDIT_NOTE_LINE_NOT_FOUND: refusal(
+		"Use invoice_item_id values from GET /invoices/:id lines.",
+		"Send the request again with invoice items of this invoice.",
+	),
+	CREDIT_NOTE_REFUND_UNAVAILABLE: refusal(
+		"Use outcome CUSTOMER_BALANCE, or lower the amount to the refundable amount in error.context.",
+		"Do not retry the same REFUND credit note unchanged.",
+	),
+	CREDIT_NOTE_NOT_VOIDABLE: refusal(
+		"Leave the credit note in place; issue a new invoice item to charge the amount again if needed.",
+		"Do not retry the void.",
+	),
 	REFUND_ALREADY_IN_FLIGHT: refusal(
 		"Let the payment intent's PENDING or PROCESSING refund finish, or cancel it with POST /refunds/:id/cancel, before creating another.",
 		"Do not retry now; find the open refund with GET /refunds?payment_intent_id= and create another only after it is SUCCEEDED, FAILED or CANCELED.",
