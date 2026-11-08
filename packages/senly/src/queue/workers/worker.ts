@@ -159,7 +159,6 @@ import type {
 	STKPushResponse,
 	STKQueryResponse,
 } from "@/core/providers/daraja/types";
-import { normalizePhoneNumber } from "@/core/providers/daraja/utils";
 import {
 	hashProviderPayload,
 	serializeProviderPayload,
@@ -615,11 +614,11 @@ const pushStk = async (
 				PaymentProgress.PROMPT_REQUESTED,
 				paymentIntent,
 				{
-					phone: maskPhoneNumber(data.phone_number),
+					phone: maskPhoneNumber(paymentIntent.phone_number),
 				},
 			);
 			pushCall = darajaClient.stkPush({
-				phone_number: data.phone_number,
+				phone_number: paymentIntent.phone_number,
 				amount: data.amount,
 				account_reference: stkAccountReference(paymentIntent),
 				transaction_desc: data.description,
@@ -973,15 +972,6 @@ export const handlePaymentCallbackDurable = async (
 	);
 };
 
-const normalizeComparablePhone = (phoneNumber: string | null | undefined) => {
-	if (!phoneNumber) return null;
-	try {
-		return normalizePhoneNumber(phoneNumber);
-	} catch {
-		return null;
-	}
-};
-
 const STK_CALLBACK_VERIFY_DELAYS_MS = [
 	30_000,
 	2 * 60_000,
@@ -1177,20 +1167,16 @@ const settlePaymentCallback = async (
 		return;
 	}
 
-	if (success) {
-		const reportedPhone = normalizeComparablePhone(data.phone_number);
-		const expectedPhone = normalizeComparablePhone(paymentIntent.phone_number);
-		if (reportedPhone && expectedPhone && reportedPhone !== expectedPhone) {
-			context.logger.warn(
-				"Refusing to settle STK callback: reported phone number does not match the payment intent",
-				{ payment: { paymentIntentId: paymentIntent.id } },
-			);
-			await recordCallbackOutcome(context, data.provider_callback_id, {
-				outcome: ProviderCallbackOutcome.REFUSED,
-				outcome_code: "phone_mismatch",
-			});
-			return;
-		}
+	if (success && data.phone_mismatch) {
+		context.logger.warn(
+			"Refusing to settle STK callback: reported phone number does not match the payment intent",
+			{ payment: { paymentIntentId: paymentIntent.id } },
+		);
+		await recordCallbackOutcome(context, data.provider_callback_id, {
+			outcome: ProviderCallbackOutcome.REFUSED,
+			outcome_code: "phone_mismatch",
+		});
+		return;
 	}
 
 	if (data.verify_with_provider) {
