@@ -1811,6 +1811,7 @@ const meteredLineAmount = (
 
 const carriesLastEverReading = (price: DbPrice | null | undefined): boolean =>
 	price?.usage_aggregation === "LAST_EVER" &&
+	price.type !== "METERED" &&
 	(price.model === "TIERED" || price.model === "VOLUME");
 
 const aggregateUsageRecords = (
