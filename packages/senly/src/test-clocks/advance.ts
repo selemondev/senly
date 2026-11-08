@@ -375,9 +375,12 @@ export const runTestClockAdvance = async (
 	}
 	const target = new Date(clock.advance_target * 1000);
 	let current = new Date(clock.frozen_time * 1000);
-	const skip: Array<{ type: TestClockDueEvent["type"]; id: string; at: Date }> =
+	let skip: Array<{ type: TestClockDueEvent["type"]; id: string; at: Date }> =
 		[];
 	const handled = new Set<string>();
+	const handledKey = (type: TestClockDueEvent["type"], id: string, at: Date) =>
+		`${type}:${stripPrefix(id)}:${at.getTime()}`;
+	let otherEventRan = false;
 	// period end cost one drain instead of a thousand.
 	let undrained = true;
 	let lastStep = advanceStep(testClockId);
@@ -405,10 +408,7 @@ export const runTestClockAdvance = async (
 				deps.context.dunning,
 			);
 			const id = event ? eventRowId(event) : null;
-			const key =
-				event && id
-					? `${event.type}:${stripPrefix(id)}:${event.at.getTime()}`
-					: null;
+			const key = event && id ? handledKey(event.type, id, event.at) : null;
 			const repeated = key !== null && handled.has(key);
 			if (
 				undrained &&
@@ -420,6 +420,14 @@ export const runTestClockAdvance = async (
 				} catch (error) {
 					await fail(lastStep, failureCause(error), error);
 					return;
+				}
+				if (otherEventRan) {
+					otherEventRan = false;
+					skip = skip.filter((entry) => {
+						if (entry.type !== "checkout_expiry") return true;
+						handled.delete(handledKey(entry.type, entry.id, entry.at));
+						return false;
+					});
 				}
 				continue;
 			}
@@ -444,6 +452,7 @@ export const runTestClockAdvance = async (
 				return;
 			}
 			lastStep = step;
+			if (event.type !== "checkout_expiry") otherEventRan = true;
 			undrained = true;
 		}
 
