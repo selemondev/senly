@@ -95,6 +95,7 @@ A disabled endpoint receives no deliveries. The endpoint response carries `disab
 - `PUT /webhook-endpoints/:id` with `is_active: true` enables the endpoint again and clears `disabled_reason`, `disabled_at`, `failing_since` and `throttled_until`.
 - Deliveries missed while the endpoint was disabled are never sent later.
 - A replay request for a delivery whose endpoint is disabled returns `409 WEBHOOK_ENDPOINT_DISABLED`.
+- A replay request for a delivery whose endpoint was deleted returns `404 WEBHOOK_ENDPOINT_NOT_FOUND`.
 
 | Option                 | Value                                                                                                                   |
 | ---------------------- | ----------------------------------------------------------------------------------------------------------------------- |
