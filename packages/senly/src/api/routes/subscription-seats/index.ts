@@ -24,8 +24,11 @@ import {
 import {
 	errorSchema,
 	internalErrorResponse,
+	originForbiddenResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
+	transactionalInternalErrorResponse,
+	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
@@ -241,16 +244,26 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": {
-							description: "Subscription is not active",
+							description:
+								"Invalid request or Idempotency-Key, or the subscription is not active",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"SEAT_SUBSCRIPTION_NOT_ACTIVE",
-									]),
+									schema: errorSchema(
+										"invalid_request_error",
+										[
+											"VALIDATION_ERROR",
+											"INVALID_JSON",
+											"IDEMPOTENCY_KEY_REQUIRED",
+											"IDEMPOTENCY_KEY_TOO_LONG",
+											"SEAT_SUBSCRIPTION_NOT_ACTIVE",
+										],
+										{ includeParam: true },
+									),
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Subscription item or subscription not found",
 							headers: { ...commonHeaders },
@@ -270,14 +283,29 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
-										"SEAT_LIMIT_REACHED",
+										"IDEMPOTENCY_IN_PROGRESS",
+										"IDEMPOTENCY_OWNERSHIP_LOST",
+										"IDEMPOTENCY_RECORD_EXPIRED",
 										"SEAT_ALREADY_ASSIGNED",
+										"SEAT_LIMIT_REACHED",
+									]),
+								},
+							},
+						},
+						"415": unsupportedMediaTypeResponse,
+						"422": {
+							description: "Idempotency key reused with a different request",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"IDEMPOTENCY_KEY_REUSE",
 									]),
 								},
 							},
 						},
 						"429": rateLimitResponse,
-						"500": internalErrorResponse,
+						"500": transactionalInternalErrorResponse,
 						"503": serviceUnavailableResponse,
 					},
 				}),
@@ -475,6 +503,20 @@ export const revokeSubscriptionSeat = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"400": {
+							description: "Invalid path parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Seat not found",
 							headers: { ...commonHeaders },
@@ -703,6 +745,20 @@ export const listSubscriptionSeats = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"400": {
+							description: "Invalid path parameter or query parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR", "INVALID_CURSOR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Subscription item not found",
 							headers: { ...commonHeaders },
