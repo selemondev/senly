@@ -34,7 +34,6 @@ const deriveKey = (masterSecret: string): Uint8Array => {
 	return Buffer.from(derived);
 };
 
-/** Seals a plaintext value with AES-256-GCM under a key derived from the instance secret. */
 export const sealSecret = (plaintext: string, masterSecret: string): string => {
 	const key = deriveKey(masterSecret);
 	const iv = randomBytes(IV_BYTES);
@@ -47,7 +46,6 @@ export const sealSecret = (plaintext: string, masterSecret: string): string => {
 	return [VERSION, b64url(iv), b64url(tag), b64url(ciphertext)].join(SEPARATOR);
 };
 
-/** Opens a value sealed by `sealSecret`; throws when the envelope is malformed or the instance secret differs. */
 export const openSecret = (sealed: string, masterSecret: string): string => {
 	const parts = sealed.split(SEPARATOR);
 	if (parts.length !== 4 || parts[0] !== VERSION) {
@@ -73,6 +71,5 @@ export const openSecret = (sealed: string, masterSecret: string): string => {
 	return plaintext.toString("utf8");
 };
 
-/** True when the value carries the `sealSecret` envelope prefix. */
 export const isSealed = (value: string | null | undefined): boolean =>
 	typeof value === "string" && value.startsWith(`${VERSION}${SEPARATOR}`);
