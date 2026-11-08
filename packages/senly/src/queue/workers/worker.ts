@@ -4075,6 +4075,7 @@ export const runInvoiceDunningAction = async (
 		const marked = await atomicStateChange(adapter, internalAdapter, {
 			requireTransaction: true,
 			execute: async () => {
+				await internalAdapter.lockInvoiceWithOwners(invoice.id);
 				const linked = await internalAdapter.findPaymentIntentsByInvoice(
 					invoice.id,
 				);
