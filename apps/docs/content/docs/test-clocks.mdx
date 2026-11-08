@@ -393,6 +393,8 @@ Raise the seat count in the middle of a period with `billing.subscriptionItems.u
 
 Buy a product with a `CREDITS` benefit through checkout. The payment succeeds and the balance grows. Record usage on a metered subscription, then advance past the period end. The renewal invoice spends credits on that usage, lowers the balance by the units it covers and charges only the rest.
 
+Credits granted with `expires_days` expire as the clock passes their expiry date.
+
 ### Paybill
 
 Call `simulatePaybill` with the number of an open invoice on the clock: the invoice is paid. Call it with an account no invoice uses: validation rejects it, and the response has `accepted: false` and `result_code: "C2B00012"`.
