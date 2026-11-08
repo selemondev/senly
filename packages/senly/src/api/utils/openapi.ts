@@ -28,6 +28,7 @@ export type SenlyOpenAPIResponse = Omit<
 	content?: {
 		"application/json"?: SenlyOpenAPIMediaType;
 		"text/plain"?: { schema?: BetterCallOpenAPISchema };
+		"text/csv"?: { schema?: BetterCallOpenAPISchema };
 		"text/html"?: { schema?: BetterCallOpenAPISchema };
 	};
 };

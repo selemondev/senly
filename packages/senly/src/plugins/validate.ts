@@ -32,6 +32,7 @@ const CORE_NAMESPACE_KEYS = new Set([
 	"usageRecords",
 	"testClocks",
 	"reports",
+	"ledgerEntries",
 ]);
 
 const RESERVED_BILLING_NAMESPACE_KEYS = new Set([

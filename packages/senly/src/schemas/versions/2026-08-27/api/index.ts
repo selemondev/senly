@@ -293,6 +293,16 @@ export {
 	invoiceItemUpdateSchema,
 } from "./invoice-items.schema";
 export {
+	type LedgerEntryExportRequest,
+	type LedgerEntryListRequest,
+	type LedgerEntryListResponse,
+	type LedgerEntryResponse,
+	ledgerEntryExportRequestSchema,
+	ledgerEntryListRequestSchema,
+	ledgerEntryListResponseSchema,
+	ledgerEntryResponseSchema,
+} from "./ledger-entry.schema";
+export {
 	type LicenseKeyActivationListRequest,
 	type LicenseKeyActivationListResponse,
 	type LicenseKeyActivationResponse,
