@@ -53,7 +53,6 @@ export const createInvoiceNumberAllocator = (
 		}
 	};
 
-	// The counter row stays locked until commit, so finalizes run one at a time and a rollback frees its number.
 	const nextValue = async (): Promise<number> => {
 		const next = await operations.increment(
 			"invoice_number_sequences",
