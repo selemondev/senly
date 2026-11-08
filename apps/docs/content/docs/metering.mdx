@@ -16,6 +16,7 @@ A meter adds up a customer's usage events, and each renewal invoice of a subscri
 - A usage record on a subscription item whose price is METERED is refused with `400 USAGE_RECORD_ON_METERED_PRICE`; a metered price bills from meter events.
 - A usage record bills at the price its subscription item had when the record was reported. A record reported before an item price change bills once, at the old price, on the invoice for its period.
 - A change between two tiered or volume prices billed from usage records with `LAST_EVER` aggregation carries the latest reading to the new price. The new price bills that reading on the invoice for the period of the change and on later invoices; the old price bills nothing for that period.
+- A subscription holds one live item per price. A subscription create or update whose items list repeats a price, a new subscription item on a price another live item holds, and an item price change onto such a price are refused with `409 SUBSCRIPTION_ITEM_DUPLICATE_PRICE`. An item that ended earlier in the period does not count. A later item on its price bills the records of both items once, and a `LAST_EVER` or `LAST_DURING_PERIOD` price bills the latest reading across both.
 
 ## Aggregations
 
