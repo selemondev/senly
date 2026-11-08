@@ -4699,7 +4699,7 @@ export const createInternalAdapter = (
 				type: "PRORATION_CREDIT",
 				subscriptionId: subscription.id,
 				amount: -(pendingNet + pendingTax),
-				tax: Math.min(-(pendingNet + pendingTax), Math.max(0, -pendingTax)),
+				tax: -pendingTax,
 				description: `Proration credit from subscription ${addPrefix("subscriptions", subscription.id)}`,
 			},
 			effectiveWriter,

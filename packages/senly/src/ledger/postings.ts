@@ -284,14 +284,44 @@ const taxedBalancePosting = (
 	};
 };
 
-export const prorationCreditedPosting = (
-	input: TaxedBalancePostingInput,
-): LedgerGroup =>
-	taxedBalancePosting(
-		input,
-		LedgerDirection.CREDIT,
-		"Proration credit moved to customer balance",
-	);
+export const prorationCreditedPosting = ({
+	amount,
+	tax,
+	sourceId,
+}: TaxedBalancePostingInput): LedgerGroup => {
+	const context = { sourceType: CUSTOMER_BALANCE_SOURCE, sourceId };
+	assertPositiveAmount(amount, context);
+	if (!Number.isInteger(tax)) {
+		throw new LedgerGroupInvalidError(
+			"Proration VAT must be an integer (minor units).",
+			context,
+		);
+	}
+	const legs: LedgerGroup["legs"] = [];
+	for (const [account, signed] of [
+		[LedgerAccount.REVENUE, amount - tax],
+		[LedgerAccount.VAT_PAYABLE, tax],
+	] as const) {
+		if (signed !== 0) {
+			legs.push({
+				account,
+				direction: signed > 0 ? LedgerDirection.DEBIT : LedgerDirection.CREDIT,
+				amount: Math.abs(signed),
+			});
+		}
+	}
+	legs.push({
+		account: LedgerAccount.CUSTOMER_BALANCE,
+		direction: LedgerDirection.CREDIT,
+		amount,
+	});
+	return {
+		sourceType: CUSTOMER_BALANCE_SOURCE,
+		sourceId,
+		description: "Proration credit moved to customer balance",
+		legs,
+	};
+};
 
 export const balanceAppliedPosting = (
 	input: TaxedBalancePostingInput,
