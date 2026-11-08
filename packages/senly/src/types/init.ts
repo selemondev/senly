@@ -99,6 +99,8 @@ export type SenlyOptions = {
 		| {
 				/** Prefix of the sequential number an invoice gets at finalize, such as `INV-000001`; 1 to 12 uppercase letters, digits or hyphens. @default "INV-" */
 				numberPrefix?: string;
+				/** Business details printed at the top of invoice and receipt PDFs. @default { name: appName } */
+				seller?: InvoiceSeller;
 		  }
 		| undefined;
 
@@ -137,6 +139,16 @@ export type SenlyOptions = {
 
 	/** OpenTelemetry spans around routes, queue jobs and Daraja calls; uses `@opentelemetry/api` when it is installed. */
 	tracing?: SenlyTracingOptions | undefined;
+};
+
+export type InvoiceSeller = {
+	name: string;
+	/** Address lines, printed one per line. */
+	address?: readonly string[] | undefined;
+	/** KRA PIN, printed as "PIN". */
+	taxPin?: string | undefined;
+	email?: string | undefined;
+	phone?: string | undefined;
 };
 
 export type RateLimitOptions = {
