@@ -166,7 +166,7 @@ Source of truth is the table registry; everything else follows it. Recorded from
 6. Run the integration tests: `tests/schemas/product-schema.integration.test.ts` builds the schema with `generateSQL` + `generateTriggers` on a live database, and `tests/db/adapter-increment.integration.test.ts` runs against both the generated and the compiled drizzle schema.
 7. Users migrate their own databases with `@senly/cli generate` / `migrate` (writes `senly/migrations/<stamp>_<slug>.sql`, `packages/cli/src/commands/generate.ts:13`). The repo has no migrations directory for Senly itself.
 
-No CI step checks that steps 2 and 3 match step 1 (`.github/workflows/ci.yml` runs lint, format, typecheck, build and sharded vitest only).
+No CI step checks that steps 2 and 3 match step 1 (`.travis.yml` runs lint, format, typecheck, build and sharded vitest only).
 
 ## Conflicts
 
