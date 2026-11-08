@@ -260,6 +260,7 @@ const invoiceExample = {
 	description: "August subscription invoice",
 	test_clock_id: null,
 	metadata: {},
+	external_references: {},
 	created_at: 1756290000,
 	updated_at: null,
 	finalized_at: null,

@@ -665,6 +665,45 @@ export const InvoiceDetailPage = (): ReactElement => {
 			{collection === null ? null : (
 				<InvoiceCollectionCard collection={collection} />
 			)}
+			{invoice.externalReferences.length === 0 ? null : (
+				<Card className="domain-card">
+					<h2 className="domain-card__title">External references</h2>
+					<FieldGrid>
+						{invoice.externalReferences.map((reference) => (
+							<Field
+								key={reference.key}
+								label={reference.key}
+								span="full"
+								value={
+									<span>
+										{reference.status}
+										{reference.id === null ? null : (
+											<>
+												{" · "}
+												<span translate="no">{reference.id}</span>
+											</>
+										)}
+										{reference.url === null ? null : (
+											<>
+												{" · "}
+												<a
+													href={reference.url}
+													target="_blank"
+													rel="noopener noreferrer"
+												>
+													Verify
+												</a>
+											</>
+										)}
+										{" · "}
+										{timeValue(reference.updatedAt)}
+									</span>
+								}
+							/>
+						))}
+					</FieldGrid>
+				</Card>
+			)}
 
 			<RelatedCard
 				title="Lines"

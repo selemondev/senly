@@ -63,6 +63,7 @@ export const invoiceSchema = defineTable(
 		paymentToken: column.string("payment_token", { length: 255 }),
 		description: column.text("description"),
 		metadata: column.json("metadata"),
+		externalReferences: column.json("external_references"),
 		finalizedAt: column.timestamptz("finalized_at"),
 		paidAt: column.timestamptz("paid_at"),
 		voidedAt: column.timestamptz("voided_at"),

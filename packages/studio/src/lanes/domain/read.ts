@@ -519,6 +519,15 @@ export type SdkInvoice = {
 	voided_at: number | null;
 	marked_uncollectible_at: number | null;
 	created_at: number;
+	external_references?: Record<
+		string,
+		{
+			id: string | null;
+			url: string | null;
+			status: string;
+			updated_at: number;
+		}
+	>;
 };
 
 export type SdkInvoiceLine = {
@@ -1552,6 +1561,15 @@ export const toInvoiceFull = (
 	finalizedAt: isoOrNull(invoice.finalized_at),
 	voidedAt: isoOrNull(invoice.voided_at),
 	markedUncollectibleAt: isoOrNull(invoice.marked_uncollectible_at),
+	externalReferences: Object.entries(invoice.external_references ?? {})
+		.sort(([left], [right]) => left.localeCompare(right))
+		.map(([key, reference]) => ({
+			key,
+			status: reference.status,
+			id: reference.id,
+			url: reference.url,
+			updatedAt: isoFromUnix(reference.updated_at),
+		})),
 });
 
 export const toInvoiceLine = (line: SdkInvoiceLine): InvoiceLine => ({
