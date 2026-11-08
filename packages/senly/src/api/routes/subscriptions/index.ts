@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { ApiError, CodedError, paymentErrorFor } from "@senly/errors";
 import { transitionSubscription } from "@senly/machines/subscription/subscription.transition.machine";
 import {
@@ -1181,6 +1183,58 @@ export const retrieveSubscription = (rateLimiter: RateLimiters) =>
 			}
 		},
 	);
+class UnchangedSubscription extends Error {
+	constructor(readonly subscription: SubscriptionResponse) {
+		super();
+	}
+}
+
+const idKey = (id: string | null) =>
+	id === null ? null : stripPrefix(id).toLowerCase();
+
+const changesSubscription = (
+	current: SubscriptionResponse,
+	data: SubscriptionUpdateRequest,
+) => {
+	if (data.items !== undefined) {
+		const unmatched = [...current.items];
+		for (const item of data.items) {
+			const index = unmatched.findIndex(
+				(existing) => idKey(existing.price.id) === idKey(item.price_id),
+			);
+			const existing = unmatched[index];
+			if (
+				!existing ||
+				existing.quantity !== item.quantity ||
+				(item.metadata !== undefined &&
+					!isDeepStrictEqual(item.metadata, existing.metadata))
+			) {
+				return true;
+			}
+			unmatched.splice(index, 1);
+		}
+		if (unmatched.length > 0) return true;
+	}
+	return (
+		(data.payment_method_id !== undefined &&
+			idKey(data.payment_method_id) !== idKey(current.payment_method_id)) ||
+		(data.discount_id !== undefined &&
+			idKey(data.discount_id) !== idKey(current.discount_id)) ||
+		(data.cancel_at_period_end === true &&
+			(!current.cancel_at_period_end || current.canceled_at === null)) ||
+		(data.cancel_at_period_end === false &&
+			(current.cancel_at_period_end ||
+				current.canceled_at !== null ||
+				current.cancel_at !== null)) ||
+		(data.collection_method !== undefined &&
+			data.collection_method !== current.collection_method) ||
+		(data.days_until_due !== undefined &&
+			data.days_until_due !== current.days_until_due) ||
+		(data.metadata !== undefined &&
+			!isDeepStrictEqual(data.metadata, current.metadata))
+	);
+};
+
 export const updateSubscription = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
 		"/subscriptions/:id",
@@ -1638,17 +1692,28 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 							ctx.context.internalAdapter,
 							{
 								execute: async () => {
+									const update = {
+										items,
+										payment_method_id: effectivePaymentMethodId,
+										discount_id,
+										cancel_at_period_end,
+										collection_method,
+										days_until_due,
+										proration_behavior,
+										metadata,
+									};
+									await ctx.context.internalAdapter.lockSubscription(id);
+									const current =
+										await ctx.context.internalAdapter.findSubscriptionById(id);
+									if (current && !changesSubscription(current, update)) {
+										ensureSubscriptionModifiable(current);
+										throw new UnchangedSubscription(current);
+									}
 									const subscription =
-										await ctx.context.internalAdapter.updateSubscription(id, {
-											items,
-											payment_method_id: effectivePaymentMethodId,
-											discount_id,
-											cancel_at_period_end,
-											collection_method,
-											days_until_due,
-											proration_behavior,
-											metadata,
-										});
+										await ctx.context.internalAdapter.updateSubscription(
+											id,
+											update,
+										);
 									await emitSubscriptionStateChanged(
 										ctx,
 										subscription.customer_id,
@@ -1769,6 +1834,11 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 					},
 				);
 			} catch (error) {
+				if (error instanceof UnchangedSubscription) {
+					const unchanged =
+						await ctx.context.internalAdapter.findSubscriptionById(id);
+					return ctx.json(unchanged ?? error.subscription, { status: 200 });
+				}
 				const normalizedError = mapSubscriptionRouteError(error);
 
 				emitSubscriptionFailure(ctx, {
