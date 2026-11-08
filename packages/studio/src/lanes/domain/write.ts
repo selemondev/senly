@@ -85,6 +85,7 @@ import {
 	StudioDomainError,
 	toBenefitDomainError,
 	toCheckoutSessionDomainError,
+	toCustomerDomainError,
 	toDomainError,
 	toInvoiceDomainError,
 	toMeterDomainError,
@@ -269,7 +270,7 @@ export const createCustomer = async (
 			customerFrom(await api.customers.create({ body: parsed.data })),
 		);
 	} catch (error) {
-		throw toDomainError(error, "write_failed");
+		throw toCustomerDomainError(error);
 	}
 };
 
@@ -291,7 +292,7 @@ export const updateCustomer = async (
 			),
 		);
 	} catch (error) {
-		throw toDomainError(error, "write_failed");
+		throw toCustomerDomainError(error);
 	}
 };
 
