@@ -38,6 +38,11 @@ export const eventSchema: any = pgTable(
 		successfulDeliveries: integer("successful_deliveries").notNull().default(0),
 		failedDeliveries: integer("failed_deliveries").notNull().default(0),
 		requestId: varchar("request_id", { length: 255 }),
+		dataRedactedAt: timestamp("data_redacted_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,
@@ -50,6 +55,7 @@ export const eventSchema: any = pgTable(
 		index("events_type_idx").on(table.type),
 		index("events_object_idx").on(table.objectType, table.objectId),
 		index("events_created_at_idx").on(table.createdAt),
+		index("events_redaction_idx").on(table.dataRedactedAt, table.createdAt),
 		uniqueIndex("events_idempotency_key_idx")
 			.on(table.idempotencyKey)
 			.where(sql.raw('"idempotency_key" IS NOT NULL')),
