@@ -22,7 +22,7 @@ import { postLedgerGroup, refundSettledPosting } from "@/core/ledger";
 import {
 	resolveRefundTaxPortion,
 	resolveReturnedSettlementExcess,
-} from "@/core/queue/workers/worker";
+} from "@/core/payments/refund-ledger";
 import type {
 	EventResponse,
 	RefundResponse,
