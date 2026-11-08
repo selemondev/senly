@@ -47,6 +47,20 @@ const optionalTrimmedString = () =>
 		})
 		.optional();
 
+const DARAJA_AMOUNT_PATTERN = /^\d+(\.\d{1,2})?$/;
+
+const darajaAmountMinorUnits = (
+	value: string | number | undefined,
+): number | undefined => {
+	if (value === undefined) return undefined;
+	const text = String(value).trim();
+	if (!DARAJA_AMOUNT_PATTERN.test(text)) return undefined;
+	const minorUnits = shillingsToMinorUnits(Number(text));
+	return minorUnits > 0 && Number.isSafeInteger(minorUnits)
+		? minorUnits
+		: undefined;
+};
+
 export const stkPushRequestSchema = z.object({
 	phone_number: trimmedString(),
 	amount: z.number().min(0),
@@ -99,7 +113,10 @@ export const c2bCallbackSchema = z.object({
 	TransactionType: trimmedString(),
 	TransID: trimmedString(),
 	TransTime: trimmedString(),
-	TransAmount: trimmedString(),
+	TransAmount: trimmedString().refine(
+		(value) => darajaAmountMinorUnits(value) !== undefined,
+		"TransAmount must be a positive number of shillings with at most two decimals",
+	),
 	BusinessShortCode: trimmedString(),
 	BillRefNumber: trimmedString(),
 	InvoiceNumber: optionalTrimmedString(),
@@ -245,7 +262,7 @@ export const parseStkCallbackBody = (body: unknown): ParsedSTKCallback => {
 		for (const item of callback.CallbackMetadata.Item) {
 			switch (item.Name) {
 				case "Amount":
-					result.amount = shillingsToMinorUnits(Number(item.Value));
+					result.amount = darajaAmountMinorUnits(item.Value);
 					break;
 				case "MpesaReceiptNumber":
 					result.provider_receipt_number = String(item.Value);
@@ -329,10 +346,7 @@ export const parseTransactionStatusResultBody = (
 		result_parameters: resultParameters,
 		transaction_status: resultParameters.TransactionStatus,
 		receipt_no: resultParameters.ReceiptNo,
-		amount:
-			resultParameters.Amount === undefined
-				? undefined
-				: shillingsToMinorUnits(Number(resultParameters.Amount)),
+		amount: darajaAmountMinorUnits(resultParameters.Amount),
 	};
 };
 
@@ -483,8 +497,8 @@ export const parsePullTransactionsResponse = (
 		.map((row) => pullTransactionRowSchema.safeParse(row))
 		.flatMap((result) => (result.success ? [result.data] : []))
 		.flatMap((row) => {
-			const shillings = row.amount ? Number(row.amount) : 0;
-			if (!Number.isFinite(shillings)) {
+			const amount = darajaAmountMinorUnits(row.amount);
+			if (amount === undefined) {
 				return [];
 			}
 			const parsedAt = row.trxDate ? parseDarajaDateTime(row.trxDate) : null;
@@ -496,7 +510,7 @@ export const parsePullTransactionsResponse = (
 					msisdn: row.msisdn ?? "",
 					transaction_type: row.transactiontype ?? "",
 					bill_ref_number: row.billreference ?? "",
-					amount: shillingsToMinorUnits(shillings),
+					amount,
 				},
 			];
 		});
