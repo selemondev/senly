@@ -1020,12 +1020,12 @@ const storeUnmatchedC2BReceipt = async (
 			event: change.event,
 			scope: EventsEnum.PAYMENT_RECEIPT_UNMATCHED,
 		});
-		return change.result.id;
+		return change.result;
 	} catch (error) {
 		if (!isUniqueConstraintViolation(error)) {
 			throw error;
 		}
-		return undefined;
+		return null;
 	}
 };
 
@@ -1117,8 +1117,12 @@ export const settleC2BConfirmationBody = async (
 		return "duplicate";
 	}
 
-	await storeUnmatchedC2BReceipt(ctx, result, body);
-	return "unmatched";
+	const stored = await storeUnmatchedC2BReceipt(ctx, result, body);
+	return !stored
+		? "duplicate"
+		: stored.payment_intent_id
+			? "recovered"
+			: "unmatched";
 };
 
 const unverifiedC2BMarkerSchema = z.object({ reason: z.string() });
@@ -1906,17 +1910,16 @@ export const receiveDarajaC2BConfirmation = () =>
 						};
 					}
 				} else if (!result.duplicate) {
-					const receiptId = await storeUnmatchedC2BReceipt(
-						ctx,
-						result,
-						ctx.body,
-					);
+					const stored = await storeUnmatchedC2BReceipt(ctx, result, ctx.body);
 					callbackOutcome = {
 						...confirmationFields,
-						outcome: receiptId
-							? ProviderCallbackOutcome.UNMATCHED
-							: ProviderCallbackOutcome.DUPLICATE,
-						payment_receipt_id: receiptId,
+						outcome: !stored
+							? ProviderCallbackOutcome.DUPLICATE
+							: stored.payment_intent_id
+								? ProviderCallbackOutcome.PROCESSED
+								: ProviderCallbackOutcome.UNMATCHED,
+						payment_receipt_id: stored?.id,
+						payment_intent_id: stored?.payment_intent_id ?? undefined,
 					};
 				} else {
 					callbackOutcome = {
