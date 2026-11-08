@@ -11,8 +11,6 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	METHOD_NOT_ALLOWED: "The path does not support this HTTP method",
 	INVALID_FIELD_TYPE: "One or more fields have an invalid type",
 	NO_FIELDS_PROVIDED: "Request body must contain at least one field to update",
-	MUTUALLY_EXCLUSIVE_PARAMS:
-		"Two or more mutually exclusive parameters were provided",
 	IDEMPOTENCY_KEY_TOO_LONG:
 		"Idempotency key exceeds the maximum allowed length",
 	INVALID_UUID: "Invalid UUID format",

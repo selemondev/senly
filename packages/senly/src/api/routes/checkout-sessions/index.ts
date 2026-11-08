@@ -1425,7 +1425,7 @@ export const listCheckoutSessions = (rateLimiter: RateLimiters) =>
 													},
 													code: {
 														type: "string",
-														enum: ["MUTUALLY_EXCLUSIVE_PARAMS"],
+														enum: ["VALIDATION_ERROR"],
 													},
 													message: { type: "string" },
 													request_id: { type: "string" },
@@ -1447,14 +1447,6 @@ export const listCheckoutSessions = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			const { limit, starting_after, ending_before, customer_id, status } =
 				ctx.query;
-
-			if (starting_after && ending_before) {
-				throw new ApiError(
-					"starting_after and ending_before are mutually exclusive. Use one or the other.",
-					"MUTUALLY_EXCLUSIVE_PARAMS",
-					400,
-				);
-			}
 
 			const sessions = await ctx.context.internalAdapter.listCheckoutSessions(
 				limit,
@@ -1794,14 +1786,6 @@ export const listCheckoutSessionLineItems = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			const { id } = ctx.params;
 			const { limit, starting_after, ending_before } = ctx.query;
-
-			if (starting_after && ending_before) {
-				throw new ApiError(
-					"starting_after and ending_before are mutually exclusive. Use one or the other.",
-					"MUTUALLY_EXCLUSIVE_PARAMS",
-					400,
-				);
-			}
 
 			const session =
 				await ctx.context.internalAdapter.findCheckoutSessionById(id);

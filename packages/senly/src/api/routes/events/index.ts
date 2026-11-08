@@ -224,7 +224,7 @@ export const listEvents = (rateLimiter: RateLimiters) =>
 														enum: [
 															"INVALID_FIELD_TYPE",
 															"INVALID_EVENT_TYPE",
-															"MUTUALLY_EXCLUSIVE_PARAMS",
+															"VALIDATION_ERROR",
 														],
 													},
 													message: { type: "string" },
