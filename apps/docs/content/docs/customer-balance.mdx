@@ -52,6 +52,8 @@ Every movement writes one immutable balance transaction. A single transaction mo
 | `REFUND_RETURNED`       | A refund from the balance is canceled.               |
 | `REFUND_RECLAIMED`      | M-PESA pays out a refund after its cancel.           |
 | `ADJUSTMENT`            | A grant or debit is made through the API.            |
+| `CREDIT_NOTE`           | A `CUSTOMER_BALANCE` credit note is issued.          |
+| `CREDIT_NOTE_VOID`      | A `CUSTOMER_BALANCE` credit note is voided.          |
 
 | Route                                      | Body or query                            | Returns                    |
 | ------------------------------------------ | ---------------------------------------- | -------------------------- |

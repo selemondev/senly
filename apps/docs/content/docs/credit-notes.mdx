@@ -1,0 +1,148 @@
+---
+title: Credit notes
+description: Credit note creation, outcomes, numbering, VAT, voiding, events and errors.
+---
+
+A credit note lowers what a customer owes on a finalized invoice, or gives back part of what the customer paid. Each credit note has its own number, carries the VAT it credits, and stays on record after it is voided.
+
+All amounts are in KES minor units: `58000` is KES 580.00.
+
+## Credit note creation
+
+A credit note credits an `OPEN` or `PAID` invoice by a single `amount` or by invoice item in `lines`. A request sends one of the two, never both. The `Idempotency-Key` header is required; a repeated request with the same key returns the first credit note.
+
+```bash title="Terminal"
+curl -X POST http://localhost:3000/api/billing/credit_notes \
+  -H "content-type: application/json" \
+  -H "idempotency-key: credit-march-outage" \
+  -d '{
+    "invoice_id": "in_0199a4d6-8f43-7b52-9b0f-3a1c2e4d5f60",
+    "amount": 58000,
+    "outcome": "CUSTOMER_BALANCE",
+    "reason": "PRODUCT_UNSATISFACTORY"
+  }'
+```
+
+```json title="Response"
+{
+	"id": "cn_0199a4d6-9c10-7d2e-8b41-6f0a3e5c7d92",
+	"object": "credit_note",
+	"number": "CN-000001",
+	"invoice_id": "in_0199a4d6-8f43-7b52-9b0f-3a1c2e4d5f60",
+	"customer_id": "cus_0199a4d6-7a21-7c3b-9e4f-1d2c3b4a5e60",
+	"status": "ISSUED",
+	"outcome": "CUSTOMER_BALANCE",
+	"reason": "PRODUCT_UNSATISFACTORY",
+	"amount": 58000,
+	"tax": 8000,
+	"currency": "KES",
+	"lines": [],
+	"refund_id": null,
+	"memo": null,
+	"metadata": {},
+	"voided_at": null,
+	"created_at": 1793520000,
+	"updated_at": 1793520000
+}
+```
+
+### Request fields
+
+| Field        | Description                                                                                          |
+| ------------ | ---------------------------------------------------------------------------------------------------- |
+| `invoice_id` | The invoice to credit. Required.                                                                     |
+| `amount`     | The amount to credit, VAT included. Sent instead of `lines`.                                         |
+| `lines`      | `[{ invoice_item_id, amount }]`, 1 to 100 entries. Sent instead of `amount`.                         |
+| `outcome`    | `REDUCE_AMOUNT_DUE`, `REFUND` or `CUSTOMER_BALANCE`. Required.                                       |
+| `reason`     | `DUPLICATE`, `FRAUDULENT`, `ORDER_CHANGE`, `PRODUCT_UNSATISFACTORY` or `OTHER`. Defaults to `OTHER`. |
+| `memo`       | A note on the credit note, up to 5,000 characters.                                                   |
+| `metadata`   | Key-value pairs stored with the credit note.                                                         |
+
+## Outcomes
+
+The invoice's status decides which outcomes a credit note can use.
+
+| Invoice status | Outcome             | Result                                                                                          |
+| -------------- | ------------------- | ----------------------------------------------------------------------------------------------- |
+| `OPEN`         | `REDUCE_AMOUNT_DUE` | `amount_credited` goes up and `amount_due` goes down; at `0` due the invoice turns `PAID`.      |
+| `PAID`         | `REFUND`            | A `PENDING` refund of the invoice's M-PESA payment is created, and `refund_id` names it.        |
+| `PAID`         | `CUSTOMER_BALANCE`  | The [customer balance](/docs/customer-balance) gains the amount as a `CREDIT_NOTE` transaction. |
+
+A `REFUND` credit note's refund is sent to M-PESA with `POST /refunds/:id/process`, like any other [refund](/docs/refunds).
+
+### Amount limits
+
+- **All credit notes** on an invoice add up to at most the invoice `total`. Credit by line stops at each line's total after discount and VAT.
+- **`REDUCE_AMOUNT_DUE`** credits at most the current `amount_due`, and waits for a payment in progress to end.
+- **`REFUND` and `CUSTOMER_BALANCE`** credit at most `amount_paid`, less earlier refunds and earlier credit notes with those outcomes.
+- **`REFUND`** needs a succeeded M-PESA payment on the invoice, and an amount in whole shillings (a multiple of `100`) unless it is the whole amount still refundable.
+
+## Numbers
+
+Credit notes are numbered in one sequence: `CN-000001`, then `CN-000002`. Voided credit notes keep their numbers.
+
+## VAT
+
+`tax` holds the VAT inside the credit note's `amount`, in the invoice's VAT share. On an invoice with a total of `116000` and VAT of `16000`, a credit note for `58000` carries `tax: 8000`. Credit by line takes each line's VAT share, and each entry in `lines` carries its own `tax`. VAT credited across all credit notes never exceeds the invoice's VAT.
+
+| Outcome             | Ledger                                                                                   |
+| ------------------- | ---------------------------------------------------------------------------------------- |
+| `REDUCE_AMOUNT_DUE` | No entry; later payments book VAT on `total - amount_credited` and `tax - tax_credited`. |
+| `CUSTOMER_BALANCE`  | Debits `REVENUE` and `VAT_PAYABLE`, credits `CUSTOMER_BALANCE`.                          |
+| `REFUND`            | The refund books its entries when M-PESA confirms the reversal.                          |
+
+## Voiding
+
+`POST /credit_notes/:id/void` turns an `ISSUED` credit note `VOID`, sets `voided_at`, and reverses its effect.
+
+```bash title="Terminal"
+curl -X POST http://localhost:3000/api/billing/credit_notes/cn_0199a4d6-9c10-7d2e-8b41-6f0a3e5c7d92/void
+```
+
+| Outcome             | Voidable when                                       | Void result                                                        |
+| ------------------- | --------------------------------------------------- | ------------------------------------------------------------------ |
+| `REDUCE_AMOUNT_DUE` | The invoice is still `OPEN`.                        | `amount_due` goes back up by the amount.                           |
+| `CUSTOMER_BALANCE`  | The customer's balance still holds the full amount. | A `CREDIT_NOTE_VOID` transaction takes the amount off the balance. |
+| `REFUND`            | Never.                                              |                                                                    |
+
+## Invoice fields
+
+| Field             | Description                                                          |
+| ----------------- | -------------------------------------------------------------------- |
+| `amount_credited` | The total of issued `REDUCE_AMOUNT_DUE` credit notes on the invoice. |
+| `tax_credited`    | The VAT inside `amount_credited`.                                    |
+| `amount_due`      | `total` less `amount_paid` and `amount_credited`.                    |
+
+## Routes
+
+| Route                         | Body or query                                                      | Returns                |
+| ----------------------------- | ------------------------------------------------------------------ | ---------------------- |
+| `POST /credit_notes`          | `{ invoice_id, amount or lines, outcome, reason, memo, metadata }` | The credit note        |
+| `GET /credit_notes`           | `?invoice_id=&customer_id=&limit=&starting_after=&ending_before=`  | A list of credit notes |
+| `GET /credit_notes/:id`       |                                                                    | The credit note        |
+| `POST /credit_notes/:id/void` |                                                                    | The voided credit note |
+
+## Webhooks
+
+| Event                 | Sent when                | `data`                   |
+| --------------------- | ------------------------ | ------------------------ |
+| `credit_note.created` | A credit note is issued. | `credit_note`, `invoice` |
+| `credit_note.voided`  | A credit note is voided. | `credit_note`, `invoice` |
+
+A `REFUND` credit note also sends `refund.created`, and a `CUSTOMER_BALANCE` credit note sends `customer_balance_transaction.created`.
+
+## Errors
+
+| Code                                 | Status | Meaning                                                                             |
+| ------------------------------------ | ------ | ----------------------------------------------------------------------------------- |
+| `IDEMPOTENCY_KEY_REQUIRED`           | 400    | The `Idempotency-Key` header is missing on a create request.                        |
+| `REFUND_AMOUNT_NOT_WHOLE_SHILLINGS`  | 400    | A `REFUND` amount is not a multiple of `100` and not the whole refundable amount.   |
+| `INVOICE_NOT_FOUND`                  | 404    | No invoice has this id.                                                             |
+| `CREDIT_NOTE_NOT_FOUND`              | 404    | No credit note has this id.                                                         |
+| `CREDIT_NOTE_INVOICE_NOT_CREDITABLE` | 409    | The invoice is not `OPEN` or `PAID`.                                                |
+| `CREDIT_NOTE_OUTCOME_NOT_ALLOWED`    | 409    | The outcome does not fit the invoice's status.                                      |
+| `CREDIT_NOTE_AMOUNT_EXCEEDS_INVOICE` | 409    | The amount is more than the invoice, the line or the payment has left to credit.    |
+| `CREDIT_NOTE_LINE_NOT_FOUND`         | 409    | An `invoice_item_id` is not on the invoice.                                         |
+| `CREDIT_NOTE_REFUND_UNAVAILABLE`     | 409    | The invoice has no succeeded M-PESA payment, or too little of it is left to refund. |
+| `INVOICE_PAYMENT_IN_PROGRESS`        | 409    | A payment on the invoice is in progress.                                            |
+| `CREDIT_NOTE_NOT_VOIDABLE`           | 409    | The credit note is already void, is a `REFUND`, or its credit is already spent.     |
