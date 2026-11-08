@@ -107,12 +107,16 @@ export const agentIdentityResponseSchema = z.object({
 	updated_at: TimestampSchema,
 });
 
-export const agentIdentityListRequestSchema = z.object({
-	status: AgentIdentityStatusSchema.optional(),
-	limit: z.coerce.number().int().positive().max(100).default(10),
-	starting_after: AgentIdentityIdSchema.optional(),
-	ending_before: AgentIdentityIdSchema.optional(),
-});
+export const agentIdentityListRequestSchema = z
+	.object({
+		status: AgentIdentityStatusSchema.optional(),
+		limit: z.coerce.number().int().positive().max(100).default(10),
+		starting_after: AgentIdentityIdSchema.optional(),
+		ending_before: AgentIdentityIdSchema.optional(),
+	})
+	.refine((data) => !(data.starting_after && data.ending_before), {
+		message: "starting_after and ending_before are mutually exclusive",
+	});
 
 export const agentIdentityListResponseSchema = z.object({
 	object: z.literal("list"),
@@ -161,13 +165,17 @@ export const agentAuthorizationPolicyResponseSchema = z.object({
 	updated_at: TimestampSchema,
 });
 
-export const agentAuthorizationPolicyListRequestSchema = z.object({
-	agent_identity_id: AgentIdentityIdSchema.optional(),
-	active: z.boolean().optional(),
-	limit: z.coerce.number().int().positive().max(100).default(10),
-	starting_after: AgentAuthorizationPolicyIdSchema.optional(),
-	ending_before: AgentAuthorizationPolicyIdSchema.optional(),
-});
+export const agentAuthorizationPolicyListRequestSchema = z
+	.object({
+		agent_identity_id: AgentIdentityIdSchema.optional(),
+		active: z.boolean().optional(),
+		limit: z.coerce.number().int().positive().max(100).default(10),
+		starting_after: AgentAuthorizationPolicyIdSchema.optional(),
+		ending_before: AgentAuthorizationPolicyIdSchema.optional(),
+	})
+	.refine((data) => !(data.starting_after && data.ending_before), {
+		message: "starting_after and ending_before are mutually exclusive",
+	});
 
 export const agentAuthorizationPolicyListResponseSchema = z.object({
 	object: z.literal("list"),
@@ -206,14 +214,18 @@ export const agentQuoteResponseSchema = z.object({
 	updated_at: TimestampSchema,
 });
 
-export const agentQuoteListRequestSchema = z.object({
-	agent_identity_id: AgentIdentityIdSchema.optional(),
-	customer_id: CustomerIdSchema.optional(),
-	status: AgentQuoteStatusSchema.optional(),
-	limit: z.coerce.number().int().positive().max(100).default(10),
-	starting_after: AgentQuoteIdSchema.optional(),
-	ending_before: AgentQuoteIdSchema.optional(),
-});
+export const agentQuoteListRequestSchema = z
+	.object({
+		agent_identity_id: AgentIdentityIdSchema.optional(),
+		customer_id: CustomerIdSchema.optional(),
+		status: AgentQuoteStatusSchema.optional(),
+		limit: z.coerce.number().int().positive().max(100).default(10),
+		starting_after: AgentQuoteIdSchema.optional(),
+		ending_before: AgentQuoteIdSchema.optional(),
+	})
+	.refine((data) => !(data.starting_after && data.ending_before), {
+		message: "starting_after and ending_before are mutually exclusive",
+	});
 
 export const agentQuoteListResponseSchema = z.object({
 	object: z.literal("list"),
@@ -277,14 +289,18 @@ export const agentOrderResponseSchema = z.object({
 	updated_at: TimestampSchema,
 });
 
-export const agentOrderListRequestSchema = z.object({
-	agent_identity_id: AgentIdentityIdSchema.optional(),
-	customer_id: CustomerIdSchema.optional(),
-	status: AgentOrderStatusSchema.optional(),
-	limit: z.coerce.number().int().positive().max(100).default(10),
-	starting_after: AgentOrderIdSchema.optional(),
-	ending_before: AgentOrderIdSchema.optional(),
-});
+export const agentOrderListRequestSchema = z
+	.object({
+		agent_identity_id: AgentIdentityIdSchema.optional(),
+		customer_id: CustomerIdSchema.optional(),
+		status: AgentOrderStatusSchema.optional(),
+		limit: z.coerce.number().int().positive().max(100).default(10),
+		starting_after: AgentOrderIdSchema.optional(),
+		ending_before: AgentOrderIdSchema.optional(),
+	})
+	.refine((data) => !(data.starting_after && data.ending_before), {
+		message: "starting_after and ending_before are mutually exclusive",
+	});
 
 export const agentOrderListResponseSchema = z.object({
 	object: z.literal("list"),
