@@ -11573,7 +11573,7 @@ export const createInternalAdapter = (
 					credit.meter_id,
 				);
 				const found = await findMeterCreditRemainder(credit.id);
-				const { remainder } = await expireMeterCreditIfDue(
+				const { remainder } = await expireMeterCreditUnlessHeld(
 					lock,
 					found,
 					await customerNow(found.test_clock_id),
