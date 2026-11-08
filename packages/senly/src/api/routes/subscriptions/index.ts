@@ -110,12 +110,15 @@ import {
 	resumeSubscriptionInTransaction,
 	startRestartedPeriod,
 } from "@/core/subscriptions/resume";
+import type { RecordedScheduleChange } from "@/core/subscriptions/schedule-events";
+import { cancelPendingSubscriptionSchedule } from "@/core/subscriptions/schedule-events";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
+import { scheduleSubscriptionPhases } from "../subscription-schedules";
 import {
 	markSubscriptionInvoicesUncollectibleInTransaction,
 	runUncollectibleInvoiceEffects,
@@ -1419,6 +1422,13 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 												'Moves the trial end of a TRIALING subscription to this Unix timestamp in seconds, or ends the trial within a minute with "now".',
 										},
 										trial_settings: trialSettingsOpenApi,
+										apply_at: {
+											type: "string",
+											enum: ["now", "period_end"],
+											default: "now",
+											description:
+												"period_end keeps the current items until the period ends and creates a subscription schedule that swaps in the new items at renewal. The response then carries the schedule. Only items go with period_end.",
+										},
 										metadata: {
 											type: "object",
 											additionalProperties: {
@@ -1441,12 +1451,13 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 					},
 					responses: {
 						"200": {
-							description: "Subscription updated successfully",
+							description:
+								"Subscription updated. With apply_at period_end the items stay unchanged and schedule holds the pending change.",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: {
-										$ref: "#/components/schemas/Subscription",
+										$ref: "#/components/schemas/SubscriptionScheduledUpdate",
 									},
 									example: {
 										...subscriptionExample,
@@ -1547,6 +1558,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 				proration_behavior,
 				trial_end,
 				trial_settings,
+				apply_at,
 				metadata,
 			} = ctx.body;
 
@@ -1574,6 +1586,27 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 						409,
 						{ status: existing.status },
 					);
+				}
+
+				if (apply_at === "period_end" && items !== undefined) {
+					const scheduledPrices = new Set<string>();
+					for (const item of items) {
+						if (scheduledPrices.has(item.price_id)) {
+							throw new ApiError(
+								`Price ${item.price_id} appears more than once in items; send it once with the total quantity`,
+								"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
+								409,
+								{ price_id: item.price_id },
+							);
+						}
+						scheduledPrices.add(item.price_id);
+					}
+					const schedule = await scheduleSubscriptionPhases(ctx, existing, {
+						phases: [{ items }],
+						route,
+						startedAt,
+					});
+					return ctx.json({ ...existing, schedule }, { status: 200 });
 				}
 
 				const previousAttributes: Record<string, unknown> = {};
@@ -2210,6 +2243,7 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 								? requireSubscriptionQueues(ctx)
 								: null;
 						let balanceEffects: CustomerBalanceEffectsInput[] = [];
+						let canceledSchedule: RecordedScheduleChange | null = null;
 
 						const { result, event } = await atomicStateChange(
 							ctx.context.adapter,
@@ -2292,6 +2326,17 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 												}),
 											);
 										}
+									}
+
+									if (subscription.status === SubscriptionStatus.CANCELED) {
+										canceledSchedule = await cancelPendingSubscriptionSchedule(
+											ctx.context.internalAdapter,
+											id,
+											{
+												apiVersion: ctx.context.version,
+												requestId: ctx.context.requestId,
+											},
+										);
 									}
 
 									if (existing.status === SubscriptionStatus.INCOMPLETE) {
@@ -2379,6 +2424,46 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 								});
 							},
 						});
+
+						if (canceledSchedule) {
+							const change: RecordedScheduleChange = canceledSchedule;
+							await runPostCommitEffects(ctx, {
+								event: change.event,
+								scope: "subscription_schedule.canceled.subscription_ended",
+								task: async () => {
+									emitEvent(ctx.context, {
+										type: "subscription_schedule.canceled",
+										data: buildEventData({
+											domain: "subscription_schedule",
+											action: "canceled",
+											resource: change.schedule,
+											request: getSubscriptionRequestMeta(
+												ctx,
+												route,
+												startedAt,
+												200,
+											),
+											apiEvent: getSubscriptionApiEventMeta(change.event),
+											related: { subscription: { id } },
+										}),
+									});
+									await ctx.context.internalAdapter.createAuditLog({
+										action: AuditAction.UPDATE,
+										actor_type: AuditActor.API,
+										object_type: "subscription_schedule",
+										object_id: change.schedule.id,
+										changes: {
+											before: change.previous,
+											after: change.schedule,
+										},
+										...getSubscriptionAuditContext(
+											ctx,
+											change.event.api_version ?? ctx.context.version,
+										),
+									});
+								},
+							});
+						}
 
 						for (const voided of voidedInvoices) {
 							await runVoidedInvoiceEffects(ctx.context, voided);
@@ -3006,6 +3091,111 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 							},
 						});
 						await runFinalizedInvoiceEffects(ctx.context, finalizedInvoices);
+
+						const itemSwap = resumed.itemSwap;
+						if (itemSwap) {
+							await runPostCommitEffects(ctx, {
+								event: itemSwap.event,
+								scope: "subscription.updated.schedule.resume",
+								task: async () => {
+									emitEvent(ctx.context, {
+										type: "subscription.updated",
+										data: buildEventData({
+											domain: "subscription",
+											action: "updated",
+											resource: itemSwap.result,
+											request: getSubscriptionRequestMeta(
+												ctx,
+												route,
+												startedAt,
+												200,
+											),
+											apiEvent: getSubscriptionApiEventMeta(itemSwap.event),
+											details: {
+												previousAttributes: { items: existing.items },
+											},
+										}),
+									});
+									await ctx.context.internalAdapter.createAuditLog({
+										action: AuditAction.UPDATE,
+										actor_type: AuditActor.API,
+										object_type: "subscription",
+										object_id: id,
+										changes: {
+											before: { items: existing.items },
+											after: { items: itemSwap.result.items },
+										},
+										...getSubscriptionAuditContext(
+											ctx,
+											itemSwap.event.api_version ?? ctx.context.version,
+										),
+									});
+								},
+							});
+						}
+
+						const scheduleChange = resumed.scheduleChange;
+						if (scheduleChange) {
+							await runPostCommitEffects(ctx, {
+								event: scheduleChange.event,
+								scope: "subscription_schedule.resume",
+								task: async () => {
+									emitEvent(ctx.context, {
+										type: scheduleChange.event.type,
+										data: buildEventData({
+											domain: "subscription_schedule",
+											action: scheduleChange.event.type.replace(
+												/^subscription_schedule\./,
+												"",
+											),
+											resource: scheduleChange.schedule,
+											request: getSubscriptionRequestMeta(
+												ctx,
+												route,
+												startedAt,
+												200,
+											),
+											apiEvent: getSubscriptionApiEventMeta(
+												scheduleChange.event,
+											),
+											related: { subscription: { id } },
+										}),
+									});
+									await ctx.context.internalAdapter.createAuditLog({
+										action: AuditAction.UPDATE,
+										actor_type: AuditActor.API,
+										object_type: "subscription_schedule",
+										object_id: scheduleChange.schedule.id,
+										changes: {
+											before: scheduleChange.previous,
+											after: scheduleChange.schedule,
+										},
+										...getSubscriptionAuditContext(
+											ctx,
+											scheduleChange.event.api_version ?? ctx.context.version,
+										),
+									});
+								},
+							});
+							if (scheduleChange.outcome !== "failed") {
+								try {
+									await syncSubscriptionBenefits(ctx.context, {
+										customerId: result.customer_id,
+										subscriptionId: result.id,
+									});
+								} catch (error) {
+									ctx.context.logger.error(
+										error instanceof Error ? error : new Error(String(error)),
+										{
+											details: {
+												operation: "benefit_sync_after_scheduled_change_failed",
+												subscriptionId: result.id,
+											},
+										},
+									);
+								}
+							}
+						}
 
 						await runPostCommitEffects(ctx, {
 							scope: "subscription.resume.billing",
