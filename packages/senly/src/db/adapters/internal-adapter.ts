@@ -53,7 +53,7 @@ import type { ModelMap } from "@/core/db/hooks";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { productTaxAmount } from "@/core/ledger/tax-allocation";
-import { dunningScanLeadDays } from "@/core/payments/dunning-cadence";
+import { nextReminderCheckAt } from "@/core/payments/dunning-cadence";
 import {
 	claimedInitiationMetadata,
 	initiationNotBefore,
@@ -161,6 +161,7 @@ import {
 	DEFAULT_DUNNING_CONFIG,
 	dunningReminderLeadMs,
 	maxDunningAttempts,
+	snapReminderToWindow,
 } from "@/core/subscriptions/retry-policy";
 import {
 	addZonedDays,
@@ -14212,21 +14213,53 @@ export const createInternalAdapter = (
 					{ field: "collection_method", value: CollectionMethod.SEND_INVOICE },
 				]),
 			);
+			const firstReminderAt = async (row: DbInvoice, dueDate: Date) => {
+				const subscription = row.subscription_id
+					? await findOne("subscriptions", [
+							{ field: "id", value: row.subscription_id },
+						])
+					: null;
+				const customer = subscription
+					? null
+					: await findOne("customers", [
+							{ field: "id", value: row.customer_id },
+						]);
+				const zone = resolveBillingTimeZone({
+					customerTimeZone:
+						subscription?.billing_time_zone ?? customer?.time_zone,
+					defaultTimeZone: defaultBillingTimeZone,
+				});
+				const at = nextReminderCheckAt({
+					dueDate: Math.floor(dueDate.getTime() / 1000),
+					attemptCount: 0,
+					offsetsDays: dunning.invoiceReminders.offsetsDays,
+					uncollectibleAfterDays:
+						dunning.invoiceReminders.uncollectibleAfterDays,
+					snapStage: (stageAt) =>
+						Math.floor(
+							snapReminderToWindow(new Date(stageAt * 1000), {
+								zone,
+								invoiceId: row.id,
+								config: dunning,
+							}).getTime() / 1000,
+						),
+				});
+				return new Date(at * 1000);
+			};
 			const reminder = earliestDue(
-				sendInvoices
-					.map((row) => ({
-						row,
-						id: row.id,
-						at: !row.due_date
-							? null
-							: row.attempt_count > 0 && row.next_payment_attempt
-								? row.next_payment_attempt
-								: addDaysToDate(
-										row.due_date,
-										-dunningScanLeadDays(dunning.invoiceReminders.offsetsDays),
-									),
-					}))
-					.filter(({ id, at }) => !isSkipped("invoice_reminder", id, at)),
+				(
+					await Promise.all(
+						sendInvoices.map(async (row) => ({
+							row,
+							id: row.id,
+							at: !row.due_date
+								? null
+								: row.attempt_count > 0 && row.next_payment_attempt
+									? row.next_payment_attempt
+									: await firstReminderAt(row, row.due_date),
+						})),
+					)
+				).filter(({ id, at }) => !isSkipped("invoice_reminder", id, at)),
 				notAfter,
 			);
 			if (reminder) {
