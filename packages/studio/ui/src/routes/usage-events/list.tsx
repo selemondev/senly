@@ -19,10 +19,18 @@ import { ALL_METERS, EventNameFilter } from "../../components/meter-picker";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
-import { formatListDate, shortId } from "../../lib/domain-format";
+import {
+	formatListDate,
+	handshakeTimeZone,
+	shortId,
+} from "../../lib/domain-format";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
-import { useMeterList, useUsageEventList } from "../../lib/queries";
+import {
+	useCustomer,
+	useMeterList,
+	useUsageEventList,
+} from "../../lib/queries";
 import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
@@ -240,8 +248,27 @@ export const UsageEventsListPage = (): ReactElement => {
 	const [recording, setRecording] = useState(false);
 	const customerLabel = useCustomerLabel(search.customer);
 
-	const query = useMemo(() => usageEventQueryFromSearch(search), [search]);
-	const list = useUsageEventList(client, query);
+	const defaultZone = handshakeTimeZone(handshake);
+	const owner = useCustomer(
+		client,
+		search.customer ?? "",
+		search.customer !== undefined,
+	);
+	const timeZone =
+		search.customer === undefined || owner.error !== null
+			? defaultZone
+			: owner.data === undefined
+				? null
+				: (owner.data.customer.timeZone ?? defaultZone);
+	const query = useMemo(
+		() => usageEventQueryFromSearch(search, timeZone ?? defaultZone),
+		[search, timeZone, defaultZone],
+	);
+	const list = useUsageEventList(
+		client,
+		query,
+		timeZone !== null || (search.from === undefined && search.to === undefined),
+	);
 	const { refresh, refreshing } = useRefresh(list.refetch);
 	const meters = useMeterList(client, ALL_METERS).data?.data;
 	const columns = useMemo(
