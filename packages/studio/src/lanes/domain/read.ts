@@ -4463,7 +4463,7 @@ const findInvoiceDunningRow = async (
 		model: "invoices",
 		where,
 		limit: 1,
-		sortBy: { field: "created_at", direction: "desc" },
+		sortBy: { field: "created_at", direction: "asc" },
 	});
 	return (rows as InvoiceDunningRow[])[0] ?? null;
 };
