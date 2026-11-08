@@ -1,10 +1,10 @@
 import { ApiError, TestClockAdvanceFailedError } from "@senly/errors";
 import { AuditActor, EventsEnum } from "@senly/shared";
-import type { Job } from "bullmq";
+import type { Job, JobType } from "bullmq";
 
 import { expireMeterCreditWithState } from "@/core/benefits/credit-expiry";
 import { expireOpenCheckoutSession } from "@/core/checkout/expire-session";
-import { fixedClock, runWithClock } from "@/core/context/clock";
+import { fixedClock, realClock, runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import { initiationAttempt } from "@/core/payments/initiation-attempt";
 import {
@@ -30,10 +30,15 @@ import {
 } from "@/core/queue/workers/worker";
 import type { WorkerDependencies } from "@/core/queue/workers/worker.config";
 import { maxDunningAttempts } from "@/core/subscriptions/retry-policy";
-import type { TestClockDueEvent } from "@/core/types/context";
+import type {
+	PaymentContext,
+	TestClockDueEvent,
+	TestClockResponse,
+} from "@/core/types/context";
 import type {
 	InvoiceJobData,
 	SubscriptionJobData,
+	TestClockJobData,
 } from "@/core/types/queues.interface";
 
 import { drainTestClock } from "./drain";
@@ -320,20 +325,38 @@ const advanceStep = (testClockId: string): FailedStep => ({
 
 const internalCause = { code: "INTERNAL_ERROR", message: UNEXPECTED_CAUSE };
 
+const lostCause = {
+	code: "TEST_CLOCK_ADVANCE_LOST",
+	message:
+		"The advance job stopped without finishing and is no longer queued. Advance again to resume.",
+};
+
+const TEST_CLOCK_ADVANCE_LOST_AFTER_MS = 60_000;
+
+const LIVE_ADVANCE_JOB_STATES: JobType[] = [
+	"active",
+	"waiting",
+	"delayed",
+	"prioritized",
+	"waiting-children",
+];
+
+type SettleDeps = Parameters<typeof settleTestClock>[0];
+
 const settleFailed = async (
-	deps: TestClockAdvanceDeps,
+	deps: SettleDeps,
 	testClockId: string,
 	failedAt: Date,
 	step: FailedStep,
 	cause: { code: string; message: string },
-) => {
+): Promise<TestClockResponse | null> => {
 	const failure = new TestClockAdvanceFailedError({
 		testClockId,
 		failedAt: Math.floor(failedAt.getTime() / 1000),
 		event: step,
 		cause,
 	});
-	await settleTestClock(deps, testClockId, EventsEnum.TEST_CLOCK_FAILED, {
+	return settleTestClock(deps, testClockId, EventsEnum.TEST_CLOCK_FAILED, {
 		status: "FAILED",
 		advance_target: null,
 		failure: {
@@ -362,6 +385,52 @@ export const failDeadTestClockAdvance = async (
 		advanceStep(testClockId),
 		internalCause,
 	);
+};
+
+export const failLostTestClockAdvance = async (
+	context: PaymentContext,
+	clock: TestClockResponse,
+): Promise<TestClockResponse> => {
+	if (clock.status !== "ADVANCING") return clock;
+	const idleMs = realClock.now().getTime() - clock.updated_at * 1000;
+	if (idleMs < TEST_CLOCK_ADVANCE_LOST_AFTER_MS) return clock;
+	const queue = context.internalQueues?.testClock;
+	if (!queue) return clock;
+	const jobs: Array<Job<TestClockJobData> | undefined> = await queue.getJobs(
+		LIVE_ADVANCE_JOB_STATES,
+	);
+	const clockId = stripPrefix(clock.id);
+	if (
+		jobs.some(
+			(job) => job && stripPrefix(job.data.data.test_clock_id) === clockId,
+		)
+	) {
+		return clock;
+	}
+	context.logger.warn(
+		"Failing a test clock advance whose job is no longer queued",
+		{
+			code: lostCause.code,
+			details: {
+				operation: "test_clock_advance",
+				testClockId: clock.id,
+				idleMs,
+			},
+		},
+	);
+	const failed = await settleFailed(
+		{
+			context,
+			adapter: context.adapter,
+			internalAdapter: context.internalAdapter,
+			apiVersion: context.version,
+		},
+		clock.id,
+		new Date(clock.frozen_time * 1000),
+		advanceStep(clock.id),
+		lostCause,
+	);
+	return failed ?? clock;
 };
 
 export const runTestClockAdvance = async (
