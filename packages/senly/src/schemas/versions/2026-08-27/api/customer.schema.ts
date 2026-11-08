@@ -29,6 +29,8 @@ export const customerCreateSchema = z.object({
 	email: z.email("Enter a valid email address"),
 	external_id: ExternalIdSchema.optional(),
 	metadata: MetadataSchema.optional(),
+	/** IANA time zone for the customer's new subscriptions. */
+	time_zone: z.string().max(64).optional(),
 	/** Puts the customer on a test clock; set only here, never by update. */
 	test_clock_id: TestClockIdSchema.optional(),
 });
@@ -46,6 +48,7 @@ export const customerUpdateSchema = z
 		phone_number: PhoneNumberSchema.optional(),
 		default_payment_method: PaymentMethodIdSchema.optional(),
 		external_id: ExternalIdSchema.nullable().optional(),
+		time_zone: z.string().max(64).nullable().optional(),
 		metadata: MetadataSchema.optional(),
 		test_clock_id: z.string().nullable().optional(),
 	})
@@ -79,6 +82,7 @@ export const customerResponseSchema = z.object({
 	last_name: z.string().nullable(),
 	email: z.string(),
 	external_id: z.string().nullable(),
+	time_zone: z.string().nullable(),
 	default_payment_method: PaymentMethodIdSchema.nullable(),
 	test_clock_id: TestClockIdSchema.nullable(),
 	deleted: z.boolean().default(false),
