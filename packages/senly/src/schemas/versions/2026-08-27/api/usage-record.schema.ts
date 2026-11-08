@@ -12,7 +12,7 @@ const QuantitySchema = z.number().int();
 
 export const usageRecordCreateSchema = z.object({
 	subscription_item_id: SubscriptionItemIdSchema,
-	quantity: QuantitySchema.min(1),
+	quantity: QuantitySchema.min(1).max(2_147_483_647),
 	recorded_at: TimestampSchema.optional(),
 	idempotency_key: z.uuid({ version: "v7" }),
 	metadata: MetadataSchema.optional(),
