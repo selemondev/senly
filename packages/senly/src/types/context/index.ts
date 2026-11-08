@@ -820,7 +820,8 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	): Promise<{ invoice: InvoiceResponse; unapplied: number } | null>;
 	createRenewalInvoice(
 		subscriptionId: string,
-		usagePeriod?: { start: Date; end: Date },
+		/** `null` bills no metered or reported usage; omitted bills the current period. */
+		usagePeriod?: { start: Date; end: Date } | null,
 	): Promise<InvoiceResponse | null>;
 	voidInvoice(invoice_id: string): Promise<InvoiceResponse | null>;
 	markUncollectible(invoice_id: string): Promise<InvoiceResponse | null>;

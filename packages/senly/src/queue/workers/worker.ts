@@ -4748,7 +4748,7 @@ const endSubscriptionTrial = async (
 			activatedSubscription = await internalAdapter.findSubscriptionById(
 				data.subscription_id,
 			);
-			return internalAdapter.createRenewalInvoice(data.subscription_id);
+			return internalAdapter.createRenewalInvoice(data.subscription_id, null);
 		},
 		event: (inv) =>
 			inv

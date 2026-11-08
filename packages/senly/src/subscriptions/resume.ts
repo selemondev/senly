@@ -50,7 +50,7 @@ export const resumeSubscriptionInTransaction = async (
 
 	const invoice = await internalAdapter.createRenewalInvoice(
 		subscriptionId,
-		resumed.unbilled_usage_period ?? undefined,
+		resumed.unbilled_usage_period,
 	);
 	if (!invoice) {
 		return {
