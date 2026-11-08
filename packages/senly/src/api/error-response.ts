@@ -44,17 +44,39 @@ export class StoredErrorResponse extends ApiError {
 	}
 }
 
-const extractDatabaseDriverError = (
-	cause: unknown,
-): DatabaseDriverError | null => {
-	let currentError = cause as DatabaseDriverError | undefined;
+type DriverError = DatabaseDriverError & {
+	readonly errno?: number;
+	readonly sqlMessage?: string;
+};
+
+const DRIVER_VIOLATIONS: Partial<
+	Record<string, "unique" | "check" | "not_null">
+> = {
+	"23505": "unique",
+	ER_DUP_ENTRY: "unique",
+	"1062": "unique",
+	"23514": "check",
+	ER_CHECK_CONSTRAINT_VIOLATED: "check",
+	"3819": "check",
+	"23502": "not_null",
+	ER_BAD_NULL_ERROR: "not_null",
+	"1048": "not_null",
+};
+
+const extractDatabaseDriverError = (cause: unknown): DriverError | null => {
+	let currentError = cause as DriverError | undefined;
 
 	while (currentError) {
-		if (currentError.code || currentError.constraint || currentError.detail) {
+		if (
+			currentError.code ||
+			currentError.errno ||
+			currentError.constraint ||
+			currentError.detail
+		) {
 			return currentError;
 		}
 
-		currentError = currentError.cause as DatabaseDriverError | undefined;
+		currentError = currentError.cause as DriverError | undefined;
 	}
 
 	return null;
@@ -137,10 +159,18 @@ export const createPersistenceApiError = (cause: unknown): ApiError | null => {
 			configurable: true,
 		});
 
-	const resource = formatResourceName(databaseError.table);
+	const violation =
+		DRIVER_VIOLATIONS[String(databaseError.code ?? "")] ??
+		DRIVER_VIOLATIONS[String(databaseError.errno ?? "")];
+	const resource = formatResourceName(
+		databaseError.table ??
+			(violation === "unique"
+				? databaseError.sqlMessage?.match(/ for key '([^'.]+)\./)?.[1]
+				: undefined),
+	);
 	const errorCodePrefix = formatErrorCodePrefix(resource);
 
-	if (databaseError.code === "23505") {
+	if (violation === "unique") {
 		return withDriverCause(
 			new ApiError(
 				field
@@ -154,7 +184,7 @@ export const createPersistenceApiError = (cause: unknown): ApiError | null => {
 		);
 	}
 
-	if (databaseError.code === "23514") {
+	if (violation === "check") {
 		return withDriverCause(
 			new ApiError(
 				field
@@ -168,8 +198,10 @@ export const createPersistenceApiError = (cause: unknown): ApiError | null => {
 		);
 	}
 
-	if (databaseError.code === "23502") {
-		const missingField = databaseError.column;
+	if (violation === "not_null") {
+		const missingField =
+			databaseError.column ??
+			databaseError.sqlMessage?.match(/^Column '([^']+)' cannot be null/)?.[1];
 
 		return withDriverCause(
 			new ApiError(
@@ -196,7 +228,7 @@ export const logPersistenceRefusal = (
 	const driver = refusal.cause as DatabaseDriverError;
 	try {
 		logger.warn(
-			`Postgres refused the write with ${driver.code}; answered ${refusal.statusCode} ${refusal.errorCode}.`,
+			`The database refused the write with ${driver.code}; answered ${refusal.statusCode} ${refusal.errorCode}.`,
 			{
 				request_id: requestId,
 				route: `${request.method} ${new URL(request.url).pathname}`,
