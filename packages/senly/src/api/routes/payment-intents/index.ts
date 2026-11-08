@@ -55,6 +55,7 @@ import {
 	emitPaymentProgress,
 	PaymentProgress,
 } from "@/core/payments/progress-events";
+import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
 import {
 	assertDarajaCallbackSourceNotBlocked,
 	isRejectedDarajaCallback,
@@ -108,6 +109,7 @@ import type { Metadata } from "@/core/utils/metadata";
 import { getCallbackSourceIp } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
+import { paymentPromptLimitResponse } from "../pay/link-payment";
 
 const paymentIntentResponseOpenApiSchema: BetterCallOpenAPISchema = {
 	type: "object",
@@ -1442,7 +1444,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"429": rateLimitResponse,
+						"429": paymentPromptLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
 					},
@@ -1523,6 +1525,12 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 				}
 				acquiredIdempotencyRecordId = idempotency.recordId;
 				acquiredIdempotencyLockToken = idempotency.lockToken;
+
+				await consumeStkPromptAllowance(ctx.context, {
+					paymentLinkId: existing.invoice_id ?? existing.id,
+					phoneNumber: phone_number ?? existing.phone_number,
+					testClockId: existing.test_clock_id,
+				});
 
 				const { result, event } = await atomicStateChange(
 					ctx.context.adapter,
