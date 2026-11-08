@@ -29,6 +29,7 @@ import {
 	hashProviderPayload,
 	serializeProviderPayload,
 } from "../provider-events";
+import { recordRepeatedDelivery } from "./callback-log";
 import {
 	buildC2BValidationResponse,
 	parseC2BCallbackBody,
@@ -374,7 +375,7 @@ export const processStkCallback = async (
 	};
 	const providerEventId = buildDarajaStkEventFingerprint(callback);
 
-	await enqueuePaymentCallback(context.internalQueues, {
+	const queuedCallback = await enqueuePaymentCallback(context.internalQueues, {
 		provider: PaymentProviders.DARAJA,
 		provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
 		payment_intent_id: paymentIntent.id,
@@ -392,6 +393,12 @@ export const processStkCallback = async (
 		verify_with_provider: true,
 		...providerCallbackIdField(options?.providerCallbackId),
 	});
+	await recordRepeatedDelivery(
+		context,
+		context.internalQueues.payment,
+		queuedCallback.id,
+		options?.providerCallbackId,
+	);
 
 	return {
 		received: true,
@@ -602,7 +609,7 @@ export const processTransactionStatusResult = async (
 				original_conversation_id: issuedQuery.original_conversation_id,
 				transaction_status: result.transaction_status,
 			});
-			await enqueueRefundResult(
+			const queuedResult = await enqueueRefundResult(
 				context.internalQueues,
 				{
 					refund_id: queriedRefund.id,
@@ -625,6 +632,12 @@ export const processTransactionStatusResult = async (
 						result.originator_conversation_id,
 					),
 				},
+			);
+			await recordRepeatedDelivery(
+				context,
+				context.internalQueues.payment,
+				queuedResult.id,
+				options?.providerCallbackId,
 			);
 		}
 		return {
@@ -766,7 +779,7 @@ export const processReversalResult = async (
 		result_code: result.result_code,
 	});
 
-	await enqueueRefundResult(context.internalQueues, {
+	const queuedResult = await enqueueRefundResult(context.internalQueues, {
 		refund_id: refund.id,
 		provider: PaymentProviders.DARAJA,
 		provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
@@ -778,6 +791,12 @@ export const processReversalResult = async (
 		raw_callback: rawResult,
 		...providerCallbackIdField(options?.providerCallbackId),
 	});
+	await recordRepeatedDelivery(
+		context,
+		context.internalQueues.payment,
+		queuedResult.id,
+		options?.providerCallbackId,
+	);
 
 	return {
 		received: true as const,
