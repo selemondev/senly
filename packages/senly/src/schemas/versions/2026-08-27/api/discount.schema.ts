@@ -3,6 +3,7 @@ import * as z from "zod";
 
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
+import { queryBooleanSchema } from "@/core/utils/query-boolean";
 
 const DiscountTypeSchema = z.enum(Discount);
 const DiscountDurationSchema = z.enum(DiscountDuration);
@@ -73,7 +74,7 @@ export const discountDeleteRequestSchema = DiscountIdRequestSchema;
 export const discountListRequestSchema = z
 	.object({
 		code: z.string().optional(),
-		active: z.boolean().optional(),
+		active: queryBooleanSchema.optional(),
 		limit: z.coerce.number().int().positive().max(100).default(10),
 		starting_after: DiscountIdSchema.optional(),
 		ending_before: DiscountIdSchema.optional(),
