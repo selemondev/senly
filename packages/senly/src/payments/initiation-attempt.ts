@@ -133,3 +133,13 @@ export const awaitsUnrecordedStkPrompt = (
 	(!intent.provider_transaction_id &&
 		initiationMetadataSchema.parse(intent.provider_metadata)
 			.initiation_outcome === "unknown");
+
+export const isUnsentPaymentIntent = (
+	intent: Pick<
+		PaymentIntentResponse,
+		"status" | "provider_metadata" | "provider_transaction_id"
+	>,
+) =>
+	intent.status === "REQUIRES_CONFIRMATION" &&
+	!intent.provider_transaction_id &&
+	!awaitsUnrecordedStkPrompt(intent);
