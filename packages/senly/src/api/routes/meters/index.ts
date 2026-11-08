@@ -165,13 +165,6 @@ const recordMeterEvent = async (
 			throw error;
 		}
 	});
-	if (customer) {
-		await enqueueThresholdChecks(
-			ctx.context,
-			stripPrefix(customer.id),
-			customer.test_clock_id ?? null,
-		);
-	}
 	const customerId = event.customer_id;
 	if (measured && customerId) {
 		const evaluations = measured;
@@ -182,6 +175,25 @@ const recordMeterEvent = async (
 				evaluations,
 			),
 		);
+	}
+	if (customer) {
+		try {
+			await enqueueThresholdChecks(
+				ctx.context,
+				stripPrefix(customer.id),
+				customer.test_clock_id ?? null,
+			);
+		} catch (error) {
+			ctx.context.logger.error(
+				error instanceof Error ? error : new Error(String(error)),
+				{
+					details: {
+						operation: "threshold_check_enqueue_failed",
+						usageEventId: event.id,
+					},
+				},
+			);
+		}
 	}
 	return event;
 };
