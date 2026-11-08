@@ -70,6 +70,7 @@ A `CREDITS` benefit grants prepaid units on one meter. Each renewal invoice spen
 
 - A credit offsets an invoice only when it has no expiry date or the billing period ends before its expiry date. A credit that expires in the middle of a period does not cover that period's usage.
 - At its expiry date, a credit's remaining units leave the balance and `customer.state_changed` is sent.
+- While a renewal of a subscription billing that meter is pending, the units stay until that renewal spends from them. A revoke in that window takes them, and a restore or invoice void returns them.
 - Revoking a grant after its credit expired takes no units.
 - Restoring a grant, or voiding an invoice that spent the credit, after the credit expired returns the units and expires them at once.
 - `expires_days` fits one-time credit packs and promotional grants. A subscription grants its credits once, not again each period.
