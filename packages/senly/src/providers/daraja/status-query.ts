@@ -41,11 +41,28 @@ export const protectC2BConfirmation = (
 export const restoreC2BConfirmation = (
 	stored: ProtectedC2BConfirmation,
 	instanceSecret: string,
+	logger?: {
+		warn: (message: string, fields?: Record<string, unknown>) => void;
+	},
 ): C2BCallbackBody => {
 	const { msisdn_sealed: sealedMsisdn, ...confirmation } = stored;
-	return sealedMsisdn
-		? { ...confirmation, MSISDN: openSecret(sealedMsisdn, instanceSecret) }
-		: confirmation;
+	if (!sealedMsisdn) return confirmation;
+	try {
+		return {
+			...confirmation,
+			MSISDN: openSecret(sealedMsisdn, instanceSecret),
+		};
+	} catch (error) {
+		logger?.warn(
+			"C2B verification: the payer MSISDN no longer opens with the instance secret; the confirmation is judged without it",
+			{
+				code: "DARAJA_C2B_MSISDN_UNREADABLE",
+				transactionId: confirmation.TransID,
+				error: error instanceof Error ? error.message : String(error),
+			},
+		);
+		return { ...confirmation, MSISDN: "" };
+	}
 };
 
 export type IssuedTransactionStatusQuery = {
