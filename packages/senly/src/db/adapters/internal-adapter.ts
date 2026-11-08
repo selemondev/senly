@@ -153,6 +153,11 @@ import {
 	SUBSCRIPTION_PRORATION_RESUME_PURPOSE,
 	SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
 } from "@/core/subscriptions/proration";
+import {
+	addZonedDays,
+	addZonedMonths,
+	resolveBillingTimeZone,
+} from "@/core/subscriptions/zoned-time";
 import type {
 	AdapterList,
 	CheckoutSessionLineAmount,
@@ -752,35 +757,20 @@ const netAmountByTaxRate = (
 	return net;
 };
 
-const addUtcMonths = (from: Date, months: number): Date => {
-	const target = new Date(
-		Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + months, 1),
-	);
-	const lastDay = new Date(
-		Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0),
-	).getUTCDate();
-	target.setUTCDate(Math.min(from.getUTCDate(), lastDay));
-	target.setUTCHours(
-		from.getUTCHours(),
-		from.getUTCMinutes(),
-		from.getUTCSeconds(),
-		from.getUTCMilliseconds(),
-	);
-	return target;
-};
-
 const discountCoversPeriod = (
 	discount: DbDiscount,
 	firstAppliedPeriodStart: Date,
 	periodStart: Date,
+	zone: string,
 ): boolean => {
 	if (discount.duration === "FOREVER") return true;
 	if (discount.duration === "REPEATING") {
 		return (
 			periodStart.getTime() <
-			addUtcMonths(
+			addZonedMonths(
 				firstAppliedPeriodStart,
 				discount.duration_in_months ?? 0,
+				zone,
 			).getTime()
 		);
 	}
@@ -2098,8 +2088,12 @@ export const createInternalAdapter = (
 	options: {
 		generateInvoiceNumber?: () => string;
 		allowSharedMeterSubscriptions?: boolean;
+		defaultBillingTimeZone?: string;
 	} = {},
 ): InternalAdapter => {
+	const defaultBillingTimeZone = resolveBillingTimeZone({
+		defaultTimeZone: options.defaultBillingTimeZone,
+	});
 	const {
 		create,
 		update,
@@ -2391,7 +2385,12 @@ export const createInternalAdapter = (
 		);
 		if (
 			firstApplied &&
-			!discountCoversPeriod(discount, firstApplied, periodStart)
+			!discountCoversPeriod(
+				discount,
+				firstApplied,
+				periodStart,
+				subscription.billing_time_zone,
+			)
 		) {
 			return null;
 		}
@@ -2479,7 +2478,12 @@ export const createInternalAdapter = (
 			if (
 				discount &&
 				firstApplied &&
-				discountCoversPeriod(discount, firstApplied, periodStart)
+				discountCoversPeriod(
+					discount,
+					firstApplied,
+					periodStart,
+					subscription.billing_time_zone,
+				)
 			) {
 				return discount;
 			}
@@ -2504,7 +2508,12 @@ export const createInternalAdapter = (
 			discount.id,
 		);
 		return firstApplied &&
-			discountCoversPeriod(discount, firstApplied, periodStart)
+			discountCoversPeriod(
+				discount,
+				firstApplied,
+				periodStart,
+				subscription.billing_time_zone,
+			)
 			? discount
 			: null;
 	};
@@ -6362,9 +6371,12 @@ export const createInternalAdapter = (
 					firstPrice.trial_period_days ??
 					null;
 
-				const trialEnd = trialDays
-					? new Date(now.getTime() + trialDays * 24 * 60 * 60 * 1000)
-					: null;
+				const zone = resolveBillingTimeZone({
+					customerTimeZone: customer.time_zone,
+					defaultTimeZone: defaultBillingTimeZone,
+				});
+
+				const trialEnd = trialDays ? addZonedDays(now, trialDays, zone) : null;
 
 				const periodStart = now;
 				const periodEnd =
@@ -6373,6 +6385,7 @@ export const createInternalAdapter = (
 						periodStart,
 						billingInterval,
 						billingIntervalCount!,
+						zone,
 					);
 
 				let initialStatus: SubscriptionStatus;
@@ -6394,6 +6407,7 @@ export const createInternalAdapter = (
 					current_period_start: now,
 					current_period_end: periodEnd,
 					billing_cycle_anchor: trialEnd ?? periodStart,
+					billing_time_zone: zone,
 					trial_start: trialEnd ? now : null,
 					trial_end: trialEnd,
 					cancel_at_period_end: subscription.cancel_at_period_end ?? false,
@@ -7181,6 +7195,7 @@ export const createInternalAdapter = (
 									now,
 									firstPrice.billing_interval,
 									firstPrice.billing_interval_count ?? 1,
+									current.billing_time_zone,
 								),
 								billing_cycle_anchor: now,
 							}
@@ -7442,6 +7457,7 @@ export const createInternalAdapter = (
 				periodEnd,
 				price.billing_interval,
 				price.billing_interval_count ?? 1,
+				subscription.billing_time_zone,
 			);
 
 			const result = await update(
