@@ -2488,7 +2488,7 @@ export const listInvoices = (rateLimiter: RateLimiters) =>
 													},
 													code: {
 														type: "string",
-														enum: ["MUTUALLY_EXCLUSIVE_PARAMS"],
+														enum: ["VALIDATION_ERROR"],
 													},
 													message: { type: "string" },
 													request_id: { type: "string" },
