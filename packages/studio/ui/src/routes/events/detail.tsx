@@ -19,6 +19,7 @@ import {
 import type { SkeletonCard } from "../../components/detail-page";
 import { JsonCard } from "../../components/json-card";
 import { RelatedCard } from "../../components/related-cards";
+import { formatDate } from "../../lib/domain-format";
 import { useEvent } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 import { deliveryAttemptsSummary } from "./format";
@@ -130,10 +131,19 @@ export const EventDetailPage = (): ReactElement => {
 				summary={deliveryAttemptsSummary(event) ?? undefined}
 				empty="No deliveries for this event yet."
 			/>
-			<JsonCard
-				title="Payload"
-				sections={[{ label: "Payload", value: event.data }]}
-			/>
+			{event.redactedAt === null ? (
+				<JsonCard
+					title="Payload"
+					sections={[{ label: "Payload", value: event.data }]}
+				/>
+			) : (
+				<Card className="domain-card">
+					<h2 className="domain-card__title">Payload</h2>
+					<p className="domain-panel__empty">
+						{`Data removed on ${formatDate(event.redactedAt)}`}
+					</p>
+				</Card>
+			)}
 		</DetailPage>
 	);
 };
