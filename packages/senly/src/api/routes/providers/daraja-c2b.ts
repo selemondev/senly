@@ -31,6 +31,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { runWithTransaction } from "@/core/context";
 import { now, realClock, runWithClock } from "@/core/context/clock";
 import {
 	isBalanceFundingIntent,
@@ -1020,7 +1021,26 @@ const storeUnmatchedC2BReceipt = async (
 			event: change.event,
 			scope: EventsEnum.PAYMENT_RECEIPT_UNMATCHED,
 		});
-		return change.result;
+		if (change.result.payment_intent_id) return change.result;
+		const stored = change.result;
+		const reclaimed = await runWithTransaction(
+			ctx.context.adapter,
+			async () => {
+				const locked =
+					await ctx.context.internalAdapter.lockPaymentReceiptByProviderTransactionId(
+						PaymentProviders.DARAJA,
+						stored.provider_transaction_id,
+					);
+				return locked &&
+					!locked.payment_intent_id &&
+					!locked.matched_invoice_id &&
+					!locked.raw_payload.verification
+					? claimStkC2BReceipt(ctx, locked)
+					: null;
+			},
+			{ requireTransaction: true },
+		);
+		return reclaimed ?? stored;
 	} catch (error) {
 		if (!isUniqueConstraintViolation(error)) {
 			throw error;
