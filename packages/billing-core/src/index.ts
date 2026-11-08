@@ -21,8 +21,10 @@ export {
 	type CustomerStateBenefit,
 	type CustomerStateGrant,
 	type CustomerStateLimit,
+	type CustomerStateUsageLimit,
 	check,
 	checkFlag,
+	checkUsage,
 	limit,
 	toBrowserState,
 } from "@senly/shared";

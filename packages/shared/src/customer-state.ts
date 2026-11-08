@@ -7,6 +7,7 @@ export type CustomerState = {
 	generated_at: number;
 	benefits: CustomerStateBenefit[];
 	limits: CustomerStateLimit[];
+	usage_limits: CustomerStateUsageLimit[];
 };
 
 export type CustomerStateLimit = {
@@ -15,6 +16,18 @@ export type CustomerStateLimit = {
 	source:
 		| { kind: "benefit"; benefit_id: string }
 		| { kind: "override"; subscription_id: string; override_id: string };
+};
+
+/** Usage against one usage alert's limit in the alert's current period; `blocked` means usage past the limit is refused. */
+export type CustomerStateUsageLimit = {
+	usage_alert_id: string;
+	meter_id: string | null;
+	meter_slug: string | null;
+	subscription_item_id: string | null;
+	limit: number;
+	usage: number;
+	period_start: number;
+	blocked: boolean;
 };
 
 export type CustomerStateGrant = {
@@ -102,6 +115,12 @@ export type BrowserCustomerState = {
 		cancel_at_period_end?: boolean;
 	}[];
 	limits: { key: string; limit: number; overridden: boolean }[];
+	usage_limits: {
+		meter_slug: string | null;
+		limit: number;
+		usage: number;
+		blocked: boolean;
+	}[];
 };
 
 type BrowserBenefit = BrowserCustomerState["benefits"][number];
@@ -137,6 +156,17 @@ export function limit(
 		: { limit: 0, source: null };
 }
 
+/** Finds the usage limits on the meter `meterSlug`; `allowed` is false when one of them blocks the meter. */
+export function checkUsage(
+	state: CustomerState,
+	meterSlug: string,
+): { allowed: boolean; limits: CustomerStateUsageLimit[] } {
+	const limits = state.usage_limits.filter(
+		(entry) => entry.meter_slug === meterSlug,
+	);
+	return { allowed: !limits.some((entry) => entry.blocked), limits };
+}
+
 /** Returns the state without its ids and grant properties, for the browser. */
 export function toBrowserState(state: CustomerState): BrowserCustomerState {
 	return {
@@ -148,6 +178,12 @@ export function toBrowserState(state: CustomerState): BrowserCustomerState {
 			key: entry.key,
 			limit: entry.limit,
 			overridden: entry.source.kind === "override",
+		})),
+		usage_limits: state.usage_limits.map((entry) => ({
+			meter_slug: entry.meter_slug,
+			limit: entry.limit,
+			usage: entry.usage,
+			blocked: entry.blocked,
 		})),
 	};
 }

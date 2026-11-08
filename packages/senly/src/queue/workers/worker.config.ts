@@ -2047,6 +2047,30 @@ const buildEmailContent = (
 				text: `Your benefits are ready to collect. Open your portal: ${payload.portal_link}`,
 			};
 		}
+		case "usage_alert.threshold_reached": {
+			const payload = data as Extract<
+				EmailJobData,
+				{ type: "usage_alert.threshold_reached" }
+			>["data"];
+			const meter = payload.meter_name ?? "Metered usage";
+			const level =
+				payload.threshold.type === "PERCENT"
+					? `${payload.threshold.value}% of the ${payload.limit ?? 0} unit limit`
+					: `${payload.threshold.value} units`;
+			const line = `${meter} reached ${level} this period, with ${payload.usage} units used.`;
+			const stop = payload.blocked
+				? " Further usage is refused until the limit resets."
+				: "";
+			const safe = `${line}${stop}`
+				.replaceAll("&", "&amp;")
+				.replaceAll("<", "&lt;")
+				.replaceAll(">", "&gt;");
+			return {
+				subject: `Usage alert: ${meter}`,
+				html: `<p style="font-family:sans-serif;color:#111827;line-height:1.6;">${safe}</p>`,
+				text: `${line}${stop}`,
+			};
+		}
 		default:
 			return {
 				subject: "Notification",

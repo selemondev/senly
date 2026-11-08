@@ -172,6 +172,7 @@ export const meterUsageResponseSchema = z.object({
 	period_end: TimestampSchema,
 	measured_usage: z.number().int().nonnegative(),
 	available_credits: z.number().int().nonnegative(),
+	credited_usage: z.number().int().nonnegative(),
 	billable_usage: z.number().int().nonnegative(),
 });
 

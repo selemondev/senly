@@ -794,6 +794,19 @@ const customerStateLimitSchema = z.object({
 	]),
 });
 export type CustomerStateLimit = z.infer<typeof customerStateLimitSchema>;
+export const customerStateUsageLimitSchema = z.object({
+	usageAlertId: z.string(),
+	meterId: z.string().nullable(),
+	meterSlug: z.string().nullable(),
+	subscriptionItemId: z.string().nullable(),
+	limit: z.number().int().nullable(),
+	usage: z.number(),
+	periodStart: z.string(),
+	blocked: z.boolean(),
+});
+export type CustomerStateUsageLimit = z.infer<
+	typeof customerStateUsageLimitSchema
+>;
 
 export const customerStateSchema = z.object({
 	customerId: z.string(),
@@ -801,6 +814,7 @@ export const customerStateSchema = z.object({
 	generatedAt: z.string(),
 	benefits: z.array(customerStateBenefitSchema),
 	limits: z.array(customerStateLimitSchema).optional(),
+	usageLimits: z.array(customerStateUsageLimitSchema).optional(),
 });
 export type CustomerState = z.infer<typeof customerStateSchema>;
 
@@ -866,6 +880,25 @@ export const benefitGrantDetailSchema = z.object({
 });
 export type BenefitGrantDetail = z.infer<typeof benefitGrantDetailSchema>;
 
+export const usageAlertThresholdSchema = z.object({
+	type: z.enum(["PERCENT", "UNITS"]),
+	value: z.number(),
+});
+export type UsageAlertThreshold = z.infer<typeof usageAlertThresholdSchema>;
+
+export const customerUsageAlertSchema = z.object({
+	id: z.string(),
+	meterId: z.string().nullable(),
+	meterName: z.string().nullable(),
+	subscriptionItemId: z.string().nullable(),
+	subscriptionId: z.string().nullable(),
+	limit: z.number().int().nullable(),
+	thresholds: z.array(usageAlertThresholdSchema),
+	stopAtLimit: z.boolean(),
+	createdAt: z.string(),
+});
+export type CustomerUsageAlert = z.infer<typeof customerUsageAlertSchema>;
+
 export const customerDetailSchema = z.object({
 	customer: customerSummarySchema.extend({
 		metadata: z.unknown(),
@@ -890,6 +923,7 @@ export const customerDetailSchema = z.object({
 		)
 		.default([]),
 	benefitGrants: z.array(benefitGrantSummarySchema).default([]),
+	usageAlerts: z.array(customerUsageAlertSchema).default([]),
 	testClock: z
 		.object({ id: z.string(), name: z.string(), frozenTime: z.string() })
 		.nullable()
