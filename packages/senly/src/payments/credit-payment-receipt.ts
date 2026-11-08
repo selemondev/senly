@@ -77,6 +77,7 @@ const SETTLEABLE_STATUSES: ReadonlyArray<string> = [
 ];
 
 const RECEIPT_SCAN_BATCH = 100;
+const STK_CANDIDATE_PAGE = 100;
 
 const STK_RECEIPT_LOOKBACK_MS = 30 * 60_000;
 const STK_RECEIPT_LEAD_MS = 60_000;
@@ -92,15 +93,18 @@ export const findStkPaymentIntentForReceipt = async (
 		PaymentReceiptRecord,
 		"provider_transaction_id" | "payment_reference" | "amount"
 	> & { provider_recorded_at: Date | number },
+	statuses: ReadonlyArray<PaymentIntentStatus> = STK_RECEIPT_STATUSES,
 ): Promise<string | null> => {
 	const recordedAtMs =
 		typeof receipt.provider_recorded_at === "number"
 			? receipt.provider_recorded_at * 1000
 			: receipt.provider_recorded_at.getTime();
-	const candidates = await getAdapterOperations(adapter).findMany(
-		"payment_intents",
-		[
-			{ field: "status", value: STK_RECEIPT_STATUSES, operator: "in" },
+	const { findMany } = getAdapterOperations(adapter);
+	const matches: string[] = [];
+	let afterId: string | null = null;
+	for (;;) {
+		const filters: Where[] = [
+			{ field: "status", value: [...statuses], operator: "in" },
 			{ field: "amount", value: receipt.amount - 100, operator: "gt" },
 			{ field: "amount", value: receipt.amount + 100, operator: "lt" },
 			{
@@ -113,28 +117,35 @@ export const findStkPaymentIntentForReceipt = async (
 				value: new Date(recordedAtMs + STK_RECEIPT_LEAD_MS),
 				operator: "lte",
 			},
-		],
-		{ limit: 1000 },
-	);
-	const matches = candidates.filter((candidate) => {
-		if (
-			quantizeToShillingMinorUnits(candidate.amount) !== receipt.amount ||
-			isBalanceFundingIntent({
-				metadata: candidate.metadata as Metadata | null,
-			})
-		) {
-			return false;
-		}
-		const receiptNumber = stkReceiptNumber({
-			provider_metadata: candidate.provider_metadata,
+		];
+		if (afterId) filters.push({ field: "id", value: afterId, operator: "gt" });
+		const page = await findMany("payment_intents", filters, {
+			limit: STK_CANDIDATE_PAGE,
+			sortBy: { field: "id", direction: "asc" },
 		});
-		return receiptNumber
-			? receiptNumber === receipt.provider_transaction_id
-			: stkAccountReference({ id: String(candidate.id) }) ===
+		for (const candidate of page) {
+			if (
+				quantizeToShillingMinorUnits(candidate.amount) !== receipt.amount ||
+				isBalanceFundingIntent({
+					metadata: candidate.metadata as Metadata | null,
+				})
+			) {
+				continue;
+			}
+			const receiptNumber = stkReceiptNumber({
+				provider_metadata: candidate.provider_metadata,
+			});
+			const matched = receiptNumber
+				? receiptNumber === receipt.provider_transaction_id
+				: stkAccountReference({ id: String(candidate.id) }) ===
 					receipt.payment_reference;
-	});
-	const [match] = matches;
-	return match && matches.length === 1 ? String(match.id) : null;
+			if (matched) matches.push(String(candidate.id));
+			if (matches.length > 1) return null;
+		}
+		if (page.length < STK_CANDIDATE_PAGE) break;
+		afterId = String(page[page.length - 1]!.id);
+	}
+	return matches.length === 1 ? matches[0]! : null;
 };
 
 export const isUnverifiedPaymentReceipt = (receipt: {
