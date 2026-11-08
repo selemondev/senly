@@ -1,0 +1,47 @@
+import { Buffer } from "node:buffer";
+import { hkdfSync } from "node:crypto";
+
+const KEY_BYTES = 32;
+const INSTANCE_KEY_SALT = "senly:instance-key:v1";
+
+const PURPOSES = {
+	"field-encryption": {
+		salt: "senly:secret-box:v1",
+		info: "senly:field-encryption:aes-256-gcm",
+	},
+	"benefit-portal-token": {
+		salt: INSTANCE_KEY_SALT,
+		info: "senly:benefit-portal-token",
+	},
+	"benefit-oauth-state": {
+		salt: INSTANCE_KEY_SALT,
+		info: "senly:benefit-oauth-state",
+	},
+	"stk-prompt-limit": {
+		salt: INSTANCE_KEY_SALT,
+		info: "senly:stk-prompt-limit",
+	},
+} as const satisfies Record<string, { salt: string; info: string }>;
+
+type InstanceKeyPurpose = keyof typeof PURPOSES;
+
+export const deriveInstanceKey = (
+	instanceSecret: string,
+	purpose: InstanceKeyPurpose,
+): Uint8Array => {
+	if (!instanceSecret) {
+		throw new Error(
+			`instance-key: a non-empty instance secret is required to derive the ${purpose} key`,
+		);
+	}
+	const { salt, info } = PURPOSES[purpose];
+	return new Uint8Array(
+		hkdfSync(
+			"sha256",
+			Buffer.from(instanceSecret, "utf8"),
+			Buffer.from(salt, "utf8"),
+			Buffer.from(info, "utf8"),
+			KEY_BYTES,
+		),
+	);
+};
