@@ -5041,6 +5041,10 @@ const renewSubscription = async (
 	if (subscription.status !== "ACTIVE") return;
 	const jobPeriodEnd = Math.floor(Date.parse(data.period_end) / 1000);
 	if (subscription.current_period_end !== jobPeriodEnd) return;
+	const dueAt = await internalAdapter.findSubscriptionRenewalDueAt(
+		data.subscription_id,
+	);
+	if (!dueAt || dueAt > now()) return;
 
 	if (subscription.cancel_at_period_end) {
 		await endScheduledCancellation({
