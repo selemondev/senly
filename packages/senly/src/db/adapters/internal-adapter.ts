@@ -1809,6 +1809,10 @@ const meteredLineAmount = (
 	return { quantity, unitAmount: 0, amount };
 };
 
+const carriesLastEverReading = (price: DbPrice | null | undefined): boolean =>
+	price?.usage_aggregation === "LAST_EVER" &&
+	(price.model === "TIERED" || price.model === "VOLUME");
+
 const aggregateUsageRecords = (
 	aggregation: string | null,
 	records: DbUsageRecord[],
@@ -2861,24 +2865,9 @@ export const createInternalAdapter = (
 		);
 	};
 
-	const reportedPriceUsage = async (
-		price: DbPrice,
-		subscriptionId: string,
-		periodStart: Date,
-		periodEnd: Date,
-	): Promise<number> => {
-		const filters: Where[] = [
-			{ field: "subscription_id", value: subscriptionId },
-			{ field: "price_id", value: price.id },
-			{ field: "recorded_at", value: periodEnd, operator: "lt" },
-		];
-		if (price.usage_aggregation !== "LAST_EVER") {
-			filters.push({
-				field: "recorded_at",
-				value: periodStart,
-				operator: "gte",
-			});
-		}
+	const findAllUsageRecords = async (
+		filters: Where[],
+	): Promise<DbUsageRecord[]> => {
 		const records: DbUsageRecord[] = [];
 		const pageSize = 1000;
 		let lastId: string | undefined;
@@ -2892,7 +2881,64 @@ export const createInternalAdapter = (
 			);
 			records.push(...page);
 			lastId = page[page.length - 1]?.id;
-			if (page.length < pageSize || !lastId) break;
+			if (page.length < pageSize || !lastId) return records;
+		}
+	};
+
+	const reportedPriceUsage = async (
+		price: DbPrice,
+		subscriptionId: string,
+		periodItems: DbSubscriptionItem[],
+		periodStart: Date,
+		periodEnd: Date,
+	): Promise<number> => {
+		const lastEver = price.usage_aggregation === "LAST_EVER";
+		const window: Where[] = [
+			{ field: "recorded_at", value: periodEnd, operator: "lt" },
+		];
+		if (!lastEver) {
+			window.push({
+				field: "recorded_at",
+				value: periodStart,
+				operator: "gte",
+			});
+		}
+		const records = await findAllUsageRecords([
+			{ field: "subscription_id", value: subscriptionId },
+			{ field: "price_id", value: price.id },
+			...window,
+		]);
+		const liveItemIds = periodItems.flatMap((item) =>
+			item.price_id === price.id && !item.ended_at ? [item.id] : [],
+		);
+		if (lastEver && liveItemIds.length > 0) {
+			const pricesInPeriod = new Set(periodItems.map((item) => item.price_id));
+			const carried = (
+				await findAllUsageRecords([
+					{ field: "subscription_item_id", value: liveItemIds, operator: "in" },
+					{ field: "price_id", value: price.id, operator: "ne" },
+					...window,
+				])
+			).filter((record) => !pricesInPeriod.has(record.price_id));
+			const carriedPriceIds = [
+				...new Set(carried.map((record) => record.price_id)),
+			];
+			if (carriedPriceIds.length > 0) {
+				const lastEverPriceIds = new Set(
+					(
+						await findMany(
+							"prices",
+							[{ field: "id", value: carriedPriceIds, operator: "in" }],
+							{ limit: carriedPriceIds.length },
+						)
+					).flatMap((carriedPrice) =>
+						carriesLastEverReading(carriedPrice) ? [carriedPrice.id] : [],
+					),
+				);
+				records.push(
+					...carried.filter((record) => lastEverPriceIds.has(record.price_id)),
+				);
+			}
 		}
 		records.sort(
 			(left, right) =>
@@ -4124,6 +4170,7 @@ export const createInternalAdapter = (
 						const reportedUsage = await reportedPriceUsage(
 							price,
 							subscriptionId,
+							items,
 							meterPeriod.start,
 							meterPeriod.end,
 						);
@@ -8333,6 +8380,10 @@ export const createInternalAdapter = (
 					!!price &&
 					!previousMeterId &&
 					price.id !== locked.price_id &&
+					!(
+						carriesLastEverReading(previousPrice) &&
+						carriesLastEverReading(price)
+					) &&
 					!!(await findOne("usage_records", [
 						{ field: "subscription_item_id", value: locked.id },
 						{ field: "price_id", value: locked.price_id },
