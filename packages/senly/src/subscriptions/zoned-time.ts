@@ -82,17 +82,22 @@ export const addZonedMonths = (
 	anchor: Date,
 	months: number,
 	zone: string,
+	clockOf: Date = anchor,
 ): Date => {
 	const parts = zonedParts(anchor, zone);
+	const clock = clockOf === anchor ? parts : zonedParts(clockOf, zone);
 	const total = parts.month - 1 + months;
 	const year = parts.year + Math.floor(total / 12);
 	const month = (((total % 12) + 12) % 12) + 1;
 	return fromZonedParts(
 		{
-			...parts,
 			year,
 			month,
 			day: Math.min(parts.day, daysInMonth(year, month)),
+			hour: clock.hour,
+			minute: clock.minute,
+			second: clock.second,
+			millisecond: clock.millisecond,
 		},
 		zone,
 	);
