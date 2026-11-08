@@ -52,6 +52,12 @@ import {
 	runWithTransaction,
 } from "@/core/context";
 import { currentClock, now, realClock } from "@/core/context/clock";
+import {
+	applyBalanceOnFinalize,
+	type CustomerBalanceWriter,
+	type InvoiceFinalizationBalance,
+	returnAppliedBalance,
+} from "@/core/customer-balance";
 import type { ModelMap } from "@/core/db/hooks";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
@@ -90,6 +96,7 @@ import type {
 	BenefitOauthLinkResponse,
 	BenefitResponse,
 	CheckoutSessionResponse as PublicCheckoutSessionResponse,
+	CustomerBalanceTransactionResponse,
 	CustomerCreate as PublicCustomerCreate,
 	CustomerDeleteResponse,
 	CustomerListResponse,
@@ -251,6 +258,7 @@ import {
 	normalizeCheckoutBaseUrl,
 } from "@/core/utils/checkout-links";
 import type { Metadata } from "@/core/utils/metadata";
+import { DEFAULT_VERSION } from "@/core/utils/version";
 
 import { getAdapterOperations } from "../hooks";
 import { addPrefix, stripPrefix, toUnix } from "../utils";
@@ -311,6 +319,9 @@ type EventDataMap = {
 	[EventsEnum.CUSTOMER_STATE_CHANGED]: { customer_id: string; version: number };
 	[EventsEnum.CUSTOMER_DELETED]: {
 		customer: { id: string; object: "customer"; deleted: true };
+	};
+	[EventsEnum.CUSTOMER_BALANCE_TRANSACTION_CREATED]: {
+		customer_balance_transaction: CustomerBalanceTransactionResponse;
 	};
 
 	[EventsEnum.DISCOUNT_CREATED]: { discount: DiscountResponse };
@@ -870,6 +881,7 @@ const customerResponse = (
 	default_payment_method: defaultPaymentMethodId
 		? addPrefix("payment_methods", defaultPaymentMethodId)
 		: null,
+	balance: result.balance,
 	metadata: result.metadata as Metadata,
 	deleted: result.deleted,
 	deleted_at: toUnix(result.deleted_at),
@@ -1082,6 +1094,7 @@ const invoiceResponse = (result: DbInvoice) => ({
 	discount: result.discount,
 	total: result.total,
 	amount_paid: result.amount_paid,
+	balance_applied: result.balance_applied,
 	amount_due: result.amount_due,
 	period_start: toUnix(result.period_start),
 	period_end: toUnix(result.period_end),
@@ -5350,7 +5363,7 @@ export const createInternalAdapter = (
 		);
 	};
 
-	return {
+	const internalAdapter: InternalAdapter = {
 		createAgentIdentity: async (identity: AgentIdentityCreateRequest) => {
 			const timestamps = createTimestampPair();
 			const result = await create("agent_identities", {
@@ -5622,24 +5635,42 @@ export const createInternalAdapter = (
 
 		deleteCustomer: async (
 			customerId: string,
-		): Promise<CustomerDeleteResponse> => {
-			// Soft-delete keeps restrict-FK financial rows intact; the partial uniques are `WHERE deleted = false`, so phone, email and external_id free up.
-			const deleted = await update(
-				"customers",
-				[
-					{ field: "id", value: customerId },
-					{ field: "deleted", value: false },
-				],
-				{ deleted: true, deleted_at: realClock.now() },
-			);
-			if (!deleted) throw new Error("Customer not found");
+		): Promise<CustomerDeleteResponse> =>
+			runWithTransaction(
+				adapter,
+				async () => {
+					const live: Where[] = [
+						{ field: "id", value: customerId },
+						{ field: "deleted", value: false },
+					];
+					const locked = await update("customers", live, {
+						updated_at: realClock.now(),
+					});
+					if (!locked) throw new Error("Customer not found");
+					const balance = Number(locked.balance);
+					if (balance > 0) {
+						throw new ApiError(
+							`Customer '${addPrefix("customers", customerId)}' holds a balance of ${balance}; refund or debit it before deleting the customer.`,
+							"CUSTOMER_HAS_BALANCE",
+							409,
+							{ balance },
+						);
+					}
+					// Soft-delete keeps restrict-FK financial rows intact; the partial uniques are `WHERE deleted = false`, so phone, email and external_id free up.
+					const deleted = await update("customers", live, {
+						deleted: true,
+						deleted_at: realClock.now(),
+					});
+					if (!deleted) throw new Error("Customer not found");
 
-			return {
-				id: addPrefix("customers", customerId),
-				object: "customer",
-				deleted: true,
-			};
-		},
+					return {
+						id: addPrefix("customers", customerId),
+						object: "customer" as const,
+						deleted: true as const,
+					};
+				},
+				{ requireTransaction: true },
+			),
 		listCustomers: async (
 			limit?: number,
 			startingAfter?: string,
@@ -9772,7 +9803,10 @@ export const createInternalAdapter = (
 		finalizeInvoice: async (
 			invoiceId: string,
 			data?: { auto_advance?: boolean },
-			options?: { requireAutoAdvance?: boolean },
+			options?: {
+				requireAutoAdvance?: boolean;
+				balance?: InvoiceFinalizationBalance;
+			},
 		) => {
 			const invoice = await findOne("invoices", [
 				{ field: "id", value: invoiceId },
@@ -9805,55 +9839,67 @@ export const createInternalAdapter = (
 					? generatePublicToken("pay")
 					: undefined;
 
-			return runWithTransaction(adapter, async () => {
-				const draft = await update(
-					"invoices",
-					[
-						{ field: "id", value: invoiceId },
-						{ field: "status", value: InvoiceStatus.DRAFT },
-						...(options?.requireAutoAdvance
-							? [{ field: "auto_advance", value: true }]
-							: []),
-					],
-					{ updated_at: realClock.now() },
-				);
-				if (!draft) return null;
-				const result = await update(
-					"invoices",
-					[
-						{ field: "id", value: invoiceId },
-						{ field: "status", value: InvoiceStatus.DRAFT },
-					],
-					{
-						status: InvoiceStatus.OPEN,
-						number: await invoiceNumbers.allocate(),
-						finalized_at: finalizedAt,
-						...(dueDate ? { due_date: dueDate } : {}),
-						...(data?.auto_advance !== undefined
-							? { auto_advance: data.auto_advance }
-							: {}),
-						...(paymentToken ? { payment_token: paymentToken } : {}),
-					},
-				);
-				if (!result) return null;
-				if (result.amount_due > 0) {
-					return buildInvoiceResponseWithLines(result, findMany);
-				}
-				const settled = await update(
-					"invoices",
-					[
-						{ field: "id", value: invoiceId },
-						{ field: "status", value: InvoiceStatus.OPEN },
-					],
-					{
-						status: InvoiceStatus.PAID,
-						amount_paid: result.total,
-						amount_due: 0,
-						paid_at: finalizedAt,
-					},
-				);
-				return buildInvoiceResponseWithLines(settled ?? result, findMany);
-			});
+			return runWithTransaction(
+				adapter,
+				async () => {
+					const draft = await update(
+						"invoices",
+						[
+							{ field: "id", value: invoiceId },
+							{ field: "status", value: InvoiceStatus.DRAFT },
+							...(options?.requireAutoAdvance
+								? [{ field: "auto_advance", value: true }]
+								: []),
+						],
+						{ updated_at: realClock.now() },
+					);
+					if (!draft) return null;
+					const opened = await update(
+						"invoices",
+						[
+							{ field: "id", value: invoiceId },
+							{ field: "status", value: InvoiceStatus.DRAFT },
+						],
+						{
+							status: InvoiceStatus.OPEN,
+							number: await invoiceNumbers.allocate(),
+							finalized_at: finalizedAt,
+							...(dueDate ? { due_date: dueDate } : {}),
+							...(data?.auto_advance !== undefined
+								? { auto_advance: data.auto_advance }
+								: {}),
+							...(paymentToken ? { payment_token: paymentToken } : {}),
+						},
+					);
+					if (!opened) return null;
+					const application = await applyBalanceOnFinalize(
+						internalAdapter,
+						adapter,
+						{ invoiceId: opened.id },
+						options?.balance ?? { apiVersion: DEFAULT_VERSION },
+					);
+					if (application) options?.balance?.events.push(application.event);
+					const result = application?.invoice ?? opened;
+					if (result.amount_due > 0) {
+						return buildInvoiceResponseWithLines(result, findMany);
+					}
+					const settled = await update(
+						"invoices",
+						[
+							{ field: "id", value: invoiceId },
+							{ field: "status", value: InvoiceStatus.OPEN },
+						],
+						{
+							status: InvoiceStatus.PAID,
+							amount_paid: result.total,
+							amount_due: 0,
+							paid_at: finalizedAt,
+						},
+					);
+					return buildInvoiceResponseWithLines(settled ?? result, findMany);
+				},
+				{ requireTransaction: true },
+			);
 		},
 
 		payInvoiceIfCurrent: async (
@@ -9968,6 +10014,11 @@ export const createInternalAdapter = (
 				},
 				{ requireTransaction: true },
 			),
+
+		returnAppliedInvoiceBalance: (
+			invoiceId: string,
+			writer: CustomerBalanceWriter,
+		) => returnAppliedBalance(internalAdapter, adapter, { invoiceId }, writer),
 
 		markUncollectible: async (invoiceId: string) => {
 			await requireDatabaseTransaction(adapter);
@@ -15382,4 +15433,5 @@ export const createInternalAdapter = (
 			return candidates[0] ?? null;
 		},
 	};
+	return internalAdapter;
 };

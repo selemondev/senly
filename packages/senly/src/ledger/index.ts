@@ -8,8 +8,13 @@ export {
 	postLedgerGroup,
 } from "./ledger-writer";
 export {
+	balanceAppliedPosting,
+	balanceFundedPosting,
+	balanceReturnedPosting,
+	creditsDebitedPosting,
 	creditsGrantedPosting,
 	paymentCapturedPosting,
+	prorationCreditedPosting,
 	refundSettledPosting,
 } from "./postings";
 export {

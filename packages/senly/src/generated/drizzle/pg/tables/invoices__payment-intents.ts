@@ -52,6 +52,9 @@ export const invoiceSchema: any = pgTable(
 		total: bigint("total", { mode: "number" }).notNull().default(0),
 		amountPaid: bigint("amount_paid", { mode: "number" }).notNull().default(0),
 		amountDue: bigint("amount_due", { mode: "number" }).notNull().default(0),
+		balanceApplied: bigint("balance_applied", { mode: "number" })
+			.notNull()
+			.default(0),
 		currency: currencyType("currency").notNull().default("KES"),
 		periodStart: timestamp("period_start", {
 			precision: 6,
@@ -193,6 +196,10 @@ export const invoiceSchema: any = pgTable(
 			sql.raw(
 				'(("finalized_at" IS NOT NULL) != true) OR (("number" IS NOT NULL))',
 			),
+		),
+		check(
+			"invoices_balance_applied_non_negative_check",
+			sql.raw('"balance_applied" >= 0'),
 		),
 		check(
 			"invoices_period_range_check",

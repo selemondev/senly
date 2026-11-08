@@ -48,6 +48,11 @@ import {
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { runWithTransaction } from "@/core/context";
 import { now, realClock, runWithClock } from "@/core/context/clock";
+import {
+	applyBalanceToInvoice,
+	type InvoiceFinalizationBalance,
+	runCustomerBalanceEffects,
+} from "@/core/customer-balance";
 import { violatesConstraint } from "@/core/idempotency";
 import {
 	applySucceededPaymentToInvoice,
@@ -82,6 +87,7 @@ import {
 	invoiceRetrieveRequestSchema,
 	invoiceUpdateRequestSchema,
 } from "@/core/schemas";
+import { runSubscriptionRestoredEffects } from "@/core/subscriptions/dunning";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
@@ -216,6 +222,7 @@ const invoiceExample = {
 	discount: 0,
 	total: 250000,
 	amount_paid: 0,
+	balance_applied: 0,
 	amount_due: 250000,
 	currency: "KES",
 	customer_name: "Amina Wanjiru",
@@ -1024,6 +1031,7 @@ export const finalizeInvoice = (rateLimiter: RateLimiters) =>
 							existing.collection_method === "CHARGE_AUTOMATICALLY"
 								? requireInvoiceQueues(ctx)
 								: null;
+						let balanceEvents: InvoiceFinalizationBalance["events"] = [];
 
 						const {
 							result,
@@ -1055,10 +1063,18 @@ export const finalizeInvoice = (rateLimiter: RateLimiters) =>
 									}
 									lineItemCount = lineCount;
 
+									const balance: InvoiceFinalizationBalance = {
+										apiVersion: ctx.context.version,
+										requestId: ctx.context.requestId,
+										events: [],
+									};
 									const invoice =
-										await ctx.context.internalAdapter.finalizeInvoice(id, {
-											auto_advance,
-										});
+										await ctx.context.internalAdapter.finalizeInvoice(
+											id,
+											{ auto_advance },
+											{ balance },
+										);
+									balanceEvents = balance.events;
 
 									if (!invoice) {
 										throw new ApiError(
@@ -1129,6 +1145,9 @@ export const finalizeInvoice = (rateLimiter: RateLimiters) =>
 								scope: "invoice.finalize.paid",
 							});
 						}
+						await runCustomerBalanceEffects(ctx.context, {
+							events: balanceEvents,
+						});
 
 						const apiEvent = requireInvoiceApiEvent(
 							getInvoiceApiEventMeta(event),
@@ -2001,6 +2020,9 @@ export const voidInvoice = (rateLimiter: RateLimiters) =>
 							voided.paymentIntents,
 							"invoice_voided",
 						);
+						await runCustomerBalanceEffects(ctx.context, {
+							event: voided.balanceEvent,
+						});
 
 						return ctx.json(result, { status: 200 });
 					},
@@ -2196,6 +2218,223 @@ export const markUncollectible = (rateLimiter: RateLimiters) =>
 				emitInvoiceFailure(ctx, {
 					type: "invoice.mark_uncollectible_failed",
 					route: "/invoices/:id/mark_uncollectible",
+					startedAt,
+					error,
+					invoiceId: id,
+				});
+				throw error;
+			}
+		},
+	);
+
+export const applyInvoiceBalance = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/invoices/:id/apply_balance",
+		{
+			method: "POST",
+			operationId: "applyInvoiceBalance",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: invoiceRetrieveRequestSchema,
+			metadata: {
+				$Infer: {
+					body: {},
+				},
+				openapi: openapi({
+					summary: "Apply customer balance to an invoice",
+					tags: ["Invoices"],
+					description:
+						"Apply the credit a customer holds to one open or uncollectible " +
+						"invoice, up to its amount due. An invoice with an in-progress " +
+						"payment returns 409 INVOICE_PAYMENT_IN_PROGRESS. A retry that " +
+						"finds nothing left to apply returns the invoice unchanged.",
+					parameters: [
+						{
+							name: "id",
+							in: "path",
+							required: true,
+							description: "The invoice's identifier",
+						},
+					],
+					responses: {
+						"200": {
+							description: "Balance applied to the invoice",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: { $ref: "#/components/schemas/Invoice" },
+									example: {
+										...invoiceExample,
+										status: "PAID",
+										amount_paid: 250000,
+										balance_applied: 250000,
+										amount_due: 0,
+										finalized_at: 1756290000,
+										paid_at: 1756293600,
+										updated_at: 1756293600,
+									},
+								},
+							},
+						},
+						"400": {
+							description: "Invoice cannot receive a balance application",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"INVOICE_NOT_FINALIZED",
+										"INVOICE_ALREADY_PAID",
+										"INVOICE_ALREADY_VOIDED",
+										"INVALID_STATUS_TRANSITION",
+									]),
+								},
+							},
+						},
+						"404": {
+							description: "Invoice not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"INVOICE_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description:
+								"The invoice has a payment intent in progress; apply the balance after it ends",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["INVOICE_PAYMENT_IN_PROGRESS"],
+										{
+											context: {
+												type: "object",
+												properties: {
+													payment_intent_id: {
+														type: "string",
+														description:
+															"The in-progress payment intent on the invoice",
+													},
+												},
+											},
+										},
+									),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = realClock.now().getTime();
+			const { id } = ctx.params;
+
+			try {
+				const existing = await ctx.context.internalAdapter.findInvoiceById(id);
+
+				if (!existing) {
+					throw new ApiError(
+						`No invoice found with id: '${id}'`,
+						"INVOICE_NOT_FOUND",
+						404,
+					);
+				}
+				return await runWithClock(
+					await resolveRowClock(
+						ctx.context.internalAdapter,
+						existing.test_clock_id,
+					),
+					async () => {
+						transitionInvoice(existing.status as InvoiceStatus, {
+							type: "PAY",
+						});
+
+						const result = await runWithTransaction(
+							ctx.context.adapter,
+							async () => {
+								const application = await applyBalanceToInvoice(
+									ctx.context.internalAdapter,
+									ctx.context.adapter,
+									{ invoiceId: id, onPaymentInProgress: "throw" },
+									{
+										apiVersion: ctx.context.version,
+										requestId: ctx.context.requestId,
+									},
+								);
+								const { applied, invoice } = application;
+								if (applied > 0) {
+									await ctx.context.internalAdapter.createAuditLog({
+										action: AuditAction.UPDATE,
+										actor_type: AuditActor.API,
+										object_type: "invoice",
+										object_id: id,
+										changes: {
+											before: {
+												amount_paid: invoice.amount_paid - applied,
+												balance_applied: invoice.balance_applied - applied,
+												amount_due: invoice.amount_due + applied,
+												status: existing.status,
+											},
+											after: {
+												amount_paid: invoice.amount_paid,
+												balance_applied: invoice.balance_applied,
+												amount_due: invoice.amount_due,
+												status: invoice.status,
+											},
+										},
+										api_version: ctx.context.version,
+										...getInvoiceAuditContext(ctx),
+									});
+								}
+								return application;
+							},
+							{ requireTransaction: true },
+						);
+
+						await runPostCommitEffects(ctx, {
+							event: null,
+							scope: "invoice.apply_balance",
+							task: async () => {
+								await runCustomerBalanceEffects(ctx.context, {
+									events: result.events,
+								});
+								emitEvent(ctx.context, {
+									type: "invoice.balance_applied",
+									data: buildEventData({
+										domain: "invoice",
+										action: "balance_applied",
+										resource: result.invoice,
+										request: getInvoiceEventRequestMeta(
+											ctx,
+											"/invoices/:id/apply_balance",
+											startedAt,
+											200,
+										),
+										details: {
+											applied: result.applied,
+											previousStatus: existing.status,
+											balance_transaction_id: result.transaction?.id ?? null,
+										},
+									}),
+								});
+							},
+						});
+						await runSubscriptionRestoredEffects(ctx.context, result.restored);
+
+						return ctx.json(result.invoice, { status: 200 });
+					},
+				);
+			} catch (error) {
+				emitInvoiceFailure(ctx, {
+					type: "invoice.apply_balance_failed",
+					route: "/invoices/:id/apply_balance",
 					startedAt,
 					error,
 					invoiceId: id,

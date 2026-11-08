@@ -175,6 +175,12 @@ export type DbDiscountCustomer = InferSelectModel<
 export type DbSessionEvent = InferSelectModel<typeof schema.sessionEventSchema>;
 export type DbCustomerInsert = InferInsertModel<typeof schema.customerSchema>;
 export type DbCustomer = InferSelectModel<typeof schema.customerSchema>;
+export type DbCustomerBalanceTransaction = InferSelectModel<
+	typeof schema.customerBalanceTransactionSchema
+>;
+export type DbCustomerBalanceTransactionInsert = InferInsertModel<
+	typeof schema.customerBalanceTransactionSchema
+>;
 export type DbProductInsert = InferInsertModel<typeof schema.productSchema>;
 export type DbAgentIdentityInsert = InferInsertModel<
 	typeof schema.agentIdentitySchema

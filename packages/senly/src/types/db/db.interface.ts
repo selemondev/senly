@@ -105,6 +105,11 @@ export interface CustomAdapter {
 		Array<{ key: string | number; sum: number | string | bigint | null }>
 	>;
 
+	/** `SUM(field)` of each entry, in entry order, read by one statement. */
+	sumEach: (data: {
+		sums: Array<{ model: ModelName; field: string; where?: RequiredWhere[] }>;
+	}) => Promise<Array<number | string | bigint | null>>;
+
 	increment: <M extends ModelName>(data: {
 		model: M;
 		where: RequiredWhere[];

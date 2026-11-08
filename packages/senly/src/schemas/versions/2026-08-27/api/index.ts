@@ -163,6 +163,18 @@ export {
 	customerRetrieveSchema,
 	customerUpdateSchema,
 } from "./customer.schema";
+export {
+	type CustomerBalanceTransactionCreateRequest,
+	type CustomerBalanceTransactionListRequest,
+	type CustomerBalanceTransactionListResponse,
+	type CustomerBalanceTransactionResponse,
+	type CustomerBalanceTransactionRetrieveRequest,
+	customerBalanceTransactionCreateRequestSchema,
+	customerBalanceTransactionListRequestSchema,
+	customerBalanceTransactionListResponseSchema,
+	customerBalanceTransactionResponseSchema,
+	customerBalanceTransactionRetrieveRequestSchema,
+} from "./customer-balance-transaction.schema";
 export { customerStateSchema } from "./customer-state.schema";
 export {
 	type DiscountCreateRequest,

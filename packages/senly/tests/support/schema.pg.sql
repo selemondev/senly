@@ -6,11 +6,13 @@ set timezone = 'UTC';
 
 set datestyle = 'ISO, YMD';
 
+create type "customer_balance_transaction_type" as enum ('PRORATION_CREDIT', 'PAYMENT_RECEIPT', 'INVOICE_APPLIED', 'INVOICE_VOID_RETURNED', 'REFUND', 'REFUND_RETURNED', 'ADJUSTMENT');
+
+create type "currency_type" as enum ('KES');
+
 create type "agent_identity_status" as enum ('ACTIVE', 'REVOKED');
 
 create type "product_type" as enum ('good', 'service');
-
-create type "currency_type" as enum ('KES');
 
 create type "price_type" as enum ('ONE_TIME', 'RECURRING', 'METERED');
 
@@ -60,11 +62,11 @@ create type "audit_actor" as enum ('PROVIDER', 'SYSTEM', 'API');
 
 create type "subscription_schedule_status" as enum ('PENDING', 'COMPLETED', 'CANCELED', 'FAILED');
 
-create type "refund_reason" as enum ('REQUESTED_BY_CUSTOMER', 'DUPLICATE', 'FRAUDULENT', 'OTHER');
+create type "refund_reason" as enum ('REQUESTED_BY_CUSTOMER', 'DUPLICATE', 'FRAUDULENT', 'OTHER', 'EXTERNAL_REVERSAL');
 
 create type "refund_status" as enum ('PENDING', 'PROCESSING', 'SUCCEEDED', 'FAILED', 'CANCELED');
 
-create type "ledger_account" as enum ('MPESA_CLEARING', 'CUSTOMER_RECEIVABLE', 'REVENUE', 'REFUNDS_PAYABLE', 'CREDITS_LIABILITY', 'VAT_PAYABLE');
+create type "ledger_account" as enum ('MPESA_CLEARING', 'CUSTOMER_RECEIVABLE', 'REVENUE', 'REFUNDS_PAYABLE', 'CREDITS_LIABILITY', 'VAT_PAYABLE', 'CUSTOMER_BALANCE');
 
 create type "ledger_direction" as enum ('DEBIT', 'CREDIT');
 
@@ -101,9 +103,11 @@ create table "customers" (
   "deleted_at" timestamp(6) with time zone,
   "test_clock_id" uuid,
   "state_version" integer not null default 0,
+  "balance" bigint not null default 0,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
   "time_zone" varchar(64) collate pg_catalog.ucs_basic,
+  constraint "customers_balance_check" check ("balance" >= 0),
   constraint "senly_domain_4327a31b" check ("deleted_at" is null or (isfinite("deleted_at") and "deleted_at" >= '1000-01-01 00:00:00.000000+00' and "deleted_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_6ed987a8" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_556116d1" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
@@ -118,6 +122,43 @@ create unique index "customer_phone_number_idx" on "customers" ("phone_number") 
 create unique index "customer_email_idx" on "customers" ("email") where "deleted" = false;
 
 create unique index "customer_external_id_idx" on "customers" ("external_id") where ("external_id" is not null) AND ("deleted" = false);
+
+create table "customer_balance_transactions" (
+  "id" uuid not null primary key,
+  "customer_id" uuid not null,
+  "amount" integer not null,
+  "ending_balance" bigint not null,
+  "type" "customer_balance_transaction_type" not null,
+  "currency" "currency_type" not null default 'KES',
+  "description" text collate pg_catalog.ucs_basic,
+  "metadata" jsonb,
+  "idempotency_key" varchar(255) collate pg_catalog.ucs_basic,
+  "invoice_id" uuid,
+  "subscription_id" uuid,
+  "payment_receipt_id" uuid,
+  "payment_intent_id" uuid,
+  "refund_id" uuid,
+  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  constraint "customer_balance_transactions_amount_check" check ("amount" != 0),
+  constraint "customer_balance_transactions_ending_balance_check" check ("ending_balance" >= 0),
+  constraint "senly_domain_0b93714c" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
+create index "customer_balance_transactions_customer_idx" on "customer_balance_transactions" ("customer_id", "created_at", "id");
+
+create index "cbt_invoice_idx" on "customer_balance_transactions" ("invoice_id");
+
+create unique index "cbt_proration_subscription_idx" on "customer_balance_transactions" ("subscription_id") where "type" = 'PRORATION_CREDIT';
+
+create unique index "cbt_payment_receipt_idx" on "customer_balance_transactions" ("payment_receipt_id") where "type" = 'PAYMENT_RECEIPT';
+
+create unique index "cbt_invoice_void_returned_idx" on "customer_balance_transactions" ("invoice_id") where "type" = 'INVOICE_VOID_RETURNED';
+
+create unique index "cbt_refund_idx" on "customer_balance_transactions" ("refund_id") where "type" = 'REFUND';
+
+create unique index "cbt_refund_returned_idx" on "customer_balance_transactions" ("refund_id") where "type" = 'REFUND_RETURNED';
+
+create unique index "cbt_idempotency_idx" on "customer_balance_transactions" ("customer_id", "idempotency_key") where "idempotency_key" is not null;
 
 create table "agent_identities" (
   "id" uuid not null primary key,
@@ -525,6 +566,7 @@ create table "invoices" (
   "total" bigint not null default 0,
   "amount_paid" bigint not null default 0,
   "amount_due" bigint not null default 0,
+  "balance_applied" bigint not null default 0,
   "currency" "currency_type" not null default 'KES',
   "period_start" timestamp(6) with time zone,
   "period_end" timestamp(6) with time zone,
@@ -557,6 +599,7 @@ create table "invoices" (
   constraint "invoices_amount_due_non_negative_check" check ("amount_due" >= 0),
   constraint "invoices_amount_paid_check" check (("amount_paid" >= 0) AND ("amount_paid" <= "total")),
   constraint "invoices_number_check" check ((("finalized_at" is not null) != true) OR (("number" is not null))),
+  constraint "invoices_balance_applied_non_negative_check" check ("balance_applied" >= 0),
   constraint "invoices_period_range_check" check (("period_start" is null) OR ("period_end" is null) OR ("period_start" < "period_end")),
   constraint "senly_domain_4cdfb83b" check ("period_start" is null or (isfinite("period_start") and "period_start" >= '1000-01-01 00:00:00.000000+00' and "period_start" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_67e7d2ba" check ("period_end" is null or (isfinite("period_end") and "period_end" >= '1000-01-01 00:00:00.000000+00' and "period_end" <= '9999-12-31 23:59:59.499999+00')),
@@ -1132,6 +1175,7 @@ create table "refunds" (
   "transaction_id" uuid,
   "customer_id" uuid not null,
   "amount" integer not null,
+  "from_balance" boolean not null default false,
   "currency" "currency_type" not null default 'KES',
   "reason" "refund_reason" not null default 'OTHER',
   "status" "refund_status" not null default 'PENDING',
@@ -1170,6 +1214,8 @@ create index "refunds_test_clock_idx" on "refunds" ("test_clock_id");
 create unique index "refunds_idempotency_key_idx" on "refunds" ("idempotency_key") where "idempotency_key" is not null;
 
 create unique index "refunds_provider_reference_idx" on "refunds" ("provider_reference") where "provider_reference" is not null;
+
+create unique index "refunds_external_reversal_reference_idx" on "refunds" ("provider_reference") where "reason" = 'EXTERNAL_REVERSAL';
 
 create unique index "refunds_in_flight_idx" on "refunds" ("payment_intent_id") where "status" in ('PENDING', 'PROCESSING');
 
@@ -1591,6 +1637,18 @@ create table "invoice_number_sequences" (
 create unique index "invoice_number_sequences_prefix_idx" on "invoice_number_sequences" ("prefix");
 
 alter table "customers" add constraint "customers_test_clock_id_test_clocks_id_fk_0" foreign key ("test_clock_id") references "test_clocks" ("id") on delete restrict;
+
+alter table "customer_balance_transactions" add constraint "customer_balance_transactions_customer_fk" foreign key ("customer_id") references "customers" ("id") on delete restrict;
+
+alter table "customer_balance_transactions" add constraint "customer_balance_transactions_invoice_fk" foreign key ("invoice_id") references "invoices" ("id") on delete restrict;
+
+alter table "customer_balance_transactions" add constraint "customer_balance_transactions_subscription_fk" foreign key ("subscription_id") references "subscriptions" ("id") on delete restrict;
+
+alter table "customer_balance_transactions" add constraint "customer_balance_transactions_payment_receipt_fk" foreign key ("payment_receipt_id") references "payment_receipts" ("id") on delete restrict;
+
+alter table "customer_balance_transactions" add constraint "customer_balance_transactions_payment_intent_fk" foreign key ("payment_intent_id") references "payment_intents" ("id") on delete restrict;
+
+alter table "customer_balance_transactions" add constraint "customer_balance_transactions_refund_fk" foreign key ("refund_id") references "refunds" ("id") on delete restrict;
 
 alter table "agent_authorization_policies" add constraint "agent_auth_policies_agent_identity_id_fk" foreign key ("agent_identity_id") references "agent_identities" ("id") on delete cascade;
 

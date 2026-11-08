@@ -3,6 +3,7 @@ export const toUnix = (d: Date | null) =>
 	d ? Math.floor(d.getTime() / 1000) : null;
 export const PREFIXES = {
 	customers: "cus",
+	customer_balance_transactions: "cbt",
 	agent_identities: "agi",
 	agent_authorization_policies: "agp",
 	agent_quotes: "agq",
@@ -17,6 +18,7 @@ export const PREFIXES = {
 	invoices: "in",
 	invoice_line_items: "il",
 	payment_intents: "pi",
+	payment_receipts: "rcpt",
 	refunds: "ref",
 	payment_methods: "pm",
 	events: "evt",

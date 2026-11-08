@@ -12,6 +12,7 @@ import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { now } from "@/core/context/clock";
+import { runCustomerBalanceEffects } from "@/core/customer-balance";
 import { stripPrefix } from "@/core/db/utils";
 import type {
 	EventResponse,
@@ -55,18 +56,15 @@ export interface CanceledInvoicePaymentIntent {
 	event: EventResponse;
 }
 
-export interface VoidedInvoice {
+export interface UncollectibleInvoice {
 	invoice: InvoiceResponse;
 	previousStatus: InvoiceResponse["status"];
 	event: EventResponse;
 	paymentIntents: CanceledInvoicePaymentIntent[];
 }
 
-export interface UncollectibleInvoice {
-	invoice: InvoiceResponse;
-	previousStatus: InvoiceResponse["status"];
-	event: EventResponse;
-	paymentIntents: CanceledInvoicePaymentIntent[];
+export interface VoidedInvoice extends UncollectibleInvoice {
+	balanceEvent: EventResponse | null;
 }
 
 export type InvoicePaymentCancellationReason =
@@ -142,7 +140,7 @@ const closeInvoiceInTransaction = async (
 		after: (invoice: InvoiceResponse) => Partial<InvoiceResponse>;
 		cancellationReason: InvoicePaymentCancellationReason;
 	},
-): Promise<VoidedInvoice | null> => {
+): Promise<UncollectibleInvoice | null> => {
 	const before = await internalAdapter.findInvoiceById(invoiceId);
 	if (!before) return null;
 
@@ -202,20 +200,32 @@ const closeInvoiceInTransaction = async (
 	};
 };
 
-export const voidInvoiceInTransaction = (
+export const voidInvoiceInTransaction = async (
 	internalAdapter: InternalAdapter,
 	invoiceId: string,
 	writer: VoidInvoiceWriter,
-): Promise<VoidedInvoice | null> =>
-	closeInvoiceInTransaction(internalAdapter, invoiceId, writer, {
-		apply: (id) => internalAdapter.voidInvoice(id),
-		eventType: EventsEnum.INVOICE_VOIDED,
-		after: (invoice) => ({
-			status: invoice.status,
-			voided_at: invoice.voided_at,
-		}),
-		cancellationReason: "invoice_voided",
-	});
+): Promise<VoidedInvoice | null> => {
+	const voided = await closeInvoiceInTransaction(
+		internalAdapter,
+		invoiceId,
+		writer,
+		{
+			apply: (id) => internalAdapter.voidInvoice(id),
+			eventType: EventsEnum.INVOICE_VOIDED,
+			after: (invoice) => ({
+				status: invoice.status,
+				voided_at: invoice.voided_at,
+			}),
+			cancellationReason: "invoice_voided",
+		},
+	);
+	if (!voided) return null;
+	const returned = await internalAdapter.returnAppliedInvoiceBalance(
+		invoiceId,
+		{ apiVersion: writer.apiVersion, requestId: writer.requestId },
+	);
+	return { ...voided, balanceEvent: returned?.event ?? null };
+};
 
 export const markInvoiceUncollectibleInTransaction = (
 	internalAdapter: InternalAdapter,
@@ -297,6 +307,7 @@ export const runVoidedInvoiceEffects = async (
 		voided.paymentIntents,
 		"invoice_voided",
 	);
+	await runCustomerBalanceEffects(context, { event: voided.balanceEvent });
 };
 
 export const runCanceledInvoicePaymentIntentEffects = async (

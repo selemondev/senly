@@ -17,6 +17,7 @@ export const refundSchema = defineTable(
 		transactionId: column.uuid("transaction_id"),
 		customerId: column.uuid("customer_id").notNull(),
 		amount: column.integer("amount").notNull(),
+		fromBalance: column.boolean("from_balance").default(false).notNull(),
 		currency: column
 			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
 			.default("KES")
@@ -24,7 +25,13 @@ export const refundSchema = defineTable(
 		reason: column
 			.enum(
 				"reason",
-				["REQUESTED_BY_CUSTOMER", "DUPLICATE", "FRAUDULENT", "OTHER"] as const,
+				[
+					"REQUESTED_BY_CUSTOMER",
+					"DUPLICATE",
+					"FRAUDULENT",
+					"OTHER",
+					"EXTERNAL_REVERSAL",
+				] as const,
 				{ enumName: "refund_reason" },
 			)
 			.default("OTHER")
@@ -78,6 +85,11 @@ export const refundSchema = defineTable(
 		refundsProviderReferenceIdxUnique: unique("refunds_provider_reference_idx")
 			.on(table.providerReference)
 			.when(table.providerReference.isNotNull()),
+		refundsExternalReversalReferenceIdxUnique: unique(
+			"refunds_external_reversal_reference_idx",
+		)
+			.on(table.providerReference)
+			.when(table.reason.eq("EXTERNAL_REVERSAL")),
 		refundsInFlightIdxUnique: unique("refunds_in_flight_idx")
 			.on(table.paymentIntentId)
 			.when(table.status.in(["PENDING", "PROCESSING"])),

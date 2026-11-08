@@ -4,6 +4,7 @@
 
 import { sql } from "drizzle-orm";
 import {
+	boolean,
 	check,
 	foreignKey,
 	index,
@@ -40,6 +41,7 @@ export const refundSchema: any = pgTable(
 		transactionId: uuid("transaction_id"),
 		customerId: uuid("customer_id").notNull(),
 		amount: integer("amount").notNull(),
+		fromBalance: boolean("from_balance").notNull().default(false),
 		currency: currencyType("currency").notNull().default("KES"),
 		reason: refundReason("reason").notNull().default("OTHER"),
 		status: refundStatus("status").notNull().default("PENDING"),
@@ -113,6 +115,9 @@ export const refundSchema: any = pgTable(
 		uniqueIndex("refunds_provider_reference_idx")
 			.on(table.providerReference)
 			.where(sql.raw('"provider_reference" IS NOT NULL')),
+		uniqueIndex("refunds_external_reversal_reference_idx")
+			.on(table.providerReference)
+			.where(sql.raw("\"reason\" = 'EXTERNAL_REVERSAL'")),
 		uniqueIndex("refunds_in_flight_idx")
 			.on(table.paymentIntentId)
 			.where(sql.raw("\"status\" IN ('PENDING', 'PROCESSING')")),
